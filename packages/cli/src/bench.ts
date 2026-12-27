@@ -13,7 +13,7 @@ import type { Writer } from "@zhinu/kb";
 import { createUnit, loadDesignAt, loadSerialConfig, loadUnits, logUnitEvent, resolveDesignDir } from "@zhinu/kb-zhinu";
 import { findCellByRef, readCellTableText } from "@zhinu/kb-host";
 import { applySupply, railLimitsFromFacts, DutConsole, describePort, fmtA, listSerialPorts, planSupply, startFakeDut, startFakeSupply, supplyAllOff, supplyRead, unitConsoleSettings, saveUnitConsoleSettings, writeConsoleLog } from "@zhinu/lab";
-import { captureScope, describeCard, DMM_FUNCTIONS, type DmmFunction, FAKE_MODELS, type FakeModel, identify, keepScript, loadInstruments, readDmm, serialMismatch, setInstrumentStatus, InstrumentStatus, snapshot, startFake, statusOfCard, withInstrument, writeCapture, writeReading } from "@zhinu/lab";
+import { captureScope, describeCard, describeWaves, DMM_FUNCTIONS, type DmmFunction, FAKE_MODELS, type FakeModel, identify, keepScript, loadInstruments, readDmm, serialMismatch, setInstrumentStatus, InstrumentStatus, snapshot, startFake, statusOfCard, withInstrument, writeCapture, writeReading } from "@zhinu/lab";
 import { benchUsage } from "./usage.ts";
 
 export { benchUsage };
@@ -250,8 +250,8 @@ export async function runLab(args: string[], f: BenchFlags): Promise<number> {
         return { channel: Number(ch), ...(net ? { net } : {}) };
       });
       const cap = await captureScope(ca, labels.map((l) => l.channel));
-      const rec = await writeCapture(kb, { card: ca, idn: cap.idn, driver: cap.driver, waves: cap.waves, labels, settings: cap.settings, ...(f.unit ? { serial: f.unit } : {}) }, writer(f));
-      say(`Captured into ${rec.path}`);
+      const rec = await writeCapture(kb, { card: ca, idn: cap.idn, driver: cap.driver, waves: cap.waves, labels, settings: cap.settings, unread: cap.unread, ...(f.unit ? { serial: f.unit } : {}) }, writer(f));
+      say(`Captured into ${rec.path}\n${describeWaves(cap.waves, labels, cap.unread)}`);
       return 0;
     }
     case "status": {

@@ -7,7 +7,7 @@
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { type InstrumentSnapshot, type LabReading, type PlotData, unitSubject } from "@zhinu/core";
+import { type InstrumentSnapshot, type LabReading, looksDigital, type PlotData, siFormat, unitSubject, waveFeatures } from "@zhinu/core";
 import { UNITS_DIR, type Writer } from "@zhinu/kb";
 import { writeNode } from "@zhinu/kb-host";
 import { loadUnits, logUnitEvent } from "@zhinu/kb-zhinu";
@@ -15,7 +15,7 @@ import { DMM_FUNCTIONS, type DmmFunction, driverFor, DRIVERS, type Idn, type Sco
 import { checkSupplyRequest, describeRequest, type RailLimit, type SupplyChannelState, type SupplyCheck, type SupplyConfig, type SupplyDriver, type SupplyRequest } from "./supply.ts";
 import { type InstrumentCard, instrumentSubject, LAB_DIR } from "./registry.ts";
 import { parseIdn } from "./scpi.ts";
-import { connect, type Transport } from "./transport.ts";
+import { connect, LinkLost, NoAnswer, type Transport } from "./transport.ts";
 import { resolveUnitPath } from "@zhinu/kb-host";
 
 /**
@@ -82,6 +82,12 @@ function tapped(id: string, t: Transport): Transport {
       say("rx", `<${r.length} bytes of binary data>`);
       return r;
     },
+    queryMessage: async (cmd, sizeOf) => {
+      say("tx", cmd);
+      const r = await t.queryMessage(cmd, sizeOf);
+      say("rx", `<${r.length} bytes of binary data>`);
+      return r;
+    },
     close: () => t.close(),
   };
 }
@@ -103,7 +109,13 @@ export async function withInstrument<T>(card: InstrumentCard, fn: (t: Transport)
 }
 
 export async function identify(t: Transport): Promise<Idn> {
-  return parseIdn(await t.query("*IDN?"));
+  return knownMaker(parseIdn(await t.query("*IDN?")));
+}
+
+/** Some instruments don't say who made them (the DSO2C10 says "undefined"): then their driver does. */
+export function knownMaker(idn: Idn): Idn {
+  const maker = driverFor(idn).maker;
+  return maker && (!idn.manufacturer || idn.manufacturer === "undefined") ? { ...idn, manufacturer: maker } : idn;
 }
 
 /** The card as it was when it measured: provenance for the measurement. */
@@ -143,15 +155,60 @@ export async function scopeSettings(card: InstrumentCard): Promise<ScopeSettings
   });
 }
 
-export async function setupScope(card: InstrumentCard, s: ScopeSettings): Promise<void> {
-  await withInstrument(card, async (t) => {
+/** One flat list of a scope's settings with their names for a person: "CH1 V/div" → 0.5. */
+function flatSettings(s: ScopeSettings): Map<string, string | number | boolean> {
+  const out = new Map<string, string | number | boolean>();
+  const put = (k: string, v: string | number | boolean | undefined) => v !== undefined && out.set(k, v);
+  put("s/div", s.timebase);
+  for (const [ch, c] of Object.entries(s.channels ?? {})) {
+    put(`CH${ch} on`, c.enabled);
+    put(`CH${ch} coupling`, c.coupling);
+    put(`CH${ch} probe factor`, c.probe);
+    put(`CH${ch} V/div`, c.scale);
+    put(`CH${ch} offset`, c.offset);
+  }
+  put("trigger channel", s.trigger?.source);
+  put("trigger slope", s.trigger?.slope);
+  put("trigger level", s.trigger?.level);
+  return out;
+}
+
+/** What the scope made of a request: settings that aren't what was asked, and ones that changed without being asked. */
+export function settingsReport(asked: ScopeSettings, before: ScopeSettings | undefined, after: ScopeSettings): string[] {
+  const a = flatSettings(asked), b = before && flatSettings(before);
+  const same = (x: unknown, y: unknown) => (typeof x === "number" && typeof y === "number" ? Math.abs(x - y) <= 1e-6 * Math.max(Math.abs(x), Math.abs(y)) : x === y);
+  const out: string[] = [];
+  for (const [k, now] of flatSettings(after)) {
+    if (a.has(k)) {
+      if (!same(a.get(k), now)) out.push(`${k} is ${now} (asked ${a.get(k)})`);
+    } else if (b?.has(k) && !same(b.get(k), now)) out.push(`${k} went from ${b.get(k)} to ${now} with it`);
+  }
+  return out;
+}
+
+/** Change a scope's settings and read back what it made of them (it rounds to its own steps, and one setting can move another). */
+export async function setupScope(card: InstrumentCard, s: ScopeSettings): Promise<{ settings?: ScopeSettings; report: string[] }> {
+  return withInstrument(card, async (t) => {
     const d = driverFor(await identify(t), card.driver);
     if (!d.scope) throw new Error(`${card.name}: no scope driver for it`);
+    let before: ScopeSettings;
+    try {
+      before = await d.scope.settings(t);
+    } catch (e) {
+      throw new Error(`Nothing changed: ${card.name}'s present settings couldn't be read first (${(e as Error).message})`);
+    }
     await d.scope.setup(t, s);
+    try {
+      const settings = await d.scope.settings(t);
+      return { settings, report: settingsReport(s, before, settings) };
+    } catch (e) {
+      return { report: [`it couldn't be read back (${(e as Error).message}), so check it on the scope`] };
+    }
   });
 }
 
-export async function captureScope(card: InstrumentCard, channels: number[], opts: { single?: boolean } = {}): Promise<{ waves: Waveform[]; settings: ScopeSettings; idn: Idn; driver: string }> {
+/** `settings: false`: only the traces (the live view asks many times a second). */
+export async function captureScope(card: InstrumentCard, channels: number[], opts: { single?: boolean; settings?: boolean } = {}): Promise<{ waves: Waveform[]; settings: ScopeSettings; /** Settings the scope gave no answer for. */ unread: string[]; idn: Idn; driver: string }> {
   return withInstrument(card, async (t) => {
     const idn = await identify(t);
     const d = driverFor(idn, card.driver);
@@ -159,8 +216,11 @@ export async function captureScope(card: InstrumentCard, channels: number[], opt
     const bad = channels.filter((c) => c < 1 || c > d.scope!.channels);
     if (bad.length) throw new Error(`${card.name} has channels 1–${d.scope.channels}`);
     if (opts.single) await d.scope.single(t);
-    const settings = await d.scope.settings(t);
-    return { waves: await d.scope.capture(t, channels), settings, idn, driver: d.id };
+    // The trace first: it doesn't need the settings, and one of them without an answer mustn't cost it.
+    const waves = await d.scope.capture(t, channels);
+    const unread: string[] = [];
+    const settings = opts.settings === false ? {} : await d.scope.settings(t, unread).catch((e: Error) => (unread.push(`the settings (${e.message})`), {}));
+    return { waves, settings, unread, idn, driver: d.id };
   });
 }
 
@@ -176,6 +236,54 @@ const traceName = (w: Waveform, labels: ChannelLabel[]) => {
   return `CH${w.channel}${l?.net ? ` ${l.net}` : l?.label ? ` ${l.label}` : ""}`;
 };
 
+/** Why a trace that was cut off can't be read off, for the person and the AI alike; undefined when it wasn't. */
+export function clipWarning(w: Waveform): string | undefined {
+  if (!w.clipped) return undefined;
+  const { low, high } = w.clipped;
+  const n = low + high;
+  return `cut off at the ${low && high ? "top and the bottom" : high ? "top" : "bottom"} of the scope's range (${n} of ${w.y.length} points, left out here): the signal goes further, and the rest of the trace can be wrong too. Set more V/div or move the trace, then capture again`;
+}
+
+export interface WaveMeasures {
+  /** The two levels of a two-level signal (the middle value of each); else the 1st and 99th percentile, as waveFeatures. */
+  low: number;
+  high: number;
+  mean: number;
+  /** Hz. Undefined without two rising edges. */
+  frequency?: number;
+  duty?: number;
+}
+
+/** Height, frequency and duty worked out from the samples (not asked of the scope). Undefined for a trace that was cut off. */
+export function measureWave(w: Waveform): WaveMeasures | undefined {
+  if (w.clipped || w.y.length < 2) return undefined;
+  const t = w.y.map((_, i) => w.t0 + i * w.dt);
+  const f = waveFeatures(t, w.y);
+  const sorted = [...w.y].sort((a, b) => a - b);
+  const at = (xs: number[], p: number) => xs[Math.round(p * (xs.length - 1))]!;
+  let low = at(sorted, 0.01), high = at(sorted, 0.99);
+  if (looksDigital(t, w.y)) {
+    const mid = (low + high) / 2;
+    low = at(sorted.filter((v) => v <= mid), 0.5);
+    high = at(sorted.filter((v) => v > mid), 0.5);
+  }
+  return { low, high, mean: f.dc_level, ...(f.frequency !== undefined ? { frequency: f.frequency } : {}), ...(f.present === "present" && f.duty !== undefined ? { duty: f.duty } : {}) };
+}
+
+/** One sentence per trace: "CH1: low 80 mV, high 5 V, 1 kHz, high 50 % of the time." or that it was cut off; then what was assumed. */
+export function describeWaves(waves: Waveform[], labels: ChannelLabel[] = [], unread: string[] = []): string {
+  const out = waves.map((w) => {
+    const cut = clipWarning(w);
+    const m = measureWave(w);
+    if (cut || !m) return `${traceName(w, labels)}: ${cut ?? "no points"}.`;
+    return `${traceName(w, labels)}: low ${siFormat(m.low, 3)}V, high ${siFormat(m.high, 3)}V${m.frequency !== undefined ? `, ${siFormat(m.frequency, 4)}Hz` : ""}${m.duty !== undefined ? `, high ${Math.round(m.duty * 100)} % of the time` : ""}.`;
+  });
+  const notes = [...new Set(waves.flatMap((w) => w.notes ?? []))];
+  if (notes.length) out.push(`Not checked on a real instrument: ${notes.join("; ")}.`);
+  if (unread.length) out.push(`The scope gave no answer for: ${unread.join(", ")}.`);
+  return out.join(" ");
+}
+
 /** Waveforms as Plot tab data (each with its own time axis). */
 export function wavesToPlot(waves: Waveform[], labels: ChannelLabel[], title: string): PlotData {
   const first = waves[0];
@@ -184,24 +292,28 @@ export function wavesToPlot(waves: Waveform[], labels: ChannelLabel[], title: st
     schemaVersion: 1,
     title,
     x: { name: "time", unit: "s", values: first ? xs(first) : [] },
-    traces: waves.map((w, i) => ({ name: traceName(w, labels), unit: w.unit, y: w.y, ...(i > 0 ? { x: xs(w) } : {}) })),
+    traces: waves.map((w, i) => ({ name: traceName(w, labels), unit: w.unit, y: w.y, ...(i > 0 ? { x: xs(w) } : {}), ...(w.clipped ? { warning: clipWarning(w)! } : {}) })),
   };
 }
 
 function csv(waves: Waveform[], labels: ChannelLabel[]): string {
   const n = Math.max(0, ...waves.map((w) => w.y.length));
   const sameAxis = waves.every((w) => w.t0 === waves[0]!.t0 && w.dt === waves[0]!.dt && w.y.length === n);
+  const warnings = waves.filter((w) => w.clipped).map((w) => `# warning: ${traceName(w, labels)} = ${clipWarning(w)}`);
   const fmt = (v: number) => (Number.isFinite(v) ? Number(v.toPrecision(7)).toString() : "");
   if (sameAxis) {
-    const rows = [`time (s),${waves.map((w) => `${traceName(w, labels)} (${w.unit})`).join(",")}`];
+    const rows = [...warnings, `time (s),${waves.map((w) => `${traceName(w, labels)} (${w.unit})`).join(",")}`];
     for (let i = 0; i < n; i++) rows.push(`${fmt(waves[0]!.t0 + i * waves[0]!.dt)},${waves.map((w) => fmt(w.y[i]!)).join(",")}`);
     return rows.join("\n") + "\n";
   }
   // Different time axes: a time column per trace.
-  const rows = [waves.map((w) => `time CH${w.channel} (s),${traceName(w, labels)} (${w.unit})`).join(",")];
+  const rows = [...warnings, waves.map((w) => `time CH${w.channel} (s),${traceName(w, labels)} (${w.unit})`).join(",")];
   for (let i = 0; i < n; i++) rows.push(waves.map((w) => (i < w.y.length ? `${fmt(w.t0 + i * w.dt)},${fmt(w.y[i]!)}` : ",")).join(","));
   return rows.join("\n") + "\n";
 }
+
+/** Captures of scopes people shared from their own desks (Qixi Q0116): the one folder of the lab's that everybody here may read. */
+export const SHARED_CAPTURES = `${LAB_DIR}/captures/shared`;
 
 export interface CaptureRecord {
   /** The CSV, relative to the knowledge base. */
@@ -215,23 +327,24 @@ export interface CaptureRecord {
  * Write a capture: `units/<serial>/captures/<time>-<instrument>.csv` (or
  * `lab/captures/` without a unit) + its sidecar node, and a link on the unit's log.
  */
-export async function writeCapture(root: string, c: { card: InstrumentCard; idn: Idn; driver: string; waves: Waveform[]; labels: ChannelLabel[]; settings?: ScopeSettings; serial?: string; designKey?: string; note?: string; supplies?: InstrumentSnapshot["supplies"] }, writer: Writer, at = new Date()): Promise<CaptureRecord> {
+export async function writeCapture(root: string, c: { card: InstrumentCard; idn: Idn; driver: string; waves: Waveform[]; labels: ChannelLabel[]; settings?: ScopeSettings; unread?: string[]; serial?: string; designKey?: string; note?: string; supplies?: InstrumentSnapshot["supplies"]; /** From a scope on somebody's own desk (Qixi Q0116): the folder to keep it in, about no card of the bench's. */ shared?: string }, writer: Writer, at = new Date()): Promise<CaptureRecord> {
   const stamp = at.toISOString().replace(/[:.]/g, "-").replace(/Z$/, "");
   // A unit's captures go in its folder, with its cell (Qixi Q0008).
-  const dir = c.serial ? resolveUnitPath(root, `${UNITS_DIR}/${c.serial}/captures`) : `${LAB_DIR}/captures`;
+  const dir = c.shared ?? (c.serial ? resolveUnitPath(root, `${UNITS_DIR}/${c.serial}/captures`) : `${LAB_DIR}/captures`);
   const path = `${dir}/${stamp}-${c.card.id}.csv`;
   mkdirSync(dirname(join(root, path)), { recursive: true });
   writeFileSync(join(root, path), csv(c.waves, c.labels));
   const id = `capture-${stamp}-${c.card.id}`;
-  const about: Record<string, unknown>[] = [{ instrument: c.card.id }];
+  const about: Record<string, unknown>[] = c.shared ? [] : [{ instrument: c.card.id }];
   if (c.serial) about.push({ unit: c.serial });
   for (const l of c.labels) if (l.net && c.designKey) about.push({ net: `${c.designKey}/${l.net}`, alias: l.net });
   const title = `${c.card.name} capture${c.serial ? ` on ${c.serial}` : ""}${c.labels.some((l) => l.net) ? ` (${c.labels.filter((l) => l.net).map((l) => l.net).join(", ")})` : ""}`;
   const node = {
     id, kind: "capture", title, at: at.toISOString(), about,
     instrument: { ...snapshot(c.card, c.idn, `driver ${c.driver}`), ...(c.supplies?.length ? { supplies: c.supplies } : {}) },
-    channels: c.waves.map((w) => ({ channel: w.channel, samples: w.y.length, dt: w.dt, t0: w.t0, ...(c.labels.find((l) => l.channel === w.channel)?.net ? { net: c.labels.find((l) => l.channel === w.channel)!.net } : {}) })),
+    channels: c.waves.map((w) => ({ channel: w.channel, samples: w.y.length, dt: w.dt, t0: w.t0, ...(w.clipped ? { clipped: w.clipped } : {}), ...(w.notes?.length ? { notes: w.notes } : {}), ...(c.labels.find((l) => l.channel === w.channel)?.net ? { net: c.labels.find((l) => l.channel === w.channel)!.net } : {}) })),
     ...(c.settings ? { settings: c.settings } : {}),
+    ...(c.unread?.length ? { settingsUnread: c.unread } : {}),
     ...(c.note ? { note: c.note } : {}),
   };
   const r = await writeNode(root, { path: `${path}.json`, node }, writer);
@@ -314,20 +427,23 @@ const railOf = (r: RailSource, ch: number, asked: number) => (typeof r === "func
 
 /** Connect to a supply and pick its driver (the line-protocol driver is set on the card and skips *IDN?). */
 export async function withSupply<T>(card: InstrumentCard, fn: (h: SupplyHandle) => Promise<T>, opts: { urgent?: boolean } = {}): Promise<T> {
-  return withInstrument(card, async (t) => {
-    let idn: Idn | undefined;
-    let drv = card.driver && card.driver !== "auto" ? DRIVERS.find((x) => x.id === card.driver) : undefined;
-    if (drv?.id !== "line-supply") {
-      idn = await identify(t);
-      drv = driverFor(idn, card.driver);
-    }
-    if (!drv?.supply) throw new Error(`${card.name}: no supply driver for ${idn?.model || "it"} (set the card's driver to scpi-supply, rigol-dp800, siglent-spd or line-supply)`);
-    const cfg: SupplyConfig = card.supply ?? {};
-    const ratings = drv.supply.ratings(cfg, idn);
-    const channels = cfg.channels ?? ratings.length;
-    while (ratings.length < channels) ratings.push(ratings.at(-1) ?? { maxVolts: 60, maxCurrent: 10 });
-    return fn({ t, d: drv.supply, driver: drv.id, cfg, channels, ratings, global: drv.supply.globalOutput(cfg, idn), ...(idn ? { idn } : {}) });
-  }, opts);
+  return withInstrument(card, async (t) => fn(await supplyOn(card, t)), opts);
+}
+
+/** The supply's handle: by what it answers, or (`byCard`) by what its card says, without asking it anything. */
+async function supplyOn(card: InstrumentCard, t: Transport, byCard = false): Promise<SupplyHandle> {
+  let idn: Idn | undefined;
+  let drv = card.driver && card.driver !== "auto" ? DRIVERS.find((x) => x.id === card.driver) : undefined;
+  if (drv?.id !== "line-supply") {
+    idn = byCard ? { manufacturer: card.manufacturer ?? "", model: card.model ?? "", serial: "", firmware: "" } : await identify(t);
+    drv = driverFor(idn, card.driver);
+  }
+  if (!drv?.supply) throw new Error(`${card.name}: no supply driver for ${idn?.model || "it"} (set the card's driver to scpi-supply, rigol-dp800, siglent-spd or line-supply)`);
+  const cfg: SupplyConfig = card.supply ?? {};
+  const ratings = drv.supply.ratings(cfg, idn);
+  const channels = cfg.channels ?? ratings.length;
+  while (ratings.length < channels) ratings.push(ratings.at(-1) ?? { maxVolts: 60, maxCurrent: 10 });
+  return { t, d: drv.supply, driver: drv.id, cfg, channels, ratings, global: drv.supply.globalOutput(cfg, idn), ...(idn ? { idn } : {}) };
 }
 
 export async function supplyRead(card: InstrumentCard, only?: number[]): Promise<{ channels: SupplyChannelState[]; driver: string; ratings: { maxVolts: number; maxCurrent: number }[]; idn?: Idn }> {
@@ -402,6 +518,10 @@ export async function applySupply(card: InstrumentCard, req: SupplyRequest, rail
         } catch (e) {
           throw new Error(`${(why as Error).message}. Switching CH${req.channel} off again FAILED (${(e as Error).message}): switch it off by hand`);
         }
+        // Off was sent; whether it is off is known only from the supply.
+        const now = await h.d.read(h.t, req.channel, h.cfg).catch(() => undefined);
+        if (now?.output && now.outputKnown !== false) throw new Error(`${(why as Error).message}. CH${req.channel} is still on after switching it off: switch it off by hand`);
+        if (!now || now.outputKnown === false) throw new Error(`${(why as Error).message}. "Off" was sent to CH${req.channel}, but the supply doesn't say whether it is off: check it by hand`);
         throw new Error(`${(why as Error).message}. CH${req.channel} was switched off.`);
       }
       throw why;
@@ -443,10 +563,25 @@ export async function applySupply(card: InstrumentCard, req: SupplyRequest, rail
  * protocol without a status query): then a person checks by hand.
  */
 export async function supplyAllOff(card: InstrumentCard): Promise<{ channels: SupplyChannelState[]; confirmed: boolean; stillOn: number[] }> {
-  return withSupply(card, async (h) => {
-    await h.d.allOff(h.t, h.cfg, h.channels);
+  return withInstrument(card, async (t) => {
+    // Off first, by the driver the card names, before asking anything: a supply that has stopped answering still hears it.
+    let sent: string | undefined;
+    const known = await supplyOn(card, t, true).catch(() => undefined);
+    if (known) {
+      sent = known.driver;
+      await known.d.allOff(t, known.cfg, known.channels).catch((e: unknown) => {
+        // A question at its end without an answer: the commands before it are out. Anything else: it is tried again below.
+        if (!(e instanceof NoAnswer || e instanceof LinkLost)) sent = undefined;
+      });
+    }
     const channels: SupplyChannelState[] = [];
-    for (let ch = 1; ch <= h.channels; ch++) channels.push(await h.d.read(h.t, ch, h.cfg));
+    try {
+      const h = await supplyOn(card, t);
+      if (h.driver !== sent || h.channels !== known?.channels) await h.d.allOff(t, h.cfg, h.channels);
+      for (let ch = 1; ch <= h.channels; ch++) channels.push(await h.d.read(t, ch, h.cfg));
+    } catch (e) {
+      throw new Error(`${card.name}: ${sent ? `"all off" was sent, but the supply doesn't say whether it is off` : `"all off" may not have reached it`} (${(e as Error).message}): check it, and switch it off by hand`);
+    }
     const stillOn = channels.filter((c) => c.output && c.outputKnown !== false).map((c) => c.channel);
     if (stillOn.length) throw new Error(`${card.name}: CH${stillOn.join(", CH")} still on after "all off": switch it off by hand`);
     return { channels, confirmed: channels.every((c) => c.outputKnown !== false), stillOn };

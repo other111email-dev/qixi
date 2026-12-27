@@ -8,7 +8,8 @@
  */
 import { Socket } from "node:net";
 import { open, type FileHandle } from "node:fs/promises";
-import { blockSize, decodeBlock } from "./scpi.ts";
+import { driverFor } from "./drivers.ts";
+import { blockSize, decodeBlock, parseIdn } from "./scpi.ts";
 
 export const Connection = {
   describe(c: ConnectionInfo): string {
@@ -49,6 +50,11 @@ export interface Transport {
   query(cmd: string): Promise<string>;
   /** Send a query whose answer is a definite-length block (#<n><len><bytes>). */
   queryBlock(cmd: string): Promise<Uint8Array>;
+  /**
+   * Send a query and read its whole answer as bytes, whatever is in it. `sizeOf` says from the first bytes how long
+   * the answer is (undefined: not known yet): a LAN or serial connection has no other way to tell where it ends.
+   */
+  queryMessage(cmd: string, sizeOf: (sofar: Uint8Array) => number | undefined): Promise<Uint8Array>;
   close(): Promise<void>;
   readonly label: string;
 }
@@ -63,14 +69,84 @@ function concat(a: Uint8Array, b: Uint8Array): Uint8Array {
   return out;
 }
 
+/** The instrument didn't answer (a timeout or a stalled transfer), as against an answer that makes no sense. */
+export class NoAnswer extends Error {}
+/** It doesn't answer known questions any more either: nothing it says can be trusted until it is connected anew. */
+export class LinkLost extends Error {}
+
+/** A name as *IDN? gives it: maker, model, serial, … with a word in the first two. Not a list of numbers (a late trace). */
+export function looksLikeName(answer: string): boolean {
+  const f = answer.split(",").map((x) => x.trim());
+  return f.length >= 3 && f.slice(0, 2).every((x) => x !== "") && f.slice(0, 2).some((x) => /[A-Za-z]{2}/.test(x) && !Number.isFinite(Number(x)));
+}
+
 /** Read helpers on top of "give me more bytes". */
 export abstract class Framed implements Transport {
   protected buf: Uint8Array = new Uint8Array(0);
+  /** Hears the bytes of each read as they came (scripts/lab-scope-check.ts keeps them). */
+  onBytes?: (chunk: Uint8Array) => void;
   /** A block's terminating newline may arrive later than the block: skip it then. */
   private afterBlock = false;
   abstract readonly label: string;
   protected abstract more(timeoutMs: number): Promise<void>;
-  abstract write(cmd: string): Promise<void>;
+  /** Put a line on the wire, whatever the state of the link. */
+  protected abstract send(cmd: string): Promise<void>;
+  /** After a question without an answer: see to it that the next answer belongs to its own question, or throw LinkLost. */
+  protected abstract recover(): Promise<void>;
+  private lateAnswer = false;
+  /** A question had no answer: one that still comes would be taken for the next question's. */
+  protected isLate(): boolean {
+    return this.lateAnswer;
+  }
+  protected setLate(late: boolean): void {
+    this.lateAnswer = late;
+  }
+  protected silence(why: string): Error {
+    this.setLate(true);
+    return new NoAnswer(why);
+  }
+  /**
+   * A command goes out at once whatever happened before it: "output off" must never wait for an instrument that has
+   * stopped answering. Only a question waits for the link to be put right (in a line with both, the commands go first).
+   */
+  async write(cmd: string): Promise<void> {
+    const parts = cmd.split(";");
+    const isQuestion = (c: string) => /^\s*[^\s"']*\?/.test(c);
+    if (this.isLate() && parts.some(isQuestion)) {
+      const commands = parts.filter((c) => c.trim() && !isQuestion(c));
+      if (commands.length) await this.send(commands.join(";"));
+      await this.recover();
+      return this.send(parts.filter(isQuestion).join(";"));
+    }
+    return this.send(cmd);
+  }
+  /**
+   * Ask two questions whose answers are known, reading past answers that are still on their way: first the name, then
+   * one whose answer can't be a name (each driver's own, `linkCheck`). Answers come in the order asked, so after both
+   * nothing is left over.
+   */
+  protected async verify(): Promise<void> {
+    const ask = async (q: string, ok: (answer: string) => boolean): Promise<string> => {
+      await this.send(q);
+      for (let i = 0; i < 4; i++) {
+        const got = await this.line();
+        if (ok(got)) return got;
+      }
+      throw new NoAnswer(`${this.label}: "${q}" got other answers`);
+    };
+    this.checking = true;
+    try {
+      const { question, ok } = driverFor(parseIdn(await ask("*IDN?", looksLikeName))).linkCheck ?? { question: "*OPC?", ok: /^\+?1$/ };
+      await ask(question, (x) => ok.test(x.trim()));
+    } finally {
+      this.checking = false;
+    }
+  }
+  private checking = false;
+  /** Tell `onBytes`, except of the link's own questions. */
+  protected heard(chunk: Uint8Array): void {
+    if (!this.checking) this.onBytes?.(chunk);
+  }
   abstract close(): Promise<void>;
   timeoutMs = 10_000;
   /** How an answer ends (serial devices differ; LAN and USB-TMC are always "lf"). */
@@ -96,7 +172,7 @@ export abstract class Framed implements Transport {
           }
           continue;
         }
-        if (Date.now() > deadline) throw new Error(`${this.label}: no answer within ${this.timeoutMs / 1000} s`);
+        if (Date.now() > deadline) throw this.silence(`${this.label}: no answer within ${this.timeoutMs / 1000} s`);
         await this.more(deadline - Date.now());
       }
     }
@@ -113,7 +189,7 @@ export abstract class Framed implements Transport {
         this.buf = this.buf.subarray(i + 1);
         return s;
       }
-      if (Date.now() > deadline) throw new Error(`${this.label}: no answer within ${this.timeoutMs / 1000} s`);
+      if (Date.now() > deadline) throw this.silence(`${this.label}: no answer within ${this.timeoutMs / 1000} s`);
       await this.more(deadline - Date.now());
     }
   }
@@ -139,7 +215,29 @@ export abstract class Framed implements Transport {
         else this.afterBlock = true;
         return data;
       }
-      if (Date.now() > deadline) throw new Error(`${this.label}: block answer incomplete after ${this.timeoutMs / 1000} s`);
+      if (Date.now() > deadline) throw this.silence(`${this.label}: block answer incomplete after ${this.timeoutMs / 1000} s`);
+      await this.more(deadline - Date.now());
+    }
+  }
+
+  async queryMessage(cmd: string, sizeOf: (sofar: Uint8Array) => number | undefined): Promise<Uint8Array> {
+    await this.write(cmd);
+    const deadline = Date.now() + this.timeoutMs;
+    for (;;) {
+      // The newline after the block before this one.
+      if (this.afterBlock && this.buf[0] === 10) {
+        this.buf = this.buf.subarray(1);
+        this.afterBlock = false;
+      }
+      const size = this.buf.length ? sizeOf(this.buf) : undefined;
+      if (size !== undefined && this.buf.length >= size) {
+        const out = this.buf.slice(0, size);
+        this.buf = this.buf.subarray(size);
+        if (this.buf[0] === 10) this.buf = this.buf.subarray(1);
+        else this.afterBlock = true;
+        return out;
+      }
+      if (Date.now() > deadline) throw this.silence(`${this.label}: ${this.buf.length ? "the answer stopped part-way" : "no answer"} within ${this.timeoutMs / 1000} s`);
       await this.more(deadline - Date.now());
     }
   }
@@ -150,24 +248,36 @@ export class TcpTransport extends Framed {
   private sock: Socket;
   private waiters: (() => void)[] = [];
   private error?: Error;
-  private constructor(sock: Socket, label: string) {
+  private address: [string, number];
+  private constructor(sock: Socket, host: string, port: number) {
     super();
+    this.label = `${host}:${port}`;
+    this.address = [host, port];
     this.sock = sock;
-    this.label = label;
+    this.listen(sock);
+  }
+  private listen(sock: Socket) {
     sock.on("data", (d: Buffer) => {
+      if (sock !== this.sock) return;
       this.buf = concat(this.buf, new Uint8Array(d));
+      this.heard(new Uint8Array(d));
       for (const w of this.waiters.splice(0)) w();
     });
     sock.on("error", (e) => {
+      if (sock !== this.sock) return;
       this.error = e;
       for (const w of this.waiters.splice(0)) w();
     });
     sock.on("close", () => {
-      this.error ??= new Error(`${label}: connection closed`);
+      if (sock !== this.sock) return;
+      this.error ??= new Error(`${this.label}: connection closed`);
       for (const w of this.waiters.splice(0)) w();
     });
   }
-  static connect(host: string, port: number, timeoutMs = 5000): Promise<TcpTransport> {
+  static async connect(host: string, port: number, timeoutMs = 5000): Promise<TcpTransport> {
+    return new TcpTransport(await TcpTransport.dial(host, port, timeoutMs), host, port);
+  }
+  private static dial(host: string, port: number, timeoutMs: number): Promise<Socket> {
     return new Promise((resolve, reject) => {
       const sock = new Socket();
       const t = setTimeout(() => {
@@ -181,7 +291,9 @@ export class TcpTransport extends Framed {
       sock.connect(port, host, () => {
         clearTimeout(t);
         sock.setNoDelay(true);
-        resolve(new TcpTransport(sock, `${host}:${port}`));
+        sock.removeAllListeners("error");
+        sock.on("error", () => undefined); // the transport listens in a moment
+        resolve(sock);
       });
     });
   }
@@ -195,7 +307,23 @@ export class TcpTransport extends Framed {
       });
     });
   }
-  async write(cmd: string): Promise<void> {
+  /** A late answer goes to the connection that asked: make a new one. */
+  protected async recover(): Promise<void> {
+    const old = this.sock;
+    let sock: Socket;
+    try {
+      old.destroy();
+      sock = await TcpTransport.dial(...this.address, 5000);
+    } catch (e) {
+      throw new LinkLost(`${this.label}: no answer to a question, and connecting again failed (${(e as Error).message})`);
+    }
+    this.sock = sock;
+    delete this.error;
+    this.discardInput();
+    this.listen(sock);
+    this.setLate(false);
+  }
+  protected async send(cmd: string): Promise<void> {
     if (this.error) throw this.error;
     await new Promise<void>((resolve, reject) => this.sock.write(enc.encode(`${cmd}\n`), (e) => (e ? reject(e) : resolve())));
   }
@@ -205,38 +333,209 @@ export class TcpTransport extends Framed {
   }
 }
 
-/** USB-TMC through Linux's usbtmc kernel driver: each read returns what the instrument sent. */
+/** An open /dev/usbtmcN: each write is one message to the instrument, each read one request for (part of) its answer. */
+export interface UsbtmcPort {
+  read(into: Uint8Array): Promise<number>;
+  write(bytes: Uint8Array): Promise<void>;
+  close(): Promise<void>;
+  /** Another one after the instrument was unplugged or switched off and is back. */
+  id?: string;
+}
+
+/** Paths that aren't a device file but a simulated instrument in this process (fake.ts, tests). */
+export const simulatedUsbtmc = new Map<string, () => UsbtmcPort>();
+
+/**
+ * How much one read asks for. The kernel driver passes this on as the transfer size, and an instrument may send less,
+ * so by the USB-TMC standard any size works and a small one is harmless; a long answer takes more reads. Not larger:
+ * the one instrument tried (a Hantek DSO2C10, docs/lab-hantek) stalls when asked for 16384 or 65536.
+ */
+export const USBTMC_READ = 4096;
+
+/** Links whose last question got no answer (path → the port's id): kept across connections, because each bench action opens its own. */
+const unsureLinks = new Map<string, string | undefined>();
+
+/**
+ * USB-TMC through Linux's usbtmc kernel driver. What is right by the standard (USBTMC 1.0, USB488), for every
+ * instrument:
+ * - the end of a message ends an answer; a newline is usual at the end but not needed. The kernel's read() doesn't
+ *   hand on the end-of-message bit, so the end is seen as a read that returned less than was asked for.
+ * - *IDN? is answered by every USB488 instrument and changes nothing: it is how a link is tried after a timeout.
+ * What is Qixi's own care, harmless for the others:
+ * - an instrument that has ended an answer on this link with a newline is held to it: a short read without one is
+ *   then only a part, and reading goes on.
+ * - an answer as long as a whole number of reads looks unfinished. A known length (a block) or a newline settles it;
+ *   without either one more read is made, and if nothing comes what is there is the answer.
+ * - after a timeout the device is closed and opened, and the next question waits until two others got their own answers
+ *   (`verify`). A command doesn't wait. An instrument that was plugged in again starts afresh.
+ *   NOT PROVEN on a real instrument: closing and opening gives the kernel driver a fresh start, but Node has no ioctl,
+ *   so the USB clear commands (CLEAR, CLEAR_HALT) that freed the Hantek after a stall can't be sent. If it stays stuck,
+ *   the message says to unplug it.
+ */
 export class UsbtmcTransport extends Framed {
   readonly label: string;
-  private fh: FileHandle;
-  private constructor(fh: FileHandle, label: string) {
+  private path: string;
+  private port: UsbtmcPort;
+  /** Its answers end in a newline (seen on this connection). */
+  private newlineEnds = false;
+  private constructor(port: UsbtmcPort, path: string) {
     super();
-    this.fh = fh;
-    this.label = label;
+    this.port = port;
+    this.path = path;
+    this.label = path;
   }
   static async open(path: string): Promise<UsbtmcTransport> {
-    if (process.platform !== "linux") throw new Error("USB-TMC is only built for Linux so far (the kernel's usbtmc driver); use the instrument's LAN port, or the ad-hoc route");
+    return new UsbtmcTransport(await openUsbtmc(path), path);
+  }
+
+  private async readOnce(): Promise<Uint8Array> {
+    const chunk = new Uint8Array(USBTMC_READ);
     try {
-      return new UsbtmcTransport(await open(path, "r+"), path);
+      return chunk.subarray(0, await this.port.read(chunk));
     } catch (e) {
-      const code = (e as NodeJS.ErrnoException).code;
-      if (code === "EACCES") throw new Error(`No permission to open ${path}: add a udev rule for the instrument (or your user to its group)`);
-      if (code === "ENOENT") throw new Error(`${path} doesn't exist: is the instrument plugged in and on? (ls /dev/usbtmc*)`);
-      throw e;
+      throw this.lost(e);
     }
   }
-  protected async more(): Promise<void> {
-    const chunk = new Uint8Array(65536);
-    const { bytesRead } = await this.fh.read(chunk, 0, chunk.length, null);
-    if (!bytesRead) throw new Error(`${this.label}: no answer`);
-    this.buf = concat(this.buf, chunk.subarray(0, bytesRead));
+  private lost(e: unknown): Error {
+    const code = (e as NodeJS.ErrnoException).code ?? "";
+    this.setLate(true);
+    if (code === "ENODEV" || code === "ESHUTDOWN") return new Error(`${this.label}: the instrument is gone (unplugged or switched off)`);
+    if (code === "ETIMEDOUT") return new NoAnswer(`${this.label}: no answer (it may not know this command)`);
+    return new NoAnswer(`${this.label}: no answer${code ? ` (${code})` : `: ${(e as Error).message}`}`);
   }
-  async write(cmd: string): Promise<void> {
-    await this.fh.write(enc.encode(`${cmd}\n`));
+  protected async more(): Promise<void> {
+    const got = await this.readOnce();
+    if (got.length) this.heard(got.slice());
+    this.buf = concat(this.buf, got);
+  }
+
+  /** One answer. `sizeOf` as in queryMessage; without it the answer is text, ended by its message. */
+  private async message(sizeOf?: (sofar: Uint8Array) => number | undefined): Promise<Uint8Array> {
+    const deadline = Date.now() + this.timeoutMs;
+    for (;;) {
+      const before = this.buf.length;
+      let read = 0;
+      try {
+        await this.more();
+        read = this.buf.length - before;
+      } catch (e) {
+        // Asked once more to be sure of the end, and there was nothing: what came is the answer.
+        if (before && !sizeOf && e instanceof NoAnswer) return this.take();
+        throw e;
+      }
+      const size = this.buf.length ? sizeOf?.(this.buf) : undefined;
+      if (size !== undefined) {
+        if (this.buf.length >= size) {
+          // The newline after a block that filled its last read exactly is still to come: fetch it, or the next question finds it.
+          if (this.buf.length === size && read === USBTMC_READ && this.newlineEnds) await this.more().catch(() => undefined);
+          return this.take();
+        }
+        if (!read) throw this.silence(`${this.label}: the answer stopped after ${this.buf.length} of ${size} bytes`);
+      } else {
+        if (!this.buf.length) throw new Error(`${this.label}: no answer`);
+        const newline = this.buf[this.buf.length - 1] === 10;
+        if (!read || (newline && !sizeOf)) return this.take();
+        if (read < USBTMC_READ && (!this.newlineEnds || sizeOf)) return this.take();
+      }
+      if (Date.now() > deadline) throw this.silence(`${this.label}: the answer didn't end within ${this.timeoutMs / 1000} s`);
+    }
+  }
+  private take(): Uint8Array {
+    const b = this.buf;
+    this.buf = new Uint8Array(0);
+    return b;
+  }
+
+  protected override async line(): Promise<string> {
+    const b = await this.message();
+    this.newlineEnds = b[b.length - 1] === 10;
+    return dec.decode(b).replace(/^\n/, "").replace(/[\r\n]+$/, "");
+  }
+  override async queryBlock(cmd: string): Promise<Uint8Array> {
+    await this.write(cmd);
+    const hash = (b: Uint8Array) => b.indexOf(35);
+    const b = await this.message((x) => {
+      const n = hash(x) < 0 ? undefined : blockSize(x.subarray(hash(x)));
+      return n === undefined ? undefined : hash(x) + n;
+    });
+    const block = hash(b) < 0 ? undefined : b.subarray(hash(b));
+    if (!block || blockSize(block) === undefined) throw new Error(`${this.label}: "${cmd}" wasn't answered with a block of data`);
+    return decodeBlock(block).slice();
+  }
+  override async queryMessage(cmd: string, sizeOf: (sofar: Uint8Array) => number | undefined): Promise<Uint8Array> {
+    await this.write(cmd);
+    return this.message(sizeOf);
+  }
+
+  protected override isLate(): boolean {
+    return unsureLinks.has(this.path) && unsureLinks.get(this.path) === this.port.id;
+  }
+  protected override setLate(late: boolean): void {
+    if (late) unsureLinks.set(this.path, this.port.id);
+    else unsureLinks.delete(this.path);
+  }
+  private async reopen(): Promise<void> {
+    await this.port.close().catch(() => undefined);
+    this.port = await openUsbtmc(this.path);
+    this.discardInput();
+  }
+  protected async recover(): Promise<void> {
+    const until = Date.now() + 20_000;
+    for (let i = 0; i < 4 && Date.now() < until; i++) {
+      await this.reopen();
+      try {
+        await this.verify();
+        this.setLate(false);
+        return;
+      } catch {
+        // the first question after a stall may fail; asked again
+      }
+    }
+    throw new LinkLost(`${this.label}: the instrument stopped answering after a question it didn't answer. Unplug its USB cable and plug it in again, or switch it off and on.`);
+  }
+  protected async send(cmd: string): Promise<void> {
+    // What is left of an answer nobody read isn't the answer to this.
+    this.discardInput();
+    const bytes = enc.encode(`${cmd}\n`);
+    try {
+      await this.port.write(bytes);
+    } catch (e) {
+      const why = this.lost(e);
+      if (cmd.includes("?")) throw why;
+      // A command, perhaps "output off": once more on a freshly opened device.
+      try {
+        await this.reopen();
+        await this.port.write(bytes);
+      } catch {
+        throw why;
+      }
+    }
   }
   async close(): Promise<void> {
-    await this.fh.close();
+    await this.port.close();
   }
+}
+
+async function openUsbtmc(path: string): Promise<UsbtmcPort> {
+  const sim = simulatedUsbtmc.get(path);
+  if (sim) return sim();
+  if (process.platform !== "linux") throw new Error("USB-TMC is only built for Linux so far (the kernel's usbtmc driver); use the instrument's LAN port, or the ad-hoc route");
+  let fh: FileHandle;
+  try {
+    fh = await open(path, "r+");
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    if (code === "EACCES") throw new Error(`No permission to open ${path}: add a udev rule for the instrument (or your user to its group)`);
+    if (code === "ENOENT") throw new Error(`${path} doesn't exist: is the instrument plugged in and on? (ls /dev/usbtmc*)`);
+    throw e;
+  }
+  return {
+    // The device file is made anew each time the instrument appears.
+    id: String((await fh.stat()).ino),
+    read: async (into) => (await fh.read(into, 0, into.length, null)).bytesRead,
+    write: async (bytes) => void (await fh.write(bytes)),
+    close: () => fh.close(),
+  };
 }
 
 export async function connect(c: ConnectionInfo): Promise<Transport> {

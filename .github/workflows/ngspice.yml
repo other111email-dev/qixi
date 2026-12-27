@@ -10,7 +10,7 @@
 # only the system's own libraries.
 #
 # Started by hand (Actions → ngspice → Run workflow), or by setup.yml / release.yml (all but Linux on Arm), or by arm.yml
-# (`only: linux-arm64`) or public-server.yml (`only: linux-x64`).
+# (`only: linux-arm64`), public-server.yml (`only: linux-x64`) or server-programs.yml (`only: linux-both`).
 name: ngspice
 
 on:
@@ -18,7 +18,7 @@ on:
   workflow_call:
     inputs:
       only:
-        description: "linux-arm64, linux-x64: only that one; setups: those a Setup carries (all but linux-arm64); empty: all"
+        description: "linux-arm64, linux-x64: only that one; linux-both: those two; setups: those a Setup carries (all but linux-arm64); empty: all"
         type: string
         default: ""
 

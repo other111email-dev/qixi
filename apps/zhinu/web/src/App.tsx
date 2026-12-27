@@ -76,7 +76,8 @@ import { needsOf, noteOf, planStepWindows, stepWindows, windowsNow } from "./ste
 import { useSimDecor } from "./sim/explorer.ts";
 import type { ToastAction } from "./undo-note.ts";
 import { assemblyWindows, DOCK_APP, dockMemoryOn, layoutToRestore, savableLayout, savedBefore, saveLayoutPatch } from "./dock-memory.ts";
-import { isOwner, lazyChunk, lazyPanel, useJoinAsks, useSharedAsks } from "@qixi/workbench";
+import { SharingNow } from "./bench/SharingNow.tsx";
+import { lazyChunk, lazyPanel, useJoinAsks, useSharedAsks } from "@qixi/workbench";
 import { ZhinuPeople } from "./people.tsx";
 // Notes a person's open gestures from the start, for the Plot that loads later (plot-gestures.ts).
 import "./workbench/plot-gestures.ts";
@@ -1568,8 +1569,8 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
         tools={
           <>
             <button className={`icon${open.simulate ? " on" : ""}`} onClick={() => togglePanel("simulate")} aria-pressed={open.simulate} title="The Simulation window: tests, variables, sweeps and corners, outputs with specs, results (ngspice; D0504)">Simulate</button>
-            {/* The owner's alone (access/methods.ts): nobody else could do anything in it (Q0098). */}
-            {z.has("lab") && isOwner(src.client) && <button className={`icon${open.lab ? " on" : ""}`} onClick={() => togglePanel("lab")} aria-pressed={open.lab} title="Lab bench: instruments, readings and captures on a unit, into the waveform browser (D0116)">Lab</button>}
+            {/* For everybody: the bench is the owner's alone (Q0098), a scope on one's own desk and those others share are not (Q0116). */}
+            {z.has("lab") && src.client && <button className={`icon${open.lab ? " on" : ""}`} onClick={() => togglePanel("lab")} aria-pressed={open.lab} title="Lab bench: instruments, readings and captures on a unit, into the waveform browser (D0116)">Lab</button>}
             {/* Plot between Lab and Library (batch 26 d13; Ben: "add "Graph" or "Plot" button to overall zhinu top bar, between Lab and
                 Library buttons"). Plot belongs to Simulate (core) and Lab, so it is always there. */}
             <button className="icon" onClick={() => api.current && showPlotWindow(api.current)} title="Plot: the waveform window; brings it forward, or opens an empty one with Open… (CSV, ngspice raw) and the recent runs and captures (D0464)" aria-label="Plot">Plot</button>
@@ -1589,6 +1590,7 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
         }}
         afterConn={
           <>
+            <SharingNow />
             {!editor && <span className="role-badge" data-role={role} title="Technician: browse, comment, mark probes and record measurements; editing the schematic is for engineers (D0069)">Technician</span>}
             <ZhinuPeople client={src.client} people={src.people} sheetName={z.sheetName} />
             {src.presence.filter((p) => p.actor.kind === "agent").map((p) => (

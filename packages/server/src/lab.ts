@@ -15,8 +15,8 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { relative } from "node:path";
-import { type Actor, designKey, firstCrossing, isQueryLine, type LabLink, type LabPending, type LabTermLine, type Methods, overlayPlot, type PlotData, type Project, SUPPLY_MAY_BE_ON, traceOfNet } from "@zhinu/core";
-import { captureScope, DMM_FUNCTIONS, describeCard, driverFor, DRIVERS, FAKE_MODELS, type FakeInstrument, identify, InstrumentCard, keepScript, loadInstruments, readDmm, saveInstrument, scopeSettings, serialMismatch, setInstrumentStatus, setupScope, type SignalSpec, snapshot, startFake, statusOfCard, withInstrument, writeCapture, writeReading, loadReadings } from "@zhinu/lab";
+import { type Actor, designKey, firstCrossing, isQueryLine, type LabLink, type LabPending, type LabSharedMethods, type LabTermLine, type Methods, overlayPlot, type PlotData, type Project, SUPPLY_MAY_BE_ON, traceOfNet } from "@zhinu/core";
+import { captureScope, DMM_FUNCTIONS, describeCard, describeWaves, driverFor, DRIVERS, FAKE_MODELS, type FakeInstrument, identify, InstrumentCard, keepScript, loadInstruments, readDmm, saveInstrument, scopeSettings, serialMismatch, setInstrumentStatus, setupScope, type SignalSpec, snapshot, startFake, statusOfCard, withInstrument, writeCapture, writeReading, loadReadings } from "@zhinu/lab";
 import { instrumentFiles, onInstrumentTraffic, wavesToPlot } from "@zhinu/lab";
 import { applySupply, type ConsoleSettings, describeLine, describeSupplyConditions, DutConsole, type FakeDut, type FakeSupply, fmtA, listSerialPorts, planSupply, railLimitsFromFacts, type RailLimit, saveUnitConsoleSettings, startFakeDut, startFakeSupply, supplyAllOff, type SupplyChannelState, supplyRead, unitConsoleSettings, writeConsoleLog } from "@zhinu/lab";
 import type { InstrumentSnapshot, LabConsoleInfo, LabConsoleLine, LabSerialPort, LabSupplyChannel } from "@zhinu/core";
@@ -25,7 +25,8 @@ import { moveToTrash, whoOf } from "./trash.ts";
 import { writerOf } from "./units.ts";
 import { relKey } from "@zhinu/kb-host";
 
-type LabMethod = Extract<keyof Methods, `lab.${string}`>;
+/** The server's own bench; scopes people share from their desks are lab-shared.ts (Q0116). */
+type LabMethod = Exclude<Extract<keyof Methods, `lab.${string}`>, keyof LabSharedMethods>;
 type Handlers = { [M in LabMethod]: (params: Methods[M]["params"], client: { actor: Actor }) => Promise<Methods[M]["result"]> | Methods[M]["result"] };
 
 export interface LabHost {
@@ -501,8 +502,8 @@ export class LabHostState {
         this.writable(card, "changing its settings");
         const summary = `change ${card.name}'s settings: ${JSON.stringify(settings)}`;
         await this.approve(client.actor, id, "setup", summary);
-        await setupScope(card, settings);
-        return { message: `${card.name} set up.` };
+        const { report } = await setupScope(card, settings);
+        return { message: `${card.name} set up.${report.length ? ` Read back: ${report.join("; ")}.` : ""}` };
       },
       "lab.capture": async ({ id, channels, serial, single, overlaySim }, client) => {
         checkUnit(serial);
@@ -513,7 +514,7 @@ export class LabHostState {
         const cap = await captureScope(card, channels.map((c) => c.channel), { single: !!single });
         const key = keyFor(serial);
         const supplies = this.suppliesOn();
-        const rec = await writeCapture(ws(), { card, idn: cap.idn, driver: cap.driver, waves: cap.waves, labels: channels, settings: cap.settings, ...(serial ? { serial } : {}), ...(key ? { designKey: key } : {}), ...(supplies.length ? { supplies } : {}) }, w);
+        const rec = await writeCapture(ws(), { card, idn: cap.idn, driver: cap.driver, waves: cap.waves, labels: channels, settings: cap.settings, unread: cap.unread, ...(serial ? { serial } : {}), ...(key ? { designKey: key } : {}), ...(supplies.length ? { supplies } : {}) }, w);
         let plot: PlotData = rec.plot;
         const notes: string[] = [];
         if (overlaySim) {
@@ -532,12 +533,12 @@ export class LabHostState {
         }
         if (serial) this.host.changed(serial);
         const mismatch = serialMismatch(card, cap.idn);
-        return { path: rec.path, plot, text: [`Captured ${cap.waves.length} channel(s) from ${card.name} into ${rec.path}.`, ...notes, ...(mismatch ? [mismatch] : [])].join(" ") };
+        return { path: rec.path, plot, text: [`Captured ${cap.waves.length} channel(s) from ${card.name} into ${rec.path}.`, describeWaves(cap.waves, channels, cap.unread), ...notes, ...(mismatch ? [mismatch] : [])].join(" ") };
       },
       "lab.frame": async ({ id, channels }, client) => {
         const card = await this.ready(this.card(id), writerOf(client.actor));
         // The live view's traffic stays out of the terminal (muted for this call only; others on the device still show).
-        const cap = await listening.run({ mute: true }, () => captureScope(card, channels.map((c) => c.channel)));
+        const cap = await listening.run({ mute: true }, () => captureScope(card, channels.map((c) => c.channel), { settings: false }));
         return { plot: wavesToPlot(cap.waves, channels, `Live: ${card.name}`), at: new Date().toISOString() };
       },
       "lab.pending": () => this.list(),

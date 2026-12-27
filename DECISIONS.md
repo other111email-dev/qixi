@@ -106,7 +106,7 @@ A few records about the project's own working setup are left out, so the numberi
 
 ### Qixi (the whole suite)
 
-Cited in code as Q0001. 106 records.
+Cited in code as Q0001. 108 records.
 
 - **Q0001** Qixi decision records: decisions about the whole suite go in docs/decisions/ with Q ids — accepted
 - **Q0002** 3D views orbit without a stop (one shared rotator in @qixi/workbench); a find pill's marker shows in every view at a size you can see — proposed
@@ -214,6 +214,8 @@ Cited in code as Q0001. 106 records.
 - **Q0107** Ink is shown from the moment the pen lifts and saved behind it; its save touches only its own file — proposed
 - **Q0110** Somebody who wasn't invited may ask to join with a Google or GitHub account; an owner says yes or no; until the yes they reach nothing; off until an owner turns it on — proposed
 - **Q0111** A server has several knowledge bases, one private for each person; later single projects are shared, and an installed Qixi syncs with the server — proposed
+- **Q0113** A server's install fetches the Arduino tools from Arduino, at versions and hashes that Qixi names, and builds there the two examples that ship without a build; status ends with what is missing and the line that adds it — proposed
+- **Q0116** On a Qixi server, people use the oscilloscope on their own desk through their browser: the browser tab carries the server's questions, lets through only what a scope's window needs, and sharing ends with the tab — proposed
 
 ### Zhinü (schematic editor)
 

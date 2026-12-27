@@ -161,6 +161,7 @@ export * from "./system-protocol.ts";
 export * from "./units.ts";
 export * from "./units-protocol.ts";
 export * from "./lab-protocol.ts";
+export * from "./lab-shared-protocol.ts";
 export * from "./diagnosis.ts";
 export * from "./bringup.ts";
 export * from "./wave-features.ts";

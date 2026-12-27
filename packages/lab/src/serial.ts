@@ -25,7 +25,7 @@ import { closeSync, constants, existsSync, openSync, readdirSync, readFileSync, 
 import { basename, dirname, join, resolve } from "node:path";
 import { ReadStream, WriteStream } from "node:tty";
 import { promisify } from "node:util";
-import { Framed, type SerialLine } from "./transport.ts";
+import { Framed, LinkLost, type SerialLine } from "./transport.ts";
 
 const run = promisify(execFile);
 
@@ -163,6 +163,7 @@ export class SerialTransport extends Framed {
       b.set(this.buf);
       b.set(d, this.buf.length);
       this.buf = b;
+      this.heard(new Uint8Array(d));
       for (const w of this.waiters.splice(0)) w();
     });
     port.onClose((e) => {
@@ -183,7 +184,19 @@ export class SerialTransport extends Framed {
       });
     });
   }
-  async write(cmd: string): Promise<void> {
+  /** A late answer still comes down the same wire, so it is read past; only SCPI has questions with known answers for that. */
+  protected async recover(): Promise<void> {
+    const lost = (why: string) => new LinkLost(`${this.label}: a question had no answer, so later answers can't be told apart (${why}). Commands still go out; connect again for more questions.`);
+    if (this.replyEnd === "idle") throw lost("this protocol has no question to check with");
+    this.discardInput();
+    try {
+      await this.verify();
+    } catch (e) {
+      throw lost((e as Error).message);
+    }
+    this.setLate(false);
+  }
+  protected async send(cmd: string): Promise<void> {
     if (this.error) throw this.error;
     await this.port.write(cmd + this.eol);
   }

@@ -399,6 +399,8 @@ export function diagnosisHandlers(host: DiagnosisHost): Handlers {
     const plot = parsePlot(readFileSync(at(path), "utf8"));
     const tr = plot.traces.find((t) => (channel !== undefined && t.name.startsWith(`CH${channel}`)) || t.name.split(/\s+/).includes(net) || t.name.includes(net)) ?? plot.traces[0];
     if (!tr) throw new Error(`${path} has no traces`);
+    // A trace cut off at the scope's range has no height, and its gaps aren't edges.
+    if (tr.warning) throw new Error(`${tr.name} can't be judged: ${tr.warning}`);
     const f = waveFeatures(tr.x ?? plot.x.values, tr.y);
     return Object.fromEntries(Object.entries(f).filter(([, v]) => v !== undefined)) as Record<string, number | string>;
   };

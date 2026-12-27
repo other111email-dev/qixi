@@ -84,7 +84,7 @@ test("Zhinü: a changed program says before Run that this server can't build it;
   const f = await rpc!.call("code.read", { program: "blink", file: "blink.ino" });
   await rpc!.call("code.write", { program: "blink", files: { "blink.ino": f.text.replaceAll("delay(500)", "delay(100)") }, fileHashes: { "blink.ino": f.hash }, why: "e2e" });
   const list = await rpc!.call("code.list", {});
-  expect(list.noBuild).toMatch(/guide to setting up a server|bubblewrap/); // the owner's agent: how
+  expect(list.noBuild).toMatch(/sudo qixi-server arduino|bubblewrap/); // the owner's agent: how
   await page.evaluate(() => window.dispatchEvent(new CustomEvent("zhinu-code", { detail: {} })));
   const code = page.getByTestId("code-window");
   await expect(code).toBeVisible();
