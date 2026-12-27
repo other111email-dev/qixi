@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 # server-setup.sh: Qixi on a plain Linux server with systemd (Qixi Q0059; docs/server.md says how to use it).
 #
-#   sudo scripts/server-setup.sh install --url https://<name> [--from <folder>] [--port 5173] [--backup-at 03:30] [--engine <file>] [--ngspice <file>]
-#   sudo qixi-server update --from <folder> [--engine <file>] [--ngspice <file>]     build another version, back up, switch to it; goes back by itself when it doesn't answer
+#   sudo scripts/server-setup.sh install --url https://<name> [--from <folder>] [--port 5173] [--backup-at 03:30] [--engine <file>] [--ngspice <file>] [--no-arduino]
+#   sudo qixi-server update --from <folder> [--engine <file>] [--ngspice <file>] [--no-arduino]     build another version, back up, switch to it; goes back by itself when it doesn't answer
 #   sudo qixi-server back [--with-data]         the version before; --with-data: also the data as it was before the update
 #   sudo qixi-server backup                     a backup now (nightly by itself)
 #   sudo qixi-server restore <backup file>      put a backup's data back; the present data is moved aside, never deleted
 #   sudo qixi-server invite <name> [--as owner|editor|viewer]     a one-time sign-in link (default: editor)
 #   sudo qixi-server people …                   list, remove, cancel, set, remove-person, take-over, sign-in-with, asking, let-in, refuse, let-anyone-in, unlink (as `zhinu people`)
-#   sudo qixi-server status
+#   sudo qixi-server status                     what is there, what is missing, and the line that adds it
+#   sudo qixi-server arduino                    the Arduino tools and the examples built with them, now
 #
 # <folder>: Qixi's source: a git checkout (its committed files are taken) or an unpacked copy. Default: this one.
 # --engine <file>: Niulang's native engine for this machine's processor (niulang-engine-linux-….tar.gz, docs/server.md).
@@ -18,6 +19,9 @@
 # --unlisted: take a file although that list names another one or none (one you built yourself).
 # KiCad's symbols and footprints come with every version, as in Qixi's Setups: fetched and checked by the source's own
 # scripts/fetch-kicad-libraries.mjs, 23 MB the first time, 376 MB on the disk.
+# The Arduino tools (compilers for the Uno and the Pico, the Servo library) come from their makers into /opt/qixi/arduino
+# (Q0113): about 200 MB to fetch, 1 GB on the disk, and again only when scripts/server-arduino.tsv changes. --no-arduino
+# leaves them out, from then on too, until `qixi-server arduino`. Without them, or without a connection, all else goes on.
 #
 # What it makes:
 #   /opt/qixi/releases/<id>/   the versions, root's, which Qixi can read and not change; /opt/qixi/current and previous point at two
@@ -55,7 +59,7 @@ ENV_FILE=$ETC/server.env
 # How many nightly backups stay: a choice, a week and a day.
 KEEP=8
 
-usage() { sed -n '4,11s/^# \{0,1\}//p' "$0"; }
+usage() { sed -n '4,12s/^# \{0,1\}//p' "$0"; }
 # Changes the system: only told in a rehearsal.
 sys() { if [ -n "$R" ]; then echo "$*" >>"$R/commands.log"; else "$@"; fi; }
 # as <user> <command…>: with nothing of root's environment, and in a session of its own: a program on root's terminal
@@ -229,26 +233,197 @@ kicad_libraries() {
   fi
   as qixi-build rm -rf -- "${stage:?}/${KICAD:?}" </dev/null || true
 }
+# ---- the Arduino tools (Q0113) ----
+
+# Outside the versions: they change far more seldom, and `back` can go on with the newer ones. The build user fetches,
+# root keeps a copy that root made. QIXI in that folder says which list it was made from and what is in it.
+ARDUINO=$OPT/arduino ARDUINO_NEW=$OPT/.arduino-new NO_ARDUINO=$ETC/no-arduino
+pins() { grep -v '^#' "$1" | awk -F '\t' -v s="$SYSTEM" '$3 == s || $3 == "all"'; }
+# The settings name other tools: those are somebody's own.
+arduino_elsewhere() { [ -f "$ENV_FILE" ] && grep -E '^ARDUINO_(DIRECTORIES_DATA|PACKAGES)=' "$ENV_FILE" | grep -vxF 'ARDUINO_DIRECTORIES_DATA=/opt/qixi/arduino'; }
+arduino_has() { local h; h=$(cat "$ARDUINO/QIXI" 2>/dev/null) || true; [[ " $h " == *" $1 "* ]]; }
+# arduino_tools <list>: fetches what the list names into $ARDUINO_NEW, unless it is there. False when something is still
+# missing; says why itself. Nothing here ends the script: Qixi works without them.
+arduino_tools() {
+  local list=$1 mark work=$BUILD/.arduino parts="" file sum f to g free
+  [ -f "$list" ] && [ ! -L "$list" ] || return 0 # a source from before them
+  [ ! -e "$NO_ARDUINO" ] || return 0
+  if arduino_elsewhere >/dev/null; then say "the Arduino tools: $ENV_FILE names your own, so none are fetched"; return 0; fi
+  if ! pins "$list" | grep -q '^cli'; then say "note: there are no Arduino tools for $SYSTEM; going on without them"; return 1; fi
+  mark=$(pins "$list" | sha256sum | cut -c1-64)
+  if arduino_has "$mark" && arduino_has uno && arduino_has pico; then rm -rf -- "${OPT:?}/.arduino-new"; return 0; fi
+  if [ "$(cat "$ARDUINO_NEW/QIXI" 2>/dev/null)" = "$mark uno pico" ]; then return 0; fi # fetched whole by a run that was cut off later
+  rm -rf -- "${OPT:?}/.arduino-new"
+  for f in "$OPT" "$BUILD"; do
+    free=$(df -Pk "$f" | awk 'NR==2 {print $4}')
+    if [ "$free" -lt 2500000 ]; then say "note: the Arduino tools need 2.5 GB free for a moment, $f has $((free / 1024)) MB; going on without new ones"; return 1; fi
+  done
+  say "fetching the Arduino tools from downloads.arduino.cc (about 200 MB, some minutes)…"
+  rm -rf -- "${BUILD:?}/.arduino"
+  mkdir -p "$BUILD/home"; mkdir "$work"; own -h qixi-build:qixi-build "$work"
+  IFS=$'\t' read -r _ _ _ file sum < <(pins "$list" | grep '^cli')
+  : >"$OPT/arduino.log"
+  if as qixi-build HOME="$BUILD/home" ARDUINO_DIRECTORIES_DATA="$work/data" ARDUINO_DIRECTORIES_USER="$work/user" ARDUINO_DIRECTORIES_DOWNLOADS="$work/staging" \
+    ARDUINO_UPDATER_ENABLE_NOTIFICATION=false timeout 3600 bash -euc '
+    cd "$1"
+    mkdir data user staging
+    curl -fsSL --proto =https --retry 3 --max-time 900 -o cli.tar.gz "https://downloads.arduino.cc/arduino-cli/$2"
+    echo "$3  cli.tar.gz" | sha256sum -c -
+    tar --no-same-owner -xzf cli.tar.gz arduino-cli
+    ./arduino-cli core update-index
+    ./arduino-cli lib update-index
+    : >done' fetch "$work" "$file" "$sum" >>"$OPT/arduino.log" 2>&1 </dev/null; then
+    for g in uno pico; do
+      if pins "$list" | grep "^$g" | as qixi-build HOME="$BUILD/home" ARDUINO_DIRECTORIES_DATA="$work/data" ARDUINO_DIRECTORIES_USER="$work/user" ARDUINO_DIRECTORIES_DOWNLOADS="$work/staging" \
+        ARDUINO_UPDATER_ENABLE_NOTIFICATION=false timeout 3600 bash -euc '
+        cd "$1"
+        lines=$(cat)
+        # Arduino signs its lists and arduino-cli holds each archive to them: so they have to say what ours says.
+        while IFS=$(printf "\t") read -r _ _ _ file sum; do
+          grep -hqF "SHA-256:$sum" data/package_index.json data/library_index.json || { echo "the lists of Arduino name another $file than Qixi does"; exit 1; }
+        done <<<"$lines"
+        while IFS=$(printf "\t") read -r _ what _; do
+          case "$what" in
+            "core "*) ./arduino-cli core install "${what#core }" --skip-post-install </dev/null ;;
+            "lib "*) ./arduino-cli lib install --no-deps "${what#lib }" </dev/null ;;
+          esac
+        done <<<"$lines"' add "$work" >>"$OPT/arduino.log" 2>&1; then parts="$parts $g"
+      else tail -3 "$OPT/arduino.log" >&2; fi
+    done
+  else tail -3 "$OPT/arduino.log" >&2; fi
+  # Without the Uno's there is nothing to put in place; a set without the Pico's never takes the place of one that has it.
+  if [[ $parts != *uno* ]] || { [[ $parts != *pico* ]] && arduino_has pico; }; then
+    as qixi-build rm -rf -- "$work" </dev/null || true; rm -rf -- "${BUILD:?}/.arduino"
+    say "note: the Arduino tools couldn't be fetched (above, and $OPT/arduino.log); going on with what is here. Again: sudo qixi-server arduino"
+    return 1
+  fi
+  mkdir "$ARDUINO_NEW"
+  if as qixi-build bash -euc 'cd "$1"; mkdir -p user/libraries data/packages/arduino; rm -rf data/libraries; mv user/libraries data/libraries; mv arduino-cli data/; exec tar -C data -c arduino-cli libraries library_index.json packages/arduino' pack "$work" 2>>"$OPT/arduino.log" </dev/null |
+    tar -x --no-same-owner --no-same-permissions -C "$ARDUINO_NEW" 2>>"$OPT/arduino.log" &&
+    [ -z "$(find "$ARDUINO_NEW" ! -type f ! -type d ! -type l -print -quit)" ] && links_stay "$ARDUINO_NEW" &&
+    chmod -R u=rwX,go=rX "$ARDUINO_NEW" && compilers_start $parts; then
+    echo "$mark$parts" >"$ARDUINO_NEW/QIXI"; chmod 644 "$ARDUINO_NEW/QIXI"
+  else
+    tail -3 "$OPT/arduino.log" >&2
+    rm -rf -- "${OPT:?}/.arduino-new"
+    say "note: the Arduino tools that came can't be used on this machine ($OPT/arduino.log); going on with what is here"
+  fi
+  as qixi-build rm -rf -- "$work/data" "$work/staging" </dev/null || true
+  rm -rf -- "${BUILD:?}/.arduino"
+  [ -d "$ARDUINO_NEW" ] || return 1
+  if [[ $parts != *pico* ]]; then say "note: what builds for a Pico couldn't be fetched ($OPT/arduino.log). Again: sudo qixi-server arduino"; return 1; fi
+}
+# A compiler has links to its own libraries; none may lead out of the folder.
+links_stay() {
+  local l to
+  while IFS= read -r -d '' l; do
+    to=$(realpath -m -- "$l")
+    case "$to" in "$(realpath -- "$1")"/*) ;; *) echo "$l leads to $to" >>"$OPT/arduino.log"; return 1 ;; esac
+  done < <(find "$1" -type l -print0)
+}
+compilers_start() {
+  local g c
+  for g in "$@"; do
+    case "$g" in uno) c=avr-gcc ;; pico) c=arm-none-eabi-gcc ;; esac
+    c=$(find "$ARDUINO_NEW/packages/arduino/tools/$c" -path "*/bin/$c" | sort | tail -1)
+    [ -n "$c" ] && as qixi-build timeout 60 "$c" --version >>"$OPT/arduino.log" 2>&1 </dev/null || return 1
+  done
+}
+# The new ones in the place of the old, and named in the settings; Qixi is stopped or not there yet. One that a person
+# put there is kept beside it.
+arduino_in_place() {
+  if [ -f "$ARDUINO_NEW/QIXI" ]; then
+    if [ -d "$ARDUINO" ] && [ ! -e "$ARDUINO/QIXI" ]; then
+      local aside; aside=$ARDUINO-by-hand-$(date -u +%Y%m%d-%H%M%S)
+      mv -T -- "$ARDUINO" "$aside"
+      say "the Arduino tools that were put there by hand are in $aside now (delete it when you don't need it)"
+    fi
+    rm -rf -- "${OPT:?}/.arduino-old"
+    if [ -d "$ARDUINO" ]; then mv -T -- "$ARDUINO" "$OPT/.arduino-old"; fi
+    mv -T -- "$ARDUINO_NEW" "$ARDUINO"
+    rm -rf -- "${OPT:?}/.arduino-old"
+  fi
+  if [ -f "$ARDUINO/QIXI" ] && ! arduino_named; then
+    printf '\n# The Arduino tools that qixi-server fetched (docs/server.md, The Arduino tools).\nARDUINO_DIRECTORIES_DATA=/opt/qixi/arduino\n' >>"$ENV_FILE"
+  fi
+}
+arduino_named() { grep -qE '^ARDUINO_(DIRECTORIES_DATA|PACKAGES)=' "$ENV_FILE"; }
+# The examples that a version ships without a build (Arduino's Servo library would be in it, D0532) are built here, by
+# Qixi's own code, into that version's folder: whoever adds one then has it built. <version's folder>
+unbuilt() { local f; for f in "$1"/fixtures/examples/*/program.json; do if [ -f "$f" ] && ! grep -q '"build": {' "$f"; then basename "$(dirname "$f")"; fi; done; }
+build_examples() {
+  local v=$1 tools=$ARDUINO out=$BUILD/.examples id f x ok=0
+  [ ! -f "$ARDUINO_NEW/QIXI" ] || tools=$ARDUINO_NEW
+  [ -f "$tools/QIXI" ] && [ -n "$(unbuilt "$v")" ] && grep -q -- --out "$v/fixtures/examples/build.ts" 2>/dev/null || return 0
+  trap end_build EXIT
+  for id in $(unbuilt "$v"); do
+    rm -rf -- "${BUILD:?}/.examples"
+    mkdir "$out"; own -h qixi-build:qixi-build "$out"
+    # Root reads nothing of the build user's by name: it takes what comes through a pipe, and not much of it.
+    if (cd "$v" && as qixi-build HOME="$BUILD/home" ARDUINO_DIRECTORIES_DATA="$tools" ARDUINO_DIRECTORIES_USER="$out/none" timeout 600 "$NODE" fixtures/examples/build.ts "$id" --out "$out") >"$OPT/examples.log" 2>&1 </dev/null; then
+      x=$v/fixtures/examples/$id; ok=1
+      rm -rf -- "${x:?}/.built"; mkdir "$x/.built"
+      for f in "$id.hex" "$id.elf"; do as qixi-build head -c 8000000 "$out/built/$f" >"$x/.built/$f" 2>>"$OPT/examples.log" </dev/null && [ -s "$x/.built/$f" ] || ok=0; done
+      as qixi-build head -c 1000000 "$out/program.json" >"$x/.program.json" 2>>"$OPT/examples.log" </dev/null && grep -q '"build": {' "$x/.program.json" || ok=0
+      if [ $ok = 1 ]; then
+        chmod 755 "$x/.built"; chmod 644 "$x/.built"/* "$x/.program.json"
+        rm -rf -- "${x:?}/built"; mv -T -- "$x/.built" "$x/built"; mv -f -- "$x/.program.json" "$x/program.json"
+        say "the example $id is built"
+        continue
+      fi
+      rm -rf -- "${x:?}/.built" "${x:?}/.program.json"
+    fi
+    tail -3 "$OPT/examples.log" >&2
+    say "note: the example $id couldn't be built ($OPT/examples.log). Again: sudo qixi-server arduino"
+  done
+  rm -rf -- "${BUILD:?}/.examples"
+  end_build
+}
+
 # What the version that runs uses, in words.
 uses() {
   local v=""
   if [ -x "$OPT/current/$ENGINE/niulang-occt-worker" ]; then say "Niulang's engine: native"
-  else say "Niulang's engine: WebAssembly (slower; docs/server.md, --engine)"; fi
+  else say "Niulang's engine: WebAssembly (slower; docs/server.md, --engine)"; missing "Niulang's native engine" "$(program_fix engine)"; fi
   if [ -x "$OPT/current/$NGSPICE/bin/ngspice" ]; then
     v=$(as qixi "$OPT/current/$NGSPICE/bin/ngspice" --version 2>/dev/null </dev/null | grep -o 'ngspice-[0-9.]*' | head -1) || true
     say "simulations: Qixi's own ${v:-ngspice, but it gives no answer}"
   elif command -v ngspice >/dev/null; then
     v=$(as qixi ngspice --version 2>/dev/null </dev/null | grep -o 'ngspice-[0-9.]*' | head -1) || true
-    say "simulations: this system's ${v:-ngspice}; Qixi is tested with ngspice-$(listed "$OPT/current" ngspice 4) (docs/server.md, --ngspice)"
-  else say "simulations: none, there is no ngspice on this machine (docs/server.md)"; fi
+    say "simulations: this system's ${v:-ngspice}; Qixi is tested with ngspice-$(listed "$OPT/current" ngspice 4) (docs/server.md, --ngspice)"; missing "Qixi's own ngspice" "$(program_fix ngspice)"
+  else say "simulations: none, there is no ngspice on this machine (docs/server.md)"; missing "ngspice, so nothing can be simulated" "$(program_fix ngspice)"; fi
   # Said by Qixi itself when it starts, from inside its service: whether the sandbox works there (Q0095).
   if [ -f "$CACHE/simulations/sandbox.txt" ]; then say "$(as qixi head -c 600 "$CACHE/simulations/sandbox.txt" 2>/dev/null </dev/null | head -1 | tr -d '\000-\037')"
-  elif ! command -v bwrap >/dev/null; then say "simulations are off: they need bubblewrap, which isn't installed (docs/server.md, Simulations)"; fi
+    if as qixi head -c 600 "$CACHE/simulations/sandbox.txt" 2>/dev/null </dev/null | grep -q '^SIMULATIONS ARE OFF'; then missing "a sandbox that works, so nothing can be simulated" "$(sandbox_fix)"; fi
+  elif ! command -v bwrap >/dev/null; then say "simulations are off: they need bubblewrap, which isn't installed (docs/server.md, Simulations)"; missing "bubblewrap, so nothing can be simulated" "$(sandbox_fix)"; fi
+  if ! as qixi python3 -c 'import numpy' >/dev/null 2>&1 </dev/null; then say "Python with numpy: none"; missing "Python with numpy, for scripts in simulation outputs" "sudo apt-get install python3-numpy"; fi
+}
+# What isn't there, each with the one line that adds it: collected while the rest is said, and said at the end.
+MISSING=()
+missing() { MISSING+=("$1"$'\n'"$2"); }
+all_missing() {
+  local m
+  if [ ${#MISSING[@]} = 0 ]; then say "nothing is missing: programs, libraries, tools and examples are all there"; return; fi
+  say "missing (${#MISSING[@]}), each with the line that adds it:"
+  for m in "${MISSING[@]}"; do say "  - ${m%%$'\n'*}"; say "      ${m#*$'\n'}"; done
+}
+# The folder the version that runs was made from, when it is still there.
+source_of() { local f; f=$(sed -n 's/^from=//p' "$OPT/current/RELEASE" 2>/dev/null) || true; if [ -f "$f/scripts/server-setup.sh" ]; then printf '%s' "$f"; else printf '<folder with the source>'; fi; }
+update_line() { local f; f=$(source_of); printf 'sudo %s/scripts/server-setup.sh update --from %s' "$f" "$f"; }
+program_fix() {
+  if [ -n "$(listed "$OPT/current" "$1" 5)" ] && { [ "$1" != engine ] || [ "$(listed "$OPT/current" engine 4)" = "$(made_from "$OPT/current")" ]; }; then update_line
+  else printf 'no build for %s is published for this version. With a file: %s --%s <file>' "$SYSTEM" "$(update_line)" "$1"; fi
+}
+sandbox_fix() {
+  if ! command -v bwrap >/dev/null; then printf 'sudo apt-get install bubblewrap && sudo systemctl restart qixi'
+  elif [ "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null)" = 1 ]; then
+    printf "sudo sh -c 'install -m 644 /opt/qixi/current/scripts/server-bwrap.apparmor /etc/apparmor.d/qixi-bwrap && apparmor_parser -r /etc/apparmor.d/qixi-bwrap && systemctl restart qixi'"
+  else printf 'docs/server.md, Simulations'; fi
 }
 
 # What Qixi finds of KiCad's libraries and the Arduino tools on this machine, asked of Qixi's own code with its settings.
 found_here() {
-  local out
+  local out l id
   out=$(cd "$OPT/current" && as qixi HOME="$VAR/home" ENV_FILE="$ENV_FILE" "$NODE" --input-type=module -e '
     import { existsSync, readFileSync } from "node:fs";
     if (!existsSync("packages/server/src/kicad-libraries.ts")) process.exit(0);
@@ -259,10 +434,25 @@ found_here() {
       const f = kicadLibraryFolder(kind, env);
       console.log(`KiCad ${kind}: ${f ? f.dir : "none (docs/server.md, KiCad symbols and footprints)"}`);
     }
+    const none = "none (docs/server.md, The Arduino tools)";
     const { findToolchain } = await import(process.cwd() + "/packages/server/src/code/build.ts");
     const t = await findToolchain(env);
-    console.log(`Arduino tools: ${typeof t === "string" ? "none (docs/server.md, What a new server does not have)" : t.label}`);' 2>/dev/null </dev/null) || out="KiCad's libraries and the Arduino tools: Qixi's code couldn't be asked"
-  [ -z "$out" ] || while IFS= read -r l; do say "$l"; done <<<"$out"
+    console.log(`Arduino tools: ${typeof t === "string" ? none : t.label}`);
+    if (!existsSync("packages/server/src/code/build-pico.ts")) process.exit(0);
+    const { findPicoToolchain } = await import(process.cwd() + "/packages/server/src/code/build-pico.ts");
+    const p = await findPicoToolchain(env);
+    console.log(`Pico tools: ${typeof p === "string" ? none : p.label}`);' 2>/dev/null </dev/null) || out="KiCad's libraries and the Arduino tools: Qixi's code couldn't be asked"
+  [ -z "$out" ] || while IFS= read -r l; do
+    say "$l"
+    case "$l" in
+      "KiCad "*": none ("*) missing "${l%%:*}" "$(update_line)" ;;
+      "Arduino tools: none ("*) missing "the Arduino tools, so no sketch can be built" "sudo qixi-server arduino" ;;
+      "Pico tools: none ("*) missing "what builds a program for a Pico" "sudo qixi-server arduino" ;;
+    esac
+  done <<<"$out"
+  id=$(unbuilt "$OPT/current" | tr '\n' ' ')
+  if [ -n "$id" ]; then say "examples without a build: $id"; missing "a build of the examples ${id% }" "sudo qixi-server arduino"
+  elif [ -d "$OPT/current/fixtures/examples" ]; then say "examples: all of them come built"; fi
 }
 
 # git in the checkout $1, as the person it belongs to: a checkout's own settings can name programs that git runs.
@@ -314,6 +504,8 @@ build() {
     install -m 644 -- "$stage/scripts/fetch-kicad-libraries.mjs" "$OPT/releases/.fetch/fetch.mjs"
     install -m 644 -- "$stage/scripts/kicad-libraries.json" "$OPT/releases/.fetch/pin.json"
   fi
+  rm -f -- "$OPT/releases/.arduino.tsv"
+  if [ -f "$stage/scripts/server-arduino.tsv" ] && [ ! -L "$stage/scripts/server-arduino.tsv" ]; then cp -- "$stage/scripts/server-arduino.tsv" "$OPT/releases/.arduino.tsv"; fi
   own -R qixi-build:qixi-build "$stage"
   PUT=""
   for p in engine ngspice; do
@@ -325,6 +517,8 @@ build() {
     fi
   done
   kicad_libraries "$stage"
+  arduino_tools "$OPT/releases/.arduino.tsv" || true
+  rm -f -- "$OPT/releases/.arduino.tsv"
   engine_of=$(having engine "$stage") ngspice_of=$(having ngspice "$stage") # before any package's code runs
   say "building $ID (some minutes)…"
   # Not as root: packages' code runs here. Electron's program (the desktop app's) isn't fetched. The packages are copied:
@@ -385,6 +579,7 @@ build() {
   fi
   mv -T "$taken" "$OPT/releases/$ID"
   drop_kicad
+  build_examples "$OPT/releases/$ID"
   trap - EXIT
 }
 
@@ -785,9 +980,10 @@ END
 # ---- commands ----
 
 cmd_install() {
-  local url="" from=$HERE port=5173 at=03:30 engine="" ngspice="" unlisted=0
+  local url="" from=$HERE port=5173 at=03:30 engine="" ngspice="" unlisted=0 arduino=1
   while [ $# -gt 0 ]; do
     if [ "$1" = --unlisted ]; then unlisted=1; shift; continue; fi
+    if [ "$1" = --no-arduino ]; then arduino=0; shift; continue; fi
     [ $# -ge 2 ] || die "$1 needs a value"
     case "$1" in
       --url) url=$2 ;;
@@ -816,6 +1012,7 @@ cmd_install() {
       sys useradd --system --user-group --home-dir "${u#* }" --no-create-home --shell /usr/sbin/nologin "${u% *}"
     fi
   done
+  [ $arduino = 1 ] || no_arduino
   build "$from" "$engine" "$ngspice" "$unlisted"
   # The parent stays root's: Qixi's user can't put something else in the place of its folders.
   mkdir -p "$VAR" "$CACHE" "$VAR/kb" "$VAR/config" "$VAR/home"
@@ -823,6 +1020,7 @@ cmd_install() {
   chmod 700 "$VAR/kb" "$VAR/config" "$VAR/home" "$CACHE"
   own qixi:qixi "$VAR/kb" "$VAR/config" "$VAR/home" "$CACHE"
   write_env "${url%/}" "$port"
+  arduino_in_place
   write_units "$at"
   point current "$ID"
   sys systemctl daemon-reload
@@ -835,6 +1033,7 @@ cmd_install() {
   else say "Qixi runs on 127.0.0.1:$(setting QIXI_PORT) and starts with the machine."; fi
   uses
   found_here
+  all_missing
   case "$url" in
     *.ts.net|*.ts.net/) say "Next: 1. sudo tailscale serve --bg $port (HTTPS Certificates has to be on in Tailscale's admin console, it is off at first)" ;;
     *) say "Next: 1. the proxy that makes it $(setting QIXI_PUBLIC_URL) (docs/server.md)" ;;
@@ -844,9 +1043,10 @@ cmd_install() {
 }
 
 cmd_update() {
-  local from="" engine="" ngspice="" unlisted=0
+  local from="" engine="" ngspice="" unlisted=0 arduino=1
   while [ $# -gt 0 ]; do
     if [ "$1" = --unlisted ]; then unlisted=1; shift; continue; fi
+    if [ "$1" = --no-arduino ]; then arduino=0; shift; continue; fi
     [ -n "${2:-}" ] || die "$1 needs a value"
     case "$1" in
       --from) from=$2 ;;
@@ -856,8 +1056,9 @@ cmd_update() {
     esac
     shift 2
   done
-  [ -n "$from" ] || die "update --from <folder> [--engine <file>] [--ngspice <file>]: the new version's source, and the programs beside it"
+  [ -n "$from" ] || die "update --from <folder> [--engine <file>] [--ngspice <file>] [--no-arduino]: the new version's source, and the programs beside it"
   need_root; installed; find_node installed update; lock
+  [ $arduino = 1 ] || no_arduino
   build "$from" "$engine" "$ngspice" "$unlisted"
   local new=$ID old before
   old=$(at current)
@@ -873,6 +1074,7 @@ cmd_update() {
   local was; was=$(at previous)
   point previous "$old"
   point current "$new"
+  arduino_in_place || say "note: the Arduino tools couldn't be put in place. Again: sudo qixi-server arduino"
   start
   if answers; then
     tidy_versions
@@ -880,6 +1082,8 @@ cmd_update() {
     drop_backups 'before-*.tar.gz' 2
     ask_units; finished before || true
     uses
+    found_here
+    all_missing
     say "Qixi $new runs. If something is wrong with it: sudo qixi-server back"
     return
   fi
@@ -893,6 +1097,30 @@ cmd_update() {
   start
   answers || die "and $old doesn't answer either. Its log: sudo journalctl -u qixi -n 50"
   die "the update to $new didn't work; $old runs again with the data it had. The log: sudo journalctl -u qixi -n 100"
+}
+
+no_arduino() { mkdir -p "$ETC"; : >"$NO_ARDUINO"; rm -rf -- "${OPT:?}/.arduino-new"; say "the Arduino tools are left out, from now on too (sudo qixi-server arduino gets them)"; }
+# What an install or an update does about them, by itself: after a download that failed, or --no-arduino.
+cmd_arduino() {
+  [ $# = 0 ] || die "arduino takes no arguments"
+  need_root; installed; find_node installed; lock
+  local v good=1; v=$OPT/releases/$(at current)
+  [ -f "$v/scripts/server-arduino.tsv" ] || die "this version knows nothing of the Arduino tools: update Qixi first"
+  rm -f -- "$NO_ARDUINO"
+  mkdir -p "$BUILD/home"; own -h qixi-build:qixi-build "$BUILD/home"
+  trap end_build EXIT
+  arduino_tools "$v/scripts/server-arduino.tsv" || good=0
+  build_examples "$v"
+  end_build
+  if [ -f "$ARDUINO_NEW/QIXI" ] || { [ -f "$ARDUINO/QIXI" ] && ! arduino_named; }; then
+    say "Qixi restarts to use them"
+    stop
+    arduino_in_place
+    start
+    answers || die "Qixi doesn't answer. Its log: sudo journalctl -u qixi -n 50"
+  fi
+  found_here
+  [ $good = 1 ] || die "not all of it could be fetched (above)"
 }
 
 cmd_back() {
@@ -996,6 +1224,7 @@ cmd_status() {
   say "address $(setting QIXI_PUBLIC_URL), port $(setting QIXI_PORT) on this machine only"
   uses
   found_here
+  all_missing
   if running; then say "running"; address; else say "not running: sudo journalctl -u qixi -n 50"; fi
   mkdir -p -m 700 "$BACKUPS"
   last=$(find "$BACKUPS" -maxdepth 1 -name '*.tar.gz' -printf '%T@ %f\n' | sort -rn | sed -n '1s/^[^ ]* //p')
@@ -1014,6 +1243,7 @@ case "$cmd" in
   restore) cmd_restore "$@" ;;
   invite) cmd_invite "$@" ;;
   people) people "$@" ;;
+  arduino) cmd_arduino "$@" ;;
   status) cmd_status ;;
   tidy) need_root; installed; lock; drop_parts ;; # at each start of the machine (qixi-backup-tidy.service)
   made-from) made_from "$HERE" ;; # for scripts/server-programs.tsv

@@ -121,9 +121,13 @@ describe.skipIf(process.platform !== "linux")("the server's setup script, rehear
     writeFileSync(env, `${before}QIXI_KICAD_LIBRARIES=none\nKICAD9_SYMBOL_DIR=${join(libs, "symbols")}\nKICAD9_FOOTPRINT_DIR=${join(libs, "footprints")}\nARDUINO_PACKAGES=${arduino}\n`);
     const none = run("status").out;
     for (const w of ["KiCad symbols: none", "KiCad footprints: none"]) expect(none).toContain(`${w} (docs/server.md, KiCad symbols and footprints)`);
-    expect(none).toContain("Arduino tools: none (docs/server.md, What a new server does not have)");
+    expect(none).toContain("Arduino tools: none (docs/server.md, The Arduino tools)");
     const guide = join(REPO, "docs/server.md"); // not in the public copy
-    if (existsSync(guide)) for (const h of ["What a new server does not have", "KiCad symbols and footprints"]) expect(readFileSync(guide, "utf8")).toContain(`### ${h}\n`);
+    if (existsSync(guide)) for (const h of ["The Arduino tools", "KiCad symbols and footprints"]) expect(readFileSync(guide, "utf8")).toContain(`### ${h}\n`);
+    // In one place, what is missing, each with the line that adds it.
+    expect(none).toMatch(/missing \(\d+\), each with the line that adds it:[^]*  - the Arduino tools, so no sketch can be built\n.* sudo qixi-server arduino\n/);
+    expect(none).toContain(`  - KiCad symbols\nqixi-server:       sudo ${source}/scripts/server-setup.sh update --from ${source}\n`);
+    expect(none).toMatch(/  - Niulang's native engine\n.* no build for linux-\w+ is published for this version\. With a file: .* --engine <file>\n/);
     file(join(libs, "symbols/Device.kicad_sym"), "");
     file(join(arduino, "hardware/avr/1.8.6/cores/arduino/Arduino.h"), "");
     file(join(arduino, "tools/avr-gcc/7.3.0-x/bin/avr-gcc"), "");
@@ -131,6 +135,7 @@ describe.skipIf(process.platform !== "linux")("the server's setup script, rehear
     expect(some).toContain(`KiCad symbols: ${join(libs, "symbols")}`);
     expect(some).toContain("KiCad footprints: none");
     expect(some).toContain("Arduino tools: Arduino AVR core 1.8.6, avr-gcc 7.3.0");
+    expect(some).not.toMatch(/  - (the Arduino tools|KiCad symbols)/);
     writeFileSync(env, before);
     spawnSync("rm", ["-r", at("opt/qixi/current/packages/server")]);
   });
@@ -684,6 +689,147 @@ describe.skipIf(process.platform !== "linux")("the server's setup script, rehear
     for (const f of [script, pin]) unlinkSync(f);
     commands();
   }, 60_000);
+
+  it("the Arduino tools come from their makers by the list's sums, stay over updates, and never stop an install (Q0113)", async () => {
+    const system = `linux-${process.arch === "arm64" ? "arm64" : "x64"}`, box = join(tmp, "arduino-cli-box"), asked = join(tmp, "asked-arduino"), list = join(source, "scripts/server-arduino.tsv");
+    const tools = at("opt/qixi/arduino"), env = at("etc/qixi/server.env"), CORE = "a".repeat(64), LIB = "b".repeat(64), PICO = "c".repeat(64);
+    /** Stands in for arduino-cli: writes what the real one leaves in its data and user folders. */
+    file(join(box, "arduino-cli"), `#!/bin/bash
+set -eu
+echo "$*" >>"${asked}"
+data=$ARDUINO_DIRECTORIES_DATA
+p=$data/packages/arduino
+compiler() { mkdir -p "$p/tools/$1/$2/bin" "$p/tools/$1/$2/lib"; printf '#!/bin/sh\\necho %s\\n' "$1" >"$p/tools/$1/$2/bin/$1"; chmod 755 "$p/tools/$1/$2/bin/$1"; echo so >"$p/tools/$1/$2/lib/lib.so.0"; ln -s "\${LEADS:-$(cat "${tmp}/leads" 2>/dev/null || echo lib.so.0)}" "$p/tools/$1/$2/lib/lib.so"; }
+case "$1 $2 \${3-}" in
+  "core update-index "*) mkdir -p "$data"; echo '"SHA-256:${CORE}" "SHA-256:${PICO}"' >"$data/package_index.json" ;;
+  "lib update-index "*) echo '"SHA-256:${LIB}"' >"$data/library_index.json" ;;
+  "core install arduino:avr@1.8.6") mkdir -p "$p/hardware/avr/1.8.6/cores/arduino"; : >"$p/hardware/avr/1.8.6/cores/arduino/Arduino.h"; compiler avr-gcc 7.3.0-x ;;
+  "core install arduino:pico@"*) [ ! -e "${tmp}/no-pico" ] || { echo "no Pico today"; exit 1; }; compiler arm-none-eabi-gcc 7-x ;;
+  "lib install --no-deps") mkdir -p "$ARDUINO_DIRECTORIES_USER/libraries/Servo"; echo "$4" >"$ARDUINO_DIRECTORIES_USER/libraries/Servo/version" ;;
+  *) exit 9 ;;
+esac
+`, 0o755);
+    const tar = join(tmp, "cli.tar.gz");
+    spawnSync("tar", ["-C", box, "-czf", tar, "arduino-cli"]);
+    const sha = spawnSync("sha256sum", [tar], { encoding: "utf8" }).stdout.slice(0, 64);
+    const names = (cli = sha, lib = LIB) => file(list, [
+      "# a list", ["cli", "1", system, "cli.tar.gz", cli], ["cli", "1", "linux-other", "x.tar.gz", "0".repeat(64)],
+      ["uno", "core arduino:avr@1.8.6", "all", "avr.tar.bz2", CORE], ["uno", "lib Servo@1.2.2", "all", "Servo.zip", lib], ["pico", "core arduino:pico@1", "all", "pico.tar.bz2", PICO],
+    ].map((l) => (Array.isArray(l) ? l.join("\t") : l)).join("\n") + "\n");
+    const net = (on: boolean) => file(join(bin, "curl"), on ? `#!/bin/sh\necho "$*" >>"${asked}"\nwhile [ "$1" != -o ]; do shift; done\nexec cp "${tar}" "$2"\n` : "#!/bin/sh\necho 'no way there' >&2\nexit 6\n", 0o755);
+    const did = () => { const t = existsSync(asked) ? readFileSync(asked, "utf8") : ""; spawnSync("rm", ["-f", asked]); return t; };
+    const update = async (...more: string[]) => { await second(); return run("update", "--from", source, ...more); };
+
+    // Two examples that ship without a build; the source's own script stands in for Qixi's.
+    const example = (id: string) => at("opt/qixi/current/fixtures/examples", id);
+    file(join(source, "fixtures/examples/turner/program.json"), '{\n  "summary": {}\n}\n');
+    file(join(source, "fixtures/examples/blink/program.json"), '{\n  "build": {}\n}\n');
+    file(join(source, "fixtures/examples/build.ts"), `import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+const id = process.argv[2]!, out = process.argv[process.argv.indexOf("--out") + 1]!;
+if (!existsSync(process.env["ARDUINO_DIRECTORIES_DATA"] + "/libraries/Servo/version")) throw new Error("no Servo");
+mkdirSync(out + "/built");
+for (const x of ["hex", "elf"]) writeFileSync(out + "/built/" + id + "." + x, x);
+writeFileSync(out + "/program.json", JSON.stringify({ build: { ok: true } }, null, 2));
+`);
+
+    // Left out when asked, from then on too.
+    names();
+    net(true);
+    expect((await update("--no-arduino")).out).toMatch(/left out, from now on too/);
+    expect((await update()).code).toBe(0);
+    expect(did()).toBe("");
+    expect(run("status").out).toMatch(/  - a build of the examples turner\n.* sudo qixi-server arduino/);
+    unlinkSync(at("etc/qixi/no-arduino"));
+
+    // No network, another file than the list's, a library that Arduino's own list names otherwise: said, and it goes on without them.
+    net(false);
+    const off = await update();
+    expect(off.out).toMatch(/couldn't be fetched[^]*Again: sudo qixi-server arduino/);
+    expect(off.out).toContain("no way there"); // why, in the maker's program's own words
+    expect(off.code).toBe(0);
+    net(true);
+    names("0".repeat(64));
+    expect((await update()).out).toMatch(/couldn't be fetched/);
+    expect(did()).not.toMatch(/install/); // it was never started
+    names(sha, "d".repeat(64));
+    const other = (await update()).out;
+    expect(other).toContain("name another Servo.zip than Qixi does");
+    expect(other).toMatch(/couldn't be fetched/);
+    expect(did()).not.toMatch(/install arduino:avr/);
+    // One with a link that leads out of its folder isn't taken.
+    names();
+    file(join(tmp, "leads"), "../../../../../../../../../etc/passwd");
+    expect((await update()).out).toMatch(/can't be used on this machine/);
+    unlinkSync(join(tmp, "leads"));
+    expect(existsSync(tools)).toBe(false);
+    expect(readFileSync(env, "utf8")).not.toMatch(/ARDUINO/);
+
+    // The one line that tries again, without another version; what builds for a Pico may fail alone.
+    file(join(tmp, "no-pico"), "");
+    did();
+    commands();
+    const now = version("current"), first = run("arduino");
+    expect(first.out).toMatch(/what builds for a Pico couldn't be fetched/);
+    expect(first.out).toContain("no Pico today");
+    expect(first.code).toBe(1);
+    expect(version("current")).toBe(now);
+    expect(did()).toMatch(/--proto =https .*https:\/\/downloads\.arduino\.cc\/arduino-cli\/cli\.tar\.gz\ncore update-index\nlib update-index\ncore install arduino:avr@1\.8\.6 --skip-post-install\nlib install --no-deps Servo@1\.2\.2\n/);
+    expect(commands().slice(-3)).toEqual([STOP, ...START]);
+    expect(readFileSync(env, "utf8").match(/^ARDUINO_DIRECTORIES_DATA=.*$/gm)).toEqual(["ARDUINO_DIRECTORIES_DATA=/opt/qixi/arduino"]);
+    expect(readFileSync(join(tools, "libraries/Servo/version"), "utf8")).toBe("Servo@1.2.2\n");
+    expect(statSync(join(tools, "packages/arduino/tools/avr-gcc/7.3.0-x/bin/avr-gcc")).mode & 0o777).toBe(0o755);
+    expect(readdirSync(example("turner")).sort()).toEqual(["built", "program.json"]);
+    expect(readFileSync(join(example("turner"), "built/turner.hex"), "utf8")).toBe("hex");
+    expect(run("status").out).toContain("examples: all of them come built");
+    unlinkSync(join(tmp, "no-pico"));
+    expect(run("arduino").code).toBe(0);
+    expect(readdirSync(join(tools, "packages/arduino/tools")).sort()).toEqual(["arm-none-eabi-gcc", "avr-gcc"]);
+    // All there: nothing is fetched and Qixi isn't stopped.
+    did();
+    commands();
+    expect(run("arduino").code).toBe(0);
+    expect(did()).toBe("");
+    expect(commands()).not.toContain(STOP);
+
+    // An update keeps them and builds the new version's examples; another list fetches again, and a failure keeps the old.
+    const was = statSync(tools).ino;
+    expect((await update()).out).toMatch(/the example turner is built/);
+    expect([did(), statSync(tools).ino]).toEqual(["", was]);
+    file(list, readFileSync(list, "utf8").replace("Servo@1.2.2", "Servo@1.3.0"));
+    net(false);
+    expect((await update()).code).toBe(0);
+    expect(statSync(tools).ino).toBe(was);
+    net(true);
+    expect((await update()).code).toBe(0);
+    expect(readFileSync(join(tools, "libraries/Servo/version"), "utf8")).toBe("Servo@1.3.0\n");
+    // Put there by hand before: kept beside the new ones. Tools of one's own, named in the settings: left alone.
+    unlinkSync(join(tools, "QIXI"));
+    file(join(tools, "mine"), "");
+    expect(run("arduino").out).toMatch(/by hand are in /);
+    const aside = readdirSync(at("opt/qixi")).find((n) => n.startsWith("arduino-by-hand-"))!;
+    expect(existsSync(at("opt/qixi", aside, "mine"))).toBe(true);
+    const settings = readFileSync(env, "utf8");
+    writeFileSync(env, settings.replace("=/opt/qixi/arduino", "=/srv/mine"));
+    unlinkSync(join(tools, "QIXI"));
+    did();
+    expect(run("arduino").out).toMatch(/names your own, so none are fetched/);
+    expect(did()).toBe("");
+    expect(readdirSync(at("var/cache/qixi-build")).filter((n) => /^\.(arduino|examples)/.test(n))).toEqual([]);
+    writeFileSync(env, settings.replace(/\n# The Arduino tools[^]*$/, ""));
+    spawnSync("rm", ["-rf", tools, at("opt/qixi", aside), list, join(source, "fixtures"), join(bin, "curl")]);
+    commands();
+  }, 120_000);
+
+  it("the list of Arduino tools itself is well formed, for both kinds of server", () => {
+    const rows = readFileSync(join(REPO, "scripts/server-arduino.tsv"), "utf8").split("\n").filter((l) => l && !l.startsWith("#")).map((l) => l.split("\t"));
+    for (const r of rows) {
+      expect(r, r.join(" ")).toHaveLength(5);
+      expect(r[2]).toMatch(/^(all|linux-x64|linux-arm64)$/);
+      expect(r[4]).toMatch(/^[0-9a-f]{64}$/);
+      if (r[0] !== "cli") expect(r[1]).toMatch(/^(-|(core|lib) \S+@[\d.]+)$/);
+    }
+    for (const s of ["linux-x64", "linux-arm64"]) for (const g of ["cli", "uno", "pico"]) expect(rows.filter((r) => r[0] === g && r[2] === s), `${g} ${s}`).toHaveLength(1);
+  });
 
   it("its commands run on the server's own Node, whatever is first on sudo's PATH", () => {
     const old = join(bin, "node");

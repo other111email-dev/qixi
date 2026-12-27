@@ -4,13 +4,15 @@
  * machines of .github/workflows/arm.yml and public-server.yml. Signs in with a one-time link, simulates, runs a contained Python script and
  * opens a STEP file, and prints what answered. It writes into the server's knowledge base: never point it at one in use.
  *
- *   node scripts/server-try.mjs <port, or https://<name>> <the link that `qixi-server invite … --as owner` printed> [--want-own-programs]
+ *   node scripts/server-try.mjs <port, or https://<name>> <the link that `qixi-server invite … --as owner` printed> [--want-own-programs] [--want-arduino]
  *
  * A port: this machine's own, with what a proxy adds made up. https://<name>: through the real proxy, from anywhere
  * (NODE_EXTRA_CA_CERTS=<file> when it made its certificate itself).
  *
  * --want-no-simulations: fail unless this server refuses to simulate and says why (its sandbox was made not to work).
  * --want-own-programs: fail unless simulations use Qixi's own ngspice and Niulang its native engine.
+ * --want-arduino: fail unless a sketch with Arduino's Servo library and one for a Pico are built by the service, in its
+ *   sandbox, and the example Knob arm comes built and runs (Q0113).
  */
 import { readFileSync } from "node:fs";
 import { request } from "node:http";
@@ -19,8 +21,8 @@ import { createRequire } from "node:module";
 import { join } from "node:path";
 import { connectSession } from "../packages/core/src/index.ts";
 
-const [where, link, wanted] = process.argv.slice(2), want = wanted === "--want-own-programs";
-if (!where || !link) throw new Error("server-try.mjs <port, or https://<name>> <sign-in link> [--want-own-programs]");
+const [where, link, ...wanted] = process.argv.slice(2), want = wanted.includes("--want-own-programs");
+if (!where || !link) throw new Error("server-try.mjs <port, or https://<name>> <sign-in link> [--want-own-programs] [--want-arduino]");
 const root = join(import.meta.dirname, ".."), url = new URL(link), code = url.hash.slice(1);
 const outside = where.startsWith("https://"), to = outside ? new URL(where) : undefined;
 /** What the proxy adds. */
@@ -62,7 +64,7 @@ const s = await connectSession(outside ? `wss://${to.host}/rpc` : `ws://127.0.0.
   }
 }, 30_000);
 await s.call("cell.importNetlist", { name: "server-try", text: "* divider\nV1 in 0 DC 10\nR1 in out 1k\nR2 out 0 1k\n.end\n" }).then((r) => s.call("cell.open", { id: r.designId }));
-if (wanted === "--want-no-simulations") {
+if (wanted.includes("--want-no-simulations")) {
   const said = await s.call("sim.run", { analysis: { kind: "op" }, record: false }).then((r) => r.run.error ?? "it simulated", (e) => e.message);
   check("without its sandbox the server simulates nothing", /Simulations are off on this server/.test(said), said);
   s.close();
@@ -88,6 +90,29 @@ const { on } = await s.call("features.list", {});
 check("Niulang and Motion are on in a new knowledge base", ["niulang", "niulang-motion"].every((x) => on.includes(x)), on);
 const lid = readFileSync(join(root, "apps/niulang/test/fixture-kb/products/enclosure-good/views/3d/imported/lid.step"));
 await timed("a STEP file opens in Niulang", () => s.call("niulang.step.import", { file: "lid.step", title: "Server try lid", data: lid.toString("base64") }), (r) => [!!r, Object.keys(r)]);
+if (wanted.includes("--want-arduino")) {
+  await s.call("examples.add", { id: "knob-arm" }).then((r) => s.call("cell.open", { id: r.designId }));
+  const { programs: [arm], noBuild } = await s.call("code.list", {});
+  check("this server can build programs", !noBuild, noBuild ?? "yes");
+  check("the example Knob arm comes built", arm?.buildState === "current", arm?.code.build?.tool ?? arm?.buildState);
+  const runs = async () => {
+    let state = await s.call("live.start", { program: "knob-arm" });
+    for (let i = 0; i < 60 && state?.status === "playing" && !(state.reached > 0.3 && state.parts.M1?.servo?.angle !== undefined); i++) {
+      await new Promise((r) => setTimeout(r, 500));
+      state = (await s.call("live.state", {})).state;
+    }
+    await s.call("live.do", { do: "stop" });
+    return state;
+  };
+  await timed("Knob arm runs, and its servo knows where it is", runs, (r) => [r?.status === "playing" && r.reached > 0.3 && r.parts.M1?.servo?.angle !== undefined, r?.error ?? { status: r?.status, reached: r?.reached, servo: r?.parts.M1?.servo, assemblies: r?.assemblies?.length }]);
+  const built = (p) => [p.buildState === "current" && p.code.build?.ok && !/without a fence/.test(p.code.build.tool), p.code.build?.ok ? p.code.build.tool : p.code.build];
+  const source = readFileSync(join(root, "fixtures/firmware/knob-arm.ino"), "utf8");
+  await s.call("code.write", { program: "knob-arm", files: { "knob-arm.ino": `${source}// changed ${Date.now()}\n` } });
+  await timed("a changed sketch with Servo is built", () => s.call("code.build", { program: "knob-arm" }), built);
+  await timed("the changed one runs", runs, (r) => [r?.status === "playing" && r.reached > 0.3, r?.error ?? r?.status]);
+  await s.call("examples.add", { id: "pico-button" }).then((r) => s.call("cell.open", { id: r.designId }));
+  await timed("a Pico's program is built (its core too, the first time)", () => s.call("code.build", { program: "pico-button" }), built);
+}
 const engine = await s.call("niulang.engine.get", {});
 check("Niulang's engine", !engine.problem, engine);
 s.close();
