@@ -1,0 +1,39 @@
+# Why an honest run was once called hiding on GitHub's kernel (Q0095): a diagnosis, not a test of Qixi. Publishes nothing.
+name: Sandbox look
+on:
+  push:
+    branches: ["sandbox-look/**"]
+permissions:
+  contents: read
+jobs:
+  look:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: corepack enable && pnpm install --frozen-lockfile
+      - run: |
+          sudo apt-get update -q && sudo apt-get install -y --no-install-recommends bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          uname -r; bwrap --version; mkdir -p "$RUNNER_TEMP/look"
+      - name: The start, watched closely
+        if: always()
+        run: export LOOK_TMP="$RUNNER_TEMP/look"; timeout 100 node tests/sandbox-look/start.mts || true; echo one core; timeout 100 taskset -c 1 node tests/sandbox-look/start.mts || true
+      - name: Six at once
+        if: always()
+        run: LOOK_TMP="$RUNNER_TEMP/look" timeout 150 node tests/sandbox-look/slow.mts 6 box-dbg.ts 3 25 || true
+      - name: Six at once on one core
+        if: always()
+        run: LOOK_TMP="$RUNNER_TEMP/look" timeout 150 taskset -c 1 node tests/sandbox-look/slow.mts 6 box-dbg.ts 3 20 || true
+      - name: Twenty at once
+        if: always()
+        run: LOOK_TMP="$RUNNER_TEMP/look" timeout 150 node tests/sandbox-look/slow.mts 20 box-dbg.ts 3 15 || true
+      - name: Short ones, forty at once
+        if: always()
+        run: LOOK_TMP="$RUNNER_TEMP/look" timeout 150 node tests/sandbox-look/slow.mts 40 box-dbg.ts 0.5 25 || true

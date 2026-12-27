@@ -189,7 +189,7 @@ describe("sign-in off (a source checkout, as before)", () => {
       expect((await c.ask("/api/designs", h)).status, JSON.stringify(h)).toBe(403);
       expect(await c.ws(h), JSON.stringify(h)).toBe(false);
       // Nor does a link help: with sign-in off, devices come in by the encrypted Wi-Fi address only.
-      expect((await c.signIn(new AccessStore(cfg).invite({ person: "Mei", level: "viewer", by: "Ben" }).code, h)).status, JSON.stringify(h)).toBe(403);
+      expect((await c.signIn(new AccessStore(cfg).invite({ person: "Vera", level: "viewer", by: "Ben" }).code, h)).status, JSON.stringify(h)).toBe(403);
     }
   });
 });

@@ -95,12 +95,11 @@ test("Clear on the 3D view erases the item's ink at every camera; Undo brings it
     await orbit();
     await scribble(80);
     await expect.poll(viewInk, { timeout: 10_000 }).toBe(3);
-    // The other two cameras' ink, with the bar back to them (Niulang D0128). The top bar's Draw is the global Draw,
-    // flat over the 3D view (Qixi Q0030, batch 35 t9): its ink isn't read into the model (that is the 3D window's own
-    // Ink tool, Niulang D0220), so the other cameras' marks show faded, as 2D (updated in batch 35 t8b).
+    // The other two cameras' ink, with the bar back to them (Niulang D0128). Started on the 3D window, it is in 3D
+    // (Qixi Q0088, batch 50; flat from batch 35 till then), so the view draws it in the model, not as 2D ghosts.
     await expect(page.getByTestId("back-views")).toContainText("2 other views");
-    await expect(page.getByTestId("faded-ink")).toHaveAttribute("data-in-model", "0");
-    await expect(page.getByTestId("faded-ink")).toHaveAttribute("data-count", "2");
+    await expect(page.getByTestId("faded-ink")).toHaveAttribute("data-in-model", "2");
+    await expect(page.getByTestId("faded-ink")).toHaveAttribute("data-count", "0");
 
     // Clear (in Draw): nothing left at any camera, no bar of older ink.
     await draw.click();

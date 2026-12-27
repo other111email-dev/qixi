@@ -5,7 +5,7 @@
  */
 import { actorLabel, type SessionClient, type SharedLibraryState, type SharedPartChange } from "@zhinu/core";
 import { useEffect, useState } from "react";
-import { isOwner } from "../chat/OwnersChat.tsx";
+import { isOwner } from "../chat/is-owner.ts";
 
 /** The library's state, live; undefined until it is known, and for someone who isn't the owner. */
 export function useSharedLibrary(client: SessionClient | undefined): [SharedLibraryState | undefined, string | undefined] {

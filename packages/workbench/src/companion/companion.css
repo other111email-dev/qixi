@@ -33,4 +33,6 @@
 /* A character's helper (Niulang's ox, D0235): lies beside the companion, in his window, on his ledge, while work runs (Niulang D0024); above the windows like him; takes no clicks. */
 .companion-helper { position: fixed; left: 0; top: 0; z-index: 45; pointer-events: none; will-change: transform; }
 .companion-helper canvas { image-rendering: pixelated; display: block; }
+/* Nowhere clear to stand (every window full of words and buttons): what's under them stays readable (batch 45 K). */
+.companion-her.over > canvas, .companion-helper.over canvas { opacity: 0.35; }
 .companion-helper[hidden] { display: none; }

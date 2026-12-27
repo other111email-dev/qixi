@@ -62,6 +62,7 @@ Node, Electron or the browser page.
 | `packages/step` | `@qixi/step` | STEP reading for both apps (occt-import-js, OpenCascade in WebAssembly, loaded on first use). | portable |
 | `packages/ui` | `@qixi/ui` | The shared look: one stylesheet on theme variables, a palette per app, light and dark. | browser |
 | `packages/workbench` | `@qixi/workbench` | Shared workbench pieces: file explorer, ink layer, chat core, whiteboard drawing, behind adapters each app supplies. | browser |
+| `packages/view3d` | `@qixi/view3d` | The 3D view of an assembly and its breadboard, drawn by both apps: the viewer, part shapes and colours, where a live run has the parts. | browser |
 | `packages/server` | `@zhinu/server` | The live session: open cells, connections, the job runner, add-on handlers, file hosts, the ngspice runner. | host (Node) |
 | `packages/agent` | `@zhinu/agent` | The agent tools (one list, shared by the MCP bridge and the built-in chat) and the chat agent with its model providers. | host (Node) |
 | `packages/mcp` | `@zhinu/mcp` | MCP servers over stdio: `zhinu-mcp` into a live session, `zhinu-kb-mcp` on a knowledge base folder. | host (Node) |

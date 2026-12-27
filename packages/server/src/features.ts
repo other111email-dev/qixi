@@ -71,12 +71,18 @@ export function addonFiles(workspace: string | undefined): Map<string, number> {
 }
 
 /**
- * The add-ons an installed program has on when nothing is stored and nothing says otherwise (instead of none). The
- * installed Qixi (Qixi Q0051, batch 40 c2) sets Niulang's add-on, so an installed Qixi has Niulang too; a stored
- * setting, $ZHINU_FEATURES, a source checkout or found data still decide first. Default: none (the bare default).
+ * What an installed Qixi and a server start with (Q0098, amends Q0051 point 9 and Q0083 point 3): the add-ons whose
+ * button stands in the top bar beside Schematic and Simulate. The others are turned on in Settings, Add-ons.
+ */
+export const INSTALLED_FEATURES: readonly string[] = ["niulang", "layout", "lab"];
+
+/**
+ * The add-ons an installed program has on when nothing is stored and nothing says otherwise (instead of none):
+ * INSTALLED_FEATURES in the installed Qixi and on a server. A stored setting, $ZHINU_FEATURES or a source checkout
+ * still decide first; found data comes on top. Default: none (the bare default).
  */
 let installedDefault: string[] = [];
-export function setInstalledDefaultFeatures(ids: string[]): void {
+export function setInstalledDefaultFeatures(ids: readonly string[]): void {
   installedDefault = [...ids];
 }
 
@@ -89,8 +95,10 @@ export function resolveFeatures(workspace: string | undefined, configDir = defau
   if (user) return { on: settingsOn(user), source: "user", stored: user };
   if (checkout) return { on: ADDON_IDS.filter((x) => !OFF_FROM_SOURCE.has(x)), source: "checkout" };
   const found = [...addonFiles(workspace).keys()];
-  if (found.length) return { on: effectiveFeatures([...new Set([...found, ...installedDefault])]), source: "detected" };
-  return { on: installedDefault.length ? effectiveFeatures(installedDefault) : [], source: "default" };
+  // With what is inside them, as a stored list has: Niulang's moving examples need Motion.
+  const installed = settingsOn({ on: installedDefault });
+  if (found.length) return { on: effectiveFeatures([...new Set([...found, ...installed])]), source: "detected" };
+  return { on: installed, source: "default" };
 }
 
 const who = (a: Actor) => (a.kind === "human" ? a.id : `${a.model} for ${a.onBehalfOf ?? "nobody"}`);
@@ -116,6 +124,11 @@ export function storeFeature(target: { workspace?: string; configDir?: string; s
     all = on;
   } else {
     r = toggleFeature(cur.on, id, on);
+    // What is inside it comes with it now, as it would from the stored list at the next start (settingsOn), but for what was turned off.
+    if (on) {
+      const inner = [...INNER_ADDONS].filter(([x, outer]) => r.changed.includes(outer) && !r.on.includes(x) && !cur.stored?.off?.includes(x)).map(([x]) => x);
+      if (inner.length) r = { on: ADDON_IDS.filter((x) => r.on.includes(x) || inner.includes(x)), changed: [...r.changed, ...inner] };
+    }
     all = wasAll && on;
   }
   // Nothing to write: same add-ons on and the same `all` (a no-op shouldn't turn a default into a stored setting).
@@ -237,11 +250,12 @@ export class FeaturesHost {
     const turnedOn = r.on.filter((x) => !before.has(x)), turnedOff = [...before].filter((x) => !r.on.includes(x));
     const state = this.state();
     this.opts.changed(state, turnedOn, turnedOff);
+    const needed = turnedOn.filter((x) => x !== id && !INNER_ADDONS.has(x));
     const names = (ids: string[]) => ids.map((x) => moduleById(x)!.name).join(", ");
     const message = id === ALL
       ? (enable ? `Every add-on on, including ones added later${turnedOn.length ? ` (turned on: ${names(turnedOn)})` : ""}.` : `Every add-on off${turnedOff.length ? ` (${names(turnedOff)})` : ""}. Their data stays in the workspace.`)
       : enable
-      ? `${names(turnedOn)} on.${turnedOn.length > 1 ? ` (${names(turnedOn.filter((x) => x !== id))} ${turnedOn.length > 2 ? "are" : "is"} needed by ${moduleById(id)!.name}.)` : ""}`
+      ? `${names(turnedOn)} on.${needed.length ? ` (${names(needed)} ${needed.length > 1 ? "are" : "is"} needed by ${moduleById(id)!.name}.)` : ""}`
       : `${names(turnedOff)} off. Its data stays in the workspace and comes back when it is on again.`;
     return { ...state, changed: r.changed, message };
   }

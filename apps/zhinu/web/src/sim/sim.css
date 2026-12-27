@@ -103,3 +103,21 @@
 .simw-pt { display: inline-flex; gap: 2px; align-items: center; }
 .simw-op { width: auto; margin-top: 4px; }
 .simw .simw-edit.simw-bad { border-color: var(--bad); color: var(--bad); }
+/* A part's firmware on its card, and the serial text beside the waveforms (D0526). */
+.sim-firmware { margin: 6px 0; }
+.sim-firmware p { margin: 4px 0; }
+.sim-serial { flex: none; width: 250px; max-width: 35%; overflow: auto; padding: 8px 10px; border-left: 1px solid var(--border); background: var(--bar); font-size: 12px; user-select: text; -webkit-user-select: text; }
+.sim-serial-below { flex-wrap: wrap; align-content: flex-start; }
+.sim-serial-below > :not(.sim-serial) { height: 68%; }
+.sim-serial-below > .sim-serial { flex: 0 0 100%; width: 100%; max-width: none; height: 32%; border-left: none; border-top: 1px solid var(--border); }
+.sim-serial table { width: 100%; border-collapse: collapse; margin: 4px 0; font-family: ui-monospace, monospace; }
+.sim-serial td { vertical-align: top; padding: 1px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.sim-serial td:first-child { width: 1%; white-space: nowrap; padding-right: 10px; text-align: right; font-variant-numeric: tabular-nums; }
+.sim-serial p { margin: 4px 0; }
+.sim-serial-warn { color: var(--warn, var(--fg)); }
+/* A part's Verilog on its card (D0527). */
+.sim-verilog { margin: 6px 0; }
+.sim-verilog p { margin: 4px 0; }
+.sim-verilog select { max-width: 150px; }
+.sim-verilog-ask { padding: 8px; border-bottom: 1px solid var(--border); }
+.sim-verilog-ask p { margin: 0 0 6px; }

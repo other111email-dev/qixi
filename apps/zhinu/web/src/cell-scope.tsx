@@ -25,11 +25,28 @@ export interface WindowCell {
   /** Bring the window to the front in the dock. */
   activate?(): void;
   /** The title search's actions with nothing typed (New cell…, Import…; the old design menu's, D0456). */
-  actions: { id: string; label: string; run(): void }[];
+  actions: { id: string; label: string; title?: string; example?: boolean; hides?: string; note?: string; waiting?: boolean; run(): void }[];
 }
 export const CellOfWindow = createContext<WindowCell | undefined>(undefined);
-/** Set by the app each render: the actions the title search offers (they need the app's state). */
-export const barActions: { list: WindowCell["actions"] } = { list: [] };
+/**
+ * The actions the title search offers; the app says them (they need its state). The windows that list them hear of a new
+ * list: with no cell open nothing else draws them again, and the examples stayed at "Loading…" (batch 49).
+ */
+let actions: WindowCell["actions"] = [];
+const actionFns = new Set<() => void>();
+export const barActions = {
+  get: () => actions,
+  set(list: WindowCell["actions"]) {
+    if (list === actions) return;
+    actions = list;
+    for (const f of actionFns) f();
+  },
+  subscribe(f: () => void) {
+    actionFns.add(f);
+    return () => void actionFns.delete(f);
+  },
+};
+export const useBarActions = () => useSyncExternalStore(barActions.subscribe, barActions.get);
 export const useWindowCell = () => useContext(CellOfWindow);
 
 /** Every schematic / layout window's cell and sheet, for the chat (what is open, D0456) and the title search's Workspace group. */
@@ -60,7 +77,8 @@ const ping = () => {
 };
 export const openWindows = {
   get: () => wins,
-  front: () => front,
+  /** The window in front, once it is listed: one just opened is put in front before it has mounted, and may mount again. */
+  front: () => (front !== undefined && wins.some((w) => w.id === front) ? front : undefined),
   subscribe(f: () => void) {
     fns.add(f);
     return () => void fns.delete(f);
@@ -75,7 +93,6 @@ export const openWindows = {
   remove(id: string) {
     if (!wins.some((x) => x.id === id)) return;
     wins = wins.filter((x) => x.id !== id);
-    if (front === id) front = undefined;
     ping();
   },
   focus(id: string) {
@@ -176,7 +193,8 @@ export function CellScope({ cell, panelId, setCell, activate, children }: { cell
     return { ...rest, src: { ...src, status: src.status || "Opening…" }, netOfPin: new Map(), instances: [], sheetPaths: {}, erc: undefined };
   }, [cell, own, main, outer, src, d, leads, answering]);
 
-  const ctl = useMemo((): WindowCell => ({ cell, ...(panelId ? { panelId } : {}), setCell, main, ...(activate ? { activate } : {}), actions: barActions.list }), [cell, panelId, setCell, main, activate, barActions.list]);
+  const offered = useBarActions();
+  const ctl = useMemo((): WindowCell => ({ cell, ...(panelId ? { panelId } : {}), setCell, main, ...(activate ? { activate } : {}), actions: offered }), [cell, panelId, setCell, main, activate, offered]);
   return (
     <CellOfWindow.Provider value={ctl}>
       <ZhinuContext.Provider value={value}>{children}</ZhinuContext.Provider>

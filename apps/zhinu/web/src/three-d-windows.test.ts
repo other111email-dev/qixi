@@ -1,0 +1,47 @@
+/** Which window has the page's keys (Qixi Q0089). */
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { type AppKeys, onAppKey } from "./app-keys.ts";
+import { threeDKeys, threeDWindows } from "./three-d-windows.ts";
+
+const key = (k: string) => { const e = { key: k, ctrlKey: false, shiftKey: false, altKey: false, metaKey: false, target: null, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } }; return e as unknown as KeyboardEvent; };
+const keys = (over: Partial<AppKeys> = {}): AppKeys => ({ keymap: { wire: ["w"], ink: ["d"] } as never, blocked: () => false, run: vi.fn(), notify: vi.fn(), ...over });
+
+afterEach(() => { for (const id of ["view", "view:1", "sketch:a"]) threeDWindows.drop(id); threeDKeys.set(undefined); threeDWindows.active("schematic", false); });
+
+describe("keys go to the window in front", () => {
+  it("a 3D window in front takes its keys; a schematic's key does nothing behind it; the chat leaves them there", () => {
+    const take = vi.fn((e: KeyboardEvent) => e.key === "f");
+    threeDKeys.set({ busy: () => false, take });
+    threeDWindows.putView("view", {});
+    const k = keys();
+    onAppKey(key("w"), k); // not in front yet
+    expect(take).not.toHaveBeenCalled();
+    expect(k.notify).toHaveBeenCalledOnce();
+    threeDWindows.active("view", false);
+    threeDWindows.active("chat", true);
+    onAppKey(key("f"), k);
+    onAppKey(key("w"), k);
+    expect(take).toHaveBeenCalledTimes(2);
+    expect(k.notify).toHaveBeenCalledOnce();
+    onAppKey(key("d"), k); // the page's own still work
+    expect(k.run).toHaveBeenCalledWith("ink");
+    threeDWindows.active("schematic", false);
+    onAppKey(key("w"), k);
+    expect(k.notify).toHaveBeenCalledTimes(2);
+  });
+  it("a sketch in front, then closed; the window with the keys closed: the page has them again", () => {
+    threeDWindows.putView("view", {});
+    threeDWindows.putView("view:1", { cell: "lid" });
+    threeDWindows.putSketch("sketch:a", { sketch: "a", item: "lid" });
+    threeDWindows.active("view:1", false);
+    threeDWindows.active("sketch:a", false);
+    expect(threeDWindows.get()).toMatchObject({ view: "view:1", sketch: "sketch:a", keys: true });
+    threeDWindows.drop("sketch:a");
+    expect(threeDWindows.get()).toMatchObject({ view: "view:1", sketch: undefined, keys: false });
+    threeDWindows.active("view:1", false);
+    threeDWindows.drop("view:1");
+    expect(threeDWindows.get()).toMatchObject({ view: "view", keys: false });
+    threeDWindows.drop("view");
+    expect(threeDWindows.any()).toBe(false);
+  });
+});

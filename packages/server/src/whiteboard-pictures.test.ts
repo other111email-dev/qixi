@@ -91,6 +91,8 @@ function ask(c: SessionClient, text: string, attachments?: ChatAttachment[]): Pr
 }
 const photo = (id: string): ChatAttachment => ({ kind: "image", id, source: "paste", title: "fuse-panel.png", image: { mediaType: "image/png", data: PHOTO } });
 const call = (id: string, name: string, args: object) => ({ content: null, tool_calls: [{ id, type: "function", function: { name, arguments: JSON.stringify(args) } }] });
+/** The tool isn't in the small set every message carries: the model loads it first (Q0091). */
+const load = (name: string) => call(`load-${name}`, "find_tools", { names: [name] });
 const pictures = (wb: { shapes: SketchShape[] } | undefined) => (wb?.shapes ?? []).filter((s): s is Extract<SketchShape, { kind: "image" }> => s.kind === "image");
 
 describe("pictures on whiteboards (D0161)", () => {
@@ -102,6 +104,7 @@ describe("pictures on whiteboards (D0161)", () => {
     c.on("tab", (t) => tabs.push(t));
     script["vl-7b"] = [{ content: "A photo of a car's fuse panel; the fuse box is upper right." }];
     script["text-7b"] = [
+      load("sketch"),
       call("s1", "sketch", { place: "whiteboard", whiteboard: "F24 reading", shapes: [{ kind: "image", image: "img-w1", w: 160 }, { kind: "ellipse", picture: true, at: { x: 0.6, y: 0.1 }, w: 0.3, h: 0.3, label: "fuse box" }], title: "the fuse box" }),
       { content: "I put your photo on the whiteboard F24 reading and circled the fuse box." },
     ];
@@ -139,7 +142,7 @@ describe("pictures on whiteboards (D0161)", () => {
     await c.call("cell.open", { id: "fixture/rc_filter" });
     await c.call("chat.configure", { config: { provider: "openai-compatible", baseUrl: llmUrl, model: "text-7b", images: { via: "openai-compatible", model: "vl-7b", baseUrl: llmUrl } } });
     script["vl-7b"] = [{ content: "The same fuse panel." }];
-    script["text-7b"] = [call("o1", "open_tab", { tab: "whiteboard", whiteboard: "Photos", image: "img-w2" }), { content: "It's on the whiteboard Photos." }];
+    script["text-7b"] = [load("open_tab"), call("o1", "open_tab", { tab: "whiteboard", whiteboard: "Photos", image: "img-w2" }), { content: "It's on the whiteboard Photos." }];
     const events = await ask(c, "show it big", [photo("img-w2")]);
     const result = events.findLast((e) => e.type === "tool_result") as Extract<ChatEvent, { type: "tool_result" }>;
     expect(result.isError).toBe(false);

@@ -91,7 +91,7 @@ export function ctrlWheelSpec(test: TestType<{ page: Page }, object>, dir: strin
 
     await page.goto("/?design=fixture/sim_rc");
     await expect(page.locator(".conn-live")).toBeVisible();
-    await expect(page.locator('.app[data-design="fixture/sim_rc"]')).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('.app:is([data-design="fixture/sim_rc"], [data-design="sim_rc"])')).toBeVisible({ timeout: 15_000 });
     await page.evaluate((fileId) => window.dispatchEvent(new CustomEvent("zhinu-tab", { detail: { tab: "plot", fileId, title: "scope-a.csv" } })), fileId);
     const plot = page.locator(".plot-panel");
     await expect(plot).toHaveAttribute("data-traces", "2", { timeout: 15_000 });

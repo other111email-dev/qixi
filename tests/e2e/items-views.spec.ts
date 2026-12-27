@@ -8,6 +8,7 @@
  * - the schematic window's Netlist opens the nets table (n1: Outputs ▾ went).
  * Written in the daytime batch; the coordinator runs it with the full e2e at night.
  */
+import { byCell } from "./cell-id.ts";
 import { expect, type Page, test } from "@playwright/test";
 import { type Actor, connectSession } from "@zhinu/core";
 import { ITEMS_DESIGNS, makeItemsDesigns } from "../../packages/server/src/items-fixture.ts";
@@ -22,7 +23,7 @@ async function openDesign(page: Page, id: string) {
   c.close();
   await page.goto(`/?design=${id}`);
   await expect(page.locator(".conn-live")).toBeVisible();
-  await expect(page.locator(`.app[data-design="${id}"]`)).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator(`.app${byCell("data-design", id)}`)).toBeVisible({ timeout: 15_000 });
 }
 const itemsTab = (page: Page) => page.locator('[data-files-tab="workspace"]');
 const row = (page: Page, name: RegExp) => page.getByRole("treeitem", { name }).first();
@@ -80,7 +81,7 @@ test("Workspace: a board's view row shows its technology; the layout window's Ch
   }
 
   // The schematic window's Netlist (n1, D0516: Outputs ▾ went; the BOM is BOM & configs' own) → the nets table.
-  const bar = page.locator(`.win-bar[data-cell="${ITEMS_DESIGNS.pkg}"][data-kind="schematic"]`).first();
+  const bar = page.locator(`.win-bar${byCell("data-cell", ITEMS_DESIGNS.pkg)}[data-kind="schematic"]`).first();
   await expect(bar.getByTestId("view-bar-outputs")).toHaveCount(0);
   await bar.getByTestId("view-bar-netlist").click();
   await expect(page.locator('.table-viewer[data-table="nets"]')).toBeVisible({ timeout: 10_000 });

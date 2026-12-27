@@ -8,32 +8,21 @@
  * Rules: the same as the DRC's (drc-host.ts: the technology, `.kicad_pro` / `.kicad_dru` beside the board or
  * in `<design>/layout/`, the knowledge rules), so a refilled board passes our own check.
  */
-import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { type Layout, type LayoutZone, type PlaceOp, poly, type PourReport, topCell, zoneFill, zoneLayers } from "@zhinu/board";
 import type { Actor, Methods, PourZoneInfo } from "@zhinu/core";
 import { drcLayout, drcRuleInputs, type DrcEnv } from "./drc-host.ts";
 import type { JobRunner } from "./jobs.ts";
 import type { LayoutEditor } from "./layout-edit.ts";
+import { poursFilled, pourStates, zoneKey } from "./pour-state.ts";
 
 export const POUR_WORKER = fileURLToPath(new URL("./pour-worker.ts", import.meta.url));
-
-/** What the fills were computed from (zones' settings and outlines, copper, holes, edges; not the fills), per design. */
-const filledFrom = new Map<string, string>();
-
-function fingerprint(db: Layout): string {
-  const top = topCell(db);
-  const h = createHash("sha1");
-  h.update(JSON.stringify({ shapes: top.shapes, instances: top.instances, vias: top.vias ?? [], zones: (top.zones ?? []).map((z) => ({ ...z, fills: undefined, filled: undefined })) }));
-  return h.digest("hex");
-}
 
 export function pourZones(db: Layout, designId?: string): { zones: PourZoneInfo[]; text: string; unit: "mm" | "µm" } {
   const ic = db.technology.kind === "ic";
   const unitNm = ic ? 1e3 : 1e6;
   const u = (nm: number | undefined) => (nm === undefined ? undefined : +(nm / unitNm).toFixed(4));
-  const fp = designId ? filledFrom.get(designId) : undefined;
-  const fresh = fp !== undefined ? fp === fingerprint(db) : undefined;
+  const states = designId ? pourStates(db, designId) : {};
   const zones: PourZoneInfo[] = (topCell(db).zones ?? []).map((z: LayoutZone, index) => {
     const layers = zoneLayers(db, z);
     const area: Record<string, number> = {};
@@ -47,14 +36,14 @@ export function pourZones(db: Layout, designId?: string): { zones: PourZoneInfo[
       ...(z.clearance !== undefined ? { clearance: u(z.clearance)! } : {}), ...(z.minWidth !== undefined ? { minWidth: u(z.minWidth)! } : {}),
       ...(z.connect ? { connect: z.connect } : {}), ...(z.thermalGap !== undefined ? { thermalGap: u(z.thermalGap)! } : {}),
       ...(z.spokeWidth !== undefined ? { spokeWidth: u(z.spokeWidth)! } : {}), ...(z.islands ? { islands: z.islands } : {}), ...(z.fillMode ? { fillMode: z.fillMode } : {}),
-      ...(fresh === false && z.fills.length ? { stale: true } : {}),
+      ...(z.fills.length && ["old", "failed"].includes(states[zoneKey(z, index)] ?? "") ? { stale: true } : {}),
     };
   });
   const unit = ic ? "µm" : "mm";
   const text = zones.length
     ? zones.map((z) => z.keepout
       ? `Keep-out ${z.index + 1}${z.name ? ` "${z.name}"` : ""} on ${z.layers.join(", ")}.`
-      : `Zone ${z.index + 1}${z.name ? ` "${z.name}"` : ""} (${z.net ?? "no net"}) on ${z.layers.join(", ")}: ${z.filled ? Object.entries(z.area).map(([l, a]) => `${a} ${unit}² on ${l}`).join(", ") : "not filled"}${z.stale ? " (out of date: refill)" : ""}; priority ${z.priority}, clearance ${z.clearance ?? (ic ? "rules" : "0.5 (default)")}, min width ${z.minWidth ?? (ic ? "0" : "0.25 (default)")}, ${z.connect ?? "thermal"} pads${z.fillable ? "" : "; no outline kept (imported fill only): can't refill"}.`).join("\n")
+      : `Zone ${z.index + 1}${z.name ? ` "${z.name}"` : ""} (${z.net ?? "no net"}) on ${z.layers.join(", ")}: ${z.filled ? Object.entries(z.area).map(([l, a]) => `${a} ${unit}² on ${l}`).join(", ") : "not filled"}${z.stale ? ` (out of date${z.fillable ? ": refill" : ""})` : ""}; priority ${z.priority}, clearance ${z.clearance ?? (ic ? "rules" : "0.5 (default)")}, min width ${z.minWidth ?? (ic ? "0" : "0.25 (default)")}, ${z.connect ?? "thermal"} pads${z.fillable ? "" : "; no outline kept (imported fill only): can't refill"}.`).join("\n")
     : "No zones. Draw one with the Polygon tool and fill rules (Z), or the add_pour tool.";
   return { zones, text, unit };
 }
@@ -86,15 +75,16 @@ export function pourHandlers(ed: LayoutEditor, env: () => DrcEnv, jobs: () => Jo
       const job = worker().request<PourReport>("fill", { db, inputs, ...(zones?.length ? { zones } : {}) }, { by: client.actor.kind === "human" ? client.actor.id : client.actor.model, label: `refill ${zones?.length ? zones.map((z) => `zone ${z + 1}`).join(", ") : "pours"}`, timeoutMs: 30 * 60_000 });
       const r = await job.done;
       if (ed.get().rev !== rev) throw new Error("The layout changed while the pours were filling: refill again (Shift+B)");
-      const before = topCell(db).zones ?? [];
       const after = topCell(r.db).zones ?? [];
-      const ops: PlaceOp[] = after.flatMap((z, index) => (z === before[index] ? [] : [{ op: "command" as const, command: { op: "set_zone" as const, cell: db.top, index, zone: z } }]));
+      const filled = new Set(r.zones.map((z) => z.index)); // the worker sends copies, so the others are told by their report
+      const ops: PlaceOp[] = after.flatMap((z, index) => (!filled.has(index) ? [] : [{ op: "command" as const, command: { op: "set_zone" as const, cell: db.top, index, zone: z } }]));
+      // Known before it is saved, so the state on disk is right: these fills, in this layout.
+      poursFilled(e.designId, { ...db, cells: db.cells.map((c) => (c.name === db.top ? { ...c, zones: (c.zones ?? []).map((z, i) => (filled.has(i) ? after[i]! : z)) } : c)) }, filled, r.failed.map((f) => f.index));
       const res = ops.length ? ed.applyDerived(ops, client.actor, `Refill ${r.zones.length ? [...new Set(r.zones.map((x) => x.index + 1))].map((n) => `zone ${n}`).join(", ") : "zones"}`) : { rev: ed.get().rev };
-      const now = ed.layout();
-      if (now) filledFrom.set(e.designId, fingerprint(now));
+      if (!ops.length) ed.poursChanged();
       const unitNm = db.technology.kind === "ic" ? 1e3 : 1e6;
       return {
-        rev: res.rev, text: r.text, ms: r.ms, skipped: r.skipped, notes: r.notes,
+        rev: res.rev, text: r.text, ms: r.ms, skipped: r.skipped, failed: r.failed, notes: r.notes,
         zones: r.zones.map((z) => ({ index: z.index, ...(z.name ? { name: z.name } : {}), net: z.net, layer: z.layer, areaMm2: +(z.area / (unitNm * unitNm)).toFixed(3), pieces: z.pieces, islandsRemoved: z.islandsRemoved, islandsKept: z.islandsKept, thermalPads: z.thermalPads, spokes: z.spokes, spokesDropped: z.spokesDropped })),
       };
     }),

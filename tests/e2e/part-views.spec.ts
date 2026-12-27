@@ -7,6 +7,7 @@
  *   library" with its own symbol and footprint; "Choose a library part for P1…" shows the generic
  *   Conn_1x below P1 as it is now. A bound part whose Footprint field was changed gets the note.
  */
+import { expectCell } from "./cell-id.ts";
 import { expect, type Page, test } from "@playwright/test";
 import { type Actor, connectSession } from "@zhinu/core";
 import { ecc83 } from "./demos.ts";
@@ -57,7 +58,7 @@ test("BOM and Parts: the selected row's symbol, footprint and card below; refs c
   await page.setViewportSize({ width: 1500, height: 1000 });
   await page.goto(`/?design=${encodeURIComponent(DESIGN)}`);
   await expect(page.locator(".conn-live")).toBeVisible();
-  await expect(page.locator(`.app[data-design="${DESIGN}"]`)).toBeVisible({ timeout: 30_000 });
+  await expectCell(page, DESIGN, 30_000);
 
   await openBomTable(page);
   const bom = page.locator('.table-panel[data-kind="bom"]');
@@ -124,7 +125,7 @@ test("BOM and Parts: the selected row's symbol, footprint and card below; refs c
   await page.reload();
   await expect(page.locator(".conn-live")).toBeVisible();
   // The design, too, before the BOM (batch 29 c1: late in a full run the reload took longer, and the BOM said "Open a design first").
-  await expect(page.locator(`.app[data-design="${DESIGN}"]`)).toBeVisible({ timeout: 30_000 });
+  await expectCell(page, DESIGN, 30_000);
   await openBomTable(page);
   await expect(page.getByRole("separator", { name: "Part views divider" }).getByRole("button", { name: "Show" })).toBeVisible();
   await expect(page.getByLabel("Part views", { exact: true })).toBeHidden();
@@ -147,7 +148,7 @@ test("a part's library link shows the part as it is in the design; choosing a li
   await page.setViewportSize({ width: 1500, height: 1000 });
   await page.goto(`/?design=${encodeURIComponent(DESIGN)}`);
   await expect(page.locator(".conn-live")).toBeVisible();
-  await expect(page.locator(`.app[data-design="${DESIGN}"]`)).toBeVisible({ timeout: 30_000 });
+  await expectCell(page, DESIGN, 30_000);
 
   // P1 (ecc83's own CONN_2, unbound): its library link.
   const p1 = await card(page, "P1");
@@ -217,7 +218,7 @@ test("a row picked while an older selection is still on its way stays picked (ba
   });
   await page.setViewportSize({ width: 1500, height: 1000 });
   await page.goto(`/?design=${encodeURIComponent(DESIGN)}`);
-  await expect(page.locator(`.app[data-design="${DESIGN}"]`)).toBeVisible({ timeout: 60_000 });
+  await expectCell(page, DESIGN, 60_000);
   await openBomTable(page);
   const bom = page.locator('.table-panel[data-kind="bom"]');
   await expect(bom.locator("tbody tr").first()).toBeVisible({ timeout: 30_000 });

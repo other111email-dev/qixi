@@ -10,11 +10,11 @@
  * Naming a spec or --grep runs it whether it is listed or not; ZHINU_E2E_CORE_ALL=1 runs every spec as before.
  */
 export const ADDON_AWARE = [
-  "addon-chunks", "b30-a-claude-code-chat", "board", "files", "items-views", "library-stack", "settings", "table-viewer",
+  "addon-chunks", "b30-a-claude-code-chat", "b37-s6-window-unfold", "b38-b8-no-zoom-on-show", "board", "companion", "files", "items-views", "library-stack", "settings", "table-viewer",
   "top-bar-fit", "top-bar-items", "whiteboard", "window-cells",
 ];
 export const CORE_JOURNEY = [
-  "app", "app-keys", "b30-k-keys", "b32-s-symbol-view", "bar-menus", "buses", "chat-window", "companion", "fab",
+  "app", "app-keys", "b30-k-keys", "b32-s-symbol-view", "bar-menus", "buses", "chat-window", "fab",
   "footprints", "hotkey-commands", "knowledge", "layout-editor", "library-view", "offline", "phone", "pins", "plot-window",
   "route", "session-map", "simulate", "symbol-editor", "top-bar", "undo-own", "workbench",
 ];
