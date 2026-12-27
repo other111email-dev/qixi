@@ -12,7 +12,7 @@
 import { existsSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import type { Actor, KeepSource } from "@zhinu/core";
-import { openKb, writeNode } from "@zhinu/kb-host";
+import { isAgentRules, openKb, writeNode } from "@zhinu/kb-host";
 import { writerOf } from "./units.ts";
 
 const slug = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 48) || "kept";
@@ -22,7 +22,8 @@ export async function keepThis(workspace: string, itemDir: string, req: { captio
   if (!caption) throw new Error("Keeping something needs a caption: what it is, in a few words");
   const item = relative(workspace, itemDir).split(sep).join("/");
   if (!item || item.startsWith("..")) throw new Error("That cell isn't in this knowledge base");
-  const base = slug(caption);
+  // A note captioned "Claude" isn't claude.md, which agents would read as rules (on a Mac's or Windows' disk).
+  const s = slug(caption), base = isAgentRules(`${s}.md`) ? `note-${s}` : s;
   let name = base;
   for (let n = 2; existsSync(join(itemDir, "knowledge", "kept", `${name}.md`)); n++) name = `${base}-${n}`;
   const dir = `${item}/knowledge/kept`;

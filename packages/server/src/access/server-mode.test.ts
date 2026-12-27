@@ -53,7 +53,7 @@ describe("the settings", () => {
 
   it("limits are whole numbers from 1 up, and a misspelt one is said", () => {
     expect(serverMode({ ...good, QIXI_LIMIT_SIMULATIONS: "3", QIXI_LIMIT_UPLOAD_MB: "2", QIXI_LIMIT_CONNECTIONS: "", QIXI_LIMIT_DAY_MB: "5", QIXI_LIMIT_FREE_MB: "7" }, { uid: 1000 })!.limits)
-      .toEqual({ simulations: 3, uploadBytes: 2 << 20, connections: DEFAULT_LIMITS.connections, dayBytes: 5 << 20, freeBytes: 7 << 20 });
+      .toEqual({ simulations: 3, liveRuns: DEFAULT_LIMITS.liveRuns, uploadBytes: 2 << 20, connections: DEFAULT_LIMITS.connections, dayBytes: 5 << 20, freeBytes: 7 << 20 });
     for (const v of ["0", "-1", "1.5", "many", "1e9"]) expect(why({ QIXI_LIMIT_SIMULATIONS: v }), v).toMatch(/QIXI_LIMIT_SIMULATIONS/);
     expect(why({ QIXI_LIMIT_DISK: "5" })).toMatch(/isn't a limit Qixi has/);
     // Everything that is wrong at once.

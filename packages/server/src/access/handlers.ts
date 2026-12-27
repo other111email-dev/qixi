@@ -2,8 +2,9 @@
  * The session's `access.*` methods (Q0058): the owner's people, links and devices; everyone's own "who am I" and sign
  * out. People only: an agent, whoever it works for, never lets anyone in, removes anyone or changes what they may do.
  */
-import { type AccessMe, type AccessMethods, type Actor, qrSvg } from "@zhinu/core";
+import { type AccessMe, type AccessMethods, AccessRefusal, accessRefusal, type Actor, qrSvg } from "@zhinu/core";
 import type { Access, Gate, Standing } from "./gate.ts";
+import { hasBackups } from "../backups/folder.ts";
 import { samePerson } from "./store.ts";
 
 export interface AccessCaller {
@@ -26,18 +27,30 @@ export function accessMe(c: AccessCaller, standing: Standing | undefined, gate: 
   return {
     person: c.actor.kind === "human" ? c.actor.id : (c.actor.onBehalfOf ?? c.actor.id),
     level: standing?.level ?? "viewer", via: c.access?.via ?? "open", signIn: !!gate?.signIn, ...(c.access?.device ? { device: c.access.device } : {}),
+    ...(hasBackups(!!gate?.signIn) ? { backups: true } : {}),
   };
 }
 
 export function accessHandlers(host: AccessHandlerHost): Handlers {
   const gate = (c: AccessCaller): Gate => {
-    if (c.actor.kind !== "human") throw new Error("Who may connect is for a person to decide, in Settings, under People and devices (Q0058)");
+    if (c.actor.kind !== "human") throw new Error("Who may connect is for a person to decide, in Settings, under Server or People and devices");
     const g = host.gate();
     if (!g) throw new Error("This session has no sign-in of its own");
     return g;
   };
   return {
-    "access.me": (_p, c) => accessMe(c, host.standing(c), host.gate()),
+    "access.me": (_p, c) => {
+      const me = accessMe(c, host.standing(c), host.gate()), services = host.gate()?.services() ?? [];
+      if (c.actor.kind !== "human" || me.via !== "device") return me;
+      const accounts = host.gate()!.accounts().filter((a) => samePerson(a.person, me.person));
+      return { ...me, ...(services.length ? { services } : {}), ...(accounts.length ? { accounts } : {}) };
+    },
+    "access.unlink": ({ id }, c) => {
+      const g = gate(c), s = host.standing(c), a = g.accounts().find((x) => x.id === String(id));
+      if (!a || (s?.level !== "owner" && !(s?.person && samePerson(a.person, s.person)))) throw a ? new AccessRefusal(accessRefusal(s?.level ?? "viewer", "owner")) : new Error("That account isn't used here any more");
+      g.store.unlinkAccount(a.id, c.access?.device);
+      return null;
+    },
     "access.signOut": (_p, c) => {
       const g = gate(c), device = c.access?.device;
       if (!device) throw new Error("This page is open at Qixi's own computer without signing in: there is nothing to sign out of");
@@ -53,9 +66,10 @@ export function accessHandlers(host: AccessHandlerHost): Handlers {
       return null;
     },
     "access.list": (_p, c) => {
-      const g = gate(c), l = g.store.list(), on = host.connected();
+      const g = gate(c), l = g.store.list(), on = host.connected(), accounts = g.accounts();
       return {
         people: l.people, invites: l.invites, devices: l.devices.map((d) => ({ ...d, connected: on.has(d.id), current: d.id === c.access?.device })),
+        ...(accounts.length ? { accounts } : {}),
         signIn: g.signIn, lan: g.addresses(), ...(!g.signIn && !g.lan ? { hint: NO_LAN } : {}),
       };
     },
@@ -78,6 +92,18 @@ export function accessHandlers(host: AccessHandlerHost): Handlers {
       // Signed in themselves: the last owner can't lock everyone out by a slip.
       if (c.access?.device && level !== "owner" && samePerson(host.standing(c)?.person ?? "", String(person))) throw new Error("You can't take your own rights away: another owner can");
       g.store.setLevel(String(person), level);
+      return null;
+    },
+    "access.removePerson": ({ person }, c) => {
+      const g = gate(c);
+      if (samePerson(host.standing(c)?.person ?? c.actor.id, String(person))) throw new Error("You can't remove yourself: another owner can");
+      if (!g.store.removePerson(String(person))) throw new Error(`Nobody called ${person} is here`);
+      return null;
+    },
+    "access.signOutPerson": ({ person }, c) => {
+      const g = gate(c);
+      if (samePerson(host.standing(c)?.person ?? c.actor.id, String(person))) throw new Error("You can't sign yourself out everywhere here: another owner can, or the server's terminal (people sign-out)");
+      if (!g.store.signOutPerson(String(person))) throw new Error(`Nobody called ${person} is here`);
       return null;
     },
     "access.phone": (_p, c) => {

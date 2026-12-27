@@ -713,7 +713,10 @@ export function migrateLibraryFiles(filesIn: LibraryFiles): { files: LibraryFile
     const m = libraryMigrations[v];
     if (!m) throw new LibraryFormatError(`No migration from library format v${v}`);
     files = m(files);
-    v = libraryFilesVersion(files);
+    const next = libraryFilesVersion(files);
+    // A README and a library.json that say different versions: a step raises one and the other is read, for ever.
+    if (next <= v) throw new LibraryFormatError(`This library says it is format v${v}, but its files aren't`);
+    v = next;
   }
   return { files, from, to: v };
 }

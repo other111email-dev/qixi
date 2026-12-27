@@ -74,6 +74,7 @@ describe("the kept knowledge base (handlers on a copy of the ECC83 knowledge bas
   let h: H;
   beforeAll(async () => {
     process.env.ZHINU_CONFIG_DIR = mkdtempSync(join(tmpdir(), "niulang-cfg-"));
+    process.env.QIXI_CURA = ""; // none: "every read" below must not slice with, or open, the person's own Cura
     dir = mkdtempSync(join(tmpdir(), "niulang-kept-"));
     cpSync(FIXTURE, dir, { recursive: true });
     h = makeHandlers(dir, { writerKind: "human" });

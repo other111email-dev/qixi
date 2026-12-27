@@ -109,8 +109,8 @@ export class Limits {
   }
 
   /** Why this person can't write any more, or undefined. `running`: bytes on the disk already but not counted as theirs yet. */
-  full(person: string, running = 0): string | undefined {
-    if (this.freeNow() < this.floor) return "the server's disk is nearly full: its owner has to make room";
+  full(person: string, running = 0, disk = true): string | undefined {
+    if (disk && this.freeNow() < this.floor) return "the server's disk is nearly full: its owner has to make room";
     const day = this.settings.dayBytes;
     if (day !== undefined && this.use(person).wrote + running >= day) return `you have written ${mb(day)} MB today, as much as this server's owner allows in a day (it counts again from 00:00 UTC)`;
     return undefined;
@@ -180,16 +180,27 @@ export class Asked {
     return this.limits.begin(this.person);
   }
 
+  /** Programs of theirs that may run live at once (code/runs.ts counts them). */
+  get liveRuns(): number {
+    return this.limits.settings.liveRuns;
+  }
+
   simulationTurn<T>(fn: () => Promise<T>): Promise<T> {
     return this.limits.turn(this.person, fn);
   }
 
   /** Watch a program write into a folder: `stop(why)` once when it fills the disk or their day. Call what it returns when it ends. */
-  watchFolder(dir: string, stop: (why: string) => void): () => void {
+  /** Free space that has to stay on the disk while they write. */
+  get diskFloor(): number {
+    return this.limits.floor;
+  }
+
+  /** `disk: false`: only for their day; whoever asks looks after the disk itself (sim/box.ts, for all runs together). */
+  watchFolder(dir: string, stop: (why: string) => void, o: { disk?: boolean } = {}): () => void {
     let told = false;
     const look = () => {
       if (told) return;
-      const why = this.limits.full(this.person, filesBytes(dir));
+      const why = this.limits.full(this.person, filesBytes(dir), o.disk !== false);
       if (!why) return;
       told = true;
       stop(`Qixi: ${why}`);

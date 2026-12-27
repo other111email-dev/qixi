@@ -49,6 +49,7 @@ export function schematicCommands(keymap: Keymap, runApp: (a: EditAction) => voi
       ...(key ? { key } : {}),
       where: app ? "Zhinü" : "Schematic",
       ...(STRIP[a] ? { strip: ["schematic"] } : {}),
+      ...(a === "ink" ? { draws: true } : {}),
       run: () => {
         if (app) return runApp(a);
         const front = views.front();

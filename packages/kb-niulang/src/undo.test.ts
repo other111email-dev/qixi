@@ -107,4 +107,37 @@ describe("undo your own changes in Niulang (D0107)", () => {
     expect(await lidTop()).toBeCloseTo(78, 5);
     expect(Object.values(readNodeMap(dir, `${MECH}/3d.jsonl`)).some((f) => (f as { title?: string }).title === "Boss")).toBe(true);
   }, 240_000);
+
+  it("a window's undo stays in the cells it shows: another cell's newer change is left alone (Qixi Q0089)", async () => {
+    const b = await join_(url, ben);
+    await b.call("niulang.pad", { item: "spacer", itemTitle: "Spacer", sketch: plate as never, length: 3 });
+    await b.call("niulang.pad", { item: "washer", itemTitle: "Washer", sketch: plate as never, length: 1 });
+    const washer = read("projects/washer/washer/views/3d/3d.jsonl");
+    // The newest is the washer's; the window shows the spacer.
+    expect(await b.call("niulang.undo", { cells: ["spacer"] })).toMatchObject({ text: expect.stringMatching(/^Undid: padded /), undone: [{ by: "Ben" }] });
+    expect(existsSync(join(dir, "projects/spacer/spacer/views/3d/3d.jsonl"))).toBe(false);
+    expect(read("projects/washer/washer/views/3d/3d.jsonl")).toBe(washer);
+    // Nothing more of Ben's there, nor in a cell nobody knows; the redo is the spacer's too.
+    expect(await b.call("niulang.undo", { cells: ["no-such-cell"] })).toBeNull();
+    expect(await b.call("niulang.redo", { cells: ["washer"] })).toBeNull();
+    // The spacer is gone with its making, and comes back where the window still names it.
+    expect(await b.call("niulang.redo", { cells: ["spacer"] })).toMatchObject({ text: expect.stringMatching(/^Redid: padded /) });
+    expect(existsSync(join(dir, "projects/spacer/spacer/views/3d/3d.jsonl"))).toBe(true);
+    expect((await b.call("niulang.items.list", {})).map((i) => i.id)).toContain("spacer");
+    expect(await b.call("niulang.undo", { cells: ["spacer"] })).toMatchObject({ text: expect.stringMatching(/^Undid: padded /) });
+    // Without cells, as before: the newest.
+    expect(await b.call("niulang.undo", {})).toMatchObject({ text: expect.stringMatching(/^Undid: padded /) });
+    expect(existsSync(join(dir, "projects/washer/washer/views/3d/3d.jsonl"))).toBe(false);
+  }, 240_000);
+
+  it("a feature takes no sketch of another part", async () => {
+    const b = await join_(url, ben);
+    await b.call("niulang.pad", { item: "shim-a", itemTitle: "Shim A", sketch: plate as never, length: 3 });
+    await b.call("niulang.pad", { item: "shim-b", itemTitle: "Shim B", sketch: plate as never, length: 3 });
+    const [own] = await b.call("niulang.sketch.list", { item: "shim-b" }), [other] = await b.call("niulang.sketch.list", { item: "shim-a" });
+    const was = read("projects/shim-b/shim-b/views/3d/3d.jsonl"), cut = (sketch: string) => b.call("niulang.feature.add", { item: "shim-b", feature: { feature: "revolve", sketch, axis: { sketchAxis: "v" }, angle: 90 } as never });
+    await expect(cut(other!.id)).rejects.toThrow(/is a sketch of Shim A, not of Shim B/);
+    expect(read("projects/shim-b/shim-b/views/3d/3d.jsonl")).toBe(was);
+    await cut(own!.id).catch((e: Error) => expect(e.message).not.toMatch(/a sketch of/));
+  }, 240_000);
 });

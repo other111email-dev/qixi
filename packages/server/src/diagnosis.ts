@@ -7,7 +7,7 @@
  * an agent's bench action waits in the lab approval queue first.
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { join, relative, resolve } from "node:path";
 import {
   supplyBlockers,
   type Actor, type BenchAction, type BringupPlan, bringupPlan, BringupRun, bringupRunPath, type BringupRunView, type BringupStep, canonicalValue, checkSupplyRequest, computeNetlist,
@@ -16,7 +16,7 @@ import {
   type Project, type ProbeInstrument, rankCandidates, runObservations, type StepResult, waveFeatures,
 } from "@zhinu/core";
 import { UNITS_DIR } from "@zhinu/kb";
-import { relKey, writeNode } from "@zhinu/kb-host";
+import { inTurn, relKey, writeNode } from "@zhinu/kb-host";
 import { loadInstruments } from "@zhinu/lab";
 import { loadUnits, logUnitEvent } from "@zhinu/kb-zhinu";
 import { faultLogOf, libraryPath, readLibrary } from "./faults.ts";
@@ -134,6 +134,14 @@ export function diagnosisHandlers(host: DiagnosisHost): Handlers {
     const d = at(`${UNITS_DIR}/${serial}/${sub}`);
     return existsSync(d) ? readdirSync(d).filter((f) => f.endsWith(".json")).map((f) => f.slice(0, -5)).sort() : [];
   };
+  /**
+   * A unit's runs are changed one at a time, read and written in one turn, so two results sent at once are both kept.
+   * Turns are always taken in this order, never the other way (that waits for itself): a unit's runs, its diagnoses, its
+   * log, the write. No turn is held while a person is asked or an instrument reads.
+   */
+  const runTurn = <T>(serial: string, f: () => Promise<T>) => inTurn(`bringup:${resolve(ws())}:${serial}`, f);
+  /** The same for a unit's diagnoses. */
+  const dxTurn = <T>(serial: string, f: () => Promise<T>) => inTurn(`diagnosis:${resolve(ws())}:${serial}`, f);
   const loadRun = (serial: string, id?: string): BringupRun => {
     const rid = id ?? listIds(serial, "bringup").at(-1);
     if (!rid) throw new Error(`${serial} has no bring-up run; start one (bringup.run.start)`);
@@ -257,12 +265,13 @@ export function diagnosisHandlers(host: DiagnosisHost): Handlers {
     return v;
   };
 
-  const startDx = async (serial: string, p: { context?: Diagnosis["context"]; library?: FaultLibrary; observations: Observation[]; run?: string }, client: Client): Promise<DiagnosisView> => {
+  /** Within the unit's `dxTurn`: it finds the next number and writes it. */
+  const startDx = async (serial: string, p: { context?: Diagnosis["context"]; library?: FaultLibrary; observations: Observation[]; run?: string; open?: string }, client: Client): Promise<DiagnosisView> => {
     const rec = unitRecord(serial);
-    const found = p.library ? { lib: FaultLibrary.parse(p.library) } : libraryFor(rec.item ?? openItem());
+    const item = rec.item ?? p.open;
+    const found = p.library ? { lib: FaultLibrary.parse(p.library) } : libraryFor(item);
     if (!found) throw new Error(`No fault library for ${rec.item ?? "the open cell"} (looked for ${FAULT_LIBRARY_PATH} in its knowledge folder). Generate one first, or pass one.`);
     const id = nextId(serial, "diagnoses", "dx-");
-    const item = rec.item ?? openItem();
     const d = {
       faultsSchemaVersion: FAULTS_SCHEMA_VERSION, id, unit: serial, ...(item ? { item } : {}), context: p.context ?? "bringup", libraryHash: found.lib.designHash,
       observations: p.observations, ruledOut: [], closed: false,
@@ -274,9 +283,17 @@ export function diagnosisHandlers(host: DiagnosisHost): Handlers {
     return v;
   };
 
+  /** Read a diagnosis, change it and write it, in one turn. */
+  const changeDx = (serial: string, id: string, client: Client, change: (d: ReturnType<typeof loadDx>) => void) => dxTurn(serial, () => {
+    const d = loadDx(serial, id);
+    change(d);
+    return updateDx(d, client);
+  });
+
   // ---------- Recording step values ----------
 
-  const record = async (serial: string, id: string, stepId: string, p: { values?: { check: number; value: number | string; unit?: string; source?: string; via?: string }[]; status?: "pass" | "fail" | "skipped"; note?: string; diagnose?: boolean }, client: Client) => {
+  /** Within the unit's `runTurn`: it reads the run and writes it. `open`: the cell that was open when it was asked for. */
+  const recordOne = async (open: string | undefined, serial: string, id: string, stepId: string, p: { values?: { check: number; value: number | string; unit?: string; source?: string; via?: string }[]; status?: "pass" | "fail" | "skipped"; note?: string; diagnose?: boolean }, client: Client) => {
     const run = loadRun(serial, id);
     const plan = run.plan as unknown as BringupPlan;
     const step = plan.steps.find((s) => s.id === stepId);
@@ -312,19 +329,20 @@ export function diagnosisHandlers(host: DiagnosisHost): Handlers {
       delete run.partial[stepId];
       run.results.push(result);
       if (status === "fail" && p.diagnose !== false) {
-        const open = run.diagnoses.at(-1);
+        const last = run.diagnoses.at(-1);
         try {
-          if (open) {
-            const d = loadDx(serial, open.id);
-            if (!d.closed) {
-              d.observations.push(...runObservations({ results: [result], plan }));
-              dx = await updateDx(d, client);
+          dx = await dxTurn(serial, async () => {
+            if (last) {
+              const d = loadDx(serial, last.id);
+              if (!d.closed) {
+                d.observations.push(...runObservations({ results: [result], plan }));
+                return updateDx(d, client);
+              }
             }
-          }
-          if (!dx) {
-            dx = await startDx(serial, { context: "bringup", observations: runObservations({ ...run, plan }), run: id, ...(run.library ? { library: run.library } : {}) }, client);
-            run.diagnoses.push({ step: stepId, id: dx.diagnosis.id });
-          }
+            const v = await startDx(serial, { context: "bringup", observations: runObservations({ ...run, plan }), run: id, ...(open ? { open } : {}), ...(run.library ? { library: run.library } : {}) }, client);
+            run.diagnoses.push({ step: stepId, id: v.diagnosis.id });
+            return v;
+          });
         } catch (e) {
           // No library yet: the run is still recorded; say why there's no ranking.
           result.note = [result.note, `No diagnosis: ${(e as Error).message}`].filter(Boolean).join(" ");
@@ -335,6 +353,11 @@ export function diagnosisHandlers(host: DiagnosisHost): Handlers {
     }
     await saveRun(run, client);
     return { ...runView(run), ...(status ? { status } : {}), ...(dx ? { diagnosis: dx } : {}) };
+  };
+
+  const record = (serial: string, id: string, stepId: string, p: Parameters<typeof recordOne>[4], client: Client) => {
+    const open = openItem();
+    return runTurn(serial, () => recordOne(open, serial, id, stepId, p, client));
   };
 
   const dmmFunction = (o: Observable): LabDmmFunction => {
@@ -390,11 +413,14 @@ export function diagnosisHandlers(host: DiagnosisHost): Handlers {
       const rec = unitRecord(serial);
       // No flush: the plan comes from the design in memory when it's open (a save would also prune files it didn't write, D0121).
       const plan = planFor(rec.item ?? openItem());
-      const id = nextId(serial, "bringup", "run-");
       const { notes: _n, ...p } = plan;
-      const run = BringupRun.parse({ bringupRunSchemaVersion: 1, id, unit: serial, ...(rec.item ? { item: rec.item } : {}), plan: p, ...(library ? { library: FaultLibrary.parse(library) } : {}), results: [], diagnoses: [], startedBy: personOf(client.actor), at: new Date().toISOString() });
-      await saveRun(run, client);
-      await logUnitEvent(ws(), serial, { kind: "link", rel: "bringup", to: bringupRunPath(serial, id), text: `bring-up ${id} started (${plan.steps.length} steps)` }, writerOf(client.actor));
+      const run = await runTurn(serial, async () => {
+        const id = nextId(serial, "bringup", "run-");
+        const r = BringupRun.parse({ bringupRunSchemaVersion: 1, id, unit: serial, ...(rec.item ? { item: rec.item } : {}), plan: p, ...(library ? { library: FaultLibrary.parse(library) } : {}), results: [], diagnoses: [], startedBy: personOf(client.actor), at: new Date().toISOString() });
+        await saveRun(r, client);
+        return r;
+      });
+      await logUnitEvent(ws(), serial, { kind: "link", rel: "bringup", to: bringupRunPath(serial, run.id), text: `bring-up ${run.id} started (${plan.steps.length} steps)` }, writerOf(client.actor));
       return runView(run);
     },
     "bringup.run.get": ({ serial, id }) => runView(loadRun(serial, id)),
@@ -442,8 +468,10 @@ export function diagnosisHandlers(host: DiagnosisHost): Handlers {
       return { message: `${r.text}${blockers.length ? ` Override logged: ${blockers.join(", ")} not passed.` : ""}`, channel: r.channel };
     },
 
-    "diagnosis.start": ({ serial, context, library, observations, run }, client) =>
-      startDx(serial, { ...(context ? { context } : {}), ...(library ? { library } : {}), observations: (observations ?? []).map((o) => toObs(o, client)), ...(run ? { run } : {}) }, client),
+    "diagnosis.start": ({ serial, context, library, observations, run }, client) => {
+      const open = openItem();
+      return dxTurn(serial, () => startDx(serial, { ...(open ? { open } : {}), ...(context ? { context } : {}), ...(library ? { library } : {}), observations: (observations ?? []).map((o) => toObs(o, client)), ...(run ? { run } : {}) }, client));
+    },
     "diagnosis.get": ({ serial, id }) => dxView(loadDx(serial, id)),
     "diagnosis.list": ({ serial, item }) => {
       const data = loadUnits(ws());
@@ -460,19 +488,19 @@ export function diagnosisHandlers(host: DiagnosisHost): Handlers {
         return { id, unit: s, context: d.context, observations: d.observations.length, ...(top ? { top } : {}), ...(d.confirmed ? { confirmed: d.confirmed } : {}), closed: d.closed, at: d.observations[0]?.at ?? "" };
       }));
     },
-    "diagnosis.observe": async ({ serial, id, observations }, client) => {
-      const d = loadDx(serial, id);
+    "diagnosis.observe": ({ serial, id, observations }, client) => changeDx(serial, id, client, (d) => {
       openOnly(d);
       d.observations.push(...observations.map((o) => toObs(o, client)));
-      return updateDx(d, client);
-    },
+    }),
     "diagnosis.observeCapture": async ({ serial, id, path, net, channel, state }, client) => {
-      const d = loadDx(serial, id);
-      openOnly(d);
-      const f = featuresOf(path, net, channel);
-      const st = state ?? "running";
-      d.observations.push(...Object.entries(f).map(([feature, value]) => toObs({ observable: { type: "waveform", at: { net }, feature: feature as "present" }, state: st, value, source: path }, client)));
-      return { ...(await updateDx(d, client)), features: f };
+      let f: Record<string, number | string> = {};
+      const v = await changeDx(serial, id, client, (d) => {
+        openOnly(d);
+        f = featuresOf(path, net, channel);
+        const st = state ?? "running";
+        d.observations.push(...Object.entries(f).map(([feature, value]) => toObs({ observable: { type: "waveform", at: { net }, feature: feature as "present" }, state: st, value, source: path }, client)));
+      });
+      return { ...v, features: f };
     },
     "diagnosis.rank": ({ serial, id, pairs }) => dxView(loadDx(serial, id), pairs !== undefined ? { pairs } : {}),
     "diagnosis.next": async ({ serial, id, show }, client) => {
@@ -495,20 +523,18 @@ export function diagnosisHandlers(host: DiagnosisHost): Handlers {
       }
       return { next: n, shown, text: lines.join("\n") };
     },
-    "diagnosis.ruleOut": async ({ serial, id, row, why }, client) => {
-      const d = loadDx(serial, id);
+    "diagnosis.ruleOut": ({ serial, id, row, why }, client) => changeDx(serial, id, client, (d) => {
       openOnly(d);
       d.ruledOut.push({ row, by: personOf(client.actor), why: client.actor.kind === "agent" ? `${why} (recorded by ${client.actor.model})` : why });
-      return updateDx(d, client);
-    },
+    }),
     "diagnosis.confirm": async ({ serial, id, row, fault, repaired, note }, client) => {
       if (client.actor.kind !== "human") throw new Error("Only a person confirms a root cause (D0016); tell the person what you found and let them confirm it");
       if (!row && !fault) throw new Error("Confirm a row of the library, or describe the fault");
-      const d = loadDx(serial, id);
       const at = new Date().toISOString();
-      d.confirmed = { ...(row ? { row } : {}), ...(fault ? { fault } : {}), by: client.actor.id, at, repaired, ...(note ? { note } : {}) };
-      d.closed = repaired;
-      const v = await updateDx(d, client);
+      const v = await changeDx(serial, id, client, (d) => {
+        d.confirmed = { ...(row ? { row } : {}), ...(fault ? { fault } : {}), by: client.actor.id, at, repaired, ...(note ? { note } : {}) };
+        d.closed = repaired;
+      });
       const what = row ?? `${fault!.kind} ${fault!.refs.join(", ")}`;
       await logUnitEvent(ws(), serial, repaired ? { kind: "repair", text: `root cause ${what} (diagnosis ${id})${note ? `: ${note}` : ""}`, ...(fault?.refs[0] || row ? { ref: (fault?.refs[0] ?? row!.split(".")[0])! } : {}) } : { kind: "note", text: `root cause ${what} confirmed (diagnosis ${id}), not repaired yet${note ? `: ${note}` : ""}` }, writerOf(client.actor));
       return v;
@@ -527,8 +553,11 @@ export function diagnosisHandlers(host: DiagnosisHost): Handlers {
         const at = target.observable.at;
         for (const [feature, value] of Object.entries(m.features)) if (feature !== target.observable.feature) obs.push({ observable: { type: "waveform", at, feature: feature as "present" }, state: target.state, value, ...(m.source ? { source: m.source } : {}) });
       }
-      d.observations.push(...obs.map((o) => toObs(o, client)));
-      const v = await updateDx(d, client);
+      // Read again: others may have added to it, or closed it, while a person was asked and the instrument read.
+      const v = await changeDx(serial, id, client, (now) => {
+        openOnly(now);
+        now.observations.push(...obs.map((o) => toObs(o, client)));
+      });
       return { ...v, value: m.value, action: m.action, ...("plot" in m && m.plot ? { plot: m.plot } : {}) };
     },
   };

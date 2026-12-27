@@ -1,0 +1,95 @@
+#!/usr/bin/env node
+/**
+ * server-try.mjs: a look through an installed Qixi server as a browser behind its proxy would (Q0064), for the throwaway
+ * machines of .github/workflows/arm.yml and public-server.yml. Signs in with a one-time link, simulates, runs a contained Python script and
+ * opens a STEP file, and prints what answered. It writes into the server's knowledge base: never point it at one in use.
+ *
+ *   node scripts/server-try.mjs <port, or https://<name>> <the link that `qixi-server invite … --as owner` printed> [--want-own-programs]
+ *
+ * A port: this machine's own, with what a proxy adds made up. https://<name>: through the real proxy, from anywhere
+ * (NODE_EXTRA_CA_CERTS=<file> when it made its certificate itself).
+ *
+ * --want-no-simulations: fail unless this server refuses to simulate and says why (its sandbox was made not to work).
+ * --want-own-programs: fail unless simulations use Qixi's own ngspice and Niulang its native engine.
+ */
+import { readFileSync } from "node:fs";
+import { request } from "node:http";
+import { request as secure } from "node:https";
+import { createRequire } from "node:module";
+import { join } from "node:path";
+import { connectSession } from "../packages/core/src/index.ts";
+
+const [where, link, wanted] = process.argv.slice(2), want = wanted === "--want-own-programs";
+if (!where || !link) throw new Error("server-try.mjs <port, or https://<name>> <sign-in link> [--want-own-programs]");
+const root = join(import.meta.dirname, ".."), url = new URL(link), code = url.hash.slice(1);
+const outside = where.startsWith("https://"), to = outside ? new URL(where) : undefined;
+/** What the proxy adds. */
+const proxy = outside ? {} : { host: url.host, "x-forwarded-for": "203.0.113.9", "x-forwarded-proto": "https", "x-forwarded-host": url.host };
+const ask = (path, headers, body) => new Promise((ok, no) => {
+  const r = (outside ? secure : request)({ host: to?.hostname ?? "127.0.0.1", port: outside ? to.port || 443 : where, path, method: body ? "POST" : "GET", headers: { ...proxy, ...headers } }, (res) => {
+    let text = "";
+    res.on("data", (d) => (text += d));
+    res.on("end", () => ok({ status: res.statusCode, text, cookie: String(res.headers["set-cookie"] ?? "").split(";")[0] }));
+  });
+  r.on("error", no);
+  r.end(body && JSON.stringify(body));
+});
+const failed = [];
+const check = (what, good, seen) => {
+  console.log(`${good ? "ok    " : "FAILED"} ${what}: ${typeof seen === "string" ? seen : JSON.stringify(seen)}`);
+  if (!good) failed.push(what);
+};
+const timed = async (what, fn, judge) => {
+  const t = performance.now();
+  const r = await fn().catch((e) => e);
+  const ms = Math.round(performance.now() - t);
+  const [good, seen] = r instanceof Error ? [false, r.message] : judge(r);
+  check(`${what} (${ms} ms)`, good, seen);
+};
+
+const signIn = () => ask("/sign-in", { origin: url.origin, "content-type": "application/json" }, { code });
+const { status, cookie } = await signIn();
+check("the link signs in", status === 200 && cookie.startsWith("__Host-"), `HTTP ${status}`);
+check("the same link a second time doesn't", (await signIn()).cookie === "", "no cookie");
+const page = await ask("/", { cookie, accept: "text/html" });
+check("Zhinü's page", page.status === 200 && page.text.includes("/assets/"), `HTTP ${page.status}, ${page.text.length} characters`);
+
+// The server's own WebSocket package: Node's built-in one doesn't send another Host.
+const WS = createRequire(join(root, "packages/server/package.json"))("ws");
+const s = await connectSession(outside ? `wss://${to.host}/rpc` : `ws://127.0.0.1:${where}/rpc`, { kind: "human", id: "x" }, class extends WS {
+  constructor(at) {
+    super(at, { headers: { ...proxy, origin: url.origin, cookie } });
+  }
+}, 30_000);
+await s.call("cell.importNetlist", { name: "server-try", text: "* divider\nV1 in 0 DC 10\nR1 in out 1k\nR2 out 0 1k\n.end\n" }).then((r) => s.call("cell.open", { id: r.designId }));
+if (wanted === "--want-no-simulations") {
+  const said = await s.call("sim.run", { analysis: { kind: "op" }, record: false }).then((r) => r.run.error ?? "it simulated", (e) => e.message);
+  check("without its sandbox the server simulates nothing", /Simulations are off on this server/.test(said), said);
+  s.close();
+  process.exit(failed.length ? 1 : 0);
+}
+const ngspice = await s.call("sim.status", { fresh: true });
+check("ngspice", ngspice.available && (!want || /-47/.test(ngspice.version ?? "")), `${ngspice.version} ${ngspice.path}`);
+await timed("a simulation: 10 V over two equal resistors", () => s.call("sim.run", { analysis: { kind: "op" }, record: false }), ({ run }) => [Math.abs((run.op?.voltages.out ?? 0) - 5) < 1e-6, run.error ?? `${run.simulator}, ${run.op?.voltages.out} V`]);
+const reaching = "t\n.include ../schematic/derived/circuit.cir\n.control\nshell cat /var/lib/qixi/config/access.json /etc/qixi/server.env\nshell env\nop\nwrite out.raw\n.endc\n.end\n";
+await timed("a simulation's own script runs, and gets neither the sign-in list nor the settings", () => s.call("sim.run", { text: reaching, record: false }), ({ run, log }) => [!run.error && /cat: \/var\/lib\/qixi\/config\/access\.json: No such file/.test(log) && !/"people"|"devices"|QIXI_|ZHINU_/.test(log), run.error ?? (log.match(/^.*cat:.*$/gm) ?? log.slice(-300))]);
+await s.call("examples.add", { id: "knob-dimmer" }).then((r) => s.call("cell.open", { id: r.designId }));
+// An old ngspice, as Ubuntu 22.04's 36, can't run a part's program, and Qixi says so.
+await timed("a simulation with an Arduino's program", () => s.call("sim.run", { analysis: { kind: "op" }, record: false }).catch((e) => ({ run: { error: e.message } })), ({ run }) => [!run.error || (!want && /can't run firmware/.test(run.error)), run.error ?? run.simulator]);
+const python = await s.call("python.status", { fresh: true });
+check("Python, contained by bubblewrap", python.native.found && python.native.contained === "bubblewrap", python.native);
+const script = (text) => () => s.call("python.evaluate", { code: text, engine: "native", data: { x: [0, 1, 2], signals: [{ name: "V(a)", y: [3, 3, 3] }] } });
+await timed("a Python script", script('rms(V("a"))'), (r) => [r.ok && r.engine === "native" && Math.abs(r.value - 3) < 1e-6, r]);
+await timed("a Python script that reads Qixi's sign-in list gets nothing", script('float(len(open("/var/lib/qixi/config/access.json").read()))'), (r) => [!r.ok, r.error ?? r]);
+const found = await s.call("library.search", { query: "LM358", limit: 5 });
+check("KiCad's symbols: LM358 is found", found.available && found.hits.some((h) => /LM358/.test(h.libId)), found.hits.map((h) => h.libId));
+// As in the installed Qixi (Q0083): nobody has to turn them on.
+const { on } = await s.call("features.list", {});
+check("Niulang and Motion are on in a new knowledge base", ["niulang", "niulang-motion"].every((x) => on.includes(x)), on);
+const lid = readFileSync(join(root, "apps/niulang/test/fixture-kb/products/enclosure-good/views/3d/imported/lid.step"));
+await timed("a STEP file opens in Niulang", () => s.call("niulang.step.import", { file: "lid.step", title: "Server try lid", data: lid.toString("base64") }), (r) => [!!r, Object.keys(r)]);
+const engine = await s.call("niulang.engine.get", {});
+check("Niulang's engine", !engine.problem, engine);
+s.close();
+console.log(failed.length ? `Failed: ${failed.join("; ")}` : "All of it works.");
+process.exit(failed.length ? 1 : 0);

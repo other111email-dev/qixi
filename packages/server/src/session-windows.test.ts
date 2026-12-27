@@ -17,7 +17,7 @@ process.env.ZHINU_CONFIG_DIR = mkdtempSync(join(tmpdir(), "zhinu-cfg-"));
 const REPO = join(import.meta.dirname, "../../..");
 const ben: Actor = { kind: "human", id: "Ben" };
 const agent: Actor = { kind: "agent", id: "win-agent", model: "qwen3-coder-30b", provider: "ollama (local)", onBehalfOf: "Ben" };
-const A = "fixture/rc_filter", B = "fixture/reused_sheet";
+const OLD = "fixture/rc_filter", A = "rc_filter", B = "fixture/reused_sheet"; // A is a cell (its own id, Q0084), B a KiCad file only looked at
 
 let url = "";
 let close: () => void;
@@ -37,6 +37,17 @@ const record = <E extends keyof Events>(c: SessionClient, e: E) => {
   return got;
 };
 const settle = () => new Promise((r) => setTimeout(r, 150));
+
+beforeAll(async () => {
+  // A's first change makes the cell; from then on the file's old name opens it.
+  const c = await connect(ben), made = next(c, "cellId");
+  await c.call("cell.open", { id: OLD });
+  const { anchors } = await c.call("query.resolve", { target: "R1" });
+  await c.call("dispatch", { commands: { type: "symbol.setField", args: { uuid: (anchors[0] as { id: string }).id, name: "Value", value: "2k2" } } as never });
+  expect(await made).toEqual({ from: OLD, to: A });
+  expect((await c.call("cell.open", { id: OLD })).designId).toBe(A);
+  c.close();
+}, 30_000);
 
 describe("one open design per connection (D0189)", () => {
   it("two windows on two designs keep their own design, changes, selection and presence", async () => {

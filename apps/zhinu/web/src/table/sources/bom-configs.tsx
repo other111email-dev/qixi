@@ -15,7 +15,7 @@
  */
 import {
   applyRow, AS_DRAWN, baseOf, bomCsvOf, type CellRow, type CellRowChange, type CellRowsTable, type CellTableInfo, changeCount, changesFrom, compareCell, type ConfigBomLine, type ConfigPart,
-  configBomRows, configParts, configTree, type ConfigUse, type DataTable, datasheetTarget, isAsDrawn, isSimulationOnly, lineRefs, pickRow, releaseCheck, type ReleaseReport, tableEditCommands, valueWords,
+  configBomRows, configParts, configTree, type ConfigUse, inView, type DataTable, datasheetTarget, isAsDrawn, isSimulationOnly, lineRefs, pickRow, releaseCheck, type ReleaseReport, tableEditCommands, valueWords,
 } from "@zhinu/core";
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { askInChat } from "../../ask-about.tsx";
@@ -52,7 +52,7 @@ export function BomConfigsSource() {
     let live = true;
     client.call("cell.table", {}).then((r) => live && setInfo(r), () => live && setInfo(undefined));
     const off = client.on("kbChanged", (k) => {
-      if (k.paths.some((x) => x.includes("views/config/"))) setStamp((s) => s + 1);
+      if (k.paths.some((x) => inView(x, "config"))) setStamp((s) => s + 1);
     });
     return () => {
       live = false;
@@ -596,7 +596,7 @@ function Footer(p: { t: CellRowsTable | null; sel: string; simOnly: boolean }) {
         if (!z.has("fab")) return toast("The JLC package comes from the Fab add-on, which is off here (Settings → Add-ons).");
         for (const c of which) {
           const r = await client.call("fab.jlc", isAsDrawn(c) ? {} : { row: c });
-          toast(`JLC package for ${c}: ${r.bomLines} BOM lines, ${r.placements} placements in ${r.dir}${r.problems.length ? `; ${r.problems.length} problem${r.problems.length > 1 ? "s" : ""}` : ""}.`);
+          toast(`JLC package for ${c}: ${r.bomLines} BOM lines, ${r.placements} placements in ${r.dir}${r.unfitted.length ? `; not ordered (do not populate): ${r.unfitted.slice(0, 6).join(", ")}${r.unfitted.length > 6 ? ` and ${r.unfitted.length - 6} more` : ""}` : ""}${r.notInConfig.length ? `; left out by the config: ${r.notInConfig.slice(0, 6).join(", ")}${r.notInConfig.length > 6 ? ` and ${r.notInConfig.length - 6} more` : ""}` : ""}${r.markedOnBoardOnly.length ? `; marked "do not populate" on the board, not in the schematic: ordered: ${r.markedOnBoardOnly.slice(0, 6).join(", ")}${r.markedOnBoardOnly.length > 6 ? ` and ${r.markedOnBoardOnly.length - 6} more` : ""}` : ""}${r.problems.length ? `; ${r.problems.length} problem${r.problems.length > 1 ? "s" : ""}` : ""}.${r.cellsOld ? ` ${r.cellsOld}` : ""}${r.marksUnsure ? ` ${r.marksUnsure}` : ""}`);
         }
       }
       setOpen(false);

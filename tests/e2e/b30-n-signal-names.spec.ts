@@ -38,7 +38,7 @@ test("the Plot tree shows /IN and /OUT with a V badge (a file outside any cell, 
 
     await page.goto("/?design=fixture/sim_rc");
     await expect(page.locator(".conn-live")).toBeVisible();
-    await expect(page.locator('.app[data-design="fixture/sim_rc"]')).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('.app:is([data-design="fixture/sim_rc"], [data-design="sim_rc"])')).toBeVisible({ timeout: 15_000 });
 
     // The schematic's net card: IN, the path on hover (D0502 §4).
     await page.keyboard.press("Control+f");

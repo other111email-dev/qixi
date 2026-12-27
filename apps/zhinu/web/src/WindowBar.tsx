@@ -14,15 +14,16 @@
  */
 import { ViewBarChips } from "./view-bar.tsx";
 import { PROBE_BLACK } from "@zhinu/render";
-import { LIB_PREFIX, libCellId, useLibraryCells } from "./library-cells.ts";
+import { useLibraryCells } from "./library-cells.ts";
 import { type Anchor, agoWords, type PageEntry, PageTree, pageSummary, pagesAtPath, resolveTarget } from "@zhinu/core";
 import { type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { cellName } from "@qixi/workbench";
+import { cellName, paletteAt } from "@qixi/workbench";
 import { askInChat } from "./ask-about.tsx";
 import { pagesCache, refreshPages } from "./cell-pages.ts";
 import { openWindows } from "./cell-scope.tsx";
 import { useStepNote } from "./step-windows.ts";
+import { threeDFind } from "./three-d-windows.ts";
 import { pageItems, parseQuery, type SearchItem, type SearchRow, searchGroups, subCellItems } from "./cell-search.ts";
 import { useZhinu } from "./context.tsx";
 import { can } from "./role.ts";
@@ -48,7 +49,7 @@ export interface WindowBarProps {
   /** Bring this window to the front (a click in its row). */
   onActivate?(): void;
   /** What the person gets offered under the cells (New cell…, Import…): the old design menu's actions. */
-  actions?: { id: string; label: string; run(): void }[];
+  actions?: { id: string; label: string; title?: string; /** Listed under "Examples" (Q0062) instead of "Actions". */ example?: boolean; /** The test design it is made from: not listed beside it. */ hides?: string; /** Muted, on its right. */ note?: string; /** Still being read: "Loading…" stands there. */ waiting?: boolean; run(): void }[];
 }
 
 /** A list under a control of the row, in the row's own document (a pop-out has its own), clear of the window's clipping. */
@@ -73,7 +74,7 @@ function Dropdown({ anchor, children, label, wide, className, role = "listbox", 
   return createPortal(
     // A click on a row doesn't take the focus from the field (the field stays where typing goes); the field inside the
     // list takes clicks as any field does.
-    <div id={id} className={`bar-drop${className ? ` ${className}` : ""}`} role={role} aria-label={label} style={{ left, top: rect.bottom + 4, width, maxHeight }} onPointerDown={(e) => !(e.target as HTMLElement).closest("input") && e.preventDefault()}>
+    <div id={id} className={`bar-drop${className ? ` ${className}` : ""}`} data-palette={paletteAt(anchor)} role={role} aria-label={label} style={{ left, top: rect.bottom + 4, width, maxHeight }} onPointerDown={(e) => !(e.target as HTMLElement).closest("input") && e.preventDefault()}>
       {children}
     </div>,
     doc.body,
@@ -187,7 +188,7 @@ interface SearchModelProps {
 function useCellSearch(p: SearchModelProps, q: string) {
   const z = useZhinu();
   const [at, setAt] = useState<number>();
-  const mine = z.prefs.workspace?.zhinu;
+  const mine = z.prefs.workspace?.cells, me = z.src.client?.hello.access?.person;
   const used = useMemo(() => new Map((z.prefs.recent?.zhinu ?? []).map((r) => [r.id, Date.parse(r.at)])), [z.prefs.recent?.zhinu]);
   // The Workspace's cells (the person's, the ones on screen, the page's), and their pages: this window's from its own
   // design, the others' from the session (`cell.pages`, read once per page visit), so "pb1" finds a page of another cell.
@@ -198,17 +199,18 @@ function useCellSearch(p: SearchModelProps, q: string) {
     const client = z.src.client;
     if (!client || p.kind !== "schematic" || !p.active) return;
     let live = true;
-    // A library cell in the Workspace (`lib:<library>/<name>`, Q0029) has no pages: not asked (batch 35 r1, E #4).
-    void refreshPages(wsCells.filter((id) => id !== z.src.designId && !id.startsWith(LIB_PREFIX)), (id) => client.call("cell.pages", { id }).then((r) => r.pages)).then(() => live && setOtherPages(Object.fromEntries(pagesCache)));
+    // A cell with no schematic (a library part, Q0029; a mechanical one, Q0084) has no pages: not asked (batch 35 r1, E #4).
+    void refreshPages(wsCells.filter((id) => id !== z.src.designId && z.src.designs.some((d) => d.id === id)), (id) => client.call("cell.pages", { id }).then((r) => r.pages)).then(() => live && setOtherPages(Object.fromEntries(pagesCache)));
     return () => {
       live = false;
     };
-  }, [wsCells.join("|"), z.src.client, z.src.designId, p.kind, p.active]);
+  }, [wsCells.join("|"), z.src.client, z.src.designId, z.src.designs, p.kind, p.active]);
   const own = p.kind === "schematic" && z.project ? z.project : undefined;
   // The page's own cell: the first pages and each sub-cell once with its count (the deep-hierarchy guard, D0469).
   const ownSummary = useMemo(() => (own ? pageSummary(own, { limit: 200 }) : undefined), [own?.sheets]);
   const path = parseQuery(q).path;
   const typedPath = useMemo(() => (own && path ? pagesAtPath(own, path, 20).pages : []), [own?.sheets, path?.join("/")]);
+  const hides = (p.actions ?? []).flatMap((a) => (a.hides && a.hides !== p.cell ? [a.hides] : [])).join("|");
   const items = useMemo((): SearchItem[] => {
     const designs = z.src.designs;
     const inWs = new Set(wsCells);
@@ -219,15 +221,20 @@ function useCellSearch(p: SearchModelProps, q: string) {
       return d ? cellName(d).name : id;
     };
     // Workspace (the person's cells), Recent (opened lately, not in the Workspace) and All (batch 30 e5, D0500).
+    const hidden = new Set(hides.split("|"));
     for (const d of designs) {
+      if (hidden.has(d.id)) continue;
       const usedAt = used.get(d.id);
       const group = inWs.has(d.id) ? "workspace" : usedAt ? "recent" : "all";
       const nm = cellName(d);
-      out.push({ key: `cell:${d.id}`, kind: "cell", cell: d.id, label: nm.name, hint: `${nm.title ?? "Cell"} · ${d.root ?? d.id}`, words: [d.id.split("/").pop() ?? d.id, d.id, ...(nm.title ? [nm.title] : [])], group, ...(d.id === p.cell ? { note: "this window" } : group === "all" ? { note: d.id } : usedAt ? { note: agoWords(new Date(usedAt).toISOString()) } : {}), ...(usedAt ? { at: usedAt } : {}) });
+      // Another person's copy of an example says whose it is (Q0074).
+      const whose = d.by && d.by !== me ? `${d.by}'s` : undefined;
+      out.push({ key: `cell:${d.id}`, kind: "cell", cell: d.id, label: nm.name, hint: `${whose ? `${whose} · ` : ""}${nm.title ?? "Cell"} · ${d.root ?? d.id}`, words: [d.id.split("/").pop() ?? d.id, d.id, ...(nm.title ? [nm.title] : [])], group, ...(d.id === p.cell ? { note: "this window" } : whose ? { note: whose } : group === "all" ? { note: d.id } : usedAt ? { note: agoWords(new Date(usedAt).toISOString()) } : {}), ...(usedAt ? { at: usedAt } : {}) });
     }
     // Library cells (Q0029), in the Workspace's Find a cell… only: "library · <name>" on the right.
     if (p.libraries) for (const c of libCells) {
-      const id = libCellId(c);
+      const id = c.id;
+      if (designs.some((d) => d.id === id)) continue; // it has a schematic: listed above
       const usedAt = used.get(id);
       out.push({ key: `cell:${id}`, kind: "cell", cell: id, label: c.name, hint: `Library cell · ${c.library} / ${c.name}${c.description ? ` · ${c.description}` : ""}`, words: [c.library, ...(c.description ? [c.description] : [])], group: inWs.has(id) ? "workspace" : usedAt ? "recent" : "all", note: `library · ${c.library}`, ...(usedAt ? { at: usedAt } : {}) });
     }
@@ -245,7 +252,7 @@ function useCellSearch(p: SearchModelProps, q: string) {
       for (const c of wsCells) if (c !== id && (otherPages[c]?.length ?? 0) > 1) out.push(...pageItems({ id: c, label: labelOf(c), group: "workspace" }, otherPages[c]!));
     }
     return out;
-  }, [z.src.designs, ownSummary, typedPath, otherPages, wsCells.join("|"), used, p.cell, p.kind, libCells]);
+  }, [z.src.designs, ownSummary, typedPath, otherPages, wsCells.join("|"), used, p.cell, p.kind, libCells, hides]);
   // With nothing typed: this window's cell shows the page it is on and the pages above it, then the first few.
   const shown = useMemo(() => {
     if (q.trim() || !own || !p.path) return items;
@@ -257,7 +264,8 @@ function useCellSearch(p: SearchModelProps, q: string) {
   // Find a cell's actions (d9, D0471): Create "<typed>"… (the Add a cell form with the name filled in) before the given ones.
   const typed = q.trim();
   const canCreate = z.src.mode === "live" && can(z.src.client, "edit_design");
-  const given = (p.actions ?? []).map((a) => (a.id === "__add__" && p.opensHere ? { ...a, run: () => z.askNewDesign({ open: true }) } : a));
+  const waiting = (p.actions ?? []).find((a) => a.waiting);
+  const given = (p.actions ?? []).filter((a) => !a.waiting).map((a) => (a.id === "__add__" && p.opensHere ? { ...a, run: () => z.askNewDesign({ open: true }) } : a));
   const actions = [...(typed && canCreate ? [{ id: "__create__", label: `Create "${typed}"…`, run: () => z.askNewDesign({ name: typed, way: "new", ...(p.opensHere ? { open: true } : {}) }) }] : []), ...given];
   // The rows Enter and ↑ ↓ move over: the results, then the actions.
   const rows = groups.flatMap((g) => g.rows.filter((r) => r.item));
@@ -295,7 +303,7 @@ function useCellSearch(p: SearchModelProps, q: string) {
   const listId = useId();
   const optionId = (i: number) => `${listId}-o${i}`;
   const field = { role: "combobox", "aria-autocomplete": "list", "aria-controls": listId, "aria-expanded": p.active, ...(p.active && all.length && cur >= 0 ? { "aria-activedescendant": optionId(cur) } : {}) } as const;
-  return { groups, rows, actions, cur, setAt, pick, close: p.close, key, typed, listId, optionId, field };
+  return { groups, rows, actions, waiting, cur, setAt, pick, close: p.close, key, typed, listId, optionId, field };
 }
 
 /** The list itself: Workspace, Recent, then All, each page indented under its cell, "N more, keep typing", then Actions. */
@@ -342,16 +350,18 @@ function CellSearchList({ m, label }: { m: ReturnType<typeof useCellSearch>; lab
         </div>
       ))}
       {m.actions.length > 0 && (
-        <div className="cell-search-group" role="group" aria-label="Actions">
-          <div className="bar-drop-group" aria-hidden>Actions</div>
+        [false, true].map((example) => m.actions.some((a) => !!a.example === example) && <div key={String(example)} className="cell-search-group" role="group" aria-label={example ? "Examples" : "Actions"}>
+          <div className="bar-drop-group" aria-hidden>{example ? "Examples" : "Actions"}</div>
           {m.actions.map((a, i) => {
+            if (!!a.example !== example) return null;
             const k = m.rows.length + i;
-            return <button key={a.id} id={m.optionId(k)} tabIndex={-1} type="button" role="option" aria-selected={k === m.cur} className={`bar-drop-row${k === m.cur ? " on" : ""}`} data-value={a.id} data-section="actions" onMouseEnter={() => m.setAt(k)} onClick={() => (a.run(), m.close())}>{a.label}</button>;
+            return <button key={a.id} title={a.title} id={m.optionId(k)} tabIndex={-1} type="button" role="option" aria-selected={k === m.cur} className={`bar-drop-row${k === m.cur ? " on" : ""}`} data-value={a.id} data-section="actions" onMouseEnter={() => m.setAt(k)} onClick={() => (a.run(), m.close())}>{a.note ? <><span className="bar-drop-label">{a.label}</span><span className="muted bar-drop-note">{a.note}</span></> : a.label}</button>;
           })}
-        </div>
+        </div>)
       )}
+      {m.waiting && <div className="cell-search-group" role="group" aria-label="Examples"><div className="bar-drop-group" aria-hidden>Examples</div><p className="muted bar-drop-more" role="status">{m.waiting.label}</p></div>}
     </div>
-      {!m.groups.length && m.typed && <p className="muted bar-drop-none" role="status">No cell or page matches “{m.typed}”.</p>}
+      {!m.groups.length && m.typed && !m.waiting && !m.actions.some((a) => a.example && a.label.toLowerCase().includes(m.typed.toLowerCase())) && <p className="muted bar-drop-none" role="status">No cell or page matches “{m.typed}”.</p>}
     </>
   );
 }
@@ -401,6 +411,7 @@ function CellSearch(p: WindowBarProps & { anchor: HTMLElement | null; close(refo
         <input
           ref={input}
           {...m.field}
+          data-kept
           className="field-input cell-search-field"
           value={q}
           onChange={(e) => setQ(e.target.value)}
@@ -480,18 +491,34 @@ export function FindField(p: WindowBarProps) {
     const on = (e: Event) => {
       // The window in front; with none yet, the first schematic window (else the first): one field, not all of them.
       const wins = openWindows.get();
-      const target = openWindows.front() ?? (wins.find((w) => w.kind === "schematic") ?? wins[0])?.id;
+      const target = threeDFind.front() ?? openWindows.front() ?? (wins.find((w) => w.kind === "schematic") ?? wins[0])?.id;
       if (target !== p.panelId) return;
       e.preventDefault();
       setOpen(true);
+      stop();
       // Again until it holds: another window (the library's search, a list) may take the focus back as it re-renders.
-      for (const ms of [0, 60, 200]) setTimeout(() => {
+      // Not once the person has gone elsewhere (a click outside the field, Tab, Escape): what they typed into the box
+      // they clicked went into Find instead (batch 47, knowledge.spec.ts on GitHub).
+      const doc = input.current?.ownerDocument ?? document;
+      const ts = [0, 60, 200].map((ms) => setTimeout(() => {
         const el = input.current;
         if (el && el.ownerDocument.activeElement !== el) (el.focus(), el.select());
-      }, ms);
+        if (ms === 200) stop();
+      }, ms));
+      const click = (e: PointerEvent) => e.target !== input.current && stop();
+      const key = (e: KeyboardEvent) => (e.key === "Tab" || e.key === "Escape") && stop();
+      doc.addEventListener("pointerdown", click, true);
+      doc.addEventListener("keydown", key, true);
+      undo = () => {
+        ts.forEach(clearTimeout);
+        doc.removeEventListener("pointerdown", click, true);
+        doc.removeEventListener("keydown", key, true);
+      };
     };
+    let undo: (() => void) | undefined;
+    const stop = () => (undo?.(), (undo = undefined));
     window.addEventListener("zhinu-find-bar", on);
-    return () => window.removeEventListener("zhinu-find-bar", on);
+    return () => (stop(), window.removeEventListener("zhinu-find-bar", on));
   }, [p.panelId]);
   const anchorOf = (target: string): Anchor | undefined => {
     if (!project) return undefined;
@@ -579,6 +606,7 @@ export function FindField(p: WindowBarProps) {
         ))}
         <input
           ref={input}
+          data-kept
           value={q}
           onChange={(e) => (setQ(e.target.value), setError(undefined))}
           onKeyDown={key}
@@ -682,7 +710,7 @@ function PillForm({ pill, cell, colors, anchor, close, onAsk }: { pill: Pill; ce
   if (!anchor) return null;
   const r = anchor.getBoundingClientRect();
   return createPortal(
-    <div ref={ref} className="pill-form" role="dialog" aria-label={`How ${pill.text} shows`} style={{ left: Math.max(8, r.right - 300), top: r.bottom + 4 }}>
+    <div ref={ref} className="pill-form" data-palette={paletteAt(anchor)} role="dialog" aria-label={`How ${pill.text} shows`} style={{ left: Math.max(8, r.right - 300), top: r.bottom + 4 }}>
       <div className="pill-form-row">
         <span className="pill-form-label">Marker</span>
         {PILL_MARKERS.map((m) => (
@@ -742,7 +770,7 @@ function AgentPillForm({ pill, colors, anchor, close, change, remove, onAsk }: {
   if (!anchor) return null;
   const r = anchor.getBoundingClientRect();
   return createPortal(
-    <div ref={ref} className="pill-form" role="dialog" aria-label={`How ${pill.text} shows`} style={{ left: Math.max(8, r.right - 300), top: r.bottom + 4 }}>
+    <div ref={ref} className="pill-form" data-palette={paletteAt(anchor)} role="dialog" aria-label={`How ${pill.text} shows`} style={{ left: Math.max(8, r.right - 300), top: r.bottom + 4 }}>
       <p className="muted pill-form-note">Shown by the agent. Changes here change its mark on the schematic and the layout.</p>
       <div className="pill-form-row">
         <span className="pill-form-label">Marker</span>

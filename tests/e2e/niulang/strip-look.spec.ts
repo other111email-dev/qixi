@@ -3,7 +3,7 @@
  * cad drafting, humans mostly reviewing"): idle on a part = Drawing, Section, See through, Ink, Measure, Fit view and
  * Keys and commands Shift+?; an assembly adds Exploded and Play. Modelling, Parameters and Clashes are off the strip but
  * stay on their keys and in the hotkey index (Shift+?). The strip's "Draw" became "Ink" in batch 35 t9 (Qixi Q0030: the 3D
- * window's own ink on the faces; the top bar's Draw is the global one).
+ * window's own ink on the faces; since Q0088 the same Draw as the top bar's).
  * Run: cd tests/e2e && NIULANG_E2E_PORT=5400 npx playwright test -c niulang/playwright.config.ts --workers=1 strip-look.spec.ts
  */
 import { readdirSync, readFileSync, rmSync } from "node:fs";

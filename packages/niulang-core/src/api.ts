@@ -9,18 +9,26 @@
  * `GET /kb-file/<path relative to the root>`. The CLI and the MCP server call
  * the same handlers in-process.
  */
-import type { Wheel } from "@zhinu/core";
+import type { CellThere, Wheel } from "@zhinu/core";
 import type { FlatBend } from "./sheet-metal.ts";
 import type { SheetDfmFinding } from "./sheet-metal-tech.ts";
-import type { BuildTimings, ShapeProps } from "./engine.ts";
+import type { BuildTimings, EngineProblem, ShapeProps } from "./engine.ts";
 import type { BodyColours } from "./colour.ts";
-import type { BodyTree, EdgePick, Feature, PadFeature, RefChange, StepResult } from "./features.ts";
+import type { BodyTree, EdgePick, Feature, PadFeature, RefChange, SnapCatchFeature, SnapClipFeature, StepResult } from "./features.ts";
+import type { FrameCorner, FrameCut } from "./frame.ts";
+import type { SnapEstimate } from "./snap.ts";
 import type { Assembly, Body, FitReport, Interface, Cell, NamedRef, Provenance, Transform, Vec3 } from "./format.ts";
 import type { ClashReport, SweepReport, SweepStep } from "./clash.ts";
+import type { StrengthField, StrengthView } from "./strength.ts";
+import type { MotionCourse, MotionFrames, MotionView } from "./motion.ts";
+import type { VibrationField, VibrationView } from "./vibration.ts";
+import type { HeatField, HeatPlaceTime, HeatView } from "./heat.ts";
 import type { ExplodedView, ExplodeStepDraft } from "./explode.ts";
+import type { WalkStepDraft, WalkthroughView } from "./walkthrough.ts";
 import type { CableSpec, LengthProposalRecord, Route, RouteDraft, RouteGeometry } from "./route.ts";
 import type { LengthProposal, RouteDriveReport } from "./route-plan.ts";
 import type { Mesh } from "./engine.ts";
+import type { SliceLayers } from "./slice-layers.ts";
 import type { HitAnswer, Mate, MateDraft, MateEnd, MateProposal, MateSolveReport, MateSuggestion, MateType, NestedMate } from "./mates.ts";
 import type { Sketch, SketchDraft, SketchSupport } from "./sketch.ts";
 import type { SketchOp } from "./sketch-edit.ts";
@@ -31,9 +39,39 @@ import type { Measurement } from "./measure.ts";
 import type { IntentAbout, IntentAdded, IntentKind } from "./intent.ts";
 import type { Configuration, ParamTable } from "./params.ts";
 import type { MassProps } from "./outputs.ts";
+import type { MakeCheckRow, MakeFinding } from "./make-check.ts";
+import type { Making, Process } from "./making-tech.ts";
 import type { MeshAbout } from "./mesh-body.ts";
 import type { SizeSide } from "./tolerance.ts";
 import type { DimAnchor, DimAnswer, DrawingAnswer, DrawingDim, SheetSize, TitleBlock, ViewKind, ViewPick } from "./drawing.ts";
+
+/** "Can it be made?" (Niulang 0250): the one number of one feature that gives a finding the size asked for (`feature.edit`). */
+export interface MakeFix { feature: string; title: string; field: string; from: number; to: number; words: string }
+export interface BodyMakeReport {
+  body: string;
+  title: string;
+  /** Every check of this way of making, those without a limit too. */
+  checks: MakeCheckRow[];
+  /** `names`: the named faces among `faces`. */
+  findings: (MakeFinding & { names: string[]; fix?: MakeFix })[];
+  /** What the check doesn't see. */
+  notes: string[];
+  /** Why this body couldn't be checked. */
+  error?: string;
+}
+export interface MakeReport {
+  item: string;
+  title: string;
+  making: Making;
+  words: string;
+  technology?: { id: string; name: string };
+  bodies: BodyMakeReport[];
+  /** Bodies left out (a mesh with an exact body made from it), in words. */
+  left: string[];
+  /** What it was judged by (the part, how it is made, the limits), as `make.get` gives it: another one, and this answer no longer holds. */
+  stamp: string;
+  text: string;
+}
 
 /** What `mesh.look` answers (Niulang 0249). */
 export interface MeshLook {
@@ -65,12 +103,16 @@ export interface ExactAnswer {
   /** Where the largest distance is. */
   at?: Vec3;
   faces?: { flat: number; round: number; cone: number; ball: number };
+  /** What isn't recognised and stays the mesh's flat triangles (Niulang 0256), not among `faces`; also said in `text`. `areas` says which of the mesh's faces hold them. */
+  kept?: { triangles: number; areas: number; share: number; beside?: number; joins: number };
   volume?: number;
   meshVolume?: number;
   /** What to look at before keeping it, in words (also in `text`): rounds the mesh draws with so few flat sides that they may be meant flat. */
   careful?: string;
   /** With `try`: the shape, to look at before keeping it. */
   mesh?: Mesh;
+  /** With `try`: which of `mesh`'s faces (from 0) are the triangles in `kept`, to colour them. */
+  keptFaces?: number[];
   /** Kept: the new body, as body.get gives it. */
   made?: BodyAnswer;
 }
@@ -199,6 +241,8 @@ export interface AssemblyView {
   interfaces: Interface[];
   /** Its exploded views (Niulang D0172, additive): views/assembly/explode.json. */
   exploded?: ExplodedView[];
+  /** It comes with a motion setup (Niulang 0258, additive): views/assembly/motion.json is there. */
+  motion?: true;
   /**
    * The row of its cell's table shown (Qixi Q0007, additive): an option's instance holds the row's cell, or is left
    * out (none). `rows`: every row's id, the first the default. Absent: the cell has no table.
@@ -236,7 +280,9 @@ export interface OpenAnswer {
 }
 
 /** One line of an assembly's parts list (Niulang 0229): a cell and how many of it. */
-export interface BomLine { cell: string; title: string; qty: number; partNumber?: string }
+export interface BomLine { cell: string; title: string; qty: number; partNumber?: string; /** The pieces to saw for one of it, when it has frames (0254, additive). */ cuts?: BomCut[] }
+/** Pieces of a frame sawn alike (Niulang 0254): tip to tip in mm, each end's angle off square in degrees (0: square). `frame`: the feature's title. */
+export interface BomCut { frame: string; profile: string; length: number; angles: [number, number]; count: number; /** What those leave open, in words (frame.ts). */ note?: string }
 
 /** One cable route with its geometry (Qixi Q0025): what route.get / route.set answer. */
 export interface RouteAnswer {
@@ -358,6 +404,8 @@ export interface LibraryAddAnswer extends LibraryUsesAnswer {
 export type LibraryPlaceParams = { library?: string; cell: string; inputs?: Record<string, string>; assembly?: string; assemblyTitle?: string; project?: string; by: string };
 
 export interface AssemblyAnswer {
+  /** Made new, and another project has a cell of this name too (Qixi Q0101). */
+  also?: CellThere;
   item: Cell;
   assembly: Assembly;
   /** Instances this call added, with where they were put (assembly mm). */
@@ -462,7 +510,7 @@ export interface Methods {
    * (Niulang D0003).
    */
   /** `corner` (batch 18 item 5, Niulang D0137): name the corner where `faces` meet, at this point (body mm); the ref is a point. */
-  "ref.name": { params: { body: string; name: string; role?: NamedRef["role"]; faces: number[]; corner?: Vec3; by: string }; result: NamedRef };
+  "ref.name": { params: { body: string; name: string; role?: NamedRef["role"]; faces: number[]; /** The body's shape the numbers are of (`body.faces`' `shape`, a body's `stepHash`): refused when it has another now (Qixi Q0105). */ shape?: string; corner?: Vec3; by: string }; result: NamedRef };
   "ref.rename": { params: { ref: string; name: string; by: string }; result: NamedRef };
   "interface.add": { params: { assembly: string; interface: Omit<Interface, "id" | "kind" | "about" | "provenance">; by: string }; result: Interface };
   /** Pair every board hole with the nearest mount ref (within a few mm), as proposals the person keeps or drops. */
@@ -485,7 +533,7 @@ export interface Methods {
    */
   /** What mending a mesh would find and do (Niulang 0249); changes nothing. `hole`: the widest hole to close, mm (none given: 0, so each is listed with its size). */
   "mesh.look": { params: { body: string; hole?: number; join?: number }; result: MeshLook };
-  "body.faces": { params: { body: string; limit?: number }; result: { body: string; total: number; faces: FaceRow[]; text: string } };
+  "body.faces": { params: { body: string; limit?: number }; result: { body: string; total: number; faces: FaceRow[]; /** The shape the numbers are of, for `ref.name` and `direct` (Qixi Q0105). */ shape: string; text: string } };
   /**
    * An exact body from a mesh body (Niulang 0248): its flat, round, cone and ball faces as exact surfaces, meeting in exact
    * edges, as one closed solid beside the mesh, which stays as it is. Checked first: valid, and no further from the mesh than
@@ -500,7 +548,7 @@ export interface Methods {
    * first body by default; `newBody` starts another; an `item` that doesn't exist yet is made (a mechanical
    * part titled `itemTitle`). An agent's add is a proposal the person keeps or drops (D0033).
    */
-  "feature.add": { params: { item: string; itemTitle?: string; project?: string; body?: string; newBody?: boolean; after?: string; feature: FeatureDraft; reason?: string; inferred?: string[]; by: string }; result: BodyAnswer };
+  "feature.add": { params: { item: string; itemTitle?: string; /** It makes a new part: refused, with the cell that is there, when one has the name (Qixi Q0101). */ newPart?: boolean; /** Its title may be another cell's: a library's part, an opposite hand. */ named?: boolean; project?: string; body?: string; newBody?: boolean; after?: string; feature: FeatureDraft; reason?: string; inferred?: string[]; by: string }; result: BodyAnswer };
   /** Change a feature's parameters (`set`: length, radius, edges, sketch, …) and rebuild. An agent's edit is a proposal. */
   "feature.edit": { params: { feature: string; set: Record<string, unknown>; reason?: string; inferred?: string[]; by: string }; result: BodyAnswer };
   "feature.rename": { params: { feature: string; title: string; by: string }; result: BodyAnswer };
@@ -684,6 +732,27 @@ export interface Methods {
    * places, `remove` deletes the view. Instances by id or alias.
    */
   "explode": { params: { assembly: string; view?: string; title?: string; steps?: ExplodeStepDraft[]; addStep?: ExplodeStepDraft; auto?: number; remove?: boolean; by: string }; result: { views: ExplodedView[]; view?: ExplodedView; text: string } };
+  /**
+   * An assembly's walkthroughs (Niulang 0260), each step with what changed since it was written (`issues`) and the parts
+   * no step is about. `newer`: ones a newer Qixi made, which this one leaves alone.
+   */
+  "walkthrough.get": { params: { item: string }; result: WalkthroughAnswer };
+  /**
+   * Make or change one (`walkthrough`: id or title; left out: the only one there is, or a new one for `draft`, `steps` or a
+   * title alone). `draft`: first steps from the mates and parts, proposed. `steps` replaces them all; `add` (at the end, or
+   * as step `at`), `edit` (null takes a value away), `move` and `drop` one, by its id or number (1 = the first).
+   * `order`: build (every new one): each part lies beside the assembly until its step, then goes in, the finished thing last;
+   * explain: the finished assembly. In `build` the answer's `order` says by step what can't be built so, and an agent's
+   * whole new list that can't is refused; which side a part can come from is found with the clash check where none is given.
+   * People only: `keep` (no longer proposed; whose words they are stays) and `recheck` (a step's id or number, or true for all: what changed since is
+   * all right). `remove` the walkthrough; an agent only one no person wrote in or kept. A change names it by its id or whole title. Nothing here moves a part.
+   */
+  "walkthrough.set": {
+    params: { item: string; walkthrough?: string; title?: string; order?: "build" | "explain"; draft?: boolean; steps?: WalkStepDraft[]; add?: WalkStepDraft & { at?: number }; edit?: WalkStepDraft & { step: string | number }; move?: { step: string | number; to: number }; drop?: string | number; keep?: boolean; recheck?: string | number | true; remove?: boolean; by: string };
+    result: WalkthroughAnswer & { walkthrough?: WalkthroughView };
+  };
+  /** Play one in a window that shows the assembly: the asker's own, one window. `delivered` 0: nobody has it open. */
+  "walkthrough.play": { params: { item: string; walkthrough?: string; step?: number; by: string }; result: { delivered: number; item: string; walkthrough: string; step: number; text: string } };
   /** The sketches of an item (Niulang D0037), each with its solve status in words. */
   "sketch.list": { params: { item: string }; result: SketchSummary[] };
   /** One sketch, solved, with what uses it. */
@@ -712,7 +781,7 @@ export interface Methods {
    * its numbers are in; without it the answer is an error that gives its size in both), a 3MF says its own. `mesh` in the
    * answer: its size in mm, what was found on it, whether it is closed.
    */
-  "step.import": { params: { item?: string; title?: string; project?: string; file: string; data?: string; path?: string; unit?: "mm" | "inch"; by: string }; result: { item: string; body: string; step: string; title: string; mesh?: MeshAbout } };
+  "step.import": { params: { item?: string; title?: string; project?: string; file: string; data?: string; path?: string; unit?: "mm" | "inch"; /** A part of its own though the file is here already (Qixi Q0101); its name must be free. */ another?: boolean; /** A person typed the title: a file that is here already is said (`error.there`, why "file") and not answered with. */ named?: boolean; by: string }; result: { item: string; body: string; step: string; title: string; mesh?: MeshAbout; /** The file was imported before: this is that cell, and nothing was made. */ there?: CellThere; /** Another project has a cell of this name too. */ also?: CellThere } };
   /** One direct edit in one call (D0049, D0050): faces by ref, or picked by number on the body's STEP and named first. */
   direct: { params: DirectCommand; result: BodyAnswer };
   /**
@@ -721,9 +790,11 @@ export interface Methods {
    * a kept measurement, the clash tolerance. Its files put back as they were (files it made are removed). `text` says what it undid ("Undid: push/pull Lid top 2 mm
    * (you)"). `refused`: someone's later change sits on it (the agent padded the same part), in words, with
    * `blocking`; again with `anyway` takes those too, in one step. null: nothing of yours to undo.
+   * `cells` (Qixi Q0089): only a change that wrote in one of these cells counts, the newest of them; a window undoes
+   * what was done in what it shows, never a change in a cell that isn't on screen.
    */
-  undo: { params: { anyway?: boolean; by: string }; result: UndoReply | null };
-  redo: { params: { anyway?: boolean; by: string }; result: UndoReply | null };
+  undo: { params: { anyway?: boolean; cells?: string[]; by: string }; result: UndoReply | null };
+  redo: { params: { anyway?: boolean; cells?: string[]; by: string }; result: UndoReply | null };
   /**
    * Measure in 3D (Niulang D0101, D0102): one thing (a hole's Ø, an edge's length, a body's size) or between two
    * (the gap of parallel faces, between two axes, an angle, the shortest distance), in item / assembly mm. Changes
@@ -767,9 +838,42 @@ export interface Methods {
    */
   "colour.set": { params: { ref?: string; feature?: string; body?: string; item?: string; colour: string | null; reason?: string; by: string }; result: ColourAnswer };
   /** Mass properties of a part (its bodies), one body, or an assembly (its placed parts) (Niulang D0166). */
+  /** How a part is made and whose limits there are to choose from (Niulang 0250); set it with `params.set` `making`. */
+  "make.get": { params: { item: string }; result: { item: string; making?: Making; technologies: { id: string; name: string; process: Process; source: string }[]; broken: string[]; stamp: string; text: string } };
+  /** Can the finished shape be made that way? `making`: another way, for this answer only. Writes nothing. */
+  "make.check": { params: { item: string; making?: Making }; result: MakeReport };
   "mass.get": { params: { item?: string; body?: string; material?: string; density?: number }; result: MassAnswer };
   /** STL or 3MF of a part or an assembly (its placed parts) for printing (Niulang D0167), written into the knowledge base. */
   "export.mesh": { params: { item: string; format: "stl" | "3mf" | "step"; out?: string; deflection?: number; by: string }; result: ExportAnswer };
+  /**
+   * The parts list as CSV (Niulang 0254), written into the knowledge base: an assembly's lines, or a part as one line, each
+   * with the pieces to saw for its frames under it. `write` false: only the answer.
+   */
+  "export.parts": { params: { item: string; out?: string; write?: boolean; by: string }; result: { item: string; title: string; lines: BomLine[]; supplied: BomLine[]; /** Relative to the knowledge base root. */ file?: string; csv: string; text: string } };
+  /** The person's own slicer (Qixi Q0094, add-on `slicer`): the one found, its printers, and their materials and qualities. */
+  "slicer.get": { params: Record<string, never>; result: SlicerView };
+  /** Where the slicer is, when it isn't found by itself; null: look for it again. People only. Kept in Qixi's settings folder. */
+  "slicer.set": { params: { path: string | null; by: string }; result: SlicerView };
+  /**
+   * Slice a part without the slicer's window. Printer, material and quality: names from the slicer's own lists, what is
+   * chosen there now when left out. `up`: the part's direction that points up (default how it is made, else +Z).
+   * `paths`: its layers too, for the 3D window; `why` says when they are too many to draw.
+   */
+  "slicer.slice": { params: { item: string; printer?: string; material?: string; quality?: string; up?: Vec3; paths?: boolean; by: string }; result: SliceAnswer };
+  /** Stops the slices this person or agent has asked for, of `item` or all: from the call on, also before the engine runs. How many it stopped. */
+  "slicer.stop": { params: { item?: string; by: string }; result: { stopped: number } };
+  /**
+   * For a window that shows a slice. `shape`: a mark of what a slice is of (the bodies' files and the way up), asked for
+   * with `mark`; another mark, another shape. `waiting`: this person's slice of the part waits for another one to end.
+   */
+  "slicer.now": { params: { item: string; mark?: boolean; by: string }; result: { shape?: string; waiting: boolean } };
+  /**
+   * The G-code of a slice (`gcode` of its answer) as a file in the part's 3D view, `derived/exports/`, for the person to
+   * download; an older one of the same name is replaced. Refused when the part changed since. Nothing goes to a printer.
+   */
+  "slicer.save": { params: { item: string; gcode: string; by: string }; result: { /** Relative to the knowledge base root. */ file: string; name: string; bytes: number; text: string } };
+  /** Opens the slicer's own window with the part in it, on the computer Qixi runs on. People only. */
+  "slicer.open": { params: { item: string; up?: Vec3; by: string }; result: { file: string; text: string } };
   /** DXF of one flat face (a ref, by id or name) for laser cutting (Niulang D0167), written into the knowledge base. */
   "export.dxf": { params: { ref: string; out?: string; by: string }; result: ExportAnswer };
   /**
@@ -778,6 +882,114 @@ export interface Methods {
    * unless `out`). The body: `body`, else the item's first body that starts with a base flange.
    */
   "sheet.flat": { params: { item?: string; body?: string; out?: string; write?: boolean; by: string }; result: SheetFlatAnswer };
+  /**
+   * Whether something is wrong with the engine that works out the shapes (Niulang 0239): `problem` when the native one
+   * is there but out of date, doesn't start or stopped, so the WebAssembly one is used. None: nothing to say.
+   */
+  "engine.get": { params: Record<string, never>; result: { problem?: EngineProblem } };
+  /**
+   * Strength simulation of one exact body (add-on `checks`, Niulang 0251). `strength.get`: what holds and loads it, the
+   * material's values, what stands in the way, the last answer and whether it is out of date, and a run in progress.
+   */
+  "strength.get": { params: { item: string; body?: string }; result: StrengthView };
+  /** The last answer's coloured surface; `why` when it isn't kept on this computer. */
+  "strength.field": { params: { item: string; body?: string }; result: { field?: StrengthField; why?: string } };
+  /**
+   * Changes the setup. Faces by name (`refs`) or by number on the part now (`faces`, which are named). A force is N in
+   * the part's directions over all its faces together; a pressure is MPa into the faces. `gravity` is the way down.
+   * null takes a value away.
+   */
+  "strength.set": {
+    params: {
+      item: string; body?: string;
+      hold?: { faces?: number[]; refs?: string[]; how?: "fixed" | "slide" };
+      load?: { faces?: number[]; refs?: string[]; force?: Vec3; pressure?: number };
+      change?: { id: string; how?: "fixed" | "slide"; force?: Vec3; pressure?: number };
+      remove?: string[];
+      gravity?: Vec3 | null;
+      material?: { youngs?: number | null; poisson?: number | null; yield?: number | null; from?: string | null } | null;
+      size?: number | null;
+      by: string;
+    };
+    result: StrengthView;
+  };
+  /** Starts a run and answers at once (its `job` says how it goes); one at a time on this computer. */
+  "strength.run": { params: { item: string; body?: string; by: string }; result: StrengthView };
+  /**
+   * Natural frequencies of one exact body (add-on `checks`, Niulang 0261), held where `strength.set` holds it, with its
+   * material values and mesh size. `vibration.get`: the setup, what stands in the way, the last answer, a run in progress.
+   */
+  "vibration.get": { params: { item: string; body?: string }; result: VibrationView };
+  /** The last answer's shapes on the part's surface; `why` when they aren't kept on this computer. */
+  "vibration.field": { params: { item: string; body?: string }; result: { field?: VibrationField; why?: string } };
+  /** `free`: held by nothing all the same. `speed`: turns per minute a person gave, to compare with; null takes it away. */
+  "vibration.set": { params: { item: string; body?: string; free?: boolean; speed?: { rpm: number; what?: string } | null; by: string }; result: VibrationView };
+  /** Starts a run and answers at once, like `strength.run`; `strength.stop` stops it. */
+  "vibration.run": { params: { item: string; body?: string; by: string }; result: VibrationView };
+  /**
+   * Steady temperatures of one exact body (add-on `checks`, Niulang 0261), with `strength.set`'s mesh size. `heat.get`: the
+   * setup, what stands in the way, the last answer, a run in progress.
+   */
+  "heat.get": { params: { item: string; body?: string }; result: HeatView };
+  /** The last answer's temperatures on the part's surface; `why` when they aren't kept on this computer. */
+  "heat.field": { params: { item: string; body?: string }; result: { field?: HeatField; why?: string } };
+  /** How the place of the surface nearest to `at` (mm; without, the hottest) warms up: each source's K per watt over time, as a small network and as CalculiX gave it. Says why not in words. */
+  "heat.time": { params: { item: string; body?: string; at?: number[] }; result: HeatPlaceTime };
+  /** `source`: W into faces, or all through the body without them. `temperature`: °C faces are kept at. `air`: W/(m²·K) and °C, on faces, or every one without heat, a temperature or air of its own. `conductivity`: W/(m·K); null: the material's. `capacity`: J/(kg·K), the same way. `time`: work out how it warms up as well, all of it from `start` °C (without: what cools it); null: only the settled end. */
+  "heat.set": {
+    params: {
+      item: string; body?: string;
+      source?: { faces?: number[]; refs?: string[]; watts: number };
+      temperature?: { faces?: number[]; refs?: string[]; celsius: number };
+      air?: { faces?: number[]; refs?: string[]; h: number; celsius: number; from?: string };
+      change?: { id: string; watts?: number; celsius?: number; h?: number; from?: string };
+      remove?: string[];
+      conductivity?: { value: number; from?: string } | null;
+      capacity?: { value: number; from?: string } | null;
+      time?: { start?: number } | null;
+      by: string;
+    };
+    result: HeatView;
+  };
+  /** Starts a run and answers at once, like `strength.run`; `strength.stop` stops it. */
+  "heat.run": { params: { item: string; body?: string; by: string }; result: HeatView };
+  /** Stops the run (strength, natural frequencies or heat), whoever started it, and waits until its programs are gone. */
+  "strength.stop": { params: { by?: string }; result: { stopped: boolean; text: string } };
+  /**
+   * Motion of an assembly (add-on `motion`, Niulang 0258). `motion.get`: what moves and how, what is set, what stands in
+   * the way or is left out, the last answer and whether it is out of date, and a run in progress.
+   */
+  "motion.get": { params: { item: string }; result: MotionView };
+  /** The last run's frames: each moving group's displacement, and every track's values. */
+  "motion.frames": { params: { item: string }; result: { frames?: MotionFrames; why?: string } };
+  /**
+   * Changes the setup. Units: ° (or mm on a sliding joint), s, N·mm (or N), g. A joint, spring or motor is named by its id.
+   * `release`/`keep`: mates let go and taken back; `hold`/`free`: parts held still and let go; null takes a value away.
+   */
+  "motion.set": {
+    params: {
+      item: string;
+      gravity?: Vec3 | null;
+      seconds?: number;
+      step?: number | null;
+      motor?: { joint: string; drive: "angle" | "speed" | "torque"; value: MotionCourse; limit?: number; /** An angle: the most it turns at. */ top?: number; from?: string };
+      spring?: { joint: string; stiffness: number; rest?: number; from?: string };
+      damper?: { joint: string; damping?: number; friction?: number; from?: string };
+      touch?: { a: string; b: string; friction?: number; from?: string };
+      /** null for both ends: no limits set here. */
+      limit?: { joint: string; min: number | null; max: number | null };
+      mass?: { part: string; grams: number | null; from?: string };
+      release?: string[]; keep?: string[]; hold?: string[]; free?: string[];
+      change?: { id: string; drive?: "angle" | "speed" | "torque"; value?: MotionCourse; limit?: number | null; top?: number | null; stiffness?: number; rest?: number; damping?: number | null; friction?: number | null; from?: string | null };
+      /** Motors, springs, dampers and touching pairs, by id. */
+      remove?: string[];
+      by: string;
+    };
+    result: MotionView;
+  };
+  /** Starts a run and answers at once (its `job` says how it goes); one at a time on this computer. */
+  "motion.run": { params: { item: string; by: string }; result: MotionView };
+  "motion.stop": { params: { by?: string }; result: { stopped: boolean; text: string } };
 }
 
 /** A flat pattern (Niulang D0186): its size, area, bends and (written) file; `svg` to show it, `text` in words. */
@@ -847,6 +1059,8 @@ export interface ParamsSetParams {
   colour?: string | null;
   /** The general tolerance its drawings print: a class of ISO 2768-1 (f, m, c, v) or words; null clears it (Niulang 0246). An agent gives the person's words in `reason`. */
   generalTolerance?: string | null;
+  /** How it is made and by whose limits (Niulang 0250); replaces all of it, null clears it. */
+  making?: Making | null;
   configuration?: { name: string; values?: Record<string, string>; unset?: string[]; note?: string; remove?: boolean; rename?: string };
   /** The configuration to make active; null: none (the parameters' own values). */
   active?: string | null;
@@ -862,15 +1076,71 @@ export interface ParamsAnswer extends ParamsView {
   rebuilt: { body: string; status: string; volume?: number; text: string }[];
 }
 
-export interface MassAnswer extends MassProps {
+/** A number that can't be given honestly is left out, and `notes` says why (Niulang 0254). */
+export interface MassAnswer extends Partial<MassProps> {
   item?: string;
   body?: string;
   material?: string;
   /** Bodies not counted, each with why: of a mesh and the exact body made from it only one is (Niulang 0248). */
   left?: string[];
+  /** T-slot bars (Niulang 0254): where their mass comes from, or why they aren't counted. */
+  notes?: string[];
   text: string;
 }
 
+/** A printer set up in the person's slicer, with the names it knows (Qixi Q0094). */
+export interface SlicerPrinter {
+  name: string;
+  definition: string;
+  nozzle?: string;
+  extruders: number;
+  /** What is chosen in the slicer now. */
+  now: { material?: string; quality?: string; intent?: string; /** A quality profile of the person's own, on top of `quality`. */ profile?: string };
+  /** Each with the qualities the slicer has for it. */
+  materials: { name: string; qualities: string[] }[];
+  /** The one last used there. */
+  active: boolean;
+  bed?: SlicerBed;
+}
+/** The space a printer prints in, mm. `middle`: its zero is in the bed's middle, not in a corner. */
+export interface SlicerBed { x: number; y: number; z: number; round: boolean; middle: boolean }
+export interface SlicerView {
+  /** "Cura 5.8.1"; none when there is none, or it can't be used (`problem`). */
+  program?: string;
+  path?: string;
+  /** The path the person gave. */
+  given?: string;
+  /** Qixi can't slice on this kind of computer yet: a path wouldn't help. */
+  notHere?: boolean;
+  printers: SlicerPrinter[];
+  problem?: string;
+  text: string;
+}
+export interface SliceResult {
+  program: string; printer: string; material: string; quality: string; intent?: string;
+  /** The person's own quality profile on top of `quality`, and what they changed there since, in words with its value. */
+  profile?: string; changed?: string[];
+  /** The slicer's estimate. */
+  seconds: number;
+  /** mm³. */
+  filament: number;
+  /** From the density and diameter in the slicer's material; left out when it has none. */
+  grams?: number;
+  metres?: number;
+  layers: number;
+  raft: number;
+  /** mm above the bed. */
+  top?: number;
+  /** As it stands on the bed, mm. */
+  size: Vec3;
+  up?: Vec3;
+  used: { layerHeight: number; infill: number; supports: boolean; bed: string; nozzleTemperature: number; bedTemperature: number };
+  warnings: string[];
+  /** Bodies of the part that aren't in the slice, and why. */
+  left?: string[];
+}
+/** The result, or what the person has to choose first. */
+export interface SliceAnswer { result?: SliceResult; ask?: { words: string; options: string[] }; paths?: SliceLayers; why?: string; /** The slice's G-code, for `slicer.save`; or why there is none to save. */ gcode?: string; noGcode?: string; text: string }
 export interface ExportAnswer {
   /** Path relative to the knowledge base root (GET /kb-file/<file>). */
   file: string;
@@ -947,6 +1217,8 @@ export interface DirectCommand {
   item?: string;
   faces?: string[];
   pick?: number[];
+  /** The body's shape `pick`'s numbers are of (its `stepHash`, or `body.faces`' `shape`): refused when it has another now (Qixi Q0105). */
+  shape?: string;
   name?: string;
   distance?: number;
   move?: [number, number, number];
@@ -1092,6 +1364,18 @@ export type FeatureDraft =
   | { feature: "sweep"; title?: string; profile: SketchDraft | string; path?: SketchDraft | string; helix?: { pitch: number; height: number; radius: number; leftHanded?: boolean; axis?: { origin: [number, number, number]; dir: [number, number, number] }; xDir?: [number, number, number] }; subtractive?: boolean; paths?: (SketchDraft | string)[]; points?: [number, number, number][]; twist?: number; endScale?: number; guide?: SketchDraft | string }
   /** A pattern (Niulang D0146) of earlier features: linear (direction, length overall), polar (axis, angle), mirror (plane). */
   | { feature: "pattern"; title?: string; pattern: "linear" | "polar" | "mirror" | "curve" | "table"; features?: string[]; whole?: boolean; path?: SketchDraft | string; align?: boolean; positions?: [number, number, number][]; occurrences?: number; direction?: [number, number, number]; length?: number; axis?: { origin: [number, number, number]; dir: [number, number, number] }; axisRef?: string; axisEdge?: EdgePick; planeRef?: string; angle?: number; plane?: { origin: [number, number, number]; normal: [number, number, number] } }
+  /**
+   * A frame (Niulang 0254): a bar along every straight line of `sketches`. `profile`: a cell of the standard hardware
+   * (SquareTube, RectangularTube, RoundTube, AngleBar, TSlotProfile) and a size of its table; corners mitred unless said.
+   */
+  | { feature: "frame"; title?: string; sketches: (SketchDraft | string)[]; profile: { cell: string; size?: string }; corner?: FrameCorner; turn?: number; swap?: boolean }
+  /**
+   * A snap fit (Niulang 0252): a clip on `face` (its body's) hooking into `wall` (another body of the part), and its catch
+   * there, both made by this one command. `along` (mm along the wall) or a place `at`; neither: the wall's middle.
+   */
+  | { feature: "snap-clip"; title?: string; face: string; wall: string; along?: number; at?: [number, number, number]; length: number; thickness: number; width: number; hook: number; gap: number; leadIn: number; through?: boolean }
+  /** The catch of a clip that has none (snap-clip makes its own). */
+  | { feature: "snap-catch"; title?: string; clip: { body: string; feature: string }; wall: string; through?: boolean }
   /** A split (Niulang D0155): cut by a plane (or a flat face's, `offset` mm along it), `keep` one side; `otherSide` also makes a new body of the other side. */
   | { feature: "split"; title?: string; plane?: { origin: [number, number, number]; normal: [number, number, number] }; face?: string; offset?: number; keep?: "front" | "back"; otherSide?: boolean; of?: { body: string; feature: string } }
   | { feature: "loft"; title?: string; sections: (SketchDraft | string)[]; ruled?: boolean; closed?: boolean; subtractive?: boolean; guides?: (SketchDraft | string)[]; squareStart?: number; squareEnd?: number }
@@ -1126,6 +1410,10 @@ export interface FeatureView {
   usedBy: { feature: string; refs: string[] }[];
   /** Refs it made (their faces in 3D light the feature up). */
   refs: string[];
+  /** A frame's pieces (Niulang 0254): the rows of its cut list, what to look at, and the drawn section's area (cm²) beside the published one. */
+  frame?: { bars: number; cuts: FrameCut[]; total: number; notes: string[] };
+  /** A snap fit's clip or catch (Niulang 0252): both halves and the clip's estimated strain; `problem`: they don't line up, in words. */
+  snap?: { clip: SnapClipFeature; catch?: SnapCatchFeature; estimate: SnapEstimate; problem?: string };
 }
 
 export interface BodyTreeView {
@@ -1168,6 +1456,10 @@ export interface DecideAnswer {
 }
 
 export interface BodyAnswer extends BodyTreeView {
+  /** Made new, and another project has a cell of this name too (Qixi Q0101). */
+  also?: CellThere;
+  /** Named as a new part (`itemTitle`), and it was there already: it went into this one (Qixi Q0101). */
+  onto?: { cell: string; title: string };
   /** Refs that split, merged, went or came back in this build (D0032). */
   refChanges: RefChange[];
   /** The features the command changed. */
@@ -1177,6 +1469,8 @@ export interface BodyAnswer extends BodyTreeView {
 export interface PadCommand {
   item: string;
   itemTitle?: string;
+  /** As `feature.add`'s (Qixi Q0101). */
+  newPart?: boolean;
   /** A new item's project (Niulang D0115). */
   project?: string;
   /** The body to fuse it into (default the item's first body, Niulang D0031). */
@@ -1189,8 +1483,11 @@ export interface PadCommand {
   feature?: string;
   /** The feature's readable name (default "Pad N"). */
   title?: string;
-  /** Sketch format v1 (sketch.ts); its `id` names it in sketches.json. */
-  sketch: SketchDraft;
+  /**
+   * A saved sketch by its id, padded as it is saved (session API 69), or a new one inline. An inline copy that names a
+   * saved sketch and differs from it is refused: it may be older, and would undo somebody's change.
+   */
+  sketch: SketchDraft | string;
   /** Needed for `type` "length" (the default). */
   length?: number;
   length2?: number;
@@ -1206,6 +1503,10 @@ export interface PadCommand {
 }
 
 export interface PadAnswer {
+  /** Made new, and another project has a cell of this name too (Qixi Q0101). */
+  also?: CellThere;
+  /** Named as a new part (`itemTitle`), and it was there already: it went into this one (Qixi Q0101). */
+  onto?: { cell: string; title: string };
   feature: PadFeature;
   /** The body's tree after the pad (Niulang D0031): pads now fuse into the item's body. */
   tree?: BodyTreeView;
@@ -1226,6 +1527,9 @@ export type RpcResponse<M extends Method = Method> = { result: Methods[M]["resul
 export function provenanceFor(by: string, origin: Provenance["origin"] = "human", at = new Date().toISOString()): Provenance {
   return { by, at, origin, verified: false };
 }
+
+/** What `walkthrough.get` and `walkthrough.set` answer (Niulang 0260). */
+export interface WalkthroughAnswer { walkthroughs: WalkthroughView[]; newer?: { id: string; title: string }[]; /** Stored lines that can't be read: shown by name, a person can remove them. */ broken?: { id: string; title: string }[]; text: string }
 
 /** One change in the review lens (Niulang D0192): who, what in words ("added Fillet 1"), when. */
 export interface ReviewChange { seq: number; by: string; label: string; at: string }

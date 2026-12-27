@@ -19,6 +19,7 @@ import { type KeyboardEvent, type ReactNode, useEffect, useLayoutEffect, useMemo
 import { createPortal } from "react-dom";
 import { capGroups, emptyGroups, searchCells, type SearchItem } from "./cell-search.ts";
 import { placePop } from "./DesignPicker.tsx";
+import { paletteAt } from "./window-palette.ts";
 
 /** A row of the list: the engine's item, with short muted words on its right (its folder, "×4 in ecc83-pp"). */
 export type FinderItem = SearchItem & { note?: string };
@@ -26,8 +27,16 @@ export type FinderItem = SearchItem & { note?: string };
 export interface FinderAction {
   id: string;
   label: string;
+  title?: string;
+  /** Listed under "Examples" (Q0062), after the actions; give them last. */
+  example?: boolean;
+  /** These are still being read: "Loading…" stands in their place, and nothing says yet that no cell matches. */
+  waiting?: boolean;
   run(): void;
 }
+
+/** The row that stands for examples still being read. */
+export const LOADING_EXAMPLES: FinderAction = { id: "__examples__", label: "Loading…", example: true, waiting: true, run: () => undefined };
 
 export interface CellFinderProps {
   /** Every cell (and page) to search, each in its group: the Workspace's, or All. */
@@ -77,7 +86,8 @@ export function CellFinder(p: CellFinderProps) {
     if (whenEmpty === "workspace") return emptyGroups(p.items, per);
     return { rows: [] as FinderItem[], more: {} as Record<string, number> };
   }, [p.items, typed, per, whenEmpty]);
-  const actions = useMemo(() => (typed || whenEmpty === "workspace" ? (p.actions?.(typed) ?? []) : []), [typed, p.actions, whenEmpty]);
+  const offered = useMemo(() => (typed || whenEmpty === "workspace" ? (p.actions?.(typed) ?? []) : []), [typed, p.actions, whenEmpty]);
+  const actions = offered.filter((a) => !a.waiting), waiting = offered.find((a) => a.waiting);
   const rows: Row[] = [...hits.map((item) => ({ kind: "item" as const, item })), ...actions.map((action) => ({ kind: "action" as const, action }))];
   useEffect(() => (setAt(0), setMoved(false)), [q]);
   const on = typed || moved ? at : -1; // the row shown picked
@@ -162,11 +172,12 @@ export function CellFinder(p: CellFinderProps) {
               tail,
             ];
           })}
-          {!hits.length && typed && <p className="muted bar-drop-none">No cell matches “{typed}”.</p>}
-          {actions.length > 0 && <div className="bar-drop-group">Actions</div>}
-          {actions.map((a, i) => (
-            <button key={a.id} type="button" role="option" aria-selected={hits.length + i === on} className={`bar-drop-row${hits.length + i === on ? " on" : ""}`} data-value={a.id} data-section="actions" onClick={() => choose({ kind: "action", action: a })}>{a.label}</button>
-          ))}
+          {!hits.length && typed && !waiting && !actions.some((a) => a.example) && <p className="muted bar-drop-none">No cell matches “{typed}”.</p>}
+          {actions.map((a, i) => [
+            (i === 0 || !!actions[i - 1]!.example !== !!a.example) && <div key={`g-${a.id}`} className="bar-drop-group">{a.example ? "Examples" : "Actions"}</div>,
+            <button key={a.id} type="button" title={a.title} role="option" aria-selected={hits.length + i === on} className={`bar-drop-row${hits.length + i === on ? " on" : ""}`} data-value={a.id} data-section="actions" onClick={() => choose({ kind: "action", action: a })}>{a.label}</button>,
+          ])}
+          {waiting && [<div key="g-wait" className="bar-drop-group">Examples</div>, <p key="wait" className="muted bar-drop-none" role="status">{waiting.label}</p>]}
         </FinderList>
       )}
     </div>
@@ -190,7 +201,7 @@ function FinderList({ anchor, children, label }: { anchor: HTMLElement | null; c
   const win = doc.defaultView;
   const pos = placePop({ left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom, width: Math.max(300, rect.width) }, { width: win?.innerWidth ?? 1000, height: win?.innerHeight ?? 800 });
   return createPortal(
-    <div className="bar-drop" role="listbox" aria-label={label} style={{ left: pos.left, width: pos.width, maxHeight: pos.maxHeight, ...(pos.top !== undefined ? { top: pos.top } : { bottom: pos.bottom }) }} onPointerDown={(e) => e.preventDefault()}>
+    <div className="bar-drop" data-palette={paletteAt(anchor)} role="listbox" aria-label={label} style={{ left: pos.left, width: pos.width, maxHeight: pos.maxHeight, ...(pos.top !== undefined ? { top: pos.top } : { bottom: pos.bottom }) }} onPointerDown={(e) => e.preventDefault()}>
       {children}
     </div>,
     doc.body,

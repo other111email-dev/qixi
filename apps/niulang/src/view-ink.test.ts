@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 import { inkSpaceKey, type InkWorld, type ViewInkSpace } from "@zhinu/core";
 import type { InkMark } from "@qixi/workbench";
-import { HUNG_ALPHA, lastReading, LOST_ALPHA, otherViews, strokeKey, strokesForReading, type ViewInkMark, worldLines } from "./view-ink.ts";
+import { flatHere, HUNG_ALPHA, lastReading, LOST_ALPHA, otherViews, strokeKey, strokesForReading, type ViewInkMark, worldLines } from "./view-ink.ts";
 import { kbInkStore } from "./stores.ts";
 
 const view = (x: number): ViewInkSpace => ({ type: "view", item: "box", camera: { position: [x, 0, 100], target: [0, 0, 0], up: [0, 0, 1], fov: 40 }, size: [800, 600] });
@@ -155,6 +155,69 @@ describe("the ink store with a 3D reader (Niulang D0220)", () => {
     store.addEmbed("0", "box", () => { throw new Error("boom"); });
     await store.add({ space, strokes: [stroke("c2")] }, { keep: true });
     expect(puts.at(-1)!.ink.world).toBeUndefined();
+  });
+
+  it("flat ink: asked flat it isn't read; Put it in 3D reads it in place, from its own camera; flat stays flat until then (Qixi Q0088)", async () => {
+    const { call, puts } = fake();
+    const store = kbInkStore(call);
+    const space = view(0);
+    const off = store.addEmbed("0", "box", (ink) => ink.strokes.map((s) => w(s.id, "ring")));
+    const a = await store.add({ space, strokes: [stroke("a")], flat: true }, { keep: true });
+    await store.add({ space, strokes: [stroke("b")] }, { keep: true });
+    const kinds = () => store.marks().map((m) => (m as ViewInkMark).world?.map((x) => x.kind));
+    expect(kinds()).toEqual([["flat"], ["ring"]]);
+    expect(store.marks().map((m) => store.flat!(m, m.strokes[0]!.id))).toEqual([true, false]);
+    expect(flatHere(store.marks(), space)).toEqual({ marks: [a], strokes: 1 });
+    expect(flatHere(store.marks(), view(50))).toEqual({ marks: [], strokes: 0 });
+    await store.putIn3d([a]);
+    expect(puts.at(-1)).toMatchObject({ replaces: a, ink: { space, strokes: [stroke("a")], world: [w("a", "ring")] } });
+    expect(kinds()).toEqual([["ring"], ["ring"]]);
+    expect(flatHere(store.marks(), space).strokes).toBe(0);
+    // No 3D window can read it: said, and it stays flat.
+    await store.flatten(a);
+    off();
+    await expect(store.putIn3d([a])).rejects.toThrow("stays flat");
+    expect(kinds()[0]).toEqual(["flat"]);
+  });
+
+  it("an Undo pressed before Put it in 3D or Keep it flat has come back asks a page that knows (GitHub, 2026-12-26)", async () => {
+    const { call } = fake();
+    let hold: Promise<void> | undefined;
+    const store = kbInkStore((async (m: string, p: never) => { const r = await call(m as never, p); if (m === "kb.ink.put") await hold; return r; }) as unknown as typeof call);
+    store.addEmbed("0", "box", (ink) => ink.strokes.map((s) => w(s.id, "ring")));
+    const a = await store.add({ space: view(0), strokes: [stroke("a")], flat: true }, { keep: true });
+    const flat = () => store.flat!(store.marks()[0]!, "a");
+    for (const [change, now] of [[() => store.putIn3d([a]), false], [() => store.flatten(a), true]] as const) {
+      let go = () => {};
+      hold = new Promise<void>((r) => (go = r));
+      const done = change();
+      // The session has it, this page hasn't read it back: its marks are the old ones, its answer the new one.
+      await new Promise((r) => setTimeout(r));
+      expect((store.marks()[0] as ViewInkMark).world![0]!.kind).toBe(now ? "ring" : "flat");
+      expect(flat()).toBe(now);
+      go();
+      await done;
+      expect((store.marks()[0] as ViewInkMark).world![0]!.kind).toBe(now ? "flat" : "ring");
+      expect(flat()).toBe(now);
+    }
+  });
+
+  it("an older reading of a place that comes in after a newer one doesn't put the old ink back", async () => {
+    const { call } = fake();
+    let hold: Promise<void> | undefined;
+    let tell: (e: { space?: string }) => void = () => {};
+    const store = kbInkStore((async (m: string, p: never) => { const wait = hold, r = await call(m as never, p); if (m === "kb.ink.get") await wait; return r; }) as unknown as typeof call, ((fn: typeof tell) => ((tell = fn), () => {})) as never);
+    store.addEmbed("0", "box", (ink) => ink.strokes.map((s) => w(s.id, "ring")));
+    const a = await store.add({ space: view(0), strokes: [stroke("a")], flat: true }, { keep: true });
+    let go = () => {};
+    hold = new Promise<void>((r) => (go = r));
+    tell({ space: inkSpaceKey(view(0)) });
+    await new Promise((r) => setTimeout(r));
+    hold = undefined;
+    await store.putIn3d([a]);
+    go();
+    await new Promise((r) => setTimeout(r));
+    expect((store.marks()[0] as ViewInkMark).world![0]!.kind).toBe("ring");
   });
 
   it("one reader per 3D window: each cell's ink is read by a window showing it; closing one leaves the others' (batch 26 review)", async () => {
