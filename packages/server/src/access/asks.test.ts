@@ -536,6 +536,37 @@ describe("anyone comes in, on a throwaway server", () => {
     expect((await b.enter()).status).toBe(409);
   });
 
+  it("not before an owner has signed in: nobody comes in under the name the owner is about to take", () => {
+    const s = new AccessStore(mkdtempSync(join(tmpdir(), "zhinu-cfg-"))), turnOn = () => s.letAnyoneIn({ level: "editor", most: 3, by: "t" });
+    expect(turnOn).toThrow(/No owner is signed in/);
+    s.redeem(s.invite({ person: "Mei", level: "editor", by: "t" }).code, "");
+    const link = s.invite({ person: "Ben", level: "owner", by: "t" });
+    expect(turnOn).toThrow(/No owner is signed in/);
+    expect([s.anyone(), s.comeIn(account("Ben"), "")]).toEqual([undefined, undefined]);
+    s.redeem(link.code, "");
+    expect(turnOn().came).toBe(0);
+    expect(s.comeIn(account("Ben"), "")!.person).toMatch(/^Guest/);
+  });
+
+  it("a browser that is signed in already stays who it is", async () => {
+    on();
+    const b = new Browser();
+    somebody("firstone");
+    await b.with();
+    await b.enter();
+    const me = (await b.who()) as string, people = store.list().people;
+    somebody("secondone");
+    await b.with();
+    const jar = [...b.jar], came = store.anyone()!.came, r = await b.enter();
+    expect([r.status, JSON.parse(r.body)]).toEqual([200, { ok: true, title: "You are here already", text: expect.stringContaining(`You are here already as ${me},`) }]);
+    expect([[...b.jar], r.headers["set-cookie"], store.anyone()!.came, await b.who()]).toEqual([jar, undefined, came, me]);
+    expect(store.list().people).toEqual(people);
+    // Removed since: their browser is a stranger's again.
+    store.removePerson(me);
+    expect(JSON.parse((await b.enter()).body)).toMatchObject({ ok: true, in: true });
+    expect(await b.who()).not.toBe(me);
+  });
+
   it("somebody who waits comes in, and waits no more", async () => {
     const is = somebody("queue");
     store.ask({ service: "github", sub: String(is.id), name: is.login });
@@ -549,7 +580,7 @@ describe("anyone comes in, on a throwaway server", () => {
     const as = (name: string) => store.comeIn(account(name), "")!.person;
     store.invite({ person: "Removed Rita", level: "viewer", by: "Ben" });
     store.removePerson("Removed Rita");
-    const got = ["ben", "BEN-official", "b3n", "removed-rita", "owner", "qixi-admin", "...", "x".repeat(80)].map(as);
+    const got = ["ben", "BEN-official", "b3n", "removed-rita", "owner", "qixi-admin", "codex", "my-agent", "...", "x".repeat(80)].map(as);
     for (const g of got) expect(g).toMatch(/^Guest \d+$/);
     expect(new Set(got).size).toBe(got.length);
     expect(as("zoltan")).toBe("zoltan");

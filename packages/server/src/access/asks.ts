@@ -108,7 +108,7 @@ const looks = (name: string) => [...name.normalize("NFKD").replace(/\p{Default_I
 /** Whether two names could be taken for each other. Rough on purpose, and only ever a reason to choose another name. */
 export const looksLike = (a: string, b: string): boolean => looks(a) === looks(b) && looks(a) !== "";
 /** Names nobody gets without an owner having looked at them. */
-const NOT_A_GUEST = ["qixi", "zhinu", "niulang", "owner", "admin", "administrator", "root", "system", "support", "claude"].map(looks);
+const NOT_A_GUEST = ["qixi", "zhinu", "niulang", "owner", "admin", "administrator", "root", "system", "support", "claude", "codex", "agent"].map(looks);
 /** Stricter, where no owner looks at the name: other letters than a to z (no list of twins is complete), one name in the other, or a name of the house. */
 export const couldPassFor = (name: string, people: readonly string[]): boolean => {
   const a = looks(name);

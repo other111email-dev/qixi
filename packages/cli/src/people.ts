@@ -68,7 +68,8 @@ export async function runPeople(args: string[], values: { as?: string; url?: str
   if (sub === "asking" && (!rest.length || (rest.length === 1 && /^(on|off)$/.test(rest[0]!)))) {
     if (rest[0]) {
       store.setAsking(rest[0] === "on");
-      return console.log(rest[0] === "off" ? "Nobody can ask to join now, and the requests that waited have ended." : `People can ask to join now, from the sign-in page.${new ServiceSettings().on().length ? "" : " They need an account for it: set up Google or GitHub first (sign-in-with)."}`), 0;
+      const still = store.anyone() ? "\nBut ANYONE can still come in without a yes: that is turned on by itself. End it: zhinu people let-anyone-in off" : "";
+      return console.log(rest[0] === "off" ? `Nobody can ask to join now, and the requests that waited have ended.${still}` : `People can ask to join now, from the sign-in page.${new ServiceSettings().on().length ? "" : " They need an account for it: set up Google or GitHub first (sign-in-with)."}`), 0;
     }
     const waiting = store.asksWaiting(), anyone = store.anyone(), day = (at: string) => at.slice(0, 16).replace("T", " ");
     if (values.json) return console.log(JSON.stringify({ on: store.asking(), ...(anyone ? { anyone } : {}), waiting, refused: store.asksRefused() }, null, 2)), 0;
@@ -118,6 +119,7 @@ async function letAnyoneIn(store: AccessStore, rest: string[], values: { yes?: b
   if (!/^\d{1,3}$/.test(most) || +most < 1 || +most > ANYONE_MOST) throw new Error(`--at-most is a number from 1 to ${ANYONE_MOST}`);
   const on = new ServiceSettings().on().map((s) => SERVICE_NAME[s]);
   if (!on.length) throw new Error("Nobody can sign in with an account here yet. Set up GitHub or Google first: zhinu people sign-in-with");
+  store.ownerFirst();
   console.log(`This lets strangers in. Anybody on the internet with a ${on.join(" or ")} account can come in without your yes, and see EVERYTHING in this knowledge base.${to === "editor" ? " As editors they can also change it and run simulations on this machine." : ""}\nOnly for a server with nothing private on it.\nIt ends after ${ANYONE_HOURS} hours, or when ${+most} came in. Who is in stays until you remove them.`);
   if (!values.yes) {
     const ask = createInterface({ input: process.stdin, output: process.stdout });

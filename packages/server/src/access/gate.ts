@@ -478,6 +478,9 @@ export class Gate {
   private comeIn(req: IncomingMessage, res: ServerResponse, refuse: (status: number, body?: { error?: string }) => void): void {
     const account = this.with?.openAccount(this.cookie(req, this.cookieName(req, "ask")));
     if (!account?.name || !this.services().includes(account.service)) return refuse(400, { error: START_AGAIN });
+    // Somebody signed in here keeps their own sign-in: this would replace it with a stranger's.
+    const a = this.accessOf(req), here = a?.device && this.store.byDevice(a.device)?.person;
+    if (here) return this.json(res, 200, { ok: true, title: "You are here already", text: `You are here already as ${here}, and nothing was changed. To come in as somebody else, use another browser or sign out first.` });
     // As for a request to join: one address alone doesn't use up all the places.
     const wait = this.before.ask(req, "join");
     if (wait) return this.json(res, 429, { ok: false, error: "Many people came from your network. Try again in an hour, or ask the owner of this Qixi for a link." }, { "retry-after": String(wait) });

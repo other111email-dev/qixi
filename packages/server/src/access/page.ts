@@ -156,6 +156,8 @@ ${services.length ? `<div class="with" role="group" aria-label="With an account"
 /**
  * Pictures on the apps' pages come from this server or are made in the page, so an address that reaches a page (an AI's
  * answer, somebody's note) is never fetched as one. The browser tile's web pages are pages of their own: not held to it.
+ * And no other site shows Qixi inside a page of its own, where a click could be led astray. Nothing of ours does: the
+ * desktop app and its browser tile open whole pages, and Niulang is a part of the same page.
  */
-export const APP_POLICY = "img-src 'self' data: blob:";
+export const APP_POLICY = "img-src 'self' data: blob:; frame-ancestors 'self'";
 export const pagePolicy = (nonce: string) => `default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'`;

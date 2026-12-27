@@ -134,6 +134,12 @@ it("let-anyone-in: refused without a level or a number, as owner, and without a 
   for (const n of ["0", "101", "many", "-1"]) await expect(run(["editor"], { "at-most": n, yes: true })).rejects.toThrow(/number from 1 to 100/);
   await expect(run(["editor"], { "at-most": "5", yes: true })).rejects.toThrow(/Set up GitHub or Google first/);
   writeFileSync(join(dir, "sign-in-with.json"), JSON.stringify({ schemaVersion: 1, services: { github: { id: "Iv1.madeup0000", secret: "made-up-secret-0001" } } }), { mode: 0o600 });
+  // An owner who was only invited isn't enough: a stranger could take their name, or they mistype it.
+  await expect(run(["editor"], { "at-most": "5", yes: true })).rejects.toThrow(/No owner is signed in/);
+  const link = store.invite({ person: "Ben", level: "owner", by: "t" });
+  await expect(run(["editor"], { "at-most": "5", yes: true })).rejects.toThrow(/No owner is signed in/);
+  expect(store.anyone()).toBeUndefined();
+  store.redeem(link.code, "");
   for (const text of ["no\n", "\n", "y\n"]) expect(await typed(text)).toBe(1);
   expect(store.anyone()).toBeUndefined();
   expect(said.join("\n")).toMatch(/Anybody on the internet with a GitHub account.*see EVERYTHING.*change it and run simulations.*\nOnly for a server with nothing private/);
@@ -145,5 +151,12 @@ it("let-anyone-in: refused without a level or a number, as owner, and without a 
   said.length = 0;
   await runPeople(["asking"], {}, () => "Ben");
   expect(said.join("\n")).toMatch(/ANYONE can come in without a yes, as viewer, until .*: 0 of at most 2 came in/);
+  said.length = 0;
+  await runPeople(["asking", "off"], {}, () => "Ben");
+  expect(said.join("\n")).toMatch(/have ended\.\nBut ANYONE can still come in .* let-anyone-in off/);
+  store.stopAnyone();
+  said.length = 0;
+  await runPeople(["asking", "off"], {}, () => "Ben");
+  expect(said.join("\n")).not.toContain("ANYONE");
   log.mockRestore();
 });
