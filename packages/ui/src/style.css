@@ -52,6 +52,8 @@ html, body, #root { margin: 0; height: 100%; background: var(--bg); color: var(-
 .conn-pill.out .conn-where { color: var(--warn); font-weight: 600; }
 /* Who else is on this cell (Zhinü D0524): only while someone is. */
 .people-here { position: relative; display: inline-flex; }
+/* On a phone one dot and the number: with the word and every dot the bar had room for Draw alone (batch 50). */
+@media (max-width: 700px) { .people-here .people-word, .people-here .conn-pill .person-dot ~ .person-dot { display: none; } }
 .person-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--person); display: inline-block; flex: none; }
 .people-pop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 1100; min-width: 190px; max-width: min(320px, 90vw); max-height: 60vh; overflow: auto; background: var(--bar); color: var(--fg); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 8px 28px #0004; padding: 6px 12px; font-size: 13px; }
 .people-pop ul { list-style: none; margin: 0; padding: 0; }

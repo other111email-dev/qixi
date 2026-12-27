@@ -144,7 +144,7 @@ export function AddCell() {
     // Only an owner takes one in (Q0063).
     ...(live && (z.src.client?.hello.access?.level ?? "owner") === "owner" ? [{ id: "qixi", label: "From another Qixi", title: "A whole project, from the file another Qixi made (.qixi)" }] : []),
   ];
-  const note = way === "qixi" ? "Shows what it brings first" : way === "example" ? "Copied into your knowledge base, and opened" : !live ? "Opens here, in this browser" : ask.open || shared ? "Opens in this window and joins the Workspace" : "Joins the Workspace: click it there to open it";
+  const note = way === "qixi" ? "Shows what it brings first" : way === "example" ? (picked?.cell ? (shared ? "Already here: opens the one everybody works on" : "Already in your knowledge base: opens it") : "Copied into your knowledge base, and opened") : !live ? "Opens here, in this browser" : ask.open || shared ? "Opens in this window and joins the Workspace" : "Joins the Workspace: click it there to open it";
   return (
     <>
       <div className="help-back add-cell-back" onClick={close}>
