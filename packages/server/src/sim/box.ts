@@ -23,7 +23,7 @@
  * Its limits: it shares the computer's kernel. Enough for people who were invited, not for strangers (Q0078).
  */
 import { execFile } from "node:child_process";
-import { closeSync, constants, copyFileSync, createReadStream, createWriteStream, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statfsSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, constants, copyFileSync, createReadStream, createWriteStream, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statfsSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { mkdtemp, open, opendir, readdir, readFile, rm, stat } from "node:fs/promises";
 import { homedir, release, totalmem } from "node:os";
 import { basename, dirname, join } from "node:path";
@@ -303,7 +303,8 @@ const SYSTEMS = /^\/(usr|bin|sbin|lib|lib32|lib64|nix\/store)\//;
  * What a process and all it started hold. In small steps, none of which holds the server's one thread up: a program
  * decides how much there is to read. `fileBytes`: how big one file may be.
  */
-async function held(pid: number, fileBytes: number): Promise<Held> {
+async function held(pid: number, fileBytes: number): Promise<Held & { words: string[] }> {
+  const words: string[] = [], trace = (...a: unknown[]) => void words.push(a.join(" ").slice(0, 700));
   let kb = 0, tasks = 0, text = 0, fds = 0, hides = false, tooMuch = false, churns = false;
   const shared = new Map<string, number>(), deleted = new Map<string, number>();
   const most = (m: Map<string, number>, k: string, v: number) => void m.set(k, Math.max(m.get(k) ?? 0, v));
@@ -331,7 +332,7 @@ async function held(pid: number, fileBytes: number): Promise<Held> {
         }
       }
       // Threads that come and go beside one that stays are how honest programs work.
-      if (gone && threads > 1 && !at) churns = true;
+      if (gone && threads > 1 && !at) { churns = true; trace("churns: none could be looked at", p, threads); }
       // Without memory it has ended, and nobody asked how: it holds nothing.
       if (!at || own.has(p)) continue;
       const parts: string[] = [], f = await open(`${at}/maps`, "r");
@@ -350,7 +351,7 @@ async function held(pid: number, fileBytes: number): Promise<Held> {
       for (const m of parts.join("").matchAll(/^([0-9a-f]+)-([0-9a-f]+) \S+ ([0-9a-f]+) (\S+) (\d+) +(\/.*) \(deleted\)$/gm)) {
         // Shared memory is in the kernel whole while one page of it is mapped, and in none of its sums for a process. The
         // filter refuses it (box-filter.ts), and what is there all the same (/dev/zero mapped shared) got round it.
-        if (/^\/(dev\/zero|memfd:|SYSV)/.test(m[6]!) && syscallFilter()) hides = true;
+        if (/^\/(dev\/zero|memfd:|SYSV)/.test(m[6]!) && syscallFilter()) { hides = true; trace("shared", m[6]); }
         // A processor without a filter: by its size as far as it shows.
         else if (/^\/(dev\/zero|memfd:|SYSV)/.test(m[6]!)) most(shared, `${m[4]} ${m[5]}`, parseInt(m[2]!, 16) - parseInt(m[1]!, 16) + parseInt(m[3]!, 16));
         // One page of a deleted file keeps all of it, and nothing here says how big it is: as big as one may be.
@@ -370,17 +371,19 @@ async function held(pid: number, fileBytes: number): Promise<Held> {
         }
       }
     } catch (e) {
+      trace("catch", p, "at", at, "threads", threads, String(e).slice(0,140), JSON.stringify(await readFile(`/proc/${p}/cmdline`, "latin1").catch((x) => String(x))).slice(0, 90), (await readFile(`/proc/${p}/status`, "utf8").catch(() => "")).match(/State.*|VmSize.*|Threads.*/g)?.join(" "));
       if (!/^(EACCES|EPERM)$/.test(codeOf(e))) {
         // It ended meanwhile; or only the thread that was looked at did, and the others go on with what they hold.
         if (at && threads > 1 && (await readdir(`/proc/${p}/task`).catch(() => [])).length > 1) churns = true;
         continue;
       }
       // So does one that is just ending refuse: then its memory is gone.
-      if (/^VmSize:/m.test(await readFile(`${at || `/proc/${p}`}/status`, "utf8").catch(() => ""))) hides = true;
+      const st0 = await readFile(`${at || `/proc/${p}`}/status`, "utf8").catch((x) => String(x));
+      if (/^VmSize:/m.test(st0)) { hides = true; trace("HIDES", p, "at", at, "error", String(e).slice(0, 120), "now", st0.match(/^(Name|State|Tgid|PPid|Uid|VmSize|Threads|CapEff|NoNewPrivs|Seccomp):.*/gm)?.join(" "), "first", await readFile(`/proc/${p}/task/${p}/status`, "utf8").then((x) => x.match(/^(State|VmSize):.*/gm)?.join(" "), String)); }
     }
   }
   const sum = (m: Map<string, number>) => [...m.values()].reduce((x, y) => x + y, 0);
-  return { kb: kb + sum(shared) / 1024, tasks, bytes: sum(deleted), hides, tooMuch, churns };
+  return { kb: kb + sum(shared) / 1024, tasks, bytes: sum(deleted), hides, tooMuch, churns, words };
 }
 
 /**
@@ -677,8 +680,10 @@ export async function startNgspice(r: NgspiceRun): Promise<NgspiceRan> {
     };
     me.look = lookNow;
     if (box.needed) running.add(me);
+    const looks: string[] = [], born = Date.now();
     const watch = async () => {
-      const { h, u, now } = await lookNow();
+      const began = Date.now(), { h, u, now } = await lookNow();
+      looks.push(`${began - born}+${Date.now() - began}ms pid ${jobs.get(job.id)?.pid} hides ${h?.hides} closed ${u.closed} churns ${h?.churns} missed ${u.missed} files ${u.files} tasks ${h?.tasks} | ${h?.words.join(" || ")}`);
       // It ended while this looked: its folder may be gone.
       if (ended) return;
       // Twice in a row: a program that is just starting can't be looked at for a moment.
@@ -690,7 +695,7 @@ export async function startNgspice(r: NgspiceRun): Promise<NgspiceRan> {
       else if (u.files > FILES_MAX) stop(`it made more than ${FILES_MAX} files`, true);
       else if (now > FILES_TOTAL * lim.fileBytes) stop(`it wrote more than ${Math.round((FILES_TOTAL * lim.fileBytes) / MB)} MB`, true);
       else if (h?.tooMuch) stop("it has more mapped or open than Qixi can look through", true);
-      else if (hiding > 1 || churning > 6 || missing > 8) stop("it hides how much it holds (a folder or a program that can't be looked into, or files and threads that change all the time)", true);
+      else if (hiding > 1 || churning > 6 || missing > 8) appendFileSync(process.env.LOOK_LOG ?? "/dev/stderr", `\nSTOPPED for hiding ${hiding} ${churning} ${missing}: ${r.argv.join(" ").slice(0, 200)}\n  ${looks.slice(-12).join("\n  ")}\n`), stop(`it hides [${hiding} ${h?.hides} ${u.closed} ${churning} ${missing}] how much it holds (a folder or a program that can't be looked into, or files and threads that change all the time)`, true);
       else if (box.needed) await makeRoom(freeAt(scratch));
       if (ended) return;
       look = setTimeout(() => void watch(), LOOK_MS);

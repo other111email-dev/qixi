@@ -8,7 +8,7 @@ permissions:
 jobs:
   look:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -22,18 +22,15 @@ jobs:
           sudo apt-get update -q && sudo apt-get install -y --no-install-recommends bubblewrap
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           uname -r; bwrap --version; mkdir -p "$RUNNER_TEMP/look"
-      - name: The start, watched closely
+      - name: The test file by itself, 12 times
         if: always()
-        run: export LOOK_TMP="$RUNNER_TEMP/look"; timeout 100 node tests/sandbox-look/start.mts || true; echo one core; timeout 100 taskset -c 1 node tests/sandbox-look/start.mts || true
-      - name: Six at once
+        run: |
+          export LOOK_LOG="$RUNNER_TEMP/look/file.log"; cd packages/server
+          for k in $(seq 12); do timeout 110 pnpm exec vitest run src/sim/box.test.ts --maxWorkers=2 2>&1 | grep -E "×|Tests " | cut -c1-200; done
+          grep -vE "^$" "$LOOK_LOG" | cut -c1-1500 | tail -400
+      - name: Beside the rest of server 3, twice
         if: always()
-        run: LOOK_TMP="$RUNNER_TEMP/look" timeout 150 node tests/sandbox-look/slow.mts 6 box-dbg.ts 3 25 || true
-      - name: Six at once on one core
-        if: always()
-        run: LOOK_TMP="$RUNNER_TEMP/look" timeout 150 taskset -c 1 node tests/sandbox-look/slow.mts 6 box-dbg.ts 3 20 || true
-      - name: Twenty at once
-        if: always()
-        run: LOOK_TMP="$RUNNER_TEMP/look" timeout 150 node tests/sandbox-look/slow.mts 20 box-dbg.ts 3 15 || true
-      - name: Short ones, forty at once
-        if: always()
-        run: LOOK_TMP="$RUNNER_TEMP/look" timeout 150 node tests/sandbox-look/slow.mts 40 box-dbg.ts 0.5 25 || true
+        run: |
+          export LOOK_LOG="$RUNNER_TEMP/look/shard.log"; cd packages/server
+          for k in 1 2; do timeout 300 pnpm exec vitest run --maxWorkers=2 --shard=3/3 2>&1 | grep -E "×|Tests " | cut -c1-200; done
+          grep -vE "^$" "$LOOK_LOG" | cut -c1-1500 | tail -400
