@@ -1,0 +1,20 @@
+Step-down supply, 12 V to about 5 V, 100 kHz, open loop (made up for this test)
+VIN IN 0 DC 12
+VG G 0 PULSE(0 5 0 20n 20n 4.2u 10u)
+S1 IN SW G 0 SWM
+.model SWM SW(VT=2.5 VH=0.5 RON=20m ROFF=10Meg)
+D1 0 SW DM
+.model DM D(IS=1e-7 N=1.05 RS=20m CJO=200p TT=5n)
+L1 SW OUT 22u IC=0
+RESR OUT CX 10m
+C1 CX 0 100u IC=0
+RL OUT 0 2.5
+.control
+set filetype=ascii
+set appendwrite
+set noaskquit
+tran 50n 5m uic
+write out.raw all
+quit
+.endc
+.end

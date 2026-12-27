@@ -18,7 +18,7 @@ const ben: Actor = { kind: "human", id: "Ben" };
 test("the bar groups the work on the left and the rest on the right; no Live: text", async ({ page }) => {
   await page.goto("/?design=fixture/rc_filter");
   await expect(page.locator(".conn-live")).toBeVisible({ timeout: 15_000 });
-  await expect(page.locator('.app[data-design="fixture/rc_filter"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.app:is([data-design="fixture/rc_filter"], [data-design="rc_filter"])')).toBeVisible({ timeout: 15_000 });
   const bar = page.locator("header.bar");
   const right = bar.locator(".bar-right");
   for (const name of ["Settings", "Chat"]) await expect(right.getByRole("button", { name, exact: true })).toBeVisible();
@@ -94,7 +94,7 @@ for (const width of [1024, 1280, 1600]) {
   test(`the bar is one row at ${width} px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 });
     await page.goto("/?design=fixture/rc_filter");
-    await expect(page.locator('.app[data-design="fixture/rc_filter"]')).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('.app:is([data-design="fixture/rc_filter"], [data-design="rc_filter"])')).toBeVisible({ timeout: 15_000 });
     const bar = page.locator("header.bar");
     const right = bar.locator(".bar-right");
     const files = bar.getByRole("button", { name: "Show files", exact: true });

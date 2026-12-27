@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Opens 牛郎 Niulang from the desktop app menu (development build): at /niulang/ on the Qixi server (Zhinü
+# Opens 牛郎 Niulang: at /niulang/ on the Qixi server (Zhinü
 # D0251), the same process and workspace as Zhinü. Starts it if it isn't running, then opens the browser.
 #   niulang-desktop.sh [start|restart|status]   as scripts/qixi-server.sh
 #   niulang-desktop.sh stop                      stops the Qixi server (Zhinü too: it is one server), and Niulang's own server of earlier versions on 5183

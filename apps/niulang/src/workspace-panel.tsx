@@ -21,29 +21,33 @@ import { openKnowledge } from "./knowledge-open.ts";
 import { useNiulang } from "./state.tsx";
 import { openInZhinu } from "./other-app.ts";
 import { CELL_VIEW_APP, type CellViewKey } from "@qixi/workbench";
-import { byRecent, opensHere, pathTo, targetOf, workspaceCells, workspaceRows } from "./workspace-rows.ts";
+import { workspaceOrder } from "@zhinu/core";
+import { ELSEWHERE, onBreadboard, onlyBreadboard, opensHere, pathTo, targetOf, workspaceCells, workspaceRows } from "./workspace-rows.ts";
 import { thisProject } from "./item-sections.ts";
 import { NiulangSettingsCtx } from "./settings.tsx";
 import { AddCell, askAddCell, WorkspaceFinder } from "./cell-find.tsx";
 import { NEW_VIEW_EVENT, openWhiteboard, VIEW_IDS } from "./windows.ts";
 import type { KbCall } from "./stores.ts";
+import { addBreadboard } from "./wired/open.ts";
 
 export function WorkspacePanel() {
   const s = useNiulang();
   const open = s.items.some((i) => i.id === s.selected) ? s.selected : undefined;
-  // The person's Workspace (batch 30 e3, Niulang 0228): their cells in prefs, recent first, as Zhinü's.
+  // The person's Workspace (batch 30 e3, Niulang 0228): their cells in prefs, recent first, one list with Zhinü (Qixi Q0084).
   const settings = useContext(NiulangSettingsCtx);
-  const kept = settings?.prefs.workspace?.niulang;
-  const mine = byRecent(kept ?? [], settings?.prefs.recent?.niulang);
-  const setMine = (next: string[]) => settings?.setPrefs({ workspace: { niulang: next } }); // Niulang's list only (review fix 6)
+  const kept = settings?.prefs.workspace?.cells;
+  const mine = workspaceOrder(kept ?? [], settings?.prefs.recent);
+  const setMine = (next: string[]) => settings?.setPrefs({ workspace: { cells: next } });
   useSeedWorkspace(open, kept, setMine);
   // Add a view… (Q0029): a drawing of a part that has a 3D view and none yet (drawings are of parts so far).
   // Add a view…: a Drawing of a part with a 3D view; a Whiteboard on any cell without one (Qixi Q0031: made only on purpose).
   const addable = (i: (typeof s.items)[number]): CellViewKey[] => [
     ...(i.cellKind === "mechanical" && i.views?.includes("3d") && !i.views.includes("drawing") ? (["drawing"] as const) : []),
+    // Its schematic built on a breadboard (Niulang 0257); a cell with an Uno program has it already.
+    ...(i.views?.includes("schematic") && !onBreadboard(i) && !i.views.includes("assembly") ? (["assembly"] as const) : []),
     ...(!i.views?.includes("whiteboard") ? (["whiteboard"] as const) : []),
   ];
-  const rows = workspaceRows({ items: s.items, open, mine, onRemove: (id) => setMine((kept ?? []).filter((x) => x !== id)), fresh: s.fresh, sheetMetal: s.sheetMetal, addable, onAddView: (cell, view) => (view === "drawing" ? openDrawing(cell, true) : view === "whiteboard" ? openWhiteboardView(cell, true) : undefined) });
+  const rows = workspaceRows({ items: s.items, open, mine, onRemove: (id) => setMine((kept ?? []).filter((x) => x !== id)), fresh: s.fresh, sheetMetal: s.sheetMetal, addable, onAddView: (cell, view) => (view === "drawing" ? openDrawing(cell, true) : view === "whiteboard" ? openWhiteboardView(cell, true) : view === "assembly" ? newBreadboard(cell) : undefined) });
   // Cells that just arrived outside the Workspace (an agent's new part elsewhere): listed until opened or dismissed.
   const listed = new Set(workspaceCells(s.items, open, mine).map((i) => i.id));
   const arrived = s.arrived.filter((id) => id !== open && !listed.has(id)).map((id) => s.items.find((i) => i.id === id)).filter((i) => !!i);
@@ -60,10 +64,18 @@ export function WorkspacePanel() {
   }, [tab, s.arrived.join("|"), open]);
 
   // Into the 3D window in front (two 3D windows, batch 26 N3).
-  const openCell = (id: string) => {
-    s.open(id);
+  const openCell = (id: string, view?: "breadboard") => {
+    s.open(id, view);
     showPanel(VIEW_IDS[s.slot.index] ?? "view");
   };
+  /** Add a view… › Assembly (Niulang 0257): the schematic laid out on a breadboard and kept, then shown (beside the parts placed by hand, if there are). */
+  const newBreadboard = (cell: string) => void s.run("Laying the parts out…", async () => {
+    const it = s.items.find((i) => i.id === cell);
+    if (!it) return;
+    await addBreadboard((m, p) => s.client.call(m as never, p as never) as Promise<unknown>, s.me, it);
+    await s.loadItems();
+    openCell(cell, it.views?.includes("assembly") ? undefined : "breadboard");
+  });
   /** A cell's drawing (Niulang D0174): its first, or (Add a view…) a new one; the cell opens in 3D beside it. */
   const openDrawing = (item: string, make: boolean) => void s.run(make ? "Making the drawing…" : "Opening the drawing…", async () => {
     const list = await s.client.call("niulang.drawing.list", { item });
@@ -93,14 +105,20 @@ export function WorkspacePanel() {
     if (CELL_VIEW_APP[view] === "zhinu") return void (it && openInZhinu((m, p) => s.client.call(m as never, p as never) as Promise<unknown>, it, s.setError));
     if (view === "drawing") return openDrawing(cell, false);
     if (view === "whiteboard") return openWhiteboardView(cell, false);
-    return openCell(cell);
+    return openCell(cell, view === "assembly" && onlyBreadboard(it) ? "breadboard" : undefined);
+  };
+  /** A cell's row: here when Niulang has something to show of it, else its schematic in Zhinü (Qixi Q0084). */
+  const openCellRow = (id: string) => {
+    const it = s.items.find((i) => i.id === id);
+    return it && !opensHere(it) ? openView(id, "schematic") : openCell(id);
   };
   const onOpen = (path: string[]) => {
     const k = path.at(-1) ?? "";
     if (k.startsWith("new:")) return openCell(k.slice(4));
+    if (k.startsWith(ELSEWHERE)) return void window.open(`${location.origin}/?design=${encodeURIComponent(k.slice(ELSEWHERE.length))}`, "qixi-zhinu");
     const t = targetOf(path);
     if (!t) return;
-    if (t.kind === "cell") return openCell(t.id);
+    if (t.kind === "cell") return openCellRow(t.id);
     if (t.kind === "view") return openView(t.cell, t.view);
     if (t.kind === "knowledge") {
       const it = s.items.find((i) => i.id === t.cell);
@@ -118,11 +136,14 @@ export function WorkspacePanel() {
     if (t?.kind !== "cell") return [];
     const cell = s.items.find((i) => i.id === t.id);
     if (!cell) return [];
+    if (!opensHere(cell)) return [{ label: "Open in Zhinü", run: () => openView(cell.id, "schematic") }];
     const isAsm = cell.cellKind === "assembly";
     return [
       { label: "Open in 3D", run: () => openCell(cell.id) },
       // A second 3D window on this cell, beside the first (batch 26 N3).
       { label: "Open in a new 3D window", run: () => window.dispatchEvent(new CustomEvent(NEW_VIEW_EVENT, { detail: cell.id })) },
+      // An assembly made by hand whose schematic isn't in it yet (Add a view… offers only views the cell lacks).
+      ...(cell.views?.includes("assembly") && cell.views.includes("schematic") && !onBreadboard(cell) ? [{ label: "Build its schematic on a breadboard", run: () => newBreadboard(cell.id) }] : []),
       { label: "New assembly…", run: () => askAssemblyForm({ kind: "new", parts: isAsm ? [] : [cell.id] }) },
       ...(isAsm ? [{ label: "Add a part…", run: () => askAssemblyForm({ kind: "add", into: cell.id }) }] : []),
       // Add to assembly (Niulang D0086): one entry per assembly in the workspace, straight to the session's assembly.add.
@@ -152,7 +173,7 @@ export function WorkspacePanel() {
 }
 
 /**
- * A first Workspace for someone who never kept one in Niulang (batch 30 e3, Niulang 0228): once a cell is open, the
+ * A first Workspace for someone who has none (batch 30 e3, Niulang 0228): once a cell is open, the
  * cells of its project that Niulang opens (what 0218's Workspace showed), saved as theirs. Never every cell; nothing
  * open, nothing kept: the Workspace is empty, with Add a cell….
  */
@@ -161,11 +182,11 @@ function useSeedWorkspace(open: string | undefined, kept: string[] | undefined, 
   const [known, setKnown] = useState<boolean>();
   useEffect(() => {
     let live = true;
-    s.client.call("prefs.get", {}).then((p) => live && setKnown(p.workspace?.niulang !== undefined), () => undefined);
+    s.client.call("prefs.get", {}).then((p) => live && setKnown(!!p.workspace?.cells?.length), () => undefined);
     return () => void (live = false);
   }, [s.client]);
   useEffect(() => {
-    if (known !== false || kept !== undefined || !open) return;
+    if (known !== false || kept?.length || !open) return;
     const seed = thisProject(s.items, open).filter(opensHere).map((i) => i.id);
     setKnown(true);
     setMine(seed.length ? seed : [open]);

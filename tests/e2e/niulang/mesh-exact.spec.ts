@@ -85,3 +85,24 @@ test("a bar of 16 flat sides: said before it is kept; the row fits a narrow, dar
   expect(((await c.call("niulang.item.get", { item: p.item })) as { bodies: unknown[] }).bodies.length).toBe(1);
   c.close();
 });
+
+test("a round end that runs smoothly into its shaft isn't recognised: its share is said and it is coloured before it is kept, and named on the body after (batch 45 E, Niulang 0256)", async ({ page }) => {
+  test.setTimeout(240_000);
+  const c = await ben();
+  const rim = Array.from({ length: 7 }, (_, i): [number, number] => [8.5 + 1.5 * Math.cos((i * Math.PI) / 12), 18.5 + 1.5 * Math.sin((i * Math.PI) / 12)]);
+  const p = await open(page, c, "Rounded", turnedShape([[10, 0], ...rim], 48), { position: [45, -45, 50], target: [0, 0, 10], up: [0, 0, 1], fov: 35 }, [7.07, -7.07, 8]);
+  const row = page.getByTestId("exact-form");
+  await expect(row.getByTestId("exact-words")).toContainText(/2 flat, 1 round faces\. \d+ % of the surface isn't exact: it stays as \d+ flat triangles, marked on the part\. At most/, { timeout: 60_000 });
+  await expect(page.locator("[data-before='1']").first()).toBeAttached();
+  await shot(page, "kept-before");
+  await row.getByRole("button", { name: /^Keep/ }).click();
+  await expect(row).toHaveCount(0, { timeout: 60_000 });
+  await page.getByRole("button", { name: "Show the features" }).click();
+  await page.locator(".nl-feat", { hasText: "Made exact from" }).click();
+  await expect(page.getByTestId("exact-kept")).toContainText(/% of the surface, kept as \d+ flat triangles/, { timeout: 30_000 });
+  await expect(page.getByText(/Kept as triangles split into/)).toHaveCount(0); // named as many faces from the start: nothing split it
+  await expect.poll(() => hook(page, "litFaces", "picked") as Promise<number>).toBeGreaterThan(10);
+  await shot(page, "kept-after");
+  expect(((await c.call("niulang.item.get", { item: p.item })) as { bodies: unknown[] }).bodies.length).toBe(2);
+  c.close();
+});

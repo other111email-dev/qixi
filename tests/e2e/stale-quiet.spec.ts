@@ -27,7 +27,7 @@ test("a part's out-of-date fact: no bubble, one line; Retire and Open in knowled
   try {
     await page.goto("/?design=fixture/rc_filter");
     await expect(page.locator(".conn-live")).toBeVisible();
-    await expect(page.locator('.app[data-design="fixture/rc_filter"]')).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('.app:is([data-design="fixture/rc_filter"], [data-design="rc_filter"])')).toBeVisible({ timeout: 15_000 });
     await expect(page.locator("canvas.viewer").first()).toHaveAttribute("data-view", /scale/);
 
     // Ben changes R1's value: the fact is out of date. Nothing on R1 itself, one line on the sheet.

@@ -7,6 +7,7 @@
  * Written 2026-11-22 in daytime mode and not run yet (rule 10 of docs/batch-3.md): it runs with the
  * merged branch's full e2e pass.
  */
+import { byCell } from "./cell-id.ts";
 import { readFileSync, statSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { expect, test } from "@playwright/test";
@@ -37,7 +38,7 @@ test("JLC files from the Board view; the JLC parts list from Keys", async ({ pag
 
   await page.goto(`/?design=${encodeURIComponent(DESIGN)}`);
   await expect(page.locator(".conn-live")).toBeVisible({ timeout: 60_000 });
-  await expect(page.locator(`.app[data-design="${DESIGN}"]`)).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator(`.app${byCell("data-design", DESIGN)}`)).toBeVisible({ timeout: 30_000 });
   await openBoardViewer(page);
   const board = page.locator(".board-panel");
   await expect(board).toBeVisible();

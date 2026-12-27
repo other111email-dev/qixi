@@ -106,7 +106,7 @@ A few records about the project's own working setup are left out, so the numberi
 
 ### Qixi (the whole suite)
 
-Cited in code as Q0001. 58 records.
+Cited in code as Q0001. 93 records.
 
 - **Q0001** Qixi decision records: decisions about the whole suite go in docs/decisions/ with Q ids — accepted
 - **Q0002** 3D views orbit without a stop (one shared rotator in @qixi/workbench); a find pill's marker shows in every view at a size you can see — proposed
@@ -166,10 +166,45 @@ Cited in code as Q0001. 58 records.
 - **Q0057** The shared parts library is its own public CC0 repository, a Qixi library folder named shared; people add parts by pull request, which a checker without secrets tests and the maintainer approves; one rules file serves the repository and Qixi — proposed
 - **Q0058** Who may connect: people sign in with a one-time link; the server says who they are; owner, editor and viewer are checked for every method; programs use a token; off by default in a source checkout — proposed
 - **Q0059** Qixi on a server: a mode that refuses to start unless it is safe to put behind a proxy, one public name, limits per person, and a setup script that can go back — proposed
+- **Q0060** The website: plain files made by one Node script, nothing loaded from outside, and what can change is read when it is built — proposed
+- **Q0061** The connection file: views/3d/connect.json says where wires and legs go on a 3D shape, and which of its bodies turns, slides or lights — proposed
+- **Q0062** Examples come whole into the knowledge base; test designs only from a source checkout — proposed
+- **Q0063** A project goes to another Qixi as one file, looked at before it is taken in — proposed
+- **Q0064** A server on Arm: ngspice 47 and Niulang's native engine built on GitHub's Arm machines, named by hash in one list that the server script reads — proposed
+- **Q0065** Backups leave the server: an owner downloads them in Settings, whole or designs only; Qixi may read them and can only ask root for a new one; another machine fetches, the server never sends — proposed
+- **Q0066** A servo of a schematic turns a joint of an assembly inside the live run: one thread, one clock, and the current goes back into the circuit — proposed
+- **Q0067** What you would buy, make or count on its own is a cell; the breadboard is listed under Assembly — proposed
+- **Q0068** What was typed stays until the answer is in, and every window says when the connection is gone — proposed
+- **Q0069** Zhinü's layout window shows the breadboard for looking and probing; arranging it stays in Niulang — proposed
+- **Q0071** What a sensor senses has a source of its own: every kind of source becomes one value over time before a run starts — proposed
+- **Q0072** Assembly is the view; a breadboard is part of it and no view of its own — proposed
+- **Q0073** The 3D view of an assembly is one package both apps draw with; Zhinü shows the whole assembly and changes nothing in it — proposed
+- **Q0074** Where people sign in, new things start as a person's own: first page, examples, a new cell's project; nothing is hidden or locked — proposed
+- **Q0075** The circuit warms its own sensor: the simulation gives a small thermal network, and the live run steps it — proposed
+- **Q0076** A cell drawn from a KiCad file counts as having its schematic — proposed
+- **Q0077** An example has a number, and an older copy says so once — proposed
+- **Q0078** A knowledge base is the unit of trust, and a server can hold many — proposed
+- **Q0079** A chat works at its person's level: nobody sees another's chats, and no chat but the owner's reaches the server's own programs — proposed
+- **Q0080** The server's AIs are single models the owner sets up, opens to people one by one and limits; everyone may bring their own key or none — proposed
+- **Q0081** A person's own Claude Code, or another MCP program, joins over HTTPS with a key they make, at their level and never above Edit — proposed
+- **Q0082** One Server page in Settings for the owners: what needs a look, people and their AI, work, the machine — proposed
+- **Q0083** A server's install brings what the installed Qixi has: KiCad's libraries with every version, Niulang on from the start — proposed
+- **Q0084** A cell has one id, its README's, and a person one Workspace list, in both apps — proposed
+- **Q0086** Each window wears its own colours: Zhinü's purple, Niulang's orange, and one shared purple, blue and pink — proposed
+- **Q0087** Claude Code's mode is in the panel that opens from the model's name; under the message box only when it lets more through than usual — proposed
+- **Q0088** A stroke that starts on Niulang's 3D window is in 3D, whichever Draw is on, whether or not it touches the part; Shift+D asks for flat; flat ink gets Put it in 3D; a circle that isn't wholly on a face stays one flat loop round what it was drawn round (amends Q0030 point 6, Q0035, Niulang 0220) — proposed
+- **Q0089** Niulang's 3D window opens in Zhinü's window frame, from the same components, on the open cell — proposed
+- **Q0090** One top bar with 3D in it, a cell's 3D opens in the same page, and both companions are there and meet at a real handoff — proposed
+- **Q0091** A chat message carries a small set of tools, and the model loads the rest when it needs them — proposed
+- **Q0092** An example that is there is the one everybody opens; no copy of one's own — proposed
+- **Q0093** A page finds out by itself that its connection is dead; the pointer over somebody's ink says whose it is — proposed
+- **Q0095** Every simulation on Linux runs in a sandbox, and a server without one simulates nothing — proposed
+- **Q0097** A source checkout has one Qixi in the applications menu, and every page is called Qixi with one icon — proposed
+- **Q0098** An installed Qixi and a server start with Layout and Lab on, beside Niulang — proposed
 
 ### Zhinü (schematic editor)
 
-Cited in code as D0001 (or Zhinü D0001). 464 records.
+Cited in code as D0001 (or Zhinü D0001). 482 records.
 
 - **D0001** Record design decisions in the repo — accepted
 - **D0002** Build our own schematic editor; use KiCad for PCB layout — accepted
@@ -635,10 +670,28 @@ Cited in code as D0001 (or Zhinü D0001). 464 records.
 - **D0523** KiCad's symbol and footprint libraries ship with Qixi, unchanged and pinned; a KiCad on the computer comes first — proposed
 - **D0524** Two people on one cell each have their own selection, see each other, and the later move wins — proposed
 - **D0525** Setup's Install page settles where the designs go, so an AI app's first request works before Qixi was ever opened — proposed
+- **D0526** An Arduino's compiled sketch runs in a simulation with its circuit: avr8js beside ngspice, joined by ngspice's own d_process — proposed
+- **D0527** A part's model can be a Verilog file: the person's own Icarus runs it inside ngspice, after a person's yes to its exact content — proposed
+- **D0528** An Arduino program is written, built and run with its circuit in Qixi: the computer's own Arduino tools, avr8js, and a small circuit solver — proposed
+- **D0529** Text files and programs open in CodeMirror 6, read-only; a cell's programs have one Code window — proposed
+- **D0530** The live run in the Plot: quick strips on one timeline, and a stretch of it again in full SPICE — proposed
+- **D0531** The Plot after a run: ticked signals open by themselves, digital-looking ones are solid lines, right-drag pans and a drag zooms — proposed
+- **D0532** A servo follows the pulses really on its pin; each person has their own live run in a cell — proposed
+- **D0533** The browser sounds a buzzer's pitch, and says that only the pitch is simulated — proposed
+- **D0534** Text is changed where it is read, never over a change nobody saw — proposed
+- **D0535** The resistance, inductance and capacitance of the layout's copper, in a net's card on the schematic — proposed
+- **D0536** No fab files with a pour's old copper, or without its copper — proposed
+- **D0537** A net's capacitance is worked out in pieces, with far copper by its share — proposed
+- **D0538** A Raspberry Pi Pico runs with its circuit: one interface for every chip, and no Raspberry Pi boot ROM — proposed
+- **D0539** Sensors in the live run are small machines on their pins, each from its data sheet — proposed
+- **D0540** Arduino libraries from the person's folders, guided first projects, and Make it real — proposed
+- **D0541** A cell's layout is placed in the layout above as one block, a copy that whatever reads copper takes apart — proposed
+- **D0542** Displays in the live run are simulated at their pins, and what they show is in the run's state — proposed
+- **D0543** Cells' layouts to any depth and on the other side of the board, taken apart from the inside out — proposed
 
 ### Niulang (mechanical CAD)
 
-Cited in code as Niulang 0001 or Niulang D0001; listed here as N0001. 215 records.
+Cited in code as Niulang 0001 or Niulang D0001; listed here as N0001. 233 records.
 
 - **N0001** Build Niulang the same way as Zhinü, with the same documentation and rules — proposed
 - **N0002** Niulang is a separate project and a client of Zhinü's knowledge base engine — proposed
@@ -855,3 +908,21 @@ Cited in code as Niulang 0001 or Niulang D0001; listed here as N0001. 215 record
 - **N0247** A closed mesh can be cut into and added to with the tools there are; the exact engine makes each tool's shape, Manifold joins or cuts the triangles, and the result is a mesh — proposed
 - **N0248** A mesh of flat, round, cone and ball faces is made into an exact body beside it, checked both ways against the mesh, or refused — proposed
 - **N0249** A mesh body takes the overlap, whole-body moves, plane cuts, mending and fewer triangles, through the tools and calls exact bodies have; mending shows what it found first, and distances are the person's — proposed
+- **N0250** Can it be made? The part keeps how it is made; checks run on the finished shape, by the maker's own published limits; a limit nobody published is blank and its check says so — proposed
+- **N0251** Strength simulation of one exact part, with Gmsh and CalculiX run as separate programs; every answer says how sure it is — proposed
+- **N0252** Snap fits. A clip on one body and its catch in the other are one tool and one card; the catch is worked out from the clip at every build; the strain is a beam estimate against a cited limit or none — proposed
+- **N0253** A mesh body is built in a thread of its own, and long mesh work takes turns between people — proposed
+- **N0254** Frames. Bars of one profile along sketches' lines, each its own solid; the cut list is worked out from the same layout and joins the parts list and its CSV — proposed
+- **N0255** The wired-up view. A schematic laid out on a breadboard by rule, in Niulang's own viewer, following the session's one live run — proposed
+- **N0256** Areas of a mesh that aren't recognised stay flat triangles in the exact body, counted and shown, up to half of the surface — proposed
+- **N0257** The breadboard is a view of its cell, shown in the normal 3D window; a simulation is a layer on that view — proposed
+- **N0258** Motion of an assembly by itself, with MuJoCo run on the server; joints are read from the mates and checked, nothing is guessed — proposed
+- **N0259** Boards that stand in the breadboard; what isn't sure is left out and said, and a wrong arrangement is never kept — proposed
+- **N0260** A walkthrough of an assembly plays in its 3D view: steps with words, parts and an angle, only shown, never written to the assembly; the whole of it stays in view — proposed
+- **N0261** Natural frequencies and steady heat of a part, on the strength simulation's mesh; nothing filled in for a person — proposed
+- **N0262** A joint inside a placed part moves in the bigger assembly; what stands still in the part stands still in it only, and its own limits come along — proposed
+- **N0263** The breadboard stands in its cell's assembly as one piece, the servo is one and the same part, and holes and pins can be picked — proposed
+- **N0264** A sensor on the breadboard is worked in its card: what it senses, and where that comes from — proposed
+- **N0265** A display on the breadboard shows its real contents on its glass — proposed
+- **N0266** A walkthrough builds the assembly up: parts lie beside it until their step, then go in; an order that can't be built is named, and an agent's is refused — proposed
+- **N0267** How a part warms up: CalculiX over time with 1 W from each source, and a small network fitted to it — proposed

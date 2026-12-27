@@ -3,6 +3,7 @@
  * colour, stroke by stroke (with Skip), can be hidden and cleared in one go without touching the
  * person's ink, and a sketch on a scratch page opens that page.
  */
+import { byCell, cellIdRe } from "./cell-id.ts";
 import { expect, type Page, test } from "@playwright/test";
 import { type Actor, agentStrokes, connectSession, findSymbols, inkAnchor, type InkSpace, type Overlay, type Project, type SessionClient, symbolBox } from "@zhinu/core";
 
@@ -16,9 +17,9 @@ async function open(page: Page, design: string) {
   await page.goto(`/?design=${encodeURIComponent(design)}`);
   await expect(page.locator(".conn-live")).toBeVisible();
   const watcher = await connectSession(RPC, ben, WebSocket as never);
-  await expect.poll(async () => (await watcher.call("state.get", {}))?.designId, { timeout: 15_000 }).toBe(design);
+  await expect.poll(async () => (await watcher.call("state.get", {}))?.designId, { timeout: 15_000 }).toMatch(cellIdRe(design));
   watcher.close();
-  await expect(page.locator(`.app[data-design="${design}"]`)).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator(`.app${byCell("data-design", design)}`)).toBeVisible({ timeout: 15_000 });
   await expect(page.locator("canvas.viewer").first()).toHaveAttribute("data-view", /scale/);
 }
 
@@ -104,6 +105,7 @@ test("an agent's sketch on a whiteboard opens it; the person can make and name w
   await expect(page.getByRole("button", { name: "Power options: rename" })).toBeVisible();
   const painted = () => page.evaluate(() => {
     const c = document.querySelector<HTMLCanvasElement>("canvas.scratch-canvas")!;
+    if (!c.width || !c.height) return 0; // there, but not laid out yet
     const d = c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data;
     let n = 0;
     for (let i = 3; i < d.length; i += 4) if (d[i]! > 200) n++;

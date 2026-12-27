@@ -2,6 +2,8 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { watchErrors } from "@qixi/workbench";
 import { App } from "./App.tsx";
+import "@qixi/ui/palettes/shared.css";
+import "@qixi/ui/palettes/niulang.css";
 import "@qixi/ui/palettes/zhinu.css";
 import "@qixi/ui/style.css";
 

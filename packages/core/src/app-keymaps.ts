@@ -147,10 +147,9 @@ export const DRAW_ACTIONS = {
   drawColor4: { label: "Drawing: colour 4 (black)", keys: ["4"] },
   drawDelete: { label: "Drawing: delete the selected drawing", keys: ["delete", "backspace"] },
   drawShowChat: { label: "Drawing: Show the chat", keys: ["enter"] },
-  // Qixi Q0035 (batch 36 AA): D is always the global Draw (flat everywhere, also over Niulang's 3D window), whatever
-  // window has the focus; while drawing, Shift+D switches between flat and on the part's faces (the 3D window's own
-  // Ink). Shift+D outside Draw is still Niulang's Draft (picked faces); nothing to draft while drawing.
-  drawFaces: { label: "Drawing: over Niulang's 3D window, on the part's faces / flat (switch)", keys: ["shift+d"] },
+  // Qixi Q0088: a stroke started on Niulang's 3D window is in 3D, whichever Draw is on; while drawing, Shift+D makes the
+  // next ones flat, and back (Q0035's key; the id is older than the words, people's own keys name it). Shift+D outside Draw is still Niulang's Draft (picked faces); nothing to draft while drawing.
+  drawFaces: { label: "Drawing: on Niulang's 3D window, in 3D / flat (switch)", keys: ["shift+d"] },
 } as const satisfies ActionTable;
 export type DrawAction = keyof typeof DRAW_ACTIONS;
 

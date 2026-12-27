@@ -6,6 +6,7 @@
  *    a phone on the Wi-Fi (ZHINU_LAN=1, D0145) needs a signed-in device's cookie;
  *  - sign-in on: everyone needs one, this computer's browser too; a program of the same account (the MCP bridge) shows
  *    the token in `server.json` (0600) instead;
+ *  - a program of a person's own shows a key they made for it, and gets /mcp and /rpc with it, never more than an editor;
  *  - a request a reverse proxy passed on is never "this computer" (local.ts);
  *  - someone who isn't signed in gets the sign-in page and nothing else: no page bundle, no dev source, no API;
  *  - in server mode (Q0059) only under the public name in the server's settings, over https; any other Host gets 421.
@@ -21,13 +22,14 @@ import type { AccessLevel } from "@zhinu/core";
 import { fromLoopback, isLocal, localHost, localOrigin, proxied, sameOrigin } from "./local.ts";
 import { pagePolicy, signInPage } from "./page.ts";
 import { sharedKbPath } from "./methods.ts";
+import { chatFilesOf } from "../chat-privacy.ts";
 import { hostName, type ServerMode } from "./server-mode.ts";
-import { AccessStore, DEVICE_DAYS } from "./store.ts";
+import { AccessStore, DEVICE_DAYS, type Named } from "./store.ts";
 
 /** Who a request or connection is from. */
 export interface Access {
-  via: "open" | "device" | "program";
-  /** The signed-in device (via "device"). */
+  via: "open" | "device" | "program" | "key";
+  /** The signed-in device (via "device"), or the program with a key of a person's own (via "key"). */
   device?: string;
 }
 
@@ -42,11 +44,11 @@ export interface Standing {
 const passed = new WeakMap<IncomingMessage, { access: Access; gate: Gate }>();
 
 /** Who this request is from, for a handler behind a gate. Without a gate: only this computer, under its own name. */
-export function requestAccess(req: IncomingMessage): { access: Access; standing: Standing } | undefined {
+export function requestAccess(req: IncomingMessage): { access: Access; standing: Standing; signIn: boolean; /** Whose what is kept under a name is (store.ts). */ named(person: string): Named } | undefined {
   const p = passed.get(req);
-  if (!p) return isLocal(req) && localHost(req.headers.host) ? { access: { via: "open" }, standing: { level: "owner" } } : undefined;
+  if (!p) return isLocal(req) && localHost(req.headers.host) ? { access: { via: "open" }, standing: { level: "owner" }, signIn: false, named: (name: string) => ({ name }) } : undefined;
   const standing = p.gate.standing(p.access);
-  return standing && { access: p.access, standing };
+  return standing && { access: p.access, standing, signIn: p.gate.signIn, named: (person: string) => p.gate.store.named(person) };
 }
 
 const BODY_MAX = 4096;
@@ -66,6 +68,8 @@ export class Gate {
   lan: { port: number; fingerprint: string; addresses: () => string[] } | undefined;
   /** A device may have ended or changed level: look at the open connections (the session sets this). */
   onChange: () => void = () => undefined;
+  /** Answers `/mcp` for a program with a key (`@zhinu/mcp/http`, handed in through HostOptions.mcp). */
+  programs: ((req: IncomingMessage, res: ServerResponse, access: Access) => void) | undefined;
   private readonly sweep: NodeJS.Timeout;
 
   constructor(o: { signIn?: boolean; store?: AccessStore; server?: ServerMode | undefined } = {}) {
@@ -73,6 +77,7 @@ export class Gate {
     this.server = o.server;
     this.signIn = !!o.signIn || !!o.server;
     this.store = o.store ?? new AccessStore();
+    this.store.signInOff = !this.signIn;
     this.store.onChange = () => this.onChange();
     this.sweep = setInterval(() => this.onChange(), SWEEP_MS);
     this.sweep.unref();
@@ -114,10 +119,11 @@ export class Gate {
 
   /** What an access may do now; undefined: nothing any more (a device removed or ended, or its file broken). */
   standing(a: Access): Standing | undefined {
-    if (a.via !== "device") return { level: "owner" };
+    if (a.via !== "device" && a.via !== "key") return { level: "owner" };
     try {
       const d = this.store.byDevice(a.device!);
-      return d && { level: d.level, person: d.person };
+      // A program somewhere else never has the owner's rights, whoever made its key: no terminal, folder or setting.
+      return d && { level: a.via === "key" && d.level === "owner" ? "editor" : d.level, person: d.person };
     } catch (e) {
       this.warn(e);
       return undefined;
@@ -143,13 +149,25 @@ export class Gate {
     if (!this.signIn && isLocal(req)) return localHost(req.headers.host) ? { via: "open" } : undefined;
     // A program here: never a page (a browser sends Origin on a WebSocket) and never through a proxy.
     const bearer = /^Bearer ([\w-]{43})$/.exec(req.headers.authorization ?? "")?.[1];
+    if (bearer && this.signIn && !req.headers.origin && this.named(req) && (this.https(req) || isLocal(req))) {
+      try {
+        const d = this.store.byToken(bearer);
+        if (d?.program) {
+          this.store.seen(d.device);
+          return { via: "key", device: d.device };
+        }
+      } catch (e) {
+        this.warn(e);
+        return undefined;
+      }
+    }
     if (bearer && this.signIn) return fromLoopback(req) && !proxied(req) && !req.headers.origin && (!this.server || localHost(req.headers.host)) && timingSafeEqual(Buffer.from(bearer), Buffer.from(this.programToken)) ? { via: "program" } : undefined;
     if (!this.reachable(req) || !this.named(req)) return undefined;
     const token = this.cookie(req);
     if (!token) return undefined;
     try {
       const d = this.store.byToken(token);
-      if (!d) return undefined;
+      if (!d || d.program) return undefined;
       this.store.seen(d.device);
       return { via: "device", device: d.device };
     } catch (e) {
@@ -188,6 +206,7 @@ export class Gate {
     const a = this.accessOf(req);
     if (!a || pathOf(req) === undefined) return false;
     if (a.via === "open") return localOrigin(req.headers.origin);
+    if (a.via === "key") return pathOf(req) === "/rpc" && !req.headers.origin;
     return a.via === "program" || this.ownPage(req);
   }
 
@@ -214,7 +233,18 @@ export class Gate {
       else this.page(res, 200, this.signIn || encrypted(req) || isLocal(req));
       return true;
     }
-    if (this.accessOf(req)) return false;
+    const access = this.accessOf(req);
+    // Programs of people's own (Q0081): the one address they have, and nothing else with their key.
+    if (path === "/mcp" && this.programs) {
+      if (access?.via === "key") this.programs(req, res, access);
+      else this.text(res, 401, "Refused: this address is for a program with a key. Make one in Qixi, in the chat's AI list under Claude Code\n");
+      return true;
+    }
+    if (access?.via === "key") {
+      this.text(res, 403, "Refused: a program's key opens only /mcp\n");
+      return true;
+    }
+    if (access) return false;
     if (rebound) {
       if (path.startsWith("/api/")) this.json(res, 403, { refused: true });
       else this.text(res, 403, "Refused: Qixi answers only under localhost / 127.0.0.1 on this computer\n");
@@ -293,6 +323,15 @@ function pathOf(req: IncomingMessage): string | undefined {
 export function mayReadKbFile(workspace: string, req: IncomingMessage, pathname: string): boolean {
   const who = requestAccess(req);
   if (!who) return false;
+  if (who.signIn) {
+    const theirs = chatFilesOf(workspace, who.named(who.standing.person ?? ""));
+    try {
+      const at = decodeURIComponent(pathname.slice("/kb-file/".length));
+      if (theirs(at) || theirs(relative(realpathSync(workspace), realpathSync(join(workspace, at))).split(sep).join("/"))) return false;
+    } catch {
+      return false; // not a path, or not there
+    }
+  }
   if (who.standing.level === "owner") return true;
   try {
     // A mesh is made beside its STEP (`<step>.mesh`): the STEP's own path decides.

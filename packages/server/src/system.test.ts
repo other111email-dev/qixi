@@ -84,7 +84,7 @@ it("looks one layer up from a board, traces across boards, and caches loaded des
   const rig = await s.call("cell.create", { name: "rig" });
   const items = await s.call("system.items", {});
   const ctrl = items.find((i) => i.name === "ctrlboard")!, drv = items.find((i) => i.name === "drvboard")!;
-  expect(ctrl.id).toMatch(/^my\//); // the id design.open takes, so a block can open its board
+  expect(ctrl.id).toBe("ctrlboard"); // the id design.open takes, so a block can open its board
   const a = await s.call("system.placeBlock", { item: ctrl.item, contacts: true });
   const b = await s.call("system.placeBlock", { item: drv.item, contacts: true });
   const state = (await s.call("state.get", {}))!.project as Project;

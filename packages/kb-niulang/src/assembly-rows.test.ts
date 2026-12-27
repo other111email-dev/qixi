@@ -8,6 +8,9 @@ import { makeHandlers } from "./handlers.ts";
 
 let kb = "";
 beforeAll(async () => {
+  // No meshes: they are made in the background after an answer, and one could still be writing when the folder is removed
+  // at the end (batch 46 item 1, seen on GitHub). Nothing here looks at them.
+  process.env.NIULANG_MESHES = "0";
   kb = mkdtempSync(join(tmpdir(), "niulang-rows-"));
   await buildFixture(kb, { kicadCli: false });
 }, 60_000);

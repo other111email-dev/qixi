@@ -13,12 +13,37 @@ import remarkMath from "remark-math";
 
 /** Models often write \( … \) and \[ … \]; remark-math only knows $ … $ and $$ … $$. */
 function normaliseMath(text: string): string {
-  return text.replace(/\\\[([\s\S]+?)\\\]/g, (_m, x: string) => `\n$$\n${x.trim()}\n$$\n`).replace(/\\\(([\s\S]+?)\\\)/g, (_m, x: string) => `$${x.trim()}$`);
+  return between(between(text, "\\[", "\\]", (x) => `\n$$\n${x}\n$$\n`), "\\(", "\\)", (x) => `$${x}$`);
+}
+/** What stands between each `open` and the next `close`, rewritten. Looks at the text once, however many are never closed. */
+function between(text: string, open: string, close: string, as: (inner: string) => string): string {
+  let out = "", at = 0;
+  for (;;) {
+    const from = text.indexOf(open, at), to = from < 0 ? -1 : text.indexOf(close, from + 3);
+    if (to < 0) return out + text.slice(at);
+    out += text.slice(at, from) + as(text.slice(from + 2, to).trim());
+    at = to + 2;
+  }
 }
 
 const remarkPlugins: Options["remarkPlugins"] = [remarkGfm, [remarkMath, { singleDollarTextMath: true }]];
 const rehypePlugins: Options["rehypePlugins"] = [[rehypeKatex, { throwOnError: false, strict: "ignore" }]];
-const components: Components = { a: ({ children, href }) => <a href={href} target="_blank" rel="noopener noreferrer">{children}</a> };
+/** The knowledge base's own picture an answer shows, as this server's `/kb-file/` address; it checks who may see it. */
+function ownPicture(src: string): string | undefined {
+  try {
+    const u = new URL(src, location.origin);
+    return src && u.origin === location.origin && u.pathname.startsWith("/kb-file/") && /\.(png|jpe?g|gif|webp|svg)$/i.test(u.pathname) ? u.pathname : undefined;
+  } catch {
+    return undefined;
+  }
+}
+/** Never loaded by itself: fetching it would tell another site that this is being read, and whatever its address says (a chat's text, put there by what the AI read). */
+function NotLoaded({ src, alt }: { src?: unknown; alt?: string | undefined }) {
+  const s = typeof src === "string" ? src : "", own = ownPicture(s);
+  if (own) return <img className="md-img" src={own} alt={alt ?? ""} />;
+  return <span className="md-img-off" title={s}>[image{alt ? `: ${alt}` : ""}{isOutsideLink(s) ? " (on another site, not loaded)" : ""}]</span>;
+}
+const components: Components = { img: ({ src, alt }) => <NotLoaded src={src} alt={alt} />, a: ({ children, href }) => <a href={href} target="_blank" rel="noopener noreferrer">{children}</a> };
 
 /** The rendering; `Markdown` (memoised, Markdown.tsx) is what callers use. */
 export default function MarkdownRender({ text, className, links }: { text: string; className?: string; links?: MarkdownLinks }) {
@@ -45,7 +70,7 @@ export default function MarkdownRender({ text, className, links }: { text: strin
       img: ({ src, alt }) => {
         const s = typeof src === "string" ? src : "";
         if (s && !isOutsideLink(s) && Image) return <Image src={s} {...(alt ? { alt } : {})} />;
-        return <span className="md-img-off" title={s}>[image{alt ? `: ${alt}` : ""}{isOutsideLink(s) ? " (on another site, not loaded)" : ""}]</span>;
+        return <NotLoaded src={src} alt={alt} />;
       },
     };
   }, [links]);

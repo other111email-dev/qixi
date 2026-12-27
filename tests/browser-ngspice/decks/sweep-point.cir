@@ -1,0 +1,13 @@
+RC low-pass, one point of the sweep
+VIN IN 0 SIN(0 1 1k)
+R1 IN OUT @R@
+C1 OUT 0 100n
+.control
+set filetype=ascii
+set appendwrite
+set noaskquit
+tran 2u 10m
+write out.raw all
+quit
+.endc
+.end

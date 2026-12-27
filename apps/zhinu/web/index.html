@@ -1,13 +1,13 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-palette="zhinu">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="light dark" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
-    <title>Zhinü</title>
+    <title>Qixi</title>
   </head>
-  <body>
+  <body data-palette="shared">
     <!-- Ask who is here while the code loads (batch 41 p2): the session's hello then goes out one round trip sooner (early-whoami.ts). -->
     <script>window.__qixiWho = fetch("/api/whoami").then(function (r) { return r.ok ? r.json() : undefined; }).catch(function () { return undefined; });</script>
     <div id="root"></div>

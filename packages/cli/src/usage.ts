@@ -126,7 +126,8 @@ export const featuresUsage = `  zhinu features list [<kb>]                     t
 
 export const peopleUsage = `  zhinu people                                   who may connect to this computer's Qixi: people, their devices, unused links (Q0058)
   zhinu people invite <name> [--as owner|editor|viewer] [--url https://…]   a one-time sign-in link, good for a day (default: editor)
-  zhinu people remove <device-id> | cancel <link-id> | set <name> owner|editor|viewer`;
+  zhinu people remove <device-id> | cancel <link-id> | set <name> owner|editor|viewer | remove-person <name> [--yes: also the only owner]
+  zhinu people take-over <name>                  every chat under this name opens for the person who has it now, whoever wrote it`;
 
 export const cellUsage = [
   "  zhinu cell list  <kb>                            every cell by id and folder (Q0007: ids unique across the knowledge base)",

@@ -112,7 +112,7 @@ function LayoutEditorBody(p: LayoutEditorProps & { store: EditorStore }) {
   fixedRef.current = !!p.fixed;
   const [tick, setTick] = useState(0);
   const redraw = useCallback(() => setTick((t) => t + 1), []);
-  const [, setToolsVersion] = useState(0);
+  const [toolsVersion, setToolsVersion] = useState(0);
   useEffect(() => onLayoutToolsChanged(() => setToolsVersion((v) => v + 1)), []);
   const view = useRef<ViewHandle | null>(null);
   const setView = useCallback((h: ViewHandle | null) => {
@@ -422,6 +422,7 @@ function LayoutEditorBody(p: LayoutEditorProps & { store: EditorStore }) {
         }
         g.restore();
       }
+      root.current?.setAttribute("data-rev", String(st.rev)); // the revision drawn: what a click on the board meets
       root.current?.setAttribute("data-follow-tracks", String(preview ? (liveTracks.value?.length ?? 0) : 0));
       root.current?.setAttribute("data-follow-clash", String(preview ? (liveTracks.value?.filter((t) => t.clash).length ?? 0) : 0));
       // Selection.
@@ -464,7 +465,7 @@ function LayoutEditorBody(p: LayoutEditorProps & { store: EditorStore }) {
       if (st.tool !== "select") layoutTool("select")?.draw?.(g, v, c);
     });
   // Re-added (so redrawn) when the tool's redraw() bumps the tick.
-  }, [layout, s.selected, s.shapes, s.vias, s.zone, s.preview, s.proposals, s.focus, s.tool, s.compare, s.measures, s.measureSel, s.ratsnest, drawPieces, after, changes, hotKeys, viewer, dark, p.background, tick]);
+  }, [layout, s.selected, s.shapes, s.vias, s.zone, s.preview, s.proposals, s.focus, s.tool, s.compare, s.measures, s.measureSel, s.ratsnest, drawPieces, after, changes, hotKeys, viewer, dark, p.background, tick, toolsVersion]);
 
   const tool = layoutTool(s.tool) ?? layoutTool("select");
   const pointer: PointerTool | undefined = useMemo(() => {

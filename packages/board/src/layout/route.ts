@@ -38,6 +38,7 @@
 import { collectDrcItems, copperPieces, type DrcItem } from "./drc.ts";
 import type { Layout, LayoutVia, NmPoint } from "./model.ts";
 import { topCell } from "./model.ts";
+import { expandBlocks } from "./blocks.ts";
 import { applyPlaceOps, type PlaceOp } from "./placement.ts";
 import { planeFanout, planeNets, planeOnlyLayers } from "./planes.ts";
 import { acuteAt, padAnchors, postures } from "./joins.ts";
@@ -239,7 +240,8 @@ export interface RouteItem {
 }
 
 /** The layout's routing items: DRC's flattened copper + holes + edges, keep-out zones, connectivity pieces. */
-export function routeItems(db: Layout): RouteItem[] {
+export function routeItems(dbIn: Layout): RouteItem[] {
+  const db = expandBlocks(dbIn); // its keep-outs too (D0541)
   const drc = collectDrcItems(db);
   const { pieceOf } = copperPieces(db, drc);
   const out: RouteItem[] = [];

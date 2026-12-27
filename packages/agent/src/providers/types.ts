@@ -21,10 +21,19 @@ export interface ChatImage {
   data: string;
 }
 
+/** One thing about the surroundings of a chat that may change between messages. */
+export interface ContextPart {
+  /** What it is about, in words: "the unit on the bench". */
+  about: string;
+  text: string;
+}
+
 export interface TurnContext {
   system: string;
   /** The part of `system` that changes between messages (e.g. the unit on the bench, D0070), for providers with a fixed prompt. */
   context?: string;
+  /** `context` and `addons` in parts, so that a provider can send again only what changed (Qixi Q0091). */
+  parts?: { context: ContextPart[]; addons: ContextPart[] };
   /**
    * The add-on prompt sections in `system` (D0225), for providers with a fixed prompt of their own (Claude Code):
    * they must pass these on too, or an add-on's instructions never reach the model (batch 11 item 7, D0258).
@@ -67,3 +76,6 @@ export interface ChatModel {
   /** Continue the conversation with this id on the next message. */
   resume?(id: string): void;
 }
+
+/** Refused before it was sent, as too long to keep (the server's AIs): the message leaves the conversation again, or refused ones would fill the memory. */
+export const takenBack = (e: unknown): boolean => (e as { unsent?: unknown } | undefined)?.unsent === true;

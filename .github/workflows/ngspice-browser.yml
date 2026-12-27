@@ -1,0 +1,53 @@
+# ngspice 47 compiled for the browser (Q0096): a measurement, nothing that goes into Qixi. Built from the same checked
+# source as ngspice.yml, inside Emscripten's own image (6.0.13 of 2026-10-19) named by its digest, and tried in Node.
+# Starts when a branch named ngspice-browser/<anything> is pushed, or by hand. Publishes nothing; one artifact for 14 days.
+name: ngspice for the browser
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["ngspice-browser/**"]
+
+permissions:
+  contents: read
+
+env:
+  NGSPICE_SHA256: 894e649651f1838a14095e5a5439e7d3aa63e87ede14d283173fda4fcdef675f
+  NGSPICE_URL: https://downloads.sourceforge.net/project/ngspice/ng-spice-rework/47/ngspice-47.tar.gz
+  EMSDK: emscripten/emsdk@sha256:badbe38bedc8f4ff88a5a24672a2d59606015ba9a3bbe69801ad2fbdf75ab500
+
+jobs:
+  build:
+    name: longjmp ${{ matrix.longjmp }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        longjmp: [wasm, emscripten]
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: Source
+        run: |
+          curl -fsSL --retry 3 -o ngspice.tar.gz "$NGSPICE_URL"
+          echo "$NGSPICE_SHA256  ngspice.tar.gz" | sha256sum -c -
+          mkdir work && tar -xzf ngspice.tar.gz -C work --strip-components=1
+      - name: Build
+        run: docker run --rm --network none -e LONGJMP=${{ matrix.longjmp }} -v "$PWD:/w" -w /w "$EMSDK" tests/browser-ngspice/build.sh work built
+      - name: Size
+        run: |
+          sudo chown -R "$USER" built
+          cd built && cat built-with.txt && ls -l && for f in ngspice.wasm ngspice.mjs; do echo "$f: gzip $(gzip -9c "$f" | wc -c), brotli $(brotli -c "$f" 2>/dev/null | wc -c)"; done
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: ngspice-browser-${{ matrix.longjmp }}
+          path: built
+          retention-days: 14
+          if-no-files-found: error
+      - name: Try it in Node
+        run: docker run --rm --network none -v "$PWD:/w" -w /w "$EMSDK" node tests/browser-ngspice/try-in-node.mjs built
+      - name: Logs
+        if: failure()
+        run: tail -n 60 work/web/*.log | cut -c1-400 || true
