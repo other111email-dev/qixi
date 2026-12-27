@@ -32,10 +32,6 @@ export interface AddCellFormProps {
   busy?: boolean;
   /** A problem to show above the buttons (the server refused). */
   error?: string | undefined;
-  /** The problem is a cell that is there already: a button that opens it (Qixi Q0101). */
-  openThere?(): void;
-  /** It is made, and there is something to read before the form closes: `open` is "Open that one", `go` goes on (Qixi Q0101). */
-  made?: { text: string; open?: (() => void) | undefined; go(): void } | undefined;
   onSubmit(): void;
   onCancel(): void;
 }
@@ -47,11 +43,8 @@ export function AddCellForm(p: AddCellFormProps) {
     const el = ref.current?.querySelector<HTMLElement>(".add-cell-fields input, .add-cell-fields select, .add-cell-fields textarea");
     el?.focus();
   }, [p.way]);
-  const { made } = p;
-  useEffect(() => { if (made) ref.current?.querySelector<HTMLElement>("button.primary")?.focus(); }, [made]);
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (made) return made.go();
     if (p.canSubmit === false || p.busy) return;
     p.onSubmit();
   };
@@ -65,35 +58,23 @@ export function AddCellForm(p: AddCellFormProps) {
         if (e.key === "Escape") {
           e.preventDefault();
           e.stopPropagation();
-          if (made) made.go();
-          else p.onCancel();
+          p.onCancel();
         }
       }}
     >
       <h4 className="add-cell-title">{p.title ?? "Add a cell"}</h4>
-      {made ? (
-        <>
-          <div role="status">{made.text}</div>
-          <div className="add-cell-actions">
-            <span className="add-cell-note" />
-            {made.open && <button type="button" className="mini" onClick={made.open}>Open that one</button>}
-            <button type="submit" className="primary">Go on</button>
-          </div>
-        </>
-      ) : <>
       <div className="add-cell-ways" role="radiogroup" aria-label="How">
         {p.ways.map((w) => (
           <button key={w.id} type="button" role="radio" aria-checked={p.way === w.id} className={`chip${p.way === w.id ? " on" : ""}`} onClick={() => p.onWay(w.id)}>{w.label}</button>
         ))}
       </div>
       <div className="add-cell-fields">{p.children}</div>
-      {p.error && <div className="add-cell-error" role="alert">{p.error}{p.openThere && <> <button type="button" className="mini" onClick={p.openThere}>Open that one</button></>}</div>}
+      {p.error && <div className="add-cell-error" role="alert">{p.error}</div>}
       <div className="add-cell-actions">
         {p.note && <span className="muted add-cell-note">{p.note}</span>}
         <button type="button" className="mini" onClick={p.onCancel}>Cancel</button>
         <button type="submit" className="primary" disabled={p.canSubmit === false || !!p.busy}>{p.busy ? "Working…" : p.submitLabel}</button>
       </div>
-      </>}
     </form>
   );
 }

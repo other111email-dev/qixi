@@ -37,8 +37,8 @@ const net = (name: string, ...pins: string[]) => `(\n${name}\n${pins.join("\n")}
 it("records assemblies and boards, swaps a board between assemblies, logs rework with provenance", async () => {
   const s = await connectSession(url, ben, WebSocket as never);
   const bot = await connectSession(url, agent, WebSocket as never);
-  await s.call("cell.importNetlist", { another: true, name: "mainboard", text: part("J1", "Conn") + part("U1", "MCU") + net("VBAT", "J1-1", "U1-1") });
-  await s.call("cell.importNetlist", { another: true, name: "motorboard", text: part("J5", "Conn") + part("U9", "DRV") + net("VIN", "J5-1", "U9-1") });
+  await s.call("cell.importNetlist", { name: "mainboard", text: part("J1", "Conn") + part("U1", "MCU") + net("VBAT", "J1-1", "U1-1") });
+  await s.call("cell.importNetlist", { name: "motorboard", text: part("J5", "Conn") + part("U9", "DRV") + net("VIN", "J5-1", "U9-1") });
   await s.call("cell.create", { name: "robot" });
   await s.call("system.placeBlock", { item: "projects/mainboard/mainboard/views/schematic" });
   await s.call("system.placeBlock", { item: "projects/motorboard/motorboard/views/schematic" });
@@ -92,7 +92,7 @@ it("records assemblies and boards, swaps a board between assemblies, logs rework
 it("as-built: marks placed on the design, nets with the bodge, the same rework on another unit, scans and the traveler (D0119)", async () => {
   const s = await connectSession(url, ben, WebSocket as never);
   const bot = await connectSession(url, agent, WebSocket as never);
-  await s.call("cell.importNetlist", { another: true, name: "sensorboard", text: part("U3", "MCU") + part("R12", "10k") + part("R5", "10k") + net("SENSE", "U3-7", "R5-2") + net("PULL", "R12-1", "R5-1") + net("GND", "R12-2", "U3-1") });
+  await s.call("cell.importNetlist", { name: "sensorboard", text: part("U3", "MCU") + part("R12", "10k") + part("R5", "10k") + net("SENSE", "U3-7", "R5-2") + net("PULL", "R12-1", "R5-1") + net("GND", "R12-2", "U3-1") });
   const item = "projects/sensorboard/sensorboard/views/schematic";
   await s.call("units.create", { type: "board", serial: "SB-0001", item });
   await s.call("units.create", { type: "board", serial: "SB-0002", item });
@@ -167,7 +167,7 @@ it("as-built: marks placed on the design, nets with the bodge, the same rework o
 
 it("units asked for at the same moment from one window each get a serial of their own", async () => {
   const s = await connectSession(url, ben, WebSocket as never);
-  await s.call("cell.importNetlist", { another: true, name: "samemoment", text: part("J1", "Conn") + net("V", "J1-1") });
+  await s.call("cell.importNetlist", { name: "samemoment", text: part("J1", "Conn") + net("V", "J1-1") });
   const item = "projects/samemoment/samemoment/views/schematic";
   const made = await Promise.all(Array.from({ length: 6 }, (_, i) => s.call("units.create", { type: "board", prefix: "SM-", item, title: `board ${i}` })));
   expect(made.map((m) => m.serial)).toEqual(["SM-0001", "SM-0002", "SM-0003", "SM-0004", "SM-0005", "SM-0006"]);

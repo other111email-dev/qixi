@@ -1,5 +1,5 @@
 /**
- * What runs in bubblewrap on a server (an editor's Python, a simulation with Verilog) sees the system and what it needs:
+ * What runs in bubblewrap on a server (an editor's Python, a simulation) sees the system and what it needs:
  * not Qixi's settings, the backups or its home folder, by whatever name they can be reached (Qixi Q0065).
  */
 import { spawnSync } from "node:child_process";
@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { containedCommand, detectContainment } from "../python/native.ts";
-import { verilogRunBox } from "../sim/verilog.ts";
+import { boxCommand } from "../sim/box.ts";
 
 const was = { HOME: process.env.HOME, ZHINU_CONFIG_DIR: process.env.ZHINU_CONFIG_DIR, QIXI_BACKUPS: process.env.QIXI_BACKUPS };
 // Not under /tmp, which is empty in there anyway; removed at the end.
@@ -19,8 +19,9 @@ afterAll(() => {
 });
 
 const boxes = (reads: string[], argv: string[]) => {
-  const run = realpathSync(mkdtempSync(join(tmpdir(), "zhinu-run-"))), v = verilogRunBox(run, reads)(argv[0]!, argv.slice(1)), p = containedCommand(argv, reads, "bubblewrap");
-  return [["Verilog", v.command, v.args], ["Python", p.cmd, p.args]] as const;
+  const run = realpathSync(mkdtempSync(join(tmpdir(), "zhinu-run-"))), p = containedCommand(argv, reads, "bubblewrap");
+  for (const d of ["run", "tmp"]) mkdirSync(join(run, d));
+  return [["simulation", ...boxCommand(argv, reads, run)], ["Python", p.cmd, p.args]] as const;
 };
 
 describe.skipIf(detectContainment() !== "bubblewrap")("a contained program", () => {

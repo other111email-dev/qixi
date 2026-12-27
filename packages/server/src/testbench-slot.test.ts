@@ -77,7 +77,7 @@ const BENCH = "libraries/testbenches/resistor-divider";
 
 /** The bench: R1 (the slot) over R2 = 1k from VIN (R3, 1000 MΩ, only gives VIN and GND a second pin each); a test that drives VIN with 1 V; its output V(VOUT). Moved into testbenches/. */
 async function makeBench(c: SessionClient) {
-  await c.call("cell.importNetlist", { another: true, name: "rdiv", text: part("R1", "1k") + part("R2", "1k") + part("R3", "1000Meg") + net("VIN", "R1-1", "R3-1") + net("VOUT", "R1-2", "R2-1") + net("GND", "R2-2", "R3-2") });
+  await c.call("cell.importNetlist", { name: "rdiv", text: part("R1", "1k") + part("R2", "1k") + part("R3", "1000Meg") + net("VIN", "R1-1", "R3-1") + net("VOUT", "R1-2", "R2-1") + net("GND", "R2-2", "R3-2") });
   const r1 = (await c.call("sim.netlist", {})).elements.find((e) => e.ref === "R1")!;
   const vin = r1.pins.find((p) => p.pin === "1")!.node, vout = r1.pins.find((p) => p.pin === "2")!.node;
   await c.call("dispatch", { commands: { type: "sim.file.write", args: { name: "tran", text: `Divider\n.include ../schematic/derived/circuit.cir\nVS ${vin} 0 1\n.tran 1u 10u\n.end\n` } } });
@@ -98,7 +98,7 @@ describe("a bench's slot (Q0045)", () => {
     expect(meta).toMatchObject({ tests: [RA, RB], slot: "R1", fits: { pins: 2 } });
     await c.call("cell.open", { id: "my/resistor-divider" });
     // Not a fit: a project cell with three named nets; the bench itself.
-    await c.call("cell.importNetlist", { another: true, name: "three", text: part("R1", "1k") + part("R2", "1k") + part("R3", "1k") + net("A", "R1-1", "R3-1") + net("B", "R1-2", "R2-1") + net("C", "R2-2", "R3-2") });
+    await c.call("cell.importNetlist", { name: "three", text: part("R1", "1k") + part("R2", "1k") + part("R3", "1k") + net("A", "R1-1", "R3-1") + net("B", "R1-2", "R2-1") + net("C", "R2-2", "R3-2") });
     await c.call("cell.open", { id: "my/resistor-divider" });
     await expect(c.call("sim.setup.run", { fill: "three", wait: true })).rejects.toThrow(/doesn't fit .*3 pins, the bench's slot 2/);
     await expect(c.call("sim.setup.run", { fill: "resistor-divider", wait: true })).rejects.toThrow(/testbench, not a part/);
@@ -122,7 +122,7 @@ describe("a bench's slot (Q0045)", () => {
 
   it("the same library bench with a project cell in its slot: saved in the project, the library untouched", async () => {
     const c = await connect(ben);
-    await c.call("cell.importNetlist", { another: true, name: "rproj", text: part("R1", "3k") + part("R2", "1000Meg") + net("A", "R1-1", "R2-1") + net("B", "R1-2", "R2-2") });
+    await c.call("cell.importNetlist", { name: "rproj", text: part("R1", "3k") + part("R2", "1000Meg") + net("A", "R1-1", "R2-1") + net("B", "R1-2", "R2-2") });
     await c.call("cell.open", { id: "my/resistor-divider" });
     const before = md5s(join(WS, "libraries"));
     if (!ngspice.available) {
@@ -154,7 +154,7 @@ describe("a bench's slot (Q0045)", () => {
 
   it("fixT review: a project cell reached through a symbolic link fills no slot (nothing written where the link points)", async () => {
     const c = await connect(ben);
-    if (!existsSync(join(WS, "projects/rproj/rproj"))) await c.call("cell.importNetlist", { another: true, name: "rproj", text: part("R1", "3k") + part("R2", "1000Meg") + net("A", "R1-1", "R2-1") + net("B", "R1-2", "R2-2") });
+    if (!existsSync(join(WS, "projects/rproj/rproj"))) await c.call("cell.importNetlist", { name: "rproj", text: part("R1", "3k") + part("R2", "1000Meg") + net("A", "R1-1", "R2-1") + net("B", "R1-2", "R2-2") });
     const outside = mkdtempSync(join(tmpdir(), "zhinu-slot-outside-"));
     cpSync(join(WS, "projects/rproj/rproj"), join(outside, "linked"), { recursive: true });
     rmSync(join(outside, "linked/views/simulation/benches"), { recursive: true, force: true }); // the previous test's runs

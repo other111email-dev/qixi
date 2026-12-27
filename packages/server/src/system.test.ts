@@ -32,8 +32,8 @@ const net = (name: string, ...pins: string[]) => `(\n${name}\n${pins.join("\n")}
 
 it("places two boards as blocks, wires them, and finds what's on the other end", async () => {
   const s = await connectSession(url, ben, WebSocket as never);
-  await s.call("cell.importNetlist", { another: true, name: "mainboard", text: part("J1", "Conn") + part("U1", "MCU") + net("VBAT", "J1-1", "U1-1") + net("GND", "J1-2", "U1-2") });
-  await s.call("cell.importNetlist", { another: true, name: "motorboard", text: part("J5", "Conn") + part("U9", "DRV") + net("VIN", "J5-1", "U9-1") + net("GND", "J5-2", "U9-2") });
+  await s.call("cell.importNetlist", { name: "mainboard", text: part("J1", "Conn") + part("U1", "MCU") + net("VBAT", "J1-1", "U1-1") + net("GND", "J1-2", "U1-2") });
+  await s.call("cell.importNetlist", { name: "motorboard", text: part("J5", "Conn") + part("U9", "DRV") + net("VIN", "J5-1", "U9-1") + net("GND", "J5-2", "U9-2") });
   await s.call("cell.create", { name: "robot" });
   const items = await s.call("system.items", {});
   const main = items.find((i) => i.name === "mainboard")!, motor = items.find((i) => i.name === "motorboard")!;
@@ -79,8 +79,8 @@ it("places two boards as blocks, wires them, and finds what's on the other end",
 
 it("looks one layer up from a board, traces across boards, and caches loaded designs (D0120)", async () => {
   const s = await connectSession(url, ben, WebSocket as never);
-  await s.call("cell.importNetlist", { another: true, name: "ctrlboard", text: part("J1", "Conn") + part("U1", "MCU") + net("VBAT", "J1-1", "U1-1") + net("GND", "J1-2", "U1-2") });
-  await s.call("cell.importNetlist", { another: true, name: "drvboard", text: part("J5", "Conn") + part("U9", "DRV") + net("VIN", "J5-1", "U9-1") + net("GND", "J5-2", "U9-2") });
+  await s.call("cell.importNetlist", { name: "ctrlboard", text: part("J1", "Conn") + part("U1", "MCU") + net("VBAT", "J1-1", "U1-1") + net("GND", "J1-2", "U1-2") });
+  await s.call("cell.importNetlist", { name: "drvboard", text: part("J5", "Conn") + part("U9", "DRV") + net("VIN", "J5-1", "U9-1") + net("GND", "J5-2", "U9-2") });
   const rig = await s.call("cell.create", { name: "rig" });
   const items = await s.call("system.items", {});
   const ctrl = items.find((i) => i.name === "ctrlboard")!, drv = items.find((i) => i.name === "drvboard")!;
@@ -144,8 +144,8 @@ it("looks one layer up from a board, traces across boards, and caches loaded des
 
 it("a board inside a sub-assembly has one system: the outermost (D0120)", async () => {
   const s = await connectSession(url, ben, WebSocket as never);
-  await s.call("cell.importNetlist", { another: true, name: "nestboard", text: part("J1", "Conn") + part("U1", "MCU") + net("VBAT", "J1-1", "U1-1") });
-  await s.call("cell.importNetlist", { another: true, name: "nestinner", text: part("J9", "Conn") + net("NC", "J9-1") });
+  await s.call("cell.importNetlist", { name: "nestboard", text: part("J1", "Conn") + part("U1", "MCU") + net("VBAT", "J1-1", "U1-1") });
+  await s.call("cell.importNetlist", { name: "nestinner", text: part("J9", "Conn") + net("NC", "J9-1") });
   const inner = (await s.call("system.items", {})).find((i) => i.name === "nestinner")!;
   const board = (await s.call("system.items", {})).find((i) => i.name === "nestboard")!;
   await s.call("cell.open", { id: inner.id! });
@@ -163,10 +163,10 @@ it("a board inside a sub-assembly has one system: the outermost (D0120)", async 
 
 it("interconnect table: a pin mapped through a cable, name grades, cable fields and row checks (D0126)", async () => {
   const s = await connectSession(url, ben, WebSocket as never);
-  await s.call("cell.importNetlist", { another: true, name: "icmain", text: part("J1", "Conn") + part("U1", "MCU") + net("VBAT", "J1-1", "U1-1") + net("CAN_TX", "J1-2", "U1-2") });
-  await s.call("cell.importNetlist", { another: true, name: "icmotor", text: part("J5", "Conn") + part("U9", "DRV") + net("VBAT", "J5-6", "U9-1") + net("C3_net5", "J5-2", "U9-2") });
+  await s.call("cell.importNetlist", { name: "icmain", text: part("J1", "Conn") + part("U1", "MCU") + net("VBAT", "J1-1", "U1-1") + net("CAN_TX", "J1-2", "U1-2") });
+  await s.call("cell.importNetlist", { name: "icmotor", text: part("J5", "Conn") + part("U9", "DRV") + net("VBAT", "J5-6", "U9-1") + net("C3_net5", "J5-2", "U9-2") });
   // A cable is a design with two connectors wired together: pin 1 of one end is pin 6 of the other.
-  await s.call("cell.importNetlist", { another: true, name: "iccable", text: part("J1", "Conn") + part("J2", "Conn") + net("W1", "J1-1", "J2-6") + net("W2", "J1-2", "J2-2") });
+  await s.call("cell.importNetlist", { name: "iccable", text: part("J1", "Conn") + part("J2", "Conn") + net("W1", "J1-1", "J2-6") + net("W2", "J1-2", "J2-2") });
   await s.call("cell.create", { name: "icrig" });
   const items = await s.call("system.items", {});
   const at = (n: string) => items.find((i) => i.name === n)!.item;
@@ -234,12 +234,12 @@ it("interconnect table: only what's drawn makes a link; nets joined inside a boa
   const s = await connectSession(url, ben, WebSocket as never);
   // A DB25 on each board: pins 18–25 are GND, joined inside each board, and GND also reaches a second connector (A1 JP1, A2 J2).
   const db25 = (conn: string, extra: string) => part(conn, "DB25") + extra + part("U1", "MCU") + Array.from({ length: 17 }, (_, i) => net(`SIG${i + 1}`, `${conn}-${i + 1}`, `U1-${i + 1}`)).join("") + net("GND", ...Array.from({ length: 8 }, (_, i) => `${conn}-${i + 18}`), "U1-99");
-  await s.call("cell.importNetlist", { another: true, name: "gdA", text: db25("P1", part("JP1", "Header")).replace(/U1-99/, "U1-99\nJP1-1\nJP1-3\nJP1-5") });
-  await s.call("cell.importNetlist", { another: true, name: "gdB", text: db25("J1", part("J2", "Header")).replace(/U1-99/, "U1-99\nJ2-1\nJ2-2") });
+  await s.call("cell.importNetlist", { name: "gdA", text: db25("P1", part("JP1", "Header")).replace(/U1-99/, "U1-99\nJP1-1\nJP1-3\nJP1-5") });
+  await s.call("cell.importNetlist", { name: "gdB", text: db25("J1", part("J2", "Header")).replace(/U1-99/, "U1-99\nJ2-1\nJ2-2") });
   // A cable whose drain wire is tied to two pins at one end (J1.2 and J1.3) and one at the other (J2.2).
-  await s.call("cell.importNetlist", { another: true, name: "gdcable", text: part("J1", "Conn") + part("J2", "Conn") + net("W1", "J1-1", "J2-1") + net("DRAIN", "J1-2", "J1-3", "J2-2") });
-  await s.call("cell.importNetlist", { another: true, name: "gdC", text: part("J3", "Conn") + part("U1", "MCU") + net("SIG", "J3-1", "U1-1") + net("GND", "J3-2", "J3-3", "U1-2") });
-  await s.call("cell.importNetlist", { another: true, name: "gdD", text: part("J4", "Conn") + part("U1", "MCU") + net("SIG", "J4-1", "U1-1") + net("GND", "J4-2", "U1-2") });
+  await s.call("cell.importNetlist", { name: "gdcable", text: part("J1", "Conn") + part("J2", "Conn") + net("W1", "J1-1", "J2-1") + net("DRAIN", "J1-2", "J1-3", "J2-2") });
+  await s.call("cell.importNetlist", { name: "gdC", text: part("J3", "Conn") + part("U1", "MCU") + net("SIG", "J3-1", "U1-1") + net("GND", "J3-2", "J3-3", "U1-2") });
+  await s.call("cell.importNetlist", { name: "gdD", text: part("J4", "Conn") + part("U1", "MCU") + net("SIG", "J4-1", "U1-1") + net("GND", "J4-2", "U1-2") });
   await s.call("cell.create", { name: "gdrig" });
   const items = await s.call("system.items", {});
   const at = (n: string) => items.find((i) => i.name === n)!.item;
@@ -286,9 +286,9 @@ it("interconnect table: only what's drawn makes a link; nets joined inside a boa
 it("agents: block pins with dots work in connect, links on contact blocks are one bus per connector pair, cable part numbers reach the knowledge base (D0126)", async () => {
   const { runTool } = await import("@zhinu/agent");
   const s = await connectSession(url, ben, WebSocket as never);
-  await s.call("cell.importNetlist", { another: true, name: "lkmain", text: part("J1", "Conn") + part("J2", "Conn") + part("U1", "MCU") + net("VBAT", "J1-1", "U1-1") + net("CAN", "J1-2", "U1-2") + net("SPI", "J2-1", "U1-3") });
-  await s.call("cell.importNetlist", { another: true, name: "lkmotor", text: part("J5", "Conn") + part("U9", "DRV") + net("VIN", "J5-1", "U9-1") + net("CAN", "J5-2", "U9-2") });
-  await s.call("cell.importNetlist", { another: true, name: "lkcable", text: part("J1", "Conn") + part("J2", "Conn") + part("J3", "Conn") + net("W1", "J1-1", "J2-1", "J3-1") + net("W2", "J1-2", "J2-2") });
+  await s.call("cell.importNetlist", { name: "lkmain", text: part("J1", "Conn") + part("J2", "Conn") + part("U1", "MCU") + net("VBAT", "J1-1", "U1-1") + net("CAN", "J1-2", "U1-2") + net("SPI", "J2-1", "U1-3") });
+  await s.call("cell.importNetlist", { name: "lkmotor", text: part("J5", "Conn") + part("U9", "DRV") + net("VIN", "J5-1", "U9-1") + net("CAN", "J5-2", "U9-2") });
+  await s.call("cell.importNetlist", { name: "lkcable", text: part("J1", "Conn") + part("J2", "Conn") + part("J3", "Conn") + net("W1", "J1-1", "J2-1", "J3-1") + net("W2", "J1-2", "J2-2") });
   await s.call("cell.create", { name: "lkrig" });
   const items = await s.call("system.items", {});
   const at = (n: string) => items.find((i) => i.name === n)!.item;

@@ -51,7 +51,7 @@ describe("a mesh cut into and added to", () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  const bring = async (name: string, bytes: Buffer, unit: "mm" | "inch" = "mm") => s.call("niulang.step.import", { file: `${name}.stl`, another: true, data: bytes.toString("base64"), unit });
+  const bring = async (name: string, bytes: Buffer, unit: "mm" | "inch" = "mm") => s.call("niulang.step.import", { file: `${name}.stl`, data: bytes.toString("base64"), unit });
   /** The flat face at a height (its middle), named. */
   const nameFace = async (body: string, name: string, at: V) => {
     const { faces } = await s.call("niulang.body.faces", { body });
