@@ -314,6 +314,7 @@ export class Viewer {
     this.renderer.setPixelRatio(Math.min(this.win.devicePixelRatio, 2));
     this.renderer.domElement.className = "viewer";
     this.cube = new ViewCube(this.win, this.el);
+    this.cube.shrinks = true;
     el.appendChild(this.renderer.domElement);
     this.camera.up.set(0, 0, 1);
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
@@ -434,7 +435,7 @@ export class Viewer {
 
   private fitSize() {
     const w = this.el.clientWidth || 1, h = this.el.clientHeight || 1;
-    this.el.dataset["cube"] = ViewCube.side(h) === ViewCube.SIZE ? "" : "small"; // its arrows stand round it (niulang.css)
+    this.el.dataset["cube"] = this.cube.side(h) === ViewCube.SIZE ? "" : "small"; // its arrows stand round it (niulang.css)
     this.renderer.setSize(w, h, false);
     for (const g of [this.edgeLines, this.dims, this.ink3d]) g.traverse((o) => { const m = (o as THREE.Mesh).material as LineMaterial | undefined; if (m && "resolution" in m) m.resolution.set(w, h); });
     const held = this.holdsAll();

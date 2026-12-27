@@ -8,7 +8,7 @@ import { createServer } from "node:net";
 import { arch, homedir, release, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { allEnded, boxCommand, boxState, FREE, LIMITS, mayNotRead, NO_BOX, scratchFolders, startNgspice } from "./box.ts";
+import { allEnded, boxCommand, boxState, FREE, LIMITS, mayNotRead, NO_BOX, scratchFolders, startNgspice, threadOrder } from "./box.ts";
 import { REFUSED, syscallFilter } from "./box-filter.ts";
 import { BWRAP } from "../fence.ts";
 import { containedCommand } from "../python/native.ts";
@@ -353,10 +353,22 @@ for nr in (${arch() === "arm64" ? "199, 211, 269" : "53, 46, 307"}): print(c.sys
     expect(ended).toEqual(Array(4).fill("the one that hides"));
   }, 60_000);
 
+  it("the thread that stays is looked at first, also when the numbers get a digit longer or start again", () => {
+    // As Node lists them: as text. The first thread is 3459 (seen on GitHub, 2026-12-27: an honest run was stopped).
+    expect(threadOrder(3459, ["10630", "10631", "3459"])).toEqual(["3459", "10630", "10631"]);
+    // The first one has ended: the oldest.
+    expect(threadOrder(3459, ["10630", "10631", "9001"])).toEqual(["9001", "10630", "10631"]);
+    // The numbers have started again: the one that was there at the last look.
+    expect(threadOrder(3459, ["60012", "700", "701"], ["60012", "650"])).toEqual(["60012", "700", "701"]);
+  });
+
   it("threads that come and go beside one that stays, and a file written anew, are honest; where no thread stays, it hides", async () => {
     const four = `import threading\ne = time.time() + 3\nwhile time.time() < e:\n    t = [threading.Thread(target=time.sleep, args=(0.002,)) for _ in range(4)]\n    [x.start() for x in t]; [x.join() for x in t]\nprint("ok")`;
     const honest = await Promise.all(Array.from({ length: 6 }, () => py(four)));
     expect(honest.map((r) => r.failed)).toEqual(["", "", "", "", "", ""]);
+    // So they are when the first thread of all has ended and another one stays.
+    const other = `import threading, ctypes\ndef work():\n    e = time.time() + 3\n    while time.time() < e:\n        t = [threading.Thread(target=time.sleep, args=(0.002,)) for _ in range(4)]\n        [x.start() for x in t]; [x.join() for x in t]\n    os._exit(0)\nthreading.Thread(target=work).start()\nctypes.CDLL(None).syscall(${arch() === "arm64" ? 93 : 60}, 0)`;
+    expect((await py(other)).failed).toBe("");
     // So is a result written anew by its name, again and again.
     expect((await py(`e = time.time() + 3\nwhile time.time() < e:\n    open("t", "w").write("x" * 1000); os.replace("t", "r")`)).failed).toBe("");
     // Each thread starts the next one and ends; the first one of all has ended too.

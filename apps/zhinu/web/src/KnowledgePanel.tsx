@@ -13,7 +13,7 @@ import { useRef } from "react";
 import { useZhinu } from "./context.tsx";
 import { revealInExplorer } from "./explorer-reveal.ts";
 import { openLibrary } from "./library-open.ts";
-import { openAssembly, openIn3D, openInNiulang } from "./other-app.ts";
+import { openAssembly, openDrawing, openIn3D, openSketchOf } from "./other-app.ts";
 import { showOnSchematic } from "./show.ts";
 import { toast } from "./table/TableView.tsx";
 import { openTab } from "./workbench/tabs.ts";
@@ -102,9 +102,9 @@ export function KnowledgePanel(p: IDockviewPanelProps<KnowledgeTarget>) {
       case "show3d":
         return void openIn3D(client, { dir: cell.dir }, cell.name, say);
       case "sketch":
+        return void openSketchOf(client, { dir: cell.dir }, a.id, cell.name, say);
       case "drawing":
-        // Windows only Niulang's page has (the same server): opens the cell there.
-        return void openInNiulang(client, { dir: cell.dir }, cell.name, say);
+        return void openDrawing(client, { dir: cell.dir }, cell.name, say);
       default:
         return undefined;
     }

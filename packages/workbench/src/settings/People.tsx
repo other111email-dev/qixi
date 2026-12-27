@@ -7,6 +7,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { AccessLevel, AccessLink, AccessList, AccessMe } from "@zhinu/core";
 import { lazyPanel } from "../lazy-panel.tsx";
 import { onQixisComputer } from "../this-computer.ts";
+import { OwnAccounts } from "./Accounts.tsx";
 import type { SettingsClient } from "./sections.tsx";
 
 /** Loaded when a link is made. */
@@ -46,6 +47,7 @@ function Me({ client, me }: { client: SettingsClient; me: AccessMe }) {
     <>
       <p>You're signed in as <strong>{me.person}</strong>, with the permission {levelName(me.level)}: {LEVELS.find((l) => l.id === me.level)!.may}.</p>
       {me.via === "device" && !me.device?.startsWith("app-") && <button type="button" className="mini" onClick={() => signOut(client)}>Sign this device out</button>}
+      {me.via === "device" && <OwnAccounts client={client} />}
     </>
   );
 }

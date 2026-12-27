@@ -54,7 +54,7 @@ describe("a mesh as a body, through the session", () => {
 
   it("an STL without its unit, a broken one and a crafted 3MF are refused in words, and nothing is written", async () => {
     const b = await join_(url, ben);
-    const add = (file: string, data: Uint8Array, unit?: "mm" | "inch") => b.call("niulang.step.import", { file, data: b64(data), ...(unit ? { unit } : {}) });
+    const add = (file: string, data: Uint8Array, unit?: "mm" | "inch") => b.call("niulang.step.import", { file, another: true, data: b64(data), ...(unit ? { unit } : {}) });
     await expect(add("Got plate.stl", stlBinary(PLATE))).rejects.toThrow(/doesn't say its unit\. In mm the part is 40 × 40 × 6 mm; in inches it is 1016 × 1016 × 152\.4 mm/);
     await expect(add("cut.stl", stlBinary(PLATE).slice(0, 500), "mm")).rejects.toThrow(/cut\.stl can't be imported.*cut short/);
     await expect(add("bad.stl", stlBinary([[[NaN, 0, 0], [1, 0, 0], [0, 1, 0]]]), "mm")).rejects.toThrow(/isn't a number/);
@@ -127,7 +127,7 @@ describe("a mesh as a body, through the session", () => {
     const b = await join_(url, ben);
     const circle = (r: number) => ({ title: "Round", plane: { origin: [0, 0, 0] as [number, number, number], normal: [0, 0, 1] as [number, number, number], xDir: [1, 0, 0] as [number, number, number] }, elements: [{ id: "c", type: "circle" as const, center: [0, 0] as [number, number], radius: r }] });
     // A plate of its own: Got plate has the boss over its hole by now.
-    await b.call("niulang.step.import", { file: "Base.stl", data: b64(stlBinary(PLATE)), unit: "mm" });
+    await b.call("niulang.step.import", { file: "Base.stl", another: true, data: b64(stlBinary(PLATE)), unit: "mm" });
     const f = await b.call("niulang.body.faces", { body: "body-base" });
     await b.call("niulang.ref.name", { body: "body-base", name: "Base hole", faces: [f.faces.find((x) => x.surface === "cylinder")!.face] });
     await b.call("niulang.ref.name", { body: "body-base", name: "Base top", faces: [f.faces.find((x) => x.surface === "plane" && x.dir![2] > 0.99)!.face] });

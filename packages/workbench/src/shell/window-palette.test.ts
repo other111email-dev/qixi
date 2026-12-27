@@ -15,7 +15,7 @@ const keys = (text: string, from: string, indent: number) => {
 describe("window palettes", () => {
   it("Ben's choice: purple, orange, and one shared look", () => {
     for (const w of ["schematic", "board", "lab"]) expect(windowPalette(w), w).toBe("zhinu");
-    for (const w of ["view", "sketch", "drawing"]) expect(windowPalette(w), w).toBe("niulang");
+    for (const w of ["view", "sketch", "drawing", "nl-library"]) expect(windowPalette(w), w).toBe("niulang");
     for (const w of ["plot", "library", "explorer", "table", "knowledge", "simulate", "chat", "settings"]) expect(windowPalette(w), w).toBe("shared");
     expect(windowPalette("something-new")).toBe("shared");
     expect(windowPalette(undefined)).toBe("shared");

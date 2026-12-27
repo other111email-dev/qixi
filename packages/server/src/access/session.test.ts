@@ -278,3 +278,42 @@ it("a viewer may prepare a problem report, cleaned of the names they may see, wi
   expect((await v.call("about.report", { error: { text: `is it ${account} on ${hostname()}?` } })).error).not.toContain("[person]");
   expect(await why(v.call("about.newer", {}))).toMatch(/owner/);
 });
+
+describe("accounts people sign in with (Q0106)", () => {
+  it("one sees and ends one's own; an owner everybody's; an agent nobody's", async () => {
+    const linked = (person: string, level: AccessLevel, sub: string) => {
+      const { token } = store.redeem(store.invite({ person, level, by: "test" }).code, "", { service: "github", sub, name: `hub-${sub}` })!;
+      return { cookie: `qixi_device_${port}=${token}`, origin: `http://127.0.0.1:${port}` };
+    };
+    const una = await join_(linked("Una", "viewer", "1"), human("Una")), udo = await join_(linked("Udo", "editor", "2"), human("Udo")), own = await join_(device("Olga", "owner").headers, human("Olga"));
+    const mine = (await una.call("access.me", {})).accounts!;
+    expect(mine).toMatchObject([{ person: "Una", service: "github", name: "hub-1" }]);
+    expect(JSON.stringify(una.hello)).not.toContain("hub-1");
+    // The service's number for the account stays on the server.
+    expect(Object.keys(mine[0]!).sort()).toEqual(["at", "id", "name", "person", "service"]);
+    const udos = (await udo.call("access.me", {})).accounts![0]!.id;
+    expect(await why(una.call("access.unlink", { id: udos }))).toMatch(/Only the owner/);
+    expect(await why(una.call("access.unlink", { id: "x" }))).toMatch(/isn't used here/);
+    const bot = await join_({ authorization: `Bearer ${gate.programToken}` }, agent("bot"));
+    expect(await why(bot.call("access.unlink", { id: udos }))).toMatch(/for a person to decide/);
+    expect((await bot.call("access.me", {})).accounts).toBeUndefined();
+    // Her own: ended, and she stays signed in here.
+    await una.call("access.unlink", { id: mine[0]!.id });
+    expect((await una.call("access.me", {})).accounts).toBeUndefined();
+    // By the owner: the browser it signed in is out at once.
+    expect((await own.call("access.list", {})).accounts!.map((a) => a.person)).toEqual(["Udo"]);
+    await own.call("access.unlink", { id: udos });
+    await udo.closed;
+    expect((await own.call("access.list", {})).accounts).toBeUndefined();
+    // Out everywhere: an owner's to do, for somebody else, and the open connection ends.
+    const ute = await join_(linked("Ute", "editor", "3"), human("Ute"));
+    expect(await why(una.call("access.signOutPerson", { person: "Ute" }))).toMatch(/owner/);
+    expect(await why(bot.call("access.signOutPerson", { person: "Ute" }))).not.toBe("");
+    expect(await why(own.call("access.signOutPerson", { person: "olga" }))).toMatch(/can't sign yourself out/);
+    expect(await why(own.call("access.signOutPerson", { person: "Nobody" }))).toMatch(/Nobody called/);
+    await own.call("access.signOutPerson", { person: "Ute" });
+    await ute.closed;
+    const l = await own.call("access.list", {});
+    expect([l.accounts, l.devices.some((d) => d.person === "Ute"), l.people.some((p) => p.name === "Ute")]).toEqual([undefined, false, true]);
+  });
+});

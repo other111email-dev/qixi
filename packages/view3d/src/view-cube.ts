@@ -79,7 +79,9 @@ export class ViewCube {
   /** In a view lower than this the cube is the small one, so it is whole and leaves the model its room (Qixi Q0099). */
   static readonly LOW = 340;
   static readonly SMALL = 64;
-  static side(h: number): number { return h < ViewCube.LOW ? ViewCube.SMALL : ViewCube.SIZE; }
+  /** Whether it may be the small one: in the 3D window; the Library's preview keeps the cube it has. */
+  shrinks = false;
+  side(h: number): number { return this.shrinks && h < ViewCube.LOW ? ViewCube.SMALL : ViewCube.SIZE; }
   /** Off (a phone's default, batch 50 item 16): nothing is drawn, and its corner is the model's. */
   shown = true;
   private scene = new THREE.Scene();
@@ -182,7 +184,7 @@ export class ViewCube {
 
   /** The cube's square in the view (css px from the view's top-left). */
   rect(h: number): { x: number; y: number; size: number } {
-    const size = ViewCube.side(h);
+    const size = this.side(h);
     return { x: ViewCube.MARGIN, y: h - ViewCube.MARGIN - size, size };
   }
 

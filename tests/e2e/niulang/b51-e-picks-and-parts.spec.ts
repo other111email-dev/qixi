@@ -37,19 +37,28 @@ async function open(page: Page, item: string) {
 /** Another cell in this 3D window, by the name on it. */
 async function other(page: Page, slot: number, item: string, title: string) {
   await win(page, slot).getByTestId("cell-pill").click();
-  await page.keyboard.type(title);
-  await page.keyboard.press("Enter");
+  // Into the field itself: keys pressed while the window still settles its focus can go astray on a slow machine (later.md).
+  const find = win(page, slot).getByRole("combobox", { name: "Open a cell in this window" });
+  await find.fill(title);
+  await find.press("Enter");
   await expect(win(page, slot)).toHaveAttribute("data-cell", item);
   await loaded(page, slot);
 }
 /** A second 3D window on this part. */
 async function second(page: Page, item: string, title: string) {
   await page.getByTestId("new-3d").click();
-  await page.keyboard.type(title);
-  await page.keyboard.press("Enter");
+  const find = win(page, 1).getByRole("combobox", { name: "Open a cell in this window" });
+  await find.fill(title);
+  await find.press("Enter");
   await expect(win(page, 1)).toHaveAttribute("data-cell", item);
   await loaded(page, 1);
 }
+/** The pointer comes to an edge as a hand's does, in more than one step: one step may fall while the window draws itself anew. */
+const onEdge = (page: Page, p: { x: number; y: number }) => expect(async () => {
+  await page.mouse.move(p.x + 3, p.y + 2);
+  await page.mouse.move(p.x, p.y);
+  await expect(page.getByTestId("hover-tip")).toContainText("Edge", { timeout: 1000 });
+}).toPass({ timeout: 30_000 });
 async function front(page: Page, slot: number) {
   await win(page, slot).getByTestId("cell-row").click();
   await expect(win(page, slot)).toHaveAttribute("data-front", "true");
@@ -206,8 +215,7 @@ test("a sketch's picking of edges, and a fillet, go on when another 3D window co
   await front(page, 0);
   await expect(win(page, 0).getByTestId("tool-row")).toContainText("Click edges");
   const edge = await at(page, 0, [15, 0, 10], camera);
-  await page.mouse.move(edge.x, edge.y);
-  await expect(page.getByTestId("hover-tip")).toContainText("Edge");
+  await onEdge(page, edge);
   await page.mouse.click(edge.x, edge.y);
   await expect(win(page, 0).getByTestId("tool-row")).not.toContainText("Click edges");
   await win(page, 0).getByTestId("tool-row").getByRole("button", { name: /^Fillet/ }).click();
@@ -224,8 +232,7 @@ test("a sketch's picking of edges, and a fillet, go on when another 3D window co
   await front(page, 0);
   await expect(pick).toHaveAttribute("aria-pressed", "true");
   const back = await at(page, 0, [15, 20, 10], camera);
-  await page.mouse.move(back.x, back.y);
-  await expect(page.getByTestId("hover-tip")).toContainText("Edge");
+  await onEdge(page, back);
   await page.mouse.click(back.x, back.y);
   await expect(sk.locator("[data-external-row=x1]")).toContainText("x1 line", { timeout: 30_000 });
   c.close();

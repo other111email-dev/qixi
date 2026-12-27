@@ -76,7 +76,7 @@ import {
 } from "@niulang/core";
 import { knowledgeWritePath, type Writer } from "@zhinu/kb";
 import { agentEditsDefault } from "@zhinu/core";
-import { cellNamesNow, holdIndexSaves, listProjects, readCellTableText, viewFolders, withBreadboard, writeNode, writeNodes } from "@zhinu/kb-host";
+import { cellNamesNow, cellsOfName, CellTaken, holdIndexSaves, listProjects, readCellTableText, viewFolders, withBreadboard, writeNode, writeNodes } from "@zhinu/kb-host";
 import { parseCellTable, pickRow, rowChoices } from "@zhinu/core";
 import { bodiesUsing, BodyNotFound, bodyCommands, cutsOf, paramValues, stepsOf } from "./body.ts";
 import { outputsCommands } from "./outputs.ts";
@@ -109,7 +109,7 @@ import { type BomLine, bomOf, isBodyOp } from "@niulang/core";
 import { journalFor, replyOf, trackHandlers } from "./undo.ts";
 import { reviewHandlers } from "./review.ts";
 import { readRoutes, routeAnswer, routeHandlers } from "./routes.ts";
-import { newItemDir, projectOfItemDir } from "./project.ts";
+import { newItemDir, newNamedDir, projectOfItemDir } from "./project.ts";
 
 export type Handlers = { [M in Method]: (params: Methods[M]["params"]) => Promise<Methods[M]["result"]> };
 
@@ -999,6 +999,9 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
     ...intentHandlers({ open, write, writer: (by) => writerFor(by, opts), ensureCollection }),
     // Library cells into assemblies (Niulang D0131): kb-niulang/src/library.ts.
     async "library.place"(p0) {
+      // Before the part is built: the new assembly's name may be somebody's cell (Qixi Q0101).
+      const { there } = !p0.assembly && p0.assemblyTitle?.trim() ? cellsOfName(root, p0.assemblyTitle, { project: p0.project, as: "assembly" }) : {};
+      if (there) throw new CellTaken(there);
       // A part for an assembly goes in the assembly's project (Niulang D0115).
       const project = p0.project ?? (p0.assembly ? projectOfItemDir((await assemblyView(p0.assembly))._dir) : undefined);
       const p = { ...p0, ...(project ? { project } : {}) };
@@ -1068,7 +1071,7 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
     async "sketch.edit"({ sketch: sketchId, item, itemTitle, project, title, support, ops, repad, by }) {
       let { data: d } = await open();
       const old = d.sketches.get(sketchId);
-      const itemId = old?.item ?? item;
+      let itemId = old?.item ?? item;
       let base: Sketch;
       if (old) base = old.value;
       else {
@@ -1076,7 +1079,13 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
         if (!d.items.has(itemId)) {
           // Like pad: a new item id makes a mechanical part to sketch on.
           if (!/^[a-z0-9][a-z0-9-]*$/.test(itemId)) throw new Error(`a new item's id is lowercase letters, digits and dashes ("${itemId}" isn't)`);
-          await write(cellReadmePath(newItemDir(root, d, itemId, { ...(project ? { project } : {}), title: itemTitle?.trim() || itemId, by })), newCellNode({ id: itemId, title: itemTitle?.trim() || itemId }), by);
+          const made = newNamedDir(root, d, itemId, { ...(project ? { project } : {}), title: itemTitle?.trim() || itemId, by, as: "part" });
+          try {
+            await write(cellReadmePath(made.dir), newCellNode({ id: made.id, title: itemTitle?.trim() || itemId }), by);
+          } finally {
+            made.end();
+          }
+          itemId = made.id;
           d = (await open()).data;
         }
         if (!/^[A-Za-z0-9_-]+$/.test(sketchId)) throw new Error(`a sketch id is letters, digits, - and _ ("${sketchId}" isn't)`);

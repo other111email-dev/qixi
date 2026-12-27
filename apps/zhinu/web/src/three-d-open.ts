@@ -22,11 +22,22 @@ export function openThreeD(req: ThreeDRequest = {}): void {
   window.dispatchEvent(new CustomEvent<ThreeDRequest>(THREE_D_EVENT, { detail: req }));
 }
 
+/**
+ * Niulang's other windows in this page (Qixi Q0100): a drawing, a sketch on its own part, and the mechanical library
+ * (standard hardware, placed into the assembly in the 3D window). App.tsx listens and puts them in the dock.
+ */
+export type NiulangWindowRequest = { drawing: string } | { sketch: string; item: string; support?: unknown; title?: string } | { library: true };
+export const NIULANG_WINDOW_EVENT = "zhinu-niulang-window";
+export const NIULANG_LIBRARY = "nl-library";
+export function openNiulangWindow(req: NiulangWindowRequest): void {
+  window.dispatchEvent(new CustomEvent<NiulangWindowRequest>(NIULANG_WINDOW_EVENT, { detail: req }));
+}
+
 /** The 3D windows, up to four (Niulang 0221). The first follows the open cell until a cell of its own is picked in it. */
 export const THREE_D_IDS = ["view", "view:1", "view:2", "view:3"] as const;
 export const isThreeD = (id: string | undefined | null): boolean => !!id && (THREE_D_IDS as readonly string[]).includes(id);
 /** Niulang's windows in Zhinü's frame: they go when its add-on is turned off. */
-export const isNiulangWindow = (id: string | undefined | null): boolean => isThreeD(id) || !!id?.startsWith("sketch:");
+export const isNiulangWindow = (id: string | undefined | null): boolean => isThreeD(id) || id === NIULANG_LIBRARY || !!id?.startsWith("sketch:") || !!id?.startsWith("drawing:");
 
 /** What a 3D window keeps in the dock. `cell`: its own ("": none yet); none: it follows the open cell. */
 export interface ThreeDParams {
