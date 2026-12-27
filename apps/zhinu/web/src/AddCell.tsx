@@ -11,10 +11,11 @@
  * Create "<typed>"… (name filled in), the New cell key and the chat.
  */
 import { AddCellForm, ChipChoice, FormField } from "@qixi/workbench";
-import { amongOthers, cellFolderName, projectForNew, type ProjectInfo } from "@zhinu/core";
+import { alsoWords, amongOthers, type CellThere, cellFolderName, newCellPlace, projectForNew, type ProjectInfo } from "@zhinu/core";
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 import { type NewCellAsk, useZhinu } from "./context.tsx";
 import { useExamples } from "./examples.ts";
+import { canOpen, openThere, thereIn } from "./open-there.ts";
 import { openTakeProject } from "./project-copy-open.ts";
 
 type Way = NonNullable<NewCellAsk["way"]> | "qixi";
@@ -36,12 +37,18 @@ export function AddCell() {
   const [kind, setKind] = useState<Kind>("pcb");
   const [projects, setProjects] = useState<ProjectInfo[]>([]);
   const [project, setProject] = useState<string>(OWN_PROJECT);
-  /** The person picked a project: the list that arrives later no longer changes it. */
-  const projectPicked = useRef(false);
+  /** Settled once: by the list of projects, or by the person. Creating waits for it. */
+  const [place] = useState(newCellPlace);
+  const [placed, setPlaced] = useState(!live);
+  const pickProject = (p: string) => (place.pick(p), setProject(p), setThere(undefined), setError(undefined));
   const [newProject, setNewProject] = useState("");
   const [icTech, setIcTech] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  /** The cell that has the name already (Q0101): open it, or type another. */
+  const [there, setThere] = useState<CellThere>();
+  /** Made, and another project has a cell of the name: said before the form closes. */
+  const [also, setAlso] = useState<CellThere>();
   const file = useRef<HTMLInputElement>(null);
   const copied = useRef<HTMLInputElement>(null);
   const examples = useExamples();
@@ -78,29 +85,30 @@ export function AddCell() {
   useEffect(() => {
     if (!client) return;
     let on = true;
-    void client.call("projects.list", {}).then((l) => {
-      if (!on) return;
-      setProjects(l);
-      const mine = projectForNew(z.src.designId, l);
-      if (mine && !projectPicked.current) setProject(mine);
-    }, () => undefined);
+    const list = client.call("projects.list", {});
+    place.look(list.then((l) => (on && setProjects(l), projectForNew(z.src.designId, l))));
+    void place.get().then((p) => on && (setProject(p), setPlaced(true)));
     if (z.has("layout")) void client.call("layout.technology.list", {}).then((r) => on && setIcTech(r.technologies.find((t) => t.kind === "ic")?.id), () => undefined);
     return () => void (on = false);
   }, [client]);
 
   // A new project's folder is a slug too (its title is what was typed only when the server makes it from the cell).
   const folder = project === NEW_PROJECT ? (newProject.trim() ? cellFolderName(newProject) : "") : project;
-  // Where the server saves it (session.ts createDesign, the same slug; "-2" when the name is taken).
+  // Where the server saves it (session.ts createDesign, the same slug).
   const where = useMemo(() => `projects/${folder || cellFolderName(name)}/${cellFolderName(name)}/`, [folder, name]);
   const canNew = live && !!name.trim() && !(project === NEW_PROJECT && !newProject.trim());
 
   const create = async () => {
     if (!client) return;
     setBusy(true);
+    setThere(undefined);
+    setError(undefined);
     try {
+      const at = await place.get(), folder = at === NEW_PROJECT ? cellFolderName(newProject) : at;
       const opens = !!ask.open || shared || (kind === "ic" && !!icTech);
       const r = await client.call("cell.create", { name: name.trim(), ...(folder ? { project: folder } : {}), ...(opens ? {} : { open: false }) });
-      close();
+      if (r.also) setAlso(r.also);
+      else close();
       // Onto the Workspace only (batch 30 e6, D0500; Ben, 2026-12-08: "can you decouple what is open in schematic/layout
       // windows with whatever new cell i add to workspace?"): no window changes its cell; a click on its row opens it.
       const mine = z.prefs.workspace?.cells ?? [];
@@ -112,14 +120,16 @@ export function AddCell() {
       if (kind === "ic" && icTech) await client.call("cell.open", { id: r.designId }).then(() => client.call("layout.start", { from: "blank", technology: icTech })).catch((e: Error) => toast(`Made ${name.trim()}; its IC layout didn't start: ${e.message}`));
       else if (!opens) {
         void z.src.refreshDesigns();
-        toast(`Made ${name.trim()}: it's in the Workspace. Click it to open it.`);
+        if (!r.also) toast(`Made ${name.trim()}: it's in the Workspace. Click it to open it.`);
       }
     } catch (e) {
       setError((e as Error).message);
+      setThere(thereIn(e));
       setBusy(false);
     }
   };
 
+  const made = useMemo(() => also && { text: `Made ${name.trim()}. ${alsoWords(also)}.`, open: canOpen(also) ? () => (close(), void openThere(z, also)) : undefined, go: close }, [also]);
   const submit = () => {
     if (way === "new") return void create();
     if (way === "example") {
@@ -149,14 +159,14 @@ export function AddCell() {
     <>
       <div className="help-back add-cell-back" onClick={close}>
       <div ref={box} role="dialog" aria-modal="true" aria-label="Add a cell" tabIndex={-1} className="add-cell-dialog" onKeyDown={keys} onClick={(e) => e.stopPropagation()}>
-      <AddCellForm ways={ways} way={way} onWay={(w) => setWay(w as Way)} note={note}
+      <AddCellForm ways={ways} way={way} onWay={(w) => (setWay(w as Way), setThere(undefined), setError(undefined))} note={note}
         submitLabel={way === "new" ? "Create" : way === "example" ? (picked?.cell ? "Open" : "Add and open") : way === "import" ? "Choose files…" : "Choose a file…"}
-        canSubmit={way === "new" ? canNew : true} busy={busy} error={error} onSubmit={submit} onCancel={close}>
+        canSubmit={way === "new" ? canNew : true} busy={busy} error={error} {...(canOpen(there) ? { openThere: () => (close(), void openThere(z, there)) } : {})} made={made} onSubmit={submit} onCancel={close}>
         {way === "new" && (
           <>
             {!live && <p className="muted">Making cells needs the Qixi server (it keeps the knowledge base). Open a KiCad file works here.</p>}
             <FormField label="Name">
-              <input className="field-input" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Tube preamp" aria-label="Cell name" disabled={busy || !live} />
+              <input className="field-input" value={name} onChange={(e) => (setName(e.target.value), setThere(undefined), setError(undefined))} placeholder="e.g. Tube preamp" aria-label="Cell name" disabled={busy || !live} />
             </FormField>
             <FormField label="Kind"><ChipChoice<Kind> label="Kind" value={kind} onChange={setKind} options={[
               { id: "pcb", label: "PCB", title: "A schematic and a board" },
@@ -164,7 +174,8 @@ export function AddCell() {
               { id: "package", label: "Package", title: "A package is a layout holding dies: for now start a PCB cell and ask the chat to make it a package", disabled: true },
             ]} /></FormField>
             <FormField label="Project">
-              <select className="field-input" value={project} onChange={(e) => { projectPicked.current = true; setProject(e.target.value); }} aria-label="Project" disabled={busy || !live}>
+              <select className="field-input" value={project} onChange={(e) => pickProject(e.target.value)} aria-label="Project" disabled={busy || !live || !placed}>
+                {!placed && <option value={OWN_PROJECT}>Looking…</option>}
                 {projects.map((p) => <option key={p.folder} value={p.folder}>{p.title}{p.others && p.by ? ` (${p.by}'s)` : ""}</option>)}
                 <option value={NEW_PROJECT}>New project…</option>
                 <option value={OWN_PROJECT}>(none)</option>
@@ -172,7 +183,7 @@ export function AddCell() {
             </FormField>
             {project === NEW_PROJECT && (
               <FormField label="New project's name">
-                <input className="field-input" value={newProject} onChange={(e) => setNewProject(e.target.value)} placeholder="e.g. tube-amps" aria-label="New project's name" disabled={busy} />
+                <input className="field-input" value={newProject} onChange={(e) => (setNewProject(e.target.value), setThere(undefined), setError(undefined))} placeholder="e.g. tube-amps" aria-label="New project's name" disabled={busy} />
               </FormField>
             )}
             <FormField label="Start from" hint="Or leave it blank and ask the chat to build it."><ChipChoice<"blank" | "copy" | "sketch"> label="Start from" value="blank" onChange={() => undefined} options={[
@@ -180,7 +191,7 @@ export function AddCell() {
               { id: "copy", label: "Copy of a cell…", title: "Not built yet: make it blank and ask the chat to copy a cell into it", disabled: true },
               { id: "sketch", label: "A sketch on a whiteboard…", title: "Not built yet: make it blank and ask the chat to build it from a whiteboard", disabled: true },
             ]} /></FormField>
-            {name.trim() && <span className="add-cell-path">Saved as {where}</span>}
+            {placed && name.trim() && <span className="add-cell-path">Saved as {where}</span>}
           </>
         )}
         {way === "example" && picked && (

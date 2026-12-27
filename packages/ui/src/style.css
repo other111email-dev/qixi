@@ -1350,6 +1350,7 @@ body:has(> .popout-note) > .dv-popout-window { position: relative !important; fl
 .msg-images { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
 .msg-images a { display: block; }
 .msg-ink { font-size: 12px; opacity: 0.85; margin-top: 4px; }
+.chat-file { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 4px 0; overflow-wrap: anywhere; } /* a file an agent saved for the person (Q0103) */
 .chat-ink-fold { flex-basis: 100%; } /* ink sent with a message, folded like a tool call (.tool look, D0375) */
 .chat-ink-fold img { margin-top: 4px; }
 /* The board sketch's controls in the ink toolbar (D0077). */

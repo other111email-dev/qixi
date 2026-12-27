@@ -15,7 +15,7 @@
  *    name, Save. Again after the tree changed: the next revision, and which placed parts would change (said in a line).
  */
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { type CommandDef, registerCommands } from "@qixi/workbench";
+import { type CommandDef, downloadFromKb, registerCommands } from "@qixi/workbench";
 import type { CellInput, MassAnswer, ParamsView, Vec3 } from "@niulang/core";
 import { useKeymap } from "./keys.tsx";
 import { useNiulang } from "./state.tsx";
@@ -65,19 +65,9 @@ export function toggleParams(s: ReturnType<typeof useNiulang>) {
   set({ params: !st.params });
 }
 
-/** Write a downloaded export: the file the server wrote, fetched from the knowledge base and saved. */
 /** The parts list as CSV, with the pieces to saw for its frames (Niulang 0254): written into the knowledge base and downloaded. */
 export function savePartsList(x: ReturnType<typeof useNiulang>, item: string): void {
-  void x.run("Writing the parts list…", async () => { const a = await x.call("export.parts", { item }); if (a.file) download(a.file); x.setError(undefined); return a; });
-}
-
-function download(path: string) {
-  const a = document.createElement("a");
-  a.href = `/kb-file/${path.split("/").map(encodeURIComponent).join("/")}`;
-  a.download = path.split("/").pop() ?? "export";
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
+  void x.run("Writing the parts list…", async () => { const a = await x.call("export.parts", { item }); if (a.file) downloadFromKb(a.file); x.setError(undefined); return a; });
 }
 
 /** The commands: in the strip (Parameters when idle on a part, Section always), exports in find a command. */
@@ -101,7 +91,7 @@ export function useOutputCommands() {
     const exportMesh = (format: "stl" | "3mf" | "step") => {
       const x = S();
       if (!x.model) return;
-      void x.run(`Writing ${format.toUpperCase()}…`, async () => { const a = await x.call("export.mesh", { item: x.model!.id, format }); download(a.file); x.setError(undefined); return a; });
+      void x.run(`Writing ${format.toUpperCase()}…`, async () => { const a = await x.call("export.mesh", { item: x.model!.id, format }); downloadFromKb(a.file); x.setError(undefined); return a; });
     };
     return [
       { id: "view.params", title: "Parameters and equations of the part (wall = 2 mm, boss_d = wall * 3), its configurations and material", short: "Parameters", where: "3D view", kind: "build", words: ["parameters", "equations", "variables", "spreadsheet", "configuration", "variant", "material", "expression"], ...(k("params") ? { key: k("params") } : {}), disabled: part, active: () => st.params, run: () => toggleParams(S()) },
@@ -114,7 +104,7 @@ export function useOutputCommands() {
         const x = S(), p = x.picked, v = x.viewer.current;
         const r = p && v ? v.refOfFace(p.body, p.faces[0]!) : undefined;
         if (!r) return;
-        void x.run("Writing DXF…", async () => { const a = await x.call("export.dxf", { ref: r.id }); download(a.file); return a; });
+        void x.run("Writing DXF…", async () => { const a = await x.call("export.dxf", { ref: r.id }); downloadFromKb(a.file); return a; });
       } },
     ];
   }, [keys]);

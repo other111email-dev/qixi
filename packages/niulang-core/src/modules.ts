@@ -79,6 +79,15 @@ export const MODULES: readonly ModuleManifest[] = [
     cli: ["motion"],
     paths: ["views/assembly/motion.json", "views/assembly/derived/motion-*.json"],
   },
+  {
+    id: "slicer",
+    title: "Your slicer",
+    core: false,
+    why: "print time and filament from the person's own slicer, for those with a 3D printer; needs Cura on the computer (Qixi Q0094)",
+    methods: ["slicer.get", "slicer.set", "slicer.slice", "slicer.open", "slicer.stop", "slicer.now", "slicer.save"],
+    cli: [],
+    paths: ["views/3d/derived/exports/*.gcode"],
+  },
   ...(["mesh", "reverse", "naming-assist", "redline", "paper", "parts", "instructions"] as const).map((id) => ({ id, title: id, core: false, why: "planned (Niulang D0006 §3); nothing built yet", methods: [] as Method[], cli: [] as string[], paths: [] as string[] })),
 ];
 

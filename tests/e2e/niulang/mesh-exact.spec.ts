@@ -14,7 +14,7 @@ const hook = (page: Page, f: string, x?: unknown) => page.evaluate(([k, a]) => (
 const shot = async (page: Page, name: string) => { if (process.env.M2_SHOTS) await page.screenshot({ path: `${process.env.M2_SHOTS}/${name}.png` }); };
 
 async function open(page: Page, c: Ses, name: string, tris: Tri[], camera: unknown, at: number[], theme = "light") {
-  const p = (await c.call("niulang.step.import", { file: `${name}.stl`, data: Buffer.from(stlBinary(tris)).toString("base64"), unit: "mm" })) as { item: string; body: string };
+  const p = (await c.call("niulang.step.import", { file: `${name}.stl`, another: true, data: Buffer.from(stlBinary(tris)).toString("base64"), unit: "mm" })) as { item: string; body: string };
   await page.addInitScript((t) => localStorage.setItem("niulang.theme", t), theme);
   await page.goto(`/?item=${p.item}`);
   await expect(page.getByTestId("viewer")).toBeVisible();
