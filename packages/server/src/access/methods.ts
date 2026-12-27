@@ -33,7 +33,6 @@ export const METHOD_ACCESS = {
   "examples.list": "viewer", "examples.of": "viewer", "examples.newer": "viewer", "real.get": "viewer", "examples.add": "editor",
   // A project's file (Q0063): taking one in is the owner's, since a simulation in it may run commands on this computer. So are chats, and a folder of the server's disk.
   "project.copy.make": "editor", "project.copy.read": "editor", "project.copy.start": "owner", "project.copy.add": "owner", "project.copy.look": "owner", "project.copy.take": "owner", "project.copy.drop": "editor",
-  "cell.named": "viewer", // the list of cells says as much
   "cell.create": "editor", "cell.updateParts": "editor", "cell.saveSymbol": "editor", "cell.removeSymbol": "editor", "cell.setRow": "editor", "cell.removeRow": "editor", "cell.exportNetlist": "editor", "cell.export": "editor", "cell.exportPdf": "editor",
   "cell.importNetlist": "editor", // its text; a path is the owner's (GUARDS)
   "cell.importProject": "owner", "cell.importAltium": "owner", "cell.importPads": "owner", "cell.importOrcad": "owner", "cell.reimport": "owner", "cell.setLinked": "owner", "cell.move": "owner",

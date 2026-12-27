@@ -48,8 +48,6 @@ export function PadForm() {
   const [error, setError] = useState<string>();
   // The project Add a cell chose for a new part (else the open cell's).
   const [project, setProject] = useState<string | undefined>();
-  /** The name Add a cell gave: a new part is meant, whatever has the name by now (Qixi Q0101). */
-  const [fresh, setFresh] = useState<string>();
 
   const current = s.items.find((i) => i.id === s.selected && i.cellKind === "mechanical");
   // The Item dropdown's New part… (batch 16 item 12, Niulang D0106): the form, open, for a new item.
@@ -58,7 +56,7 @@ export function PadForm() {
       if (!newPartAsked) return;
       const ask = newPartAsked;
       newPartAsked = false;
-      setOpen(true); setItem(ask.name); setFresh(ask.name || undefined); setProject(ask.project); setDone(undefined); setError(undefined);
+      setOpen(true); setItem(ask.name); setProject(ask.project); setDone(undefined); setError(undefined);
     };
     start();
     window.addEventListener(NEW_PART_EVENT, start);
@@ -99,11 +97,10 @@ export function PadForm() {
       item: target, sketch: sk, reversed,
       ...(end === "length" ? { length: num(length), sideType: side, ...(num(taper || "0") ? { taper: num(taper) } : {}), ...(side === "two-sides" ? { length2: num(length2) } : {}) } : { type: end, ...(upTo ? { upTo } : {}) }),
       // A new part goes into the open item's project (Niulang D0115), else a project of its own.
-      ...(!s.items.some((i) => i.id === target) ? { itemTitle: typed, newPart: true, ...(openProject ? { project: openProject } : {}) } : fresh && typed === fresh ? { newPart: true } : {}),
+      ...(!s.items.some((i) => i.id === target) ? { itemTitle: typed, ...(openProject ? { project: openProject } : {}) } : {}),
     }));
     if (!r) return;
     setDone(r);
-    setFresh(undefined); // it is there now: the next pad goes on with it
     await s.loadItems();
     if (s.selected === target) await s.reload(target);
     else s.open(target);

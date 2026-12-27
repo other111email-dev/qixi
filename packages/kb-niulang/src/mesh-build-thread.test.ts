@@ -60,7 +60,7 @@ describe("a mesh body built in its own thread", () => {
   afterAll(() => { ben?.close(); mei?.close(); serverEngine().close(); http?.close(); delete process.env.ZHINU_FEATURES; rmSync(dir, { recursive: true, force: true }); });
 
   type S = typeof ben;
-  const bring = (s: S, name: string, data: Buffer) => s.call("niulang.step.import", { file: `${name}.stl`, another: true, data: data.toString("base64"), unit: "mm" }) as Promise<{ item: string; body: string; step: string }>;
+  const bring = (s: S, name: string, data: Buffer) => s.call("niulang.step.import", { file: `${name}.stl`, data: data.toString("base64"), unit: "mm" }) as Promise<{ item: string; body: string; step: string }>;
   const pocket = (s: S, p: { item: string; body: string }, at: [number, number], z: number) => {
     const { id: _i, ...sketch } = rectangleSketch({ id: "x", width: 5, height: 5, at, plane: { origin: [0, 0, z], normal: [0, 0, 1], xDir: [1, 0, 0] } });
     return s.call("niulang.feature.add", { item: p.item, body: p.body, feature: { feature: "pocket", sketch, length: 2 } as never });

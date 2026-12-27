@@ -31,6 +31,8 @@ export const threeDWindows = {
   subscribe(f: () => void) { fns.add(f); return () => void fns.delete(f); },
   /** Whether any is open: the host is mounted while one is. */
   any: () => Object.keys(state.views).length + Object.keys(state.sketches).length > 0,
+  /** Whether one shows this cell (`params.cell` undefined: it follows the open cell, which is this one). */
+  shows: (openCell: string) => Object.values(state.views).some((p) => (p.cell ?? openCell) === openCell),
   putView(id: string, params: ThreeDParams) { set({ ...state, views: { ...state.views, [id]: params }, ...(state.view ? {} : { view: id }) }); },
   putSketch(id: string, s: SketchWin) { set({ ...state, sketches: { ...state.sketches, [id]: s } }); },
   drop(id: string) {
@@ -59,6 +61,13 @@ export const threeDKeys = {
   /** Whether a 3D window has something half done. */
   busy: (id: string): boolean => !!keys?.busy(id),
   take: (e: KeyboardEvent): boolean => state.keys && !!keys && keys.take(e),
+};
+
+/** The 3D windows with a Find of their own (three-d/FindInCell.tsx): Ctrl+F goes to the one in front. */
+const finds = new Set<string>();
+export const threeDFind = {
+  add(id: string) { finds.add(id); return () => void finds.delete(id); },
+  front: (): string | undefined => (state.keys && !state.sketch && state.view && finds.has(state.view) ? state.view : undefined),
 };
 
 /** Where ink drawn over a 3D window is kept: with the cell it shows (Niulang's store), while the host is there. */

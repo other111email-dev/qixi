@@ -134,7 +134,10 @@ export function useCellState(app: AppState, slot: CellSlot) {
     setAsked(given.view);
   }, [!!given, given?.cell, given?.view, given?.at]);
 
-  const [seeThrough, setSeeThrough] = useState(true);
+  // An assembly opens solid, a part see-through (Qixi Q0099); See through changes it for that kind of cell in this window.
+  const [clearFor, setClearFor] = useState({ item: true, assembly: false });
+  const kindShown = model?.kind ?? "item", seeThrough = clearFor[kindShown];
+  const setSeeThrough = (f: (on: boolean) => boolean) => setClearFor((c) => ({ ...c, [kindShown]: f(c[kindShown]) }));
   const [hidden, setHidden] = useState<string[]>([]);
   // What's under the pointer in the 3D view: its own store, not state of the page, so a hover re-renders only what
   // shows it (batch 41 r1, view-stores.ts); read it with useValue(s.hover).

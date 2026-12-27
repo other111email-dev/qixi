@@ -2,8 +2,6 @@
  * One id and one Workspace list for a cell in both apps (Qixi Q0084), through the session's calls: two cells of the same
  * name in two projects, a cell with both sides or one, and an old name of each kind.
  */
-import { readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
 import { connectSession } from "@zhinu/core";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { strengthKb } from "./strength-harness.ts";
@@ -19,11 +17,7 @@ const niulangIds = async () => (await call("niulang.items.list")).map((c: { id: 
 
 it("two cells of the same name in two projects: two ids, the same two in both apps", { timeout: 60_000 }, async () => {
   const { designId: a } = await call("cell.create", { name: "Arm", project: "robot" });
-  await expect(call("cell.create", { name: "Arm", project: "crane" })).rejects.toThrow(/already a cell "Arm" here/);
-  const { designId: b } = await call("cell.create", { name: "Arm 2", project: "crane" });
-  // Two of one name that are there already (made before Q0101, or pulled) stay two.
-  const readme = join(k.dir, "projects/crane", b, "README.md");
-  writeFileSync(readme, readFileSync(readme, "utf8").replace(/^title: .*$/m, "title: Arm"));
+  const { designId: b } = await call("cell.create", { name: "Arm", project: "crane" });
   expect(new Set([a, b]).size).toBe(2);
   for (const id of [a, b]) {
     await call("cell.open", { id }); // Niulang lists a schematic once it has a breadboard

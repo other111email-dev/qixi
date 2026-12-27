@@ -197,7 +197,7 @@ Cited in code as Q0001. 90 records.
 - **Q0090** One top bar with 3D in it, a cell's 3D opens in the same page, and both companions are there and meet at a real handoff — proposed
 - **Q0091** A chat message carries a small set of tools, and the model loads the rest when it needs them — proposed
 - **Q0092** An example that is there is the one everybody opens; no copy of one's own — proposed
-- **Q0101** Any cell is one for everybody; a second one only for somebody who asks — proposed
+- **Q0099** An assembly opens in the 3D window, solid, from everywhere; the Layout window is for the PCB only — proposed
 
 ### Zhinü (schematic editor)
 

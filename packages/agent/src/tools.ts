@@ -5,7 +5,7 @@
  * errors. Every change goes through the session's command API and carries
  * the agent's identity (D0004, D0016, D0024).
  */
-import { applyRow, applyTransform, symbolTransform, COMPANION_DEFAULTS, resolveKnowledge, DesignDecision, contextPrompt, sessionMapText, jobLine, bomRows, refRanges, reviewQueue, runErc, ercAnchor, checkReadability, readabilityText, sheetInstances, GUIDE_ID, REAL_ID, GUIDES, findWalkthroughs, contentBox, findFreeSpot, inside, libSymbolBox, paperBox, ACTIONS_OF, APP_NAMES, DEFAULTS_OF, defaultsPatch, KEYMAP_APPS, keymapOf, overridesOf, rebindApp, showCombo, type Anchor, type LibSymbol, pinLocation, pinPoints, type Point, type SheetDoc, enrichedNetlist, Equation, Expected, type Fact, FactKind, type FactTarget, groupsOf, isGroupStale, isStale, type KnowledgeGroup, type Member, memberText, type Methods, OverlayKind, type Project, busMembers, isBusName, splitPinRef, GENERIC_LIBRARY, genericLibrary, isGroundRail, librariesOf, placeCell, powerSpot, dropStub, placingPoints, movingPoints, stubSpot, stubFixAll, onSegment, junctionNeeded, railPointsDown, styleFor, type SymbolStyle, KICAD_LIBRARY, KICAD_LIBRARY_TITLE, kicadLibrariesHowTo, partLeftovers, leftoversText, kbRootOf , renameNote, cellFolderName, projectForNew, projectOfCell, type ProjectInfo, renameOldArgs, resolveToolName, unnamedNetLabel, unnamedSignalNets, computeNetlist, netSignal, resolveSignal, settleVerification, fileThereWords } from "@zhinu/core";
+import { applyRow, applyTransform, symbolTransform, COMPANION_DEFAULTS, resolveKnowledge, DesignDecision, contextPrompt, sessionMapText, jobLine, bomRows, refRanges, reviewQueue, runErc, ercAnchor, checkReadability, readabilityText, sheetInstances, GUIDE_ID, REAL_ID, GUIDES, findWalkthroughs, contentBox, findFreeSpot, inside, libSymbolBox, paperBox, ACTIONS_OF, APP_NAMES, DEFAULTS_OF, defaultsPatch, KEYMAP_APPS, keymapOf, overridesOf, rebindApp, showCombo, type Anchor, type LibSymbol, pinLocation, pinPoints, type Point, type SheetDoc, enrichedNetlist, Equation, Expected, type Fact, FactKind, type FactTarget, groupsOf, isGroupStale, isStale, type KnowledgeGroup, type Member, memberText, type Methods, OverlayKind, type Project, busMembers, isBusName, splitPinRef, GENERIC_LIBRARY, genericLibrary, isGroundRail, librariesOf, placeCell, powerSpot, dropStub, placingPoints, movingPoints, stubSpot, stubFixAll, onSegment, junctionNeeded, railPointsDown, styleFor, type SymbolStyle, KICAD_LIBRARY, KICAD_LIBRARY_TITLE, kicadLibrariesHowTo, partLeftovers, leftoversText, kbRootOf , renameNote, cellFolderName, projectForNew, projectOfCell, type ProjectInfo, renameOldArgs, resolveToolName, unnamedNetLabel, unnamedSignalNets, computeNetlist, netSignal, resolveSignal, settleVerification } from "@zhinu/core";
 import { BOARD_DELETE_TOOLS, DELETE_TOOLS } from "./delete-tools.ts";
 import { PROJECT_COPY_TOOLS } from "./project-copy-tools.ts";
 import { z } from "zod";
@@ -66,8 +66,6 @@ import { FilterArgs, filterOf, KNOWLEDGE_TOOLS, resolvedText } from "./knowledge
 const MARK_KINDS: OverlayKind[] = OverlayKind.options.filter((k) => k !== "ink");
 
 /** Which app's hotkeys (batch 11 item 9, D0256): Zhinü's unless the person is in Niulang. */
-/** Qixi Q0101: the same file twice is the same cell, unless somebody asks for a copy. */
-const ANOTHER = z.boolean().optional().describe("A copy of a cell that is there already, under a name of its own (give `name`). Only when the person asked for a copy");
 const APP_ARG = z.enum(KEYMAP_APPS).optional().describe('The app the person is in: "zhinu" (default), "niulang", or "layout" (Zhinü\'s layout editor, the layout view), or "draw" (the draw tool\'s keys while drawing, both apps)');
 
 export interface ToolContext {
@@ -635,7 +633,7 @@ export const TOOLS: ToolDef[] = [
 
   tool(
     "create_cell",
-    "Start a new, empty cell (saved in Zhinü's knowledge base) and open it in the user's window you work with. Name it the way the person said. Projects: cells made for one task go in ONE project named for the task (\"Y harness demo\": its boards, cables and system cell together), never one project per cell. Give `project` on the first cell (an existing project's folder, or a new project's name: it is made then, and later calls with the same name add to it); with no `project`, the cell goes in the open cell's project, so leave it out only when the new cell belongs to the same task as the open one, and say which project you used. A cell on its own, unrelated to the open one, gets `project` with a new name. One cell is for everybody: when a cell already has the name this is refused and says whose it is; ask the person whether they mean that one (open_cell) or want another name, and never pick a name like amp-2 for them. When you draw its circuit, name every net that carries a signal or a supply by its function (vin, vout, fb, clk, v3v3) with add_label, so none is left with KiCad's automatic Net-(…) name (D0502).",
+    "Start a new, empty cell (saved in Zhinü's knowledge base) and open it in the user's window you work with. Name it the way the person said. Projects: cells made for one task go in ONE project named for the task (\"Y harness demo\": its boards, cables and system cell together), never one project per cell. Give `project` on the first cell (an existing project's folder, or a new project's name: it is made then, and later calls with the same name add to it); with no `project`, the cell goes in the open cell's project, so leave it out only when the new cell belongs to the same task as the open one, and say which project you used. A cell on its own, unrelated to the open one, gets `project` with a new name. When you draw its circuit, name every net that carries a signal or a supply by its function (vin, vout, fb, clk, v3v3) with add_label, so none is left with KiCad's automatic Net-(…) name (D0502).",
     {
       name: z.string(),
       project: z.string().optional().describe('The project to put it in: an existing project\'s folder (list_cells lists them), or a new project\'s name ("Y harness demo"), made now and shared by later calls with the same name. Leave out to use the open cell\'s project.'),
@@ -864,11 +862,10 @@ export const TOOLS: ToolDef[] = [
   tool(
     "import_netlist",
     "Make a new cell from a netlist another EDA tool wrote: Altium (Protel netlist), OrCAD (PCB II), Allegro, PADS (PADS-PCB ASCII), CADSTAR, Cadence Virtuoso (CDL/SPICE) or EDIF 2 0 0. The format is detected. A netlist has parts and connections but no drawing, so each part becomes a box with its pins and every connected pin a label with its net name; tidy it up afterwards if the person wants. Give `path` (a file on this computer) or `text`.",
-    { path: z.string().optional(), text: z.string().optional(), name: z.string().optional(), another: ANOTHER },
-    async ({ path, text, name, another }, ctx) => {
-      const r = await ctx.call("cell.importNetlist", { ...(path ? { path } : {}), ...(text ? { text } : {}), ...(name ? { name } : {}), ...(another ? { another } : {}) });
+    { path: z.string().optional(), text: z.string().optional(), name: z.string().optional() },
+    async ({ path, text, name }, ctx) => {
+      const r = await ctx.call("cell.importNetlist", { ...(path ? { path } : {}), ...(text ? { text } : {}), ...(name ? { name } : {}) });
       await ctx.reload?.();
-      if (r.there) return `${fileThereWords(r.there)}. Tell the person.`;
       return `Opened ${r.designId}: ${r.parts} parts, ${r.nets} nets from a ${r.format} netlist.${r.warnings.length ? `\nWarnings:\n${r.warnings.slice(0, 10).map((w) => `- ${w}`).join("\n")}` : ""}`;
     },
   ),
@@ -876,11 +873,10 @@ export const TOOLS: ToolDef[] = [
   tool(
     "import_altium",
     "Make a new cell from Altium Designer schematics (.SchDoc files on this computer; give all sheets of a multi-sheet project). Parts keep their drawing and position; wires, net labels, power ports, ports, sheet symbols, junctions, no-ERC markers, buses, signal harnesses and repeated (multi-channel) sheets come along; older ASCII .SchDoc files too. Tell the person about the warnings.",
-    { paths: z.array(z.string()).min(1), name: z.string().optional(), another: ANOTHER },
-    async ({ paths, name, another }, ctx) => {
-      const r = await ctx.call("cell.importAltium", { paths, ...(name ? { name } : {}), ...(another ? { another } : {}) });
+    { paths: z.array(z.string()).min(1), name: z.string().optional() },
+    async ({ paths, name }, ctx) => {
+      const r = await ctx.call("cell.importAltium", { paths, ...(name ? { name } : {}) });
       await ctx.reload?.();
-      if (r.there) return `${fileThereWords(r.there)}. Tell the person.`;
       return `Opened ${r.designId}: ${r.parts} parts.${r.warnings.length ? `\nWarnings:\n${r.warnings.slice(0, 15).map((w) => `- ${w}`).join("\n")}` : ""}`;
     },
   ),
@@ -888,11 +884,10 @@ export const TOOLS: ToolDef[] = [
   tool(
     "import_pads",
     "Make a new cell from a PADS Logic schematic: its ASCII export (.txt starting *PADS-LOGIC…; in PADS Logic: File » Export, all sections). The native .sch is binary and can't be read: ask for the ASCII export. Parts keep their drawing and position; wires, junctions, power and off-page symbols and net names come along; several sheets get a top sheet holding them. Tell the person about the warnings.",
-    { path: z.string(), name: z.string().optional(), another: ANOTHER },
-    async ({ path, name, another }, ctx) => {
-      const r = await ctx.call("cell.importPads", { path, ...(name ? { name } : {}), ...(another ? { another } : {}) });
+    { path: z.string(), name: z.string().optional() },
+    async ({ path, name }, ctx) => {
+      const r = await ctx.call("cell.importPads", { path, ...(name ? { name } : {}) });
       await ctx.reload?.();
-      if (r.there) return `${fileThereWords(r.there)}. Tell the person.`;
       return `Opened ${r.designId}: ${r.parts} parts.${r.warnings.length ? `\nWarnings:\n${r.warnings.slice(0, 15).map((w) => `- ${w}`).join("\n")}` : ""}`;
     },
   ),
@@ -900,11 +895,10 @@ export const TOOLS: ToolDef[] = [
   tool(
     "import_orcad",
     "Make a new cell from an OrCAD Capture design (.DSN on this computer). Experimental: Capture 16 and later only; parts come with their library drawings (a box where one can't be read), wires and net names, and the connections match OrCAD's. Older cells are refused: then ask the person for a netlist from OrCAD (Tools » Create Netlist, PCB II or Allegro) and use import_netlist. Tell the person about the warnings.",
-    { path: z.string(), name: z.string().optional(), another: ANOTHER },
-    async ({ path, name, another }, ctx) => {
-      const r = await ctx.call("cell.importOrcad", { path, ...(name ? { name } : {}), ...(another ? { another } : {}) });
+    { path: z.string(), name: z.string().optional() },
+    async ({ path, name }, ctx) => {
+      const r = await ctx.call("cell.importOrcad", { path, ...(name ? { name } : {}) });
       await ctx.reload?.();
-      if (r.there) return `${fileThereWords(r.there)}. Tell the person.`;
       return `Opened ${r.designId}: ${r.parts} parts.${r.warnings.length ? `\nWarnings:\n${r.warnings.slice(0, 15).map((w) => `- ${w}`).join("\n")}` : ""}`;
     },
   ),

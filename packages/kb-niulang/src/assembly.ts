@@ -41,8 +41,8 @@ import type { NiulangData } from "./kb.ts";
 import { readStep } from "./step.ts";
 import { boardView } from "./board.ts";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { cellOfName, CellTaken, recordWrite } from "@zhinu/kb-host";
-import { newNamedDir } from "./project.ts";
+import { recordWrite } from "@zhinu/kb-host";
+import { newItemDir } from "./project.ts";
 import { limitDriven, type Nested, placesKept, standing } from "./nested.ts";
 import { readDriveLimits, storeDriveLimits } from "./drive-limits.ts";
 import { removeNodes } from "./view-store.ts";
@@ -261,9 +261,6 @@ export function assemblyHandlers(ctx: AssemblyContext): AssemblyHandlers {
       // An existing cell with no assembly view yet (Niulang 0229: a library cell whose bodies move, or that comes with
       // other parts) gets one in its own folder; any other taken id is refused.
       const existing = d.items.get(id);
-      // Only a title: a new assembly was meant, never a view added to somebody's cell of that name (Qixi Q0101).
-      const there = existing && !idIn?.trim() ? cellOfName(ctx.root, id) : undefined;
-      if (there) throw new CellTaken(there);
       if (existing && d.assemblies.has(id)) throw new Error(`there is already an assembly "${id}" (${existing.value.title}): add parts to it with assembly.add`);
       if (existing && existing.value.board) throw new Error(`${existing.value.title} is a board: make the assembly a cell of its own and add the board to it`);
       if (!existing && !/^[a-z0-9][a-z0-9-]*$/.test(id)) throw new Error(`an item id is lowercase letters, digits and dashes ("${id}" isn't)`);
@@ -291,7 +288,7 @@ export function assemblyHandlers(ctx: AssemblyContext): AssemblyHandlers {
       // A new project folder made for it goes with it on undo (Niulang D0117): its README (the project node, Qixi
       // Q0005; `_project.json` before kbSchemaVersion 6) is a file this made.
       const projectsBefore = new Set(existsSync(join(ctx.root, "projects")) ? readdirSync(join(ctx.root, "projects")) : []);
-      const dir = newNamedDir(ctx.root, d, id, { ...(project ? { project } : {}), title: title.trim(), parts: rows.map((r) => r.it.value.id), by });
+      const dir = newItemDir(ctx.root, d, id, { ...(project ? { project } : {}), title: title.trim(), parts: rows.map((r) => r.it.value.id), by });
       const folder = /^projects\/([^/]+)\//.exec(dir)?.[1];
       if (folder && !projectsBefore.has(folder)) for (const f of ["README.md", "_project.json"]) if (existsSync(join(ctx.root, "projects", folder, f))) ctx.touch(`projects/${folder}/${f}`, true);
       const asm = Assembly.parse({ id: `asm-${id}`, kind: "assembly", schemaVersion: 1, instances });
@@ -384,7 +381,7 @@ export function assemblyHandlers(ctx: AssemblyContext): AssemblyHandlers {
           {
             const project = /^projects\/([^/]+)\//.exec(it.dir)?.[1];
             for (const b of old ? bodies.filter((x) => old.lacks.includes(x.value.id)) : bodies) {
-              const made = await ctx.featureAdd({ item, itemTitle: `${it.value.title}, opposite hand`, named: true, ...(project ? { project } : {}), newBody: true, feature: { feature: "boolean", title: `Copy of ${b.value.title}`, operation: "join", bodies: [b.value.id] }, by });
+              const made = await ctx.featureAdd({ item, itemTitle: `${it.value.title}, opposite hand`, ...(project ? { project } : {}), newBody: true, feature: { feature: "boolean", title: `Copy of ${b.value.title}`, operation: "join", bodies: [b.value.id] }, by });
               const done = await ctx.featureAdd({ item, body: made.body.id, feature: { feature: "direct", op: "mirror-body", faces: [], params: { plane: { origin: [0, 0, 0], normal: m } } }, by });
               const bad = done.features.find((f) => f.status.status === "failed");
               if (bad) throw new Error(`${i.alias}'s opposite hand couldn't be built: ${bad.status.error}`);
