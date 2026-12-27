@@ -14,7 +14,6 @@ import { join } from "node:path";
 import { type Actor, connectSession } from "@zhinu/core";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { addonsOn, offReason } from "./features.ts";
-import { watchPage } from "./tell.ts";
 
 // An add-on's spec (D0127): skipped in the core-only pass.
 test.skip(!addonsOn("companion"), offReason("companion"));
@@ -152,10 +151,7 @@ test("turned on in an open cell: she goes to the next thing pointed at, not only
   }
 });
 
-test("she goes to what Zhinü points at: a highlight, a walkthrough step, a probe; a click makes her react", async ({ page }, info) => {
-  const tour = `Companion tour ${info.repeatEachIndex + 1}`; // one server for every repeat: the title says which
-  const watch = watchPage(page);
-  await watch.ready;
+test("she goes to what Zhinü points at: a highlight, a walkthrough step, a probe; a click makes her react", async ({ page }) => {
   await open(page, LA("2026-09-02T13:00-07:00"));
   await page.clock.runFor(2000);
   const { uuid, at } = await r1();
@@ -202,9 +198,7 @@ test("she goes to what Zhinü points at: a highlight, a walkthrough step, a prob
   await poke(page);
   await her(page).getByRole("button", { name: "Companion settings" }).click();
   await expect(menu).toBeVisible();
-  // On the sheet, left of everything drawn: a fixed place in the Workspace list was a cell's row once other specs had left
-  // theirs there, and the page went to that cell (batch 51 item 4, red on GitHub).
-  await page.mouse.click(b.rect.left + 20, b.rect.top + b.rect.height / 2);
+  await page.mouse.click(20, 400);
   await expect(menu).toHaveCount(0);
   await poke(page);
   await her(page).getByRole("button", { name: "Companion settings" }).click();
@@ -217,16 +211,11 @@ test("she goes to what Zhinü points at: a highlight, a walkthrough step, a prob
   await expect(her(page)).not.toHaveAttribute("data-act", "point");
 
   // A walkthrough step: she stands by it while it shows.
-  const w = await ai.call("dispatch", { commands: { type: "walkthrough.create", args: { title: tour, steps: [{ anchor: { type: "symbol", id: uuid }, text: "The resistor", highlight: [] }] } } });
+  const w = await ai.call("dispatch", { commands: { type: "walkthrough.create", args: { title: "Companion tour", steps: [{ anchor: { type: "symbol", id: uuid }, text: "The resistor", highlight: [] }] } } });
   // Played from the chat (D0171: the Agents window is gone; right-click the schematic works too).
-  await page.getByRole("textbox", { name: "Message" }).fill(`/play ${tour}`);
+  await page.getByRole("textbox", { name: "Message" }).fill("/play Companion tour");
   await page.keyboard.press("Enter");
-  try {
-    await arrives(page, `walk:${w.created[0]!}:0`);
-  } catch (e) {
-    await watch.tell(info, "walkthrough-not-reached", { walkthrough: w.created[0] }); // red on GitHub (batch 50): the click above
-    throw e;
-  }
+  await arrives(page, `walk:${w.created[0]!}:0`);
   await page.clock.runFor(30_000);
   await expect(her(page)).toHaveAttribute("data-act", "point");
   // Never inside the walkthrough card (D0195; Ben: "she's in the way of walkthrough text"): on its top edge at most.

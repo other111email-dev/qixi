@@ -75,7 +75,7 @@ import { needsOf, noteOf, planStepWindows, stepWindows, windowsNow } from "./ste
 import { useSimDecor } from "./sim/explorer.ts";
 import type { ToastAction } from "./undo-note.ts";
 import { DOCK_APP, dockMemoryOn, layoutToRestore, savableLayout, saveLayoutPatch } from "./dock-memory.ts";
-import { lazyChunk, lazyPanel, useSharedAsks } from "@qixi/workbench";
+import { isOwner, lazyChunk, lazyPanel, useSharedAsks } from "@qixi/workbench";
 import { ZhinuPeople } from "./people.tsx";
 // Notes a person's open gestures from the start, for the Plot that loads later (plot-gestures.ts).
 import "./workbench/plot-gestures.ts";
@@ -1522,7 +1522,8 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
         tools={
           <>
             <button className={`icon${open.simulate ? " on" : ""}`} onClick={() => togglePanel("simulate")} aria-pressed={open.simulate} title="The Simulation window: tests, variables, sweeps and corners, outputs with specs, results (ngspice; D0504)">Simulate</button>
-            {z.has("lab") && <button className={`icon${open.lab ? " on" : ""}`} onClick={() => togglePanel("lab")} aria-pressed={open.lab} title="Lab bench: instruments, readings and captures on a unit, into the waveform browser (D0116)">Lab</button>}
+            {/* The owner's alone (access/methods.ts): nobody else could do anything in it (Q0098). */}
+            {z.has("lab") && isOwner(src.client) && <button className={`icon${open.lab ? " on" : ""}`} onClick={() => togglePanel("lab")} aria-pressed={open.lab} title="Lab bench: instruments, readings and captures on a unit, into the waveform browser (D0116)">Lab</button>}
             {/* Plot between Lab and Library (batch 26 d13; Ben: "add "Graph" or "Plot" button to overall zhinu top bar, between Lab and
                 Library buttons"). Plot belongs to Simulate (core) and Lab, so it is always there. */}
             <button className="icon" onClick={() => api.current && showPlotWindow(api.current)} title="Plot: the waveform window; brings it forward, or opens an empty one with Open… (CSV, ngspice raw) and the recent runs and captures (D0464)" aria-label="Plot">Plot</button>

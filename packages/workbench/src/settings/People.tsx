@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { AccessLevel, AccessLink, AccessList, AccessMe } from "@zhinu/core";
 import { lazyPanel } from "../lazy-panel.tsx";
+import { onQixisComputer } from "../this-computer.ts";
 import type { SettingsClient } from "./sections.tsx";
 
 /** Loaded when a link is made. */
@@ -20,7 +21,6 @@ const REFRESH_MS = 5000;
 const levelName = (l: AccessLevel) => LEVELS.find((x) => x.id === l)!.name;
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 const time = (iso: string) => new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
-const here = () => ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
 
 /** The address to give: the Wi-Fi one the server knows, else the one this page was opened at. */
 export function linkUrl(l: Pick<AccessLink, "path" | "urls">, origin: string): string {
@@ -69,7 +69,7 @@ function Owner({ client, me, toast }: { client: SettingsClient; me: AccessMe; to
   const act = (p: Promise<unknown>) => void p.then(() => setError(""), (e: Error) => setError(e.message)).then(load);
   const make = () => act(client.call("access.invite", { person: name, level }).then((l) => (setLink(l), setName(""))));
   const url = link && linkUrl(link, location.origin);
-  const local = here() && !list?.lan.length;
+  const local = onQixisComputer() && !list?.lan.length;
   return (
     <>
       <p className="muted settings-hint">Give a person a link: opened once, it signs that browser in. No passwords. {me.signIn ? "Everyone signs in here, this computer too." : "On this computer nobody signs in; anyone using it is the owner."}</p>

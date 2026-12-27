@@ -158,7 +158,6 @@ export function FindDialog({ onClose }: { onClose(): void }) {
         <input
           ref={input}
           autoFocus
-          data-kept
           value={typed}
           onChange={(e) => (setTyped(e.target.value), setOpen(true), setError(undefined), (shown.current = -1))}
           onFocus={() => setOpen(true)}

@@ -83,7 +83,7 @@ export { Gate, mayReadKbFile, requestAccess } from "./access/gate.ts";
 export { APP_POLICY } from "./access/page.ts";
 export { AccessStore } from "./access/store.ts";
 export { gitUserName } from "./git-user.ts";
-export { addonFiles, FeaturesHost, resolveFeatures, setInstalledDefaultFeatures, storeFeature, userFeaturesFile, workspaceFeaturesFile } from "./features.ts";
+export { addonFiles, FeaturesHost, INSTALLED_FEATURES, resolveFeatures, setInstalledDefaultFeatures, storeFeature, userFeaturesFile, workspaceFeaturesFile } from "./features.ts";
 export { defaultKb, kbChoice, rememberKb, designDir, migrateToKb, readProjectDir, knowledgeDir } from "./workspace.ts";
 export { readLayoutPath, readLayoutView, writeLayoutView, hasLayout, kicadFootprintCell, installLayoutFootprintSource } from "./layout-store.ts";
 export { migrateLibraryFolders, migrationLine, type LibraryMigration } from "./library-migrate.ts";
@@ -351,7 +351,7 @@ export function attachSession(http: Server, roots: DesignRoots, opts: HostOption
   // Server mode: a non-owner's message is refused in words when it is over their limit (session.ts), and cut off at
   // twice that, before it is all in memory.
   const wssLimited = limits && new WebSocketServer({ noServer: true, perMessageDeflate: deflateOptions(), maxPayload: 2 * limits.settings.uploadBytes });
-  const alive = opts.server ? keepAlive([wssLocal, wssRemote, wssLimited!], PING_MS, (ws) => console.log(`Qixi: ${new Date().toISOString()} a page didn't answer, its connection is ended: ${session.whoIsOn(ws)}`)) : undefined;
+  const alive = opts.server ? keepAlive([wssLocal, wssRemote, wssLimited!]) : undefined;
   http.on("upgrade", (req: IncomingMessage, socket: Duplex, head: Buffer) => {
     if (new URL(req.url ?? "/", "http://localhost").pathname !== RPC_PATH) return; // e.g. Vite's own HMR socket
     // The gate let it through (Q0058), and says who it is.
@@ -400,13 +400,12 @@ const PING_MS = 30_000;
  * Behind a proxy (Q0059): a ping to every page. One that didn't answer the last is gone (a phone that left the Wi-Fi)
  * and is closed, so it doesn't count as one of its person's connections for hours; the traffic keeps the others open.
  */
-export function keepAlive(servers: WebSocketServer[], every = PING_MS, gone?: (ws: WebSocket) => void): NodeJS.Timeout {
+export function keepAlive(servers: WebSocketServer[], every = PING_MS): NodeJS.Timeout {
   const asked = new WeakSet<WebSocket>();
   const t = setInterval(() => {
     for (const s of servers)
       for (const ws of s.clients) {
         if (asked.has(ws)) {
-          gone?.(ws);
           ws.terminate();
           continue;
         }

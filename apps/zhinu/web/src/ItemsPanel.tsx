@@ -25,7 +25,6 @@ import { mainLayoutWindow, openWindows, useBarActions } from "./cell-scope.tsx";
 import type { SearchItem } from "./cell-search.ts";
 import { useZhinu } from "./context.tsx";
 import { cellLoaded } from "./live.ts";
-import { LOCAL_PREFIX } from "./local.ts";
 import { countPageMade } from "./cell-loaded.ts";
 import { can } from "./role.ts";
 import { removeLayout, removeSchematic } from "./remove-views.ts";
@@ -144,7 +143,7 @@ export function ItemsPanel() {
   const [failed, setFailed] = useState<Record<string, string>>({});
   // The Workspace is one list for both apps (Qixi Q0084), so it has cells Zhinü has no schematic of: a library part
   // (Q0029: it opens in the Library view) and a mechanical cell (it opens in 3D).
-  const kbRead = useKbCells(client, kbRev), kbCells = kbRead ?? [];
+  const kbCells = useKbCells(client, kbRev);
   const elsewhere = (id: string): { dir: string; name: string; library?: string } | undefined => {
     if (z.src.designs.some((x) => x.id === id)) return undefined;
     const old = parseLibCellId(id);
@@ -223,10 +222,7 @@ export function ItemsPanel() {
   const mine = z.prefs.workspace?.cells ?? [];
   // Opened last in either app: the order both show (Q0084).
   const usedAt = (id: string) => Object.values(z.prefs.recent ?? {}).flatMap((l) => (l ?? []).filter((r) => r.id === id).map((r) => r.at)).sort((a, b) => Date.parse(b) - Date.parse(a))[0];
-  // A deleted cell keeps its place in the list, for when it comes back from the trash, and has no row until then (batch 51 item 4).
-  const known = (id: string) => !client || !kbRead || id.startsWith(LOCAL_PREFIX) || z.src.designs.some((x) => x.id === id) || !!elsewhere(id);
-  const there = mine.filter(known);
-  const listed = !d || there.includes(d.id) ? there : [d.id, ...there];
+  const listed = !d || mine.includes(d.id) ? mine : [d.id, ...mine];
   listedNow.current = new Set(listed);
   const order = workspaceOrder(listed, z.prefs.recent);
   const labelOf = (id: string) => nameOf(id).name;

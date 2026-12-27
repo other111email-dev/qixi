@@ -24,15 +24,14 @@ export const libCellDir = (c: LibCellRef) => `libraries/${c.library}/${cellFolde
 
 export interface LibCellEntry extends LibCellRef { id: string; description: string }
 
-const readKbCells = (client: SessionClient): Promise<KbCellInfo[]> => client.call("kb.cells", {}).then((r) => r.cells);
-const kbCells = (client: SessionClient): Promise<KbCellInfo[]> => readKbCells(client).catch(() => []);
-/** Every cell of the knowledge base (`kb.cells`), read again when one is made, moved or removed (`rev`): the Workspace lists cells Zhinü has no schematic of too (Qixi Q0084). Undefined until it was read: an empty knowledge base is something else. */
-export function useKbCells(client: SessionClient | undefined, rev: number): KbCellInfo[] | undefined {
-  const [cells, setCells] = useState<KbCellInfo[]>();
+const kbCells = (client: SessionClient): Promise<KbCellInfo[]> => client.call("kb.cells", {}).then((r) => r.cells, () => []);
+/** Every cell of the knowledge base (`kb.cells`), read again when one is made, moved or removed (`rev`): the Workspace lists cells Zhinü has no schematic of too (Qixi Q0084). */
+export function useKbCells(client: SessionClient | undefined, rev: number): KbCellInfo[] {
+  const [cells, setCells] = useState<KbCellInfo[]>([]);
   useEffect(() => {
-    if (!client) return setCells(undefined);
+    if (!client) return setCells([]);
     let live = true;
-    void readKbCells(client).then((l) => live && setCells(l), () => undefined);
+    void kbCells(client).then((l) => live && setCells(l));
     return () => void (live = false);
   }, [client, rev]);
   return cells;

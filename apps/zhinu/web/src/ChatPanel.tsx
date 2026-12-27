@@ -237,10 +237,8 @@ export function ChatPanel() {
       const masked = /^\/check/i.test(t.trim()) && client ? await client.call("masks.check", {}).then((r) => r.parts, () => []) : [];
       const extraHelp = z.has("units") ? UNIT_HELP.filter((l) => z.has("bringup") || !l.includes("/bringup")) : ["- `/usage` how often you used each command (counted on this machine only)"];
       const example = /^\/(play|walkthrough)/i.test(t.trim()) && client ? await client.call("examples.of", {}).then((x) => GUIDES[x.example ?? ""], () => undefined) : undefined;
-      // A walkthrough made just before /play: the server's answer above came after it, but `project` is from before the question (batch 51 item 4).
-      const now = (/^\/(play|walkthrough)/i.test(t.trim()) && (await z.src.latest())) || project;
-      const guide = example && guideWalkthrough(example, now);
-      const r = runChatCommand(t, { project: now, ...(guide ? { guide } : {}), netlist: z.netlist, selection, systemProblems, ...(systemError ? { systemError } : {}), ...(releaseCells ? { releaseCells } : {}), ...(masked.length ? { masked } : {}), extraHelp, refs });
+      const guide = example && guideWalkthrough(example, project);
+      const r = runChatCommand(t, { project, ...(guide ? { guide } : {}), netlist: z.netlist, selection, systemProblems, ...(systemError ? { systemError } : {}), ...(releaseCells ? { releaseCells } : {}), ...(masked.length ? { masked } : {}), extraHelp, refs });
       if (r.reply) ctx.say({ kind: r.error ? "error" : "text", text: r.reply });
       if (r.play === REAL_ID) playReal(client, z.setPlaying);
       else if (r.play) z.setPlaying({ id: r.play, step: 0 });

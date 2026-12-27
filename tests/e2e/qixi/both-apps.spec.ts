@@ -31,7 +31,8 @@ test("Zhinü at / and Niulang at /niulang/ share one session", async ({ page, co
   // Item dropdown (Niulang D0078; the Items panel shows only the open item, D0077), and the board opens from it.
   const n = await context.newPage();
   await n.goto("/niulang/");
-  await expect(n).toHaveTitle("牛郎 Niulang");
+  await expect(n).toHaveTitle("Qixi");
+  await expect(n.locator("html")).toHaveAttribute("data-palette", "niulang");
   await expect(n.locator(".conn-live")).toBeVisible({ timeout: 30_000 });
   const cells = await openPicker(n, "Cell");
   // Found by its name: with nothing typed the list shows eight of a group ("N more, keep typing"), and specs before this one leave cells.
