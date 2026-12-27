@@ -19,8 +19,9 @@ export const REFUSED: Record<string, [number, number]> = {
   io_uring_setup: [425, 425], io_uring_enter: [426, 426], io_uring_register: [427, 427],
   add_key: [248, 217], request_key: [249, 218], keyctl: [250, 219],
   kexec_load: [246, 104], init_module: [175, 105], finit_module: [313, 273], syslog: [103, 116], quotactl: [179, 60],
-  // No network is there; without sockets there is none of its code either.
-  socket: [41, 198],
+  // No network is there; without sockets there is none of its code either. And a socket (a pair, or the run's own output)
+  // can carry open files, where no list shows them.
+  socket: [41, 198], socketpair: [53, 199], sendmsg: [46, 211], sendmmsg: [307, 269],
   // Memory that belongs to no program.
   memfd_create: [319, 279], memfd_secret: [447, 447], shmget: [29, 194], msgget: [68, 186], semget: [64, 190], mq_open: [240, 180],
 };
@@ -28,6 +29,8 @@ export const REFUSED: Record<string, [number, number]> = {
 const CLONE3 = 435;
 const CLONE: [number, number] = [56, 220];
 const CLONE_NEWUSER = 0x10000000, CLONE_THREAD = 0x10000, CLONE_FILES = 0x400;
+/** Memory shared with programs that may come: whole in the kernel while one page of it is mapped, and in no sum of it. */
+const MMAP: [number, number] = [9, 222], MAP_SHARED = 1, MAP_ANONYMOUS = 0x20;
 /** It can give one thread open files of its own, where the look at what a run holds (box.ts) wouldn't find them. */
 const CLOSE_RANGE = 436, CLOSE_RANGE_UNSHARE = 2;
 const EPERM = 1, ENOSYS = 38;
@@ -49,6 +52,12 @@ export function syscallFilter(cpu: string = arch()): Buffer | undefined {
     [JEQ, 0, 1, CLONE3],
     [RET, 0, 0, ERRNO | ENOSYS],
     ...Object.values(REFUSED).flatMap((n): [number, number, number, number][] => [[JEQ, 0, 1, n[at]!], [RET, 0, 0, ERRNO | EPERM]]),
+    [JEQ, 0, 5, MMAP[at]!],
+    [LD, 0, 0, 40], // its fourth argument
+    [JSET, 0, 2, MAP_SHARED],
+    [JSET, 0, 1, MAP_ANONYMOUS],
+    [RET, 0, 0, ERRNO | EPERM],
+    [LD, 0, 0, 0],
     [JEQ, 0, 3, CLOSE_RANGE],
     [LD, 0, 0, 32], // its third argument
     [JSET, 0, 1, CLOSE_RANGE_UNSHARE],

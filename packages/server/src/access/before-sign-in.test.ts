@@ -156,8 +156,41 @@ describe("a server on the internet", () => {
     // The calls of the sign-in page have an end of their own, and it says that the link isn't the reason.
     const got = await flood(BEFORE_SIGN_IN.signIn.burst + 50, () => call(office, { code: "x".repeat(43), look: true }));
     expect(got).toContain(429);
-    expect(JSON.parse((await call(office, { code, look: true })).body)).toMatchObject({ ok: false, again: true, error: expect.stringMatching(/Wait a minute/) });
+    const wrong = await call(office, { code, look: true }); // used above
+    expect(JSON.parse(wrong.body)).toMatchObject({ ok: false, again: true, error: expect.stringMatching(/Wait a minute/) });
+    expect(wrong.headers.connection).toBe("close");
+    for (const bad of [{ code: 5 }, { code: "x".repeat(5000) }]) expect((await call(office, bad)).status).toBe(429);
+    expect((await ask("/sign-in", office, { origin: "https://evil.example", "content-type": "application/json" }, { code })).status).toBe(429);
+    // A neighbour's flood doesn't keep out somebody whose link works.
+    const kim = store.invite({ person: "Kim", level: "viewer", by: "Ben" }).code;
+    await Promise.all([flood(100, () => call(office, { code: "y".repeat(43) })), (async () => {
+      for (let i = 0; i < 20; i++) expect((await call(office, { code: kim, look: true })).status).toBe(200);
+      expect((await call(office, { code: kim })).status).toBe(200);
+    })()]);
     expect((await ask("/api/whoami", office, { cookie })).status).toBe(200);
+  });
+
+  it("a WebSocket before signing in is answered and counted too; a refused body ends the connection", async () => {
+    const open = (more: Record<string, string>) =>
+      new Promise<{ status: number; headers: Record<string, unknown> }>((ok, no) => {
+        const r = request({ host: "127.0.0.1", port, path: "/rpc", headers: { host: NAME, "x-forwarded-proto": "https", connection: "Upgrade", upgrade: "websocket", "sec-websocket-version": "13", "sec-websocket-key": "dGhlIHNhbXBsZSBub25jZQ==", ...more } }, (res) => (res.resume(), ok({ status: res.statusCode!, headers: res.headers })));
+        r.on("upgrade", (res, s) => (s.destroy(), ok({ status: res.statusCode!, headers: res.headers })));
+        r.on("error", no);
+        r.end();
+      });
+    const home = "203.0.113.60", mei = await call(home, { code: store.invite({ person: "Mei", level: "editor", by: "Ben" }).code });
+    const cookie = String(mei.headers["set-cookie"]).split(";")[0]!;
+    expect((await open({ "x-forwarded-for": home })).status).toBe(401);
+    const got = await flood(BEFORE_SIGN_IN.other.burst + 100, () => open({ "x-forwarded-for": home }));
+    expect(got.filter((s) => s === 429).length).toBeGreaterThan(30);
+    expect(Number((await open({ "x-forwarded-for": home })).headers["retry-after"])).toBeGreaterThan(0);
+    expect((await ask("/", home)).status).toBe(429);
+    expect((await open({ "x-forwarded-for": home, cookie, origin: ORIGIN })).status).toBe(101);
+    expect((await open({ "x-forwarded-for": home, cookie, origin: "https://evil.example" })).status).toBe(403);
+    for (const [path, more] of [["/api/file", {}], ["/x", {}], ["/x", { host: "other.example" }], ["/sign-in", {}]] as const) {
+      const r = await ask(path, "203.0.113.61", { ...more }, { a: 1 });
+      expect([r.status >= 400, r.headers.connection], path).toEqual([true, "close"]);
+    }
   });
 
   it("an office of forty signs in at once, each with a page, a look and a yes", async () => {

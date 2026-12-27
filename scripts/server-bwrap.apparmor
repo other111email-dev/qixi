@@ -5,6 +5,9 @@
 # kernel are often reached through them. That stays on for the whole machine. Here one program, /usr/bin/bwrap, may make
 # one, and what it starts in there can't use any of a namespace's rights: the second profile refuses them all, and lies
 # over the first (`&`), so it can only take away. That is the same shape as the profile AppArmor's own project offers.
+#
+# It goes by the program, not by who starts it: every user of the machine may make a sandbox with bubblewrap then. So it is
+# for a machine that runs only Qixi, which is what server-machine.sh makes.
 abi <abi/4.0>,
 include <tunables/global>
 

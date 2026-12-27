@@ -27,7 +27,7 @@ import { basename, delimiter, dirname, isAbsolute, join, relative, resolve } fro
 import { DIGITAL_FILE, type Element, parseRaw, type RawPlot, type Solver, spiceDeck } from "@zhinu/core";
 import { programFolder } from "../fence.ts";
 import { JobError, type JobOwner } from "../jobs.ts";
-import { askNgspice, askPython, boxNeeded, boxState, NO_BOX, startNgspice } from "./box.ts";
+import { askNgspice, askPython, boxNeeded, boxState, NO_BOX, OPEN, startNgspice } from "./box.ts";
 import { deckFiles } from "./included.ts";
 
 export interface NgspiceInfo {
@@ -259,11 +259,11 @@ export async function runNgspice(deck: string, runs: string[][], opts: { timeout
     let log = "";
     try {
       const r = await ngspiceRun(info, dir, timeout, opts.job ?? {}, { models: files.files, vars: files.vars, own: opts.osdi ?? [] });
-      log = shortLog(`${r.stdout}\n${r.stderr}`);
+      log = await shortLog(`${r.stdout}\n${r.stderr}`);
       if (r.big.includes("out.raw")) throw new Error(tooBig(r.fileBytes));
     } catch (e) {
       // A stop, a timeout or a crash: the caller gets the error (D0251), never a hang.
-      if (e instanceof JobError) throw new Error(e.reason === "crashed" ? `${e.message}. ${problems(shortLog(`${e.stdout}\n${e.stderr}`))}`.trim() : e.message);
+      if (e instanceof JobError) throw new Error(e.reason === "crashed" ? `${e.message}. ${problems(await shortLog(`${e.stdout}\n${e.stderr}`))}`.trim() : e.message);
       throw e;
     }
     if (!existsSync(raw)) throw new Error(`ngspice didn't produce results. ${problems(log) || "No message from ngspice."}`);
@@ -311,26 +311,100 @@ function* linesOf(log: string): Generator<string> {
 }
 /** The longest line that is read or shown. */
 const LINE_MAX = 1000;
-/** Chosen: what a log keeps of its start and of its end, and how many telling lines of what lies between. */
-const LOG_END = 1_000_000, LOG_BETWEEN = 200;
+/** Chosen: what a log keeps of its start and of its end, and of what lies between: lines about errors, values it printed, and of those for one name. */
+const LOG_END = 1_000_000, LOG_ERRORS = 200, LOG_VALUES = 2000, LOG_VALUES_OF_ONE = 100;
+/** Bytes that are looked through before others get their turn (chosen: well under 0.2 s here). */
+const LOG_PIECE = 4_000_000;
+/**
+ * What Qixi decides by whether a run can be trusted (below here, in verilog.ts and in handlers.ts), in small letters:
+ * each has room of its own in a shortened log, so no other line can push it out. A new check of a log needs its words
+ * here (sim-log.test.ts). Plain words, since one pattern of all of them took ten times as long.
+ */
+const DECIDING = [
+  "time reversal", "zhinu verilog runs", "$finish called at", "fatal: ", "failed to load simulation binary", "no entry function", "icarus shim failed", "mismatched xspice/co-simulator",
+  "can not be reused", "cannot open shared library", "cannot open dynamic library", "cannot open dll", "unable to find definition", "unknown model", "d_cosim", "d_process", "transient op started",
+  "source stepping failed", "gmin stepping failed", "no convergence in dc", "dc solution failed", "iteration limit reached", "circuit not parsed", "error opening osdi lib",
+  ".osdi couldn't be loaded", "cannot recover and awaits to be detached", "fatal error in ngspice, exit",
+];
+const AS_SAID: Record<string, RegExp> = { "fatal: ": /^FATAL: \S+:\d+:/, "$finish called at": /^\S+:\d+: \$finish called at/ };
+/** `gain = 1.5e+01`: what .meas and print say. */
+const VALUE = /^[ \t]*([^\s=]{1,200})[ \t]*=[ \t]*[-+]?\.?\d/gm;
 
 /**
  * A log short enough to keep, show and search (Q0095: a script can print without end, and the server has one thread for
- * everybody): its start, its end, and of what lies between the lines that say something about the run itself.
+ * everybody): its start, its end, and of what lies between the lines that say something about the run itself, and the
+ * values it printed. What is missing is said.
  */
-export function shortLog(log: string): string {
+export async function shortLog(log: string): Promise<string> {
   if (log.length <= 2 * LOG_END) return log;
   const from = log.lastIndexOf("\n", LOG_END) + 1 || LOG_END, to = log.indexOf("\n", log.length - LOG_END) + 1 || log.length - LOG_END;
-  const between: string[] = [], telling = /time reversal|Zhinu Verilog runs|\$finish called at|^FATAL|error|failed|cannot|unable to/gim;
-  telling.lastIndex = from;
-  for (let m = telling.exec(log); m && m.index < to && between.length < LOG_BETWEEN; m = telling.exec(log)) {
-    // Near it only: a line may be all of the log.
-    const before = Math.max(from, m.index - LINE_MAX), start = before + log.slice(before, m.index).lastIndexOf("\n") + 1;
-    const after = log.slice(m.index, m.index + LINE_MAX), nl = after.indexOf("\n"), end = m.index + (nl < 0 ? after.length : nl);
-    between.push(log.slice(start, end));
-    telling.lastIndex = Math.max(end, m.index + 1);
+  const deciding: string[] = [], errors: string[] = [], values: string[] = [], of = new Map<string, number>();
+  // The first two lines of each: once it has them its words aren't looked for any more, so a log full of them costs nothing.
+  let left = DECIDING.map((words) => ({ words, n: 0 })), osdi = 0, moreErrors = false, moreValues = false;
+  for (let at = from; at < to; ) {
+    // Whole lines, unless one is longer than a piece.
+    const cut = at + LOG_PIECE >= to ? to : log.lastIndexOf("\n", at + LOG_PIECE) + 1;
+    const piece = log.slice(at, cut > at ? cut : at + LOG_PIECE);
+    at += piece.length;
+    // Only the İ gets longer in small letters; then nothing would be where it was.
+    const small = piece.replaceAll("İ", "I").toLowerCase();
+    /** The line around a place, or what is near it: a line may be all of the log. */
+    const lineAt = (k: number) => {
+      const before = Math.max(0, k - LINE_MAX), start = before + piece.slice(before, k).lastIndexOf("\n") + 1;
+      const after = piece.slice(k, k + LINE_MAX), nl = after.indexOf("\n"), end = k + (nl < 0 ? after.length : nl);
+      return { text: piece.slice(start, end), end };
+    };
+    const found: { k: number; text: string }[] = [];
+    for (const d of left)
+      for (let k = small.indexOf(d.words), next = 0; k >= 0 && d.n < 2; k = small.indexOf(d.words, next)) {
+        const line = lineAt(k);
+        next = Math.max(line.end, k + 1);
+        // As Icarus says it, with the place (verilogFinished): the same words printed by the Verilog take no room.
+        if (AS_SAID[d.words] && !AS_SAID[d.words]!.test(line.text)) continue;
+        d.n++;
+        found.push({ k, text: line.text });
+      }
+    left = left.filter((d) => d.n < 2);
+    // "osdi … version" in one line.
+    for (let k = osdi < 2 ? small.indexOf("osdi") : -1; k >= 0 && osdi < 2; ) {
+      const line = lineAt(k);
+      if (small.slice(k, line.end).includes("version")) (osdi++, found.push({ k, text: line.text }));
+      k = small.indexOf("osdi", Math.max(line.end, k + 1));
+    }
+    deciding.push(...new Set(found.sort((a, b) => a.k - b.k).map((x) => x.text)));
+    const telling = /error|failed|cannot|unable to/g;
+    for (let m = moreErrors ? null : telling.exec(small); m; m = telling.exec(small)) {
+      if (errors.length >= LOG_ERRORS) {
+        moreErrors = true;
+        break;
+      }
+      const line = lineAt(m.index);
+      errors.push(line.text);
+      telling.lastIndex = Math.max(line.end, m.index + 1);
+    }
+    VALUE.lastIndex = 0;
+    for (let v = values.length < LOG_VALUES || !moreValues ? VALUE.exec(piece) : null; v; v = VALUE.exec(piece)) {
+      const n = of.get(v[1]!) ?? 0;
+      if (values.length >= LOG_VALUES || n >= LOG_VALUES_OF_ONE) {
+        moreValues = true;
+        if (values.length >= LOG_VALUES) break;
+        continue;
+      }
+      of.set(v[1]!, n + 1);
+      values.push(lineAt(v.index + v[0].length).text);
+    }
+    await new Promise((ok) => setImmediate(ok));
   }
-  return [log.slice(0, from).trimEnd(), `Zhinü: ${Math.round((to - from) / 1e5) / 10} MB of the log are left out here${between.length ? "; its lines about errors:" : "."}`, ...between, "Zhinü: the end of the log:", log.slice(to)].join("\n");
+  const part = (what: string, lines: string[]) => (lines.length ? [`Zhinü: ${what}:`, ...lines] : []);
+  return [
+    log.slice(0, from).trimEnd(),
+    `Zhinü: ${Math.round((to - from) / 1e5) / 10} MB of the log are left out here${deciding.length + errors.length + values.length ? ", but for what follows" : ""}.`,
+    ...part("lines that say how the run went", deciding),
+    ...part(`its lines about errors${moreErrors ? ` (the first ${LOG_ERRORS}, there are more)` : ""}`, errors),
+    ...part(`values it printed${moreValues ? ` (not all: at most ${LOG_VALUES}, and ${LOG_VALUES_OF_ONE} of one name)` : ""}`, values),
+    "Zhinü: the end of the log:",
+    log.slice(to),
+  ].join("\n");
 }
 
 /** The lines of a log that say what went wrong. */
@@ -393,7 +467,9 @@ export async function runDeckIn(deck: string, dir: string, opts: { timeoutMs?: n
     const r = await ngspiceRun(info, dir, timeout, opts.job ?? {}, { ...opts, models: files.files, vars: files.vars });
     log = [r.stdout, r.stderr, ...r.notes].join("\n");
     if (r.big.length) crashed = tooBig(r.fileBytes);
-    else if (info.sandbox && hidden(log)) log += `\n${SEES}\n`;
+    else if (info.sandbox && hidden(log)) log += `\n${SEES}${files.files.length > MANY_FILES ? ` ${DEEP}` : ""}\n`;
+    // jobs.ts keeps no more of it.
+    if (Math.max(r.stdout.length, r.stderr.length) >= LOG_KEPT) log += `\nZhinü: ngspice printed more than ${LOG_KEPT >> 20} MB; what came after that is lost, values too.\n`;
   } catch (e) {
     if (!(e instanceof JobError)) throw e;
     log = `${e.stdout}\n${e.stderr}`;
@@ -417,14 +493,19 @@ export async function runDeckIn(deck: string, dir: string, opts: { timeoutMs?: n
   const unread: string[] = [];
   const plots = existsSync(raw) && !stopped ? parseRaw(await readFile(raw, "utf8"), unread) : [];
   const printed = log.length;
-  log = shortLog(log).replace(/\n{3,}/g, "\n\n") + unread.map((u) => `\nZhinü: too much for one run: ${u}.\n`).join("");
+  log = (await shortLog(log)).replace(/\n{3,}/g, "\n\n") + unread.map((u) => `\nZhinü: too much for one run: ${u}.\n`).join("");
   return { plots, log, timedOut, printed, ...(unread.length ? { unread } : {}), ...(stopped ? { stopped } : {}), ...(crashed ? { crashed } : {}) };
 }
 
 const DECK = "deck.cir";
 const tooBig = (bytes: number | undefined) => `its results are over ${bytes && Number.isFinite(bytes) ? `${Math.round(bytes / 1e6)} MB` : "the size allowed"}, more than one simulation may give. Shorten the .tran, or slow down what switches fastest`;
+/** What a job keeps of a program's output (jobs.ts, its default): the rest is lost. */
+export const LOG_KEPT = 32 << 20;
 const hidden = (log: string) => /no such file or directory|can't open|cannot open|could not open|read-only file system/i.test(log);
 const SEES = "Zhinü: the simulation runs in a sandbox. It reads the model files it names with .include or .lib, and writes only in its own folder.";
+/** From so many model files on, the number of open files may be why one can't be read (chosen, under box.ts's limit). */
+const MANY_FILES = 50;
+const DEEP = `It may have ${OPEN} files open at once, and ngspice keeps each one open while it reads those it includes: models that include each other more than about ${MANY_FILES} deep can't be read. Put them in fewer files.`;
 
 /** One ngspice run as a job (D0251), by either path (D0098): the program in batch mode, or the shared library through the Python helper. */
 function ngspiceRun(info: NgspiceInfo, dir: string, timeoutMs: number, job: JobOwner, o: { models: string[]; vars: Record<string, string>; own?: string[]; cmPath?: string; env?: NodeJS.ProcessEnv; helpers?: boolean; addressKb?: number; maxResultBytes?: number; onStart?: (jobId: string) => void }) {

@@ -61,6 +61,8 @@ export const NIULANG_READS: ReadonlySet<string> = new Set([
   "library.find", "library.uses",
   "drawing.get", "drawing.list", "draw.read", "draw.check", "intent.about",
   "strength.get", "strength.field", "strength.stop", "vibration.get", "vibration.field", "heat.get", "heat.field", "heat.time", "motion.get", "motion.frames", "motion.stop", "engine.get",
+  // The person's slicer (Qixi Q0094): `slicer.set` writes Qixi's own settings folder, not the knowledge base.
+  "slicer.get", "slicer.set", "slicer.slice", "slicer.open", "slicer.stop", "slicer.now",
 ]);
 
 /** Does this call write (so the kept knowledge base is dropped around it)? Unknown names write, to be safe. */

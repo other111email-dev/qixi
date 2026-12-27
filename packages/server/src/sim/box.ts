@@ -24,7 +24,7 @@
  */
 import { execFile } from "node:child_process";
 import { closeSync, constants, copyFileSync, createReadStream, createWriteStream, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statfsSync, statSync, symlinkSync, writeFileSync } from "node:fs";
-import { mkdtemp, opendir, rm, stat } from "node:fs/promises";
+import { mkdtemp, open, opendir, readdir, readFile, rm, stat } from "node:fs/promises";
 import { homedir, release, totalmem } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { pipeline } from "node:stream/promises";
@@ -50,7 +50,7 @@ export function simulationsOnServer(s: Server): void {
   server = s;
   // One thread reads for everybody. ngspice writes 22 characters a value, so its largest file here has 4 million.
   RAW_MAX.values = 5_000_000;
-  VCD_MAX.words = 5_000_000;
+  VCD_MAX.words = 3_000_000;
 }
 /** Nothing may be simulated here without the box. */
 export const boxNeeded = (): boolean => !!server || process.env["QIXI_SERVER"] === "1";
@@ -142,7 +142,7 @@ const TASKS = 64, TASKS_FIRMWARE = 160;
 /** Files a run may leave, and may have at any time (in folders too). */
 const FILES_KEPT = 200, FILES_MAX = 2000;
 /** Open files of one process: with firmware or Verilog, Node's own too. */
-const OPEN = 64, OPEN_FIRMWARE = 256;
+export const OPEN = 64, OPEN_FIRMWARE = 256;
 /** All of a run's files together, in result files. */
 const FILES_TOTAL = 4;
 const LOOK_MS = 150;
@@ -235,6 +235,8 @@ async function dropScratch(dir: string): Promise<void> {
   });
 }
 
+/** It went while it was looked for. Anything else (no right to, a path too long to ask for) is something that can't be seen. */
+const GONE = /^(ENOENT|ENOTDIR)$/;
 /** Files and bytes in a folder, room set aside in them too; stops counting at FILES_MAX. Links aren't followed. `closed`: a folder that doesn't let itself be looked into. */
 async function usage(dir: string): Promise<{ files: number; bytes: number; closed: boolean }> {
   let files = 0, bytes = 0, closed = false;
@@ -245,85 +247,111 @@ async function usage(dir: string): Promise<{ files: number; bytes: number; close
         if (++files > FILES_MAX) break;
         if (e.isDirectory()) todo.push(join(d, e.name));
         else if (e.isFile()) {
-          const s = await stat(join(d, e.name)).catch((x: NodeJS.ErrnoException) => ((closed ||= x.code === "EACCES"), undefined));
+          const s = await stat(join(d, e.name)).catch((x: NodeJS.ErrnoException) => ((closed ||= !GONE.test(codeOf(x))), undefined));
           bytes += Math.max(s?.size ?? 0, (s?.blocks ?? 0) * 512);
         }
       }
     } catch (x) {
-      // Else it went meanwhile.
-      if ((x as NodeJS.ErrnoException).code === "EACCES") closed = true;
+      if (!GONE.test(codeOf(x))) closed = true;
     }
   }
   return { files, bytes, closed };
 }
 
-/** Of all of a run's processes: lines of what they have mapped (bytes of text), and open files, that are looked through. More is too many. */
-const MAPS_MAX = 8_000_000, FDS_MAX = 5000;
+/**
+ * Of all of a run's processes: bytes of the kernel's lists of what they have mapped, and open files, that are looked
+ * through (chosen). Node has about 50 kB of such a list, so eight emulators stay far under it. More is too much to look at.
+ */
+const MAPS_MAX = 1_500_000, FDS_MAX = 5000;
 interface Held {
-  /** Memory of their own, and what they share with nobody outside (kB). */
+  /** Memory of their own with its page tables and what is swapped out, and what they share with nobody outside (kB). */
   kb: number;
   tasks: number;
   /** Bytes on disk that no folder shows: files deleted while open or mapped. */
   bytes: number;
-  /** One of them can't be looked at, or has too much to look at. */
+  /** One of them can't be looked at. */
   hides: boolean;
+  /** There is more than is looked through. */
+  tooMuch: boolean;
+  /** Threads that came and went while they were looked at. */
+  churns: boolean;
 }
+const codeOf = (e: unknown) => (e as NodeJS.ErrnoException).code ?? "";
+/** What the kernel puts on a computer: no run can write there, and an update may have replaced one while a run has it open. */
+const SYSTEMS = /^\/(usr|bin|sbin|lib|lib32|lib64|nix\/store)\//;
+
 /**
- * What a process and all it started hold. Shared memory counts whole, by its size: what a process shares and doesn't
- * touch just now is in none of the kernel's sums for it (RssShmem), and is there all the same.
+ * What a process and all it started hold. In small steps, none of which holds the server's one thread up: a program
+ * decides how much there is to read. `fileBytes`: how big one file may be.
  */
-function held(pid: number): Held {
-  let kb = 0, tasks = 0, text = 0, fds = 0, hides = false;
+async function held(pid: number, fileBytes: number): Promise<Held> {
+  let kb = 0, tasks = 0, text = 0, fds = 0, hides = false, tooMuch = false, churns = false;
   const shared = new Map<string, number>(), deleted = new Map<string, number>();
   const most = (m: Map<string, number>, k: string, v: number) => void m.set(k, Math.max(m.get(k) ?? 0, v));
   const todo = [pid];
   /** Bubblewrap itself: outside the box, and its first process inside. */
   const own = new Set(todo);
-  for (let p = todo.pop(); p !== undefined && tasks < 1000; p = todo.pop()) {
+  for (let p = todo.pop(); p !== undefined && tasks < 1000 && !tooMuch; p = todo.pop()) {
     /** Its thread that is looked at: they share memory and open files (box-filter.ts sees to that), and the first may have ended before the rest. */
-    let at = "";
+    let at = "", gone = false, threads = 0;
     try {
-      for (const t of readdirSync(`/proc/${p}/task`)) {
+      for (const t of await readdir(`/proc/${p}/task`)) {
         tasks++;
-        const children = readFileSync(`/proc/${p}/task/${t}/children`, "utf8").split(" ").filter(Boolean).map(Number);
-        todo.push(...children);
-        if (p === pid) for (const c of children) own.add(c);
-        const status = at ? "" : readFileSync(`/proc/${p}/task/${t}/status`, "utf8");
-        if (!/^VmSize:/m.test(status)) continue;
-        at = `/proc/${p}/task/${t}`;
-        kb += Number(/^RssAnon:\s+(\d+)/m.exec(status)?.[1] ?? 0);
+        threads++;
+        try {
+          const children = (await readFile(`/proc/${p}/task/${t}/children`, "utf8")).split(" ").filter(Boolean).map(Number);
+          todo.push(...children);
+          if (p === pid) for (const c of children) own.add(c);
+          const status = at ? "" : await readFile(`/proc/${p}/task/${t}/status`, "utf8");
+          if (!/^VmSize:/m.test(status)) continue;
+          at = `/proc/${p}/task/${t}`;
+          for (const m of status.matchAll(/^(?:RssAnon|VmPTE|VmSwap|HugetlbPages):\s+(\d+)/gm)) kb += Number(m[1]);
+        } catch (e) {
+          if (!/^(ENOENT|ESRCH)$/.test(codeOf(e))) throw e;
+          gone = true;
+        }
       }
+      if (gone && threads > 1) churns = true;
       // Without memory it has ended, and nobody asked how: it holds nothing.
       if (!at || own.has(p)) continue;
-      if (text > MAPS_MAX || fds > FDS_MAX) {
-        hides = true;
-        continue;
+      const parts: string[] = [], f = await open(`${at}/maps`, "r");
+      try {
+        const b = Buffer.alloc(65_536);
+        for (let n = 1; n > 0 && !tooMuch; ) {
+          n = (await f.read(b, 0, b.length, null)).bytesRead;
+          parts.push(b.toString("latin1", 0, n));
+          tooMuch = (text += n) > MAPS_MAX;
+        }
+      } finally {
+        await f.close();
       }
-      const maps = readFileSync(`${at}/maps`, "utf8");
-      text += maps.length;
+      if (tooMuch) break;
       // from-to perms offset device inode path
-      for (const m of maps.matchAll(/^([0-9a-f]+)-([0-9a-f]+) \S+ ([0-9a-f]+) (\S+) (\d+) +(\/.*) \(deleted\)$/gm)) {
-        const size = parseInt(m[2]!, 16) - parseInt(m[1]!, 16) + parseInt(m[3]!, 16);
-        if (/^\/(dev\/zero|memfd:|SYSV)/.test(m[6]!)) most(shared, `${m[4]} ${m[5]}`, size);
-        else most(deleted, m[5]!, size);
+      for (const m of parts.join("").matchAll(/^([0-9a-f]+)-([0-9a-f]+) \S+ ([0-9a-f]+) (\S+) (\d+) +(\/.*) \(deleted\)$/gm)) {
+        // Shared memory is in the kernel whole while one page of it is mapped, and in none of its sums for a process. The
+        // filter refuses it (box-filter.ts), and what is there all the same (/dev/zero mapped shared) got round it.
+        if (/^\/(dev\/zero|memfd:|SYSV)/.test(m[6]!) && syscallFilter()) hides = true;
+        // A processor without a filter: by its size as far as it shows.
+        else if (/^\/(dev\/zero|memfd:|SYSV)/.test(m[6]!)) most(shared, `${m[4]} ${m[5]}`, parseInt(m[2]!, 16) - parseInt(m[1]!, 16) + parseInt(m[3]!, 16));
+        // One page of a deleted file keeps all of it, and nothing here says how big it is: as big as one may be.
+        else if (!SYSTEMS.test(m[6]!)) most(deleted, m[5]!, fileBytes);
       }
-      for (const fd of readdirSync(`${at}/fd`)) {
-        if (++fds > FDS_MAX) break;
-        const s = statSync(`${at}/fd/${fd}`, { throwIfNoEntry: false });
-        if (s?.isFile() && s.nlink === 0) most(deleted, String(s.ino), s.blocks * 512);
+      const names = await readdir(`${at}/fd`);
+      if ((fds += names.length) > FDS_MAX) tooMuch = true;
+      for (let i = 0; i < names.length && !tooMuch; i += 32) {
+        const some = await Promise.all(names.slice(i, i + 32).map((n) => stat(`${at}/fd/${n}`).catch((e) => {
+          if (/^(EACCES|EPERM)$/.test(codeOf(e))) throw e;
+        })));
+        for (const s of some) if (s?.isFile() && s.nlink === 0) most(deleted, String(s.ino), s.blocks * 512);
       }
     } catch (e) {
-      if (!/^(EACCES|EPERM)$/.test((e as NodeJS.ErrnoException).code ?? "")) continue; // it ended meanwhile
+      if (!/^(EACCES|EPERM)$/.test(codeOf(e))) continue; // it ended meanwhile
       // So does one that is just ending refuse: then its memory is gone.
-      try {
-        if (/^VmSize:/m.test(readFileSync(`${at || `/proc/${p}`}/status`, "utf8"))) hides = true;
-      } catch {
-        // gone
-      }
+      if (/^VmSize:/m.test(await readFile(`${at || `/proc/${p}`}/status`, "utf8").catch(() => ""))) hides = true;
     }
   }
   const sum = (m: Map<string, number>) => [...m.values()].reduce((x, y) => x + y, 0);
-  return { kb: kb + sum(shared) / 1024, tasks, bytes: sum(deleted), hides };
+  return { kb: kb + sum(shared) / 1024, tasks, bytes: sum(deleted), hides, tooMuch, churns };
 }
 
 /**
@@ -351,6 +379,42 @@ export async function allEnded(info: string): Promise<boolean> {
 
 /** Free space that stays on a server's disk whoever simulates; for others than owners the server's own setting holds too (access/limits.ts). Chosen. */
 export const FREE = { bytes: 500 * MB };
+
+/** Runs in the box that go on now, for when the disk gets full. */
+interface Running {
+  /** Free space that must stay, for whoever's run this is. */
+  floor: () => number;
+  /** Bytes it had on the disk when it was last looked at. */
+  holds: number;
+  stopping: boolean;
+  stop: (why: string) => void;
+}
+const running = new Set<Running>();
+/** How long after stopping one run its room is waited for before the next one is stopped (chosen). */
+const ROOM_MS = 1500;
+let madeRoom = 0;
+/** The disk is nearly full: the run that has most on it is stopped, and only if that wasn't enough the next one. */
+function makeRoom(free: number): void {
+  const low = [...running].filter((r) => free < r.floor() && !r.stopping), now = Date.now();
+  if (!low.length || now - madeRoom < ROOM_MS) return;
+  madeRoom = now;
+  const most = low.reduce((a, b) => (b.holds > a.holds ? b : a));
+  most.stopping = true;
+  most.stop("the server's disk is nearly full, and of the simulations running now it holds the most of it");
+}
+const freeAt = (dir: string): number => {
+  try {
+    const s = statfsSync(dir);
+    return s.bavail * s.bsize;
+  } catch {
+    return Infinity;
+  }
+};
+/** Nothing starts while the disk is nearly full. A moment is waited: the run that filled it may just be going. */
+async function roomToStart(floor: number): Promise<void> {
+  mkdirSync(scratchRoot(), { recursive: true, mode: 0o700 });
+  for (const until = Date.now() + 2 * ROOM_MS; freeAt(scratchRoot()) < floor; await new Promise((ok) => setTimeout(ok, 200))) if (Date.now() > until) throw new Error("The simulation wasn't started: the server's disk is nearly full. Its owner has to make room");
+}
 
 /** Names Qixi writes in a run's folder itself, or that agents read as instructions. */
 const NOT_THEIRS = /^(run\.json|results\.jsonl|setup\.json|firmware\.json|log\.txt|plot-view\.json|(agents|claude|gemini)(\.local)?\.md)$/i;
@@ -530,10 +594,13 @@ export async function startNgspice(r: NgspiceRun): Promise<NgspiceRan> {
   }
   const no = r.models.map((f) => [f, mayNotRead(f)] as const).find(([, why]) => why);
   if (no) throw new Error(`The simulation reads ${withoutFolders(no[0], [])}: ${no[1]}`);
+  const person = asked(), floor = () => Math.max(FREE.bytes, person?.diskFloor ?? 0);
+  if (box.needed) await roomToStart(floor());
   const scratch = await makeScratch(), run = join(scratch, "run");
+  const me: Running = { floor, holds: 0, stopping: false, stop: () => {} };
   let unwatch: (() => void) | undefined, look: ReturnType<typeof setTimeout> | undefined, ended = false, over: string | undefined;
   /** Stopped for what it wrote: then nothing of it is kept but its log. */
-  let full = false, hiding = 0;
+  let full = false, hiding = 0, churning = 0;
   try {
     const before = giveInputs(r.dir, run);
     const lim = { ...limits(), ...(r.fileBytes ? { fileBytes: Math.min(r.fileBytes, limits().fileBytes) } : {}), ...(r.addressKb ? { addressKb: r.addressKb } : {}) };
@@ -544,36 +611,34 @@ export async function startNgspice(r: NgspiceRun): Promise<NgspiceRan> {
     const [cmd, args] = command(r.argv, { scratch, at: [real, ...dirs.slice(1)], reads: [programFolder(r.argv[0]!), r.argv[0]!, ...r.own, ...r.models, ...(mine ? [rc] : [])], limits: lim, helpers: !!r.helpers, cpuS: Math.ceil(r.timeoutMs / 1000) * 8 });
     const job = jobs.run({ kind: "ngspice", label, ...by, command: cmd, args, cwd: "/", timeoutMs: r.timeoutMs, env, endedBy: signalOf, boxed: true });
     r.onStart?.(job.id);
-    // On a server (Q0059): stopped when its results fill the disk or the person's day.
+    // On a server (Q0059): stopped when its results fill the person's day. The disk is `makeRoom`'s.
     unwatch = asked()?.watchFolder(run, (why) => {
       full = true;
       jobs.cancel(job.id, why);
-    });
+    }, { disk: false });
     const stop = (why: string, forSize = false) => {
       over ??= why;
       full ||= forSize;
       jobs.cancel(job.id, why);
     };
-    const free = () => {
-      try {
-        const s = statfsSync(scratch);
-        return s.bavail * s.bsize;
-      } catch {
-        return Infinity;
-      }
-    };
+    me.stop = (why) => stop(why, true);
+    if (box.needed) running.add(me);
     const watch = async () => {
-      const pid = jobs.get(job.id)?.pid, h = pid ? held(pid) : undefined, u = await usage(scratch);
+      const pid = jobs.get(job.id)?.pid, h = pid ? await held(pid, lim.fileBytes) : undefined, u = await usage(scratch);
       // It ended while this looked: its folder may be gone.
       if (ended) return;
       // Twice in a row: a program that is just starting can't be looked at for a moment.
       hiding = h?.hides || u.closed ? hiding + 1 : 0;
+      // Threads come and go in honest programs too, but not at every look for a second.
+      churning = h?.churns ? churning + 1 : 0;
+      me.holds = u.bytes + (h?.bytes ?? 0);
       if (h && h.kb > lim.totalKb) stop(`it took more than ${Number((lim.totalKb / 1024 / 1024).toFixed(1))} GB of memory`);
       else if (h && h.tasks > 2 * TASKS_FIRMWARE) stop("it started too many programs");
       else if (u.files > FILES_MAX) stop(`it made more than ${FILES_MAX} files`, true);
-      else if (u.bytes + (h?.bytes ?? 0) > FILES_TOTAL * lim.fileBytes) stop(`it wrote more than ${Math.round((FILES_TOTAL * lim.fileBytes) / MB)} MB`, true);
-      else if (hiding > 1) stop("it hides how much it holds (a folder or a program that can't be looked into)", true);
-      else if (box.needed && free() < FREE.bytes) stop("the server's disk is nearly full", true);
+      else if (me.holds > FILES_TOTAL * lim.fileBytes) stop(`it wrote more than ${Math.round((FILES_TOTAL * lim.fileBytes) / MB)} MB`, true);
+      else if (h?.tooMuch) stop("it has more mapped or open than Qixi can look through", true);
+      else if (hiding > 1 || churning > 6) stop("it hides how much it holds (a folder or a program that can't be looked into)", true);
+      else if (box.needed) makeRoom(freeAt(scratch));
       look = setTimeout(() => void watch(), LOOK_MS);
     };
     look = setTimeout(() => void watch(), LOOK_MS);
@@ -598,6 +663,7 @@ export async function startNgspice(r: NgspiceRun): Promise<NgspiceRan> {
     ended = true;
     clearTimeout(look);
     unwatch?.();
+    running.delete(me);
     await dropScratch(scratch);
   }
 }

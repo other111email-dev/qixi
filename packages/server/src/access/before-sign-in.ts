@@ -5,6 +5,7 @@
  * It keeps a flood cheap; it doesn't guard the links, which are 256 random bits and can't be guessed. So it is wide
  * enough for a whole office behind one address, and:
  *  - someone who is signed in is never counted or refused, whatever else comes from their address (the gate asks first);
+ *  - a link that works is never counted or refused either: the gate looks it up first;
  *  - signing in has an allowance of its own: old tabs of the same office that ask again and again, or somebody loading
  *    the page over and over, don't use it up.
  *

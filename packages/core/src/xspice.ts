@@ -455,10 +455,11 @@ export function parseVcd(text: string, said?: string[]): DigitalSignal[] {
   const ids = new Map<string, DigitalSignal>();
   let mult = 1;
   let per = 1e12;
-  let pos = 0;
+  let pos = 0, read = 0;
+  /** The next word; none when there are too many, whatever they are for. */
   const next = (): string | undefined => {
     while (pos < text.length && text.charCodeAt(pos) <= 32) pos++;
-    if (pos >= text.length) return undefined;
+    if (pos >= text.length || read > VCD_MAX.words || ++read > VCD_MAX.words) return undefined;
     const from = pos;
     while (pos < text.length && text.charCodeAt(pos) > 32) pos++;
     return text.slice(from, Math.min(pos, from + 10_000));
@@ -469,7 +470,7 @@ export function parseVcd(text: string, said?: string[]): DigitalSignal[] {
     for (let w = next(); w !== undefined && w !== "$end"; w = next()) if (parts.length < 8) parts.push(w);
     return parts;
   };
-  let now = 0, changes = 0, more = 0, read = 0;
+  let now = 0, changes = 0, more = 0;
   const set = (id: string, v: string) => {
     const s = ids.get(id);
     if (!s) return;
@@ -479,8 +480,8 @@ export function parseVcd(text: string, said?: string[]): DigitalSignal[] {
     else if (!s.v.length || s.v[s.v.length - 1] !== lv) (s.t.push(now), s.v.push(lv), changes++);
   };
   for (let t = next(); t !== undefined; t = next()) {
-    if (changes >= VCD_MAX.changes || ++read > VCD_MAX.words) {
-      said?.push(`the digital signals change too often: they were read up to ${now} s`);
+    if (changes >= VCD_MAX.changes) {
+      read = Infinity;
       break;
     }
     if (t === "$timescale") {
@@ -503,6 +504,7 @@ export function parseVcd(text: string, said?: string[]): DigitalSignal[] {
       if (id !== undefined) set(id, t.slice(1).slice(-1));
     }
   }
+  if (read > VCD_MAX.words) said?.push(`the digital signals change too often: they were read up to ${now} s`);
   if (more) said?.push(`only the first ${VCD_MAX.signals} digital signals were read, ${more} left out`);
   return [...ids.values()];
 }

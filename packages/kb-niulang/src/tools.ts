@@ -20,6 +20,7 @@ import { VIBRATION_TOOLS } from "./vibration-tools.ts";
 import { HEAT_TOOLS } from "./heat-tools.ts";
 import { ROUTE_TOOLS } from "./route-tools.ts";
 import { DRAWING_TOOLS } from "./drawing-tools.ts";
+import { SLICER_TOOLS } from "./slicer-tools.ts";
 
 /** Run a command as the asker; `by` is the host's to fill in. */
 export type NiulangCall = <M extends Method>(method: M, params: Omit<Methods[M]["params"], "by">) => Promise<Methods[M]["result"]>;
@@ -690,6 +691,8 @@ export const TOOLS_AS_WRITTEN: NiulangTool[] = [
   ...CLASH_TOOLS,
   // Walkthroughs of an assembly (Niulang 0260): walkthrough-tools.ts.
   ...WALKTHROUGH_TOOLS,
+  // The person's own slicer (add-on `slicer`, Qixi Q0094): slicer-tools.ts.
+  ...SLICER_TOOLS,
   // Strength simulation (add-on `checks`, Niulang 0251): strength-tools.ts.
   ...STRENGTH_TOOLS,
   // Motion of an assembly (add-on `motion`, Niulang 0258): motion-tools.ts.

@@ -55,20 +55,34 @@ echo "server-machine: $SYSTEM, address $ADDRESS, name $NAME"
 
 export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a
 apt() { apt-get -o DPkg::Lock::Timeout=900 -o Dpkg::Options::=--force-confold -y -qq "$@" >/var/log/server-machine-apt.log 2>&1 || { tail -20 /var/log/server-machine-apt.log >&2; die "apt-get $1 failed (above)"; }; }
+# keyring <key file> <fingerprint> <out>: the file as a keyring, when it holds that one key and nothing beside it.
+# What is looked at is the keyring itself, as apt will read it: a second key in the file would be believed as much as the first.
+keyring() {
+  local listed
+  gpg --batch --yes --dearmor -o "$3" "$1" 2>/dev/null || return 1
+  listed=$(gpg --batch --show-keys --with-colons "$3" 2>/dev/null) || return 1
+  [ "$(grep -cE '^(pub|sec):' <<<"$listed")" = 1 ] && [ "$(awk -F: '$1 == "fpr" {print $10; exit}' <<<"$listed")" = "$2" ]
+}
 # repository <name> <key's address> <its fingerprint> <the line after signed-by>
 repository() {
-  local key; key=$(mktemp)
+  local key ring; key=$(mktemp); ring=$(mktemp)
   curl -fsSL --proto '=https' --retry 3 -o "$key" "$2" || die "the key of $1's packages couldn't be fetched"
   # The key itself is held to its fingerprint: who could change that page can't put another in its place.
-  [ "$(gpg --batch --show-keys --with-colons "$key" 2>/dev/null | awk -F: '$1 == "fpr" {print $10; exit}')" = "$3" ] || die "the key of $1's packages isn't the one this script knows"
-  gpg --batch --yes --dearmor -o "/usr/share/keyrings/$1.gpg" "$key"
-  chmod 644 "/usr/share/keyrings/$1.gpg"; rm -f -- "$key"
+  keyring "$key" "$3" "$ring" || die "the key of $1's packages isn't the one this script knows, or there is another beside it"
+  install -m 644 "$ring" "/usr/share/keyrings/$1.gpg"; rm -f -- "$key" "$ring"
   echo "deb [signed-by=/usr/share/keyrings/$1.gpg] $4" >"/etc/apt/sources.list.d/$1.list"
 }
 
 say "1. The system's updates (some minutes)"
 # A new machine still sets itself up for a while after one can sign in.
 if command -v cloud-init >/dev/null; then cloud-init status --wait >/dev/null 2>&1 || true; fi
+# Goes on where an earlier run was cut off in the middle of a package.
+# Tried again for a while: the machine's own updates may hold the lock.
+for i in $(seq 1 60); do
+  dpkg --force-confold --configure -a >/var/log/server-machine-apt.log 2>&1 && break
+  [ "$i" -lt 60 ] || { tail -20 /var/log/server-machine-apt.log >&2; die "dpkg --configure -a failed (above)"; }
+  sleep 10
+done
 apt update; apt upgrade
 apt install --no-install-recommends ca-certificates curl gnupg git unattended-upgrades bubblewrap ngspice python3-numpy
 # Ubuntu's security updates by themselves, from now on; not those of Node and Caddy.
@@ -120,7 +134,9 @@ if [ -f /etc/caddy/Caddyfile ] && [ ! -e /etc/caddy/Caddyfile.before-qixi ]; the
   echo "	reverse_proxy 127.0.0.1:5173"
   echo "}"
 } >/etc/caddy/Caddyfile
-caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile >/tmp/server-machine-caddy.log 2>&1 || { tail -5 /tmp/server-machine-caddy.log >&2; die "Caddy doesn't take its settings"; }
+CHECK=$(mktemp)
+caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile >"$CHECK" 2>&1 || { tail -5 "$CHECK" >&2; die "Caddy doesn't take its settings"; }
+rm -f -- "$CHECK"
 systemctl enable --quiet caddy
 systemctl restart caddy
 if [ $LOCAL = 1 ]; then

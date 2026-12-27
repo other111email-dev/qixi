@@ -113,18 +113,19 @@ export const isLive = (view: string, dir: string) => live.has(liveKey(view, dir)
 /** A run's state as it is now: "running" left by an ended process reads "interrupted". */
 export const stateNow = (view: string, dir: string, r: RunRecordV2): RunRecordV2["state"] => (r.state === "running" && !isLive(view, dir) ? "interrupted" : r.state);
 
-/** Signals of a point's out.raw as a plot (the first analysis), for its outputs. */
-function plotOf(abs: string, nodes: Record<string, string>): PlotData | undefined {
+/** Signals of a point's out.raw as a plot (the first analysis), for its outputs. `cut`: only a part of it was read. */
+function plotOf(abs: string, nodes: Record<string, string>): { plot: PlotData; cut?: string } | undefined {
   let text: string;
   try {
     text = readFileSync(join(abs, RAW_FILE), "utf8");
   } catch {
     return undefined;
   }
-  const raws = parseRaw(text);
+  const said: string[] = [], raws = parseRaw(text, said);
   for (const p of raws) {
     const pl = plotsFrom(p, { nodes, elements: [] }, p.plotname);
-    if (pl[0]) return pl[0];
+    // What was left out comes after the last one that was read, or is the end of it.
+    if (pl[0]) return { plot: pl[0], ...(said.length && p === raws.at(-1) ? { cut: said.join("; ") } : {}) };
   }
   return undefined;
 }
@@ -137,12 +138,17 @@ async function evaluateOutputs(host: RunHost, actor: Actor, outputs: SetupOutput
   for (const test of tests) {
     const mine = outputs.filter((o) => o.test === test && o.kind === "expression");
     if (!mine.length) continue;
-    const plot = plotOf(pointAbs(test), nodes);
+    const read = plotOf(pointAbs(test), nodes), plot = read?.plot;
     const known: string[] = [];
     for (const o of mine) {
       const key = `${o.test}/${o.name}`;
       if (!plot) {
         out[key] = { value: null, error: "no waveforms for this point (its test failed, or Keep waveforms dropped them)", ...(o.spec ? { pass: false } : {}) };
+        continue;
+      }
+      // A number from a part of a waveform would look like any other.
+      if (read?.cut) {
+        out[key] = { value: null, error: `not evaluated: there is too much in this point's waveforms for one run (${read.cut}). Shorten the .tran, or save fewer signals`, ...(o.spec ? { pass: false } : {}) };
         continue;
       }
       if (!host.evaluate) {
