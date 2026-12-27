@@ -327,6 +327,43 @@ for nr in (${arch() === "arm64" ? "199, 211, 269" : "53, 46, 307"}): print(c.sys
     }
   }, 40_000);
 
+  it("on a full disk one that hides what it has is stopped, not an honest one that has less", async () => {
+    const kept = FREE.bytes, was = process.env.QIXI_SERVER;
+    process.env.QIXI_SERVER = "1";
+    const ended: string[] = [];
+    try {
+      await boxState(true);
+      for (let k = 0; k < 4; k++) {
+        const s = statfsSync(tmpdir());
+        FREE.bytes = s.bavail * s.bsize - 60e6;
+        // Eight files of 9 MB with new names all the time, among so many others that a look comes too late for each.
+        const ends = <T,>(p: Promise<T>) => p.then((r) => ({ ...r, at: Date.now() }));
+        const [hides, honest] = await Promise.all([
+          ends(py(`for i in range(600): open("d%d" % i, "w").close()\nfor i in range(8): open("r%d_0" % i, "wb").write(b"x" * 9000000)\ng = 0; e = time.time() + 5\nwhile time.time() < e:\n    for i in range(8): os.rename("r%d_%d" % (i, g), "r%d_%d" % (i, g + 1))\n    g += 1`)),
+          ends(sh("head -c 12000000 /dev/zero > result; sleep 2; echo ok")),
+        ]);
+        // First, not alone: this computer's other programs may fill the room that is made.
+        ended.push(/disk is nearly full/.test(hides.failed) && (!honest.failed || honest.at > hides.at + 1000) ? "the one that hides" : `${hides.failed} | ${honest.failed}`);
+      }
+    } finally {
+      FREE.bytes = kept;
+      if (was === undefined) delete process.env.QIXI_SERVER;
+      await boxState(true);
+    }
+    expect(ended).toEqual(Array(4).fill("the one that hides"));
+  }, 60_000);
+
+  it("threads that come and go beside one that stays, and a file written anew, are honest; where no thread stays, it hides", async () => {
+    const four = `import threading\ne = time.time() + 3\nwhile time.time() < e:\n    t = [threading.Thread(target=time.sleep, args=(0.002,)) for _ in range(4)]\n    [x.start() for x in t]; [x.join() for x in t]\nprint("ok")`;
+    const honest = await Promise.all(Array.from({ length: 6 }, () => py(four)));
+    expect(honest.map((r) => r.failed)).toEqual(["", "", "", "", "", ""]);
+    // So is a result written anew by its name, again and again.
+    expect((await py(`e = time.time() + 3\nwhile time.time() < e:\n    open("t", "w").write("x" * 1000); os.replace("t", "r")`)).failed).toBe("");
+    // Each thread starts the next one and ends; the first one of all has ended too.
+    const chain = await py(`import _thread, ctypes\nx = bytearray(b"1") * 50000000\ne = time.time() + 12\ndef hop():\n    if time.time() > e: os._exit(0)\n    _thread.start_new_thread(hop, ())\n_thread.start_new_thread(hop, ())\nctypes.CDLL(None).syscall(${arch() === "arm64" ? 93 : 60}, 0)`);
+    expect(chain.failed).toMatch(/hides how much/);
+  }, 60_000);
+
   it("memory, programs and time have an end", async () => {
     const at = await sh("ulimit -v; ulimit -f; ulimit -c; ulimit -n", { addressKb: 2_000_000 });
     expect(at.stdout.trim().split("\n").map((x) => x.trim())[0]).toBe("2000000");
