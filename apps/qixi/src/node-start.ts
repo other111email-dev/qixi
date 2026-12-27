@@ -26,6 +26,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, uti
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { keepWasmCode } from "./keep-wasm-code.ts";
 
 /**
  * The compile cache's bound. Measured 2026-12-20 (batch 41 s1): one checkout's server, CLI (`nets`) and MCP bridge
@@ -161,6 +162,7 @@ export function chooseEntry(name: string, sourceUrl: string, env: NodeJS.Process
 
 /** Starts one of Qixi's programs (see the top). `sourceUrl`: the program's TypeScript (new URL("./x.ts", import.meta.url)). */
 export async function startNode(name: "server" | "cli" | "mcp" | "desktop", sourceUrl: URL | string): Promise<void> {
+  keepWasmCode();
   startCompileCache();
   const { url, built } = chooseEntry(name, String(sourceUrl));
   if (process.env["QIXI_NODE_SAY"]) process.stderr.write(`qixi: ${name} from ${built ? "the pre-built bundle" : "source"} (${url})\n`);

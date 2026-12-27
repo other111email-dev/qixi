@@ -5,12 +5,16 @@
  */
 import { useCallback, useEffect, useState } from "react";
 import type { AccessLevel, AccessLink, AccessList, AccessMe } from "@zhinu/core";
+import { lazyPanel } from "../lazy-panel.tsx";
 import type { SettingsClient } from "./sections.tsx";
 
+/** Loaded when a link is made. */
+const SignInCode = lazyPanel(() => import("./SignInCode.tsx"), "SignInCode", null);
+
 const LEVELS: { id: AccessLevel; name: string; may: string }[] = [
-  { id: "viewer", name: "Viewer", may: "looks at everything shared, changes nothing" },
-  { id: "editor", name: "Editor", may: "edits designs and runs simulations" },
-  { id: "owner", name: "Owner", may: "everything: AI chat, terminals, files, settings and people" },
+  { id: "viewer", name: "View", may: "looks at everything shared, changes nothing" },
+  { id: "editor", name: "Edit", may: "edits designs and runs simulations" },
+  { id: "owner", name: "Owner", may: "everything: terminals, files, settings and people" },
 ];
 const REFRESH_MS = 5000;
 const levelName = (l: AccessLevel) => LEVELS.find((x) => x.id === l)!.name;
@@ -40,7 +44,7 @@ export function PeopleSection({ client, toast }: { client: SettingsClient; toast
 function Me({ client, me }: { client: SettingsClient; me: AccessMe }) {
   return (
     <>
-      <p>You're signed in as <strong>{me.person}</strong>, {levelName(me.level).toLowerCase()}: {LEVELS.find((l) => l.id === me.level)!.may}.</p>
+      <p>You're signed in as <strong>{me.person}</strong>, with the permission {levelName(me.level)}: {LEVELS.find((l) => l.id === me.level)!.may}.</p>
       {me.via === "device" && !me.device?.startsWith("app-") && <button type="button" className="mini" onClick={() => signOut(client)}>Sign this device out</button>}
     </>
   );
@@ -85,16 +89,18 @@ function Owner({ client, me, toast }: { client: SettingsClient; me: AccessMe; to
             <button type="button" className="mini" onClick={() => void navigator.clipboard.writeText(url).then(() => toast("Link copied"), () => setError("The browser didn't allow copying: select the link and copy it"))}>Copy</button>
             <button type="button" className="mini" onClick={() => setLink(undefined)}>Done</button>
           </div>
+          <SignInCode key={link.id} link={link} url={url} invites={list?.invites ?? []} />
         </div>
       )}
       <h4>People</h4>
-      {list && !list.people.length && <p className="muted">Nobody has a link or a signed-in device yet.</p>}
+      {list && !list.people.length && <p className="muted">Nobody is here yet.</p>}
       <ul className="people-list" aria-label="People">
         {list?.people.map((p) => (
           <li key={p.name}>
             <div className="chat-actions">
               <strong>{p.name}</strong>
               <LevelChoice value={p.level} set={(l) => act(client.call("access.setLevel", { person: p.name, level: l }))} label={`What ${p.name} may do`} disabled={me.via === "device" && p.name === me.person} />
+              {p.name !== me.person && <button type="button" className="mini" title="Off the list, with their devices and links. Their designs stay." aria-label={`Remove ${p.name}`} onClick={() => act(client.call("access.removePerson", { person: p.name }))}>Remove</button>}
             </div>
             <ul>
               {list.devices.filter((d) => d.person === p.name).map((d) => (

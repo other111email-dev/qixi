@@ -35,6 +35,8 @@ export interface ChatStore {
   running: boolean;
   /** Something was asked in this visit (the saved chat is then left alone). */
   sent: boolean;
+  /** Counts Claude Code's mode being set from outside this chat (the session map, Qixi Q0087): the chat then reads it again. */
+  modeSet: number;
   /** What was open when the chat shown was loaded or asked in (the app's `historyKey`, D0315). */
   historyKey?: unknown;
   /** Locations taken out of photos before sending (D0144), kept only if the person says so. */
@@ -61,6 +63,7 @@ export function createChatStore(o: { onCodes?: (codes: NonNullable<ChatAttachmen
     pending: [],
     running: false,
     sent: false,
+    modeSet: 0,
     removedGps: new WeakMap(),
     set(items, running) {
       store.items = items;
@@ -79,6 +82,11 @@ export function createChatStore(o: { onCodes?: (codes: NonNullable<ChatAttachmen
       off = on((e) => store.onEvent(e));
     },
     onEvent(e) {
+      if (e.type === "mode") {
+        store.modeSet++;
+        store.set(store.items);
+        return;
+      }
       const items = [...store.items];
       if (e.type === "text") items.push({ kind: "text", text: e.text });
       else if (e.type === "tool_call") items.push({ kind: "tool", id: e.id, name: e.name, args: e.args });

@@ -49,6 +49,7 @@
 .bench .supply-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; margin: 6px 0; }
 .bench .supply-card { border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; }
 .bench .supply-card.on { border-color: #2f855a; box-shadow: inset 3px 0 0 #2f855a; }
+.bench .supply-card.gone { color: var(--muted); border-style: dashed; }
 .bench .supply-head { display: flex; gap: 6px; align-items: baseline; font-size: 13px; }
 .bench .supply-head .tag { margin-left: auto; }
 .bench .supply-meas { display: flex; justify-content: space-between; font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; margin: 2px 0; }

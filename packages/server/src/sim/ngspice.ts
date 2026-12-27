@@ -20,12 +20,12 @@
  * error to the caller.
  */
 import { execFile } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join, relative, resolve } from "node:path";
 import { promisify } from "node:util";
-import { parseRaw, type RawPlot, withoutKbEnv } from "@zhinu/core";
+import { DIGITAL_FILE, parseRaw, type RawPlot, withoutKbEnv } from "@zhinu/core";
 import { asked } from "../access/limits.ts";
 import { JobError, type JobOwner, jobs } from "../jobs.ts";
 import { includedCommand } from "./included.ts";
@@ -123,7 +123,7 @@ function bundledSpinit(home: string): string {
 }
 
 /** The environment a run of this ngspice needs: a bundled copy gets its spinit (Q0048); others inherit the server's. */
-function ngspiceEnv(info: NgspiceInfo): NodeJS.ProcessEnv | undefined {
+export function ngspiceEnv(info: NgspiceInfo): NodeJS.ProcessEnv | undefined {
   if (!info.bundled || !info.path) return undefined;
   const home = resolve(info.path, "..", "..");
   return { ...withoutKbEnv(process.env), SPICE_LIB_DIR: join(home, "share", "ngspice"), SPICE_SCRIPTS: bundledSpinit(home) };
@@ -276,7 +276,7 @@ export function pathWithoutSpaces(file: string, dir: string, i = 0): string {
  * in that process. Each Zhinü run is a process of its own, so the next run
  * starts fresh.
  */
-export const fatalInLibrary = (log: string) => /cannot recover and awaits to be detached/i.test(log);
+export const fatalInLibrary = (log: string) => /cannot recover and awaits to be detached|fatal error in ngspice, exit\(\d+\)/i.test(log); // the second: the ngspice program itself, seen with the ngspice-47 Qixi ships
 const FATAL_HINT = "ngspice stopped on a fatal error in the deck (the lines above say which); nothing was simulated. Fix that line and run again: each run starts a fresh ngspice.";
 
 /** The lines of a log that say what went wrong. */
@@ -313,7 +313,7 @@ const trimLog = (log: string) => {
  * script writes by plain name land in it. Nothing is deleted afterwards.
  * Returns the plots of out.raw (none if ngspice wrote none) and the whole log.
  */
-export async function runDeckIn(deck: string, dir: string, opts: { timeoutMs?: number; job?: JobOwner; onStart?: (jobId: string) => void; /** Where XSPICE code models read their files (D0510; the shared library only). */ cmPath?: string } = {}): Promise<{ plots: RawPlot[]; log: string; timedOut: boolean; stopped?: string; crashed?: string }> {
+export async function runDeckIn(deck: string, dir: string, opts: { timeoutMs?: number; /** A result file (out.raw, digital.vcd) this big or bigger is not read: it goes, and the run failed. */ maxResultBytes?: number; job?: JobOwner; onStart?: (jobId: string) => void; /** Where XSPICE code models read their files (D0510; the shared library only). */ cmPath?: string; /** More for the environment of ngspice and what it starts (firmware, D0526). */ env?: NodeJS.ProcessEnv; /** The command that runs ngspice with limits (Verilog, D0527); the program only. */ box?: (cmd: string, args: string[]) => { command: string; args: string[] } } = {}): Promise<{ plots: RawPlot[]; log: string; timedOut: boolean; stopped?: string; crashed?: string }> {
   const info = await findNgspice();
   if (!info.available) throw new Error(`ngspice isn't installed. ${info.install ?? installHint()}`);
   const file = join(dir, "deck.cir");
@@ -327,7 +327,7 @@ export async function runDeckIn(deck: string, dir: string, opts: { timeoutMs?: n
   let crashed: string | undefined;
   let unwatch: (() => void) | undefined;
   try {
-    const job = ngspiceJob(info, file, dir, timeout, opts.job ?? {}, opts.cmPath);
+    const job = ngspiceJob(info, file, dir, timeout, opts.job ?? {}, opts.cmPath, opts.env, opts.box);
     opts.onStart?.(job.id);
     // On a server (Q0059): stopped when its results fill the disk or the person's day.
     unwatch = asked()?.watchFolder(dir, (why) => jobs.cancel(job.id, why));
@@ -350,17 +350,23 @@ export async function runDeckIn(deck: string, dir: string, opts: { timeoutMs?: n
     unwatch?.();
   }
   const raw = join(dir, "out.raw");
+  if (opts.maxResultBytes) {
+    const big = [raw, join(dir, DIGITAL_FILE)].filter((f) => existsSync(f) && statSync(f).size >= opts.maxResultBytes!);
+    for (const f of big) rmSync(f);
+    if (big.length) crashed = `its results are over ${Math.round(opts.maxResultBytes / 1e6)} MB, more than one simulation may give. Shorten the .tran, or slow down what switches fastest`;
+  }
   const plots = existsSync(raw) && !stopped ? parseRaw(await readFile(raw, "utf8")) : [];
   return { plots, log: log.replace(/\n{3,}/g, "\n\n"), timedOut, ...(stopped ? { stopped } : {}), ...(crashed ? { crashed } : {}) };
 }
 
 /** One ngspice run as a job (D0251), by either path (D0098): the program in batch mode, or the shared library through the Python helper. */
-function ngspiceJob(info: NgspiceInfo, file: string, dir: string, timeoutMs: number, owner: JobOwner, cmPath?: string) {
+function ngspiceJob(info: NgspiceInfo, file: string, dir: string, timeoutMs: number, owner: JobOwner, cmPath?: string, extra?: NodeJS.ProcessEnv, box?: (cmd: string, args: string[]) => { command: string; args: string[] }) {
   const label = owner.label ?? "ngspice simulation";
   const by = owner.by ? { by: owner.by } : {};
+  const env = (own: NodeJS.ProcessEnv | undefined) => (extra ? { env: { ...(own ?? withoutKbEnv(process.env)), ...extra } } : own ? { env: own } : {});
   return info.via === "program"
-    ? jobs.run({ kind: "ngspice", label, ...by, command: info.path!, args: ["-b", file], cwd: dir, timeoutMs, ...(info.bundled ? { env: ngspiceEnv(info) } : {}) })
-    : jobs.run({ kind: "ngspice", label, ...by, command: cached?.py ?? "python3", args: ["-I", HELPER, info.path!, "run", file, ...(cmPath ? [cmPath] : [])], cwd: dir, timeoutMs });
+    ? jobs.run({ kind: "ngspice", label, ...by, ...(box ? box(info.path!, ["-b", file]) : { command: info.path!, args: ["-b", file] }), cwd: dir, timeoutMs, ...env(info.bundled ? ngspiceEnv(info) : undefined) })
+    : jobs.run({ kind: "ngspice", label, ...by, command: cached?.py ?? "python3", args: ["-I", HELPER, info.path!, "run", file, ...(cmPath ? [cmPath] : [])], cwd: dir, timeoutMs, ...env(undefined) });
 }
 
 export interface XspiceInfo {

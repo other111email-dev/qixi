@@ -32,10 +32,11 @@ describe("footprint library index", () => {
     expect((await libs.search("", { pinCount: 2 })).map((h) => h.libId).sort()).toEqual(["Zhinu_Test:C_0402_Test", "Zhinu_Test:R_0603_Test"]);
     expect((await libs.search("", { filters: ["R_*"] })).map((h) => h.libId)).toEqual(["Zhinu_Test:R_0603_Test"]);
     expect((await libs.search("test made-up 0402")).map((h) => h.libId)).toEqual(["Zhinu_Test:C_0402_Test"]); // every word must match
-    expect(await libs.count("test")).toBe(5);
+    const two = await libs.find("test", { limit: 2 });
+    expect([two.hits.length, two.total]).toEqual([2, 5]);
   });
 
-  it("builds the index without blocking the session (async reads; it was synchronous, ~2 s on KiCad's library)", async () => {
+  it("builds the index without blocking the session (a little at a time, D0177)", async () => {
     const fresh = new FootprintLibraries([FIXTURE]);
     let ran = false;
     setImmediate(() => (ran = true));

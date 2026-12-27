@@ -32,11 +32,16 @@ import {
   factHeadline,
   type Subject,
   type SystemProblem,
+  type Walkthrough,
+  REAL_ID,
+  REAL_TITLE,
 } from "@zhinu/core";
 
 export interface ChatCommandContext {
   project: Project;
   netlist?: NetlistResult;
+  /** The guided project of this cell, when it came from an example that has one (D0540). */
+  guide?: Pick<Walkthrough, "uuid" | "title" | "steps">;
   /** What is selected on the schematic (the default for /why and /critical). */
   selection?: Subject;
   /** Reference chips in the message (D0165: "Ask about this"): `/why` answers about them first. */
@@ -81,7 +86,7 @@ const HELP = [
   "- `/keep #id` · `/drop #id` an agent's proposal · `/resolve #id` · `/reply #id text` a comment",
   "- `/critical [C1 | group: Name] [off]` · `/block on|off` the release rules",
   '- `/group "Inner" in "Outer"` · `/group "Inner" out` nest knowledge groups',
-  "- `/play [number | title]` play a walkthrough on the schematic (no argument: list them)",
+  "- `/play [number | title]` play a walkthrough on the schematic (no argument: list them) · `/play make it real` from the breadboard to a board in a case: what is done, what is next",
   "- `/phone` a QR code that opens Zhinü on a phone on this Wi-Fi, with its camera (needs ZHINU_LAN=1)",
 ];
 const HELP_END = [
@@ -94,8 +99,10 @@ const help = (extra: string[] = []) => [...HELP, ...extra, ...HELP_END].join("\n
 const err = (reply: string): ChatCommandResult => ({ reply, error: true });
 
 /** `/play`: list the design's walkthroughs, or play one by number or title (D0171; they were in the Agents window). */
-function play(project: Project, rest: string): ChatCommandResult {
-  const walks = Object.values(project.walkthroughs);
+function play(project: Project, rest: string, guide?: Pick<Walkthrough, "uuid" | "title" | "steps">): ChatCommandResult {
+  // Not one of the cell's: judged from its files as it is asked for (D0540).
+  if (rest.toLowerCase() === REAL_TITLE.toLowerCase()) return { reply: `**${REAL_TITLE}**: from the breadboard to a board in a case, on the schematic.`, play: REAL_ID };
+  const walks = [...(guide ? [guide] : []), ...Object.values(project.walkthroughs)];
   if (!walks.length) return { reply: "This cell has no walkthroughs yet. Ask an agent to make one (\"walk me through the power supply\")." };
   const list = walks.map((w, i) => `${i + 1}. ${w.title} (${w.steps.length} step${w.steps.length === 1 ? "" : "s"})`);
   if (!rest) return walks.length === 1 ? { reply: `Playing **${walks[0]!.title}** on the schematic.`, play: walks[0]!.uuid } : { reply: ["**Walkthroughs** (`/play 2` or `/play <title>`; or right-click the schematic → Play walkthrough):", ...list].join("\n") };
@@ -302,7 +309,7 @@ export function runChatCommand(text: string, ctx: ChatCommandContext): ChatComma
     case "play":
     case "walkthrough":
     case "walkthroughs":
-      return play(project, rest);
+      return play(project, rest, ctx.guide);
     case "review":
       return { reply: review(project) };
     case "why":

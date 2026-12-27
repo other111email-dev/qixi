@@ -10,6 +10,16 @@ import { expect, type Page, test } from "@playwright/test";
 // Report shots go to the ignored tests/e2e/shots/ (batch 39 n4, Q0050), never into docs/; a report copies the ones it needs.
 const SHOTS = "shots/batch-39/n3-shots";
 
+/** What MuJoCo's WebAssembly file is built from besides MuJoCo; each has its licence in the text About opens. */
+const MUJOCO_INSIDE = ["Qhull", "libccd", "tinyxml2", "lodepng", "tinyobjloader", "miniz", "MarchingCubeCpp"];
+
+/** The licence texts of the libraries in the example Pico button's built program, each with words only its own text has. */
+const PICO_PROGRAM = [
+  ["Raspberry Pi Pico SDK, BSD-3-Clause", "Raspberry Pi (Trading) Ltd."],
+  ["Mbed OS, CMSIS and Arm's RTX5, Apache License 2.0", "CMSIS-RTOS2 RTX5: Copyright (c) 2013-2021 Arm Limited"],
+  ["newlib and libgloss licences (BSD-style, several)", "newlib subdirectory is a collection of software"],
+] as const;
+
 /** Settings open at About; the panel. */
 async function about(page: Page, app: "Zhinü" | "Niulang") {
   await page.getByRole("button", { name: "Settings", exact: true }).click();
@@ -33,7 +43,13 @@ test("About in Zhinü and Niulang: the Open CASCADE notice and the licence list,
         await expect(panel.locator(".about-occt")).toContainText("Qixi uses Open CASCADE Technology (OCCT).");
         const list = panel.getByRole("list", { name: "Licence texts" });
         await expect(list.getByRole("link", { name: "Open CASCADE exception to the LGPL-2.1" })).toBeVisible();
-        await expect(list.getByRole("listitem")).toHaveCount(12);
+        await expect(list.getByRole("listitem")).toHaveCount(16);
+        // What the built program of the example Pico button holds (batch 49 item 3): the three after the first 13.
+        for (const [name] of PICO_PROGRAM) await expect(list.getByRole("link", { name, exact: true })).toBeVisible();
+        // MuJoCo, the engine of Niulang's Motion (Niulang 0258), with the libraries compiled into it.
+        const mujoco = list.getByRole("listitem").filter({ has: page.getByRole("link", { name: /^MuJoCo \(Apache-2\.0\)/ }) });
+        await expect(mujoco).toHaveCount(1);
+        for (const inside of MUJOCO_INSIDE) await expect(mujoco.getByRole("link")).toContainText(inside);
         await expect(list.getByRole("link", { name: "Creative Commons CC0 1.0 Universal" })).toBeVisible();
         // Qixi's own licence (Q0056): the line, "your designs are yours", and the source link (from the server's one constant).
         const own = panel.getByLabel("Qixi's licence");
@@ -63,6 +79,10 @@ test("About in Zhinü and Niulang: the Open CASCADE notice and the licence list,
         expect(new URL(listPage.url()).pathname).toBe("/api/licenses/page");
         await expect(listPage.getByRole("heading", { name: "Third-party licences" })).toBeVisible();
         await expect(listPage.getByText("Qixi uses Open CASCADE Technology (OCCT)")).toBeVisible();
+        for (const [name, words] of PICO_PROGRAM) {
+          const href = await listPage.getByRole("link", { name, exact: true }).first().getAttribute("href");
+          expect(await (await listPage.request.get(new URL(href!, listPage.url()).href)).text(), name).toContain(words);
+        }
         if (app === "Zhinü") {
           await listPage.emulateMedia({ colorScheme: "light" });
           await listPage.screenshot({ path: `${SHOTS}/licence-list-light.png` });
@@ -72,6 +92,10 @@ test("About in Zhinü and Niulang: the Open CASCADE notice and the licence list,
         await listPage.getByRole("link", { name: "SIL Open Font License 1.1 (KaTeX fonts)" }).click();
         await expect(listPage.locator("body")).toContainText("Khan Academy");
         await expect(listPage.locator("body")).toContainText("SIL OPEN FONT LICENSE Version 1.1");
+        await listPage.goBack();
+        await listPage.getByRole("link", { name: /^MuJoCo \(Apache-2\.0\)/ }).click();
+        for (const text of ["Apache License", "Qhull, Copyright (c) 1993-2020", "Copyright (c)2010-2012 Daniel Fiser", "tinyxml2: zlib licence", "Copyright (c) 2005-2018 Lode Vandevenne", "Syoyo Fujita", "Rich Geldreich", ...MUJOCO_INSIDE])
+          await expect(listPage.locator("body")).toContainText(text);
         expect(outside).toEqual([]);
       } finally {
         await listPage.close();

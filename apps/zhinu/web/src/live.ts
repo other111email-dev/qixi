@@ -10,13 +10,16 @@
  *   Offline opens nothing by itself (D0076): the person picks a design kept on
  *   this device or opens a file, so a preview is never mistaken for the session.
  */
+import { CELL_GONE } from "./cell-loaded.ts";
 import { LOCAL_PREFIX, localDesigns, localSession, openStored } from "./local.ts";
-import { usePeopleHere, whoami } from "@qixi/workbench";
+import { connectionLost, justReloaded, usePeopleHere, watchLine, watchTyping, whoami } from "@qixi/workbench";
 import { movedText } from "./people.tsx";
-import { type Actor, type CommandCall, connectSession, type Methods, type PersonHere, type Presence, type Project, type SessionClient, SessionError, unshareLibSymbols } from "@zhinu/core";
+import { type Actor, amongOthers, type CommandCall, connectSession, type Methods, type PersonHere, type Presence, type Project, type SessionClient, SessionError, unshareLibSymbols } from "@zhinu/core";
 import { importKicadSchematic } from "@zhinu/kicad-io";
 import { applyPatches, enablePatches } from "immer";
 import { useEffect, useRef, useState } from "react";
+import { stillKept } from "./code/drafts.ts";
+import { cellRenamed } from "./cell-renames.ts";
 import { requestedRole } from "./role.ts";
 
 enablePatches();
@@ -27,6 +30,8 @@ export interface DesignEntry {
   root?: string;
   /** Where it lives (cells.list, absolute): matched with Niulang's cells to open a view there (Q0029). */
   folders?: string[];
+  /** An example's copy, where people sign in: who added it (cells.list, Q0074). */
+  by?: string;
 }
 
 export interface ActivityItem {
@@ -106,6 +111,22 @@ export function useDesignSource(initialId: string, opts: SourceOptions = {}): De
   const [designs, setDesigns] = useState<DesignEntry[]>([]);
   /** The design this page wants shown (from its URL, its own choice, or the session switching). */
   const wanted = useRef<string | undefined>(initialId || undefined);
+  /** An old link opened this cell only by its folder's name: said, since it may not be the one that was meant. */
+  const guessed = useRef<{ id: string; text: string }>(undefined);
+  /** The cell this page is on has another id (Qixi Q0084): the same cell goes on, nothing is opened again. */
+  const renamed = (c: SessionClient, from: string, to: string, guess?: boolean) => {
+    if (from === to) return;
+    cellRenamed(from, to, guess);
+    guessed.current = guess ? { id: to, text: `"${from}" is an old name: opened ${to}, whose folder is called that` } : undefined;
+    if (guessed.current && projectRef.current) setStatus(guessed.current.text);
+    if (wanted.current === from) wanted.current = to;
+    if (c.hello.designId === from) c.hello.designId = to;
+    if (asked.current.designId === from) asked.current = { ...asked.current, designId: to };
+    if (missed.current === from) missed.current = to;
+    if (early.current?.id === from) early.current = { ...early.current, id: to };
+    setDesignId((d) => (d === from ? to : d));
+    setProjectId((d) => (d === from ? to : d));
+  };
   const [designId, setDesignId] = useState(initialId);
   const [project, setProject] = useState<Project>();
   const [projectId, setProjectId] = useState<string>();
@@ -124,14 +145,17 @@ export function useDesignSource(initialId: string, opts: SourceOptions = {}): De
    * theirs. Those are sent from their own effects, which React runs before this hook's, and the server answers in
    * the order it receives: cell.open came 8th of 15 and its state waited ~1 s behind them on a cold open.
    * `early`: that open and state, for the first load to use. `expectOpened`: the "opened" event this open causes, which
-   * that load already covers (the session sends it before cell.open's reply; any later one loads again as always).
+   * that load already covers (the session sends it before cell.open's reply; any later one loads again as always). It
+   * keeps the name the open was asked by: renamed with the cell, it outlived the open and took the next "opened" for
+   * that cell, so the page stayed on the cell before (batch 50).
    */
-  const early = useRef<{ id: string; opened: Promise<unknown>; state: Promise<Methods["state.get"]["result"]> }>(undefined);
+  const early = useRef<{ id: string; opened: Promise<unknown>; state: Promise<Methods["state.get"]["result"]>; changed?: boolean }>(undefined);
   const expectOpened = useRef<string | undefined>(undefined);
 
   // Connect to the live session if there is one; otherwise go offline.
   useEffect(() => {
     if (!enabled) return;
+    watchTyping(window);
     let cancelled = false;
     let conn: SessionClient | undefined;
     (async () => {
@@ -156,9 +180,9 @@ export function useDesignSource(initialId: string, opts: SourceOptions = {}): De
           const c = conn;
           expectOpened.current = first;
           const opened = c.call("cell.open", { id: first }).then(
-            () => undefined,
+            (r) => renamed(c, first, r.designId, r.guess), // an old link names it otherwise
             (e: Error) => {
-              setStatus(`Error: ${e.message}`);
+              notOpened(c, first, e);
               // The list wasn't asked for (the open's load asks for it): the person picks another cell from it.
               void c.call("cells.list", {}).then((l) => !cancelled && setDesigns(l), () => undefined);
             },
@@ -166,6 +190,7 @@ export function useDesignSource(initialId: string, opts: SourceOptions = {}): De
             if (expectOpened.current === first) expectOpened.current = undefined;
           });
           early.current = { id: first, opened, state: c.call("state.get", { shareLibSymbols: true }) };
+          c.on("txn", () => void (early.current && (early.current.changed = true)));
           // The open effect below sends nothing more for it; the first load (the client effect) takes it from here.
           asked.current = { designId: first, client: c };
           c.hello.designId = first;
@@ -173,15 +198,33 @@ export function useDesignSource(initialId: string, opts: SourceOptions = {}): De
         setClient(conn);
         setMode("live");
         // The cell's load reads the list after its state (reload); without one the list is what the page shows first.
-        if (!first) setDesigns(await conn.call("cells.list", {}));
+        let list: DesignEntry[] = [];
+        if (!first) {
+          list = await conn.call("cells.list", {});
+          setDesigns(list);
+          // An empty knowledge base opens no cell, whose load would say it is connected (Q0062).
+          if (!list.length) setStatus("");
+        }
         // A page whose URL names no design opens the one opened last in the session (each window has its own, D0189).
-        const recent = conn.hello.designId ?? conn.hello.recentDesignId;
+        let recent = conn.hello.designId ?? conn.hello.recentDesignId;
+        // Where people sign in (Q0074): the one this person opened last themselves, else the start, never another's work.
+        if (!first && !scoped && amongOthers(conn.hello.access)) {
+          if (!recent) {
+            const mine = await conn.call("prefs.get", {}).then((p) => p.recent?.zhinu ?? [], () => []);
+            recent = mine.find((r) => list.some((d) => d.id === r.id))?.id;
+          }
+          if (cancelled) return;
+          if (!recent && !wanted.current) setStatus("");
+        }
         if (recent && !wanted.current && !scoped) setDesignId(recent);
       } catch (e) {
         if (cancelled) return;
         // The server answered and said why not (too many windows of this person's, Qixi Q0059).
         const why = conn === undefined && e instanceof SessionError && !/^(Couldn't connect|Connection closed)/.test(e.message) ? e.message : undefined;
         setRefusedWhy(why);
+        if (name) stillKept(name);
+        // There is a server, or was a moment ago: as a connection that was lost, not a page without one.
+        if (!why && (who || justReloaded())) connectionLost();
         if (scoped) return void (setMode("offline"), setStatus(why ? `Not connected: ${why}` : "Not connected"));
         setMe(actor);
         setMode("offline");
@@ -210,13 +253,17 @@ export function useDesignSource(initialId: string, opts: SourceOptions = {}): De
     let generation = 0;
     /** The engine runs in this page (no server, D0051). */
     const local = client.hello.connection === "local";
+    /** The number of the last change in what is shown (the session counts a cell's changes); undefined while the state is being read. */
+    let at: number | undefined;
     const reload = async () => {
       const mine = ++generation;
+      at = undefined;
       const stale = () => mine !== generation;
       // Library symbols once, not per sheet (batch-6 B); put back into the sheets here (the same objects).
       // The state asked for with the page's first open (above), if it is this cell's; else (the open was still
       // reading KiCad files when it was answered, or it failed) once more now that the open is done.
-      const pre = early.current && early.current.id === wanted.current ? early.current : undefined;
+      // Changes that came since, before this effect listened, aren't in it: it is asked for again then too.
+      const pre = early.current && early.current.id === wanted.current && !early.current.changed ? early.current : undefined;
       early.current = undefined;
       let st = pre ? await pre.state.catch(() => null) : undefined;
       if (pre && (!st || st.designId !== pre.id)) {
@@ -226,6 +273,7 @@ export function useDesignSource(initialId: string, opts: SourceOptions = {}): De
       }
       st ??= await client.call("state.get", { shareLibSymbols: true });
       if (!st || stale() || (wanted.current && st.designId !== wanted.current)) return;
+      at = st.seq;
       setProject(st.libSymbols ? unshareLibSymbols(st.project, st.libSymbols) : st.project);
       setProjectId(st.designId);
       setDesignId(st.designId);
@@ -249,14 +297,22 @@ export function useDesignSource(initialId: string, opts: SourceOptions = {}): De
       if (stale()) return;
       setDesigns(list);
       // No "Live: <design>" text any more (D0438): the design picker on the left says which design is open. The status
-      // slot is for what needs saying (errors, offline, on this device).
-      setStatus("");
+      // slot is for what needs saying (errors, offline, on this device, changes that aren't saved).
+      setStatus(st.saveProblem ?? (guessed.current?.id === st.designId ? guessed.current.text : ""));
     };
     const offs = [
       // A cell made or removed without opening it (Add a cell… only adds it to the Workspace, batch 30 e6; an agent, the
       // CLI): the list of cells follows, so its name and Find a cell… know it.
       client.on("kbChanged", (c) => {
         if (c.items.created.length || c.items.removed.length) void client.call("cells.list", {}).then((l) => setDesigns(l), () => undefined);
+      }),
+      // Its folder is gone: said until its changes are saved again (Qixi Q0084).
+      client.on("saveProblem", (e) => {
+        if (e.designId === client.hello.designId) setStatus(e.text ?? "");
+      }),
+      client.on("cellId", (e) => {
+        renamed(client, e.from, e.to);
+        void client.call("cells.list", {}).then((l) => setDesigns(l), () => undefined);
       }),
       client.on("opened", (e) => {
         // The page's own first open (above): its load is already under way.
@@ -268,6 +324,9 @@ export function useDesignSource(initialId: string, opts: SourceOptions = {}): De
         void reload();
       }),
       client.on("txn", (t) => {
+        // One in between never came: what is shown isn't the cell any more, so the whole state again (batch 50).
+        if (!local && at !== undefined && t.seq !== at + 1) return void reload();
+        if (at !== undefined) at = t.seq;
         // Apply in order to the latest state (several changes can arrive before React re-renders).
         setProject((p) => {
           if (!p) return p;
@@ -285,17 +344,25 @@ export function useDesignSource(initialId: string, opts: SourceOptions = {}): De
       client.on("movedAfterYou", (m) => window.dispatchEvent(new CustomEvent("zhinu-toast", { detail: movedText(m) }))),
     ];
     if (client.hello.designId) void reload();
+    let over = false;
+    const unwatch = local ? undefined : watchLine(client);
     if (!local)
       void client.closed.then(() => {
-        setMode("offline");
-        setStatus("Disconnected from the session");
+        if (over) return;
+        // Tries again, and loads the page again once the server is back. The mode stays "live": an offline page is another
+        // one, without the chat and several windows, and what was half typed in them went with them (review 15b).
+        connectionLost();
       });
-    return () => offs.forEach((off) => off());
+    return () => {
+      over = true;
+      unwatch?.();
+      offs.forEach((off) => off());
+    };
   }, [client]);
 
   // Pick a default design once the list is known (live only: offline opens nothing by itself, D0076).
   useEffect(() => {
-    if (scoped || mode !== "live" || !designs.length || designId) return;
+    if (scoped || mode !== "live" || !designs.length || designId || amongOthers(client?.hello.access)) return;
     setDesignId(designs.find((d) => d.id.endsWith("ecc83"))?.id ?? designs[0]!.id);
   }, [mode, designs, designId]);
 
@@ -304,16 +371,32 @@ export function useDesignSource(initialId: string, opts: SourceOptions = {}): De
   // arrive between a render and this effect), and sending the old choice again took the window back
   // (two-designs.spec in batch 5's full run: the window went to fixture/buses and straight back to rc_filter).
   const asked = useRef<{ designId?: string; client?: unknown }>({});
+  /** The cell that couldn't be opened. Before this, the window kept its error after the cell was back (batch 45). */
+  const missed = useRef<string>(undefined);
+  const notOpened = (c: SessionClient, id: string, e: Error) => {
+    if (asked.current.designId !== id || asked.current.client !== c) return;
+    missed.current = id;
+    setStatus(/^No (design|cell) /.test(e.message) ? CELL_GONE : `Error: ${e.message}`);
+  };
   useEffect(() => {
     if (!designId || mode === "connecting") return;
     if (mode === "live" && client) {
       const again = asked.current.designId === designId && asked.current.client === client;
       asked.current = { designId, client };
-      if (projectRef.current && client.hello.designId === designId) return;
-      if (again) return;
+      // One that wasn't there is tried again once the list has it (added again, or its folder came back).
+      const back = missed.current === designId && designs.some((d) => d.id === designId);
+      // The same under a name from before (Qixi Q0084): the list has it by its id.
+      if (missed.current === designId && !back) void client.call("cell.find", { ref: designId }).then(({ cell, guess }) => cell && missed.current === designId && renamed(client, designId, cell.id, guess), () => undefined);
+      if (projectRef.current && client.hello.designId === designId && !back) return;
+      if (again && !back) return;
+      missed.current = undefined;
       setStatus("Opening…");
       wanted.current = designId;
-      client.call("cell.open", { id: designId }).catch((e: Error) => setStatus(`Error: ${e.message}`));
+      client.call("cell.open", { id: designId }).then((r) => {
+        renamed(client, designId, r.designId, r.guess);
+        // An old name for the cell shown already: the session has nothing to say, so no load ends the "Opening…".
+        if (r.designId === projectId && asked.current.designId === r.designId) setStatus("");
+      }, (e: Error) => notOpened(client, designId, e));
       client.hello.designId = designId;
       return;
     }

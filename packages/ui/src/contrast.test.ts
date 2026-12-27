@@ -1,17 +1,13 @@
 /**
  * Every text/background pair of each palette against WCAG AA (Niulang D0013): 4.5 for text, 3 for
- * borders of controls. Niulang's must pass; Zhinü's numbers are printed for the record only (its palette
+ * borders of controls. Niulang's and the shared one (Qixi Q0086) must pass; Zhinü's numbers are printed for the record only (its palette
  * is D0079's and unchanged by the move to @qixi/ui, Zhinü D0222).
  */
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { contrast, mix, paletteVars, type Rgb } from "./contrast.ts";
+import { contrast, mix, paletteStops, paletteVars, type Rgb } from "./contrast.ts";
 
 const read = (tool: string) => paletteVars(readFileSync(new URL(`./palettes/${tool}.css`, import.meta.url), "utf8"));
-const gradientStops = (css: string, mode: "light" | "dark") => {
-  const part = mode === "light" ? css.split(":root[data-theme")[0]! : css.split(":root[data-theme")[1]!;
-  return [...(/--brand:\s*linear-gradient\(([^;]*)\);/.exec(part)?.[1] ?? "").matchAll(/#[0-9a-fA-F]{6}/g)].map((m) => m[0]);
-};
 
 /** [label, text, background, minimum]. */
 function pairs(v: Record<string, string>, mode: "light" | "dark"): [string, Rgb | string, Rgb | string, number][] {
@@ -30,14 +26,38 @@ function pairs(v: Record<string, string>, mode: "light" | "dark"): [string, Rgb 
   return out;
 }
 
+const style = readFileSync(new URL("./style.css", import.meta.url), "utf8");
+
+/** Find's chips (part, pin, net): text on 16% of its own colour over --bar, as style.css has them. */
+const chipPairs = (v: Record<string, string>): [string, Rgb | string, Rgb | string, number][] => ["accent", "accent-pink", "accent-blue"].map((c) => [`Find's ${c} chip`, v[c]!, mix(v[c]!, 0.16, v.bar!), 4.5]);
+
+/** Niulang's front title bar (Q0086): its accent over --bar, by the share its own file says. */
+function niulangFront(css: string, v: Record<string, string>, mode: "light" | "dark"): [string, Rgb | string, Rgb | string, number][] {
+  const shares = [...css.matchAll(/--title-front: color-mix\(in srgb, var\(--accent\) (\d+)%, var\(--bar\)\)/g)].map((m) => Number(m[1]) / 100);
+  expect(shares.length).toBe(2);
+  const front = mix(v.accent!, shares[mode === "light" ? 0 : 1]!, v.bar!);
+  return ["fg", "muted", "accent"].map((fg) => [`${fg} on title-front`, v[fg]!, front, 4.5]);
+}
+
+/** What only the shared palette has as gradients (Q0086): title bars under words, and what is on under its own words. */
+function sharedPairs(css: string, v: Record<string, string>, mode: "light" | "dark"): [string, Rgb | string, Rgb | string, number][] {
+  const out: [string, Rgb | string, Rgb | string, number][] = [];
+  for (const name of ["title", "title-front"]) for (const stop of paletteStops(css, name, mode)) for (const fg of ["fg", "muted", "accent"]) out.push([`${fg} on ${name} ${stop}`, v[fg]!, stop, 4.5]);
+  // The words of a pressed button in the top bar and the count on it (Files, Settings), which takes the same ink.
+  for (const stop of paletteStops(css, "on", mode)) out.push([`on-ink on ${stop}`, v["on-ink"]!, stop, 4.5]);
+  for (const fg of ["accent-blue", "accent-pink"]) for (const bg of ["bg", "bar"]) out.push([`${fg} on ${bg} (links, badges)`, v[fg]!, v[bg]!, 4.5]);
+  out.push(["the front window's border on bg", v.front!, v.bg!, 3]);
+  return out;
+}
+
 const report = (tool: string) => {
   const css = readFileSync(new URL(`./palettes/${tool}.css`, import.meta.url), "utf8");
   const p = read(tool);
   const rows: { mode: string; pair: string; ratio: number; min: number }[] = [];
   for (const mode of ["light", "dark"] as const) {
     const v = { ...p.light, ...(mode === "dark" ? p.dark : {}) };
-    for (const [pair, a, b, min] of pairs(v, mode)) rows.push({ mode, pair, ratio: Math.round(contrast(a, b) * 100) / 100, min });
-    for (const stop of gradientStops(css, mode)) rows.push({ mode, pair: `brand ${stop} on bar`, ratio: Math.round(contrast(stop, v.bar!) * 100) / 100, min: 4.5 });
+    for (const [pair, a, b, min] of [...pairs(v, mode), ...(tool === "shared" ? [...sharedPairs(css, v, mode), ...chipPairs(v)] : tool === "niulang" ? niulangFront(css, v, mode) : [])]) rows.push({ mode, pair, ratio: Math.round(contrast(a, b) * 100) / 100, min });
+    for (const stop of paletteStops(css, "brand", mode)) rows.push({ mode, pair: `brand ${stop} on bar`, ratio: Math.round(contrast(stop, v.bar!) * 100) / 100, min: 4.5 });
   }
   return rows;
 };
@@ -48,6 +68,28 @@ describe("palette contrast (WCAG AA)", () => {
     if (process.env.QIXI_CONTRAST_PRINT) console.table(rows);
     const failing = rows.filter((r) => r.ratio < r.min);
     expect(failing).toEqual([]);
+  });
+
+  it("what the tools share (Q0086): every pair passes, light and dark, its title bars and what is on included", () => {
+    const rows = report("shared");
+    if (process.env.QIXI_CONTRAST_PRINT) console.table(rows);
+    expect(rows.filter((r) => r.pair.includes(" on title")).length).toBe(36); // 2 bars, 3 colours each, 3 texts, light and dark
+    expect(rows.filter((r) => r.pair.startsWith("on-ink")).length).toBe(6);
+    expect(rows.filter((r) => !(r.ratio >= r.min))).toEqual([]);
+  });
+
+  it("the count on a pressed button takes that button's ink, and Find's chips are tinted over --bar (the pairs above)", () => {
+    expect(style).toMatch(/\.icon\.on \{[^}]*background: var\(--on\)[^}]*color: var\(--on-ink\)/);
+    expect(style).toMatch(/\.icon\.on \.badge \{ color: inherit; \}/);
+    for (const [chip, c] of [["part", "accent"], ["pin", "accent-pink"], ["net", "accent-blue"]]) expect(style).toContain(`.find-${chip} { background: color-mix(in srgb, var(--${c}) 16%, var(--bar)); color: var(--${c}); }`);
+  });
+
+  it("the shared palette sets every colour both tools set, so nothing of the page's own tool shows through in it", () => {
+    const zhinu = read("zhinu"), niulang = read("niulang"), shared = read("shared");
+    for (const mode of ["light", "dark"] as const) {
+      const both = Object.keys(zhinu[mode]).filter((k) => k in niulang[mode]);
+      expect(both.filter((k) => !(k in shared[mode]))).toEqual([]);
+    }
   });
 
   it("Niulang: warnings are never the brand orange", () => {

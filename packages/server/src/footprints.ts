@@ -8,11 +8,11 @@
  * preview.
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { readdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { type FootprintHit, type FootprintPadLookup, type FootprintSearchOptions, searchFootprints } from "@zhinu/core";
 import { type Footprint, footprintIndexEntry, parseFootprint } from "@zhinu/kicad-io";
 import { kicadFootprintDir } from "./export.ts";
+import { inTurns } from "./in-turns.ts";
 
 interface Entry extends FootprintHit {
   padNumbers: string[];
@@ -49,16 +49,16 @@ export class FootprintLibraries {
   }
 
   /**
-   * Read every library, one file at a time with async reads, so the session
-   * keeps answering while it runs (synchronous reads blocked it for ~2 s, far
-   * longer on a busy machine). `byId` fills as it goes; `index` only at the end.
+   * Read every library a little at a time (inTurns), so the session keeps answering meanwhile. Each file is read
+   * directly: waiting for every one of KiCad's 15,415 took three to four times as long. `byId` fills as it goes;
+   * `index` only at the end.
    */
-  private async build(): Promise<Entry[]> {
+  private *build(): Generator<void, Entry[]> {
     const out: Entry[] = [], seen = new Set<string>();
     for (const d of this.dirs) {
       let libs: string[];
       try {
-        libs = (await readdir(d)).filter((f) => f.endsWith(".pretty")).sort();
+        libs = readdirSync(d).filter((f) => f.endsWith(".pretty")).sort();
       } catch {
         continue;
       }
@@ -66,17 +66,17 @@ export class FootprintLibraries {
         const nick = lib.slice(0, -".pretty".length);
         let files: string[];
         try {
-          if (!(await stat(join(d, lib))).isDirectory()) continue;
-          files = (await readdir(join(d, lib))).filter((f) => f.endsWith(".kicad_mod")).sort();
+          files = readdirSync(join(d, lib)).filter((f) => f.endsWith(".kicad_mod")).sort();
         } catch {
-          continue;
+          continue; // not a folder, or not readable
         }
         for (const f of files) {
+          yield;
           const libId = `${nick}:${f.slice(0, -".kicad_mod".length)}`;
           if (seen.has(libId)) continue; // first folder wins
           seen.add(libId);
           try {
-            const e = { libId, ...footprintIndexEntry(await readFile(join(d, lib, f), "utf8")) };
+            const e = { libId, ...footprintIndexEntry(readFileSync(join(d, lib, f), "utf8")) };
             out.push(e);
             this.byId.set(libId, e);
           } catch {
@@ -92,7 +92,7 @@ export class FootprintLibraries {
   /** The index, built once (concurrent callers share the build). */
   private all(): Promise<Entry[]> {
     if (this.index) return Promise.resolve(this.index);
-    this.building ??= this.build();
+    this.building ??= inTurns(this.build());
     return this.building;
   }
 
@@ -102,12 +102,14 @@ export class FootprintLibraries {
   }
 
   async search(query: string, opts: FootprintSearchOptions = {}): Promise<FootprintHit[]> {
-    return searchFootprints(await this.all(), query, opts).map(({ libId, description, tags, padCount }) => ({ libId, description, tags, padCount }));
+    return (await this.find(query, opts)).hits;
   }
 
-  /** How many footprints match (for "N more"), without the limit. */
-  async count(query: string, opts: FootprintSearchOptions = {}): Promise<number> {
-    return searchFootprints(await this.all(), query, { ...opts, limit: Infinity }).length;
+  /** The best matches, and how many there are without the limit (for "N more"). */
+  async find(query: string, opts: FootprintSearchOptions = {}): Promise<{ hits: FootprintHit[]; total: number }> {
+    const found = searchFootprints(await this.all(), query, { ...opts, limit: Infinity });
+    const hits = found.slice(0, opts.limit ?? 100).map(({ libId, description, tags, padCount }) => ({ libId, description, tags, padCount }));
+    return { hits, total: found.length };
   }
 
   /** The full footprint, for the preview; undefined when it isn't in the libraries. */

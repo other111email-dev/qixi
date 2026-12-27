@@ -79,6 +79,18 @@ describe("the installed Qixi's server", () => {
     expect(await why(connectSession(url, bot, socketWith(undefined) as never, 2000))).not.toBe("");
   });
 
+  it("a program of a person's own gets the tools at /mcp with its key (Q0081): this program hands them to the server", async () => {
+    const mei = await page(await person("Mei", "editor"), "Mei");
+    const { key } = await mei.call("ai.program.add", { name: "Claude Code" });
+    const post = (headers: Record<string, string>) =>
+      fetch(`${base}/mcp`, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", ...headers }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "x", version: "1" } } }) });
+    expect((await post({})).status).toBe(401);
+    const r = await post({ authorization: `Bearer ${key}` });
+    expect(r.status).toBe(200);
+    expect(await r.text()).toContain('"serverInfo"');
+    mei.close();
+  });
+
   it("the knowledge base's files: a viewer reads the projects', links resolved, never its records", async () => {
     mkdirSync(join(ws, "_kb"), { recursive: true });
     writeFileSync(join(ws, "_kb", "secret.md"), "secret");

@@ -9,6 +9,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { CommandDef } from "@qixi/workbench";
 import { deviationsOf, featureRefId, GENERAL_CLASSES, limitWords, parseTolerance, type SizeAnswer, sizeWords, toleranceProblem, type ToleranceValue, type Vec3 } from "@niulang/core";
 import { useFeatureCall } from "./features-panel.tsx";
+import { focusFirst } from "./focus-first.ts";
 import { useNiulang } from "./state.tsx";
 
 type S = ReturnType<typeof useNiulang>;
@@ -22,6 +23,7 @@ const put = (form: Form | undefined) => { st = form ? { form } : {}; for (const 
 export const useToleranceForm = () => useSyncExternalStore((f) => (subs.add(f), () => void subs.delete(f)), () => st).form;
 const patch = (p: Partial<Form>) => { if (st.form) put({ ...st.form, error: undefined, ...p }); };
 
+export const toleranceNow = () => st.form;
 export function cancelToleranceForm(): boolean {
   if (!st.form) return false;
   put(undefined);
@@ -48,7 +50,7 @@ function valuesOf(z: SizeAnswer | undefined): Pick<Form, "mode" | "pm" | "upper"
   return t.upper === -t.lower ? { ...none, mode: "plusminus", pm: String(t.upper) } : { ...none, mode: "limits", upper: String(t.upper), lower: String(t.lower) };
 }
 
-const focusRow = () => requestAnimationFrame(() => requestAnimationFrame(() => { const b = document.querySelector<HTMLElement>("[data-testid=tolerance-form] input") ?? document.querySelector<HTMLElement>("[data-testid=tolerance-form] .chip.on"); b?.focus(); if (b instanceof HTMLInputElement) b.select(); }));
+const focusRow = () => focusFirst("[data-testid=tolerance-form] input", "[data-testid=tolerance-form] .chip.on");
 
 /** O, the strip, the hotkey index. Again: closes. `before`: leaves the other tools' rows. */
 export function startToleranceForm(s: S, before?: () => void): void {
@@ -102,7 +104,7 @@ export function ToleranceForm() {
     <input className="field-input nl-num" type="text" inputMode={k === "fit" ? "text" : "decimal"} spellCheck={false} value={f[k]} aria-label={label} placeholder={placeholder} onChange={(e) => patch({ [k]: e.target.value })} />
   );
   const row = (name: string, apply: () => void, inside: React.ReactNode) => (
-    <div className="nl-tool-row" data-testid="tolerance-form" role="group" aria-label={name}
+    <div className="nl-tool-row" data-testid="tolerance-form" data-picks role="group" aria-label={name}
       onKeyDownCapture={(e) => {
         if (e.key === "Enter" && !(e.target as HTMLElement).dataset.own) { e.preventDefault(); e.stopPropagation(); apply(); }
         else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); cancelToleranceForm(); }

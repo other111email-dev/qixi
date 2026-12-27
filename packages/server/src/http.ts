@@ -9,7 +9,9 @@ import { extname, join, normalize } from "node:path";
 import { type DesignRoots, listDesigns } from "./designs.ts";
 import { gitUserName } from "./git-user.ts";
 import { requestAccess } from "./access/gate.ts";
+import { APP_POLICY } from "./access/page.ts";
 import { attachSession, type HostOptions } from "./index.ts";
+import { handleBackup } from "./backups/download.ts";
 import { handleAbout } from "./about.ts";
 import { handleLicences } from "./licenses.ts";
 import { isInside } from "@zhinu/kb-host";
@@ -36,6 +38,8 @@ export function handleApi(roots: DesignRoots, req: IncomingMessage, res: ServerR
     });
     return true;
   }
+  // A backup, at the one-time address its owner was given (Q0065).
+  if (handleBackup(url.pathname, req, res)) return true;
   // The licence list (batch 39 n3): About in both apps opens it, offline.
   if (handleLicences(url.pathname, res)) return true;
   // Qixi's own licence and source (Q0056): About in both apps links them, offline.
@@ -75,6 +79,7 @@ export function serveApp(port: number, distDir: string, roots: DesignRoots, opts
     let file = normalize(join(distDir, path));
     if (!file.startsWith(distDir) || !existsSync(file) || statSync(file).isDirectory()) file = join(distDir, "index.html"); // single-page app
     res.setHeader("content-type", TYPES[extname(file)] ?? "application/octet-stream");
+    res.setHeader("content-security-policy", APP_POLICY);
     res.end(readFileSync(file));
   });
   attachSession(http, roots, opts);

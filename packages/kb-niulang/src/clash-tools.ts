@@ -15,7 +15,7 @@ export const CLASH_TOOLS: NiulangTool[] = [
     name: "niulang_clash",
     method: "clash.check",
     description: "Where the bodies of an assembly overlap (exact, OCCT common volume): each clash with its volume in mm³ and how deep it is; bodies touching face to face (within the assembly's tolerance, default 0.01 mm) are listed apart and are NOT clashes. Optional `transforms` (instance → placement) checks other positions than the stored ones, e.g. a frame of a drive.",
-    input: { assembly: ASM, transforms: z.record(z.string(), TRANSFORM).optional(), tolerance: z.number().optional().describe("mm; default the assembly's") },
+    input: { assembly: ASM, transforms: z.record(z.string(), TRANSFORM).optional().describe("Parts put somewhere else for this check, by name or instance id; one it doesn't know is refused"), tolerance: z.number().optional().describe("mm; default the assembly's") },
     run: async (a, call) => {
       const r = await call("clash.check", { assembly: String(a.assembly), mesh: false, ...(a.transforms ? { transforms: a.transforms as never } : {}), ...(typeof a.tolerance === "number" ? { tolerance: a.tolerance } : {}) });
       return r.text || formatClash(r);

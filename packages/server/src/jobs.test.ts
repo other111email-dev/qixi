@@ -130,6 +130,8 @@ describe("workers", () => {
     await new Promise((res) => setTimeout(res, 100));
     r.cancel(stuck.id, "Ben");
     await expect(stuck.done).rejects.toMatchObject({ reason: "cancelled" });
+    expect(r.workerInfo()[0]!.state).toBe("stopped"); // on purpose: not said to have crashed
+    expect(r.workerInfo()[0]!.lastError).toBeUndefined();
     await expect(w.request("echo", 3).done).resolves.toEqual({ got: 3 });
     expect(w.pid).not.toBe(first);
 

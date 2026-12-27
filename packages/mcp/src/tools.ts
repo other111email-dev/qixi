@@ -30,6 +30,10 @@ function looseShape(schema: Record<string, unknown>): Record<string, z.ZodType> 
 export interface BridgeOptions {
   /** The session's address, or how to find it for each new connection (find-qixi.ts: server.json, starting Qixi, Q0051). */
   url: string | (() => Promise<string>);
+  /** Connect without `url` (the server's own `/mcp`, http.ts). */
+  connect?: (actor: Actor, join?: JoinOptions) => Promise<SessionClient>;
+  /** Whether tools may start programs of this computer themselves (default yes: the bridge runs on its person's own). */
+  programs?: boolean;
   /** Who the agent is; resolved lazily (the MCP client's name is only known after it connects). */
   actor: () => Actor;
   /** Which design (D0189): follow a window, or one of its own; by default its person's window used last. */
@@ -129,6 +133,13 @@ export function registerTools(server: McpServer, opts: BridgeOptions): Bridge {
     let c: SessionClient;
     // Where Qixi is, looked up again for each connection (it may have moved to another port, or been started now).
     const url = typeof opts.url === "string" ? opts.url : await opts.url();
+    if (opts.connect) {
+      const actor = opts.actor();
+      connectedAs = JSON.stringify(actor);
+      c = await opts.connect(actor, opts.join);
+      await watch(c);
+      return c;
+    }
     try {
       // 15 s: a busy computer (or Zhinü's dev server starting) can take more than a few seconds to answer.
       const actor = opts.actor();
@@ -139,7 +150,7 @@ export function registerTools(server: McpServer, opts: BridgeOptions): Bridge {
     }
     await watch(c);
     return c;
-  });
+  }, { programs: opts.programs ?? true });
   for (const t of TOOLS) {
     const r = server.registerTool(t.name, { description: t.description, inputSchema: t.input.shape }, async (args: unknown, extra: { _meta?: Record<string, unknown> }) => {
       await prepare(extra);

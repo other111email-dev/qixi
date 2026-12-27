@@ -4,6 +4,7 @@
  * (with the fact and its provenance), and the review of the board, putting findings on the board view and the
  * schematic. Placement from a board sketch (D0094) is the editor's proposals now (layout-editor.spec.ts).
  */
+import { byCell } from "./cell-id.ts";
 import { expect, test } from "@playwright/test";
 import { type Actor, connectSession, sketchParts } from "@zhinu/core";
 import { addonsOn, offReason } from "./features.ts";
@@ -43,7 +44,7 @@ test("layout rules from a fact and a review on both views, in the layout editor"
   await page.goto(`/?design=${encodeURIComponent(DESIGN)}`);
   // A cold dev server compiles the app on first load: allow it time.
   await expect(page.locator(".conn-live")).toBeVisible({ timeout: 60_000 });
-  await expect(page.locator(`.app[data-design="${DESIGN}"]`)).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator(`.app${byCell("data-design", DESIGN)}`)).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole("button", { name: "PCB layout", exact: true })).toHaveCount(0);
   await openBoardViewer(page);
   // Rules are in Layout settings… now (e7, D0492): find-a-command opens it.

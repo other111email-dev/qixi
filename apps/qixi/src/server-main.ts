@@ -39,6 +39,8 @@ const { NIULANG_BASE, startQixiServer } = await import("./qixi-server.ts");
 const pages = process.env["QIXI_NO_PAGES"] === "1" ? false : server || process.env["QIXI_PAGES"] === "built" ? "built" : true;
 // QIXI_DIST_ZHINU / QIXI_DIST_NIULANG: other build folders (scripts/qixi-server.sh's tests use a stand-in dist).
 const dist = { ...(process.env["QIXI_DIST_ZHINU"] ? { zhinu: process.env["QIXI_DIST_ZHINU"] } : {}), ...(process.env["QIXI_DIST_NIULANG"] ? { niulang: process.env["QIXI_DIST_NIULANG"] } : {}) };
+// As the installed Qixi (Q0051): a server's new knowledge base has Niulang, until an owner turns it off (Q0083).
+if (server) (await import("@zhinu/server")).setInstalledDefaultFeatures(["niulang"]);
 const s = await startQixiServer({ pages, early, dist, signIn, ...(server ? { server } : {}) });
 const base = `http://localhost:${s.port}`;
 console.log(`Qixi server on ${base}: Zhinü at ${base}/, Niulang at ${base}${NIULANG_BASE}, the session at ws://localhost:${s.port}/rpc, over ${s.workspace} (pages: ${s.pages === "built" ? "built, dist/" : s.pages === "dev" ? "Vite dev mode" : "none"})`);
