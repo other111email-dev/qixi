@@ -140,7 +140,8 @@ export function useCellState(app: AppState, slot: CellSlot) {
   // shows it (batch 41 r1, view-stores.ts); read it with useValue(s.hover).
   const hover = useRef(valueStore<{ hit: Hit; x: number; y: number } | undefined>(undefined)).current;
   const setHover = hover.set;
-  const [picked, setPicked] = useState<{ body: string; faces: number[] }>();
+  /** `shape`: the one the face numbers are of (its STEP's hash, Qixi Q0105). */
+  const [picked, setPicked] = useState<{ body: string; faces: number[]; shape?: string | undefined }>();
   // Corners in the selection (Shift+click adds, with the faces), batch 18 item 5.
   const [corners, setCorners] = useState<PickedCorner[]>([]);
   const [focusRef, setFocusRef] = useState<string>();

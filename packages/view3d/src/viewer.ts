@@ -13,7 +13,7 @@ import { freeOrbit, levelUp } from "@qixi/workbench/orbit";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
-import { type BodyColours, type BodyView, type Box3, boxInView, fitDistance, unionBox, colourOfFace, type Corner, type InkBody, cornersOf, isCornerRef, type FaceFit, fitFace, type MeasureTarget, type MeshEdge, meshEdges, type NamedRef, nearestSnap, placeTarget, type RouteSegment, type SliceLayers, type SnapPoint, snapPoints, type StrengthField, type Transform, type Vec3 } from "@niulang/core";
+import { type BodyColours, type BodyView, type Box3, boxInView, fitDistance, unionBox, colourOfFace, type Corner, type InkBody, cornersOf, isCornerRef, type FaceFit, fitFace, followFaces, type MeasureTarget, type MeshEdge, meshEdges, type NamedRef, nearestSnap, placeTarget, type RouteSegment, type SliceLayers, type SnapPoint, snapPoints, type StrengthField, type Transform, type Vec3 } from "@niulang/core";
 import { colourVertices } from "./colour-vertices.ts";
 import { scaleColour } from "./strength-colours.ts";
 import { colourRuns, decodeStepMesh, faceOfTriangle, materialOf, readStep, STEP_MESH_SUFFIX, stepFaces, type OcctMesh, type OcctResult, type StepFace } from "@qixi/step";
@@ -107,6 +107,9 @@ export interface Ink3dLine {
   /** A text or step number lying on its plane: the picture of it, where (top left, or centre), its plane and size in mm. */
   text?: { canvas: HTMLCanvasElement; at: readonly number[]; normal: readonly number[]; right: readonly number[]; wMm: number; hMm: number; centre: boolean };
 }
+
+/** A body shown in another shape than before: where its picked faces are now, or undefined when one isn't surely there (Qixi Q0105). */
+export interface Reshaped { key: string; /** The new shape's name (its STEP's hash). */ shape?: string | undefined; follow(faces: readonly number[]): number[] | undefined }
 
 interface LoadedBody {
   spec: BodySpec;
@@ -228,6 +231,8 @@ export class Viewer {
   /** Drawn in the view by a layer of its own (the breadboard and its run, Niulang 0257): counted by Fit, never picked here. */
   readonly extra = new THREE.Group();
   private bodies = new Map<string, LoadedBody>();
+  /** The bodies last shown, also while nothing is (the breadboard over them): what picked face numbers are of. */
+  private lastShown = new Map<string, LoadedBody>();
   private holes = new Map<string, { spec: HoleSpec; mesh: THREE.Mesh }>();
   private markers = new THREE.Group();
   private plates = new Map<string, { spec: PlateSpec; mesh: THREE.Mesh }>();
@@ -451,8 +456,9 @@ export class Viewer {
     });
   }
 
-  /** Load and show these bodies and holes; resolves when every STEP is read. `unread`: told of each that can't be read, and the others are shown; without it one that can't be read shows nothing new. */
-  async show(bodies: BodySpec[], holes: HoleSpec[], { keepCamera = false, plates = [] as PlateSpec[], unread }: { keepCamera?: boolean; plates?: PlateSpec[]; unread?: (spec: BodySpec, why: unknown) => void } = {}) {
+  /** Load and show these bodies and holes; resolves when every STEP is read, with the bodies whose shape is another than the one shown before.
+   * `unread`: told of each that can't be read, and the others are shown; without it one that can't be read shows nothing new. */
+  async show(bodies: BodySpec[], holes: HoleSpec[], { keepCamera = false, plates = [] as PlateSpec[], unread }: { keepCamera?: boolean; plates?: PlateSpec[]; unread?: (spec: BodySpec, why: unknown) => void } = {}): Promise<Reshaped[]> {
     const gen = ++this.generation;
     const loaded = (await Promise.all(bodies.map(async (spec) => {
       try {
@@ -463,7 +469,7 @@ export class Viewer {
         return [];
       }
     }))).flat();
-    if (gen !== this.generation) return;
+    if (gen !== this.generation) return [];
     this.root.clear();
     this.overlay.clear();
     this.bodies.clear();
@@ -555,6 +561,13 @@ export class Viewer {
     this.paint(this.lastHighlights, this.lastHoleTones);
     this.paintEdges(this.lastEdgeMarks);
     this.hoverAgain();
+    if (!this.bodies.size) return [];
+    const before = this.lastShown;
+    this.lastShown = new Map(this.bodies);
+    return [...this.bodies].flatMap(([key, now]) => {
+      const was = before.get(key);
+      return was && was.spec.view.body.id === now.spec.view.body.id && was.step !== now.step ? [{ key, shape: now.spec.view.body.stepHash, follow: (faces: readonly number[]) => followFaces(this.geoOf(was).fits, this.geoOf(now).fits, faces) }] : [];
+    });
   }
 
   /** Faces of a ref in this reading, per body key. */

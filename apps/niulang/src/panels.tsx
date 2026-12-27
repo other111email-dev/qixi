@@ -14,7 +14,7 @@ import { cornerClick, cornerLabel } from "./corners.tsx";
 import { strengthHighlights, useStrength } from "./strength-open.tsx";
 import { exactHighlights, useExactForm } from "./exact-form.tsx";
 import { ToleranceLabel } from "./tolerance-form.tsx";
-import { DimLabels, MeasureCard, MeasurementsGroup, selectDimension, toolClick, ViewTools } from "./tools.tsx";
+import { DimLabels, followPicks, MeasureCard, MeasurementsGroup, selectDimension, shapeOf, toolClick, ViewTools } from "./tools.tsx";
 import { ParamsTable, SectionRow } from "./outputs-ui.tsx";
 import { usersOfRef, ViewCards, ViewProblem } from "./cards.tsx";
 import { FaceColourMenu } from "./colour-ui.tsx";
@@ -482,7 +482,8 @@ export function ViewPanel({ ink, searchFirst, find }: { ink: InkStore; searchFir
     // In an assembly one part that can't be read is named and the others are shown (batch 49, now here: Qixi Q0099).
     const failed = new Map<string, string>(), nameOf = (id: string) => model.instances.find((i) => i.id === id)?.alias ?? id;
     let on = true;
-    v.show(bodies, holes, { keepCamera: keep, plates: s.plates, ...(model.kind === "assembly" ? { unread: (b: { instance: string }, e: unknown) => failed.set(nameOf(b.instance), e instanceof Error ? e.message : String(e)) } : {}) }).then(() => {
+    v.show(bodies, holes, { keepCamera: keep, plates: s.plates, ...(model.kind === "assembly" ? { unread: (b: { instance: string }, e: unknown) => failed.set(nameOf(b.instance), e instanceof Error ? e.message : String(e)) } : {}) }).then((reshaped) => {
+      if (reshaped.length) followPicks(sNow.current, v, reshaped);
       s.setLoaded((n) => n + 1);
       if (on && failed.size) setUnread(`Couldn't be drawn: ${[...failed].map(([name, why]) => `${name} (${why})`).join(", ")}`);
     }, (e: unknown) => { firstDrawn(); s.fail(e); });
@@ -573,9 +574,10 @@ export function ViewPanel({ ink, searchFirst, find }: { ink: InkStore; searchFir
     if (hit.kind === "edge") { s.setCard({ kind: "edge", body: hit.body, edge: hit.edge.index, ...at }); return; }
     if (hit.kind === "hole") { s.setPicked(undefined); s.setFocusRef(undefined); s.ask(hit.hole.ref); s.setCard({ kind: "hole", hole: hit.hole.key, ...at }); return; }
     if (!shift) s.setCorners([]);
+    const { shape } = shapeOf(viewer.current?.bodySpec(hit.body));
     s.setPicked((p) => {
-      if (!shift || !p || p.body !== hit.body) return { body: hit.body, faces: [hit.face] };
-      return p.faces.includes(hit.face) ? { body: p.body, faces: p.faces.filter((f) => f !== hit.face) } : { body: p.body, faces: [...p.faces, hit.face] };
+      if (!shift || !p || p.body !== hit.body) return { body: hit.body, faces: [hit.face], shape };
+      return { ...p, faces: p.faces.includes(hit.face) ? p.faces.filter((f) => f !== hit.face) : [...p.faces, hit.face] };
     });
     if (s.model?.kind === "assembly" && hit.ref) { s.setFocusRef(hit.ref.id); s.ask(`ref:${hit.ref.id}`); }
     else { s.setFocusRef(undefined); s.setAcross(undefined); }

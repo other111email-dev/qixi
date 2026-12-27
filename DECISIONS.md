@@ -106,7 +106,7 @@ A few records about the project's own working setup are left out, so the numberi
 
 ### Qixi (the whole suite)
 
-Cited in code as Q0001. 97 records.
+Cited in code as Q0001. 98 records.
 
 - **Q0001** Qixi decision records: decisions about the whole suite go in docs/decisions/ with Q ids — accepted
 - **Q0002** 3D views orbit without a stop (one shared rotator in @qixi/workbench); a find pill's marker shows in every view at a size you can see — proposed
@@ -205,6 +205,7 @@ Cited in code as Q0001. 97 records.
 - **Q0099** An assembly opens in the 3D window, solid, from everywhere; the Layout window is for the PCB only — proposed
 - **Q0103** A slice is shown on the printer, with a slider for the layers and one for the time, and its G-code can be saved as a file — proposed
 - **Q0104** A public server is made by one script on an empty Ubuntu machine, rehearsed in a virtual one; before signing in each address has an allowance — proposed
+- **Q0105** Each 3D window stays with its own part: what is picked, typed, undone and given to a feature — proposed
 
 ### Zhinü (schematic editor)
 

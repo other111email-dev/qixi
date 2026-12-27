@@ -28,7 +28,7 @@ import { OnItsPart } from "./sketch-part.tsx";
 import { type CellSlot, NiulangCtx, type NiulangState, SlotsCtx, useAppState, useCellState } from "./state.tsx";
 import { type KbCall, type KbInkEvents, kbInkStore, type NiulangInkStore } from "./stores.ts";
 import { useWalkPlay } from "./walkthrough-open.tsx";
-import { putAllAway, undoOwn, useWindowAddons, windowKeys } from "./windows-core.tsx";
+import { cellsShown, putAllAway, putAside, putStrayAway, undoShown, useWindowAddons, windowKeys } from "./windows-core.tsx";
 import { unfinished } from "./unfinished.ts";
 import { frontView, VIEW_IDS } from "./windows.ts";
 
@@ -125,17 +125,18 @@ export function NiulangHost({ page, onKeys, onInk }: { page: HostPage; onKeys(k:
   // The tools and forms are one page's, on the window in front. Another window in front, or another cell in it, and they
   // are put away before anything of the new cell shows: nothing half-typed goes on to a cell it wasn't meant for.
   const cell = page.windows[VIEW_IDS[front]!]?.cell ?? "";
-  const was = useRef(`${front}\n${cell}`);
+  // One that waits for a click in the picture goes on when only the window in front is another (Q0105).
+  const shown = VIEW_IDS.map((v) => page.windows[v]?.cell ?? "");
+  const was = useRef({ front, cell });
   useLayoutEffect(() => {
-    const is = `${front}\n${cell}`;
-    if (was.current === is) return;
-    const other = was.current.split("\n")[1];
-    was.current = is;
-    if (putAllAway() && other && other !== cell) {
+    const { front: f, cell: other } = was.current;
+    was.current = { front, cell };
+    if (f === front && other === cell) return void putStrayAway(shown);
+    if ((f !== front || !other ? putAside(shown) : putAllAway()) && other && other !== cell) {
       const title = now.current.state.items.find((i) => i.id === other)?.title ?? other;
       now.current.page.say(`The 3D window left ${title}: the tool or form open on it was closed, nothing of it was kept.`);
     }
-  }, [front, cell]);
+  }, [front, cell, shown.join("\n")]);
   useLayoutEffect(() => () => void putAllAway(), []);
 
   useWindowAddons(page.features);
@@ -152,18 +153,7 @@ export function NiulangHost({ page, onKeys, onInk }: { page: HostPage; onKeys(k:
   const keysNow = useRef(keymap);
   keysNow.current = keymap;
   useEffect(() => {
-    /** The cells the window in front shows: a sketch's part, a part, an assembly with its parts. Undo stays in them. */
-    const cells = (): string[] => {
-      const { page: p, state: s } = now.current;
-      if (p.front.sketch) return [p.front.sketch.item];
-      return [...new Set([...(s.selected ? [s.selected] : []), ...(s.model && s.model.id === s.selected ? s.model.instances.map((i) => i.view.item.id) : [])])];
-    };
-    const undo = (kind: "undo" | "redo") => {
-      const c = cells();
-      const { page: p } = now.current;
-      if (!c.length) return p.say("Open a cell in the 3D window first.");
-      void undoOwn(client, kind, p.say, c);
-    };
+    const undo = (kind: "undo" | "redo") => { const { page: p, state: s } = now.current; undoShown(client, kind, p.say, cellsShown(s, p.front.sketch)); };
     onKeys({
       busy: (id) => { const s = now.current.slots[(VIEW_IDS as readonly string[]).indexOf(id)]; return !!s && !!unfinished(s); },
       take(e) {

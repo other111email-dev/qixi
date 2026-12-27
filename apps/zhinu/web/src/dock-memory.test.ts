@@ -102,7 +102,7 @@ describe("mergeDockLayouts", () => {
     const a = mergeDockLayouts(undefined, saveLayoutPatch("a", { grid: {} }, "2026-12-13T10:00:00Z"));
     const ab = mergeDockLayouts(a, saveLayoutPatch("b", { grid: {} }, "2026-12-13T11:00:00Z"));
     expect(Object.keys(ab["zhinu"]!).sort()).toEqual(["a", "b"]);
-    expect(mergeDockLayouts(ab, { zhinu: { a: null } })["zhinu"]).toEqual({ b: { at: "2026-12-13T11:00:00.000Z", layout: { grid: {} } } });
+    expect(mergeDockLayouts(ab, { zhinu: { a: null } })["zhinu"]).toEqual({ b: { at: "2026-12-13T11:00:00.000Z", layout: { grid: {}, layoutIsPcb: true } } });
     expect(mergeDockLayouts(ab, { zhinu: { a: { at: "nope", layout: { grid: {} } } } })).toBe(ab); // a bad patch changes nothing
   });
 });
