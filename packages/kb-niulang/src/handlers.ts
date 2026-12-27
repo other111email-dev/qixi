@@ -675,7 +675,7 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
     const nested = (listed?.lines ?? []).filter((l) => d.assemblies.has(l.cell)).map((l) => `${l.title} is an assembly: what it is made of is in its own parts list.`);
     return { bom: { lines, supplied: listed?.supplied ?? [] }, notes: [...[item, ...(listed?.lines ?? []).map((l) => l.cell)].flatMap((c) => cutsOf(d, c).notes), ...nested] };
   };
-  const { handlers: outputs, forSlicer, sliceMark } = outputsCommands({ root, parts: partsOf, checkMaking: (m) => checkMaking(root, m), open, write, isAgent: (by) => writerFor(by, opts).kind === "agent", ensureCollection, engine: getEngine, recompute: (body, by) => handlers["body.recompute"]({ body, by }).then((a) => ({ ...(a.tree.result ? { result: a.tree.result } : {}), text: a.text })), assembly: (item) => handlers["assembly.get"]({ item }), touch: (rel) => journal.touch(rel),
+  const { handlers: outputs, forSlicer, sliceMark, keepSlice } = outputsCommands({ root, parts: partsOf, checkMaking: (m) => checkMaking(root, m), open, write, isAgent: (by) => writerFor(by, opts).kind === "agent", ensureCollection, engine: getEngine, recompute: (body, by) => handlers["body.recompute"]({ body, by }).then((a) => ({ ...(a.tree.result ? { result: a.tree.result } : {}), text: a.text })), assembly: (item) => handlers["assembly.get"]({ item }), touch: (rel) => journal.touch(rel),
     // A parameter moved bound sketch dimensions (D0196): the sketches that follow them, and the bodies built on any of them.
     sketchesMoved: async (ids, by) => {
       const followed: string[] = [];
@@ -971,7 +971,7 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
     // Drawings (add-on `drawings`, Niulang D0174–D0178): kb-niulang/src/drawing.ts.
     ...drawingHandlers({ root, madeExact: async () => madeExact((await open()).data), tolerances: async (item) => partTolerances((await open()).data, item), items: () => handlers["items.list"]({}), item: (item) => handlers["item.get"]({ item }), engine: getEngine, write, ensureCollection, touch: (rel, created) => journal.touch(rel, created), faceWords, nameFaces: async (body, faces, name, by) => (await handlers["ref.name"]({ body, name, role: "other", faces, by })).id, harness: (assembly, route) => harnessSource({ root, open, routeGet: (p) => handlers["route.get"](p), assemblyTitle: async (asm) => (await assemblyView(asm)).item.title, linkOn: () => methodOn("fit.check", on) }, assembly, route) }),
     // The person's own slicer (add-on `slicer`, Qixi Q0094): kb-niulang/src/slicer.ts.
-    ...slicerHandlers({ mesh: forSlicer, mark: sliceMark, isAgent: (by) => writerFor(by, opts).kind === "agent" }),
+    ...slicerHandlers({ mesh: forSlicer, mark: sliceMark, keep: keepSlice, isAgent: (by) => writerFor(by, opts).kind === "agent" }),
     // Strength simulation (add-on `checks`, Niulang 0251): kb-niulang/src/strength.ts.
     // A part's natural frequencies and steady heat are the same add-on's (Niulang 0261): vibration.ts, heat.ts.
     ...((c: StrengthContext) => ({ ...strengthHandlers(c), ...vibrationHandlers(c), ...heatHandlers(c) }))({ root, open, write, ensureCollection, item: (item) => handlers["item.get"]({ item }), faceWords, nameFaces: async (body, faces, name, by) => (await handlers["ref.name"]({ body, name, role: "other", faces, by })).id }),

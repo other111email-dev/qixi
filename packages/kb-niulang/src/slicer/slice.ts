@@ -37,8 +37,8 @@ export interface Sliced {
 }
 export interface LaidBox { lo: [number, number, number]; hi: [number, number, number]; /** What is pushed out while laying, mm of filament. */ length: number; /** Some of it is beside or above the bed asked about. */ off: boolean }
 /** `SliceLayers` still on the bed, and the height of the part's lowest point there. */
-export type LaidPaths = Pick<SliceLayers, "layers" | "raft" | "unit" | "points"> & { bottom: number };
-/** More than this many points aren't drawn: about 100 MB in the browser. */
+export type LaidPaths = Pick<SliceLayers, "layers" | "raft" | "unit" | "points" | "times"> & { bottom: number };
+/** More than this many points aren't drawn: about 110 MB in the browser. */
 export const MOST_POINTS = 1_500_000;
 
 const settingArgs = (o: Record<string, string>) => Object.entries(o).flatMap(([k, v]) => ["-s", `${k}=${v}`]);
@@ -70,7 +70,10 @@ export class Moves {
   x = 0; y = 0; z = 0;
   /** Where the last move began. */
   fromX = 0; fromY = 0; fromZ = 0;
+  /** How long the move takes at its speed, seconds: no speeding up or slowing down, which only the slicer's own times have. */
+  seconds = 0;
   private e = 0;
+  private f = 0;
   private each = false;
   /** Whether the line moves anything; `lays` then says if plastic is laid down on the way. */
   take(line: string): boolean {
@@ -84,6 +87,9 @@ export class Moves {
     [this.fromX, this.fromY, this.fromZ] = [this.x, this.y, this.z];
     this.x = said("X") ?? this.x; this.y = said("Y") ?? this.y; this.z = said("Z") ?? this.z;
     this.out = out;
+    this.f = said("F") ?? this.f;
+    const far = code === "G92" ? 0 : Math.hypot(this.x - this.fromX, this.y - this.fromY, this.z - this.fromZ) || Math.abs(out);
+    this.seconds = this.f > 0 ? (far * 60) / this.f : 0;
     this.lays = out > 1e-9 && (this.x !== this.fromX || this.y !== this.fromY);
     return true;
   }
@@ -156,25 +162,30 @@ const KINDS: Record<string, [(typeof SLICE_KINDS)[number], string]> = {
 
 /**
  * The lines of a G-code file of Cura's: each move that pushes filament out while it goes somewhere, by layer and kind.
- * E counts up (`M82`) or is said for each move (`M83`). Widths are the ones set for that kind, as the file has none.
+ * Widths are the ones set for that kind, as the file has none. When each point is reached: the moves' lengths and speeds,
+ * travel and pulling back too, stretched to the time the slicer writes at the layer's end (`;TIME_ELAPSED`), else to `seconds`.
  */
-export async function readPaths(file: string, r: Pick<Resolved, "global" | "extruder">, most = MOST_POINTS): Promise<LaidPaths | undefined> {
+export async function readPaths(file: string, r: Pick<Resolved, "global" | "extruder">, seconds: number, most = MOST_POINTS): Promise<LaidPaths | undefined> {
   const set = (k: string) => { const v = Number(r.extruder[k] ?? r.global[k]); return Number.isFinite(v) && v > 0 ? v : undefined; };
   const line = set("line_width") ?? set("machine_nozzle_size");
-  const layers: (SliceLayers["layers"][number] & { n: number; at?: number })[] = [], xy: number[] = [];
+  const layers: (SliceLayers["layers"][number] & { n: number; at?: number; /** Its first point, its moves' seconds, and the slicer's time at its end. */ first: number; own: number; end?: number })[] = [], xy: number[] = [], when: number[] = [];
   const m = new Moves();
   let type = "", open = false, far = 0;
   let layer: (typeof layers)[number] | undefined;
   for await (const l of createInterface({ input: createReadStream(file, "utf8"), crlfDelay: Infinity })) {
     if (l.startsWith(";")) {
       const n = /^;LAYER:(-?\d+)/.exec(l), t = /^;TYPE:(.+)/.exec(l);
-      if (n) layers.push(layer = { n: Number(n[1]), z: 0, height: 0, runs: [] });
+      if (n) layers.push(layer = { n: Number(n[1]), z: 0, height: 0, runs: [], until: 0, first: when.length, own: 0 });
+      const end = /^;TIME_ELAPSED:([\d.]+)/.exec(l);
+      // What comes after the last layer's time is the printer's end code.
+      if (end && layer) { layer.end = Number(end[1]); layer = undefined; }
       if (t) type = t[1]!.trim();
       if (n || t) open = false;
       continue;
     }
     if (!m.take(l)) continue;
-    const { fromX: x, fromY: y, fromZ: z, x: X, y: Y, z: Z } = m;
+    const { fromX: x, fromY: y, fromZ: z, x: X, y: Y, z: Z } = m, since = layer?.own ?? 0;
+    if (layer) layer.own += m.seconds;
     if (m.lays && layer) {
       layer.at ??= Z;
       if (!open) {
@@ -183,17 +194,28 @@ export async function readPaths(file: string, r: Pick<Resolved, "global" | "extr
         if (w === undefined) return undefined;
         layer.runs.push(SLICE_KINDS.indexOf(kind), w, 1);
         xy.push(x, y);
+        when.push(since);
         far = Math.max(far, Math.abs(x), Math.abs(y));
         open = true;
       }
       layer.runs[layer.runs.length - 1]!++;
       xy.push(X, Y);
+      when.push(layer.own);
       far = Math.max(far, Math.abs(X), Math.abs(Y));
       if (xy.length > 2 * most) return undefined;
     } else if (X !== x || Y !== y || Z !== z) open = false;
   }
   const laid = layers.filter((l) => l.at !== undefined), raft = laid.filter((l) => l.n < 0).length;
   if (!laid.length || raft === laid.length) return undefined;
+  // Layers without the slicer's own time share what is left of the whole.
+  const all = layers.reduce((n, l) => n + l.own, 0);
+  let until = 0;
+  const times = Buffer.alloc(2 * when.length);
+  layers.forEach((l, i) => {
+    until = l.end ?? until + (all > 0 ? (seconds * l.own) / all : 0);
+    l.until = +until.toFixed(2);
+    for (let k = l.first, to = layers[i + 1]?.first ?? when.length; k < to; k++) times.writeUInt16LE(l.own > 0 ? Math.round((65535 * when[k]!) / l.own) : 0, 2 * k);
+  });
   const surface = set("raft_surface_layers") ?? 0;
   laid.forEach((l, i) => {
     l.z = l.at!;
@@ -209,7 +231,7 @@ export async function readPaths(file: string, r: Pick<Resolved, "global" | "extr
   const unit = Math.max(0.01, Math.ceil(far / 32.767) / 1000), points = Buffer.alloc(xy.length * 2);
   xy.forEach((v, i) => points.writeInt16LE(Math.round(v / unit), 2 * i));
   const r4 = (v: number) => +v.toFixed(4), b = laid[raft]!;
-  return { layers: laid.map((l) => ({ z: r4(l.z), height: r4(l.height), runs: l.runs })), raft, unit, points: points.toString("base64"), bottom: b.z - b.height };
+  return { layers: laid.map((l) => ({ z: r4(l.z), height: r4(l.height), runs: l.runs, until: l.until })), raft, unit, points: points.toString("base64"), times: times.toString("base64"), bottom: b.z - b.height };
 }
 
 /** A body for the engine: its triangles from the bed's middle, standing on it. */
@@ -231,7 +253,7 @@ export async function slice(cura: CuraReady, r: Resolved, bodies: readonly Body[
     }
     const laid = await readLayers(out, r.bed);
     if (!laid.layers) throw new Error("Cura's engine found nothing to print in this part (is it thinner than a line or a layer?)");
-    const drawn = paths ? await readPaths(out, r) : undefined;
+    const drawn = paths ? await readPaths(out, r, said.seconds) : undefined;
     // The lines' own sum is finer than the engine's whole mm³; where E isn't in mm of filament they differ, and the engine's counts.
     const area = r.diameter ? Math.PI * (r.diameter / 2) ** 2 : undefined, mm = area ? said.filament / area : undefined;
     const length = laid.laid && mm !== undefined ? (Math.abs(laid.laid.length - mm) < 1 + mm / 100 ? laid.laid.length : mm) : undefined;

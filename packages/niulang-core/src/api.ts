@@ -865,6 +865,11 @@ export interface Methods {
    * with `mark`; another mark, another shape. `waiting`: this person's slice of the part waits for another one to end.
    */
   "slicer.now": { params: { item: string; mark?: boolean; by: string }; result: { shape?: string; waiting: boolean } };
+  /**
+   * The G-code of a slice (`gcode` of its answer) as a file in the part's 3D view, `derived/exports/`, for the person to
+   * download; an older one of the same name is replaced. Refused when the part changed since. Nothing goes to a printer.
+   */
+  "slicer.save": { params: { item: string; gcode: string; by: string }; result: { /** Relative to the knowledge base root. */ file: string; name: string; bytes: number; text: string } };
   /** Opens the slicer's own window with the part in it, on the computer Qixi runs on. People only. */
   "slicer.open": { params: { item: string; up?: Vec3; by: string }; result: { file: string; text: string } };
   /** DXF of one flat face (a ref, by id or name) for laser cutting (Niulang D0167), written into the knowledge base. */
@@ -1129,9 +1134,11 @@ export interface SliceResult {
   up?: Vec3;
   used: { layerHeight: number; infill: number; supports: boolean; bed: string; nozzleTemperature: number; bedTemperature: number };
   warnings: string[];
+  /** Bodies of the part that aren't in the slice, and why. */
+  left?: string[];
 }
 /** The result, or what the person has to choose first. */
-export interface SliceAnswer { result?: SliceResult; ask?: { words: string; options: string[] }; paths?: SliceLayers; why?: string; text: string }
+export interface SliceAnswer { result?: SliceResult; ask?: { words: string; options: string[] }; paths?: SliceLayers; why?: string; /** The slice's G-code, for `slicer.save`; or why there is none to save. */ gcode?: string; noGcode?: string; text: string }
 export interface ExportAnswer {
   /** Path relative to the knowledge base root (GET /kb-file/<file>). */
   file: string;

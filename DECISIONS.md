@@ -106,7 +106,7 @@ A few records about the project's own working setup are left out, so the numberi
 
 ### Qixi (the whole suite)
 
-Cited in code as Q0001. 93 records.
+Cited in code as Q0001. 94 records.
 
 - **Q0001** Qixi decision records: decisions about the whole suite go in docs/decisions/ with Q ids — accepted
 - **Q0002** 3D views orbit without a stop (one shared rotator in @qixi/workbench); a find pill's marker shows in every view at a size you can see — proposed
@@ -201,6 +201,7 @@ Cited in code as Q0001. 93 records.
 - **Q0094** Qixi runs the person's own slicer, with that slicer's own profiles; Cura first — proposed
 - **Q0097** A source checkout has one Qixi in the applications menu, and every page is called Qixi with one icon — proposed
 - **Q0098** An installed Qixi and a server start with Layout and Lab on, beside Niulang — proposed
+- **Q0103** A slice is shown on the printer, with a slider for the layers and one for the time, and its G-code can be saved as a file — proposed
 
 ### Zhinü (schematic editor)
 

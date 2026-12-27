@@ -26,7 +26,7 @@ import { focusFirst } from "./focus-first.ts";
 import { cancelFeatureForm, FeatureForm, featureFormCommands, featureFormState, FORM_WORDS, meshPicked, pickWanted, startFeatureForm, takePick, useFeatureForms } from "./feature-tools.tsx";
 import { cancelMoreForm, explodeLabel, MORE_WORDS, moreCommands, MoreForm, useMoreForms, cancelSurfaceForm, pickedSurface, SURFACE_WORDS, surfaceCommands, SurfaceForm, useSurfaceForms, cancelSheetForm, SHEET_WORDS, sheetCommands, SheetForm, useSheetForms } from "./forms.tsx";
 import { useNiulang } from "./state.tsx";
-import { slicerCommand, useSlicer } from "./slicer-open.ts";
+import { slicerCommand } from "./slicer-open.ts";
 import { heatCommand, strengthCommand, useStrength, vibrationCommand } from "./strength-open.tsx";
 import { useWalk, walkClick, walkCommand } from "./walkthrough-open.tsx";
 import { motionCommand, useMotion } from "./motion-open.tsx";
@@ -39,7 +39,6 @@ import { runMakeCheck } from "./make-open.ts";
 
 /** Its code loads when it first opens; it then stays, as what is typed in it does. */
 const WalkthroughForm = lazyPanel(() => import("./walkthrough-form.tsx"), "WalkthroughForm", null);
-const SlicerForm = lazyPanel(() => import("./slicer-form.tsx"), "SlicerForm", null);
 const StrengthForm = lazyPanel(() => import("./strength-form.tsx"), "StrengthForm", null);
 const MotionForm = lazyPanel(() => import("./motion-form.tsx"), "MotionForm", null);
 const VibrationForm = lazyPanel(() => import("./vibration-form.tsx"), "VibrationForm", null);
@@ -524,8 +523,6 @@ export function ViewTools() {
   // Opened once, the strength rows stay mounted (they draw nothing while closed): what was typed is still there.
   const strengthOpened = useRef(false);
   if (useStrength("strength")) strengthOpened.current = true;
-  const slicerOpened = useRef(false);
-  if (useSlicer()) slicerOpened.current = true;
   const walk = useWalk();
   const motionOpened = useRef(false);
   if (useMotion()) motionOpened.current = true;
@@ -656,7 +653,6 @@ export function ViewTools() {
           )}
         </div>
       )}
-      {s.slot.front && slicerOpened.current && <SlicerForm />}
       {s.slot.front && strengthOpened.current && <StrengthForm />}
       {s.slot.front && walk && <WalkthroughForm />}
       {s.slot.front && motionOpened.current && <MotionForm />}

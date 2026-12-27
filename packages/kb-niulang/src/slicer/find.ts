@@ -152,6 +152,13 @@ export function fileToOpen(item: string, title: string, bytes: Uint8Array): stri
   return file;
 }
 
+/** Where the G-code of the last slices waits for Save, outside the knowledge base (slicer.ts). */
+export function madeDir(): string {
+  const dir = join(cacheDir(), "made");
+  mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
 /** Cura's settings folders, for its version: `QIXI_CURA_SETTINGS` (a folder with both in it), else where Cura keeps them. */
 function personsSettings(version: string): Pick<CuraReady, "settings" | "preferences"> {
   const own = process.env["QIXI_CURA_SETTINGS"], h = homedir(), v = versionIn(version), mm = v ? `${v[1]}.${v[2]}` : "";
@@ -168,7 +175,7 @@ const HOUR = 3_600_000, OPENED_MS = 30 * 24 * HOUR;
 const swept = new Set<string>();
 /**
  * What a Qixi that was cut off left behind, once per server: half an unpacking and a slice's folder, both longer ago than
- * either may take, and the copies made for Cura's window a month ago. Real folders only: never a link, nor through one.
+ * either may take, the copies made for Cura's window a month ago, and G-code nobody saved. Real folders only: never a link, nor through one.
  */
 function sweep(): void {
   const cache = cacheDir();
@@ -182,6 +189,12 @@ function sweep(): void {
       if (folder(p) && Date.now() - lstatSync(p).mtimeMs > HOUR) rmSync(p, { recursive: true, force: true });
     } catch { /* another person's, or gone meanwhile */ }
   }
+  // A slice can be saved only by the Qixi that made it, so what is older than a day is nobody's.
+  const made = join(cache, "made");
+  if (ours && folder(made)) for (const f of names(made).filter((n) => /^[0-9a-f-]{36}\.gcode$/.test(n)).map((n) => join(made, n))) try {
+    const s = lstatSync(f);
+    if (s.isFile() && Date.now() - s.mtimeMs > 24 * HOUR) rmSync(f);
+  } catch { /* gone meanwhile */ }
   // Only what fileToOpen writes: a part's folder with .3mf files in it. Anything else there isn't Qixi's to remove.
   const open = join(cache, "open");
   if (ours && folder(open)) for (const d of names(open).map((n) => join(open, n)).filter(folder)) {

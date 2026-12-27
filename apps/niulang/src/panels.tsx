@@ -43,7 +43,9 @@ import { camTick, type CamTick, useCamTick, useValue } from "./view-stores.ts";
 import { type Highlight, type MarkerSpec, Viewer, type ViewerCamera } from "@qixi/view3d/viewer";
 import { makeHighlights } from "./make-open.ts";
 import { onBreadboard } from "./workspace-rows.ts";
+import { useSlicer } from "./slicer-open.ts";
 // The breadboard and its run on the 3D view (Niulang 0257): loads when a window first shows one.
+const SlicerForm = lazyPanel(() => import("./slicer-form.tsx"), "SlicerForm", null);
 const BreadboardLayer = lazyPanel(() => import("./wired/BreadboardLayer.tsx"), "BreadboardLayer");
 
 /** The open item's kind, as the Items panel's heading. */
@@ -386,6 +388,7 @@ export function ViewPanel({ ink, searchFirst }: { ink: InkStore; searchFirst?: n
   const hover = useValue(s.hover);
   const host = useRef<HTMLDivElement>(null);
   const [no3d, setNo3d] = useState(false);
+  const slicing = useSlicer();
   // The camera's tick: only what follows the camera re-renders when it moves (batch 41 r1, view-stores.ts).
   const cams = useRef<CamTick>(undefined);
   const tick = (cams.current ??= camTick());
@@ -593,6 +596,7 @@ export function ViewPanel({ ink, searchFirst }: { ink: InkStore; searchFirst?: n
         {!no3d && cubeShown && <ViewCubeControls viewer={viewer} hot={cubeHot} />}
         {/* A tool belongs to the 3D window in front (batch 26 N3): its card shows there only. */}
         {!bench && s.slot.front && <MeasureCard host={host} />}
+        {!bench && !no3d && s.slot.front && slicing && <SlicerForm />}
         {!bench && <ViewProblem />}
         {!bench && <ViewCards host={host} />}
         {faceMenu && <FaceColourMenu menu={faceMenu} onClose={() => setFaceMenu(undefined)} />}

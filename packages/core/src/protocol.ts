@@ -504,6 +504,13 @@ export interface StepPlace {
 export const STEP_CARD_RE = /\[step card (.+)#([^\]#\s]+)\]/;
 export const stepCardTag = (cell: string, walkthrough: string): string => `[step card ${cell}#${walkthrough}]`;
 
+/**
+ * A file an agent saved for the person (Qixi Q0103): the chat shows it with a Download button, from the tool's result,
+ * never from the answer's text. A path from the knowledge base's root.
+ */
+export const FILE_FOR_YOU_RE = /\[file for the person (.+)\]$/m;
+export const fileForYouTag = (path: string): string => `[file for the person ${path}]`;
+
 /** A step shown (e9, D0493). */
 export interface StepShown {
   /** The cell the walkthrough is kept in. */

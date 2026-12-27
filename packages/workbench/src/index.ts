@@ -30,6 +30,7 @@ export * from "./chat/images.ts";
 export * from "./chat/Markdown.tsx";
 export * from "./lazy-panel.tsx";
 export * from "./this-computer.ts";
+export * from "./kb-download.ts";
 export * from "./katex-lazy.ts";
 export * from "./early-whoami.ts";
 export * from "./reconnect.ts";
