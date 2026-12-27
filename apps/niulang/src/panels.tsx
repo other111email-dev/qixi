@@ -447,8 +447,6 @@ export function ViewPanel({ ink, searchFirst, find }: { ink: InkStore; searchFir
     if (import.meta.env.DEV && s.slot.front && testHooks.current) (window as unknown as { niulangTest?: unknown }).niulangTest = testHooks.current;
   }, [built, s.slot.front]);
 
-  const sNow = useRef(s);
-  sNow.current = s;
   useEffect(() => {
     const v = viewer.current;
     if (!v) return;

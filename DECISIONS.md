@@ -106,7 +106,7 @@ A few records about the project's own working setup are left out, so the numberi
 
 ### Qixi (the whole suite)
 
-Cited in code as Q0001. 93 records.
+Cited in code as Q0001. 94 records.
 
 - **Q0001** Qixi decision records: decisions about the whole suite go in docs/decisions/ with Q ids — accepted
 - **Q0002** 3D views orbit without a stop (one shared rotator in @qixi/workbench); a find pill's marker shows in every view at a size you can see — proposed
@@ -201,6 +201,7 @@ Cited in code as Q0001. 93 records.
 - **Q0097** A source checkout has one Qixi in the applications menu, and every page is called Qixi with one icon — proposed
 - **Q0098** An installed Qixi and a server start with Layout and Lab on, beside Niulang — proposed
 - **Q0099** An assembly opens in the 3D window, solid, from everywhere; the Layout window is for the PCB only — proposed
+- **Q0105** Each 3D window stays with its own part: what is picked, typed, undone and given to a feature — proposed
 
 ### Zhinü (schematic editor)
 

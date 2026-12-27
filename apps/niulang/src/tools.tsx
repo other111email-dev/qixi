@@ -538,11 +538,15 @@ export function followPicks(s: ReturnType<typeof useNiulang>, v: Pick<Viewer, "c
     const c = s.card;
     if (c?.kind === "face" && c.body === key) { const f = follow([c.face]); s.setCard(f && { ...c, face: f[0]! }); }
     else if (c?.kind === "edge" && c.body === key) s.setCard(undefined);
-    // The fillet's picks go by the faces' names; their numbers are only what is lit. They are the window's in front.
-    if (s.slot.front && st.picks.some((p) => p.body === key)) {
+    // The fillet's picks go by the faces' names; their numbers are only what is lit. Two windows may show the part: the names
+    // give both the same answer; one with no name is followed by the window in front.
+    if (s.model?.id === st.toolItem && st.picks.some((p) => p.body === key)) {
       set({ picks: st.picks.flatMap((p): EdgeSel[] => {
         if (p.body !== key) return [p];
-        if (p.face !== undefined) { const f = follow([p.face]); return f ? [{ ...p, key: `f${f[0]}`, face: f[0]! }] : []; }
+        if (p.face !== undefined) {
+          const f = p.pick && "of" in p.pick ? v.facesOfRefOn(key, p.pick.of)[0] : s.slot.front ? follow([p.face])?.[0] : p.face;
+          return f === undefined ? [] : [{ ...p, key: `f${f}`, face: f }];
+        }
         if (!p.pick || !("between" in p.pick)) return [];
         const [a, b] = p.pick.between.map((r) => v.facesOfRefOn(key, r));
         const e = a!.flatMap((f) => v.edgesOfFace(key, f)).find((x) => b!.some((f) => x.faces.includes(f)));
