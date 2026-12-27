@@ -45,7 +45,7 @@ const cookieOf = (r: Res) => String(r.headers["set-cookie"]).split(";")[0]!;
 const roots = { fixtures: join(REPO, "fixtures/kicad") };
 
 it("after signing in, the page only goes to an address of its own (batch 43 rs: a tab in `go` led to another site)", () => {
-  const go = /const go = \(\) => \{[\s\S]*?\n\};/.exec(signInPage({ nonce: "n", form: true }))![0];
+  const go = /const wanted = [\s\S]*?\nconst go = .*/.exec(signInPage({ nonce: "n", form: true }))![0];
   const to = (address: string) => {
     let at = "";
     const location = { search: `?go=${address}`, pathname: "/sign-in", origin: "https://q.example", replace: (x: string) => (at = x) };

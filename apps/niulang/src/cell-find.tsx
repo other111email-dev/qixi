@@ -143,7 +143,7 @@ export function WorkspaceFinder() {
  */
 const FIND_LABEL = "Open a cell in this window";
 
-export function CellRow({ searchFirst, find }: { searchFirst?: number | undefined; /** Find in the cell, from the page around it (Qixi Q0099). */ find?: ReactNode }) {
+export function CellRow({ searchFirst, find, rows }: { searchFirst?: number | undefined; /** The rows a low window folded, a word each (panels.tsx). */ rows?: ReactNode; /** Find in the cell, from the page around it (Qixi Q0099). */ find?: ReactNode }) {
   const s = useNiulang();
   const elsewhere = useOpenElsewhere(s);
   const kept = useKept();
@@ -232,6 +232,7 @@ export function CellRow({ searchFirst, find }: { searchFirst?: number | undefine
         </button>
       )}
       {!searching && s.slot.given?.follow && <button type="button" className="mini" data-testid="cell-follow" onClick={s.slot.given.follow} title="This window stays on its own cell: show the open cell again, and follow it">Follow the open cell</button>}
+      {!searching && rows}
       {!searching && find}
     </div>
   );

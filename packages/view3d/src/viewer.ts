@@ -314,6 +314,7 @@ export class Viewer {
     this.renderer.setPixelRatio(Math.min(this.win.devicePixelRatio, 2));
     this.renderer.domElement.className = "viewer";
     this.cube = new ViewCube(this.win, this.el);
+    this.cube.shrinks = true;
     el.appendChild(this.renderer.domElement);
     this.camera.up.set(0, 0, 1);
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
@@ -434,6 +435,7 @@ export class Viewer {
 
   private fitSize() {
     const w = this.el.clientWidth || 1, h = this.el.clientHeight || 1;
+    this.el.dataset["cube"] = this.cube.side(h) === ViewCube.SIZE ? "" : "small"; // its arrows stand round it (niulang.css)
     this.renderer.setSize(w, h, false);
     for (const g of [this.edgeLines, this.dims, this.ink3d]) g.traverse((o) => { const m = (o as THREE.Mesh).material as LineMaterial | undefined; if (m && "resolution" in m) m.resolution.set(w, h); });
     const held = this.holdsAll();
@@ -807,10 +809,26 @@ export class Viewer {
     if (this.extra.children.length) box.expandByObject(this.extra);
     return box;
   }
-  private shown(): { c: THREE.Vector3; size: number } | undefined {
+  private shown(): { c: THREE.Vector3; size: number; box: THREE.Box3 } | undefined {
     const box = this.shownBox();
     if (box.isEmpty()) return undefined;
-    return { c: box.getCenter(new THREE.Vector3()), size: box.getSize(new THREE.Vector3()).length() };
+    return { c: box.getCenter(new THREE.Vector3()), size: box.getSize(new THREE.Vector3()).length(), box };
+  }
+  /**
+   * How far away Fit looks from. In a low view (ViewCube.LOW) no further than it takes to have the box's corners in
+   * sight with a little room round them: the usual distance leaves the parts a third of the height, too small to aim at.
+   */
+  private fitDist(s: { c: THREE.Vector3; size: number; box: THREE.Box3 }, dir: THREE.Vector3): number {
+    const usual = s.size * 1.25 * new THREE.Vector3(...Viewer.HOME).length();
+    if (this.el.clientHeight >= ViewCube.LOW) return usual;
+    const away = dir.clone().normalize(), right = new THREE.Vector3(0, 0, 1).cross(away).normalize(), up = away.clone().cross(right);
+    const v = 0.85 * Math.tan((this.camera.fov * Math.PI) / 360), h = v * this.camera.aspect, at = new THREE.Vector3();
+    let need = 0;
+    for (const x of [s.box.min.x, s.box.max.x]) for (const y of [s.box.min.y, s.box.max.y]) for (const z of [s.box.min.z, s.box.max.z]) {
+      at.set(x, y, z).sub(s.c);
+      need = Math.max(need, at.dot(away) + Math.max(Math.abs(at.dot(up)) / v, Math.abs(at.dot(right)) / h));
+    }
+    return Math.min(usual, need);
   }
 
   /** Fit's direction (front-right-top, a little from the front): the home view. */
@@ -825,7 +843,7 @@ export class Viewer {
     if (!fit) this.aimTo = undefined; // the person turned it: a walkthrough's angle is over
     const to = new THREE.Vector3(...viewDir(dir));
     const target = s?.c ?? this.controls.target.clone();
-    const dist = fit ? fit.dist : s ? s.size * 1.25 * new THREE.Vector3(...Viewer.HOME).length() : this.camera.position.distanceTo(this.controls.target);
+    const dist = fit ? fit.dist : s ? this.fitDist(s as Parameters<Viewer["fitDist"]>[0], to) : this.camera.position.distanceTo(this.controls.target);
     const from = this.camera.position.clone().sub(this.controls.target);
     const d0 = from.length(), f0 = from.normalize(), t0 = this.controls.target.clone();
     // After a free orbit the camera may be upside down (Q0002): it stands up again on the way, as the cube's views are.
@@ -962,7 +980,8 @@ export class Viewer {
     this.framed = true;
     const { c, size } = s;
     this.controls.target.copy(c);
-    this.camera.position.copy(c.clone().add(new THREE.Vector3(...Viewer.HOME).multiplyScalar(size * 1.25)));
+    const dir = new THREE.Vector3(...Viewer.HOME);
+    this.camera.position.copy(c).addScaledVector(dir.clone().normalize(), this.fitDist(s, dir));
     levelUp(this.camera);
     this.camera.near = size / 200;
     this.camera.far = size * 20;

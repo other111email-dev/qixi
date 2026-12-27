@@ -20,11 +20,11 @@
 import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Character } from "./character.ts";
-import { breakLeft, type Bubble, endBreak, input, isNight, mood as moodOf, type Mood, settingsOf, skyAt, snooze, takeBreak, tick } from "./logic.ts";
+import { breakLeft, type Bubble, endBreak, input, isNight, mood as moodOf, type Mood, settingsOf, skyAt, snooze, takeBreak } from "./logic.ts";
 import { HELPER_OFF, helperCovers, type HelperState, helperStep } from "./helper.ts";
 import { at, besideOf, clearLedges, covers, cutLedges, type Ctx, type Goal, type Ledge, type Place, poke, type Rect, type Roam, type Settling, settling, SIZE, start, step } from "./roam.ts";
 import { HANDOFF_EVENT, meet, type Meeting, type Side } from "./handoffs.ts";
-import { hears, newPair, type Pair } from "./pair.ts";
+import { hears, newPair, type Pair, passTime } from "./pair.ts";
 import { CH, CW } from "./scene.ts";
 import type { CompanionSettings } from "./settings.ts";
 import { lastPointings, OUTCOME_EVENT, type Outcome, POINT_EVENT, type Pointing } from "./signals.ts";
@@ -605,13 +605,12 @@ export function Companion(props: CompanionProps) {
     };
     let lastShown = "";
     const clock = () => {
-      const r = tick(breaks.current, Date.now(), set.current);
-      breaks.current = r.state;
-      if (r.bubble && !quiet) setBubble(r.bubble);
+      const due = passTime(breaks, Date.now(), set.current, quiet);
+      if (due) setBubble(due);
       // Re-render only when something she shows changed (the break countdown, a suggestion, night,
       // her mood), not every second: other views' tests check typing re-renders nothing else.
       const n = Date.now();
-      const shown = `${breakLeft(r.state, n) ?? ""}|${r.state.suggesting ? 1 : 0}|${isNight(new Date(n), set.current) ? 1 : 0}|${moodNow.current}`;
+      const shown = `${breakLeft(breaks.current, n) ?? ""}|${breaks.current.suggesting ? 1 : 0}|${isNight(new Date(n), set.current) ? 1 : 0}|${moodNow.current}`;
       if (shown !== lastShown) (lastShown = shown), rerender((x) => x + 1);
     };
 

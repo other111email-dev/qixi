@@ -766,11 +766,13 @@ function backupBeforeV27(dir: string, before: FileMap, files: FileMap): void {
   writeFileSync(log, `${JSON.stringify({ kind: "migration", migration: "design v26 → v27 on save (connector pins)", decisions: ["D0508"], at, cell: kb ? relative(kb, itemDir(dir)).split(sep).join("/") : dir, backedUp: copied, to: kb ? "_kb/local/backups/design-v26" : ".backup/design-v26" }, null, 2)}\n`);
 }
 
-export function writeProjectDir(dir: string, all: FileMap, opts: { by?: string } = {}): void {
+/** `still`: asked once what is there has been read, before anything is written; says it no, nothing is written and the answer is false. */
+export function writeProjectDir(dir: string, all: FileMap, opts: { by?: string; still?: () => boolean } = {}): boolean {
   const boards = boardsHome(dir);
   // A cell's whiteboards go to the knowledge base's chat/whiteboards/ (D0468); everything else into the folder.
   let [boardFiles, files] = boards ? splitBoards(all) : [{}, all];
   let before = boards ? splitBoards(readProjectDir(dir, { remember: false }) ?? {})[1] : readProjectDir(dir, { remember: false }) ?? {};
+  if (opts.still && !opts.still()) return false;
   // A cell's ink goes to the knowledge base's chat/ink/ (Qixi Q0024), as its whiteboards; ink files the folder still
   // has (written before it was in a knowledge base project) stay in `before`, so the save removes them below.
   let inkFiles: FileMap = {};
@@ -860,6 +862,7 @@ export function writeProjectDir(dir: string, all: FileMap, opts: { by?: string }
       /* none */
     }
   }
+  return true;
 }
 
 /**

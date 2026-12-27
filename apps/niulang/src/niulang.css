@@ -25,7 +25,7 @@
 .nl-ref { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .nl-ref .nl-small { flex-basis: 100%; }
 .nl-across p { padding: 6px 8px; border: 1px solid var(--accent-pink); border-radius: 10px; background: var(--bg); }
-.nl-unread { position: absolute; z-index: 3; left: 12px; right: 12px; bottom: 12px; width: fit-content; max-width: min(640px, calc(100% - 24px)); box-sizing: border-box; padding: 8px 12px; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; font-size: 12px; }
+.nl-unread { position: absolute; z-index: 3; left: 12px; right: 12px; top: 12px; margin-left: auto; width: fit-content; max-width: max(200px, min(640px, calc(100% - 260px))); box-sizing: border-box; padding: 8px 12px; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; font-size: 12px; }
 .nl-error { padding: 4px 16px; background: var(--bar); border-bottom: 1px solid var(--bad); font-size: 13px; }
 /* The engine note under the bar (engine-note.tsx): in line with the windows below it. */
 .niulang > .caution-note { margin: 10px 10px 0; align-items: center; }
@@ -35,7 +35,7 @@
 .nl-view { height: 100%; }
 /* In Zhinü's window frame (embed.tsx, Qixi Q0089): the window fills its dock panel; its busy words lie over it, so the picture never jumps. */
 .nl-embed { position: relative; display: flex; flex-direction: column; height: 100%; min-width: 0; min-height: 0; }
-.nl-embed > .nl-view-win, .nl-embed > .nl-sketch { flex: 1; min-height: 0; height: auto; }
+.nl-embed > .nl-view-win, .nl-embed > .nl-sketch, .nl-embed > .nl-drawing, .nl-embed > .nl-library { flex: 1; min-height: 0; height: auto; }
 .nl-embed-busy { position: absolute; z-index: 4; top: 8px; right: 12px; pointer-events: none; font-size: 12px; }
 /* A 3D window (batch 26 d14): the white row with the cell pill, then the view with its pane. */
 .nl-view-win { display: flex; flex-direction: column; height: 100%; min-width: 0; min-height: 0; }
@@ -265,6 +265,11 @@
 .nl-cube-u { left: 68px; bottom: 132px; }
 .nl-cube-d { left: 68px; bottom: 2px; }
 .nl-cube-h { left: 132px; bottom: 132px; }
+.nl-canvas[data-cube="small"] .nl-cube-l, .nl-canvas[data-cube="small"] .nl-cube-r { bottom: 48px; }
+.nl-canvas[data-cube="small"] .nl-cube-r, .nl-canvas[data-cube="small"] .nl-cube-h { left: 92px; }
+.nl-canvas[data-cube="small"] .nl-cube-u, .nl-canvas[data-cube="small"] .nl-cube-d { left: 48px; }
+.nl-canvas[data-cube="small"] .nl-cube-u, .nl-canvas[data-cube="small"] .nl-cube-h { bottom: 92px; }
+.nl-canvas[data-cube="small"] .nl-cube-name.nl-cube-name { left: 116px; }
 .nl-cube-name { position: absolute; left: 156px; bottom: 30px; white-space: nowrap; pointer-events: none; }
 /* The parameters table in place (batch 20 item C, outputs-ui.tsx): layout only, colours from the theme. */
 .nl-params table { border-collapse: collapse; }
@@ -315,6 +320,10 @@
 .nl-strength-close { margin-left: auto; }
 .nl-view-win.low :is(.nl-tools, .nl-run-row) { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; }
 .nl-view-win.low :is(.nl-tools, .nl-run-row) > * { flex-shrink: 0; }
+/* The rows a low window folds behind a word each (panels.tsx ROWS). */
+.nl-view.no-bodies > .nl-tools, .nl-view.no-motion > .nl-drive, .nl-view.no-cables > [data-testid="routes-row"] { display: none; }
+.nl-low-rows { display: flex; gap: 4px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.nl-low-rows > * { flex: none; }
 .nl-view-win.low .nl-run-row > input[type="range"] { flex: 1 0 120px; }
 .nl-tool-row .nl-strength-way { width: auto; }
 .nl-tool-row .nl-strength-from { width: 14em; }

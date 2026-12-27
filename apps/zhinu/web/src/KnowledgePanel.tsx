@@ -9,10 +9,11 @@
 import { type Anchor, datasheetTarget, type WikiAct } from "@zhinu/core";
 import { KnowledgeWindow, type KnowledgeTarget } from "@qixi/workbench";
 import type { IDockviewPanelProps } from "dockview-react";
+import { useRef } from "react";
 import { useZhinu } from "./context.tsx";
 import { revealInExplorer } from "./explorer-reveal.ts";
 import { openLibrary } from "./library-open.ts";
-import { openAssembly, openIn3D, openInNiulang } from "./other-app.ts";
+import { openAssembly, openDrawing, openIn3D, openSketchOf } from "./other-app.ts";
 import { showOnSchematic } from "./show.ts";
 import { toast } from "./table/TableView.tsx";
 import { openTab } from "./workbench/tabs.ts";
@@ -21,6 +22,8 @@ export { KNOWLEDGE_EVENT, openKnowledge } from "./knowledge-open.ts";
 
 export function KnowledgePanel(p: IDockviewPanelProps<KnowledgeTarget>) {
   const z = useZhinu();
+  const zNow = useRef(z);
+  zNow.current = z;
   const client = z.src.client;
   const target = p.params ?? {};
   const say = (text: string) => toast(text);
@@ -85,14 +88,23 @@ export function KnowledgePanel(p: IDockviewPanelProps<KnowledgeTarget>) {
         const parts = a.dir.split("/");
         return openLibrary({ library: parts[1], cell: parts.slice(2).join("/") });
       }
-      case "assembly":
-        return void openAssembly(client, { dir: cell.dir }, cell.name, say);
+      case "assembly": {
+        // Its schematic first, as from the Workspace: what is clicked in one is marked in the other (Q0099).
+        const id = cell.open ? undefined : z.src.designs.find((d) => d.folders?.some((f) => f === cell.dir || f.startsWith(`${cell.dir}/`)))?.id;
+        return void (async () => {
+          if (id) {
+            window.dispatchEvent(new CustomEvent("zhinu-open-cell-front", { detail: { cell: id } }));
+            for (let i = 0; i < 100 && zNow.current.src.designId !== id; i++) await new Promise((r) => setTimeout(r, 50));
+          }
+          await openAssembly(client, { dir: cell.dir }, cell.name, say);
+        })();
+      }
       case "show3d":
         return void openIn3D(client, { dir: cell.dir }, cell.name, say);
       case "sketch":
+        return void openSketchOf(client, { dir: cell.dir }, a.id, cell.name, say);
       case "drawing":
-        // Windows only Niulang's page has (the same server): opens the cell there.
-        return void openInNiulang(client, { dir: cell.dir }, cell.name, say);
+        return void openDrawing(client, { dir: cell.dir }, cell.name, say);
       default:
         return undefined;
     }

@@ -231,7 +231,7 @@ describe.skipIf(!can)("the live run", () => {
     expect(sym.fields["Zhinu.Sim.Firmware"]).toBe("knob-dimmer.hex");
 
     const first = await c.call("live.start", { program: "knob-dimmer", paused: true });
-    expect(first).toMatchObject({ status: "paused", at: { file: "knob-dimmer.ino", line: 11, fn: "setup" }, ref: "A1", cell: "fixture/knob_dimmer" });
+    expect(first).toMatchObject({ status: "paused", at: { file: "knob-dimmer.ino", line: 11, fn: "setup" }, ref: "A1", cell: "knob_dimmer" });
     await c.call("live.do", { do: "play" });
     const low = await until((s) => s.t > 0.25);
     expect(low.pins["D9"]!.duty).toBeCloseTo(50 / 255, 2);

@@ -43,7 +43,7 @@ const mark = (dnp: boolean) => {
 };
 const above = async (name: string, item: string, header = false) => {
   // With a header where a cell above is to connect to it.
-  if (header) await s.call("cell.importNetlist", { name, text: "[\nJ1\nFP\nX\n\n\n\n]\n(\nVIN\nJ1-1\n)\n(\nGND\nJ1-2\n)\n" });
+  if (header) await s.call("cell.importNetlist", { another: true, name, text: "[\nJ1\nFP\nX\n\n\n\n]\n(\nVIN\nJ1-1\n)\n(\nGND\nJ1-2\n)\n" });
   else await s.call("cell.create", { name });
   ids[name] = (await s.call("cells.list", {})).find((c) => c.label === name)!.id;
   await s.call("system.placeBlock", { item: (await s.call("system.items", {})).find((i) => i.name === item)!.item, contacts: true });

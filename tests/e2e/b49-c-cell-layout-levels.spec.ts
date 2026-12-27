@@ -38,7 +38,7 @@ test("a cell's layout on the other side, inside a cell inside a cell", async ({ 
   /** A cell with a header J1 and a resistor R1 between VIN and GND. */
   const make = async (name: string) => {
     const part = (ref: string) => `[\n${ref}\nFP\nX\n\n\n\n]\n`, net = (n: string, ...pins: string[]) => `(\n${n}\n${pins.join("\n")}\n)\n`;
-    await s.call("cell.importNetlist", { name, text: part("J1") + part("R1") + net("VIN", "J1-1", "R1-1") + net("GND", "J1-2", "R1-2") });
+    await s.call("cell.importNetlist", { another: true, name, text: part("J1") + part("R1") + net("VIN", "J1-1", "R1-1") + net("GND", "J1-2", "R1-2") });
     const nets = computeNetlist(await project()).nets;
     return (ref: string, pin: string) => nets.find((n) => n.nodes.some((x) => x.ref === ref && x.pin === pin))!.name;
   };
