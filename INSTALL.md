@@ -70,11 +70,11 @@ Setup has four pages, and nothing changes on the computer until you click a butt
 
 Open **Qixi** from the Start menu, the desktop shortcut, the Applications folder or the app menu.
 
-- **Zhinü** opens in the Qixi window: a list of cells (designs), including Qixi's test designs. Open one and you should see a schematic.
-- **Niulang** opens in a window of its own: press **?** for the key list, type "niulang" and pick **Open Niulang**. (In Niulang, **Open Zhinü** goes back the other way.) Both windows work on the same designs and share one session, so a change made in one shows in the other.
+- **It is one app in one window.** The Workspace lists the cells (designs) you work on; **Add a cell…**, **Example** has some to start with. Open one with a circuit and you should see its schematic.
+- **Everything opens from the bar at the top**: Schematic, Layout, Simulate, Lab and the rest. **3D** is Niulang, the mechanical side: it shows the open cell's part or assembly in orange, with its tools. A mechanical cell in the Workspace opens there by itself.
 - **Only one Qixi runs at a time.** Opening Qixi again brings the running one to the front.
-- **In a browser too:** while Qixi runs it usually listens at **http://localhost:5173** (Zhinü) and **http://localhost:5173/niulang/** (Niulang), so a browser tab on the same computer works as well. If something else already uses 5173, Qixi picks another port; the windows work either way.
-- Closing the last Qixi window (Zhinü's and Niulang's both) quits Qixi, and with it what a connected AI app was doing in it.
+- **In a browser too:** while Qixi runs it usually listens at **http://localhost:5173**, so a browser tab on the same computer works as well. If something else already uses 5173, Qixi picks another port; the Qixi window works either way.
+- Closing the last Qixi window quits Qixi, and with it what a connected AI app was doing in it.
 
 ### 2.5 Where things are saved
 
@@ -90,7 +90,7 @@ Niulang's solid modelling runs on OpenCascade. On Linux, Qixi carries a native b
 
 ### 2.7 Add-ons
 
-Qixi has a core and add-ons (layout, fab package, system level, units, lab bench, fault library, bring-up, Niulang's drawings and sheet metal, and more). **An installed Qixi starts with the core and Niulang on.** The other add-ons are more experimental: turn them on in **Settings → Add-ons** (they are per knowledge base, so each designs folder keeps its own choice). If a button says an add-on is off, that is where to turn it on.
+Qixi has a core and add-ons (layout, fab package, system level, units, lab bench, fault library, bring-up, Niulang's drawings and sheet metal, and more). **An installed Qixi starts with the core, Niulang, Layout and Lab on**; a designs folder where somebody changed the add-ons before keeps its own list. The other add-ons are more experimental: turn them on in **Settings → Add-ons** (they are per knowledge base, so each designs folder keeps its own choice). If a button says an add-on is off, that is where to turn it on.
 
 ### 2.8 Upgrading and uninstalling
 
@@ -197,8 +197,8 @@ If you are an AI agent, give the person tasks that suit them. Don't do the tasks
 5. Undo and redo. Close the cell and open it again: is everything still there? Quit Qixi and open it again: still there?
 6. Open the cell's 📖 Knowledge page (the wiki) and look around.
 
-**Everyone, in Niulang (about 20 minutes):**
-1. Open Niulang (§2.4). Make a new part: a sketch, then a pad. Add a fillet. Change a dimension.
+**Everyone, in 3D (Niulang, about 20 minutes):**
+1. Open **3D** (§2.4). Make a new part: a sketch, then a pad. Add a fillet. Change a dimension.
 2. Turn, zoom and pan the 3D view; click a face.
 3. Draw on the 3D view (**D**): a closed shape on a face with an arrow out of it. Keep what Niulang reads from it.
 4. Put two parts in an assembly and mate them.
@@ -208,7 +208,7 @@ If you are an AI agent, give the person tasks that suit them. Don't do the tasks
 6. Export to KiCad and open the result in KiCad. Does it open cleanly? Did anything change or go missing?
 7. Add a fact to a part ("C1 is decoupling for U1, keep within 5 mm"), then change C1's value. The fact should be marked out of date (`/why C1` or `/stale` in the chat).
 8. Simulate: open the `sim_opamp` test design, pick a stand-in for U1 and run it. Look at the waveforms.
-9. Lay out a small board (turn on the `layout` and `fab` add-ons first, §2.7): place parts by the schematic, route, run DRC, write Gerber and drill files.
+9. Lay out a small board (for the package a board maker takes, turn on the `fab` add-on first, §2.7): place parts by the schematic, route, run DRC, write Gerber and drill files.
 10. In Niulang: import a STEP file of your own, name a few faces, mate two parts and drive a mate. Export STEP and open it in your CAD tool.
 
 ---
@@ -299,7 +299,7 @@ pnpm install
 pnpm --filter @qixi/server-app dev
 ```
 
-Then open **http://localhost:5173** for Zhinü and **http://localhost:5173/niulang/** for Niulang. Leave the terminal running; Ctrl+C stops it. On Linux and macOS, `scripts/qixi-server.sh` does the same in the background (`stop`, `restart` and `status` too). `pnpm desktop` opens the desktop app as Setup installs it.
+Then open **http://localhost:5173**. Leave the terminal running; Ctrl+C stops it. On Linux and macOS, `scripts/qixi-server.sh` does the same in the background (`stop`, `restart` and `status` too). On Linux, `scripts/menu-entry.sh` puts **Qixi** in the applications menu; it starts the server when it isn't running. `pnpm desktop` opens the desktop app as Setup installs it.
 
 - **From a source checkout every add-on is on**, including ones added later. `ZHINU_FEATURES=core` before the command gives the core only; `pnpm zhinu features list|on|off` changes a knowledge base's add-ons.
 - **Designs** go in the same folder as the installed Qixi's (`Documents/Qixi`, or an existing `Desktop/Qixi`); `ZHINU_KB=/some/folder` picks another, `ZHINU_CONFIG_DIR` another settings folder.

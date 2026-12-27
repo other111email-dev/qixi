@@ -121,6 +121,19 @@ it("a computer that slept: the timer comes late, before the answer that waits it
   expect(closed).toBe(false);
 });
 
+it("however often the timer comes late, a line that works isn't ended; one wait on time ends a dead one", async () => {
+  const b = c.beat!();
+  Line.last.alive = false;
+  b.now();
+  for (let i = 0; i < 5; i++) {
+    vi.setSystemTime(Date.now() + 60_000);
+    await vi.advanceTimersByTimeAsync(BEAT_ANSWER_MS);
+    expect(closed).toBe(false);
+  }
+  await vi.advanceTimersByTimeAsync(BEAT_ANSWER_MS);
+  expect(closed).toBe(true);
+});
+
 it("stopped: it asks no more", async () => {
   c.beat!().stop();
   Line.last.alive = false;

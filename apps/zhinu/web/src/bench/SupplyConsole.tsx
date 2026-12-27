@@ -14,6 +14,9 @@ const amps = (a?: number) => (a === undefined || !Number.isFinite(a) ? "?" : Mat
 const volts = (v?: number) => (v === undefined || !Number.isFinite(v) ? "?" : `${v.toFixed(3)} V`);
 const modeTag = (m: LabSupplyChannel["mode"]) => (m === "CV" ? "good" : m === "CC" || m === "unregulated" ? "warn" : "");
 
+/** Whose instruments these are, where the page isn't on the computer Qixi runs on: they are worked from there (Q0098). */
+export const BenchPlace = ({ host }: { host: string }) => <p className="muted lab-note" data-testid="bench-place">Instruments at the Qixi server ({host}), not at this computer.</p>;
+
 export const LAST_READ = "last read, connection lost";
 /** The bench without a connection: nothing here reaches a device, and an output that was on may still be. */
 export const BenchLost = ({ supply }: { supply: boolean }) => (

@@ -83,7 +83,7 @@ export { Gate, mayReadKbFile, requestAccess } from "./access/gate.ts";
 export { APP_POLICY } from "./access/page.ts";
 export { AccessStore } from "./access/store.ts";
 export { gitUserName } from "./git-user.ts";
-export { addonFiles, FeaturesHost, resolveFeatures, setInstalledDefaultFeatures, storeFeature, userFeaturesFile, workspaceFeaturesFile } from "./features.ts";
+export { addonFiles, FeaturesHost, INSTALLED_FEATURES, resolveFeatures, setInstalledDefaultFeatures, storeFeature, userFeaturesFile, workspaceFeaturesFile } from "./features.ts";
 export { defaultKb, kbChoice, rememberKb, designDir, migrateToKb, readProjectDir, knowledgeDir } from "./workspace.ts";
 export { readLayoutPath, readLayoutView, writeLayoutView, hasLayout, kicadFootprintCell, installLayoutFootprintSource } from "./layout-store.ts";
 export { migrateLibraryFolders, migrationLine, type LibraryMigration } from "./library-migrate.ts";

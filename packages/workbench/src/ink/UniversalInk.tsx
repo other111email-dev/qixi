@@ -303,7 +303,10 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
   const chosen = useRef(prefs);
   const setPrefs = (change: (p: typeof prefs) => typeof prefs) => drawPrefs((chosen.current = change(chosen.current)));
   const [menu, setMenu] = useState(false);
-  const [selected, setSelected] = useState<string>();
+  const [selected, drawSelected] = useState<string>();
+  /** The picked drawing, from the click or key on, as `chosen` is: P, 3 and a stroke at once recoloured the one picked before. */
+  const picked = useRef<string>(undefined);
+  const setSelected = (id: string | undefined) => drawSelected((picked.current = id));
   const [typing, setTyping] = useState<Typing>();
   /** Words that were refused, waiting for their box to open again: another may be open, or Draw off (batch 47 item 7). */
   const refused = useRef<Typing[]>([]);
@@ -774,7 +777,7 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
     if (items.length) erase(items);
     const steps: Step[] = [...(items.length ? [{ kind: "erase", items } as Step] : []), ...(acrossGone.length ? [{ kind: "acrossErase", list: acrossGone } as Step] : [])];
     if (steps.length) record(steps.length === 1 ? steps[0]! : { kind: "multi", steps });
-    if (selected && dids.includes(selected)) setSelected(undefined);
+    if (picked.current && dids.includes(picked.current)) setSelected(undefined);
   };
   const replaceShown = (d: Shown, change: (s: Stroke) => Stroke, no?: (e: Error) => void) => {
     if (d.sketch) return;
@@ -845,13 +848,14 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
   const setTool = (tool: InkTool) => (setPrefs((p) => ({ ...p, tool, ...(SHAPES.some((x) => x.tool === tool) ? { shape: tool as ShapeTool } : {}) })), setMenu(false), tool !== "select" && setSelected(undefined));
   const setColor = (color: string) => {
     setPrefs((p) => ({ ...p, color, tool: p.tool === "eraser" ? "pen" : p.tool }));
-    const d = selected ? byDid.get(selected) : undefined;
+    const d = picked.current ? byDid.get(picked.current) : undefined;
     if (d && d.src.color !== color) replaceShown(d, (s) => ({ ...s, color }));
   };
   const deleteSelected = () => {
-    if (!selected) return;
-    const x = shapeOf(selected);
-    if (!x) return onErase([selected]);
+    const did = picked.current;
+    if (!did) return;
+    const x = shapeOf(did);
+    if (!x) return onErase([did]);
     x.t.shapes?.remove?.(x.id);
     record({ kind: "design" });
     setSelected(undefined);
@@ -1162,7 +1166,7 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
       const i = SHAPES.findIndex((x) => x.tool === chosen.current.tool);
       return setTool(i >= 0 ? SHAPES[(i + 1) % SHAPES.length]!.tool : chosen.current.shape);
     }
-    if (a === "drawDelete") return selected ? deleteSelected() : undefined;
+    if (a === "drawDelete") return deleteSelected();
     if (a === "drawShowChat") return void showChat();
     if (a === "drawFaces") return switchFlat();
     const n = Number(a.slice("drawColor".length)) - 1;
@@ -1200,7 +1204,7 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
         return drawMode.toggle();
       }
       if (!drawMode.on) return;
-      const del = live.current.selected && (e.key === "Delete" || e.key === "Backspace");
+      const del = (picked.current || live.current.selected) && (e.key === "Delete" || e.key === "Backspace");
       const act = del ? "delete" : km.undo.includes(c) ? "undo" : km.redo.includes(c) ? "redo" : km.cancel.includes(c) ? "cancel" : undefined;
       if (!act) {
         // The draw tool's own keys (Zhinü D0384), before the app sees them: Niulang's C is Clear here, Chamfer after Done.

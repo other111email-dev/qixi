@@ -67,6 +67,28 @@ describe("installWedge and the pointer (batch 51 item 4)", () => {
     expect(heard(["p", "3"])).toEqual({ atPress: ["p", "3", "press"], scans: [] });
   });
 
+  it("a press after the first keys of a scan: they reach the app, and the scan is still whole", () => {
+    const win = new EventTarget(), out: string[] = [], scans: string[] = [];
+    const stop = installWedge(win as unknown as Window, (t) => scans.push(t));
+    win.addEventListener("keydown", (e) => out.push((e as KeyboardEvent).key));
+    for (const k of "TR") win.dispatchEvent(press(k));
+    win.dispatchEvent(new Event("pointerdown"));
+    for (const k of [..."V-1001", "Enter"]) win.dispatchEvent(press(k));
+    stop();
+    expect({ out, scans }).toEqual({ out: ["T", "R"], scans: ["TRV-1001"] });
+  });
+
+  it("a pause after the press starts anew: the keys before it are no part of the next scan", async () => {
+    const win = new EventTarget(), scans: string[] = [];
+    const stop = installWedge(win as unknown as Window, (t) => scans.push(t));
+    for (const k of "TR") win.dispatchEvent(press(k));
+    win.dispatchEvent(new Event("pointerdown"));
+    await new Promise((ok) => setTimeout(ok, 120));
+    for (const k of [..."PSU-7", "Enter"]) win.dispatchEvent(press(k));
+    stop();
+    expect(scans).toEqual(["PSU-7"]);
+  });
+
   it("a press in the middle of a scan leaves the scan whole", () => {
     expect(heard([..."TRV-1001"])).toEqual({ atPress: ["press"], scans: ["TRV-1001"] });
   });

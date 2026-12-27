@@ -3,6 +3,7 @@
  *  - its line dies without a close, as when a laptop slept or a VPN path was lost: it notices by itself and loads again,
  *    also when the cell was found by typing in the search, which is no unsaved work;
  *  - a change that is lost on the way: the cell is read again at the next one, without a reload.
+ *  - a clock that jumps (a computer that slept) is no dead line (batch 51 item 4).
  * The line is the test's (cut-line.ts); no server is stopped. The first test waits out the real times (client.ts).
  * Run: cd tests/e2e && ZHINU_E2E_PORT=5790 ZHINU_E2E_SKIP_PREVIEW=1 npx playwright test b50-c-live-line.spec.ts --workers=1
  */
@@ -106,4 +107,19 @@ test("a change lost on the way: the cell is read again at the next one", async (
   await has(page, "R3");
   await has(page, "R2");
   expect(loads).toBe(0);
+});
+
+test("a computer that sleeps again and again: the page doesn't load itself again on a line that works", async ({ page }) => {
+  const line = await lineOf(page);
+  await page.clock.install();
+  await find(page);
+  let again = 0;
+  page.on("request", (r) => r.isNavigationRequest() && again++); // sooner than "load", which may take longer than the wait below
+  await page.waitForTimeout(5000); // nothing but the page's own small calls waits, as in the first test
+  line.slow(1500); // the answer is on its way while the clock jumps (batch 51 item 4; the companion's breaks were lost so)
+  for (let i = 0; i < 6; i++) await page.clock.fastForward("01:00");
+  await page.waitForTimeout(4000);
+  expect(again).toBe(0);
+  await place("R1", 50.8);
+  await has(page, "R1");
 });

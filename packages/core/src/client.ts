@@ -107,7 +107,7 @@ export function connectSession(url: string, actor: Actor, Socket: SocketCtor, ti
       closedResolve();
     };
     const beat = (silent?: (is: boolean) => void) => {
-      let timer: unknown, askedAt: number | undefined, due = 0, late = false;
+      let timer: unknown, askedAt: number | undefined, due = 0;
       const wait = (ms: number) => {
         clearTimeout(timer);
         due = Date.now() + ms;
@@ -115,7 +115,6 @@ export function connectSession(url: string, actor: Actor, Socket: SocketCtor, ti
       };
       const ask = () => {
         askedAt = Date.now();
-        late = false;
         call("people.list", {}).catch(() => undefined); // refused or not: it answered
         wait(BEAT_ANSWER_MS);
       };
@@ -127,8 +126,9 @@ export function connectSession(url: string, actor: Actor, Socket: SocketCtor, ti
           return now - heard >= BEAT_QUIET_MS ? ask() : wait(heard + BEAT_QUIET_MS - now);
         }
         // This timer came late (the computer slept, the page was busy or in the background): what the server said
-        // meanwhile may still be waiting its turn, so once more.
-        if (!late && now - due > 2000) return (late = true), wait(BEAT_ANSWER_MS);
+        // meanwhile may still be waiting its turn. Only a wait that ended on time tells, however often one comes late:
+        // a computer that slept twice in a row was called dead on a line that worked (batch 51 item 4).
+        if (now - due > 2000) return wait(BEAT_ANSWER_MS);
         if ([...pending.values()].some((p) => !SMALL.has(p.method))) {
           if (!again) (silent?.(true), again = () => ((again = undefined), silent?.(false)));
           return wait(BEAT_ANSWER_MS);
