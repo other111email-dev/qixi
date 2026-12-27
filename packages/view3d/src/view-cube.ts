@@ -76,6 +76,10 @@ export class ViewCube {
   /** The square's side and its distance from the view's left and bottom edges (css px). */
   static readonly SIZE = 104;
   static readonly MARGIN = 26;
+  /** In a view lower than this the cube is the small one, so it is whole and leaves the model its room (Qixi Q0099). */
+  static readonly LOW = 340;
+  static readonly SMALL = 64;
+  static side(h: number): number { return h < ViewCube.LOW ? ViewCube.SMALL : ViewCube.SIZE; }
   /** Off (a phone's default, batch 50 item 16): nothing is drawn, and its corner is the model's. */
   shown = true;
   private scene = new THREE.Scene();
@@ -178,7 +182,8 @@ export class ViewCube {
 
   /** The cube's square in the view (css px from the view's top-left). */
   rect(h: number): { x: number; y: number; size: number } {
-    return { x: ViewCube.MARGIN, y: h - ViewCube.MARGIN - ViewCube.SIZE, size: ViewCube.SIZE };
+    const size = ViewCube.side(h);
+    return { x: ViewCube.MARGIN, y: h - ViewCube.MARGIN - size, size };
   }
 
   /** Turn the cube's camera like the main one (looking at the cube from where the main camera is, the same up). */

@@ -17,6 +17,17 @@ export function cellFolderName(name: string): string {
 }
 
 /**
+ * Two names are one (Qixi Q0101): case, accents and what stands between words (spaces, dashes, "_") don't count. Signs do:
+ * "+5V" isn't "-5V", "C" isn't "C++". A dash is a sign where no word is before it ("-5V", "Supply -5V") and at the end.
+ */
+export function cellNameKey(name: string): string {
+  return name.trim().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+    .replace(/[\u2010-\u2015\u2212]/g, "-")
+    .replace(/(^|\s)-(?=[\p{L}\p{N}])/gu, "$1\u2212").replace(/-+$/, (m) => "\u2212".repeat(m.length))
+    .replace(/[\s_-]+/g, " ").trim();
+}
+
+/**
  * The project a cell is in (Zhinü's Add a cell… and the agent's create_cell default to it, batch 32 g5). `cellId` is the
  * cell's id (`cells`, Qixi Q0084) or its path in the knowledge base (`projects/<project>/<cell>`).
  */

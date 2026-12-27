@@ -3,9 +3,12 @@
  * reads at every sign-in, so a change counts at once, and it is the way in for the first owner of a server without a
  * screen. Whoever can run this as the account that runs Qixi could read its files anyway.
  */
-import type { AccessLevel } from "@zhinu/core";
+import { createInterface } from "node:readline/promises";
+import { Writable } from "node:stream";
+import { type AccessLevel, SERVICE_NAME } from "@zhinu/core";
 import { AccessStore } from "@zhinu/server/access";
 import { forgetPerson } from "@zhinu/server/forget";
+import { isService, returnAddress, ServiceSettings } from "@zhinu/server/sign-in-with";
 import { peopleUsage } from "./usage.ts";
 
 const LEVELS: AccessLevel[] = ["owner", "editor", "viewer"];
@@ -18,12 +21,13 @@ export async function runPeople(args: string[], values: { as?: string; url?: str
   const store = new AccessStore();
   const [sub, ...rest] = args;
   if (!sub || sub === "list") {
-    const l = store.list();
-    if (values.json) return console.log(JSON.stringify(l, null, 2)), 0;
+    const l = store.list(), accounts = store.accounts();
+    if (values.json) return console.log(JSON.stringify({ ...l, ...(accounts.length ? { accounts } : {}) }, null, 2)), 0;
     if (!l.people.length) console.log("Nobody is here yet. Make a link: zhinu people invite <name>");
     for (const p of l.people) {
       console.log(`${p.name}  ${p.level}`);
       for (const d of l.devices.filter((x) => x.person === p.name)) console.log(`  device ${d.id}  ${d.label}, since ${d.at.slice(0, 10)}, until ${d.expires.slice(0, 10)}`);
+      for (const a of accounts.filter((x) => x.person === p.name)) console.log(`  account ${a.id}  ${SERVICE_NAME[a.service]}${a.name ? ` (${a.name})` : ""}, since ${a.at.slice(0, 10)}`);
       for (const i of l.invites.filter((x) => x.person === p.name)) console.log(`  link   ${i.id}  unused, until ${i.expires.slice(0, 16).replace("T", " ")} UTC`);
     }
     return 0;
@@ -46,10 +50,20 @@ export async function runPeople(args: string[], values: { as?: string; url?: str
     forgetPerson(name); // a running server drops them from its memory too, when it sees that they are gone
     return console.log("Removed, with their devices, links, server AI, last cells and folders in Files. Their designs and chats stay."), 0;
   }
+  if (sub === "sign-out" && rest.length) {
+    const name = rest.join(" ");
+    if (!store.signOutPerson(name)) throw new Error(`Nobody called ${name} is here`);
+    return console.log(`${name} is signed out everywhere: browsers, programs, unused links and accounts. Open connections close within half a minute. They come back with a new link.`), 0;
+  }
   if (sub === "take-over" && rest.length) {
     console.log(`Every chat under the name ${store.takeOver(rest.join(" "))} opens for them now, whoever of that name wrote it.`);
     return 0;
   }
+  if (sub === "unlink" && rest[0]) {
+    if (!store.unlinkAccount(rest[0])) throw new Error("No account with that id is used here");
+    return console.log("That account signs nobody in any more. The browsers it signed in are signed out; an open connection closes within half a minute."), 0;
+  }
+  if (sub === "sign-in-with" && (!rest.length || (isService(rest[0]) && (rest.length === 1 || (rest.length === 2 && rest[1] === "off"))))) return signInWith(rest, values.url ?? process.env["QIXI_PUBLIC_URL"]);
   if (sub === "cancel" && rest[0]) {
     if (!store.cancelInvite(rest[0])) throw new Error("No unused link with that id");
     return console.log("Link cancelled"), 0;
@@ -61,4 +75,45 @@ export async function runPeople(args: string[], values: { as?: string; url?: str
   }
   console.error(`usage:\n${peopleUsage}`);
   return 1;
+}
+
+const MAKE_APP = {
+  google: "At console.cloud.google.com, in a project of yours: Google Auth Platform, Clients, Create client, type Web application.",
+  github: "At github.com/settings/developers: OAuth Apps, New OAuth App. The homepage is this Qixi's address; leave Device Flow off.",
+};
+/** The owner's app at Google or GitHub: its id and secret, asked for here and never on a command line, which others can read. */
+async function signInWith([service, off]: string[], url: string | undefined): Promise<number> {
+  const settings = new ServiceSettings(), origin = url ? new URL(url).origin : "https://<this server's name>";
+  if (!isService(service)) {
+    const on = settings.on();
+    for (const s of ["google", "github"] as const) console.log(`${SERVICE_NAME[s]}: ${on.includes(s) ? "on" : "off"}. Its return address: ${returnAddress(origin, s)}`);
+    return 0;
+  }
+  const name = SERVICE_NAME[service];
+  if (off) {
+    if (!settings.app(service)) throw new Error(`Signing in with ${name} is off already`);
+    settings.set(service, undefined);
+    return console.log(`Signing in with ${name} is off, and its id and secret are gone from here. Browsers that are signed in stay so; links work.`), 0;
+  }
+  console.log(`${MAKE_APP[service]}\nThe return address to enter there: ${returnAddress(origin, service)}\nIt then shows a client ID and a client secret. Leave that page open and paste them here.`);
+  const tty = !!process.stdin.isTTY;
+  let quiet = false;
+  const out = new Writable({ write: (c, _e, done) => (quiet || process.stdout.write(c), done()) });
+  const ask = createInterface({ input: process.stdin, output: out, terminal: tty, historySize: 0 });
+  // Both lines may be there at once when they come from a file, so they are read as they come.
+  const lines = ask[Symbol.asyncIterator]();
+  ask.once("SIGINT", () => process.exit(130));
+  // From the first line's own event on: both may be pasted at once, and then the secret comes before anybody awaits it.
+  ask.once("line", () => (quiet = true));
+  const line = async (what: string) => {
+    if (tty) process.stdout.write(what);
+    return String((await lines.next()).value ?? "").trim();
+  };
+  const id = await line("Client ID: ");
+  const secret = await line("Client secret (not shown): ");
+  ask.close();
+  if (tty) process.stdout.write("\n");
+  settings.set(service, { id, secret });
+  console.log(`Signing in with ${name} is on, from now. Try it: open a new link for yourself and choose ${name} there.`);
+  return 0;
 }

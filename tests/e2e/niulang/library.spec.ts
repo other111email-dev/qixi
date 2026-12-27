@@ -85,7 +85,8 @@ test("Niulang: Library › Standard hardware › M3 × 10 socket head screw, pre
   await expect(preview).toHaveAttribute("data-dims", "on");
   // The main view's cube, bottom-left with the pointer in the pane: a click on it looks from there.
   const cb = (await preview.boundingBox())!;
-  await page.mouse.click(cb.x + 26 + 52, cb.y + cb.height - 26 - 52); // ViewCube MARGIN 26, SIZE 104: its centre
+  const half = (cb.height < 340 ? 64 : 104) / 2; // ViewCube LOW, SMALL and SIZE (Qixi Q0099): its centre, MARGIN 26 from the edges
+  await page.mouse.click(cb.x + 26 + half, cb.y + cb.height - 26 - half);
   await expect(preview).toHaveAttribute("data-view", /.+/);
   // M measures between two snap points (not kept): across the head's rim (ISO 4762 M3: dk 5.5 mm), top face z = k = 3.
   await page.keyboard.press("f");

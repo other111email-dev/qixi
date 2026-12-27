@@ -6,7 +6,8 @@
 import { type Actor, connectSession } from "@zhinu/core";
 import { expect, type Page, test } from "@playwright/test";
 
-test.use({ timezoneId: "America/Los_Angeles" });
+// A screen as high as this: in a lower 3D window he stays away, so the parts have the room (Qixi Q0099).
+test.use({ timezoneId: "America/Los_Angeles", viewport: { width: 1920, height: 1080 } });
 
 const RPC = `ws://localhost:${process.env.QIXI_E2E_PORT ?? "5208"}/rpc`;
 const ben: Actor = { kind: "human", id: "Ben" };

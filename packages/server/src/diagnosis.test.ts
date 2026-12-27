@@ -39,7 +39,7 @@ const net = (name: string, ...pins: string[]) => `(\n${name}\n${pins.join("\n")}
 it("walks a bring-up into a diagnosis, measures through the approval queue, and learns from a confirmed cause", async () => {
   const s = await connectSession(url, ben, WebSocket as never);
   const bot = await connectSession(url, agent, WebSocket as never);
-  await s.call("cell.importNetlist", {
+  await s.call("cell.importNetlist", { another: true,
     name: "regboard",
     text: part("J1", "Conn") + part("U1", "AMS1117-3.3") + part("C2", "10u") + part("Y1", "8MHz Crystal") + part("U2", "MCU") + part("R1", "10k")
       + net("+5V", "J1-1", "U1-3") + net("+3V3", "U1-2", "C2-1", "U2-1", "R1-1") + net("GND", "J1-2", "U1-1", "C2-2", "U2-2") + net("NRST", "R1-2", "U2-3") + net("XIN", "Y1-1", "U2-4") + net("XOUT", "Y1-2", "U2-5"),
@@ -187,7 +187,7 @@ it("walks a bring-up into a diagnosis, measures through the approval queue, and 
 
 it("a library from faults.generate: a failed bring-up step is ranked against the generated rows (D0117 + D0121)", async () => {
   const s = await connectSession(url, ben, WebSocket as never);
-  await s.call("cell.importNetlist", {
+  await s.call("cell.importNetlist", { another: true,
     name: "genboard",
     text: part("J1", "Conn") + part("U1", "AMS1117-3.3") + part("C2", "10u") + part("Y1", "8MHz Crystal") + part("U2", "MCU") + part("R1", "10k")
       + net("+5V", "J1-1", "U1-3") + net("+3V3", "U1-2", "C2-1", "U2-1", "R1-1") + net("GND", "J1-2", "U1-1", "C2-2", "U2-2") + net("NRST", "R1-2", "U2-3") + net("XIN", "Y1-1", "U2-4") + net("XOUT", "Y1-2", "U2-5"),
@@ -216,7 +216,7 @@ it("a library from faults.generate: a failed bring-up step is ranked against the
 }, 30000);
 
 const sameMomentBoard = async (s: Awaited<ReturnType<typeof connectSession>>, name: string, serial: string) => {
-  await s.call("cell.importNetlist", { name, text: part("J1", "Conn") + part("U1", "AMS1117-3.3") + part("C2", "10u") + net("+5V", "J1-1", "U1-3") + net("+3V3", "U1-2", "C2-1") + net("GND", "J1-2", "U1-1", "C2-2") });
+  await s.call("cell.importNetlist", { another: true, name, text: part("J1", "Conn") + part("U1", "AMS1117-3.3") + part("C2", "10u") + net("+5V", "J1-1", "U1-3") + net("+3V3", "U1-2", "C2-1") + net("GND", "J1-2", "U1-1", "C2-2") });
   await s.call("units.create", { type: "board", serial, item: `projects/${name}/${name}/views/schematic` });
 };
 

@@ -102,7 +102,7 @@ describe("a body others change while it is built", () => {
 
   type S = typeof ben;
   type P = { item: string; body: string; step: string };
-  const bring = (s: S, name: string, data: Buffer) => s.call("niulang.step.import", { file: `${name}.stl`, data: data.toString("base64"), unit: "mm" }) as Promise<P>;
+  const bring = (s: S, name: string, data: Buffer) => s.call("niulang.step.import", { file: `${name}.stl`, another: true, data: data.toString("base64"), unit: "mm" }) as Promise<P>;
   const pocket = (s: S, p: P, at: V) => {
     const { id: _i, ...sketch } = rectangleSketch({ id: "x", width: 5, height: 5, at: [at[0], at[1]], plane: { origin: [0, 0, at[2]], normal: [0, 0, 1], xDir: [1, 0, 0] } });
     return s.call("niulang.feature.add", { item: p.item, body: p.body, feature: { feature: "pocket", sketch, length: 2 } as never });
