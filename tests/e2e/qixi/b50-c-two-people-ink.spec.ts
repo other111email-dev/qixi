@@ -98,6 +98,7 @@ test("what Ben places and draws, Mei sees at once, also after her connection was
   test.setTimeout(420_000);
   const ben = await person(browser), mei = await person(browser);
   const watch = watchPage(ben);
+  await watch.ready;
   await signIn(ben, link);
   await ben.getByRole("button", { name: "Settings", exact: true }).click();
   await ben.getByRole("tab", { name: "Server", exact: true }).click();
@@ -186,7 +187,7 @@ test("what Ben places and draws, Mei sees at once, also after her connection was
     await expect.poll(async () => (await c.call("kb.ink.across.list", {})).across.length, { timeout: 15_000 }).toBe(1);
   } catch (e) {
     const kept = Object.values((await c.call("state.get", {}))!.project.overlays).filter((o) => o.kind === "ink").map((o) => o.ink);
-    await watch.tell(info, "stroke-not-across", { from, to, under, kept }); // red once on GitHub, never here (batch 50)
+    await watch.tell(info, "stroke-not-across", { from, to, under, kept }); // red on GitHub (batch 50), found in batch 51: the P just before it came too late
     throw e;
   }
   await expect(mei.locator(".uink").first()).toHaveAttribute("data-across", /.+:/, { timeout: 15_000 });

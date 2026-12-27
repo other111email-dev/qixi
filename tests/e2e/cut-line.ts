@@ -15,6 +15,8 @@ export async function lineOf(page: Page) {
   /** The event of which the next one is lost on the way. */
   let lose: string | undefined;
   let away = false;
+  /** Every message from the server arrives this many ms late, in order. */
+  let late = 0;
   await page.routeWebSocket(/\/rpc(\?|$)/, (ws) => {
     if (away) return void ws.close();
     const server = ws.connectToServer();
@@ -22,7 +24,8 @@ export async function lineOf(page: Page) {
     server.onMessage((m) => {
       if (dead.has(ws)) return;
       if (lose !== undefined && (JSON.parse(String(m)) as { event?: string }).event === lose) return void (lose = undefined);
-      ws.send(m);
+      if (!late) return ws.send(m);
+      setTimeout(() => ws.send(m), late); // the same wait for each keeps their order
     });
     ws.onMessage((m) => {
       if (dead.has(ws)) return;
@@ -48,6 +51,7 @@ export async function lineOf(page: Page) {
     },
     /** The connections there are now go silent; new ones work. */
     silence: () => open.forEach((ws) => dead.add(ws)),
+    slow: (ms: number) => void (late = ms),
     loseNext: (event: string) => void (lose = event),
     lost: () => lose === undefined,
     back: () => void (away = false),

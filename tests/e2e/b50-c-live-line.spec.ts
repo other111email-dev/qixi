@@ -27,6 +27,11 @@ test.beforeEach(async () => {
 test.afterEach(async () => {
   await c.call("files.delete", { paths: [folder.split("/").slice(0, 2).join("/")], root: "kb", why: "b50-c spec cleanup", confirm: true }).catch(() => undefined);
   c.close();
+  // The page kept it in its person's Workspace, where a deleted cell stays listed: a row for the next spec to click on.
+  const ben = await connectSession(RPC, { kind: "human", id: "Ben" }, WebSocket as never);
+  const { workspace } = await ben.call("prefs.get", {});
+  await ben.call("prefs.set", { prefs: { workspace: { ...workspace, cells: (workspace?.cells ?? []).filter((x) => x !== cell) } } });
+  ben.close();
 });
 /** The other person places a part. */
 const place = async (reference: string, x: number) => {

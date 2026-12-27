@@ -284,6 +284,9 @@ function popoutHost(w: Window): HTMLElement | undefined {
   return el;
 }
 
+/** A pen's width, in px on screen. */
+const widthOf = (tool: InkTool) => (tool === "marker" ? 14 : 3);
+
 function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, dark, keys: keymap, drawKeys, keysOff, storageKey = "qixi.ink", redrawKey, chat, toast = () => undefined, whiteboards, agentTools, onStrokes, win }: UniversalInkProps) {
   /** The OS window this layer covers, and whether it is a pop-out (one layer per OS window, batch 37 s7). */
   const W = win ?? window;
@@ -295,7 +298,10 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
   const targetsVersion = useTargetsVersion();
   const root = useRef<HTMLDivElement>(null);
   const passive = useRef<HTMLCanvasElement>(null);
-  const [prefs, setPrefs] = useState(() => loadPrefs(storageKey));
+  const [prefs, drawPrefs] = useState(() => loadPrefs(storageKey));
+  /** What is chosen, from the key or click on: the page draws it a moment later, and a stroke may have begun by then (batch 51 item 4). */
+  const chosen = useRef(prefs);
+  const setPrefs = (change: (p: typeof prefs) => typeof prefs) => drawPrefs((chosen.current = change(chosen.current)));
   const [menu, setMenu] = useState(false);
   const [selected, setSelected] = useState<string>();
   const [typing, setTyping] = useState<Typing>();
@@ -1153,8 +1159,8 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
     if (a === "drawEraser") return setTool("eraser");
     if (a === "drawText") return setTool("text");
     if (a === "drawShapes") {
-      const i = SHAPES.findIndex((x) => x.tool === prefs.tool);
-      return setTool(i >= 0 ? SHAPES[(i + 1) % SHAPES.length]!.tool : prefs.shape);
+      const i = SHAPES.findIndex((x) => x.tool === chosen.current.tool);
+      return setTool(i >= 0 ? SHAPES[(i + 1) % SHAPES.length]!.tool : chosen.current.shape);
     }
     if (a === "drawDelete") return selected ? deleteSelected() : undefined;
     if (a === "drawShowChat") return void showChat();
@@ -1248,7 +1254,8 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
             pxPerUnit={1}
             tool={prefs.tool}
             color={prefs.color}
-            widthPx={prefs.tool === "marker" ? 14 : 3}
+            widthPx={widthOf(prefs.tool)}
+            chosen={() => ({ tool: chosen.current.tool, color: chosen.current.color, widthPx: widthOf(chosen.current.tool) })}
             dark={dark}
             strokes={shownList.filter((s) => s.did !== typing?.edit?.did).map((s) => s.shown)}
             clipOf={clipOf}

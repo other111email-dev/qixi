@@ -51,6 +51,8 @@ export interface DesignSource {
   /** Read the list of cells again (a cell made without opening it: Add a cell… in the Workspace, batch 30 e6). */
   refreshDesigns(): Promise<void>;
   project?: Project;
+  /** The project with every change that has arrived by now, also those the page hasn't drawn yet: for work that waited for an answer. */
+  latest(): Promise<Project | undefined>;
   /** The cell `project` is (batch 41 z1): `designId` changes as soon as another is asked for, the project when it has loaded. */
   projectId?: string;
   /** KiCad source text of the sheets loaded so far: all of them on this device, on demand from a server (D0197). */
@@ -423,6 +425,8 @@ export function useDesignSource(initialId: string, opts: SourceOptions = {}): De
 
   return {
     mode, me, client, designs, designId, project, projectId, sources, presence, people, activity, status, refused, refusedWhy,
+    // Changes nothing: its turn comes after the changes that wait to be drawn.
+    latest: () => new Promise((ok) => setProject((p) => (ok(p), p))),
     loadSource: async (file) => {
       const had = sources.get(file);
       if (had !== undefined || !client) return had;

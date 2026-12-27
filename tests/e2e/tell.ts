@@ -8,9 +8,20 @@ import type { Page, TestInfo } from "@playwright/test";
 /** Call before the page is opened: keeps the last calls, events and connections of its line to Qixi, and its pointer. */
 export function watchPage(page: Page) {
   const line: string[] = [], methods = new Map<string, string>();
-  const t0 = Date.now(), add = (m: string) => void (line.push(`${((Date.now() - t0) / 1000).toFixed(2)} ${m}`), line.length > 60 && line.shift());
+  const t0 = Date.now(), add = (m: string) => void (line.push(`${((Date.now() - t0) / 1000).toFixed(2)} ${m}`), line.length > 120 && line.shift());
   let n = 0;
   page.on("load", () => add("page loaded"));
+  page.on("pageerror", (e) => add(`error: ${e.message}`));
+  // Every key and press with the draw tool that is on as it comes, before the page's own listeners.
+  page.on("console", (m) => m.text().startsWith("tell:") && add(m.text().slice(5)));
+  const spy = page.addInitScript(() => {
+    for (const t of ["keydown", "pointerdown", "pointerup", "pointercancel"] as const)
+      window.addEventListener(t, (e) => {
+        const on = e.target as Element | null, tool = () => document.querySelector<HTMLElement>(".ink-surface")?.dataset["tool"] ?? "none", was = tool();
+        const what = `${t} ${"key" in e ? e.key : `${Math.round(e.clientX)},${Math.round(e.clientY)}`}${e.isTrusted ? "" : " (passed on)"} on ${on?.tagName}.${on?.getAttribute("class") ?? ""}, tool ${was}`;
+        setTimeout(() => console.debug(`tell:${what}${tool() === was ? "" : `, then ${tool()}`}`));
+      }, true);
+  });
   page.on("websocket", (ws) => {
     if (!/\/rpc(\?|$)/.test(ws.url())) return;
     const k = ++n;
@@ -28,6 +39,8 @@ export function watchPage(page: Page) {
     });
   });
   return {
+    /** Await it before the page is opened. */
+    ready: spy,
     async tell(info: TestInfo, name: string, more: Record<string, unknown> = {}) {
       const seen = await page.evaluate(() => ({
         url: location.pathname + location.search,
