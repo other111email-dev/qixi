@@ -9,7 +9,7 @@
  * `GET /kb-file/<path relative to the root>`. The CLI and the MCP server call
  * the same handlers in-process.
  */
-import type { Wheel } from "@zhinu/core";
+import type { CellThere, Wheel } from "@zhinu/core";
 import type { FlatBend } from "./sheet-metal.ts";
 import type { SheetDfmFinding } from "./sheet-metal-tech.ts";
 import type { BuildTimings, EngineProblem, ShapeProps } from "./engine.ts";
@@ -403,6 +403,8 @@ export interface LibraryAddAnswer extends LibraryUsesAnswer {
 export type LibraryPlaceParams = { library?: string; cell: string; inputs?: Record<string, string>; assembly?: string; assemblyTitle?: string; project?: string; by: string };
 
 export interface AssemblyAnswer {
+  /** Made new, and another project has a cell of this name too (Qixi Q0101). */
+  also?: CellThere;
   item: Cell;
   assembly: Assembly;
   /** Instances this call added, with where they were put (assembly mm). */
@@ -545,7 +547,7 @@ export interface Methods {
    * first body by default; `newBody` starts another; an `item` that doesn't exist yet is made (a mechanical
    * part titled `itemTitle`). An agent's add is a proposal the person keeps or drops (D0033).
    */
-  "feature.add": { params: { item: string; itemTitle?: string; project?: string; body?: string; newBody?: boolean; after?: string; feature: FeatureDraft; reason?: string; inferred?: string[]; by: string }; result: BodyAnswer };
+  "feature.add": { params: { item: string; itemTitle?: string; /** It makes a new part: refused, with the cell that is there, when one has the name (Qixi Q0101). */ newPart?: boolean; /** Its title may be another cell's: a library's part, an opposite hand. */ named?: boolean; project?: string; body?: string; newBody?: boolean; after?: string; feature: FeatureDraft; reason?: string; inferred?: string[]; by: string }; result: BodyAnswer };
   /** Change a feature's parameters (`set`: length, radius, edges, sketch, …) and rebuild. An agent's edit is a proposal. */
   "feature.edit": { params: { feature: string; set: Record<string, unknown>; reason?: string; inferred?: string[]; by: string }; result: BodyAnswer };
   "feature.rename": { params: { feature: string; title: string; by: string }; result: BodyAnswer };
@@ -778,7 +780,7 @@ export interface Methods {
    * its numbers are in; without it the answer is an error that gives its size in both), a 3MF says its own. `mesh` in the
    * answer: its size in mm, what was found on it, whether it is closed.
    */
-  "step.import": { params: { item?: string; title?: string; project?: string; file: string; data?: string; path?: string; unit?: "mm" | "inch"; by: string }; result: { item: string; body: string; step: string; title: string; mesh?: MeshAbout } };
+  "step.import": { params: { item?: string; title?: string; project?: string; file: string; data?: string; path?: string; unit?: "mm" | "inch"; /** A part of its own though the file is here already (Qixi Q0101); its name must be free. */ another?: boolean; by: string }; result: { item: string; body: string; step: string; title: string; mesh?: MeshAbout; /** The file was imported before: this is that cell, and nothing was made. */ there?: CellThere; /** Another project has a cell of this name too. */ also?: CellThere } };
   /** One direct edit in one call (D0049, D0050): faces by ref, or picked by number on the body's STEP and named first. */
   direct: { params: DirectCommand; result: BodyAnswer };
   /**
@@ -1374,6 +1376,8 @@ export interface DecideAnswer {
 }
 
 export interface BodyAnswer extends BodyTreeView {
+  /** Made new, and another project has a cell of this name too (Qixi Q0101). */
+  also?: CellThere;
   /** Refs that split, merged, went or came back in this build (D0032). */
   refChanges: RefChange[];
   /** The features the command changed. */
@@ -1383,6 +1387,8 @@ export interface BodyAnswer extends BodyTreeView {
 export interface PadCommand {
   item: string;
   itemTitle?: string;
+  /** As `feature.add`'s (Qixi Q0101). */
+  newPart?: boolean;
   /** A new item's project (Niulang D0115). */
   project?: string;
   /** The body to fuse it into (default the item's first body, Niulang D0031). */
@@ -1415,6 +1421,8 @@ export interface PadCommand {
 }
 
 export interface PadAnswer {
+  /** Made new, and another project has a cell of this name too (Qixi Q0101). */
+  also?: CellThere;
   feature: PadFeature;
   /** The body's tree after the pad (Niulang D0031): pads now fuse into the item's body. */
   tree?: BodyTreeView;

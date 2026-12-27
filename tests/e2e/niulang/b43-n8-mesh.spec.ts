@@ -46,7 +46,10 @@ for (const theme of ["light", "dark"] as const) test(`Niulang: an STL comes in w
   await expect(form.getByRole("button", { name: "Import", exact: true })).toBeDisabled();
 
   const name = `Got ${theme}`;
-  await form.getByLabel("File to import").setInputFiles({ name: `${name}.stl`, mimeType: "model/stl", buffer: Buffer.from(stlBinary(plateWithHole(40, 6, 4, 48))) });
+  // A file of its own per theme: the very same bytes a second time open the cell that is there (Qixi Q0101).
+  const mine = Buffer.from(stlBinary(plateWithHole(40, 6, 4, 48)));
+  mine.write(theme, 40, "latin1"); // in the 80 bytes of header nobody reads
+  await form.getByLabel("File to import").setInputFiles({ name: `${name}.stl`, mimeType: "model/stl", buffer: mine });
   await form.getByLabel("Name", { exact: true }).fill(name);
   await expect(form.getByRole("radio", { name: "mm: 40 × 40 × 6 mm" })).toBeVisible();
   await expect(form.getByRole("radio", { name: "inch: 1016 × 1016 × 152.4 mm" })).toBeVisible();
