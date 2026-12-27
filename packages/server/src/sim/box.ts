@@ -14,7 +14,7 @@
  *  - user namespaces for bubblewrap: `kernel.unprivileged_userns_clone` 1 where that exists; on Ubuntu 24.04, whose
  *    `kernel.apparmor_restrict_unprivileged_userns` is 1, an AppArmor profile for /usr/bin/bwrap with `userns,`;
  *  - inside a systemd service: no RestrictNamespaces; /proc in full only for circuits with firmware or Verilog. And no
- *    `--hostname` here: the service's ProtectHostname refuses it, and then nothing starts (the computer's name shows inside).
+ *    `--hostname` here: the ProtectHostname of a service set up before Q0104 refuses it, and then nothing starts (the computer's name shows inside).
  * All of bubblewrap's options are in fence.ts `fenceArgs` and in `command` here, nowhere else.
  *
  * On a server (QIXI_SERVER=1) nothing is simulated when the box doesn't work. On a person's own computer without one,

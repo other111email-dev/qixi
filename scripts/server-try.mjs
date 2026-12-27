@@ -61,8 +61,6 @@ const s = await connectSession(outside ? `wss://${to.host}/rpc` : `ws://127.0.0.
     super(at, { headers: { ...proxy, origin: url.origin, cookie } });
   }
 }, 30_000);
-const ngspice = await s.call("sim.status", { fresh: true });
-check("ngspice", ngspice.available && (!want || /-47/.test(ngspice.version ?? "")), `${ngspice.version} ${ngspice.path}`);
 await s.call("cell.importNetlist", { name: "server-try", text: "* divider\nV1 in 0 DC 10\nR1 in out 1k\nR2 out 0 1k\n.end\n" }).then((r) => s.call("cell.open", { id: r.designId }));
 if (wanted === "--want-no-simulations") {
   const said = await s.call("sim.run", { analysis: { kind: "op" }, record: false }).then((r) => r.run.error ?? "it simulated", (e) => e.message);
@@ -70,9 +68,11 @@ if (wanted === "--want-no-simulations") {
   s.close();
   process.exit(failed.length ? 1 : 0);
 }
+const ngspice = await s.call("sim.status", { fresh: true });
+check("ngspice", ngspice.available && (!want || /-47/.test(ngspice.version ?? "")), `${ngspice.version} ${ngspice.path}`);
 await timed("a simulation: 10 V over two equal resistors", () => s.call("sim.run", { analysis: { kind: "op" }, record: false }), ({ run }) => [Math.abs((run.op?.voltages.out ?? 0) - 5) < 1e-6, run.error ?? `${run.simulator}, ${run.op?.voltages.out} V`]);
-const reaching = "t\n.include ../schematic/derived/circuit.cir\n.control\nshell echo inside-$((40+2))\nshell cat /var/lib/qixi/config/access.json /etc/qixi/server.env\nshell env\nop\nwrite out.raw\n.endc\n.end\n";
-await timed("a simulation's own script runs, and gets neither the sign-in list nor the settings", () => s.call("sim.run", { text: reaching, record: false }), ({ run, log }) => [!run.error && /inside-42/.test(log) && !/"people"|"devices"|QIXI_|ZHINU_/.test(log), run.error ?? (log.match(/^(inside.*|.*cat:.*)$/gm) ?? log.slice(-300))]);
+const reaching = "t\n.include ../schematic/derived/circuit.cir\n.control\nshell cat /var/lib/qixi/config/access.json /etc/qixi/server.env\nshell env\nop\nwrite out.raw\n.endc\n.end\n";
+await timed("a simulation's own script runs, and gets neither the sign-in list nor the settings", () => s.call("sim.run", { text: reaching, record: false }), ({ run, log }) => [!run.error && /cat: \/var\/lib\/qixi\/config\/access\.json: No such file/.test(log) && !/"people"|"devices"|QIXI_|ZHINU_/.test(log), run.error ?? (log.match(/^.*cat:.*$/gm) ?? log.slice(-300))]);
 await s.call("examples.add", { id: "knob-dimmer" }).then((r) => s.call("cell.open", { id: r.designId }));
 // An old ngspice, as Ubuntu 22.04's 36, can't run a part's program, and Qixi says so.
 await timed("a simulation with an Arduino's program", () => s.call("sim.run", { analysis: { kind: "op" }, record: false }).catch((e) => ({ run: { error: e.message } })), ({ run }) => [!run.error || (!want && /can't run firmware/.test(run.error)), run.error ?? run.simulator]);

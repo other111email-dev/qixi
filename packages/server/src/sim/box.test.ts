@@ -414,8 +414,7 @@ describe("without a working sandbox", () => {
   });
 });
 
-it.skipIf(!box.works)("asks for no host name of its own: the server's service (ProtectHostname) refuses that, and nothing would be simulated", () => {
-  expect(readFileSync(join(import.meta.dirname, "../../../../scripts/server-setup.sh"), "utf8")).toContain("ProtectHostname=yes");
+it.skipIf(!box.works)("asks for no host name of its own: the service of a server set up before Q0104 (ProtectHostname) refuses that, and nothing would be simulated", () => {
   expect(boxCommand(["/bin/true"], [], folder())[1]).not.toContain("--hostname");
 });
 

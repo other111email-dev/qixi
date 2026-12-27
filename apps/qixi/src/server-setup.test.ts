@@ -94,6 +94,8 @@ describe.skipIf(process.platform !== "linux")("the server's setup script, rehear
     expect(did.at(-1)).toBe("systemctl start qixi.service");
     const unit = readFileSync(at("etc/systemd/system/qixi.service"), "utf8");
     for (const line of ["User=qixi", "ProtectSystem=strict", "NoNewPrivileges=yes", "WantedBy=multi-user.target"]) expect(unit.split("\n")).toContain(line);
+    // Each stops a sandbox with a /proc of its own, this one under systemd 255: no Python, no Arduino's program (Q0104).
+    for (const setting of ["ProtectHostname", "ProtectKernelTunables", "ProtectKernelLogs", "RestrictNamespaces"]) expect(unit).not.toMatch(new RegExp(`^${setting}=`, "m"));
     expect(unit.match(/^ReadWritePaths=.*$/m)![0]).not.toContain("/opt");
     expect(readFileSync(at("etc/systemd/system/qixi-backup.timer"), "utf8")).toContain("OnCalendar=*-*-* 03:30:00");
     expect(run("install", "--url", "https://q.example", "--from", source).out).toMatch(/installed already/);

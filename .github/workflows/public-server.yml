@@ -138,19 +138,15 @@ jobs:
           journalctl -k --no-pager | grep -i 'apparmor="DENIED"' | tail -5
           exit $bad
           END
-      - name: Which of the service's settings stop a sandbox with its own /proc
+      - name: In Qixi's service, a sandbox with a /proc of its own
         if: ${{ !cancelled() && steps.installed.outcome == 'success' }}
-        # A question, not a check: what a program in Qixi's service may do, with each setting left out, and with it alone.
+        # With every setting of the real service, some of which can forbid it: Python, an Arduino's program and Verilog need one.
         run: |
           ssh server 'bash -s' <<'END'
           mapfile -t all < <(grep -E '^(Protect|Private|NoNew|Capab|Restrict[ARS]|LockP|SystemCall|ReadWrite|UMask)' /etc/systemd/system/qixi.service)
-          try() { local a=(); for p in "$@"; do a+=(-p "$p"); done; systemd-run --quiet --wait --pipe -p User=qixi -p Group=qixi "${a[@]}" bwrap --unshare-all --ro-bind /usr /usr --symlink usr/lib /lib --symlink usr/lib64 /lib64 --symlink usr/bin /bin --proc /proc --chdir / true 2>&1 | head -1; }
-          echo "none of them: $(try)"; echo "all of them: $(try "${all[@]}")"
-          for x in "${all[@]}"; do rest=(); for y in "${all[@]}"; do [ "$x" = "$y" ] || rest+=("$y"); done; echo "without $x: $(try "${rest[@]}")"; done
-          for x in "${all[@]}"; do echo "only $x: $(try "$x")"; done
           a=(); for p in "${all[@]}"; do a+=(-p "$p"); done
-          systemd-run --quiet --wait --pipe -p User=qixi "${a[@]}" grep ' /proc' /proc/self/mountinfo
-          systemctl --version | head -1
+          systemctl --version | head -1; echo "${#all[@]} settings"; [ "${#all[@]}" -gt 10 ]
+          systemd-run --quiet --wait --pipe -p User=qixi -p Group=qixi "${a[@]}" bwrap --unshare-all --ro-bind /usr /usr --symlink usr/lib /lib --symlink usr/lib64 /lib64 --symlink usr/bin /bin --proc /proc --chdir / true
           END
       - name: From outside, nothing but the sign-in page
         if: ${{ !cancelled() && steps.installed.outcome == 'success' }}
