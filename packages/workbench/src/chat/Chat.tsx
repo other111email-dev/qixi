@@ -11,7 +11,7 @@ import { type ReactNode, useEffect, useLayoutEffect, useRef, useState, useSyncEx
 import { type ChatHost, SHOW_PERMISSION_EVENT, type SlashCommand, type SlashContext } from "../adapters.ts";
 import { type ChatItem, type ChatStore, type ShownAttachment, shownOf, shownSaved } from "./chat-store.ts";
 import { commandName, isChatCommand, modelText } from "./commands.ts";
-import { keepOverReload, useConnectionLost, useStayWhile } from "../reconnect.ts";
+import { useConnectionLost, useStayWhile } from "../reconnect.ts";
 import { MAYBE_DONE, plainError } from "../plain-error.ts";
 import { imageFiles, pdfFiles } from "./images.ts";
 import { Markdown } from "./Markdown.tsx";
@@ -436,8 +436,6 @@ export function Chat(p: ChatProps) {
       const g = store.removedGps.get(a);
       return g?.keep ? { ...a, text: `${a.text ? `${a.text}\n` : ""}Location where it was taken: ${g.lat}, ${g.lon}` } : a;
     }), ...(p.extraAttachments?.(t) ?? [])];
-    // On its way it is nowhere else, a PDF without a word too: no reload until it is there, or back in the box.
-    const sent = keepOverReload({ keep: () => false });
     store.pending = [];
     const said: ChatItem = { kind: "user", text: spoken ? `🎤 ${t}` : t, ...(attachments.length ? { attachments: attachments.map(shownOf) } : {}) };
     store.set([...store.items.filter((x) => x !== notSent.current), said], true);
@@ -458,8 +456,6 @@ export function Chat(p: ChatProps) {
       }
       store.set([...store.items.filter((x) => !boxed || x !== said), line], false);
       return false;
-    } finally {
-      sent();
     }
     return true;
   };
@@ -833,7 +829,7 @@ export function scannerTimed(times: readonly number[]): boolean {
  */
 export function ChatInput({ running, hasPending, onSend, onStop, placeholder, insert = noInsert, leading, children }: { leading?: ReactNode; running: boolean; hasPending: boolean; onSend: (t: string, how: { queue?: boolean; scanned?: boolean }) => boolean | Promise<boolean>; onStop: () => void; placeholder: string; insert?: ChatInsert | undefined; children?: ReactNode }) {
   const [text, setText] = useState("");
-  useStayWhile(!!text.trim() || hasPending);
+  useStayWhile(!!text.trim());
   const box = useRef<HTMLTextAreaElement>(null);
   // When each printable key of this message came (from an empty box): a scanner's burst sets a unit (D0444).
   const keyTimes = useRef<number[]>([]);

@@ -220,7 +220,7 @@ export function PdfPanel(p: OpenTab) {
         <button onClick={() => viewerRef.current && (viewerRef.current.currentScaleValue = "page-width")} title="Fit the page width">Fit width</button>
         <span className="wb-sep" />
         <form onSubmit={(e) => (e.preventDefault(), runFind(query, true))} className="wb-find">
-          <input data-kept value={query} onChange={(e) => (setQuery(e.target.value), runFind(e.target.value, false))} placeholder="Find in PDF" aria-label="Find in PDF" />
+          <input value={query} onChange={(e) => (setQuery(e.target.value), runFind(e.target.value, false))} placeholder="Find in PDF" aria-label="Find in PDF" />
           <button type="button" onClick={() => runFind(query, true, true)} title="Previous match">Previous match</button>
           <button type="submit" title="Next match">Next match</button>
           <span className="muted wb-matches" aria-live="polite">{matches}</span>

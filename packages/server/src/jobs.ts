@@ -63,6 +63,8 @@ export interface RunSpec extends JobOwner {
   maxBuffer?: number;
   /** How far it is, from a line it wrote on stdout; undefined for a line that doesn't say. Shown in the job list. */
   progress?: (line: string) => { fraction?: number; text?: string } | undefined;
+  /** For a program that runs another one (the simulation box): the signal that ended that one, from the code it ends with. */
+  endedBy?: (code: number) => string | undefined;
 }
 
 export interface RunResult {
@@ -281,7 +283,8 @@ export class JobRunner {
         this.end(info.id, "failed", { error: e.message });
         reject(new JobError("failed", `${spec.command} didn't start: ${e.message}`, { stdout, stderr }));
       });
-      child.once("close", (code, signal) => {
+      child.once("close", (code, own) => {
+        const signal = own ?? (code === null ? undefined : spec.endedBy?.(code));
         if (settled) return;
         settled = true;
         clearTimeout(timer);

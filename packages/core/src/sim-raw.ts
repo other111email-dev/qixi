@@ -28,7 +28,13 @@ export interface RawPlot {
   vectors: RawVector[];
 }
 
-export function parseRaw(text: string): RawPlot[] {
+export const parseRaw = (text: string): RawPlot[] => readRaw(text);
+
+/**
+ * `onlyHeader`: only a binary file's header is here, so its number of points is given as it says. Else a plot has the points
+ * that are there: what the counts say comes from whatever wrote the file, and a script can write any (Q0095).
+ */
+export function readRaw(text: string, onlyHeader = false): RawPlot[] {
   const lines = text.replace(/\r/g, "").split("\n");
   const plots: RawPlot[] = [];
   let i = 0;
@@ -46,7 +52,7 @@ export function parseRaw(text: string): RawPlot[] {
     if (!Number.isFinite(nVars) || !Number.isFinite(nPoints)) throw new Error("Not an ngspice raw file (no variable or point count)");
     const complex = /complex/i.test(header["flags"] ?? "");
     const vectors: RawVector[] = [];
-    for (let k = 0; k < nVars; k++, i++) {
+    for (let k = 0; k < nVars && i < lines.length && !/^Values:/i.test(lines[i]!); k++, i++) {
       const parts = (lines[i] ?? "").trim().split(/\s+/);
       vectors.push({ name: (parts[1] ?? `v${k}`).toLowerCase(), type: parts[2] ?? "", real: [], ...(complex ? { imag: [] } : {}) });
     }
@@ -60,7 +66,8 @@ export function parseRaw(text: string): RawPlot[] {
       i++;
     }
     let t = 0;
-    for (let p = 0; p < nPoints; p++) {
+    const points = vectors.length ? Math.max(0, Math.min(Math.floor(nPoints), Math.ceil(tokens.length / (vectors.length + 1)))) : 0;
+    for (let p = 0; p < points; p++) {
       t++; // point index
       for (const v of vectors) {
         const tok = tokens[t++] ?? "NaN";
@@ -71,7 +78,9 @@ export function parseRaw(text: string): RawPlot[] {
         } else v.real.push(Number(tok));
       }
     }
-    plots.push({ title: header["title"] ?? "", plotname: header["plotname"] ?? "", complex, points: nPoints, vectors });
+    // Nothing but a header: a run that ended there, or a binary file.
+    if (!points && !onlyHeader) continue;
+    plots.push({ title: header["title"] ?? "", plotname: header["plotname"] ?? "", complex, points: onlyHeader && vectors.length ? Math.max(0, Math.floor(nPoints)) : points, vectors });
   }
   return plots;
 }
