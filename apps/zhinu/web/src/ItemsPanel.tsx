@@ -1,28 +1,31 @@
 /**
  * The Workspace (D0298, D0299, D0456; "Items" until D0452): the person's cells, each with its views under it (batch 34
  * w1, Qixi Q0029, mockup workspace-tree-batch-34.html revision 2: Schematic, Symbol, Layout, BOM & configs, Datasheet,
- * Models, 3D, Assembly, Drawing; only the ones it has; a click opens that view's window; Niulang's views open in
+ * Models, 3D, Assembly, Drawing; only the ones it has; a click opens that view's window; its 3D in the 3D window, a drawing in
  * Niulang), then Add a view…. Checks, Interconnect and outputs are in the schematic and layout windows' bars
  * (view-bar.tsx); whiteboards, knowledge, simulations and faults left the tree. The rows come from the session
  * (`cell.items`, the same data agents get in words, which still lists everything); offline they are made in the page. */
 import { openFabView, openKicadProject } from "./outputs.tsx";
-import { agoWords, type DesignItems, datasheetTarget, designItems, type ItemOpen, type ItemRow } from "@zhinu/core";
+import { agoWords, type DesignItems, datasheetTarget, designItems, isViewFolder, type ItemOpen, type ItemRow, projectOfCell, workspaceOrder } from "@zhinu/core";
 import { cellName, ItemsTree, type TreeMenuItem, type TreeRow } from "@qixi/workbench";
 import { itemsRows, viewOpen, viewRows, withPageBoards } from "./items-rows.ts";
-import { openInNiulang } from "./other-app.ts";
-import { CELL_VIEW_APP, cellViewRows, KNOWLEDGE_ROW, listedViews, viewOfRowKey, type CellViewKey } from "@qixi/workbench";
+import { openAssembly, openDrawing, openIn3D } from "./other-app.ts";
+import { CELL_VIEW_APP, cellViewRows, IN_ZHINU_TOO, KNOWLEDGE_ROW, listedViews, viewOfRowKey, type CellViewKey } from "@qixi/workbench";
 import { openKnowledge } from "./knowledge-open.ts";
-import { libCellDir, parseLibCellId } from "./library-cells.ts";
+import { openCode } from "./code/open.ts";
+import { libCellDir, parseLibCellId, useKbCells } from "./library-cells.ts";
 import { openLibrary } from "./library-open.ts";
+import { openCopyProject } from "./project-copy-open.ts";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { askInChat } from "./ask-about.tsx";
 import { boardViewer, viewerFor } from "./board/api.ts";
 import { toast } from "./table/TableView.tsx";
 import { ensureDesignBoard } from "./board/design-board.ts";
-import { barActions, mainLayoutWindow, openWindows } from "./cell-scope.tsx";
+import { mainLayoutWindow, openWindows, useBarActions } from "./cell-scope.tsx";
 import type { SearchItem } from "./cell-search.ts";
 import { useZhinu } from "./context.tsx";
 import { cellLoaded } from "./live.ts";
+import { LOCAL_PREFIX } from "./local.ts";
 import { countPageMade } from "./cell-loaded.ts";
 import { can } from "./role.ts";
 import { removeLayout, removeSchematic } from "./remove-views.ts";
@@ -74,11 +77,13 @@ export function ItemsPanel() {
   const [itemsFailed, setItemsFailed] = useState<string>();
   const trail = useSyncExternalStore(crumbStore.subscribe, crumbStore.get);
 
-  // An item made or removed in the workspace by anyone (an agent, Niulang, the CLI: Niulang D0052's kbChanged).
+  // An item, or a view of one, made or removed in the workspace by anyone (an agent, Niulang, the CLI: Niulang D0052's kbChanged).
   const [kbRev, setKbRev] = useState(0);
-  useEffect(() => client?.on("kbChanged", (c) => { if (c.items.created.length || c.items.removed.length) setKbRev((n) => n + 1); }), [client]);
+  useEffect(() => client?.on("kbChanged", (c) => { if (c.items.created.length || c.items.removed.length || c.paths.some(isViewFolder)) setKbRev((n) => n + 1); }), [client]);
   // Kept layout measurements listed under the layout (e11, D0495): read again when one is kept or removed.
   useEffect(() => client?.on("layoutMeasure", () => setKbRev((n) => n + 1)), [client]);
+  // A program written for the cell: its Code row (D0529).
+  useEffect(() => client?.on("code", () => setKbRev((n) => n + 1)), [client]);
   // A cell's symbol made, saved or removed in the symbol window (D0507): the Symbol row's badge, Make a symbol… → Symbol.
   useEffect(() => {
     const on = () => setKbRev((n) => n + 1);
@@ -137,14 +142,26 @@ export function ItemsPanel() {
   // A cell that can't be read shows why under it instead of "Loading…" (review fix 4).
   const [outlines, setOutlines] = useState<Record<string, DesignItems>>({});
   const [failed, setFailed] = useState<Record<string, string>>({});
-  // A library cell's views (Q0029): its folder's view names (`cell.views`), read on its first ▸ like a closed cell's outline.
+  // The Workspace is one list for both apps (Qixi Q0084), so it has cells Zhinü has no schematic of: a library part
+  // (Q0029: it opens in the Library view) and a mechanical cell (it opens in 3D).
+  const kbRead = useKbCells(client, kbRev), kbCells = kbRead ?? [];
+  const elsewhere = (id: string): { dir: string; name: string; library?: string } | undefined => {
+    if (z.src.designs.some((x) => x.id === id)) return undefined;
+    const old = parseLibCellId(id);
+    if (old) return { dir: libCellDir(old), ...old };
+    const c = kbCells.find((x) => x.id === id);
+    if (!c) return undefined;
+    const library = /^libraries\/([^/]+)\//.exec(c.dir)?.[1];
+    return { dir: c.dir, name: library ? (c.name ?? c.title) : c.title, ...(library ? { library } : {}) };
+  };
+  // Their views: the folder's view names (`cell.views`), read on its first ▸ like a closed cell's outline.
   const [libViews, setLibViews] = useState<Record<string, string[]>>({});
   const unfolded = useRef(new Set<string>());
   const listedNow = useRef(new Set<string>());
   const readOutline = (id: string, quiet = false) => {
     if (!client) return;
-    const lib = parseLibCellId(id);
-    if (lib) return void client.call("cell.views", { dir: libCellDir(lib) }).then(
+    const other = elsewhere(id);
+    if (other) return void client.call("cell.views", { dir: other.dir }).then(
       (r) => (setLibViews((o) => ({ ...o, [id]: r.views })), setFailed(({ [id]: _gone, ...f }) => f)),
       (e: Error) => (setFailed((f) => ({ ...f, [id]: e.message })), quiet || toast(`Couldn't read ${id}: ${e.message}`)),
     );
@@ -180,20 +197,21 @@ export function ItemsPanel() {
   // its cell; opening is a click on its row. The tree below isn't filtered.
   // A page (or a sub-cell inside a cell) is a place to go, not a cell to add: it opens there in the window in front, as before.
   const pick = (it: SearchItem) => {
-    const now = z.prefs.workspace?.zhinu ?? [];
+    const now = z.prefs.workspace?.cells ?? [];
     const has = now.includes(it.cell);
-    if (!has) z.setPrefs({ workspace: { zhinu: [...now, it.cell] } });
+    if (!has) z.setPrefs({ workspace: { cells: [...now, it.cell] } });
     if (it.path) return void window.dispatchEvent(new CustomEvent("zhinu-open-cell-front", { detail: { cell: it.cell, path: it.path } }));
     if (has) toast(`${nameOf(it.cell).name} is already in the Workspace.`);
   };
-  const finder = <div className="items-filter-wrap"><FindACell actions={barActions.list} onPick={pick} /></div>;
+  const actions = useBarActions();
+  const finder = <div className="items-filter-wrap"><FindACell actions={actions} onPick={pick} /></div>;
   // Add a cell… (d9, D0471): a purple link under the cells, like Files' "Add a folder…", for whoever may make cells.
   const mayAdd = z.src.mode === "offline" || can(client, "edit_design");
 
   // The name, the title on hover (e24: a KiCad demo reads "vme-wren", "KiCad demo: vme-wren" on hover).
   function nameOf(id: string) {
-    const lib = parseLibCellId(id);
-    if (lib) return { name: lib.name, title: `Library cell · ${lib.library} / ${lib.name}` };
+    const other = elsewhere(id);
+    if (other) return { name: other.name, title: other.library ? `Library cell · ${other.library} / ${other.name}` : `Mechanical cell · ${other.name}` };
     const x = z.src.designs.find((y) => y.id === id);
     return x ? cellName(x) : { name: id.split("/").pop() ?? id };
   }
@@ -202,14 +220,17 @@ export function ItemsPanel() {
   // prefs). Each has its tree (batch 30 e4): the open cell's from the session, unfolded; the others' read on ▸. No
   // marker says which window shows which cell (Ben, 2026-12-08: "i think that's too much clutter, not needed").
   // Hovering a cell says its kind, path and when it was last opened, and shows × to take it off the Workspace.
-  const mine = z.prefs.workspace?.zhinu ?? [];
-  const recent = z.prefs.recent?.zhinu ?? [];
-  const usedAt = (id: string) => recent.find((r) => r.id === id)?.at;
-  const listed = !d || mine.includes(d.id) ? mine : [d.id, ...mine];
+  const mine = z.prefs.workspace?.cells ?? [];
+  // Opened last in either app: the order both show (Q0084).
+  const usedAt = (id: string) => Object.values(z.prefs.recent ?? {}).flatMap((l) => (l ?? []).filter((r) => r.id === id).map((r) => r.at)).sort((a, b) => Date.parse(b) - Date.parse(a))[0];
+  // A deleted cell keeps its place in the list, for when it comes back from the trash, and has no row until then (batch 51 item 4).
+  const known = (id: string) => !client || !kbRead || id.startsWith(LOCAL_PREFIX) || z.src.designs.some((x) => x.id === id) || !!elsewhere(id);
+  const there = mine.filter(known);
+  const listed = !d || there.includes(d.id) ? there : [d.id, ...there];
   listedNow.current = new Set(listed);
-  const order = [...listed].sort((a, b) => (Date.parse(usedAt(b) ?? "") || 0) - (Date.parse(usedAt(a) ?? "") || 0) || listed.indexOf(a) - listed.indexOf(b));
+  const order = workspaceOrder(listed, z.prefs.recent);
   const labelOf = (id: string) => nameOf(id).name;
-  const removeCell = (id: string) => z.setPrefs({ workspace: { zhinu: mine.filter((x) => x !== id) } });
+  const removeCell = (id: string) => z.setPrefs({ workspace: { cells: mine.filter((x) => x !== id) } });
   const opened = (id: string) => {
     const at = usedAt(id);
     return at ? `opened ${agoWords(at)}` : undefined;
@@ -223,18 +244,19 @@ export function ItemsPanel() {
     if (id === d?.id) return front;
     const at = usedAt(id);
     const outline = outlines[id];
-    const lib = parseLibCellId(id);
+    const other = elsewhere(id);
     // A library cell (Q0029): its views, Zhinü's opening the Library view on it; nothing is written in the library.
-    if (lib) return [{
+    // A mechanical one: its views, in 3D or its drawing's window.
+    if (other) return [{
       key: `cell:${id}`,
-      label: lib.name,
-      icon: "📚",
+      label: other.name,
+      ...(other.library ? { icon: "📚" } : {}),
       top: true,
       ...(at ? { badge: agoWords(at) } : {}),
-      hint: [`Library cell · ${lib.library} / ${lib.name}`, opened(id), "click to open it in the Library view"].filter(Boolean).join(" · "),
-      remove: { label: `Remove ${lib.name} from the Workspace (it stays in its library)`, run: () => removeCell(id) },
+      hint: [nameOf(id).title, opened(id), other.library ? "click to open it in the Library view" : "click to open it in 3D"].filter(Boolean).join(" · "),
+      remove: { label: `Remove ${other.name} from the Workspace (it stays in ${other.library ? "its library" : "the knowledge base"})`, run: () => removeCell(id) },
       ...(client ? { lazy: true, folded: true } : {}),
-      ...(libViews[id] ? { children: cellViewRows("zhinu", lib.name, listedViews(libViews[id]).map((key) => ({ key, ...(key === "layout" ? { note: "footprint" } : {}) }))) } : failed[id] ? { children: [{ key: "unread", label: "Couldn't read this cell", hint: failed[id] }] } : {}),
+      ...(libViews[id] ? { children: cellViewRows("zhinu", other.name, listedViews(libViews[id]).map((key) => ({ key, ...(key === "layout" ? { note: "footprint" } : {}), ...(IN_ZHINU_TOO.has(key) ? { here: true } : {}) }))) } : failed[id] ? { children: [{ key: "unread", label: "Couldn't read this cell", hint: failed[id] }] } : {}),
     }];
     return [{
       key: `cell:${id}`,
@@ -251,8 +273,11 @@ export function ItemsPanel() {
   const cellMenu = (id: string): TreeMenuItem[] => [
     { label: "Open", run: () => openCellWindow(id) },
     { label: "Add a cell…", run: () => z.askNewDesign(), disabled: !mayAdd },
+    // Its whole project as one file (Q0063); a cell that is only in this browser, or a test design, has no project.
+    ...(kbCells.some((c) => c.id === id && c.dir.startsWith("projects/")) ? [{ label: "Copy its project to another Qixi…", run: () => void copyProjectOf(id), disabled: !mayAdd }] : []),
     { label: "Remove from Workspace", run: () => removeCell(id), disabled: !mine.includes(id) },
   ];
+  const copyProjectOf = async (id: string) => openCopyProject(projectOfCell(kbCells.find((c) => c.id === id)?.dir ?? id, (await client?.call("projects.list", {}).catch(() => [])) ?? []));
 
   if (!items && !rows.some((r) => !r.link)) return (
     <div className="items-panel">
@@ -263,22 +288,22 @@ export function ItemsPanel() {
 
   // The view a path of keys points at (Q0029: a cell's rows are its views), its cell's items, and the cell when it is a closed one.
   const viewAt = (path: string[]): { view?: CellViewKey; src?: DesignItems; cell?: string } => {
-    if (path.length !== 2) return {};
+    if (path.length < 2) return {};
     const closed = path[0]?.startsWith("cell:") ? path[0].slice(5) : undefined;
     const src = closed ? outlines[closed] : path[0] === "design" ? items : undefined;
-    const view = viewOfRowKey(path[1]);
+    const view = viewOfRowKey(path.at(-1));
     return src && view ? { view, src, ...(closed ? { cell: closed } : {}) } : {};
   };
   // The entry behind a view row, for its menu (the Symbol entry, the layout's).
   const entryOf = (src: DesignItems, view: CellViewKey): ItemRow | undefined => src.entries.find((e) => e.key === (view === "config" ? "parts" : view));
-  /** A view row's click: its window here, Niulang's views in Niulang, a datasheet or model view's folder in Files. */
+  /** A view row's click: its window here, a datasheet or model view's folder in Files. */
   const openView = (src: DesignItems, view: CellViewKey, cell: string | undefined) => {
     const o = viewOpen(src, view);
     if (!o) return;
-    if ("other" in o) {
+    if ("drawing" in o || "threeD" in o) {
       const id = cell ?? src.design.id;
       const folders = z.src.designs.find((x) => x.id === id)?.folders ?? [];
-      return void openInNiulang(client, { folders }, src.design.label, toast);
+      return void ("drawing" in o ? openDrawing : view === "assembly" ? openAssembly : openIn3D)(client, { folders }, src.design.label, toast);
     }
     if ("folder" in o) return revealInExplorer(o.folder);
     if (cell) runIn(cell, o);
@@ -297,6 +322,8 @@ export function ItemsPanel() {
         return z.openFile(`sheet:${o.path}`);
       case "board":
         return void ensureDesignBoard(client, designId).then(() => boardViewer.reveal());
+      case "breadboard":
+        return void openAssembly(client, { open: true, folders: z.src.designs.find((x) => x.id === designId)?.folders ?? [] }, d?.label ?? "This cell", toast);
       // A kept layout measurement (e11, D0495): the layout, with it selected (its card shows it; Delete removes it).
       case "measurement":
         return void ensureDesignBoard(client, designId).then(() => {
@@ -305,6 +332,8 @@ export function ItemsPanel() {
           // The layout add-on's store loads with its first use, not at start (D0152).
           void import("./board/layout/store.ts").then(({ editorFor }) => editorFor(v).set({ measureSel: [o.id], selected: [], shapes: [], texts: [], vias: [], zone: undefined, pad: undefined }));
         });
+      case "code":
+        return openCode();
       case "bom":
         return openTab({ tab: "table", table: "bom" });
       case "parts": {
@@ -359,6 +388,14 @@ export function ItemsPanel() {
       // makes the first board (one undoable command), then opens it. Never made by opening anything.
       case "whiteboard":
         return void window.dispatchEvent(new CustomEvent("zhinu-scratch", { detail: o.id }));
+      // Laid out from the schematic and kept as the cell's assembly (Niulang 0257), then shown in the 3D window.
+      case "newBreadboard": {
+        if (!client) return toast("A breadboard needs the Qixi server.");
+        return void client.call("wiring.get", { fresh: true }).then((v) => client.call("wiring.write", { wiring: v.wiring, ...(v.hash ? { baseHash: v.hash } : {}), why: "Add a view… › Assembly" })).then(
+          () => run({ kind: "breadboard" }),
+          (e: Error) => toast(e.message),
+        );
+      }
       case "newWhiteboard": {
         if (!client) return toast("A whiteboard needs the Qixi server.");
         return void client.call("dispatch", { commands: [{ type: "sketch.create", args: { name: "Whiteboard 1" } }] as never, why: "Add a view… › Whiteboard" }).then(
@@ -389,11 +426,11 @@ export function ItemsPanel() {
       const id = path[0] === "design" ? d?.id : path[0]?.startsWith("cell:") ? path[0].slice(5) : undefined;
       return void (id && openKnowledge({ cell: id }));
     }
-    const libOf = path[0]?.startsWith("cell:") ? parseLibCellId(path[0].slice(5)) : undefined;
-    if (libOf) {
+    const other = path[0]?.startsWith("cell:") ? elsewhere(path[0].slice(5)) : undefined;
+    if (other) {
       const view = viewOfRowKey(path[1]);
-      if (view && CELL_VIEW_APP[view] === "niulang") return void openInNiulang(client, { dir: libCellDir(libOf) }, libOf.name, toast);
-      return openLibrary({ library: libOf.library, cell: libOf.name });
+      if (!other.library || (view && CELL_VIEW_APP[view] === "niulang")) return void (view === "assembly" ? openAssembly : view === "drawing" ? openDrawing : openIn3D)(client, { dir: other.dir }, other.name, toast);
+      return openLibrary({ library: other.library, cell: other.name });
     }
     if (path[0]?.startsWith("cell:") && path.length === 1) return openCellWindow(path[0].slice(5));
     const { view, src, cell } = viewAt(path);
@@ -408,9 +445,10 @@ export function ItemsPanel() {
 
   const menu = (path: string[]): TreeMenuItem[] => {
     if (path[1] === KNOWLEDGE_ROW) return [{ label: "Open the Knowledge wiki", run: () => onOpen(path) }];
-    const libOf = path[0]?.startsWith("cell:") ? parseLibCellId(path[0].slice(5)) : undefined;
-    if (libOf) return [
-      { label: path.length > 1 && CELL_VIEW_APP[viewOfRowKey(path[1]) ?? "symbol"] === "niulang" ? "Open in Niulang" : "Open in the Library view", run: () => onOpen(path) },
+    const other = path[0]?.startsWith("cell:") ? elsewhere(path[0].slice(5)) : undefined;
+    const asked = viewOfRowKey(path[1]);
+    if (other) return [
+      { label: !other.library || asked && CELL_VIEW_APP[asked] === "niulang" ? (asked === "drawing" ? "Open" : "Open in 3D") : "Open in the Library view", run: () => onOpen(path) },
       { label: "Remove from Workspace", run: () => removeCell(path[0]!.slice(5)), disabled: !mine.includes(path[0]!.slice(5)) },
     ];
     if (path[0]?.startsWith("cell:") && path.length === 1) return cellMenu(path[0].slice(5));
@@ -419,7 +457,7 @@ export function ItemsPanel() {
     if (!view || !src) return [];
     const row: ItemRow = entryOf(src, view) ?? { label: view };
     const vo = viewOpen(src, view);
-    const openIt: TreeMenuItem = { label: vo && "other" in vo ? "Open in Niulang" : "Open", run: () => openView(src, view, cell) };
+    const openIt: TreeMenuItem = { label: vo && ("threeD" in vo || ("kind" in vo && vo.kind === "breadboard")) ? "Open in 3D" : "Open", run: () => openView(src, view, cell) };
     // The Symbol row (D0507), on an open or a closed cell alike: the symbol is a file of its own.
     const symCell = cell ?? d?.id;
     // Make a symbol… is under Add a view… now (Q0029); the row is the symbol the cell has.

@@ -12,6 +12,7 @@
  * Uses rc_filter (as b35-t9-draw-across); afterEach removes every stroke it made.
  * Run: cd tests/e2e && ZHINU_E2E_PORT=5820 ZHINU_E2E_SKIP_PREVIEW=1 npx playwright test b36-f3-draw-two-os-windows.spec.ts
  */
+import { byCell } from "./cell-id.ts";
 import { expect, type Page, test } from "@playwright/test";
 import { connectSession, type Overlay, type Project, type SessionClient } from "@zhinu/core";
 import { runTool, type ToolContext } from "@zhinu/agent";
@@ -41,7 +42,7 @@ test.afterEach(async () => {
 async function open(page: Page) {
   await page.goto(`/?design=${DESIGN}`);
   await expect(page.locator(".conn-live")).toBeVisible();
-  await expect(page.locator(`.app[data-design="${DESIGN}"]`)).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator(`.app${byCell("data-design", DESIGN)}`)).toBeVisible({ timeout: 15_000 });
   await expect(page.locator("canvas.viewer").first()).toHaveAttribute("data-view", /scale/);
 }
 async function drawWithMouse(page: Page, pts: { x: number; y: number }[]) {

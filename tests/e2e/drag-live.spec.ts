@@ -3,6 +3,7 @@
  * the dragged part's pins already end where its pins are, as drawn by core's dragPreview; after the drop the
  * server's wires are those same wires (one rule for both). The drop shows its result before the server answers.
  */
+import { byCell, cellIdRe } from "./cell-id.ts";
 import { expect, type Page, test } from "@playwright/test";
 import { type Actor, connectSession, pinPoints, type Project, type SessionClient, type SheetDoc, unshareLibSymbols } from "@zhinu/core";
 
@@ -28,8 +29,8 @@ test("dragging a part: its wires follow on every frame, and the drop keeps exact
   await page.goto(`/?design=${encodeURIComponent(design)}`);
   await expect(page.locator(".conn-live")).toBeVisible();
   const c = await connectSession(RPC, ben, WebSocket as never);
-  await expect.poll(async () => (await c.call("state.get", {}))?.designId, { timeout: 15_000 }).toBe(design);
-  await expect(page.locator(`.app[data-design="${design}"]`)).toBeVisible({ timeout: 15_000 });
+  await expect.poll(async () => (await c.call("state.get", {}))?.designId, { timeout: 15_000 }).toMatch(cellIdRe(design));
+  await expect(page.locator(`.app${byCell("data-design", design)}`)).toBeVisible({ timeout: 15_000 });
   const canvas = page.locator("canvas.viewer").first();
   await expect(canvas).toHaveAttribute("data-view", /scale/);
   const b = (await canvas.boundingBox())!;

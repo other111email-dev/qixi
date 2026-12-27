@@ -20,6 +20,8 @@ import { isAbsolute, join, relative, resolve, sep } from "node:path";
 export interface ServerLimits {
   /** Simulations of one person going on at once (a run with many points counts as one, its points take turns). */
   simulations: number;
+  /** Programs of one person running live at once (D0532). The computer's own number, over everyone, is in code/runs.ts. */
+  liveRuns: number;
   /** The largest message one may send, in bytes. */
   uploadBytes: number;
   /** Open connections of one person: a page has one, and one more for each of its windows on another cell. */
@@ -34,6 +36,8 @@ const MIB = 1024 * 1024;
 export const DEFAULT_LIMITS: ServerLimits = {
   // One ngspice fills one core. With one each, the next person's still gets a turn; the owner raises it for a bigger machine.
   simulations: 1,
+  // The same: a live run fills up to one core for as long as it plays.
+  liveRuns: 1,
   // The largest file Qixi reads back of those an editor's calls write: a cell's ink, 16 MiB (cell-ink-files.ts). A
   // whiteboard is at most 8 MiB, its largest picture 8 MB as sent.
   uploadBytes: 16 * MIB,
@@ -79,6 +83,7 @@ function publicAddress(url: string | undefined): { origin: string; host: string 
 
 const LIMITS = {
   QIXI_LIMIT_SIMULATIONS: ["simulations", 1],
+  QIXI_LIMIT_LIVE_RUNS: ["liveRuns", 1],
   QIXI_LIMIT_UPLOAD_MB: ["uploadBytes", MIB],
   QIXI_LIMIT_CONNECTIONS: ["connections", 1],
   QIXI_LIMIT_DAY_MB: ["dayBytes", MIB],

@@ -15,7 +15,7 @@ test("probes on Y1 V+ and GND: their labels cover no text, and the forms people 
   await c.call("cell.open", { id: "fixture/sim_clock" });
   await page.goto("/?design=fixture/sim_clock");
   await expect(page.locator(".conn-live")).toBeVisible();
-  await expect(page.locator('.app[data-design="fixture/sim_clock"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.app:is([data-design="fixture/sim_clock"], [data-design="sim_clock"])')).toBeVisible({ timeout: 15_000 });
   const canvas = page.locator(".schematic canvas.viewer").first();
   await expect(canvas).toHaveAttribute("data-view", /scale/);
 

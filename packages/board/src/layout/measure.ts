@@ -22,6 +22,7 @@
  * Portable (D0019).
  */
 import { instanceXform, rotateExact } from "./geometry.ts";
+import { expandBlocks } from "./blocks.ts";
 import { type CellPad, type Geom, type Instance, type Layout, type NmPoint, topCell } from "./model.ts";
 
 /** What a measurement end is kept against. */
@@ -92,7 +93,7 @@ export function formatLength(nm: number, unit: { name: string; perMm: number }, 
 // ---- Where things are -----------------------------------------------------------------------------------------------
 
 const cellOf = (db: Layout, name: string) => db.cells.find((c) => c.name === name);
-const partOf = (db: Layout, name: string): Instance | undefined => topCell(db).instances.find((i) => i.name === name);
+const partOf = (db: Layout, name: string): Instance | undefined => topCell(expandBlocks(db)).instances.find((i) => i.name === name);
 
 /** A pad's outline corners in its cell's frame (rect / roundrect / oval / trapezoid as their box; custom: its outline). */
 function padCorners(p: CellPad): NmPoint[] {
@@ -109,7 +110,7 @@ function padCorners(p: CellPad): NmPoint[] {
 /** Where an anchor is now, or `lost` with the stored point (`fallback`) when what it was kept against is gone. */
 export function resolveAnchor(db: Layout, a: MeasureAnchor, fallback?: NmPoint): ResolvedAnchor {
   const lost = (why: string): ResolvedAnchor => ({ at: fallback ?? { x: 0, y: 0 }, words: why, lost: why });
-  const top = topCell(db);
+  const top = topCell(expandBlocks(db));
   switch (a.on) {
     case "point":
       return { at: a.at, words: "a free point" };
@@ -214,7 +215,7 @@ function nearestOnSeg(p: NmPoint, a: NmPoint, b: NmPoint): { at: NmPoint; t: num
  * anchors before the OUTLINE nearest point). `layers`: only things on these layers (visible ones); absent: all.
  */
 export function snapMeasurePoint(db: Layout, at: NmPoint, radiusNm: number, layers?: ReadonlySet<string>): SnapHit | undefined {
-  const top = topCell(db);
+  const top = topCell(expandBlocks(db));
   const near = (p: NmPoint) => Math.abs(p.x - at.x) <= radiusNm && Math.abs(p.y - at.y) <= radiusNm;
   const on = (l: string) => !layers || layers.has(l);
   const out: Candidate[] = [];

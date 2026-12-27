@@ -10,6 +10,7 @@ import { createServer } from "node:https";
 import { join } from "node:path";
 import { type Browser, chromium, expect } from "@playwright/test";
 import { selfSignedCert } from "../../../packages/server/src/lan.ts";
+import { endServer } from "../end-server.ts";
 import { e2eTmp } from "../run-tmp.ts";
 
 const NAME = "qixi.test";
@@ -84,7 +85,7 @@ export async function serverBehindProxy(port: number, extra: NodeJS.ProcessEnv =
       await browser.close();
       for (const s of sockets) s.destroy();
       front.close();
-      server.kill();
+      await endServer(server);
     },
   };
 }

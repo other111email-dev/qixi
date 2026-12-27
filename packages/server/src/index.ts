@@ -3,7 +3,7 @@
  * process for UI + session) or on its own (`zhinu serve`), for agents and
  * scripts without a UI.
  */
-import type { IncomingMessage, Server } from "node:http";
+import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { createServer } from "node:http";
 import { join, relative, sep } from "node:path";
@@ -17,8 +17,11 @@ import { cellOfDesignDir } from "@zhinu/kb";
 import { migrateCellFiles, migrateChatIndexV4, migrateChatLayout, migrateKbV6, migrateKbV7, migrateKbV8, migrateKbV9, migrateKbV10, migrateKbV11, migrateKbV12, migrateKbV13, migrateKbV14, migrateKbV15, migrateKbV16, migrateKbV17, migrateKbV18, migrateKbV19, migrateKbV20, migrateKbV21, migrateRootLayout, migrateToProjects } from "@zhinu/kb-host";
 import { installLayoutFootprintSource } from "./layout-store.ts";
 import { migrateLibraryFolders, migrationLine } from "./library-migrate.ts";
+import { undoSwap } from "./project-copy/swap.ts";
 import type { SecretBox } from "./parts/keys.ts";
-import { Gate } from "./access/gate.ts";
+import { type Access, Gate } from "./access/gate.ts";
+import { memorySocket } from "./memory.ts";
+import { type Actor, connectSession, type JoinOptions, type SessionClient } from "@zhinu/core";
 import { Limits } from "./access/limits.ts";
 import { isLocal } from "./access/local.ts";
 import type { ServerMode } from "./access/server-mode.ts";
@@ -28,6 +31,21 @@ export type { SecretBox } from "./parts/keys.ts";
 export { PartSearchHost } from "./parts/host.ts";
 
 import type { HostAddon } from "./host-addon.ts";
+
+/** Who is calling `/mcp`: a key's id, its person, and what the gate knows of it. */
+export interface McpProgram {
+  key: string;
+  person: string;
+  userAgent: string;
+  access: Access;
+}
+
+/** Answers `/mcp`; each call works in the session through `connect`. */
+export type ServeMcp = (o: { connect(caller: McpProgram, actor: Actor, join?: JoinOptions): Promise<SessionClient> }) => {
+  handle(req: IncomingMessage, res: ServerResponse, caller: McpProgram): Promise<void>;
+  end(gone: (key: string) => boolean): void;
+  close(): void;
+};
 
 /** Host options: `secretBox` is the OS keychain (desktop app) for distributor keys (D0101). */
 export interface HostOptions {
@@ -43,22 +61,29 @@ export interface HostOptions {
   signIn?: boolean;
   /** A gate made by the host (tests: its own list of people). */
   gate?: Gate;
+  /**
+   * The tools for programs of people's own at `/mcp` (Q0081), loaded with the first one: `@zhinu/mcp/http`'s `mcpHttp`,
+   * handed in by the program that starts the server (the MCP package's tests need this one, so this one can't need it).
+   * Without it a program's key opens nothing.
+   */
+  mcp?: () => Promise<ServeMcp>;
   /** Server mode (Q0059), its settings checked already: only the Qixi server (apps/qixi) runs as one. */
   server?: ServerMode;
 }
 
 export { defaultRoots, listDesigns, type DesignRoots, type DesignSource } from "./designs.ts";
 export { Session } from "./session.ts";
-export type { AddonHost, HostAddon, HostAddonContext, HostAddonHandler } from "./host-addon.ts";
+export type { AddonHost, ArmsAddon, HostAddon, HostAddonContext, HostAddonHandler, ResultAt, ResultPlaces } from "./host-addon.ts";
 export { diagnosisHandlers, planText, stepText, type DiagnosisHost } from "./diagnosis.ts";
 export { LabHostState } from "./lab.ts";
 export { handleApi, serveApp } from "./http.ts";
 export { startLan } from "./lan.ts";
 export { fromLoopback, isLocal, localHost, localOrigin } from "./access/local.ts";
 export { Gate, mayReadKbFile, requestAccess } from "./access/gate.ts";
+export { APP_POLICY } from "./access/page.ts";
 export { AccessStore } from "./access/store.ts";
 export { gitUserName } from "./git-user.ts";
-export { addonFiles, FeaturesHost, resolveFeatures, setInstalledDefaultFeatures, storeFeature, userFeaturesFile, workspaceFeaturesFile } from "./features.ts";
+export { addonFiles, FeaturesHost, INSTALLED_FEATURES, resolveFeatures, setInstalledDefaultFeatures, storeFeature, userFeaturesFile, workspaceFeaturesFile } from "./features.ts";
 export { defaultKb, kbChoice, rememberKb, designDir, migrateToKb, readProjectDir, knowledgeDir } from "./workspace.ts";
 export { readLayoutPath, readLayoutView, writeLayoutView, hasLayout, kicadFootprintCell, installLayoutFootprintSource } from "./layout-store.ts";
 export { migrateLibraryFolders, migrationLine, type LibraryMigration } from "./library-migrate.ts";
@@ -76,6 +101,13 @@ export function attachSession(http: Server, roots: DesignRoots, opts: HostOption
     return d ? { name: d.root.replace(/\.kicad_sch$/, "").split("/").pop()!, from: join(d.dir, d.root) } : undefined;
   });
   for (const m of moved) console.log(`Zhinü: moved saved design ${m}`);
+  // A project file that was being taken in when the server stopped: undone, before anything reads the folder (Qixi Q0063).
+  try {
+    const undone = undoSwap(workspace);
+    if (undone) console.log(`Zhinü: ${undone}`);
+  } catch (e) {
+    console.error(`Zhinü: a project file was being taken in when Qixi stopped, and undoing it failed: ${(e as Error).message}`);
+  }
   // The workspace becomes a knowledge base, once (D0108); originals kept in .zhinu-before-kb/.
   try {
     for (const m of migrateToKb(workspace)) console.log(`Zhinü: knowledge base layout: ${m}`);
@@ -292,6 +324,26 @@ export function attachSession(http: Server, roots: DesignRoots, opts: HostOption
       return a && typeof a === "object" ? `ws://localhost:${a.port}${RPC_PATH}` : undefined;
     },
   });
+  // Programs of people's own (Q0081): MCP at /mcp, with the key the gate checked. Loaded with the first one.
+  if (gate.signIn && opts.mcp) {
+    const serveMcp = opts.mcp;
+    const load = () => serveMcp().then((mcpHttp) => mcpHttp({
+      connect: (caller, actor, join) => connectSession("", actor, memorySocket((ws) => session.connect(ws, { userAgent: caller.userAgent, access: caller.access })), 15_000, { kind: "mcp" }, join),
+    }));
+    let mcp: ReturnType<typeof load> | undefined;
+    gate.programs = (req, res, access) => {
+      const person = gate.standing(access)?.person ?? "";
+      (mcp ??= load()).then((m) => {
+        m.end((key) => !gate.standing({ via: "key", device: key }));
+        return m.handle(req, res, { key: access.device!, person, userAgent: String(req.headers["user-agent"] ?? ""), access });
+      }).catch((e: Error) => {
+        console.error(`Qixi: /mcp: ${e.message}`);
+        if (!res.headersSent) res.writeHead(500);
+        res.end();
+      });
+    };
+    http.on("close", () => void mcp?.then((m) => m.close()));
+  }
   // Compression per connection (F28, Q0054): none from this computer (it would only cost CPU), permessage-deflate for
   // connections from other machines (a phone paired on the LAN, later a remote server), small messages left as they are.
   const wssLocal = new WebSocketServer({ noServer: true, perMessageDeflate: false });
@@ -299,7 +351,7 @@ export function attachSession(http: Server, roots: DesignRoots, opts: HostOption
   // Server mode: a non-owner's message is refused in words when it is over their limit (session.ts), and cut off at
   // twice that, before it is all in memory.
   const wssLimited = limits && new WebSocketServer({ noServer: true, perMessageDeflate: deflateOptions(), maxPayload: 2 * limits.settings.uploadBytes });
-  const alive = opts.server ? keepAlive([wssLocal, wssRemote, wssLimited!]) : undefined;
+  const alive = opts.server ? keepAlive([wssLocal, wssRemote, wssLimited!], PING_MS, (ws) => console.log(`Qixi: ${new Date().toISOString()} a page didn't answer, its connection is ended: ${session.whoIsOn(ws)}`)) : undefined;
   http.on("upgrade", (req: IncomingMessage, socket: Duplex, head: Buffer) => {
     if (new URL(req.url ?? "/", "http://localhost").pathname !== RPC_PATH) return; // e.g. Vite's own HMR socket
     // The gate let it through (Q0058), and says who it is.
@@ -348,12 +400,13 @@ const PING_MS = 30_000;
  * Behind a proxy (Q0059): a ping to every page. One that didn't answer the last is gone (a phone that left the Wi-Fi)
  * and is closed, so it doesn't count as one of its person's connections for hours; the traffic keeps the others open.
  */
-export function keepAlive(servers: WebSocketServer[], every = PING_MS): NodeJS.Timeout {
+export function keepAlive(servers: WebSocketServer[], every = PING_MS, gone?: (ws: WebSocket) => void): NodeJS.Timeout {
   const asked = new WeakSet<WebSocket>();
   const t = setInterval(() => {
     for (const s of servers)
       for (const ws of s.clients) {
         if (asked.has(ws)) {
+          gone?.(ws);
           ws.terminate();
           continue;
         }

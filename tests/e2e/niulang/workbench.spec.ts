@@ -23,20 +23,23 @@ const light = (page: Page) => page.addInitScript(() => localStorage.setItem("niu
  * The model, by script: to a question about fit and P5 it calls niulang_fit and niulang_across at once, then
  * answers with the first line of each result. Anything else: "I only know about fit and P5."
  */
-function scriptedModel(): Promise<{ url: string; server: Server; tools: string[][] }> {
-  const tools: string[][] = [];
+function scriptedModel(): Promise<{ url: string; server: Server; offered: string[] }> {
+  const offered: string[] = [];
   const server = createServer((req, res) => {
     if (req.url?.endsWith("/models")) return void res.end(JSON.stringify({ data: [{ id: "scripted" }] }));
     let body = "";
     req.on("data", (c) => (body += c));
     req.on("end", () => {
-      const { messages, tools: offered } = JSON.parse(body) as { messages: { role: string; content: string | null }[]; tools?: { function: { name: string } }[] };
-      tools.push((offered ?? []).map((t) => t.function.name));
+      const { messages } = JSON.parse(body) as { messages: { role: string; content: string | null }[] };
+      offered.push(messages[0]!.content ?? ""); // the instructions name the tools it can load
       const last = messages.at(-1)!;
       const user = [...messages].reverse().find((m) => m.role === "user")?.content ?? "";
       const asm = "ecc83-in-bad-enclosure";
       let message: unknown;
       if (last.role === "user" && /fit/i.test(String(user)) && /P5/.test(String(user))) {
+        // Only a small set comes with a request; the others are loaded by name (Q0091).
+        message = { role: "assistant", content: null, tool_calls: [{ id: "call-load", type: "function", function: { name: "find_tools", arguments: '{"names":["niulang_fit","niulang_across"]}' } }] };
+      } else if (last.role === "tool" && /^(Already l|L)oaded: /.test(String(last.content))) {
         message = {
           role: "assistant", content: null, tool_calls: [
             { id: "call-fit", type: "function", function: { name: "niulang_fit", arguments: JSON.stringify({ assembly: asm }) } },
@@ -44,14 +47,14 @@ function scriptedModel(): Promise<{ url: string; server: Server; tools: string[]
           ],
         };
       } else if (last.role === "tool") {
-        const results = messages.filter((m) => m.role === "tool").map((m) => String(m.content).split("\n")[0]);
+        const results = messages.filter((m) => m.role === "tool").map((m) => String(m.content).split("\n")[0]!).filter((r) => !/^(Already l|L)oaded: /.test(r));
         message = { role: "assistant", content: `From the tools: ${results.join(" | ")}` };
       } else message = { role: "assistant", content: "I only know about fit and P5." };
       res.setHeader("content-type", "application/json");
       res.end(JSON.stringify({ choices: [{ message, finish_reason: "stop" }] }));
     });
   });
-  return new Promise((ok) => server.listen(0, "127.0.0.1", () => ok({ url: `http://127.0.0.1:${(server.address() as { port: number }).port}/v1`, server, tools })));
+  return new Promise((ok) => server.listen(0, "127.0.0.1", () => ok({ url: `http://127.0.0.1:${(server.address() as { port: number }).port}/v1`, server, offered })));
 }
 
 test("Niulang chat: /fit with no model, then a scripted model answers fit and P5 from Niulang's tools", async ({ page }) => {
@@ -83,7 +86,7 @@ test("Niulang chat: /fit with no model, then a scripted model answers fit and P5
   try {
     await chat.locator(".chat-model").click();
     const form = page.getByRole("form", { name: "Model settings" });
-    await form.getByPlaceholder("e.g. qwen3-coder:30b").fill("scripted");
+    await form.getByPlaceholder("e.g. qwen3:8b").fill("scripted");
     await form.getByPlaceholder("http://localhost:11434/v1").fill(model.url);
     await form.getByRole("button", { name: "Save" }).click();
     await expect(chat.locator(".chat-model")).toHaveText("scripted"); // the model sits under the box (D0444)
@@ -94,9 +97,9 @@ test("Niulang chat: /fit with no model, then a scripted model answers fit and P5
     await expect(answer).toContainText("does NOT fit: 2 failures");
     await expect(answer).toContainText("P5 sits on Standoff 2 of ECC83 enclosure (bad)");
     // Both answers came from tool calls the session ran (shown as steps), and the agent was given Niulang's tools.
-    await expect(chat.locator("details.tool")).toHaveCount(2);
+    await expect(chat.locator("details.tool")).toHaveCount(3); // loading them is a step too
     await expect(chat.locator("details.tool").first()).toContainText("✓");
-    expect(model.tools[0]).toEqual(expect.arrayContaining(["niulang_fit", "niulang_across", "niulang_cells"]));
+    for (const t of ["niulang_fit", "niulang_across", "niulang_cells"]) expect(model.offered[0]).toContain(t);
     await shot(page, "chat-scripted-model-light");
   } finally {
     const c = await connectSession(RPC, ben, WebSocket as never);
@@ -144,8 +147,9 @@ test("Niulang ink on the 3D view: kept with its camera, lighter when it turns, B
     const box = (await canvas.boundingBox())!;
     const mid = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 
-    // Draw a ring round the middle of the view.
+    // Draw a ring round the middle of the view, flat: what this test is about is ink that stays with its camera.
     await page.getByRole("button", { name: "Draw", exact: true }).click();
+    await page.keyboard.press("Shift+D");
     await page.mouse.move(mid.x + 40, mid.y);
     await page.mouse.down();
     for (let i = 1; i <= 24; i++) await page.mouse.move(mid.x + 40 * Math.cos((i / 24) * 2 * Math.PI), mid.y + 30 * Math.sin((i / 24) * 2 * Math.PI), { steps: 2 });
@@ -162,8 +166,8 @@ test("Niulang ink on the 3D view: kept with its camera, lighter when it turns, B
     await expect(page.locator(".chat-attach figcaption")).toContainText("3D view");
     await page.getByRole("button", { name: "Done" }).click();
     await shot(page, "view-ink-drawn-light");
-    // The top bar's Draw is flat over the 3D view (Qixi Q0030): kept at its camera, read into nothing, so a 2D ghost
-    // from other cameras, as before L4 (ink on the faces is the 3D window's own Ink, ink3d.spec.ts).
+    // Asked flat (Qixi Q0088; Draw is in 3D there since batch 50, ink3d.spec.ts): kept at its camera, read into nothing,
+    // so a 2D ghost from other cameras, as before L4.
     expect((await c.call("kb.ink.get", { space: space!.space })).ink[0]!.world?.map((w) => w.kind)).toEqual(["flat"]);
     await expect(page.getByTestId("ink-read")).toHaveCount(0);
 
@@ -237,7 +241,7 @@ test("Niulang talk while drawing: releasing the talk key sends the words, the ch
     const chat = page.locator(".nl-chat");
     await chat.locator(".chat-model").click();
     const form = page.getByRole("form", { name: "Model settings" });
-    await form.getByPlaceholder("e.g. qwen3-coder:30b").fill("scripted");
+    await form.getByPlaceholder("e.g. qwen3:8b").fill("scripted");
     await form.getByPlaceholder("http://localhost:11434/v1").fill(url);
     await form.getByRole("button", { name: "Save" }).click();
     await expect(chat.locator(".chat-model")).toHaveText("scripted"); // the model sits under the box (D0444)

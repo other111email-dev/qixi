@@ -93,11 +93,11 @@ describe("cell.items", () => {
     await c.call("cell.open", { id: ITEMS_DESIGNS.pkg });
     const tool = TOOLS.find((t) => t.name === "cell_items")!;
     const text = (await tool.run({} as never, { call: (m, p) => c.call(m, p), project: async () => (await c.call("state.get", {}))?.project })) as string;
-    expect(text).toMatch(/hub_package \(my\/hub_package\): package · 4-layer substrate/);
+    expect(text).toMatch(/hub_package \(hub_package\): package · 4-layer substrate/);
     expect(text).toMatch(/- Package layout \(4-layer substrate\)/);
-    expect(text).toMatch(/usb_phy \[cell ▸\] \(GF180MCU\) = cell my\/usb_phy/);
+    expect(text).toMatch(/usb_phy \[cell ▸\] \(GF180MCU\) = cell usb_phy/);
     expect(text.indexOf("- Schematic")).toBeLessThan(text.indexOf("- Package layout"));
-    expect(text).toMatch(/Other cells:\n.*amp_core \(my\/amp_core\): IC · GF180MCU/);
+    expect(text).toMatch(/Other cells:\n.*amp_core \(amp_core\): IC · GF180MCU/);
   });
 });
 

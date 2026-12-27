@@ -13,28 +13,12 @@
  */
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { createRequire } from "node:module";
 import { Worker } from "node:worker_threads";
 import { type FaceFit, fitFaces, type StepMesh } from "@niulang/core";
+import { loadOcct, parseStep } from "./step-parse.ts";
 import { type MeshBody, type MeshSource, meshSourceOf, readMeshInThread } from "@zhinu/server/mesh-source";
 
-interface OcctResult {
-  success: boolean;
-  root: unknown;
-  meshes: StepMesh[];
-}
-type Occt = { ReadStepFile(data: Uint8Array, params: unknown): OcctResult };
-
-let occt: Promise<Occt> | undefined;
-/** Load the STEP reader once (≈ 7.6 MB of WebAssembly, from node_modules, never the network). */
-export function loadOcct(): Promise<Occt> {
-  occt ??= (() => {
-    const require = createRequire(import.meta.url);
-    const init = require("occt-import-js") as () => Promise<Occt>;
-    return init();
-  })();
-  return occt;
-}
+export { loadOcct, parseStep };
 
 export interface ReadStep {
   hash: string;
@@ -64,14 +48,6 @@ export function keepRead(c: Map<string, ReadStep>, key: string, r: ReadStep, max
     total -= bytesOf(x);
     c.delete(k);
   }
-}
-
-/** The read itself, on whichever thread calls it (the worker, or here as the fallback). */
-export async function parseStep(bytes: Uint8Array): Promise<Parsed> {
-  const o = await loadOcct();
-  const r = o.ReadStepFile(bytes, null);
-  if (!r.success) throw new Error("occt-import-js could not read this STEP file");
-  return { meshes: r.meshes, faces: fitFaces(r.meshes) };
 }
 
 type Reply = ({ id: number; ok: true } & Parsed) | { id: number; ok: false; error: string };
@@ -160,10 +136,27 @@ export async function readStep(src: string | Uint8Array): Promise<ReadStep> {
 }
 
 /** A mesh's bytes before they are a file in the knowledge base (the import). */
-export const readMeshBytes = (bytes: Uint8Array, source: MeshSource): Promise<ReadStep> => read(bytes, source);
+export const readMeshBytes = (bytes: Uint8Array, source: MeshSource, hash?: string): Promise<ReadStep> => read(bytes, source, hash);
 
-async function read(bytes: Uint8Array, source?: MeshSource): Promise<ReadStep> {
-  const hash = hashBytes(bytes);
+/** A mesh's triangles, in memory the threads share: handed to one without a copy, and joined without the plain arrays of `oneMesh` (Niulang 0253). */
+export function trianglesOf(meshes: readonly StepMesh[]): { position: Float64Array; index: Uint32Array } {
+  const n = (f: (m: StepMesh) => number) => meshes.reduce((s, m) => s + f(m), 0);
+  const position = new Float64Array(new SharedArrayBuffer(8 * n((m) => m.attributes.position.array.length))), index = new Uint32Array(new SharedArrayBuffer(4 * n((m) => m.index.array.length)));
+  let p = 0, i = 0;
+  for (const m of meshes) {
+    const first = p / 3, I = m.index.array;
+    position.set(m.attributes.position.array, p);
+    index.set(I, i);
+    if (first) for (let k = i; k < i + I.length; k++) index[k]! += first;
+    p += m.attributes.position.array.length;
+    i += I.length;
+  }
+  return { position, index };
+}
+
+/** `known`: the hash of these bytes, when another thread worked it out. */
+async function read(bytes: Uint8Array, source?: MeshSource, known?: string): Promise<ReadStep> {
+  const hash = known ?? hashBytes(bytes);
   const key = source ? `${hash} ${source.format} ${source.unit ?? ""}` : hash;
   const hit = cache.get(key);
   if (hit) return hit;

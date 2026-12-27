@@ -86,13 +86,19 @@ it("runs one Claude Code process for a whole chat, with Zhinü's tools and its i
   expect(actor.id).toMatch(/^claude-code-/);
 
   // Five messages, one process (so one bridge start), every tool there each time.
+  // The change is saved within a second, and the KiCad file is a cell from then on (Qixi Q0084): waited for, so that what
+  // the next messages say doesn't depend on how fast they are sent.
+  await expect.poll(async () => (await c.call("window.target", {})) as object, { timeout: 10_000 }).toMatchObject({ designId: "rc_filter" });
+
   for (const t of ["two", "three", "four", "five"]) expect((await ask(c, t)).at(-2)).toEqual({ type: "text", text: "Done (sess-1)." });
   expect(starts()).toHaveLength(1);
   const [s] = starts();
   const msgs = entries().filter((e) => e.msg !== undefined);
-  // The conversation's first message says where the person is (Zhinü D0447); the rest don't, nothing having changed.
+  // The conversation's first message says where the person is (Zhinü D0447), the second the cell's new id; the rest don't,
+  // nothing having changed.
   expect(msgs[0]!.msg).toMatch(/^\[Where the person is now: Zhinü; design "[^"]*" \(`fixture\/rc_filter`\)\.\]\n+show me R1$/);
-  expect(msgs.slice(1).map((m) => m.msg)).toEqual(["two", "three", "four", "five"]);
+  expect(msgs[1]!.msg).toMatch(/^\[Where the person is now: Zhinü; design "[^"]*" \(`rc_filter`\)\.\]\n+two$/);
+  expect(msgs.slice(2).map((m) => m.msg)).toEqual(["three", "four", "five"]);
   expect(msgs.every((m) => m.pid === s!.pid && m.tools === msgs[0]!.tools && m.tools! > 40)).toBe(true);
   expect(s!.argv).toEqual(expect.arrayContaining(["-p", "--input-format", "stream-json", "--strict-mcp-config", "--permission-prompts", "host", "--permission-mode", "auto", "--allowedTools", "mcp__zhinu"]));
   expect(s!.argv).not.toContain("--resume");

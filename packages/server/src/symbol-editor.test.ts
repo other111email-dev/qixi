@@ -283,7 +283,7 @@ it("review H fix 4: a part whose Design field names another cell with the same n
     const sheet = (await state(s)).rootFile;
     await s.call("dispatch", { commands: [
       { type: "symbol.place", args: { sheet, libSymbol: saved1, at: { x: 50.8, y: 50.8 }, fields: { Design: id, Reference: "U1" }, reference: "U1" } },
-      { type: "symbol.place", args: { sheet, libSymbol: saved1, at: { x: 101.6, y: 50.8 }, fields: { Design: "twin", Reference: "U2" }, reference: "U2" } },
+      { type: "symbol.place", args: { sheet, libSymbol: saved1, at: { x: 101.6, y: 50.8 }, fields: { Design: other, Reference: "U2" }, reference: "U2" } },
     ] as never });
     expect((await s.call("cell.symbol", { id })).usedIn.map((u) => u.reference)).toEqual(["U1"]);
   } finally {

@@ -7,10 +7,12 @@
  * for a web worker and exports nothing, and every `new ELK()` after that throws "_Worker is not a
  * constructor". pdfjs-dist defines a global `self` the first time it reads a PDF here (a datasheet), so
  * after any datasheet was read, expanding a whiteboard's blocks failed (found by the full e2e run,
- * 2026-11-22). So the first ELK is made when this module loads, with `self` hidden; elkjs keeps the
- * module it loaded then, and later ones work whatever pdfjs did.
+ * 2026-11-22). So every ELK is made with `self` hidden; elkjs keeps the module it loaded for the first
+ * one, and later ones work whatever pdfjs did.
+ *
+ * elkjs loads when the first layout is asked for: made with the server, the first ELK alone held 6.4 MB.
  */
-import ELK from "elkjs/lib/elk.bundled.js";
+import type ELK from "elkjs/lib/elk.bundled.js";
 
 /** Runs fn with no global `self` (put back after). */
 export function withoutSelf<T>(fn: () => T): T {
@@ -23,9 +25,8 @@ export function withoutSelf<T>(fn: () => T): T {
   }
 }
 
-withoutSelf(() => new ELK());
-
 /** A new ELK layouter. */
-export function newElk(): InstanceType<typeof ELK> {
-  return withoutSelf(() => new ELK());
+export async function newElk(): Promise<InstanceType<typeof ELK>> {
+  const { default: Elk } = await import("elkjs/lib/elk.bundled.js");
+  return withoutSelf(() => new Elk());
 }

@@ -27,6 +27,10 @@ export interface CellEntry {
   title: string;
   /** Folders it had before a move (README `formerPaths`, Qixi Q0045): an old path still finds it. */
   formerPaths?: string[];
+  /** The KiCad file it was copied from, by its address (README `importedFrom.id`, e.g. `demo/ecc83`). */
+  source?: string;
+  /** A library cell's own name (README `name`). */
+  name?: string;
 }
 
 const readText = (p: string) => {
@@ -45,7 +49,7 @@ const isDir = (p: string) => {
 };
 
 /** One cell's id and title, from its README (v6), else its old cell.json / item.json, else its folder name. */
-export function cellIdentity(kb: string, dir: string): { id: string; title: string; formerPaths?: string[] } {
+export function cellIdentity(kb: string, dir: string): { id: string; title: string; formerPaths?: string[]; source?: string; name?: string } {
   let r: ReturnType<typeof readCellReadme>;
   try {
     r = readCellReadme(readText(join(kb, dir, "README.md")) ?? "");
@@ -55,7 +59,8 @@ export function cellIdentity(kb: string, dir: string): { id: string; title: stri
   if (r) {
     // Only cell folders (formerPathsOf): a crafted `formerPaths: [projects]` would catch other cells' old paths (fixT).
     const former = formerPathsOf(r.meta as Record<string, unknown>).filter((f) => f !== dir);
-    return { id: r.meta.id, title: typeof r.meta.title === "string" ? r.meta.title : basename(dir), ...(former.length ? { formerPaths: former } : {}) };
+    const from = r.meta.importedFrom as { id?: unknown } | undefined;
+    return { id: r.meta.id, title: typeof r.meta.title === "string" ? r.meta.title : basename(dir), ...(former.length ? { formerPaths: former } : {}), ...(typeof from?.id === "string" ? { source: from.id } : {}), ...(typeof r.meta.name === "string" ? { name: r.meta.name } : {}) };
   }
   for (const n of [LEGACY_CELL_JSON, LEGACY_ITEM_JSON]) {
     try {
@@ -398,7 +403,7 @@ function textFiles(kb: string, rel: string, out: string[] = []): string[] {
  * `main` is cleared when it was this cell (logged). Refuses a library cell, a taken folder or a project of the same
  * cell.
  */
-export function moveCell(kb: string, ref: string, project: string, opts: { by?: string; now?: string; dryRun?: boolean; library?: string; folder?: string; testbench?: boolean } = {}): CellMove {
+export function moveCell(kb: string, ref: string, project: string, opts: { by?: string; onBehalfOf?: string; now?: string; dryRun?: boolean; library?: string; folder?: string; testbench?: boolean } = {}): CellMove {
   const index = cellIndex(kb);
   const cell = findCellByRef(kb, ref, index);
   if (!cell) throw new Error(`No cell "${ref}" in this knowledge base`);
@@ -465,7 +470,7 @@ function addFormerPath(kb: string, dir: string, former: string): void {
   writeNoFollow(p, frontMatterText({ ...fm, [FORMER_PATHS]: next }, r.body));
 }
 
-function moveCellTo(kb: string, cell: CellEntry, to: string, opts: { by?: string; now?: string; dryRun?: boolean; title?: string }): CellMove {
+function moveCellTo(kb: string, cell: CellEntry, to: string, opts: { by?: string; onBehalfOf?: string; now?: string; dryRun?: boolean; title?: string }): CellMove {
   const [, folder] = to.split("/") as [string, string, string];
   const asked = opts.title ?? folder;
   const notes: string[] = [];
@@ -488,7 +493,7 @@ function moveCellTo(kb: string, cell: CellEntry, to: string, opts: { by?: string
   const newProject = join(kb, PROJECTS_DIR, folder);
   if (to.startsWith(`${PROJECTS_DIR}/`) && !isDir(newProject)) {
     mkdirSync(newProject, { recursive: true });
-    const node = projectNode(folder, asked, undefined, opts.by ?? "zhinu", opts.now ?? new Date().toISOString(), `made when ${cell.id} moved here`);
+    const node = projectNode(folder, asked, undefined, opts.by ?? "zhinu", opts.now ?? new Date().toISOString(), `made when ${cell.id} moved here`, opts.onBehalfOf);
     writeFileSync(join(newProject, "README.md"), frontMatterText({ ...node, schemaVersion: 2 }, `# ${node.title}\n`));
     notes.push(`${PROJECTS_DIR}/${folder}: a new project`);
   }

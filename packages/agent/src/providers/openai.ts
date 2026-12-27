@@ -2,9 +2,13 @@
  * Local and open-weight models through the OpenAI-compatible chat API, which
  * Ollama, llama.cpp (llama-server), vLLM and LM Studio all serve (D0009, D0025).
  * Plain fetch: no SDK, works fully offline against a local server.
+ *
+ * Tools (Qixi Q0091): a small set goes with every request; what `find_tools` loads comes as words in its result and
+ * runs through `call_tool`, so what a server has already read of the conversation stays as it was.
  */
-import { toolJsonSchema } from "../tools.ts";
-import type { ChatImage, ChatModel, TurnContext } from "./types.ts";
+import { ChatTools, definitionsText, FIND_TOOLS, FREE_STEPS, type ToolAnswer } from "../tool-search.ts";
+import { Standing } from "./standing.ts";
+import { type ChatImage, type ChatModel, takenBack, type TurnContext } from "./types.ts";
 
 export interface OpenAICompatOptions {
   /** e.g. http://localhost:11434/v1 (Ollama), http://localhost:8080/v1 (llama.cpp) */
@@ -12,6 +16,10 @@ export interface OpenAICompatOptions {
   model: string;
   /** Only for hosted endpoints; local servers don't need one. Never sent to the browser. */
   apiKey?: string;
+  /** What messages call the server instead of its address (a server AI's people never see that). */
+  name?: string;
+  /** Instead of the global fetch (agent.ts, ModelAccess). */
+  fetch?: typeof fetch;
 }
 
 /** OpenAI's multimodal user content: text and image_url parts (images as data: URLs, D0074). */
@@ -29,6 +37,8 @@ interface ToolCall {
 
 export class OpenAICompatModel implements ChatModel {
   private history: Msg[] = [];
+  private readonly tools = new ChatTools({ byCall: true });
+  private readonly standing = new Standing();
   private opts: OpenAICompatOptions;
   /** The server refused images once (the model has no vision): send text only from then on. */
   private noVision = false;
@@ -45,21 +55,36 @@ export class OpenAICompatModel implements ChatModel {
 
   reset() {
     this.history = [];
+    this.tools.reset();
+    this.standing.reset();
   }
 
   async send(text: string, ctx: TurnContext, images: ChatImage[] = []): Promise<void> {
     if (images.length && this.noVision) ctx.emit({ type: "info", text: "This model can't see images; it got the description in words only." });
+    ctx.signal.throwIfAborted(); // stopped before it began: not kept
+    const before = this.history.length, putBack = this.standing.mark();
+    const toolsBack = this.tools.mark();
+    const note = this.standing.before(ctx, this.tools.begin(ctx.tools));
+    if (note) text = `${note}\n\n${text}`;
     const withImages = images.length > 0 && !this.noVision;
     // A model that can't see is told so, so it doesn't answer as if it had looked (D0144).
     const blind = `${text}\n\n(${images.length > 1 ? `${images.length} images were` : "An image was"} attached that you can't see: you have only the words above.)`;
     this.history.push({ role: "user", content: withImages ? [{ type: "text", text }, ...images.map((i): Part => ({ type: "image_url", image_url: { url: `data:${i.mediaType};base64,${i.data}` } }))] : images.length ? blind : text });
-    let tools = this.noTools ? [] : ctx.tools.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: toolJsonSchema(t) } }));
-    for (let step = 0; step < ctx.maxSteps; step++) {
-      const res = await fetch(`${this.opts.baseUrl.replace(/\/$/, "")}/chat/completions`, {
+    let tools = this.noTools ? [] : this.tools.small.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.schema } }));
+    let free = FREE_STEPS, most = 0;
+    for (let step = 0; step < ctx.maxSteps + most; step++) {
+      const res = await (this.opts.fetch ?? fetch)(`${this.opts.baseUrl.replace(/\/$/, "")}/chat/completions`, {
         method: "POST",
         headers: { "content-type": "application/json", ...(this.opts.apiKey ? { authorization: `Bearer ${this.opts.apiKey}` } : {}) },
-        body: JSON.stringify({ model: this.opts.model, messages: [{ role: "system", content: ctx.system }, ...this.history], ...(tools.length ? { tools } : {}), stream: false }),
+        body: JSON.stringify({ model: this.opts.model, messages: [{ role: "system", content: this.noTools ? this.standing.system : [this.standing.system, this.tools.inWords].filter(Boolean).join("\n\n") }, ...this.history], ...(tools.length ? { tools } : {}), stream: false }),
         signal: ctx.signal,
+      }).catch((e: unknown) => {
+        if (step === 0 && takenBack(e)) {
+          this.history.length = before;
+          putBack();
+          toolsBack();
+        }
+        throw e;
       });
       if (!res.ok) {
         const err = (await res.text()).slice(0, 300);
@@ -80,7 +105,7 @@ export class OpenAICompatModel implements ChatModel {
           step--;
           continue;
         }
-        throw new Error(`${this.opts.baseUrl} answered ${res.status}: ${err}`);
+        throw new Error(`${this.opts.name ?? this.opts.baseUrl} answered ${res.status}: ${err}`);
       }
       const body = (await res.json()) as { choices?: { message: { content?: string | null; tool_calls?: ToolCall[] }; finish_reason?: string }[]; usage?: { prompt_tokens?: number; completion_tokens?: number } };
       if (body.usage) ctx.usage?.({ input: body.usage.prompt_tokens ?? 0, output: body.usage.completion_tokens ?? 0 });
@@ -90,6 +115,7 @@ export class OpenAICompatModel implements ChatModel {
       this.history.push({ role: "assistant", content: content ?? null, ...(tool_calls?.length ? { tool_calls } : {}) });
       if (content) ctx.emit({ type: "text", text: content });
       if (!tool_calls?.length) return;
+      let onlyFound = true;
       for (const call of tool_calls) {
         let args: unknown;
         try {
@@ -97,13 +123,18 @@ export class OpenAICompatModel implements ChatModel {
         } catch {
           args = undefined;
         }
-        ctx.emit({ type: "tool_call", id: call.id, name: call.function.name, args });
-        const r = args === undefined ? { text: "Error: arguments were not valid JSON", isError: true } : await ctx.runTool(call.function.name, args);
+        // The chat, the answer check and the history of changes see the tool that is meant, not `call_tool`.
+        const meant = this.tools.meant(call.function.name, args);
+        if (meant.name !== FIND_TOOLS) onlyFound = false;
+        ctx.emit({ type: "tool_call", id: call.id, name: meant.name, args: meant.args });
+        const r: ToolAnswer = args === undefined ? { text: "Error: arguments were not valid JSON", isError: true } : await this.tools.run(meant.name, meant.args, ctx);
         ctx.emit({ type: "tool_result", id: call.id, text: r.text, isError: r.isError });
         // Tool messages carry text only here (local and open-weight servers differ on images in them): a tool's
         // pictures (D0308) are left out, and its text already says what the picture shows (hard rule 1).
-        this.history.push({ role: "tool", tool_call_id: call.id, content: r.images?.length ? `${r.text}\n(A picture came with this result; this model gets the words only.)` : r.text });
+        this.history.push({ role: "tool", tool_call_id: call.id, content: r.loaded ? `${r.text}\n\n${definitionsText(r.loaded)}` : r.images?.length ? `${r.text}\n(A picture came with this result; this model gets the words only.)` : r.text });
       }
+      this.tools.settle();
+      if (onlyFound && free > 0) free--, most++;
     }
     ctx.emit({ type: "info", text: `Stopped after ${ctx.maxSteps} steps.` });
   }

@@ -134,7 +134,7 @@ export function releaseCheck(project: Project, netlist?: NetlistResult, system: 
     const last = p.verification.history.at(-1);
     const what = f ? `fact ${shortId(id)} "${clip(f.text)}"` : g ? `group "${g.name}"` : `${refOfSymbol(project, id)}`;
     const model = last?.kind === "model" ? " (model)" : "";
-    items.push({ kind: "disputed", severity: "blocker", id, text: `Disputed: ${what}${last ? ` (by ${last.by}${model}${last.note ? `: ${last.note}` : last.quote ? `: "${last.quote}"` : ""})` : ""}`, where: f ? whereOf(f.target) : g ? [`group ${g.name}`] : [] });
+    items.push({ kind: "disputed", severity: "blocker", id, text: `Disputed: ${what}${last ? ` (by ${last.by}${model}${last.said ? `, says ${last.said}'s file` : ""}${last.note ? `: ${last.note}` : last.quote ? `: "${last.quote}"` : ""})` : ""}`, where: f ? whereOf(f.target) : g ? [`group ${g.name}`] : [] });
   }
 
   // Unverified AI facts: on critical parts they block, elsewhere they warn.

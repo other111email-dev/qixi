@@ -305,7 +305,7 @@ describe("chats per window, through the session (D0315, D0316)", () => {
     await c.call("chat.reset", {});
     expect(await c.call("chat.history", {})).toEqual([]);
     await ask(c, "Unrelated: R2 power?", "0.25 W.");
-    expect(lastUser()).toMatch(/^\[Where the person is now: Zhinü; design [^\n]*\]\n\nUnrelated: R2 power\?$/); // a new chat: no recap of the other, only where the person is (D0447)
+    expect(lastUser()).toMatch(/^\[From Qixi, not written by the person: (?:(?!\[Where|Earlier conversation)[^])*\n\[End of Qixi's note\]\n\n\[Where the person is now: Zhinü; design [^\n]*\]\n\nUnrelated: R2 power\?$/); // a new chat: no recap of the other, only how things stand (Q0091) and where the person is (D0447)
 
     let l = await list(c);
     expect(l.chats.slice(0, 2).map((x) => [x.title, x.exchanges, x.model])).toEqual([["Unrelated: R2 power?", 1, "fake-7b"], ["Divider ratio?", 2, "fake-7b"]]);
@@ -444,9 +444,9 @@ describe("chats per window, through the session (D0315, D0316)", () => {
     const c = await connect(ben, "zhinu");
     await c.call("cell.open", { id: "fixture/rc_filter" });
     await c.call("chat.reset", {});
-    script.push({ content: null, tool_calls: [{ id: "t1", type: "function", function: { name: "name_chat", arguments: JSON.stringify({ title: "Filter corner" }) } }] });
+    script.push({ content: null, tool_calls: [{ id: "t0", type: "function", function: { name: "find_tools", arguments: '{"names":["name_chat"]}' } }] }, { content: null, tool_calls: [{ id: "t1", type: "function", function: { name: "name_chat", arguments: JSON.stringify({ title: "Filter corner" }) } }] });
     const events = await ask(c, "Where's the corner?", "1.6 kHz.");
-    expect((events.find((e) => e.type === "tool_result") as { isError: boolean; text: string }).isError).toBe(false);
+    expect((events.findLast((e) => e.type === "tool_result") as { isError: boolean; text: string }).isError).toBe(false);
     // The first exchange isn't saved until it is answered, so the name is kept for it.
     expect((await list(c)).current).toMatchObject({ title: "Filter corner" });
     c.close();

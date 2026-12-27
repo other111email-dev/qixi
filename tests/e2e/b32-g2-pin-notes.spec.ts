@@ -5,6 +5,7 @@
  * Each test works on its own copy of the divider in the (throwaway) knowledge base; afterEach removes the copy (its
  * folder), opens the cell that was open before and puts Recent and the Workspace back.
  */
+import { byCell } from "./cell-id.ts";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { type Actor, connectSession, type Prefs, type SessionClient } from "@zhinu/core";
 
@@ -20,7 +21,7 @@ let made: string | undefined;
 test.afterEach(async () => {
   if (openBefore) await c?.call("cell.open", { id: openBefore }).catch(() => undefined);
   if (c && made) await c.call("files.delete", { paths: [made], root: "kb", why: "b32-g2 spec cleanup", confirm: true }).catch(() => undefined);
-  if (c && prefsBefore) await c.call("prefs.set", { prefs: { workspace: prefsBefore.workspace ?? { zhinu: [] }, recent: prefsBefore.recent ?? { zhinu: [] } } as Prefs }).catch(() => undefined);
+  if (c && prefsBefore) await c.call("prefs.set", { prefs: { workspace: prefsBefore.workspace ?? { cells: [] }, recent: prefsBefore.recent ?? { zhinu: [] } } as Prefs }).catch(() => undefined);
   c?.close();
   c = undefined;
   prefsBefore = undefined;
@@ -40,7 +41,7 @@ async function open(page: Page, edit?: (c: SessionClient) => Promise<void>): Pro
   await edit?.(c);
   await page.goto(`/?design=${encodeURIComponent(cell)}`);
   await expect(page.locator(".conn-live")).toBeVisible();
-  await expect(page.locator(`.app[data-design="${cell}"]`)).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator(`.app${byCell("data-design", cell)}`)).toBeVisible({ timeout: 15_000 });
   await page.getByRole("button", { name: "Simulate", exact: true }).click();
   const w = page.locator(".simw");
   await expect(w.getByLabel("Data View")).toBeVisible();

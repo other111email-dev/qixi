@@ -50,18 +50,21 @@ describe("recent", () => {
   });
 });
 
-describe("the person's workspace cells (batch 25 L7, D0456)", () => {
-  it("keeps each app's list in order, once each, capped; other apps kept", () => {
-    expect(checkWorkspaceCells({ zhinu: ["a", "b", "a"] }, { niulang: ["x"] })).toEqual({ niulang: ["x"], zhinu: ["a", "b"] });
-    const over = checkWorkspaceCells({ zhinu: Array.from({ length: WORKSPACE_KEEP + 5 }, (_, i) => `c${i}`) }).zhinu!;
+describe("the person's workspace cells (batch 25 L7, D0456; one list, Qixi Q0084)", () => {
+  it("keeps the list in order, once each, capped", () => {
+    expect(checkWorkspaceCells({ cells: ["a", "b", "a"] }, { cells: ["x"] })).toEqual({ cells: ["a", "b"] });
+    const over = checkWorkspaceCells({ cells: Array.from({ length: WORKSPACE_KEEP + 5 }, (_, i) => `c${i}`) }).cells!;
     expect(over).toHaveLength(WORKSPACE_KEEP);
     // The one just added (last) stays; the earliest go (batch 30 W).
     expect(over.at(-1)).toBe(`c${WORKSPACE_KEEP + 4}`);
     expect(over).not.toContain("c0");
-    expect(checkWorkspaceCells({ zhinu: [] }, { zhinu: ["a"] })).toEqual({ zhinu: [] });
+    expect(checkWorkspaceCells({ cells: [] }, { cells: ["a"] })).toEqual({ cells: [] });
+  });
+  it("a page from before, naming its own app's list, only adds: it never saw the other app's cells", () => {
+    expect(checkWorkspaceCells({ niulang: ["a", "new"] }, { cells: ["x", "a"] })).toEqual({ cells: ["x", "a", "new"] });
   });
   it("refuses what isn't a list of ids", () => {
-    expect(() => checkWorkspaceCells({ zhinu: [3] })).toThrow(/cell id/);
+    expect(() => checkWorkspaceCells({ cells: [3] })).toThrow(/cell id/);
     expect(() => checkWorkspaceCells({ "Bad App": [] })).toThrow(/app name/);
     expect(() => checkWorkspaceCells(["a"])).toThrow(/workspace is/);
   });

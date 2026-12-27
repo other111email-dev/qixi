@@ -66,11 +66,16 @@ ${o.form
     ? `<p id="say" role="status">You need a link from the owner of this Qixi: open it in this browser, or paste it here.</p>
 <form id="paste"><input id="link" aria-label="Sign-in link" placeholder="https://…/sign-in#…" autocomplete="off" spellcheck="false"><button>Continue</button></form>
 <button id="in" hidden>Sign in</button>
-<p class="muted">There are no passwords. The owner makes links in Settings, under People and devices.</p>
+<p class="muted">There are no passwords. The owner makes links in Settings, under Server.</p>
 <script nonce="${o.nonce}">${JS}</script>`
     : `<p>To use it from a phone or another computer, its owner starts it with ZHINU_LAN=1 (this Wi-Fi only) or with sign-in on, and makes a sign-in link in Settings, under People and devices.</p>`}
 </main></body></html>`;
 }
 
 /** Nothing but this page's own style and script runs or loads, and no other site may frame it. */
+/**
+ * Pictures on the apps' pages come from this server or are made in the page, so an address that reaches a page (an AI's
+ * answer, somebody's note) is never fetched as one. The browser tile's web pages are pages of their own: not held to it.
+ */
+export const APP_POLICY = "img-src 'self' data: blob:";
 export const pagePolicy = (nonce: string) => `default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'`;

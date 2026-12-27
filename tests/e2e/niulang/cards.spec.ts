@@ -11,6 +11,7 @@
  */
 import { expect, type Page, test } from "@playwright/test";
 import { connectSession } from "@zhinu/core";
+import { solid } from "./settled.ts";
 
 const PORT = Number(process.env.NIULANG_E2E_PORT ?? 5203);
 type Call = { call(m: string, p: unknown): Promise<unknown>; close(): void };
@@ -37,7 +38,7 @@ async function open(page: Page, item: string) {
   await page.addInitScript(() => localStorage.setItem("niulang.theme", "light"));
   await page.goto(`/?item=${item}`);
   await loaded(page);
-  await page.getByRole("button", { name: "See through" }).click(); // solid
+  await solid(page);
   await page.evaluate((c) => (window as unknown as { niulangTest: { setCamera(c: unknown): void } }).niulangTest.setCamera(c), CAMERA);
 }
 const row = (page: Page, title: string) => page.getByTestId("feature-tree").locator(".nl-feat", { hasText: title });
@@ -94,14 +95,25 @@ test("Niulang: face, edge and item cards in the corner; a split face's pieces", 
   await ben.call("niulang.feature.add", { item, feature: { feature: "pocket", title: "Slot", type: "through-all", sketch: rect("Slot profile", 8, -1, 12, 1, 20) } });
   await expect(row(page, "Slot")).toBeVisible({ timeout: 60_000 });
   await loaded(page);
-  await expect(page.getByTestId("item-status")).toContainText("split into 2", { timeout: 30_000 });
-  await clickAt(page, [10, -5, 10]);
-  await expect(face).toContainText("Split into 2 pieces");
+  // The row is there before the cut body is drawn: a click that comes too early picks a face of the old one.
+  await expect(async () => {
+    await clickAt(page, [10, -5, 10]);
+    await expect(face).toContainText("Split into 2 pieces", { timeout: 1500 });
+  }).toPass({ timeout: 60_000 });
+  // Over the tree only what is so: the rectangles' free values. Nothing uses the split face, and its pieces are one plane: the card says it (batch 49).
+  await expect(page.getByTestId("item-status")).toHaveText("2 sketches aren't fully constrained");
   await face.getByRole("button", { name: "Pieces 2" }).click();
   await expect(face.getByTestId("piece")).toHaveCount(2);
   await face.getByTestId("piece").nth(1).click();
   await expect(page.getByTestId("face-card").getByRole("button", { name: "Name this piece…" })).toBeVisible();
   if (process.env.NIULANG_SHOTS) await page.screenshot({ path: `${process.env.NIULANG_SHOTS}/cards.png` });
+  await page.keyboard.press("Escape");
+
+  // A name a person gave, on a face that is gone: said over the tree (a cap covers the top exactly).
+  const top = ((await ben.call("niulang.item.get", { item })) as { bodies: { refs: { id: string; name: string }[] }[] }).bodies.flatMap((b) => b.refs).find((r) => r.name === "Block end face")!;
+  await ben.call("niulang.ref.rename", { ref: top.id, name: "Work surface" });
+  await ben.call("niulang.feature.add", { item, feature: { feature: "pad", title: "Cap", sketch: rect("Cap profile", -10, -10, 10, 10, 20), length: 5 } });
+  await expect(page.getByTestId("item-status")).toContainText("1 name lost", { timeout: 60_000 });
   ben.close();
 });
 

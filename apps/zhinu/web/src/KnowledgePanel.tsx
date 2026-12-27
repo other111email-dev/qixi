@@ -12,7 +12,7 @@ import type { IDockviewPanelProps } from "dockview-react";
 import { useZhinu } from "./context.tsx";
 import { revealInExplorer } from "./explorer-reveal.ts";
 import { openLibrary } from "./library-open.ts";
-import { openInNiulang } from "./other-app.ts";
+import { openAssembly, openDrawing, openIn3D, openSketchOf } from "./other-app.ts";
 import { showOnSchematic } from "./show.ts";
 import { toast } from "./table/TableView.tsx";
 import { openTab } from "./workbench/tabs.ts";
@@ -85,12 +85,14 @@ export function KnowledgePanel(p: IDockviewPanelProps<KnowledgeTarget>) {
         const parts = a.dir.split("/");
         return openLibrary({ library: parts[1], cell: parts.slice(2).join("/") });
       }
-      case "show3d":
-      case "sketch":
-      case "drawing":
       case "assembly":
-        // Niulang's windows (the same server): opens the cell there; Niulang's own Show never moves its view (Q0044).
-        return void openInNiulang(client, { dir: cell.dir }, cell.name, say);
+        return void openAssembly(client, { dir: cell.dir }, cell.name, say);
+      case "show3d":
+        return void openIn3D(client, { dir: cell.dir }, cell.name, say);
+      case "sketch":
+        return void openSketchOf(client, { dir: cell.dir }, a.id, cell.name, say);
+      case "drawing":
+        return void openDrawing(client, { dir: cell.dir }, cell.name, say);
       default:
         return undefined;
     }
