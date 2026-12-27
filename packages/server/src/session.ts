@@ -1888,12 +1888,17 @@ export class Session {
     clearTimeout(od.saveTimer);
     this.leftBehind.set(od.engine, od.savedHistory);
     // What this server saved last isn't in what is there now (an older version was put back): it was only here (Qixi Q0102).
-    const lost = od.savedHere !== undefined && !savedHistory.some((b) => b.to === od.savedHere) ? this.unsavedPlace(od) : undefined;
-    if (lost) {
-      this.keepApart(od, lost, od.engine, od.savedHistory);
+    // Put back and forth (`git stash`, then `pop`), one copy is enough: it is known by its last change.
+    const has = (at: string | undefined) => savedHistory.some((b) => b.to === at), copies = this.keptCopies(od);
+    let lost: string | undefined;
+    if (od.savedHere !== undefined && !has(od.savedHere)) {
+      lost = copies.find((c) => c.last === od.savedHere)?.dir;
+      if (!lost) this.keepApart(od, (lost = this.unsavedPlace(od)), od.engine, od.savedHistory);
       od.savedHere = undefined;
     }
-    const problem = !!lost || !!od.unreadable || !!od.apart;
+    const back = copies.find((c) => c.last !== undefined && has(c.last));
+    if (!lost) od.savedHere ??= back?.last;
+    const problem = !!lost || !!back || !!od.unreadable || !!od.apart;
     Object.assign(od, { engine, savedHistory, onDisk, selections: new Selections(), moves: { schematic: new LastMoves(), layout: new LastMoves() } });
     od.saveTimer = od.apart = od.unreadable = od.failed = od.netCache = od.netPages = od.boardCache = od.boardLoading = od.fillsLoading = undefined;
     this.follow(od);
@@ -1957,8 +1962,9 @@ export class Session {
     return dir;
   }
   private keepApart(od: OpenDesign, dir: string, e: Engine, saved: HistoryBatch[]): void {
-    writeProjectDir(join(dir, "views/schematic"), saveProject(e.state, [...saved, ...batchTransactions(e.unsaved, e.state, saved.length + 1)]));
-    writeFileSync(join(dir, UNSAVED_JSON), `${JSON.stringify({ schemaVersion: 1, cell: od.cellDir, ...(od.writtenId ? { id: od.writtenId } : {}) }, null, 2)}\n`);
+    const history = [...saved, ...batchTransactions(e.unsaved, e.state, saved.length + 1)], last = history.at(-1)?.to;
+    writeProjectDir(join(dir, "views/schematic"), saveProject(e.state, history));
+    writeFileSync(join(dir, UNSAVED_JSON), `${JSON.stringify({ schemaVersion: 1, cell: od.cellDir, ...(od.writtenId ? { id: od.writtenId } : {}), ...(last ? { last } : {}) }, null, 2)}\n`);
   }
 
   /** A KiCad file open with nothing changed, and a cell made from it came with a pull: its windows go on in that cell (Qixi Q0102). */
@@ -2005,17 +2011,21 @@ export class Session {
     this.toDesign(od.design.id, "saveProblem", { designId: od.design.id, ...(text ? { text } : {}) });
   }
 
+  /** Where changes to this cell are kept that aren't in it: a copy whose last change is in the cell's history again isn't named. */
   private keptFor(od: OpenDesign): string[] {
+    return this.keptCopies(od).filter((c) => c.last === undefined || !od.savedHistory.some((b) => b.to === c.last)).map((c) => relKey(this.workspace!, c.dir));
+  }
+  private keptCopies(od: OpenDesign): { dir: string; last?: string }[] {
     const top = join(this.workspace!, KB_LOCAL_DIR, "unsaved");
     if (!existsSync(top)) return [];
     return readdirSync(top, { recursive: true, encoding: "utf8" }).filter((f) => basename(f) === UNSAVED_JSON).flatMap((f) => {
       try {
-        const of = JSON.parse(readFileSync(join(top, f), "utf8")) as { cell?: string; id?: string };
-        return of.cell === od.cellDir || (of.id !== undefined && of.id === od.writtenId) ? [relKey(this.workspace!, dirname(join(top, f)))] : [];
+        const of = JSON.parse(readFileSync(join(top, f), "utf8")) as { cell?: string; id?: string; last?: string };
+        return of.cell === od.cellDir || (of.id !== undefined && of.id === od.writtenId) ? [{ dir: dirname(join(top, f)), ...(of.last ? { last: of.last } : {}) }] : [];
       } catch {
         return []; // not one of ours
       }
-    }).sort();
+    }).sort((a, b) => (a.dir < b.dir ? -1 : 1));
   }
 
   private renameOpen(od: OpenDesign, to: string): void {
@@ -2545,7 +2555,7 @@ export class Session {
     this.sayNote(od);
   }
 
-  private save(od: OpenDesign): void {
+  private save(od: OpenDesign, again = false): void {
     const e = od.engine, d = od.design, ws = this.workspace!;
     const history = [...od.savedHistory, ...batchTransactions(e.unsaved, e.state, od.savedHistory.length + 1)];
     const files = saveProject(e.state, history); // made before the look, so little time is between that and writing
@@ -2556,9 +2566,15 @@ export class Session {
     const last = [...e.unsaved].reverse().find((t) => t.kind !== "import")?.actor as { kind?: string; id?: string; model?: string } | undefined;
     const by = last ? (last.kind === "agent" ? last.model ?? last.id : last.id) : undefined;
     // Once more right before the first file is written: reading what is there takes a while in a large cell (Qixi Q0102).
+    // Its folder may have been renamed meanwhile, and the look followed it: then from the start, into the new one.
+    const place = () => od.cellDir && cellViewDir(join(ws, od.cellDir)), was = place();
     let begun = false;
     try {
-      if (!writeProjectDir(dir, files, { ...(by ? { by } : {}), still: () => (begun = !this.look(od)) })) return this.saveApart(od);
+      if (!writeProjectDir(dir, files, { ...(by ? { by } : {}), still: () => (begun = !this.look(od) && place() === was) })) {
+        if (!od.apart && !again) return this.save(od, true);
+        od.apart ??= "edited";
+        return this.saveApart(od);
+      }
     } finally {
       // What the files say now, before anything else is done: a file that comes later is another program's.
       if (begun && od.cellDir) od.onDisk = drawingOnDisk(join(ws, od.cellDir));
@@ -2566,7 +2582,12 @@ export class Session {
     // The plain netlist, derived like circuit.cir (D0506, superseding D0028's enriched-netlist.json): parts, pins, nets,
     // no knowledge in it (that is joined on demand); an old enriched-netlist.json goes to the backups (never deleted);
     // the bill of materials as KiCad would write it (D0047). Shared with editCellHeadless (batch 33 review fix 8).
-    writeDerivedFiles(ws, dir, e.state);
+    // The drawing is saved by now: without these two it still is, and the next save makes them again.
+    try {
+      writeDerivedFiles(ws, dir, e.state);
+    } catch (err) {
+      console.error(`Qixi: ${d.id} is saved, but its netlist or parts list couldn't be written:`, err);
+    }
     // circuit.cir, generated (D0124): what the sim files include; best effort (a broken model mustn't stop saving).
     try {
       void this.as({ pinned: od }, () => this.handlers["sim.circuit"]({}, {} as never));

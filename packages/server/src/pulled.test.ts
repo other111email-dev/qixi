@@ -4,7 +4,7 @@
  * cell's folder or in `_kb/local/unsaved/` afterwards.
  */
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -12,6 +12,7 @@ import { type Actor, connectSession, type Engine, type SessionClient } from "@zh
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from "vitest";
 import { editCellHeadless } from "./cell-edit.ts";
 import { serve } from "./index.ts";
+import { exportsDirOf } from "./cell-views.ts";
 import { Session } from "./session.ts";
 
 const KB = (process.env.ZHINU_KB = mkdtempSync(join(tmpdir(), "zhinu-pulled-")));
@@ -368,6 +369,55 @@ it("a save that fails: said and kept apart, the server goes on, and the next cha
   await until(() => said.length === 2);
   expect([said[1], apart(), notes]).toEqual([undefined, [], []]);
 });
+
+it("the folder is renamed while a save reads what is there: saved in the renamed one, no new folder at the old place", async () => {
+  nextSave((s, save) => {
+    const look = s.look;
+    s.look = (...x) => {
+      s.look = look;
+      const r = look.call(s, ...x);
+      renameSync(at(cell), at(`${cell}-new`));
+      return r;
+    };
+    return save();
+  });
+  await label(a, "MINE");
+  await until(() => disk(`${cell}-new`).includes("MINE"));
+  await wait(600);
+  expect([existsSync(at(cell)), said, apart()]).toEqual([false, [], []]);
+  await label(a, "NEXT");
+  await until(() => disk(`${cell}-new`).includes("NEXT"));
+  expect(existsSync(at(cell))).toBe(false);
+});
+
+it("only the parts list can't be written: the drawing is saved, and nobody is told it isn't", async () => {
+  const bom = join(exportsDirOf(at(`${cell}/views/schematic`)), "bom.csv");
+  rmSync(bom);
+  mkdirSync(bom);
+  await label(a, "MINE");
+  await until(() => disk().includes("MINE"));
+  await wait(600);
+  expect([said, apart(), notes]).toEqual([[], [], []]);
+});
+
+it("an older version, then the newer one again (git stash and pop): the words go away, one copy is kept, and it stays", async () => {
+  const older = elsewhere("OLDER"), saved = (): Record<string, string> => Object.fromEntries(Object.keys(older).map((f) => [f, readFileSync(at(f), "utf8")]));
+  await label(a, "MINE");
+  await until(() => disk().includes("MINE"));
+  await wait(300);
+  const mine = saved();
+  for (const round of [1, 2]) {
+    put(older);
+    await until(() => notes.length === 2 * round - 1);
+    expect(notes.at(-1)).toMatch(/What was saved here last isn't in it: it is kept in/);
+    expect(said.at(-1)).toMatch(/aren't in this cell/);
+    put(mine);
+    await until(() => notes.length === 2 * round);
+    expect(await shown("MINE")).toBe(true);
+    expect([said.at(-1), (await a.call("cell.open", { id })).saveProblem]).toEqual([undefined, undefined]);
+    expect(apart().filter((t) => t.includes("MINE"))).toHaveLength(1);
+  }
+}, 30_000);
 
 it("a merge that is given up: the words go away, and the same conflict is said again the next time", async () => {
   const top = `${cell}/${TOP}`, was = disk(), conflict = `<<<<<<< HEAD\n${was}=======\n${elsewhere("PULLED")[top]}>>>>>>> theirs\n`;
