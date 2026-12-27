@@ -134,9 +134,9 @@ test("an older copy of an example says so once, in both apps: the new one comes 
 
   // Zhinü: the new one beside it opens in this window, where there is nothing to say.
   await page.goto(`${URL_}/?design=${encodeURIComponent(old)}`);
-  await expect(line).toContainText("Qixi has a newer Knob dimmer than this one.", { timeout: 60_000 });
+  await expect(line).toContainText("Qixi's example Knob dimmer was updated after this one was added.", { timeout: 60_000 });
   await shots(page, "newer-zhinu");
-  await line.getByRole("button", { name: "Add the new one beside it" }).click();
+  await line.getByRole("button", { name: "Add and open Qixi's, keep this one" }).click();
   await expect(page).toHaveURL(/knob-dimmer-2/, { timeout: 30_000 });
   await expect(line).toHaveCount(0);
   await expect.poll(async () => (await c.call("cells.list", {})).filter((x: { id: string }) => x.id.startsWith("knob-dimmer")).map((x: { id: string }) => x.id).sort()).toEqual(["knob-dimmer", "knob-dimmer-2"]);
@@ -147,7 +147,7 @@ test("an older copy of an example says so once, in both apps: the new one comes 
 
   // Niulang: put away, it doesn't come back.
   await page.goto(`${URL_}/niulang/?item=box-with-pins`);
-  await expect(line).toContainText("Qixi has a newer Box with two pins than this one.", { timeout: 60_000 });
+  await expect(line).toContainText("Qixi's example Box with two pins was updated after this one was added.", { timeout: 60_000 });
   await shots(page, "newer-niulang");
   await line.getByRole("button", { name: "Don't say this again for this cell" }).click();
   await expect(line).toHaveCount(0);

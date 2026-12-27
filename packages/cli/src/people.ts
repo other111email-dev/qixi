@@ -21,8 +21,8 @@ export async function runPeople(args: string[], values: { as?: string; url?: str
   const store = new AccessStore();
   const [sub, ...rest] = args;
   if (!sub || sub === "list") {
-    const l = store.list(), accounts = store.accounts();
-    if (values.json) return console.log(JSON.stringify({ ...l, ...(accounts.length ? { accounts } : {}) }, null, 2)), 0;
+    const l = store.list(), accounts = store.accounts(), asks = store.asking() ? store.asksWaiting() : [];
+    if (values.json) return console.log(JSON.stringify({ ...l, ...(accounts.length ? { accounts } : {}), ...(asks.length ? { asks } : {}) }, null, 2)), 0;
     if (!l.people.length) console.log("Nobody is here yet. Make a link: zhinu people invite <name>");
     for (const p of l.people) {
       console.log(`${p.name}  ${p.level}`);
@@ -30,6 +30,7 @@ export async function runPeople(args: string[], values: { as?: string; url?: str
       for (const a of accounts.filter((x) => x.person === p.name)) console.log(`  account ${a.id}  ${SERVICE_NAME[a.service]}${a.name ? ` (${a.name})` : ""}, since ${a.at.slice(0, 10)}`);
       for (const i of l.invites.filter((x) => x.person === p.name)) console.log(`  link   ${i.id}  unused, until ${i.expires.slice(0, 16).replace("T", " ")} UTC`);
     }
+    if (asks.length) console.log(`${asks.length} ${asks.length === 1 ? "asks" : "ask"} to join: zhinu people asking`);
     return 0;
   }
   if (sub === "invite" && rest.length) {
@@ -64,6 +65,31 @@ export async function runPeople(args: string[], values: { as?: string; url?: str
     return console.log("That account signs nobody in any more. The browsers it signed in are signed out; an open connection closes within half a minute."), 0;
   }
   if (sub === "sign-in-with" && (!rest.length || (isService(rest[0]) && (rest.length === 1 || (rest.length === 2 && rest[1] === "off"))))) return signInWith(rest, values.url ?? process.env["QIXI_PUBLIC_URL"]);
+  if (sub === "asking" && (!rest.length || (rest.length === 1 && /^(on|off)$/.test(rest[0]!)))) {
+    if (rest[0]) {
+      store.setAsking(rest[0] === "on");
+      return console.log(rest[0] === "off" ? "Nobody can ask to join now, and the requests that waited have ended." : `People can ask to join now, from the sign-in page.${new ServiceSettings().on().length ? "" : " They need an account for it: set up Google or GitHub first (sign-in-with)."}`), 0;
+    }
+    const waiting = store.asksWaiting(), day = (at: string) => at.slice(0, 16).replace("T", " ");
+    if (values.json) return console.log(JSON.stringify({ on: store.asking(), waiting, refused: store.asksRefused() }, null, 2)), 0;
+    console.log(`Asking to join is ${store.asking() ? "on" : "off"}. ${waiting.length ? "Waiting:" : "Nobody waits."}`);
+    for (const a of waiting) {
+      console.log(`  ${a.id}  ${SERVICE_NAME[a.service]} account ${a.name}, since ${day(a.at)} UTC`);
+      if (a.was) console.log(`    This account was ${a.was.person}'s here until ${day(a.was.at)} UTC.`);
+      if (a.like) console.log(`    It is called like ${a.like}, who is here already. That doesn't mean it is ${a.like}.`);
+    }
+    if (waiting.length) console.log("Anybody can choose any handle. Yes: zhinu people let-in <id> <their name here> --as viewer|editor. No: zhinu people refuse <id>");
+    for (const a of store.asksRefused()) console.log(`  refused: ${SERVICE_NAME[a.service]} account ${a.name}, ${day(a.at)} UTC, by ${a.by}`);
+    return 0;
+  }
+  if (sub === "let-in" && rest.length > 1) {
+    const to = level(values.as ?? "viewer"), p = store.letIn({ id: rest[0]!, person: rest.slice(1).join(" "), level: to, by: who() });
+    return console.log(`${p.name} is here now (${p.level}) and signs in with that account. They need no link.`), 0;
+  }
+  if (sub === "refuse" && rest[0]) {
+    store.refuseAsk(rest[0], who());
+    return console.log("Refused: that account can't ask again. A link still works for them."), 0;
+  }
   if (sub === "cancel" && rest[0]) {
     if (!store.cancelInvite(rest[0])) throw new Error("No unused link with that id");
     return console.log("Link cancelled"), 0;

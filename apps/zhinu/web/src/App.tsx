@@ -76,7 +76,7 @@ import { needsOf, noteOf, planStepWindows, stepWindows, windowsNow } from "./ste
 import { useSimDecor } from "./sim/explorer.ts";
 import type { ToastAction } from "./undo-note.ts";
 import { assemblyWindows, DOCK_APP, dockMemoryOn, layoutToRestore, savableLayout, savedBefore, saveLayoutPatch } from "./dock-memory.ts";
-import { isOwner, lazyChunk, lazyPanel, useSharedAsks } from "@qixi/workbench";
+import { isOwner, lazyChunk, lazyPanel, useJoinAsks, useSharedAsks } from "@qixi/workbench";
 import { ZhinuPeople } from "./people.tsx";
 // Notes a person's open gestures from the start, for the Plot that loads later (plot-gestures.ts).
 import "./workbench/plot-gestures.ts";
@@ -1544,7 +1544,7 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
   const kept = useKeptWords(), lost = useConnectionLost();
   useEffect(() => { if (src.mode === "live" && src.client && src.me) bringBack(src.client, src.me.id); }, [src.mode, src.client, src.me?.id]);
   // "What leaves this computer" beside the connection (D0437), with the session-map add-on.
-  const sharedAsks = useSharedAsks(src.client);
+  const sharedAsks = useSharedAsks(src.client), joinAsks = useJoinAsks(src.client);
   const leavesMarker = useLeavesMarker(src.client, src.mode === "live" && !lost, src.me?.id, z.has("session-map"));
 
   return (
@@ -1579,7 +1579,7 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
           </>
         }
         {...(leavesMarker ? { leaves: { ...leavesMarker, open: () => openTab({ tab: "settings", section: "session-map" }) } } : {})}
-        {...(src.mode === "live" ? { settings: { on: open.settings, toggle: () => togglePanel("settings"), pending: (z.features?.pending.length ?? 0) + sharedAsks } } : {})}
+        {...(src.mode === "live" ? { settings: { on: open.settings, toggle: () => togglePanel("settings"), pending: (z.features?.pending.length ?? 0) + sharedAsks + joinAsks } } : {})}
         chat={{ on: open.chat, toggle: () => togglePanel("chat") }}
         theme={{ choice: z.themeChoice, set: (c) => z.setThemeChoice(c) }}
         conn={lost ? { mode: "offline", label: "Offline", title: lost.words } : {

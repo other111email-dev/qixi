@@ -85,3 +85,30 @@ it("Google or GitHub: the id and the secret are read, kept for Qixi alone, and g
   await expect(runPeople(["sign-out", "Olaf"], {}, () => "me")).rejects.toThrow(/Nobody called Olaf/);
   log.mockRestore();
 });
+
+it("who asks to join: on and off, listed, let in under a name, refused (Q0110)", async () => {
+  process.env.ZHINU_CONFIG_DIR = mkdtempSync(join(tmpdir(), "zhinu-cli-people-"));
+  const said: string[] = [], log = vi.spyOn(console, "log").mockImplementation((s) => void said.push(String(s)));
+  const run = async (...args: string[]) => {
+    said.length = 0;
+    const as = args.indexOf("--as");
+    expect(await runPeople(as < 0 ? args : args.slice(0, as), as < 0 ? {} : { as: args[as + 1]! }, () => "Ben")).toBe(0);
+    return said.join("\n");
+  };
+  expect(await run("asking")).toBe("Asking to join is off. Nobody waits.");
+  expect(await run("asking", "on")).toContain("set up Google or GitHub first");
+  const store = new AccessStore();
+  store.invite({ person: "Ben", level: "owner", by: "t" });
+  for (const [sub, name] of [["1", "mei-hub"], ["2", "ben"]] as const) store.ask({ service: "github", sub, name });
+  expect(await run()).toContain("2 ask to join: zhinu people asking");
+  const list = await run("asking"), id = (name: string) => new RegExp(`([\\w-]{36})  GitHub account ${name},`).exec(list)![1]!;
+  expect(list).toContain("It is called like Ben, who is here already.");
+  await expect(run("let-in", id("ben"), "Ben")).rejects.toThrow(/is here already/);
+  await expect(run("let-in", id("mei-hub"), "Mei", "--as", "owner")).rejects.toThrow(/viewer or editor/);
+  expect(await run("let-in", id("mei-hub"), "Mei", "Lin")).toContain("Mei Lin is here now (viewer)");
+  expect(await run("refuse", id("ben"))).toContain("can't ask again");
+  expect(await run("asking")).toMatch(/Nobody waits\.\n {2}refused: GitHub account ben, .* by Ben/);
+  await expect(run("refuse", id("ben"))).rejects.toThrow(/Ben said no/);
+  expect(await run("asking", "off")).toContain("have ended");
+  log.mockRestore();
+});

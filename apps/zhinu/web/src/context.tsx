@@ -473,6 +473,7 @@ export function ZhinuProvider({ children, openFile }: { children: ReactNode; ope
         setPrefsState((p) => prefsNow(p, (id) => (id === e.from ? e.to : id)));
         if (e.note && (c.hello.designId === e.to || c.hello.designId === e.from)) toast(e.note);
       }),
+      c.on("opened", (e) => { if (e.note) toast(e.note); }),
     ];
     return () => offs.forEach((off) => off());
   }, [src.client]);

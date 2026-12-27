@@ -8,7 +8,7 @@ import { existsSync, readdirSync, readFileSync, writeFileSync, mkdirSync } from 
 import { join, resolve } from "node:path";
 import { designKey, SERIAL, type SerialConfig, type UnitEvent, UnitEventInput, type UnitRecord, type UnitsData, unitSubject, type UnitType } from "@zhinu/core";
 import { parseFrontMatter, type Writer } from "@zhinu/kb";
-import { findCellByRef, hasDesignFile, newUnitHome, uniqueCellId, unitHome, unitHomes, writeNode, type WriteResult, inTurn } from "@zhinu/kb-host";
+import { type CellEntry, cellIndexOnce, findCellByRef, hasDesignFile, newUnitHome, uniqueCellId, unitHome, unitHomes, writeNode, type WriteResult, inTurn } from "@zhinu/kb-host";
 import { cellOfDesignDir } from "@zhinu/kb";
 
 /**
@@ -42,9 +42,9 @@ checked and carries who wrote it.
  * A record's `item:` as its design folder: a cell id (Qixi Q0007, written since batch 27) → the cell's schematic
  * view wherever the cell lives now; a folder path (older records) as written.
  */
-function itemDir(root: string, item: string): string {
+function itemDir(root: string, item: string, index: () => CellEntry[]): string {
   if (item.includes("/")) return item;
-  const c = findCellByRef(root, item);
+  const c = findCellByRef(root, item, index());
   if (!c) return item;
   return hasDesignFile(join(root, c.dir, "views", "schematic")) || !hasDesignFile(join(root, c.dir, "hardware")) ? `${c.dir}/views/schematic` : `${c.dir}/hardware`;
 }
@@ -55,6 +55,7 @@ const str = (v: unknown) => (typeof v === "string" ? v : typeof v === "number" ?
 export function loadUnits(root: string): UnitsData {
   const records = new Map<string, UnitRecord>();
   const logs = new Map<string, UnitEvent[]>();
+  const index = cellIndexOnce(root);
   for (const [serial, home] of unitHomes(root)) {
     if (!SERIAL.test(serial)) continue;
     const recPath = join(root, home, "record.md");
@@ -64,7 +65,7 @@ export function loadUnits(root: string): UnitsData {
       records.set(serial, {
         serial: str(fm.serial) ?? serial,
         type: (str(fm.type) as UnitType | undefined) ?? "other",
-        ...(str(fm.item) ? { item: itemDir(root, str(fm.item)!) } : {}),
+        ...(str(fm.item) ? { item: itemDir(root, str(fm.item)!, index) } : {}),
         ...(str(fm.design) ? { design: str(fm.design)! } : {}),
         ...(str(fm.revision) ? { revision: str(fm.revision)! } : {}),
         ...(str(fm.row) ? { row: str(fm.row)! } : {}),

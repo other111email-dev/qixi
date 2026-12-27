@@ -1317,7 +1317,7 @@ export interface KbCellInfo {
 
 export interface Events extends DatasheetEvents, Models3dEvents, LayoutEditEvents, TrashEvents, LayoutMeasureEvents, ParasiticsEvents, PeopleEvents, CodeEvents {
   /** A design was opened (clients reload state). */
-  opened: { designId: string };
+  opened: { designId: string; /** Read again because another program changed its files (Qixi Q0102): what to tell the person. */ note?: string };
   /** An open cell's id changed (Qixi Q0084; additive in zhinu/v6): a KiCad file kept as a cell for the first time, or its README's id changed. The same cell stays open. `note`: another cell has the KiCad file's name, so there are two now (Q0101). */
   cellId: { from: string; to: string; note?: string };
   /** An open cell's changes can't be saved in its folder (Qixi Q0084; additive in zhinu/v6): `text` says why and where they are kept; none: they are saved again. */
@@ -1398,6 +1398,8 @@ export interface Events extends DatasheetEvents, Models3dEvents, LayoutEditEvent
   chat: ChatEvent;
   /** Which AIs there are, who may use them or how much is used changed (ai-protocol.ts): ask again. To owners and the person it is about. */
   ai: null;
+  /** How many ask to join this Qixi now (Qixi Q0110; additive in zhinu/v6): to owners. */
+  joinAsks: { waiting: number };
   /** The session map changed (D0078); only to connections that called session.map. */
   sessionMap: SessionMap;
   /** Wires that just carried something (no content), batched; only to connections that called session.map. */

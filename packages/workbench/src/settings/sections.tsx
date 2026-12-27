@@ -65,6 +65,8 @@ export interface SharedSectionsOptions {
   features: FeaturesState | undefined;
   /** Agents waiting for the shared parts (useSharedAsks). */
   sharedAsks: number;
+  /** People who ask to join (useJoinAsks). */
+  joinAsks: number;
   /** Engineers change workspace and computer settings (Zhinü D0069). */
   admin: boolean;
   prefs: Prefs;
@@ -515,7 +517,7 @@ export function sharedSections(o: SharedSectionsOptions, extra: { after: string;
     { id: "kb", title: "Knowledge base", words: ["kb", "path", "folder", "knowledge base", "who", "me", "role", "engineer", "technician", "user"], render: () => <KbSection o={o} /> },
     // Where people sign in, an owner has them on the Server page, with the AI each may use.
     hasServerPage(o.client.hello.access)
-      ? { id: "people", title: "Server", words: ["server", "people", "devices", "share", "invite", "link", "sign in", "sign out", "login", "phone", "device", "owner", "edit", "view", "access", "who may connect", "remove", "ai", "key", "model", "limit", "credits", "running", "jobs", "stop", "disk", "memory", "backup", "status"], render: () => <ServerSection client={o.client} me={o.client.hello.access!} toast={o.toast} /> }
+      ? { id: "people", title: "Server", words: ["server", "people", "devices", "share", "invite", "link", "sign in", "sign out", "login", "phone", "device", "owner", "edit", "view", "access", "who may connect", "remove", "ai", "key", "model", "limit", "credits", "running", "jobs", "stop", "disk", "memory", "backup", "status", "ask", "join", "asks", "waiting"], ...(o.joinAsks ? { badge: o.joinAsks } : {}), render: () => <ServerSection client={o.client} me={o.client.hello.access!} toast={o.toast} /> }
       : { id: "people", title: "People and devices", words: ["share", "invite", "link", "sign in", "sign out", "login", "phone", "device", "owner", "editor", "viewer", "access", "who may connect", "remove"], render: () => <PeopleSection client={o.client} toast={o.toast} /> },
     // A Qixi on a server only (Q0065).
     ...(o.client.hello.access?.backups ? [{ id: "backups", title: "Backups", words: ["backup", "copy", "download", "restore", "disk", "save", "safe", "keys", "server"], render: () => <BackupsSection client={o.client} /> }] : []),

@@ -77,7 +77,7 @@ test("Blink: its steps come up, and go on as the program runs", async ({ page })
   }
   // Low enough that the step's words can't all show, whatever the windows around it take: × and Next are pressed all the same.
   await page.setViewportSize({ width: 1280, height: 640 });
-  expect(await whole(page)).toBeGreaterThan(0);
+  await expect.poll(() => whole(page)).toBeGreaterThan(0); // the first look may still see the layout from before
   await card(page).getByRole("button", { name: "Close walkthrough" }).click();
   await expect(card(page)).toHaveCount(0);
   await pickAgain(page);

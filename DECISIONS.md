@@ -106,7 +106,7 @@ A few records about the project's own working setup are left out, so the numberi
 
 ### Qixi (the whole suite)
 
-Cited in code as Q0001. 101 records.
+Cited in code as Q0001. 106 records.
 
 - **Q0001** Qixi decision records: decisions about the whole suite go in docs/decisions/ with Q ids — accepted
 - **Q0002** 3D views orbit without a stop (one shared rotator in @qixi/workbench); a find pill's marker shows in every view at a size you can see — proposed
@@ -200,15 +200,20 @@ Cited in code as Q0001. 101 records.
 - **Q0093** A page finds out by itself that its connection is dead; the pointer over somebody's ink says whose it is — proposed
 - **Q0094** Qixi runs the person's own slicer, with that slicer's own profiles; Cura first — proposed
 - **Q0095** Every simulation on Linux runs in a sandbox, and a server without one simulates nothing — proposed
+- **Q0096** Short simulations could run in the person's own browser, marked as not checked by the server — proposed
 - **Q0097** A source checkout has one Qixi in the applications menu, and every page is called Qixi with one icon — proposed
 - **Q0098** An installed Qixi and a server start with Layout and Lab on, beside Niulang — proposed
 - **Q0099** An assembly opens in the 3D window, solid, from everywhere; the Layout window is for the PCB only — proposed
 - **Q0100** Drawings, sketches and the mechanical library open in the one page; old links to Niulang's own page keep working — proposed
 - **Q0101** Any cell is one for everybody; a second one only for somebody who asks — proposed
+- **Q0102** An open cell follows its files when another program changes them — proposed
 - **Q0103** A slice is shown on the printer, with a slider for the layers and one for the time, and its G-code can be saved as a file — proposed
 - **Q0104** A public server is made by one script on an empty Ubuntu machine, rehearsed in a virtual one; before signing in each address has an allowance — proposed
 - **Q0105** Each 3D window stays with its own part: what is picked, typed, undone and given to a feature — proposed
 - **Q0106** Invited people may sign in with Google or GitHub: the service says who somebody is, Qixi alone whether they may come in; off until the owner sets it up on a server; own code, no new dependency — proposed
+- **Q0107** Ink is shown from the moment the pen lifts and saved behind it; its save touches only its own file — proposed
+- **Q0110** Somebody who wasn't invited may ask to join with a Google or GitHub account; an owner says yes or no; until the yes they reach nothing; off until an owner turns it on — proposed
+- **Q0111** A server has several knowledge bases, one private for each person; later single projects are shared, and an installed Qixi syncs with the server — proposed
 
 ### Zhinü (schematic editor)
 
@@ -699,7 +704,7 @@ Cited in code as D0001 (or Zhinü D0001). 482 records.
 
 ### Niulang (mechanical CAD)
 
-Cited in code as Niulang 0001 or Niulang D0001; listed here as N0001. 233 records.
+Cited in code as Niulang 0001 or Niulang D0001; listed here as N0001. 234 records.
 
 - **N0001** Build Niulang the same way as Zhinü, with the same documentation and rules — proposed
 - **N0002** Niulang is a separate project and a client of Zhinü's knowledge base engine — proposed
@@ -934,3 +939,4 @@ Cited in code as Niulang 0001 or Niulang D0001; listed here as N0001. 233 record
 - **N0265** A display on the breadboard shows its real contents on its glass — proposed
 - **N0266** A walkthrough builds the assembly up: parts lie beside it until their step, then go in; an order that can't be built is named, and an agent's is refused — proposed
 - **N0267** How a part warms up: CalculiX over time with 1 W from each source, and a small network fitted to it — proposed
+- **N0268** An assembly and its breadboard come in one first picture — proposed

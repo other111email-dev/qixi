@@ -1890,6 +1890,7 @@ button.danger:disabled { opacity: 0.45; cursor: default; }
 .example-news { width: max-content; border-radius: 12px; } /* its words wrap where the window is narrow: none are cut */
 .example-news > span { white-space: normal; }
 .example-news > button { flex: none; }
+.example-news-at { position: absolute; left: 0; top: 0; width: 1px; height: 1px; pointer-events: none; } /* where its window is, on screen or not */
 
 /*
  * The Knowledge window (Qixi Q0043, batch 38 b6; mockup apps/zhinu/docs/mockups/knowledge-wiki-batch-38.html, revision 5):

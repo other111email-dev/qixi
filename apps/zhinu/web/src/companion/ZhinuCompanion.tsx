@@ -21,7 +21,7 @@ void _same;
 
 /** Whether a window of Niulang's kind is in front in some part of the dock (a tab behind another isn't there to stand by). */
 /** Lower than this (px, its title bar with it) a window of his has no spot where he covers neither the picture nor its buttons: he goes (Q0099); he comes when it has a little more, so a line of words at the top of the page doesn't send him off and back. */
-const HIS_ROOM = 560, HE_COMES = 600;
+const HIS_ROOM = 480, HE_COMES = 520;
 /** `there`: one of Niulang's windows shows; `room`: one of them is high enough for him. */
 function useNiulangWindow(api: RefObject<DockviewApi | null>, dockReady: boolean): { there: boolean; room: boolean } {
   const [there, setThere] = useState(false), [room, setRoom] = useState(false);

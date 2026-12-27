@@ -101,34 +101,47 @@ addEventListener("pageshow", () => { for (const b of document.querySelectorAll("
 
 const escape = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
+/** The one button of somebody whom nobody invited (Q0110). Who asks is in the sealed cookie, not here; the answer's words take the page's place. */
+const ASK = `const b = document.getElementById("on"), p = document.querySelector("p");
+b.onclick = async () => {
+  b.disabled = true;
+  try {
+    const r = await (await fetch("/sign-in", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ask: true }) })).json();
+    p.textContent = r.text || r.error || "That didn't work. Try again.";
+    if (r.title) { document.title = document.querySelector("h1").textContent = r.title; b.textContent = "Back to Qixi"; b.onclick = on; }
+  } catch { p.textContent = "Qixi didn't answer. Try again."; }
+  b.disabled = false;
+};`;
+
 /**
  * What the browser gets when it comes back from a service. A page and no redirect: the sign-in cookie is SameSite=Strict, so
  * a browser sends it only with what a page of this Qixi asks for. `on`: it goes on by itself.
+ * `ask`: its button asks to join instead.
  */
-export function afterServicePage(o: { nonce: string; title: string; text: string; on: boolean }): string {
+export function afterServicePage(o: { nonce: string; title: string; text: string; on: boolean; ask?: boolean }): string {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>${escape(o.title)}</title><style nonce="${o.nonce}">${CSS}</style></head><body><main>
-<h1>${escape(o.title)}</h1><p role="status">${escape(o.text)}</p><button id="on">${o.on ? "Go on" : "Back to Qixi"}</button>
+<h1>${escape(o.title)}</h1><p role="status">${escape(o.text)}</p><button id="on">${o.on ? "Go on" : o.ask ? "Ask to join" : "Back to Qixi"}</button>
 <script nonce="${o.nonce}">"use strict";
 ${GO}
 // What the service sent goes out of the address bar and the history.
 history.replaceState(null, "", "/sign-in");
 const on = () => { const to = sessionStorage.getItem("${BACK}") || "/"; sessionStorage.removeItem("${BACK}"); leave(to); };
 document.getElementById("on").onclick = on;
-${o.on ? "on();" : ""}</script>
+${o.on ? "on();" : o.ask ? ASK : ""}</script>
 </main></body></html>`;
 }
 
-/** `form`: whether a link could work here at all. `services`: what else people can sign in with. */
-export function signInPage(o: { nonce: string; form: boolean; services?: SignInService[] }): string {
-  const services = o.services ?? [];
+/** `form`: whether a link could work here at all. `services`: what else people can sign in with; `asking`: also to ask to join. */
+export function signInPage(o: { nonce: string; form: boolean; services?: SignInService[]; asking?: boolean }): string {
+  const services = o.services ?? [], asking = !!o.asking && services.length > 0;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>Sign in to Qixi</title><style nonce="${o.nonce}">${CSS}${services.length ? WITH_CSS : ""}</style></head><body><main>
 <h1>${o.form ? "Sign in to Qixi" : "Qixi answers only its own computer"}</h1>
 ${o.form
-    ? `<p id="say" role="status">You need a link from the owner of this Qixi: open it in this browser, or paste it here.</p>
+    ? `<p id="say" role="status">You need a link from the owner of this Qixi: open it in this browser, or paste it here.${asking ? " Without one, choose an account below: then you can ask to join." : ""}</p>
 <form id="paste"><input id="link" aria-label="Sign-in link" placeholder="https://…/sign-in#…" autocomplete="off" spellcheck="false"><button>Continue</button></form>
 <button id="in" hidden>Sign in</button>
 ${services.length ? `<div class="with" role="group" aria-label="With an account">${services.map(button).join("")}</div>
-<p class="muted">An account works for people who were invited: open your link first and choose the account here, once. Afterwards it signs you in on any device, without a link. The owner of this Qixi sees which account it is.</p>
+<p class="muted">${asking ? "If you have a link, open it first and choose the account here, once. Afterwards" : "An account works for people who were invited: open your link first and choose the account here, once. Afterwards"} it signs you in on any device, without a link. The owner of this Qixi sees which account it is.</p>
 ` : ""}<p class="muted">There are no passwords${services.length ? " here" : ""}. The owner makes links in Settings, under Server.</p>
 <script nonce="${o.nonce}">${JS}${services.length ? WITH_JS : ""}</script>`
     : `<p>To use it from a phone or another computer, its owner starts it with ZHINU_LAN=1 (this Wi-Fi only) or with sign-in on, and makes a sign-in link in Settings, under People and devices.</p>`}

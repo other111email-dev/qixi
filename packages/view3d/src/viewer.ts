@@ -851,8 +851,9 @@ export class Viewer {
     if (s) { this.camera.near = Math.min(s.size / 200, fit ? Math.max(1e-3, fit.close / 2) : Infinity); this.camera.far = Math.max(s.size * 20, dist + s.size * 2); this.camera.updateProjectionMatrix(); }
     const start = this.win.performance.now();
     if (this.easing) this.win.cancelAnimationFrame(this.easing);
+    // A frame's time can be from before `start` on a busy page: never backwards from where it stood.
     const step = (now: number) => {
-      const k = ms <= 0 ? 1 : Math.min(1, (now - start) / ms), e = 1 - Math.pow(1 - k, 3);
+      const k = ms <= 0 ? 1 : Math.max(0, Math.min(1, (now - start) / ms)), e = 1 - Math.pow(1 - k, 3);
       // Along the sphere (directions eased, then made unit), so a half turn doesn't pass through the target.
       const d = f0.clone().lerp(to, e);
       if (d.lengthSq() < 1e-6) d.copy(f0).applyAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI * e);

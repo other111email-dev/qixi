@@ -46,6 +46,23 @@ export interface AccessAccount {
   at: string;
 }
 
+/** An account at such a service that asks to join (Q0110). It reaches nothing here until an owner says yes. */
+export interface AccessAsk {
+  id: string;
+  service: SignInService;
+  /** Its address or handle, only to read: anybody can choose any handle. */
+  name: string;
+  at: string;
+  /** Without an answer the request ends by itself. */
+  expires: string;
+  /** A name to give them here; "" when the owner has to think of one. */
+  suggest: string;
+  /** Somebody here whose name this could be taken for. */
+  like?: string;
+  /** Whom this account signed in here before, until it was ended or they were removed. */
+  was?: { person: string; at: string };
+}
+
 /**
  * How this connection is known. `open`: from this computer with sign-in off (the default in a source checkout). `key`:
  * a program of a person's own (their Claude Code) with a key they made for it.
@@ -62,6 +79,8 @@ export interface AccessMe {
   /** The person's own accounts at Google or GitHub, and the services this Qixi offers (`access.me`, not `hello`). */
   accounts?: AccessAccount[];
   services?: SignInService[];
+  /** For an owner: how many ask to join (Q0110); then the event `joinAsks` says it. None: left out. */
+  asking?: number;
 }
 
 /** A link to give to a person: opened once, it signs that browser in. `urls` are complete addresses. */
@@ -81,6 +100,8 @@ export interface AccessList {
   devices: (AccessDevice & { connected: boolean; current: boolean })[];
   /** What people sign in with besides links (Q0106); none: left out. */
   accounts?: AccessAccount[];
+  /** Whether people who weren't invited may ask to join, and who waits (Q0110); left out where people can't sign in with an account. */
+  asking?: { on: boolean; waiting: AccessAsk[] };
   signIn: boolean;
   /** The addresses other devices open: a server's public one (Q0059), or those on the Wi-Fi (ZHINU_LAN=1); none: only this computer reaches Qixi. */
   lan: string[];
@@ -106,6 +127,12 @@ export interface AccessMethods {
   "access.signOutPerson": { params: { person: string }; result: null };
   /** Take somebody off the list: their devices and links end, and what the owner opened to them (a server AI, limits) goes. Their designs and chats stay. */
   "access.removePerson": { params: { person: string }; result: null };
+  /** Let people who weren't invited ask to join (Q0110), or not: then the requests that wait end. */
+  "access.asking": { params: { on: boolean }; result: null };
+  /** Yes to a request: somebody new, under a name that nobody here has, whom that account signs in. */
+  "access.letIn": { params: { id: string; person: string; level: Exclude<AccessLevel, "owner"> }; result: AccessPerson };
+  /** No to a request: that account can't ask again. */
+  "access.refuse": { params: { id: string }; result: null };
   "access.phone": { params: Record<string, never>; result: AccessPhone };
 }
 

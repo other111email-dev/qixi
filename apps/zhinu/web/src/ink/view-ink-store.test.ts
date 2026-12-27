@@ -28,6 +28,15 @@ describe("ink with a 3D window open", () => {
     expect(z.marks().map((m) => m.id)).toEqual(["z-2", "z-3"]);
     expect(z.add.mock.calls.every(([i]) => (i.space as { type: string }).type === "sheet")).toBe(true);
   });
+  it("a change over the 3D is one change of its store, when it can: the new stroke is there as the old one goes (Q0107)", async () => {
+    const z = fake("z"), v = fake("v"), change = vi.fn(async (c: { add: unknown[] }) => c.add.map((_, i) => `new-${i}`));
+    await v.add({ space: v3d, strokes: st } as never);
+    const both = withViewInk(z, { ...v, change, saving: () => 2 });
+    expect(await both.change!({ erase: ["v-1"], add: [{ space: v3d, strokes: st }, { space: sheet, strokes: st }, { space: v3d, strokes: st }] })).toEqual(["new-0", "z-1", "new-1"]);
+    expect(change).toHaveBeenCalledTimes(1);
+    expect(v.erase).not.toHaveBeenCalled();
+    expect(both.saving!()).toBe(2);
+  });
   it("a stroke kept flat over the 3D is known as flat, so moving it or undoing doesn't put it in 3D; a sheet's is never asked", () => {
     const flat = vi.fn(() => true), both = withViewInk(fake("z"), { ...fake("v"), flat });
     expect(both.flat!({ space: v3d } as never, "s")).toBe(true);

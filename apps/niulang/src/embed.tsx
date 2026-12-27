@@ -27,6 +27,7 @@ import { NiulangSettingsCtx, type NiulangSettingsValue } from "./settings.tsx";
 import { BESIDE_VIEW_EVENT } from "./sketch-open.tsx";
 import { OnItsPart } from "./sketch-part.tsx";
 import { type CellSlot, NiulangCtx, type NiulangState, SlotsCtx, useAppState, useCellState } from "./state.tsx";
+import { tabInkKeep } from "./ink-unsaved.ts";
 import { type KbCall, type KbInkEvents, kbInkStore, type NiulangInkStore } from "./stores.ts";
 import { useWalkPlay } from "./walkthrough-open.tsx";
 import { cellsShown, putAllAway, putAside, putStrayAway, undoShown, useWindowAddons, windowKeys } from "./windows-core.tsx";
@@ -149,8 +150,8 @@ export function NiulangHost({ page, onKeys, onInk }: { page: HostPage; onKeys(k:
 
   // Ink drawn over a 3D window is kept with the cell it shows, as in Niulang's page (Q0088), never with the page's own.
   const events = useMemo<KbInkEvents>(() => (fn) => client.on("kbInk", fn), [client]);
-  const ink = useMemo(() => kbInkStore(((m, p) => client.call(m, p as never)) as KbCall, events), [client, events]);
-  useEffect(() => { ink.load().catch(state.fail); onInk(ink); return () => onInk(undefined); }, [ink]);
+  const ink = useMemo(() => kbInkStore(((m, p) => client.call(m, p as never)) as KbCall, events, tabInkKeep(page.me.id)), [client, events]);
+  useEffect(() => { ink.load().catch(state.fail); onInk(ink); return () => { onInk(undefined); ink.close(); }; }, [ink]);
 
   const keymap = useMemo(() => keymapOf(page.prefs, "niulang") as NiulangKeymap, [page.prefs.keymaps?.niulang]);
   const settings = useMemo<NiulangSettingsValue>(() => ({ prefs: page.prefs, setPrefs: page.setPrefs, keymap, theme: page.theme }), [page.prefs, keymap, page.theme.choice]);
