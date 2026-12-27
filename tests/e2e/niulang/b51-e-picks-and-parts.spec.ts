@@ -221,9 +221,13 @@ test("a sketch's picking of edges, and a fillet, go on when another 3D window co
   await win(page, 0).getByTestId("tool-row").getByRole("button", { name: /^Fillet/ }).click();
   await expect.poll(async () => (await tree(c, A)).features.length, { timeout: 60_000 }).toBe(2);
   expect((await tree(c, B)).features.length).toBe(1);
+  // The page selects the new fillet when it hears of it, later than the server's tree says so: its card would then lie over the edge below.
+  const card = page.getByRole("complementary", { name: "Fillet 1 · feature card" });
+  await expect(card).toBeVisible({ timeout: 30_000 });
 
   // The sketch of A picks edges; B comes to the front; then the edge is clicked in A's window.
   await win(page, 0).locator(".nl-sk-item", { hasText: "Corner hole" }).click();
+  await expect(card).toHaveCount(0);
   const sk = page.getByTestId("sketcher"), pick = sk.getByTestId("sketch-pick-edges");
   await pick.click();
   await expect(pick).toHaveAttribute("aria-pressed", "true");

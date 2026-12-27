@@ -225,6 +225,9 @@ function workOutPlace(w: Window, homeSelector: string, side: Side | undefined): 
   const kind = (el: HTMLElement) => el.dataset["palette"];
   const mine = !side || all.some((el) => kind(el) === side);
   const theirs = side && all.filter((el) => (mine ? kind(el) === side : kind(el) !== (side === "zhinu" ? "niulang" : "zhinu")));
+  // His windows while he is out of the page (too low for him, Q0099): no place for her either, asleep or not.
+  if (side === "zhinu" && theirs?.length && !w.document.querySelector('.companion-her[data-character="niulang"]'))
+    for (const el of all) if (kind(el) === "niulang") { const r = el.getBoundingClientRect(); blocked.push({ x: r.left, y: r.top, w: r.width, h: r.height }); }
   for (const el of theirs?.length ? theirs : all) {
     const r = el.getBoundingClientRect();
     if (r.width < 140 || r.height < 80) continue;
