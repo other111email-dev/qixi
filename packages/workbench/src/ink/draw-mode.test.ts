@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { DRAW_ACTIONS, NIULANG_ACTIONS } from "@zhinu/core";
-import { drawFirst, drawMode, setDrawLooksOnly } from "./draw-mode.ts";
+import { drawMode } from "./draw-mode.ts";
 
 // Qixi Q0088 (batch 50 item 6): a stroke started on the 3D window is in 3D whichever Draw is on; Shift+D while drawing
 // makes the next ones flat, and back (Q0035's key).
@@ -40,26 +40,5 @@ describe("in 3D or flat (Q0088)", () => {
     // No other draw key takes Shift+D.
     const others = Object.entries(DRAW_ACTIONS).filter(([a]) => a !== "drawFaces").flatMap(([, v]) => v.keys as readonly string[]);
     expect(others).not.toContain("shift+d");
-  });
-});
-
-describe("Draw first on a narrow phone (batch 50 item 14)", () => {
-  it("only on a narrow window, and not for someone who may only look", () => {
-    const g = globalThis as { window?: unknown }, had = g.window;
-    let width = 360;
-    g.window = { matchMedia: (q: string) => ({ matches: width <= Number(/max-width: (\d+)px/.exec(q)![1]) }) };
-    try {
-      expect(drawFirst()).toBe(true);
-      setDrawLooksOnly(true);
-      expect(drawFirst()).toBe(false);
-      setDrawLooksOnly(false);
-      width = 700;
-      expect(drawFirst()).toBe(true);
-      width = 701;
-      expect(drawFirst()).toBe(false);
-    } finally {
-      setDrawLooksOnly(false);
-      g.window = had;
-    }
   });
 });

@@ -25,6 +25,7 @@ import { PARASITICS_TOOLS } from "./parasitics-tools.ts";
 import { LAYOUT_FAB_TOOLS } from "./layout-fab-tools.ts";
 import { TECHNOLOGY_TOOLS } from "./technology-tools.ts";
 import { ROOM_TOOLS } from "./room-tools.ts";
+import { TASK_TOOLS } from "./task-tools.ts";
 import { ROUTE_TOOLS } from "./route-tools.ts";
 import { FAB_TOOLS } from "./fab-tools.ts";
 import { WORKBENCH_TOOLS } from "./workbench-tools.ts";
@@ -2298,6 +2299,7 @@ export const TOOLS: ToolDef[] = [
   ...inModule("faults", FAULT_TOOLS),
   ...inModule("answers", ANSWER_TOOLS),
   ...inModule("rooms", ROOM_TOOLS),
+  ...inModule("rooms", TASK_TOOLS),
   ...PLOT_TOOLS,
   // Computed traces in Python (D0503): maths on saved results, plotted with its formula.
   ...COMPUTE_TOOLS,

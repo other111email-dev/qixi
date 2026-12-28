@@ -12,6 +12,7 @@
  * instead of files?").
  */
 import { KbRow } from "../kbs/KbRow.tsx";
+import { usePhoneLayout } from "./narrow.ts";
 import { closePanel } from "./before-close.ts";
 import type { IDockviewPanelHeaderProps } from "dockview-react";
 import { type ReactNode, useCallback, useSyncExternalStore } from "react";
@@ -73,14 +74,10 @@ export const filesWindow = {
 
 export const useFilesTab = (): FilesTab => useSyncExternalStore(filesWindow.subscribe, filesWindow.get);
 
-/** The window's two tabs, in its bar (drawn by `WindowTab` for `FILES_PANEL`). */
-export function FilesWindowTab({ api, hideClose }: IDockviewPanelHeaderProps & { hideClose: boolean }) {
+function FilesTabs({ front }: { front?: () => void }) {
   const on = useFilesTab();
-  // dockview makes the window's tab a role="tab"; with the two tabs inside it, it is only their frame (no tab in a tab),
-  // so "the Files tab" is this window's Files tab and nothing else.
-  const frame = useCallback((el: HTMLDivElement | null) => el?.closest(".dv-tab")?.setAttribute("role", "presentation"), []);
   return (
-    <div ref={frame} className="dv-default-tab files-tab" role="tablist" aria-label="Workspace and Files">
+    <>
       {(["workspace", "files"] as const).map((t) => (
         <button
           key={t}
@@ -94,12 +91,26 @@ export function FilesWindowTab({ api, hideClose }: IDockviewPanelHeaderProps & {
           onClick={(e) => {
             e.stopPropagation();
             filesWindow.set(t);
-            api.setActive();
+            front?.();
           }}
         >
           {NAMES[t]}
         </button>
       ))}
+    </>
+  );
+}
+
+/** The window's two tabs, in its bar (drawn by `WindowTab` for `FILES_PANEL`). */
+export function FilesWindowTab({ api, hideClose }: IDockviewPanelHeaderProps & { hideClose: boolean }) {
+  // A phone's window has no title (Q0126): its two tabs are in the window.
+  const narrow = usePhoneLayout() && api.location.type !== "popout";
+  // dockview makes the window's tab a role="tab"; with the two tabs inside it, it is only their frame (no tab in a tab),
+  // so "the Files tab" is this window's Files tab and nothing else.
+  const frame = useCallback((el: HTMLDivElement | null) => el?.closest(".dv-tab")?.setAttribute("role", "presentation"), []);
+  return (
+    <div ref={frame} className="dv-default-tab files-tab" role="tablist" aria-label="Workspace and Files">
+      {!narrow && <FilesTabs front={() => api.setActive()} />}
       {!hideClose && (
         <button type="button" className="dv-default-tab-action" aria-label="Close tab" onPointerDown={(e) => e.preventDefault()} onClick={(e) => { e.preventDefault(); closePanel({ id: api.id, api }); }}>
           ×
@@ -114,9 +125,10 @@ export function FilesWindowTab({ api, hideClose }: IDockviewPanelHeaderProps & {
  * one not shown is hidden.
  */
 export function FilesWindow({ workspace, files }: { workspace: ReactNode; files: ReactNode }) {
-  const on = useFilesTab();
+  const on = useFilesTab(), narrow = usePhoneLayout();
   return (
     <div className="files-window">
+      {narrow && <div className="files-tab in-window" role="tablist" aria-label="Workspace and Files"><FilesTabs /></div>}
       <KbRow />
       <div className="files-window-pane" role="tabpanel" aria-label="Workspace" hidden={on !== "workspace"} data-files-pane="workspace">{workspace}</div>
       <div className="files-window-pane" role="tabpanel" aria-label="Files" hidden={on !== "files"} data-files-pane="files">{files}</div>

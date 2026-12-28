@@ -38,12 +38,15 @@ import { distanceToStroke, drawStroke, inkColor } from "./draw.ts";
 import { applyInkChange, describeMarks, inkRemoval, putBack, newInk, sameFlat, sameKept, strokeKey, withLook } from "./ink-ops.ts";
 import { inkPlayback, usePlaybackFrame, usePlaying } from "./playback.ts";
 import { registerCommands } from "../commands/registry.ts";
-import { type DrawScope, type DrawTarget, drawMode, drawTargets, useDrawFirst, useDrawing, useDrawScope, useTargetsVersion, wordsUnder } from "./draw-mode.ts";
+import { type DrawScope, type DrawTarget, drawMode, drawTargets, useDrawing, useDrawScope, useTargetsVersion, wordsUnder } from "./draw-mode.ts";
 import { INK_COLORS } from "./InkLayer.tsx";
 import { type InkForChat, inkToChat, PAGE_START, viewStrokesText } from "../media/talk-send.ts";
 import { chatClock, inkForMessage, sameDrawing } from "./chat-ink.ts";
 import { talkInk } from "../media/talk-ink.ts";
 import { type InkTool, InkSurface, TEXT_PX } from "./InkSurface.tsx";
+import { phoneLayout, usePhoneLayout } from "../shell/narrow.ts";
+import { usePhoneSide } from "../shell/phone-side.ts";
+import { chatBar } from "../chat/chat-bar.ts";
 import { DrawTools } from "./DrawTools.tsx";
 import { WhoseInk } from "./WhoseInk.tsx";
 
@@ -295,7 +298,9 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
   const D = W.document;
   const nested = W !== window;
   const appTarget = useMemo(() => (nested ? popoutTarget(W) : mainTarget), [W, nested]);
-  const drawing = useDrawing(), drawFirst = useDrawFirst();
+  const drawing = useDrawing(), layout = usePhoneLayout(), side = usePhoneSide();
+  /** On a phone the tools are in the bar at the bottom (Q0126); a popped-out window has them itself. */
+  const place = !nested && layout ? side.ink : null, phone = !!place;
   const scopeNow = useDrawScope();
   const targetsVersion = useTargetsVersion();
   const root = useRef<HTMLDivElement>(null);
@@ -1189,6 +1194,16 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
     return talkLive.current.collect(o);
   })), [nested]);
 
+  // On a phone the chat's line is there while drawing: what was drawn waits in it once Draw ends (Q0126), as Show the chat puts it
+  // there. Not while a shared room is written to: a drawing goes to one's own agent.
+  const drew = useRef(false);
+  useEffect(() => {
+    if (nested) return;
+    const ended = drew.current && !drawing;
+    drew.current = drawing;
+    if (ended && phoneLayout() && !chatBar.get().room) void inkToChat.collect({}).then((r) => r && (attach(r.attachments), r.commit()));
+  }, [drawing, nested]);
+
   // ---------- Keys ----------
 
   // The Draw key works wherever the person is (not while typing); while drawing, undo/redo are the ink's, Escape leaves.
@@ -1279,6 +1294,71 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
     return c && { x: c.left, y: c.top, w: c.right - c.left, h: c.bottom - c.top };
   };
 
+  const swatches = <>
+            <span className="sep" />
+            {INK_COLORS.map((c, i) => (
+              <button key={c} className={`chip ink-swatch${prefs.color === c && prefs.tool !== "eraser" ? " on" : ""}`} aria-pressed={prefs.color === c} aria-label={`Colour ${c === "ink" ? "black" : c}`} title={`${c === "ink" ? "black" : c}${dk[`drawColor${i + 1}` as DrawAction]?.[0] ? ` (${showCombo(dk[`drawColor${i + 1}` as DrawAction][0]!)})` : ""}`} onClick={() => setColor(c)}>
+                <span style={{ background: inkColor(c, dark) }} />
+              </button>
+            ))}
+  </>;
+  const rest = <>
+            <button className="mini" onClick={redoStep} title={`Redo (${both("drawRedo", "redo")})`} aria-label="Redo ink">Redo {kb("drawRedo")}</button>
+            {selected && <button className="mini" onClick={deleteSelected} title="Delete the picked drawing (Delete)">Delete</button>}
+            {/* Clear asks nothing, also with others' ink on the page: U (or Undo) brings all of it back (Zhinü D0384). */}
+            <button className="mini" onClick={clear} disabled={!inkShown.length && !alsoCleared.length && !sketchedTargets.length} title="Erase every drawing in the windows shown (on the 3D view: at every camera); Undo brings it back">Clear {kb("drawClear")}</button>
+            {agentTools?.(agentInk)}
+            {/* Over a 3D window: what a stroke started on it becomes (Q0035, Q0088). */}
+            {has3d && (
+              <span className="ink-scope" role="group" aria-label="On the 3D window">
+                <span className="sep" />
+                <button className={`chip${scopeNow === "in3d" ? " on" : ""}`} aria-pressed={scopeNow === "in3d"} onClick={() => switchFlat("in3d")} title="A stroke that starts on the 3D window is in 3D: on the part where it touches it, else hung in space beside it. It turns with the view">In 3D</button>
+                <button className={`chip${scopeNow === "flat" ? " on" : ""}`} aria-pressed={scopeNow === "flat"} onClick={() => switchFlat("flat")} title={`The next strokes stay flat over the 3D window, kept with its camera${dk.drawFaces?.[0] ? ` (${showCombo(dk.drawFaces[0])} switches)` : ""}`}>Flat {kb("drawFaces")}</button>
+              </span>
+            )}
+            {toggles.map((t) => (
+              <span key={t.id} className="ink-toggles">
+                <span className="sep" />
+                <button className={`chip ink-shapes${t.shapes!.on ? " on" : ""}`} aria-pressed={t.shapes!.on} onClick={() => t.shapes!.toggle(!t.shapes!.on)} title={t.shapes!.title}>{t.shapes!.label}</button>
+                {t.shapes!.on && t.shapes!.extra}
+              </span>
+            ))}
+            <span className="sep" />
+            {whiteboards && <button className="mini" onClick={() => whiteboards.open()} disabled={!!whiteboards.disabled} title="Whiteboards: named pages for ideas, anything mixed (blocks, a board, notes, pictures); you and agents draw on them (D0142)" aria-label="Whiteboards">Whiteboards</button>}
+            <button className="primary ink-send" onClick={() => void showChat()} disabled={!inkShown.length && !ink.length && !toggles.some((t) => t.shapes?.on && t.shapes.strokes.length)} title="Attach the places you drew on (a picture of each, cropped round the ink, and what it marks in words) to your next chat message">Show the chat {kb("drawShowChat")}</button>
+  </>;
+  const tools = () => (
+          <div className={`ink-tools${phone ? " in-bar" : ""}`} role="toolbar" aria-label="Ink" onPointerDown={(e) => e.stopPropagation()}>
+            {/* The tool chips are shared with Zhinü's symbol window (DrawTools, D0507). */}
+            <DrawTools<InkTool>
+              {...(phone ? { part: "first" as const } : {})}
+              tool={prefs.tool}
+              onTool={setTool}
+              shapes={SHAPES}
+              lastShape={prefs.shape}
+              menu={menu}
+              onMenu={setMenu}
+              pen
+              eraser
+              keyHint={(t) => kb(({ select: "drawSelect", pen: "drawPen", eraser: "drawEraser", shapes: "drawShapes", text: "drawText" } as const)[t])}
+            />
+            {phone ? (
+              <>
+                {/* The colour in use, and behind it the others and everything that finds no room in the row (Q0126). */}
+                <button type="button" className={`chip ink-swatch ink-more-button${colours ? " on" : ""}`} aria-haspopup="true" aria-expanded={colours} aria-label={`Colour ${prefs.color === "ink" ? "black" : prefs.color}, shapes, text and more`} onClick={() => setColours(!colours)}>
+                  {prefs.tool === "text" ? "Text" : SHAPES.find((x) => x.tool === prefs.tool)?.label}<span style={{ background: inkColor(prefs.color, dark) }} />▾
+                </button>
+                {undo}
+                {colours && <div className="ink-more" role="group" aria-label="Colours, shapes and more" onClick={(e) => (e.target as Element).closest(".ink-swatch, [role=menuitemradio], .ink-send, [data-tool=text]") && setColours(false)}>
+                  {swatches}
+                  <DrawTools<InkTool> part="rest" tool={prefs.tool} onTool={setTool} shapes={SHAPES} lastShape={prefs.shape} menu={menu} onMenu={setMenu} />
+                  {rest}
+                </div>}
+              </>
+            ) : <>{swatches}<span className="sep" />{undo}{rest}{done}</>}
+          </div>
+  );
+
   return (
     <div className="uink" ref={root} data-window={nested ? "popout" : "main"} data-drawing={drawing ? "on" : "off"} data-scope={scopeNow} data-across={acrossShownText}>
       {!drawing && hasPassive && <canvas ref={passive} className="uink-passive" aria-hidden />}
@@ -1345,58 +1425,7 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
               onPointerDown={(e) => e.stopPropagation()}
             />
           )}
-          <div className={`ink-tools${drawFirst ? " at-left" : ""}`} role="toolbar" aria-label="Ink" onPointerDown={(e) => e.stopPropagation()}>
-            {/* The tool chips are shared with Zhinü's symbol window (DrawTools, D0507). */}
-            <DrawTools<InkTool>
-              tool={prefs.tool}
-              onTool={setTool}
-              shapes={SHAPES}
-              lastShape={prefs.shape}
-              menu={menu}
-              onMenu={setMenu}
-              pen
-              eraser
-              keyHint={(t) => kb(({ select: "drawSelect", pen: "drawPen", eraser: "drawEraser", shapes: "drawShapes", text: "drawText" } as const)[t])}
-            />
-            <span className="sep" />
-            {INK_COLORS.map((c, i) => (!drawFirst || colours || prefs.color === c) && (
-              <button key={c} className={`chip ink-swatch${prefs.color === c && prefs.tool !== "eraser" ? " on" : ""}`} aria-pressed={prefs.color === c} aria-label={`Colour ${c === "ink" ? "black" : c}`} title={`${c === "ink" ? "black" : c}${dk[`drawColor${i + 1}` as DrawAction]?.[0] ? ` (${showCombo(dk[`drawColor${i + 1}` as DrawAction][0]!)})` : ""}`} aria-expanded={drawFirst && prefs.color === c ? colours : undefined} onClick={() => {
-                // The one in use only opens the row (or closes it), unless the eraser is in hand: then it is the pen's colour again.
-                setColours(!colours);
-                if (prefs.color !== c || prefs.tool === "eraser" || !drawFirst) setColor(c);
-              }}>
-                <span style={{ background: inkColor(c, dark) }} />
-              </button>
-            ))}
-            <span className="sep" />
-            {undo}
-            {/* On a narrow phone Done is by Undo, not after everything else. */}
-            {drawFirst && done}
-            <button className="mini" onClick={redoStep} title={`Redo (${both("drawRedo", "redo")})`} aria-label="Redo ink">Redo {kb("drawRedo")}</button>
-            {selected && <button className="mini" onClick={deleteSelected} title="Delete the picked drawing (Delete)">Delete</button>}
-            {/* Clear asks nothing, also with others' ink on the page: U (or Undo) brings all of it back (Zhinü D0384). */}
-            <button className="mini" onClick={clear} disabled={!inkShown.length && !alsoCleared.length && !sketchedTargets.length} title="Erase every drawing in the windows shown (on the 3D view: at every camera); Undo brings it back">Clear {kb("drawClear")}</button>
-            {agentTools?.(agentInk)}
-            {/* Over a 3D window: what a stroke started on it becomes (Q0035, Q0088). */}
-            {has3d && (
-              <span className="ink-scope" role="group" aria-label="On the 3D window">
-                <span className="sep" />
-                <button className={`chip${scopeNow === "in3d" ? " on" : ""}`} aria-pressed={scopeNow === "in3d"} onClick={() => switchFlat("in3d")} title="A stroke that starts on the 3D window is in 3D: on the part where it touches it, else hung in space beside it. It turns with the view">In 3D</button>
-                <button className={`chip${scopeNow === "flat" ? " on" : ""}`} aria-pressed={scopeNow === "flat"} onClick={() => switchFlat("flat")} title={`The next strokes stay flat over the 3D window, kept with its camera${dk.drawFaces?.[0] ? ` (${showCombo(dk.drawFaces[0])} switches)` : ""}`}>Flat {kb("drawFaces")}</button>
-              </span>
-            )}
-            {toggles.map((t) => (
-              <span key={t.id} className="ink-toggles">
-                <span className="sep" />
-                <button className={`chip ink-shapes${t.shapes!.on ? " on" : ""}`} aria-pressed={t.shapes!.on} onClick={() => t.shapes!.toggle(!t.shapes!.on)} title={t.shapes!.title}>{t.shapes!.label}</button>
-                {t.shapes!.on && t.shapes!.extra}
-              </span>
-            ))}
-            <span className="sep" />
-            {whiteboards && <button className="mini" onClick={() => whiteboards.open()} disabled={!!whiteboards.disabled} title="Whiteboards: named pages for ideas, anything mixed (blocks, a board, notes, pictures); you and agents draw on them (D0142)" aria-label="Whiteboards">Whiteboards</button>}
-            <button className="primary ink-send" onClick={() => void showChat()} disabled={!inkShown.length && !ink.length && !toggles.some((t) => t.shapes?.on && t.shapes.strokes.length)} title="Attach the places you drew on (a picture of each, cropped round the ink, and what it marks in words) to your next chat message">Show the chat {kb("drawShowChat")}</button>
-            {!drawFirst && done}
-          </div>
+          {place ? createPortal(tools(), place) : tools()}
         </>
       )}
     </div>

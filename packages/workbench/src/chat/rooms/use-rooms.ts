@@ -3,7 +3,7 @@
  * the person's own chats, which side of ☰ is shown, which room is open, and whether something new is in one. The rest
  * (RoomList, RoomPane) loads when it is first shown.
  */
-import { GENERAL_ROOM, type RoomAbout, type RoomsList } from "@zhinu/core";
+import { GENERAL_ROOM, type RoomAbout, type RoomsList, TASKS_ROOM, type TaskCounts } from "@zhinu/core";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ChatRoomsHost } from "../../adapters.ts";
 import { plainError } from "../../plain-error.ts";
@@ -16,6 +16,8 @@ export interface RoomsState {
   host: ChatRoomsHost;
   /** What is there; undefined: not known yet. */
   list: RoomsList | undefined;
+  /** How many tasks there are, once known and where there is a list (Q0125). */
+  tasks: TaskCounts | undefined;
   /** Chips and names of who reads along: only once there is somebody else, or something written. */
   shown: boolean;
   side: "shared" | "me";
@@ -28,22 +30,33 @@ export interface RoomsState {
 }
 
 export const readers = (kind: "general" | "thread" | undefined) => (kind === "general" ? "everyone on this server" : "everyone in this knowledge base");
-export const aboutText = (a: RoomAbout) => (a.part ? `${a.part} in ${a.label}` : a.net ? `net ${a.net} in ${a.label}` : a.label);
+export const aboutText = (a: RoomAbout) => (a.task && !a.cell ? "a task" : a.part ? `${a.part} in ${a.label}` : a.net ? `net ${a.net} in ${a.label}` : a.label);
 
 export function useRooms(host: ChatRoomsHost | undefined): RoomsState | undefined {
-  const [list, setList] = useState<RoomsList>();
+  /** With the number of the look it is from: apart from it (a ref), an effect of the older list could read the newer one's number. */
+  const [got, setGot] = useState<{ list: RoomsList; no: number }>(), list = got?.list;
+  const [tasks, setTasks] = useState<{ counts: TaskCounts; agent: boolean }>();
   const [error, setError] = useState<string>();
   const [side, setSide] = useState<"shared" | "me">("me");
   const [room, setRoom] = useState<string>();
-  /** The last look at the list, by number, and the one `list` is from. */
-  const asked = useRef(0), listNo = useRef(0);
+  /** The last look at the list, by number. */
+  const asked = useRef(0);
   const refresh = useCallback(() => {
     if (!host) return;
     const n = ++asked.current;
-    host.call("rooms.list", {}).then((l) => n === asked.current && ((listNo.current = n), setList(l), setError(undefined)), (e: Error) => n === asked.current && setError(plainError(e)));
+    host.call("rooms.list", {}).then((l) => n === asked.current && (setGot({ list: l, no: n }), setError(undefined)), (e: Error) => n === asked.current && setError(plainError(e)));
   }, [host]);
   useEffect(() => {
-    setList(undefined);
+    setTasks(undefined);
+    if (!host?.onTasks) return;
+    let on = true, t: ReturnType<typeof setTimeout> | undefined;
+    const look = () => void host.call("tasks.list", { state: "open", limit: 1 }).then((l) => on && setTasks({ counts: l.counts, agent: !!l.agent }), () => undefined);
+    look();
+    const off = host.onTasks(() => { clearTimeout(t); t = setTimeout(look, 150); });
+    return () => { on = false; clearTimeout(t); off(); };
+  }, [host]);
+  useEffect(() => {
+    setGot(undefined);
     if (!host) {
       setRoom(undefined);
       setSide("me");
@@ -62,26 +75,27 @@ export function useRooms(host: ChatRoomsHost | undefined): RoomsState | undefine
       off();
     };
   }, [host, refresh]);
-  const shown = !!list && !list.quiet;
+  // One's own agent is somebody to share a task list with.
+  const shown = !!list && (!list.quiet || !!tasks && (tasks.agent || Object.values(tasks.counts).some((n) => n > 0)));
   // A thread just started may be missing in every list asked for before: only a later one can say that a room is gone.
   const openedOn = useRef(0);
   const open = (r: string | undefined) => {
     openedOn.current = asked.current;
     setRoom(r);
-    if (r !== undefined && r !== NEW_THREAD) refresh();
+    if (r !== undefined && r !== NEW_THREAD && r !== TASKS_ROOM) refresh();
   };
   const at = list?.rooms.find((r) => r.id === room);
   // Not there any more, or not for this person: back to their own chat.
   useEffect(() => {
-    if (list && room !== undefined && room !== NEW_THREAD && !at && listNo.current > openedOn.current) setRoom(undefined);
-  }, [list, room, at]);
+    if (got && room !== undefined && room !== NEW_THREAD && room !== TASKS_ROOM && !at && got.no > openedOn.current) setRoom(undefined);
+  }, [got, room, at]);
   useEffect(() => {
     chatBar.set({
-      room: room === undefined ? undefined : room === NEW_THREAD ? "New thread" : at?.title ?? "",
+      room: room === undefined ? undefined : room === NEW_THREAD ? "New thread" : room === TASKS_ROOM ? "Tasks" : at?.title ?? "",
       readers: !shown ? undefined : room === undefined ? "only you" : readers(room === GENERAL_ROOM ? "general" : "thread"),
       news: shown && list.rooms.some((r) => r.fresh > 0 && r.id !== room),
     });
   }, [list, room, at?.title, shown]);
   useEffect(() => () => chatBar.set({ room: undefined, readers: undefined, news: false }), []);
-  return host && { host, list, shown, side, setSide, room, open, refresh, error };
+  return host && { host, list, tasks: tasks?.counts, shown, side, setSide, room, open, refresh, error };
 }

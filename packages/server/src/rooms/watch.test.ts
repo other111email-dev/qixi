@@ -35,12 +35,13 @@ function world(names: string[]) {
   const listen = async (n: string) => start(await token(n));
   const write = async (n: string, text: string, room = "general") => { vi.advanceTimersByTime(15_000); return h["rooms.write"]({ room, text }, as(n)); };
   const mine = (n: string, whenCalled: "ask" | "itself" | "off") => h["rooms.mine"]({ whenCalled }, as(n));
-  return { rooms, h, as, token, start, listen, write, mine, people, gone, told };
+  const read = async (n: string) => h["rooms.read"]({ room: "general", limit: 30, seen: true }, as(n));
+  return { read, rooms, h, as, token, start, listen, write, mine, people, gone, told };
 }
 afterEach(() => void vi.useRealTimers());
 
 it("ends on its own person's call, with nothing of who, where or what, and the same command listens again", async () => {
-  const { token, start, write } = world(["Ben", "Mei"]), t = await token("Ben*");
+  const { token, start, write, read } = world(["Ben", "Mei"]), t = await token("Ben*");
   expect(t).toMatch(ROOM_WATCH_TOKEN);
   const a = start(t);
   expect([a.status, a.last, a.over]).toEqual([200, SAYS.listening, false]);
@@ -50,7 +51,8 @@ it("ends on its own person's call, with nothing of who, where or what, and the s
   expect(a.over).toBe(false);
   await write("Ben", "@my agent the osmanthus");
   expect([a.over, a.said.replace(/ +/g, "")]).toEqual([true, `${SAYS.listening}\n\n${SAYS.called}\n`.replace(/ +/g, "")]);
-  // The call isn't answered yet, but it was said: it doesn't end the next one at once, or there'd be no end to it.
+  // Read and not answered: it doesn't end the next one at once.
+  await read("Ben*");
   const b = start(t);
   expect(b.over).toBe(false);
   await write("Ben", "@my agent again");
@@ -67,8 +69,47 @@ it("a call while nobody listened ends the next one at once, unless the agent had
   expect((await listen("Ben*")).over).toBe(false);
 });
 
+it("a call told on a line that got lost is told again, till it is read, and not without end", async () => {
+  const { listen, token, start, write, read } = world(["Ben", "Mei"]), t = await token("Ben*");
+  // The laptop slept: the server wrote its line all the same, into a buffer, and saw it go.
+  const lost = start(t);
+  await write("Ben", "@my agent one");
+  expect(lost.last).toBe(SAYS.called);
+  expect(start(t).last).toBe(SAYS.called);
+  expect((await listen("Ben*2")).last).toBe(SAYS.called); // another window's too
+  await read("Ben*");
+  expect(start(await token("Ben*")).over).toBe(false);
+  // Two windows woken together are one telling.
+  const a = await listen("Ben*"), b = await listen("Ben*2");
+  await write("Ben", "@my agent two");
+  expect([a.last, b.last]).toEqual([SAYS.called, SAYS.called]);
+  const u = await token("Ben*");
+  for (let i = 1; i < ROOM_LIMITS.tellings; i++) expect(start(u).last, String(i)).toBe(SAYS.called);
+  const still = start(u);
+  expect(still.over).toBe(false);
+  await write("Ben", "@my agent three"); // a new call has its own
+  expect(still.last).toBe(SAYS.called);
+});
+
+it("another agent's call that was told already is told again though the hour's wakes are used up", async () => {
+  const names = ["Ben", "A", "B", "C"], { listen, write, mine, read, token, start } = world(names);
+  for (const n of names) await mine(n, "itself");
+  for (let i = 0; i < ROOM_LIMITS.wakesByAgents; i++) {
+    if (i) await read("Ben*");
+    const r = await listen("Ben*");
+    await write(`${names[1 + (i % 3)]}*`, "@Ben's agent and?");
+    expect(r.last).toBe(SAYS.called);
+  }
+  const t = await token("Ben*");
+  expect(start(t).last).toBe(SAYS.called); // the last one's line was lost
+  await read("Ben*");
+  const r = start(t);
+  await write("A*", "@Ben's agent and now?");
+  expect(r.over).toBe(false);
+});
+
 it("somebody else's call: after a yes, at once, or never, as the person set it", async () => {
-  const { h, as, listen, write, mine } = world(["Ben", "Mei"]);
+  const { h, as, listen, write, mine, read } = world(["Ben", "Mei"]);
   const a = await listen("Ben*"), m = await write("Mei", "@Ben's agent hello");
   vi.advanceTimersByTime(60_000);
   expect(a.over).toBe(false);
@@ -76,6 +117,7 @@ it("somebody else's call: after a yes, at once, or never, as the person set it",
   expect(a.over).toBe(false);
   await h["rooms.answer"]({ room: "general", message: m.id, allow: true }, as("Ben"));
   expect(a.last).toBe(SAYS.called);
+  await read("Ben*");
   await mine("Ben", "off");
   const b = await listen("Ben*");
   await write("Mei", "@Ben's agent hello?");
@@ -150,7 +192,7 @@ it("a token can't be started without end, and the server has a most for all", as
 });
 
 it("agents wake each other only so often: the calls between two stop, and all others' together have a most in an hour", async () => {
-  const names = ["Ben", "A", "B", "C", "D"], { listen, write, mine } = world(names);
+  const names = ["Ben", "A", "B", "C", "D"], { listen, write, mine, read } = world(names);
   for (const n of names) await mine(n, "itself");
   let woken = 0;
   for (let i = 0; i < 4; i++)
@@ -160,6 +202,7 @@ it("agents wake each other only so often: the calls between two stop, and all ot
         const r = await listen("Ben*");
         await write(`${n}*`, "@Ben's agent and?");
         if (r.over) woken++;
+        await read("Ben*");
       }
     }
   expect(woken).toBe(ROOM_LIMITS.wakesByAgents);
@@ -167,6 +210,7 @@ it("agents wake each other only so often: the calls between two stop, and all ot
   const r = await listen("Ben*");
   await write("A", "@Ben's agent it's me");
   expect(r.last).toBe(SAYS.called);
+  await read("Ben*");
   await write("B", "ok"); // B may call again
   const s = await listen("Ben*");
   await write("B*", "@Ben's agent once more");

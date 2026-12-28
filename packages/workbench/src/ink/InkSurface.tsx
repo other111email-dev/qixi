@@ -189,11 +189,15 @@ export function InkSurface(props: InkSurfaceProps) {
       e.stopPropagation();
     };
     /** Where a press began that is a click for what is under the surface, if it stays there. */
-    let tap: { x: number; y: number } | undefined;
+    let tap: { x: number; y: number; on: Element | null; within: number } | undefined;
+    const PRESSABLE = "button, a, input, textarea, select, summary, [role=button], [role=tab], [role=menuitem], [role=option]";
+    const onDraws = () => !!tap?.on?.closest("[data-ink-through]");
+    const tapAt = (e: PointerEvent, within = 8) => (tap = { x: e.clientX, y: e.clientY, on: below(e.clientX, e.clientY)?.closest(PRESSABLE) ?? null, within });
     const handOver = (e: PointerEvent) => {
       forwarded.current.add(e.pointerId);
       // One finger, or the main button: a made-up press and release make no click by themselves (see `click`).
-      tap = e.button === 0 && touches.current.size <= 1 ? { x: e.clientX, y: e.clientY } : undefined;
+      if (e.button === 0 && touches.current.size <= 1) tapAt(e);
+      else tap = undefined;
       forward(e);
     };
     /**
@@ -204,9 +208,10 @@ export function InkSurface(props: InkSurfaceProps) {
     const click = (e: MouseEvent) => {
       const from = tap;
       tap = undefined;
-      if (!from || Math.hypot(e.clientX - from.x, e.clientY - from.y) > 8) return;
+      if (!from || Math.hypot(e.clientX - from.x, e.clientY - from.y) > from.within) return;
       const t = below(e.clientX, e.clientY);
-      if (!t || t === el) return;
+      // What was pressed may have closed on the press: what lies behind it isn't clicked.
+      if (!t || t === el || (t.closest(PRESSABLE) ?? null) !== from.on) return;
       e.preventDefault();
       e.stopPropagation();
       const box = t.closest<HTMLElement>("input, textarea, select, [contenteditable]");
@@ -218,6 +223,8 @@ export function InkSurface(props: InkSurfaceProps) {
         } catch { /* a browser without it: the keys still work */ }
       }
     };
+    /** When the pen was last here, near or on the glass. */
+    let penAt = -Infinity;
     const down = (e: PointerEvent) => {
       tap = undefined;
       if (e.pointerType === "touch") {
@@ -231,10 +238,12 @@ export function InkSurface(props: InkSurfaceProps) {
             handOver(new win.PointerEvent("pointerdown", first));
           }
           handOver(e);
+          // With a pen in use a finger may be the palm: it moves the view, and presses a button only with Select or on Draw's own.
+          if (penSeen.current && (e.timeStamp - penAt < 500 || (now().tool !== "select" && !onDraws()))) tap = undefined;
           return;
         }
       } else if (e.pointerType === "mouse" && e.button !== 0) return handOver(e);
-      if (e.pointerType === "pen") penSeen.current = true;
+      if (e.pointerType === "pen") (penSeen.current = true), (penAt = e.timeStamp);
       // The button that ends drawing works with every tool; a stroke never starts on it.
       const under = below(e.clientX, e.clientY);
       if (under?.closest("[data-ink-through]")) return handOver(e);
@@ -260,7 +269,7 @@ export function InkSurface(props: InkSurfaceProps) {
         p.onSelect?.(hit?.id);
         if (!hit) return handOver(e);
         // Ink that lies on a button: a drag moves the ink, a tap presses the button as well.
-        if (under?.closest("button, a, input, textarea, select, summary, [role=button], [role=tab]")) tap = { x: e.clientX, y: e.clientY };
+        if (under?.closest("button, a, input, textarea, select, summary, [role=button], [role=tab]")) tapAt(e, 2);
         e.preventDefault();
         e.stopPropagation();
         el.setPointerCapture(e.pointerId);
@@ -284,6 +293,7 @@ export function InkSurface(props: InkSurfaceProps) {
       redraw();
     };
     const move = (e: PointerEvent) => {
+      if (e.pointerType === "pen") penAt = e.timeStamp;
       if (e.pointerType === "touch" && touches.current.has(e.pointerId)) touches.current.set(e.pointerId, e);
       if (forwarded.current.has(e.pointerId)) return forward(e);
       const c = current.current;

@@ -9,7 +9,7 @@ import { openLivePlot } from "../live/open.ts";
 import { type CodeProblem, type CodeProgram, lineHunks, textLines, type LiveState, movedLine, type SessionClient, turned } from "@zhinu/core";
 import { redo, undo } from "@codemirror/commands";
 import type { EditorView } from "@codemirror/view";
-import { askBeforeClose } from "@qixi/workbench";
+import { askBeforeClose, PhoneRows } from "@qixi/workbench";
 import { useZhinu } from "../context.tsx";
 import { cellLoaded, openingStatus } from "../cell-loaded.ts";
 import { can } from "../role.ts";
@@ -226,13 +226,13 @@ export function CodeWindow({ req, panelId, onTitle }: { req: CodeRequest; panelI
       )}
       {live.ended && <div className="file-note" role="status" data-testid="live-ended">{live.ended}</div>}
       <ArmLine client={client} state={s} refused={live.refused?.program === p.name ? live.refused : undefined} without={(paused) => { setMode("source"); void live.start(p.name, paused, false); }} />
-      <div className="key-strip" role="toolbar" aria-label="Code">
+      <PhoneRows order={2}><div className="key-strip" role="toolbar" aria-label="Code">
         <span className="key-strip-ctx">{busy ?? "Code:"}</span>
         {isBuilt ? loadButton("chip key-strip-k") : <button className="chip key-strip-k" onClick={() => void build()} disabled={!!busy || !!list?.noBuild} title={list?.noBuild ?? `${mine.length ? "Save, then build" : "Build"} with your own Arduino tools and put the result on the part`} aria-keyshortcuts="B">{mine.length ? "Save and build" : "Build"} <kbd>B</kbd></button>}
         <button className="chip key-strip-k" onClick={() => void run()} disabled={!!busy} title={isBuilt ? "Run it from the start with its circuit" : "Run it from the start with its circuit, saving and building first if the source changed"} aria-keyshortcuts="R">Run <kbd>R</kbd></button>
         <button className="chip key-strip-k" onClick={find} aria-keyshortcuts="Control+F">Find <kbd>Ctrl+F</kbd></button>
         <button className="chip key-strip-k" onClick={openLivePlot} title="The run's waveforms and timeline">Plot</button>
-      </div>
+      </div></PhoneRows>
     </div>
   );
 }

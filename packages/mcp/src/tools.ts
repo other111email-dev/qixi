@@ -16,6 +16,7 @@ import { type Actor, connectSession, type JoinOptions, type Methods, moduleById,
 import { socketWith, tokenFor } from "./find-qixi.ts";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
+import { taskHint } from "./task-hint.ts";
 
 /** A zod shape for MCP from a JSON Schema's top-level properties: loose (the session checks the arguments against the tool's own schema). */
 function looseShape(schema: Record<string, unknown>): Record<string, z.ZodType> {
@@ -63,6 +64,7 @@ export function registerTools(server: McpServer, opts: BridgeOptions): Bridge {
   const note = () => (opts.firstCallNote?.() ?? []).map((text) => ({ type: "text" as const, text }));
   /** Somebody may have called this agent in a shared room (Qixi Q0122): asked for after an answer, and only when something changed there. */
   let roomsOn = false, roomsNew = false;
+  const tasks = taskHint();
   const called = async () => {
     if (!roomsOn || !roomsNew) return [];
     roomsNew = false;
@@ -120,7 +122,7 @@ export function registerTools(server: McpServer, opts: BridgeOptions): Bridge {
         await prepare(extra);
         const c2 = await link.get();
         const r = await c2.call("addons.tool.run", { name: t.name, args });
-        return { content: [{ type: "text" as const, text: r.text }, ...note(), ...(await called())], ...(r.isError ? { isError: true } : {}) };
+        return { content: [{ type: "text" as const, text: r.text }, ...note(), ...(await called()), ...(roomsOn ? await tasks.line(() => link.get()) : [])], ...(r.isError ? { isError: true } : {}) };
       });
       host.set(t.name, r);
     }
@@ -133,6 +135,7 @@ export function registerTools(server: McpServer, opts: BridgeOptions): Bridge {
   let reached = false;
   const watch = async (c: SessionClient) => {
     roomsNew = true;
+    tasks.watch(c);
     c.on("rooms", () => void (roomsNew = true));
     c.on("features", (s) => {
       sync(new Set(s.on));
@@ -174,7 +177,7 @@ export function registerTools(server: McpServer, opts: BridgeOptions): Bridge {
       const r = await runTool(t.name, args, link);
       // A tool's pictures (D0308) as MCP image content, before the words.
       const images = (r.images ?? []).map((i) => ({ type: "image" as const, data: i.data, mimeType: i.mediaType }));
-      return { content: [...images, { type: "text" as const, text: r.text }, ...note(), ...(await called())], ...(r.isError ? { isError: true } : {}) };
+      return { content: [...images, { type: "text" as const, text: r.text }, ...note(), ...(await called()), ...(roomsOn ? await tasks.line(() => link.get()) : [])], ...(r.isError ? { isError: true } : {}) };
     });
     registered.set(t.name, r);
   }

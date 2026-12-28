@@ -2,7 +2,7 @@
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { mkdtempSync } from "node:fs";
 import type { Server } from "node:http";
-import type { AddressInfo } from "node:net";
+import { type AddressInfo, connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -90,11 +90,34 @@ it.skipIf(!hasCurl)("the command ends when its agent is called, and with the key
   expect(a.out().trim().split("\n").at(-1)).toBe(SAYS.called);
   expect(a.out()).not.toMatch(/osmanthus|Mei|general/i);
 
+  expect((await said(c, "rooms_read")).text).toContain("osmanthus"); // unread, it would end the next one too
   const b = run(command);
   await expect.poll(b.out, { timeout: 10_000 }).toContain(SAYS.listening);
   for (const p of (await ben.call("ai.programs", {})).programs) await ben.call("ai.program.end", { id: p.id });
   expect(await b.ended).toBe(0);
   expect(b.out().trim().split("\n").at(-1)).toBe(SAYS.stop);
+}, 40_000);
+
+it.skipIf(!hasCurl)("a call told to a computer that sleeps is told again to the same command, until it is read", async () => {
+  const { c } = await agent(ben), command = commandIn((await said(c, "rooms_watch")).text), [, token] = /Bearer (\S+)"/.exec(command)!;
+  // It asks, never reads, and its line is reset.
+  const s = connect(Number(new URL(base).port), "127.0.0.1").pause();
+  s.on("error", () => undefined);
+  s.write(`GET /mcp/watch HTTP/1.1\r\nHost: ${new URL(base).host}\r\nAuthorization: Bearer ${token}\r\n\r\n`);
+  await expect.poll(async () => (await ben.call("rooms.list", {})).listening, { timeout: 10_000 }).toBe(true);
+  await ben.call("rooms.write", { room: "general", text: "@my agent are you there?" });
+  await expect.poll(async () => (await ben.call("rooms.list", {})).listening, { timeout: 10_000 }).toBeUndefined();
+  s.resetAndDestroy();
+  const a = run(command);
+  await a.ended;
+  expect(a.out().trim().split("\n").at(-1)).toBe(SAYS.called);
+  expect((await said(c, "rooms_read")).text).toContain("are you there?");
+  const b = run(command);
+  await expect.poll(b.out, { timeout: 10_000 }).toContain(SAYS.listening);
+  await new Promise((r) => setTimeout(r, 500));
+  expect(b.out()).not.toContain(SAYS.called);
+  running.at(-1)!.kill();
+  await b.ended;
 }, 40_000);
 
 it("the address answers a program with a watch token only, and that token opens nothing else", async () => {

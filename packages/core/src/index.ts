@@ -165,6 +165,7 @@ export * from "./lab-protocol.ts";
 // Types only: a module more in every process that loads core otherwise.
 export type * from "./lab-shared-protocol.ts";
 export * from "./rooms-protocol.ts";
+export * from "./tasks-protocol.ts";
 export * from "./diagnosis.ts";
 export * from "./bringup.ts";
 export * from "./wave-features.ts";

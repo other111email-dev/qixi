@@ -12,11 +12,14 @@ export const GENERAL_ROOM = "general";
 
 /** What a thread is about, for the button that shows it. */
 export interface RoomAbout {
+  /** "" for a task that is about no cell. */
   cell: string;
   /** The cell's name when the thread was made. */
   label: string;
   part?: string;
   net?: string;
+  /** A task of the shared list (Q0125). */
+  task?: string;
 }
 
 /** How a file may be shown: Markdown and text in place, a picture in place, everything else (HTML and SVG too) only as a download. */
@@ -200,6 +203,8 @@ export const ROOM_LIMITS = {
   allWatches: 200,
   /** How often one token may be used: a line that breaks may be tried again, a program that starts it over and over may not. */
   watchStarts: 60,
+  /** How often one call may end a watch while its agent hasn't read it: a line may get lost, and a program that never reads mustn't start over without end. */
+  tellings: 5,
   /** How often other agents may wake one agent in an hour. A person's call, and one its person said yes to, isn't counted. */
   wakesByAgents: 6,
   /** So long after an agent answered its own person in a room, what that person writes there next is meant for it too. */

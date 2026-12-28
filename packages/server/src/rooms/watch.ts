@@ -11,7 +11,7 @@ import { createHash, randomBytes } from "node:crypto";
 import type { ServerResponse } from "node:http";
 import { ROOM_LIMITS as MOST, ROOM_WATCH_HEAD, ROOM_WATCH_SAYS, ROOM_WATCH_TOKEN, type RoomWatchSays } from "@zhinu/core";
 import type { RoomsWho } from "./rooms.ts";
-import { sameWhom } from "./store.ts";
+import { sameWhom, whomKey } from "./store.ts";
 
 /** Half of the 60 s after which nginx by default gives up on an answer nobody writes in. */
 const ALIVE_MS = 30_000;
@@ -37,7 +37,7 @@ export class Watches {
   private readonly o: {
     /** The calls that should wake this agent now. */
     calls(w: RoomsWho): WakingCall[];
-    /** It was told: its line is written. */
+    /** Its line is written, once for all its windows. That it was read isn't known by that: the bytes may be in a buffer of a line that is dead. */
     woke(w: RoomsWho, calls: readonly WakingCall[]): void;
     /** Somebody's agent listens now, or doesn't any more. */
     changed(): void;
@@ -92,6 +92,7 @@ export class Watches {
 
   /** Something may have changed: calls, people, the time. `alive`: also a byte for whoever is on the way. */
   look(alive = false): void {
+    const woken = new Map<string, { now: RoomsWho; calls: WakingCall[] }>();
     for (const [key, w] of [...this.all]) {
       const now = w.who();
       if (!now || now.program === undefined || !sameWhom(now, w.was) || now.level !== w.was.level) this.end(key, w, "stop");
@@ -106,8 +107,8 @@ export class Watches {
         if (calls.length) {
           const res = w.res;
           delete w.res; // the token stays: the same command may listen again
-          // Marked when it is on its way, so a line that broke before is told again.
-          finish(res, "called", () => this.o.woke(now, calls));
+          finish(res, "called");
+          woken.set(whomKey(now), { now, calls });
           this.o.changed();
         } else if (alive) {
           if (w.res.writableLength > 0) w.res.destroy(); // not even the last byte went: nobody is there
@@ -115,6 +116,7 @@ export class Watches {
         }
       }
     }
+    for (const { now, calls } of woken.values()) this.o.woke(now, calls);
     if (this.all.size) return;
     clearInterval(this.timer);
     this.timer = undefined;
@@ -139,8 +141,7 @@ export class Watches {
   }
 }
 
-function finish(res: ServerResponse, says: RoomWatchSays, sent?: () => void): void {
-  if (sent) res.once("finish", sent);
+function finish(res: ServerResponse, says: RoomWatchSays): void {
   res.end(`\n${ROOM_WATCH_SAYS[says]}\n`);
 }
 /** A refusal, in a line that the agent knows. */

@@ -39,7 +39,7 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import uPlot from "uplot";
 import "uplot/dist/uPlot.min.css";
 import { createPortal } from "react-dom";
-import { lazyChunk, OpenDialog, registerCommands, typingIn, type OpenChoice } from "@qixi/workbench";
+import { lazyChunk, OpenDialog, PhoneRows, registerCommands, typingIn, type OpenChoice } from "@qixi/workbench";
 import { useZhinu } from "../context.tsx";
 import { fileIdOfChoice } from "../open-choice.ts";
 import { designSheets } from "./plot-tree.ts";
@@ -1250,7 +1250,7 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
         {fileId && <SerialOutput client={client} files={[{ id: fileId, label: ownLabel }, ...sources.map((s) => ({ id: s.ref, label: s.label ?? s.id }))]} stamp={ownStamp} />}
       </div>
       {/* The bottom bar (D0501): Fit F · Units · Zoom X Y XY · Pan X Y XY · Measure M; each lock button names its gesture on hover. */}
-      <div className="key-strip plot-foot" role="toolbar" aria-label="Plot">
+      <PhoneRows order={2}><div className="key-strip plot-foot" role="toolbar" aria-label="Plot">
         <button className="chip key-strip-k" onClick={() => fit()} title="Fit: show all the data again, rounded out to ticks. F fits the strip under the mouse, or every strip" aria-keyshortcuts="F">Fit <kbd>F</kbd></button>
         <label className="plot-units" title="Tick labels for this plot: SI prefixes (ms, µV) or scientific notation (1×10⁻³)">
           <span className="muted">Units</span>
@@ -1269,7 +1269,7 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
         </span>
         <button className={`chip key-strip-k${measuring ? " on" : ""}`} aria-pressed={measuring} aria-keyshortcuts="M" onClick={() => (setMeasuring((m) => !m), root.current?.focus())} title="Measure: click a point and drag to another, or click then Ctrl+click a second. Kept under Measurements; Delete removes the selected one. Key: M">Measure <kbd>M</kbd></button>
         {measuring && <span className="muted plot-hint" role="status">{pending ? `From ${nameOf(pending.signal)}: Ctrl+click a second point (Esc: drop it)` : "Click a point and drag, or click then Ctrl+click a second (Esc: stop)"}</span>}
-      </div>
+      </div></PhoneRows>
       {styling && view && (
         <StyleCard
           signal={styling.signal}

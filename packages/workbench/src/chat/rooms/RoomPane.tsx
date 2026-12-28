@@ -315,6 +315,7 @@ function RoomBox({ rooms, room, people, mayFile, sent }: { rooms: RoomsState; ro
   };
   const add = (list: readonly File[]) => {
     if (!list.length) return;
+    if (starting && busy) return setErr("The thread is just starting: add it again in a moment.");
     if (!mayFile) return setErr("Adding files needs the permission Edit.");
     setReading((n) => n + 1);
     // One lot after the other, each onto what is there then.
@@ -377,6 +378,8 @@ function RoomBox({ rooms, room, people, mayFile, sent }: { rooms: RoomsState; ro
           <textarea
             data-kept
             ref={box}
+            // A thread that starts gets a box of its own: what came in here meanwhile would be gone.
+            readOnly={starting && busy}
             value={text}
             rows={1}
             maxLength={ROOM_LIMITS.text}

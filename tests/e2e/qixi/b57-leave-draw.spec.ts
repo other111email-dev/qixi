@@ -6,6 +6,8 @@
 import { expect, type Page, test } from "@playwright/test";
 
 const draw = (p: Page) => p.locator("button.draw-toggle");
+/** Under the one colour on a phone: the others and what is used less (Q0126). */
+const more = (p: Page) => p.getByRole("group", { name: "Colours, shapes and more" });
 const on = (p: Page, v: boolean) => expect(draw(p)).toHaveAttribute("aria-pressed", String(v));
 const middle = async (p: Page, l: ReturnType<Page["locator"]>) => {
   const b = (await l.boundingBox())!;
@@ -39,20 +41,37 @@ for (const touch of [true, false]) {
     if (process.env.ZHINU_SHOTS) await p.screenshot({ path: `${process.env.ZHINU_SHOTS}/draw-${touch ? "finger" : "mouse"}.png` });
     // On a phone one colour is shown, and it opens the others; no key letters.
     const swatch = tools.locator(".ink-swatch:not(.agent)");
-    await expect(swatch).toHaveCount(touch ? 1 : 4);
+    if (touch) await expect(tools.locator(".ink-more-button")).toHaveCount(1);
+    else await expect(swatch).toHaveCount(4);
     await expect(tools.locator("kbd").first()).toBeVisible({ visible: !touch });
     if (touch) {
       expect((await tools.boundingBox())!.height).toBeLessThan(100);
-      await swatch.click();
-      await tools.getByRole("button", { name: "Colour blue" }).click();
-      await expect(swatch).toHaveCount(1);
-      await expect(swatch).toHaveAttribute("aria-label", "Colour blue");
+      await tools.locator(".ink-more-button").click();
+      await more(p).getByRole("button", { name: "Colour blue" }).click();
+      await expect(more(p)).toHaveCount(0);
+      await expect(tools.locator(".ink-more-button")).toHaveAttribute("aria-label", /^Colour blue/);
     }
     await tools.getByRole("button", { name: "Select", exact: true }).click();
-    const chat = p.locator(".bar").getByRole("button", { name: "Chat", exact: true }), was = await chat.getAttribute("class");
+    // Another button: Chat in the bar, or who reads the chat's line on a phone, which has no bar (Q0126).
+    const chat = touch ? p.getByRole("button", { name: /^Who reads it/ }) : p.locator(".bar").getByRole("button", { name: "Chat", exact: true }), was = await chat.getAttribute("class");
     await press(chat);
     await expect(chat).not.toHaveAttribute("class", was!);
     await on(p, true);
+    if (touch) {
+      // With a pen in use a finger may be the palm: it presses nothing, but Draw's own button still ends Draw.
+      const cdp = await c.newCDPSession(p), pen = (type: "mousePressed" | "mouseMoved" | "mouseReleased", x: number, y: number) =>
+        cdp.send("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1, pointerType: "pen" });
+      await tools.getByRole("button", { name: "Pen", exact: true }).click();
+      await pen("mousePressed", 150, 420);
+      await pen("mouseMoved", 190, 440);
+      await pen("mouseReleased", 190, 440);
+      await expect(tools.getByRole("button", { name: "Undo ink" })).toBeVisible();
+      await p.waitForTimeout(700);
+      const is = await chat.getAttribute("class");
+      await press(chat);
+      await p.waitForTimeout(400);
+      expect(await chat.getAttribute("class")).toBe(is);
+    }
     await press(draw(p));
     await on(p, false);
     await c.close();

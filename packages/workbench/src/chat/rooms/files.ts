@@ -17,11 +17,15 @@ async function pictured(f: File): Promise<{ name: string; blob: Blob; note?: str
   // By its first bytes, not its name: a photo called .png is a photo.
   const b = new Uint8Array(await f.slice(0, 12).arrayBuffer()), is = (i: number, s: string) => [...s].every((c, k) => b[i + k] === c.charCodeAt(0));
   const png = b[0] === 0x89 && is(1, "PNG");
-  const photo = !png && ((b[0] === 0xff && b[1] === 0xd8) || (is(0, "RIFF") && is(8, "WEBP")) || PHOTO.test(f.name) || /^image\/(jpeg|webp|heic|heif|avif|bmp)$/.test(f.type));
+  const photo = !png && ((b[0] === 0xff && b[1] === 0xd8) || (is(0, "RIFF") && is(8, "WEBP")) || (is(4, "ftyp") && /^(hei|hev|mif|msf|avi)/.test(String.fromCharCode(...b.subarray(8, 12)))) || PHOTO.test(f.name) || /^image\/(jpeg|webp|heic|heif|avif|bmp)$/.test(f.type));
   const name = f.name || (photo ? "photo.jpg" : "picture.png");
   if (!photo && !(png && f.size > ROOM_LIMITS.fileBytes)) {
-    if (png) return { name, blob: new Blob([barePng(new Uint8Array(await f.arrayBuffer())) as Uint8Array<ArrayBuffer>], { type: "image/png" }) };
-    return { name, blob: f, ...(CAMERA.test(name) ? { note: "Goes as it is, with what the camera wrote in it: that can be where it was taken" } : {}) };
+    if (png) {
+      const bare = barePng(new Uint8Array(await f.arrayBuffer()));
+      // A drawing program may keep its drawing in there (draw.io does): worth a word, a camera's few lines aren't.
+      return { name, blob: new Blob([bare as Uint8Array<ArrayBuffer>], { type: "image/png" }), ...(f.size - bare.length > 4096 ? { note: "Goes as a picture only, without the data a program kept in it" } : {}) };
+    }
+    return { name, blob: f, ...(CAMERA.test(name) || is(4, "ftyp") || f.type.startsWith("video/") ? { note: "Goes as it is, with what the camera wrote in it: that can be where it was taken" } : {}) };
   }
   try {
     const c = await toCanvas(f, PHOTO_SIDE), x = c.getContext("2d")!;
@@ -37,14 +41,18 @@ async function pictured(f: File): Promise<{ name: string; blob: Blob; note?: str
   return { name, blob: f, note: "This browser can't read it as a picture, so it goes as it is, with what the camera wrote in it: that can be where it was taken" };
 }
 
-/** A PNG without its words and camera data (tEXt, zTXt, iTXt, eXIf, tIME); the picture itself is untouched. */
+/** What a PNG needs to look as it does; every other chunk can be anything a program or camera wrote into it. */
+const PNG_LOOK = /^([A-Z].{3}|tRNS|gAMA|cHRM|sRGB|iCCP|cICP|sBIT|pHYs|bKGD|acTL|fcTL|fdAT)$/;
+/** A PNG with only its picture: no words, no camera data, nothing after its end. */
 export function barePng(b: Uint8Array): Uint8Array {
   const parts = [b.subarray(0, 8)];
   let i = 8;
   while (i + 12 <= b.length) {
     const n = new DataView(b.buffer, b.byteOffset + i, 4).getUint32(0) + 12;
     if (i + n > b.length) break;
-    if (!/^(tEXt|zTXt|iTXt|eXIf|tIME)$/.test(String.fromCharCode(...b.subarray(i + 4, i + 8)))) parts.push(b.subarray(i, i + n));
+    const type = String.fromCharCode(...b.subarray(i + 4, i + 8));
+    if (PNG_LOOK.test(type)) parts.push(b.subarray(i, i + n));
+    if (type === "IEND") break;
     i += n;
   }
   // Cut short or not as a PNG should be: the rest isn't guessed at.

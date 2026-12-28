@@ -42,6 +42,8 @@ export interface RoomsHost {
   people(): (Whom & { level: AccessLevel })[] | undefined;
   /** What is connected now; `called`: when it last asked for something. */
   connected(): (Whom & { program?: string; called: number })[];
+  /** Whether this agent may be told a task's title (Q0125): a thread about one has it as its own. */
+  mayKnowTask?(task: string, w: RoomsWho): boolean;
   /**
    * Of an agent's connection (Q0124): who it is, asked again also after the connection is gone, and where its watch is held open.
    * Undefined: one that a watch can't wake (the chat's own).
@@ -64,8 +66,8 @@ const FOLLOW_MS = MOST.followMinutes * 60_000;
 const TOLD = 300;
 /** What a person doesn't see and an agent would read: control characters and all that Unicode says to draw as nothing. */
 // eslint-disable-next-line no-control-regex
-const ODD = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u2028-\u202e\ufff9-\ufffb\p{Default_Ignorable_Code_Point}]/gu;
-const line = (s: unknown, most: number): string => (typeof s === "string" ? s.normalize("NFC").replace(/[\r\n\t]+/g, " ").replace(ODD, "").replace(/\s+/g, " ").trim().slice(0, most) : "");
+export const ODD = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u2028-\u202e\ufff9-\ufffb\p{Default_Ignorable_Code_Point}]/gu;
+export const line = (s: unknown, most: number): string => (typeof s === "string" ? s.normalize("NFC").replace(/[\r\n\t]+/g, " ").replace(ODD, "").replace(/\s+/g, " ").trim().slice(0, most) : "");
 /** A file's name without any folder, or anything that hides its ending. */
 const fileName = (s: unknown): string => line(typeof s === "string" ? s.split(/[\\/]/).pop() : "", 200).replace(/[<>:"|?*]/g, "_").replace(/^\.+/, "").replace(/^(.{90}).*?(\.[A-Za-z0-9]{1,8})?$/, "$1$2") || "file";
 
@@ -93,18 +95,21 @@ export class Rooms {
   private agents = new Map<string, string | undefined>();
 
   /**
-   * The calls that each agent had the words of, or was woken for: they don't wake it again. Not those another answer only
-   * mentioned (`told`). In memory: after a restart an open call wakes once more.
+   * The calls that each agent had the words of: they don't wake it again. Not those another answer only mentioned (`told`), nor
+   * those it was woken for: that line may have gone to a computer that slept. In memory: after a restart an open call wakes once more.
    */
   private knows = new Map<string, Set<string>>();
+  /** How often a call that it hasn't read ended its watch. */
+  private tellings = new Map<string, Map<string, number>>();
   /** When other agents woke it. */
   private woken = new Map<string, number[]>();
   readonly watches = new Watches({
     calls: (w) => this.wakes(w),
     woke: (w, calls) => {
-      const knows = this.knows.get(whomKey(w)); // a second window of theirs was told of the same
-      if (calls.every((x) => x.byAgent) && calls.some((x) => !knows?.has(x.id))) this.woken.set(whomKey(w), [...this.wokenLately(w), Date.now()]);
-      this.knew(w, calls.map((x) => x.id));
+      const n = this.tellings.get(whomKey(w)) ?? new Map<string, number>();
+      if (calls.every((x) => x.byAgent) && calls.some((x) => !n.has(x.id))) this.woken.set(whomKey(w), [...this.wokenLately(w), Date.now()]);
+      for (const { id } of calls) n.set(id, (n.get(id) ?? 0) + 1);
+      this.tellings.set(whomKey(w), new Map([...n].slice(-TOLD)));
     },
     changed: () => this.listens(),
   });
@@ -119,11 +124,14 @@ export class Rooms {
   private knew(w: Whom, ids: readonly string[]): void {
     if (ids.length) this.knows.set(whomKey(w), new Set([...(this.knows.get(whomKey(w)) ?? []), ...ids].slice(-TOLD)));
   }
-  /** Open calls this agent hasn't heard of. Those by other agents only so often in an hour: they wait, or come with a person's. */
+  /**
+   * Open calls this agent hasn't read, each only so often. Those by other agents only so often in an hour: they wait, or come with
+   * a person's. One that was told already isn't counted again, or it could get lost at the last.
+   */
   private wakes(w: RoomsWho): WakingCall[] {
-    const knows = this.knows.get(whomKey(w));
-    const all = this.newsFor(w).calls.filter((x) => !knows?.has(x.message.id)).map((x) => ({ id: x.message.id, byAgent: !!x.message.agent && !this.allowed(x.room, x.message.id, w) }));
-    return all.some((x) => !x.byAgent) || this.wokenLately(w).length < MOST.wakesByAgents ? all : [];
+    const knows = this.knows.get(whomKey(w)), n = this.tellings.get(whomKey(w));
+    const all = this.newsFor(w).calls.filter((x) => !knows?.has(x.message.id) && (n?.get(x.message.id) ?? 0) < MOST.tellings).map((x) => ({ id: x.message.id, byAgent: !!x.message.agent && !this.allowed(x.room, x.message.id, w) }));
+    return all.some((x) => !x.byAgent) || this.wokenLately(w).length < MOST.wakesByAgents ? all : all.filter((x) => n?.has(x.id));
   }
   /** Its person said yes to this very call. */
   private allowed(room: string, id: string, w: Whom): boolean {
@@ -185,6 +193,7 @@ export class Rooms {
   /** Whether a thread's title and what it is about are kept from this agent: its page makes them from the first message. */
   private untitled(room: Room, w: RoomsWho): boolean {
     if (w.program === undefined || room.meta.id === GENERAL_ROOM) return false;
+    if (room.meta.about?.task && !this.host.mayKnowTask?.(room.meta.about.task, w)) return true;
     const all = room.messages();
     // Nothing written yet: the message with the call may be on its way.
     if (!all.length) return !room.meta.history.every((h) => sameWhom({ name: h.by, ...(h.person !== undefined ? { person: h.person } : {}) }, w));
@@ -494,8 +503,8 @@ export class Rooms {
         const name = line(title, MOST.title);
         if (!name) throw new Error("A thread needs a title");
         this.mayOpen(folder, { who: w, agent: w.program !== undefined }, true);
-        const a: RoomAbout | undefined = about && typeof about === "object" && line(about.cell, 200) ? {
-          cell: line(about.cell, 200), label: line(about.label, 100) || line(about.cell, 100), ...(line(about.part, 60) ? { part: line(about.part, 60) } : {}), ...(line(about.net, 100) ? { net: line(about.net, 100) } : {}),
+        const a: RoomAbout | undefined = about && typeof about === "object" && (line(about.cell, 200) || line(about.task, 60)) ? {
+          cell: line(about.cell, 200), label: line(about.label, 100) || line(about.cell, 100), ...(line(about.task, 60) ? { task: line(about.task, 60) } : {}), ...(line(about.part, 60) ? { part: line(about.part, 60) } : {}), ...(line(about.net, 100) ? { net: line(about.net, 100) } : {}),
         } : undefined;
         this.mayNow(w);
         const r = folder.make({ id: randomUUID().slice(0, 13), title: name, ...(a ? { about: a } : {}), history: [{ at: new Date().toISOString(), by: w.name, ...(w.person !== undefined ? { person: w.person } : {}), actor: c.actor, did: "started" }] });

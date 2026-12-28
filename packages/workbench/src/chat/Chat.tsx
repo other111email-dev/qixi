@@ -5,7 +5,7 @@
  * The app supplies a `ChatHost` (how a message is sent and the answer streams back) and plugs in its
  * extras: the head (model, settings), its own items and actions, more buttons by the message box.
  */
-import { type ChatAgentState, CLAUDE_CODE_MODE_DEFAULT, claudeCodeModeInfo, claudeCodeMoreThanUsual, type ClaudeCodeMode, type ChatAttachment, type ChatFocus, FILE_FOR_YOU_RE, PERMISSION_ANSWERS, type PermissionRequest } from "@zhinu/core";
+import { type ChatAgentState, CLAUDE_CODE_MODE_DEFAULT, claudeCodeModeInfo, claudeCodeMoreThanUsual, type ClaudeCodeMode, type ChatAttachment, type ChatFocus, FILE_FOR_YOU_RE, PERMISSION_ANSWERS, type PermissionRequest, TASKS_ROOM } from "@zhinu/core";
 import { ChatClaudeCodeCtx } from "./claude-code-mode.tsx";
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { type ChatHost, SHOW_PERMISSION_EVENT, type SlashCommand, type SlashContext } from "../adapters.ts";
@@ -25,9 +25,11 @@ import { lazyPanel } from "../lazy-panel.tsx";
 import { besideOk, clampWidth, closesOnShrink, growNeeded, loadWidth, saveWidth } from "./list-width.ts";
 import { chatBar, giveBack, type Grown, growWindow } from "./chat-bar.ts";
 import { chatClock, inkRow, isInkAttachment, shownInkText } from "../ink/chat-ink.ts";
+import { touchOnly, usePhoneLayout } from "../shell/narrow.ts";
 import { inkToChat } from "../media/talk-send.ts";
 
 /** A shared room (Q0122): loaded when one is first opened. */
+const TaskPane = lazyPanel(() => import("./rooms/TaskPane.tsx"), "TaskPane");
 const RoomPane = lazyPanel(() => import("./rooms/RoomPane.tsx"), "RoomPane");
 
 type Saved = Awaited<ReturnType<ChatHost["history"]>>;
@@ -434,9 +436,9 @@ export function Chat(p: ChatProps) {
   const notSent = useRef<ChatItem>(undefined);
   const here = useRef(true);
   useEffect(() => { here.current = true; return () => void (here.current = false); }, []);
-  /** False: it wasn't sent. From the box (`boxed`) it then leaves the transcript, and stays in the box (batch 47 item 7). */
   /** Messages that stand in the talk but were never sent, and aren't back in the box either. */
   const unsent = useRef(new Set<ChatItem>());
+  /** False: it wasn't sent. From the box (`boxed`) it then leaves the transcript, and stays in the box (batch 47 item 7). */
   const sendText = async (raw: string, spoken: boolean, boxed = false): Promise<boolean> => {
     if (isChatCommand(raw)) return (await runCommand(raw.trim(), spoken), true);
     if (!host) return false;
@@ -568,6 +570,9 @@ export function Chat(p: ChatProps) {
     store.set([], false);
     if (!side) closeList();
   };
+  // A phone's button beside the line (Q0126) lists the rooms and says which one is written to.
+  useEffect(() => chatBar.set({ rooms }), [rooms?.list, rooms?.room, rooms?.tasks]);
+  const phone = usePhoneLayout();
   const chatList = chats && (side || listOpen) && (
     <ChatChats
       chats={chats}
@@ -597,7 +602,8 @@ export function Chat(p: ChatProps) {
   return (
     <div className={`chat-frame${side ? " with-side" : ""}`} ref={frame}>
     {side && chatList}
-    {rooms && room !== undefined && <RoomPane key={room} rooms={rooms} room={room} narrow={frameW > 0 && frameW < 420} head={chats && !inBar ? menuButton : undefined} over={!side && chatList} />}
+    {rooms && room === TASKS_ROOM && <TaskPane rooms={rooms} head={chats && !inBar ? menuButton : undefined} over={!side && chatList} />}
+    {rooms && room !== undefined && room !== TASKS_ROOM && <RoomPane key={room} rooms={rooms} room={room} narrow={frameW > 0 && frameW < 420} head={chats && !inBar ? menuButton : undefined} over={!side && chatList} />}
     <div
       className="chat"
       hidden={room !== undefined}
@@ -662,7 +668,7 @@ export function Chat(p: ChatProps) {
           ))}
         </div>
       )}
-      <ChatInput running={running} hasPending={pending.length > 0} onSend={send} onStop={p.onStop} placeholder={p.placeholder} insert={p.insert} leading={<PlusMenu onFile={() => attachInput.current?.click()} {...(p.onCamera ? { onCamera: p.onCamera } : {})} items={p.plusItems ?? []} />}>
+      <ChatInput running={running} hasPending={pending.length > 0} onSend={send} onStop={p.onStop} placeholder={phone ? p.placeholder.replace(/\s*\(Enter.*$/, "").replace(", under this box", " in the whole chat") : p.placeholder} insert={p.insert} leading={<PlusMenu onFile={() => attachInput.current?.click()} {...(p.onCamera ? { onCamera: p.onCamera } : {})} items={p.plusItems ?? []} />}>
         {p.inputExtra}
       </ChatInput>
       <ChatLine model={p.model} effort={p.effort} agentChanges={p.agentChanges} claudeCode={claudeCode?.mode} usual={p.claudeCodeUsual ?? CLAUDE_CODE_MODE_DEFAULT} running={running} fill={p.contextFill} />
@@ -872,8 +878,12 @@ export function scannerTimed(times: readonly number[]): boolean {
  * then + at the bottom left and [↑ send | ■ stop] [mic] at the bottom right. Enter sends, Shift+Enter is a new line;
  * while an answer runs the box stays open and Ctrl+Enter queues the message.
  */
+/** What stands in the chat's box, for the box that comes after it. */
+let notSent = "";
 export function ChatInput({ running, hasPending, onSend, onStop, placeholder, insert = noInsert, leading, children }: { leading?: ReactNode; running: boolean; hasPending: boolean; onSend: (t: string, how: { queue?: boolean; scanned?: boolean }) => boolean | Promise<boolean>; onStop: () => void; placeholder: string; insert?: ChatInsert | undefined; children?: ReactNode }) {
-  const [text, setText] = useState("");
+  const [text, setText] = useState(notSent);
+  // The box can be drawn anew in another place (a phone turned, Q0126): the words go with it.
+  useEffect(() => void (notSent = text), [text]);
   useStayWhile(!!text.trim() || hasPending);
   const box = useRef<HTMLTextAreaElement>(null);
   // When each printable key of this message came (from an empty box): a scanner's burst sets a unit (D0444).
@@ -957,7 +967,7 @@ export function ChatInput({ running, hasPending, onSend, onStop, placeholder, in
               void send(e.ctrlKey || e.metaKey);
             }
           }}
-          placeholder={running ? "Answering… Ctrl+Enter to queue" : placeholder}
+          placeholder={running ? (touchOnly() ? "Answering…" : "Answering… Ctrl+Enter to queue") : placeholder}
           rows={1}
           aria-label="Message"
         />
