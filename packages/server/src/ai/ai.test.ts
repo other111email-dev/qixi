@@ -109,7 +109,7 @@ beforeEach(() => {
 describe("nobody may use an AI until the owner says so", () => {
   it("a person has none, is told so, and hears nothing of the owner's", async () => {
     await ben.call("chat.configure", { config: { provider: "claude-code", model: "claude-opus-5-6" } });
-    expect(await mei.call("ai.mine", {})).toEqual({ choice: "none", server: [], own: {}, computer: false, ready: false, anthropicAt: new URL(stub.url).host });
+    expect(await mei.call("ai.mine", {})).toEqual({ choice: "none", server: [], own: {}, computer: false, programs: true, ready: false, anthropicAt: new URL(stub.url).host });
     expect(await why(mei.call("chat.send", { text: "hello" }))).toMatch(/Your chat has no AI/);
     const s = await mei.call("chat.status", {});
     expect(s.mine).toEqual(await mei.call("ai.mine", {})); // an opening page asks once
@@ -592,7 +592,7 @@ describe("found in the review of daily use (batch 49)", () => {
     expect((await ben.call("knowledge.verifyWithModel", { targets: [fact] })).model).toBe("claude-sonnet-5-6");
     expect(stub.calls.at(-1)).toMatchObject({ path: "/v1/messages", body: { model: "claude-sonnet-5-6" } });
     expect(await used()).toBeGreaterThan(before);
-    expect(await why(ben.call("knowledge.verifyWithModel", { targets: [fact], model: "claude-opus-5-6" }))).toMatch(/pick another above the chat/);
+    expect(await why(ben.call("knowledge.verifyWithModel", { targets: [fact], model: "claude-opus-5-6" }))).toMatch(/pick another under the message box/);
     await ben.call("ai.choose", { choice: "computer" });
   });
 
@@ -837,6 +837,21 @@ describe("whose things are kept: the person's, not the name's (batch 49, securit
     const vera = await enter("Vera", "editor");
     expect(await chatsOf(vera)).toEqual([]);
     expect(await why(vera.call("chat.open", { id: "old-vera" }))).toMatch(/No chat/);
+  });
+
+  it("only a server says that its computer isn't the owner's; its owner may pick a coding agent of their own", async () => {
+    for (const host of [undefined, "qixi.example.com"]) {
+      const w = { id: "w", person: "Ben", level: "owner" as const, device: "d" };
+      const ai = new AiHost({ configDir: mkdtempSync(join(tmpdir(), "zhinu-ai-host-")), window: () => w, people: () => [{ name: "Ben", level: "owner" }], computer: () => ({}) as never, changed: () => undefined, host });
+      expect(ai.mine(w)).toMatchObject({ choice: "computer", computer: true });
+      expect(ai.mine(w).hosted).toBe(host ? true : undefined);
+      expect(ai.mine(w).programs).toBe(true); // a server or not: what everybody else may
+      for (const device of [undefined, "app-1"]) expect(ai.mine({ ...w, device }).programs).toBeUndefined(); // this computer's programs need no key
+    }
+    expect((await ben.call("ai.mine", {})).programs).toBe(true);
+    await ben.call("ai.choose", { choice: "program" });
+    expect(await ben.call("ai.mine", {})).toMatchObject({ choice: "program", ready: false });
+    await ben.call("ai.choose", { choice: "computer" });
   });
 
   it("an ai.json that doesn't say whose is nobody's", () => {

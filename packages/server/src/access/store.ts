@@ -685,10 +685,19 @@ export class AccessStore {
     return d && level ? { device: d.id, person: d.person, level } : undefined;
   }
 
-  /** A device connected (for the list); written at most once a day per device. */
+  /** When each program last called, to the moment: the file has it from time to time. */
+  private readonly heard = new Map<string, number>();
+  /**
+   * A device connected (for the list); written at most once a day per device. A program's calls are what its person looks
+   * for (Q0081): the first is written, then at most one in ten minutes.
+   */
   seen(id: string): void {
-    const d = this.read().devices.find((x) => x.id === id);
-    if (!d || sameDay(this.now(), Date.parse(d.lastSeen))) return;
+    const d = this.read().devices.find((x) => x.id === id), now = this.now();
+    if (!d) return;
+    if (d.program) {
+      this.heard.set(id, now);
+      if (d.lastSeen !== d.at && now - Date.parse(d.lastSeen) < 10 * 60_000) return;
+    } else if (sameDay(now, Date.parse(d.lastSeen))) return;
     this.write((f) => {
       const x = f.devices.find((y) => y.id === id);
       if (x) x.lastSeen = new Date(this.now()).toISOString();
@@ -700,7 +709,7 @@ export class AccessStore {
     return {
       people: f.people.map((p) => ({ name: p.name, level: p.level })),
       invites: f.invites.filter(this.alive).map(({ id, person, by, at, expires }) => ({ id, person, by, at, expires })),
-      devices: f.devices.filter(this.alive).map(({ id, person, label, at, expires, lastSeen, program }) => ({ id, person, label, at, expires, lastSeen, ...(program ? { program } : {}) })),
+      devices: f.devices.filter(this.alive).map(({ id, person, label, at, expires, lastSeen, program }) => ({ id, person, label, at, expires, lastSeen: this.heard.has(id) ? new Date(this.heard.get(id)!).toISOString() : lastSeen, ...(program ? { program } : {}) })),
     };
   }
 

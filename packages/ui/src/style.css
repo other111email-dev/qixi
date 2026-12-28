@@ -403,8 +403,12 @@ button.icon-round.primary { font-size: 15px; font-weight: 700; }
 .chat-divider::before, .chat-divider::after { content: ""; flex: 1; border-top: 1px solid var(--border); }
 .chat-divider > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 80%; }
 .chat-settings { display: flex; flex-direction: column; gap: 8px; padding: 10px; border-bottom: 1px solid var(--border); background: var(--bar); }
+/* Over the messages it scrolls when there is no room for all of it, never under the message box; the list of AIs stays whole over the model's form. */
+.chat-middle > .chat-settings { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
+.chat-middle > .chat-settings:has(+ .chat-settings) { flex-shrink: 0; }
+.chat-settings fieldset { min-width: 0; }
 .chat-settings label { display: flex; flex-direction: column; gap: 3px; color: var(--muted); font-size: 12px; }
-.chat-settings input, .chat-settings select { font: inherit; font-size: 13px; padding: 4px 6px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); color: var(--fg); }
+.chat-settings input, .chat-settings select, .chat-settings textarea { font: inherit; font-size: 13px; padding: 4px 6px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); color: var(--fg); }
 .chat-settings p { margin: 0; font-size: 12px; }
 .chat-settings-actions { display: flex; gap: 6px; }
 .chat-settings-actions button { font: inherit; padding: 4px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); color: var(--fg); cursor: pointer; }
@@ -924,6 +928,9 @@ body:has(> .popout-note) > .dv-popout-window { position: relative !important; fl
 .chat-settings .chat-consent p { margin: 0; }
 .chat-settings .chat-consent form { display: flex; flex-direction: column; gap: 6px; }
 .chat-settings .chat-consent input { min-width: 0; }
+.agent-step { display: flex; flex-direction: column; gap: 6px; }
+.agent-copy { display: flex; gap: 4px; align-items: center; }
+.agent-copy input, .agent-copy textarea { flex: 1; min-width: 0; resize: none; font-family: ui-monospace, monospace; font-size: 12px; }
 /* The Server page: tables, what needs a look, and what opens under a row. */
 .server-page { display: flex; flex-direction: column; gap: 6px; }
 .server-page h4 { margin: 12px 0 2px; }
@@ -1891,6 +1898,7 @@ button.danger:disabled { opacity: 0.45; cursor: default; }
 .example-news > span { white-space: normal; }
 .example-news > button { flex: none; }
 .example-news-at { position: absolute; left: 0; top: 0; width: 1px; height: 1px; pointer-events: none; } /* where its window is, on screen or not */
+.agent-made { position: fixed; z-index: 1500; bottom: 20px; } /* over every window, under a toast */
 
 /*
  * The Knowledge window (Qixi Q0043, batch 38 b6; mockup apps/zhinu/docs/mockups/knowledge-wiki-batch-38.html, revision 5):

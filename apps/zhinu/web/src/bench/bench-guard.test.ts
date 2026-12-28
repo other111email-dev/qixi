@@ -1,6 +1,6 @@
 /** The list of what may reach a shared scope, and USB-TMC over WebUSB (Qixi Q0116), with the stand-in. That the list has all the driver sends: packages/server/src/lab-shared.test.ts. */
 import { describe, expect, it } from "vitest";
-import { mayChangeHere, mayPass, settingInWords } from "./bench-guard.ts";
+import { changerInWords, mayChangeHere, mayPass, settingInWords } from "./bench-guard.ts";
 import { usbStandIn } from "./usb-stand-in.ts";
 import { ASK_BYTES, BenchProblem, linuxLine, systemOf, type UsbDevice, UsbTmc } from "./usb-tmc.ts";
 
@@ -105,4 +105,11 @@ describe("USB-TMC over WebUSB", () => {
     expect(systemOf("Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/156")).toBe("windows");
     expect(systemOf("Mozilla/5.0 (X11; Linux x86_64) Chrome/156")).toBe("linux");
   });
+});
+
+it("whose change it was: nothing for the sharer's own hand; an AI, and a program of somebody's own, say so", () => {
+  const me = { id: "me", name: "Lin" }, ed = { id: "ed", name: "Ed" };
+  const said = (who: object | undefined) => changerInWords(who as never, "me");
+  expect([undefined, me, { ...me, agent: true }, { ...me, agent: true, program: true }].map(said)).toEqual([undefined, undefined, "You, through the AI", "You, through your own program"]);
+  expect([ed, { ...ed, agent: true }, { ...ed, agent: true, program: true }].map(said)).toEqual(["Ed", "Ed, through the AI", "Ed, through their own program"]);
 });

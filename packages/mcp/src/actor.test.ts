@@ -1,4 +1,5 @@
 /** The bridge's agent identity (D0016; batch 17 item 17): never "unknown". */
+import { modelDisplayName, saidModelId } from "@zhinu/core";
 import { expect, it } from "vitest";
 import { bridgeActor, ModelState, modelNotReportedNote, personAtThisComputer, UNNAMED_PERSON } from "./actor.ts";
 
@@ -54,6 +55,33 @@ it("says where the model id came from, and keeps the order given > client log > 
   expect(g.saidByAgent("x-model")).toBe(false);
   expect(g.current()).toEqual({ model: "test-model", from: "given" });
   expect(new ModelState("  ").current()).toBeUndefined();
+});
+
+// Batch 55 item 8: a program that is shown only a name for its model ("Gemini Helium (High)", Antigravity).
+it("keeps a display name as said, marked as a name wherever the model is written, and never over an id", () => {
+  for (const [said, name] of [["Gemini Helium (High)", "Gemini Helium (High)"], ["  Claude  Opus 5.6 ", "Claude Opus 5.6"], ["Modèle Été", "Modèle Été"], ["Gemini", "Gemini"]] as const) {
+    expect(saidModelId(said)).toBeUndefined();
+    expect(modelDisplayName(said)).toBe(name);
+  }
+  for (const id of ["claude-opus-5-5", "qwen3-coder:30b", "gpt-5.1"]) expect(saidModelId(id)).toBe(id);
+  for (const bad of ["", "x".repeat(61), "a, b", "x\ny", "<b>x</b>", "me@example.com", "see https://x.example", "arn:aws:bedrock:us-east-1:123456789012:x", "unknown", "x model not reported", "Opus as it calls itself", "Gem\u202eini", 7, undefined]) {
+    expect(saidModelId(bad), String(bad)).toBeUndefined();
+    expect(modelDisplayName(bad), String(bad)).toBeUndefined();
+  }
+  const a = bridgeActor({ model: "Gemini Helium (High)", modelFrom: "agent-name", client: { name: "antigravity-client", version: "v1.0.0" }, session: "s" });
+  expect(a).toMatchObject({ model: "Gemini Helium (High), as it calls itself", provider: "antigravity-client v1.0.0 (model's name said by the agent, no id)" });
+  expect(saidModelId((a as { model: string }).model)).toBeUndefined();
+  const s = new ModelState(undefined);
+  expect(s.saidByAgent("Gemini Helium (High)", "agent-name")).toBe(true);
+  expect(s.saidByAgent("gemini-9-helium")).toBe(true); // an id said later is better
+  expect(s.saidByAgent("Gemini Helium (High)", "agent-name")).toBe(false);
+  expect(s.current()).toEqual({ model: "gemini-9-helium", from: "agent" });
+});
+
+it("over HTTP the note says only what can be done there", () => {
+  const n = modelNotReportedNote(undefined, () => ({ name: "antigravity-client", version: "v1.0.0" }), true).take()!;
+  expect(n).toContain("say_model");
+  expect(n).not.toMatch(/ZHINU_AGENT_MODEL|--model|\.mcp\.json/);
 });
 
 // Batch 40 q3: a computer with no git user name (most testers) — the agent acts for the person the pages name, "Guest".

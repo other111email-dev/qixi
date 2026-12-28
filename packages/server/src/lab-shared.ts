@@ -22,8 +22,11 @@ import { writerOf } from "./units.ts";
 type Caller = { id: string; actor: Actor };
 export type SharedLabHandlers = { [M in keyof LabSharedMethods]: (p: LabSharedMethods[M]["params"], c: Caller) => Promise<LabSharedMethods[M]["result"]> | LabSharedMethods[M]["result"] };
 
-/** The person behind a connection now, whether it is a window or their agent. `id`: none for a program that says nobody. */
-export interface Who { id?: string; name: string; level: AccessLevel; alone?: true }
+/**
+ * The person behind a connection now, whether it is a window or their agent. `id`: none for a program that says nobody (the server's own
+ * bridge). `program`: their own, with a key they made (Q0081): it is that person here, at their level and at most an editor's.
+ */
+export interface Who { id?: string; name: string; level: AccessLevel; alone?: true; program?: true }
 
 export interface SharedLabHost {
   workspace(): string | undefined;
@@ -441,7 +444,7 @@ class Share {
     return this.named(other, asker);
   }
   private named(other: LabAsker | undefined, asker: string): LabChanged {
-    return other ? { by: `${other.name}${other.agent ? ", through the AI" : ""}`, ...(other.id === asker && !other.agent ? { you: true as const } : {}) } : {};
+    return other ? { by: `${other.name}${other.program ? `, through ${other.id === asker ? "your" : "their"} own program` : other.agent ? ", through the AI" : ""}`, ...(other.id === asker && !other.agent ? { you: true as const } : {}) } : {};
   }
 
   async beginFit(token: string, connection: string, still: () => boolean): Promise<{ settings: LabScopeSettings }> {
@@ -757,7 +760,7 @@ export class SharedLab {
       "lab.shared.setup": async ({ id, settings, fit }, c) => {
         const s = this.get(id, c), me = this.host.who(c.id)!, still = () => s.mayChange(this.host.who(c.id));
         if (!still()) throw new Error(`${s.by} hasn't let you change this scope's settings.`);
-        const who: LabAsker = { id: me.id!, name: me.name, ...(c.actor.kind === "agent" ? { agent: true as const } : {}) };
+        const who: LabAsker = { id: me.id!, name: me.name, ...(c.actor.kind === "agent" ? { agent: true as const } : {}), ...(me.program ? { program: true as const } : {}) };
         return s.while(c.id, s.setup(cleanSettings(settings, s.driver.scope!.channels), who, still, fit));
       },
       "lab.shared.capture": async ({ id }, c) => {

@@ -136,6 +136,15 @@ export interface JoinOptions {
   scoped?: boolean;
 }
 
+/**
+ * For an agent that opened or made a cell (batch 55 item 7): whether its person sees it. `window`: one of their windows is
+ * on it now; else it is open for the agent alone, and `windows` says how many windows of theirs there are.
+ */
+export interface ShownTo {
+  window: boolean;
+  windows: number;
+}
+
 /** What kind of client a connection is (D0078). */
 export interface ClientInfo {
   kind?: DeviceKind;
@@ -284,6 +293,8 @@ export interface VoiceStatus {
 
 export interface ChatStatus {
   config: ChatConfig;
+  /** Qixi runs on a server (Q0059): its Claude Code is the server's, not the one of the computer its owner sits at. */
+  onServer?: true;
   /** Credentials in the environment ("env"); otherwise only an `ant auth login` profile can work. */
   anthropic: { credentials: "env" | "profile-or-none" };
   /**
@@ -717,7 +728,7 @@ export interface Methods extends SimMethods, CodeMethods, ArduinoMethods, TextEd
   /** `open: false` (batch 30 e6, D0500): made and saved, not opened on this connection (Add a cell… in the Workspace only adds). Additive. */
   /** `library` (Zhinü D0514): made inside that knowledge base library (`libraries/<library>/<folder>`) instead of a project, e.g. a part's bench beside it (Qixi Q0023). Additive. */
   /** Refused when a cell of the same project has the name (Qixi Q0101): the error's `there` says which and whose. One elsewhere: made, and `also` names it. */
-  "cell.create": { params: { name: string; project?: string; library?: string; open?: boolean }; result: { designId: string; also?: CellThere } };
+  "cell.create": { params: { name: string; project?: string; library?: string; open?: boolean }; result: { designId: string; also?: CellThere; shown?: ShownTo } };
   /** The cells a name means for something new in this project or library (Qixi Q0101), so a form can ask before it goes on: `there` has the name in the same place, `also` elsewhere. Additive. */
   "cell.named": { params: { name: string; project?: string; library?: string; /** What is to be made, when it is only a part or only an assembly. */ as?: "part" | "assembly" }; result: { there?: CellThere; also?: CellThere } };
   /** The examples that come with Qixi (Q0062); `cell`: already in the knowledge base, as this cell. Additive. */
@@ -868,7 +879,7 @@ export interface Methods extends SimMethods, CodeMethods, ArduinoMethods, TextEd
   "files.openInKicad": { params: { path: string }; result: { opened: string; with: "kicad" | "folder" } };
   /** Open a design for everyone in the session. */
   /** Open a design on this connection (D0189); on one that follows a window, in that window (it and its followers switch). */
-  "cell.open": { params: { id: string }; result: { designId: string; /** `id` was an old link, found by its folder's name only. */ guess?: true; /** As the event `saveProblem`: what to know about saving it. */ saveProblem?: string } };
+  "cell.open": { params: { id: string }; result: { designId: string; /** `id` was an old link, found by its folder's name only. */ guess?: true; /** As the event `saveProblem`: what to know about saving it. */ saveProblem?: string; shown?: ShownTo } };
   /** zhinu/v3: `project` is lean (no `SheetDoc.kicad`, D0204); `lean` says so. */
   /**
    * `shareLibSymbols`: the sheets' library symbols come once, in `libSymbols` (batch-6 B), and the project's sheets
@@ -1319,6 +1330,8 @@ export interface KbCellInfo {
 export interface Events extends DatasheetEvents, Models3dEvents, LayoutEditEvents, TrashEvents, LayoutMeasureEvents, ParasiticsEvents, PeopleEvents, CodeEvents {
   /** A design was opened (clients reload state). */
   opened: { designId: string; /** Read again because another program changed its files (Qixi Q0102): what to tell the person. */ note?: string };
+  /** The person's agent made a cell that none of their windows shows (batch 55 item 7; additive in zhinu/v6): said there, with a way to it. To that person's windows. */
+  agentMade: { cell: string; title: string; by: Actor };
   /** An open cell's id changed (Qixi Q0084; additive in zhinu/v6): a KiCad file kept as a cell for the first time, or its README's id changed. The same cell stays open. `note`: another cell has the KiCad file's name, so there are two now (Q0101). */
   cellId: { from: string; to: string; note?: string };
   /** An open cell's changes can't be saved in its folder (Qixi Q0084; additive in zhinu/v6): `text` says why and where they are kept; none: they are saved again. */

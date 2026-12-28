@@ -38,8 +38,8 @@ export interface BridgeOptions {
   actor: () => Actor;
   /** Which design (D0189): follow a window, or one of its own; by default its person's window used last. */
   join?: JoinOptions;
-  /** A note for the first tool call's answer, given once (batch 37 s2: no model id was given); undefined for none. */
-  firstCallNote?: () => string | undefined;
+  /** What goes with the first tool call's answer, given once: the lines that matter (instructions.ts), and the note when no model id was given (batch 37 s2). */
+  firstCallNote?: () => readonly string[];
   /**
    * Called with each tools/call's `_meta` before it runs (batch 38 b5): the model id may become known from it (Claude
    * Code's `claudecode/toolUseId`, client-model.ts). When `actor()` then differs from the one the session connection
@@ -57,11 +57,8 @@ export interface Bridge {
 }
 
 export function registerTools(server: McpServer, opts: BridgeOptions): Bridge {
-  /** The first answer's note (BridgeOptions.firstCallNote), as its own text block after the tool's words. */
-  const note = () => {
-    const n = opts.firstCallNote?.();
-    return n ? [{ type: "text" as const, text: n }] : [];
-  };
+  /** The first answer's notes (BridgeOptions.firstCallNote), each its own text block after the tool's words. */
+  const note = () => (opts.firstCallNote?.() ?? []).map((text) => ({ type: "text" as const, text }));
   /** The actor the current session connection said hello with (JSON), to see when it changed. */
   let connectedAs = "";
   const prepare = async (extra: { _meta?: Record<string, unknown> } | undefined) => {

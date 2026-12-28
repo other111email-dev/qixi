@@ -52,6 +52,8 @@ export interface LabAsker {
   name: string;
   /** Through their AI. */
   agent?: true;
+  /** That AI is a program of their own on another computer, with their key (Q0081), not the chat here. */
+  program?: true;
 }
 
 /** Settings that aren't what they were: who changed them, if it went through Qixi; `you`: the reader, elsewhere; neither: on the scope itself. */

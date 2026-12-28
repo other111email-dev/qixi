@@ -100,7 +100,8 @@ describe("a server on the internet", () => {
   process.env.ZHINU_KB = kb;
   mkdirSync(join(dist, "assets"));
   writeFileSync(join(dist, "index.html"), "<title>the app</title>");
-  const store = new AccessStore(cfg);
+  // The clock stands still: else the allowance fills up again meanwhile, and now and then one more gets through after a flood, as it should.
+  const at = Date.now(), store = new AccessStore(cfg, () => at);
   let http: Server, port = 0;
   beforeAll(async () => {
     const { Gate } = await import("./gate.ts");

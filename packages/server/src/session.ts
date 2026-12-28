@@ -113,7 +113,7 @@ import {
   designKey,
   refOfSymbol,
   SIM_KEEP_RAW_DEFAULT,
-  checkFootprints, compareFootprintPads, footprintPadNumbers, partNumbersOf, partSymbol, type PythonPrefs } from "@zhinu/core";
+  checkFootprints, compareFootprintPads, footprintPadNumbers, partNumbersOf, partSymbol, type Prefs, type PythonPrefs, type ShownTo } from "@zhinu/core";
 import { compareConnectivity, toSimpleNets, exportNetlist, importAltium, importKicadSchematic, importOrcad, importPadsLogic, isStepFile, NETLIST_KINDS, netlistCommands, parseNetlist, parseSymbolLibrary } from "@zhinu/kicad-io";
 import { isAbsolute, join } from "node:path";
 import { AiHost } from "./ai/host.ts";
@@ -937,7 +937,7 @@ export class Session {
         if (!this.gate?.signIn) return { id: "here", name: personBehind(c.actor) ?? "you", level: now.level, alone: true };
         if (now.person === undefined) return { name: personBehind(c.actor) ?? "a program", level: now.level };
         // The app's own window is on no list (store.ts): its device says who it is.
-        return { id: this.gate.store.personId(now.person) ?? `device:${c.access!.device}`, name: now.person, level: now.level };
+        return { id: this.gate.store.personId(now.person) ?? `device:${c.access!.device}`, name: now.person, level: now.level, ...(c.access!.via === "key" ? { program: true as const } : {}) };
       },
       people: () => {
         try {
@@ -1405,6 +1405,7 @@ export class Session {
     this.chat.routeOf = (win) => this.ai.route(win);
     this.chat.whyNone = (win) => this.ai.whyNone(win);
     this.chat.programsFor = (win) => this.isOwner(win);
+    this.chat.onServer = !!this.gate?.server;
     this.rpcUrl = opts.rpcUrl ?? (() => undefined);
     this.map = new SessionMapHost(() => this.mapFacts(), (id, event, data) => {
       const c = this.clients.get(id);
@@ -3067,7 +3068,7 @@ export class Session {
   }
 
   /** A new design in the workspace (D0039), optionally built by `build` before anyone sees it. */
-  private async createDesign(name: string, client: Client & { actor: Actor }, build?: (e: Engine) => void, from?: { project: Project; ref: string }, inProject?: string, open = true, inLibrary?: { library: string; folder?: string }, importedHash?: string): Promise<{ designId: string }> {
+  private async createDesign(name: string, client: Client & { actor: Actor }, build?: (e: Engine) => void, from?: { project: Project; ref: string }, inProject?: string, open = true, inLibrary?: { library: string; folder?: string }, importedHash?: string): Promise<{ designId: string; shown?: ShownTo }> {
     if (!this.workspace) throw new Error("This server doesn't keep a knowledge base, so it can't create cells");
     const clean = name.trim();
     if (!clean) throw new Error("Give the cell a name");
@@ -3109,7 +3110,39 @@ export class Session {
     // By where it is, not by its folder's name: another project may have one of that name (Qixi Q0084).
     const id = (cellDir && isKb(this.workspace) ? cellIdAt(this.workspace, cellDir) : undefined) ?? this.idNow(`my/${folder}`);
     if (!open) return { designId: id };
-    return this.handlers["cell.open"]({ id }, client);
+    const opened = await this.handlers["cell.open"]({ id }, client);
+    this.madeByAgent(client, id, clean, opened.shown);
+    return opened;
+  }
+
+  /**
+   * An agent made a cell for its person (batch 55 item 7): it goes in their Workspace list, as one they add themselves
+   * does, and when none of their windows shows it, those are told. No window moves.
+   */
+  private madeByAgent(client: Client & { actor: Actor }, cell: string, title: string, shown: ShownTo | undefined): void {
+    const person = client.actor.kind === "agent" ? client.actor.onBehalfOf : undefined;
+    if (!person) return;
+    const mine = this.prefs.cells(person).workspace?.cells ?? [];
+    if (!mine.includes(cell)) this.setPrefs(person, { workspace: { cells: [...mine, cell] } });
+    if (shown?.window === false) for (const c of this.windowsOf(person)) this.send(c, { event: "agentMade", data: { cell, title, by: client.actor } });
+  }
+
+  /** The person's own pages, without the connections of single windows inside them (D0456). */
+  private windowsOf = (person: string): Client[] => [...this.clients.values()].filter((c) => !c.scoped && this.windowOf(c, person));
+
+  /** Whether the person an agent works for sees this cell now. */
+  private shownTo(client: Client & { actor: Actor }, id: string): { shown?: ShownTo } {
+    const person = client.actor.kind === "agent" ? client.actor.onBehalfOf : undefined;
+    if (!person) return {};
+    // An agent on one's own computer may follow a window under another name (`leaderOf`).
+    const leads = this.leaderOf(client);
+    return { shown: { window: leads?.designId === id || [...this.clients.values()].some((c) => c.designId === id && this.windowOf(c, person)), windows: this.windowsOf(person).length } };
+  }
+
+  private setPrefs(who: string, prefs: Prefs): Prefs {
+    const next = this.prefs.set(who, prefs);
+    for (const c of this.clients.values()) if (c.actor?.kind === "human" && c.actor.id === who) this.send(c, { event: "prefs", data: next });
+    return next;
   }
 
   /** The design's workspace folder, made on first need (KiCad copies get a source.json; D0040). */
@@ -4433,7 +4466,7 @@ export class Session {
       if (link) id = cellIdOfEntry(link, index);
       const opened = () => {
         const saveProblem = this.saveNote(this.opened.get(id));
-        return { designId: id, ...(link?.guess ? { guess: true as const } : {}), ...(saveProblem ? { saveProblem } : {}) };
+        return { designId: id, ...(link?.guess ? { guess: true as const } : {}), ...(saveProblem ? { saveProblem } : {}), ...this.shownTo(client, id) };
       };
       // On a connection that follows a window, the window opens it (and everyone following it, D0189).
       const target = this.openerOf(client);
@@ -4826,10 +4859,7 @@ export class Session {
       // Which Python runs computed traces and how agents' scripts are contained is the person's to choose (D0503 review fix 3).
       if (prefs?.python !== undefined && client.actor.kind !== "human") throw new Error("Only the person changes Settings → Python (which Python runs computed traces and how agents' scripts are contained)");
       if (prefs?.agentLibraries !== undefined && client.actor.kind !== "human") throw new Error("Only the person changes whether agents ask before they add an Arduino library (Settings → Agents)");
-      const who = personOf(client.actor);
-      const next = this.prefs.set(who, prefs);
-      for (const c of this.clients.values()) if (c.actor?.kind === "human" && c.actor.id === who) this.send(c, { event: "prefs", data: next });
-      return next;
+      return this.setPrefs(personOf(client.actor), prefs);
     },
     "voice.status": (_p, client) => {
       this.voice.warm(); // someone may talk soon: load the model now

@@ -76,7 +76,7 @@ test("Niulang: the chat gets the strokes as they were drawn, not in px of the vi
     const pts = file.strokes[0]!.points;
     for (const [a, b] of [[sent.strokes[0]![0]!, pts[0]!], [sent.strokes[0]!.at(-1)!, pts.at(-1)!]] as const) expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeLessThan(0.2);
   } finally {
-    // Leave no model for the other specs: cards.spec.ts wants "no model chosen" (as in ink-to-chat.spec.ts).
+    // Leave no model for the other specs: cards.spec.ts wants "Choose an AI" (as in ink-to-chat.spec.ts).
     await c.call("chat.reset", {}).catch(() => undefined);
     await c.call("chat.configure", { config: { provider: "openai-compatible", model: "", baseUrl: "http://localhost:11434/v1" } }).catch(() => undefined);
     server.close();

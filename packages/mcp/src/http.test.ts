@@ -61,6 +61,8 @@ describe("a key for a program", () => {
     const { key, program } = await mei.call("ai.program.add", { name: "Claude Code" });
     expect(program.name).toBe("Claude Code");
     expect(JSON.stringify(await mei.call("ai.programs", {}))).not.toContain(key);
+    const mine = async () => (await mei.call("ai.programs", {})).programs.find((p) => p.id === program.id)!;
+    expect((await mine()).lastSeen).toBeUndefined(); // making the key is no call
     expect((await post("/mcp", {})).status).toBe(401);
     expect((await post("/mcp", { authorization: "Bearer nothing-like-a-key" })).status).toBe(401);
     expect((await post("/mcp", { authorization: `Bearer ${key}`, origin: "https://elsewhere.example" })).status).toBe(401);
@@ -68,6 +70,11 @@ describe("a key for a program", () => {
     // As a browser's cookie it is nothing.
     expect((await fetch(`${base}/`, { headers: { cookie: `qixi_device_${new URL(base).port}=${key}` } })).status).toBe(401);
     expect((await post("/mcp", { authorization: `Bearer ${key}` })).status).toBe(200);
+    const first = (await mine()).lastSeen!;
+    expect(Date.now() - Date.parse(first)).toBeLessThan(10_000);
+    await new Promise((r) => setTimeout(r, 5));
+    await post("/mcp", { authorization: `Bearer ${key}` });
+    expect((await mine()).lastSeen! > first).toBe(true); // each call, not once a day
   });
 
   it("works at its person's level: Mei's edits, Ann's only looks", async () => {
@@ -88,6 +95,9 @@ describe("a key for a program", () => {
     expect((await said(c, "server_status")).error).toBe(true);
     const join = (actor: Actor) => connectSession(`${base.replace("http", "ws")}/rpc`, actor, withHeaders({ authorization: `Bearer ${key}` }), 5000);
     expect(await why(join({ kind: "human", id: "Ben" } as Actor))).toMatch(/not as a person/);
+    // The lab's tools are there, for scopes on people's own desks (Q0116); the server's own bench isn't its.
+    expect((await c.listTools()).tools.map((t) => t.name)).toContain("lab_instruments");
+    expect(await said(c, "lab_instruments")).toMatchObject({ error: false, text: expect.stringContaining("This Qixi's own instruments are its owner's") });
     const raw = await join({ kind: "agent", id: "claude-x", model: "m", provider: "p" } as Actor);
     open.push(raw);
     for (const [m, p] of [["access.list", {}], ["ai.state", {}], ["server.state", {}], ["ai.program.add", { name: "more" }], ["ai.own.set", { kind: "anthropic", key: "x" }], ["chat.agent", { mode: "auto" }], ["chat.permission", { id: "x", answer: "allow" }], ["chat.send", { text: "hi" }]] as const) expect(await why(raw.call(m, p as never)), m).not.toBe("");
@@ -115,5 +125,65 @@ describe("a key for a program", () => {
     expect(got).toEqual([...Array<number>(10).fill(200), 429, 429]);
     // Somebody else's key isn't held up by it.
     expect((await post("/mcp", { authorization: `Bearer ${(await ann.call("ai.program.add", { name: "Quiet" })).key}` })).status).toBe(200);
+  });
+});
+
+// Batch 55 items 7 to 9: the first evening of somebody's own agent (Antigravity). Its client gave the model the tools' names only.
+describe("an agent whose person has a window with nothing open", () => {
+  it("says once what matters, keeps its model's name, and what it made is told and listed, not opened", async () => {
+    const leo = await person("Leo", "editor"), eve = await person("Eve", "editor");
+    const made: unknown[] = [], others: unknown[] = [], opened: unknown[] = [];
+    leo.on("agentMade", (m) => made.push(m));
+    leo.on("opened", (m) => opened.push(m));
+    eve.on("agentMade", (m) => others.push(m));
+    const c = await claude((await leo.call("ai.program.add", { name: "Antigravity" })).key);
+
+    const first = await said(c, "list_cells");
+    for (const w of ["schematic_drawing_guide", "check_readability", "check_cell", "say_model", "window"]) expect(first.text).toContain(w);
+    expect(first.text).not.toMatch(/ZHINU_AGENT_MODEL|--model/);
+    expect((await said(c, "list_cells")).text).not.toMatch(/said once|say_model/);
+
+    expect(await said(c, "say_model", { model: "Leo" })).toMatchObject({ error: true });
+    expect((await said(c, "say_model", { model: "Gemini Helium (High)" })).text).toContain("a name and not a model id");
+
+    const r = await said(c, "create_cell", { name: "Leo test", project: "Leo first" });
+    expect(r.error, r.text).toBe(false);
+    expect(r.text).toMatch(/^Created "Leo test"/);
+    expect(r.text).toMatch(/the person doesn't see it yet.*Show it/s);
+    const cell = /\(([\w-]+)\)/.exec(r.text)![1]!;
+    await expect.poll(() => made).toMatchObject([{ cell, title: "Leo test", by: { model: "Gemini Helium (High), as it calls itself" } }]);
+    expect((await leo.call("prefs.get", {})).workspace?.cells).toEqual([cell]);
+    expect([others, opened]).toEqual([[], []]);
+    expect((await eve.call("prefs.get", {})).workspace?.cells ?? []).toEqual([]);
+
+    // The person opens it: from then on they see it, and the agent is told so.
+    await leo.call("cell.open", { id: cell });
+    expect((await said(c, "open_cell", { id: cell })).text).not.toMatch(/doesn't see/);
+    const { project } = (await leo.call("state.get", {}))!;
+    expect(project.name).toBe("Leo test");
+    expect(JSON.stringify(await leo.call("query.history", {}))).toContain("Gemini Helium (High), as it calls itself");
+  });
+
+  it("with a cell open in their window it opens there as before, and nothing more is said", async () => {
+    const kim = await person("Kim", "editor");
+    const made: unknown[] = [];
+    kim.on("agentMade", (m) => made.push(m));
+    await kim.call("cell.create", { name: "Kim one" });
+    const c = await claude((await kim.call("ai.program.add", { name: "Claude Code" })).key);
+    const r = await said(c, "create_cell", { name: "Kim two" });
+    expect(r.text).toMatch(/^Created and opened "Kim two"/);
+    expect(r.text).not.toMatch(/doesn't see/);
+    expect((await kim.call("state.get", {}))!.project.name).toBe("Kim two");
+    expect((await kim.call("prefs.get", {})).workspace?.cells).toHaveLength(1);
+    expect(made).toEqual([]);
+  });
+
+  it("with no window at all it says how they find it", async () => {
+    const zoe = await person("Zoe", "editor");
+    const { key } = await zoe.call("ai.program.add", { name: "Claude Code" });
+    zoe.close();
+    await zoe.closed;
+    const r = await said(await claude(key), "create_cell", { name: "Zoe test" });
+    expect(r.text).toMatch(/no Qixi window open.*Workspace/s);
   });
 });

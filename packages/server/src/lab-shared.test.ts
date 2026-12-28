@@ -220,6 +220,49 @@ describe("a stranger let in as an editor, with a scope of their own", () => {
     store.setLevel("Kim", "viewer");
     expect(await why(v.call("lab.shared.frame", { id: s.id, after: 99 }))).toMatch(/may only look here now/);
   }, 30_000);
+
+  it("their own program (Q0081) has their rights and no more, an owner's too; it is told apart; ended, it has nothing", async () => {
+    const program = async (name: string) => {
+      const { key, id } = store.addProgram(name, "Claude Code");
+      const c = await connectSession(`ws://127.0.0.1:${port}/rpc`, { kind: "agent", id: `cc-${name}`, model: "m", provider: "p" }, socket({ authorization: `Bearer ${key}` }));
+      open.push(c);
+      return { c, id, run: async (tool: string, args: object) => String(await TOOLS.find((t) => t.name === tool)!.run(args as never, { call: (m: string, q: unknown) => c.call(m as never, q as never) } as never)) };
+    };
+    const olga = await (await person("Olga", "owner")).on(), pat = await (await person("Pat", "editor")).on();
+    await person("Uli", "viewer");
+    const b = await bench(olga), who: unknown[] = [];
+    olga.on("labAsk", (q) => q.kind === "write" && who.push(q.who));
+    const s = await olga.call("lab.shared.start", {});
+    b.you = s.you;
+    const hers = await program("Olga"), his = await program("Pat"), ulis = await program("Uli");
+
+    // Only Olga sees it: her program does, nobody else's.
+    expect(await hers.run("lab_instruments", {})).toContain(`${s.id}: DSO2C10, the person's own`);
+    expect(await hers.run("lab_capture", { id: s.id, channels: [{ channel: 1 }] })).toMatch(/CH1: low .*high .*Hz/);
+    expect(await hers.run("lab_scope_setup", { id: s.id, settings: { timebase: 0.001 } })).toContain('"timebase":0.001');
+    expect(who).toEqual([{ id: s.you, name: "Olga", agent: true, program: true }]);
+    for (const p of [his, ulis]) expect([await p.c.call("lab.shared.list", {}), await why(p.c.call("lab.shared.settings", { id: s.id }))]).toEqual([[], "That scope isn't shared with you."]);
+    // What only a person decides, and the server's own bench, though Olga owns it.
+    for (const [m, p] of [["lab.shared.start", {}], ["lab.shared.access", { id: s.id, access: { see: "everyone", people: [], change: [] } }], ["lab.shared.stop", { id: s.id }], ["lab.instruments", {}], ["lab.terminal.send", { id: "x" }]] as const) expect(await why(hers.c.call(m as never, p as never)), m).toMatch(/Only (a person|the browser tab)|owner/i);
+
+    // Everyone may look: so may their programs. Who may change is by person.
+    const patId = store.personId("Pat")!;
+    await olga.call("lab.shared.access", { id: s.id, access: { see: "everyone", people: [], change: [] } });
+    expect((await ulis.c.call("lab.shared.list", {}))[0]).toMatchObject({ mayChange: false });
+    expect(await why(his.c.call("lab.shared.setup", { id: s.id, settings: { timebase: 0.002 } }))).toMatch(/hasn't let you/);
+    await olga.call("lab.shared.access", { id: s.id, access: { see: "everyone", people: [], change: [patId] } });
+    b.change = [patId];
+    who.length = 0;
+    await his.c.call("lab.shared.setup", { id: s.id, settings: { timebase: 0.002 } });
+    await pat.call("lab.shared.setup", { id: s.id, settings: { timebase: 0.001 } });
+    expect(who).toEqual([{ id: patId, name: "Pat", agent: true, program: true }, { id: patId, name: "Pat" }]);
+    expect(await why(ulis.c.call("lab.shared.setup", { id: s.id, settings: { timebase: 0.002 } }))).toMatch(/./);
+
+    store.removeDevice(hers.id);
+    expect(await why(hers.c.call("lab.shared.frame", { id: s.id }))).not.toBe("");
+    expect((await olga.call("lab.shared.list", {})).length).toBe(1);
+    await olga.call("lab.shared.stop", { id: s.id });
+  }, 40_000);
 });
 
 describe("whom the sharer lets", () => {

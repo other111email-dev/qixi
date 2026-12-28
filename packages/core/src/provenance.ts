@@ -126,6 +126,28 @@ export function agentModelFromEnv(env: Record<string, string | undefined>): stri
   return m && MODEL_ID.test(m) && !/^arn:/i.test(m) ? m : undefined;
 }
 
+/**
+ * A model's display name, as a program that is shown no id knows itself ("Gemini Helium (High)"): letters, digits,
+ * spaces and `. _ - + ( ) [ ]`, 60 characters at most, so it can't carry a sentence, an address or another mark. Kept as
+ * said, never turned into an id (Q0046).
+ */
+const MODEL_NAME = /^[\p{L}\p{N}][\p{L}\p{N} ._+()[\]-]{1,59}$/u;
+/** What follows a display name wherever a model is written. No id can have it: ids have no comma and no space. */
+export const AS_IT_CALLS_ITSELF = ", as it calls itself";
+
+/** The name an agent gives for its model, cleaned; undefined: not a name either. */
+export function modelDisplayName(said: unknown): string | undefined {
+  if (typeof said !== "string" || said.length > 200) return undefined;
+  const n = said.normalize("NFC").trim().replace(/ +/g, " ");
+  return MODEL_NAME.test(n) && /\p{L}/u.test(n) && !/^(unknown|none|null|undefined|n\/?a)$/i.test(n) && !n.toLowerCase().includes(MODEL_NOT_REPORTED) && !/as it calls itself/i.test(n) ? n : undefined;
+}
+
+/** Whether what an agent says is its model is shaped as an id, and not only one word ("Gemini", "Opus"), which is a name. */
+export function saidModelId(said: unknown): string | undefined {
+  const id = typeof said === "string" ? agentModelFromEnv({ ZHINU_AGENT_MODEL: said }) : undefined;
+  return id && /[\d._:/-]/.test(id) ? id : undefined;
+}
+
 /** True when `model` names a model: not empty, not "unknown", not marked "model not reported". */
 export function modelReported(model: unknown): boolean {
   if (typeof model !== "string") return false;
