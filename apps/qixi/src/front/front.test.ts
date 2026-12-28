@@ -9,7 +9,7 @@ import { connect, createServer } from "node:net";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type AccessLevel, connectSession, type KbsAnswer, type KbsAsk, type SessionClient } from "@zhinu/core";
+import { type AccessLevel, connectSession, type KbsAnswer, type KbsAsk, PREFS_SCHEMA_VERSION, type SessionClient } from "@zhinu/core";
 import { AccessStore } from "@zhinu/server/access";
 import { FRONT_KEY_HEADER, type KbMember } from "@zhinu/server/behind-front";
 import { Gate } from "@zhinu/server/gate";
@@ -479,6 +479,26 @@ describe("the processes", () => {
     expect((await ask(`/k/${mei.id}/api/whoami`, "Mei")).status).toBe(200);
   }, 150_000);
 });
+
+it("somebody new doesn't get the last cells of one of the same name who was removed while it slept", async () => {
+  const come = () => {
+    cookie["Yul"] = `__Host-qixi_device=${store.redeem(store.invite({ person: "Yul", level: "viewer", by: "test" }).code, "test")!.token}`;
+    return store.personId("Yul")!;
+  };
+  const kb = kbs.add({ name: "Team", by: id["Ann"]! }), file = join(kb.config, "prefs.json");
+  belongs[kb.id] = [{ id: id["Ann"]!, level: "editor" }, { id: come(), level: "editor" }];
+  (await page(kb.id, "Yul")).close();
+  await f.processes.end(kb.id);
+  const was = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) as Record<string, object> : {};
+  writeFileSync(file, JSON.stringify({ ...was, Yul: { schemaVersion: PREFS_SCHEMA_VERSION, theme: "dark", workspace: { cells: ["old-yuls-cell"] } } }));
+  store.removePerson("Yul");
+  belongs[kb.id] = [{ id: id["Ann"]!, level: "editor" }, { id: come(), level: "editor" }];
+  const c = await page(kb.id, "Yul");
+  expect(JSON.stringify(await c.call("prefs.get", {}))).not.toContain("old-yuls-cell");
+  c.close();
+  expect(readFileSync(file, "utf8")).not.toContain("old-yuls-cell");
+  expect(existsSync(join(kb.config, "people-forgotten.json"))).toBe(true);
+}, 60_000);
 
 it("when the front is killed, its processes save and end by themselves", async () => {
   const made = join(top, "made-up.json");

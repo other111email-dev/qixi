@@ -58,7 +58,7 @@ it("the work of a person that goes on is said with their id", () => {
 it("somebody new of the same name doesn't get the cells of one who was removed while the knowledge base slept", () => {
   const { store, gate, come } = set(), configDir = mkdtempSync(join(tmpdir(), "qixi-new-cfg-")), workspace = mkdtempSync(join(tmpdir(), "qixi-new-kb-"));
   const prefs = () => (JSON.parse(readFileSync(join(configDir, "prefs.json"), "utf8")) as Record<string, unknown>)["Mei"];
-  const list = { schemaVersion: PREFS_SCHEMA_VERSION, theme: "dark", workspace: [{ id: "secret-cell" }] };
+  const list = { schemaVersion: PREFS_SCHEMA_VERSION, theme: "dark", workspace: { cells: ["secret-cell"] } };
   // Asleep after that: a closed session of the test's would still hear what the gate says.
   const opened = () => (new Session({}, { workspace, configDir, gate }).close(), void (gate.onChange = () => undefined));
   come();

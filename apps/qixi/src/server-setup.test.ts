@@ -47,7 +47,7 @@ describe.skipIf(process.platform !== "linux")("the server's setup script, rehear
     file(join(source, "apps/qixi/src/main.ts"), "");
     file(join(source, "apps/qixi/src/build-node.ts"), "");
     file(join(source, "scripts/server-setup.sh"), readFileSync(SCRIPT, "utf8"));
-    file(join(source, "packages/cli/src/main.ts"), "console.log(JSON.stringify({ args: process.argv.slice(2), config: process.env.ZHINU_CONFIG_DIR }));");
+    file(join(source, "packages/cli/src/main.ts"), "console.log(JSON.stringify({ args: process.argv.slice(2), config: process.env.ZHINU_CONFIG_DIR, several: process.env.QIXI_SEVERAL_KBS || undefined }));");
     file(join(source, "node_modules/left/out.js"), "");
     file(join(bin, "pnpm"), '#!/bin/sh\necho "$PWD: $* ${XDG_DATA_HOME-}" >>"$HOME/../../../../pnpm.log"\n[ ! -e fail-build ]\n');
     chmodSync(join(bin, "pnpm"), 0o755);
@@ -190,6 +190,12 @@ describe.skipIf(process.platform !== "linux")("the server's setup script, rehear
   it("a link for a person is made by Qixi's own user, for the public address", () => {
     const r = run("invite", "Ben K", "--as", "owner");
     expect(JSON.parse(r.out)).toEqual({ args: ["people", "invite", "Ben K", "--as", "owner", "--url", "https://q.example", "--actor", "mei"], config: at("var/lib/qixi/config") });
+    // With several knowledge bases it is told: who left something behind is looked at in each write of the list (Q0117).
+    const set = at("etc/qixi/server.env"), was = readFileSync(set, "utf8");
+    writeFileSync(set, `${was}QIXI_SEVERAL_KBS=1\n`);
+    const several = JSON.parse(run("invite", "Ben K").out) as { several?: string };
+    writeFileSync(set, was);
+    expect(several.several).toBe("1");
   });
 
   it("backs up with Qixi stopped, starts it again also when that fails, and keeps eight nights", () => {

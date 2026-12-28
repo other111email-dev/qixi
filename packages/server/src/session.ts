@@ -1722,7 +1722,7 @@ export class Session {
       const gone = this.gate.store.removed();
       // Those from before this server started: the program that removed them did it. Not so for one of several, which may have slept then: it
       // keeps a list. None yet: whose name somebody has again keeps what is there, for it may be theirs.
-      const file = this.gate.store.several && this.configDir ? join(this.configDir, "people-forgotten.json") : undefined;
+      const file = this.gate.store.several ? join(this.configDir ?? process.env.ZHINU_CONFIG_DIR ?? join(homedir(), ".config", "zhinu"), "people-forgotten.json") : undefined;
       if (file && !this.forgotten) this.forgotten = forgottenIn(file) ?? new Set(gone.filter((x) => this.gate!.store.personId(x.name) !== undefined).map((x) => x.id));
       const news = file && (!existsSync(file) || gone.some((x) => !this.forgotten!.has(x.id)));
       for (const p of this.forgotten ? gone.filter((x) => !this.forgotten!.has(x.id)) : []) {
