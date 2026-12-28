@@ -10,7 +10,7 @@
  */
 import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { ARMS_FILE, CODE_DIR, CODE_FILE, type CodeJson, type Engine, FIRMWARE_FIELD, type ExampleNewer, type HumanActor, type AgentActor, loadProject, PLACE_FILE, type Project, type ServoArms, WIRING_FILE } from "@zhinu/core";
+import { ARMS_FILE, CODE_DIR, CODE_FILE, type CodeJson, CODE_SCHEMA_VERSION, type Engine, FIRMWARE_FIELD, type ExampleNewer, type HumanActor, type AgentActor, loadProject, PLACE_FILE, type Project, type ServoArms, WIRING_FILE } from "@zhinu/core";
 import { importKicadSchematic } from "@zhinu/kicad-io";
 import { BREADBOARD_VIEW, cellReadmeText, readCellReadme } from "@zhinu/kb";
 import { type CellEntry, cellIdOfEntry, cellIndex } from "@zhinu/kb-host";
@@ -364,7 +364,7 @@ async function addNow(id: string, host: AddHost, another: boolean): Promise<{ de
     const program = join(views, CODE_DIR, x.program.name);
     mkdirSync(program, { recursive: true });
     writeFileSync(join(program, x.program.source), source);
-    const code: CodeJson = { schemaVersion: 2, title: x.program.title, target: x.program.target ?? "uno", part, main: x.program.source, ...extra };
+    const code: CodeJson = { schemaVersion: CODE_SCHEMA_VERSION, title: x.program.title, target: x.program.target ?? "uno", part, main: x.program.source, ...extra };
     writeFileSync(join(program, CODE_FILE), `${JSON.stringify(code, null, 2)}\n`);
     const built = exampleFile(id, "built");
     if (extra.build && existsSync(built)) {

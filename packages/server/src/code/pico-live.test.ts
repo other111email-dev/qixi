@@ -333,6 +333,12 @@ describe("the boot ROM's stand-in", () => {
   });
 });
 
+it("the look at a program after its build ends by the clock on the wall too, with the pins seen till then", () => {
+  const t = performance.now(), seen = start(blink()).probe(1e6, 300);
+  expect(performance.now() - t).toBeLessThan(10_000);
+  expect(seen.find((p) => p.pin === "GP16")?.uses).toContain("output");
+});
+
 describe("through the session", () => {
   let c: SessionClient, close: () => void;
   beforeAll(async () => {
@@ -347,7 +353,7 @@ describe("through the session", () => {
   it("a program built elsewhere is loaded, compared with the schematic, and plays; the button works it", async () => {
     expect((await c.call("wiring.get", {})).noRun).toBeUndefined();
     const p = await c.call("code.load", { program: "knob", file: "knob.uf2", data: data(uf2(knob())), title: "Button and knob", why: "a test" });
-    expect(p).toMatchObject({ name: "knob", ref: "A1", buildState: "current", files: ["about.md"], code: { schemaVersion: 2, target: "pico", title: "Button and knob", build: { image: "build/knob.uf2" } }, built: { what: "build", why: "Loaded knob.uf2: a test", by: { id: "Ben" } } });
+    expect(p).toMatchObject({ name: "knob", ref: "A1", buildState: "current", files: ["about.md"], code: { schemaVersion: 3, target: "pico", title: "Button and knob", build: { image: "build/knob.uf2" } }, built: { what: "build", why: "Loaded knob.uf2: a test", by: { id: "Ben" } } });
     const pin = (n: string) => p.pins.find((x) => x.pin === n);
     expect(pin("GP2")).toMatchObject({ use: "input", net: "BUTTON", verdict: "match" });
     expect(pin("GP16")).toMatchObject({ use: "output", net: "LED", verdict: "match" });
@@ -363,17 +369,17 @@ describe("through the session", () => {
     await c.call("live.do", { do: "stop" });
   });
 
-  it("a code.json of version 1 is read as it is, and becomes version 2 when it is next written", async () => {
+  it("a code.json of version 1 is read as it is, and becomes version 3 when it is next written", async () => {
     await c.call("cell.open", { id: "fixture/nano_knob" });
     await c.call("code.write", { program: "older", files: { "older.ino": "void setup() {}\nvoid loop() {}\n" } });
     const kb = process.env.ZHINU_KB!, path = join(kb, (readdirSync(kb, { recursive: true }) as string[]).find((f) => f.endsWith(join("older", "code.json")))!);
     const now = JSON.parse(readFileSync(path, "utf8")) as object;
-    expect(now).toMatchObject({ schemaVersion: 2, target: "nano" });
+    expect(now).toMatchObject({ schemaVersion: 3, target: "nano" });
     writeFileSync(path, JSON.stringify({ ...now, schemaVersion: 1 }));
     expect((await c.call("code.list", {})).programs.find((p) => p.name === "older")).toMatchObject({ code: { target: "nano", title: "older" } });
     expect(JSON.parse(readFileSync(path, "utf8"))).toMatchObject({ schemaVersion: 1 });
     await c.call("code.write", { program: "older", title: "Newer" });
-    expect(JSON.parse(readFileSync(path, "utf8"))).toMatchObject({ schemaVersion: 2, title: "Newer" });
+    expect(JSON.parse(readFileSync(path, "utf8"))).toMatchObject({ schemaVersion: 3, title: "Newer" });
     await c.call("cell.open", { id: "fixture/pico_button" });
   });
 

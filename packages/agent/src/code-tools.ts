@@ -20,7 +20,7 @@ const logged = (e: CodeLogEntry) => `by ${e.by.kind === "agent" ? e.by.model : e
 
 export function programText(p: CodeProgram): string {
   const c = p.code, b = c.build;
-  const out = [`${p.name}: "${c.title}", for ${p.ref ?? "no Arduino Uno, Nano or Raspberry Pi Pico in this schematic"}, files ${p.files.join(", ") || "none"} (main ${c.main}), ${BUILT[p.buildState]}. sourceHash ${p.sourceHash}`];
+  const out = [`${p.name}: "${c.title}", for ${p.ref ?? "no Arduino Uno, Nano, Raspberry Pi Pico or ESP32-DevKitC in this schematic"}, files ${p.files.join(", ") || "none"} (main ${c.main}), ${BUILT[p.buildState]}. sourceHash ${p.sourceHash}`];
   if (p.written) out.push(`Last written ${logged(p.written)}`);
   if (p.built) out.push(`Last built ${logged(p.built)}`);
   if (c.summary) out.push(`Summary (${c.summary.by.kind === "agent" ? c.summary.by.model : c.summary.by.id}, ${c.summary.at.slice(0, 10)}${c.summary.sourceHash === p.sourceHash ? "" : "; the source changed since"}): ${c.summary.text}`);
@@ -107,7 +107,7 @@ const sourcesText = (v: SourcesView): string =>
 export const CODE_TOOLS: ToolDef[] = [
   tool(
     "program_list",
-    "The open cell's programs (sketches for an Arduino Uno, Nano or Raspberry Pi Pico, and programs loaded for a Pico): files, build state and errors, the summary, and every pin the code uses against the schematic's net on it. Start here for anything about the code that runs on a board. With `program` and `file`, the text of one source file.",
+    "The open cell's programs (sketches for an Arduino Uno, Nano, Raspberry Pi Pico or ESP32-DevKitC, and programs loaded for a Pico): files, build state and errors, the summary, and every pin the code uses against the schematic's net on it. Start here for anything about the code that runs on a board. With `program` and `file`, the text of one source file.",
     { program: z.string().optional(), file: z.string().optional().describe('e.g. "knob-dimmer.ino"') },
     async (a, ctx) => {
       if (a.program && a.file) return textFile(a.file, await ctx.call("code.read", { program: a.program, file: a.file }));
@@ -119,7 +119,7 @@ export const CODE_TOOLS: ToolDef[] = [
   ),
   tool(
     "program_write",
-    "Make a program for the cell's Arduino Uno or Nano or its Raspberry Pi Pico (an Arduino sketch too: pins by GPIO number, A0 to A2 are GP26 to GP28), or change one: source files written whole, its title, the part it runs on, or its summary (what it does, in a few plain sentences for a person who won't read the code; write it from the source, not from its name). Changing a file that is there needs `base_hash`, the sourceHash program_list gave when you read it, so someone else's change isn't lost; notes (.md, .txt) aren't in it, so those need `file_hashes`, the hash program_list gives with a file's text. When it says the file changed, read it again and work the other change in; never just write yours over it. A run in progress goes on with what was built. Say `why`, it is kept with the program. The Arduino core is there; so is any library in the person's Arduino folders, with what it needs in turn (Servo, Wire, SPI, DHT, …): just #include its header. One that isn't there: arduino_library_find, then arduino_library_add. Build it next with program_build.",
+    "Make a program for the cell's Arduino Uno or Nano, its Raspberry Pi Pico (an Arduino sketch too: pins by GPIO number, A0 to A2 are GP26 to GP28) or its ESP32-DevKitC (Espressif's core 3: pins by GPIO number, analogRead gives 0 to 4095, PWM and servos with ledcAttach(pin, hertz, bits) and ledcWrite(pin, duty), no LED_BUILTIN; Wi-Fi, Bluetooth, I2C and SPI aren't simulated, and a loop() without delay() runs far slower than real time), or change one: source files written whole, its title, the part it runs on, or its summary (what it does, in a few plain sentences for a person who won't read the code; write it from the source, not from its name). Changing a file that is there needs `base_hash`, the sourceHash program_list gave when you read it, so someone else's change isn't lost; notes (.md, .txt) aren't in it, so those need `file_hashes`, the hash program_list gives with a file's text. When it says the file changed, read it again and work the other change in; never just write yours over it. A run in progress goes on with what was built. Say `why`, it is kept with the program. The Arduino core is there; so is any library in the person's Arduino folders, with what it needs in turn (Servo, Wire, SPI, DHT, …): just #include its header. One that isn't there: arduino_library_find, then arduino_library_add. Build it next with program_build.",
     {
       program: z.string().describe('Its short name, e.g. "knob-dimmer" (letters, digits, "-")'),
       files: z.record(z.string(), z.string()).optional().describe('Name → whole text, e.g. {"knob-dimmer.ino": "…"}; the main .ino, and .h, .c, .cpp beside it'),
@@ -157,7 +157,7 @@ export const CODE_TOOLS: ToolDef[] = [
   ),
   tool(
     "program_build",
-    "Compile a program with the Arduino core for its board on this computer (the first build for a Pico takes a minute or so), and put the result on its part, for the live run and for simulate. Errors come with file and line.",
+    "Compile a program with the Arduino core for its board on this computer (the first build for a Pico or an ESP32 takes a minute or so), and put the result on its part, for the live run and for simulate. Errors come with file and line.",
     { program: z.string(), why: z.string().optional() },
     async (a, ctx) => {
       const p = await ctx.call("code.build", { program: a.program, ...(a.why ? { why: a.why } : {}) });

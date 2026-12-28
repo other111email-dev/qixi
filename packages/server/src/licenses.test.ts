@@ -60,6 +60,8 @@ describe("licenses/ and THIRD-PARTY-NOTICES", () => {
     expect(t("CPython-LICENSE.txt")).toMatch(/PYTHON SOFTWARE FOUNDATION LICENSE VERSION 2/);
     expect(t("Emscripten-LICENSE.txt")).toMatch(/University of Illinois\/NCSA/);
     expect(t("GF180MCU-Apache-2.0.txt")).toMatch(/^GF180MCU layer numbers and design rules: Copyright 2022 GlobalFoundries PDK Authors, Apache-2\.0\.[\s\S]*Apache License\s+Version 2\.0/);
+    expect(t("Espressif-Apache-2.0.txt")).toMatch(/esp32_rev300_rom\.elf[\s\S]*Espressif Systems \(Shanghai\) Co\. Ltd\.[\s\S]*Apache License\s+Version 2\.0/);
+    expect(t("Rust-standard-library.txt")).toMatch(/The Rust Project Contributors[\s\S]*hashbrown 0\.17\.1[\s\S]*dlmalloc 0\.2\.14[\s\S]*libm[\s\S]*UNICODE LICENSE V3/);
     expect(t("ngspice-COPYING.txt")).toMatch(/ngspice license/);
     expect(t("GPL-3.0.txt")).toMatch(/GNU GENERAL PUBLIC LICENSE\s+Version 3, 29 June 2007/);
     expect(t("GCC-runtime-library-exception-3.1.txt")).toMatch(/GCC RUNTIME LIBRARY EXCEPTION\s+Version 3\.1/);
