@@ -40,6 +40,10 @@ import type { JlcListStatus, OnlineProviderId, PartProviderInfo, PartResult, Par
 import type { Actor } from "./provenance.ts";
 import type { Role } from "./roles.ts";
 import type { SimMethods } from "./sim-protocol.ts";
+import type { BomViewRequest } from "./bom-view.ts";
+import type { BomLinesChange } from "./bom-lines.ts";
+import type { BuyPlan, BuyPlanChange } from "./buy-list.ts";
+import type { WholeBom } from "./whole-bom.ts";
 import type { CodeEvents, CodeMethods } from "./live-run.ts";
 import type { ArduinoMethods } from "./arduino-libraries.ts";
 import type { TextEditMethods } from "./text-edit.ts";
@@ -773,6 +777,21 @@ export interface Methods extends SimMethods, CodeMethods, ArduinoMethods, TextEd
    * the default. Additive (zhinu/v3).
    */
   "cell.configUses": { params: { config?: string }; result: { config?: string; uses: ConfigUse[]; warnings: string[] } };
+  /**
+   * The whole BOM of a cell (Qixi Q0115): everything it is made of, through all levels, in every variant. A graph: each
+   * cell once per config (whole-bom.ts unfolds it, buy-list.ts adds it up). `cell`: an id; none: the open one.
+   */
+  "bom.whole": { params: { cell?: string }; result: WholeBom };
+  /** The cell's buying file (Q0115): how many, I have, ordered, boards, makers. `kept` false: the cell has no folder to keep one in. */
+  "bom.plan": { params: { cell?: string }; result: { cell: string; kept: boolean; plan: BuyPlan } };
+  /** Change it: only what is named changes; null takes an entry away. */
+  "bom.setPlan": { params: { cell?: string; change: BuyPlanChange }; result: { cell: string; kept: boolean; plan: BuyPlan } };
+  /**
+   * What no view of a cell holds (Q0115, bom-lines.ts): lines added to its BOM by hand, whether it is bought or made, and
+   * that nothing need be bought to power it. Part of the design: in the cell's config view, with a history. `undo` is the
+   * change that takes this one back; `ids`: the lines set, in order.
+   */
+  "bom.setLines": { params: { cell?: string; change: BomLinesChange }; result: { cell: string; undo: BomLinesChange; ids: string[] } };
   /** Move a cell into another project (Q0007): its id stays, links by id keep working, path mentions are rewritten. */
   /**
    * `library` (Zhinü D0514, additive): into that knowledge base library instead of a project, `project` then ignored;
@@ -995,6 +1014,8 @@ export interface Methods extends SimMethods, CodeMethods, ArduinoMethods, TextEd
    * browser, a table (CSV, BOM, parts) or a plot. Delivered like view.show:
    * to the person an agent acts for. Nothing is fetched until the page opens it.
    */
+  /** Set up the BOM & configs window of the person the asker acts for (Qixi Q0115): it says who did, and Undo puts back what was there. */
+  "view.bom": { params: BomViewRequest; result: { delivered: number; cell: string } };
   "view.openTab": { params: TabRequest; result: { delivered: number } };
   /**
    * A browser-kept setting (theme, key strip) for the person the asker acts for (batch 29 f3, Zhinü D0498): every window
@@ -1318,6 +1339,10 @@ export interface KbCellInfo {
 export interface Events extends DatasheetEvents, Models3dEvents, LayoutEditEvents, TrashEvents, LayoutMeasureEvents, ParasiticsEvents, PeopleEvents, CodeEvents {
   /** A design was opened (clients reload state). */
   opened: { designId: string; /** Read again because another program changed its files (Qixi Q0102): what to tell the person. */ note?: string };
+  /** A cell's buying file changed (Qixi Q0115). */
+  buying: { cell: string; plan: BuyPlan };
+  /** Set up the BOM & configs window (Qixi Q0115), as asked by `by`; `here`: the cell is the one this window has open. */
+  bomView: BomViewRequest & { cell: string; here: boolean; by: Actor };
   /** An open cell's id changed (Qixi Q0084; additive in zhinu/v6): a KiCad file kept as a cell for the first time, or its README's id changed. The same cell stays open. `note`: another cell has the KiCad file's name, so there are two now (Q0101). */
   cellId: { from: string; to: string; note?: string };
   /** An open cell's changes can't be saved in its folder (Qixi Q0084; additive in zhinu/v6): `text` says why and where they are kept; none: they are saved again. */

@@ -12,6 +12,14 @@
  *   {"config":"post-layout","kind":"simulation","models":{"rule":["schematic","electrical","functional"],"mustRunIn":"ngspice"},"parts":{"U1":{"uses":"electrical"}}}
  *   {"config":"short","params":{"length":"40 mm"}}                       (a Niulang configuration, Niulang 0165)
  *
+ * Since v3 (2026-12-27, Q0123) a part says what the config's numbers were given for (`givenFor`), and since v4 (Q0115) also what no view holds (bom-lines.ts): the lines added to the cell's BOM by hand, one a
+ * line, and in the header whether the cell is bought or made when somebody corrected it (`got`), and that nothing need
+ * be bought to power it (`power`). A file with none of these is still written as the version it is; one with them is
+ * refused by a Qixi that doesn't know them, so none is dropped.
+ *
+ *   {"kind":"config","schemaVersion":4,"got":"buy","power":"none"}
+ *   {"line":"battery","name":"Battery holder, 4 × AA","qty":1,"kind":"buy","powers":true,"by":"Ben","at":"2026-12-27T…"}
+ *
  * The header: the default config (absent: the first), and the **limits**: Q0007's options (slots) as parts whose
  * replacement is limited to a list (Ben: "slots is too specific. it might be a different screw (same dim just
  * different metal) or could be a different resistor value"). Every other line is a **config**, in the order they are
@@ -37,6 +45,7 @@
  *
  * Portable (D0019): no DOM, no Node.
  */
+import { type BomLines, checkAddedLine } from "./bom-lines.ts";
 import type { PartBinding } from "./library-stack.ts";
 import type { Project, SymbolInstance } from "./model.ts";
 import { refRanges } from "./bom.ts";
@@ -46,8 +55,8 @@ import { siNumber } from "./sim-standins.ts";
 import { entriesForPart, checksPass, type SimModelEntry } from "./sim-models.ts";
 import { AUTO_STAND_IN_NOTE, LIBRARY_MODEL_FIELD, STAND_IN_FIELD, STAND_IN_NOTE_FIELD, STAND_IN_PARAMS_FIELD, STAND_IN_PINS_FIELD } from "./spice.ts";
 
-/** v3 (2026-12-27): what a config's numbers were given for (`givenFor`); a file with none is still written as v2. v2 (2026-12-10, Q0021): the config view (`views/config/config.jsonl`). v1 (2026-12-05, Q0007): `table.jsonl`. */
-export const CELL_TABLE_SCHEMA_VERSION = 3;
+/** v4 (2026-12-27, Q0115): lines added by hand, bought or made, nothing to buy for power. v3 (2026-12-27, Q0123): what a config's numbers were given for (`givenFor`). Written as the oldest that holds what is there. v2 (2026-12-10, Q0021): the config view (`views/config/config.jsonl`). v1 (2026-12-05, Q0007): `table.jsonl`. */
+export const CELL_TABLE_SCHEMA_VERSION = 4;
 export const CONFIG_SCHEMA_VERSION = CELL_TABLE_SCHEMA_VERSION;
 /** The cell as drawn: the base of every config with no other (the root of the config tree). */
 export const AS_DRAWN = "As drawn";
@@ -126,7 +135,7 @@ export interface CellRow {
   [key: string]: unknown;
 }
 
-export interface CellRowsTable {
+export interface CellRowsTable extends BomLines {
   schemaVersion: number;
   options: CellOption[];
   rows: CellRow[];
@@ -165,6 +174,12 @@ export function parseCellTable(text: string, file = "config.jsonl"): CellRowsTab
       throw new Error(`${file} line ${i + 1}: not JSON`);
     }
     if (!isObj(v)) throw new Error(`${file} line ${i + 1}: not an object`);
+    if (v.line !== undefined && v.row === undefined && v.config === undefined) {
+      const { line: id, ...rest } = v, l = checkAddedLine({ ...rest, id }, `${file} line ${i + 1}`);
+      if (t.lines?.some((x) => x.id === l.id)) throw new Error(`${file} line ${i + 1}: a second added line ${l.id}`);
+      (t.lines ??= []).push(l);
+      return;
+    }
     if (typeof v.row === "string" || typeof v.row === "number" || typeof v.config === "string" || typeof v.config === "number") {
       raw.push(v);
       return;
@@ -174,6 +189,10 @@ export function parseCellTable(text: string, file = "config.jsonl"): CellRowsTab
     version = typeof v.schemaVersion === "number" ? v.schemaVersion : 1;
     if (version > CELL_TABLE_SCHEMA_VERSION) throw new Error(`${file} is schemaVersion ${version}; this Zhinü reads up to ${CELL_TABLE_SCHEMA_VERSION}`);
     if (typeof v.default === "string" && v.default) t.default = v.default;
+    if (v.got === "buy" || v.got === "make") t.got = v.got;
+    else if (v.got !== undefined) throw new Error(`${file}: got is "buy" or "make"`);
+    if (v.power === "none") t.power = v.power;
+    else if (v.power !== undefined) throw new Error(`${file}: power is "none" or left out`);
     t.options = Array.isArray(v.options)
       ? v.options.filter(isObj).map((o) => ({
           id: String(o.id ?? ""),
@@ -239,7 +258,7 @@ export function parseCellTable(text: string, file = "config.jsonl"): CellRowsTab
   return t;
 }
 
-/** Write the config view (`config.jsonl`; v3 when it has what v2 can't hold): the header, then one config per line, in order. */
+/** Write the config view (`config.jsonl`; v3 or v4 only when it has what v2 can't hold): the header, then one config per line, in order. */
 export function cellTableText(t: CellRowsTable): string {
   const limits: Record<string, { option: string; title?: string; replace: (string | null)[] }> = {};
   const partless: CellOption[] = [];
@@ -247,7 +266,7 @@ export function cellTableText(t: CellRowsTable): string {
     if (o.part && !limits[o.part]) limits[o.part] = { option: o.id, ...(o.title !== undefined ? { title: o.title } : {}), replace: o.choices };
     else partless.push(o);
   }
-  const header = { kind: "config", schemaVersion: t.rows.some((r) => Object.values(r.changes ?? {}).some((c) => c.givenFor)) ? 3 : 2, ...(t.default ? { default: t.default } : {}), ...(Object.keys(limits).length ? { limits } : {}), ...(partless.length ? { options: partless } : {}) };
+  const header = { kind: "config", schemaVersion: t.lines?.length || t.got || t.power ? 4 : t.rows.some((r) => Object.values(r.changes ?? {}).some((c) => c.givenFor)) ? 3 : 2, ...(t.default ? { default: t.default } : {}), ...(t.got ? { got: t.got } : {}), ...(t.power ? { power: t.power } : {}), ...(Object.keys(limits).length ? { limits } : {}), ...(partless.length ? { options: partless } : {}) };
   const optPart = new Map(t.options.filter((o) => o.part && limits[o.part]?.option === o.id).map((o) => [o.id, o.part!]));
   const lines = t.rows.map((r) => {
     const { row, partNumber, title, kind, basedOn, models, params, choices, notFitted, changes, ...rest } = r;
@@ -283,7 +302,8 @@ export function cellTableText(t: CellRowsTable): string {
       ...rest,
     });
   });
-  return [JSON.stringify(header), ...lines].join("\n") + "\n";
+  const added = (t.lines ?? []).map(({ id, ...l }) => JSON.stringify({ line: id, ...l }));
+  return [JSON.stringify(header), ...lines, ...added].join("\n") + "\n";
 }
 
 /** A config's own entry (as written, its base not folded in); unknown: an error naming the configs there are. */
@@ -450,6 +470,7 @@ export function checkCellTable(t: CellRowsTable, refs: ReadonlySet<string>, cell
   const seen = new Set<string>();
   const pns = new Map<string, string>();
   const optIds = new Set<string>();
+  for (const l of t.lines ?? []) for (const v of l.variants ?? []) if (v !== AS_DRAWN && !t.rows.some((r) => r.row === v)) out.push({ level: "warning", message: `${l.name} is on the BOM of ${v}, which isn't a config of this cell` });
   for (const o of t.options) {
     if (!o.id) out.push({ level: "error", message: "an option has no id" });
     else if (optIds.has(o.id)) out.push({ level: "error", message: `option "${o.id}" is listed twice` });
@@ -585,6 +606,10 @@ export interface AppliedRow {
   checks: string[];
   /** `checks` without `numbers`. */
   otherChecks: string[];
+  /** Of the warnings, the changes that aren't made because another copy of the sheet has another one. */
+  clashes: string[];
+  /** That what some numbers were given for isn't known (an older file), in words. */
+  untold?: string;
   /** How each part the config changes came to be, and what the one rule says it is (bought-as.ts), by designator (every copy's). For a list with numbers of its own (the board's) to ask the rule again. */
   parts: Map<string, ChangedPart>;
   /** Of the warnings: another part than drawn that would still simulate as the drawn one. */
@@ -646,7 +671,7 @@ export function ownConfig(t: CellRowsTable, row: string, is: (name: string) => b
  */
 export function applyRow(p: Project, t: CellRowsTable | undefined, row?: string, opts: ApplyRowOptions = {}): AppliedRow {
   const r = t ? pickRow(t, row) : undefined;
-  if (!t || !r) return { project: p, applied: [], warnings: [], numbers: [], sayings: [], checks: [], otherChecks: [], parts: new Map(), modelWarnings: [], uses: [], partConfigs: {} };
+  if (!t || !r) return { project: p, applied: [], warnings: [], numbers: [], sayings: [], checks: [], otherChecks: [], clashes: [], parts: new Map(), modelWarnings: [], uses: [], partConfigs: {} };
   const applied: string[] = [];
   const warnings: string[] = [], modelWarnings: string[] = [];
   const uses: ConfigUse[] = [];
@@ -659,6 +684,7 @@ export function applyRow(p: Project, t: CellRowsTable | undefined, row?: string,
   const rule = r.models?.rule ?? [];
   const byRule = !!opts.models && (rule.length > 0 || Object.values(changes).some((c) => c.uses));
   const choices = rowChoices(t, r);
+  const changed = new Set(Object.keys(changes));
   const optionOf = new Map(t.options.filter((o) => o.part).map((o) => [o.part!, o]));
   let bindings = p.libraries?.bindings;
   const sheets: Project["sheets"] = {};
@@ -667,10 +693,14 @@ export function applyRow(p: Project, t: CellRowsTable | undefined, row?: string,
     const symbols: SymbolInstance[] = [];
     for (const s of doc.symbols) {
       const refs = refsOf(s);
-      const hit = (set: Iterable<string>) => [...set].find((x) => refs.has(x));
+      // The first of the row's names for it; only a part in a reused sheet can have two.
+      const hit = (set: { has(x: string): boolean; keys(): Iterable<string> }) => {
+        const names = [...refs].filter((x) => set.has(x));
+        return names.length < 2 ? names[0] : [...set.keys()].find((x) => refs.has(x));
+      };
       const off = hit(unfitted);
-      const ch = hit(Object.keys(changes));
-      const opt = hit(optionOf.keys());
+      const ch = hit(changed);
+      const opt = hit(optionOf);
       if (!off && !ch && !opt && !byRule) {
         symbols.push(s);
         continue;
@@ -807,7 +837,7 @@ export function applyRow(p: Project, t: CellRowsTable | undefined, row?: string,
   const otherChecks = [...clashes, ...everyCopy(unnamed), ...(older.length ? [`${refRanges(older)}: the config doesn't say which part ${older.length > 1 ? "their numbers were" : "its number was"} given for (an older config, or written into the file by hand), so whether ${older.length > 1 ? "they still fit" : "it still fits"} can't be told: check ${older.length > 1 ? "them" : "it"} once`] : [])];
   return {
     project, row: r, applied, warnings: [...everyCopy(copies), ...clashes, ...warnings, ...modelWarnings], modelWarnings, numbers, sayings, checks: [...numbers, ...otherChecks], otherChecks,
-    parts, uses, partConfigs,
+    clashes, ...(older.length ? { untold: otherChecks.at(-1)! } : {}), parts, uses, partConfigs,
   };
 }
 

@@ -106,7 +106,7 @@ A few records about the project's own working setup are left out, so the numberi
 
 ### Qixi (the whole suite)
 
-Cited in code as Q0001. 107 records.
+Cited in code as Q0001. 108 records.
 
 - **Q0001** Qixi decision records: decisions about the whole suite go in docs/decisions/ with Q ids — accepted
 - **Q0002** 3D views orbit without a stop (one shared rotator in @qixi/workbench); a find pill's marker shows in every view at a size you can see — proposed
@@ -214,6 +214,7 @@ Cited in code as Q0001. 107 records.
 - **Q0107** Ink is shown from the moment the pen lifts and saved behind it; its save touches only its own file — proposed
 - **Q0110** Somebody who wasn't invited may ask to join with a Google or GitHub account; an owner says yes or no; until the yes they reach nothing; off until an owner turns it on — proposed
 - **Q0111** A server has several knowledge bases, one private for each person; later single projects are shared, and an installed Qixi syncs with the server — proposed
+- **Q0115** The whole BOM is worked out from the cells each time, as a tree of what each cell holds, and a shopping list is added up from it and says whether it is complete; what no view holds is added by hand and kept in the config view; what a person has and orders is kept beside the cell, not in its design — proposed
 - **Q0123** A config keeps with each part number what the part was when it was given; when the part has changed since, by whichever way, the number is not sure and that is said — proposed
 
 ### Zhinü (schematic editor)

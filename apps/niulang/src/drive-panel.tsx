@@ -109,9 +109,8 @@ export function useDriveState(model: Model | undefined, mates: MatesAnswer | und
       const d = makeDriver(viewOf(model), [...mates.mates, ...(mates.nested ?? [])], c.target, setHere.current.get(`${assembly}/${c.key}`) ?? mates.limits?.[c.key] ?? {});
       setDriver(d);
       setLimitsState({ min: d.info.min, max: d.info.max });
-      // The value counts from where the part stands, and is of this movement (the same number may be another one after a
-      // mate went): kept at this angle, moved by a mate, or free in another way, it starts anew.
-      const from = JSON.stringify([assembly, d.info.kind, d.free?.dir, d.start.value, model.instances.find((i) => i.id === d.info.instance)?.transform], (_k, x: unknown) => (typeof x === "number" ? Math.round(x * 1e6) / 1e6 + 0 : x)), was = put.current;
+      // The value counts from where the part stands: kept at this angle, or moved by a mate, it starts anew.
+      const from = JSON.stringify([assembly, d.start.value, model.instances.find((i) => i.id === d.info.instance)?.transform]), was = put.current;
       const stay = again && was?.key === c.key && was.from === from ? Math.min(d.info.max, Math.max(d.info.min, was.value)) : undefined;
       const f = stay === undefined ? d.start : d.at(stay, d.start);
       put.current = { key: c.key, from, value: f.value };
@@ -122,11 +121,7 @@ export function useDriveState(model: Model | undefined, mates: MatesAnswer | und
   }, [choices, model, mates, assembly, fail]);
 
   // Re-open the same choice after a reload (its driver was dropped above).
-  useEffect(() => {
-    if (!choice || driver) return;
-    if (choices.some((c) => c.key === choice)) open(choice, true);
-    else put.current = undefined; // it can't be driven now: if it can again, from where it stands
-  }, [driver, choices]);
+  useEffect(() => { if (choice && !driver && choices.some((c) => c.key === choice)) open(choice, true); }, [driver, choices]);
 
   const setValue = useCallback((v: number) => {
     if (!driver || !last.current) return;

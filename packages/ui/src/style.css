@@ -1843,6 +1843,78 @@ button.danger:disabled { opacity: 0.45; cursor: default; }
 .bc-foot { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 6px 10px; border-top: 1px solid var(--border); font-size: 12px; }
 .bc-pop { border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; background: var(--bg); box-shadow: 0 4px 14px var(--shadow, rgba(0,0,0,.14)); display: flex; gap: 6px 10px; flex-wrap: wrap; align-items: center; }
 .bc-release li.bad { color: var(--bad); }
+/* BOM & configs' whole product: What's in it and To buy (Qixi Q0115). They follow the window's own width, not the screen's. */
+.bw { flex: 1; min-height: 0; overflow: auto; container-type: inline-size; }
+.bw > .bc-rule { padding: 8px 12px; }
+.bw-grid { display: grid; grid-template-columns: 180px minmax(0, 1fr); min-height: 100%; }
+.bw-grid .bw-sub { display: block; }
+.bw-main { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 10px 12px; }
+.bw-line { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.bw-line > .field-input { width: 150px; padding: 3px 8px; }
+.bw-right { margin-left: auto; }
+.bw-ai { border: 1px solid var(--accent); border-radius: 10px; padding: 7px 12px; }
+.bw-table, .bw-scroll { overflow-x: auto; }
+.bw-table, .bw-group { border: 1px solid var(--border); border-radius: 10px; }
+.bw table { width: 100%; border-collapse: collapse; }
+.bw th { font-weight: 400; font-size: 12px; color: var(--muted); text-align: left; white-space: nowrap; padding: 6px 10px; }
+.bw-table th { background: var(--bar); }
+.bw td { padding: 3px 8px; border-top: 1px solid var(--border); vertical-align: middle; }
+.bw td.muted { white-space: nowrap; }
+.bw td.refs { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+.bw .n { text-align: right; white-space: nowrap; width: 1%; }
+.bw td small, .bw-build small { display: block; color: var(--muted); font-size: 11.5px; }
+.bw td.n small { white-space: normal; min-width: 80px; }
+.bw .bw-warn, .bw td small.bw-warn { color: var(--warn); }
+.bw-good { color: var(--good); }
+.bw td.diff { background: color-mix(in srgb, var(--warn) 16%, transparent); }
+.bw tr.sel > td { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.bw tr.dnp .bw-part, .bw tr.dnp .q { text-decoration: line-through; color: var(--muted); }
+.bw tr.done td, .bw tr.done .bw-part { color: var(--muted); }
+.bw-name { display: flex; align-items: center; gap: 5px; min-width: 190px; }
+.bw-fold { width: 22px; height: 22px; flex: none; border: 0; padding: 0; background: none; color: var(--muted); font: inherit; cursor: pointer; }
+span.bw-fold { cursor: default; }
+.bw-part { border: 0; padding: 2px 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.bw-part:hover { text-decoration: underline; }
+.bw tr.holds .bw-part, .bw-head .bw-part { font-weight: 600; }
+.bw-tag { flex: none; font-size: 11px; border: 1px solid var(--border); border-radius: 999px; padding: 0 7px; color: var(--muted); white-space: nowrap; }
+.bw tr.bw-card > td { padding: 10px 14px; background: var(--bar); }
+.bw-cols { display: flex; gap: 14px 26px; flex-wrap: wrap; }
+.bw-cols > div { flex: 1; min-width: min(200px, 100%); }
+.bw-cols ul { margin: 3px 0 0; padding-left: 18px; }
+.bw-cols label { display: block; }
+.bw-cols .bw-line { margin: 5px 0; }
+.bw-build, .bw-head { background: var(--bar); border-radius: 10px; padding: 8px 12px; }
+.bw-build .bw-line { margin-top: 7px; }
+.bw-step { display: flex; align-items: center; gap: 6px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); padding: 5px 8px 5px 12px; }
+.bw-step button { width: 28px; height: 28px; padding: 0; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: inherit; font: inherit; cursor: pointer; }
+.bw-step button:hover:not(:disabled) { border-color: var(--accent); }
+.bw-step button:disabled { opacity: .4; cursor: default; }
+.bw .bw-count { width: 64px; text-align: right; }
+.bw-ask { border: 1px solid var(--warn); background: color-mix(in srgb, var(--warn) 12%, transparent); border-radius: 10px; padding: 9px 12px; }
+.bw-ask > div { padding-top: 7px; }
+.bw-ask .bw-line { margin-top: 5px; }
+.bw-form > small { display: block; }
+.bw-form input[aria-label="Name"] { width: min(280px, 100%); }
+.bw-form .bw-line label { display: inline-flex; align-items: center; gap: 5px; }
+.bw-empty { padding: 26px; text-align: center; border: 1px solid var(--border); border-radius: 10px; }
+.bw-said ul, .bw-ask ul { margin: 3px 0 0; padding-left: 18px; }
+.bw-pop { position: relative; }
+.bw-menu { position: absolute; left: 0; top: calc(100% + 4px); z-index: 5; width: 200px; padding: 6px 8px; background: var(--bg); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 4px 14px var(--shadow, rgba(0, 0, 0, .14)); }
+.bw-menu.right { left: auto; right: 0; }
+.bw-menu label { display: block; padding: 3px 0; }
+.bw-menu button:not(.mini, .chip-x) { display: block; width: 100%; border: 0; border-radius: 7px; background: none; color: inherit; font: inherit; text-align: left; padding: 5px 4px; cursor: pointer; }
+.bw-menu button:not(.mini, .chip-x):hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.bw-menu button:disabled { opacity: .5; cursor: default; }
+.bw-menu form { display: grid; gap: 5px; }
+.bw-shop { display: flex; align-items: center; }
+@container (max-width: 620px) {
+  .bw-grid { grid-template-columns: minmax(0, 1fr); min-height: 0; }
+  .bw-grid > .bc-tree { border-right: 0; border-bottom: 1px solid var(--border); }
+  .bw-right { margin-left: 0; }
+  /* Need, I have and Get stay in view; where a part goes is in its card. */
+  .bw-group .refs { display: none; }
+  .bw-group .bw-name { min-width: 110px; }
+}
 
 /* Notes on the sheet and picked per export (Qixi Q0026, batch 33 m3): the note card and Export…'s note picker. */
 /* Written in place (Qixi Q0028, batch 34 c1): Draw's Text box in the sheet-note look (plain and dark like the sheet's

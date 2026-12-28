@@ -113,7 +113,7 @@ import {
   designKey,
   refOfSymbol,
   SIM_KEEP_RAW_DEFAULT,
-  checkFootprints, compareFootprintPads, footprintPadNumbers, partNumbersOf, partSymbol, type PythonPrefs } from "@zhinu/core";
+  checkFootprints, compareFootprintPads, footprintPadNumbers, partNumbersOf, partSymbol, type PythonPrefs, checkBomView, type WholeBom } from "@zhinu/core";
 import { compareConnectivity, toSimpleNets, exportNetlist, importAltium, importKicadSchematic, importOrcad, importPadsLogic, isStepFile, NETLIST_KINDS, netlistCommands, parseNetlist, parseSymbolLibrary } from "@zhinu/kicad-io";
 import { isAbsolute, join } from "node:path";
 import { AiHost } from "./ai/host.ts";
@@ -194,6 +194,7 @@ import { PythonRunner } from "./python/runner.ts";
 import { prepareRuns } from "./sim/files.ts";
 import { systemHandlers } from "./system.ts";
 import { cellTableHandlers, projectForRow, readTable } from "./cell-table-host.ts";
+import { wholeBomHandlers } from "./whole-bom-host.ts";
 import { unitsHandlers, writerOf } from "./units.ts";
 import { FaultsKept, faultsHandlers } from "./faults.ts";
 import { answersHandlers, parseTranslation, TRANSLATE_SYSTEM, translatePrompt } from "./answers.ts";
@@ -274,6 +275,8 @@ METHOD_CAPABILITIES["knowledge.verifyWithModel"] = "review_verify";
 METHOD_CAPABILITIES["explorer.roots.setShared"] = "admin";
 METHOD_CAPABILITIES["voice.configure"] = "admin";
 METHOD_CAPABILITIES["image.schematic"] = "edit_design";
+// A cell's buying file, and the lines added to its BOM by hand (Q0115).
+for (const m of ["bom.setPlan", "bom.setLines"]) METHOD_CAPABILITIES[m] = "edit_design";
 // Taking in a project from another Qixi (Q0063).
 METHOD_CAPABILITIES["project.copy.take"] = "edit_design";
 // Porting (D0509): reading files the person names anywhere on this computer is for those who may edit, like datasheet.read.
@@ -600,6 +603,11 @@ export class Session {
   private libraries = new SymbolLibraries();
   /** Zhinü's part libraries: the generic one and the workspace's libraries/ folders (D0206, D0207). */
   private partLibraries = new PartLibraries(() => this.workspace);
+  /** The folder of an open cell in the knowledge base (relative); undefined: it isn't in it (a KiCad demo). */
+  private bomCellDir(id: string): string | undefined {
+    const dir = this.workspace && designDir(this.workspace, id);
+    return dir ? cellOfDesignDir(relKey(this.workspace!, dir)) : undefined;
+  }
   /** Getting the shared parts library (Qixi Q0057): a person's click, never by itself. */
   private sharedLibrary = new SharedLibrary({
     kb: () => this.workspace,
@@ -5000,6 +5008,21 @@ export class Session {
         for (const id of new Set([...this.opened.keys()])) this.toDesign(id, "files", { designId: id });
       },
     }),
+    // The whole BOM and its buying file (Qixi Q0115): packages/server/src/whole-bom-host.ts.
+    ...wholeBomHandlers({
+      workspace: () => this.workspace,
+      openCell: () => {
+        const d = this.design, e = this.engine, dir = d && this.bomCellDir(d.id);
+        return d && e ? { ...(dir ? { dir } : {}), id: d.id, state: e.state, board: !!this.boardWhere() } : undefined;
+      },
+      live: () => new Map([...this.opened].flatMap(([id, o]) => ((dir) => (dir ? [[dir, o.engine.state] as const] : []))(this.bomCellDir(id)))),
+      libraries: () => this.partLibraries,
+      changed: (cell, plan) => this.broadcast("buying", { cell, plan }),
+      linesChanged: (path) => {
+        this.broadcast("kbChanged", { paths: [path], items: { created: [], removed: [] } });
+        for (const id of [...this.opened.keys()]) this.toDesign(id, "files", { designId: id });
+      },
+    }),
     // Kept layout measurements (e11, D0495): packages/server/src/layout-measure.ts; not edits, allowed in view only.
     ...layoutMeasureHandlers({
       folder: () => (this.workspace && this.design ? designDir(this.workspace, this.design.id) : undefined),
@@ -5199,6 +5222,17 @@ export class Session {
         delivered++;
       }
       return { delivered };
+    },
+    // The BOM & configs window (Qixi Q0115): checked against the cell's own variants, then to the person's windows.
+    "view.bom": async (raw, client) => {
+      const w: WholeBom = await this.handlers["bom.whole"](raw.cell ? { cell: String(raw.cell) } : {}, client);
+      const req = { ...checkBomView(raw, w), cell: w.cell };
+      let delivered = 0;
+      for (const c of this.windowsFor(client)) {
+        this.send(c, { event: "bomView", data: { ...req, here: this.designIdOf(c) === w.cell, by: client.actor } });
+        delivered++;
+      }
+      return { delivered, cell: w.cell };
     },
     // Browser-kept settings (theme, key strip; batch 29 f3, D0498): to every window of the person the asker acts for,
     // whatever cell or app it shows (Zhinü and Niulang both apply it), not only those on the asker's cell.

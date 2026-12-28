@@ -174,6 +174,7 @@ test("a cell's layout on the other side, inside a cell inside a cell", async ({ 
   await page.locator("button.win-cell").first().click();
   await page.getByRole("option", { name: "BOM & configs…" }).click();
   const configs = page.locator('.bc[aria-label="BOM & configs"]');
+  await configs.getByRole("button", { name: "Edit variants" }).click();
   await configs.locator('.bc-cfg[data-config="lite"]').click();
   await expect(configs).toHaveAttribute("data-config", "lite");
   await configs.getByRole("button", { name: "Export BOM…" }).click();

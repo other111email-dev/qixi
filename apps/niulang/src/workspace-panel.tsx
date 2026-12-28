@@ -19,7 +19,7 @@ import { AssemblyForm, askAssemblyForm } from "./assembly-form.tsx";
 import { showPanel } from "./panels.tsx";
 import { openKnowledge } from "./knowledge-open.ts";
 import { useNiulang } from "./state.tsx";
-import { openInZhinu } from "./other-app.ts";
+import { openBom, openInZhinu } from "./other-app.ts";
 import { CELL_VIEW_APP, type CellViewKey } from "@qixi/workbench";
 import { workspaceOrder } from "@zhinu/core";
 import { ELSEWHERE, onBreadboard, onlyBreadboard, opensHere, pathTo, targetOf, workspaceCells, workspaceRows } from "./workspace-rows.ts";
@@ -102,6 +102,7 @@ export function WorkspacePanel() {
   /** A view row (Q0029): 3D and Assembly open the cell in the 3D window, Drawing its drawing, Zhinü's views in Zhinü. */
   const openView = (cell: string, view: CellViewKey) => {
     const it = s.items.find((i) => i.id === cell);
+    if (view === "config" && it) return openBom(it.id);
     if (CELL_VIEW_APP[view] === "zhinu") return void (it && openInZhinu((m, p) => s.client.call(m as never, p as never) as Promise<unknown>, it, s.setError));
     if (view === "drawing") return openDrawing(cell, false);
     if (view === "whiteboard") return openWhiteboardView(cell, false);

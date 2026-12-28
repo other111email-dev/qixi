@@ -66,6 +66,8 @@ async function openWindow(page: Page) {
   await item.click();
   const w = page.locator('.bc[aria-label="BOM & configs"]');
   await expect(w).toBeVisible();
+  // It opens at What's in it since batch 54 (Qixi Q0115; b54-whole-bom.spec.ts).
+  await w.getByRole("button", { name: "Edit variants" }).click();
   return w;
 }
 

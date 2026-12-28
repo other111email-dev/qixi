@@ -21,6 +21,12 @@ export function zhinuUrl(cell: { dir: string }, design: string | undefined): str
   return design ? `${location.origin}/?design=${encodeURIComponent(design)}` : undefined;
 }
 
+/** A cell's BOM & configs (Qixi Q0115): a window of Zhinü's page, so here when Niulang's window is on that page, else there. */
+export function openBom(cell: string): void {
+  if (location.pathname.startsWith("/niulang")) window.open(`${location.origin}/?bom=${encodeURIComponent(cell)}`, "qixi-zhinu");
+  else window.dispatchEvent(new CustomEvent("zhinu-tab", { detail: { tab: "table", table: "bom", cell } }));
+}
+
 export async function openInZhinu(call: Call, cell: { dir: string; title: string; folders?: string[] }, say: (msg: string) => void): Promise<void> {
   let design: string | undefined;
   if (!cell.dir.startsWith("libraries/")) {

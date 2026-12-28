@@ -27,6 +27,8 @@ import { can } from "../../role.ts";
 import { openDatasheet, openTab } from "../../workbench/tabs.ts";
 import { download, TableView, toast } from "../TableView.tsx";
 import { PartViewsPane } from "./design.tsx";
+import { WholeBomView } from "./whole-bom.tsx";
+import { bomViews, useBomView } from "../bom-view-store.ts";
 import { undoRedo } from "../../undo-note.ts";
 import { cellLoaded } from "../../live.ts";
 
@@ -37,7 +39,32 @@ const ask = (q: string) => window.prompt(q)?.trim() || undefined;
 /** The config's own row (its differences from its base), as written: what every edit changes. */
 const rawOf = (t: CellRowsTable, name: string): CellRow => t.rows.find((r) => r.row === name) ?? { row: name };
 
-export function BomConfigsSource() {
+/**
+ * The window (Qixi Q0115, batch 54): What's in it, To buy, and Edit variants, which is all this window was before
+ * (Q0022). `cell`: another cell than the open one, such as an assembly without a schematic; its variants are only shown.
+ */
+export function BomConfigsSource({ cell }: { cell?: string }) {
+  const z = useZhinu(), openCell = z.src.designId, loaded = cellLoaded(z.src);
+  const other = cell !== undefined && cell !== openCell ? cell : undefined, id = other ?? openCell;
+  const shown = useCellRows(z.src.client, loaded && !other ? openCell : "");
+  const v = useBomView(id), view = other && v.view === "edit" ? "tree" : v.view;
+  if (!other && !z.project) return <div className="wb-message">Open a cell first.</div>;
+  const chip = (k: typeof view, word: string, title?: string) => <button type="button" className={`chip${view === k ? " on" : ""}`} aria-pressed={view === k} title={title} onClick={() => bomViews.set(id, { view: k })}>{word}</button>;
+  const listed = other ? z.src.designs.some((d) => d.id === other) : false;
+  const tabs = (
+    <span className="bc-rule" role="group" aria-label="View">
+      {chip("tree", "What's in it")}
+      {chip("list", "To buy")}
+      {other
+        ? <button type="button" className="chip" disabled={!listed} title={listed ? "Opens this cell, to change its variants" : "This cell has no schematic: ask in the chat to change its variants"} onClick={() => { bomViews.set(id, { view: "edit" }); z.src.open(other); openTab({ tab: "table", table: "bom" }); }}>Edit variants</button>
+        : chip("edit", "Edit variants", "Make and change variants, edit the parts of this cell, export its own BOM")}
+    </span>
+  );
+  if (view === "edit") return <EditVariants tabs={tabs} />;
+  return <div className="bc" aria-label="BOM & configs" data-cell={id}><WholeBomView key={id} cell={other} id={id} shownAs={shown.row} showAs={(row) => !other && shown.setRow(row)} tabs={tabs} /></div>;
+}
+
+function EditVariants({ tabs }: { tabs: ReactNode }) {
   const z = useZhinu();
   const client = z.src.client;
   const cell = z.src.designId;
@@ -102,7 +129,8 @@ export function BomConfigsSource() {
   const editDesign = isAsDrawn(sel) && canEdit;
   const byId = useMemo(() => new Map(lines.map((l) => [l.id, l])), [lines]);
 
-  const table = useMemo<DataTable>(() => ({
+  // A column with nothing in it is left out (batch 54).
+  const whole = useMemo<DataTable>(() => ({
     kind: "bom",
     title: `BOM & configs · ${sel}`,
     columns: [
@@ -143,6 +171,7 @@ export function BomConfigsSource() {
       };
     }),
   }), [lines, others, parts, sel, editDesign, effFilter, uses]); // eslint-disable-line react-hooks/exhaustive-deps
+  const table = useMemo<DataTable>(() => ({ ...whole, columns: whole.columns.filter((c) => !["Footprint", "MPN", "Uses"].includes(c.key) || !whole.rows.length || whole.rows.some((r) => r.cells[c.key] && r.cells[c.key] !== "—")) }), [whole]);
 
   // The part card: the selected line, in a config.
   const [picked, setPicked] = useState<string>();
@@ -230,6 +259,7 @@ export function BomConfigsSource() {
         </nav>
 
         <div className="bc-main">
+          {tabs}
           {raw && eff ? (
             <ConfigHeader t={t!} raw={raw} eff={eff} canEdit={canEdit} setRaw={setRaw} remove={() => void removeConfig(sel)} baseName={base} changes={counts.get(sel) ?? 0} />
           ) : (
@@ -284,7 +314,7 @@ export function BomConfigsSource() {
                 ) : undefined}
               />
             </div>
-            <PartViewsPane parts={line?.refs.flatMap((r) => (parts.get(r) ? placedPart(project, parts.get(r)!.uuid) ?? [] : []))} />
+            {line && <PartViewsPane parts={line?.refs.flatMap((r) => (parts.get(r) ? placedPart(project, parts.get(r)!.uuid) ?? [] : []))} />}
           </div>
 
           <div className="bc-below">

@@ -108,9 +108,8 @@ export function ViewInk({ ink, host, cam }: { ink: InkStore; host: React.RefObje
   // Only the first window open on this cell writes followed ink back (the others draw it where it is).
   const writer = useSyncExternalStore(ink.subscribe, () => st.follows?.(win, model.id) ?? true);
 
-  // Ink follows its face (Niulang 0222): with every body of the cell (shown or not), after each (re)load. Where the
-  // assembly has them: this is written to the file, and a part moved for show (a driven joint) hasn't moved.
-  const bodies = useMemo(() => (s.loaded ? s.viewer.current?.inkBodies({ hidden: true, designed: true }) ?? [] : []), [s.loaded, model.id]);
+  // Ink follows its face (Niulang 0222): with every body of the cell (shown or not), after each (re)load.
+  const bodies = useMemo(() => (s.loaded ? s.viewer.current?.inkBodies({ hidden: true }) ?? [] : []), [s.loaded, model.id]);
   const followed = useMemo(() => followMarks(kept, model.id, bodies), [kept, bodies, model.id]);
   const marks = followed.marks;
   const written = useRef(new Map<string, string>());

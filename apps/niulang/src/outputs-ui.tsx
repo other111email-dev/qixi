@@ -15,6 +15,7 @@
  *    name, Save. Again after the tree changed: the next revision, and which placed parts would change (said in a line).
  */
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { openBom } from "./other-app.ts";
 import { type CommandDef, downloadFromKb, registerCommands } from "@qixi/workbench";
 import type { CellInput, MassAnswer, ParamsView, Vec3 } from "@niulang/core";
 import { useKeymap } from "./keys.tsx";
@@ -100,6 +101,7 @@ export function useOutputCommands() {
       { id: "view.export3mf", title: "Export 3MF of the part or assembly (for printing; each part its own object)", short: "Export 3MF", where: "3D view", words: ["export", "3mf", "print", "3d print", "slicer"], disabled: any, run: () => exportMesh("3mf") },
       { id: "view.exportStep", title: "Export STEP of the part or assembly (each part its own named product, in its colour)", short: "Export STEP", where: "3D view", words: ["export", "step", "stp", "cad", "colour", "color", "assembly"], disabled: any, run: () => exportMesh("step") },
       { id: "view.exportParts", title: "Export the parts list, with the cut list of its frames (CSV)", short: "Export parts list", where: "3D view", words: ["export", "bom", "parts list", "cut list", "csv", "bill of materials", "frame", "spreadsheet"], disabled: any, run: () => { const x = S(); if (x.model) savePartsList(x, x.model.id); } },
+      { id: "view.bom", title: "BOM & configs: all this is made of, and what to buy", short: "BOM & configs", where: "3D view", words: ["bom", "bill of materials", "shopping list", "buy", "order", "variants", "configs"], disabled: any, run: () => { const x = S(); if (x.model) openBom(x.model.id); } },
       { id: "view.exportDxf", title: "Export DXF of the picked flat face (for laser cutting)", short: "Export DXF", where: "3D view", words: ["export", "dxf", "laser", "cut", "outline", "profile", "2d"], disabled: flatFace, run: () => {
         const x = S(), p = x.picked, v = x.viewer.current;
         const r = p && v ? v.refOfFace(p.body, p.faces[0]!) : undefined;

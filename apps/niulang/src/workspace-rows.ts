@@ -16,7 +16,7 @@
  * whiteboards from workspace tree too"; their ink moves in t8, Files reads them till then). Rows show the name only;
  * the kind, where it comes from and the path are the row's hint (D0452 §3).
  */
-import { type CellView, type CellViewKey, cellViewRows, KNOWLEDGE_ROW, listedViews, type TreeRow, viewOfRowKey } from "@qixi/workbench";
+import { type CellView, type CellViewKey, cellViewRows, KNOWLEDGE_ROW, listedViews, type TreeRow, viewOfRowKey, withBom } from "@qixi/workbench";
 import type { Methods } from "@niulang/core";
 import { cellIcon } from "./icons.tsx";
 
@@ -73,7 +73,8 @@ export function workspaceCells(items: ItemRow[], open: string | undefined, mine:
 
 /** A Niulang cell's views (its `views/` folders, session API 42), with the words its rows show. */
 export function niulangViews(i: ItemRow): CellView[] {
-  return listedViews(i.views ?? []).map((key) => ({ key }));
+  const views = i.views ?? [];
+  return listedViews(i.dir.startsWith("libraries/") ? views : withBom(views)).map((key) => ({ key }));
 }
 
 export function workspaceRows(w: WorkspaceInput): TreeRow[] {

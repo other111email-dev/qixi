@@ -6,7 +6,7 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { ACTION_IDS, checkAppKeymaps, checkCompanion, checkRecent, checkWorkspaceCells, checkLibraryPrefs, checkDockLayouts, checkPlotMouse, checkPythonPrefs, mergePythonPrefs, agentEditsDefault, type EditAction, normalizeCombo, type Prefs, SymbolStyle, migratePrefs, PREFS_SCHEMA_VERSION, prefsNow } from "@zhinu/core";
+import { ACTION_IDS, checkAppKeymaps, checkBomPrefs, checkCompanion, checkRecent, checkWorkspaceCells, checkLibraryPrefs, checkDockLayouts, checkPlotMouse, checkPythonPrefs, mergePythonPrefs, agentEditsDefault, type EditAction, normalizeCombo, type Prefs, SymbolStyle, migratePrefs, PREFS_SCHEMA_VERSION, prefsNow } from "@zhinu/core";
 
 export class PrefsStore {
   private file: string;
@@ -242,6 +242,7 @@ export class PrefsStore {
     if (patch.workspace !== undefined) clean.workspace = checkWorkspaceCells(patch.workspace, cur.workspace);
     // The library window's sizes and inputs mode (batch 18, Zhinü D0382): a patch over what the person has.
     if (patch.library !== undefined) clean.library = checkLibraryPrefs(patch.library, cur.library);
+    if (patch.bom !== undefined) clean.bom = checkBomPrefs(patch.bom, cur.bom);
     // The dock layout per app and cell (batch 36 q2, D0520): a patch per cell over what the person has.
     if (patch.dockLayouts !== undefined) clean.dockLayouts = checkDockLayouts(patch.dockLayouts, cur.dockLayouts);
     const next: Prefs = { ...cur, ...clean, schemaVersion: PREFS_SCHEMA_VERSION, ...(clean.keymap ? { keymap: clean.keymap } : {}), ...(clean.agentInk ? { agentInk: { ...cur.agentInk, ...clean.agentInk } } : {}), ...(clean.partViews ? { partViews: { ...cur.partViews, ...clean.partViews } } : {}), ...(clean.gridBackground ? { gridBackground: { ...cur.gridBackground, ...clean.gridBackground } } : {}), ...(clean.python ? { python: mergePythonPrefs(cur.python, clean.python) } : {}) };

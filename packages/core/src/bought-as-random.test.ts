@@ -10,7 +10,9 @@ import { expect, it } from "vitest";
 import { applyRow, baseChain, type CellRow, type CellRowChange, type CellRowsTable, cellTableText, keepGivenFor, parseCellTable, setRow } from "./cell-table.ts";
 import { bomCsvOf, configChecks, configParts } from "./config-bom.ts";
 import type { Project } from "./model.ts";
+import { buyList, emptyPlan } from "./buy-list.ts";
 import { ITEM_FIELD } from "./system.ts";
+import { wholeBom } from "./whole-bom.ts";
 
 /** A part's numbers by name, the one that counts first. */
 const NAMES = { mpn: ["MPN", "Manufacturer Part Number", "Mfr P/N", "Part #"], lcsc: ["LCSC", "LCSC Part #", "JLC PN"], digikey: ["Digi-Key_PN", "DK_Part_Number"] } as const;
@@ -28,11 +30,16 @@ function random(seed: number) {
 const same = (a: Id, b: Id) => a.place === b.place && a.own === b.own && a.value.toLowerCase() === b.value.toLowerCase() && a.footprint === b.footprint;
 const numbersIn = (f: Record<string, string> = {}) => Object.entries(f).filter(([k, v]) => KIND_OF.has(k) && v && v !== "Basic").map(([field, number]) => ({ field, kind: KIND_OF.get(field)!, number }));
 
+/** The maker's number that is shown, when it is only one. */
+const top0 = (listed: { field: string; kind: Kind; number: string }[]) => {
+  const all = [...new Set(listed.filter((l) => l.kind === "mpn").map((l) => l.number))];
+  return all.length === 1 ? all : [];
+};
 /** Another cell in the drawn one's place is that cell, whatever Value a block of it was once drawn with. */
 const asCell = (id: Id, atHome: string): Id => (id.place.startsWith("card") && id.place !== atHome ? { ...id, value: id.place } : id);
 
 it("every listed number was given for the part as it is, or the lists say they aren't sure", { timeout: 60_000 }, () => {
-  const met = { sure: 0, doubtful: 0, none: 0, left: 0, behind: 0, several: 0, older: 0 };
+  const met = { sure: 0, doubtful: 0, none: 0, left: 0, behind: 0, several: 0, older: 0, whole: 0 };
   for (let seed = 1; seed <= 1500; seed++) {
     const { n, pick, some } = random(seed * 7919);
     const numbers = (chance: number) => {
@@ -127,7 +134,7 @@ it("every listed number was given for the part as it is, or the lists say they a
       for (const g of given) if (g.step && !listed.some((l) => l.kind === g.kind && l.number === g.number) && g.id.place !== ids[g.step]!.place && ids.slice(g.step).every((x) => x.place === id.place) && !given.some((x) => x.kind === g.kind && x.step >= g.step && x.id.place === id.place)
         && !chain.slice(g.step).some((x) => Object.entries(x.changes?.["R1"]?.fields ?? {}).some(([k]) => KIND_OF.get(k) === g.kind))) expect(said, `${g.number} is another part's, and not named\n${at}`).toContain(g.number);
       // Sure: one hand gave them all, for the part exactly as it is; with a number given again comes what it had come with.
-      if (listed.length && !doubt) {
+      {
         // Another maker's number is another part, though a shop's number is the same.
         const mpns = (a: string[]) => a.filter((x) => x.startsWith("mpn ")), anotherMpn = (now: string[], was: string[]) => mpns(now).length > 0 && mpns(was).length > 0 && !mpns(now).some((x) => was.includes(x));
         const together: { id: Id; all: Set<string> }[] = [];
@@ -136,7 +143,13 @@ it("every listed number was given for the part as it is, or the lists say they a
           for (const g of mine) if (!same(g.id, at)) together.push({ id: g.id, all: new Set(mine.filter((x) => same(x.id, g.id)).map((x) => `${x.kind} ${x.number}`)) });
           together.push({ id: at, all: new Set([...now, ...together.filter((x) => [at.place, ids[step - 1]?.place].includes(x.id.place) && now.some((g) => x.all.has(g)) && !anotherMpn(now, [...x.all])).flatMap((x) => [...x.all])]) });
         }
-        expect(together.some((x) => same(x.id, id) && listed.every((l) => x.all.has(`${l.kind} ${l.number}`))), `given for another part, or by different hands, and not said\n${at}`).toBe(true);
+        // The whole BOM counts a number only when it is that very part's; another one is named.
+        const w = wholeBom("t", (x) => (x === "t" ? { id: x, title: x, drawing: p, configs: t } : { id: x, title: x, configs: { schemaVersion: 2, options: [], default: "std", rows: ["std", "brass", "steel"].map((row) => ({ row })) } })), buy = buyList(w, emptyPlan(), { [row]: 1 });
+        const bought = buy.lines.filter((l) => l.need).flatMap((l) => w.parts[l.part]!.approved.map((a) => a.mpn));
+        for (const m of bought) expect(together.some((x) => same(x.id, id) && x.all.has(`mpn ${m}`)), `the whole BOM buys ${m}\n${at}`).toBe(true);
+        for (const m of top0(listed)) if (!bought.includes(m)) expect([...buy.said, ...buy.missing].join(), `${m} isn't in the whole BOM, and not named\n${at}`).toContain(m);
+        met.whole += bought.length;
+        if (listed.length && !doubt) expect(together.some((x) => same(x.id, id) && listed.every((l) => x.all.has(`${l.kind} ${l.number}`))), `given for another part, or by different hands, and not said\n${at}`).toBe(true);
       }
 
       // Everything that lists parts shows the same.

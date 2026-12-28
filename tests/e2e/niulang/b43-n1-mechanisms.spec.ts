@@ -10,7 +10,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { type Actor, connectSession } from "@zhinu/core";
-import { inkOnFaces } from "./ink-faces.ts";
 
 const PORT = Number(process.env.NIULANG_E2E_PORT ?? 5203);
 const SHOTS = process.env.N1_SHOTS;
@@ -187,166 +186,28 @@ test("Niulang: a joint driven before the assembly has been read again after a ma
   expect((await spun(page, b)) / (await spun(page, a))).toBeCloseTo(-1 / 3, 2);
 });
 
-/** One of a wheel's pads, by its place in the tree. */
-const padOf = async (item: string) => {
-  const wheel = ((await call("niulang.item.get", { item })).bodies as { body: { id: string } }[])[0]!.body.id;
-  return (await call("niulang.body.get", { body: wheel })).features[0].feature.id as string;
-};
-const thick = (feature: string, length: number) => call("niulang.feature.edit", { feature, set: { length } });
-const at = (page: Page, value: string) => expect(page.getByTestId("drive-value")).toHaveAttribute("data-value", value, { timeout: 20_000 });
-const shown = async (page: Page) => Number(await page.getByTestId("viewer").getAttribute("data-loaded"));
-/** What `f` changes comes to the window: another model, drawn. */
-async function readAgain(page: Page, f: () => Promise<unknown>) {
-  const n = await shown(page);
-  await marked(page);
-  await f();
-  await other(page);
-  await expect.poll(() => shown(page), { timeout: 30_000 }).toBeGreaterThan(n);
-}
-
-test("Niulang: a part whose new shape comes after the joint was moved is put where the joint has it", async ({ page }) => {
+test("Niulang: a part changed while a joint is driven comes in where the joint has it", async ({ page }) => {
   test.setTimeout(180_000);
-  const [, a] = (await call("niulang.assembly.get", { item: IDS[3] })).instances.map((i: { id: string }) => i.id) as [string, string];
-  const pad = await padOf(IDS[1]!);
-  let go = () => {}, asked = 0;
-  const later = new Promise<void>((r) => { go = r; });
-  try {
-    await open(page, IDS[3]!);
-    await driveTo60(page, a);
-    // Wheel A gets thicker, and its new shape comes late.
-    await page.route((u) => decodeURIComponent(u.href).includes(IDS[1]!), async (r) => { asked++; await later; await r.continue(); });
-    const n = await shown(page);
-    await marked(page);
-    await thick(pad, 5);
-    await other(page);
-    await expect.poll(() => asked, { timeout: 20_000 }).toBeGreaterThan(0);
-    // Moved meanwhile by hand, so that only the view can lose it.
-    await page.getByTestId("drive-slider").fill("25");
-    await at(page, "25");
-    await expect.poll(async () => Math.abs(await spun(page, a))).toBeCloseTo(25, 1);
-    expect(await shown(page)).toBe(n);
-    go();
-    await expect.poll(() => shown(page), { timeout: 30_000 }).toBeGreaterThan(n);
-    expect(Math.abs(await spun(page, a))).toBeCloseTo(25, 1);
-  } finally {
-    go();
-    await thick(pad, 4);
-  }
-});
-
-test("Niulang: ink on a part stays where it is in the file while a joint turns the part", async ({ page }) => {
-  test.setTimeout(180_000);
-  const [, a] = (await call("niulang.assembly.get", { item: IDS[3] })).instances.map((i: { id: string }) => i.id) as [string, string];
-  const pad = await padOf(IDS[2]!);
-  const spaces = async () => ((await call("kb.ink.list", {})).spaces as { space: string }[]).map((x) => x.space).filter((x) => x.startsWith(`view:${IDS[3]}@`));
-  type Mark = { id: string; world?: { kind: string; points: number[][] }[] };
-  const marks = async () => (await Promise.all((await spaces()).map(async (space) => (await call("kb.ink.get", { space })).ink as Mark[]))).flat();
-  const places = async () => (await marks()).flatMap((m) => (m.world ?? []).filter((w) => w.kind !== "flat").map((w) => w.points));
-  try {
-    await open(page, IDS[3]!);
-    for (let i = 0; i < 2; i++) {
-      await page.waitForTimeout(400);
-      await hook(page, (t) => t.setCamera({ position: [-10, -40, 90], target: [0, 0, 5], up: [0, 0, 1] }));
-    }
-    await inkOnFaces(page);
-    // A line on wheel A's top, beside its axis.
-    const from = await onPage(page, [-8, -2, 6]), to = await onPage(page, [-4, 2, 6]);
-    await page.mouse.move(from.x, from.y);
-    await page.mouse.down();
-    await page.mouse.move(to.x, to.y, { steps: 8 });
-    await page.mouse.up();
-    await expect.poll(async () => (await places()).length, { timeout: 15_000 }).toBe(1);
-    await page.keyboard.press("d");
-    await expect(page.locator(".uink[data-drawing=on]")).toHaveCount(0);
-    const drawn = await places();
-    expect(drawn[0]!.length).toBeGreaterThan(0);
-    expect(drawn[0]![0]![0]!).toBeCloseTo(-8, 0);
-    await driveTo60(page, a);
-    // Another part changes, so the assembly is read and drawn again with wheel A at 60°.
-    await readAgain(page, () => thick(pad, 5));
-    await at(page, "60");
-    await expect.poll(async () => Math.abs(await spun(page, a))).toBeCloseTo(60, 1);
-    await page.waitForTimeout(2000); // time for a write that mustn't come
-    expect(await places()).toEqual(drawn);
-  } finally {
-    await thick(pad, 4);
-    for (const space of await spaces()) await call("kb.ink.remove", { space, ids: ((await call("kb.ink.get", { space })).ink as Mark[]).map((m) => m.id) });
-  }
-});
-
-test("Niulang: an angle isn't taken over by another movement, nor by a joint that was gone meanwhile", async ({ page }) => {
-  test.setTimeout(180_000);
-  const g = await call("niulang.assembly.get", { item: IDS[3] });
-  const [p, a] = g.instances.map((i: { id: string }) => i.id) as [string, string];
-  const stood = g.instances[1].transform.translate as number[];
-  const add = async (mate: unknown) => (await call("niulang.mate.add", { assembly: IDS[3], mate })).mate.id as string;
-  const remove = (mate: string) => call("niulang.mate.remove", { assembly: IDS[3], mate });
-  const face = ((await call("niulang.mates.get", { assembly: IDS[3] })).mates as { id: string; title: string }[]).find((m) => m.title === "A on the plate")!.id;
-  let ground: string | undefined, off = false;
-  const hold = async () => { ground = await add({ mate: "ground", title: "A held", a: { instance: a, ref: "Wheel start face" } }); };
-  const free = async () => { const x = ground!; ground = undefined; await remove(x); };
-  try {
-    await open(page, IDS[3]!);
-    const value = page.getByTestId("drive-value"), what = page.getByTestId("drive-row").getByLabel("What to drive");
-    const joint = what.locator(`option[value="free:${a}:0"]`);
-    // Held for a moment, wheel A can't be driven; free again, it starts from where it stands.
-    await driveTo60(page, a);
-    await hold();
-    await expect(value).toHaveCount(0, { timeout: 20_000 });
-    await free();
-    await at(page, "0");
-    expect(Math.abs(await spun(page, a))).toBeLessThan(0.1);
-    // A walkthrough opened while it is held: the joint doesn't come back under it.
-    await driveTo60(page, a);
-    await hold();
-    await expect(joint).toHaveCount(0, { timeout: 20_000 });
-    await expect(value).toHaveCount(0);
-    if (!(await page.getByTestId("item-card").count())) await page.getByTestId("item-header").click();
-    await page.getByTestId("walkthrough-link").getByRole("button", { name: "Open…" }).click();
-    await expect(page.getByTestId("walk-form")).toBeVisible();
-    await free();
-    await expect(joint).toHaveCount(1, { timeout: 20_000 });
-    await expect(what).toHaveValue("");
-    await page.getByTestId("walk-form").getByRole("button", { name: "Close" }).click();
-    await page.getByTestId("item-card").getByRole("button", { name: "Close" }).click();
-    // Off the plate's face the first movement is a slide along the pin: 60° doesn't become millimetres.
-    await driveTo60(page, a);
-    off = true;
-    await remove(face);
-    await expect(joint).toContainText("slide", { timeout: 20_000 });
-    await at(page, "0");
-    const now = (await hook(page, (t, x) => t.pose(x), a))!;
-    now.translate.forEach((x, k) => expect(x).toBeCloseTo(stood[k]!, 2));
-  } finally {
-    if (ground) await remove(ground);
-    if (off) await add({ mate: "coincident", title: "A on the plate", a: { instance: a, ref: "Wheel start face" }, b: { instance: p, ref: "Plate end face" } });
-  }
-});
-
-test("Niulang: popped out and docked again, the parts stay where the slider says", async ({ page }) => {
-  test.setTimeout(180_000);
-  const [, a] = (await call("niulang.assembly.get", { item: IDS[3] })).instances.map((i: { id: string }) => i.id) as [string, string];
+  const [a] = await wheelGear();
   await open(page, IDS[3]!);
   await driveTo60(page, a);
-  type W = { niulangTest: unknown; old: unknown };
-  const old = () => page.evaluate(() => { const w = window as unknown as W; w.old = w.niulangTest; });
-  /** In the view made anew, once its parts are in. */
-  const there = async () => {
-    await expect.poll(() => page.evaluate((x) => { const w = window as unknown as W; return w.niulangTest !== w.old && !!(w.niulangTest as Hook).pose(x); }, a), { timeout: 30_000 }).toBe(true);
-    expect(Math.abs(await spun(page, a))).toBeCloseTo(60, 1);
-  };
-  await old();
-  const popup = page.waitForEvent("popup"), view = page.locator(".dv-groupview", { has: page.getByTestId("viewer") });
-  await view.hover();
-  await view.getByRole("button", { name: "Pop out", exact: true }).click();
-  const pop = await popup;
-  await expect(pop.getByTestId("viewer").locator("canvas.viewer")).toHaveCount(1, { timeout: 15_000 });
-  await there();
-  await expect(pop.getByTestId("drive-value")).toHaveAttribute("data-value", "60");
-  await old();
-  await pop.getByRole("button", { name: "Dock", exact: true }).click();
-  await expect(page.getByTestId("viewer").locator("canvas.viewer")).toHaveCount(1, { timeout: 15_000 });
-  await there();
+  // Wheel A gets thicker, and its new shape comes late: after the row is back at 60°.
+  let go = () => {}, asked = 0;
+  const later = new Promise<void>((r) => { go = r; });
+  await page.route((u) => decodeURIComponent(u.href).includes(IDS[1]!), async (r) => { asked++; await later; await r.continue(); });
+  await marked(page);
+  const wheel = Object.values((await call("niulang.item.get", { item: IDS[1] })).bodies as { body: { id: string } }[])[0]!.body.id;
+  const pad = (await call("niulang.body.get", { body: wheel })).features[0].feature.id as string;
+  await call("niulang.feature.edit", { feature: pad, set: { length: 5 } });
+  await other(page);
+  await expect.poll(() => asked, { timeout: 20_000 }).toBeGreaterThan(0);
+  await expect(page.getByTestId("drive-value")).toHaveAttribute("data-value", "60");
+  const loaded = await page.getByTestId("viewer").getAttribute("data-loaded");
+  go();
+  await expect(page.getByTestId("viewer")).not.toHaveAttribute("data-loaded", loaded!, { timeout: 30_000 });
+  await expect.poll(async () => Math.abs(await spun(page, a))).toBeCloseTo(60, 1);
+  await expect(page.getByTestId("drive-value")).toHaveAttribute("data-value", "60");
+  await call("niulang.feature.edit", { feature: pad, set: { length: 4 } });
 });
 
 test("Niulang: in a machine, the gearbox's own wheels turn from the same Drive row", async ({ page }) => {

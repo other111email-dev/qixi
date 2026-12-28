@@ -233,6 +233,10 @@ export * from "./cell-family.ts";
 export * from "./cell-table.ts";
 export * from "./bought-as.ts";
 export * from "./config-bom.ts";
+export * from "./whole-bom.ts";
+export * from "./bom-lines.ts";
+export * from "./buy-list.ts";
+export * from "./bom-view.ts";
 /** Unit records' folder (`production/units`, D0459), for hosts that don't import @zhinu/kb themselves. */
 export { UNITS_DIR } from "@zhinu/kb";
 /** The cell layout (Qixi Q0008, kbSchemaVersion 6) and one generalised cell (Q0006), for packages that reach @zhinu/kb only through core. */

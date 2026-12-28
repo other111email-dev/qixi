@@ -35,6 +35,7 @@ import { NOTE_TOOLS } from "./note-tools.ts";
 import { SYSTEM_TOOLS } from "./system-tools.ts";
 import { UNITS_TOOLS } from "./units-tools.ts";
 import { CELL_TABLE_TOOLS } from "./cell-table-tools.ts";
+import { WHOLE_BOM_TOOLS } from "./whole-bom-tools.ts";
 import { LAB_TOOLS } from "./lab-tools.ts";
 import { DIAGNOSIS_TOOLS } from "./diagnosis-tools.ts";
 import { PART_TOOLS } from "./part-tools.ts";
@@ -2263,6 +2264,7 @@ export const TOOLS: ToolDef[] = [
   // Notes on the sheet, picked per export (Qixi Q0026, batch 33 m3).
   ...NOTE_TOOLS,
   ...CELL_TABLE_TOOLS,
+  ...WHOLE_BOM_TOOLS,
   ...inModule("system", SYSTEM_TOOLS),
   ...inModule("units", UNITS_TOOLS),
   ...inModule("lab", LAB_TOOLS),

@@ -10,7 +10,7 @@ import { checkEditorParams } from "../access/methods.ts";
 import { isChatId, readIndex } from "../chat-folder.ts";
 import { nameTaken } from "../workspace.ts";
 import { refuseFile, sameName } from "./archive.ts";
-import { withoutPlaces } from "./places.ts";
+import { withoutOwn, withoutPlaces } from "./places.ts";
 import { lookOf, thereIs } from "./swap.ts";
 import { mayHoldVerdicts, withoutMarks } from "./verdicts.ts";
 import { isLines, isPage, isPast, walk } from "./files.ts";
@@ -81,7 +81,8 @@ async function digests(root: string, dir: string, own?: string): Promise<Map<str
       if (!rest.length) continue;
       h.update(rest.join("\n"));
     } else {
-      const data = await readFile(join(root, dir, f.path));
+      const data = withoutOwn(`${dir}/${f.path}`, await readFile(join(root, dir, f.path)));
+      if (!data) continue;
       // As the file going out has it: verdicts without where they came from, runs without this computer's folders.
       if (f.size <= MAX_TEXT && mayHoldVerdicts(f.path) && !isPast(f.path)) h.update(withoutMarks(f.path, data.toString("utf8")));
       else h.update(own !== undefined ? withoutPlaces(`${dir}/${f.path}`, data, own) : data);

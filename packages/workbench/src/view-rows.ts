@@ -64,6 +64,9 @@ export interface CellView {
   here?: boolean;
 }
 
+/** A project cell's folders for `listedViews`: an assembly has a BOM whether or not a variant was ever made (Qixi Q0115). A library cell is bought as one part: it has none. */
+export const withBom = (folders: readonly string[]): readonly string[] => (folders.includes("assembly") ? [...folders, "config"] : folders);
+
 /**
  * The view folder names of a cell (`views/<name>/`, anything inside) → the views the tree lists, in its order. Names
  * the tree doesn't list (simulation, firmware, software, a view of another name) are left out: their windows are
