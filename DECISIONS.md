@@ -710,7 +710,7 @@ Cited in code as D0001 (or Zhinü D0001). 482 records.
 
 ### Niulang (mechanical CAD)
 
-Cited in code as Niulang 0001 or Niulang D0001; listed here as N0001. 234 records.
+Cited in code as Niulang 0001 or Niulang D0001; listed here as N0001. 235 records.
 
 - **N0001** Build Niulang the same way as Zhinü, with the same documentation and rules — proposed
 - **N0002** Niulang is a separate project and a client of Zhinü's knowledge base engine — proposed
@@ -946,3 +946,4 @@ Cited in code as Niulang 0001 or Niulang D0001; listed here as N0001. 234 record
 - **N0266** A walkthrough builds the assembly up: parts lie beside it until their step, then go in; an order that can't be built is named, and an agent's is refused — proposed
 - **N0267** How a part warms up: CalculiX over time with 1 W from each source, and a small network fitted to it — proposed
 - **N0268** An assembly and its breadboard come in one first picture — proposed
+- **N0269** Ink belongs to the part, however the part is turned for show — proposed

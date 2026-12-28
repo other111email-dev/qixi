@@ -55,7 +55,9 @@ if (what === "make") {
 }
 if (what === "add") {
   const s = await open(kept.id, kept.editor);
-  await s.call("cell.importNetlist", { name: rest[0], text: "* divider\nV1 in 0 DC 10\nR1 in out 1k\nR2 out 0 1k\n.end\n" });
+  // A text of its own each time: the very same one opens the cell made of it before, under the name it has.
+  const r = await s.call("cell.importNetlist", { name: rest[0], text: `* ${rest[0]}\nV1 in 0 DC 10\nR1 in out 1k\nR2 out 0 1k\n.end\n` });
+  check(`${rest[0]} is made, not found`, !r.there, r.there ?? "new");
   s.close();
 } else {
   // Whoever looks after the server gets the same answer as for one that isn't there.
@@ -71,5 +73,5 @@ check("the shared one opens too, with nothing of it", ((x) => Array.isArray(x) &
 s.close();
 shared.close();
 if (what === "make") console.log(kept.id);
-if (failed.length) console.error(`Failed: ${failed.join("; ")}`);
+if (failed.length) console.error(`Failed: ${failed.join("; ")}\nThe cells it lists: ${cells}`);
 process.exit(failed.length ? 1 : 0);

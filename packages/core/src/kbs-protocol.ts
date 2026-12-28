@@ -24,8 +24,10 @@ export interface KbsMine {
   kbs: KbMine[];
   /** Deleted ones the person kept: still on the server, and can be brought back. */
   deleted: { id: string; name: string; at: string }[];
-  /** Browsers that signed in as the person after this one did, and that they haven't said are theirs. None: left out. */
+  /** Other browsers signed in as the person that they haven't said are theirs, older ones too. None: left out. */
   newDevices?: { id: string; label: string; at: string }[];
+  /** This browser is new itself: it can't answer about those until an earlier one said yes to it. */
+  newHere?: true;
 }
 export interface KbPerson {
   name: string;
@@ -42,7 +44,7 @@ export type KbPeople = {
 };
 export type KbsAsk =
   | { do: "own" }
-  /** About one of `newDevices`: it is theirs, or it isn't and is signed out. */
+  /** About one of `newDevices`: it is theirs, or it isn't and is signed out, with what was added there. */
   | { do: "device"; id: string; mine: boolean }
   | { do: "make"; name: string }
   | { do: "people"; id: string }

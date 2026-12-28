@@ -31,8 +31,8 @@ export interface KbApiOptions {
   changed(): void;
   /** It was deleted: its process saves and ends. */
   gone(id: string): Promise<void>;
-  /** Carries a project from one to another (Q0118, carry.ts); `may` is asked before each step. */
-  carry(o: { from: KbEntry; to: KbEntry; project: string; person: string; move: boolean; sure: boolean; may(): boolean }): Promise<{ stays: string[] } | Omit<KbCarried, "id" | "name">>;
+  /** Carries a project from one to another (Q0118, carry.ts); `by`: the person's id, whose places it takes; `may` is asked before each step. */
+  carry(o: { from: KbEntry; to: KbEntry; project: string; person: string; by: string; move: boolean; sure: boolean; may(): boolean }): Promise<{ stays: string[] } | Omit<KbCarried, "id" | "name">>;
 }
 type Person = ReturnType<AccessStore["people"]>[number];
 
@@ -70,9 +70,9 @@ export class KbApi {
     };
   }
 
-  private news(device: string): Pick<KbsMine, "newDevices"> {
+  private news(device: string): Pick<KbsMine, "newDevices" | "newHere"> {
     const newDevices = this.o.store.newDevices(device);
-    return newDevices.length ? { newDevices } : {};
+    return newDevices.length ? { newDevices, ...(this.o.store.mayAnswer(device) ? {} : { newHere: true as const }) } : {};
   }
 
   /** Whom somebody shares a knowledge base with, and so knows. An owner of the server has everybody on their Server page. */
@@ -131,7 +131,7 @@ export class KbApi {
       };
       const no = why(), to = kbs.get(String(a.to));
       if (no !== undefined || !to) throw new KbRefusal(no ?? NOT_HERE);
-      const r = await this.o.carry({ from: kb, to, project, person: me.name, move, sure: a.sure === true, may: () => why() === undefined });
+      const r = await this.o.carry({ from: kb, to, project, person: me.name, by: me.id, move, sure: a.sure === true, may: () => why() === undefined });
       return "stays" in r ? { ...this.mine(me), stays: r.stays } : { ...this.mine(me), carried: { id: to.id, name: to.name, ...r } };
     }
     if (!found.me.keeps) throw new KbRefusal("Only an owner of this knowledge base can do that");

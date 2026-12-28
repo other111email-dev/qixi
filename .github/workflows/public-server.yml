@@ -273,6 +273,7 @@ jobs:
         # Q0119, with systemd's own walls around the service. On the second machine: there is no way back from it.
         run: |
           try() { node scripts/server-try-several.mjs "$URL" "$RUNNER_TEMP/several.json" "$@"; }
+          trap 'code=$?; if [ "$code" != 0 ]; then echo "The cells on the disk:"; ssh server "find /var/lib/qixi/kbs -name schematic.jsonl -printf \"%TT %p\\n\"" || true; fi; exit $code' EXIT
           "$RUNNER_TEMP/timed" "kbs on" ssh server qixi-server kbs on
           ssh server 'systemctl show qixi -p ReadWritePaths --value' | tee said.txt
           grep -q "/var/lib/qixi/kbs" said.txt

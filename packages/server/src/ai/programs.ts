@@ -29,7 +29,7 @@ export function programHandlers(host: { gate(): Gate | undefined; standing(c: Ca
     },
     "ai.program.add": ({ name }, c) => {
       const { gate, person } = who(c);
-      const { id, key, at } = gate.store.addProgram(person, typeof name === "string" && name.trim() ? name : "Claude Code");
+      const { id, key, at } = gate.store.addProgram(person, typeof name === "string" && name.trim() ? name : "Claude Code", c.access?.device);
       const l = list(gate, person);
       return { program: l.programs.find((p) => p.id === id) ?? { id, name: String(name), at }, key, ...(l.url ? { url: l.url } : {}) };
     },

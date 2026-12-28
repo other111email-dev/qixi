@@ -8,7 +8,7 @@ import { type KbMine, type KbsAnswer, type KbsAsk, type KbsError, type KbsMine, 
 let mine: KbsMine | undefined, asked = false;
 const fns = new Set<() => void>();
 const set = (m: KbsMine) => {
-  mine = { person: m.person, kbs: m.kbs, deleted: m.deleted, ...(m.newDevices ? { newDevices: m.newDevices } : {}) };
+  mine = { person: m.person, kbs: m.kbs, deleted: m.deleted, ...(m.newDevices ? { newDevices: m.newDevices } : {}), ...(m.newHere ? { newHere: m.newHere } : {}) };
   for (const f of fns) f();
 };
 

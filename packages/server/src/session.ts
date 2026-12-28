@@ -933,15 +933,21 @@ export class Session {
    * watches ends by itself after a while), an add-on's calculation, a call that isn't answered yet. `waits`: a program is
    * connected, straight or at /mcp, and would find its session gone.
    */
-  working(now = Date.now()): { work: boolean; waits: boolean } {
+  working(now = Date.now()): { work: boolean; waits: boolean; whose?: string[]; unsaid?: true } {
+    // Each with who started it, as far as it says. What an agent asked for has its model's name: that is no person here.
+    const by: (string | undefined)[] = [
+      ...this.jobs.running().map((j) => j.by), ...this.chat.snapshot().conversations.filter((c) => c.running).map((c) => c.person), ...this.code.working().map((r) => r.by),
+      ...this.hostAddons.filter((a) => a.working?.()).map(() => undefined), ...[...this.calls].filter((c) => now - c.at < CALL_COUNTS_MS).map((c) => c.by),
+    ];
+    const ids = by.map((name) => (name === undefined ? undefined : this.gate?.store.personId(name))), whose = [...new Set(ids.filter((i) => i !== undefined))];
     return {
-      work: this.jobs.running().length > 0 || this.chat.snapshot().conversations.some((c) => c.running) || this.code.working().length > 0
-        || this.hostAddons.some((a) => a.working?.()) || [...this.calls].some((c) => now - c.at < CALL_COUNTS_MS),
+      work: by.length > 0,
+      ...(by.length ? { whose, ...(ids.includes(undefined) ? { unsaid: true as const } : {}) } : {}),
       waits: [...this.clients.values()].some((c) => !c.info.inProcess && now - Math.max(c.since, c.called ?? 0) < PROGRAM_COUNTS_MS),
     };
   }
   /** Calls being answered. */
-  private readonly calls = new Set<{ at: number }>();
+  private readonly calls = new Set<{ at: number; by: string | undefined }>();
   /** The main thread's budget (Q0054): long synchronous stretches are logged with what ran. */
   readonly stalls = new StallWatch();
   private offJobs: () => void;
@@ -1629,6 +1635,7 @@ export class Session {
       },
       floor: () => this.limits?.floor,
       niulangOff: () => this.hostAddons.some((a) => a.manifest.id === "niulang") && !this.features.isOn("niulang"),
+      keysLeft: () => !!this.gate?.store.keysLeft(),
     }));
   }
   private page: ServerPage | undefined;
@@ -2559,7 +2566,7 @@ export class Session {
       if (ACTIVE.has(msg.method) && !client.scoped) client.active = Date.now();
       let result: unknown;
       // The main thread's budget (Q0054): the handler's own first stretch is timed, and stretches while it runs logged.
-      const token = this.stalls.begin(msg.method), going = { at: (client.called = Date.now()) };
+      const token = this.stalls.begin(msg.method), going = { at: (client.called = Date.now()), by: personBehind(client.actor) };
       this.calls.add(going);
       try {
         const call = () => this.as(client, () => this.stalls.slice(msg.method, () => h(msg.params as never, client as Client & { actor: Actor })));

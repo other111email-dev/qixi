@@ -73,3 +73,16 @@ it("a backup is fetched from the knowledge base that the page is of, else the fr
   await at("/niulang/");
   expect((await import("../settings/Backups.tsx")).downloadAt({ path: "/api/backup/x" })).toBe("/api/backup/x");
 });
+
+it("a browser that is new says of the others, without buttons, and how to go on; another one has them", async () => {
+  const devices = [{ id: "d1", label: "Firefox on Linux", at: "2026-12-27T10:00:00Z" }];
+  for (const newHere of [true, undefined]) {
+    await at("/k/abc/");
+    vi.doMock("./kbs.ts", () => ({ useKbs: () => ({ ...all, newDevices: devices, ...(newHere ? { newHere } : {}) }), askKbs: async () => all }));
+    const { NewDevices } = await import("./NewDevices.tsx");
+    const text = await new Response((await prerender(createElement(NewDevices))).prelude).text();
+    expect(text).toContain("Firefox on Linux");
+    expect([text.includes("Yes, mine"), text.includes("This browser is new too")]).toEqual([!newHere, !!newHere]);
+  }
+  vi.doUnmock("./kbs.ts");
+});

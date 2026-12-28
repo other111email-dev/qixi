@@ -49,7 +49,7 @@ it("a link made in somebody's private knowledge base doesn't say where it was ma
 
 it("the Server page doesn't say how much room the others take", async () => {
   const kb = mkdtempSync(join(tmpdir(), "qixi-behind-")), s = statfsSync(kb), free = s.bavail * s.bsize;
-  const none = () => undefined, page = new ServerPage({ kb, people: () => [], here: () => false, ai: () => ({ models: [], keys: [], people: [], off: false }) as never, jobs: () => [], stopJob: none, live: () => [], stopLive: async () => undefined, backups: none, floor: () => free * 0.75, niulangOff: () => false });
+  const none = () => undefined, page = new ServerPage({ keysLeft: () => false, kb, people: () => [], here: () => false, ai: () => ({ models: [], keys: [], people: [], off: false }) as never, jobs: () => [], stopJob: none, live: () => [], stopLive: async () => undefined, backups: none, floor: () => free * 0.75, niulangOff: () => false });
   const said = async () => (await page.state()).look.find((l) => l.kind === "disk")!.text;
   expect(await said()).toMatch(/Below [\d.]+ [GM]B, one more backup's worth/);
   vi.stubEnv("QIXI_SEVERAL_KBS", "1");

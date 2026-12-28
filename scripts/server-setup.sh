@@ -1466,6 +1466,7 @@ kbs_on() {
   need_root; installed; lock
   if several; then say "several knowledge bases are on already"; return; fi
   [ -f "$OPT/current/apps/qixi/src/front/terminal.ts" ] || die "this version of Qixi has one knowledge base only: update it first"
+  say "good to know first: this keeps people apart inside Qixi. All knowledge bases run as one user of this machine and have one web address, so it doesn't hold against somebody who finds a hole in Qixi, nor against whoever runs the machine (docs/server.md, Several knowledge bases)"
   local drop=$UNITS/qixi.service.d
   mkdir -p "$VAR/kbs"; chmod 700 "$VAR/kbs"; own qixi:qixi "$VAR/kbs"
   mkdir -p "$drop"

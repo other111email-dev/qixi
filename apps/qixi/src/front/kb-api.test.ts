@@ -16,7 +16,7 @@ import type { KbProcess } from "./spawn.ts";
 
 const ORIGIN = "https://qixi.example.com", server: ServerMode = { origin: ORIGIN, host: "qixi.example.com", limits: DEFAULT_LIMITS };
 const PROXY = { host: server.host, "x-forwarded-for": "203.0.113.9", "x-forwarded-proto": "https" };
-let top: string, o: { config: string; shared: string; dir: string }, store: AccessStore, kbs: KbList, f: Front, cookie: Record<string, string>, told: Record<string, string[]>, hang = false;
+let top: string, o: { config: string; shared: string; dir: string }, store: AccessStore, kbs: KbList, f: Front, cookie: Record<string, string>, told: Record<string, string[]>, hang = false, said: string[];
 
 const signIn = (code: string) => `__Host-qixi_device=${store.redeem(code, "test")!.token}`;
 const start = async () => {
@@ -25,7 +25,7 @@ const start = async () => {
   kbs = new KbList(o);
   const dist = { zhinu: o.shared, niulang: o.shared }, who = whoBelongs(store, kbs);
   f = await startFront({
-    server, kbs, who, dist, port: 0, sleepMs: 60_000, max: 9, lookMs: 100_000, log: () => undefined, gate: new Gate({ server, store }),
+    server, kbs, who, dist, port: 0, sleepMs: 60_000, max: 9, lookMs: 100_000, log: (t) => void said.push(t), gate: new Gate({ server, store }),
     start: async (kb): Promise<KbProcess> => {
       const h = createServer((_q, r) => r.end(`in ${kb.id}`));
       await new Promise<void>((ok) => h.listen(0, "127.0.0.1", ok));
@@ -43,10 +43,12 @@ beforeEach(async () => {
   o = { config: join(top, "config"), shared: join(top, "kb"), dir: join(top, "kbs") };
   for (const d of Object.values(o)) mkdirSync(d);
   told = {};
+  said = [];
   hang = false;
   await start();
   cookie = {};
   for (const [person, level] of [["Ada", "owner"], ["Mei", "editor"], ["Ann", "viewer"]] as const) cookie[person] = signIn(store.invite({ person, level, by: "test" }).code);
+  store.setBringing(true);
 });
 afterEach(async () => {
   await f.close();
@@ -158,9 +160,24 @@ it("only who keeps it changes who is in it; there is always somebody who does", 
   store.removePerson("Mei");
   expect((await mine("Ann"))[1]).toMatchObject({ keeps: true, count: 2 });
   expect((await mine("Ada"))[1]).toMatchObject({ keeps: false });
+  // Written down: who comes later, though in it for longer, changes nothing; nor does a restart.
+  await opens(id, "Ada");
+  await f.close();
+  await start();
+  expect([(await mine("Ann"))[1]!.keeps, (await mine("Ada"))[1]!.keeps]).toEqual([true, false]);
   // Somebody new called Mei is somebody else.
   cookie["Mei"] = signIn(store.invite({ person: "Mei", level: "editor", by: "test" }).code);
   expect([(await mine("Mei")).map((k) => k.id), await opens(id, "Mei")]).toEqual([["shared"], false]);
+});
+
+it("somebody who edits keeps it before somebody who only looks", async () => {
+  const id = (await ask("Mei", { do: "make", name: "A" })).made!;
+  await ask("Mei", { do: "invite", id, person: "Ann", level: "viewer" });
+  await ask("Mei", { do: "invite", id, person: "Ada", level: "editor" });
+  await opens(id, "Ann");
+  await opens(id, "Ada");
+  store.removePerson("Mei");
+  expect([(await mine("Ann"))[1]!.keeps, (await mine("Ada"))[1]!.keeps]).toEqual([false, true]);
 });
 
 it("who is in none gets a page to make their own, and the shared one is an owner's to open and close", async () => {
@@ -241,7 +258,11 @@ it("whoever brings others who bring others fills nothing for the rest, and an ow
       else last = r.error!;
     }
   }
-  expect([store.everybody().people.length, last]).toEqual([3 + 30, expect.stringMatching(/through the same person/)]);
+  // Those she brought fill 20 of the 30: the rest is hers.
+  expect([store.everybody().people.length, last]).toEqual([3 + 20, expect.stringMatching(/through the same person/)]);
+  const hers = (await mine("Mei"))[1]!.id;
+  for (let i = 0; i < 10; i++) come((await ask("Mei", { do: "invite", id: hers, person: name(), level: "viewer" })).link);
+  expect((await ask("Mei", { do: "invite", id: hers, person: name(), level: "viewer" })).error).toMatch(/through the same person/);
   // Through many: room is kept for owners, in the list of people and of devices.
   for (let i = 0; store.everybody().people.length < 150; i++) signIn(store.invite({ person: `Known ${i}`, level: "viewer", by: "test" }).code);
   const annes = (await ask("Ann", { do: "make", name: "A" })).made!;
@@ -267,25 +288,97 @@ it("the devices of those one person brought don't fill the list either", async (
   store.addProgram("Mei", "mine");
 });
 
-it("a new browser in somebody's name is said in their other ones, and only those answer", async () => {
-  const news = async (as: string) => (JSON.parse((await http("/api/kbs", as)).body) as KbsAnswer).newDevices ?? [];
+const GOOGLE = { service: "google", sub: "not-hers", name: "x@example.com" } as const;
+const state = async (as: string) => JSON.parse((await http("/api/kbs", as)).body) as KbsAnswer;
+const news = async (as: string) => (await state(as)).newDevices ?? [];
+const link = (as: string) => {
+  const r = store.redeem(store.invite({ person: "Mei", level: "editor", by: "Ada" }).code, as)!;
+  cookie[as] = `__Host-qixi_device=${r.token}`;
+  return store.byToken(r.token)!.device;
+};
+const answer = (as: string, id: string, theirs: boolean) => ask(as, { do: "device", id, mine: theirs });
+
+it("browsers signed in as one person are told of each other; a new one can't answer until an earlier one said yes", async () => {
   expect(await news("Mei")).toEqual([]);
-  const link = () => signIn(store.invite({ person: "Mei", level: "editor", by: "Ada" }).code);
-  cookie["Mei by Ada"] = link();
-  const [d] = await news("Mei");
-  expect(d).toMatchObject({ label: "A browser" });
-  expect(await news("Mei by Ada")).toEqual([]); // it doesn't tell on itself, and can't answer for itself
-  expect((await ask("Mei by Ada", { do: "device", id: d!.id, mine: true })).error).toMatch(/answered already/);
-  expect((await ask("Ann", { do: "device", id: d!.id, mine: false })).error).toMatch(/answered already/);
-  expect((await ask("Mei", { do: "device", id: d!.id, mine: false })).newDevices).toBeUndefined();
-  expect([await opens("shared", "Mei by Ada"), await opens("shared", "Mei")]).toEqual([false, true]);
-  cookie["Mei's phone"] = link();
-  await ask("Mei", { do: "device", id: (await news("Mei"))[0]!.id, mine: true });
-  expect([await news("Mei"), await opens("shared", "Mei's phone")]).toEqual([[], true]);
+  const other = link("Other");
+  expect(await news("Mei")).toMatchObject([{ id: other, label: "A browser" }]);
+  const first = (await news("Other"))[0]!.id; // the older one, which nobody has said is theirs either
+  expect([(await state("Other")).newHere, (await state("Mei")).newHere]).toEqual([true, undefined]);
+  expect((await answer("Other", first, false)).error).toMatch(/new too/);
+  expect((await answer("Other", other, true)).error).toMatch(/answered already/);
+  expect((await answer("Ann", other, false)).error).toMatch(/answered already/);
+  // An older one that nobody knows can't answer for a newer one, for or against.
+  const phone = link("Phone"), third = link("Third");
+  expect([(await answer("Other", phone, false)).error, (await answer("Other", third, true)).error]).toEqual([expect.stringMatching(/new too/), expect.stringMatching(/new too/)]);
+  expect((await news("Mei")).map((d) => d.id)).toEqual([other, phone, third]);
+  await answer("Mei", other, false);
+  await answer("Mei", third, false);
+  expect((await answer("Mei", phone, true)).newDevices).toBeUndefined();
+  expect([await opens("shared", "Other"), await opens("shared", "Third"), await opens("shared", "Phone"), await opens("shared", "Mei")]).toEqual([false, false, true, true]);
+  // The phone answers now, and is asked once about the first one, which nobody vouched for.
+  expect([(await state("Phone")).newHere, (await news("Phone")).map((d) => d.id)]).toEqual([undefined, [first]]);
+  await answer("Phone", first, true);
+  // One more, known to the phone, is known to the first: nobody is asked twice.
+  const tablet = link("Tablet");
+  await answer("Phone", tablet, true);
+  expect([await news("Phone"), await news("Mei")]).toEqual([[], []]);
+  // The tablet has said nothing yet about the two before it; one answer is for both, since the phone knows the first.
+  expect((await news("Tablet")).map((d) => d.id)).toEqual([first, phone]);
+  await answer("Tablet", phone, true);
+  expect(await news("Tablet")).toEqual([]);
   // With one knowledge base nothing is noted.
   const one = new AccessStore(o.config);
   one.redeem(one.invite({ person: "Mei", level: "editor", by: "Ada" }).code, "x");
   expect(await news("Mei")).toEqual([]);
+});
+
+it("after everybody is signed out the first one may answer, and who comes back later is told of it", async () => {
+  store.signOutPerson("Mei");
+  const other = link("Other"), more = link("More");
+  await answer("Other", more, true); // strangers say yes to each other
+  link("Mei");
+  expect([(await news("Mei")).map((d) => d.id), (await state("Mei")).newHere]).toEqual([[other, more], true]);
+  // Nobody is locked out for good: signed out everywhere and a new link, and the one that uses it answers.
+  store.signOutPerson("Mei");
+  link("Mei");
+  expect([(await state("Mei")).newHere, await news("Mei"), await opens("shared", "Other")]).toEqual([undefined, [], false]);
+});
+
+it("no ends what was added there too: keys for programs, accounts, links, and whom those signed in", async () => {
+  const other = link("Other"), phone = link("Phone");
+  await answer("Mei", phone, true);
+  const key = store.addProgram("Mei", "theirs", other).key, mine = store.addProgram("Mei", "hers", store.byToken(cookie["Mei"]!.split("=")[1]!)!.device).key;
+  store.linkAccount(other, GOOGLE);
+  const again = store.signInWith(GOOGLE, "Again")!;
+  const far = store.redeem(store.invite({ person: "Mei", level: "editor", by: "Mei", phone: true, via: store.byToken(again.token)!.device }).code, "Far")!;
+  const unused = store.invite({ person: "Mei", level: "editor", by: "Mei", phone: true, via: store.byToken(far.token)!.device });
+  const last = store.addProgram("Mei", "last", store.byToken(far.token)!.device).key;
+  await answer("Mei", other, false);
+  expect([key, again.token, far.token, last].map((t) => store.byToken(t))).toEqual([undefined, undefined, undefined, undefined]);
+  expect([store.look(unused.code), store.signInWith(GOOGLE, "x"), store.accounts()]).toEqual([undefined, undefined, []]);
+  expect([await opens("shared", "Mei"), await opens("shared", "Phone"), store.byToken(mine)?.person]).toEqual([true, true, "Mei"]);
+  // Signed out by an owner instead: the same.
+  const next = link("Next"), hers = store.addProgram("Mei", "x", next).key;
+  store.removeDevice(next);
+  expect(store.byToken(hers)).toBeUndefined();
+});
+
+it("from the start only owners bring somebody new", async () => {
+  const fresh = new AccessStore(join(top, "fresh"));
+  expect(fresh.bringing()).toBe(false);
+  fresh.setBringing(true);
+  expect(fresh.bringing()).toBe(true);
+});
+
+it("whom a guest invites and who never comes is in nobody else's way", async () => {
+  for (const root of ["Ada", "Mei"]) {
+    const id = (await ask(root, { do: "make", name: "T" })).made!, guest = `Guest of ${root}`;
+    come((await ask(root, { do: "invite", id, person: guest, level: "editor" })).link);
+    const his = (await ask(guest, { do: "make", name: "P" })).made!, out: (string | undefined)[] = [];
+    for (let i = 0; i < 4; i++) out.push((await ask(guest, { do: "invite", id: his, person: `Q${"abcd"[i]} of ${root}`, level: "viewer" })).error);
+    expect(out).toEqual([undefined, undefined, undefined, expect.stringMatching(/3 people you invited/)]);
+    for (let i = 0; i < 10; i++) expect((await ask(root, { do: "invite", id, person: `R${"abcdefghij"[i]} of ${root}`, level: "viewer" })).error).toBeUndefined();
+  }
 });
 
 it("making one is answered at once, whatever other people's processes are doing", async () => {
@@ -312,6 +405,25 @@ it("the key a removed person kept in one that nobody opens any more is taken awa
   store.removePerson("Mei");
   for (let i = 0; i < 100 && kept(config).length + kept(other).length > 2; i++) await new Promise((r) => setTimeout(r, 50));
   expect([kept(config), kept(other)]).toEqual([["ann"], ["ann"]]);
+}, 30_000);
+
+it("a key that can't be taken away is tried again, and the owner is told that there is one, not where", async () => {
+  const id = (await ask("Mei", { do: "own" })).made!, { config } = kbs.get(id)!, ann = kbs.get((await ask("Ann", { do: "own" })).made!)!.config;
+  const ids = Object.fromEntries(store.people().map((p) => [p.name, p.id]));
+  const good = JSON.stringify({ schemaVersion: 1, off: false, models: [], keys: [], people: {}, who: { mei: ids["Mei"] }, aside: [], choices: { mei: { choice: "none" } }, kept: {} });
+  for (const at of [config, ann]) writeFileSync(join(at, "ai-own-keys.json"), JSON.stringify({ schemaVersion: 1, keys: { "mei|anthropic": { addedAt: "2026-01-01", sealed: "plain", data: JSON.stringify({ key: "secret-mei" }) } } }));
+  writeFileSync(join(config, "ai.json"), "{");
+  writeFileSync(join(ann, "ai.json"), good);
+  const there = (at: string) => readFileSync(join(at, "ai-own-keys.json"), "utf8").includes("secret-mei");
+  const until = async (ok: () => boolean) => { for (let i = 0; i < 100 && !ok(); i++) (await f.look(), await new Promise((r) => setTimeout(r, 50))); };
+  store.removePerson("Mei");
+  await until(() => store.keysLeft() && !there(ann));
+  expect([there(config), there(ann), store.keysLeft()]).toEqual([true, false, true]); // the other one is done all the same
+  await f.look();
+  expect(said.filter((t) => t.includes("AI key of somebody"))).toHaveLength(1);
+  writeFileSync(join(config, "ai.json"), good);
+  await until(() => !store.keysLeft());
+  expect([there(config), store.keysLeft()]).toEqual([false, false]);
 }, 30_000);
 
 it("one person can't fill the server's lists", async () => {

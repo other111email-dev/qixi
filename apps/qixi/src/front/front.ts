@@ -85,7 +85,7 @@ const goes = new WeakMap<IncomingMessage, { id: string | undefined }>();
 export async function startFront(o: FrontOptions): Promise<Front> {
   const { gate, kbs } = o;
   const log = o.log ?? ((l: string) => console.log(l));
-  const processes = new Processes({ start: o.start, sleepMs: o.sleepMs, max: o.max, log });
+  const processes = new Processes({ start: o.start, sleepMs: o.sleepMs, max: o.max, log, through: (id) => gate.store.through(id) });
   gate.headers = MARKS;
   gate.store.several = true;
 
@@ -103,7 +103,7 @@ export async function startFront(o: FrontOptions): Promise<Front> {
     const a = gate.accessOf(req), d = a?.device ? gate.store.byDevice(a.device) : undefined, id = d && gate.store.personId(d.person);
     return id === undefined ? undefined : { id, name: d!.person };
   };
-  const api = new KbApi({ kbs, store: gate.store, who: members, origin: o.server.origin, changed: () => void look(), gone: (id) => processes.end(id), carry: carrying({ dir: o.kbs.carrying, use: (kb) => awake(kb), log }) });
+  const api = new KbApi({ kbs, store: gate.store, who: members, origin: o.server.origin, changed: () => void look(), gone: (id) => processes.end(id), carry: carrying({ dir: o.kbs.carrying, use: (kb, by) => awake(kb, by, true), log }) });
   /** The knowledge base a request is for, if the person asking is in it. The same answer for one that isn't there. */
   const allowed = (req: IncomingMessage): KbEntry | undefined => isIn(kbs.get(goes.get(req)?.id ?? SHARED), personOf(req)?.id);
 
@@ -119,8 +119,8 @@ export async function startFront(o: FrontOptions): Promise<Front> {
   };
 
   /** Its process, which knows who is in it, until `done`. */
-  const awake = async (kb: KbEntry, by?: string) => {
-    const lease = await processes.use(kb, by), running = lease.running as KbProcess;
+  const awake = async (kb: KbEntry, by?: string, move = false) => {
+    const lease = await processes.use(kb, by, move), running = lease.running as KbProcess;
     try {
       await tell(kb, running);
     } catch (e) {
@@ -334,17 +334,27 @@ export async function startFront(o: FrontOptions): Promise<Front> {
    * What removed people left in knowledge bases that sleep: a key of their own at an AI service. A process does it for its own, but one that is
    * only theirs never starts again (Q0119).
    */
-  const forgotten = new Map<string, string>();
+  const forgotten = new Map<string, string>(), cant = new Map<string, string>();
   const forget = async () => {
     try {
-      const gone = gate.store.removed(), upTo = `${gone.length} ${gone.at(-1)?.id}`;
-      for (const kb of gone.length ? [...kbs.list(), ...kbs.deleted()] : []) {
+      const gone = gate.store.removed(), upTo = `${gone.length} ${gone.at(-1)?.id}`, there = [...kbs.list(), ...kbs.deleted()];
+      for (const id of [...cant.keys()]) if (!there.some((kb) => kb.id === id)) cant.delete(id);
+      for (const kb of gone.length ? there : []) {
         if (forgotten.get(kb.id) === upTo || !existsSync(join(kb.config, "ai-own-keys.json"))) continue;
         const { forgetOwnKeys } = await import("@zhinu/server/own-keys");
         if (!processes.asleep(kb.id)) continue; // it does it itself; looked at again
-        forgetOwnKeys(kb.config, gate.store);
-        forgotten.set(kb.id, upTo);
+        try {
+          forgetOwnKeys(kb.config, gate.store);
+          forgotten.set(kb.id, upTo);
+          cant.delete(kb.id);
+        } catch (e) {
+          // Not done: tried again at the next look, and the owner is told, without where.
+          const why = (e as Error).message;
+          if (cant.get(kb.id) !== why) log(`Qixi: the AI key of somebody who was removed is still in ${kb.config}: ${why}`);
+          cant.set(kb.id, why);
+        }
       }
+      gate.store.setKeysLeft(cant.size > 0);
     } catch (e) {
       log(`Qixi: keys of people who were removed couldn't be taken away: ${(e as Error).message}`);
     }

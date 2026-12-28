@@ -49,6 +49,8 @@ export function accessHandlers(host: AccessHandlerHost): Handlers {
     "access.unlink": ({ id }, c) => {
       const g = gate(c), s = host.standing(c), a = g.accounts(s?.level === "owner").find((x) => x.id === String(id));
       if (!a || (s?.level !== "owner" && !(s?.person && samePerson(a.person, s.person)))) throw a ? new AccessRefusal(accessRefusal(s?.level ?? "viewer", "owner")) : new Error("That account isn't used here any more");
+      // It would sign the person's own browsers out, for one that nobody has said is theirs (Q0117).
+      if (s?.level !== "owner" && c.access?.device && !g.store.mayAnswer(c.access.device)) throw new AccessRefusal("This browser is new: first say in an earlier one of yours that it is you");
       g.store.unlinkAccount(a.id, c.access?.device);
       return null;
     },
@@ -127,7 +129,7 @@ export function accessHandlers(host: AccessHandlerHost): Handlers {
     "access.phone": (_p, c) => {
       const g = gate(c), at = g.signInAddresses()[0];
       if (!at) return { enabled: false, hint: g.lan ? "This computer has no address on a network now: connect it to the Wi-Fi, then type /phone again." : NO_LAN.replace("then make the link", "then type /phone again") };
-      const i = g.store.invite({ person: c.actor.id, level: "owner", by: c.actor.id, phone: true });
+      const i = g.store.invite({ person: c.actor.id, level: "owner", by: c.actor.id, phone: true, ...(c.access?.device ? { via: c.access.device } : {}) });
       const url = `${at}/sign-in#${i.code}`;
       return { enabled: true, url, qrSvg: qrSvg(url, 5), ...(g.server ? {} : { fingerprint: g.lan!.fingerprint }), expires: i.expires };
     },

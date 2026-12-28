@@ -10,11 +10,11 @@ import type { Carrier } from "@zhinu/server/between";
 import type { KbApiOptions } from "./kb-api.ts";
 import { type KbEntry, KbRefusal } from "./kbs.ts";
 
-/** `use`: the process of a knowledge base, awake until `done`. `dir`: for the file while it is on its way. */
-export function carrying(o: { dir: string; use(kb: KbEntry): Promise<{ carrier: Carrier; done(): void }>; log(line: string): void }): KbApiOptions["carry"] {
+/** `use`: the process of a knowledge base, awake for a person until `done`. `dir`: for the file while it is on its way. */
+export function carrying(o: { dir: string; use(kb: KbEntry, by: string): Promise<{ carrier: Carrier; done(): void }>; log(line: string): void }): KbApiOptions["carry"] {
   rmSync(o.dir, { recursive: true, force: true }); // left when the server was cut off
   let busy = false;
-  return async ({ from, to, project, person, move, sure, may }) => {
+  return async ({ from, to, project, person, by, move, sure, may }) => {
     // One at a time: each may take room for a large project twice.
     if (busy) throw new KbRefusal("Another project is on its way just now. Try again in a moment");
     busy = true;
@@ -24,11 +24,11 @@ export function carrying(o: { dir: string; use(kb: KbEntry): Promise<{ carrier: 
     };
     try {
       mkdirSync(o.dir, { recursive: true, mode: 0o700 });
-      const a = await o.use(from);
+      const a = await o.use(from, by);
       leases.push(a);
       const sent = await a.carrier.send({ project, person, file, links: move && !sure });
       if (sent.links.length) return { stays: sent.links };
-      const b = await o.use(to);
+      const b = await o.use(to, by);
       leases.push(b);
       still();
       const { folder, notes } = await b.carrier.take({ file, person });

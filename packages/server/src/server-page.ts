@@ -26,6 +26,8 @@ export interface ServerPageHost {
   floor(): number | undefined;
   /** Niulang is there and turned off in this knowledge base. */
   niulangOff(): boolean;
+  /** A removed person's own AI key couldn't be taken away (Q0119). */
+  keysLeft(): boolean;
 }
 
 const gb = (n: number) => (n >= 1e9 ? `${(n / 1e9).toFixed(n < 1e10 ? 1 : 0)} GB` : `${Math.round(n / 1e6)} MB`);
@@ -79,6 +81,7 @@ export class ServerPage {
     const out: ServerLook[] = [], ai = this.h.ai();
     if (ai.broken) out.push({ kind: "ai", text: ai.broken });
     if (ai.off && ai.models.length) out.push({ kind: "off", text: "Your server's AI is off for everyone but you" });
+    if (this.h.keysLeft()) out.push({ kind: "key", text: "The AI key of somebody who was removed is still on the server's disk: a file beside it can't be read. Qixi's log says which one, and Qixi tries again by itself." });
     for (const p of ai.people)
       for (const [id, use] of Object.entries(p.use)) {
         const m = ai.models.find((x) => x.id === id);

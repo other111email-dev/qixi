@@ -4,20 +4,20 @@ import type { KbEntry } from "./kbs.ts";
 import { KbAway, Processes, type Running } from "./processes.ts";
 
 const kb = (id: string): KbEntry => ({ id, name: id, folder: `/x/${id}`, config: `/c/${id}` });
-interface Made extends Running { id: string; end(): void; stopped: number; killed: number; busyNow: boolean; waitsNow: boolean; stopsAtOnce: boolean }
+interface Made extends Running { id: string; end(): void; stopped: number; killed: number; busyNow: boolean; whose?: string[]; waitsNow: boolean; stopsAtOnce: boolean }
 let made: Made[], now: number, hold: Promise<void> | undefined, broken: string | undefined;
 beforeEach(() => { made = []; now = 1_000_000; hold = broken = undefined; });
 
 const start = async (k: KbEntry): Promise<Running> => {
   let end!: () => void;
   const ended = new Promise<void>((ok) => (end = ok));
-  const m: Made = { id: k.id, port: 1, key: "k", ended, end, stopped: 0, killed: 0, busyNow: false, waitsNow: false, stopsAtOnce: true, busy: async () => ({ work: m.busyNow, waits: m.waitsNow }), stop: () => { m.stopped++; if (m.stopsAtOnce) end(); }, kill: () => { m.killed++; end(); } };
+  const m: Made = { id: k.id, port: 1, key: "k", ended, end, stopped: 0, killed: 0, busyNow: false, waitsNow: false, stopsAtOnce: true, busy: async () => ({ work: m.busyNow, waits: m.waitsNow, ...(m.whose ? { whose: m.whose } : { unsaid: true as const }) }), stop: () => { m.stopped++; if (m.stopsAtOnce) end(); }, kill: () => { m.killed++; end(); } };
   if (broken === undefined) made.push(m);
   await hold;
   if (broken !== undefined) throw new Error(broken);
   return m;
 };
-const several = (o: Partial<{ max: number; sleepMs: number; stopMs: number }> = {}) => new Processes({ start, sleepMs: 1000, max: 10, now: () => now, log: () => undefined, ...o });
+const several = (o: Partial<{ max: number; sleepMs: number; stopMs: number; through: (p: string) => string }> = {}) => new Processes({ start, sleepMs: 1000, max: 10, now: () => now, log: () => undefined, ...o });
 const ticks = () => new Promise((r) => setTimeout(r, 5));
 
 describe("starting", () => {
@@ -197,16 +197,43 @@ describe("room for many at once", () => {
     // Somebody else who waits for one of hers too: that is theirs to have.
     expect(made.map((m) => m.id)).toEqual(["a", "b", "x", "y"]);
   });
-  it("work that goes on without a page counts for who left it; without work it doesn't", async () => {
+  it("work that goes on without a page counts for who started it, not for who looked in", async () => {
     const p = several({ max: 5 });
-    for (const x of ["a", "b"]) (await p.use(kb(x), "mei")).done();
-    for (const m of made) m.busyNow = true;
+    for (const x of ["a", "b"]) {
+      (await p.use(kb(x), "mei")).done();
+      (await p.use(kb(x), "ann")).done();
+    }
+    for (const m of made) (m.busyNow = true, m.whose = ["mei"]);
     await expect(p.use(kb("c"), "mei")).rejects.toMatchObject({ again: true, message: expect.stringMatching(/work going on/) });
     await p.use(kb("c"), "ann");
     await p.use(kb("shared"), "mei");
     made[0]!.busyNow = false;
     await p.use(kb("d"), "mei");
     expect(made.map((m) => `${m.id}${m.stopped}`)).toEqual(["a0", "b0", "c0", "shared0", "d0"]); // there was room: nothing had to go
+  });
+  it("work that has nobody's name is its maker's", async () => {
+    const p = several({ max: 5 }), hers = (id: string) => ({ ...kb(id), by: "mei" });
+    for (const x of ["a", "b"]) (await p.use(hers(x), "ann")).done();
+    for (const m of made) m.busyNow = true;
+    await p.use(kb("c"), "ann");
+    await expect(p.use(hers("d"), "mei")).rejects.toMatchObject({ again: true });
+  });
+  it("who came here through somebody counts with them", async () => {
+    const p = several({ max: 5, through: (x) => (x.startsWith("mei") ? "mei" : x) });
+    await p.use(kb("a"), "mei");
+    await p.use(kb("b"), "mei's guest");
+    await expect(p.use(kb("c"), "mei's other guest")).rejects.toMatchObject({ again: true });
+    await p.use(kb("c"), "ann");
+  });
+  it("a move counts for whose it is, and may take one place more", async () => {
+    const p = several({ max: 5 });
+    await p.use(kb("a"), "mei");
+    await p.use(kb("b"), "mei");
+    const to = await p.use(kb("c"), "mei", true);
+    await expect(p.use(kb("d"), "mei")).rejects.toMatchObject({ again: true });
+    await expect(p.use(kb("d"), "mei", true)).rejects.toMatchObject({ again: true });
+    to.done();
+    await p.use(kb("d"), "ann");
   });
   it("one that doesn't answer or doesn't end holds nobody else back", async () => {
     const p = several({ max: 3 });

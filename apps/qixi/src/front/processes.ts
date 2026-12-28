@@ -9,7 +9,7 @@
  *    grows. Nothing is started because something ended, so there is no loop without somebody there.
  *  - There is room for so many at once. Places are given in the order they were asked for, each at once when there is one, and
  *    who waits for somebody else's process to answer or to end holds nobody else back. The shared one always has its place, and
- *    one person has at most half of the others: those they have open, wait for, or left work going on in.
+ *    one person has at most half of the others: those they have open, wait for, or left work going on in. Who came here through somebody counts with them.
  *  - None is left behind: a process ends, saving, when its line to the front breaks, however the front ended.
  */
 import { type KbEntry, SHARED } from "./kbs.ts";
@@ -31,7 +31,8 @@ export interface Running {
   /** Settles when it has ended. */
   ended: Promise<void>;
 }
-export interface Busy { work: boolean; waits: boolean }
+/** `whose`: the ids of who started the work, as far as it is known; `unsaid`: some has nobody's name, or there was no answer. */
+export interface Busy { work: boolean; waits: boolean; whose?: string[]; unsaid?: true }
 /** Starts one; throws when it can't run, with why, and then nothing of it is left. `stop`: it isn't wanted any more. */
 export type Start = (kb: KbEntry, stop: AbortSignal) => Promise<Running>;
 
@@ -69,8 +70,10 @@ interface Entry {
   users: number;
   /** The same, for each person. */
   by: Map<string, number>;
-  /** Who had it open since it runs: work that goes on without a page is theirs. */
+  /** Who had it open since it runs: only their work can go on in it. */
   had: Set<string>;
+  /** Moves of a project that use it (carry.ts): see `use`. */
+  moves: number;
   /** It is asked whether something goes on in it. */
   asking?: boolean;
   /** It takes long to end. */
@@ -91,7 +94,8 @@ interface Entry {
 interface Waiting { e: Entry; knows: Map<Entry, { said: Busy; used: number }>; ok(): void; no(e: Error): void }
 
 export class Processes {
-  private readonly o: { start: Start; sleepMs: number; max: number; stopMs?: number; now?: () => number; log?: (line: string) => void };
+  /** `through`: whom a person counts with: whom an owner let in, for who came through them. */
+  private readonly o: { start: Start; sleepMs: number; max: number; through?: (person: string) => string; stopMs?: number; now?: () => number; log?: (line: string) => void };
   private readonly entries = new Map<string, Entry>();
   private closing = false;
 
@@ -103,18 +107,27 @@ export class Processes {
     (this.o.log ?? console.log)(`Qixi: ${line}`);
   }
 
-  /** The process of a knowledge base, started if need be, and kept awake until `done`. `by`: for whom. */
-  async use(kb: KbEntry, by?: string): Promise<Lease> {
+  private through = (person: string): string => this.o.through?.(person) ?? person;
+
+  /**
+   * The process of a knowledge base, started if need be, and kept awake until `done`. `by`: for whom. `move`: for a move from one to another,
+   * which needs two while a page is open in the first. There is one move at a time on the whole server, so it may take one place more than
+   * the person has, and counts for them like any other.
+   */
+  async use(kb: KbEntry, person?: string, move = false): Promise<Lease> {
+    const by = person === undefined ? undefined : this.through(person);
     let e = this.entries.get(kb.id);
-    if (!e) this.entries.set(kb.id, (e = { kb, users: 0, by: new Map(), had: new Set(), lastUsed: this.now(), failed: [] }));
+    if (!e) this.entries.set(kb.id, (e = { kb, users: 0, by: new Map(), had: new Set(), moves: 0, lastUsed: this.now(), failed: [] }));
     const entry = e;
     entry.users++;
+    if (move) entry.moves++;
     if (by !== undefined) (entry.by.set(by, (entry.by.get(by) ?? 0) + 1), entry.had.add(by));
     let over = false;
     const done = () => {
       if (over) return;
       over = true;
       entry.users--;
+      if (move) entry.moves--;
       if (by !== undefined) {
         const n = entry.by.get(by)! - 1;
         if (n) entry.by.set(by, n);
@@ -231,7 +244,7 @@ export class Processes {
         const many = this.tooMany(w);
         if (many === "asked") continue;
         if (many) {
-          over(() => w.no(new KbAway(`You have ${this.each} knowledge base${this.each === 1 ? "" : "s"} open beside the shared one, or work going on in ${this.each === 1 ? "it" : "them"}: as many as one person may on this server. Close the pages of ${this.each === 1 ? "that one" : "one of them"} first, or let its work end`, 10, true)));
+          over(() => w.no(new KbAway(`You have ${this.each} knowledge base${this.each === 1 ? "" : "s"} open beside the shared one, or work going on in ${this.each === 1 ? "it" : "them"}: as many as one person may on this server, together with whom they brought here. Close the pages of ${this.each === 1 ? "that one" : "one of them"} first, or let its work end`, 10, true)));
           continue;
         }
         if (this.there().length < this.places) {
@@ -263,20 +276,24 @@ export class Processes {
   /** Whether everybody who waits for this one has as many as they may: open ones, those they got a place for, and those they left work in. */
   private tooMany(w: Waiting): boolean | "asked" {
     let asked = false;
+    const most = this.each + (w.e.moves ? 1 : 0);
     // Without a person it is the server's own doing.
     const all = [...w.e.by.keys()].map((p) => {
       const others = this.there().filter((x) => x !== w.e), open = others.filter((x) => x.by.has(p) || (x.placed && x.had.has(p))).length; // also one they asked for and didn't wait for
-      if (open >= this.each) return true;
-      const leftIn = others.filter((x) => x.running && !x.users && x.had.has(p));
-      if (open + leftIn.length < this.each) return false;
-      if (open + leftIn.filter((x) => this.said(w, x)?.work).length >= this.each) return true;
-      const unknown = leftIn.filter((x) => !this.said(w, x));
+      if (open >= most) return true;
+      const left = others.filter((x) => x.running && !x.by.has(p) && (x.had.has(p) || this.maker(x) === p));
+      if (open + left.length < most) return false;
+      if (open + left.filter((x) => this.worksFor(x, p, this.said(w, x))).length >= most) return true;
+      const unknown = left.filter((x) => !this.said(w, x));
       for (const x of unknown) this.ask(x);
       if (unknown.length) asked = true;
       return false;
     });
     return asked ? "asked" : all.length > 0 && all.every(Boolean);
   }
+  private maker = (x: Entry) => (x.kb.by === undefined ? undefined : this.through(x.kb.by));
+  /** Work that goes on in it is this person's. What has nobody's name is its maker's, never somebody's who only looked in. */
+  private worksFor = (x: Entry, p: string, b: Busy | undefined): boolean => !!b?.work && (!!b.whose?.some((i) => this.through(i) === p) || ((b.unsaid || !b.whose) && this.maker(x) === p));
   private said(w: Waiting, x: Entry): Busy | undefined {
     const k = w.knows.get(x);
     return k && k.used === x.lastUsed ? k.said : undefined;

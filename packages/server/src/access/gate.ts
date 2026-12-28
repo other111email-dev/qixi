@@ -82,7 +82,8 @@ export class Gate {
   /** Answers `/mcp` for a program with a key (`@zhinu/mcp/http`, handed in through HostOptions.mcp). */
   programs: ((req: IncomingMessage, res: ServerResponse, access: Access) => void) | undefined;
   private readonly sweep: NodeJS.Timeout;
-  private readonly before = new BeforeSignIn();
+  /** By the store's clock, which a test can hold still. */
+  private readonly before = new BeforeSignIn(() => this.store.now());
   /** Google and GitHub: only a server has the one address that they send people back to. */
   private readonly with: SignInWith | undefined;
 

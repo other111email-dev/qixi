@@ -13,7 +13,7 @@
  * every write, and MAX_PEOPLE / MAX_INVITES / MAX_DEVICES refuse more.
  */
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { closeSync, mkdirSync, openSync, readFileSync, rmSync, statSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { type AccessAccount, type AccessAnyone, type AccessAsk, type AccessDevice, type AccessInvite, type AccessLevel, type AccessPerson, AccessRefusal, PERMISSION, SERVICE_NAME } from "@zhinu/core";
@@ -33,8 +33,8 @@ export const MAX_DEVICES = 200;
 export const MAX_PROGRAMS = 10;
 /** Browsers one account keeps signed in: one more ends the one not seen for longest, so nobody fills the list for the others. */
 export const MAX_ACCOUNT_DEVICES = 10;
-/** People one person brought to the server who haven't signed in yet (Q0117): nobody fills the list for the others. */
-export const MAX_BROUGHT = 10;
+/** People one person brought to the server who haven't signed in yet (Q0117), and fewer for one who was brought: nobody fills the list for the others. */
+export const MAX_BROUGHT = 10, MAX_GUEST_BROUGHT = 3;
 /**
  * Everybody who came through one person whom an owner let in, also through those they brought (Q0117), and the browsers of all of them. And
  * what is kept free for the people of the shared one, and for owners: whoever fills the lists, an owner can still invite and sign in. Chosen.
@@ -51,12 +51,12 @@ const File = z.object({
   schemaVersion: z.literal(ACCESS_SCHEMA_VERSION),
   /** `id`: which Mei. One who is removed and invited again is another, and gets nothing of the first one's. Files from before have none until the next write. */
   people: z.array(z.object({ name: z.string(), level: Level, id: z.string().optional(), /** Here before ids came (or this computer's own person): what is kept under the name without an id is theirs. Nobody invited later. */ before: z.boolean().optional(), /** Whoever runs the machine said that the chats under this name are theirs, whatever id they carry. */ all: z.boolean().optional(), /** Not in the shared knowledge base (Q0117): in others only. `by`: the id of who brought them; `came`: they signed in once. */ guest: z.object({ by: z.string(), came: z.boolean().optional(), /** Through whom of those an owner let in they came, over however many others. */ from: z.string().optional() }).optional() })),
-  /** An owner said that only owners bring somebody new (Q0117). */
-  noBringing: z.boolean().optional(),
+  /** An owner said that people who aren't owners may bring somebody new too (Q0117). */
+  bringing: z.boolean().optional(),
   /** There has been an owner: a first one later isn't who set this Qixi up. */
   begun: z.boolean().optional(),
-  invites: z.array(z.object({ id: z.string(), hash: z.string(), person: z.string(), by: z.string(), at: z.string(), expires: z.string(), phone: z.boolean().optional() })),
-  devices: z.array(z.object({ id: z.string(), hash: z.string(), person: z.string(), label: z.string(), at: z.string(), expires: z.string(), lastSeen: z.string(), program: z.boolean().optional(), /** Its person hasn't said yet that it is theirs (`newDevices`). */ news: z.boolean().optional() })),
+  invites: z.array(z.object({ id: z.string(), hash: z.string(), person: z.string(), by: z.string(), at: z.string(), expires: z.string(), phone: z.boolean().optional(), via: z.string().optional() })),
+  devices: z.array(z.object({ id: z.string(), hash: z.string(), person: z.string(), label: z.string(), at: z.string(), expires: z.string(), lastSeen: z.string(), program: z.boolean().optional(), /** With several knowledge bases (Q0117, `newDevices`). "new": signed in while another could answer for the person, and nobody has said that it is theirs. "may": it may answer. Neither: from before there were several. */ mark: z.enum(["new", "may"]).optional(), /** Which others are this person's too, as said here or in one of those. */ knows: z.array(z.string()).optional(), /** The browser that made this key, or the link it came in by. */ via: z.string().optional() })),
 });
 type File = z.infer<typeof File>;
 
@@ -254,7 +254,7 @@ export class AccessStore {
   }
 
   /** A one-time link's code for a person. An earlier unused link of theirs made the same way is replaced. */
-  invite(o: { person: string; level: AccessLevel; by: string; phone?: boolean }): { id: string; code: string; person: string; level: AccessLevel; expires: string } {
+  invite(o: { person: string; level: AccessLevel; by: string; phone?: boolean; via?: string }): { id: string; code: string; person: string; level: AccessLevel; expires: string } {
     const name = personName(o.person);
     const level = Level.parse(o.level);
     const code = secret();
@@ -270,7 +270,7 @@ export class AccessStore {
       f.invites = f.invites.filter((i) => this.alive(i) && !(same(i.person, person) && !!i.phone === !!o.phone));
       if (f.invites.length >= MAX_INVITES) throw new Error(`There are ${MAX_INVITES} unused links already: cancel some first`);
       const at = this.now();
-      const i = { id: randomUUID(), hash: hash(code), person, by: o.by, at: new Date(at).toISOString(), expires: new Date(at + INVITE_HOURS * 3600_000).toISOString(), ...(o.phone ? { phone: true } : {}) };
+      const i = { id: randomUUID(), hash: hash(code), person, by: o.by, at: new Date(at).toISOString(), expires: new Date(at + INVITE_HOURS * 3600_000).toISOString(), ...(o.phone ? { phone: true } : {}), ...(o.via && this.several ? { via: o.via } : {}) };
       f.invites.push(i);
       return i;
     });
@@ -294,11 +294,13 @@ export class AccessStore {
         if (!p || !waits(p)) throw new AccessRefusal(`Only somebody you brought here, who hasn't signed in yet, gets another link from you. For a new device, ${name} asks the owner of this Qixi`);
       } else {
         if (p || f.people.some((x) => looksLike(x.name, name))) throw new AccessRefusal(`"${name}" is somebody's name on this server already, or looks like one. Choose another name`);
-        if (f.noBringing && !owner) throw new AccessRefusal("On this Qixi only its owners bring somebody new. Ask one of them for a link; whoever is here already you can let in yourself");
+        if (!f.bringing && !owner) throw new AccessRefusal("On this Qixi only its owners bring somebody new. Ask one of them for a link; whoever is here already you can let in yourself");
         const brood = f.people.filter((x) => x.guest && x.id !== from && rootOf(x) === from);
         if (f.people.length >= MAX_PEOPLE - (owner ? 0 : KEPT_PEOPLE)) throw new AccessRefusal("This Qixi is full: its owner has to remove somebody first");
-        if (brood.filter((x) => !x.guest!.came).length >= MAX_BROUGHT) throw new AccessRefusal(`${MAX_BROUGHT} people that you, or those you brought, invited haven't come yet: wait for them, or take some out first`);
-        if (!owner && brood.length >= MAX_FROM_ONE) throw new AccessRefusal(`${MAX_FROM_ONE} people came here through the same person, as many as may. The owner of this Qixi can invite more`);
+        // Each counts their own: whom a guest invites and who never comes is not in the way of the one who brought them, nor are all of a guest's.
+        const waiting = by?.guest ? MAX_GUEST_BROUGHT : MAX_BROUGHT;
+        if (f.people.filter(waits).length >= waiting) throw new AccessRefusal(`${waiting} people you invited haven't come yet: wait for them, or take some out first`);
+        if (!owner && brood.length >= MAX_FROM_ONE - (by?.guest ? MAX_BROUGHT : 0)) throw new AccessRefusal(`${brood.length} people came here through the same person, as many as may. The owner of this Qixi can invite more`);
         p = { name, level: "viewer", id: randomUUID(), guest: { by: o.by.id, from } };
         f.people.push(p);
       }
@@ -312,12 +314,17 @@ export class AccessStore {
   }
   /** Whether people who aren't owners may bring somebody new; an owner's to say. */
   bringing(): boolean {
-    return !this.read().noBringing;
+    return !!this.read().bringing;
+  }
+  /** Through whom of those an owner let in somebody is here: limits count them together. */
+  through(id: string): string {
+    const p = this.read().people.find((x) => x.id === id);
+    return p ? rootOf(p) : id;
   }
   setBringing(on: boolean): void {
     this.write((f) => {
-      if (on) delete f.noBringing;
-      else f.noBringing = true;
+      if (on) f.bringing = true;
+      else delete f.bringing;
     });
   }
   /** Taken back before they came: nobody of that name is on the server then. */
@@ -378,8 +385,8 @@ export class AccessStore {
       if (!i) return undefined;
       const person = f.people.find((p) => same(p.name, i.person));
       if (!person) return undefined;
-      if (account) this.addAccount(f, person, account, (a) => this.addDevice(f, person.name, token, userAgent, a));
-      else this.addDevice(f, i.person, token, userAgent);
+      if (account) this.addAccount(f, person, account, (a) => this.addDevice(f, person.name, token, userAgent, a, i.via));
+      else this.addDevice(f, i.person, token, userAgent, undefined, i.via);
       f.invites = f.invites.filter((x) => x !== i);
       return { token, person: i.person, days: DEVICE_DAYS };
     });
@@ -395,27 +402,67 @@ export class AccessStore {
     if (live.filter((d) => theirs.some((x) => same(x.name, d.person))).length >= MAX_DEVICES_FROM_ONE) throw new AccessRefusal(`${MAX_DEVICES_FROM_ONE} devices of people who came here through the same person are signed in already: sign one of yours out first`);
   }
 
-  /** Browsers signed in as the same person after `device` was, which nobody has said are theirs. A newer one can't answer for itself. */
+  /**
+   * Whoever runs the server can make a link in anybody's name, so a person's browsers ask about each other (Q0117).
+   *
+   *  - Each is told of every other one that nobody has said is theirs, older ones too.
+   *  - One that is new answers nothing until another one said yes to it. The first may answer: the one that signs in while no other could,
+   *    as after the invitation, or after "sign out everywhere" and a new link. Nobody has vouched for it, so later ones are told of it.
+   *  - A yes goes on: who knows the one that said it knows the other now. So a yes among strangers hides nothing from the rest.
+   *  - None is kept from working by any of this. Who has no browser that may answer signs in once more when all are signed out.
+   */
   newDevices(device: string): { id: string; label: string; at: string }[] {
-    return this.newer(this.read(), device).map(({ id, label, at }) => ({ id, label, at }));
+    return this.strangers(this.read(), device).map(({ id, label, at }) => ({ id, label, at }));
   }
-  private newer(f: File, device: string): File["devices"] {
-    const i = f.devices.findIndex((d) => d.id === device && this.alive(d) && !d.program);
-    return i < 0 ? [] : f.devices.slice(i + 1).filter((d) => d.news && this.alive(d) && same(d.person, f.devices[i]!.person));
+  /** It isn't new itself. */
+  mayAnswer(device: string): boolean {
+    return this.read().devices.find((d) => d.id === device && this.alive(d))?.mark !== "new";
   }
-  /** It is theirs, or it isn't, and is signed out. Said in one of their earlier browsers. */
+  private strangers(f: File, device: string): File["devices"] {
+    const me = f.devices.find((d) => d.id === device && this.alive(d) && !d.program);
+    return me ? f.devices.filter((d) => d !== me && d.mark && !d.program && this.alive(d) && same(d.person, me.person) && !me.knows?.includes(d.id)) : [];
+  }
+  /** It is theirs. Or it isn't: signed out, with what was added there. */
   answerNewDevice(device: string, id: string, theirs: boolean): void {
     this.write((f) => {
-      const d = this.newer(f, device).find((x) => x.id === id);
+      const d = this.strangers(f, device).find((x) => x.id === id), me = f.devices.find((x) => x.id === device)!;
       if (!d) throw new AccessRefusal("That browser isn't signed in any more, or you have answered already");
-      if (theirs) delete d.news;
-      else f.devices = f.devices.filter((x) => x !== d);
+      if (me.mark === "new") throw new AccessRefusal("This browser is new too: first say in an earlier one that it is yours. If you have none, ask the owner of this Qixi to sign you out everywhere and to send you a new link");
+      if (!theirs) return this.endMade(f, d.id, new Set([me.id, ...(me.knows ?? [])]));
+      d.mark = "may";
+      const here = new Set(f.devices.map((x) => x.id)), now = [d.id, ...(d.knows ?? [])];
+      for (const x of f.devices) if (x === me || (x !== d && x.knows?.includes(me.id))) x.knows = [...new Set([...(x.knows ?? []), ...now])].filter((k) => k !== x.id && here.has(k));
     });
     this.onChange();
   }
+  /**
+   * A browser that wasn't the person's, and all that came of it: keys it made for programs, links, accounts it added, whom those signed in,
+   * and so on. `keep`: said to be theirs, so they stay; else also the account it signed in with, which is in somebody else's hands. Without
+   * `keep` it only left: a new one that is signed out before anybody said yes leaves nothing behind either.
+   */
+  private endMade(f: File, id: string, keep?: ReadonlySet<string>): void {
+    const gone = new Set([id]), ended = new Set<string>();
+    let all: Accounts | undefined;
+    try {
+      all = readAccounts(this.dir);
+    } catch (e) {
+      console.error(`Qixi sign-in: ${(e as Error).message}`); // it signs nobody in, and mustn't keep the browser in
+    }
+    for (let n = -1; n !== gone.size + ended.size; ) {
+      n = gone.size + ended.size;
+      for (const a of all?.accounts ?? []) {
+        if (!ended.has(a.id) && ((a.via && gone.has(a.via)) || (keep && a.devices.includes(id)))) ended.add(a.id);
+        if (ended.has(a.id)) for (const d of a.devices) if (!keep?.has(d)) gone.add(d);
+      }
+      for (const d of f.devices) if (d.via && gone.has(d.via) && !keep?.has(d.id)) gone.add(d.id);
+    }
+    f.devices = f.devices.filter((d) => !gone.has(d.id));
+    f.invites = f.invites.filter((i) => !i.via || !gone.has(i.via));
+    if (all && ended.size) this.saveAccounts(f, { ...all, accounts: all.accounts.filter((a) => !ended.has(a.id)) });
+  }
 
   /** A browser of a person's, signed in from now on. With an account: one of the few it keeps. */
-  private addDevice(f: File, person: string, token: string, userAgent: string, account?: Account): void {
+  private addDevice(f: File, person: string, token: string, userAgent: string, account?: Account, via?: string): void {
     if (account) {
       const its = f.devices.filter((d) => account.devices.includes(d.id) && this.alive(d)).sort((a, b) => a.lastSeen.localeCompare(b.lastSeen) || a.at.localeCompare(b.at));
       const out = new Set(its.slice(0, Math.max(0, its.length - MAX_ACCOUNT_DEVICES + 1)).map((d) => d.id));
@@ -423,9 +470,8 @@ export class AccessStore {
     }
     this.roomFor(f, person);
     const at = new Date(this.now()).toISOString(), id = randomUUID();
-    // Whoever runs the server can make a link in anybody's name: the person's other browsers say that there is one more.
-    const news = this.several && f.devices.some((d) => !d.program && same(d.person, person) && this.alive(d));
-    f.devices.push({ id, hash: hash(token), person, label: deviceLabel(userAgent), at, lastSeen: at, expires: new Date(this.now() + DEVICE_DAYS * 86400_000).toISOString(), ...(news ? { news } : {}) });
+    const mark = f.devices.some((d) => !d.program && d.mark !== "new" && same(d.person, person) && this.alive(d)) ? "new" as const : "may" as const;
+    f.devices.push({ id, hash: hash(token), person, label: deviceLabel(userAgent), at, lastSeen: at, expires: new Date(this.now() + DEVICE_DAYS * 86400_000).toISOString(), ...(this.several ? { mark, ...(via ? { via } : {}) } : {}) });
     account?.devices.push(id);
     const p = f.people.find((x) => same(x.name, person));
     if (p?.guest) p.guest.came = true;
@@ -437,7 +483,7 @@ export class AccessStore {
    * An account becomes a person's, in the middle of a write. One that is another person's here stays theirs; one of a
    * person who is gone is nobody's. One for each service, so what an owner sees is all there is.
    */
-  private addAccount(f: File, person: { name: string; id?: string | undefined }, account: ServiceAccount, more: (a: Account) => void = () => undefined): void {
+  private addAccount(f: File, person: { name: string; id?: string | undefined }, account: ServiceAccount, more: (a: Account) => void = () => undefined, via?: string): void {
     const all = readAccounts(this.dir), service = SERVICE_NAME[account.service], here = new Set(f.people.map((p) => p.id));
     const its = (a: Account) => a.service === account.service && a.sub === account.sub;
     const known = all.accounts.find((a) => its(a) && here.has(a.person));
@@ -446,6 +492,7 @@ export class AccessStore {
     const a: Account = known ?? { id: randomUUID(), service: account.service, sub: account.sub, person: person.id!, at: new Date(this.now()).toISOString(), devices: [] };
     if (account.name) a.name = account.name;
     more(a);
+    if (this.several && !known && (via ?? a.devices[0])) a.via = via ?? a.devices[0]!;
     this.saveAccounts(f, { ...all, accounts: [...all.accounts.filter((x) => !its(x)), a] });
     // Somebody here now: what they asked before, or were refused, is over.
     this.askNote((q) => {
@@ -514,7 +561,7 @@ export class AccessStore {
     return this.write((f) => {
       const d = f.devices.find((x) => x.id === device && this.alive(x) && !x.program), person = d && f.people.find((p) => same(p.name, d.person));
       if (!person) throw new AccessRefusal("This browser isn't signed in any more. Sign in first, then add the account");
-      this.addAccount(f, person, account);
+      this.addAccount(f, person, account, undefined, device);
       return person.name;
     });
   }
@@ -765,7 +812,7 @@ export class AccessStore {
    * A key for a program of a person who is here (Q0081): one of their devices, with its end and its place in
    * the list, that only programs may use. The key is said once; the file keeps its hash.
    */
-  addProgram(person: string, name: string): { id: string; key: string; at: string } {
+  addProgram(person: string, name: string, via?: string): { id: string; key: string; at: string } {
     const label = personName(name), key = secret();
     return this.write((f) => {
       const p = f.people.find((x) => same(x.name, person));
@@ -774,7 +821,7 @@ export class AccessStore {
       this.roomFor(f, p.name);
       if (live.filter((d) => d.program && same(d.person, person)).length >= MAX_PROGRAMS) throw new Error(`You have ${MAX_PROGRAMS} programs connected already: end one first`);
       const at = new Date(this.now()).toISOString(), id = randomUUID();
-      f.devices.push({ id, hash: hash(key), person: p.name, label, at, lastSeen: at, expires: new Date(this.now() + DEVICE_DAYS * 86400_000).toISOString(), program: true });
+      f.devices.push({ id, hash: hash(key), person: p.name, label, at, lastSeen: at, expires: new Date(this.now() + DEVICE_DAYS * 86400_000).toISOString(), program: true, ...(via && this.several ? { via } : {}) });
       return { id, key, at };
     });
   }
@@ -931,6 +978,7 @@ export class AccessStore {
     }
     const gone = this.write((f) => {
       const n = f.devices.length;
+      if (f.devices.find((d) => d.id === id)?.mark === "new") this.endMade(f, id);
       f.devices = f.devices.filter((d) => d.id !== id);
       return f.devices.length < n;
     });
@@ -947,6 +995,19 @@ export class AccessStore {
       if (l === "owner") delete p.guest; // an owner has the machine
     });
     this.onChange();
+  }
+
+  /**
+   * For the owners' Server page: a removed person's own AI key is still on the disk, since the file that says whose is whose can't be read.
+   * The front process sees that (Q0119), whichever knowledge base it is in; the page is any process's.
+   */
+  keysLeft(): boolean {
+    return existsSync(join(this.dir, "own-keys-left"));
+  }
+  setKeysLeft(on: boolean): void {
+    if (on === this.keysLeft()) return;
+    if (on) writeFileSync(join(this.dir, "own-keys-left"), "", { mode: 0o600 });
+    else rmSync(join(this.dir, "own-keys-left"), { force: true });
   }
 
   /** Whether some owner can sign in from a device they have (else the server prints a first link). */

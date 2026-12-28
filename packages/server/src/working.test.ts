@@ -23,7 +23,7 @@ it("an add-on's calculation, a call without its answer, and a program that only 
   made.push(s);
   expect(s.working()).toEqual({ work: false, waits: false }); // its own chat's connection isn't one
   runs = true;
-  expect(s.working().work).toBe(true);
+  expect(s.working()).toMatchObject({ work: true, whose: [], unsaid: true }); // an add-on doesn't say whose
   runs = false;
   const c = await connectSession("mem://", { kind: "agent", id: "chat-1", model: "a-model", provider: "test", onBehalfOf: "Mei" }, memorySocket((ws) => s.connect(ws)));
   expect(s.working()).toEqual({ work: false, waits: true });

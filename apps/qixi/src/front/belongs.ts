@@ -23,9 +23,17 @@ export const whoBelongs = (store: AccessStore, kbs: KbList): WhoBelongs => (old)
     const p = all.find((x) => x.id === m.id);
     return p ? [{ m, p }] : [];
   });
-  // Its keeper was removed from the server: of those who opened it once, the one who is in it longest keeps it. Not somebody who
-  // was only invited, and may not know of it. A private one has nobody then.
-  const heir = kb.own || here.some(({ m }) => m.keeps) ? undefined : here.find(({ m }) => m.been)?.m.id;
+  // Its keeper was removed from the server: of those who opened it once, the one who is in it longest keeps it, somebody who edits before
+  // somebody who only looks. Not one who was only invited, and may not know of it. A private one has nobody then. Written down at once,
+  // so that it stays so when others come.
+  const been = kb.own || here.some(({ m }) => m.keeps) ? [] : here.filter(({ m }) => m.been), heir = (been.find(({ m }) => m.level === "editor") ?? been[0])?.m.id;
+  if (heir !== undefined) {
+    try {
+      kbs.inherited(kb.id, heir);
+    } catch (e) {
+      console.error(`Qixi: ${kb.id}: who keeps it now couldn't be written: ${(e as Error).message}`);
+    }
+  }
   return here.map(({ m, p }) => {
     const keeps = !!m.keeps || m.id === heir;
     // In one they keep, an owner of the machine has the machine's rights as in Shared; as somebody's guest they don't.

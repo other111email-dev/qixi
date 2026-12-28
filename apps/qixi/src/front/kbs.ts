@@ -122,6 +122,11 @@ export class KbList {
     if (p && !p.been) this.change(id, (k) => void (k.people.find((x) => x.id === person)!.been = true));
   }
 
+  /** Its keeper was removed from the server: this one keeps it from now on, whoever comes later. */
+  inherited(id: string, person: string): void {
+    this.change(id, (k) => void (k.people.find((x) => x.id === person)!.keeps = true));
+  }
+
   /** Off the list for good. Its folders are for the caller to remove (terminal.ts). */
   forget(id: string): void {
     this.write(this.stored.filter((k) => k.id !== id));
