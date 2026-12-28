@@ -17,11 +17,11 @@ export function NewDevices() {
           <span><strong>Is this you?</strong> {d.label} signed in as you, {time(d.at)}.</span>
           {!kbs?.newHere && <span className="chat-actions">
             <button type="button" className="mini" onClick={() => say(d.id, true)}>Yes, mine</button>
-            <button type="button" className="mini" title="Signs it out, and ends the keys and accounts that were added there. Then ask the owner of this Qixi who made a link in your name" onClick={() => say(d.id, false)}>No, sign it out</button>
+            <button type="button" className="mini" title="Signs it out, and ends the keys and accounts that were added there. Then ask the server admin who made a link in your name" onClick={() => say(d.id, false)}>No, sign it out</button>
           </span>}
         </div>
       ))}
-      {kbs?.newHere && <p className="muted">This browser is new too. Say in an earlier one of yours that it is you, then you can answer here. If you have none, or don't know the one above: ask the owner of this Qixi to sign you out everywhere and to send you a new link.</p>}
+      {kbs?.newHere && <p className="muted">This browser is new too. Say in an earlier one of yours that it is you, then you can answer here. If you have none, or don't know the one above: ask the server admin to sign you out everywhere and to send you a new link.</p>}
       {error && <p className="error" role="alert">{error}</p>}
     </>
   );

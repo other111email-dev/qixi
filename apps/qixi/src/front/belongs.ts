@@ -6,6 +6,8 @@
  *  - Shared: everybody on the server's list but its guests, with the level they have there. Its owners keep it.
  *  - Any other: whom its own list names (kbs.ts), as long as they are on the server's list. The server's owners aren't in
  *    it unless they are named.
+ *  - When the server admin said so (Q0142), everybody on the server looks at Shared too: `looks`, as no member of it.
+ *  - One that is paused (Q0141): the same people, and all of them only look, its owner and the server admin too.
  */
 import type { AccessStore } from "@zhinu/server/access";
 import type { KbMember } from "@zhinu/server/behind-front";
@@ -18,7 +20,7 @@ export const whoBelongs = (store: AccessStore, kbs: KbList): WhoBelongs => (old)
   const kb = kbs.get(old.id);
   if (!kb) return [];
   const all = store.people();
-  if (kb.id === SHARED) return all.filter((p) => !p.guest).map((p) => ({ id: p.id, level: p.level, ...(p.level === "owner" ? { keeps: true } : {}) }));
+  if (kb.id === SHARED) return all.flatMap((p): KbMember[] => (!p.guest ? [{ id: p.id, level: p.level, ...(p.level === "owner" ? { keeps: true } : {}) }] : kbs.settings.everybodyLooks ? [{ id: p.id, level: "viewer", looks: true }] : []));
   const here = (kb.people ?? []).flatMap((m) => {
     const p = all.find((x) => x.id === m.id);
     return p ? [{ m, p }] : [];
@@ -37,6 +39,6 @@ export const whoBelongs = (store: AccessStore, kbs: KbList): WhoBelongs => (old)
   return here.map(({ m, p }) => {
     const keeps = !!m.keeps || m.id === heir;
     // In one they keep, an owner of the machine has the machine's rights as in Shared; as somebody's guest they don't.
-    return { id: m.id, level: keeps ? (p.level === "owner" ? "owner" : "editor") : m.level, ...(keeps ? { keeps } : {}) };
+    return { id: m.id, level: kb.paused ? "viewer" : keeps ? (p.level === "owner" ? "owner" : "editor") : m.level, ...(keeps ? { keeps } : {}) };
   });
 };

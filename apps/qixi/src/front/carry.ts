@@ -8,7 +8,7 @@ import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { Carrier } from "@zhinu/server/between";
 import type { KbApiOptions } from "./kb-api.ts";
-import { type KbEntry, KbRefusal } from "./kbs.ts";
+import { type KbEntry, KbRefusal, SHARED } from "./kbs.ts";
 
 /** `use`: the process of a knowledge base, awake for a person until `done`. `dir`: for the file while it is on its way. */
 export function carrying(o: { dir: string; use(kb: KbEntry, by: string): Promise<{ carrier: Carrier; done(): void }>; log(line: string): void }): KbApiOptions["carry"] {
@@ -31,7 +31,7 @@ export function carrying(o: { dir: string; use(kb: KbEntry, by: string): Promise
       const b = await o.use(to, by);
       leases.push(b);
       still();
-      const { folder, notes } = await b.carrier.take({ file, person });
+      const { folder, notes } = await b.carrier.take({ file, person, ...(move ? {} : { copy: from.id === SHARED ? { from: from.name } : {} }) });
       const all = [...sent.leftOut.map((l) => `Not taken along: ${l}`), ...notes];
       if (!move) return { title: sent.title, folder, gone: false, notes: all };
       let gone = false;
