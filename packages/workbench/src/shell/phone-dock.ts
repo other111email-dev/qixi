@@ -28,6 +28,8 @@ let lost = false;
 export const phoneDock = {
   /** The computer's windows couldn't be put back after a small page: this page doesn't save its arrangement any more. */
   arrangementLost: () => lost,
+  /** A cell's saved arrangement was put back: what stands here is the computer's again. */
+  arrangementBack: () => void (lost = false),
   api: () => api,
   windows: (): IDockviewPanel[] => (api?.panels ?? []).filter((p) => !SIDES.includes(p.id)),
   shown: (): IDockviewPanel | undefined => (api?.activePanel && api.activePanel.api.location.type === "grid" ? api.activePanel : api?.groups.find((g) => g.api.location.type === "grid" && g.activePanel)?.activePanel),

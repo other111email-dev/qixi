@@ -231,9 +231,11 @@ test("Zhinü: alone nothing of it; then two people and an agent write in General
   await expect(page.locator(".chat-frame > .chat .chat-welcome")).toBeVisible();
   await expect(chat(page).locator(".chat-chats")).not.toContainText("Which colour");
 
-  // A phone.
+  // A phone (Q0126): the room stays, and its line says which it is and who reads along.
   await george.setViewportSize({ width: 390, height: 780 });
   await george.waitForTimeout(500);
+  await expect(george.getByRole("button", { name: "Who reads it: General" })).toBeVisible();
+  await expect(george.getByTestId("room").getByPlaceholder("Write to everyone on this server")).toBeVisible();
   // Who reads it is chosen beside the box; the whole talk opens at the side (Q0126).
   await george.getByRole("button", { name: /^Who reads it/ }).click();
   await george.getByRole("group", { name: "Who reads it" }).getByRole("button", { name: "General" }).click();

@@ -745,7 +745,7 @@ kbd { font-family: "DejaVu Sans Mono", ui-monospace, monospace; font-size: 12px;
 :root[data-phone] .zh-dock .dv-groupview { border: none; border-radius: 0; box-shadow: none; }
 :root[data-phone] .zh-dock .dv-groupview > .dv-tabs-and-actions-container { display: none; }
 :root[data-phone] .dock .dv-shell { padding: 0 !important; }
-:root[data-phone] .bar-drop { z-index: 1503; }
+:root[data-phone] .bar-drop { z-index: 1503; background: var(--bar); } :root[data-phone] .bar-drop [role="option"] { padding-top: 9px; padding-bottom: 9px; }
 .phone-rows-at { display: inline-block; width: 0; height: 0; position: absolute; }
 .phone-foot { position: fixed; z-index: 1400; left: calc(var(--foot-l) + env(safe-area-inset-left)); right: calc(var(--foot-r) + env(safe-area-inset-right)); bottom: calc(4px + max(env(safe-area-inset-bottom), var(--phone-keys, 0px))); max-height: calc(100dvh - 12px - var(--phone-keys, 0px)); display: flex; flex-flow: row wrap; align-items: flex-end; gap: 5px 4px; pointer-events: none; font-size: 14px; }
 .app:has(.uink[data-drawing="on"]) .phone-foot, :root:has(.uink[data-drawing="on"]) .phone-foot { z-index: 1501; }
@@ -753,6 +753,11 @@ kbd { font-family: "DejaVu Sans Mono", ui-monospace, monospace; font-size: 12px;
 .phone-foot .chip { min-height: 40px; min-width: 40px; padding: 3px 11px; font-size: 14px; display: inline-flex; align-items: center; justify-content: center; gap: 4px; white-space: nowrap; }
 .phone-sheet .task-here-word { display: inline; max-width: none; white-space: normal; }
 .phone-conn .conn-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; display: inline-block; vertical-align: 1px; }
+/* What is said at the page's bottom stands above the row and the chat's line, never on them. */
+:root[data-phone] :is(.toast, .agent-ink-play) { bottom: calc(var(--foot) + 8px + max(env(safe-area-inset-bottom), var(--phone-keys, 0px))); }
+@media (min-width: 701px) { :root[data-phone] .agent-made { bottom: calc(var(--foot) + 8px + env(safe-area-inset-bottom)); } }
+/* What the bar's things opened under themselves stands in the menu as part of it. */
+.phone-sheet .people-here { flex-wrap: wrap; max-width: 100%; } .phone-sheet .people-pop { position: static; flex: 1 0 100%; box-sizing: border-box; max-width: 100%; max-height: none; margin-top: 5px; }
 .phone-foot .caret { color: var(--muted); font-size: 10px; }
 .phone-name { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .phone-foot .badge { padding: 0 4px; }
@@ -760,6 +765,10 @@ kbd { font-family: "DejaVu Sans Mono", ui-monospace, monospace; font-size: 12px;
 /* The row of tools. */
 .phone-tools { order: 5; flex: 1 0 100%; box-sizing: border-box; min-width: 0; height: var(--row); display: flex; align-items: center; gap: 4px; padding: 3px; border: 1px solid var(--border); border-radius: 24px; background: var(--bar); box-shadow: var(--shadow); }
 .phone-tools > .chip { flex: none; }
+.phone-title { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+/* Which cell it is, where the row has room for it: a schematic's row on a phone hasn't. */
+.phone-about { overflow: hidden; text-overflow: ellipsis; flex: 0 1000 auto; min-width: 0; font-weight: 400; }
+@media (max-width: 700px), (max-height: 500px) { .phone-tools:has(.phone-undo) .phone-about { display: none; } }
 .phone-tools > .phone-windows { flex: 0 1 auto; min-width: 0; font-weight: 600; }
 .phone-tools > .phone-tool { flex: 0 1 auto; min-width: 60px; }
 .phone-tools > .draw-toggle { margin-left: auto; }
@@ -794,6 +803,8 @@ kbd { font-family: "DejaVu Sans Mono", ui-monospace, monospace; font-size: 12px;
 .phone-to { order: 7; flex: none; max-width: 34%; min-height: 48px; box-shadow: var(--shadow); background: var(--bar); position: relative; } .phone-foot .phone-to { min-height: 48px; border-radius: 24px; }
 .phone-foot .chat-input { order: 8; }
 .phone-foot :is(.chat-attach, .chat-queued, .chat-refs, .chat-consent, .chat-camera, .room-error, .room-about, .room-note, .room-readonly) { order: 6; flex: 1 0 100%; box-sizing: border-box; margin: 0; padding: 5px 8px; border: 1px solid var(--border); border-radius: 14px; background: var(--bar); }
+/* In the whole chat they stand above one another: only as high as they are, or the box and Send are pushed off the page. */
+:root[data-phone-chat] .phone-foot :is(.chat-attach, .chat-queued, .chat-refs, .chat-consent, .chat-camera, .room-error, .room-about, .room-note, .room-readonly) { flex: none; max-height: 35%; overflow-y: auto; }
 .phone-foot .chat-attach img { max-height: 56px; max-width: 90px; } .phone-foot .chat-attach figure { max-width: 110px; }
 :root[data-phone]:not([data-phone-chat]) .phone-foot .chat-input { flex: 1 1 0; min-width: 0; padding: 0; border: none; background: none; }
 .phone-foot .chat-box { flex-direction: row; align-items: flex-end; gap: 4px; padding: 3px; border-radius: 24px; background: var(--bar); box-shadow: var(--shadow); }

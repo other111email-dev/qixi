@@ -28,6 +28,7 @@ export const zhinuChatInk: Pick<ChatHost, "attachInk"> = {
 /** The session's chat as a ChatHost; the commands and status are read when used (the panel's latest). */
 export function zhinuChatHost(client: SessionClient, live: { current: { commands: SlashCommand[]; status: { model?: string; ready: boolean } } }, rooms?: Pick<ChatRoomsHost, "show" | "here">): ChatHost {
   return {
+    connection: client,
     status: () => live.current.status,
     send: (text, attachments, focus) => client.call("chat.send", { text, ...(attachments.length ? { attachments } : {}), ...(focus ? { focus } : {}) }).then(() => undefined),
     onEvent: (fn) => client.on("chat", fn),

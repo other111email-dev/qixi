@@ -16,6 +16,8 @@ export interface PhoneRowsProps {
   /** What is picked, said instead of the tool ("R1"). */
   picked?: string | undefined;
   undo?: (() => void) | undefined;
+  /** The cell this window shows, said after its name on the first button. */
+  about?: string | undefined;
   /** Shown where they are also on a phone (an empty window's row, whose search is all there is). */
   inPlace?: boolean;
   children: ReactNode;
@@ -56,7 +58,7 @@ export function PhoneRows(p: PhoneRowsProps) {
       changed();
     };
   }, [away, host]);
-  useLayoutEffect(() => { if (away) changed(); }, [away, p.tool, p.picked, !p.undo]);
+  useLayoutEffect(() => { if (away) changed(); }, [away, p.tool, p.picked, p.about, !p.undo]);
   if (!away) return <>{p.children}</>;
   return <><span ref={at} className="phone-rows-at" aria-hidden />{createPortal(p.children, host)}</>;
 }

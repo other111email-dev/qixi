@@ -195,7 +195,7 @@ export function CellRow({ searchFirst, find, rows }: { searchFirst?: number | un
   const cell = s.items.find((i) => i.id === s.selected);
   const name = (cell ? cellName({ id: cell.id, title: cell.title }).name : s.selected) || "No cell open";
   return (
-    <PhoneRows order={1} inPlace={!s.selected}>
+    <PhoneRows order={1} inPlace={!s.selected} about={s.selected ? name : undefined}>
     <div className="cell-row" data-testid="cell-row" ref={rowRef}>
       {searching ? (
         <>

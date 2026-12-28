@@ -7,18 +7,14 @@ import { GENERAL_ROOM, ROOM_LIMITS, type RoomAbout, type RoomFile, roomFileSize,
 import { type CSSProperties, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ChatRoomsHost } from "../../adapters.ts";
 import { plainError } from "../../plain-error.ts";
-import { keepOverReload, useStayWhile } from "../../reconnect.ts";
 import { when } from "../ChatChats.tsx";
 import { useMenu } from "../use-menu.ts";
 import { Markdown } from "../Markdown.tsx";
 import { callChoices, callNames, typedCall } from "./call-list.ts";
 import { attach, type Attached, bytesOf, save } from "./files.ts";
+import { roomBoxes, sendBox, useRoomBox } from "./room-box.ts";
 import { aboutText, NEW_THREAD, readers, type RoomsState } from "./use-rooms.ts";
 
-/** What was typed in a room and not sent, while the page is open. */
-const drafts = new Map<string, string>();
-/** Words waiting in a room that isn't shown now hold the page back too; words that were sent don't (`data-kept` on the box). */
-let watched: (() => void) | undefined;
 const PAGE = 50;
 
 const WHEN: { value: WhenCalled; label: string; line: string }[] = [
@@ -267,18 +263,11 @@ function Attachment({ f }: { f: Attached }) {
 const TALLEST = 200;
 function RoomBox({ rooms, room, people, mayFile, sent }: { rooms: RoomsState; room: string; people: RoomPerson[]; mayFile: boolean; sent(): void }) {
   const { host } = rooms, starting = room === NEW_THREAD, general = room === GENERAL_ROOM;
-  const [text, setText] = useState(drafts.get(room) ?? "");
+  // Kept outside this window (room-box.ts), so it is all there when the chat is drawn anew.
+  const { text, files, reading, busy, err } = useRoomBox(room);
+  const setErr = (e: string | undefined) => roomBoxes.set(room, () => ({ err: e }));
+  const setText = (t: string) => roomBoxes.set(room, () => ({ text: t }));
   const [cursor, setCursor] = useState(0);
-  const [files, drawFiles] = useState<Attached[]>([]);
-  /** The same list for what comes back later: a photo takes a moment to be made smaller, and one may be taken out meanwhile. */
-  const have = useRef<Attached[]>([]), turn = useRef<Promise<void>>(Promise.resolve());
-  const [reading, setReading] = useState(0);
-  const setFiles = (l: Attached[]) => {
-    have.current = l;
-    drawFiles(l);
-  };
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string>();
   const [pick, setPick] = useState(0);
   const [away, setAway] = useState(false);
   // A new thread may be about what is open and selected; the person says so.
@@ -288,11 +277,6 @@ function RoomBox({ rooms, room, people, mayFile, sent }: { rooms: RoomsState; ro
   /** Where the cursor goes with the next text: at once, or letters typed meanwhile would land in front of it. */
   const caret = useRef<number>(undefined);
   const plus = useMenu();
-  /** The thread is there, but its first message didn't go: the next try writes in it. */
-  const started = useRef<string>(undefined);
-  useStayWhile(!!text.trim() || files.length > 0 || reading > 0);
-  useEffect(() => void (text ? drafts.set(room, text) : drafts.delete(room)), [text, room]);
-  useEffect(() => void (watched ??= keepOverReload({ keep: () => ![...drafts.values()].some((t) => t.trim()) })), []);
   useEffect(() => box.current?.focus(), []);
   useLayoutEffect(() => {
     const el = box.current;
@@ -317,42 +301,24 @@ function RoomBox({ rooms, room, people, mayFile, sent }: { rooms: RoomsState; ro
     if (!list.length) return;
     if (starting && busy) return setErr("The thread is just starting: add it again in a moment.");
     if (!mayFile) return setErr("Adding files needs the permission Edit.");
-    setReading((n) => n + 1);
+    roomBoxes.set(room, (b) => ({ reading: b.reading + 1 }));
     // One lot after the other, each onto what is there then.
-    turn.current = turn.current.then(async () => {
-      const r = await attach(list, () => have.current.length);
-      setFiles([...have.current, ...r.list]);
+    void roomBoxes.inTurn(room, async () => {
+      const r = await attach(list, () => roomBoxes.get(room).files.length);
+      roomBoxes.set(room, (b) => ({ files: [...b.files, ...r.list] }));
       setErr(r.error);
-    }).catch((e: Error) => setErr(plainError(e))).finally(() => setReading((n) => n - 1));
+    }).catch((e: Error) => setErr(plainError(e))).finally(() => roomBoxes.set(room, (b) => ({ reading: b.reading - 1 })));
   };
-  const send = async () => {
-    const words = text.trim();
-    if (busy || reading || (!words && !files.length)) return;
-    setBusy(true);
-    try {
-      let to = started.current ?? room;
-      if (starting && !started.current) {
-        // Without its call: a title is read by those whom nobody called too.
-        const title = (people.reduce((t, p) => t.replaceAll(`@${p.name}'s agent`, ""), words.split("\n")[0]!).trim() || files[0]?.name || "").replace(/[#*_`>]/g, "").trim();
-        to = (await host.call("rooms.start", { title: title.length > 60 ? `${title.slice(0, 59)}…` : title || "Thread", ...(here && aboutIt ? { about: here } : {}) })).id;
-        started.current = to;
-      }
-      await host.call("rooms.write", { room: to, text: words, ...(files.length ? { files: files.map(({ name, data }) => ({ name, data })) } : {}) });
-      setErr(undefined);
-      // Only what went: one added meanwhile waits for the next message.
-      setFiles(have.current.filter((f) => !files.includes(f)));
-      setText((t) => (t === text ? "" : t));
-      sent();
-      if (starting) {
-        drafts.delete(room);
-        rooms.open(to);
-      }
-    } catch (e) {
-      setErr(`Not sent. ${plainError(e as Error)}`);
-    } finally {
-      setBusy(false);
-    }
-  };
+  const send = () => sendBox(room, {
+    start: starting ? async (words, l) => {
+      // Without its call: a title is read by those whom nobody called too.
+      const title = (people.reduce((t, p) => t.replaceAll(`@${p.name}'s agent`, ""), words.split("\n")[0]!).trim() || l[0]?.name || "").replace(/[#*_`>]/g, "").trim();
+      return (await host.call("rooms.start", { title: title.length > 60 ? `${title.slice(0, 59)}…` : title || "Thread", ...(here && aboutIt ? { about: here } : {}) })).id;
+    } : undefined,
+    write: (to, words, l) => host.call("rooms.write", { room: to, text: words, ...(l.length ? { files: l.map(({ name, data }) => ({ name, data })) } : {}) }),
+    went: sent,
+    open: rooms.open,
+  });
   return (
     <>
       {err && <div className="msg-error room-error" role="alert">{err}</div>}
@@ -360,7 +326,7 @@ function RoomBox({ rooms, room, people, mayFile, sent }: { rooms: RoomsState; ro
       {reading > 0 && <div className="muted room-note" role="status">Getting the file ready…</div>}
       {files.length > 0 && (
         <div className="chat-attach" aria-label="Files for your next message">
-          {files.map((f, i) => <div key={i} className="room-att"><Attachment f={f} />{f.note && <span className="muted room-att-note">{f.note}</span>}<button type="button" className="mini close" aria-label={`Take ${f.name} out`} onClick={() => setFiles(files.filter((_, j) => j !== i))}>×</button></div>)}
+          {files.map((f, i) => <div key={i} className="room-att"><Attachment f={f} />{f.note && <span className="muted room-att-note">{f.note}</span>}<button type="button" className="mini close" aria-label={`Take ${f.name} out`} onClick={() => roomBoxes.set(room, (b) => ({ files: b.files.filter((x) => x !== f) }))}>×</button></div>)}
         </div>
       )}
       <input ref={file} type="file" multiple hidden aria-label="Attach files" onChange={(e) => { add([...(e.target.files ?? [])]); e.target.value = ""; }} />

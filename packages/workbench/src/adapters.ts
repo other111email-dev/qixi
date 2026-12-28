@@ -152,6 +152,8 @@ export interface ChatHost {
   status(): { model?: string; ready: boolean; offline?: boolean };
   /** `focus`: where the person is (D0447), filled in by the chat. */
   send(text: string, attachments: ChatAttachment[], focus?: ChatFocus): Promise<void>;
+  /** The connection behind it: the same one is the same conversation, also for a host made anew with the chat's window. */
+  connection?: object;
   /** Streamed steps of the answer to this person's question. */
   onEvent(fn: (e: ChatEvent) => void): () => void;
   /** Saved transcript to show on open. */

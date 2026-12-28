@@ -976,6 +976,7 @@ function useDockMemory(api: React.RefObject<DockviewApi | null>, ready: boolean,
     if (!layout) return;
     try {
       d.fromJSON(layout as never, { reuseExistingPanels: true });
+      phoneDock.arrangementBack();
     } catch (err) {
       // dockview empties the dock when a layout doesn't load: forget it and put the default windows back.
       console.warn("Zhinü: the saved window layout didn't load; back to the default", err);

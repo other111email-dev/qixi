@@ -31,12 +31,14 @@ async function hasPill(page: Page, label: string) {
  * as a pill, and clicking it opens Find a cell (the shared CellFinder: rows carry the cell id as `data-value`, the group
  * as `data-section`: "workspace", "all", "actions"). These helpers drive the 3D window in front.
  */
-const NL_ROW = '[data-testid="view-window"][data-front="true"] [data-testid="cell-row"]';
+// (On a phone, Qixi Q0126, the row of the window shown is in the menu at the bottom.)
+const NL_ROW = '[data-testid="view-window"][data-front="true"] [data-testid="cell-row"], .phone-sheet [data-testid="cell-row"]';
 const NL_LIST = '[role="listbox"][aria-label="Open a cell in this window: matches"]';
 const isNiulang = async (page: Page) => (await page.locator(NL_ROW).count()) > 0;
 /** On a phone, and in a page at most 700 px wide, a window's row is under the second button at the bottom (Qixi Q0126): opened if it isn't. */
 export async function openRows(page: Page) {
-  await expect(page.locator(".conn-live").first()).toBeVisible({ timeout: 30_000 });
+  // Either the bar or the phone's row: both are drawn whether the page is connected, offline or refused.
+  await expect(page.locator("header.bar, .phone-foot").first()).toBeVisible({ timeout: 30_000 });
   const tools = page.getByRole("button", { name: /^Tools:/ });
   if (await page.locator(".phone-foot").count() && await tools.getAttribute("aria-expanded") !== "true") await tools.click();
 }

@@ -71,6 +71,24 @@ for (const touch of [true, false]) {
       await press(chat);
       await p.waitForTimeout(400);
       expect(await chat.getAttribute("class")).toBe(is);
+      // A question that comes now: not for the hand, but the pen answers it, and nothing is drawn behind it.
+      await p.evaluate(async () => {
+        const { chatStore } = await import(/* @vite-ignore */ "/src/chat-host.ts" as string);
+        chatStore.set([...chatStore.items, { kind: "permission", request: { id: "ask-pen", tool: "Bash", title: "ls", offers: ["allow", "deny"], at: new Date().toISOString() } }]);
+      });
+      const allow = p.locator('[data-permission="ask-pen"]').getByRole("button").first();
+      await expect(allow).toBeVisible();
+      await allow.evaluate((b) => b.addEventListener("click", () => (b.ownerDocument.body.dataset["pressed"] = "yes")));
+      await p.locator(".uink .ink-surface").evaluate((b) => b.addEventListener("pointerdown", () => (b.ownerDocument.body.dataset["drawn"] = "yes")));
+      await p.waitForTimeout(700);
+      await press(allow);
+      await p.waitForTimeout(400);
+      await expect(p.locator("body")).not.toHaveAttribute("data-pressed");
+      const [x, y] = await middle(p, allow);
+      await pen("mousePressed", x, y);
+      await pen("mouseReleased", x, y);
+      await expect(p.locator("body")).toHaveAttribute("data-pressed", "yes");
+      await expect(p.locator("body")).not.toHaveAttribute("data-drawn");
     }
     await press(draw(p));
     await on(p, false);

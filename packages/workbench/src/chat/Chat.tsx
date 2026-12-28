@@ -7,7 +7,7 @@
  */
 import { type ChatAgentState, CLAUDE_CODE_MODE_DEFAULT, claudeCodeModeInfo, claudeCodeMoreThanUsual, type ClaudeCodeMode, type ChatAttachment, type ChatFocus, FILE_FOR_YOU_RE, PERMISSION_ANSWERS, type PermissionRequest, TASKS_ROOM } from "@zhinu/core";
 import { ChatClaudeCodeCtx } from "./claude-code-mode.tsx";
-import { type ReactNode, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Fragment, type ReactNode, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { type ChatHost, SHOW_PERMISSION_EVENT, type SlashCommand, type SlashContext } from "../adapters.ts";
 import { type ChatItem, type ChatStore, type ShownAttachment, shownOf, shownSaved } from "./chat-store.ts";
 import { downloadFromKb, firstTime } from "../kb-download.ts";
@@ -18,6 +18,7 @@ import { imageFiles, pdfFiles } from "./images.ts";
 import { Markdown } from "./Markdown.tsx";
 import { AGENT_MODES, type AgentMode, agentModeInfo } from "./agent-modes.ts";
 import { askQueue, chatQueue, onChatQueued } from "./queue.ts";
+import { boxText } from "./box-text.ts";
 import { ChatChats } from "./ChatChats.tsx";
 import { useMenu } from "./use-menu.ts";
 import { useRooms } from "./rooms/use-rooms.ts";
@@ -173,6 +174,8 @@ export function Chat(p: ChatProps) {
   const items = useSyncExternalStore(store.subscribe, () => store.items);
   const pending = useSyncExternalStore(store.subscribe, () => store.pending);
   const running = useSyncExternalStore(store.subscribe, () => store.running);
+  const queued = useSyncExternalStore(store.subscribe, () => store.queued);
+  const sendingQueued = useSyncExternalStore(store.subscribe, () => store.sendingQueued);
   const inBar = useSyncExternalStore(chatBar.subscribe, () => !!chatBar.get().inBar);
   const list = useRef<HTMLDivElement>(null);
   const attachInput = useRef<HTMLInputElement>(null);
@@ -218,7 +221,7 @@ export function Chat(p: ChatProps) {
   // person's (dragged by its edge, D0443).
   const chats = host?.chats;
   // Shared rooms (Q0122): one takes the place of the person's own chat, which stays as it is behind it.
-  const rooms = useRooms(host?.rooms), room = rooms?.room;
+  const rooms = useRooms(host?.rooms, store), room = rooms?.room;
   const toMine = useRef(() => undefined as void);
   toMine.current = () => { rooms?.open(undefined); rooms?.setSide("me"); };
   const frame = useRef<HTMLDivElement>(null);
@@ -381,7 +384,7 @@ export function Chat(p: ChatProps) {
   }, [host, p.historyKey]);
 
   useEffect(() => {
-    if (host) store.connect(host, (fn) => host.onEvent(fn));
+    if (host) store.connect(host.connection ?? host, (fn) => host.onEvent(fn));
   }, [host]);
 
   useEffect(() => {
@@ -389,15 +392,14 @@ export function Chat(p: ChatProps) {
   }, [items]);
 
   // Whatever is put into the person's own chat from elsewhere (ink, a picture, words for its box) shows it.
-  const waiting = useRef(0);
   useEffect(() => {
-    if (pending.length > waiting.current) toMine.current();
-    waiting.current = pending.length;
+    if (pending.length > store.seen.pending) toMine.current();
+    store.seen.pending = pending.length;
   }, [pending.length]);
-  const insert = p.insert ?? noInsert, inserts = useSyncExternalStore(insert.subscribe, insert.version), insertsSeen = useRef(inserts);
+  const insert = p.insert ?? noInsert, inserts = useSyncExternalStore(insert.subscribe, insert.version);
   useLayoutEffect(() => {
-    if (insertsSeen.current !== inserts) toMine.current();
-    insertsSeen.current = inserts;
+    if (store.seen.insert !== undefined && store.seen.insert !== inserts) toMine.current();
+    store.seen.insert = inserts;
   }, [inserts]);
 
   /** A "/" command (D0137): plain code in the page, answered here, never sent to a model. */
@@ -436,13 +438,12 @@ export function Chat(p: ChatProps) {
   const notSent = useRef<ChatItem>(undefined);
   const here = useRef(true);
   useEffect(() => { here.current = true; return () => void (here.current = false); }, []);
-  /** Messages that stand in the talk but were never sent, and aren't back in the box either. */
-  const unsent = useRef(new Set<ChatItem>());
   /** False: it wasn't sent. From the box (`boxed`) it then leaves the transcript, and stays in the box (batch 47 item 7). */
-  const sendText = async (raw: string, spoken: boolean, boxed = false): Promise<boolean> => {
+  const sendText = async (raw: string, spoken: boolean, boxed = false, fromQueue = false): Promise<boolean> => {
     if (isChatCommand(raw)) return (await runCommand(raw.trim(), spoken), true);
     if (!host) return false;
-    toMine.current();
+    // One from the queue goes by itself: the person may be writing in a room by now.
+    if (!fromQueue) toMine.current();
     const t = modelText(raw);
     p.onModelText?.(/^\s*\/\//.test(raw));
     if (store.running) {
@@ -454,8 +455,14 @@ export function Chat(p: ChatProps) {
     // Ink drawn in what's open since the last message goes with it, the newest stroke too (D0375): the 18:39 line
     // drawn just before Send was missed when only "Show the chat" gathered ink.
     const fresh = await inkToChat.collect({});
-    if (fresh) store.attachInk(fresh.attachments);
-    if (p.beforeSend && !p.beforeSend(t, spoken, store.pending, again)) return true; // the app asks, then sends it
+    if (fresh) {
+      store.attachInk(fresh.attachments);
+      if (fromQueue) store.seen.pending = store.pending.length;
+    }
+    if (p.beforeSend && !p.beforeSend(t, spoken, store.pending, again)) {
+      toMine.current(); // one from the queue, while a room is open: what the app asks stands in the person's own chat
+      return true; // the app asks, then sends it
+    }
     fresh?.commit();
     chatClock.sent();
     const before = store.sent, own = store.pending;
@@ -469,6 +476,7 @@ export function Chat(p: ChatProps) {
     // On its way it is nowhere else, a PDF without a word too: no reload until it is there, or back in the box.
     const sent = keepOverReload({ keep: () => false });
     store.pending = [];
+    store.seen.pending = 0;
     const said: ChatItem = { kind: "user", text: spoken ? `🎤 ${t}` : t, ...(attachments.length ? { attachments: attachments.map(shownOf) } : {}) };
     store.set([...store.items.filter((x) => x !== notSent.current), said], true);
     try {
@@ -485,7 +493,7 @@ export function Chat(p: ChatProps) {
         store.sent = before;
         store.pending = [...own, ...store.pending];
         p.onNotSent?.();
-      } else unsent.current.add(said);
+      } else store.unsent.add(said);
       store.set([...store.items.filter((x) => !boxed || x !== said), line], false);
       return false;
     } finally {
@@ -517,21 +525,12 @@ export function Chat(p: ChatProps) {
   }, [lost, store]);
   // Messages queued while an answer runs (Ctrl+Enter, like Claude desktop; D0444): sent one at a time, in order, once
   // the answer ends. × takes one back out. "/" commands never wait: they run at once.
-  const [queued, setQueued] = useState<string[]>([]);
-  const sendingQueued = useRef(false);
-  // Words that are in no box hold the page too, or a reload by itself would lose them: queued ones, and those that didn't go.
-  useStayWhile(queued.length > 0 || store.items.some((x) => unsent.current.has(x)));
-  const [queueTick, setQueueTick] = useState(0);
+  // They wait in the store, which also holds the page for them.
   useEffect(() => {
-    if (lost || running || !queued.length || sendingQueued.current) return;
-    const [first, ...rest] = queued;
-    setQueued(rest);
-    sendingQueued.current = true;
-    void sendText(first!, false).finally(() => {
-      sendingQueued.current = false;
-      setQueueTick((n) => n + 1);
-    });
-  }, [running, queued, queueTick, lost]);
+    if (lost || !host) return;
+    const next = store.takeQueued(p.historyKey);
+    if (next !== undefined) void sendText(next, false, false, true).finally(store.queuedDone);
+  }, [running, queued, sendingQueued, lost, host, p.historyKey]);
 
   /** A message plain code answers itself (the app's `claim`): shown with its answer, never sent to a model. */
   const tryClaim = async (t: string, scanned: boolean): Promise<boolean> => {
@@ -554,7 +553,7 @@ export function Chat(p: ChatProps) {
     if (typed.trim() && await tryClaim(typed.trim(), !!how.scanned)) return true;
     if (store.running && !isChatCommand(t)) {
       if (!how.queue) return false;
-      setQueued((q) => [...q, t]);
+      store.queue(t, p.historyKey);
       return true;
     }
     if (!isChatCommand(t)) return sendText(t, false, true);
@@ -661,10 +660,14 @@ export function Chat(p: ChatProps) {
       {queued.length > 0 && (
         <div className="chat-queued" aria-label="Waiting to send">
           {queued.map((q, i) => (
-            <span key={i} className="chip" title={`Sent when the answer ends: ${q}`}>
-              <span className="chat-queued-text">{q}</span>
-              <button type="button" className="chip-x" aria-label={`Unqueue “${q}”`} onClick={() => setQueued((l) => l.filter((_, j) => j !== i))}>×</button>
-            </span>
+            <Fragment key={i}>
+              <span className="chip" title={q.held ? q.text : `Sent when the answer ends: ${q.text}`}>
+                <span className="chat-queued-text">{q.text}</span>
+                {q.held && <button type="button" className="mini" title="It goes with what is open now" aria-label={`Send “${q.text}” now`} onClick={() => store.release(i, p.historyKey)}>Send</button>}
+                <button type="button" className="chip-x" aria-label={`Unqueue “${q.text}”`} onClick={() => store.unqueue(i)}>×</button>
+              </span>
+              {q.held && <span className="muted" role="status">Not sent: you wrote it with something else open.</span>}
+            </Fragment>
           ))}
         </div>
       )}
@@ -737,8 +740,9 @@ export function PermissionCard({ request: r, answered, by, onAnswer }: { request
               className={`mini${a.value === "allow" ? " primary" : ""}`}
               disabled={busy || !onAnswer}
               title={a.value === "allow-folder" ? `${a.title}. Folder: ${r.folder === "." ? "the whole knowledge base" : r.folder}; kind: ${r.scope}` : a.value === "allow-chat" ? `${a.title} (${r.scope})` : a.title}
-              onClick={(e) => {
-                if (phoneLayout() && e.timeStamp - cardsMoved < 500) return;
+              onClick={() => {
+                // Not the event's own time: a popped-out window counts from another start.
+                if (phoneLayout() && performance.now() - cardsMoved < 500) return;
                 setBusy(true);
                 onAnswer?.(a.value).catch((e: Error) => setErr(e.message)).finally(() => setBusy(false));
               }}
@@ -886,12 +890,9 @@ export function scannerTimed(times: readonly number[]): boolean {
  * then + at the bottom left and [↑ send | ■ stop] [mic] at the bottom right. Enter sends, Shift+Enter is a new line;
  * while an answer runs the box stays open and Ctrl+Enter queues the message.
  */
-/** What stands in the chat's box, for the box that comes after it. */
-let notSent = "";
 export function ChatInput({ running, hasPending, onSend, onStop, placeholder, insert = noInsert, leading, children }: { leading?: ReactNode; running: boolean; hasPending: boolean; onSend: (t: string, how: { queue?: boolean; scanned?: boolean }) => boolean | Promise<boolean>; onStop: () => void; placeholder: string; insert?: ChatInsert | undefined; children?: ReactNode }) {
-  const [text, setText] = useState(notSent);
   // The box can be drawn anew in another place (a phone turned, Q0126): the words go with it.
-  useEffect(() => void (notSent = text), [text]);
+  const text = useSyncExternalStore(boxText.subscribe, boxText.get), setText = boxText.set;
   useStayWhile(!!text.trim() || hasPending);
   const box = useRef<HTMLTextAreaElement>(null);
   // When each printable key of this message came (from an empty box): a scanner's burst sets a unit (D0444).
@@ -928,20 +929,8 @@ export function ChatInput({ running, hasPending, onSend, onStop, placeholder, in
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, INPUT_MAX)}px`;
   }, [text]);
-  const sending = useRef(false);
   const send = async (queue = false) => {
-    if (sending.current) return; // Enter twice: it stands here until the answer is in
-    const sent = text;
-    const scanned = scannerTimed(keyTimes.current) && keyTimes.current.length === sent.trim().length;
-    sending.current = true;
-    try {
-      if (!await onSend(sent, { queue, scanned })) return;
-      keyTimes.current = [];
-      // Only what was sent: what the person typed meanwhile stays.
-      setText((t) => (t.startsWith(sent) ? t.slice(sent.length) : t));
-    } finally {
-      sending.current = false;
-    }
+    if (await boxText.send((t) => onSend(t, { queue, scanned: scannerTimed(keyTimes.current) && keyTimes.current.length === t.trim().length }))) keyTimes.current = [];
   };
   const canSend = !!text.trim() || hasPending;
   // While an answer runs: ■ stops it; once something is typed, ↑ queues it (Ctrl+Enter does the same; a "/" command runs).
