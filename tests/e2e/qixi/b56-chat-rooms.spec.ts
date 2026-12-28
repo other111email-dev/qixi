@@ -164,6 +164,16 @@ test("Zhinü: alone nothing of it; then two people and an agent write in General
   await expect(room).toContainText("About Night light");
   await room.getByRole("button", { name: "Show", exact: true }).click();
   await expect(page.locator(".app[data-design*='night-light']")).toBeVisible({ timeout: 30_000 });
+  // Deleting it asks first, and whoever has it open is back in their own chat.
+  await page.getByRole("button", { name: "More for Which resistor?" }).click();
+  await shot(page, "8-thread-menu");
+  await page.getByRole("menuitem", { name: "Delete…" }).click();
+  const asks = page.getByRole("alertdialog", { name: "Delete this thread?" });
+  await expect(asks).toContainText("Delete “Which resistor?”?");
+  await shot(page, "9-delete-thread");
+  await asks.getByRole("button", { name: "Delete" }).click();
+  await expect(page.getByTestId("room-list")).not.toContainText("Which resistor?");
+  await expect(page.getByTestId("room")).toHaveCount(0);
   // Back to one's own chat, which stayed as it was.
   await chat(page).getByRole("button", { name: "Only me", exact: true }).click();
   await expect(page.getByTestId("room")).toHaveCount(0);

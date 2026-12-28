@@ -3,7 +3,7 @@
  * ("Symbol in Zhinü") and a click opens them there, on the same Qixi server (Zhinü at /). The cell has one
  * id in both apps (Qixi Q0084); its folder says whether the other app has it in its list (`folders`); a library cell opens Zhinü's Library view on it (`?library=<name>&cell=<folder>`). Reads only.
  */
-import { kbAddress, kbWindow } from "@zhinu/core";
+import { kbAddress, kbOfPath, kbWindow } from "@zhinu/core";
 type Call = (method: string, params: unknown) => Promise<unknown>;
 
 const norm = (p: string) => p.replace(/\\/g, "/").replace(/\/+$/, "");
@@ -20,6 +20,12 @@ export function zhinuUrl(cell: { dir: string }, design: string | undefined): str
   const lib = /^libraries\/([^/]+)\/([^/]+)/.exec(cell.dir);
   if (lib) return `${location.origin}${kbAddress("/")}?library=${encodeURIComponent(lib[1]!)}&cell=${encodeURIComponent(lib[2]!)}`;
   return design ? `${location.origin}${kbAddress("/")}?design=${encodeURIComponent(design)}` : undefined;
+}
+
+/** A cell's BOM & configs (Qixi Q0115): a window of Zhinü's page, so here when Niulang's window is on that page, else there. */
+export function openBom(cell: string): void {
+  if (/^\/niulang\b/.test(kbOfPath(location.pathname)?.rest ?? location.pathname)) window.open(`${location.origin}${kbAddress("/")}?bom=${encodeURIComponent(cell)}`, kbWindow("qixi-zhinu"));
+  else window.dispatchEvent(new CustomEvent("zhinu-tab", { detail: { tab: "table", table: "bom", cell } }));
 }
 
 export async function openInZhinu(call: Call, cell: { dir: string; title: string; folders?: string[] }, say: (msg: string) => void): Promise<void> {

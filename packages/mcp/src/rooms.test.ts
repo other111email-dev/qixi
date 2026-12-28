@@ -318,7 +318,7 @@ describe("what the second reader found", () => {
     expect((await said(his, "rooms_read", { room: t.id, file: f.files![0]!.id })).text).toMatch(/\| file$/);
   });
 
-  it("two agents don't go on in a new thread each time, and an agent's renames are counted", async () => {
+  it("two agents don't go on in a new thread each time, and an agent renames and finishes nothing", async () => {
     const raw = async (c: SessionClient, name: string) => {
       const r = await connectSession(`${base.replace("http", "ws")}/rpc`, { kind: "agent", id: name, model: "m", provider: "p" } as Actor, withHeaders({ authorization: `Bearer ${(await c.call("ai.program.add", { name })).key}` }), 5000);
       open.push(r);
@@ -342,9 +342,37 @@ describe("what the second reader found", () => {
       Date.now = clock;
     }
     const t = await uma.call("rooms.start", { title: "Flood" });
-    let n = 0;
-    while (n < 400 && !(await why(a.call("rooms.set", { room: t.id, title: `t${n % 2} ${"x".repeat(70)}` })))) n++;
-    expect(n).toBeLessThanOrEqual(ROOM_LIMITS.agentPerMinute);
+    for (const p of [{ title: "x" }, { finished: true }]) expect(await why(a.call("rooms.set", { room: t.id, ...p }))).toMatch(/for a person/);
+  });
+});
+
+describe("deleting a thread", () => {
+  it("is for the person who started it, or whose agent did, and for an owner; then it is gone from the disk", async () => {
+    const [lea, max] = [await person("Lea", "editor"), await person("Max", "editor")], hers = await agent(lea, "Lea's"), at = (id: string) => join(kb, "chat/rooms", id);
+    const t = await lea.call("rooms.start", { title: "Mine" });
+    await max.call("rooms.write", { room: t.id, text: "hello", files: [{ name: "a.md", data: b64("a") }] });
+    expect([(await lea.call("rooms.read", { room: t.id })).room.mayDelete, (await max.call("rooms.read", { room: t.id })).room.mayDelete, (await ben.call("rooms.read", { room: t.id })).room.mayDelete]).toEqual([true, undefined, true]);
+    expect(await why(max.call("rooms.delete", { room: t.id }))).toMatch(/Only who started/);
+    expect(await why(ann.call("rooms.delete", { room: t.id }))).toMatch(/permission View/);
+    expect(await why(ben.call("rooms.delete", { room: "general" }))).toMatch(/always there/);
+    const { key } = await lea.call("ai.program.add", { name: "Raw" });
+    const raw = await connectSession(`${base.replace("http", "ws")}/rpc`, { kind: "agent", id: "raw-lea", model: "m", provider: "p" } as Actor, withHeaders({ authorization: `Bearer ${key}` }), 5000);
+    open.push(raw);
+    expect(await why(raw.call("rooms.delete", { room: t.id }))).toMatch(/for a person/);
+    expect(existsSync(at(t.id))).toBe(true);
+    const heard: unknown[] = [];
+    max.on("rooms", (e) => heard.push(e));
+    await lea.call("rooms.delete", { room: t.id });
+    await expect.poll(() => heard).toEqual([{ room: t.id }]);
+    expect(existsSync(at(t.id))).toBe(false);
+    expect(readdirSync(join(kb, "chat/rooms")).filter((f) => f.startsWith("."))).toEqual([]);
+    for (const c of [lea, max]) expect(await why(c.call("rooms.read", { room: t.id }))).toBe("There is no such room");
+    // Her agent's is hers to delete; an owner deletes any.
+    const id = /room ([0-9a-f-]+) /.exec((await said(hers, "rooms_write", { newThread: { title: "Its own" }, text: "x" })).text)![1]!;
+    await lea.call("rooms.delete", { room: id });
+    const u = await max.call("rooms.start", { title: "His" });
+    await ben.call("rooms.delete", { room: u.id });
+    expect([existsSync(at(id)), existsSync(at(u.id))]).toEqual([false, false]);
   });
 });
 

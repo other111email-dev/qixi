@@ -10,7 +10,7 @@
  */
 import { readFileSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
-import { type Actor, bomCsvOf, type CellRow, connectSession, type Methods, type Prefs, type SessionClient } from "@zhinu/core";
+import { type Actor, bomCsvOf, type CellRow, connectSession, JLC_DRAWN_IN_PLACE, type Methods, type Prefs, type SessionClient } from "@zhinu/core";
 import { buildCardsKb, buildConfigsDemo } from "../../packages/server/src/cards-fixture.ts";
 import { addonsOn, offReason } from "./features.ts";
 
@@ -66,6 +66,8 @@ async function openWindow(page: Page) {
   await item.click();
   const w = page.locator('.bc[aria-label="BOM & configs"]');
   await expect(w).toBeVisible();
+  // It opens at What's in it since batch 54 (Qixi Q0115; b54-whole-bom.spec.ts).
+  await w.getByRole("button", { name: "Edit variants" }).click();
   return w;
 }
 
@@ -141,6 +143,84 @@ test("the window: the tree, Changes from WS-A, Compare, the screws' card, Export
   const item = page.getByRole("treeitem", { name: /^BOM & configs/ }).first();
   if (await item.count()) await expect(item).toContainText("5 configs");
   if (SHOTS && (await item.count())) await page.locator(".items-panel").screenshot({ path: `${SHOTS}/1-workspace-row.png` }).catch(() => undefined);
+});
+
+test("what to check goes beside the CSV; Other part… drops the last part's number; JLC's files for a block still as drawn wait for a yes (batch 52)", async ({ page }) => {
+  test.setTimeout(120_000);
+  // The answers of fab.jlc are made up here (packages/server/src/fab-config-parts.test.ts has the real ones): the window's question is what is tested.
+  const asked: { row?: string; placeAsDrawn?: boolean }[] = [];
+  await page.routeWebSocket(/\/rpc/, (ws) => {
+    const server = ws.connectToServer();
+    ws.onMessage((m) => {
+      const x = typeof m === "string" && m.includes('"fab.jlc"') ? (JSON.parse(m) as { id: number; method: string; params: { row?: string; placeAsDrawn?: boolean } }) : undefined;
+      if (x?.method !== "fab.jlc") return server.send(m);
+      asked.push(x.params);
+      const result = { dir: "exports/jlc-tmp", bomLines: 1, placements: 1, unfitted: [], notInConfig: [], markedOnBoardOnly: [], problems: [] };
+      ws.send(JSON.stringify({ jsonrpc: "2.0", id: x.id, ...(x.params.placeAsDrawn ? { result } : { error: { code: -32000, message: `${JLC_DRAWN_IN_PLACE} A1 is other here, but the board has board-1's layout in its place, and JLC would place board-1's parts: A1/R1.` } }) }));
+    });
+  });
+  await setUp(page);
+  const base = (await c!.call("cell.table", {})).table!.rows.find((r) => r.row === "WS-A")!;
+  rowsBefore = [{ cell: "workstation", row: base }];
+  const h1 = async () => (await c!.call("cell.table", {})).table!.rows.find((r) => r.row === "tmp")!.changes?.["H1"];
+  try {
+    await c!.call("cell.setRow", { row: { ...base, changes: { ...base.changes, H1: { fields: { MPN: "SCREW-8" } } } } });
+    await c!.call("cell.setRow", { row: { row: "tmp", basedOn: "WS-A", changes: { H1: { fields: { Value: "M3x10" } } } } });
+    const w = await openWindow(page);
+    await w.locator('[data-config="tmp"]').click();
+    const said = "H1: Value M3x8 → M3x10, but still ordered as MPN SCREW-8, the number of config WS-A: check it, or give the config its own";
+    await expect(w.getByRole("list", { name: "Check before ordering" })).toContainText(said);
+    const files = new Map<string, string>();
+    page.on("download", async (d) => files.set(d.suggestedFilename(), readFileSync((await d.path())!, "utf8")));
+    const open = async (format: string) => {
+      await w.getByRole("button", { name: "Export BOM…" }).click();
+      const pop = w.getByRole("dialog", { name: "Export BOM" });
+      await pop.getByRole("button", { name: format }).click();
+      await pop.getByRole("button", { name: "Export", exact: true }).click();
+    };
+    await open("CSV");
+    await expect.poll(() => [...files.keys()].filter((f) => /BOM tmp( check\.txt|\.csv)$/.test(f)).length).toBe(2);
+    expect([...files].find(([f]) => f.endsWith("check.txt"))![1]).toContain(`- ${said}`);
+
+    page.once("dialog", (d) => void d.dismiss());
+    await open("JLC");
+    await expect(page.getByRole("status").filter({ hasText: "No JLC package written for tmp." })).toBeVisible();
+    expect(asked).toEqual([{ row: "tmp" }]);
+    await w.getByRole("dialog", { name: "Export BOM" }).getByRole("button", { name: "Cancel" }).click({ timeout: 2000 }).catch(() => undefined);
+    let question = "";
+    page.once("dialog", (d) => void ((question = d.message()), d.accept()));
+    await open("JLC");
+    await expect(page.getByRole("status").filter({ hasText: "JLC package for tmp" })).toBeVisible();
+    expect(question).toContain("A1/R1");
+    expect(asked.slice(1)).toEqual([{ row: "tmp" }, { row: "tmp", placeAsDrawn: true }]);
+
+    await c!.call("cell.setRow", { row: { row: "tmp", basedOn: "WS-A", changes: { H1: { fields: { MPN: "SCREW-10" } } } } });
+    await c!.call("cell.setRow", { row: { row: "tmp", basedOn: "WS-A", changes: { H1: { fields: { Tolerance: "1%", MPN: "SCREW-10" } } } } });
+    await w.getByRole("button", { name: "All parts" }).click();
+    // The number was given before the tolerance changed: the part's card says so, and a person's yes settles it.
+    await w.locator("table").first().locator("tbody tr", { hasText: "SCREW-10" }).click();
+    const told = w.getByRole("group", { name: "Part card H1" }).getByRole("note", { name: "Its part number" });
+    await expect(told).toContainText("Tolerance (not given) → 1%");
+    await told.getByRole("button", { name: "The number is right" }).click();
+    await expect(told).toHaveCount(0);
+    expect((await c!.call("cell.table", {})).table!.rows.find((r) => r.row === "tmp")!.changes!["H1"]!.givenFor!["MPN"]!.checked).toMatchObject({ kind: "person" });
+    await w.locator("table").first().locator("tbody tr", { hasText: "SCREW-10" }).click();
+    page.once("dialog", (d) => void d.accept("board-1"));
+    await w.getByRole("group", { name: "Part card H1" }).getByRole("button", { name: "Other part…" }).click();
+    await expect.poll(h1).toEqual({ fields: { Tolerance: "1%" }, replace: "board-1" });
+
+    // So does another config of the part's own cell, and another choice of an option.
+    const tmp = async () => (await c!.call("cell.table", {})).table!.rows.find((r) => r.row === "tmp")!;
+    await c!.call("cell.setRow", { row: { row: "tmp", basedOn: "WS-A", changes: { H1: { fields: { MPN: "SCREW-10" } }, A2: { fields: { MPN: "CARD-1" } } } } });
+    await w.locator("table").first().locator("tbody tr", { hasText: "SCREW-10" }).click();
+    await w.getByRole("group", { name: "Part card H1" }).getByRole("button", { name: "brass" }).click();
+    await expect.poll(h1).toEqual({ config: "brass" });
+    await w.locator("table").first().locator("tbody tr", { hasText: "CARD-1" }).click();
+    await w.getByRole("group", { name: "Part card A2" }).getByRole("button", { name: "card-b" }).click();
+    await expect.poll(async () => [Object.values((await tmp()).choices ?? {}), (await tmp()).changes]).toEqual([["card-b"], { H1: { config: "brass" } }]);
+  } finally {
+    await c!.call("cell.removeRow", { row: "tmp" }).catch(() => undefined);
+  }
 });
 
 test("board-1's pill switches to low-cost: R7 is crossed on the schematic", async ({ page }) => {

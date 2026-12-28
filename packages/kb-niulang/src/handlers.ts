@@ -77,7 +77,7 @@ import {
 import { knowledgeWritePath, type Writer } from "@zhinu/kb";
 import { agentEditsDefault } from "@zhinu/core";
 import { cellIndexOnce, cellNamesNow, cellsOfName, CellTaken, holdIndexSaves, listProjects, readCellTableText, viewFolders, withBreadboard, writeNode, writeNodes } from "@zhinu/kb-host";
-import { parseCellTable, pickRow, rowChoices } from "@zhinu/core";
+import { ownConfig, parseCellTable, pickRow, rowChoices } from "@zhinu/core";
 import { bodiesUsing, BodyNotFound, bodyCommands, cutsOf, paramValues, stepsOf } from "./body.ts";
 import { outputsCommands } from "./outputs.ts";
 import { slicerHandlers } from "./slicer.ts";
@@ -850,9 +850,10 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
             applied.push(`${inst.alias} ← ${ch.replace} (no 3D view: shown as drawn)`);
           }
         }
-        if (ch?.config) {
-          inst = { ...inst, config: ch.config };
-          applied.push(`${inst.alias} config ${ch.config}`);
+        const own = ch?.config && ownConfig(table, r.row, (k) => k === inst0.id || k.toLowerCase() === inst0.alias.toLowerCase(), inst0.view.item.id);
+        if (own) {
+          inst = { ...inst, config: own };
+          applied.push(`${inst.alias} config ${own}`);
         }
         const opt = table.options.find((o) => o.part && (o.part === inst.id || o.part.toLowerCase() === inst.alias.toLowerCase()));
         if (!opt) {

@@ -49,7 +49,7 @@ const components: Components = { img: ({ src, alt }) => <NotLoaded src={src} alt
 interface Hast { type: string; tagName?: string; value?: string; properties?: Record<string, unknown>; children?: Hast[] }
 /** `@Name` in the words (not in code) as a span of its own. */
 const markCalls = (names: readonly string[]) => (tree: Hast) => {
-  const re = new RegExp(`(?<![\\p{L}\\p{N}_.])@(?:${names.map((n) => n.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&").replace(/'/g, "['\u2019]")).join("|")})(?![\\p{L}\\p{N}])`, "giu");
+  const re = new RegExp(`(?<![\\p{L}\\p{N}_.])@(?:${names.map((n) => n.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&").replace(/ /g, "\\s+").replace(/'/g, "['\u2019]")).join("|")})(?![\\p{L}\\p{N}])`, "giu");
   const walk = (n: Hast) => {
     if (n.tagName === "code" || n.tagName === "pre" || !n.children) return;
     n.children = n.children.flatMap((c): Hast[] => {

@@ -33,6 +33,7 @@ export const METHOD_ACCESS = {
 
   // Cells.
   "cells.list": "viewer", "cell.items": "viewer", "cell.pages": "viewer", "cell.outline": "viewer", "cell.views": "viewer", "cell.find": "viewer", "kb.cells": "viewer", "cell.symbol": "viewer", "cell.table": "viewer", "cell.configUses": "viewer", "cell.open": "viewer", "projects.list": "viewer",
+  "bom.whole": "viewer", "bom.plan": "viewer", "bom.setPlan": "editor", "bom.setLines": "editor", // the whole BOM, its buying file and lines added by hand (Q0115)
   "examples.list": "viewer", "examples.of": "viewer", "examples.newer": "viewer", "real.get": "viewer", "examples.add": "editor",
   // A project's file (Q0063): taking one in is the owner's, since a simulation in it may run commands on this computer. So are chats, and a folder of the server's disk.
   "project.copy.make": "editor", "project.copy.read": "editor", "project.copy.start": "owner", "project.copy.add": "owner", "project.copy.look": "owner", "project.copy.take": "owner", "project.copy.drop": "editor",
@@ -65,7 +66,7 @@ export const METHOD_ACCESS = {
   "selection.set": "viewer", // each person's own (D0524)
   "people.list": "viewer", "pointer.set": "viewer", "selection.show": "viewer",
   "prefs.get": "viewer", "prefs.set": "viewer",
-  "view.show": "viewer", "view.play": "viewer", "view.openTab": "viewer", "view.setLocal": "viewer", "view.openFile": "viewer", "view.explode": "viewer", "view.plot": "viewer", "view.plots": "viewer", "window.target": "viewer",
+  "view.show": "viewer", "view.play": "viewer", "view.openTab": "viewer", "view.bom": "viewer", "view.setLocal": "viewer", "view.openFile": "viewer", "view.explode": "viewer", "view.plot": "viewer", "view.plots": "viewer", "window.target": "viewer",
   "steps.resolve": "viewer", "steps.get": "viewer", "steps.show": "editor", "steps.clear": "editor",
   "plot.windows": "viewer", "plot.names": "viewer", "plot.runFile": "viewer", "plot.why": "viewer",
   "plot.big.open": "viewer", "plot.big.info": "viewer", "plot.big.view": "viewer", "plot.big.close": "viewer",
@@ -87,7 +88,7 @@ export const METHOD_ACCESS = {
   // Shared rooms (Q0122). Words are no design change, so who may only look writes them in General; a thread and files ask for
   // "editor", which the handlers check, since it hangs on the room. Whose agent may do what is checked there too.
   "rooms.list": "viewer", "rooms.read": "viewer", "rooms.write": "viewer", "rooms.remove": "viewer", "rooms.people": "viewer", "rooms.file": "viewer", "rooms.answer": "viewer", "rooms.mine": "viewer", "rooms.news": "viewer", "rooms.hint": "viewer",
-  "rooms.start": "editor", "rooms.set": "editor",
+  "rooms.start": "editor", "rooms.set": "editor", "rooms.delete": "editor",
   "chat.configure": "owner", "chat.commandUsage": "owner", "agents.always": "owner",
   "addons.tools": "viewer", "addons.tool.run": "viewer", // every call a tool makes is checked again (session.ts, invoke)
   "image.schematic": "owner", "port.original": "owner", "port.compare": "owner", "port.netlist": "viewer",
@@ -167,7 +168,7 @@ export const CHAT_WRITES: ReadonlySet<string> = new Set<keyof Methods>(["chat.se
 
 /** Who hears each event. One that isn't listed (a host add-on's own) goes to the owner only. */
 export const EVENT_ACCESS = {
-  opened: "viewer", agentMade: "viewer", rooms: "viewer", cellId: "viewer", saveProblem: "viewer", txn: "viewer", presence: "viewer", selection: "viewer", people: "viewer", pointer: "viewer", movedAfterYou: "viewer", files: "viewer", kbChanged: "viewer", kbInk: "viewer", drc: "viewer", prefs: "viewer", view: "viewer", play: "viewer", steps: "viewer", tab: "viewer", local: "viewer", openFile: "viewer", explode: "viewer", plot: "viewer", board: "viewer", plotBig: "viewer",
+  opened: "viewer", agentMade: "viewer", rooms: "viewer", buying: "viewer", bomView: "viewer", cellId: "viewer", saveProblem: "viewer", txn: "viewer", presence: "viewer", selection: "viewer", people: "viewer", pointer: "viewer", movedAfterYou: "viewer", files: "viewer", kbChanged: "viewer", kbInk: "viewer", drc: "viewer", prefs: "viewer", view: "viewer", play: "viewer", steps: "viewer", tab: "viewer", local: "viewer", openFile: "viewer", explode: "viewer", plot: "viewer", board: "viewer", plotBig: "viewer",
   simModels: "viewer", libraries: "viewer", masks: "viewer", units: "viewer", diagnosis: "viewer", faults: "viewer", answers: "viewer", unit: "viewer", features: "viewer", datasheets: "viewer", partsPolicy: "viewer", models3d: "viewer", layout: "viewer", layoutMeasure: "viewer", parasitics: "viewer", deleted: "viewer",
   jobs: "editor",
   labPending: "owner", lab: "owner", labConsole: "owner", labSupply: "owner", labTerminal: "owner", labShared: "viewer", labAsk: "viewer", chat: "viewer", ai: "viewer", sessionMap: "owner", sessionActivity: "owner", featuresPending: "owner", deleteProposals: "owner", code: "viewer", live: "viewer", wiring: "viewer", sources: "viewer", sharedLibrary: "owner", joinAsks: "owner",

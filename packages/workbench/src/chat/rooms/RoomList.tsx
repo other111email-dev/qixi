@@ -7,13 +7,22 @@ import { aboutText, type RoomsState } from "./use-rooms.ts";
 export function RoomList({ rooms, query, onOpened }: { rooms: RoomsState; query: string; onOpened: () => void }) {
   const [menu, setMenu] = useState<string>();
   const [renaming, setRenaming] = useState<{ id: string; title: string }>();
+  const [deleting, setDeleting] = useState<string>();
   const [err, setErr] = useState<string>();
   const q = query.trim().toLowerCase(), all = (rooms.list?.rooms ?? []).filter((r) => !q || `${r.title} ${r.about ? aboutText(r.about) : ""}`.toLowerCase().includes(q));
   const set = (room: string, p: { title?: string; finished?: boolean }) => void rooms.host.call("rooms.set", { room, ...p }).then(() => (setErr(undefined), rooms.refresh()), (e: Error) => setErr(e.message));
   const meta = (r: RoomSummary) => [
     ...(r.finished ? ["Finished"] : []), ...(r.about ? [`About ${aboutText(r.about)}`] : []), ...(r.last ? [when(r.last)] : []), r.count ? `${r.count} message${r.count === 1 ? "" : "s"}` : "Nothing yet",
   ].join(" · ");
-  const row = (r: RoomSummary) => renaming?.id === r.id ? (
+  const row = (r: RoomSummary) => deleting === r.id ? (
+    <div key={r.id} className="chat-chats-confirm" role="alertdialog" aria-label="Delete this thread?">
+      <p>Delete “{r.title}”? {r.count ? "Everybody's messages and files in it are gone for good." : "Nothing is in it."}</p>
+      <div className="chat-settings-actions">
+        <button type="button" className="primary" onClick={() => { setDeleting(undefined); void rooms.host.call("rooms.delete", { room: r.id }).then(() => (setErr(undefined), rooms.refresh()), (e: Error) => setErr(e.message)); }}>Delete</button>
+        <button type="button" onClick={() => setDeleting(undefined)}>Cancel</button>
+      </div>
+    </div>
+  ) : renaming?.id === r.id ? (
     <form key={r.id} className="chat-chats-rename" onSubmit={(e) => {
       e.preventDefault();
       const title = renaming.title.trim();
@@ -35,6 +44,7 @@ export function RoomList({ rooms, query, onOpened }: { rooms: RoomsState; query:
         <div className="chat-chats-menu" role="menu">
           <button type="button" role="menuitem" className="mini" onClick={() => { setMenu(undefined); setRenaming({ id: r.id, title: r.title }); }}>Rename</button>
           <button type="button" role="menuitem" className="mini" onClick={() => { setMenu(undefined); set(r.id, { finished: !r.finished }); }}>{r.finished ? "Open again" : "Finished"}</button>
+          {r.mayDelete && <button type="button" role="menuitem" className="mini" onClick={() => { setMenu(undefined); setDeleting(r.id); }}>Delete…</button>}
         </div>
       )}
     </div>

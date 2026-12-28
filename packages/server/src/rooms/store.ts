@@ -11,8 +11,9 @@
  *
  * A message taken back is written over, not marked: its words and files are gone. Files are private to this account.
  *
- * A room has a most for its words, and each person a share of it (with their agent). Over the share, that person's own
- * oldest messages go, with their files; over the room's most, those of whoever has most there. So nobody pushes out others.
+ * A room has a most for its words, each person a share of it, and their agent another. Over a share its own oldest
+ * messages go, with their files; over the room's most, agents' oldest first, then those of whoever has most there. So
+ * nobody pushes out others by writing much, and an agent never a person.
  *
  * Two programs over one folder (two Qixis of one account) don't undo each other: every look compares the file with what
  * was read, and every change holds a lock and compares once more.
@@ -157,11 +158,11 @@ export class Room {
     if (n === undefined) this.sizes.set(m, (n = Buffer.byteLength(JSON.stringify(m)) + 1));
     return n;
   }
-  /** Bytes of words and of files here: all, or one person's with their agent's. */
-  bytes(of?: Whom): { words: number; files: number } {
+  /** Bytes of words and of files here: all, or one person's own (`agent`: their agent's). */
+  bytes(of?: Whom, agent = false): { words: number; files: number } {
     let words = 0, files = 0;
     for (const m of this.messages()) {
-      if (of && !sameWhom(writer(m), of)) continue;
+      if (of && (!sameWhom(writer(m), of) || agent !== (m.program !== undefined))) continue;
       words += this.size(m);
       for (const f of m.files ?? []) files += f.size;
     }
@@ -189,42 +190,56 @@ export class Room {
     return new Date(Math.max(Date.now(), last ? Date.parse(last) + 1 : 0)).toISOString();
   }
 
-  add(m: KeptMessage, files: readonly { id: string; bytes: Uint8Array }[]): void {
+  /** Gives back the messages that went to make room. */
+  add(m: KeptMessage, files: readonly { id: string; bytes: Uint8Array }[]): KeptMessage[] {
     if (!existsSync(join(this.dir, "room.json"))) this.save(); // General, from its first message on
+    let gone = new Set<KeptMessage>();
     this.change((all) => {
       m.at = this.nextAt();
+      gone = this.over([...all, m], m);
       for (const f of files) write(join(this.dir, "files", f.id), f.bytes);
       this.append(m);
       all.push(m);
-      const gone = this.over(all, m);
       if (gone.size) this.rewrite(all.filter((x) => !gone.has(x)), gone);
     });
+    return [...gone];
   }
-  /** What goes because `m` came: a good piece at once, so the file is seldom written anew. */
+  /**
+   * What goes because `m` comes: a good piece at once, so the file is seldom written anew. A person's words and their
+   * agent's are two shares. What an agent writes never takes a person's words away, its own person's neither.
+   */
   private over(all: readonly KeptMessage[], m: KeptMessage): Set<KeptMessage> {
-    const gone = new Set<KeptMessage>(), most = ROOM_LIMITS.roomBytes, share = ROOM_LIMITS.shareBytes;
-    const of = new Map<string, number>();
+    const gone = new Set<KeptMessage>(), most = ROOM_LIMITS.roomBytes, whose = (x: KeptMessage) => `${x.program === undefined ? "" : "agent "}${whomKey(writer(x))}`;
+    const of = new Map<string, { bytes: number; agent: boolean }>();
     let sum = 0;
     for (const x of all) {
+      const o = of.get(whose(x)) ?? { bytes: 0, agent: x.program !== undefined };
+      o.bytes += this.size(x);
       sum += this.size(x);
-      of.set(whomKey(writer(x)), (of.get(whomKey(writer(x))) ?? 0) + this.size(x));
+      of.set(whose(x), o);
     }
     const drop = (who: string, bytes: number) => {
+      const o = of.get(who)!;
       for (const x of all) {
         if (bytes <= 0) break;
-        if (x === m || gone.has(x) || whomKey(writer(x)) !== who) continue;
+        if (x === m || gone.has(x) || whose(x) !== who) continue;
         gone.add(x);
         bytes -= this.size(x);
         sum -= this.size(x);
-        of.set(who, of.get(who)! - this.size(x));
+        o.bytes -= this.size(x);
       }
     };
-    const me = whomKey(writer(m));
-    if (of.get(me)! > share) drop(me, of.get(me)! - share * 0.75);
+    const me = whose(m), share = m.program === undefined ? ROOM_LIMITS.shareBytes : ROOM_LIMITS.agentShareBytes;
+    if (of.get(me)!.bytes > share) drop(me, of.get(me)!.bytes - share * 0.75);
+    // Those from whom nothing is left to take but `m` itself are passed over.
+    const done = new Set<string>();
     while (sum > most) {
-      const [who, had] = [...of].reduce((a, b) => (b[1] > a[1] ? b : a));
-      drop(who, Math.min(share / 4, had));
-      if (of.get(who) === had) break; // only the new one is left of them
+      const left = [...of].filter(([who, o]) => o.bytes > 0 && !done.has(who)), agents = left.filter(([, o]) => o.agent);
+      if (!agents.length && m.program !== undefined) throw new Error("This room is full of what people wrote, and an agent's message doesn't take the place of those: write in another room, or tell your person");
+      if (!left.length) break;
+      const [who, o] = (agents.length ? agents : left).reduce((a, b) => (b[1].bytes > a[1].bytes ? b : a)), had = o.bytes;
+      drop(who, ROOM_LIMITS.shareBytes / 4);
+      if (o.bytes === had) done.add(who);
     }
     return gone;
   }
@@ -340,6 +355,14 @@ export class RoomFolder {
     this.open.set(meta.id, r);
     return r;
   }
+  /** Gone at once, also if a program ends in the middle: out of the way first, under a name that is no room's. */
+  delete(r: Room): void {
+    const away = join(this.dir, `.gone-${randomUUID().slice(0, 8)}`);
+    renameSync(r.dir, away);
+    this.open.delete(r.meta.id);
+    this.stamps.delete(r.meta.id);
+    rmSync(away, { recursive: true, force: true });
+  }
   /** A room that is written down with its first message. */
   draft(meta: Omit<RoomMeta, "schemaVersion">): Room {
     return new Room(join(this.dir, meta.id), { schemaVersion: ROOMS_SCHEMA_VERSION, ...meta });
@@ -347,9 +370,9 @@ export class RoomFolder {
   exists(id: string): boolean {
     return existsSync(join(this.dir, id));
   }
-  /** Bytes of words and of files in all of them: everybody's, or one person's. */
-  bytes(of?: Whom): { words: number; files: number } {
-    return this.list().map((r) => r.bytes(of)).reduce((a, b) => ({ words: a.words + b.words, files: a.files + b.files }), { words: 0, files: 0 });
+  /** Bytes of words and of files in all of them: everybody's, one person's own, or (`agent`) their agent's. */
+  bytes(of?: Whom, agent = false): { words: number; files: number } {
+    return this.list().map((r) => r.bytes(of, agent)).reduce((a, b) => ({ words: a.words + b.words, files: a.files + b.files }), { words: 0, files: 0 });
   }
 }
 
@@ -362,6 +385,8 @@ export interface PersonState {
   agentRead: Record<string, string>;
   /** Calls their agent has been told of. */
   told?: string[];
+  /** By room, "agent <room>" for their agent's: their oldest messages go or are about to; `true` once they know. */
+  makesRoom?: Record<string, boolean>;
 }
 export class PeopleState {
   private readonly file: string;

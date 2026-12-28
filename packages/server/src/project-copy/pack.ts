@@ -3,15 +3,15 @@ import { existsSync, readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import {
-  parseCellInk, PROJECT_COPY_EXT, PROJECT_COPY_FORMAT, PROJECT_COPY_LIMITS, PROJECT_COPY_MANIFEST, PROJECT_COPY_SCHEMA_VERSION, type ProjectCopyManifest, SCHEMA_VERSION,
+  BUYING_FILE, parseCellInk, PROJECT_COPY_EXT, PROJECT_COPY_FORMAT, PROJECT_COPY_LIMITS, PROJECT_COPY_MANIFEST, PROJECT_COPY_SCHEMA_VERSION, type ProjectCopyManifest, SCHEMA_VERSION,
 } from "@zhinu/core";
-import { CHAT_DIR, type ChatCellRef, CHAT_INK_DIR, KB_CONFIG_PATH, libraryCellFolder, readKbConfig, TECHNOLOGIES_DIR } from "@zhinu/kb";
+import { CELL_PRODUCTION_DIR, CHAT_DIR, type ChatCellRef, CHAT_INK_DIR, KB_CONFIG_PATH, libraryCellFolder, readKbConfig, TECHNOLOGIES_DIR } from "@zhinu/kb";
 import { type CellEntry, cellIndex, findCellByRef, listProjects } from "@zhinu/kb-host";
 import { readExchanges, readIndex } from "../chat-folder.ts";
 import { isOf, type Named } from "../access/store.ts";
 import { ArchiveWriter, doubled, nameProblem, sameName, sha256 } from "./archive.ts";
 import { tooMuchText, type Walked, walk } from "./files.ts";
-import { withoutPlaces } from "./places.ts";
+import { withoutOwn, withoutPlaces } from "./places.ts";
 import { collectLinks, noLinks } from "./links.ts";
 
 /** What is never in a file, whatever is in the project's folder. */
@@ -141,6 +141,7 @@ export async function packProject(ask: PackAsk): Promise<Packed> {
   if (all.hidden.length) leftOut.push(`${plural(all.hidden.length, "hidden file or folder", "hidden files or folders")}`);
   if (all.agentText.length) leftOut.push(`Instructions for AI agents (${some([...new Set(all.agentText.map((p) => basename(p)))])}): they belong to this knowledge base`);
   if (all.derived) leftOut.push("What Qixi can make again: netlists, previews, exports");
+  if ([...files.keys()].some((p) => p.endsWith(`/${CELL_PRODUCTION_DIR}/${BUYING_FILE}`))) leftOut.push("What you have, ordered and chose to buy: how many are built and how boards are ordered go along");
   leftOut.push("The name of this computer's folders in what simulation runs left");
   leftOut.push(NEVER);
 
@@ -160,7 +161,9 @@ export async function packProject(ask: PackAsk): Promise<Packed> {
   try {
     // Each file is read once, so what is hashed is what is sent, even when someone saves meanwhile.
     for (const p of [...files.keys()].sort()) {
-      const data = withoutPlaces(p, await readFile(join(kb, p)), kb);
+      const own = withoutOwn(p, await readFile(join(kb, p)));
+      if (!own) continue; // a buying file that can't be read could hold what somebody has: it stays here
+      const data = withoutPlaces(p, own, kb);
       if (data.length > L.fileBytes) throw new Error(`${p} grew past ${L.fileBytes / 1024 / 1024} MB while it was read`);
       const much = tooMuchText(p, data, spent);
       if (much) throw new Error(`${p} can't go in a project file: ${much}, so no other Qixi would take it in. Move it out of the project, then make the file again`);

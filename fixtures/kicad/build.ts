@@ -15,7 +15,7 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { applyTransform, type Point, type Rotation, symbolTransform } from "../../packages/core/src/index.ts";
+import { applyTransform, PLUGGED_BOARDS, type Point, type Rotation, symbolTransform } from "../../packages/core/src/index.ts";
 import { A, L, type SList, S, atom, child, children, parseSExpr, printSExpr } from "../../packages/kicad-io/src/index.ts";
 import { parseSheet } from "../../packages/kicad-io/src/schematic.ts";
 
@@ -30,7 +30,22 @@ const uuid = (seed: string) => {
 
 // ---------- Library symbols ----------
 const libCache = new Map<string, SList>();
+/** The ESP32-DevKitC, which KiCad's libraries don't have: a plain box with the board's pins (core boards.ts), 1 to 19 left, 20 to 38 right. */
+function devkit(libId: string): SList {
+  const effects = () => L("effects", L("font", L("size", 1.27, 1.27)));
+  const text = (key: string, value: string, y: number, hide = false) => L("property", S(key), S(value), L("at", 0, y, 0), hide ? L("effects", L("font", L("size", 1.27, 1.27)), L("hide", "yes")) : effects());
+  const name = libId.split(":")[1]!;
+  return L("symbol", S(libId), L("exclude_from_sim", "no"), L("in_bom", "yes"), L("on_board", "yes"),
+    text("Reference", "A", 27.94), text("Value", name, -27.94), text("Footprint", "", 0, true), text("Datasheet", "", 0, true), text("Description", "Espressif's development board with an ESP32-WROOM-32E module", 0, true),
+    L("symbol", S(`${name}_0_1`), L("rectangle", L("start", -10.16, 25.4), L("end", 10.16, -25.4), L("stroke", L("width", 0.254), L("type", "default")), L("fill", L("type", "background")))),
+    L("symbol", S(`${name}_1_1`), ...PLUGGED_BOARDS["esp32-devkitc-v4"].pins.map((pin, i) => {
+      const right = i >= 19, y = Number((22.86 - (i % 19) * 2.54).toFixed(2));
+      return L("pin", "passive", "line", L("at", right ? 15.24 : -15.24, y, right ? 180 : 0), L("length", 5.08), L("name", S(pin.names[0]!), effects()), L("number", S(String(i + 1)), effects()));
+    })));
+}
+
 function libSymbol(libId: string): SList {
+  if (libId === "Qixi:ESP32-DevKitC-V4") return devkit(libId);
   const [lib, name] = libId.split(":") as [string, string];
   if (!libCache.has(lib)) libCache.set(lib, parseSExpr(readFileSync(join(LIBDIR, `${lib}.kicad_sym`), "utf8")));
   const sym = children(libCache.get(lib)!, "symbol").find((s) => atom(s) === name);
@@ -597,6 +612,31 @@ const fixtures: Fixture[] = [
       power: [["power:GND", [76.2, 99.06]], ["power:GND", [181.61, 99.06]], ["power:GND", [127, 142.24]]],
     }],
     expected: [["SW1.2", "A1.4"], ["A1.21", "R1.1"], ["R1.2", "D1.2"], ["SW1.1", "D1.1", ...[3, 8, 13, 18, 23, 28, 38].map((n) => `A1.${n}`)]],
+  },
+  {
+    name: "esp32_board",
+    description: "An ESP32-DevKitC V4 (batch 53, Q0114): an LED on IO4 through 330 Ω, a push button from IO23 to ground, a knob between 3.3 V and ground on IO34, and a hobby servo on IO18. The live run plays the sketches esp32-blink, esp32-knob and esp32-servo of fixtures/firmware on it. The servo's figures are those of knob_servo.",
+    sheets: [{
+      file: "esp32_board.kicad_sch",
+      parts: [
+        { ref: "A1", lib: "Qixi:ESP32-DevKitC-V4", value: "ESP32-DevKitC-V4", at: [127, 101.6], text: { ref: [0, -27.94], value: [0, 27.94] } },
+        { ref: "RV1", lib: "Device:R_Potentiometer", value: "10k", at: [86.36, 88.9], mirror: "x", text: { ref: [-5.08, -1.27], value: [-5.08, 1.27] }, fields: { "Zhinu.Sim.StandIn": "pot", "Zhinu.Sim.Params": "r=10k position=0.5" } },
+        { ref: "SW1", lib: "Switch:SW_Push", value: "SW_Push", at: [167.64, 81.28] },
+        { ref: "M1", lib: "Motor:Motor_Servo", value: "Servo", at: [180.34, 101.6], text: { ref: [7.62, -8.89], value: [7.62, 7.62] }, fields: { "Sim.Enable": "0", "Zhinu.Sim.Params": "pulse=620u:2420u angle=0:180 accept=500u:2530u limits=-10:190 speed=4.8:0.23,6:0.19 supply=4:6 rest=20m moving=100m", "Zhinu.Sim.Source": "Parallax Standard Servo (#900-00005) guide v3.0, 8/10/2022, pages 1, 3 and 4 (currents at 6 V, without load)" } },
+        { ref: "R1", lib: "Device:R", value: "330", at: [165.1, 119.38], rot: 90, text: { ref: [0, -2.54], value: [0, 2.54] } },
+        { ref: "D1", lib: "Device:LED", value: "LED", at: [181.61, 123.19], rot: 90, text: { ref: [5.08, -1.27], value: [5.08, 1.27] } },
+      ],
+      wires: [
+        ["RV1.2", "A1.5"], ["A1.1", [106.68, 78.74]], [[106.68, 78.74], [106.68, 73.66]], ["A1.19", [106.68, 124.46]], [[106.68, 124.46], [106.68, 120.65]], ["A1.14", [104.14, 111.76]], [[104.14, 111.76], [104.14, 114.3]],
+        ["A1.21", "SW1.1"], ["SW1.2", [172.72, 86.36]],
+        ["A1.28", "M1.1"], ["M1.2", [165.1, 101.6]], [[165.1, 101.6], [165.1, 95.25]], ["M1.3", [168.91, 104.14]], [[168.91, 104.14], [168.91, 106.68]],
+        ["A1.32", [149.86, 109.22]], [[149.86, 109.22], [149.86, 119.38]], [[149.86, 119.38], "R1.1"], ["R1.2", "D1.2"], ["D1.1", [181.61, 129.54]],
+      ],
+      noConnects: [2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 15, 16, 17, 18, 20, 22, 23, 24, 25, 26, 27, 29, 30, 31, 33, 34, 35, 36, 37, 38].map((n) => `A1.${n}`),
+      labels: [{ kind: "label", text: "KNOB", at: [96.52, 88.9] }, { kind: "label", text: "BUTTON", at: [149.86, 81.28] }, { kind: "label", text: "SERVO", at: [149.86, 99.06] }, { kind: "label", text: "LED", at: [152.4, 119.38] }],
+      power: [["power:+3V3", [86.36, 85.09]], ["power:GND", [86.36, 92.71]], ["power:+3V3", [106.68, 73.66]], ["power:+5V", [106.68, 120.65]], ["power:GND", [104.14, 114.3]], ["power:GND", [172.72, 86.36]], ["power:+5V", [165.1, 95.25]], ["power:GND", [168.91, 106.68]], ["power:GND", [181.61, 129.54]]],
+    }],
+    expected: [["RV1.2", "A1.5"], ["RV1.3", "A1.1"], ["A1.19", "M1.2"], ["A1.21", "SW1.1"], ["A1.28", "M1.1"], ["A1.32", "R1.1"], ["R1.2", "D1.2"], ["RV1.1", "A1.14", "SW1.2", "M1.3", "D1.1"]],
   },
   {
     name: "knob_servo",

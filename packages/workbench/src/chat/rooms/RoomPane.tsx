@@ -11,7 +11,7 @@ import { useStayWhile } from "../../reconnect.ts";
 import { when } from "../ChatChats.tsx";
 import { useMenu } from "../use-menu.ts";
 import { Markdown } from "../Markdown.tsx";
-import { callChoices, typedCall } from "./call-list.ts";
+import { callChoices, callNames, typedCall } from "./call-list.ts";
 import { attach, type Attached, bytesOf, save } from "./files.ts";
 import { aboutText, NEW_THREAD, readers, type RoomsState } from "./use-rooms.ts";
 
@@ -68,12 +68,6 @@ export function RoomPane({ rooms, room, head, over, narrow }: { rooms: RoomsStat
     if (first) host.call("rooms.read", { room, before: first, limit: PAGE }).then((r) => setRead((x) => x && { ...x, messages: [...r.messages, ...x.messages], more: r.more }), (e: Error) => setErr(plainError(e)));
   };
 
-  const names = useMemo(() => {
-    const all = new Set<string>();
-    for (const p of [...people.map((x) => x.name), ...(read?.messages ?? []).flatMap((m) => (m.calls ?? []).map((c) => c.name))]) all.add(`${p}'s agent`).add(p);
-    return [...all, "my agent"].sort((a, b) => b.length - a.length);
-  }, [people, read]);
-
   const general = room === GENERAL_ROOM, about = read?.room.about, show = about && host.show?.(about);
   const mayWrite = starting ? !!rooms.list?.mayStart : read?.room.mayWrite;
   const me = people.find((p) => p.you);
@@ -93,7 +87,13 @@ export function RoomPane({ rooms, room, head, over, narrow }: { rooms: RoomsStat
           {read?.more && <button type="button" className="mini" onClick={older}>Show older messages</button>}
           {starting && <div className="msg-info">Everyone in this knowledge base will read this thread. Its first line becomes its title.</div>}
           {read && !read.messages.length && <div className="msg-info">Nothing here yet. {general ? "Everyone on this server reads what you write here." : ""}</div>}
-          {read?.messages.map((m) => <Message key={m.id} m={m} room={room} host={host} names={names} fail={setErr} answered={read.messages.some((x) => x.mine && x.agent && x.at > m.at)} />)}
+          {read?.messages.map((m) => <Message key={m.id} m={m} room={room} host={host} fail={setErr} answered={read.messages.some((x) => x.mine && x.agent && x.at > m.at)} />)}
+          {read?.room.makesRoom && (
+            <div className="msg-info" role="status">
+              {read.room.makesRoom.includes("you") ? "Your oldest messages here" : "Your agent's oldest messages here"}{read.room.makesRoom.length > 1 ? ", and your agent's," : ""} make room for new ones. Keep what you still need somewhere else.{" "}
+              <button type="button" className="mini" onClick={() => void host.call("rooms.mine", { knows: room }).then(look, (e: Error) => setErr(plainError(e)))}>OK</button>
+            </div>
+          )}
           {err && <div className="msg-error">{err}</div>}
         </div>
       </div>
@@ -122,8 +122,9 @@ function WhenMenu({ mine, set }: { mine: WhenCalled; set(w: WhenCalled): void })
 /** A person's line breaks stay line breaks, as in the box they typed in; an agent writes Markdown. */
 const lines = (m: RoomMessage) => (m.agent || m.text.includes("```") ? m.text : m.text.replace(/([^\n])\n(?=[^\n])/g, "$1  \n"));
 
-function Message({ m, room, host, names, fail, answered }: { m: RoomMessage; room: string; host: ChatRoomsHost; names: string[]; fail(e: string): void; answered: boolean }) {
+function Message({ m, room, host, fail, answered }: { m: RoomMessage; room: string; host: ChatRoomsHost; fail(e: string): void; answered: boolean }) {
   const [asking, setAsking] = useState(false);
+  const said = callNames(m).join("\n"), names = useMemo(() => (said ? said.split("\n") : undefined), [said]);
   const me = m.mine && !m.agent, who = m.agent ? `${m.by}'s agent` : m.by, time = new Date(m.at).toLocaleString();
   const from = !me && (
     <div className="room-from" style={{ "--person": `var(--person-${m.colour})` } as CSSProperties}>
@@ -136,7 +137,7 @@ function Message({ m, room, host, names, fail, answered }: { m: RoomMessage; roo
   // Before the person says yes they see it letter for letter: Markdown has words it doesn't draw (comments, unused links).
   const raw = call?.state === "waiting";
   const files = m.files?.length ? <Files files={m.files} room={room} host={host} mine={!!me} raw={raw} /> : null;
-  const text = m.text && (raw ? <pre className="msg room-raw">{m.text}</pre> : <Markdown className={me ? "msg msg-user" : "msg"} text={lines(m)} names={names} />);
+  const text = m.text && (raw ? <pre className="msg room-raw">{m.text}</pre> : <Markdown className={me ? "msg msg-user" : "msg"} text={lines(m)} {...(names ? { names } : {})} />);
   const more = m.mayRemove && (asking ? (
     <span className="room-more on">Take it back, words and files?{" "}
       <button type="button" className="mini primary" onClick={() => void host.call("rooms.remove", { room, message: m.id }).catch((e: Error) => fail(plainError(e)))}>Take it back</button>{" "}
@@ -228,6 +229,8 @@ function RoomBox({ rooms, room, people, mayFile, sent }: { rooms: RoomsState; ro
   const here: RoomAbout | undefined = starting ? host.here?.() : undefined;
   const [aboutIt, setAboutIt] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null), file = useRef<HTMLInputElement>(null);
+  /** Where the cursor goes with the next text: at once, or letters typed meanwhile would land in front of it. */
+  const caret = useRef<number>(undefined);
   const plus = useMenu();
   /** The thread is there, but its first message didn't go: the next try writes in it. */
   const started = useRef<string>(undefined);
@@ -239,6 +242,8 @@ function RoomBox({ rooms, room, people, mayFile, sent }: { rooms: RoomsState; ro
     if (!el) return;
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, TALLEST)}px`;
+    if (caret.current !== undefined) el.setSelectionRange(caret.current, caret.current);
+    caret.current = undefined;
   }, [text]);
 
   const typed = away ? undefined : typedCall(text.slice(0, cursor)), choices = typed === undefined ? [] : callChoices(people, typed);
@@ -249,7 +254,7 @@ function RoomBox({ rooms, room, people, mayFile, sent }: { rooms: RoomsState; ro
     setCursor(at);
     setAway(true);
     box.current?.focus();
-    requestAnimationFrame(() => box.current?.setSelectionRange(at, at));
+    caret.current = at;
   };
   const add = (list: readonly File[]) => {
     if (!list.length) return;
@@ -344,7 +349,7 @@ function RoomBox({ rooms, room, people, mayFile, sent }: { rooms: RoomsState; ro
                     setCursor(at + gap.length + 1);
                     setAway(false);
                     box.current?.focus();
-                    requestAnimationFrame(() => box.current?.setSelectionRange(at + gap.length + 1, at + gap.length + 1));
+                    caret.current = at + gap.length + 1;
                   }}>Call somebody or their agent (@)</button>
                 </div>
               )}

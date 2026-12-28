@@ -1,0 +1,73 @@
+diff --git a/esp-soc/src/board.rs b/esp-soc/src/board.rs
+index 93a5d5b..2cef6d2 100644
+--- a/esp-soc/src/board.rs
++++ b/esp-soc/src/board.rs
+@@ -222,6 +222,12 @@ pub trait BoardModel {
+     /// `0x51` brightness value). Boards whose panel is a CO5300 have it; others return None.
+     /// Appended to preserve the existing board vtable's hot-call offsets.
+     fn display_state(&self) -> Option<(bool, bool, u8)> { None }
++    /// Advance scheduled inputs as `advance_inputs_with_clock` does, for a board that also follows how the
++    /// chip has set its pads up. `pad(pin)`: bit 0 pull-up, 1 pull-down, 2 an interrupt enabled, 3 driven,
++    /// 4 the level it is driven to, 5 the DAC has the pad.
++    fn advance_inputs_with_pads(&mut self, cycle: VirtualCycle, clock: &dyn Fn(u8) -> Option<(f64, u32)>, _pad: &dyn Fn(u8) -> u8) { self.advance_inputs_with_clock(cycle, clock); }
++    /// Volts at analog inputs that changed in the last advance.
++    fn take_volts(&mut self) -> Vec<(u8, f32)> { Vec::new() }
+ }
+ 
+ pub type Board = Box<dyn BoardModel>;
+diff --git a/esp32/src/adc.rs b/esp32/src/adc.rs
+index c7aa89e..79b5efc 100644
+--- a/esp32/src/adc.rs
++++ b/esp32/src/adc.rs
+@@ -32,6 +32,10 @@ const PADS: [(u8, u32, u32); 18] = [
+     (14, 0xac, 19),
+     (27, 0xb0, 19),
+ ];
++/// Where an RTC pad's pull-up enable is: register and bit; its pull-down's is the bit above. GPIO34 to 39 have none.
++pub(crate) fn rtc_pull(pin: u8) -> Option<(u32, u32)> {
++    PADS.iter().find(|p| p.0 == pin && pin < 34).map(|&(_, off, _)| (off, if pin == 32 { 22 } else { 27 }))
++}
+ /// SENS registers, mounted through the chip's `device_set!` table so MMIO probes and
+ /// `log_all` tracing see them.
+ impl Device for ClassicAdc {
+diff --git a/esp32/src/bus.rs b/esp32/src/bus.rs
+index fde67b1..cf71559 100644
+--- a/esp32/src/bus.rs
++++ b/esp32/src/bus.rs
+@@ -406,7 +406,8 @@ impl SocBus {
+     }
+     fn deliver_board_inputs(&mut self) {
+         let periph = &self.periph;
+-        self.board.advance_inputs_with_clock(self.cycles, &|pin| periph.pwm_output(u32::from(pin)));
++        self.board.advance_inputs_with_pads(self.cycles, &|pin| periph.pwm_output(u32::from(pin)), &|pin| periph.pad(pin));
++        for (pin, volts) in self.board.take_volts() { self.periph.adc.analog.set(pin, esp_periph::AnalogSource::Const(volts)); }
+         for edge in self.board.take_edges() {
+             self.periph.gpio.set_input(edge.pin, edge.level);
+             self.ext0_wake();
+diff --git a/esp32/src/periph.rs b/esp32/src/periph.rs
+index e47da53..36029ea 100644
+--- a/esp32/src/periph.rs
++++ b/esp32/src/periph.rs
+@@ -1297,6 +1297,22 @@ impl Peripherals {
+             self.gpio.set_output_signal(crate::rmt::SIGNAL0 + channel, level, true);
+         }
+     }
++    /// How the program has set a pad up, for `BoardModel::advance_inputs_with_pads`. The pads of RTC GPIOs have their
++    /// pulls in RTC_IO, whatever their mux says (IDF v5.5.4 soc/esp32/register/soc/rtc_io_reg.h: RUE bit 27 and RDE
++    /// bit 28, for GPIO32 bits 22 and 23; esp_driver_gpio gpio_pullup_en and gpio_pulldown_en).
++    pub fn pad(&self, pin: u8) -> u8 {
++        let p = usize::from(pin);
++        if p >= 40 { return 0; }
++        let (up, down) = match crate::adc::rtc_pull(pin) {
++            Some((off, up)) => { let v = self.adc.rtc_io.read(off); (v >> up & 1, v >> (up + 1) & 1) }
++            None if p < 34 => { let v = self.gpio.mux(p); (v >> 8 & 1, v >> 7 & 1) }
++            None => (0, 0),
++        };
++        let watched = u32::from(self.gpio.gpio.pin[p] >> 13 & 0x1f != 0);
++        let (driven, level) = self.gpio.driven(p).map_or((0, 0), |l| (1, u32::from(l)));
++        let dac = u32::from((pin == 25 || pin == 26) && self.adc.dac_outputs().iter().any(|d| d.0 == pin));
++        (up | down << 1 | watched << 2 | driven << 3 | level << 4 | dac << 5) as u8
++    }
+     pub fn pwm_output(&self, pin: u32) -> Option<(f64, u32)> {
+         let pin = pin as usize;
+         if pin >= 40 || !self.gpio.matrix_pad(pin) || self.gpio.driven(pin).is_none() {

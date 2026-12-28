@@ -159,18 +159,45 @@ export class Rooms {
     for (const m of room.messages()) if (!out.has(whomKey(writer(m)))) out.set(whomKey(writer(m)), (out.size % PERSON_COLOURS) + 1);
     return out;
   }
+  /** The person who started a thread, or whose agent did. */
+  private starter(room: Room): { who: Whom; agent: boolean } | undefined {
+    const h = room.meta.history[0];
+    return h && { who: { name: h.by, ...(h.person !== undefined ? { person: h.person } : {}) }, agent: h.actor?.kind === "agent" };
+  }
+  /** Only a person's own, or an owner's to do; an agent deletes nothing here. */
+  private mayDelete(room: Room, w: RoomsWho): boolean {
+    return room.meta.id !== GENERAL_ROOM && w.program === undefined && (w.level === "owner" || (w.level === "editor" && sameWhom(this.starter(room)?.who, w)));
+  }
+  /** Room for one more thread that isn't finished, started by them; `fresh`: a new one. */
+  private mayOpen(folder: RoomFolder, by: { who: Whom; agent: boolean } | undefined, fresh: boolean): void {
+    const all = folder.list(), open = all.filter((r) => !r.meta.finished), help = "Finish or delete some that nobody needs";
+    if (open.length >= MOST.threads) throw new Error(`There are ${open.length} open threads here, the most there may be. ${help}`);
+    if (fresh && all.length >= MOST.allThreads) throw new Error(`There are ${all.length} threads here with the finished ones, the most there may be. Delete some that nobody needs`);
+    if (!by) return;
+    const theirs = (l: readonly Room[], agent: boolean) => l.filter((r) => { const s = this.starter(r); return sameWhom(s?.who, by.who) && s!.agent === agent; }).length;
+    const n = theirs(open, by.agent), most = by.agent ? MOST.agentThreads : MOST.personThreads;
+    if (n >= most) throw new Error(by.agent ? `${by.who.name}'s agent has ${n} open threads here, the most it may start. Write in one of them, or ask ${by.who.name} to finish or delete some` : `${by.who.name} has ${n} open threads here, the most one person may start. ${help}`);
+    if (fresh && theirs(all, by.agent) >= MOST.personAllThreads) throw new Error(`That is ${MOST.personAllThreads} threads with the finished ones, the most one person or their agent may have started. Delete some that nobody needs`);
+  }
+  /** Written once for each room and kept until they say that they know. */
+  private tellsRoom(room: Room, w: Whom, agent: boolean): void {
+    const key = `${agent ? "agent " : ""}${room.meta.id}`;
+    if (this.people().get(w).makesRoom?.[key] === undefined) this.people().set(w, (p) => void (p.makesRoom = { ...p.makesRoom, [key]: false }));
+  }
   private readTo(room: Room, w: RoomsWho): string {
     const p = this.people().get(w);
     return (w.program === undefined ? p.read : p.agentRead)[room.meta.id] ?? "";
   }
   private summary(room: Room, w: RoomsWho, general = room.meta.id === GENERAL_ROOM): RoomSummary {
     const all = room.messages(), to = this.readTo(room, w), edits = w.level !== "viewer", last = all.at(-1)?.at ?? room.meta.history.at(-1)?.at, hide = this.untitled(room, w);
+    const told = w.program === undefined ? this.people().get(w).makesRoom : undefined, id = room.meta.id;
+    const makes = [...(told?.[id] === false ? ["you" as const] : []), ...(told?.[`agent ${id}`] === false ? ["agent" as const] : [])];
     // An agent hears what its person wrote too.
     const mine = (m: KeptMessage) => sameWhom(writer(m), w) && (w.program === undefined || m.program !== undefined);
     return {
       id: room.meta.id, kind: general ? "general" : "thread", title: hide ? "" : room.meta.title, count: all.length, fresh: all.filter((m) => m.at > to && !m.removed && !mine(m)).length,
       ...(room.meta.history[0] ? { by: room.meta.history[0].by } : {}), ...(last ? { last } : {}), ...(hide ? { withheld: true as const } : room.meta.about ? { about: room.meta.about } : {}), ...(room.meta.finished ? { finished: true as const } : {}),
-      mayWrite: general || edits, mayFile: edits,
+      mayWrite: general || edits, mayFile: edits, ...(this.mayDelete(room, w) ? { mayDelete: true as const } : {}), ...(makes.length ? { makesRoom: makes } : {}),
     };
   }
   private seen(room: Room, w: RoomsWho): void {
@@ -297,10 +324,11 @@ export class Rooms {
     }
     const sum = files.reduce((n, f) => n + f.size, 0);
     if (!sum) return { files, bytes };
-    const day = new Date().toISOString().slice(0, 10), key = whomKey(w), had = this.filesOf.get(key), today = had?.day === day ? had.bytes : 0;
-    if (today + sum > MOST.dayBytes) throw new Error(`You and your agent may add ${roomFileSize(MOST.dayBytes)} of files a day (it counts again from 00:00 UTC)`);
-    const mine = folder.bytes(w).files;
-    if (mine + sum > MOST.personFileBytes) throw new Error(`Your files and your agent's here are ${roomFileSize(mine)}, and one person may have ${roomFileSize(MOST.personFileBytes)}: take back messages with files that nobody needs`);
+    const agent = w.program !== undefined, perDay = agent ? MOST.agentDayBytes : MOST.dayBytes, most = agent ? MOST.agentFileBytes : MOST.personFileBytes, whose = agent ? "An agent" : "One person";
+    const day = new Date().toISOString().slice(0, 10), key = `${agent ? "agent " : ""}${whomKey(w)}`, had = this.filesOf.get(key), today = had?.day === day ? had.bytes : 0;
+    if (today + sum > perDay) throw new Error(`${whose} may add ${roomFileSize(perDay)} of files a day (it counts again from 00:00 UTC)`);
+    const mine = folder.bytes(w, agent).files;
+    if (mine + sum > most) throw new Error(`${whose} may have ${roomFileSize(most)} of files here, and there are ${roomFileSize(mine)}: take back messages with files that nobody needs`);
     if (folder.bytes().files + sum > MOST.totalBytes) throw new Error(`The files here have reached ${roomFileSize(MOST.totalBytes)} together, the most there may be: take back messages with files that nobody needs`);
     this.filesOf.set(key, { day, bytes: today + sum });
     return { files, bytes };
@@ -368,7 +396,8 @@ export class Rooms {
         const calls = this.callsIn(words, r, w);
         this.brake(w, calls);
         // General drops one's oldest words; many threads would each keep a share.
-        if (!general && folder.bytes(w).words > MOST.personBytes) throw new Error(`Your words and your agent's in the threads here have reached ${roomFileSize(MOST.personBytes)}, the most one person may have: take back messages that nobody needs`);
+        const bytes = w.program === undefined ? MOST.personBytes : MOST.agentBytes;
+        if (!general && folder.bytes(w, w.program !== undefined).words > bytes) throw new Error(`${w.program === undefined ? "Your" : "An agent's"} words in the threads here have reached ${roomFileSize(bytes)}, the most there may be: ${w.program === undefined ? "take back messages or delete threads that nobody needs" : "its person can delete threads that nobody needs"}`);
         if (!words && !(Array.isArray(files) && files.length)) throw new Error("There is nothing to send");
         this.mayNow(w);
         const f = this.takeFiles(files, w, folder);
@@ -376,7 +405,10 @@ export class Rooms {
           id: randomUUID(), at: r.nextAt(), by: w.name, ...(w.person !== undefined ? { person: w.person } : {}), ...(w.program !== undefined ? { program: w.program } : {}), actor: c.actor, text: words,
           ...(f.files.length ? { files: f.files } : {}), ...(did.length ? { helpers: did } : {}), ...(calls.length ? { calls } : {}),
         };
-        r.add(m, f.bytes);
+        const gone = r.add(m, f.bytes), agent = w.program !== undefined;
+        // Told before it happens where one's own writing leads there; else as it happens.
+        for (const x of new Map(gone.map((x) => [`${x.program !== undefined} ${whomKey(writer(x))}`, x])).values()) this.tellsRoom(r, writer(x), x.program !== undefined);
+        if (r.bytes(w, agent).words > 0.8 * (agent ? MOST.agentShareBytes : MOST.shareBytes)) this.tellsRoom(r, w, agent);
         // Whoever writes has seen what is above.
         if (w.program === undefined) this.seen(r, w);
         this.changed(r.meta.id);
@@ -388,8 +420,7 @@ export class Rooms {
         if (!folder) throw new Error("A thread belongs to a knowledge base, and none is open here");
         const name = line(title, MOST.title);
         if (!name) throw new Error("A thread needs a title");
-        if (folder.list().length >= MOST.threads) throw new Error(`There are ${MOST.threads} threads here, the most there may be`);
-        if (folder.list().filter((r) => { const h = r.meta.history[0]; return h && sameWhom({ name: h.by, ...(h.person !== undefined ? { person: h.person } : {}) }, w); }).length >= MOST.personThreads) throw new Error(`You and your agent started ${MOST.personThreads} threads here, the most one person may`);
+        this.mayOpen(folder, { who: w, agent: w.program !== undefined }, true);
         const a: RoomAbout | undefined = about && typeof about === "object" && line(about.cell, 200) ? {
           cell: line(about.cell, 200), label: line(about.label, 100) || line(about.cell, 100), ...(line(about.part, 60) ? { part: line(about.part, 60) } : {}), ...(line(about.net, 100) ? { net: line(about.net, 100) } : {}),
         } : undefined;
@@ -399,12 +430,15 @@ export class Rooms {
         return this.summary(r, w, false);
       },
       "rooms.set": ({ room, title, finished }, c) => {
-        const w = this.who(c), { room: r, general } = this.find(room);
+        const w = this.who(c), { room: r, general, folder } = this.find(room);
         if (general) throw new Error("General is always there, under this name");
+        // It has no tool for it either; finishing would let it start threads without end.
+        if (w.program !== undefined) throw new Error("Renaming or finishing a thread is for a person to do");
         edits(w);
         const name = title === undefined ? undefined : line(title, MOST.title);
         if (name === "") throw new Error("A thread needs a title");
         const to = { ...(name !== undefined && name !== r.meta.title ? { title: name } : {}), ...(typeof finished === "boolean" && finished !== !!r.meta.finished ? { finished } : {}) };
+        if (to.finished === false) this.mayOpen(folder, this.starter(r), false);
         if (Object.keys(to).length) {
           this.mayChange(w);
           r.edit(w.name, w.person, c.actor, [...(to.title ? [`called it ${to.title}`] : []), ...("finished" in to ? [to.finished ? "finished" : "opened again"] : [])].join(", "), to);
@@ -419,6 +453,16 @@ export class Rooms {
         if (!sameWhom(writer(m), w) && w.level !== "owner") throw new Error("Only who wrote it, or an owner, can take it back");
         this.mayChange(w);
         r.remove(m.id, w.name);
+        this.changed(r.meta.id);
+        return null;
+      },
+      "rooms.delete": ({ room }, c) => {
+        const w = this.who(c), { room: r, general, folder } = this.find(room);
+        if (general) throw new Error("General is always there");
+        if (w.program !== undefined) throw new Error("Deleting a thread is for a person to do");
+        if (!this.mayDelete(r, w)) throw new Error("Only who started a thread, or an owner, can delete it");
+        this.mayChange(w);
+        folder.delete(r);
         this.changed(r.meta.id);
         return null;
       },
@@ -457,8 +501,15 @@ export class Rooms {
         this.changed(r.meta.id);
         return null;
       },
-      "rooms.mine": ({ whenCalled }, c) => {
+      "rooms.mine": ({ whenCalled, knows }, c) => {
         const w = this.who(c);
+        if (knows !== undefined && w.program === undefined) {
+          const { room: r } = this.find(knows), id = r.meta.id;
+          if (this.summary(r, w).makesRoom) {
+            this.people().set(w, (p) => { for (const k of [id, `agent ${id}`]) if (p.makesRoom?.[k] === false) p.makesRoom[k] = true; });
+            this.changed(id);
+          }
+        }
         if (whenCalled !== undefined) {
           if (w.program !== undefined) throw new Error("When an agent may answer is for its person to say, in Qixi's Chat window");
           if (!(["ask", "itself", "off"] as readonly unknown[]).includes(whenCalled)) throw new Error("whenCalled is ask, itself or off");

@@ -1,5 +1,5 @@
 /** The small list on typing @ in a shared room (Qixi Q0122): who can be called, and what comes of it. */
-import type { RoomPerson } from "@zhinu/core";
+import type { RoomMessage, RoomPerson } from "@zhinu/core";
 
 export interface CallChoice { say: string; note: string }
 
@@ -20,3 +20,7 @@ export function callChoices(people: readonly RoomPerson[], typed: string): CallC
   }
   return all.filter((c) => c.say.toLowerCase().includes(q)).slice(0, 8);
 }
+
+/** What to mark in a message: only the calls Qixi recorded, so nothing looks like a call that waits for nobody's yes. */
+export const callNames = (m: Pick<RoomMessage, "by" | "calls">): string[] =>
+  (m.calls ?? []).flatMap((c) => (c.agent ? [`${c.name}'s agent`, ...(c.name === m.by ? ["my agent"] : [])] : [c.name])).sort((a, b) => b.length - a.length);

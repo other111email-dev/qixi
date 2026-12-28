@@ -26,7 +26,7 @@ export interface MarkdownLinks {
   Image?: (p: { src: string; alt?: string }) => React.ReactNode;
 }
 
-/* `names` (shared rooms, Qixi Q0122): `@` with one of them is shown as a call; the longest first. Keep it stable too. */
+/* `names` (shared rooms, Qixi Q0122): `@` with one of them is shown as a call, so only what Qixi recorded as one; the longest first. Keep it stable too. */
 
 /** The text as it is, wrapped: while the renderer loads, and for good if its chunk doesn't come (batch 41 rc). */
 function PlainMarkdown({ text, className }: { text: string; className?: string }) {

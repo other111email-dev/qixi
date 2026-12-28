@@ -130,3 +130,83 @@ it("a room's file is known as one, through a link too", () => {
   writeFileSync(join(dir, "models/a.lib"), "");
   expect(isRoomFile(join(dir, "models/a.lib"))).toBe(false);
 });
+
+// ---- And in its second reading --------------------------------------------------------------------------------------
+
+/** People "Ben", "Ann" ...; "Ben*" is Ben's agent. General and threads. */
+function world(names: string[], level: RoomsWho["level"] = "editor") {
+  const cfg = mkdtempSync(join(tmpdir(), "rooms-")), kb = mkdtempSync(join(tmpdir(), "rooms-kb-")), people = names.map((n) => ({ name: n, person: `id-${n}`, level }));
+  const h = new Rooms({ settings: cfg, general: true, kb: () => kb, people: () => people, connected: () => [], tell: () => undefined, who: (c) => { const p = people.find((x) => x.name === c.replace("*", "")); return p && { ...p, ...(c.endsWith("*") ? { program: "x" } : {}) }; } }).handlers();
+  const as = (n: string) => ({ id: n, actor: { kind: n.endsWith("*") ? "agent" : "human", id: n } as Actor });
+  return { h, as, cfg, kb };
+}
+const LONG = "\u4e2d".repeat(8000), FILE = [{ name: "a.md", data: "YQ==" }];
+
+it("an agent's writing takes away its own oldest messages, never its person's words and files", async () => {
+  const { h, as, cfg } = world(["Ben"]);
+  await withClock(async (on) => {
+    const first = await h["rooms.write"]({ room: "general", text: "my decision", files: FILE }, as("Ben")), its = await h["rooms.write"]({ room: "general", text: "its first", files: FILE }, as("Ben*"));
+    for (let i = 0; i < 120; i++) {
+      on(91_000);
+      await h["rooms.write"]({ room: "general", text: LONG }, as("Ben*"));
+    }
+    const kept = new RoomFolder(join(cfg, "rooms")).get("general")!;
+    expect(kept.messages()[0]).toMatchObject({ id: first.id, text: "my decision" });
+    expect(kept.messages().some((m) => m.id === its.id)).toBe(false);
+    expect(readdirSync(join(cfg, "rooms/general/files"))).toEqual([first.files![0]!.id]);
+    expect(kept.bytes({ name: "Ben", person: "id-Ben" }, true).words).toBeLessThanOrEqual(ROOM_LIMITS.agentShareBytes);
+  });
+}, 60_000);
+
+it("in a full room agents' messages go first, and an agent is refused where only people's are left", () => {
+  const r = new RoomFolder(mkdtempSync(join(tmpdir(), "rooms-"))).make({ id: "a", title: "A", history: [] }), big = "x".repeat(100_000);
+  r.add(msg("bot", { by: "Z", person: "z", program: "x", text: big }), []);
+  for (let i = 0; i < 5; i++) for (let j = 0; j < 20; j++) r.add(msg(`${i}-${j}`, { by: `P${i}`, person: `q${i}`, text: big }), []);
+  for (let j = 0; j < 4; j++) r.add(msg(`e${j}`, { by: "E", person: "e", text: big }), []);
+  expect(r.messages().some((m) => m.id === "bot")).toBe(false);
+  expect(r.messages().filter((m) => m.person?.startsWith("q"))).toHaveLength(100);
+  const n = r.messages().length;
+  expect(() => r.add(msg("bot2", { by: "P0", person: "q0", program: "x", text: big }), [])).toThrow(/full of what people wrote/);
+  expect(r.messages()).toHaveLength(n);
+});
+
+it("an agent uses up neither its person's files nor their threads; finished ones don't count", async () => {
+  const { h, as, kb } = world(["Mei"]);
+  await withClock(async (on) => {
+    const data = Buffer.alloc(ROOM_LIMITS.fileBytes, 97).toString("base64"), files = [{ name: "a.txt", data }];
+    let last = "";
+    for (let i = 0; i < 10 && !last; i++) (on(61_000), last = await why(() => h["rooms.write"]({ room: "general", text: "", files }, as("Mei*"))));
+    expect(last).toMatch(/An agent may add 5.0 MB of files a day/);
+    await h["rooms.write"]({ room: "general", text: "", files }, as("Mei"));
+
+    let n = 0;
+    for (last = ""; n < 50 && !last; ) (on(91_000), (last = await why(() => h["rooms.start"]({ title: `t${n}` }, as("Mei*")))) || n++);
+    expect([n, last]).toEqual([ROOM_LIMITS.agentThreads, expect.stringMatching(/10 open threads/)]);
+    const own = await h["rooms.start"]({ title: "Mine" }, as("Mei"));
+    const its = (await h["rooms.list"]({}, as("Mei"))).rooms.find((r) => r.title === "t0")!;
+    await h["rooms.set"]({ room: its.id, finished: true }, as("Mei"));
+    on(91_000);
+    await h["rooms.start"]({ title: "another" }, as("Mei*"));
+    expect(await why(() => h["rooms.set"]({ room: its.id, finished: false }, as("Mei")))).toMatch(/10 open threads/);
+    await h["rooms.delete"]({ room: own.id }, as("Mei"));
+    expect(existsSync(join(kb, "chat/rooms", own.id))).toBe(false);
+  });
+});
+
+it("somebody whose oldest messages go is told before, once, and nobody else is", async () => {
+  const { h, as, cfg } = world(["Ben", "Ann"]), says = async (n: string) => (await h["rooms.read"]({ room: "general" }, as(n))).room.makesRoom;
+  await withClock(async (on) => {
+    const first = await h["rooms.write"]({ room: "general", text: "my first" }, as("Ann"));
+    const there = () => new RoomFolder(join(cfg, "rooms")).get("general")!.messages().some((m) => m.id === first.id);
+    for (let i = 0; i < 200 && !(await says("Ann")); i++) (on(3001), await h["rooms.write"]({ room: "general", text: LONG }, as("Ann")));
+    expect([await says("Ann"), await says("Ben"), await says("Ann*"), there()]).toEqual([["you"], undefined, undefined, true]);
+    await h["rooms.mine"]({ knows: "general" }, as("Ann*")); // an agent can't say it for them
+    expect(await says("Ann")).toEqual(["you"]);
+    await h["rooms.mine"]({ knows: "general" }, as("Ann"));
+    for (let i = 0; i < 40; i++) (on(3001), await h["rooms.write"]({ room: "general", text: LONG }, as("Ann")));
+    expect([await says("Ann"), there()]).toEqual([undefined, false]);
+    // Of their agent's they are told too.
+    for (let i = 0; i < 60 && !(await says("Ann")); i++) (on(91_000), await h["rooms.write"]({ room: "general", text: LONG }, as("Ann*")));
+    expect(await says("Ann")).toEqual(["agent"]);
+  });
+}, 60_000);

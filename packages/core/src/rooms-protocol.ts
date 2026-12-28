@@ -80,6 +80,10 @@ export interface RoomSummary {
   withheld?: true;
   mayWrite: boolean;
   mayFile: boolean;
+  /** A thread the reader may delete: they or their agent started it, or they own the server. */
+  mayDelete?: true;
+  /** Whose oldest messages here go, or are about to, to make room: the reader's or their agent's. Said until they answer (`rooms.mine` `knows`). */
+  makesRoom?: ("you" | "agent")[];
 }
 
 export interface RoomPerson {
@@ -119,13 +123,15 @@ export interface RoomsMethods {
   "rooms.set": { params: { room: string; title?: string; finished?: boolean }; result: RoomSummary };
   /** Takes one's own message back (an owner: anybody's). */
   "rooms.remove": { params: { room: string; message: string }; result: null };
+  /** Deletes a thread with everything in it: for a person, their own (an owner: any). */
+  "rooms.delete": { params: { room: string }; result: null };
   "rooms.people": { params: { room: string }; result: RoomPerson[] };
   /** A file's bytes, base64. */
   "rooms.file": { params: { room: string; file: string }; result: RoomFile & { data: string } };
   /** A person says whether their agent may answer a call. */
   "rooms.answer": { params: { room: string; message: string; allow: boolean }; result: null };
-  /** One's own setting, set by a person only. */
-  "rooms.mine": { params: { whenCalled?: WhenCalled }; result: { whenCalled: WhenCalled } };
+  /** One's own setting, set by a person only. `knows`: a room of which they have read that their oldest messages go (`makesRoom`). */
+  "rooms.mine": { params: { whenCalled?: WhenCalled; knows?: string }; result: { whenCalled: WhenCalled } };
   /** Calls to this agent that it may answer and hasn't been told of; each is given once. */
   "rooms.hint": { params: Record<string, never>; result: { calls: { by: string; agent?: true; general?: true }[] } };
   /** For agents: what is new; with `seconds`, waits that long at most for something (in `room`: any message by others). */
@@ -141,23 +147,33 @@ export const ROOM_LIMITS = {
   files: 5,
   /** Files of General, and of one knowledge base's threads. */
   totalBytes: 200 * 1024 * 1024,
-  /** Of those, one person's and their agent's. */
+  /** Of those, one person's; their agent's are counted apart, so it can't use up its person's. */
   personFileBytes: 50 * 1024 * 1024,
-  /** Words of one room. Over it, the oldest of whoever has most there go. */
+  agentFileBytes: 10 * 1024 * 1024,
+  /** Words of one room. Over it, agents' oldest go first, then those of whoever has most there. */
   roomBytes: 10 * 1024 * 1024,
-  /** One person's words in a room, with their agent's. Over it, their own oldest go. */
+  /** One person's own words in a room. Over it, their own oldest go. */
   shareBytes: 2 * 1024 * 1024,
-  /** One person's words in all threads of a knowledge base. */
+  /** The same for their agent's. */
+  agentShareBytes: 1024 * 1024,
+  /** One person's own words in all threads of a knowledge base, and their agent's. */
   personBytes: 20 * 1024 * 1024,
+  agentBytes: 5 * 1024 * 1024,
+  /** Threads that aren't finished: all, those one person started, those their agent did. */
   threads: 500,
   personThreads: 100,
+  agentThreads: 10,
+  /** With the finished ones. */
+  allThreads: 2000,
+  personAllThreads: 400,
   /** People and agents called in one message. */
   calls: 10,
   personPerMinute: 20,
   agentPerMinute: 5,
   agentPerHour: 40,
-  /** Files one person and their agent may add in a day. */
+  /** Files one person may add in a day, and their agent. */
   dayBytes: 20 * 1024 * 1024,
+  agentDayBytes: 5 * 1024 * 1024,
   /** Renames, answers, settings and messages taken back; an agent has `agentPerMinute`. */
   changesPerMinute: 30,
   /** Calls between two people's agents, in all rooms, with neither person in between (D0293's first value). */

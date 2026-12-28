@@ -296,6 +296,7 @@ switch (cmd) {
       if (applied.row?.kind === "simulation") fail(`${values.row} is Simulation only: nothing is built as it, so it isn't exported (Qixi Q0022)`);
       project = applied.project;
       console.log(`Row ${values.row}: ${applied.applied.join(", ") || "as drawn"}`);
+      for (const w of applied.checks) console.log(`  warning: ${w}`);
     }
     // Symbols with a schematic behind them: KiCad sheet boxes, or flattened (D0166).
     // Multi-page cells: one KiCad sub-sheet per extra page (D0461); then symbols with a schematic behind them.
