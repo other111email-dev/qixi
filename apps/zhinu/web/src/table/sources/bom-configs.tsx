@@ -15,10 +15,11 @@
  */
 import {
   applyRow, AS_DRAWN, baseOf, bomCsvOf, type CellRow, type CellRowChange, type CellRowsTable, type CellTableInfo, changeCount, changesFrom, compareCell, type ConfigBomLine, type ConfigPart,
-  configBomRows, configParts, configTree, type ConfigUse, inView, type DataTable, datasheetTarget, isAsDrawn, isSimulationOnly, lineRefs, pickRow, releaseCheck, type ReleaseReport, tableEditCommands, valueWords,
+  checksLine, checksText, configBomRows, configChecks, configParts, configTree, type ConfigUse, inView, type DataTable, datasheetTarget, isAsDrawn, isSimulationOnly, lineRefs, pickRow, releaseCheck, type ReleaseReport, tableEditCommands, valueWords, withoutNumbers,
 } from "@zhinu/core";
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { askInChat } from "../../ask-about.tsx";
+import { jlcPackage } from "../../jlc-package.ts";
 import { cellRows, useCellRows } from "../../cell-rows.ts";
 import { useZhinu } from "../../context.tsx";
 import { placedPart } from "../../PartViews.tsx";
@@ -457,7 +458,9 @@ function PartCard(p: { t: CellRowsTable; raw: CellRow; line: ConfigBomLine; part
     const changes = { ...(raw.changes ?? {}) };
     const nf = new Set(raw.notFitted ?? []);
     // Fitting again a part the base leaves off is `fitted: true` (Q0021); otherwise it just leaves the not-fitted list.
+    // So is one the drawing marks DNP.
     const baseOff = new Set(isAsDrawn(p.baseName) ? [] : (pickRow(p.t, p.baseName)?.notFitted ?? []));
+    for (const [r, x] of z.project ? configParts(z.project, null) : []) if (!x.fitted) baseOff.add(r);
     for (const r of refs) {
       const c = f({ ...(changes[r] ?? {}) }, r);
       if (notFitted === true) {
@@ -476,13 +479,17 @@ function PartCard(p: { t: CellRowsTable; raw: CellRow; line: ConfigBomLine; part
   };
   const fitted = line.fitted && !line.none;
   const setChoice = (cell: string | null) => {
-    if (!option) return;
-    void p.setRaw({ ...raw, choices: { ...(raw.choices ?? {}), [option.id]: cell } }, {}, `${lineRefs(line)}: ${cell ?? "none"} in ${raw.row}.`);
+    // The choice that is on already: nothing to change.
+    if (!option || cell === (line.none ? null : line.part)) return;
+    // The numbers this config gave were the last choice's (here, on Other part… and on another config of the part's cell).
+    const changes = Object.fromEntries(Object.entries(raw.changes ?? {}).map(([r, c]) => [r, refs.includes(r) ? withoutNumbers(c) : c] as const).filter(([, c]) => Object.keys(c).length));
+    const { changes: _c, ...rest } = raw;
+    void p.setRaw({ ...rest, ...(Object.keys(changes).length ? { changes } : {}), choices: { ...(raw.choices ?? {}), [option.id]: cell } }, {}, `${lineRefs(line)}: ${cell ?? "none"} in ${raw.row}.`);
   };
   const otherPart = () => {
     const cells = z.src.designs.map((d) => d.id.split("/").pop()).filter(Boolean).slice(0, 12).join(", ");
     const c = ask(`Which cell replaces ${lineRefs(line)} in ${raw.row}? (a cell id: ${cells}…)`);
-    if (c) edit(({ config: _c, part: _p, ...x }) => ({ ...x, replace: c }), undefined, `${lineRefs(line)} ← ${c} in ${raw.row}.`);
+    if (c) edit(({ config: _c, part: _p, ...x }) => ({ ...withoutNumbers(x), replace: c }), undefined, `${lineRefs(line)} ← ${c} in ${raw.row}.`);
   };
   const back = () => {
     const changes = { ...(raw.changes ?? {}) };
@@ -513,7 +520,7 @@ function PartCard(p: { t: CellRowsTable; raw: CellRow; line: ConfigBomLine; part
               })
             : cellConfigs.map((c) => {
                 const on = line.config === c;
-                return <button key={c} className={`chip${on ? " on" : ""}`} aria-pressed={on} disabled={!ed} onClick={() => edit((x) => ({ ...x, config: c }), undefined, `${lineRefs(line)}: ${c} in ${raw.row}.`)} title={`${drawnCell}'s config ${c}`}>{c}</button>;
+                return <button key={c} className={`chip${on ? " on" : ""}`} aria-pressed={on} disabled={!ed} onClick={() => edit((x) => ({ ...(on ? x : withoutNumbers(x)), config: c }), undefined, `${lineRefs(line)}: ${c} in ${raw.row}.`)} title={`${drawnCell}'s config ${c}`}>{c}</button>;
               })}
           {!option && ed && <button className="mini" onClick={otherPart} title="Another cell in its place">Other part…</button>}
           {!option && !cellConfigs.length && <span className="muted small">{drawnCell ? `${drawnCell} has no configs` : ""}</span>}
@@ -580,6 +587,7 @@ function Footer(p: { t: CellRowsTable | null; sel: string; simOnly: boolean }) {
   useEffect(() => setReport(undefined), [p.sel, z.project]);
   const project = z.project;
   const builds = useMemo(() => (p.t ? p.t.rows.filter((r) => !isSimulationOnly(p.t, r.row)).map((r) => r.row) : []), [p.t]);
+  const checks = useMemo(() => (project && !p.simOnly ? configChecks(project, p.t, p.sel) : []), [project, p.t, p.sel, p.simOnly]);
   const refuse = p.simOnly ? `${p.sel} is Simulation only: Export BOM… and the release check refuse it` : undefined;
 
   const exportNow = useCallback(async () => {
@@ -588,15 +596,25 @@ function Footer(p: { t: CellRowsTable | null; sel: string; simOnly: boolean }) {
     try {
       if (format === "csv") {
         for (const c of which) download(`${project.name} BOM${isAsDrawn(c) ? "" : ` ${c}`}.csv`, bomCsvOf(project, p.t, c));
-        toast(`Bill of materials written for ${which.join(", ")}.`);
+        // The CSV is KiCad's and has no place for a word: what to check goes beside it.
+        for (const c of which) {
+          const t = checksText(project.name, c, configChecks(project, p.t, c));
+          if (t) download(`${project.name} BOM ${c} check.txt`, t, "text/plain");
+        }
+        const check = which.flatMap((c) => configChecks(project, p.t, c).map((x) => `${c}: ${x}`));
+        toast(`Bill of materials written for ${which.join(", ")}.${check.length ? ` ${checksLine(check)}.` : ""}`);
       } else if (format === "pdf") {
-        printBoms(project.name, which.map((c) => ({ config: c, lines: configBomRows(configParts(project, p.t, c)).filter((l) => l.qty > 0) })));
+        printBoms(project.name, which.map((c) => ({ config: c, lines: configBomRows(configParts(project, p.t, c)).filter((l) => l.qty > 0), checks: configChecks(project, p.t, c) })));
       } else {
         if (!client) return toast("The JLC package needs the session server.");
         if (!z.has("fab")) return toast("The JLC package comes from the Fab add-on, which is off here (Settings → Add-ons).");
         for (const c of which) {
-          const r = await client.call("fab.jlc", isAsDrawn(c) ? {} : { row: c });
-          toast(`JLC package for ${c}: ${r.bomLines} BOM lines, ${r.placements} placements in ${r.dir}${r.unfitted.length ? `; not ordered (do not populate): ${r.unfitted.slice(0, 6).join(", ")}${r.unfitted.length > 6 ? ` and ${r.unfitted.length - 6} more` : ""}` : ""}${r.notInConfig.length ? `; left out by the config: ${r.notInConfig.slice(0, 6).join(", ")}${r.notInConfig.length > 6 ? ` and ${r.notInConfig.length - 6} more` : ""}` : ""}${r.markedOnBoardOnly.length ? `; marked "do not populate" on the board, not in the schematic: ordered: ${r.markedOnBoardOnly.slice(0, 6).join(", ")}${r.markedOnBoardOnly.length > 6 ? ` and ${r.markedOnBoardOnly.length - 6} more` : ""}` : ""}${r.problems.length ? `; ${r.problems.length} problem${r.problems.length > 1 ? "s" : ""}` : ""}.${r.cellsOld ? ` ${r.cellsOld}` : ""}${r.marksUnsure ? ` ${r.marksUnsure}` : ""}`);
+          const r = await jlcPackage(client, isAsDrawn(c) ? undefined : c);
+          if (!r) {
+            toast(`No JLC package written for ${c}.`);
+            continue;
+          }
+          toast(`JLC package for ${c}: ${r.bomLines} BOM lines, ${r.placements} placements in ${r.dir}${r.unfitted.length ? `; not ordered (do not populate): ${r.unfitted.slice(0, 6).join(", ")}${r.unfitted.length > 6 ? ` and ${r.unfitted.length - 6} more` : ""}` : ""}${r.notInConfig.length ? `; left out by the config: ${r.notInConfig.slice(0, 6).join(", ")}${r.notInConfig.length > 6 ? ` and ${r.notInConfig.length - 6} more` : ""}` : ""}${r.markedOnBoardOnly.length ? `; marked "do not populate" on the board, not in the schematic: ordered: ${r.markedOnBoardOnly.slice(0, 6).join(", ")}${r.markedOnBoardOnly.length > 6 ? ` and ${r.markedOnBoardOnly.length - 6} more` : ""}` : ""}${r.problems.length ? `; ${r.problems.length} problem${r.problems.length > 1 ? "s" : ""}` : ""}.${r.cellsOld ? ` ${r.cellsOld}` : ""}${r.marksUnsure ? ` ${r.marksUnsure}` : ""}${r.numbers?.length ? ` Check before ordering: ${r.numbers.slice(0, 3).join("; ")}${r.numbers.length > 3 ? ` and ${r.numbers.length - 3} more` : ""}.` : ""}`);
         }
       }
       setOpen(false);
@@ -609,7 +627,7 @@ function Footer(p: { t: CellRowsTable | null; sel: string; simOnly: boolean }) {
     if (!project) return;
     const masked = client ? await client.call("masks.check", {}).then((r) => r.parts, () => []) : [];
     const built = p.t && !isAsDrawn(p.sel) ? applyRow(project, p.t, p.sel).project : project;
-    const r = releaseCheck(built, undefined, [], undefined, masked, p.t ? { table: p.t } : undefined);
+    const r = releaseCheck(built, undefined, [], undefined, masked, p.t ? { table: p.t, drawn: project } : undefined);
     setReport({ config: p.sel, r });
     setShowRelease(true);
   };
@@ -626,6 +644,12 @@ function Footer(p: { t: CellRowsTable | null; sel: string; simOnly: boolean }) {
         </button>
       )}
       {refuse && <span className="muted small">{refuse}</span>}
+      {checks.length > 0 && (
+        <ul className="bc-release small" aria-label="Check before ordering" style={{ width: "100%", margin: 0 }}>
+          {checks.slice(0, 6).map((c) => <li key={c} className="fallback">{c}</li>)}
+          {checks.length > 6 && <li className="muted">and {checks.length - 6} more, in the release check</li>}
+        </ul>
+      )}
       {open && !refuse && (
         <div className="bc-pop" role="dialog" aria-label="Export BOM">
           <span className="muted small">Format</span>
@@ -649,10 +673,10 @@ function Footer(p: { t: CellRowsTable | null; sel: string; simOnly: boolean }) {
 }
 
 /** Export BOM… PDF: a plain page of each config's BOM, printed (the browser's Save as PDF). */
-function printBoms(name: string, boms: { config: string; lines: ConfigBomLine[] }[]) {
+function printBoms(name: string, boms: { config: string; lines: ConfigBomLine[]; checks: string[] }[]) {
   const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
   const html = `<!doctype html><meta charset="utf-8"><title>${esc(name)} BOM</title><style>body{font:12px system-ui,sans-serif;margin:16px}table{border-collapse:collapse;width:100%;margin-bottom:24px}th,td{text-align:left;border-bottom:1px solid #ccc;padding:3px 6px}h2{font-size:14px}</style>${boms
-    .map((b) => `<h2>${esc(name)} · ${esc(b.config)}</h2><table><tr><th>Refs</th><th>Qty</th><th>Part</th><th>Value</th><th>Footprint</th><th>MPN</th></tr>${b.lines.map((l) => `<tr><td>${esc(lineRefs(l))}</td><td>${l.qty}</td><td>${esc(l.part)}</td><td>${esc(l.config ? `${l.value} · ${l.config}` : l.value)}</td><td>${esc(l.footprint)}</td><td>${esc(l.mpn)}</td></tr>`).join("")}</table>`)
+    .map((b) => `<h2>${esc(name)} · ${esc(b.config)}</h2><table><tr><th>Refs</th><th>Qty</th><th>Part</th><th>Value</th><th>Footprint</th><th>MPN</th></tr>${b.lines.map((l) => `<tr><td>${esc(lineRefs(l))}</td><td>${l.qty}</td><td>${esc(l.part)}</td><td>${esc(l.config ? `${l.value} · ${l.config}` : l.value)}</td><td>${esc(l.footprint)}</td><td>${esc(l.mpn)}</td></tr>`).join("")}</table>${b.checks.length ? `<p>Check before ordering:</p><ul>${b.checks.map((c) => `<li>${esc(c)}</li>`).join("")}</ul>` : ""}`)
     .join("")}`;
   const w = window.open("", "_blank");
   if (!w) return toast("The browser blocked the print window: allow pop-ups for Zhinü, or export CSV.");

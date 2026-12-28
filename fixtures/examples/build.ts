@@ -6,9 +6,6 @@
  *   node fixtures/examples/build.ts [blink | knob-dimmer | knob-servo | knob-arm | thermometer | distance-meter | room-climate | display | oled | pico-button]
  *
  * The knob servo and the knob arm ship their summary only: a build of them holds parts of Arduino's Servo library (D0532).
- *
- *   node fixtures/examples/build.ts <id> --out <folder>     any of them, into <folder>/program.json and <folder>/built/, and
- * nothing here is changed: how a server's install builds, on that server, what ships without a build (Q0113).
  */
 import { createHash } from "node:crypto";
 import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -18,10 +15,8 @@ import { join } from "node:path";
 import { type CodeJson, connectSession } from "../../packages/core/src/index.ts";
 import { serve } from "../../packages/server/src/index.ts";
 
-const at = process.argv.indexOf("--out"), OUT = at > 0 ? process.argv[at + 1] : undefined;
-if (at > 0 && !OUT) throw new Error("--out needs a folder");
-const ID = (at === 2 ? undefined : process.argv[2]) ?? "knob-dimmer", PROGRAM = ID, SHIPS = !!OUT || !["knob-servo", "knob-arm"].includes(ID);
-const here = OUT ?? join(import.meta.dirname, ID);
+const ID = process.argv[2] ?? "knob-dimmer", PROGRAM = ID, SHIPS = !["knob-servo", "knob-arm"].includes(ID);
+const here = join(import.meta.dirname, ID);
 const SUMMARIES: Record<string, string> = {
   "blink": `Switches the LED on D9 on for half a second and off for half a second, for as long as it runs. It does nothing else.`,
   "thermometer": `Reads the TMP36 on A0 twice a second, turns its voltage into degrees (0.5 V at 0 °C, 10 mV for each degree) and sends them over serial at 9600 baud. Above 30 °C the Uno's own LED (D13) is on.`,
@@ -40,17 +35,14 @@ process.env["ZHINU_KB"] = tmp[0];
 process.env["ZHINU_CONFIG_DIR"] = tmp[1];
 process.env["ZHINU_CACHE_DIR"] = tmp[2];
 // From nothing: what an earlier run left isn't copied into the cell it builds from.
-if (!OUT) {
-  rmSync(join(here, "program.json"), { force: true });
-  rmSync(join(here, "built"), { recursive: true, force: true });
-}
+rmSync(join(here, "program.json"), { force: true });
+rmSync(join(here, "built"), { recursive: true, force: true });
 
 const http = await serve(0, {});
 const s = await connectSession(`ws://127.0.0.1:${(http.address() as AddressInfo).port}/rpc`, { kind: "agent", id: "examples-build", model: "claude-opus-5-6", provider: "anthropic (cloud)", onBehalfOf: "Ben" }, WebSocket as never);
 const { designId } = await s.call("examples.add", { id: ID });
 await s.call("cell.open", { id: designId });
-// The summary that ships came with the cell.
-if (!OUT) await s.call("code.write", { program: PROGRAM, summary: SUMMARIES[ID]! });
+await s.call("code.write", { program: PROGRAM, summary: SUMMARIES[ID]! });
 const dir = join(tmp[0]!, "projects", ID, ID, "views/code", PROGRAM);
 const record = () => JSON.parse(readFileSync(join(dir, "code.json"), "utf8")) as CodeJson;
 if (SHIPS) {
@@ -60,7 +52,7 @@ if (SHIPS) {
   // The compiler ends a .hex's lines with CRLF; git checks text out with LF (.gitattributes), and the hash below is of that.
   for (const f of readdirSync(join(here, "built")).filter((x) => x.endsWith(".hex"))) writeFileSync(join(here, "built", f), readFileSync(join(here, "built", f), "utf8").replace(/\r\n/g, "\n"));
   // The build leaves this computer's folders out of the debug information (build.ts): said here if that ever changes.
-  if (!OUT) for (const f of readdirSync(join(here, "built"))) if (readFileSync(join(here, "built", f), "latin1").includes(homedir())) throw new Error(`${f} names this computer's home folder: don't commit it`);
+  for (const f of readdirSync(join(here, "built"))) if (readFileSync(join(here, "built", f), "latin1").includes(homedir())) throw new Error(`${f} names this computer's home folder: don't commit it`);
   console.log(p.pins.map((x) => `${x.pin} ${x.use} ${x.verdict}${x.why ? ` (${x.why})` : ""}`).join("\n"));
 }
 const { summary, build } = record();

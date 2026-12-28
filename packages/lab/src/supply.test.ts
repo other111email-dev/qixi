@@ -162,7 +162,7 @@ describe("supplies", () => {
   });
 
   it("all off is read back: a supply that ignores it is reported", async () => {
-    const f = await startFakeSupply({ drop: /^:?OUTP(ut)? OFF/i });
+    const f = await startFakeSupply({ drop: /^OUTP(ut)? OFF/i });
     closers.push(() => f.close());
     const card = InstrumentCard.parse({ id: "stuck", name: "Stuck PSU", kind: "supply", connection: { transport: "tcp", host: f.host, port: f.port } });
     await applySupply(card, { channel: 1, volts: 1, currentLimit: 0.1, output: true });

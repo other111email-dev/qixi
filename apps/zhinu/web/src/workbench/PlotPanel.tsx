@@ -29,18 +29,18 @@
  * (view.plot, sim.run.plotView). Files too big to send whole go to BigPlotView.
  */
 import { useGone } from "@qixi/workbench/reconnect";
-import { isSharedInstrument, type LabSharedFrame,
-  alignPlot, applyPlotOps, looksDigital, axisKey, computedIdOf, computedKey, isComputedKey, pickSignals, unkept, type ComputeAnswer, type ComputedTrace, checkPlotView, differenceName, differenceTrace, filterSignalTree, firstCrossing, fitRange, fitValues, gestureAxes, niceTicks, panRange, parsePlot, plotColumns, plotFromRaw, plotHeader, plotJudge, plotOpenWhy, plotToCsv, plotViewPathFor, PLOT_LOCK_DEFAULTS, resolvePlotMouse, runsOf, shownSignals, siFormat, signalSource, signalsUnder, signalTree, sourceSignal, spiceNodeName, tickLabels, traceKind, unsavedCount, traceAt, firstView, zoomRange,
+import {
+  alignPlot, applyPlotOps, looksDigital, axisKey, computedIdOf, computedKey, isComputedKey, pickSignals, unkept, type ComputeAnswer, type ComputedTrace, checkPlotView, differenceName, differenceTrace, filterSignalTree, firstCrossing, fitRange, fitValues, gestureAxes, niceTicks, panRange, parsePlot, plotColumns, plotFromRaw, plotHeader, plotJudge, plotOpenWhy, plotToCsv, plotViewPathFor, PLOT_LOCK_DEFAULTS, resolvePlotMouse, runsOf, shownSignals, siFormat, signalSource, signalsUnder, signalTree, sourceSignal, spiceNodeName, tickLabels, traceKind, unsavedCount, valueAt, firstView, zoomRange,
   flatOfTrace, fromTraceName, netAnchor, netNameOf, pathOfTrace, signalHoverText, withAnchors, type SignalContext,
   badgeOf, cellDirOfPath, kbPathOf, kbRefOf, plotFileWhat, type PlotNames, type PlotWindowInfo, signalPath,
   type BigPlotInfo, type Join, type Marker, type PlotData, type PlotGesture, type PlotGestureAction, type PlotLock, type PlotMeasurement, type PlotOp, type PlotPoint, type PlotSource, type PlotSourceKind, type PlotTrace, type PlotView, type SignalNode, type SimRun, type TickNotation, type TraceKind, type TraceStyle,
 } from "@zhinu/core";
 import "./workbench.css";
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import uPlot from "uplot";
 import "uplot/dist/uPlot.min.css";
 import { createPortal } from "react-dom";
-import { lazyChunk, OpenDialog, registerCommands, typingIn, type OpenChoice } from "@qixi/workbench";
+import { OpenDialog, registerCommands, typingIn, type OpenChoice } from "@qixi/workbench";
 import { useZhinu } from "../context.tsx";
 import { fileIdOfChoice } from "../open-choice.ts";
 import { designSheets } from "./plot-tree.ts";
@@ -49,13 +49,9 @@ import { SerialOutput } from "../sim/SerialOutput.tsx";
 import { LivePlot } from "../live/LivePlot.tsx";
 import { ComputedCard } from "./ComputedCard.tsx";
 import { openedByPerson, trackOpenGestures } from "./plot-gestures.ts";
-import { drawCut } from "./plot-cut.ts";
 import { type StripZoom, zoomFromView } from "./plot-zoom-merge.ts";
 import { askInChat } from "../ask-about.tsx";
-import { fileIdOf, openTab, type OpenTab, readBytes, readText } from "./tabs.ts";
-
-/** Lab's code, for a scope somebody shares (Qixi Q0116): it comes when such a trace is opened. */
-const SharedScopeStrip = lazyChunk(() => import("../bench/SharedScope.tsx"), "SharedScopeStrip");
+import { fileIdOf, type OpenTab, readBytes, readText } from "./tabs.ts";
 
 /** A plot file the session can write a view beside (D0123): in the design or workspace folders, not opened folders or this device. */
 const writable = (fileId: string | undefined) => {
@@ -257,39 +253,18 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
   const [frames, setFrames] = useState(0);
   const [fps, setFps] = useState(0);
   const gone = useGone(client);
-  // Somebody's own scope, through their browser (Q0116): one trace for all who watch, with its settings and numbers.
-  const shared = !!p.live && isSharedInstrument(p.live.id);
-  const [scope, setScope] = useState<{ frame: LabSharedFrame; got: number }>();
-  const [over, setOver] = useState<string>();
-  const [middle, setMiddle] = useState<HTMLElement | null>(null);
-  useEffect(() => {
-    if (!shared || !client) return;
-    const id = p.live!.id;
-    setOver(undefined);
-    return client.on("labShared", (e) => {
-      if (e.ended?.id === id) setOver(e.ended.text);
-      else if (e.shares.some((s) => s.id === id)) setOver(undefined); // let see it again
-    });
-  }, [shared, client, p.live?.id]);
   const liveKey = p.live ? JSON.stringify(p.live) : "";
   useEffect(() => {
-    if (!p.live || !client || paused || gone || over) return;
+    if (!p.live || !client || paused || gone) return;
     const live = p.live;
-    let on = true, seen = 0;
+    let on = true;
     const times: number[] = [];
     (async () => {
       while (on) {
         const t0 = performance.now();
         try {
-          // A window nobody looks at asks for no traces: the instrument is read only while somebody watches.
-          if (shared && (document.hidden || (root.current && !root.current.isConnected))) {
-            await new Promise((r) => setTimeout(r, 1000));
-            continue;
-          }
-          const theirs = shared ? await client.call("lab.shared.frame", { id: live.id, after: seen }) : undefined;
-          const f = theirs ?? (await client.call("lab.frame", { id: live.id, channels: live.channels }));
+          const f = await client.call("lab.frame", { id: live.id, channels: live.channels });
           if (!on) break;
-          if (theirs) (seen = theirs.n), setScope({ frame: theirs, got: Date.now() });
           setLoaded(f.plot);
           setFrames((n) => n + 1);
           setError(undefined);
@@ -299,11 +274,6 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
         } catch (e) {
           if (!on) break;
           setError((e as Error).message);
-          // Not shared any more, or never on this server (a window kept from before): it is over, and says why.
-          if (shared && !(await client.call("lab.shared.list", {}).catch(() => undefined))?.some((s) => s.id === live.id)) {
-            if (on) setOver((e as Error).message);
-            break;
-          }
           await new Promise((r) => setTimeout(r, 1000));
         }
         // At most 20 frames a second.
@@ -315,13 +285,9 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
       on = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [liveKey, client, paused, gone, over]);
+  }, [liveKey, client, paused, gone]);
   const keepFrame = () => {
     if (!p.live || !client) return;
-    if (shared) {
-      client.call("lab.shared.capture", { id: p.live.id }).then((x) => (toast(x.text), openTab({ tab: "plot", title: x.path.split("/").pop()!, kbFile: x.path })), (e: Error) => toast(e.message));
-      return;
-    }
     client.call("lab.capture", { id: p.live.id, channels: p.live.channels }).then((x) => toast(x.text), (e: Error) => toast(e.message));
   };
   useEffect(() => {
@@ -709,16 +675,6 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
     }, 300);
   };
   // The strip under the mouse: Fit (F) fits it alone; elsewhere, every strip (D0501).
-  // A shared scope begins as its screen: ten divisions round the trigger (a choice; the trace is longer), and again when
-  // its time per division changes. Fit shows all of the trace, and what the person zooms stays.
-  const perDiv = shared ? scope?.frame.settings.timebase : undefined;
-  const drawn = !!data && strips.length > 0;
-  useEffect(() => {
-    if (!perDiv || !drawn) return;
-    const all = fullXRef.current(stripsRef.current[0]?.signals ?? []);
-    const x = { min: Math.max(-5 * perDiv, all?.min ?? -Infinity), max: Math.min(5 * perDiv, all?.max ?? Infinity) };
-    if (x.min < x.max) applyRef.current([{ op: "zoom", x }]);
-  }, [perDiv, drawn]);
   const hoverStrip = useRef<string | undefined>(undefined);
   const fit = (only?: string) => {
     const ids = only ? [only] : stripsRef.current.map((s) => s.id);
@@ -1082,7 +1038,6 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
 
   // The Plot button's empty window (batch 26 d13): Import…, the recent runs and captures.
   if (p.follow) return <LivePlot />;
-  if (over) return <div className="wb-message" data-testid="share-over">{over}</div>;
   if (!p.data && !p.run && !fileId && !p.live && !loaded) return <PlotEmpty onSwitch={p.onSwitch} />;
   if (big && client) return <BigPlotView info={big} client={client} title={p.title} dark={z.dark} />;
   return (
@@ -1104,9 +1059,9 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
         <strong className="plot-title" title={whatWhen ? `${whatTitle}, ${whatWhen}` : whatTitle}>{whatTitle}{whatWhen && <span className="muted plot-when"> · {whatWhen}</span>}</strong>
         {p.live && (
           <span className="plot-seg" role="group" aria-label="Live">
-            <span className="muted" aria-live="off">{gone ? "last frame, connection lost" : paused ? "paused" : shared ? "live" : `live, ${fps} frames/s`}</span>
+            <span className="muted" aria-live="off">{gone ? "last frame, connection lost" : paused ? "paused" : `live, ${fps} frames/s`}</span>
             <button className={`chip${paused ? "" : " on"}`} aria-pressed={!paused} onClick={() => setPaused((x) => !x)}>{paused ? "Resume" : "Pause"}</button>
-            {(!shared || (client?.hello.access?.level ?? "owner") !== "viewer") && <button className="mini primary" disabled={gone} onClick={keepFrame} title="Keep a frame as a capture (with the scope, its settings and who)">Keep frame</button>}
+            <button className="mini primary" disabled={gone} onClick={keepFrame} title="Keep a frame as a capture (with the scope, its settings and who)">Keep frame</button>
           </span>
         )}
         <span className="plot-grow" />
@@ -1115,7 +1070,6 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
         {opening && client && createPortal(<OpenDialog client={client} title="Open a run or file" accept={plotAccept} placeholder="Filter: tran, divider, .csv…" {...(z.cellInKb ? { near: z.cellInKb } : {})} onClose={() => setOpening(false)} onOpen={openChoice} />, document.body)}
         <button className="chip" onClick={exportCsv} disabled={!data || !shown.size} title="Save the shown traces as CSV (units in the header, where they came from in # lines)">Export…</button>
       </div>
-      {shared && client && <Suspense fallback={null}><SharedScopeStrip client={client} id={p.live!.id} frame={scope?.frame} got={scope?.got} middle={middle} onFit={() => setPaused(false)} /></Suspense>}
       <div className="wb-body plot-main">
         {data && view && list && (
           <aside className="plot-signals" aria-label="Signals and legend">
@@ -1214,11 +1168,6 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
                   {!narrowed && <span className="muted plot-strip-hint" title="Each strip zooms and pans on its own; F fits the strip under the mouse">own zoom and pan · Fit F</span>}
                   {strips.length > 1 && <button className="mini plot-x plot-strip-x" title="Remove this strip and its signals" aria-label={`Remove strip ${k + 1}`} onClick={() => apply([{ op: "removeStrip", strip: s.id }])}>×</button>}
                 </div>
-                {shared && k === 0 && <div className="plot-middle" ref={setMiddle} />}
-                {!shared && s.signals.map((name) => {
-                  const warning = data.traces[indexOf.get(name) ?? -1]?.warning;
-                  return warning && view.styles[name]?.visible !== false && <div key={name} className="plot-warning" role="note">{nameOf(name)}: {warning}.</div>;
-                })}
                 <Strip
                   data={data}
                   aligned={aligned}
@@ -1235,7 +1184,6 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
                   mouse={mouse}
                   locks={locks}
                   notation={notationRef}
-                  {...(perDiv ? { perDiv } : {})}
                   measuring={measuringRef}
                   pending={pendingRef}
                   selected={selectedRef}
@@ -1350,8 +1298,6 @@ interface StripProps {
   mouse: Record<PlotGesture, PlotGestureAction>;
   locks: { zoom: PlotLock; pan: PlotLock };
   notation: React.RefObject<TickNotation>;
-  /** A live scope's time per division: the grid along the bottom, with the trigger's moment and 0 V marked. */
-  perDiv?: number;
   measuring: React.RefObject<boolean>;
   pending: React.RefObject<PlotPoint | undefined>;
   selected: React.RefObject<string | undefined>;
@@ -1400,7 +1346,6 @@ function Strip(s: StripProps) {
     const axisStroke = s.dark ? "#c8c4d8" : "#3a3550";
     const grid = { stroke: s.dark ? "#ffffff1a" : "#0000001a", width: 1 };
     const traceOf = (n: string) => data.traces[s.indexOf.get(n) ?? 0]!;
-    const cutOff = (n: string) => traceOf(n).cut;
     const keyOf = (n: string) => axisKey(traceOf(n).unit, s.styles[n]?.yScale);
     const keys = [...new Set(signals.map(keyOf))];
     const fmt = (_u: uPlot, vals: number[]) => tickLabels(vals);
@@ -1412,17 +1357,9 @@ function Strip(s: StripProps) {
       const horiz = k === "x";
       const px = horiz ? u.bbox.width / devicePixelRatio : u.bbox.height / devicePixelRatio;
       const target = Math.max(2, Math.min(10, Math.round(px / (horiz ? 90 : 40))));
-      const div = horiz ? live.current.perDiv : undefined;
-      const key = `${min}|${max}|${target}|${live.current.notation.current}|${div}`;
+      const key = `${min}|${max}|${target}|${live.current.notation.current}`;
       const c = tickCache.get(k);
       if (c?.key === key) return c.ticks;
-      // The scope's own divisions, as long as they can be told apart; a label where there is room for one.
-      if (div && (max - min) / div <= Math.min(40, px / 8)) {
-        const first = Math.ceil(min / div - 1e-6), last = Math.floor(max / div + 1e-6), every = [1, 2, 5, 10, 20, 50].find((n) => (n * div * px) / (max - min) >= 60) ?? 50;
-        const ticks = Array.from({ length: last - first + 1 }, (_, i) => ({ value: (first + i) * div, label: (first + i) % every ? "" : `${siFormat(Number(((first + i) * div).toPrecision(6)))}${unitOfScale(k)}` }));
-        tickCache.set(k, { key, ticks });
-        return ticks;
-      }
       const ticks = niceTicks(min, max, { target, notation: live.current.notation.current ?? "si", unit: unitOfScale(k) }).ticks;
       tickCache.set(k, { key, ticks });
       return ticks;
@@ -1446,12 +1383,6 @@ function Strip(s: StripProps) {
           // A strip of only digital traces and buses (D0510): high, low and the X / Z middle, with room round them.
           if (signals.length && signals.every((n) => keyOf(n) !== k || isDigital(traceOf(n)))) return [-0.25, 1.25];
           if (log) return uPlot.rangeLog(Math.max(min, 1e-30), Math.max(max, 1e-29), 10, true) as [number, number];
-          // A trace that was cut off: the scope's whole range, a little more for its edge and the words there.
-          const cuts = signals.flatMap((n) => (keyOf(n) === k && cutOff(n)) || []);
-          if (cuts.length) {
-            const low = Math.min(...cuts.map((c) => c.low), Number.isFinite(min) ? min : Infinity), high = Math.max(...cuts.map((c) => c.high), Number.isFinite(max) ? max : -Infinity);
-            return [low - 0.08 * (high - low), high + 0.08 * (high - low)];
-          }
           // Fit rounds out to ticks (D0464), like x.
           if (!Number.isFinite(min) || !Number.isFinite(max)) return [0, 1];
           const f = fitValues(min, max, 5);
@@ -1473,7 +1404,6 @@ function Strip(s: StripProps) {
         // Samples are dots, functions lines, digital steps (D0464); a samples trace's point and join are its style (D0501).
         const kind = traceKind(t);
         const common = { label: label(s.nameOf(n), t.unit), scale: keyOf(n), stroke: s.colourOf(n), width: st.width ?? 1.5, dash: DASH_PX[st.dash ?? "solid"]!, show: st.visible !== false, spanGaps: true, value: (_u: uPlot, v: number | null) => (v === null ? "—" : isDigital(t) ? (v === 1 ? "1" : v === 0 ? "0" : "X / Z") : `${siFormat(v)}${t.unit ?? ""}`) };
-        if (cutOff(n)) return { ...common, paths: () => null, points: { show: false } }; // drawn whole by drawCut
         if (kind === "samples") {
           // Obviously digital: a solid line, no dots, until the person picks a point or a join.
           if (!st.join && !st.marker && looksDigital(t.x ?? data.x.values, t.y)) return { ...common, points: { show: false } };
@@ -1491,14 +1421,12 @@ function Strip(s: StripProps) {
         // A bus (D0510) draws only its value boxes (drawDigital), not a line.
         if (t.labels) return { ...common, paths: () => null, points: { show: false } };
         if (kind === "steps") return { ...common, paths: uPlot.paths.stepped!({ align: 1 }), points: { show: !!st.points, size: 4 } };
-        // Points left out for a reason (`warning`), without where: no line across them.
-        const holes = !!t.warning && t.y.some((v) => !Number.isFinite(v));
-        return { ...common, spanGaps: !holes, points: { show: !!st.points || holes, size: 4 } };
+        return { ...common, points: { show: !!st.points, size: 4 } };
       }),
     ];
     // The theme's colours for what the strip draws itself (measurements, their labels).
     const css = getComputedStyle(el);
-    const theme = { fg: css.getPropertyValue("--fg").trim() || (s.dark ? "#ece8f6" : "#2b2340"), bg: css.getPropertyValue("--bar").trim() || (s.dark ? "#26222f" : "#ffffff"), accent: css.getPropertyValue("--accent").trim() || (s.dark ? "#a98cff" : "#7c5cd6"), bad: css.getPropertyValue("--bad").trim() || "#d6455d" };
+    const theme = { fg: css.getPropertyValue("--fg").trim() || (s.dark ? "#ece8f6" : "#2b2340"), bg: css.getPropertyValue("--bar").trim() || (s.dark ? "#26222f" : "#ffffff"), accent: css.getPropertyValue("--accent").trim() || (s.dark ? "#a98cff" : "#7c5cd6") };
     // The hover bubble and the measure in progress (D0501).
     let hover: { pt: PlotPoint; px: number; py: number } | undefined;
     let dragTo: { x: number; y: number } | undefined;
@@ -1519,10 +1447,6 @@ function Strip(s: StripProps) {
             const dpr = devicePixelRatio;
             // Digital traces (D0510): X spans shaded, Z spans as a dashed middle line; buses as value boxes.
             for (const [i, n] of signals.entries()) if (u.series[i + 1]?.show) drawDigital(u, traceOf(n), keyOf(n), s.colourOf(n), theme.fg);
-            for (const [i, n] of signals.entries()) {
-              const c = u.series[i + 1]?.show ? cutOff(n) : undefined;
-              if (c) drawCut(u, traceOf(n).x ?? data.x.values, traceOf(n).y, c, { name: s.nameOf(n), place: i, scale: keyOf(n), colour: s.colourOf(n), width: s.styles[n]?.width ?? 1.5, mark: theme.bad });
-            }
             // Sample shapes (cross, plus, square, triangle) at the points in view.
             for (const c of custom) {
               if (!u.series[c.i]?.show) continue;
@@ -1540,18 +1464,6 @@ function Strip(s: StripProps) {
                 if (c.marker === "square" || c.marker === "triangle") ctx.fill();
                 else ctx.stroke();
               }
-              ctx.restore();
-            }
-            if (live.current.perDiv) {
-              ctx.save();
-              ctx.strokeStyle = axisStroke;
-              ctx.globalAlpha = 0.45;
-              ctx.lineWidth = dpr;
-              ctx.beginPath();
-              const px = u.valToPos(0, "x", true), py = keys[0] === undefined ? NaN : u.valToPos(0, keys[0], true);
-              if (px >= u.bbox.left && px <= u.bbox.left + u.bbox.width) (ctx.moveTo(px, u.bbox.top), ctx.lineTo(px, u.bbox.top + u.bbox.height));
-              if (py >= u.bbox.top && py <= u.bbox.top + u.bbox.height) (ctx.moveTo(u.bbox.left, py), ctx.lineTo(u.bbox.left + u.bbox.width, py));
-              ctx.stroke();
               ctx.restore();
             }
             const at = (pt: PlotPoint) => {
@@ -1800,15 +1712,10 @@ function Strip(s: StripProps) {
         const cx = e.clientX - b.left, cy = e.clientY - b.top;
         let to = nearestDot(cx, cy, NEAR * 1.5);
         if (!to) {
-          const xv = u.posToVal(cx, "x"), t = traceOf(d.from.signal);
-          const yv = traceAt(t, data.x.values, xv);
+          const ys = aligned.ys[s.indexOf.get(d.from.signal) ?? 0]!;
+          const xv = u.posToVal(cx, "x");
+          const yv = valueAt(aligned.x, ys, xv);
           if (yv !== undefined) to = { signal: d.from.signal, x: xv, y: yv };
-          else if (t.cut || t.warning) {
-            // Where it was cut off nobody knows what it is: no measurement, rather than one with a made-up end.
-            live.current.pending.current = undefined;
-            u.redraw(false, false);
-            return toast("Not measured: the trace was cut off there");
-          }
         }
         live.current.pending.current = undefined;
         return live.current.onMeasure(d.from, to, false);

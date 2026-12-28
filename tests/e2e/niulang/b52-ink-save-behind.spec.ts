@@ -15,7 +15,7 @@ type Call = { call(m: string, p: unknown): Promise<unknown>; close(): void };
 type V3 = [number, number, number];
 type Pt = { x: number; y: number };
 type T = { project(p: V3): Pt; setCamera(c: unknown): void };
-type Mark = { id: string; strokes: { id: string; color: string }[]; world?: { kind: string }[] };
+type Mark = { id: string; strokes: { id: string }[]; world?: { kind: string }[] };
 const plane = (z: number) => ({ origin: [0, 0, z], normal: [0, 0, 1], xDir: [1, 0, 0] });
 const FRONT = { position: [40, -70, 90] as V3, target: [0, 0, 5] as V3 };
 const LEFT = { position: [-80, -30, 60] as V3, target: [0, 0, 5] as V3 };
@@ -144,33 +144,6 @@ test("undone, or kept flat, before it is saved: it is so at once and in the file
   letGo();
   await expect.poll(async () => (await kept()).map((m) => m.world?.map((w) => w.kind).join()), { timeout: 15_000 }).toEqual(["flat"]);
   expect(await inModel(page)).toBe("0");
-});
-
-test("Undo of a colour while Put it in 3D is still on its way: the old colour, in 3D", async ({ page }) => {
-  await draw(page, true);
-  await page.keyboard.press("Shift+D");
-  await expect(page.locator(".uink")).toHaveAttribute("data-scope", "flat");
-  await line(page, [-20, 10, 10], [20, 10, 10]);
-  const is = async () => (await kept()).map((m) => `${m.strokes[0]!.color} ${m.world?.map((w) => w.kind).join()}`);
-  await expect.poll(is, { timeout: 15_000 }).toEqual(["red flat"]);
-  await page.keyboard.press("Shift+D");
-  await page.keyboard.press("v");
-  const on = await at(page, [0, 10, 10]);
-  await page.mouse.click(on.x, on.y);
-  await page.keyboard.press("2");
-  await expect.poll(is, { timeout: 15_000 }).toEqual(["blue flat"]);
-  await draw(page, false);
-  hold = true;
-  await page.getByTestId("ink-put-3d").click();
-  await expect.poll(() => held.length).toBe(1);
-  await draw(page, true);
-  await page.keyboard.press("u");
-  await page.waitForTimeout(300);
-  hold = false;
-  letGo();
-  await expect.poll(async () => (await is()).map((x) => x.split(" ")[0]), { timeout: 15_000 }).toEqual(["red"]);
-  await page.waitForTimeout(500);
-  expect(await is()).toEqual(["red surface"]);
 });
 
 test("a save that fails is said and the stroke stays on the part; Try again saves it", async ({ page }) => {

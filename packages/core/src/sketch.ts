@@ -371,10 +371,3 @@ export function buildsAgentBlock(sketches: Record<string, Sketch>, commands: { t
     return false;
   });
 }
-
-/** Strokes kept in px of one size of a 3D view, in px of another at the same camera (its picture scales with the height, about the middle). */
-export function fitStrokes(strokes: Stroke[], drawn: InkSpace, to: InkSpace): Stroke[] {
-  if (drawn.type !== "view" || to.type !== "view" || (drawn.size[0] === to.size[0] && drawn.size[1] === to.size[1])) return strokes;
-  const a = drawn.size, b = to.size, k = b[1] / (a[1] || 1);
-  return strokes.map((st) => ({ ...st, width: st.width * k, ...(st.size ? { size: st.size * k } : {}), points: st.points.map((p) => ({ ...p, x: b[0] / 2 + (p.x - a[0] / 2) * k, y: b[1] / 2 + (p.y - a[1] / 2) * k })) }));
-}

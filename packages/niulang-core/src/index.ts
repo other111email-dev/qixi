@@ -55,7 +55,6 @@ export * from "./make-check.ts";
 export * from "./colour.ts";
 export * from "./ink3d.ts";
 export * from "./ink3d-anchor.ts";
-export * from "./ink3d-drag.ts";
 export * from "./route.ts";
 export * from "./route-plan.ts";
 export * from "./bom.ts";

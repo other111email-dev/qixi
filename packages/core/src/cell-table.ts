@@ -40,12 +40,14 @@
 import type { PartBinding } from "./library-stack.ts";
 import type { Project, SymbolInstance } from "./model.ts";
 import { refRanges } from "./bom.ts";
+import { type BoughtAs, boughtAs, type BoughtStep, gathered, isBoughtAs, numberOf, type PartIdentity, type PartSaying } from "./bought-as.ts";
 import { ITEM_FIELD } from "./system.ts";
+import { siNumber } from "./sim-standins.ts";
 import { entriesForPart, checksPass, type SimModelEntry } from "./sim-models.ts";
 import { AUTO_STAND_IN_NOTE, LIBRARY_MODEL_FIELD, STAND_IN_FIELD, STAND_IN_NOTE_FIELD, STAND_IN_PARAMS_FIELD, STAND_IN_PINS_FIELD } from "./spice.ts";
 
-/** v2 (2026-12-10, Q0021): the config view (`views/config/config.jsonl`). v1 (2026-12-05, Q0007): `table.jsonl`. */
-export const CELL_TABLE_SCHEMA_VERSION = 2;
+/** v3 (2026-12-27): what a config's numbers were given for (`givenFor`); a file with none is still written as v2. v2 (2026-12-10, Q0021): the config view (`views/config/config.jsonl`). v1 (2026-12-05, Q0007): `table.jsonl`. */
+export const CELL_TABLE_SCHEMA_VERSION = 3;
 export const CONFIG_SCHEMA_VERSION = CELL_TABLE_SCHEMA_VERSION;
 /** The cell as drawn: the base of every config with no other (the root of the config tree). */
 export const AS_DRAWN = "As drawn";
@@ -76,12 +78,28 @@ export interface CellRowChange {
   part?: PartBinding;
   /** Another cell in its place (a cell id), or `null`: none (for a part whose replacement isn't limited to a list). */
   replace?: string | null;
-  /** `true`: fitted again although the config's base leaves it off (`false` is `notFitted`). */
+  /** `true`: fitted although the config's base leaves it off, or the drawing marks it DNP (`false` is `notFitted`). */
   fitted?: boolean;
   /** The part's own config (a config of its cell: "bracket: short"). */
   config?: string;
   /** Which model or view it uses: an entry id, a level ("electrical"), or `schematic`. */
   uses?: string;
+  /**
+   * By field of `fields`: what the part was when the config was given that number, maker or datasheet (since v3). Written
+   * by `keepGivenFor` (every `cell.setRow`), never by hand; absent: an older file. Compared by `applyRow`.
+   */
+  givenFor?: Record<string, GivenFor>;
+}
+
+/** What a part was when a number was given for it. */
+export interface GivenFor {
+  /** The cell in its place (the drawn block's own too), or the library part with its choices in words. */
+  cell?: string;
+  part?: string;
+  /** The config of its own cell. */
+  config?: string;
+  value: string;
+  footprint: string;
 }
 
 export interface CellRow {
@@ -200,6 +218,8 @@ export function parseCellTable(text: string, file = "config.jsonl"): CellRowsTab
       else if (c.fitted === true) ch.fitted = true;
       const fields = strMap(c.fields);
       if (fields) ch.fields = fields;
+      const marks = isObj(c.givenFor) ? Object.entries(c.givenFor).flatMap(([k, m]) => (fields?.[k] !== undefined && isObj(m) && typeof m.value === "string" && typeof m.footprint === "string" ? [[k, { ...(typeof m.cell === "string" ? { cell: m.cell } : {}), ...(typeof m.part === "string" ? { part: m.part } : {}), ...(typeof m.config === "string" ? { config: m.config } : {}), value: m.value, footprint: m.footprint }] as const] : [])) : [];
+      if (marks.length) ch.givenFor = Object.fromEntries(marks);
       if ("replace" in c) {
         const lim = limits[ref];
         if (c.replace === null || typeof c.replace === "string") {
@@ -219,7 +239,7 @@ export function parseCellTable(text: string, file = "config.jsonl"): CellRowsTab
   return t;
 }
 
-/** Write the config view (`config.jsonl`, v2): the header, then one config per line, in order. */
+/** Write the config view (`config.jsonl`; v3 when it has what v2 can't hold): the header, then one config per line, in order. */
 export function cellTableText(t: CellRowsTable): string {
   const limits: Record<string, { option: string; title?: string; replace: (string | null)[] }> = {};
   const partless: CellOption[] = [];
@@ -227,7 +247,7 @@ export function cellTableText(t: CellRowsTable): string {
     if (o.part && !limits[o.part]) limits[o.part] = { option: o.id, ...(o.title !== undefined ? { title: o.title } : {}), replace: o.choices };
     else partless.push(o);
   }
-  const header = { kind: "config", schemaVersion: CELL_TABLE_SCHEMA_VERSION, ...(t.default ? { default: t.default } : {}), ...(Object.keys(limits).length ? { limits } : {}), ...(partless.length ? { options: partless } : {}) };
+  const header = { kind: "config", schemaVersion: t.rows.some((r) => Object.values(r.changes ?? {}).some((c) => c.givenFor)) ? 3 : 2, ...(t.default ? { default: t.default } : {}), ...(Object.keys(limits).length ? { limits } : {}), ...(partless.length ? { options: partless } : {}) };
   const optPart = new Map(t.options.filter((o) => o.part && limits[o.part]?.option === o.id).map((o) => [o.id, o.part!]));
   const lines = t.rows.map((r) => {
     const { row, partNumber, title, kind, basedOn, models, params, choices, notFitted, changes, ...rest } = r;
@@ -243,6 +263,7 @@ export function cellTableText(t: CellRowsTable): string {
     for (const [ref, c] of Object.entries(changes ?? {})) {
       if (c.fitted === true && !(notFitted ?? []).includes(ref)) at(ref).fitted = true;
       if (c.fields && Object.keys(c.fields).length) at(ref).fields = c.fields;
+      if (c.givenFor && Object.keys(c.givenFor).length) at(ref).givenFor = c.givenFor;
       if (c.part) at(ref).replace = c.part;
       else if (c.replace !== undefined) at(ref).replace = c.replace;
       if (c.config) at(ref).config = c.config;
@@ -299,14 +320,28 @@ export function effectiveRow(t: CellRowsTable, row: string): CellRow {
   let kind: ConfigKind | undefined;
   let models: ConfigModels | undefined;
   for (const r of chain) {
-    for (const ref of r.notFitted ?? []) notFitted.add(ref);
+    for (const ref of r.notFitted ?? []) {
+      notFitted.add(ref);
+      if (changes[ref]?.fitted) {
+        const { fitted: _was, ...more } = changes[ref]!;
+        if (Object.keys(more).length) changes[ref] = more;
+        else delete changes[ref];
+      }
+    }
     for (const [ref, c] of Object.entries(r.changes ?? {})) {
       if (c.fitted === true) notFitted.delete(ref);
-      const { fitted: _f, ...rest } = c;
+      // `fitted: true` stays on the config: it also fits a part the drawing marks DNP.
+      const { fitted, ...own } = c;
+      const rest = fitted === true ? { ...own, fitted } : own;
       const prev = changes[ref] ?? {};
       const fields = c.fields || prev.fields ? { ...(prev.fields ?? {}), ...(c.fields ?? {}) } : undefined;
       // A replacement by another library point and by another cell are one choice: the later one wins.
       const merged: CellRowChange = { ...prev, ...rest, ...(fields ? { fields } : {}) };
+      if (prev.givenFor) {
+        const marks = { ...Object.fromEntries(Object.entries(prev.givenFor).filter(([k]) => c.fields?.[k] === undefined)), ...(c.givenFor ?? {}) };
+        if (Object.keys(marks).length) merged.givenFor = marks;
+        else delete merged.givenFor;
+      }
       if (rest.part) delete merged.replace;
       if (rest.replace !== undefined) delete merged.part;
       if (Object.keys(merged).length) changes[ref] = merged;
@@ -354,6 +389,36 @@ export function setRow(t: CellRowsTable, r: CellRow): CellRowsTable {
   else rows.push(r);
   return { ...t, rows };
 }
+
+/**
+ * After a config is written (`before` → `after`, its `row`): with each number, maker and datasheet it gives, what the part
+ * is that it was given for, so that a later change of the part, by whichever way, shows (`applyRow`). A number that was in
+ * the config before keeps what it had, also when the caller sends the config whole without it; `confirm`: designators
+ * whose numbers somebody has checked, which are right for the part as it is now.
+ */
+export function keepGivenFor(p: Project, before: CellRowsTable | undefined, after: CellRowsTable, row: string, opts: { confirm?: readonly string[]; cellOf?: ApplyRowOptions["cellOf"] } = {}): CellRowsTable {
+  const r = after.rows.find((x) => x.row === row), old = before?.rows.find((x) => x.row === row);
+  if (!r?.changes || !Object.values(r.changes).some((c) => c.fields && Object.keys(c.fields).some(isBoughtAs))) return after;
+  const parts = applyRow(p, after, row, opts.cellOf ? { cellOf: opts.cellOf } : {}).parts;
+  const changes = Object.fromEntries(Object.entries(r.changes).map(([ref, c]) => {
+    const { givenFor: sent, ...rest } = c, part = parts.get(ref), was = old?.changes?.[ref], marks: Record<string, GivenFor> = {};
+    for (const [k, v] of Object.entries(c.fields ?? {})) {
+      if (!isBoughtAs(k) || !v.trim()) continue;
+      const kept = old ? (was?.fields?.[k]?.trim() === v.trim() ? { is: sent?.[k] ?? was?.givenFor?.[k] } : undefined)
+        // A config by a new name with a number another one has: a copy, or renamed. It knows no more than that one did.
+        : sent?.[k] ? { is: sent[k] } : before?.rows.some((x) => x.changes?.[ref]?.fields?.[k]?.trim() === v.trim() && !x.changes[ref]!.givenFor?.[k]) ? { is: undefined } : undefined;
+      const mark = opts.confirm?.includes(ref) || !kept ? part && givenForNow(part) : kept.is;
+      if (mark) marks[k] = mark;
+    }
+    return [ref, { ...rest, ...(Object.keys(marks).length ? { givenFor: marks } : {}) }];
+  }));
+  return { ...after, rows: after.rows.map((x) => (x === r ? { ...r, changes } : x)) };
+}
+
+const givenForNow = ({ is: { identity: i }, steps, drawnAs }: ChangedPart): GivenFor => {
+  const place = [...steps].reverse().find((s) => s.place !== undefined)?.place ?? null;
+  return { ...(place === null ? drawnAs : "cell" in place ? { cell: place.cell } : { part: place.part }), ...(i.own ? { config: i.own } : {}), value: i.value, footprint: i.footprint };
+};
 
 /** Remove a config; one another config is based on is refused (say which). */
 export function removeRow(t: CellRowsTable, row: string): CellRowsTable {
@@ -444,6 +509,8 @@ export interface ApplyRowOptions {
    * `uses` (written as the part's `Zhinu.Sim.Model`, which the netlist reads). Without them, models are left as drawn.
    */
   models?: Pick<SimModelEntry, "doc" | "text">[];
+  /** Which cell a name or a path is (its id), from a host with the knowledge base: see `sameCell`. */
+  cellOf?: (name: string) => string | undefined;
 }
 
 /** What a part uses in a config (the simulation's model list says the same, Q0020). */
@@ -458,6 +525,30 @@ export interface ConfigUse {
   fallback?: string;
 }
 
+/** A library part with its choices, in words: "motors/servo (size 9g)". */
+const bindingWords = (b: PartBinding) => {
+  const more = [...(b.package ? [b.package] : []), ...Object.entries(b.parameters ?? {}).sort(([x], [y]) => (x < y ? -1 : 1)).map(([k, v]) => `${k} ${v}`)];
+  return `${b.library}/${b.cell}${more.length ? ` (${more.join(", ")})` : ""}`;
+};
+/** The same library part, with the same choices. */
+const sameBinding = (a: PartBinding, b: PartBinding) =>
+  a.library === b.library && a.cell === b.cell && (a.package ?? "") === (b.package ?? "") &&
+  JSON.stringify(Object.entries(a.parameters ?? {}).sort()) === JSON.stringify(Object.entries(b.parameters ?? {}).sort());
+
+/**
+ * Whether two names mean one cell. A block's link may be a path ("boards/card-a", "projects/x/card-a/hardware") where a
+ * config has the id ("card-a"). `cellOf` (a host with the knowledge base) says which cell a name is; without it, or
+ * when it knows neither, two paths are compared as they are, and a bare name with the other's folder.
+ */
+export function sameCell(a: string, b: string, cellOf?: (name: string) => string | undefined): boolean {
+  const x = cellOf?.(a), y = cellOf?.(b);
+  if (x !== undefined && y !== undefined) return x === y;
+  const path = (s: string) => s.trim().replace(/\\/g, "/").replace(/\/+$/, "").replace(/\/views\/schematic$/, "").replace(/\/hardware$/, "");
+  const p = path(a), q = path(b);
+  if (p === q) return true;
+  return p.includes("/") !== q.includes("/") && p.split("/").pop() === q.split("/").pop();
+}
+
 /** Every reference a symbol carries (one per sheet instance). */
 const refsOf = (s: SymbolInstance) => new Set(s.annotations.map((a) => a.reference).concat(s.fields["Reference"] ? [s.fields["Reference"]] : []));
 
@@ -466,6 +557,15 @@ export function schematicRefs(p: Project): Set<string> {
   const out = new Set<string>();
   for (const d of Object.values(p.sheets)) for (const s of d.symbols) for (const r of refsOf(s)) if (r && !r.startsWith("#")) out.add(r);
   return out;
+}
+
+/** A part a config changes: as drawn, what each config does to it, and what it is then. */
+export interface ChangedPart {
+  drawn: Record<string, string>;
+  steps: BoughtStep[];
+  /** The cell the drawn part links, or the library part it is. */
+  drawnAs: { cell?: string; part?: string };
+  is: BoughtAs;
 }
 
 export interface AppliedRow {
@@ -477,7 +577,19 @@ export interface AppliedRow {
   warnings: string[];
   /** The model each part uses by the config's rule (only with `models`; parts with no model entries aren't listed). */
   uses: ConfigUse[];
-  /** Parts given their own config (nested): designator → the config of the part's cell. */
+  /** What to check before ordering: a part whose number may not be the config's part ("R1: Value 10k → 22k, but still ordered as …"). */
+  numbers: string[];
+  /** `numbers`, with the designators each is about. */
+  sayings: PartSaying[];
+  /** What matters when the config is ordered or built: `numbers`, and of the sheets used twice what the config doesn't name. */
+  checks: string[];
+  /** `checks` without `numbers`. */
+  otherChecks: string[];
+  /** How each part the config changes came to be, and what the one rule says it is (bought-as.ts), by designator (every copy's). For a list with numbers of its own (the board's) to ask the rule again. */
+  parts: Map<string, ChangedPart>;
+  /** Of the warnings: another part than drawn that would still simulate as the drawn one. */
+  modelWarnings: string[];
+  /** Parts given their own config (nested): designator → the config of the part's cell; in a reused sheet every copy's. */
   partConfigs: Record<string, string>;
 }
 
@@ -501,6 +613,32 @@ export function pickByRule<E extends Pick<SimModelEntry, "doc" | "text">>(entrie
   return {};
 }
 
+/** What a cell a config names is in a part's place: the drawn one (null) or another. One named two ways (its id, its path) is still one. */
+function placesOf(drawnCell: string | undefined, cellOf?: (name: string) => string | undefined): (c: string) => { cell: string } | null {
+  const named: string[] = [];
+  return (c) => {
+    if (drawnCell && sameCell(c, drawnCell, cellOf)) return null;
+    const had = named.find((x) => sameCell(x, c, cellOf));
+    if (!had) named.push(c);
+    return { cell: had ?? c };
+  };
+}
+
+/**
+ * The config of its own cell a part of an assembly is built as (`is`: whether a config's name for a part means it), by
+ * the same rule as a drawn part's (`boughtAs`): what a base gave the cell that was there isn't one of the cell there now.
+ */
+export function ownConfig(t: CellRowsTable, row: string, is: (name: string) => boolean, drawnCell?: string, cellOf?: (name: string) => string | undefined): string | undefined {
+  const placeOf = placesOf(drawnCell, cellOf), option = t.options.find((o) => o.part && is(o.part));
+  const chain = baseChain(t, row).reverse().map((x) => ({ c: Object.entries(x.changes ?? {}).find(([k]) => is(k))?.[1], choice: option && x.choices?.[option.id] }));
+  if (!chain.some((x) => x.c?.config)) return undefined;
+  const byChange = chain.some((x) => typeof x.c?.replace === "string"), first = option && !byChange ? option.choices[0] : undefined;
+  return boughtAs({}, [...(first ? [{ place: placeOf(first) }] : []), ...chain.map(({ c, choice }): BoughtStep => {
+    const cell = c?.replace ?? (byChange ? undefined : choice);
+    return { ...(cell ? { place: placeOf(cell) } : {}), ...(c?.config ? { own: c.config } : {}) };
+  })]).identity.own;
+}
+
 /**
  * The schematic as the row builds it: unfitted parts DNP (or out, `dropUnfitted`), changed fields and bindings, each
  * option's block given the chosen cell (its `Zhinu_Item` set to the cell id) or removed (none). No row (a cell
@@ -508,10 +646,13 @@ export function pickByRule<E extends Pick<SimModelEntry, "doc" | "text">>(entrie
  */
 export function applyRow(p: Project, t: CellRowsTable | undefined, row?: string, opts: ApplyRowOptions = {}): AppliedRow {
   const r = t ? pickRow(t, row) : undefined;
-  if (!t || !r) return { project: p, applied: [], warnings: [], uses: [], partConfigs: {} };
+  if (!t || !r) return { project: p, applied: [], warnings: [], numbers: [], sayings: [], checks: [], otherChecks: [], parts: new Map(), modelWarnings: [], uses: [], partConfigs: {} };
   const applied: string[] = [];
-  const warnings: string[] = [];
+  const warnings: string[] = [], modelWarnings: string[] = [];
   const uses: ConfigUse[] = [];
+  const said: PartSaying[] = [], clashes: string[] = [], copies: string[] = [], unnamed: string[] = [], unmarked: string[] = [], parts: AppliedRow["parts"] = new Map();
+  // The config and its bases, the first base first: what a part is bought as is worked out one after the other.
+  const chain = baseChain(t, r.row).reverse(), named = new Set(chain.flatMap((x) => [...(x.notFitted ?? []), ...Object.keys(x.changes ?? {})]));
   const partConfigs: Record<string, string> = {};
   const unfitted = new Set(r.notFitted ?? []);
   const changes = r.changes ?? {};
@@ -535,8 +676,42 @@ export function applyRow(p: Project, t: CellRowsTable | undefined, row?: string,
         continue;
       }
       if (off || ch || opt) touched = true;
-      if ((off || ch || opt) && refs.size > 1 && s.annotations.length > 1) warnings.push(`${[...refs].join("/")}: a part in a reused sheet; row "${r.row}" changes every copy`);
+      if ((off || ch || opt) && refs.size > 1 && s.annotations.length > 1) {
+        copies.push([...refs].join("/"));
+        if ([...refs].some((x) => !named.has(x) && x !== opt)) unnamed.push([...refs].join("/"));
+      }
       let next: SymbolInstance = s;
+      const names = [...new Set(s.annotations.map((a) => a.reference))].filter((x) => x && !x.startsWith("#"));
+      const change = ch ? changes[ch]! : undefined;
+      // Two copies of one symbol changed in two ways: only the first counts, for all of them.
+      for (const x of ch ? names : []) if (x !== ch && changes[x] && changeWords(changes[x]!) !== changeWords(change!)) clashes.push(`${x} is ${ch} on another copy of the sheet: the config's change to ${ch} is used for both, and its change to ${x} isn't`);
+      // What is in its place, when that isn't the drawn part (an option that picks the drawn cell replaces nothing).
+      const bound = p.libraries?.bindings?.[s.uuid], byChange = !!change?.part || typeof change?.replace === "string", option = opt ? optionOf.get(opt)! : undefined;
+      // The drawn cell: the block's link, or without one its Design field, or the cell its Value names.
+      const drawnCell = [s.fields[ITEM_FIELD], s.fields["Design"], s.fields["Value"]].find((x) => x?.trim());
+      const placeOf = placesOf(drawnCell, opts.cellOf);
+      const partOf = (b: PartBinding) => (bound ? sameBinding(bound, b) : s.libId === `${b.library}:${b.cell}` && !b.package && !Object.keys(b.parameters ?? {}).length) ? null : { part: bindingWords(b), value: b.parameters?.["value"] ?? b.cell };
+      const linked = [s.fields[ITEM_FIELD], s.fields["Design"]].find((x) => x?.trim()), drawnAs = linked ? { cell: linked } : bound ? { part: bindingWords(bound) } : {};
+      // What a number was given for, in this drawing's terms: the drawn part is `null` whatever it is called.
+      const givenFor = (m: GivenFor): PartIdentity => {
+        const place = m.cell !== undefined ? placeOf(m.cell) : m.part !== undefined && m.part !== drawnAs.part ? { part: m.part } : null;
+        const cell = place && "cell" in place ? place.cell : undefined;
+        return { place: cell ?? (place as { part: string } | null)?.part ?? null, ...(m.config ? { own: m.config } : {}), value: cell ?? m.value, footprint: m.footprint };
+      };
+      const steps: BoughtStep[] = !ch && !opt ? [] : [
+        ...(option && !byChange && option.choices[0] ? [{ place: placeOf(option.choices[0]) } satisfies BoughtStep] : []),
+        ...chain.map((x): BoughtStep => {
+          const c = ch ? x.changes?.[ch] : undefined, choice = option && !byChange ? x.choices?.[option.id] : undefined;
+          const place = c?.part ? partOf(c.part) : typeof c?.replace === "string" ? placeOf(c.replace) : choice ? placeOf(choice) : undefined;
+          return { config: x.row, ...(c?.fields ? { fields: c.fields } : {}), ...(place !== undefined ? { place } : {}), ...(c?.config ? { own: c.config } : {}), ...(c?.givenFor ? { givenFor: Object.fromEntries(Object.entries(c.givenFor).map(([k, m]) => [k, givenFor(m)])) } : {}) };
+        }),
+      ];
+      const is = steps.some((x) => x.fields || x.place || x.own) ? boughtAs(s.fields, steps) : undefined;
+      const inPlace = is?.identity.place ?? null;
+      if (is) {
+        next = { ...next, fields: is.fields };
+        for (const x of names) parts.set(x, { drawn: s.fields, steps, drawnAs, is });
+      }
       if (opt) {
         const o = optionOf.get(opt)!;
         const cell = choices.get(o.id) ?? null;
@@ -545,16 +720,21 @@ export function applyRow(p: Project, t: CellRowsTable | undefined, row?: string,
           continue;
         }
         // The block names the chosen cell: its link (by id, Q0007) and its value (what the BOM lists).
-        next = { ...next, fields: { ...next.fields, [ITEM_FIELD]: cell, Value: cell } };
+        if (!byChange) next = { ...next, fields: { ...next.fields, [ITEM_FIELD]: cell, Value: cell } };
         applied.push(`${opt} (${o.id}) ← ${cell}`);
       }
       if (ch) {
         const c = changes[ch]!;
         if (c.fields) {
-          next = { ...next, fields: { ...next.fields, ...c.fields } };
-          for (const [k, v] of Object.entries(c.fields)) applied.push(`${ch} ${k} ${v}`);
+          // A base's number that this config's other part has left behind isn't one of its changes.
+          for (const [k, v] of Object.entries(c.fields)) if (next.fields[k] === v || !isBoughtAs(k)) applied.push(`${ch} ${k} ${v}`);
         }
         if (c.part) {
+          if (inPlace !== null) {
+            // It isn't the drawn cell any more, so it doesn't link it.
+            const { [ITEM_FIELD]: _i, Design: _d, ...more } = next.fields;
+            next = { ...next, fields: more };
+          }
           bindings = { ...(bindings ?? {}), [s.uuid]: c.part };
           applied.push(`${ch} is ${c.part.library}/${c.part.cell}`);
         } else if (c.replace !== undefined) {
@@ -565,15 +745,20 @@ export function applyRow(p: Project, t: CellRowsTable | undefined, row?: string,
           next = { ...next, fields: { ...next.fields, [ITEM_FIELD]: c.replace, Value: c.replace } };
           applied.push(`${ch} ← ${c.replace}`);
         }
-        if (c.config) {
-          partConfigs[ch] = c.config;
-          applied.push(`${ch} config ${c.config}`);
+        // As the rule has it: a base's config of the cell that was there isn't one of the cell that is there now.
+        const own = is?.identity.own;
+        if (own) {
+          for (const x of new Set([ch, ...names])) partConfigs[x] = own;
+          applied.push(`${ch} config ${own}`);
         }
       }
       if (off) {
         applied.push(`${off} not fitted`);
         if (opts.dropUnfitted) continue;
         next = { ...next, dnp: true };
+      } else if (change?.fitted && next.dnp) {
+        applied.push(`${ch} fitted`);
+        next = { ...next, dnp: false };
       }
       if (byRule) {
         const ref = [...refs].find((x) => x && !x.startsWith("#"));
@@ -602,12 +787,44 @@ export function applyRow(p: Project, t: CellRowsTable | undefined, row?: string,
           }
         }
       }
+      if (is?.say && !next.dnp) said.push({ refs: names.length ? names : [ch ?? opt!], text: is.say });
+      if (is?.unmarked && !next.dnp) unmarked.push(...(names.length ? names : [ch ?? opt!]));
+      const mpn = is && numberOf(next.fields, "mpn"), was = numberOf(s.fields, "mpn"), otherNumber = !!mpn && !!was && mpn !== was;
+      if (inPlace !== null && !next.dnp && change?.part && isPassive(s) && siNumber(s.fields["Value"] ?? "") !== undefined && siNumber(next.fields["Value"] ?? "") === undefined)
+        modelWarnings.push(`${ch}: ${inPlace} is in its place, and its value isn't given, so it can't be simulated: give the config its Value (as "10k"), or the library part its \`value\``);
+      if ((inPlace !== null || otherNumber) && !next.dnp && !change?.uses) {
+        const old = oldModel(s, next, opts.models);
+        if (old) modelWarnings.push(`${ch ?? opt}: ${inPlace !== null ? `${inPlace} is in its place` : `it is ${mpn} here`}, but ${old}: choose a model for it, or it simulates as the drawn part`);
+      }
       symbols.push(next);
     }
     sheets[file] = touched ? { ...doc, symbols } : doc;
   }
   const project: Project = { ...p, sheets, ...(p.libraries && bindings !== p.libraries.bindings ? { libraries: { ...p.libraries, bindings: bindings! } } : {}) };
-  return { project, row: r, applied, warnings, uses, partConfigs };
+  const sayings = gathered(said), numbers = sayings.map((x) => `${refRanges(x.refs)}: ${x.text}`);
+  const everyCopy = (list: string[]) => (list.length ? [`${list.slice(0, 6).join(", ")}${list.length > 6 ? ` and ${list.length - 6} more` : ""}: in a sheet used more than once; the config changes every copy`] : []);
+  const older = [...new Set(unmarked)].sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
+  const otherChecks = [...clashes, ...everyCopy(unnamed), ...(older.length ? [`${refRanges(older)}: the config doesn't say which part ${older.length > 1 ? "their numbers were" : "its number was"} given for (an older config, or written into the file by hand), so whether ${older.length > 1 ? "they still fit" : "it still fits"} can't be told: check ${older.length > 1 ? "them" : "it"} once`] : [])];
+  return {
+    project, row: r, applied, warnings: [...everyCopy(copies), ...clashes, ...warnings, ...modelWarnings], modelWarnings, numbers, sayings, checks: [...numbers, ...otherChecks], otherChecks,
+    parts, uses, partConfigs,
+  };
+}
+
+/** A change without what its numbers were given for: two copies of a part with the same change have one change. */
+const changeWords = ({ givenFor: _g, ...c }: CellRowChange) => JSON.stringify(c);
+
+/** A resistor, coil or capacitor that is simulated by its value alone. */
+const isPassive = (s: SymbolInstance) => /^[RLC]$/i.test(s.fields["Sim.Device"]?.trim() || (/^Device:([RLC])(?:_|$)/.exec(s.libId)?.[1] ?? ""));
+
+/** How a part that is another one in a config still gets the drawn part's simulation model, in words; undefined when it doesn't. */
+function oldModel(drawn: SymbolInstance, now: SymbolInstance, models?: Pick<SimModelEntry, "doc" | "text">[]): string | undefined {
+  const picked = now.fields[LIBRARY_MODEL_FIELD]?.trim();
+  if (picked) return picked === drawn.fields[LIBRARY_MODEL_FIELD]?.trim() ? `the model picked for the drawn part (${picked}) is still picked` : undefined;
+  if (!models) return undefined;
+  const of = (s: SymbolInstance) => entriesForPart(models, s.libId, s.fields["Value"] ?? "", s.fields);
+  const before = new Set(of(drawn)), kept = of(now).find((m) => before.has(m));
+  return kept ? `its value or symbol still finds the drawn part's model ${kept.doc.id}` : undefined;
 }
 
 /** Designators a row leaves unfitted, as a set (the layout marks their footprints). */

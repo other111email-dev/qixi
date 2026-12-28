@@ -49,7 +49,7 @@ export const BEAT_ANSWER_MS = 15_000;
  * a slow one with a big message on its way (only a whole one is heard): such a line is never ended, only said to be
  * silent. An unknown call counts as big.
  */
-const SMALL = new Set(["people.list", "session.map", "pointer.set", "presence.set", "selection.set", "selection.show", "prefs.set", "lab.shared.frame", "lab.shared.answer"]);
+const SMALL = new Set(["people.list", "session.map", "pointer.set", "presence.set", "selection.set", "selection.show", "prefs.set"]);
 
 export class SessionError extends Error {
   /** True when the call never reached the server (the connection was already closed), so it is safe to send again. */

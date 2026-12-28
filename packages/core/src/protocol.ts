@@ -68,7 +68,6 @@ import type { FaultsMethods } from "./faults-protocol.ts";
 import type { AnswersMethods } from "./answers-protocol.ts";
 import type { UnitsMethods } from "./units-protocol.ts";
 import type { LabMethods, LabPending, LabTermLine } from "./lab-protocol.ts";
-import type { LabAsk, LabShared, LabSharedMethods } from "./lab-shared-protocol.ts";
 import type { BigPlotInfo, PlotBigMethods } from "./plot-big.ts";
 import type { DiagnosisMethods } from "./diagnosis-protocol.ts";
 import type { KbInkMethods, KbKeepMethods, KbWhiteboardMethods } from "./kb-ink-protocol.ts";
@@ -641,7 +640,7 @@ export interface KbAbout {
   pointsHere: { rel: string; via: string; text?: string; from: KbItem }[];
 }
 
-export interface Methods extends SimMethods, CodeMethods, ArduinoMethods, TextEditMethods, PythonMethods, DatasheetMethods, Models3dMethods, LayoutEditMethods, TrashMethods, ProjectCopyMethods, RouteMethods, PourMethods, LayoutMeasureMethods, ParasiticsMethods, LibraryMethods, MasksMethods, BindMethods, SystemMethods, UnitsMethods, LabMethods, LabSharedMethods, FaultsMethods, AnswersMethods, DiagnosisMethods, KbInkMethods, KbWhiteboardMethods, KbKeepMethods, PlotBigMethods, OpenDialogMethods, WikiMethods, AccessMethods, BackupMethods, AiMethods, AiProgramMethods, ServerMethods, PeopleMethods {
+export interface Methods extends SimMethods, CodeMethods, ArduinoMethods, TextEditMethods, PythonMethods, DatasheetMethods, Models3dMethods, LayoutEditMethods, TrashMethods, ProjectCopyMethods, RouteMethods, PourMethods, LayoutMeasureMethods, ParasiticsMethods, LibraryMethods, MasksMethods, BindMethods, SystemMethods, UnitsMethods, LabMethods, FaultsMethods, AnswersMethods, DiagnosisMethods, KbInkMethods, KbWhiteboardMethods, KbKeepMethods, PlotBigMethods, OpenDialogMethods, WikiMethods, AccessMethods, BackupMethods, AiMethods, AiProgramMethods, ServerMethods, PeopleMethods {
   /** `role`: the role this connection acts in (D0069), from the server's local config; ask for a lower one with `actor.role`. */
   /** `client`: what kind of client this is (D0078), for the session map; otherwise the server guesses from the connection. */
   /**
@@ -766,7 +765,7 @@ export interface Methods extends SimMethods, CodeMethods, ArduinoMethods, TextEd
    * Written to the cell's config view (Q0021). `default`: make it the default config. `note`: why this config exists,
    * a node of the config view's knowledge.
    */
-  "cell.setRow": { params: { cell?: string; row: CellRow; options?: CellOption[]; default?: boolean; note?: string }; result: CellTableInfo };
+  "cell.setRow": { params: { cell?: string; row: CellRow; options?: CellOption[]; default?: boolean; note?: string; /** Designators whose numbers in this config somebody has checked: they are right for the part as it is now. */ confirm?: string[] }; result: CellTableInfo & { /** What to check before ordering by this config, in words. */ checks?: string[] } };
   "cell.removeRow": { params: { cell?: string; row: string }; result: CellTableInfo };
   /**
    * BOM & configs (Qixi Q0022): the model each part of the open cell uses in a config (the window's Uses column), by
@@ -787,7 +786,7 @@ export interface Methods extends SimMethods, CodeMethods, ArduinoMethods, TextEd
   /** Bring edits made in KiCad into the open design (D0052). */
   "cell.reimport": { params: Record<string, never>; result: { from: string; seq: number; summary: string[]; keptFromZhinu: number } };
   /** `force`: a person exports although the release rules stop exports while there are blockers (D0087); agents can't. */
-  "cell.export": { params: { force?: boolean; /** A row of the cell's table (Q0007): its unfitted parts DNP, its changed values written; to `exports/kicad-<row>/`. */ row?: string; /** Symbols with a schematic behind them (D0166): KiCad sheet boxes (default) or flattened onto their parent sheet. */ symbolViews?: "sheet" | "flatten"; /** Notes to write as sheet text (Qixi Q0026): ids; default the KiCad pick remembered in the cell (`note.pick`), else none. */ notes?: string[] }; result: { dir: string; files: string[]; /** The notes written (Q0026): "2 notes: “…”, “…”" or "no notes". */ notes?: string; check?: { ok: boolean; nets: number; /** Parts whose footprint KiCad reads the same (D0176). */ footprints?: number; message: string }; /** Symbols KiCad can't take as drawn, and what the export made of each (D0166). */ changed?: { reference: string; sheet: string; libId: string; file: string; how: "sheet" | "flatten"; message: string }[]; /** Multi-page cells, and how their pages became KiCad sub-sheets (D0461): one message per cell. */ pages?: string[]; /** The starter board from a board sketch (D0076), when the design has one. */ board?: { file: string; written: boolean; message: string; warnings: string[] }; /** Layout rules from knowledge written into the project (D0093). */ rules?: { netclasses: number; dru: number; message: string } } };
+  "cell.export": { params: { force?: boolean; /** A row of the cell's table (Q0007): its unfitted parts DNP, its changed values written; to `exports/kicad-<row>/`. */ row?: string; /** Symbols with a schematic behind them (D0166): KiCad sheet boxes (default) or flattened onto their parent sheet. */ symbolViews?: "sheet" | "flatten"; /** Notes to write as sheet text (Qixi Q0026): ids; default the KiCad pick remembered in the cell (`note.pick`), else none. */ notes?: string[] }; result: { dir: string; files: string[]; /** The notes written (Q0026): "2 notes: “…”, “…”" or "no notes". */ notes?: string; /** With a config: what to check before ordering by the files, in words. */ checks?: string[]; check?: { ok: boolean; nets: number; /** Parts whose footprint KiCad reads the same (D0176). */ footprints?: number; message: string }; /** Symbols KiCad can't take as drawn, and what the export made of each (D0166). */ changed?: { reference: string; sheet: string; libId: string; file: string; how: "sheet" | "flatten"; message: string }[]; /** Multi-page cells, and how their pages became KiCad sub-sheets (D0461): one message per cell. */ pages?: string[]; /** The starter board from a board sketch (D0076), when the design has one. */ board?: { file: string; written: boolean; message: string; warnings: string[] }; /** Layout rules from knowledge written into the project (D0093). */ rules?: { netclasses: number; dru: number; message: string } } };
   /** The open design's folders on disk, for the explorer (D0040): its workspace folder and, for KiCad designs, the original folder. */
   "files.list": { params: Record<string, never>; result: FolderListing };
   /** Read a text file from one of those folders. */
@@ -1082,9 +1081,9 @@ export interface Methods extends SimMethods, CodeMethods, ArduinoMethods, TextEd
   "cell.exportPdf": { params: { notes?: string[] }; result: { dir: string; files: string[]; /** The notes drawn, in words. */ notes: string } };
   "fab.jlc": {
     /** `writer`: "zhinu" (default, D0276) plots with Zhinü's own writers from the layout database; "kicad" with kicad-cli. */
-    params: { /** Leave parts marked "do not populate" out; not given: the one rule in @zhinu/board fab/jlc.ts (they are). */ excludeDnp?: boolean; writer?: "zhinu" | "kicad"; /** A config of the cell (Qixi Q0022): its values, its parts not fitted (or taken out) left out, written to `exports/jlc-<row>/`. A Simulation only config is refused. */ row?: string; /** Notes for the package's notes.txt (Qixi Q0026): ids; default the fab pick remembered in the cell, else none. */ notes?: string[] };
+    params: { /** Leave parts marked "do not populate" out; not given: the one rule in @zhinu/board fab/jlc.ts (they are). */ excludeDnp?: boolean; writer?: "zhinu" | "kicad"; /** A config of the cell (Qixi Q0022): its values, its parts not fitted (or taken out) left out, written to `exports/jlc-<row>/`. A Simulation only config is refused. */ row?: string; /** Go on though the board has another cell's layout in a block's place than the config (or the drawing) has there, so JLC places that other cell's parts (refused otherwise, beginning with `JLC_DRAWN_IN_PLACE`). A person's yes: from an agent the server asks its person in the chat. */ placeAsDrawn?: boolean; /** Notes for the package's notes.txt (Qixi Q0026): ids; default the fab pick remembered in the cell, else none. */ notes?: string[] };
     result: {
-      dir: string; files: string[]; text: string; /** The notes written to notes.txt (Q0026), in words. */ notes?: string; ok: boolean; problems: string[]; placements: number; bomLines: number; noLcsc: string[]; /** Marked "do not populate": in neither the parts list nor the placement file. */ unfitted: string[]; /** Left out by the config: not fitted in it, or replaced with none. */ notInConfig: string[]; /** Marked on the board but not in the schematic, which decides: ordered. */ markedOnBoardOnly: string[]; /** In words, the cells' layouts placed here that are out of date. */ cellsOld?: string; /** In words, the parts in placed cells whose mark is as it was when they were placed: their schematic can't be read, or which part is which can't be told. */ marksUnsure?: string; corrected: string[];
+      dir: string; files: string[]; text: string; /** The notes written to notes.txt (Q0026), in words. */ notes?: string; ok: boolean; problems: string[]; placements: number; bomLines: number; noLcsc: string[]; /** Marked "do not populate": in neither the parts list nor the placement file. */ unfitted: string[]; /** Left out by the config: not fitted in it, or replaced with none. */ notInConfig: string[]; /** Marked on the board but not in the schematic, which decides: ordered. */ markedOnBoardOnly: string[]; /** With a config: part numbers to check before ordering, in words. */ numbers?: string[]; /** In words, the cells' layouts placed here that are out of date. */ cellsOld?: string; /** In words, the parts in placed cells whose mark is as it was when they were placed: their schematic can't be read, or which part is which can't be told. */ marksUnsure?: string; corrected: string[];
       library?: { basic: string[]; preferred: string[]; extended: string[]; unknown: string[]; noStock: string[] };
     };
   };
@@ -1375,10 +1374,6 @@ export interface Events extends DatasheetEvents, Models3dEvents, LayoutEditEvent
   labSupply: { id: string; channels: LabSupplyChannel[] };
   /** New lines in the Lab console's terminal (D0463). */
   labTerminal: { lines: LabTermLine[] };
-  /** Who shares an instrument from their own desk now (Qixi Q0116); `ended`: one that just went, with why in a sentence. */
-  labShared: { shares: LabShared[]; ended?: { id: string; text: string } };
-  /** A question for the instrument this page shares; only ever sent to the connection that shares it. */
-  labAsk: LabAsk;
   /** A big plot's summaries moved on, finished or failed (D0464); to the connection that opened it. */
   plotBig: BigPlotInfo;
   /** The simulation model library changed (D0122). */

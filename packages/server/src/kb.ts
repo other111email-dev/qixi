@@ -24,19 +24,16 @@ export interface KbScope {
 
 const inside = (path: string, dir: string) => !!dir && (path === dir || path.startsWith(dir.endsWith("/") ? dir : `${dir}/`));
 
-const NONE: ReadonlySet<string> = new Set();
-
-export function kbAbout(kb: OpenedKb, ref: string, title: string, scope?: KbScope, /** Nodes this person isn't told of. */ gone: ReadonlySet<string> = NONE): KbAbout {
+export function kbAbout(kb: OpenedKb, ref: string, title: string, scope?: KbScope): KbAbout {
   const index = kb.index;
-  const found = resolve(index, ref).filter((t) => !("node" in t && gone.has(t.node.id)));
+  const found = resolve(index, ref);
   if (found.length !== 1) return { title, groups: [], pointsHere: [] };
   const t = found[0]!;
   const key = "node" in t ? t.node.id : t.subject.key;
   const grouped = aboutGrouped(index, key);
   const groups = Object.entries(grouped)
     .sort(([a], [b]) => a.localeCompare(b))
-    .map(([kind, ns]) => ({ kind, items: ns.filter((n) => !gone.has(n.id)).map((n) => item(index, n.id)).filter((x): x is KbItem => !!x) }))
-    .filter((g) => g.items.length);
+    .map(([kind, ns]) => ({ kind, items: ns.map((n) => item(index, n.id)).filter((x): x is KbItem => !!x) }));
   const seen = new Set<string>();
   const keep = (via: string, ambiguous: boolean, path: string) => {
     if (!scope) return true;
@@ -50,7 +47,7 @@ export function kbAbout(kb: OpenedKb, ref: string, title: string, scope?: KbScop
     .flatMap((e) => {
       const from = item(index, e.from);
       const k = `${e.from}|${e.rel}`;
-      if (!from || gone.has(e.from) || seen.has(k) || !keep(e.via, e.status === "ambiguous", from.path)) return [];
+      if (!from || seen.has(k) || !keep(e.via, e.status === "ambiguous", from.path)) return [];
       seen.add(k);
       return [{ rel: e.rel, via: e.via, ...(e.text ? { text: e.text } : {}), from }];
     });
@@ -62,16 +59,16 @@ export function kbAbout(kb: OpenedKb, ref: string, title: string, scope?: KbScop
  * node or design that points at any node in it. One line per source file and
  * way of pointing, so the file viewer can list them as clickable backlinks.
  */
-export function kbPointsHere(kb: OpenedKb, path: string, gone: ReadonlySet<string> = NONE): KbAbout["pointsHere"] {
+export function kbPointsHere(kb: OpenedKb, path: string): KbAbout["pointsHere"] {
   const index = kb.index;
-  const here = Object.values(index.nodes).filter((n) => (n.path === path || n.sidecar === path) && !n.pointer && !gone.has(n.id));
+  const here = Object.values(index.nodes).filter((n) => (n.path === path || n.sidecar === path) && !n.pointer);
   const seen = new Set<string>();
   const out: KbAbout["pointsHere"] = [];
   for (const n of here) {
     for (const e of incoming(index, n.id)) {
       if (e.via !== "link" && e.via !== "mention") continue;
       const from = item(index, e.from);
-      if (!from || gone.has(e.from) || from.path === path) continue;
+      if (!from || from.path === path) continue;
       const k = `${from.path}|${e.via}|${e.rel}|${e.text ?? ""}`;
       if (seen.has(k)) continue;
       seen.add(k);

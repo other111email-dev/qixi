@@ -112,16 +112,6 @@ jobs:
           grep -q "qixi-server: running" said.txt
           grep -q "simulations run in a sandbox (bubblewrap)" said.txt
           grep -q "KiCad symbols: .*/vendor/kicad-libraries/symbols" said.txt
-          # Q0113: fetched from Arduino during the install, and the two examples that ship without a build are built.
-          grep -q "Arduino tools: Arduino AVR core 1.8.6" said.txt
-          grep -q "Pico tools: Arduino Mbed OS RP2040 core 4.1.5" said.txt
-          grep -q "examples: all of them come built" said.txt
-          ssh server 'bash -es' <<'END'
-          du -sh /opt/qixi/arduino; stat -c "%U %a" /opt/qixi/arduino
-          other=$(find /opt/qixi/arduino ! -user root -print -quit)
-          if [ -n "$other" ]; then echo "FAILED: $other isn't root's"; exit 1; fi
-          if runuser -u qixi -- touch /opt/qixi/arduino/x; then echo "FAILED: the service can write there"; exit 1; fi
-          END
           ssh server 'caddy version; node --version; bwrap --version; ngspice --version | grep -o "ngspice-[0-9.]*" | head -1; cat /etc/caddy/Caddyfile; systemctl is-active qixi caddy qixi-backup.timer unattended-upgrades'
       - name: The sandbox and Ubuntu's protection
         if: ${{ !cancelled() && steps.installed.outcome == 'success' }}
@@ -172,9 +162,6 @@ jobs:
       - name: Simulations, Python, a STEP file, through Caddy
         if: ${{ !cancelled() && steps.installed.outcome == 'success' }}
         run: node scripts/server-try.mjs "$URL" "$("$RUNNER_TEMP/invite" Owner owner)"
-      - name: Sketches with Servo and for a Pico are built by the service, Knob arm runs
-        if: ${{ !cancelled() && steps.installed.outcome == 'success' }}
-        run: node scripts/server-try.mjs "$URL" "$("$RUNNER_TEMP/invite" Owner owner)" --want-arduino
       - name: Ubuntu 24.04 without the profile, no sandbox, so no simulation
         if: ${{ !cancelled() && steps.installed.outcome == 'success' && matrix.ubuntu == '24.04' }}
         run: |
@@ -198,19 +185,7 @@ jobs:
           scp "$RUNNER_TEMP/programs/ngspice-linux-x64.tar.gz" server:
           "$RUNNER_TEMP/timed" "update" ssh server 'qixi-server update --from ~/qixi --unlisted --ngspice ~/ngspice-linux-x64.tar.gz' | tee said.txt
           grep -q "Qixi's own ngspice-47" said.txt
-          # The Arduino tools stay, and nothing is fetched again; the new version's examples are built anew.
-          ! grep -q "fetching the Arduino tools" said.txt || exit 1
-          grep -q "examples: all of them come built" said.txt
-          node scripts/server-try.mjs "$URL" "$("$RUNNER_TEMP/invite" Owner owner)" --want-own-programs --want-arduino
-      - name: The Arduino tools gone, and back with the one line that status names
-        if: ${{ !cancelled() && steps.installed.outcome == 'success' }}
-        run: |
-          ssh server 'rm -rf /opt/qixi/arduino; qixi-server status' | tee said.txt
-          grep -q "sudo qixi-server arduino" said.txt
-          "$RUNNER_TEMP/timed" "qixi-server arduino" ssh server qixi-server arduino | tee said.txt
-          grep -q "Arduino tools: Arduino AVR core 1.8.6" said.txt
-          ssh server qixi-server arduino | tee said.txt   # nothing to do: nothing fetched, no restart
-          ! grep -qE "fetching|restarts" said.txt || exit 1
+          node scripts/server-try.mjs "$URL" "$("$RUNNER_TEMP/invite" Owner owner)" --want-own-programs
       - name: Back
         if: ${{ !cancelled() && steps.installed.outcome == 'success' }}
         run: |

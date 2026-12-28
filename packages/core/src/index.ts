@@ -161,8 +161,6 @@ export * from "./system-protocol.ts";
 export * from "./units.ts";
 export * from "./units-protocol.ts";
 export * from "./lab-protocol.ts";
-// Types only: a module more in every process that loads core otherwise.
-export type * from "./lab-shared-protocol.ts";
 export * from "./diagnosis.ts";
 export * from "./bringup.ts";
 export * from "./wave-features.ts";
@@ -233,6 +231,7 @@ export * from "./jobs.ts";
 export * from "./design-items.ts";
 export * from "./cell-family.ts";
 export * from "./cell-table.ts";
+export * from "./bought-as.ts";
 export * from "./config-bom.ts";
 /** Unit records' folder (`production/units`, D0459), for hosts that don't import @zhinu/kb themselves. */
 export { UNITS_DIR } from "@zhinu/kb";

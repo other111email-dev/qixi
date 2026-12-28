@@ -9,5 +9,3 @@ export * from "./fake-supply.ts";
 export * from "./registry.ts";
 export * from "./bench.ts";
 export * from "./console.ts";
-export * from "./asked-transport.ts";
-export * from "./thin.ts";

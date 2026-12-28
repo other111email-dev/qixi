@@ -46,14 +46,13 @@ const EXAMPLES: Example[] = [
     program: { name: "knob-dimmer", title: "Knob dimmer", source: "knob-dimmer.ino", hex: "knob-dimmer.hex", ref: "A1" },
   },
   {
-    // No build ships: it would hold parts of Arduino's Servo library (LGPL), which Qixi doesn't carry (D0532). A server's
-    // install puts one it made itself into its own copy of fixtures/examples (Q0113).
-    id: "knob-servo", title: "Knob servo", text: "Arduino Uno: a knob turns a servo's arm, a buzzer sounds. Schematic and program.",
+    // No build ships: it would hold parts of Arduino's Servo library (LGPL), which Qixi doesn't carry (D0532).
+    id: "knob-servo", title: "Knob servo", text: "Arduino Uno: a knob turns a servo's arm, a buzzer sounds. Schematic and program; needs the Arduino tools and the Servo library.",
     schematic: "knob_servo",
     program: { name: "knob-servo", title: "Knob servo", source: "knob-servo.ino", ref: "A1" },
   },
   {
-    id: "knob-arm", title: "Knob arm", text: "Arduino Uno: a knob turns an arm with a weight, and the weight slows or stalls the servo. Schematic, program and assembly, with its parts as cells of their own.",
+    id: "knob-arm", title: "Knob arm", text: "Arduino Uno: a knob turns an arm with a weight, and the weight slows or stalls the servo. Schematic, program and assembly, with its parts as cells of their own; needs the Arduino tools and the Servo library.",
     schematic: "knob_arm",
     program: { name: "knob-arm", title: "Knob arm", source: "knob-arm.ino", ref: "A1" }, arm: true,
   },
@@ -182,8 +181,6 @@ function addAssembly({ kb, actor }: AddHost & { kb: string }, id: string, anothe
 const addedBy = (a: HumanActor | AgentActor): { exampleBy?: string } => ((p) => (p ? { exampleBy: p } : {}))(a.kind === "human" ? a.id : a.onBehalfOf);
 
 const exampleFile = (id: string, ...rel: string[]) => join(FIXTURES, "examples", id, ...rel);
-/** Whether its program comes built here. */
-const comesBuilt = (x: Example) => !!x.program.hex || existsSync(exampleFile(x.id, "built"));
 const schematicDir = (x: Example) => join(FIXTURES, "kicad", x.schematic);
 
 /** An example's kept breadboard, or where it stands in the assembly, where it has one, into the cell's breadboard view (Niulang 0257). */
@@ -271,7 +268,7 @@ export function listExamples(kb: string | undefined, withAssemblies = false, ind
   const assemblies = withAssemblies ? ASSEMBLIES.filter((x) => existsSync(exampleFile(x.id, "project"))).map((x) => ({ ...x, kind: "assembly" as const, from: `examples/${x.id}`, ...((a) => (a ? { cell: a.item } : {}))(assemblyAt(kb, x.id, inProjects)) })) : [];
   return EXAMPLES.filter((x) => existsSync(join(schematicDir(x), `${x.schematic}.kicad_sch`))).map((x) => {
     const cell = cellOf(kb, x.id, drawn)?.cell;
-    return { id: x.id, title: x.title, text: comesBuilt(x) ? x.text : `${x.text} Needs the Arduino tools and the Servo library.`, from: `fixture/${x.schematic}`, ...(cell ? { cell } : {}) };
+    return { id: x.id, title: x.title, text: x.text, from: `fixture/${x.schematic}`, ...(cell ? { cell } : {}) };
   }).concat(assemblies);
 }
 
@@ -318,10 +315,6 @@ export async function addExample(id: string, host: AddHost, another = false): Pr
   }
 }
 
-/** What its README says where it was built by this server (Q0113). */
-const UNBUILT = /^\*\*It comes without a build\.\*\*.*$/m;
-const BUILT_HERE = "**It comes built:** this server made the build itself, with Arduino's compiler and Servo library, which aren't part of Qixi.";
-
 async function addNow(id: string, host: AddHost, another: boolean): Promise<{ designId: string; made: boolean; item?: string }> {
   if (host.kb && ASSEMBLIES.some((x) => x.id === id)) {
     const r = addAssembly({ ...host, kb: host.kb }, id, another);
@@ -337,8 +330,8 @@ async function addNow(id: string, host: AddHost, another: boolean): Promise<{ de
   if (!part) throw new Error(`The example's schematic has no ${x.program.ref}`);
   // Everything that can fail to be read is read before the cell is made.
   const source = readFileSync(join(FIXTURES, "firmware", x.program.source), "utf8");
-  const shipsHex = x.program.hex, hex = shipsHex && readFileSync(join(FIXTURES, "firmware", shipsHex), "utf8");
-  const itsText = readFileSync(exampleFile(id, "README.md"), "utf8"), about = comesBuilt(x) ? itsText.replace(UNBUILT, BUILT_HERE) : itsText;
+  const hexName = x.program.hex, hex = hexName && readFileSync(join(FIXTURES, "firmware", hexName), "utf8");
+  const about = readFileSync(exampleFile(id, "README.md"), "utf8");
   const program = existsSync(exampleFile(id, "program.json")) ? (JSON.parse(readFileSync(exampleFile(id, "program.json"), "utf8")) as Pick<CodeJson, "summary" | "build">) : {};
   // Its `built`, the built files' hashes, is for the test only.
   const extra: Pick<CodeJson, "summary" | "build"> = { ...(program.summary ? { summary: program.summary } : {}), ...(program.build ? { build: program.build } : {}) };
@@ -353,7 +346,6 @@ async function addNow(id: string, host: AddHost, another: boolean): Promise<{ de
   // A full SPICE run runs what the live run runs: the example's own build when it ships one.
   const ownHex = extra.build?.hex && exampleFile(id, "built", basename(extra.build.hex));
   const shippedHex = ownHex && existsSync(ownHex) ? readFileSync(ownHex, "utf8") : hex;
-  const hexName = shippedHex === undefined ? undefined : (shipsHex ?? `${x.program.name}.hex`);
 
   try {
     const { designId, dir } = await host.make(title, project, `Qixi's example ${id}`, (e) => {

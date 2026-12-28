@@ -72,8 +72,8 @@ export function runCell(args: string[], values: { row?: string; json?: boolean; 
       // A Simulation only config (Qixi Q0022) builds nothing, so it has no BOM: the same refusal as Export BOM….
       if (applied.row?.kind === "simulation") return (say(`${applied.row.row} is Simulation only: it has no bill of materials${values.row ? "" : " (it is the default config; pick a Build one with --row)"}`), 1);
       if (applied.row) say(`Row ${applied.row.row}${applied.row.partNumber ? ` (${applied.row.partNumber})` : ""}${applied.applied.length ? `: ${applied.applied.join(", ")}` : ""}`);
-      for (const w of applied.warnings) say(`! ${w}`);
-      process.stdout.write(bomCsv(applied.project, applied.row ? { excludeDnp: true } : {}));
+      for (const w of applied.checks) say(`! ${w}`);
+      process.stdout.write(bomCsv(applied.project, applied.row ? { excludeDnp: true, configs: applied.partConfigs } : {}));
       return 0;
     }
   }

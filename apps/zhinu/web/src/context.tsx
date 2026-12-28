@@ -4,7 +4,7 @@
  * show the same live design.
  */
 import { onCellRenamed } from "./cell-renames.ts";
-import { effectiveRoots, type ExplorerRoot, type ExplorerRoots, type ExplorerRootsState, rootKey, RELEASE_BLOCKED, bomCsvOf, type ErcViolation, runErc, type FolderListing, type ListedFile, type Keymap, migratePrefs, type Prefs, prefsNow, pushRecent, resolveKeymap, type Actor, computeNetlist, plainNetlistText, NETLIST_FILE, NetlistCache, type FileMap, type NetlistResult, type Project, saveProject, sheetPaths, sheetInstances, tooManyPagesToWalk, childSheets, whiteboardPaths, type FeaturesState, UNITS_DIR, designPathOfCellPath, cellOfDesignDir } from "@zhinu/core";
+import { effectiveRoots, type ExplorerRoot, type ExplorerRoots, type ExplorerRootsState, rootKey, RELEASE_BLOCKED, bomCsvOf, checksLine, configChecks, type ErcViolation, runErc, type FolderListing, type ListedFile, type Keymap, migratePrefs, type Prefs, prefsNow, pushRecent, resolveKeymap, type Actor, computeNetlist, plainNetlistText, NETLIST_FILE, NetlistCache, type FileMap, type NetlistResult, type Project, saveProject, sheetPaths, sheetInstances, tooManyPagesToWalk, childSheets, whiteboardPaths, type FeaturesState, UNITS_DIR, designPathOfCellPath, cellOfDesignDir } from "@zhinu/core";
 import { mergeDockLayouts } from "./dock-memory.ts";
 import { cellRows } from "./cell-rows.ts";
 import { darkTheme, lightTheme, type Theme } from "@zhinu/render";
@@ -703,7 +703,8 @@ export function ZhinuProvider({ children, openFile }: { children: ReactNode; ope
       const a = Object.assign(document.createElement("a"), { href: url, download: `${project.name} BOM${config ? ` ${config}` : ""}.csv` });
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 10_000);
-      toast(`Bill of materials downloaded (${project.name} BOM.csv)${src.client ? "; also kept in the cell's exports folder as bom.csv" : ""}.`);
+      const check = configChecks(project, t, config);
+      toast(`Bill of materials downloaded (${project.name} BOM.csv)${check.length ? `. ${checksLine(check)}` : ""}${src.client ? "; also kept in the cell's exports folder as bom.csv" : ""}.`);
     },
     helpOpen,
     setHelpOpen,

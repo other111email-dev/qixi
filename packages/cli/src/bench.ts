@@ -13,7 +13,7 @@ import type { Writer } from "@zhinu/kb";
 import { createUnit, loadDesignAt, loadSerialConfig, loadUnits, logUnitEvent, resolveDesignDir } from "@zhinu/kb-zhinu";
 import { findCellByRef, readCellTableText } from "@zhinu/kb-host";
 import { applySupply, railLimitsFromFacts, DutConsole, describePort, fmtA, listSerialPorts, planSupply, startFakeDut, startFakeSupply, supplyAllOff, supplyRead, unitConsoleSettings, saveUnitConsoleSettings, writeConsoleLog } from "@zhinu/lab";
-import { captureScope, describeCard, describeWaves, DMM_FUNCTIONS, type DmmFunction, FAKE_MODELS, type FakeModel, identify, keepScript, loadInstruments, readDmm, serialMismatch, setInstrumentStatus, InstrumentStatus, snapshot, startFake, statusOfCard, withInstrument, writeCapture, writeReading } from "@zhinu/lab";
+import { captureScope, describeCard, DMM_FUNCTIONS, type DmmFunction, FAKE_MODELS, type FakeModel, identify, keepScript, loadInstruments, readDmm, serialMismatch, setInstrumentStatus, InstrumentStatus, snapshot, startFake, statusOfCard, withInstrument, writeCapture, writeReading } from "@zhinu/lab";
 import { benchUsage } from "./usage.ts";
 
 export { benchUsage };
@@ -250,8 +250,8 @@ export async function runLab(args: string[], f: BenchFlags): Promise<number> {
         return { channel: Number(ch), ...(net ? { net } : {}) };
       });
       const cap = await captureScope(ca, labels.map((l) => l.channel));
-      const rec = await writeCapture(kb, { card: ca, idn: cap.idn, driver: cap.driver, waves: cap.waves, labels, settings: cap.settings, unread: cap.unread, ...(f.unit ? { serial: f.unit } : {}) }, writer(f));
-      say(`Captured into ${rec.path}\n${describeWaves(cap.waves, labels, cap.unread)}`);
+      const rec = await writeCapture(kb, { card: ca, idn: cap.idn, driver: cap.driver, waves: cap.waves, labels, settings: cap.settings, ...(f.unit ? { serial: f.unit } : {}) }, writer(f));
+      say(`Captured into ${rec.path}`);
       return 0;
     }
     case "status": {
@@ -285,13 +285,6 @@ export async function runLab(args: string[], f: BenchFlags): Promise<number> {
       }
       const req = b === "set" && ch ? { channel: ch, volts: Number(args[5]), currentLimit: Number(args[6]) } : (b === "on" || b === "off") && ch ? { channel: ch, output: b === "on" } : undefined;
       if (!req) break;
-      if (req.output === false) {
-        // Nothing before it: no unit, design or limits.
-        const { after, note } = await applySupply(ca, req);
-        say(after.outputKnown === false ? `CH${ch}: "off" sent, but it can't report its output: check by hand.` : show(after));
-        if (note) say(note);
-        return 0;
-      }
       // The rails' limits from the design's knowledge (D0118): the unit's design, so they apply to people too.
       const design = f.unit ? (() => {
         const item = loadUnits(kb).records.get(f.unit!)?.item;
@@ -304,9 +297,11 @@ export async function runLab(args: string[], f: BenchFlags): Promise<number> {
         const rail = ca.supply?.limits?.[String(n)]?.rail;
         return rail && design ? railLimitsFromFacts(facts, rail) : undefined;
       };
-      const p = await planSupply(ca, req, railFor);
-      if (!p.check.ok) return (say(`Refused, nothing sent: ${p.check.problems.join("; ")}`), 1);
-      if (!(await personSays(p.summary, f))) return (say("Not done."), 1);
+      if (req.output !== false) {
+        const p = await planSupply(ca, req, railFor);
+        if (!p.check.ok) return (say(`Refused, nothing sent: ${p.check.problems.join("; ")}`), 1);
+        if (!(await personSays(p.summary, f))) return (say("Not done."), 1);
+      }
       const r = await applySupply(ca, req, railFor);
       say(show(r.after));
       return 0;

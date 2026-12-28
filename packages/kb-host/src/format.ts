@@ -1,5 +1,5 @@
 /** Plain-text answers shared by the CLI and the MCP server, for people and agents alike. */
-import { aboutGrouped, incoming, outgoing, resolve, sortFindings, summarize, type KbEdge, type KbIndex, type KbNode, type Target, type Unseen, own } from "@zhinu/kb";
+import { aboutGrouped, incoming, outgoing, resolve, sortFindings, summarize, type KbEdge, type KbIndex, type KbNode, type Target, own } from "@zhinu/kb";
 
 const where = (n: KbNode) => `${n.path}${n.pointer ? ` ${n.pointer}` : ""}`;
 const label = (index: KbIndex, key: string | undefined) => {
@@ -73,8 +73,8 @@ export function formatAbout(index: KbIndex, ref: string): string {
   return [describe(index, t), ...kinds.flatMap((k) => [`${k}:`, ...grouped[k]!.map((n) => `  ${label(index, n.id)}`)])].join("\n");
 }
 
-export function formatCheck(index: KbIndex, opts: { all?: boolean; limit?: number; unseen?: Unseen } = {}): string {
-  const s = summarize(index, opts.unseen);
+export function formatCheck(index: KbIndex, opts: { all?: boolean; limit?: number } = {}): string {
+  const s = summarize(index);
   const pct = (a: number, b: number) => (b ? `${Math.round((100 * a) / b)} %` : "-");
   const lines = [
     `${s.files} files, ${s.nodes} nodes (${s.explicitIds} with their own id, ${pct(s.explicitIds, s.nodes)}), ${s.subjects} subjects`,
@@ -83,7 +83,7 @@ export function formatCheck(index: KbIndex, opts: { all?: boolean; limit?: numbe
     `mentions in prose: ${s.mentions.total} (${s.mentions.ambiguous} ambiguous); ${s.mentions.filesWithMentionsButNoLinks} files are connected only by mentions`,
     `READMEs: ${s.readmes.missing} folders without one, ${s.readmes.mayBeStale} may be out of date`,
   ];
-  const fs = sortFindings(opts.unseen?.findings ?? index.findings).filter((f) => opts.all || f.severity !== "info");
+  const fs = sortFindings(index.findings).filter((f) => opts.all || f.severity !== "info");
   const limit = opts.limit ?? 200;
   if (fs.length) {
     lines.push("", `${fs.length} ${opts.all ? "findings" : "problems (add --all for notes such as missing READMEs)"}:`);

@@ -3,7 +3,7 @@
  * kept in the knowledge base through the session's `kb.ink.*` and `kb.whiteboard.*` (Zhinü D0226), never
  * written by the app itself (hard rule 3). Portable: `call` is any session client's `call`.
  */
-import { describePlace, fitStrokes, inkLifetime, inkSpaceKey, type InkSpace, type InkWorld, type KbInk, type Stroke, type KbWhiteboard, type KbInkMethods, type KbWhiteboardMethods, placeName } from "@zhinu/core";
+import { describePlace, inkLifetime, inkSpaceKey, type InkSpace, type InkWorld, type KbInk, type Stroke, type KbWhiteboard, type KbInkMethods, type KbWhiteboardMethods, placeName } from "@zhinu/core";
 import type { InkMark, InkStore, NewInk, WhiteboardStore } from "@qixi/workbench";
 import { type InkKeep, unsavedInk } from "./ink-unsaved.ts";
 import { flatStroke, isView, type ViewInkMark } from "./view-ink.ts";
@@ -18,9 +18,7 @@ export type KbInkEvents = (fn: (e: KbInkEvent) => void) => () => void;
 const markOf = (k: KbInk): ViewInkMark => ({ id: k.id, space: k.space as InkSpace, strokes: k.strokes, by: k.by, origin: k.origin, kept: true, at: k.at, ...(k.world ? { world: k.world } : {}) });
 
 /** Reads a 3D view's new ink into the model (Niulang D0220): the 3D view sets it while it shows an item. */
-export type InkEmbed = (ink: NewInk) => InkWorld[] | InkRead | undefined;
-/** A reading with the strokes to keep for it: drawn on a part that was moved for show, both are kept where the assembly has the part. */
-export interface InkRead { world: InkWorld[]; strokes: Stroke[] }
+export type InkEmbed = (ink: NewInk) => InkWorld[] | undefined;
 
 /** Niulang's ink store: the shared one, plus the 3D view's reading of its ink in the model (Niulang D0220). */
 export type NiulangInkStore = InkStore & {
@@ -31,12 +29,6 @@ export type NiulangInkStore = InkStore & {
    * its removal (a window closing takes out only its own).
    */
   addEmbed(window: string, cell: string, fn: InkEmbed, here?: (ink: NewInk) => boolean): () => void;
-  /**
-   * How a 3D window's camera shows this cell's marks now: with the parts moved for show (a joint driven, a walkthrough, a
-   * run), in px of the view as drawn. `moved` says that they moved. Returns its removal.
-   */
-  showAs(window: string, cell: string, fn: (mark: InkMark) => Stroke[], here: (space: InkSpace) => boolean): () => void;
-  moved(): void;
   /** Whether this window writes followed ink back for its cell: only the first window open on it (no duplicate writes). */
   follows(window: string, cell: string): boolean;
   /** "Keep it flat": the mark's strokes kept again with no place in the model (2D view ink, as before L4). */
@@ -62,9 +54,6 @@ export type NiulangInkStore = InkStore & {
   close(): void;
 };
 
-/** A 3D window's draw target: strokes say with it which window they were drawn in. */
-export const targetOf = (window: string, cell: string | undefined) => `view:${window}:${cell}`;
-
 /** The words for the chat (and agents): the place as before, then each stroke's reading in the model, exact (Niulang D0220). */
 function describeWithWorld(space: InkSpace, marks: InkMark[], info: Parameters<typeof describePlace>[2]): ReturnType<typeof describePlace> {
   const d = describePlace(space, marks.flatMap((m) => m.strokes), info);
@@ -82,8 +71,6 @@ function describeWithWorld(space: InkSpace, marks: InkMark[], info: Parameters<t
 export function kbInkStore(call: KbCall, events?: KbInkEvents, keep?: InkKeep, me?: string): NiulangInkStore {
   /** The 3D windows' readers, by window id. */
   const embeds = new Map<string, { cell: string; fn: InkEmbed; here?: (ink: NewInk) => boolean }>();
-  /** How they show marks now, by window id. */
-  const shows = new Map<string, { cell: string; fn: (mark: InkMark) => Stroke[]; here: (space: InkSpace) => boolean }>();
   /** Marks by space key. */
   const byKey = new Map<string, InkMark[]>();
   const local: InkMark[] = [];
@@ -142,17 +129,15 @@ export function kbInkStore(call: KbCall, events?: KbInkEvents, keep?: InkKeep, m
     if (e.space) void reread(e.space).then(changed, () => undefined);
   });
   /** The reading of new 3D view ink: never in the way of keeping it (a failed reading keeps it flat). */
-  const worldFor = (ink: NewInk): InkRead | undefined => {
+  const worldFor = (ink: NewInk): InkWorld[] | undefined => {
     if (ink.space.type !== "view") return undefined;
     const cell = (ink.space as { item?: string }).item;
     const all = [...embeds.values()].filter((e) => e.cell === cell);
-    const [drawnIn] = [...embeds].filter(([k]) => ink.from && ink.from === targetOf(k, cell)).map(([, e]) => e);
     const here = (e: (typeof all)[number]) => { try { return !!e.here?.(ink); } catch { return false; } };
-    for (const e of new Set([...(drawnIn ? [drawnIn] : []), ...all.filter(here), ...all.filter((e) => !here(e))])) {
+    for (const e of [...all.filter(here), ...all.filter((e) => !here(e))]) {
       try {
         const w = e.fn(ink);
-        const read = Array.isArray(w) ? { world: w, strokes: ink.strokes } : w;
-        if (read?.world.length) return read;
+        if (w?.length) return w;
       } catch {
         // a failing reader keeps it flat (or the next window reads it)
       }
@@ -163,19 +148,9 @@ export function kbInkStore(call: KbCall, events?: KbInkEvents, keep?: InkKeep, m
   const flatWorld = (strokes: Stroke[]): InkWorld[] | undefined => (strokes.length ? strokes.map((st) => ({ stroke: st.id, kind: "flat" as const, points: [], words: "" })) : undefined);
   /** Show new ink and say how to save it. */
   const begin = (ink: NewInk) => {
-    // There before, and only put back or given another look: as it was kept, never read again (Niulang 0269).
-    if (ink.kept && !ink.dragged) {
-      const id = ink.strokes[0]!.id, was = ink.kept.reading as InkWorld | undefined, stroke = { ...ink.kept.stroke, id };
-      const words = was?.words.replace(/^text "[\s\S]*" lying/, () => `text "${stroke.text ?? ""}" lying`);
-      return unsaved.add({ space: ink.kept.space as InkSpace, strokes: [stroke], ...(was ? { world: [{ ...was, stroke: id, words: words! }] } : ink.kept.flat ? { world: flatWorld([stroke])! } : {}), ...(was?.through ? { through: [[id, true]] } : {}) });
-    }
     // Started on the 3D view, it is read into the model; asked flat, or started in another window, it is pinned to its camera (Qixi Q0088).
-    const read = ink.flat ? undefined : worldFor(ink);
-    const world = ink.flat ? flatWorld(ink.strokes) : read?.world;
-    // Dragged: still shown through the part, if it was.
-    const through = ink.dragged ? (ink.kept?.reading as InkWorld | undefined)?.through : undefined;
-    const seen = through ? world?.map((w) => (w.kind === "flat" ? w : { ...w, through })) : world;
-    return unsaved.add({ space: ink.space as InkSpace, strokes: read?.strokes ?? ink.strokes, ...(seen ? { world: seen } : {}), ...(seen?.some((w) => w.through) ? { through: ink.strokes.map((x) => [x.id, true]) } : {}) });
+    const world = ink.flat ? flatWorld(ink.strokes) : worldFor(ink);
+    return unsaved.add({ space: ink.space as InkSpace, strokes: ink.strokes, ...(world ? { world } : {}) });
   };
   const addLocal = (ink: NewInk) => {
     const id = `local-${++n}`;
@@ -200,55 +175,28 @@ export function kbInkStore(call: KbCall, events?: KbInkEvents, keep?: InkKeep, m
         for (const f of fns) f();
       };
     },
-    showAs(window, cell, fn, here) {
-      const e = { cell, fn, here };
-      shows.set(window, e);
-      changed();
-      return () => {
-        if (shows.get(window) !== e) return;
-        shows.delete(window);
-        changed();
-      };
-    },
-    moved: () => changed(),
-    shown(mark, target) {
-      if (mark.space.type !== "view") return mark.strokes;
-      const cell = (mark.space as { item?: string }).item;
-      const all = [...shows].filter(([, e]) => e.cell === cell);
-      const w = all.find(([k]) => target === targetOf(k, cell)) ?? all.find(([, e]) => e.here(mark.space as InkSpace));
-      return w?.[1].fn(mark) ?? mark.strokes;
-    },
-    asKept(mark, id) {
-      const stroke = mark.strokes.find((x) => x.id === id);
-      const flat = flatStroke(mark, id);
-      // On its way to flat, or into 3D: neither is kept yet.
-      if (!stroke || !isView(mark.space as InkSpace) || (onItsWay.has(id) && onItsWay.get(id) !== flat)) return undefined;
-      const reading = (mark as ViewInkMark).world?.find((w) => w.stroke === id);
-      return { space: mark.space, stroke, ...(flat ? { flat } : {}), ...(reading ? { reading } : {}) };
-    },
     follows(window, cell) {
       const first = [...embeds].find(([, e]) => e.cell === cell)?.[0];
       return first === undefined || first === window;
     },
     async flatten(id) {
       const mine = unsaved.mark(id);
-      // Flat where it is on screen now, also on a part moved for show.
-      if (mine) return unsaved.change(id, { world: flatWorld(mine.strokes)!, strokes: store.shown!(mine) });
+      if (mine) return unsaved.change(id, { world: flatWorld(mine.strokes)! });
       id = unsaved.now(id);
       const key = keyOf(id);
       const m = key ? byKey.get(key)?.find((x) => x.id === id) : undefined;
       if (!key || !m) return;
-      const world = flatWorld(m.strokes)!, strokes = store.shown!(m);
+      const world = m.strokes.map((st) => ({ stroke: st.id, kind: "flat" as const, points: [], words: "" }));
       // Rewritten in place: still Ben's, drawn when it was (not restamped by whoever pressed the chip).
       await settling(m.strokes.map((st) => st.id), true, async () => {
-        await call("kb.ink.put", { space: key, ink: { space: m.space as unknown as Record<string, unknown>, strokes, world }, replaces: id });
+        await call("kb.ink.put", { space: key, ink: { space: m.space as unknown as Record<string, unknown>, strokes: m.strokes, world }, replaces: id });
         await reread(key);
         changed();
       });
     },
     async putIn3d(ids) {
       let unread = 0;
-      const puts: { key: string; id: string; m: ViewInkMark; world: InkWorld[]; strokes: Stroke[]; read: string[] }[] = [];
+      const puts: { key: string; id: string; m: ViewInkMark; world: InkWorld[]; read: string[] }[] = [];
       const mine: Promise<void>[] = [];
       for (const id of ids.map(unsaved.now)) {
         const key = keyOf(id);
@@ -260,17 +208,16 @@ export function kbInkStore(call: KbCall, events?: KbInkEvents, keep?: InkKeep, m
           unread += flat.length;
           continue;
         }
-        const world = m.strokes.flatMap((st) => read.world.find((w) => w.stroke === st.id) ?? m.world?.find((w) => w.stroke === st.id) ?? []);
-        const strokes = m.strokes.map((st) => read.strokes.find((x) => x.id === st.id) ?? st);
-        if (unsaved.has(id)) mine.push(unsaved.change(id, { world, strokes }));
-        else puts.push({ key: key!, id, m, world, strokes, read: read.world.filter((w) => w.kind !== "flat").map((w) => w.stroke) });
+        const world = m.strokes.flatMap((st) => read.find((w) => w.stroke === st.id) ?? m.world?.find((w) => w.stroke === st.id) ?? []);
+        if (unsaved.has(id)) mine.push(unsaved.change(id, { world }));
+        else puts.push({ key: key!, id, m, world, read: read.filter((w) => w.kind !== "flat").map((w) => w.stroke) });
       }
       await settling(puts.flatMap((x) => x.read), false, async () => {
         const keys = new Set<string>();
         try {
-          for (const { key, id, m, world, strokes } of puts) {
+          for (const { key, id, m, world } of puts) {
             // Rewritten in place, as Keep it flat: still who drew it, when.
-            await call("kb.ink.put", { space: key, ink: { space: m.space as unknown as Record<string, unknown>, strokes, world }, replaces: id });
+            await call("kb.ink.put", { space: key, ink: { space: m.space as unknown as Record<string, unknown>, strokes: m.strokes, world }, replaces: id });
             keys.add(key);
           }
         } finally {
@@ -328,9 +275,7 @@ export function kbInkStore(call: KbCall, events?: KbInkEvents, keep?: InkKeep, m
     flat: (m, stroke) => isView(m.space as InkSpace) && (onItsWay.get(stroke) ?? flatStroke(m, stroke)),
     describe(space, marks, target) {
       const s = space as InkSpace;
-      const info = target?.info?.(s) ?? { name: target?.name(s) ?? placeName(s) };
-      // Where in the view: by the size it was drawn at.
-      return isView(s) ? describeWithWorld(s, marks.map((m) => ({ ...m, strokes: fitStrokes(m.strokes, m.space, s) })), { ...info, size: { w: s.size[0], h: s.size[1] } }) : describeWithWorld(s, marks, info);
+      return describeWithWorld(s, marks, target?.info?.(s) ?? { name: target?.name(s) ?? placeName(s) });
     },
     async load() {
       unsaved.bringBack();

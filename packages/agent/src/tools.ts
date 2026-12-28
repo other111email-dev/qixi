@@ -693,7 +693,7 @@ export const TOOLS: ToolDef[] = [
     async ({ flatten, row }, ctx) => {
       await design(ctx);
       const r = await ctx.call("cell.export", { ...(flatten ? { symbolViews: "flatten" as const } : {}), ...(row ? { row } : {}) });
-      return [`Exported to ${r.dir}: ${r.files.join(", ")}.`, ...(r.notes ? [`Notes on the sheet (Q0026, picked with notes_for_export): ${r.notes}.`] : []), r.check ? `${r.check.ok ? "✓" : "✗"} ${r.check.message}.` : "(kicad-cli isn't installed here, so the export wasn't checked.)", ...(r.pages ?? []).map((m) => `Changed for KiCad: ${m}`), ...(r.changed ?? []).map((c) => `Changed for KiCad: ${c.message}`), `Open ${r.files[0]} in KiCad to lay out the PCB.`].join("\n");
+      return [`Exported to ${r.dir}: ${r.files.join(", ")}.`, ...(r.checks ? [`Check before ordering config ${row} (tell the person): ${r.checks.join("; ")}.`] : []), ...(r.notes ? [`Notes on the sheet (Q0026, picked with notes_for_export): ${r.notes}.`] : []), r.check ? `${r.check.ok ? "✓" : "✗"} ${r.check.message}.` : "(kicad-cli isn't installed here, so the export wasn't checked.)", ...(r.pages ?? []).map((m) => `Changed for KiCad: ${m}`), ...(r.changed ?? []).map((c) => `Changed for KiCad: ${c.message}`), `Open ${r.files[0]} in KiCad to lay out the PCB.`].join("\n");
     },
   ),
 
@@ -987,9 +987,9 @@ export const TOOLS: ToolDef[] = [
     const t = row ? (await ctx.call("cell.table", {})).table : null;
     const applied = row ? applyRow(p, t ?? undefined, row) : undefined;
     if (applied?.row?.kind === "simulation") return `${row} is Simulation only: it has no BOM (Export BOM… and the release check refuse it).`;
-    const rows = bomRows(applied?.project ?? p, row ? { excludeDnp: true } : {});
+    const rows = bomRows(applied?.project ?? p, applied?.row ? { excludeDnp: true, configs: applied.partConfigs } : {});
     if (!rows.length) return "No parts yet.";
-    return [...(applied?.row ? [`Config ${applied.row.row}${applied.row.partNumber ? ` (${applied.row.partNumber})` : ""}${applied.applied.length ? `: ${applied.applied.join(", ")}` : ""}`] : []), "Refs | Value | Footprint | Qty", ...rows.map((r) => `${refRanges(r.refs)} | ${r.value} | ${r.footprint || "(none)"} | ${r.qty}${r.dnp ? " | DNP" : ""}${r.offBoard ? " | off-board" : ""}`)].join("\n");
+    return [...(applied?.row ? [`Config ${applied.row.row}${applied.row.partNumber ? ` (${applied.row.partNumber})` : ""}${applied.applied.length ? `: ${applied.applied.join(", ")}` : ""}`] : []), "Refs | Value | Footprint | Qty", ...rows.map((r) => `${refRanges(r.refs)} | ${r.value} | ${r.footprint || "(none)"} | ${r.qty}${r.dnp ? " | DNP" : ""}${r.offBoard ? " | off-board" : ""}`), ...(applied?.checks.length ? ["Check before ordering (tell the person):", ...applied.checks.map((w) => `- ${w}`)] : [])].join("\n");
   }),
 
   tool(

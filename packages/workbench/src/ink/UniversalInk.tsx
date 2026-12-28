@@ -26,16 +26,16 @@
  * the app's `ChatHost.attachInk`. What only one app has (agent-ink toggles, whiteboards, talking while
  * drawing) comes in through props.
  */
-import { fitStrokes, acrossIsWhole, acrossWords, type InkAcross, type InkAcrossAnchor, actionIn, comboOf, DRAW_ACTIONS, type DrawAction, inkCrossings, keymapOf, type InkDescription, type InkPlaces, inkSpaceKey, type InkSpace, isDesignSpace, placeName, showCombo, splitStroke, type Stroke, strokeOutline, type ChatAttachment, wholeStroke } from "@zhinu/core";
+import { acrossIsWhole, acrossWords, type InkAcross, type InkAcrossAnchor, actionIn, comboOf, DRAW_ACTIONS, type DrawAction, inkCrossings, keymapOf, type InkDescription, type InkPlaces, inkSpaceKey, type InkSpace, isDesignSpace, placeName, showCombo, splitStroke, type Stroke, strokeOutline, type ChatAttachment, wholeStroke } from "@zhinu/core";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { Refused } from "../keep-typed.tsx";
 import { plainError } from "../plain-error.ts";
 import { lostWords } from "../settings/not-saved.ts";
 import { usePopoutWindows } from "../shell/popout-windows.ts";
-import type { AcrossStore, ChatHost, InkAsKept, InkMark, InkStore, NewInk } from "../adapters.ts";
+import type { AcrossStore, ChatHost, InkMark, InkStore, NewInk } from "../adapters.ts";
 import { distanceToStroke, drawStroke, inkColor } from "./draw.ts";
-import { applyInkChange, describeMarks, inkRemoval, putBack, newInk, sameFlat, sameKept, strokeKey, withLook } from "./ink-ops.ts";
+import { applyInkChange, describeMarks, inkRemoval, putBack, newInk, sameFlat, strokeKey } from "./ink-ops.ts";
 import { inkPlayback, usePlaybackFrame, usePlaying } from "./playback.ts";
 import { registerCommands } from "../commands/registry.ts";
 import { type DrawScope, type DrawTarget, drawMode, drawTargets, useDrawFirst, useDrawing, useDrawScope, useTargetsVersion, wordsUnder } from "./draw-mode.ts";
@@ -51,14 +51,12 @@ type Pt = { x: number; y: number };
 type Rect = { left: number; top: number; right: number; bottom: number };
 /** A stroke in its place. */
 /** `flat`: on a 3D view, kept flat at its camera (Qixi Q0088). */
-/** `kept`, `dragged`, `from`: as `NewInk` has them (Niulang 0269). */
-type Item = { space: InkSpace; stroke: Stroke; flat?: boolean; kept?: InkAsKept; dragged?: boolean; from?: string };
+type Item = { space: InkSpace; stroke: Stroke; flat?: boolean };
 /** A stroke across places as this page keeps it (Qixi Q0030): who and when are the session's. */
 type Across = Omit<InkAcross, "by" | "at" | "origin">;
 type Step =
   | { kind: "add" | "erase"; items: Item[] }
-  /** `look`: another colour or other words, at the same place. */
-  | { kind: "replace"; before: Item[]; after: Item[]; look?: boolean }
+  | { kind: "replace"; before: Item[]; after: Item[] }
   | { kind: "design" }
   | { kind: "multi"; steps: Step[] }
   | { kind: "acrossAdd" | "acrossErase"; list: Across[] }
@@ -367,7 +365,7 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
 
   // Saved ink, by place.
   const ink = useSyncExternalStore(store?.subscribe ?? noSubscribe, store ? () => store.marks() : () => noMarks, () => noMarks);
-  const shownOf = (m: InkMark, target?: string) => store?.shown?.(m, target) ?? m.strokes;
+  const shownOf = (m: InkMark) => store?.shown?.(m) ?? m.strokes;
   const byPlace = useMemo(() => {
     const m = new Map<string, { space: InkSpace; marks: InkMark[]; strokes: Stroke[] }>();
     for (const o of ink) {
@@ -375,8 +373,7 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
       const g = m.get(k) ?? { space: o.space, marks: [], strokes: [] };
       g.marks.push(o);
       // Zhinü: sheet ink anchored to a part is drawn where the part is now (D0128).
-      // Over a 3D view: in px of the place's size (its marks may be drawn at several).
-      g.strokes.push(...fitStrokes(shownOf(o), o.space, g.space));
+      g.strokes.push(...shownOf(o));
       m.set(k, g);
     }
     return m;
@@ -454,16 +451,13 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
         const c = t.clip?.(space);
         const clip = cut(r, c ?? r);
         if (!clip) continue;
-        const add = (s: Stroke, sketch: boolean, at: InkSpace = space) => {
+        const add = (s: Stroke, sketch: boolean) => {
           const did = `${t.id}\u0001${k}\u0001${sketch ? "sketch:" : ""}${s.id}`;
-          const shown = toClientStroke(t, at, s, did);
-          if (shown) out.push({ did, t, space: at, src: s, shown, clip, sketch });
+          const shown = toClientStroke(t, space, s, did);
+          if (shown) out.push({ did, t, space, src: s, shown, clip, sketch });
         };
-        const g = byPlace.get(k);
-        // Over a 3D view each mark as this window has its part, in px of the view as it was drawn.
-        const kept: [Stroke, InkSpace][] = !g ? [] : space.type === "view" ? g.marks.flatMap((o) => shownOf(o, t.id).map((s): [Stroke, InkSpace] => [s, o.space])) : g.strokes.map((s) => [s, space]);
-        for (const [s, at] of kept) if (!hidden.has(itemKey(space, s.id))) add(s, false, at);
-        for (const i of pending) if (inkSpaceKey(i.space) === k && !savedKeys.has(itemKey(space, i.stroke.id))) add(i.stroke, false, i.space);
+        for (const s of byPlace.get(k)?.strokes ?? []) if (!hidden.has(itemKey(space, s.id))) add(s, false);
+        for (const i of pending) if (inkSpaceKey(i.space) === k && !savedKeys.has(itemKey(space, i.stroke.id))) add(i.stroke, false);
         if (drawing && t.shapes?.on && t.spaces()[0] === space) for (const s of t.shapes.strokes) add(s, true);
       }
     }
@@ -519,7 +513,7 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
 
   const fail = (e: Error) => toast(e.message);
   const change = (c: { erase: string[]; add: NewInk[] }) => (store ? applyInkChange(store, c) : undefined);
-  const removal = (keys: Set<string>) => inkRemoval(ink, keys, store?.flat?.bind(store), store?.asKept?.bind(store));
+  const removal = (keys: Set<string>) => inkRemoval(ink, keys, store?.flat?.bind(store));
   /** Is a stroke flat on its 3D view now (kept so, or on its way)? Undefined: this page doesn't have it. */
   const isFlat = (space: InkSpace, id: string): boolean | undefined => {
     if (space.type !== "view") return false;
@@ -529,21 +523,12 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
     const sent = pending.find((i) => itemKey(i.space, i.stroke.id) === k);
     return sent && !!sent.flat;
   };
-  /** A stroke on a 3D view as it is kept now, also one still on its way (the store has it at once). */
-  const keptNow = (space: InkSpace, id: string): InkAsKept | undefined => {
-    if (space.type !== "view" || !store?.asKept) return undefined;
-    const k = inkSpaceKey(space), o = store.marks().find((m) => m.strokes.some((s) => s.id === id) && inkSpaceKey(m.space) === k);
-    return o && store.asKept(o, id);
-  };
-  /** Before strokes go: the undo step remembers which were flat then ("Keep it flat" and "Put it in 3D" change it), and how they are kept: put back, they are not read again. */
+  /** Before strokes go: the undo step remembers which were flat then ("Keep it flat" and "Put it in 3D" change it). */
   const noteFlat = (items: Item[]) => {
     for (const i of items) {
       const flat = isFlat(i.space, i.stroke.id);
       if (flat) i.flat = true;
       else if (flat === false) delete i.flat;
-      const kept = keptNow(i.space, i.stroke.id);
-      if (kept) i.kept = kept;
-      else sameKept(i, flat, kept);
     }
   };
   /** Ink that wasn't saved is still shown by a store that tries again; words that go back into their box aren't also left there. */
@@ -641,12 +626,7 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
     const again = (items: Item[]) => putBack(items, [...history.undo, ...history.redo], newId);
     if (s.kind === "replace") {
       // "Put it in 3D" or "Keep it flat" since: this step changed only the look or the place, so that stays (Q0088).
-      const from = back ? s.after : s.before, to = back ? s.before : s.after;
-      sameFlat(from, to, (i) => isFlat(i.space, i.stroke.id));
-      to.forEach((i, n) => {
-        const f = from[n];
-        if (f) sameKept(i, isFlat(f.space, f.stroke.id), keptNow(f.space, f.stroke.id), s.look ? i.stroke : undefined);
-      });
+      sameFlat(back ? s.after : s.before, back ? s.before : s.after, (i) => isFlat(i.space, i.stroke.id));
       return back ? swap(s.after, again(s.before)) : swap(s.before, again(s.after));
     }
     if (s.kind === "acrossAdd" || s.kind === "acrossErase") return (s.kind === "acrossAdd") === back ? acrossRemove(s.list) : acrossPut(s.list);
@@ -770,7 +750,7 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
       if (t.shapes?.on && t.spaces()[0] && inkSpaceKey(t.spaces()[0]!) === inkSpaceKey(p.space)) {
         t.shapes.onStroke(p.stroke);
         sketched = true;
-      } else inkItems.push({ space: p.space, stroke: p.stroke, ...(p.space.type === "view" ? { from: t.id, ...(on3d ? {} : { flat: true }) } : {}) });
+      } else inkItems.push({ space: p.space, stroke: p.stroke, ...(p.space.type === "view" && !on3d ? { flat: true } : {}) });
     }
     let step: Step | undefined;
     add(inkItems, no && ((e) => (unrecord(step), no(e))));
@@ -806,8 +786,7 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
     if (steps.length) record(steps.length === 1 ? steps[0]! : { kind: "multi", steps });
     if (picked.current && dids.includes(picked.current)) setSelected(undefined);
   };
-  /** `look`: another colour or other words; else it is dragged. */
-  const replaceShown = (d: Shown, change: (s: Stroke) => Stroke, look: boolean, no?: (e: Error) => void) => {
+  const replaceShown = (d: Shown, change: (s: Stroke) => Stroke, no?: (e: Error) => void) => {
     if (d.sketch) return;
     // A stroke across places: the same change to the whole stroke and every piece (a new colour), kept under its id.
     if (d.across) {
@@ -817,16 +796,10 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
       acrossPut([after]);
       return;
     }
-    const before: Item = { space: d.space, stroke: d.src }, after: Item = { space: d.space, stroke: { ...change(d.src), id: newId() }, ...(isFlat(d.space, d.src.id) ? { flat: true } : {}), from: d.t.id };
-    // Not read into the model again: another look keeps its place there, a drag keeps it on its part (Niulang 0269).
-    const kept = keptNow(d.space, d.src.id);
-    if (kept && look) after.kept = withLook(kept, after.stroke);
-    else if (kept && !kept.flat) (after.kept = kept, after.dragged = true);
-    const step: Step = { kind: "replace", before: [before], after: [after], ...(look ? { look } : {}) };
+    const before: Item = { space: d.space, stroke: d.src }, after: Item = { space: d.space, stroke: { ...change(d.src), id: newId() }, ...(isFlat(d.space, d.src.id) ? { flat: true } : {}) };
+    const step: Step = { kind: "replace", before: [before], after: [after] };
     record(step);
     swap([before], [after], no && ((e) => (unrecord(step), no(e))));
-    // Where the drag put it is the store's to say (an undo asks it): a redo doesn't drag again.
-    if (after.dragged) (delete after.dragged, delete after.kept);
     const k = d.did.split("\u0001");
     setSelected(`${k[0]}\u0001${k[1]}\u0001${after.stroke.id}`);
   };
@@ -877,13 +850,13 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
         const q = d.t.toSpace(d.space, c.x + dx, c.y + dy);
         return p.p !== undefined ? { ...q, p: p.p } : q;
       }),
-    }), false);
+    }));
   };
   const setTool = (tool: InkTool) => (setPrefs((p) => ({ ...p, tool, ...(SHAPES.some((x) => x.tool === tool) ? { shape: tool as ShapeTool } : {}) })), setMenu(false), tool !== "select" && setSelected(undefined));
   const setColor = (color: string) => {
     setPrefs((p) => ({ ...p, color, tool: p.tool === "eraser" ? "pen" : p.tool }));
     const d = picked.current ? byDid.get(picked.current) : undefined;
-    if (d && d.src.color !== color) replaceShown(d, (s) => ({ ...s, color }), true);
+    if (d && d.src.color !== color) replaceShown(d, (s) => ({ ...s, color }));
   };
   const deleteSelected = () => {
     const did = picked.current;
@@ -928,7 +901,7 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
       if (!d) return toast(`Not saved: “${text}”. The drawing it was in isn't there any more.`);
       if (text === (d.src.text ?? "")) return;
       const o = markOf(d);
-      if (!o || !store?.editText || store.editsText?.(o) === false) return text ? replaceShown(d, (s) => ({ ...s, text }), true, no) : onErase([d.did]);
+      if (!o || !store?.editText || store.editsText?.(o) === false) return text ? replaceShown(d, (s) => ({ ...s, text }), no) : onErase([d.did]);
       // The undo step is recorded now, not when the reply comes, so an Undo pressed right away takes this edit back.
       const step: Step = { kind: "design" };
       record(step);
@@ -1061,8 +1034,7 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
       if (!g) return [];
       const t = targetFor(g.space);
       const d = describePlaceInk(g.space, g.marks, t);
-      const as = g.space.type === "view" && t ? g.marks.flatMap((o) => fitStrokes(shownOf(o, t.id), o.space, g.space)) : g.strokes;
-      const image = t ? picture(t, g.space, as, snaps.get(t)) : undefined;
+      const image = t ? picture(t, g.space, g.strokes, snaps.get(t)) : undefined;
       const name = d.where.replace(/^on /, "") || (t?.name(g.space) ?? placeName(g.space));
       return [{ g, d, image, name, t }];
     });
@@ -1081,9 +1053,7 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
       return {
         title: `Ink ${p.d.where || `on ${p.name}`}`,
         ...(p.image ? { image: { mediaType: "image/png" as const, data: p.image } } : {}),
-        text: [p.d.text || `Ink on ${p.name} (nothing recognisable under it).`, w?.together, w?.crossing, 
-          // As kept, not as shown: the agent reads them on the parts where the assembly has them.
-          viewStrokesText(p.g.space, p.g.marks.flatMap((o) => fitStrokes(o.strokes, o.space, p.g.space)))].filter(Boolean).join(" "),
+        text: [p.d.text || `Ink on ${p.name} (nothing recognisable under it).`, w?.together, w?.crossing, viewStrokesText(p.g.space, p.g.strokes)].filter(Boolean).join(" "),
         anchors: p.d.anchors,
         overlays: p.g.marks.map((o) => o.id),
       };

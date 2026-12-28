@@ -45,9 +45,7 @@ export function withViewInk(zhinu: InkStore, view: InkStore | undefined): InkSto
       }
       return c.add.map((i) => (is3d(i.space) ? made : ids).shift()!);
     },
-    // Over the 3D: with the part where the 3D window has it, and changed without being read again (Niulang 0269).
-    shown: (m, target) => (is3d(m.space) ? view.shown?.(m, target) : zhinu.shown?.(m, target)) ?? m.strokes,
-    asKept: (m, stroke) => (is3d(m.space) ? view.asKept?.(m, stroke) : undefined),
+    shown: (m) => (is3d(m.space) ? m.strokes : zhinu.shown ? zhinu.shown(m) : m.strokes),
     // Kept flat or in the model (Qixi Q0088): only ink over the 3D can be either, so an undo puts it back as it was.
     flat: (m, stroke) => is3d(m.space) && !!view.flat?.(m, stroke),
     // Words over the 3D are changed as in Niulang's page: the stroke is replaced, an ink step of its own.
