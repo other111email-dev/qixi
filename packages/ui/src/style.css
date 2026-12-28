@@ -1386,6 +1386,12 @@ body:has(> .popout-note) > .dv-popout-window { position: relative !important; fl
 .ink-tools.at-left { justify-content: flex-start; } /* a narrow phone: the tools start at the left (batch 50 item 14) */
 .ink-tools :is(.chip, .mini, button.primary) { min-height: 30px; padding: 3px 12px; font-size: 12px; white-space: nowrap; display: inline-flex; align-items: center; gap: 2px; }
 .ink-tools .mini:disabled, .ink-tools .chip:disabled { opacity: 0.5; cursor: default; }
+/* A finger has no keys: their letters go, so the buttons are narrower (Ben, 2026-12-28). */
+@media (pointer: coarse) { .ink-tools kbd, .key-strip-k kbd { display: none; } }
+.ink-tools.at-left { gap: 5px; padding: 6px 8px; border-radius: 18px; }
+.ink-tools.at-left .sep { display: none; }
+.ink-tools.at-left :is(.chip, .mini, button.primary) { min-height: 34px; padding: 3px 9px; }
+.ink-tools.at-left .chip.ink-swatch { min-width: 34px; padding: 3px; }
 .ink-tools kbd { font-size: 10.5px; padding: 0 4px; color: var(--muted); }
 .ink-tools .sep { width: 1px; align-self: stretch; background: var(--border); margin: 2px 2px; }
 /* Colour swatches stay round; picked, the .chip.on ring in --accent. */

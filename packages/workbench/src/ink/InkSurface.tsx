@@ -188,11 +188,38 @@ export function InkSurface(props: InkSurfaceProps) {
       e.preventDefault();
       e.stopPropagation();
     };
+    /** Where a press began that is a click for what is under the surface, if it stays there. */
+    let tap: { x: number; y: number } | undefined;
     const handOver = (e: PointerEvent) => {
       forwarded.current.add(e.pointerId);
+      // One finger, or the main button: a made-up press and release make no click by themselves (see `click`).
+      tap = e.button === 0 && touches.current.size <= 1 ? { x: e.clientX, y: e.clientY } : undefined;
       forward(e);
     };
+    /**
+     * The browser's own click after a press that was given to the view underneath: it lands on this surface, so it is
+     * passed on too, or no button works while drawing (Ben, 2026-12-28: "Select mode in draw mode should still be able
+     * click other buttons").
+     */
+    const click = (e: MouseEvent) => {
+      const from = tap;
+      tap = undefined;
+      if (!from || Math.hypot(e.clientX - from.x, e.clientY - from.y) > 8) return;
+      const t = below(e.clientX, e.clientY);
+      if (!t || t === el) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const box = t.closest<HTMLElement>("input, textarea, select, [contenteditable]");
+      box?.focus();
+      t.dispatchEvent(new win.MouseEvent("click", e));
+      if (box?.tagName === "SELECT") {
+        try {
+          (box as HTMLSelectElement).showPicker();
+        } catch { /* a browser without it: the keys still work */ }
+      }
+    };
     const down = (e: PointerEvent) => {
+      tap = undefined;
       if (e.pointerType === "touch") {
         touches.current.set(e.pointerId, e);
         // A second finger, or a pen in use: the fingers pan/zoom the view instead.
@@ -208,6 +235,9 @@ export function InkSurface(props: InkSurfaceProps) {
         }
       } else if (e.pointerType === "mouse" && e.button !== 0) return handOver(e);
       if (e.pointerType === "pen") penSeen.current = true;
+      // The button that ends drawing works with every tool; a stroke never starts on it.
+      const under = below(e.clientX, e.clientY);
+      if (under?.closest("[data-ink-through]")) return handOver(e);
       const p = now(), tool = p.tool;
       // The pen's eraser end (button 5) erases whatever tool is chosen.
       const erasing = tool === "eraser" || (e.pointerType === "pen" && (e.button === 5 || (e.buttons & 32) !== 0));
@@ -229,6 +259,8 @@ export function InkSurface(props: InkSurfaceProps) {
         const hit = extra(false) ?? top.find((s) => distanceToStroke(at, s) <= reach + s.width / 2) ?? top.find(inside) ?? extra(true);
         p.onSelect?.(hit?.id);
         if (!hit) return handOver(e);
+        // Ink that lies on a button: a drag moves the ink, a tap presses the button as well.
+        if (under?.closest("button, a, input, textarea, select, summary, [role=button], [role=tab]")) tap = { x: e.clientX, y: e.clientY };
         e.preventDefault();
         e.stopPropagation();
         el.setPointerCapture(e.pointerId);
@@ -314,6 +346,7 @@ export function InkSurface(props: InkSurfaceProps) {
       e.stopPropagation();
       live.current.onDouble(live.current.toSpace(e.clientX, e.clientY));
     };
+    el.addEventListener("click", click);
     el.addEventListener("dblclick", dbl);
     el.addEventListener("pointerdown", down);
     el.addEventListener("pointermove", move);
@@ -328,6 +361,7 @@ export function InkSurface(props: InkSurfaceProps) {
     };
     el.addEventListener("wheel", wheel, { passive: false });
     return () => {
+      el.removeEventListener("click", click);
       el.removeEventListener("dblclick", dbl);
       el.removeEventListener("wheel", wheel);
       win.removeEventListener("pointerup", ended);

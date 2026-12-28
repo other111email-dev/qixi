@@ -97,7 +97,7 @@ function useScrollEdge() {
 
 export function ShellBar(p: ShellBarProps) {
   const edge = useScrollEdge(), drawFirst = useDrawFirst();
-  const draw = <button className={`icon draw-toggle${p.draw.on ? " on" : ""}`} onClick={p.draw.toggle} aria-pressed={p.draw.on} title={p.draw.title}>Draw</button>;
+  const draw = <button data-ink-through className={`icon draw-toggle${p.draw.on ? " on" : ""}`} onClick={p.draw.toggle} aria-pressed={p.draw.on} title={p.draw.title}>Draw</button>;
   // One pill for the connection and what leaves this computer (batch 26 d5a; Ben, 2026-12-04: "combine "Live Ben" and
   // "Something leaves this computer" into one pill, and that brings you to session map"; words, not emoji: ""local" /
   // "online" i think that's way more clear").

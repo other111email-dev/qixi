@@ -1,0 +1,60 @@
+/**
+ * Draw on a phone (Ben, 2026-12-28: "Bug where I can't get out of draw mode"): its button ends it with every tool, and with
+ * Select the other buttons work, also where ink lies on them. By touch and by mouse.
+ * Run: cd tests/e2e && QIXI_E2E_PORT=5420 npx playwright test -c qixi/playwright.config.ts --workers=1 b57-leave-draw
+ */
+import { expect, type Page, test } from "@playwright/test";
+
+const draw = (p: Page) => p.locator("button.draw-toggle");
+const on = (p: Page, v: boolean) => expect(draw(p)).toHaveAttribute("aria-pressed", String(v));
+const middle = async (p: Page, l: ReturnType<Page["locator"]>) => {
+  const b = (await l.boundingBox())!;
+  return [b.x + b.width / 2, b.y + b.height / 2] as const;
+};
+
+for (const touch of [true, false]) {
+  test(`Draw is left with its button, and Select presses buttons (${touch ? "finger" : "mouse"})`, async ({ browser }) => {
+    test.setTimeout(120_000);
+    const c = await browser.newContext({ viewport: touch ? { width: 390, height: 800 } : { width: 1280, height: 800 }, hasTouch: touch, isMobile: touch });
+    const p = await c.newPage();
+    // Where the button is, not what Playwright finds clickable: the drawing surface is over it, as for a person.
+    const press = async (l: ReturnType<Page["locator"]>) => {
+      const [x, y] = await middle(p, l);
+      await (touch ? p.touchscreen.tap(x, y) : p.mouse.click(x, y));
+    };
+    await p.goto("/");
+    await expect(p.locator(".conn-live")).toBeVisible({ timeout: 60_000 });
+    const tools = p.getByRole("toolbar", { name: "Ink", exact: true });
+    for (const tool of ["Pen", "Eraser", "Select"]) {
+      await press(draw(p));
+      await on(p, true);
+      await tools.getByRole("button", { name: tool, exact: true }).click();
+      await press(draw(p));
+      await on(p, false);
+      // The browser's own late click must not turn it on again.
+      await p.waitForTimeout(400);
+      await on(p, false);
+    }
+    await press(draw(p));
+    if (process.env.ZHINU_SHOTS) await p.screenshot({ path: `${process.env.ZHINU_SHOTS}/draw-${touch ? "finger" : "mouse"}.png` });
+    // On a phone one colour is shown, and it opens the others; no key letters.
+    const swatch = tools.locator(".ink-swatch:not(.agent)");
+    await expect(swatch).toHaveCount(touch ? 1 : 4);
+    await expect(tools.locator("kbd").first()).toBeVisible({ visible: !touch });
+    if (touch) {
+      expect((await tools.boundingBox())!.height).toBeLessThan(100);
+      await swatch.click();
+      await tools.getByRole("button", { name: "Colour blue" }).click();
+      await expect(swatch).toHaveCount(1);
+      await expect(swatch).toHaveAttribute("aria-label", "Colour blue");
+    }
+    await tools.getByRole("button", { name: "Select", exact: true }).click();
+    const chat = p.locator(".bar").getByRole("button", { name: "Chat", exact: true }), was = await chat.getAttribute("class");
+    await press(chat);
+    await expect(chat).not.toHaveAttribute("class", was!);
+    await on(p, true);
+    await press(draw(p));
+    await on(p, false);
+    await c.close();
+  });
+}

@@ -343,6 +343,8 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
   }, [cell]);
   /** Bumps when a target moves, pans, zooms or scrolls. */
   const [frame, setFrame] = useState(0);
+  /** On a narrow phone only the colour in use is shown; a tap on it shows the others. */
+  const [colours, setColours] = useState(false);
   /** Bumps while an agent's sketch plays (D0128). */
   const playFrame = usePlaybackFrame();
   const playing = usePlaying();
@@ -1357,8 +1359,12 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
               keyHint={(t) => kb(({ select: "drawSelect", pen: "drawPen", eraser: "drawEraser", shapes: "drawShapes", text: "drawText" } as const)[t])}
             />
             <span className="sep" />
-            {INK_COLORS.map((c, i) => (
-              <button key={c} className={`chip ink-swatch${prefs.color === c && prefs.tool !== "eraser" ? " on" : ""}`} aria-pressed={prefs.color === c} aria-label={`Colour ${c === "ink" ? "black" : c}`} title={`${c === "ink" ? "black" : c}${dk[`drawColor${i + 1}` as DrawAction]?.[0] ? ` (${showCombo(dk[`drawColor${i + 1}` as DrawAction][0]!)})` : ""}`} onClick={() => setColor(c)}>
+            {INK_COLORS.map((c, i) => (!drawFirst || colours || prefs.color === c) && (
+              <button key={c} className={`chip ink-swatch${prefs.color === c && prefs.tool !== "eraser" ? " on" : ""}`} aria-pressed={prefs.color === c} aria-label={`Colour ${c === "ink" ? "black" : c}`} title={`${c === "ink" ? "black" : c}${dk[`drawColor${i + 1}` as DrawAction]?.[0] ? ` (${showCombo(dk[`drawColor${i + 1}` as DrawAction][0]!)})` : ""}`} aria-expanded={drawFirst && prefs.color === c ? colours : undefined} onClick={() => {
+                // The one in use only opens the row (or closes it), unless the eraser is in hand: then it is the pen's colour again.
+                setColours(!colours);
+                if (prefs.color !== c || prefs.tool === "eraser" || !drawFirst) setColor(c);
+              }}>
                 <span style={{ background: inkColor(c, dark) }} />
               </button>
             ))}
