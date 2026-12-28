@@ -62,6 +62,8 @@ import { HISTORY_TOOLS } from "./history-tools.ts";
 import { IMAGE_TOOLS } from "./image-tools.ts";
 import { PORTING_TOOLS } from "./porting-tools.ts";
 import { SCHEMATIC_DRAWING_GUIDE } from "./drawing-guide.ts";
+import { pointAt } from "./point-at.ts";
+import { qixiTour } from "./tour.ts";
 import { FilterArgs, filterOf, KNOWLEDGE_TOOLS, resolvedText } from "./knowledge-tools.ts";
 
 /** What a tool needs: the session's RPC and the open cell. */
@@ -823,6 +825,7 @@ export const TOOLS: ToolDef[] = [
     },
   ),
 
+  tool("qixi_tour", "How to show your person round Qixi, step by step (Qixi Q0127). Call it when they type \"Start the Qixi tour\", ask to be shown round, or have just connected you, and follow it.", {}, async (_a, ctx) => qixiTour((await ctx.call("access.me", {}).catch(() => undefined))?.level)),
   tool("schematic_drawing_guide", "How to draw a schematic people can read (D0512): page plan, generic parts, orientation, wires vs labels, supplies, the page. Read it before drawing more than a few parts; every agent follows it, in Zhinü's chat or through MCP.", {}, async () => SCHEMATIC_DRAWING_GUIDE),
 
   tool(
@@ -1068,9 +1071,11 @@ export const TOOLS: ToolDef[] = [
 
   tool(
     "highlight",
-    `Highlight parts, pins or nets for the user, optionally with a short note. ${REMOVING}`,
-    { targets: z.array(z.string()).min(1), text: z.string().optional(), color: Color, lifetime: Lifetime, group: z.string().optional().describe(`Default "note:<first target>"`), why: z.string().optional() },
-    async ({ targets, text: note, color, lifetime, group, why }, ctx) => {
+    `Highlight parts, pins or nets for the user, optionally with a short note. Or point at a control of Qixi itself, by its name: control "Files", with window "Simulation" when it is in one, rings that button, menu or field in the person's page, at any size and on a phone, and opens the menu or brings forward the window it is behind. It never presses it: ask the person to. Your text shows beside buttons of the bar only, so say in the chat what the others are for. It needs no open cell, goes when the person clicks it or after a minute, and the next one replaces it; clear_my_overlays takes it away. If nothing has that name you are told what is there. ${REMOVING}`,
+    { targets: z.array(z.string()).optional().describe("Parts, pins or nets"), control: z.string().max(100).optional().describe("Instead of targets: the name on a button, menu or field, as the person sees it"), window: z.string().max(100).optional().describe('With control: the title of the window it is in, or "bar"'), text: z.string().optional(), color: Color, lifetime: Lifetime, group: z.string().optional().describe(`Default "note:<first target>"`), why: z.string().optional() },
+    async ({ targets, control, window, text: note, color, lifetime, group, why }, ctx) => {
+      if (control) return pointAt(ctx, { control, ...(window ? { window } : {}), ...(note ? { text: note } : {}) });
+      if (!targets?.length) throw new Error("Say targets (parts, pins or nets), or control (a button's name)");
       await design(ctx);
       const g = group ?? `note:${targets[0]}`;
       const cmds: unknown[] = [];
@@ -2155,7 +2160,11 @@ export const TOOLS: ToolDef[] = [
     "Remove overlays you made. ids: just these (an overlay's id, or its first 8 characters, as the tool that made it said, or the id in a \"Reference ⟨agent note…⟩\" the person pointed at); the rest stay. kinds: \"marks\" (the default: highlights, arrows, steps, callouts, comments, regions, probes, values), \"drawings\" (your sketches drawn as part of a layout or explanation, also cleared by clear_sketch) or \"all\". group: one group only, such as 'trace:J1→U5' or 'note:RV1'. orphaned=true removes only the ones pointing at parts, pins, wires or labels that were deleted. Says what was cleared. " + REMOVING,
     { ids: z.array(z.string()).optional().describe("Remove exactly these overlays of yours"), kinds: z.enum(["marks", "drawings", "all"]).default("marks"), group: z.string().optional(), orphaned: z.boolean().default(false) },
     async ({ ids, kinds, group, orphaned }, ctx) => {
-      const before = await design(ctx);
+      const pointed = !ids?.length && !group && !orphaned && kinds !== "drawings" && (await ctx.call("view.point", { clear: true }).then((r) => r.pages.some((p) => p.cleared), () => false));
+      const before = pointed ? await ctx.project() : await design(ctx);
+      // Somebody who only looks has nothing else of an agent's to clear.
+      if (pointed && (!before || !Object.keys(before.overlays).length)) return "The ring round the button is gone.";
+      if (!before) throw new Error("No cell is open.");
       if (ids?.length) {
         const uuids: string[] = [];
         const problems: string[] = [];

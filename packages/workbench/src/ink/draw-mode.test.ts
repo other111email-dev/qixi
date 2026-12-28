@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { DRAW_ACTIONS, NIULANG_ACTIONS } from "@zhinu/core";
-import { drawFirst, drawMode, setDrawLooksOnly } from "./draw-mode.ts";
+import { drawMode } from "./draw-mode.ts";
+import { handRests } from "./InkSurface.tsx";
 
 // Qixi Q0088 (batch 50 item 6): a stroke started on the 3D window is in 3D whichever Draw is on; Shift+D while drawing
 // makes the next ones flat, and back (Q0035's key).
@@ -43,23 +44,16 @@ describe("in 3D or flat (Q0088)", () => {
   });
 });
 
-describe("Draw first on a narrow phone (batch 50 item 14)", () => {
-  it("only on a narrow window, and not for someone who may only look", () => {
-    const g = globalThis as { window?: unknown }, had = g.window;
-    let width = 360;
-    g.window = { matchMedia: (q: string) => ({ matches: width <= Number(/max-width: (\d+)px/.exec(q)![1]) }) };
-    try {
-      expect(drawFirst()).toBe(true);
-      setDrawLooksOnly(true);
-      expect(drawFirst()).toBe(false);
-      setDrawLooksOnly(false);
-      width = 700;
-      expect(drawFirst()).toBe(true);
-      width = 701;
-      expect(drawFirst()).toBe(false);
-    } finally {
-      setDrawLooksOnly(false);
-      g.window = had;
-    }
+// Qixi Q0126: a phone's chat line and cards lie over the drawing. While a pen draws, the hand that holds it presses nothing there.
+describe("the hand on a phone's chat line", () => {
+  const at = (...inside: string[]) => ({ closest: (s: string) => (inside.includes(s) ? {} : null) }) as unknown as Element;
+  it("a finger presses nothing there while a pen draws; the pen does, and Draw's own row takes both", () => {
+    expect(handRests("touch", at(".phone-foot"), true)).toBe(true);
+    expect(handRests("pen", at(".phone-foot"), true)).toBe(false);
+    expect(handRests("mouse", at(".phone-foot"), true)).toBe(false);
+    expect(handRests("touch", at(".phone-foot", ".phone-tools"), true)).toBe(false);
+    expect(handRests("touch", at(".phone-foot"), false)).toBe(false);
+    expect(handRests("touch", at(), true)).toBe(false);
+    expect(handRests("touch", null, true)).toBe(false);
   });
 });

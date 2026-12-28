@@ -4,6 +4,7 @@ import { type CSSProperties, type FormEvent, type ReactNode, useCallback, useEff
 import { plainError } from "../../plain-error.ts";
 import { when } from "../ChatChats.tsx";
 import { useMenu } from "../use-menu.ts";
+import { type For, taskPlace, useTaskPlace } from "./task-place.ts";
 import type { RoomsState } from "./use-rooms.ts";
 
 const TABS: Record<TaskState, string> = { open: "Open", work: "Being done", check: "To check", done: "Done" };
@@ -13,8 +14,6 @@ const DO: Partial<Record<TaskMay, string>> = {
 /** The first of these a person may do is the one that stands out. */
 const FIRST: readonly TaskMay[] = ["add", "take", "over", "finish", "accept"];
 type List = TasksMethods["tasks.list"]["result"];
-/** The kind a person says when adding: for whom, or what an agent does for it. */
-type For = TaskKind | "person" | undefined;
 
 const ago = (at: string) => { const w = when(at); return /^\d+ (min|h)$/.test(w) ? `${w} ago` : w; };
 const name = (w: TaskWho) => (w.you ? (w.agent ? "your agent" : "you") : `${w.name}${w.agent ? "'s agent" : ""}${w.left ? " (not here any more)" : ""}`);
@@ -34,10 +33,8 @@ function Who({ t }: { t: Task }) {
 
 export function TaskPane({ rooms, head, over }: { rooms: RoomsState; head?: ReactNode; over?: ReactNode }) {
   const host = rooms.host, call = host.call;
-  const [tab, setTab] = useState<TaskState>("open");
+  const { tab, open, adding } = useTaskPlace(), setOpen = (id: string | undefined) => taskPlace.set({ open: id });
   const [list, setList] = useState<List>();
-  const [open, setOpen] = useState<string>();
-  const [adding, setAdding] = useState(false);
   const [setting, setSetting] = useState(false);
   const [err, setErr] = useState<string>();
   const asked = useRef(0), many = useRef<number>(TASK_LIMITS.page);
@@ -53,7 +50,7 @@ export function TaskPane({ rooms, head, over }: { rooms: RoomsState; head?: Reac
     const every = setInterval(look, 60_000);
     return () => { asked.current++; clearTimeout(t); clearInterval(every); off?.(); };
   }, [look, host]);
-  const go = (s: TaskState) => { many.current = TASK_LIMITS.page; setList((l) => l && { ...l, tasks: [], more: false }); setTab(s); };
+  const go = (s: TaskState) => { many.current = TASK_LIMITS.page; setList((l) => l && { ...l, tasks: [], more: false }); taskPlace.set({ tab: s }); };
   const act = async (t: Task, what: TaskMay, more: { text?: string; kind?: TaskKind; person?: boolean } = {}) => {
     try {
       const now = await call("tasks.do", { task: t.id, lease: t.lease, what, ...more });
@@ -86,10 +83,10 @@ export function TaskPane({ rooms, head, over }: { rooms: RoomsState; head?: Reac
           <div className="task-tabs">
             {TASK_STATES.map((s) => <button key={s} type="button" className={`chip${s === tab ? " on" : ""}`} aria-pressed={s === tab} onClick={() => { setOpen(undefined); if (s !== tab) go(s); }}>{TABS[s]} {list?.counts[s] ?? ""}</button>)}
             <span className="chat-box-spacer" />
-            {list?.mayAdd && <button type="button" className="mini" aria-expanded={adding} onClick={() => setAdding(!adding)}>Add a task</button>}
+            {list?.mayAdd && <button type="button" className="mini" aria-expanded={adding} onClick={() => taskPlace.set({ adding: !adding })}>Add a task</button>}
           </div>
           {err && <div className="msg-error" role="alert">{err}</div>}
-          {adding && <Add rooms={rooms} done={(t) => { setAdding(false); if (t) { setErr(undefined); setOpen(undefined); if (tab === "open") look(); else go("open"); } }} />}
+          {adding && <Add rooms={rooms} done={(t) => { taskPlace.closeForm(); if (t) { setErr(undefined); setOpen(undefined); if (tab === "open") look(); else go("open"); } }} />}
           {list?.tasks.map((t) => <Card key={t.id} t={t} open={open === t.id} toggle={() => setOpen(open === t.id ? undefined : t.id)} agent={!!list.agent} rooms={rooms} act={(w, m) => void act(t, w, m)} ask={() => void ask(t)} fail={setErr} />)}
           {list?.more && <button type="button" className="mini" onClick={() => { many.current += TASK_LIMITS.page; look(); }}>Show more</button>}
           {list && !list.tasks.length && <div className="msg-info">Nothing here.</div>}
@@ -110,28 +107,28 @@ function Kinds({ value, set }: { value: For; set(v: For): void }) {
 const forWhom = (f: For) => (f === "person" ? { person: true } : f ? { kind: f } : {});
 
 function Add({ rooms, done }: { rooms: RoomsState; done(t?: Task): void }) {
-  const [f, setF] = useState({ title: "", where: "", until: "" }), [kind, setKind] = useState<For>(), [err, setErr] = useState<string>(), [busy, setBusy] = useState(false);
-  // Sent again after a lost answer, it is the same task.
-  const wish = useRef(Math.random().toString(36).slice(2) + Date.now().toString(36)), first = useRef<HTMLInputElement>(null);
-  const [here] = useState(() => rooms.host.here?.()), place = here?.cell ? `${here.label}${here.part ? `, ${here.part}` : ""}` : undefined;
+  const f = useTaskPlace().form, [err, setErr] = useState<string>(), [busy, setBusy] = useState(false);
+  const first = useRef<HTMLInputElement>(null);
+  const [here] = useState(() => rooms.host.here?.()), placeOf = (a: RoomAbout | undefined) => (a?.cell ? `${a.label}${a.part ? `, ${a.part}` : ""}` : undefined), place = placeOf(here);
   useEffect(() => first.current?.focus(), []);
   const send = (e: FormEvent) => {
     e.preventDefault();
     if (!f.title.trim()) return first.current?.focus();
     setBusy(true);
+    const link = [f.link, here].find((a) => a && f.where === placeOf(a));
     rooms.host.call("tasks.add", {
-      title: f.title, ...(f.where.trim() ? { where: f.where } : {}), ...(f.until.trim() ? { until: f.until } : {}), ...forWhom(kind), call: wish.current,
-      ...(here && f.where === place ? { link: { kind: "cell", id: here.cell, label: here.label, ...(here.part ? { part: here.part } : {}) } } : {}),
+      title: f.title, ...(f.where.trim() ? { where: f.where } : {}), ...(f.until.trim() ? { until: f.until } : {}), ...forWhom(f.kind), call: f.wish,
+      ...(link ? { link: { kind: "cell", id: link.cell, label: link.label, ...(link.part ? { part: link.part } : {}) } } : {}),
     }).then(done, (x: Error) => (setBusy(false), setErr(plainError(x))));
   };
-  const field = (k: "title" | "where" | "until", label: string, hint: string, max: number) => <label>{label}<input ref={k === "title" ? first : undefined} value={f[k]} maxLength={max} placeholder={hint} onChange={(e) => setF({ ...f, [k]: e.target.value })} /></label>;
+  const field = (k: "title" | "where" | "until", label: string, hint: string, max: number) => <label>{label}<input ref={k === "title" ? first : undefined} value={f[k]} maxLength={max} placeholder={hint} onChange={(e) => taskPlace.write({ [k]: e.target.value })} /></label>;
   return (
     <form className="task-form" aria-label="Add a task" onSubmit={send}>
       {field("title", "What", "Compare the footprint of D1 with its datasheet", TASK_LIMITS.title)}
       {field("where", "Where", "george-test, D1", TASK_LIMITS.where)}
-      {place && f.where !== place && <div className="pick-row"><button type="button" className="chip" title="What is open now" onClick={() => setF({ ...f, where: place })}>{place}</button></div>}
+      {place && f.where !== place && <div className="pick-row"><button type="button" className="chip" title="What is open now" onClick={() => taskPlace.write({ where: place, link: here })}>{place}</button></div>}
       {field("until", "Done when", "Every pad matches, or the differences are listed", TASK_LIMITS.until)}
-      <Kinds value={kind} set={setKind} />
+      <Kinds value={f.kind} set={(kind) => taskPlace.write({ kind })} />
       {err && <div className="msg-error" role="alert">{err}</div>}
       <div className="chat-actions"><button type="submit" className="mini primary" disabled={busy}>Add</button><button type="button" className="mini" onClick={() => done()}>Cancel</button></div>
     </form>
@@ -139,7 +136,8 @@ function Add({ rooms, done }: { rooms: RoomsState; done(t?: Task): void }) {
 }
 
 function Card({ t, open, toggle, agent, rooms, act, ask, fail }: { t: Task; open: boolean; toggle(): void; agent: boolean; rooms: RoomsState; act(what: TaskMay, more?: { text?: string; kind?: TaskKind; person?: boolean }): void; ask(): void; fail(e: string): void }) {
-  const [back, setBack] = useState<string>(), [kind, setKind] = useState<For>(t.person ? "person" : t.kind), [changes, setChanges] = useState<TasksMethods["tasks.changes"]["result"]>();
+  const half = useTaskPlace().back, back = half?.task === t.id ? half.text : undefined, setBack = (text: string | undefined) => taskPlace.set({ back: text === undefined ? undefined : { task: t.id, text } });
+  const [kind, setKind] = useState<For>(t.person ? "person" : t.kind), [changes, setChanges] = useState<TasksMethods["tasks.changes"]["result"]>();
   const l = t.links[0], show = l && rooms.host.show?.({ cell: l.id, label: l.label, ...(l.part ? { part: l.part } : {}) });
   const may = (Object.keys(DO) as TaskMay[]).filter((m) => t.may.includes(m) && ((m !== "give" && m !== "look") || agent)), first = FIRST.find((m) => may.includes(m));
   const word = (m: TaskMay) => (m === "give" && t.holder ? "Give it to my agent again" : m === "drop" && !t.suggested ? "Take it off the list" : DO[m]!);

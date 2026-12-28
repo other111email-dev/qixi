@@ -9,7 +9,7 @@ import { isAutoNetName, shownNotes, unfittedRefs } from "@zhinu/core";
 import { GuideLine, useCellGuide } from "./guide.tsx";
 import { GUIDE_ID, REAL_ID } from "@zhinu/core";
 import { RealLine, useReal } from "./make-real.tsx";
-import { EdgeMarker, ElsewhereLine, narrowWindow, paletteAt, registerCommands, usePlaybackFrame, WalkthroughCard } from "@qixi/workbench";
+import { EdgeMarker, ElsewhereLine, narrowWindow, openHotkeyIndex, paletteAt, PhoneRows, touchOnly, usePhoneLayout, registerCommands, usePlaybackFrame, WalkthroughCard } from "@qixi/workbench";
 import { bundleMarks, designHash, expandBundles, hasBundles, isRunStale, type LibSymbol, resolveTarget, runsOf, stubFixAll } from "@zhinu/core";
 import { openTab } from "./workbench/tabs.ts";
 import { openKnowledgePage, wikiPageOf } from "./knowledge-link.ts";
@@ -1016,6 +1016,11 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
     signalPointing({ source: id, doc: canvas.ownerDocument, items });
   }, [view, project?.overlays, scene, netlist, boxes, drawnBoxes, step, walkthrough, primary, kHighlight, z.features]);
   useEffect(() => () => signalPointing({ source: pointSource.current, items: [] }), []);
+  const editValue = () => {
+    if (selected?.kind !== "symbol") return;
+    setOpen((o) => new Set([...o, "fields"]));
+    setEditValueKey((k) => k + 1);
+  };
   const editor = useEditor({
     ...(project ? { project } : {}),
     ...(scene ? { scene } : {}),
@@ -1036,11 +1041,7 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
     pxPerMm: view?.scale ?? 1,
     bounded: z.prefs.page === "bounded",
     notify: (text) => window.dispatchEvent(new CustomEvent("zhinu-toast", { detail: text })),
-    editValue: () => {
-      if (selected?.kind !== "symbol") return;
-      setOpen((o) => new Set([...o, "fields"]));
-      setEditValueKey((k) => k + 1);
-    },
+    editValue,
     choosePart: () => setChooser(true),
     askLabel: (labelKind) => setAskLabel({ req: { kind: "label", labelKind }, text: "" }),
     askName: (req) => {
@@ -1401,6 +1402,7 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
       : undefined,
   );
 
+  const phone = usePhoneLayout();
   /** The window's white row: the cell + page pill (a search when clicked), find with pills (d7, d17; D0470). */
   const findTimers = useRef<ReturnType<typeof setTimeout>[]>([]);
   const bar = (
@@ -1445,15 +1447,21 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
   if (!project) return <div className="schematic">{bar}{src.mode === "offline" && !src.designId.startsWith(LOCAL_PREFIX) ? <NotConnected /> : <div className="panel-empty">{src.status || (src.mode === "live" && !src.designId ? <NoCell /> : "Loading…")}</div>}</div>;
 
   // On a phone the card of what's selected covers the lower third of the sheet: away while a tool is in hand (D0050).
+  const hand = editor.mode.kind;
+  const picking = hand === "select" || hand === "move";
   const cardAway = narrowWindow() && editor.mode.kind !== "select" && editor.mode.kind !== "move";
   return (
     <div className="schematic" ref={root} data-path={scene?.path ?? ""} data-cell={cell} data-exploded={scene?.exploded?.map((e) => e.path).join(" ") ?? ""} data-inner-tint={[...new Set([...tint.keys()].filter((k) => k.startsWith("/")).map((k) => k.slice(0, k.indexOf("|"))))].join(" ")}>
       {bar}
-      {z.has("system") && <SystemBar sv={sv} selectedNets={selectedNets} />}
+      {z.has("system") && <PhoneRows order={1}><SystemBar sv={sv} selectedNets={selectedNets} /></PhoneRows>}
 
       <main className="main" onPointerDownCapture={notePointerDown} onDoubleClickCapture={noteDoubleClick}>
-        {editor.canEdit && (z.prefs.toolbar ?? touchScreen) && (
-          <div className="edit-tools floating" role="toolbar" aria-label="Edit">
+        {(phone || (editor.canEdit && (z.prefs.toolbar ?? touchScreen))) && (
+          <PhoneRows order={0} tool={hand === "wire" ? "Wire" : hand === "label" ? "Label" : hand === "place" ? "Add part" : "Select"} picked={picking && info?.kind === "symbol" ? info.title : undefined} undo={editor.canEdit ? editor.actions.undo : undefined}>
+          <div className={`edit-tools${phone ? "" : " floating"}`} role="toolbar" aria-label="Edit">
+            {editor.canEdit && <>
+            {phone && info?.kind === "symbol" && <button onClick={editValue} title={`${info.title}'s value and other fields`}>Value</button>}
+            {phone && picking && selection.length > 0 && <button onClick={() => select(undefined)}>Let go</button>}
             <button className={editor.mode.kind === "select" || editor.mode.kind === "move" ? "on" : ""} onClick={editor.actions.cancel} title="Select (Esc)">Select</button>
             <button className={editor.mode.kind === "wire" ? "on" : ""} onClick={editor.actions.wire} title="Draw wire (W)">Wire</button>
             <button className={editor.mode.kind === "label" ? "on" : ""} onClick={() => setAskLabel({ req: { kind: "label", labelKind: "local" }, text: "" })} title="Label (L; global: Ctrl+L)">Label</button>
@@ -1467,9 +1475,13 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
             <button onClick={editor.actions.undo} title="Undo (Ctrl+Z)">Undo</button>
             <button onClick={editor.actions.redo} title="Redo (Ctrl+Y)">Redo</button>
             <span className="sep" />
+            </>}
+            {phone && <button onClick={() => viewer.current?.fit()} title="The whole sheet">Fit</button>}
             <button className={z.erc ? "on" : ""} onClick={() => z.toggleErc()} title={`Electrical check (${keysOf("erc")})`}>Check</button>
             <button onClick={() => z.exportKicad()} title={`Export to KiCad (${keysOf("exportKicad")})`}>Export to KiCad</button>
+            {phone && touchOnly() && <button onClick={() => openHotkeyIndex()} title="Every command, by its words">All commands</button>}
           </div>
+          </PhoneRows>
         )}
         {blockMenu && root.current && (() => {
           const b = sv.blocks.find((x) => x.uuid === blockMenu.uuid);
@@ -1953,7 +1965,8 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
             onStep={(k) => z.setPlaying({ id: walkthrough.uuid, step: k })} onClose={() => z.setPlaying(undefined)} />
         )}
       </main>
-      {primary && <KeyStrip situation="schematic" label="Schematic" />}
+      {/* Its keys say nothing to a finger, and its words are in the tools above it (Q0126). */}
+      {primary && !(phone && touchOnly()) && <KeyStrip situation="schematic" label="Schematic" />}
     </div>
   );
 }

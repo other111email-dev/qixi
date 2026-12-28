@@ -6,6 +6,8 @@
 import { expect, type Page, test } from "@playwright/test";
 
 const draw = (p: Page) => p.locator("button.draw-toggle");
+/** Under the one colour on a phone: the others and what is used less (Q0126). */
+const more = (p: Page) => p.getByRole("group", { name: "Colours, shapes and more" });
 const on = (p: Page, v: boolean) => expect(draw(p)).toHaveAttribute("aria-pressed", String(v));
 const middle = async (p: Page, l: ReturnType<Page["locator"]>) => {
   const b = (await l.boundingBox())!;
@@ -39,17 +41,19 @@ for (const touch of [true, false]) {
     if (process.env.ZHINU_SHOTS) await p.screenshot({ path: `${process.env.ZHINU_SHOTS}/draw-${touch ? "finger" : "mouse"}.png` });
     // On a phone one colour is shown, and it opens the others; no key letters.
     const swatch = tools.locator(".ink-swatch:not(.agent)");
-    await expect(swatch).toHaveCount(touch ? 1 : 4);
+    if (touch) await expect(tools.locator(".ink-more-button")).toHaveCount(1);
+    else await expect(swatch).toHaveCount(4);
     await expect(tools.locator("kbd").first()).toBeVisible({ visible: !touch });
     if (touch) {
       expect((await tools.boundingBox())!.height).toBeLessThan(100);
-      await swatch.click();
-      await tools.getByRole("button", { name: "Colour blue" }).click();
-      await expect(swatch).toHaveCount(1);
-      await expect(swatch).toHaveAttribute("aria-label", "Colour blue");
+      await tools.locator(".ink-more-button").click();
+      await more(p).getByRole("button", { name: "Colour blue" }).click();
+      await expect(more(p)).toHaveCount(0);
+      await expect(tools.locator(".ink-more-button")).toHaveAttribute("aria-label", /^Colour blue/);
     }
     await tools.getByRole("button", { name: "Select", exact: true }).click();
-    const chat = p.locator(".bar").getByRole("button", { name: "Chat", exact: true }), was = await chat.getAttribute("class");
+    // Another button: Chat in the bar, or who reads the chat's line on a phone, which has no bar (Q0126).
+    const chat = touch ? p.getByRole("button", { name: /^Who reads it/ }) : p.locator(".bar").getByRole("button", { name: "Chat", exact: true }), was = await chat.getAttribute("class");
     await press(chat);
     await expect(chat).not.toHaveAttribute("class", was!);
     await on(p, true);
@@ -67,6 +71,24 @@ for (const touch of [true, false]) {
       await press(chat);
       await p.waitForTimeout(400);
       expect(await chat.getAttribute("class")).toBe(is);
+      // A question that comes now: not for the hand, but the pen answers it, and nothing is drawn behind it.
+      await p.evaluate(async () => {
+        const { chatStore } = await import(/* @vite-ignore */ "/src/chat-host.ts" as string);
+        chatStore.set([...chatStore.items, { kind: "permission", request: { id: "ask-pen", tool: "Bash", title: "ls", offers: ["allow", "deny"], at: new Date().toISOString() } }]);
+      });
+      const allow = p.locator('[data-permission="ask-pen"]').getByRole("button").first();
+      await expect(allow).toBeVisible();
+      await allow.evaluate((b) => b.addEventListener("click", () => (b.ownerDocument.body.dataset["pressed"] = "yes")));
+      await p.locator(".uink .ink-surface").evaluate((b) => b.addEventListener("pointerdown", () => (b.ownerDocument.body.dataset["drawn"] = "yes")));
+      await p.waitForTimeout(700);
+      await press(allow);
+      await p.waitForTimeout(400);
+      await expect(p.locator("body")).not.toHaveAttribute("data-pressed");
+      const [x, y] = await middle(p, allow);
+      await pen("mousePressed", x, y);
+      await pen("mouseReleased", x, y);
+      await expect(p.locator("body")).toHaveAttribute("data-pressed", "yes");
+      await expect(p.locator("body")).not.toHaveAttribute("data-drawn");
     }
     await press(draw(p));
     await on(p, false);

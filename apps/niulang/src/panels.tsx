@@ -6,7 +6,7 @@
 import { whiteboardItem } from "./stores.ts";
 import { useEffect, useMemo, useRef, useState, useContext } from "react";
 import { type BodyTreeView, type Interface, type NamedRef } from "@niulang/core";
-import { useViewCubeShown, AiChoiceList, aiName, askBeforeClose, cantAnswer, CHOOSE, noAiWords, ownerPicks, ModelSettingsForm, CameraCapture, Chat, isOwner, lazyPanel, useChatAi, typingIn, Explorer, type FileEntry, KB_ROOT_NAME, kbRootDetail, type InkStore, Markdown, MicButton, PanelInkTarget, type SlashCommand, touchScreen, useTalkKey, useVoice, useWebcam, Whiteboard, type WhiteboardStore, beginTalk, createTalkInsert, deliverRelease, finishTalk, talkAutoSend } from "@qixi/workbench";
+import { useViewCubeShown, AiChoiceList, aiName, askBeforeClose, cantAnswer, CHOOSE, noAiWords, ownerPicks, ModelSettingsForm, CameraCapture, Chat, isOwner, lazyPanel, PhoneRows, useChatAi, typingIn, Explorer, type FileEntry, KB_ROOT_NAME, kbRootDetail, type InkStore, Markdown, MicButton, PanelInkTarget, type SlashCommand, touchScreen, useTalkKey, useVoice, useWebcam, Whiteboard, type WhiteboardStore, beginTalk, createTalkInsert, deliverRelease, finishTalk, talkAutoSend } from "@qixi/workbench";
 import { isJsonlFile, jsonlToMarkdown, type SessionClient, showCombo, type VoiceStatus, type SpokenWord } from "@zhinu/core";
 import { useKeymap } from "./keys.tsx";
 import { useAddons } from "./use-addons.ts";
@@ -622,13 +622,13 @@ export function ViewPanel({ ink, searchFirst, find }: { ink: InkStore; searchFir
       {!bench && <FeaturePane key={s.slot.given ? s.selected ?? "" : ""} width={width} low={folds} />}
       {/* See through, Fit view: in the key strip under the view (Niulang D0104); here only which bodies show. */}
       {!bench && bodies.length > 1 && (
-        <div className="nl-tools" aria-label="Bodies shown">
+        <PhoneRows order={1}><div className="nl-tools" aria-label="Bodies shown">
           {bodies.map((b) => (
             <button key={b.key} type="button" className={`chip${s.hidden.includes(b.key) ? "" : " on"}`} onClick={() => s.setHidden((h) => (h.includes(b.key) ? h.filter((x) => x !== b.key) : [...h, b.key]))} title="Show or hide">
               {bodyLabel((model?.instances.length ?? 0) > 1 ? model!.instances.find((i) => i.id === b.instance)?.alias : undefined, b.view.body.title, ": ")}
             </button>
           ))}
-        </div>
+        </div></PhoneRows>
       )}
       <div className={`nl-canvas${first.held ? " held" : ""}`} ref={host} data-testid="viewer" data-loaded={s.loaded} onMouseDown={keepTyping}>
         {hover && (

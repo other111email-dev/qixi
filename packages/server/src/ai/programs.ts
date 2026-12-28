@@ -32,6 +32,10 @@ export function programHandlers(host: { gate(): Gate | undefined; standing(c: Ca
       const l = list(gate, person);
       return { program: l.programs.find((p) => p.id === id) ?? { id, name: String(name), at }, key, ...(l.url ? { url: l.url } : {}) };
     },
+    "ai.program.code": (_p, c) => {
+      const { gate, person } = who(c), { url } = list(gate, person);
+      return { ...gate.store.setupCode(person, c.access!.device!), ...(url ? { url } : {}) };
+    },
     "ai.program.end": ({ id }, c) => {
       const { gate, person } = who(c);
       if (!list(gate, person).programs.some((p) => p.id === id)) throw new Error("That program is ended already");

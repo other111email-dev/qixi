@@ -5,6 +5,7 @@
  * `CHAT_PANEL`) reads it and hands back its dock group. One chat per app page, so one store; pop-outs share the page's
  * JavaScript, so it holds there too.
  */
+import type { RoomsState } from "./rooms/use-rooms.ts";
 import type { WindowGroup } from "../shell/windows.tsx";
 
 /** The chat's panel id in both apps' docks. */
@@ -22,6 +23,8 @@ export interface ChatBarState {
   room?: string | undefined;
   /** Who reads what is shown; only where there is somebody else. */
   readers?: string | undefined;
+  /** The shared rooms, for the button beside the chat's line on a phone (Qixi Q0126). */
+  rooms?: RoomsState | undefined;
   /** Something new in a shared room that isn't open. */
   news?: boolean;
   /** What the chat is working on now: the open design (Zhinü), the open item (Niulang). */

@@ -34,7 +34,7 @@ import { KeymapCtx, NIULANG_APP_ACTIONS, NiulangHotkeys, niulangKeys, useKeymap,
 import { tabInkKeep } from "./ink-unsaved.ts";
 import { kbInkStore, type KbInkEvents, kbWhiteboardStore, type KbCall, whiteboardItem } from "./stores.ts";
 import { NiulangSettingsCtx, SettingsPanel } from "./settings.tsx";
-import { applyViewCube, connectionLost, looksOnly, setDrawLooksOnly, justReloaded, lazyPanel, narrowWindow, PeopleHere, TaskHere, useConnectionLost, usePeopleHere, watchLine, watchTyping } from "@qixi/workbench";
+import { applyViewCube, connectionLost, followPointing, looksOnly, justReloaded, lazyPanel, narrowWindow, PeopleHere, TaskHere, phoneSide, popOut, usePhoneLayout, useConnectionLost, usePeopleHere, watchLine, watchTyping } from "@qixi/workbench";
 // Windows whose code loads the first time they open (batch 41 p2, F20): the library (its own 3D previews) and the
 // Knowledge window; the sketcher and the Drawing window since batch 44.
 const LibraryPanel = lazyPanel(() => import("./library-panel.tsx"), "LibraryPanel");
@@ -53,7 +53,8 @@ const say = (text: string) => window.dispatchEvent(new CustomEvent(NIULANG_SAY, 
  * Zhinü's window buttons (batch 11 item 8, Niulang D0025, Zhinü D0255): Pop out, Maximise / Restore and
  * Close on every window; Dock and Close in a pop-out (the OS × docks it back too).
  */
-const WindowActions = windowActions({ popoutUrl: kbAddress("/popout.html"), toast: say });
+const POPOUTS = { popoutUrl: kbAddress("/popout.html"), toast: say };
+const WindowActions = windowActions(POPOUTS);
 /** Every Niulang window, main and pop-outs: zoom on its own, the theme and Niulang's root class. */
 // Minimum widths (batch 36 M, Q0034): a 3D window needs room for its bar and feature pane; the rest take the shared ones.
 const WINDOWS: WindowSetup = { app: "niulang", rootClass: "niulang", each: niulangKeys.install, minWidth: (id) => (isViewId(id) ? 320 : undefined) };
@@ -96,7 +97,7 @@ export function App() {
 type Theme = ReturnType<typeof useTheme>;
 
 function Connected({ client, me, theme }: { client: NiulangClient; me: Actor; theme: Theme }) {
-  const app = useAppState(client, me, theme.dark);
+  const app = useAppState(client, me, theme.dark), phone = usePhoneLayout();
   // Up to four 3D windows, each on its own cell (batch 26 N3, Niulang 0221): one cell state per window, fixed in number
   // (hooks can't be made per window as they open), idle until its window opens. The one in front is `state`: the keys,
   // the chat, the Workspace, the bar and every window that isn't a 3D window follow it.
@@ -191,6 +192,7 @@ function Connected({ client, me, theme }: { client: NiulangClient; me: Actor; th
     const who = by.kind === "agent" ? by.model : by.id;
     say(`${who} set ${[t ? `the theme to ${t === "system" ? "follow the system" : t}` : "", keyStrip !== undefined ? `the key strip to ${keyStrip ? "shown" : "hidden"}` : "", applyViewCube(viewCube)].filter(Boolean).join(" and ")}.`);
   }), [client]);
+  useEffect(() => followPointing(client, "niulang"), [client]);
   // Settings from an agent (open_tab "settings", or "features", its old name) and from find a command (Niulang D0047).
   useEffect(() => client.on("tab", (t) => {
     if (t.tab !== "settings" || !api.current) return;
@@ -359,7 +361,7 @@ function Connected({ client, me, theme }: { client: NiulangClient; me: Actor; th
           <div className="dock">
             <DockviewReact
               className="zh-dock"
-              theme={{ ...(theme.dark ? themeAbyssSpaced : themeLightSpaced), gap: 10 }}
+              theme={{ ...(theme.dark ? themeAbyssSpaced : themeLightSpaced), gap: phone ? 0 : 10 }}
               components={components}
               singleTabMode="fullwidth"
               defaultTabComponent={WindowTab}
@@ -367,6 +369,7 @@ function Connected({ client, me, theme }: { client: NiulangClient; me: Actor; th
               popoutUrl={kbAddress("/popout.html")}
               onReady={(e) => {
                 api.current = e.api;
+                phoneSide.asWindow = (id) => { if ((id === "chat" || id === "explorer") && !e.api.getPanel(id)) addWindow(e.api, id); };
                 setUpWindows(e.api, WINDOWS);
                 const sync = () => {
                   const open = Object.fromEntries(e.api.panels.map((p) => [p.id, true]));
@@ -403,7 +406,7 @@ function Connected({ client, me, theme }: { client: NiulangClient; me: Actor; th
                 // it"; Ben, 2026-12-12: "can you have the side workspace tab open by default just like in zhinu"). Zhinü
                 // opens it on every start wider than 900 px and remembers no closed state (no saved layout), so neither
                 // does Niulang. It starts on the Workspace.
-                const filesOpen = window.innerWidth > 900;
+                const filesOpen = !narrowWindow() && window.innerWidth > 900;
                 if (filesOpen) {
                   e.api.addPanel({ id: "explorer", component: "explorer", title: "Files", position: { referencePanel: "view", direction: "left" }, inactive: true });
                 }
@@ -485,6 +488,7 @@ function addWindow(a: DockviewApi, asked: string) {
   // The workspace is a tab of the Files window (batch 25 c16, Niulang 0219): "items" (its old window) opens it there.
   if (asked === "items") filesWindow.set("workspace");
   const id = asked === "items" ? "explorer" : asked;
+  if (phoneSide.took(id, "show")) return;
   if (a.getPanel(id)) return a.getPanel(id)!.api.setActive();
   // On a phone every window is a tab of the one there is (D0050): side by side none could be read.
   if (narrowWindow() && a.panels.length) {
@@ -517,6 +521,7 @@ function addWindow(a: DockviewApi, asked: string) {
 /** A bar button or an Items row (the 3D view, Niulang D0215): open the window, or close it when it's open and in front (as Zhinü's togglePanel). */
 function toggleWindow(a: DockviewApi | undefined, asked: string) {
   if (!a) return;
+  if (asked !== "items" && phoneSide.took(asked, "toggle")) return;
   // The workspace's key (was its window's): the Files window on the Workspace tab, else closed when it is showing it.
   if (asked === "items") {
     const p = a.getPanel("explorer");
@@ -550,7 +555,6 @@ function Bar({ theme, companion, api, shown, sessionMap }: { theme: Theme; compa
   const s = useNiulang();
   const keymap = useKeymap();
   const drawing = useDrawing();
-  useEffect(() => setDrawLooksOnly(looksOnly(s.client as never))); // the level can change while connected
   const asks = useSharedAsks(s.client as never) + useJoinAsks(s.client as never);
   const pending = (useFeaturesState(s.client as never)?.pending.length ?? 0) + asks;
   const people = usePeopleHere(s.client), lost = useConnectionLost(), tasksOn = useAddons(s.client).includes("rooms");
@@ -559,9 +563,6 @@ function Bar({ theme, companion, api, shown, sessionMap }: { theme: Theme; compa
   // Files while the workspace isn't in sight. Seeing the workspace takes them off (workspace-panel.tsx).
   const tab = useFilesTab();
   const waiting = shown.explorer && tab === "workspace" ? 0 : s.arrived.length;
-  const win = (id: string, label: string, title: string) => (
-    <button key={id} type="button" className={`icon${shown[id] ? " on" : ""}`} onClick={() => toggleWindow(api.current, id)} aria-pressed={!!shown[id]} title={title}>{label}</button>
-  );
   return (
     <ShellBar
       brand="牛郎 Niulang"
@@ -576,14 +577,16 @@ function Bar({ theme, companion, api, shown, sessionMap }: { theme: Theme; compa
       // 3D (batch 26 d14; Ben: "make sure niulang overall top bar gets 3D button (since zhinu has schematic and layout button
       // so this keeps consistent)"): a new, empty 3D window with its cell pill's search focused. No cell dropdown here
       // any more: Find a cell… in the Workspace, or a window's cell pill.
-      afterBrand={<button type="button" className="icon" data-testid="new-3d" onClick={() => window.dispatchEvent(new CustomEvent(NEW_VIEW_EVENT))} title="A new 3D window: pick its cell in its cell pill (each 3D window shows its own cell)">3D</button>}
+      views={[{ label: "3D", title: "A new 3D window: pick its cell in its cell pill (each 3D window shows its own cell)", testid: "new-3d", press: () => window.dispatchEvent(new CustomEvent(NEW_VIEW_EVENT)), is: isViewId, another: "New 3D window" }]}
       draw={{ on: drawing, toggle: () => drawMode.toggle(), title: `Draw anywhere: on the 3D view, the lists, a whiteboard; then show it to the chat (${keymap.ink.map(showCombo).join(" / ")})` }}
-      tools={<>
-        {/* 3D and Whiteboards are in Items now (batch 24 items 2 and 5, Niulang D0215): one item's views, as Zhinü D0440. */}
-        {win("library", "Library", "Standard hardware (ISO screws, nuts, washers, standoffs): pick the size, Place into the open assembly (Niulang D0130, D0134)")}
-        {/* The busy text sits in the spacer (Niulang D0134): it takes the room left and never pushes the buttons or wraps the bar. */}
-        <span className="nl-spacer nl-busy muted" data-testid="busy" title={s.busy || undefined}>{s.busy}</span>
-      </>}
+      // 3D and Whiteboards are in Items now (batch 24 items 2 and 5, Niulang D0215): one item's views, as Zhinü D0440.
+      tools={[{ label: "Library", title: "Standard hardware (ISO screws, nuts, washers, standoffs): pick the size, Place into the open assembly (Niulang D0130, D0134)", on: !!shown["library"], press: () => toggleWindow(api.current, "library"), is: (id) => id === "library" }]}
+      // The busy text sits in the spacer (Niulang D0134): it takes the room left and never pushes the buttons or wraps the bar.
+      toolsMore={<span className="nl-spacer nl-busy muted" data-testid="busy" title={s.busy || undefined}>{s.busy}</span>}
+      chatBody={<ChatPanel />}
+      filesBody={<FilesWindow workspace={<WorkspacePanel />} files={<ExplorerPanel />} />}
+      here={s.selected ?? ""}
+      popOut={(p) => api.current && popOut(api.current, p.group, POPOUTS)}
       {...(leavesMarker ? { leaves: { ...leavesMarker, open: () => { settingsSection.ask("session-map"); if (api.current) addWindow(api.current, "settings"); } } } : {})}
       settings={{ on: !!shown.settings, toggle: () => toggleWindow(api.current, "settings"), pending }}
       chat={{ on: !!shown.chat, toggle: () => toggleWindow(api.current, "chat") }}

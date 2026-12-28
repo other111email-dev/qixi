@@ -7,6 +7,7 @@
  */
 import { useEffect, useSyncExternalStore } from "react";
 import type { IDockviewPanelHeaderProps } from "dockview-react";
+import { usePhoneLayout } from "../shell/narrow.ts";
 import { chatBar } from "./chat-bar.ts";
 
 let tabsUp = 0;
@@ -15,14 +16,17 @@ export function ChatTab({ api, hideClose }: IDockviewPanelHeaderProps & { hideCl
   const bar = useSyncExternalStore(chatBar.subscribe, chatBar.get);
   // While a tab is up, ☰ is here and not in the chat's own head. Counted (review fix 6): dockview can mount the new tab
   // before the old one unmounts, and the old one's clean-up must not take ☰ out of the bar.
+  // On a phone the window has no title (Q0126): the chat shows ☰ itself. A popped-out one has its title.
+  const narrow = usePhoneLayout() && api.location.type !== "popout";
   useEffect(() => {
+    if (narrow) return;
     tabsUp++;
     chatBar.set({ inBar: true, tabMounts: (chatBar.get().tabMounts ?? 0) + 1 });
     return () => {
       tabsUp--;
       chatBar.set({ inBar: tabsUp > 0 });
     };
-  }, []);
+  }, [narrow]);
   const title = bar.room || bar.title || "Chat";
   return (
     <div className="dv-default-tab chat-tab" title={bar.readers ? `${title} (${bar.readers})` : title}>

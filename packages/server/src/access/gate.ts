@@ -7,6 +7,7 @@
  *  - sign-in on: everyone needs one, this computer's browser too; a program of the same account (the MCP bridge) shows
  *    the token in `server.json` (0600) instead;
  *  - a program of a person's own shows a key they made for it, and gets /mcp and /rpc with it, never more than an editor;
+ *  - the agent gets that key by itself with a one-time code from a message its person copied (Q0127): /connect.md, /connect;
  *  - a request a reverse proxy passed on is never "this computer" (local.ts);
  *  - someone who isn't signed in gets the sign-in page and nothing else: no page bundle, no dev source, no API;
  *  - what someone not signed in asks for is counted for each address (Q0104, before-sign-in.ts);
@@ -24,7 +25,8 @@ import type { Duplex } from "node:stream";
 import { type AccessAccount, type AccessLevel, type AccessList, AccessRefusal, ROOM_WATCH_PATH, SERVICE_NAME, type SignInService } from "@zhinu/core";
 import type { ServiceAccount } from "./accounts.ts";
 import { ASK_DAYS } from "./asks.ts";
-import { BeforeSignIn } from "./before-sign-in.ts";
+import { addressOf, BeforeSignIn } from "./before-sign-in.ts";
+import { connectPage, CONNECT_PAGE, CONNECT_PATH } from "./connect-page.ts";
 import { fromLoopback, isLocal, localHost, localOrigin, proxied, sameOrigin } from "./local.ts";
 import { afterServicePage, pagePolicy, signInPage } from "./page.ts";
 import { sharedKbPath } from "./methods.ts";
@@ -86,6 +88,8 @@ export class Gate {
    * key, and opens nothing else. The session sets this, and the front where there are several knowledge bases.
    */
   watching: ((req: IncomingMessage, res: ServerResponse, token: string) => void) | undefined;
+  /** Where there are several knowledge bases: the one a request names in its address, as `/k/<id>` (the front sets this). */
+  prefixOf: (req: IncomingMessage) => string = () => "";
   private readonly sweep: NodeJS.Timeout;
   /** By the store's clock, which a test can hold still. */
   private readonly before = new BeforeSignIn(() => this.store.now());
@@ -317,6 +321,10 @@ export class Gate {
       this.text(res, 421, "Refused: this Qixi answers only under its own address\n");
       return true;
     }
+    if (this.signIn && path === CONNECT_PATH) {
+      void this.connect(req, res);
+      return true;
+    }
     // The proxy says the browser came without https: its cookie wouldn't be sent, and a link would be readable on the way.
     if (this.withoutHttps(req)) {
       this.text(res, 403, "Refused: open this Qixi over https\n");
@@ -336,6 +344,13 @@ export class Gate {
     if (path === "/sign-in" && !rebound) {
       if (req.method === "POST") void this.signInCall(req, res);
       else this.page(res, 200, this.signIn || encrypted(req) || isLocal(req));
+      return true;
+    }
+    if (this.signIn && path === CONNECT_PAGE) {
+      const get = req.method === "GET" || req.method === "HEAD";
+      if (get) this.head(res, 200, "text/markdown; charset=utf-8");
+      else this.head(res, 405, "text/plain; charset=utf-8");
+      res.end(get ? connectPage(this.origin(req), this.prefixOf(req)) : "Refused: only GET\n");
       return true;
     }
     if (back) {
@@ -361,6 +376,60 @@ export class Gate {
     else if ((req.method === "GET" || req.method === "HEAD") && !path.startsWith("/kb-file/") && /text\/html/.test(String(req.headers.accept ?? ""))) this.page(res, 401, this.reachable(req));
     else this.text(res, 401, "Sign in to Qixi first: open /sign-in\n");
     return true;
+  }
+
+  /** This Qixi's address as the caller reached it. */
+  private origin(req: IncomingMessage): string {
+    const host = String(req.headers.host ?? "");
+    return this.server?.origin ?? `${this.https(req) ? "https" : "http"}://${/^[\w.:[\]-]+$/.test(host) ? host : "localhost"}`;
+  }
+
+  /**
+   * A person's agent exchanges the one-time code from its setup message for a key (Q0127): the same key as one made by hand, at that
+   * person's level. The answer is the key, and on the next line whose it is, so a command can show the second without the first, and
+   * a message that somebody swapped is noticed. A good code always goes through; everything else counts for its address.
+   */
+  private async connect(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const address = addressOf(req);
+    const no = (status: number, why: string) => {
+      const wait = this.before.count(address, "connect");
+      if (wait) this.tooMany(res, wait, false);
+      else this.text(res, status, `${why}\n`);
+    };
+    if (req.headers.origin !== undefined) return no(403, "Refused: this address is for a coding agent, not for a page");
+    if (this.withoutHttps(req) || (!this.https(req) && !isLocal(req))) return no(403, "Refused: only over https");
+    if (req.method !== "POST") return no(405, `Refused: send the code with POST, as ${CONNECT_PAGE} says`);
+    const body = await this.body(req, res);
+    if (body === undefined) return no(413, "That is too much at once");
+    if (body === null) return void (this.before.count(address, "connect"), res.destroy());
+    const p = new URLSearchParams(body), code = p.get("code") ?? "";
+    try {
+      const r = code && code.length <= 100 ? this.store.useSetupCode(code, p.get("name") ?? "") : undefined;
+      if (!r) return no(404, "This code doesn't work: it was used, is older than 15 minutes, or a newer one was made. Your person gets a new one with Copy setup message in Qixi. If you didn't use the code yourself, they should look under Your connected programs there and end the one they don't know");
+      this.text(res, 200, `${r.key}\nConnected as ${plainName(r.person)}, who may ${r.level === "viewer" ? "look" : "edit"}, at ${this.origin(req)}\n`);
+    } catch (e) {
+      if (e instanceof AccessRefusal) return this.text(res, 409, `${e.message}\n`);
+      this.warn(e);
+      this.text(res, 500, "Qixi couldn't read its list of people. Its owner finds why in Qixi's log\n");
+    }
+  }
+
+  /** A request's few bytes; undefined: too many, null: too late, or the caller went. */
+  private async body(req: IncomingMessage, res: ServerResponse): Promise<string | undefined | null> {
+    let body = "";
+    const late = setTimeout(() => req.destroy(), BODY_MS);
+    try {
+      // Leaving the loop would end the connection by itself: before the caller hears why.
+      for await (const c of req.iterator({ destroyOnReturn: false })) {
+        body += c;
+        if (body.length > BODY_MAX) return void res.once("finish", () => req.destroy());
+      }
+      return body;
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(late);
+    }
   }
 
   private tooMany(res: ServerResponse, wait: number, call: boolean): true {
@@ -527,8 +596,10 @@ export class Gate {
    * link that works count for the address (Q0104), so a neighbour's flood never keeps somebody with a link out.
    */
   private async signInCall(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    // Before anything is read: a request that has ended doesn't say any more whose it was. Who is signed in counts for nobody.
+    const address = this.accessOf(req) ? undefined : addressOf(req);
     const no = (status: number, body: { error?: string } = {}) => {
-      const wait = this.accessOf(req) ? 0 : this.before.ask(req, "signIn");
+      const wait = this.before.count(address, "signIn");
       if (wait) this.tooMany(res, wait, true);
       else this.json(res, status, { ok: false, ...body });
     };
@@ -536,18 +607,11 @@ export class Gate {
       // Only from the page itself: another site can't sign a browser in as someone.
       if (!this.ownPage(req) || !/^application\/json\b/.test(req.headers["content-type"] ?? "")) return no(403, { error: "Open the link in the browser you want to sign in." });
       if (!this.reachable(req) && !isLocal(req)) return no(403, { error: "This Qixi answers only its own computer." });
-      let body = "";
-      const late = setTimeout(() => req.destroy(), BODY_MS);
-      try {
-        for await (const c of req) {
-          body += c;
-          if (body.length > BODY_MAX) return no(413);
-        }
-      } catch {
-        if (!this.accessOf(req)) this.before.ask(req, "signIn");
-        return void res.destroy(); // too late, or the caller went
-      } finally {
-        clearTimeout(late);
+      const body = await this.body(req, res);
+      if (body === undefined) return no(413);
+      if (body === null) {
+        this.before.count(address, "signIn");
+        return void res.destroy();
       }
       let p: { code?: unknown; look?: unknown; service?: unknown; link?: unknown; ask?: unknown; enter?: unknown };
       try {
@@ -583,6 +647,8 @@ function askWords(at: "waiting" | "refused" | "here", a: ServiceAccount): { titl
   return { title: "You are in", text: `Sign in with ${name} again.` };
 }
 
+/** In a line that an agent repeats: without what could look like the end of the name. */
+const plainName = (s: string) => s.replace(/["'`“”„‘’‚«»<>]/g, "").trim();
 const encrypted = (req: IncomingMessage) => (req.socket as { encrypted?: boolean } | undefined)?.encrypted === true;
 /** The path asked for; undefined for an address that isn't one (`//`), which the handlers behind would throw on. */
 function pathOf(req: IncomingMessage): string | undefined {
