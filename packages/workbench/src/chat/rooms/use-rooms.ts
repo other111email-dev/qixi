@@ -35,11 +35,12 @@ export function useRooms(host: ChatRoomsHost | undefined): RoomsState | undefine
   const [error, setError] = useState<string>();
   const [side, setSide] = useState<"shared" | "me">("me");
   const [room, setRoom] = useState<string>();
-  const asked = useRef(0);
+  /** The last look at the list, by number, and the one `list` is from. */
+  const asked = useRef(0), listNo = useRef(0);
   const refresh = useCallback(() => {
     if (!host) return;
     const n = ++asked.current;
-    host.call("rooms.list", {}).then((l) => n === asked.current && (setList(l), setError(undefined)), (e: Error) => n === asked.current && setError(plainError(e)));
+    host.call("rooms.list", {}).then((l) => n === asked.current && ((listNo.current = n), setList(l), setError(undefined)), (e: Error) => n === asked.current && setError(plainError(e)));
   }, [host]);
   useEffect(() => {
     setList(undefined);
@@ -62,17 +63,17 @@ export function useRooms(host: ChatRoomsHost | undefined): RoomsState | undefine
     };
   }, [host, refresh]);
   const shown = !!list && !list.quiet;
-  // A thread just started isn't in the list that was there before: only a later one can say that a room is gone.
-  const openedOn = useRef<RoomsList>(undefined);
+  // A thread just started may be missing in every list asked for before: only a later one can say that a room is gone.
+  const openedOn = useRef(0);
   const open = (r: string | undefined) => {
-    openedOn.current = list;
+    openedOn.current = asked.current;
     setRoom(r);
-    if (r !== undefined && r !== NEW_THREAD && !list?.rooms.some((x) => x.id === r)) refresh();
+    if (r !== undefined && r !== NEW_THREAD) refresh();
   };
   const at = list?.rooms.find((r) => r.id === room);
   // Not there any more, or not for this person: back to their own chat.
   useEffect(() => {
-    if (list && room !== undefined && room !== NEW_THREAD && !at && list !== openedOn.current) setRoom(undefined);
+    if (list && room !== undefined && room !== NEW_THREAD && !at && listNo.current > openedOn.current) setRoom(undefined);
   }, [list, room, at]);
   useEffect(() => {
     chatBar.set({

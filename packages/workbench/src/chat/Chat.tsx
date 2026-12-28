@@ -435,6 +435,8 @@ export function Chat(p: ChatProps) {
   const here = useRef(true);
   useEffect(() => { here.current = true; return () => void (here.current = false); }, []);
   /** False: it wasn't sent. From the box (`boxed`) it then leaves the transcript, and stays in the box (batch 47 item 7). */
+  /** Messages that stand in the talk but were never sent, and aren't back in the box either. */
+  const unsent = useRef(new Set<ChatItem>());
   const sendText = async (raw: string, spoken: boolean, boxed = false): Promise<boolean> => {
     if (isChatCommand(raw)) return (await runCommand(raw.trim(), spoken), true);
     if (!host) return false;
@@ -481,7 +483,7 @@ export function Chat(p: ChatProps) {
         store.sent = before;
         store.pending = [...own, ...store.pending];
         p.onNotSent?.();
-      }
+      } else unsent.current.add(said);
       store.set([...store.items.filter((x) => !boxed || x !== said), line], false);
       return false;
     } finally {
@@ -515,6 +517,8 @@ export function Chat(p: ChatProps) {
   // the answer ends. × takes one back out. "/" commands never wait: they run at once.
   const [queued, setQueued] = useState<string[]>([]);
   const sendingQueued = useRef(false);
+  // Words that are in no box hold the page too, or a reload by itself would lose them: queued ones, and those that didn't go.
+  useStayWhile(queued.length > 0 || store.items.some((x) => unsent.current.has(x)));
   const [queueTick, setQueueTick] = useState(0);
   useEffect(() => {
     if (lost || running || !queued.length || sendingQueued.current) return;

@@ -77,6 +77,15 @@ test("Zhinü: alone nothing of it; then two people and an agent write in General
   test.setTimeout(240_000);
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
+  // Holds back the start of a thread, as a slow connection does (below).
+  let holdStart = false, letGo = () => {};
+  await page.routeWebSocket(/\/rpc/, (ws) => {
+    const server = ws.connectToServer();
+    ws.onMessage((m) => {
+      if (holdStart && String(m).includes('"rooms.start"')) letGo = () => server.send(m);
+      else server.send(m);
+    });
+  });
   await signIn(page, link);
   ben = await sessionOf(page);
   await menu(page).click();
@@ -185,7 +194,15 @@ test("Zhinü: alone nothing of it; then two people and an agent write in General
   await expect(page.locator(".chat-tab-where")).toHaveText("everyone in this knowledge base");
   await expect(page.locator(".room-msg")).toHaveCount(0); // nothing of General in it
   await shot(page, "5-new-thread");
+  // While it starts, someone writes elsewhere: a newer list without the thread is no reason to leave it (batch 57).
+  holdStart = true;
+  const news = page.getByTestId("room-list").locator(".room-new");
+  const before = await news.count();
   await say(page, "Which colour do we want?\nI can order the LED.");
+  await g.call("rooms.write", { room: "general", text: "Meanwhile, something else." });
+  await expect(news).toHaveCount(before + 1);
+  holdStart = false;
+  letGo();
   await expect(page.locator(".chat-tab")).toContainText("Which colour do we want?");
   await expect(george.getByTestId("room-list")).toContainText("Which colour do we want?");
   await expect(george.getByTestId("room-list").locator(".room-new")).toHaveCount(1);

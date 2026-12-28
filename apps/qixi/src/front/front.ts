@@ -316,7 +316,8 @@ export async function startFront(o: FrontOptions): Promise<Front> {
   // nobody wakes a process with this. It takes no place either: it isn't put to sleep for it, but gives way to who needs the place.
   gate.watching = (req, res) => {
     const id = goes.get(req)?.id ?? SHARED, there = processes.awake().find((x) => x.kb.id === id);
-    // As the process says it of a wrong token: whether there is such a knowledge base, or whether it is awake, isn't told.
+    // As the process says it of a wrong token: whether there is such a knowledge base isn't said (who knows its
+    // id could tell an awake one by how long the answer takes).
     if (!there || bodyOf(req) !== "none") return void res.writeHead(401, ROOM_WATCH_HEAD).end(`${ROOM_WATCH_SAYS.stop}\n`);
     let gone = false;
     res.once("close", () => (gone = true));

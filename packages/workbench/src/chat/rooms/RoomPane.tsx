@@ -338,7 +338,8 @@ function RoomBox({ rooms, room, people, mayFile, sent }: { rooms: RoomsState; ro
       }
       await host.call("rooms.write", { room: to, text: words, ...(files.length ? { files: files.map(({ name, data }) => ({ name, data })) } : {}) });
       setErr(undefined);
-      setFiles([]);
+      // Only what went: one added meanwhile waits for the next message.
+      setFiles(have.current.filter((f) => !files.includes(f)));
       setText((t) => (t === text ? "" : t));
       sent();
       if (starting) {
@@ -358,7 +359,7 @@ function RoomBox({ rooms, room, people, mayFile, sent }: { rooms: RoomsState; ro
       {reading > 0 && <div className="muted room-note" role="status">Getting the file ready…</div>}
       {files.length > 0 && (
         <div className="chat-attach" aria-label="Files for your next message">
-          {files.map((f, i) => <div key={i} className="room-att"><Attachment f={f} /><button type="button" className="mini close" aria-label={`Take ${f.name} out`} onClick={() => setFiles(files.filter((_, j) => j !== i))}>×</button></div>)}
+          {files.map((f, i) => <div key={i} className="room-att"><Attachment f={f} />{f.note && <span className="muted room-att-note">{f.note}</span>}<button type="button" className="mini close" aria-label={`Take ${f.name} out`} onClick={() => setFiles(files.filter((_, j) => j !== i))}>×</button></div>)}
         </div>
       )}
       <input ref={file} type="file" multiple hidden aria-label="Attach files" onChange={(e) => { add([...(e.target.files ?? [])]); e.target.value = ""; }} />
