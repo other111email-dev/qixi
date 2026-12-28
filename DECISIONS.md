@@ -106,7 +106,7 @@ A few records about the project's own working setup are left out, so the numberi
 
 ### Qixi (the whole suite)
 
-Cited in code as Q0001. 113 records.
+Cited in code as Q0001. 114 records.
 
 - **Q0001** Qixi decision records: decisions about the whole suite go in docs/decisions/ with Q ids — accepted
 - **Q0002** 3D views orbit without a stop (one shared rotator in @qixi/workbench); a find pill's marker shows in every view at a size you can see — proposed
@@ -221,6 +221,7 @@ Cited in code as Q0001. 113 records.
 - **Q0118** The Files window names the knowledge base one is in and leads to the others; a project is moved or copied to another one whole — proposed
 - **Q0119** Several knowledge bases on a server are turned on by one command, backed up apart from the shared one, and put back one by one; an update tries the shared one — proposed
 - **Q0121** An agent from outside Qixi is told the essentials with its first answer, says its model's name when it knows no id, and what it makes is told to its person and listed, never opened over their work — proposed
+- **Q0122** Shared rooms in the Chat window, for people and their own agents — proposed
 
 ### Zhinü (schematic editor)
 

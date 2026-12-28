@@ -25,6 +25,7 @@ import type { SketchSupport } from "@niulang/core";
 import { ChatPanel, ExplorerPanel, FilePanel, ViewWindow, WhiteboardPanel } from "./panels.tsx";
 import { WorkspacePanel } from "./workspace-panel.tsx";
 import { connect, type NiulangClient } from "./session.ts";
+import { useAddons } from "./use-addons.ts";
 import { EngineNote } from "./engine-note.tsx";
 import { OnItsPart } from "./sketch-part.tsx";
 import { NiulangCtx, SlotsCtx, useAppState, useCellState, useNiulang } from "./state.tsx";
@@ -144,7 +145,7 @@ function Connected({ client, me, theme }: { client: NiulangClient; me: Actor; th
   const api = useRef<DockviewApi>(undefined);
   useWalkPlay(state);
   const companion = useCompanionOn(client);
-  const features = useFeatures(client);
+  const features = useAddons(client);
   useWindowAddons(features);
   // Which windows are open, for the bar's pressed buttons (as Zhinü's togglePanel).
   // The keys (batch 11 item 9, keys.tsx): set on every render so they use the newest state.
@@ -543,18 +544,6 @@ function PhoneNote() {
     try { localStorage.setItem("niulang.phoneNote", "seen"); } catch { /* it was shown */ }
   };
   return <div className="file-note" role="note" data-testid="phone-note">On a phone, Niulang is mainly for looking: turn the picture, play a run, read. To build, use a larger screen. <button type="button" className="mini" onClick={close}>OK</button></div>;
-}
-
-/** The add-ons on in the session (features.list), live. */
-function useFeatures(client: NiulangClient): string[] {
-  const [on, setOn] = useState<string[]>([]);
-  useEffect(() => {
-    let live = true;
-    client.call("features.list", {}).then((f) => live && setOn(f.on), () => undefined);
-    const off = client.on("features", (f) => setOn(f.on));
-    return () => { live = false; off(); };
-  }, [client]);
-  return on;
 }
 
 function Bar({ theme, companion, api, shown, sessionMap }: { theme: Theme; companion?: boolean; api: { current: DockviewApi | undefined }; shown: Record<string, boolean>; sessionMap: boolean }) {

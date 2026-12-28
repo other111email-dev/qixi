@@ -34,6 +34,8 @@ export function chatFilesOf(kb: string, person: Named): (rel: string) => boolean
   return (rel) => {
     const at = placeIn(kb, rel);
     if (!at || !at.rest || at.rest === "README.md") return false;
+    // Shared rooms are read through their own methods only: those keep from an agent what waits for its person (Q0122).
+    if (/^rooms(\/|$)/i.test(at.rest)) return true;
     const all = chatsIn(at.dir);
     if (!all) return true;
     if (all.every((c) => theirs(c, person))) return false;

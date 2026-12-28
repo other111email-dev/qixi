@@ -206,6 +206,9 @@ import { kbInkHandlers } from "./kb-ink.ts";
 import { keepThis } from "./kb-keep.ts";
 import { LabHostState } from "./lab.ts";
 import { capturesOf, findingsSeen, keptFrom, othersCaptures, SharedLab, unseenBy, withoutOwnCaptures } from "./lab-shared.ts";
+import { Rooms } from "./rooms/rooms.ts";
+import { servesTheServer } from "./several.ts";
+import { programName } from "./rooms/program-name.ts";
 import { BigPlots } from "./plot-big.ts";
 import { diagnosisHandlers } from "./diagnosis.ts";
 import { deviceOf, isAgentBrowser, SessionMapHost } from "./session-map.ts";
@@ -330,7 +333,7 @@ for (const m of ["kb.ink.put", "kb.ink.remove", "kb.ink.through", "kb.ink.across
 METHOD_CAPABILITIES["kb.conflicts.resolve"] = "edit_design";
 
 /** Session methods implemented by an add-on's own handler factory, built only while it is on (D0127). */
-type AddonMethod = Extract<keyof Methods, `system.${string}` | `interconnect.${string}` | `faults.${string}` | `parasitics.${string}` | `answers.${string}` | `lab.${string}` | `units.${string}` | `bringup.${string}` | `diagnosis.${string}`>;
+type AddonMethod = Extract<keyof Methods, `system.${string}` | `interconnect.${string}` | `faults.${string}` | `parasitics.${string}` | `answers.${string}` | `lab.${string}` | `rooms.${string}` | `units.${string}` | `bringup.${string}` | `diagnosis.${string}`>;
 type CoreMethod = Exclude<keyof Methods, AddonMethod>;
 
 const host: Host = { now: () => new Date().toISOString(), newId: () => randomUUID() };
@@ -1019,6 +1022,47 @@ export class Session {
         const c = this.clients.get(id);
         if (c) this.send(c, { event: "labShared", data: e });
       },
+    }));
+  }
+  /** Shared rooms in the Chat window (Q0122). */
+  private rooms?: Rooms;
+  private sharedRooms(): Rooms {
+    // On no list and not the app's person: nobody the rooms could show others (a program at a server's own computer).
+    const whom = (name: string): { name: string; person?: string } | undefined => {
+      if (!this.gate?.signIn) return { name };
+      try {
+        const n = this.gate.store.named(name);
+        return n.id === "" ? undefined : { name: n.name, ...(n.id ? { person: n.id } : {}) };
+      } catch {
+        return undefined; // the list can't be read: nobody
+      }
+    };
+    const whoIs = (c: Client) => {
+      const now = this.standing(c), name = now?.person ?? personBehind(c.actor);
+      if (!c.actor || !now || name === undefined) return undefined;
+      const w = whom(name);
+      if (!w) return undefined;
+      return { ...w, level: now.level, ...(c.actor.kind === "agent" ? { program: programName(c.actor, c.info.inProcess, c.access?.via === "key" ? this.gate?.store.list().devices.find((d) => d.id === c.access!.device)?.label : undefined) } : {}) };
+    };
+    const settings = this.configDir ?? process.env.ZHINU_CONFIG_DIR ?? join(homedir(), ".config", "zhinu");
+    return (this.rooms ??= new Rooms({
+      settings,
+      general: servesTheServer(settings),
+      kb: () => (this.workspace && isKb(this.workspace) ? this.workspace : undefined),
+      who: (id) => {
+        const c = this.clients.get(id);
+        return c && whoIs(c);
+      },
+      people: () => {
+        if (!this.gate?.signIn) return undefined;
+        const list = this.gate.store.people(), app = this.gate.store.appPerson;
+        return [...list.map((p) => ({ name: p.name, person: p.id, level: p.level })), ...(app && !list.some((p) => samePerson(p.name, app)) ? [{ name: app, level: "owner" as const }] : [])];
+      },
+      connected: () => [...this.clients.values()].flatMap((c) => {
+        const w = whoIs(c);
+        return w && !(c.info.inProcess && c.actor?.kind === "human") ? [{ ...w, called: c.called ?? c.since }] : [];
+      }),
+      tell: (room) => this.broadcast("rooms", { room }),
     }));
   }
   /** Which add-ons are on (D0127), and the handlers of those that are (none for an add-on that is off). */
@@ -1748,6 +1792,7 @@ export class Session {
       }
     }
     this.sharedLab?.refresh();
+    this.rooms?.peopleChanged();
     try {
       for (const [key, w] of [...this.work]) {
         const id = this.gate?.store.personId(w.person);
@@ -2289,6 +2334,10 @@ export class Session {
       this.sharedLab?.close();
       this.sharedLab = undefined;
     }
+    if (turnedOff.includes("rooms")) {
+      this.rooms?.close();
+      this.rooms = undefined;
+    }
     const next: Record<string, unknown> = {};
     for (const id of this.features.on()) Object.assign(next, this.addonFactories[id]?.());
     this.addon = next as typeof this.addon;
@@ -2345,6 +2394,7 @@ export class Session {
       const before = new Map([...this.clients.values()].map((c) => [c.id, this.designIdOf(c)]));
       this.clients.delete(client.id);
       this.sharedLab?.gone(client.id);
+      this.rooms?.gone(client.id);
       this.seenNow(client);
       this.code.look();
       this.bigPlots.closeOwner(client.id);
@@ -2634,6 +2684,7 @@ export class Session {
     this.unit.close();
     this.labHost?.close();
     this.sharedLab?.close();
+    this.rooms?.close();
     this.features.close();
     this.sharedLibrary.close();
     this.offKbWatch?.();
@@ -6021,6 +6072,7 @@ export class Session {
     }),
     // The lab bench (D0116).
     lab: () => ({ ...this.labState().handlers(), ...this.deskLab().handlers() }),
+    rooms: () => this.sharedRooms().handlers(),
     // Board and assembly records (D0115).
     units: () => unitsHandlers({
       workspace: () => this.workspace,

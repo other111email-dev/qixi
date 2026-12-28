@@ -9,6 +9,7 @@ import { type BodyTreeView, type Interface, type NamedRef } from "@niulang/core"
 import { useViewCubeShown, AiChoiceList, aiName, askBeforeClose, cantAnswer, CHOOSE, noAiWords, ownerPicks, ModelSettingsForm, CameraCapture, Chat, isOwner, lazyPanel, useChatAi, typingIn, Explorer, type FileEntry, KB_ROOT_NAME, kbRootDetail, type InkStore, Markdown, MicButton, PanelInkTarget, type SlashCommand, touchScreen, useTalkKey, useVoice, useWebcam, Whiteboard, type WhiteboardStore, beginTalk, createTalkInsert, deliverRelease, finishTalk, talkAutoSend } from "@qixi/workbench";
 import { isJsonlFile, jsonlToMarkdown, type SessionClient, showCombo, type VoiceStatus, type SpokenWord } from "@zhinu/core";
 import { useKeymap } from "./keys.tsx";
+import { useAddons } from "./use-addons.ts";
 import { chatStore, niulangChatHost, niulangCommands, niulangChatInk } from "./chat.ts";
 import { cornerClick, cornerLabel } from "./corners.tsx";
 import { strengthHighlights, useStrength } from "./strength-open.tsx";
@@ -799,7 +800,18 @@ export function ChatPanel() {
   }), [s.call, s.client, s.model]);
   const live = useRef({ commands, status, settled: () => s.viewSettled.current });
   live.current = { commands, status, settled: () => s.viewSettled.current };
-  const host = useMemo(() => niulangChatHost(s.client, live), [s.client]);
+  // Shared rooms (Qixi Q0122): a thread's cell opens here if Niulang has it.
+  const roomsOn = useAddons(s.client).includes("rooms"), at = useRef(s);
+  at.current = s;
+  const host = useMemo(() => niulangChatHost(s.client, live, roomsOn ? {
+    call: (m, p) => me.call(m, p as never) as never,
+    on: (fn) => me.on("rooms", (e) => fn(e.room)),
+    show: (a) => (at.current.items.some((i) => i.id === a.cell) ? () => at.current.open(a.cell) : undefined),
+    here: () => {
+      const m = at.current.model;
+      return m ? { cell: m.id, label: at.current.items.find((i) => i.id === m.id)?.title ?? m.id } : undefined;
+    },
+  } : undefined), [s.client, roomsOn]);
   const cfg = owner && !picked ? status?.config : undefined;
   const ready = picked ? picked.ready : !!cfg && (!!cfg.model || cfg.provider !== "openai-compatible");
   const settingsCtx = useContext(NiulangSettingsCtx);
