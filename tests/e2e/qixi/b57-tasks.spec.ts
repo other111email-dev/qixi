@@ -193,6 +193,11 @@ test("a person adds, another gives it to their agent, it hands in, a person send
 
   // A phone.
   await george.setViewportSize({ width: 390, height: 780 });
+  // Tasks is chosen beside the chat's box there and opens in the whole chat (Q0126).
+  if (!await tasks(george).isVisible()) {
+    await george.getByRole("button", { name: /^Who reads it/ }).click();
+    await george.getByRole("group", { name: "Who reads it" }).getByRole("button", { name: /^Tasks/ }).click();
+  }
   await expect(tasks(george)).toBeVisible();
   await card(george, "how hot D1").locator(".task-open").click();
   await shot(george, "8-phone");

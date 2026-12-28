@@ -74,6 +74,11 @@ export function InkSurface(props: InkSurfaceProps) {
   /** Pointers handed to the view underneath (pan/zoom), by id. */
   const forwarded = useRef(new Set<number>());
   const penSeen = useRef(false);
+  useEffect(() => {
+    const root = canvas.current?.ownerDocument.documentElement;
+    root?.toggleAttribute("data-ink-pen", penSeen.current && props.tool !== "select");
+    return () => root?.removeAttribute("data-ink-pen");
+  }, [props.tool]);
 
   const redraw = () => {
     const el = canvas.current;
@@ -223,6 +228,8 @@ export function InkSurface(props: InkSurfaceProps) {
         } catch { /* a browser without it: the keys still work */ }
       }
     };
+    // A phone's row and chat line lie over this surface (Qixi Q0126), so they are told on the page that a pen is drawing.
+    const markPen = () => doc.documentElement.toggleAttribute("data-ink-pen", penSeen.current && now().tool !== "select");
     /** When the pen was last here, near or on the glass. */
     let penAt = -Infinity;
     const down = (e: PointerEvent) => {
@@ -243,7 +250,7 @@ export function InkSurface(props: InkSurfaceProps) {
           return;
         }
       } else if (e.pointerType === "mouse" && e.button !== 0) return handOver(e);
-      if (e.pointerType === "pen") (penSeen.current = true), (penAt = e.timeStamp);
+      if (e.pointerType === "pen") (penSeen.current = true), (penAt = e.timeStamp), markPen();
       // The button that ends drawing works with every tool; a stroke never starts on it.
       const under = below(e.clientX, e.clientY);
       if (under?.closest("[data-ink-through]")) return handOver(e);

@@ -17,7 +17,6 @@ for (const [w, h] of [[1024, 700], [1366, 768], [1600, 900], [600, 800]] as cons
     if (w <= 700) {
       await page.getByRole("button", { name: /^Windows:/ }).click();
       await expect(page.getByRole("button", { name: "New schematic window" })).toBeVisible();
-      await expect(page.getByRole("button", { name: "Layout", exact: true })).toBeVisible();
     } else {
       const sch = page.locator('button.icon[aria-label="Schematic"]');
       await sch.scrollIntoViewIfNeeded();

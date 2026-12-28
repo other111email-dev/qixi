@@ -108,6 +108,8 @@ export interface BoardRow {
   onActivate?(): void;
   /** The window's cell: what Mark ▸ marks belong to (D0518). */
   cell?: string;
+  /** Its name, said beside Layout on a phone's button (Qixi Q0126). */
+  about?: string;
 }
 
 /**
@@ -552,7 +554,7 @@ function BoardPanelBody({ viewer, main, onTitle, row, prefs }: { viewer: BoardVi
         void open([...e.dataTransfer.files]);
       }}>
       {/* The white row (d11, M1 §1): the cell pill, 2D / 3D, Top side / Bottom side, Find, then the rest. */}
-      <PhoneRows order={1}>
+      <PhoneRows order={1} about={row?.about}>
       <div className={`toolbar${row ? " win-bar win-row layout-row" : ""}`} {...(row?.attrs ?? {})} {...(row?.onActivate ? { onPointerDownCapture: row.onActivate } : {})}>
         {row?.lead}
         <div className="seg" role="group" aria-label="View">

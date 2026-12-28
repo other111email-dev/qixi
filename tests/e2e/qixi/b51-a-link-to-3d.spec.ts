@@ -27,7 +27,8 @@ const windows = (page: Page) => page.getByTestId("view-window");
 /** One 3D window, on the box, with the box drawn; nowhere that the cell is gone. */
 async function boxIn3D(page: Page) {
   await expect(windows(page)).toHaveCount(1, { timeout: 60_000 });
-  await expect(windows(page).getByTestId("cell-pill")).toContainText(BOX, { timeout: 30_000 });
+  // On a phone the row with the cell's name is in the menu, not in the window (Q0126).
+  await expect(page.getByTestId("cell-pill").first()).toContainText(BOX, { timeout: 30_000 });
   await expect(page.getByTestId("viewer").first()).not.toHaveAttribute("data-loaded", "0", { timeout: 60_000 });
   await expect(page.getByText(GONE)).toHaveCount(0);
   expect(new URL(page.url()).searchParams.get("design")).toBe(BOX);
@@ -56,6 +57,9 @@ test("on a phone the link opens the 3D in front", async ({ page }) => {
   await page.getByRole("button", { name: /^Tools:/ }).click({ timeout: 60_000 });
   await boxIn3D(page);
   await expect(windows(page)).toBeVisible();
+  // Which part it is is said without opening the menu.
+  await page.getByRole("button", { name: /^Tools:/ }).click();
+  await expect(page.getByRole("button", { name: /^Windows: 3D/ })).toContainText(BOX);
 });
 
 test("a link to a cell that isn't there says so, and opens no 3D", async ({ page }) => {

@@ -32,7 +32,7 @@ const inkPlace = (ink: HTMLElement | null) => phoneSide.set({ ink });
 export function PhoneFoot(p: ShellBarProps) {
   const side = usePhoneSide(), dock = usePhoneDock(), shown = dock.shown(), bar = useSyncExternalStore(chatBar.subscribe, chatBar.get);
   useRowsVersion();
-  const rows = rowsShown(), undo = rows.find((r) => r.p.undo)?.p.undo, picked = rows.find((r) => r.p.picked)?.p.picked, tool = rows.find((r) => r.p.tool)?.p.tool;
+  const rows = rowsShown(), undo = rows.find((r) => r.p.undo)?.p.undo, picked = rows.find((r) => r.p.picked)?.p.picked, tool = rows.find((r) => r.p.tool)?.p.tool, about = rows.find((r) => r.p.about)?.p.about;
   const foot = useRef<HTMLDivElement>(null), sheet = useRef<HTMLDivElement>(null);
   const [typing, setTyping] = useState(false), [news, setNews] = useState(false);
   const menu = (m: NonNullable<typeof side.menu>) => () => phoneSide.set({ menu: side.menu === m ? undefined : m });
@@ -48,8 +48,14 @@ export function PhoneFoot(p: ShellBarProps) {
   }, [side.chat, side.files]);
 
   // Another window, or another cell in it: what lay over it has done its work.
-  const here = `${shown?.id} ${p.here ?? ""}`;
-  useEffect(() => { phoneSide.set({ menu: undefined, ...(wide() ? {} : { files: false, chat: false }) }); }, [here]);
+  // (Not when the first cell has only just arrived: a menu opened while the page was loading stays.)
+  const here = `${shown?.id} ${p.here ?? ""}`, before = useRef({ window: shown?.id, cell: p.here });
+  useEffect(() => {
+    const was = before.current;
+    before.current = { window: shown?.id, cell: p.here };
+    if ((!was.window || was.window === shown?.id) && !was.cell) return;
+    phoneSide.set({ menu: undefined, ...(wide() ? {} : { files: false, chat: false }) });
+  }, [here]);
   // Ending or starting to draw changes the row under an open menu.
   useEffect(close, [p.draw.on]);
 
@@ -125,9 +131,10 @@ export function PhoneFoot(p: ShellBarProps) {
         </div>
         <div className="phone-tools" role="toolbar" aria-label="Tools">
           {!p.draw.on && <>
-            <button type="button" className={`chip phone-windows${side.menu === "windows" ? " on" : ""}`} aria-haspopup="true" aria-expanded={side.menu === "windows"} aria-label={`Windows: ${shown?.title ?? "none open"}${p.conn.mode === "live" ? "" : `. ${p.conn.label}`}`} onClick={menu("windows")}>
+            <button type="button" className={`chip phone-windows${side.menu === "windows" ? " on" : ""}`} aria-haspopup="true" aria-expanded={side.menu === "windows"} aria-label={`Windows: ${shown?.title ?? "none open"}${about ? `, ${about}` : ""}${p.conn.mode === "live" ? "" : `. ${p.conn.label}`}`} onClick={menu("windows")}>
               <span className={`phone-conn conn-${p.conn.mode}`} title={p.conn.title}><i className="conn-dot" aria-hidden /></span>
-              <span className="phone-name">{shown?.title ?? "Windows"}</span>
+              <span className="phone-title">{shown?.title ?? "Windows"}</span>
+              {about && <span className="muted phone-about">{about}</span>}
               {(p.settings?.pending ?? 0) + (p.files.badge?.n ?? 0) > 0 && <sup className="badge">{(p.settings?.pending ?? 0) + (p.files.badge?.n ?? 0)}</sup>}
               <span className="caret" aria-hidden>▾</span>
             </button>

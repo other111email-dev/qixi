@@ -63,7 +63,8 @@ for (const app of ["zhinu", "niulang"] as const) for (const size of SIZES) {
         await p.screenshot({ path: `${SHOTS}/${app}-${size[0]}-${n}-${colorScheme}.png` });
       }
     };
-    if (app === "niulang" && await p.getByTestId("phone-note").count()) await p.getByTestId("phone-note").getByRole("button", { name: "OK" }).tap();
+    // Said once in a browser, in a row of its own until OK: it is there for every new one.
+    if (app === "niulang") await p.getByTestId("phone-note").getByRole("button", { name: "OK" }).tap();
     await expect(p.locator("header.bar")).toHaveCount(0);
     await expect(p.locator(".dv-tab").filter({ visible: true })).toHaveCount(0);
     await fits(p);
@@ -131,7 +132,7 @@ for (const app of ["zhinu", "niulang"] as const) for (const size of SIZES) {
 
     // Settings is a window like the others, and Close is beside its name.
     await (await menu(p, "Windows")).getByRole("button", { name: "Settings", exact: true }).tap();
-    await expect(tools(p).getByRole("button", { name: "Windows: Settings" })).toBeVisible();
+    await expect(tools(p).getByRole("button", { name: /^Windows: Settings/ })).toBeVisible();
     await (await menu(p, "Windows")).getByRole("button", { name: "Close settings" }).tap();
     await expect(tools(p).getByRole("button", { name: /^Windows: (Schematic|3D)/ })).toBeVisible();
     await p.context().close();
@@ -170,8 +171,17 @@ test("the talk lies over the drawing: two bubbles, a question with its buttons, 
   expect(await hit()).toBe(true);
   await oneBox(p);
   // A room whose list hasn't come yet has no name: it is not "my agent" for what others read.
-  await p.evaluate(async (path) => ((await import(/* @vite-ignore */ path)) as { chatBar: { set(x: unknown): void } }).chatBar.set({ room: "" }), `/@fs${resolve(import.meta.dirname, "../../..")}/packages/workbench/src/chat/chat-bar.ts`);
-  await expect(p.getByRole("button", { name: "Who reads it: Thread" })).toBeVisible();
+  // (Read in the same breath: the list's answer gives the name back.)
+  const unnamed = await p.evaluate(async (path) => {
+    const { chatBar } = (await import(/* @vite-ignore */ path)) as { chatBar: { get(): { room?: string }; set(x: unknown): void } };
+    const was = chatBar.get().room, says = () => document.querySelector(".phone-to")!.getAttribute("aria-label");
+    chatBar.set({ room: "" });
+    for (let i = 0; i < 20 && says() !== "Who reads it: Thread"; i++) await Promise.resolve();
+    const said = says();
+    chatBar.set({ room: was });
+    return said;
+  }, `/@fs${resolve(import.meta.dirname, "../../..")}/packages/workbench/src/chat/chat-bar.ts`);
+  expect(unnamed).toBe("Who reads it: Thread");
   // Also over the whole chat while that shows a room.
   await (await menu(p, "Windows")).getByRole("button", { name: "Whole chat" }).tap();
   await expect(go).toBeVisible();

@@ -16,7 +16,7 @@ const loaded = (page: Page) => expect(page.getByTestId("viewer").first()).not.to
 async function viewCubeCommand(page: Page) {
   // A phone has the key strip under its tool button (Q0126).
   await page.getByRole("button", { name: /^Tools:/ }).click();
-  const keys = page.getByTestId("key-strip").first().getByRole("button", { name: /^Keys and commands/ });
+  const keys = page.locator(".phone-sheet").getByRole("button", { name: /^Keys and commands/ });
   await keys.scrollIntoViewIfNeeded();
   await keys.click();
   const index = page.getByRole("dialog", { name: "Hotkeys" });
