@@ -68,6 +68,7 @@ import type { FaultsMethods } from "./faults-protocol.ts";
 import type { AnswersMethods } from "./answers-protocol.ts";
 import type { UnitsMethods } from "./units-protocol.ts";
 import type { LabMethods, LabPending, LabTermLine } from "./lab-protocol.ts";
+import type { LabAsk, LabShared, LabSharedMethods } from "./lab-shared-protocol.ts";
 import type { BigPlotInfo, PlotBigMethods } from "./plot-big.ts";
 import type { DiagnosisMethods } from "./diagnosis-protocol.ts";
 import type { KbInkMethods, KbKeepMethods, KbWhiteboardMethods } from "./kb-ink-protocol.ts";
@@ -640,7 +641,7 @@ export interface KbAbout {
   pointsHere: { rel: string; via: string; text?: string; from: KbItem }[];
 }
 
-export interface Methods extends SimMethods, CodeMethods, ArduinoMethods, TextEditMethods, PythonMethods, DatasheetMethods, Models3dMethods, LayoutEditMethods, TrashMethods, ProjectCopyMethods, RouteMethods, PourMethods, LayoutMeasureMethods, ParasiticsMethods, LibraryMethods, MasksMethods, BindMethods, SystemMethods, UnitsMethods, LabMethods, FaultsMethods, AnswersMethods, DiagnosisMethods, KbInkMethods, KbWhiteboardMethods, KbKeepMethods, PlotBigMethods, OpenDialogMethods, WikiMethods, AccessMethods, BackupMethods, AiMethods, AiProgramMethods, ServerMethods, PeopleMethods {
+export interface Methods extends SimMethods, CodeMethods, ArduinoMethods, TextEditMethods, PythonMethods, DatasheetMethods, Models3dMethods, LayoutEditMethods, TrashMethods, ProjectCopyMethods, RouteMethods, PourMethods, LayoutMeasureMethods, ParasiticsMethods, LibraryMethods, MasksMethods, BindMethods, SystemMethods, UnitsMethods, LabMethods, LabSharedMethods, FaultsMethods, AnswersMethods, DiagnosisMethods, KbInkMethods, KbWhiteboardMethods, KbKeepMethods, PlotBigMethods, OpenDialogMethods, WikiMethods, AccessMethods, BackupMethods, AiMethods, AiProgramMethods, ServerMethods, PeopleMethods {
   /** `role`: the role this connection acts in (D0069), from the server's local config; ask for a lower one with `actor.role`. */
   /** `client`: what kind of client this is (D0078), for the session map; otherwise the server guesses from the connection. */
   /**
@@ -1374,6 +1375,10 @@ export interface Events extends DatasheetEvents, Models3dEvents, LayoutEditEvent
   labSupply: { id: string; channels: LabSupplyChannel[] };
   /** New lines in the Lab console's terminal (D0463). */
   labTerminal: { lines: LabTermLine[] };
+  /** Who shares an instrument from their own desk now (Qixi Q0116); `ended`: one that just went, with why in a sentence. */
+  labShared: { shares: LabShared[]; ended?: { id: string; text: string } };
+  /** A question for the instrument this page shares; only ever sent to the connection that shares it. */
+  labAsk: LabAsk;
   /** A big plot's summaries moved on, finished or failed (D0464); to the connection that opened it. */
   plotBig: BigPlotInfo;
   /** The simulation model library changed (D0122). */
@@ -1398,6 +1403,8 @@ export interface Events extends DatasheetEvents, Models3dEvents, LayoutEditEvent
   chat: ChatEvent;
   /** Which AIs there are, who may use them or how much is used changed (ai-protocol.ts): ask again. To owners and the person it is about. */
   ai: null;
+  /** How many ask to join this Qixi now (Qixi Q0110; additive in zhinu/v6): to owners. */
+  joinAsks: { waiting: number };
   /** The session map changed (D0078); only to connections that called session.map. */
   sessionMap: SessionMap;
   /** Wires that just carried something (no content), batched; only to connections that called session.map. */

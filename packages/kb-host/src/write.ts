@@ -8,12 +8,12 @@
  */
 import { appendFileSync, closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { adviceFor, diffKnowledge, fixLinksInText, isKnowledgePath, knowledgeWritePath, newFindings, planWrite, prepareNode, readKnowledgeFile, type Finding, type KnowledgeNode, type WriteRequest, type Writer } from "@zhinu/kb";
+import { adviceFor, buildIndex, diffKnowledge, hashText, fixLinksInText, isKnowledgePath, knowledgeWritePath, newFindings, planWrite, prepareNode, readKnowledgeFile, type Finding, type KnowledgeNode, type WriteRequest, type Writer } from "@zhinu/kb";
 import { appendKnowledgeHistory, splitLegacyKnowledge } from "./knowledge-dir.ts";
-import { adoptOpen, openKb, type OpenedKb } from "./index.ts";
+import { adoptOpen, openKb, type OpenedKb, readConfig, readOwnership } from "./index.ts";
 import { mayWriteRules } from "./rule-files.ts";
 import { resolveUnitPath } from "./units-home.ts";
-import { foldersStay, inTurn, sameAsSeen, see, type Seen, untilFresh, writesOf } from "./write-turn.ts";
+import { FileChanged, foldersStay, inTurn, sameAsSeen, see, type Seen, untilFresh, writesOf } from "./write-turn.ts";
 
 export interface WriteResult {
   written: boolean;
@@ -197,6 +197,53 @@ async function writeOne(rootArg: string, reqIn: WriteRequest, writer: Writer, op
   recordWrite(before.root, metric("written", codes, plan.path));
   const head = `${plan.created ? "Created" : "Updated"} ${plan.id} in ${plan.path}.`;
   return { written: true, path: plan.path, id: plan.id, created: plan.created, mode, problems, message: problems.length ? `${head} Written, but it brings ${problems.length} problem(s) (warn mode); please fix:\n${advice}` : head };
+}
+
+/**
+ * A write of a file that is one node of its own and points at nothing (ink, Qixi Q0107): checked by itself, without
+ * opening the knowledge base. A pen stroke's save opened, indexed and saved the index of everything (3 s and more on
+ * Ben's), and every other call waited for it.
+ *
+ * What holds as in `writeNode`: who, when and unverified are stamped, the file's own checks and its home in the
+ * ownership table are run (on an index of this one file), the write is in the metrics, and nothing is written over
+ * unseen: `from` is the file's text the node was made from (undefined: no file), and if it is another by now this throws
+ * `FileChanged` (`untilFresh` makes the node again). What is left to the next open, which reads the file since its stamp
+ * is new: the saved index, and whether another file carries the same id (the caller looks for that, `kb check` says it).
+ *
+ * It takes no turn with the other writes: they change other files, and a full write to this one looks again before it
+ * writes, too. In block mode, or when the node links, quotes, claims or is about anything, it is `writeNode`.
+ */
+export async function writeNodeAlone(root: string, req: WriteRequest, writer: Writer, from: string | undefined, opts: WriteOpts = {}): Promise<WriteResult> {
+  mayWriteRules(req.path);
+  const t0 = performance.now();
+  const now = (opts.now ?? (() => new Date()))();
+  const seen: Seen = new Map();
+  if (see(root, seen, req.path) !== from) throw new FileChanged(req.path);
+  const kb = readConfig(root);
+  const { ownership } = readOwnership(root);
+  if (!kb || ownership?.mode === "block") return writeNode(root, req, writer, opts);
+  const indexOf = (text: string | undefined) => buildIndex(text === undefined ? [] : [{ path: req.path, size: text.length, stamp: hashText(text) }], async () => text!, { kb, ...(ownership ? { ownership } : {}) });
+  const before = await indexOf(from);
+  const node = prepareNode(before, req, writer, now.toISOString());
+  const plan = planWrite(before, req, node, from);
+  const metric = (outcome: MetricLine["outcome"], codes: string[]) => {
+    const id = typeof req.node.id === "string" ? req.node.id : undefined;
+    const prior = recentMetrics(root, now).reverse().find((m) => m.by === writer.id && m.id === id);
+    const retry = !!prior && prior.codes.length > 0 && now.getTime() - Date.parse(prior.at) < RETRY_WINDOW_MS;
+    recordWrite(root, { at: now.toISOString(), by: writer.id, ...(writer.model ? { model: writer.model } : {}), ...(id ? { id } : {}), ...(plan.ok ? { path: plan.path } : {}), mode: "warn", outcome, codes, ms: Math.round(performance.now() - t0), retry });
+  };
+  if (!plan.ok) {
+    metric("refused", ["invalid-write"]);
+    return { written: false, mode: "warn", problems: [], message: `Not written: ${plan.reason}.` };
+  }
+  const after = await indexOf(plan.text);
+  if (Object.values(after.nodes).some((n) => n.about.length || n.is.length || n.links.length || n.quotes?.length || n.supersedes?.length || n.claims)) return writeNode(root, req, writer, opts);
+  const problems = newFindings(before.findings, after.findings, plan.id, plan.path);
+  sameAsSeen(root, seen); // from here to the rename nothing waits
+  writeAtomic(join(root, plan.path), plan.text);
+  metric("written", problems.map((p) => p.code));
+  const head = `${plan.created ? "Created" : "Updated"} ${plan.id} in ${plan.path}.`;
+  return { written: true, path: plan.path, id: plan.id, created: plan.created, mode: "warn", problems, message: problems.length ? `${head} Written, but it brings ${problems.length} problem(s) (warn mode); please fix:\n${problems.map((p) => `- ${p.severity}: ${adviceFor(p)}`).join("\n")}` : head };
 }
 
 /**

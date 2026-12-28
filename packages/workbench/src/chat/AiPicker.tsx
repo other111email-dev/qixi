@@ -4,7 +4,7 @@
  * isn't an owner has it over the chat; an owner in the model settings, once the server has AIs. The session decides
  * all of it (`ai.mine`); nothing is kept in the browser, a key least of all.
  */
-import { AI_SPAN_NAMES, type AiChoice, aiFullText, type AiMine, type AiOwnKind, type AiProgram, type AiSpan, aiUntilText, type AiUse, type ChatStatus, type SessionClient } from "@zhinu/core";
+import { AI_SPAN_NAMES, type AiChoice, aiFullText, type AiMine, type AiOwnKind, type AiProgram, type AiSpan, aiUntilText, type AiUse, type ChatStatus, type SessionClient, kbAddress } from "@zhinu/core";
 import { type FormEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { type AiFollower, followAi } from "./follow-ai.ts";
 
@@ -193,7 +193,7 @@ function OwnProgram({ client }: { client: Client }) {
   const load = useCallback(() => client.call("ai.programs", {}).then((r) => setList(r.programs), (e: Error) => setError(e.message)), [client]);
   useEffect(() => void load(), [load]);
   const connect = () => void client.call("ai.program.add", { name: "Claude Code" }).then((r) => {
-    setMade({ key: r.key, url: r.url ?? `${location.origin}/mcp` });
+    setMade({ key: r.key, url: r.url ?? `${location.origin}${kbAddress("/mcp")}` });
     setCopied(false);
     setError("");
     return load();

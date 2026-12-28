@@ -126,6 +126,11 @@ export class AiHost {
     }
   }
 
+  /** Why nothing can be done with its file now. */
+  get unreadable(): string | undefined {
+    return this.broken;
+  }
+
   private at = () => new Date((this.o.now ?? Date.now)()).toISOString();
 
   private save(person?: string): void {

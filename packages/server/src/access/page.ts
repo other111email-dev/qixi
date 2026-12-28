@@ -101,37 +101,73 @@ addEventListener("pageshow", () => { for (const b of document.querySelectorAll("
 
 const escape = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
+/** The one button of somebody whom nobody invited (Q0110): to ask, or to come in where anyone may. Who asks is in the sealed cookie, not here; the answer's words take the page's place. */
+const press = (what: "ask" | "enter") => `const b = document.getElementById("on"), p = document.querySelector("p");
+b.onclick = async () => {
+  b.disabled = true;
+  try {
+    const a = await fetch("/sign-in", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ${what}: true }) }), r = await a.json();
+    if (r.in) return on();
+    p.textContent = r.text || r.error || "That didn't work. Try again.";
+    if (r.title) document.title = document.querySelector("h1").textContent = r.title;
+    // Answered, or this page is of no use any more (too old, the server started again, turned off): the button leads back to signing in.
+    if (r.title || a.status === 400 || a.status === 409) { b.textContent = "Back to Qixi"; b.onclick = on; }
+  } catch { p.textContent = "Qixi didn't answer. Try again."; }
+  b.disabled = false;
+};`;
+const PRESS = { ask: "Ask to join", enter: "Come in" };
+
 /**
  * What the browser gets when it comes back from a service. A page and no redirect: the sign-in cookie is SameSite=Strict, so
  * a browser sends it only with what a page of this Qixi asks for. `on`: it goes on by itself.
+ * `press`: its button asks to join, or lets them in, instead.
  */
-export function afterServicePage(o: { nonce: string; title: string; text: string; on: boolean }): string {
+export function afterServicePage(o: { nonce: string; title: string; text: string; on: boolean; press?: "ask" | "enter" }): string {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>${escape(o.title)}</title><style nonce="${o.nonce}">${CSS}</style></head><body><main>
-<h1>${escape(o.title)}</h1><p role="status">${escape(o.text)}</p><button id="on">${o.on ? "Go on" : "Back to Qixi"}</button>
+<h1>${escape(o.title)}</h1><p role="status">${escape(o.text)}</p><button id="on">${o.on ? "Go on" : o.press ? PRESS[o.press] : "Back to Qixi"}</button>
 <script nonce="${o.nonce}">"use strict";
 ${GO}
 // What the service sent goes out of the address bar and the history.
 history.replaceState(null, "", "/sign-in");
 const on = () => { const to = sessionStorage.getItem("${BACK}") || "/"; sessionStorage.removeItem("${BACK}"); leave(to); };
 document.getElementById("on").onclick = on;
-${o.on ? "on();" : ""}</script>
+${o.on ? "on();" : o.press ? press(o.press) : ""}</script>
 </main></body></html>`;
 }
 
-/** `form`: whether a link could work here at all. `services`: what else people can sign in with. */
-export function signInPage(o: { nonce: string; form: boolean; services?: SignInService[] }): string {
-  const services = o.services ?? [];
+/** `form`: whether a link could work here at all. `services`: what else people can sign in with; `asking`: also to ask to join; `anyone`: also to come in. */
+export function signInPage(o: { nonce: string; form: boolean; services?: SignInService[]; asking?: boolean; anyone?: boolean }): string {
+  const services = o.services ?? [], anyone = !!o.anyone && services.length > 0, asking = anyone || (!!o.asking && services.length > 0);
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>Sign in to Qixi</title><style nonce="${o.nonce}">${CSS}${services.length ? WITH_CSS : ""}</style></head><body><main>
 <h1>${o.form ? "Sign in to Qixi" : "Qixi answers only its own computer"}</h1>
 ${o.form
-    ? `<p id="say" role="status">You need a link from the owner of this Qixi: open it in this browser, or paste it here.</p>
+    ? `<p id="say" role="status">You need a link from the owner of this Qixi: open it in this browser, or paste it here.${anyone ? " Without one, choose an account below: for now anyone may come in." : asking ? " Without one, choose an account below: then you can ask to join." : ""}</p>
 <form id="paste"><input id="link" aria-label="Sign-in link" placeholder="https://…/sign-in#…" autocomplete="off" spellcheck="false"><button>Continue</button></form>
 <button id="in" hidden>Sign in</button>
 ${services.length ? `<div class="with" role="group" aria-label="With an account">${services.map(button).join("")}</div>
-<p class="muted">An account works for people who were invited: open your link first and choose the account here, once. Afterwards it signs you in on any device, without a link. The owner of this Qixi sees which account it is.</p>
+<p class="muted">${asking ? "If you have a link, open it first and choose the account here, once. Afterwards" : "An account works for people who were invited: open your link first and choose the account here, once. Afterwards"} it signs you in on any device, without a link. The owner of this Qixi sees which account it is.</p>
 ` : ""}<p class="muted">There are no passwords${services.length ? " here" : ""}. The owner makes links in Settings, under Server.</p>
 <script nonce="${o.nonce}">${JS}${services.length ? WITH_JS : ""}</script>`
     : `<p>To use it from a phone or another computer, its owner starts it with ZHINU_LAN=1 (this Wi-Fi only) or with sign-in on, and makes a sign-in link in Settings, under People and devices.</p>`}
+</main></body></html>`;
+}
+
+/** For somebody signed in who is in no knowledge base (Q0117): the one thing they can do is make their own. */
+export function nowherePage(o: { nonce: string; person: string; ask: string }): string {
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>Qixi</title><style nonce="${o.nonce}">${CSS}</style></head><body><main>
+<h1>You aren't in a knowledge base here yet</h1><p role="status">You're signed in as ${escape(o.person)}. Make one of your own, or ask whoever invited you to let you into theirs.</p>
+<p class="muted">In Qixi only you see your own. Whoever runs this server can get at everything on it, yours too: they can read its files, or sign in as you.</p><button id="own">Make my own</button>
+<script nonce="${o.nonce}">"use strict";
+const b = document.getElementById("own"), p = document.querySelector("p");
+b.onclick = async () => {
+  b.disabled = true;
+  try {
+    const r = await (await fetch("${o.ask}", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ do: "own" }) })).json();
+    if (r.made) return location.replace("/k/" + r.made + "/");
+    p.textContent = r.error || "That didn't work. Try again.";
+  } catch { p.textContent = "Qixi didn't answer. Try again."; }
+  b.disabled = false;
+};</script>
 </main></body></html>`;
 }
 
@@ -139,6 +175,8 @@ ${services.length ? `<div class="with" role="group" aria-label="With an account"
 /**
  * Pictures on the apps' pages come from this server or are made in the page, so an address that reaches a page (an AI's
  * answer, somebody's note) is never fetched as one. The browser tile's web pages are pages of their own: not held to it.
+ * And no other site shows Qixi inside a page of its own, where a click could be led astray. Nothing of ours does: the
+ * desktop app and its browser tile open whole pages, and Niulang is a part of the same page.
  */
-export const APP_POLICY = "img-src 'self' data: blob:";
+export const APP_POLICY = "img-src 'self' data: blob:; frame-ancestors 'self'";
 export const pagePolicy = (nonce: string) => `default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'`;

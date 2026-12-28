@@ -21,7 +21,7 @@ import { openKnowledge } from "./knowledge-open.ts";
 import { useNiulang } from "./state.tsx";
 import { openInZhinu } from "./other-app.ts";
 import { CELL_VIEW_APP, type CellViewKey } from "@qixi/workbench";
-import { workspaceOrder } from "@zhinu/core";
+import { workspaceOrder, kbAddress, kbWindow } from "@zhinu/core";
 import { ELSEWHERE, onBreadboard, onlyBreadboard, opensHere, pathTo, targetOf, workspaceCells, workspaceRows } from "./workspace-rows.ts";
 import { thisProject } from "./item-sections.ts";
 import { NiulangSettingsCtx } from "./settings.tsx";
@@ -115,7 +115,7 @@ export function WorkspacePanel() {
   const onOpen = (path: string[]) => {
     const k = path.at(-1) ?? "";
     if (k.startsWith("new:")) return openCell(k.slice(4));
-    if (k.startsWith(ELSEWHERE)) return void window.open(`${location.origin}/?design=${encodeURIComponent(k.slice(ELSEWHERE.length))}`, "qixi-zhinu");
+    if (k.startsWith(ELSEWHERE)) return void window.open(`${location.origin}${kbAddress("/")}?design=${encodeURIComponent(k.slice(ELSEWHERE.length))}`, kbWindow("qixi-zhinu"));
     const t = targetOf(path);
     if (!t) return;
     if (t.kind === "cell") return openCellRow(t.id);

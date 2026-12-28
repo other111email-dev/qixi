@@ -76,7 +76,7 @@ import {
 } from "@niulang/core";
 import { knowledgeWritePath, type Writer } from "@zhinu/kb";
 import { agentEditsDefault } from "@zhinu/core";
-import { cellNamesNow, cellsOfName, CellTaken, holdIndexSaves, listProjects, readCellTableText, viewFolders, withBreadboard, writeNode, writeNodes } from "@zhinu/kb-host";
+import { cellIndexOnce, cellNamesNow, cellsOfName, CellTaken, holdIndexSaves, listProjects, readCellTableText, viewFolders, withBreadboard, writeNode, writeNodes } from "@zhinu/kb-host";
 import { parseCellTable, pickRow, rowChoices } from "@zhinu/core";
 import { bodiesUsing, BodyNotFound, bodyCommands, cutsOf, paramValues, stepsOf } from "./body.ts";
 import { outputsCommands } from "./outputs.ts";
@@ -224,6 +224,8 @@ function treeStamp(root: string, sources = false): { sig: string; racy: string[]
       // The index Qixi rewrites on every open isn't a change, nor are backups, trash, metrics. By folder names, not "/"
       // (batch 40 q6: on Windows the index was never skipped, so the knowledge base was never kept and every item open
       // read it all again).
+      // Nor is ink (Qixi Q0107): nothing Niulang makes is read from it, and each stroke made the next 3D open read all again.
+      if (e.name === "ink" && e.isDirectory() && dir === join(root, "chat")) continue;
       if (UNSIGNED_KB_FOLDERS.has(e.name) && e.isDirectory() && (dir === join(root, "_kb") || dir === join(root, "_kb", "local"))) continue;
       if (e.isDirectory()) {
         if (sources && e.name === "derived") continue;
@@ -802,8 +804,8 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
       const v = await (async () => {
         const { data } = await open();
         const file = data.assemblies.get(raw.item.id)?.file;
-        const rs = file ? readRoutes(root, file) : [];
-        return rs.length ? { ...v0, routes: rs.map((r) => routeAnswer(root, data, v0, r, methodOn("fit.check", on))) } : v0;
+        const rs = file ? readRoutes(root, file) : [], index = cellIndexOnce(root);
+        return rs.length ? { ...v0, routes: rs.map((r) => routeAnswer(root, data, v0, r, methodOn("fit.check", on), index)) } : v0;
       })();
       // A configurable cell (Qixi Q0007): the row's choice fills each option (an instance by alias or id), or leaves it out.
       const text = readCellTableText(root, raw._dir);

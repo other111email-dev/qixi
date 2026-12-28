@@ -4,22 +4,29 @@
  * step, and the default words for ink in a place. Also an in-memory store (tests, a page with no server).
  */
 import { describePlace, type InkDescription, inkLifetime, inkSpaceKey, type InkSpace, placeName, type PlaceInfo, type Stroke } from "@zhinu/core";
-import type { InkMark, InkStore, NewInk } from "../adapters.ts";
+import type { InkAsKept, InkMark, InkStore, NewInk } from "../adapters.ts";
 
 /** A stroke in its place, as the ink layer keys it. */
 export const strokeKey = (space: InkSpace, id: string) => `${inkSpaceKey(space)}\u0001${id}`;
 
 /** Each stroke is one mark; one kept flat on a 3D view says so (Qixi Q0088). */
-export const newInk = (items: { space: InkSpace; stroke: Stroke; flat?: boolean }[]): NewInk[] => items.map(({ space, stroke, flat }) => ({ strokes: [stroke], space, ...(flat ? { flat } : {}) }));
+export const newInk = (items: { space: InkSpace; stroke: Stroke; flat?: boolean; kept?: InkAsKept; dragged?: boolean; from?: string }[]): NewInk[] =>
+  items.map(({ space, stroke, flat, kept, dragged, from }) => ({ strokes: [stroke], space, ...(flat ? { flat } : {}), ...(kept ? { kept } : {}), ...(dragged ? { dragged } : {}), ...(from ? { from } : {}) }));
 
-/** Remove strokes (by `strokeKey`): their marks go; strokes sharing a mark with ones that stay are added back on their own (`flat`: which of those stay flat on a 3D view). */
-export function inkRemoval(marks: InkMark[], keys: Set<string>, flat?: InkStore["flat"]): { erase: string[]; add: NewInk[] } {
+/** A kept stroke with another's look: its colour and words, not its place. */
+export const withLook = (k: InkAsKept, look: Stroke): InkAsKept => ({ ...k, stroke: { ...k.stroke, color: look.color, ...(look.text !== undefined ? { text: look.text } : {}) } });
+
+/** Remove strokes (by `strokeKey`): their marks go; strokes sharing a mark with ones that stay are added back on their own (`flat`: which of those stay flat on a 3D view; `kept`: as the store keeps them). */
+export function inkRemoval(marks: InkMark[], keys: Set<string>, flat?: InkStore["flat"], kept?: InkStore["asKept"]): { erase: string[]; add: NewInk[] } {
   const out = { erase: [] as string[], add: [] as NewInk[] };
   for (const o of marks) {
     const hit = o.strokes.filter((s) => keys.has(strokeKey(o.space, s.id)));
     if (!hit.length) continue;
     out.erase.push(o.id);
-    out.add.push(...newInk(o.strokes.filter((s) => !keys.has(strokeKey(o.space, s.id))).map((stroke) => ({ space: o.space, stroke, ...(flat?.(o, stroke.id) ? { flat: true } : {}) }))));
+    out.add.push(...newInk(o.strokes.filter((s) => !keys.has(strokeKey(o.space, s.id))).map((stroke) => {
+      const k = kept?.(o, stroke.id);
+      return { space: o.space, stroke, ...(flat?.(o, stroke.id) ? { flat: true } : {}), ...(k ? { kept: k } : {}) };
+    })));
   }
   return out;
 }
@@ -31,6 +38,17 @@ export function sameFlat<I extends { flat?: boolean }>(now: readonly I[], back: 
     if (flat) b.flat = true;
     else if (flat === false) delete b.flat;
   });
+}
+
+/**
+ * What an undo step remembers of how a stroke is kept, when that stroke is put back or changed again. `flat`: is it flat
+ * now (also when that is still on its way; undefined: not known); `now`: as it is kept, undefined while it is on its way
+ * to flat or into 3D. What was remembered of the other kind is dropped then, or "Put it in 3D" and Undo right after it
+ * brought the flat one back. `look`: the colour or words it is given, at the place it has now.
+ */
+export function sameKept(i: { kept?: InkAsKept }, flat: boolean | undefined, now: InkAsKept | undefined, look?: Stroke): void {
+  if (now && look) i.kept = withLook(now, look);
+  else if (i.kept && flat !== undefined && !!i.kept.flat !== flat) delete i.kept;
 }
 
 /**

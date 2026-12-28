@@ -11,7 +11,7 @@ import { createUnit, loadUnits, logUnitEvent, resolveDesignDir } from "@zhinu/kb
 import { readTable } from "./cell-table-host.ts";
 import { asBuiltHandlers } from "./units-asbuilt.ts";
 import { loadItem } from "./system.ts";
-import { foldersStay, inTurn, relKey, unitHome } from "@zhinu/kb-host";
+import { cellIndexOnce, foldersStay, inTurn, relKey, unitHome } from "@zhinu/kb-host";
 
 type UnitsMethod = Extract<keyof Methods, `units.${string}`>;
 type Handlers = { [M in UnitsMethod]: (params: Methods[M]["params"], client: { actor: Actor }) => Promise<Methods[M]["result"]> | Methods[M]["result"] };
@@ -67,8 +67,9 @@ export function unitsHandlers(host: UnitsHost): Handlers {
       if (!names.has(item)) names.set(item, design(item)?.name);
       return names.get(item);
     };
+    const index = cellIndexOnce(ws());
     const extra = tree.children.filter((c) => c.slot && !known.has(c.slot)).map((c) => ({ slot: c.slot!, item: c.record?.item ?? "" }));
-    return [...blocks.map((b) => ({ slot: b.ref, item: resolveDesignDir(ws(), b.item) })), ...extra].map((s) => {
+    return [...blocks.map((b) => ({ slot: b.ref, item: resolveDesignDir(ws(), b.item, index) })), ...extra].map((s) => {
       const occ = tree.children.find((c) => c.slot === s.slot)?.serial;
       const name = s.item ? nameOf(s.item) : undefined;
       return { ...s, ...(name ? { name } : {}), ...(occ ? { occupant: occ } : {}) };

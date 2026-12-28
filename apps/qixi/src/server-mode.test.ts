@@ -39,12 +39,12 @@ beforeAll(async () => {
 });
 afterAll(() => s.close());
 
-function ask(path: string, headers: Record<string, string> = PROXY, post?: unknown): Promise<{ status: number; body: string; cookie: string }> {
+function ask(path: string, headers: Record<string, string> = PROXY, post?: unknown): Promise<{ status: number; body: string; cookie: string; policy: string }> {
   return new Promise((ok, no) => {
     const r = request({ host: "127.0.0.1", port: s.port, path, method: post === undefined ? "GET" : "POST", headers }, (res) => {
       let body = "";
       res.on("data", (d) => (body += d));
-      res.on("end", () => ok({ status: res.statusCode ?? 0, body, cookie: String(res.headers["set-cookie"] ?? "") }));
+      res.on("end", () => ok({ status: res.statusCode ?? 0, body, cookie: String(res.headers["set-cookie"] ?? ""), policy: String(res.headers["content-security-policy"] ?? "") }));
     });
     r.on("error", no);
     r.end(post === undefined ? undefined : JSON.stringify(post));
@@ -85,6 +85,12 @@ describe("who gets an answer", () => {
         expect([401, 403], path).toContain(r.status);
         expect(r.body, path).not.toMatch(/<title>(zhinu|niulang)/);
       }
+  });
+
+  it("no other site shows a page of Qixi inside its own", async () => {
+    const cookie = await cookieFor("Fay", "viewer");
+    for (const path of ["/", "/niulang/"]) expect((await ask(path, { ...PROXY, cookie })).policy, path).toMatch(/img-src 'self' data: blob:; frame-ancestors 'self'$/);
+    expect((await ask("/sign-in")).policy).toContain("frame-ancestors 'none'");
   });
 
   it("over https only: a request the proxy got without it is refused, and the cookie is bound to the host", async () => {

@@ -15,6 +15,7 @@ import { listDesigns } from "./designs.ts";
 import { defaultKb, designDir, migrateLegacy, migrateToKb } from "./workspace.ts";
 import { cellOfDesignDir } from "@zhinu/kb";
 import { migrateCellFiles, migrateChatIndexV4, migrateChatLayout, migrateKbV6, migrateKbV7, migrateKbV8, migrateKbV9, migrateKbV10, migrateKbV11, migrateKbV12, migrateKbV13, migrateKbV14, migrateKbV15, migrateKbV16, migrateKbV17, migrateKbV18, migrateKbV19, migrateKbV20, migrateKbV21, migrateRootLayout, migrateToProjects } from "@zhinu/kb-host";
+import { NewerKbError, refuseNewerKb, UnreadableKbError } from "@zhinu/kb-host/newer";
 import { installLayoutFootprintSource } from "./layout-store.ts";
 import { migrateLibraryFolders, migrationLine } from "./library-migrate.ts";
 import { undoSwap } from "./project-copy/swap.ts";
@@ -91,6 +92,8 @@ export { defaultKb, kbChoice, rememberKb, designDir, migrateToKb, readProjectDir
 export { readLayoutPath, readLayoutView, writeLayoutView, hasLayout, kicadFootprintCell, installLayoutFootprintSource } from "./layout-store.ts";
 export { migrateLibraryFolders, migrationLine, type LibraryMigration } from "./library-migrate.ts";
 
+export { NewerKbError, UnreadableKbError };
+
 export const RPC_PATH = "/rpc";
 
 /** Serve the session on an existing HTTP server's WebSocket upgrades at /rpc. */
@@ -98,6 +101,7 @@ export function attachSession(http: Server, roots: DesignRoots, opts: HostOption
   // Asked for by the environment, but this program doesn't do it: never serve as if it were on.
   if (!opts.server && !["", "0", undefined].includes(process.env["QIXI_SERVER"])) throw new Error("QIXI_SERVER=1 is for the Qixi server (node apps/qixi/src/main.ts): this program can't run as one (Q0059)");
   const workspace = opts.workspace ?? defaultKb();
+  refuseNewerKb(workspace); // before anything is written there (Q0111)
   // Saved designs from the old hidden location move into the visible workspace, once (D0040).
   const moved = migrateLegacy(workspace, (id) => {
     const d = listDesigns(roots).find((x) => x.id === id);

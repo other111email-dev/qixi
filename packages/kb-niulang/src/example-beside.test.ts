@@ -32,7 +32,7 @@ it("Knob arm: schematic, program, parts and assembly beside the old ones, and it
   await call("examples.add", { id: "knob-arm" });
   older("knob-arm");
   const before = bytes("projects/knob-arm");
-  expect((await call("examples.newer", { cell: "knob-arm" })).newer.text).toBe("Qixi has a newer Knob arm than this one.");
+  expect((await call("examples.newer", { cell: "knob-arm" })).newer.text).toBe("Qixi's example Knob arm was updated after this one was added.");
   const { designId, made } = await call("examples.add", { id: "knob-arm", another: true });
   expect([designId, made]).toEqual(["knob-arm-2", true]);
   expect(bytes("projects/knob-arm")).toEqual(before);

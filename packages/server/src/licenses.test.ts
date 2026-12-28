@@ -87,7 +87,7 @@ describe("the licence list from the local server", () => {
     const page = get("/api/licenses/page");
     expect(page.headers["content-type"]).toMatch(/text\/html/);
     expect(page.body).toContain("Qixi uses Open CASCADE Technology (OCCT)");
-    expect(page.body).toContain('href="/api/licenses/OCCT_LGPL_EXCEPTION.txt"');
+    expect(page.body).toContain('href="./OCCT_LGPL_EXCEPTION.txt"');
     expect(page.body).not.toMatch(/https?:\/\/[^"]*\.(css|js)\b/); // nothing fetched from outside
     const text = get("/api/licenses/OCCT_LGPL_EXCEPTION.txt");
     expect(text.headers["content-type"]).toMatch(/text\/plain/);
@@ -109,6 +109,6 @@ describe("the licence list from the local server", () => {
     const html = licencePage({ about: "<a>", occt: "x & y", files: [{ file: "a b.txt", title: "<t>", covers: "c", source: "s" }] });
     expect(html).toContain("&lt;a&gt;");
     expect(html).toContain("x &amp; y");
-    expect(html).toContain('href="/api/licenses/a%20b.txt"');
+    expect(html).toContain('href="./a%20b.txt"');
   });
 });
