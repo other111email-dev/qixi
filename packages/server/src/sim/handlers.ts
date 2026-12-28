@@ -4,7 +4,7 @@
  * run as knowledge through the command API (`sim.run.record`), so every
  * result carries its actor and provenance (D0016).
  */
-import { type CopperInSimulation, copperInSimulation, type DeckNodes, type NetParasitics } from "@zhinu/board";
+import { type CopperInSimulation, copperInSimulation, type DeckNodes, type NetParasitics } from "@zhinu/board/parasitics";
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, normalize, posix, resolve as resolvePath, sep } from "node:path";

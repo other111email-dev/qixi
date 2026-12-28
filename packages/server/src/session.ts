@@ -204,7 +204,7 @@ import type { HostAddon, HostAddonHandler } from "./host-addon.ts";
 import { kbInkHandlers } from "./kb-ink.ts";
 import { keepThis } from "./kb-keep.ts";
 import { LabHostState } from "./lab.ts";
-import { capturesOf, isOwnCapture, SharedLab, withoutOthersCaptures, withoutOwnCaptures } from "./lab-shared.ts";
+import { capturesOf, findingsSeen, keptFrom, othersCaptures, SharedLab, unseenBy, withoutOwnCaptures } from "./lab-shared.ts";
 import { BigPlots } from "./plot-big.ts";
 import { diagnosisHandlers } from "./diagnosis.ts";
 import { deviceOf, isAgentBrowser, SessionMapHost } from "./session-map.ts";
@@ -1767,10 +1767,10 @@ export class Session {
     const person = this.standing(c)?.person, id = person === undefined ? undefined : this.gate.store.personId(person);
     return { mine: id === undefined ? undefined : capturesOf(id) };
   }
-  /** The knowledge base as this connection's person sees it (Q0116): others' own captures aren't in it, for the owner neither. */
+  /** The knowledge base, and what in it isn't for this connection's person (Q0116): others' own captures, for the owner neither. */
   private async kbSeenBy(c: Client) {
     const kb = await openZhinuKb(this.workspace!), hides = this.hidesCaptures(c);
-    return hides ? { ...kb, index: withoutOthersCaptures(kb.index, hides.mine) } : kb;
+    return { kb, hides, gone: hides ? othersCaptures(kb.index, hides.mine) : new Set<string>() };
   }
 
   private guardContext(person: string): GuardContext {
@@ -4145,20 +4145,22 @@ export class Session {
       const ws = this.workspace;
       const rel = (x: string) => relative(ws, itemDir(x)).split(sep).join("/");
       const scope = (part || net) && dir ? { here: rel(dir), others: scanWorkspace(ws).map((w) => rel(w.dir)) } : undefined;
-      return kbAbout(await this.kbSeenBy(client), lookup, title, scope);
+      const { kb, gone } = await this.kbSeenBy(client);
+      return kbAbout(kb, lookup, title, scope, gone);
     },
     "kb.pointsHere": async ({ path }, client) => {
       if (!this.workspace || !isKb(this.workspace)) return { pointsHere: [] };
       this.flush();
-      return { pointsHere: kbPointsHere(await this.kbSeenBy(client), path) };
+      const { kb, gone } = await this.kbSeenBy(client);
+      return { pointsHere: kbPointsHere(kb, path, gone) };
     },
     "kb.problemsFor": async ({ ids }, client) => {
       if (!this.workspace || !isKb(this.workspace) || !ids.length) return { text: "", codes: [] };
       const t0 = performance.now();
       this.flush();
-      const { index } = await this.kbSeenBy(client);
+      const { kb: { index }, hides, gone } = await this.kbSeenBy(client);
       const mine = new Set(ids);
-      const problems = index.findings.filter((f) => f.severity !== "info" && ((f.node && mine.has(f.node)) || (f.others ?? []).some((o) => mine.has(o))));
+      const problems = (hides ? findingsSeen(index, hides.mine, gone) : index.findings).filter((f) => f.severity !== "info" && ((f.node && mine.has(f.node)) || (f.others ?? []).some((o) => mine.has(o))));
       const codes = problems.map((p) => p.code);
       if (client.actor.kind === "agent") {
         recordWrite(this.workspace, { at: host.now(), by: client.actor.model, model: client.actor.model, id: ids.join(","), mode: index.ownership?.mode ?? "warn", outcome: "written", codes, ms: Math.round(performance.now() - t0), retry: false });
@@ -4168,8 +4170,8 @@ export class Session {
     "kb.resolve": async ({ ref }, client) => {
       if (!this.workspace || !isKb(this.workspace)) return {};
       this.flush();
-      const { index } = await this.kbSeenBy(client);
-      const t = kbResolve(index, ref).find((x) => "node" in x);
+      const { kb: { index }, gone } = await this.kbSeenBy(client);
+      const t = kbResolve(index, ref).find((x) => "node" in x && !gone.has(x.node.id));
       return t && "node" in t ? { path: t.node.path } : {};
     },
     // e19 (Qixi Q0012): observations, doubts, attempts, … at the lowest level that holds all they are about.
@@ -4268,13 +4270,14 @@ export class Session {
       if (!this.workspace || !isKb(this.workspace)) return { text: "The workspace isn't a knowledge base yet." };
       this.flush();
       const hides = this.hidesCaptures(client);
-      const shown = (f: { path: string }) => !hides || !isOwnCapture(f.path) || (hides.mine !== undefined && f.path.startsWith(`${hides.mine}/`));
+      const hidden = keptFrom(hides?.mine), shown = (f: { path: string }) => !hides || !hidden(f.path);
       const cellIds = cellIdFindings(this.workspace).filter(shown).map((f) => `  error ${f.code}  ${f.path}: ${f.message}`);
       const jsonl = jsonlFindings(this.workspace).filter(shown).map((f) => `  warning ${f.code}  ${f.path}: ${f.message}`);
       const benches = testbenchFindings(this.workspace).filter(shown).map((f) => `  ${f.severity} ${f.code}  ${f.path}: ${f.message}`); // Q0045
       const models = [...modelNotReportedFindings(this.workspace), ...drawingsLeftBehindFindings(this.workspace)].filter(shown).map((f) => `  warning ${f.code}  ${f.path}: ${f.message}`); // batch 33 c8; batch 35 r1 (kb v15's leftovers)
       models.push(...knowledgeKindFindings(this.workspace).filter(shown).map((f) => `  warning ${f.code}  ${f.path}: ${f.message}`)); // Q0042
-      return { text: [formatCheck((await this.kbSeenBy(client)).index, { all: !!all }), ...cellIds, ...jsonl, ...benches, ...models].join("\n") };
+      const { index } = await openZhinuKb(this.workspace);
+      return { text: [formatCheck(index, { all: !!all, ...(hides ? { unseen: unseenBy(index, hides.mine) } : {}) }), ...cellIds, ...jsonl, ...benches, ...models].join("\n") };
     },
     // Qixi Q0011: what a git merge left undecided in the .jsonl files, shown as Before / After.
     "kb.conflicts": ({ cell }) => {

@@ -30,7 +30,7 @@
  */
 import { useGone } from "@qixi/workbench/reconnect";
 import { isSharedInstrument, type LabSharedFrame,
-  alignPlot, applyPlotOps, looksDigital, axisKey, computedIdOf, computedKey, isComputedKey, pickSignals, unkept, type ComputeAnswer, type ComputedTrace, checkPlotView, differenceName, differenceTrace, filterSignalTree, firstCrossing, fitRange, fitValues, gestureAxes, niceTicks, panRange, parsePlot, plotColumns, plotFromRaw, plotHeader, plotJudge, plotOpenWhy, plotToCsv, plotViewPathFor, PLOT_LOCK_DEFAULTS, resolvePlotMouse, runsOf, shownSignals, siFormat, signalSource, signalsUnder, signalTree, sourceSignal, spiceNodeName, tickLabels, traceKind, unsavedCount, valueAt, firstView, zoomRange,
+  alignPlot, applyPlotOps, looksDigital, axisKey, computedIdOf, computedKey, isComputedKey, pickSignals, unkept, type ComputeAnswer, type ComputedTrace, checkPlotView, differenceName, differenceTrace, filterSignalTree, firstCrossing, fitRange, fitValues, gestureAxes, niceTicks, panRange, parsePlot, plotColumns, plotFromRaw, plotHeader, plotJudge, plotOpenWhy, plotToCsv, plotViewPathFor, PLOT_LOCK_DEFAULTS, resolvePlotMouse, runsOf, shownSignals, siFormat, signalSource, signalsUnder, signalTree, sourceSignal, spiceNodeName, tickLabels, traceKind, unsavedCount, traceAt, firstView, zoomRange,
   flatOfTrace, fromTraceName, netAnchor, netNameOf, pathOfTrace, signalHoverText, withAnchors, type SignalContext,
   badgeOf, cellDirOfPath, kbPathOf, kbRefOf, plotFileWhat, type PlotNames, type PlotWindowInfo, signalPath,
   type BigPlotInfo, type Join, type Marker, type PlotData, type PlotGesture, type PlotGestureAction, type PlotLock, type PlotMeasurement, type PlotOp, type PlotPoint, type PlotSource, type PlotSourceKind, type PlotTrace, type PlotView, type SignalNode, type SimRun, type TickNotation, type TraceKind, type TraceStyle,
@@ -49,6 +49,7 @@ import { SerialOutput } from "../sim/SerialOutput.tsx";
 import { LivePlot } from "../live/LivePlot.tsx";
 import { ComputedCard } from "./ComputedCard.tsx";
 import { openedByPerson, trackOpenGestures } from "./plot-gestures.ts";
+import { drawCut } from "./plot-cut.ts";
 import { type StripZoom, zoomFromView } from "./plot-zoom-merge.ts";
 import { askInChat } from "../ask-about.tsx";
 import { fileIdOf, openTab, type OpenTab, readBytes, readText } from "./tabs.ts";
@@ -260,6 +261,7 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
   const shared = !!p.live && isSharedInstrument(p.live.id);
   const [scope, setScope] = useState<{ frame: LabSharedFrame; got: number }>();
   const [over, setOver] = useState<string>();
+  const [middle, setMiddle] = useState<HTMLElement | null>(null);
   useEffect(() => {
     if (!shared || !client) return;
     const id = p.live!.id;
@@ -1113,7 +1115,7 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
         {opening && client && createPortal(<OpenDialog client={client} title="Open a run or file" accept={plotAccept} placeholder="Filter: tran, divider, .csv…" {...(z.cellInKb ? { near: z.cellInKb } : {})} onClose={() => setOpening(false)} onOpen={openChoice} />, document.body)}
         <button className="chip" onClick={exportCsv} disabled={!data || !shown.size} title="Save the shown traces as CSV (units in the header, where they came from in # lines)">Export…</button>
       </div>
-      {shared && client && <Suspense fallback={null}><SharedScopeStrip client={client} id={p.live!.id} frame={scope?.frame} got={scope?.got} /></Suspense>}
+      {shared && client && <Suspense fallback={null}><SharedScopeStrip client={client} id={p.live!.id} frame={scope?.frame} got={scope?.got} middle={middle} onFit={() => setPaused(false)} /></Suspense>}
       <div className="wb-body plot-main">
         {data && view && list && (
           <aside className="plot-signals" aria-label="Signals and legend">
@@ -1212,7 +1214,8 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
                   {!narrowed && <span className="muted plot-strip-hint" title="Each strip zooms and pans on its own; F fits the strip under the mouse">own zoom and pan · Fit F</span>}
                   {strips.length > 1 && <button className="mini plot-x plot-strip-x" title="Remove this strip and its signals" aria-label={`Remove strip ${k + 1}`} onClick={() => apply([{ op: "removeStrip", strip: s.id }])}>×</button>}
                 </div>
-                {s.signals.map((name) => {
+                {shared && k === 0 && <div className="plot-middle" ref={setMiddle} />}
+                {!shared && s.signals.map((name) => {
                   const warning = data.traces[indexOf.get(name) ?? -1]?.warning;
                   return warning && view.styles[name]?.visible !== false && <div key={name} className="plot-warning" role="note">{nameOf(name)}: {warning}.</div>;
                 })}
@@ -1397,6 +1400,7 @@ function Strip(s: StripProps) {
     const axisStroke = s.dark ? "#c8c4d8" : "#3a3550";
     const grid = { stroke: s.dark ? "#ffffff1a" : "#0000001a", width: 1 };
     const traceOf = (n: string) => data.traces[s.indexOf.get(n) ?? 0]!;
+    const cutOff = (n: string) => traceOf(n).cut;
     const keyOf = (n: string) => axisKey(traceOf(n).unit, s.styles[n]?.yScale);
     const keys = [...new Set(signals.map(keyOf))];
     const fmt = (_u: uPlot, vals: number[]) => tickLabels(vals);
@@ -1442,6 +1446,12 @@ function Strip(s: StripProps) {
           // A strip of only digital traces and buses (D0510): high, low and the X / Z middle, with room round them.
           if (signals.length && signals.every((n) => keyOf(n) !== k || isDigital(traceOf(n)))) return [-0.25, 1.25];
           if (log) return uPlot.rangeLog(Math.max(min, 1e-30), Math.max(max, 1e-29), 10, true) as [number, number];
+          // A trace that was cut off: the scope's whole range, a little more for its edge and the words there.
+          const cuts = signals.flatMap((n) => (keyOf(n) === k && cutOff(n)) || []);
+          if (cuts.length) {
+            const low = Math.min(...cuts.map((c) => c.low), Number.isFinite(min) ? min : Infinity), high = Math.max(...cuts.map((c) => c.high), Number.isFinite(max) ? max : -Infinity);
+            return [low - 0.08 * (high - low), high + 0.08 * (high - low)];
+          }
           // Fit rounds out to ticks (D0464), like x.
           if (!Number.isFinite(min) || !Number.isFinite(max)) return [0, 1];
           const f = fitValues(min, max, 5);
@@ -1463,6 +1473,7 @@ function Strip(s: StripProps) {
         // Samples are dots, functions lines, digital steps (D0464); a samples trace's point and join are its style (D0501).
         const kind = traceKind(t);
         const common = { label: label(s.nameOf(n), t.unit), scale: keyOf(n), stroke: s.colourOf(n), width: st.width ?? 1.5, dash: DASH_PX[st.dash ?? "solid"]!, show: st.visible !== false, spanGaps: true, value: (_u: uPlot, v: number | null) => (v === null ? "—" : isDigital(t) ? (v === 1 ? "1" : v === 0 ? "0" : "X / Z") : `${siFormat(v)}${t.unit ?? ""}`) };
+        if (cutOff(n)) return { ...common, paths: () => null, points: { show: false } }; // drawn whole by drawCut
         if (kind === "samples") {
           // Obviously digital: a solid line, no dots, until the person picks a point or a join.
           if (!st.join && !st.marker && looksDigital(t.x ?? data.x.values, t.y)) return { ...common, points: { show: false } };
@@ -1480,12 +1491,14 @@ function Strip(s: StripProps) {
         // A bus (D0510) draws only its value boxes (drawDigital), not a line.
         if (t.labels) return { ...common, paths: () => null, points: { show: false } };
         if (kind === "steps") return { ...common, paths: uPlot.paths.stepped!({ align: 1 }), points: { show: !!st.points, size: 4 } };
-        return { ...common, points: { show: !!st.points, size: 4 } };
+        // Points left out for a reason (`warning`), without where: no line across them.
+        const holes = !!t.warning && t.y.some((v) => !Number.isFinite(v));
+        return { ...common, spanGaps: !holes, points: { show: !!st.points || holes, size: 4 } };
       }),
     ];
     // The theme's colours for what the strip draws itself (measurements, their labels).
     const css = getComputedStyle(el);
-    const theme = { fg: css.getPropertyValue("--fg").trim() || (s.dark ? "#ece8f6" : "#2b2340"), bg: css.getPropertyValue("--bar").trim() || (s.dark ? "#26222f" : "#ffffff"), accent: css.getPropertyValue("--accent").trim() || (s.dark ? "#a98cff" : "#7c5cd6") };
+    const theme = { fg: css.getPropertyValue("--fg").trim() || (s.dark ? "#ece8f6" : "#2b2340"), bg: css.getPropertyValue("--bar").trim() || (s.dark ? "#26222f" : "#ffffff"), accent: css.getPropertyValue("--accent").trim() || (s.dark ? "#a98cff" : "#7c5cd6"), bad: css.getPropertyValue("--bad").trim() || "#d6455d" };
     // The hover bubble and the measure in progress (D0501).
     let hover: { pt: PlotPoint; px: number; py: number } | undefined;
     let dragTo: { x: number; y: number } | undefined;
@@ -1506,6 +1519,10 @@ function Strip(s: StripProps) {
             const dpr = devicePixelRatio;
             // Digital traces (D0510): X spans shaded, Z spans as a dashed middle line; buses as value boxes.
             for (const [i, n] of signals.entries()) if (u.series[i + 1]?.show) drawDigital(u, traceOf(n), keyOf(n), s.colourOf(n), theme.fg);
+            for (const [i, n] of signals.entries()) {
+              const c = u.series[i + 1]?.show ? cutOff(n) : undefined;
+              if (c) drawCut(u, traceOf(n).x ?? data.x.values, traceOf(n).y, c, { name: s.nameOf(n), place: i, scale: keyOf(n), colour: s.colourOf(n), width: s.styles[n]?.width ?? 1.5, mark: theme.bad });
+            }
             // Sample shapes (cross, plus, square, triangle) at the points in view.
             for (const c of custom) {
               if (!u.series[c.i]?.show) continue;
@@ -1783,10 +1800,15 @@ function Strip(s: StripProps) {
         const cx = e.clientX - b.left, cy = e.clientY - b.top;
         let to = nearestDot(cx, cy, NEAR * 1.5);
         if (!to) {
-          const ys = aligned.ys[s.indexOf.get(d.from.signal) ?? 0]!;
-          const xv = u.posToVal(cx, "x");
-          const yv = valueAt(aligned.x, ys, xv);
+          const xv = u.posToVal(cx, "x"), t = traceOf(d.from.signal);
+          const yv = traceAt(t, data.x.values, xv);
           if (yv !== undefined) to = { signal: d.from.signal, x: xv, y: yv };
+          else if (t.cut || t.warning) {
+            // Where it was cut off nobody knows what it is: no measurement, rather than one with a made-up end.
+            live.current.pending.current = undefined;
+            u.redraw(false, false);
+            return toast("Not measured: the trace was cut off there");
+          }
         }
         live.current.pending.current = undefined;
         return live.current.onMeasure(d.from, to, false);

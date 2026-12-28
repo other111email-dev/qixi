@@ -233,6 +233,8 @@ export class UsbTmc {
         const piece = new Uint8Array(r.data.buffer, r.data.byteOffset, r.data.byteLength);
         if (!piece.length && got.length) break;
         got = join(got, piece);
+        // The rest of an older answer can be shorter than a header, and what comes next isn't its end: seen by its first bytes.
+        if (got.length < 3 || (got.length < HEADER && (got[0] !== 2 || got[1] !== tag || got[2] !== (tag ^ 0xff)))) break;
         if (got.length < HEADER) continue;
         if (got[0] !== 2 || (got[1]! ^ got[2]!) !== 0xff) break; // the rest of an answer that was cut off
         need = HEADER + new DataView(got.buffer).getUint32(4, true);
@@ -287,7 +289,7 @@ export class UsbTmc {
     } catch (e) {
       why = e;
     }
-    throw new BenchProblem("first questions", "The scope doesn't answer. Switch it off and on, then connect it again.", why);
+    throw new BenchProblem("first questions", "The scope doesn't answer. Press Connect again; if that doesn't help, switch it off and on.", why);
   }
 
   private async clear(): Promise<void> {

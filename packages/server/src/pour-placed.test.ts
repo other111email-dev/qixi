@@ -1,5 +1,5 @@
 /** What is said of a placed cell whose pours are older than its corrected parts (`Cell.poursOld`): what to do, and in which cell. */
-import { boardWithAmp, boardWithFilter } from "@zhinu/board";
+import { boardWithAmp, boardWithFilter } from "@zhinu/board/testing";
 import { expect, it } from "vitest";
 import { pourProblems, poursForFab } from "./pour-state.ts";
 

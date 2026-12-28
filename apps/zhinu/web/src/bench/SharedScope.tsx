@@ -4,8 +4,10 @@
  */
 import { type LabWhoMay, type LabMeasured, type LabPerson, type LabScopeSettings, type LabShared, type LabSharedFrame, type SessionClient, siFormat } from "@zhinu/core";
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { openTab } from "../workbench/tabs.ts";
 import { allowedBefore, cantShareHere, changeScope, chooseWho, peopleToChoose, shareScope, stopSharing, useSharing } from "./share.ts";
+import { fitScope, inWords as settingsInWords, steps } from "./fit.ts";
 import type { UsbDevice } from "./usb-tmc.ts";
 import "./bench.css";
 
@@ -44,6 +46,9 @@ function Problem({ p }: { p: NonNullable<ReturnType<typeof useSharing>["problem"
     </div>
   );
 }
+
+/** A Fit nobody ended left the scope changed: what it was, for whoever wants it back. */
+const BrokenFit = ({ s }: { s: LabShared }) => (s.fitBroken ? <p className="small" data-testid="fit-broken">Fit was broken off; before it: {settingsInWords(s.fitBroken)}.</p> : null);
 
 /** Whom the sharer lets see their scope, and who of them may change its settings. The list is kept in this tab and checked in it (share.ts). */
 function WhoMay({ client, access }: { client: SessionClient; access: LabWhoMay }) {
@@ -97,6 +102,7 @@ export function SharedScopes({ client, gone, alone }: { client: SessionClient; g
             <button className="primary" onClick={() => watch(mine.share!)}>Show the trace</button>
             <button className="mini" onClick={stopSharing}>Disconnect</button>
           </div>
+          <BrokenFit s={mine.share} />
           {!mine.share.alone && <WhoMay client={client} access={mine.share.access ?? { see: "me", people: [], change: [] }} />}
           <p className="muted small">It stays connected while this browser tab is open, and only what a scope needs passes: its traces and these settings.{!mine.share.alone && " The trace passes through this Qixi's server, so whoever runs the server could see it."}</p>
           {!!mine.changes?.length && (
@@ -124,6 +130,7 @@ export function SharedScopes({ client, gone, alone }: { client: SessionClient; g
         <div key={s.id} className="item row" data-testid="shared-scope">
           <strong>{s.model}</strong> <span>shared by {s.by}</span>
           <button className="primary" disabled={gone} onClick={() => watch(s)}>Watch</button>
+          <BrokenFit s={s} />
         </div>
       ))}
       {shares && !others.length && mine.state !== "on" && <p className="muted lab-note" data-testid="none-shared">{ended && !mine.problem ? ended.text : "Nobody shares a scope now."}</p>}
@@ -131,15 +138,6 @@ export function SharedScopes({ client, gone, alone }: { client: SessionClient; g
   );
 }
 
-/** 1, 2, 5, 10, … from `from` to `to`, and `now` where it is another. */
-function steps(from: number, to: number, now?: number): number[] {
-  const out: number[] = [];
-  for (let e = Math.floor(Math.log10(from)); e <= Math.ceil(Math.log10(to)); e++) for (const m of [1, 2, 5]) {
-    const v = Number(`${m}e${e}`);
-    if (v >= from * 0.999 && v <= to * 1.001) out.push(v);
-  }
-  return now === undefined || out.some((v) => Math.abs(v - now) < 1e-6 * v) ? out : [...out, now].sort((a, b) => a - b);
-}
 const pick = (list: number[], now?: number) => (now === undefined ? "" : String(list.find((v) => Math.abs(v - now) < 1e-6 * v) ?? now));
 
 const says = (m: LabMeasured, scale?: number): string => {
@@ -165,8 +163,11 @@ function Fold({ wide, says, children }: { wide: boolean; says: string; children:
   return wide ? <>{children}</> : <details><summary>{says} <span className="muted">change</span></summary>{children}</details>;
 }
 
+/** From here on a trace counts as nearly all cut off, and its sentence goes in the middle of the plot (chosen). */
+const NEARLY_ALL = 0.9;
+
 /** Under the live window's bar: whose scope, how old the trace is, its settings (to change, where one may) and its numbers. */
-export function SharedScopeStrip({ client, id, frame, got }: { client: SessionClient; id: string; frame?: LabSharedFrame | undefined; /** When the frame came to this page. */ got?: number | undefined }) {
+export function SharedScopeStrip({ client, id, frame, got, middle, onFit }: { client: SessionClient; id: string; frame?: LabSharedFrame | undefined; /** When the frame came to this page. */ got?: number | undefined; /** Over the middle of the plot. */ middle?: HTMLElement | null; /** The traces have to run on while it is fitted. */ onFit?(): void }) {
   const mine = useSharing(), { shares } = useShared(client);
   const share = shares?.find((s) => s.id === id);
   /** Chosen here and not yet taken by the scope: shown at once, and gone again if it says otherwise. */
@@ -191,7 +192,37 @@ export function SharedScopeStrip({ client, id, frame, got }: { client: SessionCl
   const has = fresh && fresh.after >= (frame?.n ?? 0) ? fresh.settings : frame?.settings;
   const s = has && asked.reduce((a, x) => withSettings(a, x.to), has);
   const may = !!share?.mayChange && !!s;
+  const [fitting, setFitting] = useState<string>(), [fitted, setFitted] = useState<{ fits: boolean; text: string }>();
+  const here = useRef(true), stop = useRef(false);
+  useEffect(() => ((here.current = true), () => void (here.current = false)), []);
+  const fit = () => {
+    setFitted(undefined);
+    setFitting("Looking at the signal");
+    stop.current = false;
+    onFit?.();
+    const token = `${Date.now()}-${Math.random()}`, told = <T extends { settings: LabScopeSettings }>(r: T, n: number) => (here.current && setFresh({ after: n, settings: r.settings }), r);
+    void fitScope(Math.max(frame?.n ?? 0, fresh?.after ?? 0), {
+      begin: () => client.call("lab.shared.fit", { id, token, on: true }).then((r) => r.settings),
+      frame: (after) => client.call("lab.shared.frame", { id, after }),
+      set: (settings, was) => client.call("lab.shared.setup", { id, settings, fit: { token, ...(was ? { was } : {}) } }).then((r) => told(r, r.n)),
+      settings: () => client.call("lab.shared.settings", { id }),
+      end: (was) => client.call("lab.shared.fit", { id, token, on: false, ...(was ? { was } : {}) }),
+      say: (text) => here.current && setFitting(text), on: () => here.current && !stop.current,
+    }).then((end) => here.current && (setFitted(end), setFitting(undefined)));
+  };
+  const cut = frame?.measured.filter((m) => m.cutOff) ?? [];
+  const nearlyAll = cut.filter((m) => (frame?.cut?.find((c) => c.channel === m.channel)?.share ?? 0) >= NEARLY_ALL);
+  const inMiddle = !!middle && nearlyAll.length > 0;
+  // One press for every channel that is cut off, beside the sentence that says so.
+  const out = (
+    <>
+      {may && cut.length > 0 && !!frame?.cut?.length && <button className="mini primary" disabled={!!fitting} title="More volts per division, and the trace moved, step by step until nothing is cut off" onClick={fit}>Fit it to the signal</button>}
+      {fitting && <><span role="status" data-testid="fitting">{fitting}…</span><button className="mini" title="Stop, and put the settings back as they were" onClick={() => { stop.current = true; setFitting("Stopping, when the trace it waits for is in or 15 s are over"); }}>Stop</button></>}
+      {!fitting && fitted && (!fitted.fits || !cut.length) && <span role="status" className={fitted.fits ? "muted" : "error-text"} data-testid="fitted">{fitted.text}</span>}
+    </>
+  );
   const change = (to: LabScopeSettings) => {
+    setFitted(undefined);
     const n = ++count.current;
     setAsked((a) => [...a, { n, to }]);
     const done = () => setAsked((a) => a.filter((x) => x.n !== n));
@@ -208,15 +239,21 @@ export function SharedScopeStrip({ client, id, frame, got }: { client: SessionCl
         {asked.length > 0 && <span className="muted" role="status">setting…</span>}
         {share && !share.mayChange && <span className="muted">You are watching: {share.by} hasn't let you change its settings.</span>}
         {frame?.measured.map((m) => (
-          <span key={m.channel} className={m.cutOff ? "error-text" : ""} data-testid={`measured-${m.channel}`}><strong>CH{m.channel}</strong> {says(m, s?.channels?.[m.channel]?.scale)}</span>
+          <span key={m.channel} className={m.cutOff ? "error-text" : ""} data-testid={`measured-${m.channel}`}><strong>CH{m.channel}</strong> {inMiddle && nearlyAll.includes(m) ? `cut off at the ${m.cutOff}` : says(m, s?.channels?.[m.channel]?.scale)}</span>
         ))}
+        {!inMiddle && out}
+        {inMiddle && createPortal(
+          <div className="bench lab-middle" role="note" data-testid="cut-off">
+            {nearlyAll.map((m) => <p key={m.channel}><strong>CH{m.channel}</strong> {says(m, s?.channels?.[m.channel]?.scale)}</p>)}
+            <div className="lab-line-set">{out}</div>
+          </div>, middle)}
       </div>
       {s && !may && (
         <p className="small" data-testid="scope-settings">{inWords(s)}</p>
       )}
       {s && may && (
         <Fold wide={wide} says={inWords(s)}>
-        <fieldset className="lab-set" aria-label="Settings of the scope">
+        <fieldset className="lab-set" disabled={!!fitting} aria-label="Settings of the scope">
           <div className="lab-line-set">
             <label>Time/div <select aria-label="Time per division" value={pick(times, s.timebase)} onChange={(e) => change({ timebase: Number(e.target.value) })}>{times.map((v) => <option key={v} value={v}>{siFormat(v)}s</option>)}</select></label>
             <label>Trigger <select aria-label="Trigger channel" value={s.trigger?.source ?? 1} onChange={(e) => change({ trigger: { source: Number(e.target.value) } })}>{Object.keys(s.channels ?? {}).map((ch) => <option key={ch} value={ch}>CH{ch}</option>)}</select></label>

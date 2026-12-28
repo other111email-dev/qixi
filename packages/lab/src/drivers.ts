@@ -70,6 +70,8 @@ export interface Waveform {
   step?: number;
   /** Points at the end of the instrument's range, where the signal went further: how many at each end. */
   clipped?: { low: number; high: number };
+  /** With `clipped`: the volts at the two ends of the instrument's range, and at which end each point was cut off (1 the top, -1 the bottom, 0 not). To draw it, never to measure. */
+  cut?: { low: number; high: number; sides: Int8Array };
   /** What the driver assumed for this trace and nobody has checked on the instrument. */
   notes?: string[];
 }
@@ -412,10 +414,12 @@ export const hantekDso2000: Driver = {
       return channels.map((ch) => {
         const { zero, scale, codes } = tr.channels.get(ch)!;
         const clipped = { low: 0, high: 0 };
-        const y = Array.from(codes, (c) => {
-          if (c === -128) return clipped.low++, NaN;
-          if (c === 127) return clipped.high++, NaN;
-          return ((c - zero) / 25) * scale;
+        const volts = (c: number) => ((c - zero) / 25) * scale;
+        const sides = new Int8Array(codes.length);
+        const y = Array.from(codes, (c, i) => {
+          if (c === -128) return clipped.low++, (sides[i] = -1), NaN;
+          if (c === 127) return clipped.high++, (sides[i] = 1), NaN;
+          return volts(c);
         });
         const dt = 1 / tr.rate;
         const notes = [
@@ -424,7 +428,7 @@ export const hantekDso2000: Driver = {
           ...(measured ? [] : [tr.enabled.length > 1 ? "how the points of two channels are told apart comes from other projects" : "reading CH2 was never compared with a real signal"]),
           ...(codes.length * tr.enabled.length > 4000 ? ["how a trace of more than 4000 points is put together comes from other projects"] : []),
         ];
-        return { channel: ch, t0: (-codes.length / 2) * dt, dt, y, unit: "V" as const, step: scale / 25, ...(clipped.low || clipped.high ? { clipped } : {}), notes };
+        return { channel: ch, t0: (-codes.length / 2) * dt, dt, y, unit: "V" as const, step: scale / 25, ...(clipped.low || clipped.high ? { clipped, cut: { low: volts(-128), high: volts(127), sides } } : {}), notes };
       });
     },
   },

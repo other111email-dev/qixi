@@ -11,7 +11,8 @@
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { applyPlaceOps, autoroute, compareDrills, compareGerberImages, fillZones, JLC_4LAYER, opampBoard, opampPlane, parseExcellon, parseGerber, resolveRules, writeFabFiles } from "@zhinu/board";
+import { applyPlaceOps, autoroute, compareDrills, compareGerberImages, fillZones, JLC_4LAYER, parseExcellon, parseGerber, resolveRules, writeFabFiles } from "@zhinu/board";
+import { opampBoard, opampPlane } from "@zhinu/board/testing";
 import { readStackup, writeKicadPcb } from "@zhinu/kicad-io";
 import { describe, expect, it } from "vitest";
 import { hasKicadCli, kicadCliSync } from "./kicad-cli.ts";

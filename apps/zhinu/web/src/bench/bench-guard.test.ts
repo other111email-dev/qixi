@@ -69,6 +69,19 @@ describe("USB-TMC over WebUSB", () => {
     await t.close();
   });
 
+  it("so is a short rest, which would swallow the first answer if it were taken for its beginning", async () => {
+    for (const left of [[49], [2], [49, 46, 48], [2, 200, 55, 0, 4], [125, 125, 125, 125, 125, 125, 125, 125, 125, 125, 125]]) {
+      const s = usbStandIn({ leftBytes: [left] }), t = await UsbTmc.open(s.device as unknown as UsbDevice, "linux");
+      expect(dec(await t.ask("*IDN?", 1000)), String(left)).toContain("DSO2C10");
+      expect(dec(await t.ask(":CHANnel1:SCALe?", 1000))).toBe("1.00e+0");
+      await t.close();
+    }
+  }, 60_000);
+
+  it("a new connection without an answer says to press Connect again, then to switch it off and on", async () => {
+    await expect(open({ silentOnce: ["*IDN?"] }).tmc().then((t) => t.ask(":TIMebase:SCALe?", 100))).rejects.toThrow(/Press Connect again; if that doesn't help, switch it off and on/);
+  }, 15_000);
+
   it("an answer that comes too late is never the next question's", async () => {
     const t = await open({ lateOnce: [":CHANnel1:OFFSet?"] }).tmc();
     await expect(t.ask(":CHANnel1:OFFSet?", 100)).rejects.toThrow(/didn't answer in time/);

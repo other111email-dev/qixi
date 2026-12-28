@@ -5,7 +5,7 @@
 import { execFile } from "node:child_process";
 import { accessSync, constants, existsSync } from "node:fs";
 import { delimiter, join } from "node:path";
-import { HELD_BACK } from "@zhinu/board";
+import { HELD_BACK } from "@zhinu/board/parasitics";
 import { withoutKbEnv } from "@zhinu/core";
 
 export interface FoundProgram { cmd: string; version: string }
