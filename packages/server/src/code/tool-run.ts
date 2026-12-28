@@ -26,8 +26,6 @@ export interface Tools {
   /** `performance.now()` by which everything must be over, and the most one program may take (ms). */
   deadline: number;
   stepMs: number;
-  /** Beside the few variables every tool gets. */
-  env?: Record<string, string>;
   /** Without the fence, for the tests of what stands behind it. */
   fence?: boolean;
 }
@@ -54,7 +52,7 @@ export function runTool(file: string, args: string[], o: Tools): Promise<Ran> {
   if (ms <= 0) return Promise.resolve({ code: 1, out: "", err: late, stopped: true });
   const root = process.env["SystemRoot"];
   // A path for gcc's own helpers and a folder for its temporary files; nothing of the server's environment.
-  const env: NodeJS.ProcessEnv = { PATH: process.platform === "win32" ? dirname(file) : `${dirname(file)}:/usr/bin:/bin`, TMPDIR: o.cwd, TEMP: o.cwd, TMP: o.cwd, LC_ALL: "C", ...(root ? { SystemRoot: root } : {}), ...o.env };
+  const env: NodeJS.ProcessEnv = { PATH: process.platform === "win32" ? dirname(file) : `${dirname(file)}:/usr/bin:/bin`, TMPDIR: o.cwd, TEMP: o.cwd, TMP: o.cwd, LC_ALL: "C", ...(root ? { SystemRoot: root } : {}) };
   const [cmd, argv] = command(file, args, o);
   return new Promise((done) => {
     const out: Buffer[] = [], err: Buffer[] = [];

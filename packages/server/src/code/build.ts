@@ -29,7 +29,6 @@ import type { CodeBuild, CodeProblem, CodeTarget } from "@zhinu/core";
 import { isInside } from "@zhinu/kb-host";
 import { copyLibrary, librariesIn, type Library, libraryLabel, libraryPlaces, libraryWith } from "./libraries.ts";
 import { functionHeads } from "./source-text.ts";
-import { esp32Kit } from "./build-esp32.ts";
 import { picoKit } from "./build-pico.ts";
 import { fenced, runTool, type Tools } from "./tool-run.ts";
 
@@ -45,14 +44,12 @@ const TEXT_MAX = 8 << 20;
 const ASM_MAX = 4 << 20;
 const OBJECTS_MAX = 64 << 20;
 
-export interface Toolchain { core: string; coreVersion: string; bin: string; gcc: string; label: string; /** More that a build reads: the ESP32's ready-built libraries. */ sdk?: string }
+export interface Toolchain { core: string; coreVersion: string; bin: string; gcc: string; label: string }
 
 /** What differs from one chip's compiler to another's; the steps and their checks are the same for all (D0538). */
 export interface Kit {
   /** The compiler's name before `-gcc`, and what its folder is called in what is built. */
   prefix: string;
-  /** What its programs need to be told by a variable. */
-  env?: Record<string, string>;
   /** For every source: the chip, the board and the folders to look in. Then what C and C++ add. */
   common: string[];
   c: string[];
@@ -71,8 +68,6 @@ export interface Kit {
   after: string;
   /** Whether a .hex is made of the .elf; a Pico runs the .elf. */
   hex: boolean;
-  /** What the board runs, made of the .elf, where that is another file (`build/<program>.bin`). */
-  image?(elf: Buffer): Buffer;
   /** What a library says it is for when it is for this board. */
   architecture: string;
   chip: string;
@@ -247,7 +242,7 @@ export function readProblems(err: string, own: (path: string) => string | undefi
 
 const MCU = "-mmcu=atmega328p";
 /** What platform.txt and boards.txt give each board: its name for the core, and its pins' variant (the Nano's has A6 and A7). */
-export type ArduinoTarget = Exclude<CodeTarget, "pico" | "esp32">;
+export type ArduinoTarget = Exclude<CodeTarget, "pico">;
 const BOARD: Record<ArduinoTarget, { define: string; variant: string }> = { uno: { define: "AVR_UNO", variant: "standard" }, nano: { define: "AVR_NANO", variant: "eightanaloginputs" } };
 const CXX = ["-std=gnu++11", "-fpermissive", "-fno-exceptions", "-fno-threadsafe-statics", "-Wno-error=narrowing"];
 const avrKit = (t: Toolchain, target: ArduinoTarget): Kit => {
@@ -279,7 +274,7 @@ async function coreLibrary(t: Toolchain, target: CodeTarget, kit: Kit): Promise<
       process.on("exit", () => rmSync(made, { recursive: true, force: true }));
     }
     const dir = mkdtempSync(join(coreHome, "c-"));
-    const box: Tools = { cwd: dir, reads: [t.core, t.gcc, ...(t.sdk ? [t.sdk] : [])], deadline: performance.now() + CORE_MS, stepMs: STEP_MS, ...(kit.env ? { env: kit.env } : {}) };
+    const box: Tools = { cwd: dir, reads: [t.core, t.gcc], deadline: performance.now() + CORE_MS, stepMs: STEP_MS };
     const jobs = kit.sources();
     const objects = jobs.map((j) => `${j.name}.o`);
     const next = async (): Promise<void> => {
@@ -319,7 +314,7 @@ export function unnamed(elf: Buffer, folder: string, anyCase = process.platform 
   return elf;
 }
 
-export interface Built { build: CodeBuild; hex?: string; elf?: Buffer; image?: Buffer }
+export interface Built { build: CodeBuild; hex?: string; elf?: Buffer }
 /** For the tests: `fence: false` leaves only the checks behind it, `stepMs` a shorter time for each program. */
 export interface BuildOptions { fence?: boolean; stepMs?: number; /** The board it is for; an Uno when nothing is said. */ target?: CodeTarget; /** Where to look for libraries, instead of this computer's places. */ libraries?: string[] }
 
@@ -341,7 +336,7 @@ const MISSING = /^(.*?):\d+:\d+: fatal error: ([^:\n]{1,200}): No such file or d
 
 async function buildOne(t: Toolchain, name: string, main: string, sources: Record<string, string>, sourceHash: string, o: BuildOptions): Promise<Built> {
   // realpath: the temporary folder may be a link (macOS), and the compiler's messages name files inside it.
-  const target = o.target ?? "uno", kit = target === "pico" ? picoKit(t) : target === "esp32" ? esp32Kit(t) : avrKit(t, target);
+  const target = o.target ?? "uno", kit = target === "pico" ? picoKit(t) : avrKit(t, target);
   const work = mkdtempSync(join(realpathSync(tmpdir()), "zhinu-code-"));
   /** The libraries it uses, each copied to `libs/<n>-<folder's name>`. */
   const used: { library: Library; at: string; assembly: boolean }[] = [];
@@ -378,7 +373,7 @@ async function buildOne(t: Toolchain, name: string, main: string, sources: Recor
         return p; // judged by its name
       }
     };
-    const toolchain = [realpathSync(t.core), realpathSync(t.gcc), ...(t.sdk ? [realpathSync(t.sdk)] : []), libs];
+    const toolchain = [realpathSync(t.core), realpathSync(t.gcc), libs];
     const ours = (f: string) => toolchain.some((a) => isInside(real(f), a));
     /** The program's file a path is: right in the build's folder and by its own name, not any file called the same. */
     const own = (f: string) => {
@@ -412,7 +407,7 @@ async function buildOne(t: Toolchain, name: string, main: string, sources: Recor
 
     // The .elf goes with the cell to other people: no folder of this computer in it.
     const nameless = [`-fdebug-prefix-map=${src}=.`, `-fdebug-prefix-map=${t.core}=arduino`, `-fdebug-prefix-map=${t.gcc}=${kit.prefix}-gcc`, `-fdebug-prefix-map=${toolchain[1]}=${kit.prefix}-gcc`];
-    const box: Tools = { cwd: src, reads: [t.core, t.gcc, ...(t.sdk ? [t.sdk] : []), libs], deadline: performance.now() + BUILD_MS, stepMs: o.stepMs ?? STEP_MS, ...(kit.env ? { env: kit.env } : {}), ...(o.fence === undefined ? {} : { fence: o.fence }) };
+    const box: Tools = { cwd: src, reads: [t.core, t.gcc, libs], deadline: performance.now() + BUILD_MS, stepMs: o.stepMs ?? STEP_MS, ...(o.fence === undefined ? {} : { fence: o.fence }) };
     const problems: CodeProblem[] = [];
     const objects: string[] = [];
     let size = 0;
@@ -495,16 +490,6 @@ async function buildOne(t: Toolchain, name: string, main: string, sources: Recor
       return failed([...problems, ...(p.length ? p : [{ text: l.stopped ? l.err.trim().split("\n").pop()! : "The program doesn't link", severity: "error" as const }])]);
     }
     const elf = `build/${name}.elf`;
-    if (kit.image) {
-      const whole = readFileSync(join(src, "out.elf"));
-      let made: Buffer;
-      try {
-        made = kit.image(unnamed(whole, dirname(dirname(dirname(t.core)))));
-      } catch (e) {
-        return failed([...problems, { text: (e as Error).message, severity: "error" }]);
-      }
-      return { build: { ok: true, ...base(), elf, image: `build/${name}.bin`, problems }, elf: whole, image: made };
-    }
     if (!kit.hex) return { build: { ok: true, ...base(), elf, image: elf, problems }, elf: unnamed(readFileSync(join(src, "out.elf")), dirname(dirname(dirname(t.core)))) };
     const h = await runTool(join(t.bin, `avr-objcopy${EXE}`), ["-O", "ihex", "-R", ".eeprom", "out.elf", "out.hex"], box);
     if (h.code) return failed([...problems, { text: "No .hex could be made from the program", severity: "error" }]);

@@ -44,14 +44,11 @@ export function RunControls({ live, program, disabled, main }: {
   );
 }
 
-/** 0.4 is 2.5 times slower, 0.036 is 28 times: no more figures than a speed that wavers has. */
-const slower = (speed: number) => (speed > 0.1 ? Number((1 / speed).toFixed(1)) : Number((1 / speed).toPrecision(2)));
-
 /** Where the run is, in words: "1.2000 s · stopped at a breakpoint, before line 20". */
 export function runWords(s: LiveState): string {
   const t = `${s.t.toFixed(4)} s`;
   if (s.status === "error") return `${t} · ${s.error ?? "The run failed"}`;
   if (s.status === "ended") return `${t} · ended`;
-  if (s.status === "playing") return `${t} · playing${s.speed > 0 && s.speed < 0.5 ? `, about ${slower(s.speed)} times slower than real time` : s.speed > 0 && (s.speed < 0.95 || s.speed > 1.05) ? `, ${s.speed.toFixed(1)} × real time` : ""}`;
+  if (s.status === "playing") return `${t} · playing${s.speed > 0 && (s.speed < 0.95 || s.speed > 1.05) ? `, ${s.speed < 0.1 ? s.speed.toFixed(2) : s.speed.toFixed(1)} × real time` : ""}`;
   return `${t} · paused${s.stopped && s.stopped !== "you paused" ? ` (${s.stopped})` : ""}${s.at ? `, ${s.stopped === "you paused" ? "in" : "before"} line ${s.at.line}` : ""}`;
 }

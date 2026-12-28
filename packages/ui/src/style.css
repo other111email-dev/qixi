@@ -428,6 +428,10 @@ button.icon-round.primary { font-size: 15px; font-weight: 700; }
 .room-name { display: block; min-width: 0; } .room-name span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .room-name .muted { font-size: 12px; }
 .room-files { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; max-width: 100%; } .room-files.mine { align-self: flex-end; align-items: flex-end; max-width: 85%; }
+/* A picture in the talk: one size for all, so the talk doesn't jump when one is loaded. */
+.room-picture { all: unset; box-sizing: border-box; display: grid; place-items: center; width: min(260px, 100%); height: 190px; padding: 4px; overflow: hidden; border: 1px solid var(--border); border-radius: 14px; background: var(--bar); color: var(--fg); font-size: 12px; cursor: pointer; }
+.room-picture:hover, .room-picture:focus-visible { border-color: var(--accent); }
+.room-picture img { max-width: 100%; max-height: 180px; border-radius: 9px; display: block; }
 .room-att { position: relative; } .chat-attach .room-att .close { position: absolute; top: -6px; right: -6px; width: 20px; height: 20px; padding: 0; line-height: 1; border-radius: 50%; }
 .room-doc { align-self: stretch; border: 1px solid var(--border); border-radius: 10px; padding: 6px 10px; font-size: 12px; background: var(--bar); min-width: 0; overflow-wrap: anywhere; }
 .room-doc pre { margin: 0; max-height: 320px; overflow: auto; white-space: pre-wrap; } .room-doc > .md { max-height: 420px; overflow: auto; } .room-doc .md > :first-child { margin-top: 2px; } .room-doc h1 { font-size: 16px; } .room-doc h2 { font-size: 14px; } .room-doc h3 { font-size: 13px; } .room-doc img { max-width: 100%; max-height: 420px; display: block; }

@@ -19,7 +19,7 @@ import { createServer, type IncomingMessage, request, type Server, type ServerRe
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import type { Duplex } from "node:stream";
-import { kbOfPath } from "@zhinu/core";
+import { kbOfPath, ROOM_WATCH_HEAD, ROOM_WATCH_SAYS } from "@zhinu/core";
 import { Gate } from "@zhinu/server/gate";
 import { APP_POLICY, nowherePage, pagePolicy } from "@zhinu/server/page";
 import { FRONT_KEY_HEADER, type KbMember } from "@zhinu/server/behind-front";
@@ -177,6 +177,29 @@ export async function startFront(o: FrontOptions): Promise<Front> {
     else plain(res, 503, a.message, { "retry-after": String(a.retryAfter) });
   };
 
+  /** Passes a request on to a process that is there. */
+  const send = (req: IncomingMessage, res: ServerResponse, kb: KbEntry, running: KbProcess, body: "none" | "length" | "chunked", gone: () => boolean) => {
+    // A connection for each request: on a shared one, whatever is left over of one person's request would be read as the start of another's.
+    const up = request({ host: "127.0.0.1", port: running.port, method: req.method, path: req.url, headers: headersOn(req, running.key, false) as never, agent: false }, (r) => {
+      const headers: string[] = [];
+      for (let i = 0; i < r.rawHeaders.length; i += 2) {
+        const name = r.rawHeaders[i]!, low = name.toLowerCase();
+        if (HOP.has(low)) continue;
+        let v = r.rawHeaders[i + 1]!;
+        // The process knows its addresses without the knowledge base.
+        if (low === "location" && v.startsWith("/") && !v.startsWith("//") && !/^\/sign-in(\/|#|\?|$)/.test(v)) v = `/k/${kb.id}${v}`;
+        headers.push(name, v);
+      }
+      res.writeHead(r.statusCode ?? 502, r.statusMessage ?? "", headers as never);
+      r.on("error", () => res.destroy());
+      r.pipe(res);
+    });
+    up.on("error", (e) => (res.headersSent ? res.destroy() : gone() ? undefined : away(req, res, e)));
+    res.once("close", () => up.destroy());
+    if (body === "none") up.end();
+    else req.pipe(up);
+  };
+
   /** Passes a request on. */
   const pass = async (req: IncomingMessage, res: ServerResponse, kb: KbEntry): Promise<void> => {
     const body = bodyOf(req);
@@ -197,25 +220,7 @@ export async function startFront(o: FrontOptions): Promise<Front> {
     if (gone || res.headersSent) return done();
     arrived(kb, req);
     res.once("close", done);
-    // A connection for each request: on a shared one, whatever is left over of one person's request would be read as the start of another's.
-    const up = request({ host: "127.0.0.1", port: running.port, method: req.method, path: req.url, headers: headersOn(req, running.key, false) as never, agent: false }, (r) => {
-      const headers: string[] = [];
-      for (let i = 0; i < r.rawHeaders.length; i += 2) {
-        const name = r.rawHeaders[i]!, low = name.toLowerCase();
-        if (HOP.has(low)) continue;
-        let v = r.rawHeaders[i + 1]!;
-        // The process knows its addresses without the knowledge base.
-        if (low === "location" && v.startsWith("/") && !v.startsWith("//") && !/^\/sign-in(\/|#|\?|$)/.test(v)) v = `/k/${kb.id}${v}`;
-        headers.push(name, v);
-      }
-      res.writeHead(r.statusCode ?? 502, r.statusMessage ?? "", headers as never);
-      r.on("error", () => res.destroy());
-      r.pipe(res);
-    });
-    up.on("error", (e) => (res.headersSent ? res.destroy() : gone ? undefined : away(req, res, e)));
-    res.once("close", () => up.destroy());
-    if (body === "none") up.end();
-    else req.pipe(up);
+    send(req, res, kb, running, body, () => gone);
   };
 
   const http = createServer((req, res) => {
@@ -306,6 +311,16 @@ export async function startFront(o: FrontOptions): Promise<Front> {
     const me = personOf(req), kb = allowed(req) ?? (goes.get(req)?.id === undefined && me ? kbs.get(api.home(me.id) ?? "") : undefined);
     if (!kb) return plain(res, 404, NOT_HERE);
     void pass(req, res, kb);
+  };
+  // An agent that waits to be called (Q0124). Its token is known only to the process that gave it, so one that sleeps has none:
+  // nobody wakes a process with this. It takes no place either: it isn't put to sleep for it, but gives way to who needs the place.
+  gate.watching = (req, res) => {
+    const id = goes.get(req)?.id ?? SHARED, there = processes.awake().find((x) => x.kb.id === id);
+    // As the process says it of a wrong token: whether there is such a knowledge base, or whether it is awake, isn't told.
+    if (!there || bodyOf(req) !== "none") return void res.writeHead(401, ROOM_WATCH_HEAD).end(`${ROOM_WATCH_SAYS.stop}\n`);
+    let gone = false;
+    res.once("close", () => (gone = true));
+    send(req, res, there.kb, there.running as KbProcess, "none", () => gone);
   };
   gate.guard(http);
   // Before the gate: which knowledge base, and the address without it. So the gate sees the addresses it knows, and what

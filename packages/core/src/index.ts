@@ -258,6 +258,5 @@ export * from "./sheet-notes.ts";
 export * from "./newer-release.ts";
 export * from "./problem-report.ts";
 export * from "./rp2040.ts";
-export * from "./esp32.ts";
 export * from "./kb-address.ts";
 export { inView, isViewFolder } from "./view-paths.ts";

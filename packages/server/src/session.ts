@@ -10,6 +10,7 @@
  */
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
+import type { ServerResponse } from "node:http";
 import { homedir, tmpdir } from "node:os";
 import { spawn } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -113,7 +114,7 @@ import {
   designKey,
   refOfSymbol,
   SIM_KEEP_RAW_DEFAULT,
-  checkFootprints, compareFootprintPads, footprintPadNumbers, partNumbersOf, partSymbol, type Prefs, type PythonPrefs, type ShownTo, checkBomView, type WholeBom } from "@zhinu/core";
+  checkFootprints, compareFootprintPads, footprintPadNumbers, partNumbersOf, partSymbol, type Prefs, type PythonPrefs, type ShownTo, checkBomView, ROOM_WATCH_PATH, type WholeBom } from "@zhinu/core";
 import { compareConnectivity, toSimpleNets, exportNetlist, importAltium, importKicadSchematic, importOrcad, importPadsLogic, isStepFile, NETLIST_KINDS, netlistCommands, parseNetlist, parseSymbolLibrary } from "@zhinu/kicad-io";
 import { isAbsolute, join } from "node:path";
 import { AiHost } from "./ai/host.ts";
@@ -208,6 +209,7 @@ import { keepThis } from "./kb-keep.ts";
 import { LabHostState } from "./lab.ts";
 import { capturesOf, findingsSeen, keptFrom, othersCaptures, SharedLab, unseenBy, withoutOwnCaptures } from "./lab-shared.ts";
 import { Rooms } from "./rooms/rooms.ts";
+import { say as sayWatch } from "./rooms/watch.ts";
 import { servesTheServer } from "./several.ts";
 import { programName } from "./rooms/program-name.ts";
 import { BigPlots } from "./plot-big.ts";
@@ -961,7 +963,7 @@ export class Session {
     return {
       work: by.length > 0,
       ...(by.length ? { whose, ...(ids.includes(undefined) ? { unsaid: true as const } : {}) } : {}),
-      waits: [...this.clients.values()].some((c) => !c.info.inProcess && now - Math.max(c.since, c.called ?? 0) < PROGRAM_COUNTS_MS),
+      waits: [...this.clients.values()].some((c) => !c.info.inProcess && now - Math.max(c.since, c.called ?? 0) < PROGRAM_COUNTS_MS) || !!this.rooms?.watches.open().length,
     };
   }
   /** Calls being answered. */
@@ -1034,6 +1036,11 @@ export class Session {
   }
   /** Shared rooms in the Chat window (Q0122). */
   private rooms?: Rooms;
+  /** A request with a watch token (Q0124); without rooms there is none that is right. */
+  watching(res: ServerResponse, token: string): void {
+    if (this.rooms) this.rooms.watches.answer(res, token);
+    else sayWatch(res, 401, "stop");
+  }
   private sharedRooms(): Rooms {
     // On no list and not the app's person: nobody the rooms could show others (a program at a server's own computer).
     const whom = (name: string): { name: string; person?: string } | undefined => {
@@ -1070,6 +1077,18 @@ export class Session {
         const w = whoIs(c);
         return w && !(c.info.inProcess && c.actor?.kind === "human") ? [{ ...w, called: c.called ?? c.since }] : [];
       }),
+      outside: (id) => {
+        const c = this.clients.get(id);
+        if (!c || c.info.inProcess || c.follow !== undefined) return undefined;
+        // What this connection was let in with, not the connection: the agent's program may close it and still listen.
+        const as = { access: c.access, actor: c.actor, info: c.info } as Client;
+        const who = () => whoIs(as);
+        // With a key of its own it came by the address people use; any other program is on this computer.
+        const far = c.access?.via === "key" ? this.gate?.addresses()[0] : undefined, near = this.rpcUrl()?.replace(/^ws(s?):\/\/([^/]+)\/.*$/, "http$1://$2");
+        const at = far ?? near;
+        if (at === undefined) return undefined;
+        return { who, url: `${at}${ROOM_WATCH_PATH}`, ...(far === undefined ? { local: true as const } : {}) };
+      },
       tell: (room) => this.broadcast("rooms", { room }),
     }));
   }
@@ -2692,7 +2711,7 @@ export class Session {
     this.unit.close();
     this.labHost?.close();
     this.sharedLab?.close();
-    this.rooms?.close();
+    this.rooms?.close("away");
     this.features.close();
     this.sharedLibrary.close();
     this.offKbWatch?.();

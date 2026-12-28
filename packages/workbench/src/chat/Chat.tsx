@@ -937,7 +937,9 @@ export function ChatInput({ running, hasPending, onSend, onStop, placeholder, in
       }}
     >
       <div className="chat-box" onClick={(e) => { if (e.target === e.currentTarget) box.current?.focus(); }}>
+        {/* What is in it holds the page (useStayWhile above); what was sent is no reason to stay (reconnect.ts). */}
         <textarea
+          data-kept
           ref={box}
           value={text}
           onChange={(e) => {

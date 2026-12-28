@@ -35,6 +35,8 @@ export interface KeptCall extends Whom {
   /** Who said yes or no, and when; none: by the person's setting. */
   by?: string;
   at?: string;
+  /** Not named in the words: its own person wrote again soon after its answer (Q0124). A Qixi from before reads it as a call. */
+  follow?: true;
 }
 export interface KeptMessage {
   id: string;

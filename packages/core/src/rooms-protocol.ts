@@ -5,6 +5,7 @@
  * Who wrote something is what the server knows of the connection, never what a message or an agent says of itself. The
  * page and the agents' tools use these same methods.
  */
+import { type PictureType, pictureSize } from "./image-size.ts";
 
 /** The server's one room for everybody; every other id is a thread's. */
 export const GENERAL_ROOM = "general";
@@ -37,6 +38,8 @@ export interface RoomCall {
   /** The reader, or the reader's agent. */
   you?: true;
   state?: RoomCallState;
+  /** Not called by name: its own person wrote again soon after its answer (Q0124). */
+  follow?: true;
 }
 
 export interface RoomMessage {
@@ -102,6 +105,8 @@ export interface RoomsList {
   /** May start a thread in this knowledge base. */
   mayStart: boolean;
   whenCalled: WhenCalled;
+  /** A program of the reader's agent waits for calls now (`rooms.watch`). */
+  listening?: true;
 }
 
 /** For an agent: what waits for it. */
@@ -136,6 +141,11 @@ export interface RoomsMethods {
   "rooms.hint": { params: Record<string, never>; result: { calls: { by: string; agent?: true; general?: true }[] } };
   /** For agents: what is new; with `seconds`, waits that long at most for something (in `room`: any message by others). */
   "rooms.news": { params: { seconds?: number; room?: string }; result: RoomsNews };
+  /**
+   * For an outside agent (Q0124): an address to hold one plain GET open at, with a token for only that (`Authorization: Bearer`).
+   * `local`: the address is this computer's own. `until`: neither lasts longer.
+   */
+  "rooms.watch": { params: Record<string, never>; result: { url: string; token: string; until: string; local?: true } };
 }
 
 /** Limits (choices, not measurements; Q0122). */
@@ -183,12 +193,51 @@ export const ROOM_LIMITS = {
   /** Well inside the 60 s after which many MCP clients give up on a call. */
   waitSeconds: 45,
   helpers: 20,
+  /** Q0124: how long one `rooms.watch` lasts, its token with it. */
+  watchMinutes: 180,
+  /** Watches of one person's agents at once, and of everybody's in this Qixi process. */
+  watches: 3,
+  allWatches: 200,
+  /** How often one token may be used: a line that breaks may be tried again, a program that starts it over and over may not. */
+  watchStarts: 60,
+  /** How often other agents may wake one agent in an hour. A person's call, and one its person said yes to, isn't counted. */
+  wakesByAgents: 6,
+  /** So long after an agent answered its own person in a room, what that person writes there next is meant for it too. */
+  followMinutes: 5,
 } as const;
+
+/** Where a watch is held open, beside /mcp (Q0124). */
+export const ROOM_WATCH_PATH = "/mcp/watch";
+/** Every watch token begins so: it can't be taken for a program's key, nor a key for it. */
+export const ROOM_WATCH_TOKEN = /^qixi-watch-[\w-]{43}$/;
+/**
+ * All that a watch ever says, one of these as its last line. None names a room, a person or a word that was written: what called
+ * is asked for with the agent's own key.
+ */
+export const ROOM_WATCH_SAYS = {
+  listening: "Qixi: listening. This ends by itself when there is a call.",
+  called: "Qixi: CALLED. There is a call you may answer: look with rooms_read now.",
+  over: "Qixi: TIME IS OVER and nobody called. If your person still wants you to listen, ask rooms_watch for a new command.",
+  away: "Qixi: AWAY. Qixi stops or starts again. If your person still wants you to listen, ask rooms_watch for a new command in a few minutes, once.",
+  newer: "Qixi: REPLACED by a newer command of yours. There is nothing to do.",
+  stop: "Qixi: STOP. This command doesn't work any more, so don't start it again. If your person still wants you to listen, ask rooms_watch for a new one, once.",
+  busy: "Qixi: BUSY. Too much is asked at once. Try this command again in a few minutes, once.",
+} as const;
+/** No proxy keeps the answer back or changes it (nginx reads `x-accel-buffering`), and nothing keeps it. */
+export const ROOM_WATCH_HEAD = { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store, no-transform", "x-accel-buffering": "no", "x-content-type-options": "nosniff", connection: "close" };
+export type RoomWatchSays = keyof typeof ROOM_WATCH_SAYS;
 
 const MARKDOWN = /\.(md|markdown)$/i;
 const TEXT = /\.(txt|text|log|csv|tsv|json|jsonl|ya?ml|toml|ini|cfg|conf|c|cc|cpp|h|hpp|ino|py|js|ts|tsx|jsx|css|rs|go|java|sh|bat|ps1|v|sv|vh|va|cir|sp|spi|net|lib|mod|asc|diff|patch|kicad_(sch|sym|pcb|mod|pro))$/i;
 const IMAGE = /\.(png|jpe?g|gif|webp)$/i;
 /** By its name only; the server also looks at what is in it. */
 export const roomFileKind = (name: string): RoomFileKind => (MARKDOWN.test(name) ? "markdown" : TEXT.test(name) ? "text" : IMAGE.test(name) ? "image" : "other");
+/** The most pixels of a picture that a page shows by itself: a small file can hold one that takes all of a phone's memory. */
+export const ROOM_PICTURE_PIXELS = 40_000_000;
+/** The type of a file that may be shown as a picture: its name and its first bytes agree, and it isn't too large to draw. */
+export function roomPicture(name: string, b: Uint8Array): PictureType | undefined {
+  const s = roomFileKind(name) === "image" ? pictureSize(b) : undefined, e = /\.([a-z]+)$/i.exec(name)?.[1]?.toLowerCase();
+  return s && s.w * s.h <= ROOM_PICTURE_PIXELS && s.type === `image/${e === "jpg" ? "jpeg" : e}` ? s.type : undefined;
+}
 /** "2 KB", "1.4 MB". */
 export const roomFileSize = (n: number): string => (n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${Math.round(n / 1024)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);

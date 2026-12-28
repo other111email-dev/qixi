@@ -6,6 +6,7 @@
 import { GENERAL_ROOM, type RoomAbout, type RoomsList } from "@zhinu/core";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ChatRoomsHost } from "../../adapters.ts";
+import { plainError } from "../../plain-error.ts";
 import { chatBar } from "../chat-bar.ts";
 
 /** A thread not started yet: its first message starts it. */
@@ -38,7 +39,7 @@ export function useRooms(host: ChatRoomsHost | undefined): RoomsState | undefine
   const refresh = useCallback(() => {
     if (!host) return;
     const n = ++asked.current;
-    host.call("rooms.list", {}).then((l) => n === asked.current && (setList(l), setError(undefined)), (e: Error) => n === asked.current && setError(e.message));
+    host.call("rooms.list", {}).then((l) => n === asked.current && (setList(l), setError(undefined)), (e: Error) => n === asked.current && setError(plainError(e)));
   }, [host]);
   useEffect(() => {
     setList(undefined);
