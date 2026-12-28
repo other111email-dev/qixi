@@ -22,7 +22,7 @@ import type { LabConsoleInfo, LabConsoleLine, LabDmmFunction, LabInstrumentStatu
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useZhinu } from "../context.tsx";
 import { openTab } from "../workbench/tabs.ts";
-import { isOwner, onQixisComputer, PhoneRows } from "@qixi/workbench";
+import { isOwner, onQixisComputer, PhoneRows, usePhoneLayout } from "@qixi/workbench";
 import { useGone } from "@qixi/workbench/reconnect";
 import { BenchLost, BenchPlace, DutConsoleDetails, LAST_READ, SuppliesNotConnected, SupplyCards } from "./SupplyConsole.tsx";
 import { DeviceBar, DeviceForm, type DeviceRow, dutId, Filters, SendBox, Terminal, type TermLine, unlinked } from "./LabConsole.tsx";
@@ -164,6 +164,8 @@ function OwnersLab() {
     <DutConsoleDetails client={client} units={units} con={dutCon} onOpened={(c) => (opened(c), setSel(dutId(c)), setTarget(dutId(c)))} onChanged={changed} onClosed={() => (dutCon && closed(dutCon), setSel(undefined))} />
   ) : undefined;
 
+  const phone = usePhoneLayout();
+  const allOffButton = (cls: string) => rows.some((r) => r.kind === "supply") && <button className={cls} disabled={gone} onClick={allOff} title={gone ? "No connection: switch the outputs off at the supply itself" : "Every output of every supply off, now. Never waits for approval."}>All outputs off</button>;
   return (
     <div className="agents bench lab-console" aria-label="Lab bench" ref={panelRef} tabIndex={-1} onKeyDown={keys}>
       {/* The devices row (M3 mark 2): a pill per device, the DUT console among them; Connect ＋ on the right. */}
@@ -225,8 +227,10 @@ function OwnersLab() {
         <button className="chip key-strip-k" onClick={keepScript} title="Keep what you sent to the send pill's device as a script on its card, for you and agents next time">Keep script</button>
         <button className="chip key-strip-k" onClick={() => openTab({ tab: "table", table: "readings" })} title="Every reading recorded (on units and on the bench) in the table viewer: sort, filter, copy, export">Readings</button>
         {/* Pinned to the strip's right edge: never scrolled or pushed out of sight (batch 26 G review). */}
-        {rows.some((r) => r.kind === "supply") && <button className="danger lab-alloff key-strip-pin" disabled={gone} onClick={allOff} title={gone ? "No connection: switch the outputs off at the supply itself" : "Every output of every supply off, now. Never waits for approval."}>All outputs off</button>}
+        {!phone && allOffButton("danger lab-alloff key-strip-pin")}
       </div></PhoneRows>
+      {/* Never behind a menu: on a phone too it is in the window (Q0126). */}
+      {phone && <div className="lab-alloff-phone">{allOffButton("danger lab-alloff")}</div>}
     </div>
   );
 }

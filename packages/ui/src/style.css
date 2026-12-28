@@ -816,10 +816,15 @@ kbd { font-family: "DejaVu Sans Mono", ui-monospace, monospace; font-size: 12px;
 /* A question waits for an answer: whole, with its buttons, also while the talk is hidden or another room is written to. */
 :root[data-phone]:not([data-phone-chat]) .phone-foot .chat-list > .chat-permission:not(.done) { display: flex; pointer-events: auto; box-sizing: border-box; width: 100%; max-width: 420px; max-height: 50dvh; overflow-y: auto; margin: 0; background: var(--bar); box-shadow: var(--shadow); }
 :root[data-phone]:not([data-phone-chat]) .phone-foot .chat-list > .room-msg:has(.chat-permission) { display: block !important; max-height: 50dvh; overflow-y: auto; pointer-events: auto; }
+.lab-alloff-phone { display: flex; justify-content: flex-end; padding: 4px 6px; } .lab-alloff-phone button { min-height: 40px; }
 .phone-foot .chat-permission-actions .mini { min-height: 40px; padding: 3px 14px; font-size: 14px; }
 :root[data-phone]:not([data-phone-chat]) .phone-foot .chat[hidden]:has(.chat-permission:not(.done)) { display: contents; }
 :root[data-phone]:not([data-phone-chat]) .phone-foot .chat[hidden] :is(.chat-input, .chat-attach, .chat-queued, .chat-refs, .chat-list > :not(.chat-permission:not(.done))) { display: none !important; }
 :root[data-phone]:not([data-phone-chat]) .phone-foot:is([data-tucked], [data-menu]) .chat-list > :not(.chat-permission, :has(.chat-permission)) { display: none !important; }
+:root[data-phone-chat] .phone-foot .chat-frame:has(> .chat[hidden] .chat-permission:not(.done)) { flex-direction: column; }
+:root[data-phone-chat] .phone-foot .chat[hidden]:has(.chat-permission:not(.done)) { display: block; order: -1; flex: none; height: auto; max-height: 50%; overflow-y: auto; }
+:root[data-phone-chat] .phone-foot .chat[hidden]:has(.chat-permission:not(.done)) :is(.chat-middle, .chat-list) { display: block; flex: none; height: auto; overflow: visible; }
+:root[data-phone-chat] .phone-foot .chat[hidden] > :not(.chat-middle), :root[data-phone-chat] .phone-foot .chat[hidden] :is(.chat-list > :not(.chat-permission:not(.done))) { display: none !important; }
 .phone-talk { order: 2; flex: 1 0 100%; display: flex; pointer-events: none !important; } .phone-foot .phone-talk .chip { pointer-events: auto; min-height: 32px; font-size: 13px; background: var(--bar); box-shadow: var(--shadow); }
 .phone-foot[data-menu] .phone-talk, :root[data-phone-keys] .phone-foot[data-typing] :is(.phone-talk, .phone-tools) { display: none; }
 .phone-foot:not([data-tucked]):not(:has(.chat:not([hidden]) .chat-list > :is(.msg-user, .room-msg, .chat-card, .msg-error, :has(> .msg-ai), :has(> .msg-error), :has(> .msg-info.md)))) .phone-talk { display: none; }
@@ -833,6 +838,7 @@ kbd { font-family: "DejaVu Sans Mono", ui-monospace, monospace; font-size: 12px;
 :root[data-phone-chat] .phone-chat { order: 3; flex: 1; min-height: 0; } :root[data-phone-chat] .phone-chat .nl-chat { height: 100%; }
 :root[data-phone-chat] .phone-foot .chat { background: none; font-size: 14px; }
 :root[data-phone-chat] .phone-foot .chat-input { padding: 6px 0 2px; border: none; }
+:root[data-phone] .phone-foot .mini { min-height: 40px; padding: 3px 12px; font-size: 13.5px; }
 /* Workspace and Files, at the left. */
 .phone-files { position: fixed; z-index: 1402; left: calc(6px + env(safe-area-inset-left)); top: calc(6px + env(safe-area-inset-top)); bottom: calc(6px + env(safe-area-inset-bottom)); width: var(--work); box-sizing: border-box; overflow: hidden; border: 1px solid var(--border); border-radius: 22px; background: var(--bar); box-shadow: 0 8px 30px #0004; padding: 8px; }
 .phone-files[hidden] { display: none; }

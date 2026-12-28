@@ -25,7 +25,7 @@ import { lazyPanel } from "../lazy-panel.tsx";
 import { besideOk, clampWidth, closesOnShrink, growNeeded, loadWidth, saveWidth } from "./list-width.ts";
 import { chatBar, giveBack, type Grown, growWindow } from "./chat-bar.ts";
 import { chatClock, inkRow, isInkAttachment, shownInkText } from "../ink/chat-ink.ts";
-import { touchOnly, usePhoneLayout } from "../shell/narrow.ts";
+import { phoneLayout, touchOnly, usePhoneLayout } from "../shell/narrow.ts";
 import { inkToChat } from "../media/talk-send.ts";
 
 /** A shared room (Q0122): loaded when one is first opened. */
@@ -703,12 +703,19 @@ function AgentChangesMenu({ mode, set }: { mode: AgentMode; set(mode: AgentMode)
 }
 
 /**
+ * When a question last came up or was answered. On a phone it comes up over the drawing, where a finger may be on its way down,
+ * and an answered one gives its place to the next: a press within half a second was meant for what was there before (Q0126).
+ */
+let cardsMoved = 0;
+
+/**
  * Claude Code asks (Qixi Q0015): what it wants to do and why, with the four answers, like the step cards' buttons.
  * Unanswered, it says "waiting for you"; answered (here or in another window), it says what was answered.
  */
 export function PermissionCard({ request: r, answered, by, onAnswer }: { request: PermissionRequest; answered?: string | undefined; by?: string | undefined; onAnswer?: (answer: (typeof PERMISSION_ANSWERS)[number]["value"]) => Promise<void> }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string>();
+  useEffect(() => void (cardsMoved = performance.now()), [r.id, answered]);
   const who = r.from ?? "Claude Code";
   const said = answered === "cancelled" ? (r.from ? "Not answered" : "Taken back by Claude Code") : answered ? `${PERMISSION_ANSWERS.find((a) => a.value === answered)?.label ?? answered}${by ? ` (${by})` : ""}` : undefined;
   return (
@@ -730,7 +737,8 @@ export function PermissionCard({ request: r, answered, by, onAnswer }: { request
               className={`mini${a.value === "allow" ? " primary" : ""}`}
               disabled={busy || !onAnswer}
               title={a.value === "allow-folder" ? `${a.title}. Folder: ${r.folder === "." ? "the whole knowledge base" : r.folder}; kind: ${r.scope}` : a.value === "allow-chat" ? `${a.title} (${r.scope})` : a.title}
-              onClick={() => {
+              onClick={(e) => {
+                if (phoneLayout() && e.timeStamp - cardsMoved < 500) return;
                 setBusy(true);
                 onAnswer?.(a.value).catch((e: Error) => setErr(e.message)).finally(() => setBusy(false));
               }}

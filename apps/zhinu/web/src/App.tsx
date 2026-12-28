@@ -68,7 +68,7 @@ import { bomViews } from "./table/bom-view-store.ts";
 import { isNiulangWindow, NIULANG_LIBRARY, NIULANG_WINDOW_EVENT, type NiulangWindowRequest, openNiulangWindow, planThreeD, THREE_D_ADDON, THREE_D_EVENT, THREE_D_IDS, type ThreeDParams, type ThreeDRequest } from "./three-d-open.ts";
 import { threeDKeys, threeDWindows } from "./three-d-windows.ts";
 import type { KnowledgeTarget } from "@qixi/workbench";
-import { CHAT_PANEL, drawMode, FilesWindow, filesWindow, keptChatWidth, cellName, narrowWindow, phoneDevice, phoneSide, popOut, rememberedChatWidth, usePhoneLayout, useLeavesMarker, setUpWindow, setUpWindows, ShellBar, useDrawing, windowActions, WindowTab, type WindowSetup } from "@qixi/workbench";
+import { CHAT_PANEL, drawMode, FilesWindow, filesWindow, keptChatWidth, cellName, narrowWindow, phoneDevice, phoneDock, phoneSide, popOut, rememberedChatWidth, usePhoneLayout, useLeavesMarker, setUpWindow, setUpWindows, ShellBar, useDrawing, windowActions, WindowTab, type WindowSetup } from "@qixi/workbench";
 import { type DeletePlace, OpenDialog, PanelInkTarget, useExplorerDelete } from "@qixi/workbench";
 import { fileEntryOfChoice } from "./open-choice.ts";
 import { UniversalInk } from "./ink/UniversalInk.tsx";
@@ -1014,7 +1014,7 @@ function useDockMemory(api: React.RefObject<DockviewApi | null>, ready: boolean,
     const save = () => {
       const z = zNow.current;
       const cell = z.src.designId;
-      if (!decided.current || keepOut.current || !z.prefsLive || !cell || cell.startsWith("device:") || narrow()) return;
+      if (!decided.current || keepOut.current || phoneDock.arrangementLost() || !z.prefsLive || !cell || cell.startsWith("device:") || narrow()) return;
       const layout = savableLayout(d.toJSON());
       if (!layout) return;
       const key = `${cell}\n${JSON.stringify(layout)}`;

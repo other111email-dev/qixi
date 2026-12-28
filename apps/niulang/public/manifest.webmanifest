@@ -2,7 +2,6 @@
   "name": "Niulang · Qixi",
   "short_name": "Niulang",
   "description": "Mechanical CAD on the Qixi knowledge base",
-  "id": "./",
   "start_url": "./",
   "scope": "../",
   "theme_color": "#b5532a",

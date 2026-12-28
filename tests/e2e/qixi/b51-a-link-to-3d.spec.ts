@@ -52,6 +52,8 @@ test("on a phone the link opens the 3D in front", async ({ page }) => {
   test.setTimeout(120_000);
   await page.setViewportSize({ width: 390, height: 780 });
   await page.goto(`/?design=${BOX}`);
+  // The window's row, with the cell's name, is under the tool button on a phone (Q0126).
+  await page.getByRole("button", { name: /^Tools:/ }).click({ timeout: 60_000 });
   await boxIn3D(page);
   await expect(windows(page)).toBeVisible();
 });

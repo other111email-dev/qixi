@@ -88,7 +88,13 @@ export function PhoneFoot(p: ShellBarProps) {
   // Tasks is a list, not a talk with a line to write in: it is seen in the whole chat, and left with it.
   const tasks = bar.rooms?.room === TASKS_ROOM;
   useEffect(() => void (tasks && !side.chat && phoneSide.set({ chat: true, menu: undefined })), [tasks]);
-  useEffect(() => void (tasks && !side.chat && bar.rooms?.open(undefined)), [side.chat]);
+  const wasOpen = useRef(side.chat);
+  useEffect(() => {
+    if (wasOpen.current && !side.chat && tasks) bar.rooms?.open(undefined);
+    wasOpen.current = side.chat;
+  }, [side.chat]);
+  // A room whose name isn't known yet (its list on the way) is still a room: never "my agent" for what others read.
+  const to = bar.rooms?.room === undefined ? undefined : bar.room || "Thread";
 
   /** A tap on a bubble opens the whole chat; its own buttons, links and questions do what they do. */
   const bubble = (e: MouseEvent) => {
@@ -131,9 +137,9 @@ export function PhoneFoot(p: ShellBarProps) {
           <div className="phone-ink" ref={inkPlace} hidden={!p.draw.on} />
           <button type="button" className={`chip draw-toggle${p.draw.on ? " on" : ""}`} aria-pressed={p.draw.on} title={p.draw.title} onClick={p.draw.toggle}>Draw</button>
         </div>
-        {side.chat && <div className="phone-chat-head"><b>{bar.room || bar.title || "Chat"}</b>{bar.readers && <span className="muted">{bar.readers}</span>}<button type="button" className="chip phone-shut" onClick={() => phoneSide.set({ chat: false })}>Close</button></div>}
-        <button type="button" className={`chip phone-to${side.menu === "readers" ? " on" : ""}`} aria-haspopup="true" aria-expanded={side.menu === "readers"} aria-label={`Who reads it: ${bar.room || "my agent"}`} title={bar.readers} onClick={menu("readers")}>
-          <span className="phone-name">{bar.room || "Agent"}</span>{waiting && <span className="room-new" role="img" aria-label="something new" />}<span className="caret" aria-hidden>▾</span>
+        {side.chat && <div className="phone-chat-head"><b>{to || bar.title || "Chat"}</b>{bar.readers && <span className="muted">{bar.readers}</span>}<button type="button" className="chip phone-shut" onClick={() => phoneSide.set({ chat: false })}>Close</button></div>}
+        <button type="button" className={`chip phone-to${side.menu === "readers" ? " on" : ""}`} aria-haspopup="true" aria-expanded={side.menu === "readers"} aria-label={`Who reads it: ${to || "my agent"}`} title={bar.readers} onClick={menu("readers")}>
+          <span className="phone-name">{to || "Agent"}</span>{waiting && <span className="room-new" role="img" aria-label="something new" />}<span className="caret" aria-hidden>▾</span>
         </button>
         <div className="phone-chat" onClick={bubble}>{p.chatBody}</div>
       </div>

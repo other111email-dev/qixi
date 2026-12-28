@@ -40,6 +40,12 @@ const invited = async (p: Page, name: string, level: string) => {
   await inside(p);
 };
 const lab = async (p: Page) => {
+  if (await p.locator(".phone-foot").count()) {
+    // A small page has its windows in the menu at the bottom (Q0126).
+    await p.getByRole("button", { name: /^Windows:/ }).click();
+    await p.getByRole("button", { name: "Lab", exact: true }).click();
+    return expect(p.getByRole("region", { name: "Scopes on people's desks" })).toBeVisible({ timeout: 30_000 });
+  }
   const b = p.locator(".bar").getByRole("button", { name: "Lab", exact: true });
   if ((await b.getAttribute("aria-pressed")) !== "true") await b.click();
   await expect(p.getByRole("region", { name: "Scopes on people's desks" })).toBeVisible({ timeout: 30_000 });

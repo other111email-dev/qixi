@@ -24,7 +24,10 @@ const subscribe = (f: () => void) => {
   return () => void fns.delete(f);
 };
 
+let lost = false;
 export const phoneDock = {
+  /** The computer's windows couldn't be put back after a small page: this page doesn't save its arrangement any more. */
+  arrangementLost: () => lost,
   api: () => api,
   windows: (): IDockviewPanel[] => (api?.panels ?? []).filter((p) => !SIDES.includes(p.id)),
   shown: (): IDockviewPanel | undefined => (api?.activePanel && api.activePanel.api.location.type === "grid" ? api.activePanel : api?.groups.find((g) => g.api.location.type === "grid" && g.activePanel)?.activePanel),
@@ -73,6 +76,8 @@ export function installPhoneDock(a: DockviewApi): { dispose(): void } {
       return;
     }
     const files = phoneSide.get().files, back = was && a.groups.every((g) => g.api.location.type === "grid") ? backToWide(was, a.toJSON() as unknown as LayoutJson, SIDES) : undefined;
+    // Not to be brought back (a window is popped out, say): what stands here now is not to be kept as the computer's arrangement.
+    if (was && !back) lost = true;
     was = undefined;
     phoneSide.set({ files: false, chat: false, menu: undefined });
     if (back) {

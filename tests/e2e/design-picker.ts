@@ -20,6 +20,7 @@ const TITLE_LIST = '[role="listbox"][aria-label="Cells and pages"]';
  * Niulang, which has none.
  */
 async function hasPill(page: Page, label: string) {
+  await openRows(page);
   const pill = pillOf(page, label);
   await expect(pill.or(page.locator('.win-bar[data-kind="schematic"]')).or(page.locator(NL_ROW)).first()).toBeVisible({ timeout: 15_000 });
   return (await pill.count()) > 0;
@@ -33,8 +34,15 @@ async function hasPill(page: Page, label: string) {
 const NL_ROW = '[data-testid="view-window"][data-front="true"] [data-testid="cell-row"]';
 const NL_LIST = '[role="listbox"][aria-label="Open a cell in this window: matches"]';
 const isNiulang = async (page: Page) => (await page.locator(NL_ROW).count()) > 0;
+/** On a phone, and in a page at most 700 px wide, a window's row is under the second button at the bottom (Qixi Q0126): opened if it isn't. */
+export async function openRows(page: Page) {
+  await expect(page.locator(".conn-live").first()).toBeVisible({ timeout: 30_000 });
+  const tools = page.getByRole("button", { name: /^Tools:/ });
+  if (await page.locator(".phone-foot").count() && await tools.getAttribute("aria-expanded") !== "true") await tools.click();
+}
 /** Niulang: the front 3D window's cell search, opened. */
 export async function openCellRowSearch(page: Page) {
+  await openRows(page);
   const row = page.locator(NL_ROW);
   await expect(row).toBeVisible();
   const box = row.getByRole("combobox", { name: "Open a cell in this window" });
@@ -44,6 +52,7 @@ export async function openCellRowSearch(page: Page) {
 }
 /** The first schematic window's cell search, opened (the cell pill in its white row since batch 26 d7, D0470; its field is at the top of the list). */
 export async function openTitleSearch(page: Page) {
+  await openRows(page);
   const bar = page.locator('.win-bar[data-kind="schematic"]').first();
   await expect(bar).toBeVisible();
   const box = page.getByRole("combobox", { name: /Open a cell/ }).first();

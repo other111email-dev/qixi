@@ -1016,6 +1016,11 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
     signalPointing({ source: id, doc: canvas.ownerDocument, items });
   }, [view, project?.overlays, scene, netlist, boxes, drawnBoxes, step, walkthrough, primary, kHighlight, z.features]);
   useEffect(() => () => signalPointing({ source: pointSource.current, items: [] }), []);
+  const editValue = () => {
+    if (selected?.kind !== "symbol") return;
+    setOpen((o) => new Set([...o, "fields"]));
+    setEditValueKey((k) => k + 1);
+  };
   const editor = useEditor({
     ...(project ? { project } : {}),
     ...(scene ? { scene } : {}),
@@ -1036,11 +1041,7 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
     pxPerMm: view?.scale ?? 1,
     bounded: z.prefs.page === "bounded",
     notify: (text) => window.dispatchEvent(new CustomEvent("zhinu-toast", { detail: text })),
-    editValue: () => {
-      if (selected?.kind !== "symbol") return;
-      setOpen((o) => new Set([...o, "fields"]));
-      setEditValueKey((k) => k + 1);
-    },
+    editValue,
     choosePart: () => setChooser(true),
     askLabel: (labelKind) => setAskLabel({ req: { kind: "label", labelKind }, text: "" }),
     askName: (req) => {
@@ -1459,7 +1460,7 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
           <PhoneRows order={0} tool={hand === "wire" ? "Wire" : hand === "label" ? "Label" : hand === "place" ? "Add part" : "Select"} picked={picking && info?.kind === "symbol" ? info.title : undefined} undo={editor.canEdit ? editor.actions.undo : undefined}>
           <div className={`edit-tools${phone ? "" : " floating"}`} role="toolbar" aria-label="Edit">
             {editor.canEdit && <>
-            {phone && info?.kind === "symbol" && <button onClick={editor.actions.editValue} title={`${info.title}'s value and other fields`}>Value</button>}
+            {phone && info?.kind === "symbol" && <button onClick={editValue} title={`${info.title}'s value and other fields`}>Value</button>}
             {phone && picking && selection.length > 0 && <button onClick={() => select(undefined)}>Let go</button>}
             <button className={editor.mode.kind === "select" || editor.mode.kind === "move" ? "on" : ""} onClick={editor.actions.cancel} title="Select (Esc)">Select</button>
             <button className={editor.mode.kind === "wire" ? "on" : ""} onClick={editor.actions.wire} title="Draw wire (W)">Wire</button>

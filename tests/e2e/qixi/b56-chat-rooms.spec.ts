@@ -234,7 +234,12 @@ test("Zhinü: alone nothing of it; then two people and an agent write in General
   // A phone.
   await george.setViewportSize({ width: 390, height: 780 });
   await george.waitForTimeout(500);
-  await expect(george.getByText("Read by everyone on this server")).toBeVisible();
+  // Who reads it is chosen beside the box; the whole talk opens at the side (Q0126).
+  await george.getByRole("button", { name: /^Who reads it/ }).click();
+  await george.getByRole("group", { name: "Who reads it" }).getByRole("button", { name: "General" }).click();
+  await george.getByRole("button", { name: /^Windows:/ }).click();
+  await george.getByRole("button", { name: "Whole chat" }).click();
+  await expect(george.getByText("Read by everyone on this server").first()).toBeVisible();
   await shot(george, "6-phone");
   expect(await george.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   expect(errors).toEqual([]);

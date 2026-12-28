@@ -13,9 +13,16 @@ for (const [w, h] of [[1024, 700], [1366, 768], [1600, 900], [600, 800]] as cons
     await expect(page.locator(".conn-live")).toBeVisible({ timeout: 30_000 });
     await expect.poll(() => page.locator(".app").first().getAttribute("data-design"), { timeout: 30_000 }).not.toBe("");
     // The Schematic and Layout buttons are on the bar (scrolled into view if narrow, D0451).
-    const sch = page.locator('button.icon[aria-label="Schematic"]');
-    await sch.scrollIntoViewIfNeeded();
-    await expect(sch).toBeVisible();
+    // At 600 px there is no bar since Qixi Q0126: they are in the menu of windows, and the title is under the tool button.
+    if (w <= 700) {
+      await page.getByRole("button", { name: /^Windows:/ }).click();
+      await expect(page.getByRole("button", { name: "New schematic window" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Layout", exact: true })).toBeVisible();
+    } else {
+      const sch = page.locator('button.icon[aria-label="Schematic"]');
+      await sch.scrollIntoViewIfNeeded();
+      await expect(sch).toBeVisible();
+    }
     const box = await openTitleSearch(page);
     const list = page.locator('[role="listbox"][aria-label="Cells and pages"]');
     await expect(list).toBeVisible();

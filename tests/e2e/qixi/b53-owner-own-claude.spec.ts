@@ -66,8 +66,19 @@ test("the owner's list has their own coding agent, and says whose computer the o
   expect(await ben.evaluate(() => navigator.clipboard.readText())).toBe(`Authorization: Bearer ${key}`);
   await expect(programs).toHaveCount(1);
 
-  // As narrow as a phone nothing of it is cut off.
+  // The key is shown once: not after Done, and not in a page loaded again.
+  await own.getByRole("button", { name: "Done" }).click();
+  const shown = () => ben.evaluate(() => document.documentElement.outerHTML + [...document.querySelectorAll("input, textarea")].map((i) => (i as HTMLInputElement).value).join());
+  expect(await shown()).not.toContain(key);
+  await ben.reload();
+  await chat.locator(".chat-model").click({ timeout: 60_000 });
+  await expect(programs).toHaveCount(1);
+  expect(await shown()).not.toContain(key);
+  // As narrow as a phone nothing of it is cut off. The whole chat opens at the side there (Q0126), and its settings are asked for again.
   await ben.setViewportSize({ width: 360, height: 780 });
+  await ben.getByRole("button", { name: /^Windows:/ }).click();
+  await ben.getByRole("button", { name: "Whole chat" }).click();
+  await chat.locator(".chat-model").click();
   for (const name of ["Antigravity", "Codex"]) {
     await chip(name).click();
     expect(await own.evaluate((e) => e.scrollWidth - e.clientWidth), name).toBeLessThanOrEqual(0);
@@ -79,15 +90,7 @@ test("the owner's list has their own coding agent, and says whose computer the o
     expect(a!.y + a!.height, name).toBeLessThanOrEqual(b!.y);
   }
   await ben.setViewportSize({ width: 1360, height: 820 });
-
-  // The key is shown once: not after Done, and not in a page loaded again.
-  await own.getByRole("button", { name: "Done" }).click();
-  const shown = () => ben.evaluate(() => document.documentElement.outerHTML + [...document.querySelectorAll("input, textarea")].map((i) => (i as HTMLInputElement).value).join());
-  expect(await shown()).not.toContain(key);
-  await ben.reload();
-  await chat.locator(".chat-model").click({ timeout: 60_000 });
-  await expect(programs).toHaveCount(1);
-  expect(await shown()).not.toContain(key);
+  await chat.locator(".chat-model").click();
   await programs.getByRole("button", { name: "End" }).click();
   await expect(programs).toHaveCount(0);
 
