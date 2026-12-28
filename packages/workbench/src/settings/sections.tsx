@@ -30,6 +30,8 @@ export type SettingsClient = Pick<SessionClient, "call" | "on" | "hello" | "clos
 
 /** What someone who isn't the owner finds in Settings (Qixi Q0058): their own choices; the rest is refused to them. */
 const FOR_EVERYONE = ["people", "kbs", "hotkeys", "display", "companion", "about", "plot"];
+/** Whoever owns the knowledge base, on a server with several (Q0140): what is about it alone. */
+const FOR_ITS_OWNER = ["addons", "agents-ask"];
 
 export type SettingsApp = "zhinu" | "niulang";
 const APP_NAME: Record<SettingsApp, string> = { zhinu: "Zhinü", niulang: "Niulang" };
@@ -535,6 +537,6 @@ export function sharedSections(o: SharedSectionsOptions, extra: { after: string;
     const i = base.findIndex((s) => s.id === e.after);
     base.splice(i < 0 ? base.length : i + 1, 0, e.section);
   }
-  const level = o.client.hello.access?.level;
-  return level && level !== "owner" ? base.filter((s) => FOR_EVERYONE.includes(s.id)) : base;
+  const me = o.client.hello.access;
+  return me && me.level !== "owner" ? base.filter((s) => FOR_EVERYONE.includes(s.id) || (me.keeps && FOR_ITS_OWNER.includes(s.id))) : base;
 }

@@ -74,7 +74,7 @@ async function fits(page: Page, what: string) {
   await expect.poll(wide, { message: what, timeout: 5_000 }).toEqual([]);
 }
 /** A link the owner makes, for someone without any of the server's AIs unless `ai` names them. */
-async function invited(ben: Page, name: string, level: "Edit" | "View", ai: string[] = []): Promise<string> {
+async function invited(ben: Page, name: string, level: "Editor" | "Viewer", ai: string[] = []): Promise<string> {
   await ben.getByRole("button", { name: "Invite someone…" }).click();
   const invite = ben.getByRole("group", { name: "Invite someone" });
   await invite.getByLabel("Their name").fill(name);
@@ -95,7 +95,7 @@ test("the owner opens an AI to Mei with a limit; she reaches it, gets more, and 
 
   await ben.getByRole("button", { name: "Invite someone…" }).click();
   await ben.getByLabel("Their name").fill("Ben");
-  await ben.getByRole("group", { name: "Invite someone" }).getByLabel("Permissions").selectOption({ label: "Owner" });
+  await ben.getByRole("group", { name: "Invite someone" }).getByLabel("Permissions").selectOption({ label: "Server admin" });
   await ben.getByRole("button", { name: "Make a link" }).click();
   again = await ben.getByLabel("Their link").inputValue();
   await ben.getByRole("button", { name: "Done" }).click();
@@ -124,7 +124,7 @@ test("the owner opens an AI to Mei with a limit; she reaches it, gets more, and 
   await models.getByLabel("Sonnet 5.6, Day").press("Enter");
   await expect(models.getByLabel("Sonnet 5.6, Day")).toHaveValue("0.03");
 
-  const url = await invited(ben, "Mei", "Edit", ["Sonnet 5.6"]);
+  const url = await invited(ben, "Mei", "Editor", ["Sonnet 5.6"]);
 
   const mei = await signIn(browser, url);
   // Her first words of the chat: nothing of the owner's setup, and she can start.
@@ -186,7 +186,7 @@ test("the chat's first words, for someone without an AI and for someone who may 
   const ben = await signIn(browser, again);
   await ben.getByRole("button", { name: "Settings", exact: true }).click();
   await ben.getByRole("tab", { name: /^Server/ }).click();
-  const kimLink = await invited(ben, "Kim", "Edit"), annLink = await invited(ben, "Ann", "View");
+  const kimLink = await invited(ben, "Kim", "Editor"), annLink = await invited(ben, "Ann", "Viewer");
   const kim = await signIn(browser, kimLink), hers = kim.locator(".chat-welcome");
   await expect(hers).toContainText("Your chat has no AI yet. Choose one in the list at the top of this chat (Choose an AI under the message box opens and closes it): a key of your own, or a coding agent of your own (Claude Code, Codex…). Or ask whoever invited you");
   await expect(hers).not.toContainText("choose a model");

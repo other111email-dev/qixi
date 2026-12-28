@@ -180,7 +180,7 @@ export class Tasks {
   // ---- What may be done ----------------------------------------------------------------------------------------
 
   private edits(w: RoomsWho): void {
-    if (w.level === "viewer") throw new Error("You have the permission View here: you can read the task list, and nothing more");
+    if (w.level === "viewer") throw new Error("You have the permission Viewer here: you can read the task list, and nothing more");
   }
   private human(w: RoomsWho, what: string): void {
     if (w.program !== undefined) throw new Error(`${what} is for a person to do, in Qixi's Chat window, under Shared, Tasks`);

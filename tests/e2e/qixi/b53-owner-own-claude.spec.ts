@@ -34,7 +34,7 @@ test("the owner's list has their own coding agent, and says whose computer the o
   await list.selectOption({ label: "My own coding agent (Claude Code, Codex…)" });
   const own = chat.getByRole("group", { name: "Your own coding agent" }), command = own.getByLabel("Command", { exact: true });
   await expect(own).toContainText("You chat in that program, not in Qixi's box");
-  await expect(own).toContainText("You are an owner, but it may do here only what an editor may");
+  await expect(own).toContainText("You are the server admin, but it may do here only what an editor may");
   await expect(chat.locator(".chat-input textarea")).toHaveAttribute("placeholder", /^You chat in your own coding agent/);
   if (SHOTS) await ben.screenshot({ path: `${SHOTS}/agent-before.png` });
 

@@ -37,7 +37,7 @@ describe("viewFoldersOf", () => {
     put("schematic/schematic.jsonl");
     expect(viewFoldersOf(cell)).toEqual(["schematic"]);
     // A program for a chip with no board to wire up, and one that can't be read.
-    put("code/other/code.json", JSON.stringify({ target: "stm32" }));
+    put("code/other/code.json", JSON.stringify({ target: "esp32" }));
     put("code/broken/code.json", "{");
     expect(viewFoldersOf(cell)).toEqual(["code", "schematic"]);
     put("code/dimmer/code.json", JSON.stringify({ target: "uno" }));
@@ -45,10 +45,6 @@ describe("viewFoldersOf", () => {
     const pico = mkdtempSync(join(tmpdir(), "breadboard-"));
     for (const [f, t] of [["schematic/schematic.jsonl", "{}"], ["code/blink/code.json", '{"target":"pico"}']] as const) { mkdirSync(join(pico, "views", f, ".."), { recursive: true }); writeFileSync(join(pico, "views", f), t); }
     expect(viewFoldersOf(pico)).toEqual(["breadboard", "code", "schematic"]);
-    // An ESP32's program runs and is wired up too since batch 53 (Q0114).
-    const esp32 = mkdtempSync(join(tmpdir(), "breadboard-"));
-    for (const [f, t] of [["schematic/schematic.jsonl", "{}"], ["code/blink/code.json", '{"target":"esp32"}']] as const) { mkdirSync(join(esp32, "views", f, ".."), { recursive: true }); writeFileSync(join(esp32, "views", f), t); }
-    expect(viewFoldersOf(esp32)).toEqual(["breadboard", "code", "schematic"]);
     const asked = mkdtempSync(join(tmpdir(), "breadboard-"));
     for (const [v, f] of [["schematic", "schematic.jsonl"], ["breadboard", "wiring.json"]] as const) {
       mkdirSync(join(asked, "views", v), { recursive: true });

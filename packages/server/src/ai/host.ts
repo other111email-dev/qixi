@@ -282,7 +282,7 @@ export class AiHost {
       if (!m || !this.may(w, m.id)) return undefined;
       const host = m.where === "local" ? undefined : m.where === "anthropic" ? safeHost(anthropicUrl()) : safeHost(m.baseUrl ?? "");
       const access: ModelAccess = {
-        fetch: this.serverFetch(window, m.id), name: `Server AI: ${m.name}`, label: `Server AI: ${m.name} (${m.where === "local" ? "the owner's own computer" : "cloud"})`,
+        fetch: this.serverFetch(window, m.id), name: `Server AI: ${m.name}`, label: `Server AI: ${m.name} (${m.where === "local" ? "the server admin's own computer" : "cloud"})`,
         ...(host ? { host } : {}), ...(m.effort ? { effort: true } : {}),
       };
       return { key: `server:${m.id}:${m.where}:${m.model}:${m.baseUrl ?? ""}`, config: config(m.where === "anthropic", m.model), computer: false, access };
@@ -300,7 +300,7 @@ export class AiHost {
   /** Why a window's chat has no model, in the person's words. */
   whyNone(window: string): string {
     const w = this.window(window);
-    if (!w) return "You're signed out of this Qixi. Ask its owner for a new link";
+    if (!w) return "You're signed out of this Qixi. Ask the server admin for a new link";
     const c = this.choiceOf(w);
     if (c.startsWith("server:")) return `Server AI: ${this.model(c.slice(7))?.name ?? this.data.choices[personKey(w.person)]?.name ?? "the one you chose"} isn't open to you now. Your chat is kept: pick another AI under the message box`;
     if (c === "program") return "You chat in your own coding agent, not here: write to it there. This box needs a server AI or a key of your own: pick one under it";
@@ -333,7 +333,7 @@ export class AiHost {
       room: (n) => this.room(window, n),
       target: (): AiTarget => {
         const now = this.window(window), m = this.model(id);
-        if (!now) throw new AiRefusal("You're signed out of this Qixi. Ask its owner for a new link");
+        if (!now) throw new AiRefusal("You're signed out of this Qixi. Ask the server admin for a new link");
         if (!m || !this.may(now, id)) throw new AiRefusal(this.whyNone(window));
         if (now.level !== "owner") {
           if (this.use.broken) throw new AiRefusal(NOT_NOW);
@@ -462,7 +462,7 @@ export class AiHost {
   private person(c: Caller): AiWindow {
     if (c.actor.kind !== "human") throw new Error("Which AI somebody uses, its keys and its limits are for a person to decide, in the chat or in Settings");
     const w = this.window(c.id);
-    if (!w) throw new Error("You're signed out of this Qixi. Ask its owner for a new link");
+    if (!w) throw new Error("You're signed out of this Qixi. Ask the server admin for a new link");
     // Before an owner reads or changes what somebody has: it is that person's, not an earlier one's of the name.
     if (w.level === "owner") this.tidyPeople();
     return w;
@@ -712,7 +712,7 @@ export class AiHost {
         if (!chosen) throw new Error("This service doesn't say which models it has: type the model's name");
         const own: Own = { model: chosen, models: models as Own["models"], ...(url ? { baseUrl: there } : {}), ...(checked ? {} : { unchecked: true }) };
         // Signed out while the service was asked: nothing is kept for nobody.
-        if (!this.window(c.id)) throw new Error("You're signed out of this Qixi. Ask its owner for a new link");
+        if (!this.window(c.id)) throw new Error("You're signed out of this Qixi. Ask the server admin for a new link");
         const p = personKey(w.person), place = this.place(w), kept = keep ?? before?.kept ?? false;
         const mine = this.held.get(place) ?? {};
         if (kept) {

@@ -106,7 +106,7 @@ export class SignInFault extends Error {
   }
 }
 export const START_AGAIN = "This took too long, was used already, or began in another browser. Start again.";
-const bad = (service: SignInService, log: string, kind = log) => new SignInFault(`${SERVICE_NAME[service]} couldn't say who you are. Try again, or use a link from the owner of this Qixi.`, `${SERVICE_NAME[service]}: ${log}`, `${SERVICE_NAME[service]}: ${kind}`);
+const bad = (service: SignInService, log: string, kind = log) => new SignInFault(`${SERVICE_NAME[service]} couldn't say who you are. Try again, or use a link from the server admin.`, `${SERVICE_NAME[service]}: ${log}`, `${SERVICE_NAME[service]}: ${kind}`);
 
 /** Where the services answer. Google's page says to take everything else from its discovery document. */
 export interface Endpoints {
@@ -342,7 +342,7 @@ export class SignInWith {
           text += read.decode(c, { stream: true });
         }
       } catch {
-        throw new SignInFault(`${SERVICE_NAME[service]} didn't answer. Try again, or use a link from the owner of this Qixi.`, `${SERVICE_NAME[service]} (${new URL(url).host}) didn't answer`);
+        throw new SignInFault(`${SERVICE_NAME[service]} didn't answer. Try again, or use a link from the server admin.`, `${SERVICE_NAME[service]} (${new URL(url).host}) didn't answer`);
       }
       let body: Json | undefined;
       try {

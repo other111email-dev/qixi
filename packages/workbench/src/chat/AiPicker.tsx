@@ -121,7 +121,7 @@ function AiPicker({ client, mine, set }: { client: Client; mine: AiMine; set(m: 
   const now = mine.server.find((s) => `server:${s.id}` === mine.choice);
   const other = mine.server.find((s) => s !== now && !s.use.full);
   const by = now?.by ?? mine.server[0]?.by;
-  const owner = mine.computer, whose = by && by === client.hello.access?.person ? "your" : `${by ?? "the owner"}'s`;
+  const owner = mine.computer, whose = by && by === client.hello.access?.person ? "your" : `${by ?? "the server admin"}'s`;
   return (
     <div className="chat-settings" role="group" aria-label="Which AI answers">
       <label>
@@ -145,7 +145,7 @@ function AiPicker({ client, mine, set }: { client: Client; mine: AiMine; set(m: 
       {now && <UseBar use={now.use} words />}
       {now && (
         <p className="muted">
-          {now.goesTo ? `Your words go to ${now.goesTo}, on ${whose} key.` : `Your words stay on ${whose} machines.`}{!owner && ` ${by ?? "The owner"} sees how much you use. Chats are kept on this server, so whoever runs it could read them.`}
+          {now.goesTo ? `Your words go to ${now.goesTo}, on ${whose} key.` : `Your words stay on ${whose} machines.`}{!owner && ` ${by ?? "The server admin"} sees how much you use. Chats are kept on this server, so whoever runs it could read them.`}
         </p>
       )}
       {now?.use.full && (
@@ -154,7 +154,7 @@ function AiPicker({ client, mine, set }: { client: Client; mine: AiMine; set(m: 
           <div className="chat-actions">
             {other && <button type="button" className="mini" onClick={() => go(`server:${other.id}`)}>Use Server AI: {other.name}</button>}
             <button type="button" className="mini" onClick={() => go("own:anthropic")}>Use my own…</button>
-            {now.asked ? <span className="muted" role="status">{by ?? "The owner"} has been asked.</span> : <button type="button" className="mini" onClick={() => act(client.call("ai.ask", { model: now.id }))}>Ask {by ?? "the owner"} for more</button>}
+            {now.asked ? <span className="muted" role="status">{by ?? "The server admin"} has been asked.</span> : <button type="button" className="mini" onClick={() => act(client.call("ai.ask", { model: now.id }))}>Ask {by ?? "the server admin"} for more</button>}
           </div>
         </Note>
       )}
@@ -299,7 +299,7 @@ function OwnProgram({ client, owner }: { client: Client; owner: boolean }) {
         </ul>
       )}
       {(error || lost) && <p className="error" role="alert">{error || lost}</p>}
-      <p className="muted">Its sign-in stays on your computer. {owner ? "You are an owner, but it may do here only what an editor may: no settings, people or terminal, and not the instruments at the server." : "It may do here what you may."}</p>
+      <p className="muted">Its sign-in stays on your computer. {owner ? "You are the server admin, but it may do here only what an editor may: no settings, people or terminal, and not the instruments at the server." : "It may do here what you may."}</p>
     </div>
   );
 }

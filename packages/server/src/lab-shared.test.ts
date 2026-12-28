@@ -99,7 +99,7 @@ describe("a stranger let in as an editor, with a scope of their own", () => {
     expect(share).toMatchObject({ model: "DSO2C10", firmware: "2.0.0(220831.00)", by: "Lin", mine: true, mayChange: true, access: { see: "me", people: [], change: [] } });
     b.you = share.you;
     expect(JSON.stringify(share)).not.toContain("CN0000000000000"); // its serial number stays with its owner
-    // Only them at first: everybody else, the owner of this Qixi too, sees and hears nothing of it.
+    // Only them at first: everybody else, the server admin too, sees and hears nothing of it.
     await lin.call("lab.shared.frame", { id: share.id });
     const never = await why(ben.call("lab.shared.frame", { id: "shared:00000000" }));
     for (const c of [ben, vi, ed]) {
@@ -180,7 +180,7 @@ describe("a stranger let in as an editor, with a scope of their own", () => {
   it("the server's own bench stays its owner's: every other lab method, and the lab's own files", async () => {
     const c = await (await person("Out", "editor")).on();
     for (const m of ["lab.instruments", "lab.identify", "lab.settings", "lab.frame", "lab.capture", "lab.setup", "lab.serial.ports", "lab.terminal.send", "lab.supply.status", "lab.simulate", "lab.connect", "lab.readings"])
-      expect(await why(c.call(m as "lab.instruments", { id: "x" } as never)), m).toMatch(/owner/i);
+      expect(await why(c.call(m as "lab.instruments", { id: "x" } as never)), m).toMatch(/server admin/);
     for (const p of ["lab/instruments/a.json", "lab/readings.jsonl", "lab/captures/a.csv", "lab/captures/shared", "lab/captures/shared/../a.csv", "lab/captures/shared/x/a.csv", "lab/captures/shared/.hid"]) expect(sharedKbPath(p), p).toBe(false);
     expect(sharedKbPath("lab/captures/shared/2026-shared-dso2c10.csv")).toBe(true);
     expect(existsSync(join(KB, "lab/instruments"))).toBe(false); // sharing made no card
@@ -292,7 +292,7 @@ describe("whom the sharer lets", () => {
     const cap = await ann.call("lab.shared.capture", { id: s.id });
     expect(cap.path).toMatch(new RegExp(`^lab/captures/shared/${a.id}/`));
     expect(JSON.stringify(await ann.call("files.read", { root: "kb", path: cap.path }))).toContain("CH1 (V)");
-    expect(await why(mo.call("files.read", { root: "kb", path: cap.path }))).toMatch(/owner/);
+    expect(await why(mo.call("files.read", { root: "kb", path: cap.path }))).toMatch(/server admin/);
     expect(JSON.stringify(await mo.call("files.list", {}))).not.toContain(cap.path);
     expect(JSON.stringify(await ann.call("files.list", {}))).toContain(cap.path);
 
@@ -325,7 +325,7 @@ describe("whom the sharer lets", () => {
     expect(await why(ann.call("lab.shared.setup", { id: s.id, settings: { timebase: 0.001 } }))).toMatch(/isn't shared with you/);
     const before = anns.length;
     await mo.call("lab.shared.stop", { id: s.id });
-    // Nor that it ended, nor by whom it was, to the one taken off or to the owner of this Qixi.
+    // Nor that it ended, nor by whom it was, to the one taken off or to the server admin.
     expect(await why(frame(ann, s.id))).toBe("That scope isn't shared with you.");
     expect(await why(frame(oz, s.id))).toBe("That scope isn't shared with you.");
     expect(anns.length).toBe(before);

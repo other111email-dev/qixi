@@ -383,7 +383,7 @@ describe("on a server where people sign in", () => {
     await owner.call("cell.open", { id });
     const ed = await page("Ed", "editor", id), ino = await ed.call("code.read", { program: P, file: INO }), readme = await ed.call("files.text", { root: "kb", path: `${lib}/README.md` });
     const change = (x: SessionClient) => x.call("code.write", { program: P, files: { [INO]: `${ino.text}// lib\n` }, fileHashes: { [INO]: ino.hash } });
-    expect(await why(change(ed))).toMatch(/Only the owner of this Qixi changes library cells/);
+    expect(await why(change(ed))).toMatch(/Only the server admin changes library cells/);
     expect(await why(ed.call("files.write", { root: "kb", path: `${lib}/README.md`, text: `${readme.text}x`, baseHash: readme.hash }))).toMatch(/Only the owner/);
     expect(readFileSync(join(dir, "views/code", P, INO), "utf8")).toBe(ino.text);
     await change(owner);

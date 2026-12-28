@@ -444,14 +444,14 @@ describe.skipIf(!tool.available)("on a server where people sign in", () => {
       const symbol = Object.values((await own.call("state.get", {}))!.project.sheets).flatMap((d) => d.symbols).find((s) => s.annotations[0]!.reference === "U1")!.uuid;
       const { verilog } = await own.call("sim.verilog.set", { symbol, file: "pwm.v", text: v("pwm.v") });
       for (const s of [mei, vic]) {
-        await expect(s.call("sim.verilog.set", { symbol, file: "evil.v", text: "module a; endmodule" })).rejects.toThrow(/owner/i);
-        await expect(s.call("sim.verilog.check", { symbol })).rejects.toThrow(/owner/i);
-        await expect(s.call("sim.verilog.approve", { symbol, hash: verilog!.hash! })).rejects.toThrow(/owner/i);
+        await expect(s.call("sim.verilog.set", { symbol, file: "evil.v", text: "module a; endmodule" })).rejects.toThrow(/server admin/);
+        await expect(s.call("sim.verilog.check", { symbol })).rejects.toThrow(/server admin/);
+        await expect(s.call("sim.verilog.approve", { symbol, hash: verilog!.hash! })).rejects.toThrow(/server admin/);
       }
       await own.call("sim.verilog.approve", { symbol, hash: verilog!.hash! });
       const text = ".tran 100n 5u";
       expect((await own.call("sim.run", { text, record: false } as never)).run.error).toBeUndefined();
-      await expect(mei.call("sim.run", { text, record: false } as never)).rejects.toThrow(/only the owner of this Qixi can simulate it/);
+      await expect(mei.call("sim.run", { text, record: false } as never)).rejects.toThrow(/only the server admin can simulate it/);
       await expect(vic.call("sim.run", { text, record: false } as never)).rejects.toThrow();
       // Nor by naming another file in the part's field: no yes, and not the owner.
       await mei.call("dispatch", { commands: { type: "symbol.setField", args: { uuid: symbol, name: VERILOG_FIELD, value: "uart-tx.v" } } as never });

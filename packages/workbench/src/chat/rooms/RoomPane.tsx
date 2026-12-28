@@ -97,7 +97,7 @@ export function RoomPane({ rooms, room, head, over, narrow }: { rooms: RoomsStat
       </div>
       {mayWrite ? (
         <RoomBox key={room} rooms={rooms} room={room} people={people} mayFile={starting || !!read?.room.mayFile} sent={() => { atEnd.current = true; setErr(undefined); }} />
-      ) : read && <div className="msg-info room-readonly">You can read this thread. Writing in it needs the permission Edit.</div>}
+      ) : read && <div className="msg-info room-readonly">You can read this thread. Writing in it needs the permission Editor.</div>}
       {me?.agent && rooms.list && <div className="chat-line" aria-label="Chat settings"><WhenMenu mine={rooms.list.whenCalled} listening={!!rooms.list.listening} set={(whenCalled) => void host.call("rooms.mine", { whenCalled }).then(rooms.refresh, (e: Error) => setErr(plainError(e)))} /></div>}
     </div>
   );
@@ -300,7 +300,7 @@ function RoomBox({ rooms, room, people, mayFile, sent }: { rooms: RoomsState; ro
   const add = (list: readonly File[]) => {
     if (!list.length) return;
     if (starting && busy) return setErr("The thread is just starting: add it again in a moment.");
-    if (!mayFile) return setErr("Adding files needs the permission Edit.");
+    if (!mayFile) return setErr("Adding files needs the permission Editor.");
     roomBoxes.set(room, (b) => ({ reading: b.reading + 1 }));
     // One lot after the other, each onto what is there then.
     void roomBoxes.inTurn(room, async () => {
