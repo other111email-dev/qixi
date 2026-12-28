@@ -162,8 +162,13 @@ for (const [who, level] of [["Eve", "editor"], ["Vic", "viewer"]] as const)
         await expect(programs).toContainText("Not heard from yet");
         const key = /Bearer ([\w-]{43})/.exec(await own.getByLabel("Header", { exact: true }).inputValue())![1]!;
         expect(await call(key)).toBe(200);
-        await expect(programs).toContainText("Connected, last heard from", { timeout: 15_000 });
+        await expect(programs).toContainText("Last heard from", { timeout: 15_000 });
         if (SHOTS) await page.screenshot({ path: `${SHOTS}/connected-${level}.png` });
+        // Ended, its key is good for nothing and goes from the page.
+        await programs.getByRole("button", { name: "End" }).click();
+        await expect(programs).toHaveCount(0);
+        await expect(own.getByLabel("Header", { exact: true })).toHaveCount(0);
+        await expect(own.getByRole("button", { name: "Make a key and show me how" })).toBeVisible();
       }
       // With one, it is closed the next time.
       await page.reload();

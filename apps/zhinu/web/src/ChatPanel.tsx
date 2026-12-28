@@ -4,7 +4,7 @@
  * connected through MCP: it can look at the design and show things on the
  * schematic. Optional: everything else works without it (D0009).
  */
-import type { SessionClient, SpokenWord, VoiceStatus } from "@zhinu/core";
+import { findSymbols, type RoomAbout, type SessionClient, type SpokenWord, type VoiceStatus } from "@zhinu/core";
 import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useZhinu } from "./context.tsx";
 import { mainLayoutWindow, openWindows } from "./cell-scope.tsx";
@@ -29,6 +29,7 @@ import { unitStore } from "./unit/store.ts";
 import { useInspected } from "./inspect.ts";
 import { MarkedPhoto, markedImage, type PhotoMark } from "./PhotoMarks.tsx";
 import { askInChat, askStore, chipOf, type ChatRef, refAttachment } from "./ask-about.tsx";
+import { showOnSchematic } from "./show.ts";
 import { chatStore as store, zhinuChatHost, zhinuChatInk } from "./chat-host.ts";
 
 /** The first thing a person sees in the chat: no model needed, so it works offline (D0035). */
@@ -263,7 +264,33 @@ export function ChatPanel() {
   const aiReady = picked ? picked.ready : !!cfg && (!!cfg.model || cfg.provider !== "openai-compatible");
   const live = useRef({ commands, status: { ready: false } as { model?: string; ready: boolean } });
   live.current = { commands, status: { ...(cfg?.model ? { model: cfg.model } : {}), ready: aiReady } };
-  const host = useMemo(() => (client ? zhinuChatHost(client, live) : undefined), [client]);
+  // Shared rooms (Qixi Q0122): what a thread is about, shown and taken from here.
+  const roomsOn = z.has("rooms"), wanted = useRef<RoomAbout>(undefined);
+  const where = useRef({ src, project: z.project, selection });
+  where.current = { src, project: z.project, selection };
+  const showWanted = () => {
+    const a = wanted.current, { src: s, project } = where.current;
+    if (!a || s.designId !== a.cell || !project) return;
+    wanted.current = undefined;
+    const part = a.part ? findSymbols(project, a.part)[0] : undefined;
+    if (part) showOnSchematic({ type: "symbol", id: part.id });
+    else if (a.net) showOnSchematic({ type: "net", name: a.net });
+  };
+  // Its cell had to open first.
+  useEffect(showWanted, [src.designId, z.project]);
+  const host = useMemo(() => (client ? zhinuChatHost(client, live, roomsOn ? {
+    show: (a) => (where.current.src.designs.some((d) => d.id === a.cell) ? () => {
+      wanted.current = a;
+      window.dispatchEvent(new CustomEvent("zhinu-open-cell-front", { detail: { cell: a.cell } }));
+      showWanted();
+    } : undefined),
+    here: () => {
+      const { src: s, project, selection: sel } = where.current;
+      if (!s.designId || !project) return undefined;
+      const label = s.designs.find((d) => d.id === s.designId)?.label ?? s.designId;
+      return { cell: s.designId, label, ...(sel?.type === "symbol" || sel?.type === "pin" ? { part: subjectTitle(project, { type: "symbol", id: sel.id }) } : sel?.type === "net" ? { net: sel.name } : {}) };
+    },
+  } : undefined) : undefined), [client, roomsOn]);
 
   if (src.mode !== "live" || !client || !host) {
     return (

@@ -155,6 +155,14 @@ it("let-anyone-in: refused without a level or a number, as owner, and without a 
   await runPeople(["asking", "off"], {}, () => "Ben");
   expect(said.join("\n")).toMatch(/have ended\.\nBut ANYONE can still come in .* let-anyone-in off/);
   store.stopAnyone();
+  // On a server with several knowledge bases it would put strangers in the shared one (Q0117).
+  process.env["QIXI_SEVERAL_KBS"] = "1";
+  try {
+    await expect(run(["viewer"], { "at-most": "2", yes: true })).rejects.toThrow(/several knowledge bases.*Nothing was changed/);
+    expect(await run(["off"])).toBe(0);
+  } finally {
+    delete process.env["QIXI_SEVERAL_KBS"];
+  }
   said.length = 0;
   await runPeople(["asking", "off"], {}, () => "Ben");
   expect(said.join("\n")).not.toContain("ANYONE");

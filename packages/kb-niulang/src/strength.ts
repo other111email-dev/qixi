@@ -91,10 +91,12 @@ const alive = (pid: number) => {
     return (e as NodeJS.ErrnoException).code === "EPERM";
   }
 };
+/** One for the whole computer: a server's knowledge bases keep their results apart and share this (Qixi Q0112). */
+const lockDir = () => process.env["NIULANG_LOCK_DIR"] || strengthDir();
 /** The lock another Qixi process (the CLI beside the server) sees; false when one is running there. */
 function lock(): boolean {
-  mkdirSync(strengthDir(), { recursive: true });
-  const p = join(strengthDir(), "running.lock");
+  for (const d of [strengthDir(), lockDir()]) mkdirSync(d, { recursive: true });
+  const p = join(lockDir(), "running.lock");
   for (let i = 0; i < 2; i++) {
     try {
       const fd = openSync(p, "wx");
@@ -110,7 +112,7 @@ function lock(): boolean {
   }
   return false;
 }
-const unlock = () => rmSync(join(strengthDir(), "running.lock"), { force: true });
+const unlock = () => rmSync(join(lockDir(), "running.lock"), { force: true });
 
 const jobOf = (r: Running): StrengthJob => {
   const { started, ...j } = r.job;
@@ -135,7 +137,7 @@ export async function readyToRun(): Promise<Programs> {
  */
 export function startRun(root: string, of: { study: Study; item: string; body: string; by: string }, work: (r: { dir: string; stop: AbortSignal; say(text: string): void }) => Promise<void>): void {
   if (running) throw new Error(`A ${STUDY_WORDS[running.job.study]} is already running (${running.job.item}, by ${running.job.by}, ${jobOf(running).seconds} s): one at a time. Wait for it or stop it`);
-  if (!lock()) throw new Error("A simulation is already running on this computer, in another Qixi: one at a time");
+  if (!lock()) throw new Error("Another simulation is running on this computer: one at a time. Try again in a while");
   const stop = new AbortController();
   const job: Running["job"] = { ...of, text: "Starting", seconds: 0, state: "running", started: Date.now() };
   const key = keyOf(root, of.study, of.body);
@@ -161,6 +163,8 @@ export function startRun(root: string, of: { study: Study; item: string; body: s
   running = { job, root, stop, done: Promise.resolve() };
   running.done = go();
 }
+/** Whether one runs in this process: strength, vibration or heat. */
+export const calculating = (): boolean => !!running;
 /** For a host that closes: ends the run and waits for its programs to be gone. */
 export async function stopStrength(): Promise<void> {
   running?.stop.abort();

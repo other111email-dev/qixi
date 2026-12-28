@@ -153,3 +153,6 @@
 .lab-line-set label { display: inline-flex; align-items: center; gap: 4px; }
 .lab-strip summary { cursor: pointer; font-size: 12px; }
 .lab-set { border: none; margin: 0; padding: 2px 0; min-width: 0; display: flex; flex-wrap: wrap; gap: 2px 16px; }
+/* Nearly all of the trace is cut off: the sentence and the way out, over the middle of the plot. */
+.lab-middle { pointer-events: auto; max-width: min(420px, 92%); padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--bar); font-size: 13px; }
+.lab-middle p { margin: 0 0 6px; }

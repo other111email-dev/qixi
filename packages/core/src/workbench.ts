@@ -31,6 +31,8 @@ export interface TabRequest {
    * operating point, `run` or the latest), "data" (an agent's own table in `rows`).
    */
   table?: TableName;
+  /** table "bom": another cell than the open one (Qixi Q0115), by its id. */
+  cell?: string;
   /** Datasheet tables: the part number of the reading. */
   mpn?: string;
   /** table "data": an agent's table (checked: ≤ 60 columns, ≤ 5000 rows). */
@@ -91,6 +93,7 @@ export function checkTabRequest(raw: unknown): TabRequest {
     if (!TABLE_NAMES.includes(r.table as TableName)) throw new Error(`table must be one of ${TABLE_NAMES.map((t) => `"${t}"`).join(", ")}`);
     out.table = r.table;
   }
+  if (r.cell !== undefined) out.cell = String(r.cell).slice(0, 200);
   if (r.mpn !== undefined) out.mpn = String(r.mpn).slice(0, 80);
   if (r.rows !== undefined) out.rows = checkAgentTable(r.rows);
 

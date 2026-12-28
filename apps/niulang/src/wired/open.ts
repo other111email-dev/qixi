@@ -2,7 +2,7 @@
  * What the rest of Niulang needs of the breadboard (Niulang 0257), apart from the layer, whose code loads when a 3D
  * window first shows one: which session cell a Niulang cell is, and adding a breadboard to it.
  */
-import { connectSession, type Actor, type Methods, type SessionClient } from "@zhinu/core";
+import { connectSession, type Actor, type Methods, type SessionClient, kbAddress } from "@zhinu/core";
 
 export type Z = SessionClient<Methods>;
 type Call = (method: string, params: unknown) => Promise<unknown>;
@@ -19,7 +19,7 @@ export async function schematicOf(call: Call, cell: { title: string; dir: string
 
 /** A connection of its own, joined to the schematic: Niulang's own is on none. */
 export const joinCell = async (me: Actor, cell: string): Promise<Z> =>
-  (await connectSession(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/rpc`, me, WebSocket, 30_000, { app: "niulang" }, { cell })) as Z;
+  (await connectSession(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${kbAddress("/rpc")}`, me, WebSocket, 30_000, { app: "niulang" }, { cell })) as Z;
 
 /** Add a view… › Assembly, for a cell with a schematic: laid out from the schematic by rule, and kept. Says why when it can't be. */
 export async function addBreadboard(call: Call, me: Actor, cell: Parameters<typeof schematicOf>[1]): Promise<void> {

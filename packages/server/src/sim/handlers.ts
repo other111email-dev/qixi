@@ -4,7 +4,7 @@
  * run as knowledge through the command API (`sim.run.record`), so every
  * result carries its actor and provenance (D0016).
  */
-import { type CopperInSimulation, copperInSimulation, type DeckNodes, type NetParasitics } from "@zhinu/board";
+import { type CopperInSimulation, copperInSimulation, type DeckNodes, type NetParasitics } from "@zhinu/board/parasitics";
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, normalize, posix, resolve as resolvePath, sep } from "node:path";
@@ -289,7 +289,7 @@ export function simHandlers(host: SimHost): Handlers {
   };
   /** A config's model choices (Q0021) as g8's per-part `entries` (designator → entry id): they win over a part's field. */
   const entriesOf = (uses: readonly ConfigUse[] | undefined) => Object.fromEntries((uses ?? []).filter((u) => u.entry).map((u) => [u.ref, u.entry!]));
-  const netlistOf = (fresh = false, without: string[] = [], projectIn?: Project, entriesIn?: Record<string, string>, config?: string, dcSources?: Record<string, { volts: number; source: string }>, fill?: Pick<SlotFill, "entries" | "models">, /** Stand-ins for this netlist alone, by symbol (a stretch of a live run, D0530). */ standIns?: Record<string, StandInAssignment>): SpiceNetlist => {
+  const netlistOf = (fresh = false, without: string[] = [], projectIn?: Project, entriesIn?: Record<string, string>, config?: string, dcSources?: Record<string, { volts: number; source: string }>, fill?: Pick<SlotFill, "entries" | "models">, /** Stand-ins for this netlist alone, by symbol (a stretch of a live run, D0530). */ standIns?: Record<string, StandInAssignment>, /** What to say of `projectIn`. */ said: readonly string[] = []): SpiceNetlist => {
     const live = host.engine().state;
     // The config (Q0021): unfitted parts out, changed values, and each part's model by the config's rule.
     const cfg = projectIn ? {} : simConfig(config);
@@ -298,18 +298,19 @@ export function simHandlers(host: SimHost): Handlers {
     // The generic library's logic entries (D0510) live in code, beside the knowledge base's own; a bench's slot fill's (Q0045).
     const all = [...loadModels(host.workspace?.()), ...genericModelEntries(), ...(fill?.models ?? [])].filter((m) => !without.includes(m.doc.id));
     let project = projectIn ?? live;
-    let entries = entriesIn;
+    let entries = entriesIn, say = said;
     if (cfg.table !== undefined) {
       try {
         const r = applyRow(live, parseCellTable(cfg.table), cfg.name, { dropUnfitted: true, models: all });
         project = r.project;
         entries = entriesOf(r.uses);
+        say = r.modelWarnings;
       } catch (e) {
         if (cfg.name) throw e; // a config named in the setup that isn't there (or doesn't read) stops the run; the default falls back to the drawing
       }
     }
     const dir = host.sourceDir();
-    const netlist = buildSpice(project, {
+    const made = buildSpice(project, {
       readLibrary: (p) => {
         const f = resolveLibrary(p, dir);
         return f && existsSync(f) ? readFileSync(f, "utf8") : undefined;
@@ -330,6 +331,7 @@ export function simHandlers(host: SimHost): Handlers {
         return typeof s === "string" ? s : { text: s.files[0]!.text, hash: s.hash };
       } }),
     });
+    const netlist = say.length ? { ...made, warnings: [...say, ...made.warnings] } : made;
     if (!without.length && !projectIn && !dcSources && !fill && !standIns) cache = { state: live, key, netlist };
     return netlist;
   };
@@ -723,7 +725,7 @@ export function simHandlers(host: SimHost): Handlers {
     "sim.netlist": ({ write, row }) => {
       // A config of the cell (Qixi Q0007, Q0021): the simulation leaves its unfitted parts out and takes each part's model by its rule.
       const r = row ? projectForRow(host.workspace?.(), host.designFolder?.() ?? undefined, host.engine().state, row, { dropUnfitted: true, models: loadModels(host.workspace?.()) }) : undefined;
-      const n = r ? netlistOf(true, [], r.project, entriesOf(r.uses)) : netlistOf();
+      const n = r ? netlistOf(true, [], r.project, entriesOf(r.uses), undefined, undefined, undefined, undefined, r.by?.modelWarnings) : netlistOf();
       let file: string | undefined;
       if (write) {
         const dir = exportsDirOf(host.exportDir(), "spice"); // derived/exports/spice in a v6 cell (Qixi Q0008)

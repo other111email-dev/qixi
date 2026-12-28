@@ -19,10 +19,16 @@ import { Markdown } from "./Markdown.tsx";
 import { AGENT_MODES, type AgentMode, agentModeInfo } from "./agent-modes.ts";
 import { askQueue, chatQueue, onChatQueued } from "./queue.ts";
 import { ChatChats } from "./ChatChats.tsx";
+import { useMenu } from "./use-menu.ts";
+import { useRooms } from "./rooms/use-rooms.ts";
+import { lazyPanel } from "../lazy-panel.tsx";
 import { besideOk, clampWidth, closesOnShrink, growNeeded, loadWidth, saveWidth } from "./list-width.ts";
 import { chatBar, giveBack, type Grown, growWindow } from "./chat-bar.ts";
 import { chatClock, inkRow, isInkAttachment, shownInkText } from "../ink/chat-ink.ts";
 import { inkToChat } from "../media/talk-send.ts";
+
+/** A shared room (Q0122): loaded when one is first opened. */
+const RoomPane = lazyPanel(() => import("./rooms/RoomPane.tsx"), "RoomPane");
 
 type Saved = Awaited<ReturnType<ChatHost["history"]>>;
 /**
@@ -194,6 +200,7 @@ export function Chat(p: ChatProps) {
     const view = globalThis.window;
     if (!view) return;
     const show = (e: Event) => {
+      toMine.current();
       const id = (e as CustomEvent<{ id: string }>).detail?.id;
       const el = id ? list.current?.querySelector<HTMLElement>(`[data-permission="${CSS.escape(id)}"]`) : undefined;
       if (!el) return;
@@ -208,6 +215,10 @@ export function Chat(p: ChatProps) {
   // the message box); the ☰ is the only control, click to open, click again to hide (batch 22 N). Its width is the
   // person's (dragged by its edge, D0443).
   const chats = host?.chats;
+  // Shared rooms (Q0122): one takes the place of the person's own chat, which stays as it is behind it.
+  const rooms = useRooms(host?.rooms), room = rooms?.room;
+  const toMine = useRef(() => undefined as void);
+  toMine.current = () => { rooms?.open(undefined); rooms?.setSide("me"); };
   const frame = useRef<HTMLDivElement>(null);
   const [listOpen, setListOpen] = useState(false);
   const [frameW, setFrameW] = useState(0);
@@ -375,9 +386,22 @@ export function Chat(p: ChatProps) {
     list.current?.scrollTo({ top: list.current.scrollHeight });
   }, [items]);
 
+  // Whatever is put into the person's own chat from elsewhere (ink, a picture, words for its box) shows it.
+  const waiting = useRef(0);
+  useEffect(() => {
+    if (pending.length > waiting.current) toMine.current();
+    waiting.current = pending.length;
+  }, [pending.length]);
+  const insert = p.insert ?? noInsert, inserts = useSyncExternalStore(insert.subscribe, insert.version), insertsSeen = useRef(inserts);
+  useLayoutEffect(() => {
+    if (insertsSeen.current !== inserts) toMine.current();
+    insertsSeen.current = inserts;
+  }, [inserts]);
+
   /** A "/" command (D0137): plain code in the page, answered here, never sent to a model. */
   const runCommand = async (typed: string, spoken = false) => {
     commandsRun.current++;
+    toMine.current();
     const said: ChatItem = { kind: "user", text: spoken ? `🎤 ${typed}` : typed };
     const cmd = findCommand(host?.slashCommands ?? [], typed);
     const args = typed.trim().replace(/^\/[a-z-]+\s*/i, "");
@@ -414,6 +438,7 @@ export function Chat(p: ChatProps) {
   const sendText = async (raw: string, spoken: boolean, boxed = false): Promise<boolean> => {
     if (isChatCommand(raw)) return (await runCommand(raw.trim(), spoken), true);
     if (!host) return false;
+    toMine.current();
     const t = modelText(raw);
     p.onModelText?.(/^\s*\/\//.test(raw));
     if (store.running) {
@@ -543,15 +568,17 @@ export function Chat(p: ChatProps) {
     <ChatChats
       chats={chats}
       version={`${running}:${items.length}`}
+      rooms={rooms}
       pinned={side}
       width={shownW}
       frame={frameW}
       onWidth={keepWidth}
       onCollapse={() => closeList()}
       onClose={() => closeList()}
-      onNew={newChat}
+      onNew={() => (rooms?.open(undefined), newChat())}
       onChanged={() => setOpened((n) => n + 1)}
       onOpened={(h) => {
+        rooms?.open(undefined);
         store.sent = false;
         store.historyKey = p.historyKey;
         store.set(savedItems(h), false);
@@ -561,11 +588,15 @@ export function Chat(p: ChatProps) {
     />
   );
 
+  const menuButton = <button type="button" className="mini chat-chats-button" onClick={toggleList} aria-expanded={listOpen} aria-label="Chats" title={listOpen ? "Hide your chats" : "Your chats: reopen, rename, delete, search"}>☰</button>;
+
   return (
     <div className={`chat-frame${side ? " with-side" : ""}`} ref={frame}>
     {side && chatList}
+    {rooms && room !== undefined && <RoomPane key={room} rooms={rooms} room={room} narrow={frameW > 0 && frameW < 420} head={chats && !inBar ? menuButton : undefined} over={!side && chatList} />}
     <div
       className="chat"
+      hidden={room !== undefined}
       aria-label="Chat"
       onDragOver={(e) => {
         if ([...e.dataTransfer.items].some((i) => i.kind === "file" && (i.type.startsWith("image/") || i.type === "application/pdf"))) {
@@ -586,13 +617,13 @@ export function Chat(p: ChatProps) {
           chip, while a unit is set) and is hidden when empty. Outside a dock window, ☰ stays here. */}
       {(p.head || (chats && !inBar)) && (
         <div className="chat-head">
-          {chats && !inBar && <button type="button" className="mini chat-chats-button" onClick={toggleList} aria-expanded={listOpen} aria-label="Chats" title={listOpen ? "Hide your chats" : "Your chats: reopen, rename, delete, search"}>☰</button>}
+          {chats && !inBar && menuButton}
           {p.head}
         </div>
       )}
       {/* The transcript's own box: a list of chats over it ends above the message box, whatever its width. */}
       <div className="chat-middle">
-        {!side && chatList}
+        {!side && room === undefined && chatList}
         <ChatClaudeCodeCtx.Provider value={claudeCode}>{p.aboveList}</ChatClaudeCodeCtx.Provider>
         <div className="chat-list" ref={list}>
           {items.length === 0 && !p.hideWelcome && <Markdown className="msg msg-ai chat-welcome" text={p.welcome} />}
@@ -634,21 +665,6 @@ export function Chat(p: ChatProps) {
     </div>
     </div>
   );
-}
-
-/** Closes a small menu on a click elsewhere or Escape. */
-function useMenu() {
-  const [open, setOpen] = useState(false);
-  const box = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const down = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
-    const key = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
-    document.addEventListener("mousedown", down);
-    document.addEventListener("keydown", key);
-    return () => { document.removeEventListener("mousedown", down); document.removeEventListener("keydown", key); };
-  }, [open]);
-  return { open, setOpen, box };
 }
 
 /**
@@ -921,7 +937,9 @@ export function ChatInput({ running, hasPending, onSend, onStop, placeholder, in
       }}
     >
       <div className="chat-box" onClick={(e) => { if (e.target === e.currentTarget) box.current?.focus(); }}>
+        {/* What is in it holds the page (useStayWhile above); what was sent is no reason to stay (reconnect.ts). */}
         <textarea
+          data-kept
           ref={box}
           value={text}
           onChange={(e) => {

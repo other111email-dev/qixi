@@ -27,12 +27,13 @@ export const METHOD_ACCESS = {
   // Who may connect.
   "access.me": "viewer", "access.signOut": "viewer", "access.unlink": "viewer", // their own account; anybody's is the owner's (the handler checks)
   "access.list": "owner", "access.invite": "owner", "access.cancelInvite": "owner", "access.removeDevice": "owner", "access.setLevel": "owner", "access.removePerson": "owner", "access.signOutPerson": "owner", "access.phone": "owner",
-  "access.asking": "owner", "access.letIn": "owner", "access.refuse": "owner", "access.stopAnyone": "owner", // who asks to join (Q0110)
+  "access.asking": "owner", "access.letIn": "owner", "access.refuse": "owner", "access.stopAnyone": "owner", "access.bringing": "owner", // who asks to join (Q0110)
   // The server's backups (Q0065): they hold keys and sign-in data. Agents are refused in the handlers.
   "backups.list": "owner", "backups.make": "owner", "backups.download": "owner",
 
   // Cells.
   "cells.list": "viewer", "cell.items": "viewer", "cell.pages": "viewer", "cell.outline": "viewer", "cell.views": "viewer", "cell.find": "viewer", "kb.cells": "viewer", "cell.symbol": "viewer", "cell.table": "viewer", "cell.configUses": "viewer", "cell.open": "viewer", "projects.list": "viewer",
+  "bom.whole": "viewer", "bom.plan": "viewer", "bom.setPlan": "editor", "bom.setLines": "editor", // the whole BOM, its buying file and lines added by hand (Q0115)
   "examples.list": "viewer", "examples.of": "viewer", "examples.newer": "viewer", "real.get": "viewer", "examples.add": "editor",
   // A project's file (Q0063): taking one in is the owner's, since a simulation in it may run commands on this computer. So are chats, and a folder of the server's disk.
   "project.copy.make": "editor", "project.copy.read": "editor", "project.copy.start": "owner", "project.copy.add": "owner", "project.copy.look": "owner", "project.copy.take": "owner", "project.copy.drop": "editor",
@@ -65,7 +66,7 @@ export const METHOD_ACCESS = {
   "selection.set": "viewer", // each person's own (D0524)
   "people.list": "viewer", "pointer.set": "viewer", "selection.show": "viewer",
   "prefs.get": "viewer", "prefs.set": "viewer",
-  "view.show": "viewer", "view.play": "viewer", "view.openTab": "viewer", "view.setLocal": "viewer", "view.openFile": "viewer", "view.explode": "viewer", "view.plot": "viewer", "view.plots": "viewer", "window.target": "viewer",
+  "view.show": "viewer", "view.play": "viewer", "view.openTab": "viewer", "view.bom": "viewer", "view.setLocal": "viewer", "view.openFile": "viewer", "view.explode": "viewer", "view.plot": "viewer", "view.plots": "viewer", "window.target": "viewer",
   "steps.resolve": "viewer", "steps.get": "viewer", "steps.show": "editor", "steps.clear": "editor",
   "plot.windows": "viewer", "plot.names": "viewer", "plot.runFile": "viewer", "plot.why": "viewer",
   "plot.big.open": "viewer", "plot.big.info": "viewer", "plot.big.view": "viewer", "plot.big.close": "viewer",
@@ -84,6 +85,10 @@ export const METHOD_ACCESS = {
   "cloud.consent": "viewer", // for the AI they use themselves (the handler checks which)
   // A chat is its person's own, and its agent may do what they may (Q0079). A viewer's chat reads and explains.
   "chat.status": "viewer", "chat.send": "viewer", "chat.attachment": "viewer", "chat.history": "viewer", "chat.list": "viewer", "chat.open": "viewer", "chat.rename": "viewer", "chat.delete": "viewer", "chat.stop": "viewer", "chat.permission": "viewer", "chat.agent": "viewer", "chat.reset": "viewer", "chat.windows": "viewer", "chat.recent": "viewer",
+  // Shared rooms (Q0122). Words are no design change, so who may only look writes them in General; a thread and files ask for
+  // "editor", which the handlers check, since it hangs on the room. Whose agent may do what is checked there too.
+  "rooms.list": "viewer", "rooms.read": "viewer", "rooms.write": "viewer", "rooms.remove": "viewer", "rooms.people": "viewer", "rooms.file": "viewer", "rooms.answer": "viewer", "rooms.mine": "viewer", "rooms.news": "viewer", "rooms.hint": "viewer",
+  "rooms.start": "editor", "rooms.set": "editor", "rooms.delete": "editor",
   "chat.configure": "owner", "chat.commandUsage": "owner", "agents.always": "owner",
   "addons.tools": "viewer", "addons.tool.run": "viewer", // every call a tool makes is checked again (session.ts, invoke)
   "image.schematic": "owner", "port.original": "owner", "port.compare": "owner", "port.netlist": "viewer",
@@ -147,7 +152,7 @@ export const METHOD_ACCESS = {
   // A scope on somebody's own desk, through their browser (Q0116). Answering, stopping and letting others change it are the sharing connection's alone (the handlers check whose it is):
   // not "editor", so that somebody who may only look from now on can still stop, and answers don't count as written files (Q0059).
   "lab.shared.list": "viewer", "lab.shared.frame": "viewer", "lab.shared.settings": "viewer", "lab.shared.answer": "viewer", "lab.shared.stop": "viewer", "lab.shared.access": "viewer", "lab.shared.people": "viewer",
-  "lab.shared.start": "editor", "lab.shared.setup": "editor", "lab.shared.capture": "editor",
+  "lab.shared.start": "editor", "lab.shared.setup": "editor", "lab.shared.fit": "editor", "lab.shared.capture": "editor",
   "lab.instruments": "owner", "lab.instrument.delete": "owner", "lab.connect": "owner", "lab.disconnect": "owner", "lab.terminal.read": "owner", "lab.terminal.send": "owner", "lab.instrument.save": "owner", "lab.instrument.status": "owner", "lab.identify": "owner", "lab.card": "owner", "lab.read": "owner", "lab.recordReading": "owner", "lab.readings": "owner", "lab.settings": "owner", "lab.setup": "owner", "lab.frame": "owner", "lab.capture": "owner", "lab.pending": "owner", "lab.decide": "owner", "lab.simulate": "owner", "lab.serial.ports": "owner", "lab.console.open": "owner", "lab.console.list": "owner", "lab.console.read": "owner", "lab.console.send": "owner", "lab.console.expect": "owner", "lab.console.allow": "owner", "lab.console.close": "owner", "lab.supply.status": "owner", "lab.supply.set": "owner", "lab.supply.output": "owner", "lab.supply.measure": "owner", "lab.supply.allOff": "owner", "lab.simulate.dut": "owner", "lab.keepScript": "owner",
 } as const satisfies Record<keyof Methods, MethodAccess>;
 
@@ -159,11 +164,11 @@ export const LONG_WORK: ReadonlySet<string> = new Set<keyof Methods>([
 ]);
 
 /** Kept in the chats, whatever the person's level: counted as written, and refused on a full disk. */
-export const CHAT_WRITES: ReadonlySet<string> = new Set<keyof Methods>(["chat.send"]);
+export const CHAT_WRITES: ReadonlySet<string> = new Set<keyof Methods>(["chat.send", "rooms.write", "rooms.start", "rooms.set", "rooms.answer", "rooms.mine"]);
 
 /** Who hears each event. One that isn't listed (a host add-on's own) goes to the owner only. */
 export const EVENT_ACCESS = {
-  opened: "viewer", cellId: "viewer", saveProblem: "viewer", txn: "viewer", presence: "viewer", selection: "viewer", people: "viewer", pointer: "viewer", movedAfterYou: "viewer", files: "viewer", kbChanged: "viewer", kbInk: "viewer", drc: "viewer", prefs: "viewer", view: "viewer", play: "viewer", steps: "viewer", tab: "viewer", local: "viewer", openFile: "viewer", explode: "viewer", plot: "viewer", board: "viewer", plotBig: "viewer",
+  opened: "viewer", agentMade: "viewer", rooms: "viewer", buying: "viewer", bomView: "viewer", cellId: "viewer", saveProblem: "viewer", txn: "viewer", presence: "viewer", selection: "viewer", people: "viewer", pointer: "viewer", movedAfterYou: "viewer", files: "viewer", kbChanged: "viewer", kbInk: "viewer", drc: "viewer", prefs: "viewer", view: "viewer", play: "viewer", steps: "viewer", tab: "viewer", local: "viewer", openFile: "viewer", explode: "viewer", plot: "viewer", board: "viewer", plotBig: "viewer",
   simModels: "viewer", libraries: "viewer", masks: "viewer", units: "viewer", diagnosis: "viewer", faults: "viewer", answers: "viewer", unit: "viewer", features: "viewer", datasheets: "viewer", partsPolicy: "viewer", models3d: "viewer", layout: "viewer", layoutMeasure: "viewer", parasitics: "viewer", deleted: "viewer",
   jobs: "editor",
   labPending: "owner", lab: "owner", labConsole: "owner", labSupply: "owner", labTerminal: "owner", labShared: "viewer", labAsk: "viewer", chat: "viewer", ai: "viewer", sessionMap: "owner", sessionActivity: "owner", featuresPending: "owner", deleteProposals: "owner", code: "viewer", live: "viewer", wiring: "viewer", sources: "viewer", sharedLibrary: "owner", joinAsks: "owner",

@@ -5,7 +5,7 @@
  */
 import { boardViewer } from "./board/api.ts";
 import { useCallback, useEffect, useState } from "react";
-import { engineering, ERROR_UNKNOWN, HELD_BACK, mustSee, PLATING_NM } from "@zhinu/board";
+import { engineering, ERROR_UNKNOWN, HELD_BACK, mustSee, PLATING_NM } from "@zhinu/board/parasitics";
 import type { Methods } from "@zhinu/core";
 import { useZhinu } from "./context.tsx";
 

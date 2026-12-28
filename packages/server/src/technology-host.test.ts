@@ -2,7 +2,8 @@ import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { clockAmpBoard, JLC_2LAYER, JLC_CAPABILITIES_2026_12_01 as PAGE, readTechnologyFile, SHIPPED_TECHNOLOGY_FILES, type Technology, TECHNOLOGIES, type TechnologyFile, type TechRule, writeTechnologyFile, SHIPPED_OTHER_TECHNOLOGY_FILES } from "@zhinu/board";
+import { JLC_2LAYER, readTechnologyFile, SHIPPED_TECHNOLOGY_FILES, type Technology, TECHNOLOGIES, type TechnologyFile, type TechRule, writeTechnologyFile, SHIPPED_OTHER_TECHNOLOGY_FILES } from "@zhinu/board";
+import { clockAmpBoard, JLC_CAPABILITIES_2026_12_01 as PAGE } from "@zhinu/board/testing";
 import { KB_MIGRATIONS_DIR, newKbFiles, readTechnologyReadme } from "@zhinu/kb";
 import { druWithTechnology, technologyKicadRules } from "@zhinu/kicad-io";
 import type { Actor } from "@zhinu/core";

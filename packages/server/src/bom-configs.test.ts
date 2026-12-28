@@ -8,7 +8,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
-import { type Actor, applyRow, AS_DRAWN, bomCsv, bomCsvOf, changesFrom, configParts, configTree, connectSession, lineRefs, type Methods, resolveToolName } from "@zhinu/core";
+import { type Actor, applyRow, AS_DRAWN, bomCsv, bomCsvOf, changesFrom, configChecks, configParts, configTree, connectSession, lineRefs, type Methods, resolveToolName } from "@zhinu/core";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { serve } from "./index.ts";
 import { buildCardsKb, buildConfigsDemo } from "./cards-fixture.ts";
@@ -76,6 +76,12 @@ it("the workstation's BOM & configs: the tree, Changes from WS-A, the screws' co
   expect(bomCsvOf(p, t, "WS-A")).toBe(bomCsv(applyRow(p, t, "WS-A").project, { excludeDnp: true }));
   expect(bomCsvOf(p, t, "WS-A")).toMatch(/"H1-H4","M3x8","MountingHole:MountingHole_3.2mm_M3","4",""/);
   expect(() => bomCsvOf(p, t, "post-layout")).toThrow(/Simulation only/);
+  // The screws' own config is in the file, and a KiCad export says what to check like every other list; WS-A has nothing.
+  expect(bomCsvOf(p, t, "low-cost")).toContain('"H1-H4","M3x8 · brass"');
+  const kicad = await s.call("cell.export", { row: "low-cost" });
+  expect(kicad.checks).toEqual(configChecks(p, t, "low-cost"));
+  expect(kicad.checks!.join("\n")).toContain("A1,H1-H4: another part than drawn, and no part number");
+  expect((await s.call("cell.export", { row: "WS-A" })).checks).toBeUndefined();
   // A JLC package for a Simulation only config is refused.
   await expect(s.call("fab.jlc", { row: "post-layout" })).rejects.toThrow(/Simulation only/);
   // So is a KiCad export of it (review of g10).

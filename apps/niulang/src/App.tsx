@@ -17,7 +17,7 @@ import { DockviewReact, type DockviewApi, type IDockviewPanelProps, themeAbyssSp
 import "dockview-react/dist/styles/dockview.css";
 import { drawMode, FilesWindow, sessionAcrossStore, setKeyStripHidden, filesWindow, onOpenHotkeyIndex, useFilesTab, PanelInkTarget, pressKey, registerCommands, registerOtherAppCommand, useLeavesMarker, settingsCommands, settingsSection, setUpWindows, ShellBar, UniversalInk, useDrawing, useFeaturesState, useJoinAsks, useSharedAsks, useRecent, windowActions, WindowTab, type WindowSetup } from "@qixi/workbench";
 import { useTheme } from "@qixi/ui";
-import { type Actor, keymapOf, showCombo } from "@zhinu/core";
+import { type Actor, keymapOf, showCombo, kbAddress } from "@zhinu/core";
 import { niulangChatInk } from "./chat.ts";
 import { NIULANG_CALL_EVENT, NiulangCompanion, useCompanionOn } from "./companion.tsx";
 import { BESIDE_VIEW_EVENT } from "./sketch-open.tsx";
@@ -25,6 +25,7 @@ import type { SketchSupport } from "@niulang/core";
 import { ChatPanel, ExplorerPanel, FilePanel, ViewWindow, WhiteboardPanel } from "./panels.tsx";
 import { WorkspacePanel } from "./workspace-panel.tsx";
 import { connect, type NiulangClient } from "./session.ts";
+import { useAddons } from "./use-addons.ts";
 import { EngineNote } from "./engine-note.tsx";
 import { OnItsPart } from "./sketch-part.tsx";
 import { NiulangCtx, SlotsCtx, useAppState, useCellState, useNiulang } from "./state.tsx";
@@ -52,7 +53,7 @@ const say = (text: string) => window.dispatchEvent(new CustomEvent(NIULANG_SAY, 
  * Zhinü's window buttons (batch 11 item 8, Niulang D0025, Zhinü D0255): Pop out, Maximise / Restore and
  * Close on every window; Dock and Close in a pop-out (the OS × docks it back too).
  */
-const WindowActions = windowActions({ popoutUrl: "/popout.html", toast: say });
+const WindowActions = windowActions({ popoutUrl: kbAddress("/popout.html"), toast: say });
 /** Every Niulang window, main and pop-outs: zoom on its own, the theme and Niulang's root class. */
 // Minimum widths (batch 36 M, Q0034): a 3D window needs room for its bar and feature pane; the rest take the shared ones.
 const WINDOWS: WindowSetup = { app: "niulang", rootClass: "niulang", each: niulangKeys.install, minWidth: (id) => (isViewId(id) ? 320 : undefined) };
@@ -144,7 +145,7 @@ function Connected({ client, me, theme }: { client: NiulangClient; me: Actor; th
   const api = useRef<DockviewApi>(undefined);
   useWalkPlay(state);
   const companion = useCompanionOn(client);
-  const features = useFeatures(client);
+  const features = useAddons(client);
   useWindowAddons(features);
   // Which windows are open, for the bar's pressed buttons (as Zhinü's togglePanel).
   // The keys (batch 11 item 9, keys.tsx): set on every render so they use the newest state.
@@ -363,7 +364,7 @@ function Connected({ client, me, theme }: { client: NiulangClient; me: Actor; th
               singleTabMode="fullwidth"
               defaultTabComponent={WindowTab}
               rightHeaderActionsComponent={WindowActions}
-              popoutUrl="/popout.html"
+              popoutUrl={kbAddress("/popout.html")}
               onReady={(e) => {
                 api.current = e.api;
                 setUpWindows(e.api, WINDOWS);
@@ -543,18 +544,6 @@ function PhoneNote() {
     try { localStorage.setItem("niulang.phoneNote", "seen"); } catch { /* it was shown */ }
   };
   return <div className="file-note" role="note" data-testid="phone-note">On a phone, Niulang is mainly for looking: turn the picture, play a run, read. To build, use a larger screen. <button type="button" className="mini" onClick={close}>OK</button></div>;
-}
-
-/** The add-ons on in the session (features.list), live. */
-function useFeatures(client: NiulangClient): string[] {
-  const [on, setOn] = useState<string[]>([]);
-  useEffect(() => {
-    let live = true;
-    client.call("features.list", {}).then((f) => live && setOn(f.on), () => undefined);
-    const off = client.on("features", (f) => setOn(f.on));
-    return () => { live = false; off(); };
-  }, [client]);
-  return on;
 }
 
 function Bar({ theme, companion, api, shown, sessionMap }: { theme: Theme; companion?: boolean; api: { current: DockviewApi | undefined }; shown: Record<string, boolean>; sessionMap: boolean }) {

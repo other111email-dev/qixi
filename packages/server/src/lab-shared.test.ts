@@ -2,14 +2,14 @@
  * A scope on somebody's own desk (Qixi Q0116), whole way but the page: the stand-in for the browser's USB, the page's own
  * USB-TMC and its list of what may pass, a live session with sign-in on, the real driver. And who may do what.
  */
-import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { type AccessLevel, type Actor, connectSession, type LabAsk, type LabShared, type SessionClient } from "@zhinu/core";
-import { AskedTransport, driverFor, hantekDso2000, identify, measuredOf, thinWave } from "@zhinu/lab";
+import { AskedTransport, cutOf, driverFor, hantekDso2000, identify, measuredOf, thinWave } from "@zhinu/lab";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { WebSocket as WS } from "ws";
 import { TOOLS } from "../../agent/src/tools.ts";
@@ -17,7 +17,8 @@ import { Gate } from "./access/gate.ts";
 import { sharedKbPath } from "./access/methods.ts";
 import { AccessStore } from "./access/store.ts";
 import { serve } from "./index.ts";
-import { cleanSettings } from "./lab-shared.ts";
+import { type KbIndex, summarize } from "@zhinu/kb";
+import { cleanSettings, KEEP_MS, unseenBy } from "./lab-shared.ts";
 
 const KB = (process.env.ZHINU_KB = mkdtempSync(join(tmpdir(), "zhinu-ws-")));
 process.env.ZHINU_CONFIG_DIR = mkdtempSync(join(tmpdir(), "zhinu-cfg-"));
@@ -201,8 +202,9 @@ describe("a stranger let in as an editor, with a scope of their own", () => {
     const run = async (name: string, args: object) => String(await TOOLS.find((t) => t.name === name)!.run(args as never, { call: (m: string, q: unknown) => bot.call(m as never, q as never) } as never));
     expect(await run("lab_instruments", {})).toContain(`${s.id}: DSO2C10, the person's own`);
     expect(await run("lab_scope_settings", { id: s.id })).toContain('"timebase"');
-    const read = await run("lab_capture", { id: s.id, channels: [{ channel: 1 }] });
+    const read = await run("lab_capture", { id: s.id });
     expect(read).toMatch(/CH1: low .*high .*Hz/);
+    expect(await why(run("lab_capture", { id: "scope-1" }))).toMatch(/^Say which channels/);
     // Kim's AI has Kim's rights, and it shows that it was the AI.
     expect(await run("lab_scope_setup", { id: s.id, settings: { timebase: 0.001 } })).toContain('"timebase":0.001');
     expect(b.by).toEqual(["Kim (AI)"]);
@@ -280,6 +282,10 @@ describe("whom the sharer lets", () => {
     expect(anns[0]!.shares[0]).toMatchObject({ by: "Mo", mayChange: true });
     await frame(ann, s.id);
 
+    for (const n of [1, 2]) { // two that everybody may see
+      mkdirSync(join(KB, "lab/captures/shared"), { recursive: true });
+      writeFileSync(join(KB, `lab/captures/shared/all-${n}.csv`), "time (s),CH1 (V)\n0,1\n");
+    }
     // A trace kept from it: hers and nobody else's to open; not on another's list of files, and not told.
     const changed: string[] = [];
     oz.on("kbChanged", (e) => changed.push(...e.paths));
@@ -302,6 +308,11 @@ describe("whom the sharer lets", () => {
     const count = async (c: SessionClient) => Number(/^(\d+) files/.exec((await c.call("kb.check", { all: true })).text)![1]);
     expect(await count(ann)).toBeGreaterThan(await count(mo));
     expect(await ann.call("kb.resolve", { ref: node })).toEqual({ path: cap.path });
+
+    // What is in the folder of all kept traces is counted as each may see it: hers is one more folder there for her alone.
+    const inShared = async (c: SessionClient) => Number(/folder lab\/captures\/shared has (\d+) items/.exec((await c.call("kb.check", { all: true })).text)?.[1] ?? 0);
+    expect(await inShared(mo)).toBeGreaterThan(0);
+    expect(await inShared(ann)).toBe((await inShared(mo)) + 1);
 
     // Off the list with a trace and a change under way.
     const n = (await frame(ann, s.id)).n;
@@ -393,6 +404,131 @@ it("the page's list has every command the driver knows: each of its scope method
   expect(sent.size).toBeGreaterThan(30);
 }, 20_000);
 
+describe("Fit, one at a time", () => {
+  it("only its own steps go on; who changed settings meanwhile is named; a knob on the scope is noticed; it ends with its window", async () => {
+    const p = await person("Fay", "editor"), v = await person("Gus", "editor"), fay = await p.on(), gus = await v.on(), again = await p.on(), b = await bench(fay);
+    const s = await fay.call("lab.shared.start", {}), id = s.id;
+    b.you = s.you;
+    b.change = [v.id];
+    await fay.call("lab.shared.access", { id, access: { see: "everyone", people: [], change: [] } });
+    expect(await why(gus.call("lab.shared.fit", { id, token: "g", on: true }))).toMatch(/hasn't let you change/);
+    await fay.call("lab.shared.access", { id, access: { see: "everyone", people: [], change: [v.id] } });
+    const was = (await fay.call("lab.shared.fit", { id, token: "f", on: true })).settings;
+    expect(await why(gus.call("lab.shared.fit", { id, token: "g", on: true }))).toBe("Fay is fitting this scope to its signal now. Wait until that is done.");
+    expect(await why(again.call("lab.shared.fit", { id, token: "h", on: true }))).toBe("You are fitting this scope already, in another window.");
+    expect(await why(gus.call("lab.shared.setup", { id, settings: { timebase: 0.001 }, fit: { token: "g", was } }))).toMatch(/This Fit is over/);
+    expect(await why(gus.call("lab.shared.fit", { id, token: "g", on: false }))).toBe("This Fit is over."); // ends nobody else's
+    // The level goes along with V/div in the scope: the step's own answer says what it has.
+    const one = await fay.call("lab.shared.setup", { id, settings: { channels: { 1: { scale: 2 } } }, fit: { token: "f", was } });
+    expect(one.changed).toBeUndefined();
+    expect(one.settings.trigger!.level).toBeCloseTo(3.04, 5);
+    // Gus changes something by hand: it goes through, and the next step doesn't.
+    await gus.call("lab.shared.setup", { id, settings: { timebase: 0.001 } });
+    const two = await fay.call("lab.shared.setup", { id, settings: { channels: { 1: { scale: 5 } } }, fit: { token: "f", was: one.settings } });
+    expect(two.changed).toEqual({ by: "Gus" });
+    expect([b.set.scale[0], b.set.time]).toEqual([2, 0.001]);
+    expect((await fay.call("lab.shared.fit", { id, token: "f", on: false, was: one.settings })).changed).toEqual({ by: "Gus" });
+    // Free again. A knob turned on the scope itself has no name.
+    const g = (await gus.call("lab.shared.fit", { id, token: "g", on: true })).settings;
+    b.set.offset[0] = 1;
+    expect((await gus.call("lab.shared.setup", { id, settings: { channels: { 1: { scale: 5 } } }, fit: { token: "g", was: g } })).changed).toEqual({});
+    // Somebody not allowed any more, or gone, holds nothing up.
+    await fay.call("lab.shared.access", { id, access: { see: "everyone", people: [], change: [] } });
+    await fay.call("lab.shared.fit", { id, token: "f2", on: true });
+    await fay.call("lab.shared.fit", { id, token: "f2", on: false });
+    await again.call("lab.shared.fit", { id, token: "h", on: true });
+    again.close();
+    await until(() => true);
+    await new Promise((r) => setTimeout(r, 200));
+    expect((await fay.call("lab.shared.fit", { id, token: "f3", on: true })).settings.channels!["1"]!.scale).toBe(2);
+    fay.close();
+  }, 40_000);
+
+  it("ending a Fit that isn't theirs asks the instrument nothing, however often somebody who may only look does it", async () => {
+    const own = await (await person("Hal", "editor")).on(), v = await (await person("Ivo", "viewer")).on(), e = await (await person("Jan", "editor")).on(), b = await bench(own);
+    const s = await own.call("lab.shared.start", {}), id = s.id;
+    b.you = s.you;
+    await own.call("lab.shared.access", { id, access: { see: "everyone", people: [], change: [] } });
+    const before = b.asked.length;
+    expect(await why(v.call("lab.shared.fit", { id, token: "x", on: false }))).toMatch(/./);
+    for (let i = 0; i < 30; i++) expect(await why(e.call("lab.shared.fit", { id, token: "x", on: false }))).toBe("This Fit is over.");
+    expect(b.asked.length).toBe(before);
+    // One's own ends once.
+    await own.call("lab.shared.fit", { id, token: "o", on: true });
+    const twice = await Promise.all([1, 2].map(() => why(own.call("lab.shared.fit", { id, token: "o", on: false }))));
+    expect(twice).toEqual(["", "This Fit is over."]);
+    own.close();
+  }, 30_000);
+
+  it("broken off by a closed tab: everybody who sees the scope is told what was there; nothing is set; gone once it is so again; kept when it was the sharer's tab", async () => {
+    const p = await person("Lea", "editor"), g = await person("Max", "editor"), lea = await p.on(), max = await g.on(), b = await bench(lea);
+    const s = await lea.call("lab.shared.start", {}), id = s.id;
+    b.you = s.you;
+    b.change = [g.id];
+    await lea.call("lab.shared.access", { id, access: { see: "everyone", people: [], change: [g.id] } });
+    const note = async (c: SessionClient) => (await c.call("lab.shared.list", {})).find((x) => x.by === "Lea")?.fitBroken;
+    const old = { channels: { "1": { scale: 1, offset: -2.48 } }, trigger: { level: 1.52 } };
+    const step = async (c: SessionClient, id: string) => {
+      const was = (await c.call("lab.shared.fit", { id, token: "t", on: true })).settings;
+      await c.call("lab.shared.setup", { id, settings: { channels: { 1: { scale: 5, offset: -1 } }, trigger: { level: 1 } }, fit: { token: "t", was } });
+    };
+    // Begun and nothing changed: nothing to say.
+    const idle = await g.on();
+    await idle.call("lab.shared.fit", { id, token: "i", on: true });
+    idle.close();
+    await new Promise((r) => setTimeout(r, 200));
+    expect(await note(lea)).toBeUndefined();
+    await step(max, id);
+    expect(await note(lea)).toBeUndefined();
+    const heard: LabShared[][] = [];
+    lea.on("labShared", (e) => heard.push(e.shares));
+    const writes = b.by.length;
+    max.close();
+    await until(() => heard.some((l) => l.find((x) => x.id === id)?.fitBroken));
+    expect(await note(lea)).toEqual(old);
+    expect([b.by.length, b.set.scale[0]]).toEqual([writes, 5]);
+    await lea.call("lab.shared.setup", { id, settings: old });
+    expect(await note(lea)).toBeUndefined();
+    // Taken off the list in the middle.
+    const again = await g.on();
+    await step(again, id);
+    await lea.call("lab.shared.access", { id, access: { see: "everyone", people: [], change: [] } });
+    expect(await note(lea)).toEqual(old);
+    await lea.call("lab.shared.setup", { id, settings: old });
+    // Its page still asks who changed what: told from memory, and only its own window.
+    const max2 = await g.on(), asked = async () => { const n = b.asked.length, r = await again.call("lab.shared.fit", { id, token: "t", on: false, was: { channels: { 1: { scale: 9 } } } }); expect(b.asked.length).toBe(n); return r.changed; };
+    expect(await asked()).toEqual({ by: "Lea" });
+    expect(await why(max2.call("lab.shared.fit", { id, token: "t", on: false }))).toBe("This Fit is over.");
+    // Something else set by hand leaves the note, and so does a Fit without a step; V/div by hand, or a new Fit's first step, takes it away.
+    await lea.call("lab.shared.access", { id, access: { see: "everyone", people: [], change: [g.id] } });
+    const broken = async () => { const m = await g.on(); await step(m, id); m.close(); await until(() => true); await new Promise((r) => setTimeout(r, 200)); expect(await note(lea)).toEqual(old); };
+    await broken();
+    await lea.call("lab.shared.setup", { id, settings: { timebase: 0.001 } });
+    await lea.call("lab.shared.setup", { id, settings: { channels: { 2: { scale: 2 } } } });
+    expect(await note(lea)).toEqual(old);
+    await lea.call("lab.shared.fit", { id, token: "n", on: true });
+    await lea.call("lab.shared.fit", { id, token: "n", on: false });
+    expect(await note(lea)).toEqual(old);
+    await lea.call("lab.shared.setup", { id, settings: { channels: { 1: { scale: 2 } } } });
+    expect(await note(lea)).toBeUndefined();
+    await lea.call("lab.shared.setup", { id, settings: old });
+    await broken();
+    await step(lea, id);
+    expect(await note(lea)).toBeUndefined();
+    await lea.call("lab.shared.fit", { id, token: "t", on: false });
+    await lea.call("lab.shared.setup", { id, settings: old });
+    // The sharer's own tab: said when the same scope is shared again as the Fit left it.
+    await step(lea, id);
+    lea.close();
+    await until(() => true);
+    const back = await p.on(), b2 = await bench(back);
+    Object.assign(b2.set, { scale: [5, 1], offset: [-1, 0], level: 1 });
+    await new Promise((r) => setTimeout(r, 200));
+    expect((await back.call("lab.shared.start", {})).fitBroken).toEqual(old);
+    back.close();
+  }, 40_000);
+});
+
 describe("while nothing triggers", () => {
   it("a setting is changed at once, though a trace is waited for; and an answer to another question is never taken", async () => {
     const p = await person("Ned", "editor"), ned = await p.on(), b = await bench(ned, { stand: { noTrigger: true } });
@@ -402,9 +538,9 @@ describe("while nothing triggers", () => {
     const waits = why(ned.call("lab.shared.frame", { id: s.id }));
     await until(() => b.asked.filter((x: string) => x.startsWith("PRIV")).length > 3);
     const t0 = Date.now();
-    const r = await ned.call("lab.shared.setup", { id: s.id, settings: { trigger: { level: 2.5 } } });
+    const r = await ned.call("lab.shared.setup", { id: s.id, settings: { trigger: { level: 2.4 } } }); // on a 25th of a division
     expect(Date.now() - t0).toBeLessThan(1500);
-    expect(r.settings.trigger!.level).toBe(2.5);
+    expect(r.settings.trigger!.level).toBe(2.4);
     expect(r.settings.timebase).toBe(0.002);
     ned.close();
     expect(await waits).toMatch(/./);
@@ -469,8 +605,14 @@ describe("nobody holds up the others", () => {
     expect(two.filter((x) => /still being kept/.test(x))).toHaveLength(1);
     expect(two.filter((x) => x === "")).toHaveLength(1);
 
+    // The next one of the same person waits some seconds, another person's doesn't.
+    const t1 = Date.now(), again = wim.call("lab.shared.capture", { id: s.id }).then(() => Date.now() - t1);
+    await ona.call("lab.shared.capture", { id: s.id });
+    expect(Date.now() - t1).toBeLessThan(KEEP_MS - 500);
+    expect(await again).toBeGreaterThan(KEEP_MS - 500);
+
     // Taken off while their capture waits behind a reading: no question is asked for it any more.
-    await new Promise((r) => setTimeout(r, 600));
+    await new Promise((r) => setTimeout(r, KEEP_MS + 100));
     b.asked.length = 0;
     let off: Promise<unknown> | undefined;
     onSetting = () => (off = see([]));
@@ -481,6 +623,26 @@ describe("nobody holds up the others", () => {
     expect(b.asked.filter((x: string) => x.startsWith("PRIV"))).toEqual([]);
     await ona.call("lab.shared.stop", { id: s.id });
   }, 40_000);
+});
+
+it("others' own captures are left out of a big knowledge base quickly, and nothing else is", () => {
+  const nodes: Record<string, object> = {}, files: Record<string, object> = {}, aliases: Record<string, string[]> = {}, edges: object[] = [];
+  for (let i = 0; i < 100_000; i++) {
+    const path = i % 1000 ? `projects/a/${i}.md` : `lab/captures/shared/p-${i % 2000 ? "b" : "a"}/${i}.csv`;
+    (nodes[`n${i}`] = { id: `n${i}`, path }), (files[path] = {}), (aliases[`a${i}`] = [`n${i}`, ...(i % 1000 === 1 ? [`n${i - 1}`] : [])]), edges.push({ from: `n${i}`, to: `n${(i * 7) % 100_000}`, status: "ok" });
+  }
+  const index = { nodes, files, aliases, edges, subjects: {}, findings: [], indexFormat: 1 } as unknown as KbIndex;
+  const all = summarize(index);
+  // What the code needs, not how busy the machine is: the fastest of three, in this thread's own processor time. By the
+  // clock all three waited for their turn on a full laptop (226 ms for about 85 ms of work).
+  const used = () => { const c = process.threadCpuUsage(); return (c.user + c.system) / 1000; };
+  const runs = [0, 1, 2].map(() => { const t0 = used(), u = unseenBy(index, "lab/captures/shared/p-a"); return { u, ms: used() - t0 }; });
+  expect(Math.min(...runs.map((r) => r.ms))).toBeLessThan(200);
+  const unseen = runs[0]!.u;
+  expect(unseen.nodes.size).toBe(50);
+  expect([...unseen.nodes].every((id) => index.nodes[id]!.path.includes("/p-b/"))).toBe(true);
+  const seen = summarize(index, unseen);
+  expect([all.files - seen.files, all.nodes - seen.nodes, all.readmes.folders - seen.readmes.folders]).toEqual([50, 50, 1]);
 });
 
 describe("answers are somebody else's input", () => {
@@ -539,6 +701,16 @@ describe("answers are somebody else's input", () => {
     expect(thin.y.length).toBeLessThanOrEqual(800);
     expect(Math.max(...thin.y)).toBe(9);
     expect(measuredOf({ channel: 1, t0: 0, dt: 1, y: [1, NaN], unit: "V", clipped: { low: 0, high: 1 } })).toEqual({ channel: 1, cutOff: "top" });
+    // Each gap says at which end, whichever end was cut off more; the few points between stay.
+    const square = Array.from({ length: 4000 }, (_, i) => i % 40), sides = Int8Array.from(square, (k) => (k < 19 ? 1 : k === 19 || k === 39 ? 0 : -1));
+    const w = { channel: 1, t0: 0, dt: 1e-6, y: Array.from(sides, (s) => (s ? NaN : -2)), unit: "V" as const, clipped: { low: 1900, high: 1900 }, cut: { low: -2.22, high: 2.88, sides } };
+    const cut = thinWave(w);
+    expect(cut.y.every(Number.isNaN)).toBe(false);
+    expect(cut.sides).toHaveLength(cut.y.length);
+    expect(cut.y.every((v, i) => Number.isNaN(v) === (cut.sides![i] !== "."))).toBe(true);
+    expect(cut.sides).toMatch(/\^.*_.*\^.*_/);
+    expect(cutOf(w, cut.sides)).toEqual({ low: -2.22, high: 2.88, sides: cut.sides });
+    expect(thin).not.toHaveProperty("sides");
     // One code of noise is no wave: no height, no frequency.
     const noise = measuredOf({ channel: 1, t0: 0, dt: 1e-5, y: Array.from({ length: 1000 }, (_, i) => 1 + (i % 2) * 0.04), step: 0.04, unit: "V" });
     expect(noise).toEqual({ channel: 1, flat: expect.closeTo(1.02, 1) });

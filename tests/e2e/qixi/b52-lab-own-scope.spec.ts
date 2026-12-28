@@ -4,6 +4,8 @@
  * and uses Lab with it; the owner and a viewer watch; closing the tab ends it for everybody.
  * Ports: QIXI_E2E_PORT + 4 and + 5. Needs the built pages: pnpm --filter @qixi/server-app build:pages
  */
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { usbStandIn } from "../../../apps/zhinu/web/src/bench/usb-stand-in.ts";
 import { GITHUB_APP, type StandIn, standInServices } from "../../../packages/server/src/access/stand-in-services.ts";
@@ -26,8 +28,8 @@ test.afterAll(async () => {
   there?.close();
 });
 
-const someone = async (o: { stand?: Parameters<typeof usbStandIn>[0]; phone?: true } = {}) => {
-  const c = await q!.browser.newContext({ viewport: o.phone ? { width: 390, height: 780 } : { width: 1360, height: 820 }, ignoreHTTPSErrors: true });
+const someone = async (o: { stand?: Parameters<typeof usbStandIn>[0]; phone?: true; wide?: true } = {}) => {
+  const c = await q!.browser.newContext({ viewport: o.phone ? { width: 390, height: 780 } : { width: o.wide ? 1690 : 1360, height: o.wide ? 950 : 820 }, ignoreHTTPSErrors: true });
   if (o.stand) await c.addInitScript(usbStandIn, o.stand);
   return c.newPage();
 };
@@ -125,6 +127,8 @@ test("its settings: the sharer's own, the owner's only when allowed; a signal cu
   await settings(lin);
   await lin.getByLabel("CH1 volts per division").selectOption({ label: "200mV" });
   for (const p of [lin, vi]) await expect(p.getByTestId("measured-1")).toContainText("cut off at the top", { timeout: 20_000 });
+  await expect(lin.getByRole("button", { name: "Fit it to the signal" })).toBeVisible();
+  for (const p of [ben, vi]) await expect(p.getByRole("button", { name: "Fit it to the signal" })).toHaveCount(0);
   await lin.getByLabel("CH1 volts per division").selectOption({ label: "1V" });
   await expect(vi.getByTestId("measured-1")).toContainText("height", { timeout: 20_000 });
   await lab(lin);
@@ -149,6 +153,115 @@ test("its settings: the sharer's own, the owner's only when allowed; a signal cu
     await expect(p.getByTestId("measured-1")).toContainText("height", { timeout: 30_000 });
   }
   await shot(lin, "picked");
+});
+
+/** What the plot in front draws in the colour of "cut off", and its chart. */
+const drawnCut = (p: Page, title: string) => p.locator(".plot-panel", { hasText: title }).last().evaluate((el) => {
+  const c = el.querySelector<HTMLCanvasElement>(".plot-strip canvas")!, d = c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data;
+  const probe = document.createElement("i");
+  probe.style.color = "var(--bad)";
+  el.append(probe);
+  const bad = getComputedStyle(probe).color.match(/\d+/g)!.map(Number);
+  probe.remove();
+  let n = 0;
+  for (let i = 0; i < d.length; i += 4) if (d[i + 3]! > 200 && Math.abs(d[i]! - bad[0]!) + Math.abs(d[i + 1]! - bad[1]!) + Math.abs(d[i + 2]! - bad[2]!) < 12) n++;
+  return n;
+});
+/** A cut-off trace measured, kept, exported and opened again: nothing is made up where it was cut off, and it looks cut off everywhere. */
+async function cutKept(p: Page) {
+  // Measure from a point at 0 V to the middle of a part that was cut off: no measurement.
+  await p.getByRole("button", { name: "Pause" }).click();
+  const plot = p.locator(".plot-panel").first();
+  const [a, gap, fine] = await plot.evaluate((el) => {
+    const u = (el.querySelector(".plot-box") as unknown as { zhinuPlot: { data: (number | null)[][]; over: HTMLElement; valToPos(v: number, k: string): number; scales: Record<string, unknown> } }).zhinuPlot;
+    const [x, y] = u.data as [number[], (number | null)[]], b = u.over.getBoundingClientRect(), k = Object.keys(u.scales).find((n) => n.startsWith("V"))!;
+    const at = (t: number, v: number) => ({ x: b.left + u.valToPos(t, "x"), y: b.top + u.valToPos(v, k) });
+    // From the trigger on: the first point there is, and the first stretch without any.
+    let i = x.findIndex((t, j) => t > 0 && y[j] !== null && y[j + 1] !== null);
+    const from = at(x[i]!, y[i]!);
+    while (y[i] !== null) i++;
+    let j = i;
+    while (y[j] === null) j++;
+    return [from, at((x[i]! + x[j]!) / 2, 1.6), at(x[j + 1]!, y[j + 1]!)];
+  });
+  await p.getByRole("button", { name: /^Measure/ }).click();
+  const drag = async (to: { x: number; y: number }) => {
+    await p.mouse.move(a!.x, a!.y);
+    await p.mouse.down();
+    await p.mouse.move((a!.x + to.x) / 2, to.y, { steps: 3 });
+    await p.mouse.move(to.x, to.y, { steps: 3 });
+    await p.mouse.up();
+  };
+  await drag(gap!);
+  await expect(p.getByText("Not measured: the trace was cut off there")).toBeVisible();
+  await expect(p.getByRole("treeitem", { name: /^Δ 1/ })).toHaveCount(0);
+  await drag(fine!);
+  await expect(p.getByRole("treeitem", { name: /^Δ 1/ })).toHaveCount(1);
+  await p.getByRole("button", { name: /^Measure/ }).click();
+  // Exported, put into the knowledge base and opened; and a kept capture.
+  const [file] = await Promise.all([p.waitForEvent("download"), p.getByRole("button", { name: "Export…" }).click()]);
+  const text = readFileSync((await file.path())!, "utf8"), dir = join(q!.config, "../kb/lab/captures/shared");
+  expect(text).toMatch(/# kind: CH1 = function[^]*# cut: CH1 = -2\.22 to 2\.88: /);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "exported.csv"), text);
+  await p.evaluate(() => window.dispatchEvent(new CustomEvent("zhinu-tab", { detail: { tab: "plot", title: "exported.csv", kbFile: "lab/captures/shared/exported.csv" } })));
+  await expect.poll(() => drawnCut(p, "exported.csv").catch(() => 0), { timeout: 20_000 }).toBeGreaterThan(100);
+  await shot(p, "cut-exported-wide");
+  await p.locator(".plot-panel", { hasText: "Live:" }).first().getByRole("button", { name: "Keep frame" }).click();
+  await expect(p.getByText(/shared-dso2c10\.csv/).first()).toBeVisible({ timeout: 20_000 });
+  await expect.poll(() => drawnCut(p, "shared-dso2c10.csv").catch(() => 0), { timeout: 20_000 }).toBeGreaterThan(100);
+  await shot(p, "cut-kept-wide");
+  // Back to the live one, alone in front.
+  await lab(p);
+  await p.getByRole("button", { name: "Show the trace" }).click();
+}
+
+for (const how of ["wide", "phone"] as const) test(`a signal cut off is drawn along the screen's edge, and one press fits it, ${how}`, async () => {
+  test.setTimeout(240_000);
+  const y = (p: Page) => p.evaluate(() => {
+    const u = (document.querySelector(".plot-box") as unknown as { zhinuPlot: { scales: Record<string, { min: number; max: number }> } }).zhinuPlot;
+    const k = Object.keys(u.scales).find((n) => n.startsWith("V"))!;
+    return `${u.scales[k]!.min.toFixed(2)} to ${u.scales[k]!.max.toFixed(2)}`;
+  });
+  const start = { scale: 0.5, offset: -0.34, level: 2.28 };
+  // 0 to 5 V: half of it is past the top. Then 50 V high: all but the edges is past both ends.
+  for (const [name, wave] of [["half", { low: 0, high: 5 }], ["nearly-all", { low: -25, high: 25, edge: 0.01 }]] as const) {
+    const p = await someone({ stand: { start, wave }, [how]: true });
+    await invited(p, `Fit ${how} ${name}`, "editor");
+    await lab(p);
+    await p.getByRole("button", { name: "Connect a scope", exact: true }).click();
+    const m = p.getByTestId("measured-1"), fit = p.getByRole("button", { name: "Fit it to the signal" });
+    await expect(m).toContainText(name === "half" ? "cut off at the top" : "cut off at the top and bottom", { timeout: 40_000 });
+    await expect(m).not.toContainText(/height|Hz/);
+    // The axis over all the scope can show: -2.22 to 2.88 V, and a little more.
+    await expect.poll(() => y(p)).toBe("-2.63 to 3.29");
+    await expect(fit).toHaveCount(1);
+    await expect(p.getByTestId("cut-off")).toHaveCount(name === "half" ? 0 : 1);
+    if (name === "nearly-all") {
+      await expect(p.getByTestId("cut-off")).toContainText("no volts are given");
+      const box = (await p.getByTestId("cut-off").boundingBox())!, plot = (await p.locator(".plot-strip").first().boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(plot.x);
+      expect(box.x + box.width).toBeLessThanOrEqual(plot.x + plot.width + 1);
+    }
+    await shot(p, `cut-${name}-${how}`);
+    if (name === "half" && how === "wide") await cutKept(p);
+    await fit.click();
+    await expect(p.getByTestId("fitting")).toContainText("Step 1: CH1", { timeout: 20_000 });
+    await shot(p, `fitting-${name}-${how}`);
+    await expect(p.getByTestId("fitted")).toHaveText("It fits now. CH1 is set to a 10x probe on the scope: check the switch on the probe.", { timeout: 40_000 });
+    await expect(m).toContainText(name === "half" ? "height 5V" : "height 50V", { timeout: 20_000 });
+    await expect(fit).toHaveCount(0);
+    await expect(p.getByTestId("cut-off")).toHaveCount(0);
+    await expect(p.getByTestId("share-refused")).toHaveCount(0);
+    // The level the scope carried along with V/div is back.
+    const level = await p.evaluate(() => (window as unknown as { benchStandIn: { set: { level: number } } }).benchStandIn.set.level);
+    expect(level).toBeGreaterThan(2);
+    expect(level).toBeLessThan(2.6);
+    const heard = await p.evaluate(() => (window as unknown as { benchStandIn: { heard: string[] } }).benchStandIn.heard);
+    expect(heard.filter((c) => /AUToset|\*RST/i.test(c))).toEqual([]);
+    await shot(p, `fitted-${name}-${how}`);
+    await p.context().close();
+  }
 });
 
 test("a capture is kept and opens for the stranger; closing the tab ends it for everybody", async () => {

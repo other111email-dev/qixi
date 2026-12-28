@@ -7,7 +7,8 @@
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { clockAmpBoard, fillZones, gf180DemoLayout, orderKeyBetween, orderKeysBetween, LAYOUT_JSONL_SPEC, type Layout, layoutToLines, opampBoard, opampPlane, resolveRules, testLedBoard, topCell } from "@zhinu/board";
+import { fillZones, orderKeyBetween, orderKeysBetween, LAYOUT_JSONL_SPEC, type Layout, layoutToLines, resolveRules, topCell } from "@zhinu/board";
+import { clockAmpBoard, gf180DemoLayout, opampBoard, opampPlane, testLedBoard } from "@zhinu/board/testing";
 import { JSONL_FORMATS, jsonlSpecFor, mergeJsonl, readJsonl } from "@zhinu/kb";
 import { afterAll, describe, expect, it } from "vitest";
 import {

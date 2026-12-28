@@ -60,7 +60,27 @@ export interface PlotTrace {
    * drawn. Optional, as `kind`: readers that don't know it draw the trace without it (plot data stays version 1).
    */
   warning?: string;
+  /** Where its missing points were cut off, to draw them as a scope does. Optional, as `warning`; nothing is measured from it. */
+  cut?: TraceCut;
 }
+
+/** A trace cut off at the ends of an instrument's range (Qixi Q0116). */
+export interface TraceCut {
+  /** The range's two ends, in the trace's unit. */
+  low: number;
+  high: number;
+  /** One character a point: "^" cut off at the top, "_" at the bottom, "." not cut off. */
+  sides: string;
+}
+
+/** `raw` as a cut for a trace of `n` points; undefined when it isn't one. */
+function checkCut(raw: unknown, n: number): TraceCut | undefined {
+  const c = raw as Partial<TraceCut> | null | undefined;
+  return c && typeof c.low === "number" && typeof c.high === "number" && c.low < c.high && Number.isFinite(c.high - c.low) && typeof c.sides === "string" && c.sides.length === n && /^[.^_]*$/.test(c.sides) && /[\^_]/.test(c.sides) ? { low: c.low, high: c.high, sides: c.sides } : undefined;
+}
+
+/** A trace's cut as a "#" line of a CSV, equal points counted together: "# cut: CH1 = -2.22 to 2.88: 950^ 3. 947_". */
+export const cutLine = (name: string, c: TraceCut): string => `# cut: ${name} = ${c.low} to ${c.high}: ${(c.sides.match(/(.)\1*/g) ?? []).map((run) => `${run.length}${run[0]}`).join(" ")}`;
 
 export const traceKind = (t: Pick<PlotTrace, "kind">): TraceKind => t.kind ?? "samples";
 
@@ -263,9 +283,10 @@ export function checkPlot(raw: unknown): PlotData {
     const y = nums(t?.y, `traces[${i}].y`);
     const own = t?.x !== undefined ? nums(t.x, `traces[${i}].x`) : undefined;
     if ((own ?? x.values).length !== y.length) throw new Error(`traces[${i}] has ${y.length} y values for ${(own ?? x.values).length} x values`);
+    const cut = checkCut(t.cut, y.length);
     const kind = TRACE_KINDS.includes(t.kind as TraceKind) ? (t.kind as TraceKind) : undefined;
     const params = t.params && typeof t.params === "object" ? Object.fromEntries(Object.entries(t.params).filter(([, v]) => typeof v === "string" || (typeof v === "number" && Number.isFinite(v))).slice(0, 20)) : undefined;
-    return { name: String(t.name ?? `trace ${i + 1}`), y, ...(own ? { x: own } : {}), ...(t.unit ? { unit: String(t.unit) } : {}), ...(kind ? { kind } : {}), ...(params && Object.keys(params).length ? { params } : {}), ...(t.warning ? { warning: String(t.warning).slice(0, 500) } : {}) };
+    return { name: String(t.name ?? `trace ${i + 1}`), y, ...(own ? { x: own } : {}), ...(t.unit ? { unit: String(t.unit) } : {}), ...(kind ? { kind } : {}), ...(params && Object.keys(params).length ? { params } : {}), ...(t.warning ? { warning: String(t.warning).slice(0, 500) } : {}), ...(cut ? { cut } : {}) };
   });
   const view = o.view !== undefined ? checkPlotView(o.view) : undefined;
   return { schemaVersion: 1, ...(o.title ? { title: String(o.title) } : {}), x, traces, ...(view ? { view } : {}), ...(o.saved === "all" ? { saved: "all" as const } : {}) };
@@ -274,7 +295,7 @@ export function checkPlot(raw: unknown): PlotData {
 function plotFromColumns(text: string): PlotData {
   const all = text.replace(/^﻿/, "").split(/\r?\n/);
   // What an export or a capture wrote about its traces, in "#" lines.
-  const { kinds, params, warnings } = commentsOf(all);
+  const { kinds, params, warnings, cutOf } = commentsOf(all);
   const lines = all.filter((l) => l.trim() && !/^\s*[#*;]/.test(l));
   if (!lines.length) throw new Error("No data");
   // Past a scope's preamble to the header and the samples (D0497).
@@ -286,7 +307,7 @@ function plotFromColumns(text: string): PlotData {
   const same = (a: number[], b: number[]) => a.length === b.length && a.every((v, i) => v === b[i]);
   const keep = cols.map((c, i) => i === 0 || !same(c, cols[0]!));
   const x = splitUnit(names[0]!);
-  const traces = cols.flatMap((y, i) => (i === 0 || !keep[i] ? [] : [{ ...splitUnit(names[i]!), y }])).map((t) => ({ name: t.name, y: t.y, ...(t.unit ? { unit: t.unit } : {}), ...(kinds.has(t.name) ? { kind: kinds.get(t.name)! } : {}), ...(params.has(t.name) ? { params: params.get(t.name)! } : {}), ...(warnings.has(t.name) ? { warning: warnings.get(t.name)! } : {}) }));
+  const traces = cols.flatMap((y, i) => (i === 0 || !keep[i] ? [] : [{ ...splitUnit(names[i]!), y }])).map((t) => ({ name: t.name, y: t.y, ...(t.unit ? { unit: t.unit } : {}), ...(kinds.has(t.name) ? { kind: kinds.get(t.name)! } : {}), ...(params.has(t.name) ? { params: params.get(t.name)! } : {}), ...(warnings.has(t.name) ? { warning: warnings.get(t.name)! } : {}), ...cutOf(t.name, t.y.length) }));
   if (!traces.length) throw new Error("Need at least two columns: x and one trace");
   return { schemaVersion: 1, x: { name: x.name, values: cols[0]!, ...(x.unit ? { unit: x.unit } : {}) }, traces };
 }
@@ -304,10 +325,11 @@ export interface PlotHeader {
 
 /**
  * What a file says about its traces in "#" lines (plotToCsv, and a Lab capture): "# kind: <name> = function",
- * "# params: <name> = vdd=1.8, temp=27", "# warning: <name> = <sentence>".
+ * "# params: <name> = vdd=1.8, temp=27", "# warning: <name> = <sentence>", "# cut: …" (cutLine).
  */
-function commentsOf(all: string[]): { kinds: Map<string, TraceKind>; params: Map<string, Record<string, string | number>>; warnings: Map<string, string> } {
+function commentsOf(all: string[]): { kinds: Map<string, TraceKind>; params: Map<string, Record<string, string | number>>; warnings: Map<string, string>; cutOf(name: string, points: number): { cut?: TraceCut } } {
   const warnings = new Map<string, string>();
+  const cuts = new Map<string, { low: number; high: number; runs: string[] }>();
   const kinds = new Map<string, TraceKind>();
   const params = new Map<string, Record<string, string | number>>();
   for (const l of all) {
@@ -316,10 +338,19 @@ function commentsOf(all: string[]): { kinds: Map<string, TraceKind>; params: Map
     if (m) kinds.set(m[1]!, m[2] as TraceKind);
     const w = l.match(/^\s*#\s*warning:\s*(.+?)\s+=\s+(.+?)\s*$/);
     if (w) warnings.set(w[1]!, w[2]!);
+    const c = l.match(/^\s*#\s*cut:\s*(.+?)\s+=\s+(\S+) to (\S+):((?: \d+[.^_])+)\s*$/);
+    if (c) cuts.set(c[1]!, { low: Number(c[2]), high: Number(c[3]), runs: c[4]!.trim().split(" ") });
     const q = l.match(/^\s*#\s*params:\s*(.+?)\s*=\s*(\w+=.*)$/);
     if (q) params.set(q[1]!, Object.fromEntries(q[2]!.split(/,\s*/).map((kv) => kv.split("=")).filter((kv) => kv.length === 2).map(([k, v]) => [k!.trim(), Number.isFinite(Number(v)) && v!.trim() !== "" ? Number(v) : v!.trim()])));
   }
-  return { kinds, params, warnings };
+  const cutOf = (name: string, points: number) => {
+    const c = cuts.get(name);
+    // Counted before it is written out: a file can say any number.
+    if (!c || c.runs.reduce((n, r) => n + parseInt(r, 10), 0) !== points) return {};
+    const cut = checkCut({ low: c.low, high: c.high, sides: c.runs.map((r) => r.at(-1)!.repeat(parseInt(r, 10))).join("") }, points);
+    return cut ? { cut } : {};
+  };
+  return { kinds, params, warnings, cutOf };
 }
 
 /** A columns file's header line and where its data starts, judged by each line's first cell only (cheap on wide files). */
@@ -381,7 +412,7 @@ export function plotColumns(text: string, names: string[]): PlotData {
     const p = parsePlot(text);
     return { ...p, traces: p.traces.filter((t) => want.has(t.name)) };
   }
-  const { kinds, params, warnings } = commentsOf(h.all);
+  const { kinds, params, warnings, cutOf } = commentsOf(h.all);
   const cols = h.header.map((c, i) => ({ i, ...splitUnit(c) })).slice(1).filter((c) => want.has(c.name));
   const xs: number[] = [];
   const ys = cols.map(() => [] as number[]);
@@ -394,7 +425,7 @@ export function plotColumns(text: string, names: string[]): PlotData {
   return {
     schemaVersion: 1,
     x: { name: x.name, values: xs, ...(x.unit ? { unit: x.unit } : {}) },
-    traces: cols.map((c, k) => ({ name: c.name, y: ys[k]!, ...(c.unit ? { unit: c.unit } : {}), ...(kinds.has(c.name) ? { kind: kinds.get(c.name)! } : {}), ...(params.has(c.name) ? { params: params.get(c.name)! } : {}), ...(warnings.has(c.name) ? { warning: warnings.get(c.name)! } : {}) })),
+    traces: cols.map((c, k) => ({ name: c.name, y: ys[k]!, ...(c.unit ? { unit: c.unit } : {}), ...(kinds.has(c.name) ? { kind: kinds.get(c.name)! } : {}), ...(params.has(c.name) ? { params: params.get(c.name)! } : {}), ...(warnings.has(c.name) ? { warning: warnings.get(c.name)! } : {}), ...cutOf(c.name, xs.length) })),
   };
 }
 
@@ -433,6 +464,27 @@ export function valueAt(x: number[], y: (number | null)[], at: number): number |
       const t = (at - x[lo]!) / (x[i]! - x[lo]!);
       return y[lo]! + t * (y[i]! - y[lo]!);
     }
+  }
+  return undefined;
+}
+
+/**
+ * What trace `t` is at `at`, interpolated between its own points; undefined where it was cut off, and between a cut-off
+ * point and its neighbour, since nobody knows what it did there.
+ */
+export const traceAt = (t: PlotTrace, xs: number[], at: number): number | undefined => pointAt(t, t.x ?? xs, t.y.map((v) => (Number.isFinite(v) ? v : null)), at);
+
+function pointAt(t: PlotTrace, x: number[], y: (number | null)[], at: number): number | undefined {
+  if (!t.cut && !t.warning) return valueAt(x, y, at);
+  let last = -1;
+  for (let i = 0; i < x.length; i++) {
+    // Blank without being cut off: another trace's row in an export.
+    if (y[i] === null && t.cut?.sides[i] === ".") continue;
+    if (x[i]! >= at) {
+      if (x[i] === at) return y[i] ?? undefined;
+      return last < 0 || y[last] === null || y[i] === null ? undefined : y[last]! + ((at - x[last]!) / (x[i]! - x[last]!)) * (y[i]! - y[last]!);
+    }
+    last = i;
   }
   return undefined;
 }
@@ -481,6 +533,7 @@ export function overlayPlot(base: PlotData, extra: PlotData, opts: { prefix?: st
     name: `${opts.prefix ?? ""}${t.name}`,
     ...(t.unit ? { unit: t.unit } : {}),
     ...(t.warning ? { warning: t.warning } : {}),
+    ...(t.cut ? { cut: t.cut } : {}),
     y: t.y,
     x: (t.x ?? extra.x.values).map((v) => v + shift),
   }));
@@ -509,6 +562,15 @@ export function plotToCsv(p: PlotData, opts: { traces?: string[]; provenance?: s
   for (const t of pick) out.push(`# kind: ${nameOf(t)} = ${traceKind(t)}`);
   for (const t of pick) if (t.params) out.push(`# params: ${nameOf(t)} = ${Object.entries(t.params).map(([k, v]) => `${k}=${v}`).join(", ")}`);
   for (const t of pick) if (t.warning) out.push(`# warning: ${nameOf(t)} = ${t.warning.replace(/[\r\n]+/g, " ")}`);
+  if (pick.some((t) => t.cut)) {
+    const row = new Map(x.map((v, i) => [v, i]));
+    for (const t of pick) {
+      if (!t.cut) continue;
+      const sides = new Array<string>(x.length).fill(".");
+      (t.x ?? p.x.values).forEach((v, i) => row.has(v) && (sides[row.get(v)!] = t.cut!.sides[i]!));
+      out.push(cutLine(nameOf(t), { ...t.cut, sides: sides.join("") }));
+    }
+  }
   out.push([`${p.x.name}${p.x.unit ? ` (${p.x.unit})` : ""}`, ...pick.map((t) => `${nameOf(t)}${t.unit ? ` (${t.unit})` : ""}`)].map(csvCell).join(","));
   for (let i = 0; i < x.length; i++) out.push([String(x[i]), ...ys.map((y) => (y[i] === null || y[i] === undefined ? "" : String(y[i])))].join(","));
   return `${out.join("\n")}\n`;
@@ -519,5 +581,5 @@ export function differenceTrace(p: PlotData, a: number, b: number): PlotTrace {
   const ta = p.traces[a]!, tb = p.traces[b]!;
   const xa = ta.x ?? p.x.values, xb = tb.x ?? p.x.values;
   const yb = tb.y.map((v) => (Number.isFinite(v) ? v : null));
-  return { name: `${ta.name} − ${tb.name}`, ...(ta.unit ? { unit: ta.unit } : {}), x: xa, y: ta.y.map((v, i) => v - (valueAt(xb, yb, xa[i]!) ?? NaN)) };
+  return { name: `${ta.name} − ${tb.name}`, ...(ta.unit ? { unit: ta.unit } : {}), x: xa, y: ta.y.map((v, i) => v - (pointAt(tb, xb, yb, xa[i]!) ?? NaN)) };
 }

@@ -9,10 +9,11 @@ import { useLibraryFromUrl } from "./library-cells.ts";
 import { agentInkView, inkPlayback, onOpenHotkeyIndex, pressKey, registerCommands, registerOtherAppCommand, setKeyStripHidden, settingsCommands, settingsSection } from "@qixi/workbench";
 import { schematicCommands } from "./schematic-commands.ts";
 import { AddCell } from "./AddCell.tsx";
+import { AgentMade } from "./AgentMade.tsx";
 import { exampleRows } from "./example-rows.ts";
 import { useExamples } from "./examples.ts";
 import { onProjectCopy, openCopyProject, type ProjectCopyAsk } from "./project-copy-open.ts";
-import { actionEdits, actorLabel, APP_ACTIONS, CIRCUIT_FILE, type EditAction, defaultExplorerRoots, EXPLORER_ROOTS_VERSION, type ExplorerRoot, type ExplorerRoots, moduleOfPanel, moveRoot, rootKey, showCombo } from "@zhinu/core";
+import { actionEdits, actorLabel, APP_ACTIONS, CIRCUIT_FILE, type EditAction, defaultExplorerRoots, EXPLORER_ROOTS_VERSION, type ExplorerRoot, type ExplorerRoots, moduleOfPanel, moveRoot, rootKey, showCombo, kbAddress } from "@zhinu/core";
 import {
   type DockviewApi,
   DockviewReact,
@@ -63,6 +64,7 @@ import { tableTitleOf } from "./table/table-title.ts";
 import { inDesktopApp, nameOf, type OpenTab, openLocalFile, openTab, panelIdOf, pasteProductLink, readText, takeSharedLink } from "./workbench/tabs.ts";
 import { webInstead } from "./workbench/web-links.tsx";
 import { KNOWLEDGE_EVENT } from "./knowledge-open.ts";
+import { bomViews } from "./table/bom-view-store.ts";
 import { isNiulangWindow, NIULANG_LIBRARY, NIULANG_WINDOW_EVENT, type NiulangWindowRequest, openNiulangWindow, planThreeD, THREE_D_ADDON, THREE_D_EVENT, THREE_D_IDS, type ThreeDParams, type ThreeDRequest } from "./three-d-open.ts";
 import { threeDKeys, threeDWindows } from "./three-d-windows.ts";
 import type { KnowledgeTarget } from "@qixi/workbench";
@@ -574,6 +576,9 @@ function toast(text: string) {
   window.dispatchEvent(new CustomEvent("zhinu-toast", { detail: text }));
 }
 
+/** The cell a `?bom=<cell>` link names, until it is opened. Read as the page loads: opening a design writes the address anew without it. */
+let bomLink = new URLSearchParams(location.search).get("bom");
+
 /**
  * Each view is its own window (D0079): one panel per group, so the "tab" is the window's title
  * bar. Its buttons, in words: pop out to a separate window (another screen), maximise, close; in a
@@ -612,7 +617,7 @@ function ZhinuWindowExtras({ group }: IDockviewHeaderActionsProps) {
     </>
   );
 }
-const GroupActions = windowActions({ popoutUrl: "/popout.html", toast, extra: (p) => <ZhinuWindowExtras {...p} /> });
+const GroupActions = windowActions({ popoutUrl: kbAddress("/popout.html"), toast, extra: (p) => <ZhinuWindowExtras {...p} /> });
 /** Every Zhinü window, main and pop-outs: zoom on its own, the theme, the app's keys (windows.tsx). */
 // Minimum widths (batch 36 M, Q0034): schematics and layouts need room for their bars; the rest take the shared ones.
 const WINDOWS: WindowSetup = { app: "zhinu", each: installAppKeys, minWidth: (id) => (id.startsWith("schematic") || id.startsWith("board") || isNiulangWindow(id) ? 320 : undefined) };
@@ -1112,6 +1117,16 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
     const cell = src.noSchematic;
     if (cell && dockReady && z.prefsLive && z.features) void openIn3D(src.client, { dir: cell.dir }, cell.title, toast);
   }, [src.noSchematic, dockReady, z.prefsLive, !!z.features]);
+  // `?bom=<cell>`: BOM & configs from Niulang's own page (Qixi Q0115); after the saved arrangement, like the 3D above.
+  useEffect(() => {
+    const cell = bomLink;
+    if (!cell || !dockReady || !z.prefsLive) return;
+    bomLink = null;
+    const q = new URLSearchParams(location.search);
+    q.delete("bom");
+    history.replaceState(null, "", `${location.pathname}${q.size ? `?${q}` : ""}${location.hash}`);
+    openTab({ tab: "table", table: "bom", ...(cell === src.designId ? {} : { cell }) });
+  }, [dockReady, z.prefsLive]);
   useEffect(() => {
     const d = api.current;
     if (!d) return;
@@ -1358,6 +1373,11 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
       if (by.kind === "agent" && (req.tab !== "browser" || inDesktopApp())) toast(`${by.model} opened ${req.title ?? `a ${req.tab} tab`}.`);
     });
   }, [src.client]);
+  // An agent sets up BOM & configs (Qixi Q0115): the window opens as asked and says so itself.
+  useEffect(() => src.client?.on("bomView", ({ by, here, ...r }) => {
+    bomViews.setUp(r.cell, r, by.kind === "agent" ? by.model : by.id);
+    openTab({ tab: "table", table: "bom", ...(here ? {} : { cell: r.cell }) });
+  }), [src.client]);
   // Browser-kept settings an agent changed (set_preference theme / keyStrip → view.setLocal, batch 29 f3, D0498): applied
   // as if picked on the Settings page, with a toast saying who changed it.
   const setThemeChoice = useRef(z.setThemeChoice);
@@ -1615,7 +1635,7 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
             defaultTabComponent={WindowTab}
             singleTabMode="fullwidth"
             rightHeaderActionsComponent={GroupActions}
-            popoutUrl="/popout.html"
+            popoutUrl={kbAddress("/popout.html")}
             onReady={(e) => {
               api.current = e.api;
               setDockReady(true);
@@ -1740,6 +1760,7 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
       {dragging && <div className="drop-hint" aria-hidden>Drop to import: KiCad, Altium, or a netlist from OrCAD, PADS, Virtuoso…</div>}
       {z.interop === "export" && <ExportWizard />}
       {z.has("layout") && layoutSettingsAsked && <Suspense fallback={null}><LayoutSettingsHost first={layoutSettingsAsked} /></Suspense>}
+      <AgentMade />
       {message && (
         <div className="toast reading-surface" role="status" onClick={() => setMessage(undefined)}>
           {typeof message === "string" ? message : (

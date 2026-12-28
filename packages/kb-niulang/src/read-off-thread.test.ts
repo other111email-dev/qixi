@@ -165,7 +165,7 @@ console.log(JSON.stringify(urls));`;
     expect(r.status, r.stderr).toBe(0);
     const urls = JSON.parse(r.stdout.trim().split("\n").pop()!) as string[];
     expect(urls.filter((u) => /packages\/server\/src\/index\.ts$|@anthropic-ai\/sdk|packages\/agent\/src\/|packages\/server\/src\/session\.ts$/.test(u))).toEqual([]);
-    // A bound with room (639 measured, 2026-12-21): a new heavy import shows here before it shows as a slow first open.
+    // A bound with room (639 measured, 2026-12-21; 778 on 2026-12-27, after 800): a new heavy import shows here before it shows as a slow first open.
     expect(new Set(urls).size).toBeLessThan(800);
   }, 120_000);
 });

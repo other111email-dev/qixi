@@ -15,6 +15,7 @@
  * The list is portalled to the field's own document body (a pop-out has its own), placed under the field like the
  * design dropdown (`placePop`), so a scrolling bar or a narrow window never clips it.
  */
+import { useKbHere } from "../kbs/kbs.ts";
 import { type KeyboardEvent, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { capGroups, emptyGroups, searchCells, type SearchItem } from "./cell-search.ts";
@@ -101,6 +102,7 @@ export function CellFinder(p: CellFinderProps) {
     return () => ts.forEach(clearTimeout);
   }, [p.autoFocus]);
 
+  const kb = useKbHere();
   const close = (how: "escape" | "pick" | "blur") => {
     setQ("");
     p.onClose?.(how);
@@ -149,7 +151,7 @@ export function CellFinder(p: CellFinderProps) {
           setFocused(false);
           if (p.onClose) close("blur");
         }, 150)}
-        placeholder={p.placeholder ?? "Find a cell…"}
+        placeholder={p.placeholder ?? (kb ? `Find a cell in ${kb.name}…` : "Find a cell…")}
         aria-label={p.label}
         aria-expanded={open}
         aria-autocomplete="list"

@@ -107,6 +107,8 @@ export interface HostAddon {
   /** Its simulations' results as sources for sensors; undefined while the part of it that makes them is off (Q0071). */
   resultAt?: () => ResultAt | undefined;
   resultPlaces?: () => ResultPlaces | undefined;
+  /** It calculates something in the background that would be lost if the server stopped now (Q0112). */
+  working?: () => boolean;
   /** A connection closed: forget what it showed (D0290). */
   closed?: (connection: string) => void;
   /** The session closed: stop what the add-on started (its worker threads, Qixi Q0054). */

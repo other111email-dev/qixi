@@ -3,7 +3,7 @@
  * `parasitics.*` methods a net's card calls (D0004). Registered in tools.ts under the "parasitics" add-on.
  */
 import { z } from "zod";
-import { engineering, ERROR_UNKNOWN, PLATING_NM } from "@zhinu/board";
+import { engineering, ERROR_UNKNOWN, PLATING_NM } from "@zhinu/board/parasitics";
 import type { Methods } from "@zhinu/core";
 import type { ToolContext, ToolDef } from "./tools.ts";
 

@@ -5,7 +5,8 @@
 #   sudo qixi-server update --from <folder> [--engine <file>] [--ngspice <file>] [--no-arduino]     build another version, back up, switch to it; goes back by itself when it doesn't answer
 #   sudo qixi-server back [--with-data]         the version before; --with-data: also the data as it was before the update
 #   sudo qixi-server backup                     a backup now (nightly by itself)
-#   sudo qixi-server restore <backup file>      put a backup's data back; the present data is moved aside, never deleted
+#   sudo qixi-server restore <backup file> [--only <id>]     put a backup's data back; the present data is moved aside, never deleted; --only: one knowledge base
+#   sudo qixi-server kbs [on | delete <id> --forever]     several knowledge bases: which there are, by their address; turn that on; remove a deleted one from the disk
 #   sudo qixi-server invite <name> [--as owner|editor|viewer]     a one-time sign-in link (default: editor)
 #   sudo qixi-server people …                   list, remove, cancel, set, remove-person, take-over, sign-in-with, asking, let-in, refuse, let-anyone-in, unlink (as `zhinu people`)
 #   sudo qixi-server status                     what is there, what is missing, and the line that adds it
@@ -26,8 +27,9 @@
 # What it makes:
 #   /opt/qixi/releases/<id>/   the versions, root's, which Qixi can read and not change; /opt/qixi/current and previous point at two
 #   /etc/qixi/server.env       the settings (no secrets); install writes it once and never over it
-#   /var/lib/qixi/kb           the one knowledge base; /var/lib/qixi/config: people, devices, settings, keys
-#   /var/backups/qixi/         backups, root's alone
+#   /var/lib/qixi/kb           the shared knowledge base; /var/lib/qixi/config: people, devices, settings, keys
+#   /var/lib/qixi/kbs          the others, once `kbs on` was run (Q0119)
+#   /var/backups/qixi/         backups, which Qixi may read; /var/backups/qixi/others: the other knowledge bases', root's alone
 #   users qixi (runs it) and qixi-build (builds it, reaches neither the data nor the running program)
 #   units qixi.service, qixi-backup.service, qixi-backup.timer; the command /usr/local/sbin/qixi-server
 # It opens no port to the network (Qixi listens on 127.0.0.1), and installs no proxy and no package.
@@ -59,7 +61,7 @@ ENV_FILE=$ETC/server.env
 # How many nightly backups stay: a choice, a week and a day.
 KEEP=8
 
-usage() { sed -n '4,12s/^# \{0,1\}//p' "$0"; }
+usage() { sed -n '4,13s/^# \{0,1\}//p' "$0"; }
 # Changes the system: only told in a rehearsal.
 sys() { if [ -n "$R" ]; then echo "$*" >>"$R/commands.log"; else "$@"; fi; }
 # as <user> <command…>: with nothing of root's environment, and in a session of its own: a program on root's terminal
@@ -292,7 +294,7 @@ arduino_tools() {
     free=$(df -Pk "$f" | awk 'NR==2 {print $4}')
     need=2500000 data=0
     # What the next backup needs stays free.
-    if [ "$(stat -c %d "$f")" = "$(stat -c %d "$BACKUPS" 2>/dev/null || stat -c %d "${BACKUPS%/*}" 2>/dev/null)" ]; then data=$(du -sk "$VAR/kb" "$VAR/config" 2>/dev/null | awk '{s+=$1} END {print s+0}'); fi
+    if [ "$(stat -c %d "$f")" = "$(stat -c %d "$BACKUPS" 2>/dev/null || stat -c %d "${BACKUPS%/*}" 2>/dev/null)" ]; then data=$(du -sk "$VAR/kb" "$VAR/config" "$VAR/kbs" 2>/dev/null | awk '{s+=$1} END {print s+0}'); fi
     if [ "${free:-0}" -lt $((need + ${data:-0})) ]; then say "note: the Arduino tools need 2.5 GB free for a moment, beside $((${data:-0} / 1024)) MB for the next backup; $f has $((${free:-0} / 1024)) MB. Going on without new ones. $again"; return 1; fi
   done
   say "fetching the Arduino tools for$want from downloads.arduino.cc (about 200 MB for both, some minutes)…"
@@ -708,13 +710,14 @@ stop() { trap 'drop_unfinished; start' EXIT; sys systemctl stop qixi.service; }
 # version too. A start that fails isn't the end of the script: `answers` decides.
 start() {
   trap drop_unfinished EXIT
+  rm -f -- "$VAR/config/started.json" # what the front of the start before said
   sys systemctl reset-failed qixi.service || true
   sys systemctl start qixi.service || true
 }
 # Qixi answers: the public name gets the sign-in refusal, another name none of it.
 answers() {
   if [ -n "$R" ]; then # what the test says of this version
-    [ "$(cat "$R/broken" 2>/dev/null)" != "$(at current)" ]
+    [ "$(cat "$R/broken" 2>/dev/null)" != "$(at current)" ] && { ! several || shared_opens || [ $? = 2 ]; }
     return
   fi
   local port host i
@@ -722,17 +725,60 @@ answers() {
   code() { curl -s --noproxy '*' -o /dev/null -m 5 -w '%{http_code}' -H "Host: $1" "http://127.0.0.1:$port/api/whoami" || true; }
   # Up to three minutes: the first start of a version may bring the knowledge base to its format.
   for i in $(seq 1 90); do
-    [ "$(code "$host")" = 403 ] && [ "$(code "not-$host")" = 421 ] && return 0
+    if [ "$(code "$host")" = 403 ] && [ "$(code "not-$host")" = 421 ]; then
+      several || return 0
+      # With several, that was the front alone: a version has to open a knowledge base too.
+      if shared_opens; then return 0; elif [ $? = 1 ]; then return 1; fi
+    fi
     systemctl is-failed --quiet qixi.service && return 1
     sleep 2
   done
   return 1
 }
 
+# ---- several knowledge bases (Q0112, Q0119) ----
+
+# As Qixi reads it (packages/server/src/several.ts).
+several() { case "$(setting QIXI_SEVERAL_KBS)" in ""|0) return 1 ;; esac; }
+# This script looks after /var/lib/qixi/kbs. Elsewhere the service may not write, and a backup would leave out what is there without a word.
+kbs_elsewhere() {
+  local dir; dir=$(setting QIXI_KBS_DIR)
+  case "${dir%/}" in ""|/var/lib/qixi/kbs) return 1 ;; esac
+  echo "QIXI_KBS_DIR in /etc/qixi/server.env is $dir, and this script looks after knowledge bases in /var/lib/qixi/kbs only: move the folder there and take the line out" >&2
+}
+# There are others than the shared one on the disk, or were.
+others() { [ -f "$VAR/config/knowledge-bases.json" ]; }
+has_id() { [[ $1 =~ ^[a-z0-9]{10}$ ]]; }
+# What the front wrote when it had opened the shared one after its start: 0 it opens, 1 it doesn't, 2 not known yet.
+shared_opens() {
+  local said; said=$(as qixi timeout 10 head -c 2000 "$VAR/config/started.json" 2>/dev/null) || return 2
+  grep -qF "\"release\":\"$(at current)\"" <<<"$said" || return 2
+  grep -qF '"shared":true' <<<"$said"
+}
+# others_formats [<folder>]: a line for each: its address and the format of its data; one nobody has opened has none.
+others_formats() {
+  local d id
+  for d in "${1:-$VAR}"/kbs/*/; do
+    id=$(basename "$d"); has_id "$id" || continue
+    echo "$id $(as qixi timeout 10 head -c 1000000 "$d/_kb/kb.json" 2>/dev/null | number kbSchemaVersion || true)"
+  done
+}
+# others_fit <release> [<folder>]: that version can read all of them, and the list of who is in which.
+others_fit() {
+  local src=$OPT/releases/$1 in=${2:-$VAR} knows most
+  [ -f "$src/packages/server/src/several.ts" ] || return 1
+  knows=$(sed -n 's/^export const KB_SCHEMA_VERSION = \([0-9]*\);.*/\1/p' "$src/packages/kb/src/types.ts" 2>/dev/null) || true
+  most=$(others_formats "$in" | awk '$2 > m {m = $2} END {print m + 0}')
+  [ -z "$knows" ] || [ "$most" -le "$knows" ] || return 1
+  knows=$(sed -n 's/^export const KBS_SCHEMA_VERSION = \([0-9]*\);.*/\1/p' "$src/apps/qixi/src/front/kbs.ts" 2>/dev/null) || true
+  most=$(as qixi timeout 10 head -c 10000000 "$in/config/knowledge-bases.json" 2>/dev/null | number schemaVersion) || true
+  [ -z "$knows" ] || [ "${most:-0}" -le "$knows" ]
+}
+
 # ---- data ----
 
 # This run's own copy, when it ends before the copy is a backup: it holds every key.
-drop_unfinished() { if [ -n "$PACKED" ]; then rm -f -- "$PACKED.part" "$PACKED.sha256.part"; fi; }
+drop_unfinished() { local f; for f in "$PACKED" "$OTHERS"; do if [ -n "$f" ]; then rm -f -- "$f.part" "$f.sha256.part"; fi; done; }
 number() { sed -n "s/.*\"$1\": *\([0-9]*\).*/\1/p" | head -1; }
 # The formats of the data on disk: a version may not read what a newer one wrote. Read as Qixi's user, who can put
 # anything there, a link or a pipe that never ends too.
@@ -745,24 +791,39 @@ formats_in() { # the same of a backup
   echo "kb $(tar -xzOf "$1" kb/_kb/kb.json 2>/dev/null | number kbSchemaVersion) people $(tar -xzOf "$1" config/access.json 2>/dev/null | number schemaVersion)"
 }
 # pack <name>: the data into $PACKED.part; Qixi is stopped by the caller, so every file is whole. `seal` makes it a backup.
-PACKED=""
+# The other knowledge bases go into a file of their own, in a folder that is root's alone: an owner downloads backups in
+# Settings, and nobody is told there what others have, how much it is, or that it is there.
+PACKED="" OTHERS=""
 pack() {
   share_backups; drop_parts; PACK_WHY="writing it failed"
-  local need free
-  need=$(du -sk "$VAR/kb" "$VAR/config" | awk '{s+=$1} END {print s}')
+  if kbs_elsewhere; then PACK_WHY="the other knowledge bases are in a folder that this script doesn't look after"; return 1; fi
+  local need free d
+  need=$(for d in kb config kbs; do [ ! -d "$VAR/$d" ] || du -sk "$VAR/$d"; done | awk '{s+=$1} END {print s}')
   free=$(df -Pk "$BACKUPS" | awk 'NR==2 {print $4}')
   [ "$free" -gt "$need" ] || { PACK_WHY="there was no room on the disk"; echo "qixi-server: no room for a backup: the data is $((need / 1024)) MB, $((free / 1024)) MB is free" >&2; return 1; }
   PACKED=$BACKUPS/$1.tar.gz
   # server.json is the running server's own token: a new one at each start. Only that one (--anchored), not a project's
   # own config/server.json.
-  if ! (umask 077; tar -C "$VAR" --anchored --exclude=config/server.json -czf "$PACKED.part" kb config) || ! as_written "$PACKED.part"; then
+  if ! (umask 077; tar -C "$VAR" --anchored --exclude=config/server.json --exclude=config/started.json --exclude=config/kbs --exclude=config/knowledge-bases.json --exclude=config/carrying -czf "$PACKED.part" kb config) || ! as_written "$PACKED.part"; then
+    drop_unfinished
+    return 1
+  fi
+  OTHERS=""
+  others || return 0
+  OTHERS=$BACKUPS/others/$1.tar.gz
+  local what=(config/knowledge-bases.json)
+  for d in kbs config/kbs; do [ ! -d "$VAR/$d" ] || what+=("$d"); done
+  # What can be calculated again, and the copies from before a format changed, stay out.
+  if ! (umask 077; tar -C "$VAR" --anchored --no-wildcards-match-slash --exclude='config/kbs/*/cache' --exclude='config/kbs/*/server.json' --exclude='config/kbs/*/before-format-*' -czf "$OTHERS.part" "${what[@]}") || ! as_written "$OTHERS.part"; then
     drop_unfinished
     return 1
   fi
 }
-# unpack <file>: a backup's data in the place of the present, which is moved aside.
+# unpack <file> [<the others' file>]: a backup's data in the place of the present, which is moved aside. Without the second,
+# the other knowledge bases and who is in them stay as they are.
 unpack() {
-  local aside next=$VAR/.restoring; aside=$VAR/replaced-$(date -u +%Y%m%d-%H%M%S)
+  if kbs_elsewhere; then return 1; fi
+  local d aside next=$VAR/.restoring; aside=$VAR/replaced-$(date -u +%Y%m%d-%H%M%S)
   rm -rf -- "${VAR:?}/.restoring"
   mkdir -m 700 "$next"; own qixi:qixi "$next"
   # As Qixi's user: what is in a backup was written by it. The two folders and nothing else, and neither of them a link
@@ -772,16 +833,34 @@ unpack() {
     echo "qixi-server: $1 isn't a whole backup of Qixi" >&2
     return 1
   fi
+  if [ -n "${2:-}" ]; then
+    if [ "$(folders "$next")" != "dconfig dkb " ] || ! as qixi tar -C "$next" -xzf - <"$2" || ! others_fit "$(at current)" "$next"; then
+      rm -rf -- "${VAR:?}/.restoring"
+      echo "qixi-server: $2 can't be read by this Qixi: it isn't whole, or a newer one made it" >&2
+      return 1
+    fi
+  fi
   # What was unpacked, not what the archive showed on the way: it can hold a file twice.
   if ! fits "$1" "$(formats "$next")" || ! own root:root "$next" || ! right_folders "$next"; then rm -rf -- "${VAR:?}/.restoring"; return 1; fi
   DESIGNS=0
   if [ "$(folders "$next")" = "dkb " ]; then DESIGNS=1; cp -a -- "$VAR/config" "$next/config" || return 1; say "this backup holds designs only: people, sign-in data and keys stay as they are on this server. Designs can hold programs that run in simulations: put back only a file that nobody else could change"; fi
   # As at install, whatever the archive says.
   chmod 700 "$next/kb" "$next/config"
+  [ ! -d "$next/kbs" ] || chmod 700 "$next/kbs"
   while [ -e "$aside" ]; do aside=$aside-again; done # two in one second
   mkdir -m 700 "$aside" || return 1
   trap - EXIT # half changed over, Qixi stays stopped: it would start with an empty knowledge base
-  mv -- "$VAR/kb" "$VAR/config" "$aside/" && mv -- "$next/kb" "$next/config" "$VAR/" && rmdir "$next" ||
+  move_over() {
+    if [ -n "$1" ] && [ -d "$VAR/kbs" ]; then mv -- "$VAR/kbs" "$aside/" || return 1; fi
+    mv -- "$VAR/kb" "$VAR/config" "$aside/" && mv -- "$next/kb" "$next/config" "$VAR/" || return 1
+    if [ -d "$next/kbs" ]; then mv -- "$next/kbs" "$VAR/" || return 1; fi
+    if [ -z "$1" ] && [ $DESIGNS = 0 ]; then
+      # Who is in the others and their settings: not in this backup, so they go on.
+      for d in knowledge-bases.json kbs; do [ ! -e "$aside/config/$d" ] || mv -- "$aside/config/$d" "$VAR/config/" || return 1; done
+    fi
+    rmdir "$next"
+  }
+  move_over "${2:-}" ||
     die "couldn't change the data over: what was here is in $aside, the backup's data in $next. Qixi is stopped"
   trap 'drop_unfinished; start' EXIT
   say "the data that was here is in $aside (delete it when you no longer need it)"
@@ -798,8 +877,9 @@ PACK_WHY=""
 DESIGNS=0
 # Root's, and Qixi's user may look at them and change none: it has the same data already, and nobody else is in its group.
 share_backups() {
-  mkdir -p "$BACKUPS"
+  mkdir -p "$BACKUPS" "$BACKUPS/others"
   own root:qixi "$BACKUPS"; chmod 750 "$BACKUPS"
+  own root:root "$BACKUPS/others"; chmod 700 "$BACKUPS/others"
   local f
   for f in "$BACKUPS"/*.tar.gz "$BACKUPS"/*.tar.gz.sha256 "$BACKUPS"/*.tar.gz.damaged "$BACKUPS/last.json"; do
     if [ -f "$f" ] && [ ! -L "$f" ]; then own root:qixi "$f"; chmod 640 "$f"; fi
@@ -812,16 +892,17 @@ as_written() {
 }
 # seal: the copy in $PACKED.part becomes the backup $PACKED. It reads back the same from the disk, not from memory; its
 # checksum is on the disk; only then does it get its name, so nobody fetches one that wasn't checked.
-seal() {
+seal() { if [ -n "$OTHERS" ]; then seal_one "$OTHERS" || return 1; fi; seal_one "$PACKED"; }
+seal_one() {
   local sum
   PACK_WHY="it didn't read back from the disk as it was written"
-  sum=$(sha256sum <"$PACKED.part") || return 1
-  sync -- "$PACKED.part" && dd if="$PACKED.part" iflag=nocache count=0 status=none || true
-  [ "$(sha256sum <"$PACKED.part")" = "$sum" ] || return 1
+  sum=$(sha256sum <"$1.part") || return 1
+  sync -- "$1.part" && dd if="$1.part" iflag=nocache count=0 status=none || true
+  [ "$(sha256sum <"$1.part")" = "$sum" ] || return 1
   PACK_WHY="its checksum couldn't be written: is the disk full?"
-  write_sum "$PACKED" "$sum" || return 1
+  write_sum "$1" "$sum" || return 1
   PACK_WHY="it couldn't be given its name"
-  mv -- "$PACKED.part" "$PACKED"
+  mv -- "$1.part" "$1"
 }
 write_sum() { # write_sum <backup> <what sha256sum said>: whole or not at all, also when the power goes
   rm -f -- "$1.sha256.part"
@@ -833,7 +914,7 @@ write_sum() { # write_sum <backup> <what sha256sum said>: whole or not at all, a
 has_sum() { [ -f "$1.sha256" ] && [ "$(wc -l <"$1.sha256")" = 1 ] && grep -qxE '[0-9a-f]{64}  [^/]+' "$1.sha256"; }
 sum_fits() { (cd "$(dirname "$1")" && [ "$(sha256sum <"$(basename "$1")")" = "$(cut -c1-64 "$(basename "$1").sha256")  -" ]); }
 # Copies that never became backups, left when the power went: they hold every key, and nobody misses them.
-unfinished() { find "$BACKUPS" -maxdepth 1 -type f \( -name '*.tar.gz.part' -o -name '*.sha256.part' \) "$@" 2>/dev/null || true; }
+unfinished() { find "$BACKUPS" "$BACKUPS/others" -maxdepth 1 -type f \( -name '*.tar.gz.part' -o -name '*.sha256.part' \) "$@" 2>/dev/null || true; }
 drop_parts() { unfinished -delete; }
 damaged() { # damaged <file>: it doesn't count as a backup any more
   mv -f -- "$1" "$1.damaged"; rm -f -- "${1:?}.sha256"
@@ -843,7 +924,7 @@ damaged() { # damaged <file>: it doesn't count as a backup any more
 # read to its end (gzip has a checksum of its own).
 look_again() {
   local f b
-  for f in "$BACKUPS"/*.tar.gz.sha256; do
+  for f in "$BACKUPS"/*.tar.gz.sha256 "$BACKUPS"/others/*.tar.gz.sha256; do
     b=${f%.sha256}
     [ -f "$f" ] && [ -f "$b" ] || continue
     if has_sum "$b"; then sum_fits "$b" || damaged "$b"
@@ -854,7 +935,7 @@ look_again() {
 # ended <nightly|asked|qixi|before> <why it failed, or nothing>: how the last try went, for the page and for status.
 ended() {
   local f
-  for f in "$BACKUPS"/*.sha256; do [ ! -f "$f" ] || [ -f "${f%.sha256}" ] || rm -f -- "${f:?}"; done
+  for f in "$BACKUPS"/*.sha256 "$BACKUPS"/others/*.sha256; do [ ! -f "$f" ] || [ -f "${f%.sha256}" ] || rm -f -- "${f:?}"; done
   drop_backups '*.damaged' 2
   printf '{"schemaVersion": 1, "at": "%s", "kind": "%s", "ok": %s, "why": "%s"}\n' "$(date -u +%FT%TZ)" "$1" "$([ -n "$2" ] && echo false || echo true)" "$2" >"$BACKUPS/last.json.new"
   mv -f -- "$BACKUPS/last.json.new" "$BACKUPS/last.json"
@@ -925,7 +1006,14 @@ END
 # It must not stop the backup or the update it is part of.
 ask_units() { write_ask_units || say "\"Make one now\" in Settings can't be set up on this machine (the next backup tries again); backups are made all the same" >&2; }
 # The two folders of a whole backup and nothing else, or the one of a "designs only" download; none of them a link.
-right_folders() { case "$(folders "$1")" in "dconfig dkb "|"dkb ") ;; *) return 1 ;; esac; }
+# With the other knowledge bases, theirs too.
+right_folders() {
+  case "$(folders "$1")" in
+    "dkb ") ;;
+    "dconfig dkb "|"dconfig dkb dkbs ") [ ! -L "$1/config/kbs" ] && [ ! -L "$1/config/knowledge-bases.json" ] ;;
+    *) return 1 ;;
+  esac
+}
 folders() { find "$1" -mindepth 1 -maxdepth 1 -printf '%y%f\0' | tr '\n\0' '?\n' | sort | tr '\n' ' '; }
 # fits <a backup's name> <its formats, as `formats` says them>: this version can read its data. A newer one's designs
 # would open wrongly or not at all, and with a newer list of people nobody could sign in.
@@ -950,6 +1038,7 @@ backups_status() {
     say "last good backup: ${good#* }, $(date -d "@$at" '+%F %H:%M')"
     [ $(($(date +%s) - at)) -le $((OLD * 86400)) ] || say "THE LAST GOOD BACKUP IS MORE THAN $OLD DAYS OLD: sudo journalctl -u qixi-backup -n 50"
   fi
+  if others && [ -n "$good" ] && ! has_sum "$BACKUPS/others/${good#* }"; then say "THAT BACKUP HAS NO GOOD COPY OF THE OTHER KNOWLEDGE BASES (more than the shared one): make one: sudo qixi-server backup"; fi
   unfinished -printf '%f, %k KB\n' | while read -r f; do say "UNFINISHED: $f, with every key in it. A backup is being made now, or one was interrupted: the next one removes it"; done
   if grep -q '"ok": false' "$BACKUPS/last.json" 2>/dev/null; then say "THE LAST TRY FAILED: $(sed -n 's/.*"at": "\([^"]*\)".*"why": "\([^"]*\)".*/\1, \2/p' "$BACKUPS/last.json")"; fi
 }
@@ -960,6 +1049,12 @@ newest() { # newest <pattern> [skip]: backups of that name, newest first, withou
 drop_backups() { # drop_backups <pattern> <keep>: all but the newest <keep> of that name
   local f
   for f in $(newest "$1" "$2"); do rm -f -- "${BACKUPS:?}/${f:?}"; done
+  # The others' part goes with its backup.
+  for f in "$BACKUPS"/others/*.tar.gz*; do
+    [ -f "$f" ] || continue
+    local b; b=$(basename "${f%%.tar.gz*}").tar.gz
+    [ -f "$BACKUPS/$b" ] || [ -f "$BACKUPS/$b.damaged" ] || rm -f -- "${f:?}"
+  done
 }
 
 # ---- what install writes ----
@@ -993,6 +1088,10 @@ HOME=/var/lib/qixi/home
 #QIXI_LIMIT_DAY_MB=
 # MB of the disk that stay free. Not set: the size of the knowledge base (room for its next backup) and one upload.
 #QIXI_LIMIT_FREE_MB=
+
+# Several knowledge bases: sudo qixi-server kbs on (docs/server.md).
+# MB one of them may take on the disk, the shared one aside. Not set: no limit. Owners of this server aren't held to it.
+#QIXI_LIMIT_KB_MB=
 END
   chmod 644 "$ENV_FILE"
 }
@@ -1162,6 +1261,7 @@ cmd_update() {
   old=$(at current)
   stop
   before=$(formats)
+  local theirs; theirs=$(others_formats)
   # Checked while Qixi is stopped: going back may need it a minute from now.
   if ! pack "before-$new" || ! seal; then
     drop_unfinished; ended before "$PACK_WHY" || true
@@ -1189,8 +1289,11 @@ cmd_update() {
   stop
   point current "$old"
   if [ -n "$was" ]; then point previous "$was"; else rm -f -- "${OPT:?}/previous"; fi
-  if [ "$(formats)" != "$before" ]; then
-    unpack "$PACKED" || { trap - EXIT; die "the data from before the update couldn't be put back, so Qixi is stopped. It is in $PACKED: sudo qixi-server restore $PACKED"; }
+  # The others only when the new version changed the format of one: else they go on with what was done meanwhile.
+  local put=""
+  if [ -n "$OTHERS" ] && [ -n "$(comm -23 <(printf '%s\n' "$theirs") <(others_formats))" ]; then put=$OTHERS; fi
+  if [ "$(formats)" != "$before" ] || [ -n "$put" ]; then
+    unpack "$PACKED" "$put" || { trap - EXIT; die "the data from before the update couldn't be put back, so Qixi is stopped. It is in $PACKED: sudo qixi-server restore $PACKED"; }
   fi
   start
   answers || die "and $old doesn't answer either. Its log: sudo journalctl -u qixi -n 50"
@@ -1227,12 +1330,21 @@ cmd_back() {
   now=$(at current); to=$(at previous)
   [ -n "$to" ] && [ -d "$OPT/releases/$to" ] || die "there is no version before this one"
   file=$BACKUPS/before-$now.tar.gz
+  local put=""
+  if several && [ ! -f "$OPT/releases/$to/packages/server/src/several.ts" ]; then
+    die "version $to knows one knowledge base only: nobody would reach the others with it, and it would let everybody who is here into the shared one. So this server doesn't go back to it"
+  fi
+  if others && ! others_fit "$to"; then
+    if [ $data = 0 ]; then die "version $now changed the format of a knowledge base, which $to can't read. Going back needs the data from before the update too, without what was done since: sudo qixi-server back --with-data (the present data is kept aside)"; fi
+    put=$BACKUPS/others/before-$now.tar.gz
+    [ -f "$put" ] || die "the other knowledge bases' data from before this version isn't there ($put)"
+  fi
   if [ $data = 1 ] && [ ! -f "$file" ]; then die "the data from before this version isn't there ($file)"; fi
   if [ $data = 0 ] && [ -f "$file" ] && [ "$(formats)" != "$(formats_in "$file")" ]; then
     die "version $now changed the format of the data, which $to may not read. Going back needs the data from before the update too, without what was done since: sudo qixi-server back --with-data (the present data is kept aside)"
   fi
   stop
-  if [ $data = 1 ] && ! unpack "$file"; then start; die "nothing has changed"; fi
+  if [ $data = 1 ] && ! unpack "$file" "$put"; then start; die "nothing has changed"; fi
   point current "$to"
   point previous "$now"
   start
@@ -1259,24 +1371,124 @@ cmd_backup() {
 }
 
 cmd_restore() {
-  [ -f "${1:-}" ] || die "restore <backup file>; they are in $BACKUPS"
-  local file; file=$(readlink -f "$1")
+  [ -f "${1:-}" ] || die "restore <backup file> [--only <id>]; they are in $BACKUPS"
+  local file put=""; file=$(readlink -f "$1")
   need_root; installed; lock
+  case "${2:-}" in
+    "") ;;
+    --only) restore_one "$file" "${3:-}"; return ;;
+    *) die "restore <backup file> [--only <id>]" ;;
+  esac
   gzip -t "$file" || die "$file is damaged"
   if has_sum "$file"; then sum_fits "$file" || die "$file is damaged: it isn't what was written"; fi
   fits "$file" "$(formats_in "$file")" || die "nothing has changed"
+  # The two parts of one backup are beside each other. A copy from elsewhere has only the shared one.
+  if [ "$file" = "$(readlink -f "$BACKUPS")/$(basename "$file")" ] && [ -f "$BACKUPS/others/$(basename "$file")" ]; then
+    put=$BACKUPS/others/$(basename "$file")
+    has_sum "$put" && sum_fits "$put" || die "the other knowledge bases' part of it is damaged ($put). The shared one alone: sudo qixi-server restore $file --only shared"
+    say "this puts back every knowledge base of that time, people's own ones too. One alone: --only <id>, from its address (…/k/<id>/)"
+  elif others; then say "this backup holds the shared knowledge base, people and settings: the other knowledge bases stay as they are"; fi
   stop
-  if ! unpack "$file"; then start; die "nothing has changed"; fi
+  if ! unpack "$file" "$put"; then start; die "nothing has changed"; fi
   start
   answers || die "Qixi doesn't answer with that data. Its log: sudo journalctl -u qixi -n 50"
   say "the data of $(basename "$file") is back"
   if [ $DESIGNS = 0 ]; then people_again; fi
 }
 
+# restore_one <file> <id>: that knowledge base alone; everybody else's, people and sign-in data stay.
+restore_one() {
+  local file=$1 id=$2 aside next=$VAR/.restoring what d
+  if kbs_elsewhere; then die "nothing has changed"; fi
+  aside=$VAR/replaced-$(date -u +%Y%m%d-%H%M%S)
+  if [ "$id" = shared ]; then what=(kb)
+  else
+    has_id "$id" || die "--only takes shared, or the ten letters and digits of the address: …/k/<id>/"
+    [ -d "$VAR/kbs/$id" ] || die "there is no knowledge base $id here: sudo qixi-server kbs"
+    # A server's backup has the others in a file of its own beside it.
+    if [ "$file" = "$(readlink -f "$BACKUPS")/$(basename "$file")" ]; then file=$BACKUPS/others/$(basename "$file"); fi
+    [ -f "$file" ] || die "that backup has only the shared knowledge base"
+    [ ! -L "$VAR/config/kbs" ] || die "$VAR/config/kbs is a link: it has to be a folder"
+    what=("kbs/$id")
+    # A copy from before a format changed has no settings with it, and one that nobody had opened has none.
+    if [ -n "$(tar -tzf "$file" 2>/dev/null | grep -xF "config/kbs/$id/")" ]; then what+=("config/kbs/$id"); fi
+  fi
+  gzip -t "$file" || die "$file is damaged"
+  if has_sum "$file"; then sum_fits "$file" || die "$file is damaged: it isn't what was written"; fi
+  stop
+  rm -rf -- "${VAR:?}/.restoring"; mkdir -m 700 "$next"; own qixi:qixi "$next"
+  if ! as qixi tar -C "$next" -xzf - "${what[@]}" <"$file"; then rm -rf -- "${VAR:?}/.restoring"; start; die "$file doesn't have it, or there is no room for it: nothing has changed"; fi
+  for d in kb kbs "kbs/$id" config config/kbs "config/kbs/$id"; do
+    if [ -L "$next/$d" ]; then rm -rf -- "${VAR:?}/.restoring"; start; die "$file isn't a whole backup of Qixi: nothing has changed"; fi
+  done
+  for d in "${what[@]}"; do
+    if [ ! -d "$next/$d" ]; then rm -rf -- "${VAR:?}/.restoring"; start; die "$file isn't a whole backup of Qixi: nothing has changed"; fi
+  done
+  if [ "$id" = shared ]; then
+    fits "$file" "$(formats "$next")" || { rm -rf -- "${VAR:?}/.restoring"; start; die "nothing has changed"; }
+  elif ! others_fit "$(at current)" "$next"; then rm -rf -- "${VAR:?}/.restoring"; start; die "a newer Qixi made it: update this one first. Nothing has changed"; fi
+  while [ -e "$aside" ]; do aside=$aside-again; done
+  mkdir -m 700 "$aside"
+  trap - EXIT # half changed over, Qixi stays stopped
+  for d in "${what[@]}"; do
+    [ -d "$next/$d" ] || die "$next/$d isn't there. What was here is in $aside. Qixi is stopped"
+    chmod 700 "$next/$d"
+    mkdir -p "$(dirname "$aside/$d")"
+    { [ ! -e "$VAR/$d" ] || mv -- "$VAR/$d" "$aside/$d"; } && mv -- "$next/$d" "$VAR/$d" || die "couldn't change the data over: what was here is in $aside, the backup's data in $next. Qixi is stopped"
+  done
+  rm -rf -- "${VAR:?}/.restoring"
+  start
+  answers || die "Qixi doesn't answer with that data. Its log: sudo journalctl -u qixi -n 50"
+  say "$id is as it was in $(basename "$file"); who is in it hasn't changed. What was there is in $aside (delete it when you no longer need it)"
+}
+
+# kbs: several knowledge bases on this server (Q0119).
+cmd_kbs() {
+  if [ -f "$ENV_FILE" ] && [ -r "$ENV_FILE" ] && kbs_elsewhere; then die "nothing has changed"; fi
+  case "${1:-}" in
+    "") need_root; installed; find_node installed; front_says list ;;
+    on) kbs_on ;;
+    delete)
+      has_id "${2:-}" && [ "${3:-}" = --forever ] || die "kbs delete <id> --forever: its folder is removed from the disk (backups have it as long as they are kept). Only one that its people deleted, or that has nobody left"
+      need_root; installed; find_node installed; lock
+      others || die "there is only the shared knowledge base here"
+      front_says check "$2" || die "nothing has changed"
+      stop
+      front_says delete "$2" || { start; die "it wasn't removed"; }
+      start
+      answers || die "Qixi doesn't answer. Its log: sudo journalctl -u qixi -n 50"
+      ;;
+    *) die "kbs [on | delete <id> --forever]" ;;
+  esac
+}
+front_says() { (cd "$OPT/current" && as qixi HOME="$VAR/home" ZHINU_KB="$VAR/kb" ZHINU_CONFIG_DIR="$VAR/config" QIXI_SEVERAL_KBS="$(setting QIXI_SEVERAL_KBS)" "$NODE" apps/qixi/src/front/terminal.ts "$@"); }
+kbs_on() {
+  need_root; installed; lock
+  if several; then say "several knowledge bases are on already"; return; fi
+  [ -f "$OPT/current/apps/qixi/src/front/terminal.ts" ] || die "this version of Qixi has one knowledge base only: update it first"
+  say "good to know first: this keeps people apart inside Qixi. All knowledge bases run as one user of this machine and have one web address, so it doesn't hold against somebody who finds a hole in Qixi, nor against whoever runs the machine (docs/server.md, Several knowledge bases)"
+  local drop=$UNITS/qixi.service.d
+  mkdir -p "$VAR/kbs"; chmod 700 "$VAR/kbs"; own qixi:qixi "$VAR/kbs"
+  mkdir -p "$drop"
+  printf '[Service]\n# The knowledge bases beside the shared one (Q0119).\nReadWritePaths=/var/lib/qixi/kbs\n' >"$drop/several-kbs.conf"
+  sed -i '/^QIXI_SEVERAL_KBS=/d' "$ENV_FILE"
+  printf 'QIXI_SEVERAL_KBS=1\n' >>"$ENV_FILE"
+  sys systemctl daemon-reload
+  stop; start
+  if ! answers; then
+    stop
+    # Nobody made another one yet, unless they were on before.
+    if ! others; then sed -i '/^QIXI_SEVERAL_KBS=/d' "$ENV_FILE"; fi
+    start
+    die "Qixi didn't answer with several knowledge bases$(others || echo ", so it is as it was"). The log: sudo journalctl -u qixi -n 100"
+  fi
+  say "each person can now have a knowledge base of their own and make ones with others: Settings, Your knowledge bases. What was here is \"Shared\", at the same address as before"
+}
+
 people() {
   need_root; installed; find_node installed
   cd "$OPT/current"
-  as qixi HOME="$VAR/home" ZHINU_CONFIG_DIR="$VAR/config" ZHINU_CACHE_DIR="$CACHE" QIXI_PUBLIC_URL="$(setting QIXI_PUBLIC_URL)" "$NODE" packages/cli/src/main.ts people "$@" --actor "${SUDO_USER:-root}"
+  as qixi HOME="$VAR/home" ZHINU_CONFIG_DIR="$VAR/config" ZHINU_CACHE_DIR="$CACHE" QIXI_PUBLIC_URL="$(setting QIXI_PUBLIC_URL)" QIXI_SEVERAL_KBS="$(setting QIXI_SEVERAL_KBS)" "$NODE" packages/cli/src/main.ts people "$@" --actor "${SUDO_USER:-root}"
 }
 
 cmd_invite() {
@@ -1340,6 +1552,7 @@ case "$cmd" in
   restore) cmd_restore "$@" ;;
   invite) cmd_invite "$@" ;;
   people) people "$@" ;;
+  kbs) cmd_kbs "$@" ;;
   arduino) cmd_arduino "$@" ;;
   status) cmd_status ;;
   tidy) need_root; installed; lock; drop_parts ;; # at each start of the machine (qixi-backup-tidy.service)

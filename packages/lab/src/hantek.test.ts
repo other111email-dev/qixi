@@ -57,13 +57,15 @@ describe("answers recorded from the real scope", () => {
     expect(m.frequency).toBeCloseTo(1000, 0);
     expect(m.duty).toBeCloseTo(0.5, 1);
     expect(w!.clipped).toBeUndefined();
-    expect(describeWaves([w!])).toMatch(/CH1: low 80mV, high 5V, 1kHz, high 50 % of the time\. Not checked on a real instrument: time 0/);
+    expect(describeWaves([w!])).toMatch(/CH1: low 80mV, high 5V, 1kHz, high 50 % of the time\. Time 0 is taken to be the middle of the trace; that isn't checked yet\.$/);
   });
 
   it("a trace cut off at the top says so: in the trace, the plot, the CSV and the words, and gives no height", async () => {
     const [w] = await hantekDso2000.scope!.capture(replay([recorded("ch1-clipped-5vdiv.bin")]), [1]);
     expect(w!.clipped).toEqual({ low: 0, high: 2000 });
     expect(w!.y.filter(Number.isNaN)).toHaveLength(2000);
+    expect(w!.y.every((v, i) => Number.isNaN(v) === (w!.cut!.sides[i] === 1))).toBe(true);
+    expect(w!.cut!.high).toBeGreaterThan(Math.max(...w!.y.filter(Number.isFinite)));
     expect(Math.max(...w!.y.filter(Number.isFinite))).toBeLessThan(25);
     expect(measureWave(w!)).toBeUndefined();
     expect(describeWaves([w!])).toMatch(/CH1: cut off at the top .*2000 of 4000 points.*more V\/div/);
@@ -73,6 +75,8 @@ describe("answers recorded from the real scope", () => {
     const card = InstrumentCard.parse({ id: "dso", name: "dso", kind: "scope", connection: { transport: "usbtmc" } });
     const rec = await writeCapture(root, { card, idn: parseIdn("undefined, DSO2C10, X, 2"), driver: "hantek-dso2000", waves: [w!], labels: [{ channel: 1, net: "CLK" }] }, { kind: "human", id: "Ben" });
     expect(parsePlot(readFileSync(join(root, rec.path), "utf8")).traces[0]).toMatchObject({ name: "CH1 CLK", warning: expect.stringMatching(/cut off/) as string });
+    // Opened again it is drawn as on the scope: which points were cut off, and the range's ends.
+    expect(parsePlot(readFileSync(join(root, rec.path), "utf8")).traces[0]!.cut).toEqual({ low: expect.any(Number) as number, high: Number(w!.cut!.high.toPrecision(5)), sides: Array.from(w!.cut!.sides, (v) => (v ? "^" : ".")).join("") });
     expect(readFileSync(join(root, `${rec.path}.json`), "utf8")).toContain('"clipped"');
   });
 

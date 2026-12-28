@@ -82,7 +82,8 @@ export class Gate {
   /** Answers `/mcp` for a program with a key (`@zhinu/mcp/http`, handed in through HostOptions.mcp). */
   programs: ((req: IncomingMessage, res: ServerResponse, access: Access) => void) | undefined;
   private readonly sweep: NodeJS.Timeout;
-  private readonly before = new BeforeSignIn();
+  /** By the store's clock, which a test can hold still. */
+  private readonly before = new BeforeSignIn(() => this.store.now());
   /** Google and GitHub: only a server has the one address that they send people back to. */
   private readonly with: SignInWith | undefined;
 
@@ -108,6 +109,10 @@ export class Gate {
 
   /** Where other devices open this Qixi: the server's public address, or this computer's on the Wi-Fi. */
   addresses(): string[] {
+    return this.signInAddresses();
+  }
+  /** Where a link to sign in leads. Never into the knowledge base that it was made in: a link says nothing about where who made it was (Q0117). */
+  signInAddresses(): string[] {
     return this.server ? [this.server.origin] : (this.lan?.addresses() ?? []);
   }
 
@@ -137,9 +142,9 @@ export class Gate {
   }
 
   /** The accounts people sign in with; none when their file can't be read, so the list of people opens all the same. */
-  accounts(): AccessAccount[] {
+  accounts(everybodys = false): AccessAccount[] {
     try {
-      return this.store.accounts();
+      return everybodys ? this.store.everybodysAccounts() : this.store.accounts();
     } catch (e) {
       this.warn(e);
       return [];
@@ -314,7 +319,7 @@ export class Gate {
     // Programs of people's own (Q0081): the one address they have, and nothing else with their key.
     if (path === "/mcp" && this.programs) {
       if (access?.via === "key") this.programs(req, res, access);
-      else this.text(res, 401, "Refused: this address is for a program with a key. Make one in Qixi, in the chat's AI list under Claude Code\n");
+      else this.text(res, 401, "Refused: this address is for a program with a key. Make one in Qixi, in the chat's AI list under \"My own coding agent\"\n");
       return true;
     }
     if (access?.via === "key") {

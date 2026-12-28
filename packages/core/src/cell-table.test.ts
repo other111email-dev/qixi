@@ -64,7 +64,7 @@ describe("cell table (Q0007)", () => {
     expect(t2.rows.map((r) => [r.row, r.partNumber])).toEqual([["full", "AMP-F2"], ["low-cost", "AMP-L"]]);
     expect(removeRow(t2, "full").rows.map((r) => r.row)).toEqual(["low-cost"]);
     expect(() => parseCellTable("{oops")).toThrow(/line 1/);
-    expect(() => parseCellTable(`{"schemaVersion":9}`)).toThrow(/schemaVersion 9/);
+    expect(() => parseCellTable(`{"schemaVersion":9}`)).toThrow(/newer Qixi \(format 9;/);
   });
 
   it("a board with rows full and low-cost gives two BOMs and two netlists", () => {
@@ -218,4 +218,8 @@ describe("cell table (Q0007)", () => {
     // Over a Build base (or none), build is still the default and left out.
     expect(cellTableText(t)).toContain(`{"config":"c"}`);
   });
+});
+
+it("a config file of a newer Qixi is refused in plain words", () => {
+  expect(() => parseCellTable('{"kind":"config","schemaVersion":99}\n{"config":"v"}\n', "config.jsonl")).toThrow(/^config\.jsonl was written by a newer Qixi \(format 99; this one reads up to \d+\): update this one$/);
 });
