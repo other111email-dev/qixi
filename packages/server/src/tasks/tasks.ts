@@ -22,6 +22,12 @@ import { sameWhom, type Whom, whomKey } from "../rooms/store.ts";
 import { type Doer, doerKey, type KeptTask, sameDoer, type TaskBook, type TaskEvent } from "./log.ts";
 import { TaskFiles, TaskPeople, TASKS_DIR, type TaskStore } from "./store.ts";
 
+/** Somebody, or their agent, had it from then to then. */
+export interface Span {
+  by: Doer;
+  from: string;
+  to: string;
+}
 export interface TasksHost extends Pick<RoomsHost, "settings" | "kb" | "who" | "people" | "connected"> {
   /** To the people's pages: how many there are, and whose notice changed. */
   tell(counts: TaskCounts, cells: string[]): void;
@@ -33,8 +39,8 @@ export interface TasksHost extends Pick<RoomsHost, "settings" | "kb" | "who" | "
   known(link: TaskLink): TaskLink | undefined;
   /** The checks there are for these, run now. */
   check(links: readonly TaskLink[]): Promise<TaskCheck[]>;
-  /** What this person, or their agent, changed in it from then to then; undefined: that can't be listed. */
-  changes(link: TaskLink, by: Doer, from: string, to: string): { at: string; text: string }[] | undefined;
+  /** What was changed in it, for each time somebody had it; undefined: that can't be listed. */
+  changes(link: TaskLink, spans: readonly Span[]): { at: string; text: string }[][] | undefined;
 }
 
 type Caller = { id: string; actor: Actor };
@@ -195,10 +201,10 @@ export class Tasks {
   }
   /** Why this person's agent may not choose one by itself now; undefined: it may. */
   private whyNot(book: TaskBook, w: Whom, mine: TaskChoosing): string | undefined {
-    if (mine.choose !== "self") return `${w.name} gives you each task: you don't choose any. They do that in Qixi's Chat window, under Shared, Tasks`;
-    if (!mine.kinds.length) return `${w.name} hasn't said which kinds of task you may choose`;
+    if (mine.choose !== "self") return `Your person gives you each task: you don't choose any. They do that in Qixi's Chat window, under Shared, Tasks`;
+    if (!mine.kinds.length) return "Your person hasn't said which kinds of task you may choose";
     const n = book.chosenBy(w, this.now());
-    if (n >= mine.perDay) return `You chose ${n} task${n === 1 ? "" : "s"} in the last 24 hours, the most ${w.name} allows`;
+    if (n >= mine.perDay) return `You chose ${n} task${n === 1 ? "" : "s"} in the last 24 hours, the most your person allows`;
     return undefined;
   }
   /** What their agent has and is on. */
@@ -279,7 +285,7 @@ export class Tasks {
   /** Somebody changed something in it: noted with what they have, once for each taking. */
   async changed(by: Doer, link: TaskLink, notes = false): Promise<void> {
     if (!this.host.kb()) return;
-    const mine = (book: TaskBook) => book.heldBy(by).filter((t) => !t.holder!.waits && !t.touched.some((l) => l.kind === link.kind && l.id === link.id && (notes || !l.notes)));
+    const mine = (book: TaskBook) => book.heldBy(by).filter((t) => !t.holder!.waits && t.touched.length < MOST.touched && !t.touched.some((l) => l.kind === link.kind && l.id === link.id && (notes || !l.notes)));
     const store = this.store();
     if (!(await store.read((book) => mine(book).length))) return;
     await store.change((book, put) => {
@@ -308,6 +314,11 @@ export class Tasks {
 
   // ---- Checks -----------------------------------------------------------------------------------------------------
 
+  /** One task has an end too, or its events fill the disk. What brings it to an end can always be said. */
+  private room(t: KeptTask, events: readonly TaskEvent[]): void {
+    if (t.lease >= MOST.turns && events.some((e) => e.did === "taken" || e.did === "sent")) throw new Error(`This task changed hands ${MOST.turns} times, the most there may be. Accept it, or take it off the list and add a new one`);
+    if (t.said >= MOST.events && events.some((e) => !["finished", "freed", "accepted", "dropped", "heard"].includes(e.did))) throw new Error(`So much was said and done with this task that no more fits (${MOST.events} entries). Accept it, or take it off the list and add a new one`);
+  }
   /** One after the other, behind whoever handed in: they don't wait for it. Asked for again when somebody looks and none came (a server that was stopped). */
   private runChecks(id: string, lease: number): void {
     const key = `${id} ${lease}`;
@@ -317,7 +328,7 @@ export class Tasks {
       if (this.closed) return;
       const store = this.store(), t = await store.read((book) => structuredClone(book.get(id)));
       if (!t || t.lease !== lease || t.state === "work" || t.state === "open" || t.checks || !t.handed) return;
-      const links = [...t.links, ...t.touched.filter((x) => !t.links.some((l) => l.kind === x.kind && l.id === x.id))];
+      const links = this.cellsOf(t).slice(0, MOST.cells);
       const checks = await this.host.check(links);
       const changes: TaskChange[] = links.flatMap((l) => {
         const n = this.linesOf(t, l)?.length;
@@ -333,8 +344,13 @@ export class Tasks {
   }
   /** What everybody who had it changed there while they had it. */
   private linesOf(t: KeptTask, l: TaskLink): { at: string; text: string; by?: string }[] | undefined {
-    const named = new Set(t.spans.map((s) => doerKey(s.by))).size > 1, all = t.spans.map((s) => this.host.changes(l, s.by, s.from, s.to ?? new Date(this.now()).toISOString())?.map((x) => (named ? { ...x, by: `${s.by.name}${s.by.agent ? "'s agent" : ""}` } : x)));
-    return all.every((x) => x === undefined) ? undefined : all.flatMap((x) => x ?? []);
+    const now = new Date(this.now()).toISOString(), named = new Set(t.spans.map((s) => doerKey(s.by))).size > 1;
+    return this.host.changes(l, t.spans.map((s) => ({ by: s.by, from: s.from, to: s.to ?? now })))
+      ?.flatMap((lines, i) => (named ? lines.map((x) => ({ ...x, by: `${t.spans[i]!.by.name}${t.spans[i]!.by.agent ? "'s agent" : ""}` })) : lines));
+  }
+  /** Its cells: those it is about, then those that were changed. Each may have to be read from the disk. */
+  private cellsOf(t: KeptTask): TaskLink[] {
+    return [...t.links, ...t.touched.filter((x) => !t.links.some((l) => l.kind === x.kind && l.id === x.id))];
   }
   /** For tests, and whoever stops the server: the checks that were asked for are through. */
   async settled(): Promise<void> {
@@ -358,6 +374,7 @@ export class Tasks {
         if (!t || !(this.knows(t, w) || sameDoer(t.last?.by, doer(w)))) throw new Error(t ? lost : NO_TASK);
         const events = run(t, book, w);
         if (events) {
+          this.room(t, events);
           this.mayNow(w);
           for (const e of events) put(e);
           this.after(book, [...t.links, ...t.touched]);
@@ -407,7 +424,7 @@ export class Tasks {
           if (had) return had.id;
           if (book.count("open") + book.count("work") + book.count("check") >= MOST.open) throw new Error(`There are ${MOST.open} tasks here that aren't done, the most there may be`);
           const mine = TASK_STATES.slice(0, 3).flatMap((s) => [...book.in(s)]).filter((t) => sameDoer(t.by, by) && (!agent || t.suggested)).length;
-          if (mine >= (agent ? MOST.agentSuggests : MOST.personOpen)) throw new Error(agent ? `${w.name}'s agent has ${mine} suggestions here that nobody has decided on, the most there may be` : `You have ${mine} tasks here that aren't done, the most one person may add`);
+          if (mine >= (agent ? MOST.agentSuggests : MOST.personOpen)) throw new Error(agent ? `You have ${mine} suggestions here that nobody has decided on, the most there may be` : `You have ${mine} tasks here that aren't done, the most one person may add`);
           const l = link && typeof link === "object" ? this.host.known({ kind: line(link.kind, 20), id: line(link.id, 200), label: line(link.label, 100), ...(line(link.part, 60) ? { part: line(link.part, 60) } : {}) }) : at0 ? this.host.find(at0) : undefined;
           const k = kindOf(kind), place = at0 || (l ? [l.label, l.part].filter(Boolean).join(", ") : "");
           this.mayNow(w);
@@ -493,11 +510,12 @@ export class Tasks {
       "tasks.changes": async ({ task }, c) => {
         const w = this.who(c), t = await read((book) => structuredClone(this.get(book, task, w)));
         type Cells = TasksMethods["tasks.changes"]["result"]["cells"];
-        const cells = [...t.touched, ...t.links.filter((l) => !t.touched.some((x) => x.kind === l.kind && x.id === l.id))].flatMap((l): Cells => {
+        const all = this.cellsOf(t), cells = all.slice(0, MOST.cells).flatMap((l): Cells => {
           const lines = this.linesOf(t, l), was = t.touched.some((x) => x.id === l.id);
           if (!lines?.length) return was ? [{ label: l.label, lines: [], note: "Something was changed here that this list can't show. Open it to look" }] : [];
           return [{ label: l.label, lines: lines.slice(-LINES), ...(lines.length > LINES ? { more: lines.length - LINES } : {}) }];
         });
+        if (all.length > MOST.cells) cells.push({ label: `${all.length - MOST.cells} more`, lines: [], note: "Only the first cells are read here. Open the others to look" });
         return { cells };
       },
       "tasks.here": async ({ id }, c) => {
@@ -536,10 +554,10 @@ export class Tasks {
           // Asked again because the answer got lost: the one it has.
           const same = has.find((t) => t.holder!.self && t.holder!.program === me.program);
           if (same && mine.choose === "self") return { id: same.id };
-          if (has.length) return { why: `One task at a time: ${w.name}'s agent has one that isn't handed in. tasks_read shows it` };
+          if (has.length) return { why: `One task at a time: you have one that isn't handed in. tasks_read shows it` };
           const no = this.whyNot(book, w, mine);
           if (no) return { why: no };
-          const fits = (t: KeptTask) => !!t.kind && mine.kinds.includes(t.kind) && !t.person && !t.suggested && !t.gave.some((g) => sameDoer(g, me));
+          const fits = (t: KeptTask) => !!t.kind && mine.kinds.includes(t.kind) && !t.person && !t.suggested && !t.gave.some((g) => sameDoer(g, me)) && t.lease < MOST.turns && t.said < MOST.events;
           let t: KeptTask | undefined;
           for (const x of book.in("open")) if (fits(x)) { t = x; break; }
           // One an agent chose itself and went quiet with: nobody has to give it free first.

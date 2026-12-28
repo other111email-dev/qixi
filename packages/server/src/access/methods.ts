@@ -163,7 +163,7 @@ export const METHOD_ACCESS = {
 export const LONG_WORK: ReadonlySet<string> = new Set<keyof Methods>([
   "layout.route.plan", "layout.route.autoroute", "layout.route.exportDsn", "layout.fab.write", "fab.jlc", "layout.drc.run", "layout.pour.fill", "layout.review", "layout.autoplace", "layout.step", "layout.exportKicad",
   "cell.export", "cell.exportPdf", "faults.generate", "faults.fmeaReport", "parasitics.run", "knowledge.wikiExport", "kb.check",
-  "project.copy.make", "addons.tool.run",
+  "project.copy.make", "addons.tool.run", "tasks.changes",
 ]);
 
 /** Kept in the chats, whatever the person's level: counted as written, and refused on a full disk. */

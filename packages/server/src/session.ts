@@ -213,7 +213,7 @@ import { say as sayWatch } from "./rooms/watch.ts";
 import { servesTheServer } from "./several.ts";
 import { programName } from "./rooms/program-name.ts";
 import { sameWhom, type Whom } from "./rooms/store.ts";
-import { cellLinks, changeIn } from "./tasks/cells.ts";
+import { cellLinks, type CellNow, changeIn } from "./tasks/cells.ts";
 import { Tasks } from "./tasks/tasks.ts";
 import { BigPlots } from "./plot-big.ts";
 import { diagnosisHandlers } from "./diagnosis.ts";
@@ -584,6 +584,8 @@ interface ChatHome {
 /** How many times a cell was loaded into an engine in this process: a test hook (batch 30 e4: cell.outline loads none). */
 export const designLoads = { count: 0 };
 
+/** For who may edit, and they change nothing: not noted with a task (Q0125). */
+const ONLY_READS: ReadonlySet<string> = new Set<keyof Methods>(["port.original", "port.compare"]);
 /** The newest modification time and the file count of a folder's files (not recursive); 0 when it isn't there. */
 function folderStamp(dir: string, keep: (name: string) => boolean = () => true): string {
   let newest = 0, n = 0;
@@ -1099,6 +1101,8 @@ export class Session {
   /** The knowledge base's list of tasks (Q0125), beside the rooms and for the same people. */
   private roomsHost?: RoomsHost;
   private tasks?: Tasks;
+  /** Closed cells read for a task's checks and changes, with the files' stamp; the 4 newest. */
+  private taskCells = new Map<string, { sig: string; cell: CellNow }>();
   private sharedTasks(): Tasks {
     if (this.tasks) return this.tasks;
     this.sharedRooms();
@@ -1111,8 +1115,16 @@ export class Session {
       now: (id) => {
         const open = this.opened.get(id);
         if (open) return { project: open.engine.state, history: this.as({ pinned: open }, () => this.handlers["query.history"]({}, undefined as never)) as HistoryBatch[] };
-        const saved = this.workspace ? readProjectDir(designDir(this.workspace, id)) : undefined;
-        return saved && loadProject(saved);
+        const dir = this.workspace ? designDir(this.workspace, id) : undefined;
+        if (!dir) return undefined;
+        const sig = `${dir} ${folderStamp(dir)}`, had = this.taskCells.get(id);
+        if (had?.sig === sig) return had.cell;
+        // Only looked at: what this session's knowledge is merged against stays (workspace.ts).
+        const saved = readProjectDir(dir, { remember: false }), loaded = saved && loadProject(saved), cell = loaded && { project: loaded.project, history: loaded.history };
+        this.taskCells.delete(id);
+        if (cell) this.taskCells.set(id, { sig, cell });
+        for (const k of [...this.taskCells.keys()].slice(0, -4)) this.taskCells.delete(k);
+        return cell;
       },
       pads: () => (this.footprints.available ? this.footprints.lookup() : undefined),
       is: (a, by) => (a.kind === "agent") === !!by.agent && samePerson(personBehind(a) ?? "", by.name),
@@ -1141,7 +1153,7 @@ export class Session {
       const named = method.startsWith("niulang.") ? [p.assembly, p.item].find((x): x is string => typeof x === "string") : undefined;
       const cell = named === undefined ? this.designIdOf(client) : this.cellsNow().find((c) => c.id === named || c.folder === named)?.id;
       const failed = (e: Error) => console.error(`Qixi: the task list couldn't note what an agent did: ${e.message}`);
-      if (cell !== undefined && (METHOD_CAPABILITIES[method] ?? this.hostCaps[method]) === "edit_design") {
+      if (cell !== undefined && !ONLY_READS.has(method) && (METHOD_CAPABILITIES[method] ?? this.hostCaps[method]) === "edit_design") {
         const label = this.opened.get(cell)?.design.label ?? this.cellsNow().find((c) => c.id === cell)?.title ?? cell;
         void tasks.changed({ name: w.name, person: w.person, agent: true, program: w.program }, { kind: "cell", id: cell, label }).catch(failed);
       }

@@ -185,7 +185,7 @@ test("Zhinü: alone nothing of it; then two people and an agent write in General
   await shot(page, "3-room");
   await say(page, "Thanks!\nAnd here is mine.");
   await expect(room.locator(".room-att")).toHaveCount(0);
-  await room.locator(".room-card").last().click();
+  await room.locator(".room-card", { hasText: "HTML" }).click();
   await expect(room.getByTestId("room-doc").last()).toContainText("doesn't show this kind of file");
   await shot(page, "4-files");
 

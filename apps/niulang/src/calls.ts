@@ -69,7 +69,7 @@ export function showsBoard(answer: unknown): boolean {
  * draws would be wrong, not just late (it goes in the first wave, adding no wave).
  */
 export const SIDE_CALLS = new Set([
-  "kb.ink.list", "kb.ink.get", "kb.ink.across.list", "chat.agent", "chat.list", "chat.history", "voice.status", "files.list",
+  "kb.ink.list", "kb.ink.get", "kb.ink.across.list", "chat.agent", "chat.list", "chat.history", "voice.status", "files.list", "rooms.list", "tasks.list", "tasks.here",
   "session.map", "people.list", "libraries.shared", "prefs.set", "niulang.view.set", "niulang.measurements.get", "niulang.mates.get", "niulang.sketch.list",
   "niulang.review.last", "niulang.fit.check", "niulang.engine.get", "examples.list", "examples.newer",
 ]);

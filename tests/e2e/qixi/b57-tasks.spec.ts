@@ -129,12 +129,14 @@ test("a person adds, another gives it to their agent, it hands in, a person send
   const cell = (await ben.call("tasks.get", { task: id })).links[0]!.id;
   await run("open_cell", { id: cell });
   await run("place_part", { part: "Device:R", at: { x: 50, y: 50 }, reference: "R1", value: "1k" });
-  // Ben, in that cell, sees a notice in the bar.
-  await ben.call("design.open", { id: cell } as never).catch(() => undefined);
   await tab(page, "Being done").click();
   await expect(card(page, "Check the resistor R1")).toContainText("George's agent is on it");
   await card(page, "Check the resistor R1").locator(".task-open").click();
+  // Show opens the cell, and there a notice in the bar says who is at it; before, there is none.
+  await expect(page.locator(".task-here")).toHaveCount(0);
   await press(page, "Check the resistor R1", "Show");
+  await expect(page.locator(".task-here")).toBeVisible();
+  await expect(page.locator(".task-here")).toContainText("George's agent is working on R1");
   await expect(page.locator(".task-here")).toHaveAttribute("title", /George's agent is working on R1/);
   await shot(page, "4-being-done");
 

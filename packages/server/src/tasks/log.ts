@@ -70,6 +70,8 @@ export interface KeptTask {
   gave: Doer[];
   /** The last thing somebody did, so that the same call sent twice does it once. */
   last?: { did: TaskEvent["did"]; by?: Doer; lease: number };
+  /** How much somebody said or did with it: signs of life and notes of changes don't count. */
+  said: number;
   /** Its last event. */
   moved: string;
 }
@@ -78,12 +80,39 @@ export const sameDoer = (a: Doer | undefined, b: Doer | undefined): boolean => s
 export const doerKey = (d: Doer): string => `${d.agent ? "agent " : ""}${whomKey(d)}`;
 const DAY = 24 * 3600_000;
 
+const str = (x: unknown): x is string => typeof x === "string";
+const num = (x: unknown) => Number.isSafeInteger(x);
+const isObject = (x: unknown): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x);
+const isDoer = (x: unknown) => isObject(x) && str(x.name) && (x.person === undefined || str(x.person)) && (x.program === undefined || str(x.program));
+const isLink = (x: unknown) => isObject(x) && str(x.kind) && str(x.id) && str(x.label) && (x.part === undefined || str(x.part));
+const every = (x: unknown, is: (y: unknown) => boolean) => Array.isArray(x) && x.every(is);
+const FITS: Record<TaskEvent["did"], (e: Record<string, unknown>) => boolean> = {
+  added: (e) => str(e.list) && str(e.title) && str(e.where) && str(e.until) && every(e.links, isLink),
+  listed: () => true,
+  dropped: () => true,
+  taken: (e) => num(e.lease) && isDoer(e.holder),
+  started: (e) => num(e.lease) && str(e.program),
+  heard: (e) => num(e.lease) && str(e.program),
+  changed: (e) => num(e.lease) && isLink(e.link),
+  finished: (e) => num(e.lease) && str(e.text),
+  checked: (e) => num(e.on) && every(e.checks, (c) => isObject(c) && str(c.name) && str(c.said) && str(c.on) && str(c.at)) && every(e.changes, (c) => isObject(c) && str(c.label)),
+  asked: (e) => isDoer(e.who),
+  opinion: (e) => str(e.text) && typeof e.good === "boolean",
+  accepted: () => true,
+  sent: (e) => num(e.lease) && str(e.text),
+  freed: () => true,
+};
+/** Whether it has all that its kind needs. One that a later Qixi added, or that a hand spoiled, is left out and stays in the file. */
+export function isEvent(e: unknown): e is TaskEvent {
+  return isObject(e) && str(e.task) && str(e.at) && Number.isFinite(Date.parse(e.at)) && (e.by === undefined || isDoer(e.by)) && str(e.did) && Object.hasOwn(FITS, e.did) && FITS[e.did as TaskEvent["did"]](e);
+}
+
 /** One event more. An event that doesn't fit what was before (a file changed by hand) changes nothing. */
 function apply(t: KeptTask | undefined, e: TaskEvent): KeptTask | undefined {
   if (e.did === "added") {
     if (t || !e.by) return t;
     return {
-      id: e.task, list: e.list, at: e.at, by: e.by, title: e.title, where: e.where, links: e.links, until: e.until, state: "open", lease: 0, spans: [], touched: [], asked: [], opinions: [], gave: [], moved: e.at,
+      id: e.task, list: e.list, at: e.at, by: e.by, title: e.title, where: e.where, links: e.links, until: e.until, state: "open", lease: 0, spans: [], touched: [], asked: [], opinions: [], gave: [], said: 0, moved: e.at,
       ...(e.kind ? { kind: e.kind } : {}), ...(e.person ? { person: true } : {}), ...(e.suggested ? { suggested: true } : {}), last: { did: e.did, by: e.by, lease: 0 },
     };
   }
@@ -152,6 +181,7 @@ function apply(t: KeptTask | undefined, e: TaskEvent): KeptTask | undefined {
       delete t.holder;
       break;
   }
+  t.said++;
   t.last = { did: e.did, by: e.by, lease };
   t.moved = e.at;
   return t;
@@ -198,6 +228,7 @@ export class TaskBook {
   }
 
   apply(e: TaskEvent): void {
+    if (!isEvent(e)) return;
     const was = this.tasks.get(e.task), before = was && !was.dropped ? was.state : undefined, holder = was?.holder && doerKey(was.holder);
     const t = apply(was, e);
     if (!t) return;

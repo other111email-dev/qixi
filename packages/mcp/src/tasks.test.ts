@@ -106,7 +106,7 @@ describe("agents", () => {
     expect((await said(hers, "tasks_read")).text).not.toContain("osmanthus");
     expect(await said(hers, "tasks_update", { task: t.id, number: 0, what: "done", text: "x" })).toMatchObject({ error: true });
     const next = await said(hers, "tasks_next");
-    expect(next.text).toMatch(/Mei gives you each task/);
+    expect(next.text).toMatch(/Your person gives you each task/);
     expect(next.text).not.toContain("osmanthus");
     // Nobody gives another person's agent anything.
     const given = await act(mei, t, "give");

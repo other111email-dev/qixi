@@ -33,17 +33,18 @@ export const readers = (kind: "general" | "thread" | undefined) => (kind === "ge
 export const aboutText = (a: RoomAbout) => (a.task && !a.cell ? "a task" : a.part ? `${a.part} in ${a.label}` : a.net ? `net ${a.net} in ${a.label}` : a.label);
 
 export function useRooms(host: ChatRoomsHost | undefined): RoomsState | undefined {
-  const [list, setList] = useState<RoomsList>();
+  /** With the number of the look it is from: apart from it (a ref), an effect of the older list could read the newer one's number. */
+  const [got, setGot] = useState<{ list: RoomsList; no: number }>(), list = got?.list;
   const [tasks, setTasks] = useState<{ counts: TaskCounts; agent: boolean }>();
   const [error, setError] = useState<string>();
   const [side, setSide] = useState<"shared" | "me">("me");
   const [room, setRoom] = useState<string>();
-  /** The last look at the list, by number, and the one `list` is from. */
-  const asked = useRef(0), listNo = useRef(0);
+  /** The last look at the list, by number. */
+  const asked = useRef(0);
   const refresh = useCallback(() => {
     if (!host) return;
     const n = ++asked.current;
-    host.call("rooms.list", {}).then((l) => n === asked.current && ((listNo.current = n), setList(l), setError(undefined)), (e: Error) => n === asked.current && setError(plainError(e)));
+    host.call("rooms.list", {}).then((l) => n === asked.current && (setGot({ list: l, no: n }), setError(undefined)), (e: Error) => n === asked.current && setError(plainError(e)));
   }, [host]);
   useEffect(() => {
     setTasks(undefined);
@@ -55,7 +56,7 @@ export function useRooms(host: ChatRoomsHost | undefined): RoomsState | undefine
     return () => { on = false; clearTimeout(t); off(); };
   }, [host]);
   useEffect(() => {
-    setList(undefined);
+    setGot(undefined);
     if (!host) {
       setRoom(undefined);
       setSide("me");
@@ -86,8 +87,8 @@ export function useRooms(host: ChatRoomsHost | undefined): RoomsState | undefine
   const at = list?.rooms.find((r) => r.id === room);
   // Not there any more, or not for this person: back to their own chat.
   useEffect(() => {
-    if (list && room !== undefined && room !== NEW_THREAD && room !== TASKS_ROOM && !at && listNo.current > openedOn.current) setRoom(undefined);
-  }, [list, room, at]);
+    if (got && room !== undefined && room !== NEW_THREAD && room !== TASKS_ROOM && !at && got.no > openedOn.current) setRoom(undefined);
+  }, [got, room, at]);
   useEffect(() => {
     chatBar.set({
       room: room === undefined ? undefined : room === NEW_THREAD ? "New thread" : room === TASKS_ROOM ? "Tasks" : at?.title ?? "",

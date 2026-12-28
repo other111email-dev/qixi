@@ -176,6 +176,12 @@ export const TASK_LIMITS = {
   personPerMinute: 30,
   agentPerMinute: 10,
   opinions: 5,
+  /** For one task: how often it may be taken or sent back, what may be said and done with it in all, and the cells noted with it. */
+  turns: 50,
+  events: 300,
+  touched: 50,
+  /** Of these, how many are read for the checks and the changes. */
+  cells: 20,
   /** Waiting agents told of a new task, and within how many seconds. */
   told: 3,
   toldSeconds: 20,

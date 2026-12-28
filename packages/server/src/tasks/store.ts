@@ -107,30 +107,40 @@ export class TaskFiles implements TaskStore {
     appendFileSync(file, `${start}${JSON.stringify(events)}\n`, { mode: 0o600 });
   }
 
-  /** Tasks done long ago go to the file beside it, so the list doesn't grow without end. */
+  /** Tasks done long ago go to the file beside it, and of an agent's signs of life only the last stays, so the list doesn't grow without end. What can't be read stays as it is. */
   private shrink(book: TaskBook): void {
     this.since = 0;
-    const gone = book.over(TASK_LIMITS.done, Date.now());
-    if (!gone.size) return;
-    const all = lines(readFileSync(this.log, "utf8")), old = all.flat().filter((e) => gone.has(e.task));
-    this.append(join(this.dir, "older.jsonl"), old);
-    write(this.log, all.map((l) => l.filter((e) => !gone.has(e.task))).filter((l) => l.length).map((l) => `${JSON.stringify(l)}\n`).join(""));
+    const gone = book.over(TASK_LIMITS.done, Date.now()), raw = readFileSync(this.log, "utf8").split("\n").filter(Boolean).map((text) => ({ text, events: eventsOf(text) }));
+    const last = new Map<string, unknown>(), old: TaskEvent[] = [];
+    let signs = 0;
+    for (const { events } of raw) for (const e of events ?? []) if (e?.did === "heard") { signs++; last.set(e.task, e); }
+    if (!gone.size && signs === last.size) return;
+    const kept = raw.flatMap(({ text, events }) => {
+      if (!events) return [text];
+      const l = events.filter((e) => {
+        if (e && gone.has(e.task)) return void old.push(e);
+        return e?.did !== "heard" || last.get(e.task) === e;
+      });
+      return l.length ? [l.length === events.length ? text : JSON.stringify(l)] : [];
+    });
+    if (old.length) this.append(join(this.dir, "older.jsonl"), old);
+    write(this.log, kept.map((l) => `${l}\n`).join(""));
     this.stamp = "";
     this.now();
   }
 }
 
-/** Each whole line's events; one that a crash cut off is left out. */
-function lines(text: string): TaskEvent[][] {
-  return text.split("\n").flatMap((l) => {
-    try {
-      const x = l ? (JSON.parse(l) as unknown) : undefined;
-      return Array.isArray(x) ? [x.filter((e): e is TaskEvent => !!e && typeof e === "object" && typeof e.task === "string" && typeof e.did === "string" && typeof e.at === "string")] : [];
-    } catch {
-      return [];
-    }
-  });
+/** One line's events, whatever they are; undefined: a crash cut it off. */
+function eventsOf(line: string): (TaskEvent | null)[] | undefined {
+  try {
+    const x = JSON.parse(line) as unknown;
+    return Array.isArray(x) ? (x as TaskEvent[]) : undefined;
+  } catch {
+    return undefined;
+  }
 }
+/** Each whole line's events; the book leaves out those that aren't whole. */
+const lines = (text: string): TaskEvent[][] => text.split("\n").map((l) => (l ? ((eventsOf(l) ?? []).filter((e) => !!e) as TaskEvent[]) : []));
 
 interface PersonTasks extends TaskChoosing {
   name: string;

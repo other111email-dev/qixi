@@ -7,6 +7,7 @@
  */
 import { type Actor, checkFootprints, type FootprintPadLookup, type HistoryBatch, type Project, runErc, type TaskCheck, type TaskLink, type Transaction } from "@zhinu/core";
 import type { Doer } from "./log.ts";
+import type { Span } from "./tasks.ts";
 
 export interface CellNow {
   project: Project;
@@ -57,18 +58,32 @@ export function cellLinks(host: CellsHost) {
       const out: TaskCheck[] = [];
       for (const l of links) {
         await new Promise((r) => setImmediate(r)); // others' calls come in between
-        const p = host.now(l.id)?.project;
-        if (p) out.push(...checksOf(p, l.label, host.pads()));
+        try {
+          const p = host.now(l.id)?.project;
+          if (p) out.push(...checksOf(p, l.label, host.pads()));
+        } catch (e) {
+          // Said once, as what came out: it isn't tried again at every look.
+          console.error(`Qixi: a task's cell couldn't be checked: ${(e as Error).message}`);
+          out.push({ name: "Electrical rules", ok: false, said: "the cell couldn't be read", on: l.label, at: new Date().toISOString() });
+        }
       }
       return out;
     },
-    changes(l: TaskLink, by: Doer, from: string, to: string): { at: string; text: string }[] | undefined {
-      const h = host.now(l.id)?.history;
-      return h?.filter((b) => b.to >= from && b.from <= to && host.is(b.actor, by)).flatMap((b) => b.changes.filter((c) => !MARK_LINE.test(c.text)).map((c) => ({ at: b.to, text: c.text })));
+    /** Read once for all of them: a closed cell comes from the disk. */
+    changes(l: TaskLink, spans: readonly Span[]): { at: string; text: string }[][] | undefined {
+      let h: readonly HistoryBatch[] | undefined;
+      try {
+        h = host.now(l.id)?.history;
+      } catch (e) {
+        console.error(`Qixi: a task's cell couldn't be read: ${(e as Error).message}`);
+      }
+      return h && spans.map(({ by, from, to }) => h.filter((b) => b.to >= from && b.from <= to && host.is(b.actor, by)).flatMap((b) => b.changes.filter((c) => !MARK_LINE.test(c.text)).map((c) => ({ at: b.to, text: c.text }))));
     },
   };
 }
 
+/** A reference that is plainly one. Whoever may edit the cell types it, and another person's agent reads what a check says. */
+const PLAIN_REF = /^[\w.+-]{1,12}$/;
 const n = (k: number, what: string) => `${k} ${what}${k === 1 ? "" : "s"}`;
 /** Nothing for a cell without a part: there is nothing they could find. */
 export function checksOf(p: Project, on: string, pads: FootprintPadLookup | undefined): TaskCheck[] {
@@ -77,8 +92,8 @@ export function checksOf(p: Project, on: string, pads: FootprintPadLookup | unde
   const found = runErc(p), errors = found.filter((v) => v.severity === "error").length, warnings = found.length - errors;
   out.push({ name: "Electrical rules", ok: !errors, said: `${errors ? n(errors, "error") : "no errors"}${warnings ? `, ${n(warnings, "warning")}` : ""}`, on, at });
   if (pads) {
-    const all = checkFootprints(p, pads), with_ = all.filter((x) => x.footprint), bad = with_.filter((x) => x.issues.some((i) => i.severity === "error")).map((x) => x.ref), none = all.length - with_.length;
-    if (with_.length) out.push({ name: "Footprint pads against the symbols' pins", ok: !bad.length, said: `${bad.length ? `${bad.slice(0, 8).join(", ")}${bad.length > 8 ? ` and ${bad.length - 8} more` : ""} ${bad.length === 1 ? "doesn't" : "don't"} fit` : `${n(with_.length, "part")} fit`}${none ? `, ${none} without a footprint` : ""}`, on, at });
+    const all = checkFootprints(p, pads), with_ = all.filter((x) => x.footprint), bad = with_.filter((x) => x.issues.some((i) => i.severity === "error")).map((x) => x.ref), none = all.length - with_.length, names = bad.filter((r) => PLAIN_REF.test(r)).slice(0, 8), more = bad.length - names.length;
+    if (with_.length) out.push({ name: "Footprint pads against the symbols' pins", ok: !bad.length, said: `${bad.length ? `${names.length ? `${names.join(", ")}${more ? ` and ${more} more` : ""}` : n(more, "part")} ${bad.length === 1 ? "doesn't" : "don't"} fit` : `${n(with_.length, "part")} fit`}${none ? `, ${none} without a footprint` : ""}`, on, at });
   }
   return out;
 }

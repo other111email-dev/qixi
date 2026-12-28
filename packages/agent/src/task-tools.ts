@@ -20,7 +20,7 @@ function taskText(t: Task): string {
     ...(l ? [`  That is the ${l.kind === "cell" ? "cell" : "place"} with the id ${inLine(l.id)}${l.part ? `, in it ${inLine(l.part)}` : ""}.`] : []),
     ...(t.back ? [`  ${who(t.back.by)} sent it back. What is missing:`, quoted(t.back.text)] : []),
     ...(t.handed ? [`  What ${who(t.handed.by)} did, in their words:`, quoted(t.handed.text || "(done by hand)")] : []),
-    ...(t.checks ? [`  Checked by Qixi: ${t.checks.map((c) => `${c.name}: ${c.said} (${inLine(c.on)})`).join("; ") || "nothing"}`] : []),
+    ...(t.checks ? [`  Checked by Qixi: ${t.checks.map((c) => `${c.name}: ${inLine(c.said)} on ${inLine(c.on)}`).join("; ") || "nothing"}`] : []),
   ].join("\n");
 }
 
@@ -28,7 +28,7 @@ function taskText(t: Task): string {
 export function tasksLine(h: TasksMethods["tasks.hint"]["result"]): string | undefined {
   const out = [
     ...(h.given ? [`Your person gave you ${h.given === 1 ? "a task" : `${h.given} tasks`}: tasks_read shows ${h.given === 1 ? "it" : "them"}. Go on with what you are doing first.`] : []),
-    ...h.here.slice(0, 3).map((x) => `${who(x.who)} is working on ${x.part ? `${x.part} in ` : ""}${inLine(x.label)} now. That is no lock: be careful with what you change there, or tell your person.`),
+    ...h.here.slice(0, 3).map((x) => `${who(x.who)} is working on ${x.part ? `${named(x.part)} in ` : ""}${inLine(x.label)} now. That is no lock: be careful with what you change there, or tell your person.`),
   ];
   return out.length ? `(${out.join(" ")})` : undefined;
 }
