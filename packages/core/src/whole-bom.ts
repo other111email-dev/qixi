@@ -411,6 +411,8 @@ function* drawnParts(c: BomCell, config: string | undefined, cellOf: BomCells, n
     const kept = !mpn && is?.numbers.some((x) => x.state === "unsure") ? is.say : undefined;
     if (design && typeof design !== "string") missing?.push(`${ref}: ${design.why}`);
     const check: string[] = [], fitted = !units.some((u) => u.s.dnp), tell = (text: string) => void (fitted && (notes?.push(text), check.push(text)));
+    // A field called Design is common in KiCad, for the designer or the product: only one that is clearly a link to a cell is said to lead nowhere.
+    if (design === undefined && !mpn && units.some((u) => linksCell(u.s.libId, u.s.fields["Value"] ?? "", link))) tell(`${ref}${config === undefined ? "" : ` in ${config}`}: its Design field names ${link}, and no cell here is called that (renamed or deleted?). Counted as one part, whatever was in it.`);
     if (kept) tell(`${ref} in ${config}: ${kept}. Counted by its value, without that number.`);
     // A number the config itself has, for another part than the one there now.
     else if (is?.say && mpn && is.numbers.some((x) => x.state === "out" && x.by !== undefined)) tell(`${ref} in ${config}: ${is.say}.`);
@@ -613,6 +615,9 @@ function* placedIn(c: BomCell, config: string | undefined, notes: string[], miss
 /** The lines added by hand that a config has. */
 const linesOf = (c: BomCell, config: string | undefined): AddedLine[] => (c.configs?.lines ?? []).filter((l) => !l.variants || l.variants.includes(config ?? AS_DRAWN));
 
+/** Whether a Design field that names no cell here was meant as one: the symbol is a cell's own (its library and name are the same, cell-symbol.ts), its value is that name too, or it is a cell's path. */
+const linksCell = (libId: string, value: string, design: string) => /^([^:]+):\1$/.test(libId) || value.trim() === design || /^(my|projects|products|libraries)\/[^/]/.test(design);
+
 const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 /** Two names, and how many more. */
@@ -685,7 +690,7 @@ export function* wholeBomSteps(top: string, cells: BomCells): Generator<void, Wh
     const holds = c && !c.library && (got === "make" || !cells.length || x.unlike) && !!(c.drawing || c.instances?.length || c.board || c.unread || (c.configs?.lines?.length && c.modelled));
     const whole = got === "buy" || (got !== "make" && approved.length + cells.length > 0);
     if (got === "make" && x.approved[0]?.mpn) note(x, notes, `${x.ref} was said to be made, so its number (${x.approved[0].mpn}) isn't used.`);
-    if (c && holds && whole) note(x, notes, `${x.ref} ${got === "buy" ? "was said to be bought" : `has a number of its own (${(approved[0] ?? cells[0])!.mpn})`}, so it is bought whole: what is in ${c.title} isn't counted.`);
+    if (c && holds && whole) note(x, notes, got !== "buy" && !approved.length ? `${x.ref} is one thing to buy, as ${c.title} is: what is in it isn't counted.` : `${x.ref} ${got === "buy" ? "was said to be bought" : `has a number of its own (${approved[0]!.mpn})`}, so it is bought whole: what is in ${c.title} isn't counted.`);
     if (c && holds && !whole) {
       if (x.unlike) note(x, notes, `${x.unlike.why}, but ${c.title} is still the drawn cell: what is in it is counted as drawn there.`);
       const { config, problem } = configOf(c, x.config);

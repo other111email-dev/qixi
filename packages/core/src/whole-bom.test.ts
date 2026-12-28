@@ -226,6 +226,36 @@ it("who gave a number is kept: a doubtful one taken out and written again by an 
   expect(of(write(configs([]), { Value: "47k", MPN: "RC-47K" }, person)).l.sure).toBe(true);
 });
 
+it("a Design field that leads to no cell is said where it was a link, and left alone where it means something else", () => {
+  const of = (fields: Record<string, string>, lib = "Device:R") => { const r = list([drawn("t", [sym("U1", fields, { lib })])]); return { need: r.need, sure: r.l.sure, complete: r.l.complete, said: r.l.said.join(), csv: buyCsv(r.w, emptyPlan(), r.l) }; };
+  for (const [fields, lib] of [[{ Value: "nowhere", Design: "nowhere" }], [{ Value: "x", Design: "nowhere" }, "Old_amp:Old_amp"], [{ Value: "x", Design: "my/nowhere" }]] as const) {
+    const r = of(fields, lib);
+    expect(r).toMatchObject({ need: { [fields.Value]: 1 }, sure: false, complete: true, said: expect.stringMatching(/U1: its Design field names (my\/)?nowhere, and no cell here is called that/) });
+    expect(r.csv.split("\r\n")[1]).toContain("no cell here is called that");
+    expect(r.csv).toContain("TO CHECK: U1: its Design field");
+  }
+  // The designer or the product, in somebody's KiCad drawing; and a part with a number, which is bought by it.
+  for (const Design of ["Ann", "Rev B", "Amplifier 2"]) expect(of({ Value: "10k", Design })).toMatchObject({ sure: true, said: "" });
+  expect(of({ Value: "nowhere", Design: "nowhere", MPN: "K1" })).toMatchObject({ need: { K1: 1 }, sure: true });
+});
+
+it("a linked cell whose number is dropped isn't said to have it", () => {
+  const amp: BomCell = { ...drawn("amp", [sym("R1", { Value: "1k" })]), sourcing: { approved: [{ maker: "M", mpn: "AMP-1" }] } }, p = drawing([sym("U1", { Value: "amp", Zhinu_Item: "amp" }, { lib: "x:amp" })]);
+  const r = list([{ id: "t", title: "t", drawing: p, configs: configs([{ row: "v", changes: { U1: { fields: { Voltage: "50V" } } } }]) }, amp], v), line = buyCsv(r.w, emptyPlan(), r.l).split("\r\n")[1];
+  expect(r.need).toEqual({ "amp 50V": 1 });
+  expect(line).toContain("U1 is one thing to buy, as amp is: what is in it isn't counted.");
+  expect(line).not.toContain("has a number of its own");
+  // One the config gives is its own.
+  expect(list([{ id: "t", title: "t", drawing: p, configs: configs([{ row: "v", changes: { U1: { fields: { Voltage: "50V", MPN: "AMP-50" } } } }]) }, amp], v).notes).toContain("U1 has a number of its own (AMP-50), so it is bought whole");
+});
+
+it("a part met in the drawing and in an assembly stays an electric one, whichever comes first", () => {
+  for (const o of [["board", "frame"], ["frame", "board"]]) {
+    const { w, need } = list([asm("t", o.map((x): [string, string] => [x, x])), drawn("board", [sym("U1", { Value: "s", MPN: "S-1" })]), asm("frame", [["S", "s"]]), bought("s", "M", "S-1")]);
+    expect([need, w.parts["mpn:S-1"]!.electric]).toEqual([{ "S-1": 2 }, true]);
+  }
+});
+
 it("one servo in the drawing and the assembly: changed on one side only, it is said and not counted", () => {
   const t = (rows: CellRowsTable["rows"]) => [asm("t", [["Servo", "small"]], { drawing: drawing([sym("M1", { Zhinu_Item: "small" }, servo)]), ties: { M1: "i0" }, configs: configs(rows) }), bought("small", "M", "S-1"), bought("big", "M", "B-1")];
   for (const [row, why] of [

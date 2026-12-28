@@ -195,7 +195,7 @@ export function parseCellTable(text: string, file = "config.jsonl"): CellRowsTab
     if (header) throw new Error(`${file} line ${i + 1}: a second header (every config needs "config")`);
     header = true;
     version = typeof v.schemaVersion === "number" ? v.schemaVersion : 1;
-    if (version > CELL_TABLE_SCHEMA_VERSION) throw new Error(`${file} is schemaVersion ${version}; this Zhinü reads up to ${CELL_TABLE_SCHEMA_VERSION}`);
+    if (version > CELL_TABLE_SCHEMA_VERSION) throw new Error(`${file} was written by a newer Qixi (format ${version}; this one reads up to ${CELL_TABLE_SCHEMA_VERSION}): update this one`);
     if (typeof v.default === "string" && v.default) t.default = v.default;
     if (v.got === "buy" || v.got === "make") t.got = v.got;
     else if (v.got !== undefined) throw new Error(`${file}: got is "buy" or "make"`);
