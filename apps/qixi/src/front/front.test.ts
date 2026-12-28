@@ -125,6 +125,35 @@ describe("the address", () => {
   });
 });
 
+describe("shared rooms (Q0122)", () => {
+  it("General is for the people of the shared one; somebody who is only in another one finds nothing of it there", async () => {
+    const [ada, meiShared, meiOwn, annOwn] = await Promise.all([page("shared", "Ada"), page("shared", "Mei"), page(mei.id, "Mei"), page(ann.id, "Ann")]);
+    try {
+      const heard: unknown[] = [];
+      for (const c of [meiOwn, annOwn]) c.on("rooms", (e) => heard.push(e));
+      await ada.call("rooms.write", { room: "general", text: "Hello @Mei" });
+      await meiShared.call("rooms.write", { room: "general", text: "Hello Ada" });
+      expect((await ada.call("rooms.read", { room: "general" })).messages.map((m) => m.by)).toEqual(["Ada", "Mei"]);
+      for (const c of [meiOwn, annOwn]) {
+        const l = await c.call("rooms.list", {});
+        expect([l.rooms, l.quiet]).toEqual([[], true]);
+        for (const m of ["rooms.read", "rooms.people"] as const) expect(await why(c.call(m, { room: "general" }))).toBe(await why(c.call(m, { room: "nothere" })));
+        expect(await why(c.call("rooms.write", { room: "general", text: "x" }))).toBe("There is no such room");
+      }
+      const t = await annOwn.call("rooms.start", { title: "Mine" });
+      await annOwn.call("rooms.write", { room: t.id, text: "@Ada @Mei hello" });
+      const read = await annOwn.call("rooms.read", { room: t.id });
+      expect(read.messages[0]!.calls).toBeUndefined(); // nobody of these names is here
+      expect((await annOwn.call("rooms.people", { room: t.id })).map((p) => p.name)).toEqual(["Ann"]);
+      for (const c of [ada, meiShared, meiOwn]) expect(await why(c.call("rooms.read", { room: t.id }))).toBe("There is no such room");
+      expect(JSON.stringify(heard)).not.toMatch(/general/i);
+      expect([existsSync(join(o.config, "rooms/general")), existsSync(join(ann.config, "rooms/general")), existsSync(join(ann.config, "rooms/people.json"))]).toEqual([true, false, true]);
+    } finally {
+      for (const c of [ada, meiShared, meiOwn, annOwn]) c.close();
+    }
+  }, 60_000);
+});
+
 describe("who belongs where", () => {
   const paths = ["/", "/niulang/", "/api/whoami", "/api/designs", "/kb-file/README.md", "/kb-file/_kb/kb.json", "/rpc", "/popout.html", "/api/backup/x"];
   it("somebody who isn't in it gets nothing of it, and isn't told that it is there; the server's owner neither", async () => {

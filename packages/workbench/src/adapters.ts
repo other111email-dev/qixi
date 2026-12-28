@@ -9,7 +9,7 @@
  * gets `marks` for the drawing on a board; `SlashCommand.run` gets a context; `ChatHost.attachInk` takes the
  * attachments the ink layer made (pictures and words), and `history` entries may carry attachments.
  */
-import type { ChatAgentState, ClaudeCodeMode, PermissionAnswer } from "@zhinu/core";
+import type { ChatAgentState, ClaudeCodeMode, PermissionAnswer, RoomAbout, RoomsMethods } from "@zhinu/core";
 import type { ChatAttachment, ChatEvent, ChatFocus, ChatList, InkAcross, InkDescription, InkInfo, InkSpace, KbWhiteboard, SavedAttachment, Stroke } from "@zhinu/core";
 import type { DrawTarget } from "./ink/draw-mode.ts";
 import type { ChatItem } from "./chat/chat-store.ts";
@@ -163,6 +163,19 @@ export interface ChatHost {
   chats?: ChatChatsHost;
   /** Claude Code in the chat (Qixi Q0015): its permission cards and its mode (`chat.permission`, `chat.agent`). */
   agent?: ChatAgentHost;
+  /** Shared rooms (Qixi Q0122), while that add-on is on. */
+  rooms?: ChatRoomsHost;
+}
+
+/** The session's shared rooms, and what the app knows of the thing a thread is about. */
+export interface ChatRoomsHost {
+  call<M extends keyof RoomsMethods>(method: M, params: RoomsMethods[M]["params"]): Promise<RoomsMethods[M]["result"]>;
+  /** Something in this room changed. */
+  on(fn: (room: string) => void): () => void;
+  /** Shows it; undefined: this app can't. */
+  show?(a: RoomAbout): (() => void) | undefined;
+  /** What is open or selected now, for a new thread. */
+  here?(): RoomAbout | undefined;
 }
 
 /** The chat agent's own state (Qixi Q0015), as the chat and the session map use it. */
