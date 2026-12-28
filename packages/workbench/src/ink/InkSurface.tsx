@@ -63,6 +63,10 @@ export const STEP_PX = 22, TEXT_PX = 16;
 
 const newId = () => (globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`);
 
+/** A finger on a phone's chat line or a card there while a pen is drawing is the hand that holds it; Draw's own row still takes fingers. */
+export const handRests = (pointer: string, on: Pick<Element, "closest"> | null, penDraws: boolean): boolean =>
+  penDraws && pointer === "touch" && !!on?.closest(".phone-foot") && !on.closest(".phone-tools");
+
 export function InkSurface(props: InkSurfaceProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const live = useRef(props);
@@ -74,11 +78,6 @@ export function InkSurface(props: InkSurfaceProps) {
   /** Pointers handed to the view underneath (pan/zoom), by id. */
   const forwarded = useRef(new Set<number>());
   const penSeen = useRef(false);
-  useEffect(() => {
-    const root = canvas.current?.ownerDocument.documentElement;
-    root?.toggleAttribute("data-ink-pen", penSeen.current && props.tool !== "select");
-    return () => root?.removeAttribute("data-ink-pen");
-  }, [props.tool]);
 
   const redraw = () => {
     const el = canvas.current;
@@ -228,8 +227,6 @@ export function InkSurface(props: InkSurfaceProps) {
         } catch { /* a browser without it: the keys still work */ }
       }
     };
-    // A phone's row and chat line lie over this surface (Qixi Q0126), so they are told on the page that a pen is drawing.
-    const markPen = () => doc.documentElement.toggleAttribute("data-ink-pen", penSeen.current && now().tool !== "select");
     /** When the pen was last here, near or on the glass. */
     let penAt = -Infinity;
     const down = (e: PointerEvent) => {
@@ -250,7 +247,7 @@ export function InkSurface(props: InkSurfaceProps) {
           return;
         }
       } else if (e.pointerType === "mouse" && e.button !== 0) return handOver(e);
-      if (e.pointerType === "pen") (penSeen.current = true), (penAt = e.timeStamp), markPen();
+      if (e.pointerType === "pen") (penSeen.current = true), (penAt = e.timeStamp);
       // The button that ends drawing works with every tool; a stroke never starts on it.
       const under = below(e.clientX, e.clientY);
       if (under?.closest("[data-ink-through]")) return handOver(e);
@@ -377,10 +374,30 @@ export function InkSurface(props: InkSurfaceProps) {
       e.stopPropagation();
     };
     el.addEventListener("wheel", wheel, { passive: false });
+    // A phone's chat line and cards lie over this surface (Qixi Q0126), so its rule is kept there too: while a pen draws, the
+    // hand rests on them and a finger presses nothing. The pen itself does: it answers a question or writes a line.
+    let palm = false;
+    const over = !!el.closest(".uink");
+    const palmDown = (e: PointerEvent) => {
+      palm = handRests(e.pointerType, e.target as Element | null, penSeen.current && now().tool !== "select");
+      if (palm) e.stopImmediatePropagation();
+    };
+    // No click, no focus and no keyboard from it (a pointer's press comes before its touch).
+    const palmTouch = (e: TouchEvent) => {
+      if (!palm) return;
+      if (e.cancelable) e.preventDefault();
+      e.stopImmediatePropagation();
+    };
+    if (over) {
+      doc.addEventListener("pointerdown", palmDown, true);
+      doc.addEventListener("touchstart", palmTouch, { capture: true, passive: false });
+    }
     return () => {
       el.removeEventListener("click", click);
       el.removeEventListener("dblclick", dbl);
       el.removeEventListener("wheel", wheel);
+      doc.removeEventListener("pointerdown", palmDown, true);
+      doc.removeEventListener("touchstart", palmTouch, true);
       win.removeEventListener("pointerup", ended);
       win.removeEventListener("pointercancel", ended);
       el.removeEventListener("pointerdown", down);

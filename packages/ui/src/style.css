@@ -758,8 +758,6 @@ kbd { font-family: "DejaVu Sans Mono", ui-monospace, monospace; font-size: 12px;
 @media (min-width: 701px) { :root[data-phone] .agent-made { bottom: calc(var(--foot) + 8px + env(safe-area-inset-bottom)); } }
 /* What the bar's things opened under themselves stands in the menu as part of it. */
 .phone-sheet .people-here { flex-wrap: wrap; max-width: 100%; } .phone-sheet .people-pop { position: static; flex: 1 0 100%; box-sizing: border-box; max-width: 100%; max-height: none; margin-top: 5px; }
-/* Drawing with a pen: the hand rests here, so a finger presses nothing but Draw's own tools (InkSurface.tsx's rule for the rest of the page). */
-:root[data-ink-pen]:has(.uink[data-drawing="on"]) .phone-foot > :not(.phone-tools) { pointer-events: none; } :root[data-ink-pen]:has(.uink[data-drawing="on"]) .phone-foot > :not(.phone-tools) * { pointer-events: none !important; }
 .phone-foot .caret { color: var(--muted); font-size: 10px; }
 .phone-name { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .phone-foot .badge { padding: 0 4px; }

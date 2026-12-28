@@ -459,20 +459,28 @@ export function Chat(p: ChatProps) {
       store.attachInk(fresh.attachments);
       if (fromQueue) store.seen.pending = store.pending.length;
     }
-    if (p.beforeSend && !p.beforeSend(t, spoken, store.pending, again)) return true; // the app asks, then sends it
+    if (p.beforeSend && !p.beforeSend(t, spoken, store.pending, again)) {
+      toMine.current(); // one from the queue, while a room is open: what the app asks stands in the person's own chat
+      return true; // the app asks, then sends it
+    }
     fresh?.commit();
     chatClock.sent();
     const before = store.sent, own = store.pending;
     store.sent = true;
     store.historyKey = p.historyKey;
     askedKey.current = p.historyKey;
+    const extra = p.extraAttachments?.(t) ?? [];
+    // Taking a message's references out counts as a change of what waits for the box (Zhinü's askStore), and that shows
+    // the person's own chat: not for one that goes by itself.
+    if (fromQueue) store.seen.insert = insert.version();
     const attachments = [...store.pending.map((a) => {
       const g = store.removedGps.get(a);
       return g?.keep ? { ...a, text: `${a.text ? `${a.text}\n` : ""}Location where it was taken: ${g.lat}, ${g.lon}` } : a;
-    }), ...(p.extraAttachments?.(t) ?? [])];
+    }), ...extra];
     // On its way it is nowhere else, a PDF without a word too: no reload until it is there, or back in the box.
     const sent = keepOverReload({ keep: () => false });
     store.pending = [];
+    store.seen.pending = 0;
     const said: ChatItem = { kind: "user", text: spoken ? `🎤 ${t}` : t, ...(attachments.length ? { attachments: attachments.map(shownOf) } : {}) };
     store.set([...store.items.filter((x) => x !== notSent.current), said], true);
     try {
@@ -480,7 +488,11 @@ export function Chat(p: ChatProps) {
       const focus = { ...p.focus?.(), ...(chatBar.get().front ? { window: chatBar.get().front } : {}) };
       await host.send(t, attachments, Object.keys(focus).length ? focus : undefined);
     } catch (e) {
-      if (p.sendFailed?.(e as Error, t, spoken, attachments, again)) return true;
+      if (p.sendFailed?.(e as Error, t, spoken, attachments, again)) {
+        // Its pictures wait again, for the person's yes.
+        if (fromQueue) store.seen.pending = store.pending.length;
+        return true;
+      }
       if (!here.current) boxed = false; // the box went with the chat's window: the message stays in the transcript
       const why = plainError(e);
       const line: ChatItem = { kind: "error", text: why === MAYBE_DONE ? "The connection went before the answer came, so this message may have been sent or not." : `Not sent. ${why}` };
@@ -736,8 +748,9 @@ export function PermissionCard({ request: r, answered, by, onAnswer }: { request
               className={`mini${a.value === "allow" ? " primary" : ""}`}
               disabled={busy || !onAnswer}
               title={a.value === "allow-folder" ? `${a.title}. Folder: ${r.folder === "." ? "the whole knowledge base" : r.folder}; kind: ${r.scope}` : a.value === "allow-chat" ? `${a.title} (${r.scope})` : a.title}
-              onClick={(e) => {
-                if (phoneLayout() && e.timeStamp - cardsMoved < 500) return;
+              onClick={() => {
+                // Not the event's own time: a popped-out window counts from another start.
+                if (phoneLayout() && performance.now() - cardsMoved < 500) return;
                 setBusy(true);
                 onAnswer?.(a.value).catch((e: Error) => setErr(e.message)).finally(() => setBusy(false));
               }}

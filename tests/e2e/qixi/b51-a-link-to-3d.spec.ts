@@ -53,13 +53,12 @@ test("on a phone the link opens the 3D in front", async ({ page }) => {
   test.setTimeout(120_000);
   await page.setViewportSize({ width: 390, height: 780 });
   await page.goto(`/?design=${BOX}`);
+  // Which part it is is said without opening a menu (one opened before its window is there closes when that comes).
+  await expect(page.getByRole("button", { name: /^Windows: 3D/ })).toContainText(BOX, { timeout: 60_000 });
   // The window's row, with the cell's name, is under the tool button on a phone (Q0126).
   await page.getByRole("button", { name: /^Tools:/ }).click({ timeout: 60_000 });
   await boxIn3D(page);
   await expect(windows(page)).toBeVisible();
-  // Which part it is is said without opening the menu.
-  await page.getByRole("button", { name: /^Tools:/ }).click();
-  await expect(page.getByRole("button", { name: /^Windows: 3D/ })).toContainText(BOX);
 });
 
 test("a link to a cell that isn't there says so, and opens no 3D", async ({ page }) => {

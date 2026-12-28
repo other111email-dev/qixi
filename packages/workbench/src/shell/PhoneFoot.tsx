@@ -53,7 +53,11 @@ export function PhoneFoot(p: ShellBarProps) {
   useEffect(() => {
     const was = before.current;
     before.current = { window: shown?.id, cell: p.here };
-    if ((!was.window || was.window === shown?.id) && !was.cell) return;
+    if ((!was.window || was.window === shown?.id) && !was.cell) {
+      // Picked in Files with no cell open yet: Files gives way to it all the same.
+      if (p.here && !wide()) phoneSide.set({ files: false });
+      return;
+    }
     phoneSide.set({ menu: undefined, ...(wide() ? {} : { files: false, chat: false }) });
   }, [here]);
   // Ending or starting to draw changes the row under an open menu.

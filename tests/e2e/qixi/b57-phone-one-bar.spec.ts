@@ -70,10 +70,12 @@ for (const app of ["zhinu", "niulang"] as const) for (const size of SIZES) {
     await fits(p);
     await oneBox(p);
     // From the top edge down to the tools: the drawing.
+    // (Polled: the note's row above goes a moment after its OK.)
+    const least = size[1] < 500 ? 0.8 : 0.78;
+    await expect.poll(async () => (await drawing(p, app).boundingBox())!.height / size[1]).toBeGreaterThan(least);
     const at = (await drawing(p, app).boundingBox())!;
     test.info().annotations.push({ type: "drawing's share of the height", description: (at.height / size[1]).toFixed(3) });
     expect(at.y).toBeLessThan(2);
-    expect(at.height / size[1]).toBeGreaterThan(size[1] < 500 ? 0.8 : 0.78);
     await shot("window");
 
     const windows = await menu(p, "Windows");
@@ -138,6 +140,24 @@ for (const app of ["zhinu", "niulang"] as const) for (const size of SIZES) {
     await p.context().close();
   });
 }
+
+test("the first step: with no cell open, one picked in Files is what is seen", async ({ browser }) => {
+  test.setTimeout(120_000);
+  const p = await (await browser.newContext({ viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true })).newPage();
+  await p.goto("/niulang/");
+  await expect(p.locator(".phone-conn.conn-live")).toBeVisible({ timeout: 60_000 });
+  await (await menu(p, "Windows")).getByRole("button", { name: "Workspace and files" }).tap();
+  const side = p.getByRole("region", { name: "Workspace and files" });
+  await side.getByRole("tab", { name: "Workspace", exact: true }).tap();
+  await side.getByRole("combobox", { name: "Find a cell" }).fill("ECC83 enclosure");
+  await p.locator('[role="listbox"][aria-label="Find a cell: matches"] [role="option"][data-value="ecc83-enclosure"]').tap();
+  await expect(side).toBeVisible(); // adding it to the Workspace opens nothing
+  await side.getByRole("treeitem", { name: /^ECC83 enclosure(,|$)/ }).first().tap();
+  await expect(p.getByTestId("viewer").first()).toHaveAttribute("data-loaded", /^[1-9]/, { timeout: 60_000 });
+  await expect(side).toBeHidden();
+  await expect(tools(p).getByRole("button", { name: /^Windows: 3D, ECC83 enclosure/ })).toBeVisible();
+  await p.context().close();
+});
 
 test("the talk lies over the drawing: two bubbles, a question with its buttons, and touches go past them", async ({ browser }) => {
   test.setTimeout(150_000);

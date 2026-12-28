@@ -69,10 +69,13 @@ function Dropdown({ anchor, children, label, wide, className, role = "listbox", 
   const width = Math.max(wide ? 360 : 280, rect.width);
   const left = Math.max(8, Math.min(rect.left, (doc.defaultView?.innerWidth ?? 1000) - width - 8));
   // Never past the page's bottom (batch 30 e5: with Recent and All the list is long): the rows scroll inside it.
-  const high = doc.defaultView?.innerHeight ?? 800, below = high - rect.bottom - 12;
+  const high = doc.defaultView?.innerHeight ?? 800, phone = doc.documentElement.hasAttribute("data-phone");
+  // What can be seen: a phone's keyboard lies over the rest of the page.
+  const v = phone ? doc.defaultView?.visualViewport : undefined, seen = v ? Math.min(high, v.height + v.offsetTop) : high;
+  const below = seen - rect.bottom - 12;
   // A phone has this row at the bottom of the page (Qixi Q0126): the list stands above it where nothing fits under it.
-  const up = doc.documentElement.hasAttribute("data-phone") && below < 160 && rect.top - 12 > below;
-  const maxHeight = Math.max(160, Math.min(420, high * 0.6, up ? rect.top - 12 : below));
+  const up = phone && below < 160 && rect.top - 12 > below;
+  const maxHeight = Math.max(160, Math.min(420, seen * 0.6, up ? rect.top - 12 : below));
   return createPortal(
     // A click on a row doesn't take the focus from the field (the field stays where typing goes); the field inside the
     // list takes clicks as any field does.
