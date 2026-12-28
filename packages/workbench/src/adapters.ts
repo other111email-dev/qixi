@@ -9,7 +9,7 @@
  * gets `marks` for the drawing on a board; `SlashCommand.run` gets a context; `ChatHost.attachInk` takes the
  * attachments the ink layer made (pictures and words), and `history` entries may carry attachments.
  */
-import type { ChatAgentState, ClaudeCodeMode, PermissionAnswer, RoomAbout, RoomsMethods } from "@zhinu/core";
+import type { ChatAgentState, ClaudeCodeMode, PermissionAnswer, RoomAbout, RoomsMethods, TasksMethods } from "@zhinu/core";
 import type { ChatAttachment, ChatEvent, ChatFocus, ChatList, InkAcross, InkDescription, InkInfo, InkSpace, KbWhiteboard, SavedAttachment, Stroke } from "@zhinu/core";
 import type { DrawTarget } from "./ink/draw-mode.ts";
 import type { ChatItem } from "./chat/chat-store.ts";
@@ -169,9 +169,11 @@ export interface ChatHost {
 
 /** The session's shared rooms, and what the app knows of the thing a thread is about. */
 export interface ChatRoomsHost {
-  call<M extends keyof RoomsMethods>(method: M, params: RoomsMethods[M]["params"]): Promise<RoomsMethods[M]["result"]>;
+  call<M extends keyof (RoomsMethods & TasksMethods)>(method: M, params: (RoomsMethods & TasksMethods)[M]["params"]): Promise<(RoomsMethods & TasksMethods)[M]["result"]>;
   /** Something in this room changed. */
   on(fn: (room: string) => void): () => void;
+  /** Something on the shared task list changed (Qixi Q0125); without it there is no list. */
+  onTasks?(fn: () => void): () => void;
   /** Shows it; undefined: this app can't. */
   show?(a: RoomAbout): (() => void) | undefined;
   /** What is open or selected now, for a new thread. */

@@ -7,6 +7,7 @@ export type { ChatEvent, ChatImage, ChatModel, ContextPart, PermissionAsk, Permi
 export * from "./tools.ts";
 export { ALWAYS, ChatTools, searchTools } from "./tool-search.ts";
 export { calledLine } from "./room-tools.ts";
+export { tasksLine } from "./task-tools.ts";
 export { historyLines } from "./history-tools.ts";
 export { PARASITICS_TOOLS } from "./parasitics-tools.ts";
 export * from "./evals.ts";

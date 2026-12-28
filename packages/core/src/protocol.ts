@@ -74,6 +74,7 @@ import type { UnitsMethods } from "./units-protocol.ts";
 import type { LabMethods, LabPending, LabTermLine } from "./lab-protocol.ts";
 import type { LabAsk, LabShared, LabSharedMethods } from "./lab-shared-protocol.ts";
 import type { RoomsMethods } from "./rooms-protocol.ts";
+import type { TasksEvents, TasksMethods } from "./tasks-protocol.ts";
 import type { BigPlotInfo, PlotBigMethods } from "./plot-big.ts";
 import type { DiagnosisMethods } from "./diagnosis-protocol.ts";
 import type { KbInkMethods, KbKeepMethods, KbWhiteboardMethods } from "./kb-ink-protocol.ts";
@@ -659,7 +660,7 @@ export interface KbAbout {
   pointsHere: { rel: string; via: string; text?: string; from: KbItem }[];
 }
 
-export interface Methods extends SimMethods, CodeMethods, ArduinoMethods, TextEditMethods, PythonMethods, DatasheetMethods, Models3dMethods, LayoutEditMethods, TrashMethods, ProjectCopyMethods, RouteMethods, PourMethods, LayoutMeasureMethods, ParasiticsMethods, LibraryMethods, MasksMethods, BindMethods, SystemMethods, UnitsMethods, LabMethods, LabSharedMethods, RoomsMethods, FaultsMethods, AnswersMethods, DiagnosisMethods, KbInkMethods, KbWhiteboardMethods, KbKeepMethods, PlotBigMethods, OpenDialogMethods, WikiMethods, AccessMethods, BackupMethods, AiMethods, AiProgramMethods, ServerMethods, PeopleMethods {
+export interface Methods extends SimMethods, CodeMethods, ArduinoMethods, TextEditMethods, PythonMethods, DatasheetMethods, Models3dMethods, LayoutEditMethods, TrashMethods, ProjectCopyMethods, RouteMethods, PourMethods, LayoutMeasureMethods, ParasiticsMethods, LibraryMethods, MasksMethods, BindMethods, SystemMethods, UnitsMethods, LabMethods, LabSharedMethods, RoomsMethods, TasksMethods, FaultsMethods, AnswersMethods, DiagnosisMethods, KbInkMethods, KbWhiteboardMethods, KbKeepMethods, PlotBigMethods, OpenDialogMethods, WikiMethods, AccessMethods, BackupMethods, AiMethods, AiProgramMethods, ServerMethods, PeopleMethods {
   /** `role`: the role this connection acts in (D0069), from the server's local config; ask for a lower one with `actor.role`. */
   /** `client`: what kind of client this is (D0078), for the session map; otherwise the server guesses from the connection. */
   /**
@@ -1351,7 +1352,7 @@ export interface KbCellInfo {
   name?: string;
 }
 
-export interface Events extends DatasheetEvents, Models3dEvents, LayoutEditEvents, TrashEvents, LayoutMeasureEvents, ParasiticsEvents, PeopleEvents, CodeEvents {
+export interface Events extends DatasheetEvents, Models3dEvents, LayoutEditEvents, TrashEvents, LayoutMeasureEvents, ParasiticsEvents, PeopleEvents, CodeEvents, TasksEvents {
   /** A design was opened (clients reload state). */
   opened: { designId: string; /** Read again because another program changed its files (Qixi Q0102): what to tell the person. */ note?: string };
   /** A cell's buying file changed (Qixi Q0115). */

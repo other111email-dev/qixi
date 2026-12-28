@@ -806,6 +806,7 @@ export function ChatPanel() {
   const host = useMemo(() => niulangChatHost(s.client, live, roomsOn ? {
     call: (m, p) => me.call(m, p as never) as never,
     on: (fn) => me.on("rooms", (e) => fn(e.room)),
+    onTasks: (fn) => me.on("tasks", fn),
     show: (a) => (at.current.items.some((i) => i.id === a.cell) ? () => at.current.open(a.cell) : undefined),
     here: () => {
       const m = at.current.model;

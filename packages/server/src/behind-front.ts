@@ -17,6 +17,7 @@ import { timingSafeEqual } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 import type { AccessLevel } from "@zhinu/core";
 import { type Access, Gate, type Standing } from "./access/gate.ts";
+import { isLocal } from "./access/local.ts";
 import type { ServerMode } from "./access/server-mode.ts";
 import { AccessStore } from "./access/store.ts";
 
@@ -87,6 +88,11 @@ export class GateBehindFront extends Gate {
     const a = super.accessOf(req);
     if (!a || a.via === "program") return a;
     return this.fromFront(req) && this.standing(a) ? a : undefined;
+  }
+
+  /** Through the front, or a program here with this process's own address. */
+  protected override mayWatch(req: IncomingMessage): boolean {
+    return (isLocal(req) || this.fromFront(req)) && super.mayWatch(req);
   }
 
   override standing(a: Access): Standing | undefined {

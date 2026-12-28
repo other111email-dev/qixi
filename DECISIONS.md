@@ -106,7 +106,7 @@ A few records about the project's own working setup are left out, so the numberi
 
 ### Qixi (the whole suite)
 
-Cited in code as Q0001. 116 records.
+Cited in code as Q0001. 118 records.
 
 - **Q0001** Qixi decision records: decisions about the whole suite go in docs/decisions/ with Q ids — accepted
 - **Q0002** 3D views orbit without a stop (one shared rotator in @qixi/workbench); a find pill's marker shows in every view at a size you can see — proposed
@@ -224,6 +224,8 @@ Cited in code as Q0001. 116 records.
 - **Q0121** An agent from outside Qixi is told the essentials with its first answer, says its model's name when it knows no id, and what it makes is told to its person and listed, never opened over their work — proposed
 - **Q0122** Shared rooms in the Chat window, for people and their own agents — proposed
 - **Q0123** A config keeps with each part number what the part was when it was given; when the part has changed since, by whichever way, the number is not sure and that is said — proposed
+- **Q0124** An outside agent can wait to be called, by a request that ends — proposed
+- **Q0125** A shared list of tasks for people and their agents — proposed
 
 ### Zhinü (schematic editor)
 

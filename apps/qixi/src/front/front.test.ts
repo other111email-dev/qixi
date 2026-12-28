@@ -154,6 +154,45 @@ describe("shared rooms (Q0122)", () => {
   }, 60_000);
 });
 
+describe("an agent that waits to be called (Q0124)", () => {
+  it("is reached through the front at its own knowledge base only, and wakes no process", async () => {
+    const mine = await page(mei.id, "Mei"), { key } = await mine.call("ai.program.add", { name: "Hers" });
+    const headers = { "content-type": "application/json", accept: "application/json, text/event-stream", ...PROXY, authorization: `Bearer ${key}` };
+    const post = (body: object, more: Record<string, string> = {}) => new Promise<{ body: string; session: string }>((ok, no) => {
+      const r = request({ host: "127.0.0.1", port: f.port, method: "POST", path: `/k/${mei.id}/mcp`, headers: { ...headers, ...more }, agent: false }, (res) => {
+        let b = "";
+        res.on("data", (d) => (b += d)).on("end", () => ok({ body: b, session: String(res.headers["mcp-session-id"]) }));
+      });
+      r.on("error", no);
+      r.end(JSON.stringify(body));
+    });
+    try {
+      const { session } = await post({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "x", version: "1" } } });
+      const { body } = await post({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "rooms_watch", arguments: {} } }, { "mcp-session-id": session });
+      const token = /qixi-watch-[\w-]{43}/.exec(body)![0], authorization = `Bearer ${token}`;
+      expect(body).toContain(`${ORIGIN}/k/${mei.id}/mcp/watch`);
+      const stop = await ask(`/k/${ann.id}/mcp/watch`, undefined, { authorization }), none = await ask("/k/nothere/mcp/watch", undefined, { authorization }), shared = await ask("/mcp/watch", undefined, { authorization });
+      for (const r of [stop, none, shared]) expect([r.status, r.body, Object.keys(r.headers).sort()]).toEqual([401, none.body, Object.keys(none.headers).sort()]);
+      expect(none.body).toMatch(/^Qixi: STOP/);
+      expect(proc("nothere")).toBeUndefined();
+      for (const h of [{ host: "evil.example" }, { "x-forwarded-proto": "http" }, { origin: ORIGIN }] as Record<string, string>[]) expect((await ask(`/k/${mei.id}/mcp/watch`, undefined, { authorization, ...h })).status).toBe(403);
+      // Not past the front either: the process answers only what comes through it, or a program of this computer.
+      expect((await ask("/mcp/watch", undefined, { authorization }, proc(mei.id)!.port)).status).toBe(403);
+      // The token opens nothing else.
+      for (const path of ["/mcp", "/rpc", "/api/whoami", "/kb-file/README.md"]) expect((await ask(`/k/${mei.id}${path}`, undefined, { authorization })).status, path).toBeGreaterThanOrEqual(401);
+      const held = ask(`/k/${mei.id}/mcp/watch`, undefined, { authorization });
+      await expect.poll(async () => (await mine.call("rooms.list", {})).listening, { timeout: 10_000 }).toBe(true);
+      // It keeps its process from being put to sleep, and doesn't count as somebody's use of it.
+      expect(await proc(mei.id)!.busy()).toMatchObject({ waits: true });
+      const t = await mine.call("rooms.start", { title: "Hers" });
+      await mine.call("rooms.write", { room: t.id, text: "@my agent hello" });
+      expect((await held).body).toMatch(/Qixi: CALLED[^\n]*\n$/);
+    } finally {
+      mine.close();
+    }
+  }, 60_000);
+});
+
 describe("who belongs where", () => {
   const paths = ["/", "/niulang/", "/api/whoami", "/api/designs", "/kb-file/README.md", "/kb-file/_kb/kb.json", "/rpc", "/popout.html", "/api/backup/x"];
   it("somebody who isn't in it gets nothing of it, and isn't told that it is there; the server's owner neither", async () => {

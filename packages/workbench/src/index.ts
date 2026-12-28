@@ -63,6 +63,7 @@ export * from "./session-map/leaves.ts";
 // The app shell (batch 10 item 4, D0234): the top bar both tools share, and the tool manifest.
 export * from "./shell/ShellBar.tsx";
 export * from "./shell/PeopleHere.tsx";
+export * from "./shell/TaskHere.tsx";
 // The design dropdown both tools share (batch 12 item 9, Zhinü D0294).
 export * from "./shell/DesignPicker.tsx";
 export * from "./shell/picker-sections.ts";

@@ -35,6 +35,8 @@ export interface KeptCall extends Whom {
   /** Who said yes or no, and when; none: by the person's setting. */
   by?: string;
   at?: string;
+  /** Not named in the words: its own person wrote again soon after its answer (Q0124). A Qixi from before reads it as a call. */
+  follow?: true;
 }
 export interface KeptMessage {
   id: string;
@@ -63,7 +65,7 @@ export interface RoomMeta {
 
 const ROOM_ID = /^[a-z0-9-]{1,40}$/;
 /** What a file was when it was last read or written here; another stamp: somebody else wrote. */
-const stampOf = (file: string): string => {
+export const stampOf = (file: string): string => {
   try {
     const x = statSync(file, { bigint: true });
     return `${x.ino} ${x.size} ${x.mtimeNs}`;
@@ -73,7 +75,7 @@ const stampOf = (file: string): string => {
 };
 const LOCK_OLD_MS = 10_000;
 /** The change, with nobody else's in between. It is short, so a lock that stands is somebody at this very moment, or one that ended in the middle. */
-function alone<T>(dir: string, run: () => T): T {
+export function alone<T>(dir: string, run: () => T): T {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const lock = join(dir, ".writing");
   for (let i = 0; ; i++) {
@@ -101,7 +103,7 @@ function alone<T>(dir: string, run: () => T): T {
 }
 const BUSY = "Another Qixi over the same folder wrote at the same moment: try again";
 
-function write(file: string, data: string | Uint8Array): void {
+export function write(file: string, data: string | Uint8Array): void {
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
   const tmp = `${file}.${randomUUID().slice(0, 8)}.tmp`;
   writeFileSync(tmp, data, { mode: 0o600 });
@@ -431,6 +433,8 @@ export function isRoomFile(file: string): boolean {
   }
   let dir = dirname(at);
   if (basename(dir) === "files") dir = dirname(dir);
-  if (basename(dir) === "rooms") return basename(at) === "people.json";
+  if (basename(dir) === "rooms") return ["people.json", "tasks.json"].includes(basename(at));
+  // The shared task list (Q0125) keeps words from an agent too.
+  if (basename(dir) === "tasks" && basename(dirname(dir)) === "chat") return existsSync(join(dir, "list.json"));
   return basename(dirname(dir)) === "rooms" && existsSync(join(dir, "room.json"));
 }

@@ -5,7 +5,7 @@
  * The app supplies a `ChatHost` (how a message is sent and the answer streams back) and plugs in its
  * extras: the head (model, settings), its own items and actions, more buttons by the message box.
  */
-import { type ChatAgentState, CLAUDE_CODE_MODE_DEFAULT, claudeCodeModeInfo, claudeCodeMoreThanUsual, type ClaudeCodeMode, type ChatAttachment, type ChatFocus, FILE_FOR_YOU_RE, PERMISSION_ANSWERS, type PermissionRequest } from "@zhinu/core";
+import { type ChatAgentState, CLAUDE_CODE_MODE_DEFAULT, claudeCodeModeInfo, claudeCodeMoreThanUsual, type ClaudeCodeMode, type ChatAttachment, type ChatFocus, FILE_FOR_YOU_RE, PERMISSION_ANSWERS, type PermissionRequest, TASKS_ROOM } from "@zhinu/core";
 import { ChatClaudeCodeCtx } from "./claude-code-mode.tsx";
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { type ChatHost, SHOW_PERMISSION_EVENT, type SlashCommand, type SlashContext } from "../adapters.ts";
@@ -28,6 +28,7 @@ import { chatClock, inkRow, isInkAttachment, shownInkText } from "../ink/chat-in
 import { inkToChat } from "../media/talk-send.ts";
 
 /** A shared room (Q0122): loaded when one is first opened. */
+const TaskPane = lazyPanel(() => import("./rooms/TaskPane.tsx"), "TaskPane");
 const RoomPane = lazyPanel(() => import("./rooms/RoomPane.tsx"), "RoomPane");
 
 type Saved = Awaited<ReturnType<ChatHost["history"]>>;
@@ -434,6 +435,8 @@ export function Chat(p: ChatProps) {
   const notSent = useRef<ChatItem>(undefined);
   const here = useRef(true);
   useEffect(() => { here.current = true; return () => void (here.current = false); }, []);
+  /** Messages that stand in the talk but were never sent, and aren't back in the box either. */
+  const unsent = useRef(new Set<ChatItem>());
   /** False: it wasn't sent. From the box (`boxed`) it then leaves the transcript, and stays in the box (batch 47 item 7). */
   const sendText = async (raw: string, spoken: boolean, boxed = false): Promise<boolean> => {
     if (isChatCommand(raw)) return (await runCommand(raw.trim(), spoken), true);
@@ -481,7 +484,7 @@ export function Chat(p: ChatProps) {
         store.sent = before;
         store.pending = [...own, ...store.pending];
         p.onNotSent?.();
-      }
+      } else unsent.current.add(said);
       store.set([...store.items.filter((x) => !boxed || x !== said), line], false);
       return false;
     } finally {
@@ -515,6 +518,8 @@ export function Chat(p: ChatProps) {
   // the answer ends. × takes one back out. "/" commands never wait: they run at once.
   const [queued, setQueued] = useState<string[]>([]);
   const sendingQueued = useRef(false);
+  // Words that are in no box hold the page too, or a reload by itself would lose them: queued ones, and those that didn't go.
+  useStayWhile(queued.length > 0 || store.items.some((x) => unsent.current.has(x)));
   const [queueTick, setQueueTick] = useState(0);
   useEffect(() => {
     if (lost || running || !queued.length || sendingQueued.current) return;
@@ -593,7 +598,8 @@ export function Chat(p: ChatProps) {
   return (
     <div className={`chat-frame${side ? " with-side" : ""}`} ref={frame}>
     {side && chatList}
-    {rooms && room !== undefined && <RoomPane key={room} rooms={rooms} room={room} narrow={frameW > 0 && frameW < 420} head={chats && !inBar ? menuButton : undefined} over={!side && chatList} />}
+    {rooms && room === TASKS_ROOM && <TaskPane rooms={rooms} head={chats && !inBar ? menuButton : undefined} over={!side && chatList} />}
+    {rooms && room !== undefined && room !== TASKS_ROOM && <RoomPane key={room} rooms={rooms} room={room} narrow={frameW > 0 && frameW < 420} head={chats && !inBar ? menuButton : undefined} over={!side && chatList} />}
     <div
       className="chat"
       hidden={room !== undefined}

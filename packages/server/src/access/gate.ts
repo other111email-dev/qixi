@@ -21,7 +21,7 @@ import { realpathSync } from "node:fs";
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import { join, relative, sep } from "node:path";
 import type { Duplex } from "node:stream";
-import { type AccessAccount, type AccessLevel, type AccessList, AccessRefusal, SERVICE_NAME, type SignInService } from "@zhinu/core";
+import { type AccessAccount, type AccessLevel, type AccessList, AccessRefusal, ROOM_WATCH_PATH, SERVICE_NAME, type SignInService } from "@zhinu/core";
 import type { ServiceAccount } from "./accounts.ts";
 import { ASK_DAYS } from "./asks.ts";
 import { BeforeSignIn } from "./before-sign-in.ts";
@@ -81,6 +81,11 @@ export class Gate {
   onAsking: (waiting: number) => void = () => undefined;
   /** Answers `/mcp` for a program with a key (`@zhinu/mcp/http`, handed in through HostOptions.mcp). */
   programs: ((req: IncomingMessage, res: ServerResponse, access: Access) => void) | undefined;
+  /**
+   * Answers `/mcp/watch` (Q0124) for whoever has a token for just that, which the gate doesn't know: it is no sign-in and no
+   * key, and opens nothing else. The session sets this, and the front where there are several knowledge bases.
+   */
+  watching: ((req: IncomingMessage, res: ServerResponse, token: string) => void) | undefined;
   private readonly sweep: NodeJS.Timeout;
   /** By the store's clock, which a test can hold still. */
   private readonly before = new BeforeSignIn(() => this.store.now());
@@ -276,6 +281,27 @@ export class Gate {
     socket.end(`HTTP/1.1 ${status}\r\nConnection: close\r\nContent-Length: 0\r\n${wait ? `Retry-After: ${wait}\r\n` : ""}\r\n`, () => socket.destroy());
   }
 
+  /** Asked for as a program here asks, or under this server's own name over https. */
+  protected mayWatch(req: IncomingMessage): boolean {
+    if (isLocal(req)) return localHost(req.headers.host);
+    return this.signIn && this.named(req) && this.https(req) && !this.withoutHttps(req);
+  }
+  /** A server's proxy says that this came without https. */
+  private withoutHttps(req: IncomingMessage): boolean {
+    return !!this.server && String(req.headers["x-forwarded-proto"] ?? "https").split(",").at(-1)!.trim().toLowerCase() !== "https";
+  }
+  private watch(req: IncomingMessage, res: ServerResponse): true {
+    // Everybody counts, with a token too: it can't be looked at before.
+    const wait = this.before.ask(req, "other");
+    if (wait) return this.tooMany(res, wait, false);
+    // Never for a page: what a page sends with a header of its own from elsewhere says where it is from.
+    const h = req.headers;
+    if (!this.watching || h.origin !== undefined || !this.mayWatch(req)) this.text(res, 403, "Refused: this address is for a command that rooms_watch gave\n");
+    else if (req.method !== "GET") this.text(res, 405, "Refused: only GET\n");
+    else this.watching(req, res, /^Bearer (\S{1,100})$/.exec(h.authorization ?? "")?.[1] ?? "");
+    return true;
+  }
+
   /** True when the gate answered the request itself: the sign-in page, or a refusal. */
   answers(req: IncomingMessage, res: ServerResponse): boolean {
     const path = pathOf(req);
@@ -283,6 +309,7 @@ export class Gate {
       this.text(res, 400, "Bad address\n");
       return true;
     }
+    if (path === ROOM_WATCH_PATH) return this.watch(req, res);
     if (this.server && !this.named(req)) {
       if (this.accessOf(req)) return false; // a program of this account, at this computer's own address
       const wait = this.before.ask(req, "other");
@@ -291,7 +318,7 @@ export class Gate {
       return true;
     }
     // The proxy says the browser came without https: its cookie wouldn't be sent, and a link would be readable on the way.
-    if (this.server && String(req.headers["x-forwarded-proto"] ?? "https").split(",").at(-1)!.trim().toLowerCase() !== "https") {
+    if (this.withoutHttps(req)) {
       this.text(res, 403, "Refused: open this Qixi over https\n");
       return true;
     }

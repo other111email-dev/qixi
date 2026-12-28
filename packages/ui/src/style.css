@@ -439,6 +439,27 @@ button.icon-round.primary { font-size: 15px; font-weight: 700; }
 [data-testid="room"] .chat-line, [data-testid="room"] .chat-line .chat-menu-anchor { min-width: 0; } [data-testid="room"] .chat-line-item { white-space: normal; text-align: right; }
 .room-calls { max-height: 260px; overflow-y: auto; max-width: 100%; box-sizing: border-box; }
 .room-calls-note { font-size: 11px; padding: 4px 8px; max-width: 260px; }
+/* The shared task list (Qixi Q0125), and who works on this cell. */
+[data-testid="tasks"] .chat-list > * { flex: none; }
+.task { border: 1px solid var(--border); border-radius: 12px; background: var(--bar); }
+.task-open { all: unset; box-sizing: border-box; display: block; width: 100%; padding: 8px 12px; cursor: pointer; border-radius: 12px; overflow-wrap: anywhere; }
+.task-open:focus-visible { outline: 2px solid var(--accent); }
+.task-open b { display: block; font-weight: 600; }
+.task-who { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; font-size: 12px; color: var(--muted); margin-top: 2px; }
+.task-who.bad, .task-more dd .bad { color: var(--warn); }
+.task-more { padding: 0 12px 10px; display: flex; flex-direction: column; gap: 6px; }
+.task-more dl { margin: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 3px 12px; font-size: 13px; } .task-more dt { color: var(--muted); } .task-more dd { margin: 0; min-width: 0; overflow-wrap: anywhere; } .task-more .task-row { display: contents; } .task-more .task-said { white-space: pre-wrap; }
+.task-more .good { color: var(--good); } .task-more dd .muted { font-size: 12px; }
+.task-more textarea { width: 100%; box-sizing: border-box; font: inherit; font-size: 14px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); color: var(--fg); }
+.task .chat-actions, .task-form .chat-actions, .task-pick .chat-actions, .task-form .pick-row, .task-more .pick-row, .task-pick .pick-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.task-form { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid var(--accent); border-radius: 12px; background: var(--bar); }
+.task-form label { font-size: 12px; color: var(--muted); display: flex; flex-direction: column; gap: 2px; } .task-form input { font: inherit; font-size: 14px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); color: var(--fg); min-width: 0; }
+.task-tabs { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; } .task-tabs .chat-box-spacer { flex: 1; }
+.task-pick { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; font-size: 13px; background: var(--soft); }
+[data-testid="tasks"] .chat-line, [data-testid="tasks"] .chat-line .chat-menu-anchor { min-width: 0; } [data-testid="tasks"] .chat-line-item { white-space: normal; text-align: right; }
+.task-here { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font-size: 12px; color: var(--muted); } .task-here-word { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 1400px) { .task-here-word { max-width: 110px; } }
+@media (max-width: 1050px) { .task-here-word { display: none; } }
 .room-readonly, .room-error, .room-about { padding: 4px 10px; }
 /* "Now on: …" across the transcript when the person moved to another design or item mid-chat (batch 24 item 6, D0447). */
 .chat-divider { display: flex; align-items: center; gap: 8px; margin: 10px 0; color: var(--muted); font-size: 12px; }
@@ -1386,6 +1407,12 @@ body:has(> .popout-note) > .dv-popout-window { position: relative !important; fl
 .ink-tools.at-left { justify-content: flex-start; } /* a narrow phone: the tools start at the left (batch 50 item 14) */
 .ink-tools :is(.chip, .mini, button.primary) { min-height: 30px; padding: 3px 12px; font-size: 12px; white-space: nowrap; display: inline-flex; align-items: center; gap: 2px; }
 .ink-tools .mini:disabled, .ink-tools .chip:disabled { opacity: 0.5; cursor: default; }
+/* A finger has no keys: their letters go, so the buttons are narrower (Ben, 2026-12-28). */
+@media (pointer: coarse) { .ink-tools kbd, .key-strip-k kbd { display: none; } }
+.ink-tools.at-left { gap: 5px; padding: 6px 8px; border-radius: 18px; }
+.ink-tools.at-left .sep { display: none; }
+.ink-tools.at-left :is(.chip, .mini, button.primary) { min-height: 34px; padding: 3px 9px; }
+.ink-tools.at-left .chip.ink-swatch { min-width: 34px; padding: 3px; }
 .ink-tools kbd { font-size: 10.5px; padding: 0 4px; color: var(--muted); }
 .ink-tools .sep { width: 1px; align-self: stretch; background: var(--border); margin: 2px 2px; }
 /* Colour swatches stay round; picked, the .chip.on ring in --accent. */

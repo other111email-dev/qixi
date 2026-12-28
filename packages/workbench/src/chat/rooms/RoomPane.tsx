@@ -102,16 +102,16 @@ export function RoomPane({ rooms, room, head, over, narrow }: { rooms: RoomsStat
       {mayWrite ? (
         <RoomBox key={room} rooms={rooms} room={room} people={people} mayFile={starting || !!read?.room.mayFile} sent={() => { atEnd.current = true; setErr(undefined); }} />
       ) : read && <div className="msg-info room-readonly">You can read this thread. Writing in it needs the permission Edit.</div>}
-      {me?.agent && rooms.list && <div className="chat-line" aria-label="Chat settings"><WhenMenu mine={rooms.list.whenCalled} set={(whenCalled) => void host.call("rooms.mine", { whenCalled }).then(rooms.refresh, (e: Error) => setErr(plainError(e)))} /></div>}
+      {me?.agent && rooms.list && <div className="chat-line" aria-label="Chat settings"><WhenMenu mine={rooms.list.whenCalled} listening={!!rooms.list.listening} set={(whenCalled) => void host.call("rooms.mine", { whenCalled }).then(rooms.refresh, (e: Error) => setErr(plainError(e)))} /></div>}
     </div>
   );
 }
 
-function WhenMenu({ mine, set }: { mine: WhenCalled; set(w: WhenCalled): void }) {
+function WhenMenu({ mine, listening, set }: { mine: WhenCalled; listening: boolean; set(w: WhenCalled): void }) {
   const m = useMenu();
   return (
     <div className="chat-menu-anchor" ref={m.box}>
-      <button type="button" className="chat-line-item" aria-haspopup="menu" aria-expanded={m.open} title="When somebody else calls your agent in a shared room" onClick={() => m.setOpen((o) => !o)}>When my agent is called: {WHEN.find((x) => x.value === mine)!.label} ▾</button>
+      <button type="button" className="chat-line-item" aria-haspopup="menu" aria-expanded={m.open} title={`When somebody else calls your agent in a shared room.${listening ? " It listens now: a call it may answer reaches it at once" : ""}`} onClick={() => m.setOpen((o) => !o)}>When my agent is called: {WHEN.find((x) => x.value === mine)!.label}{listening ? " · listening" : ""} ▾</button>
       {m.open && (
         <div className="chat-menu chat-menu-up chat-menu-right" role="menu" aria-label="When my agent is called">
           {WHEN.map((x) => <button key={x.value} type="button" role="menuitemradio" aria-checked={x.value === mine} className={x.value === mine ? "on" : ""} onClick={() => { m.setOpen(false); set(x.value); }}><span>{x.label}</span><span className="muted">{x.line}</span></button>)}
@@ -154,6 +154,7 @@ function Message({ m, room, host, fail, answered }: { m: RoomMessage; room: stri
         <details className="tool" open={raw}><summary>✓ {m.helpers.length} helper{m.helpers.length === 1 ? "" : "s"} worked on this</summary>{m.helpers.map((h, i) => <div key={i}>{h}</div>)}</details>
       ) : null}{files}</>}
       {waits && waits.length > 0 && <div className="muted room-note">{waits.map((c) => (c.state === "waiting" ? `${c.name}'s agent answers only if ${c.name} says yes.` : c.state === "no" ? `${c.name} said not now.` : `${c.name} lets nobody call their agent now.`)).join(" ")}</div>}
+      {me && m.calls?.some((c) => c.you && c.follow) && <div className="muted room-note">Your agent gets this too, since it just answered you here.</div>}
       {more}
       {call?.state === "waiting" && (
         <div className="chat-permission" role="group" aria-label={`${who} calls your agent`}>
@@ -314,6 +315,7 @@ function RoomBox({ rooms, room, people, mayFile, sent }: { rooms: RoomsState; ro
   };
   const add = (list: readonly File[]) => {
     if (!list.length) return;
+    if (starting && busy) return setErr("The thread is just starting: add it again in a moment.");
     if (!mayFile) return setErr("Adding files needs the permission Edit.");
     setReading((n) => n + 1);
     // One lot after the other, each onto what is there then.
@@ -337,7 +339,8 @@ function RoomBox({ rooms, room, people, mayFile, sent }: { rooms: RoomsState; ro
       }
       await host.call("rooms.write", { room: to, text: words, ...(files.length ? { files: files.map(({ name, data }) => ({ name, data })) } : {}) });
       setErr(undefined);
-      setFiles([]);
+      // Only what went: one added meanwhile waits for the next message.
+      setFiles(have.current.filter((f) => !files.includes(f)));
       setText((t) => (t === text ? "" : t));
       sent();
       if (starting) {
@@ -357,7 +360,7 @@ function RoomBox({ rooms, room, people, mayFile, sent }: { rooms: RoomsState; ro
       {reading > 0 && <div className="muted room-note" role="status">Getting the file ready…</div>}
       {files.length > 0 && (
         <div className="chat-attach" aria-label="Files for your next message">
-          {files.map((f, i) => <div key={i} className="room-att"><Attachment f={f} /><button type="button" className="mini close" aria-label={`Take ${f.name} out`} onClick={() => setFiles(files.filter((_, j) => j !== i))}>×</button></div>)}
+          {files.map((f, i) => <div key={i} className="room-att"><Attachment f={f} />{f.note && <span className="muted room-att-note">{f.note}</span>}<button type="button" className="mini close" aria-label={`Take ${f.name} out`} onClick={() => setFiles(files.filter((_, j) => j !== i))}>×</button></div>)}
         </div>
       )}
       <input ref={file} type="file" multiple hidden aria-label="Attach files" onChange={(e) => { add([...(e.target.files ?? [])]); e.target.value = ""; }} />
@@ -375,6 +378,8 @@ function RoomBox({ rooms, room, people, mayFile, sent }: { rooms: RoomsState; ro
           <textarea
             data-kept
             ref={box}
+            // A thread that starts gets a box of its own: what came in here meanwhile would be gone.
+            readOnly={starting && busy}
             value={text}
             rows={1}
             maxLength={ROOM_LIMITS.text}

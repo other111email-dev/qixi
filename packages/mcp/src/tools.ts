@@ -12,10 +12,11 @@
  * (`addons.tools`) and runs them there (`addons.tool.run`), as this agent.
  */
 import { calledLine, runTool, SessionLink, TOOLS, toolsFor } from "@zhinu/agent";
-import { type Actor, connectSession, type JoinOptions, type Methods, type SessionClient } from "@zhinu/core";
+import { type Actor, connectSession, type JoinOptions, type Methods, moduleById, type SessionClient } from "@zhinu/core";
 import { socketWith, tokenFor } from "./find-qixi.ts";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
+import { taskHint } from "./task-hint.ts";
 
 /** A zod shape for MCP from a JSON Schema's top-level properties: loose (the session checks the arguments against the tool's own schema). */
 function looseShape(schema: Record<string, unknown>): Record<string, z.ZodType> {
@@ -52,6 +53,8 @@ export interface Bridge {
   link: SessionLink;
   /** Show the tools for these add-ons (what the session says is on). */
   sync(on: ReadonlySet<string>): void;
+  /** What to answer for a tool that is known and not on now; undefined: it may be called. */
+  off(name: string): string | undefined;
   /** Ask the session now (on start, so the first tools/list is right when Zhinü is running). */
   refresh(): Promise<void>;
 }
@@ -61,6 +64,7 @@ export function registerTools(server: McpServer, opts: BridgeOptions): Bridge {
   const note = () => (opts.firstCallNote?.() ?? []).map((text) => ({ type: "text" as const, text }));
   /** Somebody may have called this agent in a shared room (Qixi Q0122): asked for after an answer, and only when something changed there. */
   let roomsOn = false, roomsNew = false;
+  const tasks = taskHint();
   const called = async () => {
     if (!roomsOn || !roomsNew) return [];
     roomsNew = false;
@@ -118,7 +122,7 @@ export function registerTools(server: McpServer, opts: BridgeOptions): Bridge {
         await prepare(extra);
         const c2 = await link.get();
         const r = await c2.call("addons.tool.run", { name: t.name, args });
-        return { content: [{ type: "text" as const, text: r.text }, ...note(), ...(await called())], ...(r.isError ? { isError: true } : {}) };
+        return { content: [{ type: "text" as const, text: r.text }, ...note(), ...(await called()), ...(roomsOn ? await tasks.line(() => link.get()) : [])], ...(r.isError ? { isError: true } : {}) };
       });
       host.set(t.name, r);
     }
@@ -127,8 +131,11 @@ export function registerTools(server: McpServer, opts: BridgeOptions): Bridge {
       else if (!want.has(name) && r.enabled) r.disable();
     }
   };
+  /** Some session has said which add-ons are on. */
+  let reached = false;
   const watch = async (c: SessionClient) => {
     roomsNew = true;
+    tasks.watch(c);
     c.on("rooms", () => void (roomsNew = true));
     c.on("features", (s) => {
       sync(new Set(s.on));
@@ -136,6 +143,7 @@ export function registerTools(server: McpServer, opts: BridgeOptions): Bridge {
     });
     try {
       sync(new Set((await c.call("features.list", {})).on));
+      reached = true;
     } catch {
       /* an older Zhinü without modules: leave the tools as they are */
     }
@@ -169,7 +177,7 @@ export function registerTools(server: McpServer, opts: BridgeOptions): Bridge {
       const r = await runTool(t.name, args, link);
       // A tool's pictures (D0308) as MCP image content, before the words.
       const images = (r.images ?? []).map((i) => ({ type: "image" as const, data: i.data, mimeType: i.mediaType }));
-      return { content: [...images, { type: "text" as const, text: r.text }, ...note(), ...(await called())], ...(r.isError ? { isError: true } : {}) };
+      return { content: [...images, { type: "text" as const, text: r.text }, ...note(), ...(await called()), ...(roomsOn ? await tasks.line(() => link.get()) : [])], ...(r.isError ? { isError: true } : {}) };
     });
     registered.set(t.name, r);
   }
@@ -177,6 +185,12 @@ export function registerTools(server: McpServer, opts: BridgeOptions): Bridge {
   return {
     link,
     sync,
+    off: (name) => {
+      if ((registered.get(name) ?? host.get(name))?.enabled !== false) return undefined;
+      if (!reached) return `${name} belongs to an add-on, and Qixi hasn't said yet which are on: it may not be running. Ask your person to open Qixi, then try again.`;
+      const module = TOOLS.find((t) => t.name === name)?.module, m = module === undefined ? undefined : moduleById(module);
+      return `${name} belongs to ${m ? `the add-on "${m.name}"` : "an add-on"}, which is off in this knowledge base. Your person can turn it on in Qixi's Settings, under Add-ons; list_features shows what is on.`;
+    },
     refresh: async () => {
       try {
         await link.get();
@@ -184,5 +198,30 @@ export function registerTools(server: McpServer, opts: BridgeOptions): Bridge {
         /* Zhinü isn't running yet: core tools; the first tool call connects */
       }
     },
+  };
+}
+
+interface Said { method?: string; id?: string | number; params?: unknown }
+/**
+ * Lists tools, and calls one, only once Qixi has said which add-ons are on (`known`; at most 10 s): a program that knows the tools
+ * from before may call one at once. Until then an add-on's tools are off, and the SDK would answer "Tool … disabled", which tells
+ * nobody what to do; one that is off all the same is answered in a sentence. Set on a transport that the server is connected to.
+ */
+export function afterFeatures(transport: { onmessage?: ((m: never, extra?: never) => void) | undefined; send(m: never, options?: never): Promise<void> }, bridge: Pick<Bridge, "off" | "refresh">, known: () => Promise<unknown>): void {
+  const handle = transport.onmessage!;
+  let ready: Promise<unknown> | undefined, over = false;
+  const go = (msg: never, extra?: never, again = false): void => {
+    const m = msg as Said, name = m.method === "tools/call" ? (m.params as { name?: unknown } | undefined)?.name : undefined;
+    const off = m.id !== undefined && typeof name === "string" ? bridge.off(name) : undefined;
+    if (off === undefined) return handle(msg, extra);
+    // Qixi may have been opened since: asked once more before saying no.
+    if (!again) return void bridge.refresh().then(() => go(msg, extra, true));
+    void transport.send({ jsonrpc: "2.0", id: m.id, result: { content: [{ type: "text", text: off }], isError: true } } as never, { relatedRequestId: m.id } as never).catch(() => undefined);
+  };
+  transport.onmessage = (msg: never, extra?: never) => {
+    const m = msg as Said;
+    if (over || (m.method !== "tools/list" && m.method !== "tools/call")) return go(msg, extra);
+    ready ??= Promise.race([known(), new Promise((r) => setTimeout(r, 10_000).unref?.())]).finally(() => (over = true));
+    void ready.then(() => go(msg, extra), () => go(msg, extra));
   };
 }

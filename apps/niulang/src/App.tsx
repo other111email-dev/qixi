@@ -34,7 +34,7 @@ import { KeymapCtx, NIULANG_APP_ACTIONS, NiulangHotkeys, niulangKeys, useKeymap,
 import { tabInkKeep } from "./ink-unsaved.ts";
 import { kbInkStore, type KbInkEvents, kbWhiteboardStore, type KbCall, whiteboardItem } from "./stores.ts";
 import { NiulangSettingsCtx, SettingsPanel } from "./settings.tsx";
-import { applyViewCube, connectionLost, looksOnly, setDrawLooksOnly, justReloaded, lazyPanel, narrowWindow, PeopleHere, useConnectionLost, usePeopleHere, watchLine, watchTyping } from "@qixi/workbench";
+import { applyViewCube, connectionLost, looksOnly, setDrawLooksOnly, justReloaded, lazyPanel, narrowWindow, PeopleHere, TaskHere, useConnectionLost, usePeopleHere, watchLine, watchTyping } from "@qixi/workbench";
 // Windows whose code loads the first time they open (batch 41 p2, F20): the library (its own 3D previews) and the
 // Knowledge window; the sketcher and the Drawing window since batch 44.
 const LibraryPanel = lazyPanel(() => import("./library-panel.tsx"), "LibraryPanel");
@@ -553,7 +553,7 @@ function Bar({ theme, companion, api, shown, sessionMap }: { theme: Theme; compa
   useEffect(() => setDrawLooksOnly(looksOnly(s.client as never))); // the level can change while connected
   const asks = useSharedAsks(s.client as never) + useJoinAsks(s.client as never);
   const pending = (useFeaturesState(s.client as never)?.pending.length ?? 0) + asks;
-  const people = usePeopleHere(s.client), lost = useConnectionLost();
+  const people = usePeopleHere(s.client), lost = useConnectionLost(), tasksOn = useAddons(s.client).includes("rooms");
   const leavesMarker = useLeavesMarker(s.client as never, true, s.me.id, sessionMap);
   // New cells not seen yet (batch 25 review: with the Files window closed or on Files, they'd show nowhere): a count on
   // Files while the workspace isn't in sight. Seeing the workspace takes them off (workspace-panel.tsx).
@@ -589,7 +589,7 @@ function Bar({ theme, companion, api, shown, sessionMap }: { theme: Theme; compa
       chat={{ on: !!shown.chat, toggle: () => toggleWindow(api.current, "chat") }}
       theme={{ choice: theme.choice, set: theme.setChoice }}
       conn={lost ? { mode: "offline", label: "Offline", title: lost.words } : { mode: "live", label: s.me.id, title: "Connected to the session: changes are recorded as yours, and agents can join" }}
-      afterConn={<PeopleHere people={people} />}
+      afterConn={<><PeopleHere people={people} />{tasksOn && <TaskHere client={s.client} cell={s.model?.id} />}</>}
     />
   );
 }

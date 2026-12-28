@@ -77,6 +77,15 @@ test("Zhinü: alone nothing of it; then two people and an agent write in General
   test.setTimeout(240_000);
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
+  // Holds back the start of a thread, as a slow connection does (below).
+  let holdStart = false, letGo = () => {};
+  await page.routeWebSocket(/\/rpc/, (ws) => {
+    const server = ws.connectToServer();
+    ws.onMessage((m) => {
+      if (holdStart && String(m).includes('"rooms.start"')) letGo = () => server.send(m);
+      else server.send(m);
+    });
+  });
   await signIn(page, link);
   ben = await sessionOf(page);
   await menu(page).click();
@@ -156,6 +165,20 @@ test("Zhinü: alone nothing of it; then two people and an agent write in General
   await room.getByRole("button", { name: "Picture board.jpg" }).click();
   await expect(room.getByTestId("room-doc").locator("img")).toHaveCount(1);
 
+  // His agent listens (Q0124): the line says so, and what he writes after its answer to him, without @, ends its request.
+  await say(george, "@my agent did you order them?");
+  await expect.poll(() => run("rooms_read")).toContain("did you order them?");
+  await run("rooms_write", { room: "general", text: "No, only checked." });
+  await expect(george.getByTestId("room")).toContainText("No, only checked.");
+  const [, watchToken, watchUrl] = /Bearer (\S+)" "(\S+)"/.exec(await run("rooms_watch"))!;
+  const held = fetch(watchUrl!, { headers: { authorization: `Bearer ${watchToken}` } }).then((r) => r.text());
+  await expect(george.getByRole("button", { name: /^When my agent is called: .* listening/ })).toBeVisible();
+  await shot(george, "2b-listening");
+  await say(george, "And the value of R1?");
+  await expect(george.getByText("Your agent gets this too, since it just answered you here.")).toBeVisible();
+  expect(await held).toContain("Qixi: CALLED");
+  await expect(george.getByRole("button", { name: /^When my agent is called: .* listening/ })).toHaveCount(0);
+
   // A page someone sends is never shown.
   await room.locator('input[type="file"]').setInputFiles({ name: "page.html", mimeType: "text/html", buffer: Buffer.from("<script>window.hit=1</script><h1>Hi</h1>") });
   await expect(room.locator(".room-att")).toHaveCount(1);
@@ -171,7 +194,15 @@ test("Zhinü: alone nothing of it; then two people and an agent write in General
   await expect(page.locator(".chat-tab-where")).toHaveText("everyone in this knowledge base");
   await expect(page.locator(".room-msg")).toHaveCount(0); // nothing of General in it
   await shot(page, "5-new-thread");
+  // While it starts, someone writes elsewhere: a newer list without the thread is no reason to leave it (batch 57).
+  holdStart = true;
+  const news = page.getByTestId("room-list").locator(".room-new");
+  const before = await news.count();
   await say(page, "Which colour do we want?\nI can order the LED.");
+  await g.call("rooms.write", { room: "general", text: "Meanwhile, something else." });
+  await expect(news).toHaveCount(before + 1);
+  holdStart = false;
+  letGo();
   await expect(page.locator(".chat-tab")).toContainText("Which colour do we want?");
   await expect(george.getByTestId("room-list")).toContainText("Which colour do we want?");
   await expect(george.getByTestId("room-list").locator(".room-new")).toHaveCount(1);

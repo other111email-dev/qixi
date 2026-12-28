@@ -79,7 +79,7 @@ function follow(deck: string, cwd: string, seen: Set<string>, vars: Record<strin
     } else if (/^~[/\\]/.test(name)) path = join(homedir(), name.slice(2));
     for (const abs of isAbsolute(path) ? [path] : [...dirs].map((d) => join(d, path))) {
       if (seen.has(abs) || !existsSync(abs)) continue;
-      const no = isRoomFile(abs) ? "it belongs to the shared rooms of the Chat window" : mayNotRead(abs);
+      const no = isRoomFile(abs) ? "it belongs to the shared rooms or tasks of the Chat window" : mayNotRead(abs);
       if (no) return `${from} includes ${name}, which isn't read: ${no}`;
       seen.add(abs);
       if (!statSync(abs).isFile()) {

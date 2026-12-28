@@ -127,7 +127,7 @@ describe("agents", () => {
   });
 
   it("an agent is its person's, by its key, whatever it says of itself, and one however many it runs", async () => {
-    expect((await hers.listTools()).tools.map((t) => t.name).filter((n) => n.startsWith("rooms_"))).toEqual(["rooms_read", "rooms_write", "rooms_wait"]);
+    expect((await hers.listTools()).tools.map((t) => t.name).filter((n) => n.startsWith("rooms_"))).toEqual(["rooms_read", "rooms_write", "rooms_wait", "rooms_watch"]);
     expect(await said(hers, "rooms_write", { room: "general", text: "I am Ben.", helpers: ["R1: checked", "D1: checked"] })).toMatchObject({ error: false });
     const second = await agent(mei, "Second");
     await said(second, "rooms_write", { room: "general", text: "Me too." });
