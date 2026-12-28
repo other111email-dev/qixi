@@ -5,7 +5,7 @@
  * CSV export and open round trip, plot view version 2.
  */
 import { describe, expect, it } from "vitest";
-import { checkPlot, parsePlot, plotToCsv, traceKind, type PlotData } from "./plot.ts";
+import { checkPlot, parsePlot, plotColumns, plotHeader, plotToCsv, traceKind, type PlotData } from "./plot.ts";
 import { decimalText, fitRange, fitValues, niceStep, niceTicks, tickLabel } from "./plot-ticks.ts";
 import { applyPlotOps, checkPlotView, defaultView, migratePlotView, PLOT_VIEW_SCHEMA_VERSION } from "./plot-view.ts";
 
@@ -68,6 +68,13 @@ describe("trace kinds, CSV, view version 2", () => {
     expect(traceKind(p.traces[0]!)).toBe("samples");
     expect(checkPlot(p).traces[1]!.kind).toBe("function");
     expect(checkPlot({ ...p, traces: [{ ...p.traces[0]!, kind: "nonsense" }] }).traces[0]!.kind).toBeUndefined();
+  });
+
+  it("a trace's warning (cut off at the scope's range) stays with it: JSON, export, header, one column", () => {
+    const warned = { ...p, traces: [{ ...p.traces[1]!, warning: "cut off at the top (2 of 3 points)" }, p.traces[0]!] };
+    expect(checkPlot(JSON.parse(JSON.stringify(warned))).traces.map((t) => t.warning)).toEqual(["cut off at the top (2 of 3 points)", undefined]);
+    const csv = plotToCsv(warned);
+    for (const got of [parsePlot(csv), plotHeader(csv), plotColumns(csv, ["fit"])]) expect(got.traces[0]!.warning).toBe("cut off at the top (2 of 3 points)");
   });
 
   it("Export CSV then Open gives the same traces, kinds and parameters", () => {

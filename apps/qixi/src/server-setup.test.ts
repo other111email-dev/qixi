@@ -785,10 +785,17 @@ writeFileSync(out + "/program.json", JSON.stringify({ build: { ok: true } }, nul
     file(join(tmp, "full"), "");
     commands();
     const full = await update();
-    expect(full.out).toMatch(/building [^]*need 2\.5 GB free[^]*Qixi \S+ runs\./);
+    expect(full.out).toMatch(/Qixi stops twice in this update[^]*building [^]*need 2\.5 GB free[^]*Qixi \S+ runs\./);
     expect(full.code).toBe(0);
     expect(commands().filter((c) => c === STOP)).toHaveLength(1);
     unlinkSync(join(tmp, "full"));
+    // Room for the tools and not for the next backup too: 2.6 GB free, 300 MB of data.
+    file(join(bin, "du"), `#!/bin/sh\ncase "$1" in -sk) echo "300000 x" ;; *) exec /usr/bin/du "$@" ;; esac\n`, 0o755);
+    const roomy = readFileSync(join(bin, "df"), "utf8");
+    file(join(bin, "df"), roomy.replace("9000000", "2600000"), 0o755);
+    expect(run("arduino").out).toMatch(/beside 292 MB for the next backup/);
+    file(join(bin, "df"), roomy, 0o755);
+    unlinkSync(join(bin, "du"));
     did();
     net(false);
     for (const f of ["var/cache/qixi-build/.arduino/big", "opt/qixi/.arduino-new/big"]) file(at(f), "x");
@@ -888,6 +895,33 @@ writeFileSync(out + "/program.json", JSON.stringify({ build: { ok: true } }, nul
     net(true);
     expect((await update()).code).toBe(0);
     expect(readFileSync(join(tools, "libraries/Servo/version"), "utf8")).toBe("Servo@1.3.0\n");
+    // A run that died between taking the old ones away and putting the new ones there: the old are back, nothing is fetched.
+    did();
+    spawnSync("mv", [tools, at("opt/qixi/.arduino-old")]);
+    expect(run("arduino").code).toBe(0);
+    expect(did()).toBe("");
+    expect(existsSync(join(tools, "QIXI"))).toBe(true);
+    // Put there by hand before, with a Pico's compiler: a set without one doesn't take its place.
+    unlinkSync(join(tools, "QIXI"));
+    file(join(tools, "mine"), "");
+    file(join(tmp, "no-pico"), "");
+    expect(run("arduino").code).toBe(1);
+    unlinkSync(join(tmp, "no-pico"));
+    expect(existsSync(join(tools, "mine"))).toBe(true);
+    // The new ones can't be put there: the hand-filled folder is back in its place.
+    file(join(bin, "mv"), `#!/bin/sh\ncase "$*" in *.arduino-new*) echo "no mv today" >&2; exit 1 ;; esac\nexec /bin/mv "$@"\n`, 0o755);
+    const unplaced = run("arduino");
+    unlinkSync(join(bin, "mv"));
+    expect(unplaced.out).toMatch(/couldn't be put in place/);
+    expect(existsSync(join(tools, "mine"))).toBe(true);
+    // Qixi doesn't answer after the restart for them: the update had worked, and the way back is named.
+    file(join(bin, "mv"), `#!/bin/sh\ncase "$*" in *.arduino-new*) basename "$(readlink "${at("opt/qixi/current")}")" >"${at("broken")}" ;; esac\nexec /bin/mv "$@"\n`, 0o755);
+    const silent = await update();
+    unlinkSync(join(bin, "mv"));
+    unlinkSync(at("broken"));
+    expect(silent.out).toMatch(/the update to \S+ had worked, and the data from before it is backed up[^]*sudo qixi-server back/);
+    expect(silent.code).toBe(1);
+    spawnSync("rm", ["-rf", ...readdirSync(at("opt/qixi")).filter((n) => n.startsWith("arduino-by-hand-")).map((n) => at("opt/qixi", n))]);
     // Put there by hand before: kept beside the new ones. Tools of one's own, named in the settings: left alone.
     unlinkSync(join(tools, "QIXI"));
     file(join(tools, "mine"), "");

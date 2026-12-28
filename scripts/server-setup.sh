@@ -245,7 +245,18 @@ pins() { grep -v '^#' "$1" | awk -F '\t' -v s="$SYSTEM" '$3 == s || $3 == "all"'
 # The settings name other tools: those are somebody's own.
 arduino_elsewhere() { [ -f "$ENV_FILE" ] && grep -E '^ARDUINO_(DIRECTORIES_DATA|PACKAGES)=' "$ENV_FILE" | grep -vxF 'ARDUINO_DIRECTORIES_DATA=/opt/qixi/arduino'; }
 arduino_named() { grep -qE '^ARDUINO_(DIRECTORIES_DATA|PACKAGES)=' "$ENV_FILE"; }
-arduino_has() { local h; h=$(cat "$ARDUINO/QIXI" 2>/dev/null) || true; [[ " $h " == *" $1 "* ]]; }
+# A folder that a person filled has no QIXI: with a Pico's compiler in it, no set without one takes its place.
+arduino_has() {
+  if [ "$1" = pico ] && [ ! -e "$ARDUINO/QIXI" ] && [ -d "$ARDUINO/packages/arduino/tools/arm-none-eabi-gcc" ]; then return 0; fi
+  local h; h=$(cat "$ARDUINO/QIXI" 2>/dev/null) || true; [[ " $h " == *" $1 "* ]]
+}
+# Whether <list> will have something fetched.
+arduino_due() {
+  [ -f "$1" ] && [ ! -e "$NO_ARDUINO" ] && ! arduino_elsewhere >/dev/null || return 1
+  local mark g; mark=$(pins "$1" | sha256sum | cut -c1-64)
+  for g in uno pico; do { arduino_has "$mark" && arduino_has $g; } || arduino_fails "$mark" $g || return 0; done
+  return 1
+}
 arduino_fails() { grep -qxF "$1 $2" "$ARDUINO_FAILS" 2>/dev/null; }
 compiler_of() { if [ "$1" = uno ]; then echo avr-gcc; else echo arm-none-eabi-gcc; fi; }
 # What a fetch or a build of examples leaves, also one that was cut off; and nothing of the build user runs on.
@@ -264,7 +275,7 @@ arduino_as() {
 # arduino_tools <list>: fetches the parts of the list that aren't there into $ARDUINO_NEW, with those that are. False when
 # something is still missing; says why itself.
 arduino_tools() {
-  local list=$1 mark work=$BUILD/.arduino want="" got="" left="" file sum f g core dirs free again="Again: sudo qixi-server arduino"
+  local list=$1 mark work=$BUILD/.arduino want="" got="" left="" file sum f g core dirs free need data again="Again: sudo qixi-server arduino"
   [ ! -e "$NO_ARDUINO" ] || return 0
   if arduino_elsewhere >/dev/null; then say "the Arduino tools: $ENV_FILE names your own, so none are fetched"; return 0; fi
   if ! pins "$list" | grep -q '^cli'; then say "note: there are no Arduino tools for $SYSTEM; going on without them"; return 1; fi
@@ -279,7 +290,10 @@ arduino_tools() {
   if [ -z "$want" ]; then [ -z "$left" ]; return; fi
   for f in "$OPT" "$BUILD"; do
     free=$(df -Pk "$f" | awk 'NR==2 {print $4}')
-    if [ "${free:-0}" -lt 2500000 ]; then say "note: the Arduino tools need 2.5 GB free for a moment, $f has $((${free:-0} / 1024)) MB; going on without new ones. $again"; return 1; fi
+    need=2500000 data=0
+    # What the next backup needs stays free.
+    if [ "$(stat -c %d "$f")" = "$(stat -c %d "$BACKUPS" 2>/dev/null || stat -c %d "${BACKUPS%/*}" 2>/dev/null)" ]; then data=$(du -sk "$VAR/kb" "$VAR/config" 2>/dev/null | awk '{s+=$1} END {print s+0}'); fi
+    if [ "${free:-0}" -lt $((need + ${data:-0})) ]; then say "note: the Arduino tools need 2.5 GB free for a moment, beside $((${data:-0} / 1024)) MB for the next backup; $f has $((${free:-0} / 1024)) MB. Going on without new ones. $again"; return 1; fi
   done
   say "fetching the Arduino tools for$want from downloads.arduino.cc (about 200 MB for both, some minutes)…"
   IFS=$'\t' read -r _ _ _ file sum < <(pins "$list" | grep '^cli')
@@ -365,16 +379,20 @@ compiler_starts() {
 # The new ones in the place of the old, and named in the settings; Qixi is stopped. A folder that a person filled is kept
 # beside it.
 arduino_in_place() {
-  local aside
+  local aside=""
   if [ -f "$ARDUINO_NEW/QIXI" ]; then
     if [ -d "$ARDUINO" ] && [ ! -e "$ARDUINO/QIXI" ]; then
       aside=$ARDUINO-by-hand-$(date -u +%Y%m%d-%H%M%S)
       mv -T -- "$ARDUINO" "$aside" || return 1
-      say "the Arduino tools that were put there by hand are in $aside now; Qixi doesn't look there (docs/server.md, The Arduino tools, says how to get a library back)"
     fi
     rm -rf -- "${OPT:?}/.arduino-old"
     if [ -d "$ARDUINO" ]; then mv -T -- "$ARDUINO" "$OPT/.arduino-old" || return 1; fi
-    if ! mv -T -- "$ARDUINO_NEW" "$ARDUINO"; then mv -T -- "$OPT/.arduino-old" "$ARDUINO"; return 1; fi
+    if ! mv -T -- "$ARDUINO_NEW" "$ARDUINO"; then
+      if [ -n "$aside" ]; then mv -T -- "$aside" "$ARDUINO"
+      elif [ -d "$OPT/.arduino-old" ]; then mv -T -- "$OPT/.arduino-old" "$ARDUINO"; fi
+      return 1
+    fi
+    [ -z "$aside" ] || say "the Arduino tools that were put there by hand are in $aside now; Qixi doesn't look there (docs/server.md, The Arduino tools, says how to get a library back)"
     rm -rf -- "${OPT:?}/.arduino-old"
   fi
   if [ -f "$ARDUINO/QIXI" ] && ! arduino_named; then
@@ -417,10 +435,12 @@ arduino_now() {
   local v=$1 rc=0
   [ -f "$v/server-arduino.tsv" ] || return 0 # a version from before them
   trap drop_arduino EXIT
+  # A run that died while it put new ones in place.
+  if [ ! -e "$ARDUINO" ] && [ -d "$OPT/.arduino-old" ]; then mv -T -- "$OPT/.arduino-old" "$ARDUINO" || true; fi
   drop_arduino
   arduino_tools "$v/server-arduino.tsv" || rc=1
   if [ -f "$ARDUINO_NEW/QIXI" ] || { [ -f "$ARDUINO/QIXI" ] && ! arduino_named; }; then
-    say "Qixi restarts to use the Arduino tools"
+    say "Qixi restarts to use the Arduino tools; people using it are cut off for a moment"
     stop
     arduino_in_place || { rc=1; say "note: the Arduino tools couldn't be put in place. Again: sudo qixi-server arduino"; }
     start
@@ -1136,6 +1156,7 @@ cmd_update() {
   [ -n "$from" ] || die "update --from <folder> [--engine <file>] [--ngspice <file>] [--no-arduino]: the new version's source, and the programs beside it"
   need_root; installed; find_node installed update; lock
   [ $arduino = 1 ] || no_arduino
+  if arduino_due "$from/scripts/server-arduino.tsv"; then say "Qixi stops twice in this update: for the new version, and some minutes later for the Arduino tools. People using it are cut off for a moment each time"; fi
   build "$from" "$engine" "$ngspice" "$unlisted"
   local new=$ID old before
   old=$(at current)
@@ -1179,8 +1200,11 @@ cmd_update() {
 no_arduino() { mkdir -p "$ETC"; : >"$NO_ARDUINO"; rm -rf -- "${OPT:?}/.arduino-new" "${BUILD:?}/.arduino"; say "the Arduino tools are left out, from now on too (sudo qixi-server arduino gets them)"; }
 # At the end of an install or an update: whatever happens to the Arduino tools, that is done.
 arduino_last() {
-  local rc=0; arduino_now "$OPT/releases/$(at current)" || rc=$?
-  [ $rc != 2 ] || die "Qixi doesn't answer since the Arduino tools came. Its log: sudo journalctl -u qixi -n 50"
+  local rc=0 was; arduino_now "$OPT/releases/$(at current)" || rc=$?
+  [ $rc = 2 ] || return 0
+  was=$(at previous)
+  if [ -n "$was" ]; then die "the update to $(at current) had worked, and the data from before it is backed up. But Qixi doesn't answer since it was restarted for the Arduino tools. Its log: sudo journalctl -u qixi -n 50. The version from before: sudo qixi-server back"; fi
+  die "the install had worked, but Qixi doesn't answer since it was restarted for the Arduino tools. Its log: sudo journalctl -u qixi -n 50"
 }
 # The same by itself: after a download that failed, or --no-arduino.
 cmd_arduino() {
