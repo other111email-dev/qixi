@@ -204,6 +204,7 @@ import type { HostAddon, HostAddonHandler } from "./host-addon.ts";
 import { kbInkHandlers } from "./kb-ink.ts";
 import { keepThis } from "./kb-keep.ts";
 import { LabHostState } from "./lab.ts";
+import { capturesOf, isOwnCapture, SharedLab, withoutOthersCaptures, withoutOwnCaptures } from "./lab-shared.ts";
 import { BigPlots } from "./plot-big.ts";
 import { diagnosisHandlers } from "./diagnosis.ts";
 import { deviceOf, isAgentBrowser, SessionMapHost } from "./session-map.ts";
@@ -918,6 +919,44 @@ export class Session {
       terminalChanged: (lines) => this.broadcast("labTerminal", { lines }),
     }));
   }
+  /** Scopes people share from their own desks (Q0116); part of the lab add-on. */
+  private sharedLab?: SharedLab;
+  private deskLab(): SharedLab {
+    return (this.sharedLab ??= new SharedLab({
+      workspace: () => this.workspace,
+      ask: (id, q) => {
+        const c = this.clients.get(id);
+        if (!c) return false;
+        this.send(c, { event: "labAsk", data: q });
+        return true;
+      },
+      who: (id) => {
+        const c = this.clients.get(id), now = c && this.standing(c);
+        if (!c?.actor || !now) return undefined;
+        // Nobody signs in here: whoever is at this Qixi is its one person.
+        if (!this.gate?.signIn) return { id: "here", name: personBehind(c.actor) ?? "you", level: now.level, alone: true };
+        if (now.person === undefined) return { name: personBehind(c.actor) ?? "a program", level: now.level };
+        // The app's own window is on no list (store.ts): its device says who it is.
+        return { id: this.gate.store.personId(now.person) ?? `device:${c.access!.device}`, name: now.person, level: now.level };
+      },
+      people: () => {
+        try {
+          return this.gate?.signIn ? this.gate.store.people().map((p) => ({ id: p.id, name: p.name, level: p.level, edits: p.level !== "viewer" })) : undefined;
+        } catch {
+          return undefined;
+        }
+      },
+      connections: () => [...this.clients.values()].filter((c) => c.actor).map((c) => c.id),
+      wrote: (id, bytes) => {
+        const c = this.clients.get(id), person = c && this.limited(c);
+        if (person !== undefined) this.limits!.wrote(person, bytes);
+      },
+      tell: (id, e) => {
+        const c = this.clients.get(id);
+        if (c) this.send(c, { event: "labShared", data: e });
+      },
+    }));
+  }
   /** Which add-ons are on (D0127), and the handlers of those that are (none for an add-on that is off). */
   private features: FeaturesHost;
   private addon: Partial<{ [M in AddonMethod]: Handler<M> }> = {};
@@ -1390,7 +1429,7 @@ export class Session {
     // The unit on the bench, then what each add-on that is on says this person has open (D0259).
     // Then the person's other chat windows (D0290): app, what's open, working or not, last question.
     // Items, sketches, features, mates changed by anyone (Niulang D0052): every window hears it ("kbChanged").
-    if (opts.workspace && opts.kbWatch !== false) this.offKbWatch = watchKb(opts.workspace, (c) => { this.keepIds(); this.broadcast("kbChanged", c); }, { onDrawing: () => this.keepIds(), onError: (e) => console.warn(`Not watching the workspace for item changes: ${e.message}`) });
+    if (opts.workspace && opts.kbWatch !== false) this.offKbWatch = watchKb(opts.workspace, (c) => { this.keepIds(); const told = withoutOwnCaptures(c); if (told) this.broadcast("kbChanged", told); }, { onDrawing: () => this.keepIds(), onError: (e) => console.warn(`Not watching the workspace for item changes: ${e.message}`) });
     // Claude Code in the chat (Qixi Q0015): it works in the knowledge base, starts in the person's mode, and its
     // permission cards go to every window of the person that shows the same chat.
     this.chat.kb = () => (this.workspace && isKb(this.workspace) ? this.workspace : undefined);
@@ -1637,6 +1676,7 @@ export class Session {
         this.lowered(c);
       }
     }
+    this.sharedLab?.refresh();
     try {
       for (const [key, w] of [...this.work]) {
         const id = this.gate?.store.personId(w.person);
@@ -1715,6 +1755,24 @@ export class Session {
     }
   }
 
+  /** A trace this person kept from a scope that not everybody sees (Q0116). */
+  private ownCapture(person: string, rel: string): boolean {
+    const id = this.gate?.store.personId(person);
+    return id !== undefined && dirname(rel) === capturesOf(id) && /^[\w-][\w.-]*$/.test(basename(rel));
+  }
+
+  /** Where this connection's person keeps what only they see; undefined: nobody signs in, so nothing here is one person's. */
+  private hidesCaptures(c: Client): { mine: string | undefined } | undefined {
+    if (!this.gate?.signIn) return undefined;
+    const person = this.standing(c)?.person, id = person === undefined ? undefined : this.gate.store.personId(person);
+    return { mine: id === undefined ? undefined : capturesOf(id) };
+  }
+  /** The knowledge base as this connection's person sees it (Q0116): others' own captures aren't in it, for the owner neither. */
+  private async kbSeenBy(c: Client) {
+    const kb = await openZhinuKb(this.workspace!), hides = this.hidesCaptures(c);
+    return hides ? { ...kb, index: withoutOthersCaptures(kb.index, hides.mine) } : kb;
+  }
+
   private guardContext(person: string): GuardContext {
     return {
       person,
@@ -1736,6 +1794,7 @@ export class Session {
         }
       },
       jobBy: (id) => this.jobs.get(id)?.by,
+      own: (rel) => this.ownCapture(person, rel),
     };
   }
 
@@ -2154,6 +2213,8 @@ export class Session {
     if (turnedOff.includes("lab")) {
       this.labHost?.close();
       this.labHost = undefined;
+      this.sharedLab?.close();
+      this.sharedLab = undefined;
     }
     const next: Record<string, unknown> = {};
     for (const id of this.features.on()) Object.assign(next, this.addonFactories[id]?.());
@@ -2210,6 +2271,7 @@ export class Session {
       // Followers of this window may now be on another design (an agent: its person's other window).
       const before = new Map([...this.clients.values()].map((c) => [c.id, this.designIdOf(c)]));
       this.clients.delete(client.id);
+      this.sharedLab?.gone(client.id);
       this.seenNow(client);
       this.code.look();
       this.bigPlots.closeOwner(client.id);
@@ -2496,6 +2558,7 @@ export class Session {
     this.voice.stop();
     this.unit.close();
     this.labHost?.close();
+    this.sharedLab?.close();
     this.features.close();
     this.sharedLibrary.close();
     this.offKbWatch?.();
@@ -4051,7 +4114,7 @@ export class Session {
       if (this.standing(client)?.level === "owner" || !all.kb) return this.standing(client)?.level === "owner" ? all : {};
       // Someone signed in who isn't the owner (Q0058): the projects and libraries, not the chats, records or the KiCad source on this computer's disk.
       const { source: _owners, ...rest } = all;
-      return { ...rest, kb: { ...all.kb, files: all.kb.files.filter((f) => sharedKbPath(f.path)) } };
+      return { ...rest, kb: { ...all.kb, files: all.kb.files.filter((f) => sharedKbPath(f.path) || (signedIn !== undefined && this.ownCapture(signedIn, f.path))) } };
     },
     // The Knowledge wiki (Qixi Q0043, batch 38 b6): pages derived from a cell's knowledge folder, its Talk and History.
     ...wikiHandlers({
@@ -4070,7 +4133,7 @@ export class Session {
       flush: () => this.flush(),
       dispatch: (actor, call, why) => this.dispatchFrom(actor, call as never, why),
     }),
-    "kb.about": async ({ part, net, ref }) => {
+    "kb.about": async ({ part, net, ref }, client) => {
       if (!this.workspace || !isKb(this.workspace)) return { title: ref ?? part ?? net ?? "", groups: [], pointsHere: [] };
       this.flush(); // knowledge added a moment ago is on disk before the knowledge base reads it
       const d = this.design;
@@ -4082,18 +4145,18 @@ export class Session {
       const ws = this.workspace;
       const rel = (x: string) => relative(ws, itemDir(x)).split(sep).join("/");
       const scope = (part || net) && dir ? { here: rel(dir), others: scanWorkspace(ws).map((w) => rel(w.dir)) } : undefined;
-      return kbAbout(await openZhinuKb(ws), lookup, title, scope);
+      return kbAbout(await this.kbSeenBy(client), lookup, title, scope);
     },
-    "kb.pointsHere": async ({ path }) => {
+    "kb.pointsHere": async ({ path }, client) => {
       if (!this.workspace || !isKb(this.workspace)) return { pointsHere: [] };
       this.flush();
-      return { pointsHere: kbPointsHere(await openZhinuKb(this.workspace), path) };
+      return { pointsHere: kbPointsHere(await this.kbSeenBy(client), path) };
     },
     "kb.problemsFor": async ({ ids }, client) => {
       if (!this.workspace || !isKb(this.workspace) || !ids.length) return { text: "", codes: [] };
       const t0 = performance.now();
       this.flush();
-      const { index } = await openZhinuKb(this.workspace);
+      const { index } = await this.kbSeenBy(client);
       const mine = new Set(ids);
       const problems = index.findings.filter((f) => f.severity !== "info" && ((f.node && mine.has(f.node)) || (f.others ?? []).some((o) => mine.has(o))));
       const codes = problems.map((p) => p.code);
@@ -4102,10 +4165,10 @@ export class Session {
       }
       return { text: problems.length ? `The knowledge base reports ${problems.length} problem(s) with them:\n${problems.map((p) => `- ${adviceFor(p)}`).join("\n")}` : "", codes };
     },
-    "kb.resolve": async ({ ref }) => {
+    "kb.resolve": async ({ ref }, client) => {
       if (!this.workspace || !isKb(this.workspace)) return {};
       this.flush();
-      const { index } = await openZhinuKb(this.workspace);
+      const { index } = await this.kbSeenBy(client);
       const t = kbResolve(index, ref).find((x) => "node" in x);
       return t && "node" in t ? { path: t.node.path } : {};
     },
@@ -4201,15 +4264,17 @@ export class Session {
       if (!r.written) throw new Error(r.message);
       return { id, path: r.path ?? path, message: r.message }; // the kind's file (Qixi Q0042)
     },
-    "kb.check": async ({ all }) => {
+    "kb.check": async ({ all }, client) => {
       if (!this.workspace || !isKb(this.workspace)) return { text: "The workspace isn't a knowledge base yet." };
       this.flush();
-      const cellIds = cellIdFindings(this.workspace).map((f) => `  error ${f.code}  ${f.path}: ${f.message}`);
-      const jsonl = jsonlFindings(this.workspace).map((f) => `  warning ${f.code}  ${f.path}: ${f.message}`);
-      const benches = testbenchFindings(this.workspace).map((f) => `  ${f.severity} ${f.code}  ${f.path}: ${f.message}`); // Q0045
-      const models = [...modelNotReportedFindings(this.workspace), ...drawingsLeftBehindFindings(this.workspace)].map((f) => `  warning ${f.code}  ${f.path}: ${f.message}`); // batch 33 c8; batch 35 r1 (kb v15's leftovers)
-      models.push(...knowledgeKindFindings(this.workspace).map((f) => `  warning ${f.code}  ${f.path}: ${f.message}`)); // Q0042
-      return { text: [formatCheck((await openZhinuKb(this.workspace)).index, { all: !!all }), ...cellIds, ...jsonl, ...benches, ...models].join("\n") };
+      const hides = this.hidesCaptures(client);
+      const shown = (f: { path: string }) => !hides || !isOwnCapture(f.path) || (hides.mine !== undefined && f.path.startsWith(`${hides.mine}/`));
+      const cellIds = cellIdFindings(this.workspace).filter(shown).map((f) => `  error ${f.code}  ${f.path}: ${f.message}`);
+      const jsonl = jsonlFindings(this.workspace).filter(shown).map((f) => `  warning ${f.code}  ${f.path}: ${f.message}`);
+      const benches = testbenchFindings(this.workspace).filter(shown).map((f) => `  ${f.severity} ${f.code}  ${f.path}: ${f.message}`); // Q0045
+      const models = [...modelNotReportedFindings(this.workspace), ...drawingsLeftBehindFindings(this.workspace)].filter(shown).map((f) => `  warning ${f.code}  ${f.path}: ${f.message}`); // batch 33 c8; batch 35 r1 (kb v15's leftovers)
+      models.push(...knowledgeKindFindings(this.workspace).filter(shown).map((f) => `  warning ${f.code}  ${f.path}: ${f.message}`)); // Q0042
+      return { text: [formatCheck((await this.kbSeenBy(client)).index, { all: !!all }), ...cellIds, ...jsonl, ...benches, ...models].join("\n") };
     },
     // Qixi Q0011: what a git merge left undecided in the .jsonl files, shown as Before / After.
     "kb.conflicts": ({ cell }) => {
@@ -5850,7 +5915,7 @@ export class Session {
       filesChanged: () => this.design && this.toDesign(this.design.id, "files", { designId: this.design.id }),
     }),
     // The lab bench (D0116).
-    lab: () => this.labState().handlers(),
+    lab: () => ({ ...this.labState().handlers(), ...this.deskLab().handlers() }),
     // Board and assembly records (D0115).
     units: () => unitsHandlers({
       workspace: () => this.workspace,

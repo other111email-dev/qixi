@@ -55,6 +55,11 @@ export interface PlotTrace {
   logic?: string;
   /** A bus's value per point (D0510: "buses as value strips"), e.g. "A", "3", "X"; drawn as value boxes. Its `y` is 0.5. */
   labels?: string[];
+  /**
+   * Why its values can't be trusted as they are (a capture cut off at the scope's range), a sentence shown wherever it is
+   * drawn. Optional, as `kind`: readers that don't know it draw the trace without it (plot data stays version 1).
+   */
+  warning?: string;
 }
 
 export const traceKind = (t: Pick<PlotTrace, "kind">): TraceKind => t.kind ?? "samples";
@@ -260,7 +265,7 @@ export function checkPlot(raw: unknown): PlotData {
     if ((own ?? x.values).length !== y.length) throw new Error(`traces[${i}] has ${y.length} y values for ${(own ?? x.values).length} x values`);
     const kind = TRACE_KINDS.includes(t.kind as TraceKind) ? (t.kind as TraceKind) : undefined;
     const params = t.params && typeof t.params === "object" ? Object.fromEntries(Object.entries(t.params).filter(([, v]) => typeof v === "string" || (typeof v === "number" && Number.isFinite(v))).slice(0, 20)) : undefined;
-    return { name: String(t.name ?? `trace ${i + 1}`), y, ...(own ? { x: own } : {}), ...(t.unit ? { unit: String(t.unit) } : {}), ...(kind ? { kind } : {}), ...(params && Object.keys(params).length ? { params } : {}) };
+    return { name: String(t.name ?? `trace ${i + 1}`), y, ...(own ? { x: own } : {}), ...(t.unit ? { unit: String(t.unit) } : {}), ...(kind ? { kind } : {}), ...(params && Object.keys(params).length ? { params } : {}), ...(t.warning ? { warning: String(t.warning).slice(0, 500) } : {}) };
   });
   const view = o.view !== undefined ? checkPlotView(o.view) : undefined;
   return { schemaVersion: 1, ...(o.title ? { title: String(o.title) } : {}), x, traces, ...(view ? { view } : {}), ...(o.saved === "all" ? { saved: "all" as const } : {}) };
@@ -268,16 +273,8 @@ export function checkPlot(raw: unknown): PlotData {
 
 function plotFromColumns(text: string): PlotData {
   const all = text.replace(/^﻿/, "").split(/\r?\n/);
-  // What an export wrote about its traces (plotToCsv): "# kind: <name> = function", "# params: <name> = vdd=1.8, temp=27".
-  const kinds = new Map<string, TraceKind>();
-  const params = new Map<string, Record<string, string | number>>();
-  for (const l of all) {
-    if (!/^\s*#/.test(l)) continue;
-    const m = l.match(/^\s*#\s*kind:\s*(.+?)\s*=\s*(samples|function|steps)\s*$/);
-    if (m) kinds.set(m[1]!, m[2] as TraceKind);
-    const q = l.match(/^\s*#\s*params:\s*(.+?)\s*=\s*(\w+=.*)$/);
-    if (q) params.set(q[1]!, Object.fromEntries(q[2]!.split(/,\s*/).map((kv) => kv.split("=")).filter((kv) => kv.length === 2).map(([k, v]) => [k!.trim(), Number.isFinite(Number(v)) && v!.trim() !== "" ? Number(v) : v!.trim()])));
-  }
+  // What an export or a capture wrote about its traces, in "#" lines.
+  const { kinds, params, warnings } = commentsOf(all);
   const lines = all.filter((l) => l.trim() && !/^\s*[#*;]/.test(l));
   if (!lines.length) throw new Error("No data");
   // Past a scope's preamble to the header and the samples (D0497).
@@ -289,7 +286,7 @@ function plotFromColumns(text: string): PlotData {
   const same = (a: number[], b: number[]) => a.length === b.length && a.every((v, i) => v === b[i]);
   const keep = cols.map((c, i) => i === 0 || !same(c, cols[0]!));
   const x = splitUnit(names[0]!);
-  const traces = cols.flatMap((y, i) => (i === 0 || !keep[i] ? [] : [{ ...splitUnit(names[i]!), y }])).map((t) => ({ name: t.name, y: t.y, ...(t.unit ? { unit: t.unit } : {}), ...(kinds.has(t.name) ? { kind: kinds.get(t.name)! } : {}), ...(params.has(t.name) ? { params: params.get(t.name)! } : {}) }));
+  const traces = cols.flatMap((y, i) => (i === 0 || !keep[i] ? [] : [{ ...splitUnit(names[i]!), y }])).map((t) => ({ name: t.name, y: t.y, ...(t.unit ? { unit: t.unit } : {}), ...(kinds.has(t.name) ? { kind: kinds.get(t.name)! } : {}), ...(params.has(t.name) ? { params: params.get(t.name)! } : {}), ...(warnings.has(t.name) ? { warning: warnings.get(t.name)! } : {}) }));
   if (!traces.length) throw new Error("Need at least two columns: x and one trace");
   return { schemaVersion: 1, x: { name: x.name, values: cols[0]!, ...(x.unit ? { unit: x.unit } : {}) }, traces };
 }
@@ -298,25 +295,31 @@ function plotFromColumns(text: string): PlotData {
 export interface PlotHeader {
   title?: string;
   x: { name: string; unit?: string; log?: boolean };
-  traces: { name: string; unit?: string; kind?: TraceKind; params?: Record<string, string | number> }[];
+  traces: { name: string; unit?: string; kind?: TraceKind; params?: Record<string, string | number>; warning?: string }[];
   /** Data rows (columns files) or samples (JSON). */
   rows: number;
   /** The whole plot, when reading the names meant reading everything anyway (JSON, columns without a header). */
   full?: PlotData;
 }
 
-/** "# kind: …" and "# params: …" lines an export wrote (plotToCsv). */
-function commentsOf(all: string[]): { kinds: Map<string, TraceKind>; params: Map<string, Record<string, string | number>> } {
+/**
+ * What a file says about its traces in "#" lines (plotToCsv, and a Lab capture): "# kind: <name> = function",
+ * "# params: <name> = vdd=1.8, temp=27", "# warning: <name> = <sentence>".
+ */
+function commentsOf(all: string[]): { kinds: Map<string, TraceKind>; params: Map<string, Record<string, string | number>>; warnings: Map<string, string> } {
+  const warnings = new Map<string, string>();
   const kinds = new Map<string, TraceKind>();
   const params = new Map<string, Record<string, string | number>>();
   for (const l of all) {
     if (!/^\s*#/.test(l)) continue;
     const m = l.match(/^\s*#\s*kind:\s*(.+?)\s*=\s*(samples|function|steps)\s*$/);
     if (m) kinds.set(m[1]!, m[2] as TraceKind);
+    const w = l.match(/^\s*#\s*warning:\s*(.+?)\s+=\s+(.+?)\s*$/);
+    if (w) warnings.set(w[1]!, w[2]!);
     const q = l.match(/^\s*#\s*params:\s*(.+?)\s*=\s*(\w+=.*)$/);
     if (q) params.set(q[1]!, Object.fromEntries(q[2]!.split(/,\s*/).map((kv) => kv.split("=")).filter((kv) => kv.length === 2).map(([k, v]) => [k!.trim(), Number.isFinite(Number(v)) && v!.trim() !== "" ? Number(v) : v!.trim()])));
   }
-  return { kinds, params };
+  return { kinds, params, warnings };
 }
 
 /** A columns file's header line and where its data starts, judged by each line's first cell only (cheap on wide files). */
@@ -347,21 +350,21 @@ function headerLine(text: string): { all: string[]; lines: string[]; sep: string
 export function plotHeader(text: string): PlotHeader {
   if (looksJson(text)) {
     const p = parsePlot(text);
-    return { ...(p.title ? { title: p.title } : {}), x: { name: p.x.name, ...(p.x.unit ? { unit: p.x.unit } : {}), ...(p.x.log ? { log: true } : {}) }, traces: p.traces.map((t) => ({ name: t.name, ...(t.unit ? { unit: t.unit } : {}), ...(t.kind ? { kind: t.kind } : {}), ...(t.params ? { params: t.params } : {}) })), rows: p.x.values.length, full: p };
+    return { ...(p.title ? { title: p.title } : {}), x: { name: p.x.name, ...(p.x.unit ? { unit: p.x.unit } : {}), ...(p.x.log ? { log: true } : {}) }, traces: p.traces.map((t) => ({ name: t.name, ...(t.unit ? { unit: t.unit } : {}), ...(t.kind ? { kind: t.kind } : {}), ...(t.params ? { params: t.params } : {}), ...(t.warning ? { warning: t.warning } : {}) })), rows: p.x.values.length, full: p };
   }
   const h = headerLine(text);
   if (!h.header) {
     const p = plotFromColumns(text);
     return { x: { name: p.x.name, ...(p.x.unit ? { unit: p.x.unit } : {}) }, traces: p.traces.map((t) => ({ name: t.name, ...(t.unit ? { unit: t.unit } : {}) })), rows: p.x.values.length, full: p };
   }
-  const { kinds, params } = commentsOf(h.all);
+  const { kinds, params, warnings } = commentsOf(h.all);
   if (h.header.length < 2) throw new Error("Need at least two columns: x and one trace");
   const x = splitUnit(h.header[0]!);
   // A column headed like x again (ngspice wrdata repeats x before each trace) isn't a trace, as plotFromColumns drops it
   // (there by its values: here only the header is read, so by its name).
   const traces = h.header.slice(1).filter((c) => c !== h.header![0]).map((c) => {
     const t = splitUnit(c);
-    return { name: t.name, ...(t.unit ? { unit: t.unit } : {}), ...(kinds.has(t.name) ? { kind: kinds.get(t.name)! } : {}), ...(params.has(t.name) ? { params: params.get(t.name)! } : {}) };
+    return { name: t.name, ...(t.unit ? { unit: t.unit } : {}), ...(kinds.has(t.name) ? { kind: kinds.get(t.name)! } : {}), ...(params.has(t.name) ? { params: params.get(t.name)! } : {}), ...(warnings.has(t.name) ? { warning: warnings.get(t.name)! } : {}) };
   });
   return { x: { name: x.name, ...(x.unit ? { unit: x.unit } : {}) }, traces, rows: h.lines.length - h.start };
 }
@@ -378,7 +381,7 @@ export function plotColumns(text: string, names: string[]): PlotData {
     const p = parsePlot(text);
     return { ...p, traces: p.traces.filter((t) => want.has(t.name)) };
   }
-  const { kinds, params } = commentsOf(h.all);
+  const { kinds, params, warnings } = commentsOf(h.all);
   const cols = h.header.map((c, i) => ({ i, ...splitUnit(c) })).slice(1).filter((c) => want.has(c.name));
   const xs: number[] = [];
   const ys = cols.map(() => [] as number[]);
@@ -391,7 +394,7 @@ export function plotColumns(text: string, names: string[]): PlotData {
   return {
     schemaVersion: 1,
     x: { name: x.name, values: xs, ...(x.unit ? { unit: x.unit } : {}) },
-    traces: cols.map((c, k) => ({ name: c.name, y: ys[k]!, ...(c.unit ? { unit: c.unit } : {}), ...(kinds.has(c.name) ? { kind: kinds.get(c.name)! } : {}), ...(params.has(c.name) ? { params: params.get(c.name)! } : {}) })),
+    traces: cols.map((c, k) => ({ name: c.name, y: ys[k]!, ...(c.unit ? { unit: c.unit } : {}), ...(kinds.has(c.name) ? { kind: kinds.get(c.name)! } : {}), ...(params.has(c.name) ? { params: params.get(c.name)! } : {}), ...(warnings.has(c.name) ? { warning: warnings.get(c.name)! } : {}) })),
   };
 }
 
@@ -477,6 +480,7 @@ export function overlayPlot(base: PlotData, extra: PlotData, opts: { prefix?: st
   const added = extra.traces.map((t) => ({
     name: `${opts.prefix ?? ""}${t.name}`,
     ...(t.unit ? { unit: t.unit } : {}),
+    ...(t.warning ? { warning: t.warning } : {}),
     y: t.y,
     x: (t.x ?? extra.x.values).map((v) => v + shift),
   }));
@@ -504,6 +508,7 @@ export function plotToCsv(p: PlotData, opts: { traces?: string[]; provenance?: s
   for (const l of opts.provenance ?? []) out.push(`# ${l.replace(/[\r\n]+/g, " ")}`);
   for (const t of pick) out.push(`# kind: ${nameOf(t)} = ${traceKind(t)}`);
   for (const t of pick) if (t.params) out.push(`# params: ${nameOf(t)} = ${Object.entries(t.params).map(([k, v]) => `${k}=${v}`).join(", ")}`);
+  for (const t of pick) if (t.warning) out.push(`# warning: ${nameOf(t)} = ${t.warning.replace(/[\r\n]+/g, " ")}`);
   out.push([`${p.x.name}${p.x.unit ? ` (${p.x.unit})` : ""}`, ...pick.map((t) => `${nameOf(t)}${t.unit ? ` (${t.unit})` : ""}`)].map(csvCell).join(","));
   for (let i = 0; i < x.length; i++) out.push([String(x[i]), ...ys.map((y) => (y[i] === null || y[i] === undefined ? "" : String(y[i])))].join(","));
   return `${out.join("\n")}\n`;

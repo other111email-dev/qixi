@@ -142,3 +142,14 @@
 .lab-console .pending, .lab-console .lab-form { margin: 6px 10px; }
 .lab-console section { padding: 6px 0; border-bottom: none; }
 .lab-console .lab-more { width: auto; padding: 0 4px; }
+/* Scopes on people's own desks (Qixi Q0116): Lab's part, and the strip on the live window. */
+.lab-console > .lab-shared { border-bottom: 1px solid var(--border); overflow: auto; }
+.lab-console > .lab-shared:only-child { border-bottom: none; }
+.lab-shared .item { padding: 6px 12px; }
+.lab-shared .item.row { flex-direction: row; }
+.lab-strip { padding: 4px 10px; border-bottom: 1px solid var(--border); font-size: 13px; }
+.lab-strip p { margin: 2px 0; }
+.lab-line-set { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; font-size: 12px; }
+.lab-line-set label { display: inline-flex; align-items: center; gap: 4px; }
+.lab-strip summary { cursor: pointer; font-size: 12px; }
+.lab-set { border: none; margin: 0; padding: 2px 0; min-width: 0; display: flex; flex-wrap: wrap; gap: 2px 16px; }
