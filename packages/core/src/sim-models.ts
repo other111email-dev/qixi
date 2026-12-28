@@ -404,7 +404,7 @@ export function osdiWrapper(module: string, ports: string[], params?: string): s
  */
 export function openvafMessages(output: string, file = "model.va", max = 8): string[] {
   // eslint-disable-next-line no-control-regex
-  const lines = output.replace(/\u001b\[[0-9;]*m/g, "").split("\n");
+  const lines = output.replace(/\u001b\[[0-9;]*m/g, "").split("\n").map((l) => l.slice(0, 1000));
   const out: string[] = [];
   for (let i = 0; i < lines.length && out.length < max; i++) {
     const m = lines[i]!.match(/^(error|warning)(?:\[\w+\])?:\s*(.+)$/);

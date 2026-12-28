@@ -1,0 +1,34 @@
+/**
+ * Who belongs where (Q0112, Q0117): the one place that is asked, by the front process, for every request and for every
+ * open page again. It answers with everybody who is in a knowledge base and what they may do there. Who isn't in the
+ * answer is refused, and when it throws, nobody is let in.
+ *
+ *  - Shared: everybody on the server's list but its guests, with the level they have there. Its owners keep it.
+ *  - Any other: whom its own list names (kbs.ts), as long as they are on the server's list. The server's owners aren't in
+ *    it unless they are named.
+ */
+import type { AccessStore } from "@zhinu/server/access";
+import type { KbMember } from "@zhinu/server/behind-front";
+import { type KbEntry, type KbList, SHARED } from "./kbs.ts";
+
+export type WhoBelongs = (kb: KbEntry) => readonly KbMember[];
+
+/** The store reads its file again only when that changed. What was handed in may be old: only its id counts. */
+export const whoBelongs = (store: AccessStore, kbs: KbList): WhoBelongs => (old) => {
+  const kb = kbs.get(old.id);
+  if (!kb) return [];
+  const all = store.people();
+  if (kb.id === SHARED) return all.filter((p) => !p.guest).map((p) => ({ id: p.id, level: p.level, ...(p.level === "owner" ? { keeps: true } : {}) }));
+  const here = (kb.people ?? []).flatMap((m) => {
+    const p = all.find((x) => x.id === m.id);
+    return p ? [{ m, p }] : [];
+  });
+  // Its keeper was removed from the server: of those who opened it once, the one who is in it longest keeps it. Not somebody who
+  // was only invited, and may not know of it. A private one has nobody then.
+  const heir = kb.own || here.some(({ m }) => m.keeps) ? undefined : here.find(({ m }) => m.been)?.m.id;
+  return here.map(({ m, p }) => {
+    const keeps = !!m.keeps || m.id === heir;
+    // In one they keep, an owner of the machine has the machine's rights as in Shared; as somebody's guest they don't.
+    return { id: m.id, level: keeps ? (p.level === "owner" ? "owner" : "editor") : m.level, ...(keeps ? { keeps } : {}) };
+  });
+};

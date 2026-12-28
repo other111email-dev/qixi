@@ -4,7 +4,7 @@ import { ADD_VIEW_ROW, cellViewRows, cellViewsText, KNOWLEDGE_ICON, KNOWLEDGE_RO
 
 describe("cell view rows (Q0029)", () => {
   it("lists only the tree's views, in one order, whatever the folders' order", () => {
-    expect(listedViews(["drawing", "3d", "simulation", "config", "schematic", "firmware", "symbol", "models", "datasheet", "layout", "assembly"])).toEqual(["schematic", "symbol", "layout", "config", "datasheet", "models", "3d", "assembly", "drawing"]);
+    expect(listedViews(["drawing", "3d", "simulation", "config", "schematic", "firmware", "code", "symbol", "models", "datasheet", "layout", "assembly"])).toEqual(["schematic", "code", "symbol", "layout", "config", "datasheet", "models", "3d", "assembly", "drawing"]);
   });
 
   it("the same rows in both apps, the other app's marked; no children; Add a view… with its choices", () => {
@@ -41,6 +41,18 @@ describe("cell view rows (Q0029)", () => {
     // The views in words leave it out: it isn't a view.
     expect(cellViewsText(cellViewRows("zhinu", "amp", views))).toBe("Schematic, 3D (in Niulang)");
     expect(KNOWLEDGE_ICON).toBe("📖");
+  });
+
+  it("a breadboard is no view (Q0072): the cell has an Assembly, one row, with nothing under it", () => {
+    expect(listedViews(["breadboard", "3d", "layout", "schematic"])).toEqual(["schematic", "layout", "3d", "assembly"]);
+    expect(listedViews(["breadboard", "assembly"])).toEqual(["assembly"]);
+    const row = cellViewRows("niulang", "dimmer", [{ key: "assembly" }])[0]!;
+    expect([row.label, row.children, viewOfRowKey(row.key)]).toEqual(["Assembly", undefined, "assembly"]);
+    expect(viewOfRowKey("view:breadboard")).toBeUndefined();
+    // Zhinü opens one with a breadboard, to probe it; one of mechanical parts only is Niulang's.
+    expect(cellViewsText(cellViewRows("zhinu", "dimmer", [{ key: "assembly", here: true }]))).toBe("Assembly");
+    expect(cellViewsText(cellViewRows("zhinu", "Knob arm", [{ key: "assembly" }]))).toBe("Assembly (in Niulang)");
+    expect(cellViewRows("zhinu", "amp", [], [{ key: "assembly", run: () => undefined }]).at(-1)!.choices!.map((c) => c.label)).toEqual(["Assembly"]);
   });
 
   it("the whiteboard view (Q0031): last, opened in either app (no \"in …\"), offered by Add a view… when missing", () => {

@@ -40,7 +40,7 @@ test("C1 inherits its decoupling group's facts; a value change marks them out of
   try {
     await page.goto("/?design=fixture/rc_filter");
     await expect(page.locator(".conn-live")).toBeVisible();
-    await expect(page.locator('.app[data-design="fixture/rc_filter"]')).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('.app:is([data-design="fixture/rc_filter"], [data-design="rc_filter"])')).toBeVisible({ timeout: 15_000 });
     await expect(page.locator("canvas.viewer").first()).toHaveAttribute("data-view", /scale/);
 
     // Select C1 (Find) and press "Ask about C1" on its quiet info card: with no model the chat answers with /why (D0210).
@@ -128,7 +128,7 @@ test("nested groups (D0106): put a group inside another with /group in the chat;
   try {
     await page.goto("/?design=fixture/rc_filter");
     await expect(page.locator(".conn-live")).toBeVisible();
-    await expect(page.locator('.app[data-design="fixture/rc_filter"]')).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('.app:is([data-design="fixture/rc_filter"], [data-design="rc_filter"])')).toBeVisible({ timeout: 15_000 });
     await expect(page.locator("canvas.viewer").first()).toHaveAttribute("data-view", /scale/);
     await page.locator("canvas.viewer").first().click({ position: { x: 5, y: 5 } });
     await page.keyboard.press("Control+f");

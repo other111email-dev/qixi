@@ -14,6 +14,9 @@ describe("the list of cells is read again only when it can change (batch 41 v1)"
     expect(listMayChange(c(["projects/p/plate/README.md"]), rows)).toBe(true);
     expect(listMayChange(c(["projects/p/plate/knowledge/notes.jsonl"]), rows)).toBe(true);
     expect(listMayChange(c(["projects/p/plate/views/drawing/d.json"]), rows)).toBe(true);
+    // A view, or all of them, that came or went (batch 49).
+    expect(listMayChange(c(["projects/p/plate/views/3d"]), rows)).toBe(true);
+    expect(listMayChange(c(["projects/p/plate/views"]), rows)).toBe(true);
     expect(listMayChange(c(["projects/p/plate/views/3d/drawings.json"]), rows)).toBe(true);
     expect(listMayChange(c(["projects/p/board/views/layout/board.kicad_pcb"]), rows)).toBe(true);
     expect(listMayChange(c(["projects/q/new/README.md"]), rows)).toBe(true);

@@ -10,7 +10,7 @@ export interface ServerSocket {
   readonly readyState: number;
   readonly OPEN: number;
   send(data: string): void;
-  /** End the connection (a device signed out, Q0058); an in-process one has none. */
+  /** End the connection (a device signed out, Q0058). */
   close?(): void;
   on(type: "message", fn: (raw: unknown) => void): void;
   on(type: "close", fn: () => void): void;
@@ -34,6 +34,7 @@ export function memorySocket(accept: (server: ServerSocket) => void): SocketCtor
         },
         OPEN: 1,
         send: (data) => queueMicrotask(() => fire(this.fns, "message", { data })),
+        close: () => self.close(),
         on: (type: string, fn: (e?: unknown) => void) => this.serverFns.set(type, [...(this.serverFns.get(type) ?? []), fn]),
       };
       this.fireServer = (type, e) => fire(this.serverFns, type, e);

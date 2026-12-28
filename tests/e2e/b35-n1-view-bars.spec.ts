@@ -8,6 +8,7 @@
  * Screenshots go to $N1_SHOTS when set.
  * Run: cd tests/e2e && ZHINU_E2E_PORT=5840 ZHINU_E2E_SKIP_PREVIEW=1 npx playwright test b35-n1-view-bars.spec.ts --workers=1
  */
+import { expectCell } from "./cell-id.ts";
 import { expect, type Page, test } from "@playwright/test";
 import { type Actor, connectSession, type SessionClient } from "@zhinu/core";
 import { ecc83 } from "./demos.ts";
@@ -32,7 +33,7 @@ test.afterEach(async () => {
 async function goto(page: Page, cell: string) {
   await page.goto(`/?design=${encodeURIComponent(cell)}`);
   await expect(page.locator(".conn-live")).toBeVisible({ timeout: 60_000 });
-  await expect(page.locator(`.app[data-design="${cell}"]`)).toBeVisible({ timeout: 60_000 });
+  await expectCell(page, cell, 60_000);
 }
 
 test("schematic bar: Checks, Netlist, Export… (earlier exports inside, no BOM), no Outputs ▾", async ({ page }) => {

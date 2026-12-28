@@ -10,7 +10,11 @@
  * waits for the person unless they allowed agents on that console) and power
  * supplies (every write is checked against limits; an agent's write always
  * waits for the person; switching outputs off never waits).
+ *
+ * Qixi Q0116: scopes people share from their own desks have ids that start with "shared:". They are read and set
+ * with the same tools by the rights of the person the agent works for: whom the sharer chose, and nobody else.
  */
+import { isSharedInstrument, SUPPLY_MAY_BE_ON, supplyMayBeOn } from "@zhinu/core";
 import { z } from "zod";
 import type { ToolContext, ToolDef } from "./tools.ts";
 
@@ -24,19 +28,27 @@ const tool = <S extends z.ZodRawShape>(name: string, description: string, shape:
 const DmmFn = z.enum(["vdc", "vac", "idc", "iac", "res", "fres", "freq", "cont", "diode", "cap"]);
 const Settings = z.object({
   timebase: z.number().optional().describe("seconds per division"),
-  channels: z.record(z.string(), z.object({ enabled: z.boolean().optional(), scale: z.number().optional().describe("volts per division"), offset: z.number().optional(), coupling: z.enum(["DC", "AC", "GND"]).optional() })).optional(),
+  channels: z.record(z.string(), z.object({ enabled: z.boolean().optional(), scale: z.number().optional().describe("volts per division"), offset: z.number().optional(), coupling: z.enum(["DC", "AC", "GND"]).optional(), probe: z.number().optional().describe("the probe's factor, 1 or 10: must match the switch on the probe, which the scope can't see; a known signal ten times too high or low shows a mismatch") })).optional(),
   trigger: z.object({ source: z.number().int().optional(), level: z.number().optional(), slope: z.enum(["rise", "fall"]).optional() }).optional(),
 });
 
 export const LAB_TOOLS: ToolDef[] = [
   tool(
     "lab_instruments",
-    "The lab's instruments (scopes, meters, …): id, model, serial, asset number, status (broken, suspect, out for calibration), calibration due, how to reach each, and which have a Zhinü driver.",
+    "The lab's instruments (scopes, meters, …), and scopes people share from their own desks (ids that start with shared:): id, model, serial, asset number, status (broken, suspect, out for calibration), calibration due, how to reach each, and which have a Zhinü driver.",
     {},
     async (_a, ctx) => {
-      const r = await ctx.call("lab.instruments", {});
+      const shares = await ctx.call("lab.shared.list", {}).catch(() => []);
+      const shared = shares.map((s) => `${s.id}: ${s.model}, ${s.mine ? "the person's own" : `shared by ${s.by}`}, on the desk of whoever shares it (scope; read it with lab_scope_settings and lab_capture; ${s.mayChange ? "its settings may be changed" : "its settings are not yours to change"})`).join("\n");
+      // The bench is the owner's: for anybody else what is shared is all there is.
+      const r = await ctx.call("lab.instruments", {}).catch((e: Error) => {
+        if (/owner/i.test(e.message)) return undefined;
+        throw e;
+      });
+      if (!r) return `${shared || "Nobody shares a scope now. A person connects their own in the Lab window: Connect a scope."}\nThis Qixi's own instruments are its owner's.`;
+      if (shared && !r.instruments.length) return shared;
       if (!r.instruments.length) return `No instruments yet. Simulated ones can be started with lab_simulate (${r.simulatable.join(", ")}).`;
-      return r.instruments.map((i) => `${i.id}: ${i.name} (${i.kind}${i.model ? `, ${i.model}` : ""}${i.serial ? ` SN ${i.serial}` : ""}${i.asset ? `, asset ${i.asset}` : ""}) ${i.status}${i.access === "read-only" ? ", read only" : ""}, ${i.link?.state === "connected" ? "connected" : i.link?.state === "connecting" ? "still connecting" : "not connected"}${i.calibrationDue ? `, cal due ${i.calibrationDue}` : ""}${i.simulated ? `, simulated${i.running ? "" : " (stopped)"}` : ""}`).join("\n") + `\nDrivers: ${r.drivers.map((d) => `${d.id} (${d.label})`).join(", ")}`;
+      return r.instruments.map((i) => `${i.id}: ${i.name} (${i.kind}${i.model ? `, ${i.model}` : ""}${i.serial ? ` SN ${i.serial}` : ""}${i.asset ? `, asset ${i.asset}` : ""}) ${i.status}${i.access === "read-only" ? ", read only" : ""}, ${i.link?.state === "connected" ? "connected" : i.link?.state === "connecting" ? "still connecting" : supplyMayBeOn(i) ? SUPPLY_MAY_BE_ON : "not connected"}${i.calibrationDue ? `, cal due ${i.calibrationDue}` : ""}${i.simulated ? `, simulated${i.running ? "" : " (stopped)"}` : ""}`).join("\n") + (shared ? `\n${shared}` : "") + `\nDrivers: ${r.drivers.map((d) => `${d.id} (${d.label})`).join(", ")}`;
     },
   ),
   tool(
@@ -59,21 +71,26 @@ export const LAB_TOOLS: ToolDef[] = [
   ),
   tool(
     "lab_scope_settings",
-    "A scope's current settings (timebase, channels, trigger).",
+    "A scope's current settings (timebase, channels with their probe factor, trigger).",
     { id: z.string() },
-    async ({ id }, ctx) => JSON.stringify(await ctx.call("lab.settings", { id })),
+    async ({ id }, ctx) => JSON.stringify(await ctx.call(isSharedInstrument(id) ? "lab.shared.settings" : "lab.settings", { id })),
   ),
   tool(
     "lab_scope_setup",
-    "Change a scope's settings (timebase, volts/div, offset, coupling, trigger). The person approves it in the Lab panel first; the call waits for them.",
+    "Change a scope's settings (timebase, volts/div, offset, coupling, probe factor, trigger). The answer says what the scope made of it (it rounds, and V/div can move the trigger level). The person approves it in the Lab panel first; the call waits for them. A scope with a shared: id is somebody's own: it is set at once, only if the person you work for may, and its owner sees who did it: change it only when asked to.",
     { id: z.string(), settings: Settings },
-    async ({ id, settings }, ctx) => (await ctx.call("lab.setup", { id, settings: settings as never })).message,
+    async ({ id, settings }, ctx) => isSharedInstrument(id) ? JSON.stringify((await ctx.call("lab.shared.setup", { id, settings: settings as never })).settings) : (await ctx.call("lab.setup", { id, settings: settings as never })).message,
   ),
   tool(
     "lab_capture",
-    "Read a scope's waveforms into a CSV recorded on the unit (serial), with the probed net per channel, and show them in the waveform browser. single: arm one acquisition first (needs the person's OK). overlay_sim: overlay the open cell's simulated waveform of each probed net, lined up on the trigger.",
+    "Read a scope's waveforms into a CSV recorded on the unit (serial), with the probed net per channel, and show them in the waveform browser. The answer gives each channel's low, high and frequency, worked out from the points, or says that the trace was cut off at the scope's range: then don't read values off it; ask for more V/div and capture again. single: arm one acquisition first (needs the person's OK). overlay_sim: overlay the open cell's simulated waveform of each probed net, lined up on the trigger.",
     { id: z.string(), channels: z.array(z.object({ channel: z.number().int(), net: z.string().optional(), label: z.string().optional() })), serial: z.string().optional(), single: z.boolean().optional(), overlay_sim: z.boolean().optional() },
     async (a, ctx) => {
+      if (isSharedInstrument(a.id)) {
+        const r = await ctx.call("lab.shared.capture", { id: a.id });
+        await ctx.call("view.openTab", { tab: "plot", title: r.path.split("/").pop()!, kbFile: r.path } as never).catch(() => undefined);
+        return r.text;
+      }
       const r = await ctx.call("lab.capture", { id: a.id, channels: a.channels, ...(a.serial ? { serial: a.serial } : {}), ...(a.single ? { single: true } : {}), ...(a.overlay_sim ? { overlaySim: true } : {}) });
       await ctx.call("view.openTab", { tab: "plot", title: r.path.split("/").pop()!, data: r.plot }).catch(() => undefined);
       return `${r.text} Traces: ${r.plot.traces.map((t) => t.name).join(", ")}.`;

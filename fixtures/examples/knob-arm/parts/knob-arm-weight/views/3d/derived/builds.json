@@ -1,0 +1,34 @@
+{
+  "knob-arm-weight-body": {
+    "status": "ok",
+    "volume": 13824,
+    "area": 3456,
+    "faces": 6,
+    "edges": 12,
+    "vertices": 8,
+    "bbox": [
+      [
+        47.9999999,
+        -34.0000001,
+        75.9999999
+      ],
+      [
+        72.0000001,
+        -9.9999999,
+        100.0000001
+      ]
+    ],
+    "engine": "occt-wasm: replicad-opencascadejs 1.2.1 (single-threaded), OCCT 8.0",
+    "steps": [
+      {
+        "feature": "knob-arm-weight-pad-1",
+        "status": "ok",
+        "volume": 13824,
+        "faces": 6,
+        "delta": 13824
+      }
+    ],
+    "refChanges": [],
+    "unnamed": 0
+  }
+}

@@ -1,15 +1,15 @@
 /**
  * Opening a cell's view in Zhinü (batch 34 w1, Qixi Q0029): Niulang's Workspace lists Zhinü's views of a cell
- * ("Symbol in Zhinü") and a click opens them there, on the same Qixi server (Zhinü at /). The ids differ (Niulang's is
- * the cell's README id, Zhinü's a design id), so a project cell is matched by its folder (`folders` in both apps'
- * lists); a library cell opens Zhinü's Library view on it (`?library=<name>&cell=<folder>`). Reads only.
+ * ("Symbol in Zhinü") and a click opens them there, on the same Qixi server (Zhinü at /). The cell has one
+ * id in both apps (Qixi Q0084); its folder says whether the other app has it in its list (`folders`); a library cell opens Zhinü's Library view on it (`?library=<name>&cell=<folder>`). Reads only.
  */
+import { kbAddress, kbWindow } from "@zhinu/core";
 type Call = (method: string, params: unknown) => Promise<unknown>;
 
 const norm = (p: string) => p.replace(/\\/g, "/").replace(/\/+$/, "");
 const cellFolder = (p: string) => norm(p).replace(/\/views\/[^/]+$/, "");
 
-/** Zhinü's design id for a cell living in `folders` (absolute), from Zhinü's cells.list. */
+/** The id of the cell with a schematic living in `folders` (absolute), from Zhinü's cells.list. */
 export function zhinuIdOf(folders: readonly string[], designs: readonly { id: string; folders?: string[] }[]): string | undefined {
   const mine = new Set(folders.map(cellFolder));
   return designs.find((d) => (d.folders ?? []).some((f) => mine.has(cellFolder(f))))?.id;
@@ -18,8 +18,8 @@ export function zhinuIdOf(folders: readonly string[], designs: readonly { id: st
 /** The Zhinü address of a cell: a library cell's Library view, or a design. */
 export function zhinuUrl(cell: { dir: string }, design: string | undefined): string | undefined {
   const lib = /^libraries\/([^/]+)\/([^/]+)/.exec(cell.dir);
-  if (lib) return `${location.origin}/?library=${encodeURIComponent(lib[1]!)}&cell=${encodeURIComponent(lib[2]!)}`;
-  return design ? `${location.origin}/?design=${encodeURIComponent(design)}` : undefined;
+  if (lib) return `${location.origin}${kbAddress("/")}?library=${encodeURIComponent(lib[1]!)}&cell=${encodeURIComponent(lib[2]!)}`;
+  return design ? `${location.origin}${kbAddress("/")}?design=${encodeURIComponent(design)}` : undefined;
 }
 
 export async function openInZhinu(call: Call, cell: { dir: string; title: string; folders?: string[] }, say: (msg: string) => void): Promise<void> {
@@ -33,5 +33,5 @@ export async function openInZhinu(call: Call, cell: { dir: string; title: string
   }
   const url = zhinuUrl(cell, design);
   if (!url) return say(`${cell.title} has nothing Zhinü opens yet.`);
-  window.open(url, "qixi-zhinu");
+  window.open(url, kbWindow("qixi-zhinu"));
 }

@@ -5,8 +5,8 @@
  * CSV export and open round trip, plot view version 2.
  */
 import { describe, expect, it } from "vitest";
-import { checkPlot, parsePlot, plotToCsv, traceKind, type PlotData } from "./plot.ts";
-import { decimalText, fitRange, niceStep, niceTicks, tickLabel } from "./plot-ticks.ts";
+import { checkPlot, parsePlot, plotColumns, plotHeader, plotToCsv, traceKind, type PlotData } from "./plot.ts";
+import { decimalText, fitRange, fitValues, niceStep, niceTicks, tickLabel } from "./plot-ticks.ts";
 import { applyPlotOps, checkPlotView, defaultView, migratePlotView, PLOT_VIEW_SCHEMA_VERSION } from "./plot-view.ts";
 
 describe("ticks", () => {
@@ -40,6 +40,9 @@ describe("ticks", () => {
   });
 
   it("Fit rounds outward to ticks", () => {
+    expect(fitValues(4.99999998, 5.00000002)).toEqual(fitRange(5, 5));
+    expect(fitValues(4.99999, 5.00001)).toEqual(fitRange(4.99999, 5.00001));
+    expect(fitValues(-8e-15, 8e-15)).toEqual(fitRange(-8e-15, 8e-15));
     expect(fitRange(0.13, 0.87)).toEqual({ min: 0.1, max: 0.9 });
     expect(fitRange(0.13, 1.87)).toEqual({ min: 0, max: 2 });
     expect(fitRange(-3.3, 12.1)).toEqual({ min: -4, max: 14 });
@@ -65,6 +68,13 @@ describe("trace kinds, CSV, view version 2", () => {
     expect(traceKind(p.traces[0]!)).toBe("samples");
     expect(checkPlot(p).traces[1]!.kind).toBe("function");
     expect(checkPlot({ ...p, traces: [{ ...p.traces[0]!, kind: "nonsense" }] }).traces[0]!.kind).toBeUndefined();
+  });
+
+  it("a trace's warning (cut off at the scope's range) stays with it: JSON, export, header, one column", () => {
+    const warned = { ...p, traces: [{ ...p.traces[1]!, warning: "cut off at the top (2 of 3 points)" }, p.traces[0]!] };
+    expect(checkPlot(JSON.parse(JSON.stringify(warned))).traces.map((t) => t.warning)).toEqual(["cut off at the top (2 of 3 points)", undefined]);
+    const csv = plotToCsv(warned);
+    for (const got of [parsePlot(csv), plotHeader(csv), plotColumns(csv, ["fit"])]) expect(got.traces[0]!.warning).toBe("cut off at the top (2 of 3 points)");
   });
 
   it("Export CSV then Open gives the same traces, kinds and parameters", () => {

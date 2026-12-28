@@ -32,7 +32,7 @@ test("× / Remove / Delete removes one AI note, Ctrl+Z brings it back, the other
 
     await page.goto("/?design=fixture/rc_filter");
     await expect(page.locator(".conn-live")).toBeVisible();
-    await expect(page.locator('.app[data-design="fixture/rc_filter"]')).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('.app:is([data-design="fixture/rc_filter"], [data-design="rc_filter"])')).toBeVisible({ timeout: 15_000 });
     const canvas = page.locator("canvas.viewer");
     await canvas.click({ position: { x: 5, y: 5 } }); // the schematic is in front
     const fuel = page.locator(".note", { hasText: "Fuel sender → gauge" });

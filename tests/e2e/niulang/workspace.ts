@@ -6,7 +6,7 @@ import { expect, type Page } from "@playwright/test";
 import { connectSession } from "@zhinu/core";
 
 /**
- * Keep these cells in Ben's Workspace (`prefs.workspace.niulang`, batch 30 e3, Niulang 0228), through the session, for a
+ * Keep these cells in Ben's Workspace (`prefs.workspace.cells`, batch 30 e3, Niulang 0228), through the session, for a
  * spec that looks at them in the tree: the Workspace is the person's list, not every cell, and specs share one server.
  */
 export async function keepInWorkspace(ids: string[]): Promise<string[]> {
@@ -14,8 +14,8 @@ export async function keepInWorkspace(ids: string[]): Promise<string[]> {
   const c = await connectSession(`ws://localhost:${port}/rpc`, { kind: "human", id: "Ben" }, WebSocket as never);
   try {
     const p = await c.call("prefs.get", {});
-    const now = p.workspace?.niulang ?? [];
-    await c.call("prefs.set", { prefs: { workspace: { ...p.workspace, niulang: [...now, ...ids.filter((x) => !now.includes(x))] } } });
+    const now = p.workspace?.cells ?? [];
+    await c.call("prefs.set", { prefs: { workspace: { ...p.workspace, cells: [...now, ...ids.filter((x) => !now.includes(x))] } } });
     return now;
   } finally {
     c.close();
@@ -28,7 +28,7 @@ export async function setWorkspace(ids: string[]) {
   const c = await connectSession(`ws://localhost:${port}/rpc`, { kind: "human", id: "Ben" }, WebSocket as never);
   try {
     const p = await c.call("prefs.get", {});
-    await c.call("prefs.set", { prefs: { workspace: { ...p.workspace, niulang: ids } } });
+    await c.call("prefs.set", { prefs: { workspace: { ...p.workspace, cells: ids } } });
   } finally {
     c.close();
   }

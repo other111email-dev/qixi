@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The Qixi server (Zhinü D0251): one process for Zhinü (at /) and Niulang (at /niulang/), one session at /rpc
-# over one workspace. zhinu-desktop.sh and niulang-desktop.sh use this; run it directly too.
+# over one workspace. The menu's Qixi runs it (menu-entry.sh); zhinu-desktop.sh and niulang-desktop.sh use it too.
 #   qixi-server.sh [start]      start it if it isn't running (or reuse it), open Zhinü in the browser
 #   qixi-server.sh stop         stop it (and the separate servers of earlier versions: Zhinü's Vite on this port, Niulang's on 5183)
 #   qixi-server.sh restart      stop, then start and open (the server loads its code only at start)

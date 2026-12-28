@@ -22,6 +22,8 @@ const REPO = join(import.meta.dirname, "../../..");
 const ben: Actor = { kind: "human", id: "Ben" };
 type Client = SessionClient<Methods & NiulangSessionMethods>;
 
+/** What a request tells the model: the instructions, and Qixi's note with the last message (Q0091). */
+const told = (r: { messages: { content: unknown }[] }) => `${r.messages[0]!.content}\n${r.messages.at(-1)!.content}`;
 const requests: { messages: { role: string; content: unknown }[] }[] = [];
 let script: object[] = [];
 
@@ -87,7 +89,7 @@ describe.skipIf(!existsSync(ECC83_PCB))("Zhinü's and Niulang's chats know about
     script = [{ content: "The board fits with 0.4 mm to spare at P5." }];
     let before = requests.length;
     await ask(nw, "does the board fit at P5?");
-    const nsys = String(requests[before]!.messages[0]!.content);
+    const nsys = told(requests[before]!);
     expect(nsys).toContain("Open in Niulang, the person's 3D view: ECC83 board in its enclosure");
     expect(nsys).toContain(`Zhinü window \`${zh}\`; open: design "Test design: rc_filter" (\`fixture/rc_filter\`)`);
 
@@ -103,15 +105,16 @@ describe.skipIf(!existsSync(ECC83_PCB))("Zhinü's and Niulang's chats know about
 
     // The Zhinü window: told what the Niulang window shows and asked, not given Niulang's view as its own.
     script = [
+      { content: null, tool_calls: [{ id: "r0", type: "function", function: { name: "find_tools", arguments: '{"names":["recent_chats"]}' } }] },
       { content: null, tool_calls: [{ id: "r1", type: "function", function: { name: "recent_chats", arguments: JSON.stringify({ window: nh, limit: 3 }) } }] },
       { content: "Your Niulang chat said it fits with 0.4 mm at P5." },
     ];
     before = requests.length;
     const events = await ask(zw, "what did Niulang say about the fit?");
-    const zsys = String(requests[before]!.messages[0]!.content);
+    const zsys = told(requests[before]!);
     expect(zsys).toContain(`Niulang window \`${nh}\`; open: assembly ECC83 board in its enclosure (\`ecc83-in-enclosure\`), P5 selected; 1 exchange in its chat (fake-7b); last asked "does the board fit at P5?"`);
     expect(zsys).not.toContain("Open in Niulang, the person's 3D view");
-    const read = events.find((e) => e.type === "tool_result") as Extract<ChatEvent, { type: "tool_result" }>;
+    const read = events.findLast((e) => e.type === "tool_result") as Extract<ChatEvent, { type: "tool_result" }>;
     expect(read.isError).toBe(false);
     expect(read.text).toContain(`From Niulang window ${nh} (open: assembly ECC83 board in its enclosure`);
     expect(read.text).toContain("answered by fake-7b: The board fits with 0.4 mm to spare at P5.");

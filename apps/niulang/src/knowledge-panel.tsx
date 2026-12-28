@@ -11,7 +11,7 @@ import type { IDockviewPanelProps } from "dockview-react";
 import { useContext } from "react";
 import { openInZhinu } from "./other-app.ts";
 import { NiulangSettingsCtx } from "./settings.tsx";
-import { openSketch } from "./sketcher.tsx";
+import { openSketch } from "./sketch-open.tsx";
 import { useNiulang } from "./state.tsx";
 import { showPanel } from "./panels.tsx";
 import { VIEW_IDS } from "./windows.ts";

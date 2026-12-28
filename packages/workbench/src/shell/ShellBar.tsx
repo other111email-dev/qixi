@@ -6,7 +6,12 @@
  * session map is a Settings section). Markup and classes are Zhinü's bar as
  * it was (App.tsx before batch 10), so Zhinü looks the same; each tool fills the slots from its manifest.
  */
+import { useLineSays } from "../reconnect.ts";
+import { closeLostWords, useLostWords, useNotSaved } from "../settings/not-saved.ts";
+import { useDrawFirst } from "../ink/draw-mode.ts";
+import { usePopoutWindows } from "./popout-windows.ts";
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 /** As @qixi/ui's (not a dependency of this package). */
 export type ShellTheme = "system" | "light" | "dark";
@@ -33,7 +38,7 @@ export interface ShellBarProps {
    * when something does; click opens the session map, which is a Settings section now. Shown with the add-on on.
    */
   leaves?: { out: boolean; title: string; open(): void };
-  /** Settings (Zhinü D0295, was Features): shown with a live session; `pending`: add-ons an agent asked for. */
+  /** Settings (Zhinü D0295, was Features): shown with a live session; `pending`: what agents ask for, and people who ask to join. */
   settings?: ShellToggle & { pending: number };
   chat: ShellToggle;
   theme: { choice: ShellTheme; set(c: ShellTheme): void };
@@ -41,6 +46,29 @@ export interface ShellBarProps {
   /** After the connection (Zhinü: the technician badge, the agents' presence chips). */
   afterConn?: ReactNode;
   status?: string;
+  /** Text that isn't saved and came over a reload (D0534): its words, and a way to have it when its file is gone. */
+  kept?: { words: string; copy(): void } | undefined;
+}
+
+/** Under the bar, on a phone too: no connection, and what to do; or what was kept over a reload. */
+/** Under the bar: the connection, and settings that aren't saved. The same above each popped-out window (batch 47 item 7). */
+function ConnectionNote({ kept }: Pick<ShellBarProps, "kept">) {
+  const lost = useLineSays(), notSaved = useNotSaved(), words = useLostWords(), popouts = usePopoutWindows();
+  const notes = (kept?: ShellBarProps["kept"]) => (<>
+    {(lost || kept) && (
+      <div className="file-note" role="status" data-testid="connection-note">
+        {lost && <span>{lost.words}</span>}{" "}
+        {lost?.button && <button type="button" className="mini" title={lost.button.title} onClick={lost.button.run}>{lost.button.label}</button>}{" "}
+        {kept && <><span>{kept.words}</span>{" "}<button type="button" className="mini" title="Copies this text, for when its file isn't there any more" onClick={kept.copy}>Copy</button></>}
+      </div>
+    )}
+    {notSaved && <div className="file-note" role="alert" data-testid="not-saved">{notSaved}</div>}
+    {words.map((x, i) => <div key={i} className="file-note" role="alert" data-testid="lost-words">{x} <button type="button" className="mini" onClick={() => closeLostWords(x)}>Close</button></div>)}
+  </>);
+  return (<>
+    {notes(kept)}
+    {(lost || notSaved || words.length > 0) && popouts.map((w, i) => createPortal(<div className="popout-note">{notes()}</div>, w.document.body, `note-${i}`))}
+  </>);
 }
 
 /**
@@ -68,17 +96,19 @@ function useScrollEdge() {
 }
 
 export function ShellBar(p: ShellBarProps) {
-  const edge = useScrollEdge();
+  const edge = useScrollEdge(), drawFirst = useDrawFirst();
+  const draw = <button className={`icon draw-toggle${p.draw.on ? " on" : ""}`} onClick={p.draw.toggle} aria-pressed={p.draw.on} title={p.draw.title}>Draw</button>;
   // One pill for the connection and what leaves this computer (batch 26 d5a; Ben, 2026-12-04: "combine "Live Ben" and
   // "Something leaves this computer" into one pill, and that brings you to session map"; words, not emoji: ""local" /
   // "online" i think that's way more clear").
   const where = p.leaves ? (p.leaves.out ? "online" : "local") : undefined;
-  return (
+  return (<>
     <header className="bar">
       {/* The left group scrolls sideways when it doesn't fit, so the right group stays on the first row (batch 22 bar polish);
           a › at its edge says so (batch 26 d5a). */}
       <div className="bar-left-wrap">
       <div className="bar-left" ref={edge.ref}>
+      {drawFirst && draw}
       <button className={`icon${p.files.on ? " on" : ""}`} onClick={p.files.toggle} aria-label="Show files" aria-pressed={p.files.on} title={p.files.badge?.n ? `${p.files.title}. ${p.files.badge.label}` : p.files.title}>Files{p.files.badge?.n ? <sup className="badge" aria-label={p.files.badge.label} data-testid="files-badge">{p.files.badge.n}</sup> : null}</button>
       {/* The companion (Zhinü D0131, D0147): with its add-on on, the name calls it over (no extra header width). */}
       {p.companion ? (
@@ -87,7 +117,7 @@ export function ShellBar(p: ShellBarProps) {
         <strong className="brand">{p.brand}</strong>
       )}
       {p.afterBrand}
-      <button className={`icon draw-toggle${p.draw.on ? " on" : ""}`} onClick={p.draw.toggle} aria-pressed={p.draw.on} title={p.draw.title}>Draw</button>
+      {!drawFirst && draw}
       {p.tools}
       </div>
       {edge.more && <button type="button" className="bar-more" onClick={edge.scroll} aria-label="More buttons: scroll the bar" title="More buttons this way: the bar scrolls">›</button>}
@@ -96,7 +126,7 @@ export function ShellBar(p: ShellBarProps) {
       <div className="bar-right" role="group" aria-label="Settings, chat and connection">
       {p.settings && (
         <button className={`icon${p.settings.on ? " on" : ""}`} onClick={p.settings.toggle} aria-pressed={p.settings.on} aria-label="Settings" title="Settings: add-ons, chat and models, hotkeys, display, the companion, the knowledge base (Zhinü D0295)">
-          Settings{p.settings.pending ? <sup className="badge" aria-label={`${p.settings.pending} agent requests waiting`}>{p.settings.pending}</sup> : null}
+          Settings{p.settings.pending ? <sup className="badge" aria-label={`${p.settings.pending} requests waiting`}>{p.settings.pending}</sup> : null}
         </button>
       )}
       <button className={`icon${p.chat.on ? " on" : ""}`} onClick={p.chat.toggle} aria-pressed={p.chat.on} title="Chat with an AI agent">Chat</button>
@@ -124,5 +154,6 @@ export function ShellBar(p: ShellBarProps) {
       {p.status ? <span className="status">{p.status}</span> : null}
       </div>
     </header>
-  );
+    <ConnectionNote kept={p.kept} />
+  </>);
 }

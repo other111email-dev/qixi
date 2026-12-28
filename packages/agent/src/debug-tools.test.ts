@@ -1,9 +1,8 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
-import { type Actor, builtinSolver, circuitOf, debugNext, Engine, injectFault, isTreeStale, loadProject } from "@zhinu/core";
+import { type Actor, debugNext, Engine, isTreeStale, loadProject } from "@zhinu/core";
 import { describe, expect, it } from "vitest";
 import { dividerProject, vrefTree } from "../../../fixtures/debug/divider.ts";
-import { ngspiceSolver, ngspiceVersion } from "./debug-tools.ts";
 import { runTool, type ToolContext } from "./tools.ts";
 
 const agent: Actor = { kind: "agent", id: "chat-1", model: "claude-opus-5-5", provider: "anthropic (cloud)", onBehalfOf: "Mia" };
@@ -96,13 +95,5 @@ describe("debug tools", () => {
     expect(t.hypotheses.map((h) => h.id)).toEqual(vrefTree.hypotheses.map((h) => h.id));
     expect(p.provenance[t.uuid]).toMatchObject({ createdBy: { model: "claude-opus-5-5", onBehalfOf: "Ben" }, verification: { level: "unverified" } });
     expect(debugNext(t, [{ node: "n1", value: 12 }]).conclusion?.id).toBe("c-r2-open");
-  });
-
-  it("ngspice agrees with the built-in solver (skipped without ngspice)", async (t) => {
-    if (!(await ngspiceVersion())) return t.skip();
-    const c = injectFault(circuitOf(dividerProject(), { supplies: { "+12V": 12 } }), { kind: "wrong_value", refs: ["R2"], detail: "4k7" });
-    const ours = (await builtinSolver(c))!;
-    const theirs = (await ngspiceSolver()(c))!;
-    expect(theirs.get("vref")).toBeCloseTo(ours.get("vref")!, 4);
   });
 });

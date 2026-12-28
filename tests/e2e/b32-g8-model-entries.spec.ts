@@ -7,6 +7,7 @@
  * Everything a test makes in the (throwaway, shared) knowledge base is deleted again, and Recent and the Workspace are
  * put back, in afterEach.
  */
+import { byCell } from "./cell-id.ts";
 import { expect, type Page, test } from "@playwright/test";
 import { type Actor, connectSession, newSimText, type Prefs, type SessionClient } from "@zhinu/core";
 import { addonsOn, offReason } from "./features.ts";
@@ -23,7 +24,7 @@ const made: string[] = [];
 test.afterEach(async () => {
   if (c && made.length) await c.call("files.delete", { paths: [...made], root: "kb", why: "b32-g8 spec cleanup", confirm: true }).catch(() => undefined);
   made.length = 0;
-  if (c && prefsBefore) await c.call("prefs.set", { prefs: { workspace: prefsBefore.workspace ?? { zhinu: [] }, recent: prefsBefore.recent ?? { zhinu: [] } } as Prefs }).catch(() => undefined);
+  if (c && prefsBefore) await c.call("prefs.set", { prefs: { workspace: prefsBefore.workspace ?? { cells: [] }, recent: prefsBefore.recent ?? { zhinu: [] } } as Prefs }).catch(() => undefined);
   c?.close();
   c = undefined;
   prefsBefore = undefined;
@@ -37,7 +38,7 @@ async function session() {
 async function goto(page: Page, cell: string) {
   await page.goto(`/?design=${encodeURIComponent(cell)}`);
   await expect(page.locator(".conn-live")).toBeVisible({ timeout: 30_000 });
-  await expect(page.locator(`.app[data-design="${cell}"]`)).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator(`.app${byCell("data-design", cell)}`)).toBeVisible({ timeout: 30_000 });
 }
 /** A new cell (kept in `made` for the cleanup), and its folder. */
 async function newCell(c: SessionClient, name: string) {

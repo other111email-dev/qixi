@@ -94,7 +94,10 @@ describe("built-in chat", () => {
     expect(part.isError).toBe(false);
     expect(part.text).toContain("R1:");
     expect(requests[0]!.messages[0]!.role).toBe("system");
-    expect(requests[0]!.tools.map((t) => t.function.name)).toContain("trace_signal_path");
+    // A small set; the others are named, to be loaded (Q0091).
+    expect(requests[0]!.tools.map((t) => t.function.name)).toEqual(expect.arrayContaining(["get_part", "highlight", "find_tools", "call_tool"]));
+    expect(requests[0]!.tools.length).toBeLessThan(25);
+    expect(String(requests[0]!.messages[0]!.content)).toMatch(/to load with find_tools:[^]*trace_signal_path/);
     // The tool result went back to the model.
     expect(requests[1]!.messages.at(-1)).toMatchObject({ role: "tool", content: part.text });
 
@@ -103,22 +106,25 @@ describe("built-in chat", () => {
     expect(actor.kind === "agent" && actor.provider).toContain("local, OpenAI-compatible");
     const st = await c.call("state.get", {});
     expect(Object.values(st!.project.overlays).map((o) => o.text)).toContain("series resistor");
+    // The edit is saved within a second, and the KiCad file is a cell from then on (Qixi Q0084): waited for, so that the
+    // tests after this one don't depend on how fast they run.
+    await expect.poll(async () => (await c.call("window.target", {})) as object, { timeout: 5000 }).toMatchObject({ designId: "rc_filter" });
     c.close();
   });
 
-  it("a scanned unit is in the agent's system context, and its tool reads it (D0070)", async () => {
+  it("the agent is told of a scanned unit with the message, and its tool reads it (D0070)", async () => {
     const c = await connectSession(url, ben, WebSocket as never);
     await c.call("chat.configure", { config: { provider: "openai-compatible", baseUrl: modelUrl, model: "fake-7b" } });
     const pushed = new Promise((r) => c.on("unit", r));
     const ctx = await c.call("unit.scan", { raw: "SN=U-7;REV=C;STEP=ICT;board1.sn=B-7;board1.design=rc_filter;board1.rev=C", via: "wedge" });
     expect(ctx.unit.serial).toBe("U-7");
     expect(await pushed).toMatchObject({ unit: { serial: "U-7" } });
-    script = [{ content: null, tool_calls: [{ id: "u1", type: "function", function: { name: "get_unit_context", arguments: "{}" } }] }, { content: "Unit U-7 is at ICT." }];
+    script = [{ content: null, tool_calls: [{ id: "u0", type: "function", function: { name: "find_tools", arguments: '{"names":["get_unit_context"]}' } }] }, { content: null, tool_calls: [{ id: "u1", type: "function", function: { name: "get_unit_context", arguments: "{}" } }] }, { content: "Unit U-7 is at ICT." }];
     const before = requests.length;
     const events = await ask(c, "Which unit is this?");
-    expect(requests[before]!.messages[0]!.content).toContain("Unit U-7 rev C [barcode]");
-    expect(requests[before]!.messages[0]!.content).toContain("Production step: ICT");
-    expect((events.find((e) => e.type === "tool_result") as { text: string }).text).toContain("Board B-7 (board 1): rc_filter rev C → design fixture/rc_filter");
+    expect(requests[before]!.messages.at(-1)!.content).toContain("Unit U-7 rev C [barcode]");
+    expect(requests[before]!.messages.at(-1)!.content).toContain("Production step: ICT");
+    expect((events.findLast((e) => e.type === "tool_result") as { text: string }).text).toContain("Board B-7 (board 1): rc_filter rev C → design rc_filter");
     await c.call("unit.clear", {});
     expect(await c.call("unit.get", {})).toBeNull();
     c.close();
@@ -141,17 +147,37 @@ describe("built-in chat", () => {
     script = [{ content: "As I said, 100 nF." }];
     const before = requests.length;
     await ask(c2, "And C1 again?");
-    const first = requests[before]!.messages.find((m) => m.role === "user")!.content!;
-    expect(first).toContain("[Earlier conversation about this cell");
-    expect(first).toContain("C1 is 100 nF.");
+    const first = String(requests[before]!.messages.find((m) => m.role === "user")!.content);
+    for (const once of ["[From Qixi, not written", "[Where the person is now: ", "[Earlier conversation about this cell", "C1 is 100 nF.", "And C1 again?"]) expect(first.split(once), once).toHaveLength(2);
+    expect(first.endsWith("And C1 again?")).toBe(true);
     // "New chat" starts fresh: no recap.
     await c2.call("chat.reset", {});
     script = [{ content: "Hello." }];
     const before2 = requests.length;
     await ask(c2, "Hi");
-    // No recap; only where the person is (a new conversation is told, D0447), then the question.
-    expect(requests[before2]!.messages.find((m) => m.role === "user")!.content).toBe('[Where the person is now: Zhinü; design "Test design: rc_filter" (`fixture/rc_filter`).]\n\nHi');
+    // No recap; only how things stand (Q0091) and where the person is (a new conversation is told, D0447), then the question. The KiCad file is a cell since an earlier test changed it (Qixi Q0084).
+    const fresh = String(requests[before2]!.messages.find((m) => m.role === "user")!.content), note = "[End of Qixi's note]\n\n";
+    expect(fresh.startsWith("[From Qixi, not written by the person: ")).toBe(true);
+    expect(fresh.split(note)).toHaveLength(2);
+    expect(fresh.split(note)[1]).toBe('[Where the person is now: Zhinü; design "Test design: rc_filter" (`rc_filter`).]\n\nHi');
+    expect(fresh).not.toContain("Earlier conversation");
     c2.close();
+  });
+
+  it("a KiCad file that becomes a cell in the middle of a chat: the model hears its new id, and of no switch (Qixi Q0084)", async () => {
+    const c = await connectSession(url, ben, WebSocket as never);
+    await c.call("cell.open", { id: "fixture/sim_rc" });
+    const own = async (text: string, ...answers: object[]) => {
+      script = answers;
+      const n = requests.length;
+      await ask(c, text);
+      return String(requests[n]!.messages.filter((m) => m.role === "user").at(-1)!.content).split("[End of Qixi's note]\n\n").at(-1);
+    };
+    expect(await own("one", { content: null, tool_calls: [{ id: "h1", type: "function", function: { name: "highlight", arguments: '{"targets":["R1"],"text":"this one"}' } }] }, { content: "Highlighted." })).toContain("(`fixture/sim_rc`)");
+    await expect.poll(async () => (await c.call("window.target", {})) as object, { timeout: 5000 }).toMatchObject({ designId: "sim_rc" });
+    expect(await own("two", { content: "ok" })).toBe('[Where the person is now: Zhinü; design "Test design: sim_rc" (`sim_rc`).]\n\ntwo');
+    expect(await own("three", { content: "ok" })).toBe("three");
+    c.close();
   });
 
   it("gives tool errors back to the model and reports model errors to the person", async () => {
@@ -214,9 +240,9 @@ describe("built-in chat", () => {
     const cx = (b.min.x + b.max.x) / 2, cy = (b.min.y + b.max.y) / 2, r = Math.max(b.max.x - b.min.x, b.max.y - b.min.y);
     const points = Array.from({ length: 60 }, (_, i) => ({ x: cx + r * Math.cos((i / 59) * 2.1 * Math.PI), y: cy + r * Math.sin((i / 59) * 2.1 * Math.PI) }));
     await c.call("dispatch", { commands: { type: "overlay.add", args: { kind: "ink", anchor: { type: "region", a: b.min, b: b.max, path: hit.path }, lifetime: "persisted", ink: { strokes: [{ id: "s1", points, width: 0.4, color: "red", tool: "pen" }], space: { type: "sheet", path: hit.path } } } } as never });
-    script = [{ content: null, tool_calls: [{ id: "i1", type: "function", function: { name: "get_ink", arguments: "{}" } }] }, { content: "You circled R1." }];
+    script = [{ content: null, tool_calls: [{ id: "i0", type: "function", function: { name: "find_tools", arguments: '{"names":["get_ink"]}' } }] }, { content: null, tool_calls: [{ id: "i1", type: "function", function: { name: "get_ink", arguments: "{}" } }] }, { content: "You circled R1." }];
     const events = await ask(c, "What did I mark?");
-    const r1 = events.find((e) => e.type === "tool_result") as { text: string; isError: boolean };
+    const r1 = events.findLast((e) => e.type === "tool_result") as { text: string; isError: boolean };
     expect(r1.isError).toBe(false);
     expect(r1.text).toContain("Ben drew 1 stroke group. On the top sheet: circled R1.");
     expect(r1.text).toContain(`"id":"${hit.id}"`);

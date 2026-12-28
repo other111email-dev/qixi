@@ -8,6 +8,6 @@ test("ELK works after a PDF was read", async () => {
   const doc = await pdfjs.getDocument({ data: new Uint8Array(readFileSync(new URL("../../../fixtures/datasheets/ZA6202.pdf", import.meta.url))), verbosity: 0 }).promise;
   expect(doc.numPages).toBeGreaterThan(0);
   expect(typeof (globalThis as { self?: unknown }).self).toBe("object");
-  const g = await newElk().layout({ id: "root", children: [{ id: "a", width: 10, height: 10 }, { id: "b", width: 10, height: 10 }], edges: [{ id: "e", sources: ["a"], targets: ["b"] }] });
+  const g = await (await newElk()).layout({ id: "root", children: [{ id: "a", width: 10, height: 10 }, { id: "b", width: 10, height: 10 }], edges: [{ id: "e", sources: ["a"], targets: ["b"] }] });
   expect(g.children).toHaveLength(2);
 });

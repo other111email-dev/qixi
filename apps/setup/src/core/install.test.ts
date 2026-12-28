@@ -1,6 +1,6 @@
 // Qixi Setup's core (Q0049): install, upgrade, downgrade, uninstall on a fake home and a fake payload.
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { fakeHome, fakeHooks, fakePayload, SIMULATES_POSIX } from "./fixture.test-helpers.ts";
@@ -164,6 +164,38 @@ describe("install, upgrade, downgrade (Linux, fake home)", () => {
   it("quotes the .desktop Exec line for a home with spaces", () => {
     expect(desktopEntry("/home/a b/.local/opt/qixi/app/qixi")).toContain('Exec="/home/a b/.local/opt/qixi/app/qixi" %U');
     expect(desktopEntry('/x/"$q`/qixi')).toContain('Exec="/x/\\"\\$q\\`/qixi" %U');
+  });
+});
+
+describe("one Qixi in the menus of each system (batch 51 item 1, Q0097)", () => {
+  /** Every file under a folder, by its path from there. */
+  const under = (dir: string): string[] => (existsSync(dir) ? readdirSync(dir, { recursive: true, withFileTypes: true }).filter((f) => !f.isDirectory()).map((f) => join(f.parentPath, f.name)) : []);
+  it.skipIf(SIMULATES_POSIX)("Linux: one entry, also after an upgrade; a source checkout's own stays as it is", async () => {
+    const e = fakeHome();
+    const apps = dirname(installPaths(e).menuShortcut!), source = join(apps, "qixi-source.desktop");
+    await install(e, payload("0.1.0"), {}, fakeHooks());
+    expect(under(apps)).toEqual([join(apps, "qixi.desktop")]);
+    writeFileSync(source, "[Desktop Entry]\nName=Qixi\nX-Qixi-Source=/src\n");
+    await install(e, payload("0.2.0"), {}, fakeHooks());
+    expect(under(apps).sort()).toEqual([source, join(apps, "qixi.desktop")]);
+    expect(readFileSync(source, "utf8")).toBe("[Desktop Entry]\nName=Qixi\nX-Qixi-Source=/src\n");
+    expect(readFileSync(join(apps, "qixi.desktop"), "utf8").match(/^Name=.*$/gm)).toEqual(["Name=Qixi"]);
+    await uninstall(e, {}, fakeHooks());
+    expect(under(apps)).toEqual([source]);
+  });
+  it("Windows: one in the Start menu, and one on the desktop only when ticked", async () => {
+    for (const desktopShortcut of [false, true]) {
+      const e = fakeHome("win32"), h = fakeHooks(), p = installPaths(e);
+      await install(e, payload("0.1.0", { platform: "win32", executable: "Qixi.exe" }), { desktopShortcut }, h);
+      expect(h.shortcuts.map((s) => s[0])).toEqual([p.menuShortcut, ...(desktopShortcut ? [p.desktopShortcut] : [])]);
+    }
+  });
+  it("macOS: one app in Applications, no other shortcut", async () => {
+    const e = fakeHome("darwin"), h = fakeHooks();
+    await install(e, payload("0.1.0", { platform: "darwin", app: "app", executable: "Contents/MacOS/Qixi" }), {}, h);
+    expect(readdirSync(join(e.home, "Applications"))).toEqual(["Qixi.app"]);
+    expect(h.shortcuts).toEqual([]);
+    expect(record(e).shortcuts).toEqual([]);
   });
 });
 
