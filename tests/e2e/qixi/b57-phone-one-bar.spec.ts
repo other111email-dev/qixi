@@ -191,12 +191,14 @@ test("the talk lies over the drawing: two bubbles, a question with its buttons, 
   expect(await hit()).toBe(true);
   await oneBox(p);
   // A room whose list hasn't come yet has no name: it is not "my agent" for what others read.
-  // (Read in the same breath: the list's answer gives the name back.)
+  // (Taken away again at each picture until the page has drawn it: the list's answer gives the name back.)
   const unnamed = await p.evaluate(async (path) => {
     const { chatBar } = (await import(/* @vite-ignore */ path)) as { chatBar: { get(): { room?: string }; set(x: unknown): void } };
     const was = chatBar.get().room, says = () => document.querySelector(".phone-to")!.getAttribute("aria-label");
-    chatBar.set({ room: "" });
-    for (let i = 0; i < 20 && says() !== "Who reads it: Thread"; i++) await Promise.resolve();
+    for (const end = performance.now() + 3000; says() !== "Who reads it: Thread" && performance.now() < end;) {
+      chatBar.set({ room: "" });
+      await new Promise((r) => requestAnimationFrame(r));
+    }
     const said = says();
     chatBar.set({ room: was });
     return said;

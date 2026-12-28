@@ -2,14 +2,17 @@
 import type { ArmsJob, LiveInput, LiveState, LiveTrace, QuickNetlist } from "@zhinu/core";
 
 export interface LiveVar { name: string; address: number; type: string; bytes: number; count: number }
+export interface Esp32Files { wasm: Uint8Array; rom: Uint8Array }
 export interface LiveJob {
   id: string;
   program: string;
   /** The .hex text. */
   hex: string;
   net: QuickNetlist;
-  /** A Pico's program (.uf2, .elf or .bin), instead of `hex`. */
+  /** A Pico's program (.uf2, .elf or .bin) or an ESP32's flash (.bin), instead of `hex`. */
   image?: { name: string; bytes: Uint8Array };
+  /** For an ESP32: its emulator and boot ROM, read by the server, since the worker opens no file. */
+  esp32?: Esp32Files;
   /** Its .elf and sources: the worker reads the next four from them, since a build may come from someone else. */
   debug?: { elf: Uint8Array; sources: Record<string, string> };
   /** Statement starts in the program's own files: address (bytes), file, line. `end` of the function it is in. */
