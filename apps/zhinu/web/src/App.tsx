@@ -76,7 +76,7 @@ import { needsOf, noteOf, planStepWindows, stepWindows, windowsNow } from "./ste
 import { useSimDecor } from "./sim/explorer.ts";
 import type { ToastAction } from "./undo-note.ts";
 import { assemblyWindows, DOCK_APP, dockMemoryOn, layoutToRestore, savableLayout, savedBefore, saveLayoutPatch } from "./dock-memory.ts";
-import { SharingNow } from "./bench/SharingNow.tsx";
+import { useScopeSharing } from "./scope-sharing.ts";
 import { lazyChunk, lazyPanel, useJoinAsks, useSharedAsks } from "@qixi/workbench";
 import { ZhinuPeople } from "./people.tsx";
 // Notes a person's open gestures from the start, for the Plot that loads later (plot-gestures.ts).
@@ -85,6 +85,9 @@ import "./workbench/plot-gestures.ts";
 // Windows whose code loads the first time they open (batch 41 p2, F20): the first screen carries only what it draws.
 // The 3D view comes with the Library and the layout; the plot (uPlot, KaTeX), the simulation window, chat, the
 // datasheet / PDF reader, tables, whiteboards and the symbol editor are each their own chunk.
+const SharingNow = lazyChunk(() => import("./bench/SharingNow.tsx"), "SharingNow");
+/** The word in the top bar that this tab shares a scope; its code comes when one is shared. */
+const ScopeShared = () => (useScopeSharing() ? <Suspense fallback={null}><SharingNow /></Suspense> : null);
 const WhiteboardPanel = lazyPanel(() => import("./sketch/WhiteboardPanel.tsx"), "WhiteboardPanel");
 const SimulationWindow = lazyPanel(() => import("./sim/SimulationWindow.tsx"), "SimulationWindow");
 const ChatPanel = lazyPanel(() => import("./ChatPanel.tsx"), "ChatPanel");
@@ -1590,7 +1593,7 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
         }}
         afterConn={
           <>
-            <SharingNow />
+            <ScopeShared />
             {!editor && <span className="role-badge" data-role={role} title="Technician: browse, comment, mark probes and record measurements; editing the schematic is for engineers (D0069)">Technician</span>}
             <ZhinuPeople client={src.client} people={src.people} sheetName={z.sheetName} />
             {src.presence.filter((p) => p.actor.kind === "agent").map((p) => (

@@ -350,7 +350,8 @@ export class LabHostState {
     };
     /** Every supply write: check, show a person (agents), apply, remember. Off never waits (it only makes things safer). */
     const setSupply = async (id: string, req: { channel: number; volts?: number; currentLimit?: number; output?: boolean; ovp?: number; ocp?: number }, serial: string | undefined, actor: Actor) => {
-      checkUnit(serial);
+      const offOnly = req.output === false && req.volts === undefined && req.currentLimit === undefined && req.ovp === undefined && req.ocp === undefined;
+      if (!offOnly) checkUnit(serial);
       const card = await this.ready(this.card(id), writerOf(actor));
       // Every channel's rail (a global output switch powers them all), from the unit's design or the open one.
       const rails = new Map<number, RailLimit | undefined>();
@@ -358,8 +359,8 @@ export class LabHostState {
         if (!rails.has(ch)) rails.set(ch, this.railLimit(card.supply?.limits?.[String(ch)]?.rail, serial));
         return rails.get(ch);
       };
-      const rail = railFor(req.channel);
-      const offOnly = req.output === false && req.volts === undefined && req.currentLimit === undefined && req.ovp === undefined && req.ocp === undefined;
+      // Off needs no limits, so nothing about them may hold it up.
+      const rail = offOnly ? undefined : railFor(req.channel);
       // Only switching off gets past read only (it only makes things safer); OVP / OCP are settings.
       if (!offOnly) this.writable(card, `CH${req.channel}`);
       if (actor.kind !== "human" && !offOnly) {
@@ -372,7 +373,8 @@ export class LabHostState {
         r = await applySupply(card, req, railFor);
       } catch (e) {
         // Whatever happened, show (and snapshot) what the supply is doing now; if it can't be read, assume the worst.
-        const st = await supplyRead(card).catch(() => undefined);
+        // An off that isn't confirmed is said at once: the person has to go to the supply.
+        const st = offOnly ? undefined : await supplyRead(card).catch(() => undefined);
         if (st) this.remember(card, st.channels, st.ratings);
         else if (req.output !== false) {
           const prev = this.supplyState.get(card.id)?.get(req.channel);
@@ -380,9 +382,10 @@ export class LabHostState {
         }
         throw e;
       }
+      if (r.also) this.remember(card, r.also);
       const [channel] = this.remember(card, [r.after]);
       const c = channel!;
-      return { channel: c, text: `${r.summary.replace(/ \(now .*\)$/, "")}. Now: ${c.output ? `on, ${c.measuredVolts?.toFixed(3) ?? "?"} V, ${c.measuredCurrent !== undefined ? fmtA(c.measuredCurrent) : "?"} (${c.mode})` : "off"}.${rail ? ` Rail ${rail.rail}: ${rail.source}.` : ""}` };
+      return { channel: c, text: `${r.summary.replace(/ \(now .*\)$/, "")}. Now: ${c.output ? `on, ${c.measuredVolts?.toFixed(3) ?? "?"} V, ${c.measuredCurrent !== undefined ? fmtA(c.measuredCurrent) : "?"} (${c.mode})` : r.after.outputKnown === false ? "\"off\" was sent, but it can't report its output, so check by hand" : "off"}.${rail ? ` Rail ${rail.rail}: ${rail.source}.` : ""}${r.note ? ` ${r.note}` : ""}` };
     };
     /** Read a supply's channels; when it can't be read, say what that means for its outputs, not only the socket's error. */
     const readSupply = (card: InstrumentCard, channels?: number[]) =>
@@ -694,8 +697,8 @@ export class LabHostState {
             (r.confirmed ? done : unconfirmed).push(c.name);
           } catch (e) {
             failed.push(`${c0.name}: ${(e as Error).message}`);
-            const st = await supplyRead(c0).catch(() => undefined);
-            if (st) this.remember(c0, st.channels, st.ratings);
+            // Said at once; what it does now is looked at afterwards.
+            void supplyRead(c0).then((st) => this.remember(c0, st.channels, st.ratings), () => undefined);
           }
         }));
         if (!cards.length) return { message: "No supplies on the bench." };
@@ -703,7 +706,7 @@ export class LabHostState {
           message: [
             done.length ? `All outputs off (read back): ${done.join(", ")}.` : "",
             unconfirmed.length ? `Sent "off", but these can't report their outputs, so check by hand: ${unconfirmed.join(", ")}.` : "",
-            failed.length ? `COULD NOT switch off (do it by hand): ${failed.join("; ")}` : "",
+            failed.length ? `NOT CONFIRMED OFF (switch off by hand): ${failed.join("; ")}` : "",
           ].filter(Boolean).join(" "),
         };
       },

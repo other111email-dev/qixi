@@ -61,16 +61,24 @@ describe("USB-TMC over WebUSB", () => {
     expect(dec(await t.ask(":TIMebase:SCALe?", 500))).toBe("2.00e-3");
   });
 
+  it("what a closed tab left in the scope is dropped, and the first answers are the right ones", async () => {
+    const s = usbStandIn({ left: 3 });
+    const t = await UsbTmc.open(s.device as unknown as UsbDevice, "linux");
+    expect(new TextDecoder().decode(await t.ask("*IDN?", 1000))).toContain("DSO2C10");
+    expect(new TextDecoder().decode(await t.ask(":CHANnel1:SCALe?", 1000))).not.toContain("DSO2C10");
+    await t.close();
+  });
+
   it("an answer that comes too late is never the next question's", async () => {
-    const t = await open({ lateOnce: ["*IDN?"] }).tmc();
-    await expect(t.ask("*IDN?", 100)).rejects.toThrow(/didn't answer in time/);
+    const t = await open({ lateOnce: [":CHANnel1:OFFSet?"] }).tmc();
+    await expect(t.ask(":CHANnel1:OFFSet?", 100)).rejects.toThrow(/didn't answer in time/);
     expect(dec(await t.ask(":TIMebase:SCALe?", 500))).toBe("2.00e-3");
     expect(dec(await t.ask(":CHANnel1:SCALe?", 500))).toBe("1.00e+0");
   });
 
   it("one that stays silent says to switch it off and on", async () => {
-    const t = await open({ silentOnce: ["*IDN?"], dead: true }).tmc();
-    await t.ask("*IDN?", 100).catch(() => undefined);
+    const t = await open({ silentOnce: [":CHANnel1:OFFSet?"], dead: true }).tmc();
+    await t.ask(":CHANnel1:OFFSet?", 100).catch(() => undefined);
     await expect(t.ask(":TIMebase:SCALe?", 100)).rejects.toThrow(/Switch it off and on/);
   }, 15_000);
 

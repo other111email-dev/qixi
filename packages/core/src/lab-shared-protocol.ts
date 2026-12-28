@@ -8,10 +8,6 @@
 import type { LabScopeSettings } from "./lab-protocol.ts";
 import type { PlotData } from "./plot.ts";
 
-/** A shared instrument's id starts with this, so no card in `lab/instruments/` is ever meant by it. */
-export const SHARED_PREFIX = "shared:";
-export const isSharedInstrument = (id: string): boolean => id.startsWith(SHARED_PREFIX);
-
 /** One instrument that somebody shares now. Kept in memory only. */
 export interface LabShared {
   id: string;
@@ -65,6 +61,8 @@ export interface LabMeasured {
   low?: number;
   high?: number;
   height?: number;
+  /** Volts of a flat line (nothing but the scope's own noise): then no height and no frequency. */
+  flat?: number;
   /** Hz; none when no steady wave of two periods or more is on the screen. */
   frequency?: number;
 }

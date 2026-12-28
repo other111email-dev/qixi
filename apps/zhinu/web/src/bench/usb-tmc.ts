@@ -81,6 +81,8 @@ export const ASK_BYTES = 4096;
 const READ_BYTES = 4608;
 /** Nothing Lab asks for is longer. */
 const MAX_ANSWER = 256 * 1024;
+/** Parts of older answers that are read and dropped before Qixi gives a question up. */
+const MAX_LEFT = 8;
 const enc = new TextEncoder();
 
 function join(a: Uint8Array, b: Uint8Array): Uint8Array<ArrayBuffer> {
@@ -105,8 +107,12 @@ export class UsbTmc {
   private tag = 0;
   private queue: Promise<unknown> = Promise.resolve();
   private closed = false;
-  /** An answer may still be under way: put right before the next question. */
-  private unsure = false;
+  /**
+   * An answer may still be under way: put right before the next question. So it is at the start too: a tab closed in the
+   * middle of a question leaves its answer in the scope (seen on the real one).
+   */
+  private unsure = true;
+  private fresh = true;
   private constructor(device: UsbDevice) {
     this.device = device;
   }
@@ -209,24 +215,37 @@ export class UsbTmc {
     let answer = new Uint8Array(0);
     for (;;) {
       await this.put(this.message(2, ASK_BYTES), left());
-      const tag = this.tag;
+      const got = await this.part(this.tag, left);
+      answer = join(answer, got.subarray(HEADER));
+      if (answer.length > MAX_ANSWER) throw new Error("reading: the answer is longer than Qixi takes");
+      if (got[8]! & 1) return answer;
+      if (got.length === HEADER) throw new Error("reading: an empty part");
+    }
+  }
+
+  /** The part that answers request `tag`, with its header. What an earlier request left in the scope is read and dropped. */
+  private async part(tag: number, left: () => number): Promise<Uint8Array> {
+    for (let dropped = 0; dropped <= MAX_LEFT; dropped++) {
       let got = new Uint8Array(0), need = HEADER;
       while (got.length < need) {
         const r = await within(this.device.transferIn(this.in, READ_BYTES), left());
         if (r.status !== "ok" || !r.data) throw new Error(`reading: ${r.status}`);
-        const part = new Uint8Array(r.data.buffer, r.data.byteOffset, r.data.byteLength);
-        if (!part.length && got.length) break;
-        got = join(got, part);
-        if (got.length >= HEADER) need = HEADER + new DataView(got.buffer).getUint32(4, true);
-        if (need > HEADER + ASK_BYTES) throw new Error(`reading: a part of ${need} bytes was announced`);
+        const piece = new Uint8Array(r.data.buffer, r.data.byteOffset, r.data.byteLength);
+        if (!piece.length && got.length) break;
+        got = join(got, piece);
+        if (got.length < HEADER) continue;
+        if (got[0] !== 2 || (got[1]! ^ got[2]!) !== 0xff) break; // the rest of an answer that was cut off
+        need = HEADER + new DataView(got.buffer).getUint32(4, true);
+        if (need > HEADER + ASK_BYTES) {
+          if (got[1] === tag) throw new Error(`reading: a part of ${need} bytes was announced`);
+          break;
+        }
       }
+      if (got[0] !== 2 || got[1] !== tag || got[2] !== (tag ^ 0xff)) continue;
       if (got.length < need) throw new Error(`reading: ${got.length} of ${need} bytes`);
-      if (got[0] !== 2 || got[1] !== tag || got[2] !== (tag ^ 0xff)) throw new Error("reading: that isn't the answer to this question");
-      answer = join(answer, got.subarray(HEADER, need));
-      if (answer.length > MAX_ANSWER) throw new Error("reading: the answer is longer than Qixi takes");
-      if (got[8]! & 1) return answer;
-      if (need === HEADER) throw new Error("reading: an empty part");
+      return got.subarray(0, need);
     }
+    throw new Error("reading: that isn't the answer to this question");
   }
 
   /**
@@ -236,6 +255,7 @@ export class UsbTmc {
    * one after it be one behind. The first question afterwards can fail once (docs/lab-hantek/README.md, 6).
    */
   private async recover(): Promise<void> {
+    if (this.fresh) return this.first();
     let last: unknown;
     for (let round = 0; round < 2; round++) {
       await this.clear();
@@ -249,6 +269,25 @@ export class UsbTmc {
       }
     }
     throw new BenchProblem("after a stall", "The scope stopped answering. Switch it off and on, then connect it again.", last);
+  }
+
+  /**
+   * A new connection: what a closed tab left in the scope is read and dropped, then two answers that can't be mistaken for
+   * each other. No clear here and no second try: on 2026-12-27, after a tab closed in the middle of a question, the real
+   * DSO2C10 stopped answering on USB altogether when the first question got no answer and the clear followed. Which of the
+   * two did it isn't known; only switching it off and on helps then.
+   */
+  private async first(): Promise<void> {
+    const ask = async (q: string) => new TextDecoder().decode(await this.exchange(q, 5000));
+    let why: unknown;
+    try {
+      const idn = await ask("*IDN?"), state = await ask(":TRIGger:STATus?");
+      if (idn.split(",").length >= 3 && state && !state.includes(",")) return void (this.unsure = this.fresh = false);
+      why = new Error("the answers don't belong to the questions");
+    } catch (e) {
+      why = e;
+    }
+    throw new BenchProblem("first questions", "The scope doesn't answer. Switch it off and on, then connect it again.", why);
   }
 
   private async clear(): Promise<void> {

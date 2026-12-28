@@ -247,6 +247,19 @@ describe("whom the sharer lets", () => {
     expect(JSON.stringify(await mo.call("files.list", {}))).not.toContain(cap.path);
     expect(JSON.stringify(await ann.call("files.list", {}))).toContain(cap.path);
 
+    // Nor in what a check of the knowledge base says, its counts included; the owner's neither.
+    const node = (JSON.parse(readFileSync(join(KB, `${cap.path}.json`), "utf8")) as { id: string }).id;
+    for (const c of [mo, oz]) {
+      const said = (await c.call("kb.check", { all: true })).text;
+      expect(said).toContain("files");
+      expect(said).not.toContain(a.id);
+      expect(await c.call("kb.resolve", { ref: node })).toEqual({});
+      expect(JSON.stringify(await c.call("kb.about", { ref: node }))).not.toContain(a.id);
+    }
+    const count = async (c: SessionClient) => Number(/^(\d+) files/.exec((await c.call("kb.check", { all: true })).text)![1]);
+    expect(await count(ann)).toBeGreaterThan(await count(mo));
+    expect(await ann.call("kb.resolve", { ref: node })).toEqual({ path: cap.path });
+
     // Off the list with a trace and a change under way.
     const n = (await frame(ann, s.id)).n;
     const waits = why(frame(ann, s.id, n)), t0 = Date.now();
@@ -355,6 +368,78 @@ describe("while nothing triggers", () => {
   }, 30_000);
 });
 
+describe("nobody holds up the others", () => {
+  /** An answer to the question for a trace: one part of `size` bytes that says the whole is `total`, and lies at `place`. */
+  const part = (size: number, total: number, place = 0) => {
+    const b = Buffer.alloc(size);
+    b.write(`#9${String(size).padStart(9, "0")}${String(total).padStart(9, "0")}${String(place).padStart(9, "0")}`, "latin1");
+    return { bytes: b.toString("base64") };
+  };
+  it("a made-up trace that is too big is refused at its first part, and one that never ends soon after", async () => {
+    const c = await (await person("Big", "editor")).on();
+    let made: object = {}, asked = 0;
+    const b = await bench(c, { raw: (q) => (q.kind === "bytes" ? (asked++, made) : undefined) });
+    const s = await c.call("lab.shared.start", {});
+    b.you = s.you;
+    const tries: [string, object, number][] = [["says so", part(4128, 2_000_000), 1], ["is so", part(300_000, 4000), 1], ["goes on", part(4128, 8000, 4000), 4], ["a block", { bytes: Buffer.from("#6999999").toString("base64") }, 1]];
+    for (const [what, m, most] of tries) {
+      made = m;
+      for (const method of ["lab.shared.frame", "lab.shared.capture"] as const) {
+        asked = 0;
+        expect(await why(c.call(method, { id: s.id })), what).toMatch(/bigger than the 16 KB/);
+        expect(asked, what).toBeLessThanOrEqual(most);
+      }
+    }
+    await c.call("lab.shared.stop", { id: s.id });
+  }, 40_000);
+
+  it("a wave made to be slow to measure isn't", () => {
+    // Up to 65 % again and again, and to the top only at the end: each edge used to be followed to there.
+    const y = Array.from({ length: 60_000 }, (_, i) => (i > 58_000 ? 1 : i % 2 ? 0.65 : 0)), t0 = performance.now();
+    measuredOf({ channel: 1, t0: 0, dt: 1e-6, y, unit: "V" });
+    expect(performance.now() - t0).toBeLessThan(700);
+  });
+
+  it("hundreds of askers cost one reading; the sharer's change goes first; what waited isn't begun for one taken off", async () => {
+    const p = await person("Ona", "editor"), w = await person("Wim", "editor"), ona = await p.on(), wim = await w.on();
+    let onSetting: (() => void) | undefined;
+    const b = await bench(ona, { raw: (q) => {
+      if (q.kind === "text") (onSetting?.(), (onSetting = undefined));
+      return undefined;
+    } });
+    const s = await ona.call("lab.shared.start", {});
+    b.you = s.you;
+    const see = (people: string[]) => ona.call("lab.shared.access", { id: s.id, access: { see: people.length ? "people" : "me", people, change: [] } });
+    await see([w.id]);
+    await new Promise((r) => setTimeout(r, 600)); // what start read is old by now
+    b.asked.length = 0;
+    const many = Array.from({ length: 300 }, () => wim.call("lab.shared.settings", { id: s.id }));
+    await until(() => b.asked.length > 2);
+    const t0 = Date.now(), r = await ona.call("lab.shared.setup", { id: s.id, settings: { timebase: 0.005 } });
+    expect(Date.now() - t0).toBeLessThan(2000);
+    expect(r.settings.timebase).toBe(0.005);
+    await Promise.all(many);
+    expect(b.asked.length).toBeLessThan(100);
+
+    // One trace being kept for each person.
+    const two = await Promise.all([wim, wim].map((c) => why(c.call("lab.shared.capture", { id: s.id }))));
+    expect(two.filter((x) => /still being kept/.test(x))).toHaveLength(1);
+    expect(two.filter((x) => x === "")).toHaveLength(1);
+
+    // Taken off while their capture waits behind a reading: no question is asked for it any more.
+    await new Promise((r) => setTimeout(r, 600));
+    b.asked.length = 0;
+    let off: Promise<unknown> | undefined;
+    onSetting = () => (off = see([]));
+    const mine = ona.call("lab.shared.settings", { id: s.id });
+    expect(await why(wim.call("lab.shared.capture", { id: s.id }))).toMatch(/isn't shared with you/);
+    await Promise.all([off, mine]);
+    await ona.call("lab.shared.settings", { id: s.id });
+    expect(b.asked.filter((x: string) => x.startsWith("PRIV"))).toEqual([]);
+    await ona.call("lab.shared.stop", { id: s.id });
+  }, 40_000);
+});
+
 describe("answers are somebody else's input", () => {
   it("one settings question without an answer costs only itself; a change goes first also while the settings are read", async () => {
     const c = await (await person("Una", "editor")).on();
@@ -411,5 +496,8 @@ describe("answers are somebody else's input", () => {
     expect(thin.y.length).toBeLessThanOrEqual(800);
     expect(Math.max(...thin.y)).toBe(9);
     expect(measuredOf({ channel: 1, t0: 0, dt: 1, y: [1, NaN], unit: "V", clipped: { low: 0, high: 1 } })).toEqual({ channel: 1, cutOff: "top" });
+    // One code of noise is no wave: no height, no frequency.
+    const noise = measuredOf({ channel: 1, t0: 0, dt: 1e-5, y: Array.from({ length: 1000 }, (_, i) => 1 + (i % 2) * 0.04), step: 0.04, unit: "V" });
+    expect(noise).toEqual({ channel: 1, flat: expect.closeTo(1.02, 1) });
   });
 });

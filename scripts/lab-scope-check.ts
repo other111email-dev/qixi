@@ -11,9 +11,13 @@
  * number is blanked in all of it.
  *
  * It changes nothing: a command that isn't a question is refused here, whatever the driver wants, and a meter isn't
- * read (its driver's question sets the function and range). Only the driver's own questions are asked, and *IDN? and
- * :SYSTem:ERRor?. Some scopes (Tektronix) must first be told which channel to send and in what form, which changes no
- * acquisition, trigger or output setting (D0465): --transfer-setup allows that, and only that.
+ * read (its driver's question sets the function and range). Only the driver's own questions are asked, and *IDN?, and
+ * after a question without an answer the driver's link check (*OPC? for most). Two things only on request:
+ * --transfer-setup  some scopes (Tektronix) must first be told which channel to send and in what form. That changes no
+ *                   acquisition, trigger or output setting (D0465), but these transfer settings (HEADer, DATa:…) stay
+ *                   changed afterwards.
+ * --error-list      after something went wrong, ask what the instrument says of it, where the driver knows how. Reading
+ *                   an entry takes it off the instrument's own list.
  *
  * Exit code: 0 all answered, 1 something didn't, 2 wrong use.
  */
@@ -22,9 +26,9 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { connect, type ConnectionInfo, describeWaves, type Driver, driverFor, Framed, type Idn, knownMaker, parseIdn, type ScopeSettings, type Transport } from "../packages/lab/src/index.ts";
 
-const usage = "node scripts/lab-scope-check.ts --path /dev/usbtmc1 | --host <address> [--port 5025]  [--save <new or empty folder>] [--transfer-setup]";
+const usage = "node scripts/lab-scope-check.ts --path /dev/usbtmc1 | --host <address> [--port 5025]  [--save <new or empty folder>] [--transfer-setup] [--error-list]";
 /** Stop asking after this long; the last question may take some seconds more. */
-const BUDGET_MS = 38_000;
+const BUDGET_MS = 32_000;
 
 interface Asked {
   question: string;
@@ -123,18 +127,30 @@ class Watched implements Transport {
 }
 class OutOfTime extends Error {}
 
-/** The serial number replaced by as many X, in text and in raw bytes; its place in the *IDN? answer always. */
-function blanker(serial: string) {
-  const known = serial.length >= 5 ? serial : undefined;
-  const idn = (s: string) => s.replace(/^([^,]*,[^,]*,)(\s*)([^,]*)/, (_m, a: string, sp: string, n: string) => a + sp + "X".repeat(n.length));
+/**
+ * Serial numbers replaced by as many X, in text and in raw bytes: the third part of a name in four parts, whatever is
+ * marked as one (SN:123, S/N 123, Serial 123), and in a name of fewer parts any run with five digits or more in a row.
+ */
+function blanker(name: string) {
+  const known = new Set<string>();
+  const marked = /\b(S\/?N|serial(?:\s*(?:no\.?|number|#))?)([\s:=#]*)([\w-]*\d[\w-]*)/gi;
+  const fields = name.split(",").map((x) => x.trim());
+  for (const m of name.matchAll(marked)) known.add(m[3]!);
+  if (fields.length >= 3) known.add(fields[2]!);
+  else for (const m of name.matchAll(/[\w-]*\d{5,}[\w-]*/g)) known.add(m[0]);
+  const x = (s: string) => "X".repeat(s.length);
   const text = (s: string, question = "") => {
-    const t = known ? s.replaceAll(known, "X".repeat(known.length)) : s;
-    return /^\s*\*IDN\?/i.test(question) ? idn(t) : t;
+    let t = s.replace(marked, (_m, a: string, sep: string, no: string) => a + sep + x(no));
+    // A short one ("0", "123") is only blanked in the name itself: elsewhere it is part of other numbers.
+    for (const k of known) if (k.length >= 5) t = t.replaceAll(k, x(k));
+    if (!/^\s*\*IDN\?/i.test(question)) return t;
+    if (fields.length >= 3) return t.replace(/^([^,]*,[^,]*,)(\s*)([^,\r\n]*)/, (_m, a: string, sp: string, no: string) => a + sp + x(no));
+    return t;
   };
   return { text, bytes: (b: Uint8Array, question: string) => Buffer.from(text(Buffer.from(b).toString("latin1"), question), "latin1") };
 }
 
-export async function check(c: ConnectionInfo, o: { save?: string; transferSetup?: boolean; say: (line: string) => void; budgetMs?: number }): Promise<number> {
+export async function check(c: ConnectionInfo, o: { save?: string; transferSetup?: boolean; errorList?: boolean; say: (line: string) => void; budgetMs?: number }): Promise<number> {
   const { say } = o;
   const start = Date.now();
   const until = start + (o.budgetMs ?? BUDGET_MS);
@@ -161,14 +177,18 @@ export async function check(c: ConnectionInfo, o: { save?: string; transferSetup
       return undefined;
     }
   };
-  /** What it says went wrong, after something did (the question is in SCPI's own list, 21.8). */
-  const errorOf = () => step("Its error list", async () => say(`Its error list says: ${blank.text(await t.query(":SYSTem:ERRor?"))}`));
+  /** What it says went wrong, after something did. */
+  const errorOf = async () => {
+    const q = o.errorList ? d?.errorList : undefined;
+    if (q) await step("Its error list", async () => say(`Its error list says (this entry is now off it): ${blank.text(await t.query(q))}`));
+    else if (o.errorList) say("Qixi doesn't know how to ask this instrument for its error list, so it isn't asked.");
+  };
 
   const name = await step("Its name (*IDN?)", () => t.query("*IDN?"));
   let d: Driver | undefined;
   if (name !== undefined) {
     const said = parseIdn(name);
-    blank = blanker(said.serial);
+    blank = blanker(name);
     idn = knownMaker(said);
     d = driverFor(idn);
     say(`Name: ${blank.text(name, "*IDN?")}`);
@@ -216,8 +236,8 @@ export async function check(c: ConnectionInfo, o: { save?: string; transferSetup
     } else if (drv.dmm) say("A meter: its driver's questions set the function and range, so nothing is read here.");
     else say("Qixi has no driver for it, so nothing more is asked.");
   }
-  if (!t.asked.some((a) => a.question === ":SYSTem:ERRor?") && name !== undefined && Date.now() < until) await errorOf();
-  if (t.refused.size) say(`Not sent, because it isn't a question: ${[...t.refused].join(", ")}.${d?.scope?.transferSetup && !o.transferSetup ? " With --transfer-setup the driver may tell the scope which channel to send and in what form; it changes no acquisition, trigger or output setting." : ""}`);
+  if (o.transferSetup && d?.scope?.transferSetup) say("The scope's transfer settings (which channel it sends and in what form) were changed and stay so.");
+  if (t.refused.size) say(`Not sent, because it isn't a question: ${[...t.refused].join(", ")}.${d?.scope?.transferSetup && !o.transferSetup ? " With --transfer-setup the driver may tell the scope which channel to send and in what form; it changes no acquisition, trigger or output setting, but stays changed." : ""}`);
   await t.close().catch(() => undefined);
 
   if (o.save) {
@@ -243,9 +263,9 @@ function channelsOn(s: ScopeSettings | undefined): number[] {
 }
 
 if (import.meta.main) {
-  let v: { path?: string; host?: string; port?: string; save?: string; "transfer-setup"?: boolean };
+  let v: { path?: string; host?: string; port?: string; save?: string; "transfer-setup"?: boolean; "error-list"?: boolean };
   try {
-    v = parseArgs({ options: { path: { type: "string" }, host: { type: "string" }, port: { type: "string" }, save: { type: "string" }, "transfer-setup": { type: "boolean" } } }).values;
+    v = parseArgs({ options: { path: { type: "string" }, host: { type: "string" }, port: { type: "string" }, save: { type: "string" }, "transfer-setup": { type: "boolean" }, "error-list": { type: "boolean" } } }).values;
   } catch (e) {
     console.error(`${(e as Error).message}\n${usage}`);
     process.exit(2);
@@ -256,5 +276,5 @@ if (import.meta.main) {
     process.exit(2);
   }
   const c: ConnectionInfo = v.path ? { transport: "usbtmc", path: v.path } : { transport: "tcp", host: v.host!, ...(port ? { port } : {}) };
-  process.exit(await check(c, { ...(v.save ? { save: v.save } : {}), transferSetup: !!v["transfer-setup"], say: (l) => console.log(l) }));
+  process.exit(await check(c, { ...(v.save ? { save: v.save } : {}), transferSetup: !!v["transfer-setup"], errorList: !!v["error-list"], say: (l) => console.log(l) }));
 }

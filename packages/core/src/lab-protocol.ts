@@ -314,3 +314,7 @@ export interface LabMethods {
   /** Keep a script that worked with a device (ad-hoc route). */
   "lab.keepScript": { params: { id: string; name: string; text: string }; result: { path: string } };
 }
+
+/** A shared instrument's id starts with this, so no card in `lab/instruments/` is ever meant by it. */
+export const SHARED_PREFIX = "shared:";
+export const isSharedInstrument = (id: string): boolean => id.startsWith(SHARED_PREFIX);

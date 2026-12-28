@@ -7,6 +7,8 @@
 export interface StandInOptions {
   /** A 5 V square wave of this many Hz. */
   hertz?: number;
+  /** What it says it is, in place of a DSO2C10. */
+  model?: string;
   /** As on Linux with its own driver holding the scope: claiming is refused. */
   held?: boolean;
   /** Opening is refused. */
@@ -21,6 +23,8 @@ export interface StandInOptions {
   lateOnce?: string[];
   /** No trigger: it never has a finished trace. */
   noTrigger?: boolean;
+  /** Parts of answers a closed tab left in the scope, read before any answer to a new question. */
+  left?: number;
   /** Never answers again once it was silent. */
   dead?: boolean;
 }
@@ -32,6 +36,8 @@ export function usbStandIn(o: StandInOptions = {}) {
   let opened = false, claimed = false, halted = false, notReady = 2, answer: Uint8Array | undefined, waiting: ((r: { status: string; data?: DataView }) => void) | undefined, gone = false;
   const out: Uint8Array[] = [];
   const text = (s: string) => new TextEncoder().encode(s);
+  // an answer to an old question, and the end of a long one, which has no header
+  for (let i = 0; i < (o.left ?? 0); i++) out.push(i % 2 ? new Uint8Array(500).fill(0x7d) : new Uint8Array([2, 200, 55, 0, 4, 0, 0, 0, 1, 0, 0, 0, 49, 46, 48, 48]));
   const dom = (name: string, message: string) => Object.assign(new Error(message), { name });
 
   const trace = (): Uint8Array => {
@@ -64,7 +70,7 @@ export function usbStandIn(o: StandInOptions = {}) {
     heard.push(cmd);
     const s = silent.indexOf(cmd);
     if (s >= 0) return void (o.dead || silent.splice(s, 1));
-    if (cmd === "*IDN?") return text("undefined, DSO2C10, CN0000000000000, 2.0.0(220831.00)");
+    if (cmd === "*IDN?") return text(`undefined, ${o.model ?? "DSO2C10"}, CN0000000000000, 2.0.0(220831.00)`);
     if (/^PRIVate:WAVeform:DATA:ALL\?$/i.test(cmd)) return set.disp.some(Boolean) ? trace() : text("#9000000000");
     const m = /^:CHANnel([12]):(DISPlay|SCALe|OFFSet|COUPling|PROBe)(\?| (.+))$/i.exec(cmd);
     if (m) {

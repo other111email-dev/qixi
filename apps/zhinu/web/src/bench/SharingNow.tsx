@@ -1,4 +1,4 @@
-/** On the first screen, so apart from Lab's window: the word that this page shares a scope (Qixi Q0116). */
+/** In the top bar, loaded when a scope is shared (scope-sharing.ts), so apart from Lab's window: the word that this page shares a scope (Qixi Q0116). */
 import type { LabWhoMay } from "@zhinu/core";
 import { stopSharing, useSharing } from "./share.ts";
 

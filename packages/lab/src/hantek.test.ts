@@ -1,6 +1,6 @@
 /**
  * The DSO2C10's driver and the USB-TMC link, against what a real one did (docs/lab-hantek/README.md): two answers
- * recorded from the scope, and the simulated one, which has the same manners. Also other USB-TMC instruments'
+ * recorded from the scope (../test-data), and the simulated one, which has the same manners. Also other USB-TMC instruments'
  * manners: a newline at the end, long blocks, answers as long as a whole number of reads.
  */
 import { mkdtempSync, readFileSync } from "node:fs";
@@ -13,7 +13,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { captureScope, connect, describeWaves, driverFor, type FakeInstrument, hantekDso2000, hantekPacketSize, identify, InstrumentCard, measureWave, parseHantekTrace, parseIdn, setupScope, simulatedUsbtmc, startFake, type Transport, USBTMC_READ, wavesToPlot, withInstrument, writeCapture } from "./index.ts";
 import { encodeBlock } from "./scpi.ts";
 
-const recorded = (name: string) => new Uint8Array(readFileSync(join(import.meta.dirname, "../../../docs/lab-hantek", name)));
+const recorded = (name: string) => new Uint8Array(readFileSync(join(import.meta.dirname, "../test-data", name)));
 const latin = (s: string) => Uint8Array.from(s, (c) => c.charCodeAt(0));
 
 const open: FakeInstrument[] = [];
@@ -131,7 +131,7 @@ describe("the simulated DSO2C10 over USB", () => {
     const cap = await captureScope(card, [1, 2], { settings: false });
     expect(cap.waves.map((w) => w.y.length)).toEqual([10_000, 10_000]);
     expect(measureWave(cap.waves[0]!)!.high).toBeCloseTo(5, 1);
-    expect(cap.waves[0]!.notes!.join()).toMatch(/two channels/);
+    expect(cap.waves[0]!.notes!.join()).toMatch(/two channels.*more than 4000 points/);
   });
 
   it("setup: scale before the trigger level, and what the scope made of it is said", async () => {
@@ -145,6 +145,19 @@ describe("the simulated DSO2C10 over USB", () => {
     const probe = await setupScope(card, { channels: { 1: { probe: 10 } } });
     expect(probe.settings!.channels!["1"]!.probe).toBe(10);
     expect(probe.report.join()).toMatch(/CH1 V\/div went from 2 to 20/);
+  });
+
+  it("while it waits for a trigger, a setting asked for meanwhile goes in", async () => {
+    const noTrigger = { yes: true };
+    const { f, card } = await scope({ signals: square5V, noTrigger: () => noTrigger.yes });
+    const cap = captureScope(card, [1], { settings: false });
+    await new Promise((r) => setTimeout(r, 150));
+    const from = Date.now();
+    await setupScope(card, { trigger: { level: 2 } });
+    expect(Date.now() - from).toBeLessThan(2000);
+    expect(f.log).toContain(":TRIGger:EDGE:LEVel 2");
+    noTrigger.yes = false;
+    expect((await cap).waves[0]!.y).toHaveLength(4000);
   });
 
   it("an unknown command times out, and the next question still gets its own answer", async () => {
@@ -184,6 +197,15 @@ const other = (answers: Record<string, Uint8Array | string>, o: { pieces?: numbe
   return { reads, connect: () => connect({ transport: "usbtmc", path }) };
 };
 const idnLine = "TEKTRONIX,DPO2014B,X,1\n";
+
+it("one code of noise on a flat line is no signal; a small one at a fine V/div is", () => {
+  const wave = (step: number, y: (i: number) => number) => ({ channel: 1, t0: 0, dt: 2e-5, unit: "V" as const, step, y: Array.from({ length: 4000 }, (_, i) => y(i)) });
+  const flat = wave(0.04, (i) => 3.32 + 0.04 * ([0, 1, 0, -1, 0, 0, 1][(i * i) % 7]! ));
+  expect(measureWave(flat)!.frequency).toBeUndefined();
+  expect(describeWaves([flat])).toBe("CH1: flat at 3.33V.");
+  const small = wave(0.0004, (i) => (i % 50 < 25 ? 0 : 0.02));
+  expect(describeWaves([small])).toMatch(/low 0V, high 20mV, (1k|999\.\d)Hz/);
+});
 
 describe("other USB-TMC instruments", () => {
   it("a newline at the end; blocks of every length around the read size, each followed by the right answer", async () => {

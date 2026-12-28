@@ -20,7 +20,7 @@
  *   its driver: other instruments needn't share them.
  */
 import { parseIdn, scpiFormat, scpiNumber } from "./scpi.ts";
-import type { Transport } from "./transport.ts";
+import { LinkLost, type Transport } from "./transport.ts";
 import { rigolDp800, scpiSupply, siglentSpd, lineSupply, type SupplyDriver } from "./supply.ts";
 
 export type Idn = ReturnType<typeof parseIdn>;
@@ -66,6 +66,8 @@ export interface Waveform {
   /** Volts; NaN where the point was cut off (see `clipped`). */
   y: number[];
   unit: "V";
+  /** Volts per code of the converter: nothing smaller can be told from noise. */
+  step?: number;
   /** Points at the end of the instrument's range, where the signal went further: how many at each end. */
   clipped?: { low: number; high: number };
   /** What the driver assumed for this trace and nobody has checked on the instrument. */
@@ -82,6 +84,11 @@ export interface Driver {
    * questions again. Left out: *OPC?, which answers 1 (IEEE 488.2 asks it of every instrument).
    */
   linkCheck?: { question: string; ok: RegExp };
+  /**
+   * How to ask what it says went wrong, where that is known. Reading it takes the entry off the instrument's list, so
+   * it is asked only on request.
+   */
+  errorList?: string;
   /** The maker's name, for an instrument that doesn't give one. */
   maker?: string;
   /** Power supplies (D0118, supply.ts). */
@@ -100,7 +107,8 @@ export interface Driver {
     /** Arm one acquisition and wait for it (changes the instrument's state). */
     single(t: Transport, timeoutMs?: number): Promise<void>;
     /** Read what was acquired (doesn't change the settings). */
-    capture(t: Transport, channels: number[]): Promise<Waveform[]>;
+    /** `between`: called while waiting for the instrument, so that somebody else's action can go in. */
+    capture(t: Transport, channels: number[], between?: () => Promise<void>): Promise<Waveform[]>;
   };
 }
 
@@ -114,6 +122,7 @@ export const keysight344xx: Driver = {
   id: "keysight-344xx",
   label: "Keysight Truevolt DMM (34460A/61A/65A/70A)",
   kind: "dmm",
+  errorList: "SYSTem:ERRor?",
   matches: (i) => /keysight|agilent/i.test(i.manufacturer) && /^344(6|7)\dA$/i.test(i.model),
   dmm: {
     functions: ["vdc", "vac", "idc", "iac", "res", "fres", "freq", "cont", "diode", "cap"],
@@ -192,7 +201,7 @@ export const tekDpo2000: Driver = {
         const yoff = await num(t, "WFMOutpre:YOFf?");
         const yzero = await num(t, "WFMOutpre:YZEro?");
         const raw = (await t.query("CURVe?")).split(",").map(Number);
-        out.push({ channel: ch, t0: xzero - ptoff * xinc, dt: xinc, y: raw.map((r) => (r - yoff) * ymult + yzero), unit: "V" });
+        out.push({ channel: ch, t0: xzero - ptoff * xinc, dt: xinc, y: raw.map((r) => (r - yoff) * ymult + yzero), unit: "V", step: Math.abs(ymult) });
       }
       return out;
     },
@@ -279,8 +288,8 @@ export function parseHantekTrace(packets: Map<number, Uint8Array>): HantekTrace 
 }
 
 /** Ask until a whole trace has come: the scope answers "nothing yet" a few times first (ready at the third asking when measured). */
-async function hantekTrace(t: Transport): Promise<HantekTrace> {
-  const deadline = Date.now() + HANTEK_WAIT_MS;
+async function hantekTrace(t: Transport, between?: () => Promise<void>): Promise<HantekTrace> {
+  let deadline = Date.now() + HANTEK_WAIT_MS;
   let packets = new Map<number, Uint8Array>();
   let total = 0, have = 0;
   while (Date.now() < deadline) {
@@ -288,6 +297,12 @@ async function hantekTrace(t: Transport): Promise<HantekTrace> {
     if (p[0] !== 35 || p[1] !== 57 || p.length < 11) throw new Error(`${t.label}: "${HANTEK_TRACE}" got an answer Qixi doesn't know (${p.length} bytes)`);
     if (Number(ascii(p, 2, 11)) === 0) {
       await new Promise((r) => setTimeout(r, 50));
+      // Nothing yet, perhaps for want of a trigger: whoever wants to change its level gets in here.
+      if (between && !packets.size) {
+        const from = Date.now();
+        await between();
+        deadline += Date.now() - from;
+      }
       continue;
     }
     if (p.length <= HANTEK_HEADER) throw new Error("The scope sent a trace without points, so none is shown");
@@ -316,6 +331,7 @@ export const hantekDso2000: Driver = {
   kind: "scope",
   // The DSO2C10's own name for its maker is the word "undefined".
   maker: "Hantek",
+  errorList: ":SYSTem:ERRor?",
   // *OPC? wasn't tried on it; the offset was read back.
   linkCheck: { question: ":CHANnel1:OFFSet?", ok: NUMBER },
   matches: (i) => /^(hantek\b.*|undefined|)$/i.test(i.manufacturer) && /^DSO2[CD]\d{2}/i.test(i.model),
@@ -329,7 +345,9 @@ export const hantekDso2000: Driver = {
         if (silent < 2) {
           try {
             return await run();
-          } catch {
+          } catch (e) {
+            // The link itself is in trouble: no answer can be trusted.
+            if (e instanceof LinkLost) throw e;
             silent++;
           }
         }
@@ -377,8 +395,8 @@ export const hantekDso2000: Driver = {
         await new Promise((r) => setTimeout(r, 100));
       }
     },
-    async capture(t, channels) {
-      const tr = await hantekTrace(t);
+    async capture(t, channels, between) {
+      const tr = await hantekTrace(t, between);
       const off = channels.filter((c) => !tr.channels.has(c));
       if (off.length) throw new Error(`CH${off.join(" and CH")} ${off.length > 1 ? "are" : "is"} off on the scope: switch ${off.length > 1 ? "them" : "it"} on to capture ${off.length > 1 ? "them" : "it"}`);
       // Only CH1 on by itself was measured. Otherwise the numbers in the trace must be the scope's settings.
@@ -404,8 +422,9 @@ export const hantekDso2000: Driver = {
           // FITTED: the trigger is taken to be in the middle. The scope sends "+0.00e+00" at bytes 103-111, which may be its place.
           "time 0 is taken to be the middle of the trace",
           ...(measured ? [] : [tr.enabled.length > 1 ? "how the points of two channels are told apart comes from other projects" : "reading CH2 was never compared with a real signal"]),
+          ...(codes.length * tr.enabled.length > 4000 ? ["how a trace of more than 4000 points is put together comes from other projects"] : []),
         ];
-        return { channel: ch, t0: (-codes.length / 2) * dt, dt, y, unit: "V" as const, ...(clipped.low || clipped.high ? { clipped } : {}), notes };
+        return { channel: ch, t0: (-codes.length / 2) * dt, dt, y, unit: "V" as const, step: scale / 25, ...(clipped.low || clipped.high ? { clipped } : {}), notes };
       });
     },
   },
@@ -416,8 +435,8 @@ export const genericScpi: Driver = { id: "scpi", label: "Generic SCPI", kind: "o
 
 /** Supplies (D0118): see supply.ts for the command sets and what is FITTED. */
 export const supplyDrivers: Driver[] = [
-  { id: "scpi-supply", label: "SCPI supply (Keysight E36xx style; FITTED)", kind: "supply", matches: (i) => (/keysight|agilent/i.test(i.manufacturer) && /^E36\d/i.test(i.model)) || /^SIM-SUPPLY/i.test(i.model), supply: scpiSupply },
-  { id: "rigol-dp800", label: "Rigol DP800 (FITTED, unchecked)", kind: "supply", matches: (i) => /rigol/i.test(i.manufacturer) && /^DP8/i.test(i.model), supply: rigolDp800 },
+  { id: "scpi-supply", label: "SCPI supply (Keysight E36xx style; FITTED)", kind: "supply", errorList: "SYSTem:ERRor?", matches: (i) => (/keysight|agilent/i.test(i.manufacturer) && /^E36\d/i.test(i.model)) || /^SIM-SUPPLY/i.test(i.model), supply: scpiSupply },
+  { id: "rigol-dp800", label: "Rigol DP800 (FITTED, unchecked)", kind: "supply", errorList: ":SYSTem:ERRor?", matches: (i) => /rigol/i.test(i.manufacturer) && /^DP8/i.test(i.model), supply: rigolDp800 },
   { id: "siglent-spd", linkCheck: { question: "CH1:VOLTage?", ok: NUMBER }, label: "Siglent SPD3303 (FITTED, unchecked)", kind: "supply", matches: (i) => /siglent/i.test(i.manufacturer) && /^SPD/i.test(i.model), supply: siglentSpd },
   // Chosen on the card (older RS-232 supplies don't answer *IDN? in SCPI form).
   { id: "line-supply", label: "Line-protocol supply (command templates on the card)", kind: "supply", matches: () => false, supply: lineSupply },

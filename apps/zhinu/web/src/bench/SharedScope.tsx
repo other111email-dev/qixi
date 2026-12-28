@@ -144,6 +144,7 @@ const pick = (list: number[], now?: number) => (now === undefined ? "" : String(
 
 const says = (m: LabMeasured, scale?: number): string => {
   if (m.cutOff) return `cut off at the ${m.cutOff}: the signal goes past the scope's screen, so no volts are given. Set more V/div${scale ? ` (now ${siFormat(scale)}V)` : ""} or move the trace.`;
+  if (m.flat !== undefined) return `flat at ${siFormat(m.flat, 3)}V`;
   if (m.height === undefined) return "no points";
   return `height ${siFormat(m.height, 3)}V (from ${siFormat(m.low!, 3)}V to ${siFormat(m.high!, 3)}V), ${m.frequency !== undefined ? `${siFormat(m.frequency, 4)}Hz` : "no steady wave"}`;
 };

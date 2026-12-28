@@ -166,7 +166,7 @@ function usbPort(run: (line: string, reply: (r: string | Uint8Array) => void) =>
   });
 }
 
-export async function startFake(model: FakeModel, opts: { port?: number; host?: string; serial?: string; signals?: Record<number, SignalSpec>; seed?: number; /** DSO2C10: points per channel. */ points?: number; /** Questions that get no answer (tests). */ mute?: RegExp; /** DSO2C10 over USB: how long a read waits (the kernel driver: 5 s). */ usbTimeoutMs?: number } = {}): Promise<FakeInstrument> {
+export async function startFake(model: FakeModel, opts: { port?: number; host?: string; serial?: string; signals?: Record<number, SignalSpec>; seed?: number; /** DSO2C10: points per channel. */ points?: number; /** DSO2C10: no trigger, so no trace, while this says so (tests). */ noTrigger?: () => boolean; /** Questions that get no answer (tests). */ mute?: RegExp; /** DSO2C10 over USB: how long a read waits (the kernel driver: 5 s). */ usbTimeoutMs?: number } = {}): Promise<FakeInstrument> {
   const meta = FAKE_MODELS[model];
   const serial = opts.serial ?? (model === "DPO2014B" ? "C0SIM01" : model === "DSO2C10" ? "CN2SIM0001" : "MY5SIM0001");
   const signals = new Map<number, SignalSpec>(Object.entries(opts.signals ?? {}).map(([k, v]) => [Number(k), v]));
@@ -333,7 +333,7 @@ export async function startFake(model: FakeModel, opts: { port?: number; host?: 
     /** "5.000e+04": C's %e, whose exponent has two digits. */
     const e = (v: number, digits: number) => v.toExponential(digits).replace(/e([+-])(\d)$/, "e$10$2");
     if (!sending) {
-      if (asked++ < 2) return latin("#9000000000");
+      if (opts.noTrigger?.() || asked++ < 2) return latin("#9000000000");
       asked = 0;
       acquire();
       const on = st.ch.flatMap((c, i) => (c.enabled ? [i + 1] : []));

@@ -71,6 +71,8 @@ function concat(a: Uint8Array, b: Uint8Array): Uint8Array {
 
 /** The instrument didn't answer (a timeout or a stalled transfer), as against an answer that makes no sense. */
 export class NoAnswer extends Error {}
+/** The line itself couldn't be handed over, so the instrument hasn't heard it. */
+export class NotSent extends Error {}
 /** It doesn't answer known questions any more either: nothing it says can be trusted until it is connected anew. */
 export class LinkLost extends Error {}
 
@@ -106,29 +108,49 @@ export abstract class Framed implements Transport {
     return new NoAnswer(why);
   }
   /**
-   * A command goes out at once whatever happened before it: "output off" must never wait for an instrument that has
-   * stopped answering. Only a question waits for the link to be put right (in a line with both, the commands go first).
+   * A command goes out at once whatever happened before it; only a question waits for the link to be put right. A line
+   * with both goes out at once and as typed, but its answer can't be told from a late one, so it is given up.
    */
   async write(cmd: string): Promise<void> {
     const parts = cmd.split(";");
     const isQuestion = (c: string) => /^\s*[^\s"']*\?/.test(c);
     if (this.isLate() && parts.some(isQuestion)) {
-      const commands = parts.filter((c) => c.trim() && !isQuestion(c));
-      if (commands.length) await this.send(commands.join(";"));
+      if (parts.some((c) => c.trim() && !isQuestion(c))) {
+        await this.send(cmd);
+        await this.recover();
+        throw new NoAnswer(`${this.label}: "${cmd}" was sent, but a question before it had no answer, so this one's can't be told apart. Ask again.`);
+      }
       await this.recover();
-      return this.send(parts.filter(isQuestion).join(";"));
+      this.goingOn();
     }
     return this.send(cmd);
+  }
+  /** Put a command on the wire past everything else ("output off"): no check, no turn to wait for. */
+  now(cmd: string): Promise<void> {
+    return this.send(cmd);
+  }
+  /** After `now`: throws NotSent when the connection turns out to be gone, so what was handed over may be lost. */
+  async settled(): Promise<void> {}
+  /** Nothing more of what is going on here is wanted: a recovery stops at its next step. `now` still works. */
+  halt(): void {
+    this.halted = true;
+  }
+  protected halted = false;
+  protected goingOn(): void {
+    if (this.halted) throw new LinkLost(`${this.label}: stopped`);
   }
   /**
    * Ask two questions whose answers are known, reading past answers that are still on their way: first the name, then
    * one whose answer can't be a name (each driver's own, `linkCheck`). Answers come in the order asked, so after both
-   * nothing is left over.
+   * nothing is left over. An instrument that doesn't know the second one passes with the same name twice in a row.
+   * Not covered: after several unanswered questions in a row an answer may still come after both (rare).
    */
   protected async verify(): Promise<void> {
     const ask = async (q: string, ok: (answer: string) => boolean): Promise<string> => {
+      this.goingOn();
       await this.send(q);
       for (let i = 0; i < 4; i++) {
+        this.goingOn();
         const got = await this.line();
         if (ok(got)) return got;
       }
@@ -136,8 +158,14 @@ export abstract class Framed implements Transport {
     };
     this.checking = true;
     try {
-      const { question, ok } = driverFor(parseIdn(await ask("*IDN?", looksLikeName))).linkCheck ?? { question: "*OPC?", ok: /^\+?1$/ };
-      await ask(question, (x) => ok.test(x.trim()));
+      const name = await ask("*IDN?", looksLikeName);
+      const { question, ok } = driverFor(parseIdn(name)).linkCheck ?? { question: "*OPC?", ok: /^\+?1$/ };
+      try {
+        await ask(question, (x) => ok.test(x.trim()));
+      } catch (e) {
+        if (!(e instanceof NoAnswer)) throw e;
+        await ask("*IDN?", (x) => x === name);
+      }
     } finally {
       this.checking = false;
     }
@@ -307,25 +335,51 @@ export class TcpTransport extends Framed {
       });
     });
   }
-  /** A late answer goes to the connection that asked: make a new one. */
+  /**
+   * A late answer goes to the connection that asked, so a new one is free of it. The old one is given up only once the
+   * new one answers: some instruments serve one connection at a time, and "off" may still need it.
+   */
   protected async recover(): Promise<void> {
-    const old = this.sock;
-    let sock: Socket;
+    let why: Error;
+    let fresh: TcpTransport | undefined;
     try {
+      fresh = await TcpTransport.connect(...this.address);
+      fresh.timeoutMs = Math.min(3000, this.timeoutMs);
+      await fresh.query("*IDN?");
+      this.goingOn();
+      const old = this.sock;
+      this.sock = fresh.sock;
+      for (const e of ["data", "error", "close"]) this.sock.removeAllListeners(e);
       old.destroy();
-      sock = await TcpTransport.dial(...this.address, 5000);
+      delete this.error;
+      this.discardInput();
+      this.listen(this.sock);
+      this.setLate(false);
+      return;
     } catch (e) {
-      throw new LinkLost(`${this.label}: no answer to a question, and connecting again failed (${(e as Error).message})`);
+      why = e as Error;
+      await fresh?.close();
+      this.goingOn();
     }
-    this.sock = sock;
-    delete this.error;
-    this.discardInput();
-    this.listen(sock);
-    this.setLate(false);
+    if (!this.error) {
+      try {
+        await this.verify();
+        this.setLate(false);
+        return;
+      } catch {
+        // said below
+      }
+    }
+    throw new LinkLost(`${this.label}: no answer to a question, and none on a new connection (${why.message})`);
   }
   protected async send(cmd: string): Promise<void> {
-    if (this.error) throw this.error;
-    await new Promise<void>((resolve, reject) => this.sock.write(enc.encode(`${cmd}\n`), (e) => (e ? reject(e) : resolve())));
+    if (this.error) throw new NotSent(this.error.message);
+    await new Promise<void>((resolve, reject) => this.sock.write(enc.encode(`${cmd}\n`), (e) => (e ? reject(new NotSent(`${this.label}: ${e.message}`)) : resolve())));
+  }
+  /** Handing over to the kernel says nothing about the other end: a closed connection shows a moment later. */
+  override async settled(): Promise<void> {
+    await new Promise((r) => setTimeout(r, 100));
+    if (this.error) throw new NotSent(this.error.message);
   }
   async close(): Promise<void> {
     this.sock.end();
@@ -474,14 +528,22 @@ export class UsbtmcTransport extends Framed {
     if (late) unsureLinks.set(this.path, this.port.id);
     else unsureLinks.delete(this.path);
   }
-  private async reopen(): Promise<void> {
-    await this.port.close().catch(() => undefined);
-    this.port = await openUsbtmc(this.path);
-    this.discardInput();
+  private closed = false;
+  private reopening: Promise<void> = Promise.resolve();
+  private reopen(): Promise<void> {
+    const run = async () => {
+      await this.port.close().catch(() => undefined);
+      this.port = await openUsbtmc(this.path);
+      this.discardInput();
+    };
+    const p = run();
+    this.reopening = p.catch(() => undefined);
+    return p;
   }
   protected async recover(): Promise<void> {
     const until = Date.now() + 20_000;
     for (let i = 0; i < 4 && Date.now() < until; i++) {
+      this.goingOn();
       await this.reopen();
       try {
         await this.verify();
@@ -493,16 +555,27 @@ export class UsbtmcTransport extends Framed {
     }
     throw new LinkLost(`${this.label}: the instrument stopped answering after a question it didn't answer. Unplug its USB cable and plug it in again, or switch it off and on.`);
   }
-  protected async send(cmd: string): Promise<void> {
+  /** Writes go one after the other: the system doesn't promise the order of two at once. */
+  private wire: Promise<unknown> = Promise.resolve();
+  protected send(cmd: string): Promise<void> {
+    const p = this.wire.then(() => this.put(cmd));
+    this.wire = p.catch(() => undefined);
+    return p;
+  }
+  /** On Linux the kernel holds a write back while a read is waiting (up to its timeout, 5 s): nothing here can shorten that. */
+  private async put(cmd: string): Promise<void> {
+    await this.reopening;
+    if (this.closed) throw new NotSent(`${this.label}: closed`);
     // What is left of an answer nobody read isn't the answer to this.
     this.discardInput();
     const bytes = enc.encode(`${cmd}\n`);
     try {
       await this.port.write(bytes);
     } catch (e) {
-      const why = this.lost(e);
+      this.setLate(true);
+      const why = new NotSent(`${this.label}: "${cmd}" couldn't be sent (${(e as NodeJS.ErrnoException).code ?? (e as Error).message})`);
       if (cmd.includes("?")) throw why;
-      // A command, perhaps "output off": once more on a freshly opened device.
+      // A command: once more on a freshly opened device.
       try {
         await this.reopen();
         await this.port.write(bytes);
@@ -512,6 +585,9 @@ export class UsbtmcTransport extends Framed {
     }
   }
   async close(): Promise<void> {
+    this.halt();
+    this.closed = true;
+    await this.reopening;
     await this.port.close();
   }
 }

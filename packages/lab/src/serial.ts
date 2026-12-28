@@ -25,7 +25,7 @@ import { closeSync, constants, existsSync, openSync, readdirSync, readFileSync, 
 import { basename, dirname, join, resolve } from "node:path";
 import { ReadStream, WriteStream } from "node:tty";
 import { promisify } from "node:util";
-import { Framed, LinkLost, type SerialLine } from "./transport.ts";
+import { Framed, LinkLost, NotSent, type SerialLine } from "./transport.ts";
 
 const run = promisify(execFile);
 
@@ -197,8 +197,12 @@ export class SerialTransport extends Framed {
     this.setLate(false);
   }
   protected async send(cmd: string): Promise<void> {
-    if (this.error) throw this.error;
-    await this.port.write(cmd + this.eol);
+    if (this.error) throw new NotSent(this.error.message);
+    try {
+      await this.port.write(cmd + this.eol);
+    } catch (e) {
+      throw new NotSent(`${this.label}: ${(e as Error).message}`);
+    }
   }
   async close(): Promise<void> {
     await this.port.close();

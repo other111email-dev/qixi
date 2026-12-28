@@ -36,11 +36,11 @@ import { isSharedInstrument, type LabSharedFrame,
   type BigPlotInfo, type Join, type Marker, type PlotData, type PlotGesture, type PlotGestureAction, type PlotLock, type PlotMeasurement, type PlotOp, type PlotPoint, type PlotSource, type PlotSourceKind, type PlotTrace, type PlotView, type SignalNode, type SimRun, type TickNotation, type TraceKind, type TraceStyle,
 } from "@zhinu/core";
 import "./workbench.css";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import uPlot from "uplot";
 import "uplot/dist/uPlot.min.css";
 import { createPortal } from "react-dom";
-import { OpenDialog, registerCommands, typingIn, type OpenChoice } from "@qixi/workbench";
+import { lazyChunk, OpenDialog, registerCommands, typingIn, type OpenChoice } from "@qixi/workbench";
 import { useZhinu } from "../context.tsx";
 import { fileIdOfChoice } from "../open-choice.ts";
 import { designSheets } from "./plot-tree.ts";
@@ -52,7 +52,9 @@ import { openedByPerson, trackOpenGestures } from "./plot-gestures.ts";
 import { type StripZoom, zoomFromView } from "./plot-zoom-merge.ts";
 import { askInChat } from "../ask-about.tsx";
 import { fileIdOf, openTab, type OpenTab, readBytes, readText } from "./tabs.ts";
-import { SharedScopeStrip } from "../bench/SharedScope.tsx";
+
+/** Lab's code, for a scope somebody shares (Qixi Q0116): it comes when such a trace is opened. */
+const SharedScopeStrip = lazyChunk(() => import("../bench/SharedScope.tsx"), "SharedScopeStrip");
 
 /** A plot file the session can write a view beside (D0123): in the design or workspace folders, not opened folders or this device. */
 const writable = (fileId: string | undefined) => {
@@ -1111,7 +1113,7 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
         {opening && client && createPortal(<OpenDialog client={client} title="Open a run or file" accept={plotAccept} placeholder="Filter: tran, divider, .csv…" {...(z.cellInKb ? { near: z.cellInKb } : {})} onClose={() => setOpening(false)} onOpen={openChoice} />, document.body)}
         <button className="chip" onClick={exportCsv} disabled={!data || !shown.size} title="Save the shown traces as CSV (units in the header, where they came from in # lines)">Export…</button>
       </div>
-      {shared && client && <SharedScopeStrip client={client} id={p.live!.id} frame={scope?.frame} got={scope?.got} />}
+      {shared && client && <Suspense fallback={null}><SharedScopeStrip client={client} id={p.live!.id} frame={scope?.frame} got={scope?.got} /></Suspense>}
       <div className="wb-body plot-main">
         {data && view && list && (
           <aside className="plot-signals" aria-label="Signals and legend">

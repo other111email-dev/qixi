@@ -6,7 +6,8 @@
  */
 import type { LabWhoMay, LabAsk, LabScopeSettings, LabShared, SessionClient } from "@zhinu/core";
 import { useSyncExternalStore } from "react";
-import { mayChangeHere, mayPass, settingInWords } from "./bench-guard.ts";
+import { scopeSharing } from "../scope-sharing.ts";
+import { isDso2000, mayChangeHere, mayPass, settingInWords } from "./bench-guard.ts";
 import { BenchProblem, systemOf, TMC_FILTERS, type UsbDevice, usbHere, UsbTmc } from "./usb-tmc.ts";
 
 export interface Sharing {
@@ -25,6 +26,7 @@ let current: Holder | undefined;
 const listeners = new Set<() => void>();
 const set = (s: Sharing) => {
   now = s;
+  scopeSharing(s.state === "on");
   for (const l of listeners) l();
 };
 export const useSharing = (): Sharing => useSyncExternalStore((l) => (listeners.add(l), () => void listeners.delete(l)), () => now);
@@ -57,6 +59,8 @@ class Holder {
   /** Who may, as this tab holds it: what passes follows this, and the server can only take away from it. */
   access: LabWhoMay = { see: "me", people: [], change: [] };
   private you?: string;
+  /** The instrument said itself that it is a scope the list of settings was made for. Until then none passes. */
+  private known = false;
   private choices = 0;
   private failures = 0;
   private over = false;
@@ -104,7 +108,8 @@ class Holder {
     if (this.over) return;
     const say = (a: { text?: string; bytes?: string; error?: string }) => void this.client.call("lab.shared.answer", { share: q.share, ask: q.ask, ...a }).catch(() => undefined);
     if (q.kind === "alive") return say({});
-    const pass = mayPass(q.kind, q.cmd, mayChangeHere(q.who, this.you, this.access.change));
+    let pass = mayPass(q.kind, q.cmd, mayChangeHere(q.who, this.you, this.access.change));
+    if (pass.ok && pass.setting && !this.known) pass = { ok: false, why: "this instrument didn't say it is a scope whose settings may be changed here" };
     if (!pass.ok) {
       const cmd = String(q.cmd).slice(0, 80);
       if (now.state !== "off") set({ ...now, refused: { cmd, why: pass.why, times: (now.refused?.times ?? 0) + 1 } });
@@ -121,6 +126,7 @@ class Holder {
         say({});
       } else {
         const b = await this.usb.ask(q.cmd, ms);
+        if (/^\*IDN\?$/i.test(q.cmd)) this.known = isDso2000(new TextDecoder().decode(b));
         say(q.kind === "text" ? { text: new TextDecoder().decode(b) } : { bytes: b64(b) });
       }
       this.failures = 0;

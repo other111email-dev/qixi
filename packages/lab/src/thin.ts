@@ -11,6 +11,7 @@ export function measuredOf(w: Waveform): LabMeasured {
   if (over || under) return { channel: w.channel, cutOff: over && under ? "top and bottom" : over ? "top" : "bottom" };
   const m = measureWave(w);
   if (!m) return { channel: w.channel };
+  if (m.flat) return { channel: w.channel, flat: m.mean };
   return { channel: w.channel, low: m.low, high: m.high, height: m.high - m.low, ...(m.frequency !== undefined ? { frequency: m.frequency } : {}) };
 }
 

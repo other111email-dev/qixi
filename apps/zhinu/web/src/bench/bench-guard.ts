@@ -33,6 +33,12 @@ const SETTINGS: { is: RegExp; from?: number; to?: number }[] = [
   { is: new RegExp(`^:?TRIGger:EDGE:LEVel (${NUMBER})$`, "i"), from: -1e5, to: 1e5 },
 ];
 
+/** The instruments whose settings may pass at all, by what the scope itself answered to *IDN? as this tab heard it, not as the server says. */
+export const isDso2000 = (idn: string): boolean => {
+  const [maker = "", model = ""] = idn.split(",").map((x) => x.trim());
+  return /^(hantek\b.*|undefined|)$/i.test(maker) && /^DSO2[CD]\d{2}/i.test(model);
+};
+
 /**
  * Whether somebody may change settings, by the list kept in the tab. The tab has to believe the server about who asks:
  * against a server that lies about that, only the list of commands holds.

@@ -12,7 +12,10 @@
  * - The server's own instruments (lab.ts) are never reached from here, and nothing here is written but a capture.
  */
 import { randomUUID } from "node:crypto";
-import { type AccessLevel, type Actor, type LabWhoMay, type LabAsk, type LabAsker, type LabPerson, type LabScopeSettings, type LabShared, type LabSharedFrame, type LabSharedMethods, SHARED_PREFIX } from "@zhinu/core";
+import { statSync } from "node:fs";
+import { join } from "node:path";
+import type { KbIndex } from "@zhinu/kb";
+import { type AccessLevel, type Actor, type LabWhoMay, type LabAsk, type LabAsker, type LabMeasured, type LabPerson, type LabScopeSettings, type LabShared, type LabSharedFrame, type LabSharedMethods, SHARED_PREFIX } from "@zhinu/core";
 import { AskedTransport, clipWarning, describeWaves, type Driver, driverFor, type Idn, identify, InstrumentCard, measuredOf, SHARED_CAPTURES, thinWave, type Waveform, writeCapture } from "@zhinu/lab";
 import { writerOf } from "./units.ts";
 
@@ -31,6 +34,8 @@ export interface SharedLabHost {
   /** Everybody on the list; undefined: it can't be read, or nobody signs in. */
   people(): (LabPerson & { level: AccessLevel })[] | undefined;
   connections(): string[];
+  /** What it left on the disk counts as theirs for the day (access/limits.ts). */
+  wrote(connection: string, bytes: number): void;
   tell(connection: string, e: { shares: LabShared[]; ended?: { id: string; text: string } }): void;
 }
 
@@ -44,7 +49,12 @@ const ANSWER_MS = { write: 3000, text: 3000, bytes: 8000, alive: 3000 } as const
 const TAB_MS = 12_000;
 /** A tab nobody asks anything is asked this often whether it is still there. */
 const ALIVE_MS = 20_000;
-const MAX_TEXT = 4096, MAX_BYTES = 256 * 1024;
+const MAX_TEXT = 4096;
+/**
+ * All the bytes of one trace, its "nothing yet" answers too, whatever the driver. A real DSO2C10 gave 4128; this leaves room
+ * for two channels and a trace begun again. What a trace costs the server grows with it, and anybody can make one up.
+ */
+export const MAX_TRACE = 16 * 1024;
 const MAX_EACH = 2;
 /** The one answer about a scope that isn't there for whoever asks, whether it ever was or not. */
 const GONE = "That scope isn't shared with you.";
@@ -54,13 +64,40 @@ export const capturesOf = (id: string): string => `${SHARED_CAPTURES}/${id.repla
 const edits = (w: Who | undefined) => w?.level === "owner" || w?.level === "editor";
 
 const plain = (s: string, max: number) => s.replace(/[^\w.()+ -]/g, "").trim().slice(0, max);
+const tooBig = () => new Error(`The scope's trace is bigger than the ${MAX_TRACE / 1024} KB Qixi takes, so none is shown. Is its memory depth above 4000 points? Set it to 4000 on the scope.`);
+/** The size an answer says it has: a block's own (#<n><length>), and what all parts of a Hantek's trace come to (digits 11 to 19). */
+const saysSize = (cmd: string, b: Uint8Array): number => {
+  const head = Buffer.from(b.subarray(0, 20)).toString("latin1"), n = head[0] === "#" ? Number(head[1]) : 0;
+  return Math.max(b.length, Number(head.slice(2, 2 + n)) || 0, /^:?PRIVate:WAVeform/i.test(cmd) ? Number(head.slice(11, 20)) || 0 : 0);
+};
+/** Let the others have their turn between two steps of work. */
+const breath = () => new Promise<void>((r) => setImmediate(r));
 const sentence = (s: unknown) => String(s).replace(/[\u0000-\u001f\u007f]+/g, " ").trim().slice(0, 300);
+
+/** Kept for one person, or the folder it is in: not to be told of to anybody else. */
+export const isOwnCapture = (path: string): boolean => new RegExp(`^${SHARED_CAPTURES}/[^/]+(/|$)`).test(path) && !(/\.(csv|json)$/.test(path) && path.split("/").length === 4);
 
 /** A change on disk without what somebody kept for themselves: its path would tell everybody of it. Undefined: nothing else changed. */
 export function withoutOwnCaptures<C extends { paths: string[]; items: { created: string[]; removed: string[] } }>(c: C): C | undefined {
-  const kept = (list: string[]) => list.filter((x) => !new RegExp(`^${SHARED_CAPTURES}/[^/]+(/|$)`).test(x) || /\.(csv|json)$/.test(x) && x.split("/").length === 4);
+  const kept = (list: string[]) => list.filter((x) => !isOwnCapture(x));
   const paths = kept(c.paths), items = { created: kept(c.items.created), removed: kept(c.items.removed) };
   return c.paths.length && !paths.length && !items.created.length && !items.removed.length ? undefined : { ...c, paths, items };
+}
+
+/** The knowledge base as somebody sees it: without what others kept for themselves, not even counted. `mine`: their own folder there. */
+export function withoutOthersCaptures(index: KbIndex, mine: string | undefined): KbIndex {
+  const hidden = (path: string | undefined) => path !== undefined && isOwnCapture(path) && !(mine !== undefined && (path === mine || path.startsWith(`${mine}/`)));
+  if (!Object.keys(index.files).some(hidden) && !index.findings.some((f) => hidden(f.path))) return index;
+  const gone = new Set(Object.values(index.nodes).filter((n) => hidden(n.path) || hidden(n.sidecar)).map((n) => n.id));
+  const but = <T>(o: Record<string, T>, keep: (k: string) => boolean) => Object.fromEntries(Object.entries(o).filter(([k]) => keep(k)));
+  return {
+    ...index,
+    files: but(index.files, (path) => !hidden(path)),
+    nodes: but(index.nodes, (id) => !gone.has(id)),
+    edges: index.edges.filter((e) => !gone.has(e.from) && !(e.to !== undefined && gone.has(e.to))),
+    aliases: Object.fromEntries(Object.entries(index.aliases).map(([a, ids]) => [a, ids.filter((id) => !gone.has(id))] as const).filter(([, ids]) => ids.length)),
+    findings: index.findings.filter((f) => !hidden(f.path) && !(f.node !== undefined && gone.has(f.node)) && !(f.others ?? []).some((o) => gone.has(o) || hidden(o))),
+  };
 }
 
 /** Only the settings a scope driver knows, with numbers a scope could have. Throws a sentence otherwise. */
@@ -133,7 +170,12 @@ class Share {
   private reading = false;
   private settings?: { at: number; value: LabScopeSettings };
   private last?: { at: number; frame: LabSharedFrame };
-  private next?: Promise<LabSharedFrame>;
+  /** Under way for all who asked meanwhile, by their connections. */
+  private next?: { for: Set<string>; p: Promise<LabSharedFrame> };
+  private asking?: { for: Set<string>; p: Promise<LabScopeSettings> };
+  /** Bytes that came for the trace being read. */
+  private came = 0;
+  private working: Promise<unknown> = Promise.resolve();
   private startedAt = 0;
   private n = 0;
   private heard = Date.now();
@@ -149,7 +191,12 @@ class Share {
     this.t = new AskedTransport({
       write: async (cmd) => void (await this.ask("write", cmd)),
       text: async (cmd) => (await this.ask("text", cmd)).text!,
-      bytes: async (cmd) => new Uint8Array(Buffer.from((await this.ask("bytes", cmd)).bytes!, "base64")),
+      bytes: async (cmd) => {
+        const b = new Uint8Array(Buffer.from((await this.ask("bytes", cmd)).bytes!, "base64"));
+        this.came += b.length;
+        if (this.came > MAX_TRACE || saysSize(cmd, b) > MAX_TRACE) throw tooBig();
+        return b;
+      },
     }, "The scope");
     this.beat = setInterval(() => {
       if (Date.now() - this.heard >= ALIVE_MS) void this.alone(() => this.ask("alive", "")).catch(() => undefined);
@@ -213,7 +260,8 @@ class Share {
     this.heard = Date.now();
     if (a.error !== undefined) return q.fail(new Error(sentence(a.error) || "The scope didn't answer"));
     if (q.kind === "text" && (typeof a.text !== "string" || a.text.length > MAX_TEXT)) return q.fail(new Error("The scope's answer isn't one Qixi can use"));
-    if (q.kind === "bytes" && (typeof a.bytes !== "string" || a.bytes.length > MAX_BYTES * 1.4 || !/^[A-Za-z0-9+/]*={0,2}$/.test(a.bytes))) return q.fail(new Error("The scope's answer isn't one Qixi can use (too long, or not data)"));
+    if (q.kind === "bytes" && typeof a.bytes === "string" && a.bytes.length > MAX_TRACE * 1.4) return q.fail(tooBig());
+    if (q.kind === "bytes" && (typeof a.bytes !== "string" || !/^[A-Za-z0-9+/]*={0,2}$/.test(a.bytes))) return q.fail(new Error("The scope's answer isn't one Qixi can use (not data)"));
     q.done(a);
   }
 
@@ -226,7 +274,7 @@ class Share {
   /** `p`, or a no in the moment this connection may not see the instrument any more. */
   while<T>(connection: string, p: Promise<T>): Promise<T> {
     return new Promise<T>((ok, no) => {
-      const w = { connection, no };
+      const w = { connection, no: (e: Error) => (this.waiting.delete(w), no(e)) };
       this.waiting.add(w);
       p.then(ok, no).finally(() => this.waiting.delete(w));
     });
@@ -258,8 +306,29 @@ class Share {
     return s;
   }
 
-  settingsNow(): Promise<LabScopeSettings> {
-    return this.alone(() => this.readSettings());
+  /** Whether any of these connections still sees it: work that waited its turn for nobody isn't begun. */
+  private wanted(by: Iterable<string>): void {
+    for (const c of by) if (this.sees(this.host.who(c))) return;
+    throw new Error(GONE);
+  }
+
+  /** The settings now: one reading for all who ask meanwhile, and none again within half a second. */
+  settingsNow(connection: string): Promise<LabScopeSettings> {
+    if (this.over) return Promise.reject(new Error(this.over));
+    if (this.settings && Date.now() - this.settings.at < FRAME_MS) return Promise.resolve(this.settings.value);
+    if (!this.asking) {
+      const by = new Set([connection]);
+      this.asking = { for: by, p: this.aside(by, () => this.readSettings()).finally(() => (this.asking = undefined)) };
+    }
+    this.asking.for.add(connection);
+    return this.asking.p;
+  }
+
+  /** Work on the server itself, one piece at a time for this instrument; `fn` takes a breath between its steps. */
+  work<T>(fn: () => Promise<T>): Promise<T> {
+    const r = this.working.then(fn);
+    this.working = r.catch(() => undefined);
+    return r;
   }
 
   setup(s: LabScopeSettings, who: LabAsker, still: () => boolean): Promise<{ settings: LabScopeSettings; n: number }> {
@@ -268,6 +337,7 @@ class Share {
     const begin = () => !began && ((began = true), this.wanting--);
     return this.alone(async () => {
       begin();
+      if (!still()) throw new Error("You may not change this scope any more.");
       this.changer = { who, still };
       try {
         await this.driver.scope!.setup(this.t, s);
@@ -280,11 +350,15 @@ class Share {
     }).finally(begin);
   }
 
-  /** A trace, begun again when a change of settings came between. */
-  private async trace(): Promise<{ waves: Waveform[]; settings: LabScopeSettings }> {
+  /** A reading for these connections, begun again when a change of settings came between. */
+  private async aside<T>(by: Iterable<string>, fn: () => Promise<T>): Promise<T> {
     for (;;) {
       try {
-        return await this.alone(() => ((this.reading = true), this.read().finally(() => (this.reading = false))));
+        return await this.alone(() => {
+          this.wanted(by);
+          this.reading = true;
+          return fn().finally(() => (this.reading = false));
+        });
       } catch (e) {
         if (!(e instanceof StepAside)) throw e;
       }
@@ -299,6 +373,7 @@ class Share {
     });
     const on = Object.entries(settings.channels ?? {}).filter(([, c]) => c.enabled).map(([k]) => Number(k));
     if (!on.length) throw new Error("Every channel is switched off on the scope: switch one on");
+    this.came = 0;
     try {
       return { settings, waves: await this.driver.scope!.capture(this.t, on) };
     } catch (e) {
@@ -307,32 +382,47 @@ class Share {
     }
   }
 
-  frame(after: number): Promise<LabSharedFrame> {
+  frame(after: number, connection: string): Promise<LabSharedFrame> {
     if (this.over) return Promise.reject(new Error(this.over));
     const l = this.last;
     if (l && l.frame.n > after && Date.now() - l.at < 2 * FRAME_MS) return Promise.resolve(l.frame);
-    return (this.next ??= (async () => {
-      const wait = this.startedAt + FRAME_MS - Date.now();
-      if (wait > 0) await new Promise((r) => setTimeout(r, wait));
-      this.startedAt = Date.now();
-      const { waves, settings } = await this.trace();
-      const thin = waves.map((w) => ({ w, warning: clipWarning(w), ...thinWave(w) }));
-      const frame: LabSharedFrame = {
-        n: ++this.n, at: new Date().toISOString(), settings, measured: waves.map(measuredOf),
-        plot: {
-          schemaVersion: 1, title: `Live: ${this.model} of ${this.by}`, x: { name: "time", unit: "s", values: thin[0]?.x ?? [] },
-          // Joined by a line, as a scope draws it; not where it was cut off, or the line would run straight across what is missing.
-          traces: thin.map(({ w, warning, x, y }, i) => ({ name: `CH${w.channel}`, unit: "V", y, ...(warning ? {} : { kind: "function" as const }), ...(i ? { x } : {}), ...(warning ? { warning } : {}) })),
-        },
-      };
-      this.last = { at: Date.now(), frame };
-      return frame;
-    })().finally(() => (this.next = undefined)));
+    if (!this.next) {
+      const by = new Set([connection]);
+      this.next = { for: by, p: this.newFrame(by).finally(() => (this.next = undefined)) };
+    }
+    this.next.for.add(connection);
+    return this.next.p;
+  }
+
+  private async newFrame(by: Set<string>): Promise<LabSharedFrame> {
+    const wait = this.startedAt + FRAME_MS - Date.now();
+    if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+    this.startedAt = Date.now();
+    const { waves, settings } = await this.aside(by, () => this.read());
+    const thin: { w: Waveform; warning: string | undefined; x: number[]; y: number[] }[] = [], measured: LabMeasured[] = [];
+    await this.work(async () => {
+      for (const w of waves) {
+        thin.push({ w, warning: clipWarning(w), ...thinWave(w) });
+        await breath();
+        measured.push(measuredOf(w));
+        await breath();
+      }
+    });
+    const frame: LabSharedFrame = {
+      n: ++this.n, at: new Date().toISOString(), settings, measured,
+      plot: {
+        schemaVersion: 1, title: `Live: ${this.model} of ${this.by}`, x: { name: "time", unit: "s", values: thin[0]?.x ?? [] },
+        // Joined by a line, as a scope draws it; not where it was cut off, or the line would run straight across what is missing.
+        traces: thin.map(({ w, warning, x, y }, i) => ({ name: `CH${w.channel}`, unit: "V", y, ...(warning ? {} : { kind: "function" as const }), ...(i ? { x } : {}), ...(warning ? { warning } : {}) })),
+      },
+    };
+    this.last = { at: Date.now(), frame };
+    return frame;
   }
 
   /** A whole trace, not thinned. */
-  full(): Promise<{ waves: Waveform[]; settings: LabScopeSettings }> {
-    return this.trace();
+  full(connection: string): Promise<{ waves: Waveform[]; settings: LabScopeSettings }> {
+    return this.aside([connection], () => this.read());
   }
 }
 
@@ -343,6 +433,8 @@ export class SharedLab {
   private readonly starting = new Set<Share>();
   /** Why the last ones ended, for a window that asks after them. */
   private readonly ended = new Map<string, { share: Share; why: string }>();
+  /** Who has a trace being kept, by person: one at a time each. */
+  private readonly keeping = new Set<string>();
   /** What each connection was told last, by share: who sees nothing new hears nothing, not even that something happened. */
   private readonly told = new Map<string, Map<string, string>>();
   constructor(host: SharedLabHost) {
@@ -468,11 +560,11 @@ export class SharedLab {
       },
       "lab.shared.frame": ({ id, after }, c) => {
         const s = this.get(id, c);
-        return s.while(c.id, s.frame(typeof after === "number" ? after : 0));
+        return s.while(c.id, s.frame(typeof after === "number" ? after : 0, c.id));
       },
       "lab.shared.settings": ({ id }, c) => {
         const s = this.get(id, c);
-        return s.while(c.id, s.settingsNow());
+        return s.while(c.id, s.settingsNow(c.id));
       },
       "lab.shared.setup": async ({ id, settings }, c) => {
         const s = this.get(id, c), me = this.host.who(c.id)!, still = () => s.mayChange(this.host.who(c.id));
@@ -484,17 +576,30 @@ export class SharedLab {
         const ws = this.host.workspace();
         if (!ws) throw new Error("There is no knowledge base here to keep a capture in");
         const s = this.get(id, c);
-        const { waves, settings } = await s.while(c.id, s.full());
-        const me = this.host.who(c.id);
-        if (!s.sees(me)) throw new Error(GONE);
-        const all = s.access.see === "everyone" || !!me!.alone, folder = all ? SHARED_CAPTURES : capturesOf(me!.id!);
-        const name = `${s.model} of ${s.by}`;
-        const labels = waves.map((w) => ({ channel: w.channel }));
-        // No card of the server's bench: the capture itself says whose scope it was. Its serial number stays with its owner.
-        const card = InstrumentCard.parse({ id: `shared-${s.model.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "scope"}`, name: name.slice(0, 120), kind: "scope", connection: { transport: "manual" } });
-        const idn = { manufacturer: s.driver.maker ?? "", model: s.model, serial: "", firmware: plain(s.idn.firmware, 32) };
-        const rec = await writeCapture(ws, { card, idn, driver: s.driver.id, waves, labels, settings, shared: folder, note: `Read through ${s.by}'s browser, from the scope on their own desk` }, writerOf(c.actor));
-        return { path: rec.path, plot: { ...rec.plot, title: name }, measured: waves.map(measuredOf), text: `Kept a trace of ${name} as ${rec.path}. ${describeWaves(waves, labels)}${all ? "" : " Only you can open it here, and the owner of this Qixi, whose disk it is on."}` };
+        const asker = this.host.who(c.id)!, key = asker.id ?? asker.name;
+        if (this.keeping.has(key)) throw new Error("Your last trace is still being kept: wait for it, then keep another");
+        this.keeping.add(key);
+        try {
+          const { waves, settings } = await s.while(c.id, s.full(c.id));
+          return await s.work(async () => {
+            const me = this.host.who(c.id);
+            if (!s.sees(me)) throw new Error(GONE);
+            const all = s.access.see === "everyone" || !!me!.alone, folder = all ? SHARED_CAPTURES : capturesOf(me!.id!);
+            const name = `${s.model} of ${s.by}`;
+            const labels = waves.map((w) => ({ channel: w.channel }));
+            // No card of the server's bench: the capture itself says whose scope it was. Its serial number stays with its owner.
+            const card = InstrumentCard.parse({ id: `shared-${s.model.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "scope"}`, name: name.slice(0, 120), kind: "scope", connection: { transport: "manual" } });
+            const idn = { manufacturer: s.driver.maker ?? "", model: s.model, serial: "", firmware: plain(s.idn.firmware, 32) };
+            const rec = await writeCapture(ws, { card, idn, driver: s.driver.id, waves, labels, settings, shared: folder, note: `Read through ${s.by}'s browser, from the scope on their own desk` }, writerOf(c.actor));
+            this.host.wrote(c.id, [rec.path, `${rec.path}.json`].reduce((n, f) => n + statSync(join(ws, f)).size, 0));
+            const measured: LabMeasured[] = [];
+            for (const w of waves) (await breath(), measured.push(measuredOf(w)));
+            await breath();
+            return { path: rec.path, plot: { ...rec.plot, title: name }, measured, text: `Kept a trace of ${name} as ${rec.path}. ${describeWaves(waves, labels)}${all ? "" : " Only you can open it here, and the owner of this Qixi, whose disk it is on."}` };
+          });
+        } finally {
+          this.keeping.delete(key);
+        }
       },
     };
   }
