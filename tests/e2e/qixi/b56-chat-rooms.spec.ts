@@ -137,6 +137,25 @@ test("Zhinü: alone nothing of it; then two people and an agent write in General
   expect(download.suggestedFilename()).toBe("qixi-setup-report.md");
   expect(readFileSync(await download.path(), "utf8")).toContain("I asked for a key.");
 
+  // A picture is seen in the talk; a photo goes as a smaller JPEG without what the camera wrote in it.
+  const photo = await page.evaluate(async () => {
+    const c = document.createElement("canvas");
+    c.width = 3000;
+    c.height = 2000;
+    c.getContext("2d")!.fillRect(0, 0, 900, 900);
+    const b = new Uint8Array(await (await new Promise<Blob | null>((ok) => c.toBlob(ok, "image/jpeg")))!.arrayBuffer());
+    return [...b];
+  });
+  const exif = Buffer.from("Exif\0\0a secret place"), length = Buffer.from([0xff, 0xe1, 0, exif.length + 2]);
+  await room.locator('input[type="file"]').setInputFiles({ name: "board.JPG", mimeType: "image/jpeg", buffer: Buffer.concat([Buffer.from(photo.slice(0, 2)), length, exif, Buffer.from(photo.slice(2))]) });
+  await expect(room.locator(".room-att img")).toHaveCount(1);
+  await say(page, "My board");
+  await expect.poll(() => room.locator(".room-picture img").evaluateAll((x) => x.map((i) => (i as HTMLImageElement).naturalWidth))).toEqual([2048]);
+  const sent = (await ben.call("rooms.read", { room: "general", limit: 5 })).messages.flatMap((m) => m.files ?? []).find((f) => f.name === "board.jpg")!;
+  expect(Buffer.from((await ben.call("rooms.file", { room: "general", file: sent.id })).data, "base64").includes("secret place")).toBe(false);
+  await room.getByRole("button", { name: "Picture board.jpg" }).click();
+  await expect(room.getByTestId("room-doc").locator("img")).toHaveCount(1);
+
   // A page someone sends is never shown.
   await room.locator('input[type="file"]').setInputFiles({ name: "page.html", mimeType: "text/html", buffer: Buffer.from("<script>window.hit=1</script><h1>Hi</h1>") });
   await expect(room.locator(".room-att")).toHaveCount(1);

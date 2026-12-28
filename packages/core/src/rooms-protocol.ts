@@ -5,6 +5,7 @@
  * Who wrote something is what the server knows of the connection, never what a message or an agent says of itself. The
  * page and the agents' tools use these same methods.
  */
+import { type PictureType, pictureSize } from "./image-size.ts";
 
 /** The server's one room for everybody; every other id is a thread's. */
 export const GENERAL_ROOM = "general";
@@ -190,5 +191,12 @@ const TEXT = /\.(txt|text|log|csv|tsv|json|jsonl|ya?ml|toml|ini|cfg|conf|c|cc|cp
 const IMAGE = /\.(png|jpe?g|gif|webp)$/i;
 /** By its name only; the server also looks at what is in it. */
 export const roomFileKind = (name: string): RoomFileKind => (MARKDOWN.test(name) ? "markdown" : TEXT.test(name) ? "text" : IMAGE.test(name) ? "image" : "other");
+/** The most pixels of a picture that a page shows by itself: a small file can hold one that takes all of a phone's memory. */
+export const ROOM_PICTURE_PIXELS = 40_000_000;
+/** The type of a file that may be shown as a picture: its name and its first bytes agree, and it isn't too large to draw. */
+export function roomPicture(name: string, b: Uint8Array): PictureType | undefined {
+  const s = roomFileKind(name) === "image" ? pictureSize(b) : undefined, e = /\.([a-z]+)$/i.exec(name)?.[1]?.toLowerCase();
+  return s && s.w * s.h <= ROOM_PICTURE_PIXELS && s.type === `image/${e === "jpg" ? "jpeg" : e}` ? s.type : undefined;
+}
 /** "2 KB", "1.4 MB". */
 export const roomFileSize = (n: number): string => (n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${Math.round(n / 1024)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);

@@ -14,7 +14,7 @@
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import {
-  type AccessLevel, type Actor, GENERAL_ROOM, PERSON_COLOURS, ROOM_LIMITS as MOST, type RoomAbout, type RoomFile, roomFileKind, roomFileSize, type RoomMessage, type RoomPerson,
+  type AccessLevel, type Actor, GENERAL_ROOM, PERSON_COLOURS, ROOM_LIMITS as MOST, type RoomAbout, type RoomFile, roomFileKind, roomFileSize, roomPicture, type RoomMessage, type RoomPerson,
   type RoomsMethods, type RoomsNews, type RoomSummary, type WhenCalled,
 } from "@zhinu/core";
 import { type KeptMessage, PeopleState, type Room, RoomFolder, sameWhom, THREADS_DIR, type Whom, whomKey, writer } from "./store.ts";
@@ -61,11 +61,10 @@ const line = (s: unknown, most: number): string => (typeof s === "string" ? s.no
 /** A file's name without any folder, or anything that hides its ending. */
 const fileName = (s: unknown): string => line(typeof s === "string" ? s.split(/[\\/]/).pop() : "", 200).replace(/[<>:"|?*]/g, "_").replace(/^\.+/, "").replace(/^(.{90}).*?(\.[A-Za-z0-9]{1,8})?$/, "$1$2") || "file";
 
-const MAGIC: [RegExp, number[]][] = [[/\.png$/i, [0x89, 0x50, 0x4e, 0x47]], [/\.jpe?g$/i, [0xff, 0xd8, 0xff]], [/\.gif$/i, [0x47, 0x49, 0x46, 0x38]], [/\.webp$/i, [0x52, 0x49, 0x46, 0x46]]];
 /** What a file is by its name, if what is in it agrees; else only something to download. */
 function kindOf(name: string, b: Uint8Array): RoomFile["kind"] {
   const k = roomFileKind(name);
-  if (k === "image") return MAGIC.some(([n, m]) => n.test(name) && m.every((x, i) => b[i] === x)) ? k : "other";
+  if (k === "image") return roomPicture(name, b) ? k : "other";
   if (k === "other") return k;
   try {
     return b.includes(0) ? "other" : (new TextDecoder("utf-8", { fatal: true }).decode(b), k);
@@ -482,7 +481,7 @@ export class Rooms {
         const w = this.who(c), { room: r } = this.find(room), m = r.messages().find((x) => x.files?.some((f) => f.id === file)), f = m?.files?.find((x) => x.id === file);
         // The id is one of this room's own, so nothing a caller says becomes a path.
         if (!m || !f || this.withheld(m, w)) throw new Error("There is no such file");
-        if (w.program !== undefined && f.kind !== "text" && f.kind !== "markdown") throw new Error(`${f.name} isn't a text file: its person can download it in Qixi's Chat window`);
+        if (w.program !== undefined && f.kind === "other") throw new Error(`${f.name} is neither a text file nor a picture: its person can download it in Qixi's Chat window`);
         let data: string;
         try {
           data = Buffer.from(r.file_(f.id)).toString("base64");

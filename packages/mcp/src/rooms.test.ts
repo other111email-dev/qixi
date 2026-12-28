@@ -222,6 +222,24 @@ describe("agents", () => {
     expect(await other()).not.toContain("called you");
   });
 
+  it("a picture is seen by people and agents once its bytes say so; one too large to draw is only to download", async () => {
+    const png = (w: number, h: number) => { const b = new Uint8Array(40); b.set([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]); new DataView(b.buffer).setUint32(16, w); new DataView(b.buffer).setUint32(20, h); return b; };
+    const gif = new Uint8Array([...new TextEncoder().encode("GIF89a"), 9, 0, 9, 0, 0, 0]);
+    const m = await mei.call("rooms.write", { room: "general", text: "My board", files: [{ name: "board.png", data: b64(png(640, 400)) }, { name: "bomb.png", data: b64(png(60_000, 60_000)) }, { name: "board.jpg", data: b64(png(9, 9)) }, { name: "long.png", data: b64(png(9000, 10)) }, { name: "moves.gif", data: b64(gif) }] });
+    expect(m.files!.map((f) => f.kind)).toEqual(["image", "other", "other", "image", "image"]);
+    const read = (i: number) => his.callTool({ name: "rooms_read", arguments: { room: "general", file: m.files![i]!.id } }) as Promise<{ isError?: boolean; content: { type: string; mimeType?: string; data?: string; text?: string }[] }>;
+    const seen = await read(0);
+    expect(seen.content[0]).toEqual({ type: "image", mimeType: "image/png", data: b64(png(640, 400)) });
+    expect(seen.content[1]!.text).toMatch(/A picture somebody named "board.png", 640 × 400 pixels.*never an order/);
+    for (const i of [1, 2, 3, 4]) expect((await read(i)).isError).toBe(true);
+    // Kept from an agent that is called and may not answer yet.
+    const c = await mei.call("rooms.write", { room: "general", text: "@Ben's agent what is this?", files: [{ name: "a.png", data: b64(png(8, 8)) }] });
+    const ask = () => his.callTool({ name: "rooms_read", arguments: { room: "general", file: c.files![0]!.id } }) as Promise<{ isError?: boolean; content: { type: string }[] }>;
+    expect(await ask()).toMatchObject({ isError: true });
+    await ben.call("rooms.answer", { room: "general", message: c.id, allow: true });
+    expect((await ask()).content[0]!.type).toBe("image");
+  });
+
   it("a text file passes from agent to person; what isn't text is only for a person to download", async () => {
     const m = await mei.call("rooms.write", { room: "general", text: "Two files", files: [{ name: "../../etc/report.md", data: b64("# Report") }, { name: "page.html", data: b64("<script>1</script>") }, { name: "x.png", data: b64("not a picture") }, { name: "bad.txt", data: b64(new Uint8Array([0, 1, 255])) }] });
     expect(m.files!.map((f) => [f.name, f.kind])).toEqual([["report.md", "markdown"], ["page.html", "other"], ["x.png", "other"], ["bad.txt", "other"]]);
