@@ -9,7 +9,8 @@
  * the views re-match the refs in memory (found again: new geometry; not
  * found: `lost`), and the next write to that body stores the result.
  */
-import { refNamed } from "./by-name.ts";
+import { pinOf } from "./tslot.ts";
+import { ownBody, ownFaces, refNamed } from "./by-name.ts";
 import { libraryPlace, libraryFindText } from "./library.ts";
 import { type CellContext, findCell, libraryAdd, libraryUses, ownCellsText, placedHash, placeOwnCell } from "./cells.ts";
 import { type Actor, STANDARD_HARDWARE_LIBRARY } from "@zhinu/core";
@@ -17,8 +18,10 @@ import { createHash } from "node:crypto";
 import { type Dirent, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { meshLook } from "./mesh-look.ts";
+import { asPerson } from "@zhinu/server/turns";
 import { measureHandlers } from "./measure.ts";
-import { nestedAssembly } from "./nested.ts";
+import { readDriveLimits } from "./drive-limits.ts";
+import { keptLimits, nestedAssembly, standing } from "./nested.ts";
 import { openHandler } from "./open.ts";
 import { ensureStepMesh } from "@zhinu/server/step-mesh";
 import { cellFileAt, viewFileIn } from "./cell-files.ts";
@@ -65,6 +68,7 @@ import {
   solveSketch,
   proposeInterfaces,
   cellFilePath,
+  MOTION_FILE,
   cellReadmePath,
   newCellNode,
   viewDirOf,
@@ -72,10 +76,11 @@ import {
 } from "@niulang/core";
 import { knowledgeWritePath, type Writer } from "@zhinu/kb";
 import { agentEditsDefault } from "@zhinu/core";
-import { holdIndexSaves, listProjects, readCellTableText, writeNode, writeNodes } from "@zhinu/kb-host";
+import { cellIndexOnce, cellNamesNow, cellsOfName, CellTaken, holdIndexSaves, listProjects, readCellTableText, viewFolders, withBreadboard, writeNode, writeNodes } from "@zhinu/kb-host";
 import { parseCellTable, pickRow, rowChoices } from "@zhinu/core";
-import { BodyNotFound, bodyCommands, paramValues, stepsOf } from "./body.ts";
+import { bodiesUsing, BodyNotFound, bodyCommands, cutsOf, paramValues, stepsOf } from "./body.ts";
 import { outputsCommands } from "./outputs.ts";
+import { slicerHandlers } from "./slicer.ts";
 import { bodyColoursOf, colourCommands } from "./colours.ts";
 import { boardView } from "./board.ts";
 import { heightClaims, loadNiulang, type NiulangData, openNiulangKb, refUsers, sideAbout } from "./kb.ts";
@@ -83,21 +88,28 @@ import { drawHandlers } from "./draw.ts";
 import { intentHandlers } from "./intent.ts";
 import { mateHandlers } from "./mates.ts";
 import { assemblyHandlers } from "./assembly.ts";
-import { clashHandlers } from "./clash.ts";
+import { clashTools } from "./clash.ts";
 import { drawingHandlers } from "./drawing.ts";
 import { harnessSource } from "./harness.ts";
 import { sheetCommands } from "./sheet.ts";
+import { type StrengthContext, strengthHandlers } from "./strength.ts";
+import { vibrationHandlers } from "./vibration.ts";
+import { heatHandlers } from "./heat.ts";
+import { ARMS, motionHandlers } from "./motion.ts";
+import type { ArmsAddon } from "@zhinu/server";
 import { explodeHandlers, readExploded } from "./explode.ts";
+import { walkthroughHandlers } from "./walkthrough.ts";
 import { partTolerances, toleranceCommands } from "./tolerances.ts";
 import { madeExact } from "./mesh-exact.ts";
+import { checkMaking, makeCommands } from "./make.ts";
 import { hashBytes, readStep } from "./step.ts";
 import { niulangFeaturesFor } from "./features.ts";
 import { NIULANG_READS, NIULANG_WRITERS, writes } from "./kept.ts";
-import { bomOf, isBodyOp } from "@niulang/core";
+import { type BomLine, bomOf, isBodyOp } from "@niulang/core";
 import { journalFor, replyOf, trackHandlers } from "./undo.ts";
 import { reviewHandlers } from "./review.ts";
 import { readRoutes, routeAnswer, routeHandlers } from "./routes.ts";
-import { newItemDir, projectOfItemDir } from "./project.ts";
+import { newItemDir, newNamedDir, projectOfItemDir } from "./project.ts";
 
 export type Handlers = { [M in Method]: (params: Methods[M]["params"]) => Promise<Methods[M]["result"]> };
 
@@ -161,15 +173,9 @@ export function itemFolders(root: string, dir: string, board: { design?: string;
  * Reads names only.
  */
 export function cellViewFolders(root: string, dir: string): string[] {
-  const views = join(root, dir, "views");
-  let out: string[] = [];
-  try {
-    out = readdirSync(views, { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith(".") && readdirSync(join(views, e.name)).some((n) => !n.startsWith("."))).map((e) => e.name);
-  } catch {
-    // no views/ (an old cell): none
-  }
+  const out = viewFolders(join(root, dir));
   if (!out.includes("drawing") && existsSync(join(root, cellFileAt(root, dir, "drawings.json")))) out.push("drawing");
-  return out.sort();
+  return withBreadboard(join(root, dir), out.sort());
 }
 
 /**
@@ -200,8 +206,8 @@ const RACY_MS = 2000;
 /** A mesh's temporary file while the mesh thread writes it (step-mesh-worker.ts). */
 const MESH_TMP = /\.mesh\.\d+\.\d+\.\d+\.tmp$/;
 
-/** `treeSignature`, plus the files inside the racy window (absolute paths). */
-function treeStamp(root: string): { sig: string; racy: string[] } {
+/** `treeSignature`, plus the files inside the racy window (absolute paths). `sources`: without the `derived/` folders. */
+function treeStamp(root: string, sources = false): { sig: string; racy: string[] } {
   const racy: string[] = [];
   const now = Date.now();
   const h = createHash("sha1");
@@ -218,8 +224,11 @@ function treeStamp(root: string): { sig: string; racy: string[] } {
       // The index Qixi rewrites on every open isn't a change, nor are backups, trash, metrics. By folder names, not "/"
       // (batch 40 q6: on Windows the index was never skipped, so the knowledge base was never kept and every item open
       // read it all again).
+      // Nor is ink (Qixi Q0107): nothing Niulang makes is read from it, and each stroke made the next 3D open read all again.
+      if (e.name === "ink" && e.isDirectory() && dir === join(root, "chat")) continue;
       if (UNSIGNED_KB_FOLDERS.has(e.name) && e.isDirectory() && (dir === join(root, "_kb") || dir === join(root, "_kb", "local"))) continue;
       if (e.isDirectory()) {
+        if (sources && e.name === "derived") continue;
         h.update(`d ${p}\n`);
         walk(p);
       } else {
@@ -267,6 +276,11 @@ function racyStill(kept: ReadonlyMap<string, string>): boolean {
   }
   return true;
 }
+
+/** The assemblies of these handlers' knowledge base, for the servos of a live run (Qixi Q0066). */
+export const servoArmsOf = (h: Handlers): ArmsAddon => (h as unknown as { [ARMS]: ArmsAddon })[ARMS];
+/** The rebuild on open that is last in line, by knowledge base. */
+const rebuilds = new Map<string, Promise<void>>();
 
 export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handlers {
   const root = rootArg;
@@ -366,6 +380,17 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
   }
 
   /**
+   * Face numbers are of one shape of the body (Qixi Q0105): the part rebuilt since, the same number is another face, and
+   * a Delete took that one. `shape` is what the asker counted on; nothing given: as before. A STEP changed outside since
+   * it was read keeps its old hash in the knowledge base, and a window shows it by that one.
+   */
+  async function sameShape(b: { value: { title: string; stepHash?: string | undefined; id: string }; step: string }, shape: string | undefined): Promise<void> {
+    if (!shape || shape === hashBytes(new Uint8Array(readFileSync(join(root, b.step))))) return;
+    if (shape === b.value.stepHash && !bodies.isBuilding(b.value.id)) return;
+    throw new Error(`${b.value.title} changed since those faces were picked, so their numbers can be other faces now. Nothing was changed: pick them again`);
+  }
+
+  /**
    * A mesh file's faces are found by our own reader, so they can change while the file doesn't (Niulang 0248: a flat between
    * two rounded corners was read as one huge round). A round face named before that and not there now is lost, and says so;
    * else it would go on standing for an axis the part doesn't have. Only rounds are asked: a flat was never read wrong.
@@ -386,6 +411,7 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
 
   async function itemView(d: NiulangData, index: Awaited<ReturnType<typeof open>>["kb"]["index"], itemId: string): Promise<ItemView> {
     const it = d.items.get(itemId);
+    if (!it && itemId.includes("/") && existsSync(join(root, itemId))) throw new NotFound(`${itemId} carries the same id as another cell, so it can't be told apart here: give one of them an id of its own (the \`id\` in its README.md)`);
     if (!it) throw new NotFound(`no item "${itemId}" in this knowledge base (items: ${[...d.items.keys()].join(", ") || "none"})`);
     const bodies: BodyView[] = [];
     for (const b of [...d.bodies.values()].filter((x) => x.item === itemId).sort((x, y) => x.file.localeCompare(y.file))) {
@@ -398,19 +424,7 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
     return { item: it.value, dir: it.dir, bodies, ...(wheel ? { wheel } : {}), ...(board ? { board: boardView(board, heightClaims(index, itemId)) } : {}) };
   }
 
-  async function readPin(d: NiulangData, item: string): Promise<LibraryPin | undefined> {
-    const dir = d.items.get(item)?.dir;
-    if (dir === undefined) return undefined;
-    // The 3D view's pin (kbSchemaVersion 6), else the old mechanical/ one (one-version fallback).
-    const f = [join(root, cellFilePath(dir, "library.json")), join(root, dir, "mechanical", "library.json")].find((x) => existsSync(x));
-    if (!f) return undefined;
-    try {
-      const raw = JSON.parse(readFileSync(f, "utf8")) as LibraryPin & { kind?: string };
-      return raw.kind === "library-pin" ? raw : undefined;
-    } catch {
-      return undefined;
-    }
-  }
+  const readPin = async (d: NiulangData, item: string): Promise<LibraryPin | undefined> => pinOf(d, item);
 
   /** What a generated part with teeth is (0244), from its pin, only while the part is as it was made: worked out once per open. */
   const wheels = new WeakMap<NiulangData, Map<string, ItemView["wheel"]>>();
@@ -450,8 +464,8 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
     const ids = new Set(instances.map((i) => i.view.item.id));
     const interfaces = [...d.interfaces.values()].map((x) => x.value).filter((x) => x.sides.every((side) => ids.has(side.item))).sort((x, y) => x.id.localeCompare(y.id));
     const exploded = readExploded(root, owner.dir); // Niulang D0172 (additive)
-    const bom = bomOf(owner.value.id, a.value.instances, (c) => d.items.get(c)?.value);
-    return { assembly: a.value, item: owner.value, instances, ...(bom.lines.length || bom.supplied.length ? { bom } : {}), interfaces, ...(exploded.length ? { exploded } : {}), _dir: owner.dir };
+    const bom = bomOf(owner.value.id, a.value.instances, (c) => { const v = d.items.get(c)?.value; return v && { ...v, cuts: cutsOf(d, c).cuts }; });
+    return { assembly: a.value, item: owner.value, instances, ...(bom.lines.length || bom.supplied.length ? { bom } : {}), interfaces, ...(exploded.length ? { exploded } : {}), ...(existsSync(join(root, cellFilePath(owner.dir, MOTION_FILE))) ? { motion: true as const } : {}), _dir: owner.dir };
   }
 
   /**
@@ -472,7 +486,15 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
   /** The mates an assembly's cell has (its own file's). */
   const matesOf = async (item: string) => [...(await openData()).mates.values()].filter((m) => m.item === item).map((m) => m.value);
   /** An assembly with everything inside its sub-assemblies (0243, nested.ts), named in full. */
-  const nested = (view: AssemblyView) => nestedAssembly({ sub: async (cell) => strip(await assemblyView(cell)), mates: matesOf }, view, { longNames: true });
+  const inside = { sub: async (cell: string) => strip(await assemblyView(cell)), mates: matesOf };
+  /** The drive limits a cell keeps, as its own Drive means them. */
+  const limitsOf = async (cell: string) => {
+    const stored = readDriveLimits(root, (await openData()).items.get(cell)!.dir);
+    if (!Object.keys(stored).some((k) => k.startsWith("free:"))) return { mates: Object.fromEntries(Object.entries(stored).map(([k, l]) => [k.slice("mate:".length), l])), free: [] };
+    const n = await nestedAssembly(inside, await inside.sub(cell));
+    return keptLimits(stored, n.view, [...standing(n.view, await matesOf(cell)).mates, ...n.mates]);
+  };
+  const nested = (view: AssemblyView) => nestedAssembly({ ...inside, limits: limitsOf }, view, { longNames: true });
 
   // Your own undo (Niulang D0107): every file a tracked command writes is kept as it was before.
   const journal = journalFor(root);
@@ -531,13 +553,36 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
    * only derived files. A body that can't be built (no engine, a failing feature) opens without its shape, as before.
    */
   async function rebuildMissing(items: string[]) {
-    const { data: d } = await open();
+    if (!missingOf((await open()).data, items).length) return;
+    // One at a time over a knowledge base: a breadboard asks for all its parts' shapes at once. Side by side
+    // five cells took 237 s and 1370 MB, in line about 120 s and 1280 MB (batch 46 item 5).
+    const mine = (rebuilds.get(root) ?? Promise.resolve()).then(() => rebuildNow(items));
+    const last = mine.catch(() => undefined).then(() => { if (rebuilds.get(root) === last) rebuilds.delete(root); });
+    rebuilds.set(root, last);
+    return mine;
+  }
+
+  /** The items' bodies with a feature tree and no built file. */
+  function missingOf(d: NiulangData, items: string[]): string[] {
     const want = new Set(items);
-    for (const t of d.trees.values()) {
-      if (!t.stored || !t.item || !want.has(t.item)) continue;
-      const step = builtStepOfTree(viewDirOf(dirOf(t.file)), t.value, d.bodies.get(t.value.body)?.step);
-      if (existsSync(join(root, step))) continue;
-      await bodies.rebuildDerived(t.value.body).catch(() => undefined);
+    return [...d.trees.values()].filter((t) => t.stored && t.item && want.has(t.item) && !existsSync(join(root, builtStepOfTree(viewDirOf(dirOf(t.file)), t.value, d.bodies.get(t.value.body)?.step)))).map((t) => t.value.body);
+  }
+
+  async function rebuildNow(items: string[]) {
+    const { data: d } = await open();
+    // Each body writes derived files only, and each would make the next one read the whole knowledge base again (15 reads
+    // for a Nano). What was read stays good until a file that isn't derived changes, or a body is built from one just built.
+    let kept: { sig: string; racy: Map<string, string>; at: ReturnType<typeof open> } | undefined;
+    const sources = () => {
+      const { sig, racy } = treeStamp(root, true);
+      if (kept?.sig !== sig || !racyStill(kept.racy)) kept = { sig, racy: racyHashes(racy), at: open() };
+      return kept.at;
+    };
+    const built: string[] = [];
+    for (const body of missingOf(d, items)) {
+      if (built.some((b) => bodiesUsing(d, b).includes(body))) (kept = undefined), (built.length = 0);
+      await bodies.rebuildDerived(body, sources).catch(() => undefined);
+      built.push(body);
     }
   }
 
@@ -566,6 +611,7 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
     for (const op of ops) {
       if (op.op !== "external" || op.source?.kind !== "edge") continue;
       const pick = op.source.edge;
+      ownFaces(d, item, undefined, { edges: [pick] }); // the sketch's own part, as `checkSketchSource` asks of a sketch's
       const ids = ("between" in pick ? pick.between : [pick.of]).map((x) => refId(x) ?? x);
       // Stored by id (names change, D0003).
       if ("between" in pick) pick.between = [ids[0]!, ids[1]!]; else pick.of = ids[0]!;
@@ -632,7 +678,18 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
   }
 
   // Parameters, configurations, mass and exports (Niulang D0164–D0167): outputs.ts.
-  const outputs = outputsCommands({ root, open, write, isAgent: (by) => writerFor(by, opts).kind === "agent", ensureCollection, engine: getEngine, recompute: (body, by) => handlers["body.recompute"]({ body, by }).then((a) => ({ ...(a.tree.result ? { result: a.tree.result } : {}), text: a.text })), assembly: (item) => handlers["assembly.get"]({ item }), touch: (rel) => journal.touch(rel),
+  const partsOf = async (item: string) => {
+    const { data: d } = await open();
+    const it = d.items.get(item)!.value;
+    const own = cutsOf(d, item);
+    const listed = d.assemblies.has(item) ? (await assemblyView(item)).bom ?? { lines: [], supplied: [] } : undefined;
+    const self: BomLine = { cell: item, title: it.title, qty: 1, ...(it.partNumber ? { partNumber: it.partNumber } : {}), ...(own.cuts.length ? { cuts: own.cuts } : {}) };
+    // A part is its one line; an assembly's own bodies are no lines (Niulang 0229), unless one is a frame that has to be sawn.
+    const lines = [...(!listed || own.cuts.length ? [self] : []), ...(listed?.lines ?? [])];
+    const nested = (listed?.lines ?? []).filter((l) => d.assemblies.has(l.cell)).map((l) => `${l.title} is an assembly: what it is made of is in its own parts list.`);
+    return { bom: { lines, supplied: listed?.supplied ?? [] }, notes: [...[item, ...(listed?.lines ?? []).map((l) => l.cell)].flatMap((c) => cutsOf(d, c).notes), ...nested] };
+  };
+  const { handlers: outputs, forSlicer, sliceMark, keepSlice } = outputsCommands({ root, parts: partsOf, checkMaking: (m) => checkMaking(root, m), open, write, isAgent: (by) => writerFor(by, opts).kind === "agent", ensureCollection, engine: getEngine, recompute: (body, by) => handlers["body.recompute"]({ body, by }).then((a) => ({ ...(a.tree.result ? { result: a.tree.result } : {}), text: a.text })), assembly: (item) => handlers["assembly.get"]({ item }), touch: (rel) => journal.touch(rel),
     // A parameter moved bound sketch dimensions (D0196): the sketches that follow them, and the bodies built on any of them.
     sketchesMoved: async (ids, by) => {
       const followed: string[] = [];
@@ -681,22 +738,30 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
     readPin: async (item) => readPin((await open()).data, item),
   });
 
+  const clash = clashTools({ root, open, assemblyView, nested, engine: getEngine, write, touch: (rel) => journal.touch(rel), isAgent: (by) => writerFor(by, opts).kind === "agent" });
+  /** The folders of these cells, for an undo that stays in what a window shows (Qixi Q0089). */
+  const foldersOf = async (cells: readonly string[] | undefined): Promise<string[] | undefined> =>
+    journal.foldersOf(cells, [...(await openData()).items].map(([id, i]) => [id, i.dir] as const));
   const handlers: Handlers = {
     ...outputs,
     ...colours,
     ...tolerances,
+    // Can it be made? (Niulang 0250): make.ts.
+    ...makeCommands({ root, open, refs: async (body) => (await bodyView((await open()).data, body)).refs }),
     // Sheet metal's flat pattern (batch 21 item G, Niulang D0186): kb-niulang/src/sheet.ts.
     ...sheetCommands({ root, open, engine: getEngine, touch: (rel) => journal.touch(rel) }),
     // Measuring (Niulang D0101, D0102): kb-niulang/src/measure.ts.
     ...measureHandlers({ root, items: (p) => handlers["items.list"](p), row: itemRow, item: (p) => handlers["item.get"](p), assembly: (p) => handlers["assembly.get"](p), write, writer: (by) => writerFor(by, opts), faceWords, rolledBack: async (body) => !!(await handlers["body.get"]({ body })).tree.tip, nameFaces: async (body, faces, name, by) => (await handlers["ref.name"]({ body, name, role: "other", faces, by })).id, touch: (rel) => journal.touch(rel) }),
     // Your own changes, with what it undid (Niulang D0107): undo.ts.
-    async undo({ by, anyway }) {
+    async undo({ by, anyway, cells }) {
       await journal.settled(by); // your change still on its way is the one to undo (undo.ts settled)
-      return replyOf(() => journal.undo(by, anyway === true));
+      const within = await foldersOf(cells);
+      return replyOf(() => journal.undo(by, anyway === true, within));
     },
-    async redo({ by, anyway }) {
+    async redo({ by, anyway, cells }) {
       await journal.settled(by);
-      return replyOf(() => journal.redo(by, anyway === true));
+      const within = await foldersOf(cells);
+      return replyOf(() => journal.redo(by, anyway === true, within));
     },
     // Mates (Niulang D0039–D0042): kb-niulang/src/mates.ts.
     ...mateHandlers({ root, open, assemblyView, nested, write, writer: (by) => writerFor(by, opts), proposes: (by) => proposesFor(by, opts), fitOn: () => methodOn("fit.check", on), touch: (rel) => journal.touch(rel) }),
@@ -704,6 +769,10 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
     ...routeHandlers({ root, open, assemblyView, write, engine: getEngine, linkOn: () => methodOn("fit.check", on), touch: (rel) => journal.touch(rel), writer: (by) => writerFor(by, opts), proposes: (by) => proposesFor(by, opts), ...(opts.editCell ? { editCell: opts.editCell } : {}) }),
     // Making assemblies and driving joints (Niulang D0086–D0089): kb-niulang/src/assembly.ts.
     ...assemblyHandlers({ root, open, assemblyView, nested, write, writer: (by) => writerFor(by, opts), proposes: (by) => proposesFor(by, opts), mateEdit: (p) => handlers["mate.edit"](p), featureAdd: (p) => handlers["feature.add"](p), touch: (rel, created) => journal.touch(rel, created) }),
+    async "engine.get"() {
+      const problem = await (await getEngine()).checkNative?.();
+      return problem ? { problem } : {};
+    },
     async "items.list"() {
       const d = await openData(); // no index and no Zhinü designs (batch 41 n2)
       // `project` (Niulang D0115): the project folder the item is in, and that project's title.
@@ -735,8 +804,8 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
       const v = await (async () => {
         const { data } = await open();
         const file = data.assemblies.get(raw.item.id)?.file;
-        const rs = file ? readRoutes(root, file) : [];
-        return rs.length ? { ...v0, routes: rs.map((r) => routeAnswer(root, data, v0, r, methodOn("fit.check", on))) } : v0;
+        const rs = file ? readRoutes(root, file) : [], index = cellIndexOnce(root);
+        return rs.length ? { ...v0, routes: rs.map((r) => routeAnswer(root, data, v0, r, methodOn("fit.check", on), index)) } : v0;
       })();
       // A configurable cell (Qixi Q0007): the row's choice fills each option (an instance by alias or id), or leaves it out.
       const text = readCellTableText(root, raw._dir);
@@ -837,15 +906,16 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
         ...(f.normal ? { dir: f.normal } : f.axis ? { dir: f.axis } : {}), ...(f.radius !== undefined ? { radius: f.radius } : {}), ...(f.hollow !== undefined ? { hollow: f.hollow } : {}), ...(f.fit ? { fit: f.fit } : {}), ...(names.has(f.index) ? { ref: names.get(f.index)! } : {}),
       }));
       const lines = faces.map((f) => `${f.face}: ${f.surface === "plane" ? `flat, facing ${v3(f.dir)}, middle ${v3(f.at)}` : f.surface === "cylinder" ? `round${f.hollow === undefined ? "" : f.hollow ? " (a hole)" : " (a shaft)"}, Ø${+(2 * f.radius!).toFixed(4)}, axis ${v3(f.dir)} through ${v3(f.at)}` : `neither flat nor round, middle ${v3(f.at)}`}, ${+f.area.toFixed(2)} mm²${f.fit ? `, ${fitWords(f)}` : ""}${f.ref ? `, named ${f.ref}` : ""}`);
-      return { body, total: step.faces.length, faces, text: [`${b.value.title}${b.value.mesh ? ` (${meshWords(b.value)})` : ""}: ${step.faces.length} face${step.faces.length === 1 ? "" : "s"}${faces.length < step.faces.length ? `, the ${faces.length} largest` : ""}. Millimetres.`, ...lines].join("\n") };
+      return { body, total: step.faces.length, faces, shape: step.hash, text: [`${b.value.title}${b.value.mesh ? ` (${meshWords(b.value)})` : ""}: ${step.faces.length} face${step.faces.length === 1 ? "" : "s"}${faces.length < step.faces.length ? `, the ${faces.length} largest` : ""}. Millimetres.`, ...lines].join("\n") };
     },
-    async "ref.name"({ body, name, role, faces, corner, by }) {
+    async "ref.name"({ body, name, role, faces, shape, corner, by }) {
       if (!name.trim()) throw new Error("a ref needs a name");
       if (!faces.length) throw new Error("pick at least one face");
       if (corner && faces.length < 2) throw new Error("a corner is where two or more faces meet: give them all");
       const { data: d } = await open();
       const b = d.bodies.get(body);
       if (!b) throw new NotFound(`no body "${body}" (bodies: ${[...d.bodies.keys()].join(", ") || "none"})`);
+      await sameShape(b, shape);
       await storeRematch(d, body, by);
       const step = await readStep(join(root, b.step));
       const picked = faces.map((i) => {
@@ -910,18 +980,30 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
     },
     ...bodies,
     // Clash check (Niulang D0090–D0092): kb-niulang/src/clash.ts.
-    ...clashHandlers({ root, open, assemblyView, nested, engine: getEngine, write, touch: (rel) => journal.touch(rel), isAgent: (by) => writerFor(by, opts).kind === "agent" }),
+    ...clash.handlers,
     // The review lens (Niulang D0192–D0194): what an agent just did, from the undo journal; kb-niulang/src/review.ts.
     ...reviewHandlers({ root, journal, open, bodyGet: (body) => handlers["body.get"]({ body }), assemblyView: async (item) => strip(await assemblyView(item)) }),
     // Drawings (add-on `drawings`, Niulang D0174–D0178): kb-niulang/src/drawing.ts.
     ...drawingHandlers({ root, madeExact: async () => madeExact((await open()).data), tolerances: async (item) => partTolerances((await open()).data, item), items: () => handlers["items.list"]({}), item: (item) => handlers["item.get"]({ item }), engine: getEngine, write, ensureCollection, touch: (rel, created) => journal.touch(rel, created), faceWords, nameFaces: async (body, faces, name, by) => (await handlers["ref.name"]({ body, name, role: "other", faces, by })).id, harness: (assembly, route) => harnessSource({ root, open, routeGet: (p) => handlers["route.get"](p), assemblyTitle: async (asm) => (await assemblyView(asm)).item.title, linkOn: () => methodOn("fit.check", on) }, assembly, route) }),
+    // The person's own slicer (add-on `slicer`, Qixi Q0094): kb-niulang/src/slicer.ts.
+    ...slicerHandlers({ mesh: forSlicer, mark: sliceMark, keep: keepSlice, isAgent: (by) => writerFor(by, opts).kind === "agent" }),
+    // Strength simulation (add-on `checks`, Niulang 0251): kb-niulang/src/strength.ts.
+    // A part's natural frequencies and steady heat are the same add-on's (Niulang 0261): vibration.ts, heat.ts.
+    ...((c: StrengthContext) => ({ ...strengthHandlers(c), ...vibrationHandlers(c), ...heatHandlers(c) }))({ root, open, write, ensureCollection, item: (item) => handlers["item.get"]({ item }), faceWords, nameFaces: async (body, faces, name, by) => (await handlers["ref.name"]({ body, name, role: "other", faces, by })).id }),
+    // Motion of an assembly (add-on `motion`, Niulang 0258): kb-niulang/src/motion.ts.
+    ...motionHandlers({ root, open, write, ensureCollection, assemblyView, nested, matesOf, engine: getEngine }),
     // Exploded views (Niulang D0172): kb-niulang/src/explode.ts.
     ...explodeHandlers({ root, assemblyView, write, touch: (rel, created) => journal.touch(rel, created) }),
+    // Walkthroughs of an assembly (Niulang 0260): kb-niulang/src/walkthrough.ts.
+    ...walkthroughHandlers({ root, assemblyView, nested, mates: matesOf, ways: clash.ways, write, writer: (by) => writerFor(by, opts), touch: (rel, created) => journal.touch(rel, created) }),
     // Draw to model (Niulang D0043–D0046): kb-niulang/src/draw.ts; keeping a reading is feature.add.
     ...drawHandlers({ root, open, featureAdd: (p) => handlers["feature.add"](p), refName: (p) => handlers["ref.name"](p) }),
     ...intentHandlers({ open, write, writer: (by) => writerFor(by, opts), ensureCollection }),
     // Library cells into assemblies (Niulang D0131): kb-niulang/src/library.ts.
     async "library.place"(p0) {
+      // Before the part is built: the new assembly's name may be somebody's cell (Qixi Q0101).
+      const { there } = !p0.assembly && p0.assemblyTitle?.trim() ? cellsOfName(root, p0.assemblyTitle, { project: p0.project, as: "assembly" }) : {};
+      if (there) throw new CellTaken(there);
       // A part for an assembly goes in the assembly's project (Niulang D0115).
       const project = p0.project ?? (p0.assembly ? projectOfItemDir((await assemblyView(p0.assembly))._dir) : undefined);
       const p = { ...p0, ...(project ? { project } : {}) };
@@ -991,7 +1073,7 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
     async "sketch.edit"({ sketch: sketchId, item, itemTitle, project, title, support, ops, repad, by }) {
       let { data: d } = await open();
       const old = d.sketches.get(sketchId);
-      const itemId = old?.item ?? item;
+      let itemId = old?.item ?? item;
       let base: Sketch;
       if (old) base = old.value;
       else {
@@ -999,7 +1081,13 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
         if (!d.items.has(itemId)) {
           // Like pad: a new item id makes a mechanical part to sketch on.
           if (!/^[a-z0-9][a-z0-9-]*$/.test(itemId)) throw new Error(`a new item's id is lowercase letters, digits and dashes ("${itemId}" isn't)`);
-          await write(cellReadmePath(newItemDir(root, d, itemId, { ...(project ? { project } : {}), title: itemTitle?.trim() || itemId, by })), newCellNode({ id: itemId, title: itemTitle?.trim() || itemId }), by);
+          const made = newNamedDir(root, d, itemId, { ...(project ? { project } : {}), title: itemTitle?.trim() || itemId, by, as: "part" });
+          try {
+            await write(cellReadmePath(made.dir), newCellNode({ id: made.id, title: itemTitle?.trim() || itemId }), by);
+          } finally {
+            made.end();
+          }
+          itemId = made.id;
           d = (await open()).data;
         }
         if (!/^[A-Za-z0-9_-]+$/.test(sketchId)) throw new Error(`a sketch id is letters, digits, - and _ ("${sketchId}" isn't)`);
@@ -1039,7 +1127,7 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
       return { sketch: r.sketch, report: r.report, item: itemId!, made: r.made, ...(r.did ? { did: r.did } : {}), usedBy };
     },
     // A direct edit in one call (Niulang D0049, D0050): picked faces named first, then a direct feature.
-    async direct({ op, body, item, faces, pick, name, distance, move, axis, angle, axisRef, axisEdge, factor, about, plane, planeRef, hole, join: near, within, copy, title, reason, inferred, by }) {
+    async direct({ op, body, item, faces, pick, shape, name, distance, move, axis, angle, axisRef, axisEdge, factor, about, plane, planeRef, hole, join: near, within, copy, title, reason, inferred, by }) {
       if (isBodyOp(op)) {
         // The whole body, in place or as a copy (Niulang 0240).
         if (faces?.length || pick?.length) throw new Error(`${op} takes the whole body, not faces (to move some faces, use ${op === "rotate-body" ? "rotate" : "move"})`);
@@ -1050,18 +1138,21 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
       const { data: d0 } = await open();
       // By name: on the body or part asked for; without either, a name several parts have is refused (batch 43 rn2).
       const on = body ? [body] : item ? [...d0.bodies.values()].filter((b) => b.item === item).map((b) => b.value.id) : undefined;
+      ownBody(d0, item, body); // before a face is named below
       const refs = (faces ?? []).map((x) => refNamed(d0, x, on)?.id ?? x);
+      ownFaces(d0, item, body, { faces: refs });
       if (pick?.length) {
         if (!body) throw new Error("say which body the picked faces are on");
         const { data: d } = await open();
         const b = d.bodies.get(body);
         if (!b) throw new NotFound(`no body "${body}" (bodies: ${[...d.bodies.keys()].join(", ") || "none"})`);
+        await sameShape(b, shape);
         let label = name?.trim();
         if (!label) {
           const step = await readStep(join(root, b.step));
           label = faceWords(b.value.title, pick.map((i) => step.faces[i]).filter((f): f is FaceFit => !!f));
         }
-        refs.push((await handlers["ref.name"]({ body, name: label, role: "other", faces: pick, by })).id);
+        refs.push((await handlers["ref.name"]({ body, name: label, role: "other", faces: pick, ...(shape ? { shape } : {}), by })).id);
       }
       if (!refs.length) throw new Error("say which faces: refs by id or name (faces), or face numbers on a body (body + pick)");
       let turn = axis;
@@ -1132,6 +1223,11 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
         release();
       }
     };
+  }
+  // Whose call it is, for what waits its turn further down (mesh work, turns.ts, Niulang 0253): an agent's is its person's.
+  // Any name of a cell becomes its id here, for the session, the CLI, the MCP and HTTP servers alike (Qixi Q0084).
+  for (const [name, f] of Object.entries(handlers) as [string, (...x: unknown[]) => Promise<unknown>][]) {
+    if (typeof f === "function") (handlers as Record<string, unknown>)[name] = (...x: unknown[]) => asPerson(opts.onBehalfOf ?? String((x[0] as { by?: unknown } | undefined)?.by ?? ""), async () => f(cellNamesNow(root, `niulang.${name}`, x[0]), ...x.slice(1)));
   }
   Object.defineProperty(handlers, "keptStats", { enumerable: false, value: () => ({ ...stats }) });
   // Not a method: the session warms the engine for the item a page shows (batch 41 n3, body.ts warmItem).

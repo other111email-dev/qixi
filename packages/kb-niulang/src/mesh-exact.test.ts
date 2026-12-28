@@ -147,7 +147,8 @@ describe("other meshes of known parts", () => {
   }, 240_000);
   it("with noise too large to say where its rounds are, 0.005 mm: refused", async () => {
     const t = await trianglesOf(PLATE, 0.02, 0.2);
-    await expect(exact(body(noisy(t.tris, 5e-3)))).rejects.toThrow(/areas aren't flat, round/);
+    // Some of it is recognised, wrongly placed: the distance says so, and what wasn't recognised with it (0256).
+    await expect(exact(body(noisy(t.tris, 5e-3)))).rejects.toThrow(/from the mesh .*allowed is .*of the surface would stay as \d+ flat triangles/);
   }, 240_000);
   for (const sd of [1e-5, 1e-4, 3e-4, 1e-3]) it(`with noise, ${sd} mm`, async () => {
     const t = await trianglesOf(PLATE, 0.02, 0.2);
@@ -172,7 +173,11 @@ describe("other meshes of known parts", () => {
       const r = await tried(`${name}, simplified ${tol} (${t.tris.length} to ${s.length} triangles)`, () => body(s)).catch((x: Error) => x);
       // Simplifying may take away what says where a small round is: refused then, never wrong.
       if (r instanceof Error) { expect(name).toBe("bracket"); expect(r).toBeInstanceOf(CantMakeExact); continue; }
-      expect(r.volume / t.volume).toBeCloseTo(1, 3);
+      // Or it stays flat triangles (0256): then the volume is that of the simplified mesh, which has lost some of the part's
+      // own, with its rounds that were recognised made round again (the bracket's hole and corners).
+      if (r.kept) expect(name).toBe("bracket");
+      const round = -madeRound(s, [30, 20], 4) + [[3, 3], [57, 3], [57, 37], [3, 37]].reduce((v, c) => v + madeRound(s, c as [number, number], 3), 0);
+      expect(r.volume / (r.kept ? volumeOf(s) + round : t.volume)).toBeCloseTo(1, 3);
     }
   }, 240_000);
   it("cut by Manifold, as a mesh Niulang has edited", async () => {
@@ -200,7 +205,30 @@ describe("other meshes of known parts", () => {
   }, 240_000);
 });
 
+/** A closed mesh's own volume, mm³. */
 const volumeOf = (ts: Tri[]) => ts.reduce((v, [a, b, c]) => v + (a[0] * (b[1] * c[2] - b[2] * c[1]) + a[1] * (b[2] * c[0] - b[0] * c[2]) + a[2] * (b[0] * c[1] - b[1] * c[0])) / 6, 0);
+/**
+ * The volume, mm³, between a mesh's flat sides on an upright round (every corner on it) and the round itself: summed over
+ * small pieces of each side, a piece being its angle × its height × how much of the radius is missing there.
+ */
+function madeRound(ts: Tri[], [x, y]: [number, number], radius: number): number {
+  const N = 40, off = (p: Vec3) => Math.abs(Math.hypot(p[0] - x, p[1] - y) - radius);
+  let sum = 0;
+  for (const t of ts) {
+    if (t.some((p) => off(p) > 1e-4) || t.every((p) => Math.abs(p[2] - t[0][2]) < 1e-9)) continue;
+    const p = (i: number, j: number): Vec3 => [0, 1, 2].map((k) => t[0][k]! + ((t[1][k]! - t[0][k]!) * i + (t[2][k]! - t[0][k]!) * j) / N) as Vec3;
+    const piece = (a: Vec3, b: Vec3, c: Vec3) => {
+      const from = Math.atan2(a[1] - y, a[0] - x), turnTo = (q: Vec3) => { const d = Math.atan2(q[1] - y, q[0] - x) - from; return d - 2 * Math.PI * Math.round(d / (2 * Math.PI)); };
+      const area = Math.abs(turnTo(b) * (c[2] - a[2]) - turnTo(c) * (b[2] - a[2])) / 2;
+      sum += area * (radius ** 2 - ((a[0] + b[0] + c[0]) / 3 - x) ** 2 - ((a[1] + b[1] + c[1]) / 3 - y) ** 2) / 2;
+    };
+    for (let i = 0; i < N; i++) for (let j = 0; i + j < N; j++) {
+      piece(p(i, j), p(i + 1, j), p(i, j + 1));
+      if (i + j < N - 1) piece(p(i + 1, j), p(i + 1, j + 1), p(i, j + 1));
+    }
+  }
+  return sum;
+}
 describe("parts nobody chose", () => {
   // Plates and rounds with holes, slots, bosses and rounded edges where a fixed list of numbers puts them, some running into
   // each other or out of the side: each is made right or refused in words, never wrong.

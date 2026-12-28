@@ -18,7 +18,7 @@ test("part search: no keys → add a key → search → Use this part → undo",
   await c.call("cell.open", { id: "fixture/rc_filter" });
   await page.goto("/?design=fixture/rc_filter");
   await expect(page.locator(".conn-live")).toBeVisible();
-  await expect(page.locator('.app[data-design="fixture/rc_filter"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.app:is([data-design="fixture/rc_filter"], [data-design="rc_filter"])')).toBeVisible({ timeout: 15_000 });
 
   // Part search at distributors is reached from the library view (D0216; it replaced the Parts button).
 

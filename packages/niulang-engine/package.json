@@ -16,6 +16,7 @@
     "@niulang/core": "workspace:*",
     "@zhinu/core": "workspace:*",
     "@zhinu/server": "workspace:*",
+    "@mujoco/mujoco": "4.1.0",
     "manifold-3d": "3.5.5",
     "replicad-opencascadejs": "1.2.1"
   },

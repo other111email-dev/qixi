@@ -6,7 +6,8 @@
  * Budgets are for this laptop class (4 cores, safe-run's 2-core cap); before f1 vme-wren didn't finish in 400 s.
  */
 import { existsSync, readFileSync } from "node:fs";
-import { bigIcLayout, collectDrcItems, copperPieces, type Layout, newPieceMemo, poly, resolveRules, runDrc, topCell } from "@zhinu/board";
+import { collectDrcItems, copperPieces, type Layout, newPieceMemo, poly, resolveRules, runDrc, topCell } from "@zhinu/board";
+import { bigIcLayout } from "@zhinu/board/testing";
 import { importKicadLayout } from "@zhinu/kicad-io";
 import { afterEach, describe, expect, it } from "vitest";
 

@@ -10,7 +10,8 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, 
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { clockAmpBoard, readTechnologyFile, resolveRules, runDrc, SHIPPED_TECHNOLOGY_FILES, writeTechnologyFile } from "@zhinu/board";
+import { readTechnologyFile, resolveRules, runDrc, SHIPPED_TECHNOLOGY_FILES, writeTechnologyFile } from "@zhinu/board";
+import { clockAmpBoard } from "@zhinu/board/testing";
 import { loadLibrary, placeCell, readLibraryReadme, saveLibrary } from "@zhinu/core";
 import { parseFrontMatter, readTechnologyReadme } from "@zhinu/kb";
 import { migrateKbV6, OLD_LIBRARIES_READMES, OLD_TECHNOLOGIES_READMES, readLibraryFolderFiles } from "@zhinu/kb-host";

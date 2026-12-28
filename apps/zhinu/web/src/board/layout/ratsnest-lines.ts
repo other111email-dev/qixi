@@ -19,7 +19,7 @@ export function ratsnestLines(db: Layout, o: { all: boolean; preview?: ReadonlyM
   const top = topCell(db);
   const netsOf = (names: Iterable<string>) => {
     const want = new Set(names), nets = new Set<string>();
-    for (const i of top.instances) if (want.has(i.name)) for (const n of i.pcb?.nets ?? []) if (n) nets.add(n);
+    for (const i of top.instances) if (want.has(i.name)) for (const n of i.pcb?.nets ?? Object.values(i.block?.nets ?? {})) if (n) nets.add(n);
     return nets;
   };
   // A placement proposal: its moved parts, where it puts them (or where they are, held Before).

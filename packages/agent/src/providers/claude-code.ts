@@ -36,6 +36,18 @@ export interface ClaudeCodeOptions {
    * model, D0144; the provider before Q0015).
    */
   full?: { mode: () => ClaudeCodeMode; settings: () => object };
+  /** Qixi runs on a server (Q0059): what is said about Claude Code says that it is the server's. */
+  onServer?: boolean;
+}
+
+/** On a server its owner may have meant the Claude Code of the computer they sit at (Ben, 2026-12-27). */
+const NOT_YOURS = 'To use the one on your own computer, click the model under the chat\'s box and pick "My own coding agent".';
+
+/** Why Claude Code didn't start. */
+export function cantStart(why: string, onServer = false): string {
+  return onServer
+    ? `Couldn't start Claude Code on this server (${why}). "This server's own" runs on the server, not on your computer. ${NOT_YOURS} To have it on the server too, install it there: npm install -g @anthropic-ai/claude-code`
+    : `Couldn't start Claude Code (${why}). Is it installed? npm install -g @anthropic-ai/claude-code`;
 }
 
 /** The `claude` executable: $ZHINU_CLAUDE_BIN, else next to this Node (nvm global install), else on PATH. */
@@ -94,9 +106,9 @@ const LOGIN_TROUBLE = /\bnot logged in\b|please run \/login\b|\binvalid api key\
  * /login") names a command of its terminal app, which the chat can't run, so say in words where to log in. Undefined
  * when `text` isn't about the login.
  */
-export function loginHelp(text: string | undefined): string | undefined {
+export function loginHelp(text: string | undefined, onServer = false): string | undefined {
   if (!text || !LOGIN_TROUBLE.test(text)) return undefined;
-  return `Claude Code isn't logged in, so the chat can't answer (it said: "${text.trim().slice(0, 200)}"). To log in: open a terminal on this computer, run \`claude auth login\` (or start \`claude\` and type /login) and finish the sign-in in the browser it opens. Then send your message again: the chat picks up the new login. Settings → Model shows whether Claude Code is signed in, and lets you pick another model meanwhile.`;
+  return `Claude Code ${onServer ? "on this server " : ""}isn't logged in, so the chat can't answer (it said: "${text.trim().slice(0, 200)}"). To log in: open a terminal on ${onServer ? "the server" : "this computer"}, run \`claude auth login\` (or start \`claude\` and type /login) and finish the sign-in in the browser it opens. Then send your message again: the chat picks up the new login. Settings → Model shows whether Claude Code is signed in, and lets you pick another model meanwhile.${onServer ? ` ${NOT_YOURS}` : ""}`;
 }
 
 /** Claude Code's short stand-in reply when it isn't logged in: it's said again, in words, by the `result` line's error. */
@@ -221,7 +233,7 @@ export class ClaudeCodeModel implements ChatModel {
     const p: Proc = { child, key, stderr: "", asks: new Map() };
     child.stdin!.on("error", () => undefined); // it died: "close" says so
     child.stderr!.on("data", (d) => (p.stderr = (p.stderr + String(d)).slice(-4000)));
-    child.on("error", (e) => this.ended(p, new Error(`Couldn't start Claude Code (${e.message}). Is it installed? npm install -g @anthropic-ai/claude-code`)));
+    child.on("error", (e) => this.ended(p, new Error(cantStart(e.message, this.opts.onServer))));
     child.on("close", (code) => this.ended(p, new Error(`Claude Code exited with code ${code}${p.stderr ? `: ${p.stderr.trim().slice(-400)}` : ""}`)));
     createInterface({ input: child.stdout! }).on("line", (raw) => this.line(p, raw));
     return p;
@@ -277,7 +289,7 @@ export class ClaudeCodeModel implements ChatModel {
       const failed = line.is_error || line.terminal_reason === "api_error";
       // A text reply already went out as "assistant"; only errors need saying here (not the one a Stop causes).
       const said = line.result || t.login;
-      if ((failed || t.login) && !quiet) t.ctx.emit({ type: "error", text: loginHelp(said) ?? (said || "Claude Code reported an error") });
+      if ((failed || t.login) && !quiet) t.ctx.emit({ type: "error", text: loginHelp(said, this.opts.onServer) ?? (said || "Claude Code reported an error") });
       p.turn = undefined;
       this.settle(t, p);
       t.resolve();

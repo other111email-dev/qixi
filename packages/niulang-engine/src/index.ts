@@ -26,9 +26,10 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { type Engine, ENGINE_PROTOCOL_VERSION, type EngineInfo, type EngineMethod, type EngineMethods } from "@niulang/core";
+import { type Engine, ENGINE_PROTOCOL_VERSION, type EngineInfo, type EngineProblem, type EngineMethod, type EngineMethods } from "@niulang/core";
 import { JobError, type JobRunner, jobs as defaultJobs } from "@zhinu/server/jobs";
 import { nativeBuild, nativePad } from "./native-prep.ts";
+import { engineProblem, type NativeFrom } from "./native-problem.ts";
 
 export const WASM_WORKER = fileURLToPath(new URL("./occt-worker.ts", import.meta.url));
 /**
@@ -55,6 +56,14 @@ export function nativeWorkerPath(): string | undefined {
   const set = process.env.NIULANG_ENGINE_NATIVE;
   if (set) return existsSync(set) ? set : undefined;
   return [NATIVE_WORKER_BUILT, NATIVE_WORKER_BUILT_CONDA, nativeWorkerPackaged()].find((p): p is string => !!p && existsSync(p));
+}
+
+/** Where the program at `path` comes from (what to say when it can't be used). */
+function nativeFrom(path: string): NativeFrom {
+  if (process.env.NIULANG_ENGINE_NATIVE) return "setting";
+  if (path === nativeWorkerPackaged()) return "installed";
+  // A server's release (scripts/server-setup.sh) is a copy without git, and has no compiler to build one with.
+  return existsSync(fileURLToPath(new URL("../../../.git", import.meta.url))) ? "checkout" : "server";
 }
 
 export interface EngineOptions {
@@ -160,6 +169,10 @@ export interface RoutedEngine extends Engine {
   copies(): number;
   /** Why the native worker isn't used (not built, `NIULANG_ENGINE=wasm`, it failed to start or crashed), or undefined. */
   nativeOff(): string | undefined;
+  checkNative(): Promise<EngineProblem | undefined>;
+  nativeProblem(): EngineProblem | undefined;
+  /** The problem's technical reason (paths, the program's own words): for the server's computer only, not a page. */
+  nativeDetail(): string | undefined;
 }
 
 /**
@@ -207,7 +220,15 @@ export function routedEngine(
   let nativeStarted = false;
   let copies = 0;
 
-  const turnOff = (why: string) => {
+  /** What to tell the person (batch 44 E); none for "not built" and NIULANG_ENGINE=wasm, where nothing is wrong. */
+  let problem: EngineProblem | undefined;
+  let detail: string | undefined;
+  const wrong = (kind: EngineProblem["kind"], why: string) => {
+    problem ??= engineProblem(kind, nativeFrom(path!), mode === "auto");
+    detail ??= why;
+  };
+  const turnOff = (why: string, kind: EngineProblem["kind"]) => {
+    if (!off) wrong(kind, why);
     off ??= why;
     say(`Niulang's engine: WebAssembly (${why})`);
     native?.close();
@@ -221,8 +242,9 @@ export function routedEngine(
         // Niulang 0245): off, so the WebAssembly worker answers, until it is built again.
         if (i.protocol !== ENGINE_PROTOCOL_VERSION) {
           const why = `the native engine speaks protocol ${i.protocol}, this Niulang ${ENGINE_PROTOCOL_VERSION}: build it again (pnpm niulang native build)`;
+          wrong("outdated", why);
           if (mode === "native") throw new Error(why);
-          turnOff(why);
+          turnOff(why, "outdated");
           return new Set<string>();
         }
         nativeStarted = true;
@@ -231,12 +253,43 @@ export function routedEngine(
         return new Set(i.methods ?? []);
       },
       (e: Error) => {
+        // Stopped by a person or by a shutdown while it started: nothing is wrong with it, and the next call asks again (batch 44 rME).
+        if (e instanceof JobError && e.reason === "cancelled") {
+          methods = undefined;
+          if (mode === "native") throw e;
+          return new Set<string>();
+        }
+        wrong("not-started", e.message);
         if (mode === "native") throw e;
-        turnOff(`the native engine didn't start: ${e.message}`);
+        turnOff(`the native engine didn't start: ${e.message}`, "not-started");
         return new Set<string>();
       },
     );
     return methods;
+  };
+  /**
+   * Which run of the native program is meant. A person's Stop ends the program when it is deep in OCCT (it can't hear a
+   * cancel there); nothing is wrong with it, so it starts again (batch 44 rME: it stayed off, and was said to be
+   * broken). A new run counts its shapes from n1 again, so a later run's ids carry the run's number: an id of an ended
+   * run never names another shape.
+   */
+  let nativeRun = 0;
+  const RUN = 1e9;
+  const runOf = (id: string) => Math.floor(Number(id.slice(1)) / RUN);
+  const stoppedOnPurpose = () => runner.workerInfo().find((x) => x.name === nativeName)?.state === "stopped";
+  const nativeCall = async (method: EngineMethod, params: unknown, opts: CallOpts): Promise<unknown> => {
+    if (nativeStarted && stoppedOnPurpose()) newRun();
+    const run = nativeRun, gone = shapeIds(params).filter(isNative).find((id) => runOf(id) !== run);
+    if (gone) throw new Error(`unknown shape ${gone} (the engine restarted since it was made)`);
+    const sent = run ? withShapeIds(params, new Map(shapeIds(params).filter(isNative).map((id) => [id, `n${Number(id.slice(1)) % RUN}`]))) : params;
+    const r = await native!.call(method, sent as never, opts) as { shape?: unknown };
+    if (run === nativeRun) nativeStarted = true;
+    return run && isNative(r?.shape) ? { ...r, shape: `n${run * RUN + Number(r.shape.slice(1))}` } : r;
+  };
+  const newRun = () => {
+    nativeRun++;
+    nativeStarted = false;
+    methods = undefined;
   };
   /**
    * A native shape's copy in the WebAssembly worker (loaded from its STEP the first time it is needed there). A shape
@@ -244,8 +297,8 @@ export function routedEngine(
    */
   const inWasm = (id: string, opts: CallOpts): Promise<string> => {
     let s = steps.get(id);
-    if (!s && built.has(id) && native && !off) {
-      const step = native.call("exportStep", { shape: id }, { ...(opts.by ? { by: opts.by } : {}), label: `engine: exportStep ${id} for the WebAssembly engine` }).then((r) => r.step);
+    if (!s && built.has(id) && native && !off && runOf(id) === nativeRun) {
+      const step = nativeCall("exportStep", { shape: id }, { ...(opts.by ? { by: opts.by } : {}), label: `engine: exportStep ${id} for the WebAssembly engine` }).then((r) => (r as { step: string }).step);
       s = { step: "", wasm: step.then((t) => wasm.call("load", { step: t }, { ...(opts.by ? { by: opts.by } : {}), label: `engine: load ${id} for the WebAssembly engine` })).then((r) => r.shape) };
       copies++;
       steps.set(id, s);
@@ -273,18 +326,17 @@ export function routedEngine(
       const ids = ((params as { shapes?: string[] }).shapes ?? []).filter((x) => typeof x === "string");
       const mine = ids.filter(isNative), theirs = ids.filter((x) => !isNative(x));
       const twins: string[] = [];
-      let held = 0;
+      let held = 0; // of those no native program holds any more: only their WebAssembly copies are left, each counted once
       for (const id of mine) {
         const s = steps.get(id);
         steps.delete(id);
         const wasBuilt = built.delete(id);
-        if (s || wasBuilt) held++;
+        if ((s || wasBuilt) && (off || runOf(id) !== nativeRun)) held++;
         if (s?.wasm) twins.push(await s.wasm.catch(() => ""));
       }
-      let released = 0;
-      // Native off (it died): its shapes live on only as their WebAssembly copies, released below; each counts once.
-      if (mine.length && native && !off) released += (await native.call("release", { shapes: mine }, opts).catch(() => ({ released: 0 }))).released;
-      else released += held;
+      let released = held;
+      const now = mine.filter((id) => runOf(id) === nativeRun);
+      if (now.length && native && !off) released += ((await nativeCall("release", { shapes: now }, opts).catch(() => ({ released: 0 }))) as { released: number }).released;
       const w = [...theirs, ...twins.filter(Boolean)];
       if (w.length) released += (await wasm.call("release", { shapes: w }, opts)).released - twins.filter(Boolean).length;
       count(method, mine.length && !theirs.length ? "native" : "wasm");
@@ -294,7 +346,7 @@ export function routedEngine(
       // Both workers' (each only if it runs: asking must not start it, o2; a stopped or crashed worker holds nothing).
       const ws = runner.workerInfo().find((x) => x.name === wasmName)?.state;
       const w = ws === "ready" || ws === "starting" ? ((await wasm.call(method, {} as never, opts)) as Record<string, number>) : {};
-      const n = nativeStarted && !off && native ? ((await native.call(method, {} as never, opts).catch(() => ({}))) as Record<string, number>) : {};
+      const n = nativeStarted && !off && native && !stoppedOnPurpose() ? ((await native.call(method, {} as never, opts).catch(() => ({}))) as Record<string, number>) : {};
       count(method, "wasm");
       const k = method === "shapes" ? "count" : "forgotten";
       return { [k]: (w[k] ?? 0) + (n[k] ?? 0) - (method === "shapes" ? [...steps.values()].filter((s) => s.wasm).length : 0) };
@@ -304,10 +356,12 @@ export function routedEngine(
     const ni = native && !off ? runner.workerInfo().find((x) => x.name === nativeName) : undefined;
     if (ni?.state === "crashed") {
       if (mode === "native") throw new Error(`the native engine stopped: ${ni.lastError ?? "crashed"}`);
-      turnOff(`the native engine stopped: ${ni.lastError ?? "crashed"}`);
+      turnOff(`the native engine stopped: ${ni.lastError ?? "crashed"}`, "stopped");
     }
+    if (native && !off && nativeStarted && stoppedOnPurpose()) newRun();
     const ids = shapeIds(params);
-    const onWasm = ids.some((x) => !isNative(x));
+    // A shape of a stopped run lives on only as its STEP, which the WebAssembly worker can load.
+    const onWasm = ids.some((x) => !isNative(x) || runOf(x) !== nativeRun);
     let can = !onWasm && (await nativeMethods()).has(method) && !off;
     // A build or a pad goes with its sketches worked out here (native-prep.ts), and only when every step is one the
     // native worker builds; otherwise the whole build is WebAssembly's.
@@ -325,7 +379,7 @@ export function routedEngine(
       return toWasm(method, params, opts);
     }
     try {
-      const r = await native!.call(method, sent as never, opts);
+      const r = await nativeCall(method, sent, opts);
       count(method, "native");
       if (method === "load") steps.set((r as { shape: string }).shape, { step: (params as { step: string }).step });
       if ((method === "build" || method === "pad" || method === "routeSweep") && typeof (r as { shape?: unknown }).shape === "string") built.add((r as { shape: string }).shape);
@@ -336,7 +390,12 @@ export function routedEngine(
         if (!(e instanceof JobError) || (e.reason !== "crashed" && e.reason !== "timeout")) count(method, "native"); // an answer, in words
         throw e;
       }
-      turnOff(`the native engine stopped: ${e.message}`);
+      // Ended to stop someone else's work, with this call waiting behind it: only this call goes to WebAssembly.
+      if (e.reason === "crashed" && runner.workerInfo().find((x) => x.name === nativeName)?.state !== "crashed") {
+        count(method, "wasm");
+        return toWasm(method, params, opts);
+      }
+      turnOff(`the native engine stopped: ${e.message}`, "stopped");
       count(method, "wasm");
       return toWasm(method, params, opts);
     }
@@ -348,6 +407,10 @@ export function routedEngine(
     keptWasm,
     copies: () => copies,
     nativeOff: () => off,
+    // In "native" mode a bad worker is an error to every caller; here it is only said.
+    checkNative: () => nativeMethods().then(() => problem, () => problem),
+    nativeProblem: () => problem,
+    nativeDetail: () => detail,
     close: () => {
       wasm.close();
       native?.close();
@@ -387,5 +450,9 @@ export function serverEngine(): Engine {
 export { BRACKET_SKETCHES, bracketFreecadScript, bracketSteps, CORNERS } from "./test-bracket.ts";
 export { type FreecadView, freecadAvailable, freecadRead, freecadRun } from "./freecad-oracle.ts";
 export { bladeB, HINGE, PIVOT } from "./test-hinge.ts";
-export { editMesh, lookAtMesh, MESH_EDIT_TRIANGLES, MESH_THIN_TRIANGLES, type MeshAct, type MeshEditOp, type MeshFound } from "./mesh-edit.ts";
+export { editMesh, lookAtMesh, MESH_EDIT_TRIANGLES, MESH_THIN_TRIANGLES, type MeshAct, type MeshEditAnswer, type MeshEditOp, type MeshFound, type Triangles } from "./mesh-edit.ts";
 export { sizeUp } from "./mesh-mend.ts";
+
+export { loadMujoco } from "./motion-load.ts";
+export { MotionStopped, openMotion, runMotion } from "./motion.ts";
+export { type ArmsOrder, openArms, SERVO_ARMS_MODULE } from "./servo-arms.ts";

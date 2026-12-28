@@ -395,11 +395,10 @@ function BoardPanelBody({ viewer, main, onTitle, row, prefs }: { viewer: BoardVi
   }, [main, s.title, onTitle, !!row]);
 
   // Someone asked for 2D or 3D, or to frame the probes (D0071): done once, by the panel that's here.
-  const handled = useRef(0);
   useEffect(() => {
     const r = s.request;
-    if (!r || r.serial <= handled.current) return;
-    handled.current = r.serial;
+    if (!r) return;
+    viewer.answered(r.serial);
     if (r.mode) setMode(r.mode);
     // Only the person's own Find (D0082) and Go to ask for these now (Q0044: showing never moves the view): after the view
     // for that mode is up and the markers are in.

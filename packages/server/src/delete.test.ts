@@ -5,14 +5,14 @@
  * built from a design warn; a design's board removed, undone, and restored; `layout.start` over a board is
  * undoable.
  */
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Actor, connectSession } from "@zhinu/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { serve } from "./index.ts";
-import { isDerived, refusal, TRASH_DIR } from "./trash.ts";
+import { isDerived, moveToTrash, refusal, TRASH_DIR } from "./trash.ts";
 process.env.ZHINU_AGENT_EDITS = "propose"; // written for Manual mode (D0041); Auto, the default since D0380, has its own tests
 
 const WS = mkdtempSync(join(tmpdir(), "zhinu-ws-"));
@@ -169,7 +169,7 @@ describe("files.delete (D0327)", () => {
     const ask = await c.call("files.delete", { paths: ["projects/rc_filter/rc_filter"] });
     expect(ask.status).toBe("confirm");
     expect(ask.report.units).toEqual(["RC-1"]);
-    expect(ask.report.open).toEqual(["fixture/rc_filter"]);
+    expect(ask.report.open).toEqual(["rc_filter"]);
     expect(ask.report.text).toMatch(/Units built from it: RC-1/);
     const gone: string[][] = [];
     c.on("deleted", (e) => gone.push(e.designs));
@@ -177,7 +177,7 @@ describe("files.delete (D0327)", () => {
     expect(done.status).toBe("trashed");
     expect(existsSync(join(WS, "projects/rc_filter/rc_filter"))).toBe(false);
     await new Promise((r) => setTimeout(r, 300));
-    expect(gone.flat()).toContain("fixture/rc_filter");
+    expect(gone.flat()).toContain("rc_filter");
     // Nothing writes it back (autosave of the closed design).
     await new Promise((r) => setTimeout(r, 1500));
     expect(existsSync(join(WS, "projects/rc_filter/rc_filter/views/schematic/schematic.jsonl"))).toBe(false);
@@ -225,7 +225,7 @@ describe("layout.remove (D0327)", () => {
     await c.call("layout.redo", {});
     expect((await c.call("layout.get", {})).layout).toBeNull();
     expect(existsSync(join(WS, folder))).toBe(false);
-    const entry = (await c.call("files.trash", {})).entries.find((e) => e.board === "fixture/rc_filter" && e.paths.includes(folder) && !e.restored)!;
+    const entry = (await c.call("files.trash", {})).entries.find((e) => e.board === "rc_filter" && e.paths.includes(folder) && !e.restored)!;
     await c.call("files.restore", { id: entry.id });
     expect((await c.call("layout.get", {})).layout).not.toBeNull();
 
@@ -242,4 +242,18 @@ describe("layout.remove (D0327)", () => {
     c.close();
     bot.close();
   });
+});
+
+it.skipIf(process.platform === "win32" || process.getuid?.() === 0)("several at once: when one can't be moved, those moved before it go back, and the trash has no entry", () => {
+  const ws = mkdtempSync(join(tmpdir(), "zhinu-trash-"));
+  for (const d of ["a", "locked/b"]) (mkdirSync(join(ws, d), { recursive: true }), writeFileSync(join(ws, d, "x.md"), d));
+  chmodSync(join(ws, "locked"), 0o555);
+  try {
+    expect(() => moveToTrash(ws, ["a", "locked/b"], { who: { by: "Ben", origin: "human" }, at: "2026-12-24T00:00:00.000Z" })).toThrow();
+  } finally {
+    chmodSync(join(ws, "locked"), 0o755);
+  }
+  expect(readFileSync(join(ws, "a/x.md"), "utf8")).toBe("a");
+  expect(readFileSync(join(ws, "locked/b/x.md"), "utf8")).toBe("locked/b");
+  expect(readdirSync(join(ws, TRASH_DIR))).toEqual([]);
 });

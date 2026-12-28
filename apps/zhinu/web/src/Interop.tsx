@@ -4,17 +4,21 @@
  * read and written in the page; with the session server the results are also
  * saved in the design's folder.
  */
-import { type CommandCall, EXPORT_FORMATS, EXPORT_SECTIONS, type ExportFormat, type ExportSection, Project, SCHEMA_VERSION } from "@zhinu/core";
+import { alsoWords, type CellThere, type CommandCall, fileThereWords, filesHash, EXPORT_FORMATS, EXPORT_SECTIONS, type ExportFormat, type ExportSection, Project, SCHEMA_VERSION } from "@zhinu/core";
 import type { Project as ProjectT } from "@zhinu/core";
 import { exportNetlist, importAltium, importKicadSchematic, importOrcad, importPadsLogic, isPadsLogic, NETLIST_KINDS, type NetlistData, type NetlistFormat, netlistCommands, parseNetlist } from "@zhinu/kicad-io";
 import { useEffect, useState } from "react";
 import { useZhinu } from "./context.tsx";
+import { canOpen, openThere, thereIn } from "./open-there.ts";
 import { ExportNotes } from "./ExportNotes.tsx";
 import { EarlierExports } from "./outputs.tsx";
 import { download } from "./local.ts";
 import { rootOf } from "./live.ts";
 
 const toast = (text: string) => window.dispatchEvent(new CustomEvent("zhinu-toast", { detail: text }));
+
+/** Several Altium files have no one name: this is Qixi's, and the server numbers it when it is taken. */
+const ALTIUM_NAME = "Altium design";
 
 /** How to get a netlist out of each tool. Menu names vary between versions. */
 const HOW_TO: { tool: string; how: string }[] = [
@@ -42,11 +46,18 @@ export function ImportWizard() {
   const [file, setFile] = useState<{ name: string; text: string }>();
   const [data, setData] = useState<NetlistData>();
   /** Schematics read in the page: Altium (D0059) or KiCad files (D0112). */
-  const [altium, setAltium] = useState<{ kind: "Altium" | "KiCad" | "PADS Logic" | "OrCAD"; project: ProjectT; warnings: string[]; files: string[] }>();
+  const [altium, setAltium] = useState<{ kind: "Altium" | "KiCad" | "PADS Logic" | "OrCAD"; /** Which files these are. */ hash: string; project: ProjectT; warnings: string[]; files: string[] }>();
   const [error, setError] = useState<string>();
   const [name, setName] = useState("");
+  const [proposed, setProposed] = useState("");
+  const [there, setThere] = useState<CellThere>();
+  /** Imported, and another project has a cell of the name (Q0101): said before the wizard closes. */
+  const [also, setAlso] = useState<CellThere>();
+  /** A name the person gave it: the same file that is here already is said, and not opened. */
+  const how = (another: boolean) => (another ? { another } : !!name.trim() && name.trim() !== proposed.trim() ? { named: true } : {});
   const [busy, setBusy] = useState(false);
   const close = () => z.setInterop(undefined);
+  const done = (t?: CellThere) => (t ? (setData(undefined), setAltium(undefined), setBusy(false), setAlso(t)) : close());
   // Reading Altium, OrCAD and PADS schematics is an add-on (D0127). Offline there is no workspace setting, and the
   // page reads them by itself, so it keeps doing so; netlists from any tool are core.
   const interop = z.has("interop");
@@ -70,11 +81,15 @@ export function ImportWizard() {
     if (z.dropped?.length) void pick(z.dropped);
   }, [z.dropped]);
 
+  /** The name read from the file; one the person changed asks for a cell of its own (Q0101). */
+  const suggest = (n: string) => (setName(n), setProposed(n));
   const pick = async (list: File[]) => {
     setWaiting(undefined);
     setError(undefined);
     setData(undefined);
     setAltium(undefined);
+    setThere(undefined);
+    setAlso(undefined);
     const kicad = list.filter((x) => /\.kicad_sch$/i.test(x.name));
     if (kicad.length) {
       // Offline, the page keeps them on the device (D0051); with the server they become a design in the workspace.
@@ -91,9 +106,9 @@ export function ImportWizard() {
           if (t === undefined) throw new Error(`Also choose ${path} (a sub-sheet of ${root})`);
           return t;
         });
-        setName(root.replace(/\.kicad_sch$/i, ""));
+        suggest(root.replace(/\.kicad_sch$/i, ""));
         setFile({ name: kicad.map((x) => x.name).join(", "), text: "" });
-        setAltium({ kind: "KiCad", project, warnings: project.warnings, files: kicad.map((x) => x.name) });
+        setAltium({ kind: "KiCad", hash: filesHash([...texts.values()].map((t) => new TextEncoder().encode(t))), project, warnings: project.warnings, files: kicad.map((x) => x.name) });
       } catch (e) {
         setError(`Couldn't read the KiCad file: ${(e as Error).message}`);
       }
@@ -105,11 +120,11 @@ export function ImportWizard() {
       try {
         const files: Record<string, Uint8Array> = {};
         for (const x of schdocs) files[x.name] = new Uint8Array(await x.arrayBuffer());
-        const base = schdocs.length === 1 ? schdocs[0]!.name.replace(/\.schdoc$/i, "") : "Altium design";
-        setName(base);
+        const base = schdocs.length === 1 ? schdocs[0]!.name.replace(/\.schdoc$/i, "") : ALTIUM_NAME;
+        suggest(base);
         const r = importAltium(files, base);
         setFile({ name: schdocs.map((x) => x.name).join(", "), text: "" });
-        setAltium({ kind: "Altium", ...r, files: schdocs.map((x) => x.name) });
+        setAltium({ kind: "Altium", hash: filesHash(Object.values(files)), ...r, files: schdocs.map((x) => x.name) });
       } catch (e) {
         setError(`Couldn't read the Altium file: ${(e as Error).message}`);
       }
@@ -124,8 +139,8 @@ export function ImportWizard() {
       try {
         const r = importOrcad(bytes, f.name.replace(/\.dsn$/i, ""));
         setFile({ name: f.name, text: "" });
-        setName(f.name.replace(/\.dsn$/i, ""));
-        setAltium({ kind: "OrCAD", ...r, files: [f.name] });
+        suggest(f.name.replace(/\.dsn$/i, ""));
+        setAltium({ kind: "OrCAD", hash: filesHash([bytes]), ...r, files: [f.name] });
       } catch (e) {
         setError(`Couldn't read the OrCAD design: ${(e as Error).message}. Export a netlist from OrCAD instead (see below).`);
       }
@@ -135,13 +150,13 @@ export function ImportWizard() {
     if (native) return setError(/PADS/.test(native) ? `This looks like ${native}.` : `This looks like ${native}. Zhinü can't read that yet: export a netlist from the tool instead (see below).`);
     const text = new TextDecoder().decode(bytes);
     setFile({ name: f.name, text });
-    setName(f.name.replace(/\.[^.]+$/, ""));
+    suggest(f.name.replace(/\.[^.]+$/, ""));
     if (isPadsLogic(text)) {
       // A PADS Logic schematic (D0062): the drawing comes along, like Altium's.
       if (!interop) return interopOff("PADS Logic schematics", list);
       try {
         const r = importPadsLogic(bytes, f.name.replace(/\.[^.]+$/, ""));
-        setAltium({ kind: "PADS Logic", ...r, files: [f.name] });
+        setAltium({ kind: "PADS Logic", hash: filesHash([bytes]), ...r, files: [f.name] });
       } catch (e) {
         setError(`Couldn't read the PADS Logic file: ${(e as Error).message}`);
       }
@@ -154,19 +169,23 @@ export function ImportWizard() {
     }
   };
 
-  const go = async () => {
+  const go = async (another = false) => {
+    let other: CellThere | undefined;
     if (altium) {
       setBusy(true);
       try {
-        const n = name.trim() || "Altium design";
+        const n = name.trim() || ALTIUM_NAME;
         if (z.src.mode === "live" && z.src.client && z.src.client.hello.connection !== "local") {
-          const r = await z.src.client.call("cell.importProject", { name: n, project: altium.project, ref: `${altium.kind}: ${altium.files.join(", ")}` });
+          const r = await z.src.client.call("cell.importProject", { name: name.trim() === ALTIUM_NAME ? "" : name.trim(), project: altium.project, ref: `${altium.kind}: ${altium.files.join(", ")}`, hash: altium.hash, ...how(another) });
           z.src.open(r.designId);
+          if (r.there) return void (toast(fileThereWords(r.there)), close());
+          other = r.also;
         } else z.src.openProject(n, altium.project, []);
         toast(`Imported from ${altium.kind}: ${Object.keys(altium.project.sheets).length} sheet(s), ${Object.values(altium.project.sheets).reduce((k, d) => k + d.symbols.length, 0)} parts.${altium.warnings.length ? ` ${altium.warnings.length} warning(s) in the wizard.` : ""}`);
-        close();
+        done(other);
       } catch (e) {
         setError((e as Error).message);
+        setThere(thereIn(e));
         setBusy(false);
       }
       return;
@@ -175,8 +194,10 @@ export function ImportWizard() {
     setBusy(true);
     try {
       if (z.src.mode === "live" && z.src.client?.hello.connection !== "local" && z.src.client) {
-        const r = await z.src.client.call("cell.importNetlist", { name: name.trim() || file.name, text: file.text });
+        const r = await z.src.client.call("cell.importNetlist", { name: name.trim() || file.name, text: file.text, ...how(another) });
         z.src.open(r.designId);
+        if (r.there) return void (toast(fileThereWords(r.there)), close());
+        other = r.also;
       } else {
         // Offline: build it here and keep it on the device (D0051).
         const rootFile = `${(name.trim() || "imported").replace(/[^\w.-]+/g, "-").toLowerCase()}.kicad_sch`;
@@ -187,9 +208,10 @@ export function ImportWizard() {
         z.src.openProject(name.trim() || "Imported", project, netlistCommands(data, rootFile) as CommandCall[]);
       }
       toast(`Drawn from a ${NETLIST_KINDS[data.format].label}: ${data.parts.length} parts, ${data.nets.length} nets. Each part is a box with its pins; the net labels connect them.`);
-      close();
+      done(other);
     } catch (e) {
       setError((e as Error).message);
+      setThere(thereIn(e));
       setBusy(false);
     }
   };
@@ -208,18 +230,19 @@ export function ImportWizard() {
             <div><b>{altium.kind} schematic{altium.files.length > 1 ? "s" : ""}</b> <span className="muted">({altium.files.join(", ")})</span></div>
             <div>{Object.keys(altium.project.sheets).length} sheet(s) · {Object.values(altium.project.sheets).reduce((k, d) => k + d.symbols.length, 0)} parts · {Object.values(altium.project.sheets).reduce((k, d) => k + d.wires.length, 0)} wires</div>
             {altium.warnings.length > 0 && <details><summary>{altium.warnings.length} warning{altium.warnings.length > 1 ? "s" : ""}</summary><ul>{altium.warnings.slice(0, 30).map((w) => <li key={w}>{w}</li>)}</ul></details>}
-            <label>Name <input value={name} onChange={(e) => setName(e.target.value)} aria-label="Cell name" /></label>
+            <label>Name <input value={name} onChange={(e) => (setName(e.target.value), setThere(undefined), setError(undefined))} aria-label="Cell name" /></label>
             <button onClick={() => void go()} disabled={busy}>{busy ? "Importing…" : "Import as a new cell"}</button>
           </div>
         )}
         {waiting && <p className="muted" role="status">Checking which add-ons are on…</p>}
-        {error && <p className="error" role="alert">{error}</p>}
+        {error && <p className="error" role="alert">{error}{canOpen(there) && <> <button className="mini" onClick={() => (close(), void openThere(z, there))}>Open that one</button></>}{there?.why === "file" && <> <button className="mini" disabled={busy} onClick={() => void go(true)}>Make another</button></>}</p>}
+        {also && <p role="status">{`Imported. ${alsoWords(also)}.`}{canOpen(also) && <> <button className="mini" onClick={() => (close(), void openThere(z, also))}>Open that one</button></>}</p>}
         {data && (
           <div className="interop-preview">
             <div><b>{NETLIST_KINDS[data.format].label}</b> <span className="muted">({NETLIST_KINDS[data.format].from})</span></div>
             <div>{data.parts.length} parts · {data.nets.length} nets</div>
             {data.warnings.length > 0 && <details><summary>{data.warnings.length} warning{data.warnings.length > 1 ? "s" : ""}</summary><ul>{data.warnings.slice(0, 20).map((w) => <li key={w}>{w}</li>)}</ul></details>}
-            <label>Name <input value={name} onChange={(e) => setName(e.target.value)} aria-label="Cell name" /></label>
+            <label>Name <input value={name} onChange={(e) => (setName(e.target.value), setThere(undefined), setError(undefined))} aria-label="Cell name" /></label>
             <button onClick={() => void go()} disabled={busy}>{busy ? "Drawing…" : "Import as a new cell"}</button>
           </div>
         )}
@@ -279,7 +302,7 @@ export function ExportForm({ section, view, onClose }: { section: ExportSection;
       }
       case "fab.jlc": {
         const r = await client!.call("fab.jlc", {});
-        return `${r.notes ? `Notes: ${r.notes}. ` : ""}${r.ok ? "JLC files written" : `JLC files written, but the check found problems (${r.problems.join("; ")})`} in exports/jlc: ${r.files.join(", ")}.${r.noLcsc.length ? ` No LCSC number: ${some(r.noLcsc)}.` : ""}${r.corrected.length ? ` Check rotation of ${some(r.corrected)} in JLC's preview.` : ""}`;
+        return `${r.notes ? `Notes: ${r.notes}. ` : ""}${r.ok ? "JLC files written" : `JLC files written, but the check found problems (${r.problems.join("; ")})`} in exports/jlc: ${r.files.join(", ")}.${r.unfitted.length ? ` Not ordered (do not populate): ${some(r.unfitted)}.` : ""}${r.markedOnBoardOnly.length ? ` Marked "do not populate" on the board, not in the schematic: ordered: ${some(r.markedOnBoardOnly)}.` : ""}${r.notInConfig.length ? ` Left out by the config: ${some(r.notInConfig)}.` : ""}${r.cellsOld ? ` ${r.cellsOld}` : ""}${r.marksUnsure ? ` ${r.marksUnsure}` : ""}${r.noLcsc.length ? ` No LCSC number: ${some(r.noLcsc)}.` : ""}${r.corrected.length ? ` Check rotation of ${some(r.corrected)} in JLC's preview.` : ""}`;
       }
       case "layout.fab.write": {
         const r = await client!.call("layout.fab.write", {});

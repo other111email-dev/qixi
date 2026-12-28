@@ -2802,10 +2802,18 @@ class OcctEngine {
     return out;
   }
 
+  /** The body being built has a frame (Niulang 0254), so it may be several solids. */
+  private pieces = false;
+
   /** The one solid of a result, checked as FreeCAD checks a feature's result (FeatureExtrude.cpp `buildExtrusion`). */
   private oneSolid(s: O, names?: () => Names): O {
     const solids = this.unique(s, this.E().TopAbs_SOLID);
     if (solids.length === 0) throw new Error("Resulting shape is not a solid");
+    // A frame's bars are solids side by side (Niulang 0254): each must be sound; how many there are isn't asked.
+    if (this.pieces && solids.length > 1) {
+      if (!new this.oc.BRepCheck_Analyzer(s, true, false, false).IsValid()) throw new Error("Resulting shape is invalid (BRepCheck): try a smaller size or other edges");
+      return s;
+    }
     // FreeCAD 1.1.4 allows compounds by default (Body.cpp AllowCompound true); a Niulang body is one solid for now (D0034).
     if (solids.length > 1) {
       // Which pieces are loose (Niulang 0240): all but the biggest, by a name on them, their size and place.
@@ -3303,6 +3311,7 @@ class OcctEngine {
     const oc = this.oc;
     const E = this.E();
     let cur: O | undefined;
+    this.pieces = params.steps.some((s) => s.op === "frame" && !s.skip);
     let names = new Map<string, { feature: string; faces: O[] }>();
     const steps: StepResult[] = [];
     let failed: string | undefined;
@@ -4059,6 +4068,37 @@ class OcctEngine {
             next = t("check", () => this.oneSolid(u.shape));
             const done = next;
             nextNames = t("names", () => this.remap({ IsDeleted: () => false, Modified: () => null }, u.names, done));
+          } else if (st.op === "frame") {
+            // A frame (Niulang 0254): each bar swept, its hollow and its end cuts taken out of it alone, then set beside the
+            // others: bars stay solids of their own, as they are sawn, so nothing merges them where they touch.
+            if (st.error) throw new Error(st.error);
+            const own: Names = new Map();
+            const comp = new oc.TopoDS_Compound(), bb = new oc.TopoDS_Builder();
+            bb.MakeCompound(comp);
+            if (cur) for (const s of this.unique(cur, E.TopAbs_SOLID)) bb.Add(comp, s);
+            t("op", () => {
+              for (const p of st.pieces) {
+                const made = this.sheetPrism(p, p.loop, 0, p.length, { a: p.start, b: p.end, side: (e) => e.name });
+                let bar = made.solid;
+                let nm: Names = new Map(made.named.map((n) => [n.name, { feature: st.id, faces: n.faces }] as const));
+                for (const tr of p.trims) {
+                  const c = this.sheetPrism(tr, tr.loop, tr.from, tr.to, { side: (e) => e.name, ...(tr.name ? { a: tr.name } : {}) });
+                  // A slope's own name replaces the swept end it cuts away.
+                  for (const n of c.named) nm.set(n.name, { feature: st.id, faces: n.name === tr.name && nm.has(n.name) ? [...nm.get(n.name)!.faces, ...n.faces] : n.faces });
+                  const op = new oc.BRepAlgoAPI_Cut(bar, c.solid, this.range());
+                  if (!op.IsDone()) throw new Error(`${p.member} couldn't be cut`);
+                  bar = op.Shape();
+                  nm = this.remap(op, nm, bar);
+                }
+                const solids = this.unique(bar, E.TopAbs_SOLID);
+                if (solids.length !== 1) throw new Error(solids.length ? `${p.member} falls into ${solids.length} pieces where it is cut` : `nothing is left of ${p.member}`);
+                bb.Add(comp, solids[0]);
+                for (const [name, v] of nm) if (v.faces.length) own.set(featureRef(st.id, "side", name), v);
+              }
+            });
+            next = t("check", () => this.oneSolid(comp));
+            const done = next;
+            nextNames = t("names", () => this.remap({ IsDeleted: () => false, Modified: () => null }, new Map([...names, ...own]), done));
           } else if (st.op === "imported") {
             // The STEP's solid starts the body (D0049); a STEP after other features is fused onto them.
             const solid = t("op", () => this.importStep(st.step));
@@ -4337,7 +4377,7 @@ class OcctEngine {
     switch (method) {
       case "info": return this.info();
       case "pad": return this.pad(params as unknown as EngineMethods["pad"]["params"]);
-      case "build": return this.build(params as unknown as EngineMethods["build"]["params"]);
+      case "build": try { return this.build(params as unknown as EngineMethods["build"]["params"]); } finally { this.pieces = false; } // pads and imports outside a build stay one solid
       case "props": return this.props(this.shape(String(params.shape)));
       case "tessellate": return this.tessellate(String(params.shape), params.linearDeflection as number | undefined, params.angularDeflection as number | undefined, params.normals === true);
       case "exportStep": return { step: this.exportStep(String(params.shape), params.transform as Transform | undefined) };

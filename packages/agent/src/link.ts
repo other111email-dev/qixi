@@ -14,10 +14,17 @@ export class SessionLink implements ToolContext {
   private current?: Project;
   designId?: string;
   private connect: () => Promise<SessionClient>;
+  /** The tools may start programs of this computer themselves (tools.ts). */
+  get programs(): boolean {
+    return this.mayPrograms();
+  }
+  private readonly mayPrograms: () => boolean;
 
   /** `connect` opens the session connection (called lazily, again after it drops). */
-  constructor(connect: () => Promise<SessionClient>) {
+  constructor(connect: () => Promise<SessionClient>, o: { programs?: boolean | (() => boolean) } = {}) {
     this.connect = connect;
+    const p = o.programs ?? true;
+    this.mayPrograms = typeof p === "function" ? p : () => p;
   }
 
   async get(): Promise<SessionClient> {

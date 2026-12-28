@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Engine } from "./engine.ts";
-import { buildRunDeck, newSimText, setFormLines, simFileRisks, simForm, simTextHash, stepFromLine } from "./sim-files.ts";
+import { buildRunDeck, newSimText, runFolderName, setFormLines, simFileRisks, simForm, simTextHash, stepFromLine } from "./sim-files.ts";
 import { migratedRunFiles } from "./sim-migrate.ts";
 import { parseRaw } from "./sim-raw.ts";
 import { autoStandIn, standInById, standInParams } from "./sim-standins.ts";
@@ -95,6 +95,20 @@ describe("who wrote a sim file (D0124)", () => {
     e2.dispatch(ben, { type: "sim.file.write", args: { name: "s", text: risky.replace(".op", ".tran 1u 1m") } });
     expect(e2.state.sims!["s"]!.author).toBe("human");
   });
+  it("a run's copy put back by a person waits for approval when it has risky lines, and only then", () => {
+    const e = fresh();
+    e.dispatch(ben, { type: "sim.file.write", args: { name: "s", text: risky, copied: true } });
+    expect(e.state.sims!["s"]).toMatchObject({ author: "agent" });
+    expect(e.state.sims!["s"]!.approved).toBeUndefined();
+    e.dispatch(ben, { type: "sim.file.write", args: { name: "s", text: "T\n.op\n.end", copied: true } });
+    expect(e.state.sims!["s"]!.author).toBe("human");
+    // Approved once, the same words need no second yes.
+    e.dispatch(ben, { type: "sim.file.write", args: { name: "s", text: risky, copied: true } });
+    e.dispatch(ben, { type: "sim.file.approve", args: { name: "s", hash: simTextHash(risky) } });
+    e.dispatch(ben, { type: "sim.file.write", args: { name: "s", text: "T\n.op\n.end" } });
+    e.dispatch(ben, { type: "sim.file.write", args: { name: "s", text: risky, copied: true } });
+    expect(e.state.sims!["s"]!.approved?.hash).toBe(simTextHash(risky));
+  });
 });
 
 describe("DC paths to ground", () => {
@@ -169,4 +183,16 @@ describe("format v12/v13 → v14 (D0124)", () => {
     expect(again.sheets["r.kicad_sch"]!.symbols[0]!.fields["Zhinu.Sim.StandIn"]).toBe("supply");
     expect(again.schemaVersion).toBe(SCHEMA_VERSION);
   });
+});
+
+it("a run's folder is named by its time, whatever the file says the time is", () => {
+  expect(runFolderName("2026-12-01T10:00:00.000Z")).toBe("2026-12-01_10-00-00");
+  expect(runFolderName("../../../../x/y")).not.toMatch(/[./\\]/);
+});
+
+it("a simulation without a line of its own takes what its host says of the rest (\"*\", Qixi Q0063)", () => {
+  const files = { "project.json": JSON.stringify({ format: "zhinu", schemaVersion: 22, name: "t", rootFile: "r.kicad_sch", sheets: { "r.kicad_sch": "sheets/r.json" }, warnings: [] }), "sheets/r.json": JSON.stringify({ file: "r.kicad_sch", uuid: "s", libSymbols: {}, symbols: [], wires: [], junctions: [], noConnects: [], labels: [], sheets: [], paper: { x: 297, y: 210 } }), "sims/a.cir": "a\n.op\n", "sims/constructor.cir": "a\n.op\n", "sims/b.cir": "b\n.op\n" };
+  const authors = (meta?: object) => Object.fromEntries(Object.entries(loadProject({ ...files, ...(meta ? { "sims/sims.json": JSON.stringify(meta) } : {}) }).project.sims!).map(([k, v]) => [k, v.author]));
+  expect(authors()).toEqual({ a: "human", b: "human", constructor: "human" });
+  expect(authors({ b: { author: "human" }, "*": { author: "agent" } })).toEqual({ a: "agent", b: "human", constructor: "agent" });
 });

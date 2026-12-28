@@ -3,8 +3,8 @@
  * (@qixi/workbench `ItemsTree`). Pure, so it is unit-tested without a browser.
  *
  * Which cells (batch 30 e3, Niulang 0228, amending 0218's "the open cell's project, else every cell"): the person's
- * (`prefs.workspace.niulang`, as Zhinü's Workspace, D0456 / D0469), recent first, and the open cell; only cells Niulang
- * opens (never a Zhinü schematic), and never every cell. Library cells are cells like any (Niulang 0229, batch 33 n4).
+ * (`prefs.workspace.cells`, the same list as in Zhinü since Qixi Q0084), recent first, and the open cell; one Niulang
+ * can't show (a schematic alone) is listed too and opens in Zhinü; never every cell. Library cells are cells like any (Niulang 0229, batch 33 n4).
  *
  * Under a cell, since batch 34 w1 (Qixi Q0029, mockup workspace-tree-batch-34.html revision 2): only its views, the same
  * rows and order as Zhinü's (@qixi/workbench `cellViewRows`: Schematic, Symbol, Layout, BOM & configs, Datasheet,
@@ -24,6 +24,8 @@ type ItemRow = Methods["items.list"]["result"][number];
 /** A row's last key says what it is: a cell (its id), a view (`view:<key>`), Add a view…, or Add a cell…. */
 /** Add a cell… under the cells (batch 26 d14, M1 §3). */
 export const ADD_CELL = "+cell";
+/** A row of a name that is no cell here: it opens in Zhinü. */
+export const ELSEWHERE = "zhinu:";
 
 const KIND: Record<ItemRow["cellKind"], string> = { assembly: "Assembly", mechanical: "Part", board: "Board", system: "System", cable: "Cable", software: "Software" };
 /** What the row is, on hover: "Assembly · Scissors project / Scissors", "Part · library: Fasteners / M3 screw" (D0452 §3). */
@@ -34,7 +36,7 @@ export function cellHint(i: ItemRow, path: string[] = []): string {
 
 export interface WorkspaceInput {
   items: ItemRow[];
-  /** The person's Workspace cells (`prefs.workspace.niulang`), in the order to list them (recent first). */
+  /** The person's Workspace cells (`prefs.workspace.cells`), in the order to list them (recent first). */
   mine?: readonly string[] | undefined;
   /** × on a listed cell: take it off the Workspace (it stays in the knowledge base). */
   onRemove?: ((id: string) => void) | undefined;
@@ -52,22 +54,21 @@ export interface WorkspaceInput {
   sheetMetal?: ReadonlySet<string>;
 }
 
-/** Niulang can open it: not a board with no body to show (a Zhinü schematic, items.list's `noBody`). */
-export const opensHere = (i: ItemRow): boolean => !i.noBody;
+/** Niulang can open it: not a board with no body to show (a Zhinü schematic, items.list's `noBody`), unless it is on a breadboard or was given a 3D of its own (Qixi Q0089). */
+export const opensHere = (i: ItemRow): boolean => !i.noBody || onBreadboard(i) || !!i.views?.includes("3d");
+/** Its assembly has a breadboard (Niulang 0257): its schematic, built. */
+export const onBreadboard = (i: Pick<ItemRow, "views"> | undefined): boolean => !!i?.views?.includes("breadboard");
+/** …and nothing placed by hand: opening its Assembly shows the breadboard. */
+export const onlyBreadboard = (i: Pick<ItemRow, "views"> | undefined): boolean => onBreadboard(i) && !i!.views!.includes("assembly");
 
 /**
  * The cells the workspace lists (Niulang 0228): the person's, in the order given, then the open cell when it isn't one
- * of them; only cells Niulang opens. Never every cell: with nothing kept and nothing open, none.
+ * of them. One that only Zhinü opens is a row as well (Qixi Q0084: one list, the same in both apps). Never every cell:
+ * with nothing kept and nothing open, none.
  */
 export function workspaceCells(items: ItemRow[], open: string | undefined, mine: readonly string[] = []): ItemRow[] {
   const byId = new Map(items.map((i) => [i.id, i]));
-  return [...new Set([...mine, ...(open ? [open] : [])])].map((id) => byId.get(id)).filter((i): i is ItemRow => !!i && opensHere(i));
-}
-
-/** Sorted by last opened, newest first; never opened keep their order, after (D0469's order, as Zhinü's). */
-export function byRecent(ids: readonly string[], recent: readonly { id: string; at: string }[] = []): string[] {
-  const at = (id: string) => Date.parse(recent.find((r) => r.id === id)?.at ?? "") || 0;
-  return [...ids].sort((a, b) => at(b) - at(a) || ids.indexOf(a) - ids.indexOf(b));
+  return [...new Set([...mine, ...(open ? [open] : [])])].map((id) => byId.get(id)).filter((i): i is ItemRow => !!i);
 }
 
 /** A Niulang cell's views (its `views/` folders, session API 42), with the words its rows show. */
@@ -77,6 +78,8 @@ export function niulangViews(i: ItemRow): CellView[] {
 
 export function workspaceRows(w: WorkspaceInput): TreeRow[] {
   const cells = workspaceCells(w.items, w.open, w.mine);
+  // Kept, and no cell of the knowledge base: a KiCad file looked at in Zhinü and not saved yet (`demo/ecc83`), or one deleted.
+  const known = new Set(w.items.map((i) => i.id)), files = w.items.length ? (w.mine ?? []).filter((id) => !known.has(id) && id.includes("/")) : [];
   const kept = new Set(w.mine ?? []);
   const fresh = new Set(w.fresh ?? []);
   const q = (w.filter ?? "").trim().toLowerCase();
@@ -94,6 +97,10 @@ export function workspaceRows(w: WorkspaceInput): TreeRow[] {
       ...(kept.has(i.id) && w.onRemove ? { remove: { label: `Remove ${i.title} from the Workspace (it stays in the knowledge base)`, run: () => w.onRemove!(i.id) } } : {}),
       ...(children.length ? { children } : {}),
     };
+  });
+  for (const id of files) rows.push({
+    key: `${ELSEWHERE}${id}`, label: id.split("/").pop()!, top: true, hint: `${id} · click to open it in Zhinü`,
+    ...(w.onRemove ? { remove: { label: `Remove ${id} from the Workspace`, run: () => w.onRemove!(id) } } : {}),
   });
   rows.push({ key: ADD_CELL, label: "Add a cell…", link: true });
   return q ? filterRows(rows, q) : rows;
@@ -136,6 +143,7 @@ export function targetOf(path: string[]): WorkspaceTarget | undefined {
   if (id === ADD_CELL) return { kind: "add-cell" };
   if (id === KNOWLEDGE_ROW && path.length >= 2) return { kind: "knowledge", cell: path.at(-2)! };
   const view = viewOfRowKey(id);
-  if (view && path.length >= 2) return { kind: "view", cell: path.at(-2)!, view };
+  const cell = path.at(-2);
+  if (view && cell && path.length >= 2) return { kind: "view", cell, view };
   return id && !id.startsWith("view:") && id !== "add-view" && id !== KNOWLEDGE_ROW ? { kind: "cell", id } : undefined;
 }
