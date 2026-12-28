@@ -1,6 +1,7 @@
 /**
  * The examples that come with Qixi (Q0062), offered in Niulang as in Zhinü: under Find a cell… and in Add a cell. An
- * example is a schematic with a program, so Niulang opens its breadboard (Niulang 0257). It stays offered once added: a
+ * example is a schematic with a program, so Niulang opens its breadboard (Niulang 0257), with the parts placed by hand
+ * where it has them (Knob arm). It stays offered once added: a
  * pick then opens the one that is there. An assembly that moves (Niulang 0258) opens in 3D.
  */
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
@@ -8,7 +9,6 @@ import { type FinderAction, LOADING_EXAMPLES } from "@qixi/workbench";
 import type { NiulangClient } from "./session.ts";
 import { NiulangSettingsCtx } from "./settings.tsx";
 import { useNiulang } from "./state.tsx";
-import { niulangIdIn } from "./other-app.ts";
 import { showPanel } from "./panels.tsx";
 import { VIEW_IDS } from "./windows.ts";
 
@@ -21,7 +21,8 @@ export async function addExample(client: Pick<NiulangClient, "call">, id: string
   // Read afresh: what was kept meanwhile isn't written over.
   const kept = (await client.call("prefs.get", {})).workspace, mine = kept?.cells ?? [];
   if (!mine.includes(r.designId)) await client.call("prefs.set", { prefs: { workspace: { cells: [...mine, r.designId] } } });
-  const item = niulangIdIn(await client.call("niulang.items.list", {}), (await client.call("cells.list", {})).find((d) => d.id === r.designId)?.folders ?? []);
+  // One id in both apps (Qixi Q0084).
+  const item = (await client.call("niulang.items.list", {})).find((i) => i.id === r.designId)?.id;
   return { cell: r.designId, ...(item ? { item } : {}), made: r.made };
 }
 
@@ -31,7 +32,7 @@ export function exampleActions(list: readonly ExampleRow[] | undefined, typed: s
   const words = typed.toLowerCase().split(/\s+/).filter(Boolean);
   return list
     .filter((x) => words.every((w) => `${x.title} ${x.text}`.toLowerCase().includes(w)))
-    .map((x) => ({ id: `__example__${x.id}`, label: x.title, title: `${x.text} ${x.cell ? "Opens it" : "Adds it to your knowledge base and opens it"} ${x.kind === "assembly" ? "in 3D" : "on a breadboard"}`, example: true, run: () => add(x.id) }));
+    .map((x) => ({ id: `__example__${x.id}`, label: x.title, title: `${x.text} ${x.cell ? "Opens it" : "Adds it to your knowledge base and opens it"} in 3D`, example: true, run: () => add(x.id) }));
 }
 
 export function useExamples(): { /** undefined: not read yet. */ list: ExampleRow[] | undefined; /** What went wrong, if anything. `another`: today's, beside an older one. */ add(id: string, another?: boolean): Promise<string | undefined> } {
@@ -51,13 +52,14 @@ export function useExamples(): { /** undefined: not read yet. */ list: ExampleRo
       // Niulang's Workspace keeps it too, as a cell picked in the list.
       const mine = settings.current?.prefs.workspace?.cells ?? [];
       if (!mine.includes(item)) settings.current?.setPrefs({ workspace: { cells: [...mine, item] } });
-      if (list?.find((x) => x.id === id)?.kind === "assembly") open(item); else open(item, "breadboard");
+      // Everything it has in one picture: a cell with nothing but its breadboard shows that by itself (state.tsx).
+      open(item);
       showPanel(VIEW_IDS[slot.index] ?? "view");
       return undefined;
     } catch (e) {
       fail(new Error(`Couldn't add the example: ${(e as Error).message}`));
       return (e as Error).message;
     }
-  }, [client, fail, read, loadItems, open, slot.index, list]);
+  }, [client, fail, read, loadItems, open, slot.index]);
   return { list, add };
 }

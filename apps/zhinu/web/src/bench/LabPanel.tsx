@@ -26,6 +26,7 @@ import { isOwner, onQixisComputer } from "@qixi/workbench";
 import { useGone } from "@qixi/workbench/reconnect";
 import { BenchLost, BenchPlace, DutConsoleDetails, LAST_READ, SuppliesNotConnected, SupplyCards } from "./SupplyConsole.tsx";
 import { DeviceBar, DeviceForm, type DeviceRow, dutId, Filters, SendBox, Terminal, type TermLine, unlinked } from "./LabConsole.tsx";
+import { SharedScopes } from "./SharedScope.tsx";
 import "./bench.css";
 
 const toast = (text: string) => window.dispatchEvent(new CustomEvent("zhinu-toast", { detail: text }));
@@ -35,7 +36,15 @@ const FUNCTIONS: [LabDmmFunction, string][] = [["vdc", "DC V"], ["vac", "AC V"],
 const statusTag = (s: LabInstrumentStatus) => (s === "in-service" ? "good" : s === "broken" || s === "retired" ? "bad" : "warn");
 const calDue = (d?: string) => !!d && d < new Date().toISOString().slice(0, 10);
 
+/** The owner's Lab, or, for everybody else, only the scopes people share from their own desks (Qixi Q0116): the bench itself is the owner's (Q0098). */
 export function LabPanel() {
+  const client = useZhinu().src.client, gone = useGone(client);
+  if (!client) return <div className="panel-empty">The lab bench needs the Qixi server (it talks to the instruments).</div>;
+  if (isOwner(client)) return <OwnersLab />;
+  return <div className="agents bench lab-console" aria-label="Lab bench"><SharedScopes client={client} gone={gone} alone /></div>;
+}
+
+function OwnersLab() {
   const z = useZhinu();
   const client = z.src.client, gone = useGone(client);
   const [rows, setRows] = useState<Row[]>([]);
@@ -79,8 +88,6 @@ export function LabPanel() {
   const { lines, consoles, opened, changed, closed } = useTermLines(client);
 
   if (!client) return <div className="panel-empty">The lab bench needs the Qixi server (it talks to the instruments).</div>;
-  // A window kept from before, or of somebody who was an owner: the bar has no Lab for them (Q0098).
-  if (!isOwner(client)) return <div className="panel-empty">The Lab is for the owner of this Qixi: it works its instruments.</div>;
   const decide = (id: string, approve: boolean) => client.call("lab.decide", { id, approve }).catch((e: Error) => toast(e.message));
   const simulate = (model: string) => {
     if (model === "DUT") {
@@ -172,6 +179,7 @@ export function LabPanel() {
         onSimulate={(m) => void simulate(m)}
         reload={load}
       />
+      <SharedScopes client={client} gone={gone} />
       {!onQixisComputer() && <BenchPlace host={location.hostname} />}
       {/* The filters row (M3 mark 3): All or one device; who wrote it. */}
       <Filters lines={lines} rows={rows} consoles={consoles} device={device} writer={writer} onDevice={setDevice} onWriter={setWriter} />

@@ -9,6 +9,7 @@ import { UseBar } from "../chat/AiPicker.tsx";
 import { lazyPanel } from "../lazy-panel.tsx";
 import { accountText, OwnAccounts } from "./Accounts.tsx";
 import { limitText } from "./ai-amounts.ts";
+import { Asking } from "./Asking.tsx";
 import { size } from "./Backups.tsx";
 import { inviteMessage } from "./invite-message.ts";
 import { settingsSection } from "./model.ts";
@@ -104,6 +105,7 @@ export function ServerSection({ client, me, toast }: { client: SettingsClient; m
 
       <div className="server-head"><h4>People</h4><button type="button" className="primary" onClick={() => setInviting(true)}>Invite someone…</button></div>
       {inviting && <Invite client={client} invites={access.invites} ai={ai} me={me} act={act} allow={allow} close={() => setInviting(false)} toast={toast} />}
+      {access.asking && <Asking asking={access.asking} client={client} act={act} toast={toast} />}
       <ul className="server-list" aria-label="People">
         {access.people.map((p) => {
           const own = ai.people.find((x) => x.name === p.name), here = server.people.find((x) => x.name === p.name);

@@ -23,7 +23,7 @@ import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { type FileMap, isV24SchematicFile } from "@zhinu/core";
 import { cellOfDesignDir, cellPaths, combinedKnowledgeText, designFilePlace, designKeyOfCellPath, jsonlSpecFor, readKnowledgeFile, mergeJsonl, readJsonl, writeJsonl, DEFAULT_KB_NAME, KB_CONFIG_PATH, KB_LOCAL_CELLS, newKbFiles, readCellReadme, cellReadmeText, CELL_README_SCHEMA_VERSION } from "@zhinu/kb";
-import { cellIdAt, cellIndex, invalidateCellIndex, resolveCell, expandHome, isInside, relKey, designMeta, fileStamp, findItemDir, hasDesignFile, isZhinuDesignDir, itemDirMap, itemNames, knowledgeDirTexts, libraryFolderTaken, newItemPath, writeKnowledgeDir } from "@zhinu/kb-host";
+import { type CellEntry, cellIdAt, cellIndex, invalidateCellIndex, resolveCell, expandHome, isInside, relKey, designMeta, fileStamp, findItemDir, hasDesignFile, isZhinuDesignDir, itemDirMap, itemNames, knowledgeDirTexts, libraryFolderTaken, newItemPath, writeKnowledgeDir } from "@zhinu/kb-host";
 import { boardsHome, dropTrashedBoardProv, readBoards, splitBoards, writeBoards } from "./cell-whiteboards.ts";
 import { readCellInkFiles, splitInk, writeCellInkFiles } from "./cell-ink-files.ts";
 import { holdCameIn, keepYeses } from "./came-in.ts";
@@ -369,13 +369,17 @@ const fileSig = (f: string) => {
   return st ? fileStamp(st, Date.now()) : "-";
 };
 
-/** Designs in the workspace (folders with a project.json). */
-export function scanWorkspace(workspace: string | undefined): WorkspaceDesign[] {
+/** How often the workspace was walked: tests hold calls to one walk, not one per cell or example. */
+export const workspaceScans = { count: 0 };
+
+/** Designs in the workspace (folders with a project.json). `index`: the cells, when the caller has just read them. */
+export function scanWorkspace(workspace: string | undefined, index?: CellEntry[]): WorkspaceDesign[] {
   if (!workspace || !existsSync(workspace)) return [];
+  workspaceScans.count++;
   const out: WorkspaceDesign[] = [];
   const key = resolve(workspace);
   // A cell's id depends on the others (two may carry the same), so it is put on after the kept read.
-  const cells = isKb(workspace) ? cellIndex(workspace) : undefined;
+  const cells = isKb(workspace) ? (index ?? cellIndex(workspace)) : undefined;
   const named = (d: WorkspaceDesign): WorkspaceDesign => {
     const id = cells && cellIdAt(workspace, relative(workspace, itemDir(d.dir)).replace(/\\/g, "/"), cells);
     return { ...d, ...(id ? { id } : {}) };
@@ -523,15 +527,15 @@ export function insideDir(root: string, p: string): boolean {
 export const cellViewDir = (dir: string): string => (!hasDesignFile(join(dir, DESIGN_VIEW_DIR)) && hasDesignFile(join(dir, "hardware")) ? join(dir, "hardware") : join(dir, DESIGN_VIEW_DIR));
 
 /** The folder a design lives in, if it has one yet. An id that would lead outside the knowledge base has none (review fix 1). */
-export function designDir(workspace: string, id: string, ws?: WorkspaceDesign[]): string | undefined {
-  // Any name of a cell, today's or an older one (Qixi Q0084).
-  const kb = isKb(workspace), cell = kb ? resolveCell(workspace, id) : undefined;
+export function designDir(workspace: string, id: string, ws?: WorkspaceDesign[], index?: CellEntry[]): string | undefined {
+  // Any name of a cell, today's or an older one (Qixi Q0084). `index`: the cells, when the caller has just read them.
+  const kb = isKb(workspace), cells = kb ? (index ?? cellIndex(workspace)) : [], cell = kb ? resolveCell(workspace, id, cells) : undefined;
   if (cell) return cellViewDir(join(workspace, cell.dir));
   // No cell by what is written down: a new one's place, never the cell whose folder has the name.
-  if (kb && id.startsWith("my/") && cellIndex(workspace).some((c) => c.folder === id.slice(3))) return undefined;
+  if (kb && id.startsWith("my/") && cells.some((c) => c.folder === id.slice(3))) return undefined;
   if (id.startsWith("my/")) return ownDesignNameOk(id.slice(3)) ? ownDesignDir(workspace, id.slice(3)) : undefined;
   // `ws`: a scan of this workspace the caller just made (batch 41 z1).
-  return (ws ?? scanWorkspace(workspace)).find((d) => d.id === id)?.dir ?? findSourceFolder(workspace, id);
+  return (ws ?? scanWorkspace(workspace, cells)).find((d) => d.id === id)?.dir ?? findSourceFolder(workspace, id);
 }
 
 /**

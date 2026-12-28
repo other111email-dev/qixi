@@ -58,6 +58,7 @@
 /* Ink embedded in 3D (Niulang D0220): what the newest drawing at this camera was read as, and "Keep it flat". */
 .nl-ink-read { position: absolute; z-index: 3; left: 50%; bottom: 8px; transform: translateX(-50%); max-width: min(560px, 70%); display: flex; gap: 6px; align-items: center; padding: 4px 8px; border-radius: 12px; background: var(--bar); border: 1px solid var(--border); font-size: 12px; }
 .nl-ink-read-words { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.nl-ink-unsaved { bottom: 44px; }
 .nl-ink-flat, .nl-ink-read .chip { flex: none; white-space: nowrap; }
 .nl-back-views { position: absolute; z-index: 3; top: 8px; right: 8px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; padding: 4px 8px; border-radius: 12px; background: var(--bar); border: 1px solid var(--border); font-size: 12px; }
 
@@ -372,6 +373,8 @@
 .nl-wired-kind { flex: 1; }
 .nl-wired-colour { flex: none; width: 9px; height: 9px; border-radius: 50%; border: 1px solid var(--border); margin-right: 5px; }
 .nl-canvas:focus { outline: none; }
+/* Its first picture isn't whole yet (wired/first-picture.ts): only the line that says so. */
+.nl-canvas.held > :not(.panel-empty) { visibility: hidden; }
 .nl-wired-card, .nl-wired-tip, .nl-wired-say { background: var(--panel); color: var(--fg); border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px; font-size: 12px; }
 .nl-wired-card, .nl-wired-tip { position: absolute; z-index: 3; }
 .nl-wired-card { left: 12px; top: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; max-width: 220px; }

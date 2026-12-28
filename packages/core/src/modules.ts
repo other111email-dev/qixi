@@ -86,7 +86,7 @@ export const ADDON_MODULES: ModuleManifest[] = [
     id: "lab", name: "Lab bench", description: "The Lab console: devices (simulated or real) on a bar, one terminal of everything sent and received, readings and captures, power supplies with limits, and the serial DUT console.",
     depends: [], decisions: ["0116", "0118", "0463"],
     why: "Talks to hardware and serial ports; nobody drawing a schematic needs it. Its state (connections, consoles, simulated instruments) only starts when it is on.",
-    methods: ["lab."], events: ["lab", "labPending", "labConsole", "labSupply", "labTerminal"], cli: ["lab"], panels: ["lab"],
+    methods: ["lab."], events: ["lab", "labPending", "labConsole", "labSupply", "labTerminal", "labShared", "labAsk"], cli: ["lab"], panels: ["lab"],
     knowledge: { kinds: ["instrument", "reading", "capture", "console-log"], paths: ["lab/", "production/units/*/captures/", "production/units/*/console/", "production/units/*/console.json"] },
   },
   {

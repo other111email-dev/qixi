@@ -5,7 +5,7 @@
  */
 import { type InkSpace, inkSpaceKey, type Stroke } from "@zhinu/core";
 import { describe, expect, it } from "vitest";
-import { applyInkChange, describeMarks, inkRemoval, memoryInk, newInk, putBack, sameFlat, strokeKey } from "./ink-ops.ts";
+import { applyInkChange, describeMarks, inkRemoval, memoryInk, newInk, putBack, sameFlat, sameKept, strokeKey } from "./ink-ops.ts";
 
 const view: InkSpace = { type: "view", item: "ecc83-enclosure", title: "ECC83 enclosure", camera: { position: [100, 80, 120], target: [0, 0, 0], up: [0, 1, 0], fov: 45 }, size: [800, 600] };
 const turned: InkSpace = { ...view, camera: { ...view.camera, position: [-100, 80, 120] } } as InkSpace;
@@ -53,6 +53,19 @@ describe("ink layer with a non-design InkStore", () => {
     sameFlat([item("b")], [wasIn3d], () => true);
     sameFlat([item("b")], [notHere], () => undefined);
     expect(newInk([wasFlat, wasIn3d, notHere]).map((x) => x.flat)).toEqual([undefined, true, true]);
+  });
+
+  it("undone while Put it in 3D or Keep it flat is still on its way: what was remembered of the other kind isn't put back", () => {
+    const kept = (flat: boolean) => ({ space: view, stroke: stroke("a", 10), ...(flat ? { flat } : { reading: { kind: "ring" } }) });
+    const step = (flat: boolean) => ({ kept: kept(flat) as ReturnType<typeof kept> | undefined }) as { kept?: ReturnType<typeof kept> };
+    const wasFlat = step(true), wasIn3d = step(false), same = step(true), unknown = step(true), look = step(true);
+    sameKept(wasFlat, false, undefined);
+    sameKept(wasIn3d, true, undefined, stroke("a", 10));
+    sameKept(same, true, undefined);
+    sameKept(unknown, undefined, undefined);
+    sameKept(look, false, kept(false), { ...stroke("b", 99), color: "blue" });
+    expect([wasFlat.kept, wasIn3d.kept, same.kept, unknown.kept]).toEqual([undefined, undefined, kept(true), kept(true)]);
+    expect(look.kept).toEqual({ ...kept(false), stroke: { ...stroke("a", 10), color: "blue" } });
   });
 
   it("says what the ink is on with no design to read: the 3D view of the item, where on it", () => {

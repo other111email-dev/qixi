@@ -28,6 +28,7 @@ export function accessMe(c: AccessCaller, standing: Standing | undefined, gate: 
     person: c.actor.kind === "human" ? c.actor.id : (c.actor.onBehalfOf ?? c.actor.id),
     level: standing?.level ?? "viewer", via: c.access?.via ?? "open", signIn: !!gate?.signIn, ...(c.access?.device ? { device: c.access.device } : {}),
     ...(hasBackups(!!gate?.signIn) ? { backups: true } : {}),
+    ...(standing?.level === "owner" && gate?.waiting() ? { asking: gate.waiting() } : {}),
   };
 }
 
@@ -66,10 +67,10 @@ export function accessHandlers(host: AccessHandlerHost): Handlers {
       return null;
     },
     "access.list": (_p, c) => {
-      const g = gate(c), l = g.store.list(), on = host.connected(), accounts = g.accounts();
+      const g = gate(c), l = g.store.list(), on = host.connected(), accounts = g.accounts(), asking = g.asking();
       return {
         people: l.people, invites: l.invites, devices: l.devices.map((d) => ({ ...d, connected: on.has(d.id), current: d.id === c.access?.device })),
-        ...(accounts.length ? { accounts } : {}),
+        ...(accounts.length ? { accounts } : {}), ...(asking ? { asking } : {}),
         signIn: g.signIn, lan: g.addresses(), ...(!g.signIn && !g.lan ? { hint: NO_LAN } : {}),
       };
     },
@@ -104,6 +105,19 @@ export function accessHandlers(host: AccessHandlerHost): Handlers {
       const g = gate(c);
       if (samePerson(host.standing(c)?.person ?? c.actor.id, String(person))) throw new Error("You can't sign yourself out everywhere here: another owner can, or the server's terminal (people sign-out)");
       if (!g.store.signOutPerson(String(person))) throw new Error(`Nobody called ${person} is here`);
+      return null;
+    },
+    "access.asking": ({ on }, c) => {
+      gate(c).store.setAsking(!!on);
+      return null;
+    },
+    "access.stopAnyone": (_p, c) => {
+      gate(c).store.stopAnyone();
+      return null;
+    },
+    "access.letIn": ({ id, person, level }, c) => gate(c).store.letIn({ id: String(id), person, level, by: c.actor.id }),
+    "access.refuse": ({ id }, c) => {
+      gate(c).store.refuseAsk(String(id), c.actor.id);
       return null;
     },
     "access.phone": (_p, c) => {
