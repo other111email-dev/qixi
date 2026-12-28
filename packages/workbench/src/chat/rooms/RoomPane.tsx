@@ -229,6 +229,8 @@ function RoomBox({ rooms, room, people, mayFile, sent }: { rooms: RoomsState; ro
   const here: RoomAbout | undefined = starting ? host.here?.() : undefined;
   const [aboutIt, setAboutIt] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null), file = useRef<HTMLInputElement>(null);
+  /** Where the cursor goes with the next text: at once, or letters typed meanwhile would land in front of it. */
+  const caret = useRef<number>(undefined);
   const plus = useMenu();
   /** The thread is there, but its first message didn't go: the next try writes in it. */
   const started = useRef<string>(undefined);
@@ -240,6 +242,8 @@ function RoomBox({ rooms, room, people, mayFile, sent }: { rooms: RoomsState; ro
     if (!el) return;
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, TALLEST)}px`;
+    if (caret.current !== undefined) el.setSelectionRange(caret.current, caret.current);
+    caret.current = undefined;
   }, [text]);
 
   const typed = away ? undefined : typedCall(text.slice(0, cursor)), choices = typed === undefined ? [] : callChoices(people, typed);
@@ -250,7 +254,7 @@ function RoomBox({ rooms, room, people, mayFile, sent }: { rooms: RoomsState; ro
     setCursor(at);
     setAway(true);
     box.current?.focus();
-    requestAnimationFrame(() => box.current?.setSelectionRange(at, at));
+    caret.current = at;
   };
   const add = (list: readonly File[]) => {
     if (!list.length) return;
@@ -345,7 +349,7 @@ function RoomBox({ rooms, room, people, mayFile, sent }: { rooms: RoomsState; ro
                     setCursor(at + gap.length + 1);
                     setAway(false);
                     box.current?.focus();
-                    requestAnimationFrame(() => box.current?.setSelectionRange(at + gap.length + 1, at + gap.length + 1));
+                    caret.current = at + gap.length + 1;
                   }}>Call somebody or their agent (@)</button>
                 </div>
               )}
