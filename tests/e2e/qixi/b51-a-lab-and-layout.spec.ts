@@ -1,6 +1,6 @@
 /**
- * What a server's top bar has (batch 51 item 11, Q0098): Layout for everyone, Lab for its owner, whose window says that
- * the instruments are the server's. A server behind a proxy (behind-proxy.ts), with the add-ons a new one starts with;
+ * What a server's top bar has (batch 51 item 11, Q0098): Layout and Lab for everyone; the owner's Lab says that the
+ * instruments are the server's, everybody else's has only the scopes people share from their own desks (Q0116). A server behind a proxy (behind-proxy.ts), with the add-ons a new one starts with;
  * from a source checkout they have to be named. It needs the built pages, as b43-s2-server.spec.ts.
  */
 import { INSTALLED_FEATURES } from "../../../packages/server/src/features.ts";
@@ -26,7 +26,7 @@ async function signedIn(name: string, level: string): Promise<Page> {
 }
 const button = (p: Page, name: string) => p.getByRole("button", { name, exact: true }).first();
 
-test("Layout for everyone, Lab for the owner, and the Lab says whose instruments these are", async () => {
+test("Layout and Lab for everyone, and the Lab says whose instruments these are", async () => {
   const ben = await signedIn("Ben", "owner");
   await expect(ben).toHaveTitle("Qixi");
   for (const b of ["Schematic", "Layout", "3D", "Simulate", "Lab"]) await expect(button(ben, b)).toBeVisible();
@@ -40,6 +40,8 @@ test("Layout for everyone, Lab for the owner, and the Lab says whose instruments
   const mei = await signedIn("Mei", "editor");
   await expect(button(mei, "Layout")).toBeVisible();
   await expect(button(mei, "3D")).toBeVisible();
-  await expect(button(mei, "Lab")).toHaveCount(0);
+  await button(mei, "Lab").click();
+  await expect(mei.getByRole("region", { name: "Scopes on people's desks" })).toContainText("This Qixi's own instruments are its owner's");
+  await expect(mei.getByTestId("bench-place")).toHaveCount(0);
   await mei.screenshot({ path: `${SHOTS}/editor-bar.png` });
 });

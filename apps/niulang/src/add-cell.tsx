@@ -164,7 +164,7 @@ export function AddCellBody() {
       ways={[{ id: "new", label: "New" }, { id: "step", label: "Import a file" }, ...(examples.list?.length ? [{ id: "example", label: "Example" }] : [])]}
       way={way}
       onWay={(w) => (setWay(w as Way), setError(undefined), setThere(undefined))}
-      note={way === "example" ? "Copied into your knowledge base, and opened on a breadboard" : way === "new" && kind === "part" ? "Opens Pad a sketch in the 3D window: its first pad makes the part" : "Joins the Workspace: click it there to open it"}
+      note={way === "example" ? "Copied into your knowledge base, and opened in 3D" : way === "new" && kind === "part" ? "Opens Pad a sketch in the 3D window: its first pad makes the part" : "Joins the Workspace: click it there to open it"}
       submitLabel={way === "example" ? (picked?.cell ? "Open" : "Add and open") : way === "step" ? "Import" : "Create"}
       canSubmit={way === "example" ? !!picked : way === "step" ? !!file && (!mesh.asks || !!unit) && !mesh.error : !!name.trim()}
       busy={busy}

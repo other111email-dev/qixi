@@ -30,6 +30,8 @@ jobs:
 
   engine:
     uses: ./.github/workflows/native-engine.yml
+    with:
+      only: linux-arm64
 
   programs:
     name: Both programs on Ubuntu 22.04
@@ -178,7 +180,7 @@ jobs:
           { echo "## scripts/server-setup.sh on Ubuntu 22.04, Arm, 4 processors"; echo; echo "| | time | memory at most |"; echo "|---|---|---|"; } >> "$GITHUB_STEP_SUMMARY"
       - name: Rehearse
         run: |
-          "$RUNNER_TEMP/measured" "rehearsal (packages not downloaded yet)" scripts/server-setup.sh --rehearse "$RUNNER_TEMP/look" install --url "$URL"
+          "$RUNNER_TEMP/measured" "rehearsal (packages not downloaded yet)" scripts/server-setup.sh --rehearse "$RUNNER_TEMP/look" install --url "$URL" --no-arduino
           scripts/server-setup.sh --rehearse "$RUNNER_TEMP/look" status
           cat "$RUNNER_TEMP/look/commands.log"
           rm -rf "${RUNNER_TEMP:?}/look"
@@ -188,7 +190,11 @@ jobs:
           sudo qixi-server status | tee said.txt   # without PATH: it finds the server's own Node
           grep -q "KiCad symbols: .*/vendor/kicad-libraries/symbols" said.txt
           grep -q "KiCad footprints: .*/vendor/kicad-libraries/footprints" said.txt
-          node scripts/server-try.mjs 5173 "$(sudo env "PATH=$PATH" qixi-server invite Owner --as owner | grep -o "$URL/sign-in#[^ ]*" | head -1)"
+          # Q0113: Arduino's own compilers for Arm.
+          grep -q "Arduino tools: Arduino AVR core 1.8.6" said.txt
+          grep -q "Pico tools: Arduino Mbed OS RP2040 core 4.1.5" said.txt
+          grep -q "examples: all of them come built" said.txt
+          node scripts/server-try.mjs 5173 "$(sudo env "PATH=$PATH" qixi-server invite Owner --as owner | grep -o "$URL/sign-in#[^ ]*" | head -1)" --want-arduino
       - name: Update, giving it both programs
         # --unlisted: these are this run's own files; the list names those of the run that was chosen.
         run: |
@@ -308,6 +314,7 @@ jobs:
           sudo env "PATH=$PATH" scripts/server-setup.sh update --from "$PWD" --unlisted \
             --engine "$RUNNER_TEMP/programs/niulang-engine-linux-arm64.tar.gz" --ngspice "$RUNNER_TEMP/programs/ngspice-linux-arm64.tar.gz"
           sudo env "PATH=$PATH" qixi-server people list
+          sudo qixi-server status | grep "Arduino tools: Arduino AVR core 1.8.6"   # a server from before Q0113 has them now
           node scripts/server-try.mjs 5173 "$(sudo env "PATH=$PATH" qixi-server invite Owner --as owner | grep -o "$URL/sign-in#[^ ]*" | head -1)" --want-own-programs
       - name: Back to the older one, with its data
         run: |

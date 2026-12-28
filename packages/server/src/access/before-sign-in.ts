@@ -19,6 +19,8 @@ import { fromLoopback } from "./local.ts";
 export const BEFORE_SIGN_IN = {
   signIn: { burst: 120, perSecond: 1 },
   other: { burst: 600, perSecond: 5 },
+  /** Requests to join (Q0110): in a day fewer than the list holds (MAX_ASKS), so one address alone never fills it. */
+  join: { burst: 10, perSecond: 1 / 3600 },
 };
 export type Kind = keyof typeof BEFORE_SIGN_IN;
 /** Past this the ones not heard of for longest are forgotten: that lets them ask again, it never shuts anybody out. */

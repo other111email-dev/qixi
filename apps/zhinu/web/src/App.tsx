@@ -9,10 +9,11 @@ import { useLibraryFromUrl } from "./library-cells.ts";
 import { agentInkView, inkPlayback, onOpenHotkeyIndex, pressKey, registerCommands, registerOtherAppCommand, setKeyStripHidden, settingsCommands, settingsSection } from "@qixi/workbench";
 import { schematicCommands } from "./schematic-commands.ts";
 import { AddCell } from "./AddCell.tsx";
+import { AgentMade } from "./AgentMade.tsx";
 import { exampleRows } from "./example-rows.ts";
 import { useExamples } from "./examples.ts";
 import { onProjectCopy, openCopyProject, type ProjectCopyAsk } from "./project-copy-open.ts";
-import { actionEdits, actorLabel, APP_ACTIONS, CIRCUIT_FILE, type EditAction, defaultExplorerRoots, EXPLORER_ROOTS_VERSION, type ExplorerRoot, type ExplorerRoots, moduleOfPanel, moveRoot, rootKey, showCombo } from "@zhinu/core";
+import { actionEdits, actorLabel, APP_ACTIONS, CIRCUIT_FILE, type EditAction, defaultExplorerRoots, EXPLORER_ROOTS_VERSION, type ExplorerRoot, type ExplorerRoots, moduleOfPanel, moveRoot, rootKey, showCombo, kbAddress } from "@zhinu/core";
 import {
   type DockviewApi,
   DockviewReact,
@@ -76,7 +77,8 @@ import { needsOf, noteOf, planStepWindows, stepWindows, windowsNow } from "./ste
 import { useSimDecor } from "./sim/explorer.ts";
 import type { ToastAction } from "./undo-note.ts";
 import { assemblyWindows, DOCK_APP, dockMemoryOn, layoutToRestore, savableLayout, savedBefore, saveLayoutPatch } from "./dock-memory.ts";
-import { isOwner, lazyChunk, lazyPanel, useSharedAsks } from "@qixi/workbench";
+import { useScopeSharing } from "./scope-sharing.ts";
+import { lazyChunk, lazyPanel, useJoinAsks, useSharedAsks } from "@qixi/workbench";
 import { ZhinuPeople } from "./people.tsx";
 // Notes a person's open gestures from the start, for the Plot that loads later (plot-gestures.ts).
 import "./workbench/plot-gestures.ts";
@@ -84,6 +86,9 @@ import "./workbench/plot-gestures.ts";
 // Windows whose code loads the first time they open (batch 41 p2, F20): the first screen carries only what it draws.
 // The 3D view comes with the Library and the layout; the plot (uPlot, KaTeX), the simulation window, chat, the
 // datasheet / PDF reader, tables, whiteboards and the symbol editor are each their own chunk.
+const SharingNow = lazyChunk(() => import("./bench/SharingNow.tsx"), "SharingNow");
+/** The word in the top bar that this tab shares a scope; its code comes when one is shared. */
+const ScopeShared = () => (useScopeSharing() ? <Suspense fallback={null}><SharingNow /></Suspense> : null);
 const WhiteboardPanel = lazyPanel(() => import("./sketch/WhiteboardPanel.tsx"), "WhiteboardPanel");
 const SimulationWindow = lazyPanel(() => import("./sim/SimulationWindow.tsx"), "SimulationWindow");
 const ChatPanel = lazyPanel(() => import("./ChatPanel.tsx"), "ChatPanel");
@@ -608,7 +613,7 @@ function ZhinuWindowExtras({ group }: IDockviewHeaderActionsProps) {
     </>
   );
 }
-const GroupActions = windowActions({ popoutUrl: "/popout.html", toast, extra: (p) => <ZhinuWindowExtras {...p} /> });
+const GroupActions = windowActions({ popoutUrl: kbAddress("/popout.html"), toast, extra: (p) => <ZhinuWindowExtras {...p} /> });
 /** Every Zhinü window, main and pop-outs: zoom on its own, the theme, the app's keys (windows.tsx). */
 // Minimum widths (batch 36 M, Q0034): schematics and layouts need room for their bars; the rest take the shared ones.
 const WINDOWS: WindowSetup = { app: "zhinu", each: installAppKeys, minWidth: (id) => (id.startsWith("schematic") || id.startsWith("board") || isNiulangWindow(id) ? 320 : undefined) };
@@ -1544,7 +1549,7 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
   const kept = useKeptWords(), lost = useConnectionLost();
   useEffect(() => { if (src.mode === "live" && src.client && src.me) bringBack(src.client, src.me.id); }, [src.mode, src.client, src.me?.id]);
   // "What leaves this computer" beside the connection (D0437), with the session-map add-on.
-  const sharedAsks = useSharedAsks(src.client);
+  const sharedAsks = useSharedAsks(src.client), joinAsks = useJoinAsks(src.client);
   const leavesMarker = useLeavesMarker(src.client, src.mode === "live" && !lost, src.me?.id, z.has("session-map"));
 
   return (
@@ -1568,8 +1573,8 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
         tools={
           <>
             <button className={`icon${open.simulate ? " on" : ""}`} onClick={() => togglePanel("simulate")} aria-pressed={open.simulate} title="The Simulation window: tests, variables, sweeps and corners, outputs with specs, results (ngspice; D0504)">Simulate</button>
-            {/* The owner's alone (access/methods.ts): nobody else could do anything in it (Q0098). */}
-            {z.has("lab") && isOwner(src.client) && <button className={`icon${open.lab ? " on" : ""}`} onClick={() => togglePanel("lab")} aria-pressed={open.lab} title="Lab bench: instruments, readings and captures on a unit, into the waveform browser (D0116)">Lab</button>}
+            {/* For everybody: the bench is the owner's alone (Q0098), a scope on one's own desk and those others share are not (Q0116). */}
+            {z.has("lab") && src.client && <button className={`icon${open.lab ? " on" : ""}`} onClick={() => togglePanel("lab")} aria-pressed={open.lab} title="Lab bench: instruments, readings and captures on a unit, into the waveform browser (D0116)">Lab</button>}
             {/* Plot between Lab and Library (batch 26 d13; Ben: "add "Graph" or "Plot" button to overall zhinu top bar, between Lab and
                 Library buttons"). Plot belongs to Simulate (core) and Lab, so it is always there. */}
             <button className="icon" onClick={() => api.current && showPlotWindow(api.current)} title="Plot: the waveform window; brings it forward, or opens an empty one with Open… (CSV, ngspice raw) and the recent runs and captures (D0464)" aria-label="Plot">Plot</button>
@@ -1579,7 +1584,7 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
           </>
         }
         {...(leavesMarker ? { leaves: { ...leavesMarker, open: () => openTab({ tab: "settings", section: "session-map" }) } } : {})}
-        {...(src.mode === "live" ? { settings: { on: open.settings, toggle: () => togglePanel("settings"), pending: (z.features?.pending.length ?? 0) + sharedAsks } } : {})}
+        {...(src.mode === "live" ? { settings: { on: open.settings, toggle: () => togglePanel("settings"), pending: (z.features?.pending.length ?? 0) + sharedAsks + joinAsks } } : {})}
         chat={{ on: open.chat, toggle: () => togglePanel("chat") }}
         theme={{ choice: z.themeChoice, set: (c) => z.setThemeChoice(c) }}
         conn={lost ? { mode: "offline", label: "Offline", title: lost.words } : {
@@ -1589,6 +1594,7 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
         }}
         afterConn={
           <>
+            <ScopeShared />
             {!editor && <span className="role-badge" data-role={role} title="Technician: browse, comment, mark probes and record measurements; editing the schematic is for engineers (D0069)">Technician</span>}
             <ZhinuPeople client={src.client} people={src.people} sheetName={z.sheetName} />
             {src.presence.filter((p) => p.actor.kind === "agent").map((p) => (
@@ -1610,7 +1616,7 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
             defaultTabComponent={WindowTab}
             singleTabMode="fullwidth"
             rightHeaderActionsComponent={GroupActions}
-            popoutUrl="/popout.html"
+            popoutUrl={kbAddress("/popout.html")}
             onReady={(e) => {
               api.current = e.api;
               setDockReady(true);
@@ -1735,6 +1741,7 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
       {dragging && <div className="drop-hint" aria-hidden>Drop to import: KiCad, Altium, or a netlist from OrCAD, PADS, Virtuoso…</div>}
       {z.interop === "export" && <ExportWizard />}
       {z.has("layout") && layoutSettingsAsked && <Suspense fallback={null}><LayoutSettingsHost first={layoutSettingsAsked} /></Suspense>}
+      <AgentMade />
       {message && (
         <div className="toast reading-surface" role="status" onClick={() => setMessage(undefined)}>
           {typeof message === "string" ? message : (

@@ -17,7 +17,7 @@ import {
 } from "@zhinu/core";
 import { UNITS_DIR } from "@zhinu/kb";
 import { inTurn, relKey, writeNode } from "@zhinu/kb-host";
-import { loadInstruments } from "@zhinu/lab";
+import { loadInstruments, NOISE_CODES } from "@zhinu/lab";
 import { loadUnits, logUnitEvent } from "@zhinu/kb-zhinu";
 import { faultLogOf, libraryPath, readLibrary } from "./faults.ts";
 import { loadItem } from "./system.ts";
@@ -399,7 +399,12 @@ export function diagnosisHandlers(host: DiagnosisHost): Handlers {
     const plot = parsePlot(readFileSync(at(path), "utf8"));
     const tr = plot.traces.find((t) => (channel !== undefined && t.name.startsWith(`CH${channel}`)) || t.name.split(/\s+/).includes(net) || t.name.includes(net)) ?? plot.traces[0];
     if (!tr) throw new Error(`${path} has no traces`);
-    const f = waveFeatures(tr.x ?? plot.x.values, tr.y);
+    // A trace cut off at the scope's range has no height, and its gaps aren't edges.
+    if (tr.warning) throw new Error(`${tr.name} can't be judged: ${tr.warning}`);
+    // The scope's own noise isn't a signal: at least 50 mV, and several of its codes (the capture's sidecar has them).
+    const steps = existsSync(at(`${path}.json`)) ? ((JSON.parse(readFileSync(at(`${path}.json`), "utf8")) as { channels?: { channel: number; step?: number }[] }).channels ?? []) : [];
+    const step = steps.find((c) => c.channel === channel)?.step ?? steps[0]?.step ?? 0;
+    const f = waveFeatures(tr.x ?? plot.x.values, tr.y, { minAmplitude: Math.max(0.05, NOISE_CODES * step) });
     return Object.fromEntries(Object.entries(f).filter(([, v]) => v !== undefined)) as Record<string, number | string>;
   };
 

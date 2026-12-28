@@ -5,7 +5,7 @@
  * CSV export and open round trip, plot view version 2.
  */
 import { describe, expect, it } from "vitest";
-import { checkPlot, parsePlot, plotToCsv, traceKind, type PlotData } from "./plot.ts";
+import { checkPlot, differenceTrace, traceAt, parsePlot, plotColumns, plotHeader, plotToCsv, traceKind, type PlotData } from "./plot.ts";
 import { decimalText, fitRange, fitValues, niceStep, niceTicks, tickLabel } from "./plot-ticks.ts";
 import { applyPlotOps, checkPlotView, defaultView, migratePlotView, PLOT_VIEW_SCHEMA_VERSION } from "./plot-view.ts";
 
@@ -68,6 +68,37 @@ describe("trace kinds, CSV, view version 2", () => {
     expect(traceKind(p.traces[0]!)).toBe("samples");
     expect(checkPlot(p).traces[1]!.kind).toBe("function");
     expect(checkPlot({ ...p, traces: [{ ...p.traces[0]!, kind: "nonsense" }] }).traces[0]!.kind).toBeUndefined();
+  });
+
+  it("a trace's warning (cut off at the scope's range) stays with it: JSON, export, header, one column", () => {
+    const warned = { ...p, traces: [{ ...p.traces[1]!, warning: "cut off at the top (2 of 3 points)" }, p.traces[0]!] };
+    expect(checkPlot(JSON.parse(JSON.stringify(warned))).traces.map((t) => t.warning)).toEqual(["cut off at the top (2 of 3 points)", undefined]);
+    const csv = plotToCsv(warned);
+    for (const got of [parsePlot(csv), plotHeader(csv), plotColumns(csv, ["fit"])]) expect(got.traces[0]!.warning).toBe("cut off at the top (2 of 3 points)");
+  });
+
+  it("a trace that was cut off: export and open says where again, beside another trace's rows; nothing is read across a gap", () => {
+    const cut = { low: -2.22, high: 2.88, sides: "..^^^._" };
+    const t = { name: "CH1", unit: "V", y: [0, 0, NaN, NaN, NaN, 1, NaN], kind: "function" as const, warning: "cut off", cut };
+    const one: PlotData = { schemaVersion: 1, x: { name: "time", unit: "s", values: [0, 1, 2, 3, 4, 5, 6] }, traces: [t] };
+    expect(checkPlot(JSON.parse(JSON.stringify(one))).traces[0]!.cut).toEqual(cut);
+    for (const bad of [{ ...cut, sides: "..^" }, { ...cut, sides: "..xxx._" }, { ...cut, high: -9 }, "x"]) expect(checkPlot({ ...one, traces: [{ ...t, cut: bad }] }).traces[0]!.cut).toBeUndefined();
+    const csv = plotToCsv(one);
+    expect(csv).toContain("# cut: CH1 = -2.22 to 2.88: 2. 3^ 1. 1_");
+    for (const got of [parsePlot(csv), plotColumns(csv, ["CH1"])]) expect(got.traces[0]).toMatchObject({ kind: "function", warning: "cut off", cut });
+    // A count that isn't the file's: no cut, and nothing written out by it.
+    expect(parsePlot(csv.replace("3^", "999999999^")).traces[0]!.cut).toBeUndefined();
+    const two = parsePlot(plotToCsv({ ...one, traces: [t, { name: "b", x: [0.5, 5.5], y: [1, 2] }] }));
+    expect(two.x.values).toEqual([0, 0.5, 1, 2, 3, 4, 5, 5.5, 6]);
+    expect(two.traces[0]!.cut!.sides).toBe("...^^^.._");
+    for (const p of [one, two]) {
+      const c = p.traces[0]!, at = (x: number) => traceAt(c, p.x.values, x);
+      expect([at(0.5), at(1), at(5)]).toEqual([0, 0, 1]);
+      expect([1.5, 2, 3, 4.5, 5.2, 6, 7].map(at)).toEqual(Array(7).fill(undefined));
+    }
+    // A difference with it has nothing there either.
+    const d = differenceTrace({ ...one, traces: [{ name: "a", y: [1, 1, 1, 1, 1, 1, 1] }, t] }, 0, 1);
+    expect(d.y).toEqual([1, 1, NaN, NaN, NaN, 0, NaN]);
   });
 
   it("Export CSV then Open gives the same traces, kinds and parameters", () => {

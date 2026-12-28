@@ -9,6 +9,7 @@ import { UseBar } from "../chat/AiPicker.tsx";
 import { lazyPanel } from "../lazy-panel.tsx";
 import { accountText, OwnAccounts } from "./Accounts.tsx";
 import { limitText } from "./ai-amounts.ts";
+import { Asking } from "./Asking.tsx";
 import { size } from "./Backups.tsx";
 import { inviteMessage } from "./invite-message.ts";
 import { settingsSection } from "./model.ts";
@@ -104,6 +105,13 @@ export function ServerSection({ client, me, toast }: { client: SettingsClient; m
 
       <div className="server-head"><h4>People</h4><button type="button" className="primary" onClick={() => setInviting(true)}>Invite someone…</button></div>
       {inviting && <Invite client={client} invites={access.invites} ai={ai} me={me} act={act} allow={allow} close={() => setInviting(false)} toast={toast} />}
+      {access.asking && <Asking asking={access.asking} client={client} act={act} toast={toast} />}
+      {access.bringing !== undefined && (
+        <div className="chat-actions">
+          <button type="button" className={`chip${access.bringing ? " on" : ""}`} aria-pressed={access.bringing} onClick={() => void act(client.call("access.bringing", { on: !access.bringing }))}>People may bring others</button>
+          <span className="muted">{access.bringing ? "On: anybody here can invite somebody new to a knowledge base of theirs. They don't come into the shared one." : "Off: only owners bring somebody new. Who is here stays, and people can still let each other in."}</span>
+        </div>
+      )}
       <ul className="server-list" aria-label="People">
         {access.people.map((p) => {
           const own = ai.people.find((x) => x.name === p.name), here = server.people.find((x) => x.name === p.name);
@@ -115,7 +123,7 @@ export function ServerSection({ client, me, toast }: { client: SettingsClient; m
             <li key={p.name}>
               <div className="server-line">
                 <span className="server-name" title={here?.here ? "Here now" : here?.lastSeen ? `Last seen ${day(here.lastSeen)}` : "Not signed in"}><span className={`server-dot${here?.here ? " in" : ""}`} role="img" aria-label={here?.here ? "here now" : "not here"} />{p.name}{mine && <span className="muted"> (you)</span>}</span>
-                {mine ? <span>Owner</span> : <select aria-label={`Permissions of ${p.name}`} value={p.level} onChange={(e) => void act(client.call("access.setLevel", { person: p.name, level: e.target.value as AccessLevel }))}>{LEVELS.map(([l, n]) => <option key={l} value={l}>{n}</option>)}</select>}
+                {mine ? <span>Owner</span> : p.guest ? <span className="muted" title="Somebody here brought them to a knowledge base of theirs. They don't see the shared one. To let them in: Settings, Your knowledge bases, Shared, People">Not in Shared</span> : <select aria-label={`Permissions of ${p.name}`} value={p.level} onChange={(e) => void act(client.call("access.setLevel", { person: p.name, level: e.target.value as AccessLevel }))}>{LEVELS.map(([l, n]) => <option key={l} value={l}>{n}</option>)}</select>}
                 <span>Server AI: <button type="button" className="mini" aria-expanded={shown} aria-label={`What ${p.name} can use`} onClick={() => setOpen(shown ? undefined : p.name)}>{owner ? "All" : names.join(", ") || (waiting.length ? "None yet" : "None")} {shown ? "▴" : "▾"}</button></span>
                 {owner ? <span className="muted">no limit</span> : ai.off ? <span className="muted">off</span> : top && <UseBar use={top} words />}
                 {!mine && <button type="button" className="mini server-end" aria-label={`${nowhere ? "Remove" : "Sign out"} ${p.name}`} onClick={() => setLeaving(p.name)}>{nowhere ? "Remove…" : "Sign out…"}</button>}

@@ -1,0 +1,64 @@
+# The two programs a Qixi server downloads beside Qixi itself (Q0064, Q0113): ngspice 47 and Niulang's native engine, for
+# linux-x64 and linux-arm64. Built by the workflows that build them for the tests, then tried on plain Ubuntu 22.04 and 24.04.
+#
+# Starts when a branch named test/programs… is pushed (linux-tests.yml leaves those alone), or by hand. It publishes nothing:
+# scripts/publish-server-programs.sh takes the files of one run of this, with the sources their licences ask for, to a draft
+# release, and prints the lines for scripts/server-programs.tsv. A person publishes the draft.
+name: Server programs
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["test/programs**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: server-programs-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ngspice:
+    uses: ./.github/workflows/ngspice.yml
+    with:
+      only: linux-both
+
+  engine:
+    uses: ./.github/workflows/native-engine.yml
+
+  try:
+    name: Both on Ubuntu ${{ matrix.ubuntu }}, ${{ matrix.system }}
+    needs: [ngspice, engine]
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [linux-x64, linux-arm64]
+        ubuntu: ["22.04", "24.04"]
+    runs-on: ubuntu-${{ matrix.ubuntu }}${{ matrix.system == 'linux-arm64' && '-arm' || '' }}
+    timeout-minutes: 15
+    env:
+      SYSTEM: ${{ matrix.system }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        with:
+          pattern: "*-${{ matrix.system }}"
+          merge-multiple: true
+          path: ${{ runner.temp }}/programs
+      - name: They start, and hold their licences
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/programs"
+          mkdir engine ngspice
+          tar -xzf "niulang-engine-$SYSTEM.tar.gz" --strip-components=1 -C engine
+          tar -xzf "ngspice-$SYSTEM.tar.gz" --strip-components=1 -C ngspice
+          printf '%s\n' '{"type":"request","id":"1","method":"info","params":{}}' '{"type":"stop"}' | env -i engine/niulang-occt-worker | tee info.txt | cut -c1-400
+          grep -q '"methods"' info.txt
+          "$GITHUB_WORKSPACE/scripts/ngspice-smoke.sh" "$PWD/ngspice"
+          for f in engine/LICENSE engine/THIRD-PARTY-NOTICES.md engine/MANIFEST.txt engine/licenses/{LGPL-2.1,OCCT_LGPL_EXCEPTION,GPL-3.0,GCC-runtime-library-exception-3.1}.txt ngspice/COPYING; do
+            [ -s "$f" ] || { echo "$f is missing"; exit 1; }
+          done
+          sha256sum ./*.tar.gz | tee -a "$GITHUB_STEP_SUMMARY"

@@ -3,6 +3,7 @@
  * CSS), loaded the first time a Markdown text is drawn (batch 41 p2, F20). KaTeX and its fonts are bundled, so it
  * works offline (D0009). Raw HTML in the text is never rendered.
  */
+import { kbAddress } from "@zhinu/core/kb-address";
 import "katex/dist/katex.min.css";
 import { useMemo } from "react";
 import { isOutsideLink, type MarkdownLinks } from "./Markdown.tsx";
@@ -32,7 +33,7 @@ const rehypePlugins: Options["rehypePlugins"] = [[rehypeKatex, { throwOnError: f
 function ownPicture(src: string): string | undefined {
   try {
     const u = new URL(src, location.origin);
-    return src && u.origin === location.origin && u.pathname.startsWith("/kb-file/") && /\.(png|jpe?g|gif|webp|svg)$/i.test(u.pathname) ? u.pathname : undefined;
+    return src && u.origin === location.origin && u.pathname.startsWith("/kb-file/") && /\.(png|jpe?g|gif|webp|svg)$/i.test(u.pathname) ? kbAddress(u.pathname) : undefined;
   } catch {
     return undefined;
   }

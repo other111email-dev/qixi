@@ -14,7 +14,7 @@ import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, writeFileS
 import { join } from "node:path";
 import { type Actor, isUsable, type RunRecordV2, SIM_MODEL_KIND, SIM_MODEL_SCHEMA_VERSION, type SimModelEntry, type SimSetupMethods, type SpiceNetlist, type TestbenchListing, SIM_SETUP_FILE, setupText, emptySetup, applySetupOps, endsControl, startsControl } from "@zhinu/core";
 import { benchFolderName, benchTakes, fitsMatch, formerPathsOf, hasTestbenchMeta, isTestbench, parseFits, readCellReadme, TESTBENCH_FOR, TESTBENCH_FITS, TESTBENCH_SLOT, TESTBENCH_TESTS, TESTBENCHES_DIR, testbenchFits, testbenchSlot, testbenchTests, type SlotCandidate, type TestbenchFits } from "@zhinu/kb";
-import { isLibraryPartId, writeTestbenchesReadmes } from "@zhinu/kb-host";
+import { cellIndexOnce, isLibraryPartId, writeTestbenchesReadmes } from "@zhinu/kb-host";
 import { writeCellMeta } from "../workspace.ts";
 import type { RunHost } from "./run-handlers.ts";
 
@@ -214,7 +214,7 @@ async function libraryBench(kb: string, host: RunHost, device: { path: string; m
   if (!test) throw new Error(`"${p.test ?? p.name}" can't be a bench's test name: use letters and digits ("r-vs-lux")`);
   const tests = [...new Set([...(device ? [String(device.meta.id)] : []), ...p.tests])];
   // A library never points into projects (Q0045): only library parts in tests:; project cells fit through fits:.
-  const notParts = tests.filter((id) => !isLibraryPartId(kb, id));
+  const index = cellIndexOnce(kb), notParts = tests.filter((id) => !isLibraryPartId(kb, id, index()));
   if (notParts.length) throw new Error(`A bench in libraries/${TESTBENCHES_DIR}/ names only library parts in tests: (${notParts.join(", ")} ${notParts.length === 1 ? "isn't one" : "aren't"}). Give fits: for project cells, or make the bench in a project (project)`);
   const folder = device ? benchFolderName({ keywords: device.meta.keywords, name: device.meta.name, folder: device.path.split("/").pop() }, test) : `${benchSlug(p.fits?.kind ?? "part") || "part"}-${test}`;
   writeTestbenchesReadmes(kb);

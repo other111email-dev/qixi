@@ -403,8 +403,12 @@ button.icon-round.primary { font-size: 15px; font-weight: 700; }
 .chat-divider::before, .chat-divider::after { content: ""; flex: 1; border-top: 1px solid var(--border); }
 .chat-divider > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 80%; }
 .chat-settings { display: flex; flex-direction: column; gap: 8px; padding: 10px; border-bottom: 1px solid var(--border); background: var(--bar); }
+/* Over the messages it scrolls when there is no room for all of it, never under the message box; the list of AIs stays whole over the model's form. */
+.chat-middle > .chat-settings { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
+.chat-middle > .chat-settings:has(+ .chat-settings) { flex-shrink: 0; }
+.chat-settings fieldset { min-width: 0; }
 .chat-settings label { display: flex; flex-direction: column; gap: 3px; color: var(--muted); font-size: 12px; }
-.chat-settings input, .chat-settings select { font: inherit; font-size: 13px; padding: 4px 6px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); color: var(--fg); }
+.chat-settings input, .chat-settings select, .chat-settings textarea { font: inherit; font-size: 13px; padding: 4px 6px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); color: var(--fg); }
 .chat-settings p { margin: 0; font-size: 12px; }
 .chat-settings-actions { display: flex; gap: 6px; }
 .chat-settings-actions button { font: inherit; padding: 4px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); color: var(--fg); cursor: pointer; }
@@ -701,6 +705,8 @@ kbd { font-family: "DejaVu Sans Mono", ui-monospace, monospace; font-size: 12px;
 .ctx-menu button { all: unset; display: flex; gap: 6px; align-items: center; padding: 6px 10px; border-radius: 8px; cursor: pointer; }
 .ctx-menu button:hover:not(:disabled), .ctx-menu button:focus-visible { background: color-mix(in srgb, var(--accent) 18%, transparent); }
 .ctx-menu button:disabled { opacity: 0.5; cursor: default; }
+.ctx-menu button:has(> small) { flex-direction: column; align-items: flex-start; gap: 1px; box-sizing: border-box; width: 100%; }
+.ctx-menu button > small { font-size: 11.5px; }
 /* A .chip toggle inside a menu (D0187, the box's Explode / Collapse): keeps the chip look under the menu's button reset. */
 .ctx-menu button.chip { align-self: flex-start; padding: 4px 12px; border: 1px solid var(--border); border-radius: 999px; background: var(--bg); }
 .ctx-menu button.chip.on { background: color-mix(in srgb, var(--accent) 22%, transparent); border-color: var(--accent); }
@@ -924,6 +930,9 @@ body:has(> .popout-note) > .dv-popout-window { position: relative !important; fl
 .chat-settings .chat-consent p { margin: 0; }
 .chat-settings .chat-consent form { display: flex; flex-direction: column; gap: 6px; }
 .chat-settings .chat-consent input { min-width: 0; }
+.agent-step { display: flex; flex-direction: column; gap: 6px; }
+.agent-copy { display: flex; gap: 4px; align-items: center; }
+.agent-copy input, .agent-copy textarea { flex: 1; min-width: 0; resize: none; font-family: ui-monospace, monospace; font-size: 12px; }
 /* The Server page: tables, what needs a look, and what opens under a row. */
 .server-page { display: flex; flex-direction: column; gap: 6px; }
 .server-page h4 { margin: 12px 0 2px; }
@@ -1474,6 +1483,21 @@ body:has(> .popout-note) > .dv-popout-window { position: relative !important; fl
 .files-window-pane { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 .files-window-pane[hidden] { display: none; }
 .files-window-pane > * { flex: 1; min-height: 0; }
+/* The knowledge base one is in, above both tabs (Qixi Q0118), and its menu: .chat-menu, below the row and as wide. */
+.kb-switch { position: relative; flex: none; padding: 6px 6px 0; background: var(--bar); }
+.kb-row { all: unset; box-sizing: border-box; width: 100%; display: flex; align-items: baseline; gap: 6px; padding: 4px 10px; border: 1px solid transparent; border-radius: 10px; cursor: pointer; font-size: 12px; white-space: nowrap; }
+.kb-row b { font-size: 14px; overflow: hidden; text-overflow: ellipsis; }
+.kb-row .muted { overflow: hidden; text-overflow: ellipsis; flex: 1 1 0; }
+.kb-row i { font-style: normal; color: var(--muted); }
+.kb-row:hover, .kb-row[aria-expanded=true] { background: color-mix(in srgb, var(--accent) 10%, transparent); border-color: var(--border); }
+.kb-row:focus-visible { outline: 2px solid var(--accent); }
+.kb-menu { background: var(--bar); left: 6px; right: 6px; top: 100%; min-width: 0; margin-top: 2px; max-height: 60vh; overflow-y: auto; }
+.kb-menu a { box-sizing: border-box; display: flex; flex-direction: column; gap: 2px; padding: 6px 8px; border-radius: 8px; font-size: 13px; color: inherit; text-decoration: none; overflow-wrap: anywhere; }
+.kb-menu a:hover, .kb-menu a:focus-visible { background: color-mix(in srgb, var(--accent) 14%, transparent); outline: none; }
+.kb-menu a.on { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+.kb-menu a .muted { font-size: 12px; }
+.kb-menu hr { width: 100%; border: 0; border-top: 1px solid var(--border); margin: 3px 0; }
+.copy-dialog .chat-actions .field-input { flex: 1 1 12em; width: auto; }
 /* A workspace's filter box above its tree (Niulang's, L9): the shared input look. */
 .items-filter-wrap { flex: none !important; padding: 6px 6px 2px; background: var(--bar); }
 .items-filter-wrap input { width: 100%; box-sizing: border-box; }
@@ -1890,6 +1914,8 @@ button.danger:disabled { opacity: 0.45; cursor: default; }
 .example-news { width: max-content; border-radius: 12px; } /* its words wrap where the window is narrow: none are cut */
 .example-news > span { white-space: normal; }
 .example-news > button { flex: none; }
+.example-news-at { position: absolute; left: 0; top: 0; width: 1px; height: 1px; pointer-events: none; } /* where its window is, on screen or not */
+.agent-made { position: fixed; z-index: 1500; bottom: 20px; } /* over every window, under a toast */
 
 /*
  * The Knowledge window (Qixi Q0043, batch 38 b6; mockup apps/zhinu/docs/mockups/knowledge-wiki-batch-38.html, revision 5):

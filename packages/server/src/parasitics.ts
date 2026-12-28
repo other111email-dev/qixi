@@ -10,7 +10,8 @@ import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { asGiven, type BoardStack, boardStack, capacitanceCannot, collectDrcItems, copperKey, type DrcItem, type Layout, type NetParasitics, PARASITICS_LIMITS, PARASITICS_SCHEMA_VERSION, poursUnfit, printSteps, inTurns, sideBySideSteps } from "@zhinu/board";
+import { collectDrcItems, type DrcItem, type Layout } from "@zhinu/board";
+import { asGiven, type BoardStack, boardStack, capacitanceCannot, copperKey, type NetParasitics, PARASITICS_LIMITS, PARASITICS_SCHEMA_VERSION, poursUnfit, printSteps, inTurns, sideBySideSteps } from "@zhinu/board/parasitics";
 import type { Actor, Methods } from "@zhinu/core";
 import { layoutDirOf } from "./cell-views.ts";
 import type { JobRunner } from "./jobs.ts";

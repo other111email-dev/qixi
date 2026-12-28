@@ -8,7 +8,8 @@
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { autoroute, clockAmpBoard, collectDrcItems, type Layout, poly, resolveRules, routeItems, topCell, unroutedNets, unrouteOps } from "@zhinu/board";
+import { autoroute, collectDrcItems, type Layout, poly, resolveRules, routeItems, topCell, unroutedNets, unrouteOps } from "@zhinu/board";
+import { clockAmpBoard } from "@zhinu/board/testing";
 import type { Actor, HistoryBatch, NetlistResult } from "@zhinu/core";
 import { historyLines } from "@zhinu/agent";
 import { describe, expect, it } from "vitest";

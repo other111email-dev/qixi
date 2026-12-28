@@ -7,7 +7,7 @@
 import type { Method, Methods as NiulangMethods, NiulangSessionMethods } from "@niulang/core";
 import type { NiulangCall } from "@niulang/kb/tools";
 import { whoami } from "@qixi/workbench";
-import { type Actor, connectSession, type Methods, type SessionClient } from "@zhinu/core";
+import { type Actor, connectSession, type Methods, type SessionClient, kbAddress } from "@zhinu/core";
 import { type CallsWrapper, wrapCalls } from "./calls.ts";
 
 export type NiulangClient = SessionClient<Methods & NiulangSessionMethods>;
@@ -16,7 +16,7 @@ export async function connect(): Promise<{ client: NiulangClient; me: Actor }> {
   const who = await whoami();
   const me: Actor = { kind: "human", id: who?.name || "Guest" };
   const proto = location.protocol === "https:" ? "wss" : "ws";
-  const raw = await connectSession<Methods & NiulangSessionMethods>(`${proto}://${location.host}/rpc`, me, WebSocket, 30_000, { app: "niulang" }).catch((e: Error) => {
+  const raw = await connectSession<Methods & NiulangSessionMethods>(`${proto}://${location.host}${kbAddress("/rpc")}`, me, WebSocket, 30_000, { app: "niulang" }).catch((e: Error) => {
     // `served`: Qixi answered a moment ago and its session didn't, for no reason it gave.
     throw Object.assign(e, { served: !!who && /^(Couldn't connect|Connection closed)/.test(e.message) });
   });

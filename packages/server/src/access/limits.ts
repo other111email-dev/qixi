@@ -17,6 +17,8 @@ import type { ServerLimits } from "./server-mode.ts";
 
 /** How often a running simulation's folder and the free space are looked at. A choice: a file listing a second costs nothing beside ngspice. */
 const WATCH_MS = 1000;
+/** How often a full knowledge base is measured again at most. Chosen: listing its files takes the disk a while. */
+const MEASURE_MS = 60_000;
 
 const mb = (bytes: number) => (bytes < 10 * 1024 * 1024 ? Math.round((bytes / 1024 / 1024) * 10) / 10 : Math.round(bytes / 1024 / 1024));
 
@@ -67,6 +69,9 @@ export class Limits {
   private kbBytes = 0;
   /** Resolves when the knowledge base has been measured. */
   readonly measured: Promise<void>;
+  /** Written since it was measured, by everybody whom limits hold for; and when that was. */
+  private since = 0;
+  private measuredAt = 0;
 
   constructor(settings: ServerLimits, kb: string, o: { now?: () => number; free?: () => number } = {}) {
     this.settings = settings;
@@ -77,7 +82,13 @@ export class Limits {
       return s.bavail * s.bsize;
     });
     // Once at each start: the nightly backup restarts the server, so it is at most a day old.
-    this.measured = settings.freeBytes !== undefined ? Promise.resolve() : folderBytes(kb).then((n) => void (this.kbBytes = n));
+    this.measured = settings.freeBytes !== undefined && settings.kbBytes === undefined ? Promise.resolve() : this.measure();
+  }
+
+  private async measure(): Promise<void> {
+    this.measuredAt = this.now();
+    this.since = 0;
+    this.kbBytes = await folderBytes(this.kb);
   }
 
   /** Space that stays free: as set, else room for one more copy of the knowledge base (the next backup) and one upload. */
@@ -106,11 +117,18 @@ export class Limits {
 
   wrote(person: string, bytes: number): void {
     this.use(person).wrote += bytes;
+    this.since += bytes;
   }
 
   /** Why this person can't write any more, or undefined. `running`: bytes on the disk already but not counted as theirs yet. */
   full(person: string, running = 0, disk = true): string | undefined {
     if (disk && this.freeNow() < this.floor) return "the server's disk is nearly full: its owner has to make room";
+    const most = this.settings.kbBytes;
+    if (most !== undefined && this.kbBytes + this.since + running >= most) {
+      // What was sent isn't all kept: looked at again, for the next try.
+      if (this.now() - this.measuredAt >= MEASURE_MS) void this.measure();
+      return `this knowledge base is as large as this server lets one be (${mb(most)} MB): ask whoever runs the server for more room`;
+    }
     const day = this.settings.dayBytes;
     if (day !== undefined && this.use(person).wrote + running >= day) return `you have written ${mb(day)} MB today, as much as this server's owner allows in a day (it counts again from 00:00 UTC)`;
     return undefined;

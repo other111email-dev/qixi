@@ -86,7 +86,7 @@ test("Niulang: face, edge and item cards in the corner; a split face's pieces", 
   await expect(card).toContainText("part · 1 feature");
   await expect(card.getByTestId("details-item")).toHaveText("Cards block");
   await card.getByRole("button", { name: "Ask about Cards block" }).click();
-  await expect(page.locator(".chat")).toContainText("no model chosen");
+  await expect(page.locator(".chat")).toContainText("Choose an AI");
   await page.keyboard.press("Escape");
   await expect(card).toHaveCount(0);
 

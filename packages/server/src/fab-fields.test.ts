@@ -2,7 +2,8 @@
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { boardWithFilter, JLC_2LAYER, LAYOUT_SCHEMA_VERSION, type Layout, boardFromLayout, jlcAssembly, jlcReportText } from "@zhinu/board";
+import { JLC_2LAYER, LAYOUT_SCHEMA_VERSION, type Layout, boardFromLayout, jlcAssembly, jlcReportText } from "@zhinu/board";
+import { boardWithFilter } from "@zhinu/board/testing";
 import { expect, it } from "vitest";
 import { jlcFolder, withSchematicFields, writeJlcFabPackage } from "./fab-package.ts";
 

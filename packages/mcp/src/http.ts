@@ -11,7 +11,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { type Actor, aliasToolCalls, type JoinOptions, type SessionClient } from "@zhinu/core";
 import { bridgeActor, ModelState, modelNotReportedNote } from "./actor.ts";
-import { MCP_INSTRUCTIONS } from "./instructions.ts";
+import { FIRST_ANSWER, MCP_INSTRUCTIONS } from "./instructions.ts";
 import { registerSayModel } from "./say-model.ts";
 import { type Bridge, registerTools } from "./tools.ts";
 
@@ -77,13 +77,18 @@ export function mcpHttp<C extends McpCaller>(o: McpHttpOptions<C>): { handle(req
   const start = async (caller: C): Promise<StreamableHTTPServerTransport> => {
     const server = new McpServer({ name: "zhinu", version: "0.0.0" }, { instructions: MCP_INSTRUCTIONS });
     const state = new ModelState(undefined), session = randomUUID().slice(0, 8);
-    const note = modelNotReportedNote(() => state.current()?.model, () => server.server.getClientVersion());
+    const note = modelNotReportedNote(() => state.current()?.model, () => server.server.getClientVersion(), true);
+    let first = true;
     const actor = () => {
       const m = state.current();
       return bridgeActor({ model: m?.model, modelFrom: m?.from, client: server.server.getClientVersion(), onBehalfOf: caller.person, session });
     };
     const bridge = registerTools(server, {
-      url: "this Qixi", actor, programs: false, connect: (a, join) => o.connect(caller, a, join), firstCallNote: () => note.take(),
+      url: "this Qixi", actor, programs: false, connect: (a, join) => o.connect(caller, a, join), firstCallNote: () => {
+        const n = note.take(), lines = [...(first ? [FIRST_ANSWER] : []), ...(n ? [n] : [])];
+        first = false;
+        return lines;
+      },
       // Once the agent has said its model, the next call is recorded with it.
       beforeCall: async () => undefined,
     });
