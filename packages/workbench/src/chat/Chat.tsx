@@ -469,10 +469,14 @@ export function Chat(p: ChatProps) {
     store.sent = true;
     store.historyKey = p.historyKey;
     askedKey.current = p.historyKey;
+    const extra = p.extraAttachments?.(t) ?? [];
+    // Taking a message's references out counts as a change of what waits for the box (Zhinü's askStore), and that shows
+    // the person's own chat: not for one that goes by itself.
+    if (fromQueue) store.seen.insert = insert.version();
     const attachments = [...store.pending.map((a) => {
       const g = store.removedGps.get(a);
       return g?.keep ? { ...a, text: `${a.text ? `${a.text}\n` : ""}Location where it was taken: ${g.lat}, ${g.lon}` } : a;
-    }), ...(p.extraAttachments?.(t) ?? [])];
+    }), ...extra];
     // On its way it is nowhere else, a PDF without a word too: no reload until it is there, or back in the box.
     const sent = keepOverReload({ keep: () => false });
     store.pending = [];
@@ -484,7 +488,11 @@ export function Chat(p: ChatProps) {
       const focus = { ...p.focus?.(), ...(chatBar.get().front ? { window: chatBar.get().front } : {}) };
       await host.send(t, attachments, Object.keys(focus).length ? focus : undefined);
     } catch (e) {
-      if (p.sendFailed?.(e as Error, t, spoken, attachments, again)) return true;
+      if (p.sendFailed?.(e as Error, t, spoken, attachments, again)) {
+        // Its pictures wait again, for the person's yes.
+        if (fromQueue) store.seen.pending = store.pending.length;
+        return true;
+      }
       if (!here.current) boxed = false; // the box went with the chat's window: the message stays in the transcript
       const why = plainError(e);
       const line: ChatItem = { kind: "error", text: why === MAYBE_DONE ? "The connection went before the answer came, so this message may have been sent or not." : `Not sent. ${why}` };
