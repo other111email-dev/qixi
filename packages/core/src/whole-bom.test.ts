@@ -154,10 +154,76 @@ it("another voltage or tolerance is another part: not added up, not bought under
   expect(r.l.said.join("\n")).toMatch(/C1 in v: Voltage 10V → 50V, but still ordered as MPN CAP-10V/);
   const checked = (kind: "agent" | "person") => cell(keepGivenFor(p, t, t, "v", { checked: { refs: ["C1"], by: "some-model", kind, at: "2026-12-27T21:00:00Z" } }));
   expect(checked("agent").need).toEqual({ "CAP-10V": 2 });
-  expect(checked("agent").l.said.join("\n")).toMatch(/In v, C1: its number was checked by an agent \(some-model\), and by no person yet/);
+  expect(checked("agent").l.said.join("\n")).toMatch(/In v, C1: its number was checked by an agent \(some-model\), and no person has checked it yet/);
   expect(checked("person").notes).toBe("");
   // One number drawn for two voltages is one part, and said.
   expect(list([drawn("t", [cap("C1", N), cap("C2", { ...N, Voltage: "50V" })])]).l.said.join()).toMatch(/CAP-10V is the number of 10V and of 50V/);
+});
+
+it("a linked cell's own number isn't bought for another voltage or value", () => {
+  const amp = bought("amp", "M", "AMP-1"), u = (link: object) => drawing([sym("U1", { Value: "amp", ...link }, { lib: "x:amp" })]);
+  for (const link of [{ Zhinu_Item: "amp", MPN: "AMP-1" }, { Zhinu_Item: "amp" }, { Design: "amp" }]) {
+    const of = (fields: Record<string, string>) => { const p = u(link); return list([{ id: "t", title: "t", drawing: p, configs: keepGivenFor(p, undefined, configs([{ row: "v", changes: { U1: { fields } } }]), "v") }, amp], v); };
+    const volts = of({ Voltage: "50V" }), other = of({ Value: "other" });
+    expect([volts.need, other.need]).toEqual([{ "amp 50V": 1 }, { other: 1 }]);
+    for (const r of [volts, other]) expect([r.l.said.join(), r.l.lines[0]!.check.join(), buyCsv(r.w, emptyPlan(), r.l).split("\r\n")[1]]).toEqual([1, 2, 3].map(() => expect.stringContaining("Counted by its value, without that")));
+    expect(of({ Note: "x" })).toMatchObject({ need: { "AMP-1": 1 }, notes: "" });
+    expect(of({ Voltage: "50V", MPN: "AMP-50" }).need).toEqual({ "AMP-50": 1 });
+  }
+  // Another cell first, and then another voltage: that cell's number isn't its either.
+  const p = u({ Zhinu_Item: "amp" }), t = configs([{ row: "b", changes: { U1: { replace: "amp2" } } }, { row: "v", basedOn: "b", changes: { U1: { fields: { Voltage: "50V" } } } }]);
+  expect(list([{ id: "t", title: "t", drawing: p, configs: t }, amp, bought("amp2", "M", "AMP-2")], v).need).toEqual({ "amp2 50V": 1 });
+});
+
+it("a cell that only a Design field names is opened, as configs and the layout do", () => {
+  const amp = drawn("amp", [sym("R1", { Value: "1k", MPN: "K1" }), sym("R2", { Value: "1k", MPN: "K1" })]);
+  const of = (fields: Record<string, string>, ...cells: BomCell[]) => list([drawn("t", [sym("U1", fields, { lib: "x:amp" })]), ...cells], ["As drawn"]).need;
+  expect(of({ Value: "amp", Design: "amp" }, amp)).toEqual({ K1: 2 });
+  // By its name, as the layout takes it; two of that name can't be told apart.
+  const byName = (named: string | { why: string }) => { const w = wholeBom("t", Object.assign(from(drawn("t", [sym("U1", { Value: "x", Design: "My amp" }, { lib: "x:amp" })]), amp), { named: () => named })); return buyList(w, { boards: {} }, one); };
+  expect(byName("amp").lines).toMatchObject([{ part: "mpn:K1", need: 2 }]);
+  expect(byName({ why: "2 cells are named My amp" })).toMatchObject({ complete: false, missing: [expect.stringContaining("U1: 2 cells are named My amp")] });
+  // One that names no cell here is a field like any other.
+  expect(of({ Value: "amp", Design: "by Ann" }, amp)).toEqual({ amp: 1 });
+});
+
+it("what isn't known of one of two cells with one number is said, whichever comes first", () => {
+  const m = (id: string, more: Partial<BomCell> = {}) => ({ ...bought(id, "M", "S-1"), ...more }), hand = { configs: { ...configs([]), lines: [{ id: "b", name: "Battery", qty: 2, kind: "buy" as const, by: "Ben", at: "2026-12-27T00:00:00Z" }] } };
+  for (const more of [hand, { problems: ["It can't be read"] }]) {
+    const [a, b] = [["m1", "m2"], ["m2", "m1"]].map((o) => list([asm("t", [["A", o[0]!], ["B", o[1]!]]), m("m1"), m("m2", more)]));
+    expect([a!.l.complete, b!.l.complete]).toEqual([false, false]);
+    expect([b!.missing, b!.w.parts]).toEqual([a!.missing, a!.w.parts]);
+    expect(a!.need).toEqual({ "S-1": 2 });
+  }
+});
+
+it("the copied list says on each line what is to be checked of it", () => {
+  const csv = (r: ReturnType<typeof list>) => buyCsv(r.w, emptyPlan(), r.l).split("\r\n");
+  const p = drawing([sym("R1", { Value: "10k", MPN: "RC-10K" })]), old = configs([{ row: "v", changes: { R1: { fields: { Value: "22k", MPN: "RC-22K" } } } }]);
+  const r = list([{ id: "t", title: "t", drawing: p, configs: keepGivenFor(p, old, setRow(old, { row: "v", changes: { R1: { fields: { Value: "47k", MPN: "RC-22K" } } } }), "v") }], v);
+  expect(csv(r)[1]).toMatch(/RC-22K,1,R1 in v: the config doesn't say which part its number was given for/);
+  expect([r.l.complete, r.l.sure, csv(r)[2]]).toEqual([true, false, expect.stringMatching(/^"?TO CHECK: In v, R1/)]);
+  expect(csv(list([drawn("t", [sym("R1", { Value: "22k", MPN: "X" }), sym("R2", { Value: "47k", MPN: "X" })])]))[1]).toContain("X is the number of 22k and of 47k");
+  expect(csv(list([asm("t", [["B", "b"]]), drawn("b", [sym("R1", { Value: "1k", MPN: "K" })], { board: true })]))[1]).toContain("assembled or bare");
+  expect(list([drawn("t", [sym("R1", { Value: "1k", MPN: "K" })])]).l.sure).toBe(true);
+});
+
+it("parts that only a shop's number tells apart aren't added up", () => {
+  const r = list([drawn("t", [sym("R1", { Value: "22k", LCSC: "C22" }), sym("R2", { Value: "22k", LCSC: "C33" }), sym("R3", { Value: "22k", "LCSC Part #": "C22" })])]);
+  expect(r.l.lines.map((l) => [r.w.parts[l.part]!.name.replace(/^.*(?=22k)/, ""), l.need])).toEqual([["22k, LCSC C22", 2], ["22k, LCSC C33", 1]]);
+  expect(r.l.said.join()).toMatch(/LCSC C22 and .*LCSC C33: They|LCSC C33/);
+});
+
+it("who gave a number is kept: a doubtful one taken out and written again by an agent isn't sure", () => {
+  const p = drawing([sym("R1", { Value: "10k" })]), at = "2026-12-27T00:00:00Z", agent = { given: { by: "some-model", kind: "agent" as const, at } }, person = { given: { by: "Ben", kind: "person" as const, at } };
+  const write = (t: CellRowsTable, fields: Record<string, string>, by: object) => parseCellTable(cellTableText(keepGivenFor(p, t, setRow(t, { row: "v", changes: { R1: { fields } } }), "v", by)));
+  let t = write(write(configs([]), { Value: "22k", MPN: "RC-22K" }, person), { Value: "47k", MPN: "RC-22K" }, agent);
+  t = write(write(t, { Value: "47k" }, agent), { Value: "47k", MPN: "RC-22K" }, agent);
+  const of = (x: CellRowsTable) => list([{ id: "t", title: "t", drawing: p, configs: x }], v);
+  expect(of(t).l.lines[0]!.check.join()).toContain("its number was given by an agent (some-model), and no person has checked it yet");
+  expect(JSON.parse(cellTableText(t).split("\n")[0]!).schemaVersion).toBe(4);
+  expect(of(keepGivenFor(p, t, t, "v", { checked: { refs: ["R1"], ...person.given } })).l.sure).toBe(true);
+  expect(of(write(configs([]), { Value: "47k", MPN: "RC-47K" }, person)).l.sure).toBe(true);
 });
 
 it("one servo in the drawing and the assembly: changed on one side only, it is said and not counted", () => {

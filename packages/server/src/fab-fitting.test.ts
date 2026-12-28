@@ -2,7 +2,8 @@
  * Which part of a placed cell a mark in its schematic is about (batch 49 item 10): its designator may be another part's
  * by now. By the symbol's id where the copy has it, else by what the parts look like; else as it was when placed, and said.
  */
-import { boardFromLayout, boardWithAmp, boardWithFilter, jlcAssembly, type Layout, topCell } from "@zhinu/board";
+import { boardFromLayout, jlcAssembly, type Layout, topCell } from "@zhinu/board";
+import { boardWithAmp, boardWithFilter } from "@zhinu/board/testing";
 import { applyRow, type CellRow, type CellRowsTable, type Project } from "@zhinu/core";
 import { expect, it } from "vitest";
 import { builtOtherwise, type CellAsBuilt, fittingsOf, fittingsText } from "./fab-fitting.ts";

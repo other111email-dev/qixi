@@ -141,6 +141,7 @@ export * from "./trash-protocol.ts";
 // Copying a project between two Qixis (Qixi Q0063).
 export * from "./project-copy.ts";
 export * from "./access-protocol.ts";
+export * from "./kbs-protocol.ts";
 export * from "./shared-server.ts";
 export * from "./backup-protocol.ts";
 export * from "./ai-protocol.ts";
@@ -161,6 +162,9 @@ export * from "./system-protocol.ts";
 export * from "./units.ts";
 export * from "./units-protocol.ts";
 export * from "./lab-protocol.ts";
+// Types only: a module more in every process that loads core otherwise.
+export type * from "./lab-shared-protocol.ts";
+export * from "./rooms-protocol.ts";
 export * from "./diagnosis.ts";
 export * from "./bringup.ts";
 export * from "./wave-features.ts";
@@ -254,4 +258,5 @@ export * from "./sheet-notes.ts";
 export * from "./newer-release.ts";
 export * from "./problem-report.ts";
 export * from "./rp2040.ts";
+export * from "./kb-address.ts";
 export { inView, isViewFolder } from "./view-paths.ts";

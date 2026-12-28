@@ -41,6 +41,7 @@ export function waveFeatures(t: readonly number[], v: readonly number[], opts: {
   const riseTimes: number[] = [];
   let above = 0;
   let last10 = -1;
+  let k = 0; // the first point at or above 90 % from here on: it only moves forward, so a long wave stays quick
   let edges = 0;
   for (let i = 0; i < n; i++) {
     const x = v[i]!;
@@ -58,7 +59,7 @@ export function waveFeatures(t: readonly number[], v: readonly number[], opts: {
       rises.push(t[j]! + Math.min(1, Math.max(0, f)) * (t[i]! - t[j]!));
       // Rise time: from the last sample at or below 10 % to the first at or above 90 %.
       if (last10 >= 0) {
-        let k = i;
+        if (k < i) k = i;
         while (k < n && v[k]! < l90) k++;
         if (k < n) riseTimes.push(t[k]! - t[last10]!);
       }

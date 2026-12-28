@@ -47,8 +47,10 @@ export function accessHandlers(host: AccessHandlerHost): Handlers {
       return { ...me, ...(services.length ? { services } : {}), ...(accounts.length ? { accounts } : {}) };
     },
     "access.unlink": ({ id }, c) => {
-      const g = gate(c), s = host.standing(c), a = g.accounts().find((x) => x.id === String(id));
+      const g = gate(c), s = host.standing(c), a = g.accounts(s?.level === "owner").find((x) => x.id === String(id));
       if (!a || (s?.level !== "owner" && !(s?.person && samePerson(a.person, s.person)))) throw a ? new AccessRefusal(accessRefusal(s?.level ?? "viewer", "owner")) : new Error("That account isn't used here any more");
+      // It would sign the person's own browsers out, for one that nobody has said is theirs (Q0117).
+      if (s?.level !== "owner" && c.access?.device && !g.store.mayAnswer(c.access.device)) throw new AccessRefusal("This browser is new: first say in an earlier one of yours that it is you");
       g.store.unlinkAccount(a.id, c.access?.device);
       return null;
     },
@@ -67,10 +69,10 @@ export function accessHandlers(host: AccessHandlerHost): Handlers {
       return null;
     },
     "access.list": (_p, c) => {
-      const g = gate(c), l = g.store.list(), on = host.connected(), accounts = g.accounts(), asking = g.asking();
+      const g = gate(c), l = g.store.everybody(), on = host.connected(), accounts = g.accounts(true), asking = g.asking();
       return {
         people: l.people, invites: l.invites, devices: l.devices.map((d) => ({ ...d, connected: on.has(d.id), current: d.id === c.access?.device })),
-        ...(accounts.length ? { accounts } : {}), ...(asking ? { asking } : {}),
+        ...(accounts.length ? { accounts } : {}), ...(asking ? { asking } : {}), ...(g.store.several ? { bringing: g.store.bringing() } : {}),
         signIn: g.signIn, lan: g.addresses(), ...(!g.signIn && !g.lan ? { hint: NO_LAN } : {}),
       };
     },
@@ -78,7 +80,7 @@ export function accessHandlers(host: AccessHandlerHost): Handlers {
       const g = gate(c);
       const i = g.store.invite({ person, level, by: c.actor.id });
       const path = `/sign-in#${i.code}`;
-      return { id: i.id, person: i.person, level: i.level, expires: i.expires, path, urls: g.addresses().map((a) => a + path) };
+      return { id: i.id, person: i.person, level: i.level, expires: i.expires, path, urls: g.signInAddresses().map((a) => a + path) };
     },
     "access.cancelInvite": ({ id }, c) => {
       if (!gate(c).store.cancelInvite(String(id))) throw new Error("That link is used, ended or cancelled already");
@@ -111,6 +113,10 @@ export function accessHandlers(host: AccessHandlerHost): Handlers {
       gate(c).store.setAsking(!!on);
       return null;
     },
+    "access.bringing": ({ on }, c) => {
+      gate(c).store.setBringing(!!on);
+      return null;
+    },
     "access.stopAnyone": (_p, c) => {
       gate(c).store.stopAnyone();
       return null;
@@ -121,9 +127,9 @@ export function accessHandlers(host: AccessHandlerHost): Handlers {
       return null;
     },
     "access.phone": (_p, c) => {
-      const g = gate(c), at = g.addresses()[0];
+      const g = gate(c), at = g.signInAddresses()[0];
       if (!at) return { enabled: false, hint: g.lan ? "This computer has no address on a network now: connect it to the Wi-Fi, then type /phone again." : NO_LAN.replace("then make the link", "then type /phone again") };
-      const i = g.store.invite({ person: c.actor.id, level: "owner", by: c.actor.id, phone: true });
+      const i = g.store.invite({ person: c.actor.id, level: "owner", by: c.actor.id, phone: true, ...(c.access?.device ? { via: c.access.device } : {}) });
       const url = `${at}/sign-in#${i.code}`;
       return { enabled: true, url, qrSvg: qrSvg(url, 5), ...(g.server ? {} : { fingerprint: g.lan!.fingerprint }), expires: i.expires };
     },

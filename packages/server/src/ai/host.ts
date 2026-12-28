@@ -126,6 +126,11 @@ export class AiHost {
     }
   }
 
+  /** Why nothing can be done with its file now. */
+  get unreadable(): string | undefined {
+    return this.broken;
+  }
+
   private at = () => new Date((this.o.now ?? Date.now)()).toISOString();
 
   private save(person?: string): void {
@@ -297,10 +302,10 @@ export class AiHost {
     const w = this.window(window);
     if (!w) return "You're signed out of this Qixi. Ask its owner for a new link";
     const c = this.choiceOf(w);
-    if (c.startsWith("server:")) return `Server AI: ${this.model(c.slice(7))?.name ?? this.data.choices[personKey(w.person)]?.name ?? "the one you chose"} isn't open to you now. Your chat is kept: pick another AI above it`;
-    if (c === "program") return "You work with Claude Code on your own computer: write to it there. Pick another AI above to write here";
+    if (c.startsWith("server:")) return `Server AI: ${this.model(c.slice(7))?.name ?? this.data.choices[personKey(w.person)]?.name ?? "the one you chose"} isn't open to you now. Your chat is kept: pick another AI under the message box`;
+    if (c === "program") return "You chat in your own coding agent, not here: write to it there. This box needs a server AI or a key of your own: pick one under it";
     if (c === "none") return NO_AI;
-    return "Enter your key above first: it isn't here any more, or not on this device";
+    return "Enter your key first, in the AI list (click under the message box): it isn't here any more, or not on this device";
   }
 
   /** How long each window's conversation was when it was last sent: they are held in memory, pictures and all. */
@@ -445,7 +450,7 @@ export class AiHost {
     }
     const chosen = choice.startsWith("server:") ? choice.slice(7) : undefined;
     const gone = chosen !== undefined && !server.some((m) => m.id === chosen) ? (this.model(chosen)?.name ?? this.data.choices[p]?.name ?? "the AI you used") : undefined;
-    return { choice, server, ...(gone !== undefined ? { gone } : {}), own, ...(anthropicUrl() === "https://api.anthropic.com" ? {} : { anthropicAt: safeHost(anthropicUrl()) ?? "another address" }), computer: w.level === "owner", ready: !!this.route(w.id) };
+    return { choice, server, ...(gone !== undefined ? { gone } : {}), own, ...(anthropicUrl() === "https://api.anthropic.com" ? {} : { anthropicAt: safeHost(anthropicUrl()) ?? "another address" }), computer: w.level === "owner", ...(this.o.host ? { hosted: true as const } : {}), ...(w.device && !w.device.startsWith("app-") && this.o.people() ? { programs: true as const } : {}), ready: !!this.route(w.id) };
   }
 
   // ---- The methods ----

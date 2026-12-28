@@ -4,7 +4,7 @@
  * placed layout was updated since. A mark kept in the board itself counts only where no schematic has the part.
  */
 import { type Cell, expandBlocks, type Instance, type JlcFitting, type Layout, topCell } from "@zhinu/board";
-import { isBoughtAs, ITEM_FIELD, type Project, ratingOf, sameCell } from "@zhinu/core";
+import { isBoughtAs, ITEM_FIELD, placedCellOf, type Project, ratingOf, sameCell } from "@zhinu/core";
 import { type OtherCellPlaced, unfittedIn } from "./fab-package.ts";
 import { cellParts, type OtherCell, type OtherCells, sharedIds, symbolIds } from "./layout-blocks.ts";
 
@@ -115,7 +115,7 @@ export function otherCellsPlaced(db: Layout, project: Project, cells: OtherCells
   return topCell(db).instances.flatMap((i) => {
     const f = fields.get(i.name);
     if (!i.block || !f || off.has(i.name)) return [];
-    const from = cells.idNow(i.block.from), now = parts.get(i.name)?.cell?.id, named = f[ITEM_FIELD]?.trim() || f["Design"]?.trim();
+    const from = cells.idNow(i.block.from), now = parts.get(i.name)?.cell?.id, named = placedCellOf(f);
     // A cell that can't be found goes by its name.
     if (now !== undefined ? now === from : !!named && sameCell(named, from)) return [];
     return [{ ref: i.name, from, now: now ?? named ?? (f["Value"]?.trim() || "another part") }];

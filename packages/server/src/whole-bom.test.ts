@@ -81,7 +81,7 @@ it("the buying file: beside the design, only what is named changes, told to ever
   const w = await call("bom.whole", { cell: "rover" }), list = buyList(w, r.plan, r.plan.build);
   expect(buyQuestions(w, r.plan, list)).toMatchObject({ boards: ["main-board"] });
   expect(list).toMatchObject({ complete: true, missing: [], said: [] });
-  expect(buyCsv(w, r.plan, list)).toContain("Motor,MOT-S,Maker D,D-100,5\r\n");
+  expect(buyCsv(w, r.plan, list)).toContain("Motor,MOT-S,Maker D,D-100,5,");
   // A file from a newer Qixi is said, and not written over.
   const file = join(kb, "projects/rover/rover/production/buying.json"), was = readFileSync(file, "utf8");
   writeFileSync(file, `{"schemaVersion":2}`);
@@ -98,6 +98,19 @@ it("an open cell counts as it is on screen, and a board with no variant chosen i
   const u4 = Object.values((await call("state.get", {}))!.project.sheets).flatMap((x) => x.symbols).find((x) => x.fields["MPN"] === "MAG-3")!;
   await call("dispatch", { commands: { type: "symbol.setField", args: { uuid: u4.uuid, name: "MPN", value: "MAG-4" } } as never, why: "test" });
   expect(Object.keys((await call("bom.whole", { cell: "rover" })).parts)).toContain("mpn:MAG-4");
+  await call("undo", {});
+  // A part that names its cell in a Design field, by the cell's name, as the layout reads it; a second cell of that name is noticed.
+  writeCell(kb, "lens", "Lens holder", { instances: [["L", "lens-glass"]] });
+  writeCell(kb, "lens-glass", "Glass", { meta: { sourcing: { mpn: "GL-1" } } });
+  for (const [name, value] of [["MPN", ""], ["Design", "Lens holder"]]) await call("dispatch", { commands: { type: "symbol.setField", args: { uuid: u4.uuid, name, value } } as never, why: "test" });
+  const named = async () => await call("bom.whole", { cell: "main-board" });
+  expect(Object.keys((await named()).parts)).toContain("mpn:GL-1");
+  writeCell(kb, "lens-2", "Lens holder", {});
+  const two = await named();
+  expect(Object.keys(two.parts)).not.toContain("mpn:GL-1");
+  expect(Object.values(two.nodes).flatMap((n) => n.missing ?? []).join()).toContain("2 cells are named Lens holder: put its id in the part's Design field");
+  for (const id of ["lens", "lens-glass", "lens-2"]) rmSync(join(kb, `projects/rover/${id}`), { recursive: true });
+  await call("undo", {});
   await call("undo", {});
 });
 

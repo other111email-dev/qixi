@@ -7,7 +7,9 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PARASITICS_TOOLS, type ToolContext } from "@zhinu/agent";
-import { applyPlaceOps, clockAmpBoard, collectDrcItems, type Layout, type NetParasitics, poly } from "@zhinu/board";
+import { applyPlaceOps, collectDrcItems, type Layout, poly } from "@zhinu/board";
+import { type NetParasitics } from "@zhinu/board/parasitics";
+import { clockAmpBoard } from "@zhinu/board/testing";
 import type { Actor } from "@zhinu/core";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { jobs } from "./jobs.ts";

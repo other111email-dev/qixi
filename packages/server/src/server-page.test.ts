@@ -9,12 +9,15 @@ import { ServerPage, type ServerPageHost } from "./server-page.ts";
 const ai = (o: Partial<AiState> = {}): AiState => ({ models: [], keys: [], people: [], off: false, ...o }) as AiState;
 const none: ServerPageHost = {
   kb: mkdtempSync(join(tmpdir(), "zhinu-page-")), people: () => [{ name: "Mei", level: "editor" }], here: () => true, ai: () => ai(), jobs: () => [], stopJob: () => undefined,
-  live: () => [], stopLive: async () => undefined, backups: () => undefined, floor: () => 0, niulangOff: () => false,
+  live: () => [], stopLive: async () => undefined, backups: () => undefined, floor: () => 0, niulangOff: () => false, keysLeft: () => false,
 };
 const look = async (o: Partial<ServerPageHost>): Promise<ServerState["look"]> => (await new ServerPage({ ...none, ...o }).state()).look;
 const model = { id: "m1", name: "Sonnet 5.6", where: "anthropic", model: "x", unit: "$", limits: { day: 2 }, used: 5, price: { in: 1, out: 1 } } as AiState["models"][number];
 
 describe("the Server page", () => {
+  it("a removed person's key that is still there is said, without whose or where", async () => {
+    expect(await look({ keysLeft: () => true })).toMatchObject([{ kind: "key", text: expect.stringMatching(/somebody who was removed is still/) }]);
+  });
   it("nothing needs a look on a server in order", async () => {
     expect(await look({})).toEqual([]);
     expect((await new ServerPage(none).state()).people).toEqual([{ name: "Mei", level: "editor", here: true }]);

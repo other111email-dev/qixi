@@ -11,6 +11,7 @@
  * keeps the tab last used while it is open (batch 50, Ben: "Can you have files sidetab default to display workspace
  * instead of files?").
  */
+import { KbRow } from "../kbs/KbRow.tsx";
 import { closePanel } from "./before-close.ts";
 import type { IDockviewPanelHeaderProps } from "dockview-react";
 import { type ReactNode, useCallback, useSyncExternalStore } from "react";
@@ -109,13 +110,14 @@ export function FilesWindowTab({ api, hideClose }: IDockviewPanelHeaderProps & {
 }
 
 /**
- * The window's body: both tabs stay mounted (a filter typed, a folder opened, a scroll position survive switching), the
+ * The window's body. On a server with several knowledge bases, the one it shows is named above both tabs (Qixi Q0118). Both tabs stay mounted (a filter typed, a folder opened, a scroll position survive switching), the
  * one not shown is hidden.
  */
 export function FilesWindow({ workspace, files }: { workspace: ReactNode; files: ReactNode }) {
   const on = useFilesTab();
   return (
     <div className="files-window">
+      <KbRow />
       <div className="files-window-pane" role="tabpanel" aria-label="Workspace" hidden={on !== "workspace"} data-files-pane="workspace">{workspace}</div>
       <div className="files-window-pane" role="tabpanel" aria-label="Files" hidden={on !== "files"} data-files-pane="files">{files}</div>
     </div>

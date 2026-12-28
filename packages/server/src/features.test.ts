@@ -146,18 +146,18 @@ it("the installed program's default (batch 40 c2): on when nothing is stored; an
   expect(resolveFeatures(mkdtempSync(join(tmpdir(), "zhinu-ws-")), cfg, false)).toMatchObject({ on: [], source: "default" });
 });
 
-it("an installed Qixi and a server start with Niulang, Layout and Lab; a stored list stays as it is (Q0098)", () => {
+it("an installed Qixi and a server start with Niulang, Layout, Lab and the shared rooms; a stored list stays as it is (Q0098, Q0122)", () => {
   const ws = mkdtempSync(join(tmpdir(), "zhinu-ws-")), cfg = mkdtempSync(join(tmpdir(), "zhinu-cfg-"));
   setInstalledDefaultFeatures(INSTALLED_FEATURES);
   try {
     // Niulang is a host's add-on, which this session doesn't have.
-    expect(resolveFeatures(ws, cfg, false)).toMatchObject({ on: ["lab", "layout"], source: "default" });
+    expect(resolveFeatures(ws, cfg, false)).toMatchObject({ on: ["lab", "layout", "rooms"], source: "default" });
     // Turned off: one stays off, the other stays on.
     storeFeature({ workspace: ws, configDir: cfg }, "lab", false, "Ben");
-    expect(resolveFeatures(ws, cfg, false)).toMatchObject({ on: ["layout"], source: "kb" });
+    expect(resolveFeatures(ws, cfg, false)).toMatchObject({ on: ["layout", "rooms"], source: "kb" });
     // A knowledge base whose list is from before these were on by default.
     storeFeature({ workspace: ws, configDir: cfg }, "faults", true, "Ben");
-    storeFeature({ workspace: ws, configDir: cfg }, "layout", false, "Ben");
+    for (const id of ["layout", "rooms"]) storeFeature({ workspace: ws, configDir: cfg }, id, false, "Ben");
     expect(resolveFeatures(ws, cfg, false)).toMatchObject({ on: ["faults"], source: "kb" });
   } finally {
     setInstalledDefaultFeatures([]);

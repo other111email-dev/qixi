@@ -18,7 +18,7 @@
  * other is said. Portable (D0019): no DOM, no Node.
  */
 import type { AddedLine } from "./bom-lines.ts";
-import { numberOf, plainRating, ratingOf, ratingsOf, sameRating, sameWritten } from "./bought-as.ts";
+import { givesNumber, numberOf, plainRating, ratingsOf, shopNumber, shopNumbers } from "./bought-as.ts";
 import { applyRow, AS_DRAWN, type CellRowsTable, ownConfig, pickRow, rowChoices } from "./cell-table.ts";
 import { parseValue } from "./debug-sim.ts";
 import { configTree } from "./config-bom.ts";
@@ -27,7 +27,7 @@ import { strNumCmp } from "./erc.ts";
 import type { Project } from "./model.ts";
 import { KIND_LABEL, kindOf } from "./part-kind.ts";
 import { MANUFACTURER_FIELDS } from "./parts.ts";
-import { ITEM_FIELD } from "./system.ts";
+import { ITEM_FIELD, placedCellOf } from "./system.ts";
 
 /** One maker's part that may be used: the first of a part's list is the preferred one. */
 export interface ApprovedPart {
@@ -96,7 +96,10 @@ export interface BomCell {
 }
 
 /** A cell by what a symbol or an instance names it: its id, or an old folder path. */
-export type BomCells = (ref: string) => BomCell | undefined;
+export type BomCells = ((ref: string) => BomCell | undefined) & {
+  /** The cell a Design field means by its name, as the layout takes it too: its id, or why that can't be told (two have it). */
+  named?: (name: string) => string | { why: string } | undefined;
+};
 
 export type BomPartKind = "board" | "unit" | "part" | "make" | "program";
 
@@ -148,6 +151,8 @@ export interface BomLine {
   unsure?: string;
   /** Placed only in the cell's assembly: it isn't soldered on, so it isn't part of an assembled board. */
   loose?: true;
+  /** What to check about it, in words: its number, or which part it is. Also in the node's `notes`. */
+  check?: string[];
   /** How many, when that isn't one for each of `refs`: a line added by hand. */
   count?: number;
 }
@@ -236,7 +241,21 @@ interface Placed {
   /** The cell's own shapes, in words. */
   own?: string;
   unsure?: string;
+  /** What to check about it, in words. */
+  check?: string[];
+  /** Its numbers at shops, when no maker's number is known: 22k by LCSC C22 isn't 22k by C33. */
+  shops?: string[];
+  /** Another part than the cell or library part it links, in words ("In v, Value 10k → 22k"): the numbers those have aren't its own. `linked`: a library part had some. */
+  unlike?: { why: string; linked: boolean; said: boolean };
+  /** Numbers left out, in words: said when it has none in the end. */
+  left?: string;
 }
+/** What isn't fitted isn't bought: there is nothing to check about it. */
+const note = (x: Placed, notes: string[] | undefined, text: string) => {
+  if (!x.fitted) return;
+  notes?.push(text);
+  if (!x.check?.includes(text)) (x.check ??= []).push(text);
+};
 
 const upper = (s: string) => s.trim().toLowerCase();
 const sameMaker = (a: ApprovedPart, b: ApprovedPart) => a.mpn === b.mpn && (!a.maker || !b.maker || a.maker.toLowerCase() === b.maker.toLowerCase());
@@ -314,10 +333,13 @@ interface Side {
   sources: Map<string, { word: string; ref: string; signal: boolean; feeds: string[] }>;
 }
 
-function* drawnParts(c: BomCell, config: string | undefined, cellOf: (ref: string) => BomCell | undefined, notes?: string[], missing?: string[]): Generator<void, Side> {
+function* drawnParts(c: BomCell, config: string | undefined, cellOf: BomCells, notes?: string[], missing?: string[]): Generator<void, Side> {
   const side: Side = { placed: new Map(), out: new Map(), sources: new Map() };
   if (!c.drawing) return side;
-  const r = config === undefined ? undefined : applyRow(c.drawing, c.configs, config, { cellOf: (ref) => cellOf(ref)?.id });
+  const r = config === undefined ? undefined : applyRow(c.drawing, c.configs, config, { cellOf: (ref) => {
+    const c = cellOf(ref)?.id, named = c === undefined ? cellOf.named?.(ref) : undefined;
+    return c ?? (typeof named === "string" ? named : undefined);
+  } });
   yield;
   let done = 0;
   const p = r?.project ?? c.drawing;
@@ -333,7 +355,8 @@ function* drawnParts(c: BomCell, config: string | undefined, cellOf: (ref: strin
   const keys = new Set<string>();
   for (const inst of sheetInstances(p)) {
     const doc = p.sheets[inst.file];
-    for (const s of doc?.symbols ?? []) {
+    // By their ids, not as the file has them: which of two "R?" is the second one mustn't change with the file.
+    for (const s of [...(doc?.symbols ?? [])].sort((a, b) => a.unit - b.unit || byText(a.uuid, b.uuid) || byText(JSON.stringify([a.libId, a.dnp, a.inBom, a.fields]), JSON.stringify([b.libId, b.dnp, b.inBom, b.fields])))) {
       if (++done % 500 === 0) yield;
       const own = s.annotations.find((a) => a.path === inst.path)?.reference || s.fields["Reference"] || "";
       const lib = doc!.libSymbols[s.libId];
@@ -383,26 +406,31 @@ function* drawnParts(c: BomCell, config: string | undefined, cellOf: (ref: strin
       for (const f of of) for (const [k, x] of Object.entries(f ?? {})) if (x.trim() && !(k in all)) all[k] = x;
       return numberOf(all, "mpn") ?? "";
     };
-    const mpn = is ? sureOf("mpn") : mpnOf(units.map((u) => u.s.fields)), maker = is ? sureOf("maker") : get(MANUFACTURER_FIELDS), item = get([ITEM_FIELD]), prefix = name.replace(/[0-9?]+$/, ""), mechanical = /^Mechanical:/i.test(s.libId);
+    const mpn = is ? sureOf("mpn") : mpnOf(units.map((u) => u.s.fields)), maker = is ? sureOf("maker") : get(MANUFACTURER_FIELDS), link = units.map((u) => placedCellOf(u.s.fields)).find(Boolean) ?? "", itemField = get([ITEM_FIELD]), design = itemField || !link || cellOf(link) ? link : cellOf.named?.(link), item = itemField || (typeof design === "string" ? design : ""), prefix = name.replace(/[0-9?]+$/, ""), mechanical = /^Mechanical:/i.test(s.libId);
     // Another value with the drawn part's number: which of the two is meant isn't known, so it has no number here.
     const kept = !mpn && is?.numbers.some((x) => x.state === "unsure") ? is.say : undefined;
-    if (kept) notes?.push(`${ref} in ${config}: ${kept}. Counted by its value, without that number.`);
+    if (design && typeof design !== "string") missing?.push(`${ref}: ${design.why}`);
+    const check: string[] = [], fitted = !units.some((u) => u.s.dnp), tell = (text: string) => void (fitted && (notes?.push(text), check.push(text)));
+    if (kept) tell(`${ref} in ${config}: ${kept}. Counted by its value, without that number.`);
     // A number the config itself has, for another part than the one there now.
-    else if (is?.say && mpn && is.numbers.some((x) => x.state === "out" && x.by !== undefined)) notes?.push(`${ref} in ${config}: ${is.say}.`);
-    // The library part the drawing links is the drawn part: it doesn't count once the config has another value or number there.
-    const was = (fields: readonly string[]) => units.map((u) => field(asDrawn.get(u.s.uuid)?.fields ?? {}, fields)).find(Boolean) ?? "";
+    else if (is?.say && mpn && is.numbers.some((x) => x.state === "out" && x.by !== undefined)) tell(`${ref} in ${config}: ${is.say}.`);
+    // The node's notes have these once for all such parts (applyRow).
+    if (fitted && is?.agents) check.push(`${ref} in ${config}: its number was ${is.agents.join(" and ")}, and no person has checked it yet.`);
+    if (fitted && is?.unmarked) check.push(`${ref} in ${config}: the config doesn't say which part its number was given for.`);
+    // What a drawing links, a cell or a library part, is the drawn part: its numbers don't count once the config has another value, rating or number there.
+    const drawnMpn = mpnOf(units.map((u) => asDrawn.get(u.s.uuid)?.fields)), other = !!is && is.identity.place !== null;
     const stays = !!linked && !!r && units.every((u) => p.libraries?.bindings?.[u.s.uuid] === c.drawing!.libraries?.bindings?.[u.s.uuid]);
-    const rated = stays ? [...new Set(units.flatMap((u) => [...Object.keys(u.s.fields), ...Object.keys(asDrawn.get(u.s.uuid)?.fields ?? {})]))].filter((k) => ratingOf(k) !== undefined) : [];
-    const differs = stays ? [...["Value", "Footprint"].filter((k) => !sameWritten(was([k]), get([k]))), ...rated.filter((k) => !sameRating(was([k]), get([k])))] : [];
-    const other = !!is && is.identity.place !== null, drop = stays && !!is && (!!kept || other || mpn !== mpnOf(units.map((u) => asDrawn.get(u.s.uuid)?.fields)) || differs.length > 0);
-    if (drop && !kept && !mpn && !other && linked.approved.length) notes?.push(`${ref} in ${config}: ${differs.map((k) => `${k} ${was([k]) || "(none)"} → ${get([k]) || "(none)"}`).join(", ")}, but the library part it links is still the drawn one. Counted by its value, without that part's numbers.`);
-    const bound = drop ? undefined : linked;
+    const renumbered = !other && mpn !== drawnMpn && (!!mpn || !!kept || is?.sure === false || !!drawnMpn), unlike = !!is && (is.since.length > 0 || !!kept || renumbered);
+    const bound = unlike || (stays && other) ? undefined : linked;
     const own: ApprovedPart[] = mpn ? [{ mpn, maker }] : [];
+    const shops = mpn ? [] : is ? is.numbers.filter((x) => x.state === "valid" && x.kind !== "mpn" && givesNumber(x.field, x.value)).map((x) => shopNumber(x.kind, x.value)).sort() : shopNumbers(Object.assign({}, ...units.map((u) => u.s.fields).reverse()));
     const partConfig = r?.partConfigs[name];
     side.placed.set(key, {
-      ref, fitted: !units.some((u) => u.s.dnp), drawn: true, value, ...ratingsOf(Object.assign({}, ...units.map((u) => u.s.fields).reverse())), footprint: get(["Footprint"]), what: kindOf({ libId: s.libId, reference: prefix }) ?? prefix, symbol: s.libId.split(":").pop() ?? s.libId,
+      ref, fitted, drawn: true, value, ...ratingsOf(Object.assign({}, ...units.map((u) => u.s.fields).reverse())), footprint: get(["Footprint"]), what: kindOf({ libId: s.libId, reference: prefix }) ?? prefix, symbol: s.libId.split(":").pop() ?? s.libId,
       ...(item ? { cell: item } : bound && bound.id ? { cell: bound.id } : {}), ...(bound?.params ? { params: bound.params } : {}), ...(partConfig ? { config: partConfig } : {}),
-      name: bound?.name ?? drawnName(s.libId, prefix, value), approved: withApproved(own, bound?.approved ?? []), ...(own.length ? { numbered: true } : {}), electric: !mechanical,
+      name: bound?.name ?? drawnName(s.libId, prefix, value), approved: withApproved(own, bound?.approved ?? []), ...(own.length ? { numbered: true } : {}), electric: !mechanical, ...(check.length ? { check } : {}), ...(shops.length ? { shops } : {}),
+      ...(unlike ? { unlike: { why: `${ref} in ${config}: ${is!.since.join(", ") || "its number is another one"}`, linked: !!linked?.approved.length, said: !!kept } } : {}),
+      ...(is?.say && is.numbers.some((x) => x.state === "out") && !kept ? { left: `${ref} in ${config}: ${is.say}.` } : {}),
     });
   }
   if (side.sources.size) {
@@ -432,7 +460,7 @@ function assemblyParts(c: BomCell, config: string | undefined, cellOf: (ref: str
   const side: Side = { placed: new Map(), out: new Map(), sources: new Map() }, shapes: string[] = [];
   // Instances of one name are still several things: "Screw", "Screw (2)"; the same in every config.
   const names = new Map<string, number>();
-  for (const i of [...(c.instances ?? []), ...(c.own ?? []).map((o) => ({ ...o, cell: undefined, supplied: false }))]) {
+  for (const i of [...(c.instances ?? []), ...(c.own ?? []).map((o) => ({ ...o, cell: undefined, supplied: false }))].sort((a, b) => strNumCmp(a.id, b.id, true))) {
     const n = (names.get(i.name) ?? 0) + 1, ref = n > 1 ? `${i.name} (${n})` : i.name;
     names.set(i.name, n);
     const is = (key: string) => key === i.id || key.toLowerCase() === i.name.toLowerCase();
@@ -469,19 +497,16 @@ interface Same {
 
 function sameParts(c: BomCell, d: Side, m: Side, cellOf: (ref: string) => BomCell | undefined): Same {
   const same: Same = { pairs: [], byCell: new Set(), open: [] }, usedD = new Set<string>(), usedM = new Map<string, string>();
-  for (const [ref, id] of Object.entries(c.ties ?? {})) {
-    const there = d.placed.has(ref) || d.out.has(ref);
-    if (!there || !m.placed.has(id)) continue;
-    const other = usedM.get(id);
-    usedD.add(ref);
-    if (other !== undefined) {
-      same.pairs = same.pairs.filter(([, x]) => x !== id);
-      same.open.push({ drawn: [other, ref], mounted: [id], why: `${other} and ${ref} are both ${m.placed.get(id)!.ref} of the assembly` });
-    } else same.pairs.push([ref, id]);
-    usedM.set(id, ref);
+  const tied = new Map<string, string[]>();
+  for (const [ref, id] of Object.entries(c.ties ?? {}).sort(([a], [b]) => strNumCmp(a, b, true) || (a < b ? -1 : 1))) if ((d.placed.has(ref) || d.out.has(ref)) && m.placed.has(id)) tied.set(id, [...(tied.get(id) ?? []), ref]);
+  for (const [id, refs] of tied) {
+    refs.forEach((r) => usedD.add(r));
+    usedM.set(id, refs[0]!);
+    if (refs.length === 1) same.pairs.push([refs[0]!, id]);
+    else same.open.push({ drawn: refs, mounted: [id], why: `${refs.slice(0, -1).join(", ")} and ${refs.at(-1)} are ${refs.length === 2 ? "both" : "all"} ${m.placed.get(id)!.ref} of the assembly` });
   }
   const idOf = (x: Placed) => (x.cell === undefined ? undefined : (cellOf(x.cell)?.id ?? x.cell));
-  const numbers = (x: Placed) => [...x.approved, ...(x.cell === undefined ? [] : (cellOf(x.cell)?.sourcing?.approved ?? []))].map((a) => plain(a.mpn)).filter(Boolean);
+  const numbers = (x: Placed) => [...x.approved, ...(x.cell === undefined || x.unlike ? [] : (cellOf(x.cell)?.sourcing?.approved ?? []))].map((a) => plain(a.mpn)).filter(Boolean);
   const free = (s: Side, used: { has(k: string): boolean }) => [...s.placed].filter(([k, x]) => !used.has(k) && !x.own);
   const group = (key: (x: Placed) => string | undefined, s: [string, Placed][]) => {
     const g = new Map<string, string[]>();
@@ -516,7 +541,7 @@ function sameParts(c: BomCell, d: Side, m: Side, cellOf: (ref: string) => BomCel
 /** A cell without a config, and which of its parts are the same: worked out once for all its configs, and never changed. */
 interface AsDrawn { d0: Side; m0: Side; same: Same }
 /** What is placed in a cell, a part that is in both its drawing and its assembly once. */
-function* placedIn(c: BomCell, config: string | undefined, notes: string[], missing: string[], cellOf: (ref: string) => BomCell | undefined, drawnAs: Map<BomCell, AsDrawn>): Generator<void, { placed: Placed[]; power?: { sources: string[]; feeds: string[] } }> {
+function* placedIn(c: BomCell, config: string | undefined, notes: string[], missing: string[], cellOf: BomCells, drawnAs: Map<BomCell, AsDrawn>): Generator<void, { placed: Placed[]; power?: { sources: string[]; feeds: string[] } }> {
   const d = yield* drawnParts(c, config, cellOf, notes, missing), m = assemblyParts(c, config, cellOf);
   yield;
   let base = drawnAs.get(c);
@@ -526,12 +551,12 @@ function* placedIn(c: BomCell, config: string | undefined, notes: string[], miss
   }
   const { d0, m0, same } = base;
   const idOf = (x: Placed) => (x.cell === undefined ? "" : (cellOf(x.cell)?.id ?? x.cell));
-  const numbersOf = (x: Placed) => (x.approved.length ? x.approved : x.cell === undefined ? [] : (cellOf(x.cell)?.sourcing?.approved ?? [])).map((a) => plain(a.mpn));
+  const numbersOf = (x: Placed) => (x.approved.length ? x.approved : x.cell === undefined || x.unlike ? [] : (cellOf(x.cell)?.sourcing?.approved ?? [])).map((a) => plain(a.mpn));
   // What a config did to a part: only that is compared, since a tie may join two cells (the symbol's and the shape's).
   const state = (x: Placed | undefined, x0: Placed | undefined) => (!x ? "left out" : [x.fitted ? "" : "not fitted", x0 && idOf(x) !== idOf(x0) ? idOf(x) : "", x.config ?? ""].join("|"));
   const say = (x: Placed | undefined, x0: Placed | undefined) => (!x ? "leaves it out" : !x.fitted ? "doesn't fit it" : x0 && idOf(x) !== idOf(x0) ? `has ${cellOf(x.cell!)?.title ?? x.cell} there` : x.config ? `has it as ${x.config}` : "has it as drawn");
   const inside = (list: Side, k: string) => list.placed.get(k);
-  const guessed: string[] = [];
+  const guessed: { x: Placed; word: string }[] = [];
   for (const [dk, mk] of same.pairs) {
     const x = inside(d, dk), y = inside(m, mk);
     const taken = (p: Placed | undefined) => { if (p) m.placed.delete(mk); };
@@ -558,12 +583,13 @@ function* placedIn(c: BomCell, config: string | undefined, notes: string[], miss
     }
     if (!x || !y) continue;
     taken(y);
-    if (same.byCell.has(dk)) guessed.push(x.ref === y.ref ? x.ref : `${x.ref} (${y.ref} in the assembly)`);
+    if (same.byCell.has(dk)) guessed.push({ x, word: x.ref === y.ref ? x.ref : `${x.ref} (${y.ref} in the assembly)` });
     const a = numbersOf(x), b = numbersOf(y);
     if (a.length && b.length && !a.some((n) => b.includes(n))) x.unsure = `The drawing has it as ${x.approved[0]?.mpn ?? cellOf(x.cell!)?.title} and the assembly as ${cellOf(y.cell!)?.title ?? y.cell}, another part number`;
     x.cell ??= y.cell!;
   }
-  if (guessed.length) notes.push(`Counted once in ${c.title}, though nothing ties the drawing to the assembly there: ${guessed.join(", ")}.`);
+  if (guessed.length) notes.push(`Counted once in ${c.title}, though nothing ties the drawing to the assembly there: ${guessed.map((x) => x.word).join(", ")}.`);
+  for (const { x, word } of guessed) note(x, undefined, `Counted once in ${c.title}, though nothing ties the drawing to the assembly there: ${word}.`);
   for (const o of same.open) {
     const ds = o.drawn.flatMap((k) => inside(d, k) ?? []), ms = o.mounted.flatMap((k) => inside(m, k) ?? []);
     for (const x of ds.length ? ds : ms) x.unsure = o.why;
@@ -587,6 +613,8 @@ function* placedIn(c: BomCell, config: string | undefined, notes: string[], miss
 /** The lines added by hand that a config has. */
 const linesOf = (c: BomCell, config: string | undefined): AddedLine[] => (c.configs?.lines ?? []).filter((l) => !l.variants || l.variants.includes(config ?? AS_DRAWN));
 
+const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
 /** Two names, and how many more. */
 export const fewOf = (names: readonly string[]) => (names.length > 2 ? `${names.slice(0, 2).join(", ")} and ${names.length - 2} more` : names.join(" and "));
 
@@ -606,7 +634,7 @@ export function wholeBom(top: string, cells: BomCells): WholeBom {
 /** The same, a cell at a time: `cells` reads one cell's files, and a server does other work in between (Q0054). */
 export function* wholeBomSteps(top: string, cells: BomCells): Generator<void, WholeBom> {
   const got = new Map<string, BomCell | undefined>();
-  const cellOf = (ref: string) => (got.has(ref) ? got.get(ref) : (got.set(ref, cells(ref)), got.get(ref)));
+  const cellOf: BomCells = Object.assign((ref: string) => (got.has(ref) ? got.get(ref) : (got.set(ref, cells(ref)), got.get(ref))), { named: cells.named });
   const root = cellOf(top);
   if (!root) throw new Error(`There is no cell ${top} in this knowledge base`);
   const parts: Record<string, BomPart> = {};
@@ -617,14 +645,16 @@ export function* wholeBomSteps(top: string, cells: BomCells): Generator<void, Wh
   const numbered = new Map<string, { mpn: string; maker: string }>();
   /** The values one number is drawn with. */
   const values = new Map<string, Map<string, { of: string; shown: string }>>();
+  const drawnAsValue = (id: string, key: string, of: string, shown: string) => {
+    const all = values.get(id) ?? (values.set(id, new Map()), values.get(id)!), had = all.get(key);
+    if (!had || shown < had.shown) all.set(key, { of, shown });
+  };
+  /** Every way a part was met, by its id: which was first must change nothing, so they are joined in the end. */
+  const met = new Map<string, Map<string, BomPart>>(), late: (() => void)[] = [];
   const put = (p: BomPart): string => {
-    const had = parts[p.id];
-    if (!had) parts[p.id] = p;
-    else {
-      if (p.electric) had.electric = true;
-      had.approved = oneList(had.approved, p.approved);
-      if (p.added) had.added = sameAdded(had.added, p.added);
-    }
+    parts[p.id] ??= p;
+    const ways = met.get(p.id) ?? (met.set(p.id, new Map()), met.get(p.id)!);
+    ways.set(JSON.stringify(p), p);
     return p.id;
   };
 
@@ -649,12 +679,15 @@ export function* wholeBomSteps(top: string, cells: BomCells): Generator<void, Wh
     const c = x.cell === undefined ? undefined : cellOf(x.cell);
     if (x.cell !== undefined && !c && !x.approved.length) return { part: put({ id: `missing:${x.cell}`, kind: x.electric ? "part" : "unit", name: x.drawn ? x.value || x.cell : x.name, cell: x.cell, approved: [], problem: `The cell ${x.cell} isn't in this knowledge base` }) };
     const got = c?.library ? undefined : c?.configs?.got;
-    const approved = got === "make" ? [] : x.drawn ? withApproved(x.approved, c?.sourcing?.approved ?? []) : (c?.sourcing?.approved ?? []);
-    const holds = c && !c.library && (got === "make" || !c.sourcing?.approved.length) && !!(c.drawing || c.instances?.length || c.board || c.unread || (c.configs?.lines?.length && c.modelled));
-    const whole = got === "buy" || approved.length > 0;
-    if (got === "make" && x.approved[0]?.mpn) notes.push(`${x.ref} was said to be made, so its number (${x.approved[0].mpn}) isn't used.`);
-    if (c && holds && whole) notes.push(`${x.ref} ${got === "buy" ? "was said to be bought" : `has a number of its own (${approved[0]!.mpn})`}, so it is bought whole: what is in ${c.title} isn't counted.`);
+    const cells = c?.sourcing?.approved ?? [];
+    const approved = got === "make" ? [] : x.drawn ? withApproved(x.approved, x.unlike ? [] : cells) : cells;
+    if (x.unlike && !approved.length && !x.unlike.said && (x.unlike.linked || cells.length)) note(x, notes, `${x.unlike.why}, but the ${cells.length ? `cell it is, ${c!.title},` : "library part it links"} is still the drawn one. Counted by its value, without that part's numbers.`);
+    const holds = c && !c.library && (got === "make" || !cells.length || x.unlike) && !!(c.drawing || c.instances?.length || c.board || c.unread || (c.configs?.lines?.length && c.modelled));
+    const whole = got === "buy" || (got !== "make" && approved.length + cells.length > 0);
+    if (got === "make" && x.approved[0]?.mpn) note(x, notes, `${x.ref} was said to be made, so its number (${x.approved[0].mpn}) isn't used.`);
+    if (c && holds && whole) note(x, notes, `${x.ref} ${got === "buy" ? "was said to be bought" : `has a number of its own (${(approved[0] ?? cells[0])!.mpn})`}, so it is bought whole: what is in ${c.title} isn't counted.`);
     if (c && holds && !whole) {
+      if (x.unlike) note(x, notes, `${x.unlike.why}, but ${c.title} is still the drawn cell: what is in it is counted as drawn there.`);
       const { config, problem } = configOf(c, x.config);
       const row = config === undefined ? undefined : c.configs!.rows.find((r) => r.row === config);
       const base: BomPart = {
@@ -688,16 +721,18 @@ export function* wholeBomSteps(top: string, cells: BomCells): Generator<void, Wh
     if (approved[0]?.mpn) {
       const id = `mpn:${approved[0].mpn}${of}|${approved[0].maker.toLowerCase()}`;
       numbered.set(id, { mpn: `${approved[0].mpn}${of}`, maker: approved[0].maker.toLowerCase() });
-      if (x.drawn && value && value !== "~") values.set(id, (values.get(id) ?? new Map()).set(upper(value), { of: "value", shown: x.value }));
-      if (x.drawn) for (const [k, r] of Object.entries(x.ratings ?? {})) values.set(id, (values.get(id) ?? new Map()).set(`${k} ${plainRating(r)}`, { of: k, shown: r }));
+      if (x.drawn && value && value !== "~") drawnAsValue(id, `value ${upper(value)}`, "value", x.value);
+      if (x.drawn) for (const [k, r] of Object.entries(x.ratings ?? {})) drawnAsValue(id, `${k} ${plainRating(r)}`, k, r);
       return { part: put({ id, kind: "part", name, approved, ...more }) };
     }
-    // Without a number the ratings tell parts apart, and are shown with the value.
-    const rated = x.drawn ? Object.entries(x.ratings ?? {}) : [], also = rated.length ? `|${rated.map(([k, r]) => `${k}=${plainRating(r)}`).join(",")}` : "", shown = rated.map(([, r]) => ` ${r}`).join("");
+    if (x.left) note(x, notes, x.left);
+    // Without a maker's number the ratings and a shop's number tell parts apart, and are shown with the value.
+    const rated = x.drawn ? Object.entries(x.ratings ?? {}) : [], also = rated.length ? `|${rated.map(([k, r]) => `${k}=${plainRating(r)}`).join(",")}` : "", by = x.drawn && x.shops?.length ? x.shops : [], shown = rated.map(([, r]) => ` ${r.replace(/(\d)\s+(?=\S)/g, "$1")}`).join("");
     if (shown) Object.assign(more, { value: `${x.value}${shown}`.trim() });
+    const at = by.length ? `|${by.join("|")}` : "", called = `${name}${shown}${by.length ? `, ${by.join(", ")}` : ""}`;
     // Without a value, the symbol says what it is: an STM32 and an LM358 aren't one part because both say nothing.
-    if (x.drawn && (!c || c.library)) return { part: put({ id: `value:${x.what}|${value && value !== "~" ? value : `(${x.symbol})`}|${x.footprint}${x.params ? `|${x.params}` : ""}${also}${of}`, kind: "part", name: `${name}${shown}`, approved, ...more }) };
-    if (x.drawn) return { part: put({ id: `cell:${c!.id}${of}#${value}${also}`, kind: "part", name: `${name}${shown}`, approved, ...more }) };
+    if (x.drawn && (!c || c.library)) return { part: put({ id: `value:${x.what}|${value && value !== "~" ? value : `(${x.symbol})`}|${x.footprint}${x.params ? `|${x.params}` : ""}${also}${at}${of}`, kind: "part", name: called, approved, ...more }) };
+    if (x.drawn) return { part: put({ id: `cell:${c!.id}${of}#${value}${also}${at}`, kind: "part", name: called, approved, ...more }) };
     return { part: put({ id: `cell:${c!.id}${of}`, kind, name, approved, ...(c!.how ? { how: c!.how } : {}), ...more }) };
   }
 
@@ -737,12 +772,17 @@ export function* wholeBomSteps(top: string, cells: BomCells): Generator<void, Wh
       const k = JSON.stringify([f.part, x.fitted, unsure ?? "", x.drawn]);
       const l = groups.get(k) ?? { refs: [], part: f.part, ...(x.fitted ? {} : { dnp: true as const }), ...(unsure ? { unsure } : {}), ...(x.drawn ? {} : { loose: true as const }) };
       l.refs.push(x.ref);
+      if (x.check) l.check = [...new Set([...(l.check ?? []), ...x.check])];
       groups.set(k, l);
     }
     if (power) {
-      const names = power.feeds.map((r) => { const l = [...groups.values()].find((x) => x.refs.includes(r)); return l ? parts[l.part]!.name : r; });
-      node.power = { sources: power.sources, feeds: [...new Set(names)] };
-      missing.push(`${power.sources.join(", ")} ${power.sources.length === 1 ? "is" : "are"} only in the simulation. What powers ${fewOf(node.power.feeds) || c.title} isn't drawn, so it isn't on the list.`);
+      // In words when every part has its name.
+      const feeds = power.feeds.map((r) => [r, [...groups.values()].find((x) => x.refs.includes(r))?.part] as const), at = missing.push("") - 1;
+      late.push(() => {
+        node.power = { sources: power!.sources, feeds: [...new Set(feeds.map(([r, id]) => (id === undefined ? r : parts[id]!.name)))] };
+        missing[at] = `${power!.sources.join(", ")} ${power!.sources.length === 1 ? "is" : "are"} only in the simulation. What powers ${fewOf(node.power.feeds) || c.title} isn't drawn, so it isn't on the list.`;
+        node.missing = [...new Set(missing)];
+      });
     }
     const names = new Set(placed.map((x) => x.ref));
     for (const l of linesOf(c, config)) {
@@ -750,8 +790,9 @@ export function* wholeBomSteps(top: string, cells: BomCells): Generator<void, Wh
       for (let n = 2; names.has(ref); n++) ref = `${l.name} (${n})`;
       names.add(ref);
       const part = partOfLine(c, l), drawn = [...groups.values()].find((g) => g.part === part || (l.mpn && parts[g.part]!.approved.some((a) => plain(a.mpn) === plain(l.mpn!))));
-      if (drawn) notes.push(`${l.name} was added by hand and ${fewOf(drawn.refs)} ${drawn.refs.length === 1 ? "has" : "have"} the same number: both are counted.`);
-      groups.set(`added ${l.id}`, { refs: [ref], part, loose: true, count: l.qty });
+      const why = drawn && `${l.name} was added by hand and ${fewOf(drawn.refs)} ${drawn.refs.length === 1 ? "has" : "have"} the same number: both are counted.`;
+      if (why) notes.push(why);
+      groups.set(`added ${l.id}`, { refs: [ref], part, loose: true, count: l.qty, ...(why ? { check: [why] } : {}) });
     }
     for (const l of c.configs?.lines ?? []) {
       const gone = l.variants?.filter((v) => v !== AS_DRAWN && !c.configs!.rows.some((r) => r.row === v)) ?? [];
@@ -778,13 +819,19 @@ export function* wholeBomSteps(top: string, cells: BomCells): Generator<void, Wh
     variants.push({ name: v.name, ...(v.title ? { title: v.title } : {}), ...(v.partNumber ? { partNumber: v.partNumber } : {}), ...(v.basedOn ? { basedOn: v.basedOn } : {}), depth: Math.max(0, v.depth - 1), part: id });
   }
 
+  for (const id of Object.keys(parts).sort()) {
+    const p = joinedPart([...met.get(id)!.values()]);
+    delete parts[id];
+    parts[id] = p;
+  }
   const w: WholeBom = { schemaVersion: 1, cell: root.id, title: root.title, variants, parts, nodes, alike };
   const to = joinNumbers(w, numbered);
   const valuesOf = new Map<string, Map<string, { of: string; shown: string }>>();
-  for (const [id, vs] of values) for (const [k, v] of vs) { const now = to.get(id) ?? id; valuesOf.set(now, (valuesOf.get(now) ?? new Map()).set(k, v)); }
+  for (const [id, vs] of values) for (const [k, v] of vs) { const now = to.get(id) ?? id, all = valuesOf.get(now) ?? (valuesOf.set(now, new Map()), valuesOf.get(now)!), had = all.get(k); if (!had || v.shown < had.shown) all.set(k, v); }
+  for (const f of late) f();
   // Two values, or two of one rating; a rating only one of them gives says nothing.
-  for (const [id, vs] of valuesOf) for (const of of new Set([...vs.values()].map((v) => v.of))) {
-    const shown = [...vs.values()].filter((v) => v.of === of).map((v) => v.shown);
+  for (const [id, vs] of [...valuesOf].sort(([a], [b]) => (a < b ? -1 : 1))) for (const of of [...new Set([...vs.values()].map((v) => v.of))].sort()) {
+    const shown = [...vs.values()].filter((v) => v.of === of).map((v) => v.shown).sort((a, b) => strNumCmp(a, b, true) || (a < b ? -1 : 1));
     if (shown.length > 1) alike.push({ parts: [id], why: `${w.parts[id]!.approved[0]!.mpn} is the number of ${shown.join(" and of ")}: counted as one part` });
   }
   alike.push(...alikeParts(w));
@@ -794,29 +841,39 @@ export function* wholeBomSteps(top: string, cells: BomCells): Generator<void, Wh
 type Added = NonNullable<BomPart["added"]>;
 const sameAdded = (a: Added = [], b: Added = []): Added => [...a, ...b.filter((x) => !a.some((y) => y.cell === x.cell && y.id === x.id))];
 
+/** A part met in several ways as one: what each says is missing stays, and which was met first changes nothing. */
+function joinedPart(ways: readonly BomPart[]): BomPart {
+  // The one that says most of what it is comes first; then by what is written.
+  const key = (p: BomPart) => JSON.stringify([!p.cell, p.name, p.cell ?? "", p.config ?? "", p.value ?? "", p.footprint ?? "", p]), all = ways.map((p) => [key(p), p] as const).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([, p]) => p);
+  const out: BomPart = { ...all[0]!, approved: all.reduce<ApprovedPart[]>((a, p) => oneList(a, p.approved), []) };
+  if (all.some((p) => p.electric)) out.electric = true;
+  const missing = [...new Set(all.flatMap((p) => p.missing ?? []))].sort(), added = all.reduce<Added>((a, p) => sameAdded(a, p.added), []);
+  if (missing.length) out.missing = missing;
+  if (added.length) out.added = added.sort((a, b) => (`${a.cell} ${a.id}` < `${b.cell} ${b.id}` ? -1 : 1));
+  return out;
+}
+
 /** One maker's number is one part while no two makers are named for it. */
 function joinNumbers(w: WholeBom, numbered: Map<string, { mpn: string; maker: string }>): Map<string, string> {
   const makers = new Map<string, Set<string>>();
   for (const { mpn, maker } of numbered.values()) if (maker) makers.set(mpn, (makers.get(mpn) ?? new Set()).add(maker));
   const to = new Map<string, string>();
   for (const [id, { mpn }] of numbered) if ((makers.get(mpn)?.size ?? 0) < 2) to.set(id, `mpn:${mpn}`);
+  const ways = new Map<string, BomPart[]>();
   for (const [id, now] of to) {
-    const p = w.parts[id]!, had = w.parts[now];
+    ways.set(now, [...(ways.get(now) ?? []), w.parts[id]!]);
     delete w.parts[id];
-    if (!had) w.parts[now] = { ...p, id: now };
-    else {
-      if (p.electric) had.electric = true;
-      had.approved = oneList(had.approved, p.approved);
-      if (p.missing) had.missing = [...new Set([...(had.missing ?? []), ...p.missing])];
-      if (p.added) had.added = sameAdded(had.added, p.added);
-    }
   }
+  for (const [now, ps] of [...ways].sort(([a], [b]) => (a < b ? -1 : 1))) w.parts[now] = { ...joinedPart(ps), id: now };
   for (const n of Object.values(w.nodes)) {
     const lines = new Map<string, BomLine>();
     for (const l of n.lines) {
       const part = to.get(l.part) ?? l.part, k = JSON.stringify([part, !!l.dnp, l.unsure ?? "", !!l.loose, w.parts[part]!.kind === "program" || l.count !== undefined ? l.refs : ""]);
       const had = lines.get(k);
-      if (had) had.refs = [...had.refs, ...l.refs].sort((a, b) => strNumCmp(a, b, true));
+      if (had) {
+        had.refs = [...had.refs, ...l.refs].sort((a, b) => strNumCmp(a, b, true));
+        if (l.check) had.check = [...new Set([...(had.check ?? []), ...l.check])];
+      }
       else lines.set(k, { ...l, part });
     }
     n.lines = [...lines.values()];
@@ -828,7 +885,7 @@ function alikeParts(w: WholeBom): WholeBom["alike"] {
   const out: WholeBom["alike"] = [];
   const by = (key: (p: BomPart) => string | undefined) => {
     const m = new Map<string, BomPart[]>();
-    for (const p of Object.values(w.parts)) {
+    for (const [, p] of Object.entries(w.parts).sort(([a], [b]) => (a < b ? -1 : 1))) {
       if (p.kind === "program") continue;
       const k = key(p);
       if (k) m.set(k, [...(m.get(k) ?? []), p]);

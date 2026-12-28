@@ -7,7 +7,7 @@
  * something was made unclear on purpose, the list must say that it isn't complete.
  */
 import { expect, it } from "vitest";
-import { buyList, emptyPlan } from "./buy-list.ts";
+import { buyCsv, buyList, type BuyPlan, emptyPlan, stillToGet } from "./buy-list.ts";
 import { type CellRow, type CellRowsTable, emptyTable, keepGivenFor, setRow } from "./cell-table.ts";
 import type { Project } from "./model.ts";
 import { type BomCell, wholeBom } from "./whole-bom.ts";
@@ -23,7 +23,9 @@ interface There { cell: string; variant?: string; fitted: boolean; rated?: Rated
  */
 interface Rated { how: "none" | "own" | "copied" | "checked" | "stale" | "follows"; mpn: string }
 const VOLTS = "50V";
-interface Place { name: string; side: "drawing" | "assembly" | "both"; in: Record<string, There | null> }
+interface Place { name: string; side: "drawing" | "assembly" | "both"; in: Record<string, There | null>; link?: Link }
+/** How a drawn part says what it is: by its number, by the cell it links (Zhinu_Item, or a Design field), or by both. */
+type Link = "number" | "item" | "design" | "both"
 interface Holder { id: string; board: boolean; variants: string[]; base: Record<string, string | undefined>; written?: string; places: Place[]; shapes: boolean; added: Added[] }
 /** Added by hand: so many in each, always got apart. */
 interface Added { id: string; qty: number; mpn?: string; variants?: string[] }
@@ -38,7 +40,7 @@ type Random = ReturnType<typeof random>;
 
 function makeProduct(r: Random): Product {
   const leaves = new Map<string, Leaf>(), holders = new Map<string, Holder>();
-  for (let i = 0; i < 6; i++) leaves.set(`n${i}`, { id: `n${i}`, how: "number", mpn: `N-${i}` });
+  for (let i = 0; i < 6; i++) leaves.set(`n${i}`, { id: `n${i}`, how: "number", mpn: `N-${i % 5}` }); // two cells have one number
   for (let i = 0; i < 4; i++) leaves.set(`v${i}`, { id: `v${i}`, how: "value", value: i === 3 ? "2k" : "1k", ...(i && i < 3 ? { volts: ["", "10V", "50V"][i]! } : {}) });
   for (let i = 0; i < 2; i++) leaves.set(`b${i}`, { id: `b${i}`, how: "blank" });
   for (let i = 0; i < 3; i++) leaves.set(`m${i}`, { id: `m${i}`, how: "make" });
@@ -141,7 +143,7 @@ function cellsOf(p: Product): Map<string, BomCell> {
     const nameless = !h.variants.length && h.id.length % 2 === 0;
     for (const place of h.places) {
       const as = place.in[""]!, leaf = p.leaves.get(as.cell), ref = nameless && place.side === "drawing" ? "X?" : place.name;
-      if (place.side !== "assembly") symbols.push(leaf?.how === "value" ? { ...symbol(ref, "Device:R", { Value: leaf.value!, ...(leaf.volts ? (place.name === "P2" ? { "Voltage Rating": leaf.volts.replace("V", " V") } : { Voltage: leaf.volts }) : {}) }, !as.fitted), uuid: `u-${place.name}` } : leaf?.how === "blank" ? { ...symbol(ref, `x:${leaf.id}`, { Value: place.name === "P1" ? "~" : "" }, !as.fitted), uuid: `u-${place.name}` } : symbol(ref, "x:Block", leaf?.mpn ? { Value: leaf.id, MPN: leaf.mpn } : { Value: as.cell, Zhinu_Item: as.cell }, !as.fitted));
+      if (place.side !== "assembly") symbols.push(leaf?.how === "value" ? { ...symbol(ref, "Device:R", { Value: leaf.value!, ...(leaf.volts ? (place.name === "P2" ? { "Voltage Rating": leaf.volts.replace("V", " V") } : { Voltage: leaf.volts }) : {}) }, !as.fitted), uuid: `u-${place.name}` } : leaf?.how === "blank" ? { ...symbol(ref, `x:${leaf.id}`, { Value: place.name === "P1" ? "~" : "" }, !as.fitted), uuid: `u-${place.name}` } : symbol(ref, "x:Block", leaf?.mpn ? { Value: leaf.id, ...(place.link === "item" || place.link === "design" ? {} : { MPN: leaf.mpn }), ...(place.link === "design" ? { Design: leaf.id } : place.link === "item" || place.link === "both" ? { Zhinu_Item: leaf.id } : {}) } : { Value: as.cell, [place.link === "design" ? "Design" : "Zhinu_Item"]: as.cell }, !as.fitted));
       if (place.side !== "drawing") instances.push({ id: `i-${ref}`, name: nameless ? "Thing" : ref, cell: as.cell });
       if (place.side === "both") ties[ref] = `i-${ref}`;
       // A config says what differs from its base; the drawn cell's own variant is said where it has one.
@@ -183,10 +185,10 @@ function counted(p: Product, cells: Map<string, BomCell>, build: Record<string, 
   const l = buyList(w, { ...emptyPlan(), boards, have }, build), out = new Map<string, number>();
   for (const x of l.lines) {
     const q = w.parts[x.part]!, variant = q.config ?? "";
-    const name = x.part.startsWith("bare:") ? `bare ${q.cell}` : x.part.startsWith("added:") ? `added ${x.part.slice(6)}` : x.part.startsWith("own:") ? `shapes ${q.cell}/${variant}` : q.kind === "board" ? `board ${q.cell}/${variant}` : q.approved[0]?.mpn ?? `${p.leaves.get(q.cell ?? "")?.id ?? /\((b\d)\)/.exec(q.id)?.[1] ?? q.value?.replace(" V", "V")}${variant ? `/${variant}` : ""}`;
+    const name = x.part.startsWith("bare:") ? `bare ${q.cell}` : x.part.startsWith("added:") ? `added ${x.part.slice(6)}` : x.part.startsWith("own:") ? `shapes ${q.cell}/${variant}` : q.kind === "board" ? `board ${q.cell}/${variant}` : q.approved[0]?.mpn ?? `${p.leaves.has(q.cell ?? "") ? `${q.cell}${/ \d+V$/.exec(q.value ?? "")?.[0] ?? ""}` : /\((b\d)\)/.exec(q.id)?.[1] ?? q.value?.replace(" V", "V")}${variant ? `/${variant}` : ""}`;
     if (x.need) out.set(name, (out.get(name) ?? 0) + x.need);
   }
-  return { out, list: l };
+  return { out, list: l, w, plan: { ...emptyPlan(), boards, have } };
 }
 const sorted = (m: Map<string, number>) => Object.fromEntries([...m].sort(([a], [b]) => (a < b ? -1 : 1)));
 
@@ -196,7 +198,7 @@ function clear(p: Product): Product {
     const side = new Map<string, Place["side"]>();
     for (const pl of h.places) {
       if (pl.side === "both") continue;
-      const cell = pl.in[""]!.cell, had = side.get(cell);
+      const cell = p.leaves.get(pl.in[""]!.cell)?.mpn ?? pl.in[""]!.cell, had = side.get(cell);
       if (had) pl.side = had;
       else side.set(cell, pl.side);
       // Only a drawing can say that a place stays empty.
@@ -222,7 +224,12 @@ function rate(p: Product, r: Random) {
     if (pl.side !== "drawing" || !t || t.cell !== leaf?.id || leaf.how !== "number" || h.base[v] || Object.values(h.base).includes(v) || !r.chance(0.9)) continue;
     const got = r.of(["none", "own", "copied", "checked", "stale"] as const);
     const checked = h.variants.slice(0, h.variants.indexOf(v)).some((x) => ["checked", "follows"].includes(pl.in[x]?.rated?.how ?? "")), how = checked && (got === "copied" || r.chance(0.5)) ? "follows" : got;
-    pl.in[v] = { ...t, rated: { how, mpn: how === "own" || how === "stale" ? `W-${h.id}-${pl.name}-${v}` : leaf.mpn! } };
+    // The linked cell's number, written into the config for this voltage: the config's own.
+    if (how === "copied" && (pl.link === "item" || pl.link === "design")) {
+      pl.in[v] = { ...t, rated: { how: "own", mpn: leaf.mpn! } };
+      continue;
+    }
+    pl.in[v] = { ...t, rated: { how, mpn: how === "own" || how === "stale" ? `W-${h.id}-${"abcdefg"[h.places.indexOf(pl)]}-${v}` : leaf.mpn! } };
   }
 }
 
@@ -233,11 +240,30 @@ function made(seed: number) {
   const boards: Boards = Object.fromEntries(boardsOf.filter(() => r.chance(0.7)).map((h) => [h.id, r.chance(0.5) ? "bare" : "assembled"]));
   const stock = Object.fromEntries(boardsOf.filter((h) => boards[h.id] === "bare" && r.chance(0.3)).map((h) => [`${h.id}@${h.variants.length ? r.of(h.variants) : ""}`, 1 + r.below(4)]));
   for (const h of p.holders.values()) for (let i = 0; i < 2; i++) if (r.chance(0.2)) h.added.push({ id: `a${i}`, qty: 1 + r.below(9), ...(r.chance(0.3) ? { mpn: `N-${r.below(6)}` } : {}), ...(h.variants.length && r.chance(0.5) ? { variants: [r.of(h.variants)] } : {}) });
+  const other = random(seed + 55_555);
+  for (const h of p.holders.values()) for (const pl of h.places) if (pl.side === "drawing") pl.link = other.of(["number", "item", "design", "both"] as const);
   // One part is drawn in every variant of the product, so that its ratings often change.
   p.leaves.set("q", { id: "q", how: "number", mpn: "N-q" });
-  top.places.push({ name: "Q1", side: "drawing", in: Object.fromEntries(["", ...top.variants].map((v) => [v, { cell: "q", fitted: true }])) });
+  top.places.push({ name: "Q1", side: "drawing", link: other.of(["number", "item", "design", "both"] as const), in: Object.fromEntries(["", ...top.variants].map((v) => [v, { cell: "q", fitted: true }])) });
   rate(p, random(seed + 77_777));
   return { r, p, build, boards, stock };
+}
+
+/** The copied list beside the window's: every line with what is said of it, and what is said of the whole. */
+function sameAsShown({ list, w, plan }: { list: ReturnType<typeof buyList>; w: ReturnType<typeof wholeBom>; plan: BuyPlan }, seed: number, noBoards: boolean) {
+  const rows = buyCsv(w, plan, list).trimEnd().split("\r\n").map((r) => [...r.matchAll(/(?:^|,)(?:"((?:[^"]|"")*)"|([^",]*))/g)].map((m) => (m[1] ?? m[2] ?? "").replaceAll('""', '"')));
+  const shown = list.lines.filter((l) => w.parts[l.part]!.kind !== "program" && (stillToGet(l, plan) || l.unsure.length));
+  expect(rows.slice(1, 1 + shown.length).map((r) => [r[0], r[4]]), `seed ${seed}`).toEqual(shown.map((l) => [w.parts[l.part]!.name, String(stillToGet(l, plan) || "?")]));
+  const open = (p: ReturnType<typeof wholeBom>["parts"][string]) => p.kind === "board" && !plan.boards[p.cell!] && w.nodes[p.node!]!.lines.some((x) => !x.loose && !x.dnp && w.parts[x.part]!.kind !== "board");
+  const boards = list.lines.map((l) => w.parts[l.part]!).filter(open);
+  shown.forEach((l, i) => {
+    const p = w.parts[l.part]!, undecided = open(p);
+    for (const x of [...l.unsure, ...l.check, ...(p.missing ?? []), ...(p.problem ? [p.problem] : []), ...(undecided ? ["assembled or bare"] : []), ...(p.kind === "part" && !p.approved.length && !p.problem ? ["No maker's number"] : [])]) expect(rows[1 + i]![5], `seed ${seed} ${l.part}`).toContain(x);
+  });
+  expect(rows.slice(1 + shown.length).map((r) => r[0])).toEqual([...list.missing.map((x) => `NOT COMPLETE: ${x}`), ...boards.map((p) => expect.stringContaining(`TO CHECK: ${p.name}: Nobody has said`) as string), ...list.said.map((x) => `TO CHECK: ${x}`)]);
+  expect(list.sure).toBe(!boards.length && !list.missing.length && !list.said.length && list.lines.every((l) => !l.check.length && !l.unsure.length));
+  // What is said of a part by its designator is on its line too (on a board that comes assembled it isn't bought).
+  if (noBoards) for (const x of list.said) if (/^[PQ]\d in V\d: /.test(x)) expect(list.lines.some((l) => l.check.some((y) => x === y)), `seed ${seed}: ${x}`).toBe(true);
 }
 
 /** The parts for another voltage in the top cell's variants that are built. */
@@ -254,6 +280,7 @@ it("made-up products: every number is the simple count's, and the list says it i
     expect({ seed, missing: got.list.missing, count: sorted(got.out) }).toEqual({ seed, missing: [], count: sorted(want) });
     checked += want.size;
     // Nothing doubtful is passed over: each is said, and an agent's check is one a person hasn't given.
+    sameAsShown(got, seed, ![...p.holders.values()].some((h) => h.board));
     const built = [...ratedInTop(p, build)];
     for (const { place, rated } of built) {
       met[rated.how]++;
@@ -298,4 +325,27 @@ it("made-up products with something unclear in them: right, or said; and never m
     } else expect({ seed, what, count: sorted(got.out) }).toEqual({ seed, what, count: sorted(want) });
   }
   expect(seen.size).toBeGreaterThanOrEqual(6); // every way of making it unclear was met
+});
+
+it("the order the files are written in, and which part has which designator, change nothing in the list or its words", { timeout: 60_000 }, () => {
+  let spoiled = 0;
+  for (let seed = 1; seed <= 1200; seed++) {
+    const { r, p, build, boards } = made(seed), cells = cellsOf(p);
+    if (seed % 2 && spoil(p, cells, r)) spoiled++;
+    const plain = new Map([...cells].map(([k, c]) => [k, JSON.parse(JSON.stringify(c)) as BomCell]));
+    const mixed = (x: BomCell): BomCell => {
+      const mix = <T,>(xs: T[]) => xs.map((v) => [r.below(1e6), v] as const).sort((a, b) => a[0] - b[0]).map(([, v]) => v);
+      const sheet = x.drawing?.sheets["r"];
+      return { ...x, ...(sheet ? { drawing: { ...x.drawing!, sheets: { r: { ...sheet, symbols: mix(sheet.symbols) } } } } : {}), ...(x.instances ? { instances: mix(x.instances) } : {}), ...(x.ties ? { ties: Object.fromEntries(mix(Object.entries(x.ties))) } : {}) };
+    };
+    const answer = (cs: Map<string, BomCell>) => { const { list, w, plan } = counted(p, cs, build, boards); return { list, csv: buyCsv(w, plan, list), parts: w.parts, nodes: w.nodes, alike: w.alike }; };
+    const was = answer(plain);
+    expect(answer(new Map([...plain].map(([k, c]) => [k, mixed(c)]))), `seed ${seed}`).toEqual(was);
+    // P1 is called P8, P2 is P7…: the same things, met in another order.
+    const now = answer(new Map([...plain].map(([k, c]) => [k, JSON.parse(JSON.stringify(c).replace(/\bP(\d)\b/g, (_, d) => `P${9 - Number(d)}`)) as BomCell])));
+    const words = (xs: string[]) => [...new Set(xs.map((x) => x.replace(/(Thing|X\?) \(\d+\)/g, "$1").replace(/P\d(?: \([^)]*\))?(?:(?:-|, ?| and )P\d(?: \([^)]*\))?)*/g, "P").replace(/P (?:and \d+ more )?(?:has|have)|\b(?:is|are) (?:both|all)/g, "P")))].sort();
+    const short = (a: typeof was) => ({ lines: a.list.lines.map((l) => [l.part, a.parts[l.part], l.need, l.covered, words(l.check), words(l.unsure)]), missing: words(a.list.missing), said: words(a.list.said), alike: a.alike });
+    if (!/tied|loop/.test(JSON.stringify(was.list.missing))) expect(short(now), `seed ${seed}, other names`).toEqual(short(was));
+  }
+  expect(spoiled).toBeGreaterThan(300);
 });

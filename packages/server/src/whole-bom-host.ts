@@ -8,7 +8,7 @@
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import {
-  type Actor, AS_DRAWN, type ApprovedPart, type BomLinesChange, type BomLines, BUYING_FILE, type BomCell, type BomInstance, type BomProgram, type BuyPlan, cellPoint, cellTableText, changeBomLines, changePlan, CODE_DIR, CODE_TARGETS, emptyPlan, emptyTable, GENERIC_LIBRARY, type Library, type LibraryCell, libraryCellId, type Methods, parseCellTable, parsePlan, PLACE_FILE, planText, type Project, sheetInstances, type WholeBom, wholeBomSteps, WIRING_FILE,
+  type Actor, AS_DRAWN, type ApprovedPart, type BomLinesChange, type BomLines, BUYING_FILE, type BomCell, type BomCells, type BomInstance, type BomProgram, type BuyPlan, cellPoint, cellTableText, changeBomLines, changePlan, CODE_DIR, CODE_TARGETS, emptyPlan, emptyTable, GENERIC_LIBRARY, type Library, type LibraryCell, libraryCellId, type Methods, parseCellTable, parsePlan, PLACE_FILE, planText, type Project, sheetInstances, type WholeBom, wholeBomSteps, WIRING_FILE,
 } from "@zhinu/core";
 import { headerHasLayout, type LayoutHeader } from "@zhinu/board";
 import { ASSEMBLY_VIEW_SCHEMA_VERSION, BREADBOARD_VIEW, CELL_PRODUCTION_DIR, cellPaths, CONFIG_VIEW, readCellReadme, THREE_D_VIEW_SCHEMA_VERSION } from "@zhinu/kb";
@@ -131,7 +131,7 @@ function boundPart(lib: Library, cell: LibraryCell, inputs: Record<string, strin
 }
 
 /** The cells of one look at the knowledge base, each read once. */
-export function bomCells(h: WholeBomHost): (ref: string) => BomCell | undefined {
+export function bomCells(h: WholeBomHost): BomCells {
   const kb = h.workspace(), libraries = h.libraries(), open = h.openCell(), live = h.live();
   const index = kb ? cellIndexOnce(kb) : () => [] as CellEntry[];
   const read = new Map<string, BomCell>();
@@ -205,7 +205,7 @@ export function bomCells(h: WholeBomHost): (ref: string) => BomCell | undefined 
       ...(instances?.length ? { instances } : {}), ...(own?.length ? { own } : {}), ...(unread ? { unread: true } : {}), ...(ties ? { ties } : {}), ...(breadboard ? { breadboard: true } : {}), ...(has.length ? { programs: has } : {}), ...(problems.length ? { problems } : {}),
     };
   };
-  return (ref) => {
+  const find = (ref: string): BomCell | undefined => {
     // A KiCad demo or a test design is open: it has no folder, and its blocks name no cells.
     if (open && !open.dir && ref === open.id) return { id: open.id, title: open.state.name, drawing: open.state, bound, ...(open.board ? { board: true } : {}) };
     const c = kb ? findCellByRef(kb, ref, index()) : undefined;
@@ -217,6 +217,10 @@ export function bomCells(h: WholeBomHost): (ref: string) => BomCell | undefined 
     const l = library.get(ref);
     return l && { id: ref, title: l.cell.name, library: true, sourcing: { approved: boundPart(l.lib, l.cell, {}).approved } };
   };
+  return Object.assign(find, { named: (name: string) => {
+    const all = index().filter((c) => c.title === name);
+    return all.length > 1 ? { why: `${all.length} cells are named ${name}: put its id in the part's Design field` } : all[0]?.id;
+  } });
 }
 
 function hasLayout(dir: string): boolean {
@@ -257,7 +261,7 @@ function sameCell(a: BomCell | undefined, b: BomCell | undefined): boolean {
 const sameList = (a: readonly unknown[], b: readonly unknown[]) => a.length === b.length && a.every((x, i) => x === b[i]);
 
 /** An answer, with every cell it was made from and what each library was. */
-interface Answer { w: WholeBom; read: Map<string, BomCell | undefined>; libraries: Library[] }
+interface Answer { w: WholeBom; read: Map<string, BomCell | undefined>; libraries: Library[]; named: Map<string, string> }
 /** The answer that is kept while every cell of it is as it was; else the walk, a cell at a time (Q0054). */
 function* walk(top: string, h: WholeBomHost, had: Answer | undefined): Generator<void, Answer> {
   const cells = bomCells(h), libraries = [...h.libraries().all().values()];
@@ -268,14 +272,19 @@ function* walk(top: string, h: WholeBomHost, had: Answer | undefined): Generator
       yield;
       if (!(same = sameCell(c, cells(ref)))) break;
     }
+    for (const [name, was] of had.named) same &&= JSON.stringify(cells.named!(name) ?? null) === was;
     if (same) return had;
   }
-  const read: Answer["read"] = new Map();
-  const w = yield* wholeBomSteps(top, (ref) => {
+  const read: Answer["read"] = new Map(), named: Answer["named"] = new Map();
+  const w = yield* wholeBomSteps(top, Object.assign((ref: string) => {
     if (!read.has(ref)) read.set(ref, cells(ref));
     return read.get(ref);
-  });
-  return { w, read, libraries };
+  }, { named: (name: string) => {
+    const is = cells.named!(name);
+    named.set(name, JSON.stringify(is ?? null));
+    return is;
+  } }));
+  return { w, read, libraries, named };
 }
 
 /** A change of the lines in words, for the history. */

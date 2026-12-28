@@ -9,7 +9,7 @@
  * gets `marks` for the drawing on a board; `SlashCommand.run` gets a context; `ChatHost.attachInk` takes the
  * attachments the ink layer made (pictures and words), and `history` entries may carry attachments.
  */
-import type { ChatAgentState, ClaudeCodeMode, PermissionAnswer } from "@zhinu/core";
+import type { ChatAgentState, ClaudeCodeMode, PermissionAnswer, RoomAbout, RoomsMethods } from "@zhinu/core";
 import type { ChatAttachment, ChatEvent, ChatFocus, ChatList, InkAcross, InkDescription, InkInfo, InkSpace, KbWhiteboard, SavedAttachment, Stroke } from "@zhinu/core";
 import type { DrawTarget } from "./ink/draw-mode.ts";
 import type { ChatItem } from "./chat/chat-store.ts";
@@ -36,7 +36,16 @@ export type NewInk = Pick<InkInfo, "strokes"> & {
   space: AnyInkSpace;
   /** On a 3D view, kept flat at its camera, not read into the model: drawn so, or started in another window (Qixi Q0088). */
   flat?: boolean;
+  /** One stroke that is there already, or was, as it is kept: put back or with another look, it isn't read into the model again (Niulang 0269). */
+  kept?: InkAsKept;
+  /** With `kept`: dragged to where `strokes` has it. It stays on the part it is on. */
+  dragged?: boolean;
+  /** The draw target it was drawn on (its id): that window's view reads it. */
+  from?: string;
 };
+
+/** A stroke as the store keeps it, not as a view shows it now (on a part moved for show, Niulang 0269). `reading`: the store's own. */
+export interface InkAsKept { space: AnyInkSpace; stroke: Stroke; flat?: boolean; reading?: unknown }
 
 export interface InkStore {
   /** Every mark the app has now; the ink layer filters by its targets' spaces. The same array until marks change. */
@@ -56,8 +65,11 @@ export interface InkStore {
   change?(c: { erase: string[]; add: NewInk[] }): Promise<string[]>;
   /** How many strokes are on their way to where they are kept; `marks` may show them already (Qixi Q0107). What is sent to a chat waits for them. */
   saving?(): number;
-  /** The strokes as shown now (Zhinü: sheet ink follows the part it's anchored to, D0128); default the mark's own. */
-  shown?(mark: InkMark): Stroke[];
+  /** The strokes as shown now (Zhinü: sheet ink follows the part it's anchored to, D0128); default the mark's own.
+   * `target`: as this draw target shows it (two windows may have a part turned differently). In px of the mark's space. */
+  shown?(mark: InkMark, target?: string): Stroke[];
+  /** This stroke as it is kept, for a change that doesn't draw (colour, words, erase and its undo); undefined: the store doesn't tell them apart. */
+  asKept?(mark: InkMark, stroke: string): InkAsKept | undefined;
   /** Is this kept stroke flat on a 3D view (no place in the model)? It stays so when moved, recoloured or put back (Qixi Q0088). */
   flat?(mark: InkMark, stroke: string): boolean;
   /** Change the words of Draw text in place (D0175), on the app's undo; without it, the stroke is replaced. */
@@ -151,6 +163,19 @@ export interface ChatHost {
   chats?: ChatChatsHost;
   /** Claude Code in the chat (Qixi Q0015): its permission cards and its mode (`chat.permission`, `chat.agent`). */
   agent?: ChatAgentHost;
+  /** Shared rooms (Qixi Q0122), while that add-on is on. */
+  rooms?: ChatRoomsHost;
+}
+
+/** The session's shared rooms, and what the app knows of the thing a thread is about. */
+export interface ChatRoomsHost {
+  call<M extends keyof RoomsMethods>(method: M, params: RoomsMethods[M]["params"]): Promise<RoomsMethods[M]["result"]>;
+  /** Something in this room changed. */
+  on(fn: (room: string) => void): () => void;
+  /** Shows it; undefined: this app can't. */
+  show?(a: RoomAbout): (() => void) | undefined;
+  /** What is open or selected now, for a new thread. */
+  here?(): RoomAbout | undefined;
 }
 
 /** The chat agent's own state (Qixi Q0015), as the chat and the session map use it. */

@@ -2,7 +2,7 @@
  * The files an order needs, from To buy (Qixi Q0115): each saved with the cell it is of, by the exports that window
  * already has. Nothing is sent anywhere: the person gives them to whom they like.
  */
-import { type Actor, type BomPart, connectSession, type SessionClient } from "@zhinu/core";
+import { type Actor, type BomPart, connectSession, kbAddress, type SessionClient } from "@zhinu/core";
 import { downloadFromKb } from "@qixi/workbench";
 
 /** Niulang's methods on the page's connection (they are not in Zhinü's table of methods). */
@@ -18,7 +18,7 @@ async function each(parts: readonly BomPart[], f: (p: BomPart) => Promise<string
 
 /** The fab files of each board. They are of a connection's open cell, so the boards are opened on one of their own, not in this window. */
 export async function saveBoardFiles(client: SessionClient, me: Actor, boards: readonly BomPart[]): Promise<string> {
-  const c = await connectSession(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/rpc`, me, WebSocket, 30_000, undefined, { scoped: true });
+  const c = await connectSession(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${kbAddress("/rpc")}`, me, WebSocket, 30_000, undefined, { scoped: true });
   try {
     return await each(boards, async (p) => {
       await c.call("cell.open", { id: p.cell! });

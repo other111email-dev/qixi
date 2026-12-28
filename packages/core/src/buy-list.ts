@@ -106,6 +106,8 @@ export interface BuyLine {
   covered?: { part: string; count: number }[];
   /** Places it is in whose number can't be worked out: not in `need`. */
   unsure: string[];
+  /** What to check about it, in words: also in the list's `said` or `missing`. */
+  check: string[];
 }
 
 export const BUY_GROUPS = ["Boards", "Electronics", "Hardware", "Other things", "Parts to make", "Programs to load"] as const;
@@ -120,6 +122,8 @@ export interface BuyList {
   lines: BuyLine[];
   /** Nothing is missing that is known of. */
   complete: boolean;
+  /** Complete, and nothing to check either. */
+  sure: boolean;
   /** What isn't in the numbers, or may be in them wrongly, in words. */
   missing: string[];
   /** Said beside it; the numbers hold. */
@@ -157,7 +161,7 @@ export function buyList(w: WholeBom, plan: Pick<BuyPlan, "boards"> & Partial<Buy
   const add = (m: Map<string, number>, k: string, n: number) => m.set(k, (m.get(k) ?? 0) + n);
   const power: BuyList["power"] = [];
   const lines = new Map<string, BuyLine>(), missing = new Set<string>(), said = new Set<string>();
-  const lineOf = (part: string) => lines.get(part) ?? (lines.set(part, { part, need: 0, from: [], unsure: [] }), lines.get(part)!);
+  const lineOf = (part: string) => lines.get(part) ?? (lines.set(part, { part, need: 0, from: [], unsure: [], check: [] }), lines.get(part)!);
   /** What is bought for a board: the bare one when its parts are soldered on here. */
   const isBare = (p: BomPart) => p.kind === "board" && !p.problem && !!p.node && plan.boards[p.cell!] === "bare";
   const asBought = (p: BomPart) => (isBare(p) ? bareBoard(p.cell!) : p.id);
@@ -217,10 +221,18 @@ export function buyList(w: WholeBom, plan: Pick<BuyPlan, "boards"> & Partial<Buy
         if (times && (p.kind !== "unit" || p.problem)) lineOf(asBought(p)).unsure.push(why);
         continue;
       }
-      if (!times) continue;
+      if (!times) {
+        // It comes with an assembled board: its number is that board's to check.
+        if (l.check && holder.kind === "board") lineOf(asBought(holder)).check.push(...l.check);
+        continue;
+      }
       doubt(p);
-      if (p.kind === "unit" && !p.problem) continue;
+      if (p.kind === "unit" && !p.problem) {
+        if (l.check) for (const x of l.check) said.add(x);
+        continue;
+      }
       const b = lineOf(asBought(p));
+      if (l.check) b.check.push(...l.check);
       b.need += times * each;
       b.from.push({ times, in: node.part, each, refs: l.refs });
     }
@@ -239,9 +251,17 @@ export function buyList(w: WholeBom, plan: Pick<BuyPlan, "boards"> & Partial<Buy
   const there = new Set(listed.map((l) => l.part));
   for (const a of w.alike) {
     const n = a.parts.filter((p) => there.has(p)).length;
-    if (a.parts.length === 1 ? n : n > 1) said.add(`${a.why}.${a.parts.length === 1 ? " Check whether it is." : " They are separate lines: check whether they are one part."}`);
+    if (!(a.parts.length === 1 ? n : n > 1)) continue;
+    const why = `${a.why}.${a.parts.length === 1 ? " Check whether it is." : " They are separate lines: check whether they are one part."}`;
+    said.add(why);
+    for (const l of listed) if (a.parts.includes(l.part)) l.check.push(why);
+  }
+  for (const l of listed) {
+    const p = w.parts[l.part]!;
+    l.check = [...new Set([...(p.missing ?? []), ...l.check])];
   }
   return {
+    sure: !missing.size && !said.size && listed.every((l) => !l.check.length && !l.unsure.length && !undecided(w, plan, w.parts[l.part]!)),
     lines: listed.sort((a, b) => {
       const p = w.parts[a.part]!, q = w.parts[b.part]!;
       return BUY_GROUPS.indexOf(groupOf(p)) - BUY_GROUPS.indexOf(groupOf(q)) || p.name.localeCompare(q.name, "en", { numeric: true }) || a.part.localeCompare(b.part);
@@ -266,11 +286,14 @@ export interface BuyQuestions {
   noMaker: BuyLine[];
 }
 
+/** A board whose parts are soldered on, and nobody has said by whom. */
+const undecided = (w: WholeBom, plan: Pick<BuyPlan, "boards">, p: BomPart) => p.kind === "board" && !plan.boards[p.cell!] && !!w.nodes[p.node ?? ""]?.lines.some((l) => soldered(w, l) && !l.dnp);
+
 /** What to decide first. */
 export function buyQuestions(w: WholeBom, plan: BuyPlan, list: BuyList): BuyQuestions {
   const part = (l: BuyLine) => w.parts[l.part]!;
   return {
-    boards: [...new Set(list.lines.map(part).filter((p) => p.kind === "board" && !plan.boards[p.cell!] && w.nodes[p.node ?? ""]?.lines.some((l) => soldered(w, l) && !l.dnp)).map((p) => p.cell!))],
+    boards: [...new Set(list.lines.map(part).filter((p) => undecided(w, plan, p)).map((p) => p.cell!))],
     noMaker: list.lines.filter((l) => part(l).kind === "part" && !part(l).problem && !part(l).approved.length && !plan.maker[l.part]),
   };
 }
@@ -281,13 +304,30 @@ const csvCell = (v: string | number) => {
   return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
 
-/** What is still to get, as CSV: the form every shop's list takes in some order of columns. `lines`: some of the list's. A list that isn't complete says so in its last rows. */
+const UNDECIDED = "Nobody has said whether it comes assembled or bare: counted as assembled, and its parts aren't on this list";
+
+/** What is said of a line, in words: everything the window shows about it, for a list that leaves the window. */
+export function lineWords(w: WholeBom, plan: BuyPlan, l: BuyLine): string[] {
+  const p = w.parts[l.part]!;
+  return [
+    ...(p.problem ? [p.problem] : []), ...l.unsure.map((x) => `Not in this number: ${x}`), ...l.check,
+    ...(undecided(w, plan, p) ? [UNDECIDED] : []),
+    ...(p.kind === "part" && !p.problem && !p.approved.length && !plan.maker[p.id] ? ["No maker's number"] : []),
+  ];
+}
+
+/**
+ * What is still to get, as CSV: the form every shop's list takes in some order of columns. `lines`: some of the list's.
+ * What is to be checked about a line is in its last column; what the whole list lacks or leaves to check, in the last rows.
+ */
 export function buyCsv(w: WholeBom, plan: BuyPlan, list: BuyList, lines: readonly BuyLine[] = list.lines): string {
-  const rows: (string | number)[][] = [["Part", "Part number", "Maker", "Maker's number", "Quantity"]];
+  const rows: (string | number)[][] = [["Part", "Part number", "Maker", "Maker's number", "Quantity", "To check"]];
   for (const l of lines) {
     const n = stillToGet(l, plan), p = w.parts[l.part]!, m = makerOf(p, plan);
-    if (n && p.kind !== "program") rows.push([p.name, p.partNumber ?? "", m?.maker ?? "", m?.mpn ?? "", n]);
+    if ((n || l.unsure.length) && p.kind !== "program") rows.push([p.name, p.partNumber ?? "", m?.maker ?? "", m?.mpn ?? "", n || "?", lineWords(w, plan, l).join(" | ")]);
   }
-  for (const why of list.missing) rows.push([`NOT COMPLETE: ${why}`, "", "", "", ""]);
+  for (const why of list.missing) rows.push([`NOT COMPLETE: ${why}`, "", "", "", "", ""]);
+  for (const p of new Set(lines.map((l) => w.parts[l.part]!).filter((p) => undecided(w, plan, p)))) rows.push([`TO CHECK: ${p.name}: ${UNDECIDED}`, "", "", "", "", ""]);
+  for (const why of list.said) rows.push([`TO CHECK: ${why}`, "", "", "", "", ""]);
   return `${rows.map((r) => r.map(csvCell).join(",")).join("\r\n")}\r\n`;
 }

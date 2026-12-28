@@ -3,7 +3,7 @@
  * the last one worked, one now, and a download to keep somewhere else. Says what is in the file before it is fetched.
  */
 import { useCallback, useEffect, useState } from "react";
-import type { BackupFile, BackupKind, BackupsState } from "@zhinu/core";
+import { type BackupFile, type BackupKind, type BackupsState, kbAddress, kbPrefix } from "@zhinu/core";
 import { useGone } from "../reconnect.ts";
 import type { SettingsClient } from "./sections.tsx";
 
@@ -16,6 +16,9 @@ export function size(bytes: number): string {
   while (n >= 1000 && i < units.length - 1) n /= 1000, i++;
   return `${n.toFixed(i && n < 10 ? 1 : 0)} ${units[i]}`;
 }
+
+/** Where the browser fetches it: in the knowledge base this page is of. */
+export const downloadAt = (l: { path: string }): string => kbAddress(l.path);
 
 export function BackupsSection({ client }: { client: SettingsClient }) {
   const [s, setS] = useState<BackupsState>();
@@ -37,7 +40,7 @@ export function BackupsSection({ client }: { client: SettingsClient }) {
     client.call("backups.download", { name: b.name, ...(designsOnly ? { designsOnly } : {}) }).then((l) => {
       setError("");
       const a = document.createElement("a");
-      a.href = l.path;
+      a.href = downloadAt(l);
       a.download = l.file;
       a.click();
       setTimeout(() => void load(), 1000);
@@ -70,6 +73,7 @@ export function BackupsSection({ client }: { client: SettingsClient }) {
       <h4>What is in a download</h4>
       <p><strong>Everything, with keys:</strong> all designs with their history and chats, and Qixi's settings: the people, their sign-in data, and the AI keys entered here. It isn't encrypted, so whoever has the file has all of that. Keep it where only you get to it, and don't send it to anyone. A new server can be set up from it.</p>
       <p><strong>Designs only:</strong> the same designs, history and chats, without the settings: no AI keys, no sign-in data. The names of who did what stay in the history, and so does anything secret that somebody typed into a design or a chat.</p>
+      {kbPrefix() && <p><strong>Not in a download:</strong> the knowledge bases that people here have of their own or with others. The server backs them up too, in files that only whoever runs it can read, and copy to another machine.</p>}
       <h4>Backups on the server</h4>
       {!s.backups.length && <p className="muted">None yet.</p>}
       <ul className="people-list" aria-label="Backups">

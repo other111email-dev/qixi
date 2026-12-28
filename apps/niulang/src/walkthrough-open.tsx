@@ -43,7 +43,7 @@ export function cancelWalk(): boolean {
 export function openWalk(s: S, at: { id?: string; step?: number; editing?: boolean } = {}): void {
   if (s.model?.kind !== "assembly") return s.setError("Walkthroughs are for assemblies: open one first");
   s.setError(undefined);
-  if (s.drive.driver) s.drive.close();
+  s.drive.close(); // also a joint that waits for the assembly to be read again
   cancelMotion();
   leaveExploded();
   const same = st.open?.item === s.model.id ? st.open : undefined;

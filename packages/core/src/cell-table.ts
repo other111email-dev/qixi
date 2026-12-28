@@ -50,7 +50,7 @@ import type { PartBinding } from "./library-stack.ts";
 import type { Project, SymbolInstance } from "./model.ts";
 import { refRanges } from "./bom.ts";
 import { type BoughtAs, boughtAs, type BoughtStep, gathered, givesNumber, isBoughtAs, kindOfField, numberOf, type PartIdentity, type PartSaying, sameIdentity } from "./bought-as.ts";
-import { ITEM_FIELD } from "./system.ts";
+import { ITEM_FIELD, placedCellOf } from "./system.ts";
 import { siNumber } from "./sim-standins.ts";
 import { entriesForPart, checksPass, type SimModelEntry } from "./sim-models.ts";
 import { AUTO_STAND_IN_NOTE, LIBRARY_MODEL_FIELD, STAND_IN_FIELD, STAND_IN_NOTE_FIELD, STAND_IN_PARAMS_FIELD, STAND_IN_PINS_FIELD } from "./spice.ts";
@@ -112,8 +112,12 @@ export interface GivenFor {
   /** What it was rated for ("voltage": "50V"), by bought-as.ts `ratingOf`. */
   ratings?: Record<string, string>;
   /** Somebody said the number is right for the part as it is here: a person, or an agent (its model), which the lists say. */
-  checked?: { by: string; kind: "person" | "agent"; at: string };
+  checked?: Vouched;
+  /** Who gave the number, and when: an agent's is said in the lists until a person has checked it. */
+  given?: Vouched;
 }
+/** Who stands for a number: a person by name, an agent by its model. */
+export interface Vouched { by: string; kind: "person" | "agent"; at: string }
 
 export interface CellRow {
   /** The config's name, unique in the view ("WS-A", "low-cost"). Called `row` since Q0007. */
@@ -241,7 +245,7 @@ export function parseCellTable(text: string, file = "config.jsonl"): CellRowsTab
       else if (c.fitted === true) ch.fitted = true;
       const fields = strMap(c.fields);
       if (fields) ch.fields = fields;
-      const marks = isObj(c.givenFor) ? Object.entries(c.givenFor).flatMap(([k, m]) => (fields?.[k] !== undefined && isObj(m) && typeof m.value === "string" && typeof m.footprint === "string" ? [[k, { ...(typeof m.cell === "string" ? { cell: m.cell } : {}), ...(typeof m.part === "string" ? { part: m.part } : {}), ...(typeof m.config === "string" ? { config: m.config } : {}), value: m.value, footprint: m.footprint, ...(strMap(m.ratings) ? { ratings: strMap(m.ratings)! } : {}), ...(isObj(m.checked) && typeof m.checked.by === "string" && typeof m.checked.at === "string" ? { checked: { by: m.checked.by, kind: m.checked.kind === "person" ? "person" as const : "agent" as const, at: m.checked.at } } : {}) }] as const] : [])) : [];
+      const marks = isObj(c.givenFor) ? Object.entries(c.givenFor).flatMap(([k, m]) => (fields?.[k] !== undefined && isObj(m) && typeof m.value === "string" && typeof m.footprint === "string" ? [[k, { ...(typeof m.cell === "string" ? { cell: m.cell } : {}), ...(typeof m.part === "string" ? { part: m.part } : {}), ...(typeof m.config === "string" ? { config: m.config } : {}), value: m.value, footprint: m.footprint, ...(strMap(m.ratings) ? { ratings: strMap(m.ratings)! } : {}), ...vouched("checked", m.checked), ...vouched("given", m.given) }] as const] : [])) : [];
       if (marks.length) ch.givenFor = Object.fromEntries(marks);
       if ("replace" in c) {
         const lim = limits[ref];
@@ -270,7 +274,7 @@ export function cellTableText(t: CellRowsTable): string {
     if (o.part && !limits[o.part]) limits[o.part] = { option: o.id, ...(o.title !== undefined ? { title: o.title } : {}), replace: o.choices };
     else partless.push(o);
   }
-  const header = { kind: "config", schemaVersion: t.lines?.length || t.got || t.power ? 4 : t.rows.some((r) => Object.values(r.changes ?? {}).some((c) => c.givenFor)) ? 3 : 2, ...(t.default ? { default: t.default } : {}), ...(t.got ? { got: t.got } : {}), ...(t.power ? { power: t.power } : {}), ...(Object.keys(limits).length ? { limits } : {}), ...(partless.length ? { options: partless } : {}) };
+  const header = { kind: "config", schemaVersion: t.lines?.length || t.got || t.power || t.rows.some((r) => Object.values(r.changes ?? {}).some((c) => Object.values(c.givenFor ?? {}).some((m) => m.given))) ? 4 : t.rows.some((r) => Object.values(r.changes ?? {}).some((c) => c.givenFor)) ? 3 : 2, ...(t.default ? { default: t.default } : {}), ...(t.got ? { got: t.got } : {}), ...(t.power ? { power: t.power } : {}), ...(Object.keys(limits).length ? { limits } : {}), ...(partless.length ? { options: partless } : {}) };
   const optPart = new Map(t.options.filter((o) => o.part && limits[o.part]?.option === o.id).map((o) => [o.id, o.part!]));
   const lines = t.rows.map((r) => {
     const { row, partNumber, title, kind, basedOn, models, params, choices, notFitted, changes, ...rest } = r;
@@ -414,12 +418,14 @@ export function setRow(t: CellRowsTable, r: CellRow): CellRowsTable {
   return { ...t, rows };
 }
 
+/** Of several marks that fit, a person's word first, then an agent's, which is said; last one that names nobody. */
+const vouchRank = (m: GivenFor) => ([m.checked?.kind, m.given?.kind].includes("person") ? 0 : m.checked || m.given ? 1 : 2);
+
+const vouched = (as: "checked" | "given", v: unknown) => (isObj(v) && typeof v.by === "string" && typeof v.at === "string" ? { [as]: { by: v.by, kind: v.kind === "person" ? "person" as const : "agent" as const, at: v.at } } : {});
+
 /** Who says that a config's numbers are right for the part as it is now. */
-export interface NumbersChecked {
+export interface NumbersChecked extends Vouched {
   refs: readonly string[];
-  by: string;
-  kind: "person" | "agent";
-  at: string;
 }
 
 /**
@@ -434,7 +440,7 @@ export interface NumbersChecked {
  * The caller's own `givenFor` is refused where the table doesn't have it: nobody but this function says what a number was
  * given for. `p`: the drawing; without one nothing new is known.
  */
-export function keepGivenFor(p: Project | undefined, before: CellRowsTable | undefined, after: CellRowsTable, row: string, opts: { checked?: NumbersChecked; cellOf?: ApplyRowOptions["cellOf"] } = {}): CellRowsTable {
+export function keepGivenFor(p: Project | undefined, before: CellRowsTable | undefined, after: CellRowsTable, row: string, opts: { checked?: NumbersChecked; given?: Vouched; cellOf?: ApplyRowOptions["cellOf"] } = {}): CellRowsTable {
   const { checked, cellOf } = opts;
   const r = after.rows.find((x) => x.row === row);
   if (!r) return after;
@@ -463,11 +469,11 @@ export function keepGivenFor(p: Project | undefined, before: CellRowsTable | und
         const there = [...(mine ? [mine] : []), ...(before?.rows ?? []).flatMap((x) => (x !== old && x.changes?.[ref] ? [x.changes[ref]!] : []))].flatMap((x) => Object.entries(x.fields ?? {}).filter(([f, y]) => is(f, y)).map(([f]) => x.givenFor?.[f]));
         if (part && Object.entries(part.drawn).some(([f, x]) => is(f, x))) there.push(givenForDrawn(part));
         const marked = there.filter((m) => m !== undefined);
-        mark = !there.length ? now : (now && marked.find((m) => alike(m, now))) ?? marked[0];
+        mark = !there.length ? now && { ...now, ...(opts.given ? { given: opts.given } : {}) } : (now && marked.filter((m) => alike(m, now)).sort((a, b) => vouchRank(a) - vouchRank(b))[0]) ?? marked[0];
       }
       // Whoever checked it checked what is listed; a number left out only when none of its kind is listed.
       const says = checked?.refs.includes(ref) && (listed.some((n) => is(n.field, n.value)) || !listed.some((n) => n.kind === kind));
-      if (says && now && (!mark || !alike(mark, now) || (mark.checked?.kind === "agent" && checked!.kind === "person"))) mark = { ...now, checked: { by: checked!.by, kind: checked!.kind, at: checked!.at } };
+      if (says && now && (!mark || !alike(mark, now) || (checked!.kind === "person" ? mark.checked?.kind !== "person" : !mark.checked && mark.given?.kind !== "person"))) mark = { ...now, ...(mark?.given ? { given: mark.given } : {}), checked: { by: checked!.by, kind: checked!.kind, at: checked!.at } };
       if (mark) marks[k] = mark;
       first ??= { mark };
     }
@@ -476,7 +482,7 @@ export function keepGivenFor(p: Project | undefined, before: CellRowsTable | und
       if (givesNumber(k, v)) continue;
       const mine = old?.changes?.[ref], mark = first ? first.mark : mine?.fields?.[k]?.trim() === v.trim() ? mine.givenFor?.[k] : now;
       if (mark) {
-        const { checked: _c, ...plain } = mark;
+        const { checked: _c, given: _g, ...plain } = mark;
         marks[k] = plain;
       }
     }
@@ -775,10 +781,10 @@ export function applyRow(p: Project, t: CellRowsTable | undefined, row?: string,
       // What is in its place, when that isn't the drawn part (an option that picks the drawn cell replaces nothing).
       const bound = p.libraries?.bindings?.[s.uuid], byChange = !!change?.part || typeof change?.replace === "string", option = opt ? optionOf.get(opt)! : undefined;
       // The drawn cell: the block's link, or without one its Design field, or the cell its Value names.
-      const drawnCell = [s.fields[ITEM_FIELD], s.fields["Design"], s.fields["Value"]].find((x) => x?.trim());
+      const linked = placedCellOf(s.fields), drawnCell = linked ?? s.fields["Value"];
       const placeOf = placesOf(drawnCell, opts.cellOf);
       const partOf = (b: PartBinding) => (bound ? sameBinding(bound, b) : s.libId === `${b.library}:${b.cell}` && !b.package && !Object.keys(b.parameters ?? {}).length) ? null : { part: bindingWords(b), value: b.parameters?.["value"] ?? b.cell };
-      const linked = [s.fields[ITEM_FIELD], s.fields["Design"]].find((x) => x?.trim()), drawnAs = linked ? { cell: linked } : bound ? { part: bindingWords(bound) } : {};
+      const drawnAs = linked ? { cell: linked } : bound ? { part: bindingWords(bound) } : {};
       // What a number was given for, in this drawing's terms: the drawn part is `null` whatever it is called.
       const givenFor = (m: GivenFor): PartIdentity => {
         const place = m.cell !== undefined ? placeOf(m.cell) : m.part !== undefined && m.part !== drawnAs.part ? { part: m.part } : null;
@@ -790,7 +796,7 @@ export function applyRow(p: Project, t: CellRowsTable | undefined, row?: string,
         ...chain.map((x): BoughtStep => {
           const c = ch ? x.changes?.[ch] : undefined, choice = option && !byChange ? x.choices?.[option.id] : undefined;
           const place = c?.part ? partOf(c.part) : typeof c?.replace === "string" ? placeOf(c.replace) : choice ? placeOf(choice) : undefined;
-          return { config: x.row, ...(c?.fields ? { fields: c.fields } : {}), ...(place !== undefined ? { place } : {}), ...(c?.config ? { own: c.config } : {}), ...(c?.givenFor ? { givenFor: Object.fromEntries(Object.entries(c.givenFor).map(([k, m]) => [k, givenFor(m)])), checkedBy: Object.fromEntries(Object.entries(c.givenFor).flatMap(([k, m]) => (m.checked?.kind === "agent" ? [[k, m.checked.by] as const] : []))) } : {}) };
+          return { config: x.row, ...(c?.fields ? { fields: c.fields } : {}), ...(place !== undefined ? { place } : {}), ...(c?.config ? { own: c.config } : {}), ...(c?.givenFor ? { givenFor: Object.fromEntries(Object.entries(c.givenFor).map(([k, m]) => [k, givenFor(m)])), checkedBy: Object.fromEntries(Object.entries(c.givenFor).flatMap(([k, m]) => { const v = m.checked ?? m.given; return v?.kind === "agent" ? [[k, `${m.checked ? "checked" : "given"} by an agent (${v.by})`] as const] : []; })) } : {}) };
         }),
       ];
       const is = steps.some((x) => x.fields || x.place || x.own) ? boughtAs(s.fields, steps) : undefined;
@@ -876,7 +882,7 @@ export function applyRow(p: Project, t: CellRowsTable | undefined, row?: string,
       }
       if (is?.say && !next.dnp) said.push({ refs: names.length ? names : [ch ?? opt!], text: is.say });
       if (is?.unmarked && !next.dnp) unmarked.push(...(names.length ? names : [ch ?? opt!]));
-      if (is?.agents && !next.dnp) agents.push({ refs: names.length ? names : [ch ?? opt!], text: `its number was checked by an agent (${is.agents.join(", ")}), and by no person yet` });
+      if (is?.agents && !next.dnp) agents.push({ refs: names.length ? names : [ch ?? opt!], text: `its number was ${is.agents.join(" and ")}, and no person has checked it yet` });
       const mpn = is && numberOf(next.fields, "mpn"), was = numberOf(s.fields, "mpn"), otherNumber = !!mpn && !!was && mpn !== was;
       if (inPlace !== null && !next.dnp && change?.part && isPassive(s) && siNumber(s.fields["Value"] ?? "") !== undefined && siNumber(next.fields["Value"] ?? "") === undefined)
         modelWarnings.push(`${ch}: ${inPlace} is in its place, and its value isn't given, so it can't be simulated: give the config its Value (as "10k"), or the library part its \`value\``);

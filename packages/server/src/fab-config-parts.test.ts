@@ -136,7 +136,7 @@ describe("a block that is another cell in the config", () => {
     const agent = await connectSession(url, { kind: "agent", id: "bot", model: "test-model", provider: "test" }, WebSocket as never);
     await agent.call("cell.open", { id });
     const checked = await agent.call("cell.setRow", { row: { row: "kept", changes: { A1: { fields: { MPN: "LED-9" }, config: "dark" } } }, confirm: ["A1"] });
-    expect(checked.checks).toEqual(["A1: its number was checked by an agent (test-model), and by no person yet"]);
+    expect(checked.checks).toEqual(["A1: its number was checked by an agent (test-model), and no person has checked it yet"]);
     expect(checked.table!.rows.find((r) => r.row === "kept")!.changes!["A1"]!.givenFor!["MPN"]!.checked).toMatchObject({ kind: "agent", by: "test-model", at: expect.stringMatching(/^20/) });
     agent.close();
     expect((await write("dark")).checks).toHaveLength(1);

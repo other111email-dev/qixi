@@ -70,13 +70,22 @@ export interface Summary {
   findings: Record<string, number>;
 }
 
+/** What somebody isn't told of: node ids and files, and the findings that are left for them. Looked past, so no copy of the index is made. */
+export interface Unseen {
+  nodes: ReadonlySet<string>;
+  file(path: string): boolean;
+  findings: Finding[];
+}
+
 /** Health of the whole tree: how much is connected by real links vs prose, and what's broken. */
-export function summarize(index: KbIndex): Summary {
+export function summarize(index: KbIndex, unseen?: Unseen): Summary {
   const edges = dict<number>();
   const links = { ok: 0, broken: 0, staleHint: 0, ambiguous: 0 };
   let mentions = 0, ambiguousMentions = 0;
   const linkedFiles = new Set<string>(), mentionFiles = new Set<string>();
+  const gone = unseen?.nodes;
   for (const e of index.edges) {
+    if (gone?.size && (gone.has(e.from) || (e.to !== undefined && gone.has(e.to)))) continue;
     edges[e.via] = (edges[e.via] ?? 0) + 1;
     const path = own(index.nodes, e.from)?.path;
     if (e.via === "link" || e.via === "about") {
@@ -94,12 +103,13 @@ export function summarize(index: KbIndex): Summary {
     }
   }
   const findings = dict<number>();
-  for (const f of index.findings) findings[f.code] = (findings[f.code] ?? 0) + 1;
-  const folderCount = new Set(Object.keys(index.files).map((p) => p.slice(0, Math.max(0, p.lastIndexOf("/"))))).size;
+  for (const f of unseen?.findings ?? index.findings) findings[f.code] = (findings[f.code] ?? 0) + 1;
+  const files = Object.keys(index.files).filter((p) => !unseen?.file(p)), nodes = Object.values(index.nodes).filter((n) => !gone?.has(n.id));
+  const folderCount = new Set(files.map((p) => p.slice(0, Math.max(0, p.lastIndexOf("/"))))).size;
   return {
-    files: Object.keys(index.files).length,
-    nodes: Object.keys(index.nodes).length,
-    explicitIds: Object.values(index.nodes).filter((n) => n.explicitId).length,
+    files: files.length,
+    nodes: nodes.length,
+    explicitIds: nodes.filter((n) => n.explicitId).length,
     subjects: Object.keys(index.subjects).length,
     edges,
     links,

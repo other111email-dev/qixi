@@ -488,7 +488,7 @@ function PartCard(p: { t: CellRowsTable; raw: CellRow; line: ConfigBomLine; part
     return refs.flatMap((r) => parts?.get(r)?.is ?? []);
   }, [z.project, t, raw.row, refs]);
   const doubt = bought.find((x) => x.say || x.unmarked || x.agents), hasNumber = !!doubt && doubt.numbers.some((n) => n.state !== "out" && isOrderNumber(n.field));
-  const tell = doubt && (doubt.say ?? (doubt.agents ? `Its number was checked by an agent (${doubt.agents.join(", ")}), and by no person yet` : hasNumber ? "What its number was given for isn't known (an older config)" : undefined));
+  const tell = doubt && (doubt.say ?? (doubt.agents ? `Its number was ${doubt.agents.join(" and ")}, and no person has checked it yet` : hasNumber ? "What its number was given for isn't known (an older config)" : undefined));
   const [value, setValue] = useState(line.value);
   useEffect(() => setValue(line.value), [line.id, line.value]);
 

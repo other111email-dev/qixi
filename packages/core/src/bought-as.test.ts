@@ -272,7 +272,7 @@ describe("a config's parts are ordered as what they are", () => {
     const p = drawing([part("R1", { Value: "10k", MPN: "RC-10K", LCSC: "C1" })]), t = given(p, configs({ row: "v", changes: { R1: { fields: { Value: "22k" } } } }), "v");
     const check = (x: CellRowsTable, kind: "person" | "agent") => keepGivenFor(p, x, x, "v", { checked: { refs: ["R1"], by: kind === "person" ? "Ben" : "some-model", kind, at: "2026-12-27T21:00:00Z" } });
     const agent = parseCellTable(cellTableText(check(t, "agent")));
-    expect(configChecks(p, agent, "v")).toEqual(["R1: its number was checked by an agent (some-model), and by no person yet"]);
+    expect(configChecks(p, agent, "v")).toEqual(["R1: its number was checked by an agent (some-model), and no person has checked it yet"]);
     expect(agent.rows[0]!.changes!["R1"]!.fields).toEqual({ Value: "22k", MPN: "RC-10K", LCSC: "C1" });
     const person = check(agent, "person");
     expect(configChecks(p, person, "v")).toEqual([]);

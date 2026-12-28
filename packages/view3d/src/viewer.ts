@@ -13,7 +13,7 @@ import { freeOrbit, levelUp } from "@qixi/workbench/orbit";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
-import { type BodyColours, type BodyView, type Box3, boxInView, fitDistance, unionBox, colourOfFace, type Corner, type InkBody, cornersOf, isCornerRef, type FaceFit, fitFace, followFaces, type MeasureTarget, type MeshEdge, meshEdges, type NamedRef, nearestSnap, placeTarget, type RouteSegment, type SliceLayers, type SnapPoint, snapPoints, type StrengthField, type Transform, type Vec3 } from "@niulang/core";
+import { type BodyColours, type BodyMoves, type BodyView, type Box3, boxInView, fitDistance, unionBox, colourOfFace, type Corner, type InkBody, cornersOf, isCornerRef, compose, type FaceFit, fitFace, followFaces, inverse, type MeasureTarget, type MeshEdge, meshEdges, type NamedRef, nearestSnap, placeTarget, type RouteSegment, type SliceLayers, type SnapPoint, snapPoints, type StrengthField, type Transform, type Vec3 } from "@niulang/core";
 import { colourVertices } from "./colour-vertices.ts";
 import { scaleColour } from "./strength-colours.ts";
 import { colourRuns, decodeStepMesh, faceOfTriangle, materialOf, readStep, STEP_MESH_SUFFIX, stepFaces, type OcctMesh, type OcctResult, type StepFace } from "@qixi/step";
@@ -243,6 +243,7 @@ export class Viewer {
   private sketchLines = new THREE.Group();
   /** Ink embedded in 3D (Niulang D0220): strokes of other cameras drawn in the model (on faces, symbols, hung notes). */
   private ink3d = new THREE.Group();
+  private inkAccent: string | undefined;
   /** Bodies in the view's frame for the ink reader, per loaded body (a new show() makes new ones). */
   /** Keyed on the body and its pose: setPose (a joint driven, Play) moves bodies in place, so a moved body is read anew. */
   private inkBodyCache = new WeakMap<LoadedBody, { m: THREE.Matrix4; ib: InkBody }>();
@@ -292,6 +293,8 @@ export class Viewer {
   onFaceMenu?: (hit: Extract<Hit, { kind: "face" }>, client: { x: number; y: number }) => boolean;
   /** Is there ink under this point (Niulang 0222): a right-click there is the ink's (its menu), not a face pick. */
   inkAt?: (at: { x: number; y: number }) => boolean;
+  /** Parts were moved for show, or put back (`setPose`): for the ink on them. */
+  onPose?: () => void;
   /** The camera moved (orbit, zoom, Fit view, a restored view): for the view's ink (Niulang D0019). */
   onCamera?: () => void;
   /** The view cube's target under the pointer (batch 18 item 12): for the view's foot ("Front · Right · Top corner"). */
@@ -474,6 +477,7 @@ export class Viewer {
     this.root.clear();
     this.overlay.clear();
     this.bodies.clear();
+    this.moves = undefined;
     this.holes.clear();
     this.plates.clear();
     this.ghost.clear();
@@ -541,6 +545,7 @@ export class Viewer {
         return mesh;
       });
       this.root.add(group);
+      this.moves = undefined;
       this.bodies.set(spec.key, { spec, group, step, faces, info, refFaces: rf, meshes });
       // How many colours each body shows (its model's own, Zhinü D0391, and Niulang's, D0227), for tests and tools.
       const own = new Set(painted.flatMap((m) => colourRuns(m).flatMap((r) => (r.color ? [r.color.map((x) => x.toFixed(3)).join(",")] : []))));
@@ -1479,8 +1484,27 @@ export class Viewer {
       }
       ring.matrix.decompose(h.mesh.position, h.mesh.quaternion, new THREE.Vector3());
     }
+    this.moves = undefined;
     this.render();
+    this.onPose?.();
   }
+
+  /**
+   * The bodies drawn somewhere else than the assembly has them, by ink body id: from there to where they are drawn. The
+   * same map until something moves. A body at the assembly's own numbers hasn't moved, however those are rounded.
+   */
+  inkMoves(): BodyMoves {
+    if (this.moves) return this.moves;
+    const out = new Map<string, Transform>();
+    for (const [key, b] of this.bodies) {
+      const own = b.spec.transform, now: Transform = { translate: b.group.position.toArray() as Vec3, rotate: b.group.quaternion.toArray() as Transform["rotate"] };
+      // To 1e-5 mm and 1e-6 of the rotation (FITTED: what a mate's solution at rest differs by).
+      if (now.translate.every((v, i) => Math.abs(v - own.translate[i]!) < 1e-5) && now.rotate.every((v, i) => Math.abs(v - own.rotate[i]!) < 1e-6)) continue;
+      out.set(key, compose(now, inverse(own)));
+    }
+    return (this.moves = out);
+  }
+  private moves: BodyMoves | undefined;
 
   /** What `setPose` was last given, for bodies that come after it. */
   private posed: Record<string, Transform> | undefined;
@@ -1870,14 +1894,16 @@ export class Viewer {
 
   /**
    * The bodies shown, as the ink reader takes them (Niulang D0220): meshes in the view's frame (an instance's
-   * transform applied), so a stroke read with the camera of `getCamera()` lands where it was drawn.
+   * transform applied), so a stroke read with the camera of `getCamera()` lands where it was drawn. `designed`: where the
+   * assembly has them, whatever moves them for show now (a driven joint, a walkthrough, a run).
    */
-  inkBodies(opts: { hidden?: boolean } = {}): InkBody[] {
+  inkBodies(opts: { hidden?: boolean; designed?: boolean } = {}): InkBody[] {
     const out: InkBody[] = [];
     for (const [key, b] of this.bodies) {
       if (!opts.hidden && (!b.group.visible || this.hidden.has(key))) continue;
       b.group.updateMatrix();
-      const m = b.group.matrix;
+      const own = b.spec.transform;
+      const m = opts.designed ? new THREE.Matrix4().compose(new THREE.Vector3(...own.translate), new THREE.Quaternion(...own.rotate), new THREE.Vector3(1, 1, 1)) : b.group.matrix;
       const hit = this.inkBodyCache.get(b);
       let ib = hit && hit.m.equals(m) ? hit.ib : undefined;
       if (!ib) {
@@ -1912,16 +1938,21 @@ export class Viewer {
    * towards the camera so it isn't lost in the face it lies on. Ghosts (alpha < 1) are drawn through the part.
    */
   setInk3d(lines: Ink3dLine[]) {
-    for (const c of this.ink3d.children) {
+    const w = this.el.clientWidth || 1, h = this.el.clientHeight || 1;
+    const accent = css(this.el, "--accent");
+    // A line given again (the same object) stays as it is: only what moved is made anew (a slider with much ink about).
+    const stay = new Set(this.inkAccent === accent ? lines : []);
+    this.inkAccent = accent;
+    for (const c of [...this.ink3d.children]) {
+      if (stay.has(c.userData.line as Ink3dLine)) continue;
       const o = c as THREE.Mesh;
       o.geometry.dispose();
       const m = o.material as THREE.Material & { map?: THREE.Texture | null };
       m.map?.dispose();
       m.dispose();
+      this.ink3d.remove(c);
     }
-    this.ink3d.clear();
-    const w = this.el.clientWidth || 1, h = this.el.clientHeight || 1;
-    const accent = css(this.el, "--accent");
+    const there = new Set(this.ink3d.children.map((c) => c.userData.line as Ink3dLine));
     // Show through (Niulang 0222): a see-through copy at the hung notes' strength, so it reads as behind the part.
     const THROUGH_ALPHA = 0.35;
     const addLine = (pts0: readonly (readonly number[])[], color: string, width: number, alpha: number, seeThrough: boolean, tag: Record<string, unknown>) => {
@@ -1962,8 +1993,8 @@ export class Viewer {
       }
     };
     for (const l of lines) {
-      if (l.points.length < 1 && !l.text) continue;
-      const tag = { mark: l.mark, stroke: l.stroke };
+      if (there.has(l) || (l.points.length < 1 && !l.text)) continue;
+      const tag = { mark: l.mark, stroke: l.stroke, line: l };
       const ghost = l.alpha < 1 && !l.lost && !l.hot;
       if (l.text) {
         addText(l, l.text, l.alpha, ghost, tag);

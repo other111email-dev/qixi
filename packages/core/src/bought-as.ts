@@ -27,7 +27,17 @@ const SHOP_WORDS: [string, RegExp][] = [
  * "maker", "datasheet", "supplier name", "jlc class"; undefined for any other field. A second one of its kind
  * ("Manufacturer Part Number 2", as Altium writes them) is a kind of its own ("mpn 2").
  */
-export function buyKind(field: string): string | undefined {
+export const buyKind = (field: string): string | undefined => byName(kindNames, field, kindOfName);
+/** Field names are few and asked for again and again: each is worked out once. */
+function byName<T>(had: Map<string, T>, field: string, f: (field: string) => T): T {
+  if (had.has(field)) return had.get(field)!;
+  if (had.size > 5000) had.clear();
+  const v = f(field);
+  had.set(field, v);
+  return v;
+}
+const kindNames = new Map<string, string | undefined>(), ratingNames = new Map<string, string | undefined>();
+function kindOfName(field: string): string | undefined {
   const listed = LISTED.get(field.trim().toLowerCase());
   if (listed) return listed;
   const all = bare(field), nth = /^(.*[a-z])([1-9])$/.exec(all.replace(/^(supplier|vendor|distributor|manufacturer|mfr|mfg)([1-9])(.+)$/, "$1$3$2"));
@@ -59,6 +69,10 @@ export const isBoughtAs = (field: string) => buyKind(field) !== undefined;
 export const isMpnField = (field: string) => buyKind(field) === "mpn";
 
 /** Is it a number a part is ordered by, not only a class or a maker? */
+/** The numbers a part has at shops, for one without a maker's number, in words: "LCSC C22". */
+export const shopNumbers = (fields: Record<string, string>): string[] =>
+  [...new Set(Object.entries(fields).flatMap(([k, v]) => { const kind = kindOfField(k, v); return kind && kind !== "mpn" && givesNumber(k, v) ? [shopNumber(kind, v)] : []; }))].sort();
+export const shopNumber = (kind: string, value: string) => `${{ lcsc: "LCSC", digikey: "Digi-Key", rscomponents: "RS" }[kind] ?? kind[0]!.toUpperCase() + kind.slice(1)} ${value.trim()}`;
 export const givesNumber = (field: string, value: string) => filled(value) && !NOT_A_NUMBER.test(kindOfField(field, value) ?? "maker");
 /** The kind of a filled field: "JLC: Basic" is a class, only C and digits is a number of LCSC's. */
 export const kindOfField = (field: string, value: string) => {
@@ -82,7 +96,8 @@ const RATING_WORDS = /voltage|tolerance|power|wattage|dielectric|current|tempera
 /** The parameters Zhinü's own library has beside the value, and short names other tools write. */
 const RATING_NAMES = new Set(["vds", "vdss", "vce", "vceo", "id", "ic", "gbw", "load", "esr", "dcr", "tcr", "tol", "volt", "volts", "watt", "watts", "amps", "hfe", "vf", "vr", "vz", "grade"]);
 /** What a field rates the part for ("Voltage Rating", "Voltage - Rated" → "voltage"); undefined: another kind of field. A part of another rating is another part. */
-export function ratingOf(field: string): string | undefined {
+export const ratingOf = (field: string): string | undefined => byName(ratingNames, field, ratingOfName);
+function ratingOfName(field: string): string | undefined {
   if (/^(?:sim\.|zhinu_|jlc)/i.test(field.trim()) || isBoughtAs(field)) return undefined;
   const name = bare(field).replace(/[^a-z0-9]/g, "");
   if (RATING_NAMES.has(name)) return name.startsWith("volt") ? "voltage" : name.startsWith("watt") ? "power" : name === "amps" ? "current" : name === "tol" ? "tolerance" : name;
@@ -132,7 +147,7 @@ export interface BoughtStep {
   own?: string;
   /** By field: what the part was when the config was given that number (`CellRowChange.givenFor`). A field without one is taken as given for the part as it is. */
   givenFor?: Record<string, PartIdentity>;
-  /** By field: the agent that checked the number, where no person has. */
+  /** By field: "checked by an agent (its model)" or "given by an agent (…)", where no person has given or checked the number. */
   checkedBy?: Record<string, string>;
 }
 
@@ -160,8 +175,10 @@ export interface BoughtAs {
   sure: boolean;
   /** Numbers a config has without a word of what they were given for (an older file, or written by hand): taken as this part's. */
   unmarked?: true;
-  /** The agents that checked numbers listed here, where no person has. */
+  /** What agents did with the numbers listed here ("checked by an agent (its model)"), where no person has checked them. */
   agents?: string[];
+  /** How the part has changed since the cell or library part that is there now was put there (or since it was drawn): "Value 10k → 22k". Its own config apart. The numbers that cell or library part has of its own aren't this part's then. */
+  since: string[];
   /** What to check before ordering, in words (without the designator): why it isn't sure, and what was left out. */
   say?: string;
 }
@@ -211,6 +228,7 @@ const tells = (c: { kind: string }) => isNumber(c) || c.kind.startsWith("maker")
 export function boughtAs(drawn: Record<string, string>, steps: readonly BoughtStep[], board: Record<string, string> = {}): BoughtAs {
   const first: PartIdentity = { place: null, value: drawn["Value"] ?? "", footprint: drawn["Footprint"] ?? "", ...ratingsOf(drawn) };
   const claims: Claim[] = [], ids: PartIdentity[] = [first];
+  let placed = first; // the part as it was when what is in the place now was put there
   const claim = (fields: Record<string, string>, id: PartIdentity, group: number, more: Pick<Claim, "by" | "onBoard"> = {}, givenFor?: Record<string, PartIdentity>, checked?: Record<string, string>) => {
     for (const [field, value] of Object.entries(fields)) {
       const kind = kindOfField(field, value), was = filled(value) ? givenFor?.[field] : undefined, one = { kind: kind!, field, value: value.trim(), group, ...more, ...(checked?.[field] ? { checkedBy: checked[field] } : {}) };
@@ -262,6 +280,7 @@ export function boughtAs(drawn: Record<string, string>, steps: readonly BoughtSt
     const set = s.fields ?? {};
     id = { place, ...(own ? { own } : {}), value, footprint, ...ratingsOf({ ...rest, ...set }) };
     ids.push(id);
+    if (moved) placed = place === null ? first : id;
     if (moved) strays = [];
     const group = i + 1, by = s.config === undefined ? {} : { by: s.config };
     // The same number again: the same part, so what came with it goes along, unless another maker's number is given.
@@ -328,7 +347,7 @@ export function boughtAs(drawn: Record<string, string>, steps: readonly BoughtSt
   now.claims.sort((a, b) => (a.kind === b.kind ? rank(a.field) - rank(b.field) : 0));
   const unmarked = now.claims.some((c) => c.unmarked && !unsure.has(c));
   const agents = [...new Set(now.claims.flatMap((c) => (c.checkedBy && isNumber(c) && !unsure.has(c) ? [c.checkedBy] : [])))];
-  return { fields, identity: id, ...(unmarked ? { unmarked } : {}), ...(agents.length ? { agents } : {}), numbers: [...now.claims.map((c) => show(c, unsure.has(c) ? "unsure" : "valid")), ...left.map((c) => show(c, "out"))], sure, ...(says.length ? { say: says.join("; ") } : {}) };
+  return { fields, identity: id, since: changes({ ...placed, own: id.own }), ...(unmarked ? { unmarked } : {}), ...(agents.length ? { agents } : {}), numbers: [...now.claims.map((c) => show(c, unsure.has(c) ? "unsure" : "valid")), ...left.map((c) => show(c, "out"))], sure, ...(says.length ? { say: says.join("; ") } : {}) };
 }
 
 /** Fields without what they were bought as: for a place that gets another cell or config by hand, whose numbers those weren't. */

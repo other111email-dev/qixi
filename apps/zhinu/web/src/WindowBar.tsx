@@ -18,7 +18,7 @@ import { useLibraryCells } from "./library-cells.ts";
 import { type Anchor, agoWords, type PageEntry, PageTree, pageSummary, pagesAtPath, resolveTarget } from "@zhinu/core";
 import { type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { cellName, paletteAt } from "@qixi/workbench";
+import { cellName, paletteAt, useKbHere } from "@qixi/workbench";
 import { askInChat } from "./ask-about.tsx";
 import { pagesCache, refreshPages } from "./cell-pages.ts";
 import { openWindows } from "./cell-scope.tsx";
@@ -435,6 +435,7 @@ function CellSearch(p: WindowBarProps & { anchor: HTMLElement | null; close(refo
  * isn't filtered.
  */
 export function FindACell({ actions, onPick }: { actions: WindowBarProps["actions"]; onPick(item: SearchItem): void }) {
+  const kb = useKbHere();
   const z = useZhinu();
   const [q, setQ] = useState("");
   const [focused, setFocused] = useState(false);
@@ -457,7 +458,7 @@ export function FindACell({ actions, onPick }: { actions: WindowBarProps["action
           const el = e.currentTarget;
           setTimeout(() => el.ownerDocument.activeElement !== el && setFocused(false), 150);
         }}
-        placeholder="Find a cell…"
+        placeholder={kb ? `Find a cell in ${kb.name}…` : "Find a cell…"}
         aria-label="Find a cell"
         {...m.field}
       />

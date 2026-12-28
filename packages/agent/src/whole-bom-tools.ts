@@ -63,7 +63,7 @@ Prices are never known here: say so instead of guessing. A "?" or a line under "
         const f = findInBom(w, a.find ?? ""), shown = f ? lines.filter((l) => f.hit(l.part)) : lines;
         for (const l of shown.slice(0, MOST)) {
           const p = w.parts[l.part]!, left = stillToGet(l, plan);
-          out.push(p.kind === "program" ? `Load ${p.name} onto ${l.need}${p.runsOn ? ` (${p.runsOn})` : ""}` : `${l.unsure.length ? `${l.need || ""}?` : l.need} × ${label(w, l.part)}${p.kind === "board" ? `, ${plan.boards[p.cell!] ?? "assembled (not decided)"}` : p.kind === "make" ? `, to make${p.how ? `: ${p.how}` : ""}` : p.approved[0] ? `, ${p.approved.map((x) => [x.mpn, x.maker].filter(Boolean).join(" ")).join(" or ")}` : ""}${left === l.need || l.unsure.length ? "" : `, ${left} still to get`}`);
+          out.push(p.kind === "program" ? `Load ${p.name} onto ${l.need}${p.runsOn ? ` (${p.runsOn})` : ""}` : `${l.unsure.length ? `${l.need || ""}?` : l.need} × ${label(w, l.part)}${p.kind === "board" ? `, ${plan.boards[p.cell!] ?? "assembled (not decided)"}` : p.kind === "make" ? `, to make${p.how ? `: ${p.how}` : ""}` : p.approved[0] ? `, ${p.approved.map((x) => [x.mpn, x.maker].filter(Boolean).join(" ")).join(" or ")}` : ""}${left === l.need || l.unsure.length ? "" : `, ${left} still to get`}${l.check.length ? ` (to check: ${l.check.join(" ")})` : ""}`);
         }
         if (shown.length > MOST) out.push(`and ${shown.length - MOST} more lines in the window.`);
         if (ask.boards.length) out.push(`To decide: do the boards ${ask.boards.join(", ")} come assembled, or does the person solder them? Until then their parts aren't on the list. The window asks this; don't decide it for them.`);

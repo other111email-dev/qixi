@@ -4,7 +4,7 @@
  * apart from ChatPanel.tsx so the ink layer reaches the chat without importing the panel (the old
  * UniversalInk ↔ ChatPanel import cycle).
  */
-import { type ChatHost, createChatStore, type SlashCommand } from "@qixi/workbench";
+import { type ChatHost, type ChatRoomsHost, createChatStore, type SlashCommand } from "@qixi/workbench";
 import { CHAT_LIST_VERSION, type ChatAttachment, type SessionClient } from "@zhinu/core";
 import { unitStore } from "./unit/store.ts";
 
@@ -26,7 +26,7 @@ export const zhinuChatInk: Pick<ChatHost, "attachInk"> = {
 
 /** The session's chat as a ChatHost; `ready`: whether a model is chosen (Model settings). */
 /** The session's chat as a ChatHost; the commands and status are read when used (the panel's latest). */
-export function zhinuChatHost(client: SessionClient, live: { current: { commands: SlashCommand[]; status: { model?: string; ready: boolean } } }): ChatHost {
+export function zhinuChatHost(client: SessionClient, live: { current: { commands: SlashCommand[]; status: { model?: string; ready: boolean } } }, rooms?: Pick<ChatRoomsHost, "show" | "here">): ChatHost {
   return {
     status: () => live.current.status,
     send: (text, attachments, focus) => client.call("chat.send", { text, ...(attachments.length ? { attachments } : {}), ...(focus ? { focus } : {}) }).then(() => undefined),
@@ -45,6 +45,8 @@ export function zhinuChatHost(client: SessionClient, live: { current: { commands
       return live.current.commands;
     },
     attachInk: zhinuChatInk.attachInk,
+    // Shared rooms (Qixi Q0122), while the add-on is on.
+    ...(rooms ? { rooms: { ...rooms, call: (m, p) => client.call(m, p as never) as never, on: (fn) => client.on("rooms", (e) => fn(e.room)) } satisfies ChatRoomsHost } : {}),
     // Claude Code's cards and mode (Qixi Q0015).
     agent: {
       answer: (id, answer) => client.call("chat.permission", { id, answer }).then(() => undefined),

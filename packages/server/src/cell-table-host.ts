@@ -147,8 +147,8 @@ export function cellTableHandlers(h: CellTableHost): Handlers {
       t = setRow(t, row);
       if (makeDefault) t = { ...t, default: row.row };
       const cellAt = cellsIn(c.kb);
-      const who = client.actor, person = who.kind === "human";
-      t = keepGivenFor(c.project, before, t, row.row, { cellOf: cellAt, ...(confirm?.length ? { checked: { refs: confirm, kind: person ? "person" : "agent", by: who.kind === "human" ? who.id : who.model, at: new Date().toISOString() } } : {}) });
+      const who = client.actor, vouch = { by: who.kind === "human" ? who.id : who.model, kind: who.kind === "human" ? "person" as const : "agent" as const, at: new Date().toISOString() };
+      t = keepGivenFor(c.project, before, t, row.row, { cellOf: cellAt, given: vouch, ...(confirm?.length ? { checked: { refs: confirm, ...vouch } } : {}) });
       const checks = c.project && effectiveRow(t, row.row).kind !== "simulation" ? applyRow(c.project, t, row.row, { cellOf: cellAt }).checks : [];
       const res = { ...write(c.kb, c.id, c.dir, t, c.project), ...(checks.length ? { checks } : {}) };
       if (!note?.trim()) return res;

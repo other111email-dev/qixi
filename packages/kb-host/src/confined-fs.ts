@@ -12,6 +12,7 @@
  * fails when a migration takes a changing function from node:fs, or isn't run in `inFolder`.
  */
 import * as fs from "node:fs";
+import { refuseNewerKb } from "./newer.ts";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 export class OutsideFolderError extends Error {}
@@ -21,6 +22,7 @@ let root: { named: string; real: string; links: { named: string; real: string }[
 /** Run `fn` (which must not wait: the hold ends when it returns) with the functions below held to `folder`. */
 export function inFolder<T>(folder: string, fn: () => T): T {
   const before = root, named = resolve(folder);
+  if (!before) refuseNewerKb(named); // no migration knows what a newer format looks like (Q0111)
   // A step within a step stays in the outer folder as well as its own.
   if (before && !within(named, before.named)) throw new OutsideFolderError(`${folder} is outside the folder being migrated`);
   if (!fs.existsSync(named)) return fn(); // nothing there: nothing to move

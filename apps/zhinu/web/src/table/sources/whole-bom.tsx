@@ -340,7 +340,7 @@ function Card({ w, plan, lines, p, places, line }: { w: WholeBom; plan: Plan; li
   const cell = p.cell, bare = !!cell && plan.plan.boards[cell] === "bare";
   const name = (c: TreeCell) => { const x = w.parts[c.part]!; return `${x.name}${x.config && x.id !== `cell:${w.cell}@${x.config}` ? `, ${x.config}` : ""}`; };
   const perVariant = useMemo(() => (line ? w.variants.map((v) => buyList(w, { boards: plan.plan.boards }, { [v.name]: 1 }).lines.find((l) => l.part === p.id)) : []), [w, plan.plan, p.id, line]);
-  const node = p.node ? w.nodes[p.node] : undefined, notes = node?.notes ?? [], missing = [...(p.missing ?? []), ...(node?.missing ?? [])];
+  const node = p.node ? w.nodes[p.node] : undefined, notes = node?.notes ?? [], missing = [...new Set([...(p.missing ?? []), ...(node?.missing ?? []), ...(line?.check ?? [])])];
   const [typed, setTyped] = useState<ApprovedPart>({ maker: "", mpn: "" });
   const chosen = plan.plan.maker[p.id], pick = (m: ApprovedPart | "any" | null) => plan.change({ maker: { [p.id]: m } });
   const buys = p.kind === "part" && !p.problem;
@@ -440,7 +440,7 @@ function Buy({ w, view, set, plan, columns, setColumns, tabs, build, setBuild, l
   const allOf = <T,>(ids: string[], v: T) => Object.fromEntries(ids.map((i) => [i, v]));
   return (
     <>
-      <div className="bw-line">{tabs}<span className="muted small bw-right" aria-live="polite">{count ? `To build ${count}: ${open.length} of ${plural(real.length, "part")} still to get${list.complete ? "" : ", and the list isn't complete"}` : ""}</span></div>
+      <div className="bw-line">{tabs}<span className="muted small bw-right" aria-live="polite">{count ? `To build ${count}: ${open.length} of ${plural(real.length, "part")} still to get${!list.complete ? ", and the list isn't complete" : list.sure ? "" : ", and some of it is to be checked"}` : ""}</span></div>
       {ai}
       <div className="bw-build">
         <b>How many are you building?</b>
@@ -539,7 +539,7 @@ function Group({ g, list, es, ls, w, plan, added, cols: asked, shut, fold, picke
                 const refs = [...new Set(l.from.filter((f) => f.refs.length).map((f) => `${f.in && w.nodes[w.parts[f.in]!.node ?? ""]?.cell !== w.cell ? `${w.parts[f.in]!.name} ` : ""}${refsOf(f.refs)}`))].join("; ");
                 return [
                   <tr key={l.part} data-part={l.part} className={`${!programs && !n && !l.unsure.length ? "done" : ""}${picked === l.part ? " sel" : ""}`}>
-                    <td><div className="bw-name"><button type="button" className="bw-part" aria-expanded={picked === l.part} onClick={() => pick(picked === l.part ? undefined : l.part)}>{p.name}</button><Tags p={p} plan={plan.plan} /></div>{p.problem && <small className="bw-warn">{p.problem}</small>}</td>
+                    <td><div className="bw-name"><button type="button" className="bw-part" aria-expanded={picked === l.part} onClick={() => pick(picked === l.part ? undefined : l.part)}>{p.name}</button><Tags p={p} plan={plan.plan} /></div>{p.problem && <small className="bw-warn">{p.problem}</small>}{l.check.length > 0 && <small className="bw-warn" title={l.check.join("\n")}>{l.check[0]}{l.check.length > 1 ? ` (and ${l.check.length - 1} more)` : ""}</small>}</td>
                     {cols.map((c) => <td key={c} className={`muted${c === "refs" ? " refs" : ""}`} title={c === "refs" ? refs : undefined}>{columnText(c, p, plan.plan, refs)}</td>)}
                     <td className="n">{l.unsure.length ? <span className="bw-warn" title={l.unsure.join("\n")}>{l.need ? `${l.need} + ?` : "?"}</span> : programs && !p.added ? plural(l.need, "board") : l.need}</td>
                     {!programs && <><td className="n"><Count label={`${p.name}, I have`} value={plan.plan.have[l.part] ?? 0} set={(x) => plan.change({ have: { [l.part]: x } })} /></td><td className="n">{n ? <b>{n}</b> : l.unsure.length ? "?" : <span className="bw-good">{plan.plan.ordered[l.part] ? "Ordered" : "Have it"}</span>}</td></>}
@@ -559,7 +559,7 @@ function Group({ g, list, es, ls, w, plan, added, cols: asked, shut, fold, picke
 function OrderMenu({ g, list, es, w, plan }: { g: BuyGroup; list: BuyList; es: BuyLine[]; w: WholeBom; plan: Plan }) {
   const z = useZhinu(), client = z.src.client, prefs = z.prefs.bom ?? {};
   const [busy, setBusy] = useState(false);
-  const left = es.filter((l) => stillToGet(l, plan.plan)), parts = left.map((l) => w.parts[l.part]!);
+  const left = es.filter((l) => stillToGet(l, plan.plan)), listed = es.filter((l) => stillToGet(l, plan.plan) || l.unsure.length), parts = left.map((l) => w.parts[l.part]!);
   const key = g === "Boards" ? "boardMakers" as const : "shops" as const, mine = prefs[key] ?? [];
   const setMine = (list: BomShop[]) => z.setPrefs({ bom: { ...prefs, [key]: list } });
   const run = (close: () => void, f: () => Promise<string>) => () => {
@@ -568,10 +568,10 @@ function OrderMenu({ g, list, es, w, plan }: { g: BuyGroup; list: BuyList; es: B
     void f().then(toast, (e) => toast(words(e))).finally(() => setBusy(false));
   };
   const copy = async (then?: BomShop) => {
-    if (!left.length) return "Nothing here is still to get";
+    if (!listed.length) return "Nothing here is still to get";
     if (!(await copyText(buyCsv(w, plan.plan, list, es)))) throw new Error("The browser didn't let the list be copied");
     if (then?.url) window.open(then.url, "_blank", "noopener");
-    return `Copied ${plural(left.length, "line")}: part, maker, number and quantity.${list.complete ? "" : " The list isn't complete: why is in its last lines."}${then?.url ? ` Paste them at ${then.name}.` : ""}`;
+    return `Copied ${plural(listed.length, "line")}: part, maker, number and quantity.${list.sure ? "" : list.complete ? " Some of it is to be checked: what is in its last column and its last lines." : " The list isn't complete: why is in its last lines."}${then?.url ? ` Paste them at ${then.name}.` : ""}`;
   };
   const needsServer = !client || client.hello.connection === "local" ? "Needs the Qixi server" : undefined;
   return (

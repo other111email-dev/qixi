@@ -76,7 +76,7 @@ export interface ChatRoute {
 }
 
 /** What the chat says to someone who picked no AI, or has none to pick. */
-export const NO_AI = "Your chat has no AI: pick one above the message box, or bring your own there. Everything else in Qixi works without one";
+export const NO_AI = "Your chat has no AI: pick one under the message box, or bring your own there. Everything else in Qixi works without one";
 
 interface Conversation {
   route: ChatRoute;
@@ -308,6 +308,8 @@ export class ChatHost {
    * session sends them on. Default: the asking window only.
    */
   fanOut: (clientId: string, e: ChatEvent, emit: (e: ChatEvent) => void) => void = (_c, e, emit) => emit(e);
+  /** Qixi runs on a server (Q0059): this computer is the server's, not the one its owner sits at. */
+  onServer = false;
   /** Whether a window's agent may start programs of this computer by itself (ngspice for a debug tree): the owner's. */
   programsFor: (window: string) => boolean = () => true;
   /** Sends to one window outside an answer (askPerson). */
@@ -380,7 +382,7 @@ export class ChatHost {
     const images = this.imagesRoute();
     if (images.host) images.allowed = allowed(images.host);
     const claudeCode = opts.fresh ? await this.claudeCode.refresh() : this.claudeCode.peek();
-    return { config: this.config, anthropic: { credentials: anthropicCredentials() }, local, claudeCode, images };
+    return { ...(this.onServer ? { onServer: true as const } : {}), config: this.config, anthropic: { credentials: anthropicCredentials() }, local, claudeCode, images };
   }
 
   /** Claude Code's install and login (`claude auth status`, 2.1–5.2 s each in batch 41's baseline), kept and refreshed in the background. */
@@ -429,7 +431,7 @@ export class ChatHost {
   /** One picture, one question, one answer from `cfg`, with no tools and nothing kept. */
   private async look(route: ChatRoute, prompt: string, image: ChatImage, person: string, system: string, timeoutMs = 120_000): Promise<{ text: string; actor: Actor }> {
     const cfg = route.config;
-    const model = createViewer(cfg, tmpdir(), route.access); // throws if not configured
+    const model = createViewer(cfg, tmpdir(), route.access, this.onServer); // throws if not configured
     let text = "", blind = "";
     const ctl = new AbortController();
     const timer = setTimeout(() => ctl.abort(), timeoutMs);
@@ -459,7 +461,7 @@ export class ChatHost {
    * tests (a stub provider: `vi.spyOn(ChatHost.prototype, "askOnce")`).
    */
   async askOnce(cfg: ChatConfig, prompt: string, system: string, signal: AbortSignal, access?: ModelAccess): Promise<string> {
-    const model = createViewer(cfg, tmpdir(), access); // throws if not configured
+    const model = createViewer(cfg, tmpdir(), access, this.onServer); // throws if not configured
     let text = "";
     try {
       await model.send(prompt, {
@@ -485,7 +487,7 @@ export class ChatHost {
    */
   verifier(person: string, model?: string, route: ChatRoute = this.computer()): { cfg: ChatConfig; access?: ModelAccess; actor: Actor & { kind: "agent" } } {
     // An AI picked from the server's or their own is that one model: another name on the same key would be nobody's choice.
-    if (route.access && model && model !== route.config.model) throw new Error(`Your AI now is ${route.access.name}: pick another above the chat for a second look by another model`);
+    if (route.access && model && model !== route.config.model) throw new Error(`Your AI now is ${route.access.name}: pick another under the message box for a second look by another model`);
     const cfg: ChatConfig = { ...route.config, ...(model ? { model } : {}) };
     const id = cfg.model || (cfg.provider === "openai-compatible" ? "" : "claude-opus-5-5");
     if (!id) throw new Error("No model is set up (Model settings): a person verifies instead, as before (a second model is a power feature, Q0040)");
@@ -595,7 +597,7 @@ export class ChatHost {
       if (kb && claude) ensureScratch(kb);
       const state = { mode: this.pendingModes.get(clientId) ?? this.defaultMode(human.id) };
       this.pendingModes.delete(clientId);
-      const model = createModel(route.config, url && route.computer ? { cwd: kb ?? repoRoot(), mcp: { command: process.execPath, args: [MCP_MAIN, "--url", url, "--follow", clientId], ...bridgeEnv() }, human: human.id, mode: () => state.mode, ...(kb ? { kb } : {}), settings: this.settingsAt() } : undefined, route.access); // throws if not configured
+      const model = createModel(route.config, url && route.computer ? { cwd: kb ?? repoRoot(), mcp: { command: process.execPath, args: [MCP_MAIN, "--url", url, "--follow", clientId], ...bridgeEnv() }, human: human.id, mode: () => state.mode, ...(kb ? { kb } : {}), settings: this.settingsAt(), onServer: this.onServer } : undefined, route.access); // throws if not configured
       const actor = this.actorFor(human, route);
       const socket = this.socketFor(clientId);
       const link = new SessionLink(() => connectSession("memory://session", actor, socket, 5000, undefined, { follow: clientId }), { programs: () => this.programsFor(clientId) });

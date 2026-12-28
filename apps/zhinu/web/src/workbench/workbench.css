@@ -230,6 +230,8 @@ a.mini { text-decoration: none; display: inline-block; }
 .plot-opt { padding: 0 7px; line-height: 1.5; font-size: 12px; }
 .plot-key-glyph { font-size: 11px; line-height: 1; }
 .plot-chip.loading { opacity: 0.6; }
+.plot-middle { position: absolute; inset: 0 0 0 48px; z-index: 3; display: flex; align-items: center; justify-content: center; pointer-events: none; }
+.plot-warning { flex: none; padding: 0 6px 3px; font-size: 12px; color: var(--warn); }
 .plot-strip-hint { margin-left: auto; font-size: 11px; user-select: none; -webkit-user-select: none; }
 .plot-strip-hint + .plot-strip-x { margin-left: 4px; }
 .plot-title { font-size: 13px; padding: 0 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 50%; }
