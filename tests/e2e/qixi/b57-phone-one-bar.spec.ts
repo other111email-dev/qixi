@@ -1,0 +1,334 @@
+/**
+ * A phone's and a tablet's page (Qixi Q0126, docs/mockups/phone-one-bar.html): the window fills the screen, one row of tools
+ * and the chat's line at the bottom, nothing at the top; everything the computer's bar and rows have is reachable from it. The
+ * computer's layout stays as it was, and a phone never changes its windows.
+ * Run: cd tests/e2e && QIXI_E2E_PORT=6710 npx playwright test -c qixi/playwright.config.ts --workers=1 b57-phone-one-bar
+ */
+import { resolve } from "node:path";
+import { type Browser, expect, type Page, test } from "@playwright/test";
+
+test.use({ actionTimeout: 15_000 });
+const SHOTS = process.env.ZHINU_SHOTS;
+const SIZES = [[390, 780], [360, 640], [780, 360], [820, 1180], [1180, 820]] as const;
+const APPS = { zhinu: "/?design=fixture%2Frc_filter", niulang: "/niulang/?item=ecc83-enclosure" } as const;
+type App = keyof typeof APPS;
+
+async function open(browser: Browser, app: App, [width, height]: readonly [number, number], o: { touch?: boolean; memory?: boolean } = {}): Promise<Page> {
+  const touch = o.touch ?? true;
+  const page = await (await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch })).newPage();
+  if (o.memory) await page.addInitScript(() => localStorage.setItem("zhinu.e2e.dockMemory", "on")); // off under Playwright otherwise
+  await page.goto(APPS[app]);
+  await ready(page, app);
+  return page;
+}
+async function ready(page: Page, app: App) {
+  if (app === "zhinu") await expect(page.locator(".schematic canvas.viewer").first()).toHaveAttribute("data-view", /scale/, { timeout: 60_000 });
+  else await expect(page.getByTestId("viewer").first()).toHaveAttribute("data-loaded", /^[1-9]/, { timeout: 60_000 });
+}
+const tools = (p: Page) => p.getByRole("toolbar", { name: "Tools", exact: true });
+const drawing = (p: Page, app: App) => p.locator(app === "zhinu" ? ".schematic canvas.viewer" : "[data-testid=viewer]").first();
+const menu = async (p: Page, which: "Windows" | "Tools") => {
+  const b = tools(p).getByRole("button", { name: new RegExp(`^${which}:`) });
+  if (await b.getAttribute("aria-expanded") !== "true") await b.tap();
+  const m = p.getByRole("group", { name: which === "Windows" ? "Windows" : /^Tools:/, exact: which === "Windows" });
+  await expect(m).toBeVisible();
+  return m;
+};
+/** Nothing is wider than the page, and every button in sight at the bottom is whole on it and high enough for a finger. */
+async function fits(p: Page) {
+  const r = await p.evaluate(() => ({
+    wide: document.documentElement.scrollWidth - window.innerWidth,
+    sideways: [...document.querySelectorAll(".phone-tools, .phone-sheet, .phone-foot, .ink-tools, .ink-more")].filter((e) => (e as HTMLElement).offsetParent !== null && e.scrollWidth > e.clientWidth + 1).map((e) => e.className),
+    bad: [...document.querySelectorAll<HTMLElement>(".phone-tools button, .phone-to, .phone-foot .chat-box button")].filter((b) => b.offsetWidth).map((b) => ({ words: b.textContent || b.getAttribute("aria-label"), r: b.getBoundingClientRect() }))
+      .filter(({ r }) => r.left < 0 || r.right > window.innerWidth || r.bottom > window.innerHeight || r.height < 39.5).map((b) => b.words),
+  }));
+  expect(r).toEqual({ wide: 0, sideways: [], bad: [] });
+}
+/** One box to write in, whatever is open. */
+const oneBox = (p: Page) => expect(p.getByRole("textbox", { name: "Message" }).filter({ visible: true })).toHaveCount(1);
+const box = (p: Page) => p.getByRole("textbox", { name: "Message" }).filter({ visible: true });
+/** What the chat holds, put there as its own store does it (this server serves the pages from source). */
+const say = (p: Page, items: unknown[]) => p.evaluate(async ([path, list]) => {
+  const { chatStore } = await import(/* @vite-ignore */ path as string);
+  chatStore.set([...chatStore.items, ...(list as unknown[])]);
+}, ["/src/chat-host.ts", items] as const);
+
+for (const app of ["zhinu", "niulang"] as const) for (const size of SIZES) {
+  test(`${app} at ${size.join("x")}: the window fills the page, and all the bar had is reachable`, async ({ browser }) => {
+    test.setTimeout(150_000);
+    const p = await open(browser, app, size), shot = async (n: string) => {
+      if (SHOTS) for (const colorScheme of ["light", "dark"] as const) {
+        await p.emulateMedia({ colorScheme });
+        await p.waitForTimeout(250);
+        await p.screenshot({ path: `${SHOTS}/${app}-${size[0]}-${n}-${colorScheme}.png` });
+      }
+    };
+    if (app === "niulang" && await p.getByTestId("phone-note").count()) await p.getByTestId("phone-note").getByRole("button", { name: "OK" }).tap();
+    await expect(p.locator("header.bar")).toHaveCount(0);
+    await expect(p.locator(".dv-tab").filter({ visible: true })).toHaveCount(0);
+    await fits(p);
+    await oneBox(p);
+    // From the top edge down to the tools: the drawing.
+    const at = (await drawing(p, app).boundingBox())!;
+    test.info().annotations.push({ type: "drawing's share of the height", description: (at.height / size[1]).toFixed(3) });
+    expect(at.y).toBeLessThan(2);
+    expect(at.height / size[1]).toBeGreaterThan(size[1] < 500 ? 0.8 : 0.78);
+    await shot("window");
+
+    const windows = await menu(p, "Windows");
+    for (const name of [...(app === "zhinu" ? ["New schematic window", "Layout", "3D", "Simulate", "Lab", "Plot", "Library"] : ["New 3D window", "Library"]), "Workspace and files", "Whole chat", "Theme: Auto", "Theme: Light", "Theme: Dark", "Settings", "Full screen", "Computer layout"]) {
+      const b = windows.getByRole("button", { name, exact: true });
+      await b.scrollIntoViewIfNeeded();
+      await expect(b, name).toBeInViewport();
+    }
+    await fits(p);
+    await shot("windows");
+    const rows = await menu(p, "Tools");
+    const words = app === "zhinu" ? ["Select", "Wire", "Label", "Add part", "Undo", "Redo", "Fit", "Check", "Export to KiCad", "All commands", /rc_filter/, "View only", /Sheet notes/, /Checks/, /Netlist/, /Export…/] : [/ECC83 enclosure/, "Fit view", /See through/, /Keys and commands/];
+    for (const name of words) await expect(rows.getByRole("button", { name, exact: typeof name === "string" }).first(), String(name)).toBeVisible();
+    if (app === "zhinu") await expect(rows.getByRole("combobox").or(rows.getByRole("textbox")).or(rows.getByRole("searchbox")).first()).toBeVisible();
+    await fits(p);
+    await shot("tools");
+    // A press on the drawing puts the menu away.
+    await p.touchscreen.tap(size[0] / 2, 12);
+    await expect(rows).toHaveCount(0);
+
+    // Draw: its tools take the row, and the drawing stays where it is.
+    const before = await drawing(p, app).boundingBox(), view = await drawing(p, app).getAttribute("data-view");
+    await tools(p).getByRole("button", { name: "Draw", exact: true }).tap();
+    const ink = p.getByRole("toolbar", { name: "Ink" });
+    for (const name of ["Pen", "Eraser", "Select", "Undo ink"]) await expect(ink.getByRole("button", { name, exact: true })).toBeInViewport();
+    await expect(tools(p).getByRole("button", { name: /^Windows:/ })).toHaveCount(0);
+    await fits(p);
+    await ink.getByRole("button", { name: /shapes, text and more/ }).tap();
+    const more = p.getByRole("group", { name: "Colours, shapes and more" });
+    for (const name of ["Colour blue", /Shapes/, "Text", "Redo ink", "Clear", /Show the chat/]) await expect(more.getByRole("button", { name }).first()).toBeInViewport();
+    await shot("draw");
+    await more.getByRole("button", { name: "Colour blue" }).tap();
+    await expect(more).toHaveCount(0);
+    expect(await drawing(p, app).boundingBox()).toEqual(before);
+    await tools(p).getByRole("button", { name: "Draw", exact: true }).tap();
+    await expect(ink).toHaveCount(0);
+    expect(await drawing(p, app).boundingBox()).toEqual(before);
+    expect(await drawing(p, app).getAttribute("data-view")).toBe(view);
+
+    // The sides: the whole chat with the one box in it, and the two tabs of the files.
+    await (await menu(p, "Windows")).getByRole("button", { name: "Whole chat" }).tap();
+    await expect(p.locator(".phone-chat-head")).toBeVisible();
+    await expect(p.getByRole("button", { name: "Chats", exact: true })).toBeVisible();
+    await oneBox(p);
+    await shot("chat");
+    await p.locator(".phone-chat-head").getByRole("button", { name: "Close" }).tap();
+    await (await menu(p, "Windows")).getByRole("button", { name: "Workspace and files" }).tap();
+    const side = p.getByRole("region", { name: "Workspace and files" });
+    await side.getByRole("tab", { name: "Files", exact: true }).tap();
+    await expect(side.locator('[data-files-pane="files"]')).toBeVisible();
+    await side.getByRole("tab", { name: "Workspace", exact: true }).tap();
+    await shot("files");
+    await oneBox(p);
+    await side.getByRole("button", { name: "Close", exact: true }).tap();
+    await expect(side).toBeHidden();
+
+    // Settings is a window like the others, and Close is beside its name.
+    await (await menu(p, "Windows")).getByRole("button", { name: "Settings", exact: true }).tap();
+    await expect(tools(p).getByRole("button", { name: "Windows: Settings" })).toBeVisible();
+    await (await menu(p, "Windows")).getByRole("button", { name: "Close settings" }).tap();
+    await expect(tools(p).getByRole("button", { name: /^Windows: (Schematic|3D)/ })).toBeVisible();
+    await p.context().close();
+  });
+}
+
+test("the talk lies over the drawing: two bubbles, a question with its buttons, and touches go past them", async ({ browser }) => {
+  test.setTimeout(150_000);
+  const p = await open(browser, "zhinu", [390, 780]);
+  await say(p, [{ kind: "user", text: "first" }, { kind: "text", text: "second" }, { kind: "tool", id: "t", name: "check_cell", args: {}, result: { text: "ok" } }, { kind: "text", text: `third ${"and more of it ".repeat(60)}` }]);
+  const list = p.locator(".phone-foot .chat:not([hidden]) .chat-list");
+  await expect(list.getByText("second")).toBeVisible();
+  await expect(list.getByText("first")).toBeHidden();
+  const long = list.locator("> *").filter({ hasText: /^third/ });
+  expect((await long.boundingBox())!.height).toBeLessThan(110);
+  // Beside a bubble the finger reaches the drawing.
+  const b = (await long.boundingBox())!;
+  expect(await p.evaluate(([x, y]) => document.elementFromPoint(x!, y!)?.matches("canvas"), [385, b.y + b.height / 2])).toBe(true);
+
+  await p.getByRole("button", { name: "Hide talk" }).tap();
+  await expect(list.getByText("second")).toBeHidden();
+  await say(p, [{ kind: "text", text: "fourth" }]);
+  const show = p.getByRole("button", { name: /Show talk/ });
+  await expect(show.getByRole("img", { name: "something new" })).toBeVisible();
+  // A question is shown whatever is hidden, also over another room's talk, and its button is what a finger hits.
+  await say(p, [{ kind: "permission", request: { id: "ask-1", tool: "Bash", title: "rm build.log", offers: ["allow", "deny"], at: new Date().toISOString() } }]);
+  const go = p.locator('[data-permission="ask-1"]').getByRole("button").first();
+  const hit = () => go.evaluate((e) => { const r = e.getBoundingClientRect(); return r.height >= 39.5 && e.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); });
+  await expect(go).toBeVisible();
+  expect(await hit()).toBe(true);
+  if (SHOTS) await p.screenshot({ path: `${SHOTS}/question.png` });
+  await p.getByRole("button", { name: /^Who reads it/ }).tap();
+  await p.getByRole("group", { name: "Who reads it" }).getByRole("button", { name: "General" }).tap();
+  await expect(p.getByRole("button", { name: "Who reads it: General" })).toBeVisible();
+  await expect(go).toBeVisible();
+  expect(await hit()).toBe(true);
+  await oneBox(p);
+  // A room whose list hasn't come yet has no name: it is not "my agent" for what others read.
+  await p.evaluate(async (path) => ((await import(/* @vite-ignore */ path)) as { chatBar: { set(x: unknown): void } }).chatBar.set({ room: "" }), `/@fs${resolve(import.meta.dirname, "../../..")}/packages/workbench/src/chat/chat-bar.ts`);
+  await expect(p.getByRole("button", { name: "Who reads it: Thread" })).toBeVisible();
+  // Also over the whole chat while that shows a room.
+  await (await menu(p, "Windows")).getByRole("button", { name: "Whole chat" }).tap();
+  await expect(go).toBeVisible();
+  expect(await hit()).toBe(true);
+  if (SHOTS) await p.screenshot({ path: `${SHOTS}/question-room.png` });
+  await p.locator(".phone-chat-head").getByRole("button", { name: "Close" }).tap();
+  await p.getByRole("button", { name: /^Who reads it/ }).tap();
+  await p.getByRole("group", { name: "Who reads it" }).getByRole("button", { name: "My agent" }).tap();
+  // A press in the first half second after a question came up was meant for what was there before. (Both in the page's own time.)
+  const pressed = await p.evaluate(async ([path, request]) => {
+    const { chatStore } = await import(/* @vite-ignore */ path as string);
+    chatStore.set([...chatStore.items, { kind: "permission", request }]);
+    const card = () => document.querySelector('.phone-foot [data-permission="ask-2"]'), button = () => card()!.querySelector("button")!;
+    while (!card()) await new Promise((r) => setTimeout(r, 5));
+    // React takes clicks one after the other; what a click did shows as the button being busy, or the error of an unknown question.
+    const did = async () => { let busy = false; const mo = new MutationObserver(() => (busy = true)); mo.observe(card()!, { attributes: true, childList: true, subtree: true }); button().click(); await new Promise((r) => setTimeout(r, 60)); mo.disconnect(); return busy; };
+    const early = await did();
+    await new Promise((r) => setTimeout(r, 700));
+    return { early, later: await did() };
+  }, ["/src/chat-host.ts", { id: "ask-2", tool: "Bash", title: "ls", offers: ["allow", "deny"], at: new Date().toISOString() }] as const);
+  expect(pressed).toEqual({ early: false, later: true });
+
+  // Tasks is a list: it opens the whole chat, and closing that is back at the line to write in.
+  await p.getByRole("button", { name: /^Who reads it/ }).tap();
+  await p.getByRole("group", { name: "Who reads it" }).getByRole("button", { name: /^Tasks/ }).tap();
+  await expect(p.locator('[data-testid="tasks"]')).toBeVisible();
+  if (SHOTS) await p.screenshot({ path: `${SHOTS}/tasks.png` });
+  await p.locator(".phone-chat-head").getByRole("button", { name: "Close" }).tap();
+  await expect(p.getByRole("button", { name: "Who reads it: my agent" })).toBeVisible();
+  await oneBox(p);
+
+  // A tap on a bubble opens all of it, with what was typed.
+  await box(p).fill("half a sent");
+  await list.getByText("fourth").tap();
+  await expect(p.locator(".phone-chat-head")).toBeVisible();
+  await expect(list.getByText("first")).toBeVisible();
+  await expect(box(p)).toHaveValue("half a sent");
+  await p.context().close();
+});
+
+test("what was drawn waits in the chat's line once Draw ends", async ({ browser }) => {
+  test.setTimeout(120_000);
+  const p = await open(browser, "zhinu", [390, 780]), finger = await p.context().newCDPSession(p);
+  await tools(p).getByRole("button", { name: "Draw", exact: true }).tap();
+  const at = (i: number) => [{ x: 120 + 12 * i, y: 200 + 4 * i, id: 0 }];
+  await finger.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: at(0) });
+  for (let i = 1; i <= 8; i++) await finger.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: at(i) });
+  await finger.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await p.waitForTimeout(400);
+  await tools(p).getByRole("button", { name: "Draw", exact: true }).tap();
+  const waits = p.getByLabel("Attached to your next message");
+  await expect(waits.locator("figure")).toHaveCount(1, { timeout: 15_000 });
+  await expect(p.locator(".phone-foot").getByRole("button", { name: "Send" })).toBeEnabled();
+  await fits(p);
+  if (SHOTS) await p.screenshot({ path: `${SHOTS}/drawn.png` });
+  // In the whole chat too the picture leaves the box and Send where a finger can press them.
+  await (await menu(p, "Windows")).getByRole("button", { name: "Whole chat" }).tap();
+  await expect(waits.locator("figure")).toBeInViewport();
+  expect((await waits.boundingBox())!.height).toBeLessThan(200);
+  await expect(p.locator(".phone-foot").getByRole("button", { name: "Send" })).toBeInViewport({ ratio: 1 });
+  await expect(box(p)).toBeInViewport({ ratio: 1 });
+  await waits.getByRole("button", { name: "Remove attachment" }).tap();
+  await expect(waits).toHaveCount(0);
+  await p.context().close();
+});
+
+test("R1 picked: the button says so, and has what can be done with it; Wire shows as the tool in hand", async ({ browser }) => {
+  test.setTimeout(120_000);
+  const p = await open(browser, "zhinu", [390, 780]);
+  const v = JSON.parse((await drawing(p, "zhinu").getAttribute("data-view"))!) as { scale: number; ox: number; oy: number };
+  await p.touchscreen.tap(100 * v.scale + v.ox, 80 * v.scale + v.oy); // R1 is at 100, 80 mm
+  const part = tools(p).getByRole("button", { name: "Tools: R1" });
+  await expect(part).toBeVisible();
+  const rows = await menu(p, "Tools");
+  for (const name of ["Value", "Rotate", "Delete", "Let go"]) await expect(rows.getByRole("button", { name, exact: true })).toBeVisible();
+  if (SHOTS) await p.screenshot({ path: `${SHOTS}/picked.png` });
+  await rows.getByRole("button", { name: "Value", exact: true }).tap();
+  await expect(p.locator(".panel input:focus")).toHaveValue("10k");
+  await fits(p);
+  if (SHOTS) await p.screenshot({ path: `${SHOTS}/value.png` });
+  await (await menu(p, "Tools")).getByRole("button", { name: "Let go" }).tap();
+  await expect(tools(p).getByRole("button", { name: "Tools: Select" })).toBeVisible();
+  await (await menu(p, "Tools")).getByRole("button", { name: "Wire", exact: true }).tap();
+  await expect(tools(p).getByRole("button", { name: "Tools: Wire" })).toBeVisible();
+  await p.context().close();
+});
+
+test("Computer layout and back, by the person's own choice, kept over a reload", async ({ browser }) => {
+  test.setTimeout(120_000);
+  const p = await open(browser, "zhinu", [820, 1180]);
+  await box(p).fill("not sent yet");
+  await (await menu(p, "Windows")).getByRole("button", { name: "Computer layout" }).tap();
+  await expect(p.locator("header.bar")).toBeVisible();
+  await expect(p.locator(".phone-foot")).toHaveCount(0);
+  await expect(p.locator(".dv-tab", { hasText: "Schematic" })).toBeVisible();
+  // The chat is a window again, with what was typed.
+  await expect(box(p)).toHaveValue("not sent yet");
+  await box(p).fill("");
+  if (SHOTS) await p.screenshot({ path: `${SHOTS}/tablet-computer.png` });
+  await p.reload();
+  await ready(p, "zhinu");
+  await p.getByRole("button", { name: "Phone layout" }).tap();
+  await expect(tools(p)).toBeVisible();
+  await expect(p.locator("header.bar")).toHaveCount(0);
+  await oneBox(p);
+  await p.context().close();
+});
+
+test("1280x800 with a mouse: the bar, the titles and the windows as they were; a small window and back leaves them so", async ({ browser }) => {
+  test.setTimeout(150_000);
+  const p = await open(browser, "zhinu", [1280, 800], { touch: false });
+  const windows = () => p.locator(".dv-groupview").evaluateAll((l) => l.map((g) => { const r = g.getBoundingClientRect(); return { title: g.querySelector(".dv-tab")?.textContent?.trim(), x: Math.round(r.x / 4), y: Math.round(r.y / 4), w: Math.round(r.width / 4) }; }).sort((a, b) => a.x - b.x));
+  await expect(p.locator(".chat")).toBeVisible();
+  await expect(p.locator(".phone-foot")).toHaveCount(0);
+  expect((await p.locator(".bar-left > button").allTextContents()).map((t) => t.trim())).toEqual(["Files", "七夕 Qixi", "Schematic", "Layout", "3D", "Draw", "Simulate", "Lab", "Plot", "Library"]);
+  expect(await p.locator(".bar-right > button").evaluateAll((l) => l.map((b) => b.textContent!.trim()).slice(0, 2))).toEqual(["Settings", "Chat"]);
+  await expect(p.getByLabel("Theme")).toBeVisible();
+  await expect(p.locator(".schematic .win-bar")).toBeVisible();
+  await expect(p.locator(".schematic .key-strip > *").first()).toHaveText("Schematic:");
+  await p.waitForTimeout(1500);
+  const was = await windows();
+  expect(was.length).toBe(3);
+  await box(p).fill("on its way");
+  await p.setViewportSize({ width: 600, height: 800 });
+  await expect(tools(p)).toBeVisible();
+  await expect(box(p)).toHaveValue("on its way");
+  await expect.poll(() => p.locator(".dv-groupview").count()).toBe(1);
+  await p.setViewportSize({ width: 1280, height: 800 });
+  await expect(p.locator("header.bar")).toBeVisible();
+  // The same windows in the same places, their widths within 8 px (the gaps between them come back a moment later).
+  const near = async () => { const now = await windows(); return now.length === was.length && now.every((w, i) => w.title === was[i]!.title && w.y === was[i]!.y && Math.abs(w.x - was[i]!.x) <= 2 && Math.abs(w.w - was[i]!.w) <= 2) ? "as they were" : JSON.stringify(now); };
+  await expect.poll(near).toBe("as they were");
+  await expect(box(p)).toHaveValue("on its way");
+  await p.context().close();
+});
+
+test("windows changed on a phone, and on a tablet with the computer's layout, leave the computer's arrangement alone", async ({ browser }) => {
+  test.setTimeout(180_000);
+  const titles = (p: Page) => p.locator(".dv-groupview .dv-tab").allTextContents().then((l) => l.map((t) => t.trim()).sort());
+  const computer = await open(browser, "zhinu", [1280, 800], { touch: false, memory: true });
+  await expect(computer.locator(".chat")).toBeVisible();
+  await computer.locator(".bar-left").getByRole("button", { name: "Files" }).click();
+  await expect.poll(() => titles(computer)).toEqual(["Schematic", "☰Chat"]);
+  await computer.waitForTimeout(3000); // the arrangement is kept a moment after the last change
+  await computer.context().close();
+
+  const p = await open(browser, "zhinu", [820, 1180], { memory: true });
+  await (await menu(p, "Windows")).getByRole("button", { name: "Plot", exact: true }).tap();
+  await expect(tools(p).getByRole("button", { name: /^Windows: Plot/ })).toBeVisible();
+  await p.waitForTimeout(3000);
+  await (await menu(p, "Windows")).getByRole("button", { name: "Computer layout" }).tap();
+  await expect(p.locator("header.bar")).toBeVisible();
+  await p.locator(".bar-right").getByRole("button", { name: "Chat", exact: true }).tap();
+  await p.waitForTimeout(3000);
+  await p.context().close();
+
+  const again = await open(browser, "zhinu", [1280, 800], { touch: false, memory: true });
+  await expect.poll(() => titles(again)).toEqual(["Schematic", "☰Chat"]);
+  await again.context().close();
+});

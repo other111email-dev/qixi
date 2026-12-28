@@ -12,7 +12,6 @@
 import { type ArmsDriver, deviceModel, inputNumber, isQuantity, ledLight, type LiveInput, type LivePart, type LiveState, type LiveTrace, parseIntelHex, type ServoMoved, type ServoNow } from "@zhinu/core";
 import { BREAK, type ChipSnapshot, type LiveChip, STATEMENT } from "./live-chip.ts";
 import { LiveEmulator } from "./live-emulator.ts";
-import { checkEsp32Flash, LiveEsp32 } from "./live-esp32.ts";
 import { LivePico } from "./live-pico.ts";
 import { picoFlash } from "./live-pico-image.ts";
 import type { LiveJob, LiveMoment, LiveStart, LiveVar } from "./live-types.ts";
@@ -72,19 +71,11 @@ export function meansOf(t: ArrayLike<number>, y: ArrayLike<number>, at: number[]
   });
 }
 
-/** Longest look at a program after its build (real ms), well within what a question to the worker may take. */
-const PROBE_MS = 6000;
-
 /** The emulator of the chip a program is for. */
 function chipFor(job: LiveJob): LiveChip {
   if (job.net.chip === "rp2040") {
     if (!job.image) throw new Error("There is no program for a Pico here");
     return new LivePico(picoFlash(job.image.name, job.image.bytes), job.net);
-  }
-  if (job.net.chip === "esp32") {
-    if (!job.image) throw new Error("There is no program for an ESP32 here");
-    if (!job.esp32) throw new Error("The ESP32's emulator wasn't given to this run");
-    return new LiveEsp32(checkEsp32Flash(job.image.name, job.image.bytes), job.net, job.esp32);
   }
   return new LiveEmulator(parseIntelHex(job.hex).flash, job.net);
 }
@@ -487,10 +478,8 @@ export class LiveRun {
     };
   }
 
-  /** Which pins the program works in its first `seconds`, or in what it gets done of them in `ms` of real time: a loop() without a pause can be far slower than the chip itself. */
-  probe(seconds: number, ms = PROBE_MS): { pin: string; uses: string[] }[] {
-    const until = seconds * this.hz, stop = performance.now() + ms;
-    while (this.emu.cycles < until && performance.now() < stop) this.run(Math.min(until, this.emu.cycles + 0.005 * this.hz), false, false);
+  probe(seconds: number): { pin: string; uses: string[] }[] {
+    this.run(seconds * this.hz, false, false);
     return [...this.emu.seen].map(([pin, uses]) => {
       const i = this.job.net.pins.findIndex((p) => p.name === pin);
       const w = this.emu.wired.indexOf(i);

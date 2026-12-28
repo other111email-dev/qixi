@@ -18,7 +18,7 @@ import { useLibraryCells } from "./library-cells.ts";
 import { type Anchor, agoWords, type PageEntry, PageTree, pageSummary, pagesAtPath, resolveTarget } from "@zhinu/core";
 import { type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { cellName, paletteAt, useKbHere } from "@qixi/workbench";
+import { cellName, paletteAt, PhoneRows, useKbHere } from "@qixi/workbench";
 import { askInChat } from "./ask-about.tsx";
 import { pagesCache, refreshPages } from "./cell-pages.ts";
 import { openWindows } from "./cell-scope.tsx";
@@ -89,6 +89,7 @@ export function cellPillWords(cellName: string, page?: { number: number; name: s
 
 export function WindowBar(p: WindowBarProps & { children?: ReactNode; className?: string }) {
   return (
+    <PhoneRows order={1} inPlace={!p.cell}>
     <div className={`win-bar win-row${p.className ? ` ${p.className}` : ""}`} onPointerDownCapture={() => p.onActivate?.()} data-cell={p.cell} data-kind={p.kind} data-panel={p.panelId}>
       <CellPill {...p} />
       {p.children}
@@ -96,6 +97,7 @@ export function WindowBar(p: WindowBarProps & { children?: ReactNode; className?
       {p.cell && <ViewBarChips kind={p.kind} cell={p.cell} />}
       {p.cell && <FindField {...p} />}
     </div>
+    </PhoneRows>
   );
 }
 

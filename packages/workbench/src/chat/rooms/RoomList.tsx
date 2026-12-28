@@ -1,5 +1,5 @@
 /** The Shared side of ☰ (Qixi Q0122): General, and this knowledge base's threads, the last written first. */
-import type { RoomSummary } from "@zhinu/core";
+import { type RoomSummary, TASKS_ROOM } from "@zhinu/core";
 import { useState } from "react";
 import { when } from "../ChatChats.tsx";
 import { aboutText, type RoomsState } from "./use-rooms.ts";
@@ -50,15 +50,24 @@ export function RoomList({ rooms, query, onOpened }: { rooms: RoomsState; query:
     </div>
   );
   const general = all.filter((r) => r.kind === "general"), threads = all.filter((r) => r.kind === "thread");
+  const hasTasks = !!rooms.tasks && (!q || "tasks".includes(q));
   return (
     <div className="chat-chats-list" data-testid="room-list">
       {(err ?? rooms.error) && <div className="msg-error chat-chats-err">{err ?? rooms.error}</div>}
       {general.length > 0 && <div className="room-head">Everyone on this server</div>}
       {general.map(row)}
-      {(threads.length > 0 || (!q && rooms.list?.mayStart)) && <div className="room-head">In this knowledge base</div>}
+      {(threads.length > 0 || hasTasks || (!q && rooms.list?.mayStart)) && <div className="room-head">In this knowledge base</div>}
+      {hasTasks && (
+        <div className={`chat-chats-row${rooms.room === TASKS_ROOM ? " on" : ""}`}>
+          <button type="button" className="chat-chats-open" aria-current={rooms.room === TASKS_ROOM ? "true" : undefined} onClick={() => { rooms.open(TASKS_ROOM); onOpened(); }}>
+            <span className="chat-chats-title">Tasks</span>
+            <span className="muted chat-chats-meta">{rooms.tasks!.open} open, {rooms.tasks!.check} to check</span>
+          </button>
+        </div>
+      )}
       {[...threads.filter((r) => !r.finished), ...threads.filter((r) => r.finished)].map(row)}
       {!threads.length && !q && rooms.list?.mayStart && <p className="muted chat-chats-empty">No threads yet. New thread starts one.</p>}
-      {q && !all.length && <p className="muted chat-chats-empty">No room matches.</p>}
+      {q && !all.length && !hasTasks && <p className="muted chat-chats-empty">No room matches.</p>}
     </div>
   );
 }

@@ -9,7 +9,7 @@
  * gets `marks` for the drawing on a board; `SlashCommand.run` gets a context; `ChatHost.attachInk` takes the
  * attachments the ink layer made (pictures and words), and `history` entries may carry attachments.
  */
-import type { ChatAgentState, ClaudeCodeMode, PermissionAnswer, RoomAbout, RoomsMethods } from "@zhinu/core";
+import type { ChatAgentState, ClaudeCodeMode, PermissionAnswer, RoomAbout, RoomsMethods, TasksMethods } from "@zhinu/core";
 import type { ChatAttachment, ChatEvent, ChatFocus, ChatList, InkAcross, InkDescription, InkInfo, InkSpace, KbWhiteboard, SavedAttachment, Stroke } from "@zhinu/core";
 import type { DrawTarget } from "./ink/draw-mode.ts";
 import type { ChatItem } from "./chat/chat-store.ts";
@@ -152,6 +152,8 @@ export interface ChatHost {
   status(): { model?: string; ready: boolean; offline?: boolean };
   /** `focus`: where the person is (D0447), filled in by the chat. */
   send(text: string, attachments: ChatAttachment[], focus?: ChatFocus): Promise<void>;
+  /** The connection behind it: the same one is the same conversation, also for a host made anew with the chat's window. */
+  connection?: object;
   /** Streamed steps of the answer to this person's question. */
   onEvent(fn: (e: ChatEvent) => void): () => void;
   /** Saved transcript to show on open. */
@@ -169,9 +171,11 @@ export interface ChatHost {
 
 /** The session's shared rooms, and what the app knows of the thing a thread is about. */
 export interface ChatRoomsHost {
-  call<M extends keyof RoomsMethods>(method: M, params: RoomsMethods[M]["params"]): Promise<RoomsMethods[M]["result"]>;
+  call<M extends keyof (RoomsMethods & TasksMethods)>(method: M, params: (RoomsMethods & TasksMethods)[M]["params"]): Promise<(RoomsMethods & TasksMethods)[M]["result"]>;
   /** Something in this room changed. */
   on(fn: (room: string) => void): () => void;
+  /** Something on the shared task list changed (Qixi Q0125); without it there is no list. */
+  onTasks?(fn: () => void): () => void;
   /** Shows it; undefined: this app can't. */
   show?(a: RoomAbout): (() => void) | undefined;
   /** What is open or selected now, for a new thread. */

@@ -3,20 +3,18 @@
  * the question whether one's own agent may answer, files as cards, and the box to write in. What others wrote is drawn by
  * the chat's Markdown, which never makes HTML of it.
  */
-import { GENERAL_ROOM, ROOM_LIMITS, type RoomAbout, type RoomFile, roomFileSize, type RoomMessage, type RoomPerson, type RoomSummary, type WhenCalled } from "@zhinu/core";
+import { GENERAL_ROOM, ROOM_LIMITS, type RoomAbout, type RoomFile, roomFileSize, type RoomMessage, type RoomPerson, roomPicture, type RoomSummary, type WhenCalled } from "@zhinu/core";
 import { type CSSProperties, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ChatRoomsHost } from "../../adapters.ts";
 import { plainError } from "../../plain-error.ts";
-import { useStayWhile } from "../../reconnect.ts";
 import { when } from "../ChatChats.tsx";
 import { useMenu } from "../use-menu.ts";
 import { Markdown } from "../Markdown.tsx";
 import { callChoices, callNames, typedCall } from "./call-list.ts";
 import { attach, type Attached, bytesOf, save } from "./files.ts";
+import { roomBoxes, sendBox, useRoomBox } from "./room-box.ts";
 import { aboutText, NEW_THREAD, readers, type RoomsState } from "./use-rooms.ts";
 
-/** What was typed in a room and not sent, while the page is open. */
-const drafts = new Map<string, string>();
 const PAGE = 50;
 
 const WHEN: { value: WhenCalled; label: string; line: string }[] = [
@@ -100,16 +98,16 @@ export function RoomPane({ rooms, room, head, over, narrow }: { rooms: RoomsStat
       {mayWrite ? (
         <RoomBox key={room} rooms={rooms} room={room} people={people} mayFile={starting || !!read?.room.mayFile} sent={() => { atEnd.current = true; setErr(undefined); }} />
       ) : read && <div className="msg-info room-readonly">You can read this thread. Writing in it needs the permission Edit.</div>}
-      {me?.agent && rooms.list && <div className="chat-line" aria-label="Chat settings"><WhenMenu mine={rooms.list.whenCalled} set={(whenCalled) => void host.call("rooms.mine", { whenCalled }).then(rooms.refresh, (e: Error) => setErr(plainError(e)))} /></div>}
+      {me?.agent && rooms.list && <div className="chat-line" aria-label="Chat settings"><WhenMenu mine={rooms.list.whenCalled} listening={!!rooms.list.listening} set={(whenCalled) => void host.call("rooms.mine", { whenCalled }).then(rooms.refresh, (e: Error) => setErr(plainError(e)))} /></div>}
     </div>
   );
 }
 
-function WhenMenu({ mine, set }: { mine: WhenCalled; set(w: WhenCalled): void }) {
+function WhenMenu({ mine, listening, set }: { mine: WhenCalled; listening: boolean; set(w: WhenCalled): void }) {
   const m = useMenu();
   return (
     <div className="chat-menu-anchor" ref={m.box}>
-      <button type="button" className="chat-line-item" aria-haspopup="menu" aria-expanded={m.open} title="When somebody else calls your agent in a shared room" onClick={() => m.setOpen((o) => !o)}>When my agent is called: {WHEN.find((x) => x.value === mine)!.label} ▾</button>
+      <button type="button" className="chat-line-item" aria-haspopup="menu" aria-expanded={m.open} title={`When somebody else calls your agent in a shared room.${listening ? " It listens now: a call it may answer reaches it at once" : ""}`} onClick={() => m.setOpen((o) => !o)}>When my agent is called: {WHEN.find((x) => x.value === mine)!.label}{listening ? " · listening" : ""} ▾</button>
       {m.open && (
         <div className="chat-menu chat-menu-up chat-menu-right" role="menu" aria-label="When my agent is called">
           {WHEN.map((x) => <button key={x.value} type="button" role="menuitemradio" aria-checked={x.value === mine} className={x.value === mine ? "on" : ""} onClick={() => { m.setOpen(false); set(x.value); }}><span>{x.label}</span><span className="muted">{x.line}</span></button>)}
@@ -152,6 +150,7 @@ function Message({ m, room, host, fail, answered }: { m: RoomMessage; room: stri
         <details className="tool" open={raw}><summary>✓ {m.helpers.length} helper{m.helpers.length === 1 ? "" : "s"} worked on this</summary>{m.helpers.map((h, i) => <div key={i}>{h}</div>)}</details>
       ) : null}{files}</>}
       {waits && waits.length > 0 && <div className="muted room-note">{waits.map((c) => (c.state === "waiting" ? `${c.name}'s agent answers only if ${c.name} says yes.` : c.state === "no" ? `${c.name} said not now.` : `${c.name} lets nobody call their agent now.`)).join(" ")}</div>}
+      {me && m.calls?.some((c) => c.you && c.follow) && <div className="muted room-note">Your agent gets this too, since it just answered you here.</div>}
       {more}
       {call?.state === "waiting" && (
         <div className="chat-permission" role="group" aria-label={`${who} calls your agent`}>
@@ -179,31 +178,71 @@ export function FileCard({ name, size, onClick, open }: { name: string; size: nu
 
 function Files({ files, room, host, mine, raw }: { files: RoomFile[]; room: string; host: ChatRoomsHost; mine: boolean; raw: boolean }) {
   const [open, setOpen] = useState<string>();
+  /** The pictures loaded already, for opening them without asking again. */
+  const got = useRef(new Map<string, string>());
+  const flip = (id: string) => setOpen(open === id ? undefined : id);
   return (
     <div className={`room-files${mine ? " mine" : ""}`}>
-      {files.map((f) => <FileCard key={f.id} name={f.name} size={f.size} open={open === f.id} onClick={() => setOpen(open === f.id ? undefined : f.id)} />)}
-      {files.map((f) => open === f.id && <FileOpen key={f.id} f={f} room={room} host={host} raw={raw} close={() => setOpen(undefined)} />)}
+      {files.map((f) => f.kind === "image" ? <Picture key={f.id} f={f} room={room} host={host} open={open === f.id} got={got.current} onClick={() => flip(f.id)} />
+        : <FileCard key={f.id} name={f.name} size={f.size} open={open === f.id} onClick={() => flip(f.id)} />)}
+      {files.map((f) => open === f.id && <FileOpen key={f.id} f={f} room={room} host={host} raw={raw} had={got.current.get(f.id)} close={() => setOpen(undefined)} />)}
     </div>
   );
 }
-const MEDIA: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp" };
-function FileOpen({ f, room, host, raw, close }: { f: RoomFile; room: string; host: ChatRoomsHost; raw: boolean; close(): void }) {
-  const [data, setData] = useState<string>();
+
+/** What an <img> may be given of a file, or nothing: its bytes say what its name says, and it isn't too large to draw. */
+const shown = (f: { name: string; data: string }): string | undefined => {
+  const type = roomPicture(f.name, bytesOf(f.data));
+  return type && `data:${type};base64,${f.data}`;
+};
+
+/** A picture in the talk: loaded once it is near the screen, in a box of one size, so nothing jumps when it comes. */
+function Picture({ f, room, host, open, got, onClick }: { f: RoomFile; room: string; host: ChatRoomsHost; open: boolean; got: Map<string, string>; onClick(): void }) {
+  const [src, setSrc] = useState<string | null>();
+  const box = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    let live = true;
+    const load = () => host.call("rooms.file", { room, file: f.id }).then((r) => {
+      if (!live) return;
+      got.set(f.id, r.data);
+      setSrc(shown(r) ?? null);
+    }, () => live && setSrc(null));
+    // The window it is in, which may be one of its own.
+    const el = box.current, Sees = (el?.ownerDocument.defaultView as (Window & typeof globalThis) | null)?.IntersectionObserver;
+    if (!el || !Sees) return void load(), () => void (live = false);
+    const o = new Sees((e) => {
+      if (!e.some((x) => x.isIntersecting)) return;
+      o.disconnect();
+      void load();
+    }, { rootMargin: "300px" });
+    o.observe(el);
+    return () => {
+      live = false;
+      o.disconnect();
+    };
+  }, [host, room, f.id, got]);
+  if (src === null) return <FileCard name={f.name} size={f.size} open={open} onClick={onClick} />;
+  return <button type="button" ref={box} className="room-picture" title={f.name} aria-label={`Picture ${f.name}`} aria-expanded={open} onClick={onClick}>{src ? <img src={src} alt="" onError={() => setSrc(null)} /> : <span className="muted">{f.name}</span>}</button>;
+}
+
+function FileOpen({ f, room, host, raw, had, close }: { f: RoomFile; room: string; host: ChatRoomsHost; raw: boolean; had?: string | undefined; close(): void }) {
+  const [data, setData] = useState<string | undefined>(had);
   const [err, setErr] = useState<string>();
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
+    if (had !== undefined) return;
     let live = true;
     host.call("rooms.file", { room, file: f.id }).then((r) => live && setData(r.data), (e: Error) => live && setErr(plainError(e)));
     return () => void (live = false);
-  }, [host, room, f.id]);
+  }, [host, room, f.id, had]);
   // The kind is the server's, from the name and the first bytes together.
   const text = useMemo(() => (data !== undefined && (f.kind === "text" || f.kind === "markdown") ? new TextDecoder().decode(bytesOf(data)) : undefined), [data, f.kind]);
-  const image = data !== undefined && f.kind === "image" ? MEDIA[ending(f.name).toLowerCase()] : undefined;
+  const image = data !== undefined && f.kind === "image" ? shown({ name: f.name, data }) : undefined;
   return (
     <div className="room-doc" ref={box} data-testid="room-doc" aria-label={f.name}>
       {err ? <div className="msg-error">{err}</div> : data === undefined ? <span className="muted">Loading…</span>
         : f.kind === "markdown" && !raw ? <Markdown text={text!} /> : text !== undefined ? <pre>{text}</pre>
-        : image ? <img src={`data:${image};base64,${data}`} alt={f.name} />
+        : image ? <img src={image} alt={f.name} />
         : <span className="muted">Qixi doesn't show this kind of file, only keeps it for you. Open it only if you trust who sent it.</span>}
       <div className="chat-actions">
         <button type="button" className="mini primary" disabled={data === undefined} onClick={() => save(f.name, data!, box.current!.ownerDocument)}>Download</button>
@@ -213,16 +252,22 @@ function FileOpen({ f, room, host, raw, close }: { f: RoomFile; room: string; ho
   );
 }
 
+/** A file waiting to be sent: a picture as itself. */
+function Attachment({ f }: { f: Attached }) {
+  const src = useMemo(() => shown(f), [f]);
+  return src ? <img src={src} alt={`${f.name}, ${roomFileSize(f.size)}`} title={f.name} /> : <FileCard name={f.name} size={f.size} />;
+}
+
 // ---- The box ------------------------------------------------------------------------------------------------------
 
 const TALLEST = 200;
 function RoomBox({ rooms, room, people, mayFile, sent }: { rooms: RoomsState; room: string; people: RoomPerson[]; mayFile: boolean; sent(): void }) {
   const { host } = rooms, starting = room === NEW_THREAD, general = room === GENERAL_ROOM;
-  const [text, setText] = useState(drafts.get(room) ?? "");
+  // Kept outside this window (room-box.ts), so it is all there when the chat is drawn anew.
+  const { text, files, reading, busy, err } = useRoomBox(room);
+  const setErr = (e: string | undefined) => roomBoxes.set(room, () => ({ err: e }));
+  const setText = (t: string) => roomBoxes.set(room, () => ({ text: t }));
   const [cursor, setCursor] = useState(0);
-  const [files, setFiles] = useState<Attached[]>([]);
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string>();
   const [pick, setPick] = useState(0);
   const [away, setAway] = useState(false);
   // A new thread may be about what is open and selected; the person says so.
@@ -232,10 +277,6 @@ function RoomBox({ rooms, room, people, mayFile, sent }: { rooms: RoomsState; ro
   /** Where the cursor goes with the next text: at once, or letters typed meanwhile would land in front of it. */
   const caret = useRef<number>(undefined);
   const plus = useMenu();
-  /** The thread is there, but its first message didn't go: the next try writes in it. */
-  const started = useRef<string>(undefined);
-  useStayWhile(!!text.trim() || files.length > 0);
-  useEffect(() => void (text ? drafts.set(room, text) : drafts.delete(room)), [text, room]);
   useEffect(() => box.current?.focus(), []);
   useLayoutEffect(() => {
     const el = box.current;
@@ -258,43 +299,34 @@ function RoomBox({ rooms, room, people, mayFile, sent }: { rooms: RoomsState; ro
   };
   const add = (list: readonly File[]) => {
     if (!list.length) return;
+    if (starting && busy) return setErr("The thread is just starting: add it again in a moment.");
     if (!mayFile) return setErr("Adding files needs the permission Edit.");
-    void attach(files, list).then((r) => (setFiles(r.list), setErr(r.error)));
+    roomBoxes.set(room, (b) => ({ reading: b.reading + 1 }));
+    // One lot after the other, each onto what is there then.
+    void roomBoxes.inTurn(room, async () => {
+      const r = await attach(list, () => roomBoxes.get(room).files.length);
+      roomBoxes.set(room, (b) => ({ files: [...b.files, ...r.list] }));
+      setErr(r.error);
+    }).catch((e: Error) => setErr(plainError(e))).finally(() => roomBoxes.set(room, (b) => ({ reading: b.reading - 1 })));
   };
-  const send = async () => {
-    const words = text.trim();
-    if (busy || (!words && !files.length)) return;
-    setBusy(true);
-    try {
-      let to = started.current ?? room;
-      if (starting && !started.current) {
-        // Without its call: a title is read by those whom nobody called too.
-        const title = (people.reduce((t, p) => t.replaceAll(`@${p.name}'s agent`, ""), words.split("\n")[0]!).trim() || files[0]?.name || "").replace(/[#*_`>]/g, "").trim();
-        to = (await host.call("rooms.start", { title: title.length > 60 ? `${title.slice(0, 59)}…` : title || "Thread", ...(here && aboutIt ? { about: here } : {}) })).id;
-        started.current = to;
-      }
-      await host.call("rooms.write", { room: to, text: words, ...(files.length ? { files: files.map(({ name, data }) => ({ name, data })) } : {}) });
-      setErr(undefined);
-      setFiles([]);
-      setText((t) => (t === text ? "" : t));
-      sent();
-      if (starting) {
-        drafts.delete(room);
-        rooms.open(to);
-      }
-    } catch (e) {
-      setErr(`Not sent. ${plainError(e as Error)}`);
-    } finally {
-      setBusy(false);
-    }
-  };
+  const send = () => sendBox(room, {
+    start: starting ? async (words, l) => {
+      // Without its call: a title is read by those whom nobody called too.
+      const title = (people.reduce((t, p) => t.replaceAll(`@${p.name}'s agent`, ""), words.split("\n")[0]!).trim() || l[0]?.name || "").replace(/[#*_`>]/g, "").trim();
+      return (await host.call("rooms.start", { title: title.length > 60 ? `${title.slice(0, 59)}…` : title || "Thread", ...(here && aboutIt ? { about: here } : {}) })).id;
+    } : undefined,
+    write: (to, words, l) => host.call("rooms.write", { room: to, text: words, ...(l.length ? { files: l.map(({ name, data }) => ({ name, data })) } : {}) }),
+    went: sent,
+    open: rooms.open,
+  });
   return (
     <>
       {err && <div className="msg-error room-error" role="alert">{err}</div>}
       {here && <div className="chat-chats-filters room-about"><button type="button" className={`chip${aboutIt ? " on" : ""}`} aria-pressed={aboutIt} title="The thread gets a button that shows it" onClick={() => setAboutIt(!aboutIt)}>About {aboutText(here)}</button></div>}
+      {reading > 0 && <div className="muted room-note" role="status">Getting the file ready…</div>}
       {files.length > 0 && (
         <div className="chat-attach" aria-label="Files for your next message">
-          {files.map((f, i) => <div key={i} className="room-att"><FileCard name={f.name} size={f.size} /><button type="button" className="mini close" aria-label={`Take ${f.name} out`} onClick={() => setFiles((l) => l.filter((_, j) => j !== i))}>×</button></div>)}
+          {files.map((f, i) => <div key={i} className="room-att"><Attachment f={f} />{f.note && <span className="muted room-att-note">{f.note}</span>}<button type="button" className="mini close" aria-label={`Take ${f.name} out`} onClick={() => roomBoxes.set(room, (b) => ({ files: b.files.filter((x) => x !== f) }))}>×</button></div>)}
         </div>
       )}
       <input ref={file} type="file" multiple hidden aria-label="Attach files" onChange={(e) => { add([...(e.target.files ?? [])]); e.target.value = ""; }} />
@@ -310,7 +342,10 @@ function RoomBox({ rooms, room, people, mayFile, sent }: { rooms: RoomsState; ro
             </div>
           )}
           <textarea
+            data-kept
             ref={box}
+            // A thread that starts gets a box of its own: what came in here meanwhile would be gone.
+            readOnly={starting && busy}
             value={text}
             rows={1}
             maxLength={ROOM_LIMITS.text}

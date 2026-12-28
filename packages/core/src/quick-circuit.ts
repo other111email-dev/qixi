@@ -14,7 +14,6 @@
  */
 import { computeNetlist } from "./connectivity.ts";
 import { boardOfPart, wiringOnly } from "./boards.ts";
-import { ESP32_GPIOS, ESP32_IO } from "./esp32.ts";
 import { PICO_IO } from "./rp2040.ts";
 import { FIRMWARE_FIELD, type FirmwarePins, firmwarePins, FW_PIN_MAX_A, FW_R_HIGH, FW_R_LOW, FW_R_PULLUP, FW_RAIN } from "./firmware.ts";
 import { QuickServo, type ServoData, servoData, servoNotes } from "./quick-servo.ts";
@@ -47,7 +46,7 @@ export type QuickPart =
 /** The nets a part is on. */
 export const quickNets = (p: QuickPart): string[] => (p.kind === "pot" ? [p.a, p.w, p.b] : p.kind === "servo" ? [p.s, p.p, p.n] : p.kind === "device" ? Object.values(p.pins) : [p.a, p.b]);
 
-/** `port` "gp": a GPIO of the RP2040 or the ESP32, `bit` its number. */
+/** `port` "gp": a GPIO of the RP2040, `bit` its number. */
 export interface QuickPin { name: string; port: "b" | "c" | "d" | "gp"; bit: number; net?: string }
 
 /** The electrical side of a chip's pins. */
@@ -69,7 +68,7 @@ export interface QuickNetlist {
   ref: string;
   symbol: string;
   /** What runs the program; an ATmega328P when nothing is said. */
-  chip?: "rp2040" | "esp32";
+  chip?: "rp2040";
   /** Its pins' electrical side; an ATmega328P's at 5 V when nothing is said. */
   io?: QuickIo;
   /** Nets held at a voltage by the board: ground, 5 V, 3.3 V. */
@@ -139,16 +138,15 @@ function placed(project: Project): Placed[] {
 export const partsOf = (project: Project): { ref: string; part: string; path: string }[] => placed(project).map((p) => ({ ref: p.ref, part: p.sym.uuid, path: p.path }));
 
 /** A board that runs a program, and its pins by function (`FirmwarePins`). */
-export type BoardPins = Omit<FirmwarePins, "chip"> & { chip: "uno" | "nano" | "pico" | "esp32" };
-/** The parts in a design that can run a program: an Uno, a Nano, a Pico or an ESP32, with their pins by function. */
+export type BoardPins = Omit<FirmwarePins, "chip"> & { chip: "uno" | "nano" | "pico" };
+/** The parts in a design that can run a program: an Uno, a Nano or a Pico, with their pins by function. */
 export function boardsOf(project: Project): { ref: string; symbol: string; pins: BoardPins }[] {
   return placed(project).flatMap((p) => {
     const names = [p.sym.libId.split(":").pop(), p.sym.fields["Value"], p.lib?.fields["Value"]], pins = p.lib?.pins ?? [];
     const f = firmwarePins(names, pins);
     if (f) return f.chip !== "atmega328p" ? [{ ref: p.ref, symbol: p.sym.uuid, pins: { ...f, chip: f.chip } }] : [];
     const b = boardOfPart(names, pins);
-    const pins2 = b?.id === "pico" ? picoPins(b.points) : b?.id === "esp32-devkitc-v4" ? esp32Pins(b.points) : undefined;
-    return pins2 ? [{ ref: p.ref, symbol: p.sym.uuid, pins: pins2 }] : [];
+    return b?.id === "pico" ? [{ ref: p.ref, symbol: p.sym.uuid, pins: picoPins(b.points) }] : [];
   });
 }
 /** A Pico's pins by function: "gp2", "gnd", "vbus"; `points` are boards.ts' names. */
@@ -160,19 +158,6 @@ function picoPins(points: Map<string, string>): BoardPins {
     if (!names.has(role)) names.set(role, point);
   }
   return { chip: "pico", roles, names };
-}
-/** The GPIOs of the ESP32-DevKitC's pins that aren't called by theirs (Espressif's pin table for the board). */
-const ESP32_NAMED: Record<string, number> = { VP: 36, VN: 39, TX: 1, RX: 3, CLK: 6, D0: 7, D1: 8, D2: 9, D3: 10, CMD: 11 };
-/** An ESP32-DevKitC's pins by function: "gp4", "gnd", "vcc". */
-function esp32Pins(points: Map<string, string>): BoardPins {
-  const roles = new Map<string, string[]>(), names = new Map<string, string>();
-  for (const [number, point] of points) {
-    const gpio = ESP32_NAMED[point] ?? (/^IO\d+$/.test(point) ? Number(point.slice(2)) : undefined);
-    const role = gpio !== undefined ? `gp${gpio}` : /^GND\d*$/.test(point) ? "gnd" : point === "5V" ? "vcc" : point === "3V3" ? "v3v3" : point === "EN" ? "reset" : point.toLowerCase();
-    roles.set(role, [...(roles.get(role) ?? []), number]);
-    if (!names.has(role)) names.set(role, point);
-  }
-  return { chip: "esp32", roles, names };
 }
 
 /** The servos of a schematic, with their figures (quick-servo.ts). */
@@ -211,8 +196,8 @@ export function potStart(fields: Readonly<Record<string, string | undefined>>): 
 export function quickNetlist(project: Project, symbol: string, opts: Pick<SpiceOptions, "readLibrary" | "libraryModels"> = {}): QuickNetlist {
   const all = placed(project);
   const board = boardsOf(project).find((b) => b.symbol === symbol);
-  if (!board) throw new Error("The part this program runs on isn't an Arduino Uno or Nano, a Raspberry Pi Pico or an ESP32-DevKitC in the open schematic");
-  const pico = board.pins.chip === "pico", esp32 = board.pins.chip === "esp32";
+  if (!board) throw new Error("The part this program runs on isn't an Arduino Uno or Nano or a Raspberry Pi Pico in the open schematic");
+  const pico = board.pins.chip === "pico";
   const nl = computeNetlist(project);
   const netOf = new Map<string, string>();
   for (const n of nl.nets) if (n.nodes.length > 1) for (const x of n.nodes) netOf.set(`${x.ref}.${x.pin}`, plainNet(n.name));
@@ -349,17 +334,6 @@ export function quickNetlist(project: Project, symbol: string, opts: Pick<SpiceO
     const nums = board.pins.roles.get(`gp${bit}`), net = nums?.map((n) => netOf.get(`${board.ref}.${n}`)).find(Boolean);
     if (nums || bit === 25) roles.push({ name: `GP${bit}`, port: "gp", bit, ...(net ? { net } : {}) });
   }
-  if (esp32) {
-    const wiredTo = (n: number) => (board.pins.roles.get(`gp${n}`) ?? []).map((x) => netOf.get(`${board.ref}.${x}`)).find(Boolean);
-    for (const bit of ESP32_GPIOS) {
-      const net = wiredTo(bit);
-      if (board.pins.roles.has(`gp${bit}`)) roles.push({ name: board.pins.names.get(`gp${bit}`)!, port: "gp", bit, ...(net ? { net } : {}) });
-    }
-    const flash = [6, 7, 8, 9, 10, 11].filter(wiredTo).map((n) => board.pins.names.get(`gp${n}`)!);
-    if (flash.length) notes.push(`${board.ref}'s ${flash.join(", ")} ${flash.length > 1 ? "go" : "goes"} to the module's flash memory, on the real board too: what is wired there isn't followed.`);
-    const straps = [0, 2, 5, 12, 15].filter(wiredTo).map((n) => board.pins.names.get(`gp${n}`)!);
-    if (straps.length) notes.push(`A real ESP32 looks at ${straps.join(", ")} while it starts, to choose how. Here it always starts the program.`);
-  }
   for (const port of ["d", "b", "c"] as const) for (let bit = 0; bit < 8; bit++) {
     const role = `p${port}${bit}`;
     const nums = board.pins.roles.get(role);
@@ -371,14 +345,14 @@ export function quickNetlist(project: Project, symbol: string, opts: Pick<SpiceO
     const net = (board.pins.roles.get(`adc${channel}`) ?? []).map((n) => netOf.get(`${board.ref}.${n}`)).find(Boolean);
     return { name: `A${channel}`, channel, ...(net ? { net } : {}) };
   });
-  if ((board.pins.roles.get("reset") ?? []).some((n) => netOf.has(`${board.ref}.${n}`))) notes.push(`${board.ref}'s ${pico ? "RUN" : esp32 ? "EN" : "RESET"} pin isn't followed.`);
+  if ((board.pins.roles.get("reset") ?? []).some((n) => netOf.has(`${board.ref}.${n}`))) notes.push(`${board.ref}'s ${pico ? "RUN" : "RESET"} pin isn't followed.`);
   const nets = [...new Set(netOf.values())].sort();
   for (const n of nets) {
     if (fixed[n] !== undefined || /^(gnd|0)$/i.test(n)) continue;
     // A supply by its name with nothing making it: said, since every part on it would sit at 0 V.
     if (/^[+-]\d+(\.\d+)?v/i.test(n) && !parts.some((p) => p.kind === "V" && (p.a === n || p.b === n))) notes.push(`${n} has no source in the quick circuit: it floats.`);
   }
-  return { ref: board.ref, symbol, ...(pico ? { chip: "rp2040" as const, io: PICO_IO } : esp32 ? { chip: "esp32" as const, io: ESP32_IO } : {}), fixed, parts, pins: roles, ...(analog.length ? { analog } : {}), nets, notes, design: sp.designHash };
+  return { ref: board.ref, symbol, ...(pico ? { chip: "rp2040" as const, io: PICO_IO } : {}), fixed, parts, pins: roles, ...(analog.length ? { analog } : {}), nets, notes, design: sp.designHash };
 }
 
 /** Servos and buzzers by their symbol's or value's name; the wired-up view goes by the same. */
@@ -668,10 +642,6 @@ export class QuickCircuit {
 
   // ---- Time ----
 
-  /** Whether a voltage may change by itself up to `t`: false when it stands still and nothing on it is due before. */
-  movesBefore(t: number): boolean {
-    return !this.settled || this.devices.some((x) => x.run.next() < t) || this.loads.some((x) => x.run.next() < t) || (this.heat?.next() ?? Infinity) < t;
-  }
   advance(dt: number): void {
     if (!this.servos.length && !this.sounds.length && !this.devices.length) return this.solve(dt, this.t + dt);
     const end = this.t + dt;

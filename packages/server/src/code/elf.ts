@@ -6,14 +6,13 @@
  *
  * Formats: "Tool Interface Standard: ELF" 1.2 (32-bit, little endian) and "DWARF Debugging Information Format", versions
  * 2 to 4, section 6.2 (avr-gcc 7.3 writes version 2). AVR data addresses are 0x800000 up in the file. For ARM (a Pico,
- * D0538) data is in RAM from 0x20000000, and a function's address has its lowest bit set, which only says "Thumb". For
- * Xtensa (an ESP32, Q0114) data is in RAM from 0x3ffae000.
+ * D0538) data is in RAM from 0x20000000, and a function's address has its lowest bit set, which only says "Thumb".
  */
 export interface LineRow { address: number; file: string; line: number }
 export interface ElfSymbol { name: string; address: number; size: number; kind: "object" | "function" }
 export interface ElfInfo {
-  /** For a 32-bit chip (ARM, Xtensa), whose int has 4 bytes; else an AVR. */
-  wide: boolean;
+  /** For an ARM chip, whose int has 4 bytes; else an AVR. */
+  arm: boolean;
   /** Statement starts, by address; `end` rows close a run of addresses and have line 0. */
   lines: LineRow[];
   symbols: ElfSymbol[];
@@ -23,9 +22,7 @@ const DATA = 0x800000;
 /** Most sections read. A Pico's program has one for every function of Arduino's core, over a thousand. */
 const SECTIONS_MAX = 1000, ARM_SECTIONS_MAX = 5000;
 /** e_machine. */
-const ARM = 40, XTENSA = 94;
-/** Where data can be: a Pico's RAM, and an ESP32's (its memory map: what is above are its instructions). */
-const ARM_DATA = [0x20000000, 0x40000000], ESP32_DATA = [0x3ffae000, 0x40000000];
+const ARM = 40;
 const LINES_MAX = 500_000;
 const SYMBOLS_MAX = 50_000;
 const broken = (): never => {
@@ -57,7 +54,7 @@ function read(b: Buffer): ElfInfo {
   const strings = sections[names] ?? broken();
   const byName = new Map(sections.map((s) => [text(strings.offset + s.name), s]));
 
-  const symbols: ElfSymbol[] = [], machine = b.readUInt16LE(18), arm = machine === ARM, wide = arm || machine === XTENSA, [data, end] = arm ? ARM_DATA : wide ? ESP32_DATA : [DATA, Infinity];
+  const symbols: ElfSymbol[] = [], arm = b.readUInt16LE(18) === ARM, data = arm ? 0x20000000 : DATA;
   const tab = byName.get(".symtab");
   if (tab) {
     const str = (sections[tab.link] ?? broken()).offset;
@@ -66,13 +63,13 @@ function read(b: Buffer): ElfInfo {
       const type = b[o + 12]! & 15;
       if (type !== 1 && type !== 2) continue;
       const address = b.readUInt32LE(o + 4), bytes = b.readUInt32LE(o + 8);
-      if (type === 1 && (address < data! || address >= end!)) continue; // tables in flash
+      if (type === 1 && address < data) continue; // tables in flash
       if (symbols.length >= SYMBOLS_MAX) broken();
-      symbols.push({ name: text(str + b.readUInt32LE(o)), address: wide ? (type === 1 || !arm ? address : address & ~1) >>> 0 : type === 1 ? address - DATA : address, size: bytes, kind: type === 1 ? "object" : "function" });
+      symbols.push({ name: text(str + b.readUInt32LE(o)), address: arm ? (type === 1 ? address : address & ~1) >>> 0 : type === 1 ? address - DATA : address, size: bytes, kind: type === 1 ? "object" : "function" });
     }
   }
   const dl = byName.get(".debug_line");
-  return { wide, symbols, lines: dl ? readLines(b.subarray(dl.offset, dl.offset + dl.size)) : [] };
+  return { arm, symbols, lines: dl ? readLines(b.subarray(dl.offset, dl.offset + dl.size)) : [] };
 }
 
 function readLines(b: Buffer): LineRow[] {

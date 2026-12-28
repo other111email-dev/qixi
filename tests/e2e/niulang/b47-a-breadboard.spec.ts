@@ -88,9 +88,7 @@ test("one picture, one servo, one Play: the potentiometer on the breadboard move
   await page.mouse.down();
   await page.mouse.move(knob.x + 60, knob.y + 2, { steps: 10 });
   await page.mouse.up();
-  // Said when it fails: a picture that moved under the hand, or a turn that never reached the run.
-  const after = await at("RV1", "knob"), clock = await page.getByTestId("run-clock").innerText();
-  await expect.poll(async () => (await c.call("live.state", {})).state!.parts["RV1"]!.position!, { message: `the knob was pressed at ${knob.x.toFixed(0)}, ${knob.y.toFixed(0)} and is at ${after.x.toFixed(0)}, ${after.y.toFixed(0)}; the page's run says "${clock}"` }).toBeGreaterThan(before + 0.2);
+  await expect.poll(async () => (await c.call("live.state", {})).state!.parts["RV1"]!.position!).toBeGreaterThan(before + 0.2);
   const says = async () => (await c.call("live.state", {})).state!.parts["M1"]!.servo!;
   await expect.poll(async () => Math.abs((await says()).angle!), { timeout: 60_000 }).toBeGreaterThan(20);
   await page.getByTestId("run-play").click(); // Pause

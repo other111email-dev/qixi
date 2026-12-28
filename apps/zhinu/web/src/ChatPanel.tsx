@@ -10,7 +10,7 @@ import { useZhinu } from "./context.tsx";
 import { mainLayoutWindow, openWindows } from "./cell-scope.tsx";
 import { pillsInWords } from "./find-pills.ts";
 import { can } from "./role.ts";
-import { AiChoiceList, aiName, cantAnswer, CHOOSE, noAiWords, looksOnly, ownerPicks, beginTalk, CameraCapture, Chat, isOwner, useChatAi, type ChatItem, deliverRelease, finishTalk, Markdown, MicButton, plainError, talkAutoSend, ModelSettingsForm, type ShownAttachment, type SlashCommand, touchScreen, useAttachmentSrc, useTalkKey, useVoice, useWebcam } from "@qixi/workbench";
+import { AiChoiceList, aiName, cantAnswer, CHOOSE, noAiWords, looksOnly, ownerPicks, phoneLayout, beginTalk, CameraCapture, Chat, isOwner, useChatAi, type ChatItem, deliverRelease, finishTalk, Markdown, MicButton, plainError, talkAutoSend, ModelSettingsForm, type ShownAttachment, type SlashCommand, touchScreen, useAttachmentSrc, useTalkKey, useVoice, useWebcam } from "@qixi/workbench";
 import { EDIT_ACTIONS, type EditAction, type Keymap, type ReleaseCells, releaseCellsFor, showCombo, STEP_CARD_RE, subjectTitle } from "@zhinu/core";
 import { CameraScan, UnitChip } from "./unit/UnitChip.tsx";
 import { unitCodeOf } from "./unit/chat-scan.ts";
@@ -49,7 +49,7 @@ function welcome(km: Keymap, voice = false, needsModel = false, o: { noAi?: stri
   // Phones and tablets: no keyboard, so the schematic shows an edit toolbar instead (D0050).
   if (touchScreen)
     return [
-      "**Welcome to Zhinü.** Edit with the toolbar above the schematic, or ask me anything.",
+      `**Welcome to Zhinü.** Edit with the ${phoneLayout() ? "tools under **Select** at the bottom" : "toolbar above the schematic"}, or ask me anything.`,
       "",
       "- tap to select · one finger to pan · pinch to zoom",
       "- **＋ Part** · **Wire** · **Label** · **⚠ Check** (electrical rules)",
