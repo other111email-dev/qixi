@@ -15,7 +15,7 @@
  */
 import {
   applyRow, AS_DRAWN, baseOf, bomCsvOf, type CellRow, type CellRowChange, type CellRowsTable, type CellTableInfo, changeCount, changesFrom, compareCell, type ConfigBomLine, type ConfigPart,
-  checksLine, checksText, configBomRows, configChecks, configParts, configTree, type ConfigUse, inView, type DataTable, datasheetTarget, isAsDrawn, isSimulationOnly, lineRefs, pickRow, releaseCheck, type ReleaseReport, tableEditCommands, valueWords, withoutNumbers,
+  isOrderNumber, checksLine, checksText, configBomRows, configChecks, configParts, configTree, type ConfigUse, inView, type DataTable, datasheetTarget, isAsDrawn, isSimulationOnly, lineRefs, pickRow, releaseCheck, type ReleaseReport, tableEditCommands, valueWords, withoutNumbers,
 } from "@zhinu/core";
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { askInChat } from "../../ask-about.tsx";
@@ -181,13 +181,15 @@ function EditVariants({ tabs }: { tabs: ReactNode }) {
   if (!project) return <div className="wb-message">Open a cell first.</div>;
 
   /** Write a config's own row; true when written (a refused write says why). */
-  const setRaw = async (next: CellRow, opts: { default?: boolean; note?: string } = {}, done?: string): Promise<boolean> => {
+  const setRaw = async (next: CellRow, opts: { default?: boolean; note?: string; confirm?: string[] } = {}, done?: string): Promise<boolean> => {
     if (!client) {
       toast("Editing configs needs the session server.");
       return false;
     }
     try {
-      await client.call("cell.setRow", { row: next, ...(opts.default ? { default: true } : {}), ...(opts.note ? { note: opts.note } : {}) });
+      // What its numbers were given for is the server's to keep.
+      const changes = Object.fromEntries(Object.entries(next.changes ?? {}).map(([k, { givenFor: _g, ...c }]) => [k, c]));
+      await client.call("cell.setRow", { row: { ...next, ...(next.changes ? { changes } : {}) }, ...(opts.confirm ? { confirm: opts.confirm } : {}), ...(opts.default ? { default: true } : {}), ...(opts.note ? { note: opts.note } : {}) });
       if (done) toast(done);
       setStamp((s) => s + 1);
       return true;
@@ -480,6 +482,13 @@ function PartCard(p: { t: CellRowsTable; raw: CellRow; line: ConfigBomLine; part
       live = false;
     };
   }, [client, drawnCell, option]);
+  // What there is to check about this part's number: only then is there a button for it.
+  const bought = useMemo(() => {
+    const parts = z.project ? applyRow(z.project, t, raw.row).parts : undefined;
+    return refs.flatMap((r) => parts?.get(r)?.is ?? []);
+  }, [z.project, t, raw.row, refs]);
+  const doubt = bought.find((x) => x.say || x.unmarked || x.agents), hasNumber = !!doubt && doubt.numbers.some((n) => n.state !== "out" && isOrderNumber(n.field));
+  const tell = doubt && (doubt.say ?? (doubt.agents ? `Its number was checked by an agent (${doubt.agents.join(", ")}), and by no person yet` : hasNumber ? "What its number was given for isn't known (an older config)" : undefined));
   const [value, setValue] = useState(line.value);
   useEffect(() => setValue(line.value), [line.id, line.value]);
 
@@ -577,6 +586,12 @@ function PartCard(p: { t: CellRowsTable; raw: CellRow; line: ConfigBomLine; part
           )}
         </span>
       </div>
+      {tell && (
+        <div className="small" role="note" aria-label="Its part number">
+          <span className="fallback">{tell}.</span>{" "}
+          {ed && hasNumber && <button className="mini" onClick={() => void p.setRaw(raw, { confirm: refs }, `${lineRefs(line)}: number checked in ${raw.row}.`)} title="You looked: this number is right for the part as it is in this config">The number is right</button>}
+        </div>
+      )}
       <div className="bc-rule" style={{ marginTop: 6 }}>
         {ed && <button className="mini" onClick={back} title={`Forget this config's changes to ${lineRefs(line)}: as ${p.baseName} has it`}>Back to {isAsDrawn(p.baseName) ? "the drawing" : `${p.baseName}'s`}</button>}
         {line.value && <button className="mini" onClick={() => openTab({ tab: "table", table: "search", part: line.mpn || line.value })} title="Search the distributors for this part">Find at distributors</button>}

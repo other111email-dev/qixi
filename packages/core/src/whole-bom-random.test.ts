@@ -8,14 +8,21 @@
  */
 import { expect, it } from "vitest";
 import { buyList, emptyPlan } from "./buy-list.ts";
-import { type CellRow, type CellRowsTable, emptyTable } from "./cell-table.ts";
+import { type CellRow, type CellRowsTable, emptyTable, keepGivenFor, setRow } from "./cell-table.ts";
 import type { Project } from "./model.ts";
 import { type BomCell, wholeBom } from "./whole-bom.ts";
 
 // ---------- a product as it is really built ----------
-interface Leaf { id: string; how: "number" | "value" | "blank" | "make"; mpn?: string; value?: string; variants?: string[] }
+interface Leaf { id: string; how: "number" | "value" | "blank" | "make"; mpn?: string; value?: string; volts?: string; variants?: string[] }
 /** What stands in one place, in one variant: `null`, nothing; `fitted: false`, an empty place. */
-interface There { cell: string; variant?: string; fitted: boolean }
+interface There { cell: string; variant?: string; fitted: boolean; rated?: Rated }
+/**
+ * The same part for another voltage, in one variant, and the number that variant gives: none; one of its own; the drawn
+ * one, written again; the drawn one, checked by an agent; one it was given for 25V, before it was made 50V;
+ * or the drawn one, written again after an agent checked it for this very part in another variant: that check comes along.
+ */
+interface Rated { how: "none" | "own" | "copied" | "checked" | "stale" | "follows"; mpn: string }
+const VOLTS = "50V";
 interface Place { name: string; side: "drawing" | "assembly" | "both"; in: Record<string, There | null> }
 interface Holder { id: string; board: boolean; variants: string[]; base: Record<string, string | undefined>; written?: string; places: Place[]; shapes: boolean; added: Added[] }
 /** Added by hand: so many in each, always got apart. */
@@ -32,7 +39,7 @@ type Random = ReturnType<typeof random>;
 function makeProduct(r: Random): Product {
   const leaves = new Map<string, Leaf>(), holders = new Map<string, Holder>();
   for (let i = 0; i < 6; i++) leaves.set(`n${i}`, { id: `n${i}`, how: "number", mpn: `N-${i}` });
-  for (let i = 0; i < 4; i++) leaves.set(`v${i}`, { id: `v${i}`, how: "value", value: `${i + 1}k` });
+  for (let i = 0; i < 4; i++) leaves.set(`v${i}`, { id: `v${i}`, how: "value", value: i === 3 ? "2k" : "1k", ...(i && i < 3 ? { volts: ["", "10V", "50V"][i]! } : {}) });
   for (let i = 0; i < 2; i++) leaves.set(`b${i}`, { id: `b${i}`, how: "blank" });
   for (let i = 0; i < 3; i++) leaves.set(`m${i}`, { id: `m${i}`, how: "make" });
   leaves.set("s", { id: "s", how: "make", variants: ["steel", "brass"] });
@@ -90,7 +97,9 @@ function tally(p: Product, build: Record<string, number>, boards: Boards, stock:
   const take = (t: There, comes: boolean) => {
     const leaf = p.leaves.get(t.cell), h = p.holders.get(t.cell);
     if (leaf) {
-      if (!comes) one(leaf.how === "number" ? leaf.mpn! : `${leaf.value ?? leaf.id}${t.variant ? `/${t.variant}` : ""}`);
+      // A number counts for the part it was given for, or when somebody checked it.
+      const number = !t.rated ? leaf.mpn : ["own", "checked", "follows"].includes(t.rated.how) ? t.rated.mpn : undefined, volts = t.rated ? VOLTS : leaf.volts;
+      if (!comes) one(number ?? (t.rated ? `${leaf.id} ${volts}` : undefined) ?? (leaf.how === "number" ? leaf.mpn! : `${leaf.value ?? leaf.id}${volts ? ` ${volts}` : ""}${t.variant ? `/${t.variant}` : ""}`));
       return;
     }
     const variant = t.variant ?? "";
@@ -132,7 +141,7 @@ function cellsOf(p: Product): Map<string, BomCell> {
     const nameless = !h.variants.length && h.id.length % 2 === 0;
     for (const place of h.places) {
       const as = place.in[""]!, leaf = p.leaves.get(as.cell), ref = nameless && place.side === "drawing" ? "X?" : place.name;
-      if (place.side !== "assembly") symbols.push(leaf?.how === "value" ? { ...symbol(ref, "Device:R", { Value: leaf.value! }, !as.fitted), uuid: `u-${place.name}` } : leaf?.how === "blank" ? { ...symbol(ref, `x:${leaf.id}`, { Value: place.name === "P1" ? "~" : "" }, !as.fitted), uuid: `u-${place.name}` } : symbol(ref, "x:Block", leaf?.mpn ? { Value: leaf.id, MPN: leaf.mpn } : { Value: as.cell, Zhinu_Item: as.cell }, !as.fitted));
+      if (place.side !== "assembly") symbols.push(leaf?.how === "value" ? { ...symbol(ref, "Device:R", { Value: leaf.value!, ...(leaf.volts ? (place.name === "P2" ? { "Voltage Rating": leaf.volts.replace("V", " V") } : { Voltage: leaf.volts }) : {}) }, !as.fitted), uuid: `u-${place.name}` } : leaf?.how === "blank" ? { ...symbol(ref, `x:${leaf.id}`, { Value: place.name === "P1" ? "~" : "" }, !as.fitted), uuid: `u-${place.name}` } : symbol(ref, "x:Block", leaf?.mpn ? { Value: leaf.id, MPN: leaf.mpn } : { Value: as.cell, Zhinu_Item: as.cell }, !as.fitted));
       if (place.side !== "drawing") instances.push({ id: `i-${ref}`, name: nameless ? "Thing" : ref, cell: as.cell });
       if (place.side === "both") ties[ref] = `i-${ref}`;
       // A config says what differs from its base; the drawn cell's own variant is said where it has one.
@@ -149,7 +158,19 @@ function cellsOf(p: Product): Map<string, BomCell> {
         if (Object.keys(c).length) row.changes = { ...row.changes, [ref]: c };
       }
     }
-    out.set(h.id, { id: h.id, title: h.id, ...(h.board ? { board: true } : {}), ...(symbols.length ? { drawing: drawing(symbols) } : {}), ...(instances.length ? { instances } : {}), ...(Object.keys(ties).length ? { ties } : {}), ...(h.shapes ? { modelled: true } : {}), ...(rows.length || h.added.length ? { configs: { ...table(rows, h.written), ...(h.added.length ? { lines: h.added.map((a) => ({ name: a.id, kind: "buy" as const, ...a })) } : {}) } } : {}) });
+    let t = table(rows, h.written);
+    // As a person or an agent writes them, one after the other: what each number was given for is kept (Q0123).
+    for (const place of h.places) for (const v of h.variants) {
+      const x = place.in[v]?.rated;
+      if (!x) continue;
+      const write = (fields: Record<string, string>, checked = false) => {
+        const before = t, row = t.rows.find((y) => y.row === v)!, { givenFor: _g, ...c } = row.changes?.[place.name] ?? {};
+        t = keepGivenFor(drawing(symbols), before, setRow(before, { ...row, changes: { ...row.changes, [place.name]: { ...c, fields } } }), v, checked ? { checked: { refs: [place.name], by: "some-model", kind: "agent", at: "2026-12-27T21:00:00Z" } } : {});
+      };
+      if (x.how === "stale") write({ Voltage: "25V", MPN: x.mpn });
+      write({ Voltage: VOLTS, ...(x.how === "none" ? {} : { [x.how === "copied" || x.how === "follows" ? "Manufacturer Part Number" : "MPN"]: x.mpn }) }, x.how === "checked");
+    }
+    out.set(h.id, { id: h.id, title: h.id, ...(h.board ? { board: true } : {}), ...(symbols.length ? { drawing: drawing(symbols) } : {}), ...(instances.length ? { instances } : {}), ...(Object.keys(ties).length ? { ties } : {}), ...(h.shapes ? { modelled: true } : {}), ...(rows.length || h.added.length ? { configs: { ...t, ...(h.added.length ? { lines: h.added.map((a) => ({ name: a.id, kind: "buy" as const, ...a })) } : {}) } } : {}) });
   }
   return out;
 }
@@ -162,7 +183,7 @@ function counted(p: Product, cells: Map<string, BomCell>, build: Record<string, 
   const l = buyList(w, { ...emptyPlan(), boards, have }, build), out = new Map<string, number>();
   for (const x of l.lines) {
     const q = w.parts[x.part]!, variant = q.config ?? "";
-    const name = x.part.startsWith("bare:") ? `bare ${q.cell}` : x.part.startsWith("added:") ? `added ${x.part.slice(6)}` : x.part.startsWith("own:") ? `shapes ${q.cell}/${variant}` : q.kind === "board" ? `board ${q.cell}/${variant}` : q.approved[0]?.mpn ?? `${p.leaves.get(q.cell ?? "")?.id ?? /\((b\d)\)/.exec(q.id)?.[1] ?? q.value}${variant ? `/${variant}` : ""}`;
+    const name = x.part.startsWith("bare:") ? `bare ${q.cell}` : x.part.startsWith("added:") ? `added ${x.part.slice(6)}` : x.part.startsWith("own:") ? `shapes ${q.cell}/${variant}` : q.kind === "board" ? `board ${q.cell}/${variant}` : q.approved[0]?.mpn ?? `${p.leaves.get(q.cell ?? "")?.id ?? /\((b\d)\)/.exec(q.id)?.[1] ?? q.value?.replace(" V", "V")}${variant ? `/${variant}` : ""}`;
     if (x.need) out.set(name, (out.get(name) ?? 0) + x.need);
   }
   return { out, list: l };
@@ -194,6 +215,17 @@ const said = (p: Product) => {
   return p;
 };
 
+/** Some variants have a drawn part for another voltage. Only where nothing is based on the variant, nor it on another. */
+function rate(p: Product, r: Random) {
+  for (const h of p.holders.values()) for (const v of h.variants) for (const pl of h.places) {
+    const t = pl.in[v], leaf = p.leaves.get(pl.in[""]!.cell);
+    if (pl.side !== "drawing" || !t || t.cell !== leaf?.id || leaf.how !== "number" || h.base[v] || Object.values(h.base).includes(v) || !r.chance(0.9)) continue;
+    const got = r.of(["none", "own", "copied", "checked", "stale"] as const);
+    const checked = h.variants.slice(0, h.variants.indexOf(v)).some((x) => ["checked", "follows"].includes(pl.in[x]?.rated?.how ?? "")), how = checked && (got === "copied" || r.chance(0.5)) ? "follows" : got;
+    pl.in[v] = { ...t, rated: { how, mpn: how === "own" || how === "stale" ? `W-${h.id}-${pl.name}-${v}` : leaf.mpn! } };
+  }
+}
+
 /** A made-up product, what is built of it, and how its boards come. */
 function made(seed: number) {
   const r = random(seed), p = clear(said(makeProduct(r))), top = p.holders.get("top")!, boardsOf = [...p.holders.values()].filter((h) => h.board);
@@ -201,18 +233,37 @@ function made(seed: number) {
   const boards: Boards = Object.fromEntries(boardsOf.filter(() => r.chance(0.7)).map((h) => [h.id, r.chance(0.5) ? "bare" : "assembled"]));
   const stock = Object.fromEntries(boardsOf.filter((h) => boards[h.id] === "bare" && r.chance(0.3)).map((h) => [`${h.id}@${h.variants.length ? r.of(h.variants) : ""}`, 1 + r.below(4)]));
   for (const h of p.holders.values()) for (let i = 0; i < 2; i++) if (r.chance(0.2)) h.added.push({ id: `a${i}`, qty: 1 + r.below(9), ...(r.chance(0.3) ? { mpn: `N-${r.below(6)}` } : {}), ...(h.variants.length && r.chance(0.5) ? { variants: [r.of(h.variants)] } : {}) });
+  // One part is drawn in every variant of the product, so that its ratings often change.
+  p.leaves.set("q", { id: "q", how: "number", mpn: "N-q" });
+  top.places.push({ name: "Q1", side: "drawing", in: Object.fromEntries(["", ...top.variants].map((v) => [v, { cell: "q", fitted: true }])) });
+  rate(p, random(seed + 77_777));
   return { r, p, build, boards, stock };
+}
+
+/** The parts for another voltage in the top cell's variants that are built. */
+function* ratedInTop(p: Product, build: Record<string, number>) {
+  for (const [v, n] of Object.entries(build)) for (const pl of p.holders.get("top")!.places) { const t = pl.in[v]; if (n && t?.fitted && t.rated) yield { place: `${pl.name} in ${v}`, rated: t.rated }; }
 }
 
 it("made-up products: every number is the simple count's, and the list says it is complete", { timeout: 60_000 }, () => {
   let checked = 0;
+  const met = { none: 0, own: 0, copied: 0, checked: 0, stale: 0, follows: 0 };
   for (let seed = 1; seed <= 2000; seed++) {
     const { p, build, boards, stock } = made(seed);
     const want = tally(p, build, boards, stock), got = counted(p, cellsOf(p), build, boards, stock);
     expect({ seed, missing: got.list.missing, count: sorted(got.out) }).toEqual({ seed, missing: [], count: sorted(want) });
     checked += want.size;
+    // Nothing doubtful is passed over: each is said, and an agent's check is one a person hasn't given.
+    const built = [...ratedInTop(p, build)];
+    for (const { place, rated } of built) {
+      met[rated.how]++;
+      const all = got.list.said.join("\n");
+      if (rated.how === "checked" || rated.how === "follows") expect(all, `seed ${seed} ${place}`).toContain("checked by an agent (some-model)");
+      else if (rated.how !== "own") expect(all, `seed ${seed} ${place}`).toContain(rated.how === "stale" ? "Voltage 25V → 50V" : "Voltage (not given) → 50V");
+    }
   }
   expect(checked).toBeGreaterThan(4000);
+  for (const [k, n] of Object.entries(met)) expect(n, k).toBeGreaterThan(20);
 });
 
 /** One thing made unclear in the files of a clear product, somewhere; what it was, or undefined when there was no place for it. */

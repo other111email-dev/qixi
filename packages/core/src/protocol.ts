@@ -769,7 +769,7 @@ export interface Methods extends SimMethods, CodeMethods, ArduinoMethods, TextEd
    * Written to the cell's config view (Q0021). `default`: make it the default config. `note`: why this config exists,
    * a node of the config view's knowledge.
    */
-  "cell.setRow": { params: { cell?: string; row: CellRow; options?: CellOption[]; default?: boolean; note?: string; /** Designators whose numbers in this config somebody has checked: they are right for the part as it is now. */ confirm?: string[] }; result: CellTableInfo & { /** What to check before ordering by this config, in words. */ checks?: string[] } };
+  "cell.setRow": { params: { cell?: string; row: CellRow; options?: CellOption[]; default?: boolean; note?: string; /** Designators whose numbers in this config the caller has checked: they are right for the part as it is now. Kept with who said so; an agent's check is said in the lists. */ confirm?: string[] }; result: CellTableInfo & { /** What to check before ordering by this config, in words. */ checks?: string[] } };
   "cell.removeRow": { params: { cell?: string; row: string }; result: CellTableInfo };
   /**
    * BOM & configs (Qixi Q0022): the model each part of the open cell uses in a config (the window's Uses column), by

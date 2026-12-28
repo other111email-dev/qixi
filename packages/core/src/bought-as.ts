@@ -58,8 +58,10 @@ export const isBoughtAs = (field: string) => buyKind(field) !== undefined;
 /** Is this the maker's part number? */
 export const isMpnField = (field: string) => buyKind(field) === "mpn";
 
+/** Is it a number a part is ordered by, not only a class or a maker? */
+export const givesNumber = (field: string, value: string) => filled(value) && !NOT_A_NUMBER.test(kindOfField(field, value) ?? "maker");
 /** The kind of a filled field: "JLC: Basic" is a class, only C and digits is a number of LCSC's. */
-const kindOfField = (field: string, value: string) => {
+export const kindOfField = (field: string, value: string) => {
   const kind = buyKind(field);
   return kind === "lcsc" && filled(value) && !/^C\d{1,9}$/i.test(value.trim()) ? "jlc class" : kind;
 };
@@ -76,6 +78,30 @@ export function sameWritten(a: string, b: string): boolean {
   return plain(a) === plain(b);
 }
 
+const RATING_WORDS = /voltage|tolerance|power|wattage|dielectric|current|temperature|tempco|frequency|impedance|resistance|inductance|capacitance|ripple|saturation/;
+/** The parameters Zhinü's own library has beside the value, and short names other tools write. */
+const RATING_NAMES = new Set(["vds", "vdss", "vce", "vceo", "id", "ic", "gbw", "load", "esr", "dcr", "tcr", "tol", "volt", "volts", "watt", "watts", "amps", "hfe", "vf", "vr", "vz", "grade"]);
+/** What a field rates the part for ("Voltage Rating", "Voltage - Rated" → "voltage"); undefined: another kind of field. A part of another rating is another part. */
+export function ratingOf(field: string): string | undefined {
+  if (/^(?:sim\.|zhinu_|jlc)/i.test(field.trim()) || isBoughtAs(field)) return undefined;
+  const name = bare(field).replace(/[^a-z0-9]/g, "");
+  if (RATING_NAMES.has(name)) return name.startsWith("volt") ? "voltage" : name.startsWith("watt") ? "power" : name === "amps" ? "current" : name === "tol" ? "tolerance" : name;
+  if (!RATING_WORDS.test(name)) return undefined;
+  return name.replace(/rated|ratings?|maximum|max|nominal|watts?$|volts?$|amps?$/g, "").replace("wattage", "power") || name;
+}
+/** By what it is rated for; two fields that say one thing differently ("Voltage" 10V, "Voltage Rating" 50V) are both in it. */
+export function ratingsOf(fields: Record<string, string>): { ratings?: Record<string, string> } {
+  const out = new Map<string, string[]>();
+  for (const [k, v] of Object.entries(fields)) {
+    const r = filled(v) ? ratingOf(k) : undefined, had = r === undefined ? undefined : (out.get(r) ?? []);
+    if (r !== undefined && !had!.some((x) => sameRating(x, v))) out.set(r, [...had!, v.trim()]);
+  }
+  return out.size ? { ratings: Object.fromEntries([...out].sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, v]) => [k, v.sort().join(" / ")])) } : {};
+}
+/** "±1 %" and "1%", "10 V" and "10v"; m and M are not the same. */
+export const plainRating = (s: string) => s.replace(/\s+|±|\+\/-/g, "").replace(/[A-LN-Z]/g, (x) => x.toLowerCase()).replace(/[µμ]/g, "u");
+export const sameRating = (a = "", b = "") => plainRating(a) === plainRating(b);
+
 /** What a part is, as far as buying it goes: a number is right for the identity it was given for, and for no other. */
 export interface PartIdentity {
   /** Another cell or library part in the drawn one's place, by name; `null`: the drawn part. */
@@ -84,8 +110,11 @@ export interface PartIdentity {
   own?: string;
   value: string;
   footprint: string;
+  /** What it is rated for (voltage, tolerance, power…), by `ratingOf`; what isn't said is left out. */
+  ratings?: Record<string, string>;
 }
-const sameIdentity = (a: PartIdentity, b: PartIdentity) => a.place === b.place && (a.own ?? "") === (b.own ?? "") && sameWritten(a.value, b.value) && a.footprint.trim() === b.footprint.trim();
+const ratingsApart = (a: PartIdentity, b: PartIdentity) => [...new Set([...Object.keys(a.ratings ?? {}), ...Object.keys(b.ratings ?? {})])].filter((k) => !sameRating(a.ratings?.[k], b.ratings?.[k]));
+export const sameIdentity = (a: PartIdentity, b: PartIdentity) => ratingsApart(a, b).length === 0 && a.place === b.place && (a.own ?? "") === (b.own ?? "") && sameWritten(a.value, b.value) && a.footprint.trim() === b.footprint.trim();
 
 /** What one config does to a part (its bases come before it as steps of their own). */
 export interface BoughtStep {
@@ -103,6 +132,8 @@ export interface BoughtStep {
   own?: string;
   /** By field: what the part was when the config was given that number (`CellRowChange.givenFor`). A field without one is taken as given for the part as it is. */
   givenFor?: Record<string, PartIdentity>;
+  /** By field: the agent that checked the number, where no person has. */
+  checkedBy?: Record<string, string>;
 }
 
 /** One number (or maker, shop, datasheet) of a part, and whether it is this part's. */
@@ -129,6 +160,8 @@ export interface BoughtAs {
   sure: boolean;
   /** Numbers a config has without a word of what they were given for (an older file, or written by hand): taken as this part's. */
   unmarked?: true;
+  /** The agents that checked numbers listed here, where no person has. */
+  agents?: string[];
   /** What to check before ordering, in words (without the designator): why it isn't sure, and what was left out. */
   say?: string;
 }
@@ -145,6 +178,7 @@ interface Claim {
   /** It stands in a config whose part has become another since: what the part was when it was given. */
   was?: PartIdentity;
   unmarked?: true;
+  checkedBy?: string;
 }
 
 /** The numbers that were given for one identity: the last of each kind; those from before its maker's number changed are another part's. */
@@ -161,7 +195,7 @@ const tells = (c: { kind: string }) => isNumber(c) || c.kind.startsWith("maker")
 
 /**
  * **The one rule for what a part is ordered as** (batch 52, 54). A number belongs to the identity it was given for: the cell
- * or library part, its own config, its value and its footprint. A config that changes any of them without giving a number
+ * or library part, its own config, its value, its footprint and what it is rated for (voltage, tolerance…). A config that changes any of them without giving a number
  * makes the part not sure; so does one that changes one number and leaves the others. Everything that lists parts (the
  * BOM window, its files, JLC's, KiCad's, an agent's answer) lists `fields` and says `say`; nothing decides by itself.
  *
@@ -175,11 +209,11 @@ const tells = (c: { kind: string }) => isNumber(c) || c.kind.startsWith("maker")
  * `board`: numbers only the board's footprint has (the schematic has none of the kind): given for the drawn part.
  */
 export function boughtAs(drawn: Record<string, string>, steps: readonly BoughtStep[], board: Record<string, string> = {}): BoughtAs {
-  const first: PartIdentity = { place: null, value: drawn["Value"] ?? "", footprint: drawn["Footprint"] ?? "" };
+  const first: PartIdentity = { place: null, value: drawn["Value"] ?? "", footprint: drawn["Footprint"] ?? "", ...ratingsOf(drawn) };
   const claims: Claim[] = [], ids: PartIdentity[] = [first];
-  const claim = (fields: Record<string, string>, id: PartIdentity, group: number, more: Pick<Claim, "by" | "onBoard"> = {}, givenFor?: Record<string, PartIdentity>) => {
+  const claim = (fields: Record<string, string>, id: PartIdentity, group: number, more: Pick<Claim, "by" | "onBoard"> = {}, givenFor?: Record<string, PartIdentity>, checked?: Record<string, string>) => {
     for (const [field, value] of Object.entries(fields)) {
-      const kind = kindOfField(field, value), was = filled(value) ? givenFor?.[field] : undefined, one = { kind: kind!, field, value: value.trim(), group, ...more };
+      const kind = kindOfField(field, value), was = filled(value) ? givenFor?.[field] : undefined, one = { kind: kind!, field, value: value.trim(), group, ...more, ...(checked?.[field] ? { checkedBy: checked[field] } : {}) };
       if (!kind) continue;
       // "Basic" written over an LCSC number: the field can hold one of them, so the number is taken away.
       if (kind === "jlc class" && buyKind(field) === "lcsc" && claims.some((c) => c.kind === "lcsc" && c.field === field && filled(c.value)) && numberOf(fields, "lcsc") === undefined) claims.push({ ...one, kind: "lcsc", field, value: "", id });
@@ -223,10 +257,13 @@ export function boughtAs(drawn: Record<string, string>, steps: readonly BoughtSt
     if (!isCell) value = s.fields?.["Value"] ?? value;
     footprint = s.fields?.["Footprint"] ?? footprint;
     const own = s.own ?? (moved ? undefined : id.own);
-    id = { place, ...(own ? { own } : {}), value, footprint };
+    // Another cell or library part isn't rated as the drawn one is, and the drawn one again is.
+    if (moved) rest = { ...Object.fromEntries(Object.entries(rest).filter(([k]) => ratingOf(k) === undefined)), ...(place === null ? Object.fromEntries(Object.entries(drawn).filter(([k]) => ratingOf(k) !== undefined)) : {}) };
+    const set = s.fields ?? {};
+    id = { place, ...(own ? { own } : {}), value, footprint, ...ratingsOf({ ...rest, ...set }) };
     ids.push(id);
     if (moved) strays = [];
-    const set = s.fields ?? {}, group = i + 1, by = s.config === undefined ? {} : { by: s.config };
+    const group = i + 1, by = s.config === undefined ? {} : { by: s.config };
     // The same number again: the same part, so what came with it goes along, unless another maker's number is given.
     const given = new Map<string, string[]>();
     for (const [k, v] of Object.entries(set)) {
@@ -244,7 +281,7 @@ export function boughtAs(drawn: Record<string, string>, steps: readonly BoughtSt
         claims.push({ ...one, id, group, ...(together || sameIdentity(from, id) ? {} : { was: from }) });
       }
     }
-    claim(set, id, group, by, s.givenFor);
+    claim(set, id, group, by, s.givenFor, s.checkedBy);
     rest = { ...rest, ...Object.fromEntries(Object.entries(set).filter(([k]) => !isBoughtAs(k))) };
   });
 
@@ -267,6 +304,7 @@ export function boughtAs(drawn: Record<string, string>, steps: readonly BoughtSt
   const changes = (a: PartIdentity) => [
     ...((a.own ?? "") !== (id.own ?? "") ? [`its own config ${a.own ?? "(none)"} → ${id.own ?? "(none)"}`] : []),
     ...(sameWritten(a.value, id.value) ? [] : [`Value ${a.value.trim() || "(none)"} → ${id.value.trim() || "(none)"}`]),
+    ...ratingsApart(a, id).map((k) => `${k[0]!.toUpperCase()}${k.slice(1)} ${a.ratings?.[k] || "(not given)"} → ${id.ratings?.[k] || "(not given)"}`),
     ...(a.footprint.trim() === id.footprint.trim() ? [] : [`Footprint ${a.footprint.trim() || "(none)"} → ${id.footprint.trim() || "(none)"}`]),
   ];
   const doubted = now.doubt ? now.claims.filter((c) => isNumber(c) && (c.was || !sameIdentity(c.id, id))) : [];
@@ -289,7 +327,8 @@ export function boughtAs(drawn: Record<string, string>, steps: readonly BoughtSt
   for (const c of now.claims) fields[c.field] = c.value;
   now.claims.sort((a, b) => (a.kind === b.kind ? rank(a.field) - rank(b.field) : 0));
   const unmarked = now.claims.some((c) => c.unmarked && !unsure.has(c));
-  return { fields, identity: id, ...(unmarked ? { unmarked } : {}), numbers: [...now.claims.map((c) => show(c, unsure.has(c) ? "unsure" : "valid")), ...left.map((c) => show(c, "out"))], sure, ...(says.length ? { say: says.join("; ") } : {}) };
+  const agents = [...new Set(now.claims.flatMap((c) => (c.checkedBy && isNumber(c) && !unsure.has(c) ? [c.checkedBy] : [])))];
+  return { fields, identity: id, ...(unmarked ? { unmarked } : {}), ...(agents.length ? { agents } : {}), numbers: [...now.claims.map((c) => show(c, unsure.has(c) ? "unsure" : "valid")), ...left.map((c) => show(c, "out"))], sure, ...(says.length ? { say: says.join("; ") } : {}) };
 }
 
 /** Fields without what they were bought as: for a place that gets another cell or config by hand, whose numbers those weren't. */

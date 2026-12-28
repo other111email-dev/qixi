@@ -49,7 +49,7 @@ import { type BomLines, checkAddedLine } from "./bom-lines.ts";
 import type { PartBinding } from "./library-stack.ts";
 import type { Project, SymbolInstance } from "./model.ts";
 import { refRanges } from "./bom.ts";
-import { type BoughtAs, boughtAs, type BoughtStep, gathered, isBoughtAs, numberOf, type PartIdentity, type PartSaying } from "./bought-as.ts";
+import { type BoughtAs, boughtAs, type BoughtStep, gathered, givesNumber, isBoughtAs, kindOfField, numberOf, type PartIdentity, type PartSaying, sameIdentity } from "./bought-as.ts";
 import { ITEM_FIELD } from "./system.ts";
 import { siNumber } from "./sim-standins.ts";
 import { entriesForPart, checksPass, type SimModelEntry } from "./sim-models.ts";
@@ -109,6 +109,10 @@ export interface GivenFor {
   config?: string;
   value: string;
   footprint: string;
+  /** What it was rated for ("voltage": "50V"), by bought-as.ts `ratingOf`. */
+  ratings?: Record<string, string>;
+  /** Somebody said the number is right for the part as it is here: a person, or an agent (its model), which the lists say. */
+  checked?: { by: string; kind: "person" | "agent"; at: string };
 }
 
 export interface CellRow {
@@ -237,7 +241,7 @@ export function parseCellTable(text: string, file = "config.jsonl"): CellRowsTab
       else if (c.fitted === true) ch.fitted = true;
       const fields = strMap(c.fields);
       if (fields) ch.fields = fields;
-      const marks = isObj(c.givenFor) ? Object.entries(c.givenFor).flatMap(([k, m]) => (fields?.[k] !== undefined && isObj(m) && typeof m.value === "string" && typeof m.footprint === "string" ? [[k, { ...(typeof m.cell === "string" ? { cell: m.cell } : {}), ...(typeof m.part === "string" ? { part: m.part } : {}), ...(typeof m.config === "string" ? { config: m.config } : {}), value: m.value, footprint: m.footprint }] as const] : [])) : [];
+      const marks = isObj(c.givenFor) ? Object.entries(c.givenFor).flatMap(([k, m]) => (fields?.[k] !== undefined && isObj(m) && typeof m.value === "string" && typeof m.footprint === "string" ? [[k, { ...(typeof m.cell === "string" ? { cell: m.cell } : {}), ...(typeof m.part === "string" ? { part: m.part } : {}), ...(typeof m.config === "string" ? { config: m.config } : {}), value: m.value, footprint: m.footprint, ...(strMap(m.ratings) ? { ratings: strMap(m.ratings)! } : {}), ...(isObj(m.checked) && typeof m.checked.by === "string" && typeof m.checked.at === "string" ? { checked: { by: m.checked.by, kind: m.checked.kind === "person" ? "person" as const : "agent" as const, at: m.checked.at } } : {}) }] as const] : [])) : [];
       if (marks.length) ch.givenFor = Object.fromEntries(marks);
       if ("replace" in c) {
         const lim = limits[ref];
@@ -410,34 +414,87 @@ export function setRow(t: CellRowsTable, r: CellRow): CellRowsTable {
   return { ...t, rows };
 }
 
-/**
- * After a config is written (`before` → `after`, its `row`): with each number, maker and datasheet it gives, what the part
- * is that it was given for, so that a later change of the part, by whichever way, shows (`applyRow`). A number that was in
- * the config before keeps what it had, also when the caller sends the config whole without it; `confirm`: designators
- * whose numbers somebody has checked, which are right for the part as it is now.
- */
-export function keepGivenFor(p: Project, before: CellRowsTable | undefined, after: CellRowsTable, row: string, opts: { confirm?: readonly string[]; cellOf?: ApplyRowOptions["cellOf"] } = {}): CellRowsTable {
-  const r = after.rows.find((x) => x.row === row), old = before?.rows.find((x) => x.row === row);
-  if (!r?.changes || !Object.values(r.changes).some((c) => c.fields && Object.keys(c.fields).some(isBoughtAs))) return after;
-  const parts = applyRow(p, after, row, opts.cellOf ? { cellOf: opts.cellOf } : {}).parts;
-  const changes = Object.fromEntries(Object.entries(r.changes).map(([ref, c]) => {
-    const { givenFor: sent, ...rest } = c, part = parts.get(ref), was = old?.changes?.[ref], marks: Record<string, GivenFor> = {};
-    for (const [k, v] of Object.entries(c.fields ?? {})) {
-      if (!isBoughtAs(k) || !v.trim()) continue;
-      const kept = old ? (was?.fields?.[k]?.trim() === v.trim() ? { is: sent?.[k] ?? was?.givenFor?.[k] } : undefined)
-        // A config by a new name with a number another one has: a copy, or renamed. It knows no more than that one did.
-        : sent?.[k] ? { is: sent[k] } : before?.rows.some((x) => x.changes?.[ref]?.fields?.[k]?.trim() === v.trim() && !x.changes[ref]!.givenFor?.[k]) ? { is: undefined } : undefined;
-      const mark = opts.confirm?.includes(ref) || !kept ? part && givenForNow(part) : kept.is;
-      if (mark) marks[k] = mark;
-    }
-    return [ref, { ...rest, ...(Object.keys(marks).length ? { givenFor: marks } : {}) }];
-  }));
-  return { ...after, rows: after.rows.map((x) => (x === r ? { ...r, changes } : x)) };
+/** Who says that a config's numbers are right for the part as it is now. */
+export interface NumbersChecked {
+  refs: readonly string[];
+  by: string;
+  kind: "person" | "agent";
+  at: string;
 }
 
+/**
+ * After a config is written (`before` → `after`, its `row`): with each number, maker and datasheet it gives, what the part
+ * is that it was given for, so that a later change of the part, by whichever way, shows (`applyRow`).
+ *
+ * A number the drawing or any config of the table has for this part already brings along what it was given for there, under
+ * whichever name it is written again: writing a doubtful number once more doesn't make it sure. Only one that is new, or was
+ * given for this very part, is right for the part as it is. `checked`: somebody says so of the numbers listed for these
+ * designators, also of those that come from the drawing or a base (they become this config's own).
+ *
+ * The caller's own `givenFor` is refused where the table doesn't have it: nobody but this function says what a number was
+ * given for. `p`: the drawing; without one nothing new is known.
+ */
+export function keepGivenFor(p: Project | undefined, before: CellRowsTable | undefined, after: CellRowsTable, row: string, opts: { checked?: NumbersChecked; cellOf?: ApplyRowOptions["cellOf"] } = {}): CellRowsTable {
+  const { checked, cellOf } = opts;
+  const r = after.rows.find((x) => x.row === row);
+  if (!r) return after;
+  const marksOf = (ref: string) => (before?.rows ?? []).flatMap((x) => Object.values(x.changes?.[ref]?.givenFor ?? {})).map((m) => JSON.stringify(m));
+  for (const [ref, c] of Object.entries(r.changes ?? {})) for (const [k, m] of Object.entries(c.givenFor ?? {})) if (!marksOf(ref).includes(JSON.stringify(m))) throw new Error(`Not written: ${ref} says itself what its ${k} was given for (givenFor). Qixi keeps that; leave it out`);
+  const parts = p ? applyRow(p, after, row, cellOf ? { cellOf } : {}).parts : undefined, changes: Record<string, CellRowChange> = { ...r.changes };
+  const old = before?.rows.find((x) => x.row === row);
+  for (const ref of checked?.refs ?? []) {
+    const is = parts?.get(ref)?.is;
+    // What is listed and comes from elsewhere becomes this config's own, or there would be nothing to write the check on.
+    if (is && (is.say || is.unmarked || is.agents)) changes[ref] = { ...changes[ref], fields: { ...Object.fromEntries(is.numbers.filter((n) => n.state !== "out").map((n) => [n.field, n.value])), ...changes[ref]?.fields } };
+  }
+  const alike = (a: GivenFor, b: GivenFor) => sameIdentity(identityOf(a), identityOf(b)) && (a.part ?? "") === (b.part ?? "") && (a.cell === b.cell || (!!a.cell && !!b.cell && sameCell(a.cell, b.cell, cellOf)));
+  for (const [ref, c] of Object.entries(changes)) {
+    const { givenFor: _sent, ...rest } = c, part = parts?.get(ref), now = part && givenForNow(part), marks: Record<string, GivenFor> = {};
+    const own = Object.entries(c.fields ?? {}).filter(([k, v]) => isBoughtAs(k) && v.trim());
+    const listed = part?.is.numbers.filter((n) => n.state !== "out") ?? [];
+    let first: { mark: GivenFor | undefined } | undefined;
+    for (const [k, v] of own) {
+      if (!givesNumber(k, v)) continue;
+      const kind = kindOfField(k, v), is = (f: string, x: string) => x.trim().toUpperCase() === v.trim().toUpperCase() && kindOfField(f, x) === kind;
+      const mine = old?.changes?.[ref];
+      let mark: GivenFor | undefined;
+      if (mine?.fields?.[k]?.trim() === v.trim()) mark = mine.givenFor?.[k];
+      else {
+        const there = [...(mine ? [mine] : []), ...(before?.rows ?? []).flatMap((x) => (x !== old && x.changes?.[ref] ? [x.changes[ref]!] : []))].flatMap((x) => Object.entries(x.fields ?? {}).filter(([f, y]) => is(f, y)).map(([f]) => x.givenFor?.[f]));
+        if (part && Object.entries(part.drawn).some(([f, x]) => is(f, x))) there.push(givenForDrawn(part));
+        const marked = there.filter((m) => m !== undefined);
+        mark = !there.length ? now : (now && marked.find((m) => alike(m, now))) ?? marked[0];
+      }
+      // Whoever checked it checked what is listed; a number left out only when none of its kind is listed.
+      const says = checked?.refs.includes(ref) && (listed.some((n) => is(n.field, n.value)) || !listed.some((n) => n.kind === kind));
+      if (says && now && (!mark || !alike(mark, now) || (mark.checked?.kind === "agent" && checked!.kind === "person"))) mark = { ...now, checked: { by: checked!.by, kind: checked!.kind, at: checked!.at } };
+      if (mark) marks[k] = mark;
+      first ??= { mark };
+    }
+    // A maker or a datasheet goes with the number it is given with.
+    for (const [k, v] of own) {
+      if (givesNumber(k, v)) continue;
+      const mine = old?.changes?.[ref], mark = first ? first.mark : mine?.fields?.[k]?.trim() === v.trim() ? mine.givenFor?.[k] : now;
+      if (mark) {
+        const { checked: _c, ...plain } = mark;
+        marks[k] = plain;
+      }
+    }
+    changes[ref] = { ...rest, ...(Object.keys(marks).length ? { givenFor: marks } : {}) };
+  }
+  const { changes: _c, ...bare } = r, now = { ...bare, ...(Object.keys(changes).length ? { changes } : {}) };
+  return { ...after, rows: after.rows.map((x) => (x.row === row ? now : x)) };
+}
+
+/** Two marks as `sameIdentity` compares them; their place apart. */
+const identityOf = (m: GivenFor): PartIdentity => ({ place: null, ...(m.config ? { own: m.config } : {}), value: m.value, footprint: m.footprint, ...(m.ratings ? { ratings: m.ratings } : {}) });
+const givenForDrawn = ({ drawn, drawnAs }: ChangedPart): GivenFor => {
+  const { value, footprint, ratings } = boughtAs(drawn, []).identity;
+  return { ...drawnAs, value, footprint, ...(ratings ? { ratings } : {}) };
+};
 const givenForNow = ({ is: { identity: i }, steps, drawnAs }: ChangedPart): GivenFor => {
   const place = [...steps].reverse().find((s) => s.place !== undefined)?.place ?? null;
-  return { ...(place === null ? drawnAs : "cell" in place ? { cell: place.cell } : { part: place.part }), ...(i.own ? { config: i.own } : {}), value: i.value, footprint: i.footprint };
+  return { ...(place === null ? drawnAs : "cell" in place ? { cell: place.cell } : { part: place.part }), ...(i.own ? { config: i.own } : {}), value: i.value, footprint: i.footprint, ...(i.ratings ? { ratings: i.ratings } : {}) };
 };
 
 /** Remove a config; one another config is based on is refused (say which). */
@@ -608,8 +665,8 @@ export interface AppliedRow {
   otherChecks: string[];
   /** Of the warnings, the changes that aren't made because another copy of the sheet has another one. */
   clashes: string[];
-  /** That what some numbers were given for isn't known (an older file), in words. */
-  untold?: string;
+  /** Of `otherChecks`: numbers that are counted though no person has said they are right (an agent has, or an older file has them). */
+  standing: string[];
   /** How each part the config changes came to be, and what the one rule says it is (bought-as.ts), by designator (every copy's). For a list with numbers of its own (the board's) to ask the rule again. */
   parts: Map<string, ChangedPart>;
   /** Of the warnings: another part than drawn that would still simulate as the drawn one. */
@@ -671,11 +728,11 @@ export function ownConfig(t: CellRowsTable, row: string, is: (name: string) => b
  */
 export function applyRow(p: Project, t: CellRowsTable | undefined, row?: string, opts: ApplyRowOptions = {}): AppliedRow {
   const r = t ? pickRow(t, row) : undefined;
-  if (!t || !r) return { project: p, applied: [], warnings: [], numbers: [], sayings: [], checks: [], otherChecks: [], clashes: [], parts: new Map(), modelWarnings: [], uses: [], partConfigs: {} };
+  if (!t || !r) return { project: p, applied: [], warnings: [], numbers: [], sayings: [], checks: [], otherChecks: [], clashes: [], standing: [], parts: new Map(), modelWarnings: [], uses: [], partConfigs: {} };
   const applied: string[] = [];
   const warnings: string[] = [], modelWarnings: string[] = [];
   const uses: ConfigUse[] = [];
-  const said: PartSaying[] = [], clashes: string[] = [], copies: string[] = [], unnamed: string[] = [], unmarked: string[] = [], parts: AppliedRow["parts"] = new Map();
+  const said: PartSaying[] = [], clashes: string[] = [], copies: string[] = [], unnamed: string[] = [], unmarked: string[] = [], agents: PartSaying[] = [], parts: AppliedRow["parts"] = new Map();
   // The config and its bases, the first base first: what a part is bought as is worked out one after the other.
   const chain = baseChain(t, r.row).reverse(), named = new Set(chain.flatMap((x) => [...(x.notFitted ?? []), ...Object.keys(x.changes ?? {})]));
   const partConfigs: Record<string, string> = {};
@@ -726,14 +783,14 @@ export function applyRow(p: Project, t: CellRowsTable | undefined, row?: string,
       const givenFor = (m: GivenFor): PartIdentity => {
         const place = m.cell !== undefined ? placeOf(m.cell) : m.part !== undefined && m.part !== drawnAs.part ? { part: m.part } : null;
         const cell = place && "cell" in place ? place.cell : undefined;
-        return { place: cell ?? (place as { part: string } | null)?.part ?? null, ...(m.config ? { own: m.config } : {}), value: cell ?? m.value, footprint: m.footprint };
+        return { place: cell ?? (place as { part: string } | null)?.part ?? null, ...(m.config ? { own: m.config } : {}), value: cell ?? (place === null && s.fields["Value"] && linked && placeOf(m.value) === null ? s.fields["Value"] : m.value), footprint: m.footprint, ...(m.ratings ? { ratings: m.ratings } : {}) };
       };
       const steps: BoughtStep[] = !ch && !opt ? [] : [
         ...(option && !byChange && option.choices[0] ? [{ place: placeOf(option.choices[0]) } satisfies BoughtStep] : []),
         ...chain.map((x): BoughtStep => {
           const c = ch ? x.changes?.[ch] : undefined, choice = option && !byChange ? x.choices?.[option.id] : undefined;
           const place = c?.part ? partOf(c.part) : typeof c?.replace === "string" ? placeOf(c.replace) : choice ? placeOf(choice) : undefined;
-          return { config: x.row, ...(c?.fields ? { fields: c.fields } : {}), ...(place !== undefined ? { place } : {}), ...(c?.config ? { own: c.config } : {}), ...(c?.givenFor ? { givenFor: Object.fromEntries(Object.entries(c.givenFor).map(([k, m]) => [k, givenFor(m)])) } : {}) };
+          return { config: x.row, ...(c?.fields ? { fields: c.fields } : {}), ...(place !== undefined ? { place } : {}), ...(c?.config ? { own: c.config } : {}), ...(c?.givenFor ? { givenFor: Object.fromEntries(Object.entries(c.givenFor).map(([k, m]) => [k, givenFor(m)])), checkedBy: Object.fromEntries(Object.entries(c.givenFor).flatMap(([k, m]) => (m.checked?.kind === "agent" ? [[k, m.checked.by] as const] : []))) } : {}) };
         }),
       ];
       const is = steps.some((x) => x.fields || x.place || x.own) ? boughtAs(s.fields, steps) : undefined;
@@ -819,6 +876,7 @@ export function applyRow(p: Project, t: CellRowsTable | undefined, row?: string,
       }
       if (is?.say && !next.dnp) said.push({ refs: names.length ? names : [ch ?? opt!], text: is.say });
       if (is?.unmarked && !next.dnp) unmarked.push(...(names.length ? names : [ch ?? opt!]));
+      if (is?.agents && !next.dnp) agents.push({ refs: names.length ? names : [ch ?? opt!], text: `its number was checked by an agent (${is.agents.join(", ")}), and by no person yet` });
       const mpn = is && numberOf(next.fields, "mpn"), was = numberOf(s.fields, "mpn"), otherNumber = !!mpn && !!was && mpn !== was;
       if (inPlace !== null && !next.dnp && change?.part && isPassive(s) && siNumber(s.fields["Value"] ?? "") !== undefined && siNumber(next.fields["Value"] ?? "") === undefined)
         modelWarnings.push(`${ch}: ${inPlace} is in its place, and its value isn't given, so it can't be simulated: give the config its Value (as "10k"), or the library part its \`value\``);
@@ -834,10 +892,11 @@ export function applyRow(p: Project, t: CellRowsTable | undefined, row?: string,
   const sayings = gathered(said), numbers = sayings.map((x) => `${refRanges(x.refs)}: ${x.text}`);
   const everyCopy = (list: string[]) => (list.length ? [`${list.slice(0, 6).join(", ")}${list.length > 6 ? ` and ${list.length - 6} more` : ""}: in a sheet used more than once; the config changes every copy`] : []);
   const older = [...new Set(unmarked)].sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
-  const otherChecks = [...clashes, ...everyCopy(unnamed), ...(older.length ? [`${refRanges(older)}: the config doesn't say which part ${older.length > 1 ? "their numbers were" : "its number was"} given for (an older config, or written into the file by hand), so whether ${older.length > 1 ? "they still fit" : "it still fits"} can't be told: check ${older.length > 1 ? "them" : "it"} once`] : [])];
+  const standing = [...gathered(agents).map((x) => `${refRanges(x.refs)}: ${x.text}`), ...(older.length ? [`${refRanges(older)}: the config doesn't say which part ${older.length > 1 ? "their numbers were" : "its number was"} given for (an older config, or written into the file by hand), so whether ${older.length > 1 ? "they still fit" : "it still fits"} can't be told: check ${older.length > 1 ? "them" : "it"} once`] : [])];
+  const otherChecks = [...clashes, ...everyCopy(unnamed), ...standing];
   return {
-    project, row: r, applied, warnings: [...everyCopy(copies), ...clashes, ...warnings, ...modelWarnings], modelWarnings, numbers, sayings, checks: [...numbers, ...otherChecks], otherChecks,
-    clashes, ...(older.length ? { untold: otherChecks.at(-1)! } : {}), parts, uses, partConfigs,
+    project, row: r, applied, warnings: [...everyCopy(copies), ...clashes, ...warnings, ...modelWarnings], modelWarnings, numbers, sayings, checks: [...numbers, ...otherChecks], otherChecks, clashes, standing,
+    parts, uses, partConfigs,
   };
 }
 

@@ -1,6 +1,6 @@
 /** What a config's parts are ordered as (batch 52): the number of the part that is really in it, or it is said. */
 import { describe, expect, it } from "vitest";
-import { boughtAs, isMpnField, isOrderNumber, numberOf, sameWritten, withoutNumbers } from "./bought-as.ts";
+import { boughtAs, isMpnField, isOrderNumber, numberOf, ratingOf, sameWritten, withoutNumbers } from "./bought-as.ts";
 import { applyRow, type ApplyRowOptions, type CellRow, type CellRowsTable, cellTableText, keepGivenFor, parseCellTable, pickRow, sameCell, setRow } from "./cell-table.ts";
 import { checksText, bomCsvOf, configChecks, configParts } from "./config-bom.ts";
 import type { Project } from "./model.ts";
@@ -94,7 +94,7 @@ describe("a config's parts are ordered as what they are", () => {
     expect(once(R, { "Digi-Key_PN": "DK" })).toMatchObject({ sure: false, fields: { ...R, "Digi-Key_PN": "DK" } });
     expect(once(R, { Value: "10k 1%", MPN: "RC-10K" })).toEqual({ sure: true, fields: { ...R, Value: "10k 1%" } });
     // Fields that aren't about ordering are as they were, and nothing is said.
-    expect(once(R, { Tolerance: "1%" })).toEqual({ sure: true, fields: { ...R, Tolerance: "1%" } });
+    expect(once(R, { Note: "x" })).toEqual({ sure: true, fields: { ...R, Note: "x" } });
   });
 
   it("only a shop's number is drawn: a maker's number or a footprint from the config leaves it, and says so", () => {
@@ -209,7 +209,7 @@ describe("a config's parts are ordered as what they are", () => {
     const RC22 = { Value: "22k", MPN: "RC-22K", LCSC: "C22" };
     const t = given(p, configs({ row: "v", changes: { R1: { fields: RC22 } } }), "v");
     expect(configChecks(p, t, "v")).toEqual([]);
-    const edit = (before: CellRowsTable, row: CellRow, confirm?: string[]) => keepGivenFor(p, before, setRow(before, row), row.row, confirm ? { confirm } : {});
+    const edit = (before: CellRowsTable, row: CellRow, confirm?: string[]) => keepGivenFor(p, before, setRow(before, row), row.row, confirm ? { checked: { refs: confirm, by: "Ben", kind: "person", at: "2026-12-27T21:00:00Z" } } : {});
     // Sent whole without the marks, as an agent does.
     const value = edit(t, { row: "v", changes: { R1: { fields: { ...RC22, Value: "47k" } } } });
     expect(configChecks(p, value, "v")).toEqual([expect.stringMatching(/^R1: Value 22k → 47k, but still ordered as MPN RC-22K, LCSC C22/)]);
@@ -237,6 +237,58 @@ describe("a config's parts are ordered as what they are", () => {
     expect(configChecks(p, drawn, "v")).toEqual([]);
     expect(configChecks(now, drawn, "v")).toEqual([expect.stringContaining("R1: Value 10k → 12k, but still ordered as MPN RC-10K-1%"), expect.stringMatching(/^A1: .*MPN CARD-A2 was left out/)]);
     expect(configParts(now, drawn, "v").get("A1")!.mpn).toBe("CARD-C");
+  });
+
+  it("a doubtful number written again, under another name or in another config, is no surer", () => {
+    const p = drawing([part("R1", { Value: "10k", MPN: "RC-10K" })]), write = (t: CellRowsTable, name: string, fields: Record<string, string>) => keepGivenFor(p, t, setRow(t, { row: name, changes: { R1: { fields } } }), name);
+    const t = write(write(configs(), "v", { Value: "22k", MPN: "RC-22K" }), "v", { Value: "47k", MPN: "RC-22K" });
+    const doubt = [expect.stringContaining("Value 22k → 47k, but still ordered as")];
+    expect(configChecks(p, write(t, "w", { Value: "47k", MPN: "RC-22K" }), "w")).toEqual(doubt);
+    expect(configChecks(p, write(t, "w", { Value: "47k", "Part #": "rc-22k" }), "w")).toEqual(doubt);
+    expect(configChecks(p, write(t, "v", { Value: "47k", "Manufacturer Part Number": "RC-22K" }), "v")).toEqual(doubt);
+    // The drawn number too; and one written for what it was given for is right.
+    expect(configChecks(p, write(t, "w", { Value: "47k", MPN: "RC-10K" }), "w")).toEqual([expect.stringContaining("Value 10k → 47k")]);
+    expect(configChecks(p, write(t, "w", { Value: "22k", MPN: "RC-22K" }), "w")).toEqual([]);
+    expect(configChecks(p, write(t, "w", { Value: "47k", MPN: "RC-47K" }), "w")).toEqual([]);
+  });
+
+  it("another voltage, tolerance or power is another part", () => {
+    const p = drawing([part("C1", { Value: "22uF", Voltage: "10V", MPN: "CAP-10V", LCSC: "C5" }), part("R1", { Value: "10k", MPN: "RC-10K", "Power (Watts)": "0.1W" })]);
+    const of = (ref: string, fields: Record<string, string>) => configChecks(p, given(p, configs({ row: "v", changes: { [ref]: { fields } } }), "v"), "v");
+    expect(of("C1", { Voltage: "50V" })).toEqual([expect.stringMatching(/^C1: Voltage 10V → 50V, but still ordered as MPN CAP-10V, LCSC C5/)]);
+    expect([of("C1", { "Voltage - Rated": "50V" }).length, of("C1", { Tolerance: "0.1%" }).length, of("R1", { Wattage: "1W" }).length]).toEqual([1, 1, 1]);
+    expect([of("C1", { Voltage: "10 v" }), of("C1", { Voltage: "50V", MPN: "CAP-50V", LCSC: "C6" }), of("C1", { Note: "x" })]).toEqual([[], [], []]);
+    // A config's own number for 25V, and then 50V.
+    const t = given(p, configs({ row: "v", changes: { C1: { fields: { Voltage: "25V", MPN: "CAP-25V", LCSC: "C7" } } } }), "v"), row = { row: "v", changes: { C1: { fields: { Voltage: "50V", MPN: "CAP-25V", LCSC: "C7" } } } };
+    expect(configChecks(p, keepGivenFor(p, t, setRow(t, row), "v"), "v")).toEqual([expect.stringContaining("Voltage 25V → 50V, but still ordered as MPN CAP-25V")]);
+    // Another library part isn't rated as the drawn one was.
+    const swap = applyRow(p, configs({ row: "v", changes: { C1: { part: { library: "l", cell: "servo", parameters: {} } } } }), "v");
+    expect(one(swap.project, "C1").fields["Voltage"]).toBeUndefined();
+    expect(["Voltage Rating", "Rated Voltage", "Voltage - Rated", "Tolerance", "Power Rating", "Dielectric", "Vds", "Current Rating (Amps)", "ESR"].map(ratingOf)).toEqual(["voltage", "voltage", "voltage", "tolerance", "power", "dielectric", "vds", "current", "esr"]);
+    expect(["Value", "MPN", "Description", "Note", "Sim.Params", "Footprint", "Reference"].filter((k) => ratingOf(k))).toEqual([]);
+  });
+
+  it("somebody's check covers a drawn number too; an agent's is said until a person's", () => {
+    const p = drawing([part("R1", { Value: "10k", MPN: "RC-10K", LCSC: "C1" })]), t = given(p, configs({ row: "v", changes: { R1: { fields: { Value: "22k" } } } }), "v");
+    const check = (x: CellRowsTable, kind: "person" | "agent") => keepGivenFor(p, x, x, "v", { checked: { refs: ["R1"], by: kind === "person" ? "Ben" : "some-model", kind, at: "2026-12-27T21:00:00Z" } });
+    const agent = parseCellTable(cellTableText(check(t, "agent")));
+    expect(configChecks(p, agent, "v")).toEqual(["R1: its number was checked by an agent (some-model), and by no person yet"]);
+    expect(agent.rows[0]!.changes!["R1"]!.fields).toEqual({ Value: "22k", MPN: "RC-10K", LCSC: "C1" });
+    const person = check(agent, "person");
+    expect(configChecks(p, person, "v")).toEqual([]);
+    expect(check(person, "agent")).toEqual(person);
+    // The check was of 22k: 47k is doubted again.
+    const later = keepGivenFor(p, person, setRow(person, { row: "v", changes: { R1: { fields: { Value: "47k", MPN: "RC-10K", LCSC: "C1" } } } }), "v");
+    expect(configChecks(p, later, "v")).toEqual([expect.stringContaining("Value 22k → 47k, but still ordered as")]);
+  });
+
+  it("a cell renamed since is still the cell its number was given for", () => {
+    const cellOf = (x: string) => (["lm-board", "buck-board"].includes(x) ? "dir" : ["other", "another"].includes(x) ? "dir2" : undefined);
+    const block = (name: string) => drawing([part("A1", { Value: name, [ITEM_FIELD]: name, MPN: "X" })]);
+    const t = given(block("lm-board"), configs({ row: "v", changes: { A1: { fields: { MPN: "Y" } } } }, { row: "w", changes: { A1: { replace: "other", fields: { MPN: "Z" } } } }), "v", { cellOf });
+    expect(applyRow(block("buck-board"), t, "v", { cellOf }).checks).toEqual([]);
+    const w = given(block("lm-board"), t, "w", { cellOf }), now = { ...w, rows: w.rows.map((r) => (r.row === "w" ? { ...r, changes: { A1: { ...r.changes!["A1"], replace: "another" } } } : r)) };
+    expect(applyRow(block("buck-board"), now, "w", { cellOf }).checks).toEqual([]);
   });
 
   it("an older file's numbers are taken as now and said once; it stays v2 until there is something to keep", () => {

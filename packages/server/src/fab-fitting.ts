@@ -4,7 +4,7 @@
  * placed layout was updated since. A mark kept in the board itself counts only where no schematic has the part.
  */
 import { type Cell, expandBlocks, type Instance, type JlcFitting, type Layout, topCell } from "@zhinu/board";
-import { isBoughtAs, ITEM_FIELD, type Project, sameCell } from "@zhinu/core";
+import { isBoughtAs, ITEM_FIELD, type Project, ratingOf, sameCell } from "@zhinu/core";
 import { type OtherCellPlaced, unfittedIn } from "./fab-package.ts";
 import { cellParts, type OtherCell, type OtherCells, sharedIds, symbolIds } from "./layout-blocks.ts";
 
@@ -133,7 +133,7 @@ export function builtOtherwise(db: Layout, project: Project, partConfigs: Record
   const byName = new Map(db.cells.map((c) => [c.name, c])), said: string[] = [];
   const partsOf = (p: Project) => new Map(symbolsOf(p).flatMap((s) => refsOf(s).map((r) => [r, s] as const)));
   const ordered = (s: Project["sheets"][string]["symbols"][number] | undefined, config = "") =>
-    !s || s.dnp ? "none" : JSON.stringify([config, ...Object.entries(s.fields).filter(([k, v]) => v.trim() && (k === "Value" || k === "Footprint" || k === ITEM_FIELD || k === "Design" || isBoughtAs(k))).map(([k, v]) => `${k}=${v.trim()}`).sort()]);
+    !s || s.dnp ? "none" : JSON.stringify([config, ...Object.entries(s.fields).filter(([k, v]) => v.trim() && (k === "Value" || k === "Footprint" || k === ITEM_FIELD || k === "Design" || isBoughtAs(k) || ratingOf(k) !== undefined)).map(([k, v]) => `${k}=${v.trim()}`).sort()]);
   const walk = (cell: Cell | undefined, now: Project, configs: Record<string, string>, path: string, within: ReadonlySet<string>) => {
     const off = unfittedIn(now), there = partsOf(now), cellNow = new Map(cellParts(now, cells).map((p) => [p.part, p.cell?.id]));
     for (const i of cell?.instances ?? []) {

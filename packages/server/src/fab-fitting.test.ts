@@ -126,12 +126,13 @@ it("random configs at two depths: a part is named when, and only when, its cell'
     const rows = (cell: string, refs: string[]) => table(...[0, 1, 2].map((k): CellRow => {
       const row = `${cell}${k}`, differ = (books[row] = new Set<string>()), changes: NonNullable<CellRow["changes"]> = {}, notFitted: string[] = [];
       for (const ref of refs) {
-        const what = n(6), value = ref === "J1" ? "HDR" : cell === "a" ? "2k" : "1k";
+        const what = n(7), value = ref === "J1" ? "HDR" : cell === "a" ? "2k" : "1k";
         if (what === 0) changes[ref] = { fields: { Value: "9k" } };
         else if (what === 1) changes[ref] = { fields: { MPN: "NEW" } };
         else if (what === 2) notFitted.push(ref);
-        else if (what === 3) changes[ref] = { fields: { Value: value, Tolerance: "1%" } }; // nothing of what it is ordered as
-        if (what < 3) differ.add(ref);
+        else if (what === 3) changes[ref] = { fields: { Value: value, Note: "x" } }; // nothing of what it is ordered as
+        else if (what === 4) changes[ref] = { fields: { Tolerance: "1%" } };
+        if (what < 3 || what === 4) differ.add(ref);
       }
       if (cell === "a" && n(2)) {
         changes["A1"] = { config: (inside[row] = `f${n(3)}`) };

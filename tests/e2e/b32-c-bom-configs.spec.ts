@@ -194,8 +194,16 @@ test("what to check goes beside the CSV; Other part… drops the last part's num
     expect(question).toContain("A1/R1");
     expect(asked.slice(1)).toEqual([{ row: "tmp" }, { row: "tmp", placeAsDrawn: true }]);
 
+    await c!.call("cell.setRow", { row: { row: "tmp", basedOn: "WS-A", changes: { H1: { fields: { MPN: "SCREW-10" } } } } });
     await c!.call("cell.setRow", { row: { row: "tmp", basedOn: "WS-A", changes: { H1: { fields: { Tolerance: "1%", MPN: "SCREW-10" } } } } });
     await w.getByRole("button", { name: "All parts" }).click();
+    // The number was given before the tolerance changed: the part's card says so, and a person's yes settles it.
+    await w.locator("table").first().locator("tbody tr", { hasText: "SCREW-10" }).click();
+    const told = w.getByRole("group", { name: "Part card H1" }).getByRole("note", { name: "Its part number" });
+    await expect(told).toContainText("Tolerance (not given) → 1%");
+    await told.getByRole("button", { name: "The number is right" }).click();
+    await expect(told).toHaveCount(0);
+    expect((await c!.call("cell.table", {})).table!.rows.find((r) => r.row === "tmp")!.changes!["H1"]!.givenFor!["MPN"]!.checked).toMatchObject({ kind: "person" });
     await w.locator("table").first().locator("tbody tr", { hasText: "SCREW-10" }).click();
     page.once("dialog", (d) => void d.accept("board-1"));
     await w.getByRole("group", { name: "Part card H1" }).getByRole("button", { name: "Other part…" }).click();

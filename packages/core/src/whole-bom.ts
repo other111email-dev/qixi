@@ -18,7 +18,7 @@
  * other is said. Portable (D0019): no DOM, no Node.
  */
 import type { AddedLine } from "./bom-lines.ts";
-import { numberOf, sameWritten } from "./bought-as.ts";
+import { numberOf, plainRating, ratingOf, ratingsOf, sameRating, sameWritten } from "./bought-as.ts";
 import { applyRow, AS_DRAWN, type CellRowsTable, ownConfig, pickRow, rowChoices } from "./cell-table.ts";
 import { parseValue } from "./debug-sim.ts";
 import { configTree } from "./config-bom.ts";
@@ -221,6 +221,8 @@ interface Placed {
   params?: string;
   name: string;
   value: string;
+  /** What it is rated for: 22uF for 10V isn't 22uF for 50V. */
+  ratings?: Record<string, string>;
   /** Its kind, else the letters of its designator: a 1 Ω resistor isn't a 1 µH inductor with the value "1". */
   what: string;
   /** Its symbol's name. */
@@ -321,7 +323,7 @@ function* drawnParts(c: BomCell, config: string | undefined, cellOf: (ref: strin
   const p = r?.project ?? c.drawing;
   if (r) {
     missing?.push(...r.clashes);
-    notes?.push(...r.warnings.filter((w) => !r.clashes.includes(w)), ...(r.untold ? [`In ${config}, ${r.untold}.`] : []));
+    notes?.push(...r.warnings.filter((w) => !r.clashes.includes(w)), ...r.standing.map((x) => `In ${config}, ${x}.`));
   }
   const asDrawn = new Map(r ? Object.values(c.drawing.sheets).flatMap((d) => d.symbols.map((s) => [s.uuid, s] as const)) : []);
   type One = { s: Project["sheets"][string]["symbols"][number]; lib: Project["sheets"][string]["libSymbols"][string] | undefined; ref: string; key: string };
@@ -390,14 +392,15 @@ function* drawnParts(c: BomCell, config: string | undefined, cellOf: (ref: strin
     // The library part the drawing links is the drawn part: it doesn't count once the config has another value or number there.
     const was = (fields: readonly string[]) => units.map((u) => field(asDrawn.get(u.s.uuid)?.fields ?? {}, fields)).find(Boolean) ?? "";
     const stays = !!linked && !!r && units.every((u) => p.libraries?.bindings?.[u.s.uuid] === c.drawing!.libraries?.bindings?.[u.s.uuid]);
-    const differs = stays ? ["Value", "Footprint"].filter((k) => !sameWritten(was([k]), get([k]))) : [];
-    const other = !!is && is.identity.place !== null, drop = stays && !!is && (!!kept || other || mpn !== mpnOf(units.map((u) => asDrawn.get(u.s.uuid)?.fields)) || (!mpn && differs.length > 0));
+    const rated = stays ? [...new Set(units.flatMap((u) => [...Object.keys(u.s.fields), ...Object.keys(asDrawn.get(u.s.uuid)?.fields ?? {})]))].filter((k) => ratingOf(k) !== undefined) : [];
+    const differs = stays ? [...["Value", "Footprint"].filter((k) => !sameWritten(was([k]), get([k]))), ...rated.filter((k) => !sameRating(was([k]), get([k])))] : [];
+    const other = !!is && is.identity.place !== null, drop = stays && !!is && (!!kept || other || mpn !== mpnOf(units.map((u) => asDrawn.get(u.s.uuid)?.fields)) || differs.length > 0);
     if (drop && !kept && !mpn && !other && linked.approved.length) notes?.push(`${ref} in ${config}: ${differs.map((k) => `${k} ${was([k]) || "(none)"} → ${get([k]) || "(none)"}`).join(", ")}, but the library part it links is still the drawn one. Counted by its value, without that part's numbers.`);
     const bound = drop ? undefined : linked;
     const own: ApprovedPart[] = mpn ? [{ mpn, maker }] : [];
     const partConfig = r?.partConfigs[name];
     side.placed.set(key, {
-      ref, fitted: !units.some((u) => u.s.dnp), drawn: true, value, footprint: get(["Footprint"]), what: kindOf({ libId: s.libId, reference: prefix }) ?? prefix, symbol: s.libId.split(":").pop() ?? s.libId,
+      ref, fitted: !units.some((u) => u.s.dnp), drawn: true, value, ...ratingsOf(Object.assign({}, ...units.map((u) => u.s.fields).reverse())), footprint: get(["Footprint"]), what: kindOf({ libId: s.libId, reference: prefix }) ?? prefix, symbol: s.libId.split(":").pop() ?? s.libId,
       ...(item ? { cell: item } : bound && bound.id ? { cell: bound.id } : {}), ...(bound?.params ? { params: bound.params } : {}), ...(partConfig ? { config: partConfig } : {}),
       name: bound?.name ?? drawnName(s.libId, prefix, value), approved: withApproved(own, bound?.approved ?? []), ...(own.length ? { numbered: true } : {}), electric: !mechanical,
     });
@@ -613,7 +616,7 @@ export function* wholeBomSteps(top: string, cells: BomCells): Generator<void, Wh
   /** Parts with a maker's number, until every maker named for it is known: raw id → what it was. */
   const numbered = new Map<string, { mpn: string; maker: string }>();
   /** The values one number is drawn with. */
-  const values = new Map<string, Map<string, string>>();
+  const values = new Map<string, Map<string, { of: string; shown: string }>>();
   const put = (p: BomPart): string => {
     const had = parts[p.id];
     if (!had) parts[p.id] = p;
@@ -685,12 +688,16 @@ export function* wholeBomSteps(top: string, cells: BomCells): Generator<void, Wh
     if (approved[0]?.mpn) {
       const id = `mpn:${approved[0].mpn}${of}|${approved[0].maker.toLowerCase()}`;
       numbered.set(id, { mpn: `${approved[0].mpn}${of}`, maker: approved[0].maker.toLowerCase() });
-      if (x.drawn && value && value !== "~") values.set(id, (values.get(id) ?? new Map()).set(upper(value), x.value));
+      if (x.drawn && value && value !== "~") values.set(id, (values.get(id) ?? new Map()).set(upper(value), { of: "value", shown: x.value }));
+      if (x.drawn) for (const [k, r] of Object.entries(x.ratings ?? {})) values.set(id, (values.get(id) ?? new Map()).set(`${k} ${plainRating(r)}`, { of: k, shown: r }));
       return { part: put({ id, kind: "part", name, approved, ...more }) };
     }
+    // Without a number the ratings tell parts apart, and are shown with the value.
+    const rated = x.drawn ? Object.entries(x.ratings ?? {}) : [], also = rated.length ? `|${rated.map(([k, r]) => `${k}=${plainRating(r)}`).join(",")}` : "", shown = rated.map(([, r]) => ` ${r}`).join("");
+    if (shown) Object.assign(more, { value: `${x.value}${shown}`.trim() });
     // Without a value, the symbol says what it is: an STM32 and an LM358 aren't one part because both say nothing.
-    if (x.drawn && (!c || c.library)) return { part: put({ id: `value:${x.what}|${value && value !== "~" ? value : `(${x.symbol})`}|${x.footprint}${x.params ? `|${x.params}` : ""}${of}`, kind: "part", name, approved, ...more }) };
-    if (x.drawn) return { part: put({ id: `cell:${c!.id}${of}#${value}`, kind: "part", name, approved, ...more }) };
+    if (x.drawn && (!c || c.library)) return { part: put({ id: `value:${x.what}|${value && value !== "~" ? value : `(${x.symbol})`}|${x.footprint}${x.params ? `|${x.params}` : ""}${also}${of}`, kind: "part", name: `${name}${shown}`, approved, ...more }) };
+    if (x.drawn) return { part: put({ id: `cell:${c!.id}${of}#${value}${also}`, kind: "part", name: `${name}${shown}`, approved, ...more }) };
     return { part: put({ id: `cell:${c!.id}${of}`, kind, name, approved, ...(c!.how ? { how: c!.how } : {}), ...more }) };
   }
 
@@ -773,9 +780,13 @@ export function* wholeBomSteps(top: string, cells: BomCells): Generator<void, Wh
 
   const w: WholeBom = { schemaVersion: 1, cell: root.id, title: root.title, variants, parts, nodes, alike };
   const to = joinNumbers(w, numbered);
-  const valuesOf = new Map<string, Map<string, string>>();
+  const valuesOf = new Map<string, Map<string, { of: string; shown: string }>>();
   for (const [id, vs] of values) for (const [k, v] of vs) { const now = to.get(id) ?? id; valuesOf.set(now, (valuesOf.get(now) ?? new Map()).set(k, v)); }
-  for (const [id, vs] of valuesOf) if (vs.size > 1) alike.push({ parts: [id], why: `${w.parts[id]!.approved[0]!.mpn} is the number of ${[...vs.values()].join(" and of ")}: counted as one part` });
+  // Two values, or two of one rating; a rating only one of them gives says nothing.
+  for (const [id, vs] of valuesOf) for (const of of new Set([...vs.values()].map((v) => v.of))) {
+    const shown = [...vs.values()].filter((v) => v.of === of).map((v) => v.shown);
+    if (shown.length > 1) alike.push({ parts: [id], why: `${w.parts[id]!.approved[0]!.mpn} is the number of ${shown.join(" and of ")}: counted as one part` });
+  }
   alike.push(...alikeParts(w));
   return w;
 }

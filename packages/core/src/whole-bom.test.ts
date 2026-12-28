@@ -142,7 +142,22 @@ it("the library part a drawing links is the drawn part: another value or part in
   expect(of({ replace: "big" }).need).toEqual({ "BIG-1": 1 });
   expect(of({ part: { ...link, cell: "r22k" } }).need).toEqual({ "N-r22k": 1 });
   // Written another way, or something that isn't about the part: still the linked one.
-  for (const f of [{ Value: "10K" }, { Tolerance: "1%" }]) expect(of({ fields: f })).toMatchObject({ need: { "N-r10k": 1 }, missing: "" });
+  for (const f of [{ Value: "10K" }, { Note: "x" }]) expect(of({ fields: f })).toMatchObject({ need: { "N-r10k": 1 }, missing: "" });
+});
+
+it("another voltage or tolerance is another part: not added up, not bought under the old number, and an agent's check is said", () => {
+  const C = { Value: "22uF", Voltage: "10V" }, cap = (n: string, f: Record<string, string>) => sym(n, f, { lib: "Device:C" });
+  expect(list([drawn("t", [cap("C1", C), cap("C2", { Value: "22uF", "Voltage Rating": "10 V" }), cap("C3", { ...C, Voltage: "50V" }), cap("C4", { Value: "22uF" })])]).need).toEqual({ "22uF 10V": 2, "22uF 50V": 1, "22uF": 1 });
+  const N = { ...C, MPN: "CAP-10V" }, p = drawing([cap("C1", N), cap("C2", N)]), row = { row: "v", changes: { C1: { fields: { Voltage: "50V" } } } };
+  const cell = (t: CellRowsTable) => list([{ id: "t", title: "t", drawing: p, configs: t }], v), t = keepGivenFor(p, undefined, configs([row]), "v"), r = cell(t);
+  expect(r.need).toEqual({ "CAP-10V": 1, "22uF 50V": 1 });
+  expect(r.l.said.join("\n")).toMatch(/C1 in v: Voltage 10V → 50V, but still ordered as MPN CAP-10V/);
+  const checked = (kind: "agent" | "person") => cell(keepGivenFor(p, t, t, "v", { checked: { refs: ["C1"], by: "some-model", kind, at: "2026-12-27T21:00:00Z" } }));
+  expect(checked("agent").need).toEqual({ "CAP-10V": 2 });
+  expect(checked("agent").l.said.join("\n")).toMatch(/In v, C1: its number was checked by an agent \(some-model\), and by no person yet/);
+  expect(checked("person").notes).toBe("");
+  // One number drawn for two voltages is one part, and said.
+  expect(list([drawn("t", [cap("C1", N), cap("C2", { ...N, Voltage: "50V" })])]).l.said.join()).toMatch(/CAP-10V is the number of 10V and of 50V/);
 });
 
 it("one servo in the drawing and the assembly: changed on one side only, it is said and not counted", () => {

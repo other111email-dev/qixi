@@ -34,7 +34,8 @@ describe("the board's own numbers", () => {
     expect(order({ Value: "10k", LCSC: "C1" }, C1, { fields: { LCSC: "" } })[0]).toBe("");
     // A value written another way, or a field that has nothing to do with it: nothing.
     expect(order({ Value: "10k" }, C1, { fields: { Value: "10K" } })).toEqual(["C1", []]);
-    expect(order({ Value: "10k" }, C1, { fields: { Tolerance: "1%" } })).toEqual(["C1", []]);
+    expect(order({ Value: "10k" }, C1, { fields: { Note: "x" } })).toEqual(["C1", []]);
+    expect(order({ Value: "10k" }, C1, { fields: { Tolerance: "1%" } })).toEqual(["C1", [expect.stringContaining("Tolerance (not given) → 1%, but still ordered as LCSC C1")]]);
   });
 });
 
@@ -51,7 +52,7 @@ describe("several LCSC numbers", () => {
       const real = NAMES.filter((k) => /^C\d+$/.test(drawn[k] ?? "")).map((k) => drawn[k]!), known = real.length && !/^C\d+$/.test(drawn["JLC PN"] ?? "") ? real : real.slice(0, -1);
       const p = { name: "p", rootFile: "r", libraries: { bindings: {} }, sheets: { r: { uuid: "root", file: "r", symbols: [{ uuid: "R1", libId: "Device:R", at: { x: 0, y: 0 }, angle: 0, unit: 1, inBom: true, onBoard: true, dnp: false, fields: drawn, pins: {}, annotations: [{ path: "/root", reference: "R1", unit: 1 }] }], sheets: [], libSymbols: {}, wires: [], labels: [], junctions: [] } } } as unknown as Project;
       // The config changes something else, so the numbers stay the drawn part's.
-      const b = partsAsBuilt(board(drawn), applyRow(p, { schemaVersion: 2, options: [], rows: [{ row: "v", changes: { R1: { fields: { Tolerance: "1%" } } } }] }, "v"));
+      const b = partsAsBuilt(board(drawn), applyRow(p, { schemaVersion: 2, options: [], rows: [{ row: "v", changes: { R1: { fields: { Note: "x" } } } }] }, "v"));
       const at = JSON.stringify(drawn);
       expect(jlcAssembly(b.board, {}).bom[0]!.lcsc, at).toBe(real[0] ?? "");
       expect(jlcAssembly(board(drawn), {}).bom[0]!.lcsc, at).toBe(known[0] ?? "");
@@ -128,8 +129,23 @@ describe("a block that is another cell in the config", () => {
     const write = (config: string | undefined, confirm?: string[]) => s.call("cell.setRow", { row: { row: "kept", changes: { A1: { fields: { MPN: "LED-9" }, ...(config ? { config } : {}) } } }, ...(confirm ? { confirm } : {}) });
     expect((await write(undefined)).checks).toBeUndefined();
     expect((await write("dark")).checks).toEqual([expect.stringMatching(/^A1: its own config \(none\) → dark, but still ordered as MPN LED-9/)]);
-    expect((await write("dark", ["A1"])).checks).toBeUndefined();
+    // Under another name of the field or in a new config it is the same number, and no surer.
+    const copied = await s.call("cell.setRow", { row: { row: "copy", changes: { A1: { fields: { "Mfr P/N": "LED-9" }, config: "dark" } } } });
+    expect(copied.checks).toEqual([expect.stringContaining("still ordered as Mfr P/N LED-9")]);
+    // An agent's check counts, and is said; a person's settles it.
+    const agent = await connectSession(url, { kind: "agent", id: "bot", model: "test-model", provider: "test" }, WebSocket as never);
+    await agent.call("cell.open", { id });
+    const checked = await agent.call("cell.setRow", { row: { row: "kept", changes: { A1: { fields: { MPN: "LED-9" }, config: "dark" } } }, confirm: ["A1"] });
+    expect(checked.checks).toEqual(["A1: its number was checked by an agent (test-model), and by no person yet"]);
+    expect(checked.table!.rows.find((r) => r.row === "kept")!.changes!["A1"]!.givenFor!["MPN"]!.checked).toMatchObject({ kind: "agent", by: "test-model", at: expect.stringMatching(/^20/) });
+    agent.close();
+    expect((await write("dark")).checks).toHaveLength(1);
+    const settled = await write("dark", ["A1"]);
+    expect(settled.checks).toBeUndefined();
+    expect(settled.table!.rows.find((r) => r.row === "kept")!.changes!["A1"]!.givenFor!["MPN"]!.checked).toMatchObject({ kind: "person", by: "Ben" });
     expect((await write("dark")).checks).toBeUndefined();
+    // Nobody says by hand what a number was given for.
+    await expect(s.call("cell.setRow", { row: { row: "forged", changes: { A1: { config: "dark", fields: { MPN: "LED-9" }, givenFor: { MPN: { value: "x", footprint: "" } } } } } })).rejects.toThrow(/leave it out/);
   });
 
   it("an agent can't say it: its person is asked, and no is no", { timeout: 60_000 }, async () => {
