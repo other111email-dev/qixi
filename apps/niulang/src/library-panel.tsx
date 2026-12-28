@@ -9,7 +9,7 @@
  * The preview is drawn from the generator's recipe (pads and pockets of circles and hexagons) with three.js, at
  * once and with no engine; Place builds the real solid with OCCT, the same recipe as a feature tree.
  */
-import { LibraryBrowser, type LibraryViewDef, maskedPlaceNote } from "@qixi/workbench";
+import { LibraryBrowser, type LibraryViewDef, maskedPlaceNote, savingPrefs, viewCubeShown } from "@qixi/workbench";
 import { BLACK_OXIDE_TINT, type CellOutput, keyDims, type LibraryCell, MACHINE_PART_GENERATOR_ID, matesText, MATERIAL_TINT, pathPoints, type Profile, type RecipeHelix, type SolidRecipe } from "@zhinu/core";
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
@@ -17,7 +17,7 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { nearestSnap, type SnapPoint } from "@niulang/core";
 import { decodeStepMesh, meshMagic, readStep } from "@qixi/step";
 import { useNiulang } from "./state.tsx";
-import { ViewCube, viewDir } from "./view-cube.ts";
+import { ViewCube, viewDir } from "@qixi/view3d/view-cube";
 
 /** A profile's corner points (a hexagon's, a rectangle's), on its `at`; where an outline's pieces meet (teeth); none for a circle. */
 function cornersOf(p: Profile): [number, number][] {
@@ -153,13 +153,13 @@ function RecipePreview({ recipe }: { recipe: SolidRecipe }) {
   const toggleDims = () => {
     const next = !dimsRef.current;
     setDims(next);
-    client.call("prefs.set", { prefs: { libraryDims: next } }).catch(() => undefined);
+    void savingPrefs({ libraryDims: next }, client.call("prefs.set", { prefs: { libraryDims: next } }));
   };
   useEffect(() => api.current?.dims(dims), [dims]);
   useEffect(() => {
     const el = host.current;
     if (!el) return;
-    const css = getComputedStyle(el);
+    const css = getComputedStyle(el); // Niulang's colours, whatever the window around it wears (`data-palette`, Q0086)
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
     renderer.setPixelRatio(window.devicePixelRatio);
     renderer.localClippingEnabled = true; // a spring's ground ends
@@ -211,6 +211,7 @@ function RecipePreview({ recipe }: { recipe: SolidRecipe }) {
     const dist = () => camera.position.distanceTo(controls.target);
     const draw = () => {
       renderer.render(scene, camera);
+      cube.shown = viewCubeShown();
       if (inside.current) cube.draw(renderer, camera, controls.target, el.clientWidth || 1, el.clientHeight || 1);
       const w = el.clientWidth, h = el.clientHeight;
       kd.forEach((k, i) => {
@@ -371,7 +372,7 @@ function RecipePreview({ recipe }: { recipe: SolidRecipe }) {
     return () => window.removeEventListener("keydown", onKey, true);
   }, []);
   return (
-    <div className="libview-3d" ref={host} role="img" aria-label={`3D preview of ${recipe.title}`} data-recipe={recipe.id} data-material={recipe.material ?? "not set"} onPointerEnter={() => ((inside.current = true), api.current?.redraw())} onPointerLeave={() => ((inside.current = false), api.current?.redraw())} onDoubleClick={() => api.current?.home()}>
+    <div className="libview-3d" ref={host} data-palette="niulang" role="img" aria-label={`3D preview of ${recipe.title}`} data-recipe={recipe.id} data-material={recipe.material ?? "not set"} onPointerEnter={() => ((inside.current = true), api.current?.redraw())} onPointerLeave={() => ((inside.current = false), api.current?.redraw())} onDoubleClick={() => api.current?.home()}>
       <div className="libview-3d-bar" role="toolbar" aria-label="Preview">
         <button type="button" className="mini" onClick={() => api.current?.home()} title="Fit the view (F)">F fit</button>
         <button type="button" className={`chip${measuring ? " on" : ""}`} aria-pressed={measuring} onClick={() => setMeasuring((m) => !m)} title="Measure between two points: corners, rims, centres (M); not kept">M measure</button>
@@ -483,7 +484,7 @@ function StepPreview({ file }: { file: string }) {
     return () => ((live = false), stop());
   }, [client, file]);
   return (
-    <div ref={host} className="libview-3d" data-step={file} data-state={state === "loading" || state === "ready" ? state : "error"}>
+    <div ref={host} className="libview-3d" data-palette="niulang" data-step={file} data-state={state === "loading" || state === "ready" ? state : "error"}>
       {state !== "loading" && state !== "ready" && <div className="fp-warn libview-empty">{state}</div>}
     </div>
   );

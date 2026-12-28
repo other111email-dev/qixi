@@ -11,6 +11,7 @@
  * Every write stamps provenance (D0016): who, when, origin, and verification
  * reset to unverified (a changed item is no longer what anyone verified).
  */
+import { FRONT_MATTER } from "./front-matter.ts";
 import { stringify as stringifyYaml, parse as parseYaml } from "yaml";
 import { isIgnored } from "./build.ts";
 import { implicitId } from "./extract.ts";
@@ -48,8 +49,11 @@ export type WritePlan = { ok: true; path: string; id: string; text: string; crea
 
 const ID = /^[^\s/#"'<>]{1,200}$/;
 
+/** The front matter as it stands in the text, its two lines of dashes with it; "" when there is none. */
+export const rawFrontMatter = (text: string): string => FRONT_MATTER.exec(text)?.[0] ?? "";
+
 export function parseFrontMatter(text: string): { fm: Record<string, unknown>; body: string } {
-  const m = /^---[ \t]*\r?\n([\s\S]*?)\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/.exec(text);
+  const m = FRONT_MATTER.exec(text);
   if (!m) return { fm: {}, body: text };
   const v = parseYaml(m[1]!) as unknown;
   return { fm: v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {}, body: text.slice(m[0].length) };

@@ -14,18 +14,20 @@
  * PLAN §9) and loaded with `pre_osdi`.
  */
 import { execFile } from "node:child_process";
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { promisify } from "node:util";
 import type { z } from "zod";
 import {
-  type Actor, actorLabel, checkCommands, checkDeck, checksPass, docHash, entrySummary, evaluateCheck, fnv1a64, isEntryId, isUsable, lintModel, modelEntryDocId, type ModelEntrySummary, modelSlug, openvafMessages, schematicEntry, uniqueEntryId, unsafeModel, SIM_MODEL_KIND, SIM_MODEL_SCHEMA_VERSION, SIM_MODELS_DIR, type SimCheckResult, type SimModelWrite, SimModelDoc, type SimModelEntry, type SimValidation,
+  type Actor, actorLabel, checkCommands, checkDeck, checksPass, docHash, entrySummary, evaluateCheck, fnv1a64, isEntryId, isUsable, lintModel, modelEntryDocId, type ModelEntrySummary, modelSlug, openvafMessages, schematicEntry, uniqueEntryId, unsafeModel, unsafeVerilogA, SIM_MODEL_KIND, SIM_MODEL_SCHEMA_VERSION, SIM_MODELS_DIR, type SimCheckResult, type SimModelWrite, SimModelDoc, type SimModelEntry, type SimValidation,
 } from "@zhinu/core";
 import { isPlainName, MODEL_ENTRY_FILE, MODELS_VIEW, prepareNode, type Writer } from "@zhinu/kb";
 import { cellByRef, cellFm, cellFolders, cellForPart, cellInfos, type ModelCellInfo, newModelCell, writeNode } from "@zhinu/kb-host";
-import { findNgspice, problems, runNgspice } from "./ngspice.ts";
+import { JobError } from "../jobs.ts";
+import { boxNeeded, startCompiler } from "./box.ts";
+import { findNgspice, noNgspice, problems, runNgspice } from "./ngspice.ts";
 
 const run = promisify(execFile);
 
@@ -71,6 +73,9 @@ export async function findOpenvaf(fresh = false): Promise<OpenvafInfo> {
 
 const cacheDir = () => process.env["ZHINU_CACHE_DIR"] ? join(process.env["ZHINU_CACHE_DIR"], "osdi") : join(homedir(), ".cache", "zhinu", "osdi");
 
+/** The full path of a program on the PATH. */
+const whereIs = (bin: string) => (process.env["PATH"] ?? "").split(delimiter).map((d) => join(d, bin)).find((p) => existsSync(p)) ?? bin;
+
 /** Where a model's compiled OSDI file is cached: per part (slug), keyed by the text and the compiler (another OpenVAF can write another OSDI version). */
 export const osdiPath = (text: string, compiler: string, slug = "model") => join(cacheDir(), modelSlug(slug), `${fnv1a64(`${compiler}\n${text}`)}.osdi`);
 
@@ -85,6 +90,9 @@ export const osdiPath = (text: string, compiler: string, slug = "model") => join
 export async function compileVerilogA(text: string, opts: { slug?: string; file?: string } = {}): Promise<string> {
   const info = await findOpenvaf();
   if (!info.available) throw new OpenvafMissing(`OpenVAF isn't installed, so Verilog-A models can't be compiled. ${info.install ?? openvafHint()}`);
+  // Again here, whatever wrote the file: a library part may have come from anywhere (Qixi Q0063).
+  const unsafe = unsafeVerilogA(text);
+  if (unsafe) throw new Error(`This Verilog-A isn't compiled: ${unsafe}`);
   const out = osdiPath(text, `${info.version ?? ""}|${info.path ?? ""}`, opts.slug);
   if (existsSync(out)) return out;
   mkdirSync(dirname(out), { recursive: true });
@@ -95,10 +103,17 @@ export async function compileVerilogA(text: string, opts: { slug?: string; file?
     const src = join(tmp, "model.va");
     await writeFile(src, text);
     try {
-      await run(info.path!, [src, "-o", obj], { timeout: 120_000, cwd: tmp, maxBuffer: 8 << 20 });
+      if (boxNeeded()) {
+        // An editor may have written this text, and OpenVAF isn't made to be given a stranger's (Q0095).
+        const r = await startCompiler({ argv: [info.path!.includes("/") ? info.path! : whereIs(info.path!), "model.va", "-o", "model.osdi"], own: [], dir: tmp, timeoutMs: 120_000, fileBytes: 50_000_000, job: { label: "compile a Verilog-A model" } });
+        if (r.code !== 0) throw Object.assign(new Error(`it ended with code ${r.code}`), { stdout: r.stdout, stderr: r.stderr });
+        if (existsSync(join(tmp, "model.osdi"))) copyFileSync(join(tmp, "model.osdi"), obj);
+      } else await run(info.path!, [src, "-o", obj], { timeout: 120_000, cwd: tmp, maxBuffer: 8 << 20 });
     } catch (e) {
       const err = e as Error & { stdout?: string; stderr?: string; killed?: boolean };
-      if (err.killed) throw new Error("OpenVAF took longer than 2 minutes and was stopped");
+      if (err.killed || (e instanceof JobError && e.reason === "timeout")) throw new Error("OpenVAF took longer than 2 minutes and was stopped");
+      // Stopped for its memory, its files or a crash: that is what to say.
+      if (e instanceof JobError) throw new Error(`OpenVAF couldn't compile the model: ${e.message}`);
       const said = openvafMessages(`${err.stderr ?? ""}\n${err.stdout ?? ""}`, opts.file ?? "model.va");
       throw new Error(`OpenVAF couldn't compile the model: ${said.join(" · ") || err.message}`);
     }
@@ -321,7 +336,7 @@ export async function writeModel(ws: string | undefined, input: WriteModelInput,
     cell: cell.id,
     level: input.level ?? old?.doc.level ?? "electrical",
     // D0510: a model built on ngspice's XSPICE code models (A lines) is an xspice entry; its digital ports get bridges.
-    language: input.form === "verilog-a" ? "verilog-a" : /^\s*a\S*\s/im.test(input.text) ? "xspice" : "spice",
+    language: input.form === "verilog-a" ? "verilog-a" : /^[^\S\r\n\u2028\u2029]*a\S*\s/im.test(input.text) ? "xspice" : "spice",
     source: { ...(old?.doc.source ?? {}), ...(input.source ?? {}), kind: sourceKind, ...(input.datasheet.source ? { datasheet: input.datasheet.source } : {}), ...(input.datasheet.revision ? { revision: input.datasheet.revision } : {}) },
     ...(input.corners ? { corners: input.corners } : {}),
     ...(input.sims ? { sims: input.sims } : {}),
@@ -403,7 +418,7 @@ export async function validateModel(ws: string | undefined, id: string, actor: A
   if (!e) throw new Error(`No model ${id} in the library`);
   if (!e.doc.checks.length) throw new Error(`${e.doc.part.mpn} has no checks: add datasheet points (sim.model.write with checks) first. A model with no checks never becomes a default.`);
   const ng = await findNgspice();
-  if (!ng.available) throw new Error(`ngspice isn't installed, so the checks can't run. ${ng.install ?? ""}`);
+  if (!ng.available) throw new Error(`The checks can't run: ${noNgspice(ng)}`);
   const lint = lintModel(e.doc, e.text);
   // Verilog-A: compile on demand. Without OpenVAF nothing is recorded (the model may pass on a computer that has it);
   // a model that doesn't compile fails every check, with OpenVAF's messages, for this model text.

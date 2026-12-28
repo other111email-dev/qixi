@@ -4,6 +4,7 @@
  * too, and the keys still work); Before / After held show one version; hovering a change on the
  * card lights it up. ZHINU_SHOTS=<dir> saves screenshots of a proposal that replaces a part.
  */
+import { byCell, cellIdRe } from "./cell-id.ts";
 import { mkdirSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
 import { type Actor, connectSession, type SessionClient } from "@zhinu/core";
@@ -33,9 +34,9 @@ async function open(page: Page, design: string) {
   await page.goto(`/?design=${encodeURIComponent(design)}`);
   await expect(page.locator(".conn-live")).toBeVisible();
   const watcher = await session();
-  await expect.poll(async () => (await watcher.call("state.get", {}))?.designId, { timeout: 15_000 }).toBe(design);
+  await expect.poll(async () => (await watcher.call("state.get", {}))?.designId, { timeout: 15_000 }).toMatch(cellIdRe(design));
   watcher.close();
-  await expect(page.locator(`.app[data-design="${design}"]`)).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator(`.app${byCell("data-design", design)}`)).toBeVisible({ timeout: 15_000 });
   await expect(page.locator("canvas.viewer").first()).toHaveAttribute("data-view", /scale/);
 }
 

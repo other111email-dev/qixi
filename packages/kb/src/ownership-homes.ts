@@ -11,6 +11,7 @@
  * fixed point), the kbSchemaVersion 14 migration (kb-host `kb-v14.ts`) and `rewriteOwnershipV6`'s output.
  * Portable (D0019).
  */
+import { FRONT_MATTER } from "./front-matter.ts";
 import { parse as parseYaml } from "yaml";
 
 /** A home → the homes the same rule gains (Q0027). Order: as written after the home. */
@@ -51,7 +52,7 @@ export interface LibraryHomesEdit {
   left: string[];
 }
 
-const FRONT = /^---[ \t]*\r?\n([\s\S]*?)\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/;
+const FRONT = FRONT_MATTER;
 
 /**
  * `_kb/ownership.md` with the library homes added to its rules (see the top of this file). Only `home:` lines written

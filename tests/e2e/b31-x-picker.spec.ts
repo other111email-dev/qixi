@@ -6,6 +6,7 @@
  * Screenshots go to $X_SHOTS when set.
  * Run: cd tests/e2e && ZHINU_E2E_PORT=5750 npx playwright test b31-x-picker.spec.ts
  */
+import { byCell } from "./cell-id.ts";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { openBoardViewer } from "./open-window.ts";
 import { restoreWorkspaceAfter } from "./zhinu-workspace.ts";
@@ -17,8 +18,8 @@ const shot = async (page: Page, name: string) => {
 async function open(page: Page, design: string) {
   await page.goto(`/?design=${encodeURIComponent(design)}`);
   await expect(page.locator(".conn-live")).toBeVisible({ timeout: 30_000 });
-  await expect(page.locator(`.app[data-design="${design}"]`)).toBeVisible({ timeout: 30_000 });
-  await expect(page.locator(`.schematic[data-cell="${design}"] canvas.viewer`).first()).toHaveAttribute("data-view", /scale/, { timeout: 30_000 });
+  await expect(page.locator(`.app${byCell("data-design", design)}`)).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator(`.schematic${byCell("data-cell", design)} canvas.viewer`).first()).toHaveAttribute("data-view", /scale/, { timeout: 30_000 });
 }
 const list = (page: Page) => page.locator(".bar-drop.cell-search");
 
@@ -57,8 +58,8 @@ test.afterEach(async ({ page }) => {
 test("f6: the schematic window's cell picker closes on the pill, Escape and a click outside; focus back on the pill", async ({ page }) => {
   test.setTimeout(150_000); // the first spec of a run waits for the dev server's first build
   await open(page, "fixture/rc_filter");
-  const pill = page.locator('.win-row[data-kind="schematic"][data-cell="fixture/rc_filter"] .win-cell');
-  const canvas = page.locator('.schematic[data-cell="fixture/rc_filter"] canvas.viewer').first();
+  const pill = page.locator('.win-row[data-kind="schematic"]:is([data-cell="fixture/rc_filter"], [data-cell="rc_filter"]) .win-cell');
+  const canvas = page.locator('.schematic:is([data-cell="fixture/rc_filter"], [data-cell="rc_filter"]) canvas.viewer').first();
   await closesThreeWays(page, pill, async () => {
     const c = (await canvas.boundingBox())!;
     return { x: c.x + c.width - 12, y: c.y + c.height - 12 };
@@ -81,7 +82,7 @@ test("f6: a new, empty window's list opens by itself and closes like any menu; i
   await page.keyboard.press("Escape");
   await expect(list(page)).toHaveCount(0);
   await expect(empty).toBeFocused();
-  const canvas = page.locator('.schematic[data-cell="fixture/rc_filter"] canvas.viewer').first();
+  const canvas = page.locator('.schematic:is([data-cell="fixture/rc_filter"], [data-cell="rc_filter"]) canvas.viewer').first();
   await closesThreeWays(page, empty, async () => {
     const c = (await canvas.boundingBox())!;
     return { x: c.x + c.width - 12, y: c.y + c.height - 12 };
@@ -91,9 +92,9 @@ test("f6: a new, empty window's list opens by itself and closes like any menu; i
 test("f6: the layout window's cell picker closes the same three ways", async ({ page }) => {
   await open(page, "fixture/rc_filter");
   await openBoardViewer(page);
-  const pill = page.locator('[data-kind="layout"][data-cell="fixture/rc_filter"] .win-cell').first();
+  const pill = page.locator('[data-kind="layout"]:is([data-cell="fixture/rc_filter"], [data-cell="rc_filter"]) .win-cell').first();
   await expect(pill).toBeVisible({ timeout: 30_000 });
-  const schematic = page.locator('.schematic[data-cell="fixture/rc_filter"] canvas.viewer').first();
+  const schematic = page.locator('.schematic:is([data-cell="fixture/rc_filter"], [data-cell="rc_filter"]) canvas.viewer').first();
   await closesThreeWays(page, pill, async () => {
     const c = (await schematic.boundingBox())!;
     return { x: c.x + c.width - 12, y: c.y + c.height - 12 };

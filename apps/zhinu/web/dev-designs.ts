@@ -16,7 +16,7 @@ export function devDesigns(): Plugin {
     name: "zhinu-dev-server",
     apply: "serve",
     configureServer(server) {
-      if (server.httpServer) attachSession(server.httpServer as never, roots);
+      if (server.httpServer) attachSession(server.httpServer as never, roots, { mcp: () => import("@zhinu/mcp/http").then((m) => m.mcpHttp) });
       server.middlewares.use((req, res, next) => {
         if (!handleApi(roots, req, res)) next();
       });

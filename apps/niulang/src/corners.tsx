@@ -12,9 +12,9 @@
  */
 import { cornerName, type Corner, type NamedRef } from "@niulang/core";
 import { askInChat, CardShell } from "./cards.tsx";
-import { measureFrom } from "./tools.tsx";
+import { measureFrom, shapeOf } from "./tools.tsx";
 import { type Card, type PickedCorner, useNiulang } from "./state.tsx";
-import type { Hit, Viewer } from "./viewer.ts";
+import type { Hit, Viewer } from "@qixi/view3d/viewer";
 
 type S = ReturnType<typeof useNiulang>;
 const xyz = (p: readonly number[]) => p.map((x) => (Math.abs(x) < 5e-5 ? 0 : x).toFixed(2)).join(", ");
@@ -48,7 +48,7 @@ async function cornerRef(s: S, c: PickedCorner, name?: string): Promise<NamedRef
   if (has && !name) return has;
   const spec = v.bodySpec(c.body);
   if (!spec) throw new Error("That corner's body isn't shown any more");
-  return s.call("ref.name", { body: spec.view.body.id, name: name ?? c.name, role: "other", faces: c.corner.faces, corner: c.corner.at });
+  return s.call("ref.name", { body: spec.view.body.id, name: name ?? c.name, role: "other", faces: c.corner.faces, corner: c.corner.at, ...shapeOf(spec) });
 }
 
 /**

@@ -8,6 +8,8 @@ import { crc32, deflateRawSync, inflateRawSync } from "node:zlib";
 export interface ZipEntry {
   name: string;
   data: Uint8Array;
+  /** A symbolic link (its Unix mode says so): `data` is where it points. Set by readZip only. */
+  link?: true;
 }
 
 /** DOS date/time for a fixed moment, so the same files give the same zip. */
@@ -65,25 +67,28 @@ export function writeZip(entries: ZipEntry[]): Buffer {
   return Buffer.concat([...parts, ...central, end]);
 }
 
-/** Read a zip (stored or deflated entries, via the central directory); checks each CRC. */
-export function readZip(buf: Uint8Array): ZipEntry[] {
+/** Read a zip (stored or deflated entries, via the central directory); checks each CRC. `limits`: for one that came from outside, the most files and unpacked bytes. */
+export function readZip(buf: Uint8Array, limits: { entries: number; bytes: number } = { entries: Infinity, bytes: Infinity }): ZipEntry[] {
   const b = Buffer.from(buf.buffer, buf.byteOffset, buf.byteLength);
   let end = -1;
   for (let i = b.length - 22; i >= Math.max(0, b.length - 65557); i--) if (b.readUInt32LE(i) === 0x06054b50) { end = i; break; }
   if (end < 0) throw new Error("not a zip file (no end of central directory)");
   const count = b.readUInt16LE(end + 10);
   let p = b.readUInt32LE(end + 16);
+  if (count > limits.entries) throw new Error(`zip: more than ${limits.entries} files`);
   const out: ZipEntry[] = [];
+  let room = limits.bytes;
   for (let k = 0; k < count; k++) {
     if (b.readUInt32LE(p) !== 0x02014b50) throw new Error("zip: bad central directory");
     const method = b.readUInt16LE(p + 10), crc = b.readUInt32LE(p + 16), size = b.readUInt32LE(p + 20);
-    const nameLen = b.readUInt16LE(p + 28), extra = b.readUInt16LE(p + 30), comment = b.readUInt16LE(p + 32), at = b.readUInt32LE(p + 42);
+    const nameLen = b.readUInt16LE(p + 28), extra = b.readUInt16LE(p + 30), comment = b.readUInt16LE(p + 32), mode = b.readUInt32LE(p + 38) >>> 16, at = b.readUInt32LE(p + 42);
     const name = b.subarray(p + 46, p + 46 + nameLen).toString("utf8");
     const start = at + 30 + b.readUInt16LE(at + 26) + b.readUInt16LE(at + 28);
     const body = b.subarray(start, start + size);
-    const data = method === 0 ? Buffer.from(body) : method === 8 ? inflateRawSync(body) : (() => { throw new Error(`zip: ${name} uses method ${method}`); })();
+    const data = method === 0 ? Buffer.from(body) : method === 8 ? inflateRawSync(body, Number.isFinite(room) ? { maxOutputLength: Math.max(1, room) } : {}) : (() => { throw new Error(`zip: ${name} uses method ${method}`); })();
     if (crc32(data) !== crc) throw new Error(`zip: ${name} is damaged (CRC)`);
-    out.push({ name, data });
+    if ((room -= data.length) < 0) throw new Error(`zip: more than ${limits.bytes} bytes unpacked`);
+    out.push({ name, data, ...((mode & 0o170000) === 0o120000 ? { link: true as const } : {}) });
     p += 46 + nameLen + extra + comment;
   }
   return out;

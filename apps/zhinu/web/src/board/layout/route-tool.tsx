@@ -15,6 +15,7 @@
  */
 import { poly, type Layout, type NmPoint, type PlannedRoute, pointFeatureDistance, type RouteItem, routeItems, unrouteOps } from "@zhinu/board";
 import type { AutorouteSummary } from "@zhinu/core";
+import { plainError } from "@qixi/workbench";
 import { useSyncExternalStore } from "react";
 import { stepLayer } from "./builtin-tools.ts";
 import { editor, toMm, useEditor } from "./store.ts";
@@ -146,7 +147,11 @@ registerLayoutTool({
       if (k === "+" || k === "=" || k === "PageUp") return (void via(ctx, -1), true);
       if (k === "-" || k === "PageDown") return (void via(ctx, 1), true);
       // Back: undo the last placed piece and stop (start again from where it now ends).
-      if (k === "Backspace") return (void ctx.client?.call("layout.undo", {}), setRs({ active: undefined, note: "Took the last piece back." }), true);
+      if (k === "Backspace") {
+        setRs({ active: undefined, note: "Taking the last piece back…" });
+        void ctx.client?.call("layout.undo", {}).then(() => setRs({ note: "Took the last piece back." }), (e: unknown) => setRs({ note: `The last piece is still there. ${plainError(e)}` }));
+        return true;
+      }
       return false;
     }
     if (rs.plain.length) {

@@ -10,6 +10,7 @@ import { type Browser, expect, type Page, test } from "@playwright/test";
 import { type Actor, connectSession, type Project, type SessionClient } from "@zhinu/core";
 import { openBoardViewer } from "../open-window.ts";
 import { HAS_KICAD_DEMOS, NO_KICAD_DEMOS } from "../standalone.ts";
+import { endServer } from "../end-server.ts";
 import { e2eTmp } from "../run-tmp.ts";
 
 const PORT = Number(process.env.QIXI_E2E_PORT ?? 5208) + 1;
@@ -41,7 +42,7 @@ test.afterEach(() => {
   rpc?.close();
   rpc = undefined;
 });
-test.afterAll(() => void server?.kill());
+test.afterAll(() => endServer(server));
 
 async function both(page: Page, name: string) {
   for (const colorScheme of ["light", "dark"] as const) {
@@ -71,11 +72,12 @@ test("two people on one cell see each other, and the later of two moves wins", a
   test.setTimeout(300_000);
   const ben = await signIn(browser, link);
   await ben.getByRole("button", { name: "Settings", exact: true }).click();
-  await ben.getByRole("button", { name: /People and devices/ }).or(ben.getByRole("tab", { name: /People and devices/ })).first().click();
-  await ben.getByLabel("Name of the person").fill("Mei");
-  await ben.getByRole("group", { name: "What they may do" }).getByRole("button", { name: "Editor" }).click();
+  await ben.getByRole("tab", { name: "Server", exact: true }).click();
+  await ben.getByRole("button", { name: "Invite someone…" }).click();
+  await ben.getByLabel("Their name").fill("Mei");
+  await ben.getByRole("group", { name: "Invite someone" }).getByLabel("Permissions").selectOption({ label: "Edit" });
   await ben.getByRole("button", { name: "Make a link" }).click();
-  const invite = await ben.getByLabel("Sign-in link").inputValue();
+  const invite = await ben.getByLabel("Their link").inputValue();
 
   await ben.goto(`${BASE}/?design=${encodeURIComponent(CELL)}`);
   await expect(ben.locator(SHEET).first()).toHaveAttribute("data-view", /scale/, { timeout: 60_000 });

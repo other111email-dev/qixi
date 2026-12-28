@@ -3,8 +3,9 @@
  * built from the session (one command per change, Zhinü D0004) and what the tool passes in; each setting says
  * who it applies to (D0296). Zhinü's Features page (D0127) is the Add-ons and Agents ask sections now.
  */
-import { PeopleSection } from "./People.tsx";
-import { actorLabel, type Actor, type AlwaysRule, CLAUDE_CODE_MODE_DEFAULT, CLAUDE_CODE_MODES, type ClaudeCodeMode, type CommandUsage, type FeatureInfo, type FeaturesState, PLOT_GESTURE_ACTIONS, PLOT_GESTURES, type PlotGesture, type PlotGestureAction, type Prefs, resolvePlotMouse, type SessionClient } from "@zhinu/core";
+import { kbIdHere, kbPage } from "../kbs/kbs.ts";
+import { lazyPanel } from "../lazy-panel.tsx";
+import { actorLabel, type Actor, type AlwaysRule, CLAUDE_CODE_MODE_DEFAULT, CLAUDE_CODE_MODES, type ClaudeCodeMode, type CommandUsage, type FeatureInfo, type FeaturesState, PLOT_GESTURE_ACTIONS, PLOT_GESTURES, type PlotGesture, type PlotGestureAction, type Prefs, resolvePlotMouse, type SessionClient, type AccessMe, kbAddress, kbPrefix } from "@zhinu/core";
 import { type ReactNode, useEffect, useState } from "react";
 import { COMPANION_DEFAULTS, type CompanionSettings } from "../companion/settings.ts";
 import { setKeyStripHidden, useKeyStripHidden } from "../commands/registry.ts";
@@ -16,11 +17,19 @@ import { ReportProblem } from "./ReportProblem.tsx";
 import { Setting, type SettingsSection } from "./Settings.tsx";
 import type { ShellTheme } from "../shell/ShellBar.tsx";
 
+// Not on the first screen: loaded when the section is first shown.
+const BackupsSection = lazyPanel(() => import("./Backups.tsx"), "BackupsSection");
+const PeopleSection = lazyPanel(() => import("./People.tsx"), "PeopleSection");
+const ServerSection = lazyPanel(() => import("./Server.tsx"), "ServerSection");
+const KnowledgeBasesSection = lazyPanel(() => import("./KnowledgeBases.tsx"), "KnowledgeBasesSection");
+/** Owners of a Qixi where people sign in have this page; it holds People and devices too. */
+const hasServerPage = (me: AccessMe | undefined): boolean => me?.level === "owner" && me.signIn;
+
 /** What the sections need of the session (Zhinü's client, or Niulang's with its own methods too). */
-export type SettingsClient = Pick<SessionClient, "call" | "on" | "hello">;
+export type SettingsClient = Pick<SessionClient, "call" | "on" | "hello" | "closed">;
 
 /** What someone who isn't the owner finds in Settings (Qixi Q0058): their own choices; the rest is refused to them. */
-const FOR_EVERYONE = ["people", "hotkeys", "display", "companion", "about", "plot"];
+const FOR_EVERYONE = ["people", "kbs", "hotkeys", "display", "companion", "about", "plot"];
 
 export type SettingsApp = "zhinu" | "niulang";
 const APP_NAME: Record<SettingsApp, string> = { zhinu: "Zhinü", niulang: "Niulang" };
@@ -58,6 +67,8 @@ export interface SharedSectionsOptions {
   features: FeaturesState | undefined;
   /** Agents waiting for the shared parts (useSharedAsks). */
   sharedAsks: number;
+  /** People who ask to join (useJoinAsks). */
+  joinAsks: number;
   /** Engineers change workspace and computer settings (Zhinü D0069). */
   admin: boolean;
   prefs: Prefs;
@@ -109,6 +120,7 @@ export function AddonsSection({ o }: { o: SharedSectionsOptions }) {
       </div>
       <div className="rv-title">{m.description}</div>
       <div className="muted feature-why">
+        {m.on && m.neededBy.length > 0 && <>Stays on while {m.neededBy.map(name).join(", ")} {m.neededBy.length > 1 ? "are" : "is"} on. </>}
         {m.depends.length > 0 && <>Needs {m.depends.map(name).join(", ")}. </>}
         {m.why} <span title="Decision records (DECISIONS.md lists them by id)">{m.decisions.map((d) => (/^\d/.test(d) ? `D${d}` : d)).join(" ")}</span>
       </div>
@@ -214,7 +226,13 @@ export function AgentsSection({ o }: { o: SharedSectionsOptions }) {
           {AGENT_MODES.map((m) => <option key={m.value} value={m.value}>{m.label}: {m.line}</option>)}
         </select>
       </Setting>
-      <Setting id="claude-code-mode" label="Claude Code" scope="person" hint="When the chat model is Claude Code: its own mode for new chats (each chat can change its own in the menu under the message box). Whatever the mode, design files change only through Zhinü's commands, and anything leaving the computer asks (Qixi Q0015).">
+      <Setting id="agent-libraries" label="Arduino libraries" scope="person" hint="When a program an agent works on needs a library that isn't on this computer. Ask me first: the chat shows what it is, who made it, its licence and size and why it is needed, and waits for your answer. Go ahead: the agent downloads it. Either way it comes from Arduino's own list, is checked against it and goes into your Arduino folder. No agent tool can change this (Zhinü D0540).">
+        <select value={o.prefs.agentLibraries ?? "ask"} onChange={(e) => o.setPrefs({ agentLibraries: e.target.value as "ask" | "go" })} aria-label="Arduino libraries">
+          <option value="ask">Ask me first</option>
+          <option value="go">Go ahead</option>
+        </select>
+      </Setting>
+      <Setting id="claude-code-mode" label="Claude Code" scope="person" hint="When the chat model is Claude Code: its own mode for new chats (each chat can change its own: click the model under the message box). Whatever the mode, design files change only through Zhinü's commands, and anything leaving the computer asks (Qixi Q0015).">
         <select value={mode} onChange={(e) => o.setPrefs({ claudeCodeMode: e.target.value as ClaudeCodeMode })} aria-label="Claude Code mode for new chats">
           {CLAUDE_CODE_MODES.map((m) => <option key={m.value} value={m.value}>{m.label}: {m.line}</option>)}
         </select>
@@ -424,10 +442,10 @@ export function AboutSection({ o }: { o: SharedSectionsOptions }) {
   const [qixi, setQixi] = useState<QixiAbout | null>();
   useEffect(() => {
     let live = true;
-    fetch("/api/licenses")
+    fetch(kbAddress("/api/licenses"))
       .then((r) => (r.ok ? (r.json() as Promise<LicenceIndex>) : null))
       .then((x) => live && setIndex(x), () => live && setIndex(null));
-    fetch("/api/about")
+    fetch(kbAddress("/api/about"))
       .then((r) => (r.ok ? (r.json() as Promise<QixiAbout>) : null))
       .then((x) => live && setQixi(x), () => live && setQixi(null));
     return () => { live = false; };
@@ -444,9 +462,9 @@ export function AboutSection({ o }: { o: SharedSectionsOptions }) {
       <div className="about-licence" role="group" aria-label="Qixi's licence">
         <p>
           <strong>{QIXI_LICENCE_LINE}</strong>{" "}
-          <a href={qixi?.licenceText ?? "/api/about/license"} target="_blank" rel="noopener">Read the licence</a>
+          <a href={kbAddress(qixi?.licenceText ?? "/api/about/license")} target="_blank" rel="noopener">Read the licence</a>
           {" · "}
-          <a href={qixi?.notice ?? "/api/about/notice"} target="_blank" rel="noopener">Notice</a>
+          <a href={kbAddress(qixi?.notice ?? "/api/about/notice")} target="_blank" rel="noopener">Notice</a>
         </p>
         <p>
           <strong>Your designs are yours.</strong> What you make with Qixi (schematics, boards, mechanical parts, knowledge bases, exports, fab files) isn't covered by Qixi's licence. Qixi's own content that it copies into your designs (templates, the fab technology files, its generic parts) is CC0, free to use anywhere; the Notice lists it, and third-party content keeps its own licence.
@@ -463,7 +481,7 @@ export function AboutSection({ o }: { o: SharedSectionsOptions }) {
       </p>
       <h4>Third-party licences</h4>
       <p>
-        <a className="about-link" href="/api/licenses/page" target="_blank" rel="noopener">Open the licence list</a>
+        <a className="about-link" href={kbAddress("/api/licenses/page")} target="_blank" rel="noopener">Open the licence list</a>
         <span className="muted"> (on this computer; no network needed)</span>
       </p>
       {index === undefined && <p className="muted">Loading…</p>}
@@ -474,7 +492,7 @@ export function AboutSection({ o }: { o: SharedSectionsOptions }) {
           <ul className="about-licences" aria-label="Licence texts">
             {index.files.map((f) => (
               <li key={f.file}>
-                <a href={`/api/licenses/${encodeURIComponent(f.file)}`} target="_blank" rel="noopener">{f.title}</a>
+                <a href={kbAddress(`/api/licenses/${encodeURIComponent(f.file)}`)} target="_blank" rel="noopener">{f.title}</a>
                 <div className="muted settings-hint">{f.covers}</div>
               </li>
             ))}
@@ -490,6 +508,8 @@ export function AboutSection({ o }: { o: SharedSectionsOptions }) {
  * where they go: { after: "chat", section }).
  */
 export function sharedSections(o: SharedSectionsOptions, extra: { after: string; section: SettingsSection }[] = []): SettingsSection[] {
+  // The server's own pages are in its shared knowledge base: its AI and its backups are that one's (Q0119).
+  const elsewhere = !!kbPrefix() && kbIdHere() !== "shared";
   const base: SettingsSection[] = [
     { id: "addons", title: "Add-ons", words: ["features", "modules", "plugins", "on", "off", "all", "core", "niulang", "zhinu", "lab", "faults", "companion", "session map", "layout"], render: () => <AddonsSection o={o} /> },
     { id: "agents-ask", title: "Agents ask", words: ["requests", "allow", "refuse", "approve", "permission", "agent"], ...((o.features?.pending.length ?? 0) + o.sharedAsks ? { badge: (o.features?.pending.length ?? 0) + o.sharedAsks } : {}), render: () => <AgentsAskSection o={o} /> },
@@ -499,7 +519,14 @@ export function sharedSections(o: SharedSectionsOptions, extra: { after: string;
     { id: "display", title: "Display", words: ["theme", "dark", "light", "colours", "colors", "look", "ink", "drawings", "agents", "page", "selection", "lasso", "box", "info panel", "fields", "grid", "background", "dots"], render: () => <DisplaySection o={o} /> },
     { id: "companion", title: "Companion", words: ["breaks", "timer", "night", "sleep", "weather", "sky", "roam", "animation", "seasons", "hemisphere", "pet"], render: () => <CompanionSection o={o} /> },
     { id: "kb", title: "Knowledge base", words: ["kb", "path", "folder", "knowledge base", "who", "me", "role", "engineer", "technician", "user"], render: () => <KbSection o={o} /> },
-    { id: "people", title: "People and devices", words: ["share", "invite", "link", "sign in", "sign out", "login", "phone", "device", "owner", "editor", "viewer", "access", "who may connect", "remove"], render: () => <PeopleSection client={o.client} toast={o.toast} /> },
+    // On a server with several (Q0117): the ones the person is in.
+    ...(kbPrefix() ? [{ id: "kbs", title: "Your knowledge bases", words: ["private", "own", "shared", "people", "invite", "together", "new", "switch", "leave", "rename", "deleted", "bring back"], render: () => <KnowledgeBasesSection /> }] : []),
+    // Where people sign in, an owner has them on the Server page, with the AI each may use.
+    hasServerPage(o.client.hello.access)
+      ? { id: "people", title: "Server", words: ["server", "people", "devices", "share", "invite", "link", "sign in", "sign out", "login", "phone", "device", "owner", "edit", "view", "access", "who may connect", "remove", "ai", "key", "model", "limit", "credits", "running", "jobs", "stop", "disk", "memory", "backup", "status", "ask", "join", "asks", "waiting"], ...(o.joinAsks ? { badge: o.joinAsks } : {}), render: () => elsewhere ? <p>The server's people, AI and backups are in <a href={kbPage("shared")}>Shared</a>: open Settings, Server there.</p> : <ServerSection client={o.client} me={o.client.hello.access!} toast={o.toast} /> }
+      : { id: "people", title: "People and devices", words: ["share", "invite", "link", "sign in", "sign out", "login", "phone", "device", "owner", "editor", "viewer", "access", "who may connect", "remove"], render: () => <PeopleSection client={o.client} toast={o.toast} /> },
+    // A Qixi on a server only (Q0065).
+    ...(o.client.hello.access?.backups && !elsewhere ? [{ id: "backups", title: "Backups", words: ["backup", "copy", "download", "restore", "disk", "save", "safe", "keys", "server"], render: () => <BackupsSection client={o.client} /> }] : []),
     { id: "session-map", title: "Session map", words: ["who is connected", "models", "what leaves this computer", "cloud", "privacy", "audio", "voice", "wires", "agents", "connections"], render: () => <SessionMapSection o={o} /> },
     { id: "usage", title: "Usage", words: ["chat commands", "counts", "statistics", "slash"], render: () => <UsageSection o={o} /> },
     { id: "about", title: "About", words: ["about", "licences", "licenses", "licence", "license", "agpl", "gpl", "source", "source code", "version", "credits", "open source", "third-party", "notices", "open cascade", "occt", "newer", "update", "upgrade", "release", "report", "problem", "bug", "error", "crash", "issue", "feedback"], render: () => <AboutSection o={o} /> },

@@ -8,7 +8,7 @@ import { relative } from "node:path";
 import { type Actor, blockFields, blockText, connectionsOf, describeConnection, type InterconnectTable, type SystemNetlist, boardInterface, CABLE_FIELDS, interconnectCsv, interconnectProblems, interconnectTable, progress as icProgress, rowState, type CommandCall, crossBoardNets, describeSystem, type Engine, INTERFACE_FIELD, instancePaths, isSystem, isCableDesign, isContactBlock, ITEM_FIELD, type Methods, otherEnd, type Project, qualify, type SystemNet, type SystemRef, systemBlocks, systemNetlist, traceAcrossBoards } from "@zhinu/core";
 import { blockLibId, blockSymbol } from "@zhinu/kicad-io";
 import { findDesigns, loadDesignAt } from "@zhinu/kb-zhinu";
-import { relKey, cellIndex, uniqueCellId, writeNode } from "@zhinu/kb-host";
+import { relKey, cellIndex, cellIndexOnce, uniqueCellId, writeNode } from "@zhinu/kb-host";
 import { inTestbenchesFolder, isTestbench, readCellReadme } from "@zhinu/kb";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -53,10 +53,10 @@ export function systemHandlers(host: SystemHost): Handlers {
   };
   /** Items resolve to the open design's live state, else from disk. */
   const resolver = () => {
-    const w = ws(), open = openItem(), cache = new Map<string, Project | undefined>();
+    const w = ws(), open = openItem(), cache = new Map<string, Project | undefined>(), index = cellIndexOnce(w);
     return (itemIn: string) => {
       // A block saved before kbSchemaVersion 6 names its design's old folder (Qixi Q0008): follow it.
-      const item = resolveDesignDir(w, itemIn);
+      const item = resolveDesignDir(w, itemIn, index);
       if (item === open) return host.engine().state;
       if (!cache.has(item)) cache.set(item, loadItem(w, item));
       return cache.get(item);
@@ -65,8 +65,8 @@ export function systemHandlers(host: SystemHost): Handlers {
   let lastRow: string | undefined;
   /** One name for a block's cell however it is linked (a cell id, Qixi Q0007, or an old folder path): its design folder. */
   const canon = () => {
-    const w = ws(), seen = new Map<string, string>();
-    return (item: string) => seen.get(item) ?? (seen.set(item, resolveDesignDir(w, item)), seen.get(item)!);
+    const w = ws(), seen = new Map<string, string>(), index = cellIndexOnce(w);
+    return (item: string) => seen.get(item) ?? (seen.set(item, resolveDesignDir(w, item, index)), seen.get(item)!);
   };
   /** A design folder's id in the session (what `cell.open` takes). */
   const idOf = (item: string) => {
@@ -82,16 +82,16 @@ export function systemHandlers(host: SystemHost): Handlers {
   const systemsOfOpen = (): SystemRef[] => {
     const w = ws(), open = openItem();
     if (open === undefined) return [];
-    const resolve = resolver();
+    const resolve = resolver(), canonical = canon(), index = cellIndexOnce(w);
     const ids = new Map(scanWorkspace(ws()).map((d) => [relKey(ws(), d.dir), d.id]));
     const found: { ref: SystemRef; inside: Set<string> }[] = [];
     for (const item of findDesigns(w)) {
       if (item === open) continue;
       const p = resolve(item);
       if (!p || !isSystem(p)) continue;
-      const raw = systemNetlist(p, resolve, { item, canonical: canon() });
+      const raw = systemNetlist(p, resolve, { item, canonical });
       // Blocks saved before kbSchemaVersion 6 name the old folder: compare where they are now (Qixi Q0008).
-      const sn = { ...raw, instances: raw.instances.map((i) => ({ ...i, item: resolveDesignDir(w, i.item) })) };
+      const sn = { ...raw, instances: raw.instances.map((i) => ({ ...i, item: resolveDesignDir(w, i.item, index) })) };
       const paths = instancePaths(sn, open);
       if (paths.length) found.push({ ref: { item, name: p.name, paths, ...(ids.get(item) ? { id: ids.get(item)! } : {}) }, inside: new Set(sn.instances.filter((i) => i.path).map((i) => i.item)) });
     }

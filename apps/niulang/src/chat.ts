@@ -4,8 +4,8 @@
  * slash commands that answer with no model (hard rule 1): `/fit`, `/across`, `/items`, `/check`. The commands
  * run the same tool code as the agent (`NIULANG_TOOLS`), so a person with no model gets the same words.
  */
-import { type ChatHost, createChatStore, type SlashCommand } from "@qixi/workbench";
-import { NIULANG_TOOLS, type NiulangCall } from "@niulang/kb/tools";
+import { type ChatHost, type ChatRoomsHost, createChatStore, type SlashCommand } from "@qixi/workbench";
+import type { NiulangCall } from "@niulang/kb/tools";
 import { CHAT_LIST_VERSION } from "@zhinu/core";
 import type { ChatAgentState, ChatAttachment, ChatEvent, ChatExchange, ChatList, ChatStatus, ChatSummary, ClaudeCodeMode, PermissionAnswer } from "@zhinu/core";
 
@@ -20,7 +20,9 @@ export const niulangChatInk: Pick<ChatHost, "attachInk"> = {
   },
 };
 
-const tool = (name: string) => {
+/** The agent's tools load with the first command that needs one: 140 KB that no first screen uses (batch 46). */
+const tool = async (name: string) => {
+  const { NIULANG_TOOLS } = await import("@niulang/kb/tools");
   const t = NIULANG_TOOLS.find((x) => x.name === name);
   if (!t) throw new Error(`No Niulang tool ${name}`);
   return t;
@@ -61,7 +63,7 @@ export function niulangCommands(c: CommandContext): SlashCommand[] {
       async run(args) {
         const a = await assemblyFor(c, args);
         if ("error" in a) return a;
-        return { text: fence(await tool("niulang_fit").run({ assembly: a.assembly }, c.call)) };
+        return { text: fence(await (await tool("niulang_fit")).run({ assembly: a.assembly }, c.call)) };
       },
     },
     {
@@ -71,14 +73,14 @@ export function niulangCommands(c: CommandContext): SlashCommand[] {
         const a = await assemblyFor(c, args);
         if ("error" in a) return a;
         if (!a.rest) return { error: "Across what? For example `/across P5` or `/across Standoff 2`." };
-        return { text: await tool("niulang_across").run({ assembly: a.assembly, subject: a.rest }, c.call) };
+        return { text: await (await tool("niulang_across")).run({ assembly: a.assembly, subject: a.rest }, c.call) };
       },
     },
     {
       name: "items",
       help: "the cells in the knowledge base: parts, assemblies, boards",
       async run() {
-        return { text: fence(await tool("niulang_cells").run({}, c.call)) };
+        return { text: fence(await (await tool("niulang_cells")).run({}, c.call)) };
       },
     },
     {
@@ -112,7 +114,7 @@ export function chatReady(s: ChatStatus | undefined): { model?: string; ready: b
 }
 
 /** The session's chat as a ChatHost; status and commands are read when used (the app's latest). */
-export function niulangChatHost(client: ChatClient, live: { current: { commands: SlashCommand[]; status: ChatStatus | undefined; settled?: () => Promise<unknown> } }): ChatHost {
+export function niulangChatHost(client: ChatClient, live: { current: { commands: SlashCommand[]; status: ChatStatus | undefined; settled?: () => Promise<unknown> } }, rooms?: ChatRoomsHost): ChatHost {
   return {
     status: () => chatReady(live.current.status),
     send: (text, attachments, focus) => client.call("chat.send", { text, ...(attachments.length ? { attachments } : {}), ...(focus ? { focus } : {}) }).then(() => undefined),
@@ -137,6 +139,8 @@ export function niulangChatHost(client: ChatClient, live: { current: { commands:
       return live.current.commands;
     },
     attachInk: niulangChatInk.attachInk,
+    // Shared rooms (Qixi Q0122), while the add-on is on.
+    ...(rooms ? { rooms } : {}),
     // Claude Code's cards and mode (Qixi Q0015), the same as Zhinü's.
     agent: {
       answer: (id, answer) => client.call("chat.permission", { id, answer }).then(() => undefined),

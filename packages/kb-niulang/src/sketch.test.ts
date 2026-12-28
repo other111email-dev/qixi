@@ -50,6 +50,36 @@ describe("niulang.sketch.* in the session", () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
+  it("a pad never writes back an older sketch: by id it takes the saved one, an old copy is refused, the same copy is fine", async () => {
+    const b = await join_(url, ben), g = await join_(url, agent), P = { item: "late", length: 5 };
+    const box = [{ op: "box", from: [0, 0], to: [20, 10] }] as never;
+    const was = (await b.call("niulang.sketch.edit", { sketch: "late-outline", item: "late", itemTitle: "Late", ops: box })).sketch;
+    const { feature } = await b.call("niulang.pad", { ...P, sketch: was });
+    expect(feature.sketch).toBe("late-outline");
+    await g.call("niulang.sketch.edit", { sketch: "late-outline", ops: [{ op: "add", infer: false, element: { id: "later", type: "circle", center: [10, 5], radius: 2 } }] as never });
+    const saved = async () => (await b.call("niulang.sketch.get", { sketch: "late-outline" })).sketch;
+    const holes = async () => (await saved()).elements.filter((e) => e.type === "circle").length;
+    for (const c of [b, g]) {
+      await expect(c.call("niulang.pad", { ...P, feature: feature.id, sketch: was })).rejects.toThrow(/isn't this copy of it any more.*Nothing was made.*late-outline/);
+      await expect(c.call("niulang.pad", { ...P, sketch: was })).rejects.toThrow(/isn't this copy/);
+      await expect(c.call("niulang.feature.edit", { feature: feature.id, set: { sketch: was } } as never)).rejects.toThrow(/isn't this copy/);
+      expect(await holes()).toBe(1);
+    }
+    // Through the agent's tools too, which complete a new outline's constraints and drop its id.
+    const viaTool = (name: string, a: object) => NIULANG_TOOLS.find((t) => t.name === name)!.run(a as never, ((m: string, p: object) => g.call(`niulang.${m}` as never, p as never)) as never);
+    await expect(viaTool("niulang_pad", { ...P, feature: feature.id, sketch: was })).rejects.toThrow(/isn't this copy/);
+    await expect(viaTool("niulang_feature_add", { item: "late", feature: { feature: "pocket", length: 1, sketch: was } })).rejects.toThrow(/isn't this copy/);
+    expect(await holes()).toBe(1);
+    expect((await b.call("niulang.sketch.list", { item: "late" })).map((s) => s.id)).toEqual(["late-outline"]);
+    const again = await b.call("niulang.pad", { ...P, feature: feature.id, sketch: "late-outline" });
+    expect(again.props.volume).toBeCloseTo((200 - 4 * Math.PI) * 5, 3);
+    // The copy as it is saved now goes too, and changes nothing in it.
+    expect((await b.call("niulang.pad", { ...P, feature: feature.id, sketch: await saved() })).props.volume).toBeCloseTo(again.props.volume, 6);
+    expect(await viaTool("niulang_pad", { ...P, feature: feature.id, sketch: await saved() })).toMatch(/made body/);
+    expect(await holes()).toBe(1);
+    await expect(b.call("niulang.pad", { ...P, sketch: "no-such" })).rejects.toThrow(/no sketch "no-such"/);
+  }, 120_000);
+
   it("Ben draws the bracket on XY, constrains it fully, pads it, and a changed width re-pads", async () => {
     const b = await join_(url, ben);
     const s = await b.call("niulang.sketch.edit", { sketch: "bracket-profile", item: "bracket", itemTitle: "Bracket", title: "Base sketch", support: { kind: "datum", plane: "XY" }, ops: BRACKET_OPS });

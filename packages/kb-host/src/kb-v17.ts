@@ -23,7 +23,7 @@
  * steps a knowledge base has had is in `kb.json` (`kbV17Steps`); the version is bumped last; the log is
  * `_kb/local/migrations/kb-v17-<time>.json`. Idempotent: a second run finds only the unmatched boards, and leaves them.
  */
-import { lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { inFolder, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "./confined-fs.ts";
 import { basename, dirname, join } from "node:path";
 import { acrossPlaces, cellWhiteboardFile, cellWhiteboardOf, isAcrossFileName, parseInkAcrossFile, whiteboardFileName, whiteboardHasContent } from "@zhinu/core";
 import { CHAT_INK_DIR, CHAT_WHITEBOARDS_DIR, KB_BACKUPS_DIR, KB_CONFIG_PATH, KB_MIGRATIONS_DIR, KB_TRASH_DIR, LIBRARY_STEP_KB_VERSION, PROJECTS_DIR, WHITEBOARD_VIEW_DIR, WHITEBOARD_VIEW_KB_VERSION } from "@zhinu/kb";
@@ -365,7 +365,7 @@ function replayedBoards(plan: { moves?: V6Move[]; edits?: { rel: string; text: s
  * Bring a knowledge base at kbSchemaVersion 16 to 17 (see the top of this file). `dryRun`: the plan only. Tests:
  * `_crashAfter` stops as a crash would after that many moves / writes.
  */
-export function migrateKbV17(kb: string, opts: { dryRun?: boolean; now?: string; by?: string; _crashAfter?: number } = {}): KbV17Migration {
+function migrateKbV17In(kb: string, opts: { dryRun?: boolean; now?: string; by?: string; _crashAfter?: number } = {}): KbV17Migration {
   const cfgPath = join(kb, KB_CONFIG_PATH);
   const cfg = readJson<Record<string, unknown>>(cfgPath);
   const from = Number(cfg?.kbSchemaVersion ?? 1);
@@ -424,4 +424,9 @@ export function leftoverWhiteboardFindings(kb: string): { severity: "warning"; c
     path,
     message: "a whiteboard outside a cell: a whiteboard is a view of a cell (Qixi Q0031), and the kbSchemaVersion 17 migration found no cell this one names; move it into a cell's views/whiteboard/ (or to the trash) by hand",
   }));
+}
+
+/** Held to its folder: a path a file made up can't lead out of it (confined-fs.ts). */
+export function migrateKbV17(...a: Parameters<typeof migrateKbV17In>): ReturnType<typeof migrateKbV17In> {
+  return inFolder(a[0], () => migrateKbV17In(...a));
 }

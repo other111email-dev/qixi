@@ -121,6 +121,9 @@ test("scan, /bringup in the chat with no model: two steps pass, one fails into t
   const box = chat.getByLabel("Message");
   await box.fill("/units failing");
   await box.press("Enter");
+  // Its own answer: the bring-up's above it names the unit too, so waiting for the serial alone was met before /units
+  // had answered, and /usage, asked then, could be answered first (batch 46 item 1).
+  await expect(chat.locator(".msg-ai").last()).toContainText("1 unit failing:");
   await expect(chat.locator(".msg-ai").last()).toContainText(serial);
   await box.fill("/usage");
   await box.press("Enter");

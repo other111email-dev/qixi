@@ -60,6 +60,7 @@ import {
 import { importKicadPcb } from "./pcb.ts";
 import { A, atom, child, children, isList, L, parseSExpr, printSExpr, S, type SAtom, type SExpr, type SList } from "./sexpr.ts";
 import type { Stackup } from "@zhinu/board";
+import { expandBlocks } from "@zhinu/board";
 
 /** `.kicad_pcb` text → the layout database (through today's importer, pcb.ts). */
 export function importKicadLayout(text: string, fileName: string, opts: { fills?: boolean; technology?: Technology } = {}): Layout {
@@ -216,7 +217,9 @@ function padLayers(p: CellPad, side: "top" | "bottom"): SExpr[] {
   return p.kind === "connector" ? [...cu.map(S), S(`${face}.Mask`)] : [...cu.map(S), S(`${face}.Mask`), S(`${face}.Paste`)];
 }
 
-export function writeKicadPcb(db: Layout, opts: { title?: string } = {}): { text: string; warnings: string[] } {
+export function writeKicadPcb(dbIn: Layout, opts: { title?: string } = {}): { text: string; warnings: string[] } {
+  // KiCad has no cells in a board: a block is written as its footprints, tracks, vias and zones (D0541).
+  const db = expandBlocks(dbIn);
   const warnings: string[] = [];
   const warn = (m: string) => { if (!warnings.includes(m)) warnings.push(m); };
   const tech = db.technology;
@@ -335,7 +338,10 @@ export function writeKicadPcb(db: Layout, opts: { title?: string } = {}): { text
     // format(PCB_TRACK) for vias: type, at, size, drill, layers, unused-layer removal, locked, free, zone layers, tenting, padstack.
     const d = v.details;
     const ru = d?.removeUnused;
-    items.push(L("via", d?.type ? A(d.type) : undefined, at2("at", v.at), L("size", mmAtom(v.diameter)), L("drill", mmAtom(v.drill)), L("layers", S(v.from), S(v.to)),
+    // PCB_IO_KICAD_SEXPR::format writes the type of any via that isn't a through one; without it the parser makes it a
+    // through via whatever its layers say (PCB_VIA::SetLayerPair), so one made here says it too.
+    const ends = [v.from, v.to].sort().join(), type = d?.type ?? (ends === "B.Cu,F.Cu" ? undefined : "blind");
+    items.push(L("via", type ? A(type) : undefined, at2("at", v.at), L("size", mmAtom(v.diameter)), L("drill", mmAtom(v.drill)), L("layers", S(v.from), S(v.to)),
       ru ? L("remove_unused_layers", "yes") : undefined, ru ? L("keep_end_layers", ru.keepEnds ? "yes" : "no") : undefined,
       d?.locked ? L("locked", "yes") : undefined, d?.free ? L("free", "yes") : undefined,
       ru ? L("zone_layer_connections", ...(ru.flashed ?? []).map(S)) : undefined,

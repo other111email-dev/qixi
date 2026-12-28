@@ -5,7 +5,7 @@
  * Everything goes through the sim.setup.* / sim.runs.* / sim.testbench.* methods the window uses too (D0004), so
  * the agent's setup and the person's are the same thing.
  */
-import { describeSpec, formatSi, type ResultsTable, type SetupOp, type SimSetup, type SimRunSummary } from "@zhinu/core";
+import { simulationsOff, describeSpec, formatSi, type ResultsTable, type SetupOp, type SimSetup, type SimRunSummary } from "@zhinu/core";
 import { z } from "zod";
 import type { ToolContext, ToolDef } from "./tools.ts";
 
@@ -75,7 +75,7 @@ export const SIM_SETUP_TOOLS: ToolDef[] = [
   ),
   tool(
     "sim_setup_edit",
-    'Change the open cell\'s simulation setup, as the person would in the Simulation window (one history line, undoable with sim_setup_edit undo). Operations, in order: {op:"test.set", test:{name, enabled?}} (the test file <name>.cir is written with sim_file_write); {op:"test.remove", name}; {op:"variable.set", variable:{name, value, enabled?}} (a .param the circuit uses as {name}); {op:"parameter.set", parameter:{name, values:["10k","100k"]} or range:{from, to, steps, scale:"lin"|"log"}} (a variable, or a part\'s value by designator: R2); {op:"corner.set", corner:{name, temp?, vars?:{VDD:"8"}, models?}}; {op:"output.set", output:{test, name, kind:"expression"|"signal", expr, spec?:{min?, max?}, unit?, plot?, save?}} (an expression is a Python line on the point\'s signals with the computed-trace helpers: max(V("/OUT")), at(db20(V("/OUT")/V("/IN")), 1e3); earlier outputs of the same test are variables); {op:"options.set", options:{mode:"single"|"sweeps", jobs?, keepWaveforms?:"all"|"failed"|"none", saveAll?}}; {op:"sections.set", sections:{variables?, parameters?, corners?}}; {op:"config.set", config:"<name>"|null} (which config of the cell it runs, BOM & configs, Q0021; null: the default; the Netlist bindings are overrides on it); {op:"binding.set", binding:{path, view:"schematic"}}; and the *.remove ones. Set undo: true (and no ops) to undo the last setup change.',
+    'Change the open cell\'s simulation setup, as the person would in the Simulation window (one history line, undoable with sim_setup_edit undo). Operations, in order: {op:"test.set", test:{name, enabled?}} (the test file <name>.cir is written with sim_file_write); {op:"test.remove", name}; {op:"variable.set", variable:{name, value, enabled?}} (a .param the circuit uses as {name}); {op:"parameter.set", parameter:{name, values:["10k","100k"]} or range:{from, to, steps, scale:"lin"|"log"}} (a variable, or a part\'s value by designator: R2); {op:"corner.set", corner:{name, temp?, vars?:{VDD:"8"}, models?}}; {op:"output.set", output:{test, name, kind:"expression"|"signal", expr, spec?:{min?, max?}, unit?, plot?, save?}} (an expression is a Python line on the point\'s signals with the computed-trace helpers: max(V("/OUT")), at(db20(V("/OUT")/V("/IN")), 1e3); earlier outputs of the same test are variables); {op:"options.set", options:{mode:"single"|"sweeps", jobs?, keepWaveforms?:"all"|"failed"|"none", saveAll?, copper?:"drawn"|"board"}} (copper "board": the capacitance of the layout, worked out before with board_parasitics, is added; the warnings of the run say what is left out); {op:"sections.set", sections:{variables?, parameters?, corners?}}; {op:"config.set", config:"<name>"|null} (which config of the cell it runs, BOM & configs, Q0021; null: the default; the Netlist bindings are overrides on it); {op:"binding.set", binding:{path, view:"schematic"}}; and the *.remove ones. Set undo: true (and no ops) to undo the last setup change.',
     {
       ops: z.array(OpSchema).optional().describe("Setup operations (see the description)"),
       undo: z.boolean().optional(),
@@ -109,7 +109,7 @@ export const SIM_SETUP_TOOLS: ToolDef[] = [
     async (a, ctx) => {
       await needCell(ctx);
       const st = await ctx.call("sim.status", {});
-      if (!st.available) return `ngspice isn't installed on this computer: ${st.install ?? ""}`;
+      if (!st.available) return simulationsOff(st);
       const r = await ctx.call("sim.setup.run", { ...(a.why ? { why: a.why } : {}), ...(a.name ? { name: a.name } : {}), ...(a.mode ? { mode: a.mode } : {}), ...(a.jobs ? { jobs: a.jobs } : {}), wait: a.wait, ...(a.fill ? { fill: a.fill } : {}), ...(a.entry ? { entry: a.entry } : {}), ...(a.pins ? { pins: a.pins } : {}) });
       const slot = r.record.slot ? ` with ${r.record.slot.cell} in the slot (${r.record.slot.refs.join(", ")}, model ${r.record.slot.model})` : "";
       // Saved in a project cell (a library bench with a project's cell in its slot): not the open bench's run folder.
