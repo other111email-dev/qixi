@@ -4,7 +4,7 @@
 #
 # In order: scripts/server-machine.sh from nothing to signed in; a stranger's look from outside; signing in, WebSocket, a
 # simulation in the sandbox; an update, and back; a backup, and a restart of the machine; then the machine is destroyed,
-# and a new one gets the same Qixi from the backup file. Both ways are timed.
+# and a new one gets the same Qixi from the backup file. Both ways are timed. There several knowledge bases are turned on (Q0119).
 #
 # What it can't show: a certificate that browsers trust (Caddy makes one itself here), the provider's own firewall and
 # image, the speed of a rented machine, a person with a browser or a phone.
@@ -268,6 +268,41 @@ jobs:
         run: |
           ssh server 'mkdir -m 700 b && tar -xzf backup.tar.gz -C b && { diff -rq b/kb /var/lib/qixi/kb || true; } > d.txt; cat d.txt; echo "$(find b/kb -type f | wc -l) files in the backup"; ! grep "^Only in b" d.txt'
           node scripts/server-try.mjs "$URL" "$("$RUNNER_TEMP/invite" Owner owner)"
+      - name: Several knowledge bases, backed up, put back, updated and back
+        if: ${{ !cancelled() && steps.again.outcome == 'success' }}
+        # Q0119, with systemd's own walls around the service. On the second machine: there is no way back from it.
+        run: |
+          try() { node scripts/server-try-several.mjs "$URL" "$RUNNER_TEMP/several.json" "$@"; }
+          trap 'code=$?; if [ "$code" != 0 ]; then echo "The cells on the disk:"; ssh server "find /var/lib/qixi/kbs -name schematic.jsonl -printf \"%TT %p\\n\"" || true; fi; exit $code' EXIT
+          "$RUNNER_TEMP/timed" "kbs on" ssh server qixi-server kbs on
+          ssh server 'systemctl show qixi -p ReadWritePaths --value' | tee said.txt
+          grep -q "/var/lib/qixi/kbs" said.txt
+          id=$(try make "$("$RUNNER_TEMP/invite" Owner owner)" "$("$RUNNER_TEMP/invite" Lin editor)")
+          try add lamp-before
+          "$RUNNER_TEMP/timed" "backup of several" ssh server qixi-server backup
+          file=$(ssh server 'ls /var/backups/qixi/qixi-*.tar.gz' | tail -1)
+          ssh server "FILE=$file ID=$id bash -s" <<'END'
+          set -euo pipefail
+          other=/var/backups/qixi/others/$(basename "$FILE")
+          [ "$(stat -c "%U %a" /var/backups/qixi/others)" = "root 700" ]
+          tar -tzf "$other" >o.txt; grep -q "^kbs/$ID/" o.txt
+          tar -tzf "$FILE" >f.txt; if grep -E "^(kbs|config/kbs|config/knowledge-bases)" f.txt; then echo "FAILED: the owners' backup names other knowledge bases"; exit 1; fi
+          if runuser -u qixi -- ls /var/backups/qixi/others; then echo "FAILED: the service can read the others' backups"; exit 1; fi
+          END
+          try add lamp-after
+          ssh server qixi-server restore "$file" --only "$id"
+          try look --has lamp-before --not lamp-after
+          try add lamp-after
+          ssh server qixi-server restore "$file"
+          try look --has lamp-before --not lamp-after
+          "$RUNNER_TEMP/timed" "update with several" ssh server 'qixi-server update --from ~/qixi --unlisted'
+          try add lamp-later
+          "$RUNNER_TEMP/timed" "back with several" ssh server qixi-server back
+          try look --has lamp-before,lamp-later --not lamp-after
+          ssh server qixi-server kbs | tee said.txt
+          grep -q "$id .*in use" said.txt
+          ! grep -q Lin said.txt || exit 1
+          ssh server qixi-server status
       - name: The second machine's log
         if: ${{ always() }}
         run: ssh server 'journalctl -u qixi --no-pager -o cat | tail -60'

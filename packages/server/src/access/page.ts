@@ -152,6 +152,25 @@ ${services.length ? `<div class="with" role="group" aria-label="With an account"
 </main></body></html>`;
 }
 
+/** For somebody signed in who is in no knowledge base (Q0117): the one thing they can do is make their own. */
+export function nowherePage(o: { nonce: string; person: string; ask: string }): string {
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>Qixi</title><style nonce="${o.nonce}">${CSS}</style></head><body><main>
+<h1>You aren't in a knowledge base here yet</h1><p role="status">You're signed in as ${escape(o.person)}. Make one of your own, or ask whoever invited you to let you into theirs.</p>
+<p class="muted">In Qixi only you see your own. Whoever runs this server can get at everything on it, yours too: they can read its files, or sign in as you.</p><button id="own">Make my own</button>
+<script nonce="${o.nonce}">"use strict";
+const b = document.getElementById("own"), p = document.querySelector("p");
+b.onclick = async () => {
+  b.disabled = true;
+  try {
+    const r = await (await fetch("${o.ask}", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ do: "own" }) })).json();
+    if (r.made) return location.replace("/k/" + r.made + "/");
+    p.textContent = r.error || "That didn't work. Try again.";
+  } catch { p.textContent = "Qixi didn't answer. Try again."; }
+  b.disabled = false;
+};</script>
+</main></body></html>`;
+}
+
 /** Nothing but this page's own style and script runs or loads, and no other site may frame it. */
 /**
  * Pictures on the apps' pages come from this server or are made in the page, so an address that reaches a page (an AI's

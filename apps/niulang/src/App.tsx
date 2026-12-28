@@ -17,7 +17,7 @@ import { DockviewReact, type DockviewApi, type IDockviewPanelProps, themeAbyssSp
 import "dockview-react/dist/styles/dockview.css";
 import { drawMode, FilesWindow, sessionAcrossStore, setKeyStripHidden, filesWindow, onOpenHotkeyIndex, useFilesTab, PanelInkTarget, pressKey, registerCommands, registerOtherAppCommand, useLeavesMarker, settingsCommands, settingsSection, setUpWindows, ShellBar, UniversalInk, useDrawing, useFeaturesState, useJoinAsks, useSharedAsks, useRecent, windowActions, WindowTab, type WindowSetup } from "@qixi/workbench";
 import { useTheme } from "@qixi/ui";
-import { type Actor, keymapOf, showCombo } from "@zhinu/core";
+import { type Actor, keymapOf, showCombo, kbAddress } from "@zhinu/core";
 import { niulangChatInk } from "./chat.ts";
 import { NIULANG_CALL_EVENT, NiulangCompanion, useCompanionOn } from "./companion.tsx";
 import { BESIDE_VIEW_EVENT } from "./sketch-open.tsx";
@@ -52,7 +52,7 @@ const say = (text: string) => window.dispatchEvent(new CustomEvent(NIULANG_SAY, 
  * Zhinü's window buttons (batch 11 item 8, Niulang D0025, Zhinü D0255): Pop out, Maximise / Restore and
  * Close on every window; Dock and Close in a pop-out (the OS × docks it back too).
  */
-const WindowActions = windowActions({ popoutUrl: "/popout.html", toast: say });
+const WindowActions = windowActions({ popoutUrl: kbAddress("/popout.html"), toast: say });
 /** Every Niulang window, main and pop-outs: zoom on its own, the theme and Niulang's root class. */
 // Minimum widths (batch 36 M, Q0034): a 3D window needs room for its bar and feature pane; the rest take the shared ones.
 const WINDOWS: WindowSetup = { app: "niulang", rootClass: "niulang", each: niulangKeys.install, minWidth: (id) => (isViewId(id) ? 320 : undefined) };
@@ -363,7 +363,7 @@ function Connected({ client, me, theme }: { client: NiulangClient; me: Actor; th
               singleTabMode="fullwidth"
               defaultTabComponent={WindowTab}
               rightHeaderActionsComponent={WindowActions}
-              popoutUrl="/popout.html"
+              popoutUrl={kbAddress("/popout.html")}
               onReady={(e) => {
                 api.current = e.api;
                 setUpWindows(e.api, WINDOWS);

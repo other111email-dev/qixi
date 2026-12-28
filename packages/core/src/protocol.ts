@@ -138,11 +138,13 @@ export interface JoinOptions {
 
 /**
  * For an agent that opened or made a cell (batch 55 item 7): whether its person sees it. `window`: one of their windows is
- * on it now; else it is open for the agent alone, and `windows` says how many windows of theirs there are.
+ * on it now, in either app; else it is open for the agent alone, `windows` says how many windows of theirs there are, and
+ * `line` whether one of them says what an agent made (`agentMade`): Niulang's own page doesn't.
  */
 export interface ShownTo {
   window: boolean;
   windows: number;
+  line: boolean;
 }
 
 /** What kind of client a connection is (D0078). */
@@ -752,18 +754,18 @@ export interface Methods extends SimMethods, CodeMethods, ArduinoMethods, TextEd
    * This and the imports below (Qixi Q0101, additive): files imported before open the cell that is there, which `there`
    * names, unless `another` asks for one of its own. A cell that only has the name is a refusal, as `cell.create`'s.
    */
-  "cell.importNetlist": { params: { name?: string; text?: string; path?: string; another?: boolean; /** A person typed the name: a file that is here already is said (`error.there`, why "file") and not opened. */ named?: boolean }; result: { designId: string; there?: CellThere; also?: CellThere; format: string; parts: number; nets: number; warnings: string[] } };
+  "cell.importNetlist": { params: { name?: string; text?: string; path?: string; another?: boolean; /** A person typed the name: a file that is here already is said (`error.there`, why "file") and not opened. */ named?: boolean }; result: { designId: string; there?: CellThere; also?: CellThere; shown?: ShownTo; format: string; parts: number; nets: number; warnings: string[] } };
   /**
    * A design read in the page from another tool's files (e.g. Altium .SchDoc,
    * D0059), saved as a new design and opened; marked imported from `ref`.
    */
-  "cell.importProject": { params: { /** Empty: Qixi names it, with a number when that is taken. */ name: string; project: Project; ref: string; /** `filesHash` of the files it was read from. */ hash?: string; another?: boolean; /** As `cell.importNetlist`'s. */ named?: boolean }; result: { designId: string; there?: CellThere; also?: CellThere } };
+  "cell.importProject": { params: { /** Empty: Qixi names it, with a number when that is taken. */ name: string; project: Project; ref: string; /** `filesHash` of the files it was read from. */ hash?: string; another?: boolean; /** As `cell.importNetlist`'s. */ named?: boolean }; result: { designId: string; there?: CellThere; also?: CellThere; shown?: ShownTo } };
   /** Altium .SchDoc files on this computer as a new design (D0059). */
-  "cell.importAltium": { params: { paths: string[]; name?: string; another?: boolean }; result: { designId: string; there?: CellThere; also?: CellThere; warnings: string[]; parts: number } };
+  "cell.importAltium": { params: { paths: string[]; name?: string; another?: boolean }; result: { designId: string; there?: CellThere; also?: CellThere; shown?: ShownTo; warnings: string[]; parts: number } };
   /** A PADS Logic ASCII schematic export (.txt) on this computer as a new design (D0062). */
-  "cell.importPads": { params: { path: string; name?: string; another?: boolean }; result: { designId: string; there?: CellThere; also?: CellThere; warnings: string[]; parts: number } };
+  "cell.importPads": { params: { path: string; name?: string; another?: boolean }; result: { designId: string; there?: CellThere; also?: CellThere; shown?: ShownTo; warnings: string[]; parts: number } };
   /** An OrCAD Capture .DSN (Capture 16 and later) on this computer as a new design; experimental (D0061). */
-  "cell.importOrcad": { params: { path: string; name?: string; another?: boolean }; result: { designId: string; there?: CellThere; also?: CellThere; warnings: string[]; parts: number } };
+  "cell.importOrcad": { params: { path: string; name?: string; another?: boolean }; result: { designId: string; there?: CellThere; also?: CellThere; shown?: ShownTo; warnings: string[]; parts: number } };
   /** The open design as a netlist for another tool, written to exports/<format>/ (D0054). */
   "cell.exportNetlist": { params: { format: "orcadpcb2" | "pads" | "cadstar" | "cdl" | "protel" | "allegro" | "edif"; /** A row of the cell's table (Q0007): its unfitted parts are left out. */ row?: string }; result: { file: string; text: string } };
   /**

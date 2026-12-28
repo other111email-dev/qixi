@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { type AccessLevel, type Actor, connectSession, type SessionClient } from "@zhinu/core";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 process.env.ZHINU_KB = mkdtempSync(join(tmpdir(), "zhinu-mcp-kb-"));
 process.env.ZHINU_CONFIG_DIR = mkdtempSync(join(tmpdir(), "zhinu-mcp-cfg-"));
@@ -75,6 +75,10 @@ describe("a key for a program", () => {
     await new Promise((r) => setTimeout(r, 5));
     await post("/mcp", { authorization: `Bearer ${key}` });
     expect((await mine()).lastSeen! > first).toBe(true); // each call, not once a day
+    // That is for her: an owner's list of devices says the day, as for a browser.
+    const row = (await ben.call("access.list", {})).devices.find((d) => d.id === program.id)!;
+    expect(row.lastSeen).toBe(row.at);
+    expect(row).not.toHaveProperty("called");
   });
 
   it("works at its person's level: Mei's edits, Ann's only looks", async () => {
@@ -101,6 +105,18 @@ describe("a key for a program", () => {
     const raw = await join({ kind: "agent", id: "claude-x", model: "m", provider: "p" } as Actor);
     open.push(raw);
     for (const [m, p] of [["access.list", {}], ["ai.state", {}], ["server.state", {}], ["ai.program.add", { name: "more" }], ["ai.own.set", { kind: "anthropic", key: "x" }], ["chat.agent", { mode: "auto" }], ["chat.permission", { id: "x", answer: "allow" }], ["chat.send", { text: "hi" }]] as const) expect(await why(raw.call(m, p as never)), m).not.toBe("");
+  });
+
+  it("was last heard from when it called, not when its connection ended", async () => {
+    const { key, program } = await mei.call("ai.program.add", { name: "Idle" });
+    const mine = async () => (await mei.call("ai.programs", {})).programs.find((p) => p.id === program.id)!.lastSeen;
+    const c = await connectSession(`${base.replace("http", "ws")}/rpc`, { kind: "agent", id: "idle", model: "m", provider: "p" } as Actor, withHeaders({ authorization: `Bearer ${key}` }), 5000);
+    const called = await mine();
+    expect(called).toBeDefined();
+    await new Promise((r) => setTimeout(r, 20));
+    c.close();
+    await vi.waitFor(async () => expect((await ben.call("access.list", {})).devices.find((d) => d.id === program.id)!.connected).toBe(false));
+    expect(await mine()).toBe(called);
   });
 
   it("ends when its person ends it, in the middle of its session, and is nobody else's to end", async () => {

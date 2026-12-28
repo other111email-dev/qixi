@@ -175,6 +175,12 @@ ${cellUsage}
 
 Commands marked as add-ons (system, unit, lab, faults, bringup, diagnose, fit, fab) work where their add-on is on (D0127).`;
 
+// A knowledge base newer than this Qixi is left alone (Q0111).
+if (cmd && !values.help && !(cmd === "kb" && args[0] === "show" && values.md)) {
+  const newer = await (await import("./newer.ts")).whyNewer(cmd, args);
+  if (newer) fail(newer);
+}
+
 // Add-on subcommands (D0127): refused for a workspace where their add-on is off. The commands in this file are core
 // (features.test.ts checks), so they skip the check and its modules.
 if (cmd && !CLASSIC.has(cmd) && cmd !== "board") {

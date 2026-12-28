@@ -9,7 +9,7 @@ export { buildIndex, isIgnored, mergeHints, type BuildOptions } from "./build.ts
 export { extractFile, isPlotViewPath, implicitId, normAbout, titleFromAbout, parseTarget, isReadme, folderSubject, canonSubject } from "./extract.ts";
 export { resolve, targetKey, outgoing, incoming, aboutGrouped, summarize, sortFindings, type Target, type Summary, type Unseen } from "./query.ts";
 export { hashText, relativePath, own, dict } from "./util.ts";
-export { readKbConfig, KB_CONFIG_PATH, newKbFiles, NEW_KB_STEPS } from "./config.ts";
+export { readKbConfig, newerKbText, unreadableKbText, KB_CONFIG_PATH, newKbFiles, NEW_KB_STEPS } from "./config.ts";
 export { KB_GUIDE } from "./guide.ts";
 export { parseOwnership, globToRegExp, matchesHome, rulesFor, ownershipFindings, OWNERSHIP_PATH } from "./ownership.ts";
 export { LIBRARY_HOMES, homesWithLibraries, withLibraryHomes, type LibraryHomesEdit } from "./ownership-homes.ts";

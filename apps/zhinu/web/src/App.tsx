@@ -13,7 +13,7 @@ import { AgentMade } from "./AgentMade.tsx";
 import { exampleRows } from "./example-rows.ts";
 import { useExamples } from "./examples.ts";
 import { onProjectCopy, openCopyProject, type ProjectCopyAsk } from "./project-copy-open.ts";
-import { actionEdits, actorLabel, APP_ACTIONS, CIRCUIT_FILE, type EditAction, defaultExplorerRoots, EXPLORER_ROOTS_VERSION, type ExplorerRoot, type ExplorerRoots, moduleOfPanel, moveRoot, rootKey, showCombo } from "@zhinu/core";
+import { actionEdits, actorLabel, APP_ACTIONS, CIRCUIT_FILE, type EditAction, defaultExplorerRoots, EXPLORER_ROOTS_VERSION, type ExplorerRoot, type ExplorerRoots, moduleOfPanel, moveRoot, rootKey, showCombo, kbAddress } from "@zhinu/core";
 import {
   type DockviewApi,
   DockviewReact,
@@ -613,7 +613,7 @@ function ZhinuWindowExtras({ group }: IDockviewHeaderActionsProps) {
     </>
   );
 }
-const GroupActions = windowActions({ popoutUrl: "/popout.html", toast, extra: (p) => <ZhinuWindowExtras {...p} /> });
+const GroupActions = windowActions({ popoutUrl: kbAddress("/popout.html"), toast, extra: (p) => <ZhinuWindowExtras {...p} /> });
 /** Every Zhinü window, main and pop-outs: zoom on its own, the theme, the app's keys (windows.tsx). */
 // Minimum widths (batch 36 M, Q0034): schematics and layouts need room for their bars; the rest take the shared ones.
 const WINDOWS: WindowSetup = { app: "zhinu", each: installAppKeys, minWidth: (id) => (id.startsWith("schematic") || id.startsWith("board") || isNiulangWindow(id) ? 320 : undefined) };
@@ -1616,7 +1616,7 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
             defaultTabComponent={WindowTab}
             singleTabMode="fullwidth"
             rightHeaderActionsComponent={GroupActions}
-            popoutUrl="/popout.html"
+            popoutUrl={kbAddress("/popout.html")}
             onReady={(e) => {
               api.current = e.api;
               setDockReady(true);

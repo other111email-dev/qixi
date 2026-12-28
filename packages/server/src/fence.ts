@@ -33,9 +33,9 @@ export function programFolder(program: string): string {
   return basename(dir) === "bin" ? dirname(dir) : dir;
 }
 
-/** Folders with secrets, for the one case that somebody keeps them inside a folder that is shown. */
+/** Folders with secrets (of a server with several knowledge bases also its sign-in's, which isn't this process's own), for the one case that somebody keeps them inside a folder that is shown. */
 export function secrets(): string[] {
-  return [process.env["ZHINU_CONFIG_DIR"] ?? join(homedir(), ".config", "zhinu"), backupFolder()].map((p) => p && real(p)).filter((p): p is string => !!p);
+  return [process.env["ZHINU_CONFIG_DIR"] ?? join(homedir(), ".config", "zhinu"), process.env["QIXI_SIGN_IN_DIR"], backupFolder()].map((p) => p && real(p)).filter((p): p is string => !!p);
 }
 
 export interface Fence {

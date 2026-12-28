@@ -7,6 +7,7 @@
  * page, by the same rule. Zhinü D0534; both apps use it. Popped-out windows say it too, and hold the page back: a reload
  * closes them, with what is in them (batch 47 item 7).
  */
+import { kbAddress } from "@zhinu/core/kb-address";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { SessionClient } from "@zhinu/core";
 import { popoutWindows } from "./shell/popout-windows.ts";
@@ -123,7 +124,7 @@ export function useGone(client: { closed: Promise<void> } | undefined): boolean 
 /** Whether the server answers, and still knows this device. */
 async function ask(): Promise<"back" | "signed-out" | "away"> {
   try {
-    const r = await fetch("/api/whoami", { cache: "no-store", signal: AbortSignal.timeout(10_000) });
+    const r = await fetch(kbAddress("/api/whoami"), { cache: "no-store", signal: AbortSignal.timeout(10_000) });
     // A proxy in front answers for a server that is away, with a page of its own.
     if (!/json/.test(r.headers.get("content-type") ?? "")) return "away";
     if (r.ok) return "back";

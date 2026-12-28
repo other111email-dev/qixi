@@ -33,8 +33,7 @@ import { isSharedInstrument, type LabSharedFrame,
   alignPlot, applyPlotOps, looksDigital, axisKey, computedIdOf, computedKey, isComputedKey, pickSignals, unkept, type ComputeAnswer, type ComputedTrace, checkPlotView, differenceName, differenceTrace, filterSignalTree, firstCrossing, fitRange, fitValues, gestureAxes, niceTicks, panRange, parsePlot, plotColumns, plotFromRaw, plotHeader, plotJudge, plotOpenWhy, plotToCsv, plotViewPathFor, PLOT_LOCK_DEFAULTS, resolvePlotMouse, runsOf, shownSignals, siFormat, signalSource, signalsUnder, signalTree, sourceSignal, spiceNodeName, tickLabels, traceKind, unsavedCount, traceAt, firstView, zoomRange,
   flatOfTrace, fromTraceName, netAnchor, netNameOf, pathOfTrace, signalHoverText, withAnchors, type SignalContext,
   badgeOf, cellDirOfPath, kbPathOf, kbRefOf, plotFileWhat, type PlotNames, type PlotWindowInfo, signalPath,
-  type BigPlotInfo, type Join, type Marker, type PlotData, type PlotGesture, type PlotGestureAction, type PlotLock, type PlotMeasurement, type PlotOp, type PlotPoint, type PlotSource, type PlotSourceKind, type PlotTrace, type PlotView, type SignalNode, type SimRun, type TickNotation, type TraceKind, type TraceStyle,
-} from "@zhinu/core";
+  type BigPlotInfo, type Join, type Marker, type PlotData, type PlotGesture, type PlotGestureAction, type PlotLock, type PlotMeasurement, type PlotOp, type PlotPoint, type PlotSource, type PlotSourceKind, type PlotTrace, type PlotView, type SignalNode, type SimRun, type TickNotation, type TraceKind, type TraceStyle, kbAddress } from "@zhinu/core";
 import "./workbench.css";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import uPlot from "uplot";
@@ -84,7 +83,7 @@ const toast = (text: string) => window.dispatchEvent(new CustomEvent("zhinu-toas
 
 /** The person's handle for "kept by" and "exported by" (the server's /api/whoami), "person" until it answers. */
 let whoami = "person";
-if (typeof fetch !== "undefined") void fetch("/api/whoami").then((r) => (r.ok ? (r.json() as Promise<{ name?: string }>) : undefined)).then((w) => w?.name && (whoami = w.name), () => undefined);
+if (typeof fetch !== "undefined") void fetch(kbAddress("/api/whoami")).then((r) => (r.ok ? (r.json() as Promise<{ name?: string }>) : undefined)).then((w) => w?.name && (whoami = w.name), () => undefined);
 const personName = () => whoami;
 
 // ---------- Sources (D0501): names read on import, a column read when it's ticked ----------

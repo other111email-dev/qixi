@@ -128,7 +128,6 @@ export function WorkspaceFinder() {
       <CellFinder
         items={finderItems(s.items, s.selected, elsewhere, kept.mine, kept.recent)}
         label="Find a cell"
-        placeholder="Find a cell…"
         actions={(typed) => [...finderActions(typed), ...exampleActions(examples.list, typed, (id) => void examples.add(id))]}
         onPick={(it) => void kept.add(it.cell)}
       />

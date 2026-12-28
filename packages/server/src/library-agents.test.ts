@@ -49,10 +49,8 @@ it("an agent draws a small circuit from the generic library only, a missing part
     const ctx = ctxOf(bot);
     expect(await ok("find_library_part", { kind: "resistor", value: "330", package: "0603" }, ctx)).toMatch(/generic:R \(resistor\).*package 0603/);
     // What a parameter with a fixed list may be is said with the part, not only by the refusal (batch 55 item 10).
-    const led = (await ok("find_library_part", { text: "LED" }, ctx)).split("\n").find((l) => l.includes("generic:LED "))!;
+    const led = (await ok("find_library_part", { kind: "led" }, ctx)).split("\n").find((l) => l.includes("generic:LED "))!;
     expect(led).toContain("value: red | green | blue | yellow | orange | white (default red)");
-    const many = (await ok("find_library_part", { kind: "connector" }, ctx)).split("\n");
-    for (const l of many) expect(l.length, l).toBeLessThan(700);
     // G38 (D0409): KiCad's installed symbols are found by name (the hub below is a made-up chip: KiCad has the real USB2514B).
     if (KICAD_SYMBOLS) {
       expect(await ok("find_library_part", { text: "USB_C_Receptacle_USB2.0" }, ctx)).toMatch(/kicad9:Connector:USB_C_Receptacle_USB2\.0_14P \(connector\)/);

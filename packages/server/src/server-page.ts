@@ -5,6 +5,7 @@ import { basename, resolve } from "node:path";
 import { type AiState, aiFullText, type BackupsState, type JobInfo, type ServerLook, type ServerMethods, type ServerState, type ServerWork } from "@zhinu/core";
 import { qixiRoot, releaseVersion } from "./about.ts";
 import { folderBytes } from "./access/limits.ts";
+import { severalKbs } from "./several.ts";
 
 /** The knowledge base is measured again after this: a walk over all its files. A choice. */
 const KB_EVERY_MS = 5 * 60_000;
@@ -25,6 +26,8 @@ export interface ServerPageHost {
   floor(): number | undefined;
   /** Niulang is there and turned off in this knowledge base. */
   niulangOff(): boolean;
+  /** A removed person's own AI key couldn't be taken away (Q0119). */
+  keysLeft(): boolean;
 }
 
 const gb = (n: number) => (n >= 1e9 ? `${(n / 1e9).toFixed(n < 1e10 ? 1 : 0)} GB` : `${Math.round(n / 1e6)} MB`);
@@ -78,6 +81,7 @@ export class ServerPage {
     const out: ServerLook[] = [], ai = this.h.ai();
     if (ai.broken) out.push({ kind: "ai", text: ai.broken });
     if (ai.off && ai.models.length) out.push({ kind: "off", text: "Your server's AI is off for everyone but you" });
+    if (this.h.keysLeft()) out.push({ kind: "key", text: "The AI key of somebody who was removed is still on the server's disk: a file beside it can't be read. Qixi's log says which one, and Qixi tries again by itself." });
     for (const p of ai.people)
       for (const [id, use] of Object.entries(p.use)) {
         const m = ai.models.find((x) => x.id === id);
@@ -95,8 +99,9 @@ export class ServerPage {
     }
     const floor = this.h.floor();
     if (disk && floor !== undefined) {
+      // With several knowledge bases a number here would say how much the others hold (Q0119).
       if (disk.free < floor) out.push({ kind: "disk", text: `The disk is nearly full (${gb(disk.free)} free): only owners can write until there is room.` });
-      else if (disk.free < 2 * floor) out.push({ kind: "disk", text: `The disk is filling up: ${gb(disk.free)} free. Below ${gb(floor)}, one more backup's worth, only owners can write.` });
+      else if (disk.free < 2 * floor) out.push({ kind: "disk", text: `The disk is filling up: ${gb(disk.free)} free. ${severalKbs() ? "When only the next backup still fits" : `Below ${gb(floor)}, one more backup's worth`}, only owners can write.` });
     }
     if (this.h.niulangOff()) out.push({ kind: "niulang", text: "Niulang (mechanics, and the breadboard view) is off in this knowledge base: people you invite don't see it. Turning it on brings Motion too, which the example Pendulum needs." });
     return out;

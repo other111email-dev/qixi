@@ -93,6 +93,17 @@ test("the page says what the person's agent made and lists it, and opens nothing
   await expect(row("Fan")).toBeVisible();
   await expect(page.locator(`.app${byCell("data-design", "door-bell")}`)).toBeVisible();
   await shot(page, "3-over-a-cell");
+  // Put away in one page, it is gone in their other one.
+  const other = await context.newPage();
+  await other.goto(BASE);
+  await expect(other.locator(".conn-live")).toBeVisible({ timeout: 60_000 });
+  await run("create_cell", { name: "Lamp", project: "First try" });
+  await expect(line).toContainText("Lamp");
+  await expect(other.getByTestId("agent-made")).toContainText("Lamp");
+  await other.getByTestId("agent-made").getByRole("button", { name: "Put this away" }).click();
+  await expect(other.getByTestId("agent-made")).toHaveCount(0);
+  await expect(line).toHaveText(/^Your agent made Fan(?! and)/);
+  await other.close();
   // Opened from the Workspace instead: the line has nothing left to say.
   await row("Fan").click();
   await expect(line).toHaveCount(0);

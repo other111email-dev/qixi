@@ -59,12 +59,13 @@ it("says where the model id came from, and keeps the order given > client log > 
 
 // Batch 55 item 8: a program that is shown only a name for its model ("Gemini Helium (High)", Antigravity).
 it("keeps a display name as said, marked as a name wherever the model is written, and never over an id", () => {
-  for (const [said, name] of [["Gemini Helium (High)", "Gemini Helium (High)"], ["  Claude  Opus 5.6 ", "Claude Opus 5.6"], ["Modèle Été", "Modèle Été"], ["Gemini", "Gemini"]] as const) {
+  for (const [said, name] of [["Gemini Helium (High)", "Gemini Helium (High)"], ["  Claude  Opus 5.6 ", "Claude Opus 5.6"], ["Modèle Été", "Modèle Été"], ["Gemini", "Gemini"],
+    ["Gemini 3 Pro/Flash", "Gemini 3 Pro/Flash"], ["GPT-5.1: Thinking", "GPT-5.1: Thinking"], ["Gemini 2.5 Pro (High, preview)", "Gemini 2.5 Pro (High, preview)"], ["जेमिनी प्रो", "जेमिनी प्रो"]] as const) {
     expect(saidModelId(said)).toBeUndefined();
     expect(modelDisplayName(said)).toBe(name);
   }
   for (const id of ["claude-opus-5-5", "qwen3-coder:30b", "gpt-5.1"]) expect(saidModelId(id)).toBe(id);
-  for (const bad of ["", "x".repeat(61), "a, b", "x\ny", "<b>x</b>", "me@example.com", "see https://x.example", "arn:aws:bedrock:us-east-1:123456789012:x", "unknown", "x model not reported", "Opus as it calls itself", "Gem\u202eini", 7, undefined]) {
+  for (const bad of ["", "x".repeat(61), "a, b", "x\ny", "<b>x</b>", "me@example.com", "see https://x.example", "arn:aws:bedrock:us-east-1:123456789012:x", "unknown", "x model not reported", "Opus as it calls itself", "Opus (x, as it calls itself)", "Opus, checked by Ben", "Opus (a), b", "Opus [as it cálls itself]", "Opus: as-it-calls-itself", "n/a", "N/A", "arn:aws x", "Gem\u034fini", "Gem\ufe0fini", "Gem\u3164ini", "Ge\u0301\u0302\u0303\u0304\u0305m", "Gem\u202eini", 7, undefined]) {
     expect(saidModelId(bad), String(bad)).toBeUndefined();
     expect(modelDisplayName(bad), String(bad)).toBeUndefined();
   }

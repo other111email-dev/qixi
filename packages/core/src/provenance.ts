@@ -127,25 +127,30 @@ export function agentModelFromEnv(env: Record<string, string | undefined>): stri
 }
 
 /**
- * A model's display name, as a program that is shown no id knows itself ("Gemini Helium (High)"): letters, digits,
- * spaces and `. _ - + ( ) [ ]`, 60 characters at most, so it can't carry a sentence, an address or another mark. Kept as
- * said, never turned into an id (Q0046).
+ * A model's display name, as a program that is shown no id knows itself ("Gemini Helium (High)", "GPT-5.1: Thinking"):
+ * letters of any script, digits, spaces and `. _ - + / : ( ) [ ]`, 60 characters at most. A comma only inside brackets:
+ * the one outside them is Qixi's own, in front of `AS_IT_CALLS_ITSELF`, so a name can't bring that mark or another
+ * along. No link, no ARN (it carries an account's number), nothing invisible. Kept as said, never turned into an id (Q0121).
  */
-const MODEL_NAME = /^[\p{L}\p{N}][\p{L}\p{N} ._+()[\]-]{1,59}$/u;
+const MODEL_NAME = /^[\p{L}\p{N}](?:[\p{L}\p{N}._+/:,()[\] -]|(?<=[\p{L}\p{M}])\p{M}){1,59}$/u;
 /** What follows a display name wherever a model is written. No id can have it: ids have no comma and no space. */
 export const AS_IT_CALLS_ITSELF = ", as it calls itself";
+const NO_MODEL = /^(unknown|none|null|undefined|n\/?a)$/i;
 
 /** The name an agent gives for its model, cleaned; undefined: not a name either. */
 export function modelDisplayName(said: unknown): string | undefined {
   if (typeof said !== "string" || said.length > 200) return undefined;
   const n = said.normalize("NFC").trim().replace(/ +/g, " ");
-  return MODEL_NAME.test(n) && /\p{L}/u.test(n) && !/^(unknown|none|null|undefined|n\/?a)$/i.test(n) && !n.toLowerCase().includes(MODEL_NOT_REPORTED) && !/as it calls itself/i.test(n) ? n : undefined;
+  if (!MODEL_NAME.test(n) || !/\p{L}/u.test(n) || /\p{Default_Ignorable_Code_Point}|\p{M}{4}/u.test(n) || NO_MODEL.test(n)) return undefined;
+  if (/\/\/|\barn:/i.test(n) || n.replace(/\([^()[\]]*\)|\[[^()[\]]*\]/g, "").includes(",")) return undefined;
+  const plain = n.normalize("NFKD").replace(/\p{M}/gu, "").replace(/[^\p{L}\p{N}]+/gu, " ").toLowerCase();
+  return plain.includes(MODEL_NOT_REPORTED) || plain.includes("as it calls itself") ? undefined : n;
 }
 
 /** Whether what an agent says is its model is shaped as an id, and not only one word ("Gemini", "Opus"), which is a name. */
 export function saidModelId(said: unknown): string | undefined {
   const id = typeof said === "string" ? agentModelFromEnv({ ZHINU_AGENT_MODEL: said }) : undefined;
-  return id && /[\d._:/-]/.test(id) ? id : undefined;
+  return id && /[\d._:/-]/.test(id) && !NO_MODEL.test(id) ? id : undefined;
 }
 
 /** True when `model` names a model: not empty, not "unknown", not marked "model not reported". */

@@ -10,6 +10,8 @@ export type AccessLevel = "owner" | "editor" | "viewer";
 export interface AccessPerson {
   name: string;
   level: AccessLevel;
+  /** On a server with several knowledge bases: not in the shared one, only in others (Q0117). `level` says nothing then. */
+  guest?: true;
 }
 
 export interface AccessInvite {
@@ -111,6 +113,8 @@ export interface AccessList {
   accounts?: AccessAccount[];
   /** Whether people who weren't invited may ask to join, and who waits (Q0110); left out where people can't sign in with an account. */
   asking?: { on: boolean; waiting: AccessAsk[]; anyone?: AccessAnyone };
+  /** Whether people who aren't owners may bring somebody new to a knowledge base of theirs; only where there are several (Q0117). */
+  bringing?: boolean;
   signIn: boolean;
   /** The addresses other devices open: a server's public one (Q0059), or those on the Wi-Fi (ZHINU_LAN=1); none: only this computer reaches Qixi. */
   lan: string[];
@@ -138,6 +142,8 @@ export interface AccessMethods {
   "access.removePerson": { params: { person: string }; result: null };
   /** Let people who weren't invited ask to join (Q0110), or not: then the requests that wait end. */
   "access.asking": { params: { on: boolean }; result: null };
+  /** Let people bring somebody new to knowledge bases of their own (Q0117), or only owners. Who is here stays. */
+  "access.bringing": { params: { on: boolean }; result: null };
   /** Nobody comes in without a yes any more. Turning that on is for the server's terminal. */
   "access.stopAnyone": { params: Record<string, never>; result: null };
   /** Yes to a request: somebody new, under a name that nobody here has, whom that account signs in. */

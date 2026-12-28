@@ -4,7 +4,7 @@
  * stands under the chat's box, and a click there opens and closes the list over the chat; an owner's model settings are below it. The session decides
  * all of it (`ai.mine`); nothing is kept in the browser, a key least of all.
  */
-import { AI_SPAN_NAMES, type AiChoice, aiFullText, type AiMine, type AiOwnKind, type AiProgram, type AiSpan, aiUntilText, type AiUse, type ChatStatus, type SessionClient } from "@zhinu/core";
+import { AI_SPAN_NAMES, type AiChoice, aiFullText, type AiMine, type AiOwnKind, type AiProgram, type AiSpan, aiUntilText, type AiUse, type ChatStatus, type SessionClient, kbAddress } from "@zhinu/core";
 import { type Dispatch, type FormEvent, type ReactNode, type SetStateAction, useCallback, useEffect, useRef, useState } from "react";
 import { AGENTS, type AgentId, agentKeyName, agentSteps } from "./agent-forms.ts";
 import { type AiFollower, followAi } from "./follow-ai.ts";
@@ -243,10 +243,12 @@ const when = (iso: string) => new Date(iso).toLocaleString(undefined, { day: "nu
 function OwnProgram({ client, owner }: { client: Client; owner: boolean }) {
   const [list, setList] = useState<AiProgram[]>();
   const [agent, setAgent] = useState<AgentId>("claude");
-  const [made, setMade] = useState<{ key: string; url: string }>();
+  /** Why the list couldn't be asked; gone with the next answer. */
+  const [lost, setLost] = useState("");
+  const [made, setMade] = useState<{ id: string; key: string; url: string }>();
   const [copied, setCopied] = useState("");
   const [error, setError] = useState("");
-  const load = useCallback(() => client.call("ai.programs", {}).then((r) => setList(r.programs), (e: Error) => setError(e.message)), [client]);
+  const load = useCallback(() => client.call("ai.programs", {}).then((r) => (setList(r.programs), setLost("")), (e: Error) => setLost(e.message)), [client]);
   // Asked again while it can be seen: whether a program just connected is what somebody waits for here.
   useEffect(() => {
     void load();
@@ -254,7 +256,7 @@ function OwnProgram({ client, owner }: { client: Client; owner: boolean }) {
     return () => clearInterval(t);
   }, [load]);
   const connect = () => void client.call("ai.program.add", { name: agentKeyName(agent) }).then((r) => {
-    setMade({ key: r.key, url: r.url ?? `${location.origin}/mcp` });
+    setMade({ id: r.program.id, key: r.key, url: r.url ?? `${location.origin}${kbAddress("/mcp")}` });
     setCopied("");
     setError("");
     return load();
@@ -290,13 +292,13 @@ function OwnProgram({ client, owner }: { client: Client; owner: boolean }) {
         <ul className="people-list" aria-label="Your connected programs">
           {list.map((p) => (
             <li key={p.id} className="chat-actions">
-              <span>{p.name} <span className="muted">{p.lastSeen ? `Connected, last heard from ${when(p.lastSeen)}` : `Not heard from yet, made ${when(p.at)}`}</span></span>
-              <button type="button" className="mini" onClick={() => void client.call("ai.program.end", { id: p.id }).then((r) => setList(r.programs), (e: Error) => setError(e.message))}>End</button>
+              <span>{p.name} <span className="muted">{p.lastSeen ? `Last heard from ${when(p.lastSeen)}` : `Not heard from yet, made ${when(p.at)}`}</span></span>
+              <button type="button" className="mini" onClick={() => void client.call("ai.program.end", { id: p.id }).then((r) => (setList(r.programs), setError(""), made?.id === p.id && setMade(undefined)), (e: Error) => setError(e.message))}>End</button>
             </li>
           ))}
         </ul>
       )}
-      {error && <p className="error" role="alert">{error}</p>}
+      {(error || lost) && <p className="error" role="alert">{error || lost}</p>}
       <p className="muted">Its sign-in stays on your computer. {owner ? "You are an owner, but it may do here only what an editor may: no settings, people or terminal, and not the instruments at the server." : "It may do here what you may."}</p>
     </div>
   );

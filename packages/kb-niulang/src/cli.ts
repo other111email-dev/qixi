@@ -13,7 +13,7 @@ import { directionOf, formatFit, formatSolve, type MateEndInput, type MateType, 
 import { niulangFeaturesFor } from "./features.ts";
 
 export { formatFit };
-import { formatCheck, formatSearch } from "@zhinu/kb-host";
+import { formatCheck, formatSearch, refuseInNewerKb } from "@zhinu/kb-host";
 import { call, makeHandlers } from "./handlers.ts";
 import { loadNiulang, openNiulangKb } from "./kb.ts";
 import { upgradeAssemblyFiles } from "./routes.ts";
@@ -152,6 +152,13 @@ export async function main(argv: string[]): Promise<number> {
   if (!cmd || cmd === "help" || flags.help) {
     console.log(usage);
     return cmd ? 0 : 1;
+  }
+  // A knowledge base newer than this Qixi is left alone (Q0111). `features` only says what is on.
+  try {
+    if (cmd !== "features") for (const p of rest) if (existsSync(p)) refuseInNewerKb(p);
+  } catch (e) {
+    console.error((e as Error).message);
+    return 1;
   }
   if (cmd === "features") {
     // The knowledge base's one _kb/features.json (Niulang D0048), unless NIULANG_FEATURES says otherwise.

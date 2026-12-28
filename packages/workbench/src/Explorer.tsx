@@ -9,6 +9,7 @@
  */
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { kbIdHere, projectMenu, useKbs } from "./kbs/kbs.ts";
 
 export interface FileEntry {
   /** Unique id, e.g. "kicad/ecc83-pp.kicad_sch". */
@@ -344,6 +345,7 @@ export function Explorer({ files, groups, active, onOpen, browse, openFolder, ca
     setClosed((s) => new Set([...s].filter((k) => !open.includes(k))));
     setNote(stopped ? { key, text: `Stopped at ${EXPAND_ALL_MAX_ROWS} rows: open the rest by hand.` } : undefined);
   };
+  const kbs = useKbs();
   const deletable = (t: DeleteTarget) => !!onDelete && (!canDelete || canDelete(t));
   const isActive = (f: FileEntry) => f.id === active || (!!f.sheet && active === `sheet:${f.sheet}`);
   useEffect(() => {
@@ -454,10 +456,11 @@ export function Explorer({ files, groups, active, onOpen, browse, openFolder, ca
     if (r.right > win.innerWidth) el.style.left = `${Math.max(4, win.innerWidth - r.width - 4)}px`;
   };
 
-  const item = (label: string, run: () => void, opts: { checked?: boolean; disabled?: boolean } = {}) => (
+  const item = (label: string, run: () => void, opts: { checked?: boolean; disabled?: boolean; note?: string } = {}) => (
     <button role="menuitem" disabled={opts.disabled} onClick={run}>
       {opts.checked !== undefined && <span className="menu-check">{opts.checked ? "✓" : ""}</span>}
       {label}
+      {opts.note && <small className="muted">{opts.note}</small>}
     </button>
   );
 
@@ -558,6 +561,7 @@ export function Explorer({ files, groups, active, onOpen, browse, openFolder, ca
               <div className="menu-label">{menu.folder.path.split("/").pop()}</div>
               {menu.node && item("Collapse all", () => (setMenu(undefined), collapseAll(menu.node!, `${menu.folder!.group}/${menu.folder!.path}`)))}
               {menu.node && item("Expand all (Alt+click ▸)", () => (setMenu(undefined), expandAll(menu.node!, `${menu.folder!.group}/${menu.folder!.path}`)))}
+              {projectMenu(kbs, kbIdHere(), menu.folder).map((m) => <span key={m.label}>{item(m.label, () => (setMenu(undefined), m.run()), { note: m.note })}</span>)}
               {deletable({ folder: menu.folder }) && (
                 <>
                   <hr />

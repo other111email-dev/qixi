@@ -12,7 +12,7 @@ export function registerSayModel(server: McpServer, modelState: ModelState, huma
     const id = saidModelId(model), name = id ? undefined : modelDisplayName(model), said = id ?? name;
     const now = modelState.current();
     const text = (t: string) => ({ content: [{ type: "text" as const, text: t }] });
-    if (!said) return { ...text(`"${String(model).slice(0, 80)}" doesn't look like a model id (claude-opus-5-5) or a model's name (letters, digits, spaces and . _ - + ( ), 60 characters at most); nothing recorded.`), isError: true };
+    if (!said) return { ...text(`"${String(model).slice(0, 80)}" doesn't look like a model id (claude-opus-5-5) or a model's name (letters, digits, spaces and . _ - + / : ( ), a comma only inside brackets, 60 characters at most); nothing recorded.`), isError: true };
     // fixABV: the agent's word names a model, never a person (the person it works for is `onBehalfOf`).
     const person = human().toLowerCase();
     if (person && said.replace(/ *[([].*$/, "").toLowerCase() === person) return { ...text(`"${said}" is the person you work for, not a model id; nothing recorded.`), isError: true };

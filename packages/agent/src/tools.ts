@@ -621,7 +621,7 @@ const inModule = (module: string, tools: ToolDef[]): ToolDef[] => tools.map((t) 
 const notShown = (shown: ShownTo | undefined, made?: string): string =>
   !shown || shown.window ? ""
   : ` It is open for you only: the person doesn't see it yet. ${shown.windows
-      ? made ? `Their Qixi says "Your agent made ${made}" with a Show it button, and lists it in the Workspace (left): tell them.` : "Tell them to open it in Qixi: a click on it in the Workspace (left), or its name in Find a cell… there."
+      ? made ? !shown.line ? "It is listed in the Workspace (left) of their Qixi window, and a click opens it: tell them." : `Their Qixi says "Your agent made ${made}" with a Show it button, and lists it in the Workspace (left): tell them.` : "Tell them to open it in Qixi: a click on it in the Workspace (left), or its name in Find a cell… there."
       : `They have no Qixi window open: tell them ${made ? "it will be in the Workspace (left) when they open Qixi, and a click opens it" : "to open Qixi and pick it in the Workspace (left), or by its name in Find a cell… there"}.`}`;
 
 export const TOOLS: ToolDef[] = [
@@ -878,8 +878,8 @@ export const TOOLS: ToolDef[] = [
     async ({ path, text, name, another }, ctx) => {
       const r = await ctx.call("cell.importNetlist", { ...(path ? { path } : {}), ...(text ? { text } : {}), ...(name ? { name } : {}), ...(another ? { another } : {}) });
       await ctx.reload?.();
-      if (r.there) return `${fileThereWords(r.there)}. Tell the person.`;
-      return `Opened ${r.designId}: ${r.parts} parts, ${r.nets} nets from a ${r.format} netlist.${r.warnings.length ? `\nWarnings:\n${r.warnings.slice(0, 10).map((w) => `- ${w}`).join("\n")}` : ""}${alsoText(r)}`;
+      if (r.there) return `${fileThereWords(r.there)}. Tell the person.${notShown(r.shown)}`;
+      return `${r.shown?.window === false ? "Made" : "Opened"} ${r.designId}: ${r.parts} parts, ${r.nets} nets from a ${r.format} netlist.${r.warnings.length ? `\nWarnings:\n${r.warnings.slice(0, 10).map((w) => `- ${w}`).join("\n")}` : ""}${notShown(r.shown, name ?? "…")}${alsoText(r)}`;
     },
   ),
 
@@ -890,8 +890,8 @@ export const TOOLS: ToolDef[] = [
     async ({ paths, name, another }, ctx) => {
       const r = await ctx.call("cell.importAltium", { paths, ...(name ? { name } : {}), ...(another ? { another } : {}) });
       await ctx.reload?.();
-      if (r.there) return `${fileThereWords(r.there)}. Tell the person.`;
-      return `Opened ${r.designId}: ${r.parts} parts.${r.warnings.length ? `\nWarnings:\n${r.warnings.slice(0, 15).map((w) => `- ${w}`).join("\n")}` : ""}${alsoText(r)}`;
+      if (r.there) return `${fileThereWords(r.there)}. Tell the person.${notShown(r.shown)}`;
+      return `${r.shown?.window === false ? "Made" : "Opened"} ${r.designId}: ${r.parts} parts.${r.warnings.length ? `\nWarnings:\n${r.warnings.slice(0, 15).map((w) => `- ${w}`).join("\n")}` : ""}${notShown(r.shown, name ?? "…")}${alsoText(r)}`;
     },
   ),
 
@@ -902,8 +902,8 @@ export const TOOLS: ToolDef[] = [
     async ({ path, name, another }, ctx) => {
       const r = await ctx.call("cell.importPads", { path, ...(name ? { name } : {}), ...(another ? { another } : {}) });
       await ctx.reload?.();
-      if (r.there) return `${fileThereWords(r.there)}. Tell the person.`;
-      return `Opened ${r.designId}: ${r.parts} parts.${r.warnings.length ? `\nWarnings:\n${r.warnings.slice(0, 15).map((w) => `- ${w}`).join("\n")}` : ""}${alsoText(r)}`;
+      if (r.there) return `${fileThereWords(r.there)}. Tell the person.${notShown(r.shown)}`;
+      return `${r.shown?.window === false ? "Made" : "Opened"} ${r.designId}: ${r.parts} parts.${r.warnings.length ? `\nWarnings:\n${r.warnings.slice(0, 15).map((w) => `- ${w}`).join("\n")}` : ""}${notShown(r.shown, name ?? "…")}${alsoText(r)}`;
     },
   ),
 
@@ -914,8 +914,8 @@ export const TOOLS: ToolDef[] = [
     async ({ path, name, another }, ctx) => {
       const r = await ctx.call("cell.importOrcad", { path, ...(name ? { name } : {}), ...(another ? { another } : {}) });
       await ctx.reload?.();
-      if (r.there) return `${fileThereWords(r.there)}. Tell the person.`;
-      return `Opened ${r.designId}: ${r.parts} parts.${r.warnings.length ? `\nWarnings:\n${r.warnings.slice(0, 15).map((w) => `- ${w}`).join("\n")}` : ""}${alsoText(r)}`;
+      if (r.there) return `${fileThereWords(r.there)}. Tell the person.${notShown(r.shown)}`;
+      return `${r.shown?.window === false ? "Made" : "Opened"} ${r.designId}: ${r.parts} parts.${r.warnings.length ? `\nWarnings:\n${r.warnings.slice(0, 15).map((w) => `- ${w}`).join("\n")}` : ""}${notShown(r.shown, name ?? "…")}${alsoText(r)}`;
     },
   ),
 
