@@ -26,6 +26,8 @@ export interface MarkdownLinks {
   Image?: (p: { src: string; alt?: string }) => React.ReactNode;
 }
 
+/* `names` (shared rooms, Qixi Q0122): `@` with one of them is shown as a call; the longest first. Keep it stable too. */
+
 /** The text as it is, wrapped: while the renderer loads, and for good if its chunk doesn't come (batch 41 rc). */
 function PlainMarkdown({ text, className }: { text: string; className?: string }) {
   return <div className={`md md-loading${className ? ` ${className}` : ""}`}>{text}</div>;
@@ -45,7 +47,7 @@ export function preloadMarkdown(): void {
  * so it only runs again when the text changes, not on every render of the
  * chat or a knowledge list. `links` should be stable (memoised by the caller).
  */
-export const Markdown = memo(function Markdown(props: { text: string; className?: string; links?: MarkdownLinks }) {
+export const Markdown = memo(function Markdown(props: { text: string; className?: string; links?: MarkdownLinks; names?: readonly string[] }) {
   const { text, className } = props;
   return (
     <Suspense fallback={<PlainMarkdown text={text} {...(className ? { className } : {})} />}>

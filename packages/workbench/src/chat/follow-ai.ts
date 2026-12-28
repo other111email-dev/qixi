@@ -8,10 +8,12 @@ import type { AiMine, ChatStatus, SessionClient } from "@zhinu/core";
 export interface AiFollower {
   /** The person picked another (the picker's answer). */
   set(m: AiMine): void;
+  /** Ask again, after neither could be had. */
+  again(): void;
   stop(): void;
 }
 
-export function followAi(client: Pick<SessionClient, "call" | "on">, to: { status(s: ChatStatus): void; mine(m: AiMine): void; failed(e: Error): void }): AiFollower {
+export function followAi(client: Pick<SessionClient, "call" | "on">, to: { status(s: ChatStatus): void; mine(m: AiMine): void; failed(e: Error): void; /** Whose AI answers can't be had at all: said, or the choice would be missing without a word. */ missing?(e: Error): void }): AiFollower {
   let live = true, changes = 0, asked = 0, shown: string | undefined;
   /** Whether it is another AI than the last status was asked for. */
   const take = (m: AiMine): boolean => {
@@ -24,7 +26,9 @@ export function followAi(client: Pick<SessionClient, "call" | "on">, to: { statu
   const set = (m: AiMine) => {
     if (live && take(m)) status();
   };
-  const mine = () => void client.call("ai.mine", {}).then(set, () => undefined); // a server from before there were any
+  const mine = () => void client.call("ai.mine", {}).then(set, (e: Error) => {
+    if (live && shown === undefined) to.missing?.(e);
+  });
   const status = () => {
     const nth = ++asked, before = changes;
     client.call("chat.status", {}).then((s) => {
@@ -40,5 +44,5 @@ export function followAi(client: Pick<SessionClient, "call" | "on">, to: { statu
   };
   status();
   const off = client.on("ai", mine);
-  return { set, stop: () => ((live = false), off()) };
+  return { set, again: status, stop: () => ((live = false), off()) };
 }

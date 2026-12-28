@@ -363,6 +363,40 @@ it("no ends what was added there too: keys for programs, accounts, links, and wh
   expect(store.byToken(hers)).toBeUndefined();
 });
 
+it("what a browser made doesn't outlive it where nobody could end it, whichever way it went", async () => {
+  const of = (token: string) => store.byToken(token)!.device, there = (key: string) => !!store.byToken(key), key = (d: string) => store.addProgram("Mei", "x", d).key;
+  // Its account is ended before anybody says no to the first.
+  const other = link("Other");
+  store.linkAccount(other, GOOGLE);
+  const k1 = key(of(store.signInWith(GOOGLE, "Second")!.token));
+  store.unlinkAccount(store.accounts()[0]!.id, other);
+  expect(there(k1)).toBe(false);
+  // Pushed out by ten later ones with the same account.
+  store.linkAccount(other, GOOGLE);
+  const k2 = key(of(store.signInWith(GOOGLE, "Second")!.token));
+  for (let i = 0; i < 9; i++) store.signInWith(GOOGLE, "Later");
+  expect(there(k2)).toBe(true);
+  store.signInWith(GOOGLE, "Later");
+  expect(there(k2)).toBe(false);
+  await answer("Mei", other, false);
+  // One that may answer, since it was first, and signs out: its key goes, its unused link too.
+  store.signOutPerson("Mei");
+  const first = link("First"), k3 = key(first), unused = store.invite({ person: "Mei", level: "editor", by: "Mei", phone: true, via: first });
+  store.removeDevice(first);
+  expect([there(k3), store.look(unused.code)]).toEqual([false, undefined]);
+  // A key of one that another browser here has said yes to stays, and is that one's from now on.
+  const a = link("A"), b = link("B");
+  await answer("A", b, true);
+  const k4 = key(b);
+  store.removeDevice(b);
+  expect(there(k4)).toBe(true);
+  link("C");
+  const c = store.byToken(cookie["C"]!.split("=")[1]!)!.device;
+  await answer("A", c, true);
+  await answer("C", a, false);
+  expect(there(k4)).toBe(false);
+});
+
 it("from the start only owners bring somebody new", async () => {
   const fresh = new AccessStore(join(top, "fresh"));
   expect(fresh.bringing()).toBe(false);
@@ -370,13 +404,28 @@ it("from the start only owners bring somebody new", async () => {
   expect(fresh.bringing()).toBe(true);
 });
 
+it("whom an owner brings counts alone, not with the owner; so do those of somebody who becomes one", async () => {
+  const root = (p: string) => store.through(store.personId(p)!), id = async (p: string) => (await ask(p, { do: "make", name: "T" })).made!;
+  const bring = async (by: string, kb: string, person: string) => come((await ask(by, { do: "invite", id: kb, person, level: "editor" })).link);
+  const adas = await id("Ada"), meis = await id("Mei");
+  for (const p of ["Tom", "Uli"]) await bring("Ada", adas, p);
+  await bring("Tom", await id("Tom"), "Vera");
+  await bring("Mei", meis, "Wim");
+  await bring("Wim", await id("Wim"), "Xaver");
+  const own = (p: string) => store.personId(p);
+  expect(["Tom", "Uli", "Vera", "Wim", "Xaver"].map(root)).toEqual(["Tom", "Uli", "Tom", "Mei", "Mei"].map(own));
+  store.setLevel("Mei", "owner");
+  expect(["Mei", "Wim", "Xaver", "Vera"].map(root)).toEqual(["Mei", "Wim", "Wim", "Tom"].map(own));
+});
+
 it("whom a guest invites and who never comes is in nobody else's way", async () => {
   for (const root of ["Ada", "Mei"]) {
     const id = (await ask(root, { do: "make", name: "T" })).made!, guest = `Guest of ${root}`;
     come((await ask(root, { do: "invite", id, person: guest, level: "editor" })).link);
     const his = (await ask(guest, { do: "make", name: "P" })).made!, out: (string | undefined)[] = [];
-    for (let i = 0; i < 4; i++) out.push((await ask(guest, { do: "invite", id: his, person: `Q${"abcd"[i]} of ${root}`, level: "viewer" })).error);
-    expect(out).toEqual([undefined, undefined, undefined, expect.stringMatching(/3 people you invited/)]);
+    const may = root === "Ada" ? 10 : 3; // whom an owner brings an owner let in
+    for (let i = 0; i <= may; i++) out.push((await ask(guest, { do: "invite", id: his, person: `Q${"abcdefghijk"[i]} of ${root}`, level: "viewer" })).error);
+    expect(out).toEqual([...Array<undefined>(may).fill(undefined), expect.stringMatching(new RegExp(`${may} people you invited`))]);
     for (let i = 0; i < 10; i++) expect((await ask(root, { do: "invite", id, person: `R${"abcdefghij"[i]} of ${root}`, level: "viewer" })).error).toBeUndefined();
   }
 });

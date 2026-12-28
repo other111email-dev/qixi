@@ -1,8 +1,8 @@
 /** What a browser that nobody has said is the person's may do through the session's calls, and what those note for a later no (Qixi Q0117). */
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Actor } from "@zhinu/core";
+import { type Actor, PREFS_SCHEMA_VERSION } from "@zhinu/core";
 import { expect, it } from "vitest";
 import { programHandlers } from "../ai/programs.ts";
 import { Session } from "../session.ts";
@@ -13,12 +13,12 @@ import { AccessStore } from "./store.ts";
 
 const server = { origin: "https://q.example.com", host: "q.example.com", limits: DEFAULT_LIMITS };
 const set = (level: "owner" | "editor" = "editor") => {
-  const store = new AccessStore(mkdtempSync(join(tmpdir(), "qixi-new-")));
+  const dir = mkdtempSync(join(tmpdir(), "qixi-new-")), store = new AccessStore(dir);
   store.several = true;
   const gate = new Gate({ server, store }), host = { gate: () => gate, standing: () => ({ person: "Mei", level }), connected: () => new Set<string>() };
   const come = () => store.byToken(store.redeem(store.invite({ person: "Mei", level, by: "x" }).code, "x")!.token)!.device;
   const by = (device: string) => ({ actor: { kind: "human", id: "Mei" } as Actor, access: { via: "device" as const, device, address: "x" } as never });
-  return { store, gate, access: accessHandlers(host), programs: programHandlers(host), come, by };
+  return { dir, store, gate, access: accessHandlers(host), programs: programHandlers(host), come, by };
 };
 
 it("a no ends the key and the phone link that were made in the page there", () => {
@@ -40,7 +40,7 @@ it("a new browser doesn't end the person's accounts, which would sign the others
 });
 
 it("the work of a person that goes on is said with their id", () => {
-  const { store, gate, come } = set();
+  const { dir, store, gate, come } = set();
   come();
   const s = new Session({}, { workspace: mkdtempSync(join(tmpdir(), "qixi-new-kb-")), configDir: mkdtempSync(join(tmpdir(), "qixi-new-cfg-")), gate });
   const running = (...by: (string | undefined)[]) => ((s as unknown as { jobs: { running(): unknown[] } }).jobs = Object.assign(Object.create((s as unknown as { jobs: object }).jobs), { running: () => by.map((b) => ({ by: b })) }));
@@ -49,5 +49,29 @@ it("the work of a person that goes on is said with their id", () => {
   expect(s.working().unsaid).toBeUndefined();
   running("Mei", "a-model");
   expect(s.working()).toMatchObject({ whose: [store.personId("Mei")], unsaid: true });
+  // The list can't be read: work goes on, and asking doesn't end the process.
+  writeFileSync(join(dir, "access.json"), "{");
+  expect(s.working()).toMatchObject({ work: true, whose: [], unsaid: true });
   s.close();
+});
+
+it("somebody new of the same name doesn't get the cells of one who was removed while the knowledge base slept", () => {
+  const { store, gate, come } = set(), configDir = mkdtempSync(join(tmpdir(), "qixi-new-cfg-")), workspace = mkdtempSync(join(tmpdir(), "qixi-new-kb-"));
+  const prefs = () => (JSON.parse(readFileSync(join(configDir, "prefs.json"), "utf8")) as Record<string, unknown>)["Mei"];
+  const list = { schemaVersion: PREFS_SCHEMA_VERSION, theme: "dark", workspace: { cells: ["secret-cell"] } };
+  // Asleep after that: a closed session of the test's would still hear what the gate says.
+  const opened = () => (new Session({}, { workspace, configDir, gate }).close(), void (gate.onChange = () => undefined));
+  come();
+  opened();
+  writeFileSync(join(configDir, "prefs.json"), JSON.stringify({ Mei: list }));
+  opened();
+  expect(prefs()).toEqual(list);
+  store.removePerson("Mei");
+  come();
+  opened();
+  expect(prefs()).toEqual({ schemaVersion: PREFS_SCHEMA_VERSION, theme: "dark" });
+  // Once: what the new one opens stays.
+  writeFileSync(join(configDir, "prefs.json"), JSON.stringify({ Mei: list }));
+  opened();
+  expect(prefs()).toEqual(list);
 });

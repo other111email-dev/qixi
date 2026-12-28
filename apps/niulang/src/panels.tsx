@@ -6,9 +6,10 @@
 import { whiteboardItem } from "./stores.ts";
 import { useEffect, useMemo, useRef, useState, useContext } from "react";
 import { type BodyTreeView, type Interface, type NamedRef } from "@niulang/core";
-import { useViewCubeShown, aiName, askBeforeClose, noAiWords, AiPicker, ModelSettingsForm, CameraCapture, Chat, isOwner, lazyPanel, useChatAi, typingIn, Explorer, type FileEntry, KB_ROOT_NAME, kbRootDetail, type InkStore, Markdown, MicButton, PanelInkTarget, type SlashCommand, touchScreen, useTalkKey, useVoice, useWebcam, Whiteboard, type WhiteboardStore, beginTalk, createTalkInsert, deliverRelease, finishTalk, talkAutoSend } from "@qixi/workbench";
+import { useViewCubeShown, AiChoiceList, aiName, askBeforeClose, cantAnswer, CHOOSE, noAiWords, ownerPicks, ModelSettingsForm, CameraCapture, Chat, isOwner, lazyPanel, useChatAi, typingIn, Explorer, type FileEntry, KB_ROOT_NAME, kbRootDetail, type InkStore, Markdown, MicButton, PanelInkTarget, type SlashCommand, touchScreen, useTalkKey, useVoice, useWebcam, Whiteboard, type WhiteboardStore, beginTalk, createTalkInsert, deliverRelease, finishTalk, talkAutoSend } from "@qixi/workbench";
 import { isJsonlFile, jsonlToMarkdown, type SessionClient, showCombo, type VoiceStatus, type SpokenWord } from "@zhinu/core";
 import { useKeymap } from "./keys.tsx";
+import { useAddons } from "./use-addons.ts";
 import { chatStore, niulangChatHost, niulangCommands, niulangChatInk } from "./chat.ts";
 import { cornerClick, cornerLabel } from "./corners.tsx";
 import { strengthHighlights, useStrength } from "./strength-open.tsx";
@@ -785,10 +786,9 @@ export function ChatPanel() {
   const s = useNiulang();
   // Whose AI answers (Q0080), as in Zhinü's chat.
   const me = s.client as unknown as Pick<SessionClient, "hello" | "call" | "on">;
-  const { status, setStatus, mine, setMine } = useChatAi(me);
+  const ai = useChatAi(me), { status, setStatus, mine, open: settings, setOpen: setSettings } = ai;
   const owner = isOwner(me);
   const picked = mine && mine.choice !== "computer" ? mine : undefined;
-  const [settings, setSettings] = useState(false);
   const [err, setErr] = useState<string>();
   const sendRef = useRef<(t: string, spoken: boolean) => Promise<unknown>>(undefined);
   const media = useChatMedia((kind, text) => chatStore.set([...chatStore.items, { kind, text }], kind === "error" ? false : undefined), sendRef);
@@ -800,7 +800,18 @@ export function ChatPanel() {
   }), [s.call, s.client, s.model]);
   const live = useRef({ commands, status, settled: () => s.viewSettled.current });
   live.current = { commands, status, settled: () => s.viewSettled.current };
-  const host = useMemo(() => niulangChatHost(s.client, live), [s.client]);
+  // Shared rooms (Qixi Q0122): a thread's cell opens here if Niulang has it.
+  const roomsOn = useAddons(s.client).includes("rooms"), at = useRef(s);
+  at.current = s;
+  const host = useMemo(() => niulangChatHost(s.client, live, roomsOn ? {
+    call: (m, p) => me.call(m, p as never) as never,
+    on: (fn) => me.on("rooms", (e) => fn(e.room)),
+    show: (a) => (at.current.items.some((i) => i.id === a.cell) ? () => at.current.open(a.cell) : undefined),
+    here: () => {
+      const m = at.current.model;
+      return m ? { cell: m.id, label: at.current.items.find((i) => i.id === m.id)?.title ?? m.id } : undefined;
+    },
+  } : undefined), [s.client, roomsOn]);
   const cfg = owner && !picked ? status?.config : undefined;
   const ready = picked ? picked.ready : !!cfg && (!!cfg.model || cfg.provider !== "openai-compatible");
   const settingsCtx = useContext(NiulangSettingsCtx);
@@ -815,7 +826,7 @@ export function ChatPanel() {
         historyNote="Above: this chat so far (saved in the knowledge base's chat/ folder). ☰ has your other chats and New chat."
         person={s.me.id}
         welcome={welcome(owner && !picked && !ready, media.voice, noAiWords(mine))}
-        hideWelcome={settings}
+        hideWelcome={owner && settings}
         {...(settingsCtx ? { agentChanges: { mode: settingsCtx.prefs.agentEdits ?? "direct", set: (mode: "propose" | "direct") => settingsCtx.setPrefs({ agentEdits: mode }) } } : {})}
         claudeCodeUsual={settingsCtx?.prefs.claudeCodeMode}
         whoseAi={mine?.choice}
@@ -823,13 +834,13 @@ export function ChatPanel() {
         // Niulang 0218; Ben: "niulang chat also no longer show what cell it tied to"). The agent still gets the open cell (focus).
         // Where the person is, with each message (Zhinü D0447): Ben's Niulang chat first answered about Zhinü's library.
         focus={() => ({ app: "niulang", ...(s.model ? { item: s.model.id, place: s.items.find((i) => i.id === s.model!.id)?.title ?? s.model.id } : {}) })}
-        {...(owner ? { model: { label: picked ? aiName(picked) : ready ? `${cfg?.model || cfg?.provider}` : "no model chosen", open: settings, onClick: () => setSettings((x) => !x), title: "The model; click for its settings" } } : {})}
+        model={{ label: picked ? aiName(picked) : ready ? `${cfg?.model || cfg?.provider}` : owner || ai.missing !== undefined ? CHOOSE : "…", open: settings, onClick: () => setSettings((x) => !x), title: owner ? "The model; click for its settings" : "Which AI answers here. Click to choose." }}
         effort={cfg && cfg.provider !== "openai-compatible" ? cfg.effort : undefined}
-        aboveList={!owner ? mine && <AiPicker client={me} mine={mine} set={setMine} /> : settings ? <>
-          {mine && (mine.server.length > 0 || mine.choice !== "computer") && <AiPicker client={me} mine={mine} set={setMine} />}
+        aboveList={!settings ? undefined : !owner ? <AiChoiceList client={me} ai={ai} /> : <>
+          {(!mine || ownerPicks(mine)) && <AiChoiceList client={me} ai={ai} />}
           {!picked && <div className="chat-settings" role="form" aria-label="Model settings"><ModelSettingsForm client={s.client} onSaved={(st) => { setStatus(st); setSettings(false); }} onCancel={() => setSettings(false)} /></div>}
-        </> : undefined}
-        placeholder={!owner && !ready ? "Pick an AI above, or type /fit, /across P5, /help" : ready ? "Ask about the cells, or /help…  (Enter to send, Shift+Enter for a new line)" : "Choose a model first (click the model under this box), or type /fit, /across P5, /help"}
+        </>}
+        placeholder={(status || ai.missing !== undefined ? cantAnswer(mine, ready, "Commands (/fit, /across P5, /help)") : undefined) ?? "Ask about the cells, or /help…  (Enter to send, Shift+Enter for a new line)"}
         onStop={() => void s.client.call("chat.stop", {}).catch(() => undefined)}
         error={err}
         clearError={() => setErr(undefined)}

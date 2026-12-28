@@ -8,7 +8,8 @@
  */
 import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { gf180DemoLayout, writeGds } from "@zhinu/board";
+import { writeGds } from "@zhinu/board";
+import { gf180DemoLayout } from "@zhinu/board/testing";
 import type { LibSymbol, SessionClient } from "@zhinu/core";
 import { boardDirOf } from "./cell-views.ts";
 

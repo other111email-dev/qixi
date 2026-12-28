@@ -319,7 +319,7 @@ export class Gate {
     // Programs of people's own (Q0081): the one address they have, and nothing else with their key.
     if (path === "/mcp" && this.programs) {
       if (access?.via === "key") this.programs(req, res, access);
-      else this.text(res, 401, "Refused: this address is for a program with a key. Make one in Qixi, in the chat's AI list under Claude Code\n");
+      else this.text(res, 401, "Refused: this address is for a program with a key. Make one in Qixi, in the chat's AI list under \"My own coding agent\"\n");
       return true;
     }
     if (access?.via === "key") {

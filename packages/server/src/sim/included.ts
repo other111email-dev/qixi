@@ -6,6 +6,7 @@
  * by the person and approved (D0124); a model library's aren't, and it is often someone else's file. So such a run is
  * refused, with the file and line. A model needs no commands: they belong in the simulation file.
  */
+import { isRoomFile } from "../rooms/store.ts";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
@@ -78,7 +79,7 @@ function follow(deck: string, cwd: string, seen: Set<string>, vars: Record<strin
     } else if (/^~[/\\]/.test(name)) path = join(homedir(), name.slice(2));
     for (const abs of isAbsolute(path) ? [path] : [...dirs].map((d) => join(d, path))) {
       if (seen.has(abs) || !existsSync(abs)) continue;
-      const no = mayNotRead(abs);
+      const no = isRoomFile(abs) ? "it belongs to the shared rooms of the Chat window" : mayNotRead(abs);
       if (no) return `${from} includes ${name}, which isn't read: ${no}`;
       seen.add(abs);
       if (!statSync(abs).isFile()) {

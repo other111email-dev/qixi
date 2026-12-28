@@ -398,13 +398,55 @@ button.icon-round.primary { font-size: 15px; font-weight: 700; }
 .dv-tab:has(.chat-tab) { padding-left: 8px; }
 .dock-actions .chat-chats-button { padding: 2px 9px; }
 .chat-tab-where { color: var(--muted); font-weight: 500; }
+.chat-tab .chat-tab-where { margin-left: 6px; font-size: 12px; }
+/* Shared rooms in the chat window (Qixi Q0122). */
+.chat-frame > .chat[hidden] { display: none; }
+.room-head { font-size: 11px; color: var(--muted); padding: 8px 6px 2px; }
+.room-new { width: 7px; height: 7px; border-radius: 50%; background: var(--accent-pink); flex: none; margin-right: 8px; }
+.chat-chats-button { position: relative; }
+.chat-chats-button .room-new { position: absolute; top: 2px; right: 2px; margin: 0; }
+[data-testid="room"] .chat-list > * { flex: none; }
+.room-msg { position: relative; }
+.room-msg.mine { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.room-from { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; font-size: 12px; margin-bottom: 1px; }
+.room-from b { font-weight: 600; color: var(--person); }
+.room-from .muted { font-size: 11px; }
+.room-tag { border: 1px solid var(--border); border-radius: 999px; padding: 0 6px; font-size: 11px; color: var(--muted); }
+.room-at { color: var(--accent); font-weight: 600; }
+.room-note { font-size: 12px; }
+.room-raw { margin: 0; font-family: "DejaVu Sans Mono", ui-monospace, monospace; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.room-msg > .tool, .room-msg:not(.mine) > .room-files { margin-top: 4px; }
+/* Taking a message back: there on hover, on a touch screen always. */
+.room-more { font-size: 11px; }
+@media (hover: hover) { button.room-more { position: absolute; top: 0; right: 0; opacity: 0; } .room-msg.mine > button.room-more { right: auto; left: 0; } .room-msg:hover > button.room-more, button.room-more:focus-visible { opacity: 1; } }
+.room-card { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; gap: 12px; max-width: min(280px, 100%); padding: 8px 14px 8px 10px; border: 1px solid var(--border); border-radius: 14px; background: var(--bar); color: var(--fg); cursor: pointer; }
+.room-card:hover, .room-card:focus-visible { border-color: var(--accent); }
+.room-page { flex: none; width: 38px; height: 48px; box-sizing: border-box; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); display: flex; flex-direction: column; gap: 4px; padding: 7px 5px 5px; }
+.room-page i { height: 2px; border-radius: 2px; background: color-mix(in srgb, var(--muted) 45%, transparent); }
+.room-page i:nth-child(2) { width: 80%; } .room-page i:nth-child(3) { width: 90%; }
+.room-page b { margin-top: auto; font-size: 9px; line-height: 1; color: var(--muted); }
+.room-name { display: block; min-width: 0; } .room-name span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.room-name .muted { font-size: 12px; }
+.room-files { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; max-width: 100%; } .room-files.mine { align-self: flex-end; align-items: flex-end; max-width: 85%; }
+.room-att { position: relative; } .chat-attach .room-att .close { position: absolute; top: -6px; right: -6px; width: 20px; height: 20px; padding: 0; line-height: 1; border-radius: 50%; }
+.room-doc { align-self: stretch; border: 1px solid var(--border); border-radius: 10px; padding: 6px 10px; font-size: 12px; background: var(--bar); min-width: 0; overflow-wrap: anywhere; }
+.room-doc pre { margin: 0; max-height: 320px; overflow: auto; white-space: pre-wrap; } .room-doc > .md { max-height: 420px; overflow: auto; } .room-doc .md > :first-child { margin-top: 2px; } .room-doc h1 { font-size: 16px; } .room-doc h2 { font-size: 14px; } .room-doc h3 { font-size: 13px; } .room-doc img { max-width: 100%; max-height: 420px; display: block; }
+.chat-input .chat-box { position: relative; }
+[data-testid="room"] .chat-line, [data-testid="room"] .chat-line .chat-menu-anchor { min-width: 0; } [data-testid="room"] .chat-line-item { white-space: normal; text-align: right; }
+.room-calls { max-height: 260px; overflow-y: auto; max-width: 100%; box-sizing: border-box; }
+.room-calls-note { font-size: 11px; padding: 4px 8px; max-width: 260px; }
+.room-readonly, .room-error, .room-about { padding: 4px 10px; }
 /* "Now on: …" across the transcript when the person moved to another design or item mid-chat (batch 24 item 6, D0447). */
 .chat-divider { display: flex; align-items: center; gap: 8px; margin: 10px 0; color: var(--muted); font-size: 12px; }
 .chat-divider::before, .chat-divider::after { content: ""; flex: 1; border-top: 1px solid var(--border); }
 .chat-divider > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 80%; }
 .chat-settings { display: flex; flex-direction: column; gap: 8px; padding: 10px; border-bottom: 1px solid var(--border); background: var(--bar); }
+/* Over the messages it scrolls when there is no room for all of it, never under the message box; the list of AIs stays whole over the model's form. */
+.chat-middle > .chat-settings { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
+.chat-middle > .chat-settings:has(+ .chat-settings) { flex-shrink: 0; }
+.chat-settings fieldset { min-width: 0; }
 .chat-settings label { display: flex; flex-direction: column; gap: 3px; color: var(--muted); font-size: 12px; }
-.chat-settings input, .chat-settings select { font: inherit; font-size: 13px; padding: 4px 6px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); color: var(--fg); }
+.chat-settings input, .chat-settings select, .chat-settings textarea { font: inherit; font-size: 13px; padding: 4px 6px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); color: var(--fg); }
 .chat-settings p { margin: 0; font-size: 12px; }
 .chat-settings-actions { display: flex; gap: 6px; }
 .chat-settings-actions button { font: inherit; padding: 4px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); color: var(--fg); cursor: pointer; }
@@ -926,6 +968,9 @@ body:has(> .popout-note) > .dv-popout-window { position: relative !important; fl
 .chat-settings .chat-consent p { margin: 0; }
 .chat-settings .chat-consent form { display: flex; flex-direction: column; gap: 6px; }
 .chat-settings .chat-consent input { min-width: 0; }
+.agent-step { display: flex; flex-direction: column; gap: 6px; }
+.agent-copy { display: flex; gap: 4px; align-items: center; }
+.agent-copy input, .agent-copy textarea { flex: 1; min-width: 0; resize: none; font-family: ui-monospace, monospace; font-size: 12px; }
 /* The Server page: tables, what needs a look, and what opens under a row. */
 .server-page { display: flex; flex-direction: column; gap: 6px; }
 .server-page h4 { margin: 12px 0 2px; }
@@ -1908,6 +1953,8 @@ button.danger:disabled { opacity: 0.45; cursor: default; }
 .example-news > span { white-space: normal; }
 .example-news > button { flex: none; }
 .example-news-at { position: absolute; left: 0; top: 0; width: 1px; height: 1px; pointer-events: none; } /* where its window is, on screen or not */
+.agent-made { position: fixed; z-index: 1500; bottom: 20px; } /* over every window, under a toast */
+@media (max-width: 700px) { .agent-made { position: relative; left: auto; bottom: auto; transform: none; align-self: center; flex: none; margin: 0 12px 6px; } } /* a phone: a row of its own under the windows, so it covers nothing */
 
 /*
  * The Knowledge window (Qixi Q0043, batch 38 b6; mockup apps/zhinu/docs/mockups/knowledge-wiki-batch-38.html, revision 5):

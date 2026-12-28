@@ -9,7 +9,7 @@ import { connect, createServer } from "node:net";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type AccessLevel, connectSession, type KbsAnswer, type KbsAsk, type SessionClient } from "@zhinu/core";
+import { type AccessLevel, connectSession, type KbsAnswer, type KbsAsk, PREFS_SCHEMA_VERSION, type SessionClient } from "@zhinu/core";
 import { AccessStore } from "@zhinu/server/access";
 import { FRONT_KEY_HEADER, type KbMember } from "@zhinu/server/behind-front";
 import { Gate } from "@zhinu/server/gate";
@@ -123,6 +123,35 @@ describe("the address", () => {
     expect([api.status, JSON.parse(api.body)]).toEqual([403, { refused: true, signIn: true }]); // what a page knows itself signed out by
     expect((await ask(`/k/${mei.id}/`, "Mei", { ...HTML, host: "evil.example" })).status).toBe(421);
   });
+});
+
+describe("shared rooms (Q0122)", () => {
+  it("General is for the people of the shared one; somebody who is only in another one finds nothing of it there", async () => {
+    const [ada, meiShared, meiOwn, annOwn] = await Promise.all([page("shared", "Ada"), page("shared", "Mei"), page(mei.id, "Mei"), page(ann.id, "Ann")]);
+    try {
+      const heard: unknown[] = [];
+      for (const c of [meiOwn, annOwn]) c.on("rooms", (e) => heard.push(e));
+      await ada.call("rooms.write", { room: "general", text: "Hello @Mei" });
+      await meiShared.call("rooms.write", { room: "general", text: "Hello Ada" });
+      expect((await ada.call("rooms.read", { room: "general" })).messages.map((m) => m.by)).toEqual(["Ada", "Mei"]);
+      for (const c of [meiOwn, annOwn]) {
+        const l = await c.call("rooms.list", {});
+        expect([l.rooms, l.quiet]).toEqual([[], true]);
+        for (const m of ["rooms.read", "rooms.people"] as const) expect(await why(c.call(m, { room: "general" }))).toBe(await why(c.call(m, { room: "nothere" })));
+        expect(await why(c.call("rooms.write", { room: "general", text: "x" }))).toBe("There is no such room");
+      }
+      const t = await annOwn.call("rooms.start", { title: "Mine" });
+      await annOwn.call("rooms.write", { room: t.id, text: "@Ada @Mei hello" });
+      const read = await annOwn.call("rooms.read", { room: t.id });
+      expect(read.messages[0]!.calls).toBeUndefined(); // nobody of these names is here
+      expect((await annOwn.call("rooms.people", { room: t.id })).map((p) => p.name)).toEqual(["Ann"]);
+      for (const c of [ada, meiShared, meiOwn]) expect(await why(c.call("rooms.read", { room: t.id }))).toBe("There is no such room");
+      expect(JSON.stringify(heard)).not.toMatch(/general/i);
+      expect([existsSync(join(o.config, "rooms/general")), existsSync(join(ann.config, "rooms/general")), existsSync(join(ann.config, "rooms/people.json"))]).toEqual([true, false, true]);
+    } finally {
+      for (const c of [ada, meiShared, meiOwn, annOwn]) c.close();
+    }
+  }, 60_000);
 });
 
 describe("who belongs where", () => {
@@ -479,6 +508,26 @@ describe("the processes", () => {
     expect((await ask(`/k/${mei.id}/api/whoami`, "Mei")).status).toBe(200);
   }, 150_000);
 });
+
+it("somebody new doesn't get the last cells of one of the same name who was removed while it slept", async () => {
+  const come = () => {
+    cookie["Yul"] = `__Host-qixi_device=${store.redeem(store.invite({ person: "Yul", level: "viewer", by: "test" }).code, "test")!.token}`;
+    return store.personId("Yul")!;
+  };
+  const kb = kbs.add({ name: "Team", by: id["Ann"]! }), file = join(kb.config, "prefs.json");
+  belongs[kb.id] = [{ id: id["Ann"]!, level: "editor" }, { id: come(), level: "editor" }];
+  (await page(kb.id, "Yul")).close();
+  await f.processes.end(kb.id);
+  const was = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) as Record<string, object> : {};
+  writeFileSync(file, JSON.stringify({ ...was, Yul: { schemaVersion: PREFS_SCHEMA_VERSION, theme: "dark", workspace: { cells: ["old-yuls-cell"] } } }));
+  store.removePerson("Yul");
+  belongs[kb.id] = [{ id: id["Ann"]!, level: "editor" }, { id: come(), level: "editor" }];
+  const c = await page(kb.id, "Yul");
+  expect(JSON.stringify(await c.call("prefs.get", {}))).not.toContain("old-yuls-cell");
+  c.close();
+  expect(readFileSync(file, "utf8")).not.toContain("old-yuls-cell");
+  expect(existsSync(join(kb.config, "people-forgotten.json"))).toBe(true);
+}, 60_000);
 
 it("when the front is killed, its processes save and end by themselves", async () => {
   const made = join(top, "made-up.json");

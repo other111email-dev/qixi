@@ -69,6 +69,7 @@ import type { AnswersMethods } from "./answers-protocol.ts";
 import type { UnitsMethods } from "./units-protocol.ts";
 import type { LabMethods, LabPending, LabTermLine } from "./lab-protocol.ts";
 import type { LabAsk, LabShared, LabSharedMethods } from "./lab-shared-protocol.ts";
+import type { RoomsMethods } from "./rooms-protocol.ts";
 import type { BigPlotInfo, PlotBigMethods } from "./plot-big.ts";
 import type { DiagnosisMethods } from "./diagnosis-protocol.ts";
 import type { KbInkMethods, KbKeepMethods, KbWhiteboardMethods } from "./kb-ink-protocol.ts";
@@ -134,6 +135,17 @@ export interface JoinOptions {
    * and its opens don't change the session's recent design. Optional and additive (old servers ignore it).
    */
   scoped?: boolean;
+}
+
+/**
+ * For an agent that opened or made a cell (batch 55 item 7): whether its person sees it. `window`: one of their windows is
+ * on it now, in either app; else it is open for the agent alone, `windows` says how many windows of theirs there are, and
+ * `line` whether one of them says what an agent made (`agentMade`): Niulang's own page doesn't.
+ */
+export interface ShownTo {
+  window: boolean;
+  windows: number;
+  line: boolean;
 }
 
 /** What kind of client a connection is (D0078). */
@@ -284,6 +296,8 @@ export interface VoiceStatus {
 
 export interface ChatStatus {
   config: ChatConfig;
+  /** Qixi runs on a server (Q0059): its Claude Code is the server's, not the one of the computer its owner sits at. */
+  onServer?: true;
   /** Credentials in the environment ("env"); otherwise only an `ant auth login` profile can work. */
   anthropic: { credentials: "env" | "profile-or-none" };
   /**
@@ -641,7 +655,7 @@ export interface KbAbout {
   pointsHere: { rel: string; via: string; text?: string; from: KbItem }[];
 }
 
-export interface Methods extends SimMethods, CodeMethods, ArduinoMethods, TextEditMethods, PythonMethods, DatasheetMethods, Models3dMethods, LayoutEditMethods, TrashMethods, ProjectCopyMethods, RouteMethods, PourMethods, LayoutMeasureMethods, ParasiticsMethods, LibraryMethods, MasksMethods, BindMethods, SystemMethods, UnitsMethods, LabMethods, LabSharedMethods, FaultsMethods, AnswersMethods, DiagnosisMethods, KbInkMethods, KbWhiteboardMethods, KbKeepMethods, PlotBigMethods, OpenDialogMethods, WikiMethods, AccessMethods, BackupMethods, AiMethods, AiProgramMethods, ServerMethods, PeopleMethods {
+export interface Methods extends SimMethods, CodeMethods, ArduinoMethods, TextEditMethods, PythonMethods, DatasheetMethods, Models3dMethods, LayoutEditMethods, TrashMethods, ProjectCopyMethods, RouteMethods, PourMethods, LayoutMeasureMethods, ParasiticsMethods, LibraryMethods, MasksMethods, BindMethods, SystemMethods, UnitsMethods, LabMethods, LabSharedMethods, RoomsMethods, FaultsMethods, AnswersMethods, DiagnosisMethods, KbInkMethods, KbWhiteboardMethods, KbKeepMethods, PlotBigMethods, OpenDialogMethods, WikiMethods, AccessMethods, BackupMethods, AiMethods, AiProgramMethods, ServerMethods, PeopleMethods {
   /** `role`: the role this connection acts in (D0069), from the server's local config; ask for a lower one with `actor.role`. */
   /** `client`: what kind of client this is (D0078), for the session map; otherwise the server guesses from the connection. */
   /**
@@ -717,7 +731,7 @@ export interface Methods extends SimMethods, CodeMethods, ArduinoMethods, TextEd
   /** `open: false` (batch 30 e6, D0500): made and saved, not opened on this connection (Add a cell… in the Workspace only adds). Additive. */
   /** `library` (Zhinü D0514): made inside that knowledge base library (`libraries/<library>/<folder>`) instead of a project, e.g. a part's bench beside it (Qixi Q0023). Additive. */
   /** Refused when a cell of the same project has the name (Qixi Q0101): the error's `there` says which and whose. One elsewhere: made, and `also` names it. */
-  "cell.create": { params: { name: string; project?: string; library?: string; open?: boolean }; result: { designId: string; also?: CellThere } };
+  "cell.create": { params: { name: string; project?: string; library?: string; open?: boolean }; result: { designId: string; also?: CellThere; shown?: ShownTo } };
   /** The cells a name means for something new in this project or library (Qixi Q0101), so a form can ask before it goes on: `there` has the name in the same place, `also` elsewhere. Additive. */
   "cell.named": { params: { name: string; project?: string; library?: string; /** What is to be made, when it is only a part or only an assembly. */ as?: "part" | "assembly" }; result: { there?: CellThere; also?: CellThere } };
   /** The examples that come with Qixi (Q0062); `cell`: already in the knowledge base, as this cell. Additive. */
@@ -741,18 +755,18 @@ export interface Methods extends SimMethods, CodeMethods, ArduinoMethods, TextEd
    * This and the imports below (Qixi Q0101, additive): files imported before open the cell that is there, which `there`
    * names, unless `another` asks for one of its own. A cell that only has the name is a refusal, as `cell.create`'s.
    */
-  "cell.importNetlist": { params: { name?: string; text?: string; path?: string; another?: boolean; /** A person typed the name: a file that is here already is said (`error.there`, why "file") and not opened. */ named?: boolean }; result: { designId: string; there?: CellThere; also?: CellThere; format: string; parts: number; nets: number; warnings: string[] } };
+  "cell.importNetlist": { params: { name?: string; text?: string; path?: string; another?: boolean; /** A person typed the name: a file that is here already is said (`error.there`, why "file") and not opened. */ named?: boolean }; result: { designId: string; there?: CellThere; also?: CellThere; shown?: ShownTo; format: string; parts: number; nets: number; warnings: string[] } };
   /**
    * A design read in the page from another tool's files (e.g. Altium .SchDoc,
    * D0059), saved as a new design and opened; marked imported from `ref`.
    */
-  "cell.importProject": { params: { /** Empty: Qixi names it, with a number when that is taken. */ name: string; project: Project; ref: string; /** `filesHash` of the files it was read from. */ hash?: string; another?: boolean; /** As `cell.importNetlist`'s. */ named?: boolean }; result: { designId: string; there?: CellThere; also?: CellThere } };
+  "cell.importProject": { params: { /** Empty: Qixi names it, with a number when that is taken. */ name: string; project: Project; ref: string; /** `filesHash` of the files it was read from. */ hash?: string; another?: boolean; /** As `cell.importNetlist`'s. */ named?: boolean }; result: { designId: string; there?: CellThere; also?: CellThere; shown?: ShownTo } };
   /** Altium .SchDoc files on this computer as a new design (D0059). */
-  "cell.importAltium": { params: { paths: string[]; name?: string; another?: boolean }; result: { designId: string; there?: CellThere; also?: CellThere; warnings: string[]; parts: number } };
+  "cell.importAltium": { params: { paths: string[]; name?: string; another?: boolean }; result: { designId: string; there?: CellThere; also?: CellThere; shown?: ShownTo; warnings: string[]; parts: number } };
   /** A PADS Logic ASCII schematic export (.txt) on this computer as a new design (D0062). */
-  "cell.importPads": { params: { path: string; name?: string; another?: boolean }; result: { designId: string; there?: CellThere; also?: CellThere; warnings: string[]; parts: number } };
+  "cell.importPads": { params: { path: string; name?: string; another?: boolean }; result: { designId: string; there?: CellThere; also?: CellThere; shown?: ShownTo; warnings: string[]; parts: number } };
   /** An OrCAD Capture .DSN (Capture 16 and later) on this computer as a new design; experimental (D0061). */
-  "cell.importOrcad": { params: { path: string; name?: string; another?: boolean }; result: { designId: string; there?: CellThere; also?: CellThere; warnings: string[]; parts: number } };
+  "cell.importOrcad": { params: { path: string; name?: string; another?: boolean }; result: { designId: string; there?: CellThere; also?: CellThere; shown?: ShownTo; warnings: string[]; parts: number } };
   /** The open design as a netlist for another tool, written to exports/<format>/ (D0054). */
   "cell.exportNetlist": { params: { format: "orcadpcb2" | "pads" | "cadstar" | "cdl" | "protel" | "allegro" | "edif"; /** A row of the cell's table (Q0007): its unfitted parts are left out. */ row?: string }; result: { file: string; text: string } };
   /**
@@ -868,7 +882,7 @@ export interface Methods extends SimMethods, CodeMethods, ArduinoMethods, TextEd
   "files.openInKicad": { params: { path: string }; result: { opened: string; with: "kicad" | "folder" } };
   /** Open a design for everyone in the session. */
   /** Open a design on this connection (D0189); on one that follows a window, in that window (it and its followers switch). */
-  "cell.open": { params: { id: string }; result: { designId: string; /** `id` was an old link, found by its folder's name only. */ guess?: true; /** As the event `saveProblem`: what to know about saving it. */ saveProblem?: string } };
+  "cell.open": { params: { id: string }; result: { designId: string; /** `id` was an old link, found by its folder's name only. */ guess?: true; /** As the event `saveProblem`: what to know about saving it. */ saveProblem?: string; shown?: ShownTo } };
   /** zhinu/v3: `project` is lean (no `SheetDoc.kicad`, D0204); `lean` says so. */
   /**
    * `shareLibSymbols`: the sheets' library symbols come once, in `libSymbols` (batch-6 B), and the project's sheets
@@ -1319,6 +1333,8 @@ export interface KbCellInfo {
 export interface Events extends DatasheetEvents, Models3dEvents, LayoutEditEvents, TrashEvents, LayoutMeasureEvents, ParasiticsEvents, PeopleEvents, CodeEvents {
   /** A design was opened (clients reload state). */
   opened: { designId: string; /** Read again because another program changed its files (Qixi Q0102): what to tell the person. */ note?: string };
+  /** The person's agent made a cell that none of their windows shows (batch 55 item 7; additive in zhinu/v6): said there, with a way to it. To that person's windows. */
+  agentMade: { cell: string; title: string; by: Actor };
   /** An open cell's id changed (Qixi Q0084; additive in zhinu/v6): a KiCad file kept as a cell for the first time, or its README's id changed. The same cell stays open. `note`: another cell has the KiCad file's name, so there are two now (Q0101). */
   cellId: { from: string; to: string; note?: string };
   /** An open cell's changes can't be saved in its folder (Qixi Q0084; additive in zhinu/v6): `text` says why and where they are kept; none: they are saved again. */
@@ -1379,6 +1395,8 @@ export interface Events extends DatasheetEvents, Models3dEvents, LayoutEditEvent
   labShared: { shares: LabShared[]; ended?: { id: string; text: string } };
   /** A question for the instrument this page shares; only ever sent to the connection that shares it. */
   labAsk: LabAsk;
+  /** Something in a shared room changed (Qixi Q0122): never what, so nothing is told to who may not read it. */
+  rooms: { room: string };
   /** A big plot's summaries moved on, finished or failed (D0464); to the connection that opened it. */
   plotBig: BigPlotInfo;
   /** The simulation model library changed (D0122). */

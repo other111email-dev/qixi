@@ -1461,7 +1461,7 @@ cmd_kbs() {
     *) die "kbs [on | delete <id> --forever]" ;;
   esac
 }
-front_says() { (cd "$OPT/current" && as qixi HOME="$VAR/home" ZHINU_KB="$VAR/kb" ZHINU_CONFIG_DIR="$VAR/config" "$NODE" apps/qixi/src/front/terminal.ts "$@"); }
+front_says() { (cd "$OPT/current" && as qixi HOME="$VAR/home" ZHINU_KB="$VAR/kb" ZHINU_CONFIG_DIR="$VAR/config" QIXI_SEVERAL_KBS="$(setting QIXI_SEVERAL_KBS)" "$NODE" apps/qixi/src/front/terminal.ts "$@"); }
 kbs_on() {
   need_root; installed; lock
   if several; then say "several knowledge bases are on already"; return; fi
@@ -1488,7 +1488,7 @@ kbs_on() {
 people() {
   need_root; installed; find_node installed
   cd "$OPT/current"
-  as qixi HOME="$VAR/home" ZHINU_CONFIG_DIR="$VAR/config" ZHINU_CACHE_DIR="$CACHE" QIXI_PUBLIC_URL="$(setting QIXI_PUBLIC_URL)" "$NODE" packages/cli/src/main.ts people "$@" --actor "${SUDO_USER:-root}"
+  as qixi HOME="$VAR/home" ZHINU_CONFIG_DIR="$VAR/config" ZHINU_CACHE_DIR="$CACHE" QIXI_PUBLIC_URL="$(setting QIXI_PUBLIC_URL)" QIXI_SEVERAL_KBS="$(setting QIXI_SEVERAL_KBS)" "$NODE" packages/cli/src/main.ts people "$@" --actor "${SUDO_USER:-root}"
 }
 
 cmd_invite() {

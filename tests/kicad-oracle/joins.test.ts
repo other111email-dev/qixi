@@ -12,7 +12,8 @@
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { applyPlaceOps, autoroute, JOIN_BREAKERS, type Layout, resolveRules, runDrc, testLedBoard, trackEndsOffAnchors } from "@zhinu/board";
+import { applyPlaceOps, autoroute, type Layout, resolveRules, runDrc, trackEndsOffAnchors } from "@zhinu/board";
+import { JOIN_BREAKERS, testLedBoard } from "@zhinu/board/testing";
 import { writeKicadPcb } from "@zhinu/kicad-io";
 import { describe, expect, it } from "vitest";
 import { hasKicadCli, kicadCliSync } from "./kicad-cli.ts";

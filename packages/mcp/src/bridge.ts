@@ -32,7 +32,7 @@ import { claudeCodeModel } from "./client-model.ts";
 import { type Found, makeFinder } from "./find-qixi.ts";
 import { registerSayModel } from "./say-model.ts";
 import { registerTools } from "./tools.ts";
-import { MCP_INSTRUCTIONS } from "./instructions.ts";
+import { FIRST_ANSWER, MCP_INSTRUCTIONS } from "./instructions.ts";
 
 const { values } = parseArgs({
   options: {
@@ -66,6 +66,8 @@ const server = new McpServer(
 const sessionId = randomUUID().slice(0, 8);
 // No model id: the first tool call's answer says so once, and so does stderr (the client's log); never refused.
 const modelState = new ModelState(values.model);
+// Qixi's own chat (--follow) tells its agent these things itself.
+let first = !values.follow;
 const modelNote = modelNotReportedNote(() => modelState.current()?.model, () => server.server.getClientVersion());
 // Where Qixi is (find-qixi.ts), looked up for each connection; said on stderr (the client's log) when it changes.
 const find = makeFinder({ ...(values.url ? { url: values.url } : {}) });
@@ -88,7 +90,9 @@ const bridge = registerTools(server, {
   firstCallNote: () => {
     const n = modelNote.take();
     if (n) process.stderr.write(`zhinu-mcp: ${n}\n`);
-    return n;
+    const lines = [...(first ? [FIRST_ANSWER] : []), ...(n ? [n] : [])];
+    first = false;
+    return lines;
   },
   actor: (): Actor => {
     const m = modelState.current();

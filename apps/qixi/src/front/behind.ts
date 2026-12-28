@@ -28,6 +28,15 @@ export async function behindFront(): Promise<Behind> {
   // Told to stop more than once (systemd tells every process, then the front does, then its line breaks): while it saves,
   // a second signal without a listener would end it at once. Before it serves there is nothing to save.
   let busy: (() => Busy) | undefined;
+  /** Asked by the front. Something that can't be told is work: stopping might lose it, and the question must not. */
+  const busyNow = (): Busy => {
+    try {
+      if (busy) return busy();
+    } catch (e) {
+      console.error(`Qixi: whether work goes on couldn't be told: ${(e as Error).message}`);
+    }
+    return { work: true, waits: false };
+  };
   process.on("SIGTERM", () => void (busy ?? process.exit(143)));
   // Settles when it is on its way; a front that is gone hears nothing.
   const tell = (m: FromKb) => new Promise<void>((ok) => (process.connected ? process.send!(m, undefined, {}, () => ok()) : ok()));
@@ -61,7 +70,7 @@ export async function behindFront(): Promise<Behind> {
         if (m.say === "members") {
           g.setMembers(m.members);
           void tell({ say: "answer", n: m.n });
-        } else if (m.say === "busy") void tell({ say: "answer", n: m.n, busy: busy?.() ?? { work: true, waits: false } });
+        } else if (m.say === "busy") void tell({ say: "answer", n: m.n, busy: busyNow() });
       });
       return g;
     },

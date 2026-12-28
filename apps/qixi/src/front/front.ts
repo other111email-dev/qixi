@@ -85,7 +85,15 @@ const goes = new WeakMap<IncomingMessage, { id: string | undefined }>();
 export async function startFront(o: FrontOptions): Promise<Front> {
   const { gate, kbs } = o;
   const log = o.log ?? ((l: string) => console.log(l));
-  const processes = new Processes({ start: o.start, sleepMs: o.sleepMs, max: o.max, log, through: (id) => gate.store.through(id) });
+  // A list that can't be read lets nobody new in, and mustn't stop the front: each counts alone then.
+  const through = (id: string): string => {
+    try {
+      return gate.store.through(id);
+    } catch {
+      return id;
+    }
+  };
+  const processes = new Processes({ start: o.start, sleepMs: o.sleepMs, max: o.max, log, through });
   gate.headers = MARKS;
   gate.store.several = true;
 

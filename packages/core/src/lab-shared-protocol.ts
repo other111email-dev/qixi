@@ -25,6 +25,8 @@ export interface LabShared {
   /** Only for the connection that shares: who may, and the sharer's own id here. */
   access?: LabWhoMay;
   you?: string;
+  /** A Fit was broken off (its window closed, its permission taken away): what it had changed, as it was before. Nothing puts it back by itself. */
+  fitBroken?: LabScopeSettings;
   /** Nobody signs in to this Qixi, so there are no other people to choose. */
   alone?: true;
 }
@@ -50,6 +52,16 @@ export interface LabAsker {
   name: string;
   /** Through their AI. */
   agent?: true;
+  /** That AI is a program of their own on another computer, with their key (Q0081), not the chat here. */
+  program?: true;
+}
+
+/** Settings that aren't what they were: who changed them, if it went through Qixi; `you`: the reader, elsewhere; neither: on the scope itself. */
+export interface LabChanged {
+  by?: string;
+  you?: true;
+  /** Nobody could say who, or whether it was on the scope itself. */
+  unknown?: true;
 }
 
 /** What a trace says in numbers, worked out from the trace itself. */
@@ -67,6 +79,13 @@ export interface LabMeasured {
   frequency?: number;
 }
 
+/** That a channel was cut off, and how much of it; how to draw it is on its trace in `plot` (`cut`). */
+export interface LabCut {
+  channel: number;
+  /** How much of the whole trace was cut off, 0 to 1. */
+  share: number;
+}
+
 export interface LabSharedFrame {
   /** Counts up; ask for the one after it. */
   n: number;
@@ -75,6 +94,8 @@ export interface LabSharedFrame {
   plot: PlotData;
   settings: LabScopeSettings;
   measured: LabMeasured[];
+  /** The channels that were cut off, if any. */
+  cut?: LabCut[];
 }
 
 /** One question or setting for the tab that shares, over the event `labAsk`. */
@@ -105,7 +126,13 @@ export interface LabSharedMethods {
   "lab.shared.frame": { params: { id: string; after?: number }; result: LabSharedFrame };
   "lab.shared.settings": { params: { id: string }; result: LabScopeSettings };
   /** Change settings: the person who shares, or others who may edit whom the sharer chose, and the AI of each of them. */
-  "lab.shared.setup": { params: { id: string; settings: LabScopeSettings }; result: { settings: LabScopeSettings; /** Frames after this one were read with them. */ n: number } };
+  "lab.shared.setup": {
+    /** `fit`: a step of the Fit begun with `token`. With `was`, nothing is changed when the scope has other settings than these by now. */
+    params: { id: string; settings: LabScopeSettings; fit?: { token: string; was?: LabScopeSettings } };
+    result: { settings: LabScopeSettings; /** Frames after this one were read with them. */ n: number; /** Somebody changed them meanwhile, so nothing was done. */ changed?: LabChanged };
+  };
+  /** Begin (`on`) or end fitting the scope to its signal: one at a time for each instrument. The settings now, and with `was`, whether somebody changed them. */
+  "lab.shared.fit": { params: { id: string; token: string; on: boolean; was?: LabScopeSettings }; result: { settings: LabScopeSettings; changed?: LabChanged } };
   /** Read a full trace and keep it as a CSV in `lab/captures/shared/` (in a folder of whoever keeps it, unless everybody sees the scope), with whose scope it was and its settings. */
   "lab.shared.capture": { params: { id: string }; result: { path: string; plot: PlotData; measured: LabMeasured[]; text: string } };
 }
