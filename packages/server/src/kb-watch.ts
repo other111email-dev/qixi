@@ -26,6 +26,8 @@ export interface KbChange {
 
 /** A file items are made of (Niulang's kb.ts reads these, by content; Zhinü D0108). */
 export const MODEL_FILE = /(^|\/)(cell|item|assembly|refs|interfaces|sketches|features|mates|measurements|drawings|wiring|place|code|(strength|motion|vibration|heat)(-[\w.-]+)?)\.json$|(^|\/)(3d|assembly)\.jsonl$|\.(step|stp|stl|obj|3mf)(\.json)?$|^(?!.*views\/schematic\/).*knowledge\/(knowledge|roles|behaviour|notes|answers)\.jsonl$/i; // wiring, code: a cell's breadboard, and the program that gives it one (Niulang 0257); 3d.jsonl / assembly.jsonl: the views' files since kbSchemaVersion 7 (e18, Niulang 0226); knowledge.jsonl (interfaces, intent, kept measurements, Qixi Q0012), not a schematic view's; since Q0042 their files by kind: roles (intent, interfaces), behaviour (decisions), notes (measurements)
+/** A cell's schematic and simulation files, and the folders of them. */
+const DRAWING = /(^|\/)(views\/(schematic|simulation|spice)|hardware)(\/(?!derived(\/|$))|$)/;
 const SKIP = /(^|\/)(\.|node_modules\/)/;
 
 /** A cell's README (Qixi Q0008: its identity is the README's front matter, `kind: cell`). */
@@ -44,6 +46,8 @@ const isCellFile = (root: string, p: string, known: Set<string>) =>
 export interface KbWatchOptions {
   /** How long to gather changes before sending them (default 120 ms). */
   quietMs?: number;
+  /** A file of a cell's schematic or simulation was written, by whomever (Qixi Q0102); not one of the paths said, since an open cell's own save does it too. */
+  onDrawing?: () => void;
   /** Something went wrong with the watch itself (it stops; the windows still re-read after their own changes). */
   onError?: (e: Error) => void;
 }
@@ -51,7 +55,9 @@ export interface KbWatchOptions {
 const WINDOWS = process.platform === "win32";
 
 /** What the system reports, made into `kbChanged` events; apart from the watch itself, so a test can say what was reported. */
-export function kbChanges(root: string, onChange: (c: KbChange) => void, quiet = 120) {
+export function kbChanges(root: string, onChange: (c: KbChange) => void, quiet = 120, onDrawing?: () => void) {
+  let drawing: ReturnType<typeof setTimeout> | undefined;
+  const drew = () => void (onDrawing && (drawing ??= setTimeout(() => { drawing = undefined; onDrawing(); }, quiet)));
   const pending = new Set<string>();
   let timer: ReturnType<typeof setTimeout> | undefined;
   // Which item folders exist, to tell created from changed.
@@ -100,6 +106,7 @@ export function kbChanges(root: string, onChange: (c: KbChange) => void, quiet =
   const seen = (kind: string, rel: string) => {
     const p = rel.replace(/\\/g, "/");
     if (SKIP.test(p)) return;
+    if (DRAWING.test(p) && !p.endsWith(".tmp")) drew();
     // A folder appearing or going may carry items (a copy, a move): look again at what's under it.
     let structural = false;
     // Windows: a README's event can come while it is still being written or renamed into place, so it is read when
@@ -124,8 +131,8 @@ export function kbChanges(root: string, onChange: (c: KbChange) => void, quiet =
   for (const f of itemFilesUnder(root, "")) itemDirs.add(f.includes("/") ? f.slice(0, f.lastIndexOf("/")) : "");
   return {
     seen,
-    lost: () => { lostTrack = true; timer ??= setTimeout(flush, quiet); },
-    stop: () => { if (timer) clearTimeout(timer); timer = undefined; },
+    lost: () => { drew(); lostTrack = true; timer ??= setTimeout(flush, quiet); },
+    stop: () => { clearTimeout(timer); clearTimeout(drawing); timer = drawing = undefined; },
   };
 }
 
@@ -133,7 +140,7 @@ export function watchKb(root: string, onChange: (c: KbChange) => void, opts: KbW
   let w: FSWatcher | undefined;
   let c: ReturnType<typeof kbChanges> | undefined;
   try {
-    const { seen, lost } = (c = kbChanges(root, onChange, opts.quietMs));
+    const { seen, lost } = (c = kbChanges(root, onChange, opts.quietMs, opts.onDrawing));
     const debug = !!process.env.ZHINU_KB_WATCH_DEBUG; // what the system reports, raw (to find a system's differences)
     w = watch(root, { recursive: true }, (kind, name) => {
       if (debug) console.error(`kb-watch: ${kind} ${name ?? "(no name: lost track)"}`);

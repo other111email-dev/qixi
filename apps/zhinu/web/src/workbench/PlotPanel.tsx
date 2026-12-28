@@ -29,18 +29,18 @@
  * (view.plot, sim.run.plotView). Files too big to send whole go to BigPlotView.
  */
 import { useGone } from "@qixi/workbench/reconnect";
-import {
+import { isSharedInstrument, type LabSharedFrame,
   alignPlot, applyPlotOps, looksDigital, axisKey, computedIdOf, computedKey, isComputedKey, pickSignals, unkept, type ComputeAnswer, type ComputedTrace, checkPlotView, differenceName, differenceTrace, filterSignalTree, firstCrossing, fitRange, fitValues, gestureAxes, niceTicks, panRange, parsePlot, plotColumns, plotFromRaw, plotHeader, plotJudge, plotOpenWhy, plotToCsv, plotViewPathFor, PLOT_LOCK_DEFAULTS, resolvePlotMouse, runsOf, shownSignals, siFormat, signalSource, signalsUnder, signalTree, sourceSignal, spiceNodeName, tickLabels, traceKind, unsavedCount, valueAt, firstView, zoomRange,
   flatOfTrace, fromTraceName, netAnchor, netNameOf, pathOfTrace, signalHoverText, withAnchors, type SignalContext,
   badgeOf, cellDirOfPath, kbPathOf, kbRefOf, plotFileWhat, type PlotNames, type PlotWindowInfo, signalPath,
   type BigPlotInfo, type Join, type Marker, type PlotData, type PlotGesture, type PlotGestureAction, type PlotLock, type PlotMeasurement, type PlotOp, type PlotPoint, type PlotSource, type PlotSourceKind, type PlotTrace, type PlotView, type SignalNode, type SimRun, type TickNotation, type TraceKind, type TraceStyle,
 } from "@zhinu/core";
 import "./workbench.css";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import uPlot from "uplot";
 import "uplot/dist/uPlot.min.css";
 import { createPortal } from "react-dom";
-import { OpenDialog, registerCommands, typingIn, type OpenChoice } from "@qixi/workbench";
+import { lazyChunk, OpenDialog, registerCommands, typingIn, type OpenChoice } from "@qixi/workbench";
 import { useZhinu } from "../context.tsx";
 import { fileIdOfChoice } from "../open-choice.ts";
 import { designSheets } from "./plot-tree.ts";
@@ -51,7 +51,10 @@ import { ComputedCard } from "./ComputedCard.tsx";
 import { openedByPerson, trackOpenGestures } from "./plot-gestures.ts";
 import { type StripZoom, zoomFromView } from "./plot-zoom-merge.ts";
 import { askInChat } from "../ask-about.tsx";
-import { fileIdOf, type OpenTab, readBytes, readText } from "./tabs.ts";
+import { fileIdOf, openTab, type OpenTab, readBytes, readText } from "./tabs.ts";
+
+/** Lab's code, for a scope somebody shares (Qixi Q0116): it comes when such a trace is opened. */
+const SharedScopeStrip = lazyChunk(() => import("../bench/SharedScope.tsx"), "SharedScopeStrip");
 
 /** A plot file the session can write a view beside (D0123): in the design or workspace folders, not opened folders or this device. */
 const writable = (fileId: string | undefined) => {
@@ -253,18 +256,38 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
   const [frames, setFrames] = useState(0);
   const [fps, setFps] = useState(0);
   const gone = useGone(client);
+  // Somebody's own scope, through their browser (Q0116): one trace for all who watch, with its settings and numbers.
+  const shared = !!p.live && isSharedInstrument(p.live.id);
+  const [scope, setScope] = useState<{ frame: LabSharedFrame; got: number }>();
+  const [over, setOver] = useState<string>();
+  useEffect(() => {
+    if (!shared || !client) return;
+    const id = p.live!.id;
+    setOver(undefined);
+    return client.on("labShared", (e) => {
+      if (e.ended?.id === id) setOver(e.ended.text);
+      else if (e.shares.some((s) => s.id === id)) setOver(undefined); // let see it again
+    });
+  }, [shared, client, p.live?.id]);
   const liveKey = p.live ? JSON.stringify(p.live) : "";
   useEffect(() => {
-    if (!p.live || !client || paused || gone) return;
+    if (!p.live || !client || paused || gone || over) return;
     const live = p.live;
-    let on = true;
+    let on = true, seen = 0;
     const times: number[] = [];
     (async () => {
       while (on) {
         const t0 = performance.now();
         try {
-          const f = await client.call("lab.frame", { id: live.id, channels: live.channels });
+          // A window nobody looks at asks for no traces: the instrument is read only while somebody watches.
+          if (shared && (document.hidden || (root.current && !root.current.isConnected))) {
+            await new Promise((r) => setTimeout(r, 1000));
+            continue;
+          }
+          const theirs = shared ? await client.call("lab.shared.frame", { id: live.id, after: seen }) : undefined;
+          const f = theirs ?? (await client.call("lab.frame", { id: live.id, channels: live.channels }));
           if (!on) break;
+          if (theirs) (seen = theirs.n), setScope({ frame: theirs, got: Date.now() });
           setLoaded(f.plot);
           setFrames((n) => n + 1);
           setError(undefined);
@@ -274,6 +297,11 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
         } catch (e) {
           if (!on) break;
           setError((e as Error).message);
+          // Not shared any more, or never on this server (a window kept from before): it is over, and says why.
+          if (shared && !(await client.call("lab.shared.list", {}).catch(() => undefined))?.some((s) => s.id === live.id)) {
+            if (on) setOver((e as Error).message);
+            break;
+          }
           await new Promise((r) => setTimeout(r, 1000));
         }
         // At most 20 frames a second.
@@ -285,9 +313,13 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
       on = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [liveKey, client, paused, gone]);
+  }, [liveKey, client, paused, gone, over]);
   const keepFrame = () => {
     if (!p.live || !client) return;
+    if (shared) {
+      client.call("lab.shared.capture", { id: p.live.id }).then((x) => (toast(x.text), openTab({ tab: "plot", title: x.path.split("/").pop()!, kbFile: x.path })), (e: Error) => toast(e.message));
+      return;
+    }
     client.call("lab.capture", { id: p.live.id, channels: p.live.channels }).then((x) => toast(x.text), (e: Error) => toast(e.message));
   };
   useEffect(() => {
@@ -675,6 +707,16 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
     }, 300);
   };
   // The strip under the mouse: Fit (F) fits it alone; elsewhere, every strip (D0501).
+  // A shared scope begins as its screen: ten divisions round the trigger (a choice; the trace is longer), and again when
+  // its time per division changes. Fit shows all of the trace, and what the person zooms stays.
+  const perDiv = shared ? scope?.frame.settings.timebase : undefined;
+  const drawn = !!data && strips.length > 0;
+  useEffect(() => {
+    if (!perDiv || !drawn) return;
+    const all = fullXRef.current(stripsRef.current[0]?.signals ?? []);
+    const x = { min: Math.max(-5 * perDiv, all?.min ?? -Infinity), max: Math.min(5 * perDiv, all?.max ?? Infinity) };
+    if (x.min < x.max) applyRef.current([{ op: "zoom", x }]);
+  }, [perDiv, drawn]);
   const hoverStrip = useRef<string | undefined>(undefined);
   const fit = (only?: string) => {
     const ids = only ? [only] : stripsRef.current.map((s) => s.id);
@@ -1038,6 +1080,7 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
 
   // The Plot button's empty window (batch 26 d13): Import…, the recent runs and captures.
   if (p.follow) return <LivePlot />;
+  if (over) return <div className="wb-message" data-testid="share-over">{over}</div>;
   if (!p.data && !p.run && !fileId && !p.live && !loaded) return <PlotEmpty onSwitch={p.onSwitch} />;
   if (big && client) return <BigPlotView info={big} client={client} title={p.title} dark={z.dark} />;
   return (
@@ -1059,9 +1102,9 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
         <strong className="plot-title" title={whatWhen ? `${whatTitle}, ${whatWhen}` : whatTitle}>{whatTitle}{whatWhen && <span className="muted plot-when"> · {whatWhen}</span>}</strong>
         {p.live && (
           <span className="plot-seg" role="group" aria-label="Live">
-            <span className="muted" aria-live="off">{gone ? "last frame, connection lost" : paused ? "paused" : `live, ${fps} frames/s`}</span>
+            <span className="muted" aria-live="off">{gone ? "last frame, connection lost" : paused ? "paused" : shared ? "live" : `live, ${fps} frames/s`}</span>
             <button className={`chip${paused ? "" : " on"}`} aria-pressed={!paused} onClick={() => setPaused((x) => !x)}>{paused ? "Resume" : "Pause"}</button>
-            <button className="mini primary" disabled={gone} onClick={keepFrame} title="Keep a frame as a capture (with the scope, its settings and who)">Keep frame</button>
+            {(!shared || (client?.hello.access?.level ?? "owner") !== "viewer") && <button className="mini primary" disabled={gone} onClick={keepFrame} title="Keep a frame as a capture (with the scope, its settings and who)">Keep frame</button>}
           </span>
         )}
         <span className="plot-grow" />
@@ -1070,6 +1113,7 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
         {opening && client && createPortal(<OpenDialog client={client} title="Open a run or file" accept={plotAccept} placeholder="Filter: tran, divider, .csv…" {...(z.cellInKb ? { near: z.cellInKb } : {})} onClose={() => setOpening(false)} onOpen={openChoice} />, document.body)}
         <button className="chip" onClick={exportCsv} disabled={!data || !shown.size} title="Save the shown traces as CSV (units in the header, where they came from in # lines)">Export…</button>
       </div>
+      {shared && client && <Suspense fallback={null}><SharedScopeStrip client={client} id={p.live!.id} frame={scope?.frame} got={scope?.got} /></Suspense>}
       <div className="wb-body plot-main">
         {data && view && list && (
           <aside className="plot-signals" aria-label="Signals and legend">
@@ -1168,6 +1212,10 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
                   {!narrowed && <span className="muted plot-strip-hint" title="Each strip zooms and pans on its own; F fits the strip under the mouse">own zoom and pan · Fit F</span>}
                   {strips.length > 1 && <button className="mini plot-x plot-strip-x" title="Remove this strip and its signals" aria-label={`Remove strip ${k + 1}`} onClick={() => apply([{ op: "removeStrip", strip: s.id }])}>×</button>}
                 </div>
+                {s.signals.map((name) => {
+                  const warning = data.traces[indexOf.get(name) ?? -1]?.warning;
+                  return warning && view.styles[name]?.visible !== false && <div key={name} className="plot-warning" role="note">{nameOf(name)}: {warning}.</div>;
+                })}
                 <Strip
                   data={data}
                   aligned={aligned}
@@ -1184,6 +1232,7 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
                   mouse={mouse}
                   locks={locks}
                   notation={notationRef}
+                  {...(perDiv ? { perDiv } : {})}
                   measuring={measuringRef}
                   pending={pendingRef}
                   selected={selectedRef}
@@ -1298,6 +1347,8 @@ interface StripProps {
   mouse: Record<PlotGesture, PlotGestureAction>;
   locks: { zoom: PlotLock; pan: PlotLock };
   notation: React.RefObject<TickNotation>;
+  /** A live scope's time per division: the grid along the bottom, with the trigger's moment and 0 V marked. */
+  perDiv?: number;
   measuring: React.RefObject<boolean>;
   pending: React.RefObject<PlotPoint | undefined>;
   selected: React.RefObject<string | undefined>;
@@ -1357,9 +1408,17 @@ function Strip(s: StripProps) {
       const horiz = k === "x";
       const px = horiz ? u.bbox.width / devicePixelRatio : u.bbox.height / devicePixelRatio;
       const target = Math.max(2, Math.min(10, Math.round(px / (horiz ? 90 : 40))));
-      const key = `${min}|${max}|${target}|${live.current.notation.current}`;
+      const div = horiz ? live.current.perDiv : undefined;
+      const key = `${min}|${max}|${target}|${live.current.notation.current}|${div}`;
       const c = tickCache.get(k);
       if (c?.key === key) return c.ticks;
+      // The scope's own divisions, as long as they can be told apart; a label where there is room for one.
+      if (div && (max - min) / div <= Math.min(40, px / 8)) {
+        const first = Math.ceil(min / div - 1e-6), last = Math.floor(max / div + 1e-6), every = [1, 2, 5, 10, 20, 50].find((n) => (n * div * px) / (max - min) >= 60) ?? 50;
+        const ticks = Array.from({ length: last - first + 1 }, (_, i) => ({ value: (first + i) * div, label: (first + i) % every ? "" : `${siFormat(Number(((first + i) * div).toPrecision(6)))}${unitOfScale(k)}` }));
+        tickCache.set(k, { key, ticks });
+        return ticks;
+      }
       const ticks = niceTicks(min, max, { target, notation: live.current.notation.current ?? "si", unit: unitOfScale(k) }).ticks;
       tickCache.set(k, { key, ticks });
       return ticks;
@@ -1464,6 +1523,18 @@ function Strip(s: StripProps) {
                 if (c.marker === "square" || c.marker === "triangle") ctx.fill();
                 else ctx.stroke();
               }
+              ctx.restore();
+            }
+            if (live.current.perDiv) {
+              ctx.save();
+              ctx.strokeStyle = axisStroke;
+              ctx.globalAlpha = 0.45;
+              ctx.lineWidth = dpr;
+              ctx.beginPath();
+              const px = u.valToPos(0, "x", true), py = keys[0] === undefined ? NaN : u.valToPos(0, keys[0], true);
+              if (px >= u.bbox.left && px <= u.bbox.left + u.bbox.width) (ctx.moveTo(px, u.bbox.top), ctx.lineTo(px, u.bbox.top + u.bbox.height));
+              if (py >= u.bbox.top && py <= u.bbox.top + u.bbox.height) (ctx.moveTo(u.bbox.left, py), ctx.lineTo(u.bbox.left + u.bbox.width, py));
+              ctx.stroke();
               ctx.restore();
             }
             const at = (pt: PlotPoint) => {

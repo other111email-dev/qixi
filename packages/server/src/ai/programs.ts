@@ -1,5 +1,5 @@
 /**
- * Programs of a person's own that work in this Qixi with them (Q0081): Claude Code on their computer, or
+ * Programs of a person's own that work in this Qixi with them (Q0081): a coding agent on their computer, or
  * another that speaks MCP. Each has a key its person makes and ends; what it may do is what they may, at most an
  * editor's (access/gate.ts). People only: an agent makes nobody a way in.
  */
@@ -19,7 +19,7 @@ export function programHandlers(host: { gate(): Gate | undefined; standing(c: Ca
   };
   const list = (gate: Gate, person: string) => {
     const url = gate.addresses()[0];
-    const programs = gate.store.list().devices.filter((d) => d.program && samePerson(d.person, person)).map((d): AiProgram => ({ id: d.id, name: d.label, at: d.at, lastSeen: d.lastSeen }));
+    const programs = gate.store.list().devices.filter((d) => d.program && samePerson(d.person, person)).map((d): AiProgram => ({ id: d.id, name: d.label, at: d.at, ...(d.lastSeen === d.at ? {} : { lastSeen: d.lastSeen }) }));
     return { programs, ...(url ? { url: `${url}/mcp` } : {}) };
   };
   return {

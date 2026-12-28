@@ -63,7 +63,7 @@ import { tableTitleOf } from "./table/table-title.ts";
 import { inDesktopApp, nameOf, type OpenTab, openLocalFile, openTab, panelIdOf, pasteProductLink, readText, takeSharedLink } from "./workbench/tabs.ts";
 import { webInstead } from "./workbench/web-links.tsx";
 import { KNOWLEDGE_EVENT } from "./knowledge-open.ts";
-import { isNiulangWindow, planThreeD, THREE_D_ADDON, THREE_D_EVENT, type ThreeDParams, type ThreeDRequest } from "./three-d-open.ts";
+import { isNiulangWindow, NIULANG_LIBRARY, NIULANG_WINDOW_EVENT, type NiulangWindowRequest, openNiulangWindow, planThreeD, THREE_D_ADDON, THREE_D_EVENT, THREE_D_IDS, type ThreeDParams, type ThreeDRequest } from "./three-d-open.ts";
 import { threeDKeys, threeDWindows } from "./three-d-windows.ts";
 import type { KnowledgeTarget } from "@qixi/workbench";
 import { CHAT_PANEL, drawMode, FilesWindow, filesWindow, keptChatWidth, narrowWindow, rememberedChatWidth, useLeavesMarker, setUpWindow, setUpWindows, ShellBar, useDrawing, windowActions, WindowTab, type WindowSetup } from "@qixi/workbench";
@@ -75,8 +75,9 @@ import { onCellRenamed, renamedParams, sameCell } from "./cell-renames.ts";
 import { needsOf, noteOf, planStepWindows, stepWindows, windowsNow } from "./step-windows.ts";
 import { useSimDecor } from "./sim/explorer.ts";
 import type { ToastAction } from "./undo-note.ts";
-import { DOCK_APP, dockMemoryOn, layoutToRestore, savableLayout, saveLayoutPatch } from "./dock-memory.ts";
-import { isOwner, lazyChunk, lazyPanel, useSharedAsks } from "@qixi/workbench";
+import { assemblyWindows, DOCK_APP, dockMemoryOn, layoutToRestore, savableLayout, savedBefore, saveLayoutPatch } from "./dock-memory.ts";
+import { useScopeSharing } from "./scope-sharing.ts";
+import { lazyChunk, lazyPanel, useJoinAsks, useSharedAsks } from "@qixi/workbench";
 import { ZhinuPeople } from "./people.tsx";
 // Notes a person's open gestures from the start, for the Plot that loads later (plot-gestures.ts).
 import "./workbench/plot-gestures.ts";
@@ -84,6 +85,9 @@ import "./workbench/plot-gestures.ts";
 // Windows whose code loads the first time they open (batch 41 p2, F20): the first screen carries only what it draws.
 // The 3D view comes with the Library and the layout; the plot (uPlot, KaTeX), the simulation window, chat, the
 // datasheet / PDF reader, tables, whiteboards and the symbol editor are each their own chunk.
+const SharingNow = lazyChunk(() => import("./bench/SharingNow.tsx"), "SharingNow");
+/** The word in the top bar that this tab shares a scope; its code comes when one is shared. */
+const ScopeShared = () => (useScopeSharing() ? <Suspense fallback={null}><SharingNow /></Suspense> : null);
 const WhiteboardPanel = lazyPanel(() => import("./sketch/WhiteboardPanel.tsx"), "WhiteboardPanel");
 const SimulationWindow = lazyPanel(() => import("./sim/SimulationWindow.tsx"), "SimulationWindow");
 const ChatPanel = lazyPanel(() => import("./ChatPanel.tsx"), "ChatPanel");
@@ -101,6 +105,8 @@ const LayoutWindow = lazyPanel(() => import("./board/board-window.tsx"), "Layout
 // Niulang's 3D window (batch 50 item 3, Qixi Q0089): three.js and all of Niulang's code come with the first one.
 const ThreeDWindow = lazyPanel(() => import("./three-d/ThreeDWindow.tsx"), "ThreeDWindow");
 const SketchWindow = lazyPanel(() => import("./three-d/ThreeDWindow.tsx"), "SketchWindow");
+const DrawingWindow = lazyPanel(() => import("./three-d/ThreeDWindow.tsx"), "DrawingWindow");
+const MechanicalLibraryWindow = lazyPanel(() => import("./three-d/ThreeDWindow.tsx"), "MechanicalLibraryWindow");
 const ThreeDHost = lazyPanel(() => import("./three-d/ThreeDWindow.tsx"), "ThreeDHost", null);
 const BrowserPanel = lazyPanel(() => import("./workbench/BrowserPanel.tsx"), "BrowserPanel");
 const PdfPanel = lazyPanel(() => import("./workbench/PdfPanel.tsx"), "PdfPanel");
@@ -149,7 +155,7 @@ function ExplorerPanel({ containerApi }: IDockviewPanelProps) {
         ? client.call("folder.readBytes", { dir, path }).then((r) => fromBase64(r.base64))
         : client.call("files.read", { root: root as "design" | "source" | "workspace", path: rest.join(":") }).then((r) => new TextEncoder().encode(r.text));
       return void ready
-        .then(() => (!f.folder && designs() ? boardViewer.reveal(undefined, { show: "pcb" }) : bytes().then(async (data) => {
+        .then(() => (!f.folder && designs() ? boardViewer.reveal() : bytes().then(async (data) => {
           const name = path.split("/").pop()!;
           // The KiCad board reader loads with the first board file opened (batch 41 p2).
           const { board } = (await import("@zhinu/kicad-io")).importBoardFiles([{ name, data }]);
@@ -364,6 +370,8 @@ const rawComponents = {
   // Niulang's 3D window (Qixi Q0089), named as in Niulang's own page.
   view: (p: IDockviewPanelProps<ThreeDParams>) => <ThreeDWindow {...p} />,
   sketch: (p: IDockviewPanelProps<{ sketch: string; item: string }>) => <SketchWindow {...p} />,
+  drawing: (p: IDockviewPanelProps<{ drawing: string }>) => <DrawingWindow {...p} />,
+  "nl-library": (p: IDockviewPanelProps) => <MechanicalLibraryWindow {...p} />,
   // The Code window (batch 45 item 5, D0529): the open cell's programs and their run.
   code: (p: IDockviewPanelProps<CodeRequest>) => <CodeWindow req={p.params ?? {}} panelId={p.api.id} onTitle={(t) => p.api.setTitle(t)} />,
   // The symbol editor (D0233): its own window, opened from the library view or a part's card.
@@ -397,7 +405,7 @@ const rawComponents = {
 };
 
 /** What each kind of window shows, in words, for ink drawn over it (D0107). */
-const VIEW_NAMES: Record<string, string> = { view: "3D", sketch: "Sketch", knowledge: "Knowledge", code: "Code", explorer: "Files", items: "Workspace", schematic: "schematic", file: "file", chat: "Chat", board: "layout", session: "Session map", library: "Library", symbol: "Symbol editor", scratch: "Whiteboard", lab: "Lab bench", faults: "Faults", pdf: "PDF", browser: "Browser", table: "table", plot: "plot" };
+const VIEW_NAMES: Record<string, string> = { view: "3D", sketch: "Sketch", drawing: "Drawing", [NIULANG_LIBRARY]: "Mechanical library", knowledge: "Knowledge", code: "Code", explorer: "Files", items: "Workspace", schematic: "schematic", file: "file", chat: "Chat", board: "layout", session: "Session map", library: "Library", symbol: "Symbol editor", scratch: "Whiteboard", lab: "Lab bench", faults: "Faults", pdf: "PDF", browser: "Browser", table: "table", plot: "plot" };
 
 /**
  * Every panel takes over zoom keys in the window it's in, so a popped-out window zooms on its own and follows the theme (@qixi/workbench windows.tsx, D0255),
@@ -811,7 +819,22 @@ function showThreeD(d: DockviewApi, req: ThreeDRequest, openCell: string | undef
     if (plan.params) p.api.updateParameters({ ...p.params, ...plan.params });
     return p.api.setActive();
   }
-  d.addPanel({ id: plan.add, component: "view", title: "3D", params: plan.params, ...withPosition(besideMain(d, views.front())) });
+  const at = besideMain(d, views.front());
+  // Below another window it takes the larger part: its rows leave the picture too little of a half on a laptop (Q0099).
+  const over = at && "referencePanel" in at && at.direction === "below" ? d.getPanel(at.referencePanel as string)?.group.api.height : undefined;
+  d.addPanel({ id: plan.add, component: "view", title: "3D", params: plan.params, ...withPosition(at), ...(over ? { initialHeight: Math.round(over * 0.58) } : {}) });
+}
+
+/** A drawing, a sketch or the mechanical library (Q0100). The first two are tabs of the 3D window in front, as in Niulang's page; the library stands beside it, since what is placed shows there. */
+function showNiulangWindow(d: DockviewApi, req: NiulangWindowRequest) {
+  const id = "drawing" in req ? `drawing:${req.drawing}` : "sketch" in req ? `sketch:${req.sketch}` : NIULANG_LIBRARY;
+  const there = d.getPanel(id);
+  if (there) return there.api.setActive();
+  const front = threeDWindows.get().view, view = d.getPanel(front ?? "") ?? THREE_D_IDS.map((x) => d.getPanel(x)).find((x) => !!x);
+  if ("library" in req) return void d.addPanel({ id, component: NIULANG_LIBRARY, title: "Mechanical library", ...withPosition(besideMain(d, view?.id ?? views.front())) });
+  const at = view ? { position: { referenceGroup: view.group } } : withPosition(besideMain(d, views.front()));
+  if ("drawing" in req) d.addPanel({ id, component: "drawing", title: "Drawing", params: { drawing: req.drawing }, ...at });
+  else d.addPanel({ id, component: "sketch", title: "Sketch", params: { ...req }, ...at });
 }
 
 /** The library view (D0216): one window, brought forward and sent to what was asked for (a cell, a part to bind). */
@@ -954,6 +977,17 @@ function useDockMemory(api: React.RefObject<DockviewApi | null>, ready: boolean,
       }
       return;
     }
+    // A layout window saved while it showed the cell's assembly: that is the 3D window now (Q0099), in its place.
+    const client = z.src.client;
+    if (client && z.has(THREE_D_ADDON) && savedBefore(z.prefs.dockLayouts, cell) && d.panels.some((p) => p.view.contentComponent === "board"))
+      void client.call("cell.items", {}).then((i) => {
+        if (i.design.id !== cell || zNow.current.src.designId !== cell) return;
+        const [first, ...rest] = assemblyWindows(d.panels, cell, i.views ?? []).map((id) => d.getPanel(id)!);
+        if (!first) return;
+        const front = first.api.isVisible;
+        d.addPanel({ id: "view", component: "view", title: "3D", params: {}, inactive: !front, position: { referencePanel: first.id, direction: "within" } });
+        for (const p of [first, ...rest]) p.api.close();
+      }, () => undefined);
     // The side windows keep the widths they came back at (the keeper in onReady would put the defaults back).
     setTimeout(() => {
       for (const id of Object.keys(SIDE_PANELS)) {
@@ -1207,10 +1241,10 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
       if (!api.current) return;
       const ask = (e as CustomEvent<BoardOpen | undefined>).detail, id = ask?.id ?? "board";
       const at = showBoard(api.current, id, srcNow.current.designId), r = ask?.request;
-      // Another window than the one asked came forward: it shows the PCB, the breadboard, 2D or 3D. Framing
-      // asked for alone stays with the page's own viewer, whose marks they are; asked for together with these, it isn't done.
-      if (at === id || !(r?.show || r?.mode)) return;
-      viewerFor(at).ask({ ...(r.mode ? { mode: r.mode } : {}), ...(r.show ? { show: r.show } : {}) });
+      // Another window than the one asked came forward: it shows 2D or 3D. Framing
+      // asked for alone stays with the page's own viewer, whose marks they are; asked for together with that, it isn't done.
+      if (at === id || !r?.mode) return;
+      viewerFor(at).ask({ mode: r.mode });
       e.preventDefault();
     };
     window.addEventListener("zhinu-board-open", board);
@@ -1233,6 +1267,13 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
       showThreeD(api.current!, (e as CustomEvent<ThreeDRequest>).detail ?? {}, srcNow.current.designId || undefined);
     };
     window.addEventListener(THREE_D_EVENT, threeD);
+    const niulangs = (e: Event) => {
+      const off = !has.current(THREE_D_ADDON);
+      if (holdAsk(e, off)) return;
+      if (off) return toast("Drawings, sketches and the mechanical library are Niulang's, an add-on that is off: turn it on in Settings → Add-ons.");
+      showNiulangWindow(api.current!, (e as CustomEvent<NiulangWindowRequest>).detail);
+    };
+    window.addEventListener(NIULANG_WINDOW_EVENT, niulangs);
     const symbolEditor = (e: Event) => api.current && showSymbolEditor(api.current, (e as CustomEvent<SymbolEditorRequest>).detail ?? {});
     window.addEventListener("zhinu-symbol-editor", symbolEditor);
     const code = (e: Event) => api.current && showCode(api.current, (e as CustomEvent<CodeRequest>).detail ?? {});
@@ -1262,6 +1303,7 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
       window.removeEventListener("zhinu-session-map", sessionMap);
       window.removeEventListener("zhinu-library", library);
       window.removeEventListener(THREE_D_EVENT, threeD);
+      window.removeEventListener(NIULANG_WINDOW_EVENT, niulangs);
       window.removeEventListener(CODE_EVENT, code);
       window.removeEventListener(KNOWLEDGE_EVENT, knowledge);
       window.removeEventListener("zhinu-symbol-editor", symbolEditor);
@@ -1409,6 +1451,7 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
   useEffect(() => registerCommands([
     { id: "zhinu.board", title: "Layout viewer", words: ["layout", "board", "pcb", "2d", "3d"], where: "Zhinü", run: () => window.dispatchEvent(new CustomEvent("zhinu-board-open")) },
     { id: "zhinu.threeD", title: "3D view of the open cell", words: ["3d", "niulang", "mechanical", "part", "assembly", "cad", "model"], where: "Zhinü", run: () => window.dispatchEvent(new CustomEvent(THREE_D_EVENT)), hidden: () => !has.current(THREE_D_ADDON) },
+    { id: "zhinu.mechanicalLibrary", title: "Mechanical library: standard hardware for assemblies", words: ["library", "hardware", "screw", "nut", "washer", "standoff", "bearing", "gear", "fastener", "iso"], where: "Zhinü", run: () => openNiulangWindow({ library: true }), hidden: () => !has.current(THREE_D_ADDON) || threeDWindows.any() /* then Niulang's own entry is listed (embed.tsx) */ },
     { id: "zhinu.bomTable", title: "BOM & configs", words: ["bom", "bill of materials", "parts list", "table", "config", "configs", "configuration", "variants"], where: "Zhinü", run: () => openTab({ tab: "table", table: "bom" }) },
     // One Netlist window (batch 35 n2, D0517): the Interconnect table is its connector grouping, so its words find it too.
     { id: "zhinu.netlist", title: "Netlist", words: ["netlist", "nets", "pins", "connectors", "interconnect", "cables", "harness", "system"], where: "Zhinü", run: () => openTab({ tab: "table", table: "nets" }) },
@@ -1505,7 +1548,7 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
   const kept = useKeptWords(), lost = useConnectionLost();
   useEffect(() => { if (src.mode === "live" && src.client && src.me) bringBack(src.client, src.me.id); }, [src.mode, src.client, src.me?.id]);
   // "What leaves this computer" beside the connection (D0437), with the session-map add-on.
-  const sharedAsks = useSharedAsks(src.client);
+  const sharedAsks = useSharedAsks(src.client), joinAsks = useJoinAsks(src.client);
   const leavesMarker = useLeavesMarker(src.client, src.mode === "live" && !lost, src.me?.id, z.has("session-map"));
 
   return (
@@ -1529,8 +1572,8 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
         tools={
           <>
             <button className={`icon${open.simulate ? " on" : ""}`} onClick={() => togglePanel("simulate")} aria-pressed={open.simulate} title="The Simulation window: tests, variables, sweeps and corners, outputs with specs, results (ngspice; D0504)">Simulate</button>
-            {/* The owner's alone (access/methods.ts): nobody else could do anything in it (Q0098). */}
-            {z.has("lab") && isOwner(src.client) && <button className={`icon${open.lab ? " on" : ""}`} onClick={() => togglePanel("lab")} aria-pressed={open.lab} title="Lab bench: instruments, readings and captures on a unit, into the waveform browser (D0116)">Lab</button>}
+            {/* For everybody: the bench is the owner's alone (Q0098), a scope on one's own desk and those others share are not (Q0116). */}
+            {z.has("lab") && src.client && <button className={`icon${open.lab ? " on" : ""}`} onClick={() => togglePanel("lab")} aria-pressed={open.lab} title="Lab bench: instruments, readings and captures on a unit, into the waveform browser (D0116)">Lab</button>}
             {/* Plot between Lab and Library (batch 26 d13; Ben: "add "Graph" or "Plot" button to overall zhinu top bar, between Lab and
                 Library buttons"). Plot belongs to Simulate (core) and Lab, so it is always there. */}
             <button className="icon" onClick={() => api.current && showPlotWindow(api.current)} title="Plot: the waveform window; brings it forward, or opens an empty one with Open… (CSV, ngspice raw) and the recent runs and captures (D0464)" aria-label="Plot">Plot</button>
@@ -1540,7 +1583,7 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
           </>
         }
         {...(leavesMarker ? { leaves: { ...leavesMarker, open: () => openTab({ tab: "settings", section: "session-map" }) } } : {})}
-        {...(src.mode === "live" ? { settings: { on: open.settings, toggle: () => togglePanel("settings"), pending: (z.features?.pending.length ?? 0) + sharedAsks } } : {})}
+        {...(src.mode === "live" ? { settings: { on: open.settings, toggle: () => togglePanel("settings"), pending: (z.features?.pending.length ?? 0) + sharedAsks + joinAsks } } : {})}
         chat={{ on: open.chat, toggle: () => togglePanel("chat") }}
         theme={{ choice: z.themeChoice, set: (c) => z.setThemeChoice(c) }}
         conn={lost ? { mode: "offline", label: "Offline", title: lost.words } : {
@@ -1550,6 +1593,7 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
         }}
         afterConn={
           <>
+            <ScopeShared />
             {!editor && <span className="role-badge" data-role={role} title="Technician: browse, comment, mark probes and record measurements; editing the schematic is for engineers (D0069)">Technician</span>}
             <ZhinuPeople client={src.client} people={src.people} sheetName={z.sheetName} />
             {src.presence.filter((p) => p.actor.kind === "agent").map((p) => (

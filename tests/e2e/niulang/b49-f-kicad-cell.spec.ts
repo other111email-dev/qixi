@@ -1,6 +1,6 @@
 /**
  * A cell from a KiCad file, in Niulang (batch 49 item 2), by hand from start to end: opened in Zhinü and never changed, Add a
- * view… › Assembly, Open in 3D, Play, and its button held down with the mouse lights the LED. Then one with parts put
+ * view… › Assembly, which opens it in 3D, Play, and its button held down with the mouse lights the LED. Then one with parts put
  * together by hand: Build its schematic on a breadboard, in its row's menu. And the examples OLED and Pico button (item 3),
  * added from the menu: they play at once. And an older copy of an example, which says that Qixi has a newer one (item 4).
  *
@@ -61,8 +61,7 @@ test("opened from a KiCad file and never changed: its assembly from Zhinü, open
   await expect(row).toBeVisible({ timeout: 20_000 });
   const c = await session("fixture/pico_button");
   await c.call("code.load", { program: "loaded", path: join(ROOT, "fixtures/firmware/pico/knob.uf2") });
-  await page.getByRole("button", { name: "Open in 3D" }).click();
-  // In this page's 3D window (Qixi Q0089).
+  // Added, it is in this page's 3D window (Qixi Q0099).
   const n = page, view = page.getByTestId("view-window");
   await n.waitForFunction(() => "D1" in ((window as unknown as W).__niulangWired?.scene.lights() ?? {}), null, { timeout: 60_000 });
   await expect(view.getByTestId("cell-pill")).toContainText("pico_button");
@@ -135,9 +134,9 @@ test("an older copy of an example says so once, in both apps: the new one comes 
 
   // Zhinü: the new one beside it opens in this window, where there is nothing to say.
   await page.goto(`${URL_}/?design=${encodeURIComponent(old)}`);
-  await expect(line).toContainText("Qixi has a newer Knob dimmer than this one.", { timeout: 60_000 });
+  await expect(line).toContainText("Qixi's example Knob dimmer was updated after this one was added.", { timeout: 60_000 });
   await shots(page, "newer-zhinu");
-  await line.getByRole("button", { name: "Add the new one beside it" }).click();
+  await line.getByRole("button", { name: "Add Qixi's as a second cell and open it" }).click();
   await expect(page).toHaveURL(/knob-dimmer-2/, { timeout: 30_000 });
   await expect(line).toHaveCount(0);
   await expect.poll(async () => (await c.call("cells.list", {})).filter((x: { id: string }) => x.id.startsWith("knob-dimmer")).map((x: { id: string }) => x.id).sort()).toEqual(["knob-dimmer", "knob-dimmer-2"]);
@@ -148,7 +147,7 @@ test("an older copy of an example says so once, in both apps: the new one comes 
 
   // Niulang: put away, it doesn't come back.
   await page.goto(`${URL_}/niulang/?item=box-with-pins`);
-  await expect(line).toContainText("Qixi has a newer Box with two pins than this one.", { timeout: 60_000 });
+  await expect(line).toContainText("Qixi's example Box with two pins was updated after this one was added.", { timeout: 60_000 });
   await shots(page, "newer-niulang");
   await line.getByRole("button", { name: "Don't say this again for this cell" }).click();
   await expect(line).toHaveCount(0);

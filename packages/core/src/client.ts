@@ -2,6 +2,7 @@
  * Live-session client (browser, Node 24, agents). Works with any standard
  * WebSocket implementation passed in, so the core stays portable (D0019).
  */
+import type { CellThere } from "./cell-there.ts";
 import type { Actor } from "./provenance.ts";
 import { type ClientInfo, type Events, type JoinOptions, type Methods, PROTOCOL } from "./protocol.ts";
 
@@ -48,11 +49,13 @@ export const BEAT_ANSWER_MS = 15_000;
  * a slow one with a big message on its way (only a whole one is heard): such a line is never ended, only said to be
  * silent. An unknown call counts as big.
  */
-const SMALL = new Set(["people.list", "session.map", "pointer.set", "presence.set", "selection.set", "selection.show", "prefs.set"]);
+const SMALL = new Set(["people.list", "session.map", "pointer.set", "presence.set", "selection.set", "selection.show", "prefs.set", "lab.shared.frame", "lab.shared.answer"]);
 
 export class SessionError extends Error {
   /** True when the call never reached the server (the connection was already closed), so it is safe to send again. */
   notSent?: boolean;
+  /** The cell that has the name already: nothing was made (Qixi Q0101). */
+  there?: CellThere;
 }
 
 let callError: ((method: string, message: string, refused: boolean) => void) | undefined;
@@ -146,7 +149,7 @@ export function connectSession(url: string, actor: Actor, Socket: SocketCtor, ti
       if (dead) return;
       heard = Date.now();
       again?.();
-      const msg = JSON.parse(String(e.data)) as { id?: number; result?: unknown; error?: { message: string; refused?: true }; event?: string; data?: unknown };
+      const msg = JSON.parse(String(e.data)) as { id?: number; result?: unknown; error?: { message: string; refused?: true; there?: CellThere }; event?: string; data?: unknown };
       if (msg.event) {
         for (const fn of listeners.get(msg.event) ?? []) fn(msg.data);
         return;
@@ -155,8 +158,8 @@ export function connectSession(url: string, actor: Actor, Socket: SocketCtor, ti
       if (!p) return;
       pending.delete(msg.id!);
       if (msg.error) {
-        callError?.(p.method, msg.error.message, msg.error.refused === true);
-        p.reject(new SessionError(msg.error.message));
+        callError?.(p.method, msg.error.message, msg.error.refused === true || !!msg.error.there); // both by design, not a fault
+        p.reject(Object.assign(new SessionError(msg.error.message), msg.error.there ? { there: msg.error.there } : {}));
       } else p.resolve(msg.result);
     });
     ws.addEventListener("close", ended);

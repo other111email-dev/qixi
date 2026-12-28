@@ -75,16 +75,20 @@ export function cellIdentity(kb: string, dir: string): { id: string; title: stri
 
 const mtime = (p: string) => {
   try {
-    return statSync(p).mtimeMs;
+    // Most cells have no old cell file: an answer, not a thrown error, which costs many times the look itself.
+    return statSync(p, { throwIfNoEntry: false })?.mtimeMs ?? -1;
   } catch {
     return -1;
   }
 };
+/** How often the index was looked at (every look asks for each cell's time stamps). Tests hold calls to one look, not one per cell. */
+export const indexReads = { count: 0 };
 /**
  * What the index depends on, by stat only: the homes' folders (a cell made, removed or moved changes them) and each
  * cell's README and old cell file (its id). Cheap next to reading every README.
  */
 function indexStamp(kb: string): string {
+  indexReads.count++;
   const parts: (string | number)[] = [];
   for (const top of [PROJECTS_DIR, "libraries"]) {
     const t = join(kb, top);
@@ -130,6 +134,16 @@ export function cellIndex(kb: string): CellEntry[] {
     });
   cache.set(kb, { stamp, index });
   return index;
+}
+
+/**
+ * The index for one call: looked at when it is first asked for, and the same one after that. For a loop over cells or
+ * names: `cellIndex` (and everything whose `index` is left out) looks at the whole knowledge base each time. Never kept
+ * longer than the call, so a cell changed outside Qixi is seen by the next one.
+ */
+export function cellIndexOnce(kb: string): () => CellEntry[] {
+  let index: CellEntry[] | undefined;
+  return () => (index ??= cellIndex(kb));
 }
 
 /** A cell's id when it names that cell alone (two cells sharing an id: undefined, so a link keeps its path; Q0007). */

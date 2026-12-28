@@ -45,14 +45,14 @@ const cookieOf = (r: Res) => String(r.headers["set-cookie"]).split(";")[0]!;
 const roots = { fixtures: join(REPO, "fixtures/kicad") };
 
 it("after signing in, the page only goes to an address of its own (batch 43 rs: a tab in `go` led to another site)", () => {
-  const go = /const go = \(\) => \{[\s\S]*?\n\};/.exec(signInPage({ nonce: "n", form: true }))![0];
+  const go = /const wanted = [\s\S]*?\nconst go = .*/.exec(signInPage({ nonce: "n", form: true }))![0];
   const to = (address: string) => {
     let at = "";
     const location = { search: `?go=${address}`, pathname: "/sign-in", origin: "https://q.example", replace: (x: string) => (at = x) };
     new Function("location", "URLSearchParams", "URL", `${go}; go();`)(location, URLSearchParams, URL);
     return new URL(at, location.origin).href;
   };
-  for (const bad of ["/%09/evil.example", "/%0a/evil.example", "//evil.example", "/%5Cevil.example", "https://evil.example/", "javascript:alert(1)", "/%09%5Cevil.example"]) expect(to(bad), bad).toBe("https://q.example/");
+  for (const bad of ["/%09/evil.example", "/%0a/evil.example", "//evil.example", "/%5Cevil.example", "https://evil.example/", "javascript:alert(1)", "/%09%5Cevil.example", "/.//evil.example", "/x/..//evil.example"]) expect(to(bad), bad).toBe("https://q.example/");
   expect(to("/niulang/%3Fa=1")).toBe("https://q.example/niulang/?a=1");
 });
 

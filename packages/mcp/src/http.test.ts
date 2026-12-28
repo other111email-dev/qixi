@@ -61,6 +61,8 @@ describe("a key for a program", () => {
     const { key, program } = await mei.call("ai.program.add", { name: "Claude Code" });
     expect(program.name).toBe("Claude Code");
     expect(JSON.stringify(await mei.call("ai.programs", {}))).not.toContain(key);
+    const mine = async () => (await mei.call("ai.programs", {})).programs.find((p) => p.id === program.id)!;
+    expect((await mine()).lastSeen).toBeUndefined(); // making the key is no call
     expect((await post("/mcp", {})).status).toBe(401);
     expect((await post("/mcp", { authorization: "Bearer nothing-like-a-key" })).status).toBe(401);
     expect((await post("/mcp", { authorization: `Bearer ${key}`, origin: "https://elsewhere.example" })).status).toBe(401);
@@ -68,6 +70,11 @@ describe("a key for a program", () => {
     // As a browser's cookie it is nothing.
     expect((await fetch(`${base}/`, { headers: { cookie: `qixi_device_${new URL(base).port}=${key}` } })).status).toBe(401);
     expect((await post("/mcp", { authorization: `Bearer ${key}` })).status).toBe(200);
+    const first = (await mine()).lastSeen!;
+    expect(Date.now() - Date.parse(first)).toBeLessThan(10_000);
+    await new Promise((r) => setTimeout(r, 5));
+    await post("/mcp", { authorization: `Bearer ${key}` });
+    expect((await mine()).lastSeen! > first).toBe(true); // each call, not once a day
   });
 
   it("works at its person's level: Mei's edits, Ann's only looks", async () => {
@@ -88,6 +95,9 @@ describe("a key for a program", () => {
     expect((await said(c, "server_status")).error).toBe(true);
     const join = (actor: Actor) => connectSession(`${base.replace("http", "ws")}/rpc`, actor, withHeaders({ authorization: `Bearer ${key}` }), 5000);
     expect(await why(join({ kind: "human", id: "Ben" } as Actor))).toMatch(/not as a person/);
+    // The lab's tools are there, for scopes on people's own desks (Q0116); the server's own bench isn't its.
+    expect((await c.listTools()).tools.map((t) => t.name)).toContain("lab_instruments");
+    expect(await said(c, "lab_instruments")).toMatchObject({ error: false, text: expect.stringContaining("This Qixi's own instruments are its owner's") });
     const raw = await join({ kind: "agent", id: "claude-x", model: "m", provider: "p" } as Actor);
     open.push(raw);
     for (const [m, p] of [["access.list", {}], ["ai.state", {}], ["server.state", {}], ["ai.program.add", { name: "more" }], ["ai.own.set", { kind: "anthropic", key: "x" }], ["chat.agent", { mode: "auto" }], ["chat.permission", { id: "x", answer: "allow" }], ["chat.send", { text: "hi" }]] as const) expect(await why(raw.call(m, p as never)), m).not.toBe("");

@@ -161,6 +161,8 @@ export * from "./system-protocol.ts";
 export * from "./units.ts";
 export * from "./units-protocol.ts";
 export * from "./lab-protocol.ts";
+// Types only: a module more in every process that loads core otherwise.
+export type * from "./lab-shared-protocol.ts";
 export * from "./diagnosis.ts";
 export * from "./bringup.ts";
 export * from "./wave-features.ts";
@@ -193,6 +195,8 @@ export * from "./symbol-views.ts";
 export * from "./model-fit.ts";
 export * from "./explorer-roots.ts";
 export * from "./cell-folder.ts";
+export * from "./cell-there.ts";
+export * from "./new-cell-place.ts";
 export * from "./kb-word.ts";
 export * from "./footprints.ts";
 export * from "./footprint-geometry.ts";

@@ -10,7 +10,7 @@
  * found: `lost`), and the next write to that body stores the result.
  */
 import { pinOf } from "./tslot.ts";
-import { refNamed } from "./by-name.ts";
+import { ownBody, ownFaces, refNamed } from "./by-name.ts";
 import { libraryPlace, libraryFindText } from "./library.ts";
 import { type CellContext, findCell, libraryAdd, libraryUses, ownCellsText, placedHash, placeOwnCell } from "./cells.ts";
 import { type Actor, STANDARD_HARDWARE_LIBRARY } from "@zhinu/core";
@@ -76,7 +76,7 @@ import {
 } from "@niulang/core";
 import { knowledgeWritePath, type Writer } from "@zhinu/kb";
 import { agentEditsDefault } from "@zhinu/core";
-import { cellNamesNow, holdIndexSaves, listProjects, readCellTableText, viewFolders, withBreadboard, writeNode, writeNodes } from "@zhinu/kb-host";
+import { cellIndexOnce, cellNamesNow, cellsOfName, CellTaken, holdIndexSaves, listProjects, readCellTableText, viewFolders, withBreadboard, writeNode, writeNodes } from "@zhinu/kb-host";
 import { parseCellTable, pickRow, rowChoices } from "@zhinu/core";
 import { bodiesUsing, BodyNotFound, bodyCommands, cutsOf, paramValues, stepsOf } from "./body.ts";
 import { outputsCommands } from "./outputs.ts";
@@ -109,7 +109,7 @@ import { type BomLine, bomOf, isBodyOp } from "@niulang/core";
 import { journalFor, replyOf, trackHandlers } from "./undo.ts";
 import { reviewHandlers } from "./review.ts";
 import { readRoutes, routeAnswer, routeHandlers } from "./routes.ts";
-import { newItemDir, projectOfItemDir } from "./project.ts";
+import { newItemDir, newNamedDir, projectOfItemDir } from "./project.ts";
 
 export type Handlers = { [M in Method]: (params: Methods[M]["params"]) => Promise<Methods[M]["result"]> };
 
@@ -224,6 +224,8 @@ function treeStamp(root: string, sources = false): { sig: string; racy: string[]
       // The index Qixi rewrites on every open isn't a change, nor are backups, trash, metrics. By folder names, not "/"
       // (batch 40 q6: on Windows the index was never skipped, so the knowledge base was never kept and every item open
       // read it all again).
+      // Nor is ink (Qixi Q0107): nothing Niulang makes is read from it, and each stroke made the next 3D open read all again.
+      if (e.name === "ink" && e.isDirectory() && dir === join(root, "chat")) continue;
       if (UNSIGNED_KB_FOLDERS.has(e.name) && e.isDirectory() && (dir === join(root, "_kb") || dir === join(root, "_kb", "local"))) continue;
       if (e.isDirectory()) {
         if (sources && e.name === "derived") continue;
@@ -375,6 +377,17 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
       return { ...rest, faces: found.map(fingerprintOf), geometry: geometryOf(found) };
     });
     return { body: b.value, step: b.step, refs: now, hash, changed, fits: faces };
+  }
+
+  /**
+   * Face numbers are of one shape of the body (Qixi Q0105): the part rebuilt since, the same number is another face, and
+   * a Delete took that one. `shape` is what the asker counted on; nothing given: as before. A STEP changed outside since
+   * it was read keeps its old hash in the knowledge base, and a window shows it by that one.
+   */
+  async function sameShape(b: { value: { title: string; stepHash?: string | undefined; id: string }; step: string }, shape: string | undefined): Promise<void> {
+    if (!shape || shape === hashBytes(new Uint8Array(readFileSync(join(root, b.step))))) return;
+    if (shape === b.value.stepHash && !bodies.isBuilding(b.value.id)) return;
+    throw new Error(`${b.value.title} changed since those faces were picked, so their numbers can be other faces now. Nothing was changed: pick them again`);
   }
 
   /**
@@ -598,6 +611,7 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
     for (const op of ops) {
       if (op.op !== "external" || op.source?.kind !== "edge") continue;
       const pick = op.source.edge;
+      ownFaces(d, item, undefined, { edges: [pick] }); // the sketch's own part, as `checkSketchSource` asks of a sketch's
       const ids = ("between" in pick ? pick.between : [pick.of]).map((x) => refId(x) ?? x);
       // Stored by id (names change, D0003).
       if ("between" in pick) pick.between = [ids[0]!, ids[1]!]; else pick.of = ids[0]!;
@@ -790,8 +804,8 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
       const v = await (async () => {
         const { data } = await open();
         const file = data.assemblies.get(raw.item.id)?.file;
-        const rs = file ? readRoutes(root, file) : [];
-        return rs.length ? { ...v0, routes: rs.map((r) => routeAnswer(root, data, v0, r, methodOn("fit.check", on))) } : v0;
+        const rs = file ? readRoutes(root, file) : [], index = cellIndexOnce(root);
+        return rs.length ? { ...v0, routes: rs.map((r) => routeAnswer(root, data, v0, r, methodOn("fit.check", on), index)) } : v0;
       })();
       // A configurable cell (Qixi Q0007): the row's choice fills each option (an instance by alias or id), or leaves it out.
       const text = readCellTableText(root, raw._dir);
@@ -892,15 +906,16 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
         ...(f.normal ? { dir: f.normal } : f.axis ? { dir: f.axis } : {}), ...(f.radius !== undefined ? { radius: f.radius } : {}), ...(f.hollow !== undefined ? { hollow: f.hollow } : {}), ...(f.fit ? { fit: f.fit } : {}), ...(names.has(f.index) ? { ref: names.get(f.index)! } : {}),
       }));
       const lines = faces.map((f) => `${f.face}: ${f.surface === "plane" ? `flat, facing ${v3(f.dir)}, middle ${v3(f.at)}` : f.surface === "cylinder" ? `round${f.hollow === undefined ? "" : f.hollow ? " (a hole)" : " (a shaft)"}, Ø${+(2 * f.radius!).toFixed(4)}, axis ${v3(f.dir)} through ${v3(f.at)}` : `neither flat nor round, middle ${v3(f.at)}`}, ${+f.area.toFixed(2)} mm²${f.fit ? `, ${fitWords(f)}` : ""}${f.ref ? `, named ${f.ref}` : ""}`);
-      return { body, total: step.faces.length, faces, text: [`${b.value.title}${b.value.mesh ? ` (${meshWords(b.value)})` : ""}: ${step.faces.length} face${step.faces.length === 1 ? "" : "s"}${faces.length < step.faces.length ? `, the ${faces.length} largest` : ""}. Millimetres.`, ...lines].join("\n") };
+      return { body, total: step.faces.length, faces, shape: step.hash, text: [`${b.value.title}${b.value.mesh ? ` (${meshWords(b.value)})` : ""}: ${step.faces.length} face${step.faces.length === 1 ? "" : "s"}${faces.length < step.faces.length ? `, the ${faces.length} largest` : ""}. Millimetres.`, ...lines].join("\n") };
     },
-    async "ref.name"({ body, name, role, faces, corner, by }) {
+    async "ref.name"({ body, name, role, faces, shape, corner, by }) {
       if (!name.trim()) throw new Error("a ref needs a name");
       if (!faces.length) throw new Error("pick at least one face");
       if (corner && faces.length < 2) throw new Error("a corner is where two or more faces meet: give them all");
       const { data: d } = await open();
       const b = d.bodies.get(body);
       if (!b) throw new NotFound(`no body "${body}" (bodies: ${[...d.bodies.keys()].join(", ") || "none"})`);
+      await sameShape(b, shape);
       await storeRematch(d, body, by);
       const step = await readStep(join(root, b.step));
       const picked = faces.map((i) => {
@@ -986,6 +1001,9 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
     ...intentHandlers({ open, write, writer: (by) => writerFor(by, opts), ensureCollection }),
     // Library cells into assemblies (Niulang D0131): kb-niulang/src/library.ts.
     async "library.place"(p0) {
+      // Before the part is built: the new assembly's name may be somebody's cell (Qixi Q0101).
+      const { there } = !p0.assembly && p0.assemblyTitle?.trim() ? cellsOfName(root, p0.assemblyTitle, { project: p0.project, as: "assembly" }) : {};
+      if (there) throw new CellTaken(there);
       // A part for an assembly goes in the assembly's project (Niulang D0115).
       const project = p0.project ?? (p0.assembly ? projectOfItemDir((await assemblyView(p0.assembly))._dir) : undefined);
       const p = { ...p0, ...(project ? { project } : {}) };
@@ -1055,7 +1073,7 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
     async "sketch.edit"({ sketch: sketchId, item, itemTitle, project, title, support, ops, repad, by }) {
       let { data: d } = await open();
       const old = d.sketches.get(sketchId);
-      const itemId = old?.item ?? item;
+      let itemId = old?.item ?? item;
       let base: Sketch;
       if (old) base = old.value;
       else {
@@ -1063,7 +1081,13 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
         if (!d.items.has(itemId)) {
           // Like pad: a new item id makes a mechanical part to sketch on.
           if (!/^[a-z0-9][a-z0-9-]*$/.test(itemId)) throw new Error(`a new item's id is lowercase letters, digits and dashes ("${itemId}" isn't)`);
-          await write(cellReadmePath(newItemDir(root, d, itemId, { ...(project ? { project } : {}), title: itemTitle?.trim() || itemId, by })), newCellNode({ id: itemId, title: itemTitle?.trim() || itemId }), by);
+          const made = newNamedDir(root, d, itemId, { ...(project ? { project } : {}), title: itemTitle?.trim() || itemId, by, as: "part" });
+          try {
+            await write(cellReadmePath(made.dir), newCellNode({ id: made.id, title: itemTitle?.trim() || itemId }), by);
+          } finally {
+            made.end();
+          }
+          itemId = made.id;
           d = (await open()).data;
         }
         if (!/^[A-Za-z0-9_-]+$/.test(sketchId)) throw new Error(`a sketch id is letters, digits, - and _ ("${sketchId}" isn't)`);
@@ -1103,7 +1127,7 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
       return { sketch: r.sketch, report: r.report, item: itemId!, made: r.made, ...(r.did ? { did: r.did } : {}), usedBy };
     },
     // A direct edit in one call (Niulang D0049, D0050): picked faces named first, then a direct feature.
-    async direct({ op, body, item, faces, pick, name, distance, move, axis, angle, axisRef, axisEdge, factor, about, plane, planeRef, hole, join: near, within, copy, title, reason, inferred, by }) {
+    async direct({ op, body, item, faces, pick, shape, name, distance, move, axis, angle, axisRef, axisEdge, factor, about, plane, planeRef, hole, join: near, within, copy, title, reason, inferred, by }) {
       if (isBodyOp(op)) {
         // The whole body, in place or as a copy (Niulang 0240).
         if (faces?.length || pick?.length) throw new Error(`${op} takes the whole body, not faces (to move some faces, use ${op === "rotate-body" ? "rotate" : "move"})`);
@@ -1114,18 +1138,21 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
       const { data: d0 } = await open();
       // By name: on the body or part asked for; without either, a name several parts have is refused (batch 43 rn2).
       const on = body ? [body] : item ? [...d0.bodies.values()].filter((b) => b.item === item).map((b) => b.value.id) : undefined;
+      ownBody(d0, item, body); // before a face is named below
       const refs = (faces ?? []).map((x) => refNamed(d0, x, on)?.id ?? x);
+      ownFaces(d0, item, body, { faces: refs });
       if (pick?.length) {
         if (!body) throw new Error("say which body the picked faces are on");
         const { data: d } = await open();
         const b = d.bodies.get(body);
         if (!b) throw new NotFound(`no body "${body}" (bodies: ${[...d.bodies.keys()].join(", ") || "none"})`);
+        await sameShape(b, shape);
         let label = name?.trim();
         if (!label) {
           const step = await readStep(join(root, b.step));
           label = faceWords(b.value.title, pick.map((i) => step.faces[i]).filter((f): f is FaceFit => !!f));
         }
-        refs.push((await handlers["ref.name"]({ body, name: label, role: "other", faces: pick, by })).id);
+        refs.push((await handlers["ref.name"]({ body, name: label, role: "other", faces: pick, ...(shape ? { shape } : {}), by })).id);
       }
       if (!refs.length) throw new Error("say which faces: refs by id or name (faces), or face numbers on a body (body + pick)");
       let turn = axis;

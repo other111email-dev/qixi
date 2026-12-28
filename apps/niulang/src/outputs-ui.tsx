@@ -156,17 +156,25 @@ export function SectionRow() {
 
 // ── the parameters table ──
 
+/**
+ * The open part's own table: what is typed and not entered stays with its part (Qixi Q0105). One table for every part
+ * showed it in the next part's, and Enter kept it there.
+ */
 export function ParamsTable() {
   const s = useNiulang();
   const o = useOutputs();
   const item = s.model?.kind === "item" ? s.model.id : undefined;
+  useEffect(() => { if (!item && st.params) set({ params: false }); }, [o.params, item]);
+  return o.params && item ? <PartParams key={item} item={item} /> : null;
+}
+
+function PartParams({ item }: { item: string }) {
+  const s = useNiulang();
   const [view, setView] = useState<ParamsView>();
   const [edit, setEdit] = useState<Record<string, string>>({});
   const [adding, setAdding] = useState("");
   const [err, setErr] = useState<string>();
-  const load = async () => { if (item) setView(await s.call("params.get", { item })); };
-  useEffect(() => { if (o.params && item) void load().catch((e) => setErr(String(e?.message ?? e))); else if (!item && st.params) set({ params: false }); }, [o.params, item, s.loaded]);
-  if (!o.params || !item) return null;
+  useEffect(() => { void s.call("params.get", { item }).then(setView).catch((e) => setErr(String(e?.message ?? e))); }, [item, s.loaded]);
   const change = async (p: Record<string, unknown>) => {
     setErr(undefined);
     try {

@@ -15,7 +15,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { DockviewReact, type DockviewApi, type IDockviewPanelProps, themeAbyssSpaced, themeLightSpaced } from "dockview-react";
 import "dockview-react/dist/styles/dockview.css";
-import { drawMode, FilesWindow, sessionAcrossStore, setKeyStripHidden, filesWindow, onOpenHotkeyIndex, useFilesTab, PanelInkTarget, pressKey, registerCommands, registerOtherAppCommand, useLeavesMarker, settingsCommands, settingsSection, setUpWindows, ShellBar, UniversalInk, useDrawing, useFeaturesState, useSharedAsks, useRecent, windowActions, WindowTab, type WindowSetup } from "@qixi/workbench";
+import { drawMode, FilesWindow, sessionAcrossStore, setKeyStripHidden, filesWindow, onOpenHotkeyIndex, useFilesTab, PanelInkTarget, pressKey, registerCommands, registerOtherAppCommand, useLeavesMarker, settingsCommands, settingsSection, setUpWindows, ShellBar, UniversalInk, useDrawing, useFeaturesState, useJoinAsks, useSharedAsks, useRecent, windowActions, WindowTab, type WindowSetup } from "@qixi/workbench";
 import { useTheme } from "@qixi/ui";
 import { type Actor, keymapOf, showCombo } from "@zhinu/core";
 import { niulangChatInk } from "./chat.ts";
@@ -30,6 +30,7 @@ import { OnItsPart } from "./sketch-part.tsx";
 import { NiulangCtx, SlotsCtx, useAppState, useCellState, useNiulang } from "./state.tsx";
 import { frontView, isViewId, NEW_VIEW_EVENT, OPEN_WHITEBOARD_EVENT, openWindows, TOGGLE_WINDOW_EVENT, VIEW_IDS } from "./windows.ts";
 import { KeymapCtx, NIULANG_APP_ACTIONS, NiulangHotkeys, niulangKeys, useKeymap, useNiulangKeymap, usePrefs } from "./keys.tsx";
+import { tabInkKeep } from "./ink-unsaved.ts";
 import { kbInkStore, type KbInkEvents, kbWhiteboardStore, type KbCall, whiteboardItem } from "./stores.ts";
 import { NiulangSettingsCtx, SettingsPanel } from "./settings.tsx";
 import { applyViewCube, connectionLost, looksOnly, setDrawLooksOnly, justReloaded, lazyPanel, narrowWindow, PeopleHere, useConnectionLost, usePeopleHere, watchLine, watchTyping } from "@qixi/workbench";
@@ -41,7 +42,7 @@ const SketchPanel = lazyPanel(() => import("./sketcher.tsx"), "SketchPanel");
 const DrawingPanel = lazyPanel(() => import("./drawing-panel.tsx"), "DrawingPanel");
 import type { KnowledgeTarget } from "@qixi/workbench";
 import { drawingCommands } from "./drawing-open.ts";
-import { putAllAway, undoOwn, useWindowAddons, windowKeys } from "./windows-core.tsx";
+import { cellsShown, putAside, putStrayAway, undoShown, useWindowAddons, windowKeys } from "./windows-core.tsx";
 import { useWalkPlay } from "./walkthrough-open.tsx";
 
 /** Something short to say (a blocked pop-out): shown in the app's error line. */
@@ -111,24 +112,27 @@ function Connected({ client, me, theme }: { client: NiulangClient; me: Actor; th
     frontView.set(i);
     setFrontIndex(i);
   };
-  // A tool belongs to the window it was started in: another 3D window coming to the front ends it (its picks, its form
-  // are on the other cell). Not on the first render.
-  const firstFront = useRef(true);
+  // A tool or form belongs to the window it was started in: another 3D window coming to the front ends it (what it holds
+  // is on the other cell), but for one that waits for a click in the picture, which goes on (Q0105).
+  const [shown, setShown] = useState<Record<string, boolean>>({});
+  const cells = slots.map((x, i) => (shown[VIEW_IDS[i]!] && x.selected) || "");
+  const wasFront = useRef(front);
   useEffect(() => {
-    if (firstFront.current) { firstFront.current = false; return; }
-    putAllAway();
-  }, [front]);
+    if (wasFront.current !== front) putAside(cells);
+    else putStrayAway(cells);
+    wasFront.current = front;
+  }, [front, cells.join("\n")]);
   const call = useMemo<KbCall>(() => ((m, p) => client.call(m, p as never)) as KbCall, [client]);
   // Kept ink and whiteboards hear the session's kbInk (an agent's sketch from the chat shows at once, Zhinü D0349).
   const inkEvents = useMemo<KbInkEvents>(() => (fn) => client.on("kbInk", fn), [client]);
-  const ink = useMemo(() => kbInkStore(call, inkEvents), [call]);
+  const ink = useMemo(() => kbInkStore(call, inkEvents, tabInkKeep(me.id), me.id), [call]);
   // Whiteboards are the open item's (Niulang D0080), then the knowledge base's own.
   const boards = useMemo(() => kbWhiteboardStore(call, undefined, inkEvents), [call]);
   useEffect(() => () => boards.close(), [boards]);
   // The cell asked for once known, not the 3D model's (batch 36 f2: no "Open a cell" while the 3D opens).
   const boardItem = whiteboardItem(state).item;
   useEffect(() => boards.setItem(boardItem), [boards, boardItem]);
-  useEffect(() => { ink.load().catch(state.fail); }, [ink]);
+  useEffect(() => { ink.load().catch(state.fail); return () => ink.close(); }, [ink]);
   // Strokes drawn across windows, each kept once in chat/ink/ (Qixi Q0030).
   const across = useMemo(() => sessionAcrossStore(call as never, inkEvents, () => me.id), [call]);
   useEffect(() => { void across.load(); }, [across]);
@@ -143,7 +147,6 @@ function Connected({ client, me, theme }: { client: NiulangClient; me: Actor; th
   const features = useFeatures(client);
   useWindowAddons(features);
   // Which windows are open, for the bar's pressed buttons (as Zhinü's togglePanel).
-  const [shown, setShown] = useState<Record<string, boolean>>({});
   // The keys (batch 11 item 9, keys.tsx): set on every render so they use the newest state.
   const [prefs, setPrefs] = usePrefs(client);
   // Recently opened cells (batch 30 e3 / e5, Niulang 0228): the Workspace's order and Find a cell…'s Recent, in prefs.
@@ -167,7 +170,13 @@ function Connected({ client, me, theme }: { client: NiulangClient; me: Actor; th
         if (api.current) addWindow(api.current, "settings");
       },
       panel: (id) => toggleWindow(api.current, id),
-      undo: (kind) => void undoOwn(client, kind, state.setError),
+      // In the part you look at (Q0105); a sketch's window in front is its own part's.
+      undo: (kind) => {
+        const p = api.current?.activePanel, drawing = p?.id.startsWith("drawing:") ? p.id.slice("drawing:".length) : undefined;
+        if (drawing) return void client.call("niulang.drawing.list", {}).then((all) => { const of = all.find((x) => x.id === drawing)?.item; undoShown(client, kind, state.setError, of ? [of] : cellsShown(state)); }, state.fail);
+        const sketch = p?.id.startsWith("sketch:") ? (p.params as { item?: string } | undefined)?.item : undefined;
+        undoShown(client, kind, state.setError, cellsShown(state, sketch ? { item: sketch } : undefined));
+      },
     }),
   });
 
@@ -553,7 +562,7 @@ function Bar({ theme, companion, api, shown, sessionMap }: { theme: Theme; compa
   const keymap = useKeymap();
   const drawing = useDrawing();
   useEffect(() => setDrawLooksOnly(looksOnly(s.client as never))); // the level can change while connected
-  const asks = useSharedAsks(s.client as never);
+  const asks = useSharedAsks(s.client as never) + useJoinAsks(s.client as never);
   const pending = (useFeaturesState(s.client as never)?.pending.length ?? 0) + asks;
   const people = usePeopleHere(s.client), lost = useConnectionLost();
   const leavesMarker = useLeavesMarker(s.client as never, true, s.me.id, sessionMap);

@@ -426,6 +426,8 @@ export interface CellMeta {
   revision?: string;
   /** Imported from (a KiCad design, …): an id, never a machine path (that's in `_kb/local/cells.json`). */
   importedFrom?: { id: string; linked?: boolean; file?: string };
+  /** One name for the bytes of the files it was imported from (Qixi Q0101): the same files again open this cell. */
+  importedHash?: string;
   /** The layout view's technology (D0452: was Zhinü's CellKind "pcb" | "ic" | "package"). */
   layoutTechnology?: string;
   /** Only when the views disagreed with it at the migration (logged): read by `cellFacts` as a hint. */

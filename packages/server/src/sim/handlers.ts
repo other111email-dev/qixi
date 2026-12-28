@@ -79,7 +79,7 @@ export interface SimHost {
   evaluate?(code: string, plot: PlotData, actor: Actor): Promise<ComputeAnswer>;
   /** Make a cell in a project of the knowledge base, not opened (testbench cells, Q0016). */
   /** `library` (+ `folder`, as given): made in that library instead of a project (a library part's bench beside it, D0514). */
-  makeCell?(actor: Actor, opts: { project?: string; library?: string; folder?: string; name: string; why: string }): Promise<{ cell: string; path: string; id: string }>;
+  makeCell?(actor: Actor, opts: { project?: string; library?: string; folder?: string; name: string; /** Nobody chose the name: a number when it is taken (Qixi Q0101). */ ownName?: boolean; why: string }): Promise<{ cell: string; path: string; id: string }>;
 }
 
 const symbolById = (p: Project, id: string): SymbolInstance | undefined => {

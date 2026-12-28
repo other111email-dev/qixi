@@ -13,7 +13,7 @@ import { basename, dirname, join } from "node:path";
 import { ARMS_FILE, CODE_DIR, CODE_FILE, type CodeJson, type Engine, FIRMWARE_FIELD, type ExampleNewer, type HumanActor, type AgentActor, loadProject, PLACE_FILE, type Project, type ServoArms, WIRING_FILE } from "@zhinu/core";
 import { importKicadSchematic } from "@zhinu/kicad-io";
 import { BREADBOARD_VIEW, cellReadmeText, readCellReadme } from "@zhinu/kb";
-import { cellIdOfEntry, cellIndex } from "@zhinu/kb-host";
+import { type CellEntry, cellIdOfEntry, cellIndex } from "@zhinu/kb-host";
 import { sourceHashOf } from "./code/programs.ts";
 import { contentHash, drawn, exampleFiles, exampleVersion, sameFiles } from "./example-versions.ts";
 import { itemDir, nameTaken, readProjectDir, scanWorkspace } from "./workspace.ts";
@@ -46,13 +46,14 @@ const EXAMPLES: Example[] = [
     program: { name: "knob-dimmer", title: "Knob dimmer", source: "knob-dimmer.ino", hex: "knob-dimmer.hex", ref: "A1" },
   },
   {
-    // No build ships: it would hold parts of Arduino's Servo library (LGPL), which Qixi doesn't carry (D0532).
-    id: "knob-servo", title: "Knob servo", text: "Arduino Uno: a knob turns a servo's arm, a buzzer sounds. Schematic and program; needs the Arduino tools and the Servo library.",
+    // No build ships: it would hold parts of Arduino's Servo library (LGPL), which Qixi doesn't carry (D0532). A server's
+    // install puts one it made itself into its own copy of fixtures/examples (Q0113).
+    id: "knob-servo", title: "Knob servo", text: "Arduino Uno: a knob turns a servo's arm, a buzzer sounds. Schematic and program.",
     schematic: "knob_servo",
     program: { name: "knob-servo", title: "Knob servo", source: "knob-servo.ino", ref: "A1" },
   },
   {
-    id: "knob-arm", title: "Knob arm", text: "Arduino Uno: a knob turns an arm with a weight, and the weight slows or stalls the servo. Schematic, program and assembly, with its parts as cells of their own; needs the Arduino tools and the Servo library.",
+    id: "knob-arm", title: "Knob arm", text: "Arduino Uno: a knob turns an arm with a weight, and the weight slows or stalls the servo. Schematic, program and assembly, with its parts as cells of their own.",
     schematic: "knob_arm",
     program: { name: "knob-arm", title: "Knob arm", source: "knob-arm.ino", ref: "A1" }, arm: true,
   },
@@ -110,23 +111,24 @@ const place = (id: string, cell: string): number => (cell === id ? 1 : cell.star
  */
 const theOne = <T extends { cell: string; version: number }>(id: string, copies: T[]): T | undefined =>
   copies.sort((a, b) => b.version - a.version || (place(id, a.cell) === place(id, b.cell) ? 0 : place(id, a.cell) - place(id, b.cell)) || (a.cell < b.cell ? -1 : 1))[0];
-const copiesOf = (kb: string, id: string): Copy[] => cellIndex(kb).flatMap((c, _i, index) => {
-  const meta = c.top === "projects" ? metaOf(join(kb, c.dir)) : undefined;
-  return meta?.["example"] === id ? [{ cell: cellIdOfEntry(c, index), version: noted(meta) }] : [];
-});
-/** The ids of the cells that came from each example, whoever added them. */
-export function exampleCells(kb: string): Map<string, string[]> {
-  const out = new Map<string, string[]>();
-  const index = cellIndex(kb);
-  for (const c of index) {
-    const id = c.top === "projects" ? metaOf(join(kb, c.dir))?.["example"] : undefined;
-    if (typeof id === "string") out.set(id, [...(out.get(id) ?? []), cellIdOfEntry(c, index)]);
+/** Every example's copies, by the example's id, from one look at the cells' READMEs: of `cells`, folder and id. */
+function copiesIn(cells: Iterable<{ dir: string; id: string }>): Map<string, Copy[]> {
+  const out = new Map<string, Copy[]>();
+  for (const c of cells) {
+    const meta = metaOf(c.dir), id = meta?.["example"];
+    if (typeof id === "string") out.set(id, [...(out.get(id) ?? []), { cell: c.id, version: noted(meta) }]);
   }
   return out;
 }
+/** The copies among the projects' cells, with a schematic or without. */
+const copiesInProjects = (kb: string, index = cellIndex(kb)) => copiesIn(index.filter((c) => c.top === "projects").map((c) => ({ dir: join(kb, c.dir), id: cellIdOfEntry(c, index) })));
+/** The copies among the cells with a schematic of their own. */
+const copiesDrawn = (kb: string, index?: CellEntry[]) => copiesIn(scanWorkspace(kb, index).filter((w) => w.own).map((w) => ({ dir: itemDir(w.dir), id: w.id })));
+/** The ids of the cells that came from each example, whoever added them. */
+export const exampleCells = (kb: string, index?: CellEntry[]): Map<string, string[]> => new Map([...copiesInProjects(kb, index)].map(([id, copies]) => [id, copies.map((c) => c.cell)]));
 /** Where an assembly example was added, if it is still there. */
-const assemblyAt = (kb: string, id: string): { item: string; version: number } | undefined => {
-  const c = theOne(id, copiesOf(kb, id));
+const assemblyAt = (kb: string, id: string, copies = copiesInProjects(kb)): { item: string; version: number } | undefined => {
+  const c = theOne(id, copies.get(id) ?? []);
   return c && { item: c.cell, version: c.version };
 };
 
@@ -180,6 +182,8 @@ function addAssembly({ kb, actor }: AddHost & { kb: string }, id: string, anothe
 const addedBy = (a: HumanActor | AgentActor): { exampleBy?: string } => ((p) => (p ? { exampleBy: p } : {}))(a.kind === "human" ? a.id : a.onBehalfOf);
 
 const exampleFile = (id: string, ...rel: string[]) => join(FIXTURES, "examples", id, ...rel);
+/** Whether its program comes built here. */
+const comesBuilt = (x: Example) => !!x.program.hex || existsSync(exampleFile(x.id, "built"));
 const schematicDir = (x: Example) => join(FIXTURES, "kicad", x.schematic);
 
 /** An example's kept breadboard, or where it stands in the assembly, where it has one, into the cell's breadboard view (Niulang 0257). */
@@ -196,12 +200,7 @@ function get(id: string): Example {
 }
 
 /** The cell an example was added as (its README says which example), if it is still there; where there are several, the one everybody opens (`theOne`). */
-function cellOf(kb: string, id: string): { cell: string; version: number } | undefined {
-  return theOne(id, scanWorkspace(kb).flatMap((w) => {
-    const meta = w.own ? metaOf(itemDir(w.dir)) : undefined;
-    return meta?.["example"] === id ? [{ cell: w.id, version: noted(meta) }] : [];
-  }));
-}
+const cellOf = (kb: string, id: string, copies = copiesDrawn(kb)): Copy | undefined => theOne(id, copies.get(id) ?? []);
 
 /** What an example's own folder leaves out: its schematic and its source. */
 function outside(x: Example): Record<string, string> {
@@ -243,7 +242,7 @@ export async function exampleNews(kb: string, cell: string): Promise<ExampleNewe
   const have = "schematic" in x ? cellOf(kb, x.id) : assemblyAt(kb, x.id);
   return {
     id: x.id, key: String(meta["id"]), version: now, title: x.title,
-    text: mine ? `Qixi has a newer ${x.title} than this one.` : `This isn't the ${x.title} that Qixi has now: you changed it, or Qixi's is newer.`,
+    text: mine ? `Qixi's example ${x.title} was updated after this one was added.` : `This ${x.title} is different from Qixi's example: it was changed here, or the example was updated.`,
     ...(have && have.version >= now ? { have: true as const } : {}),
   };
 }
@@ -264,13 +263,15 @@ export function shippedHash(id: string): string | undefined {
   return x && sourceHashOf({ [x.program.source]: readFileSync(join(FIXTURES, "firmware", x.program.source), "utf8") });
 }
 
-/** The examples this copy of Qixi carries; `cell`: already added, as this cell, whoever added it. `withAssemblies`: also those only Niulang opens. */
-export function listExamples(kb: string | undefined, withAssemblies = false): { id: string; title: string; text: string; from: string; cell?: string; kind?: "assembly" }[] {
+/** The examples this copy of Qixi carries; `cell`: already added, as this cell, whoever added it. `withAssemblies`: also those only Niulang opens. `index`: the cells, when the caller has just read them. */
+export function listExamples(kb: string | undefined, withAssemblies = false, index = kb ? cellIndex(kb) : []): { id: string; title: string; text: string; from: string; cell?: string; kind?: "assembly" }[] {
   if (!kb) return [];
-  const assemblies = withAssemblies ? ASSEMBLIES.filter((x) => existsSync(exampleFile(x.id, "project"))).map((x) => ({ ...x, kind: "assembly" as const, from: `examples/${x.id}`, ...((a) => (a ? { cell: a.item } : {}))(assemblyAt(kb, x.id)) })) : [];
+  // The knowledge base is read once for all of them, not once per example (batch 52).
+  const drawn = copiesDrawn(kb, index), inProjects = withAssemblies ? copiesInProjects(kb, index) : undefined;
+  const assemblies = withAssemblies ? ASSEMBLIES.filter((x) => existsSync(exampleFile(x.id, "project"))).map((x) => ({ ...x, kind: "assembly" as const, from: `examples/${x.id}`, ...((a) => (a ? { cell: a.item } : {}))(assemblyAt(kb, x.id, inProjects)) })) : [];
   return EXAMPLES.filter((x) => existsSync(join(schematicDir(x), `${x.schematic}.kicad_sch`))).map((x) => {
-    const cell = cellOf(kb, x.id)?.cell;
-    return { id: x.id, title: x.title, text: x.text, from: `fixture/${x.schematic}`, ...(cell ? { cell } : {}) };
+    const cell = cellOf(kb, x.id, drawn)?.cell;
+    return { id: x.id, title: x.title, text: comesBuilt(x) ? x.text : `${x.text} Needs the Arduino tools and the Servo library.`, from: `fixture/${x.schematic}`, ...(cell ? { cell } : {}) };
   }).concat(assemblies);
 }
 
@@ -291,8 +292,9 @@ export interface AddHost {
 /** Refuses when the project's folder, or the id of a cell of the example, is somebody else's: its assembly finds its parts by their ids. */
 function free(kb: string, id: string, parts: string[]): void {
   if (existsSync(join(kb, "projects", id))) throw new Error(`there is already a project folder "${id}" without this example's cell in it: rename or delete it first`);
+  const index = cellIndex(kb);
   for (const name of [id, ...parts]) {
-    const c = cellIndex(kb).find((x) => x.id === name || x.folder === name);
+    const c = index.find((x) => x.id === name || x.folder === name);
     if (c || (name === id && nameTaken(kb, name))) throw new Error(`there is already a cell "${name}"${c ? ` (${c.dir})` : ""}, a name this example needs: rename or delete it first`);
   }
 }
@@ -316,6 +318,10 @@ export async function addExample(id: string, host: AddHost, another = false): Pr
   }
 }
 
+/** What its README says where it was built by this server (Q0113). */
+const UNBUILT = /^\*\*It comes without a build\.\*\*.*$/m;
+const BUILT_HERE = "**It comes built:** this server made the build itself, with Arduino's compiler and Servo library, which aren't part of Qixi.";
+
 async function addNow(id: string, host: AddHost, another: boolean): Promise<{ designId: string; made: boolean; item?: string }> {
   if (host.kb && ASSEMBLIES.some((x) => x.id === id)) {
     const r = addAssembly({ ...host, kb: host.kb }, id, another);
@@ -331,8 +337,8 @@ async function addNow(id: string, host: AddHost, another: boolean): Promise<{ de
   if (!part) throw new Error(`The example's schematic has no ${x.program.ref}`);
   // Everything that can fail to be read is read before the cell is made.
   const source = readFileSync(join(FIXTURES, "firmware", x.program.source), "utf8");
-  const hexName = x.program.hex, hex = hexName && readFileSync(join(FIXTURES, "firmware", hexName), "utf8");
-  const about = readFileSync(exampleFile(id, "README.md"), "utf8");
+  const shipsHex = x.program.hex, hex = shipsHex && readFileSync(join(FIXTURES, "firmware", shipsHex), "utf8");
+  const itsText = readFileSync(exampleFile(id, "README.md"), "utf8"), about = comesBuilt(x) ? itsText.replace(UNBUILT, BUILT_HERE) : itsText;
   const program = existsSync(exampleFile(id, "program.json")) ? (JSON.parse(readFileSync(exampleFile(id, "program.json"), "utf8")) as Pick<CodeJson, "summary" | "build">) : {};
   // Its `built`, the built files' hashes, is for the test only.
   const extra: Pick<CodeJson, "summary" | "build"> = { ...(program.summary ? { summary: program.summary } : {}), ...(program.build ? { build: program.build } : {}) };
@@ -347,6 +353,7 @@ async function addNow(id: string, host: AddHost, another: boolean): Promise<{ de
   // A full SPICE run runs what the live run runs: the example's own build when it ships one.
   const ownHex = extra.build?.hex && exampleFile(id, "built", basename(extra.build.hex));
   const shippedHex = ownHex && existsSync(ownHex) ? readFileSync(ownHex, "utf8") : hex;
+  const hexName = shippedHex === undefined ? undefined : (shipsHex ?? `${x.program.name}.hex`);
 
   try {
     const { designId, dir } = await host.make(title, project, `Qixi's example ${id}`, (e) => {

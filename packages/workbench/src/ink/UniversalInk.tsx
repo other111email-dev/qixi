@@ -531,6 +531,11 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
       else if (flat === false) delete i.flat;
     }
   };
+  /** Ink that wasn't saved is still shown by a store that tries again; words that go back into their box aren't also left there. */
+  const giveUp = (e: Error, no: (e: Error) => void) => {
+    const kept = (e as Error & { kept?: string[] }).kept;
+    if (no !== fail && kept?.length) void store?.erase(kept).catch(() => undefined);
+  };
   /** `no`: instead of a passing message when it is refused. */
   const add = (list: Item[], no: (e: Error) => void = fail) => {
     if (!list.length) return;
@@ -547,6 +552,7 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
     });
     void sent?.catch((e: Error) => {
       setPending((p) => p.filter((i) => !items.includes(i)));
+      giveUp(e, no);
       no(e);
     });
   };
@@ -599,6 +605,7 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
     void sent?.catch((e: Error) => {
       setHidden(new Set());
       setPending((p) => p.filter((i) => !after.includes(i)));
+      giveUp(e, no);
       no(e);
     });
   };
@@ -1135,11 +1142,12 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
     if (!places.length && !acrossNew.length) return undefined;
     return { attachments: [...attachmentsFor(places), ...acrossAttachments(acrossNew)], commit: () => markShown(loadShown(storageKey, designId), places, acrossNew) };
   };
-  const talkLive = useRef({ collect: collectForTalk, show: showNow, pending: pending.length });
-  talkLive.current = { collect: collectForTalk, show: showNow, pending: pending.length };
+  const onTheWay = () => pending.length + (store?.saving?.() ?? 0);
+  const talkLive = useRef({ collect: collectForTalk, show: showNow, pending: onTheWay });
+  talkLive.current = { collect: collectForTalk, show: showNow, pending: onTheWay };
   /** Strokes let go but not back from the store yet: wait for them (at most 3 s), then one more frame for the render. */
   const settled = async () => {
-    for (const t0 = performance.now(); talkLive.current.pending && performance.now() - t0 < 3000;) await new Promise((r) => setTimeout(r, 50));
+    for (const t0 = performance.now(); talkLive.current.pending() && performance.now() - t0 < 3000;) await new Promise((r) => setTimeout(r, 50));
     await new Promise((r) => setTimeout(r, 0));
   };
   // One registration per page (the main window's layer); it sees the ink in every OS window (openTargets).

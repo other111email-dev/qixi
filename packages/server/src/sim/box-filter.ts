@@ -20,7 +20,8 @@ export const REFUSED: Record<string, [number, number]> = {
   add_key: [248, 217], request_key: [249, 218], keyctl: [250, 219],
   kexec_load: [246, 104], init_module: [175, 105], finit_module: [313, 273], syslog: [103, 116], quotactl: [179, 60],
   // No network is there; without sockets there is none of its code either. And a socket (a pair, or the run's own output)
-  // can carry open files, where no list shows them.
+  // can carry open files, where no list shows them. Node talks to the programs it starts over such pairs, so in the box it
+  // can't start any; none of Qixi's helpers does.
   socket: [41, 198], socketpair: [53, 199], sendmsg: [46, 211], sendmmsg: [307, 269],
   // Memory that belongs to no program.
   memfd_create: [319, 279], memfd_secret: [447, 447], shmget: [29, 194], msgget: [68, 186], semget: [64, 190], mq_open: [240, 180],

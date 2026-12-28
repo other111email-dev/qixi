@@ -13,7 +13,7 @@ import { freeOrbit, levelUp } from "@qixi/workbench/orbit";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
-import { type BodyColours, type BodyView, type Box3, boxInView, fitDistance, unionBox, colourOfFace, type Corner, type InkBody, cornersOf, isCornerRef, type FaceFit, fitFace, type MeasureTarget, type MeshEdge, meshEdges, type NamedRef, nearestSnap, placeTarget, type RouteSegment, type SliceLayers, type SnapPoint, snapPoints, type StrengthField, type Transform, type Vec3 } from "@niulang/core";
+import { type BodyColours, type BodyView, type Box3, boxInView, fitDistance, unionBox, colourOfFace, type Corner, type InkBody, cornersOf, isCornerRef, type FaceFit, fitFace, followFaces, type MeasureTarget, type MeshEdge, meshEdges, type NamedRef, nearestSnap, placeTarget, type RouteSegment, type SliceLayers, type SnapPoint, snapPoints, type StrengthField, type Transform, type Vec3 } from "@niulang/core";
 import { colourVertices } from "./colour-vertices.ts";
 import { scaleColour } from "./strength-colours.ts";
 import { colourRuns, decodeStepMesh, faceOfTriangle, materialOf, readStep, STEP_MESH_SUFFIX, stepFaces, type OcctMesh, type OcctResult, type StepFace } from "@qixi/step";
@@ -107,6 +107,9 @@ export interface Ink3dLine {
   /** A text or step number lying on its plane: the picture of it, where (top left, or centre), its plane and size in mm. */
   text?: { canvas: HTMLCanvasElement; at: readonly number[]; normal: readonly number[]; right: readonly number[]; wMm: number; hMm: number; centre: boolean };
 }
+
+/** A body shown in another shape than before: where its picked faces are now, or undefined when one isn't surely there (Qixi Q0105). */
+export interface Reshaped { key: string; /** The new shape's name (its STEP's hash). */ shape?: string | undefined; follow(faces: readonly number[]): number[] | undefined }
 
 interface LoadedBody {
   spec: BodySpec;
@@ -228,6 +231,8 @@ export class Viewer {
   /** Drawn in the view by a layer of its own (the breadboard and its run, Niulang 0257): counted by Fit, never picked here. */
   readonly extra = new THREE.Group();
   private bodies = new Map<string, LoadedBody>();
+  /** The bodies last shown, also while nothing is (the breadboard over them): what picked face numbers are of. */
+  private lastShown = new Map<string, LoadedBody>();
   private holes = new Map<string, { spec: HoleSpec; mesh: THREE.Mesh }>();
   private markers = new THREE.Group();
   private plates = new Map<string, { spec: PlateSpec; mesh: THREE.Mesh }>();
@@ -309,6 +314,7 @@ export class Viewer {
     this.renderer.setPixelRatio(Math.min(this.win.devicePixelRatio, 2));
     this.renderer.domElement.className = "viewer";
     this.cube = new ViewCube(this.win, this.el);
+    this.cube.shrinks = true;
     el.appendChild(this.renderer.domElement);
     this.camera.up.set(0, 0, 1);
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
@@ -429,6 +435,7 @@ export class Viewer {
 
   private fitSize() {
     const w = this.el.clientWidth || 1, h = this.el.clientHeight || 1;
+    this.el.dataset["cube"] = this.cube.side(h) === ViewCube.SIZE ? "" : "small"; // its arrows stand round it (niulang.css)
     this.renderer.setSize(w, h, false);
     for (const g of [this.edgeLines, this.dims, this.ink3d]) g.traverse((o) => { const m = (o as THREE.Mesh).material as LineMaterial | undefined; if (m && "resolution" in m) m.resolution.set(w, h); });
     const held = this.holdsAll();
@@ -450,8 +457,9 @@ export class Viewer {
     });
   }
 
-  /** Load and show these bodies and holes; resolves when every STEP is read. `unread`: told of each that can't be read, and the others are shown; without it one that can't be read shows nothing new. */
-  async show(bodies: BodySpec[], holes: HoleSpec[], { keepCamera = false, plates = [] as PlateSpec[], unread }: { keepCamera?: boolean; plates?: PlateSpec[]; unread?: (spec: BodySpec, why: unknown) => void } = {}) {
+  /** Load and show these bodies and holes; resolves when every STEP is read, with the bodies whose shape is another than the one shown before.
+   * `unread`: told of each that can't be read, and the others are shown; without it one that can't be read shows nothing new. */
+  async show(bodies: BodySpec[], holes: HoleSpec[], { keepCamera = false, plates = [] as PlateSpec[], unread }: { keepCamera?: boolean; plates?: PlateSpec[]; unread?: (spec: BodySpec, why: unknown) => void } = {}): Promise<Reshaped[]> {
     const gen = ++this.generation;
     const loaded = (await Promise.all(bodies.map(async (spec) => {
       try {
@@ -462,7 +470,7 @@ export class Viewer {
         return [];
       }
     }))).flat();
-    if (gen !== this.generation) return;
+    if (gen !== this.generation) return [];
     this.root.clear();
     this.overlay.clear();
     this.bodies.clear();
@@ -471,6 +479,7 @@ export class Viewer {
     this.ghost.clear();
     this.beforeLayer.clear();
     this.beforeHidden.clear();
+    if (this.beforePlaced) this.posed = undefined;
     this.beforePlaced = false;
     this.el.dataset["before"] = "";
     for (const p of plates) {
@@ -551,9 +560,18 @@ export class Viewer {
     // Keep the camera only once it was framed: an earlier show() superseded before it framed (React's
     // effects run twice in development) would otherwise leave the camera where it started, inside the model.
     if (!keepCamera || !this.framed) this.frameAll();
+    // Moved while the shapes were read (a joint driven): the new bodies go where the parts were put, not back.
+    if (this.posed) this.walkPose(this.posed);
     this.paint(this.lastHighlights, this.lastHoleTones);
     this.paintEdges(this.lastEdgeMarks);
     this.hoverAgain();
+    if (!this.bodies.size) return [];
+    const before = this.lastShown;
+    this.lastShown = new Map(this.bodies);
+    return [...this.bodies].flatMap(([key, now]) => {
+      const was = before.get(key);
+      return was && was.spec.view.body.id === now.spec.view.body.id && was.step !== now.step ? [{ key, shape: now.spec.view.body.stepHash, follow: (faces: readonly number[]) => followFaces(this.geoOf(was).fits, this.geoOf(now).fits, faces) }] : [];
+    });
   }
 
   /** Faces of a ref in this reading, per body key. */
@@ -794,10 +812,26 @@ export class Viewer {
     if (this.extra.children.length) box.expandByObject(this.extra);
     return box;
   }
-  private shown(): { c: THREE.Vector3; size: number } | undefined {
+  private shown(): { c: THREE.Vector3; size: number; box: THREE.Box3 } | undefined {
     const box = this.shownBox();
     if (box.isEmpty()) return undefined;
-    return { c: box.getCenter(new THREE.Vector3()), size: box.getSize(new THREE.Vector3()).length() };
+    return { c: box.getCenter(new THREE.Vector3()), size: box.getSize(new THREE.Vector3()).length(), box };
+  }
+  /**
+   * How far away Fit looks from. In a low view (ViewCube.LOW) no further than it takes to have the box's corners in
+   * sight with a little room round them: the usual distance leaves the parts a third of the height, too small to aim at.
+   */
+  private fitDist(s: { c: THREE.Vector3; size: number; box: THREE.Box3 }, dir: THREE.Vector3): number {
+    const usual = s.size * 1.25 * new THREE.Vector3(...Viewer.HOME).length();
+    if (this.el.clientHeight >= ViewCube.LOW) return usual;
+    const away = dir.clone().normalize(), right = new THREE.Vector3(0, 0, 1).cross(away).normalize(), up = away.clone().cross(right);
+    const v = 0.85 * Math.tan((this.camera.fov * Math.PI) / 360), h = v * this.camera.aspect, at = new THREE.Vector3();
+    let need = 0;
+    for (const x of [s.box.min.x, s.box.max.x]) for (const y of [s.box.min.y, s.box.max.y]) for (const z of [s.box.min.z, s.box.max.z]) {
+      at.set(x, y, z).sub(s.c);
+      need = Math.max(need, at.dot(away) + Math.max(Math.abs(at.dot(up)) / v, Math.abs(at.dot(right)) / h));
+    }
+    return Math.min(usual, need);
   }
 
   /** Fit's direction (front-right-top, a little from the front): the home view. */
@@ -812,7 +846,7 @@ export class Viewer {
     if (!fit) this.aimTo = undefined; // the person turned it: a walkthrough's angle is over
     const to = new THREE.Vector3(...viewDir(dir));
     const target = s?.c ?? this.controls.target.clone();
-    const dist = fit ? fit.dist : s ? s.size * 1.25 * new THREE.Vector3(...Viewer.HOME).length() : this.camera.position.distanceTo(this.controls.target);
+    const dist = fit ? fit.dist : s ? this.fitDist(s as Parameters<Viewer["fitDist"]>[0], to) : this.camera.position.distanceTo(this.controls.target);
     const from = this.camera.position.clone().sub(this.controls.target);
     const d0 = from.length(), f0 = from.normalize(), t0 = this.controls.target.clone();
     // After a free orbit the camera may be upside down (Q0002): it stands up again on the way, as the cube's views are.
@@ -820,8 +854,9 @@ export class Viewer {
     if (s) { this.camera.near = Math.min(s.size / 200, fit ? Math.max(1e-3, fit.close / 2) : Infinity); this.camera.far = Math.max(s.size * 20, dist + s.size * 2); this.camera.updateProjectionMatrix(); }
     const start = this.win.performance.now();
     if (this.easing) this.win.cancelAnimationFrame(this.easing);
+    // A frame's time can be from before `start` on a busy page: never backwards from where it stood.
     const step = (now: number) => {
-      const k = ms <= 0 ? 1 : Math.min(1, (now - start) / ms), e = 1 - Math.pow(1 - k, 3);
+      const k = ms <= 0 ? 1 : Math.max(0, Math.min(1, (now - start) / ms)), e = 1 - Math.pow(1 - k, 3);
       // Along the sphere (directions eased, then made unit), so a half turn doesn't pass through the target.
       const d = f0.clone().lerp(to, e);
       if (d.lengthSq() < 1e-6) d.copy(f0).applyAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI * e);
@@ -949,7 +984,8 @@ export class Viewer {
     this.framed = true;
     const { c, size } = s;
     this.controls.target.copy(c);
-    this.camera.position.copy(c.clone().add(new THREE.Vector3(...Viewer.HOME).multiplyScalar(size * 1.25)));
+    const dir = new THREE.Vector3(...Viewer.HOME);
+    this.camera.position.copy(c).addScaledVector(dir.clone().normalize(), this.fitDist(s, dir));
     levelUp(this.camera);
     this.camera.near = size / 200;
     this.camera.far = size * 20;
@@ -1423,6 +1459,7 @@ export class Viewer {
     if (!transforms && this.onTaken) return;
     // Something else moves the parts: the walkthrough that had them ends (Niulang 0260).
     if (transforms && this.onTaken) { const f = this.onTaken; this.onTaken = undefined; f(); }
+    this.posed = transforms;
     const at = (inst: string, own: Transform) => transforms?.[inst] ?? own;
     const place = (o: THREE.Object3D, t: Transform) => { o.position.set(...t.translate); o.quaternion.set(...t.rotate); };
     for (const b of this.bodies.values()) place(b.group, at(b.spec.instance, b.spec.transform));
@@ -1443,6 +1480,13 @@ export class Viewer {
       ring.matrix.decompose(h.mesh.position, h.mesh.quaternion, new THREE.Vector3());
     }
     this.render();
+  }
+
+  /** What `setPose` was last given, for bodies that come after it. */
+  private posed: Record<string, Transform> | undefined;
+  /** Are the parts where this `setPose` put them, with nothing after it? */
+  isPosed(transforms: Record<string, Transform>): boolean {
+    return this.posed === transforms;
   }
 
   /** An instance's transform as shown (from its first body or plate). */
@@ -1826,14 +1870,16 @@ export class Viewer {
 
   /**
    * The bodies shown, as the ink reader takes them (Niulang D0220): meshes in the view's frame (an instance's
-   * transform applied), so a stroke read with the camera of `getCamera()` lands where it was drawn.
+   * transform applied), so a stroke read with the camera of `getCamera()` lands where it was drawn. `designed`: where the
+   * assembly has them, whatever moves them for show now (a driven joint, a walkthrough, a run).
    */
-  inkBodies(opts: { hidden?: boolean } = {}): InkBody[] {
+  inkBodies(opts: { hidden?: boolean; designed?: boolean } = {}): InkBody[] {
     const out: InkBody[] = [];
     for (const [key, b] of this.bodies) {
       if (!opts.hidden && (!b.group.visible || this.hidden.has(key))) continue;
       b.group.updateMatrix();
-      const m = b.group.matrix;
+      const own = b.spec.transform;
+      const m = opts.designed ? new THREE.Matrix4().compose(new THREE.Vector3(...own.translate), new THREE.Quaternion(...own.rotate), new THREE.Vector3(1, 1, 1)) : b.group.matrix;
       const hit = this.inkBodyCache.get(b);
       let ib = hit && hit.m.equals(m) ? hit.ib : undefined;
       if (!ib) {

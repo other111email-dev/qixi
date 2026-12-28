@@ -237,9 +237,27 @@ async function dropScratch(dir: string): Promise<void> {
 
 /** It went while it was looked for. Anything else (no right to, a path too long to ask for) is something that can't be seen. */
 const GONE = /^(ENOENT|ENOTDIR)$/;
-/** Files and bytes in a folder, room set aside in them too; stops counting at FILES_MAX. Links aren't followed. `closed`: a folder that doesn't let itself be looked into. */
-async function usage(dir: string): Promise<{ files: number; bytes: number; closed: boolean }> {
-  let files = 0, bytes = 0, closed = false;
+/** How often a look starts again when something had gone before it could be asked for its size (chosen). */
+const AGAIN = 5;
+/**
+ * Files and bytes in a folder, room set aside in them too; stops counting at FILES_MAX. Links aren't followed. `closed`: a
+ * folder that doesn't let itself be looked into. A file renamed all the time slips past one look, not past several right
+ * after each other: each is counted once, by its number on the disk, under whatever name it was met. `missed`: in every one
+ * of them something had gone, so there may be more (hundreds of files around it make a look slow enough for that).
+ */
+async function usage(dir: string): Promise<{ files: number; bytes: number; closed: boolean; missed: boolean }> {
+  const sizes = new Map<string, number>();
+  let files = 0, closed = false, missed = true;
+  for (let k = 0; k < AGAIN && missed && !closed && files <= FILES_MAX; k++) {
+    const u = await usageOnce(dir, sizes);
+    files = Math.max(files, u.files);
+    closed = u.closed;
+    missed = u.missed;
+  }
+  return { files, bytes: [...sizes.values()].reduce((a, b) => a + b, 0), closed, missed };
+}
+async function usageOnce(dir: string, sizes: Map<string, number>): Promise<{ files: number; missed: boolean; closed: boolean }> {
+  let files = 0, missed = false, closed = false;
   const todo = [dir];
   for (let d = todo.pop(); d !== undefined && files <= FILES_MAX; d = todo.pop()) {
     try {
@@ -247,15 +265,16 @@ async function usage(dir: string): Promise<{ files: number; bytes: number; close
         if (++files > FILES_MAX) break;
         if (e.isDirectory()) todo.push(join(d, e.name));
         else if (e.isFile()) {
-          const s = await stat(join(d, e.name)).catch((x: NodeJS.ErrnoException) => ((closed ||= !GONE.test(codeOf(x))), undefined));
-          bytes += Math.max(s?.size ?? 0, (s?.blocks ?? 0) * 512);
+          const s = await stat(join(d, e.name)).catch((x) => void (GONE.test(codeOf(x)) ? (missed = true) : (closed = true)));
+          if (s) sizes.set(String(s.ino), Math.max(s.size, s.blocks * 512));
         }
       }
     } catch (x) {
-      if (!GONE.test(codeOf(x))) closed = true;
+      if (GONE.test(codeOf(x))) missed = true;
+      else closed = true;
     }
   }
-  return { files, bytes, closed };
+  return { files, missed, closed };
 }
 
 /**
@@ -273,85 +292,127 @@ interface Held {
   hides: boolean;
   /** There is more than is looked through. */
   tooMuch: boolean;
-  /** Threads that came and went while they were looked at. */
+  /** A program whose threads came and went so that none could be looked at. */
   churns: boolean;
+  /** Why it `hides` or `churns`, for the server's log. */
+  why: string;
 }
 const codeOf = (e: unknown) => (e as NodeJS.ErrnoException).code ?? "";
 /** What the kernel puts on a computer: no run can write there, and an update may have replaced one while a run has it open. */
 const SYSTEMS = /^\/(usr|bin|sbin|lib|lib32|lib64|nix\/store)\//;
 
 /**
+ * A program's threads in the order to look at them: those that were there at the last look, then the first one of all,
+ * then the oldest. Never as `readdir` gives them: Node sorts names as text, "10630" before "3459", and for a program
+ * started just before the numbers got a digit longer that put the thread that lives shortest first.
+ */
+export const threadOrder = (p: number, names: string[], stayed: string[] = []): string[] => {
+  const was = new Set(stayed), rank = (t: string) => (was.has(t) ? 0 : 2) + (Number(t) === p ? 0 : 1);
+  return [...names].sort((a, b) => rank(a) - rank(b) || Number(a) - Number(b));
+};
+
+/**
  * What a process and all it started hold. In small steps, none of which holds the server's one thread up: a program
  * decides how much there is to read. `fileBytes`: how big one file may be.
  */
 async function held(pid: number, fileBytes: number): Promise<Held> {
-  let kb = 0, tasks = 0, text = 0, fds = 0, hides = false, tooMuch = false, churns = false;
+  let why = "", kb = 0, tasks = 0, text = 0, fds = 0, hides = false, tooMuch = false, churns = false;
   const shared = new Map<string, number>(), deleted = new Map<string, number>();
   const most = (m: Map<string, number>, k: string, v: number) => void m.set(k, Math.max(m.get(k) ?? 0, v));
   const todo = [pid];
   /** Bubblewrap itself: outside the box, and its first process inside. */
   const own = new Set(todo);
   for (let p = todo.pop(); p !== undefined && tasks < 1000 && !tooMuch; p = todo.pop()) {
-    /** Its thread that is looked at: they share memory and open files (box-filter.ts sees to that), and the first may have ended before the rest. */
-    let at = "", gone = false, threads = 0;
-    try {
-      for (const t of await readdir(`/proc/${p}/task`)) {
-        tasks++;
-        threads++;
-        try {
-          const children = (await readFile(`/proc/${p}/task/${t}/children`, "utf8")).split(" ").filter(Boolean).map(Number);
-          todo.push(...children);
-          if (p === pid) for (const c of children) own.add(c);
-          const status = at ? "" : await readFile(`/proc/${p}/task/${t}/status`, "utf8");
-          if (!/^VmSize:/m.test(status)) continue;
-          at = `/proc/${p}/task/${t}`;
-          for (const m of status.matchAll(/^(?:RssAnon|VmPTE|VmSwap|HugetlbPages):\s+(\d+)/gm)) kb += Number(m[1]);
-        } catch (e) {
-          if (!/^(ENOENT|ESRCH)$/.test(codeOf(e))) throw e;
-          gone = true;
-        }
-      }
-      if (gone && threads > 1) churns = true;
-      // Without memory it has ended, and nobody asked how: it holds nothing.
-      if (!at || own.has(p)) continue;
-      const parts: string[] = [], f = await open(`${at}/maps`, "r");
+    /** Its programs, and its memory: once each, however often it is looked at. */
+    const kids = new Set<number>(), before = { text, fds };
+    let mem = 0, seen: string[] = [];
+    for (let again = 0, look = true; look && again < AGAIN; again++) {
+      look = false;
+      text = before.text;
+      fds = before.fds;
+      /** Its thread that is looked at: they share memory and open files (box-filter.ts sees to that), and the first may have ended before the rest. */
+      let at = "", asked = `/proc/${p}`, gone = false, threads = 0;
       try {
-        const b = Buffer.alloc(65_536);
-        for (let n = 1; n > 0 && !tooMuch; ) {
-          n = (await f.read(b, 0, b.length, null)).bytesRead;
-          parts.push(b.toString("latin1", 0, n));
-          tooMuch = (text += n) > MAPS_MAX;
+        const names = threadOrder(p, await readdir(`/proc/${p}/task`), seen);
+        if (!again) tasks += names.length;
+        seen = names;
+        for (const t of names) {
+          threads++;
+          asked = `/proc/${p}/task/${t}`;
+          try {
+            const children = (await readFile(`${asked}/children`, "utf8")).split(" ").filter(Boolean).map(Number);
+            for (const c of children) kids.add(c);
+            if (p === pid) for (const c of children) own.add(c);
+            const status = at ? "" : await readFile(`${asked}/status`, "utf8");
+            if (!/^VmSize:/m.test(status)) continue;
+            at = asked;
+            mem = Math.max(mem, [...status.matchAll(/^(?:RssAnon|VmPTE|VmSwap|HugetlbPages):\s+(\d+)/gm)].reduce((x, m) => x + Number(m[1]), 0));
+          } catch (e) {
+            if (!/^(ENOENT|ESRCH)$/.test(codeOf(e))) throw e;
+            gone = true;
+          }
         }
-      } finally {
-        await f.close();
+        // Threads that come and go beside one that stays are how honest programs work.
+        if (gone && threads > 1 && !at) (churns = true), (why = "no thread stayed to be looked at");
+        // Without memory it has ended, and nobody asked how: it holds nothing.
+        if (!at || own.has(p)) continue;
+        const parts: string[] = [], f = await open(`${at}/maps`, "r");
+        try {
+          const b = Buffer.alloc(65_536);
+          for (let n = 1; n > 0 && !tooMuch; ) {
+            n = (await f.read(b, 0, b.length, null)).bytesRead;
+            parts.push(b.toString("latin1", 0, n));
+            tooMuch = (text += n) > MAPS_MAX;
+          }
+        } finally {
+          await f.close();
+        }
+        if (tooMuch) break;
+        // from-to perms offset device inode path
+        for (const m of parts.join("").matchAll(/^([0-9a-f]+)-([0-9a-f]+) \S+ ([0-9a-f]+) (\S+) (\d+) +(\/.*) \(deleted\)$/gm)) {
+          // Shared memory is in the kernel whole while one page of it is mapped, and in none of its sums for a process. The
+          // filter refuses it (box-filter.ts), and what is there all the same (/dev/zero mapped shared) got round it.
+          if (/^\/(dev\/zero|memfd:|SYSV)/.test(m[6]!) && syscallFilter()) (hides = true), (why = "shared memory the filter refuses");
+          // A processor without a filter: by its size as far as it shows.
+          else if (/^\/(dev\/zero|memfd:|SYSV)/.test(m[6]!)) most(shared, `${m[4]} ${m[5]}`, parseInt(m[2]!, 16) - parseInt(m[1]!, 16) + parseInt(m[3]!, 16));
+          // One page of a deleted file keeps all of it, and nothing here says how big it is: as big as one may be.
+          else if (!SYSTEMS.test(m[6]!)) most(deleted, m[5]!, fileBytes);
+        }
+        // Again when one had another number before it could be asked for its size, as in `usage`.
+        for (let k = 0, missed = true; k < AGAIN && missed && !tooMuch; k++) {
+          missed = false;
+          const names = await readdir(`${at}/fd`);
+          if ((fds += names.length) > FDS_MAX) tooMuch = true;
+          for (let i = 0; i < names.length && !tooMuch; i += 32) {
+            const some = await Promise.all(names.slice(i, i + 32).map((n) => stat(`${at}/fd/${n}`).catch((e) => {
+              if (/^(EACCES|EPERM)$/.test(codeOf(e))) throw e;
+              missed = true;
+            })));
+            for (const s of some) if (s?.isFile() && s.nlink === 0) most(deleted, String(s.ino), s.blocks * 512);
+          }
+        }
+      } catch (e) {
+        // One that is just ending refuses too: then its memory is gone.
+        if (/^(EACCES|EPERM)$/.test(codeOf(e)) && /^VmSize:/m.test(await readFile(`${at || asked}/status`, "utf8").catch(() => ""))) {
+          hides = true;
+          why = `refused (${codeOf(e)})`;
+          continue;
+        }
+        // It ended meanwhile; or only the thread that was looked at did, and the others go on with what they hold: then one
+        // of those that were there before and still are. Where none is, no thread stays.
+        if (threads < 2) continue;
+        const now = await readdir(`/proc/${p}/task`).catch(() => []), ended = basename(at || asked);
+        if (now.length < 2) continue;
+        look = now.some((t) => t !== ended && seen.includes(t));
+        if (!look || again === AGAIN - 1) (churns = true), (why = "the threads looked at ended, others go on");
+        seen = seen.filter((t) => t !== ended);
       }
-      if (tooMuch) break;
-      // from-to perms offset device inode path
-      for (const m of parts.join("").matchAll(/^([0-9a-f]+)-([0-9a-f]+) \S+ ([0-9a-f]+) (\S+) (\d+) +(\/.*) \(deleted\)$/gm)) {
-        // Shared memory is in the kernel whole while one page of it is mapped, and in none of its sums for a process. The
-        // filter refuses it (box-filter.ts), and what is there all the same (/dev/zero mapped shared) got round it.
-        if (/^\/(dev\/zero|memfd:|SYSV)/.test(m[6]!) && syscallFilter()) hides = true;
-        // A processor without a filter: by its size as far as it shows.
-        else if (/^\/(dev\/zero|memfd:|SYSV)/.test(m[6]!)) most(shared, `${m[4]} ${m[5]}`, parseInt(m[2]!, 16) - parseInt(m[1]!, 16) + parseInt(m[3]!, 16));
-        // One page of a deleted file keeps all of it, and nothing here says how big it is: as big as one may be.
-        else if (!SYSTEMS.test(m[6]!)) most(deleted, m[5]!, fileBytes);
-      }
-      const names = await readdir(`${at}/fd`);
-      if ((fds += names.length) > FDS_MAX) tooMuch = true;
-      for (let i = 0; i < names.length && !tooMuch; i += 32) {
-        const some = await Promise.all(names.slice(i, i + 32).map((n) => stat(`${at}/fd/${n}`).catch((e) => {
-          if (/^(EACCES|EPERM)$/.test(codeOf(e))) throw e;
-        })));
-        for (const s of some) if (s?.isFile() && s.nlink === 0) most(deleted, String(s.ino), s.blocks * 512);
-      }
-    } catch (e) {
-      if (!/^(EACCES|EPERM)$/.test(codeOf(e))) continue; // it ended meanwhile
-      // So does one that is just ending refuse: then its memory is gone.
-      if (/^VmSize:/m.test(await readFile(`${at || `/proc/${p}`}/status`, "utf8").catch(() => ""))) hides = true;
     }
+    kb += mem;
+    todo.push(...kids);
   }
   const sum = (m: Map<string, number>) => [...m.values()].reduce((x, y) => x + y, 0);
-  return { kb: kb + sum(shared) / 1024, tasks, bytes: sum(deleted), hides, tooMuch, churns };
+  return { kb: kb + sum(shared) / 1024, tasks, bytes: sum(deleted), hides, tooMuch, churns, why };
 }
 
 /**
@@ -384,8 +445,10 @@ export const FREE = { bytes: 500 * MB };
 interface Running {
   /** Free space that must stay, for whoever's run this is. */
   floor: () => number;
-  /** Bytes it had on the disk when it was last looked at. */
+  /** The most bytes it had on the disk in one of the last looks: one that hides isn't seen whole by each. */
   holds: number;
+  /** Looks at it now, for `holds`. */
+  look: () => Promise<unknown>;
   stopping: boolean;
   stop: (why: string) => void;
 }
@@ -393,14 +456,25 @@ const running = new Set<Running>();
 /** How long after stopping one run its room is waited for before the next one is stopped (chosen). */
 const ROOM_MS = 1500;
 let madeRoom = 0;
-/** The disk is nearly full: the run that has most on it is stopped, and only if that wasn't enough the next one. */
-function makeRoom(free: number): void {
-  const low = [...running].filter((r) => free < r.floor() && !r.stopping), now = Date.now();
-  if (!low.length || now - madeRoom < ROOM_MS) return;
+/** Of how many looks, so about a second (chosen). */
+const LOOKS = 6;
+/**
+ * The disk is nearly full: the run that has most on it is stopped, and only if that wasn't enough the next one. Of those
+ * whose own floor is reached: the server's setting keeps room for its owners, so an owner's run may go on into it, and down
+ * at FREE all are alike.
+ */
+async function makeRoom(free: number): Promise<void> {
+  const reached = () => [...running].filter((r) => free < r.floor() && !r.stopping), now = Date.now();
+  if (!reached().length || now - madeRoom < ROOM_MS) return;
   madeRoom = now;
+  // One that has just started and wasn't looked at yet would count as empty.
+  for (let k = 0; k < 2; k++) await Promise.all([...running].map((r) => r.look()));
+  const low = reached();
+  if (!low.length) return;
   const most = low.reduce((a, b) => (b.holds > a.holds ? b : a));
   most.stopping = true;
-  most.stop("the server's disk is nearly full, and of the simulations running now it holds the most of it");
+  const more = [...running].some((r) => r.holds > most.holds && !r.stopping);
+  most.stop(`the server's disk is nearly full, and ${more ? "the room that is left is kept for the server's owner" : "of the simulations running now it holds the most of it"}`);
 }
 const freeAt = (dir: string): number => {
   try {
@@ -597,10 +671,12 @@ export async function startNgspice(r: NgspiceRun): Promise<NgspiceRan> {
   const person = asked(), floor = () => Math.max(FREE.bytes, person?.diskFloor ?? 0);
   if (box.needed) await roomToStart(floor());
   const scratch = await makeScratch(), run = join(scratch, "run");
-  const me: Running = { floor, holds: 0, stopping: false, stop: () => {} };
+  const me: Running = { floor, holds: 0, look: async () => {}, stopping: false, stop: () => {} };
   let unwatch: (() => void) | undefined, look: ReturnType<typeof setTimeout> | undefined, ended = false, over: string | undefined;
   /** Stopped for what it wrote: then nothing of it is kept but its log. */
-  let full = false, hiding = 0, churning = 0;
+  let full = false, hiding = 0, churning = 0, missing = 0;
+  /** Bytes it held at each look. */
+  const seen: number[] = [];
   try {
     const before = giveInputs(r.dir, run);
     const lim = { ...limits(), ...(r.fileBytes ? { fileBytes: Math.min(r.fileBytes, limits().fileBytes) } : {}), ...(r.addressKb ? { addressKb: r.addressKb } : {}) };
@@ -622,23 +698,37 @@ export async function startNgspice(r: NgspiceRun): Promise<NgspiceRan> {
       jobs.cancel(job.id, why);
     };
     me.stop = (why) => stop(why, true);
+    const lookNow = async () => {
+      const pid = jobs.get(job.id)?.pid, h = pid ? await held(pid, lim.fileBytes) : undefined, u = await usage(scratch);
+      const now = u.bytes + (h?.bytes ?? 0);
+      seen.push(now);
+      // An honest program's files are missed once, not in two whole looks in a row: this one may hold anything.
+      missing = u.missed ? missing + 1 : 0;
+      me.holds = missing > 1 ? Infinity : Math.max(...seen.slice(-LOOKS));
+      return { h, u, now };
+    };
+    me.look = lookNow;
     if (box.needed) running.add(me);
     const watch = async () => {
-      const pid = jobs.get(job.id)?.pid, h = pid ? await held(pid, lim.fileBytes) : undefined, u = await usage(scratch);
+      const { h, u, now } = await lookNow();
       // It ended while this looked: its folder may be gone.
       if (ended) return;
       // Twice in a row: a program that is just starting can't be looked at for a moment.
       hiding = h?.hides || u.closed ? hiding + 1 : 0;
-      // Threads come and go in honest programs too, but not at every look for a second.
+      // One look can miss them in an honest program too, not each for a second.
       churning = h?.churns ? churning + 1 : 0;
-      me.holds = u.bytes + (h?.bytes ?? 0);
       if (h && h.kb > lim.totalKb) stop(`it took more than ${Number((lim.totalKb / 1024 / 1024).toFixed(1))} GB of memory`);
       else if (h && h.tasks > 2 * TASKS_FIRMWARE) stop("it started too many programs");
       else if (u.files > FILES_MAX) stop(`it made more than ${FILES_MAX} files`, true);
-      else if (me.holds > FILES_TOTAL * lim.fileBytes) stop(`it wrote more than ${Math.round((FILES_TOTAL * lim.fileBytes) / MB)} MB`, true);
+      else if (now > FILES_TOTAL * lim.fileBytes) stop(`it wrote more than ${Math.round((FILES_TOTAL * lim.fileBytes) / MB)} MB`, true);
       else if (h?.tooMuch) stop("it has more mapped or open than Qixi can look through", true);
-      else if (hiding > 1 || churning > 6) stop("it hides how much it holds (a folder or a program that can't be looked into)", true);
-      else if (box.needed) makeRoom(freeAt(scratch));
+      else if (hiding > 1 || churning > 6 || missing > 8) {
+        // The run is told no more than that it hides. Which of the ways it was is for whoever runs the server.
+        const how = [hiding > 1 && (u.closed ? "a folder that can't be read" : h?.why), churning > 6 && h?.why, missing > 8 && "its files change names faster than they can be read"];
+        console.warn(`zhinu: simulation ${job.id} was stopped for hiding how much it holds: ${how.filter(Boolean).join("; ")}`);
+        stop("it hides how much it holds (a folder or a program that can't be looked into, or files and threads that change all the time)", true);
+      } else if (box.needed) await makeRoom(freeAt(scratch));
+      if (ended) return;
       look = setTimeout(() => void watch(), LOOK_MS);
     };
     look = setTimeout(() => void watch(), LOOK_MS);

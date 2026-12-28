@@ -6,7 +6,7 @@
 import { whiteboardItem } from "./stores.ts";
 import { useEffect, useMemo, useRef, useState, useContext } from "react";
 import { type BodyTreeView, type Interface, type NamedRef } from "@niulang/core";
-import { useViewCubeShown, aiName, askBeforeClose, noAiWords, AiPicker, ModelSettingsForm, CameraCapture, Chat, isOwner, lazyPanel, useChatAi, typingIn, Explorer, type FileEntry, KB_ROOT_NAME, kbRootDetail, type InkStore, Markdown, MicButton, PanelInkTarget, type SlashCommand, touchScreen, useTalkKey, useVoice, useWebcam, Whiteboard, type WhiteboardStore, beginTalk, createTalkInsert, deliverRelease, finishTalk, talkAutoSend } from "@qixi/workbench";
+import { useViewCubeShown, AiChoiceList, aiName, askBeforeClose, cantAnswer, CHOOSE, noAiWords, ownerPicks, ModelSettingsForm, CameraCapture, Chat, isOwner, lazyPanel, useChatAi, typingIn, Explorer, type FileEntry, KB_ROOT_NAME, kbRootDetail, type InkStore, Markdown, MicButton, PanelInkTarget, type SlashCommand, touchScreen, useTalkKey, useVoice, useWebcam, Whiteboard, type WhiteboardStore, beginTalk, createTalkInsert, deliverRelease, finishTalk, talkAutoSend } from "@qixi/workbench";
 import { isJsonlFile, jsonlToMarkdown, type SessionClient, showCombo, type VoiceStatus, type SpokenWord } from "@zhinu/core";
 import { useKeymap } from "./keys.tsx";
 import { chatStore, niulangChatHost, niulangCommands, niulangChatInk } from "./chat.ts";
@@ -14,7 +14,7 @@ import { cornerClick, cornerLabel } from "./corners.tsx";
 import { strengthHighlights, useStrength } from "./strength-open.tsx";
 import { exactHighlights, useExactForm } from "./exact-form.tsx";
 import { ToleranceLabel } from "./tolerance-form.tsx";
-import { DimLabels, MeasureCard, MeasurementsGroup, selectDimension, toolClick, ViewTools } from "./tools.tsx";
+import { DimLabels, followPicks, MeasureCard, MeasurementsGroup, selectDimension, shapeOf, toolClick, ViewTools } from "./tools.tsx";
 import { ParamsTable, SectionRow } from "./outputs-ui.tsx";
 import { usersOfRef, ViewCards, ViewProblem } from "./cards.tsx";
 import { FaceColourMenu } from "./colour-ui.tsx";
@@ -43,6 +43,7 @@ import { camTick, type CamTick, useCamTick, useValue } from "./view-stores.ts";
 import { type Highlight, type MarkerSpec, Viewer, type ViewerCamera } from "@qixi/view3d/viewer";
 import { makeHighlights } from "./make-open.ts";
 import { onBreadboard } from "./workspace-rows.ts";
+import { useFirstPicture } from "./wired/first-picture.ts";
 import { useSlicer } from "./slicer-open.ts";
 // The breadboard and its run on the 3D view (Niulang 0257): loads when a window first shows one.
 const SlicerForm = lazyPanel(() => import("./slicer-form.tsx"), "SlicerForm", null);
@@ -74,6 +75,9 @@ export function openNote(s: Pick<ReturnType<typeof useNiulang>, "selected" | "op
 
 /** The feature pane's open / closed, remembered per window kind (L9: "collapsible to a thin strip"). */
 const PANE_KEY = "niulang.featurePane.3d";
+/** In a low window an assembly's list starts folded, so the picture has the room; unfolded there by the person, it stays (Q0099). */
+const LOW_PANE_KEY = "niulang.featurePane.low";
+const lowPaneOpen = () => { try { return localStorage.getItem(LOW_PANE_KEY) === "open"; } catch { return false; } };
 const paneOpenAtFirst = () => {
   try { return localStorage.getItem(PANE_KEY) !== "closed"; } catch { return true; }
 };
@@ -86,19 +90,19 @@ const paneOpenAtFirst = () => {
  * line only when something needs saying. Before batch 25 this was the Items panel (Niulang D0077, D0110–D0112); the
  * workspace (workspace-panel.tsx) now shows how cells relate. Collapses to a thin strip, remembered.
  */
-export function FeaturePane({ width }: { width: number }) {
+export function FeaturePane({ width, low = false }: { width: number; low?: boolean }) {
   const s = useNiulang();
   const [filter, setFilter] = useState("");
   const [sketches, setSketches] = useState<SketchRow[]>([]);
   // The person's choice, remembered (L9); a click in this situation (this cell, this width class) wins over the
   // automatic folding: narrow window (d5b), one-entry cell (d6). pane-state.ts says which.
-  const [pref, setPref] = useState(paneOpenAtFirst);
+  const [pref, setPref] = useState(paneOpenAtFirst), [lowPref, setLowPref] = useState(lowPaneOpen);
   const [force, setForce] = useState<boolean>();
   const [waiting, setWaiting] = useState(newPartWaiting);
   const setOpen = (on: boolean) => {
-    setPref(on);
+    (low ? setLowPref : setPref)(on);
     setForce(on);
-    try { localStorage.setItem(PANE_KEY, on ? "open" : "closed"); } catch { /* not remembered */ }
+    try { localStorage.setItem(low ? LOW_PANE_KEY : PANE_KEY, on ? "open" : "closed"); } catch { /* not remembered */ }
   };
   // New part… (Add a cell) starts Pad a sketch here: the pane opens for it.
   useEffect(() => {
@@ -107,7 +111,7 @@ export function FeaturePane({ width }: { width: number }) {
     return () => window.removeEventListener(NEW_PART_EVENT, show);
   }, [s.slot.front]);
   const narrow = isNarrow(width);
-  useEffect(() => setForce(undefined), [s.selected, narrow]);
+  useEffect(() => setForce(undefined), [s.selected, narrow, low]);
   const f = filter.trim().toLowerCase();
   const item = s.items.find((i) => i.id === s.selected);
   const part = item?.cellKind === "mechanical";
@@ -121,7 +125,7 @@ export function FeaturePane({ width }: { width: number }) {
     kind: item.cellKind, features: nFeatures, imports: allF.filter((x) => x.feature.feature === "imported").length, bodies: s.bodies.length,
     named: s.refs.filter((r) => refNamed(r.ref)).length, parts: s.model?.instances.length ?? 0, mates: s.mate.mates?.mates.length ?? 0,
   }) : undefined;
-  const open = paneOpen({ pref, force, width, oneEntry, waiting });
+  const open = paneOpen({ pref: low ? lowPref : pref, force, width, oneEntry, waiting });
   const kind = item ? (item.cellKind === "assembly" ? `assembly · ${s.model?.instances.length ?? 0} parts · ${s.mate.mates?.mates.length ?? 0} mates` : item.cellKind === "mechanical" ? `part · ${nFeatures} feature${nFeatures === 1 ? "" : "s"}` : KIND_ONE[item.cellKind].toLowerCase()) : "";
   const status = here ? itemStatus(s, sketches) : [];
   const foot = (!item || part || !!item.noBody) && (
@@ -354,40 +358,70 @@ export function useHostWindow(el: React.RefObject<HTMLElement | null>): Window {
  * A 3D window (batch 26 N3, Niulang 0221): its own cell, from its slot (`view` is the first, `view:1`… the others), so
  * two windows show two cells, each with its own feature pane, picks and cards.
  */
-export function ViewWindow({ panelId, ink, searchFirst }: { panelId: string; ink: InkStore; searchFirst?: number | undefined }) {
+export function ViewWindow({ panelId, ink, searchFirst, find }: { panelId: string; ink: InkStore; searchFirst?: number | undefined; find?: React.ReactNode }) {
   const slots = useContext(SlotsCtx);
   const s = slots[Math.max(0, (VIEW_IDS as readonly string[]).indexOf(panelId))];
   if (!s) return null;
   return (
     <NiulangCtx.Provider value={s}>
-      <ViewPanel ink={ink} searchFirst={searchFirst} />
+      <ViewPanel ink={ink} searchFirst={searchFirst} find={find} />
     </NiulangCtx.Provider>
   );
 }
 
-export function ViewPanel({ ink, searchFirst }: { ink: InkStore; searchFirst?: number | undefined }) {
+/** A 3D window lower than this (px), as beside a schematic on a laptop, is low. */
+const LOW = 520;
+
+/** The rows a low window folds behind a word each in the cell's row, for an assembly (Q0099). What the person unfolded stays, in this browser. */
+const ROWS = ["Bodies", "Motion", "Cables"] as const;
+type Row = (typeof ROWS)[number];
+const ROWS_KEY = "niulang.lowRows";
+const rowsAtFirst = (): Row[] => { try { return ROWS.filter((r) => (localStorage.getItem(ROWS_KEY) ?? "").split(",").includes(r)); } catch { return []; } };
+
+export function ViewPanel({ ink, searchFirst, find }: { ink: InkStore; searchFirst?: number | undefined; find?: React.ReactNode }) {
   const s = useNiulang();
-  // The window's width, for the feature pane (d5b: it folds away under ~500 px).
+  // The window's width, for the feature pane (d5b: it folds away under ~500 px); low, its rows stay one line each, so the picture keeps room.
   const win3d = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState(0);
+  const [width, setWidth] = useState(0), [low, setLow] = useState(false);
   useEffect(() => {
     const el = win3d.current;
     if (!el || typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(() => setWidth(el.clientWidth));
+    const measure = () => { setWidth(el.clientWidth); setLow(el.clientHeight > 0 && el.clientHeight < LOW); };
+    const ro = new ResizeObserver(measure);
     ro.observe(el);
-    setWidth(el.clientWidth);
+    measure();
     return () => ro.disconnect();
   }, []);
   const { model, bodies, holes, viewer, breadboard: bench } = s;
+  const [unfolded, setUnfolded] = useState(rowsAtFirst);
+  const folds = low && !bench && model?.kind === "assembly";
+  const has: Record<Row, boolean> = { Bodies: bodies.length > 1, Motion: s.drive.choices.length > 0 || !!(model?.kind === "assembly" && model.motion), Cables: true };
+  // A joint being driven keeps its row: the slider is there, whoever started it.
+  const shows = (r: Row) => !folds || unfolded.includes(r) || (r === "Motion" && !!s.drive.driver);
+  const flip = (r: Row) => setUnfolded((was) => {
+    const next = was.includes(r) ? was.filter((x) => x !== r) : [...was, r];
+    try { localStorage.setItem(ROWS_KEY, next.join(",")); } catch { /* not remembered */ }
+    return next;
+  });
   // The cell's breadboard beside its own assembly, in one picture and one run (batch 47 item 3).
-  const benchHere = !bench && model?.kind === "assembly" && model.id === s.selected && onBreadboard(s.items.find((i) => i.id === s.selected));
+  const hasBench = onBreadboard(s.items.find((i) => i.id === s.selected));
+  const benchHere = !bench && model?.kind === "assembly" && model.id === s.selected && hasBench;
+  // Its code loads while the cell is read, not after.
+  useEffect(() => { if (hasBench) BreadboardLayer.preload(); }, [hasBench]);
   // The review lens (Niulang D0192–D0194): what the agent just did, read when the item opens or changes.
   const lens = useReviewLens();
   const exactForm = useExactForm();
   const strength = useStrength();
   const hover = useValue(s.hover);
+  // Which part of an assembly is pointed at, before what of it.
+  const overBody = hover && "body" in hover.hit ? hover.hit.body : undefined;
+  const partName = model?.kind === "assembly" && overBody ? model.instances.find((i) => bodies.some((b) => b.key === overBody && b.instance === i.id))?.alias : undefined;
   const host = useRef<HTMLDivElement>(null);
   const [no3d, setNo3d] = useState(false);
+  // Both in one first picture (batch 52 item 2). Until the list of cells is in, whether there is a breadboard isn't known.
+  const first = useFirstPicture(viewer, !no3d && !bench && model?.kind === "assembly" && model.id === s.selected ? model.id : undefined, s.items.some((i) => i.id === s.selected) ? benchHere : undefined);
+  /** The assembly's parts that couldn't be drawn, in words. */
+  const [unread, setUnread] = useState<string>();
   const slicing = useSlicer();
   // The camera's tick: only what follows the camera re-renders when it moves (batch 41 r1, view-stores.ts).
   const cams = useRef<CamTick>(undefined);
@@ -409,6 +443,8 @@ export function ViewPanel({ ink, searchFirst }: { ink: InkStore; searchFirst?: n
   sNow.current = s;
   useEffect(() => askBeforeClose(VIEW_IDS[s.slot.index]!, () => mayLoseIt(unfinished(sNow.current), win ?? window)), [s.slot.index, win]);
   const kept = useRef<{ model: string; camera: ViewerCamera }>(undefined);
+  /** The view that went had a driven joint's parts where the joint puts them. */
+  const driven = useRef(false);
   const testHooks = useRef<unknown>(undefined);
   const [built, setBuilt] = useState(0);
   // Right-click a face → Colour… (Niulang D0227).
@@ -419,6 +455,8 @@ export function ViewPanel({ ink, searchFirst }: { ink: InkStore; searchFirst?: n
     const camera = kept.current && kept.current.model === firstModel.current ? kept.current.camera : undefined;
     try { v = new Viewer(host.current, camera ? { camera } : {}); } catch { setNo3d(true); return; }
     viewer.current = v;
+    // In another window (Pop out, Dock) the parts stay where the slider says.
+    if (driven.current && sNow.current.drive.frame) v.setPose(sNow.current.drive.frame.transforms);
     v.onCamera = () => tick.bump();
     v.onHover = (hit, at) => s.setHover(hit ? { hit, ...at } : undefined);
     v.onClick = (hit, shift, at) => clickRef.current(hit, shift, at);
@@ -428,9 +466,12 @@ export function ViewPanel({ ink, searchFirst }: { ink: InkStore; searchFirst?: n
     // The 3D window in front's (two 3D windows, batch 26 N3); set again when another comes to the front (below).
     if (import.meta.env.DEV) testHooks.current = { project: (p: [number, number, number]) => v.project(p), setCamera: (c: ViewerCamera) => v.setCamera(c), camera: () => v.getCamera(), ink3d: () => v.ink3dCount(), model: () => modelNow.current, pick: (x: number, y: number, skip?: string) => v.pickPoint(x, y, skip ? { skip } : {}), drawGhostLines: () => v.drawGhostLines(), sketchLines: (id: string) => v.sketchLineCount(id), sketchExternal: (id: string) => v.sketchExternalCount(id), pose: (inst: string) => v.poseOf(inst), clashes: () => v.clashCount(), routes: () => v.routeCount(), routeHandles: () => v.routeHandleCount(), snapDot: (tone?: "hover" | "picked" | "selected") => v.snapDotAt(tone), cube: (key?: string) => v.cubeInfo(key), section: () => v.sectionOf(), litFaces: (tone: Highlight["tone"]) => v.litFaces(tone) };
     if (!camera) firstModel.current = undefined;
+    first.parts(undefined);
     setBuilt((n) => n + 1);
     return () => {
       if (firstModel.current) kept.current = { model: firstModel.current, camera: v.getCamera() };
+      const f = sNow.current.drive.frame;
+      driven.current = !!f && v.isPosed(f.transforms);
       v.dispose();
       viewer.current = undefined;
     };
@@ -444,13 +485,24 @@ export function ViewPanel({ ink, searchFirst }: { ink: InkStore; searchFirst?: n
   useEffect(() => {
     const v = viewer.current;
     if (!v) return;
+    setUnread(undefined);
     // Nothing (yet) of the open item: an empty view, never the previous item's bodies (Niulang D0053).
-    if (!model) { void v.show([], [], { plates: [] }); return; }
+    if (!model) { first.parts(undefined); void v.show([], [], { plates: [] }); return; }
     // The breadboard is drawn by its own layer; the cell's 3D is fitted afresh when it comes back.
-    if (bench) { firstModel.current = undefined; void v.show([], [], { keepCamera: true, plates: [] }).then(() => { firstDrawn(); }, () => firstDrawn()); return; }
+    if (bench) { first.parts(undefined); firstModel.current = undefined; void v.show([], [], { keepCamera: true, plates: [] }).then(() => { firstDrawn(); }, () => firstDrawn()); return; }
     const keep = firstModel.current === model.id;
-    firstModel.current = model.id;
-    v.show(bodies, holes, { keepCamera: keep, plates: s.plates }).then(() => s.setLoaded((n) => n + 1), (e: unknown) => { firstDrawn(); s.fail(e); });
+    if (!keep) first.parts(undefined);
+    // In an assembly one part that can't be read is named and the others are shown (batch 49, now here: Qixi Q0099).
+    const failed = new Map<string, string>(), nameOf = (id: string) => model.instances.find((i) => i.id === id)?.alias ?? id;
+    let on = true;
+    v.show(bodies, holes, { keepCamera: keep, plates: s.plates, ...(model.kind === "assembly" ? { unread: (b: { instance: string }, e: unknown) => failed.set(nameOf(b.instance), e instanceof Error ? e.message : String(e)) } : {}) }).then((reshaped) => {
+      if (reshaped.length) followPicks(sNow.current, v, reshaped);
+      s.setLoaded((n) => n + 1);
+      // Only now is it framed: a second reading that overtakes the first frames it still.
+      if (on) { firstModel.current = model.id; first.parts({ framed: !keep }); }
+      if (on && failed.size) setUnread(`Couldn't be drawn: ${[...failed].map(([name, why]) => `${name} (${why})`).join(", ")}`);
+    }, (e: unknown) => { if (on) first.parts({ framed: false }); firstDrawn(); s.fail(e); });
+    return () => { on = false; };
   }, [bodies, holes, s.plates, model, built, bench]);
   // Drawn and shown (after the render that says so): the side panels' calls held while the item opened go now (batch 41
   // v1, calls.ts). A failed drawing lets them go above.
@@ -537,9 +589,10 @@ export function ViewPanel({ ink, searchFirst }: { ink: InkStore; searchFirst?: n
     if (hit.kind === "edge") { s.setCard({ kind: "edge", body: hit.body, edge: hit.edge.index, ...at }); return; }
     if (hit.kind === "hole") { s.setPicked(undefined); s.setFocusRef(undefined); s.ask(hit.hole.ref); s.setCard({ kind: "hole", hole: hit.hole.key, ...at }); return; }
     if (!shift) s.setCorners([]);
+    const { shape } = shapeOf(viewer.current?.bodySpec(hit.body));
     s.setPicked((p) => {
-      if (!shift || !p || p.body !== hit.body) return { body: hit.body, faces: [hit.face] };
-      return p.faces.includes(hit.face) ? { body: p.body, faces: p.faces.filter((f) => f !== hit.face) } : { body: p.body, faces: [...p.faces, hit.face] };
+      if (!shift || !p || p.body !== hit.body) return { body: hit.body, faces: [hit.face], shape };
+      return { ...p, faces: p.faces.includes(hit.face) ? p.faces.filter((f) => f !== hit.face) : [...p.faces, hit.face] };
     });
     if (s.model?.kind === "assembly" && hit.ref) { s.setFocusRef(hit.ref.id); s.ask(`ref:${hit.ref.id}`); }
     else { s.setFocusRef(undefined); s.setAcross(undefined); }
@@ -555,13 +608,17 @@ export function ViewPanel({ ink, searchFirst }: { ink: InkStore; searchFirst?: n
   };
 
   return (
-    <div className="nl-view-win" ref={win3d} data-testid="view-window" data-slot={s.slot.index} data-cell={s.selected ?? ""} data-front={s.slot.front}>
+    <div className={`nl-view-win${low ? " low" : ""}`} ref={win3d} data-testid="view-window" data-slot={s.slot.index} data-cell={s.selected ?? ""} data-front={s.slot.front}>
     {/* The white row: the cell as a pill (batch 26 d14, M1 §3 mark 1). */}
-    <CellRow searchFirst={searchFirst} />
-    <section className="nl-view with-pane">
+    <CellRow searchFirst={searchFirst} find={bench || benchHere ? find : undefined} rows={folds ? (
+      <div className="nl-low-rows" role="group" aria-label="Rows to show" data-testid="low-rows">
+        {ROWS.filter((r) => has[r]).map((r) => <button key={r} type="button" className={`chip${shows(r) ? " on" : ""}`} aria-pressed={shows(r)} onClick={() => flip(r)}>{r}</button>)}
+      </div>
+    ) : undefined} />
+    <section className={`nl-view with-pane${ROWS.filter((r) => !shows(r)).map((r) => ` no-${r.toLowerCase()}`).join("")}`}>
       {/* The cell's features, a slim pane on the view's left (batch 25 L9, Niulang 0218); folds by itself when narrow (d5b) or for a one-entry cell (d6). */}
       {/* In Zhinü's page another cell comes by itself: what was typed in the pane was for the one before (Qixi Q0089). */}
-      {!bench && <FeaturePane key={s.slot.given ? s.selected ?? "" : ""} width={width} />}
+      {!bench && <FeaturePane key={s.slot.given ? s.selected ?? "" : ""} width={width} low={folds} />}
       {/* See through, Fit view: in the key strip under the view (Niulang D0104); here only which bodies show. */}
       {!bench && bodies.length > 1 && (
         <div className="nl-tools" aria-label="Bodies shown">
@@ -572,9 +629,10 @@ export function ViewPanel({ ink, searchFirst }: { ink: InkStore; searchFirst?: n
           ))}
         </div>
       )}
-      <div className="nl-canvas" ref={host} data-testid="viewer" data-loaded={s.loaded} onMouseDown={keepTyping}>
+      <div className={`nl-canvas${first.held ? " held" : ""}`} ref={host} data-testid="viewer" data-loaded={s.loaded} onMouseDown={keepTyping}>
         {hover && (
           <div className="lod-tip" style={{ left: hover.x + 14, top: hover.y + 10 }} data-testid="hover-tip">
+            {partName && <b>{partName} · </b>}
             {hover.hit.kind === "hole" ? `${hover.hit.hole.ref} · hole ⌀${hover.hit.hole.diameter} mm`
               : hover.hit.kind === "edge" ? `Edge${hover.hit.refs[0] && hover.hit.refs[1] ? `: ${hover.hit.refs[0].name} | ${hover.hit.refs[1].name}` : ""} · ${hover.hit.edge.circle?.full ? `Ø${(2 * hover.hit.edge.circle.radius).toFixed(2)} circle` : `${hover.hit.edge.length.toFixed(2)} mm`}`
               : hover.hit.kind === "dim" ? "Measurement line (click to measure from it)"
@@ -583,6 +641,8 @@ export function ViewPanel({ ink, searchFirst }: { ink: InkStore; searchFirst?: n
               : `Face ${hover.hit.face} · ${hover.hit.info.flat || s.viewer.current?.faceFit(hover.hit.body, hover.hit.face)?.surface === "plane" ? "flat" : "curved"} · ${hover.hit.info.area.toFixed(1)} mm²`}
           </div>
         )}
+        {unread && <div className="nl-unread" role="alert" data-testid="assembly-unread"><span className="level-fail">{unread}</span></div>}
+        {!no3d && first.held && <div className="panel-empty" role="status">Opening {model?.title}…</div>}
         {!no3d && openNote(s) && <div className="panel-empty" role="status" data-testid="view-note">{openNote(s)}</div>}
         {!no3d && model && model.id === s.selected && !bench && !bodies.length && !s.plates.length && (
           <div className="panel-empty" role="status" data-testid="view-note">{model.title} has no body yet: pad a sketch (Pad a sketch… in the features on the left), or ask the chat.</div>
@@ -603,7 +663,7 @@ export function ViewPanel({ ink, searchFirst }: { ink: InkStore; searchFirst?: n
       </div>
       {bench ? !no3d && <BreadboardLayer host={host} built={built} width={width} /> : <>
       {/* The Drive row sits just above the key strip (Niulang D0089, D0104). */}
-      {!no3d && benchHere && <BreadboardLayer key={`in ${s.selected}`} host={host} built={built} width={width} inside />}
+      {!no3d && benchHere && <BreadboardLayer key={`in ${s.selected}`} host={host} built={built} width={width} inside={first} />}
       <DriveRow />
       {/* Cables (Qixi Q0025, batch 33 n2): routes, their length and its proposal, the drive sweep. */}
       <RoutesRow />
@@ -725,10 +785,9 @@ export function ChatPanel() {
   const s = useNiulang();
   // Whose AI answers (Q0080), as in Zhinü's chat.
   const me = s.client as unknown as Pick<SessionClient, "hello" | "call" | "on">;
-  const { status, setStatus, mine, setMine } = useChatAi(me);
+  const ai = useChatAi(me), { status, setStatus, mine, open: settings, setOpen: setSettings } = ai;
   const owner = isOwner(me);
   const picked = mine && mine.choice !== "computer" ? mine : undefined;
-  const [settings, setSettings] = useState(false);
   const [err, setErr] = useState<string>();
   const sendRef = useRef<(t: string, spoken: boolean) => Promise<unknown>>(undefined);
   const media = useChatMedia((kind, text) => chatStore.set([...chatStore.items, { kind, text }], kind === "error" ? false : undefined), sendRef);
@@ -755,7 +814,7 @@ export function ChatPanel() {
         historyNote="Above: this chat so far (saved in the knowledge base's chat/ folder). ☰ has your other chats and New chat."
         person={s.me.id}
         welcome={welcome(owner && !picked && !ready, media.voice, noAiWords(mine))}
-        hideWelcome={settings}
+        hideWelcome={owner && settings}
         {...(settingsCtx ? { agentChanges: { mode: settingsCtx.prefs.agentEdits ?? "direct", set: (mode: "propose" | "direct") => settingsCtx.setPrefs({ agentEdits: mode }) } } : {})}
         claudeCodeUsual={settingsCtx?.prefs.claudeCodeMode}
         whoseAi={mine?.choice}
@@ -763,13 +822,13 @@ export function ChatPanel() {
         // Niulang 0218; Ben: "niulang chat also no longer show what cell it tied to"). The agent still gets the open cell (focus).
         // Where the person is, with each message (Zhinü D0447): Ben's Niulang chat first answered about Zhinü's library.
         focus={() => ({ app: "niulang", ...(s.model ? { item: s.model.id, place: s.items.find((i) => i.id === s.model!.id)?.title ?? s.model.id } : {}) })}
-        {...(owner ? { model: { label: picked ? aiName(picked) : ready ? `${cfg?.model || cfg?.provider}` : "no model chosen", open: settings, onClick: () => setSettings((x) => !x), title: "The model; click for its settings" } } : {})}
+        model={{ label: picked ? aiName(picked) : ready ? `${cfg?.model || cfg?.provider}` : owner || ai.missing !== undefined ? CHOOSE : "…", open: settings, onClick: () => setSettings((x) => !x), title: owner ? "The model; click for its settings" : "Which AI answers here. Click to choose." }}
         effort={cfg && cfg.provider !== "openai-compatible" ? cfg.effort : undefined}
-        aboveList={!owner ? mine && <AiPicker client={me} mine={mine} set={setMine} /> : settings ? <>
-          {mine && (mine.server.length > 0 || mine.choice !== "computer") && <AiPicker client={me} mine={mine} set={setMine} />}
+        aboveList={!settings ? undefined : !owner ? <AiChoiceList client={me} ai={ai} /> : <>
+          {(!mine || ownerPicks(mine)) && <AiChoiceList client={me} ai={ai} />}
           {!picked && <div className="chat-settings" role="form" aria-label="Model settings"><ModelSettingsForm client={s.client} onSaved={(st) => { setStatus(st); setSettings(false); }} onCancel={() => setSettings(false)} /></div>}
-        </> : undefined}
-        placeholder={!owner && !ready ? "Pick an AI above, or type /fit, /across P5, /help" : ready ? "Ask about the cells, or /help…  (Enter to send, Shift+Enter for a new line)" : "Choose a model first (click the model under this box), or type /fit, /across P5, /help"}
+        </>}
+        placeholder={(status || ai.missing !== undefined ? cantAnswer(mine, ready, "Commands (/fit, /across P5, /help)") : undefined) ?? "Ask about the cells, or /help…  (Enter to send, Shift+Enter for a new line)"}
         onStop={() => void s.client.call("chat.stop", {}).catch(() => undefined)}
         error={err}
         clearError={() => setErr(undefined)}

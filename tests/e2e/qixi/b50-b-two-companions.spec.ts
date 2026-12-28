@@ -6,7 +6,9 @@
 import { type Actor, connectSession } from "@zhinu/core";
 import { expect, type Page, test } from "@playwright/test";
 
-test.use({ timezoneId: "America/Los_Angeles" });
+// Wide enough that the 3D window stands beside the schematic, as high as the page: in a low one he stays away, so the
+// parts have the room (Qixi Q0099).
+test.use({ timezoneId: "America/Los_Angeles", viewport: { width: 1600, height: 820 } });
 
 const RPC = `ws://localhost:${process.env.QIXI_E2E_PORT ?? "5208"}/rpc`;
 const ben: Actor = { kind: "human", id: "Ben" };
@@ -66,6 +68,7 @@ test("the boy comes with the 3D window; pointing is hers, a handoff brings them 
       await page.clock.fastForward("01:00");
       await page.clock.fastForward("00:03");
     }
+    await expect(bubble).toBeVisible(); // hers, whoever's clock went first
     await expect(him).toHaveAttribute("data-mood", "stretching");
     await expect(him.locator(".companion-bubble")).toHaveCount(0);
     await bubble.getByRole("button", { name: "Taking one now" }).click();
