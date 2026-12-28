@@ -8,7 +8,7 @@
  */
 import { existsSync, readFileSync } from "node:fs";
 import type { ServerResponse } from "node:http";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 
 /** The public repository Qixi's releases come from: owner and name in this one place (Q0056; an owner rename changes only this). */
 export const SOURCE_REPO = { owner: "other111email-dev", name: "qixi" } as const;
@@ -46,6 +46,13 @@ export function releaseVersion(root: string = qixiRoot()): string | null {
   } catch {
     return null;
   }
+}
+
+/** The version in words for a report: the release, else the commit an installed server was built from (server-setup.sh names its folder by day, time and commit). */
+export function versionWords(version: string | null, root: string = qixiRoot()): string {
+  if (version) return version;
+  const m = /^(\d{4})(\d\d)(\d\d)-\d{6}(?:-([0-9a-f]{7,40}))?$/.exec(basename(root));
+  return m ? `no release: ${m[4] ? `commit ${m[4]}, ` : ""}installed ${m[1]}-${m[2]}-${m[3]}` : "from source, no release version";
 }
 
 export function qixiAbout(root: string = qixiRoot()): QixiAbout {

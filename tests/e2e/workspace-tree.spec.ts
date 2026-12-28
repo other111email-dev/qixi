@@ -5,6 +5,7 @@
  *   (batch 35 z1 rewrite: the Workspace lists views only since Q0029);
  * - c19: with "Pin ends show squares" on always, the boxes' wired pins get the square like a part's;
  */
+import { byCell } from "./cell-id.ts";
 import { expect, type Page, test } from "@playwright/test";
 import { type Actor, connectSession } from "@zhinu/core";
 
@@ -17,7 +18,7 @@ async function open(page: Page) {
   await c.call("cell.open", { id: ID });
   await page.goto(`/?design=${ID}`);
   await expect(page.locator(".conn-live")).toBeVisible();
-  await expect(page.locator(`.app[data-design="${ID}"]`)).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator(`.app${byCell("data-design", ID)}`)).toBeVisible({ timeout: 15_000 });
   await page.locator('[data-files-tab="workspace"]').click();
   return { c, tree: page.getByRole("tree", { name: "Workspace" }) };
 }
@@ -31,7 +32,7 @@ test("c15: the reused sheet's two boxes are pages in the schematic window's cell
     // The Workspace's Schematic row: a view, no page rows under it (they're the pill's).
     await expect(row(page, /^Schematic/).first()).toBeVisible();
     await expect(row(page, /^page \d+ · stage_(a|b)$/)).toHaveCount(0);
-    const pill = page.locator(`.win-row[data-kind="schematic"][data-cell="${ID}"] .win-cell`).first();
+    const pill = page.locator(`.win-row[data-kind="schematic"]${byCell("data-cell", ID)} .win-cell`).first();
     await pill.click();
     const list = page.locator(".bar-drop.cell-search");
     await expect(list).toHaveCount(1);

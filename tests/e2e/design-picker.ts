@@ -3,6 +3,7 @@
  * button that opens a listbox, not a native <select>, so specs pick entries by their id (`data-value`); since
  * batch 16 item 12 (D0361) it has sections, each option also says its `data-section`.
  */
+import { byCell, cellIdRe } from "./cell-id.ts";
 import { expect, type Page } from "@playwright/test";
 
 /**
@@ -56,20 +57,21 @@ export async function pickDesign(page: Page, value: string, label = "Cell") {
   if (!(await hasPill(page, label)) && (await isNiulang(page))) {
     const box = await openCellRowSearch(page);
     await box.fill(value);
-    await page.locator(`${NL_LIST} [role="option"][data-value="${value}"]`).first().click();
+    await page.locator(`${NL_LIST} [role="option"]${byCell("data-value", value)}`).first().click();
     return;
   }
   if (!(await hasPill(page, label))) {
     const box = await openTitleSearch(page);
-    if (!value.startsWith("__")) await box.fill(value);
-    await page.locator(`${TITLE_LIST} [role="option"][data-value="${value}"]`).first().click();
+    // By the name a person types: a KiCad file's old address isn't found once the file is a cell (Qixi Q0084).
+    if (!value.startsWith("__")) await box.fill(/^(?:my|demo|fixture)\//.test(value) ? value.split("/").pop()! : value);
+    await page.locator(`${TITLE_LIST} [role="option"]${byCell("data-value", value)}`).first().click();
     return;
   }
   await openPicker(page, label);
   // All shows a few rows per group (D0361): filter by the id so the entry is listed, then take the first (an entry
   // can be in This project, Recent and All).
   await page.getByRole("searchbox", { name: `Find ${label.toLowerCase()}` }).fill(value);
-  await page.locator(`[role="listbox"][aria-label="${label}"] [role="option"][data-value="${value}"]`).first().click();
+  await page.locator(`[role="listbox"][aria-label="${label}"] [role="option"]${byCell("data-value", value)}`).first().click();
 }
 
 /** Zhinü: the import wizard, through the cell search's Add a cell… and the form's "Import from another tool" (d9, D0471). */
@@ -108,7 +110,7 @@ export async function openPicker(page: Page, label = "Cell") {
 
 /** The design the window has open (what the old <select>'s value said): the app root's `data-design`, which the pill shows too. */
 export async function expectDesign(page: Page, id: string) {
-  await expect(page.locator(".app").first()).toHaveAttribute("data-design", id);
+  await expect(page.locator(".app").first()).toHaveAttribute("data-design", cellIdRe(id));
 }
 
 /**

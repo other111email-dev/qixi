@@ -8,6 +8,9 @@ import { makeHandlers } from "./handlers.ts";
 
 let kb = "";
 beforeAll(async () => {
+  // No meshes: they are made in the background after an answer, and one could still be writing when the folder is removed
+  // at the end (batch 46 item 1, seen on GitHub). Nothing here looks at them.
+  process.env.NIULANG_MESHES = "0";
   kb = mkdtempSync(join(tmpdir(), "niulang-rows-"));
   await buildFixture(kb, { kicadCli: false });
 }, 60_000);
@@ -59,6 +62,7 @@ it("BOM & configs (Q0022): the assembly follows its config's parts: not fitted, 
       JSON.stringify({ kind: "config", schemaVersion: 2, default: "full" }),
       JSON.stringify({ config: "full" }),
       JSON.stringify({ config: "short", basedOn: "full", parts: { [a!.alias]: { config: "short" } } }),
+      JSON.stringify({ config: "other", basedOn: "short", parts: { [a!.alias]: { replace: "ecc83-enclosure-bad" } } }),
       JSON.stringify({ config: "bare", basedOn: "full", parts: { [b!.alias]: { fitted: false } } }),
       JSON.stringify({ config: "none", parts: { [b!.alias]: { replace: null } } }),
     ].join("\n") + "\n",
@@ -67,6 +71,10 @@ it("BOM & configs (Q0022): the assembly follows its config's parts: not fitted, 
     const short = await h["assembly.get"]({ item: "ecc83-in-enclosure", row: "short" });
     expect(short.instances.find((i) => i.alias === a!.alias)?.config).toBe("short");
     expect(short.row?.applied).toEqual([`${a!.alias} config short`]);
+    // Another cell in its place: the base's config of the cell that was there isn't one of this one.
+    const other = await h["assembly.get"]({ item: "ecc83-in-enclosure", row: "other" });
+    expect(other.row?.applied).toEqual([`${a!.alias} ← ecc83-enclosure-bad`]);
+    expect(other.instances.find((i) => i.alias === a!.alias)?.config).toBeUndefined();
     const bare = await h["assembly.get"]({ item: "ecc83-in-enclosure", row: "bare" });
     expect(bare.instances.map((i) => i.alias)).toEqual([a!.alias]);
     expect(bare.row?.applied).toEqual([`${b!.alias} not fitted`]);

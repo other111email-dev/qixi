@@ -8,7 +8,7 @@ import { cpus } from "node:os";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync, renameSync, appendFileSync as appendFile } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import {
-  type Actor, actorLabel, defaultJobs, emptySetup, fnv1a64, parseRaw, plotsFrom, type PlotData, pointFolder, pointPass, type PointSettings, pointSettings, readSetup, RESULTS_FILE, resultLineText, resultsText, resultsTable, type ResultLine,
+  type Actor, actorLabel, isUnsourcedText, defaultJobs, emptySetup, fnv1a64, parseRaw, plotsFrom, type PlotData, pointFolder, pointPass, type PointSettings, pointSettings, readSetup, RESULTS_FILE, resultLineText, resultsText, resultsTable, type ResultLine,
   type RunRecordV2, type SetupBinding, type SetupOutput, type SimPoint, type SimRun, type SimRunChange, type SimSetup, type SimSetupMethods, SIM_SETUP_FILE, SIM_POINTS_DIR, RAW_FILE, setupPoints, setupProblems, setupText, simTextHash, specPass, type SpiceNetlist, type ComputeAnswer,
 } from "@zhinu/core";
 import { asked } from "../access/limits.ts";
@@ -26,6 +26,8 @@ export interface TestToRun {
   text: string;
   author: "human" | "agent";
   approved: boolean;
+  /** A person wrote it as it is, or last changed it (Q0095). */
+  own?: boolean;
 }
 export interface TestResult {
   out: { plots: unknown[]; log: string; stopped?: string };
@@ -42,12 +44,18 @@ export interface PreparedLike {
 
 /** What the runner needs from simHandlers (its closure: the netlist, safety checks, ngspice). */
 export interface RunDeps<P extends PreparedLike> {
-  prepareRun(actor: Actor, tests: TestToRun[], opts: { standIns: boolean; beforeChange?: () => void; bindings?: SetupBinding[]; config?: string; fill?: SlotFill }): Promise<P>;
+  prepareRun(actor: Actor, tests: TestToRun[], opts: { standIns: boolean; beforeChange?: () => void; bindings?: SetupBinding[]; config?: string; fill?: SlotFill; boardCopper?: boolean }): Promise<P>;
   runTest(prep: P, actor: Actor, test: { name: string; text: string }, abs: string, opts: { saveAll?: boolean; point?: PointSettings; label: string; onStart?: (jobId: string) => void }): Promise<TestResult>;
   baseRecord(prep: P, actor: Actor, at: string, o: { why?: string | undefined; name?: string; tests: string[]; points: number; mode: RunRecordV2["mode"]; kind: RunRecordV2["kind"]; jobs?: number; netlist?: RunRecordV2["netlist"] }): RunRecordV2;
+  /** Whether a person wrote this text of a simulation file, or last changed it (Q0095). */
+  personsOwn(name: string, text: string): boolean;
+  /** The run's line for supplies nothing feeds, once its tests ran (unsourced.ts). */
+  deadRails(prep: P): string[];
   writeRunFile(view: string, runRel: string, rec: RunRecordV2): void;
   freezeInputs(view: string, runRel: string, tests: Record<string, string>, setupText?: string): void;
   netlistOf(): SpiceNetlist;
+  /** The capacitors a run with the board's copper would add now (D0535); undefined when it would be refused. */
+  boardLinesNow(): string[] | undefined;
   keepRaw(actor: Actor): number;
   /** A bench's slot filled for one run (Qixi Q0045). */
   resolveFill?(p: { fill: string; entry?: string; pins?: Record<string, string> }): SlotFill;
@@ -59,11 +67,11 @@ export interface RunHost extends SimSetupHost {
   testFiles(): Record<string, { text: string; author: "human" | "agent"; approved?: { hash: string } }>;
   /** Run a Python expression on a plot (D0503's runner, contained); undefined when Python isn't there. */
   evaluate?(code: string, plot: PlotData, actor: Actor): Promise<ComputeAnswer>;
-  /** Write a test file through the design's commands (sim.file.write: undoable, the design's history). */
+  /** Put a run's frozen test file back through the design's commands (undoable, the design's history): not the actor's own words, so risky lines in it wait for approval. */
   writeTestFile(actor: Actor, name: string, text: string, why: string): void;
   /** Make a cell in the knowledge base (testbench cells), not opened: its design id, folder and README id. */
   /** `library` (+ `folder`, as given): made in that library instead of a project (a library part's bench beside it, D0514). */
-  makeCell?(actor: Actor, opts: { project?: string; library?: string; folder?: string; name: string; why: string }): Promise<{ cell: string; path: string; id: string }>;
+  makeCell?(actor: Actor, opts: { project?: string; library?: string; folder?: string; name: string; /** Nobody chose the name: a number when it is taken (Qixi Q0101). */ ownName?: boolean; why: string }): Promise<{ cell: string; path: string; id: string }>;
   /** A cell's schematic as a subcircuit (a testbench's device, Q0016). */
   deviceSubckt?(cellPath: string): { text: string; ports: { net: string; node: string }[]; name: string };
 }
@@ -105,18 +113,19 @@ export const isLive = (view: string, dir: string) => live.has(liveKey(view, dir)
 /** A run's state as it is now: "running" left by an ended process reads "interrupted". */
 export const stateNow = (view: string, dir: string, r: RunRecordV2): RunRecordV2["state"] => (r.state === "running" && !isLive(view, dir) ? "interrupted" : r.state);
 
-/** Signals of a point's out.raw as a plot (the first analysis), for its outputs. */
-function plotOf(abs: string, nodes: Record<string, string>): PlotData | undefined {
+/** Signals of a point's out.raw as a plot (the first analysis), for its outputs. `cut`: only a part of it was read. */
+function plotOf(abs: string, nodes: Record<string, string>): { plot: PlotData; cut?: string } | undefined {
   let text: string;
   try {
     text = readFileSync(join(abs, RAW_FILE), "utf8");
   } catch {
     return undefined;
   }
-  const raws = parseRaw(text);
+  const said: string[] = [], raws = parseRaw(text, said);
   for (const p of raws) {
     const pl = plotsFrom(p, { nodes, elements: [] }, p.plotname);
-    if (pl[0]) return pl[0];
+    // What was left out comes after the last one that was read, or is the end of it.
+    if (pl[0]) return { plot: pl[0], ...(said.length && p === raws.at(-1) ? { cut: said.join("; ") } : {}) };
   }
   return undefined;
 }
@@ -129,12 +138,17 @@ async function evaluateOutputs(host: RunHost, actor: Actor, outputs: SetupOutput
   for (const test of tests) {
     const mine = outputs.filter((o) => o.test === test && o.kind === "expression");
     if (!mine.length) continue;
-    const plot = plotOf(pointAbs(test), nodes);
+    const read = plotOf(pointAbs(test), nodes), plot = read?.plot;
     const known: string[] = [];
     for (const o of mine) {
       const key = `${o.test}/${o.name}`;
       if (!plot) {
         out[key] = { value: null, error: "no waveforms for this point (its test failed, or Keep waveforms dropped them)", ...(o.spec ? { pass: false } : {}) };
+        continue;
+      }
+      // A number from a part of a waveform would look like any other.
+      if (read?.cut) {
+        out[key] = { value: null, error: `not evaluated: there is too much in this point's waveforms for one run (${read.cut}). Shorten the .tran, or save fewer signals`, ...(o.spec ? { pass: false } : {}) };
         continue;
       }
       if (!host.evaluate) {
@@ -240,7 +254,7 @@ export function runHandlers<P extends PreparedLike>(host: RunHost, deps: RunDeps
         if (cur) {
           const lines = readRunResults(view, runRel);
           const state: RunRecordV2["state"] = me.stop || lines.length < total ? "stopped" : lines.every((l) => Object.values(l.tests).every((t) => t.state === "failed")) ? "failed" : "done";
-          deps.writeRunFile(view, runRel, { ...cur, state, pointsDone: lines.length, failed: lines.filter((l) => l.pass === false).length, finishedAt: new Date().toISOString() });
+          deps.writeRunFile(view, runRel, { ...cur, state, warnings: [...cur.warnings.filter((w) => !isUnsourcedText(w)), ...deps.deadRails(prep)], pointsDone: lines.length, failed: lines.filter((l) => l.pass === false).length, finishedAt: new Date().toISOString() });
         }
         if (live.get(key) === me) live.delete(key);
         host.filesChanged();
@@ -327,11 +341,11 @@ export function runHandlers<P extends PreparedLike>(host: RunHost, deps: RunDeps
       const toRun: TestToRun[] = enabled.map((t) => {
         const f = files[t.name];
         if (!f) throw new Error(`Test ${t.name} has no file ${t.name}.cir`);
-        return { name: t.name, text: f.text, author: f.author, approved: !!f.approved && f.approved.hash === simTextHash(f.text) };
+        return { name: t.name, text: f.text, author: f.author, approved: !!f.approved && f.approved.hash === simTextHash(f.text), own: deps.personsOwn(t.name, f.text) };
       });
       // Also run (Qixi Q0022): another config of the cell, side by side with the setup's in Results (`group`).
       // A run saved away from the bench (fill.saveIn) adds no stand-ins to the bench (the library is never written).
-      const prep = await deps.prepareRun(client.actor, toRun, { standIns: !fill?.saveIn, bindings: setup.netlist, ...(config?.trim() ? { config: config.trim() } : {}), ...(fill ? { fill } : {}) });
+      const prep = await deps.prepareRun(client.actor, toRun, { standIns: !fill?.saveIn, bindings: setup.netlist, boardCopper: setup.options.copper === "board", ...(config?.trim() ? { config: config.trim() } : {}), ...(fill ? { fill } : {}) });
       const at = new Date().toISOString();
       if (fill?.saveIn) mkdirSync(view, { recursive: true });
       const runRel = newRunDir(view, at, "runs");
@@ -368,14 +382,14 @@ export function runHandlers<P extends PreparedLike>(host: RunHost, deps: RunDeps
       const toRun: TestToRun[] = Object.entries(tests).map(([name, text]) => {
         const f = files[name];
         // The frozen text runs; it counts as approved only when the person approved exactly it.
-        return { name, text, author: f?.text === text ? f.author : "agent", approved: !!f?.approved && f.approved.hash === simTextHash(text) };
+        return { name, text, author: f?.text === text ? f.author : "agent", approved: !!f?.approved && f.approved.hash === simTextHash(text), own: deps.personsOwn(name, text) };
       });
       // A run with a part in the bench's slot (Q0045) resumes with that part again.
       const fill = rec.slot && deps.resolveFill ? deps.resolveFill({ fill: rec.slot.cell, ...(rec.slot.model.startsWith("bench-fill:") ? {} : { entry: rec.slot.model }) }) : undefined;
       // A run of this bench with a project's cell in the slot lives in that cell, never here (fixT review: a run.json
       // saying otherwise would resume into the library bench, adding stand-ins to it).
       if (fill?.saveIn) throw new Error(`${dir} has ${rec.slot!.cell} (a project's cell) in the slot: such a run is saved in that cell (${fill.saveIn}), not on this bench, and can't be resumed here`);
-      const prep = await deps.prepareRun(client.actor, toRun, { standIns: true, bindings: setup.netlist, ...(rec.config ? { config: rec.config } : {}), ...(fill ? { fill } : {}) });
+      const prep = await deps.prepareRun(client.actor, toRun, { standIns: true, bindings: setup.netlist, boardCopper: setup.options.copper === "board", ...(rec.config ? { config: rec.config } : {}), ...(fill ? { fill } : {}) });
       const warnings = [...rec.warnings];
       if (rec.circuitHash && prep.circuit.hash !== rec.circuitHash) warnings.push(`Resumed ${new Date().toISOString().slice(0, 16)} after the circuit changed: the points run since then use the newer circuit`);
       const left = points.length - readRunResults(view, dir).length;
@@ -459,6 +473,18 @@ export function runHandlers<P extends PreparedLike>(host: RunHost, deps: RunDeps
         const f = files[t];
         if (!f) changes.push({ cell: "", role: "test", change: `test ${t} was removed` });
         else if (simTextHash(f.text) !== hash && !changes.some((c) => c.role === "test" && c.change.includes(t))) changes.push({ cell: "", role: "test", change: `${t}.cir changed` });
+      }
+      // With the board's capacitance (D0535): the layout's copper, or what was worked out from it, has changed since.
+      if (frozenOf(view, dir, rec).setup?.options.copper === "board") {
+        const first = readRunResults(view, dir)[0], t = rec.tests[0];
+        let ran: string[] = [];
+        try {
+          if (first && t) ran = readFileSync(join(runDirOf(view, dir), SIM_POINTS_DIR, first.dir, t, "deck.cir"), "utf8").match(/^C_board_\d+ .*$/gm) ?? [];
+        } catch {
+          /* its files are gone: nothing to compare */
+        }
+        const now = deps.boardLinesNow();
+        if (ran.length && ran.join("\n") !== now?.join("\n")) changes.push({ cell: "", role: "setup", change: now ? "the capacitance of the layout's copper changed" : "the capacitance of the layout's copper is out of date: work it out again" });
       }
       changes.sort((a, b) => ((a.at ?? "") < (b.at ?? "") ? -1 : 1));
       return { dir, changes, outOfDate: changes.length > 0 };

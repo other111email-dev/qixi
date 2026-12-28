@@ -55,16 +55,18 @@ export const CELL_TABLE_TOOLS: ToolDef[] = [
       options: z.array(z.object({ id: z.string(), title: z.string().optional(), part: z.string().optional(), choices: z.array(z.string().nullable()) })).optional(),
       note: z.string().optional(),
       makeDefault: z.boolean().optional(),
+      numbersChecked: z.array(z.string()).optional().describe("Designators whose part numbers in this config you checked against a datasheet or a shop's page: they are right for the part as it is now. Only after such a check. It is kept as checked by you, and the lists say so until a person has looked: a person's own yes is given in BOM & configs, on the part's card"),
     },
-    async ({ cell, row, partNumber, title, kind, basedOn, models, params, notFitted, changes, choices, options, note, makeDefault }, ctx) => {
+    async ({ numbersChecked, cell, row, partNumber, title, kind, basedOn, models, params, notFitted, changes, choices, options, note, makeDefault }, ctx) => {
       const r = await ctx.call("cell.setRow", {
         ...(cell ? { cell } : {}),
         row: { row, ...(partNumber ? { partNumber } : {}), ...(title ? { title } : {}), ...(kind && kind !== "build" ? { kind } : {}), ...(basedOn ? { basedOn } : {}), ...(models ? { models } : {}), ...(params ? { params } : {}), ...(notFitted?.length ? { notFitted } : {}), ...(changes ? { changes } : {}), ...(choices ? { choices } : {}) },
         ...(options ? { options } : {}),
         ...(note ? { note } : {}),
         ...(makeDefault ? { default: true } : {}),
+        ...(numbersChecked?.length ? { confirm: numbersChecked } : {}),
       });
-      return `Config ${row} written to ${r.dir}/views/config/config.jsonl${note ? " (with its note)" : ""}.\n${tableText(r.cell, r.table)}`;
+      return `Config ${row} written to ${r.dir}/views/config/config.jsonl${note ? " (with its note)" : ""}.${r.checks ? `\nCheck before ordering (tell the person): ${r.checks.join("; ")}.` : ""}\n${tableText(r.cell, r.table)}`;
     },
   ),
   tool(

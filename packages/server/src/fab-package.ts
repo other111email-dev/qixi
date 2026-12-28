@@ -20,9 +20,10 @@ import { runKicadCli } from "./kicad-cli.ts";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { boardFromLayout, importFabPackage, jlcAssembly, jlcReportText, type JlcAssembly, type Layout, padlessNote, type Technology, TECHNOLOGIES, techChecked, widenSilk, writeFabFiles } from "@zhinu/board";
-import { JLC_LIBRARY_LABEL, type JlcInfo } from "@zhinu/core";
+import { type Board, boardFromLayout, importFabPackage, jlcAssembly, jlcReportText, lcscOf, type JlcAssembly, type JlcFitting, type Layout, padlessNote, type Technology, TECHNOLOGIES, techChecked, widenSilk, writeFabFiles } from "@zhinu/board";
+import { type AppliedRow, boughtAs, buyKind, gathered, isBoughtAs, JLC_DRAWN_IN_PLACE, JLC_LIBRARY_LABEL, type JlcInfo, type PartSaying, refRanges, withOwnConfig } from "@zhinu/core";
 import { importKicadLayout } from "@zhinu/kicad-io";
+import { poursForFab, type PourStates } from "./pour-state.ts";
 import { readZip, writeZip } from "./zip.ts";
 
 
@@ -31,8 +32,18 @@ export interface FabPackageOptions {
   outDir: string;
   /** Base name of the files (default: the board file's name). */
   name?: string;
-  /** Leave DNP parts out of BOM and CPL (default true). */
+  /** Leave the parts marked "do not populate" out of BOM and CPL (default: jlc.ts `JLC_ORDERS_UNFITTED`'s rule). */
   excludeDnp?: boolean;
+  /** What the schematics say of each part (fab-fitting.ts); a part not in it goes by the board's own mark. */
+  fittings?: ReadonlyMap<string, JlcFitting>;
+  /** What a config makes of the parts (batch 52): used for the parts list only, the copper and the silk stay as drawn. */
+  config?: ConfigParts;
+  /** Blocks whose layout on the board is another cell's: refused, naming them, unless `placeAsDrawn`. */
+  otherCells?: readonly OtherCellPlaced[];
+  /** Blocks that a config of their own cell builds while the board has the drawn layout, in words (`builtOtherwise`). */
+  builtOtherwise?: readonly string[];
+  /** The person said to go on though such a block would be placed as the board has it. */
+  placeAsDrawn?: boolean;
   /** kicad-cli to run (default "kicad-cli" on PATH). */
   kicadCli?: string;
   /** JLC library type of an LCSC number (the imported JLC parts list, D0179), for the report. */
@@ -41,6 +52,10 @@ export interface FabPackageOptions {
   writer?: "zhinu" | "kicad";
   /** The layout database to plot (the layout editor's own); default: the `.kicad_pcb` read into one. */
   layout?: Layout;
+  /** How that layout's pours stand (pour-state.ts): old or missing copper is refused. */
+  pours?: PourStates;
+  /** Said first among the package's notes. */
+  remark?: string;
   /** The technologies here (the workspace's files, D0410), for when the board's rules were last checked; default: the shipped ones. */
   technologies?: readonly Technology[];
   /** Today, YYYY-MM-DD (tests). */
@@ -79,6 +94,8 @@ export interface FabPackageResult {
   /** Files inside the Gerber zip. */
   zipped: string[];
   assembly: JlcAssembly;
+  /** With a config: part numbers to check before ordering, in words. */
+  numbers: string[];
   /** Parts by JLC library type, when the JLC parts list knows them (designators). */
   library?: { basic: string[]; preferred: string[]; extended: string[]; unknown: string[]; noStock: string[] };
   check: FabCheck;
@@ -117,7 +134,14 @@ export async function writeJlcFabPackage(pcbFile: string, options: FabPackageOpt
   const writer = options.writer ?? "zhinu";
   const name = options.name ?? basename(pcbFile).replace(/\.(kicad_pcb|json)$/i, "");
   const db = options.layout ?? importKicadLayout(readFileSync(pcbFile, "utf8"), basename(pcbFile));
+  // Before anything is written: a pour with old copper, or none, is refused.
+  const pours = [...(options.remark ? [options.remark] : []), ...poursForFab(db, options.pours, { kicad: !options.layout })];
   const board = boardFromLayout(db);
+  const built = options.config ? partsAsBuilt(board, options.config) : { board, numbers: [] };
+  const other = options.otherCells ?? [];
+  if (other.length && !options.placeAsDrawn) throw new Error(`${JLC_DRAWN_IN_PLACE} ${other.map((d) => otherCellText(d, board, 40)).join(". ")}. The board needs ${other.map((d) => `${d.now}'s layout as ${d.ref}`).join(" and ")}: place it while the drawing has that cell there.`);
+  const out = (fp: Board["footprints"][number]) => !!fp.dnp || !["fitted", "board", undefined].includes(options.fittings?.get(fp.refdes.trim()));
+  built.numbers.push(...other.map((d) => otherCellText(d, board)), ...(options.builtOtherwise ?? []), ...twoLcsc({ ...built.board, footprints: built.board.footprints.filter((fp) => !out(fp)) }));
   const copper = board.layers.filter((l) => l.kind === "copper").map((l) => l.id);
   const tmp = mkdtempSync(join(tmpdir(), "zhinu-fab-"));
   try {
@@ -139,7 +163,8 @@ export async function writeJlcFabPackage(pcbFile: string, options: FabPackageOpt
       // FITTED: kicad-cli's --subtract-soldermask clips the silk by the mask openings; ours doesn't yet.
     }
     const files = readdirSync(plot).sort().map((f) => ({ name: f, data: readFileSync(join(plot, f)) }));
-    const assembly = jlcAssembly(board, { excludeDnp: options.excludeDnp ?? true });
+    const assembly = jlcAssembly(built.board, { ...(options.excludeDnp !== undefined ? { excludeDnp: options.excludeDnp } : {}), ...(options.fittings ? { fittings: options.fittings } : {}) });
+    assembly.warnings.push(...built.numbers);
 
     // Check: read the zip back as a fab package and compare with the board it came from.
     const zip = writeZip(files);
@@ -190,6 +215,7 @@ export async function writeJlcFabPackage(pcbFile: string, options: FabPackageOpt
       `For assembly, upload ${basename(bom)} as the BOM and ${basename(cpl)} as the CPL (pick and place).`,
       "",
       ...(padless ? [`NOTE: ${padless}`, ""] : []),
+      ...pours.flatMap((p) => [`NOTE: ${p}`, ""]),
       jlcReportText(assembly),
       ...(libraryText ? [libraryText] : []),
       "",
@@ -199,7 +225,7 @@ export async function writeJlcFabPackage(pcbFile: string, options: FabPackageOpt
       check.ok ? `Check: the zip reads back with ${layers.length} layers and the drill file(s).` : `Check FAILED: ${problems.join("; ")}`,
     ].join("\n");
     writeFileSync(reportFile, `${text}\n`);
-    return { gerberZip, bom, cpl, report: reportFile, zipped: files.map((f) => f.name), assembly, ...(library ? { library } : {}), check, writer, textsLeftOut, silkWidened: silk.count, rulesChecked, text };
+    return { gerberZip, bom, cpl, report: reportFile, zipped: files.map((f) => f.name), assembly, numbers: built.numbers, ...(library ? { library } : {}), check, writer, textsLeftOut, silkWidened: silk.count, rulesChecked, text };
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
@@ -208,35 +234,99 @@ export async function writeJlcFabPackage(pcbFile: string, options: FabPackageOpt
 /** Fields the board keeps its own (placement, its footprint) or that come from elsewhere. */
 const BOARD_OWN = new Set(["Reference", "Value", "Footprint", "Datasheet", "Description", "ki_keywords", "ki_fp_filters"]);
 
-/**
- * The layout with each part's schematic fields on its footprint (dry run 2, D0409): MPN, LCSC, JLC rotation and
- * the like, by reference, the schematic's value winning; as KiCad's Update PCB from Schematic copies symbol
- * fields to footprints (pcbnew board_netlist_updater.cpp). The layout itself isn't changed.
- */
-/** `dnp`: a config's parts not fitted (Qixi Q0022, Export BOM… JLC for a config) are DNP on the board too. */
 /** A JLC package's folder in exports/: one per config (`jlc-<config>`), side by side, as `kicad-<config>` (review of g10). */
 export const jlcFolder = (row?: string) => (row ? `jlc-${row.replace(/[^\w.-]+/g, "_")}` : "jlc");
 
-type FieldsProject = { sheets: Record<string, { symbols: { fields: Record<string, string>; annotations: { reference: string }[]; dnp?: boolean }[] }> };
+/** A config of the board's cell, as core `applyRow` builds it. */
+export type ConfigParts = Pick<AppliedRow, "project" | "parts" | "sayings" | "otherChecks" | "partConfigs">;
+
+const fieldsByRef = (project: FieldsProject) => new Map(Object.values(project.sheets).flatMap((d) => d.symbols.flatMap((s) => [s.fields["Reference"] ?? "", ...s.annotations.map((a) => a.reference)].filter(Boolean).map((r) => [r, s.fields] as const))));
+
+/** A block whose layout on the board is another cell's than the one the order builds there. */
+export interface OtherCellPlaced {
+  ref: string;
+  /** The cell whose layout is there, and the one that should be. */
+  from: string;
+  now: string;
+}
+const otherCellText = (d: OtherCellPlaced, board: Board, most = Infinity) => {
+  const parts = board.footprints.map((fp) => fp.refdes.trim()).filter((r) => r.startsWith(`${d.ref}/`));
+  return `${d.ref} is ${d.now} here, but the board has ${d.from}'s layout in its place, and JLC would place ${d.from}'s parts: ${parts.slice(0, most).join(", ")}${parts.length > most ? ` and ${parts.length - most} more` : ""}`;
+};
 
 /**
- * `dropped`: designators a config takes off the schematic altogether (a "none" replacement, an option choosing none):
- * they're gone from its schematic, so they're DNP like its unfitted parts (only with `dnp`).
+ * The board's parts as a config builds them, for JLC's parts list: what the one rule (core `boughtAs`) says each part is
+ * ordered as, asked again with the numbers only the board's footprint has. `numbers`: what to check, in words.
  */
-export function withSchematicFields(db: Layout, project: FieldsProject | undefined, opts: { dnp?: boolean; dropped?: ReadonlySet<string> } = {}): Layout {
+export function partsAsBuilt(board: Board, config: ConfigParts): { board: Board; numbers: string[] } {
+  const built = fieldsByRef(config.project), off = unfittedIn(config.project);
+  const sayings: PartSaying[] = [], onBoard = new Set<string>();
+  const footprints = board.footprints.map((fp) => {
+    const ref = fp.refdes.trim(), part = config.parts.get(ref), now = built.get(ref);
+    if (!part || !now) return fp;
+    onBoard.add(ref);
+    // The footprint has the config's fields already (`withSchematicFields`): only what the schematic doesn't have is its own.
+    const own = Object.fromEntries(Object.entries(fp.fields ?? {}).filter(([k, v]) => isBoughtAs(k) && now[k] !== v));
+    const is = boughtAs(part.drawn, part.steps, own);
+    if (is.say && !off.has(ref)) sayings.push({ refs: [ref], text: is.say });
+    const listed = is.numbers.filter((n) => n.state !== "out"), jlc = listed.filter((n) => n.kind === "lcsc");
+    // The number JLC's files take of several: as without a config (`lcscOf`), else the first there is.
+    const lcsc = lcscOf({ ...fp, fields: Object.fromEntries(jlc.map((n) => [n.field, n.value])) }) ?? jlc[0]?.value;
+    const value = withOwnConfig(now["Value"] ?? "", config.partConfigs[ref]);
+    return {
+      ...fp, ...(value !== (part.drawn["Value"] ?? "") ? { value } : {}),
+      // JLC's files look for its number by name: under the first of them, whatever the schematic calls it.
+      fields: Object.fromEntries([...Object.entries(fp.fields ?? {}).filter(([k]) => !isBoughtAs(k)), ...listed.map((n) => [n.field, n.value]), ...(lcsc ? [["LCSC", lcsc]] : [])]),
+    };
+  });
+  const rest = config.sayings.map((x) => ({ ...x, refs: x.refs.filter((r) => !onBoard.has(r)) })).filter((x) => x.refs.length);
+  return { board: { ...board, footprints }, numbers: [...gathered([...sayings, ...rest]).map((x) => `${refRanges(x.refs)}: ${x.text}`), ...config.otherChecks] };
+}
+
+/** Parts with two different LCSC numbers: JLC's files can have only one, so both are named. */
+export function twoLcsc(board: Board): string[] {
+  const said = board.footprints.flatMap((fp) => {
+    const all = Object.entries(fp.fields ?? {}).filter(([k, v]) => buyKind(k) === "lcsc" && /^C\d{1,9}$/i.test(v.trim())), taken = lcscOf(fp);
+    const others = all.filter(([, v]) => v.trim().toUpperCase() !== (taken ?? all[0]![1].trim().toUpperCase()));
+    return others.length ? [{ refs: [fp.refdes.trim()], text: `${taken ? `ordered as LCSC ${taken}` : `no LCSC number JLC's files can read`}, but it also has ${others.map(([k, v]) => `${k} ${v.trim()}`).join(", ")}: check which one it is` }] : [];
+  });
+  return gathered(said).map((x) => `${refRanges(x.refs)}: ${x.text}`);
+}
+
+type FieldsProject = { sheets: Record<string, { symbols: { fields: Record<string, string>; annotations: { reference: string }[]; dnp?: boolean }[] }> };
+
+/** The designators a schematic marks "do not populate" (any unit of a part marks the part). */
+export const unfittedIn = (project: FieldsProject): Set<string> =>
+  new Set(Object.values(project.sheets).flatMap((d) => d.symbols.filter((s) => s.dnp).flatMap((s) => [s.fields["Reference"] ?? "", ...s.annotations.map((a) => a.reference)])).filter(Boolean));
+
+/**
+ * The layout with each part's schematic fields and its "do not populate" mark on its footprint (dry run 2, D0409): MPN, LCSC, JLC rotation and
+ * the like, by reference, the schematic's value winning; as KiCad's Update PCB from Schematic copies symbol
+ * fields to footprints and sets or clears FP_DNP from the symbol's (pcbnew board_netlist_updater.cpp, 9.0.8, lines 730 to
+ * 758). The layout itself isn't changed.
+ *
+ * `dropped`: designators a config takes off the schematic altogether (a "none" replacement, an option choosing none):
+ * not fitted either.
+ */
+export function withSchematicFields(db: Layout, project: FieldsProject | undefined, opts: { dropped?: ReadonlySet<string> } = {}): Layout {
   if (!project) return db;
   const byRef = new Map<string, Record<string, string>>();
-  const off = new Set<string>(opts.dnp ? (opts.dropped ?? []) : []);
-  for (const sheet of Object.values(project.sheets)) for (const s of sheet.symbols) for (const r of new Set([s.fields["Reference"], ...s.annotations.map((a) => a.reference)])) if (r) (byRef.set(r, s.fields), s.dnp && off.add(r));
+  const off = new Set<string>([...(opts.dropped ?? []), ...unfittedIn(project)]);
+  for (const sheet of Object.values(project.sheets)) for (const s of sheet.symbols) for (const r of new Set([s.fields["Reference"], ...s.annotations.map((a) => a.reference)])) if (r) byRef.set(r, s.fields);
   const top = db.cells.find((c) => c.name === db.top);
   if (!top) return db;
   const instances = top.instances.map((i) => {
+    // A cell's layout placed as a block (D0541) that isn't fitted: none of the parts in it are.
+    if (i.block) {
+      const { dnp: _d, ...block } = i.block;
+      return { ...i, block: off.has(i.name) ? { ...block, dnp: true } : block };
+    }
     const f = byRef.get(i.name);
-    if (i.pcb && !f && opts.dnp && off.has(i.name) && !i.pcb.dnp) return { ...i, pcb: { ...i.pcb, dnp: true } };
+    if (i.pcb && !f && off.has(i.name)) return { ...i, pcb: { ...i.pcb, dnp: true } };
     if (!i.pcb || !f) return i;
     const extra = Object.fromEntries(Object.entries(f).filter(([k, v]) => !BOARD_OWN.has(k) && !k.startsWith("Sim.") && v.trim() && v !== "~"));
-    const dnp = opts.dnp && off.has(i.name) && !i.pcb.dnp;
-    return Object.keys(extra).length || dnp ? { ...i, pcb: { ...i.pcb, ...(dnp ? { dnp: true } : {}), fields: { ...(i.pcb.fields ?? {}), ...extra } } } : i;
+    const dnp = off.has(i.name);
+    return Object.keys(extra).length || dnp !== i.pcb.dnp ? { ...i, pcb: { ...i.pcb, dnp, fields: { ...(i.pcb.fields ?? {}), ...extra } } } : i;
   });
   return { ...db, cells: db.cells.map((c) => (c === top ? { ...c, instances } : c)) };
 }

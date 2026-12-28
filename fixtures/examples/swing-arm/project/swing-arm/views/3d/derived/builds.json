@@ -1,0 +1,98 @@
+{
+  "swing-arm-body": {
+    "status": "ok",
+    "volume": 103102.856661177,
+    "area": 30336.938303121,
+    "faces": 13,
+    "edges": 31,
+    "vertices": 22,
+    "bbox": [
+      [
+        -40.00000015,
+        -40.00000015,
+        -1.5e-7
+      ],
+      [
+        130.00000015,
+        20.00000015,
+        100.00000015
+      ]
+    ],
+    "engine": "occt-wasm: replicad-opencascadejs 1.2.1 (single-threaded), OCCT 8.0",
+    "steps": [
+      {
+        "feature": "swing-arm-pad-1",
+        "status": "ok",
+        "volume": 23717.256661177,
+        "faces": 7,
+        "delta": 23717.256661177
+      },
+      {
+        "feature": "swing-arm-pad-2",
+        "status": "ok",
+        "volume": 103102.856661177,
+        "faces": 13,
+        "delta": 79385.6
+      }
+    ],
+    "refChanges": [
+      {
+        "ref": "ref-swing-arm-pad-1-side-a",
+        "change": "merged",
+        "faces": 1,
+        "with": [
+          "ref-swing-arm-pad-2-start"
+        ],
+        "text": "Post side a shares a face with ref-swing-arm-pad-2-start"
+      },
+      {
+        "ref": "ref-swing-arm-pad-2-start",
+        "change": "split",
+        "faces": 2,
+        "text": "Foot start face is now 2 faces (split by a later feature); it stands for all of them"
+      },
+      {
+        "ref": "ref-swing-arm-pad-2-start",
+        "change": "merged",
+        "faces": 2,
+        "with": [
+          "ref-swing-arm-pad-1-side-a"
+        ],
+        "text": "Foot start face shares a face with ref-swing-arm-pad-1-side-a"
+      }
+    ],
+    "unnamed": 0
+  },
+  "swing-arm-body-2": {
+    "status": "ok",
+    "volume": 18429.805328942,
+    "area": 7238.247779608,
+    "faces": 11,
+    "edges": 27,
+    "vertices": 18,
+    "bbox": [
+      [
+        -12.0000001,
+        -18.0000001,
+        73.9999999
+      ],
+      [
+        115.0000001,
+        -9.9999999,
+        102.0000001
+      ]
+    ],
+    "engine": "occt-wasm: replicad-opencascadejs 1.2.1 (single-threaded), OCCT 8.0",
+    "steps": [
+      {
+        "feature": "swing-arm-pad-3",
+        "status": "ok",
+        "volume": 18429.805328942,
+        "faces": 11,
+        "delta": 18429.805328942
+      }
+    ],
+    "refChanges": [],
+    "unnamed": 0
+  }
+}

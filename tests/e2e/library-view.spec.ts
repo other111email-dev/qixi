@@ -217,9 +217,11 @@ test("library view layout: four columns in one row, symbol | footprint | card be
     // Narrow (popped out small): folds without losing the order.
     await page.setViewportSize({ width: 700, height: 1000 });
     await expect(col("Cell")).toBeVisible();
-    const narrow = await Promise.all(["Library", "Category", "Cell", "View"].map(async (n) => (await col(n).boundingBox())!));
-    const order = narrow.map((b, i) => ({ i, k: Math.round(b.y / 10) * 100000 + b.x })).sort((a, b) => a.k - b.k).map((x) => x.i);
-    expect(order).toEqual([0, 1, 2, 3]);
+    // Once it has folded: the four boxes are read one after another, and in between the columns were still moving.
+    await expect.poll(async () => {
+      const narrow = await Promise.all(["Library", "Category", "Cell", "View"].map(async (n) => (await col(n).boundingBox())!));
+      return narrow.map((b, i) => ({ i, k: Math.round(b.y / 10) * 100000 + b.x })).sort((a, b) => a.k - b.k).map((x) => x.i);
+    }).toEqual([0, 1, 2, 3]);
     // Folded, the drawings keep a sensible height: the card stays just under them, not a window away.
     await col("Cell").locator('[data-cell="R"]').click();
     await expect(lib.getByLabel("Part info")).toBeVisible();

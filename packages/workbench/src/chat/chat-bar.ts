@@ -18,6 +18,12 @@ export interface ChatBarState {
   inBar?: boolean;
   /** The chat's own title, once it has one (named by the person or the model). */
   title?: string | undefined;
+  /** A shared room is open (Qixi Q0122): its name. */
+  room?: string | undefined;
+  /** Who reads what is shown; only where there is somebody else. */
+  readers?: string | undefined;
+  /** Something new in a shared room that isn't open. */
+  news?: boolean;
   /** What the chat is working on now: the open design (Zhinü), the open item (Niulang). */
   where?: string | undefined;
   /** The window in front: the last one used other than the chat, by its title (D0447). */

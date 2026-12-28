@@ -55,7 +55,8 @@ export interface BoardLink {
 
 const refOf = (key: string) => key.slice(0, key.lastIndexOf("."));
 
-export function linkBoard(board: Board, nets: SchematicNet[]): BoardLink {
+/** `whole`: every part must be there itself; without it a part whose cell's layout is placed as a block ("A1/R1" for A1, D0541) counts as on the board. */
+export function linkBoard(board: Board, nets: SchematicNet[], opts: { whole?: boolean } = {}): BoardLink {
   const pads = padIndex(board);
   const padNet = new Map<string, string | null>();
   for (const [key, list] of pads) padNet.set(key, list[0]!.pad.net);
@@ -70,11 +71,13 @@ export function linkBoard(board: Board, nets: SchematicNet[]): BoardLink {
     }
   }
 
+  const blockOf = (ref: string) => (opts.whole || !ref.includes("/") ? undefined : ref.slice(0, ref.indexOf("/")));
+  const blocks = new Set([...footprints].flatMap((r) => blockOf(r) ?? []).filter((b) => schRefs.has(b) && !footprints.has(b)));
   const issues: LinkIssue[] = [];
-  for (const ref of [...schRefs].sort()) if (!footprints.has(ref)) issues.push({ kind: "partOnlyInSchematic", ref });
+  for (const ref of [...schRefs].sort()) if (!footprints.has(ref) && !blocks.has(ref)) issues.push({ kind: "partOnlyInSchematic", ref });
   // Footprints without any pin in the schematic: mounting holes and logos have no numbered pads; skip those.
   const boardRefs = new Set([...pads.keys()].map(refOf));
-  for (const ref of [...boardRefs].sort()) if (!schRefs.has(ref)) issues.push({ kind: "partOnlyOnBoard", ref });
+  for (const ref of [...boardRefs].sort()) if (!schRefs.has(ref) && !blocks.has(blockOf(ref) ?? "")) issues.push({ kind: "partOnlyOnBoard", ref });
   for (const [key, net] of pinNet) if (footprints.has(refOf(key)) && !padNet.has(key)) issues.push({ kind: "pinOnlyInSchematic", key, net });
   for (const [key, net] of padNet) if (schRefs.has(refOf(key)) && !pinNet.has(key)) issues.push({ kind: "padOnlyOnBoard", key, net });
 

@@ -12,7 +12,7 @@ import { existsSync, readdirSync, readFileSync, type Stats, statSync } from "nod
 import { join } from "node:path";
 import { designKey, type DesignInKb, type FileMap, knowledgeDirFor, loadProject, type Project, zhinuKbPlugin } from "@zhinu/core";
 import { cellOfDesignDir, designKeyOfCellPath, folderSlug, isIgnored, type KbPlugin } from "@zhinu/kb";
-import { findCellByRef, hasDesignFile, isZhinuDesignDir, listFiles, openKb, readConfig, type OpenedKb } from "@zhinu/kb-host";
+import { cellIndexOnce, findCellByRef, hasDesignFile, isZhinuDesignDir, listFiles, openKb, readConfig, type OpenedKb } from "@zhinu/kb-host";
 
 /** Folders under `root` that hold a Zhinü design (schematic.jsonl since v25, D0482; project.json with format "zhinu" before), relative to root. */
 export function findDesigns(root: string): string[] {
@@ -158,14 +158,14 @@ function cachedDesign(root: string, designDir: string): CacheEntry {
  * A design folder named before kbSchemaVersion 6 (`projects/<p>/<cell>/hardware`, the project folder maybe not a slug
  * yet) → where it is now (`projects/<slug>/<cell>/views/schematic`; Qixi Q0005, Q0008). Saved designs keep naming
  * blocks by the old path (a system's `Zhinu_Item`), so lookups go through this. Unchanged when it exists as given or
- * nothing matches.
+ * nothing matches. `index`: the cells for one call (`cellIndexOnce`), for a caller that asks about several.
  */
-export function resolveDesignDir(root: string, designDir: string): string {
+export function resolveDesignDir(root: string, designDir: string, index = cellIndexOnce(root)): string {
   const d = designDir.replace(/\\/g, "/").replace(/\/+$/, "");
   if (hasDesignFile(join(root, d))) return d;
   // A link by cell id (Qixi Q0007): the cell wherever it lives now.
   if (d && !d.includes("/")) {
-    const c = findCellByRef(root, d);
+    const c = findCellByRef(root, d, index());
     if (c) for (const t of [`${c.dir}/views/schematic`, `${c.dir}/hardware`]) if (hasDesignFile(join(root, t))) return t;
   }
   const cell = cellOfDesignDir(d) ?? d;

@@ -7,6 +7,7 @@
  *   library" with its own symbol and footprint; "Choose a library part for P1…" shows the generic
  *   Conn_1x below P1 as it is now. A bound part whose Footprint field was changed gets the note.
  */
+import { expectCell } from "./cell-id.ts";
 import { expect, type Page, test } from "@playwright/test";
 import { type Actor, connectSession } from "@zhinu/core";
 import { ecc83 } from "./demos.ts";
@@ -57,14 +58,15 @@ test("BOM and Parts: the selected row's symbol, footprint and card below; refs c
   await page.setViewportSize({ width: 1500, height: 1000 });
   await page.goto(`/?design=${encodeURIComponent(DESIGN)}`);
   await expect(page.locator(".conn-live")).toBeVisible();
-  await expect(page.locator(`.app[data-design="${DESIGN}"]`)).toBeVisible({ timeout: 30_000 });
+  await expectCell(page, DESIGN, 30_000);
 
   await openBomTable(page);
   const bom = page.locator('.table-panel[data-kind="bom"]');
   await expect(bom.locator("tbody tr").first()).toBeVisible();
   await page.locator(".dv-groupview", { has: bom }).getByRole("button", { name: "Maximise" }).click();
   const views = page.getByLabel("Part views", { exact: true });
-  await expect(views).toContainText("Pick a row");
+  // The part views open on a click (batch 54, Qixi Q0115).
+  await expect(views).toHaveCount(0);
 
   // The valve: its symbol from the sheet (no library cell), its footprint field, the card.
   await bom.locator("tbody tr", { hasText: "ECC83" }).first().click();
@@ -124,8 +126,9 @@ test("BOM and Parts: the selected row's symbol, footprint and card below; refs c
   await page.reload();
   await expect(page.locator(".conn-live")).toBeVisible();
   // The design, too, before the BOM (batch 29 c1: late in a full run the reload took longer, and the BOM said "Open a design first").
-  await expect(page.locator(`.app[data-design="${DESIGN}"]`)).toBeVisible({ timeout: 30_000 });
+  await expectCell(page, DESIGN, 30_000);
   await openBomTable(page);
+  await page.locator('.table-panel[data-kind="bom"] tbody tr').first().click();
   await expect(page.getByRole("separator", { name: "Part views divider" }).getByRole("button", { name: "Show" })).toBeVisible();
   await expect(page.getByLabel("Part views", { exact: true })).toBeHidden();
   await page.getByRole("separator", { name: "Part views divider" }).getByRole("button", { name: "Show" }).click();
@@ -147,7 +150,7 @@ test("a part's library link shows the part as it is in the design; choosing a li
   await page.setViewportSize({ width: 1500, height: 1000 });
   await page.goto(`/?design=${encodeURIComponent(DESIGN)}`);
   await expect(page.locator(".conn-live")).toBeVisible();
-  await expect(page.locator(`.app[data-design="${DESIGN}"]`)).toBeVisible({ timeout: 30_000 });
+  await expectCell(page, DESIGN, 30_000);
 
   // P1 (ecc83's own CONN_2, unbound): its library link.
   const p1 = await card(page, "P1");
@@ -196,10 +199,10 @@ test("a bound part whose footprint was changed: its cell says so", async ({ page
     // The same note in the BOM strip.
     await openBomTable(page);
     await page.locator(".dv-groupview", { has: page.locator('.table-panel[data-kind="bom"]') }).getByRole("button", { name: "Maximise" }).click();
+    await page.locator('.table-panel[data-kind="bom"] tbody tr', { hasText: "R1" }).first().click();
     // The strip may be hidden for Ben (remembered per person, the first test hides it and shows it again): show it.
     const show = page.getByRole("separator", { name: "Part views divider" }).getByRole("button", { name: "Show" });
     if (await show.isVisible()) await show.click();
-    await page.locator('.table-panel[data-kind="bom"] tbody tr', { hasText: "R1" }).first().click();
     await expect(page.getByLabel("Part in the cell").getByRole("note").filter({ hasText: "R1 uses" })).toContainText("R1 uses Resistor_SMD:R_0805_2012Metric; this cell's package is Resistor_SMD:R_0603_1608Metric");
   } finally {
     c.close();
@@ -217,7 +220,7 @@ test("a row picked while an older selection is still on its way stays picked (ba
   });
   await page.setViewportSize({ width: 1500, height: 1000 });
   await page.goto(`/?design=${encodeURIComponent(DESIGN)}`);
-  await expect(page.locator(`.app[data-design="${DESIGN}"]`)).toBeVisible({ timeout: 60_000 });
+  await expectCell(page, DESIGN, 60_000);
   await openBomTable(page);
   const bom = page.locator('.table-panel[data-kind="bom"]');
   await expect(bom.locator("tbody tr").first()).toBeVisible({ timeout: 30_000 });

@@ -11,7 +11,7 @@
  * Host add-ons' tools (D0225) aren't in @zhinu/agent: the bridge asks the session for them
  * (`addons.tools`) and runs them there (`addons.tool.run`), as this agent.
  */
-import { runTool, SessionLink, TOOLS, toolsFor } from "@zhinu/agent";
+import { calledLine, runTool, SessionLink, TOOLS, toolsFor } from "@zhinu/agent";
 import { type Actor, connectSession, type JoinOptions, type Methods, type SessionClient } from "@zhinu/core";
 import { socketWith, tokenFor } from "./find-qixi.ts";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -30,12 +30,16 @@ function looseShape(schema: Record<string, unknown>): Record<string, z.ZodType> 
 export interface BridgeOptions {
   /** The session's address, or how to find it for each new connection (find-qixi.ts: server.json, starting Qixi, Q0051). */
   url: string | (() => Promise<string>);
+  /** Connect without `url` (the server's own `/mcp`, http.ts). */
+  connect?: (actor: Actor, join?: JoinOptions) => Promise<SessionClient>;
+  /** Whether tools may start programs of this computer themselves (default yes: the bridge runs on its person's own). */
+  programs?: boolean;
   /** Who the agent is; resolved lazily (the MCP client's name is only known after it connects). */
   actor: () => Actor;
   /** Which design (D0189): follow a window, or one of its own; by default its person's window used last. */
   join?: JoinOptions;
-  /** A note for the first tool call's answer, given once (batch 37 s2: no model id was given); undefined for none. */
-  firstCallNote?: () => string | undefined;
+  /** What goes with the first tool call's answer, given once: the lines that matter (instructions.ts), and the note when no model id was given (batch 37 s2). */
+  firstCallNote?: () => readonly string[];
   /**
    * Called with each tools/call's `_meta` before it runs (batch 38 b5): the model id may become known from it (Claude
    * Code's `claudecode/toolUseId`, client-model.ts). When `actor()` then differs from the one the session connection
@@ -53,10 +57,19 @@ export interface Bridge {
 }
 
 export function registerTools(server: McpServer, opts: BridgeOptions): Bridge {
-  /** The first answer's note (BridgeOptions.firstCallNote), as its own text block after the tool's words. */
-  const note = () => {
-    const n = opts.firstCallNote?.();
-    return n ? [{ type: "text" as const, text: n }] : [];
+  /** The first answer's notes (BridgeOptions.firstCallNote), each its own text block after the tool's words. */
+  const note = () => (opts.firstCallNote?.() ?? []).map((text) => ({ type: "text" as const, text }));
+  /** Somebody may have called this agent in a shared room (Qixi Q0122): asked for after an answer, and only when something changed there. */
+  let roomsOn = false, roomsNew = false;
+  const called = async () => {
+    if (!roomsOn || !roomsNew) return [];
+    roomsNew = false;
+    try {
+      const text = calledLine((await (await link.get()).call("rooms.hint", {})).calls);
+      return text ? [{ type: "text" as const, text }] : [];
+    } catch {
+      return []; // the tool's own answer goes out all the same
+    }
   };
   /** The actor the current session connection said hello with (JSON), to see when it changed. */
   let connectedAs = "";
@@ -82,6 +95,7 @@ export function registerTools(server: McpServer, opts: BridgeOptions): Bridge {
   };
   const registered = new Map<string, { enable(): void; disable(): void; enabled: boolean }>();
   const sync = (on: ReadonlySet<string>) => {
+    roomsOn = on.has("rooms");
     const want = new Set(toolsFor(on).map((t) => t.name));
     for (const [name, r] of registered) {
       if (want.has(name) && !r.enabled) r.enable();
@@ -104,7 +118,7 @@ export function registerTools(server: McpServer, opts: BridgeOptions): Bridge {
         await prepare(extra);
         const c2 = await link.get();
         const r = await c2.call("addons.tool.run", { name: t.name, args });
-        return { content: [{ type: "text" as const, text: r.text }, ...note()], ...(r.isError ? { isError: true } : {}) };
+        return { content: [{ type: "text" as const, text: r.text }, ...note(), ...(await called())], ...(r.isError ? { isError: true } : {}) };
       });
       host.set(t.name, r);
     }
@@ -114,6 +128,8 @@ export function registerTools(server: McpServer, opts: BridgeOptions): Bridge {
     }
   };
   const watch = async (c: SessionClient) => {
+    roomsNew = true;
+    c.on("rooms", () => void (roomsNew = true));
     c.on("features", (s) => {
       sync(new Set(s.on));
       void syncHost(c);
@@ -129,6 +145,13 @@ export function registerTools(server: McpServer, opts: BridgeOptions): Bridge {
     let c: SessionClient;
     // Where Qixi is, looked up again for each connection (it may have moved to another port, or been started now).
     const url = typeof opts.url === "string" ? opts.url : await opts.url();
+    if (opts.connect) {
+      const actor = opts.actor();
+      connectedAs = JSON.stringify(actor);
+      c = await opts.connect(actor, opts.join);
+      await watch(c);
+      return c;
+    }
     try {
       // 15 s: a busy computer (or Zhinü's dev server starting) can take more than a few seconds to answer.
       const actor = opts.actor();
@@ -139,14 +162,14 @@ export function registerTools(server: McpServer, opts: BridgeOptions): Bridge {
     }
     await watch(c);
     return c;
-  });
+  }, { programs: opts.programs ?? true });
   for (const t of TOOLS) {
     const r = server.registerTool(t.name, { description: t.description, inputSchema: t.input.shape }, async (args: unknown, extra: { _meta?: Record<string, unknown> }) => {
       await prepare(extra);
       const r = await runTool(t.name, args, link);
       // A tool's pictures (D0308) as MCP image content, before the words.
       const images = (r.images ?? []).map((i) => ({ type: "image" as const, data: i.data, mimeType: i.mediaType }));
-      return { content: [...images, { type: "text" as const, text: r.text }, ...note()], ...(r.isError ? { isError: true } : {}) };
+      return { content: [...images, { type: "text" as const, text: r.text }, ...note(), ...(await called())], ...(r.isError ? { isError: true } : {}) };
     });
     registered.set(t.name, r);
   }

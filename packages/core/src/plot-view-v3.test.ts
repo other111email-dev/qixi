@@ -132,7 +132,7 @@ describe("plot view v3", () => {
   });
 
   it("mouse defaults: a drag pans, Shift+drag X, Ctrl+drag Y; right-drag box-zooms; Ctrl+wheel zooms Y", () => {
-    expect(PLOT_MOUSE_DEFAULTS).toMatchObject({ wheel: "zoom", shiftWheel: "zoomX", ctrlWheel: "zoomY", leftDrag: "pan", shiftLeftDrag: "panX", ctrlLeftDrag: "panY", rightDrag: "box" });
+    expect(PLOT_MOUSE_DEFAULTS).toMatchObject({ wheel: "zoom", shiftWheel: "zoomX", ctrlWheel: "zoomY", leftDrag: "box", shiftLeftDrag: "panX", ctrlLeftDrag: "panY", rightDrag: "pan" });
   });
 });
 

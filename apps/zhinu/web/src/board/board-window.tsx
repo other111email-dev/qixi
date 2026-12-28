@@ -20,6 +20,7 @@ import { useZhinu } from "../context.tsx";
 import { findPills, usePills } from "../find-pills.ts";
 import { overlayColors } from "../overlays.ts";
 import { CellPill, FindField } from "../WindowBar.tsx";
+import { toast } from "../table/TableView.tsx";
 import { MAIN_BOARD, viewerFor } from "./api.ts";
 import { BoardPanel, type BoardWindowPrefs } from "./BoardPanel.tsx";
 import { padKeysFor, pillMarkers, pillPadKeys } from "./pill-markers.ts";
@@ -111,8 +112,8 @@ export function LayoutWindow({ panelId, viewerId, onTitle, prefs }: { panelId: s
   useEffect(() => () => viewer.setMarkers(probeSlot, []), [viewer, probeSlot]);
   const onPick = (it: SearchItem) => {
     if (it.group === "all") {
-      const now = z.prefs.workspace?.zhinu ?? [];
-      if (!now.includes(it.cell)) z.setPrefs({ workspace: { zhinu: [...now, it.cell] } });
+      const now = z.prefs.workspace?.cells ?? [];
+      if (!now.includes(it.cell)) z.setPrefs({ workspace: { cells: [...now, it.cell] } });
     }
     // The main layout window follows the page: moving it moves the page (and the schematic link with it).
     if (main) return z.src.open(it.cell);

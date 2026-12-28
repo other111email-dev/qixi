@@ -10,6 +10,7 @@ import { createServer } from "node:https";
 import { join } from "node:path";
 import { type Browser, chromium, expect } from "@playwright/test";
 import { selfSignedCert } from "../../../packages/server/src/lan.ts";
+import { endServer } from "../end-server.ts";
 import { e2eTmp } from "../run-tmp.ts";
 
 const NAME = "qixi.test";
@@ -27,21 +28,23 @@ export interface ServerBehindProxy {
   browser: Browser;
   /** A sign-in link, as `sudo qixi-server invite` makes it. */
   invite(name: string, level: string): string;
+  /** `sudo qixi-server people …`, with what is typed. */
+  people(args: string[], typed?: string): string;
   stop(): Promise<void>;
 }
 
 /** What a proxy sends on: the Host as asked, and who asked. */
 const passOn = (req: IncomingMessage) => ({ ...req.headers, "x-forwarded-for": "203.0.113.9", "x-forwarded-proto": "https", "x-forwarded-host": String(req.headers.host) });
 
-/** Qixi on `port` over a throwaway copy of the knowledge base, the proxy on `port + 1`. */
-export async function serverBehindProxy(port: number, extra: NodeJS.ProcessEnv = {}): Promise<ServerBehindProxy> {
+/** Qixi on `port` over a throwaway copy of the knowledge base, the proxy on `port + 1`. `program`: another one than Qixi's own start. */
+export async function serverBehindProxy(port: number, extra: NodeJS.ProcessEnv = {}, program = "apps/qixi/src/main.ts"): Promise<ServerBehindProxy> {
   const tmp = e2eTmp("server-"), ws = join(tmp, "kb");
   cpSync(join(REPO, "fixtures/niulang/ecc83-kb"), ws, { recursive: true });
   const base = `https://${NAME}:${port + 1}`, config = join(tmp, "config");
   const env: NodeJS.ProcessEnv = { ...process.env, ZHINU_KB: ws, ZHINU_CONFIG_DIR: config, ZHINU_FEATURES: "all", QIXI_PORT: String(port), QIXI_SERVER: "1", QIXI_PUBLIC_URL: base, ...extra };
   let log = "";
   const sockets = new Set<import("node:stream").Duplex>();
-  const server = spawn(process.execPath, ["apps/qixi/src/main.ts"], { cwd: REPO, env, stdio: ["ignore", "pipe", "pipe"] });
+  const server = spawn(process.execPath, [program], { cwd: REPO, env, stdio: ["ignore", "pipe", "pipe"] });
   for (const s of [server.stdout!, server.stderr!]) s.on("data", (d) => (log += d));
   const status = () => new Promise<number>((ok) => request({ host: "127.0.0.1", port, path: "/api/whoami", headers: { host: `${NAME}:${port + 1}` } }, (r) => (r.resume(), ok(r.statusCode ?? 0))).on("error", () => ok(0)).end());
   await expect.poll(async () => (server.exitCode === null ? await status() : log), { timeout: 90_000 }).toBe(403).catch((e) => {
@@ -80,11 +83,12 @@ export async function serverBehindProxy(port: number, extra: NodeJS.ProcessEnv =
     base, config, browser,
     log: () => log,
     invite: (name, level) => /https:\S+\/sign-in#[\w-]{43}/.exec(execFileSync(process.execPath, ["packages/cli/src/main.ts", "people", "invite", name, "--as", level, "--url", base], { cwd: REPO, env, encoding: "utf8" }))![0],
+    people: (args, typed = "") => execFileSync(process.execPath, ["packages/cli/src/main.ts", "people", ...args], { cwd: REPO, env, encoding: "utf8", input: typed }),
     stop: async () => {
       await browser.close();
       for (const s of sockets) s.destroy();
       front.close();
-      server.kill();
+      await endServer(server);
     },
   };
 }

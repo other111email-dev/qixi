@@ -10,6 +10,7 @@
  * message goes at once with the picture (D0356); with auto-send off, into the
  * input to read first.
  */
+import { byCell } from "./cell-id.ts";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { expect, type Page, test } from "@playwright/test";
@@ -107,7 +108,7 @@ async function setup(page: Page, before?: (c: SessionClient) => Promise<void>) {
   await page.goto(`/?design=${encodeURIComponent(designId)}`);
   await expect(page.locator(".conn-live")).toBeVisible({ timeout: 30_000 });
   await expect.poll(async () => (await c.call("state.get", {}))?.designId, { timeout: 15_000 }).toBe(designId);
-  await expect(page.locator(`.app[data-design="${designId}"]`)).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator(`.app${byCell("data-design", designId)}`)).toBeVisible({ timeout: 15_000 });
   await expect(page.locator("canvas.viewer").first()).toHaveAttribute("data-view", /scale/);
   return { c, designId };
 }
@@ -158,14 +159,21 @@ test("right-click an ERC marker, an agent's note or a part: Ask about this puts 
     return p ? `That marker is about pin ${/\(([^()]*)\)$/.exec(p)?.[1]}.` : `no reference in: ${last.slice(0, 200)}`;
   };
   await marker.click({ button: "right" });
+  // Typed at once, on a page slow to draw its next frame (as GitHub's machine): the box has the focus by then, so no key
+  // is lost or taken as one of the drawing's (batch 46 item 1).
+  await page.evaluate(() => {
+    const w = window as unknown as { frame?: typeof requestAnimationFrame }, frame = (w.frame = window.requestAnimationFrame.bind(window));
+    window.requestAnimationFrame = (f) => window.setTimeout(() => frame(f), 400);
+  });
   await page.getByRole("menuitem", { name: "Ask about this" }).click();
   await page.keyboard.type("why?");
+  await page.evaluate(() => void (window.requestAnimationFrame = (window as unknown as { frame: typeof requestAnimationFrame }).frame));
   await expect(input).toHaveValue(/^⟨ERC: .+⟩ why\?$/);
   await input.press("Enter");
   await expect(page.locator(".msg-ai").last()).toHaveText(`That marker is about pin ${pin}.`);
   const sent = textOf(seen.at(-1)!.messages.at(-1));
-  // The person's words come first, after the focus line a new conversation is given (D0447).
-  expect(sent).toMatch(/^(\[Where the person is now: Zhinü; [^\n]*\]\n\n)?⟨ERC: .+⟩ why\?/);
+  // The person's words come first, after Qixi's note (Q0091) and the focus line a new conversation is given (D0447).
+  expect(sent).toMatch(/^(\[From Qixi, not written by the person: [\s\S]*?\n\[End of Qixi's note\]\n\n)?(\[Where the person is now: Zhinü; [^\n]*\]\n\n)?⟨ERC: .+⟩ why\?/);
   expect(sent).toContain("Reference ⟨ERC:");
   expect(sent).toContain("(id erc:");
 

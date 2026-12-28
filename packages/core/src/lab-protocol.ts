@@ -156,6 +156,14 @@ export function isQueryLine(line: string): boolean {
   return parts.length > 0 && parts.every((p) => p.endsWith("?"));
 }
 
+/** What the Lab and agents say of a supply Zhinü has no connection to. Its state isn't known, so none is claimed. */
+export const SUPPLY_MAY_BE_ON = "not connected: its outputs may be on";
+/**
+ * A saved supply that isn't connected: after a server restart (which keeps no connections, D0463) or off the bar,
+ * one left on would otherwise go unmentioned. Not for a supply worked by hand: Zhinü never switches it.
+ */
+export const supplyMayBeOn = (i: Pick<LabInstrument, "kind" | "connection"> & { link?: LabLink }): boolean => i.kind === "supply" && i.connection.transport !== "manual" && i.link?.state !== "connected";
+
 /** The device card format (D0463): version 2 added access, the calibration date, and a kind that may be left out. */
 export const LAB_CARD_SCHEMA_VERSION = 2;
 
@@ -187,7 +195,7 @@ export interface LabInstrument {
 
 export interface LabScopeSettings {
   timebase?: number;
-  channels?: Record<string, { enabled?: boolean; scale?: number; offset?: number; coupling?: "DC" | "AC" | "GND" }>;
+  channels?: Record<string, { enabled?: boolean; scale?: number; offset?: number; coupling?: "DC" | "AC" | "GND"; /** The probe's factor as the scope has it; must match the switch on the probe. */ probe?: number }>;
   trigger?: { source?: number; level?: number; slope?: "rise" | "fall" };
 }
 
@@ -248,7 +256,7 @@ export interface LabMethods {
   /** Recorded readings, newest first: every unit's (or one unit's) and the bench's own (D0141, the table viewer's readings source). */
   "lab.readings": { params: { serial?: string; limit?: number }; result: { readings: LabReading[] } };
   "lab.settings": { params: { id: string }; result: LabScopeSettings };
-  /** Change a scope's settings. From an agent, a person approves it first. */
+  /** Change a scope's settings. From an agent, a person approves it first. The message says what the scope made of it, read back. */
   "lab.setup": { params: { id: string; settings: LabScopeSettings }; result: { message: string } };
   /**
    * Read a scope's waveforms into a CSV (on unit `serial`, or lab/captures/).
@@ -305,4 +313,15 @@ export interface LabMethods {
   "lab.simulate.dut": { params: { name?: string; poweredBy?: { id: string; channel: number } }; result: { path: string; message: string } };
   /** Keep a script that worked with a device (ad-hoc route). */
   "lab.keepScript": { params: { id: string; name: string; text: string }; result: { path: string } };
+}
+
+/** A shared instrument's id starts with this, so no card in `lab/instruments/` is ever meant by it. */
+export const SHARED_PREFIX = "shared:";
+export const isSharedInstrument = (id: string): boolean => id.startsWith(SHARED_PREFIX);
+
+/** Whether two readings of the settings say the same, as far as both say it. */
+export function sameSettings(a: unknown, b: unknown): boolean {
+  if (typeof a === "number" && typeof b === "number") return Math.abs(a - b) <= 1e-6 * Math.max(Math.abs(a), Math.abs(b), 1e-6);
+  if (typeof a !== "object" || typeof b !== "object" || !a || !b) return a === b;
+  return Object.keys(a).every((k) => !Object.hasOwn(b, k) || sameSettings((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
 }

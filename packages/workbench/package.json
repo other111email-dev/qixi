@@ -10,7 +10,8 @@
     ".": "./src/index.ts",
     "./companion": "./src/companion/index.ts",
     "./picker": "./src/shell/picker-sections.ts",
-    "./orbit": "./src/orbit.ts"
+    "./orbit": "./src/orbit.ts",
+    "./reconnect": "./src/reconnect.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.test.json",

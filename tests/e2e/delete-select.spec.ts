@@ -5,6 +5,7 @@
  * touches; Ctrl+Shift takes away; Esc clears; middle-drag pans; the explorer deletes exports to the trash and
  * the Trash dialog restores them. Written in daytime (no Playwright then); the coordinator runs it.
  */
+import { byCell, cellIdRe } from "./cell-id.ts";
 import { expect, type Page, test } from "@playwright/test";
 import { type Actor, connectSession, type SessionClient } from "@zhinu/core";
 
@@ -16,9 +17,9 @@ async function open(page: Page, design: string) {
   await page.goto(`/?design=${encodeURIComponent(design)}`);
   await expect(page.locator(".conn-live")).toBeVisible();
   const watcher = await session();
-  await expect.poll(async () => (await watcher.call("state.get", {}))?.designId, { timeout: 15_000 }).toBe(design);
+  await expect.poll(async () => (await watcher.call("state.get", {}))?.designId, { timeout: 15_000 }).toMatch(cellIdRe(design));
   watcher.close();
-  await expect(page.locator(`.app[data-design="${design}"]`)).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator(`.app${byCell("data-design", design)}`)).toBeVisible({ timeout: 15_000 });
   await expect(page.locator("canvas.viewer").first()).toHaveAttribute("data-view", /scale/);
 }
 async function toPage(page: Page, p: { x: number; y: number }) {
@@ -103,7 +104,12 @@ test("a box left to right selects what's inside; Delete removes it in one undo s
   // (Viewer.tsx, `if (!userMoved.current) fit()`) in an effect after the parts are drawn, from the empty sheet's fit.
   // Page positions read before that refit are off once it lands (the long-run flake at the Ctrl+Shift step, batches
   // 15, 17, 30, 31, 33): wait for the view the box was dragged in.
-  await expect(canvas).toHaveAttribute("data-view", viewBefore);
+  // And that it stays: read at once, it can still be that view from before the empty sheet's fit.
+  await expect(async () => {
+    await expect(canvas).toHaveAttribute("data-view", viewBefore, { timeout: 1000 });
+    await page.waitForTimeout(500);
+    expect(await canvas.getAttribute("data-view")).toBe(viewBefore);
+  }).toPass({ timeout: 20_000 });
 
   // Right to left over just R1's middle: it touches R1 only (dashed box).
   let r1 = await toPage(page, (await part(c, "R1")).at);
@@ -174,6 +180,7 @@ test("the explorer deletes a design's exports to the trash, and the Trash dialog
   const r1 = await part(c, "R1");
   await c.call("dispatch", { commands: { type: "symbol.setField", args: { uuid: r1.uuid, name: "Value", value: "4k7" } } as never });
   await c.call("kb.check", {});
+  await page.locator('[data-files-tab="files"]').click();
   // rc_filter's own exports: with the knowledge base the only root (D0448), other designs' folders (and their exports) show too.
   const design = page.locator(".explorer div:has(> .tree-dir.tree-revealed)").first();
   const dir = design.locator(".tree-dir", { hasText: /^▸ exports$|^▾ exports$/ }).first();
