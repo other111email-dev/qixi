@@ -15,10 +15,11 @@
  */
 import {
   applyRow, AS_DRAWN, baseOf, bomCsvOf, type CellRow, type CellRowChange, type CellRowsTable, type CellTableInfo, changeCount, changesFrom, compareCell, type ConfigBomLine, type ConfigPart,
-  configBomRows, configParts, configTree, type ConfigUse, inView, type DataTable, datasheetTarget, isAsDrawn, isSimulationOnly, lineRefs, pickRow, releaseCheck, type ReleaseReport, tableEditCommands, valueWords,
+  isOrderNumber, checksLine, checksText, configBomRows, configChecks, configParts, configTree, type ConfigUse, inView, type DataTable, datasheetTarget, isAsDrawn, isSimulationOnly, lineRefs, pickRow, releaseCheck, type ReleaseReport, tableEditCommands, valueWords, withoutNumbers,
 } from "@zhinu/core";
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { askInChat } from "../../ask-about.tsx";
+import { jlcPackage } from "../../jlc-package.ts";
 import { cellRows, useCellRows } from "../../cell-rows.ts";
 import { useZhinu } from "../../context.tsx";
 import { placedPart } from "../../PartViews.tsx";
@@ -26,6 +27,8 @@ import { can } from "../../role.ts";
 import { openDatasheet, openTab } from "../../workbench/tabs.ts";
 import { download, TableView, toast } from "../TableView.tsx";
 import { PartViewsPane } from "./design.tsx";
+import { WholeBomView } from "./whole-bom.tsx";
+import { bomViews, useBomView } from "../bom-view-store.ts";
 import { undoRedo } from "../../undo-note.ts";
 import { cellLoaded } from "../../live.ts";
 
@@ -36,7 +39,32 @@ const ask = (q: string) => window.prompt(q)?.trim() || undefined;
 /** The config's own row (its differences from its base), as written: what every edit changes. */
 const rawOf = (t: CellRowsTable, name: string): CellRow => t.rows.find((r) => r.row === name) ?? { row: name };
 
-export function BomConfigsSource() {
+/**
+ * The window (Qixi Q0115, batch 54): What's in it, To buy, and Edit variants, which is all this window was before
+ * (Q0022). `cell`: another cell than the open one, such as an assembly without a schematic; its variants are only shown.
+ */
+export function BomConfigsSource({ cell }: { cell?: string }) {
+  const z = useZhinu(), openCell = z.src.designId, loaded = cellLoaded(z.src);
+  const other = cell !== undefined && cell !== openCell ? cell : undefined, id = other ?? openCell;
+  const shown = useCellRows(z.src.client, loaded && !other ? openCell : "");
+  const v = useBomView(id), view = other && v.view === "edit" ? "tree" : v.view;
+  if (!other && !z.project) return <div className="wb-message">Open a cell first.</div>;
+  const chip = (k: typeof view, word: string, title?: string) => <button type="button" className={`chip${view === k ? " on" : ""}`} aria-pressed={view === k} title={title} onClick={() => bomViews.set(id, { view: k })}>{word}</button>;
+  const listed = other ? z.src.designs.some((d) => d.id === other) : false;
+  const tabs = (
+    <span className="bc-rule" role="group" aria-label="View">
+      {chip("tree", "What's in it")}
+      {chip("list", "To buy")}
+      {other
+        ? <button type="button" className="chip" disabled={!listed} title={listed ? "Opens this cell, to change its variants" : "This cell has no schematic: ask in the chat to change its variants"} onClick={() => { bomViews.set(id, { view: "edit" }); z.src.open(other); openTab({ tab: "table", table: "bom" }); }}>Edit variants</button>
+        : chip("edit", "Edit variants", "Make and change variants, edit the parts of this cell, export its own BOM")}
+    </span>
+  );
+  if (view === "edit") return <EditVariants tabs={tabs} />;
+  return <div className="bc" aria-label="BOM & configs" data-cell={id}><WholeBomView key={id} cell={other} id={id} shownAs={shown.row} showAs={(row) => !other && shown.setRow(row)} tabs={tabs} /></div>;
+}
+
+function EditVariants({ tabs }: { tabs: ReactNode }) {
   const z = useZhinu();
   const client = z.src.client;
   const cell = z.src.designId;
@@ -101,7 +129,8 @@ export function BomConfigsSource() {
   const editDesign = isAsDrawn(sel) && canEdit;
   const byId = useMemo(() => new Map(lines.map((l) => [l.id, l])), [lines]);
 
-  const table = useMemo<DataTable>(() => ({
+  // A column with nothing in it is left out (batch 54).
+  const whole = useMemo<DataTable>(() => ({
     kind: "bom",
     title: `BOM & configs · ${sel}`,
     columns: [
@@ -142,6 +171,7 @@ export function BomConfigsSource() {
       };
     }),
   }), [lines, others, parts, sel, editDesign, effFilter, uses]); // eslint-disable-line react-hooks/exhaustive-deps
+  const table = useMemo<DataTable>(() => ({ ...whole, columns: whole.columns.filter((c) => !["Footprint", "MPN", "Uses"].includes(c.key) || !whole.rows.length || whole.rows.some((r) => r.cells[c.key] && r.cells[c.key] !== "—")) }), [whole]);
 
   // The part card: the selected line, in a config.
   const [picked, setPicked] = useState<string>();
@@ -151,13 +181,15 @@ export function BomConfigsSource() {
   if (!project) return <div className="wb-message">Open a cell first.</div>;
 
   /** Write a config's own row; true when written (a refused write says why). */
-  const setRaw = async (next: CellRow, opts: { default?: boolean; note?: string } = {}, done?: string): Promise<boolean> => {
+  const setRaw = async (next: CellRow, opts: { default?: boolean; note?: string; confirm?: string[] } = {}, done?: string): Promise<boolean> => {
     if (!client) {
       toast("Editing configs needs the session server.");
       return false;
     }
     try {
-      await client.call("cell.setRow", { row: next, ...(opts.default ? { default: true } : {}), ...(opts.note ? { note: opts.note } : {}) });
+      // What its numbers were given for is the server's to keep.
+      const changes = Object.fromEntries(Object.entries(next.changes ?? {}).map(([k, { givenFor: _g, ...c }]) => [k, c]));
+      await client.call("cell.setRow", { row: { ...next, ...(next.changes ? { changes } : {}) }, ...(opts.confirm ? { confirm: opts.confirm } : {}), ...(opts.default ? { default: true } : {}), ...(opts.note ? { note: opts.note } : {}) });
       if (done) toast(done);
       setStamp((s) => s + 1);
       return true;
@@ -229,6 +261,7 @@ export function BomConfigsSource() {
         </nav>
 
         <div className="bc-main">
+          {tabs}
           {raw && eff ? (
             <ConfigHeader t={t!} raw={raw} eff={eff} canEdit={canEdit} setRaw={setRaw} remove={() => void removeConfig(sel)} baseName={base} changes={counts.get(sel) ?? 0} />
           ) : (
@@ -283,7 +316,7 @@ export function BomConfigsSource() {
                 ) : undefined}
               />
             </div>
-            <PartViewsPane parts={line?.refs.flatMap((r) => (parts.get(r) ? placedPart(project, parts.get(r)!.uuid) ?? [] : []))} />
+            {line && <PartViewsPane parts={line?.refs.flatMap((r) => (parts.get(r) ? placedPart(project, parts.get(r)!.uuid) ?? [] : []))} />}
           </div>
 
           <div className="bc-below">
@@ -449,6 +482,13 @@ function PartCard(p: { t: CellRowsTable; raw: CellRow; line: ConfigBomLine; part
       live = false;
     };
   }, [client, drawnCell, option]);
+  // What there is to check about this part's number: only then is there a button for it.
+  const bought = useMemo(() => {
+    const parts = z.project ? applyRow(z.project, t, raw.row).parts : undefined;
+    return refs.flatMap((r) => parts?.get(r)?.is ?? []);
+  }, [z.project, t, raw.row, refs]);
+  const doubt = bought.find((x) => x.say || x.unmarked || x.agents), hasNumber = !!doubt && doubt.numbers.some((n) => n.state !== "out" && isOrderNumber(n.field));
+  const tell = doubt && (doubt.say ?? (doubt.agents ? `Its number was ${doubt.agents.join(" and ")}, and no person has checked it yet` : hasNumber ? "What its number was given for isn't known (an older config)" : undefined));
   const [value, setValue] = useState(line.value);
   useEffect(() => setValue(line.value), [line.id, line.value]);
 
@@ -457,7 +497,9 @@ function PartCard(p: { t: CellRowsTable; raw: CellRow; line: ConfigBomLine; part
     const changes = { ...(raw.changes ?? {}) };
     const nf = new Set(raw.notFitted ?? []);
     // Fitting again a part the base leaves off is `fitted: true` (Q0021); otherwise it just leaves the not-fitted list.
+    // So is one the drawing marks DNP.
     const baseOff = new Set(isAsDrawn(p.baseName) ? [] : (pickRow(p.t, p.baseName)?.notFitted ?? []));
+    for (const [r, x] of z.project ? configParts(z.project, null) : []) if (!x.fitted) baseOff.add(r);
     for (const r of refs) {
       const c = f({ ...(changes[r] ?? {}) }, r);
       if (notFitted === true) {
@@ -476,13 +518,17 @@ function PartCard(p: { t: CellRowsTable; raw: CellRow; line: ConfigBomLine; part
   };
   const fitted = line.fitted && !line.none;
   const setChoice = (cell: string | null) => {
-    if (!option) return;
-    void p.setRaw({ ...raw, choices: { ...(raw.choices ?? {}), [option.id]: cell } }, {}, `${lineRefs(line)}: ${cell ?? "none"} in ${raw.row}.`);
+    // The choice that is on already: nothing to change.
+    if (!option || cell === (line.none ? null : line.part)) return;
+    // The numbers this config gave were the last choice's (here, on Other part… and on another config of the part's cell).
+    const changes = Object.fromEntries(Object.entries(raw.changes ?? {}).map(([r, c]) => [r, refs.includes(r) ? withoutNumbers(c) : c] as const).filter(([, c]) => Object.keys(c).length));
+    const { changes: _c, ...rest } = raw;
+    void p.setRaw({ ...rest, ...(Object.keys(changes).length ? { changes } : {}), choices: { ...(raw.choices ?? {}), [option.id]: cell } }, {}, `${lineRefs(line)}: ${cell ?? "none"} in ${raw.row}.`);
   };
   const otherPart = () => {
     const cells = z.src.designs.map((d) => d.id.split("/").pop()).filter(Boolean).slice(0, 12).join(", ");
     const c = ask(`Which cell replaces ${lineRefs(line)} in ${raw.row}? (a cell id: ${cells}…)`);
-    if (c) edit(({ config: _c, part: _p, ...x }) => ({ ...x, replace: c }), undefined, `${lineRefs(line)} ← ${c} in ${raw.row}.`);
+    if (c) edit(({ config: _c, part: _p, ...x }) => ({ ...withoutNumbers(x), replace: c }), undefined, `${lineRefs(line)} ← ${c} in ${raw.row}.`);
   };
   const back = () => {
     const changes = { ...(raw.changes ?? {}) };
@@ -513,7 +559,7 @@ function PartCard(p: { t: CellRowsTable; raw: CellRow; line: ConfigBomLine; part
               })
             : cellConfigs.map((c) => {
                 const on = line.config === c;
-                return <button key={c} className={`chip${on ? " on" : ""}`} aria-pressed={on} disabled={!ed} onClick={() => edit((x) => ({ ...x, config: c }), undefined, `${lineRefs(line)}: ${c} in ${raw.row}.`)} title={`${drawnCell}'s config ${c}`}>{c}</button>;
+                return <button key={c} className={`chip${on ? " on" : ""}`} aria-pressed={on} disabled={!ed} onClick={() => edit((x) => ({ ...(on ? x : withoutNumbers(x)), config: c }), undefined, `${lineRefs(line)}: ${c} in ${raw.row}.`)} title={`${drawnCell}'s config ${c}`}>{c}</button>;
               })}
           {!option && ed && <button className="mini" onClick={otherPart} title="Another cell in its place">Other part…</button>}
           {!option && !cellConfigs.length && <span className="muted small">{drawnCell ? `${drawnCell} has no configs` : ""}</span>}
@@ -540,6 +586,12 @@ function PartCard(p: { t: CellRowsTable; raw: CellRow; line: ConfigBomLine; part
           )}
         </span>
       </div>
+      {tell && (
+        <div className="small" role="note" aria-label="Its part number">
+          <span className="fallback">{tell}.</span>{" "}
+          {ed && hasNumber && <button className="mini" onClick={() => void p.setRaw(raw, { confirm: refs }, `${lineRefs(line)}: number checked in ${raw.row}.`)} title="You looked: this number is right for the part as it is in this config">The number is right</button>}
+        </div>
+      )}
       <div className="bc-rule" style={{ marginTop: 6 }}>
         {ed && <button className="mini" onClick={back} title={`Forget this config's changes to ${lineRefs(line)}: as ${p.baseName} has it`}>Back to {isAsDrawn(p.baseName) ? "the drawing" : `${p.baseName}'s`}</button>}
         {line.value && <button className="mini" onClick={() => openTab({ tab: "table", table: "search", part: line.mpn || line.value })} title="Search the distributors for this part">Find at distributors</button>}
@@ -580,6 +632,7 @@ function Footer(p: { t: CellRowsTable | null; sel: string; simOnly: boolean }) {
   useEffect(() => setReport(undefined), [p.sel, z.project]);
   const project = z.project;
   const builds = useMemo(() => (p.t ? p.t.rows.filter((r) => !isSimulationOnly(p.t, r.row)).map((r) => r.row) : []), [p.t]);
+  const checks = useMemo(() => (project && !p.simOnly ? configChecks(project, p.t, p.sel) : []), [project, p.t, p.sel, p.simOnly]);
   const refuse = p.simOnly ? `${p.sel} is Simulation only: Export BOM… and the release check refuse it` : undefined;
 
   const exportNow = useCallback(async () => {
@@ -588,15 +641,25 @@ function Footer(p: { t: CellRowsTable | null; sel: string; simOnly: boolean }) {
     try {
       if (format === "csv") {
         for (const c of which) download(`${project.name} BOM${isAsDrawn(c) ? "" : ` ${c}`}.csv`, bomCsvOf(project, p.t, c));
-        toast(`Bill of materials written for ${which.join(", ")}.`);
+        // The CSV is KiCad's and has no place for a word: what to check goes beside it.
+        for (const c of which) {
+          const t = checksText(project.name, c, configChecks(project, p.t, c));
+          if (t) download(`${project.name} BOM ${c} check.txt`, t, "text/plain");
+        }
+        const check = which.flatMap((c) => configChecks(project, p.t, c).map((x) => `${c}: ${x}`));
+        toast(`Bill of materials written for ${which.join(", ")}.${check.length ? ` ${checksLine(check)}.` : ""}`);
       } else if (format === "pdf") {
-        printBoms(project.name, which.map((c) => ({ config: c, lines: configBomRows(configParts(project, p.t, c)).filter((l) => l.qty > 0) })));
+        printBoms(project.name, which.map((c) => ({ config: c, lines: configBomRows(configParts(project, p.t, c)).filter((l) => l.qty > 0), checks: configChecks(project, p.t, c) })));
       } else {
         if (!client) return toast("The JLC package needs the session server.");
         if (!z.has("fab")) return toast("The JLC package comes from the Fab add-on, which is off here (Settings → Add-ons).");
         for (const c of which) {
-          const r = await client.call("fab.jlc", isAsDrawn(c) ? {} : { row: c });
-          toast(`JLC package for ${c}: ${r.bomLines} BOM lines, ${r.placements} placements in ${r.dir}${r.unfitted.length ? `; not ordered (do not populate): ${r.unfitted.slice(0, 6).join(", ")}${r.unfitted.length > 6 ? ` and ${r.unfitted.length - 6} more` : ""}` : ""}${r.notInConfig.length ? `; left out by the config: ${r.notInConfig.slice(0, 6).join(", ")}${r.notInConfig.length > 6 ? ` and ${r.notInConfig.length - 6} more` : ""}` : ""}${r.markedOnBoardOnly.length ? `; marked "do not populate" on the board, not in the schematic: ordered: ${r.markedOnBoardOnly.slice(0, 6).join(", ")}${r.markedOnBoardOnly.length > 6 ? ` and ${r.markedOnBoardOnly.length - 6} more` : ""}` : ""}${r.problems.length ? `; ${r.problems.length} problem${r.problems.length > 1 ? "s" : ""}` : ""}.${r.cellsOld ? ` ${r.cellsOld}` : ""}${r.marksUnsure ? ` ${r.marksUnsure}` : ""}`);
+          const r = await jlcPackage(client, isAsDrawn(c) ? undefined : c);
+          if (!r) {
+            toast(`No JLC package written for ${c}.`);
+            continue;
+          }
+          toast(`JLC package for ${c}: ${r.bomLines} BOM lines, ${r.placements} placements in ${r.dir}${r.unfitted.length ? `; not ordered (do not populate): ${r.unfitted.slice(0, 6).join(", ")}${r.unfitted.length > 6 ? ` and ${r.unfitted.length - 6} more` : ""}` : ""}${r.notInConfig.length ? `; left out by the config: ${r.notInConfig.slice(0, 6).join(", ")}${r.notInConfig.length > 6 ? ` and ${r.notInConfig.length - 6} more` : ""}` : ""}${r.markedOnBoardOnly.length ? `; marked "do not populate" on the board, not in the schematic: ordered: ${r.markedOnBoardOnly.slice(0, 6).join(", ")}${r.markedOnBoardOnly.length > 6 ? ` and ${r.markedOnBoardOnly.length - 6} more` : ""}` : ""}${r.problems.length ? `; ${r.problems.length} problem${r.problems.length > 1 ? "s" : ""}` : ""}.${r.cellsOld ? ` ${r.cellsOld}` : ""}${r.marksUnsure ? ` ${r.marksUnsure}` : ""}${r.numbers?.length ? ` Check before ordering: ${r.numbers.slice(0, 3).join("; ")}${r.numbers.length > 3 ? ` and ${r.numbers.length - 3} more` : ""}.` : ""}`);
         }
       }
       setOpen(false);
@@ -609,7 +672,7 @@ function Footer(p: { t: CellRowsTable | null; sel: string; simOnly: boolean }) {
     if (!project) return;
     const masked = client ? await client.call("masks.check", {}).then((r) => r.parts, () => []) : [];
     const built = p.t && !isAsDrawn(p.sel) ? applyRow(project, p.t, p.sel).project : project;
-    const r = releaseCheck(built, undefined, [], undefined, masked, p.t ? { table: p.t } : undefined);
+    const r = releaseCheck(built, undefined, [], undefined, masked, p.t ? { table: p.t, drawn: project } : undefined);
     setReport({ config: p.sel, r });
     setShowRelease(true);
   };
@@ -626,6 +689,12 @@ function Footer(p: { t: CellRowsTable | null; sel: string; simOnly: boolean }) {
         </button>
       )}
       {refuse && <span className="muted small">{refuse}</span>}
+      {checks.length > 0 && (
+        <ul className="bc-release small" aria-label="Check before ordering" style={{ width: "100%", margin: 0 }}>
+          {checks.slice(0, 6).map((c) => <li key={c} className="fallback">{c}</li>)}
+          {checks.length > 6 && <li className="muted">and {checks.length - 6} more, in the release check</li>}
+        </ul>
+      )}
       {open && !refuse && (
         <div className="bc-pop" role="dialog" aria-label="Export BOM">
           <span className="muted small">Format</span>
@@ -649,10 +718,10 @@ function Footer(p: { t: CellRowsTable | null; sel: string; simOnly: boolean }) {
 }
 
 /** Export BOM… PDF: a plain page of each config's BOM, printed (the browser's Save as PDF). */
-function printBoms(name: string, boms: { config: string; lines: ConfigBomLine[] }[]) {
+function printBoms(name: string, boms: { config: string; lines: ConfigBomLine[]; checks: string[] }[]) {
   const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
   const html = `<!doctype html><meta charset="utf-8"><title>${esc(name)} BOM</title><style>body{font:12px system-ui,sans-serif;margin:16px}table{border-collapse:collapse;width:100%;margin-bottom:24px}th,td{text-align:left;border-bottom:1px solid #ccc;padding:3px 6px}h2{font-size:14px}</style>${boms
-    .map((b) => `<h2>${esc(name)} · ${esc(b.config)}</h2><table><tr><th>Refs</th><th>Qty</th><th>Part</th><th>Value</th><th>Footprint</th><th>MPN</th></tr>${b.lines.map((l) => `<tr><td>${esc(lineRefs(l))}</td><td>${l.qty}</td><td>${esc(l.part)}</td><td>${esc(l.config ? `${l.value} · ${l.config}` : l.value)}</td><td>${esc(l.footprint)}</td><td>${esc(l.mpn)}</td></tr>`).join("")}</table>`)
+    .map((b) => `<h2>${esc(name)} · ${esc(b.config)}</h2><table><tr><th>Refs</th><th>Qty</th><th>Part</th><th>Value</th><th>Footprint</th><th>MPN</th></tr>${b.lines.map((l) => `<tr><td>${esc(lineRefs(l))}</td><td>${l.qty}</td><td>${esc(l.part)}</td><td>${esc(l.config ? `${l.value} · ${l.config}` : l.value)}</td><td>${esc(l.footprint)}</td><td>${esc(l.mpn)}</td></tr>`).join("")}</table>${b.checks.length ? `<p>Check before ordering:</p><ul>${b.checks.map((c) => `<li>${esc(c)}</li>`).join("")}</ul>` : ""}`)
     .join("")}`;
   const w = window.open("", "_blank");
   if (!w) return toast("The browser blocked the print window: allow pop-ups for Zhinü, or export CSV.");

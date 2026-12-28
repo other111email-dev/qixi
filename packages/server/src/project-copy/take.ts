@@ -14,6 +14,7 @@ import { type ChatMeta, readExchanges, readIndex, writeIndex } from "../chat-fol
 import { whoOf } from "../trash.ts";
 import { nameTaken, readProjectDir } from "../workspace.ts";
 import { sameName } from "./archive.ts";
+import { keepOwn } from "./places.ts";
 import { COPIED, free, newChats, type Planned, renameStaged, type Staged, staysInside } from "./plan.ts";
 import { lookOf, swapIn } from "./swap.ts";
 import { plainWords, type Unpacked } from "./unpack.ts";
@@ -112,6 +113,7 @@ export async function takeProject(host: TakeHost, un: Unpacked, p: Planned, aske
       const held = hold(abs(), choice === "theirs" ? join(kb, s.here!) : undefined);
       if (held.length) notes.push(`${s.item.title}: ${held.join(", ")} runs only after you approve it (it has lines that reach outside the simulation)`);
     } else hold(abs(), choice === "theirs" ? join(kb, s.here!) : undefined);
+    if (choice === "theirs") keepOwn(abs(), join(kb, s.here!));
     await markVerdicts(abs(), un.manifest.sentBy, choice === "theirs" ? join(kb, s.here!) : undefined);
     appendHistoryFile(join(abs(), "history"), {
       by: host.actor, why: `Taken in from a project file made by ${un.manifest.sentBy}`,

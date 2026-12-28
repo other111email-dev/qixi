@@ -64,6 +64,7 @@ import { tableTitleOf } from "./table/table-title.ts";
 import { inDesktopApp, nameOf, type OpenTab, openLocalFile, openTab, panelIdOf, pasteProductLink, readText, takeSharedLink } from "./workbench/tabs.ts";
 import { webInstead } from "./workbench/web-links.tsx";
 import { KNOWLEDGE_EVENT } from "./knowledge-open.ts";
+import { bomViews } from "./table/bom-view-store.ts";
 import { isNiulangWindow, NIULANG_LIBRARY, NIULANG_WINDOW_EVENT, type NiulangWindowRequest, openNiulangWindow, planThreeD, THREE_D_ADDON, THREE_D_EVENT, THREE_D_IDS, type ThreeDParams, type ThreeDRequest } from "./three-d-open.ts";
 import { threeDKeys, threeDWindows } from "./three-d-windows.ts";
 import type { KnowledgeTarget } from "@qixi/workbench";
@@ -574,6 +575,9 @@ function splitFileId(id: string): { prefix: string; path: string } {
 function toast(text: string) {
   window.dispatchEvent(new CustomEvent("zhinu-toast", { detail: text }));
 }
+
+/** The cell a `?bom=<cell>` link names, until it is opened. Read as the page loads: opening a design writes the address anew without it. */
+let bomLink = new URLSearchParams(location.search).get("bom");
 
 /**
  * Each view is its own window (D0079): one panel per group, so the "tab" is the window's title
@@ -1113,6 +1117,16 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
     const cell = src.noSchematic;
     if (cell && dockReady && z.prefsLive && z.features) void openIn3D(src.client, { dir: cell.dir }, cell.title, toast);
   }, [src.noSchematic, dockReady, z.prefsLive, !!z.features]);
+  // `?bom=<cell>`: BOM & configs from Niulang's own page (Qixi Q0115); after the saved arrangement, like the 3D above.
+  useEffect(() => {
+    const cell = bomLink;
+    if (!cell || !dockReady || !z.prefsLive) return;
+    bomLink = null;
+    const q = new URLSearchParams(location.search);
+    q.delete("bom");
+    history.replaceState(null, "", `${location.pathname}${q.size ? `?${q}` : ""}${location.hash}`);
+    openTab({ tab: "table", table: "bom", ...(cell === src.designId ? {} : { cell }) });
+  }, [dockReady, z.prefsLive]);
   useEffect(() => {
     const d = api.current;
     if (!d) return;
@@ -1359,6 +1373,11 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
       if (by.kind === "agent" && (req.tab !== "browser" || inDesktopApp())) toast(`${by.model} opened ${req.title ?? `a ${req.tab} tab`}.`);
     });
   }, [src.client]);
+  // An agent sets up BOM & configs (Qixi Q0115): the window opens as asked and says so itself.
+  useEffect(() => src.client?.on("bomView", ({ by, here, ...r }) => {
+    bomViews.setUp(r.cell, r, by.kind === "agent" ? by.model : by.id);
+    openTab({ tab: "table", table: "bom", ...(here ? {} : { cell: r.cell }) });
+  }), [src.client]);
   // Browser-kept settings an agent changed (set_preference theme / keyStrip → view.setLocal, batch 29 f3, D0498): applied
   // as if picked on the Settings page, with a toast saying who changed it.
   const setThemeChoice = useRef(z.setThemeChoice);

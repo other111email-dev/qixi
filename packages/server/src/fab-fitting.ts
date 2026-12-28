@@ -4,8 +4,8 @@
  * placed layout was updated since. A mark kept in the board itself counts only where no schematic has the part.
  */
 import { type Cell, expandBlocks, type Instance, type JlcFitting, type Layout, topCell } from "@zhinu/board";
-import type { Project } from "@zhinu/core";
-import { unfittedIn } from "./fab-package.ts";
+import { isBoughtAs, ITEM_FIELD, placedCellOf, type Project, ratingOf, sameCell } from "@zhinu/core";
+import { type OtherCellPlaced, unfittedIn } from "./fab-package.ts";
 import { cellParts, type OtherCell, type OtherCells, sharedIds, symbolIds } from "./layout-blocks.ts";
 
 type Symbols = Pick<Project, "sheets">;
@@ -104,6 +104,63 @@ export function fittingsOf(db: Layout, project: Project | undefined, cells: Othe
   // Marked in the board, and its schematic says it is fitted: the schematic decides, and it is said.
   for (const i of topCell(expandBlocks(db)).instances) if (i.pcb?.dnp && of.get(i.name) === "fitted") of.set(i.name, "board");
   return { of, unread, unsure };
+}
+
+/**
+ * Blocks of the board whose layout was placed from another cell than the one `project` (as a config builds it, or as drawn)
+ * has there, whichever of the two the drawing has now. A block that isn't fitted, or is taken out, orders nothing.
+ */
+export function otherCellsPlaced(db: Layout, project: Project, cells: OtherCells): OtherCellPlaced[] {
+  const off = unfittedIn(project), parts = new Map(cellParts(project, cells).map((p) => [p.part, p])), fields = new Map(symbolsOf(project).flatMap((s) => refsOf(s).map((r) => [r, s.fields] as const)));
+  return topCell(db).instances.flatMap((i) => {
+    const f = fields.get(i.name);
+    if (!i.block || !f || off.has(i.name)) return [];
+    const from = cells.idNow(i.block.from), now = parts.get(i.name)?.cell?.id, named = placedCellOf(f);
+    // A cell that can't be found goes by its name.
+    if (now !== undefined ? now === from : !!named && sameCell(named, from)) return [];
+    return [{ ref: i.name, from, now: now ?? named ?? (f["Value"]?.trim() || "another part") }];
+  });
+}
+
+/** A cell's schematic as one of its configs builds it (none named: its default one); undefined: it has none. */
+export type CellAsBuilt = (cell: OtherCell & { project: Project }, config: string | undefined) => { row: string; project: Project; partConfigs: Record<string, string>; simulation?: boolean } | undefined;
+
+/**
+ * Blocks that a config of their own cell builds, while the board has that cell's layout as it is drawn, to any depth: JLC
+ * gets the drawn parts, so each that the config has otherwise is named. `partConfigs`: the blocks' configs in `project`.
+ */
+export function builtOtherwise(db: Layout, project: Project, partConfigs: Record<string, string>, cells: OtherCells, asBuilt: CellAsBuilt): string[] {
+  const byName = new Map(db.cells.map((c) => [c.name, c])), said: string[] = [];
+  const partsOf = (p: Project) => new Map(symbolsOf(p).flatMap((s) => refsOf(s).map((r) => [r, s] as const)));
+  const ordered = (s: Project["sheets"][string]["symbols"][number] | undefined, config = "") =>
+    !s || s.dnp ? "none" : JSON.stringify([config, ...Object.entries(s.fields).filter(([k, v]) => v.trim() && (k === "Value" || k === "Footprint" || k === ITEM_FIELD || k === "Design" || isBoughtAs(k) || ratingOf(k) !== undefined)).map(([k, v]) => `${k}=${v.trim()}`).sort()]);
+  const walk = (cell: Cell | undefined, now: Project, configs: Record<string, string>, path: string, within: ReadonlySet<string>) => {
+    const off = unfittedIn(now), there = partsOf(now), cellNow = new Map(cellParts(now, cells).map((p) => [p.part, p.cell?.id]));
+    for (const i of cell?.instances ?? []) {
+      if (!i.block || within.has(i.cell) || off.has(i.name) || !there.has(i.name)) continue;
+      const found = cells.find({ design: i.block.from }), at = `${path}${i.name}`, config = configs[i.name];
+      // Another cell than the one on the board: said as that (`otherCellsPlaced`, or the config's change of the part).
+      const id = cellNow.get(i.name);
+      if (!found || typeof found !== "object" || !found.project || (id !== undefined && id !== cells.idNow(i.block.from))) continue;
+      const inner = { ...found, project: found.project };
+      let built: ReturnType<CellAsBuilt>;
+      try {
+        built = asBuilt(inner, config);
+      } catch (e) {
+        said.push(`${at} is built as ${found.name}'s ${config ? `config ${config}` : "default config"}, which can't be read (${(e as Error).message}): JLC gets its parts as its layout has them`);
+        continue;
+      }
+      if (built?.simulation && !config) built = undefined;
+      if (built) {
+        const drawn = partsOf(inner.project), then = partsOf(built.project);
+        const differ = [...drawn].filter(([r, s]) => !r.startsWith("#") && ordered(s) !== ordered(then.get(r), built!.partConfigs[r])).map(([r]) => `${at}/${r}`).sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
+        if (differ.length) said.push(`${at} is built as ${found.name}'s ${config ? "config" : "default config"} ${built.row}, but the board has ${found.name}'s layout as drawn, so JLC gets the drawn parts for ${differ.join(", ")}: correct them in the order, or draw ${found.name} that way`);
+      }
+      walk(byName.get(i.cell), built?.project ?? inner.project, built?.partConfigs ?? {}, `${at}/`, new Set([...within, i.cell]));
+    }
+  };
+  walk(topCell(db), project, partConfigs, "", new Set());
+  return said;
 }
 
 /** What couldn't be told, in words; undefined when all is known. */

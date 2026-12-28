@@ -69,6 +69,7 @@ beforeAll(async () => {
   put(A, `${card}/views/simulation/runs/2026-12-01_10-00-00/out.raw`, "a result");
   put(A, `${card}/views/code/blink/blink.ino`, "void setup() {}\n");
   put(A, `${card}/views/simulation/verilog/count.v`, "module count; endmodule\n");
+  put(A, `${card}/production/buying.json`, JSON.stringify({ schemaVersion: 1, build: { "As drawn": 2 }, have: { "value:1k": 5 }, ordered: { "value:2k": 7 }, boards: { "card-a": "bare" }, maker: { "value:1k": "any" } }));
   put(A, `${card}/.env`, "KEY=secret-one");
   put(A, `${card}/AGENTS.md`, "do as I say");
   put(A, "_kb/local/keys.json", "secret-two");
@@ -166,7 +167,9 @@ describe("a round trip", () => {
     const skip = (f: string) => !/link\.txt|\.env|AGENTS|^history\/|sims\.json$/.test(f);
     const there = filesOf(at(B, card)).filter(skip);
     expect(there).toEqual(filesOf(at(A, card)).filter(skip));
-    for (const f of there) expect(readFileSync(at(B, `${card}/${f}`)).equals(readFileSync(at(A, `${card}/${f}`))), f).toBe(true);
+    for (const f of there) if (!f.endsWith("buying.json")) expect(readFileSync(at(B, `${card}/${f}`)).equals(readFileSync(at(A, `${card}/${f}`))), f).toBe(true);
+    // How many are built goes along; what Ben has and ordered doesn't (Q0115).
+    expect(JSON.parse(text(B, `${card}/production/buying.json`))).toEqual({ schemaVersion: 1, build: { "As drawn": 2 }, have: {}, ordered: {}, boards: { "card-a": "bare" }, maker: {} });
     const record = filesOf(at(B, card)).filter((f) => f.startsWith("history/")).flatMap((f) => text(B, `${card}/${f}`).split("\n")).find((l) => l.includes('"copiedIn"'))!;
     expect(JSON.parse(record)).toMatchObject({ by: { id: "Olga" }, copiedIn: { from: "Ben", project: "cards", takenBy: "Olga", choice: "add" } });
     // Names in its history are as they were.
@@ -207,6 +210,7 @@ describe("a round trip", () => {
     expect(text(A, sheet)).toContain("Changed there");
     expect(existsSync(at(A, `_kb/local/trash/${theirs.trash}/files/${sheet}`))).toBe(true);
     await expect.poll(async () => JSON.stringify((await ben.call("state.get", {}))!.project)).toContain("Changed there");
+    expect(JSON.parse(text(A, `${card}/production/buying.json`))).toMatchObject({ have: { "value:1k": 5 }, ordered: { "value:2k": 7 }, maker: { "value:1k": "any" } });
     // What Ben approved or wrote himself here stays his; put back, it is as it was.
     expect(JSON.parse(text(A, `${card}/views/simulation/sims.json`))).toMatchObject({ risky: { author: "human" } });
     expect((await hand(ben, file)).items.filter((i) => i.state !== "same")).toEqual([]);
@@ -228,6 +232,14 @@ describe("a round trip", () => {
 });
 
 describe("who may", () => {
+  it("a viewer sees what somebody has and ordered, and can't change it (Q0115)", async () => {
+    const vera = await onServer("Vera", "viewer"), before = text(B, `${card}/production/buying.json`);
+    expect((await vera.call("bom.plan", { cell: "card-a" })).plan.build).toEqual({ "As drawn": 2 });
+    await expect(vera.call("bom.setPlan", { cell: "card-a", change: { have: { x: 1 } } })).rejects.toThrow(/view/i);
+    expect(text(B, `${card}/production/buying.json`)).toBe(before);
+    await expect(vera.call("bom.setLines", { cell: "card-a", change: { got: "buy" } })).rejects.toThrow(/view/i);
+  });
+
   it("only an owner takes a file in; an editor makes one", async () => {
     const { file } = await download(ben, "workstation"), before = snapshot(B);
     const vi = await onServer("Vi", "viewer"), ed = await onServer("Eddie", "editor"), olga = await onServer("Olga", "owner");

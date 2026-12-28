@@ -113,7 +113,7 @@ import {
   designKey,
   refOfSymbol,
   SIM_KEEP_RAW_DEFAULT,
-  checkFootprints, compareFootprintPads, footprintPadNumbers, partNumbersOf, partSymbol, type Prefs, type PythonPrefs, type ShownTo } from "@zhinu/core";
+  checkFootprints, compareFootprintPads, footprintPadNumbers, partNumbersOf, partSymbol, type Prefs, type PythonPrefs, type ShownTo, checkBomView, type WholeBom } from "@zhinu/core";
 import { compareConnectivity, toSimpleNets, exportNetlist, importAltium, importKicadSchematic, importOrcad, importPadsLogic, isStepFile, NETLIST_KINDS, netlistCommands, parseNetlist, parseSymbolLibrary } from "@zhinu/kicad-io";
 import { isAbsolute, join } from "node:path";
 import { AiHost } from "./ai/host.ts";
@@ -179,8 +179,8 @@ import { UnitContextHost } from "./context/index.ts";
 import { unitHandlers } from "./context/handlers.ts";
 import { partHandlers } from "./parts/handlers.ts";
 import { PartSearchHost, type PartSearchOptions } from "./parts/host.ts";
-import { fittingsOf, fittingsText, schematicFittings } from "./fab-fitting.ts";
-import { jlcFolder, withSchematicFields, writeJlcFabPackage } from "./fab-package.ts";
+import { builtOtherwise, type CellAsBuilt, fittingsOf, fittingsText, schematicFittings, otherCellsPlaced } from "./fab-fitting.ts";
+import { type FabPackageOptions, jlcFolder, withSchematicFields, writeJlcFabPackage } from "./fab-package.ts";
 import { simHandlers } from "./sim/handlers.ts";
 import { ArduinoLibraries } from "./code/library-add.ts";
 import { CodeHost } from "./code/handlers.ts";
@@ -195,6 +195,7 @@ import { PythonRunner } from "./python/runner.ts";
 import { prepareRuns } from "./sim/files.ts";
 import { systemHandlers } from "./system.ts";
 import { cellTableHandlers, projectForRow, readTable } from "./cell-table-host.ts";
+import { wholeBomHandlers } from "./whole-bom-host.ts";
 import { unitsHandlers, writerOf } from "./units.ts";
 import { FaultsKept, faultsHandlers } from "./faults.ts";
 import { answersHandlers, parseTranslation, TRANSLATE_SYSTEM, translatePrompt } from "./answers.ts";
@@ -214,7 +215,7 @@ import { diagnosisHandlers } from "./diagnosis.ts";
 import { deviceOf, isAgentBrowser, SessionMapHost } from "./session-map.ts";
 import { DEFAULT_CONFIG, probeOpenAICompat } from "@zhinu/agent";
 import { boardsOf, parseVerdict, quickNetlist, VERIFY_SYSTEM, verifyCandidates, verifyPrompt } from "@zhinu/core";
-import { clampStep, fnv1a64, GUIDE_ID, GUIDES, makeReal, REAL_ID, realText, NetlistCache, cellSymbolPins, DIGITAL_FILE, type CommandCall, notesForExport, notesSummary } from "@zhinu/core";
+import { clampStep, fnv1a64, GUIDE_ID, GUIDES, makeReal, REAL_ID, realText, NetlistCache, cellSymbolPins, DIGITAL_FILE, type CommandCall, JLC_DRAWN_IN_PLACE, notesForExport, notesSummary } from "@zhinu/core";
 import { editCellHeadless, writeDerivedFiles } from "./cell-edit.ts";
 import { type CellRowsTable, type CellThere, type FileMap, cellFolderName, cellNameKey, filesHash, takenWords, type FeaturesState, kbRootOf, modelRecordLine, pageList, schematicRefs, withoutKbEnv } from "@zhinu/core";
 import { UndoRefused, undoNote, shortActor, type UndoReply, agentEditsDefault, agentEditsOf, CLAUDE_CODE_MODE_DEFAULT, isClaudeCodeMode } from "@zhinu/core";
@@ -279,6 +280,8 @@ METHOD_CAPABILITIES["knowledge.verifyWithModel"] = "review_verify";
 METHOD_CAPABILITIES["explorer.roots.setShared"] = "admin";
 METHOD_CAPABILITIES["voice.configure"] = "admin";
 METHOD_CAPABILITIES["image.schematic"] = "edit_design";
+// A cell's buying file, and the lines added to its BOM by hand (Q0115).
+for (const m of ["bom.setPlan", "bom.setLines"]) METHOD_CAPABILITIES[m] = "edit_design";
 // Taking in a project from another Qixi (Q0063).
 METHOD_CAPABILITIES["project.copy.take"] = "edit_design";
 // Porting (D0509): reading files the person names anywhere on this computer is for those who may edit, like datasheet.read.
@@ -612,6 +615,11 @@ export class Session {
   private libraries = new SymbolLibraries();
   /** Zhinü's part libraries: the generic one and the workspace's libraries/ folders (D0206, D0207). */
   private partLibraries = new PartLibraries(() => this.workspace);
+  /** The folder of an open cell in the knowledge base (relative); undefined: it isn't in it (a KiCad demo). */
+  private bomCellDir(id: string): string | undefined {
+    const dir = this.workspace && designDir(this.workspace, id);
+    return dir ? cellOfDesignDir(relKey(this.workspace!, dir)) : undefined;
+  }
   /** Getting the shared parts library (Qixi Q0057): a person's click, never by itself. */
   private sharedLibrary = new SharedLibrary({
     kb: () => this.workspace,
@@ -2817,6 +2825,17 @@ export class Session {
   /** Each window's exchanges since its chat started, for the person's other chats (D0291). */
   private chatLog = new ChatWindowLog();
 
+  /** An agent wants what only its person can allow: a card in their chat, waited for. Throws unless they say yes. */
+  private async askItsPerson(c: Client, card: { tool: string; title: string; detail?: string; reason?: string }): Promise<void> {
+    const who = personOf(c.actor!);
+    const mine = [...this.clients.values()].filter((x) => x.actor?.kind === "human" && personOf(x.actor) === who);
+    const own = this.ownWindow(c), window = mine.find((x) => x.id === own) ?? mine.sort((x, y) => y.active - x.active)[0];
+    if (!window) throw new Error("Not done: this needs your person's yes in Qixi's chat, and they have no Qixi window open. Ask them to open one");
+    const r = await this.chat.askPerson(window.id, who, { from: "The agent", ...card }, { asker: c.id });
+    if (r.answer === "cancelled") throw new Error("Not done: nobody answered the card in the chat. Tell your person what you need and why");
+    if (r.answer !== "allow") throw new Error(`Not done: ${r.by ?? "your person"} said no in the chat. Don't try another way to get it; ask what they'd like instead`);
+  }
+
   /** The window a caller chats from: a person's own connection, or the window an agent follows (D0189). */
   private ownWindow(c: Client): string | undefined {
     return c.actor?.kind === "human" ? c.id : c.follow;
@@ -4045,7 +4064,7 @@ export class Session {
       const r = exportDesign(forRow?.project ?? e.state, exportsDirOf(base, forRow?.row ? `kicad-${forRow.row.replace(/[^\w.-]+/g, "_")}` : "kicad"), d.own ? undefined : d.dir, { hasBoard: !!this.boardWhere(), ...(this.workspace ? { designFolder: base } : {}), ...(symbolViews ? { symbolViews } : {}), ...(notes ? { notes } : {}) });
       this.toDesign(d.id, "files", { designId: d.id });
       // The notes written as sheet text (Qixi Q0026): an export with notes says how many and which.
-      return { ...r, notes: notesSummary(notesForExport(e.state, "kicad", notes).notes) };
+      return { ...r, ...(forRow?.checks ? { checks: forRow.checks } : {}), notes: notesSummary(notesForExport(e.state, "kicad", notes).notes) };
     },
     // The schematic as PDF, one file per page, with the notes picked for it (Qixi Q0026).
     "cell.exportPdf": async ({ notes }) => {
@@ -4061,7 +4080,7 @@ export class Session {
       return { dir, files: r.files.map((f) => f.name), notes: notesSummary(r.notes) };
     },
     // JLC fab package (D0180, add-on "fab"): Gerbers + drill through kicad-cli, BOM and CPL in JLC's layout.
-    "fab.jlc": async ({ excludeDnp, writer, row, notes }) => {
+    "fab.jlc": async ({ excludeDnp, writer, row, notes, placeAsDrawn }, client) => {
       const d = this.design;
       if (!d) throw new Error("Open a cell first");
       const where = this.boardWhere();
@@ -4095,9 +4114,23 @@ export class Session {
       const cellsOld = layout ? this.layoutEd.cellsOld() : undefined;
       const marksUnsure = placed && fittingsText(placed);
       const remark = hasOwn && !layout ? `This package is of the KiCad file ${pcb}, not of the cell's own layout, which may differ from it.` : [own?.flips, cellsOld, marksUnsure].filter(Boolean).join(" ");
-      const r = await writeJlcFabPackage(source, { outDir, technologies: workspaceTechnologies(this.workspace), ...(writer ? { writer } : {}), ...(remark ? { remark } : {}), ...(layout ? { layout, pours: own!.pours ?? {}, name: d.id.replace(/[^\w.-]+/g, "_") } : {}), ...(excludeDnp !== undefined ? { excludeDnp } : {}), ...(fittings ? { fittings } : {}), ...(this.parts.jlc.status().imported ? { jlcInfo: (c: string) => this.parts.jlc.info(c) } : {}) });
-      // Notes for the fab (Qixi Q0026): the ones picked for the fab package, as notes.txt beside the files; none, no file.
       const fabNotes = this.engine ? notesForExport(this.engine.state, "fab", notes).notes : [];
+      // A cell with configs: the layout on the board may be the one of another config, or of the drawing.
+      const cellsHere = this.otherCells(), otherCells = layout && state && cellsHere && this.workspaceCellTable()?.table?.rows.length ? otherCellsPlaced(own!.db, state, cellsHere) : [];
+      const asBuilt: CellAsBuilt = (cell, config) => {
+        const r = projectForRow(this.workspace, cell.dir, cell.project, config);
+        return r.by && r.row !== undefined ? { row: r.row, project: r.project, partConfigs: r.by.partConfigs, ...(r.simulation ? { simulation: true } : {}) } : undefined;
+      };
+      const otherwise = layout && state && this.workspace ? builtOtherwise(own!.db, state, applied?.by?.partConfigs ?? {}, cellsHere, asBuilt) : [];
+      const what: FabPackageOptions = { outDir, ...(otherwise.length ? { builtOtherwise: otherwise } : {}), ...(otherCells.length ? { otherCells } : {}), ...(applied?.by ? { config: applied.by } : {}), technologies: workspaceTechnologies(this.workspace), ...(writer ? { writer } : {}), ...(remark ? { remark } : {}), ...(layout ? { layout, pours: own!.pours ?? {}, name: d.id.replace(/[^\w.-]+/g, "_") } : {}), ...(excludeDnp !== undefined ? { excludeDnp } : {}), ...(fittings ? { fittings } : {}), ...(this.parts.jlc.status().imported ? { jlcInfo: (c: string) => this.parts.jlc.info(c) } : {}) };
+      // A block with another cell's layout on the board is refused; going on is a person's to say, so an agent's is asked for.
+      const yes = placeAsDrawn && client.actor.kind !== "agent" ? { placeAsDrawn } : {};
+      const r = await writeJlcFabPackage(source, { ...what, ...yes }).catch(async (e: Error) => {
+        if (!placeAsDrawn || yes.placeAsDrawn || !e.message.startsWith(JLC_DRAWN_IN_PLACE)) throw e;
+        await this.askItsPerson(client, { tool: "fab", title: `Write the JLC files ${row ? `for config ${row} ` : ""}with the parts of the cells that are on the board`, detail: e.message.slice(JLC_DRAWN_IN_PLACE.length).trim() });
+        return writeJlcFabPackage(source, { ...what, placeAsDrawn: true });
+      });
+      // Notes for the fab (Qixi Q0026): the ones picked for the fab package, as notes.txt beside the files; none, no file.
       const notesFile = join(outDir, "notes.txt");
       if (fabNotes.length) writeFileSync(notesFile, `${fabNotes.map((n) => `${n.text}${n.about.length ? `\n  (about ${n.about.join(", ")})` : ""}`).join("\n\n")}\n`);
       else rmSync(notesFile, { force: true });
@@ -4105,7 +4138,7 @@ export class Session {
       return {
         notes: notesSummary(fabNotes),
         dir: outDir, files: [r.gerberZip, r.bom, r.cpl, r.report, ...(fabNotes.length ? [notesFile] : [])].map((f) => basename(f)), text: r.text, ok: r.check.ok, problems: r.check.problems,
-        placements: r.assembly.cpl.length, bomLines: r.assembly.bom.length, noLcsc: r.assembly.noLcsc, unfitted: r.assembly.unfitted, notInConfig: r.assembly.notInConfig, markedOnBoardOnly: r.assembly.markedOnBoardOnly, ...(cellsOld ? { cellsOld } : {}), ...(marksUnsure ? { marksUnsure } : {}),
+        placements: r.assembly.cpl.length, bomLines: r.assembly.bom.length, noLcsc: r.assembly.noLcsc, unfitted: r.assembly.unfitted, notInConfig: r.assembly.notInConfig, markedOnBoardOnly: r.assembly.markedOnBoardOnly, ...(r.numbers.length ? { numbers: r.numbers } : {}), ...(cellsOld ? { cellsOld } : {}), ...(marksUnsure ? { marksUnsure } : {}),
         corrected: r.assembly.cpl.filter((c) => c.correction).map((c) => c.designator), ...(r.library ? { library: r.library } : {}),
       };
     },
@@ -5196,6 +5229,21 @@ export class Session {
         for (const id of new Set([...this.opened.keys()])) this.toDesign(id, "files", { designId: id });
       },
     }),
+    // The whole BOM and its buying file (Qixi Q0115): packages/server/src/whole-bom-host.ts.
+    ...wholeBomHandlers({
+      workspace: () => this.workspace,
+      openCell: () => {
+        const d = this.design, e = this.engine, dir = d && this.bomCellDir(d.id);
+        return d && e ? { ...(dir ? { dir } : {}), id: d.id, state: e.state, board: !!this.boardWhere() } : undefined;
+      },
+      live: () => new Map([...this.opened].flatMap(([id, o]) => ((dir) => (dir ? [[dir, o.engine.state] as const] : []))(this.bomCellDir(id)))),
+      libraries: () => this.partLibraries,
+      changed: (cell, plan) => this.broadcast("buying", { cell, plan }),
+      linesChanged: (path) => {
+        this.broadcast("kbChanged", { paths: [path], items: { created: [], removed: [] } });
+        for (const id of [...this.opened.keys()]) this.toDesign(id, "files", { designId: id });
+      },
+    }),
     // Kept layout measurements (e11, D0495): packages/server/src/layout-measure.ts; not edits, allowed in view only.
     ...layoutMeasureHandlers({
       folder: () => (this.workspace && this.design ? designDir(this.workspace, this.design.id) : undefined),
@@ -5396,6 +5444,17 @@ export class Session {
       }
       return { delivered };
     },
+    // The BOM & configs window (Qixi Q0115): checked against the cell's own variants, then to the person's windows.
+    "view.bom": async (raw, client) => {
+      const w: WholeBom = await this.handlers["bom.whole"](raw.cell ? { cell: String(raw.cell) } : {}, client);
+      const req = { ...checkBomView(raw, w), cell: w.cell };
+      let delivered = 0;
+      for (const c of this.windowsFor(client)) {
+        this.send(c, { event: "bomView", data: { ...req, here: this.designIdOf(c) === w.cell, by: client.actor } });
+        delivered++;
+      }
+      return { delivered, cell: w.cell };
+    },
     // Browser-kept settings (theme, key strip; batch 29 f3, D0498): to every window of the person the asker acts for,
     // whatever cell or app it shows (Zhinü and Niulang both apply it), not only those on the asker's cell.
     "view.setLocal": (raw, client) => {
@@ -5511,14 +5570,8 @@ export class Session {
     ...this.arduino.handlers({
       // D0540: an agent's download waits for its person, in their chat; which of the two it is, only they choose (prefs.set).
       ask: async (c, card) => {
-        const who = personOf(c.actor);
-        if (this.prefs.get(who).agentLibraries === "go") return;
-        const mine = [...this.clients.values()].filter((x) => x.actor?.kind === "human" && personOf(x.actor) === who);
-        const own = this.ownWindow(c as Client), window = mine.find((x) => x.id === own) ?? mine.sort((x, y) => y.active - x.active)[0];
-        if (!window) throw new Error("Not done: this needs your person's yes in Qixi's chat, and they have no Qixi window open. Ask them to open one");
-        const r = await this.chat.askPerson(window.id, who, { tool: "arduino", from: "The agent", ...card }, { asker: (c as Client).id });
-        if (r.answer === "cancelled") throw new Error("Not done: nobody answered the card in the chat. Tell your person what you need and why");
-        if (r.answer !== "allow") throw new Error(`Not done: ${r.by ?? "your person"} said no in the chat. Don't try another way to get it; ask what they'd like instead`);
+        if (this.prefs.get(personOf(c.actor)).agentLibraries === "go") return;
+        await this.askItsPerson(c as Client, { tool: "arduino", ...card });
       },
     }),
     ...textHandlers({

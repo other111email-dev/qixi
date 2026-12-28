@@ -1,6 +1,6 @@
 /** The Workspace tree's view rows, the same in both apps (batch 34 w1, Qixi Q0029). */
 import { describe, expect, it } from "vitest";
-import { ADD_VIEW_ROW, cellViewRows, cellViewsText, KNOWLEDGE_ICON, KNOWLEDGE_ROW, listedViews, viewOfRowKey } from "./view-rows.ts";
+import { ADD_VIEW_ROW, cellViewRows, cellViewsText, KNOWLEDGE_ICON, KNOWLEDGE_ROW, listedViews, viewOfRowKey, withBom } from "./view-rows.ts";
 
 describe("cell view rows (Q0029)", () => {
   it("lists only the tree's views, in one order, whatever the folders' order", () => {
@@ -46,6 +46,9 @@ describe("cell view rows (Q0029)", () => {
   it("a breadboard is no view (Q0072): the cell has an Assembly, one row, with nothing under it", () => {
     expect(listedViews(["breadboard", "3d", "layout", "schematic"])).toEqual(["schematic", "layout", "3d", "assembly"]);
     expect(listedViews(["breadboard", "assembly"])).toEqual(["assembly"]);
+    // A project's assembly has a BOM without a config folder (Qixi Q0115).
+    expect(listedViews(withBom(["breadboard", "assembly"]))).toEqual(["config", "assembly"]);
+    expect(listedViews(withBom(["breadboard", "3d"]))).toEqual(["3d", "assembly"]);
     const row = cellViewRows("niulang", "dimmer", [{ key: "assembly" }])[0]!;
     expect([row.label, row.children, viewOfRowKey(row.key)]).toEqual(["Assembly", undefined, "assembly"]);
     expect(viewOfRowKey("view:breadboard")).toBeUndefined();

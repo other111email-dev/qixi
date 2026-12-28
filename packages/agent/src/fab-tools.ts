@@ -16,9 +16,11 @@ export const FAB_TOOLS: ToolDef[] = [
     {
       excludeDnp: z.boolean().optional().describe("Leave parts marked \"do not populate\" out of the BOM and CPL. Leave this away: Zhinü's rule applies (they are left out of both, and the answer names them). false only when the person asks for them to be ordered"),
       writer: z.enum(["zhinu", "kicad"]).default("zhinu").describe("Who plots the Gerbers and drill files: Zhinü's own writers (no KiCad needed) or kicad-cli (needs KiCad 9 and a .kicad_pcb)"),
+      config: z.string().optional().describe("A config of the cell (cell_configs): its parts and values, in a folder of its own. Left away: as drawn"),
+      place_as_drawn: z.boolean().optional().describe("Only after a refusal because the board has another cell's layout in a block's place, and only when the person wants the files all the same: they are asked in the chat, and it is written on their yes"),
     },
-    async ({ excludeDnp, writer }, ctx) => {
-      const r = await ctx.call("fab.jlc", { ...(excludeDnp !== undefined ? { excludeDnp } : {}), writer });
+    async ({ excludeDnp, writer, config, place_as_drawn }, ctx) => {
+      const r = await ctx.call("fab.jlc", { ...(excludeDnp !== undefined ? { excludeDnp } : {}), writer, ...(config ? { row: config } : {}), ...(place_as_drawn ? { placeAsDrawn: true } : {}) });
       return `${r.ok ? "Written" : "Written, but the check found problems"}: ${r.files.join(", ")} in ${r.dir}${r.notes ? `\nNotes for the fab (notes.txt; Q0026, picked with notes_for_export target fab): ${r.notes}.` : ""}\n\n${r.text}`;
     },
   ),

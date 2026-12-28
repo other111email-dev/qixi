@@ -9,7 +9,7 @@
  * carries provenance like any other edit. Other CSVs are read-only.
  * Portable (D0019): no DOM, no Node.
  */
-import { bomRows, refRanges } from "./bom.ts";
+import { type BomOptions, bomRows, refRanges } from "./bom.ts";
 import { type NetlistResult, sheetInstances } from "./connectivity.ts";
 import type { CommandCall } from "./engine.ts";
 import { strNumCmp } from "./erc.ts";
@@ -101,7 +101,7 @@ function partsByRef(project: Project): Map<string, TablePart & { fields: Record<
 
 /** The BOM (D0047's grouping, same as KiCad's): Value and Footprint edit every part in the row. */
 /** `excludeDnp`: a cell table row's BOM (Qixi Q0007): its unfitted parts left out, as `kicad-cli … --exclude-dnp`. */
-export function bomTable(project: Project, opts: { excludeDnp?: boolean } = {}): DataTable {
+export function bomTable(project: Project, opts: BomOptions = {}): DataTable {
   const parts = partsByRef(project);
   return {
     kind: "bom",
