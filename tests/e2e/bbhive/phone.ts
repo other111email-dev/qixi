@@ -41,15 +41,16 @@ const same = (what: string, is: unknown, want: unknown) => {
 };
 
 interface Node { text: string; kind: string; app: string; on: boolean; chosen: boolean; box: [number, number, number, number] }
-function screen(): Node[] {
-  sh("uiautomator dump /sdcard/ui.xml");
+/** `all`: every window, as the little menu over marked text is one of its own. */
+function screen(all = false): Node[] {
+  sh(`uiautomator dump ${all ? "--windows " : ""}/sdcard/ui.xml`);
   const plain = (s: string) => s.replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n))).replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
   return [...sh("cat /sdcard/ui.xml").matchAll(/<node ([^>]*)>/g)].map(([, all]) => {
     const get = (k: string) => plain(new RegExp(`(?:^| )${k}="([^"]*)"`).exec(all!)?.[1] ?? "");
     return { text: [get("text"), get("content-desc"), get("hint")].filter(Boolean).join(" | "), kind: get("class"), app: get("package"), on: get("enabled") === "true", chosen: get("selected") === "true", box: [...get("bounds").matchAll(/\d+/g)].map(Number) as Node["box"] };
   });
 }
-const find = (words: RegExp, kind = /./) => screen().filter((n) => words.test(n.text) && kind.test(n.kind) && n.box[2] > n.box[0] && n.box[3] > n.box[1]).at(-1);
+const find = (words: RegExp, kind = /./, all = false) => screen(all).filter((n) => words.test(n.text) && kind.test(n.kind) && n.box[2] > n.box[0] && n.box[3] > n.box[1]).at(-1);
 const see = (words: RegExp, kind?: RegExp, ms?: number) => until(`${words} on the screen`, () => find(words, kind), ms);
 async function tap(words: RegExp, kind?: RegExp, ms?: number): Promise<void> {
   const { box: [l, t, r, b] } = await until(`${words} to tap`, () => { const n = find(words, kind); return n?.on ? n : undefined; }, ms);
@@ -71,8 +72,18 @@ async function answer(text: string): Promise<void> {
 /** In the phone's own share sheet: this app. */
 async function choose(app: RegExp): Promise<void> {
   await until("the share sheet", () => /intentresolver|ResolverActivity|ChooserActivity/.test(sh("dumpsys window | grep mCurrentFocus")));
-  await tap(app, undefined, 40_000);
+  const { box: [l, t, r, b] } = await offered(app);
+  sh(`input tap ${(l + r) >> 1} ${(t + b) >> 1}`);
 }
+/** The sheet shows a few apps at first; all of them once it is pulled up. */
+const offered = (app: RegExp) => until(`${app} in the share sheet`, async () => {
+  const n = find(app);
+  if (!n) {
+    sh("input swipe 540 1800 540 700 250");
+    await sleep(700);
+  }
+  return n;
+}, 40_000);
 const given = () => sh(`cat /data/user/0/${OTHER}/files/given.txt`);
 
 const failures: string[] = [], began = Date.now();
@@ -89,6 +100,7 @@ async function check(what: string, run: () => Promise<void>): Promise<void> {
       shot(`failed-${what.replace(/\W+/g, "-").slice(0, 40)}`);
       console.log(`      in front: ${front()}; on the screen: ${screen().map((x) => x.text).filter(Boolean).join(" / ").slice(0, 900)}`);
       sh("cmd connectivity airplane-mode disable");
+      key("HOME");
     } catch { /* the picture is all there is */ }
   }
 }
@@ -162,7 +174,7 @@ await check("a message written on the server shows up while the app is open, as 
 await check("an answer shared from another app: shown whole with who said it and who reads it, posted only on Post", async () => {
   await answer(SAID);
   await tap(/^Share the answer$/);
-  await until("the share sheet", () => find(/^bbhive\b/), 40_000);
+  await offered(/^bbhive\b/);
   shot("share-sheet");
   await choose(/^bbhive\b/);
   await see(/It begins with: From ChatGPT, passed on by Ben:/);
@@ -287,7 +299,7 @@ await check("Copy on one message, and Paste an answer: the clipboard both ways, 
 await check("Give to … on one message: the share sheet, and the other app gets who wrote what", async () => {
   hive();
   await ofMei(/^Give to …$/);
-  await until("the share sheet", () => find(/^Made-up AI\b/), 40_000);
+  await offered(/^Made-up AI\b/);
   if (find(/^bbhive$/)) throw new Error("bbhive offers itself");
   shot("give-share-sheet");
   await choose(/^Made-up AI\b/);
@@ -299,7 +311,7 @@ await check("all new ones: given once an app was chosen, not when the sheet was 
   const count = (await room()).length;
   hive();
   await tap(new RegExp(`^Give all ${count} new to …$`));
-  await until("the share sheet", () => find(/^Made-up AI\b/), 40_000);
+  await offered(/^Made-up AI\b/);
   key("BACK");
   await see(new RegExp(`^Give all ${count} new to …$`));
   await tap(new RegExp(`^Give all ${count} new to …$`));
@@ -335,10 +347,15 @@ await check("marked text: bbhive beside Copy", async () => {
   await answer("Markedword");
   const { box: [l, t, , b] } = await see(/^Markedword$/);
   sh(`input swipe ${l + 60} ${(t + b) >> 1} ${l + 60} ${(t + b) >> 1} 900`);
-  await see(/^Copy$/);
-  if (!find(/^bbhive$/)) await tap(/More options/);
+  const menu = async (words: RegExp) => {
+    const { box: [x, y, x2, y2] } = await until(`${words} in the menu`, () => find(words, undefined, true));
+    return () => sh(`input tap ${(x + x2) >> 1} ${(y + y2) >> 1}`);
+  };
+  await menu(/^Copy$/);
+  if (!find(/^bbhive$/, undefined, true)) (await menu(/More options/))();
+  const ours = await menu(/^bbhive$/);
   shot("marked-text");
-  await tap(/^bbhive$/);
+  ours();
   await see(/It begins with: From /);
   await see(/^Markedword$/);
   await tap(/^Cancel$/, /Button/);

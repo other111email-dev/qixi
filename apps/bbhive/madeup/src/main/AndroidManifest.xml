@@ -1,5 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Without this Android shows no other app's action where text is marked in this one. An AI app has to ask for it too. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.PROCESS_TEXT" />
+            <data android:mimeType="text/plain" />
+        </intent>
+    </queries>
+
     <application android:label="Made-up AI" android:theme="@android:style/Theme.DeviceDefault.DayNight">
         <activity android:name=".Main" android:exported="true" android:launchMode="singleTask">
             <intent-filter>
