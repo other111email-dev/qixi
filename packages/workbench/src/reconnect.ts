@@ -37,6 +37,14 @@ let held = false;
 /** A list of files or the camera is open for a field here: what is picked comes a moment after the page is in sight again, and a reload would throw it away. */
 let picking = false;
 const PICKED_MS = 3000;
+let picked: ReturnType<typeof setTimeout> | undefined;
+/** The camera or the microphone is in use here: the page waits as long as that takes, then goes by itself. */
+const busy = new Set<object>();
+export function pageBusy(): () => void {
+  const one = {};
+  busy.add(one);
+  return () => void busy.delete(one);
+}
 const watched = new WeakSet<Window>();
 /** When somebody last came back to this page. */
 let seenAt = -Infinity;
@@ -51,8 +59,12 @@ function onSeen(f: () => void): () => void {
 export function watchTyping(win: Window): void {
   if (watched.has(win)) return;
   watched.add(win);
-  if (win === globalThis.window) onSeen(() => ((seenAt = Date.now()), void setTimeout(() => (picking = false), PICKED_MS)));
-  win.addEventListener("click", (e) => (e.target as Element | null)?.matches?.('input[type="file"]') && (picking = true), { capture: true });
+  if (win === globalThis.window) onSeen(() => {
+    seenAt = Date.now();
+    clearTimeout(picked);
+    picked = setTimeout(() => (picking = false), PICKED_MS);
+  });
+  win.addEventListener("click", (e) => (e.target as Element | null)?.matches?.('input[type="file"]') && (clearTimeout(picked), (picking = true)), { capture: true });
   for (const e of ["change", "cancel"] as const) win.addEventListener(e, () => (picking = false), { capture: true, passive: true });
   win.addEventListener("input", (e) => {
     if (!(e.target as Element | null)?.closest?.(`[${KEPT_FIELD}], input[type="search"]`)) typed = true;
@@ -70,6 +82,12 @@ interface Keeper {
   keep(): boolean | "wait";
   /** The page reloads now. */
   leave?(): void;
+  /** The page reloads now although this couldn't be kept: the person wants it so. */
+  lose?(): void;
+  /** What a reload now would lose, in words, for the notice. */
+  loses?(): string | undefined;
+  /** The browser asked whether to leave, and the page is still here. */
+  stay?(): void;
 }
 const keepers = new Set<Keeper>();
 export function keepOverReload(k: Keeper): () => void {
@@ -114,13 +132,15 @@ export const lostNow = (): Lost | undefined => says;
 /** What to say while this page has no connection; undefined while it has one. */
 export const useConnectionLost = (): Lost | undefined => useSyncExternalStore(subscribe, lostNow);
 
+const LEAVES = "Leaves this page as it is now. Programs and text files you changed, and what waits in the chat, are kept; its photos and files only where the browser has room, and you are told if not. Anything else that isn't saved is lost";
+
 /** The page's lines (the page's own, a window's on another cell) that are silent and may still carry something. */
 const silentLines = new Set<object>();
 let away = false, loading = false;
 function tellSilent(): void {
   silent = silentLines.size ? {
     words: `${away ? SILENT_AWAY : SILENT}${popoutWindows.list().length ? " Loading it again closes its popped-out windows." : ""}`,
-    button: { label: "Load again", title: "Leaves this page as it is now. Programs and text files you changed, and what waits in the chat, are kept; anything else that isn't saved is lost", run: () => void loadAgain() },
+    button: { label: "Load again", title: LEAVES, run: () => void loadAgain() },
   } : undefined;
   listeners.forEach((f) => f());
 }
@@ -136,11 +156,20 @@ async function loadAgain(): Promise<void> {
   if (is === "away") return ((away = true), tellSilent());
   await leavePage(is, 0);
 }
+/** Somebody may answer "Stay" to the browser's own question: then closing the page has to ask again. */
+let asks = false;
+function watchStay(): void {
+  if (asks) return;
+  asks = true;
+  // A moment later: every listener has been heard, and the question is answered.
+  window.addEventListener("beforeunload", (e) => void setTimeout(() => { if (e.defaultPrevented) for (const k of keepers) k.stay?.(); }, 0));
+}
 /** The page goes now: what can be kept is, and the tab doesn't ask. */
 async function leavePage(is: "back" | "signed-out", n: number): Promise<void> {
   // The person said go: a photo that is just being put away gets a moment still.
   for (const end = Date.now() + 3000; Date.now() < end && [...keepers].some((k) => k.keep() === "wait");) await new Promise((r) => setTimeout(r, 100));
-  for (const k of keepers) if (k.keep()) k.leave?.();
+  for (const k of keepers) if (k.keep()) k.leave?.(); else k.lose?.();
+  watchStay();
   try {
     sessionStorage.setItem(KEY, JSON.stringify({ at: Date.now(), n }));
   } catch { /* full: only the longer pauses are lost */ }
@@ -228,7 +257,7 @@ export function connectionLost(): void {
     asking = false;
     if (is === "away") return pause();
     const quiet = QUIET_MS - (Date.now() - lastKey);
-    if (quiet > 0 || held || picking || silentLines.size) return wait(Math.max(quiet, 500));
+    if (quiet > 0 || held || picking || busy.size || silentLines.size) return wait(Math.max(quiet, 500));
     // A window nobody watched: someone may have typed in it.
     const kept = typed || !watched.has(window) ? [false] : [...keepers].map((k) => k.keep());
     if (!kept.includes(false) && kept.includes("wait") && Date.now() - (keeping ??= Date.now()) < KEEP_MS) return wait(300);
@@ -236,15 +265,21 @@ export function connectionLost(): void {
     const free = kept.every((k) => k === true);
     popped = free && popoutWindows.list().length > 0;
     if (free && !popped) return go(is);
+    const goes = [...keepers].flatMap((k) => k.loses?.() ?? []).join(" and ");
     say({
-      words: popped ? (is === "back" ? BACK_POPPED : SIGNED_OUT_POPPED) : is === "back" ? BACK : SIGNED_OUT,
+      words: popped ? (is === "back" ? BACK_POPPED : SIGNED_OUT_POPPED)
+        : is === "back" && goes && !typed ? `Qixi is back. Loading this page again loses ${goes}, so it stays as it is: copy what you need, then reload.`
+        : `${is === "back" ? BACK : SIGNED_OUT}${goes ? ` Leaving this page also loses ${goes}.` : ""}`,
       button: {
-        label: is === "back" ? "Reload" : "To the sign-in page", title: "Leaves this page as it is now. Programs and text files you changed, and what waits in the chat, are kept; anything else that isn't saved is lost",
+        label: is === "back" ? "Reload" : "To the sign-in page", title: LEAVES,
         run: () => void ask().then((now) => {
           if (now !== "away") return go(now);
           // Away again: a reload would end on the browser's own error page.
           popped = false;
-          say({ words: LOST }); // at once: a button was pressed
+          // At once: a button was pressed. What was to be said later, to a page nobody looked at, is over.
+          clearTimeout(hush);
+          hush = undefined;
+          say({ words: LOST });
           pause();
         }),
       },

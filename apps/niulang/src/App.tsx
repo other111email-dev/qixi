@@ -99,7 +99,7 @@ type Theme = ReturnType<typeof useTheme>;
 function Connected({ client, me, theme }: { client: NiulangClient; me: Actor; theme: Theme }) {
   const app = useAppState(client, me, theme.dark), phone = usePhoneLayout();
   // The page loaded itself again: what waited in the chat is there still (Zhinü D0534).
-  useEffect(() => chatStore.kept.bringBack(me.id, "niulang"), [me.id]);
+  useEffect(() => chatStore.kept.bringBack(client.hello.access?.id ?? me.id, "niulang"), [client, me.id]);
   // Up to four 3D windows, each on its own cell (batch 26 N3, Niulang 0221): one cell state per window, fixed in number
   // (hooks can't be made per window as they open), idle until its window opens. The one in front is `state`: the keys,
   // the chat, the Workspace, the bar and every window that isn't a 3D window follow it.

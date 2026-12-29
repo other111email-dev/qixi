@@ -110,7 +110,7 @@ const times = (took: number[]) => {
 };
 const shot = async (p: Page, name: string) => void (SHOTS && (await p.screenshot({ path: `${SHOTS}/${name}.png` })));
 
-let rpc: SessionClient, thread = "", mei = "", kai = "", lin = "";
+let rpc: SessionClient, thread = "", mei = "", kai = "", lin = "", ann = "", joy = "";
 /** The owner's part, and away again: two servers and two browsers are near a test run's memory limit. */
 test.beforeAll(async ({ browser }) => {
   test.setTimeout(180_000);
@@ -146,7 +146,7 @@ test.beforeAll(async ({ browser }) => {
     await f.getByRole("button", { name: /^(Done|Close)$/ }).click();
     return url;
   };
-  mei = await invite("Mei"), kai = await invite("Kai"), lin = await invite("Lin");
+  mei = await invite("Mei"), kai = await invite("Kai"), lin = await invite("Lin"), ann = await invite("Ann"), joy = await invite("Joy");
   await ben.context().close();
 });
 test.afterAll(() => rpc?.close());
@@ -278,5 +278,77 @@ test("in Niulang too; and whoever signs in next on this browser doesn't get the 
   await p.reload();
   await expect(box(p)).toHaveValue("Kai's secret", { timeout: 60_000 });
 
+  await p.context().close();
+});
+
+/** A signed-in phone with the cell and the whole chat open; and what waits to go with the next message. */
+const inChat = async (browser: Browser, url: string) => {
+  const x = await phone(browser), { p } = x;
+  await signIn(p, url);
+  await expect(p.locator(".phone-conn.conn-live")).toBeAttached({ timeout: 60_000 });
+  await p.goto(`${BASE}/?design=knob-dimmer`);
+  await expect(p.locator('.app[data-design="knob-dimmer"]')).toBeVisible({ timeout: 60_000 });
+  await whole(p);
+  return { ...x, waits: p.getByLabel("Attached to your next message").locator("figure") };
+};
+test("the line goes with the camera open inside the page: it stays until its photo is taken, and the photo comes over the reload", async ({ browser }) => {
+  test.setTimeout(240_000);
+  const { p, cut, waits } = await inChat(browser, ann);
+  // A camera that is always there, in any browser.
+  await p.evaluate(() => {
+    const c = Object.assign(document.createElement("canvas"), { width: 320, height: 240 }), x = c.getContext("2d")!;
+    setInterval(() => ((x.fillStyle = `hsl(${Date.now() / 20 % 360} 60% 50%)`), x.fillRect(0, 0, 320, 240)), 100);
+    navigator.mediaDevices.getUserMedia = async () => c.captureStream(10);
+  });
+  await p.getByRole("button", { name: "Add", exact: true }).tap();
+  await p.getByRole("menuitem", { name: "Take a picture" }).tap();
+  const cam = p.getByRole("dialog", { name: "Camera" });
+  await cam.getByRole("button", { name: "Take photo" }).tap();
+  await expect(cam.getByRole("button", { name: "Use 1 photo" })).toBeEnabled();
+  await cut();
+  await p.waitForTimeout(8000);
+  expect(await p.evaluate(() => (window as { before?: boolean }).before)).toBe(true);
+  await cam.getByRole("button", { name: "Use 1 photo" }).tap();
+  await fresh(p);
+  await expect(p.locator(".phone-conn.conn-live")).toBeAttached({ timeout: 60_000 });
+  await expect(waits).toHaveCount(1);
+  await p.context().close();
+});
+
+test("the app asks whether pictures may go to a company: the message stands in the box meanwhile; signed out, nothing of the chat stays", async ({ browser }) => {
+  test.setTimeout(240_000);
+  const { p, cut, waits } = await inChat(browser, joy);
+  await p.getByLabel("Attach images or PDFs").setInputFiles({ name: "a.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAACgAAAAoCAIAAAADnC86AAAAMElEQVR4nO3NQQkAAAgEsItkBCMa2RKCn8H+S0+9iFgsFovFYrFYLBaLxWKxWHxnAe1QQFstVmEfAAAAAElFTkSuQmCC", "base64") });
+  await expect(waits).toHaveCount(1);
+  // Asked whether pictures may go to that company: the message stands in the box still, and the line goes.
+  await box(p).fill("which screw is this");
+  const ask = p.getByRole("alertdialog", { name: "Send off this computer?" });
+  await p.getByRole("button", { name: "Send", exact: true }).tap();
+  await expect(ask).toBeVisible();
+  await expect(box(p)).toHaveValue("which screw is this");
+  await cut();
+  await fresh(p);
+  await expect(p.locator(".phone-conn.conn-live")).toBeAttached({ timeout: 60_000 });
+  await expect(box(p)).toHaveValue("which screw is this");
+  await expect(waits).toHaveCount(1);
+  await p.getByRole("button", { name: "Send", exact: true }).tap();
+  await ask.getByRole("button", { name: "Not now" }).tap();
+  await expect(box(p)).toHaveValue("which screw is this");
+  // Yes: it goes once, with its photo, and the box is empty.
+  await p.getByRole("button", { name: "Send", exact: true }).tap();
+  await ask.getByRole("button", { name: /^Allow / }).tap();
+  await expect(p.locator(".chat .msg-ai", { hasText: "heard:" })).toContainText("which screw is this", { timeout: 30_000 });
+  await expect(p.locator(".chat .msg-user", { hasText: "which screw is this" })).toHaveCount(1);
+  await expect(box(p)).toHaveValue("");
+  await expect(waits).toHaveCount(0);
+
+  await box(p).fill("Joy's secret");
+  await head(p).getByRole("button", { name: "Close" }).tap();
+  await p.getByRole("button", { name: /^Windows:/ }).tap();
+  await p.getByRole("group", { name: "Windows" }).getByRole("button", { name: "Settings" }).tap();
+  await p.getByRole("tab", { name: /^People/ }).tap();
+  await p.getByRole("button", { name: "Sign this device out" }).tap();
+  await expect(p.getByRole("heading", { name: "Sign in to Qixi" })).toBeVisible({ timeout: 60_000 });
+  expect(await p.evaluate(() => Object.keys(sessionStorage).filter((k) => k.startsWith("qixi.chat:")))).toEqual([]);
   await p.context().close();
 });

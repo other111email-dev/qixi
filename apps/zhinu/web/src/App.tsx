@@ -1578,7 +1578,7 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
     if (src.mode !== "live" || !src.client || !src.me) return;
     bringBack(src.client, src.me.id);
     // What waited in the chat too, with what its reference chips stand for.
-    chatStore.kept.bringBack(src.me.id, "zhinu", { get: () => askStore.refs, set: (l) => askStore.add(l as ChatRef[]) });
+    chatStore.kept.bringBack(src.client.hello.access?.id ?? src.me.id, "zhinu", { get: () => askStore.refs, set: (l) => askStore.add(l as ChatRef[]) });
   }, [src.mode, src.client, src.me?.id]);
   // "What leaves this computer" beside the connection (D0437), with the session-map add-on.
   const sharedAsks = useSharedAsks(src.client), joinAsks = useJoinAsks(src.client);

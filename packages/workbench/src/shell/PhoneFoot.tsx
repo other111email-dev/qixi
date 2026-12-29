@@ -21,6 +21,7 @@ import { fullScreen, useFullScreen } from "./full-screen.ts";
 import { chooseLayout, touchOnly } from "./narrow.ts";
 import { bringWindows, usePhoneDock } from "./phone-dock.ts";
 import { phoneSide, usePhoneSide, wide } from "./phone-side.ts";
+import { pickAi } from "./pick-ai.ts";
 import { rowsShown, useRowsVersion } from "./PhoneRows.tsx";
 import { LostLine } from "./LostLine.tsx";
 import type { BarWindow, ShellBarProps } from "./ShellBar.tsx";
@@ -217,7 +218,7 @@ function Readers({ close }: { close(): void }) {
   return (
     <>
       {/* Always the one in use: a key of one's own is only in the whole list, so its name leads there. */}
-      {ai && <><h4>Which AI answers</h4>{ai.short.map((x) => chip(x.label, () => void x.pick().then((r) => (setWhy(r.why), r.why || (rooms?.open(undefined), close()))), { on: x.on, key: `ai-${x.label}` }))}{chip(ai.short.some((x) => x.on) ? "Another…" : ai.label, () => {
+      {ai && <><h4>Which AI answers</h4>{ai.short.map((x) => chip(x.label, () => void pickAi(x).then(setWhy), { on: x.on, key: `ai-${x.label}` }))}{chip(ai.short.some((x) => x.on) ? "Another…" : ai.label, () => {
         rooms?.open(undefined);
         ai.choose();
         phoneSide.set({ chat: true, menu: undefined, ...(wide() ? {} : { files: false }) });

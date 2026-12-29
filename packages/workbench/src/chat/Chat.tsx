@@ -455,7 +455,12 @@ export function Chat(p: ChatProps) {
       return false;
     }
     p.clearError?.();
-    const again = () => void sendText(t, spoken);
+    /** The app asks something first. Meanwhile the message stands in the box, as if nobody had sent it, so that nothing loses it (a reload, "Not now"); a yes sends what stands there then. */
+    const inBox = (): boolean => {
+      if (!boxed) boxText.set((x) => (x.trim() ? `${raw}\n${x}` : raw));
+      return !boxed;
+    };
+    const again = () => void boxText.send((x) => (spoken && x === raw ? sendLive.current(x, true, true) : typedLive.current(x)));
     // Ink drawn in what's open since the last message goes with it, the newest stroke too (D0375): the 18:39 line
     // drawn just before Send was missed when only "Show the chat" gathered ink.
     const fresh = await inkToChat.collect({});
@@ -465,7 +470,7 @@ export function Chat(p: ChatProps) {
     }
     if (p.beforeSend && !p.beforeSend(t, spoken, store.pending, again)) {
       toMine.current(); // one from the queue, while a room is open: what the app asks stands in the person's own chat
-      return true; // the app asks, then sends it
+      return inBox();
     }
     fresh?.commit();
     chatClock.sent();
@@ -495,7 +500,9 @@ export function Chat(p: ChatProps) {
       if (p.sendFailed?.(e as Error, t, spoken, attachments, again)) {
         // Its pictures wait again, for the person's yes.
         if (fromQueue) store.seen.pending = store.pending.length;
-        return true;
+        store.sent = before;
+        p.onNotSent?.();
+        return inBox();
       }
       if (!here.current) boxed = false; // the box went with the chat's window: the message stays in the transcript
       const why = plainError(e);
@@ -572,6 +579,9 @@ export function Chat(p: ChatProps) {
     void sendText(t, false);
     return true;
   };
+
+  const typedLive = useRef(send);
+  typedLive.current = send;
 
   const newChat = () => {
     if (!chats) return;
@@ -715,7 +725,7 @@ export function Chat(p: ChatProps) {
                 {q.held && <button type="button" className="mini" title="It goes with what is open now" aria-label={`Send “${q.text}” now`} onClick={() => store.release(i, p.historyKey)}>Send</button>}
                 <button type="button" className="chip-x" aria-label={`Unqueue “${q.text}”`} onClick={() => store.unqueue(i)}>×</button>
               </span>
-              {q.held && <span className="muted" role="status">Not sent: you wrote it with something else open.</span>}
+              {q.held && <span className="muted" role="status">{q.why}</span>}
             </Fragment>
           ))}
         </div>

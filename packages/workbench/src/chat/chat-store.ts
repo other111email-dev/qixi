@@ -30,8 +30,9 @@ export type ChatItem =
 export const shownOf = (a: ChatAttachment): ShownAttachment => ({ ...(a.title ? { title: a.title } : {}), ...(a.text ? { text: a.text } : {}), ...(a.image ? { src: `data:${a.image.mediaType};base64,${a.image.data}` } : {}), ...(a.id ? { id: a.id } : {}), ...(a.kind === "image" ? { own: true } : {}) });
 export const shownSaved = (a: SavedAttachment): ShownAttachment => ({ ...(a.title ? { title: a.title } : {}), ...(a.text ? { text: a.text } : {}), ...(a.image ? { saved: a.image } : {}), ...(a.id ? { id: a.id } : {}), ...(a.kind === "image" ? { own: true } : {}) });
 
-/** `key`: what was open when it was written (the app's `historyKey`). `held`: something else was open when its turn came. */
-export interface Queued { text: string; key?: unknown; held?: boolean }
+/** `key`: what was open when it was written (the app's `historyKey`). `held`: it goes only when the person sends it; `why`. */
+export interface Queued { text: string; key?: unknown; held?: boolean; why?: string }
+const OTHER_OPEN = "Not sent: you wrote it with something else open.";
 
 export interface ChatStore {
   items: ChatItem[];
@@ -56,10 +57,13 @@ export interface ChatStore {
   queuedDone(): void;
   /** One that was taken is on its way. */
   sendingQueued: boolean;
+  queuedGoing?: string | undefined;
   /** Messages that stand in the talk but were never sent, and aren't back in the box either; and the lines that say so. */
   unsent: WeakSet<ChatItem>;
   /** The line saying that the message still in the box wasn't sent; the next try takes it off. */
   notSent?: ChatItem | undefined;
+  /** Lines that say what became of something over a reload. */
+  told: WeakSet<ChatItem>;
   /** The items a saved chat, loaded over the talk, must not take away: what was never sent. */
   stays(): ChatItem[];
   /** What waited before the page was loaded again (chat-kept.ts). */
@@ -123,21 +127,24 @@ export function createChatStore(o: { onCodes?: (codes: NonNullable<ChatAttachmen
         const here = !q.key || q.key === key;
         if (next !== undefined || q.held) left.push(q);
         else if (here) next = q.text;
-        else if (key) left.push({ ...q, held: true });
+        else if (key) left.push({ ...q, held: true, why: OTHER_OPEN });
         else return undefined;
       }
       if (next === undefined && left.every((q, i) => q === store.queued[i])) return undefined;
       store.queued = left;
       store.sendingQueued = next !== undefined;
+      store.queuedGoing = next;
       store.set(store.items);
       return next;
     },
     queuedDone() {
       store.sendingQueued = false;
+      store.queuedGoing = undefined;
       store.set(store.items);
     },
     unsent: new WeakSet(),
-    stays: () => store.items.filter((x) => store.unsent.has(x) || (x === store.notSent && !!boxText.get().trim())),
+    told: new WeakSet(),
+    stays: () => store.items.filter((x) => store.unsent.has(x) || store.told.has(x) || (x === store.notSent && (!!boxText.get().trim() || store.pending.length > 0))),
     kept: undefined as never, // below
     place: { side: "me" },
     goTo(p) {

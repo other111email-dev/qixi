@@ -14,6 +14,7 @@ const database = () => ({
         put: (f: { key: string }) => (broken || disk.set(f.key, structuredClone(f)), done()),
         get: (k: string) => done(disk.get(k)),
         delete: (k: string) => (disk.delete(k), done()),
+        clear: () => (disk.clear(), done()),
         openCursor: () => {
           const c: Record<string, unknown> = {}, left = [...disk.entries()];
           const next = () => setTimeout(() => {
@@ -33,12 +34,13 @@ const database = () => ({
   },
 });
 
-let on: Record<string, () => void>, keep: () => boolean | "wait", leave: () => void;
+interface K { keep(): boolean | "wait"; leave(): void; lose(): void; loses(): string | undefined }
+let on: Record<string, (e?: unknown) => void>, keep: () => boolean | "wait", leave: () => void, k: K;
 /** A page that has just loaded: its modules are new, the tab's storage and the browser's database are as they were. */
 async function page(path = "/") {
   vi.resetModules();
   vi.stubGlobal("location", { pathname: path });
-  vi.doMock("../reconnect.ts", () => ({ keepOverReload: (k: { keep(): boolean | "wait"; leave(): void }) => ((keep = () => k.keep()), (leave = () => k.leave()), () => undefined) }));
+  vi.doMock("../reconnect.ts", () => ({ keepOverReload: (x: K) => ((k = x), (keep = () => x.keep()), (leave = () => x.leave()), () => undefined) }));
   const { createChatStore } = await import("./chat-store.ts"), { boxText } = await import("./box-text.ts"), { roomBoxes, sendBox } = await import("./rooms/room-box.ts");
   return { store: createChatStore(), box: boxText, rooms: roomBoxes, sendBox };
 }
@@ -50,7 +52,7 @@ beforeEach(() => {
   full = broken = false;
   on = {};
   vi.stubGlobal("window", { addEventListener: (e: string, f: () => void) => void (on[e] = f), matchMedia: () => ({ matches: false, addEventListener() {} }) });
-  vi.stubGlobal("sessionStorage", { getItem: (k: string) => tab.get(k) ?? null, removeItem: (k: string) => void tab.delete(k), setItem: (k: string, v: string) => {
+  vi.stubGlobal("sessionStorage", { get length() { return tab.size; }, key: (i: number) => [...tab.keys()][i] ?? null, getItem: (k: string) => tab.get(k) ?? null, removeItem: (k: string) => void tab.delete(k), setItem: (k: string, v: string) => {
     if (full) throw new Error("QuotaExceededError");
     tab.set(k, v);
   } });
@@ -139,7 +141,7 @@ it("what is typed is copied a second later, and any reload finds it; typed befor
   expect(c.box.get()).toBe("one\nthree");
 });
 
-it("the page stays when words can't be stored or are too many, for queued messages, and for the photo of an unsent one", async () => {
+it("the page stays when words can't be stored or are too many, and for the photo of an unsent message", async () => {
   const a = await page(), { MOST_WORDS } = await import("./chat-kept.ts");
   a.store.kept.bringBack("ben", "zhinu");
   full = true;
@@ -150,10 +152,6 @@ it("the page stays when words can't be stored or are too many, for queued messag
   a.box.set("x".repeat(MOST_WORDS));
   expect(keep()).toBe(false);
   a.box.set("");
-  a.store.queue("later");
-  expect(keep()).toBe(false);
-  a.store.unqueue(0);
-  expect(keep()).toBe(true);
   const said = { kind: "user", text: "look", attachments: [{ title: "photo" }] } as const;
   a.store.unsent.add(said as never);
   a.store.set([said as never]);
@@ -167,8 +165,11 @@ const PHOTO = { kind: "image", title: "board", image: { mediaType: "image/jpeg",
 it("photos and files are put away for the reload and taken out again; the page waits until they are on the disk", async () => {
   const a = await page();
   a.store.kept.bringBack("ben", "zhinu");
+  const placed = { ...(PHOTO as object), title: "placed" } as never;
   a.store.removedGps.set(PHOTO, { lat: 1, lon: 2 });
+  a.store.removedGps.set(placed, { lat: 3, lon: 4, keep: true });
   a.store.attach(PHOTO);
+  a.store.attach(placed);
   a.rooms.set("t1", () => ({ files: [FILE] }));
   await vi.advanceTimersByTimeAsync(2000);
   expect(disk.size).toBe(0); // only when the page goes
@@ -194,10 +195,11 @@ it("photos and files are put away for the reload and taken out again; the page w
   b.store.kept.bringBack("ben", "zhinu");
   expect(keep()).toBe("wait"); // gone again while they are being read
   await vi.advanceTimersByTimeAsync(50);
-  expect(b.store.pending.map((p) => p.title)).toEqual(["board", "back"]);
-  expect(b.store.removedGps.get(b.store.pending[0]!)).toEqual({ lat: 1, lon: 2 });
+  expect(b.store.pending.map((p) => p.title)).toEqual(["board", "placed", "back"]);
+  // Where a photo was taken is put on the disk only when the person chose to send it along.
+  expect(b.store.pending.map((p) => b.store.removedGps.get(p))).toEqual([undefined, { lat: 3, lon: 4, keep: true }, undefined]);
   expect(b.rooms.get("t1").files).toEqual([FILE]);
-  expect(b.store.seen.pending).toBe(2);
+  expect(b.store.seen.pending).toBe(3);
   expect(disk.size).toBe(0);
 });
 
@@ -229,4 +231,167 @@ it("photos that can't be put away hold the page; ones that are gone are spoken o
   c.store.kept.bringBack("ben", "zhinu");
   await vi.advanceTimersByTimeAsync(50);
   expect(talk(c.store).at(-1)).toMatch(/couldn't be kept.*Add them again/);
+});
+
+const back = async (who = "ben") => {
+  const p = await page();
+  p.store.kept.bringBack(who, "zhinu");
+  p.store.connect({}, () => () => undefined);
+  await vi.advanceTimersByTimeAsync(50);
+  return p;
+};
+it("what is typed between the reload and the old page's end is kept too, with the room; also when somebody stays after all", async () => {
+  const a = await page();
+  a.store.kept.bringBack("ben", "zhinu");
+  a.store.goTo({ room: { id: "general" }, side: "shared" });
+  a.box.set("one");
+  expect(keep()).toBe(true);
+  leave();
+  a.box.set("one two three");
+  on["pagehide"]!();
+  const b = await back();
+  expect([b.box.get(), b.store.place.room]).toEqual(["one two three", { id: "general" }]);
+  leave();
+  // "Stay" was the answer: a second after the last key a copy is made again, as always.
+  b.box.set("four");
+  await vi.advanceTimersByTimeAsync(1100);
+  expect((await back()).box.get()).toBe("four");
+});
+
+it("a photo or a file without words comes back with the line that it may have been sent", async () => {
+  const { MAYBE_SENT } = await import("./chat-kept.ts");
+  const a = await page();
+  a.store.kept.bringBack("ben", "zhinu");
+  a.store.attach(PHOTO);
+  a.store.set([(a.store.notSent = { kind: "error", text: MAYBE_SENT })]);
+  a.rooms.set("t1", () => ({ files: [FILE], err: MAYBE_SENT }));
+  keep();
+  await vi.advanceTimersByTimeAsync(20);
+  expect(keep()).toBe(true);
+  leave();
+  const b = await back();
+  expect([b.store.pending.length, talk(b.store)]).toEqual([1, [`error: ${MAYBE_SENT}`]]);
+  expect(b.rooms.get("t1")).toMatchObject({ files: [FILE], err: MAYBE_SENT });
+  // On its way when a phone just ends the page: the photo is gone, and that something was under way is said.
+  void b.box.send(() => new Promise(() => undefined));
+  b.store.pending = [];
+  b.store.set([]);
+  expect(talk((await back()).store)).toEqual([`error: ${MAYBE_SENT}`]);
+});
+
+it("queued messages come back in order, and go only when the person sends them", async () => {
+  const { MAYBE_SENT } = await import("./chat-kept.ts");
+  const a = await page();
+  a.store.kept.bringBack("ben", "zhinu");
+  a.store.connect({}, () => () => undefined);
+  a.store.queue("first", "cell");
+  a.store.queue("second", "cell");
+  expect(keep()).toBe(true);
+  leave();
+  const b = await back();
+  expect(b.store.queued.map((q) => [q.text, q.held])).toEqual([["first", true], ["second", true]]);
+  expect(b.store.queued[0]!.why).toMatch(/^Not sent/);
+  expect(b.store.takeQueued("cell")).toBeUndefined();
+  b.store.release(0, "cell");
+  expect(b.store.takeQueued("cell")).toBe("first");
+  // Taken out and on its way when the page ends: it isn't lost, and isn't sent twice.
+  const c = await back();
+  expect(c.store.queued.map((q) => [q.text, q.why])).toEqual([["first", MAYBE_SENT], ["second", b.store.queued[0]!.why]]);
+  c.store.unqueue(0);
+  c.store.unqueue(0);
+  expect((await back()).store.queued).toEqual([]);
+});
+
+it("Reload pressed although the photos can't be kept: the words come back, and the next page says that the photos are gone", async () => {
+  const LOST = /photos and files.*couldn't be kept.*Add them again/;
+  const a = await page();
+  a.store.kept.bringBack("ben", "zhinu");
+  a.box.set("which screw?");
+  a.store.queue("and then this");
+  a.store.attach(PHOTO);
+  expect(k.loses()).toBeUndefined();
+  broken = true;
+  keep();
+  await vi.advanceTimersByTimeAsync(20);
+  expect(keep()).toBe(false);
+  expect(k.loses()).toMatch(/photos and files/);
+  k.lose();
+  broken = false;
+  const b = await back();
+  expect([b.box.get(), b.store.queued.map((q) => q.text), b.store.pending]).toEqual(["which screw?", ["and then this"], []]);
+  expect(talk(b.store).join()).toMatch(LOST);
+
+  // Still being written when the page goes: there if it got that far, else spoken of.
+  b.store.set([]);
+  b.store.attach(PHOTO);
+  expect(keep()).toBe("wait");
+  leave();
+  const c = await back();
+  expect([c.store.pending.length, talk(c.store)]).toEqual([1, []]);
+  broken = true; // it doesn't get there
+  expect(keep()).toBe("wait");
+  leave();
+  expect(talk((await back()).store).join()).toMatch(LOST);
+  broken = false;
+
+  // Words that don't fit are said before.
+  const d = await page();
+  d.store.kept.bringBack("ben", "zhinu");
+  full = true;
+  d.box.set("long");
+  expect([keep(), k.loses()]).toEqual([false, expect.stringMatching(/wrote in the chat/)]);
+});
+
+it("a page that ends while its photos are being taken out loses none, and they leave the disk only once they are in the box", async () => {
+  const a = await page();
+  a.store.kept.bringBack("ben", "zhinu");
+  a.store.attach(PHOTO);
+  keep();
+  await vi.advanceTimersByTimeAsync(20);
+  keep();
+  leave();
+  const b = await page();
+  b.store.kept.bringBack("ben", "zhinu");
+  on["pagehide"]!();
+  expect([b.store.pending.length, disk.size]).toEqual([0, 1]);
+  const c = await back();
+  expect([c.store.pending.map((p) => p.title), disk.size]).toEqual([["board"], 0]);
+});
+
+it("another person on the same page gets nothing, and nothing more is written for either", async () => {
+  const a = await page();
+  a.store.kept.bringBack("mei", "zhinu");
+  a.box.set("Mei's");
+  keep();
+  const b = await page();
+  b.store.kept.bringBack("ben", "zhinu");
+  b.box.set("Ben's");
+  expect(keep()).toBe(true);
+  b.store.kept.bringBack("mei", "zhinu");
+  expect(b.box.get()).toBe("Ben's");
+  b.box.set("Ben's and more");
+  on["pagehide"]!();
+  expect([...tab.entries()].map(([n, w]) => [n.split(":").at(-1), (JSON.parse(w) as { text: string }).text])).toEqual([["mei", "Mei's"], ["ben", "Ben's"]]);
+  expect(keep()).toBe(false);
+});
+
+it("signed out: nothing of the chat stays in the tab or on the disk, and the page that goes writes nothing again", async () => {
+  const a = await page(), { forgetChats } = await import("./chat-kept.ts");
+  tab.set("qixi.chat:niulang:ben", "{}");
+  tab.set("else", "1");
+  a.store.kept.bringBack("ben", "zhinu");
+  a.box.set("secret");
+  a.store.attach(PHOTO);
+  keep();
+  await vi.advanceTimersByTimeAsync(20);
+  expect([keep(), disk.size, tab.size]).toEqual([true, 1, 3]);
+  const done = forgetChats();
+  await vi.advanceTimersByTimeAsync(20);
+  await done;
+  a.box.set("secret 2");
+  expect(keep()).toBe(true);
+  leave();
+  on["pagehide"]!();
+  await vi.advanceTimersByTimeAsync(2000);
+  expect([[...tab.keys()], disk.size]).toEqual([["else"], 0]);
 });
