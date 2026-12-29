@@ -267,16 +267,19 @@ await check("camera and microphone: Android asks the person, then the page has t
 
 await check("a file of the phone's goes to the page once it is chosen", async () => {
   sh(`mkdir -p /sdcard/Download && echo hello > /sdcard/Download/qixi-try.kicad_sch`);
-  await page(`(() => { window.file = ""; const i = document.createElement("input"); i.type = "file"; i.accept = ".kicad_sch"; i.onchange = async () => { window.file = i.files[0].name + ":" + (await i.files[0].text()).trim(); }; i.click(); return 1; })()`);
+  // In the page and hidden, as Qixi's own are: one that is nowhere may be cleaned away while the person chooses. Three times, as it once came to nothing.
+  for (const round of [1, 2, 3]) {
+  await page(`(() => { window.file = ""; const i = document.createElement("input"); i.type = "file"; i.hidden = true; document.body.append(i); i.accept = ".kicad_sch"; i.onchange = async () => { window.file = i.files[0].name + ":" + (await i.files[0].text()).trim(); }; i.click(); return 1; })()`);
   await until("Android's file window", () => /documentsui/.test(front()));
   if (!find(/qixi-try/)) {
     await tap(/Show roots/);
     await tap(/^Downloads?$/);
   }
   await see(/qixi-try/);
-  shot("choose-a-file");
+  if (round === 1) shot("choose-a-file");
   await tap(/qixi-try/);
-  same("the file", await until("the file in the page", () => page<string>(`window.file`)), "qixi-try.kicad_sch:hello");
+  same("the file", await until("the file in the page", () => page<string>(`window.file`)).catch(async (e: Error) => { throw new Error(`${e.message}, round ${round}; the page says ${JSON.stringify(await page(`String(window.file)`))}`); }), "qixi-try.kicad_sch:hello");
+  }
 });
 
 await check("the server away: a plain page with Try again, and Qixi again once it is back", async () => {
