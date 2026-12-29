@@ -31,7 +31,7 @@ public final class LookJob extends JobService {
     @Override
     public boolean onStartJob(JobParameters p) {
         Work w = Work.of(this);
-        if (Work.inFront || !w.connected() || !w.kept.getBoolean("tell", false)) return false;
+        if (Work.inFront || !w.connected() || !w.kept.getBoolean("tell", false) || w.kept.getBoolean("ended", false)) return false;
         Work.go(() -> {
             try {
                 return w.rooms.list();
@@ -40,6 +40,10 @@ public final class LookJob extends JobService {
             }
         }, (rooms, wrong) -> {
             if (rooms != null && !Work.inFront) tell(w, rooms);
+            if (wrong != null && wrong.over) {
+                w.kept.edit().putBoolean("ended", true).apply(); // said once; connecting again takes it away
+                if (!Work.inFront) say("bbhive isn't connected any more", "Open it to connect again.");
+            }
             jobFinished(p, false); // no answer: the next time comes by itself
         });
         return true;
@@ -65,9 +69,13 @@ public final class LookJob extends JobService {
         e.apply();
         if (!general && others == 0) return;
         String s = (general ? "In General" : "") + (general && others > 0 ? " and " : "") + (others > 0 ? (general ? "in " : "In ") + (others == 1 ? "a thread" : others + " threads") : "");
+        say("New messages", s);
+    }
+
+    private void say(String title, String words) {
         NotificationManager m = getSystemService(NotificationManager.class);
         m.createNotificationChannel(new NotificationChannel(CHANNEL, "New messages", NotificationManager.IMPORTANCE_DEFAULT));
-        m.notify(1, new Notification.Builder(this, CHANNEL).setSmallIcon(R.drawable.note).setColor(getColor(R.color.icon_ground)).setContentTitle("New messages").setContentText(s).setAutoCancel(true)
+        m.notify(1, new Notification.Builder(this, CHANNEL).setSmallIcon(R.drawable.note).setColor(getColor(R.color.icon_ground)).setContentTitle(title).setContentText(words).setAutoCancel(true)
             .setContentIntent(PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)).build());
     }
 

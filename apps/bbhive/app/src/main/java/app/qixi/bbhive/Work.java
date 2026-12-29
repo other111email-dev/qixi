@@ -60,6 +60,34 @@ final class Work {
         });
     }
 
+    /** On a thread of its own, for what waits for another app: that may take for ever, and the rooms don't wait for it. */
+    static <T> void aside(Task<T> task, int most, Said late, Done<T> then) {
+        java.util.concurrent.atomic.AtomicBoolean over = new java.util.concurrent.atomic.AtomicBoolean();
+        Thread t = new Thread(() -> {
+            T result = null;
+            Said wrong = null;
+            try {
+                result = task.run();
+            } catch (Said e) {
+                wrong = e;
+            } catch (RuntimeException e) {
+                wrong = new Said("Something went wrong in bbhive (" + e.getClass().getSimpleName() + "). Try again.");
+            }
+            T r = result;
+            Said w = wrong;
+            SCREEN.post(() -> {
+                if (over.compareAndSet(false, true)) then.done(r, w);
+            });
+        }, "aside");
+        t.setDaemon(true);
+        t.start();
+        SCREEN.postDelayed(() -> {
+            if (!over.compareAndSet(false, true)) return;
+            t.interrupt();
+            then.done(null, late);
+        }, most);
+    }
+
     /** Lets go of the line once nobody looks, unless somebody looks again meanwhile. */
     void rest() {
         SCREEN.postDelayed(() -> {

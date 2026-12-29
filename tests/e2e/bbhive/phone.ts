@@ -184,9 +184,12 @@ await check("an answer shared from another app: shown whole with who said it and
   await offered(/^bbhive\b/);
   shot("share-sheet");
   await choose(/^bbhive\b/);
-  await see(/It begins with: From ChatGPT, passed on by Ben:/);
+  await see(/^Tap who said it\. Then you can post it\.$/);
   await see(/Everyone on qixi\.test:\d+ can read this/);
   await see(/The last line\./);
+  const open = screen();
+  if (open.find((x) => x.text === "Post")?.on) throw new Error("Post can be tapped before a name was chosen");
+  if (open.some((x) => x.chosen && /^(ChatGPT|Gemini|Claude|Me \(Ben\))$/.test(x.text))) throw new Error("a name is chosen already");
   await tap(/^Gemini$/);
   await see(/It begins with: From Gemini, passed on by Ben:/);
   await see(/^Post$/);
@@ -200,11 +203,11 @@ await check("an answer shared from another app: shown whole with who said it and
   await until("the other app again", () => front() === OTHER);
 });
 
-await check("the last choice is remembered; a name of one's own", async () => {
+await check("who said it is asked anew each time; a name of one's own", async () => {
   await answer("Second answer");
   await tap(/^Share the answer$/);
   await choose(/^bbhive\b/);
-  await see(/It begins with: From Gemini/);
+  await see(/^Tap who said it/); // Gemini was last
   // Off to the right in the row of names.
   const { box: [, t, , b] } = await see(/^Gemini$/);
   sh(`input swipe 1000 ${(t + b) >> 1} 100 ${(t + b) >> 1} 300`);
@@ -222,6 +225,7 @@ await check("a long answer goes whole, as a file, into the thread that was chose
   await answer(long);
   await tap(/^Share the answer$/);
   await choose(/^bbhive\b/);
+  await tap(/^Perplexity$/); // used last, so it is offered first
   await tap(/^General$/, /Button/);
   await tap(/^The amplifier$/);
   await see(/Everyone in this knowledge base can read this/);
@@ -239,6 +243,7 @@ await check("a shared .md file goes as that file; what isn't text is refused in 
   await tap(/^Share as a file$/);
   await choose(/^bbhive\b/);
   await see(/from a file/);
+  await tap(/^Gemini$/);
   await tap(/^The amplifier$/, /Button/);
   await tap(/^General$/);
   await see(/Everyone on qixi/);
@@ -262,12 +267,36 @@ await check("only a link was shared: it says what others can't read, and how to 
   await tap(/^Cancel$/, /Button/);
 });
 
+await check("a name after an @: whom it calls is said before Post; the page built anew keeps what was chosen", async () => {
+  await answer("Ask @Mei's agent about it, not a@Mei\u202e.");
+  await tap(/^Share the answer$/);
+  await choose(/^bbhive\b/);
+  await tap(/^ChatGPT$/);
+  await see(/^This calls Mei's agent, as their name is in it after an @\.$/);
+  await see(/⟨U\+202E⟩/);
+  shot("calls");
+  sh("cmd uimode night yes");
+  await sleep(1500);
+  await see(/It begins with: From ChatGPT, passed on by Ben:/);
+  await see(/^This calls Mei's agent/);
+  await see(/^Post$/);
+  sh("cmd uimode night no");
+  await sleep(1500);
+  await tap(/^Cancel$/, /Button/);
+});
+
 await check("written here: one's own words, sent from the box", async () => {
   hive();
   await tap(/Write in the room/, /EditText/);
   sh("input text Mine");
   await see(/^Mine\b/, /EditText/);
   shot("write");
+  sh("cmd uimode night yes"); // the window is built anew: the draft stays
+  await sleep(1500);
+  await see(/^Mine\b/, /EditText/);
+  sh("cmd uimode night no");
+  await sleep(1500);
+  await see(/^Mine\b/, /EditText/);
   await tap(/^Send$/, /Button/);
   await until("the message", async () => (await room()).at(-1)!.text === "From Ben:\n\nMine");
   await see(/Write in the room/, /EditText/);
@@ -363,7 +392,7 @@ await check("marked text: bbhive beside Copy", async () => {
   const ours = await menu(/^bbhive$/);
   shot("marked-text");
   ours();
-  await see(/It begins with: From /);
+  await see(/^Tap who said it/);
   await see(/^Markedword$/);
   await tap(/^Cancel$/, /Button/);
 });
@@ -377,6 +406,7 @@ await check("dark", async () => {
   await answer(SAID);
   await tap(/^Share the answer$/);
   await choose(/^bbhive\b/);
+  await tap(/^Gemini$/);
   await see(/^Post$/);
   await sleep(500);
   shot("dark-post");
@@ -409,6 +439,7 @@ await check("no network: said in words, the text stays, and then it goes", async
   await answer("While away");
   await tap(/^Share the answer$/);
   await choose(/^bbhive\b/);
+  await tap(/^ChatGPT$/);
   await until("Post", () => find(/^Post$/, /Button/)?.on);
   sh("cmd connectivity airplane-mode enable");
   await sleep(1500);
@@ -420,11 +451,30 @@ await check("no network: said in words, the text stays, and then it goes", async
   sh("cmd connectivity airplane-mode disable");
   await sleep(6000);
   await tap(/^Post again$/, /Button/);
+  await sleep(1000);
+  if (find(/^Post it again\?$/)) await tap(/^Post again$/i, /Button/); // it wasn't certain whether it had arrived
   await until("the message", async () => (await room()).filter((m) => m.text.includes("While away")).length === 1, 60_000);
 });
 
-await check("a key that was ended in Qixi: said in words, and connecting again works", async () => {
+await check("a setup message that doesn't work: said why, and the connection there is stays", async () => {
+  await answer(setup); // used at the start
+  await tap(/^Share the answer$/);
+  await choose(/^bbhive\b/);
+  await tap(/^Connect bbhive with it$/);
+  await tap(/^Connect to qixi/);
+  await see(/This code doesn't work any more.*Until then bbhive keeps the connection it has/);
+  shot("old-code");
+  await tap(/^Keep the connection to qixi/);
+  await see(/^General$/);
+});
+
+await check("a key that was ended in Qixi: one notice, said in words, and connecting again works", async () => {
   s.endPrograms("Ben");
+  key("HOME");
+  await sleep(4000);
+  const shown = () => sh("dumpsys notification --noredact").split("NotificationRecord").filter((r) => r.includes(`pkg=${APP}`)).join();
+  sh(`cmd jobscheduler run -f ${APP} 1`);
+  await until("the notice", () => /isn't connected any more/.test(shown()));
   stop();
   hive();
   await see(/doesn't take this phone's connection any more/);
@@ -461,6 +511,8 @@ await check("its icon on the home screen opens it; asked only once", async () =>
 
 await check("nothing of anybody's in the phone's log, and it never fell over", async () => {
   const log = sh("logcat -d");
+  // Each time the app found no way to the server, and what kind of fault it was: some are this test's own (no network).
+  for (const l of log.split("\n").filter((x) => x.includes("bbhive: no line"))) console.log(`      ${l.slice(0, 200)}`);
   if (/FATAL EXCEPTION[\s\S]{0,300}app\.qixi\.bbhive/.test(log)) throw new Error("the app ended by a fault");
   // This test's own doing: what `am start` was given, and the reader of the screen, which writes down what it leaves out.
   const own = /am start|adbd|ActivityManager: START|--es say|AccessibilityNodeInfoDumper/;

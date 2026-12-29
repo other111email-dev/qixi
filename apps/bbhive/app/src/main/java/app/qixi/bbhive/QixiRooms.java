@@ -81,7 +81,23 @@ final class QixiRooms implements Rooms {
 
     @Override
     public synchronized RoomRead read(String room) throws Said {
-        Json.Obj r = call("rooms.read", new Json.Obj().with("room", room).with("limit", (long) PAGE), true);
+        return page(new Json.Obj().with("room", room).with("limit", (long) PAGE));
+    }
+
+    @Override
+    public synchronized RoomRead before(String room, String message) throws Said {
+        return page(new Json.Obj().with("room", room).with("limit", (long) PAGE).with("before", message));
+    }
+
+    @Override
+    public synchronized List<String> people(String room) throws Said {
+        List<String> all = new ArrayList<>();
+        for (Json.Obj p : call("rooms.people", new Json.Obj().with("room", room), true).objs("list")) all.add(p.str("name", ""));
+        return all;
+    }
+
+    private RoomRead page(Json.Obj ask) throws Said {
+        Json.Obj r = call("rooms.read", ask, true);
         RoomRead p = new RoomRead();
         p.more = yes(r, "more");
         for (Json.Obj m : r.objs("messages")) p.messages.add(message(m));
@@ -150,7 +166,7 @@ final class QixiRooms implements Rooms {
                 rest();
                 // An old line may have ended while nobody looked; a new one that breaks is no accident.
                 if (again && !fresh) continue;
-                throw new Said(again ? away(where()) : "The line broke while this was on its way, so it isn't certain that it arrived. Look in the room before you post it again.");
+                throw new Said(again ? away(where()) : "The line broke while this was on its way, so it isn't certain that it arrived. Look in the room before you post it again.", false, !again);
             }
         }
     }
@@ -204,7 +220,8 @@ final class QixiRooms implements Rooms {
             Json.Obj a = Json.obj(ws.read(until)); // what else the server tells everybody goes by
             if (a.num("id", -1) != n) continue;
             if (a.get("error") instanceof Json.Obj) throw new Said(where() + " says: " + a.obj("error").str("message", "that didn't work"));
-            return a.obj("result");
+            // A list (rooms.people) comes under a name of its own, as all else is an object.
+            return a.get("result") instanceof List ? new Json.Obj().with("list", a.get("result")) : a.obj("result");
         }
     }
 }

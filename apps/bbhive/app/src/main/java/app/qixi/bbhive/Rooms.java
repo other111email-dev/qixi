@@ -25,6 +25,12 @@ interface Rooms {
      */
     RoomRead read(String room) throws Said;
 
+    /** Those before that message, the oldest of them first. */
+    RoomRead before(String room, String message) throws Said;
+
+    /** The names of everybody whom a message in this room may call. */
+    List<String> people(String room) throws Said;
+
     /** Writes one message, once: if the line breaks on the way and it isn't known whether it arrived, it says so and doesn't try again. */
     RoomMessage write(String room, Post post) throws Said;
 

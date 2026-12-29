@@ -42,6 +42,14 @@ public final class MainActivity extends Activity {
     static String setup;
     /** What was written here went by the other page: the box is empty again. */
     static boolean sent;
+    /** The window that is there now, for an answer that comes after Android has built it anew. */
+    private static MainActivity now;
+    /** One's own words on their way from the box, and those that may have arrived though nothing said so. */
+    private static String going, unsure;
+    /** What is in the box while the window has none. */
+    private String draft = "";
+    /** Pages of older messages that are fetched to find the last one given on. A choice. */
+    private static final int BACK = 10;
     /** While somebody looks. A choice. */
     private static final int LOOK_MS = 10_000;
 
@@ -70,7 +78,22 @@ public final class MainActivity extends Activity {
         super.onCreate(b);
         ui = new Ui(this);
         work = Work.of(this);
+        now = this;
+        if (b != null) draft = b.getString("draft", "");
         if (work.kept.getBoolean("tell", false)) LookJob.set(this, true); // Android forgets it when the phone starts again
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle b) {
+        super.onSaveInstanceState(b);
+        String t = list == null ? draft : box.getText().toString();
+        if (t.length() <= Words.GIVE) b.putString("draft", t); // Android keeps no long ones
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        if (now == this) now = null;
     }
 
     @Override
@@ -83,7 +106,7 @@ public final class MainActivity extends Activity {
             if (s != null || !connects) connectPage(s, null);
         } else if (!connects) {
             if (list == null) roomPage();
-            if (sent) box.setText("");
+            if (sent && going == null) box.setText("");
             sent = false;
             look(false);
         }
@@ -101,6 +124,7 @@ public final class MainActivity extends Activity {
 
     private void connectPage(String text, String why) {
         connects = true;
+        if (list != null) draft = box.getText().toString();
         list = null;
         room = null;
         turn++;
@@ -136,6 +160,10 @@ public final class MainActivity extends Activity {
         }), ui.gap(Ui.wide(0), 0, 8, 0, 0));
         p.addView(connect, ui.gap(Ui.wide(0), 0, 8, 0, 0));
         p.addView(wrong, ui.gap(Ui.wide(0), 0, 10, 0, 0));
+        if (why == null && work.connected()) p.addView(ui.button("Keep the connection to " + work.rooms.where(), false, v -> {
+            roomPage();
+            look(false);
+        }), ui.gap(Ui.wide(0), 0, 10, 0, 0));
         p.addView(ui.text("What bbhive may do there is what a program of yours may do. You can end it at any time in Qixi, under Your connected programs.", 14, R.color.muted), ui.gap(Ui.wide(0), 0, 14, 0, 0));
         e.addTextChangedListener(new android.text.TextWatcher() {
             public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
@@ -153,15 +181,18 @@ public final class MainActivity extends Activity {
             if (s == null) return;
             connect.setEnabled(false);
             connect.setText("Connecting …");
+            boolean[] got = {false};
             Work.go(() -> {
                 work.rooms.rest();
                 s.use(work.vault);
+                got[0] = true;
+                work.kept.edit().remove("ended").apply();
                 return work.rooms.list();
             }, (all, no) -> {
                 if (isDestroyed()) return;
-                if (no != null && !work.connected()) {
+                if (no != null && !got[0]) {
                     check.run();
-                    wrong.setText(no.getMessage());
+                    wrong.setText(no.getMessage() + (work.connected() ? " Until then bbhive keeps the connection it has." : ""));
                     return;
                 }
                 rooms = null;
@@ -171,7 +202,7 @@ public final class MainActivity extends Activity {
                     return;
                 }
                 // Who swapped the message would have bbhive write in a Qixi of theirs.
-                new AlertDialog.Builder(this).setTitle("Connected").setMessage("You are " + work.rooms.me() + " on " + work.rooms.where() + ". Is that right?").setCancelable(false).setPositiveButton("Yes", (d, w) -> {
+                new AlertDialog.Builder(this).setTitle("Connected").setMessage("You are " + work.rooms.me() + " on " + work.rooms.where() + ". Is that right?" + (general(all) ? "" : "\n\n" + NO_GENERAL)).setCancelable(false).setPositiveButton("Yes", (d, w) -> {
                     look(false);
                     icon(false);
                 }).setNegativeButton("No, disconnect", (d, w) -> disconnect()).show();
@@ -182,6 +213,13 @@ public final class MainActivity extends Activity {
         LinearLayout all = ui.page();
         all.addView(s, Ui.wide(1));
         setContentView(all);
+    }
+
+    private static final String NO_GENERAL = "There is no General here: this setup message came from a knowledge base of its own. For General, open the shared knowledge base in Qixi and copy the setup message there.";
+
+    private static boolean general(List<Rooms.RoomSummary> all) {
+        for (Rooms.RoomSummary r : all) if (r.general()) return true;
+        return false;
     }
 
     private void disconnect() {
@@ -239,7 +277,6 @@ public final class MainActivity extends Activity {
         in.setBackground(ui.round(R.color.bg, 18, true));
         in.setPadding(ui.dp(8), ui.dp(4), ui.dp(6), ui.dp(6));
         box = new EditText(this);
-        box.setId(android.R.id.edit); // Android then keeps what is in it when it ends the window
         box.setBackground(null);
         box.setHint("Write in the room");
         box.setTextSize(16);
@@ -258,6 +295,8 @@ public final class MainActivity extends Activity {
         in.addView(line, Ui.wide(0));
         foot.addView(in, Ui.wide(0));
         p.addView(foot, Ui.wide(0));
+        box.setText(going != null ? going : draft);
+        box.setEnabled(going == null);
         setContentView(p);
         count();
     }
@@ -302,17 +341,38 @@ public final class MainActivity extends Activity {
             page(text, true); // it says there how a long one goes
             return;
         }
+        if (text.equals(unsure)) {
+            new AlertDialog.Builder(this).setTitle("Send it again?").setMessage("It may be in the room already: then it would be there twice. Look there first.").setNegativeButton("Not now", null).setPositiveButton("Send again", (x, w) -> send(to, text, parts.get(0))).show();
+            return;
+        }
+        send(to, text, parts.get(0));
+    }
+
+    private void send(Rooms.RoomSummary to, String text, Rooms.Post post) {
+        if (going != null) return;
+        going = text;
+        unsure = null;
         send.setEnabled(false);
         box.setEnabled(false);
-        Work.go(() -> work.rooms.write(to.id, parts.get(0)), (m, e) -> {
-            if (isDestroyed() || list == null) return;
-            send.setEnabled(true);
-            box.setEnabled(true);
+        Work w = work;
+        android.content.Context app = getApplicationContext();
+        Work.go(() -> w.rooms.write(to.id, post), (m, e) -> {
+            going = null;
+            if (e != null && e.unsure) unsure = text;
+            MainActivity a = now;
+            if (a == null || a.list == null) {
+                if (e == null) sent = true;
+                else Toast.makeText(app, (e.unsure ? "Not certain whether it was sent. " : "Not sent. ") + e.getMessage(), Toast.LENGTH_LONG).show();
+                if (a != null && e == null) a.draft = "";
+                return;
+            }
+            a.send.setEnabled(a.room != null);
+            a.box.setEnabled(true);
             if (e == null) {
-                box.setText("");
-                list.setTranscriptMode(ListView.TRANSCRIPT_MODE_ALWAYS_SCROLL);
-                look(false);
-            } else new AlertDialog.Builder(this).setTitle("Not sent").setMessage(e.getMessage()).setPositiveButton("OK", null).show();
+                a.box.setText("");
+                a.list.setTranscriptMode(ListView.TRANSCRIPT_MODE_ALWAYS_SCROLL);
+                a.look(false);
+            } else new AlertDialog.Builder(a).setTitle(e.unsure ? "Not certain whether it was sent" : "Not sent").setMessage(e.getMessage()).setPositiveButton("OK", null).show();
         });
     }
 
@@ -340,8 +400,8 @@ public final class MainActivity extends Activity {
         h.setSpan(new StyleSpan(Typeface.BOLD), 0, h.length(), 0);
         h.append((m.agent == null ? "" : "  agent \u00b7 " + m.agent) + (m.left ? "  no longer here" : "") + "  " + Words.when(m.at));
         head.setText(h);
-        StringBuilder t = new StringBuilder(m.removed ? "Taken back." : m.withheld ? "This calls your agent. Its words are shown here once you have said yes, in Qixi's Chat window under Shared." : m.text);
-        for (Rooms.RoomFile f : m.files) t.append(t.length() > 0 ? "\n" : "").append("File: ").append(f.name);
+        StringBuilder t = new StringBuilder(m.removed ? "Taken back." : m.withheld ? "This calls your agent. Its words are shown here once you have said yes, in Qixi's Chat window under Shared." : Words.visible(m.text));
+        for (Rooms.RoomFile f : m.files) t.append(t.length() > 0 ? "\n" : "").append("File: ").append(Words.visible(f.name));
         text.setText(t);
         text.setTextColor(getColor(m.shut() ? R.color.muted : R.color.fg));
         LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -376,7 +436,7 @@ public final class MainActivity extends Activity {
             Seen s = new Seen();
             s.rooms = work.rooms.list();
             for (Rooms.RoomSummary r : s.rooms) if (s.room == null || r.id.equals(want)) s.room = r;
-            if (s.room != null && (all || !(s.room.id + " " + s.room.last + " " + s.room.count).equals(had))) s.page = work.rooms.read(s.room.id);
+            if (s.room != null && (all || !(s.room.id + " " + s.room.last + " " + s.room.count).equals(had))) s.page = back(s.room.id, work.rooms.read(s.room.id));
             return s;
         }, (s, e) -> {
             asking = false;
@@ -397,7 +457,7 @@ public final class MainActivity extends Activity {
             }
             rooms = s.rooms;
             if (s.room == null) {
-                state.setText("There is no room for you here. The rooms may be turned off in this Qixi.");
+                state.setText("There is no room for you here. " + NO_GENERAL);
                 state.setVisibility(View.VISIBLE);
                 return;
             }
@@ -413,6 +473,18 @@ public final class MainActivity extends Activity {
                 state.setTextColor(getColor(R.color.muted));
             }
         });
+    }
+
+    /** With the older ones too, as far back as the last that was given on: else some would never count as new. */
+    private Rooms.RoomRead back(String room, Rooms.RoomRead p) throws Said {
+        String given = work.kept.getString("given " + room, "");
+        for (int n = 0; n < BACK && p.more && !given.isEmpty() && !p.messages.isEmpty(); n++) {
+            for (Rooms.RoomMessage m : p.messages) if (m.id.equals(given)) return p;
+            Rooms.RoomRead older = work.rooms.before(room, p.messages.get(0).id);
+            p.messages.addAll(0, older.messages);
+            p.more = older.more;
+        }
+        return p;
     }
 
     private void show(Rooms.RoomRead p, boolean other) {
@@ -486,7 +558,7 @@ public final class MainActivity extends Activity {
         for (int i = at; i < rows.getCount(); i++) on.add(rows.getItem(i));
         List<String> names = new ArrayList<>();
         List<Runnable> does = new ArrayList<>();
-        names.add("Copy only the words");
+        names.add("Copy only the words, without who wrote them");
         does.add(() -> ui.copy(m.text));
         if (on.size() > 1) {
             names.add("Give from here to the newest to …");
@@ -495,7 +567,7 @@ public final class MainActivity extends Activity {
             does.add(() -> give(on, true, true));
         }
         for (Rooms.RoomFile f : m.files) if (f.words()) {
-            names.add("Read " + f.name);
+            names.add("Read " + Words.visible(f.name));
             does.add(() -> open(f));
         }
         new AlertDialog.Builder(this).setTitle(Words.writer(m)).setItems(names.toArray(new String[0]), (d, i) -> does.get(i).run()).show();
@@ -516,11 +588,11 @@ public final class MainActivity extends Activity {
                 @Override
                 public View getView(int i, View old, ViewGroup p) {
                     TextView t = old instanceof TextView ? (TextView) old : ui.text("", 15, R.color.fg);
-                    t.setText(getItem(i));
+                    t.setText(Words.visible(getItem(i)));
                     return t;
                 }
             });
-            new AlertDialog.Builder(this).setTitle(f.name).setView(l).setPositiveButton("Close", null).setNegativeButton("Copy all", (d, w) -> ui.copy(s)).show();
+            new AlertDialog.Builder(this).setTitle(Words.visible(f.name)).setView(l).setPositiveButton("Close", null).setNegativeButton("Copy all, without who sent it", (d, w) -> ui.copy(s)).show();
         });
     }
 
@@ -531,39 +603,54 @@ public final class MainActivity extends Activity {
     private void give(List<Rooms.RoomMessage> all, boolean upTo, boolean copy) {
         if (all.isEmpty() || room == null) return;
         Rooms.RoomSummary from = room;
+        // Newer ones than these may count as given only if nothing new before them is left out.
+        List<Rooms.RoomMessage> fresh = fresh();
+        boolean marks = upTo && !fresh.isEmpty() && all.contains(fresh.get(0));
         Work.go(() -> {
             Map<String, String> files = new HashMap<>();
             long left = Words.GIVE;
-            for (int i = all.size() - 1; i >= 0; i--) {
-                if (all.get(i).shut()) continue;
-                for (Rooms.RoomFile f : all.get(i).files) if (f.words() && f.size < left) {
+            for (int k = 0; k < all.size(); k++) {
+                Rooms.RoomMessage m = all.get(upTo ? k : all.size() - 1 - k);
+                if (m.shut()) continue;
+                for (Rooms.RoomFile f : m.files) if (f.words() && f.size < left) {
                     files.put(f.id, work.rooms.file(from.id, f.id));
                     left -= f.size;
                 }
             }
-            return Words.give(from.name(), work.rooms.where(), work.rooms.me(), all, files);
-        }, (text, e) -> {
+            return Words.give(from.name(), work.rooms.where(), work.rooms.me(), all, files, upTo);
+        }, (g, e) -> {
             if (isDestroyed() || !front) return;
             if (e != null) {
                 note(e.getMessage());
                 return;
             }
+            // Up to the last that went along; never back before one that was given earlier.
+            String mark = null;
+            if (marks && g.last != null) for (Rooms.RoomMessage m : fresh) if (m.id.equals(g.last)) mark = g.last;
+            String last = mark, missing = g.missing(upTo);
             if (copy) {
-                ui.copy(text);
-                if (upTo) work.kept.edit().putString("given " + from.id, all.get(all.size() - 1).id).apply();
+                ui.copy(g.text);
+                if (last != null) work.kept.edit().putString("given " + from.id, last).apply();
                 count();
-                note(String.format(java.util.Locale.ENGLISH, "Copied, %,d characters. Paste it in the other app.", text.length()));
+                String done = String.format(java.util.Locale.ENGLISH, "Copied, %,d characters. Paste it in the other app.", g.text.length());
+                if (missing.isEmpty()) note(done);
+                else new AlertDialog.Builder(this).setTitle("Not all of it").setMessage(done + "\n\n" + missing).setPositiveButton("OK", null).show();
                 return;
             }
-            Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), sheet;
-            if (upTo) {
-                // Android adds which app was chosen, so this one can't be sealed; it goes to a class of our own only.
-                Intent given = new Intent(this, GivenReceiver.class).putExtra("room", from.id).putExtra("message", all.get(all.size() - 1).id);
-                sheet = Intent.createChooser(send, "Give to", PendingIntent.getBroadcast(this, 1, given, PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0)).getIntentSender());
-            } else sheet = Intent.createChooser(send, "Give to");
-            sheet.putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, new ComponentName[] {new ComponentName(this, PostActivity.class)});
-            startActivity(sheet);
+            if (missing.isEmpty()) sheet(from, g.text, last);
+            else new AlertDialog.Builder(this).setTitle("Not all of it").setMessage(missing).setNegativeButton("Cancel", null).setPositiveButton("Give these to …", (x, w) -> sheet(from, g.text, last)).show();
         });
+    }
+
+    /** `last`: up to there they count as given on, once an app was chosen. */
+    private void sheet(Rooms.RoomSummary from, String text, String last) {
+        Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text);
+        // Android adds which app was chosen, so this one can't be sealed; it goes to a class of our own only.
+        Intent given = new Intent(this, GivenReceiver.class);
+        if (last != null) given.putExtra("room", from.id).putExtra("message", last);
+        Intent sheet = Intent.createChooser(send, "Give to", PendingIntent.getBroadcast(this, 1, given, PendingIntent.FLAG_CANCEL_CURRENT | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0)).getIntentSender());
+        sheet.putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, new ComponentName[] {new ComponentName(this, PostActivity.class)});
+        startActivity(sheet);
     }
 
     @Override
