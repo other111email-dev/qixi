@@ -608,7 +608,7 @@ export function Chat(p: ChatProps) {
   const [aiEl] = useState(() => (typeof document === "undefined" ? undefined : Object.assign(document.createElement("div"), { className: "chat-over-in" })));
   // It lies over the conversation, so it says how it goes away (Ben, 2026-12-28: "no way to close that top thing").
   const closeAi = !!p.aboveList && !!p.model?.open && (
-    <div className="chat-over-head"><b>Which AI answers</b><button type="button" className="mini" aria-label="Close the list of AIs" onClick={() => p.model?.onClick()}>Close</button></div>
+    <div className="chat-over-head"><b>Which AI answers</b><button type="button" className="mini" onClick={() => p.model?.onClick()}>Back to the chat</button></div>
   );
   // A message the chosen AI can't take (one's own coding agent doesn't read this box) goes to one that can, with one click.
   const instead = p.model?.instead;

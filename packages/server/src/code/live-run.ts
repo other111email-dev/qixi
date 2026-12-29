@@ -83,6 +83,30 @@ export function meansOf(t: ArrayLike<number>, y: ArrayLike<number>, at: number[]
   });
 }
 
+/**
+ * More moments to draw a thinned waveform at: where nothing was kept for longer than the averages' window (a pin that stood
+ * still), its start and its end less half a window. Between those the average is a straight line; without them the line drawn
+ * went from the last still moment right to the first average with the switching in it, and showed volts nobody drove.
+ */
+function corners(w: { t: number[]; y: number[] }, t: readonly number[], y: readonly number[], half: number): void {
+  const more: { t: number; y: number }[] = [];
+  for (let i = 1; i < t.length; i++) {
+    const a = t[i - 1]!, b = t[i]!, dy = y[i]! - y[i - 1]!;
+    if (b - a <= 2 * half) continue;
+    for (const x of [a, a + half, b - half]) more.push({ t: x, y: round(y[i - 1]! + (dy * (x - a)) / (b - a)) });
+  }
+  if (!more.length) return;
+  const T: number[] = [], Y: number[] = [];
+  let m = 0;
+  for (let i = 0; i <= w.t.length; i++) {
+    // At the same moment what stood still comes last: it is what the signal went to.
+    for (; m < more.length && (i === w.t.length || more[m]!.t < w.t[i]!); m++) (T.push(more[m]!.t), Y.push(more[m]!.y));
+    if (i < w.t.length) (T.push(w.t[i]!), Y.push(w.y[i]!));
+  }
+  w.t = T;
+  w.y = Y;
+}
+
 /** Longest look at a program after its build (real ms), well within what a question to the worker may take. */
 const PROBE_MS = 6000;
 
@@ -760,7 +784,10 @@ export class LiveRun {
       flush();
       see(end, y1);
       put(k, end, y1);
-      if (averaged) out[k]!.mean = meansOf(ts, ys, out[k]!.t, half, parts).map(round);
+      if (averaged) {
+        corners(out[k]!, ts, ys, half);
+        out[k]!.mean = meansOf(ts, ys, out[k]!.t, half, parts).map(round);
+      }
     });
     this.share(); // what was worked out is kept: the states have that much less
     return out;

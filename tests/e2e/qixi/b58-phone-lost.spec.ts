@@ -164,7 +164,7 @@ test("back from another app the page is there by itself, with the words, the fil
   await whole(p);
   await p.locator(".chat-model:visible").tap();
   await p.getByRole("group", { name: "Which AI answers" }).getByRole("combobox", { name: "AI", exact: true }).selectOption({ label: "My own coding agent (Claude Code, Codex…)" });
-  await p.getByRole("button", { name: "Close the list of AIs" }).tap();
+  await p.getByRole("button", { name: "Back to the chat" }).tap();
   await box(p).fill("Test");
   await p.getByRole("button", { name: "Send", exact: true }).tap();
   await expect(p.locator(".chat .msg-error")).toContainText("Not sent.");
@@ -215,7 +215,7 @@ test("back from another app the page is there by itself, with the words, the fil
   await sheet(p).getByRole("button", { name: "Sonnet 5.6" }).tap();
   await expect(sheet(p).getByRole("alert")).toHaveText("Not chosen. There is no connection to Qixi.");
   await shot(p, "no-connection-menu");
-  await sheet(p).getByRole("button", { name: /Another…|Sonnet 5.6/ }).last().tap();
+  await sheet(p).getByRole("button", { name: /Another AI…|Sonnet 5.6/ }).last().tap();
   await p.getByRole("combobox", { name: "AI", exact: true }).selectOption({ label: "No AI" });
   await expect(p.getByRole("group", { name: "Which AI answers" }).getByRole("alert")).toHaveText("There is no connection to Qixi.");
   // The whole chat lies over the page's notice, so it has its own.
