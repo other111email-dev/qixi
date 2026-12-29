@@ -112,6 +112,7 @@ describe("agents", () => {
     const given = await act(mei, t, "give");
     expect(given.holder).toMatchObject({ name: "Mei", agent: {}, fresh: true });
     // At the end of any other tool's answer, once, without its words.
+    // The very next one: the agent's session is told before "give" is answered.
     const hint = await said(hers, "rooms_read");
     expect(hint.text).toMatch(/Your person gave you a task: tasks_read/);
     expect(hint.text).not.toContain("osmanthus");

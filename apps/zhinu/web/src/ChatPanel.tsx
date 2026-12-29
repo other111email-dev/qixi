@@ -10,7 +10,7 @@ import { useZhinu } from "./context.tsx";
 import { mainLayoutWindow, openWindows } from "./cell-scope.tsx";
 import { pillsInWords } from "./find-pills.ts";
 import { can } from "./role.ts";
-import { AiChoiceList, aiName, cantAnswer, CHOOSE, noAiWords, looksOnly, ownerPicks, phoneLayout, beginTalk, CameraCapture, Chat, isOwner, useChatAi, type ChatItem, deliverRelease, finishTalk, Markdown, MicButton, plainError, talkAutoSend, ModelSettingsForm, type ShownAttachment, type SlashCommand, touchScreen, useAttachmentSrc, useTalkKey, useVoice, useWebcam } from "@qixi/workbench";
+import { AiChoiceList, aiName, cantAnswer, CHOOSE, noAiWords, looksOnly, phoneLayout, beginTalk, CameraCapture, Chat, isOwner, useChatAi, type ChatItem, deliverRelease, finishTalk, Markdown, MicButton, plainError, talkAutoSend, ModelSettingsForm, type ShownAttachment, type SlashCommand, touchScreen, useAttachmentSrc, useTalkKey, useVoice, voiceFailed, useWebcam } from "@qixi/workbench";
 import { EDIT_ACTIONS, type EditAction, type Keymap, type ReleaseCells, releaseCellsFor, showCombo, STEP_CARD_RE, subjectTitle } from "@zhinu/core";
 import { CameraScan, UnitChip } from "./unit/UnitChip.tsx";
 import { unitCodeOf } from "./unit/chat-scan.ts";
@@ -109,7 +109,7 @@ export function ChatPanel() {
   const [ask, setAsk] = useState<{ what: "images" | "voice"; host: string; label: string; then: () => void }>();
 
   // Whose AI answers (Q0080): this computer's own for an owner, unless they chose another; else what the picker says.
-  const ai = useChatAi(client, (e) => setError(e.message)), { status, setStatus, mine, open: settings, setOpen: setSettings } = ai;
+  const ai = useChatAi(client, (e) => setError(plainError(e))), { status, setStatus, mine, open: settings, setOpen: setSettings } = ai;
 
   // ---------- Voice (D0036): hold the talk key (Space) or tap 🎤 ----------
   const voice = useVoice(client);
@@ -150,9 +150,7 @@ export function ChatPanel() {
         words: heard,
         say: (t) => store.set([...store.items, { kind: "info", text: t }]),
       });
-    }, (e: Error) => {
-      store.set([...store.items, { kind: "error", text: `Voice: ${e.message}` }], false);
-    });
+    }, (e: Error) => voiceFailed(store, e));
   const finishVoice = () => releaseWith(voice.stop);
   // Browser tests (dev server only): hold and release the talk key with scripted words, no microphone or transcriber.
   const releaseLive = useRef(releaseWith);
@@ -329,6 +327,8 @@ export function ChatPanel() {
       historyNote="Above: this chat so far (saved in the knowledge base's chat/ folder). Asking goes on with it; ☰ has your other chats and New chat."
       {...(src.me?.id ? { person: src.me.id } : {})}
       welcome={welcome(keymap, !!voiceOk?.available, owner && !picked && !!status && !status.config.model && status.config.provider === "openai-compatible", { noAi: noAiWords(mine), looks: looksOnly(client), server: amongOthers(client?.hello.access) })}
+      // The tour in this chat (Q0127), once an AI can answer.
+      welcomeActions={aiReady ? [{ label: "Show me round", ask: "Start the Qixi tour" } satisfies ChatAction] : []}
       hideWelcome={owner && settings}
       commandsReady={!!z.project}
       sendRef={sendRef}
@@ -380,7 +380,7 @@ export function ChatPanel() {
           <PhotoWithMarks key={i} client={client} src={photoSrc(all, (it.args as { image: string }).image)!} id={(it.args as { image: string }).image} marks={(it.args as { marks: PhotoMark[] }).marks ?? []} canFile={z.has("units")} />
         ) : undefined
       }
-      model={{ label: who, open: settings, onClick: () => setSettings((s) => !s), title: owner ? "The model and the agent's identity in the cell's history. Click for the model settings." : "Which AI answers here. Click to choose." }}
+      model={{ label: who, answers: aiReady, short: ai.short, instead: ai.instead, open: settings, onClick: () => setSettings((s) => !s), title: owner ? "The model and the agent's identity in the cell's history. Click for the model settings." : "Which AI answers here. Click to choose." }}
       agentChanges={{ mode: z.prefs.agentEdits ?? "direct", set: (mode) => z.setPrefs({ agentEdits: mode }) }}
       claudeCodeUsual={z.prefs.claudeCodeMode}
       whoseAi={mine?.choice}
@@ -411,8 +411,8 @@ export function ChatPanel() {
         return [{ kind: "info", text: `Unit on the bench: ${ctx.unit.serial}${ctx.unit.revision ? ` rev ${ctx.unit.revision}` : ""}${ctx.warnings.length ? ` (⚠ ${ctx.warnings[0]})` : ""}. The chat knows it now; the Unit chip above has the details.` }];
       }}
       plusItems={[{ label: "Scan with camera", title: "Read a traveler's barcode or QR code with the camera; sets the unit on the bench", run: () => setScanCam(true) }]}
-      aboveList={settings && (!owner ? <AiChoiceList client={client} ai={ai} /> : <>
-        {(!mine || ownerPicks(mine)) && <AiChoiceList client={client} ai={ai} />}
+      aboveList={settings && (!owner ? <AiChoiceList client={client} ai={ai} first={looksOnly(client) ? "What is on this page?" : "Draw a small light: an LED with its resistor on 5 volts"} /> : <>
+        <AiChoiceList client={client} ai={ai} first={looksOnly(client) ? "What is on this page?" : "Draw a small light: an LED with its resistor on 5 volts"} />
         {(!mine || mine.choice === "computer") && <div className="chat-settings">
           <ModelSettingsForm
             client={client}

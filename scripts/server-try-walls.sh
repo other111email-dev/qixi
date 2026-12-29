@@ -199,6 +199,41 @@ if inside python3 -c "$eat" "$free"; then fail "it took 70 % of the memory"; els
 [ "$(main "qixi-kb@$A")" = "$PA" ] && [ "$(main qixi)" = "$PF" ] && ok "and Qixi goes on" || fail "a process ended over it"
 [ "$(awk '/^Max file size/ {print $4}' "/proc/$PA/limits")" = 8589934592 ] && ok "no file of its gets longer than 8 GB" || fail "$(grep '^Max file size' "/proc/$PA/limits")"
 
+echo "== together"
+# Two that together want more than all may have, each less than its own limit; the third did nothing. The front and ssh answer all the while.
+slice=/sys/fs/cgroup$(systemctl show -p ControlGroup --value qixi-kbs.slice)
+most=$(cat "$slice/memory.max") mine=$(cat "/sys/fs/cgroup$(cut -d: -f3 "/proc/$PA/cgroup")/memory.max")
+total=$(awk '/^MemTotal/ {print $2 * 1024}' /proc/meminfo)
+[ "$most" != max ] && [ "$most" -lt "$total" ] && [ "$most" = "$(($(sed -n 's/^QIXI_KBS_MEMORY_MB=//p' /run/qixi/shares.env) * 1048576))" ] && ok "all together have $((most / 1048576)) of $((total / 1048576)) MB" || fail "the limit of all together: $most of $total"
+grep -q qixi-kbs.slice "/proc/$PB/cgroup" && ! grep -q qixi-kbs.slice "/proc/$PF/cgroup" && ok "they are in it, the front isn't" || fail "somebody is in the wrong place"
+want=$((most * 55 / 100 / 1024))
+[ $((want * 1024)) -lt $((mine * 95 / 100)) ] || fail "each would meet its own limit first, so this shows nothing: $want KB of $((mine / 1024))"
+its() { sed -n "s/^$2 //p" "/sys/fs/cgroup$(cut -d: -f3 "/proc/$1/cgroup")/memory.events.local"; }
+before=$(sed -n 's/^oom //p' "$slice/memory.events.local") beforeA=$(its "$PA" oom) beforeB=$(its "$PB" oom)
+eats() { # eats <id> <its process>: as that one's user, in its place
+  ( echo "$BASHPID" >"/sys/fs/cgroup$(cut -d: -f3 "/proc/$2/cgroup")/cgroup.procs" && exec setpriv --reuid "qixi-kb-$1" --regid "qixi-kb-$1" --clear-groups --no-new-privs env -i PATH=/usr/bin:/bin python3 -c '
+import sys, time
+b = []
+for _ in range(int(sys.argv[1]) // 10240): b.append(bytearray(b"x") * (10240 * 1024)); time.sleep(0.005)
+time.sleep(20)' "$want" ) </dev/null >/dev/null 2>&1
+}
+eats "$A" "$PA" & one=$!
+eats "$B" "$PB" & two=$!
+asked=0 missed=0 top=0 port=$(sed -n 's/^QIXI_PORT=//p' /etc/qixi/server.env)
+while kill -0 $one 2>/dev/null || kill -0 $two 2>/dev/null; do
+  asked=$((asked + 1))
+  curl -s -o /dev/null -m 5 "http://127.0.0.1:$port/sign-in" || missed=$((missed + 1))
+  timeout 5 bash -c 'exec 3<>/dev/tcp/127.0.0.1/22; read -r l <&3; [[ $l == SSH-* ]]' || missed=$((missed + 1))
+  now=$(cat "$slice/memory.current"); [ "$now" -le $top ] || top=$now
+  sleep 0.5
+done
+wait $one; one=$?; wait $two; two=$?
+[ "$(sed -n 's/^oom //p' "$slice/memory.events.local")" -gt "$before" ] && [ $top -le "$most" ] && ok "together they met the limit of all, at $((top / 1048576)) MB" || fail "the limit of all wasn't met, so this shows nothing: $((top / 1048576)) MB"
+[ "$(its "$PA" oom)" = "$beforeA" ] && [ "$(its "$PB" oom)" = "$beforeB" ] && ok "and neither met its own" || fail "one of them met its own limit"
+{ [ $one = 137 ] || [ $two = 137 ]; } && ok "what took most was ended ($one, $two)" || fail "nothing was ended: $one, $two"
+[ $asked -gt 5 ] && [ $missed = 0 ] && ok "the front and ssh answered all $asked times meanwhile" || fail "the front or ssh didn't answer $missed times of $asked"
+[ "$(main qixi)" = "$PF" ] && [ "$(main qixi-kb@shared)" = "$PS" ] && ok "the front and the one that did nothing go on" || fail "the front or the one that did nothing ended"
+
 echo "== links"
 # It puts links where root and the front will look. Nothing of theirs may change hands or be read.
 inside ln -s "$V/config/access.json" "$V/settings/$A/link-to-access" && [ -L "$V/settings/$A/link-to-access" ] || fail "the first link wasn't made, so this shows nothing: $(cat /tmp/said)"

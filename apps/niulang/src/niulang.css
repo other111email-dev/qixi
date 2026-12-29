@@ -388,7 +388,10 @@
 .nl-wired-say .mini { margin-left: 8px; }
 .nl-wired-empty { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; pointer-events: none; }
 .nl-run-row > input[type="range"] { flex: 1; min-width: 80px; accent-color: var(--accent); }
-.nl-run-clock { font-variant-numeric: tabular-nums; }
+/* A fixed place, so that the row, and the picture over it, keep their height when a run begins and its words change. */
+.nl-run-clock { flex: none; width: 23em; max-width: 100%; font-variant-numeric: tabular-nums; }
+.nl-run-clock.playing { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nl-run-row > [data-testid="run-play"] { min-width: 6em; }
 /* An assembly's walkthrough (Niulang 0260): its editor under the view, as the strength rows; the player is the shared .walk card. */
 .nl-walk { flex: 0 1 auto; min-height: 0; max-height: 50%; display: flex; flex-direction: column; overflow: auto; }
 /* The picture comes first: it keeps its share of a small window, and the rows that move parts another way wait. */

@@ -43,6 +43,7 @@ beforeAll(async () => {
     mkdirSync(join(d, "assets"), { recursive: true });
     writeFileSync(join(d, "index.html"), `<title>${app}</title>`);
     writeFileSync(join(d, "assets", "app-abc.js"), app);
+    for (const name of ["icon.svg", "manifest.webmanifest", "secret.txt"]) writeFileSync(join(d, name), `public /${name}`);
   }
   store = new AccessStore(o.config);
   for (const [person, level] of [["Ada", "owner"], ["Mei", "editor"], ["Ann", "viewer"]] as const) {
@@ -113,8 +114,13 @@ describe("the address", () => {
   it("program files are at the root, with no worker that would answer from the browser's memory", async () => {
     expect((await ask("/assets/app-abc.js", "Ann")).body).toBe("zhinu");
     expect((await ask("/niulang/assets/app-abc.js", "Ann")).body).toBe("niulang");
-    expect((await ask("/sw.js", "Ann")).body).toContain("unregister");
-    expect(await ask("/registerSW.js", "Ann")).toMatchObject({ status: 200, body: "" });
+    expect((await ask("/sw.js", "Ann")).body).toContain("Try again");
+    expect((await ask("/registerSW.js", "Ann")).body).toContain("/sw.js");
+    // To be installed from the sign-in page (Q0180): exactly these files, at the root only.
+    for (const path of ["/icon.svg", "/manifest.webmanifest"]) expect((await ask(path)).body, path).toBe(`public ${path}`);
+    for (const path of ["/sw.js", "/registerSW.js", "/assets/app-abc.js", "/niulang/manifest.webmanifest", "/icon.svg/x", "/secret.txt"]) expect((await ask(path)).status, path).toBe(401);
+    expect((await ask(`/k/${mei.id}/icon.svg`)).status).toBe(404);
+    expect((await ask("/k/nothere/icon.svg")).status).toBe(404);
     for (const path of ["/assets/../../config/access.json", "/assets/%2e%2e/%2e%2e/config/access.json"]) expect((await ask(path, "Ada")).status, path).toBe(404);
   });
 

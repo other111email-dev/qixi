@@ -2,6 +2,9 @@
  * The row under the 3D view for whatever runs in it (Niulang 0257): Play, steps, Stop and the timeline. It knows nothing
  * of what is simulated: a layer on the view (the breadboard's live run so far) hands it a `Timeline`, and shows it only
  * when what is on screen has something to run.
+ *
+ * Its words come and go while it runs ("12 % of real speed"), so they have a place of a fixed width, there before Play too:
+ * a row that wrapped for them changed the picture's height, and the knob just aimed at was 10 px further on.
  */
 import { type ReactNode, useRef, useState } from "react";
 
@@ -57,9 +60,9 @@ export function RunRow({ line, children, after }: { line: Timeline; /** Choices 
       {line.steps?.map((x) => <button key={x.label} type="button" className="chip" disabled={!line.on || line.playing || line.watch} onClick={x.run}>{x.label}</button>)}
       <button type="button" className="chip" disabled={!line.on || line.noStop} onClick={(e) => { if (e.detail < 2) line.stop(); }}>{line.stopWord ?? "Stop"}</button>
       <input type="range" min={0} max={Math.max(line.reached, 0.001)} step={0.001} value={scrub ?? line.t} disabled={!line.on || line.watch} aria-label="Time in the run" onChange={(e) => seek(Number(e.target.value))} />
-      <span className="nl-small nl-run-clock" data-testid="run-clock">{line.on ? `${line.t.toFixed(3)} s of ${line.reached.toFixed(1)}` : ""} {line.words}</span>
+      <span className={`nl-small nl-run-clock${line.playing ? " playing" : ""}`} data-testid="run-clock">{line.on ? `${line.t.toFixed(3)} s of ${line.reached.toFixed(1)}` : ""} {line.words}</span>
       {after}
-      {!line.on && line.why && <span className="nl-small muted">{line.why}</span>}
+      {!line.on && !line.words && line.why && <span className="nl-small muted">{line.why}</span>}
     </div>
   );
 }

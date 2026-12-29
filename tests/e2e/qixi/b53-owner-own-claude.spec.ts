@@ -26,21 +26,23 @@ test("the owner's list has their own coding agent, and says whose computer the o
   await chat.locator(".chat-model").click();
   await expect(list).toHaveValue("computer");
   await expect(list.locator("option:checked")).toHaveText("This server's own, as set below");
-  await expect(list.locator('optgroup[label="Your own"] option')).toHaveText(["This server's own, as set below", "Anthropic API, my key", "OpenAI-compatible, my key", "My own coding agent (Claude Code, Codex…)"]);
+  await expect(list.locator('optgroup[label="Your own"] option')).toHaveText(["Gemini, free with your Google account", "This server's own, as set below", "Anthropic API, my key", "OpenAI-compatible, my key", "My own coding agent (Claude Code, Codex…)"]);
   // How the list looks when it is open: a browser's own pop-up isn't in a picture of the page.
   if (SHOTS) await list.evaluate((l: HTMLSelectElement) => (l.size = 10));
   if (SHOTS) await ben.locator(".chat").screenshot({ path: `${SHOTS}/list-on-a-server.png` });
   if (SHOTS) await ben.locator('.chat select[aria-label="AI"]').evaluate((l: HTMLSelectElement) => (l.size = 0)); // a listbox while it is open
   await list.selectOption({ label: "My own coding agent (Claude Code, Codex…)" });
   const own = chat.getByRole("group", { name: "Your own coding agent" }), command = own.getByLabel("Command", { exact: true });
-  await expect(own).toContainText("You chat in that program, not in Qixi's box");
-  await expect(own).toContainText("You are the server admin, but it may do here only what an editor may");
+  // Short (Ben, 2026-12-28: "very wordy"): what it may do is behind More.
+  await expect(own).toContainText("It connects itself and shows you round.");
+  await expect(own).not.toContainText("You are the server admin");
   await expect(chat.locator(".chat-input textarea")).toHaveAttribute("placeholder", /^You chat in your own coding agent/);
   if (SHOTS) await ben.screenshot({ path: `${SHOTS}/agent-before.png` });
 
   // The agent first, then its key, which is named after it.
   const chip = (name: string) => own.getByRole("group", { name: "Which agent" }).getByRole("button", { name, exact: true });
-  await own.getByRole("button", { name: "Set it up by hand" }).click();
+  await own.getByRole("button", { name: "More", exact: true }).click();
+  await expect(own).toContainText("You are the server admin, but it may do here only what an editor may");
   await chip("GitHub Copilot").click();
   await own.getByRole("button", { name: "Make a key and show me how" }).click();
   await expect(command).toHaveValue(/^copilot mcp add --transport http --header "Authorization: Bearer [\w-]{43}" qixi https:\/\/\S+\/mcp$/);
@@ -75,7 +77,7 @@ test("the owner's list has their own coding agent, and says whose computer the o
   await chat.locator(".chat-model").click({ timeout: 60_000 });
   await expect(programs).toHaveCount(1);
   expect(await shown()).not.toContain(key);
-  await own.getByRole("button", { name: "Set it up by hand" }).click();
+  await own.getByRole("button", { name: "More", exact: true }).click();
   // As narrow as a phone nothing of it is cut off. The whole chat opens at the side there (Q0126), and its settings are asked for again.
   await ben.setViewportSize({ width: 360, height: 780 });
   await ben.getByRole("button", { name: /^Windows:/ }).click();
@@ -86,7 +88,7 @@ test("the owner's list has their own coding agent, and says whose computer the o
     expect(await own.evaluate((e) => e.scrollWidth - e.clientWidth), name).toBeLessThanOrEqual(0);
     if (SHOTS) await ben.screenshot({ path: `${SHOTS}/agent-360-${name}.png` });
     // Its last line can be scrolled to, over the message box and not under it.
-    const last = own.getByText("Its sign-in stays on your computer");
+    const last = own.locator(":scope > *").last();
     await last.scrollIntoViewIfNeeded();
     const [a, b] = [await last.boundingBox(), await chat.locator(".chat-input").boundingBox()];
     expect(a!.y + a!.height, name).toBeLessThanOrEqual(b!.y);
@@ -162,13 +164,13 @@ for (const [who, level] of [["Eve", "editor"], ["Vic", "viewer"]] as const)
       await expect(typed).toHaveAttribute("placeholder", /^You chat in your own coding agent, not here: this box needs a server AI or a key/);
       await expect(chat).toContainText("You chat in your own coding agent, not here: it works in this Qixi with you.");
       if (!app) {
-        await own.getByRole("button", { name: "Set it up by hand" }).click();
+        await own.getByRole("button", { name: "More", exact: true }).click();
         await own.getByRole("button", { name: "Antigravity" }).click();
         await own.getByRole("button", { name: "Make a key and show me how" }).click();
-        await expect(programs).toContainText("Not heard from yet");
+        await expect(programs).toContainText("not connected yet");
         const key = /Bearer ([\w-]{43})/.exec(await own.getByLabel("Header", { exact: true }).inputValue())![1]!;
         expect(await call(key)).toBe(200);
-        await expect(programs).toContainText("Last heard from", { timeout: 15_000 });
+        await expect(programs).toContainText("last here", { timeout: 15_000 });
         if (SHOTS) await page.screenshot({ path: `${SHOTS}/connected-${level}.png` });
         // Ended, its key is good for nothing and goes from the page.
         await programs.getByRole("button", { name: "End" }).click();

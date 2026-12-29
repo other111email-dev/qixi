@@ -173,6 +173,8 @@ test("pages come back after a restart, with what was typed; signed out, to the s
   expect(await page.evaluate(() => window.dispatchEvent(new Event("beforeunload", { cancelable: true })))).toBe(false);
   await says.getByRole("button", { name: "Reload" }).click();
   await back(page);
+  await expect(message).toHaveValue("half a message"); // kept since batch 58 (chat-kept.ts); the note is what held the page
+  await message.fill("");
   await openCode();
   await expect(text.locator(".cm-line").first()).toContainText("// beside a message");
   await w.getByRole("button", { name: "Save", exact: true }).click();

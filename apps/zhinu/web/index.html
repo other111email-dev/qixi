@@ -4,6 +4,12 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="light dark" />
+    <!-- As an app from the home screen (Q0180): no browser bars; the status bar takes the page's colour (theme.ts sets it for a chosen theme). -->
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Qixi" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f6f3fd" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#16142a" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
     <link rel="apple-touch-icon" href="/icon-apple.png" />
     <title>Qixi</title>
@@ -15,12 +21,16 @@
       (function () {
         var m = /^\/k\/[a-z0-9]{1,32}(?=\/|$)/.exec(location.pathname), kb = m ? m[0] : "";
         window.__qixiWho = fetch(kb + "/api/whoami").then(function (r) { return r.ok ? r.json() : undefined; }).catch(function () { return undefined; });
+        // The browser offers to install Qixi before the page's code is there (get-app.tsx).
+        addEventListener("beforeinstallprompt", function (e) { e.preventDefault(); window.__qixiInstall = e; dispatchEvent(new Event("qixi-install")); });
+        addEventListener("appinstalled", function () { window.__qixiInstall = undefined; dispatchEvent(new Event("qixi-install")); });
         if (!kb) return;
         ["localStorage", "sessionStorage"].forEach(function (name) {
           var store;
           try { store = window[name]; } catch (e) { return; } // blocked by the browser: the page copes, as ever
           // The way back after signing in is for the sign-in page, which is the server's.
-          var key = function (k) { return k === "qixi-after-sign-in" ? k : kb + ":" + k; };
+          // What waits in a chat names its knowledge base itself, and signing out in one takes it away in all (chat-kept.ts).
+          var key = function (k) { return /^qixi(-after-sign-in$|\.signedOut$|\.chats$|\.chat:)/.test(k) ? k : kb + ":" + k; };
           Object.defineProperty(window, name, { configurable: true, value: {
             getItem: function (k) { return store.getItem(key(k)); },
             setItem: function (k, v) { store.setItem(key(k), v); },
