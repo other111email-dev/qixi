@@ -21,11 +21,11 @@ const toGround = (ohms: number) => net([{ kind: "R", ref: "R1", a: "D9", b: "A",
 const fromSupply = (ohms: number) => net([{ kind: "R", ref: "R1", a: "+5V", b: "A", ohms }, { kind: "D", ref: "D1", a: "A", b: "D9", ...LED, led: true }]);
 const knob = net([{ kind: "pot", ref: "RV1", a: "GND", w: "K", b: "+5V", ohms: 10e3, position: 0.5 }, { kind: "button", ref: "SW1", a: "D9", b: "GND", pressed: false }]);
 
-async function sketch(text: string): Promise<(n: QuickNetlist, maxValues?: number) => LiveRun> {
+async function sketch(text: string): Promise<(n: QuickNetlist, most?: number) => LiveRun> {
   const b = await buildProgram(tools as Exclude<typeof tools, string>, "t", "t.ino", { "t.ino": text }, "x");
   expect(b.build.problems).toEqual([]);
   const info = debugInfo(readElf(b.elf!), { "t.ino": text });
-  return (n, maxValues) => new LiveRun({ id: "x", program: "t", hex: b.hex!, net: n, ...info, notes: [] } satisfies LiveJob, maxValues);
+  return (n, most) => new LiveRun({ id: "x", program: "t", hex: b.hex!, net: n, ...info, notes: [] } satisfies LiveJob, most);
 }
 const to = (run: LiveRun, s: number) => run.run(Math.round(s * 16e6), false, false);
 /** The live run's own answer from every point it keeps, the slow way: lowest, highest, average. */
@@ -110,9 +110,9 @@ describe.skipIf(typeof tools === "string")("a live run", () => {
   });
 
   it("going back past waveforms let go for memory: they begin again there", () => {
-    // Room for two chunks, a fraction of a second of this pin.
-    const run = fast(net([...toGround(220).parts, ...knob.parts.filter((p) => p.kind === "pot")]), 2 * 4096 * 6);
-    to(run, 6);
+    // Room for a few seconds of this pin's waveforms; the kept states reach back to the start.
+    const run = fast(net([...toGround(220).parts, ...knob.parts.filter((p) => p.kind === "pot")]), 800_000);
+    to(run, 10);
     const lost = Number(/before ([\d.]+) s were let go/.exec(run.state("paused", 0).notes.join(" "))![1]);
     expect(lost).toBeGreaterThan(1);
     run.goTo(0.5 * 16e6);
@@ -125,6 +125,26 @@ describe.skipIf(typeof tools === "string")("a live run", () => {
     expect(w[0]!.t[0]!).toBeCloseTo(t0, 3);
     expect(w[0]!.y.filter((v, i) => i > 0 && v > 2.5 && w[0]!.y[i - 1]! <= 2.5).length).toBeGreaterThan(90);
     expect(run.at(0.6).nets["K"]).toBeCloseTo(4, 2);
+  });
+
+  it("what a run keeps stops growing at its budget: states, waveforms and what was turned", () => {
+    const most = 1_000_000, run = fast(knob, most), kept = () => { const k = run.kept; return k.states + k.waves + k.inputs; };
+    const seen: number[] = [];
+    for (let s = 1; s <= 30; s++) {
+      run.input("RV1", { kind: "position", value: s / 30 });
+      to(run, s);
+      run.traces(0, s, ["D9", "K"], 100); // looked at, a chunk takes more
+      seen.push(kept());
+    }
+    expect(run.kept.inputs).toBe(30 * 200);
+    // One more chunk and one more state than the budget at most, however long it runs.
+    for (const b of seen) expect(b).toBeLessThan(most * 1.25);
+    expect(Math.max(...seen.slice(20))).toBeLessThan(Math.max(...seen.slice(10, 20)) * 1.1);
+    const notes = run.state("paused", 0).notes.join(" ");
+    expect(notes).toMatch(/Waveforms before \d+\.\d s were let go to save memory/);
+    expect(notes).toMatch(/keeps fewer moments|no further/);
+    run.room(most / 4);
+    expect(kept()).toBeLessThan(most / 2);
   });
 
   it("a wide view of a long run doesn't go through every point again, and shows the same", () => {

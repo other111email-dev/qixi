@@ -11,7 +11,7 @@ const ASK_MS = 30_000;
 
 type Answer<Q extends LiveAsk> = Q extends { ask: "traces" } ? LiveAnswers["traces"] : Q extends { ask: "at" } ? LiveAnswers["at"] : Q extends { ask: "startAt" } ? LiveAnswers["startAt"] : Q extends { ask: "probe" } ? LiveAnswers["probe"] : Q extends { ask: "breaks" | "room" } ? undefined : LiveState;
 
-/** The runs of this process, whoever's: their kept states share one budget. */
+/** The runs of this process, whoever's: what they keep shares one budget. */
 const running = new Set<LiveWorker>();
 const roomFor = (runs: number) => snapsRoom(runs, process.constrainedMemory() > 0 ? Math.min(totalmem(), process.constrainedMemory()) : totalmem());
 

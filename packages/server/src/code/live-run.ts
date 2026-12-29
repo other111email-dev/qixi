@@ -4,14 +4,14 @@
  *
  * Going back: a snapshot every 50 ms of simulated time. A moment is reached from the snapshot before it by running again
  * with the same inputs at the same clock cycles, which gives the same run. Changing an input in the past starts a new
- * future from there: what was run after it is let go. The snapshots have a budget of bytes (live-snaps.ts).
+ * future from there: what was run after it is let go. The snapshots have a budget of bytes (live-snaps.ts), and the waveforms are in it.
  *
  * The arms its servos turn (Q0066) go along: `arms` is stepped each millisecond of the run, at the same clock cycles
  * every time, and its state is in every snapshot.
  */
 import { type ArmsDriver, deviceModel, inputNumber, isQuantity, driverSheet, ledLight, type LiveInput, type LivePart, type LiveState, type LiveTrace, parseIntelHex, type ServoMoved, type ServoNow, supplyTrouble, toRpm } from "@zhinu/core";
 import { BREAK, type ChipSnapshot, type LiveChip, STATEMENT } from "./live-chip.ts";
-import { bytesOf, LiveSnaps } from "./live-snaps.ts";
+import { bytesOf, LiveSnaps, SNAPS_ONE } from "./live-snaps.ts";
 import { LiveEmulator } from "./live-emulator.ts";
 import { checkEsp32Flash, LiveEsp32 } from "./live-esp32.ts";
 import { LivePico } from "./live-pico.ts";
@@ -25,8 +25,10 @@ const LEAD_S = 0.045;
 /** Shortest stretch the shown averages are taken over (s): ten periods of the Uno's usual 490 Hz PWM. */
 const FRAME = 0.02;
 const CHUNK = 4096;
-/** Waveform points kept, over all signals. */
-const MAX_VALUES = 24_000_000;
+/** The waveforms' part of what a run may keep (`room`), at most; the kept states have the rest, and what the waveforms don't need. */
+const WAVES = 1 / 2;
+/** What one thing turned or pressed takes, about (bytes): all stay, a replay of the run needs them. */
+const INPUT = 200;
 /** Longest look for the line before (real ms). */
 const BACK_MS = 4000;
 /** A change of this much (V) makes a new waveform point. */
@@ -48,6 +50,10 @@ interface Thin { lo: Float64Array; hi: Float64Array; tLo: Float64Array; tHi: Flo
 interface Chunk { n: number; t: Float64Array; v: Float32Array; thin?: Map<string, Thin> }
 /** Points of a block. */
 const BLOCK = 64;
+/** What one signal of a full chunk takes in blocks, and what a chunk takes (bytes). */
+const THIN = bytesOf(Array.from({ length: 7 }, () => new Float64Array(CHUNK / BLOCK)));
+const bytesOfThin = (c: Chunk) => (c.thin?.size ?? 0) * THIN;
+const bytesOfChunk = (c: Chunk) => bytesOf(c.t) + bytesOf(c.v) + bytesOfThin(c);
 
 export type Stop = "breakpoint" | "step";
 
@@ -128,15 +134,17 @@ export class LiveRun {
   private breaks: Record<string, number[]> = {};
   private stepFrom: { file: string; line: number; pc: number } | undefined;
 
-  private readonly maxValues: number;
+  /** Most that the kept states, the waveforms and what was turned may take together (bytes), and what the waveforms take. */
+  private most: number;
+  private waves = 0;
 
-  constructor(job: LiveJob, maxValues = MAX_VALUES, arms?: ArmsDriver) {
+  constructor(job: LiveJob, most = SNAPS_ONE, arms?: ArmsDriver) {
     this.job = job;
     this.arms = arms;
-    this.maxValues = maxValues;
+    this.most = most;
     this.emu = chipFor(job);
     this.hz = this.emu.hz;
-    this.snaps = new LiveSnaps(this.hz);
+    this.snaps = new LiveSnaps(this.hz, most);
     const q = this.emu.quick;
     this.N = q.nodes.length;
     this.warm = q.devices.flatMap((x) => { const i = deviceModel(x.model).senses.findIndex((s) => s.kind === "temperature"); return i >= 0 && x.run.feels ? [{ ref: x.ref, feels: (t: number) => x.run.feels!(i, t) }] : []; });
@@ -331,10 +339,11 @@ export class LiveRun {
     this.reached = c;
     this.snaps.forget(c);
     this.inputs = this.inputs.slice(0, this.next);
-    while (this.chunks.length && this.chunks[this.chunks.length - 1]!.t[0]! > t) this.chunks.pop();
+    while (this.chunks.length && this.chunks[this.chunks.length - 1]!.t[0]! > t) this.waves -= bytesOfChunk(this.chunks.pop()!);
     const k = this.chunks[this.chunks.length - 1];
     if (k) {
       while (k.n > 1 && k.t[k.n - 1]! > t) k.n--;
+      if (k.thin) this.waves -= bytesOfThin(k);
       delete k.thin;
       this.lastT = k.t[k.n - 1]!;
       for (let i = 0; i < this.W; i++) this.lastV[i] = k.v[(k.n - 1) * this.W + i]!;
@@ -352,9 +361,22 @@ export class LiveRun {
     // The last 30 s densely, older ones a second apart.
     if (this.snaps.list.length % 200 === 0) this.snaps.thin(this.emu.cycles - 30 * this.hz, 1);
   }
-  /** Most that the snapshots may take from now on (bytes). */
+  /** Most that the kept states and the waveforms may take together from now on (bytes). */
   room(bytes: number): void {
-    this.snaps.room(bytes);
+    this.most = bytes;
+    this.share();
+  }
+  /** What is kept, about (bytes). */
+  get kept(): { states: number; waves: number; inputs: number } {
+    return { states: this.snaps.bytes, waves: this.waves, inputs: this.inputs.length * INPUT };
+  }
+  /** The oldest waveforms go when they are over their part; the states have what is left. */
+  private share(): void {
+    while (this.waves > this.most * WAVES && this.chunks.length > 2) {
+      this.waves -= bytesOfChunk(this.chunks.shift()!);
+      this.lost = this.chunks[0]!.t[0]!;
+    }
+    this.snaps.room(Math.max(0, this.most - this.waves - this.inputs.length * INPUT));
   }
 
   private restore(i: number): void {
@@ -550,10 +572,8 @@ export class LiveRun {
     if (!c || c.n === CHUNK) {
       c = { n: 0, t: new Float64Array(CHUNK), v: new Float32Array(CHUNK * this.W) };
       this.chunks.push(c);
-      if (this.chunks.length * CHUNK * this.W > this.maxValues) {
-        this.chunks.shift();
-        this.lost = this.chunks[0]!.t[0]!;
-      }
+      this.waves += bytesOfChunk(c);
+      this.share();
     }
     c.t[c.n] = t;
     c.v.set(v, c.n * this.W);
@@ -649,6 +669,7 @@ export class LiveRun {
       }
     }
     all.set(name, q);
+    this.waves += THIN;
     return q;
   }
 
