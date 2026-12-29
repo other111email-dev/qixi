@@ -353,7 +353,7 @@ describe("through the session", () => {
   it("a program built elsewhere is loaded, compared with the schematic, and plays; the button works it", async () => {
     expect((await c.call("wiring.get", {})).noRun).toBeUndefined();
     const p = await c.call("code.load", { program: "knob", file: "knob.uf2", data: data(uf2(knob())), title: "Button and knob", why: "a test" });
-    expect(p).toMatchObject({ name: "knob", ref: "A1", buildState: "current", files: ["about.md"], code: { schemaVersion: 3, target: "pico", title: "Button and knob", build: { image: "build/knob.uf2" } }, built: { what: "build", why: "Loaded knob.uf2: a test", by: { id: "Ben" } } });
+    expect(p).toMatchObject({ name: "knob", ref: "A1", buildState: "current", files: ["about.md"], code: { schemaVersion: 4, target: "pico", title: "Button and knob", build: { image: "build/knob.uf2" } }, built: { what: "build", why: "Loaded knob.uf2: a test", by: { id: "Ben" } } });
     const pin = (n: string) => p.pins.find((x) => x.pin === n);
     expect(pin("GP2")).toMatchObject({ use: "input", net: "BUTTON", verdict: "match" });
     expect(pin("GP16")).toMatchObject({ use: "output", net: "LED", verdict: "match" });
@@ -374,12 +374,12 @@ describe("through the session", () => {
     await c.call("code.write", { program: "older", files: { "older.ino": "void setup() {}\nvoid loop() {}\n" } });
     const kb = process.env.ZHINU_KB!, path = join(kb, (readdirSync(kb, { recursive: true }) as string[]).find((f) => f.endsWith(join("older", "code.json")))!);
     const now = JSON.parse(readFileSync(path, "utf8")) as object;
-    expect(now).toMatchObject({ schemaVersion: 3, target: "nano" });
+    expect(now).toMatchObject({ schemaVersion: 4, target: "nano" });
     writeFileSync(path, JSON.stringify({ ...now, schemaVersion: 1 }));
     expect((await c.call("code.list", {})).programs.find((p) => p.name === "older")).toMatchObject({ code: { target: "nano", title: "older" } });
     expect(JSON.parse(readFileSync(path, "utf8"))).toMatchObject({ schemaVersion: 1 });
     await c.call("code.write", { program: "older", title: "Newer" });
-    expect(JSON.parse(readFileSync(path, "utf8"))).toMatchObject({ schemaVersion: 3, title: "Newer" });
+    expect(JSON.parse(readFileSync(path, "utf8"))).toMatchObject({ schemaVersion: 4, title: "Newer" });
     await c.call("cell.open", { id: "fixture/pico_button" });
   });
 

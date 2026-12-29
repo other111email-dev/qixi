@@ -112,9 +112,8 @@ describe("agents", () => {
     const given = await act(mei, t, "give");
     expect(given.holder).toMatchObject({ name: "Mei", agent: {}, fresh: true });
     // At the end of any other tool's answer, once, without its words.
-    // The session's nudge goes out just after "give" is answered, so the next answer may be too early for it.
-    let hint = { text: "", error: false };
-    await expect.poll(async () => (hint = await said(hers, "rooms_read")).text).toMatch(/Your person gave you a task: tasks_read/);
+    const hint = await said(hers, "rooms_read");
+    expect(hint.text).toMatch(/Your person gave you a task: tasks_read/);
     expect(hint.text).not.toContain("osmanthus");
     expect((await said(hers, "rooms_read")).text).not.toMatch(/gave you a task/);
     const r = await said(hers, "tasks_read");

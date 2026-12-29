@@ -75,15 +75,6 @@ test("a new person starts with their own things, and A finds the generic parts w
   const ben = await signIn(browser, link);
   await expect(ben.locator(".chat-welcome, .chat-list").first()).toContainText("drop KiCad or Altium files");
   await expect(ben.locator(".app")).not.toContainText("~/Downloads");
-  // Files on an empty server, before any cell: the knowledge base alone, with what is in it (Ben on app.qixi.app, 2026-12-28).
-  const onlyKb = async (page: Page) => {
-    await page.locator('[data-files-tab="files"]').click();
-    await expect(page.locator(".explorer .tree-group")).toHaveCount(1);
-    await expect(page.locator('.explorer .tree-group[data-root="kb"]')).toContainText("Knowledge base");
-    await expect(page.locator(".explorer")).toContainText("projects");
-    await page.locator('[data-files-tab="workspace"]').click();
-  };
-  await onlyKb(ben);
   const owner = await rpc(ben);
   const invite = async (person: string) => `${BASE}${(await owner.call("access.invite", { person, level: "editor" })).path}`;
 
@@ -99,7 +90,6 @@ test("a new person starts with their own things, and A finds the generic parts w
   await shot(ann, "ann-first-page");
   // Shown for now: the tab she uses later is her own.
   expect(await ann.evaluate(() => localStorage.getItem("zhinu.filesTab"))).toBeNull();
-  await onlyKb(ann);
   // Its two links are Add a cell's own ways.
   const form = ann.getByRole("dialog", { name: "Add a cell" });
   await ann.getByRole("button", { name: "start from an example" }).click();

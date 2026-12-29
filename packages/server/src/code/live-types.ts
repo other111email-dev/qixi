@@ -50,7 +50,7 @@ export interface LiveStart {
   cycles: number;
   quickNet: QuickNetlist;
   /** What was turned or pressed since reset, up to `cycles`. */
-  works: [cycle: number, ref: string, kind: LiveInput["kind"], value: number][];
+  works: [cycle: number, ref: string, kind: Exclude<LiveInput["kind"], "serial">, value: number][];
   /** Volts at that very moment, by net name. */
   nets: Record<string, number>;
   /** Every knob and button then. */

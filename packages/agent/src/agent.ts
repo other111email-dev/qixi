@@ -160,9 +160,9 @@ export class ChatAgent {
   private tools: ToolContext;
   private busy?: AbortController;
   private context: () => string | ContextPart[] | undefined;
-  /** Where the answer check says what it found (e12, D0494), so the pattern can be tuned. How many places, never which: they are words of a person's chat, and a server's log is its admin's to read. */
+  /** Where the answer check says what it found (e12, D0494), so the pattern can be tuned. */
   log: (entry: AnswerFinding & { at: "answer" | "retry" }) => void = (e) => {
-    if (e.fire || e.places.length) console.info(`[answer-check] ${e.at}: ${e.reason}${e.places.length ? ` (${e.places.length} place${e.places.length === 1 ? "" : "s"})` : ""}`);
+    if (e.fire || e.places.length) console.info(`[answer-check] ${e.at}: ${e.reason}${e.places.length ? ` (${e.places.slice(0, 4).join("; ")})` : ""}`);
   };
 
   /** `context`: extra system context, read on every message (e.g. the unit on the bench, D0070); in parts, only those that changed are sent again (Q0091). */

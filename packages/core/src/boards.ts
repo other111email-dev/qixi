@@ -139,7 +139,7 @@ export const boardTitle = (id: BoardId): string => (id === "uno" ? "Arduino Uno"
 export const RUNS_LIVE: readonly BoardId[] = ["uno", "nano", "pico", "esp32-devkitc-v4"];
 /** Why Play can't run a program on this board, in words. */
 export const wiringOnly = (id: BoardId): string | undefined =>
-  RUNS_LIVE.includes(id) ? undefined : `Qixi can't run a program on ${boardTitle(id)} yet: it is here for wiring only. Programs run on an Arduino Uno or Nano, a Raspberry Pi Pico or an ESP32-DevKitC.`;
+  RUNS_LIVE.includes(id) ? undefined : `Qixi can't run a program on ${boardTitle(id)} yet: it is here for wiring only. Programs run on an Arduino Uno or Nano, a Raspberry Pi Pico, an ESP32-DevKitC or an ESP32-CAM.`;
 
 /** The outer edges of the usual names, and of others that look like them but are other boards. */
 function pluggedId(all: string): PluggedBoardId | undefined {

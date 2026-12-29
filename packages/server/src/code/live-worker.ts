@@ -182,7 +182,7 @@ async function answer(q: LiveAsk): Promise<unknown> {
         resume = false;
         if (stop) pause(stop);
       }
-      if (!run.input(q.ref, q.input)) throw new Error(`${q.ref} isn't a ${{ position: "knob", pressed: "button", arm: "servo", draw: "servo", temperature: "temperature sensor", humidity: "humidity sensor", distance: "distance sensor" }[q.input.kind]} in this run`);
+      if (!run.input(q.ref, q.input)) throw new Error(`${q.ref} isn't a ${{ position: "knob", pressed: "button", arm: "servo", draw: "servo", temperature: "temperature sensor", humidity: "humidity sensor", distance: "distance sensor", serial: "board that can be sent text over Serial here (so far only an ESP32 can)" }[q.input.kind]} in this run`);
       if (status !== "playing" || performance.now() - sent > EVERY) send();
       break;
     case "traces":

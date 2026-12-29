@@ -334,7 +334,7 @@ export class LiveEmulator extends FirmwareEmulator implements LiveChip {
   }
 
   /** Something outside changed (a knob, a button, a servo's load): at this very moment of the circuit. */
-  work(ref: string, kind: LiveInput["kind"], value: number): boolean {
+  work(ref: string, kind: Exclude<LiveInput["kind"], "serial">, value: number): boolean {
     this.sync();
     if (kind === "arm" || kind === "draw") return this.quick.servo(ref, kind, value ?? NaN); // handed back: NaN, which JSON writes as null
     if (kind !== "position" && kind !== "pressed") return this.quick.sense(ref, kind, value ?? NaN);

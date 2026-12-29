@@ -27,9 +27,6 @@ export function useTheme(key = "zhinu.theme"): { choice: ThemeChoice; setChoice(
   const dark = choice === "dark" || (choice === "system" && systemDark);
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? "dark" : "light";
-    // A phone's status bar and an installed app's title bar follow the theme chosen here, not only the system's (Q0180).
-    const bg = getComputedStyle(document.body).backgroundColor;
-    for (const m of document.querySelectorAll('meta[name="theme-color"]')) m.setAttribute("content", bg);
   }, [dark]);
   const setChoice = (c: ThemeChoice) => {
     setChoiceState(c);

@@ -52,7 +52,9 @@ export interface LiveChip {
   /** Bring the circuit to the chip's own moment. */
   catchUp(): void;
   /** Something outside changed, at this very moment. */
-  work(ref: string, kind: LiveInput["kind"], value: number): boolean;
+  work(ref: string, kind: Exclude<LiveInput["kind"], "serial">, value: number): boolean;
+  /** Text sent to the program's Serial; not there where a run can't do it. */
+  serialIn?(text: string): void;
   /** Tell it where the core's delay() is, if it can skip through it. */
   setDelay(from: number, to: number): void;
   pinMode(i: number): "input" | "output" | "pullup";

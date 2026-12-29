@@ -157,7 +157,7 @@ describe.each(["google", "github"] as const)("with %s", (service) => {
     expect(store.asksWaiting()).toHaveLength(1);
     // No session, no names, no pages.
     for (const p of [page, r, again]) expect(p.body).not.toContain("Ben");
-    expect([await b.who(), (await b.ask("/api/cells")).status, (await b.ask("/")).body.includes("<title>the app</title>")]).toEqual([undefined, 403, false]);
+    expect([await b.who(), (await b.ask("/api/cells")).status, (await b.ask("/")).body.includes("the app")]).toEqual([undefined, 403, false]);
     expect([...b.jar.keys()].filter((k) => /device/.test(k))).toEqual([]);
 
     const a = store.asksWaiting()[0]!;

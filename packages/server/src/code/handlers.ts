@@ -2,12 +2,13 @@
  * The Code view's and the live run's methods (core live-run.ts, D0528): a cell's programs, their builds, and the live
  * runs, one a person and cell (runs.ts, D0532), each followed by every window that sees it.
  */
+import { wifiWaitWords } from "./wifi-wait.ts";
 import { randomUUID } from "node:crypto";
 import { mayWriteRules } from "@zhinu/kb-host";
 import { existsSync, lstatSync, readFileSync, statSync } from "node:fs";
 import { basename, isAbsolute, join, relative } from "node:path";
 import {
-  type Actor, type ArmsJob, boardsOf, boardThatOnlyWires, cameBuilt, isSource, type CodeTarget, CODE_TARGETS, type CodeEvents, type CodeJson, type CodeMethods, CODE_SCHEMA_VERSION, type CodeProgram, type Engine, FIRMWARE_FIELD, firmwareHash, IMAGE_MAX, imageNameOk, isQuantity, type LiveDetail, type LiveState, plainNet, computeNetlist, quickNetlist, type QuickNetlist, quickNets, runsImage, esp32Lacks, esp32OtherCore, sameCircuit, lineHunks, textLines, movedLine,
+  esp32camSays, type Actor, type ArmsJob, boardsOf, boardThatOnlyWires, cameBuilt, isSource, type CodeTarget, CODE_TARGETS, type CodeEvents, type CodeJson, type CodeMethods, CODE_SCHEMA_VERSION, type CodeProgram, type Engine, FIRMWARE_FIELD, firmwareHash, IMAGE_MAX, imageNameOk, isQuantity, type LiveDetail, type LiveState, plainNet, computeNetlist, quickNetlist, type QuickNetlist, quickNets, runsImage, esp32Lacks, esp32OtherCore, sameCircuit, lineHunks, textLines, movedLine,
 } from "@zhinu/core";
 import { writeHex } from "../sim/firmware.ts";
 import { simViewDir } from "../sim/view.ts";
@@ -71,10 +72,12 @@ export function fits(net: QuickNetlist): void {
 /** Said with every run of an ESP32 (Q0114). */
 const ESP32_SAYS = ["An ESP32's program runs without breakpoints and line steps so far; its variables can be read while it is paused.", "A loop() without a delay runs much slower than real time here; one that waits with delay() keeps up better."];
 
+/** Most text sent to a run's Serial at once. */
+const SERIAL_IN_MAX = 256;
 /** What a program for this board is built for. */
 const isLoaded = (c: CodeJson, dir: string) => cameBuilt(c, sourceFiles(dir));
 const targetOf = (b: ReturnType<typeof boardsOf>[number] | undefined): CodeTarget | undefined => b?.pins.chip;
-const BOARDS = "Arduino Uno or Nano, Raspberry Pi Pico or ESP32-DevKitC";
+const BOARDS = "Arduino Uno or Nano, Raspberry Pi Pico, ESP32-DevKitC or ESP32-CAM";
 /** The build tools a target needs, how they are called, and whether that is one thing. */
 const TOOLS = {
   avr: { find: findToolchain, name: "Arduino tools", it: "them" },
@@ -224,10 +227,12 @@ export class CodeHost {
     const project = this.env.engine().state;
     const net = board && quickNetlist(project, board.symbol);
     const on = new Map(computeNetlist(project).nets.map((n) => [plainNet(n.name), n.nodes.filter((x) => x.ref !== board?.ref && !x.ref.startsWith("#")).map((x) => `${x.ref}.${x.pin}`)]));
+    const before = chipOf(code.target) === "esp32" ? wifiWaitWords(sourcesOf(dir)) : [];
     return {
       name, code, ...(board ? { ref: board.ref } : {}), files: sourceFiles(dir), sourceHash,
       buildState: !b ? "none" : !b.ok ? (b.sourceHash === sourceHash ? "failed" : "old") : !has ? "none" : b.sourceHash === sourceHash ? "current" : "old",
       pins: pinRows(named, net, (n) => on.get(n) ?? [], b?.ok && b.sourceHash === sourceHash ? b.pinsSeen : undefined, isLoaded(code, dir)),
+      ...(before.length ? { before } : {}),
       ...lastLogged(dir),
     };
   }
@@ -318,7 +323,8 @@ export class CodeHost {
       },
       "live.input": async ({ ref, input, run }, client) => {
         const sensed = isQuantity(input.kind);
-        if (!sensed && !["position", "pressed", "arm", "draw"].includes(input.kind)) throw new Error("An input is a knob's position, a button pressed, a servo's arm or draw, or what a sensor senses: its temperature, humidity or distance");
+        if (input.kind === "serial" && !(typeof input.value === "string" && input.value.length > 0 && input.value.length <= SERIAL_IN_MAX)) throw new Error(`What is sent over Serial is text of 1 to ${SERIAL_IN_MAX} characters`);
+        if (!sensed && !["position", "pressed", "arm", "draw", "serial"].includes(input.kind)) throw new Error("An input is a knob's position, a button pressed, a servo's arm or draw, or what a sensor senses: its temperature, humidity or distance");
         if (sensed && input.value !== null && !(Number.isFinite(input.value) && Math.abs(input.value as number) <= 1e6)) throw new Error("What a sensor senses is a number (°C, %RH or mm), or null to hand it back to its source");
         if (input.kind === "position" && !Number.isFinite(input.value)) throw new Error("A knob's position is a number from 0 to 1");
         if ((input.kind === "arm" || input.kind === "draw") && input.value !== null && !(Number.isFinite(input.value) && Math.abs(input.value) <= (input.kind === "arm" ? 3600 : 100) && (input.kind === "arm" || input.value >= 0))) throw new Error(input.kind === "arm" ? "A servo's arm is an angle in degrees, or null to hand it back" : "A servo's draw is a current in A, from 0 to 100, or null to hand it back");
@@ -481,7 +487,7 @@ export class CodeHost {
     if (this.env.signIn() && !fenced()) return NO_FENCE;
     const kind = TOOLS[chipOf(target)], t = await kind.find();
     if (typeof t !== "string" || !this.env.signIn()) return t;
-    return `This server has no ${kind.name}, so programs can't be built here.${target === "esp32" ? ` ${NOT_YET}` : ` Whoever runs the server adds ${kind.it} with one line in its terminal: sudo qixi-server arduino`}`;
+    return `This server has no ${kind.name}, so programs can't be built here.${chipOf(target) === "esp32" ? ` ${NOT_YET}` : ` Whoever runs the server adds ${kind.it} with one line in its terminal: sudo qixi-server arduino`}`;
   }
 
   private async build(name: string, actor: Actor, why?: string): Promise<CodeProgram> {
@@ -618,7 +624,9 @@ export class CodeHost {
     const board = this.boardOf(p.code);
     if (!board) throw new Error(this.onlyWires() ?? `${name} has no ${BOARDS} to run on in the open schematic${p.code.part ? " (its part is gone: choose another)" : ""}`);
     const { chip } = board.pins, image = runsImage(chip);
-    if (chipOf(chip) !== chipOf(p.code.target)) throw new Error(`${name} was made for ${CODE_TARGETS[p.code.target]}, and ${board.ref} is ${chip === "pico" ? "a Raspberry Pi Pico" : chip === "esp32" ? "an ESP32-DevKitC" : "an Arduino"}`);
+    // The two ESP32 boards have another flash layout and other memory.
+    if ((chip === "esp32cam") !== (p.code.target === "esp32cam") && chipOf(chip) === chipOf(p.code.target)) throw new Error(`${name} was built for ${CODE_TARGETS[p.code.target]}, and ${board.ref} is ${CODE_TARGETS[chip]}: build it again`);
+    if (chipOf(chip) !== chipOf(p.code.target)) throw new Error(`${name} was made for ${CODE_TARGETS[p.code.target]}, and ${board.ref} is ${chip === "pico" ? "a Raspberry Pi Pico" : chip === "esp32" ? "an ESP32-DevKitC" : chip === "esp32cam" ? "an ESP32-CAM" : "an Arduino"}`);
     const hex = image ? "" : readBuilt(dir, b.hex!)?.toString("latin1"), elf = b.elf ? readBuilt(dir, b.elf) : undefined, bytes = image ? readBuilt(dir, b.image!) : undefined;
     if (image ? !bytes : !hex || !elf) throw new Error(`${name}'s build is gone: ${isLoaded(p.code, dir) ? "load" : "build"} it again`);
     const debug = elf && { elf: new Uint8Array(elf), sources: sourcesOf(dir) };
@@ -637,7 +645,7 @@ export class CodeHost {
     const worker = new LiveWorker(
       {
         id: randomUUID(), program: name, hex: hex!, net, ...(debug ? { debug } : {}), ...(bytes ? { image: { name: b.image!, bytes: new Uint8Array(bytes) } } : {}), lines: [], vars: [], ...(arms ? { arms } : {}),
-        notes: [...(p.buildState === "old" ? ["The source has changed since this was built: the run is of the old build, and lines may not fit."] : []), ...(chip === "esp32" ? [...ESP32_SAYS, esp32OtherCore(b.tool) ?? [], esp32Lacks(sourcesOf(dir), b.tool)].flat() : []), ...notes],
+        notes: [...(p.buildState === "old" ? ["The source has changed since this was built: the run is of the old build, and lines may not fit."] : []), ...(chip === "esp32" || chip === "esp32cam" ? [...wifiWaitWords(sourcesOf(dir)), ...ESP32_SAYS, ...(chip === "esp32cam" ? esp32camSays(sourcesOf(dir)) : []), esp32OtherCore(b.tool) ?? [], esp32Lacks(sourcesOf(dir), b.tool)].flat() : []), ...notes],
       },
       (s) => this.runs.list.includes(run) && this.runs.publish(run, s),
       (why) => void this.runs.end(run, true, run.last ? { ...run.last, status: "error", error: why } : undefined),

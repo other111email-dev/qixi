@@ -103,7 +103,7 @@ describe("the board and its program, without a compiler", () => {
     expect(() => espImage(Buffer.alloc(100))).toThrow(/isn't a program for an ESP32/);
   });
   it("a program kept by an older Qixi is read", () => {
-    expect(upgradeCode({ schemaVersion: 2, target: "pico" })).toEqual({ schemaVersion: 3, target: "pico" });
+    expect(upgradeCode({ schemaVersion: 2, target: "pico" })).toEqual({ schemaVersion: 4, target: "pico" });
   });
   it("says what to install where there is no compiler", async () => {
     expect(await findEsp32Toolchain({ ARDUINO_PACKAGES: "/nowhere/arduino" })).toMatch(/isn't on this computer.*Boards Manager: esp32 by Espressif Systems/);

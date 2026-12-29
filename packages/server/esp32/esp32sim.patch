@@ -70,6 +70,22 @@ index c7aa89e..268fd24 100644
              ((mv * 65536 + slope / 2) / slope).min(4095)
              }) >> (12 - width);
              if control & (1 << (28 + unit)) == 0 {
+diff --git a/esp32/src/board/aithinker.rs b/esp32/src/board/aithinker.rs
+index 2ce26e8..b971a29 100644
+--- a/esp32/src/board/aithinker.rs
++++ b/esp32/src/board/aithinker.rs
+@@ -39,6 +39,11 @@ pub struct AiThinkerCam {
+ }
+ impl Default for AiThinkerCam { fn default() -> Self { Self { sensor: Default::default(), source: Default::default(), powered_down: Arc::new(Mutex::new(true)), now: 0, next: None, vsync: false, edges: Vec::new(), frame_start: None, unsupported_reported: false, jpeg_reported: false } } }
+ 
++impl AiThinkerCam {
++    /// What the program has set the sensor to: its picture's size and format.
++    pub fn config(&self) -> Ov2640State { *self.sensor.lock().unwrap() }
++}
++
+ struct Sccb { sensor: Arc<Mutex<Ov2640>>, powered_down: Arc<Mutex<bool>> }
+ // Power is shared with the SCCB device so a powered-down sensor does not ACK.
+ // The board's output callbacks maintain this independently of frame requests.
 diff --git a/esp32/src/bus.rs b/esp32/src/bus.rs
 index fde67b1..cf71559 100644
 --- a/esp32/src/bus.rs

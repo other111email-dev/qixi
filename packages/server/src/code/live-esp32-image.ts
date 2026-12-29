@@ -15,7 +15,12 @@ const PARTITIONS: [string, number, number, number, number][] = [
   ["nvs", 1, 0x02, 0x9000, 0x5000], ["otadata", 1, 0x00, 0xe000, 0x2000], ["app0", 0, 0x10, APP_AT, 0x140000],
   ["app1", 0, 0x11, 0x150000, 0x140000], ["spiffs", 1, 0x82, 0x290000, 0x160000], ["coredump", 1, 0x03, 0x3f0000, 0x10000],
 ];
-export const ESP32_APP_BYTES = 0x140000;
+/** tools/partitions/huge_app.csv, the ESP32-CAM's in boards.txt: one program of up to 3 MB. */
+const HUGE_APP: typeof PARTITIONS = [
+  ["nvs", 1, 0x02, 0x9000, 0x5000], ["otadata", 1, 0x00, 0xe000, 0x2000], ["app0", 0, 0x10, APP_AT, 0x300000], ["spiffs", 1, 0x82, 0x310000, 0xe0000], ["coredump", 1, 0x03, 0x3f0000, 0x10000],
+];
+/** The most a program may take. */
+export const ESP32_APP_BYTES = 0x140000, ESP32CAM_APP_BYTES = 0x300000;
 /** e_machine of an Xtensa .elf. */
 const XTENSA = 94;
 /** The chip maps flash into its memory in pages of 64 KB, so what stays in flash has the same place in its page there. */
@@ -69,20 +74,20 @@ export function espImage(elf: Buffer): Buffer {
   return Buffer.concat([body, createHash("sha256").update(body).digest()]);
 }
 
-function partitionTable(): Buffer {
-  const rows = Buffer.concat(PARTITIONS.map(([name, type, sub, at, size]) => Buffer.concat([Buffer.from([0xaa, 0x50, type, sub]), u32(at, size), Buffer.from(name.padEnd(20, "\0"), "latin1")])));
+function partitionTable(parts: typeof PARTITIONS): Buffer {
+  const rows = Buffer.concat(parts.map(([name, type, sub, at, size]) => Buffer.concat([Buffer.from([0xaa, 0x50, type, sub]), u32(at, size), Buffer.from(name.padEnd(20, "\0"), "latin1")])));
   const all = Buffer.concat([rows, Buffer.from([0xeb, 0xeb]), Buffer.alloc(14, 0xff), createHash("md5").update(rows).digest()]);
   return Buffer.concat([all, Buffer.alloc(0xc00 - all.length, 0xff)]);
 }
 
 /** From the flash's first byte to the program's last, as "merged.bin" of the Arduino IDE has it. */
-export function esp32Flash(boot: Buffer, app: Buffer): Buffer {
+export function esp32Flash(boot: Buffer, app: Buffer, cam = false): Buffer {
   const a = espImage(app), b = espImage(boot);
-  if (a.length > ESP32_APP_BYTES) throw new Error("The program is too big for the ESP32's flash");
+  if (a.length > (cam ? ESP32CAM_APP_BYTES : ESP32_APP_BYTES)) throw new Error("The program is too big for the ESP32's flash");
   if (BOOT_AT + b.length > TABLE_AT) throw new Error("The ESP32's boot stage in the Arduino core is bigger than its place");
   const out = Buffer.alloc(APP_AT + a.length, 0xff);
   b.copy(out, BOOT_AT);
-  partitionTable().copy(out, TABLE_AT);
+  partitionTable(cam ? HUGE_APP : PARTITIONS).copy(out, TABLE_AT);
   // Which of the two places for a program was started last: nothing said yet, so the first.
   a.copy(out, APP_AT);
   return out;

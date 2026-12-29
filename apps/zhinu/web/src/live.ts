@@ -85,7 +85,7 @@ export interface DesignSource {
  * table, simulation files) wait for it before their first call on an open or a switch, so the cell's own state isn't
  * queued behind them on the server, and calls that answer for the connection's cell don't get the one it left.
  */
-export { cellLoaded, noCellOpen } from "./cell-loaded.ts";
+export { cellLoaded } from "./cell-loaded.ts";
 
 /** The root of a set of .kicad_sch files: the one no other file uses as a sub-sheet. */
 export function rootOf(texts: Map<string, string>): string {
@@ -218,9 +218,8 @@ export function useDesignSource(initialId: string, opts: SourceOptions = {}): De
             recent = mine.find((r) => list.some((d) => d.id === r.id))?.id;
           }
           if (cancelled) return;
+          if (!recent && !wanted.current) setStatus("");
         }
-        // Nothing to open: connected, and the page says nothing more (with sign-in or without).
-        if (!first && !scoped && !recent && !wanted.current) setStatus("");
         if (recent && !wanted.current && !scoped) setDesignId(recent);
       } catch (e) {
         if (cancelled) return;
