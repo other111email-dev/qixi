@@ -3,7 +3,7 @@
  * and fitted faces, the same `parseStep` the main thread used to run. One read at a time, in order.
  */
 import { parentPort } from "node:worker_threads";
-import { parseStep } from "./step.ts";
+import { parseStep } from "./step-parse.ts";
 
 parentPort!.on("message", async (m: { id: number; bytes: Uint8Array }) => {
   try {

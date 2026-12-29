@@ -12,6 +12,7 @@ const ben: Actor = { kind: "human", id: "Ben" };
 
 /** Files → right-click empty space → Add the KiCad original. */
 export async function addKicadOriginal(page: Page) {
+  await page.locator('[data-files-tab="files"]').click();
   await page.locator(".explorer-blank").click({ button: "right" });
   await page.getByRole("menuitem", { name: /^Add the KiCad original/ }).click();
   await expect(page.locator('.explorer .tree-group[data-root="source"]')).toBeVisible();

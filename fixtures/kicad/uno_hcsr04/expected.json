@@ -1,0 +1,192 @@
+{
+  "description": "A distance sensor in the live run (batch 48, D0539): an HC-SR04 on an Arduino Uno, trigger on D9 and echo on D10. KiCad has no symbol for it, so it is a plain 4-pin connector with that value, its pins in the order printed on the module: Vcc, Trig, Echo, Gnd. The sketch is fixtures/firmware/hc-sr04.ino. It has no SPICE model (Sim.Enable 0).",
+  "generatedBy": "fixtures/kicad/build.ts",
+  "nets": [
+    {
+      "name": "",
+      "nodes": [
+        "A1.24",
+        "U1.2"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.25",
+        "U1.3"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "U1.1",
+        "A1.5"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "U1.4",
+        "A1.6",
+        "A1.7",
+        "A1.29"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.15"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.16"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.17"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.18"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.19"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.20"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.21"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.22"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.23"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.26"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.27"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.28"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.1"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.8"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.4"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.3"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.2"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.30"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.9"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.10"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.11"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.12"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.13"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.14"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.31"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.32"
+      ]
+    }
+  ]
+}

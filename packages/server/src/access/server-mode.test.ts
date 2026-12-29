@@ -53,7 +53,7 @@ describe("the settings", () => {
 
   it("limits are whole numbers from 1 up, and a misspelt one is said", () => {
     expect(serverMode({ ...good, QIXI_LIMIT_SIMULATIONS: "3", QIXI_LIMIT_UPLOAD_MB: "2", QIXI_LIMIT_CONNECTIONS: "", QIXI_LIMIT_DAY_MB: "5", QIXI_LIMIT_FREE_MB: "7" }, { uid: 1000 })!.limits)
-      .toEqual({ simulations: 3, uploadBytes: 2 << 20, connections: DEFAULT_LIMITS.connections, dayBytes: 5 << 20, freeBytes: 7 << 20 });
+      .toEqual({ simulations: 3, liveRuns: DEFAULT_LIMITS.liveRuns, uploadBytes: 2 << 20, connections: DEFAULT_LIMITS.connections, dayBytes: 5 << 20, freeBytes: 7 << 20 });
     for (const v of ["0", "-1", "1.5", "many", "1e9"]) expect(why({ QIXI_LIMIT_SIMULATIONS: v }), v).toMatch(/QIXI_LIMIT_SIMULATIONS/);
     expect(why({ QIXI_LIMIT_DISK: "5" })).toMatch(/isn't a limit Qixi has/);
     // Everything that is wrong at once.
@@ -101,6 +101,24 @@ describe("what one person may use", () => {
     expect(order).toEqual([0, 1, 2, 3, 4, 5]);
     await job(6);
     expect(now).toBe(0);
+  });
+
+  it("a knowledge base has a largest size only on a server with several, and room made counts (Q0119)", async () => {
+    const e = { QIXI_SERVER: "1", QIXI_PUBLIC_URL: "https://qixi.example.com", ZHINU_KB: kb, ZHINU_CONFIG_DIR: join(tmpdir(), "not-in-it"), QIXI_LIMIT_KB_MB: "2" };
+    expect(serverMode(e, { uid: 1000 })!.limits.kbBytes).toBeUndefined();
+    expect(serverMode({ ...e, QIXI_SEVERAL_KBS: "1" }, { uid: 1000 })!.limits.kbBytes).toBe(2 * 1024 * 1024);
+    const dir = mkdtempSync(join(tmpdir(), "qixi-size-"));
+    writeFileSync(join(dir, "a"), "x".repeat(600));
+    let now = 0;
+    const l = new Limits({ ...settings, kbBytes: 1000 }, dir, { free: roomy, now: () => now });
+    await l.measured;
+    expect(l.full("Mei")).toBeUndefined();
+    l.wrote("Li", 400); // whoever wrote it
+    expect(l.full("Mei")).toMatch(/as large as this server lets one be/);
+    now = 61_000; // it wasn't all kept: seen a little later
+    expect(l.full("Mei")).toMatch(/as large/);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(l.full("Mei")).toBeUndefined();
   });
 
   it("long work: one at a time each, in order, with a bounded queue; a failed one gives its place on (batch 43 rs)", async () => {

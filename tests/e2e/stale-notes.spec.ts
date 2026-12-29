@@ -28,7 +28,7 @@ test("an agent's note about a deleted part disappears with it and can be cleared
 
   await page.goto("/?design=fixture/rc_filter");
   await expect(page.locator(".conn-live")).toBeVisible();
-  await expect(page.locator('.app[data-design="fixture/rc_filter"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.app:is([data-design="fixture/rc_filter"], [data-design="rc_filter"])')).toBeVisible({ timeout: 15_000 });
   // The check note is a small ⚠ marker; the ordinary note is a card.
   await expect(page.locator('.note-min[title*="Pin not connected (R1.1)"]')).toBeVisible();
   await expect(page.locator(".note", { hasText: "Keep this one" })).toBeVisible();

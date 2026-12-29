@@ -133,6 +133,17 @@ it("a based-on config follows its base; a note is knowledge; a Simulation only c
   const after = (await call("cell.table", {})).table!;
   expect(pickRow(after, "post-layout")!.changes!.C3).toEqual({ fields: { Value: "47uF" } });
   expect(pickRow(after, "post-layout")!.kind).toBe("simulation");
+  // Another cell in R6's place while the model picked for the drawn part stays: the netlist says it simulates as the drawn part,
+  // asked for by name and by the setup's config.
+  const r6 = Object.values((await call("state.get", {}))!.project.sheets).flatMap((x) => x.symbols).find((x) => x.fields["Reference"] === "R6")!;
+  await call("dispatch", { commands: [{ type: "symbol.setField", args: { uuid: r6.uuid, name: "Zhinu.Sim.Model", value: "res-10k:fn" } }], why: "test" });
+  await call("cell.setRow", { row: { row: "swapped", changes: { R6: { replace: "workstation" } } } });
+  const said = expect.stringMatching(/^R6: workstation is in its place, but the model picked for the drawn part \(res-10k:fn\)/);
+  expect((await call("sim.netlist", { row: "swapped" })).warnings).toContainEqual(said);
+  await call("sim.setup.edit", { ops: [{ op: "config.set", config: "swapped" }] });
+  expect((await call("sim.netlist", {})).warnings).toContainEqual(said);
+  await call("sim.setup.edit", { ops: [{ op: "config.set", config: null }] });
+  expect((await call("sim.netlist", {})).warnings).not.toContainEqual(said);
   // A base can't go while a config is based on it.
   await expect(call("cell.removeRow", { row: "low-cost" })).rejects.toThrow(/post-layout is based on "low-cost"/);
   s.close();

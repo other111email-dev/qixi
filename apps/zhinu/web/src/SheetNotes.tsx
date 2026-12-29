@@ -8,6 +8,7 @@
  * and this window do the same thing (D0004). A person's edit, move, Back to ink and Remove are on Undo (Ctrl+Z), and
  * nothing deletes a note: Remove and Back to ink retire its node, kept in the knowledge and restorable (Qixi Q0032).
  */
+import { Refused, useAnswer } from "@qixi/workbench";
 import { noteStyle, type Project, type ShownNote, shownNotes } from "@zhinu/core";
 import { textWidth } from "@zhinu/render";
 import { useEffect, useState } from "react";
@@ -78,8 +79,11 @@ export function noteAt(project: Project, page: string, at: { x: number; y: numbe
 }
 
 type Client = { call(method: "dispatch", params: { commands: never }): Promise<unknown> } | undefined;
+/** Rejects when it isn't done; `send` says why in passing instead. */
+const ask = (client: Client, type: string, args: Record<string, unknown>) =>
+  client?.call("dispatch", { commands: { type, args } as never }) ?? Promise.reject(new Error("Notes need the session server."));
 const send = (client: Client, type: string, args: Record<string, unknown>) =>
-  client ? client.call("dispatch", { commands: { type, args } as never }).catch((e: Error) => void toast(e.message)) : Promise.resolve(void toast("Notes need the session server."));
+  ask(client, type, args).catch((e: Error) => void toast(e.message));
 
 /** Page mm → this window's pixels (the viewer's view), relative to the window's drawing area. */
 export type ToScreen = (p: { x: number; y: number }) => { x: number; y: number };
@@ -95,14 +99,18 @@ export function NoteEditor({ note, toScreen, pxPerMm, client, onClose }: { note:
   const at = toScreen({ x: b.x0, y: b.y0 });
   const px = Math.max(11, noteStyle(note.place).size * pxPerMm);
   const lines = text.split("\n");
-  const save = () => {
-    onClose();
+  // It stays open with its words until they are kept, also when the person clicks elsewhere to copy or reload.
+  const answer = useAnswer(text);
+  const save = async () => {
     const t = text.replace(/\s+$/, "");
-    if (!t.trim()) return void toast("A sheet note can't be empty: it keeps its words. Right-click → Remove takes it away.");
-    if (t !== note.text) void send(client, "note.edit", { id: note.id, text: t });
+    if (!t.trim()) return (answer.clear(), onClose(), toast("A sheet note can't be empty: it keeps its words. Right-click → Remove takes it away."));
+    if (t === note.text) return (answer.clear(), onClose());
+    if (await answer.send(() => ask(client, "note.edit", { id: note.id, text: t }))) onClose();
   };
-  return (
+  return (<>
+    <Refused why={answer.why} at={{ x: at.x - 4, y: at.y - 3 }} under={lines.length * px * 1.6 + 10} />
     <textarea
+      readOnly={answer.waiting}
       className="note-edit"
       data-note-edit={note.id}
       aria-label="Edit sheet note"
@@ -115,14 +123,14 @@ export function NoteEditor({ note, toScreen, pxPerMm, client, onClose }: { note:
       onChange={(e) => setText(e.target.value)}
       onKeyDown={(e) => {
         e.stopPropagation();
-        if (e.key === "Escape") onClose();
-        else if (e.key === "Enter" && !e.shiftKey) (e.preventDefault(), save());
+        if (e.key === "Escape") (answer.clear(), onClose());
+        else if (e.key === "Enter" && !e.shiftKey) (e.preventDefault(), void save());
       }}
-      onBlur={save}
+      onBlur={() => void save()}
       onPointerDown={(e) => e.stopPropagation()}
       onFocus={(e) => e.currentTarget.select()}
     />
-  );
+  </>);
 }
 
 /** A note being dragged (Q0028): its words where it will land, in the sheet-note look. */

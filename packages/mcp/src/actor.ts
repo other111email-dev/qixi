@@ -4,15 +4,16 @@
  * model not reported"), never "unknown" (batch 17 item 17: features added through `.mcp.json`'s bridge read
  * "[proposed add by unknown …]").
  */
-import { type Actor, modelReported } from "@zhinu/core";
+import { type Actor, AS_IT_CALLS_ITSELF, modelReported } from "@zhinu/core";
 
 /**
  * Where the model id came from (batch 38 b5, Q0046), said in `provider` so every record shows it:
  * - `given`: `--model` / ZHINU_AGENT_MODEL, set by the person or the app that started the bridge (Qixi's own chat).
  * - `client-log`: read from the client's own session log for the call (Claude Code's transcript, client-model.ts).
  * - `agent`: said by the agent itself (`say_model`), a claim, labelled as one.
+ * - `agent-name`: the same, but only the name it is shown ("Gemini Helium (High)"), no id: `model` says so too.
  */
-export type ModelFrom = "given" | "client-log" | "agent";
+export type ModelFrom = "given" | "client-log" | "agent" | "agent-name";
 
 export function bridgeActor(o: { model?: string; modelFrom?: ModelFrom; provider?: string; client?: { name?: string; version?: string }; onBehalfOf?: string; session: string }): Actor {
   const name = o.client?.name?.trim() || "mcp-client";
@@ -20,11 +21,11 @@ export function bridgeActor(o: { model?: string; modelFrom?: ModelFrom; provider
   const model = o.model?.trim();
   const from = o.modelFrom ?? "given";
   const given = o.provider?.trim();
-  const how = from === "client-log" ? "model from the client's session log" : from === "agent" ? "model said by the agent" : undefined;
+  const how = from === "client-log" ? "model from the client's session log" : from === "agent" ? "model said by the agent" : from === "agent-name" ? "model's name said by the agent, no id" : undefined;
   return {
     kind: "agent",
     id: `${name}-${o.session}`,
-    model: model || `${client}, model not reported`,
+    model: model ? (from === "agent-name" ? `${model}${AS_IT_CALLS_ITSELF}` : model) : `${client}, model not reported`,
     provider: !model ? given || `${client} (model not reported)` : how ? `${given || client} (${how})` : given || name,
     ...(o.onBehalfOf ? { onBehalfOf: o.onBehalfOf } : {}),
   };
@@ -55,7 +56,7 @@ export function personAtThisComputer(given: string | undefined, gitName: () => s
 export class ModelState {
   private readonly given?: string;
   private fromLog?: string;
-  private said?: string;
+  private said?: { model: string; from: "agent" | "agent-name" };
   constructor(given: string | undefined) {
     this.given = given?.trim() || undefined;
   }
@@ -63,7 +64,7 @@ export class ModelState {
   current(): { model: string; from: ModelFrom } | undefined {
     if (this.given) return { model: this.given, from: "given" };
     if (this.fromLog) return { model: this.fromLog, from: "client-log" };
-    if (this.said) return { model: this.said, from: "agent" };
+    if (this.said) return this.said;
     return undefined;
   }
   /**
@@ -76,10 +77,10 @@ export class ModelState {
     this.fromLog = m;
     return true;
   }
-  /** The agent's own word; true when what's recorded changed (never over a given or logged id). */
-  saidByAgent(m: string): boolean {
-    if (this.given || this.fromLog || m === this.said) return false;
-    this.said = m;
+  /** The agent's own word, an id or only a name; true when what's recorded changed (never over a given or logged id, nor a name over an id). */
+  saidByAgent(m: string, from: "agent" | "agent-name" = "agent"): boolean {
+    if (this.given || this.fromLog || (m === this.said?.model && from === this.said.from) || (from === "agent-name" && this.said?.from === "agent")) return false;
+    this.said = { model: m, from };
     return true;
   }
 }
@@ -89,8 +90,9 @@ export class ModelState {
  * read "claude-code 2.1.325, model not reported"). Encouraged, never refused (Ben, batch 37 X1 answer): every call
  * still runs; the first one's answer carries this note once, so the agent (and the person reading along) can fix it.
  * `take()` gives the note the first time and nothing after, and nothing at all when a model id was given.
+ * `remote`: the agent came in over HTTP, where nobody can start the bridge with a model id.
  */
-export function modelNotReportedNote(model: string | undefined | (() => string | undefined), client: () => { name?: string; version?: string } | undefined): { take(): string | undefined } {
+export function modelNotReportedNote(model: string | undefined | (() => string | undefined), client: () => { name?: string; version?: string } | undefined, remote = false): { take(): string | undefined } {
   let given = false;
   return {
     take() {
@@ -99,7 +101,9 @@ export function modelNotReportedNote(model: string | undefined | (() => string |
       const c = client();
       const name = c?.name?.trim() || "mcp-client";
       const who = c?.version ? `${name} ${c.version}` : name;
-      return `Note from the zhinu bridge: no model id was given (--model or ZHINU_AGENT_MODEL), so your changes are recorded as "${who}, model not reported". The call above ran as usual. To record your model, set ZHINU_AGENT_MODEL=<your model id> before starting the client (or pass --model in .mcp.json). Or, if you know your own model id, call say_model once with it (recorded as said by you). This note is shown once.`;
+      const say = `call say_model once with your model id, or with the name your program shows you for it ("Gemini Helium (High)") if that is all you know; it is recorded as said by you. Don't guess an id.`;
+      if (remote) return `Your changes are recorded as "${who}, model not reported". To have your model on them, ${say} This is said once.`;
+      return `Note from the zhinu bridge: no model id was given (--model or ZHINU_AGENT_MODEL), so your changes are recorded as "${who}, model not reported". The call above ran as usual. To record your model, set ZHINU_AGENT_MODEL=<your model id> before starting the client (or pass --model in .mcp.json). Or ${say} This note is shown once.`;
     },
   };
 }

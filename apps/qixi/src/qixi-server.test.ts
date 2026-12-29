@@ -100,7 +100,7 @@ describe.skipIf(process.env.QIXI_SKIP_PAGES === "1")("both apps' pages from the 
     const zhinu = await (await fetch(`${base}/`)).text();
     expect(zhinu).toMatch(/<script type="module" src="\/src\/main\.tsx/);
     const niulang = await (await fetch(`${base}${NIULANG_BASE}`)).text();
-    expect(niulang).toMatch(/牛郎|Niulang/);
+    expect(niulang).toMatch(/data-palette="niulang"/); // the title is Qixi in both (Q0097)
     expect(niulang).toMatch(/src="\/niulang\/src\/main\.tsx/);
     const mod = await fetch(`${base}${NIULANG_BASE}src/session.ts`);
     expect(mod.ok).toBe(true);
@@ -134,9 +134,9 @@ function fakeBuilds(): { zhinu: string; niulang: string } {
   const zhinu = join(root, "zhinu"), niulang = join(root, "niulang");
   mkdirSync(join(zhinu, "assets"), { recursive: true });
   mkdirSync(join(niulang, "assets"), { recursive: true });
-  writeFileSync(join(zhinu, "index.html"), `<title>Zhinü</title><script type="module" src="/assets/index-z.js"></script>`);
+  writeFileSync(join(zhinu, "index.html"), `<html data-palette="zhinu"><title>Qixi</title><script type="module" src="/assets/index-z.js"></script>`);
   writeFileSync(join(zhinu, "assets/index-z.js"), "console.log('zhinu')");
-  writeFileSync(join(niulang, "index.html"), `<title>牛郎 Niulang</title><script type="module" src="/niulang/assets/index-n.js"></script>`);
+  writeFileSync(join(niulang, "index.html"), `<html data-palette="niulang"><title>Qixi</title><script type="module" src="/niulang/assets/index-n.js"></script>`);
   writeFileSync(join(niulang, "assets/index-n.js"), "console.log('niulang')");
   writeFileSync(join(root, "secret.txt"), "not a page");
   return { zhinu, niulang };
@@ -159,12 +159,12 @@ describe("built pages (pages: \"built\", what the installed Qixi serves)", () =>
     expect(z.headers.get("x-qixi-pages")).toBe("built");
     expect(s.pages).toBe("built");
     expect(z.headers.get("content-type")).toMatch(/text\/html/);
-    expect(await z.text()).toMatch(/<title>Zhinü/);
-    expect(await (await fetch(`${base}/cell/some/deep/link`)).text()).toMatch(/<title>Zhinü/);
+    expect(await z.text()).toMatch(/data-palette="zhinu"/);
+    expect(await (await fetch(`${base}/cell/some/deep/link`)).text()).toMatch(/data-palette="zhinu"/);
     expect(await (await fetch(`${base}/assets/index-z.js`)).text()).toMatch(/zhinu/);
     const n = await fetch(`${base}/niulang/`);
-    expect(await n.text()).toMatch(/牛郎 Niulang.*\/niulang\/assets\/index-n\.js/s);
-    expect(await (await fetch(`${base}/niulang/item/ecc83-pp/view`)).text()).toMatch(/牛郎 Niulang/);
+    expect(await n.text()).toMatch(/data-palette="niulang".*\/niulang\/assets\/index-n\.js/s);
+    expect(await (await fetch(`${base}/niulang/item/ecc83-pp/view`)).text()).toMatch(/data-palette="niulang"/);
     const js = await fetch(`${base}/niulang/assets/index-n.js`);
     expect(js.headers.get("content-type")).toBe("text/javascript");
     expect(await js.text()).toMatch(/niulang/);
@@ -209,9 +209,9 @@ describe("built pages (pages: \"built\", what the installed Qixi serves)", () =>
     expect(await upgrade()).toBe(101);
     expect(await upgrade(`http://127.0.0.1:${s.port}`)).toBe(101);
     expect(await upgrade("http://localhost:5183")).toBe(101);
-    expect(await upgrade("https://evil.example")).toBe("refused");
-    expect(await upgrade("http://localhost.evil.example")).toBe("refused");
-    expect(await upgrade("null")).toBe("refused");
+    expect(await upgrade("https://evil.example")).toBe(403);
+    expect(await upgrade("http://localhost.evil.example")).toBe(403);
+    expect(await upgrade("null")).toBe(403);
   });
 
   it("answers only under this computer's own names: a rebound DNS name (another site at 127.0.0.1) is refused (review rq)", async () => {

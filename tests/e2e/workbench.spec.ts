@@ -27,7 +27,8 @@ async function openDesign(page: Page) {
   await page.addInitScript((dir) => localStorage.setItem("zhinu-folders", JSON.stringify([dir])), FOLDER);
   await page.goto("/?design=fixture/rc_filter");
   await expect(page.locator(".conn-live")).toBeVisible();
-  await expect(page.locator('.app[data-design="fixture/rc_filter"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.app:is([data-design="fixture/rc_filter"], [data-design="rc_filter"])')).toBeVisible({ timeout: 15_000 });
+  await page.locator('[data-files-tab="files"]').click();
   return c;
 }
 const fileButton = (page: Page, name: string) => page.locator(".explorer .tree-file", { hasText: name });
@@ -109,6 +110,38 @@ async function selectPart(page: Page, ref: string) {
 }
 const symbolOf = async (c: Awaited<ReturnType<typeof openDesign>>, ref: string) =>
   Object.values((await c.call("state.get", {}))!.project.sheets).flatMap((d) => d.symbols).find((s) => s.fields.Reference === ref)!;
+
+test("a box clicked right after Ctrl+F keeps the cursor: what is typed goes there, not into Find", async ({ page }) => {
+  const c = await openDesign(page);
+  const card = await selectPart(page, "R1");
+  await card.getByRole("button", { name: /^Fields/ }).click();
+  const value = card.getByLabel("Value", { exact: true });
+  const find = page.getByLabel("Find a part, pin or net in this cell").first();
+  const before = await value.inputValue();
+  // Past the first Ctrl+F's own tries to get the cursor (the last at 200 ms), so only the second one's are looked at.
+  await page.waitForTimeout(300);
+  await page.keyboard.press("Control+f");
+  await expect(find).toBeFocused();
+  await value.click();
+  await page.waitForTimeout(400);
+  await expect(value).toBeFocused();
+  await page.keyboard.type("7");
+  await expect(find).toHaveValue("");
+  await expect(value).not.toHaveValue(before);
+  // Escape drops what was typed: the box and the cell keep the old value.
+  await page.keyboard.press("Escape");
+  await expect(value).not.toBeFocused();
+  await page.waitForTimeout(500);
+  expect((await symbolOf(c, "R1")).fields.Value).toBe(before);
+  await expect(value).toHaveValue(before);
+  // Escape in Find leaves it, too.
+  await page.keyboard.press("Control+f");
+  await expect(find).toBeFocused();
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(400);
+  await expect(find).not.toBeFocused();
+  c.close();
+});
 
 test("clicking a part's Datasheet opens the PDF tab, web address or design file; no new browser tab (D0092)", async ({ page }) => {
   const c = await openDesign(page);
@@ -240,11 +273,11 @@ test("plot tab: an agent's traces, a measurement (M); a CSV opened as a plot", a
   await plot.focus();
   await page.keyboard.press("Escape");
   await expect(plot).toHaveAttribute("data-measuring", "0");
-  // Right-drag box-zooms (D0501: a left drag pans), then back.
+  // A drag box-zooms (D0531: right-drag pans), then back.
   await page.mouse.move(box.x + box.width * 0.2, box.y + 40);
-  await page.mouse.down({ button: "right" });
+  await page.mouse.down();
   await page.mouse.move(box.x + box.width * 0.5, box.y + 40, { steps: 5 });
-  await page.mouse.up({ button: "right" });
+  await page.mouse.up();
   const span = () => plot.evaluate((el) => {
     const u = (el.querySelector(".plot-box") as HTMLElement & { zhinuPlot: { scales: { x: { min: number; max: number } } } }).zhinuPlot;
     return u.scales.x.max - u.scales.x.min;

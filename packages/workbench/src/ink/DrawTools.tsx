@@ -29,6 +29,8 @@ export interface DrawToolsProps<T extends string> {
   keyHint?(t: "select" | "pen" | "eraser" | "shapes" | "text"): ReactNode;
   /** Tooltips that differ from Draw's. */
   titles?: Partial<Record<"select" | "shapes" | "text", string>>;
+  /** A phone's row has no room for all (Q0126): Pen, Eraser and Select in it, or the others. */
+  part?: "first" | "rest";
   /** Tools' ids where they differ from the words (Draw: "select", "pen", "eraser", "text"). */
   ids?: { select: T; pen?: T; eraser?: T; text: T };
 }
@@ -40,13 +42,14 @@ export function DrawTools<T extends string>(p: DrawToolsProps<T>) {
   const isShape = p.shapes.some((x) => x.tool === p.tool);
   const chip = (t: T | undefined, word: string, title: string, k: "select" | "pen" | "eraser" | "text") =>
     t === undefined ? null : (
-      <button type="button" className={`chip${p.tool === t ? " on" : ""}`} aria-pressed={p.tool === t} onClick={() => p.onTool(t)} title={title}>
+      <button type="button" data-tool={k} className={`chip${p.tool === t ? " on" : ""}`} aria-pressed={p.tool === t} onClick={() => p.onTool(t)} title={title}>
         {word} {hint(k)}
       </button>
     );
+  if (p.part === "first") return <>{chip(id.pen, "Pen", "Draw freehand", "pen")}{chip(id.eraser, "Eraser", "Erase the strokes you go over", "eraser")}{chip(id.select, "Select", "Pick a drawing to move it, recolour it or delete it; press everything else on the page", "select")}</>;
   return (
     <>
-      {chip(id.select, "Select", p.titles?.select ?? "Pick a drawing to move it, recolour it or delete it", "select")}
+      {p.part !== "rest" && chip(id.select, "Select", p.titles?.select ?? "Pick a drawing to move it, recolour it or delete it", "select")}
       {p.pen && chip(id.pen, "Pen", "Draw freehand", "pen")}
       {p.eraser && chip(id.eraser, "Eraser", "Erase the strokes you go over", "eraser")}
       <span className="ink-menu-wrap">

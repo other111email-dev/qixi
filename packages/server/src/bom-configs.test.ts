@@ -8,7 +8,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
-import { type Actor, applyRow, AS_DRAWN, bomCsv, bomCsvOf, changesFrom, configParts, configTree, connectSession, lineRefs, type Methods, resolveToolName } from "@zhinu/core";
+import { type Actor, applyRow, AS_DRAWN, bomCsv, bomCsvOf, changesFrom, configChecks, configParts, configTree, connectSession, lineRefs, type Methods, resolveToolName } from "@zhinu/core";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { serve } from "./index.ts";
 import { buildCardsKb, buildConfigsDemo } from "./cards-fixture.ts";
@@ -25,13 +25,23 @@ const ben: Actor = { kind: "human", id: "Ben" };
 let url = "";
 let close: () => void;
 beforeAll(async () => {
-  const http = await serve(0, {});
+  const http = await serve(0, { fixtures: join(import.meta.dirname, "../../../fixtures/kicad") });
   url = `ws://127.0.0.1:${(http.address() as AddressInfo).port}/rpc`;
   close = () => http.close();
 });
 afterAll(() => {
   close();
   for (const d of tmp) rmSync(d, { recursive: true, force: true });
+});
+
+it("a test design or KiCad demo that is open has no configs, which is an answer; with nothing open it says so (batch 46)", async () => {
+  const s = await connectSession(url, ben, WebSocket as never);
+  await expect(s.call("cell.table", {})).rejects.toThrow(/No cell is open/);
+  await s.call("cell.open", { id: "fixture/rc_filter" });
+  expect(await s.call("cell.table", {})).toEqual({ cell: "fixture/rc_filter", dir: "", table: null, findings: [] });
+  // Writing one still needs a cell of the knowledge base.
+  await expect(s.call("cell.setRow", { row: { row: "A" } })).rejects.toThrow(/No cell is open/);
+  s.close();
 });
 
 it("the workstation's BOM & configs: the tree, Changes from WS-A, the screws' configs, Export BOM…, Uses", { timeout: 180_000 }, async () => {
@@ -66,6 +76,12 @@ it("the workstation's BOM & configs: the tree, Changes from WS-A, the screws' co
   expect(bomCsvOf(p, t, "WS-A")).toBe(bomCsv(applyRow(p, t, "WS-A").project, { excludeDnp: true }));
   expect(bomCsvOf(p, t, "WS-A")).toMatch(/"H1-H4","M3x8","MountingHole:MountingHole_3.2mm_M3","4",""/);
   expect(() => bomCsvOf(p, t, "post-layout")).toThrow(/Simulation only/);
+  // The screws' own config is in the file, and a KiCad export says what to check like every other list; WS-A has nothing.
+  expect(bomCsvOf(p, t, "low-cost")).toContain('"H1-H4","M3x8 · brass"');
+  const kicad = await s.call("cell.export", { row: "low-cost" });
+  expect(kicad.checks).toEqual(configChecks(p, t, "low-cost"));
+  expect(kicad.checks!.join("\n")).toContain("A1,H1-H4: another part than drawn, and no part number");
+  expect((await s.call("cell.export", { row: "WS-A" })).checks).toBeUndefined();
   // A JLC package for a Simulation only config is refused.
   await expect(s.call("fab.jlc", { row: "post-layout" })).rejects.toThrow(/Simulation only/);
   // So is a KiCad export of it (review of g10).

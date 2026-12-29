@@ -198,7 +198,7 @@ a.mini { text-decoration: none; display: inline-block; }
 /* .wb fills the window (absolute, inset 0), which is also the containing block the picked-dots bubble needs. */
 /* Out of the plot's way: top right, beside the legend, never over the dots being picked. */
 .plot-big-canvas { position: relative; flex: 1; min-width: 0; padding: 0; overflow: hidden; }
-.plot-big-canvas canvas { display: block; cursor: grab; }
+.plot-big-canvas canvas { display: block; cursor: crosshair; }
 
 /* The Plot window to M3 (batch 26 d12, d13): the white row's pill and its menu, the bottom toolbar, the empty window. */
 .plot-grow { flex: 1; }
@@ -230,6 +230,8 @@ a.mini { text-decoration: none; display: inline-block; }
 .plot-opt { padding: 0 7px; line-height: 1.5; font-size: 12px; }
 .plot-key-glyph { font-size: 11px; line-height: 1; }
 .plot-chip.loading { opacity: 0.6; }
+.plot-middle { position: absolute; inset: 0 0 0 48px; z-index: 3; display: flex; align-items: center; justify-content: center; pointer-events: none; }
+.plot-warning { flex: none; padding: 0 6px 3px; font-size: 12px; color: var(--warn); }
 .plot-strip-hint { margin-left: auto; font-size: 11px; user-select: none; -webkit-user-select: none; }
 .plot-strip-hint + .plot-strip-x { margin-left: 4px; }
 .plot-title { font-size: 13px; padding: 0 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 50%; }

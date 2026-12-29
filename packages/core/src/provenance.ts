@@ -59,6 +59,8 @@ export const VerificationEvent = z.object({
   recordedBy: z.string().optional(),
   /** The person's own words, as evidence (required when recordedBy is set). */
   quote: z.string().optional(),
+  /** The verdict came along in a project file (Q0063): whose file says it. Nobody here saw it given. Additive. */
+  said: z.string().optional(),
 });
 export type VerificationEvent = z.infer<typeof VerificationEvent>;
 
@@ -124,6 +126,33 @@ export function agentModelFromEnv(env: Record<string, string | undefined>): stri
   return m && MODEL_ID.test(m) && !/^arn:/i.test(m) ? m : undefined;
 }
 
+/**
+ * A model's display name, as a program that is shown no id knows itself ("Gemini Helium (High)", "GPT-5.1: Thinking"):
+ * letters of any script, digits, spaces and `. _ - + / : ( ) [ ]`, 60 characters at most. A comma only inside brackets:
+ * the one outside them is Qixi's own, in front of `AS_IT_CALLS_ITSELF`, so a name can't bring that mark or another
+ * along. No link, no ARN (it carries an account's number), nothing invisible. Kept as said, never turned into an id (Q0121).
+ */
+const MODEL_NAME = /^[\p{L}\p{N}](?:[\p{L}\p{N}._+/:,()[\] -]|(?<=[\p{L}\p{M}])\p{M}){1,59}$/u;
+/** What follows a display name wherever a model is written. No id can have it: ids have no comma and no space. */
+export const AS_IT_CALLS_ITSELF = ", as it calls itself";
+const NO_MODEL = /^(unknown|none|null|undefined|n\/?a)$/i;
+
+/** The name an agent gives for its model, cleaned; undefined: not a name either. */
+export function modelDisplayName(said: unknown): string | undefined {
+  if (typeof said !== "string" || said.length > 200) return undefined;
+  const n = said.normalize("NFC").trim().replace(/ +/g, " ");
+  if (!MODEL_NAME.test(n) || !/\p{L}/u.test(n) || /\p{Default_Ignorable_Code_Point}|\p{M}{4}/u.test(n) || NO_MODEL.test(n)) return undefined;
+  if (/\/\/|\barn:/i.test(n) || n.replace(/\([^()[\]]*\)|\[[^()[\]]*\]/g, "").includes(",")) return undefined;
+  const plain = n.normalize("NFKD").replace(/\p{M}/gu, "").replace(/[^\p{L}\p{N}]+/gu, " ").toLowerCase();
+  return plain.includes(MODEL_NOT_REPORTED) || plain.includes("as it calls itself") ? undefined : n;
+}
+
+/** Whether what an agent says is its model is shaped as an id, and not only one word ("Gemini", "Opus"), which is a name. */
+export function saidModelId(said: unknown): string | undefined {
+  const id = typeof said === "string" ? agentModelFromEnv({ ZHINU_AGENT_MODEL: said }) : undefined;
+  return id && /[\d._:/-]/.test(id) && !NO_MODEL.test(id) ? id : undefined;
+}
+
 /** True when `model` names a model: not empty, not "unknown", not marked "model not reported". */
 export function modelReported(model: unknown): boolean {
   if (typeof model !== "string") return false;
@@ -155,6 +184,8 @@ export interface Verdict {
   note?: string;
   quote?: string;
   recordedBy?: string;
+  /** Whose project file says so (Q0063). */
+  said?: string;
 }
 
 const LEVELS = new Set<string>(["unverified", "acknowledged", "verified", "disputed"]);
@@ -175,6 +206,7 @@ function eventToVerdict(e: Record<string, unknown>): Verdict | undefined {
     ...(str(e.note) ? { note: str(e.note)! } : {}),
     ...(str(e.quote) ? { quote: str(e.quote)! } : {}),
     ...(str(e.recordedBy) ? { recordedBy: str(e.recordedBy)! } : {}),
+    ...(str(e.said) ? { said: str(e.said)! } : {}),
   };
 }
 
@@ -213,9 +245,12 @@ export interface SettledVerification {
  * (a person's `verified` stands even when a model disputes; a person's `disputed` over models' `verified`). With no
  * person: any model disputing makes it disputed (a doubt waits for a person); else models verifying make it verified,
  * by models. Each model counts once (its latest verdict).
+ *
+ * A verdict that came in a project file (`said`, Q0063) is its sender's word: it is told, but doesn't verify anything
+ * here; one that disputes does count while nobody here has said otherwise (a doubt waits for a person).
  */
 export function settleVerification(v: unknown): SettledVerification {
-  const all = verdictsOf(v);
+  const every = verdictsOf(v), all = every.filter((x) => !x.said), told = every.filter((x) => x.said).at(-1);
   const latestModel = new Map<string, VerificationLevel>();
   for (const x of all) if (x.kind === "model") latestModel.set(x.by, x.level);
   const models = [...latestModel].map(([by, level]) => ({ by, level }));
@@ -234,6 +269,10 @@ export function settleVerification(v: unknown): SettledVerification {
   }
   if (verifying.length) {
     return { level: "verified", settledBy: "models", models, label: verifying.length === 1 ? `verified by ${verifying[0]!.by} (model), no person yet` : `${verifying.length} models agree, no person yet` };
+  }
+  if (told) {
+    const by = `${told.by === "?" ? "a person" : told.by}${told.kind === "model" ? " (model)" : ""}, says ${told.said}'s file`;
+    return told.level === "disputed" ? { level: "disputed", settledBy: "none", models, label: `disputed by ${by}` } : { level: "unverified", settledBy: "none", models, label: `unverified here; ${told.level} by ${by}` };
   }
   return { level: "unverified", settledBy: "none", models, label: "unverified" };
 }

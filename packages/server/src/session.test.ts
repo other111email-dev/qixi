@@ -3,7 +3,7 @@ import { knowledgeTextAt } from "@zhinu/kb-host";
 import { tmpdir } from "node:os";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
-import { type Actor, connectSession, type Events, type SessionClient } from "@zhinu/core";
+import { type Actor, connectSession, type Events, newSimText, type SessionClient, simPaths } from "@zhinu/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { serve } from "./index.ts";
 import { itemDir, placeOf, readSourceInfo } from "./workspace.ts";
@@ -101,8 +101,17 @@ describe("live session", () => {
     writeFileSync(join(ws, "buses", "source.json"), JSON.stringify({ id: "fixture/buses", from: "/old/buses.kicad_sch" }));
     const human = await connect(ben);
     await human.call("cell.open", { id: "fixture/buses" });
+    const other = await connect({ kind: "human", id: "Mei" });
+    await other.call("cell.open", { id: "fixture/buses" });
     const { anchors } = await human.call("query.resolve", { target: "J1" });
+    const told = next(other, "cellId");
     await human.call("dispatch", { commands: { type: "knowledge.add", args: { target: { type: "symbol", id: (anchors[0] as { id: string }).id }, kind: "role", text: "bus test connector" } } });
+    // Kept as a cell now, so it has the cell's id (Qixi Q0084): every window is told, and goes on with the same cell.
+    expect(await told).toEqual({ from: "fixture/buses", to: "buses" });
+    expect((await human.call("state.get", {}))!.designId).toBe("buses");
+    expect((await human.call("cells.list", {})).filter((d) => /buses/.test(d.id)).map((d) => d.id)).toEqual(["buses"]);
+    expect(await other.call("cell.open", { id: "fixture/buses" })).toEqual({ designId: "buses" }); // the address goes on working
+    other.close();
     human.close();
     const dir = join(ws, "projects", "buses", "buses", "views", "schematic");
     await until(() => existsSync(join(dir, "schematic.jsonl")));
@@ -187,6 +196,16 @@ describe("live session", () => {
     await expect(human.call("files.read", { root: "design", path: "../../etc/passwd" })).rejects.toThrow(/Not allowed/);
     human.close();
   });
+
+  it("a test file just made can be read at once, not only after the next save (batch 46)", async () => {
+    const human = await connect(ben);
+    await human.call("cell.open", { id: "fixture/rc_filter" });
+    await human.call("dispatch", { commands: { type: "sim.file.write", args: { name: "at_once", text: newSimText("at_once") } } });
+    // As the Simulation window opens it: by its path in the knowledge base.
+    const { path } = await human.call("sim.setup.edit", { ops: [{ op: "test.set", test: { name: "at_once" } }], why: "test" }).then(() => human.call("sim.setup.get", {}));
+    expect((await human.call("files.read", { root: "workspace", path: `${path}/${simPaths.test("at_once")}` })).text).toBe(newSimText("at_once"));
+    human.close();
+  });
 });
 
 describe("a KiCad copy doesn't depend on its original (D0058)", () => {
@@ -226,7 +245,7 @@ describe("a KiCad copy doesn't depend on its original (D0058)", () => {
     // The original is deleted: the copy is still listed and opens.
     rmSync(join(roots, "rc_filter"), { recursive: true });
     s = await start();
-    expect((await s.c.call("cells.list", {})).find((d) => d.id === "fixture/rc_filter")?.label).toMatch(/Zhinü copy/);
+    expect((await s.c.call("cells.list", {})).find((d) => d.id === "rc_filter")?.label).toMatch(/Zhinü copy/);
     await s.c.call("cell.open", { id: "fixture/rc_filter" });
     expect(await labels(s.c)).toContain("ONLY_IN_ZHINU");
     expect((await s.c.call("files.list", {})).source).toMatchObject({ missing: true, linked: false });

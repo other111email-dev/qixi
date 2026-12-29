@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The sign-in page's colours (packages/server access/page.ts). -->
+    <color name="ground">#fafafa</color>
+    <color name="words">#333333</color>
+    <color name="accent">#3a6ea5</color>
+    <color name="icon_ground">#b55329</color>
+    <style name="Qixi" parent="@android:style/Theme.DeviceDefault.DayNight">
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowBackground">@color/ground</item>
+        <item name="android:colorAccent">@color/accent</item>
+        <item name="android:statusBarColor">@color/ground</item>
+        <item name="android:navigationBarColor">@color/ground</item>
+        <item name="android:windowLightStatusBar">@bool/day</item>
+        <item name="android:windowLightNavigationBar">@bool/day</item>
+    </style>
+    <bool name="day">true</bool>
+</resources>

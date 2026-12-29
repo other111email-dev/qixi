@@ -18,7 +18,7 @@
  * `datasheetFile.path`, knowledge, a placed part's Datasheet field) follow it; history, runs and chat/ never.
  */
 import { createHash } from "node:crypto";
-import { lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { inFolder, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "./confined-fs.ts";
 import { basename, dirname, join } from "node:path";
 import { DATASHEET_VIEW_KB_VERSION, CONFIG_VIEW_KB_VERSION, KB_BACKUPS_DIR, KB_CONFIG_PATH, KB_MIGRATIONS_DIR, OLD_DATASHEETS_DIR, PILOT_DATASHEET_DIR } from "@zhinu/kb";
 import { cellFolders, kbStepPending, rewritePaths, runKbStep, type StepContext, type V6Move, type V6Step } from "./cell-layout.ts";
@@ -246,7 +246,7 @@ export interface KbV11Migration {
  * Bring a knowledge base at kbSchemaVersion 10 to 11 (see the top of this file). `dryRun`: the plan only. Tests:
  * `_crashAfter` stops as a crash would after that many moves / writes.
  */
-export function migrateKbV11(kb: string, opts: { dryRun?: boolean; now?: string; by?: string; steps?: V11Step[]; _crashAfter?: number } = {}): KbV11Migration {
+function migrateKbV11In(kb: string, opts: { dryRun?: boolean; now?: string; by?: string; steps?: V11Step[]; _crashAfter?: number } = {}): KbV11Migration {
   const cfgPath = join(kb, KB_CONFIG_PATH);
   const cfg = readJson<Record<string, unknown>>(cfgPath);
   const from = Number(cfg?.kbSchemaVersion ?? 1);
@@ -280,4 +280,9 @@ export function migrateKbV11(kb: string, opts: { dryRun?: boolean; now?: string;
   const steps = [...new Set([...had, ...todo.map((t) => t.id)])];
   writeAtomic(cfgPath, json({ ...cur, kbSchemaVersion: Math.max(Number(cur.kbSchemaVersion ?? 1), out.to), kbV11Steps: steps }));
   return { ...out, record };
+}
+
+/** Held to its folder: a path a file made up can't lead out of it (confined-fs.ts). */
+export function migrateKbV11(...a: Parameters<typeof migrateKbV11In>): ReturnType<typeof migrateKbV11In> {
+  return inFolder(a[0], () => migrateKbV11In(...a));
 }

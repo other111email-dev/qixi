@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type Actor, connectSession, genericLibrary, LIBRARY_SCHEMA_VERSION, readLibraryReadme } from "@zhinu/core";
+import { type Actor, connectSession, genericLibrary, LIBRARY_SCHEMA_VERSION, readLibraryReadme, standardHardwareLibrary } from "@zhinu/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { defaultSymbolDir } from "./library.ts";
 import { serve } from "./index.ts";
@@ -89,7 +89,7 @@ it("lists, finds, places and binds library parts through the stack", async () =>
     expect(n.text).toMatch(/^D1 /m);
 
     await expect(s.call("libraries.putCell", { library: "generic", cell: real })).rejects.toThrow(/can't be changed/);
-    expect((await s.call("libraries.list", {})).libraries.filter((l) => l.name !== "kicad9").map((l) => [l.name, l.cells, l.policy])).toEqual([["generic", Object.keys(genericLibrary().cells).length, "fallback"], ["standard-hardware", 19, undefined], ["jlc", 1, "prefer"]]);
+    expect((await s.call("libraries.list", {})).libraries.filter((l) => l.name !== "kicad9").map((l) => [l.name, l.cells, l.policy])).toEqual([["generic", Object.keys(genericLibrary().cells).length, "fallback"], ["standard-hardware", Object.keys(standardHardwareLibrary().cells).length, undefined], ["jlc", 1, "prefer"]]);
   } finally {
     s.close();
     bot.close();

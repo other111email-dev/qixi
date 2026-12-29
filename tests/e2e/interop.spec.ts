@@ -24,14 +24,14 @@ for (const [where, url] of [["live", "/?design=fixture%2Frc_filter"], ["offline"
     await expect(page.getByText("3 parts · 3 nets")).toBeVisible();
     await page.getByRole("button", { name: "Import as a new cell" }).click();
     await expect(page.locator(".toast")).toContainText("Drawn from a Protel netlist: 3 parts, 3 nets");
-    await expect(page.locator(".app[data-design]")).toHaveAttribute("data-design", where === "live" ? /^my\/filter/ : /^device:filter/, { timeout: 15_000 });
+    await expect(page.locator(".app[data-design]")).toHaveAttribute("data-design", where === "live" ? /^filter/ : /^device:filter/, { timeout: 15_000 });
     await expect(page.locator("canvas.viewer").first()).toHaveAttribute("data-view", /scale/);
   });
 }
 
 test("export for another tool: a PADS netlist of rc_filter", async ({ page }) => {
   await page.goto("/?design=fixture%2Frc_filter");
-  await expect(page.locator(".app[data-design='fixture/rc_filter']")).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator(".app:is([data-design='fixture/rc_filter'], [data-design='rc_filter'])")).toBeVisible({ timeout: 15_000 });
   await pickDesign(page, "__export__");
   const dl = page.waitForEvent("download");
   // The Export… form (batch 28 e5, D0489): opened on "For another tool", one row per format, each with Write.
@@ -52,7 +52,7 @@ test("an Altium .SchDoc imports through the wizard (D0059)", async ({ page }) =>
   await expect(page.getByText("47 parts", { exact: false })).toBeVisible();
   await page.getByRole("button", { name: "Import as a new cell" }).click();
   await expect(page.locator(".toast")).toContainText("Imported from Altium: 1 sheet(s), 47 parts");
-  await expect(page.locator(".app[data-design]")).toHaveAttribute("data-design", /^my\/usb/, { timeout: 15_000 });
+  await expect(page.locator(".app[data-design]")).toHaveAttribute("data-design", /^usb/, { timeout: 15_000 });
 });
 
 const PADS = join(process.env.ZHINU_TEST_DESIGNS ?? join(process.env.HOME ?? "", ".cache/zhinu/test-designs"), "kicad-qa", "qa", "data", "eeschema", "plugins", "pads", "issue23855_schematic.txt");
@@ -66,7 +66,7 @@ test("a PADS Logic ASCII schematic imports through the wizard (D0062)", async ({
   await expect(page.getByText("PADS Logic schematic", { exact: true })).toBeVisible({ timeout: 20_000 });
   await page.getByRole("button", { name: "Import as a new cell" }).click();
   await expect(page.locator(".toast")).toContainText("Imported from PADS Logic: 1 sheet(s), 42 parts");
-  await expect(page.locator(".app[data-design]")).toHaveAttribute("data-design", /^my\/issue23855/, { timeout: 15_000 });
+  await expect(page.locator(".app[data-design]")).toHaveAttribute("data-design", /^issue23855/, { timeout: 15_000 });
 });
 
 const ROHM_DSN = join(process.env.ZHINU_TEST_DESIGNS ?? join(process.env.HOME ?? "", ".cache/zhinu/test-designs"), "rohm-bd9109", "Design Files", "Schematic_BOM", "BD9109FVMEVK-101_SCH_REV00_2013-11-22.DSN");
@@ -104,5 +104,5 @@ test("dropping a netlist or a KiCad schematic on the window opens the import wiz
   await expect(page.getByText("KiCad schematic", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Import as a new cell" }).click();
   await expect(page.locator(".toast")).toContainText("Imported from KiCad: 1 sheet(s), 3 parts");
-  await expect(page.locator(".app[data-design]")).toHaveAttribute("data-design", /^my\/dropped_filter/, { timeout: 15_000 });
+  await expect(page.locator(".app[data-design]")).toHaveAttribute("data-design", /^dropped_filter/, { timeout: 15_000 });
 });

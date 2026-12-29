@@ -3,6 +3,7 @@
  * (eeschema/tools/sch_actions.cpp, D0033); each person can change them, by
  * asking the chat agent or in the hotkey list (?), which works without AI.
  */
+import type { BomPrefs } from "./bom-view.ts";
 import type { CompanionSettings } from "./companion.ts";
 import type { DockLayouts } from "./dock-layouts.ts";
 import type { PlotMouse } from "./plot-view.ts";
@@ -220,6 +221,8 @@ export interface Prefs {
    * (`agentEditsDefault`).
    */
   agentEdits?: "propose" | "direct";
+  /** An agent wants to add an Arduino library (D0540): "ask" (the default) or "go" (it goes ahead). Only the person changes it. */
+  agentLibraries?: "ask" | "go";
   /**
    * Claude Code's mode for new chats (Qixi Q0015): "manual" (Ask), "acceptEdits", "auto" (the default when unset,
    * Ben 2026-12-08: "Default to auto") or "plan". A chat can change its own in the chat's Claude Code menu.
@@ -269,8 +272,14 @@ export interface Prefs {
    * for the top-bar dropdown's Recent section. Checked by `checkRecent` (recent.ts); a new optional field.
    */
   recent?: Partial<Record<string, { id: string; at: string }[]>>;
-  /** The cells in the person's workspace, per app, in order (batch 25 L7, D0456); checked by `checkWorkspaceCells` (recent.ts); a new optional field. */
+  /** The cells in the person's Workspace, `{ cells: [ids] }` in the order they were added, the same in both apps (batch 25 L7, D0456; one list since Qixi Q0084, `schemaVersion` 2; per app before); checked by `checkWorkspaceCells` (recent.ts). */
   workspace?: Partial<Record<string, string[]>>;
+  /** What these settings are written as (`PREFS_SCHEMA_VERSION`, prefs-cells.ts); none: 1. The server's to set. */
+  schemaVersion?: number;
+  /** Examples whose "Qixi has a newer one" the person has put away (batch 49 item 4): the knowledge base and the cell (`ExampleNewer.key`), and the example's version then. Merged; an additive field. */
+  exampleNews?: Record<string, number>;
+  /** BOM & configs (Qixi Q0115): the columns shown, and the shops and board makers a person uses. Checked by `checkBomPrefs`; a new optional field. */
+  bom?: BomPrefs;
   /** The library window's sizes and inputs mode, both apps (batch 18 items 2–3, Zhinü D0382); checked by `checkLibraryPrefs`. */
   library?: LibraryLayoutPrefs;
   /**

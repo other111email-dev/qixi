@@ -12,14 +12,14 @@
  *   lights that view's ink.
  */
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { embedInk } from "@niulang/core";
-import type { Stroke } from "@zhinu/core";
+import { type BodyMoves, dragInk, embedInk, inverse, isMoved, readMoved } from "@niulang/core";
+import type { InkWorld, Stroke } from "@zhinu/core";
 import { drawStroke, inkColor, type InkStore, useDrawing, useDrawTarget } from "@qixi/workbench";
 import { useNiulang } from "./state.tsx";
-import { followMarks, GHOST_ALPHA, isView, lastReading, otherViews, sameCamera, strokeKey, strokesForReading, viewSpace, viewTarget, viewToClient, type ViewInkMark, type WorldLine, worldLines } from "./view-ink.ts";
+import { flatHere, type FollowedMarks, followMarks, GHOST_ALPHA, isView, lastReading, markMoved, otherViews, sameCamera, strokeKey, strokesForReading, strokeMoved, viewSpace, viewTarget, viewToClient, type ViewInkMark, type WorldLine, worldLines } from "./view-ink.ts";
 import { inkPoints } from "./draw-model.tsx";
-import type { InkEmbed, NiulangInkStore } from "./stores.ts";
-import type { Ink3dLine } from "./viewer.ts";
+import { type InkEmbed, type NiulangInkStore, targetOf } from "./stores.ts";
+import type { Ink3dLine } from "@qixi/view3d/viewer";
 
 /** A hovered pill's view: its flat ink drawn this strongly (FITTED). */
 const HOT_ALPHA = 0.6;
@@ -102,24 +102,29 @@ export function ViewInk({ ink, host, cam }: { ink: InkStore; host: React.RefObje
   };
   // Keyed by window (two 3D windows may show the same cell, Niulang 0221): each its own draw target and reader.
   const win = `${s.slot.index}`;
-  useDrawTarget(viewTarget(`view:${win}:${model.id}`, () => host.current, now, model.title, () => ink.marks()));
+  useDrawTarget(viewTarget(targetOf(win, model.id), () => host.current, now, model.title, () => ink.marks()));
   const cur = now();
-  const st = ink as InkStore & Partial<Pick<NiulangInkStore, "addEmbed" | "follows" | "flatten" | "through" | "rewrite">>;
+  const st = ink as InkStore & Partial<Pick<NiulangInkStore, "addEmbed" | "showAs" | "moved" | "follows" | "flatten" | "putIn3d" | "through" | "rewrite" | "notSaved" | "notSavedElsewhere" | "discardElsewhere" | "saveAgain">>;
   // Only the first window open on this cell writes followed ink back (the others draw it where it is).
   const writer = useSyncExternalStore(ink.subscribe, () => st.follows?.(win, model.id) ?? true);
 
-  // Ink follows its face (Niulang 0222): with every body of the cell (shown or not), after each (re)load.
-  const bodies = useMemo(() => (s.loaded ? s.viewer.current?.inkBodies({ hidden: true }) ?? [] : []), [s.loaded, model.id]);
-  const followed = useMemo(() => followMarks(kept, model.id, bodies), [kept, bodies, model.id]);
+  // Ink follows its face (Niulang 0222): with every body of the cell (shown or not), after each (re)load. Where the
+  // assembly has them: this is written to the file, and a part moved for show (a driven joint) hasn't moved.
+  const bodies = useMemo(() => (s.loaded ? s.viewer.current?.inkBodies({ hidden: true, designed: true }) ?? [] : []), [s.loaded, model.id]);
+  const known = useRef<FollowedMarks>(new WeakMap());
+  const followed = useMemo(() => followMarks(kept, model.id, bodies, known.current), [kept, bodies, model.id]);
   const marks = followed.marks;
-  const written = useRef(new Set<string>());
+  const written = useRef(new Map<string, string>());
   useEffect(() => {
     if (!st.rewrite || !writer || !followed.writes.length) return;
-    // Once per mark and place (a write that didn't take isn't tried again in a loop).
+    // Once per move, from where the file has it to where it is now (a write that didn't take isn't tried again in a
+    // loop). Only the last one counts: a mark that comes back to a place it was in before is written there again
+    // (batch 46 item 1: every place ever written was skipped, and the file kept the one before).
     const todo = followed.writes.filter((w) => {
-      const sig = `${w.mark.id}:${JSON.stringify(w.world.map((x) => [x.points[0], x.lost]))}`;
-      if (written.current.has(sig)) return false;
-      written.current.add(sig);
+      const places = (world: typeof w.world | undefined) => JSON.stringify((world ?? []).map((x) => [x.points[0], x.lost]));
+      const move = `${places(w.mark.world)} > ${places(w.world)}`;
+      if (written.current.get(w.mark.id) === move) return false;
+      written.current.set(w.mark.id, move);
       return true;
     });
     if (todo.length) void st.rewrite(todo.map((w) => ({ id: w.mark.id, world: w.world, strokes: w.strokes })));
@@ -134,25 +139,80 @@ export function ViewInk({ ink, host, cam }: { ink: InkStore; host: React.RefObje
       if (!v || !isView(n.space) || n.space.item !== model.id) return undefined;
       const c = n.space.camera;
       const camera = { position: [...c.position], target: [...c.target], up: [...(c.up ?? [0, 0, 1])], ...(c.fov ? { fov: c.fov } : {}) };
-      return embedInk({ strokes: strokesForReading(n.strokes, inkPoints, measure), camera, size: [n.space.size[0], n.space.size[1]] }, v.inkBodies());
+      const shown = v.inkBodies();
+      const moves = v.inkMoves();
+      const input = { strokes: strokesForReading(n.strokes, inkPoints, measure), camera, size: [n.space.size[0], n.space.size[1]] as [number, number] };
+      const was = n.dragged ? n.kept?.reading as InkWorld | undefined : undefined;
+      const read = was ? [{ ...dragInk(input, was, shown, v.inkBodies({ hidden: true, designed: true }), moves), stroke: n.strokes[0]!.id }] : embedInk(input, shown);
+      if (!read.some((w) => isMoved(w, moves))) return read;
+      // On a part moved for show: kept where the assembly has the part, as all ink is, both the reading and the stroke.
+      const back = new Map([...moves].map(([k, t]) => [k, inverse(t)]));
+      const own = v.inkBodies({ hidden: true, designed: true }), space = n.space;
+      const drawn = v.inkBodies({ hidden: true }); // a drag may be on a hidden part
+      const world = read.map((w) => readMoved(w, drawn, own, back));
+      return { world, strokes: n.strokes.map((x) => {
+        const i = read.findIndex((w) => w.stroke === x.id);
+        return i >= 0 && world[i] !== read[i] ? strokeMoved(x, read[i]!, world[i]!, space, inkPoints) : x;
+      }) };
     };
     // Drawn at this window's camera: this window reads it first.
     const here = (n: Parameters<InkEmbed>[0]) => { const c = now(); return !!c && isView(n.space) && sameCamera(n.space, c); };
     return st.addEmbed?.(win, model.id, fn, here);
   }, [ink, model.id, win]);
-  const lines = useMemo(() => (cur ? worldLines(marks, cur, { hot, selected }) : []), [marks, cam, s.loaded, model.id, hot, selected]);
+  // Parts moved for show (a joint driven, a walkthrough, a run): their ink is drawn with them, from every camera.
+  const [moves, setMoves] = useState<BodyMoves>(new Map());
+  const onParts = useRef(false);
+  onParts.current = marks.some((m) => isView(m.space) && m.space.item === model.id && !!(m as ViewInkMark).world?.some((w) => w.anchors?.length));
+  const movedNow = () => {
+    const next = (onParts.current && s.viewer.current?.inkMoves()) || new Map();
+    setMoves((was) => (was.size || next.size ? next : was));
+  };
   useEffect(() => {
     const v = s.viewer.current;
     if (!v) return;
-    // While drawing, ghosts step aside as the 2D ones do; ink on the part stays where it is.
-    v.setInk3d(lines.filter((l) => !drawing || l.alpha >= 1).map((l) => ({
-      mark: l.mark, stroke: l.stroke, points: l.points, ...(l.copies ? { copies: l.copies } : {}), color: inkColor(l.color, s.dark), width: l.width, alpha: l.alpha,
-      through: l.through, lost: l.lost, ...(l.hot ? { hot: true } : {}), ...(l.selected ? { selected: true } : {}),
-      ...(l.text ? { text: textPicture(l as WorldLine & { text: NonNullable<WorldLine["text"]> }, s.dark) } : {}),
-    })));
-  }, [lines, drawing, s.dark, s.loaded]);
+    movedNow();
+    v.onPose = movedNow;
+    return () => { v.onPose = undefined; };
+  }, [s.viewer.current, s.loaded, onParts.current]);
+  // This camera's strokes are the ink layer's: it asks the store how they are now, again when parts move.
+  useEffect(() => st.showAs?.(win, model.id, (m) => markMoved(m, s.viewer.current?.inkMoves() ?? new Map(), inkPoints).strokes,
+    (sp) => { const c = now(); return !!c && isView(sp) && sameCamera(sp, c); }), [ink, model.id, win]);
+  const movedHere = useRef(false);
+  useEffect(() => {
+    // Only for ink on what moved (or was moved until now) at this camera.
+    const any = moves.size > 0 && marks.some((m) => !!cur && isView(m.space) && sameCamera(m.space, cur) && !!(m as ViewInkMark).world?.some((w) => isMoved(w, moves)));
+    if (any || movedHere.current) st.moved?.();
+    movedHere.current = any;
+  }, [moves, cam]);
+  const drawnMarks = useMemo(() => (moves.size && cur ? marks.map((m) => (isView(m.space) && sameCamera(m.space, cur) ? m : markMoved(m, moves, inkPoints, false))) : marks), [marks, moves, cam]);
+  const lines = useMemo(() => (cur ? worldLines(drawnMarks, cur, { hot, selected }) : []), [drawnMarks, cam, s.loaded, model.id, hot, selected]);
+  const made = useRef(new WeakMap<object, { is: string; line: Ink3dLine }>());
+  useEffect(() => {
+    const v = s.viewer.current;
+    if (!v) return;
+    // All of it while drawing too, also what hangs in space (Qixi Q0088: a circle beside the part went away as soon as
+    // one turned the part with Draw on). Only other cameras' flat ink steps aside then.
+    v.setInk3d(lines.map((l) => {
+      // The same line object while nothing about it changed: the view then leaves it as it is.
+      const is = JSON.stringify([l.mark, l.color, l.width, l.alpha, l.through, l.lost, !!l.hot, !!l.selected, l.copies, l.text && { ...l.text, stroke: [l.text.stroke.text, l.text.stroke.size] }, s.dark]);
+      const had = made.current.get(l.points);
+      if (had?.is === is) return had.line;
+      const line: Ink3dLine = {
+        mark: l.mark, stroke: l.stroke, points: l.points, ...(l.copies ? { copies: l.copies } : {}), color: inkColor(l.color, s.dark), width: l.width, alpha: l.alpha,
+        through: l.through, lost: l.lost, ...(l.hot ? { hot: true } : {}), ...(l.selected ? { selected: true } : {}),
+        ...(l.text ? { text: textPicture(l as WorldLine & { text: NonNullable<WorldLine["text"]> }, s.dark) } : {}),
+      };
+      made.current.set(l.points, { is, line });
+      return line;
+    }));
+  }, [lines, s.dark, s.loaded]);
   useEffect(() => () => s.viewer.current?.setInk3d([]), []);
   const reading = cur ? lastReading(marks, cur) : undefined;
+  // Shown here only: a save that failed (Qixi Q0107).
+  const failed = st.notSaved?.(model.id), away = failed ? undefined : st.notSavedElsewhere?.(model.id);
+  const said = (p: Promise<void>) => void p.catch((e: unknown) => s.setError(e instanceof Error ? e.message : String(e)));
+  // Flat ink drawn from here stays flat until asked (Qixi Q0088).
+  const flat = cur && st.putIn3d ? flatHere(marks, cur) : { marks: [], strokes: 0 };
 
   // Picking ink (Niulang 0222): a click near a stroke or on a text selects it (Shift adds); right-click → Show through.
   const pickAt = (p: { x: number; y: number }): string | undefined => {
@@ -243,11 +303,26 @@ export function ViewInk({ ink, host, cam }: { ink: InkStore; host: React.RefObje
 
   return (
     <>
+      {failed && (
+        <div className="nl-ink-read nl-ink-unsaved" role="status" data-testid="ink-unsaved" title={failed.why}>
+          <span className="nl-ink-read-words">{failed.count === 1 ? "1 stroke isn't" : `${failed.count} strokes aren't`} saved yet: {failed.why}</span>
+          <button type="button" className="chip" data-testid="ink-save-again" onClick={() => said(st.saveAgain!())}>Try again</button>
+        </div>
+      )}
+      {away && (
+        <div className="nl-ink-read nl-ink-unsaved" role="status" data-testid="ink-unsaved-away" title={away.why}>
+          <span className="nl-ink-read-words">{away.count === 1 ? "1 stroke" : `${away.count} strokes`} on {away.cells.join(", ")} {away.count === 1 ? "isn't" : "aren't"} saved yet: {away.why}</span>
+          <button type="button" className="chip" onClick={() => said(st.saveAgain!())}>Try again</button>
+          <button type="button" className="chip" data-testid="ink-discard-away" onClick={() => said(st.discardElsewhere!(model.id))}>Discard</button>
+        </div>
+      )}
       <canvas ref={faded} className="nl-faded-ink" aria-hidden data-testid="faded-ink" data-count={others.reduce((n, o) => n + o.marks.length, 0)} data-alpha={GHOST_ALPHA} data-in-model={lines.length} data-texts={lines.filter((l) => l.text).length} data-through={lines.filter((l) => l.through).length} data-selected={selected.size} data-lost={lines.filter((l) => l.lost).length} />
-      {reading && (
-        <div className="nl-ink-read" data-testid="ink-read" title={reading.words.join("\n")}>
-          <span className="muted">In 3D:</span> <span className="nl-ink-read-words">{reading.words.join("; ")}</span>
-          {st.flatten && <button type="button" className="chip" data-testid="ink-keep-flat" onClick={() => void st.flatten!(reading.mark).catch((e: unknown) => s.setError(String(e)))} title="Read wrong? Keep this drawing as 2D ink on this view, as before (it shows faded from other cameras)">Keep it flat</button>}
+      {(reading || flat.strokes > 0) && (
+        <div className="nl-ink-read" data-testid={reading ? "ink-read" : "ink-flat"} title={reading?.words.join("\n")}>
+          {reading && <><span className="muted nl-ink-flat">In 3D:</span> <span className="nl-ink-read-words">{reading.words.join("; ")}</span></>}
+          {reading && st.flatten && <button type="button" className="chip" data-testid="ink-keep-flat" onClick={() => void st.flatten!(reading.mark).catch((e: unknown) => s.setError(String(e)))} title="Read wrong? Keep this drawing as 2D ink on this view, as before (it shows faded from other cameras)">Keep it flat</button>}
+          {flat.strokes > 0 && <span className="muted nl-ink-flat">{flat.strokes} flat stroke{flat.strokes === 1 ? "" : "s"}</span>}
+          {flat.strokes > 0 && <button type="button" className="chip" data-testid="ink-put-3d" onClick={() => void st.putIn3d!(flat.marks).catch((e: unknown) => s.setError(String(e)))} title={`Read ${flat.strokes === 1 ? "the flat stroke" : "the flat strokes"} drawn from here into the model, so ${flat.strokes === 1 ? "it turns" : "they turn"} with it`}>{flat.strokes === 1 ? "Put it in 3D" : "Put them in 3D"}</button>}
         </div>
       )}
       {others.length > 0 && !drawing && (

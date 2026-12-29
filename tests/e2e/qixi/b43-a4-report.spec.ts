@@ -4,6 +4,7 @@
  * GitHub's form is never opened: only the link's address is read, and everything outside this computer is refused.
  */
 import { expect, type Page, test } from "@playwright/test";
+import { RELEASE } from "./release.ts";
 
 const SHOTS = "shots/batch-43/a4-shots";
 const PATHS = [["Zhinü", "/"], ["Niulang", "/niulang/"]] as const;
@@ -43,7 +44,7 @@ for (const [app, path] of PATHS) {
       const error = box.getByLabel("Last error");
       await expect(error).toHaveValue(/^TypeError: Can't draw \[name\] from \[path\]/);
       await expect(error).not.toHaveValue(/someone|ecc83|My Designs/);
-      await expect(box).toContainText("from source, no release version");
+      await expect(box).toContainText(RELEASE ?? "from source, no release version");
       await expect(box).toContainText(/Linux \(.+\), \S+, Chrome \d+/);
       await panel.screenshot({ path: `${SHOTS}/${app === "Zhinü" ? "zhinu" : "niulang"}-report-${scheme}.png` });
       // What the person leaves in the box is what the form gets.

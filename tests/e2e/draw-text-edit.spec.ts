@@ -5,6 +5,7 @@
  * (there with Draw off too); an agent's text too (it becomes the person's); overlapping texts are moved
  * apart with Select.
  */
+import { byCell } from "./cell-id.ts";
 import { expect, type Page, test } from "@playwright/test";
 import { type Actor, agentStrokes, connectSession, inkAnchor, type InkSpace, type Project, type SessionClient } from "@zhinu/core";
 import { openBoardViewer, openWhiteboards } from "./open-window.ts";
@@ -21,7 +22,7 @@ const texts = async (c: SessionClient, place: string) =>
 async function open(page: Page, design: string) {
   await page.goto(`/?design=${encodeURIComponent(design)}`);
   await expect(page.locator(".conn-live")).toBeVisible();
-  await expect(page.locator(`.app[data-design="${design}"]`)).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator(`.app${byCell("data-design", design)}`)).toBeVisible({ timeout: 15_000 });
 }
 const ink = (page: Page) => page.getByRole("toolbar", { name: "Ink" });
 
@@ -114,6 +115,18 @@ test("text edited right after writing, before it's back from a slow server, repl
   await page.getByLabel("Edit text").fill("J1 on this edge");
   await page.keyboard.press("Enter");
   await expect.poll(() => texts(c, "sheet")).toEqual(["J1 on this edge"]);
+  // Undo and redo, each before the page has heard of the one before (batch 46 item 1: the redo named a mark that was
+  // gone, "No overlay …", and did nothing). The text can be clicked all along: it opens, not an empty box beside it.
+  await page.keyboard.press("Control+Z");
+  await expect.poll(() => texts(c, "sheet")).toEqual(["J1 here"]);
+  await page.mouse.click(x + 8, y + 6);
+  await expect(page.getByLabel("Edit text")).toHaveValue("J1 here");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Control+Shift+Z");
+  await expect.poll(() => texts(c, "sheet")).toEqual(["J1 on this edge"]);
+  await page.mouse.click(x + 8, y + 6);
+  await expect(page.getByLabel("Edit text")).toHaveValue("J1 on this edge");
+  await page.keyboard.press("Escape");
   // And it stays so once the page has caught up.
   await page.waitForTimeout(2000);
   expect(await texts(c, "sheet")).toEqual(["J1 on this edge"]);

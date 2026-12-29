@@ -10,6 +10,7 @@
  * design's footprint library (`Zhinu_Datasheet.pretty` + `fp-lib-table`).
  */
 import { kicadCliPath, runKicadCli } from "./kicad-cli.ts";
+import { severalKbs } from "./several.ts";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -23,8 +24,8 @@ import { kicadFootprintDir } from "./export.ts";
 
 export const FP_PROPOSALS = "datasheet-footprints";
 
-/** kicad-cli on PATH (or $ZHINU_KICAD_CLI), else undefined; found without running it (batch 41 f1). */
-const kicadCli = async (): Promise<string | undefined> => kicadCliPath();
+/** kicad-cli on PATH (or $ZHINU_KICAD_CLI), else undefined; found without running it (batch 41 f1). Not on a server with several knowledge bases: whoever owns one may ask for this, and no sandbox holds KiCad (Q0140). */
+const kicadCli = async (): Promise<string | undefined> => (severalKbs() ? undefined : kicadCliPath());
 
 const padsOf = (text: string): ComparePad[] => (parseFootprint(text)?.pads ?? []).filter((p) => p.copper || p.layers.includes("F.Paste")).map((p) => ({ number: p.number, x: p.x, y: p.y, w: p.w, h: p.h, angle: p.angle }));
 const padKey = (p: ComparePad) => `${p.number}|${p.x.toFixed(3)},${p.y.toFixed(3)}|${p.w.toFixed(3)}x${p.h.toFixed(3)}`;
@@ -32,7 +33,7 @@ const padKey = (p: ComparePad) => `${p.number}|${p.x.toFixed(3)},${p.y.toFixed(3
 /** KiCad's own reader on the footprint: kicad-cli must load the library and re-save it with the same pads. */
 export async function kicadFootprintCheck(text: string, name: string): Promise<{ id: string; level: "error" | "info"; ok: boolean; message: string }> {
   const cli = await kicadCli();
-  if (!cli) return { id: "kicad", level: "info", ok: true, message: "kicad-cli isn't installed, so KiCad's own reader didn't check the footprint" };
+  if (!cli) return { id: "kicad", level: "info", ok: true, message: "kicad-cli isn't installed or isn't used here, so KiCad's own reader didn't check the footprint" };
   const tmp = mkdtempSync(join(tmpdir(), "zhinu-fp-"));
   try {
     const src = join(tmp, `${DATASHEET_FP_LIB}.pretty`), out = join(tmp, "out.pretty");

@@ -23,7 +23,7 @@ test("technician: browses and selects, but no editing tools and edits don't happ
   await c.call("cell.open", { id: "fixture/rc_filter" });
   await page.goto("/?design=fixture/rc_filter&role=technician");
   await expect(page.locator(".conn-live")).toBeVisible();
-  await expect(page.locator('.app[data-design="fixture/rc_filter"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.app:is([data-design="fixture/rc_filter"], [data-design="rc_filter"])')).toBeVisible({ timeout: 15_000 });
   await expect(page.locator(".app")).toHaveAttribute("data-role", "technician");
   await expect(page.locator(".role-badge")).toHaveText("Technician");
   // Same workspace: files, chat, the schematic.

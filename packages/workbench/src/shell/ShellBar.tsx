@@ -5,8 +5,16 @@
  * and whether anything leaves this computer ("local" / "online", batch 26 d5a; batch 22 item O, Zhinü D0437: the
  * session map is a Settings section). Markup and classes are Zhinü's bar as
  * it was (App.tsx before batch 10), so Zhinü looks the same; each tool fills the slots from its manifest.
+ * On a phone or a tablet there is no top bar: the same things are at the bottom (PhoneFoot.tsx, Qixi Q0126).
  */
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { useLineSays } from "../reconnect.ts";
+import { closeLostWords, useLostWords, useNotSaved } from "../settings/not-saved.ts";
+import type { IDockviewPanel } from "dockview-react";
+import { PhoneFoot } from "./PhoneFoot.tsx";
+import { chooseLayout, chosenLayout, usePhoneLayout } from "./narrow.ts";
+import { usePopoutWindows } from "./popout-windows.ts";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 /** As @qixi/ui's (not a dependency of this package). */
 export type ShellTheme = "system" | "light" | "dark";
@@ -16,6 +24,23 @@ export interface ShellToggle {
   toggle(): void;
 }
 
+/** A window the bar opens: a button on a wide bar, a row of the drop-down on a phone (Qixi Q0126). One list, so neither can miss one. */
+export interface BarWindow {
+  /** The button's words. */
+  label: string;
+  title: string;
+  /** Its name for a screen reader, where it isn't the words themselves. */
+  aria?: string;
+  testid?: string;
+  /** A button that opens and closes: whether it is open. Without it the button only opens (or brings forward). */
+  on?: boolean;
+  press(): void;
+  /** Whether a window of the dock is one of these. */
+  is(panelId: string): boolean;
+  /** Pressing again opens one more: the words for that. */
+  another?: string;
+}
+
 export interface ShellBarProps {
   /** The tool's name as shown ("织女 Zhinü", "牛郎 Niulang"). */
   brand: string;
@@ -23,17 +48,30 @@ export interface ShellBarProps {
   companion?: { call(): void; title: string };
   /** `badge`: things waiting in the Files window (Niulang: cells that just arrived, batch 25 review), with its words. */
   files: ShellToggle & { title: string; badge?: { n: number; label: string } };
-  /** Right after the name (Zhinü: the design picker and its hidden file input). */
-  afterBrand?: ReactNode;
+  /** Drawn nowhere, always there (Zhinü's hidden file input). */
+  hidden?: ReactNode;
+  /** Right after the name: the windows on a cell (Schematic, Layout, 3D). */
+  views?: BarWindow[];
   draw: ShellToggle & { title: string };
-  /** The tool's own windows and actions, between Draw and Session map. */
-  tools?: ReactNode;
+  /** The tool's other windows, after Draw, and what else stands there (Niulang: what it is busy with). */
+  tools?: BarWindow[];
+  toolsMore?: ReactNode;
+  /** On a phone: what tells two windows of one kind apart (the cell). */
+  about?(panelId: string): string | undefined;
+  /** On a phone: the chat and the files, which are at the sides of the one window there; and what that window is on, so that what lay over it closes when it changes. */
+  chatBody?: ReactNode;
+  filesBody?: ReactNode;
+  here?: string | undefined;
+  /** On a narrow window with a mouse: pops a window out (its title's button on a wide one). */
+  popOut?(p: IDockviewPanel): void;
+  /** On a phone: said at the end of the drop-down (Zhinü: a technician's page). */
+  phoneNote?: string | undefined;
   /**
    * The "what leaves this computer" marker beside the connection (D0437): plain while nothing leaves, a warning
    * when something does; click opens the session map, which is a Settings section now. Shown with the add-on on.
    */
   leaves?: { out: boolean; title: string; open(): void };
-  /** Settings (Zhinü D0295, was Features): shown with a live session; `pending`: add-ons an agent asked for. */
+  /** Settings (Zhinü D0295, was Features): shown with a live session; `pending`: what agents ask for, and people who ask to join. */
   settings?: ShellToggle & { pending: number };
   chat: ShellToggle;
   theme: { choice: ShellTheme; set(c: ShellTheme): void };
@@ -41,6 +79,29 @@ export interface ShellBarProps {
   /** After the connection (Zhinü: the technician badge, the agents' presence chips). */
   afterConn?: ReactNode;
   status?: string;
+  /** Text that isn't saved and came over a reload (D0534): its words, and a way to have it when its file is gone. */
+  kept?: { words: string; copy(): void } | undefined;
+}
+
+/** Under the bar, on a phone too: no connection, and what to do; or what was kept over a reload. */
+/** Under the bar: the connection, and settings that aren't saved. The same above each popped-out window (batch 47 item 7). */
+function ConnectionNote({ kept }: Pick<ShellBarProps, "kept">) {
+  const lost = useLineSays(), notSaved = useNotSaved(), words = useLostWords(), popouts = usePopoutWindows();
+  const notes = (kept?: ShellBarProps["kept"]) => (<>
+    {(lost || kept) && (
+      <div className="file-note" role="status" data-testid="connection-note">
+        {lost && <span>{lost.words}</span>}{" "}
+        {lost?.button && <button type="button" className="mini" title={lost.button.title} onClick={lost.button.run}>{lost.button.label}</button>}{" "}
+        {kept && <><span>{kept.words}</span>{" "}<button type="button" className="mini" title="Copies this text, for when its file isn't there any more" onClick={kept.copy}>Copy</button></>}
+      </div>
+    )}
+    {notSaved && <div className="file-note" role="alert" data-testid="not-saved">{notSaved}</div>}
+    {words.map((x, i) => <div key={i} className="file-note" role="alert" data-testid="lost-words">{x} <button type="button" className="mini" onClick={() => closeLostWords(x)}>Close</button></div>)}
+  </>);
+  return (<>
+    {notes(kept)}
+    {(lost || notSaved || words.length > 0) && popouts.map((w, i) => createPortal(<div className="popout-note">{notes()}</div>, w.document.body, `note-${i}`))}
+  </>);
 }
 
 /**
@@ -67,8 +128,27 @@ function useScrollEdge() {
   return { ref, more, scroll };
 }
 
+const barButton = (w: BarWindow) => (
+  <button key={w.label} type="button" className={`icon${w.on ? " on" : ""}`} onClick={w.press} {...(w.on !== undefined ? { "aria-pressed": w.on } : {})} title={w.title} {...(w.aria ? { "aria-label": w.aria } : {})} {...(w.testid ? { "data-testid": w.testid } : {})}>{w.label}</button>
+);
+
 export function ShellBar(p: ShellBarProps) {
+  const phone = usePhoneLayout();
+  // For the styles: this page, not a popped-out window, which keeps its title and buttons.
+  useLayoutEffect(() => {
+    document.documentElement.toggleAttribute("data-phone", phone);
+    return () => document.documentElement.removeAttribute("data-phone");
+  }, [phone]);
+  return (<>
+    {p.hidden}
+    {phone ? <PhoneFoot {...p} /> : <WideBar {...p} />}
+    <ConnectionNote kept={p.kept} />
+  </>);
+}
+
+function WideBar(p: ShellBarProps) {
   const edge = useScrollEdge();
+  const draw = <button data-ink-through className={`icon draw-toggle${p.draw.on ? " on" : ""}`} onClick={p.draw.toggle} aria-pressed={p.draw.on} title={p.draw.title}>Draw</button>;
   // One pill for the connection and what leaves this computer (batch 26 d5a; Ben, 2026-12-04: "combine "Live Ben" and
   // "Something leaves this computer" into one pill, and that brings you to session map"; words, not emoji: ""local" /
   // "online" i think that's way more clear").
@@ -86,17 +166,20 @@ export function ShellBar(p: ShellBarProps) {
       ) : (
         <strong className="brand">{p.brand}</strong>
       )}
-      {p.afterBrand}
-      <button className={`icon draw-toggle${p.draw.on ? " on" : ""}`} onClick={p.draw.toggle} aria-pressed={p.draw.on} title={p.draw.title}>Draw</button>
-      {p.tools}
+      {p.views?.map(barButton)}
+      {draw}
+      {p.tools?.map(barButton)}
+      {p.toolsMore}
       </div>
       {edge.more && <button type="button" className="bar-more" onClick={edge.scroll} aria-label="More buttons: scroll the bar" title="More buttons this way: the bar scrolls">›</button>}
       </div>
       {/* The right side (D0437): settings, chat, the theme, the connection; the work is on the left. */}
+      {/* The way back for whoever chose this layout on a phone or a tablet. */}
+      {chosenLayout() === "computer" && <button type="button" className="icon" title="One window, the tools and the chat at the bottom" onClick={() => chooseLayout("phone")}>Phone layout</button>}
       <div className="bar-right" role="group" aria-label="Settings, chat and connection">
       {p.settings && (
         <button className={`icon${p.settings.on ? " on" : ""}`} onClick={p.settings.toggle} aria-pressed={p.settings.on} aria-label="Settings" title="Settings: add-ons, chat and models, hotkeys, display, the companion, the knowledge base (Zhinü D0295)">
-          Settings{p.settings.pending ? <sup className="badge" aria-label={`${p.settings.pending} agent requests waiting`}>{p.settings.pending}</sup> : null}
+          Settings{p.settings.pending ? <sup className="badge" aria-label={`${p.settings.pending} requests waiting`}>{p.settings.pending}</sup> : null}
         </button>
       )}
       <button className={`icon${p.chat.on ? " on" : ""}`} onClick={p.chat.toggle} aria-pressed={p.chat.on} title="Chat with an AI agent">Chat</button>

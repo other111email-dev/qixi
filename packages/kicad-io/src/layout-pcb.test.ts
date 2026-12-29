@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import tiny from "../../../fixtures/board/tiny/tiny.kicad_pcb?raw";
 import jlc from "../../../fixtures/board/jlc/jlc-demo.kicad_pcb?raw";
-import { type Board, boardFromLayout, JLC_2LAYER, layoutFromBoard, migrateLayout, netPins, validateLayout } from "@zhinu/board";
+import { type Board, boardFromLayout, JLC_2LAYER, JLC_4LAYER, layoutFromBoard, migrateLayout, netPins, validateLayout } from "@zhinu/board";
 import { importKicadLayout, writeKicadPcb } from "./layout-pcb.ts";
 import { importKicadPcb } from "./pcb.ts";
 
@@ -107,6 +107,15 @@ describe("layout database → .kicad_pcb (D0249)", () => {
     // An old-style bare `unlocked` in (at …) reads too.
     const old = importKicadPcb(tiny.replace("(at 0 -1.43 90)", "(at 0 -1.43 90 unlocked)"), "t.kicad_pcb");
     expect(old.footprints.find((f) => f.refdes === "R1")!.graphics.find((g) => g.shape.type === "text" && g.shape.text === "R1")!.shape).toMatchObject({ unlocked: true });
+  });
+
+  it("a via made here that doesn't go through is written as blind: without the word KiCad reads it as a through via", () => {
+    const made = layoutFromBoard(importKicadPcb(tiny, "tiny.kicad_pcb")), db = JSON.parse(JSON.stringify(made)) as typeof made, top = db.cells.find((c) => c.name === db.top)!;
+    db.technology = JLC_4LAYER;
+    const via = (x: number, from: string, to: string) => ({ at: { x: x * 1e6, y: 1e6 }, net: null, diameter: 600_000, drill: 300_000, from, to, tented: [] });
+    top.vias = [via(1, "F.Cu", "In1.Cu"), via(2, "In1.Cu", "In2.Cu"), via(3, "F.Cu", "B.Cu")];
+    const back = importKicadPcb(writeKicadPcb(db).text, "x.kicad_pcb");
+    expect(back.vias.map((v) => [v.from, v.to, v.details?.type])).toEqual([["F.Cu", "In1.Cu", "blind"], ["In1.Cu", "In2.Cu", "blind"], ["F.Cu", "B.Cu", undefined]]);
   });
 
   it("writes nm exactly, without exponents", () => {
