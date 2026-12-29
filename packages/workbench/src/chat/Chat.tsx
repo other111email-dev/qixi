@@ -16,6 +16,7 @@ import { keepOverReload, useConnectionLost, useStayWhile } from "../reconnect.ts
 import { MAYBE_DONE, plainError } from "../plain-error.ts";
 import { imageFiles, pdfFiles } from "./images.ts";
 import { Markdown } from "./Markdown.tsx";
+import type { AiShort } from "./AiPicker.tsx";
 import { AGENT_MODES, type AgentMode, agentModeInfo } from "./agent-modes.ts";
 import { askQueue, chatQueue, onChatQueued } from "./queue.ts";
 import { boxText } from "./box-text.ts";
@@ -115,7 +116,8 @@ export interface ChatProps {
   /** Whose AI answers (Q0080: this computer's own, the server's, the person's): what the chat knows of its agent is read again when it changes. */
   whoseAi?: string | undefined;
   /** The model, first in the line under the box; a click opens the model settings (`open`: they are open). */
-  model?: { label: string; title?: string; open?: boolean; onClick(): void };
+  /** `short`: what a phone's button beside the chat's line offers at once. */
+  model?: { label: string; title?: string; open?: boolean; short?: AiShort[]; onClick(): void };
   /** The model's effort, when the provider has one ("high"). */
   effort?: string | undefined;
   /** How full the model's context is (0–1), when the host knows; the ring under the box shows it. */
@@ -178,7 +180,8 @@ export function Chat(p: ChatProps) {
   const running = useSyncExternalStore(store.subscribe, () => store.running);
   const queued = useSyncExternalStore(store.subscribe, () => store.queued);
   const sendingQueued = useSyncExternalStore(store.subscribe, () => store.sendingQueued);
-  const inBar = useSyncExternalStore(chatBar.subscribe, () => !!chatBar.get().inBar);
+  // On a phone ☰ is in the whole chat's own head (PhoneFoot.tsx).
+  const phoneHead = usePhoneLayout(), inBar = useSyncExternalStore(chatBar.subscribe, () => !!chatBar.get().inBar) || phoneHead;
   const list = useRef<HTMLDivElement>(null);
   const attachInput = useRef<HTMLInputElement>(null);
   // Claude Code in the chat (Qixi Q0015): its mode for this chat and the cards already waiting (a second window, a
@@ -591,7 +594,7 @@ export function Chat(p: ChatProps) {
   // Which AI answers is in that button's list too: on a phone nobody looked for it in the whole chat (Ben, 2026-12-28).
   const model = useRef(p.model);
   model.current = p.model;
-  useEffect(() => chatBar.set({ ai: p.model && { label: p.model.label, choose: () => void (model.current && !model.current.open && model.current.onClick()) } }), [p.model?.label]);
+  useEffect(() => chatBar.set({ ai: p.model && { label: p.model.label, short: p.model.short ?? [], choose: () => void (model.current && !model.current.open && model.current.onClick()) } }), [p.model?.label, p.model?.short?.map((x) => `${x.on}${x.label}`).join("|")]);
   const phone = usePhoneLayout();
   const chatList = chats && (side || listOpen) && (
     <ChatChats

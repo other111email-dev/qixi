@@ -26,7 +26,10 @@ export interface ChatAi {
   /** The list over the chat is open: from the start for somebody without an AI, else after a click on the AI's name under the box. */
   open: boolean;
   setOpen: Dispatch<SetStateAction<boolean>>;
+  /** The short list, for a phone: the server's AIs, and one's own agent for whoever has chosen it (it is set up on a computer). A key of one's own needs the whole list. */
+  short: AiShort[];
 }
+export interface AiShort { label: string; on: boolean; pick(): void }
 
 /** The chat's status and what this person may choose from and uses now, followed as they change. */
 export function useChatAi(client: Client | undefined, failed?: (e: Error) => void): ChatAi {
@@ -49,7 +52,9 @@ export function useChatAi(client: Client | undefined, failed?: (e: Error) => voi
   useEffect(() => {
     if (needed) setOpen(true);
   }, [needed]);
-  return { status, setStatus, mine, setMine, missing, again, open, setOpen };
+  const one = (label: string, choice: AiChoice): AiShort => ({ label, on: mine?.choice === choice, pick: () => void client?.call("ai.choose", { choice }).then(setMine, (e: Error) => fail.current?.(e)) });
+  const short = !mine ? [] : [...mine.server.map((s) => one(`${s.name}${s.use.full ? " (used up)" : ""}`, `server:${s.id}`)), ...(mine.choice === "program" ? [one("My own coding agent", "program")] : [])];
+  return { status, setStatus, mine, setMine, missing, again, open, setOpen, short };
 }
 
 /** Whether this person's chat has an AI to ask now: what they chose from the server's or their own, or this computer's own setting. */

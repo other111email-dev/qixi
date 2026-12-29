@@ -1,9 +1,10 @@
 /**
  * "My own coding agent" in the chat's AI list (Qixi Q0081, Q0127): one button copies a message, the person pastes it into their agent,
- * and that connects itself; here they see when it has. The steps by hand, for each agent, are behind a second button.
+ * and that connects itself; here they see when it has. The rest (what it asks, what it may do, the steps by hand) is behind More (Ben, 2026-12-28: "very wordy").
  */
 import { type AiProgram, kbAddress, type SessionClient } from "@zhinu/core";
 import { useCallback, useEffect, useState } from "react";
+import { touchOnly } from "../shell/narrow.ts";
 import { AGENTS, type AgentId, agentKeyName, agentSteps, setupMessage } from "./agent-forms.ts";
 
 type Client = Pick<SessionClient, "call" | "on" | "hello">;
@@ -12,6 +13,9 @@ const REFRESH_MS = 5000;
 /** When to say what may be in the way; the code is over after CODE_MS (the server's SETUP_CODE_MINUTES). */
 const HELP_MS = 2 * 60_000, CODE_MS = 15 * 60_000;
 const when = (iso: string) => new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+
+/** For somebody who knows AI from a website or an app only (Ben, 2026-12-28). */
+const WHAT = "A coding agent is an AI program on your computer, such as Claude Code or Codex. The ChatGPT website or app can't connect here yet.";
 
 interface Setup { id: string; text: string; at: number }
 /** How far the agent is with a message: nothing yet, it has its key, or it called. Drawn again with the list, every few seconds. */
@@ -60,8 +64,10 @@ export function OwnProgram({ client, owner }: { client: Client; owner: boolean }
   const [made, setMade] = useState<{ id: string; key: string; url: string }>();
   const [copied, setCopied] = useState("");
   const [setup, setSetup] = useState<Setup>();
-  const [byHand, setByHand] = useState(false);
+  const [more, setMore] = useState(false);
   const [error, setError] = useState("");
+  // A phone has no coding agent to paste a message into (Ben, 2026-12-28): it says where to do it instead.
+  const [here, setHere] = useState(() => !touchOnly());
   const load = useCallback(() => client.call("ai.programs", {}).then((r) => (setList(r.programs), setLost("")), (e: Error) => setLost(e.message)), [client]);
   // Asked again while it can be seen: whether a program just connected is what somebody waits for here.
   useEffect(() => {
@@ -87,16 +93,30 @@ export function OwnProgram({ client, owner }: { client: Client; owner: boolean }
   return (
     <div className="chat-consent" role="group" aria-label="Your own coding agent">
       <strong>Your own coding agent</strong>
-      <p>You chat in that program, not in Qixi's box, and it works in this Qixi with you. It has to run on your own computer: its maker's cloud can't reach a Qixi at a private address.</p>
-      <p>Copy the message and paste it into your agent: Claude Code, Antigravity, Codex, Copilot or another. It connects itself and shows you round. On the way it asks you to allow: reading a page on {location.host}, a command or two that connect it, and a change to its own settings. Say no to anything else.</p>
+      {!here && (
+        <>
+          <p>{WHAT}</p>
+          <p>Have one? Open {location.host} on that computer and choose My own coding agent there.</p>
+          <p>Don't have one, or want to chat here? Choose another AI in the list above.</p>
+          <div className="chat-actions"><button type="button" className="mini" onClick={() => setHere(true)}>Show the setup here anyway</button></div>
+        </>
+      )}
+      {here && <>
+      <p>{WHAT}</p>
+      <p>Have one? Paste this into it. It connects itself and shows you round.</p>
       <div className="chat-actions">
         <button type="button" className="primary" onClick={message}>Copy setup message</button>
-        <button type="button" className={`chip${byHand ? " on" : ""}`} aria-expanded={byHand} onClick={() => setByHand(!byHand)}>Set it up by hand</button>
+        <button type="button" className={`chip${more ? " on" : ""}`} aria-expanded={more} onClick={() => setMore(!more)}>More</button>
       </div>
-      <p className="muted">Only paste a message that you copied here yourself. Nobody from Qixi will send you one.</p>
+      <p className="muted">Only paste what you copied here yourself.</p>
+      <p>Don't have one? Choose another AI in the list above and type in Qixi's own box.</p>
       {setup && <SetupState setup={setup} program={list?.find((p) => p.id === setup.id)} copied={copied === setup.text} copy={() => copy(setup.text)} end={() => end(setup.id)} />}
-      {byHand && (
+      {more && (
         <>
+          <p>It works with Claude Code, Antigravity, Codex, Copilot and others that run on your own computer. You chat there, and it works in this Qixi with you.</p>
+          <p>It asks you to allow three things: reading a page on {location.host}, a command or two that connect it, and a change to its own settings. Say no to anything else.</p>
+          <p className="muted">Its sign-in stays on your computer. {owner ? "You are the server admin, but it may do here only what an editor may: no settings, people or terminal, and not the instruments at the server." : "It may do here what you may."}</p>
+          <strong>Set it up by hand</strong>
           <div className="chat-actions" role="group" aria-label="Which agent">
             {AGENTS.map((a) => <button key={a.id} type="button" className={`chip${agent === a.id ? " on" : ""}`} aria-pressed={agent === a.id} onClick={() => (setAgent(a.id), setCopied(""))}>{a.name}</button>)}
           </div>
@@ -121,18 +141,18 @@ export function OwnProgram({ client, owner }: { client: Client; owner: boolean }
           )}
         </>
       )}
+      </>}
       {!!list?.length && (
         <ul className="people-list" aria-label="Your connected programs">
           {list.map((p) => (
             <li key={p.id} className="chat-actions">
-              <span>{p.name} <span className="muted">{p.lastSeen ? `Last heard from ${when(p.lastSeen)}` : `Not heard from yet, made ${when(p.at)}`}</span></span>
+              <span>{p.name} <span className="muted">{p.lastSeen ? `last here ${when(p.lastSeen)}` : "not connected yet"}</span></span>
               <button type="button" className="mini" onClick={() => end(p.id)}>End</button>
             </li>
           ))}
         </ul>
       )}
       {(error || lost) && <p className="error" role="alert">{error || lost}</p>}
-      <p className="muted">Its sign-in stays on your computer. {owner ? "You are the server admin, but it may do here only what an editor may: no settings, people or terminal, and not the instruments at the server." : "It may do here what you may."}</p>
     </div>
   );
 }

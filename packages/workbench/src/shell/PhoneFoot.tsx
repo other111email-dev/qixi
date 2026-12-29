@@ -148,7 +148,7 @@ export function PhoneFoot(p: ShellBarProps) {
           <div className="phone-ink" ref={inkPlace} hidden={!p.draw.on} />
           <button type="button" className={`chip draw-toggle${p.draw.on ? " on" : ""}`} aria-pressed={p.draw.on} title={p.draw.title} onClick={p.draw.toggle}>Draw</button>
         </div>
-        {side.chat && <div className="phone-chat-head"><b>{to || bar.title || "Chat"}</b>{bar.readers && <span className="muted">{bar.readers}</span>}<button type="button" className="chip phone-shut" onClick={() => phoneSide.set({ chat: false })}>Close</button></div>}
+        {side.chat && <div className="phone-chat-head">{bar.hasList && <button type="button" className="chip chat-chats-button" onClick={() => chatBar.toggle?.()} aria-expanded={bar.listOpen} aria-label="Chats">☰</button>}<b>{to || bar.title || "Chat"}</b>{bar.readers && <span className="muted">{bar.readers}</span>}<button type="button" className="chip phone-shut" onClick={() => phoneSide.set({ chat: false })}>Close</button></div>}
         <button type="button" className={`chip phone-to${side.menu === "readers" ? " on" : ""}`} aria-haspopup="true" aria-expanded={side.menu === "readers"} aria-label={`Who reads it: ${to || "my agent"}`} title={bar.readers} onClick={menu("readers")}>
           <span className="phone-name">{to || "Agent"}</span>{waiting && <span className="room-new" role="img" aria-label="something new" />}<span className="caret" aria-hidden>▾</span>
         </button>
@@ -194,7 +194,7 @@ function Readers({ close }: { close(): void }) {
       {chip("My agent", to(undefined), { on: !rooms?.room })}
       {list.map((r) => chip(r.id === GENERAL_ROOM ? "General" : r.title, to(r.id), { key: r.id, on: rooms?.room === r.id, ...(r.fresh && r.id !== rooms?.room ? { badge: <span className="room-new" role="img" aria-label={`${r.fresh} new`} /> } : {}) }))}
       {rooms?.list?.mayStart && chip("New thread", to(NEW_THREAD), { on: rooms.room === NEW_THREAD })}
-      {ai && <><h4>Which AI answers you</h4>{chip(ai.label, () => {
+      {ai && <><h4>Which AI answers you</h4>{ai.short.map((x) => chip(x.label, () => (x.pick(), rooms?.open(undefined), close()), { on: x.on, key: `ai-${x.label}` }))}{chip(ai.short.length ? "Another…" : ai.label, () => {
         rooms?.open(undefined);
         ai.choose();
         phoneSide.set({ chat: true, menu: undefined, ...(wide() ? {} : { files: false }) });

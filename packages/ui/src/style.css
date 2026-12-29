@@ -805,6 +805,8 @@ kbd { font-family: "DejaVu Sans Mono", ui-monospace, monospace; font-size: 12px;
 .phone-foot :is(.chat-attach, .chat-queued, .chat-refs, .chat-consent, .chat-camera, .room-error, .room-about, .room-note, .room-readonly) { order: 6; flex: 1 0 100%; box-sizing: border-box; margin: 0; padding: 5px 8px; border: 1px solid var(--border); border-radius: 14px; background: var(--bar); }
 /* In the whole chat they stand above one another: only as high as they are, or the box and Send are pushed off the page. */
 :root[data-phone-chat] .phone-foot :is(.chat-attach, .chat-queued, .chat-refs, .chat-consent, .chat-camera, .room-error, .room-about, .room-note, .room-readonly) { flex: none; max-height: 35%; overflow-y: auto; }
+/* A note in the list of AIs is part of that list, which scrolls as a whole: in a box of its own its buttons were cut off. */
+.phone-foot .chat-settings .chat-consent { flex: none !important; max-height: none !important; overflow: visible !important; }
 .phone-foot .chat-attach img { max-height: 56px; max-width: 90px; } .phone-foot .chat-attach figure { max-width: 110px; }
 :root[data-phone]:not([data-phone-chat]) .phone-foot .chat-input { flex: 1 1 0; min-width: 0; padding: 0; border: none; background: none; }
 .phone-foot .chat-box { flex-direction: row; align-items: flex-end; gap: 4px; padding: 3px; border-radius: 24px; background: var(--bar); box-shadow: var(--shadow); }
