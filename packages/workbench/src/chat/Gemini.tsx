@@ -73,6 +73,7 @@ function SetUp({ client, mine, set, cancel }: { client: Client; mine: AiMine; se
       setBusy(false);
     }
   };
+  const where = mine.hosted || !mine.computer ? "on this Qixi server" : "on this computer";
   const paste = async () => {
     setError("");
     let text: string;
@@ -88,12 +89,11 @@ function SetUp({ client, mine, set, cancel }: { client: Client; mine: AiMine; se
   const submit = (e: FormEvent) => (e.preventDefault(), void use(key, false));
   return (
     <>
-      <strong>{GEMINI_FREE}</strong>
-      <p>Google gives everybody some of it each day for free. Google may use what you write to improve its products, so write nothing private.</p>
-      <p>Google's <Out to={TERMS}>terms</Out> say who a key is for: people of 18 and over, "for professional or business purposes, not for consumer use".</p>
+      <p>Free every day, within Google's limits. Google may use what you write, so nothing private.</p>
+      <p><Out to={TERMS}>Google's terms</Out>: for people of 18 and over, "for professional or business purposes, not for consumer use". In the EEA, Switzerland and the UK only with a paid key.</p>
       <div className="agent-step">
         <strong>1. Get your key</strong>
-        <p>Sign in at Google and agree to its terms if it asks. Your key is in the list there; if the list is empty, press Create API key. Press the copy button beside the key and come back here.</p>
+        <p>Sign in, press the copy button beside your key, and come back. If you see projects, tap “1 key” beside Default Gemini Project first. No key at all? Press Create API key.</p>
         <div className="chat-actions" onClick={() => geminiAway.went()}><Out to={KEYS_PAGE} className="primary">Open Google's page</Out></div>
       </div>
       <div className="agent-step">
@@ -112,12 +112,16 @@ function SetUp({ client, mine, set, cancel }: { client: Client; mine: AiMine; se
         {slow && <p role="status">A new key can take a minute before Google knows it. Qixi keeps trying; you don't have to do anything.</p>}
         {error && <p className="error" role="alert">{error}</p>}
       </div>
-      <div className="chat-actions"><button type="button" className={`chip${keep ? " on" : ""}`} aria-pressed={keep} disabled={busy} onClick={() => setKeep(!keep)}>Remember the key for next time</button></div>
-      <p className="muted">
-        {mine.hosted || !mine.computer ? `The key ${keep ? "is kept on this Qixi server until you remove it here" : "is forgotten when you sign out"}. It is used for your chats only, but whoever runs this server could read it.` : keep ? "The key is kept in Qixi's settings on this computer until you remove it here." : "The key is forgotten when Qixi ends."}
-        {mine.geminiAt ? ` This server sends it to ${mine.geminiAt}, not to Google itself: its admin set that.` : ""}
-        {" "}A key that you pay for works too. In the European Economic Area, Switzerland and the UK, Google's terms ask for a paid one.
-      </p>
+      <p className="muted">{keep ? `Your key is kept ${where} until you remove it.` : `Your key is forgotten when ${where === "on this computer" ? "Qixi ends" : "you sign out"}.`}</p>
+      <details>
+        <summary>More about the key</summary>
+        <div className="chat-actions"><button type="button" className={`chip${keep ? " on" : ""}`} aria-pressed={keep} disabled={busy} onClick={() => setKeep(!keep)}>Remember the key for next time</button></div>
+        <p>
+          It is used for your chats only.{where === "on this computer" ? "" : " Whoever runs this server could read it."}
+          {mine.geminiAt ? ` This server sends it to ${mine.geminiAt}, not to Google itself: its admin set that.` : ""}
+          {" "}A key that you pay for works too. EEA means the European Economic Area.
+        </p>
+      </details>
       {cancel && !busy && <div className="chat-actions"><button type="button" className="mini" onClick={cancel}>Cancel</button></div>}
     </>
   );

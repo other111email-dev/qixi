@@ -3,6 +3,9 @@
  * installed them: read only, nothing is downloaded. The steps, the fence and the checks are build.ts's; here is only what
  * this board's boards.txt and platform.txt (3.3.8, "ESP32 Dev Module") say.
  *
+ * An ESP32-CAM (Q0160) is boards.txt's "AI Thinker ESP32-CAM" (`esp32cam`): the same chip, with PSRAM and one big place for the
+ * program. Of its menus' first choices one isn't taken: the flash stays in mode DIO at 40 MHz, as for the other board.
+ *
  * Other than there: no debug information in the .elf (6 MB with it, nearly all of it Espressif's own libraries'), since a
  * run follows no source lines yet; and the flash is put together here (live-esp32-image.ts), not by esptool.
  */
@@ -44,12 +47,15 @@ export async function findEsp32Toolchain(env: NodeJS.ProcessEnv = process.env): 
   return `The ESP32's compiler isn't on this computer. Install it with the Arduino IDE (Boards Manager: esp32 by Espressif Systems, version ${ESP32_CORE_TRIED}: the one Qixi was tried with)`;
 }
 
-export function esp32Kit(t: Toolchain): Kit {
+/** boards.txt 3.3.8, esp32cam.build.defines. */
+const CAM = ["-DBOARD_HAS_PSRAM", "-mfix-esp32-psram-cache-issue", "-mfix-esp32-psram-cache-strategy=memw"];
+
+export function esp32Kit(t: Toolchain, cam = false): Kit {
   const src = join(t.core, "cores", "esp32"), variant = join(t.core, "variants", "esp32"), sdk = t.sdk!, flags = (n: string) => `@${join(sdk, "flags", n)}`;
   return {
     prefix: PREFIX, ...(DIRECT ? { env: { XTENSA_GNU_CONFIG: join(t.gcc, "lib", CHIP_FILE) } } : {}),
     common: [
-      ...CHIP, "-Os", "-DF_CPU=240000000L", "-DARDUINO=10819", "-DARDUINO_ESP32_DEV", "-DARDUINO_ARCH_ESP32", '-DARDUINO_BOARD="ESP32_DEV"', '-DARDUINO_VARIANT="esp32"', "-DARDUINO_PARTITION_default", "-DESP32=ESP32", "-DCORE_DEBUG_LEVEL=0", "-DARDUINO_USB_CDC_ON_BOOT=0",
+      ...CHIP, "-Os", "-DF_CPU=240000000L", "-DARDUINO=10819", "-DARDUINO_ESP32_DEV", "-DARDUINO_ARCH_ESP32", '-DARDUINO_BOARD="ESP32_DEV"', '-DARDUINO_VARIANT="esp32"', `-DARDUINO_PARTITION_${cam ? "huge_app" : "default"}`, ...(cam ? CAM : []), "-DESP32=ESP32", "-DCORE_DEBUG_LEVEL=0", "-DARDUINO_USB_CDC_ON_BOOT=0",
       flags("defines"), "-iprefix", `${join(sdk, "include")}/`, flags("includes"), `-I${join(sdk, "dio_qspi", "include")}`, `-I${src}`, `-I${variant}`,
     ],
     // The flags files ask for debug information; the last word counts.
@@ -77,6 +83,6 @@ export function esp32Kit(t: Toolchain): Kit {
       "-Wl,--start-group", ...objects, join(core, "core.a"), flags("ld_libs"), "-Wl,--end-group", "-Wl,-EL", "-o", "out.elf",
     ],
     after: "", hex: false, architecture: "esp32", chip: "ESP32",
-    image: (elf) => esp32Flash(readFileSync(join(sdk, "bin", "bootloader_dio_40m.elf")), elf),
+    image: (elf) => esp32Flash(readFileSync(join(sdk, "bin", "bootloader_dio_40m.elf")), elf, cam),
   };
 }

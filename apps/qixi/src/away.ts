@@ -6,6 +6,8 @@
  * Both functions run in a service worker as they stand here (Workbox writes them into Zhinü's, vite.config.ts; the front
  * writes them into AWAY_WORKER), so each uses only what a worker has and nothing from outside itself.
  */
+import { SHARE_CACHE } from "@zhinu/core";
+
 interface Visit { request: Request }
 
 /** A server with one knowledge base: the pages that Zhinü's worker has no kept page for (page-visits.ts). */
@@ -34,7 +36,7 @@ export const AWAY_WORKER = `// Qixi: says so when the server can't be reached. K
 const answerOrAway = ${answerOrAway.toString()};
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (e) => e.waitUntil((async () => {
-  const old = await caches.keys();
+  const old = (await caches.keys()).filter((k) => k !== "${SHARE_CACHE}"); // a file somebody shared waits there (Q0260)
   for (const k of old) await caches.delete(k);
   await self.clients.claim();
   if (old.length) for (const c of await self.clients.matchAll({ type: "window" })) c.navigate(c.url);

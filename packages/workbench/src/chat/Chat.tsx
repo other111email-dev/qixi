@@ -24,6 +24,8 @@ import { boxText } from "./box-text.ts";
 import { ChatChats } from "./ChatChats.tsx";
 import { useMenu } from "./use-menu.ts";
 import { useRooms } from "./rooms/use-rooms.ts";
+import { useGoTo } from "../notices/go-to.ts";
+import { TellMe } from "../notices/TellMe.tsx";
 import { lazyPanel } from "../lazy-panel.tsx";
 import { besideOk, clampWidth, closesOnShrink, growNeeded, loadWidth, saveWidth } from "./list-width.ts";
 import { chatBar, giveBack, type Grown, growWindow } from "./chat-bar.ts";
@@ -608,7 +610,7 @@ export function Chat(p: ChatProps) {
   const [aiEl] = useState(() => (typeof document === "undefined" ? undefined : Object.assign(document.createElement("div"), { className: "chat-over-in" })));
   // It lies over the conversation, so it says how it goes away (Ben, 2026-12-28: "no way to close that top thing").
   const closeAi = !!p.aboveList && !!p.model?.open && (
-    <div className="chat-over-head"><b>Which AI answers</b><button type="button" className="mini" aria-label="Close the list of AIs" onClick={() => p.model?.onClick()}>Close</button></div>
+    <div className="chat-over-head"><b>Which AI answers</b><button type="button" className="mini" onClick={() => p.model?.onClick()}>Back to the chat</button></div>
   );
   // A message the chosen AI can't take (one's own coding agent doesn't read this box) goes to one that can, with one click.
   const instead = p.model?.instead;
@@ -627,6 +629,19 @@ export function Chat(p: ChatProps) {
   model.current = p.model;
   useEffect(() => chatBar.set({ ai: p.model && { label: p.model.label, answers: !!p.model.answers, short: p.model.short ?? [], choose: () => void (model.current && !model.current.open && model.current.onClick()) } }), [p.model?.label, p.model?.answers, p.model?.short?.map((x) => `${x.on}${x.label}`).join("|")]);
   const phone = usePhoneLayout();
+  const chatOpened = (h: Parameters<typeof savedItems>[0]) => {
+    rooms?.open(undefined);
+    store.sent = false;
+    store.historyKey = p.historyKey;
+    store.set(savedItems(h), false);
+    setOpened((n) => n + 1);
+  };
+  // A notification was tapped (Q0260). While an answer comes, the chat is the one shown.
+  useGoTo(!!host, (to) => {
+    if (to.room) return rooms?.open(to.room);
+    toMine.current();
+    if (to.chat && !store.running) void chats?.open(to.chat).then(chatOpened, (e: unknown) => store.set([...store.items, { kind: "error", text: plainError(e) }]));
+  });
   const chatList = chats && (side || listOpen) && (
     <ChatChats
       chats={chats}
@@ -641,11 +656,7 @@ export function Chat(p: ChatProps) {
       onNew={() => (rooms?.open(undefined), newChat())}
       onChanged={() => setOpened((n) => n + 1)}
       onOpened={(h) => {
-        rooms?.open(undefined);
-        store.sent = false;
-        store.historyKey = p.historyKey;
-        store.set(savedItems(h), false);
-        setOpened((n) => n + 1);
+        chatOpened(h);
         if (!side) closeList();
       }}
     />
@@ -694,7 +705,7 @@ export function Chat(p: ChatProps) {
           {items.length === 0 && !p.hideWelcome && !!p.welcomeActions?.length && p.renderActions?.(p.welcomeActions)}
           {items.length === 0 && !p.hideWelcome && <Markdown className="msg msg-ai chat-welcome" text={p.welcome} />}
           {items.map((it, i) => p.renderItem?.(it, i, items) ?? <DefaultItem key={i} it={it} p={p} />)}
-          {running && <div className="muted chat-thinking">Working…</div>}
+          {running && <div className="muted chat-thinking">Working… <TellMe /></div>}
           {p.error && <div className="msg-error">{p.error}</div>}
           {instead && !running && !!store.notSent && items.at(-1) === store.notSent && (
             <div className="chat-actions chat-instead"><button type="button" className="primary" onClick={() => void sendWith(instead)}>Send it to {instead.label}</button></div>

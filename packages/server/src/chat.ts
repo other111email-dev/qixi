@@ -22,6 +22,7 @@ import { anthropicCredentials, ChatAgent, type ChatImage, type ChatModel, claude
 import { type AlwaysFile, type AlwaysRule, type ChatAgentState, CLAUDE_CODE_MODE_DEFAULT, type ClaudeCodeMode, describePermission, guardedPath, offersFor, parseAlwaysFile, type PermissionAnswer, type PermissionRequest, ruleCovers, WRITE_TOOLS } from "@zhinu/core";
 import type { ContextPart, PermissionAsk, PermissionReply } from "@zhinu/agent";
 import { type Actor, Anchor, type ChatAttachment, type ChatConfig, type ChatEvent, type ChatStatus, connectSession, type DataRoute, type ImageModelConfig, type SavedAttachment, type SocketCtor } from "@zhinu/core";
+import { answerNews, type AnswerNews } from "./notices/answer-news.ts";
 import { z } from "zod";
 import { cellIdNow, cellIndexOnce, relKey, isInside } from "@zhinu/kb-host";
 
@@ -97,6 +98,8 @@ interface Conversation {
   allowed: Set<string>;
   /** Sends to the window it was last asked from, and keeps the cards with that exchange. */
   tell?: (e: ChatEvent) => void;
+  /** Its answer ends without a "done" of its own (Q0260). */
+  over?: (how: "stopped") => void;
   /** When the conversation began (ms): connections opened later can't answer its cards (review fix 3). */
   since: number;
 }
@@ -320,6 +323,8 @@ export class ChatHost {
   private readonly held = new Map<string, { window: string; person: string; since: number; asker?: string; request: PermissionRequest; answer(a: PermissionAnswer | "cancelled", by?: string): void }>();
   /** A card came or went (the session map's "1 waiting"). */
   onWaiting: () => void = () => undefined;
+  /** For notifications (Q0260): an answer begins, ends, or an agent asks its person something. Tells nobody by default. */
+  news: (n: AnswerNews) => void = () => undefined;
   readonly always: AlwaysRules;
 
   /** `rpcUrl`: where external processes (Claude Code's MCP bridge) reach this session. */
@@ -612,7 +617,8 @@ export class ChatHost {
       if (recap && !resumed) text = `[Earlier conversation about this cell, saved by Zhinü; for context only]\n${recap}\n[End of earlier conversation]\n\n${text}`;
     }
     if (conv.agent.running || conv.preparing) throw new Error("Still answering the previous message");
-    const cv = conv, toClient = emit;
+    const cv = conv, toClient = emit, news = answerNews((what) => this.news({ window: clientId, person: human.id, ai: labelOf(cv.route), what }));
+    cv.over = news.over;
     emit = (e) => {
       if (e.type === "done") this.remember(cv);
       // Whoever listens may fail, never the answer: this is also what a failed answer is told with.
@@ -621,6 +627,7 @@ export class ChatHost {
       } catch (x) {
         console.error(`Qixi: a chat's answer couldn't be passed on: ${(x as Error).message}`);
       }
+      news.hears(e);
     };
     cv.tell = toClient;
     const askPermission = (req: PermissionAsk, signal: AbortSignal) => this.ask(clientId, cv, req, signal, toClient);
@@ -757,6 +764,7 @@ export class ChatHost {
       signal.addEventListener("abort", onAbort, { once: true });
       this.fanOut(clientId, { type: "permission", request }, emit);
       this.onWaiting();
+      this.news({ window: clientId, person: conv.person, ai: labelOf(conv.route), what: "asks" });
     });
   }
 
@@ -787,6 +795,7 @@ export class ChatHost {
       this.held.set(request.id, { window, person, since: conv?.since ?? Date.now(), request, answer, ...(o.asker ? { asker: o.asker } : {}) });
       tell({ type: "permission", request });
       this.onWaiting();
+      this.news({ window, person, ai: card.from ?? (conv ? labelOf(conv.route) : ""), what: "asks" });
     });
   }
 
@@ -846,6 +855,7 @@ export class ChatHost {
 
   stop(clientId: string) {
     this.takeBack({ window: clientId });
+    this.conversations.get(clientId)?.over?.("stopped");
     this.conversations.get(clientId)?.agent.stop();
   }
 
@@ -857,6 +867,7 @@ export class ChatHost {
     if (!conv) return;
     // Another chat in the same window keeps the mode chosen there; New chat starts from the person's default.
     if (keepMode && conv.mode !== this.defaultMode(conv.person)) this.pendingModes.set(clientId, conv.mode);
+    conv.over?.("stopped");
     conv.agent.reset();
     conv.link.close();
     this.conversations.delete(clientId);

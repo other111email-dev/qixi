@@ -123,12 +123,22 @@ final class Notices {
 
     /** Asks the server once. `hold`: it answers when there is something, after 55 s at the latest. */
     static Said look(Context c, boolean hold, Line line) {
+        return look(c, hold, line, false);
+    }
+
+    /** Not now, said the person: the server, which the page has told otherwise, hears once that nothing is shown here. */
+    static void refused(Context context) {
+        Context c = context.getApplicationContext();
+        new Thread(() -> look(c, false, new Line(), true)).start();
+    }
+
+    private static Said look(Context c, boolean hold, Line line, boolean refused) {
         ASKING.lock();
         try {
             String server = server(c);
-            if (!on(c)) return Said.OFF;
+            if (!on(c) && !refused) return Said.OFF;
             String cookie = CookieManager.getInstance().getCookie(server + "/");
-            boolean shown = shown(c);
+            boolean shown = !refused && shown(c);
             if (cookie == null) {
                 over(c, server);
                 return Said.OFF;

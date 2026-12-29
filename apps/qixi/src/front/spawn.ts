@@ -2,20 +2,27 @@
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdirSync } from "node:fs";
-import { homedir } from "node:os";
-import { join } from "node:path";
 import type { Carrier } from "@zhinu/server/between";
-import type { KbMember } from "@zhinu/server/behind-front";
-import { BEHIND, type FromKb, type ToKb } from "./line.ts";
-import { type KbEntry, KbRefusal, SHARED } from "./kbs.ts";
-import type { Running } from "./processes.ts";
+import type { PeopleHere } from "@zhinu/server/behind-front";
+import { NOTICE_KINDS } from "@zhinu/core";
+import type { NoticeFact, NoticeSink } from "@zhinu/server/notices";
+import { type FromKb, type ToKb } from "./line.ts";
+import { type KbEntry, KbRefusal } from "./kbs.ts";
+import type { Busy, Running } from "./processes.ts";
+import { envFor } from "./spawn-env.ts";
+import { type Line, lineToChild } from "./socket-line.ts";
 
 export interface KbProcess extends Running {
-  pid: number;
+  /** None for one that systemd started: nobody but root may signal it. */
+  pid?: number;
+  /** Where it answers, when that is no port of this machine (Q0144). */
+  socket?: string;
   /** Who belongs here, when that changed: settles when the process knows. */
-  tell(members: readonly KbMember[]): Promise<void>;
+  tell(people: PeopleHere): Promise<void>;
   /** A project to or from another knowledge base (Q0118). */
   carrier: Carrier;
+  /** Where it tells of answers and questions (Q0260). The front asks who that is about. */
+  news?(to: NoticeSink): void;
 }
 /** How long an answer may take. One that is busy with something long answers late; it isn't asked to stop then. */
 const ANSWER_MS = 20_000;
@@ -26,38 +33,107 @@ const START_MS = 10 * 60_000;
 /** One that didn't start in time is asked to end, and after this it is ended by force. Chosen. */
 const END_MS = 10_000;
 
-/** What a process gets of the front's own environment, and what is its own. QIXI_SEVERAL_KBS stays, so that it knows it is one of several (`severalKbs`). */
-export function envFor(kb: KbEntry, env: NodeJS.ProcessEnv, signInDir: string): NodeJS.ProcessEnv {
-  const e: NodeJS.ProcessEnv = { ...env, [BEHIND]: "1", QIXI_PORT: "0", ZHINU_KB: kb.folder, ZHINU_CONFIG_DIR: kb.config, QIXI_SIGN_IN_DIR: signInDir };
-  for (const k of ["QIXI_KBS_DIR", "QIXI_KB_SLEEP_MINUTES", "QIXI_KBS_AWAKE", "ZHINU_WORKSPACE"]) delete e[k];
-  // Results of calculations are kept by what went in, but their folders are listed and shown: each its own. The shared one keeps its.
-  if (kb.id !== SHARED) {
-    e["NIULANG_STRENGTH_DIR"] = join(kb.config, "cache", "strength");
-    // One solver at a time on the whole computer, as before: they all look at the shared one's lock.
-    e["NIULANG_LOCK_DIR"] = env["NIULANG_STRENGTH_DIR"] || join(env["HOME"] || homedir(), ".cache", "niulang", "strength");
-  }
-  else delete e["QIXI_LIMIT_KB_MB"]; // how large one may get is for the others
-  return e;
+/** What there is of a process, however it was started: a line to it, and word of its end. */
+interface There {
+  line: Line<ToKb, FromKb>;
+  ended: Promise<void>;
+  /** What is known of why it ended, besides what it says. */
+  why?(): string;
+  stop(): void;
+  kill(): void;
+  startMs?: number;
+  endMs?: number;
 }
 
-export function startProcess(o: { program: string; signInDir: string; members: (kb: KbEntry) => readonly KbMember[]; env?: NodeJS.ProcessEnv | (() => Promise<NodeJS.ProcessEnv>); startMs?: number; endMs?: number }): (kb: KbEntry, stop?: AbortSignal) => Promise<KbProcess> {
+const texts = (x: unknown): string[] => (Array.isArray(x) ? x.filter((t): t is string => typeof t === "string") : []);
+const word = (x: unknown): string => {
+  if (typeof x !== "string") throw new Error("It gave no proper answer");
+  return x;
+};
+/** What a process says of a project on its way, in its form: it may be somebody else's by now (Q0144). */
+const FORM: { [D in keyof Carrier]: (x: Record<string, unknown>) => Awaited<ReturnType<Carrier[D]>> } = {
+  send: (x) => ({ title: word(x["title"]), look: word(x["look"]), links: texts(x["links"]), leftOut: texts(x["leftOut"]) }),
+  take: (x) => ({ folder: word(x["folder"]), notes: texts(x["notes"]) }) as Awaited<ReturnType<Carrier["take"]>>,
+  leave: (x) => (x as unknown) === true,
+};
+/** What it says happened, in its form: each word is one, and the kind is one of the three. */
+const factOf = (x: unknown): NoticeFact => {
+  const o = (x && typeof x === "object" ? x : {}) as Record<string, unknown>, text = (k: string) => (typeof o[k] === "string" ? { [k]: (o[k] as string).slice(0, 300) } : {});
+  return { person: "", ...text("person"), kind: NOTICE_KINDS.find((k) => k === o["kind"]) ?? "answer", ...text("what"), ...text("ai"), ...text("cell"), ...text("who"), ...text("chat"), ...text("room") } as NoticeFact;
+};
+const busyForm = (b: Busy | undefined): Busy => (b && typeof b === "object" ? { work: b.work !== false, waits: b.waits === true, ...(b.whose ? { whose: texts(b.whose) } : {}), ...(b.unsaid ? { unsaid: true } : {}) } : { work: true, waits: false });
+
+/** Says the first words to a process and hears that it serves. */
+export async function speak(kb: KbEntry, people: PeopleHere, there: There, stop?: AbortSignal, freeMb?: string): Promise<Omit<KbProcess, "pid">> {
+  const { line, ended } = there;
+  const key = randomBytes(32).toString("base64url");
+  const asked = new Map<number, (m: Extract<FromKb, { say: "answer" }>) => void>();
+  let n = 0, why = "", sink: NoticeSink | undefined;
+  const say = (m: ToKb) => void line.send(m);
+  const ask = (m: (n: number) => ToKb, ms = ANSWER_MS) => new Promise<Extract<FromKb, { say: "answer" }>>((ok, no) => {
+    const mine = ++n, over = () => asked.delete(mine);
+    const late = setTimeout(() => (over(), no(new Error("It didn't answer"))), ms);
+    asked.set(mine, (a) => (over(), clearTimeout(late), ok(a)));
+    void ended.then(() => (over(), clearTimeout(late), no(new Error("It ended"))));
+    say(m(mine));
+  });
+  const carry = <D extends keyof Carrier>(d: D) => async (o: Parameters<Carrier[D]>[0]): Promise<Awaited<ReturnType<Carrier[D]>>> => {
+    const a = await ask((k) => ({ say: "carry", n: k, do: d, with: o }) as ToKb, CARRY_MS);
+    if (a.refused !== undefined) throw new KbRefusal(word(a.refused).slice(0, 500));
+    return FORM[d]((a.carried ?? {}) as Record<string, unknown>) as Awaited<ReturnType<Carrier[D]>>;
+  };
+  let late: NodeJS.Timeout | undefined;
+  const port = await new Promise<number>((ok, no) => {
+    late = setTimeout(() => no(new Error("It took too long to start; the server's log may say why")), there.startMs ?? START_MS);
+    const unwanted = () => no(new Error("Qixi is stopping"));
+    if (stop?.aborted) unwanted();
+    stop?.addEventListener("abort", unwanted, { once: true });
+    line.on((m) => {
+      if (m.say === "ready") Number.isInteger(m.port) && m.port >= 0 && m.port < 65536 ? ok(m.port) : no(new Error("It gave no proper answer"));
+      else if (m.say === "failed") why = typeof m.why === "string" ? m.why.slice(0, 500) : "";
+      else if (m.say === "notice") sink?.tell(factOf(m.of));
+      else if (m.say === "answering") typeof m.person === "string" && Number.isInteger(m.count) && sink?.answering(m.person, m.count);
+      else asked.get(m.n)?.(m);
+    });
+    void ended.then(() => no(new Error(why || there.why?.() || "It couldn't start; the server's log says why")));
+    say({ say: "begin", id: kb.id, key, people, ...(freeMb ? { freeMb } : {}) });
+  }).catch(async (e: Error) => {
+    // Whoever asked hears of it when nothing of it is left: the next start is over the same folder.
+    there.stop();
+    const force = setTimeout(() => there.kill(), there.endMs ?? END_MS);
+    await ended;
+    clearTimeout(force);
+    throw e;
+  }).finally(() => clearTimeout(late));
+  return {
+    port, key, ended,
+    busy: async () => {
+      // No answer: it works on something, or hangs. Stopping it might lose work; the next look asks again.
+      return busyForm((await ask((k) => ({ say: "busy", n: k })).catch(() => ({ busy: undefined }))).busy);
+    },
+    tell: async (people) => void (await ask((k) => ({ say: "people", n: k, people }))),
+    news: (to) => void (sink = to),
+    carrier: { send: carry("send"), take: carry("take"), leave: carry("leave") },
+    stop: there.stop,
+    kill: there.kill,
+  };
+}
+
+export function startProcess(o: { program: string; people: (kb: KbEntry) => PeopleHere; env?: NodeJS.ProcessEnv | (() => Promise<NodeJS.ProcessEnv>); startMs?: number; endMs?: number }): (kb: KbEntry, stop?: AbortSignal) => Promise<KbProcess> {
   return async (kb, stop) => {
     // All that can go wrong here goes wrong before there is a process. What it says may name folders: that is for the log.
-    let env: NodeJS.ProcessEnv, members: readonly KbMember[];
+    let env: NodeJS.ProcessEnv, people: PeopleHere;
     try {
       mkdirSync(kb.config, { recursive: true, mode: 0o700 });
       env = typeof o.env === "function" ? await o.env() : (o.env ?? process.env);
-      members = o.members(kb);
+      people = o.people(kb);
     } catch (e) {
       console.error(`Qixi: ${kb.id} can't be started: ${(e as Error).message}`);
       throw new Error("It couldn't start; the server's log says why");
     }
     // Its words go where the front's go (the system's log), not through the front: they don't end with it.
-    const child = spawn(process.execPath, [o.program], { env: envFor(kb, env, o.signInDir), stdio: ["ignore", "inherit", "inherit", "ipc"] });
-    const key = randomBytes(32).toString("base64url");
-    const asked = new Map<number, (m: Extract<FromKb, { say: "answer" }>) => void>();
-    let n = 0, why = "";
-    const say = (m: ToKb) => void (child.connected && child.send(m, () => undefined));
+    const child = spawn(process.execPath, [o.program], { env: envFor(kb, env), stdio: ["ignore", "inherit", "inherit", "ipc"] });
+    let why = "";
     const ended = new Promise<void>((ok) => {
       child.once("exit", () => ok());
       child.on("error", (e) => {
@@ -65,50 +141,13 @@ export function startProcess(o: { program: string; signInDir: string; members: (
         if (child.pid === undefined) ok(); // it never began
       });
     });
-    const ask = (m: (n: number) => ToKb, ms = ANSWER_MS) => new Promise<Extract<FromKb, { say: "answer" }>>((ok, no) => {
-      const mine = ++n, over = () => asked.delete(mine);
-      const late = setTimeout(() => (over(), no(new Error("It didn't answer"))), ms);
-      asked.set(mine, (a) => (over(), clearTimeout(late), ok(a)));
-      void ended.then(() => (over(), clearTimeout(late), no(new Error("It ended"))));
-      say(m(mine));
-    });
-    const carry = <D extends keyof Carrier>(d: D) => async (o: Parameters<Carrier[D]>[0]): Promise<Awaited<ReturnType<Carrier[D]>>> => {
-      const a = await ask((k) => ({ say: "carry", n: k, do: d, with: o }) as ToKb, CARRY_MS);
-      if (a.refused !== undefined) throw new KbRefusal(a.refused);
-      return a.carried as Awaited<ReturnType<Carrier[D]>>;
-    };
-    let late: NodeJS.Timeout | undefined;
-    const port = await new Promise<number>((ok, no) => {
-      late = setTimeout(() => no(new Error("It took too long to start; the server's log may say why")), o.startMs ?? START_MS);
-      const unwanted = () => no(new Error("Qixi is stopping"));
-      if (stop?.aborted) unwanted();
-      stop?.addEventListener("abort", unwanted, { once: true });
-      child.on("message", (m: FromKb) => {
-        if (m.say === "ready") ok(m.port);
-        else if (m.say === "failed") why = m.why;
-        else asked.get(m.n)?.(m);
-      });
-      void ended.then(() => no(new Error(why || "It couldn't start; the server's log says why")));
-      say({ say: "begin", id: kb.id, key, signInDir: o.signInDir, members });
-    }).catch(async (e: Error) => {
-      // Whoever asked hears of it when nothing of it is left: the next start is over the same folder.
-      child.kill("SIGTERM");
-      const force = setTimeout(() => child.kill("SIGKILL"), o.endMs ?? END_MS);
-      await ended;
-      clearTimeout(force);
-      throw e;
-    }).finally(() => clearTimeout(late));
-    return {
-      port, key, ended, pid: child.pid!,
-      busy: async () => {
-        // No answer: it works on something, or hangs. Stopping it might lose work; the next look asks again.
-        return (await ask((k) => ({ say: "busy", n: k })).catch(() => ({ busy: undefined }))).busy ?? { work: true, waits: false };
-      },
-      tell: async (members) => void (await ask((k) => ({ say: "members", n: k, members }))),
-      carrier: { send: carry("send"), take: carry("take"), leave: carry("leave") },
+    const p = await speak(kb, people, {
+      line: lineToChild(child), ended, why: () => why,
       // Only ever this child, by the handle Node has for it.
       stop: () => void child.kill("SIGTERM"),
       kill: () => void child.kill("SIGKILL"),
-    };
+      ...(o.startMs !== undefined ? { startMs: o.startMs } : {}), ...(o.endMs !== undefined ? { endMs: o.endMs } : {}),
+    }, stop);
+    return { ...p, pid: child.pid! };
   };
 }

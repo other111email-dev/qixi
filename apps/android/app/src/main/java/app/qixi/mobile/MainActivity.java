@@ -323,7 +323,8 @@ public final class MainActivity extends Activity {
             .setTitle(getString(R.string.notices_title, name(server())))
             .setMessage(R.string.notices_why)
             .setPositiveButton(R.string.allow, (d, w) -> noticesOn())
-            .setNegativeButton(R.string.not_now, null)
+            .setNegativeButton(R.string.not_now, (d, w) -> Notices.refused(this))
+            .setOnCancelListener((d) -> Notices.refused(this))
             .show();
     }
 

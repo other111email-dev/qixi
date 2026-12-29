@@ -41,6 +41,7 @@ import { WHOLE_BOM_TOOLS } from "./whole-bom-tools.ts";
 import { LAB_TOOLS } from "./lab-tools.ts";
 import { DIAGNOSIS_TOOLS } from "./diagnosis-tools.ts";
 import { PART_TOOLS } from "./part-tools.ts";
+import { choiceText, nameAsValue } from "./part-value.ts";
 import { LIBRARY_TOOLS } from "./library-tools.ts";
 import { LIBRARY_CELL_TOOLS } from "./library-cell-tools.ts";
 import { MASK_TOOLS } from "./mask-tools.ts";
@@ -494,6 +495,8 @@ async function stackPlacement(ctx: ToolContext, project: Project, library: strin
     person = undefined;
   }
   const style = styleFor(cell, librariesOf(project).style, person);
+  const unsaid = nameAsValue(cell, value);
+  if (unsaid) return { ...placeCell({ name: library }, cell, { style }), unsaid };
   try {
     return placeCell({ name: library }, cell, { ...(value ? { parameters: { value } } : {}), style });
   } catch {
@@ -518,7 +521,7 @@ const STACK_KINDS: [RegExp, { kind: "resistor" | "potentiometer" | "capacitor" |
 ];
 
 /** The library stack's first allowed cell for a simple KiCad part, when its library is `prefer`red (not a fallback). */
-async function stackCellFor(ctx: ToolContext, libId: string): Promise<{ library: string; cell: string; policy: string; title: string } | undefined> {
+async function stackCellFor(ctx: ToolContext, libId: string): Promise<{ library: string; cell: string; policy: string; title: string; values?: { values: string[]; default?: string } } | undefined> {
   const q = STACK_KINDS.find(([re]) => re.test(libId))?.[1];
   if (!q) return undefined;
   try {
@@ -526,7 +529,7 @@ async function stackCellFor(ctx: ToolContext, libId: string): Promise<{ library:
     const m = r.matches.find((x) => x.allowed && x.policy === "prefer");
     if (!m) return undefined;
     const title = (await ctx.call("libraries.list", {})).libraries.find((l) => l.name === m.library)?.title ?? m.library;
-    return { library: m.library, cell: m.cell, policy: m.policy, title };
+    return { library: m.library, cell: m.cell, policy: m.policy, title, ...(m.choices?.["value"] ? { values: m.choices["value"] } : {}) };
   } catch {
     return undefined; // no part libraries here (offline tests): KiCad's symbol as before
   }
@@ -1389,13 +1392,21 @@ export const TOOLS: ToolDef[] = [
     "Find parts to place: symbols already used in this cell, then KiCad's libraries (a KiCad 9 on this computer, else the copy that comes with Qixi; place_library_part places generic parts and the workspace's own libraries). Returns library ids like Device:R, Device:C, power:GND, Amplifier_Operational:LM358. For buyable parts (stock, prices, MPN at Digi-Key / Mouser / Octopart) use search_distributors.",
     { query: z.string(), limit: z.number().int().default(10) },
     async ({ query, limit }, ctx) => {
-      const project = await design(ctx);
+      // No cell need be open: what to place is often looked up before the cell is made.
+      const project = await ctx.project();
       const q = query.toLowerCase();
-      const local = [...new Set(Object.values(project.sheets).flatMap((d) => Object.keys(d.libSymbols)))].filter((id) => id.toLowerCase().includes(q));
+      const local = [...new Set(Object.values(project?.sheets ?? {}).flatMap((d) => Object.keys(d.libSymbols)))].filter((id) => id.toLowerCase().includes(q));
       const lib = await ctx.call("library.search", { query, limit });
+      // What place_part takes as `value` where that is a list (an LED's colour): said before it is refused.
+      const values = new Map<string, string>();
+      for (const id of new Set([...local, ...(lib.available ? lib.hits.map((h) => h.libId) : [])])) {
+        const c = (await stackCellFor(ctx, id))?.values;
+        if (c) values.set(id, ` · ${choiceText("value", c)}`);
+      }
+      const takes = (id: string) => values.get(id) ?? "";
       return [
-        ...(local.length ? ["In this cell: " + local.join(", ")] : []),
-        ...(lib.available ? lib.hits.map((h) => `${h.libId}${h.description ? ` — ${h.description}` : ""}`) : [`(KiCad's symbol libraries aren't here: place_library_part places Zhinü's generic parts and the workspace's own libraries; add_power places supply and ground symbols. ${kicadLibrariesHowTo("symbol")})`]),
+        ...(local.length ? ["In this cell: " + local.map((id) => id + takes(id)).join(", ")] : []),
+        ...(lib.available ? lib.hits.map((h) => `${h.libId}${h.description ? ` — ${h.description}` : ""}${takes(h.libId)}`) : [`(KiCad's symbol libraries aren't here: place_library_part places Zhinü's generic parts and the workspace's own libraries; add_power places supply and ground symbols. ${kicadLibrariesHowTo("symbol")})`]),
       ].join("\n") || "Nothing found.";
     },
   ),
@@ -1406,7 +1417,7 @@ export const TOOLS: ToolDef[] = [
     {
       part: z.string().describe("Library id, e.g. Device:R"),
       kicad: z.boolean().optional().describe("Use exactly this KiCad symbol even when the library stack has that kind of part (only when the person asked for it)"),
-      value: z.string().optional().describe('e.g. "10k"'),
+      value: z.string().optional().describe('e.g. "10k"; an LED takes its colour ("red"), never the part\'s name. Where only certain values are allowed, search_parts lists them'),
       at: z.object({ x: z.number(), y: z.number() }).optional(),
       rotation: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]).default(0),
       reference: z.string().optional().describe("Designator; default: next free (R1, R2…)"),
@@ -1480,6 +1491,7 @@ export const TOOLS: ToolDef[] = [
       // The library stack first (as place_part, D0216): a row of Device:C becomes a row of the stack's capacitor.
       const stacked = await stackCellFor(ctx, part);
       const fromStack = stacked ? await stackPlacement(ctx, project, stacked.library, stacked.cell, value) : undefined;
+      const unsaid = fromStack && "unsaid" in fromStack ? fromStack.unsaid : undefined;
       const loaded = fromStack ? { symbol: fromStack.symbol } : await loadPart(ctx, part);
       const { symbol } = loaded;
       const bounded = (await pageMode(ctx)) === "bounded";
@@ -1504,7 +1516,7 @@ export const TOOLS: ToolDef[] = [
       const r = await dispatch(ctx, cmds, why ?? `placed ${count} × ${part}`);
       const p2 = await design(ctx);
       const refs = r.created.map((u) => p2.sheets[file]!.symbols.find((x) => x.uuid === u)?.annotations[0]?.reference ?? "?");
-      return `Placed ${refs.join(", ")} (${fromStack ? `${stacked!.library}:${stacked!.cell}` : part}${value ? ` ${value}` : ""}) in a ${arrangement}.${fromStack ? ` From the library stack (${stacked!.title}), not KiCad's ${part}.` : fromText(loaded, part)} Pins: ${refs.map((ref) => pinsText(p2, ref)).join("; ")}${pinJoinNote(project, p2)}`;
+      return `Placed ${refs.join(", ")} (${fromStack ? `${stacked!.library}:${stacked!.cell}` : part}${value && !unsaid ? ` ${value}` : ""}) in a ${arrangement}.${unsaid ?? ""}${fromStack ? ` From the library stack (${stacked!.title}), not KiCad's ${part}.` : fromText(loaded, part)} Pins: ${refs.map((ref) => pinsText(p2, ref)).join("; ")}${pinJoinNote(project, p2)}`;
     },
   ),
 
@@ -2210,7 +2222,8 @@ export const TOOLS: ToolDef[] = [
     'What the person has selected in their schematic view right now, so "these", "this part" or "the selected ones" can be resolved.',
     {},
     async (_a, ctx) => {
-      const project = await design(ctx);
+      const project = await ctx.project();
+      if (!project) return "Nothing is selected: no cell is open.";
       // Their person's windows only: someone else's pick on the same cell isn't "these" (D0524).
       const me = (await ctx.call("presence.list", { mine: true })).filter((p) => p.actor.kind === "human");
       const anchors = me.flatMap((p) => p.focus ?? []);

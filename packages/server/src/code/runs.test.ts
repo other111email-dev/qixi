@@ -400,6 +400,19 @@ describe("the runs' own rules", () => {
     }
   });
 
+  it("who set a servo is only remembered of a servo in the run's circuit, not of names that are made up", async () => {
+    const env = { cell: () => "a", windows: () => [], here: () => false, gone: () => false, send: () => undefined, who: () => ({ person: "Mei", owner: false, edits: true }) };
+    const host = new CodeHost(env as never), given: NonNullable<Run["given"]> = new Map(), parts = [{ kind: "servo", ref: "M1" }, { kind: "R", ref: "R1" }];
+    const ask = async (q: { ref?: string }) => { if (q.ref !== undefined && q.ref !== "M1") throw new Error(`${q.ref.slice(0, 5)} isn't a servo`); return { status: "paused", reached: 1 }; };
+    host.runs.add({ by: "Mei", cell: "a", cellName: "a", dir: "a", others: false, last: { status: "paused" } as LiveState, details: [], detailStops: new Map(), asked: 0, given, worker: { job: { id: "r", net: { parts } }, ask, stop: async () => undefined } as never });
+    const set = (ref: string, kind: "arm" | "draw") => host.handlers()["live.input"]({ ref, input: { kind, value: 1 } }, { actor: { kind: "human", id: "Mei" } });
+    for (const ref of ["x".repeat(1_000_000), "R1", "M2"]) for (const kind of ["arm", "draw"] as const) await expect(set(ref, kind)).rejects.toThrow(/isn't a servo/);
+    expect(given.size).toBe(0);
+    await set("M1", "arm");
+    expect([...given.keys()]).toEqual(["M1 arm"]);
+    host.close();
+  });
+
   it("an agent without a window watches by asking; when it stops asking its run waits, then ends", () => {
     const { runs, add } = setup(), t = Date.now();
     const r = add("some-model", "a", { nobodys: true, asked: t });

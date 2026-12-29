@@ -26,6 +26,8 @@ export * from "./ink/DrawTools.tsx";
 export * from "./chat/chat-store.ts";
 export * from "./chat/commands.ts";
 export * from "./chat/queue.ts";
+export * from "./notices/go-to.ts";
+export { beginNotices } from "./notices/notices.ts";
 export * from "./chat/images.ts";
 export * from "./chat/Markdown.tsx";
 export * from "./lazy-panel.tsx";

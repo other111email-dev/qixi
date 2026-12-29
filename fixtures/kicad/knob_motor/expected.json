@@ -1,0 +1,268 @@
+{
+  "description": "The example with a DC motor (batch 58, Q0150): a knob sets the speed of a small gear motor through an Arduino Uno and a DRV8833. RV1's wiper goes to A0; D9 and D10 drive the chip's AIN1 and AIN2, and its bridge A turns M1 from a 6 V battery. The motor's numbers are those of Pololu's specification page for its item 1098 (50:1 Micro Metal Gearmotor LP 6V), read 2026-12-28; the capacitors are those of TI's pin table (SLVSAR1E, section 5). The sketch is fixtures/firmware/knob-motor.ino.",
+  "generatedBy": "fixtures/kicad/build.ts",
+  "nets": [
+    {
+      "name": "",
+      "nodes": [
+        "RV1.2",
+        "A1.9"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.24",
+        "U1.16"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.25",
+        "U1.15"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "U1.11",
+        "C1.2"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "U1.12",
+        "C1.1",
+        "C3.1",
+        "BT1.1"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "U1.14",
+        "C2.2"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "U1.2",
+        "M1.1"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "U1.4",
+        "M1.2"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "RV1.3",
+        "A1.5",
+        "U1.1"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "RV1.1",
+        "A1.6",
+        "A1.7",
+        "A1.29",
+        "U1.3",
+        "U1.6",
+        "U1.13",
+        "U1.17",
+        "C2.1",
+        "C3.2",
+        "BT1.2"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.15"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.16"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.17"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.18"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.19"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.20"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.21"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.22"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.23"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.26"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.27"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.28"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.1"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.8"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.4"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.3"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.2"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.30"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.10"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.11"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.12"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.13"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.14"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.31"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.32"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "U1.9"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "U1.10"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "U1.8"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "U1.7"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "U1.5"
+      ]
+    }
+  ]
+}

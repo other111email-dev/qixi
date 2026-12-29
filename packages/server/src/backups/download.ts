@@ -14,6 +14,7 @@ import { createGunzip, createGzip } from "node:zlib";
 import type { BackupLink, BackupMethods, BackupsState } from "@zhinu/core";
 import { type Access, requestAccess } from "../access/gate.ts";
 import type { AccessCaller, AccessHandlerHost } from "../access/handlers.ts";
+import { KB_ID_ENV } from "../several.ts";
 import { DesignsOnly } from "./designs-only.ts";
 import { askForBackup, backupFile, backupFolder, backupsState } from "./folder.ts";
 
@@ -41,6 +42,8 @@ export function backupHandlers(host: Pick<AccessHandlerHost, "gate" | "standing"
   const owner = (c: AccessCaller): { dir: string; device: string; person: string } => {
     // The built-in chat's agents, those of a signed-in device and those with the token: a backup holds the keys.
     if (c.actor.kind !== "human") throw new Error("Backups hold keys and sign-in data: only a person makes or fetches one, in Settings, under Backups (Q0065)");
+    // One of several (Q0144): the front answers, so that no backup goes through a knowledge base's process.
+    if (process.env[KB_ID_ENV]) throw new Error("On this server that is asked of Qixi itself, not of a knowledge base. Load the page again");
     const dir = backupFolder(), device = c.access?.device, person = host.standing(c)?.person;
     if (!dir || !host.gate()?.signIn) throw new Error("This Qixi makes no backups itself: only one that was set up as a server for others does");
     if (c.access?.via !== "device" || !device || !person) throw new Error("Sign in as a server admin first");

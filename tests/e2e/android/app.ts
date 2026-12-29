@@ -558,7 +558,13 @@ async function shareFiles(names: RegExp[]): Promise<void> {
   await see(/1 selected/);
   for (const more of names.slice(1)) await tap(more);
   await tap(/^Share$/);
-  await see(/^Qixi$/);
+  // The first apps in the list are Android's choice, the others stand below.
+  await see(/^Sharing /);
+  for (let i = 0; i < 5 && !find(/^Qixi$/); i++) {
+    sh("input swipe 540 1800 540 700 400");
+    await sleep(800);
+  }
+  await see(/^Qixi$/, undefined, 5000);
   shot(`share-list-${names.length}`);
   await tap(/^Qixi$/);
   await until("the app", () => front() === APP);
@@ -566,6 +572,8 @@ async function shareFiles(names: RegExp[]): Promise<void> {
 /** The address of each page that the server was asked for with something shared. */
 const shares: string[] = [];
 q.front.on("request", (r) => void (/[?&]share/.test(r.url ?? "") && /text\/html/.test(String(r.headers.accept)) && shares.push(String(r.url))));
+/** The real page's question about it. */
+const asksWhere = (words: RegExp) => until(`the page's question: ${words}`, () => page<boolean>(`${words}.test(document.querySelector('[data-testid="shared-in"]')?.textContent ?? "")`), 90_000);
 const newShare = (before: number) => until("the page that asks where to put it", () => shares[before]);
 
 await check("files shared from another app: one, then two; to the page that asks, once, and never anything else", async () => {
@@ -576,6 +584,9 @@ await check("files shared from another app: one, then two; to the page that asks
   await shareFiles([/share-one/]);
   same("the address", await newShare(was), "/?share=app&n=1&kind=file");
   await inside();
+  await asksWhere(/file/);
+  shot("shared-in");
+  await touch(/^Leave it$/);
   // Any other input gets the phone's file window, not this file.
   await page(`(() => { window.other = ""; const i = document.createElement("input"); i.type = "file"; i.hidden = true; document.body.append(i); i.oncancel = () => { window.other = "none"; }; i.onchange = () => { window.other = "a file"; }; i.click(); return 1; })()`);
   await until("Android's file window", () => /documentsui/.test(front()));
@@ -590,6 +601,8 @@ await check("files shared from another app: one, then two; to the page that asks
   await shareFiles([/share-one/, /share-two/]);
   same("the address", await newShare(was), "/?share=app&n=2&kind=file");
   await inside();
+  await asksWhere(/2|two/);
+  await touch(/^Leave it$/);
   same("what the page took", (await takeShared()).split(",").sort().join(), "share-one.txt:one,share-two.txt:two");
 });
 
@@ -739,7 +752,62 @@ await check("shared while nobody is signed in: it waits, and goes to the page af
   await touch(/Sign in as Ada/);
   same("the address", await newShare(was), "/?share=app&n=1&kind=file");
   await inside();
+  await asksWhere(/file/);
+  await touch(/^Leave it$/);
   same("what the page took", await takeShared(), "share-one.txt:one");
+});
+
+await check("a picture shared from another app goes into the chat's message with one tap on the page, unsent", async () => {
+  const png = join(shots, "share-picture.png");
+  writeFileSync(png, readFileSync(join(import.meta.dirname, "../../../apps/zhinu/web/public/icon-maskable.png")));
+  adb("push", png, "/sdcard/Download/share-picture.png");
+  const was = shares.length;
+  await shareFiles([/share-picture/]);
+  same("the address", await newShare(was), "/?share=app&n=1&kind=image");
+  await asksWhere(/picture/);
+  shot("shared-picture");
+  await touch(/^In the chat message$/);
+  await until("the picture in the message", () => page<boolean>(`!!document.querySelector(".chat-frame img, .phone-foot img")`));
+  same("sent", await page(`document.querySelectorAll(".msg-user").length`), 0);
+  same("in front", front(), APP);
+  shot("shared-picture-in-the-message");
+});
+
+/** Presses something of the page's by its words or name, where the finger isn't what is tried. */
+const press = (words: RegExp, kind = "button, a, [role=tab]") => until(`${words} pressed`, () => page<boolean>(`(() => { const e = [...document.querySelectorAll(${JSON.stringify(kind)})].find((e) => e.offsetParent && [e.textContent, e.getAttribute("aria-label"), e.title].some((t) => ${words}.test((t ?? "").trim()))); e?.click(); return !!e; })()`));
+const here = () => page<{ way: string; shown?: boolean } | null>(`fetch("/api/notices").then((r) => r.json()).then((n) => n.here ?? null)`);
+await check("with the real page and server: on in Settings, one to try comes once the app is out of sight, off with the sign-out", async () => {
+  await press(/^Windows?:/);
+  await press(/^Settings$/);
+  await press(/^Notifications$/);
+  await touch(/^Turn on$/);
+  await see(/Show notifications from qixi\.test/);
+  await tap(/^Not now$/i, /Button/);
+  await until("the server hears of the no", async () => (await here())?.shown === false);
+  same("looks", jobs(), false);
+  await touch(/^Turn off$/);
+  await touch(/^Turn on$/);
+  await tap(/^Allow$/i, /Button/);
+  await until("the server hears of the yes", async () => (await here())?.shown === true);
+  await onPage(/On, on this device/);
+  shot("notifications-in-settings");
+  await touch(/^Send one to try$/);
+  await sleep(2000);
+  key("HOME");
+  const title = await until("the notification", () => showing()[0]);
+  console.log(`      the real server's: ${title}`);
+  await until("the end of the asking", () => !waits());
+  sh("cmd statusbar expand-notifications");
+  shot("notification-of-the-real-server");
+  await tap(new RegExp(title.replace(/\W/g, ".")));
+  await until("the app", () => front() === APP);
+  await inside();
+  q.people(["sign-out", "Ada"]);
+  await page(`(setTimeout(() => location.assign("/sign-in"), 50), 1)`);
+  await until("off", () => !jobs());
+  link(q.invite("Ada", "editor"));
+  await touch(/Sign in as Ada/);
+  await inside();
 });
 
 await check("the server away: a plain page with Try again, and Qixi again once it is back", async () => {

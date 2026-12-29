@@ -53,7 +53,7 @@ export interface ArmsAddon {
   /** What an assembly is called and which joints it has; undefined: there is no such assembly. */
   joints(assembly: string): Promise<{ title: string; joints: { id: string; label: string }[] } | undefined>;
   /** Everything the run's thread needs to move these arms, and what it takes on trust in `notes` (inside the plan). */
-  plan(arms: { ref: string; arm: ServoArm; data: ServoData }[]): Promise<ArmsJob>;
+  plan(arms: { ref: string; arm: ServoArm; /** None for a DC motor. */ data?: ServoData }[]): Promise<ArmsJob>;
 }
 
 /**

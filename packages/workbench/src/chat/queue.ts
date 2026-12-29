@@ -14,6 +14,8 @@ let open: () => void = () => undefined;
 export function setChatOpener(fn: () => void): void {
   open = fn;
 }
+/** Brings the chat up. */
+export const showChat = (): void => open();
 /** The chat listens here to take what was queued (once it's up). */
 export function onChatQueued(fn: () => void): () => void {
   listeners.add(fn);

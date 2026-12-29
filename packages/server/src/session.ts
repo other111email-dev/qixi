@@ -124,6 +124,8 @@ import { AiHost } from "./ai/host.ts";
 import { programHandlers } from "./ai/programs.ts";
 import { ServerPage } from "./server-page.ts";
 import { backupFolder, backupsState } from "./backups/folder.ts";
+import { answersTold } from "./notices/answer-news.ts";
+import type { NoticeSink } from "./notices/notices.ts";
 import { ChatHost, type ChatRoute, checkAttachments, readAttachment, saveAttachments, sentTo } from "./chat.ts";
 import { ChatWindowLog, forReading, oneLine, windowHandle, windowsContext } from "./chat-windows.ts";
 import { FollowedChats, focusLine, placeKey, type Where, whereOf } from "./chat-focus.ts";
@@ -991,6 +993,8 @@ export class Session {
   readonly gate: Gate | undefined;
   /** What each person may use (Q0059): server mode only. */
   readonly limits: Limits | undefined;
+  /** Where notifications are told (Q0260). */
+  private notices: NoticeSink | undefined;
   /** Where designs are saved; undefined = don't save (D0029). */
   private workspace: string | undefined;
   /** Lab bench (D0116): simulated instruments and hardware actions waiting for approval; started only while the add-on is on (D0127). */
@@ -1078,7 +1082,7 @@ export class Session {
     const settings = this.configDir ?? process.env.ZHINU_CONFIG_DIR ?? join(homedir(), ".config", "zhinu");
     return (this.rooms ??= new Rooms(this.roomsHost = {
       settings,
-      general: servesTheServer(settings),
+      general: servesTheServer(),
       kb: () => (this.workspace && isKb(this.workspace) ? this.workspace : undefined),
       who: (id) => {
         const c = this.clients.get(id);
@@ -1107,6 +1111,7 @@ export class Session {
         return { who, url: `${at}${ROOM_WATCH_PATH}`, ...(far === undefined ? { local: true as const } : {}) };
       },
       tell: (room) => this.broadcast("rooms", { room }),
+      called: (to, by, room, agent) => { if (to.person !== undefined) this.notices?.tell({ person: to.person, kind: agent ? "asks" : "called", ...(agent ? { what: "agent" as const } : {}), who: by, room }); },
       mayKnowTask: (task, w) => this.sharedTasks().mayKnow(task, w),
     }));
   }
@@ -1565,9 +1570,10 @@ export class Session {
   /** `rpcUrl`: this session's WebSocket address, once known (for agents started as separate processes). */
   /** `parts`: part search options (the desktop app's OS keychain, D0101; tests: mock endpoints). */
   /** `addons`: add-ons from the host (D0224 §1, D0225), gated like the built-in ones. */
-  constructor(roots: DesignRoots, opts: { configDir?: string; rpcUrl?: () => string | undefined; workspace?: string; parts?: Omit<PartSearchOptions, "configDir">; addons?: HostAddon[]; jobs?: JobRunner; kbWatch?: boolean; gate?: Gate; limits?: Limits } = {}) {
+  constructor(roots: DesignRoots, opts: { configDir?: string; rpcUrl?: () => string | undefined; workspace?: string; parts?: Omit<PartSearchOptions, "configDir">; addons?: HostAddon[]; jobs?: JobRunner; kbWatch?: boolean; gate?: Gate; limits?: Limits; notices?: NoticeSink } = {}) {
     this.gate = opts.gate;
     this.limits = opts.limits;
+    this.notices = opts.notices;
     if (opts.gate) opts.gate.onChange = () => this.endSignedOut();
     if (opts.gate) opts.gate.onAsking = (waiting) => this.broadcast("joinAsks", { waiting });
     this.kbFileListeners.push((path) => this.layoutEd.fileChanged(path)); // F2 (e17): layout.jsonl reloads after a conflict is decided
@@ -1615,6 +1621,11 @@ export class Session {
       this.connect(ws, { inProcess: true, ...(c.access ? { access: c.access } : {}) });
     });
     this.chat.dropped = (win) => this.ai.forget(win);
+    // Notifications (Q0260): only for people who sign in.
+    if (this.notices) this.chat.news = answersTold(this.notices, ({ window, person }) => {
+      const c = this.clients.get(window), cell = c && this.ownHome(c)?.cell;
+      return { person: this.gate?.store.personId(person), chat: this.chatCurrent.get(window)?.id, cell: typeof cell === "string" ? cell : undefined };
+    });
     this.ai = new AiHost({
       configDir: opts.configDir ?? process.env.ZHINU_CONFIG_DIR ?? join(homedir(), ".config", "zhinu"),
       box: opts.parts?.secretBox,
@@ -1907,7 +1918,8 @@ export class Session {
   private forgetRemoved(): void {
     if (!this.gate) return;
     try {
-      const gone = this.gate.store.removed();
+      // One of several isn't told the names of strangers (behind-front.ts): of such a one it hears the name, and forgets them, when somebody here gets it.
+      const gone = this.gate.store.removed().filter((x) => x.name);
       // Those from before this server started: the program that removed them did it. Not so for one of several, which may have slept then: it
       // keeps a list. None yet: whose name somebody has again keeps what is there, for it may be theirs.
       const file = this.gate.store.several ? join(this.configDir ?? process.env.ZHINU_CONFIG_DIR ?? join(homedir(), ".config", "zhinu"), "people-forgotten.json") : undefined;

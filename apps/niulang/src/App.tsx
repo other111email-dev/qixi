@@ -34,7 +34,7 @@ import { KeymapCtx, NIULANG_APP_ACTIONS, NiulangHotkeys, niulangKeys, useKeymap,
 import { tabInkKeep } from "./ink-unsaved.ts";
 import { kbInkStore, type KbInkEvents, kbWhiteboardStore, type KbCall, whiteboardItem } from "./stores.ts";
 import { NiulangSettingsCtx, SettingsPanel } from "./settings.tsx";
-import { applyViewCube, connectionLost, followPointing, looksOnly, justReloaded, lazyPanel, narrowWindow, PeopleHere, TaskHere, phoneSide, popOut, usePhoneLayout, useConnectionLost, usePeopleHere, watchLine, watchTyping } from "@qixi/workbench";
+import { applyViewCube, beginNotices, connectionLost, followPointing, looksOnly, justReloaded, lazyPanel, narrowWindow, PeopleHere, TaskHere, phoneSide, popOut, usePhoneLayout, useConnectionLost, usePeopleHere, watchLine, watchTyping } from "@qixi/workbench";
 // Windows whose code loads the first time they open (batch 41 p2, F20): the library (its own 3D previews) and the
 // Knowledge window; the sketcher and the Drawing window since batch 44.
 const LibraryPanel = lazyPanel(() => import("./library-panel.tsx"), "LibraryPanel");
@@ -100,6 +100,7 @@ function Connected({ client, me, theme }: { client: NiulangClient; me: Actor; th
   const app = useAppState(client, me, theme.dark), phone = usePhoneLayout();
   // The page loaded itself again: what waited in the chat is there still (Zhinü D0534).
   useEffect(() => chatStore.kept.bringBack(client.hello.access?.id ?? me.id, "niulang"), [client, me.id]);
+  useEffect(() => void beginNotices(client.hello.access?.id), [client]); // Q0260
   // Up to four 3D windows, each on its own cell (batch 26 N3, Niulang 0221): one cell state per window, fixed in number
   // (hooks can't be made per window as they open), idle until its window opens. The one in front is `state`: the keys,
   // the chat, the Workspace, the bar and every window that isn't a 3D window follow it.

@@ -3,7 +3,7 @@
  * the last one worked, one now, and a download to keep somewhere else. Says what is in the file before it is fetched.
  */
 import { useCallback, useEffect, useState } from "react";
-import { type BackupFile, type BackupKind, type BackupsState, kbAddress, kbPrefix } from "@zhinu/core";
+import { type BackupFile, type BackupKind, type BackupsState, kbPrefix } from "@zhinu/core";
 import { useGone } from "../reconnect.ts";
 import type { SettingsClient } from "./sections.tsx";
 
@@ -16,9 +16,6 @@ export function size(bytes: number): string {
   while (n >= 1000 && i < units.length - 1) n /= 1000, i++;
   return `${n.toFixed(i && n < 10 ? 1 : 0)} ${units[i]}`;
 }
-
-/** Where the browser fetches it: in the knowledge base this page is of. */
-export const downloadAt = (l: { path: string }): string => kbAddress(l.path);
 
 export function BackupsSection({ client }: { client: SettingsClient }) {
   const [s, setS] = useState<BackupsState>();
@@ -40,7 +37,7 @@ export function BackupsSection({ client }: { client: SettingsClient }) {
     client.call("backups.download", { name: b.name, ...(designsOnly ? { designsOnly } : {}) }).then((l) => {
       setError("");
       const a = document.createElement("a");
-      a.href = downloadAt(l);
+      a.href = l.path; // on a server with several knowledge bases the front has it (Q0144): no knowledge base in the address
       a.download = l.file;
       a.click();
       setTimeout(() => void load(), 1000);
