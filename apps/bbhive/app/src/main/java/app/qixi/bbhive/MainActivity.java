@@ -7,7 +7,10 @@ import android.app.PendingIntent;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.pm.ShortcutInfo;
+import android.content.pm.ShortcutManager;
 import android.graphics.Typeface;
+import android.graphics.drawable.Icon;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -168,7 +171,10 @@ public final class MainActivity extends Activity {
                     return;
                 }
                 // Who swapped the message would have bbhive write in a Qixi of theirs.
-                new AlertDialog.Builder(this).setTitle("Connected").setMessage("You are " + work.rooms.me() + " on " + work.rooms.where() + ". Is that right?").setCancelable(false).setPositiveButton("Yes", (d, w) -> look(false)).setNegativeButton("No, disconnect", (d, w) -> disconnect()).show();
+                new AlertDialog.Builder(this).setTitle("Connected").setMessage("You are " + work.rooms.me() + " on " + work.rooms.where() + ". Is that right?").setCancelable(false).setPositiveButton("Yes", (d, w) -> {
+                    look(false);
+                    icon(false);
+                }).setNegativeButton("No, disconnect", (d, w) -> disconnect()).show();
             });
         });
         ScrollView s = new ScrollView(this);
@@ -247,6 +253,7 @@ public final class MainActivity extends Activity {
         line.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
         send = ui.button("Send", true, v -> send());
         send.setFilterTouchesWhenObscured(true); // another app's window over this one can't borrow the tap
+        send.setEnabled(false); // until it is known where to
         line.addView(send);
         in.addView(line, Ui.wide(0));
         foot.addView(in, Ui.wide(0));
@@ -398,6 +405,7 @@ public final class MainActivity extends Activity {
             room = s.room;
             roomButton.setText(room.name());
             readers.setText(readers(work, room));
+            if (box.isEnabled()) send.setEnabled(true); // else one is on its way
             if (s.page != null) show(s.page, other);
             else state.setVisibility(state.getTag() != null ? View.VISIBLE : View.GONE);
             if (state.getTag() != null) {
@@ -417,7 +425,8 @@ public final class MainActivity extends Activity {
         rows.clear();
         rows.addAll(p.messages);
         rows.notifyDataSetChanged();
-        if (end) list.post(() -> list.setSelection(rows.getCount() - 1));
+        ListView now = list; // the page may be another one by the time this runs
+        if (end) now.post(() -> now.setSelection(now.getCount() - 1));
         else list.setSelectionFromTop(at, top == null ? 0 : top.getTop());
         String say = p.messages.isEmpty() ? "Nobody has written here yet." : p.more ? "These are the newest " + p.messages.size() + ". Older ones are in Qixi." : null;
         state.setTag(say);
@@ -567,12 +576,32 @@ public final class MainActivity extends Activity {
 
     private void menu(View at) {
         boolean tell = work.kept.getBoolean("tell", false);
-        String[] t = {"Look again now", tell ? "Stop telling me about new messages" : "Tell me about new messages", "Disconnect from " + work.rooms.where()};
+        String[] t = {"Look again now", tell ? "Stop telling me about new messages" : "Tell me about new messages", "Put bbhive on the home screen", "Disconnect from " + work.rooms.where()};
         new AlertDialog.Builder(this).setTitle("bbhive 大蜂窝: " + work.rooms.me() + " on " + work.rooms.where()).setItems(t, (d, i) -> {
             if (i == 0) look(true);
             else if (i == 1) tell(!tell);
+            else if (i == 2) icon(true);
             else new AlertDialog.Builder(this).setTitle("Disconnect?").setMessage("bbhive forgets its key. The messages stay in the room.").setNegativeButton("Cancel", null).setPositiveButton("Disconnect", (x, y) -> disconnect()).show();
         }).show();
+    }
+
+    /** Android puts no icon on the home screen for an app that comes as a file: the app asks once, after the first connecting. */
+    private void icon(boolean asked) {
+        ShortcutManager home = getSystemService(ShortcutManager.class);
+        if (!home.isRequestPinShortcutSupported()) {
+            if (asked) note("This home screen takes no icons from apps. Hold bbhive in the list of apps and drag it there.");
+            return;
+        }
+        Runnable put = () -> home.requestPinShortcut(new ShortcutInfo.Builder(this, "home").setShortLabel(getString(R.string.app)).setIcon(Icon.createWithResource(this, R.mipmap.icon))
+            .setIntent(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setClass(this, MainActivity.class)).build(), null);
+        if (asked) {
+            put.run();
+            return;
+        }
+        if (work.kept.getBoolean("icon", false)) return;
+        for (ShortcutInfo s : home.getPinnedShortcuts()) if (s.getId().equals("home")) return;
+        work.kept.edit().putBoolean("icon", true).apply();
+        new AlertDialog.Builder(this).setTitle("Put bbhive on the home screen?").setPositiveButton("Yes", (d, w) -> put.run()).setNegativeButton("Not now", null).show();
     }
 
     private void tell(boolean on) {

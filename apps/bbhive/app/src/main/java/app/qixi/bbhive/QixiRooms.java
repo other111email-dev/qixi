@@ -143,7 +143,7 @@ final class QixiRooms implements Rooms {
     private Json.Obj call(String method, Json.Obj params, boolean again) throws Said {
         for (;;) {
             boolean fresh = ws == null;
-            if (fresh) open();
+            if (fresh) open(System.nanoTime());
             try {
                 return ask(method, params, CALL_MS);
             } catch (IOException e) {
@@ -155,7 +155,8 @@ final class QixiRooms implements Rooms {
         }
     }
 
-    private void open() throws Said {
+    /** `began`: System.nanoTime() of the first try. */
+    private void open(long began) throws Said {
         String key = store.get("key"), host = store.get("host"), path = store.get("path");
         if (key == null || host == null) throw new Said("bbhive isn't connected yet.", true);
         Map<String, String> head = new LinkedHashMap<>();
@@ -176,6 +177,17 @@ final class QixiRooms implements Rooms {
             throw new Said(host + " can't answer just now (" + e.status + "). Try again in a minute.");
         } catch (IOException e) {
             rest();
+            // Android 15 lets an app's network through a moment after its window opens, so what begins at once may fail once or twice.
+            if (System.nanoTime() - began < 4_000_000_000L) {
+                try {
+                    Thread.sleep(700);
+                } catch (InterruptedException x) {
+                    Thread.currentThread().interrupt();
+                    throw new Said(away(host));
+                }
+                open(began);
+                return;
+            }
             throw new Said(away(host));
         } catch (Said e) {
             rest();

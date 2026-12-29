@@ -148,6 +148,10 @@ await check("a setup message shared by mistake is never posted; it connects inst
   await see(/You are Ben on qixi\.test/);
   shot("connected-as");
   await tap(/^Yes$/i, /Button/);
+  await see(/^Put bbhive on the home screen\?$/);
+  await tap(/^Yes$/i, /Button/);
+  await until("the phone's own question", () => front() !== APP);
+  await tap(/^Add (to home screen|automatically)$/i, /Button/);
   await see(/^General$/);
   await see(/Nobody has written here yet/);
   await see(/Everyone on qixi\.test:\d+ can read this/);
@@ -438,10 +442,26 @@ await check("a key that was ended in Qixi: said in words, and connecting again w
   shot("disconnected");
 });
 
+await check("its icon on the home screen opens it; asked only once", async () => {
+  if (find(/^Put bbhive on the home screen\?$/)) throw new Error("asked again");
+  stop();
+  key("HOME");
+  const icon = /^bbhive( \| .*)?$/;
+  await see(icon);
+  shot("home-screen");
+  await tap(icon);
+  await until("bbhive", () => front() === APP);
+});
+
 await check("nothing of anybody's in the phone's log, and it never fell over", async () => {
   const log = sh("logcat -d");
-  for (const w of [...s.keys, "secret question", "Nightly words", "First paragraph with", /[a-z0-9]{5}(-[a-z0-9]{5}){4}/.exec(setup)![0]]) if (log.split("\n").some((l) => l.includes(w) && !/am start|adbd|ActivityManager: START|--es say/.test(l))) throw new Error(`in the log: ${w.length > 40 ? "a key" : w}`);
   if (/FATAL EXCEPTION[\s\S]{0,300}app\.qixi\.bbhive/.test(log)) throw new Error("the app ended by a fault");
+  // This test's own doing: what `am start` was given, and the reader of the screen, which writes down what it leaves out.
+  const own = /am start|adbd|ActivityManager: START|--es say|AccessibilityNodeInfoDumper/;
+  for (const w of [...s.keys, "secret question", "Nightly words", "First paragraph with", /[a-z0-9]{5}(-[a-z0-9]{5}){4}/.exec(setup)![0]]) {
+    const at = log.split("\n").find((l) => l.includes(w) && !own.test(l));
+    if (at) throw new Error(`in the log, by ${at.slice(0, 60)}: ${/ /.test(w) ? w : "a key or code"}`);
+  }
 });
 
 names.close();
