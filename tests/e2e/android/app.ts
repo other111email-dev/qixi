@@ -49,7 +49,18 @@ const same = (what: string, is: unknown, want: unknown) => {
 
 interface Node { text: string; kind: string; app: string; box: [number, number, number, number] }
 function screen(): Node[] {
-  sh("uiautomator dump /sdcard/ui.xml");
+  // The tool itself ends now and then without having read anything: three tries, and never what an earlier look left there.
+  for (let i = 1; ; i++) {
+    try {
+      sh("rm -f /sdcard/ui.xml; uiautomator dump /sdcard/ui.xml && test -s /sdcard/ui.xml");
+      break;
+    } catch (e) {
+      const { status, signal, stdout, stderr } = e as { status?: number; signal?: string; stdout?: string; stderr?: string };
+      const why = `uiautomator: ${signal ?? status} ${stdout ?? ""}${stderr ?? ""}`.trim();
+      if (i === 3) throw new Error(why);
+      console.log(`      again: ${why}`);
+    }
+  }
   const plain = (s: string) => s.replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n))).replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
   return [...sh("cat /sdcard/ui.xml").matchAll(/<node ([^>]*)>/g)].map(([, all]) => {
     const get = (k: string) => plain(new RegExp(`(?:^| )${k}="([^"]*)"`).exec(all!)?.[1] ?? "");
