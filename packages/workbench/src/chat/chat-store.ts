@@ -62,8 +62,11 @@ export interface ChatStore {
   unsent: WeakSet<ChatItem>;
   /** The line saying that the message still in the box wasn't sent; the next try takes it off. */
   notSent?: ChatItem | undefined;
-  /** Lines that say what became of something over a reload. */
+  /** Lines that say what became of something over a reload, or of speech when the line went. */
   told: WeakSet<ChatItem>;
+  /** Says what was lost; it is kept over reloads as well, until a message has gone (`wentOn`). */
+  tell(text: string, running?: boolean): void;
+  wentOn(): void;
   /** The items a saved chat, loaded over the talk, must not take away: what was never sent. */
   stays(): ChatItem[];
   /** What waited before the page was loaded again (chat-kept.ts). */
@@ -144,6 +147,16 @@ export function createChatStore(o: { onCodes?: (codes: NonNullable<ChatAttachmen
     },
     unsent: new WeakSet(),
     told: new WeakSet(),
+    tell(text, running) {
+      const line: ChatItem = { kind: "error", text };
+      store.told.add(line);
+      store.unsent.add(line);
+      store.set([...store.items, line], running);
+    },
+    wentOn() {
+      const old = store.items.filter((x) => store.told.has(x) && store.unsent.delete(x));
+      if (old.length) store.set(store.items);
+    },
     stays: () => store.items.filter((x) => store.unsent.has(x) || store.told.has(x) || (x === store.notSent && (!!boxText.get().trim() || store.pending.length > 0))),
     kept: undefined as never, // below
     place: { side: "me" },

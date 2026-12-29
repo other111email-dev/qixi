@@ -106,7 +106,7 @@ A few records about the project's own working setup are left out, so the numberi
 
 ### Qixi (the whole suite)
 
-Cited in code as Q0001. 128 records.
+Cited in code as Q0001. 129 records.
 
 - **Q0001** Qixi decision records: decisions about the whole suite go in docs/decisions/ with Q ids — accepted
 - **Q0002** 3D views orbit without a stop (one shared rotator in @qixi/workbench); a find pill's marker shows in every view at a size you can see — proposed
@@ -236,6 +236,7 @@ Cited in code as Q0001. 128 records.
 - **Q0143** How many people one knowledge base holds, and how many come through one person, is the server admin's — proposed
 - **Q0144** The two walls before strangers: a Linux user for each knowledge base's process, and a web address for each — proposed
 - **Q0180** Qixi as an app on the phone: the home screen now, one store app after, and signing in from the AI apps — proposed
+- **Q0210** "Gemini, free with your Google account": two steps to an AI of one's own for somebody who has never heard of an API key — proposed
 
 ### Zhinü (schematic editor)
 

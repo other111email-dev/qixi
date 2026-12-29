@@ -415,3 +415,44 @@ it("signed out: nothing of the chat stays, of no app and no knowledge base; the 
   await vi.advanceTimersByTimeAsync(2000);
   expect([[...tab.keys()], [...names], disk.size]).toEqual([["else"], ["/k/one:zhinu"], 0]);
 });
+
+it("what was lost over a reload is said until the next message has gone, however often the page is loaded again", async () => {
+  const a = await page(), said = "What you said couldn't be written down.";
+  a.store.kept.bringBack("ben", "zhinu");
+  a.store.tell(said);
+  // A photo alone is on its way, and a phone ends the page.
+  a.store.attach(PHOTO);
+  void a.box.send(async () => { a.store.pending = []; a.store.set(a.store.items); return new Promise<boolean>(() => undefined); });
+  await vi.advanceTimersByTimeAsync(5);
+  on["pagehide"]!();
+  const { MAYBE_SENT } = await import("./chat-kept.ts"), all = [`error: ${said}`, `error: ${MAYBE_SENT}`, expect.stringMatching(/photos and files.*Add them again/)];
+  const b = await back();
+  expect(talk(b.store)).toEqual(all);
+  keep();
+  leave();
+  const c = await back();
+  expect(talk(c.store)).toEqual(all);
+  c.store.wentOn();
+  expect(c.store.items.length).toBe(3); // still there to read
+  leave();
+  expect(talk((await back()).store)).toEqual([]);
+});
+it("a photo that comes back unsent isn't said to be gone", async () => {
+  const a = await page();
+  a.store.kept.bringBack("ben", "zhinu");
+  a.store.attach(PHOTO);
+  await a.box.send(async () => {
+    const own = a.store.pending;
+    a.store.pending = [];
+    a.store.set([]);
+    a.store.pending = own;
+    a.store.set([]);
+    return false;
+  });
+  keep();
+  await vi.advanceTimersByTimeAsync(20);
+  expect(keep()).toBe(true);
+  leave();
+  const b = await back();
+  expect([b.store.pending.length, talk(b.store)]).toEqual([1, []]);
+});

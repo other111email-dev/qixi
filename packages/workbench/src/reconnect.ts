@@ -67,6 +67,7 @@ export function watchTyping(win: Window): void {
   win.addEventListener("click", (e) => (e.target as Element | null)?.matches?.('input[type="file"]') && (clearTimeout(picked), (picking = true)), { capture: true });
   for (const e of ["change", "cancel"] as const) win.addEventListener(e, () => (picking = false), { capture: true, passive: true });
   win.addEventListener("input", (e) => {
+    lastKey = Date.now(); // dictation and a swipe come without a key
     if (!(e.target as Element | null)?.closest?.(`[${KEPT_FIELD}], input[type="search"]`)) typed = true;
   }, { capture: true });
   win.addEventListener("keydown", () => ((lastKey = Date.now()), (picking = false)), { capture: true });
@@ -150,7 +151,7 @@ export const useLineSays = (): Lost | undefined => useSyncExternalStore(subscrib
 async function loadAgain(): Promise<void> {
   if (loading) return;
   loading = true;
-  const is = await ask();
+  const is = await askServer();
   loading = false;
   // A reload would end on the browser's own error page, and what was typed would be gone.
   if (is === "away") return ((away = true), tellSilent());
@@ -189,7 +190,7 @@ export function useGone(client: { closed: Promise<void> } | undefined): boolean 
 }
 
 /** Whether the server answers, and still knows this device. */
-async function ask(patience = 10_000): Promise<"back" | "signed-out" | "away"> {
+export async function askServer(patience = 10_000): Promise<"back" | "signed-out" | "away"> {
   try {
     const r = await fetch(kbAddress("/api/whoami"), { cache: "no-store", signal: AbortSignal.timeout(patience) });
     // A proxy in front answers for a server that is away, with a page of its own.
@@ -252,7 +253,7 @@ export function connectionLost(): void {
     // Another of the page's lines may still carry something (an upload): it is heard again, or its note has the way on.
     if (silentLines.size) return wait(1000);
     asking = true;
-    const mine = turn, is = await ask(n < 3 ? 3000 : 10_000); // the first question after a sleep often goes nowhere
+    const mine = turn, is = await askServer(n < 3 ? 3000 : 10_000); // the first question after a sleep often goes nowhere
     if (mine !== turn) return;
     asking = false;
     if (is === "away") return pause();
@@ -272,7 +273,7 @@ export function connectionLost(): void {
         : `${is === "back" ? BACK : SIGNED_OUT}${goes ? ` Leaving this page also loses ${goes}.` : ""}`,
       button: {
         label: is === "back" ? "Reload" : "To the sign-in page", title: LEAVES,
-        run: () => void ask().then((now) => {
+        run: () => void askServer().then((now) => {
           if (now !== "away") return go(now);
           // Away again: a reload would end on the browser's own error page.
           popped = false;

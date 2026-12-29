@@ -12,5 +12,7 @@ export async function pickAi(ai: Pick<AiShort, "pick">): Promise<string | undefi
   if (rooms?.room !== room || phoneSide.get().menu !== menu) return undefined;
   rooms?.open(undefined);
   phoneSide.set({ menu: undefined });
+  // Not ready yet: what is still to do stands in the whole chat's list (Q0210).
+  if (r.setUp) chatBar.get().ai?.choose(), phoneSide.set({ chat: true });
   return undefined;
 }

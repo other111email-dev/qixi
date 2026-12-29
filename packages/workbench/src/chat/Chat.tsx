@@ -518,6 +518,7 @@ export function Chat(p: ChatProps) {
     } finally {
       sent();
     }
+    store.wentOn();
     return true;
   };
   if (p.sendRef) p.sendRef.current = sendText;

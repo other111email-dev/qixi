@@ -35,7 +35,7 @@ interface Words {
   text?: string;
   /** What was said of it: not sent, and why. */
   line?: string;
-  unsent?: { kind: "user" | "error"; text: string }[];
+  unsent?: { kind: "user" | "error"; text: string; told?: true }[];
   rooms?: Record<string, { text: string; err?: string }>;
   queued?: { text: string; why: string }[];
   extra?: unknown[];
@@ -88,6 +88,8 @@ export function keepChat(store: ChatStore): ChatKept {
   let name: string | undefined, extra: KeptExtra | undefined;
   /** `going`: the page loads itself again now. The old one lives on until the new one answers, and somebody may type in it, so every change is kept at once. `bringing`: the files that are being taken out. */
   let going = false, bringing: string | undefined, later: ReturnType<typeof setTimeout> | undefined, stranger = false;
+  /** The message on its way took photos with it: they are nowhere else until it has gone, or is back. */
+  let took = false;
   /** The files as they were last put away, and whether that is done. */
   let put: { of: unknown[]; key: string; is: "going" | "there" | "no" } | undefined;
 
@@ -131,7 +133,7 @@ export function keepChat(store: ChatStore): ChatKept {
       const more = extra?.get();
       if (more?.length) w.extra = more;
     }
-    const unsent = store.items.flatMap((x) => (store.unsent.has(x) && (x.kind === "user" || x.kind === "error") ? [{ kind: x.kind, text: x.text }] : []));
+    const unsent = store.items.flatMap((x) => (store.unsent.has(x) && (x.kind === "user" || x.kind === "error") ? [{ kind: x.kind, text: x.text, ...(store.told.has(x) ? { told: true as const } : {}) }] : []));
     if (unsent.length) w.unsent = unsent;
     const rooms = [...roomBoxes.all()].flatMap(([id, b]) => {
       const err = b.busy ? MAYBE_SENT : b.err;
@@ -140,6 +142,7 @@ export function keepChat(store: ChatStore): ChatKept {
     if (rooms.length) w.rooms = Object.fromEntries(rooms);
     const queued = [...(store.sendingQueued && store.queuedGoing !== undefined ? [{ text: store.queuedGoing, why: MAYBE_SENT }] : []), ...store.queued.map((q) => ({ text: q.text, why: q.why ?? BEFORE_ITS_TURN }))];
     if (queued.length) w.queued = queued;
+    if (took && boxText.sending() && !store.pending.length) w.lost = true;
     // Until they are in the box they are only there.
     if (bringing !== undefined) w.files = bringing;
     if (go) {
@@ -173,6 +176,7 @@ export function keepChat(store: ChatStore): ChatKept {
   const state = () => `${boxText.sending()} ${!boxText.get().trim()} ${[...roomBoxes.all()].map(([id, b]) => `${id} ${b.busy} ${!b.text.trim()}`)} ${store.items.filter((x) => store.unsent.has(x)).length} ${store.queued.length} ${store.sendingQueued}`;
   let was = state();
   const changed = () => {
+    took = boxText.sending() && (took || store.pending.length > 0);
     if (gone || bringing !== undefined || name === undefined) return;
     if (put && !sameFiles()) forget(); // sent, or taken out
     if (going && anyFiles() && !put) putAway();
@@ -226,6 +230,11 @@ export function keepChat(store: ChatStore): ChatKept {
     store.told.add(line);
     return line;
   };
+  const lone = (text: string): ChatItem => {
+    const line = say(text);
+    store.unsent.add(line);
+    return line;
+  };
   const bringFiles = async (key: string) => {
     bringing = key;
     let f: Files | undefined;
@@ -234,7 +243,7 @@ export function keepChat(store: ChatStore): ChatKept {
     } catch { /* said below */ }
     if (gone || stranger) return;
     const there = f?.who === name;
-    if (!f || !there) store.set([...store.items, say(FILES_LOST)]);
+    if (!f || !there) store.tell(FILES_LOST);
     else {
       for (const x of f.mine) if (x.gps) store.removedGps.set(x.a, x.gps);
       const mine = [...f.mine.map((x) => x.a), ...store.pending];
@@ -271,9 +280,13 @@ export function keepChat(store: ChatStore): ChatKept {
       if (had.extra?.length) extra?.set(had.extra);
       if (had.text) boxText.set((t) => (t.trim() ? `${had.text}\n${t}` : had.text!)); // typed before the page was connected
       const items: ChatItem[] = (had.unsent ?? []).map((x) => ({ kind: x.kind, text: x.text }));
-      for (const x of items) store.unsent.add(x);
-      if (had.line) items.push((store.notSent = say(had.line)));
-      if (had.lost) items.push(say(FILES_LOST));
+      items.forEach((x, i) => {
+        store.unsent.add(x);
+        if (had.unsent![i]!.told) store.told.add(x);
+      });
+      // With nothing in the box that it is about, it stands for itself.
+      if (had.line) items.push(had.text || had.files ? (store.notSent = say(had.line)) : lone(had.line));
+      if (had.lost) items.push(lone(FILES_LOST));
       if (had.queued?.length) store.queued = [...had.queued.map((q) => ({ ...q, held: true })), ...store.queued];
       for (const [id, b] of Object.entries(had.rooms ?? {})) roomBoxes.set(id, (x) => ({ text: b.text.trim() && x.text.trim() ? `${b.text}\n${x.text}` : b.text.trim() ? b.text : x.text, err: b.err }));
       if (had.at) {

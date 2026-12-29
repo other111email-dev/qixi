@@ -397,3 +397,16 @@ it("the browser asks whether to leave and the person stays: closing the page ask
   await vi.advanceTimersByTimeAsync(10);
   expect(did).toEqual(["leave", "stay"]);
 });
+
+it("words that come in without a key, by dictation or a swipe, aren't cut off", async () => {
+  const { connectionLost } = await load();
+  answer = () => json(200, {});
+  connectionLost();
+  for (let i = 0; i < 20; i++) {
+    on["input"]!({ target: { closest: () => ({}) } });
+    await vi.advanceTimersByTimeAsync(500);
+  }
+  expect(reload).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(reload).toHaveBeenCalledTimes(1);
+});

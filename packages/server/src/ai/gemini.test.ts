@@ -1,0 +1,257 @@
+/** "Gemini, free with your Google account" (Q0210), through the session's own methods, against a made-up Google (gemini-stub.ts). */
+import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import type { Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { type Actor, type ChatEvent, connectSession, type SessionClient } from "@zhinu/core";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { WebSocket as WS } from "ws";
+import { Gate } from "../access/gate.ts";
+import { AccessStore } from "../access/store.ts";
+import { serve } from "../index.ts";
+import { type AiTarget, guess } from "./calls.ts";
+import { checkGemini } from "./gemini-check.ts";
+import { GEMINI_MODELS, geminiModels, geminiProblem, untilPacificMidnight } from "./gemini.ts";
+import { type GeminiStub, REFUSALS, stubGemini } from "./gemini-stub.ts";
+import { AiHost } from "./host.ts";
+import { STUB_KEY } from "./stub.ts";
+
+process.env.ZHINU_KB = mkdtempSync(join(tmpdir(), "zhinu-gemini-kb-"));
+const CFG = (process.env.ZHINU_CONFIG_DIR = mkdtempSync(join(tmpdir(), "zhinu-gemini-cfg-")));
+process.env.ZHINU_FEATURES = "all";
+const REPO = join(import.meta.dirname, "../../../..");
+let google: GeminiStub, http: Server, port = 0;
+const store = new AccessStore(), open: SessionClient[] = [];
+
+const device = (person: string, level: "owner" | "editor") => {
+  const { token } = store.redeem(store.invite({ person, level, by: "test" }).code, "")!;
+  return { cookie: `qixi_device_${port}=${token}`, origin: `http://127.0.0.1:${port}` };
+};
+async function enter(person: string, headers: Record<string, string>) {
+  const c = await connectSession(`ws://127.0.0.1:${port}/rpc`, { kind: "human", id: person } as Actor, class extends WS { constructor(url: string) { super(url, { headers }); } } as never, 5000);
+  open.push(c);
+  return c;
+}
+const why = (p: Promise<unknown>) => p.then(() => "", (e: Error) => e.message);
+async function ask(c: SessionClient, text: string, attachments?: unknown[], during?: () => void) {
+  const events: ChatEvent[] = [];
+  let off: unknown;
+  const done = new Promise<void>((ok) => (off = c.on("chat", (e) => (events.push(e), e.type === "done" && ok()))));
+  await c.call("chat.send", { text, ...(attachments ? { attachments } : {}) } as never);
+  during?.();
+  await done;
+  (off as (() => void) | undefined)?.();
+  const of = (t: ChatEvent["type"]) => events.filter((e) => e.type === t).map((e) => ("text" in e ? e.text : "")).join("");
+  return { text: of("text"), error: of("error"), tools: events.flatMap((e) => (e.type === "tool_call" ? [e.name] : [])), results: events.flatMap((e) => (e.type === "tool_result" ? [e] : [])) };
+}
+const chats = () => google.asked.filter((a) => a.path === "/chat/completions");
+
+let mei: SessionClient, meis: Record<string, string>;
+beforeAll(async () => {
+  google = await stubGemini();
+  process.env.QIXI_GEMINI_URL = google.url;
+  http = await serve(0, { fixtures: join(REPO, "fixtures/kicad") }, { gate: new Gate({ signIn: true, store }) });
+  port = (http.address() as AddressInfo).port;
+  await enter("Ben", device("Ben", "owner"));
+  mei = await enter("Mei", (meis = device("Mei", "editor")));
+});
+afterAll(() => {
+  for (const c of open) c.close();
+  http.close();
+  google.close();
+  delete process.env.QIXI_GEMINI_URL;
+});
+beforeEach(() => {
+  google.refuse = [];
+  google.asked = [];
+  google.ai.times = 1;
+});
+
+describe("one key, and the chat is ready", () => {
+  it("picking it first keeps the choice, so its page is there again; nothing is asked of Google", async () => {
+    expect(await mei.call("ai.choose", { choice: "own:gemini" })).toMatchObject({ choice: "own:gemini", ready: false, own: {} });
+    expect(await why(mei.call("chat.send", { text: "hi" }))).toMatch(/Enter your key first/);
+    expect(google.asked).toEqual([]);
+  });
+
+  it("what isn't a key is said before Google is asked, and a wrong one after", async () => {
+    expect(await why(mei.call("ai.own.set", { kind: "gemini", key: "https://aistudio.google.com/apikey" }))).toMatch(/an address, not the key/);
+    expect(await why(mei.call("ai.own.set", { kind: "gemini", key: "two words" }))).toMatch(/isn't a key/);
+    expect(google.asked).toEqual([]);
+    const e = await why(mei.call("ai.own.set", { kind: "gemini", key: "a-wrong-key-of-somebody" }));
+    expect(e).toMatch(/^Google doesn't know this key\. Copy it again/);
+    expect(e).not.toContain("a-wrong-key");
+    expect((await mei.call("ai.mine", {})).own).toEqual({});
+  });
+
+  it("the right one: a free model that answers, in one question, kept and never said again", async () => {
+    const m = await mei.call("ai.own.set", { kind: "gemini", key: ` ${STUB_KEY}\n`, keep: true });
+    expect(m).toMatchObject({ choice: "own:gemini", ready: true, own: { gemini: { model: "gemini-helium", kept: true } } });
+    expect(m.own.gemini!.models.map((x) => x.id)).toEqual(["gemini-helium", "gemini-4-hydrogen", "gemini-3.5-flash-lite", "gemini-4-carbon"]);
+    expect(google.asked.map((a) => [a.path, a.model])).toEqual([["/models", ""], ["/chat/completions", "gemini-helium"]]);
+    expect(JSON.stringify([m, await mei.call("chat.status", {})])).not.toContain(STUB_KEY);
+    for (const f of readdirSync(CFG)) if (f !== "ai-own-keys.json" && f.endsWith(".json")) expect(readFileSync(join(CFG, f), "utf8"), f).not.toContain(STUB_KEY);
+    expect((await ask(mei, "hello there")).text).toMatch(/^gemini-helium heard:[\s\S]*hello there$/);
+  });
+
+  it("a Qixi from before it reads the file: the choice is unknown there, the rest stays", () => {
+    const file = JSON.parse(readFileSync(join(CFG, "ai.json"), "utf8"));
+    expect(file).toMatchObject({ schemaVersion: 1, gemini: { mei: { model: "gemini-helium" } }, choices: { mei: { choice: "own:gemini" } } });
+    expect(Object.values(file.kept).flatMap((k) => Object.keys(k as object))).toEqual([]);
+  });
+
+  it("another model by the person's hand; none that the key hasn't", async () => {
+    expect((await mei.call("ai.own.set", { kind: "gemini", model: "gemini-4-hydrogen" })).own.gemini).toMatchObject({ model: "gemini-4-hydrogen", kept: true });
+    expect((await ask(mei, "again")).text).toContain("gemini-4-hydrogen heard:");
+    expect(await why(mei.call("ai.own.set", { kind: "gemini", model: "gemini-4-neon" }))).toMatch(/Pick a model/);
+    await mei.call("ai.own.set", { kind: "gemini", model: "gemini-helium" });
+  });
+});
+
+describe("tools: Google gets back what it sent, or it refuses", () => {
+  it("one call, then the next message", async () => {
+    const r = await ask(mei, "call list_cells {}");
+    expect(r).toMatchObject({ error: "", tools: ["list_cells"] });
+    expect(r.text).toMatch(/^The tool said:/);
+    expect(chats().at(-1)!.body).toContain('"extra_content":{"google":{"thought_signature":"signature-of-');
+    expect((await ask(mei, "and now?")).error).toBe("");
+  });
+
+  it("several at once: the signature is on the first only, and every answer has its place", async () => {
+    google.ai.times = 3;
+    const r = await ask(mei, "call list_cells {}");
+    expect(r).toMatchObject({ error: "", tools: ["list_cells", "list_cells", "list_cells"] });
+    const sent = JSON.parse(chats().at(-1)!.body) as { messages: { role: string; tool_calls?: { id: string; extra_content?: unknown }[]; tool_call_id?: string }[] };
+    const at = sent.messages.findLastIndex((m) => m.tool_calls);
+    expect(sent.messages[at]!.tool_calls!.map((c) => !!c.extra_content)).toEqual([true, false, false]);
+    expect(sent.messages.slice(at + 1).map((m) => m.tool_call_id)).toEqual(sent.messages[at]!.tool_calls!.map((c) => c.id));
+  });
+
+  it("find_tools and call_tool: two steps in one turn, each with its own signature", async () => {
+    const r = await ask(mei, "call get_hotkeys {}");
+    expect(r).toMatchObject({ error: "", tools: ["find_tools", "get_hotkeys"] });
+    const turn = JSON.parse(chats().at(-1)!.body).messages.slice(-4) as { tool_calls?: { extra_content: unknown }[] }[];
+    expect(new Set(turn.flatMap((m) => m.tool_calls?.map((c) => JSON.stringify(c.extra_content)) ?? [])).size).toBe(2);
+  });
+
+  it("a picture goes along", async () => {
+    const data = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+    await mei.call("cloud.consent", { what: "images", host: new URL(google.url).host });
+    const r = await ask(mei, "what is this?", [{ kind: "image", image: { mediaType: "image/png", data }, text: "" }]).catch((e: Error) => ({ error: e.message }));
+    expect(r.error).toBe("");
+    expect(chats().at(-1)!.body).toContain(`data:image/png;base64,${data}`);
+  });
+
+  it("how much one simple request is", async () => {
+    await mei.call("chat.reset", {});
+    google.asked = [];
+    await ask(mei, "call list_cells {}");
+    const sizes = chats().map((a) => ({ letters: a.body.length, tokens: guess(a.body), tools: guess(JSON.stringify(JSON.parse(a.body).tools)) }));
+    if (process.env.QIXI_MEASURE) writeFileSync(process.env.QIXI_MEASURE, JSON.stringify(sizes));
+    expect(sizes.length).toBe(2);
+    expect(Math.max(...sizes.map((s) => s.tokens))).toBeLessThan(30_000);
+  });
+});
+
+describe("what goes wrong, in plain words", () => {
+  const refused = async (r: (typeof REFUSALS)[keyof typeof REFUSALS], times = 9) => {
+    google.refuse = [{ ...r, times }];
+    return (await ask(mei, "hello")).error;
+  };
+  it("each of Google's refusals in the chat", async () => {
+    expect(await refused(REFUSALS.day)).toMatch(/^Google's limit for today is reached for this model\. It goes on in .*(hour|hours), at midnight in California/);
+    expect(await refused(REFUSALS.wrong)).toMatch(/^Google doesn't know this key/);
+    expect(await refused(REFUSALS.project)).toMatch(/its project may not use Gemini.*make a new key/);
+    expect(await refused(REFUSALS.check)).toMatch(/check first that you are a person.*Verify project/);
+    expect(await refused(REFUSALS.place)).toMatch(/where Qixi's computer is, not where you are/);
+    expect(await refused(REFUSALS.none)).toMatch(/isn't free with your key/);
+    expect(await refused(REFUSALS.busy)).toMatch(/too busy just now/);
+  }, 30_000);
+
+  it("a minute's limit with a time: Qixi waits and asks again by itself", async () => {
+    google.refuse = [{ ...REFUSALS.minute, times: 2 }];
+    const r = await ask(mei, "patience");
+    expect(r).toMatchObject({ error: "", text: "gemini-helium heard: patience" });
+    expect(chats().length).toBe(3);
+  });
+
+  it("stopped while it waits: Google isn't asked again, and the next message goes at once", async () => {
+    google.refuse = [{ ...REFUSALS.minute, message: "Please retry in 40s.", details: [{ retryDelay: "40s" }] }];
+    await ask(mei, "too much", undefined, () => void setTimeout(() => void mei.call("chat.stop", {}), 200));
+    const n = chats().length, at = Date.now();
+    expect(n).toBe(1);
+    expect((await ask(mei, "next")).error).toBe("");
+    expect(Date.now() - at).toBeLessThan(5000);
+    expect(chats().length).toBe(2);
+  });
+
+  it("a model that is gone gives way to the next of the table, and it says so", async () => {
+    google.models = google.models.filter((m) => m !== "models/gemini-helium");
+    expect((await ask(mei, "hello?")).error).toBe("Google doesn't have this model any more. Qixi uses Gemini 4 Hydrogen from now on: send your message again");
+    expect((await ask(mei, "hello?")).text).toContain("gemini-4-hydrogen heard:");
+    google.models.push("models/gemini-helium");
+  });
+});
+
+describe("the check", () => {
+  const target = (): AiTarget => ({ where: "compat", baseUrl: google.url, key: STUB_KEY, gemini: true, fetch });
+  const wait = async () => undefined;
+  it("waits for a key made just now, and ends when another is entered", async () => {
+    google.refuse = [{ ...REFUSALS.young, times: 4 }];
+    expect(await checkGemini(target(), { wait })).toMatchObject({ model: "gemini-helium", unchecked: false });
+    google.refuse = [{ ...REFUSALS.young, times: 99 }];
+    expect(await why(checkGemini(target(), { wait }))).toMatch(/can take a minute to work/);
+    expect(await why(checkGemini(target(), { wait, stop: () => true }))).toMatch(/Another key/);
+  });
+  it("a model that isn't free, busy or used up gives way; never to one that costs", async () => {
+    google.refuse = [{ ...REFUSALS.none, for: (_p, m) => m === "gemini-helium" }];
+    expect((await checkGemini(target(), { wait })).model).toBe("gemini-4-hydrogen");
+    google.refuse = [{ ...REFUSALS.day, for: (p) => p !== "/models", times: 99 }];
+    expect(await checkGemini(target(), { wait })).toMatchObject({ model: "gemini-helium", unchecked: true });
+    expect(google.asked.map((a) => a.model)).not.toContain("gemini-4-carbon");
+    google.refuse = [{ ...REFUSALS.none, for: (p) => p !== "/models", times: 99 }];
+    expect(await why(checkGemini(target(), { wait }))).toMatch(/none of the free Gemini models/);
+  });
+  it("a project or a place that Google refuses is said at once", async () => {
+    google.refuse = [{ ...REFUSALS.place, for: (p) => p !== "/models" }];
+    expect(await why(checkGemini(target(), { wait }))).toMatch(/doesn't offer Gemini where this Qixi runs/);
+  });
+});
+
+it("the phone's page slept while the key was checked: it is there when they come back", async () => {
+  const phone = await enter("Mei", meis);
+  await phone.call("ai.own.remove", { kind: "gemini" });
+  let go = () => {};
+  const held = new Promise<void>((ok) => (go = ok));
+  google.ai.wait = () => held;
+  const lost = why(phone.call("ai.own.set", { kind: "gemini", key: STUB_KEY, keep: true }));
+  while (!chats().length) await new Promise((r) => setTimeout(r, 10));
+  phone.close();
+  await lost;
+  google.ai.wait = async () => undefined;
+  go();
+  await expect.poll(async () => (await mei.call("ai.mine", {})).own.gemini?.model).toBe("gemini-helium");
+  await mei.call("ai.own.remove", { kind: "gemini" });
+  expect(await mei.call("ai.mine", {})).toMatchObject({ choice: "own:gemini", ready: false, own: {} });
+  expect(readFileSync(join(CFG, "ai-own-keys.json"), "utf8")).not.toContain("mei|gemini");
+});
+
+it("somebody who is removed leaves no key behind", () => {
+  const dir = mkdtempSync(join(tmpdir(), "zhinu-gemini-left-"));
+  writeFileSync(join(dir, "ai.json"), JSON.stringify({ schemaVersion: 1, off: false, models: [], keys: [], people: {}, who: { mei: "1" }, choices: {}, kept: {}, gemini: { mei: { model: "gemini-helium", models: [] } } }));
+  writeFileSync(join(dir, "ai-own-keys.json"), JSON.stringify({ schemaVersion: 1, keys: { "mei|gemini": { addedAt: "", sealed: "plain", data: '{"key":"k"}' } } }));
+  new AiHost({ configDir: dir, people: () => [], removed: () => true, window: () => undefined, computer: () => undefined as never, changed: () => undefined }).prune(() => false);
+  expect(readFileSync(join(dir, "ai-own-keys.json"), "utf8")).not.toContain("gemini");
+  expect(JSON.parse(readFileSync(join(dir, "ai.json"), "utf8")).gemini).toEqual({});
+});
+
+it("the table, and what is worked out without Google", () => {
+  expect(GEMINI_MODELS[0]!.id).toBe("gemini-helium");
+  // Years later: none of the table's is left.
+  expect(geminiModels([{ id: "models/gemini-7-iron" }, { id: "gemini-7-live" }, { id: "gemini-embedding-9" }, { id: "gemini-4-carbon" }]).map((m) => m.id)).toEqual(["gemini-7-iron", "gemini-4-carbon"]);
+  expect(untilPacificMidnight(Date.parse("2026-12-29T20:00:00Z"))).toBe("in about 12 hours");
+  expect(untilPacificMidnight(Date.parse("2026-12-30T07:50:00Z"))).toBe("in less than an hour");
+  // Nothing said but the status, as on Google's pages.
+  expect(geminiProblem(429, "", "", Date.parse("2026-12-29T20:00:00Z")).words).toMatch(/Wait a minute and send it again.*in about 12 hours/);
+});
