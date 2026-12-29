@@ -266,6 +266,9 @@ await check("an icon on the home screen: offered once, opens the app, and not of
   same("who is signed in", await who(), "Ada");
   await see(asked);
   await tap(/^No thanks$/i, /Button/);
+  // Ending the app in the same instant as the tap is nothing a person does; the answer is on the disk once the question is gone.
+  await until("the question gone", () => !find(asked));
+  if (!/name="icon" value="true"/.test(sh(`cat /data/user/0/${APP}/shared_prefs/qixi.xml`))) throw new Error("the no isn't on the disk");
   await never("after a no");
   forget();
   await again();
