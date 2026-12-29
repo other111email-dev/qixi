@@ -279,9 +279,10 @@ jobs:
         run: |
           try() { node scripts/server-try-several.mjs "$URL" "$RUNNER_TEMP/several.json" "$@"; }
           trap 'code=$?; if [ "$code" != 0 ]; then echo "The cells on the disk:"; ssh server "find /var/lib/qixi/kbs -name schematic.jsonl -printf \"%TT %p\\n\"" || true; fi; exit $code' EXIT
-          # Q0144: the version that is public now first, so that an update brings the users to a server that has none.
-          ssh server "set -e; git init -q ~/old; cd ~/old; git fetch -q --depth 1 https://github.com/$GITHUB_REPOSITORY main; git checkout -q FETCH_HEAD; git log -1 --format='%h %cs'; ls scripts/qixi-helper.sh 2>/dev/null || true"
-          "$RUNNER_TEMP/timed" "the public version" ssh server '~/qixi/scripts/server-setup.sh update --from ~/old --unlisted'
+          # Q0144: first the version that app.qixi.app runs (2026-12-28; on the branch test/linux-5), so that an update brings
+          # the users to a server that has none. Not `main`: that is still beta.2, from before there were several.
+          ssh server "set -e; git init -q ~/old; cd ~/old; git fetch -q --depth 1 https://github.com/$GITHUB_REPOSITORY 699164df59ed98b51083fbdcc668ebe695704dce; git checkout -q FETCH_HEAD; git log -1 --format='%h %cs'; ls scripts/qixi-helper.sh 2>/dev/null || true"
+          "$RUNNER_TEMP/timed" "the version of app.qixi.app" ssh server '~/qixi/scripts/server-setup.sh update --from ~/old --unlisted'
           "$RUNNER_TEMP/timed" "kbs on" ssh server qixi-server kbs on
           id=$(try make "$("$RUNNER_TEMP/invite" Owner owner)" "$("$RUNNER_TEMP/invite" Lin editor)")
           try add lamp-before
