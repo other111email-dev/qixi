@@ -16,7 +16,7 @@ it("leaves alone the ones that end, that aren't code, and that wait for somethin
     "while (WiFi.waitForConnectResult() != WL_CONNECTED) { delay(5000); ESP.restart(); }",
     "do { if (n++ > 9) return; } while (WiFi.status() != WL_CONNECTED);",
     "// while (WiFi.status() != WL_CONNECTED) {}\nconst char *s = \"while (WiFi.status() != WL_CONNECTED);\";",
-    "while (WiFi.status() == WL_CONNECTED) serve();",
+    "while (WiFi.status() == WL_CONNECTED) sendPage();",
     "while (!Serial) delay(1); if (WiFi.status() != WL_CONNECTED) retry();",
   ]) expect(lines(code), code).toEqual([]);
   expect(wifiWaits({ "notes.md": "while (WiFi.status() != WL_CONNECTED) {}" })).toEqual([]);

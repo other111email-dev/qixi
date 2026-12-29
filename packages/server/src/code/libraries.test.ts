@@ -3,11 +3,12 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symli
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { type BuildOptions, buildProgram, findToolchain, type Toolchain } from "./build.ts";
+import { type BuildOptions, buildProgram, type Toolchain } from "./build.ts";
 import { librariesIn, libraryPlaces, libraryWith } from "./libraries.ts";
 import { fenced } from "./tool-run.ts";
+import { unoToolsForTests } from "./uno-tools-for-tests.ts";
 
-const tools = await findToolchain();
+const tools = await unoToolsForTests();
 const can = typeof tools !== "string";
 const FIXTURES = join(import.meta.dirname, "../../../../fixtures/arduino-libraries");
 const home = realpathSync(mkdtempSync(join(tmpdir(), "zhinu-libs-")));
