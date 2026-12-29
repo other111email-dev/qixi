@@ -75,7 +75,7 @@ test("sign in by link, invite a viewer, what they get, sign them out", async ({ 
   await owner.getByRole("tab", { name: "Server", exact: true }).click();
   await owner.getByRole("button", { name: "Invite someone…" }).click();
   await owner.getByLabel("Their name").fill("Mei");
-  await owner.getByRole("group", { name: "Invite someone" }).getByLabel("Permissions").selectOption({ label: "View" });
+  await owner.getByRole("group", { name: "Invite someone" }).getByLabel("Permissions").selectOption({ label: "Viewer" });
   await owner.getByRole("button", { name: "Make a link" }).click();
   const url = await owner.getByLabel("Their link").inputValue();
   expect(url).toMatch(new RegExp(`^${BASE}/sign-in#[\\w-]{43}$`));
@@ -92,7 +92,7 @@ test("sign in by link, invite a viewer, what they get, sign them out", async ({ 
   // Settings has their own choices only, and says who they are here.
   await stranger.getByRole("button", { name: "Settings", exact: true }).click();
   await stranger.getByRole("button", { name: /People and devices/ }).or(stranger.getByRole("tab", { name: /People and devices/ })).first().click();
-  await expect(stranger.getByText("You're signed in as Mei, with the permission View")).toBeVisible();
+  await expect(stranger.getByText("You're signed in as Mei, with the permission Viewer")).toBeVisible();
   await expect(stranger.getByText("Chat and models")).toHaveCount(0);
   await both(stranger, "4-viewer-settings");
   // The same cookie opens Niulang.

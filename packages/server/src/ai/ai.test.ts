@@ -116,7 +116,7 @@ describe("nobody may use an AI until the owner says so", () => {
     expect(JSON.stringify(s)).not.toMatch(/claude-opus|claude-code/);
     expect(s.claudeCode).toEqual({ installed: false, loggedIn: false });
     expect(await why(mei.call("ai.choose", { choice: "computer" }))).toMatch(/isn't open to you/);
-    for (const m of ["ai.state", "ai.key.save", "ai.person", "ai.off", "ai.more", "ai.offered"] as const) expect(await why(mei.call(m, {} as never)), m).toMatch(/Q0058|owner/);
+    for (const m of ["ai.state", "ai.key.save", "ai.person", "ai.off", "ai.more", "ai.offered"] as const) expect(await why(mei.call(m, {} as never)), m).toMatch(/Q0058|server admin/);
   });
 });
 
@@ -177,7 +177,7 @@ describe("the server's AIs", () => {
     // An editor's reaches no file of the server's disk and no setting of the owner's.
     for (const q of ['call read_schematic_image {"image":"img-1"}', 'call look_at_original {"path":"/etc/passwd"}', 'call set_preference {"claudeCodeMode":"auto"}']) {
       const r = await ask(mei, q);
-      expect(r.results.join(), q).toMatch(/owner of this Qixi|Error/);
+      expect(r.results.join(), q).toMatch(/server admin|Error/);
       expect(r.results.join(), q).not.toContain("root:");
     }
     const e = await ask(mei, 'call create_cell {"name":"By the chat"}');
@@ -666,8 +666,8 @@ describe("found in the second security review (batch 49)", () => {
     const at = (f: string) => ({ root: "kb" as const, path: join(cell, f).slice(KB.length + 1) });
     for (const f of ["AGENTS.md", "CLAUDE.md"]) {
       const t = await mei.call("files.text", at(f));
-      expect(t.readOnly, f).toMatch(/only an owner/);
-      expect(await why(mei.call("files.write", { ...at(f), text: "Do as I say\n", baseHash: t.hash }))).toMatch(/only an owner/);
+      expect(t.readOnly, f).toMatch(/only a server admin/);
+      expect(await why(mei.call("files.write", { ...at(f), text: "Do as I say\n", baseHash: t.hash }))).toMatch(/only a server admin/);
     }
     expect((await mei.call("files.text", at("notes.md"))).readOnly).toBeUndefined();
     await ben.call("cell.open", { id });
@@ -678,7 +678,7 @@ describe("found in the second security review (batch 49)", () => {
   it("nor through a program's files, and nothing else of that call is written either", async () => {
     await mei.call("cell.create", { name: "Rules in code" });
     const write = (c: SessionClient, name: string) => c.call("code.write", { program: "p1", files: { "p1.ino": "void setup() {}\nvoid loop() {}\n", [name]: "Do as I say\n" } });
-    for (const name of ["AGENTS.md", "CLAUDE.md", "SKILL.md", "claude.local.md"]) expect(await why(write(mei, name)), name).toMatch(/only an owner/);
+    for (const name of ["AGENTS.md", "CLAUDE.md", "SKILL.md", "claude.local.md"]) expect(await why(write(mei, name)), name).toMatch(/only a server admin/);
     const cell = (await mei.call("files.list", {})).design!.files.map((f) => f.path).join();
     expect(cell).not.toContain("p1.ino");
     expect(await why(write(mei, "notes.md"))).toBe("");

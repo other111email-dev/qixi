@@ -17,6 +17,7 @@ import { timingSafeEqual } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 import type { AccessLevel } from "@zhinu/core";
 import { type Access, Gate, type Standing } from "./access/gate.ts";
+import { isLocal } from "./access/local.ts";
 import type { ServerMode } from "./access/server-mode.ts";
 import { AccessStore } from "./access/store.ts";
 
@@ -26,9 +27,14 @@ export interface KbMember {
   level: AccessLevel;
   /**
    * They may invite to it, rename it and delete it. Apart from `level`, since "owner" is about the machine: the person of a
-   * private one is an editor who keeps it. Only the front acts on it (Q0117); a process doesn't.
+   * private one is an editor who keeps it. The front acts on it (Q0117), and a process for what reaches only the
+   * knowledge base (access/keeper.ts, Q0140).
    */
   keeps?: boolean;
+  /** In the shared one only because everybody on the server may look at it (Q0142): no member, so they see nobody there and nobody sees them. */
+  looks?: true;
+  /** The knowledge base is paused (Q0141): nothing is written and nothing runs, whoever asks. */
+  paused?: true;
 }
 
 /** The front's key, on every request it passes on. A caller's own header of this name never gets that far. */
@@ -39,13 +45,13 @@ export const levelHere = (member: AccessLevel, onServer: AccessLevel): AccessLev
 
 /** The server's sign-in files, as one knowledge base may see them. */
 class StoreOfKb extends AccessStore {
-  members: ReadonlyMap<string, AccessLevel> = new Map();
+  members: ReadonlyMap<string, KbMember> = new Map();
   override several = true;
 
   override people(): ReturnType<AccessStore["people"]> {
     return super.people().flatMap((p) => {
-      const l = this.members.get(p.id);
-      return l ? [{ ...p, level: levelHere(l, p.level) }] : [];
+      const m = this.members.get(p.id);
+      return m ? [{ ...p, level: levelHere(m.level, p.level) }] : [];
     });
   }
   override list(): ReturnType<AccessStore["list"]> {
@@ -74,9 +80,11 @@ export class GateBehindFront extends Gate {
 
   /** Who belongs here from now on. Connections of those who don't any more are ended. */
   setMembers(members: readonly KbMember[]): void {
-    this.here.members = new Map(members.map((m) => [m.id, m.level]));
+    this.here.members = new Map(members.map((m) => [m.id, m]));
     this.onChange();
   }
+
+  override onlyLooks = (id: string): boolean => !!this.here.members.get(id)?.looks;
 
   private fromFront(req: IncomingMessage): boolean {
     const said = Buffer.from(String(req.headers[FRONT_KEY_HEADER] ?? ""));
@@ -89,6 +97,11 @@ export class GateBehindFront extends Gate {
     return this.fromFront(req) && this.standing(a) ? a : undefined;
   }
 
+  /** Through the front, or a program here with this process's own address. */
+  protected override mayWatch(req: IncomingMessage): boolean {
+    return (isLocal(req) || this.fromFront(req)) && super.mayWatch(req);
+  }
+
   override standing(a: Access): Standing | undefined {
     const s = super.standing(a);
     if (!s || a.via === "program") return s;
@@ -99,8 +112,10 @@ export class GateBehindFront extends Gate {
     } catch {
       return undefined; // the list of people can't be read
     }
-    const level = id === undefined ? undefined : this.here.members.get(id);
-    return level && { ...s, level: levelHere(level, s.level) };
+    const m = id === undefined ? undefined : this.here.members.get(id);
+    if (!m) return undefined;
+    // A program's key is an editor's at most: what an owner of the knowledge base may do beyond that is for their browser.
+    return { ...s, level: levelHere(m.level, s.level), ...(m.keeps && m.level === "editor" && a.via === "device" ? { keeps: true as const } : {}), ...(m.looks ? { looks: true as const } : {}), ...(m.paused ? { paused: true as const } : {}) };
   }
 
   override addresses(): string[] {

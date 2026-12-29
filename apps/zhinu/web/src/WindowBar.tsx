@@ -18,7 +18,7 @@ import { useLibraryCells } from "./library-cells.ts";
 import { type Anchor, agoWords, type PageEntry, PageTree, pageSummary, pagesAtPath, resolveTarget } from "@zhinu/core";
 import { type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { cellName, paletteAt, useKbHere } from "@qixi/workbench";
+import { cellName, paletteAt, PhoneRows, useKbHere } from "@qixi/workbench";
 import { askInChat } from "./ask-about.tsx";
 import { pagesCache, refreshPages } from "./cell-pages.ts";
 import { openWindows } from "./cell-scope.tsx";
@@ -69,12 +69,17 @@ function Dropdown({ anchor, children, label, wide, className, role = "listbox", 
   const width = Math.max(wide ? 360 : 280, rect.width);
   const left = Math.max(8, Math.min(rect.left, (doc.defaultView?.innerWidth ?? 1000) - width - 8));
   // Never past the page's bottom (batch 30 e5: with Recent and All the list is long): the rows scroll inside it.
-  const below = (doc.defaultView?.innerHeight ?? 800) - rect.bottom - 12;
-  const maxHeight = Math.max(160, Math.min(420, (doc.defaultView?.innerHeight ?? 800) * 0.6, below));
+  const high = doc.defaultView?.innerHeight ?? 800, phone = doc.documentElement.hasAttribute("data-phone");
+  // What can be seen: a phone's keyboard lies over the rest of the page.
+  const v = phone ? doc.defaultView?.visualViewport : undefined, seen = v ? Math.min(high, v.height + v.offsetTop) : high;
+  const below = seen - rect.bottom - 12;
+  // A phone has this row at the bottom of the page (Qixi Q0126): the list stands above it where nothing fits under it.
+  const up = phone && below < 160 && rect.top - 12 > below;
+  const maxHeight = Math.max(160, Math.min(420, seen * 0.6, up ? rect.top - 12 : below));
   return createPortal(
     // A click on a row doesn't take the focus from the field (the field stays where typing goes); the field inside the
     // list takes clicks as any field does.
-    <div id={id} className={`bar-drop${className ? ` ${className}` : ""}`} data-palette={paletteAt(anchor)} role={role} aria-label={label} style={{ left, top: rect.bottom + 4, width, maxHeight }} onPointerDown={(e) => !(e.target as HTMLElement).closest("input") && e.preventDefault()}>
+    <div id={id} className={`bar-drop${className ? ` ${className}` : ""}`} data-palette={paletteAt(anchor)} role={role} aria-label={label} style={{ left, ...(up ? { bottom: high - rect.top + 4 } : { top: rect.bottom + 4 }), width, maxHeight }} onPointerDown={(e) => !(e.target as HTMLElement).closest("input") && e.preventDefault()}>
       {children}
     </div>,
     doc.body,
@@ -88,7 +93,9 @@ export function cellPillWords(cellName: string, page?: { number: number; name: s
 }
 
 export function WindowBar(p: WindowBarProps & { children?: ReactNode; className?: string }) {
+  const { src } = useZhinu(), cellShown = src.designs.find((d) => d.id === p.cell);
   return (
+    <PhoneRows order={1} inPlace={!p.cell} about={cellShown ? cellName(cellShown).name : p.cell || undefined}>
     <div className={`win-bar win-row${p.className ? ` ${p.className}` : ""}`} onPointerDownCapture={() => p.onActivate?.()} data-cell={p.cell} data-kind={p.kind} data-panel={p.panelId}>
       <CellPill {...p} />
       {p.children}
@@ -96,6 +103,7 @@ export function WindowBar(p: WindowBarProps & { children?: ReactNode; className?
       {p.cell && <ViewBarChips kind={p.kind} cell={p.cell} />}
       {p.cell && <FindField {...p} />}
     </div>
+    </PhoneRows>
   );
 }
 

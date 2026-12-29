@@ -43,7 +43,7 @@ export function backupHandlers(host: Pick<AccessHandlerHost, "gate" | "standing"
     if (c.actor.kind !== "human") throw new Error("Backups hold keys and sign-in data: only a person makes or fetches one, in Settings, under Backups (Q0065)");
     const dir = backupFolder(), device = c.access?.device, person = host.standing(c)?.person;
     if (!dir || !host.gate()?.signIn) throw new Error("This Qixi makes no backups itself: only one that was set up as a server for others does");
-    if (c.access?.via !== "device" || !device || !person) throw new Error("Sign in as an owner first");
+    if (c.access?.via !== "device" || !device || !person) throw new Error("Sign in as a server admin first");
     return { dir, device, person };
   };
   const state = (dir: string): BackupsState => ({ ...backupsState(dir), ...(going ? { downloading: going } : {}) });
@@ -82,7 +82,7 @@ function checked(sha256: string | undefined, allowed: () => boolean): Transform 
       const now = Date.now();
       if (now - looked > 1000) {
         looked = now;
-        if (!allowed()) return done(new Error("the person is no longer signed in as an owner"));
+        if (!allowed()) return done(new Error("the person is no longer signed in as a server admin"));
       }
       const send = last;
       last = chunk;

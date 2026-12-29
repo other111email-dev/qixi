@@ -82,7 +82,7 @@ export function visitorSays(o: { server: boolean; fence: boolean; tools: boolean
   const missing = o.fence && !o.tools;
   const why = !o.fence ? `Programs can't be built on ${here} as it is set up. Its owner can change that`
     : missing ? `${This} has no ${o.pico ? "compiler for the Pico" : "Arduino tools"}, so programs can't be built here. Its owner can add ${o.pico ? "it" : "them"}`
-    : `Only the owner of ${here} can build programs. Ask them to open this cell and press Build`;
+    : `Only the server admin can build programs. Ask them to open this cell and press Build`;
   if (!unbuilt) return why;
   return `${why}${missing && unbuilt.servo ? "; this program also needs Arduino's Servo library" : ""}. The example Knob dimmer comes built and plays here right away`;
 }
@@ -409,7 +409,7 @@ export class CodeHost {
     if (p.ref !== undefined && !board) throw new Error(this.onlyWires(p.ref) ?? `${p.ref} isn't an ${BOARDS} in the open schematic`);
     const dir = programDir(codeDir(this.env.folder() ?? this.env.make()), p.program);
     const kb = this.env.kb();
-    if (kb && !/^projects[\\/]/.test(relative(kb, dir)) && !this.env.who(client).owner) throw new Error("Only the owner of this Qixi changes library cells");
+    if (kb && !/^projects[\\/]/.test(relative(kb, dir)) && !this.env.who(client).owner) throw new Error("Only the server admin changes library cells");
     const old = existsSync(dir) ? readCode(dir) : undefined;
     if (old && p.baseHash !== undefined && p.baseHash !== sourceHashOf(sourcesOf(dir))) throw new Error(`${p.program} was changed since you read it: read it again, then write`);
     if (!old && p.baseHash) throw new Error(`There is no program ${p.program} any more`);

@@ -9,6 +9,8 @@
 [data-palette] { color: var(--fg); }
 html, body, #root { margin: 0; height: 100%; background: var(--bg); color: var(--fg); }
 .app { display: flex; flex-direction: column; height: 100dvh; }
+/* Clear of a phone's camera, rounded corners and gesture line where the page reaches the screen's edges: in full screen or from the Home screen (Qixi Q0126). Nothing on a computer. */
+.app { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
 .bar {
   display: flex; flex-wrap: nowrap; align-items: center; gap: 8px 12px;
   padding: 8px 16px; background: var(--bar); border-bottom: 1px solid var(--border); font-size: 14px;
@@ -191,7 +193,7 @@ html, body, #root { margin: 0; height: 100%; background: var(--bg); color: var(-
 .src-buttons button { font: inherit; font-size: 12px; padding: 3px 8px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); color: var(--fg); cursor: pointer; }
 
 @media (max-width: 900px) {
-  .explorer { position: absolute; z-index: 20; top: 0; bottom: 0; left: 0; width: min(300px, 85vw); box-shadow: 4px 0 24px #0003; }
+  :root:not([data-phone]) .explorer { position: absolute; z-index: 20; top: 0; bottom: 0; left: 0; width: min(300px, 85vw); box-shadow: 4px 0 24px #0003; }
   .scrim { display: block; position: absolute; inset: 0; z-index: 19; background: #0003; }
 }
 
@@ -428,6 +430,10 @@ button.icon-round.primary { font-size: 15px; font-weight: 700; }
 .room-name { display: block; min-width: 0; } .room-name span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .room-name .muted { font-size: 12px; }
 .room-files { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; max-width: 100%; } .room-files.mine { align-self: flex-end; align-items: flex-end; max-width: 85%; }
+/* A picture in the talk: one size for all, so the talk doesn't jump when one is loaded. */
+.room-picture { all: unset; box-sizing: border-box; display: grid; place-items: center; width: min(260px, 100%); height: 190px; padding: 4px; overflow: hidden; border: 1px solid var(--border); border-radius: 14px; background: var(--bar); color: var(--fg); font-size: 12px; cursor: pointer; }
+.room-picture:hover, .room-picture:focus-visible { border-color: var(--accent); }
+.room-picture img { max-width: 100%; max-height: 180px; border-radius: 9px; display: block; }
 .room-att { position: relative; } .chat-attach .room-att .close { position: absolute; top: -6px; right: -6px; width: 20px; height: 20px; padding: 0; line-height: 1; border-radius: 50%; }
 .room-doc { align-self: stretch; border: 1px solid var(--border); border-radius: 10px; padding: 6px 10px; font-size: 12px; background: var(--bar); min-width: 0; overflow-wrap: anywhere; }
 .room-doc pre { margin: 0; max-height: 320px; overflow: auto; white-space: pre-wrap; } .room-doc > .md { max-height: 420px; overflow: auto; } .room-doc .md > :first-child { margin-top: 2px; } .room-doc h1 { font-size: 16px; } .room-doc h2 { font-size: 14px; } .room-doc h3 { font-size: 13px; } .room-doc img { max-width: 100%; max-height: 420px; display: block; }
@@ -435,6 +441,27 @@ button.icon-round.primary { font-size: 15px; font-weight: 700; }
 [data-testid="room"] .chat-line, [data-testid="room"] .chat-line .chat-menu-anchor { min-width: 0; } [data-testid="room"] .chat-line-item { white-space: normal; text-align: right; }
 .room-calls { max-height: 260px; overflow-y: auto; max-width: 100%; box-sizing: border-box; }
 .room-calls-note { font-size: 11px; padding: 4px 8px; max-width: 260px; }
+/* The shared task list (Qixi Q0125), and who works on this cell. */
+[data-testid="tasks"] .chat-list > * { flex: none; }
+.task { border: 1px solid var(--border); border-radius: 12px; background: var(--bar); }
+.task-open { all: unset; box-sizing: border-box; display: block; width: 100%; padding: 8px 12px; cursor: pointer; border-radius: 12px; overflow-wrap: anywhere; }
+.task-open:focus-visible { outline: 2px solid var(--accent); }
+.task-open b { display: block; font-weight: 600; }
+.task-who { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; font-size: 12px; color: var(--muted); margin-top: 2px; }
+.task-who.bad, .task-more dd .bad { color: var(--warn); }
+.task-more { padding: 0 12px 10px; display: flex; flex-direction: column; gap: 6px; }
+.task-more dl { margin: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 3px 12px; font-size: 13px; } .task-more dt { color: var(--muted); } .task-more dd { margin: 0; min-width: 0; overflow-wrap: anywhere; } .task-more .task-row { display: contents; } .task-more .task-said { white-space: pre-wrap; }
+.task-more .good { color: var(--good); } .task-more dd .muted { font-size: 12px; }
+.task-more textarea { width: 100%; box-sizing: border-box; font: inherit; font-size: 14px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); color: var(--fg); }
+.task .chat-actions, .task-form .chat-actions, .task-pick .chat-actions, .task-form .pick-row, .task-more .pick-row, .task-pick .pick-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.task-form { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid var(--accent); border-radius: 12px; background: var(--bar); }
+.task-form label { font-size: 12px; color: var(--muted); display: flex; flex-direction: column; gap: 2px; } .task-form input { font: inherit; font-size: 14px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); color: var(--fg); min-width: 0; }
+.task-tabs { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; } .task-tabs .chat-box-spacer { flex: 1; }
+.task-pick { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; font-size: 13px; background: var(--soft); }
+[data-testid="tasks"] .chat-line, [data-testid="tasks"] .chat-line .chat-menu-anchor { min-width: 0; } [data-testid="tasks"] .chat-line-item { white-space: normal; text-align: right; }
+.task-here { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font-size: 12px; color: var(--muted); } .task-here-word { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 1400px) { .task-here-word { max-width: 110px; } }
+@media (max-width: 1050px) { .task-here-word { display: none; } }
 .room-readonly, .room-error, .room-about { padding: 4px 10px; }
 /* "Now on: …" across the transcript when the person moved to another design or item mid-chat (batch 24 item 6, D0447). */
 .chat-divider { display: flex; align-items: center; gap: 8px; margin: 10px 0; color: var(--muted); font-size: 12px; }
@@ -700,14 +727,159 @@ kbd { font-family: "DejaVu Sans Mono", ui-monospace, monospace; font-size: 12px;
   .note-min { min-width: 32px; min-height: 32px; }
 }
 @media (max-width: 700px) {
+  /* The computer's layout in a small window (chosen, or the desktop app's): its bar scrolls. */
   .bar { gap: 6px; padding: 6px 8px; flex-wrap: nowrap; overflow-x: auto; }
-  .bar .brand:not(.brand-button), .bar select[aria-label="Theme"], .bar .status { display: none; }
+  .bar .brand:not(.brand-button), .bar .status { display: none; }
   .bar-right { flex-wrap: nowrap; padding-left: 6px; gap: 6px; }
   .bar select[aria-label="Design"] { min-width: 0; flex: 1 1 auto; }
   .toolbar { flex-wrap: wrap; padding: 4px 6px; }
   .edit-tools { order: 3; width: 100%; justify-content: space-between; }
   .ask { left: 8px; right: 8px; transform: none; }
   .hint { font-size: 12px; }
+}
+
+/* A phone or a tablet (Qixi Q0126; `data-phone`, shell/narrow.ts): the window fills the screen; at the bottom one row of tools and the
+   chat's line, always there. The window ends above them, whatever opens over it, so nothing in it ever moves by itself. */
+:root[data-phone] { --row: 48px; --foot: calc(2 * var(--row) + 14px); --side: min(420px, 87vw); --work: min(340px, 87vw); --foot-l: 6px; --foot-r: 6px; }
+:root[data-phone] .app { padding-bottom: calc(var(--foot) + env(safe-area-inset-bottom)); }
+:root[data-phone] .zh-dock .dv-groupview { border: none; border-radius: 0; box-shadow: none; }
+:root[data-phone] .zh-dock .dv-groupview > .dv-tabs-and-actions-container { display: none; }
+:root[data-phone] .dock .dv-shell { padding: 0 !important; }
+:root[data-phone] .bar-drop { z-index: 1503; background: var(--bar); } :root[data-phone] .bar-drop [role="option"] { padding-top: 9px; padding-bottom: 9px; }
+.phone-rows-at { display: inline-block; width: 0; height: 0; position: absolute; }
+.phone-foot { position: fixed; z-index: 1400; left: calc(var(--foot-l) + env(safe-area-inset-left)); right: calc(var(--foot-r) + env(safe-area-inset-right)); bottom: calc(4px + max(env(safe-area-inset-bottom), var(--phone-keys, 0px))); max-height: calc(100dvh - 12px - var(--phone-keys, 0px)); display: flex; flex-flow: row wrap; align-items: flex-end; gap: 5px 4px; pointer-events: none; font-size: 14px; }
+.app:has(.uink[data-drawing="on"]) .phone-foot, :root:has(.uink[data-drawing="on"]) .phone-foot { z-index: 1501; }
+.phone-foot > * { pointer-events: auto; }
+.phone-foot .chip { min-height: 40px; min-width: 40px; padding: 3px 11px; font-size: 14px; display: inline-flex; align-items: center; justify-content: center; gap: 4px; white-space: nowrap; }
+.phone-sheet .task-here-word { display: inline; max-width: none; white-space: normal; }
+.phone-conn .conn-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; display: inline-block; vertical-align: 1px; }
+/* What is said at the page's bottom stands above the row and the chat's line, never on them. */
+:root[data-phone] :is(.toast, .agent-ink-play) { bottom: calc(var(--foot) + 8px + max(env(safe-area-inset-bottom), var(--phone-keys, 0px))); }
+@media (min-width: 701px) { :root[data-phone] .agent-made { bottom: calc(var(--foot) + 8px + env(safe-area-inset-bottom)); } }
+/* What the bar's things opened under themselves stands in the menu as part of it. */
+.phone-sheet .people-here { flex-wrap: wrap; max-width: 100%; } .phone-sheet .people-pop { position: static; flex: 1 0 100%; box-sizing: border-box; max-width: 100%; max-height: none; margin-top: 5px; }
+.phone-foot .caret { color: var(--muted); font-size: 10px; }
+.phone-name { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.phone-foot .badge { padding: 0 4px; }
+.phone-foot .room-new { margin: 0; }
+/* The row of tools. */
+.phone-tools { order: 5; flex: 1 0 100%; box-sizing: border-box; min-width: 0; height: var(--row); display: flex; align-items: center; gap: 4px; padding: 3px; border: 1px solid var(--border); border-radius: 24px; background: var(--bar); box-shadow: var(--shadow); }
+.phone-tools > .chip { flex: none; }
+.phone-title { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+/* Which cell it is, where the row has room for it: a schematic's row on a phone hasn't. */
+.phone-about { overflow: hidden; text-overflow: ellipsis; flex: 0 1000 auto; min-width: 0; font-weight: 400; }
+@media (max-width: 700px), (max-height: 500px) { .phone-tools:has(.phone-undo) .phone-about { display: none; } }
+.phone-tools > .phone-windows { flex: 0 1 auto; min-width: 0; font-weight: 600; }
+.phone-tools > .phone-tool { flex: 0 1 auto; min-width: 60px; }
+.phone-tools > .draw-toggle { margin-left: auto; }
+.phone-tools > .draw-toggle.on { background: var(--accent); color: var(--bar); font-weight: 600; }
+.phone-ink { display: contents; } .phone-ink[hidden] { display: none; }
+.phone-ink .ink-tools { position: static; display: flex; flex-wrap: nowrap; flex: 1 1 auto; justify-content: flex-start; gap: 3px; padding: 0; margin: 0; border: none; background: none; box-shadow: none; min-width: 0; max-width: none; transform: none; overflow: visible; }
+.phone-ink .ink-tools :is(.chip, .mini, button.primary) { min-height: 40px; min-width: 40px; padding: 3px 9px; font-size: 13.5px; }
+.phone-ink .ink-tools kbd, .phone-ink .ink-tools .sep { display: none; }
+.ink-swatch.ink-more-button { gap: 4px; font-size: 10px; }
+.ink-more { position: absolute; z-index: 3; left: 0; right: 0; bottom: calc(100% + 5px); display: flex; flex-wrap: wrap; gap: 5px; padding: 8px; max-height: 55vh; overflow-y: auto; border: 1px solid var(--border); border-radius: 22px; background: var(--bar); box-shadow: var(--shadow); }
+.phone-tools { position: relative; }
+.ink-more .ink-menu { position: static; } .ink-more .ink-menu-wrap { flex-wrap: wrap; }
+/* A menu over the row: what the button behind it offers. */
+.phone-sheet { order: 1; flex: 1 0 100%; box-sizing: border-box; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 5px; padding: 8px; max-height: calc(100dvh - var(--foot) - 24px - var(--phone-keys, 0px)); overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--border); border-radius: 22px; background: var(--bar); box-shadow: var(--shadow); }
+.phone-sheet[hidden] { display: none; }
+.phone-sheet h4 { flex: 1 0 100%; box-sizing: border-box; margin: 3px 0 0; padding: 0 8px; font-size: 12px; font-weight: 500; color: var(--muted); }
+.phone-sheet p { flex: 1 0 100%; box-sizing: border-box; margin: 0; padding: 0 8px; font-size: 13px; }
+.phone-says { padding: 0 11px; }
+.phone-window { display: inline-flex; max-width: 100%; min-width: 0; gap: 2px; }
+.phone-window .chip:first-child { min-width: 0; border-radius: 999px 6px 6px 999px; } .phone-window .chip:last-child { border-radius: 6px 999px 999px 6px; }
+/* A window's own rows in it: the same controls, wrapped, high enough for a finger. */
+.phone-rows { flex: 1 0 100%; min-width: 0; } .phone-rows:empty { display: none; }
+.phone-rows :is(.edit-tools, .win-bar, .cell-row, .key-strip, .nl-tools, .system-bar) { position: static; display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 5px; width: 100%; box-sizing: border-box; padding: 2px 0; margin: 0; border: none; border-radius: 0; background: none; box-shadow: none; overflow: visible; white-space: normal; container-type: normal; }
+.phone-rows :is(.edit-tools, .win-bar, .cell-row, .key-strip, .nl-tools, .system-bar, .seg) :is(button, input, select) { min-height: 40px; font-size: 14px; }
+.phone-rows .edit-tools button { border: 1px solid var(--border); border-radius: 999px; background: var(--bg); padding: 3px 11px; }
+.phone-rows .edit-tools button.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 18%, transparent); }
+.phone-rows :is(.sep, kbd, .key-strip-ctx, .edit-tools button:disabled) { display: none; }
+.phone-rows .win-find { flex: 1 1 160px; max-width: none; margin: 0; }
+/* The chat, closed: its line, what waits to be sent, its questions and its last two messages, as items of the foot (its boxes are not drawn). */
+:root[data-phone]:not([data-phone-chat]) .phone-foot :is(.phone-chat, .nl-chat, .chat-frame, .chat:not([hidden])) { display: contents; }
+:root[data-phone]:not([data-phone-chat]) .phone-foot :is(.chat-head, .chat-line, .chat-chats, .chat-settings) { display: none; }
+.phone-to { order: 7; flex: none; max-width: 34%; min-height: 48px; box-shadow: var(--shadow); background: var(--bar); position: relative; } .phone-foot .phone-to { min-height: 48px; border-radius: 24px; }
+.phone-foot .chat-input { order: 8; }
+.phone-foot :is(.chat-attach, .chat-queued, .chat-refs, .chat-consent, .chat-camera, .room-error, .room-about, .room-note, .room-readonly) { order: 6; flex: 1 0 100%; box-sizing: border-box; margin: 0; padding: 5px 8px; border: 1px solid var(--border); border-radius: 14px; background: var(--bar); }
+/* In the whole chat they stand above one another: only as high as they are, or the box and Send are pushed off the page. */
+:root[data-phone-chat] .phone-foot :is(.chat-attach, .chat-queued, .chat-refs, .chat-consent, .chat-camera, .room-error, .room-about, .room-note, .room-readonly) { flex: none; max-height: 35%; overflow-y: auto; }
+.phone-foot .chat-attach img { max-height: 56px; max-width: 90px; } .phone-foot .chat-attach figure { max-width: 110px; }
+:root[data-phone]:not([data-phone-chat]) .phone-foot .chat-input { flex: 1 1 0; min-width: 0; padding: 0; border: none; background: none; }
+.phone-foot .chat-box { flex-direction: row; align-items: flex-end; gap: 4px; padding: 3px; border-radius: 24px; background: var(--bar); box-shadow: var(--shadow); }
+.phone-foot .chat-box-row { display: contents; } .phone-foot .chat-box-spacer { display: none; }
+.phone-foot .chat-box textarea { order: 2; flex: 1 1 0; width: 0; min-width: 0; font-size: 16px; line-height: 22px; padding: 9px 2px; min-height: 40px; max-height: 140px; }
+.phone-foot .chat-box textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.phone-foot .chat-plus { order: 1; } .phone-foot .chat-box-row > :not(.chat-plus) { order: 3; }
+.phone-foot .chat-box .icon-round { width: 40px; height: 40px; min-width: 40px; }
+/* Send once there is something, else the microphone. */
+.phone-foot .chat-send:disabled { display: none; } .phone-foot .chat-box-row:has(.chat-send:not(:disabled)) .mic-idle { display: none; }
+/* The talk over the drawing. What isn't a bubble lets the finger through. */
+:root[data-phone]:not([data-phone-chat]) .phone-foot .chat-middle { order: 3; flex: 1 0 100%; min-width: 0; pointer-events: none; }
+:root[data-phone]:not([data-phone-chat]) .phone-foot .chat-list { flex: none; padding: 0; gap: 5px; align-items: flex-start; overflow: visible; }
+:root[data-phone]:not([data-phone-chat]) .phone-foot .chat-list > * { display: none; }
+:root[data-phone]:not([data-phone-chat]) .phone-foot .chat-list > :is(.msg-user, .room-msg, .chat-card, .msg-error, :has(> .msg-ai), :has(> .msg-error), :has(> .msg-info.md)):nth-last-child(-n+2 of .msg-user, .room-msg, .chat-card, .msg-error, :has(> .msg-ai), :has(> .msg-error), :has(> .msg-info.md)) { display: block; pointer-events: auto; cursor: pointer; box-sizing: border-box; max-width: min(82%, 420px); max-height: 96px; overflow: hidden; margin: 0; padding: 7px 12px; border: 1px solid var(--border); border-radius: 16px 16px 16px 5px; background: var(--bar); box-shadow: var(--shadow); font-size: 14px; }
+:root[data-phone]:not([data-phone-chat]) .phone-foot .chat-list > :is(.msg-user, .room-msg.mine) { align-self: flex-end; border-radius: 16px 16px 5px 16px !important; background: color-mix(in srgb, var(--accent) 14%, var(--bar)) !important; }
+:root[data-phone]:not([data-phone-chat]) .phone-foot .room-msg.mine > .msg-user { background: none; padding: 0; max-width: 100%; }
+:root[data-phone]:not([data-phone-chat]) .phone-foot .room-msg .room-more { display: none; }
+:root[data-phone]:not([data-phone-chat]) .phone-foot .chat-list > .chat-thinking { display: block; padding: 4px 12px; border-radius: 14px; background: var(--bar); border: 1px solid var(--border); }
+/* A question waits for an answer: whole, with its buttons, also while the talk is hidden or another room is written to. */
+:root[data-phone]:not([data-phone-chat]) .phone-foot .chat-list > .chat-permission:not(.done) { display: flex; pointer-events: auto; box-sizing: border-box; width: 100%; max-width: 420px; max-height: 50dvh; overflow-y: auto; margin: 0; background: var(--bar); box-shadow: var(--shadow); }
+:root[data-phone]:not([data-phone-chat]) .phone-foot .chat-list > .room-msg:has(.chat-permission) { display: block !important; max-height: 50dvh; overflow-y: auto; pointer-events: auto; }
+.lab-alloff-phone { display: flex; justify-content: flex-end; padding: 4px 6px; } .lab-alloff-phone button { min-height: 40px; }
+.phone-foot .chat-permission-actions .mini { min-height: 40px; padding: 3px 14px; font-size: 14px; }
+:root[data-phone]:not([data-phone-chat]) .phone-foot .chat[hidden]:has(.chat-permission:not(.done)) { display: contents; }
+:root[data-phone]:not([data-phone-chat]) .phone-foot .chat[hidden] :is(.chat-input, .chat-attach, .chat-queued, .chat-refs, .chat-list > :not(.chat-permission:not(.done))) { display: none !important; }
+:root[data-phone]:not([data-phone-chat]) .phone-foot:is([data-tucked], [data-menu]) .chat-list > :not(.chat-permission, :has(.chat-permission)) { display: none !important; }
+:root[data-phone-chat] .phone-foot .chat-frame:has(> .chat[hidden] .chat-permission:not(.done)) { flex-direction: column; }
+:root[data-phone-chat] .phone-foot .chat[hidden]:has(.chat-permission:not(.done)) { display: block; order: -1; flex: none; height: auto; max-height: 50%; overflow-y: auto; }
+:root[data-phone-chat] .phone-foot .chat[hidden]:has(.chat-permission:not(.done)) :is(.chat-middle, .chat-list) { display: block; flex: none; height: auto; overflow: visible; }
+:root[data-phone-chat] .phone-foot .chat[hidden] > :not(.chat-middle), :root[data-phone-chat] .phone-foot .chat[hidden] :is(.chat-list > :not(.chat-permission:not(.done))) { display: none !important; }
+.phone-talk { order: 2; flex: 1 0 100%; display: flex; pointer-events: none !important; } .phone-foot .phone-talk .chip { pointer-events: auto; min-height: 32px; font-size: 13px; background: var(--bar); box-shadow: var(--shadow); }
+.phone-foot[data-menu] .phone-talk, :root[data-phone-keys] .phone-foot[data-typing] :is(.phone-talk, .phone-tools) { display: none; }
+.phone-foot:not([data-tucked]):not(:has(.chat:not([hidden]) .chat-list > :is(.msg-user, .room-msg, .chat-card, .msg-error, :has(> .msg-ai), :has(> .msg-error), :has(> .msg-info.md)))) .phone-talk { display: none; }
+/* The whole chat, at the right: the same foot, as a panel. Its line is in it, so there is one. */
+:root[data-phone-chat] .phone-foot { left: auto; top: calc(6px + env(safe-area-inset-top)); width: var(--side); box-sizing: border-box; flex-flow: column nowrap; align-items: stretch; gap: 6px; padding: 8px; pointer-events: auto; border: 1px solid var(--border); border-radius: 22px; background: var(--bar); box-shadow: 0 8px 30px #0004; max-height: none; }
+:root[data-phone-chat] .phone-foot > :is(.phone-talk, .phone-tools) { display: none; }
+:root[data-phone-chat] .phone-foot > .phone-sheet { flex: none; }
+.phone-chat-head { order: 1; flex: none; display: flex; align-items: center; gap: 8px; padding-left: 8px; } .phone-chat-head b { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .phone-chat-head .muted { flex: 1; font-size: 12px; min-width: 0; }
+.phone-shut { margin-left: auto; flex: none; }
+:root[data-phone-chat] .phone-to { order: 2; align-self: flex-start; max-width: 100%; box-shadow: none; }
+:root[data-phone-chat] .phone-chat { order: 3; flex: 1; min-height: 0; } :root[data-phone-chat] .phone-chat .nl-chat { height: 100%; }
+:root[data-phone-chat] .phone-foot .chat { background: none; font-size: 14px; }
+:root[data-phone-chat] .phone-foot .chat-input { padding: 6px 0 2px; border: none; }
+:root[data-phone] .phone-foot .mini { min-height: 40px; padding: 3px 12px; font-size: 13.5px; }
+/* Workspace and Files, at the left. */
+.phone-files { position: fixed; z-index: 1402; left: calc(6px + env(safe-area-inset-left)); top: calc(6px + env(safe-area-inset-top)); bottom: calc(6px + env(safe-area-inset-bottom)); width: var(--work); box-sizing: border-box; overflow: hidden; border: 1px solid var(--border); border-radius: 22px; background: var(--bar); box-shadow: 0 8px 30px #0004; padding: 8px; }
+.phone-files[hidden] { display: none; }
+.phone-files > .phone-shut { position: absolute; right: 8px; top: 8px; min-height: 40px; padding: 3px 14px; }
+.phone-files .explorer button { min-height: 36px; }
+.files-tab.in-window { flex: none; display: flex; height: auto; padding: 0 76px 6px 0; gap: 4px; }
+.files-tab.in-window .files-tab-button.on { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+.files-tab.in-window .files-tab-button { min-height: 40px; padding: 3px 12px; font-size: 14px; opacity: 1; }
+/* Room beside the window (the width is phone-side.ts's `wide`): the panels stand beside the drawing, not over it. */
+@media (min-width: 701px) {
+  :root[data-phone] { --side: min(420px, 42vw); --work: min(340px, 36vw); }
+  :root[data-phone-chat] { --foot-r: calc(var(--side) + 12px); } :root[data-phone-files] { --foot-l: calc(var(--work) + 12px); }
+  :root[data-phone-chat] .app { padding-right: calc(var(--side) + 12px + env(safe-area-inset-right)); } :root[data-phone-files] .app { padding-left: calc(var(--work) + 12px + env(safe-area-inset-left)); }
+  :root[data-phone-chat] .phone-foot { right: calc(6px + env(safe-area-inset-right)); }
+  :root[data-phone-chat] .phone-foot > .phone-tools { display: flex; position: fixed; left: calc(var(--foot-l) + env(safe-area-inset-left)); right: calc(var(--foot-r) + env(safe-area-inset-right)); bottom: calc(4px + env(safe-area-inset-bottom)); }
+  :root[data-phone-chat] .app { padding-bottom: calc(var(--row) + 10px + env(safe-area-inset-bottom)); }
+  :root[data-phone-chat] .phone-foot[data-menu]:not([data-menu="readers"]) > .phone-sheet { position: fixed; left: calc(var(--foot-l) + env(safe-area-inset-left)); right: calc(var(--foot-r) + env(safe-area-inset-right)); bottom: calc(var(--row) + 10px + env(safe-area-inset-bottom)); }
+}
+/* On its side: tools and the chat's line in one row, one bubble. */
+@media (min-width: 701px) and (max-height: 500px) {
+  :root[data-phone] { --foot: calc(var(--row) + 8px); }
+  .phone-tools { flex: 0 1 auto; order: 6; max-width: 52%; } .phone-tools > .draw-toggle { margin-left: 0; }
+  .phone-foot :is(.chat-attach, .chat-queued, .chat-refs) { order: 5; }
+  .phone-to { max-width: 16%; }
+  /* The files beside it: who reads it and Undo give way (both are a tap away), so the names and the box can be read. */
+  :root[data-phone-files] .phone-foot :is(.phone-to, .phone-undo) { display: none; }
+  :root[data-phone]:not([data-phone-chat]) .phone-foot .chat-list { align-items: flex-end; }
+  :root[data-phone]:not([data-phone-chat]) .phone-foot .chat-list > :not(.chat-permission):not(:nth-last-child(1 of .msg-user, .room-msg, .chat-card, .msg-error, .chat-permission, :has(> .msg-ai), :has(> .msg-error), :has(> .msg-info.md))) { display: none !important; }
+  .phone-talk { order: 4; flex: none; position: absolute; left: 0; bottom: calc(100% + 5px); }
+  :root[data-phone-chat] .phone-foot > .phone-tools { max-width: none; } :root[data-phone-chat] .app { padding-bottom: calc(var(--foot) + env(safe-area-inset-bottom)); }
 }
 
 /* Import / export wizards for other tools (D0054) */
@@ -1379,9 +1551,10 @@ body:has(> .popout-note) > .dv-popout-window { position: relative !important; fl
   background: var(--panel); color: var(--fg); border: 1px solid var(--border);
   box-shadow: var(--shadow); backdrop-filter: blur(6px); font-size: 12px; touch-action: manipulation;
 }
-.ink-tools.at-left { justify-content: flex-start; } /* a narrow phone: the tools start at the left (batch 50 item 14) */
 .ink-tools :is(.chip, .mini, button.primary) { min-height: 30px; padding: 3px 12px; font-size: 12px; white-space: nowrap; display: inline-flex; align-items: center; gap: 2px; }
 .ink-tools .mini:disabled, .ink-tools .chip:disabled { opacity: 0.5; cursor: default; }
+/* A finger has no keys: their letters go, so the buttons are narrower (Ben, 2026-12-28). */
+@media (pointer: coarse) { .ink-tools kbd, .key-strip-k kbd { display: none; } }
 .ink-tools kbd { font-size: 10.5px; padding: 0 4px; color: var(--muted); }
 .ink-tools .sep { width: 1px; align-self: stretch; background: var(--border); margin: 2px 2px; }
 /* Colour swatches stay round; picked, the .chip.on ring in --accent. */

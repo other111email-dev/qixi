@@ -46,7 +46,7 @@ function Ask({ a, client, act, toast }: { a: AccessAsk; client: SettingsClient; 
       {a.like && <span>It is called like {a.like}, who is here already. That doesn't mean it is {a.like}.</span>}
       <span className="chat-actions">
         <input className="field-input" aria-label={`Name here for ${who}`} placeholder="Their name here" value={name} onChange={(e) => setName(e.target.value)} />
-        <select aria-label={`Permissions for ${who}`} value={level} onChange={(e) => setLevel(e.target.value as Level)}><option value="viewer">View</option><option value="editor">Edit</option></select>
+        <select aria-label={`Permissions for ${who}`} value={level} onChange={(e) => setLevel(e.target.value as Level)}><option value="viewer">Viewer</option><option value="editor">Editor</option></select>
         <button type="submit" className="primary" disabled={!name.trim()}>Let in</button>
         <button type="button" className="mini" title="This account can't ask again. A link from you still works" onClick={() => void act(client.call("access.refuse", { id: a.id }))}>No</button>
       </span>

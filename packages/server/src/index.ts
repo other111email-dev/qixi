@@ -356,6 +356,8 @@ export function attachSession(http: Server, roots: DesignRoots, opts: HostOption
     };
     http.on("close", () => void mcp?.then((m) => m.close()));
   }
+  // An outside agent that waits to be called (Q0124): with a token for only that.
+  gate.watching = (_req, res, token) => session.watching(res, token);
   // Compression per connection (F28, Q0054): none from this computer (it would only cost CPU), permessage-deflate for
   // connections from other machines (a phone paired on the LAN, later a remote server), small messages left as they are.
   const wssLocal = new WebSocketServer({ noServer: true, perMessageDeflate: false });

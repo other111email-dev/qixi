@@ -8,7 +8,7 @@ import { useSyncExternalStore } from "react";
 
 export type ScreenKind = "phone" | "computer";
 /** This window's kind, by narrowWindow's width (windows.tsx; not imported, to keep this small). */
-export const screenKind = (): ScreenKind => (typeof window !== "undefined" && window.innerWidth < 700 ? "phone" : "computer");
+export const screenKind = (): ScreenKind => (typeof window !== "undefined" && window.innerWidth <= 700 ? "phone" : "computer");
 
 const KEY = "qixi.viewCube.";
 const chosen: Partial<Record<ScreenKind, boolean>> = {};

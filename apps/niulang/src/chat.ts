@@ -116,6 +116,7 @@ export function chatReady(s: ChatStatus | undefined): { model?: string; ready: b
 /** The session's chat as a ChatHost; status and commands are read when used (the app's latest). */
 export function niulangChatHost(client: ChatClient, live: { current: { commands: SlashCommand[]; status: ChatStatus | undefined; settled?: () => Promise<unknown> } }, rooms?: ChatRoomsHost): ChatHost {
   return {
+    connection: client,
     status: () => chatReady(live.current.status),
     send: (text, attachments, focus) => client.call("chat.send", { text, ...(attachments.length ? { attachments } : {}), ...(focus ? { focus } : {}) }).then(() => undefined),
     onEvent: (fn) => client.on("chat", fn),

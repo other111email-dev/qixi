@@ -77,6 +77,15 @@ test("Zhinü: alone nothing of it; then two people and an agent write in General
   test.setTimeout(240_000);
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
+  // Holds back the start of a thread, as a slow connection does (below).
+  let holdStart = false, letGo = () => {};
+  await page.routeWebSocket(/\/rpc/, (ws) => {
+    const server = ws.connectToServer();
+    ws.onMessage((m) => {
+      if (holdStart && String(m).includes('"rooms.start"')) letGo = () => server.send(m);
+      else server.send(m);
+    });
+  });
   await signIn(page, link);
   ben = await sessionOf(page);
   await menu(page).click();
@@ -137,13 +146,46 @@ test("Zhinü: alone nothing of it; then two people and an agent write in General
   expect(download.suggestedFilename()).toBe("qixi-setup-report.md");
   expect(readFileSync(await download.path(), "utf8")).toContain("I asked for a key.");
 
+  // A picture is seen in the talk; a photo goes as a smaller JPEG without what the camera wrote in it.
+  const photo = await page.evaluate(async () => {
+    const c = document.createElement("canvas");
+    c.width = 3000;
+    c.height = 2000;
+    c.getContext("2d")!.fillRect(0, 0, 900, 900);
+    const b = new Uint8Array(await (await new Promise<Blob | null>((ok) => c.toBlob(ok, "image/jpeg")))!.arrayBuffer());
+    return [...b];
+  });
+  const exif = Buffer.from("Exif\0\0a secret place"), length = Buffer.from([0xff, 0xe1, 0, exif.length + 2]);
+  await room.locator('input[type="file"]').setInputFiles({ name: "board.JPG", mimeType: "image/jpeg", buffer: Buffer.concat([Buffer.from(photo.slice(0, 2)), length, exif, Buffer.from(photo.slice(2))]) });
+  await expect(room.locator(".room-att img")).toHaveCount(1);
+  await say(page, "My board");
+  await expect.poll(() => room.locator(".room-picture img").evaluateAll((x) => x.map((i) => (i as HTMLImageElement).naturalWidth))).toEqual([2048]);
+  const sent = (await ben.call("rooms.read", { room: "general", limit: 5 })).messages.flatMap((m) => m.files ?? []).find((f) => f.name === "board.jpg")!;
+  expect(Buffer.from((await ben.call("rooms.file", { room: "general", file: sent.id })).data, "base64").includes("secret place")).toBe(false);
+  await room.getByRole("button", { name: "Picture board.jpg" }).click();
+  await expect(room.getByTestId("room-doc").locator("img")).toHaveCount(1);
+
+  // His agent listens (Q0124): the line says so, and what he writes after its answer to him, without @, ends its request.
+  await say(george, "@my agent did you order them?");
+  await expect.poll(() => run("rooms_read")).toContain("did you order them?");
+  await run("rooms_write", { room: "general", text: "No, only checked." });
+  await expect(george.getByTestId("room")).toContainText("No, only checked.");
+  const [, watchToken, watchUrl] = /Bearer (\S+)" "(\S+)"/.exec(await run("rooms_watch"))!;
+  const held = fetch(watchUrl!, { headers: { authorization: `Bearer ${watchToken}` } }).then((r) => r.text());
+  await expect(george.getByRole("button", { name: /^When my agent is called: .* listening/ })).toBeVisible();
+  await shot(george, "2b-listening");
+  await say(george, "And the value of R1?");
+  await expect(george.getByText("Your agent gets this too, since it just answered you here.")).toBeVisible();
+  expect(await held).toContain("Qixi: CALLED");
+  await expect(george.getByRole("button", { name: /^When my agent is called: .* listening/ })).toHaveCount(0);
+
   // A page someone sends is never shown.
   await room.locator('input[type="file"]').setInputFiles({ name: "page.html", mimeType: "text/html", buffer: Buffer.from("<script>window.hit=1</script><h1>Hi</h1>") });
   await expect(room.locator(".room-att")).toHaveCount(1);
   await shot(page, "3-room");
   await say(page, "Thanks!\nAnd here is mine.");
   await expect(room.locator(".room-att")).toHaveCount(0);
-  await room.locator(".room-card").last().click();
+  await room.locator(".room-card", { hasText: "HTML" }).click();
   await expect(room.getByTestId("room-doc").last()).toContainText("doesn't show this kind of file");
   await shot(page, "4-files");
 
@@ -152,7 +194,15 @@ test("Zhinü: alone nothing of it; then two people and an agent write in General
   await expect(page.locator(".chat-tab-where")).toHaveText("everyone in this knowledge base");
   await expect(page.locator(".room-msg")).toHaveCount(0); // nothing of General in it
   await shot(page, "5-new-thread");
+  // While it starts, someone writes elsewhere: a newer list without the thread is no reason to leave it (batch 57).
+  holdStart = true;
+  const news = page.getByTestId("room-list").locator(".room-new");
+  const before = await news.count();
   await say(page, "Which colour do we want?\nI can order the LED.");
+  await g.call("rooms.write", { room: "general", text: "Meanwhile, something else." });
+  await expect(news).toHaveCount(before + 1);
+  holdStart = false;
+  letGo();
   await expect(page.locator(".chat-tab")).toContainText("Which colour do we want?");
   await expect(george.getByTestId("room-list")).toContainText("Which colour do we want?");
   await expect(george.getByTestId("room-list").locator(".room-new")).toHaveCount(1);
@@ -181,10 +231,17 @@ test("Zhinü: alone nothing of it; then two people and an agent write in General
   await expect(page.locator(".chat-frame > .chat .chat-welcome")).toBeVisible();
   await expect(chat(page).locator(".chat-chats")).not.toContainText("Which colour");
 
-  // A phone.
+  // A phone (Q0126): the room stays, and its line says which it is and who reads along.
   await george.setViewportSize({ width: 390, height: 780 });
   await george.waitForTimeout(500);
-  await expect(george.getByText("Read by everyone on this server")).toBeVisible();
+  await expect(george.getByRole("button", { name: "Who reads it: General" })).toBeVisible();
+  await expect(george.getByTestId("room").getByPlaceholder("Write to everyone on this server")).toBeVisible();
+  // Who reads it is chosen beside the box; the whole talk opens at the side (Q0126).
+  await george.getByRole("button", { name: /^Who reads it/ }).click();
+  await george.getByRole("group", { name: "Who reads it" }).getByRole("button", { name: "General" }).click();
+  await george.getByRole("button", { name: /^Windows:/ }).click();
+  await george.getByRole("button", { name: "Whole chat" }).click();
+  await expect(george.getByText("Read by everyone on this server").first()).toBeVisible();
   await shot(george, "6-phone");
   expect(await george.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   expect(errors).toEqual([]);

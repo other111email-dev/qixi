@@ -28,6 +28,7 @@ export const zhinuChatInk: Pick<ChatHost, "attachInk"> = {
 /** The session's chat as a ChatHost; the commands and status are read when used (the panel's latest). */
 export function zhinuChatHost(client: SessionClient, live: { current: { commands: SlashCommand[]; status: { model?: string; ready: boolean } } }, rooms?: Pick<ChatRoomsHost, "show" | "here">): ChatHost {
   return {
+    connection: client,
     status: () => live.current.status,
     send: (text, attachments, focus) => client.call("chat.send", { text, ...(attachments.length ? { attachments } : {}), ...(focus ? { focus } : {}) }).then(() => undefined),
     onEvent: (fn) => client.on("chat", fn),
@@ -46,7 +47,7 @@ export function zhinuChatHost(client: SessionClient, live: { current: { commands
     },
     attachInk: zhinuChatInk.attachInk,
     // Shared rooms (Qixi Q0122), while the add-on is on.
-    ...(rooms ? { rooms: { ...rooms, call: (m, p) => client.call(m, p as never) as never, on: (fn) => client.on("rooms", (e) => fn(e.room)) } satisfies ChatRoomsHost } : {}),
+    ...(rooms ? { rooms: { ...rooms, call: (m, p) => client.call(m, p as never) as never, on: (fn) => client.on("rooms", (e) => fn(e.room)), onTasks: (fn) => client.on("tasks", fn) } satisfies ChatRoomsHost } : {}),
     // Claude Code's cards and mode (Qixi Q0015).
     agent: {
       answer: (id, answer) => client.call("chat.permission", { id, answer }).then(() => undefined),

@@ -125,7 +125,7 @@ describe.skipIf(!ngspice.available)("simulations on a server", () => {
       { analysis: { kind: "op" }, step: { ref: "R1", values: [`1k${evil}`] } },
       { analysis: { kind: "tran", stop: `1m>${out}` } },
     ];
-    for (const r of runs) expect(await why(eve.call("sim.run", { ...r, record: false } as never)), JSON.stringify(r)).toMatch(/one word|owner of this Qixi/);
+    for (const r of runs) expect(await why(eve.call("sim.run", { ...r, record: false } as never)), JSON.stringify(r)).toMatch(/one word|for the server admin only/);
     // The same through a setup's values.
     expect(await why(eve.call("sim.setup.edit", { why: "x", ops: [{ op: "variable.set", variable: { name: "a", value: `1${evil}` } }] } as never))).toMatch(/SPICE value/);
     expect(existsSync(out)).toBe(false);
@@ -154,15 +154,15 @@ describe.skipIf(!ngspice.available)("simulations on a server", () => {
     holds(saved.log);
     // Files of the server, and code models that start programs, stay the owner's, on their own or beside a script.
     for (const line of [".include /etc/passwd", `.include ${process.env.ZHINU_CONFIG_DIR}/access.json`, ".lib ../../../x.lib tt", '.model p d_process(process_file="/bin/sh")'])
-      for (const text of [`${line}\n.op`, script().replace(".control", `${line}\n.control`)]) expect(await why(ada.call("sim.run", { text, record: false } as never)), line).toMatch(/owner of this Qixi/);
+      for (const text of [`${line}\n.op`, script().replace(".control", `${line}\n.control`)]) expect(await why(ada.call("sim.run", { text, record: false } as never)), line).toMatch(/server admin/);
     // Ada's own AI writes one: it may be kept, and runs only after the owner's yes.
     const ai = await page("Ada", "editor", { kind: "agent", id: "chat-1", model: "some-model", provider: "test", onBehalfOf: "Ada" });
     expect(await why(ai.call("sim.run", { text: script(), record: false } as never))).toMatch(/only after the person approves|owner/);
     await write(ai, "ais", script("echo hi"));
     expect(await file(ada, "ais")).toMatchObject({ needsApproval: true });
-    for (const c of [ada, ai]) expect(await why(c.call("sim.run", { sim: "ais", record: false } as never))).toMatch(/owner|approve/);
+    for (const c of [ada, ai]) expect(await why(c.call("sim.run", { sim: "ais", record: false } as never))).toMatch(/server admin|approve/);
     const f = await file(ada, "ais");
-    expect(await why(ada.call("dispatch", { commands: { type: "sim.file.approve", args: { name: "ais", hash: f.hash } } } as never))).toMatch(/owner of this Qixi/);
+    expect(await why(ada.call("dispatch", { commands: { type: "sim.file.approve", args: { name: "ais", hash: f.hash } } } as never))).toMatch(/server admin/);
     const owner = await page("Olga", "owner");
     await owner.call("dispatch", { commands: { type: "sim.file.approve", args: { name: "ais", hash: f.hash } } } as never);
     expect(await why(ada.call("sim.run", { sim: "ais", record: false } as never))).toBe("");

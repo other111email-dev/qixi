@@ -10,6 +10,7 @@
  */
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
+import type { ServerResponse } from "node:http";
 import { homedir, tmpdir } from "node:os";
 import { spawn } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -113,7 +114,7 @@ import {
   designKey,
   refOfSymbol,
   SIM_KEEP_RAW_DEFAULT,
-  checkFootprints, compareFootprintPads, footprintPadNumbers, partNumbersOf, partSymbol, type Prefs, type PythonPrefs, type ShownTo, checkBomView, type WholeBom } from "@zhinu/core";
+  checkFootprints, compareFootprintPads, footprintPadNumbers, partNumbersOf, partSymbol, type Prefs, type PythonPrefs, type ShownTo, checkBomView, ROOM_WATCH_PATH, type WholeBom, type Transaction } from "@zhinu/core";
 import { compareConnectivity, toSimpleNets, exportNetlist, importAltium, importKicadSchematic, importOrcad, importPadsLogic, isStepFile, NETLIST_KINDS, netlistCommands, parseNetlist, parseSymbolLibrary } from "@zhinu/kicad-io";
 import { isAbsolute, join } from "node:path";
 import { AiHost } from "./ai/host.ts";
@@ -146,6 +147,7 @@ import { backupHandlers } from "./backups/download.ts";
 import { forgetPerson, forgottenIn, keepForgotten } from "./access/forget.ts";
 import { accessHandlers, accessMe } from "./access/handlers.ts";
 import { CHAT_WRITES, checkEditorParams, EVENT_ACCESS, type GuardContext, GUARDS, LONG_WORK, METHOD_ACCESS, sharedKbPath } from "./access/methods.ts";
+import { checkKeeper, keeperMay, NOT_WHILE_PAUSED, PAUSED } from "./access/keeper.ts";
 import { type Named, personKey, rightsOf, samePerson } from "./access/store.ts";
 import { type Asker, cellBy, examplesBy, isMine, madeBy, projectBy } from "./whose.ts";
 import { topCell } from "@zhinu/board";
@@ -207,9 +209,13 @@ import { kbInkHandlers } from "./kb-ink.ts";
 import { keepThis } from "./kb-keep.ts";
 import { LabHostState } from "./lab.ts";
 import { capturesOf, findingsSeen, keptFrom, othersCaptures, SharedLab, unseenBy, withoutOwnCaptures } from "./lab-shared.ts";
-import { Rooms } from "./rooms/rooms.ts";
+import { Rooms, type RoomsHost } from "./rooms/rooms.ts";
+import { say as sayWatch } from "./rooms/watch.ts";
 import { servesTheServer } from "./several.ts";
 import { programName } from "./rooms/program-name.ts";
+import { sameWhom, type Whom } from "./rooms/store.ts";
+import { cellLinks, type CellNow, changeIn } from "./tasks/cells.ts";
+import { Tasks } from "./tasks/tasks.ts";
 import { BigPlots } from "./plot-big.ts";
 import { diagnosisHandlers } from "./diagnosis.ts";
 import { deviceOf, isAgentBrowser, SessionMapHost } from "./session-map.ts";
@@ -336,7 +342,7 @@ for (const m of ["kb.ink.put", "kb.ink.remove", "kb.ink.through", "kb.ink.across
 METHOD_CAPABILITIES["kb.conflicts.resolve"] = "edit_design";
 
 /** Session methods implemented by an add-on's own handler factory, built only while it is on (D0127). */
-type AddonMethod = Extract<keyof Methods, `system.${string}` | `interconnect.${string}` | `faults.${string}` | `parasitics.${string}` | `answers.${string}` | `lab.${string}` | `rooms.${string}` | `units.${string}` | `bringup.${string}` | `diagnosis.${string}`>;
+type AddonMethod = Extract<keyof Methods, `system.${string}` | `interconnect.${string}` | `faults.${string}` | `parasitics.${string}` | `answers.${string}` | `lab.${string}` | `rooms.${string}` | `tasks.${string}` | `units.${string}` | `bringup.${string}` | `diagnosis.${string}`>;
 type CoreMethod = Exclude<keyof Methods, AddonMethod>;
 
 const host: Host = { now: () => new Date().toISOString(), newId: () => randomUUID() };
@@ -404,6 +410,8 @@ class RawJson {
   }
 }
 
+/** Who is here and what they say to each other: not for somebody who only looks at the shared one, as everybody on the server may (Q0142). */
+const OF_ITS_PEOPLE = new Set(["presence", "people", "pointer", "rooms", "tasks", "labShared"]);
 /** What an editor may still call when the disk is full (Q0059): it stops something, or changes no file. */
 const STOPS = new Set(["jobs.list", "jobs.cancel", "sim.runs.stop", "selection.set", "live.do"]);
 /** A connection too many that never says a word is closed after this: a page says hello at once. */
@@ -579,6 +587,8 @@ interface ChatHome {
 /** How many times a cell was loaded into an engine in this process: a test hook (batch 30 e4: cell.outline loads none). */
 export const designLoads = { count: 0 };
 
+/** For who may edit, and they change nothing: not noted with a task (Q0125). */
+const ONLY_READS: ReadonlySet<string> = new Set<keyof Methods>(["port.original", "port.compare"]);
 /** The newest modification time and the file count of a folder's files (not recursive); 0 when it isn't there. */
 function folderStamp(dir: string, keep: (name: string) => boolean = () => true): string {
   let newest = 0, n = 0;
@@ -961,7 +971,7 @@ export class Session {
     return {
       work: by.length > 0,
       ...(by.length ? { whose, ...(ids.includes(undefined) ? { unsaid: true as const } : {}) } : {}),
-      waits: [...this.clients.values()].some((c) => !c.info.inProcess && now - Math.max(c.since, c.called ?? 0) < PROGRAM_COUNTS_MS),
+      waits: [...this.clients.values()].some((c) => !c.info.inProcess && now - Math.max(c.since, c.called ?? 0) < PROGRAM_COUNTS_MS) || !!this.rooms?.watches.open().length,
     };
   }
   /** Calls being answered. */
@@ -1007,7 +1017,7 @@ export class Session {
       },
       who: (id) => {
         const c = this.clients.get(id), now = c && this.standing(c);
-        if (!c?.actor || !now) return undefined;
+        if (!c?.actor || !now || now.looks) return undefined;
         // Nobody signs in here: whoever is at this Qixi is its one person.
         if (!this.gate?.signIn) return { id: "here", name: personBehind(c.actor) ?? "you", level: now.level, alone: true };
         if (now.person === undefined) return { name: personBehind(c.actor) ?? "a program", level: now.level };
@@ -1016,7 +1026,7 @@ export class Session {
       },
       people: () => {
         try {
-          return this.gate?.signIn ? this.gate.store.people().map((p) => ({ id: p.id, name: p.name, level: p.level, edits: p.level !== "viewer" })) : undefined;
+          return this.gate?.signIn ? this.members().map((p) => ({ id: p.id, name: p.name, level: p.level, edits: p.level !== "viewer" })) : undefined;
         } catch {
           return undefined;
         }
@@ -1034,6 +1044,11 @@ export class Session {
   }
   /** Shared rooms in the Chat window (Q0122). */
   private rooms?: Rooms;
+  /** A request with a watch token (Q0124); without rooms there is none that is right. */
+  watching(res: ServerResponse, token: string): void {
+    if (this.rooms) this.rooms.watches.answer(res, token);
+    else sayWatch(res, 401, "stop");
+  }
   private sharedRooms(): Rooms {
     // On no list and not the app's person: nobody the rooms could show others (a program at a server's own computer).
     const whom = (name: string): { name: string; person?: string } | undefined => {
@@ -1047,13 +1062,14 @@ export class Session {
     };
     const whoIs = (c: Client) => {
       const now = this.standing(c), name = now?.person ?? personBehind(c.actor);
-      if (!c.actor || !now || name === undefined) return undefined;
+      if (!c.actor || !now || now.looks || name === undefined) return undefined;
       const w = whom(name);
       if (!w) return undefined;
-      return { ...w, level: now.level, ...(c.actor.kind === "agent" ? { program: programName(c.actor, c.info.inProcess, c.access?.via === "key" ? this.gate?.store.list().devices.find((d) => d.id === c.access!.device)?.label : undefined) } : {}) };
+      // Whoever owns this knowledge base sees to its threads and tasks as the server admin does (Q0140).
+      return { ...w, level: now.keeps ? "owner" : now.level, ...(c.actor.kind === "agent" ? { program: programName(c.actor, c.info.inProcess, c.access?.via === "key" ? this.gate?.store.list().devices.find((d) => d.id === c.access!.device)?.label : undefined) } : {}) };
     };
     const settings = this.configDir ?? process.env.ZHINU_CONFIG_DIR ?? join(homedir(), ".config", "zhinu");
-    return (this.rooms ??= new Rooms({
+    return (this.rooms ??= new Rooms(this.roomsHost = {
       settings,
       general: servesTheServer(settings),
       kb: () => (this.workspace && isKb(this.workspace) ? this.workspace : undefined),
@@ -1061,17 +1077,107 @@ export class Session {
         const c = this.clients.get(id);
         return c && whoIs(c);
       },
+      onlyLooks: (id) => !!(this.clients.get(id) && this.standing(this.clients.get(id)!)?.looks),
       people: () => {
         if (!this.gate?.signIn) return undefined;
-        const list = this.gate.store.people(), app = this.gate.store.appPerson;
+        const list = this.members(), app = this.gate.store.appPerson;
         return [...list.map((p) => ({ name: p.name, person: p.id, level: p.level })), ...(app && !list.some((p) => samePerson(p.name, app)) ? [{ name: app, level: "owner" as const }] : [])];
       },
       connected: () => [...this.clients.values()].flatMap((c) => {
         const w = whoIs(c);
         return w && !(c.info.inProcess && c.actor?.kind === "human") ? [{ ...w, called: c.called ?? c.since }] : [];
       }),
+      outside: (id) => {
+        const c = this.clients.get(id);
+        if (!c || c.info.inProcess || c.follow !== undefined) return undefined;
+        // What this connection was let in with, not the connection: the agent's program may close it and still listen.
+        const as = { access: c.access, actor: c.actor, info: c.info } as Client;
+        const who = () => whoIs(as);
+        // With a key of its own it came by the address people use; any other program is on this computer.
+        const far = c.access?.via === "key" ? this.gate?.addresses()[0] : undefined, near = this.rpcUrl()?.replace(/^ws(s?):\/\/([^/]+)\/.*$/, "http$1://$2");
+        const at = far ?? near;
+        if (at === undefined) return undefined;
+        return { who, url: `${at}${ROOM_WATCH_PATH}`, ...(far === undefined ? { local: true as const } : {}) };
+      },
       tell: (room) => this.broadcast("rooms", { room }),
+      mayKnowTask: (task, w) => this.sharedTasks().mayKnow(task, w),
     }));
+  }
+  /** The knowledge base's list of tasks (Q0125), beside the rooms and for the same people. */
+  private roomsHost?: RoomsHost;
+  private tasks?: Tasks;
+  /** Closed cells read for a task's checks and changes, with the files' stamp; the 4 newest. */
+  private taskCells = new Map<string, { sig: string; cell: CellNow }>();
+  private sharedTasks(): Tasks {
+    if (this.tasks) return this.tasks;
+    this.sharedRooms();
+    const h = this.roomsHost!;
+    const cells = cellLinks({
+      list: () => {
+        const all = this.allDesigns().map(({ id, label }) => ({ id, label })), has = new Set(all.map((c) => c.id));
+        return [...all, ...this.cellsNow().filter((c) => !has.has(c.id)).map((c) => ({ id: c.id, label: c.title }))];
+      },
+      now: (id) => {
+        const open = this.opened.get(id);
+        if (open) return { project: open.engine.state, history: this.as({ pinned: open }, () => this.handlers["query.history"]({}, undefined as never)) as HistoryBatch[] };
+        const dir = this.workspace ? designDir(this.workspace, id) : undefined;
+        if (!dir) return undefined;
+        const sig = `${dir} ${folderStamp(dir)}`, had = this.taskCells.get(id);
+        if (had?.sig === sig) return had.cell;
+        // Only looked at: what this session's knowledge is merged against stays (workspace.ts).
+        const saved = readProjectDir(dir, { remember: false }), loaded = saved && loadProject(saved), cell = loaded && { project: loaded.project, history: loaded.history };
+        this.taskCells.delete(id);
+        if (cell) this.taskCells.set(id, { sig, cell });
+        for (const k of [...this.taskCells.keys()].slice(0, -4)) this.taskCells.delete(k);
+        return cell;
+      },
+      pads: () => (this.footprints.available ? this.footprints.lookup() : undefined),
+      is: (a, by) => (a.kind === "agent") === !!by.agent && samePerson(personBehind(a) ?? "", by.name),
+    });
+    return (this.tasks = new Tasks({
+      settings: h.settings, kb: h.kb, who: h.who, people: h.people, connected: h.connected, ...cells,
+      tell: (counts, changed) => {
+        for (const c of this.clients.values()) if (c.actor?.kind === "human") this.send(c, { event: "tasks", data: { counts, cells: changed } });
+      },
+      nudge: (to, counts) => {
+        for (const c of this.clients.values()) {
+          if (c.actor?.kind !== "agent") continue;
+          const w = "who" in to ? h.who(c.id) : undefined;
+          if ("who" in to ? sameWhom(w, to.who) : c.id === to.connection) this.send(c, { event: "tasks", data: { counts, cells: [], you: true } });
+        }
+      },
+    }));
+  }
+  /** A call of an agent's went through: a sign of life for the task it has, and noted there if it changed something. */
+  private tasksSaw(client: Client & { actor: Actor }, method: string, params: unknown): void {
+    if (client.actor.kind !== "agent" || !this.features.on().has("rooms") || !this.workspace || !isKb(this.workspace) || /^(hello|features\.|addons\.tools)/.test(method)) return;
+    try {
+      const tasks = this.sharedTasks(), w = this.roomsHost!.who(client.id), p = (params ?? {}) as { assembly?: unknown; item?: unknown };
+      if (!w) return;
+      // Niulang's own calls name their cell; the others are about the one that is open.
+      const named = method.startsWith("niulang.") ? [p.assembly, p.item].find((x): x is string => typeof x === "string") : undefined;
+      const cell = named === undefined ? this.designIdOf(client) : this.cellsNow().find((c) => c.id === named || c.folder === named)?.id;
+      const failed = (e: Error) => console.error(`Qixi: the task list couldn't note what an agent did: ${e.message}`);
+      if (cell !== undefined && !ONLY_READS.has(method) && (METHOD_CAPABILITIES[method] ?? this.hostCaps[method]) === "edit_design") {
+        const label = this.opened.get(cell)?.design.label ?? this.cellsNow().find((c) => c.id === cell)?.title ?? cell;
+        void tasks.changed({ name: w.name, person: w.person, agent: true, program: w.program }, { kind: "cell", id: cell, label }).catch(failed);
+      }
+      void tasks.alive(client.id, w, cell).catch(failed);
+    } catch (e) {
+      console.error(`Qixi: the task list couldn't note what an agent did: ${(e as Error).message}`);
+    }
+  }
+  /** Somebody changed an open cell: noted with the task they, or their agent, have. */
+  private taskChange(od: OpenDesign, txn: Transaction): void {
+    if (!this.features.on().has("rooms") || !this.workspace || !isKb(this.workspace)) return;
+    const what = changeIn(txn), name = personBehind(txn.actor);
+    if (!what || name === undefined) return;
+    try {
+      const people = this.sharedTasks() && this.roomsHost!.people(), who: Whom | undefined = people ? people.find((x) => samePerson(x.name, name)) : { name };
+      if (who) void this.tasks!.changed({ name: who.name, person: who.person, ...(txn.actor.kind === "agent" ? { agent: true as const } : {}) }, { kind: "cell", id: od.design.id, label: od.design.label }, what === "notes").catch((e: Error) => console.error(`Qixi: the task list couldn't note a change: ${e.message}`));
+    } catch (e) {
+      console.error(`Qixi: the task list couldn't note a change: ${(e as Error).message}`);
+    }
   }
   /** Which add-ons are on (D0127), and the handlers of those that are (none for an add-on that is off). */
   private features: FeaturesHost;
@@ -1268,6 +1374,11 @@ export class Session {
     return [...this.clients.values()].filter((c): c is Client & { actor: Actor } => !!c.actor && c.here === here);
   }
 
+  /** Those who are in this knowledge base, without who only looks at the shared one (Q0142). */
+  private members() {
+    return this.gate!.store.people().filter((p) => !this.gate!.onlyLooks(p.id));
+  }
+
   /** Who is on a cell, for one reader: one line per person, in their colours' order. */
   private peopleHere(here: string, reader: string | undefined): PersonHere[] {
     const od = this.opened.get(here);
@@ -1276,6 +1387,7 @@ export class Session {
       const person = c.actor.id;
       if (out.some((p) => samePerson(p.person, person))) continue;
       const you = reader !== undefined && samePerson(reader, person);
+      if (!you && this.standing(c)?.looks) continue;
       const sel = you ? null : od?.selections.get(person);
       const picked = you ? [] : this.windowsHere(here).flatMap((w) => (samePerson(w.actor.id, person) ? (w.picked ?? []) : []));
       const board = [...(sel?.board ?? []), ...[...new Set(picked)].filter((r) => !sel?.board.some((k) => k.type === "footprint" && k.refdes === r)).map((refdes) => ({ type: "footprint" as const, refdes }))];
@@ -1457,7 +1569,7 @@ export class Session {
       changed: (state, on, off) => {
         if (on.includes("layout")) this.seedTechnologies(state.source);
         this.loadAddons(off);
-        this.broadcast("features", state);
+        for (const c of this.clients.values()) if (c.actor) this.send(c, { event: "features", data: this.featuresFor(c) });
         this.map.changed();
       },
       pendingChanged: (list) => this.broadcast("featuresPending", list),
@@ -1655,8 +1767,18 @@ export class Session {
   }
 
   /** What a connection may do now; undefined: nothing any more (its device was removed or its time is over). */
-  private standing(c: { access?: Access }): Standing | undefined {
-    return c.access && this.gate ? this.gate.standing(c.access) : c.access?.device ? undefined : { level: "owner" };
+  private standing(c: { access?: Access; actor?: Actor | undefined; info?: { inProcess?: boolean } }): Standing | undefined {
+    const now = c.access && this.gate ? this.gate.standing(c.access) : c.access?.device ? undefined : { level: "owner" as const };
+    if (!now || !("keeps" in now) || (c.actor?.kind === "human" && !c.info?.inProcess)) return now;
+    // What whoever owns a knowledge base may do beyond an editor is for them, not for an agent that works with their sign-in (Q0140).
+    const { keeps: _keeps, ...rest } = now;
+    return rest;
+  }
+
+  /** Where the file of the add-ons is on the server's disk is for whoever may open it. */
+  private featuresFor(c: Client) {
+    const { file, ...state } = this.features.state();
+    return this.standing(c)?.level === "owner" && file !== undefined ? { ...state, file } : state;
   }
 
   /** Whether a window is an owner's now (this computer's own is; one that is gone isn't). */
@@ -1832,14 +1954,16 @@ export class Session {
     const now = this.standing(client);
     if (!now) {
       setImmediate(() => client.ws.close?.());
-      throw new Error("You're signed out of this Qixi. Ask its owner for a new link");
+      throw new Error("You're signed out of this Qixi. Ask the server admin for a new link");
     }
     if (this.gate?.signIn) this.notOthersChats(client, now.person ?? "", method, (params ?? {}) as Record<string, unknown>);
     if (now.level === "owner") return;
-    const needs = this.accessFor(method, params);
-    if (!accessAllows(now.level, needs)) throw new AccessRefusal(accessRefusal(now.level, needs));
-    const p = (params ?? {}) as Record<string, unknown>;
-    if (needs === "editor") {
+    const needs = this.accessFor(method, params), p = (params ?? {}) as Record<string, unknown>;
+    if (now.paused && (needs !== "viewer" || NOT_WHILE_PAUSED.has(method))) throw new AccessRefusal(PAUSED);
+    // Whoever owns this knowledge base (Q0140): held to all an editor is, and to more.
+    const keeps = needs === "owner" && now.keeps === true && now.level === "editor" && keeperMay(method);
+    if (!keeps && !accessAllows(now.level, needs)) throw new AccessRefusal(accessRefusal(now.level, needs, now.keeps ? "they own it" : needs === "owner" && this.gate?.store.several && keeperMay(method) ? "its owner does" : undefined));
+    if (needs === "editor" || keeps) {
       checkEditorParams(p, method);
       // Nothing more is written on a full disk; what ends a job still goes.
       const full = STOPS.has(method) ? undefined : this.limits?.full(now.person ?? "");
@@ -1850,7 +1974,8 @@ export class Session {
       if (full) throw new Error(`Not sent: ${full}`);
     }
     const guard = GUARDS[method as keyof Methods];
-    if (guard) this.as(client, () => guard(p, this.guardContext(now.person ?? "")));
+    if (guard) this.as(client, () => guard(p, this.guardContext(now.person ?? "", now.keeps)));
+    if (keeps) this.as(client, () => checkKeeper(method, p, this.guardContext(now.person ?? "", true), this.workspace));
   }
 
   /** Refuses a file with someone else's chat, whichever method would read it, an owner's call too (Q0079). */
@@ -1897,9 +2022,9 @@ export class Session {
     return { kb, hides, gone: hides ? othersCaptures(kb.index, hides.mine) : new Set<string>() };
   }
 
-  private guardContext(person: string): GuardContext {
+  private guardContext(person: string, keeps = false): GuardContext {
     return {
-      person,
+      person, keeps,
       kbPath: (root, path) => {
         if (!this.workspace || !["design", "kb", "workspace"].includes(root)) return undefined;
         const full = this.folderPath(root as "design" | "kb" | "workspace", kbPathOf(path) ?? path);
@@ -1926,7 +2051,8 @@ export class Session {
   private hears(c: Client, event: string): boolean {
     if (!c.access) return true;
     const now = this.standing(c);
-    return !!now && accessAllows(now.level, (EVENT_ACCESS as Record<string, AccessLevel>)[event] ?? "owner");
+    if (now?.looks && OF_ITS_PEOPLE.has(event)) return false;
+    return !!now && (accessAllows(now.level, (EVENT_ACCESS as Record<string, AccessLevel>)[event] ?? "owner"));
   }
 
   /** The handler for a method, if this connection may call it now (add-on on, D0127; role, D0069). */
@@ -2142,6 +2268,7 @@ export class Session {
         else full ??= JSON.stringify({ event: "txn", data: { ...base, patches: txn.patches } });
         this.sendRaw(c, c.lean ? lean! : full!);
       }
+      this.taskChange(od, txn);
       if (txn.kind === "do") this.partsMoved(od, "schematic", txn.actor, movedSymbols(txn.patches, state).map((m) => ({ key: m.uuid, ref: m.ref })));
       this.scheduleSave(od);
     });
@@ -2257,10 +2384,12 @@ export class Session {
     const h = this.handlerFor(client, method, params);
     // The tool that asks is open to viewers; what it writes counts as the person's all the same (Q0059).
     const person = this.limited(client);
-    if (person !== undefined && this.accessFor(method, params) === "editor") this.limits!.wrote(person, Buffer.byteLength(JSON.stringify(params ?? {})));
+    if (person !== undefined && this.accessFor(method, params) !== "viewer") this.limits!.wrote(person, Buffer.byteLength(JSON.stringify(params ?? {})));
     return this.as(client, async () => {
       try {
-        return this.sayWhose(client, await h(params as never, client));
+        const out = await h(params as never, client);
+        this.tasksSaw(client, method, params);
+        return this.sayWhose(client, out);
       } catch (e) {
         if (e instanceof CellTaken) e.message = takenWords(this.withWhose(client, e.there));
         throw e;
@@ -2344,7 +2473,8 @@ export class Session {
     }
     if (turnedOff.includes("rooms")) {
       this.rooms?.close();
-      this.rooms = undefined;
+      this.tasks?.close();
+      this.rooms = this.tasks = undefined;
     }
     const next: Record<string, unknown> = {};
     for (const id of this.features.on()) Object.assign(next, this.addonFactories[id]?.());
@@ -2403,6 +2533,7 @@ export class Session {
       this.clients.delete(client.id);
       this.sharedLab?.gone(client.id);
       this.rooms?.gone(client.id);
+      this.tasks?.gone(client.id);
       this.seenNow(client);
       this.code.look();
       this.bigPlots.closeOwner(client.id);
@@ -2642,9 +2773,9 @@ export class Session {
       this.calls.add(going);
       try {
         const call = () => this.as(client, () => this.stalls.slice(msg.method, () => h(msg.params as never, client as Client & { actor: Actor })));
-        if (person !== undefined && (this.accessFor(msg.method, msg.params) === "editor" || CHAT_WRITES.has(msg.method))) this.limits!.wrote(person, bytes);
+        if (person !== undefined && (this.accessFor(msg.method, msg.params) !== "viewer" || CHAT_WRITES.has(msg.method))) this.limits!.wrote(person, bytes);
         // Niulang's commands that write rebuild in its engine; the ones here are long by their nature.
-        const long = person !== undefined && (LONG_WORK.has(msg.method) || (msg.method.startsWith("niulang.") && this.accessFor(msg.method, msg.params) === "editor"));
+        const long = person !== undefined && (LONG_WORK.has(msg.method) || (msg.method.startsWith("niulang.") && this.accessFor(msg.method, msg.params) !== "viewer"));
         const theirs = () => (person === undefined ? call() : this.limits!.during(person, call));
         result = await (!long ? theirs() : this.limits!.longWork(person, () => {
           // It may have waited: whoever left or was removed meanwhile starts nothing any more.
@@ -2660,6 +2791,7 @@ export class Session {
         this.calls.delete(going);
       }
       this.map.observe(client.id, client.actor!, client.device ?? deviceOf(client.actor!, client.info), msg.method, msg.params, true);
+      this.tasksSaw(client as Client & { actor: Actor }, msg.method, msg.params);
       if (MAP_CHANGES.has(msg.method)) this.map.changed();
       // An app's window says which item it shows in its own way (Niulang's view); Zhinü's cells are followed in cell.open.
       if (client.app && client.app !== "zhinu") this.syncHere([client]);
@@ -2692,7 +2824,8 @@ export class Session {
     this.unit.close();
     this.labHost?.close();
     this.sharedLab?.close();
-    this.rooms?.close();
+    this.rooms?.close("away");
+    this.tasks?.close();
     this.features.close();
     this.sharedLibrary.close();
     this.offKbWatch?.();
@@ -3749,7 +3882,7 @@ export class Session {
     if (client.access!.via === "program") {
       person = window && this.standing(window)?.level === "owner" && theirs ? theirs : (this.defaultHuman() ?? "Guest");
     }
-    if (!person) throw new Error("You're signed out of this Qixi. Ask its owner for a new link");
+    if (!person) throw new Error("You're signed out of this Qixi. Ask the server admin for a new link");
     // Somebody comes in: whoever was removed in the terminal since the last look, perhaps of the same name, goes now.
     if (client.access!.via === "device") this.endSignedOut();
     if (window && (!theirs || !samePerson(theirs, person))) throw new Error("That window is someone else's: only their own agents work in it");
@@ -3793,7 +3926,7 @@ export class Session {
       if (!actor.success) throw new Error("hello: actor must be a human { kind: 'human', id } or an agent { kind: 'agent', id, model, provider }");
       // The role comes from the local config (D0069); a client may ask for a lower one, never a higher one.
       // Signed in (Q0058): the server says whose connection this is, whatever the actor said.
-      const standing = this.standing(client);
+      const standing = this.standing({ ...(client.access ? { access: client.access } : {}), info: client.info, actor: actor.data });
       const who = this.identify(client, standing, actor.data, typeof p.follow === "string" ? p.follow : undefined);
       const configured = this.roles.roleFor(who.kind === "human" ? who.id : who.onBehalfOf);
       const asked = who.role ? lowerRole(who.role, configured) : configured;
@@ -5926,7 +6059,7 @@ export class Session {
     "selection.get": (_p, client) => this.openOf(client)?.selections.get(this.personFor(client)) ?? null,
     "presence.list": ({ mine }, client) => {
       const id = this.designIdOf(client);
-      const person = mine ? this.personFor(client) : undefined;
+      const person = mine || this.standing(client)?.looks ? this.personFor(client) : undefined;
       return [...this.presence.values()].filter((p) => {
         const c = this.clients.get(p.connection);
         return c && this.designIdOf(c) === id && (person === undefined || (p.actor.kind === "human" && samePerson(p.actor.id, person)));
@@ -5936,10 +6069,11 @@ export class Session {
       // A window with nothing open yet is with nobody: the cell opened last (an agent's fallback) is another window's,
       // and Niulang's page kept that list until someone came or went (batch 43 rs).
       const here = client.here ?? (client.actor.kind === "human" && !client.info.inProcess ? undefined : this.designIdOf(client));
-      return here ? this.peopleHere(here, this.personFor(client)) : [];
+      return here && !this.standing(client)?.looks ? this.peopleHere(here, this.personFor(client)) : [];
     },
     "pointer.set": ({ at }, client) => {
       const place = pointerAt(at);
+      if (this.standing(client)?.looks) return null;
       const tell = () => {
         for (const c of this.othersHere(client)) this.send(c, { event: "pointer", data: { person: client.actor.id, at: client.pointer!.at } });
       };
@@ -5988,7 +6122,7 @@ export class Session {
     // The server's backups (Q0065): backups/.
     ...backupHandlers({ gate: () => this.gate, standing: (c) => this.standing(c) }),
     // Modules (D0127): which add-ons are on in this workspace.
-    "features.list": () => this.features.state(),
+    "features.list": (_p, client) => this.featuresFor(client),
     "features.set": ({ id, on, why }, client) => this.features.set(client.actor, String(id), !!on, why),
     "features.decide": ({ id, allow }, client) => this.features.decide(client.actor, id, !!allow),
 
@@ -6116,7 +6250,7 @@ export class Session {
       },
       translate: async (words, lang) => {
         // A model's work on the owner's account (Q0058): the answer comes in its own language for the others.
-        if (!this.ownersCall()) throw new Error("translating uses the owner's AI model, so only the owner can ask for it");
+        if (!this.ownersCall()) throw new Error("translating uses the server admin's AI model, so only they can ask for it");
         const { cfg, actor } = this.chat.verifier("answers");
         return { words: parseTranslation(await this.chat.secondLook(cfg, translatePrompt(words, lang), TRANSLATE_SYSTEM)), model: actor.model };
       },
@@ -6125,7 +6259,7 @@ export class Session {
     }),
     // The lab bench (D0116).
     lab: () => ({ ...this.labState().handlers(), ...this.deskLab().handlers() }),
-    rooms: () => this.sharedRooms().handlers(),
+    rooms: () => ({ ...this.sharedRooms().handlers(), ...this.sharedTasks().handlers() }),
     // Board and assembly records (D0115).
     units: () => unitsHandlers({
       workspace: () => this.workspace,

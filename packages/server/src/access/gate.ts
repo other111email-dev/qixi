@@ -21,7 +21,7 @@ import { realpathSync } from "node:fs";
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import { join, relative, sep } from "node:path";
 import type { Duplex } from "node:stream";
-import { type AccessAccount, type AccessLevel, type AccessList, AccessRefusal, SERVICE_NAME, type SignInService } from "@zhinu/core";
+import { type AccessAccount, type AccessLevel, type AccessList, AccessRefusal, ROOM_WATCH_PATH, SERVICE_NAME, type SignInService } from "@zhinu/core";
 import type { ServiceAccount } from "./accounts.ts";
 import { ASK_DAYS } from "./asks.ts";
 import { BeforeSignIn } from "./before-sign-in.ts";
@@ -45,6 +45,12 @@ export interface Standing {
   level: AccessLevel;
   /** The person, when the server knows it (a device's). */
   person?: string;
+  /** They own the knowledge base this process serves, on a server with several (Q0140): what access/keeper.ts lists, beside their level. */
+  keeps?: true;
+  /** The server admin paused this knowledge base (Q0141): they look, whatever they were. */
+  paused?: true;
+  /** They are here only because everybody on the server may look (Q0142). */
+  looks?: true;
 }
 
 /** The access of each request that passed a gate (one per server; the API's handlers ask by request). */
@@ -81,6 +87,11 @@ export class Gate {
   onAsking: (waiting: number) => void = () => undefined;
   /** Answers `/mcp` for a program with a key (`@zhinu/mcp/http`, handed in through HostOptions.mcp). */
   programs: ((req: IncomingMessage, res: ServerResponse, access: Access) => void) | undefined;
+  /**
+   * Answers `/mcp/watch` (Q0124) for whoever has a token for just that, which the gate doesn't know: it is no sign-in and no
+   * key, and opens nothing else. The session sets this, and the front where there are several knowledge bases.
+   */
+  watching: ((req: IncomingMessage, res: ServerResponse, token: string) => void) | undefined;
   private readonly sweep: NodeJS.Timeout;
   /** By the store's clock, which a test can hold still. */
   private readonly before = new BeforeSignIn(() => this.store.now());
@@ -177,6 +188,9 @@ export class Gate {
   }
 
   /** What an access may do now; undefined: nothing any more (a device removed or ended, or its file broken). */
+  /** Whether somebody (by id) is in this knowledge base only to look, like everybody on the server (behind-front.ts). */
+  onlyLooks: (id: string) => boolean = () => false;
+
   standing(a: Access): Standing | undefined {
     if (a.via !== "device" && a.via !== "key") return { level: "owner" };
     try {
@@ -276,6 +290,27 @@ export class Gate {
     socket.end(`HTTP/1.1 ${status}\r\nConnection: close\r\nContent-Length: 0\r\n${wait ? `Retry-After: ${wait}\r\n` : ""}\r\n`, () => socket.destroy());
   }
 
+  /** Asked for as a program here asks, or under this server's own name over https. */
+  protected mayWatch(req: IncomingMessage): boolean {
+    if (isLocal(req)) return localHost(req.headers.host);
+    return this.signIn && this.named(req) && this.https(req) && !this.withoutHttps(req);
+  }
+  /** A server's proxy says that this came without https. */
+  private withoutHttps(req: IncomingMessage): boolean {
+    return !!this.server && String(req.headers["x-forwarded-proto"] ?? "https").split(",").at(-1)!.trim().toLowerCase() !== "https";
+  }
+  private watch(req: IncomingMessage, res: ServerResponse): true {
+    // Everybody counts, with a token too: it can't be looked at before.
+    const wait = this.before.ask(req, "other");
+    if (wait) return this.tooMany(res, wait, false);
+    // Never for a page: what a page sends with a header of its own from elsewhere says where it is from.
+    const h = req.headers;
+    if (!this.watching || h.origin !== undefined || !this.mayWatch(req)) this.text(res, 403, "Refused: this address is for a command that rooms_watch gave\n");
+    else if (req.method !== "GET") this.text(res, 405, "Refused: only GET\n");
+    else this.watching(req, res, /^Bearer (\S{1,100})$/.exec(h.authorization ?? "")?.[1] ?? "");
+    return true;
+  }
+
   /** True when the gate answered the request itself: the sign-in page, or a refusal. */
   answers(req: IncomingMessage, res: ServerResponse): boolean {
     const path = pathOf(req);
@@ -283,6 +318,7 @@ export class Gate {
       this.text(res, 400, "Bad address\n");
       return true;
     }
+    if (path === ROOM_WATCH_PATH) return this.watch(req, res);
     if (this.server && !this.named(req)) {
       if (this.accessOf(req)) return false; // a program of this account, at this computer's own address
       const wait = this.before.ask(req, "other");
@@ -291,7 +327,7 @@ export class Gate {
       return true;
     }
     // The proxy says the browser came without https: its cookie wouldn't be sent, and a link would be readable on the way.
-    if (this.server && String(req.headers["x-forwarded-proto"] ?? "https").split(",").at(-1)!.trim().toLowerCase() !== "https") {
+    if (this.withoutHttps(req)) {
       this.text(res, 403, "Refused: open this Qixi over https\n");
       return true;
     }
@@ -435,22 +471,22 @@ export class Gate {
       }
       const r = purpose.for === "invite" ? this.store.redeem(purpose.code, agent, account) : this.store.signInWith(account, agent);
       if (r) return done("Signed in", `You're signed in as ${r.person}.`, this.deviceCookie(req, r));
-      if (purpose.for === "invite") return no(404, "This link doesn't work any more", "It was used, has ended or was replaced meanwhile. Ask the owner of this Qixi for a new one.");
+      if (purpose.for === "invite") return no(404, "This link doesn't work any more", "It was used, has ended or was replaced meanwhile. Ask the server admin for a new one.");
       const whose = `This ${name} account${account.name ? ` (${account.name})` : ""} belongs to nobody here.`;
       const as = this.store.comesInAs(account);
       if (as) {
         const text = `Anyone with a ${name} account may come in for now. Everybody here sees everything in it, what you make too: put in nothing private. They will see you as ${as}.`;
         return this.html(res, 200, (nonce) => afterServicePage({ nonce, title: "Come in?", text, on: false, press: "enter" }), { "set-cookie": [over, this.askCookie(req, this.with!.sealAccount(account))] });
       }
-      if (!this.store.asking()) return no(403, "Only for people who were invited", `${whose} If you were invited, open your link first and choose ${name} there. Otherwise ask the owner of this Qixi.`);
+      if (!this.store.asking()) return no(403, "Only for people who were invited", `${whose} If you were invited, open your link first and choose ${name} there. Otherwise ask the server admin.`);
       // Only an account that says something an owner can know somebody by.
-      if (!account.name) return no(403, "Only for people who were invited", `${whose} ${name} hasn't confirmed its address, so the owner couldn't tell who asks. Ask them for a link.`);
+      if (!account.name) return no(403, "Only for people who were invited", `${whose} ${name} hasn't confirmed its address, so the server admin couldn't tell who asks. Ask them for a link.`);
       const at = this.store.asked(account);
       if (at !== "may") {
         const { title, text } = askWords(at, account);
         return no(403, title, text);
       }
-      const text = `${whose} You can ask the owner to let you in: they see this ${service === "google" ? "address" : "handle"} and since when you wait. If you were invited, open your link instead and choose ${name} there.`;
+      const text = `${whose} You can ask the server admin to let you in: they see this ${service === "google" ? "address" : "handle"} and since when you wait. If you were invited, open your link instead and choose ${name} there.`;
       return this.html(res, 403, (nonce) => afterServicePage({ nonce, title: "You aren't in this Qixi yet", text, on: false, press: "ask" }), { "set-cookie": [over, this.askCookie(req, this.with!.sealAccount(account))] });
     } catch (e) {
       if (e instanceof SignInFault) {
@@ -459,7 +495,7 @@ export class Gate {
       }
       if (e instanceof AccessRefusal) return no(409, "That didn't work", e.message);
       this.warn(e);
-      return no(500, "That didn't work", "Qixi couldn't read its list of people. The owner finds why in Qixi's log.");
+      return no(500, "That didn't work", "Qixi couldn't read its list of people. The server admin finds why in Qixi's log.");
     }
   }
 
@@ -470,7 +506,7 @@ export class Gate {
     // What is known already is only said again, and counts like any other try.
     if (this.store.asking() && this.store.asked(account) === "may") {
       const wait = this.before.ask(req, "join");
-      if (wait) return this.json(res, 429, { ok: false, error: "Many people asked from your network. Try again in an hour, or ask the owner of this Qixi for a link." }, { "retry-after": String(wait) });
+      if (wait) return this.json(res, 429, { ok: false, error: "Many people asked from your network. Try again in an hour, or ask the server admin for a link." }, { "retry-after": String(wait) });
     } else {
       const wait = this.accessOf(req) ? 0 : this.before.ask(req, "signIn");
       if (wait) return void this.tooMany(res, wait, true);
@@ -488,7 +524,7 @@ export class Gate {
     if (here) return this.json(res, 200, { ok: true, title: "You are here already", text: `You are here already as ${here}, and nothing was changed. To come in as somebody else, use another browser or sign out first.` });
     // As for a request to join: one address alone doesn't use up all the places.
     const wait = this.before.ask(req, "join");
-    if (wait) return this.json(res, 429, { ok: false, error: "Many people came from your network. Try again in an hour, or ask the owner of this Qixi for a link." }, { "retry-after": String(wait) });
+    if (wait) return this.json(res, 429, { ok: false, error: "Many people came from your network. Try again in an hour, or ask the server admin for a link." }, { "retry-after": String(wait) });
     const r = this.store.comeIn(account, String(req.headers["user-agent"] ?? ""));
     if (!r) return refuse(409, { error: `This Qixi doesn't let everybody in any more. Sign in with ${SERVICE_NAME[account.service]} again to see what you can do.` });
     res.setHeader("set-cookie", [this.askCookie(req, ""), this.deviceCookie(req, r)]);
@@ -542,7 +578,7 @@ export class Gate {
     } catch (e) {
       if (e instanceof AccessRefusal) return this.json(res, 409, { ok: false, error: e.message });
       this.warn(e);
-      if (!res.headersSent) this.json(res, 500, { ok: false, error: "Qixi couldn't read its list of people. The owner finds why in Qixi's log." });
+      if (!res.headersSent) this.json(res, 500, { ok: false, error: "Qixi couldn't read its list of people. The server admin finds why in Qixi's log." });
       else res.end();
     }
   }
@@ -551,8 +587,8 @@ export class Gate {
 /** What somebody who asked is told: nothing of who is here. */
 function askWords(at: "waiting" | "refused" | "here", a: ServiceAccount): { title: string; text: string } {
   const name = SERVICE_NAME[a.service], account = `${name} account (${a.name})`;
-  if (at === "waiting") return { title: "Waiting for the owner", text: `The owner of this Qixi sees that your ${account} asks to join. After their yes, sign in with ${name} here again and you are in, without a link. Without an answer the request ends after ${ASK_DAYS} days.` };
-  if (at === "refused") return { title: "The owner said no", text: `The owner of this Qixi didn't let your ${account} in, and it can't ask again.` };
+  if (at === "waiting") return { title: "Waiting for the server admin", text: `The server admin sees that your ${account} asks to join. After their yes, sign in with ${name} here again and you are in, without a link. Without an answer the request ends after ${ASK_DAYS} days.` };
+  if (at === "refused") return { title: "The server admin said no", text: `The server admin didn't let your ${account} in, and it can't ask again.` };
   return { title: "You are in", text: `Sign in with ${name} again.` };
 }
 

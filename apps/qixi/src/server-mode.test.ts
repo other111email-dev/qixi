@@ -145,7 +145,7 @@ describe("every method", () => {
 
   it("an editor can't choose the Python that runs on the server", async () => {
     const e = await page("Eve", "editor");
-    expect(await why(e.call("prefs.set", { prefs: { python: { path: "/tmp/x", allowUncontained: true } } } as never))).toMatch(/owner/);
+    expect(await why(e.call("prefs.set", { prefs: { python: { path: "/tmp/x", allowUncontained: true } } } as never))).toMatch(/server admin/);
     expect(await why(e.call("prefs.set", { prefs: { toolbar: true } } as never))).toBe("");
     e.close();
   });

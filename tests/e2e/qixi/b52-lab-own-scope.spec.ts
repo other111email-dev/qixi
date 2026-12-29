@@ -40,6 +40,12 @@ const invited = async (p: Page, name: string, level: string) => {
   await inside(p);
 };
 const lab = async (p: Page) => {
+  if (await p.locator(".phone-foot").count()) {
+    // A small page has its windows in the menu at the bottom (Q0126).
+    await p.getByRole("button", { name: /^Windows:/ }).click();
+    await p.getByRole("button", { name: "Lab", exact: true }).click();
+    return expect(p.getByRole("region", { name: "Scopes on people's desks" })).toBeVisible({ timeout: 30_000 });
+  }
   const b = p.locator(".bar").getByRole("button", { name: "Lab", exact: true });
   if ((await b.getAttribute("aria-pressed")) !== "true") await b.click();
   await expect(p.getByRole("region", { name: "Scopes on people's desks" })).toBeVisible({ timeout: 30_000 });
@@ -65,7 +71,7 @@ test("a stranger comes in with GitHub, connects their own scope and sees its tra
   };
   await sign();
   await lin.getByRole("button", { name: "Ask to join" }).click();
-  await expect(lin.getByRole("heading", { name: "Waiting for the owner" })).toBeVisible();
+  await expect(lin.getByRole("heading", { name: "Waiting for the server admin" })).toBeVisible();
   const ask = /^\s*(\S+)\s.*lin-hub/m.exec(q!.people(["asking"]))![1]!;
   q!.people(["let-in", ask, "Lin", "--as", "editor"]);
   await sign();

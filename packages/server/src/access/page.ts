@@ -38,7 +38,7 @@ const post = async (body) => {
 };
 const say = (t) => { $("say").textContent = t; };
 let code = "";
-const NO = "This link doesn't work any more: each link works once, and only for a day. Ask the owner of this Qixi for a new one.";
+const NO = "This link doesn't work any more: each link works once, and only for a day. Ask the server admin for a new one.";
 let open = "";
 const wanted = () => new URLSearchParams(location.search).get("go") || (location.pathname === "/sign-in" ? "/" : location.pathname);
 ${GO}
@@ -141,12 +141,12 @@ export function signInPage(o: { nonce: string; form: boolean; services?: SignInS
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>Sign in to Qixi</title><style nonce="${o.nonce}">${CSS}${services.length ? WITH_CSS : ""}</style></head><body><main>
 <h1>${o.form ? "Sign in to Qixi" : "Qixi answers only its own computer"}</h1>
 ${o.form
-    ? `<p id="say" role="status">You need a link from the owner of this Qixi: open it in this browser, or paste it here.${anyone ? " Without one, choose an account below: for now anyone may come in." : asking ? " Without one, choose an account below: then you can ask to join." : ""}</p>
+    ? `<p id="say" role="status">You need a link from the server admin: open it in this browser, or paste it here.${anyone ? " Without one, choose an account below: for now anyone may come in." : asking ? " Without one, choose an account below: then you can ask to join." : ""}</p>
 <form id="paste"><input id="link" aria-label="Sign-in link" placeholder="https://…/sign-in#…" autocomplete="off" spellcheck="false"><button>Continue</button></form>
 <button id="in" hidden>Sign in</button>
 ${services.length ? `<div class="with" role="group" aria-label="With an account">${services.map(button).join("")}</div>
-<p class="muted">${asking ? "If you have a link, open it first and choose the account here, once. Afterwards" : "An account works for people who were invited: open your link first and choose the account here, once. Afterwards"} it signs you in on any device, without a link. The owner of this Qixi sees which account it is.</p>
-` : ""}<p class="muted">There are no passwords${services.length ? " here" : ""}. The owner makes links in Settings, under Server.</p>
+<p class="muted">${asking ? "If you have a link, open it first and choose the account here, once. Afterwards" : "An account works for people who were invited: open your link first and choose the account here, once. Afterwards"} it signs you in on any device, without a link. The server admin sees which account it is.</p>
+` : ""}<p class="muted">There are no passwords${services.length ? " here" : ""}. The server admin makes links in Settings, under Server.</p>
 <script nonce="${o.nonce}">${JS}${services.length ? WITH_JS : ""}</script>`
     : `<p>To use it from a phone or another computer, its owner starts it with ZHINU_LAN=1 (this Wi-Fi only) or with sign-in on, and makes a sign-in link in Settings, under People and devices.</p>`}
 </main></body></html>`;
@@ -156,7 +156,7 @@ ${services.length ? `<div class="with" role="group" aria-label="With an account"
 export function nowherePage(o: { nonce: string; person: string; ask: string }): string {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>Qixi</title><style nonce="${o.nonce}">${CSS}</style></head><body><main>
 <h1>You aren't in a knowledge base here yet</h1><p role="status">You're signed in as ${escape(o.person)}. Make one of your own, or ask whoever invited you to let you into theirs.</p>
-<p class="muted">In Qixi only you see your own. Whoever runs this server can get at everything on it, yours too: they can read its files, or sign in as you.</p><button id="own">Make my own</button>
+<p class="muted">In Qixi only you see what is in your own. The server admin sees that you have one, its size and when it was last used, and may pause it. Whoever runs this server can get at everything on it, yours too: they can read its files, or sign in as you.</p><button id="own">Make my own</button>
 <script nonce="${o.nonce}">"use strict";
 const b = document.getElementById("own"), p = document.querySelector("p");
 b.onclick = async () => {

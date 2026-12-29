@@ -13,7 +13,7 @@ import { type Actor, aliasToolCalls, type JoinOptions, type SessionClient } from
 import { bridgeActor, ModelState, modelNotReportedNote } from "./actor.ts";
 import { FIRST_ANSWER, MCP_INSTRUCTIONS } from "./instructions.ts";
 import { registerSayModel } from "./say-model.ts";
-import { type Bridge, registerTools } from "./tools.ts";
+import { afterFeatures, type Bridge, registerTools } from "./tools.ts";
 
 /** Choices, not measurements: a few windows of one Claude Code; a session left over goes within hours. */
 const MAX_PER_KEY = 8;
@@ -103,13 +103,8 @@ export function mcpHttp<C extends McpCaller>(o: McpHttpOptions<C>): { handle(req
     });
     transport.onclose = () => transport.sessionId && end(transport.sessionId);
     await server.connect(transport as never);
-    // The first list already has the add-ons' tools (as the stdio bridge waits for them, D0155).
-    const handle = transport.onmessage!;
-    let known: Promise<unknown> | undefined;
-    transport.onmessage = (msg, extra) => {
-      if ("method" in msg && msg.method === "tools/list") void (known ??= Promise.race([bridge.refresh(), new Promise((r) => setTimeout(r, 10_000).unref())])).then(() => handle(msg, extra));
-      else handle(msg, extra);
-    };
+    // The first list, and a call that comes before it, already have the add-ons' tools (as in the stdio bridge, D0155).
+    afterFeatures(transport as never, bridge, () => bridge.refresh());
     aliasToolCalls(transport as never);
     return transport;
   };
