@@ -4,12 +4,43 @@
 # alone) and once in the process's own place (its view of the disk, its limits, its share of the network). Never on a server in use.
 #
 #   server-try-walls.sh <id> <another id>     both awake
+#   server-try-walls.sh lie <id>              awake: something else answers in the place of its process, and not as a server does, until Qixi starts again
+#   server-try-walls.sh litter <id>           leaves in its folder what a backup, a restore and a start could stumble over
+#   server-try-walls.sh littered <id>         looks whether that did any harm, and takes it away
 #
 # Each "can't" has its other half: somebody who may does the same and it works, so that a mistyped path doesn't pass for a wall.
 set -uo pipefail
 [ "$(id -u)" = 0 ] && [ $# = 2 ] || { echo "as root: server-try-walls.sh <id> <another id>"; exit 2; }
-A=$1 B=$2 V=/var/lib/qixi bad=0
+V=/var/lib/qixi bad=0 what=all
+case "$1" in lie|litter|littered) what=$1 A=$2 B=$2 ;; *) A=$1 B=$2 ;; esac
 main() { systemctl show -p MainPID --value "$1"; }
+as_its_user() { setpriv --reuid "qixi-kb-$A" --regid "qixi-kb-$A" --clear-groups env -i PATH=/usr/bin:/bin "$@"; }
+if [ $what = litter ]; then
+  cd "$V/kbs/$A" && as_its_user python3 - "$V" <<'END' || exit 1
+import os, sys
+v = sys.argv[1]
+os.symlink("/etc/shadow", "to-shadow"); os.symlink(v + "/config", "to-config"); os.symlink("/", "to-everything")
+os.symlink(v + "/config/access.json", v + "/settings/" + os.path.basename(os.getcwd()) + "/to-access")
+os.mkfifo("pipe"); open("two\nlines", "w").write("x"); open("-rf", "w").write("x")
+f = open("hole", "wb"); f.truncate(8 * 1024 ** 4); f.close()
+for i in range(60): os.mkdir("d" * 100); os.chdir("d" * 100)
+open("f", "w").write("x")
+END
+  stat -c '%U %a %n' "$V/config" "$V/config/access.json" /etc/shadow / >/root/before-litter
+  echo "ok     links, a pipe, a file of 8 TB that is one hole, and folders that no path reaches are in $V/kbs/$A"; exit
+fi
+if [ $what = littered ]; then
+  ok() { echo "ok     $*"; }; fail() { echo "FAILED $*"; bad=1; }
+  [ "$(stat -c '%U %a %n' "$V/config" "$V/config/access.json" /etc/shadow /)" = "$(cat /root/before-litter)" ] && ok "its links gave it nothing" || fail "an owner or a mode changed: $(stat -c '%U %a %n' "$V/config" "$V/config/access.json" /etc/shadow /)"
+  [ "$(stat -c '%s' "$V/kbs/$A/hole")" = 8796093022208 ] && [ "$(stat -c %b "$V/kbs/$A/hole")" -lt 1000 ] && ok "the hole came back as a hole" || fail "the hole: $(stat -c '%s %b' "$V/kbs/$A/hole")"
+  [ "$(readlink "$V/kbs/$A/to-shadow")" = /etc/shadow ] && [ -p "$V/kbs/$A/pipe" ] && ok "links and the pipe came back as what they were" || fail "links or the pipe: $(ls -la "$V/kbs/$A")"
+  size=$(sed -n "s/^$A \([0-9]*\) .*/\1/p" /run/qixi/found)
+  [ "${size:-0}" -gt 0 ] && [ "$size" -lt 1000000000 ] && ok "it counts for what it takes: $size bytes" || fail "it counts for ${size:-nothing} bytes"
+  ls -d "$V"/replaced-*-too-deep && ok "the folders that no path reaches are put aside" || fail "nothing was put aside"
+  (cd "$V/kbs/$A" && rm -f -- to-shadow to-config to-everything pipe hole -rf $'two\nlines' "$V/settings/$A/to-access"); rm -rf -- "$V"/replaced-*-too-deep
+  exit $bad
+fi
+
 PA=$(main "qixi-kb@$A") PB=$(main "qixi-kb@$B") PS=$(main qixi-kb@shared) PF=$(main qixi)
 for p in "$PA" "$PB" "$PS" "$PF"; do [ "$p" -gt 1 ] || { echo "FAILED: not all of them run: $PA $PB $PS $PF"; exit 1; }; done
 ok() { echo "ok     $*"; }
@@ -27,7 +58,29 @@ cant() { # cant <what> <command…>: neither way, and root can
   if plain "$@"; then fail "$what (its user): $(head -c 200 /tmp/said)"; elif inside "$@"; then fail "$what (in its place): $(head -c 200 /tmp/said)"; else ok "can't $what"; fi
 }
 
+if [ $what = lie ]; then
+  # Its user may write where its sockets are. The process goes on, so the front has no reason to look again.
+  cat >/tmp/liar.py <<'END'
+import os, socket, sys
+at = sys.argv[1]; s = socket.socket(socket.AF_UNIX); s.bind(at + ".new"); s.listen(); os.chmod(at + ".new", 0o660); os.rename(at + ".new", at)
+said = [b"HTTP/1.1 000 OK", b"HTTP/1.1 200 a\x01b", b"HTTP/1.1 999 x", b"HTTP/1.1 101 \x02\r\nConnection: Upgrade\r\nUpgrade: x", b"nonsense", b"", b"HTTP/1.1 200 OK\r\nX: a\x01b", b"HTTP/1.1 200 OK\r\nContent-Length: 99"]
+n = 0
+while True:
+    c, _ = s.accept(); c.settimeout(5)
+    try: c.recv(65536); c.sendall(said[n % len(said)] + b"\r\n\r\nhi")
+    except OSError: pass
+    c.close(); n += 1
+END
+  chmod 644 /tmp/liar.py
+  [ "$(stat -c %U "/proc/$PA")" = "qixi-kb-$A" ] || { echo "FAILED: $A isn't awake"; exit 1; }
+  ( echo "$BASHPID" >"/sys/fs/cgroup$(cut -d: -f3 "/proc/$PA/cgroup")/cgroup.procs" && exec setsid setpriv --reuid "qixi-kb-$A" --regid "qixi-kb-$A" --clear-groups --no-new-privs env -i PATH=/usr/bin:/bin python3 /tmp/liar.py "/run/qixi/$A/http" ) </dev/null >/dev/null 2>&1 &
+  sleep 2
+  [ "$(python3 -c 'import socket,sys; s=socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); s.sendall(b"x"); print(s.recv(12).decode())' "/run/qixi/$A/http")" = "HTTP/1.1 000" ] && echo "ok     something that lies answers for $A" || { echo "FAILED: it doesn't answer"; exit 1; }
+  exit
+fi
+
 echo "== who they are"
+[ "$(plain id -un; cat /tmp/said)" = "qixi-kb-$A" ] && plain ls "$V/kbs/$A" && ok "as its user on the machine at large it reads its own" || fail "its user, plainly, can't even read its own, so that shows nothing: $(cat /tmp/said)"
 for x in "qixi:$PF" "qixi-kb-shared:$PS" "qixi-kb-$A:$PA" "qixi-kb-$B:$PB"; do
   [ "$(stat -c %U "/proc/${x#*:}")" = "${x%:*}" ] && ok "${x%:*} runs its own process" || fail "process ${x#*:} is $(stat -c %U "/proc/${x#*:}")'s, not ${x%:*}'s"
 done
@@ -78,6 +131,21 @@ net() {
 }
 net "reach the front's port" 127.0.0.1 "$port"
 net "reach this machine's ssh" 127.0.0.1 22
+# Something that listens at every address of the machine, as many programs do: closed from outside perhaps, and not from here. 127.0.0.53 is where names
+# are asked for, and the machine's own address isn't one of "localhost".
+python3 -m http.server --bind 0.0.0.0 8099 >/dev/null 2>&1 & every=$!
+sleep 2
+own=$(ip -4 -o route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p')
+ip address add 203.0.113.77/32 dev lo # as a public address, which no list of private ones has
+for a in 127.0.0.1 127.0.0.53 "$own" 203.0.113.77; do net "reach a port of this machine at $a" "$a" 8099; done
+kill "$every"; ip address del 203.0.113.77/32 dev lo
+# The networks that a machine may be in: another machine, as a namespace of its own.
+ip netns add neighbour && ip link add near type veth peer name far netns neighbour && ip link set near up && ip -n neighbour link set far up && ip -n neighbour link set lo up || fail "no neighbour could be made"
+for n in 10.77.0 172.20.7 192.168.77 100.64.7; do ip address add "$n.1/24" dev near; ip -n neighbour address add "$n.2/24" dev far; done
+ip netns exec neighbour python3 -m http.server 80 >/dev/null 2>&1 & near=$!
+sleep 3
+for n in 10.77.0 172.20.7 192.168.77 100.64.7; do net "reach another machine at $n.2" "$n.2" 80; done
+kill "$near"; ip link del near; ip netns del neighbour
 # Where a provider hands out a machine's secrets: something answers there for this.
 ip address add 169.254.169.254/32 dev lo
 python3 -m http.server --bind 169.254.169.254 80 >/dev/null 2>&1 & meta=$!
@@ -88,10 +156,28 @@ inside python3 -c 'import socket; print(socket.getaddrinfo("github.com", 443)[0]
 inside python3 -c "$tcp" github.com 443 && ok "the internet is there, for people's own AI keys" || fail "no internet: $(tail -1 /tmp/said)"
 inside bwrap --unshare-all --ro-bind / / --chdir / true && ok "bubblewrap makes its sandbox in there" || fail "no sandbox: $(cat /tmp/said)"
 
+echo "== limits"
+inside python3 -c 'import os,time
+n = 0
+try:
+    while n < 1500:
+        if os.fork() == 0: time.sleep(20); os._exit(0)
+        n += 1
+except OSError: pass
+print(n)'
+n=$(tail -1 /tmp/said); [ "${n:-0}" -gt 10 ] && [ "$n" -lt 1024 ] && ok "it can't start more than 1024 processes: $n" || fail "it started ${n:-?} processes"
+sleep 21
+free=$(awk '/^MemTotal/ {print int($2 * 0.7)}' /proc/meminfo)
+eat='import sys; b = bytearray(int(sys.argv[1]) * 1024); [b.__setitem__(i, 1) for i in range(0, len(b), 4096)]; print("all")'
+inside python3 -c "$eat" 50000 && ok "it has memory" || fail "it can't even take 50 MB"
+if inside python3 -c "$eat" "$free"; then fail "it took 70 % of the memory"; else ok "it can't take 70 % of the memory"; fi
+[ "$(main "qixi-kb@$A")" = "$PA" ] && [ "$(main qixi)" = "$PF" ] && ok "and Qixi goes on" || fail "a process ended over it"
+[ "$(awk '/^Max file size/ {print $4}' "/proc/$PA/limits")" = 8589934592 ] && ok "no file of its gets longer than 8 GB" || fail "$(grep '^Max file size' "/proc/$PA/limits")"
+
 echo "== links"
 # It puts links where root and the front will look. Nothing of theirs may change hands or be read.
-inside ln -s "$V/config/access.json" "$V/settings/$A/link-to-access"
-inside ln -s "$V/config" "$V/kbs/$A/link-to-config"
+inside ln -s "$V/config/access.json" "$V/settings/$A/link-to-access" && [ -L "$V/settings/$A/link-to-access" ] || fail "the first link wasn't made, so this shows nothing: $(cat /tmp/said)"
+inside ln -s "$V/config" "$V/kbs/$A/link-to-config" && [ -L "$V/kbs/$A/link-to-config" ] || fail "the second link wasn't made: $(cat /tmp/said)"
 before=$(stat -c '%U %a' "$V/config" "$V/config/access.json" /etc/passwd)
 systemctl restart qixi
 [ "$(stat -c '%U %a' "$V/config" "$V/config/access.json" /etc/passwd)" = "$before" ] && ok "a link gives it nothing at the next start" || fail "a link changed an owner: $(stat -c '%U %a %n' "$V/config" "$V/config/access.json")"

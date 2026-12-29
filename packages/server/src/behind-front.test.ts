@@ -1,7 +1,7 @@
 /** What one knowledge base's process sees of the server's sign-in files (Qixi Q0112); the way in is held by apps/qixi/src/front/front.test.ts. */
-import { mkdirSync, mkdtempSync, realpathSync, statfsSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, statfsSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { accessHandlers } from "./access/handlers.ts";
 import { DEFAULT_LIMITS } from "./access/server-mode.ts";
@@ -9,6 +9,7 @@ import { AccessStore } from "./access/store.ts";
 import { GateBehindFront, peopleHere } from "./behind-front.ts";
 import { secrets } from "./fence.ts";
 import { ServerPage } from "./server-page.ts";
+import { mayNotRead } from "./sim/box.ts";
 
 afterEach(() => void vi.unstubAllEnvs());
 
@@ -60,4 +61,10 @@ it("a program in the sandbox is kept from the server's own settings too, not onl
   expect(secrets()).not.toContain(join(dir, "config"));
   vi.stubEnv("QIXI_KB_ID", "abc");
   expect(secrets()).toContain(join(dir, "config"));
+  // A Linux user for each (Q0144): the settings lie beside the knowledge bases, whose models a simulation reads.
+  const mine = join(dir, "settings", "abc"), others = join(dir, "settings", "xyz"), model = join(dir, "kbs", "abc", "m.lib"), shared = join(dir, "kb", "m.lib");
+  for (const f of [join(mine, "ai.json"), join(others, "ai.json"), model, shared]) (mkdirSync(dirname(f), { recursive: true }), writeFileSync(f, ""));
+  vi.stubEnv("ZHINU_CONFIG_DIR", mine);
+  expect([model, shared].map(mayNotRead)).toEqual([undefined, undefined]);
+  expect([join(mine, "ai.json"), join(others, "ai.json")].map(mayNotRead)).toEqual([expect.stringMatching(/settings/), expect.stringMatching(/settings/)]);
 });

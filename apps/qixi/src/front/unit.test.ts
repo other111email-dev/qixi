@@ -8,7 +8,8 @@ import { join } from "node:path";
 import { NOBODY_HERE } from "@zhinu/server/behind-front";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { REPO } from "../built-files.ts";
-import { handOver } from "./carry.ts";
+import type { Carrier } from "@zhinu/server/between";
+import { carrying, handOver } from "./carry.ts";
 import { apartSettings } from "./front-main.ts";
 import { found, type KbEntry } from "./kbs.ts";
 import { lineOver } from "./socket-line.ts";
@@ -73,6 +74,12 @@ it("a line takes messages in any pieces, and ends at what isn't one or has no en
     await expect.poll(() => s.destroyed).toBe(true);
   }
   expect(got).toHaveLength(2);
+  // A form that nobody expects, in a message that is one.
+  there = undefined as never;
+  ({ s, l } = await open());
+  l.on((m) => void `${m.say === "failed" ? (m as unknown as { why: string }).why : ""}`);
+  there.write('{"say":"failed","why":{"toString":1}}\n');
+  await expect.poll(() => s.destroyed).toBe(true);
 });
 
 it("a file goes on from one folder to another, and nothing that a link leads to", async () => {
@@ -85,6 +92,22 @@ it("a file goes on from one folder to another, and nothing that a link leads to"
   mkdirSync(at("dir"));
   await expect(handOver(at("dir"), at("c"))).rejects.toThrow(/isn't a file/);
   expect(existsSync(at("c"))).toBe(false);
+  await expect(handOver(at("a"), at("c"), 5)).rejects.toThrow(/too large/);
+  await expect(handOver("/dev/zero", at("c"), 5)).rejects.toThrow(/isn't a file/);
+});
+
+it("a project that arrived is there, also when what is left of it can't be removed (Q0144)", async () => {
+  const log: string[] = [], kb = (id: string): KbEntry => ({ id, name: id, folder: at(id), config: at(id) });
+  let left = "";
+  const carrier = {
+    send: async ({ file }: { file: string }) => (writeFileSync(file, "x"), left = file, { title: "T", look: "", links: [], leftOut: [] }),
+    take: async () => (rmSync(left), mkdirSync(join(left, "in"), { recursive: true }), { folder: "t", notes: [] }),
+  } as unknown as Carrier;
+  for (const id of ["a", "b"]) mkdirSync(at(id));
+  const carry = carrying({ dir: at("way"), apart: (k) => at(k.id), use: async () => ({ carrier, done: () => undefined }), log: (l) => void log.push(l) })!;
+  const r = await carry({ from: kb("a"), to: kb("b"), project: "p", person: "Mei", by: "m", move: false, sure: false, may: () => true });
+  expect(r).toMatchObject({ title: "T", folder: "t" });
+  expect(log.join()).toMatch(/what was left of a project/);
 });
 
 it("the settings and what root found", () => {

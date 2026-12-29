@@ -279,9 +279,10 @@ jobs:
         run: |
           try() { node scripts/server-try-several.mjs "$URL" "$RUNNER_TEMP/several.json" "$@"; }
           trap 'code=$?; if [ "$code" != 0 ]; then echo "The cells on the disk:"; ssh server "find /var/lib/qixi/kbs -name schematic.jsonl -printf \"%TT %p\\n\"" || true; fi; exit $code' EXIT
-          # Q0144: the version that is public now first, so that an update brings the users to a server that has none.
-          ssh server "set -e; git init -q ~/old; cd ~/old; git fetch -q --depth 1 https://github.com/$GITHUB_REPOSITORY main; git checkout -q FETCH_HEAD; git log -1 --format='%h %cs'; ls scripts/qixi-helper.sh 2>/dev/null || true"
-          "$RUNNER_TEMP/timed" "the public version" ssh server '~/qixi/scripts/server-setup.sh update --from ~/old --unlisted'
+          # Q0144: first the version that app.qixi.app runs (2026-12-28; on the branch test/linux-5), so that an update brings
+          # the users to a server that has none. Not `main`: that is still beta.2, from before there were several.
+          ssh server "set -e; git init -q ~/old; cd ~/old; git fetch -q --depth 1 https://github.com/$GITHUB_REPOSITORY 699164df59ed98b51083fbdcc668ebe695704dce; git checkout -q FETCH_HEAD; git log -1 --format='%h %cs'; ls scripts/qixi-helper.sh 2>/dev/null || true"
+          "$RUNNER_TEMP/timed" "the version of app.qixi.app" ssh server '~/qixi/scripts/server-setup.sh update --from ~/old --unlisted'
           "$RUNNER_TEMP/timed" "kbs on" ssh server qixi-server kbs on
           id=$(try make "$("$RUNNER_TEMP/invite" Owner owner)" "$("$RUNNER_TEMP/invite" Lin editor)")
           try add lamp-before
@@ -296,6 +297,19 @@ jobs:
           try look --has lamp-before
           ssh server "~/qixi/scripts/server-try-walls.sh $id $second" | tee said.txt
           "$RUNNER_TEMP/up"; try look --has lamp-before
+          # A process that lies to the front: only its own people notice.
+          front=$(ssh server systemctl show qixi -p MainPID -p NRestarts)
+          ssh server "~/qixi/scripts/server-try-walls.sh lie $id"
+          try lied
+          [ "$(ssh server systemctl show qixi -p MainPID -p NRestarts)" = "$front" ]
+          ssh server systemctl restart qixi; "$RUNNER_TEMP/up"; try look --has lamp-before
+          # A model file of its own, and one of the shared one's.
+          for at in "kbs/$id $id" "kb shared"; do
+            set -- $at
+            ssh server "printf '.subckt half a b\nR1 a b 1k\n.ends\n' >/var/lib/qixi/$1/projects/half.lib; chown qixi-kb-$2: /var/lib/qixi/$1/projects/half.lib"
+            try model "$2" "/var/lib/qixi/$1/projects/half.lib"
+          done
+          ssh server "~/qixi/scripts/server-try-walls.sh litter $id"
           node scripts/server-try.mjs "$URL" "$("$RUNNER_TEMP/invite" Owner owner)"   # simulations, Python, a STEP file in the shared one
           "$RUNNER_TEMP/timed" "backup of several" ssh server qixi-server backup
           file=$(ssh server 'ls /var/backups/qixi/qixi-*.tar.gz' | tail -1)
@@ -313,6 +327,7 @@ jobs:
           try add lamp-after
           ssh server qixi-server restore "$file"
           try look --has lamp-before --not lamp-after
+          ssh server "~/qixi/scripts/server-try-walls.sh littered $id"
           "$RUNNER_TEMP/timed" "back to a version with one user" ssh server qixi-server back
           walls | tee said.txt
           grep -q "^qixi 700 /var/lib/qixi/kbs/$id$" said.txt

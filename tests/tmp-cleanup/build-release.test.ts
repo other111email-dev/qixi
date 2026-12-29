@@ -48,6 +48,11 @@ describe.skipIf(!here)("the release's checks", () => {
     found(release({}, ["config", `${home}/.config`]), /the name config -> \S* matches/);
   });
 
+  it("stops when a check can't be made", () => {
+    const r = release({ "release/check-patterns.txt": "(\n" });
+    expect([r.ok, r.said]).toEqual([false, expect.stringMatching(/CHECK FAILED: grep couldn't look/)]);
+  });
+
   it("stops on a committed file that .gitignore names", () => {
     const r = release({ "secrets/keys.local": "x\n" });
     expect(r.ok, r.said).toBe(false);

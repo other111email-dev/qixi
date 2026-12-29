@@ -70,7 +70,7 @@ export async function speak(kb: KbEntry, people: PeopleHere, there: There, stop?
   });
   const carry = <D extends keyof Carrier>(d: D) => async (o: Parameters<Carrier[D]>[0]): Promise<Awaited<ReturnType<Carrier[D]>>> => {
     const a = await ask((k) => ({ say: "carry", n: k, do: d, with: o }) as ToKb, CARRY_MS);
-    if (a.refused !== undefined) throw new KbRefusal(String(a.refused).slice(0, 500));
+    if (a.refused !== undefined) throw new KbRefusal(word(a.refused).slice(0, 500));
     return FORM[d]((a.carried ?? {}) as Record<string, unknown>) as Awaited<ReturnType<Carrier[D]>>;
   };
   let late: NodeJS.Timeout | undefined;
@@ -80,8 +80,8 @@ export async function speak(kb: KbEntry, people: PeopleHere, there: There, stop?
     if (stop?.aborted) unwanted();
     stop?.addEventListener("abort", unwanted, { once: true });
     line.on((m) => {
-      if (m.say === "ready") ok(m.port);
-      else if (m.say === "failed") why = String(m.why).slice(0, 500);
+      if (m.say === "ready") Number.isInteger(m.port) && m.port >= 0 && m.port < 65536 ? ok(m.port) : no(new Error("It gave no proper answer"));
+      else if (m.say === "failed") why = typeof m.why === "string" ? m.why.slice(0, 500) : "";
       else asked.get(m.n)?.(m);
     });
     void ended.then(() => no(new Error(why || there.why?.() || "It couldn't start; the server's log says why")));

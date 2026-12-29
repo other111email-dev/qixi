@@ -18,7 +18,7 @@
  */
 import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
-import { createServer, type IncomingMessage, request, type Server, type ServerResponse } from "node:http";
+import { createServer, type IncomingMessage, request, type Server, type ServerResponse, STATUS_CODES } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import type { Duplex } from "node:stream";
@@ -90,6 +90,12 @@ export function bodyOf(req: Pick<IncomingMessage, "rawHeaders">, upgrade = false
   if (length.length !== 1 || !/^\d{1,15}$/.test(length[0]!)) return undefined;
   return !upgrade ? "length" : Number(length[0]) === 0 ? "none" : undefined;
 }
+/**
+ * How a process's answer goes on: its number alone, never its words for it, which the front would repeat (Q0144). undefined: it isn't an answer. Node
+ * reads from a process what it refuses to write (`HTTP/1.1 000`), and an error over that would end the front, for everybody.
+ */
+export const statusOf = (r: { statusCode?: number | undefined }): number | undefined => (r.statusCode !== undefined && r.statusCode >= 200 && r.statusCode <= 599 ? r.statusCode : undefined);
+const NO_ANSWER = "It gave no proper answer";
 /** Where a process answers: its Unix socket (Q0144), never through a link that it put in that place, else its port. */
 const where = (r: KbProcess) => {
   if (!r.socket) return { host: "127.0.0.1", port: r.port };
@@ -228,8 +234,16 @@ export async function startFront(o: FrontOptions): Promise<Front> {
         if (low === "location" && v.startsWith("/") && !v.startsWith("//") && !/^\/sign-in(\/|#|\?|$)/.test(v)) v = `/k/${kb.id}${v}`;
         headers.push(name, v);
       }
-      res.writeHead(r.statusCode ?? 502, r.statusMessage ?? "", headers as never);
       r.on("error", () => res.destroy());
+      const status = statusOf(r);
+      try {
+        if (status === undefined) throw new Error(`it answered with the status ${r.statusCode}`);
+        res.writeHead(status, headers as never);
+      } catch (e) {
+        log(`Qixi: ${kb.id}: ${(e as Error).message}`);
+        up.destroy();
+        return plain(res, 502, NO_ANSWER);
+      }
       r.pipe(res);
     });
     up.on("error", (e) => (res.headersSent ? res.destroy() : gone() ? undefined : away(req, res, e)));
@@ -258,7 +272,12 @@ export async function startFront(o: FrontOptions): Promise<Front> {
     if (gone || res.headersSent) return done();
     arrived(kb, req);
     res.once("close", done);
-    send(req, res, kb, running, body, () => gone);
+    try {
+      send(req, res, kb, running, body, () => gone);
+    } catch (e) {
+      log(`Qixi: ${kb.id}: ${(e as Error).message}`);
+      plain(res, 502, NO_ANSWER);
+    }
   };
 
   const http = createServer((req, res) => {
@@ -358,10 +377,14 @@ export async function startFront(o: FrontOptions): Promise<Front> {
     const up = request({ ...where(running), path: req.url, headers: headersOn(req, running.key, true) as never, agent: false });
     socket.once("close", () => up.destroy());
     up.on("error", () => no("502 Bad Gateway"));
-    up.on("response", (r) => (r.resume(), no(`${r.statusCode} ${r.statusMessage}`)));
+    up.on("response", (r) => {
+      r.on("error", () => undefined).resume();
+      const status = statusOf(r) ?? 502;
+      no(`${status} ${STATUS_CODES[status] ?? ""}`);
+    });
     up.on("upgrade", (r, inner, first) => {
       inner.on("error", () => inner.destroy());
-      const lines = [`HTTP/1.1 ${r.statusCode} ${r.statusMessage}`];
+      const lines = ["HTTP/1.1 101 Switching Protocols"];
       for (let i = 0; i < r.rawHeaders.length; i += 2) if (!NOT_THEIRS.has(r.rawHeaders[i]!.toLowerCase())) lines.push(`${r.rawHeaders[i]}: ${r.rawHeaders[i + 1]}`);
       socket.write(`${lines.join("\r\n")}\r\n\r\n`);
       if (first.length) socket.write(first);
@@ -399,7 +422,12 @@ export async function startFront(o: FrontOptions): Promise<Front> {
     if (!there || known || bodyOf(req) !== "none") return void res.writeHead(401, ROOM_WATCH_HEAD).end(`${ROOM_WATCH_SAYS.stop}\n`);
     let gone = false;
     res.once("close", () => (gone = true));
-    send(req, res, there.kb, there.running as KbProcess, "none", () => gone, token);
+    try {
+      send(req, res, there.kb, there.running as KbProcess, "none", () => gone, token);
+    } catch (e) {
+      log(`Qixi: ${there.kb.id}: ${(e as Error).message}`);
+      plain(res, 502, NO_ANSWER);
+    }
   };
   // What an agent reads to connect itself (Q0127) names the address of the knowledge base it asked under; whether that is there isn't said.
   gate.prefixOf = (req) => (goes.get(req)?.id ? `/k/${goes.get(req)!.id}` : "");

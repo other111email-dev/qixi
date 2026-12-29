@@ -6,7 +6,7 @@
  * QIXI_KB_SLEEP_MINUTES (15): one that nobody used for so long stops until it is opened again.
  * QIXI_KBS_AWAKE: how many run at once at most (default: by the machine's memory), 3 or more: the shared one always has its place, and one person at most half of the others.
  */
-import { mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync, renameSync, statfsSync, writeFileSync } from "node:fs";
 import { homedir, totalmem } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { Gate } from "@zhinu/server/gate";
@@ -87,12 +87,17 @@ export function severalSettings(env: NodeJS.ProcessEnv): { config: string; share
 
 /**
  * What stays free on the disk is room for the next backup, which has all of them (Q0119): a process alone knows only its own.
- * Measured once at the start, as each process did: the nightly backup restarts Qixi.
+ * Measured once at the start, as each process did: the nightly backup restarts Qixi. One that isn't the shared one counts up to what one may take, else to
+ * a tenth of the disk (chosen): whoever fills theirs doesn't stop the others (Q0144).
  */
 export async function withRoom(kbs: KbList, uploadBytes: number, env: NodeJS.ProcessEnv, sizes?: Map<string, Found>): Promise<NodeJS.ProcessEnv> {
   if (env["QIXI_LIMIT_FREE_MB"]) return env;
+  const disk = statfsSync(kbs.get(SHARED)!.folder), most = Number(env["QIXI_LIMIT_KB_MB"]) * MB || (disk.blocks * disk.bsize) / 10;
   let bytes = uploadBytes;
-  for (const k of [...kbs.list(), ...kbs.deleted()]) bytes += sizes ? (sizes.get(k.id)?.bytes ?? 0) : await folderBytes(k.folder);
+  for (const k of [...kbs.list(), ...kbs.deleted()]) {
+    const its = sizes ? (sizes.get(k.id)?.bytes ?? 0) : await folderBytes(k.folder);
+    bytes += k.id === SHARED ? its : Math.min(its, most);
+  }
   return { ...env, QIXI_LIMIT_FREE_MB: String(Math.ceil(bytes / MB)) };
 }
 

@@ -11,23 +11,28 @@ import type { Carrier } from "@zhinu/server/between";
 import type { KbApiOptions } from "./kb-api.ts";
 import { type KbEntry, KbRefusal, SHARED } from "./kbs.ts";
 
-/** Chosen. */
-const AT_ONCE = 3;
+/** Chosen, both. A file can be long and take nothing on the disk where it is; its copy takes all of it. */
+const AT_ONCE = 3, MOST_BYTES = 2 * 1024 ** 3;
 
 /**
  * From the folder of one Linux user to another's (Q0144). The first may have put a link there, to a file that the front can read and it can't: nothing
  * but a plain file goes on.
  */
-export async function handOver(from: string, to: string): Promise<void> {
+export async function handOver(from: string, to: string, most = MOST_BYTES): Promise<void> {
   const a = await open(from, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
-    if (!(await a.stat()).isFile()) throw new Error("what was sent isn't a file");
+    const s = await a.stat(), tooLarge = () => new KbRefusal("That project is too large to go to another knowledge base");
+    if (!s.isFile()) throw new Error("what was sent isn't a file");
+    if (s.size > most) throw tooLarge();
     // Its folder is open to that knowledge base and the front alone; the one it is for isn't in the front's group.
     const b = await open(to, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
     try {
       await b.chmod(0o644);
       const piece = Buffer.allocUnsafe(1024 * 1024);
-      for (let n; (n = (await a.read(piece, 0, piece.length, null)).bytesRead) > 0; ) await b.writeFile(piece.subarray(0, n));
+      for (let n, all = 0; (n = (await a.read(piece, 0, piece.length, null)).bytesRead) > 0; ) {
+        if ((all += n) > most) throw tooLarge(); // it goes on writing
+        await b.writeFile(piece.subarray(0, n));
+      }
     } finally {
       await b.close();
     }
@@ -74,7 +79,13 @@ export function carrying(o: { dir: string; apart?: (kb: KbEntry) => string; use(
     } finally {
       busy.delete(by);
       for (const l of leases) l.done();
-      for (const f of [file, there]) rmSync(f, { force: true });
+      for (const f of [file, there]) {
+        try {
+          rmSync(f, { force: true });
+        } catch (e) { // a folder in its place: what was done is done, and said
+          o.log(`Qixi: what was left of a project on its way: ${(e as Error).message}`);
+        }
+      }
     }
   };
 }
