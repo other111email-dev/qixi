@@ -16,6 +16,7 @@ import { CHAT_PANEL, chatBar } from "../chat/chat-bar.ts";
 import { NEW_THREAD } from "../chat/rooms/use-rooms.ts";
 import { closePanel } from "./before-close.ts";
 import { FILES_PANEL } from "./files-window.tsx";
+import { GetApp } from "../get-app.tsx";
 import { fullScreen, useFullScreen } from "./full-screen.ts";
 import { chooseLayout, touchOnly } from "./narrow.ts";
 import { usePhoneDock } from "./phone-dock.ts";
@@ -148,7 +149,7 @@ export function PhoneFoot(p: ShellBarProps) {
           <div className="phone-ink" ref={inkPlace} hidden={!p.draw.on} />
           <button type="button" className={`chip draw-toggle${p.draw.on ? " on" : ""}`} aria-pressed={p.draw.on} title={p.draw.title} onClick={p.draw.toggle}>Draw</button>
         </div>
-        {side.chat && <div className="phone-chat-head"><b>{to || bar.title || "Chat"}</b>{bar.readers && <span className="muted">{bar.readers}</span>}<button type="button" className="chip phone-shut" onClick={() => phoneSide.set({ chat: false })}>Close</button></div>}
+        {side.chat && <div className="phone-chat-head">{bar.hasList && <button type="button" className="chip chat-chats-button" onClick={() => chatBar.toggle?.()} aria-expanded={bar.listOpen} aria-label="Chats">☰</button>}<b>{to || bar.title || "Chat"}</b>{bar.readers && <span className="muted">{bar.readers}</span>}<button type="button" className="chip phone-shut" onClick={() => phoneSide.set({ chat: false })}>Close</button></div>}
         <button type="button" className={`chip phone-to${side.menu === "readers" ? " on" : ""}`} aria-haspopup="true" aria-expanded={side.menu === "readers"} aria-label={`Who reads it: ${to || "my agent"}`} title={bar.readers} onClick={menu("readers")}>
           <span className="phone-name">{to || "Agent"}</span>{waiting && <span className="room-new" role="img" aria-label="something new" />}<span className="caret" aria-hidden>▾</span>
         </button>
@@ -185,7 +186,7 @@ function useKeyboardRoom() {
 }
 
 function Readers({ close }: { close(): void }) {
-  const { rooms } = useSyncExternalStore(chatBar.subscribe, chatBar.get);
+  const { rooms, ai } = useSyncExternalStore(chatBar.subscribe, chatBar.get);
   const to = (room: string | undefined) => () => (rooms?.open(room), phoneSide.set({ tucked: false }), close());
   const list = (rooms?.list?.rooms ?? []).filter((r) => !r.finished || r.id === rooms?.room);
   return (
@@ -194,6 +195,12 @@ function Readers({ close }: { close(): void }) {
       {chip("My agent", to(undefined), { on: !rooms?.room })}
       {list.map((r) => chip(r.id === GENERAL_ROOM ? "General" : r.title, to(r.id), { key: r.id, on: rooms?.room === r.id, ...(r.fresh && r.id !== rooms?.room ? { badge: <span className="room-new" role="img" aria-label={`${r.fresh} new`} /> } : {}) }))}
       {rooms?.list?.mayStart && chip("New thread", to(NEW_THREAD), { on: rooms.room === NEW_THREAD })}
+      {/* Always the one in use: a key of one's own is only in the whole list, so its name leads there. */}
+      {ai && <><h4>Which AI answers you</h4>{ai.short.map((x) => chip(x.label, () => (void x.pick(), rooms?.open(undefined), close()), { on: x.on, key: `ai-${x.label}` }))}{chip(ai.short.some((x) => x.on) ? "Another…" : ai.label, () => {
+        rooms?.open(undefined);
+        ai.choose();
+        phoneSide.set({ chat: true, menu: undefined, ...(wide() ? {} : { files: false }) });
+      }, { title: "Choose another", on: !!ai.answers && !ai.short.some((x) => x.on) })}</>}
       <h4>The whole chat</h4>
       {rooms?.tasks && chip("Tasks", to(TASKS_ROOM), { on: rooms.room === TASKS_ROOM, badge: <span className="muted"> {rooms.tasks.open} open, {rooms.tasks.check} to check</span> })}
       {chip("Open it", () => phoneSide.set({ chat: true, menu: undefined, ...(wide() ? {} : { files: false }) }), { title: "All that was said, your other chats, and the model" })}
@@ -232,6 +239,7 @@ function WindowsMenu({ bar: p, shown, close }: { bar: ShellBarProps; shown: IDoc
       {([["system", "Auto"], ["light", "Light"], ["dark", "Dark"]] as const).map(([v, l]) => chip(l, () => p.theme.set(v), { on: p.theme.choice === v, aria: `Theme: ${l}` }))}
       {p.settings && chip("Settings", then(() => (s ? s.api.setActive() : p.settings!.toggle())), { on: s !== undefined && s === shown, ...(p.settings.pending ? { badge: <sup className="badge" aria-label={`${p.settings.pending} requests waiting`}>{p.settings.pending}</sup> } : {}) })}
       {s && chip("Close settings", () => closePanel(s))}
+      <GetApp chip />
       {(fullScreen.can() || full) && chip(full ? "Leave full screen" : "Full screen", ask(fullScreen.toggle))}
       {fullScreen.canTurn() && chip(fullScreen.onItsSide() ? "Upright" : "On its side", ask(fullScreen.turn))}
       {!touchOnly() && p.popOut && shown && chip("Pop out", then(() => p.popOut!(shown)), { title: "Into a separate window, on another monitor say" })}

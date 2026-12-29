@@ -73,6 +73,9 @@ describe("stand-in suggestions", () => {
     expect(suggestStandIns("J1", "Connector:Barrel_Jack", "9V", 2)[0]).toBe("supply");
     for (const value of ["BAT54", "BAT-54", "BAT 85", "BAT_43", "bat46w"]) expect(suggestStandIns("D1", "Parts:X", value, 2)[0], value).toBe("diode");
     for (const [lib, value] of [["Device:Battery", "6V"], ["Device:Battery_Cell", "AA"], ["Parts:X", "9V battery"]]) expect(suggestStandIns("BT1", lib!, value!, 2)[0], value).toBe("supply");
+    // A battery's symbol, or its BT, says more than a Value that reads like a diode's.
+    for (const value of ["BAT 9V", "BAT1", "BAT 3V7", "VBAT 6V", "BAT-18650", "BAT54", "Battery, LED lamp"]) for (const [ref, lib] of [["BT1", "Device:Battery"], ["B1", "Device:Battery_Cell"], ["BT1", "Parts:X"]]) expect(suggestStandIns(ref!, lib!, value, 2).filter((x) => x === "diode" || x === "led"), `${ref} ${lib} ${value}`).toEqual([]);
+    expect(suggestStandIns("D1", "Parts:Battery_Protection_Diode", "x", 2)).toContain("diode");
     expect(suggestStandIns("U2", "Regulator_Linear:L7805", "L7805", 3)[0]).toBe("regulator");
   });
 });

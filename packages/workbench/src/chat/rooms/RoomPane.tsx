@@ -24,7 +24,8 @@ const WHEN: { value: WhenCalled; label: string; line: string }[] = [
 ];
 
 /** One room; the caller gives each its own `key`, so nothing of one is ever seen in another. `narrow`: the window's title has no room to say who reads along. */
-export function RoomPane({ rooms, room, head, over, narrow }: { rooms: RoomsState; room: string; head?: ReactNode; over?: ReactNode; narrow?: boolean }) {
+/** `ai`: which AI answers in the person's own chat. It is shown here too, though it doesn't answer in a room (Ben, 2026-12-28: "Please have it show in both"). */
+export function RoomPane({ rooms, room, head, over, narrow, ai, aiList }: { rooms: RoomsState; room: string; head?: ReactNode; over?: ReactNode; narrow?: boolean; ai?: ReactNode; aiList?: ReactNode }) {
   const { host } = rooms, starting = room === NEW_THREAD;
   const [read, setRead] = useState<{ room: RoomSummary; messages: RoomMessage[]; more: boolean }>();
   const [people, setPeople] = useState<RoomPerson[]>([]);
@@ -81,6 +82,7 @@ export function RoomPane({ rooms, room, head, over, narrow }: { rooms: RoomsStat
       )}
       <div className="chat-middle">
         {over}
+        {aiList}
         <div className="chat-list" ref={list} aria-live="polite" onScroll={(e) => { const el = e.currentTarget; atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}>
           {read?.more && <button type="button" className="mini" onClick={older}>Show older messages</button>}
           {starting && <div className="msg-info">Everyone in this knowledge base will read this thread. Its first line becomes its title.</div>}
@@ -98,7 +100,7 @@ export function RoomPane({ rooms, room, head, over, narrow }: { rooms: RoomsStat
       {mayWrite ? (
         <RoomBox key={room} rooms={rooms} room={room} people={people} mayFile={starting || !!read?.room.mayFile} sent={() => { atEnd.current = true; setErr(undefined); }} />
       ) : read && <div className="msg-info room-readonly">You can read this thread. Writing in it needs the permission Editor.</div>}
-      {me?.agent && rooms.list && <div className="chat-line" aria-label="Chat settings"><WhenMenu mine={rooms.list.whenCalled} listening={!!rooms.list.listening} set={(whenCalled) => void host.call("rooms.mine", { whenCalled }).then(rooms.refresh, (e: Error) => setErr(plainError(e)))} /></div>}
+      {(ai || (me?.agent && rooms.list)) && <div className="chat-line" aria-label="Chat settings">{ai}{me?.agent && rooms.list && <WhenMenu mine={rooms.list.whenCalled} listening={!!rooms.list.listening} set={(whenCalled) => void host.call("rooms.mine", { whenCalled }).then(rooms.refresh, (e: Error) => setErr(plainError(e)))} />}</div>}
     </div>
   );
 }

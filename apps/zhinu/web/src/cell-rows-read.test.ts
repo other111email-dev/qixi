@@ -1,7 +1,7 @@
 /** Batch 41 z1: the windows that show one cell's table share one read of it; a changed file is read again. */
 import { describe, expect, it } from "vitest";
 import { cellRows, loadCellTable } from "./cell-rows.ts";
-import { CELL_GONE, cellLoaded, NO_SCHEMATIC, openingStatus } from "./cell-loaded.ts";
+import { CELL_GONE, cellLoaded, NO_SCHEMATIC, noCellOpen, openingStatus } from "./cell-loaded.ts";
 
 /** A connection whose cell.table answers when told to, counting the asks. */
 function fakeClient() {
@@ -53,6 +53,16 @@ describe("cellLoaded (side panels wait for the cell, batch 41 z1)", () => {
     expect(cellLoaded({ designId: "b", projectId: "a", project })).toBe(false); // switching: a's state still shown
     expect(cellLoaded({ designId: "a", projectId: "a", project: undefined })).toBe(false);
     expect(cellLoaded({ designId: "a", project })).toBe(true); // a page that doesn't say (kept on this device)
+  });
+});
+
+describe("noCellOpen (a new server, batch 58)", () => {
+  const client = {} as never;
+  it("only when connected, with nothing open and nothing on its way", () => {
+    expect(noCellOpen({ client, designId: "", status: "" })).toBe(true);
+    expect(noCellOpen({ client, designId: "", status: "Opening…" })).toBe(false);
+    expect(noCellOpen({ client, designId: "a", status: "" })).toBe(false);
+    expect(noCellOpen({ client: undefined, designId: "", status: "" })).toBe(false);
   });
 });
 

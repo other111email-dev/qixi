@@ -444,12 +444,15 @@ export function suggestStandIns(ref: string, libId: string, value: string, pinCo
   if (isDcMotor({ libId, fields: {} }, pinCount)) return [];
   const prefix = ref.match(/^[A-Za-z]+/)?.[0]?.toUpperCase() ?? "";
   const text = `${libId} ${value}`;
+  // A battery by its symbol or its BT is no diode, whatever its Value: "BAT 9V" reads like a BAT54.
+  const symbol = libId.split(":").pop()!, battery = prefix === "BT" || (/batter(y|ies)/i.test(symbol) && !/diode|led|schottky/i.test(symbol));
   const scored = STAND_INS.map((s) => {
     let score = 0;
     if (s.hints.some((h) => h.test(text))) score += 2;
     // A crystal that is really an oscillator ("Crystal Clock Oscillator"): the oscillator wins.
     if (s.id === "crystal" && /oscillat|\bxo\d|[:_ ]xo/i.test(text)) score = 0;
     if (s.prefixes.includes(prefix)) score += 1;
+    if (battery && (s.id === "diode" || s.id === "led")) score = 0;
     const required = s.ports.filter((p) => !p.optional).length;
     if (pinCount < required) score = 0;
     return { id: s.id, score };

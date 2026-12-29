@@ -141,6 +141,21 @@ describe("what is a motor", () => {
     expect(some.spice.missing.find((m) => m.ref === "M1")!.why).toMatch(/stall current isn't given/);
   });
 
+  it("a battery without simulation settings is left out and said so, never a diode, whatever its Value", async () => {
+    for (const value of ["6V", "BAT 9V", "BAT1", "BAT 3V7", "VBAT 6V", "BAT-18650"]) {
+      const r = await changed("knob_motor", "BT1", (f) => { for (const k of Object.keys(f)) if (/^(Zhinu\.)?Sim\./.test(k)) delete f[k]; f["Value"] = value; }, "Device:Battery");
+      expect(r.net.parts.filter((p) => p.ref === "BT1"), value).toEqual([]);
+      expect(r.net.fixed["VBAT"], value).toBeUndefined();
+      expect(r.net.notes, value).toContain(`BT1 (${value}) is left out: the quick circuit has no model for it. Its pins are open here.`);
+    }
+    // A real diode of that name still gets one, here in the LED's place.
+    const led = (await changed("knob_dimmer")).net.parts.find((p) => p.kind === "D")!.ref!;
+    for (const value of ["BAT54", "BAT-54", "BAT 85"]) {
+      const r = await changed("knob_dimmer", led, (f) => { for (const k of Object.keys(f)) if (/^(Zhinu\.)?Sim\./.test(k)) delete f[k]; f["Value"] = value; }, "Device:D");
+      expect(r.net.parts.find((p) => p.ref === led), value).toMatchObject({ kind: "D", led: false });
+    }
+  });
+
   it("stays a motor when its Value speaks of a servo, a buzzer or a button", async () => {
     for (const value of ["DC motor for servo arm", "Motor with buzzer", "Motor, push button on top", "Motor and LED"]) {
       const r = await changed("knob_motor", "M1", (f) => { f["Value"] = value; });

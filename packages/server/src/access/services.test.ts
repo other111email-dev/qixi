@@ -137,7 +137,7 @@ describe.each(["google", "github"] as const)("somebody who was invited, with %s"
     expect(r.status).toBe(200);
     expect(r.body).toContain(`signed in as Mei ${service}`);
     expect((await phone.ask("/api/whoami")).json()).toMatchObject({ name: `Mei ${service}`, level: "viewer" });
-    expect((await phone.ask("/")).body).toContain("the app");
+    expect((await phone.ask("/")).body).toContain("<title>the app</title>");
     expect(await b.who()).toBe(`Mei ${service}`);
     expect(store.accounts().filter((a) => a.person === `Mei ${service}`)).toMatchObject([{ service }]);
   });
@@ -149,7 +149,7 @@ describe.each(["google", "github"] as const)("somebody who was invited, with %s"
     expect(r.body).toMatch(/Only for people who were invited/);
     expect(String(r.headers["set-cookie"])).not.toMatch(/device/);
     expect([...b.jar]).toEqual([]);
-    expect((await b.ask("/")).body).not.toContain("the app");
+    expect((await b.ask("/")).body).not.toContain("<title>the app</title>");
     expect(files()).toEqual(before);
   });
 

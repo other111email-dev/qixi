@@ -53,6 +53,7 @@ it("the tour names only tools that there are, and a viewer's asks for no change"
   expect(looks).not.toMatch(/first_project|set_field|create_cell|`simulate`/);
   for (const text of [edits, looks]) {
     expect(text).toContain("wait until they say to go on");
+    expect(text).toContain("If you answer in Qixi's own chat, they are in Qixi already");
     expect(text).toContain("Their own designs, and other people's, stay as they are");
     for (const [, n] of text.matchAll(/`([a-z]+_[a-z_]+|highlight|simulate)`/g)) expect(names, n).toContain(n);
   }

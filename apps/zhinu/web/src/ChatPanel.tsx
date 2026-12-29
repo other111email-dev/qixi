@@ -329,6 +329,8 @@ export function ChatPanel() {
       historyNote="Above: this chat so far (saved in the knowledge base's chat/ folder). Asking goes on with it; ☰ has your other chats and New chat."
       {...(src.me?.id ? { person: src.me.id } : {})}
       welcome={welcome(keymap, !!voiceOk?.available, owner && !picked && !!status && !status.config.model && status.config.provider === "openai-compatible", { noAi: noAiWords(mine), looks: looksOnly(client), server: amongOthers(client?.hello.access) })}
+      // The tour in this chat (Q0127), once an AI can answer.
+      welcomeActions={aiReady ? [{ label: "Show me round", ask: "Start the Qixi tour" } satisfies ChatAction] : []}
       hideWelcome={owner && settings}
       commandsReady={!!z.project}
       sendRef={sendRef}
@@ -380,7 +382,7 @@ export function ChatPanel() {
           <PhotoWithMarks key={i} client={client} src={photoSrc(all, (it.args as { image: string }).image)!} id={(it.args as { image: string }).image} marks={(it.args as { marks: PhotoMark[] }).marks ?? []} canFile={z.has("units")} />
         ) : undefined
       }
-      model={{ label: who, open: settings, onClick: () => setSettings((s) => !s), title: owner ? "The model and the agent's identity in the cell's history. Click for the model settings." : "Which AI answers here. Click to choose." }}
+      model={{ label: who, answers: aiReady, short: ai.short, instead: ai.instead, open: settings, onClick: () => setSettings((s) => !s), title: owner ? "The model and the agent's identity in the cell's history. Click for the model settings." : "Which AI answers here. Click to choose." }}
       agentChanges={{ mode: z.prefs.agentEdits ?? "direct", set: (mode) => z.setPrefs({ agentEdits: mode }) }}
       claudeCodeUsual={z.prefs.claudeCodeMode}
       whoseAi={mine?.choice}

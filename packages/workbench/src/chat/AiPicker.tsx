@@ -26,7 +26,12 @@ export interface ChatAi {
   /** The list over the chat is open: from the start for somebody without an AI, else after a click on the AI's name under the box. */
   open: boolean;
   setOpen: Dispatch<SetStateAction<boolean>>;
+  /** The short list, for a phone: the server's AIs, and one's own agent for whoever has chosen it (it is set up on a computer). A key of one's own needs the whole list. */
+  short: AiShort[];
+  /** While the chat can't answer: one of the server's AIs that could, to change to with the message in the box. */
+  instead: AiShort | undefined;
 }
+export interface AiShort { label: string; on: boolean; /** Whether it is chosen now. */ pick(): Promise<boolean> }
 
 /** The chat's status and what this person may choose from and uses now, followed as they change. */
 export function useChatAi(client: Client | undefined, failed?: (e: Error) => void): ChatAi {
@@ -49,7 +54,11 @@ export function useChatAi(client: Client | undefined, failed?: (e: Error) => voi
   useEffect(() => {
     if (needed) setOpen(true);
   }, [needed]);
-  return { status, setStatus, mine, setMine, missing, again, open, setOpen };
+  const one = (label: string, choice: AiChoice): AiShort => ({ label, on: mine?.choice === choice, pick: async () => !!client && client.call("ai.choose", { choice }).then((m) => (setMine(m), m.ready), (e: Error) => (fail.current?.(e), false)) });
+  const short = !mine ? [] : [...mine.server.map((s) => one(`${s.name}${s.use.full ? " (used up)" : ""}`, `server:${s.id}`)), ...(mine.choice === "program" ? [one("My own coding agent", "program")] : [])];
+  const could = mine && !mine.ready ? mine.server.find((s) => !s.use.full) : undefined;
+  const instead = could && one(could.name, `server:${could.id}`);
+  return { status, setStatus, mine, setMine, missing, again, open, setOpen, short, instead };
 }
 
 /** Whether this person's chat has an AI to ask now: what they chose from the server's or their own, or this computer's own setting. */
@@ -160,7 +169,7 @@ function AiPicker({ client, mine, set }: { client: Client; mine: AiMine; set(m: 
       )}
       {mine.gone !== undefined && <Note title="This server AI isn't open to you now.">Choose another above, or use your own. Everything else in Qixi works as before.</Note>}
       {(mine.choice === "own:anthropic" || mine.choice === "own:compat") && <OwnKey key={mine.choice} kind={mine.choice === "own:compat" ? "compat" : "anthropic"} client={client} mine={mine} set={set} />}
-      {mine.choice === "program" && <OwnProgram client={client} owner={owner} />}
+      {mine.choice === "program" && <OwnProgram client={client} owner={owner} others={owner || mine.server.length > 0} />}
       {mine.choice === "none" && (
         <Note title="No AI.">
           <p>Drawing, simulating and everything else works as before.</p>

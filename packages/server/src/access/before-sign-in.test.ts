@@ -73,7 +73,7 @@ it("the sign-in page keeps the link when it is told to wait, for the look and fo
     return { json: async () => (wait ? { ok: false, again: true, error: "Wait a minute" } : { ok: true, person: "Mei", level: "editor", days: 90 }) };
   };
   const location = { hash: "#the-code", pathname: "/sign-in", search: "", origin: "https://q.example", replace: (x: string) => (at = x) };
-  new Function("document", "location", "history", "fetch", "addEventListener", script)(document, location, { replaceState: () => undefined }, fetch, () => undefined);
+  new Function("document", "location", "history", "fetch", "addEventListener", "matchMedia", "navigator", script)(document, location, { replaceState: () => undefined }, fetch, () => undefined, () => ({ matches: false }), { userAgent: "" });
   const settled = () => new Promise((r) => setTimeout(r, 5));
   await settled();
   expect(parts["say"]!.textContent).toBe("Wait a minute");
@@ -150,7 +150,7 @@ describe("a server on the internet", () => {
     const cookie = String(mei.headers["set-cookie"]).split(";")[0]!;
     await flood(BEFORE_SIGN_IN.other.burst + 100, () => ask("/", office));
     expect((await ask("/", office)).status).toBe(429);
-    expect((await ask("/", office, { cookie })).body).toContain("the app");
+    expect((await ask("/", office, { cookie })).body).toContain("<title>the app</title>");
     const { code } = store.invite({ person: "Li", level: "viewer", by: "Ben" });
     expect(JSON.parse((await call(office, { code, look: true })).body)).toMatchObject({ ok: true, person: "Li" });
     expect((await call(office, { code })).status).toBe(200);
