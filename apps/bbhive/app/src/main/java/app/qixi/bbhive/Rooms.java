@@ -51,7 +51,7 @@ interface Rooms {
         }
 
         String name() {
-            return (general() ? "General" : withheld || title.isEmpty() ? "A thread (its title is kept back until you answer a call there)" : title) + (finished ? " (finished)" : "");
+            return (general() ? "General" : withheld || title.isEmpty() ? "A thread (Qixi keeps its title back for now)" : title) + (finished ? " (finished)" : "");
         }
     }
 

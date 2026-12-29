@@ -29,6 +29,7 @@ public final class Main extends Activity {
         text = new TextView(this);
         text.setTextSize(18);
         text.setTextIsSelectable(true);
+        text.setId(1); // Android offers other apps' actions on marked text only for a view with an id
         ScrollView s = new ScrollView(this);
         s.addView(text);
         l.addView(s);

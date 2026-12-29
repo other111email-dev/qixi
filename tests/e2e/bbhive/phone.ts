@@ -46,7 +46,7 @@ function screen(all = false): Node[] {
   sh(`uiautomator dump ${all ? "--windows " : ""}/sdcard/ui.xml`);
   const plain = (s: string) => s.replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n))).replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
   return [...sh("cat /sdcard/ui.xml").matchAll(/<node ([^>]*)>/g)].map(([, all]) => {
-    const get = (k: string) => plain(new RegExp(`(?:^| )${k}="([^"]*)"`).exec(all!)?.[1] ?? "");
+    const get = (k: string) => plain(new RegExp(`(?:^| )${k}=(["'])(.*?)\\1`, "s").exec(all!)?.[2] ?? ""); // in ' where the text has a "
     return { text: [get("text"), get("content-desc"), get("hint")].filter(Boolean).join(" | "), kind: get("class"), app: get("package"), on: get("enabled") === "true", chosen: get("selected") === "true", box: [...get("bounds").matchAll(/\d+/g)].map(Number) as Node["box"] };
   });
 }
@@ -100,6 +100,7 @@ async function check(what: string, run: () => Promise<void>): Promise<void> {
       shot(`failed-${what.replace(/\W+/g, "-").slice(0, 40)}`);
       console.log(`      in front: ${front()}; on the screen: ${screen().map((x) => x.text).filter(Boolean).join(" / ").slice(0, 900)}`);
       sh("cmd connectivity airplane-mode disable");
+      stop();
       key("HOME");
     } catch { /* the picture is all there is */ }
   }
@@ -110,6 +111,7 @@ const s = await hiveServers({ key: readFileSync(join(certs, "server.key"), "utf8
 const mei = await s.person("Mei", "editor"), ben = await s.person("Ben", "editor");
 const room = async (id = "general") => (await mei.call("rooms.read", { room: id, limit: 50 })).messages;
 const thread = await mei.call("rooms.start", { title: "The amplifier" });
+await mei.call("rooms.write", { room: thread.id, text: "About it" }); // an empty one's title is kept from agents
 const SAID = "# A plan\n\nFirst paragraph with **bold** & <tags>, 織女 and an \"apostrophe's\" quote.\n\n- one\n- two\n\n```c\nint x = 1;\n```\n\nThe last line.";
 
 await check("the first start says what it needs; what isn't a setup message connects to nothing", async () => {
@@ -148,7 +150,7 @@ await check("a setup message shared by mistake is never posted; it connects inst
   await tap(/^Yes$/i, /Button/);
   await see(/^General$/);
   await see(/Nobody has written here yet/);
-  await see(/everyone on qixi\.test:\d+ can read this/);
+  await see(/Everyone on qixi\.test:\d+ can read this/);
   same("messages", (await room()).length, 0);
 });
 
@@ -178,7 +180,7 @@ await check("an answer shared from another app: shown whole with who said it and
   shot("share-sheet");
   await choose(/^bbhive\b/);
   await see(/It begins with: From ChatGPT, passed on by Ben:/);
-  await see(/everyone on qixi\.test:\d+ can read this/);
+  await see(/Everyone on qixi\.test:\d+ can read this/);
   await see(/The last line\./);
   await tap(/^Gemini$/);
   await see(/It begins with: From Gemini, passed on by Ben:/);
@@ -217,11 +219,11 @@ await check("a long answer goes whole, as a file, into the thread that was chose
   await choose(/^bbhive\b/);
   await tap(/^General$/, /Button/);
   await tap(/^The amplifier$/);
-  await see(/everyone in this knowledge base can read this/);
+  await see(/Everyone in this knowledge base can read this/);
   await see(new RegExp(`^${long.length.toLocaleString("en")} characters: all of it goes as a file`));
   shot("long");
   await tap(/^Post$/, /Button/);
-  const m = await until("the message", async () => (await room(thread.id))[0]);
+  const m = await until("the message", async () => (await room(thread.id))[1]);
   same("files", m.files?.length, 1);
   same("the file", Buffer.from((await mei.call("rooms.file", { room: thread.id, file: m.files![0]!.id })).data, "base64").toString(), `${long}\n`);
   if (!/^From Perplexity, passed on by Ben:\n\nLine 0 .*All of it is in the attached file\.$/s.test(m.text)) throw new Error(m.text);
@@ -234,7 +236,7 @@ await check("a shared .md file goes as that file; what isn't text is refused in 
   await see(/from a file/);
   await tap(/^The amplifier$/, /Button/);
   await tap(/^General$/);
-  await see(/everyone on qixi/);
+  await see(/Everyone on qixi/);
   await tap(/^Post$/, /Button/);
   const m = await until("the message", async () => (await room()).find((x) => x.files?.some((f) => f.name === "notes.md")));
   same("the file", Buffer.from((await mei.call("rooms.file", { room: "general", file: m.files![0]!.id })).data, "base64").toString(), "# Notes\n\nfrom a file\n");

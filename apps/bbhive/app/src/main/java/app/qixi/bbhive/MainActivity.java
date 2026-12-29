@@ -59,7 +59,7 @@ public final class MainActivity extends Activity {
     private String shown = "";
 
     static String readers(Work w, Rooms.RoomSummary r) {
-        return r.general() ? "everyone on " + w.rooms.where() + " can read this" : "everyone in this knowledge base can read this";
+        return r.general() ? "Everyone on " + w.rooms.where() + " can read this" : "Everyone in this knowledge base can read this";
     }
 
     @Override
@@ -319,9 +319,9 @@ public final class MainActivity extends Activity {
             cell.addView(ui.text("", 13, R.color.muted));
             cell.addView(ui.text("", 16, R.color.fg));
             LinearLayout does = ui.row();
-            does.addView(ui.small("Copy", null), ui.gap(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT), 0, 4, 8, 0));
-            does.addView(ui.small("Give to …", null), ui.gap(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT), 0, 4, 0, 0));
-            cell.addView(does, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            does.addView(ui.small("Copy", null), ui.gap(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT), 0, 0, 8, 0));
+            does.addView(ui.small("Give to …", null), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            cell.addView(does, ui.gap(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT), 0, 4, 0, 2));
         }
         boolean me = m.mine && m.agent == null;
         TextView head = (TextView) cell.getChildAt(0), text = (TextView) cell.getChildAt(1);
