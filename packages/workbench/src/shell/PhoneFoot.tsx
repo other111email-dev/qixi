@@ -218,7 +218,7 @@ function Readers({ close }: { close(): void }) {
   return (
     <>
       {/* Always the one in use: a key of one's own is only in the whole list, so its name leads there. */}
-      {ai && <><h4>Which AI answers</h4>{ai.short.map((x) => chip(x.label, () => void pickAi(x).then(setWhy), { on: x.on, key: `ai-${x.label}` }))}{chip(ai.short.some((x) => x.on) ? "Another…" : ai.label, () => {
+      {ai && <><h4>Which AI answers</h4>{ai.short.map((x) => chip(x.label, () => void pickAi(x).then(setWhy), { on: x.on, key: `ai-${x.label}` }))}{chip(ai.short.some((x) => x.on) || (!ai.answers && ai.short.length) ? "Another AI…" : ai.label, () => {
         rooms?.open(undefined);
         ai.choose();
         phoneSide.set({ chat: true, menu: undefined, ...(wide() ? {} : { files: false }) });
