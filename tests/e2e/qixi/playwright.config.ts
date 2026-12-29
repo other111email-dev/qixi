@@ -17,7 +17,8 @@ export default defineConfig({
   workers: 1,
   globalTeardown: "../run-tmp.ts",
   use: { baseURL: `http://localhost:${PORT}`, viewport: { width: 1360, height: 820 }, browserName: "chromium" },
-  webServer: [
+  // QIXI_E2E_OWN=1: for specs that start a Qixi of their own only (b46-reconnect, b58-phone-…); the shared one takes 1 GB of a run's 3.
+  webServer: process.env.QIXI_E2E_OWN ? [] : [
     {
       command: `bash -c 'cd ../../.. && QIXI_E2E_PORT=${PORT} exec node tests/e2e/qixi/server.ts'`,
       url: `http://localhost:${PORT}/niulang/`,

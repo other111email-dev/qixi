@@ -4,15 +4,16 @@
  */
 import { FW_R_HIGH, FW_R_LOW, type QuickNetlist } from "@zhinu/core";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { buildProgram, findToolchain } from "./build.ts";
+import { buildProgram } from "./build.ts";
 import { readElf } from "./elf.ts";
 import { LiveRun } from "./live-run.ts";
 import type { LiveJob } from "./live-types.ts";
 import { debugInfo } from "./pins.ts";
+import { unoToolsForTests } from "./uno-tools-for-tests.ts";
 
 vi.setConfig({ testTimeout: 60_000 }); // long runs, on a busy computer
 
-const tools = await findToolchain();
+const tools = await unoToolsForTests();
 const LED = { is: 1e-18, n: 1.9, rs: 2 };
 const net = (parts: QuickNetlist["parts"]): QuickNetlist => ({ ref: "A1", symbol: "x", fixed: { GND: 0, "+5V": 5 }, parts, pins: [{ name: "D9", port: "b", bit: 1, net: "D9" }], nets: [], notes: [] });
 /** An LED that lights while the pin is high, and one from 5 V that lights while it is low. */
@@ -20,11 +21,11 @@ const toGround = (ohms: number) => net([{ kind: "R", ref: "R1", a: "D9", b: "A",
 const fromSupply = (ohms: number) => net([{ kind: "R", ref: "R1", a: "+5V", b: "A", ohms }, { kind: "D", ref: "D1", a: "A", b: "D9", ...LED, led: true }]);
 const knob = net([{ kind: "pot", ref: "RV1", a: "GND", w: "K", b: "+5V", ohms: 10e3, position: 0.5 }, { kind: "button", ref: "SW1", a: "D9", b: "GND", pressed: false }]);
 
-async function sketch(text: string): Promise<(n: QuickNetlist, maxValues?: number) => LiveRun> {
+async function sketch(text: string): Promise<(n: QuickNetlist, most?: number) => LiveRun> {
   const b = await buildProgram(tools as Exclude<typeof tools, string>, "t", "t.ino", { "t.ino": text }, "x");
   expect(b.build.problems).toEqual([]);
   const info = debugInfo(readElf(b.elf!), { "t.ino": text });
-  return (n, maxValues) => new LiveRun({ id: "x", program: "t", hex: b.hex!, net: n, ...info, notes: [] } satisfies LiveJob, maxValues);
+  return (n, most) => new LiveRun({ id: "x", program: "t", hex: b.hex!, net: n, ...info, notes: [] } satisfies LiveJob, most);
 }
 const to = (run: LiveRun, s: number) => run.run(Math.round(s * 16e6), false, false);
 /** The live run's own answer from every point it keeps, the slow way: lowest, highest, average. */
@@ -109,9 +110,9 @@ describe.skipIf(typeof tools === "string")("a live run", () => {
   });
 
   it("going back past waveforms let go for memory: they begin again there", () => {
-    // Room for two chunks, a fraction of a second of this pin.
-    const run = fast(net([...toGround(220).parts, ...knob.parts.filter((p) => p.kind === "pot")]), 2 * 4096 * 6);
-    to(run, 6);
+    // Room for a few seconds of this pin's waveforms; the kept states reach back to the start.
+    const run = fast(net([...toGround(220).parts, ...knob.parts.filter((p) => p.kind === "pot")]), 800_000);
+    to(run, 10);
     const lost = Number(/before ([\d.]+) s were let go/.exec(run.state("paused", 0).notes.join(" "))![1]);
     expect(lost).toBeGreaterThan(1);
     run.goTo(0.5 * 16e6);
@@ -124,6 +125,59 @@ describe.skipIf(typeof tools === "string")("a live run", () => {
     expect(w[0]!.t[0]!).toBeCloseTo(t0, 3);
     expect(w[0]!.y.filter((v, i) => i > 0 && v > 2.5 && w[0]!.y[i - 1]! <= 2.5).length).toBeGreaterThan(90);
     expect(run.at(0.6).nets["K"]).toBeCloseTo(4, 2);
+  });
+
+  it("what a run keeps stops growing at its budget: states, waveforms and what was turned", () => {
+    const most = 1_000_000, run = fast(knob, most), kept = () => { const k = run.kept; return k.states + k.waves + k.looks + k.inputs; };
+    const seen: number[] = [];
+    for (let s = 1; s <= 30; s++) {
+      run.input("RV1", { kind: "position", value: s / 30 });
+      to(run, s);
+      run.traces(0, s, ["D9", "K"], 100); // looked at, a chunk takes more
+      seen.push(kept());
+    }
+    expect(run.kept.inputs).toBe(30 * 200);
+    // One more chunk and one more state than the budget at most, however long it runs.
+    for (const b of seen) expect(b).toBeLessThan(most * 1.25);
+    expect(Math.max(...seen.slice(20))).toBeLessThan(Math.max(...seen.slice(10, 20)) * 1.1);
+    const notes = run.state("paused", 0).notes.join(" ");
+    expect(notes).toMatch(/Waveforms before \d+\.\d s were let go to save memory/);
+    expect(notes).toMatch(/keeps fewer moments|no further/);
+    run.room(most / 4);
+    expect(kept()).toBeLessThan(most / 2);
+  });
+
+  it("a pin that stands still, then switches, is drawn still until it switches, and again after", async () => {
+    const run = (await sketch("void setup() { pinMode(9, OUTPUT); delay(2000); analogWrite(9, 100); delay(1000); analogWrite(9, 0); }\nvoid loop() { delay(1); }\n"))(toGround(220));
+    to(run, 5);
+    const [w] = run.traces(0, 5, ["D9"], 800);
+    /** What the line through the drawn points shows at `t`. */
+    const drawn = (y: number[], t: number) => { const i = w!.t.findIndex((x) => x > t); return y[i - 1]! + ((y[i]! - y[i - 1]!) * (t - w!.t[i - 1]!)) / (w!.t[i]! - w!.t[i - 1]!); };
+    expect(w!.t).toEqual([...w!.t].sort((a, b) => a - b));
+    expect(w!.mean).toHaveLength(w!.t.length);
+    expect(w!.t.length).toBeLessThan(900);
+    for (const t of [0.1, 0.5, 1, 1.5, 1.9, 1.98, 3.05, 3.5, 4, 4.9]) for (const y of [w!.mean!, w!.y]) expect(Math.abs(drawn(y, t)), `${t} s`).toBeLessThan(0.01);
+    const { mean } = exact(run, 2.1, 2.9, "D9");
+    for (const t of [2.05, 2.3, 2.5, 2.95]) expect(Math.abs(drawn(w!.mean!, t) / mean - 1), `${t} s`).toBeLessThan(0.03);
+  });
+
+  it("looking at a run that stands still doesn't make it keep more without end: one spelling a signal, and a limit", () => {
+    const run = fast(toGround(220)), look = (...names: string[]) => { run.traces(1, 19, names, 100); const k = run.kept; return k.states + k.waves + k.looks + k.inputs; };
+    to(run, 20);
+    look("I(D1)", "D9");
+    const { looks } = run.kept;
+    expect(looks).toBeGreaterThan(0);
+    // The same two: a current written small, and the net by its own name or its pin's.
+    look("i(D1)", "I(D1)", "D9");
+    expect(run.kept.looks).toBe(looks);
+    look("A", "GND", "+5V");
+    expect(run.kept.looks).toBeGreaterThan(looks);
+    // Little room: what was worked out goes, never the waveforms, and the whole stays within it.
+    const before = run.traces(1, 19, ["D9", "A"], 100), room = 2 * run.kept.waves + 10_000;
+    run.room(room);
+    for (let i = 0; i < 5; i++) expect(look("I(D1)", "D9", "A", "GND", "+5V")).toBeLessThanOrEqual(room);
+    expect(run.kept.looks).toBeLessThanOrEqual(room / 8);
+    expect(run.traces(1, 19, ["D9", "A"], 100)).toEqual(before);
   });
 
   it("a wide view of a long run doesn't go through every point again, and shows the same", () => {

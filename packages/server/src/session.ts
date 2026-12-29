@@ -1078,7 +1078,7 @@ export class Session {
     const settings = this.configDir ?? process.env.ZHINU_CONFIG_DIR ?? join(homedir(), ".config", "zhinu");
     return (this.rooms ??= new Rooms(this.roomsHost = {
       settings,
-      general: servesTheServer(settings),
+      general: servesTheServer(),
       kb: () => (this.workspace && isKb(this.workspace) ? this.workspace : undefined),
       who: (id) => {
         const c = this.clients.get(id);
@@ -1907,7 +1907,8 @@ export class Session {
   private forgetRemoved(): void {
     if (!this.gate) return;
     try {
-      const gone = this.gate.store.removed();
+      // One of several isn't told the names of strangers (behind-front.ts): of such a one it hears the name, and forgets them, when somebody here gets it.
+      const gone = this.gate.store.removed().filter((x) => x.name);
       // Those from before this server started: the program that removed them did it. Not so for one of several, which may have slept then: it
       // keeps a list. None yet: whose name somebody has again keeps what is there, for it may be theirs.
       const file = this.gate.store.several ? join(this.configDir ?? process.env.ZHINU_CONFIG_DIR ?? join(homedir(), ".config", "zhinu"), "people-forgotten.json") : undefined;

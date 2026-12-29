@@ -10,7 +10,7 @@ import { useZhinu } from "./context.tsx";
 import { mainLayoutWindow, openWindows } from "./cell-scope.tsx";
 import { pillsInWords } from "./find-pills.ts";
 import { can } from "./role.ts";
-import { AiChoiceList, aiName, cantAnswer, CHOOSE, noAiWords, looksOnly, ownerPicks, phoneLayout, beginTalk, CameraCapture, Chat, isOwner, useChatAi, type ChatItem, deliverRelease, finishTalk, Markdown, MicButton, plainError, talkAutoSend, ModelSettingsForm, type ShownAttachment, type SlashCommand, touchScreen, useAttachmentSrc, useTalkKey, useVoice, useWebcam } from "@qixi/workbench";
+import { AiChoiceList, aiName, cantAnswer, CHOOSE, noAiWords, looksOnly, phoneLayout, beginTalk, CameraCapture, Chat, isOwner, useChatAi, useNoSpeech, type ChatItem, deliverRelease, finishTalk, Markdown, MicButton, plainError, talkAutoSend, ModelSettingsForm, type ShownAttachment, type SlashCommand, touchScreen, useAttachmentSrc, useTalkKey, useVoice, voiceFailed, useWebcam } from "@qixi/workbench";
 import { EDIT_ACTIONS, type EditAction, type Keymap, type ReleaseCells, releaseCellsFor, showCombo, STEP_CARD_RE, subjectTitle } from "@zhinu/core";
 import { CameraScan, UnitChip } from "./unit/UnitChip.tsx";
 import { unitCodeOf } from "./unit/chat-scan.ts";
@@ -53,7 +53,7 @@ function welcome(km: Keymap, voice = false, needsModel = false, o: { noAi?: stri
       "",
       "- tap to select · one finger to pan · pinch to zoom",
       "- **＋ Part** · **Wire** · **Label** · **⚠ Check** (electrical rules)",
-      ...(needsModel ? ["", "**To chat with me, first choose a model:** tap the model under the message box. The toolbar works without one."] : o.noAi ? ["", o.noAi] : []),
+      ...(needsModel ? ["", "**To chat with me, first choose a model:** tap **Choose AI** beside the message box. The toolbar works without one."] : o.noAi ? ["", o.noAi] : []),
       "",
       "I can also do edits for you: *“add a 10k pull-up on R3”*, *“check the design”*, *“export this to KiCad”*.",
       "",
@@ -109,7 +109,7 @@ export function ChatPanel() {
   const [ask, setAsk] = useState<{ what: "images" | "voice"; host: string; label: string; then: () => void }>();
 
   // Whose AI answers (Q0080): this computer's own for an owner, unless they chose another; else what the picker says.
-  const ai = useChatAi(client, (e) => setError(e.message)), { status, setStatus, mine, open: settings, setOpen: setSettings } = ai;
+  const ai = useChatAi(client, (e) => setError(plainError(e))), { status, setStatus, mine, open: settings, setOpen: setSettings } = ai;
 
   // ---------- Voice (D0036): hold the talk key (Space) or tap 🎤 ----------
   const voice = useVoice(client);
@@ -150,9 +150,7 @@ export function ChatPanel() {
         words: heard,
         say: (t) => store.set([...store.items, { kind: "info", text: t }]),
       });
-    }, (e: Error) => {
-      store.set([...store.items, { kind: "error", text: `Voice: ${e.message}` }], false);
-    });
+    }, (e: Error) => voiceFailed(store, e));
   const finishVoice = () => releaseWith(voice.stop);
   // Browser tests (dev server only): hold and release the talk key with scripted words, no microphone or transcriber.
   const releaseLive = useRef(releaseWith);
@@ -163,8 +161,10 @@ export function ChatPanel() {
     w.qixiTalkTest = { start: () => beginTalk(async () => undefined), release: (text: string, words?: SpokenWord[]) => releaseLive.current(async () => ({ text, ...(words ? { words } : {}) })) };
     return () => void delete w.qixiTalkTest;
   }, []);
+  const noSpeech = useNoSpeech(client, voiceOk, keymap.talk);
   const startVoice = (): Promise<void> => {
     const v = voiceOk;
+    if (noSpeech.device) return Promise.resolve(noSpeech.tell());
     if (v && !v.available) {
       store.set([...store.items, { kind: "info", text: `🎤 ${v.error ?? "Voice is off."} ${v.hint ?? ""}`.trim() }]);
       return Promise.resolve();
@@ -413,8 +413,8 @@ export function ChatPanel() {
         return [{ kind: "info", text: `Unit on the bench: ${ctx.unit.serial}${ctx.unit.revision ? ` rev ${ctx.unit.revision}` : ""}${ctx.warnings.length ? ` (⚠ ${ctx.warnings[0]})` : ""}. The chat knows it now; the Unit chip above has the details.` }];
       }}
       plusItems={[{ label: "Scan with camera", title: "Read a traveler's barcode or QR code with the camera; sets the unit on the bench", run: () => setScanCam(true) }]}
-      aboveList={settings && (!owner ? <AiChoiceList client={client} ai={ai} /> : <>
-        {(!mine || ownerPicks(mine)) && <AiChoiceList client={client} ai={ai} />}
+      aboveList={settings && (!owner ? <AiChoiceList client={client} ai={ai} first={looksOnly(client) ? "What is on this page?" : "Draw a small light: an LED with its resistor on 5 volts"} /> : <>
+        <AiChoiceList client={client} ai={ai} first={looksOnly(client) ? "What is on this page?" : "Draw a small light: an LED with its resistor on 5 volts"} />
         {(!mine || mine.choice === "computer") && <div className="chat-settings">
           <ModelSettingsForm
             client={client}
@@ -448,12 +448,12 @@ export function ChatPanel() {
           {scanCam && <CameraScan onClose={() => setScanCam(false)} />}
         </>
       }
-      aboveInput={<RefChips />}
+      aboveInput={<><RefChips />{noSpeech.note}</>}
       {...(webcam || touchScreen ? { onCamera: () => setCamera(true) } : {})}
       placeholder={(status || ai.missing !== undefined ? cantAnswer(mine, aiReady, "Commands (/help)") : undefined) ?? "Ask about the cell, or /help…  (Enter to send, Shift+Enter for a new line)"}
       inputExtra={
         <>
-          {voiceOk && <MicButton state={voice.state} status={voiceOk} talkKeys={keymap.talk.map(showCombo).join("/")} onStart={() => void startVoice()} onFinish={() => void finishVoice()} />}
+          <MicButton state={voice.state} status={voiceOk} dictation={noSpeech.device} talkKeys={keymap.talk.map(showCombo).join("/")} onStart={() => void startVoice()} onFinish={() => void finishVoice()} />
         </>
       }
     />

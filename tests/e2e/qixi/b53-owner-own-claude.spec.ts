@@ -5,6 +5,7 @@
 import { request } from "node:https";
 import { expect, test } from "@playwright/test";
 import { PAGES_BUILT, serverBehindProxy, type ServerBehindProxy } from "./behind-proxy.ts";
+import { pick } from "../phone-menus.ts";
 
 const PORT = Number(process.env.QIXI_E2E_PORT ?? 5208) + 18, SHOTS = process.env.QIXI_SHOTS;
 test.skip(!PAGES_BUILT, "server mode needs the built pages: pnpm --filter @qixi/server-app build:pages");
@@ -26,7 +27,7 @@ test("the owner's list has their own coding agent, and says whose computer the o
   await chat.locator(".chat-model").click();
   await expect(list).toHaveValue("computer");
   await expect(list.locator("option:checked")).toHaveText("This server's own, as set below");
-  await expect(list.locator('optgroup[label="Your own"] option')).toHaveText(["This server's own, as set below", "Anthropic API, my key", "OpenAI-compatible, my key", "My own coding agent (Claude Code, Codex…)"]);
+  await expect(list.locator('optgroup[label="Your own"] option')).toHaveText(["Gemini, free with your Google account", "This server's own, as set below", "Anthropic API, my key", "OpenAI-compatible, my key", "My own coding agent (Claude Code, Codex…)"]);
   // How the list looks when it is open: a browser's own pop-up isn't in a picture of the page.
   if (SHOTS) await list.evaluate((l: HTMLSelectElement) => (l.size = 10));
   if (SHOTS) await ben.locator(".chat").screenshot({ path: `${SHOTS}/list-on-a-server.png` });
@@ -78,11 +79,9 @@ test("the owner's list has their own coding agent, and says whose computer the o
   await expect(programs).toHaveCount(1);
   expect(await shown()).not.toContain(key);
   await own.getByRole("button", { name: "More", exact: true }).click();
-  // As narrow as a phone nothing of it is cut off. The whole chat opens at the side there (Q0126), and its settings are asked for again.
+  // As narrow as a phone nothing of it is cut off. The Chat is a window there, and the whole list of AIs the last row of "Which AI answers" (Q0280).
   await ben.setViewportSize({ width: 360, height: 780 });
-  await ben.getByRole("button", { name: /^Windows:/ }).click();
-  await ben.getByRole("button", { name: "Whole chat" }).click();
-  await chat.locator(".chat-model").click();
+  await pick(ben, "Which AI answers", "Add another…");
   for (const name of ["Antigravity", "Codex"]) {
     await chip(name).click();
     expect(await own.evaluate((e) => e.scrollWidth - e.clientWidth), name).toBeLessThanOrEqual(0);

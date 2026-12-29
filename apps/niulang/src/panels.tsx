@@ -3,10 +3,11 @@
  * Explorer, Whiteboard and read-only files. The look is @qixi/ui's (AGENTS.md "One look"); the chat,
  * explorer, ink and whiteboard are @qixi/workbench's, over Niulang's adapters (chat.ts, stores.ts).
  */
+import { plainError } from "@qixi/workbench";
 import { whiteboardItem } from "./stores.ts";
 import { useEffect, useMemo, useRef, useState, useContext } from "react";
 import { type BodyTreeView, type Interface, type NamedRef } from "@niulang/core";
-import { useViewCubeShown, AiChoiceList, aiName, askBeforeClose, cantAnswer, CHOOSE, noAiWords, ownerPicks, ModelSettingsForm, CameraCapture, Chat, isOwner, lazyPanel, PhoneRows, useChatAi, typingIn, Explorer, type FileEntry, KB_ROOT_NAME, kbRootDetail, type InkStore, Markdown, MicButton, PanelInkTarget, type SlashCommand, touchScreen, useTalkKey, useVoice, useWebcam, Whiteboard, type WhiteboardStore, beginTalk, createTalkInsert, deliverRelease, finishTalk, talkAutoSend } from "@qixi/workbench";
+import { useViewCubeShown, AiChoiceList, aiName, askBeforeClose, cantAnswer, CHOOSE, noAiWords, looksOnly, ModelSettingsForm, CameraCapture, Chat, isOwner, lazyPanel, PhoneRows, useChatAi, useNoSpeech, typingIn, Explorer, type FileEntry, KB_ROOT_NAME, kbRootDetail, type InkStore, Markdown, MicButton, PanelInkTarget, type SlashCommand, touchScreen, useTalkKey, useVoice, voiceFailed, useWebcam, Whiteboard, type WhiteboardStore, beginTalk, createTalkInsert, deliverRelease, finishTalk, talkAutoSend } from "@qixi/workbench";
 import { isJsonlFile, jsonlToMarkdown, type SessionClient, showCombo, type VoiceStatus, type SpokenWord } from "@zhinu/core";
 import { useKeymap } from "./keys.tsx";
 import { useAddons } from "./use-addons.ts";
@@ -728,8 +729,10 @@ function useChatMedia(say: (kind: "info" | "error", text: string) => void, send:
   const [camera, setCamera] = useState(false);
   const webcam = useWebcam();
   useEffect(() => { s.client.call("voice.status", {}).then(setVoiceOk, () => setVoiceOk(undefined)); }, [s.client]);
+  const noSpeech = useNoSpeech(s.client as unknown as Pick<SessionClient, "hello">, voiceOk, keymap.talk);
   const start = (): Promise<void> => {
     const v = voiceOk;
+    if (noSpeech.device) return Promise.resolve(noSpeech.tell());
     if (v && !v.available) return Promise.resolve(say("info", `🎤 ${v.error ?? "Voice is off."} ${v.hint ?? ""}`.trim()));
     if (v?.route.host && !v.route.allowed) return Promise.resolve(setAsk({ host: v.route.host, label: v.route.label }));
     return beginTalk(voice.start).catch((e: Error) => say("error", `Microphone: ${e.message}`));
@@ -741,7 +744,7 @@ function useChatMedia(say: (kind: "info" | "error", text: string) => void, send:
     review: (t) => { if (t) talkInsert.put(t); },
     words: (t) => void send.current?.(t, true),
     say: (t) => say("info", t),
-  }), (e: Error) => say("error", `Voice: ${e.message}`));
+  }), (e: Error) => voiceFailed(chatStore, e));
   const finish = () => releaseWith(voice.stop);
   // Browser tests (dev server only): hold and release the talk key with scripted words, no microphone or transcriber.
   const releaseLive = useRef(releaseWith);
@@ -776,17 +779,17 @@ function useChatMedia(say: (kind: "info" | "error", text: string) => void, send:
   );
   const extra = (
     <>
-      {voiceOk && <MicButton state={voice.state} status={voiceOk} talkKeys={keymap.talk.map(showCombo).join("/")} onStart={() => void start()} onFinish={() => void finish()} />}
+      <MicButton state={voice.state} status={voiceOk} dictation={noSpeech.device} talkKeys={keymap.talk.map(showCombo).join("/")} onStart={() => void start()} onFinish={() => void finish()} />
     </>
   );
-  return { below, extra, voice: !!voiceOk?.available, camera: webcam || touchScreen ? () => setCamera(true) : undefined };
+  return { below, extra, note: noSpeech.note, voice: !!voiceOk?.available, camera: webcam || touchScreen ? () => setCamera(true) : undefined };
 }
 
 export function ChatPanel() {
   const s = useNiulang();
   // Whose AI answers (Q0080), as in Zhinü's chat.
   const me = s.client as unknown as Pick<SessionClient, "hello" | "call" | "on">;
-  const ai = useChatAi(me, (e) => setErr(e.message)), { status, setStatus, mine, open: settings, setOpen: setSettings } = ai;
+  const ai = useChatAi(me, (e) => setErr(plainError(e))), { status, setStatus, mine, open: settings, setOpen: setSettings } = ai;
   const owner = isOwner(me);
   const picked = mine && mine.choice !== "computer" ? mine : undefined;
   const [err, setErr] = useState<string>();
@@ -837,8 +840,8 @@ export function ChatPanel() {
         focus={() => ({ app: "niulang", ...(s.model ? { item: s.model.id, place: s.items.find((i) => i.id === s.model!.id)?.title ?? s.model.id } : {}) })}
         model={{ label: picked ? aiName(picked) : ready ? `${cfg?.model || cfg?.provider}` : owner || ai.missing !== undefined ? CHOOSE : "…", answers: ready, short: ai.short, instead: ai.instead, open: settings, onClick: () => setSettings((x) => !x), title: owner ? "The model; click for its settings" : "Which AI answers here. Click to choose." }}
         effort={cfg && cfg.provider !== "openai-compatible" ? cfg.effort : undefined}
-        aboveList={!settings ? undefined : !owner ? <AiChoiceList client={me} ai={ai} /> : <>
-          {(!mine || ownerPicks(mine)) && <AiChoiceList client={me} ai={ai} />}
+        aboveList={!settings ? undefined : !owner ? <AiChoiceList client={me} ai={ai} first={looksOnly(me) ? "What is open here?" : "Make a small box, 60 by 40 by 25 mm, open at the top"} /> : <>
+          <AiChoiceList client={me} ai={ai} first={looksOnly(me) ? "What is open here?" : "Make a small box, 60 by 40 by 25 mm, open at the top"} />
           {!picked && <div className="chat-settings" role="form" aria-label="Model settings"><ModelSettingsForm client={s.client} onSaved={(st) => { setStatus(st); setSettings(false); }} onCancel={() => setSettings(false)} /></div>}
         </>}
         placeholder={(status || ai.missing !== undefined ? cantAnswer(mine, ready, "Commands (/fit, /across P5, /help)") : undefined) ?? "Ask about the cells, or /help…  (Enter to send, Shift+Enter for a new line)"}
@@ -849,6 +852,7 @@ export function ChatPanel() {
         sendRef={sendRef}
         insert={talkInsert}
         belowAttachments={media.below}
+        aboveInput={media.note}
         inputExtra={media.extra}
         {...(media.camera ? { onCamera: media.camera } : {})}
         loadSaved={async (path) => {
@@ -883,23 +887,29 @@ export function ExplorerPanel() {
     const isNew = k.paths.some((p) => !known.current.some((f) => f.path === p));
     if (k.items.created.length || k.items.removed.length || isNew) setN((x) => x + 1);
   }), [s.client]);
-  return (
-    <div className="nl-explorer">
-      <PanelInkTarget panel="explorer" view="explorer" title="Files" />
+  // Drawn again when the files change, not with everything the window hears of: it was about a quarter of the work after a breadboard was moved.
+  const now = useRef(s);
+  now.current = s;
+  const tree = useMemo(() => (
       <Explorer
         files={files}
         groups={[{ key: "kb", name: KB_ROOT_NAME, hint: dir, detail: kbRootDetail(dir), action: { label: "Reload", title: "Read the knowledge base's files again", run: () => setN((x) => x + 1) } }]}
         onOpen={(f) => {
           if (isStep(f.path)) {
-            const item = itemOfPath(s.items, f.path);
-            if (!item) return s.setError(`No cell holds ${f.path}.`);
-            s.open(item.id);
+            const item = itemOfPath(now.current.items, f.path);
+            if (!item) return now.current.setError(`No cell holds ${f.path}.`);
+            now.current.open(item.id);
             showPanel("view");
             return;
           }
           showPanel(`file:${f.path}`, { path: f.path });
         }}
       />
+  ), [files, dir]);
+  return (
+    <div className="nl-explorer">
+      <PanelInkTarget panel="explorer" view="explorer" title="Files" />
+      {tree}
     </div>
   );
 }

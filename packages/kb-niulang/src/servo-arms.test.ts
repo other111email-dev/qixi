@@ -229,7 +229,8 @@ describe("a servo that turns an assembly's joint", () => {
     } finally { await call("cell.open", { id: home }); }
   });
 
-  it.skipIf(!servoHere)<Own>("the example's own program, built with the Servo library on this computer, does the same", async ({ call, code, joint }) => {
+  // GitHub's machine for this package doesn't have them: linux-tests.yml lists what never runs there.
+  it.skipIf(!servoHere)<Own>(`the example's own program, built with the Servo library on this computer, does the same${servoHere ? "" : " (SKIPPED: Arduino's compiler for the Uno or its Servo library isn't on this computer)"}`, async ({ call, code, joint }) => {
     copyFileSync(join(FIRMWARE, "knob-arm.ino"), join(code, "knob-arm/knob-arm.ino"));
     await call("arms.set", { ref: "M1", arm: { assembly: "knob-arm", joint, zero: 0, way: 1 } });
     const built = await call("code.build", { program: "knob-arm" });

@@ -17,29 +17,36 @@ import type { ArmEvent, LiveArm, LiveAssembly, ServoArm, ServoArmView } from "./
 export const CODE_DIR = "code";
 export const CODE_FILE = "code.json";
 /** 2 (batch 48, D0538): the target "pico", and `build.image`.
- * 3 (batch 53, Q0114): the target "esp32", which has both `build.elf` and `build.image`. An older file is one of version 3 (`upgradeCode`). */
-export const CODE_SCHEMA_VERSION = 3;
+ * 3 (batch 53, Q0114): the target "esp32", which has both `build.elf` and `build.image`. 
+ * 4 (batch 58, Q0160): the target "esp32cam", and only that: every other program stays at 3 (`codeVersionFor`). */
+export const CODE_SCHEMA_VERSION = 4;
 
-export type CodeTarget = "uno" | "nano" | "pico" | "esp32";
+export type CodeTarget = "uno" | "nano" | "pico" | "esp32" | "esp32cam";
 /** Whether a program for it is kept as an image (`build.image`), not a .hex. */
-export const runsImage = (t: CodeTarget): t is "pico" | "esp32" => t === "pico" || t === "esp32";
+export const runsImage = (t: CodeTarget): t is "pico" | "esp32" | "esp32cam" => t === "pico" || t === "esp32" || t === "esp32cam";
 /** Whether a file of a program is source; the rest are its notes. */
 export const isSource = (file: string): boolean => !/\.(md|txt)$/i.test(file);
 /** A program that came built (`code.load`): what runs is here, no source it was made from. Its notes don't count. */
 export const cameBuilt = (code: CodeJson, files: string[]): boolean => code.build?.image !== undefined && code.build.elf === undefined && !files.some(isSource);
-export const CODE_TARGETS: Record<CodeTarget, string> = { uno: "Arduino Uno (ATmega328P)", nano: "Arduino Nano (ATmega328P)", pico: "Raspberry Pi Pico (RP2040)", esp32: "ESP32-DevKitC V4 (ESP32)" };
+export const CODE_TARGETS: Record<CodeTarget, string> = { uno: "Arduino Uno (ATmega328P)", nano: "Arduino Nano (ATmega328P)", pico: "Raspberry Pi Pico (RP2040)", esp32: "ESP32-DevKitC V4 (ESP32)", esp32cam: "AI-Thinker ESP32-CAM (ESP32)" };
 /** A program built elsewhere that a Pico runs: a `.uf2`, `.elf` or `.bin`. Biggest file taken. */
 export const IMAGE_MAX = 16 * 1024 * 1024;
 export const imageNameOk = (n: string): boolean => /^[A-Za-z0-9][\w.+-]{0,80}\.(uf2|elf|bin)$/i.test(n) && !n.includes("..");
 
-/** A `code.json` of any version as the newest. An older file is read as it is and becomes the newest when it is next written. */
+/**
+ * The version a program's file is written as: only one for an ESP32-CAM needs the newest, so an older Qixi still opens the
+ * rest (Q0160).
+ */
+export const codeVersionFor = (target: CodeTarget): CodeJson["schemaVersion"] => (target === "esp32cam" ? CODE_SCHEMA_VERSION : 3);
+/** A `code.json` of any version as one this Qixi writes. An older file is read as it is and becomes such a one when it is next written. */
 export function upgradeCode(raw: unknown): unknown {
   const v = (raw as { schemaVersion?: unknown } | null)?.schemaVersion;
-  return v === 1 || v === 2 ? { ...(raw as object), schemaVersion: CODE_SCHEMA_VERSION } : raw;
+  return v === 1 || v === 2 ? { ...(raw as object), schemaVersion: 3 } : raw;
 }
 
 export interface CodeJson {
-  schemaVersion: 3;
+  /** 4 only for an ESP32-CAM (`codeVersionFor`). */
+  schemaVersion: 3 | 4;
   title: string;
   target: CodeTarget;
   /** The part it runs on, by its symbol's uuid. */
@@ -115,6 +122,8 @@ export interface CodeProgram {
   written?: CodeLogEntry;
   built?: CodeLogEntry;
   pins: CodePin[];
+  /** What to know before a run, in sentences: a wait that never ends here (Q0160). */
+  before?: string[];
 }
 
 // ---------- The live run ----------
@@ -124,6 +133,8 @@ export type LiveInput = { kind: "position"; /** 0 to 1 */ value: number } | { ki
   /** What another simulation knows of a servo (D0532, Niulang's motion): the arm's real angle (deg) and the current it draws (A). null hands it back to the run. It is also handed back when the connection that set it goes, or sends nothing more for 10 s of play. */
   | { kind: "arm"; value: number | null }
   | { kind: "draw"; value: number | null }
+  /** Text sent to the program's Serial, as from a computer; `ref` is the board. */
+  | { kind: "serial"; value: string }
   /** What a sensor senses, in its quantity's unit (sources.ts: °C, %RH, mm): its slider moved, or a value from another simulation. Every sensor of the same quantity senses it. null hands it back to its source. */
   | { kind: QuantityKind; value: number | null };
 /** An input as one number: a button 0 or 1, handed back NaN. */
@@ -256,6 +267,8 @@ export interface LiveState {
   events?: ArmEvent[];
   /** The newest lines only (at most 200). */
   serial: { t: number; text: string }[];
+  /** Text can be sent to the program's Serial too: `live.input` with `ref` the board's and kind "serial" (Q0160). */
+  takesSerial?: true;
   /** Stretches run again in full SPICE. */
   detail: LiveDetail[];
   /** What the quick circuit leaves out here, in plain words: a part with no quick model, no ripple, … */

@@ -202,7 +202,7 @@ export function wiringParts(project: Project, netlist: NetlistResult): { parts: 
       }
       continue;
     }
-    if (list.length > 4 && (/^(MCU|RF)_Module:/.test(f.lib) || /arduino|nucleo|devkit|raspberry|pico/i.test(f.names.filter(Boolean).join(" ")))) { out("this board's shape isn't known here"); continue; }
+    if (list.length > 4 && (/^(MCU|RF)_Module:/.test(f.lib) || /arduino|nucleo|devkit|esp32[ _-]?cam|raspberry|pico/i.test(f.names.filter(Boolean).join(" ")))) { out("this board's shape isn't known here"); continue; }
     const servo = isServo(f.lib, f.value) ? servoPins(list) : undefined;
     if (servo) {
       // Its plug by what each pin is, whatever the symbol calls it.

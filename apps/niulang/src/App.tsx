@@ -18,7 +18,7 @@ import "dockview-react/dist/styles/dockview.css";
 import { drawMode, FilesWindow, sessionAcrossStore, setKeyStripHidden, filesWindow, onOpenHotkeyIndex, useFilesTab, PanelInkTarget, pressKey, registerCommands, registerOtherAppCommand, useLeavesMarker, settingsCommands, settingsSection, setUpWindows, ShellBar, UniversalInk, useDrawing, useFeaturesState, useJoinAsks, useSharedAsks, useRecent, windowActions, WindowTab, type WindowSetup } from "@qixi/workbench";
 import { useTheme } from "@qixi/ui";
 import { type Actor, keymapOf, showCombo, kbAddress } from "@zhinu/core";
-import { niulangChatInk } from "./chat.ts";
+import { chatStore, niulangChatInk } from "./chat.ts";
 import { NIULANG_CALL_EVENT, NiulangCompanion, useCompanionOn } from "./companion.tsx";
 import { BESIDE_VIEW_EVENT } from "./sketch-open.tsx";
 import type { SketchSupport } from "@niulang/core";
@@ -80,7 +80,7 @@ export function App() {
         <ShellBar
           brand="牛郎 Niulang"
           files={{ on: false, toggle: () => undefined, title: "The knowledge base's files" }}
-          draw={{ on: false, toggle: () => undefined, title: "Draw: once connected" }}
+          draw={{ on: false, toggle: () => undefined, title: "Draw: once connected", waits: true }}
           chat={{ on: false, toggle: () => undefined }}
           theme={{ choice: theme.choice, set: theme.setChoice }}
           conn={{ mode: conn ? "offline" : "", label: conn ? "Not connected" : "…", title: conn ? "No session server" : "" }}
@@ -98,6 +98,8 @@ type Theme = ReturnType<typeof useTheme>;
 
 function Connected({ client, me, theme }: { client: NiulangClient; me: Actor; theme: Theme }) {
   const app = useAppState(client, me, theme.dark), phone = usePhoneLayout();
+  // The page loaded itself again: what waited in the chat is there still (Zhinü D0534).
+  useEffect(() => chatStore.kept.bringBack(client.hello.access?.id ?? me.id, "niulang"), [client, me.id]);
   // Up to four 3D windows, each on its own cell (batch 26 N3, Niulang 0221): one cell state per window, fixed in number
   // (hooks can't be made per window as they open), idle until its window opens. The one in front is `state`: the keys,
   // the chat, the Workspace, the bar and every window that isn't a 3D window follow it.
@@ -577,7 +579,7 @@ function Bar({ theme, companion, api, shown, sessionMap }: { theme: Theme; compa
       // 3D (batch 26 d14; Ben: "make sure niulang overall top bar gets 3D button (since zhinu has schematic and layout button
       // so this keeps consistent)"): a new, empty 3D window with its cell pill's search focused. No cell dropdown here
       // any more: Find a cell… in the Workspace, or a window's cell pill.
-      views={[{ label: "3D", title: "A new 3D window: pick its cell in its cell pill (each 3D window shows its own cell)", testid: "new-3d", press: () => window.dispatchEvent(new CustomEvent(NEW_VIEW_EVENT)), is: isViewId, another: "New 3D window" }]}
+      views={[{ label: "3D", title: "A new 3D window: pick its cell in its cell pill (each 3D window shows its own cell)", testid: "new-3d", press: () => window.dispatchEvent(new CustomEvent(NEW_VIEW_EVENT)), is: isViewId }]}
       draw={{ on: drawing, toggle: () => drawMode.toggle(), title: `Draw anywhere: on the 3D view, the lists, a whiteboard; then show it to the chat (${keymap.ink.map(showCombo).join(" / ")})` }}
       // 3D and Whiteboards are in Items now (batch 24 items 2 and 5, Niulang D0215): one item's views, as Zhinü D0440.
       tools={[{ label: "Library", title: "Standard hardware (ISO screws, nuts, washers, standoffs): pick the size, Place into the open assembly (Niulang D0130, D0134)", on: !!shown["library"], press: () => toggleWindow(api.current, "library"), is: (id) => id === "library" }]}

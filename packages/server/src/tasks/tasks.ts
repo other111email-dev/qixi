@@ -233,9 +233,9 @@ export class Tasks {
     t.timer = setTimeout(say, Math.min(TELL_MS, Math.max(0, wait)));
     t.timer.unref?.();
   }
+  /** Tells this person's agents, once it is written and before the call is answered: whoever hears that a task was given can count on the agent's next answer saying so. */
   private nudge(book: TaskBook, w: Whom): void {
-    const counts = this.counts(book);
-    setTimeout(() => !this.closed && this.host.nudge({ who: w }, counts)).unref?.();
+    if (!this.closed) this.host.nudge({ who: w }, this.counts(book));
   }
 
   // ---- What the session tells of ---------------------------------------------------------------------------------

@@ -264,13 +264,13 @@ export const keptInkName = (who: string, pathname: string): string => `qixi.unsa
 export function tabInkKeep(who: string): InkKeep {
   const name = keptInkName(who, location.pathname);
   const ask = (e: BeforeUnloadEvent) => e.preventDefault();
-  let kept = true, leaving = false;
+  let kept = true, leaving = false, any = false;
   const asks = (on: boolean) => (on && !leaving ? window.addEventListener : window.removeEventListener).call(window, "beforeunload", ask as EventListener);
   let off: (() => void) | undefined;
   return {
     read() {
       // The page loads itself again after the server was away: it may, when the ink is kept.
-      off ??= keepOverReload({ keep: () => kept, leave: () => ((leaving = true), asks(false)) });
+      off ??= keepOverReload({ keep: () => kept, leave: () => ((leaving = true), asks(false)), stay: () => ((leaving = false), asks(any)) });
       try {
         const had = JSON.parse(sessionStorage.getItem(name) ?? "[]") as unknown;
         return Array.isArray(had) ? (had as KeptInk[]) : [];
@@ -279,7 +279,8 @@ export function tabInkKeep(who: string): InkKeep {
       }
     },
     write(list) {
-      if (off) asks(list.length > 0);
+      any = list.length > 0;
+      if (off) asks(any);
       try {
         if (list.length) sessionStorage.setItem(name, JSON.stringify(list));
         else sessionStorage.removeItem(name);

@@ -393,6 +393,19 @@ export function useDesignSource(initialId: string, opts: SourceOptions = {}): De
       setStatus(cell ? NO_SCHEMATIC : CELL_GONE);
     });
   };
+  const ask = (c: SessionClient, id: string) => {
+    asked.current = { designId: id, client: c };
+    missed.current = undefined;
+    setNoSchematic(undefined);
+    setStatus("Opening…");
+    wanted.current = id;
+    c.call("cell.open", { id }).then((r) => {
+      renamed(c, id, r.designId, r.guess);
+      // An old name for the cell shown already: the session has nothing to say, so no load ends the "Opening…".
+      if (r.designId === projectId && asked.current.designId === r.designId) setStatus("");
+    }, (e: Error) => notOpened(c, id, e));
+    c.hello.designId = id;
+  };
   useEffect(() => {
     if (!designId || mode === "connecting") return;
     if (mode === "live" && client) {
@@ -404,16 +417,7 @@ export function useDesignSource(initialId: string, opts: SourceOptions = {}): De
       if (missed.current === designId && !back) void client.call("cell.find", { ref: designId }).then(({ cell, guess }) => cell && missed.current === designId && renamed(client, designId, cell.id, guess), () => undefined);
       if (projectRef.current && client.hello.designId === designId && !back) return;
       if (again && !back) return;
-      missed.current = undefined;
-      setNoSchematic(undefined);
-      setStatus("Opening…");
-      wanted.current = designId;
-      client.call("cell.open", { id: designId }).then((r) => {
-        renamed(client, designId, r.designId, r.guess);
-        // An old name for the cell shown already: the session has nothing to say, so no load ends the "Opening…".
-        if (r.designId === projectId && asked.current.designId === r.designId) setStatus("");
-      }, (e: Error) => notOpened(client, designId, e));
-      client.hello.designId = designId;
+      ask(client, designId);
       return;
     }
     // A design kept on this device: run it here (D0051).
@@ -434,7 +438,7 @@ export function useDesignSource(initialId: string, opts: SourceOptions = {}): De
   }, [designId, mode, client, designs]);
 
   useEffect(() => {
-    if (designId && !scoped) history.replaceState(null, "", `?design=${encodeURIComponent(designId)}${requestedRole() ? `&role=${requestedRole()}` : ""}`);
+    if (designId && !scoped) history.replaceState(history.state, "", `?design=${encodeURIComponent(designId)}${requestedRole() ? `&role=${requestedRole()}` : ""}`);
   }, [designId]);
 
   return {
@@ -448,7 +452,12 @@ export function useDesignSource(initialId: string, opts: SourceOptions = {}): De
       if (text !== undefined && client.hello.designId === designId) setSources((m) => new Map(m).set(file, text));
       return text;
     },
-    open: (id) => setDesignId(id),
+    open: (id) => {
+      // Asked for before the page says it shows it, not in the effect after that: on a busy computer that came so late
+      // that an agent, which works where this window is, was still given the cell before.
+      if (mode === "live" && client && id && id !== designId && asked.current.designId !== id && !id.startsWith(LOCAL_PREFIX)) ask(client, id);
+      setDesignId(id);
+    },
     refreshDesigns: async () => {
       if (client && mode === "live") await client.call("cells.list", {}).then((l) => setDesigns(l), () => undefined);
     },

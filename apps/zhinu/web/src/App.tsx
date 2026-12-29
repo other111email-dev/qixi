@@ -52,6 +52,7 @@ import { SchematicPanel } from "./SchematicPanel.tsx";
 import type { BoardWindowPrefs } from "./board/index.ts";
 import { ensureDesignBoard, useDesignBoard } from "./board/design-board.ts";
 import { barActions, CellScope, openWindows, useOpenWindows } from "./cell-scope.tsx";
+import { askStore, type ChatRef } from "./ask-about.tsx";
 import { chatStore } from "./chat-host.ts";
 import { useFrontViewOnly, views } from "./views.ts";
 import { installAppKeys, setAppKeys } from "./app-keys.ts";
@@ -1065,12 +1066,12 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
   // Before the page is painted.
   useLayoutEffect(() => barActions.set(offered), [offered]);
   /** A new, empty schematic or layout window, its title's search focused (L7, D0456). */
-  const newCellWindow = (kind: "schematic" | "layout") => {
+  const newCellWindow = (kind: "schematic" | "layout", cell = "") => {
     const d = api.current;
     if (!d) return;
     const id = `${kind === "schematic" ? "schematic" : "board"}-${Date.now().toString(36)}`;
     const ref = views.front();
-    d.addPanel({ id, component: kind === "schematic" ? "schematic" : "board", title: kind === "schematic" ? "Schematic" : "Layout", params: kind === "schematic" ? { cell: "" } : { cell: "", viewerId: id }, ...withPosition(besideMain(d, ref)) });
+    d.addPanel({ id, component: kind === "schematic" ? "schematic" : "board", title: kind === "schematic" ? "Schematic" : "Layout", params: kind === "schematic" ? { cell } : { cell, viewerId: id }, ...withPosition(besideMain(d, ref)) });
   };
   // The Workspace opens a cell (its row, D0456), and its right-click "Add cell…" opens an empty window to pick one.
   useEffect(() => {
@@ -1078,7 +1079,8 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
       const id = (e as CustomEvent<string>).detail;
       const d = api.current;
       if (!d || !id) return;
-      const on = d.panels.find((x) => x.api.component === "schematic" && (x.params as CellParams | undefined)?.cell === id);
+      // On a phone the window without a cell of its own is on the page's: it is the one left, so no second one of it (Q0280).
+      const on = d.panels.find((x) => x.api.component === "schematic" && ((x.params as CellParams | undefined)?.cell ?? (narrow() ? src.designId : undefined)) === id);
       if (on) return on.api.setActive();
       const fresh = `schematic-${Date.now().toString(36)}`;
       d.addPanel({ id: fresh, component: "schematic", title: "Schematic", params: { cell: id }, ...withPosition(besideMain(d, views.front())) });
@@ -1129,7 +1131,7 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
     bomLink = null;
     const q = new URLSearchParams(location.search);
     q.delete("bom");
-    history.replaceState(null, "", `${location.pathname}${q.size ? `?${q}` : ""}${location.hash}`);
+    history.replaceState(history.state, "", `${location.pathname}${q.size ? `?${q}` : ""}${location.hash}`);
     openTab({ tab: "table", table: "bom", ...(cell === src.designId ? {} : { cell }) });
   }, [dockReady, z.prefsLive]);
   useEffect(() => {
@@ -1534,6 +1536,8 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
     return () => window.removeEventListener("zhinu-toast", on);
   }, []);
 
+  /** A phone has one of each window (Q0280): a new one shows the page's cell, not an empty one beside it. */
+  const hereOnPhone = () => (phone ? src.designId : "");
   /** The 3D button: closes the 3D windows that are open (each asks first about what isn't saved), or opens one. */
   const toggleThreeD = () => {
     const open3d = api.current?.panels.filter((p) => isThreeD(p.id)) ?? [];
@@ -1573,7 +1577,12 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
   const editor = can(src.client, "edit_design");
   // The server was away and the page loaded itself again: what was typed is here still (D0534).
   const kept = useKeptWords(), lost = useConnectionLost();
-  useEffect(() => { if (src.mode === "live" && src.client && src.me) bringBack(src.client, src.me.id); }, [src.mode, src.client, src.me?.id]);
+  useEffect(() => {
+    if (src.mode !== "live" || !src.client || !src.me) return;
+    bringBack(src.client, src.me.id);
+    // What waited in the chat too, with what its reference chips stand for.
+    chatStore.kept.bringBack(src.client.hello.access?.id ?? src.me.id, "zhinu", { get: () => askStore.refs, set: (l) => askStore.add(l as ChatRef[]) });
+  }, [src.mode, src.client, src.me?.id]);
   // "What leaves this computer" beside the connection (D0437), with the session-map add-on.
   const sharedAsks = useSharedAsks(src.client), joinAsks = useJoinAsks(src.client);
   const leavesMarker = useLeavesMarker(src.client, src.mode === "live" && !lost, src.me?.id, z.has("session-map"));
@@ -1588,8 +1597,8 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
         views={[
           // No cell pill any more (L7, D0456: "design only lives in windows and items"): each window's title opens
           // cells; Schematic and Layout open a new, empty window whose title is the search.
-          { label: "Schematic", aria: "Schematic", title: "A new schematic window: type a cell or page in its title (pb1, sheet 2…)", press: () => newCellWindow("schematic"), is: (id) => /^(step-)?schematic/.test(id), another: "New schematic window" },
-          ...(!z.features || z.has("layout") ? [{ label: "Layout", aria: "Layout", title: "A new layout window: type a cell in its title", press: () => newCellWindow("layout"), is: (id: string) => /^(step-)?board/.test(id), another: "New layout window" }] : []),
+          { label: "Schematic", aria: "Schematic", title: "A new schematic window: type a cell or page in its title (pb1, sheet 2…)", press: () => newCellWindow("schematic", hereOnPhone()), is: (id) => /^(step-)?schematic/.test(id) },
+          ...(!z.features || z.has("layout") ? [{ label: "Layout", aria: "Layout", title: "A new layout window: type a cell in its title", press: () => newCellWindow("layout", hereOnPhone()), is: (id: string) => /^(step-)?board/.test(id) }] : []),
           // 3D beside Layout (batch 50, Q0090): the mechanical side, in this page; only with Niulang's add-on.
           ...(z.has("niulang") ? [{ label: "3D", aria: "3D", title: "The open cell in 3D: its part, assembly or breadboard", on: threeD, press: toggleThreeD, is: isThreeD }] : []),
         ]}

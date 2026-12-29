@@ -16,6 +16,7 @@
  */
 import { computeNetlist } from "./connectivity.ts";
 import { boardOfPart, wiringOnly } from "./boards.ts";
+import { esp32camNotes, esp32camPins } from "./esp32-cam.ts";
 import { ESP32_GPIOS, ESP32_IO } from "./esp32.ts";
 import { PICO_IO } from "./rp2040.ts";
 import { FIRMWARE_FIELD, type FirmwarePins, firmwarePins, FW_PIN_MAX_A, FW_R_HIGH, FW_R_LOW, FW_R_PULLUP, FW_RAIN } from "./firmware.ts";
@@ -79,6 +80,8 @@ export interface QuickNetlist {
   symbol: string;
   /** What runs the program; an ATmega328P when nothing is said. */
   chip?: "rp2040" | "esp32";
+  /** An ESP32-CAM: an ESP32 with a camera and PSRAM. */
+  camera?: true;
   /** Its pins' electrical side; an ATmega328P's at 5 V when nothing is said. */
   io?: QuickIo;
   /** Nets held at a voltage by the board: ground, 5 V, 3.3 V. */
@@ -148,13 +151,15 @@ function placed(project: Project): Placed[] {
 export const partsOf = (project: Project): { ref: string; part: string; path: string }[] => placed(project).map((p) => ({ ref: p.ref, part: p.sym.uuid, path: p.path }));
 
 /** A board that runs a program, and its pins by function (`FirmwarePins`). */
-export type BoardPins = Omit<FirmwarePins, "chip"> & { chip: "uno" | "nano" | "pico" | "esp32" };
-/** The parts in a design that can run a program: an Uno, a Nano, a Pico or an ESP32, with their pins by function. */
+export type BoardPins = Omit<FirmwarePins, "chip"> & { chip: "uno" | "nano" | "pico" | "esp32" | "esp32cam" };
+/** The parts in a design that can run a program: an Uno, a Nano, a Pico, an ESP32-DevKitC or an ESP32-CAM, with their pins by function. */
 export function boardsOf(project: Project): { ref: string; symbol: string; pins: BoardPins }[] {
   return placed(project).flatMap((p) => {
     const names = [p.sym.libId.split(":").pop(), p.sym.fields["Value"], p.lib?.fields["Value"]], pins = p.lib?.pins ?? [];
     const f = firmwarePins(names, pins);
     if (f) return f.chip !== "atmega328p" ? [{ ref: p.ref, symbol: p.sym.uuid, pins: { ...f, chip: f.chip } }] : [];
+    const cam = esp32camPins(names, pins);
+    if (cam) return [{ ref: p.ref, symbol: p.sym.uuid, pins: { chip: "esp32cam", ...cam } }];
     const b = boardOfPart(names, pins);
     const pins2 = b?.id === "pico" ? picoPins(b.points) : b?.id === "esp32-devkitc-v4" ? esp32Pins(b.points) : undefined;
     return pins2 ? [{ ref: p.ref, symbol: p.sym.uuid, pins: pins2 }] : [];
@@ -229,8 +234,8 @@ export function potStart(fields: Readonly<Record<string, string | undefined>>): 
 export function quickNetlist(project: Project, symbol: string, opts: Pick<SpiceOptions, "readLibrary" | "libraryModels"> = {}): QuickNetlist {
   const all = placed(project);
   const board = boardsOf(project).find((b) => b.symbol === symbol);
-  if (!board) throw new Error("The part this program runs on isn't an Arduino Uno or Nano, a Raspberry Pi Pico or an ESP32-DevKitC in the open schematic");
-  const pico = board.pins.chip === "pico", esp32 = board.pins.chip === "esp32";
+  if (!board) throw new Error("The part this program runs on isn't an Arduino Uno or Nano, a Raspberry Pi Pico, an ESP32-DevKitC or an ESP32-CAM in the open schematic");
+  const pico = board.pins.chip === "pico", cam = board.pins.chip === "esp32cam", esp32 = cam || board.pins.chip === "esp32";
   const nl = computeNetlist(project);
   const netOf = new Map<string, string>();
   for (const n of nl.nets) if (n.nodes.length > 1) for (const x of n.nodes) netOf.set(`${x.ref}.${x.pin}`, plainNet(n.name));
@@ -252,7 +257,8 @@ export function quickNetlist(project: Project, symbol: string, opts: Pick<SpiceO
   hold("ioref", 5);
   hold("v3v3", 3.3);
   const vin = (board.pins.roles.get("vin") ?? []).some((n) => netOf.has(`${board.ref}.${n}`));
-  notes.push(`${board.ref} is powered over USB: exactly 5 V and 3.3 V, with no limit on the current.`);
+  if (cam) notes.push(...esp32camNotes(board.ref, (role) => (board.pins.roles.get(role) ?? []).some((n) => netOf.has(`${board.ref}.${n}`))));
+  else notes.push(`${board.ref} is powered over USB: exactly 5 V and 3.3 V, with no limit on the current.`);
   if (vin) notes.push(`${board.ref}'s VIN isn't followed: the board runs from USB here.`);
   for (const [role, name] of [["vsys", "VSYS"], ["3v3_en", "3V3_EN"]] as const) if (pico && (board.pins.roles.get(role) ?? []).some((n) => netOf.has(`${board.ref}.${n}`))) notes.push(`${board.ref}'s ${name} isn't followed: the board runs from USB here.`);
 
@@ -446,7 +452,7 @@ export function quickNetlist(project: Project, symbol: string, opts: Pick<SpiceO
     // A supply by its name with nothing making it: said, since every part on it would sit at 0 V.
     if (/^[+-]\d+(\.\d+)?v/i.test(n) && !parts.some((p) => p.kind === "V" && (p.a === n || p.b === n))) notes.push(`${n} has no source in the quick circuit: it floats.`);
   }
-  return { ref: board.ref, symbol, ...(pico ? { chip: "rp2040" as const, io: PICO_IO } : esp32 ? { chip: "esp32" as const, io: ESP32_IO } : {}), fixed, parts, pins: roles, ...(analog.length ? { analog } : {}), nets, notes, design: sp.designHash };
+  return { ref: board.ref, symbol, ...(pico ? { chip: "rp2040" as const, io: PICO_IO } : esp32 ? { chip: "esp32" as const, ...(cam ? { camera: true as const } : {}), io: ESP32_IO } : {}), fixed, parts, pins: roles, ...(analog.length ? { analog } : {}), nets, notes, design: sp.designHash };
 }
 
 /** A driver's nets by role. Pins of one role are joined in the chip: the first that is wired stands for them. */
