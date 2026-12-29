@@ -48,14 +48,8 @@ jobs:
           export JAVA_HOME="$JAVA_HOME_21_X64" QIXI_ANDROID_KEYS="$RUNNER_TEMP/throwaway.jks" QIXI_ANDROID_KEYS_PASSWORD="$(openssl rand -hex 16)"
           "$JAVA_HOME/bin/keytool" -genkeypair -keystore "$QIXI_ANDROID_KEYS" -storepass "$QIXI_ANDROID_KEYS_PASSWORD" -keypass "$QIXI_ANDROID_KEYS_PASSWORD" \
             -alias qixi -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=Qixi test build (throwaway key)"
-          "$RUNNER_TEMP/gradle-$GRADLE_VERSION/bin/gradle" --no-daemon --console=plain $([ -f gradle/verification-metadata.xml ] || echo --write-verification-metadata sha256) :app:lintRelease :app:assembleRelease
+          "$RUNNER_TEMP/gradle-$GRADLE_VERSION/bin/gradle" --no-daemon --console=plain :app:lintRelease :app:assembleRelease
           rm -f "$QIXI_ANDROID_KEYS"
-      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
-        with:
-          name: gradle-checksums
-          path: apps/android/gradle/verification-metadata.xml
-          retention-days: 3
-          if-no-files-found: ignore
       - name: What is in it
         run: |
           mkdir out && cp apps/android/app/build/outputs/apk/release/app-release.apk "out/Qixi-android-test-$GITHUB_RUN_NUMBER.apk"
@@ -110,7 +104,8 @@ jobs:
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
           timeout 300 adb wait-for-device || { cat "$RUNNER_TEMP/emulator.log"; exit 1; }
           timeout 300 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 2; done'
-          adb root && sleep 3 && adb wait-for-device
+          # Right after the start adb is sometimes away for a moment: until it answers as root, two minutes at most.
+          timeout 120 bash -c 'until [ "$(adb shell id -u 2>/dev/null | tr -d "\r")" = 0 ]; do adb root || true; sleep 3; done'
           adb shell settings put global window_animation_scale 0
           adb shell settings put global transition_animation_scale 0
           adb shell settings put global animator_duration_scale 0
