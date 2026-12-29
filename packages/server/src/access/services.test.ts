@@ -676,8 +676,14 @@ describe("the phone's app, with the phone's own browser", () => {
     const app = new AppWindow(), code = await outside(await app.ask1({ code: invite("Phone Mei") }));
     expect(code).not.toContain(Buffer.from("phone@example").toString("base64url").slice(1, -2));
     const r = await app.code(code);
-    expect([r.status, await app.who()]).toEqual([200, "Phone Mei"]);
-    expect(r.body).toContain("signed in as Phone Mei");
+    // The browser beside the app could have put in an account of its own: nothing is added before the person said yes.
+    expect([r.status, await app.who()]).toEqual([200, undefined]);
+    expect(r.body).toContain("Add phone@example.com to Phone Mei?");
+    expect(store.accounts().some((a) => a.person === "Phone Mei")).toBe(false);
+    expect((await new AppWindow().ask("/sign-in", { post: { add: true } })).status).toBe(400);
+    const yes = await app.ask("/sign-in", { post: { add: true } });
+    expect([yes.json()["in"], await app.who()]).toEqual([true, "Phone Mei"]);
+    expect((await app.ask("/sign-in", { post: { add: true } })).status).toBe(400);
     const again = new AppWindow();
     expect((await again.code(await outside(await again.ask1()))).status).toBe(200);
     expect(await again.who()).toBe("Phone Mei");
@@ -702,6 +708,16 @@ describe("the phone's app, with the phone's own browser", () => {
     expect((await late.code(old)).status).toBe(400);
     expect(await late.who()).toBeUndefined();
   });
+  it("a made-up code, which any page can send to the app, doesn't end a sign-in under way", async () => {
+    const { is } = await member("Under Way");
+    there.is = is;
+    const app = new AppWindow(), code = await outside(await app.ask1());
+    for (const wrong of ["x", code.slice(0, -4)]) expect((await app.code(wrong)).status).toBe(400);
+    expect((await app.code(code)).status).toBe(200);
+    expect(await app.who()).toBe("Under Way");
+    // Over after it worked: the app then takes no code any more.
+    expect([...app.jar.keys()].filter((k) => /qixi_app/.test(k))).toEqual([]);
+  });
   it("one kind of sealed text is never taken for another, and a made-up one is nothing", async () => {
     const app = new AppWindow(), ask = await app.ask1();
     const cookie = [...app.jar].find(([k]) => /qixi_app/.test(k))![1];
@@ -722,7 +738,10 @@ describe("the phone's app, with the phone's own browser", () => {
     await other.ask("/sign-in", { post: { code: invite("Linker") } });
     there.is = { sub: "app-3", id: 9003, email: "link@example.com", login: "link", verified: true };
     const done = await other.code(await outside(await other.ask1({ link: true })));
-    expect([done.status, done.body.includes("Linker can sign in with this Google account")]).toEqual([200, true]);
+    expect([done.status, done.body.includes("Add link@example.com to Linker?")]).toEqual([200, true]);
+    expect(store.accounts().some((a) => a.person === "Linker")).toBe(false);
+    expect((await other.ask("/sign-in", { post: { add: true } })).json()).toMatchObject({ ok: true, title: "Google added" });
+    expect(store.accounts().filter((a) => a.person === "Linker").map((a) => a.name)).toEqual(["link@example.com"]);
   });
   it("a browser is sent to the service as before, and where no service is set up there is no way for the app", async () => {
     expect(String((await new Browser().start("google")).json()["to"])).toContain("/google/authorize");

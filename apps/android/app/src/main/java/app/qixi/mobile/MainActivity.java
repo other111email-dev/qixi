@@ -54,15 +54,18 @@ import android.window.OnBackInvokedDispatcher;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 /**
  * The Qixi app (Q0180, step 2): one window onto one Qixi server's page, and Android's own web view in it.
  *
  * What holds here:
  *  - The page gets nothing that a page in a browser doesn't get: no object of ours in its JavaScript, no files, no
- *    content of other apps. Camera, microphone and chosen files only for the chosen server, after Android asked.
+ *    content of other apps. Camera and microphone only for the chosen server, after the app asked for that server and
+ *    Android for the app (Android's answer holds for every server, so the app's own question goes with each change).
  *  - Only the chosen server's pages are shown. Everything else opens in the phone's browser.
  *  - One server at a time: going to another one removes all that the web view keeps of the last (sign-in, storage, cache).
+ *    The last server isn't told: it lists the phone until that ends by itself or the person signs out there.
  *  - https only, and a certificate that is wrong is never let through.
  *  - Google refuses its sign-in inside apps. The server sends the page to /sign-in/app then; that address opens in the
  *    phone's browser, and a code comes back that is good only together with a cookie of this web view.
@@ -71,8 +74,8 @@ public final class MainActivity extends Activity {
     static final String HOME = "https://app.qixi.app";
     /** Said by the pages that tell that the server is away (apps/qixi away.ts; APP_AWAY in packages/core get-app.ts). */
     private static final String AWAY_TITLE = "Qixi can't be reached";
-    /** The server's part of signing in with Google may take ten minutes (FLOW_MS in access/services.ts). */
-    private static final long ASKED_MS = 10 * 60_000;
+    /** The cookie of a sign-in under way (cookieName in packages/server access/gate.ts). */
+    private static final Pattern AWAITED = Pattern.compile("(^|; )__Host-qixi_app(_[0-9]+)?=.");
     /** A choice: without an answer after this, "can't be reached" instead of a spinner. The page behind has given up then. */
     private static final long PATIENCE_MS = 20_000;
     /** On the button whose words are white on the accent colour. */
@@ -96,10 +99,13 @@ public final class MainActivity extends Activity {
     /** Something of Qixi was seen since the start, so Cancel has something to go back to. */
     private boolean shown;
     private boolean asksServer;
+    /** The page's address whose certificate was wrong: its load then fails with no reason said. */
+    private String unsafe;
 
     private ValueCallback<Uri[]> files;
     private Uri photo;
     private PermissionRequest asks;
+    private AlertDialog question;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -172,11 +178,10 @@ public final class MainActivity extends Activity {
         Uri at = intent.getData();
         if (!Intent.ACTION_VIEW.equals(intent.getAction()) || at == null) return false;
         if ("app.qixi.mobile".equals(at.getScheme())) {
-            // Back from the phone's browser. Only if this app sent somebody there, and only into the chosen server's own page.
-            long asked = kept.getLong("asked", 0), now = System.currentTimeMillis();
+            // Back from the phone's browser. Only while the server's cookie for it is there: from the start in the app until it
+            // worked, ten minutes at most. Any page can send a made-up code here; that one fails and ends nothing.
             String code = at.isHierarchical() ? at.getQueryParameter("code") : null;
-            if (code == null || !code.matches("[A-Za-z0-9_-]{1,4096}") || now < asked || now - asked > ASKED_MS) return false;
-            kept.edit().remove("asked").apply();
+            if (code == null || !code.matches("[A-Za-z0-9_-]{1,4096}") || !awaited()) return false;
             go(server() + "/sign-in/app-back?code=" + code);
             return true;
         }
@@ -197,6 +202,12 @@ public final class MainActivity extends Activity {
         return true;
     }
 
+    /** Whether this app sent somebody to sign in in the phone's browser who isn't back yet. */
+    private boolean awaited() {
+        String all = CookieManager.getInstance().getCookie(server() + "/");
+        return all != null && AWAITED.matcher(all).find();
+    }
+
     // ---- the server ----
 
     private String server() {
@@ -215,10 +226,11 @@ public final class MainActivity extends Activity {
             return;
         }
         // The page first, so that it can't write anything any more.
+        refuse();
         dropWeb();
         shown = false;
         say(true, getString(R.string.opening), name(to));
-        kept.edit().putString("server", to).remove("asked").commit();
+        kept.edit().putString("server", to).remove(Manifest.permission.CAMERA).remove(Manifest.permission.RECORD_AUDIO).commit();
         WebStorage.getInstance().deleteAllData();
         CookieManager.getInstance().removeAllCookies((any) -> {
             CookieManager.getInstance().flush();
@@ -263,10 +275,18 @@ public final class MainActivity extends Activity {
     private void go(String url) {
         wanted = url;
         failed = byPage = false;
+        unsafe = null;
         if (web == null) return; // on the way to another server
         say(true, getString(R.string.opening), name(server()));
         later.removeCallbacks(gaveUp);
         later.postDelayed(gaveUp, PATIENCE_MS);
+        // An address that differs from the open one only after # loads nothing: the page would have to notice, and not each does.
+        String open = web.getUrl();
+        int mark = url.indexOf('#');
+        if (mark >= 0 && open != null && open.split("#", 2)[0].equals(url.substring(0, mark))) {
+            String first = url.substring(0, mark);
+            url = first + (first.indexOf('?') < 0 ? "?" : "&") + "again=" + System.nanoTime() + url.substring(mark);
+        }
         web.loadUrl(url);
     }
 
@@ -282,7 +302,6 @@ public final class MainActivity extends Activity {
             String url = uri.toString(), scheme = String.valueOf(uri.getScheme());
             if (ours(url)) {
                 if (!Address.path(url).equals("/sign-in/app")) return false;
-                kept.edit().putLong("asked", System.currentTimeMillis()).apply();
                 outside(uri, true);
                 return true;
             }
@@ -309,6 +328,7 @@ public final class MainActivity extends Activity {
             if (failed || !ours(url)) return;
             later.removeCallbacks(gaveUp);
             shown = true;
+            unsafe = null;
             if (!asksServer) cover.setVisibility(View.GONE);
         }
 
@@ -331,9 +351,10 @@ public final class MainActivity extends Activity {
         @SuppressLint("WebViewClientOnReceivedSslError") // it is always refused
         public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError error) {
             handler.cancel();
-            if (!ours(error.getUrl()) || shown) return;
-            failed = true;
-            trouble(R.string.unsafe, getString(R.string.unsafe_why, name(server())));
+            if (!ours(error.getUrl())) return;
+            unsafe = Address.origin(error.getUrl());
+            // Over a page that is open only if that page itself was to load (onReceivedError), not for a picture in it.
+            if (cover.getVisibility() == View.VISIBLE && !asksServer) sayAway();
         }
 
         @Override
@@ -390,24 +411,45 @@ public final class MainActivity extends Activity {
 
         @Override
         public void onPermissionRequest(PermissionRequest request) {
-            List<String> need = new ArrayList<>();
-            if (ours(request.getOrigin().toString())) {
-                for (String r : request.getResources()) {
-                    String p = permissionFor(r);
-                    if (p != null && !may(p)) need.add(p);
-                }
-                if (!need.isEmpty() && asks == null) {
-                    asks = request;
-                    requestPermissions(need.toArray(new String[0]), FOR_PAGE);
-                    return;
-                }
+            if (!ours(request.getOrigin().toString()) || asks != null) {
+                request.deny();
+                return;
             }
-            answer(request);
+            boolean camera = false, sound = false, news = false;
+            for (String r : request.getResources()) {
+                String p = permissionFor(r);
+                camera |= Manifest.permission.CAMERA.equals(p);
+                sound |= Manifest.permission.RECORD_AUDIO.equals(p);
+                news |= p != null && !kept.getBoolean(p, false);
+            }
+            asks = request;
+            if (!news) {
+                askAndroid();
+                return;
+            }
+            // Android asks once for the app, whichever server it shows: so the app itself asks for each server.
+            boolean both = camera && sound, eye = camera;
+            question = new AlertDialog.Builder(MainActivity.this)
+                .setTitle(getString(both ? R.string.may_both : eye ? R.string.may_camera : R.string.may_sound, name(server())))
+                .setMessage(R.string.may_why)
+                .setPositiveButton(R.string.allow, (d, w) -> {
+                    if (asks == null) return;
+                    SharedPreferences.Editor e = kept.edit();
+                    for (String r : asks.getResources()) if (permissionFor(r) != null) e.putBoolean(permissionFor(r), true);
+                    e.apply();
+                    askAndroid();
+                })
+                // Not kept: the page's next try asks again, as there is no other place to change one's mind.
+                .setNegativeButton(R.string.not_now, (d, w) -> refuse())
+                .setOnCancelListener((d) -> refuse())
+                .show();
         }
 
         @Override
         public void onPermissionRequestCanceled(PermissionRequest request) {
-            if (request == asks) asks = null;
+            if (request != asks) return;
+            asks = null;
+            if (question != null) question.dismiss();
         }
 
         @Override
@@ -422,17 +464,39 @@ public final class MainActivity extends Activity {
         return null;
     }
 
+    private void refuse() {
+        PermissionRequest r = asks;
+        asks = null;
+        if (r != null) r.deny();
+    }
+
+    /** The server may, as the person said: now Android's own question, where it wasn't answered yet. */
+    private void askAndroid() {
+        List<String> need = new ArrayList<>();
+        for (String r : asks.getResources()) {
+            String p = permissionFor(r);
+            if (p != null && !may(p)) need.add(p);
+        }
+        if (!need.isEmpty()) {
+            requestPermissions(need.toArray(new String[0]), FOR_PAGE);
+            return;
+        }
+        PermissionRequest r = asks;
+        asks = null;
+        answer(r);
+    }
+
     private boolean may(String permission) {
         return checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED;
     }
 
-    /** Camera and microphone as far as Android allows them, to the chosen server only; nothing else to anybody. */
+    /** Camera and microphone as far as the person allowed this server and Android the app; nothing else to anybody. */
     private void answer(PermissionRequest request) {
         List<String> yes = new ArrayList<>();
         if (ours(request.getOrigin().toString())) {
             for (String r : request.getResources()) {
                 String p = permissionFor(r);
-                if (p != null && may(p)) yes.add(r);
+                if (p != null && may(p) && kept.getBoolean(p, false)) yes.add(r);
             }
         }
         if (yes.isEmpty()) request.deny();
@@ -450,8 +514,9 @@ public final class MainActivity extends Activity {
             answer(r);
         }
         if (which == FOR_PHOTO) {
-            if (no) took(null);
-            else takePhoto();
+            // Not `no`: Android calls this with nothing in it when its question was cut short.
+            if (may(Manifest.permission.CAMERA)) takePhoto();
+            else took(null);
         }
     }
 
@@ -459,6 +524,7 @@ public final class MainActivity extends Activity {
         ContentValues v = new ContentValues();
         v.put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg");
         photo = getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v);
+        toast(R.string.photo_stays);
         start(new Intent(MediaStore.ACTION_IMAGE_CAPTURE).putExtra(MediaStore.EXTRA_OUTPUT, photo).addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION), PHOTO);
     }
 
@@ -520,6 +586,10 @@ public final class MainActivity extends Activity {
 
     private void sayAway() {
         failed = true;
+        if (server().equals(unsafe)) {
+            trouble(R.string.unsafe, getString(R.string.unsafe_why, name(server())));
+            return;
+        }
         trouble(R.string.away, getString(R.string.away_why, name(server())));
     }
 

@@ -241,6 +241,8 @@ export type Purpose =
   | { for: "app"; id: string; then: Exclude<Purpose, { for: "app" }> };
 /** What the app's window began: the browser beside it carries `ask`, only the app has the cookie with the same id. */
 interface AppAsk { id: string; service: SignInService; then: Exclude<Purpose, { for: "app" }>; until: number }
+/** An account that its person has yet to say yes to, in the app. */
+export interface AccountToAdd { account: ServiceAccount; then: Exclude<AppAsk["then"], { for: "signIn" }> }
 interface AppBack { id: string; account: ServiceAccount; then: AppAsk["then"]; until: number }
 interface Flow {
   id: string;
@@ -262,7 +264,7 @@ const codeOf = (q: URLSearchParams) => {
 const random = () => randomBytes(32).toString("base64url");
 const same = (a: unknown, b: string) => typeof a === "string" && a.length === b.length && timingSafeEqual(createHash("sha256").update(a).digest(), createHash("sha256").update(b).digest());
 export const isService = (s: unknown): s is SignInService => SIGN_IN_SERVICES.includes(s as SignInService);
-type Sealed = "flow" | "account" | "wait" | "app" | "appAsk" | "appBack";
+type Sealed = "add" | "flow" | "account" | "wait" | "app" | "appAsk" | "appBack";
 /** Where a service sends the browser back to: what the owner enters there. */
 export const returnAddress = (origin: string, service: SignInService): string => `${origin}/sign-in/${service}`;
 
@@ -419,6 +421,18 @@ export class SignInWith {
   openAccount(cookie: string | undefined): ServiceAccount | undefined {
     const a = this.open<{ account: ServiceAccount; until: number }>(cookie, "account");
     return a && a.until > this.tools.now() ? a.account : undefined;
+  }
+
+  /**
+   * For the app's cookie before an account becomes somebody's (Q0180): the phone's browser said whose account it was, and
+   * that program could have put in another one. So the person sees it in the app and says yes there.
+   */
+  sealAdd(add: AccountToAdd): string {
+    return this.seal({ ...add, until: this.tools.now() + FLOW_MS }, "add");
+  }
+  openAdd(cookie: string | undefined): AccountToAdd | undefined {
+    const a = this.open<AccountToAdd & { until: number }>(cookie, "add");
+    return a && a.until > this.tools.now() ? { account: a.account, then: a.then } : undefined;
   }
 
   /** For the cookie of a browser that asked to join, or came back while its account waits: which request it may ask about (Q0110, point 12). It signs nobody in. */

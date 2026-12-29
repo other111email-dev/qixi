@@ -581,6 +581,12 @@ export class Gate {
       const service = account.service, name = SERVICE_NAME[service];
       // Nothing is done and nobody signed in here: that is the app's.
       if (purpose.for === "app") return this.html(res, 200, (nonce) => appLeavesPage(nonce, this.with!.codeForApp(account, purpose)), { "set-cookie": over });
+      if (from === "app" && purpose.for !== "signIn") {
+        const person = purpose.for === "link" ? this.store.byDevice(purpose.device)?.person : this.store.look(purpose.code)?.person;
+        if (!person) return no(404, "That didn't work", purpose.for === "link" ? "You aren't signed in here any more. Sign in first, then add the account." : "This link was used, has ended or was replaced meanwhile. Ask the server admin for a new one.");
+        const text = `Add ${account.name ?? `this ${name} account`} to ${person}? Whoever has this ${name} account can then sign in here as ${person}. If it isn't yours, don't add it.`;
+        return this.html(res, 200, (nonce) => afterServicePage({ nonce, title: "Is this your account?", text, on: false, press: "add" }), { "set-cookie": [over, this.askCookie(req, this.with!.sealAdd({ account, then: purpose }))] });
+      }
       const agent = String(req.headers["user-agent"] ?? "");
       if (purpose.for === "link") {
         const person = this.store.linkAccount(purpose.device, account);
@@ -608,6 +614,8 @@ export class Gate {
     } catch (e) {
       if (e instanceof SignInFault) {
         this.fault(e);
+        // Any page can send the app a code: a wrong one doesn't end the sign-in that the person has under way.
+        if (from === "app") return this.html(res, 400, (nonce) => afterServicePage({ nonce, title: "That didn't work", text: e.message, on: false }));
         return no(400, "That didn't work", e.message);
       }
       if (e instanceof AccessRefusal) return no(409, "That didn't work", e.message);
@@ -650,6 +658,20 @@ export class Gate {
     return this.json(res, 200, { ok: true, at, title: "Your request has ended", text: `Nobody waits here any more with your ${name} account (${w.account.name}). Go back to Qixi and sign in with it to see what you can do.` }, over);
   }
 
+  /** "Add it" was clicked, in the app (Q0180): what the browser beside it couldn't be trusted to say alone. */
+  private addAccount(req: IncomingMessage, res: ServerResponse, refuse: (status: number, body?: { error?: string }) => void): void {
+    const add = this.with?.openAdd(this.cookie(req, this.cookieName(req, "ask")));
+    if (!add || !this.services().includes(add.account.service)) return refuse(400, { error: START_AGAIN });
+    const name = SERVICE_NAME[add.account.service], over = this.askCookie(req, "");
+    if (add.then.for === "link") {
+      const person = this.store.linkAccount(add.then.device, add.account);
+      return this.json(res, 200, { ok: true, title: `${name} added`, text: `${person} can sign in with this ${name} account from now on.` }, { "set-cookie": over });
+    }
+    const r = this.store.redeem(add.then.code, String(req.headers["user-agent"] ?? ""), add.account);
+    if (!r) return refuse(409, { error: "This link was used, has ended or was replaced meanwhile. Ask the server admin for a new one." });
+    this.json(res, 200, { ok: true, in: true, person: r.person }, { "set-cookie": [over, this.deviceCookie(req, r), this.waitCookie(req)] });
+  }
+
   /** "Come in" was clicked, on a server that lets anyone in for now. */
   private comeIn(req: IncomingMessage, res: ServerResponse, refuse: (status: number, body?: { error?: string }) => void): void {
     const account = this.with?.openAccount(this.cookie(req, this.cookieName(req, "ask")));
@@ -688,12 +710,13 @@ export class Gate {
         this.before.count(address, "signIn");
         return void res.destroy();
       }
-      let p: { code?: unknown; look?: unknown; service?: unknown; link?: unknown; app?: unknown; ask?: unknown; enter?: unknown; waiting?: unknown };
+      let p: { code?: unknown; look?: unknown; service?: unknown; link?: unknown; app?: unknown; add?: unknown; ask?: unknown; enter?: unknown; waiting?: unknown };
       try {
         p = JSON.parse(body) as typeof p;
       } catch {
         return no(400);
       }
+      if (p?.add === true) return this.addAccount(req, res, no);
       if (p?.ask === true) return this.askToJoin(req, res, no);
       if (p?.waiting === true) return this.howItStands(req, res, address);
       if (p?.enter === true) return this.comeIn(req, res, no);

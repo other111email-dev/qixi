@@ -143,13 +143,14 @@ addEventListener("appinstalled", () => { $("app").hidden = true; });`;
 const escape = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 /** The one button of somebody whom nobody invited (Q0110): to ask, or to come in where anyone may. Who asks is in the sealed cookie, not here; the answer's words take the page's place. */
-const press = (what: "ask" | "enter") => `const b = document.getElementById("on"), p = document.querySelector("p");
+const press = (what: "ask" | "enter" | "add") => `const b = document.getElementById("on"), p = document.querySelector("p");
 b.onclick = async () => {
   b.disabled = true;
   try {
     const a = await fetch("/sign-in", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ${what}: true }) }), r = await a.json();
     if (r.in) return on();
     p.textContent = r.text || r.error || "That didn't work. Try again.";
+    document.querySelector("main > a")?.remove();
     if (r.title) document.title = document.querySelector("h1").textContent = r.title;
     if (r.waits) return wait(r.waits);
     // Answered, or this page is of no use any more (too old, the server started again, turned off): the button leads back to signing in.
@@ -209,17 +210,17 @@ addEventListener("pageshow", () => { knob.disabled = false; });`;
 /** Google's page may have opened outside the installed app, which then knows nothing of it: the ways that don't need it. */
 const AFTER_IN_APP = `if (navigator.standalone === true) { const p = document.createElement("p"); p.className = "muted"; p.textContent = "If this keeps happening in the app: sign in to Qixi in Safari, then add it to the Home Screen again. Or go back and paste a link."; document.querySelector("main").append(p); }
 `;
-const PRESS = { ask: "Ask to join", enter: "Come in" };
+const PRESS = { ask: "Ask to join", enter: "Come in", add: "Add it" };
 
 /**
  * What the browser gets when it comes back from a service. A page and no redirect: the sign-in cookie is SameSite=Strict, so
  * a browser sends it only with what a page of this Qixi asks for. `on`: it goes on by itself.
- * `press`: its button asks to join, or lets them in, instead. `waits`: the account at this service waits for the owner;
+ * `press`: its button asks to join, lets them in, or adds the account to them, instead. `waits`: the account at this service waits for the owner;
  * the line under the text is right without a script too, which then says that the page goes on by itself.
  */
-export function afterServicePage(o: { nonce: string; title: string; text: string; on: boolean; press?: "ask" | "enter"; waits?: SignInService }): string {
+export function afterServicePage(o: { nonce: string; title: string; text: string; on: boolean; press?: "ask" | "enter" | "add"; waits?: SignInService }): string {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">${HEAD}<title>${escape(o.title)}</title><style nonce="${o.nonce}">${CSS}</style></head><body><main>
-<h1>${escape(o.title)}</h1><p role="status">${escape(o.text)}</p>${o.waits || o.press === "ask" ? `<p id="next" role="status">${o.waits ? `After their yes, sign in with ${SERVICE_NAME[o.waits]} here again and you are in, without a link.` : ""}</p>` : ""}<button id="on">${o.on ? "Go on" : o.press ? PRESS[o.press] : "Back to Qixi"}</button>
+<h1>${escape(o.title)}</h1><p role="status">${escape(o.text)}</p>${o.waits || o.press === "ask" ? `<p id="next" role="status">${o.waits ? `After their yes, sign in with ${SERVICE_NAME[o.waits]} here again and you are in, without a link.` : ""}</p>` : ""}<button id="on">${o.on ? "Go on" : o.press ? PRESS[o.press] : "Back to Qixi"}</button>${o.press === "add" ? ` <a href="/">Don't add it</a>` : ""}
 <script nonce="${o.nonce}">"use strict";
 ${GO}
 // What the service sent goes out of the address bar and the history.

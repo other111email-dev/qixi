@@ -255,8 +255,15 @@ await check("another site opens in the phone's browser, not in the app", async (
   same("the page", await page(`location.origin`), q.base);
 });
 
-await check("camera and microphone: Android asks the person, then the page has them", async () => {
-  await page(`(window.got = "", navigator.mediaDevices.getUserMedia({ video: true, audio: true }).then((s) => { window.got = s.getTracks().map((t) => t.kind).sort().join(); s.getTracks().forEach((t) => t.stop()); }, (e) => { window.got = e.name; }), 1)`);
+const wantBoth = `(window.got = "", navigator.mediaDevices.getUserMedia({ video: true, audio: true }).then((s) => { window.got = s.getTracks().map((t) => t.kind).sort().join(); s.getTracks().forEach((t) => t.stop()); }, (e) => { window.got = e.name; }), 1)`;
+await check("camera and microphone: the app asks for this server, Android for the app, then the page has them", async () => {
+  await page(wantBoth);
+  await see(/Let qixi\.test:\d+ use the camera and the microphone/);
+  shot("camera-asked-by-the-app");
+  await tap(/^Not now$/i, /Button/);
+  same("after a no", await until("an answer", () => page<string>(`window.got`)), "NotAllowedError");
+  await page(wantBoth);
+  await tap(/^Allow$/i, /Button/);
   await see(/take pictures/i);
   shot("camera-asked");
   await tap(/while using the app/i, /Button/);
@@ -282,6 +289,18 @@ await check("a file of the phone's goes to the page once it is chosen", async ()
   }
 });
 
+await check("a photo for the page: without Android's yes the camera doesn't open, and the page hears that there is none", async () => {
+  sh(`pm revoke ${APP} android.permission.CAMERA`); // ends the app
+  start();
+  await inside();
+  await page(`(() => { window.photo = ""; const i = document.createElement("input"); i.type = "file"; i.hidden = true; document.body.append(i); i.accept = "image/*"; i.capture = "environment"; i.oncancel = () => { window.photo = "none"; }; i.onchange = () => { window.photo = "one"; }; i.click(); return 1; })()`);
+  await see(/take pictures/i);
+  await tap(/Don.t allow/i, /Button/);
+  same("what the page heard", await until("an answer", () => page<string>(`window.photo`)), "none");
+  same("in front", front(), APP);
+  sh(`pm grant ${APP} android.permission.CAMERA`);
+});
+
 await check("the server away: a plain page with Try again, and Qixi again once it is back", async () => {
   await away();
   stop();
@@ -303,6 +322,14 @@ await check("a certificate that isn't the server's is never let through", async 
   start();
   await see(/isn't safe/);
   shot("wrong-certificate");
+  // The same with Qixi open before, when its page loads again.
+  q.front.setSecureContext(tls);
+  await tap(/^Try again$/, /Button/);
+  await inside();
+  q.front.setSecureContext(selfSignedCert(["qixi.test"], ["127.0.0.1"]));
+  q.front.closeAllConnections();
+  await page(`(setTimeout(() => location.reload(), 50), 1)`);
+  await see(/isn't safe/);
   q.front.setSecureContext(tls);
   await tap(/^Try again$/, /Button/);
   await inside();
@@ -313,6 +340,12 @@ await check("another server gets nothing of the last one, and coming back means 
   await server(`https://other.test:${PORT + 1}`);
   await until("the other server's answer", () => page<boolean>(`location.hostname === "other.test"`));
   shot("another-server");
+  // Android's yes is the app's: without the app's own question this server would have both now.
+  await page(wantBoth);
+  await see(/Let other\.test:\d+ use the camera and the microphone/);
+  same("before anybody said yes", await page(`window.got`), "");
+  await tap(/^Not now$/i, /Button/);
+  same("after a no", await until("an answer", () => page<string>(`window.got`)), "NotAllowedError");
   await server(q.base);
   await onPage(/Sign in to Qixi/);
   same("what is left", await page(`JSON.stringify([localStorage.getItem("mark"), document.cookie])`), `[null,""]`);
@@ -324,6 +357,9 @@ await check("an invitation opened in the app, with Google: through the phone's b
   await onPage(/Sign in as Mei/);
   await touch(/Sign in with Google/);
   // The made-up Google says yes at once, so the browser may be gone before anybody sees it.
+  await onPage(/Add mei@example\.com to Mei/);
+  shot("is-this-your-account");
+  await touch(/^Add it$/);
   await inside();
   same("who is signed in", await who(), "Mei");
   if (!there.asked.some((a) => a.path === "/google/token")) throw new Error("the made-up Google was never asked");
@@ -343,6 +379,26 @@ await check("Google alone, on a phone that nobody signed in on; a code from else
   await touch(/Sign in with Google/);
   await inside();
   same("who is signed in", await who(), "Mei");
+});
+
+await check("refused after Google, then an invitation: it opens, although the address differs only after #", async () => {
+  await server(`https://other.test:${PORT + 1}`);
+  await until("the other server", () => page<boolean>(`location.hostname === "other.test"`));
+  await server(q.base);
+  const was = there.is;
+  there.is = { ...was, sub: "stranger-1", email: "stranger@example.com" };
+  await touch(/Sign in with Google/);
+  await onPage(/Only for people who were invited/);
+  same("the page", await page(`location.pathname`), "/sign-in");
+  there.is = was;
+  link(q.invite("Cleo", "viewer"));
+  await touch(/Sign in as Cleo/);
+  await inside();
+  same("who is signed in", await who(), "Cleo");
+  // Mei again, for what follows.
+  link(q.invite("Mei", "editor"));
+  await touch(/Sign in as Mei/);
+  await until("Mei", async () => (await who()) === "Mei");
 });
 
 await check("an invitation for another server asks first", async () => {

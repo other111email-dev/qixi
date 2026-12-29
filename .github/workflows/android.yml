@@ -50,16 +50,27 @@ jobs:
             -alias qixi -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=Qixi test build (throwaway key)"
           "$RUNNER_TEMP/gradle-$GRADLE_VERSION/bin/gradle" --no-daemon --console=plain :app:lintRelease :app:assembleRelease
           rm -f "$QIXI_ANDROID_KEYS"
+      - name: Checksums of what Gradle loads
+        if: ${{ hashFiles('apps/android/gradle/verification-metadata.xml') == '' }}
+        working-directory: apps/android
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          "$RUNNER_TEMP/gradle-$GRADLE_VERSION/bin/gradle" --no-daemon --console=plain --write-verification-metadata sha256 :app:lintRelease :app:assembleRelease -x :app:validateSigningRelease -x :app:packageRelease
+          wc gradle/verification-metadata.xml
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: gradle-checksums
+          path: apps/android/gradle/verification-metadata.xml
+          retention-days: 3
+          if-no-files-found: ignore
       - name: What is in it
         run: |
           mkdir out && cp apps/android/app/build/outputs/apk/release/app-release.apk "out/Qixi-android-test-$GITHUB_RUN_NUMBER.apk"
           tools=$(ls -d "$ANDROID_HOME"/build-tools/36.* | sort -V | tail -1)
           "$tools/apksigner" verify --verbose --print-certs out/*.apk
           "$tools/aapt2" dump badging out/*.apk | tee "$RUNNER_TEMP/badging.txt"
-          # Exactly these permissions, no more: a new one is a decision.
-          grep -o "^uses-permission: name='[^']*'" "$RUNNER_TEMP/badging.txt" | cut -d"'" -f2 | sort > "$RUNNER_TEMP/has.txt"
-          printf 'android.permission.%s\n' CAMERA INTERNET MODIFY_AUDIO_SETTINGS RECORD_AUDIO | diff - "$RUNNER_TEMP/has.txt"
-          ! grep -q debuggable "$RUNNER_TEMP/badging.txt"
+          apps/android/check-apk.sh --self-test
+          apps/android/check-apk.sh "$RUNNER_TEMP/badging.txt"
           (cd out && sha256sum *.apk | tee SHA256SUMS.txt)
           { echo '```'; cat out/SHA256SUMS.txt; stat -c '%s bytes' out/*.apk; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
