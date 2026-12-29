@@ -99,9 +99,39 @@ test("a tester picks the AI behind Agent, is shown round, and isn't sent to a pr
   // The list scrolls as one: nothing in it is a second box with its own cut edge.
   expect(await own.evaluate((e) => e.scrollHeight - e.clientHeight)).toBeLessThan(2);
   await shot(p, "own-agent-setup");
+  // What stands in the list stays when a room is opened; with the whole chat closed nothing of it lies over the drawing.
+  const close = p.getByRole("button", { name: "Close the list of AIs" });
+  await p.locator(".phone-to").tap();
+  await sheet.getByRole("button", { name: "General" }).tap();
+  await expect(p.getByTestId("room")).toBeVisible();
+  await expect(close).toHaveCount(0);
+  await p.locator(".phone-to").tap();
+  await sheet.getByRole("button", { name: "My agent" }).tap();
+  await expect(own.getByRole("button", { name: "Copy setup message" })).toBeVisible();
+  await p.locator(".phone-chat-head").getByRole("button", { name: "Close" }).tap();
+  await expect(close).toBeHidden();
+  await shot(p, "closed-while-choosing");
+  await p.getByRole("button", { name: /^Windows:/ }).tap();
+  await p.getByRole("group", { name: "Windows" }).getByRole("button", { name: "Whole chat" }).tap();
+  // The list lies over the conversation: Close, said in words, puts it away.
+  await close.tap();
+  await expect(list).toHaveCount(0);
+  // One's own agent doesn't read this box: what was written goes to the server's AI with one tap, and nothing lies over the answer.
+  const box = p.getByRole("textbox", { name: "Message" }).filter({ visible: true });
+  await box.fill("what is this?");
+  await p.getByRole("button", { name: "Send", exact: true }).tap();
+  await expect(p.locator(".chat .msg-error")).toContainText("Not sent.");
+  await shot(p, "not-sent");
+  await p.getByRole("button", { name: "Send it to Sonnet 5.6" }).tap();
+  await expect(p.locator(".chat .msg-ai", { hasText: "heard:" })).toContainText("what is this?", { timeout: 30_000 });
+  await expect(box).toHaveValue("");
+  await expect(list).toHaveCount(0);
+  await shot(p, "sent-to-server-ai");
   const head = p.locator(".phone-chat-head");
   await head.getByRole("button", { name: "Chats" }).tap();
   await expect(p.getByRole("complementary", { name: "Chats" })).toBeVisible();
+  await p.getByRole("button", { name: "New chat" }).tap(); // the welcome is an empty chat's
+  await head.getByRole("button", { name: "Chats" }).tap();
   await shot(p, "chats");
   await head.getByRole("button", { name: "Chats" }).tap();
   await head.getByRole("button", { name: "Close" }).tap();

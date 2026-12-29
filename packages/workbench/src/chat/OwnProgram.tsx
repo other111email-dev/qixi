@@ -15,7 +15,8 @@ const HELP_MS = 2 * 60_000, CODE_MS = 15 * 60_000;
 const when = (iso: string) => new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 
 /** For somebody who knows AI from a website or an app only (Ben, 2026-12-28). */
-const WHAT = "A coding agent is an AI program on your computer, such as Claude Code or Codex. This is different from chatting on a website like ChatGPT: it can work in other programs for you, such as Qixi.";
+const WHAT = "A coding agent is an AI program on your computer, such as Claude Code or Codex. This is different from chatting on a website. A coding agent is much more powerful, and the best way to use Qixi.";
+const ASK = "Ask the server admin to open one of this server's AIs to you.";
 
 interface Setup { id: string; text: string; at: number }
 /** How far the agent is with a message: nothing yet, it has its key, or it called. Drawn again with the list, every few seconds. */
@@ -56,7 +57,7 @@ function SetupState({ setup, program, copied, copy, end }: { setup: Setup; progr
 }
 
 /** A person's own coding agent on their own computer: one message connects it (Q0127). By hand: pick which, a key for it, and how that one is told; the key is shown once. */
-export function OwnProgram({ client, owner }: { client: Client; owner: boolean }) {
+export function OwnProgram({ client, owner, others }: { client: Client; owner: boolean; /** There is an AI in the list for somebody without a program or a key. */ others: boolean }) {
   const [list, setList] = useState<AiProgram[]>();
   const [agent, setAgent] = useState<AgentId>("claude");
   /** Why the list couldn't be asked; gone with the next answer. */
@@ -90,6 +91,9 @@ export function OwnProgram({ client, owner }: { client: Client; owner: boolean }
     copy(text);
   }, (e: Error) => setError(e.message));
   const copy = (text: string) => void navigator.clipboard.writeText(text).then(() => (setCopied(text), setError("")), () => setError("The browser didn't copy it: press Copy beside it, or select the text and copy that"));
+  // The one that just connected has its line and its End above; here the others, newest first. One button for each (Ben, 2026-12-28: "three separate end it buttons? confusing").
+  const shownAbove = !!setup && !!list?.some((p) => p.id === setup.id);
+  const rest = (list ?? []).filter((p) => p.id !== setup?.id).sort((a, b) => b.at.localeCompare(a.at));
   return (
     <div className="chat-consent" role="group" aria-label="Your own coding agent">
       <strong>Your own coding agent</strong>
@@ -97,7 +101,7 @@ export function OwnProgram({ client, owner }: { client: Client; owner: boolean }
         <>
           <p>{WHAT}</p>
           <p>Have one? Open {location.host} on that computer and choose My own coding agent there.</p>
-          <p>Don't have one, or want to chat here? Choose another AI in the list above.</p>
+          <p>Don't have one, or want to chat here? {others ? "Choose another AI in the list above." : ASK}</p>
           <div className="chat-actions"><button type="button" className="mini" onClick={() => setHere(true)}>Show the setup here anyway</button></div>
         </>
       )}
@@ -109,7 +113,7 @@ export function OwnProgram({ client, owner }: { client: Client; owner: boolean }
         <button type="button" className={`chip${more ? " on" : ""}`} aria-expanded={more} onClick={() => setMore(!more)}>More</button>
       </div>
       <p className="muted">Only paste what you copied here yourself.</p>
-      <p>Don't have one? Choose another AI in the list above and type in Qixi's own box.</p>
+      <p>Don't have one? {others ? "Choose another AI in the list above and type in Qixi's own box." : ASK}</p>
       {setup && <SetupState setup={setup} program={list?.find((p) => p.id === setup.id)} copied={copied === setup.text} copy={() => copy(setup.text)} end={() => end(setup.id)} />}
       {more && (
         <>
@@ -142,11 +146,12 @@ export function OwnProgram({ client, owner }: { client: Client; owner: boolean }
         </>
       )}
       </>}
-      {!!list?.length && (
+      {shownAbove && !!rest.length && <strong>Your other connections</strong>}
+      {!!rest.length && (
         <ul className="people-list" aria-label="Your connected programs">
-          {list.map((p) => (
+          {rest.map((p, i) => (
             <li key={p.id} className="chat-actions">
-              <span>{p.name} <span className="muted">{p.lastSeen ? `last here ${when(p.lastSeen)}` : "not connected yet"}</span></span>
+              <span>{p.name} <span className="muted">{p.lastSeen ? `last here ${when(p.lastSeen)}` : "not connected yet"}{(rest.length > 1 || shownAbove) && `, added ${when(p.at)}${i || shownAbove ? "" : " (newest)"}`}</span></span>
               <button type="button" className="mini" onClick={() => end(p.id)}>End</button>
             </li>
           ))}

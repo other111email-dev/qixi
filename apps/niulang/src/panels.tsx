@@ -786,7 +786,7 @@ export function ChatPanel() {
   const s = useNiulang();
   // Whose AI answers (Q0080), as in Zhinü's chat.
   const me = s.client as unknown as Pick<SessionClient, "hello" | "call" | "on">;
-  const ai = useChatAi(me), { status, setStatus, mine, open: settings, setOpen: setSettings } = ai;
+  const ai = useChatAi(me, (e) => setErr(e.message)), { status, setStatus, mine, open: settings, setOpen: setSettings } = ai;
   const owner = isOwner(me);
   const picked = mine && mine.choice !== "computer" ? mine : undefined;
   const [err, setErr] = useState<string>();
@@ -835,7 +835,7 @@ export function ChatPanel() {
         // Niulang 0218; Ben: "niulang chat also no longer show what cell it tied to"). The agent still gets the open cell (focus).
         // Where the person is, with each message (Zhinü D0447): Ben's Niulang chat first answered about Zhinü's library.
         focus={() => ({ app: "niulang", ...(s.model ? { item: s.model.id, place: s.items.find((i) => i.id === s.model!.id)?.title ?? s.model.id } : {}) })}
-        model={{ label: picked ? aiName(picked) : ready ? `${cfg?.model || cfg?.provider}` : owner || ai.missing !== undefined ? CHOOSE : "…", short: ai.short, open: settings, onClick: () => setSettings((x) => !x), title: owner ? "The model; click for its settings" : "Which AI answers here. Click to choose." }}
+        model={{ label: picked ? aiName(picked) : ready ? `${cfg?.model || cfg?.provider}` : owner || ai.missing !== undefined ? CHOOSE : "…", answers: ready, short: ai.short, instead: ai.instead, open: settings, onClick: () => setSettings((x) => !x), title: owner ? "The model; click for its settings" : "Which AI answers here. Click to choose." }}
         effort={cfg && cfg.provider !== "openai-compatible" ? cfg.effort : undefined}
         aboveList={!settings ? undefined : !owner ? <AiChoiceList client={me} ai={ai} /> : <>
           {(!mine || ownerPicks(mine)) && <AiChoiceList client={me} ai={ai} />}

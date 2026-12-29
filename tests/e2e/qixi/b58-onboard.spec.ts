@@ -77,6 +77,7 @@ test("one message connects a person's agent, and it points at buttons, on a phon
   await expect(own.getByRole("status")).toContainText("Connected ✓", { timeout: 15_000 });
   await expect(own).toContainText("It calls itself Antigravity.");
   await expect(own.getByRole("button", { name: "Not you? End it" })).toBeVisible();
+  await expect(own.getByRole("button", { name: "End", exact: true })).toHaveCount(0); // one button for one connection
   if (SHOTS) await page.screenshot({ path: join(SHOTS, "onboard-connected.png") });
   expect(await page.evaluate(() => document.documentElement.outerHTML)).not.toContain(key);
   expect(await run("qixi_tour")).toContain("Show your person round Qixi");

@@ -194,11 +194,12 @@ function Readers({ close }: { close(): void }) {
       {chip("My agent", to(undefined), { on: !rooms?.room })}
       {list.map((r) => chip(r.id === GENERAL_ROOM ? "General" : r.title, to(r.id), { key: r.id, on: rooms?.room === r.id, ...(r.fresh && r.id !== rooms?.room ? { badge: <span className="room-new" role="img" aria-label={`${r.fresh} new`} /> } : {}) }))}
       {rooms?.list?.mayStart && chip("New thread", to(NEW_THREAD), { on: rooms.room === NEW_THREAD })}
-      {ai && <><h4>Which AI answers you</h4>{ai.short.map((x) => chip(x.label, () => (x.pick(), rooms?.open(undefined), close()), { on: x.on, key: `ai-${x.label}` }))}{chip(ai.short.length ? "Another…" : ai.label, () => {
+      {/* Always the one in use: a key of one's own is only in the whole list, so its name leads there. */}
+      {ai && <><h4>Which AI answers you</h4>{ai.short.map((x) => chip(x.label, () => (void x.pick(), rooms?.open(undefined), close()), { on: x.on, key: `ai-${x.label}` }))}{chip(ai.short.some((x) => x.on) ? "Another…" : ai.label, () => {
         rooms?.open(undefined);
         ai.choose();
         phoneSide.set({ chat: true, menu: undefined, ...(wide() ? {} : { files: false }) });
-      }, { title: "Choose another" })}</>}
+      }, { title: "Choose another", on: !!ai.answers && !ai.short.some((x) => x.on) })}</>}
       <h4>The whole chat</h4>
       {rooms?.tasks && chip("Tasks", to(TASKS_ROOM), { on: rooms.room === TASKS_ROOM, badge: <span className="muted"> {rooms.tasks.open} open, {rooms.tasks.check} to check</span> })}
       {chip("Open it", () => phoneSide.set({ chat: true, menu: undefined, ...(wide() ? {} : { files: false }) }), { title: "All that was said, your other chats, and the model" })}

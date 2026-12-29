@@ -7,6 +7,7 @@
  */
 import { type ChatAgentState, CLAUDE_CODE_MODE_DEFAULT, claudeCodeModeInfo, claudeCodeMoreThanUsual, type ClaudeCodeMode, type ChatAttachment, type ChatFocus, FILE_FOR_YOU_RE, PERMISSION_ANSWERS, type PermissionRequest, TASKS_ROOM } from "@zhinu/core";
 import { ChatClaudeCodeCtx } from "./claude-code-mode.tsx";
+import { createPortal } from "react-dom";
 import { Fragment, type ReactNode, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { type ChatHost, SHOW_PERMISSION_EVENT, type SlashCommand, type SlashContext } from "../adapters.ts";
 import { type ChatItem, type ChatStore, type ShownAttachment, shownOf, shownSaved } from "./chat-store.ts";
@@ -117,7 +118,7 @@ export interface ChatProps {
   whoseAi?: string | undefined;
   /** The model, first in the line under the box; a click opens the model settings (`open`: they are open). */
   /** `short`: what a phone's button beside the chat's line offers at once. */
-  model?: { label: string; title?: string; open?: boolean; short?: AiShort[]; onClick(): void };
+  model?: { label: string; title?: string; open?: boolean; short?: AiShort[]; /** It can answer in this box now. */ answers?: boolean; /** What could answer while the chosen one can't. */ instead?: AiShort | undefined; onClick(): void };
   /** The model's effort, when the provider has one ("high"). */
   effort?: string | undefined;
   /** How full the model's context is (0–1), when the host knows; the ring under the box shows it. */
@@ -591,10 +592,29 @@ export function Chat(p: ChatProps) {
     setAiIn(room);
     if (aiHere || !p.model?.open) p.model?.onClick();
   };
+  useEffect(() => {
+    if (!p.model?.open) setAiIn(undefined);
+  }, [p.model?.open]);
+  // One list, drawn into an element that goes along: what was typed in it, and a key that is shown once, stay when a room is opened.
+  const [aiEl] = useState(() => (typeof document === "undefined" ? undefined : Object.assign(document.createElement("div"), { className: "chat-over-in" })));
+  // It lies over the conversation, so it says how it goes away (Ben, 2026-12-28: "no way to close that top thing").
+  const closeAi = !!p.aboveList && !!p.model?.open && (
+    <div className="chat-over-head"><b>Which AI answers</b><button type="button" className="mini" aria-label="Close the list of AIs" onClick={() => p.model?.onClick()}>Close</button></div>
+  );
+  // A message the chosen AI can't take (one's own coding agent doesn't read this box) goes to one that can, with one click.
+  const instead = p.model?.instead;
+  const sendWith = async (ai: AiShort) => {
+    if (!(await ai.pick())) return;
+    if (model.current?.open) model.current.onClick();
+    await boxText.send((t) => {
+      const words = t.trim() || (store.pending.length ? "Look at what I drew." : "");
+      return !!words && sendLive.current(words, false, true);
+    });
+  };
   // Which AI answers is in that button's list too: on a phone nobody looked for it in the whole chat (Ben, 2026-12-28).
   const model = useRef(p.model);
   model.current = p.model;
-  useEffect(() => chatBar.set({ ai: p.model && { label: p.model.label, short: p.model.short ?? [], choose: () => void (model.current && !model.current.open && model.current.onClick()) } }), [p.model?.label, p.model?.short?.map((x) => `${x.on}${x.label}`).join("|")]);
+  useEffect(() => chatBar.set({ ai: p.model && { label: p.model.label, answers: !!p.model.answers, short: p.model.short ?? [], choose: () => void (model.current && !model.current.open && model.current.onClick()) } }), [p.model?.label, p.model?.answers, p.model?.short?.map((x) => `${x.on}${x.label}`).join("|")]);
   const phone = usePhoneLayout();
   const chatList = chats && (side || listOpen) && (
     <ChatChats
@@ -626,7 +646,8 @@ export function Chat(p: ChatProps) {
     <div className={`chat-frame${side ? " with-side" : ""}`} ref={frame}>
     {side && chatList}
     {rooms && room === TASKS_ROOM && <TaskPane rooms={rooms} head={chats && !inBar ? menuButton : undefined} over={!side && chatList} />}
-    {rooms && room !== undefined && room !== TASKS_ROOM && <RoomPane key={room} rooms={rooms} room={room} narrow={frameW > 0 && frameW < 420} head={chats && !inBar ? menuButton : undefined} over={!side && chatList} ai={p.model && <><ModelButton model={{ ...p.model, open: aiHere, onClick: chooseHere }} /><span className="muted">answers in Only me</span></>} aiList={aiHere && <ChatClaudeCodeCtx.Provider value={claudeCode}>{p.aboveList}</ChatClaudeCodeCtx.Provider>} />}
+    {rooms && room !== undefined && room !== TASKS_ROOM && <RoomPane key={room} rooms={rooms} room={room} narrow={frameW > 0 && frameW < 420} head={chats && !inBar ? menuButton : undefined} over={!side && chatList} ai={p.model && <><ModelButton model={{ ...p.model, open: aiHere, onClick: chooseHere }} />{p.model.answers && <span className="muted">answers in Only me</span>}</>} aiList={aiHere && <AiPlace el={aiEl} />} />}
+    {aiEl && createPortal(<ChatClaudeCodeCtx.Provider value={claudeCode}>{closeAi}{p.aboveList}</ChatClaudeCodeCtx.Provider>, aiEl)}
     <div
       className="chat"
       hidden={room !== undefined}
@@ -657,14 +678,16 @@ export function Chat(p: ChatProps) {
       {/* The transcript's own box: a list of chats over it ends above the message box, whatever its width. */}
       <div className="chat-middle">
         {!side && room === undefined && chatList}
-        {/* In one place at a time: a shared room shows it itself. */}
-        {(room === undefined || room === TASKS_ROOM) && <ChatClaudeCodeCtx.Provider value={claudeCode}>{p.aboveList}</ChatClaudeCodeCtx.Provider>}
+        {room === undefined && <AiPlace el={aiEl} />}
         <div className="chat-list" ref={list}>
           {items.length === 0 && !p.hideWelcome && !!p.welcomeActions?.length && p.renderActions?.(p.welcomeActions)}
           {items.length === 0 && !p.hideWelcome && <Markdown className="msg msg-ai chat-welcome" text={p.welcome} />}
           {items.map((it, i) => p.renderItem?.(it, i, items) ?? <DefaultItem key={i} it={it} p={p} />)}
           {running && <div className="muted chat-thinking">Working…</div>}
           {p.error && <div className="msg-error">{p.error}</div>}
+          {instead && !running && !!notSent.current && items.at(-1) === notSent.current && (
+            <div className="chat-actions chat-instead"><button type="button" className="primary" onClick={() => void sendWith(instead)}>Send it to {instead.label}</button></div>
+          )}
         </div>
       </div>
 
@@ -919,6 +942,13 @@ export function scannerTimed(times: readonly number[]): boolean {
  * then + at the bottom left and [↑ send | ■ stop] [mic] at the bottom right. Enter sends, Shift+Enter is a new line;
  * while an answer runs the box stays open and Ctrl+Enter queues the message.
  */
+/** Where the list of AIs stands now: over the own conversation or over a room's. */
+function AiPlace({ el }: { el: HTMLElement | undefined }) {
+  const at = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => void (el && at.current?.append(el)), [el]);
+  return <div className="chat-over" ref={at} />;
+}
+
 export function ChatInput({ running, hasPending, onSend, onStop, placeholder, insert = noInsert, leading, children }: { leading?: ReactNode; running: boolean; hasPending: boolean; onSend: (t: string, how: { queue?: boolean; scanned?: boolean }) => boolean | Promise<boolean>; onStop: () => void; placeholder: string; insert?: ChatInsert | undefined; children?: ReactNode }) {
   // The box can be drawn anew in another place (a phone turned, Q0126): the words go with it.
   const text = useSyncExternalStore(boxText.subscribe, boxText.get), setText = boxText.set;
