@@ -72,9 +72,13 @@ import java.util.regex.Pattern;
  *  - Google refuses its sign-in inside apps. The server sends the page to /sign-in/app then; that address opens in the
  *    phone's browser, and a code comes back that is good only together with a cookie of this web view. It says which
  *    server it is of, and no other one gets it.
+ *  - What another app shares (Q0260) goes to the chosen server's page only, once somebody is signed in there, and only
+ *    through a file input as if it had been picked. Notifications: Notices.java.
  */
 public final class MainActivity extends Activity {
     static final String HOME = "https://app.qixi.app";
+    /** After the browser's name: what this app can do (Q0180: 2, the icon; Q0260: 3, shared files and notifications). */
+    static final String SHELL = " QixiApp/3";
     /** Said by the pages that tell that the server is away (apps/qixi away.ts; APP_AWAY in packages/core get-app.ts). */
     private static final String AWAY_TITLE = "Qixi can't be reached";
     /** The cookie of somebody signed in (the same place). */
@@ -87,7 +91,7 @@ public final class MainActivity extends Activity {
     private static final long QUIET_MS = 5_000;
     /** On the button whose words are white on the accent colour. */
     private static final Object MAIN = new Object();
-    private static final int FILES = 1, PHOTO = 2, FOR_PAGE = 3, FOR_PHOTO = 4;
+    private static final int FILES = 1, PHOTO = 2, FOR_PAGE = 3, FOR_PHOTO = 4, FOR_NOTICES = 5;
 
     private SharedPreferences kept;
     private FrameLayout root;
@@ -108,6 +112,11 @@ public final class MainActivity extends Activity {
     /** Something of Qixi was seen since the start, so Cancel has something to go back to. */
     private boolean shown;
     private boolean asksServer;
+    /** A page for somebody signed in is shown. The cookie alone doesn't say it: only the server can end a sign-in. */
+    private boolean within;
+    /** The address that was answered with "sign in first". */
+    private String refused;
+    private Shared shared;
     /** Asked for from under the app's icon: once the app is in front, as Android wants it. */
     private boolean wantsIcon;
     /** The page's address whose certificate was wrong: its load then fails with no reason said. */
@@ -116,7 +125,7 @@ public final class MainActivity extends Activity {
     private ValueCallback<Uri[]> files;
     private Uri photo;
     private PermissionRequest asks;
-    private AlertDialog question, iconBox, leaves;
+    private AlertDialog question, iconBox, leaves, noticesBox;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -191,6 +200,12 @@ public final class MainActivity extends Activity {
             wantsIcon = true;
             return false; // and Qixi as ever
         }
+        if (Shared.is(intent)) return share(intent);
+        if (Notices.TAPPED.equals(intent.getAction())) {
+            String to = Notices.tapped(this, intent);
+            if (to != null) go(to);
+            return to != null;
+        }
         Uri at = intent.getData();
         if (!Intent.ACTION_VIEW.equals(intent.getAction()) || at == null) return false;
         if ("app.qixi.mobile".equals(at.getScheme())) {
@@ -238,6 +253,86 @@ public final class MainActivity extends Activity {
         return all != null && cookie.matcher(all).find();
     }
 
+    // ---- what another app shares ----
+
+    /** True: its page is on the way. Else it waits until somebody is signed in. */
+    private boolean share(Intent intent) {
+        shared = Shared.of(intent);
+        if (shared == null) {
+            toast(R.string.share_none);
+            return false;
+        }
+        if (shared.more) toast(R.string.share_many);
+        if (has(SIGNED_IN) && (within || !shown)) {
+            place();
+            return true;
+        }
+        toast(R.string.share_waits);
+        return false;
+    }
+
+    /** Opens the page that asks where to put it. */
+    private void place() {
+        if (shared == null || shared.over()) {
+            shared = null;
+            return;
+        }
+        String open = web == null ? null : web.getUrl();
+        go(server() + shared.address(open != null && ours(open) ? Address.kb(open) : ""));
+        shared.placing = true;
+    }
+
+    /** A page of Qixi is on the screen: what waits goes to it, or waits on if it is the sign-in page. */
+    private void placed() {
+        if (shared == null) return;
+        boolean asked = shared.placing;
+        shared.placing = false;
+        if (!within) shared.waiting = true;
+        else if (asked) {
+            shared.waiting = false;
+            if (shared.link != null) shared = null;
+        } else if (shared.waiting) later.post(this::place);
+    }
+
+    /** For the one input that asks for it (Shared.TYPE): once, and never the phone's own files. */
+    private Uri[] takeShared(boolean many) {
+        Shared s = shared;
+        shared = null;
+        if (s == null || s.over() || s.files.isEmpty()) return null;
+        return (many ? s.files : s.files.subList(0, 1)).toArray(new Uri[0]);
+    }
+
+    // ---- notifications ----
+
+    /**
+     * The page's switch was turned on. One question, whichever it is: Android's where it wasn't answered, else the app's own,
+     * as Android's yes holds for every server. So it needs no touch just before, and a slow server is no trouble.
+     */
+    private void askNotices() {
+        if (!has(SIGNED_IN) || (noticesBox != null && noticesBox.isShowing())) return;
+        if (Notices.on(this)) {
+            Notices.lookSoon(this);
+            if (!Notices.shown(this)) toast(R.string.no_notices);
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !may(Manifest.permission.POST_NOTIFICATIONS)) {
+            requestPermissions(new String[] {Manifest.permission.POST_NOTIFICATIONS}, FOR_NOTICES);
+            return;
+        }
+        noticesBox = new AlertDialog.Builder(this)
+            .setTitle(getString(R.string.notices_title, name(server())))
+            .setMessage(R.string.notices_why)
+            .setPositiveButton(R.string.allow, (d, w) -> noticesOn())
+            .setNegativeButton(R.string.not_now, null)
+            .show();
+    }
+
+    /** Also when the phone shows none: the server then hears it and says so in Settings. */
+    private void noticesOn() {
+        Notices.turnOn(this);
+        if (!Notices.shown(this)) toast(R.string.no_notices);
+    }
+
     // ---- the server ----
 
     private String server() {
@@ -258,7 +353,10 @@ public final class MainActivity extends Activity {
         // The page first, so that it can't write anything any more.
         refuse();
         dropWeb();
-        shown = false;
+        shown = within = false;
+        shared = null;
+        if (noticesBox != null) noticesBox.dismiss();
+        Notices.turnOff(this);
         say(true, getString(R.string.opening), name(to));
         kept.edit().putString("server", to).remove(Manifest.permission.CAMERA).remove(Manifest.permission.RECORD_AUDIO).commit();
         WebStorage.getInstance().deleteAllData();
@@ -287,7 +385,7 @@ public final class MainActivity extends Activity {
         s.setAllowContentAccess(false);
         s.setGeolocationEnabled(false);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-        s.setUserAgentString(s.getUserAgentString() + " QixiApp/2");
+        s.setUserAgentString(s.getUserAgentString() + SHELL);
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, false);
         web.setWebViewClient(new Pages());
         web.setWebChromeClient(new Wishes());
@@ -308,6 +406,7 @@ public final class MainActivity extends Activity {
         wanted = url;
         failed = byPage = false;
         unsafe = null;
+        if (shared != null) shared.placing = false;
         if (web == null) return; // on the way to another server
         say(true, getString(R.string.opening), name(server()));
         later.removeCallbacks(gaveUp);
@@ -352,6 +451,8 @@ public final class MainActivity extends Activity {
                 tell(R.string.google_title, getString(R.string.google_why));
             } else if (url.equals("app.qixi.mobile://icon")) {
                 if (request.hasGesture()) addIcon(); // from QixiApp/2 on
+            } else if (url.equals("app.qixi.mobile://notices")) {
+                askNotices(); // from QixiApp/3 on
             } else if (scheme.equals("https") || scheme.equals("http") || scheme.equals("mailto") || scheme.equals("tel")) {
                 // Nobody touched the page just now, or the server took longer than a touch counts (five seconds): the person says.
                 if (request.hasGesture()) outside(uri, false);
@@ -374,6 +475,11 @@ public final class MainActivity extends Activity {
         public void onPageCommitVisible(WebView view, String url) {
             if (failed || !ours(url)) return;
             later.removeCallbacks(gaveUp);
+            within = has(SIGNED_IN) && !Address.path(url).startsWith("/sign-in") && !page(url).equals(refused);
+            refused = null;
+            // The sign-in page: signed out perhaps, which only the server knows. If so, it says it and the notifications end.
+            if (!within && Notices.on(MainActivity.this)) Notices.lookSoon(MainActivity.this);
+            placed();
             shown = true;
             unsafe = null;
             if (!asksServer) cover.setVisibility(View.GONE);
@@ -391,6 +497,7 @@ public final class MainActivity extends Activity {
         @Override
         public void onReceivedHttpError(WebView view, WebResourceRequest request, WebResourceResponse answer) {
             int status = answer.getStatusCode();
+            if (request.isForMainFrame() && status == 401) refused = page(request.getUrl().toString());
             if (!request.isForMainFrame() || status < 502 || status > 504) return;
             // Qixi's own words ("Qixi is starting") come with its mark; without it a proxy says that Qixi isn't there.
             Map<String, String> head = answer.getResponseHeaders();
@@ -438,6 +545,11 @@ public final class MainActivity extends Activity {
         @Override
         public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> chosen, FileChooserParams how) {
             if (!ours(view.getUrl())) return false;
+            boolean many = how.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE;
+            if (how.getAcceptTypes().length == 1 && Shared.TYPE.equals(how.getAcceptTypes()[0])) {
+                chosen.onReceiveValue(takeShared(many));
+                return true;
+            }
             took(null);
             files = chosen;
             List<String> types = new ArrayList<>();
@@ -456,7 +568,7 @@ public final class MainActivity extends Activity {
             Intent pick = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE);
             pick.setType(known && types.size() == 1 ? types.get(0) : "*/*");
             if (known && types.size() > 1) pick.putExtra(Intent.EXTRA_MIME_TYPES, types.toArray(new String[0]));
-            pick.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, how.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE);
+            pick.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, many);
             start(pick, FILES);
             return true;
         }
@@ -557,6 +669,11 @@ public final class MainActivity extends Activity {
 
     @Override
     public void onRequestPermissionsResult(int which, String[] permissions, int[] results) {
+        if (which == FOR_NOTICES) {
+            // Nothing in it: Android's question was cut short, and is no answer.
+            if (permissions.length > 0) noticesOn();
+            return;
+        }
         boolean no = false;
         for (String p : permissions) no |= !may(p);
         if (no) toast(R.string.no_camera);
@@ -785,6 +902,8 @@ public final class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        stopService(new Intent(this, NoticeWait.class));
+        Notices.inSight(this);
         if (!wantsIcon) return;
         wantsIcon = false;
         later.post(this::addIcon);
@@ -833,6 +952,7 @@ public final class MainActivity extends Activity {
         // (visibilitychange), and the page then looks after its connection.
         // The sign-in is on the disk before Android may end the app.
         CookieManager.getInstance().flush();
+        Notices.outOfSight(this);
     }
 
     @Override

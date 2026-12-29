@@ -37,4 +37,15 @@
     <string name="allow">Allow</string>
     <string name="not_now">Not now</string>
     <string name="no_camera">Allow the camera or microphone for Qixi in the phone\'s settings.</string>
+    <string name="share_none">Qixi takes files and links. There was neither in what you shared.</string>
+    <string name="share_many">Qixi takes 10 files at once: these are the first 10.</string>
+    <string name="share_waits">Sign in first. What you shared waits for half an hour.</string>
+    <string name="notices_title">Show notifications from %1$s?</string>
+    <string name="notices_why">When an answer is ready, when an AI needs your OK, or when somebody calls you. They stop when you turn them off in Qixi, sign out or change the server.</string>
+    <string name="no_notices">Allow notifications for Qixi in the phone\'s settings.</string>
+    <string name="channel_answer">An answer is ready</string>
+    <string name="channel_asks">An AI needs your OK</string>
+    <string name="channel_called">Somebody calls you</string>
+    <string name="channel_waiting">Waiting for an answer</string>
+    <string name="waiting">Qixi waits for an answer</string>
 </resources>

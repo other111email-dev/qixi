@@ -5,7 +5,7 @@
  */
 import { execFileSync, spawn } from "node:child_process";
 import { cpSync, existsSync } from "node:fs";
-import { type IncomingHttpHeaders, type IncomingMessage, request } from "node:http";
+import { type IncomingHttpHeaders, type IncomingMessage, request, type ServerResponse } from "node:http";
 import { createServer, type Server } from "node:https";
 import { join } from "node:path";
 import { type Browser, chromium } from "@playwright/test";
@@ -45,9 +45,9 @@ export async function serverBehindProxy(port: number, extra: NodeJS.ProcessEnv =
 
 /**
  * Qixi on `port` over a throwaway copy of the knowledge base, the proxy on `port + 1`. `program`: another one than Qixi's own
- * start. `tls`: a certificate for qixi.test; `change`: what the proxy does to what a browser sends.
+ * start. `tls`: a certificate for qixi.test; `change`: what the proxy does to what a browser sends; `answer`: true when it answered itself.
  */
-export async function behindProxy(port: number, extra: NodeJS.ProcessEnv = {}, program = "apps/qixi/src/main.ts", o: { tls?: { key: string; cert: string }; change?: (h: IncomingHttpHeaders) => IncomingHttpHeaders } = {}): Promise<Omit<ServerBehindProxy, "browser"> & { front: Server }> {
+export async function behindProxy(port: number, extra: NodeJS.ProcessEnv = {}, program = "apps/qixi/src/main.ts", o: { tls?: { key: string; cert: string }; change?: (h: IncomingHttpHeaders) => IncomingHttpHeaders; answer?: (req: IncomingMessage, res: ServerResponse) => boolean } = {}): Promise<Omit<ServerBehindProxy, "browser"> & { front: Server }> {
   const change = o.change ?? ((h) => h);
   const tmp = e2eTmp("server-"), ws = join(tmp, "kb");
   cpSync(join(REPO, "fixtures/niulang/ecc83-kb"), ws, { recursive: true });
@@ -66,6 +66,7 @@ export async function behindProxy(port: number, extra: NodeJS.ProcessEnv = {}, p
 
   const { key, cert } = o.tls ?? selfSignedCert([NAME], ["127.0.0.1"]);
   const front = createServer({ key, cert }, (req, res) => {
+    if (o.answer?.(req, res)) return;
     const up = request({ host: "127.0.0.1", port, path: req.url, method: req.method, headers: passOn(req, change) }, (r) => {
       res.writeHead(r.statusCode ?? 502, r.headers);
       r.pipe(res);

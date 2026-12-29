@@ -3,7 +3,8 @@
  * page, paste it here; the server tries it and picks the model. While it isn't finished the person's choice is already
  * Gemini, so this page is there again when they come back from Google's, also when the phone has let go of Qixi's page meanwhile.
  */
-import { type AiMine, type AiOwn, APP_SHELL, type SessionClient } from "@zhinu/core";
+import type { AiMine, AiOwn, SessionClient } from "@zhinu/core";
+import { APP_SHELL } from "@zhinu/core/get-app";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { plainError } from "../plain-error.ts";
 import { boxText } from "./box-text.ts";

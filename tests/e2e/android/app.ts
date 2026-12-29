@@ -10,6 +10,7 @@
  */
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { type IncomingMessage, request as ask, type ServerResponse } from "node:http";
 import { request } from "node:https";
 import { join } from "node:path";
 import { GITHUB_APP, GOOGLE_APP, standInServices } from "../../../packages/server/src/access/stand-in-services.ts";
@@ -160,8 +161,35 @@ const tls = { key: readFileSync(join(certs, "server.key"), "utf8"), cert: readFi
 /** As a server from before it knew this app: it doesn't see its name. */
 let old = false;
 const endpoints = { ...there.endpoints, github: { ...there.endpoints.github, authorize: "https://github.com/login/oauth/authorize" } };
+/**
+ * The server's half of notifications (Q0260), as its contract with the app says it: who asks is asked of the real server, with
+ * the cookie that came. `asked`: each question.
+ */
+const notices = { there: false, on: true, running: false, next: 0, list: [] as object[], asked: [] as { after: string; hold: string; shown: string; host: string; status: number }[] };
+function answerNotices(req: IncomingMessage, res: ServerResponse): boolean {
+  const u = new URL(req.url ?? "/", "https://x");
+  if (u.pathname !== "/api/notices" || !notices.there) return false;
+  const get = (k: string) => u.searchParams.get(k) ?? "", after = Number(get("after")), end = Date.now() + 55_000;
+  const say = (status: number, body: object) => {
+    notices.asked.push({ after: get("after"), hold: get("hold"), shown: get("shown"), host: String(req.headers.host), status });
+    res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
+  };
+  ask({ host: "127.0.0.1", port: PORT, path: "/api/whoami", headers: { host: `qixi.test:${PORT + 1}`, "x-forwarded-proto": "https", "x-forwarded-for": "203.0.113.9", "user-agent": String(req.headers["user-agent"]), ...(req.headers.cookie ? { cookie: req.headers.cookie } : {}) } }, (r) => {
+    r.resume();
+    if (r.statusCode !== 200) return say(403, { refused: true });
+    const look = () => {
+      if (res.destroyed) return;
+      const fresh = notices.next > after ? notices.list : [];
+      if (get("hold") !== "1" || fresh.length || !notices.running || !notices.on || Date.now() > end) return say(200, notices.on ? { on: true, running: notices.running, next: notices.next, notices: fresh } : { on: false });
+      setTimeout(look, 200);
+    };
+    look();
+  }).on("error", () => res.writeHead(502).end()).end();
+  return true;
+}
 const q = await behindProxy(PORT, { B51_ENDPOINTS: JSON.stringify(endpoints) }, "tests/e2e/qixi/sign-in-with-server.ts", {
   tls,
+  answer: answerNotices,
   change: (h) => (old ? { ...h, "user-agent": String(h["user-agent"]).replace(/ QixiApp\/\d+/, "") } : h),
 });
 q.people(["sign-in-with", "google"], `${GOOGLE_APP.id}\n${GOOGLE_APP.secret}\n`);
@@ -510,6 +538,208 @@ await check("a photo for the page: without Android's yes the camera doesn't open
   same("what the page heard", await until("an answer", () => page<string>(`window.photo`)), "none");
   same("in front", front(), APP);
   sh(`pm grant ${APP} android.permission.CAMERA`);
+});
+
+/** The page's own input for what was shared, touched by a finger: what it got. */
+async function takeShared(accept = "application/x-qixi-shared"): Promise<string> {
+  await page(`(() => { document.querySelector("#take")?.remove(); window.took = ""; const b = document.createElement("button"); b.id = "take"; b.textContent = "Take it"; b.style = "position:absolute;top:30%;left:10%;z-index:99999;padding:20px"; b.onclick = () => { const i = document.createElement("input"); i.type = "file"; i.multiple = true; i.hidden = true; i.accept = ${JSON.stringify(accept)}; b.after(i); i.oncancel = () => { window.took = "none"; }; i.onchange = async () => { window.took = (await Promise.all([...i.files].map(async (f) => f.name + ":" + (await f.text()).trim()))).join(); }; i.click(); }; document.body.append(b); return 1; })()`);
+  await touch(/^Take it$/);
+  const took = await until("what the page took", () => page<string>(`window.took`), 15_000).catch(() => "nothing heard");
+  await page(`(document.querySelector("#take")?.remove(), 1)`);
+  return took;
+}
+/** In Android's own file window: the files pressed, then Share, then Qixi in the list. */
+async function shareFiles(names: RegExp[]): Promise<void> {
+  sh("am force-stop com.google.android.documentsui");
+  sh("am start -W -a android.intent.action.VIEW_DOWNLOADS");
+  const { box: [l, t, r, b] } = await see(names[0]!);
+  const x = Math.round((l + r) / 2), y = Math.round((t + b) / 2);
+  sh(`input swipe ${x} ${y} ${x} ${y} 1200`);
+  await see(/1 selected/);
+  for (const more of names.slice(1)) await tap(more);
+  await tap(/^Share$/);
+  await see(/^Qixi$/);
+  shot(`share-list-${names.length}`);
+  await tap(/^Qixi$/);
+  await until("the app", () => front() === APP);
+}
+/** The address of each page that the server was asked for with something shared. */
+const shares: string[] = [];
+q.front.on("request", (r) => void (/[?&]share/.test(r.url ?? "") && /text\/html/.test(String(r.headers.accept)) && shares.push(String(r.url))));
+const newShare = (before: number) => until("the page that asks where to put it", () => shares[before]);
+
+await check("files shared from another app: one, then two; to the page that asks, once, and never anything else", async () => {
+  sh(`mkdir -p /sdcard/Download && echo one > /sdcard/Download/share-one.txt && echo two > /sdcard/Download/share-two.txt`);
+  start();
+  await inside();
+  let was = shares.length;
+  await shareFiles([/share-one/]);
+  same("the address", await newShare(was), "/?share=app&n=1&kind=file");
+  await inside();
+  // Any other input gets the phone's file window, not this file.
+  await page(`(() => { window.other = ""; const i = document.createElement("input"); i.type = "file"; i.hidden = true; document.body.append(i); i.oncancel = () => { window.other = "none"; }; i.onchange = () => { window.other = "a file"; }; i.click(); return 1; })()`);
+  await until("Android's file window", () => /documentsui/.test(front()));
+  key("BACK");
+  if (!(await until("the app again", () => front() === APP, 5000).catch(() => false))) key("BACK");
+  await until("the app again", () => front() === APP);
+  same("what another input got", await until("an answer", () => page<string>(`window.other`)), "none");
+  same("what the page took", await takeShared(), "share-one.txt:one");
+  const again = await takeShared();
+  if (/share|one/.test(again) || front() !== APP) throw new Error(`a second time: ${again}, in front ${front()}`);
+  was = shares.length;
+  await shareFiles([/share-one/, /share-two/]);
+  same("the address", await newShare(was), "/?share=app&n=2&kind=file");
+  await inside();
+  same("what the page took", (await takeShared()).split(",").sort().join(), "share-one.txt:one,share-two.txt:two");
+});
+
+const send = (more: string) => sh(`am start -W -a android.intent.action.SEND ${more} -n ${APP}/.MainActivity`);
+await check("a link shared from another app opens in Qixi; words alone and paths of the phone don't", async () => {
+  let was = shares.length;
+  send(`-t text/plain --es android.intent.extra.TEXT ${quote("Look: https://www.example.com/p?a=1&b=2.")}`);
+  same("the address", await newShare(was), `/?share-url=${encodeURIComponent("https://www.example.com/p?a=1&b=2")}`);
+  await inside();
+  was = shares.length;
+  send(`-t text/plain --es android.intent.extra.TEXT ${quote("no address in this")}`);
+  send(`-t text/plain --eu android.intent.extra.STREAM ${quote(`file:///data/user/0/${APP}/shared_prefs/qixi.xml`)}`);
+  await sleep(4000);
+  same("pages asked for", shares.slice(was), []);
+  const got = await takeShared();
+  if (/server|xml/.test(got)) throw new Error(`a file of the app's own went to the page: ${got}`);
+});
+
+/** The regular look is planned. */
+const jobs = () => /waiting|pending|active|ready|backing-off/.test(sh(`cmd jobscheduler get-job-state ${APP} 1 || true`));
+const waits = () => new RegExp(`ServiceRecord.*${APP.replace(/\./g, "\\.")}/\\.NoticeWait`).test(sh(`dumpsys activity services ${APP}`));
+/** The titles that Android shows of the app now, its own line for the waiting left out. */
+const showing = () => [...sh("dumpsys notification --noredact").matchAll(/NotificationRecord\([^)]*pkg=app\.qixi\.mobile[\s\S]*?android\.title=String \(([^)]*)\)/g)].map((m) => m[1]!).filter((t) => !/waits for/.test(t));
+const notice = (title: string, open: string, kind = "answer") => {
+  notices.list = [{ id: ++notices.next, kind, title, body: "", open }];
+  notices.asked.length = 0;
+};
+const askedBy = (hold: string) => until(`a question with hold=${hold}`, () => notices.asked.find((a) => a.hold === hold), 90_000);
+
+await check("notifications: Android asks once they are turned on, and the server hears that the phone shows them", async () => {
+  notices.there = true;
+  same("looks before", [jobs(), waits()], [false, false]);
+  await page(`(setTimeout(() => location.assign("${APP}://notices"), 50), 1)`, false);
+  await see(/send you notifications/);
+  shot("notifications-asked");
+  await tap(/^Allow$/i, /Button/);
+  const first = await askedBy("0");
+  same("the first question", first, { after: "0", hold: "0", shown: "1", host: new URL(q.base).host, status: 200 });
+  same("the regular look", jobs(), true);
+  same("in front", front(), APP);
+});
+
+await check("an answer that is ready while the app is out of sight: a notification, and a tap opens its chat", async () => {
+  notices.running = true;
+  notices.asked.length = 0;
+  key("HOME");
+  await until("the app asks", waits);
+  same("the page knows that nobody sees it", await until("the page out of sight", () => page<boolean>(`document.visibilityState === "hidden"`)), true);
+  await sleep(3000);
+  notice("Your drawing is ready", "/?chat=from-a-notice");
+  notices.running = false;
+  await until("the notification", () => showing().includes("Your drawing is ready"));
+  await until("the end of the asking", () => !waits());
+  sh("cmd statusbar expand-notifications");
+  await see(/Your drawing is ready/);
+  shot("notification");
+  await tap(/Your drawing is ready/);
+  await until("the chat", () => page<boolean>(`performance.getEntriesByType("navigation")[0].name.endsWith("/?chat=from-a-notice")`));
+  same("still shown", showing(), []);
+  await inside();
+});
+
+await check("back in sight the asking ends, and somebody who comes right back does no harm", async () => {
+  notices.running = true;
+  for (let i = 0; i < 5; i++) {
+    key("HOME");
+    start();
+  }
+  await sleep(12_000); // Android ends an app after ten seconds that broke its word about such a service
+  await inside();
+  same("asks", waits(), false);
+  same("crashes", /FATAL EXCEPTION|ForegroundServiceDidNot/.test(sh(`logcat -d -t 2000 *:E`)), false);
+});
+
+await check("the regular look finds that somebody calls; a notice that leads elsewhere opens Qixi; another app can't open pages", async () => {
+  notices.running = false;
+  key("HOME");
+  await until("nothing runs", () => !waits());
+  notice("Mei calls you", "//evil.example/", "called");
+  sh(`cmd jobscheduler run -f ${APP} 1`);
+  await until("the notification", () => showing().includes("Mei calls you"));
+  same("asked", (await askedBy("0")).shown, "1");
+  sh("cmd statusbar expand-notifications");
+  await tap(/Mei calls you/);
+  await until("the app", () => front() === APP);
+  await inside();
+  same("the page", await page(`location.origin`), q.base);
+  await page(`(window.here = 1)`);
+  sh(`am start -W -a ${APP}.NOTICE --es open /niulang/ --es server ${q.base} --es key guessed -n ${APP}/.MainActivity`);
+  await sleep(3000);
+  same("the same page as before", await page(`window.here`), 1);
+});
+
+await check("with the phone asleep (Doze), for the record", async () => {
+  notices.running = true;
+  key("HOME");
+  await until("the app asks", waits);
+  key("SLEEP");
+  sh("dumpsys battery unplug");
+  console.log(`      deep sleep: ${sh("dumpsys deviceidle force-idle").trim()}`);
+  await sleep(70_000); // longer than one question is held
+  notice("Ready in the night", "/");
+  notices.running = false;
+  const t = Date.now(), came = await until("the notification", () => showing().includes("Ready in the night"), 60_000).then(() => `came after ${Math.round((Date.now() - t) / 1000)} s`, () => "didn't come within a minute");
+  console.log(`      a notification in Doze ${came}`);
+  sh("dumpsys deviceidle unforce");
+  sh("dumpsys battery reset");
+  key("WAKEUP");
+  sh("wm dismiss-keyguard");
+  start();
+  await inside();
+});
+
+await check("turned off at the server, and after signing out: nothing asks any more, and what is shown goes", async () => {
+  notices.running = false;
+  key("HOME");
+  await until("nothing runs", () => !waits());
+  notice("Still here", "/");
+  sh(`cmd jobscheduler run -f ${APP} 1`);
+  await until("the notification", () => showing().includes("Still here"));
+  notices.on = false;
+  sh(`cmd jobscheduler run -f ${APP} 1`);
+  await until("off", () => !jobs() && !showing().length);
+  // On again: Android has its answer, so the app asks for this server.
+  notices.on = true;
+  notices.list = [];
+  start();
+  await inside();
+  await page(`(setTimeout(() => location.assign("${APP}://notices"), 50), 1)`, false);
+  await see(/Show notifications from qixi\.test/);
+  shot("notifications-asked-by-the-app");
+  await tap(/^Allow$/i, /Button/);
+  await until("on", jobs);
+  q.people(["sign-out", "Ada"]);
+  await page(`(setTimeout(() => location.assign("/sign-in"), 50), 1)`);
+  await until("off", () => !jobs());
+  notices.there = false;
+});
+
+await check("shared while nobody is signed in: it waits, and goes to the page after the sign-in", async () => {
+  await onPage(/Sign in to Qixi/);
+  const was = shares.length;
+  await shareFiles([/share-one/]);
+  await sleep(4000);
+  same("pages asked for", shares.slice(was), []);
+  link(q.invite("Ada", "editor"));
+  await touch(/Sign in as Ada/);
+  same("the address", await newShare(was), "/?share=app&n=1&kind=file");
+  await inside();
+  same("what the page took", await takeShared(), "share-one.txt:one");
 });
 
 await check("the server away: a plain page with Try again, and Qixi again once it is back", async () => {

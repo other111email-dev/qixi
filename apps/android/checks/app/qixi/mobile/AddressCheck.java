@@ -35,6 +35,22 @@ final class AddressCheck {
         }) same(go.substring(0, Math.min(60, go.length())), Address.invitation(OURS + "/sign-in?go=" + go + "#Ab"), "/sign-in#Ab");
         for (String no : new String[] {null, "", "http://qixi.test/sign-in#Ab", OURS + "/sign-in", OURS + "/sign-in#", OURS + "/sign-in#a b", OURS + "/sign-in#a#b", OURS + "/other#Ab", "https://someone@qixi.test/sign-in#Ab", OURS + "/?x=/sign-in#Ab"})
             same(String.valueOf(no), Address.invitation(no), null);
+        // A link in what somebody shared.
+        same("a link alone", Address.link("https://www.example.com/a?b=c&d=e#f"), "https://www.example.com/a?b=c&d=e#f");
+        same("in words", Address.link("Look at this (http://example.com/part). Good?"), "http://example.com/part");
+        same("the first", Address.link("a https://one.example/\nhttps://two.example/"), "https://one.example/");
+        for (String no : new String[] {"", "no link", "javascript:alert(1)", "file:///system/etc/hosts", "https://", "content://media/1", "https://example.com/" + "a".repeat(2000)}) same("no link: " + no.substring(0, Math.min(40, no.length())), Address.link(no), null);
+        same("only at the beginning of a long text", Address.link(" ".repeat(20_000) + "https://example.com/"), null);
+        // The knowledge base that is open.
+        same("one", Address.kb(OURS + "/k/ab12/?x#y"), "/k/ab12");
+        same("one without a slash", Address.kb(OURS + "/k/ab12"), "/k/ab12");
+        for (String no : new String[] {OURS, OURS + "/", OURS + "/k/", OURS + "/k/AB/", OURS + "/k/a.b/", OURS + "/x/k/ab/", OURS + "/?/k/ab/", OURS + "/k/" + "a".repeat(33) + "/"}) same("none: " + no, Address.kb(no), "");
+        // Where a notice leads.
+        same("a chat", Address.within(OURS, "/k/ab12/?chat=a%2Fb&c=1#d"), OURS + "/k/ab12/?chat=a%2Fb&c=1#d");
+        same("the beginning", Address.within(OURS, "/"), OURS + "/");
+        for (String no : new String[] {null, "", "k/ab", "//evil.example/", "/\\evil.example", "\\\\evil.example", "https://evil.example/", ":1@evil.example/", ".evil.example/", "@evil.example/", "/a b", "/\t/evil.example", "/a\n", "/" + "a".repeat(2001)})
+            same("leads elsewhere: " + (no == null ? null : no.substring(0, Math.min(40, no.length()))), Address.within(OURS, no), null);
+        same("Retry-After", "" + Address.seconds("7") + Address.seconds(null) + Address.seconds("-1") + Address.seconds("Wed, 21 Oct 2026 07:28:00 GMT") + Address.seconds("9999999999"), "70000");
         System.out.println(bad == 0 ? "ok    addresses" : bad + " failed");
         System.exit(bad == 0 ? 0 : 1);
     }

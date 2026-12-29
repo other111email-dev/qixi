@@ -11,6 +11,10 @@ final class Address {
     /** Where an invitation to one knowledge base leads: names and single slashes, nothing that a browser could read as another site. */
     private static final Pattern WITHIN = Pattern.compile("^(?:/[A-Za-z0-9_~-][A-Za-z0-9._~-]*)+/?$");
     private static final Pattern PASS = Pattern.compile("^[A-Za-z0-9_-]{1,4096}$");
+    private static final Pattern LINK = Pattern.compile("https?://[^\\s<>\"]+", Pattern.CASE_INSENSITIVE);
+    private static final Pattern KB = Pattern.compile("^/k/[a-z0-9]{1,32}(?=/|$)");
+    /** One slash, and nothing that a browser could read as another site. */
+    private static final Pattern OPENS = Pattern.compile("^/(?!/)[\\x21-\\x5b\\x5d-\\x7e]{0,2000}$");
     /** What the phone's browser opens to come back (toApp in packages/server access/page.ts). */
     static final String BACK = "app.qixi.mobile://signed-in/";
 
@@ -50,6 +54,30 @@ final class Address {
         String ours = BACK + "?of=" + server.replace(":", "%3A").replace("/", "%2F") + "&pass=";
         String pass = link != null && link.startsWith(ours) ? link.substring(ours.length()) : "";
         return PASS.matcher(pass).matches() ? pass : null;
+    }
+
+    /** The first web address in what somebody shared, without the full stop or bracket after it; null: none. */
+    static String link(String text) {
+        Matcher m = LINK.matcher(text.length() > 20_000 ? text.substring(0, 20_000) : text);
+        if (!m.find()) return null;
+        String link = m.group().replaceFirst("[.,;:!?'\u2019\u201d\u00bb)\\]}]+$", "");
+        return link.length() > 2000 || link.endsWith("//") ? null : link;
+    }
+
+    /** The knowledge base that an address is in, as its address begins ("/k/ab12"); "" for none (KB_PREFIX in packages/core kb-address.ts). */
+    static String kb(String url) {
+        Matcher m = KB.matcher(path(url));
+        return m.find() ? m.group() : "";
+    }
+
+    /** Where a notice leads, as an address of `server`; null if it leads anywhere else. */
+    static String within(String server, String path) {
+        return path != null && OPENS.matcher(path).matches() && server.equals(origin(server + path)) ? server + path : null;
+    }
+
+    /** How long a server asks to wait (Retry-After), if it says so in seconds; else 0. */
+    static int seconds(String after) {
+        return after != null && after.matches("[0-9]{1,6}") ? Integer.parseInt(after) : 0;
     }
 
     /** The path of an address of this server. */
