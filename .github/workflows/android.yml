@@ -140,6 +140,8 @@ jobs:
           adb shell "echo 'chrome --disable-fre --no-first-run --no-default-browser-check --ignore-certificate-errors-spki-list=$spki' > /data/local/tmp/chrome-command-line"
           adb shell am set-debug-app --persistent com.android.chrome
       - name: Try the app
+        # Four times what it takes: a run that is stuck ends here, with its log and pictures.
+        timeout-minutes: 30
         run: |
           adb install "$RUNNER_TEMP"/apk/*.apk
           # The very same file once more, as somebody does who isn't sure that it worked.

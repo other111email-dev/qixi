@@ -79,10 +79,10 @@ function shot(name: string): void {
 async function page<T>(code: string): Promise<T> {
   const pid = sh(`pidof ${APP}`).trim();
   adb("forward", "tcp:9333", `localabstract:webview_devtools_remote_${pid}`);
-  const all = (await (await fetch("http://127.0.0.1:9333/json")).json()) as { type: string; webSocketDebuggerUrl: string }[];
+  const all = (await (await fetch("http://127.0.0.1:9333/json", { signal: AbortSignal.timeout(10_000) })).json()) as { type: string; webSocketDebuggerUrl: string }[];
   const ws = new WebSocket(all.find((p) => p.type === "page")!.webSocketDebuggerUrl);
   try {
-    await new Promise((ok, no) => ((ws.onopen = ok), (ws.onerror = () => no(new Error("no debugging")))));
+    await new Promise((ok, no) => ((ws.onopen = ok), (ws.onerror = () => no(new Error("no debugging"))), setTimeout(() => no(new Error("the page's debugging didn't open")), 10_000)));
     return await new Promise<T>((ok, no) => {
       const late = setTimeout(() => no(new Error(`the page didn't answer: ${code}`)), 30_000);
       ws.onmessage = (m) => {
