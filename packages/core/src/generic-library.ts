@@ -64,6 +64,8 @@ const PROVENANCE: Provenance = {
 };
 
 interface CellSpec {
+  /** "off": it isn't soldered to a board, so it has no footprint (Q0023). */
+  board?: "off";
   name: string;
   kind: PartKind;
   description: string;
@@ -105,7 +107,7 @@ function cell(s: CellSpec): LibraryCell {
   // choice parameter and each package's footprint the stored footprint view.
   const params = Object.fromEntries(Object.entries(s.parameters ?? {}).map(([k, v]) => [k, { type: parameterType(v), ...v }]));
   return LibraryCell.parse(withPackages({
-    name: s.name, kind: s.kind, role: "spec", source: { kind: "spec", ref: "Zhinü generic library (D0208)" }, description: s.description, keywords: s.keywords ?? [], symbol,
+    name: s.name, kind: s.kind, ...(s.board ? { board: s.board } : {}), role: "spec", source: { kind: "spec", ref: "Zhinü generic library (D0208)" }, description: s.description, keywords: s.keywords ?? [], symbol,
     parameters: params,
     ...(s.model || s.subckt ? { model: { fields: s.model ?? {}, ...(s.subckt ? { subckt: s.subckt } : {}) } } : {}),
     ...(s.styles ? { styles: Object.fromEntries(Object.entries(s.styles).map(([k, graphics]) => [k, { graphics }])) } : {}),
@@ -662,7 +664,7 @@ function batteryCell(cells: string): LibraryCell {
  * with the same fields filled in, each with where it is from. Simulated from them alone (dc-motor.ts).
  */
 const motor = cell({
-  name: "Motor", kind: "other", reference: "M", description: "DC motor with brushes, with or without a gearbox (generic: a blank form; fill in what its data sheet or seller says, and it turns in a simulation; not a buyable part)",
+  name: "Motor", kind: "other", board: "off", reference: "M", description: "DC motor with brushes, with or without a gearbox (generic: a blank form; fill in what its data sheet or seller says, and it turns in a simulation; not a buyable part)",
   keywords: ["motor", "dc motor", "gearmotor", "brushed", "wheel", "M"],
   pins: [pin("1", "+", "passive", 0, 5.08, 270, 2.54), pin("2", "-", "passive", 0, -5.08, 90, 2.54)],
   graphics: [circle([0, 0], 2.54), line([[-1.016, -1.016], [-1.016, 1.016], [0, -0.254], [1.016, 1.016], [1.016, -1.016]]), ...plus(-1.778, 3.81, 0.381)],
