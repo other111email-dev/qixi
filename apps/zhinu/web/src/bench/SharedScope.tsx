@@ -94,7 +94,7 @@ export function SharedScopes({ client, gone, alone }: { client: SessionClient; g
   const others = (shares ?? []).filter((s) => s.id !== mine.share?.id);
   return (
     <section className="lab-shared" aria-label="Scopes on people's desks">
-      {alone && <p className="muted lab-note">Here you see an oscilloscope on your own desk, or one that somebody else shares. This Qixi's own instruments are its owner's.</p>}
+      {alone && <p className="muted lab-note">Here you see an oscilloscope on your own desk, or one that somebody else shares. This server's own instruments are the server admin's.</p>}
       {mine.state === "on" && mine.share ? (
         <div className="item" data-testid="my-share">
           <div className="row">
@@ -113,7 +113,7 @@ export function SharedScopes({ client, gone, alone }: { client: SessionClient; g
           {mine.refused && <p className="error-text" data-testid="share-refused">Not let through to your scope: "{mine.refused.cmd}" ({mine.refused.why}){mine.refused.times > 1 ? `, and ${mine.refused.times - 1} more` : ""}.</p>}
         </div>
       ) : !edit ? (
-        <p className="lab-note" data-testid="share-viewer">You may look at this Qixi, not edit it, so you can't connect a scope of your own. Its owner can change that: Settings, Server, People, your name, Edit.</p>
+        <p className="lab-note" data-testid="share-viewer">You may look at this Qixi, not edit it, so you can't connect a scope of your own. The server admin can change that: Settings, Server, People, your name, Editor.</p>
       ) : can ? (
         <p className="lab-note" data-testid="share-cant">{can}</p>
       ) : (

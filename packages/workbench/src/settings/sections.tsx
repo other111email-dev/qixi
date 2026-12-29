@@ -11,6 +11,7 @@ import { COMPANION_DEFAULTS, type CompanionSettings } from "../companion/setting
 import { setKeyStripHidden, useKeyStripHidden } from "../commands/registry.ts";
 import { GetSharedParts, useSharedLibrary } from "../library/GetSharedParts.tsx";
 import { AGENT_MODES } from "../chat/agent-modes.ts";
+import { GetApp } from "../get-app.tsx";
 import { ModelSettingsForm } from "./ModelSettings.tsx";
 import { NewerQixi } from "./NewerQixi.tsx";
 import { ReportProblem } from "./ReportProblem.tsx";
@@ -30,6 +31,8 @@ export type SettingsClient = Pick<SessionClient, "call" | "on" | "hello" | "clos
 
 /** What someone who isn't the owner finds in Settings (Qixi Q0058): their own choices; the rest is refused to them. */
 const FOR_EVERYONE = ["people", "kbs", "hotkeys", "display", "companion", "about", "plot"];
+/** Whoever owns the knowledge base, on a server with several (Q0140): what is about it alone. */
+const FOR_ITS_OWNER = ["addons"];
 
 export type SettingsApp = "zhinu" | "niulang";
 const APP_NAME: Record<SettingsApp, string> = { zhinu: "Zhinü", niulang: "Niulang" };
@@ -458,6 +461,7 @@ export function AboutSection({ o }: { o: SharedSectionsOptions }) {
         {qixi?.version ? <>, version {qixi.version}</> : " (beta)"}.
       </p>
       {(o.client.hello.access?.level ?? "owner") === "owner" && <NewerQixi client={o.client} />}
+      <GetApp />
       <ReportProblem app={o.app} client={o.client} />
       <div className="about-licence" role="group" aria-label="Qixi's licence">
         <p>
@@ -529,12 +533,12 @@ export function sharedSections(o: SharedSectionsOptions, extra: { after: string;
     ...(o.client.hello.access?.backups && !elsewhere ? [{ id: "backups", title: "Backups", words: ["backup", "copy", "download", "restore", "disk", "save", "safe", "keys", "server"], render: () => <BackupsSection client={o.client} /> }] : []),
     { id: "session-map", title: "Session map", words: ["who is connected", "models", "what leaves this computer", "cloud", "privacy", "audio", "voice", "wires", "agents", "connections"], render: () => <SessionMapSection o={o} /> },
     { id: "usage", title: "Usage", words: ["chat commands", "counts", "statistics", "slash"], render: () => <UsageSection o={o} /> },
-    { id: "about", title: "About", words: ["about", "licences", "licenses", "licence", "license", "agpl", "gpl", "source", "source code", "version", "credits", "open source", "third-party", "notices", "open cascade", "occt", "newer", "update", "upgrade", "release", "report", "problem", "bug", "error", "crash", "issue", "feedback"], render: () => <AboutSection o={o} /> },
+    { id: "about", title: "About", words: ["about", "app", "install", "home screen", "phone", "licences", "licenses", "licence", "license", "agpl", "gpl", "source", "source code", "version", "credits", "open source", "third-party", "notices", "open cascade", "occt", "newer", "update", "upgrade", "release", "report", "problem", "bug", "error", "crash", "issue", "feedback"], render: () => <AboutSection o={o} /> },
   ];
   for (const e of extra) {
     const i = base.findIndex((s) => s.id === e.after);
     base.splice(i < 0 ? base.length : i + 1, 0, e.section);
   }
-  const level = o.client.hello.access?.level;
-  return level && level !== "owner" ? base.filter((s) => FOR_EVERYONE.includes(s.id)) : base;
+  const me = o.client.hello.access;
+  return me && me.level !== "owner" ? base.filter((s) => FOR_EVERYONE.includes(s.id) || (me.keeps && FOR_ITS_OWNER.includes(s.id))) : base;
 }

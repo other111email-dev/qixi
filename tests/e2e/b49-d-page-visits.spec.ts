@@ -64,7 +64,9 @@ test("a new version is there on the first visit; with no server the kept page op
     expect(await version(page)).toBe("2");
     await expect(page.locator(".conn-offline")).toBeVisible({ timeout: 15_000 });
     const tab = await page.context().newPage();
-    await expect(tab.goto(`${home}sign-in`)).rejects.toThrow(/ERR_CONNECTION_REFUSED/);
+    await tab.goto(`${home}sign-in`);
+    await expect(tab.getByRole("status")).toContainText("Qixi can't be reached just now");
+    await expect(tab.getByRole("button", { name: "Try again" })).toBeVisible();
     await tab.close();
 
     // And back: the server's page again at once.

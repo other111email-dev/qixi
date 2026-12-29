@@ -66,7 +66,7 @@ export const METHOD_ACCESS = {
   "selection.set": "viewer", // each person's own (D0524)
   "people.list": "viewer", "pointer.set": "viewer", "selection.show": "viewer",
   "prefs.get": "viewer", "prefs.set": "viewer",
-  "view.show": "viewer", "view.play": "viewer", "view.openTab": "viewer", "view.bom": "viewer", "view.setLocal": "viewer", "view.openFile": "viewer", "view.explode": "viewer", "view.plot": "viewer", "view.plots": "viewer", "window.target": "viewer",
+  "view.show": "viewer", "view.play": "viewer", "view.openTab": "viewer", "view.bom": "viewer", "view.setLocal": "viewer", "view.point": "viewer", "view.pointed": "viewer", "view.openFile": "viewer", "view.explode": "viewer", "view.plot": "viewer", "view.plots": "viewer", "window.target": "viewer",
   "steps.resolve": "viewer", "steps.get": "viewer", "steps.show": "editor", "steps.clear": "editor",
   "plot.windows": "viewer", "plot.names": "viewer", "plot.runFile": "viewer", "plot.why": "viewer",
   "plot.big.open": "viewer", "plot.big.info": "viewer", "plot.big.view": "viewer", "plot.big.close": "viewer",
@@ -77,7 +77,7 @@ export const METHOD_ACCESS = {
   "server.state": "owner", "server.stop": "owner",
   "ai.mine": "viewer", "ai.choose": "viewer", "ai.own.set": "viewer", "ai.own.remove": "viewer", "ai.ask": "viewer",
   // A key for a program of one's own, which has that person's level at most (Q0081).
-  "ai.programs": "viewer", "ai.program.add": "viewer", "ai.program.end": "viewer",
+  "ai.programs": "viewer", "ai.program.add": "viewer", "ai.program.code": "viewer", "ai.program.end": "viewer",
 
   // The computer it runs on, AI, voice.
   "session.map": "owner", "jobs.list": "editor", "jobs.cancel": "editor", // a job of their own (GUARDS)
@@ -163,7 +163,7 @@ export const METHOD_ACCESS = {
 export const LONG_WORK: ReadonlySet<string> = new Set<keyof Methods>([
   "layout.route.plan", "layout.route.autoroute", "layout.route.exportDsn", "layout.fab.write", "fab.jlc", "layout.drc.run", "layout.pour.fill", "layout.review", "layout.autoplace", "layout.step", "layout.exportKicad",
   "cell.export", "cell.exportPdf", "faults.generate", "faults.fmeaReport", "parasitics.run", "knowledge.wikiExport", "kb.check",
-  "project.copy.make", "addons.tool.run", "tasks.changes",
+  "project.copy.make", "addons.tool.run", "tasks.changes", "datasheet.read", "models3d.check", "models3d.generate",
 ]);
 
 /** Kept in the chats, whatever the person's level: counted as written, and refused on a full disk. */
@@ -171,14 +171,14 @@ export const CHAT_WRITES: ReadonlySet<string> = new Set<keyof Methods>(["chat.se
 
 /** Who hears each event. One that isn't listed (a host add-on's own) goes to the owner only. */
 export const EVENT_ACCESS = {
-  opened: "viewer", agentMade: "viewer", rooms: "viewer", tasks: "viewer", buying: "viewer", bomView: "viewer", cellId: "viewer", saveProblem: "viewer", txn: "viewer", presence: "viewer", selection: "viewer", people: "viewer", pointer: "viewer", movedAfterYou: "viewer", files: "viewer", kbChanged: "viewer", kbInk: "viewer", drc: "viewer", prefs: "viewer", view: "viewer", play: "viewer", steps: "viewer", tab: "viewer", local: "viewer", openFile: "viewer", explode: "viewer", plot: "viewer", board: "viewer", plotBig: "viewer",
+  opened: "viewer", agentMade: "viewer", rooms: "viewer", tasks: "viewer", buying: "viewer", bomView: "viewer", cellId: "viewer", saveProblem: "viewer", txn: "viewer", presence: "viewer", selection: "viewer", people: "viewer", pointer: "viewer", movedAfterYou: "viewer", files: "viewer", kbChanged: "viewer", kbInk: "viewer", drc: "viewer", prefs: "viewer", view: "viewer", play: "viewer", steps: "viewer", tab: "viewer", local: "viewer", point: "viewer", openFile: "viewer", explode: "viewer", plot: "viewer", board: "viewer", plotBig: "viewer",
   simModels: "viewer", libraries: "viewer", masks: "viewer", units: "viewer", diagnosis: "viewer", faults: "viewer", answers: "viewer", unit: "viewer", features: "viewer", datasheets: "viewer", partsPolicy: "viewer", models3d: "viewer", layout: "viewer", layoutMeasure: "viewer", parasitics: "viewer", deleted: "viewer",
   jobs: "editor",
   labPending: "owner", lab: "owner", labConsole: "owner", labSupply: "owner", labTerminal: "owner", labShared: "viewer", labAsk: "viewer", chat: "viewer", ai: "viewer", sessionMap: "owner", sessionActivity: "owner", featuresPending: "owner", deleteProposals: "owner", code: "viewer", live: "viewer", wiring: "viewer", sources: "viewer", sharedLibrary: "owner", joinAsks: "owner",
 } as const satisfies Record<keyof Events, MethodAccess>;
 
 const refuse = (what: string): never => {
-  throw new AccessRefusal(`${what} is for the owner of this Qixi only`);
+  throw new AccessRefusal(`${what} is for the server admin only`);
 };
 
 /**
@@ -201,6 +201,8 @@ export interface GuardContext {
   jobBy(id: string): string | undefined;
   /** Kept by this person for themselves, from a scope that not everybody sees (Q0116). */
   own?(rel: string): boolean;
+  /** They own this knowledge base (Q0140). */
+  keeps?: boolean;
 }
 
 type P = Record<string, unknown>;
@@ -252,7 +254,7 @@ export const GUARDS: Partial<Record<keyof Methods, (params: P, c: GuardContext) 
   },
   "jobs.cancel": (p, c) => {
     const by = c.jobBy(String(p["id"]));
-    if (by !== undefined && by !== c.person) refuse("Stopping someone else's job");
+    if (by !== undefined && by !== c.person && !c.keeps) refuse("Stopping someone else's job");
   },
 };
 

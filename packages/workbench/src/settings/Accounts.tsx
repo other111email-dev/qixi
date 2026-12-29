@@ -29,7 +29,7 @@ export function OwnAccounts({ client }: { client: SettingsClient }) {
   };
   return (
     <div role="group" aria-label="Accounts you sign in with">
-      <p className="muted settings-hint">{accounts.length ? "You can sign in here with this, on any device, without a link:" : "Sign in on any device without a new link: add an account of yours. The owner of this Qixi sees which one it is."}</p>
+      <p className="muted settings-hint">{accounts.length ? "You can sign in here with this, on any device, without a link:" : "Sign in on any device without a new link: add an account of yours. The server admin sees which one it is."}</p>
       {error && <p className="error" role="alert">{error}</p>}
       <div className="chat-actions">
         {accounts.map((a) => <span key={a.id} className="chat-actions">{accountText(a)}<button type="button" className="mini" title="It no longer signs you in. The browsers it signed in are signed out, but for this one. If somebody else got into it, ask an owner to sign you out everywhere: that also ends programs and other accounts" aria-label={`End ${accountText(a)}`} onClick={() => end(a)}>End</button></span>)}

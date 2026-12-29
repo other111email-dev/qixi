@@ -209,7 +209,7 @@ export interface LiveState {
   others?: boolean;
   /** For its own person: who else sees this run now. */
   watching?: string[];
-  /** The one asking may end it (its person, someone let in, an owner of this Qixi). */
+  /** The one asking may end it (its person, someone let in, a server admin). */
   mayStop?: boolean;
   program: string;
   /** The sources it was built from (`CodeBuild.sourceHash`): another `CodeProgram.sourceHash` means the text is not what runs. */

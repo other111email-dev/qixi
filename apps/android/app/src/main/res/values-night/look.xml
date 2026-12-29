@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ground">#1e1e1e</color>
+    <color name="words">#dddddd</color>
+    <color name="accent">#5b93cf</color>
+    <bool name="day">false</bool>
+</resources>

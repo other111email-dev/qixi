@@ -11,9 +11,9 @@ import { ANYONE_HOURS, ANYONE_MOST, ASK_DAYS, ASK_KEPT_MS, couldPassFor, looksLi
 import { BEFORE_SIGN_IN } from "./before-sign-in.ts";
 import type { Gate } from "./gate.ts";
 import { accessHandlers } from "./handlers.ts";
-import { signInPage } from "./page.ts";
+import { afterServicePage, signInPage } from "./page.ts";
 import { serverMode } from "./server-mode.ts";
-import { FLOW_MS, ServiceSettings } from "./services.ts";
+import { FLOW_MS, ServiceSettings, WAIT_MS } from "./services.ts";
 import { GITHUB_APP, GOOGLE_APP, type StandIn, standInServices } from "./stand-in-services.ts";
 import { AccessStore } from "./store.ts";
 
@@ -82,6 +82,8 @@ class Browser {
     const u = new URL(there.yes(r.to));
     return this.ask(u.pathname + u.search, { fromElsewhere: true });
   }
+  /** What the page that waits asks now and then. */
+  look = (headers: Record<string, string> = {}) => this.ask("/sign-in", { post: { waiting: true }, headers });
   enter = (headers: Record<string, string> = {}) => this.ask("/sign-in", { post: { enter: true }, headers });
   click = (headers: Record<string, string> = {}) => this.ask("/sign-in", { post: { ask: true }, headers });
   async who(): Promise<unknown> {
@@ -117,6 +119,7 @@ describe("off", () => {
     const b = new Browser(), r = await b.with();
     expect([r.status, [...b.jar]]).toEqual([403, []]);
     expect(r.body).toContain("Only for people who were invited");
+    expect(r.body).toMatch(/signed in with GitHub as hub-\d+, but you haven&#39;t been let into this Qixi yet\. Were you invited\?/);
     expect(r.body).not.toMatch(/Ask to join/);
     expect((await b.click()).status).toBe(400);
   });
@@ -140,18 +143,21 @@ describe.each(["google", "github"] as const)("with %s", (service) => {
     const is = somebody(`lin-${service}`), b = new Browser(), page = await b.with(service);
     expect(page.status).toBe(403);
     expect(page.body).toContain(">Ask to join</button>");
-    expect(page.body).toContain(service === "google" ? is.email : is.login);
+    expect(page.body).toContain("<h1>Ask to join this Qixi</h1>");
+    // Who they are signed in as, what to do now, and what if they have a link.
+    expect(page.body).toContain(`with ${service === "google" ? `Google as ${is.email}` : `GitHub as ${is.login}`}, but you haven&#39;t been let into this Qixi yet. Ask to join, and the server admin decides`);
+    expect(page.body).toContain(`Then open your invitation link and choose ${service === "google" ? "Google" : "GitHub"} there.`);
     // Coming back asks nothing yet: only the click does.
     expect(store.asksWaiting()).toEqual([]);
     const r = await b.click();
-    expect([r.status, JSON.parse(r.body)]).toEqual([200, { ok: true, title: "Waiting for the owner", text: expect.stringContaining("asks to join") }]);
+    expect([r.status, JSON.parse(r.body)]).toEqual([200, { ok: true, title: "Waiting for the server admin", text: expect.stringContaining("asks to join"), waits: service }]);
     const again = await b.with(service);
-    expect([again.status, again.body]).toEqual([403, expect.stringContaining("Waiting for the owner")]);
+    expect([again.status, again.body]).toEqual([403, expect.stringContaining("Waiting for the server admin")]);
     expect(again.body).not.toContain(">Ask to join<");
     expect(store.asksWaiting()).toHaveLength(1);
     // No session, no names, no pages.
     for (const p of [page, r, again]) expect(p.body).not.toContain("Ben");
-    expect([await b.who(), (await b.ask("/api/cells")).status, (await b.ask("/")).body.includes("the app")]).toEqual([undefined, 403, false]);
+    expect([await b.who(), (await b.ask("/api/cells")).status, (await b.ask("/")).body.includes("<title>the app</title>")]).toEqual([undefined, 403, false]);
     expect([...b.jar.keys()].filter((k) => /device/.test(k))).toEqual([]);
 
     const a = store.asksWaiting()[0]!;
@@ -171,7 +177,7 @@ describe.each(["google", "github"] as const)("with %s", (service) => {
     store.refuseAsk(store.asksWaiting()[0]!.id, "Ben");
     there.is = { ...is, login: "renamed", email: "renamed@example.com" };
     const r = await b.with(service);
-    expect([r.status, r.body]).toEqual([403, expect.stringContaining("The owner said no")]);
+    expect([r.status, r.body]).toEqual([403, expect.stringContaining("The server admin said no")]);
     expect(r.body).not.toMatch(/>Ask to join<|Ben/);
     for (const [k, v] of kept) b.jar.set(k, v);
     await b.click();
@@ -231,8 +237,8 @@ describe("a page that is of no use any more", () => {
     let to = "";
     const part = () => ({ textContent: "", disabled: false, onclick: undefined as (() => unknown) | undefined });
     const parts: Record<string, ReturnType<typeof part>> = {}, get = (k: string) => (parts[k] ??= part());
-    const run = new Function("document", "location", "history", "sessionStorage", "fetch", /<script[^>]*>([\s\S]*)<\/script>/.exec(html)![1]!);
-    run({ getElementById: get, querySelector: get }, { origin: ORIGIN, replace: (x: string) => (to = x) }, { replaceState: () => undefined }, { getItem: () => null, removeItem: () => undefined }, async () => ({ status, json: async () => body }));
+    const run = new Function("document", "location", "history", "sessionStorage", "fetch", "addEventListener", /<script[^>]*>([\s\S]*)<\/script>/.exec(html)![1]!);
+    run({ getElementById: get, querySelector: get, addEventListener: () => undefined }, { origin: ORIGIN, replace: (x: string) => (to = x) }, { replaceState: () => undefined }, { getItem: () => null, removeItem: () => undefined }, async () => ({ status, json: async () => body }), () => undefined);
     await get("on").onclick!();
     const label = get("on").textContent, text = get("p").textContent;
     if (label) await get("on").onclick!();
@@ -248,6 +254,174 @@ describe("a page that is of no use any more", () => {
     expect(await press(html, late.status, JSON.parse(late.body) as object)).toEqual({ label: "Back to Qixi", text: expect.stringContaining("Start again"), to: "/", disabled: false });
     expect(await press(html, 409, { ok: false, error: "Full" })).toMatchObject({ label: "Back to Qixi", text: "Full", to: "/" });
     expect(await press(html, 429, { ok: false, error: "Wait" })).toEqual({ label: "", text: "Wait", to: "", disabled: false });
+  });
+});
+
+describe("the page that waits (point 12)", () => {
+  /** Somebody who asked, and whose request it is. */
+  const asked = async (service: "google" | "github" = "github") => {
+    const is = somebody(), b = new Browser();
+    await b.with(service);
+    const r = await b.click();
+    return { b, is, r, id: store.askOf({ service, sub: service === "google" ? is.sub : String(is.id), name: is.login })! };
+  };
+  const at = (r: Res) => [r.status, (JSON.parse(r.body) as { at?: string }).at];
+  const devices = () => readFileSync(join(cfg, "access.json"), "utf8");
+
+  it.each(["google", "github"] as const)("%s: waiting, then yes, which makes no session: the ordinary sign-in does", async (service) => {
+    const { b, r, id } = await asked(service);
+    expect(String(r.headers["set-cookie"])).toMatch(/__Host-qixi_wait=[\w-]+; Path=\/; Secure; HttpOnly; SameSite=Strict; Max-Age=86400/);
+    expect(JSON.parse((await b.look()).body)).toEqual({ ok: true, at: "waiting" });
+    store.letIn({ id, person: `Waited ${service}`, level: "viewer", by: "Ben" });
+    const before = devices(), yes = await b.look();
+    expect(at(yes)).toEqual([200, "yes"]);
+    expect(yes.body).not.toMatch(/Waited|Ben|viewer/);
+    expect([yes.headers["set-cookie"], devices(), await b.who(), (await b.ask("/api/cells")).status]).toEqual([undefined, before, undefined, 403]);
+    // Somebody with that cookie alone gets no further: the service has to say who it is.
+    const thief = new Browser();
+    thief.jar.set("__Host-qixi_wait", b.jar.get("__Host-qixi_wait")!);
+    there.is = { ...there.is, sub: "1", id: 1, login: "thief", email: "thief@example.com" };
+    expect((await thief.with(service)).status).toBe(403);
+    expect(await thief.who()).toBeUndefined();
+  });
+  it("signed in: the cookie goes", async () => {
+    const { b, id } = await asked();
+    store.letIn({ id, person: "Goes", level: "viewer", by: "Ben" });
+    expect((await b.with()).status).toBe(200);
+    expect([await b.who(), b.jar.has("__Host-qixi_wait")]).toEqual(["Goes", false]);
+  });
+  it("a no is said plainly, and an end; both take the cookie away; coming back while it waits gives a new one", async () => {
+    const { b, id } = await asked();
+    store.refuseAsk(id, "Ben");
+    const no = await b.look();
+    expect(at(no)).toEqual([200, "no"]);
+    expect(JSON.parse(no.body)).toMatchObject({ title: "The server admin said no", text: expect.stringContaining("can't ask again") });
+    expect([no.body.includes("Ben"), b.jar.has("__Host-qixi_wait")]).toEqual([false, false]);
+
+    const c = (await asked()).b;
+    c.jar.delete("__Host-qixi_wait");
+    const page = await c.with();
+    expect(page.body).toContain("After their yes, sign in with GitHub here again");
+    expect(at(await c.look())).toEqual([200, "waiting"]);
+    store.setAsking(false);
+    expect(at(await c.look())).toEqual([200, "ended"]);
+    expect(c.jar.has("__Host-qixi_wait")).toBe(false);
+  });
+  it("only its own request: an earlier one that ended says nothing of a later one, and nobody's cookie is another kind's", async () => {
+    const { b, is } = await asked(), old = b.jar.get("__Host-qixi_wait")!;
+    store.setAsking(false);
+    store.setAsking(true);
+    const later = new Browser();
+    await later.with();
+    await later.click();
+    expect(at(await later.look())).toEqual([200, "waiting"]);
+    expect(at(await b.look())).toEqual([200, "ended"]);
+    // Nobody who didn't ask learns whether an account did: no cookie, a made-up one, the one of the button or of a sign-in.
+    const none = new Browser();
+    expect(at(await none.look())).toEqual([200, "unknown"]);
+    await none.with();
+    for (const x of [none.jar.get("__Host-qixi_ask") ?? "x", `${old.slice(0, -4)}AAAA`, Buffer.from(JSON.stringify({ account: { service: "github", sub: String(is.id) } })).toString("base64url")]) {
+      none.jar.set("__Host-qixi_wait", x);
+      const r = await none.look();
+      expect(at(r)).toEqual([200, "unknown"]);
+      expect(r.body).not.toContain(is.login);
+    }
+    // Nor does it press the button.
+    const d = new Browser();
+    d.jar.set("__Host-qixi_ask", old);
+    expect((await d.click()).status).toBe(400);
+  });
+  it("only from this page, and for a day", async () => {
+    const { b } = await asked();
+    expect((await b.look({ origin: "https://evil.example" })).status).toBe(403);
+    ahead = WAIT_MS + 1;
+    expect(at(await b.look())).toEqual([200, "unknown"]);
+  });
+  it("looking has a limit of its own: signing in still works after it, and the other way round", async () => {
+    const { b, id } = await asked();
+    let r = await b.look(), n = 0;
+    for (; r.status === 200 && n < 2 * BEFORE_SIGN_IN.waiting.burst; n++) r = await b.look();
+    expect([r.status, n >= BEFORE_SIGN_IN.waiting.burst - 1, Number(r.headers["retry-after"]) >= 1]).toEqual([429, true, true]);
+    store.letIn({ id, person: "Patient", level: "viewer", by: "Ben" });
+    expect((await b.with()).status).toBe(200);
+    expect(await b.who()).toBe("Patient");
+  });
+
+  /** The page's script with a clock and a window of its own; `answers` in turn, the last one stays. */
+  const run = (html: string, answers: (object | "none")[]) => {
+    let now = 0, next: { at: number; do: () => unknown } | undefined;
+    const part = () => ({ textContent: "", disabled: false, onclick: undefined as (() => unknown) | undefined });
+    const parts: Record<string, ReturnType<typeof part>> = {}, get = (k: string) => (parts[k] ??= part());
+    const on: Record<string, () => unknown> = {}, asked: object[] = [], went: string[] = [];
+    const doc = { getElementById: get, querySelector: get, hidden: false, addEventListener: (k: string, f: () => unknown) => (on[k] = f) };
+    new Function("document", "location", "history", "sessionStorage", "fetch", "setTimeout", "clearTimeout", "Date", "addEventListener", /<script[^>]*>([\s\S]*)<\/script>/.exec(html)![1]!)(
+      doc, { origin: ORIGIN, replace: (x: string) => went.push(x), assign: (x: string) => went.push(x) }, { replaceState: () => undefined }, { getItem: () => null, removeItem: () => undefined },
+      async (_: string, o: { body: string }) => {
+        const body = JSON.parse(o.body) as { waiting?: true };
+        asked.push(body);
+        const a = body.waiting ? (answers.length > 1 ? answers.shift()! : answers[0]!) : { ok: true, to: "https://service.example/" };
+        if (a === "none") throw new Error("offline");
+        return { status: 200, json: async () => a };
+      },
+      (f: () => unknown, ms: number) => ((next = { at: now + ms, do: f }), 1), () => (next = undefined), { now: () => now }, (k: string, f: () => unknown) => (on[k] = f));
+    /** Time passes; every look that falls due is done. */
+    const pass = async (ms: number) => {
+      const end = now + ms;
+      while (next && next.at <= end) {
+        now = next.at;
+        const f = next.do;
+        next = undefined;
+        await f();
+        await new Promise((r) => setImmediate(r));
+      }
+      now = end;
+    };
+    const sight = async (is: boolean) => {
+      doc.hidden = !is;
+      await on["visibilitychange"]!();
+      await new Promise((r) => setImmediate(r));
+    };
+    return { pass, sight, asked, went, get, press: () => get("on").onclick!() };
+  };
+  const waitsPage = () => afterServicePage({ nonce: "", title: "Waiting for the server admin", text: "t", on: false, waits: "google" });
+  const WAITS = { ok: true, at: "waiting" };
+
+  it("the page: goes on to the service at a yes, also after no answer from Qixi", async () => {
+    const p = run(waitsPage(), [WAITS, "none", { ok: false, again: true }, { ok: true, at: "yes", title: "The server admin let you in", text: "x" }]);
+    expect(p.get("next").textContent).toBe("This page goes on by itself when you're let in. You can also close it and sign in with Google later.");
+    await p.pass(45_000);
+    expect([p.asked.length, p.went]).toEqual([3, []]);
+    await p.pass(15_000);
+    expect([p.asked.at(-1), p.went, p.get("h1").textContent, p.get("on").textContent]).toEqual([{ service: "google" }, ["https://service.example/"], "The server admin let you in", "Sign in with Google"]);
+    const n = p.asked.length;
+    await p.pass(3600_000);
+    await p.sight(true);
+    expect(p.asked).toHaveLength(n);
+  });
+  it("the page: seldom, not while out of sight, and after an hour only with the button", async () => {
+    const p = run(waitsPage(), [WAITS]);
+    await p.pass(3600_000);
+    expect(p.asked.length).toBeLessThanOrEqual(76);
+    const n = p.asked.length;
+    expect([n > 60, p.get("on").textContent, p.get("next").textContent.includes("stopped looking")]).toEqual([true, "Check again", true]);
+    await p.pass(3600_000);
+    expect(p.asked).toHaveLength(n);
+    await p.press();
+    expect([p.asked.length, p.get("on").textContent]).toEqual([n + 1, "Back to Qixi"]);
+    await p.sight(false);
+    await p.pass(600_000);
+    expect(p.asked).toHaveLength(n + 1);
+    await p.sight(true);
+    expect(p.asked).toHaveLength(n + 2);
+  });
+  it("the page: after a no it stops, and leads back; without a script it says what to do by itself", async () => {
+    const p = run(waitsPage(), [{ ok: true, at: "no", title: "The server admin said no", text: "why" }]);
+    await p.pass(15_000);
+    expect([p.get("h1").textContent, p.get("p").textContent, p.get("next").textContent, p.get("on").textContent]).toEqual(["The server admin said no", "why", "", "Back to Qixi"]);
+    await p.pass(3600_000);
+    expect(p.asked).toHaveLength(1);
+    expect(waitsPage().replace(/<script[\s\S]*<\/script>/, "")).toMatch(/After their yes, sign in with Google here again/);
+    expect(waitsPage().replace(/<script[\s\S]*<\/script>/, "")).not.toMatch(/by itself/);
   });
 });
 

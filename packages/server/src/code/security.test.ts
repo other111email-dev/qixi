@@ -196,7 +196,7 @@ describe("where people sign in", () => {
 describe("no Arduino tools", () => {
   it("a visitor reads what is true for them, never the owner's advice", () => {
     const at = { server: true, fence: true, tools: true, chip: "avr" as const };
-    expect(visitorSays(at, undefined)).toBe("Only the owner of this server can build programs. Ask them to open this cell and press Build");
+    expect(visitorSays(at, undefined)).toBe("Only the server admin can build programs. Ask them to open this cell and press Build");
     expect(visitorSays(at, { servo: true })).toMatch(/press Build\. The example Knob dimmer comes built/);
     expect(visitorSays({ ...at, tools: false }, { servo: true })).toMatch(/has no Arduino tools.*Its owner can add them; this program also needs Arduino's Servo library\. The example Knob dimmer/);
     // Nobody is sent to an owner who can't help: a server's install doesn't bring the ESP32's compiler yet.

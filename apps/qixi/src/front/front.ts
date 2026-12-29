@@ -4,6 +4,7 @@
  * that the address names (`/k/<id>/…`), starting it when need be. It reads nothing of any knowledge base itself.
  *
  *   /k/<id>/…          that knowledge base. The process gets the address without `/k/<id>`, as on a server with one.
+ *   /connect(.md)      how a person's agent connects itself, and where its code is exchanged (Q0127)
  *   /sign-in, /mcp     the server's: signing in; a program's key, for the shared one (`/k/<id>/mcp` for another)
  *   /api/kbs           which ones the person is in, making one, inviting to it (kb-api.ts)
  *   /assets/…, …       program files, the same for all, with no data in them
@@ -21,15 +22,17 @@ import { join } from "node:path";
 import type { Duplex } from "node:stream";
 import { kbOfPath, ROOM_WATCH_HEAD, ROOM_WATCH_SAYS } from "@zhinu/core";
 import { Gate } from "@zhinu/server/gate";
-import { APP_POLICY, nowherePage, pagePolicy } from "@zhinu/server/page";
+import { APP_POLICY, nowherePage, pagePolicy, wordsPage } from "@zhinu/server/page";
 import { FRONT_KEY_HEADER, type KbMember } from "@zhinu/server/behind-front";
+import { folderBytes } from "@zhinu/server/limits";
 import type { ServerMode } from "@zhinu/server/server-mode";
-import { builtFile, NIULANG_BASE, sendFile, SW_UNREGISTER } from "../built-files.ts";
+import { AWAY_REGISTER, AWAY_WORKER } from "../away.ts";
+import { builtFile, NIULANG_BASE, sendFile } from "../built-files.ts";
 import { starting, wantsPage } from "../qixi-listen.ts";
 import type { WhoBelongs } from "./belongs.ts";
-import { KbApi, KBS_PATH, NOT_HERE } from "./kb-api.ts";
+import { KbApi, KBS_PATH, NOT_HERE, setMostThrough } from "./kb-api.ts";
 import { carrying } from "./carry.ts";
-import { type KbEntry, type KbList, SHARED } from "./kbs.ts";
+import { type KbEntry, type KbList, lastUsed, SHARED } from "./kbs.ts";
 import { KbAway, Processes, type Start } from "./processes.ts";
 import type { KbProcess } from "./spawn.ts";
 
@@ -57,7 +60,7 @@ export interface Front {
   close(): Promise<void>;
 }
 
-const LOOK_MS = 30_000;
+const LOOK_MS = 30_000, SIZE_MS = 60_000;
 /** Headers about one connection, which don't go on to the next (RFC 9110, 7.6.1). */
 const HOP = new Set(["connection", "keep-alive", "proxy-connection", "te", "trailer", "transfer-encoding", "upgrade"]);
 /** `Expect` was answered here. */
@@ -96,6 +99,7 @@ export async function startFront(o: FrontOptions): Promise<Front> {
   const processes = new Processes({ start: o.start, sleepMs: o.sleepMs, max: o.max, log, through });
   gate.headers = MARKS;
   gate.store.several = true;
+  setMostThrough(gate.store, kbs);
 
   /** Everybody in a knowledge base. An answer that fails is nobody. */
   const members = (kb: KbEntry): readonly KbMember[] => {
@@ -111,7 +115,15 @@ export async function startFront(o: FrontOptions): Promise<Front> {
     const a = gate.accessOf(req), d = a?.device ? gate.store.byDevice(a.device) : undefined, id = d && gate.store.personId(d.person);
     return id === undefined ? undefined : { id, name: d!.person };
   };
-  const api = new KbApi({ kbs, store: gate.store, who: members, origin: o.server.origin, changed: () => void look(), gone: (id) => processes.end(id), carry: carrying({ dir: o.kbs.carrying, use: (kb, by) => awake(kb, by, true), log }) });
+  /** For the server admin's list (Q0141): read from the sizes and days of files, never from what is in them. Kept a while, since it goes through every folder. */
+  const sizes = new Map<string, { at: number; bytes: Promise<number> }>();
+  const measure = async (kb: KbEntry) => {
+    const known = sizes.get(kb.id), now = Date.now();
+    if (!known || now - known.at > SIZE_MS) sizes.set(kb.id, { at: now, bytes: folderBytes(kb.folder).then(async (n) => n + (kb.id === SHARED ? 0 : await folderBytes(kb.config))) });
+    const used = lastUsed(kb, !processes.asleep(kb.id));
+    return { bytes: await sizes.get(kb.id)!.bytes, ...(used ? { used } : {}) };
+  };
+  const api = new KbApi({ kbs, store: gate.store, who: members, origin: o.server.origin, changed: () => void look(), gone: (id) => processes.end(id), measure, carry: carrying({ dir: o.kbs.carrying, use: (kb, by) => awake(kb, by, true), log }) });
   /** The knowledge base a request is for, if the person asking is in it. The same answer for one that isn't there. */
   const allowed = (req: IncomingMessage): KbEntry | undefined => isIn(kbs.get(goes.get(req)?.id ?? SHARED), personOf(req)?.id);
 
@@ -231,8 +243,9 @@ export async function startFront(o: FrontOptions): Promise<Front> {
       if (path === KBS_PATH) return device ? void api.answer(req, res, device, MARKS) : plain(res, 403, "Refused: this is for a person in a browser");
       if (path === "/sw.js" || path === "/registerSW.js") {
         // The page's offline copy (page-visits.ts) is of one knowledge base: with several there is none, and one from before goes.
+        // This one only says so when the server is away (Q0180).
         res.writeHead(200, { "content-type": "text/javascript", "cache-control": "no-store", ...MARKS });
-        return res.end(path === "/sw.js" ? SW_UNREGISTER : "");
+        return res.end(path === "/sw.js" ? AWAY_WORKER : AWAY_REGISTER);
       }
       if (req.method === "GET" || req.method === "HEAD") {
         const [dist, rel] = path.startsWith(NIULANG_BASE) ? [o.dist.niulang, path.slice(NIULANG_BASE.length - 1)] : [o.dist.zhinu, path];
@@ -243,7 +256,9 @@ export async function startFront(o: FrontOptions): Promise<Front> {
         }
         if (wantsPage(req)) {
           const me = personOf(req), from = cameFrom(req, o.server.origin);
-          const at = isIn(kbs.get(from ?? SHARED), me?.id)?.id ?? (/^\/(niulang\/?)?$/.test(path) && !url.search && me ? api.home(me.id) : undefined);
+          // The plain address leads to theirs, also when they may look at the shared one like everybody else.
+          const own = /^\/(niulang\/?)?$/.test(path) && !url.search && me ? api.home(me.id) : undefined;
+          const at = (from === undefined ? own : undefined) ?? isIn(kbs.get(from ?? SHARED), me?.id)?.id ?? own;
           if (at === undefined) return me && !api.home(me.id) ? nowhere(res, me.name) : notHere(res);
           res.writeHead(302, { location: `/k/${at}${path}${url.search}`, "cache-control": "no-store", ...MARKS });
           return res.end();
@@ -261,8 +276,10 @@ export async function startFront(o: FrontOptions): Promise<Front> {
     res.end(nowherePage({ nonce, person, ask: KBS_PATH }));
   };
   const notHere = (res: ServerResponse) => {
-    res.writeHead(404, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": "default-src 'none'", ...MARKS });
-    res.end(`<!doctype html><meta charset="utf-8"><title>Qixi</title><p>${NOT_HERE}. Ask whoever sent you the link.</p><p><a href="/">To yours</a></p>`);
+    // Always the same bytes, whether it is there or not; nothing on the page is anybody's words, so nothing hangs on this one being a secret.
+    const nonce = "not-here";
+    res.writeHead(404, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": pagePolicy(nonce), ...MARKS });
+    res.end(wordsPage({ nonce, title: "Not here", text: `${NOT_HERE}. Ask whoever sent you the link.` }));
   };
 
   const open = new Set<Duplex>();
@@ -308,7 +325,7 @@ export async function startFront(o: FrontOptions): Promise<Front> {
   // A program's key (Q0081), at /mcp: the gate has checked it and hands the request over.
   gate.programs = (req, res) => {
     // Without a knowledge base in its address, the shared one; the program of somebody who isn't in that gets to theirs.
-    const me = personOf(req), kb = allowed(req) ?? (goes.get(req)?.id === undefined && me ? kbs.get(api.home(me.id) ?? "") : undefined);
+    const me = personOf(req), kb = goes.get(req)?.id !== undefined ? allowed(req) : me && kbs.get(api.home(me.id) ?? "");
     if (!kb) return plain(res, 404, NOT_HERE);
     void pass(req, res, kb);
   };
@@ -323,6 +340,8 @@ export async function startFront(o: FrontOptions): Promise<Front> {
     res.once("close", () => (gone = true));
     send(req, res, there.kb, there.running as KbProcess, "none", () => gone);
   };
+  // What an agent reads to connect itself (Q0127) names the address of the knowledge base it asked under; whether that is there isn't said.
+  gate.prefixOf = (req) => (goes.get(req)?.id ? `/k/${goes.get(req)!.id}` : "");
   gate.guard(http);
   // Before the gate: which knowledge base, and the address without it. So the gate sees the addresses it knows, and what
   // the front decides on is exactly what the process gets.

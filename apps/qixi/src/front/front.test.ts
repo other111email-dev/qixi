@@ -43,6 +43,7 @@ beforeAll(async () => {
     mkdirSync(join(d, "assets"), { recursive: true });
     writeFileSync(join(d, "index.html"), `<title>${app}</title>`);
     writeFileSync(join(d, "assets", "app-abc.js"), app);
+    for (const name of ["icon.svg", "manifest.webmanifest", "secret.txt"]) writeFileSync(join(d, name), `public /${name}`);
   }
   store = new AccessStore(o.config);
   for (const [person, level] of [["Ada", "owner"], ["Mei", "editor"], ["Ann", "viewer"]] as const) {
@@ -112,8 +113,13 @@ describe("the address", () => {
   it("program files are at the root, with no worker that would answer from the browser's memory", async () => {
     expect((await ask("/assets/app-abc.js", "Ann")).body).toBe("zhinu");
     expect((await ask("/niulang/assets/app-abc.js", "Ann")).body).toBe("niulang");
-    expect((await ask("/sw.js", "Ann")).body).toContain("unregister");
-    expect(await ask("/registerSW.js", "Ann")).toMatchObject({ status: 200, body: "" });
+    expect((await ask("/sw.js", "Ann")).body).toContain("Try again");
+    expect((await ask("/registerSW.js", "Ann")).body).toContain("/sw.js");
+    // To be installed from the sign-in page (Q0180): exactly these files, at the root only.
+    for (const path of ["/icon.svg", "/manifest.webmanifest"]) expect((await ask(path)).body, path).toBe(`public ${path}`);
+    for (const path of ["/sw.js", "/registerSW.js", "/assets/app-abc.js", "/niulang/manifest.webmanifest", "/icon.svg/x", "/secret.txt"]) expect((await ask(path)).status, path).toBe(401);
+    expect((await ask(`/k/${mei.id}/icon.svg`)).status).toBe(404);
+    expect((await ask("/k/nothere/icon.svg")).status).toBe(404);
     for (const path of ["/assets/../../config/access.json", "/assets/%2e%2e/%2e%2e/config/access.json"]) expect((await ask(path, "Ada")).status, path).toBe(404);
   });
 
@@ -122,6 +128,17 @@ describe("the address", () => {
     const api = await ask(`/k/${mei.id}/api/whoami`);
     expect([api.status, JSON.parse(api.body)]).toEqual([403, { refused: true, signIn: true }]); // what a page knows itself signed out by
     expect((await ask(`/k/${mei.id}/`, "Mei", { ...HTML, host: "evil.example" })).status).toBe(421);
+  });
+
+  it("what an agent reads to connect itself names the knowledge base it was asked under, whether there is one or not", async () => {
+    for (const p of ["", `/k/${mei.id}`, "/k/nothere"]) {
+      const r = await ask(`${p}/connect.md`);
+      expect(r.status, p).toBe(200);
+      expect(r.body, p).toContain(`- Address: \`${ORIGIN}${p}/mcp\``);
+      expect(r.body.replaceAll(`${ORIGIN}${p}/mcp`, "")).not.toContain("/k/");
+      expect(r.body).toContain(`"${ORIGIN}/connect"`);
+      expect(r.body).not.toContain("Mei");
+    }
   });
 });
 
@@ -381,6 +398,56 @@ describe("a project goes to another one (Q0118)", () => {
     } finally {
       belongs["shared"] = was;
       belongs[mei.id] = wasMei;
+    }
+  }, 90_000);
+});
+
+describe("everybody may look at the shared one (Q0142)", () => {
+  it("they see its cells and none of its people, change nothing, and take a copy of a project home that says what it is a copy of", async () => {
+    const was = belongs["shared"]!, wasAnn = belongs[ann.id]!;
+    belongs["shared"] = [...was, { id: id["Ann"]!, level: "viewer", looks: true }];
+    belongs[ann.id] = [{ id: id["Ann"]!, level: "editor", keeps: true }];
+    kbs.setSettings({ everybodyLooks: true });
+    const ask = (a: KbsAsk) => new Promise<KbsAnswer & { error?: string }>((ok, no) => {
+      const r = request({ host: "127.0.0.1", port: f.port, path: "/api/kbs", method: "POST", agent: false, headers: { ...PROXY, cookie: cookie["Ann"]!, origin: ORIGIN, "content-type": "application/json" } }, (res) => {
+        let body = "";
+        res.on("data", (d) => (body += d));
+        res.on("end", () => ok(JSON.parse(body) as KbsAnswer & { error?: string }));
+      });
+      r.on("error", no);
+      r.end(JSON.stringify(a));
+    });
+    const [ada, looker] = await Promise.all([page("shared", "Ada"), page("shared", "Ann")]);
+    try {
+      const heard: string[] = [];
+      for (const e of ["rooms", "presence", "people", "pointer"] as const) looker.on(e, () => heard.push(e));
+      expect(JSON.stringify(await looker.call("cells.list", {}))).toMatch(/card-a/);
+      expect(await looker.call("rooms.list", {})).toEqual({ rooms: [], quiet: true, mayStart: false, whenCalled: "ask" });
+      for (const m of ["rooms.read", "rooms.people", "rooms.write"] as const) expect(await why(looker.call(m, { room: "general", text: "hello" } as never)), m).toMatch(/closed/);
+      await ada.call("rooms.write", { room: "general", text: "Between us" });
+      expect(JSON.stringify(await looker.call("presence.list", {}))).not.toContain("Ada");
+      expect(JSON.stringify(await ada.call("rooms.people", { room: "general" }))).not.toContain("Ann");
+      expect(await why(looker.call("cell.create", { name: "Mine" } as never))).toMatch(/permission Viewer/);
+      expect(heard).toEqual([]);
+
+      const r = await ask({ do: "carry", id: "shared", project: "cards", to: ann.id, move: false }), at = join(ann.folder, "projects/cards");
+      expect(r.error).toBeUndefined();
+      expect(r).toMatchObject({ carried: { id: ann.id, folder: "cards", gone: false } });
+      expect(readFileSync(join(at, "README.md"), "utf8")).toMatch(/# cards\n\n<!-- qixi: a copy -->\n> A copy of cards, from Shared, made by Ann on 20\d\d-\d\d-\d\d\. .+\n<!-- qixi: a copy, end -->/);
+      expect(readFileSync(join(o.shared, "projects/cards/README.md"), "utf8")).not.toMatch(/A copy of/);
+      const history = readdirSync(join(at, "card-a/history")).filter((n) => n.endsWith(".jsonl")).map((n) => readFileSync(join(at, "card-a/history", n), "utf8")).join("");
+      expect(history).toMatch(/"why":"A copy of cards, from Shared"/);
+      // The note doesn't make it another project: again there is nothing to do. And moving out of Shared stays its owners'.
+      expect((await ask({ do: "carry", id: "shared", project: "cards", to: ann.id, move: false })).error).toMatch(/just the same/);
+      expect((await ask({ do: "carry", id: "shared", project: "cards", to: ann.id, move: true })).error).toMatch(/Only an owner/);
+      // When it isn't for everybody any more, neither is the copying.
+      kbs.setSettings({ everybodyLooks: false });
+      expect((await ask({ do: "carry", id: "shared", project: "workstation", to: ann.id, move: false })).error).toMatch(/only view Shared/);
+    } finally {
+      kbs.setSettings({ everybodyLooks: false });
+      belongs["shared"] = was;
+      belongs[ann.id] = wasAnn;
+      for (const c of [ada, looker]) c.close();
     }
   }, 90_000);
 });
