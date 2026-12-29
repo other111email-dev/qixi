@@ -1,7 +1,8 @@
 /**
  * The knowledge bases of a server (Q0112): `<config>/knowledge-bases.json` (0600), which the front process alone writes.
  *
- * The one the server always had is "shared". Its folder and its settings stay where they are, and it isn't in the file.
+ * The one the server always had is "shared". Its folder stays where it is, and it isn't in the file. Its settings are in `<config>/kbs/shared`,
+ * apart from the server's own (Q0144, own-settings.ts).
  * Each other one has a random id, which is its address, so a link says nothing about it or its people. Its folder is `<dir>/<id>` and its
  * settings `<config>/kbs/<id>`, both made from the id: the file has no path in it that could lead somewhere else.
  *
@@ -83,6 +84,17 @@ export function kbName(raw: unknown): string {
 /** Refused, in words for the person. */
 export class KbRefusal extends Error {}
 
+/** As scripts/server-setup.sh found them when Qixi started (Q0144), when their folders are closed to the front: `<id> <bytes> <format or -> <keys or ->`. */
+export interface Found { bytes: number; format?: number; keys?: true }
+export function found(text: string): Map<string, Found> {
+  const out = new Map<string, Found>();
+  for (const l of text.split("\n")) {
+    const m = /^(shared|[a-z0-9]{10}) (\d{1,15}) (\d{1,6}|-) (keys|-)$/.exec(l);
+    if (m) out.set(m[1]!, { bytes: Number(m[2]), ...(m[3] !== "-" ? { format: Number(m[3]) } : {}), ...(m[4] === "keys" ? { keys: true } : {}) });
+  }
+  return out;
+}
+
 /** The day one was last open: its process writes a file among its settings when it starts and takes it away when it ends. The shared one's settings are the server's, which change without it. */
 export function lastUsed(kb: KbEntry, awake: boolean): string | undefined {
   if (awake) return new Date().toISOString().slice(0, 10);
@@ -91,14 +103,14 @@ export function lastUsed(kb: KbEntry, awake: boolean): string | undefined {
 
 export class KbList {
   private readonly file: string;
-  private readonly o: { config: string; shared: string; dir: string };
+  private readonly o: { config: string; shared: string; dir: string; settings?: string };
   private stored: Stored[] = [];
   private set: KbsSettings = {};
   /** Where a project is while it goes from one to another (carry.ts). */
   readonly carrying: string;
 
-  /** `config`: the server's settings folder; `shared`: the first knowledge base's folder; `dir`: where new ones are made. */
-  constructor(o: { config: string; shared: string; dir: string }) {
+  /** `settings`: each is a Linux user of its own (Q0144), with its settings there; its folders are made by the helper. `config`: the server's settings folder; `shared`: the first knowledge base's folder; `dir`: where new ones are made. */
+  constructor(o: { config: string; shared: string; dir: string; settings?: string }) {
     this.o = o;
     this.file = join(o.config, "knowledge-bases.json");
     this.carrying = join(o.config, "carrying");
@@ -114,10 +126,11 @@ export class KbList {
     this.set = f.settings ?? {};
   }
 
-  private entry = (k: Stored): KbEntry => ({ ...k, folder: join(this.o.dir, k.id), config: join(this.o.config, "kbs", k.id) });
+  private entry = (k: Stored): KbEntry => ({ ...k, folder: join(this.o.dir, k.id), config: this.settingsOf(k.id) });
+  private settingsOf = (id: string) => (this.o.settings ? join(this.o.settings, id) : join(this.o.config, "kbs", id));
 
   list(): KbEntry[] {
-    return [{ id: SHARED, name: "Shared", folder: this.o.shared, config: this.o.config }, ...this.stored.filter((k) => !k.deleted).map(this.entry)];
+    return [{ id: SHARED, name: "Shared", folder: this.o.shared, config: this.settingsOf(SHARED) }, ...this.stored.filter((k) => !k.deleted).map(this.entry)];
   }
   deleted(): KbEntry[] {
     return this.stored.filter((k) => k.deleted).map(this.entry);
@@ -133,8 +146,7 @@ export class KbList {
     let id = newId();
     while (this.stored.some((k) => k.id === id) || existsSync(join(this.o.dir, id))) id = newId();
     const k: Stored = { id, name, by: o.by, at: new Date().toISOString(), ...(o.own ? { own: true } : {}), people: [{ id: o.by, level: "editor", keeps: true }] }, e = this.entry(k);
-    mkdirSync(e.folder, { recursive: true, mode: 0o700 });
-    mkdirSync(e.config, { recursive: true, mode: 0o700 });
+    if (!this.o.settings) for (const d of [e.folder, e.config]) mkdirSync(d, { recursive: true, mode: 0o700 });
     this.write([...this.stored, k]);
     return e;
   }

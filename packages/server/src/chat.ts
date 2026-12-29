@@ -99,6 +99,12 @@ interface Conversation {
   tell?: (e: ChatEvent) => void;
   /** When the conversation began (ms): connections opened later can't answer its cards (review fix 3). */
   since: number;
+  /** The connection whose chat it is now; another one after its person came back (Q0250). */
+  window: string;
+  /** The connection the last question was asked from: its agent works there until the answer is over, whatever the page that came after has open. */
+  askedIn: string;
+  /** Another connection took it over that didn't show it is the page that asked: it may say no to Claude Code's cards, not yes (Q0250). */
+  unproved?: boolean;
 }
 
 /**
@@ -317,7 +323,7 @@ export class ChatHost {
   /** The windows showing the same chat as `window`, itself among them. */
   windowsOf: (window: string) => string[] = (w) => [w];
   /** Requests of agents that the server holds until their person answers (D0540), by id. */
-  private readonly held = new Map<string, { window: string; person: string; since: number; asker?: string; request: PermissionRequest; answer(a: PermissionAnswer | "cancelled", by?: string): void }>();
+  private readonly held = new Map<string, { window: string; person: string; since: number; asker?: string; /** The asker is this chat's own AI, which can't open a connection. */ own?: boolean; request: PermissionRequest; answer(a: PermissionAnswer | "cancelled", by?: string): void }>();
   /** A card came or went (the session map's "1 waiting"). */
   onWaiting: () => void = () => undefined;
   readonly always: AlwaysRules;
@@ -599,10 +605,9 @@ export class ChatHost {
       this.pendingModes.delete(clientId);
       const model = createModel(route.config, url && route.computer ? { cwd: kb ?? repoRoot(), mcp: { command: process.execPath, args: [MCP_MAIN, "--url", url, "--follow", clientId], ...bridgeEnv() }, human: human.id, mode: () => state.mode, ...(kb ? { kb } : {}), settings: this.settingsAt(), onServer: this.onServer } : undefined, route.access); // throws if not configured
       const actor = this.actorFor(human, route);
-      const socket = this.socketFor(clientId);
-      const link = new SessionLink(() => connectSession("memory://session", actor, socket, 5000, undefined, { follow: clientId }), { programs: () => this.programsFor(clientId) });
+      const link: SessionLink = new SessionLink(() => connectSession("memory://session", actor, this.socketFor(conv!.askedIn), 5000, undefined, { follow: conv!.askedIn }), { programs: () => this.programsFor(conv!.window) });
       const key = resumeKey && claude ? [human.id, this.idOf(human.id), resumeKey].filter((x) => x !== undefined).join("\u0000") : undefined;
-      conv = { route, agent: new ChatAgent(model, link, () => this.contextFor(human.id, clientId)), model, link, actor, person: human.id, ...(key ? { resumeKey: key } : {}), get mode() { return state.mode; }, set mode(m: ClaudeCodeMode) { state.mode = m; }, waiting: new Map(), allowed: new Set(), since: Date.now() };
+      conv = { route, agent: new ChatAgent(model, link, () => this.contextFor(human.id, conv!.window)), model, link, actor, person: human.id, ...(key ? { resumeKey: key } : {}), get mode() { return state.mode; }, set mode(m: ClaudeCodeMode) { state.mode = m; }, waiting: new Map(), allowed: new Set(), since: Date.now(), window: clientId, askedIn: clientId };
       // Pick up this person's last Claude Code conversation about the design (not one another tab is using): it has the whole chat, a recap only the gist.
       const saved = key && recap ? this.savedFor(key, resumeKey!) : undefined;
       const inUse = (id: string) => [...this.conversations.values()].some((c) => c.model.conversationId?.() === id);
@@ -613,6 +618,8 @@ export class ChatHost {
     }
     if (conv.agent.running || conv.preparing) throw new Error("Still answering the previous message");
     const cv = conv, toClient = emit;
+    cv.askedIn = clientId;
+    delete cv.unproved; // this window asks now
     emit = (e) => {
       if (e.type === "done") this.remember(cv);
       // Whoever listens may fail, never the answer: this is also what a failed answer is told with.
@@ -623,7 +630,7 @@ export class ChatHost {
       }
     };
     cv.tell = toClient;
-    const askPermission = (req: PermissionAsk, signal: AbortSignal) => this.ask(clientId, cv, req, signal, toClient);
+    const askPermission = (req: PermissionAsk, signal: AbortSignal) => this.ask(cv, req, signal, toClient);
     keepSent(attachments, human.id, { files: this.recentFiles, images: this.recent });
     const viewer = imageModelConfig(conv.route.config);
     const own = attachments.filter((a) => a.kind === "image" && a.image);
@@ -660,7 +667,7 @@ export class ChatHost {
       const images = attachments.flatMap((a) => (a.image && a.kind !== "image" ? [a.image] : []));
       c.preparing = false;
       // Meanwhile dropped (the window closed, New chat, its person is no owner any more): nothing starts for it.
-      if (this.conversations.get(clientId) !== c) return emit({ type: "done" });
+      if (this.conversations.get(c.window) !== c) return emit({ type: "done" });
       await c.agent.send(withAttachments(text, attachments), emit, { images, askPermission, ...(onUsage ? { onUsage } : {}) });
     })().catch((e: Error) => {
       c.preparing = false;
@@ -716,7 +723,7 @@ export class ChatHost {
    * compound or wrapped command) always gets a card, with Allow and Deny only. The card goes to every window of the
    * person in the chat and waits; the first answer from a window that was open before Claude Code started wins.
    */
-  private ask(clientId: string, conv: Conversation, req: PermissionAsk, signal: AbortSignal, emit: (e: ChatEvent) => void): Promise<PermissionReply> {
+  private ask(conv: Conversation, req: PermissionAsk, signal: AbortSignal, emit: (e: ChatEvent) => void): Promise<PermissionReply> {
     const d = describePermission(req.tool, req.input, (p) => this.rel(p), this.settingsAt());
     if (WRITE_TOOLS.has(req.tool) && d.path) {
       // Qixi's own settings are the person's (D0540): "Ask me first" would be worth little if an agent could write them.
@@ -737,7 +744,7 @@ export class ChatHost {
       const finish = (answer: PermissionAnswer | "cancelled", by?: string) => {
         if (!conv.waiting.delete(request.id)) return;
         signal.removeEventListener("abort", onAbort);
-        this.fanOut(clientId, { type: "permission_done", id: request.id, answer, ...(by ? { by } : {}) }, emit);
+        this.fanOut(conv.window, { type: "permission_done", id: request.id, answer, ...(by ? { by } : {}) }, emit);
         this.onWaiting();
       };
       const onAbort = () => {
@@ -755,24 +762,31 @@ export class ChatHost {
         cancel: onAbort,
       });
       signal.addEventListener("abort", onAbort, { once: true });
-      this.fanOut(clientId, { type: "permission", request }, emit);
-      this.onWaiting();
+      this.fanOut(conv.window, { type: "permission", request }, emit);
+      this.asks();
     });
+  }
+
+  /** A card waits for its person now, whoever asks: the one place that hears of it. */
+  private asks(): void {
+    this.onWaiting();
   }
 
   /**
    * An agent wants something only its person can allow (D0540, Arduino libraries): the same card, in the person's
    * window `window`, whichever model the agent is and whether or not it is the chat's own. True: allowed.
    */
-  askPerson(window: string, person: string, card: Pick<PermissionRequest, "tool" | "title" | "detail" | "reason" | "from">, o: { /** The agent's connection: gone, nobody waits for the answer. */ asker?: string; waitMs?: number } = {}): Promise<{ answer: PermissionAnswer | "cancelled"; by?: string }> {
+  askPerson(window: string, person: string, card: Pick<PermissionRequest, "tool" | "title" | "detail" | "reason" | "from">, o: { /** The agent's connection: gone, nobody waits for the answer. */ asker?: string; /** It is the chat's own AI (in process). */ own?: boolean; waitMs?: number } = {}): Promise<{ answer: PermissionAnswer | "cancelled"; by?: string }> {
     if ([...this.held.values()].filter((h) => h.person === person).length >= 3) return Promise.reject(new Error("Three of these wait for your person already: let them answer first"));
-    const conv = this.conversations.get(window), request: PermissionRequest = { id: `perm-${randomUUID().slice(0, 8)}`, ...card, offers: ["allow", "deny"], at: new Date().toISOString() };
+    const id = `perm-${randomUUID().slice(0, 8)}`, conv = this.conversations.get(window), request: PermissionRequest = { id, ...card, offers: ["allow", "deny"], at: new Date().toISOString() };
     // Kept from now: when the window itself is gone, the others that showed the card are still told.
     const shown = new Set(this.windowsOf(window));
     const tell = (e: ChatEvent) => {
+      // The window it is now: its person may have come back with another page (Q0250).
+      const now = this.held.get(id)?.window ?? conv?.window ?? window;
       if (conv?.agent.running && conv.tell) conv.tell(e);
-      else this.toWindow(window, e);
-      for (const w of new Set([...shown, ...this.windowsOf(window)])) if (w !== window) this.toWindow(w, e);
+      else this.toWindow(now, e);
+      for (const w of new Set([...shown, ...this.windowsOf(now)])) if (w !== now) this.toWindow(w, e);
     };
     return new Promise((done) => {
       const answer = (a: PermissionAnswer | "cancelled", by?: string) => {
@@ -784,9 +798,9 @@ export class ChatHost {
       };
       const timer = setTimeout(() => answer("cancelled"), o.waitMs ?? 10 * 60_000);
       timer.unref?.();
-      this.held.set(request.id, { window, person, since: conv?.since ?? Date.now(), request, answer, ...(o.asker ? { asker: o.asker } : {}) });
+      this.held.set(request.id, { window, person, since: conv?.since ?? Date.now(), request, answer, ...(o.asker ? { asker: o.asker } : {}), ...(o.own ? { own: true } : {}) });
       tell({ type: "permission", request });
-      this.onWaiting();
+      this.asks();
     });
   }
 
@@ -809,7 +823,8 @@ export class ChatHost {
       if (h.person !== person) throw new Error("That card is another person's");
       if (!h.request.offers.includes(answer)) throw new Error(`"${answer}" isn't offered for this request`);
       // As below: a connection the agent could have opened for itself after it began doesn't answer.
-      if (from && from.id !== h.window && from.since >= h.since) throw new Error("This window opened after the agent asked, so it can't answer; answer in the chat window that shows the card");
+      const conv = this.conversations.get(h.window);
+      if (from && answer !== "deny" && from.since >= h.since && (from.id !== h.window || (conv?.unproved && !h.own))) throw new Error("This window opened after the agent asked, so it can't answer; answer in the chat window that shows the card");
       return h.answer(answer, person);
     }
     for (const [window, c] of this.conversations) {
@@ -817,7 +832,10 @@ export class ChatHost {
       if (!w) continue;
       if (c.person !== person) throw new Error("That card is another person's");
       if (!w.request.offers.includes(answer)) throw new Error(`"${answer}" isn't offered for this request`);
-      if (from && from.id !== window && from.since >= c.since) throw new Error("This window opened after Claude Code started in that chat, so it can't answer its cards; answer in the chat's own window or one that was open before");
+      // Nor yes in a window that took the chat over without showing it is the page that asked: a command of Claude Code's could have opened it (Q0250).
+      const late = !!from && from.since >= c.since;
+      if (late && from.id !== window) throw new Error("This window opened after Claude Code started in that chat, so it can't answer its cards; answer in the chat's own window or one that was open before");
+      if (late && c.unproved && c.route.config.provider === "claude-code" && answer !== "deny") throw new Error("This window opened after Claude Code asked, so here you can only say no. Then write that it may go on, and it asks again");
       w.answer(answer, person);
       return;
     }
@@ -849,7 +867,21 @@ export class ChatHost {
     this.conversations.get(clientId)?.agent.stop();
   }
 
-  /** Forget a conversation (reset, or the human disconnected). */
+  /** Its person came back with another page (Q0250): the conversation, and the cards that wait in it, are that window's now. `proved`: it is the page that asked. */
+  move(from: string, to: string, proved: boolean): void {
+    const c = this.conversations.get(from);
+    if (!c || from === to) return;
+    this.conversations.delete(from);
+    this.conversations.set(to, c);
+    c.window = to;
+    if (proved) delete c.unproved;
+    else c.unproved = true;
+    for (const h of this.held.values()) if (h.window === from) h.window = to;
+    this.pendingModes.delete(from);
+    this.onWaiting();
+  }
+
+  /** Forget a conversation (reset, its person signed out, or gone for longer than an answer goes on: session.ts, Q0250). */
   drop(clientId: string, keepMode = true) {
     this.takeBack({ window: clientId });
     const conv = this.conversations.get(clientId);

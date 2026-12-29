@@ -78,7 +78,7 @@ function isHost(header: string | undefined, host: string): boolean {
 }
 
 /** Creates the HTTP server and listens on the port before anything else (see the top). */
-export async function listenEarly(o: { port: number; portFallback?: boolean; host?: string; quiet?: boolean; only?: string }): Promise<EarlyServer> {
+export async function listenEarly(o: { port: number; portFallback?: boolean; host?: string; quiet?: boolean; only?: string; socket?: string }): Promise<EarlyServer> {
   let handler: RequestListener | undefined;
   let failure: string | undefined;
   const waiting: [IncomingMessage, ServerResponse][] = [];
@@ -113,14 +113,19 @@ export async function listenEarly(o: { port: number; portFallback?: boolean; hos
   };
   http.on("upgrade", holdUpgrade);
 
+  // A Unix socket instead of a port, for a server's front alone (Q0144). Who comes in there is a program of this machine, and that is what
+  // a connection says of itself from here on, as on a port of 127.0.0.1: such a socket has no address of its own.
+  if (o.socket) http.on("connection", (s: Duplex) => void Object.defineProperty(s, "remoteAddress", { value: "127.0.0.1" }));
   const host = o.host ?? "127.0.0.1";
   const listen = (p: number) => new Promise<void>((ok, fail) => {
     const onError = (e: Error) => fail(e);
     http.once("error", onError);
-    http.listen(p, host, () => {
+    const listening = () => {
       http.off("error", onError);
       ok();
-    });
+    };
+    if (o.socket) http.listen(o.socket, listening);
+    else http.listen(p, host, listening);
   });
   try {
     await listen(o.port);
@@ -133,7 +138,7 @@ export async function listenEarly(o: { port: number; portFallback?: boolean; hos
   }
   return {
     http,
-    port: (http.address() as AddressInfo).port,
+    port: o.socket ? 0 : (http.address() as AddressInfo).port,
     get isReady() {
       return !!handler;
     },

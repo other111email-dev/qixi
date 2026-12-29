@@ -75,7 +75,8 @@ test("Niulang's 3D window at 360 px: Draw is in the row; wider, bar and key stri
   const page = await phone(browser, 360);
   await page.goto("/niulang/?item=ecc83-enclosure");
   const draw = page.getByRole("toolbar", { name: "Tools", exact: true }).getByRole("button", { name: "Draw", exact: true });
-  await expect(draw).toBeVisible({ timeout: 60_000 });
+  // While Niulang connects there is a bar already, whose Draw waits; the one that works comes with the connection, in its place.
+  await expect(draw).toBeEnabled({ timeout: 60_000 });
   await inReach(page, draw);
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/draw-first-3d-360.png` });
   await page.context().close();

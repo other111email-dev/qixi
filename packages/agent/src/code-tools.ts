@@ -2,7 +2,7 @@
  * Agent tools for a cell's programs and the live run (D0528): the same methods the Code view, the Plot and Niulang's
  * wired-up view use. An agent's run is its person's (D0532), so what it pauses or turns, the person sees pause and turn.
  */
-import { type CodeLogEntry, type CodeProgram, displayAsText, formatSi, type LiveInput, type LivePart, type LiveServo, type LiveState, type LiveTrace, missingLibrary, arduinoFacts, type SenseSource, type SourcesView, type TextFile } from "@zhinu/core";
+import { type CodeLogEntry, type CodeProgram, displayAsText, formatSi, type LiveInput, type LiveMotor, type LivePart, type LiveServo, type LiveState, type LiveTrace, missingLibrary, arduinoFacts, type SenseSource, type SourcesView, type TextFile } from "@zhinu/core";
 import { z } from "zod";
 import { armsText } from "./arm-tools.ts";
 import type { ToolContext, ToolDef } from "./tools.ts";
@@ -20,13 +20,14 @@ const logged = (e: CodeLogEntry) => `by ${e.by.kind === "agent" ? e.by.model : e
 
 export function programText(p: CodeProgram): string {
   const c = p.code, b = c.build;
-  const out = [`${p.name}: "${c.title}", for ${p.ref ?? "no Arduino Uno, Nano, Raspberry Pi Pico or ESP32-DevKitC in this schematic"}, files ${p.files.join(", ") || "none"} (main ${c.main}), ${BUILT[p.buildState]}. sourceHash ${p.sourceHash}`];
+  const out = [`${p.name}: "${c.title}", for ${p.ref ?? "no Arduino Uno, Nano, Raspberry Pi Pico, ESP32-DevKitC or ESP32-CAM in this schematic"}, files ${p.files.join(", ") || "none"} (main ${c.main}), ${BUILT[p.buildState]}. sourceHash ${p.sourceHash}`];
   if (p.written) out.push(`Last written ${logged(p.written)}`);
   if (p.built) out.push(`Last built ${logged(p.built)}`);
   if (c.summary) out.push(`Summary (${c.summary.by.kind === "agent" ? c.summary.by.model : c.summary.by.id}, ${c.summary.at.slice(0, 10)}${c.summary.sourceHash === p.sourceHash ? "" : "; the source changed since"}): ${c.summary.text}`);
   else out.push("No summary yet: write one with program_write once you have read the source.");
   if (b?.problems.length) out.push(...b.problems.slice(0, 30).map((x) => `  ${x.severity}${x.file ? ` ${x.file}:${x.line}` : ""}: ${x.text}`));
   if (p.pins.length) out.push("Pins against the schematic:", ...p.pins.map((x) => `  ${x.pin} ${x.use}${x.at ? ` (${x.at.file}:${x.at.line})` : ""} → ${x.net ? `${x.net}${x.parts.length ? ` (${x.parts.join(", ")})` : ""}` : "nothing"}${x.verdict === "check" ? `. CHECK: ${x.why ?? ""}` : ""}`));
+  if (p.before?.length) out.push("Before a run:", ...p.before.map((x) => `  ${x}`));
   return out.join("\n");
 }
 
@@ -69,6 +70,7 @@ const deviceText = (x: NonNullable<LivePart["device"]>): string => [
   x.why,
 ].filter(Boolean).join(", ");
 
+const motorText = (m: LiveMotor): string => (m.why ? `doesn't turn: ${m.why}` : `${m.stands ? "stands still" : `${m.rpm!.toFixed(1)} rpm`}, ${formatSi(m.amps ?? 0, "A")} on average`);
 export function liveText(s: LiveState | null): string {
   if (!s) return "No program is running (live_run with action start).";
   const out = [`${s.program} on ${s.ref}: ${s.status}${s.stopped ? ` (${s.stopped})` : ""} at ${s.t.toFixed(6)} s simulated, run up to ${s.reached.toFixed(3)} s${s.status === "playing" ? `, ${s.speed.toFixed(2)} × real time` : ""}.${s.error ? ` ${s.error}` : ""}`];
@@ -78,7 +80,7 @@ export function liveText(s: LiveState | null): string {
   const pins = Object.entries(s.pins).filter(([, p]) => p.mode !== "input" || p.volts > 0.01);
   if (pins.length) out.push(`Pins: ${pins.map(([n, p]) => `${n} ${p.mode} ${p.volts.toFixed(2)} V${p.duty !== undefined ? ` (on ${(p.duty * 100).toFixed(1)} % of the time)` : ""}`).join(", ")}`);
   out.push(`Nets, averaged over about 20 ms: ${Object.entries(s.nets).map(([n, v]) => `${n} ${v.toFixed(3)} V`).join(", ")}`);
-  const parts = Object.entries(s.parts).map(([r, p]) => `${r} ${[p.position !== undefined && `position ${p.position}`, p.pressed !== undefined && (p.pressed ? "pressed" : "not pressed"), p.amps !== undefined && `${formatSi(p.amps, "A")} on average`, p.servo && servoText(p.servo), p.device && deviceText(p.device), p.sound && (p.sound.hz > 0 ? `sounds at ${p.sound.hz.toFixed(1)} Hz (pitch only: loudness and tone aren't simulated)` : "silent"), p.warning].filter(Boolean).join(", ")}`);
+  const parts = Object.entries(s.parts).map(([r, p]) => `${r} ${[p.position !== undefined && `position ${p.position}`, p.pressed !== undefined && (p.pressed ? "pressed" : "not pressed"), p.amps !== undefined && `${formatSi(p.amps, "A")} on average`, p.servo && servoText(p.servo), p.motor && motorText(p.motor), p.driver && (p.driver.why ?? Object.entries(p.driver.does).map(([b, d]) => `bridge ${b} ${d}`).join(", ")), p.device && deviceText(p.device), p.sound && (p.sound.hz > 0 ? `sounds at ${p.sound.hz.toFixed(1)} Hz (pitch only: loudness and tone aren't simulated)` : "silent"), p.warning].filter(Boolean).join(", ")}`);
   if (parts.length) out.push(`Parts: ${parts.join("; ")}`);
   for (const [r, p] of Object.entries(s.parts)) {
     const d = p.device?.display, rows = d && !d.lines ? displayAsText(d) : [];
@@ -107,7 +109,7 @@ const sourcesText = (v: SourcesView): string =>
 export const CODE_TOOLS: ToolDef[] = [
   tool(
     "program_list",
-    "The open cell's programs (sketches for an Arduino Uno, Nano, Raspberry Pi Pico or ESP32-DevKitC, and programs loaded for a Pico): files, build state and errors, the summary, and every pin the code uses against the schematic's net on it. Start here for anything about the code that runs on a board. With `program` and `file`, the text of one source file.",
+    "The open cell's programs (sketches for an Arduino Uno, Nano, Raspberry Pi Pico, ESP32-DevKitC or ESP32-CAM, and programs loaded for a Pico): files, build state and errors, the summary, and every pin the code uses against the schematic's net on it. Start here for anything about the code that runs on a board. With `program` and `file`, the text of one source file.",
     { program: z.string().optional(), file: z.string().optional().describe('e.g. "knob-dimmer.ino"') },
     async (a, ctx) => {
       if (a.program && a.file) return textFile(a.file, await ctx.call("code.read", { program: a.program, file: a.file }));
@@ -119,7 +121,7 @@ export const CODE_TOOLS: ToolDef[] = [
   ),
   tool(
     "program_write",
-    "Make a program for the cell's Arduino Uno or Nano, its Raspberry Pi Pico (an Arduino sketch too: pins by GPIO number, A0 to A2 are GP26 to GP28) or its ESP32-DevKitC (Espressif's core 3: pins by GPIO number, analogRead gives 0 to 4095, PWM and servos with ledcAttach(pin, hertz, bits) and ledcWrite(pin, duty), no LED_BUILTIN; programs with WiFi, BLE, Wire or SPI build, but nothing answers them here: Wi-Fi, Bluetooth, I2C and SPI aren't simulated, nor touch pins, dacWrite and sigma-delta; and a loop() without delay() runs far slower than real time), or change one: source files written whole, its title, the part it runs on, or its summary (what it does, in a few plain sentences for a person who won't read the code; write it from the source, not from its name). Changing a file that is there needs `base_hash`, the sourceHash program_list gave when you read it, so someone else's change isn't lost; notes (.md, .txt) aren't in it, so those need `file_hashes`, the hash program_list gives with a file's text. When it says the file changed, read it again and work the other change in; never just write yours over it. A run in progress goes on with what was built. Say `why`, it is kept with the program. The Arduino core is there; so is any library in the person's Arduino folders, with what it needs in turn (Servo, Wire, SPI, DHT, …): just #include its header. One that isn't there: arduino_library_find, then arduino_library_add. Build it next with program_build.",
+    "Make a program for the cell's Arduino Uno or Nano, its Raspberry Pi Pico (an Arduino sketch too: pins by GPIO number, A0 to A2 are GP26 to GP28) or its ESP32-DevKitC (Espressif's core 3: pins by GPIO number, analogRead gives 0 to 4095, PWM and servos with ledcAttach(pin, hertz, bits) and ledcWrite(pin, duty), no LED_BUILTIN; programs with WiFi, BLE, Wire or SPI build, but nothing answers them here: Wi-Fi, Bluetooth, I2C and SPI aren't simulated, nor touch pins, dacWrite and sigma-delta; and a loop() without delay() runs far slower than real time), or its AI-Thinker ESP32-CAM (the same, with esp_camera.h and PSRAM: free pins on its header are IO12 to IO15 and IO2, IO4 is also the bright LED, IO16 is the PSRAM's, IO0 the camera's clock; the camera gives a test picture here; for motors use ledcAttach at 1 kHz, since a run follows every PWM edge), or change one: source files written whole, its title, the part it runs on, or its summary (what it does, in a few plain sentences for a person who won't read the code; write it from the source, not from its name). Changing a file that is there needs `base_hash`, the sourceHash program_list gave when you read it, so someone else's change isn't lost; notes (.md, .txt) aren't in it, so those need `file_hashes`, the hash program_list gives with a file's text. When it says the file changed, read it again and work the other change in; never just write yours over it. A run in progress goes on with what was built. Say `why`, it is kept with the program. The Arduino core is there; so is any library in the person's Arduino folders, with what it needs in turn (Servo, Wire, SPI, DHT, …): just #include its header. One that isn't there: arduino_library_find, then arduino_library_add. Build it next with program_build.",
     {
       program: z.string().describe('Its short name, e.g. "knob-dimmer" (letters, digits, "-")'),
       files: z.record(z.string(), z.string()).optional().describe('Name → whole text, e.g. {"knob-dimmer.ino": "…"}; the main .ino, and .h, .c, .cpp beside it'),
@@ -244,11 +246,11 @@ export const CODE_TOOLS: ToolDef[] = [
   ),
   tool(
     "live_input",
-    "Turn a pot (position 0 to 1, from its pin 1 to its pin 3) or press and release a button in the live run; or move what a sensor senses: `temperature` (°C), `humidity` (%RH) or `distance` (mm), for every sensor that senses the same thing (null hands it back to its source, sensor_source); or put in what another simulation found for a servo: `arm`, its angle in degrees, `draw`, its supply current in A (null hands either back to the servo's own figures; so does closing your connection, or sending nothing new for 10 s of play). The person sees it happen. After going back in time, this starts a new future from there.",
-    { ref: z.string().describe("e.g. RV1"), position: z.number().min(0).max(1).optional(), pressed: z.boolean().optional(), arm: z.number().nullable().optional(), draw: z.number().min(0).max(100).nullable().optional(), temperature: z.number().nullable().optional(), humidity: z.number().min(0).max(100).nullable().optional(), distance: z.number().min(0).nullable().optional(), run: RUN_ARG },
+    "Turn a pot (position 0 to 1, from its pin 1 to its pin 3) or press and release a button in the live run; or move what a sensor senses: `temperature` (°C), `humidity` (%RH) or `distance` (mm), for every sensor that senses the same thing (null hands it back to its source, sensor_source); or put in what another simulation found for a servo: `arm`, its angle in degrees, `draw`, its supply current in A (null hands either back to the servo's own figures; so does closing your connection, or sending nothing new for 10 s of play); or send text to the program with `serial`, `ref` the board (an ESP32 so far; end it with \n where the program reads lines). The person sees it happen. After going back in time, this starts a new future from there.",
+    { ref: z.string().describe("e.g. RV1"), position: z.number().min(0).max(1).optional(), pressed: z.boolean().optional(), arm: z.number().nullable().optional(), draw: z.number().min(0).max(100).nullable().optional(), temperature: z.number().nullable().optional(), humidity: z.number().min(0).max(100).nullable().optional(), distance: z.number().min(0).nullable().optional(), serial: z.string().min(1).max(256).optional(), run: RUN_ARG },
     async (a, ctx) => {
-      const given = (["position", "pressed", "arm", "draw", "temperature", "humidity", "distance"] as const).filter((k) => a[k] !== undefined);
-      if (given.length !== 1) throw new Error("Give one of position (a pot), pressed (a button), arm or draw (a servo), temperature, humidity or distance (a sensor)");
+      const given = (["position", "pressed", "arm", "draw", "temperature", "humidity", "distance", "serial"] as const).filter((k) => a[k] !== undefined);
+      if (given.length !== 1) throw new Error("Give one of position (a pot), pressed (a button), arm or draw (a servo), temperature, humidity or distance (a sensor), or serial (text for the program)");
       return liveText(await ctx.call("live.input", { ref: a.ref, input: { kind: given[0]!, value: a[given[0]!] } as LiveInput, ...meant((await ctx.call("live.state", {})).state, a.run) }));
     },
   ),

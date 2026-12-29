@@ -15,6 +15,7 @@
  */
 import { z } from "zod";
 import type { PlotData, PlotTrace } from "./plot.ts";
+import { MOTOR_SPEED } from "./dc-motor.ts";
 import { magDb, parseRaw, phaseDeg, type RawPlot } from "./sim-raw.ts";
 import type { SpiceNetlist } from "./spice.ts";
 
@@ -225,6 +226,7 @@ export function plotsFrom(plot: RawPlot, netlist: Pick<SpiceNetlist, "nodes" | "
   const idx = thin(xv.real.map((_, i) => i));
   const x = idx.map((i) => xv.real[i]!);
   const byName = new Map(netlist.elements.map((e) => [e.name.toLowerCase(), e]));
+  const speeds = new Map(netlist.elements.flatMap((e) => (e.motor ? e.pins : []).filter((p) => p.port === MOTOR_SPEED).map((p) => [p.node.toLowerCase(), e.ref] as const)));
   const mag: PlotTrace[] = [];
   const ph: PlotTrace[] = [];
   for (const raw of rest) {
@@ -236,7 +238,10 @@ export function plotsFrom(plot: RawPlot, netlist: Pick<SpiceNetlist, "nodes" | "
     const net = vm ? nets.get(vm[1]!) : v.type === "voltage" ? nets.get(v.name) : undefined;
     let name: string | undefined;
     let unit = "V";
-    if (net !== undefined) {
+    // A DC motor's speed (Q0150), under the name the live run gives it.
+    const motor = vm || v.type === "voltage" ? speeds.get((vm ? vm[1]! : v.name).toLowerCase()) : undefined;
+    if (motor) [name, unit] = [`speed(${motor})`, "rpm"];
+    else if (net !== undefined) {
       if (isUnconnected(net)) continue;
       name = `V(${net})`;
     } else {

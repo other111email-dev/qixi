@@ -3,7 +3,7 @@
  * on a server whose owner set a service up; elsewhere it shows nothing.
  */
 import { useCallback, useEffect, useState } from "react";
-import { type AccessAccount, type AccessMe, SERVICE_NAME, type SignInService } from "@zhinu/core";
+import { type AccessAccount, type AccessMe, ownAccess, SERVICE_NAME, type SignInService } from "@zhinu/core";
 import type { SettingsClient } from "./sections.tsx";
 
 export const accountText = (a: AccessAccount) => `${SERVICE_NAME[a.service]}${a.name ? ` (${a.name})` : ""}`;
@@ -11,7 +11,7 @@ export const accountText = (a: AccessAccount) => `${SERVICE_NAME[a.service]}${a.
 export function OwnAccounts({ client }: { client: SettingsClient }) {
   const [me, setMe] = useState<AccessMe>();
   const [error, setError] = useState("");
-  const load = useCallback(() => client.call("access.me", {}).then(setMe, (e: Error) => setError(e.message)), [client]);
+  const load = useCallback(() => ownAccess(client).then(setMe, (e: Error) => setError(e.message)), [client]);
   useEffect(() => void load(), [load]);
   const accounts = me?.accounts ?? [], more = (me?.services ?? []).filter((s) => !accounts.some((a) => a.service === s));
   if (!accounts.length && !more.length) return error ? <p className="error" role="alert">{error}</p> : null;

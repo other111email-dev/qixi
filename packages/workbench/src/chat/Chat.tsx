@@ -7,15 +7,18 @@
  */
 import { type ChatAgentState, CLAUDE_CODE_MODE_DEFAULT, claudeCodeModeInfo, claudeCodeMoreThanUsual, type ClaudeCodeMode, type ChatAttachment, type ChatFocus, FILE_FOR_YOU_RE, PERMISSION_ANSWERS, type PermissionRequest, TASKS_ROOM } from "@zhinu/core";
 import { ChatClaudeCodeCtx } from "./claude-code-mode.tsx";
+import { createPortal } from "react-dom";
 import { Fragment, type ReactNode, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { type ChatHost, SHOW_PERMISSION_EVENT, type SlashCommand, type SlashContext } from "../adapters.ts";
-import { type ChatItem, type ChatStore, type ShownAttachment, shownOf, shownSaved } from "./chat-store.ts";
+import { LINE_WENT } from "./chat-kept.ts";
+import { type ChatItem, type ChatStore, answered, newAsk, type ShownAttachment, shownOf, shownSaved } from "./chat-store.ts";
 import { downloadFromKb, firstTime } from "../kb-download.ts";
 import { commandName, isChatCommand, modelText } from "./commands.ts";
-import { keepOverReload, useConnectionLost, useStayWhile } from "../reconnect.ts";
+import { keepOverReload, useConnectionLost } from "../reconnect.ts";
 import { MAYBE_DONE, plainError } from "../plain-error.ts";
 import { imageFiles, pdfFiles } from "./images.ts";
 import { Markdown } from "./Markdown.tsx";
+import type { AiShort } from "./AiPicker.tsx";
 import { AGENT_MODES, type AgentMode, agentModeInfo } from "./agent-modes.ts";
 import { askQueue, chatQueue, onChatQueued } from "./queue.ts";
 import { boxText } from "./box-text.ts";
@@ -33,6 +36,8 @@ import { inkToChat } from "../media/talk-send.ts";
 const TaskPane = lazyPanel(() => import("./rooms/TaskPane.tsx"), "TaskPane");
 const RoomPane = lazyPanel(() => import("./rooms/RoomPane.tsx"), "RoomPane");
 
+/** Of a question from before Qixi kept why. */
+export const NO_ANSWER = "This question has no answer.";
 type Saved = Awaited<ReturnType<ChatHost["history"]>>;
 /**
  * A saved chat as the transcript shows it (D0057). No "Now on: …" line any more (batch 25 L7, Zhinü D0456, amending
@@ -42,7 +47,11 @@ type Saved = Awaited<ReturnType<ChatHost["history"]>>;
 export const savedItems = (h: Saved): ChatItem[] => {
   const out: ChatItem[] = [];
   for (const x of h) {
-    out.push({ kind: "user", text: x.question, ...(x.attachments?.length ? { attachments: x.attachments.map(shownSaved) } : {}) }, { kind: "text", text: x.answer });
+    out.push({ kind: "user", text: x.question, ...(x.attachments?.length ? { attachments: x.attachments.map(shownSaved) } : {}) });
+    if (x.answer.trim()) out.push({ kind: "text", text: x.answer });
+    // Never an empty answer without a word (Qixi Q0250): why it isn't whole, and the way to ask again.
+    const ended = x.ended ?? (x.answer.trim() || x.cards?.length ? undefined : NO_ANSWER);
+    if (ended !== undefined) out.push({ kind: ended.startsWith("You stopped") ? "info" : "error", text: ended, again: { text: x.question, ...(x.attachments?.length ? { files: true as const } : {}) } });
     // Step cards (Zhinü D0493): the app draws them (`renderItem`, custom "steps").
     for (const c of x.cards ?? []) out.push({ kind: "custom", type: "steps", data: c });
   }
@@ -94,6 +103,8 @@ export interface ChatProps {
   person?: string;
   /** The first message, Markdown (no model needed). */
   welcome: string;
+  /** Buttons over the welcome, for renderActions: what somebody new can begin with. */
+  welcomeActions?: unknown[];
   /** The welcome is hidden (settings are open). */
   hideWelcome?: boolean;
   /** A row under the window's bar for the app's own chips (Zhinü: the Unit chip); hidden while empty. */
@@ -113,7 +124,8 @@ export interface ChatProps {
   /** Whose AI answers (Q0080: this computer's own, the server's, the person's): what the chat knows of its agent is read again when it changes. */
   whoseAi?: string | undefined;
   /** The model, first in the line under the box; a click opens the model settings (`open`: they are open). */
-  model?: { label: string; title?: string; open?: boolean; onClick(): void };
+  /** `short`: what a phone's button beside the chat's line offers at once. */
+  model?: { label: string; title?: string; open?: boolean; short?: AiShort[]; /** It can answer in this box now. */ answers?: boolean; /** What could answer while the chosen one can't. */ instead?: AiShort | undefined; onClick(): void };
   /** The model's effort, when the provider has one ("high"). */
   effort?: string | undefined;
   /** How full the model's context is (0–1), when the host knows; the ring under the box shows it. */
@@ -176,7 +188,8 @@ export function Chat(p: ChatProps) {
   const running = useSyncExternalStore(store.subscribe, () => store.running);
   const queued = useSyncExternalStore(store.subscribe, () => store.queued);
   const sendingQueued = useSyncExternalStore(store.subscribe, () => store.sendingQueued);
-  const inBar = useSyncExternalStore(chatBar.subscribe, () => !!chatBar.get().inBar);
+  // On a phone ☰ is in the whole chat's own head (PhoneFoot.tsx).
+  const phoneHead = usePhoneLayout(), inBar = useSyncExternalStore(chatBar.subscribe, () => !!chatBar.get().inBar) || phoneHead;
   const list = useRef<HTMLDivElement>(null);
   const attachInput = useRef<HTMLInputElement>(null);
   // Claude Code in the chat (Qixi Q0015): its mode for this chat and the cards already waiting (a second window, a
@@ -351,6 +364,11 @@ export function Chat(p: ChatProps) {
   // current chat, again whenever what is open changes (its chats are elsewhere), unless an answer is coming.
   // Where the running answer's question was asked (review fix 3).
   const askedKey = useRef<unknown>(undefined);
+  /** An answer that goes on in Qixi, or ended while no page was there, comes back into the talk; and whether the last question reached Qixi (Q0250). */
+  const goesOn = async (h: Saved) => {
+    const ask = store.asked?.id, r = await host?.now?.(ask, h.at(-1)?.at);
+    if (r?.arrived !== undefined && store.asked?.id === ask) store.kept.arrived(r.arrived);
+  };
   useEffect(() => {
     if (!host) return;
     // An answer is coming while the design or item changes: the transcript stays, so mark the move now (D0447). The
@@ -371,7 +389,8 @@ export function Chat(p: ChatProps) {
       return;
     }
     const acted = commandsRun.current;
-    host.history().then((h) => {
+    // In a moment: what the page kept over a reload (the question it had asked) is put back in the same breath as this runs.
+    Promise.resolve().then(() => host.history(store.asked?.id)).then((h) => {
       if (store.running || (store.sent && store.historyKey === key)) return;
       // A "/" command answered while the saved chat was loading (Niulang's waits for the session to know the open
       // item): the person is already working here, so don't put the saved chat over it.
@@ -379,8 +398,11 @@ export function Chat(p: ChatProps) {
       store.sent = false;
       store.historyKey = key;
       shownAt.current = commandsRun.current;
-      store.set(h.length ? [...savedItems(h), ...(p.historyNote ? [{ kind: "info" as const, text: p.historyNote }] : [])] : []);
-    }, () => undefined);
+      const saved = savedItems(h);
+      store.lastSaved = saved.slice(saved.findLastIndex((x) => x.kind === "user"));
+      store.set([...(h.length ? [...saved, ...(p.historyNote ? [{ kind: "info" as const, text: p.historyNote }] : [])] : []), ...store.stays()]);
+      return goesOn(h);
+    }).catch(() => undefined);
   }, [host, p.historyKey]);
 
   useEffect(() => {
@@ -434,8 +456,6 @@ export function Chat(p: ChatProps) {
     return onChatQueued(drain);
   }, [p.commandsReady]);
 
-  /** The line saying that the message still in the box wasn't sent; the next try takes it off. */
-  const notSent = useRef<ChatItem>(undefined);
   const here = useRef(true);
   useEffect(() => { here.current = true; return () => void (here.current = false); }, []);
   /** False: it wasn't sent. From the box (`boxed`) it then leaves the transcript, and stays in the box (batch 47 item 7). */
@@ -451,7 +471,12 @@ export function Chat(p: ChatProps) {
       return false;
     }
     p.clearError?.();
-    const again = () => void sendText(t, spoken);
+    /** The app asks something first. Meanwhile the message stands in the box, as if nobody had sent it, so that nothing loses it (a reload, "Not now"); a yes sends what stands there then. */
+    const inBox = (): boolean => {
+      if (!boxed) boxText.set((x) => (x.trim() ? `${raw}\n${x}` : raw));
+      return !boxed;
+    };
+    const again = () => void boxText.send((x) => (spoken && x === raw ? sendLive.current(x, true, true) : typedLive.current(x)));
     // Ink drawn in what's open since the last message goes with it, the newest stroke too (D0375): the 18:39 line
     // drawn just before Send was missed when only "Show the chat" gathered ink.
     const fresh = await inkToChat.collect({});
@@ -461,11 +486,11 @@ export function Chat(p: ChatProps) {
     }
     if (p.beforeSend && !p.beforeSend(t, spoken, store.pending, again)) {
       toMine.current(); // one from the queue, while a room is open: what the app asks stands in the person's own chat
-      return true; // the app asks, then sends it
+      return inBox();
     }
     fresh?.commit();
     chatClock.sent();
-    const before = store.sent, own = store.pending;
+    const before = store.sent, own = store.pending, ask = newAsk();
     store.sent = true;
     store.historyKey = p.historyKey;
     askedKey.current = p.historyKey;
@@ -477,36 +502,44 @@ export function Chat(p: ChatProps) {
       const g = store.removedGps.get(a);
       return g?.keep ? { ...a, text: `${a.text ? `${a.text}\n` : ""}Location where it was taken: ${g.lat}, ${g.lon}` } : a;
     }), ...extra];
+    store.asked = { id: ask, raw, text: t, files: store.pending.length };
     // On its way it is nowhere else, a PDF without a word too: no reload until it is there, or back in the box.
-    const sent = keepOverReload({ keep: () => false });
+    const sent = keepOverReload({ keep: () => "wait" });
     store.pending = [];
     store.seen.pending = 0;
     const said: ChatItem = { kind: "user", text: spoken ? `🎤 ${t}` : t, ...(attachments.length ? { attachments: attachments.map(shownOf) } : {}) };
-    store.set([...store.items.filter((x) => x !== notSent.current), said], true);
+    store.set([...store.items.filter((x) => x !== store.notSent), said], true);
     try {
       // Where the person is (D0447): the app's part (design or item) and the window in front; the server adds what it knows.
       const focus = { ...p.focus?.(), ...(chatBar.get().front ? { window: chatBar.get().front } : {}) };
-      await host.send(t, attachments, Object.keys(focus).length ? focus : undefined);
+      await host.send(t, attachments, Object.keys(focus).length ? focus : undefined, ask);
+      // Its answer may be over by now.
+      if (store.asked?.id === ask) store.asked = store.running ? { ...store.asked, there: true } : answered(store.asked);
     } catch (e) {
+      // Only when the line went nobody knows; the page asks when it is back.
+      if (plainError(e) !== MAYBE_DONE && store.asked?.id === ask) store.asked = undefined;
       if (p.sendFailed?.(e as Error, t, spoken, attachments, again)) {
         // Its pictures wait again, for the person's yes.
         if (fromQueue) store.seen.pending = store.pending.length;
-        return true;
+        store.sent = before;
+        p.onNotSent?.();
+        return inBox();
       }
       if (!here.current) boxed = false; // the box went with the chat's window: the message stays in the transcript
       const why = plainError(e);
-      const line: ChatItem = { kind: "error", text: why === MAYBE_DONE ? "The connection went before the answer came, so this message may have been sent or not." : `Not sent. ${why}` };
+      const line: ChatItem = { kind: "error", text: why === MAYBE_DONE ? LINE_WENT : `Not sent. ${why}` };
       if (boxed) {
-        notSent.current = line;
+        store.notSent = line;
         store.sent = before;
         store.pending = [...own, ...store.pending];
         p.onNotSent?.();
-      } else store.unsent.add(said);
+      } else store.unsent.add(said).add(line);
       store.set([...store.items.filter((x) => !boxed || x !== said), line], false);
       return false;
     } finally {
       sent();
     }
+    store.wentOn();
     return true;
   };
   if (p.sendRef) p.sendRef.current = sendText;
@@ -526,10 +559,10 @@ export function Chat(p: ChatProps) {
     };
   }, [host]);
 
-  // The connection went in the middle of an answer: it won't go on here. What is queued stays, to copy.
+  // The connection went in the middle of an answer: it goes on in Qixi, and the page that comes back shows it (Q0250). What is queued stays, to copy.
   const lost = !!useConnectionLost();
   useEffect(() => {
-    if (lost && store.running) store.set([...store.items, { kind: "error", text: "The connection went before the answer was finished." }], false);
+    if (lost && store.running) store.set([...store.items, { kind: "info", text: "The connection went. Qixi goes on with this answer: it shows here once the page is connected again.", shown: true }], false);
   }, [lost, store]);
   // Messages queued while an answer runs (Ctrl+Enter, like Claude desktop; D0444): sent one at a time, in order, once
   // the answer ends. × takes one back out. "/" commands never wait: they run at once.
@@ -569,16 +602,60 @@ export function Chat(p: ChatProps) {
     return true;
   };
 
+  const typedLive = useRef(send);
+  typedLive.current = send;
+
+  /** The question of an answer that isn't whole, once more. One that had pictures goes back into the box: they have to be added again. */
+  const askAgain = (q: { text: string; files?: true }) => {
+    if (!q.files) return void sendText(q.text, false);
+    boxText.set((x) => (x.trim() ? `${q.text}\n${x}` : q.text));
+    store.set([...store.items, { kind: "info", text: "Your question is in the box again. Add its pictures or files, then send it." }]);
+  };
+  const lastAsked = items.findLastIndex((x) => x.kind === "user");
+
   const newChat = () => {
     if (!chats) return;
     void chats.reset().then(() => setFresh((n) => n + 1), () => undefined); // it starts in the person's usual mode
     store.sent = false;
     store.pending = [];
+    store.asked = store.lastSaved = undefined;
     store.set([], false);
     if (!side) closeList();
   };
   // A phone's button beside the line (Q0126) lists the rooms and says which one is written to.
   useEffect(() => chatBar.set({ rooms }), [rooms?.list, rooms?.room, rooms?.tasks]);
+  // In a shared room the choice opens when it is asked for there: open from the start (somebody without an AI) it would lie over what people write.
+  const [aiIn, setAiIn] = useState<string>();
+  const aiHere = !!p.model?.open && room !== undefined && aiIn === room;
+  const chooseHere = () => {
+    setAiIn(room);
+    if (aiHere || !p.model?.open) p.model?.onClick();
+  };
+  useEffect(() => {
+    if (!p.model?.open) setAiIn(undefined);
+  }, [p.model?.open]);
+  // One list, drawn into an element that goes along: what was typed in it, and a key that is shown once, stay when a room is opened.
+  const [aiEl] = useState(() => (typeof document === "undefined" ? undefined : Object.assign(document.createElement("div"), { className: "chat-over-in" })));
+  // It lies over the conversation, so it says how it goes away (Ben, 2026-12-28: "no way to close that top thing").
+  const closeAi = !!p.aboveList && !!p.model?.open && (
+    <div className="chat-over-head"><b>Which AI answers</b><button type="button" className="mini" aria-label="Close the list of AIs" onClick={() => p.model?.onClick()}>Close</button></div>
+  );
+  // A message the chosen AI can't take (one's own coding agent doesn't read this box) goes to one that can, with one click.
+  const instead = p.model?.instead;
+  const sendWith = async (ai: AiShort) => {
+    const r = await ai.pick();
+    if (r.why) store.set([...store.items, { kind: "error", text: r.why }]);
+    if (!r.answers) return;
+    if (model.current?.open) model.current.onClick();
+    await boxText.send((t) => {
+      const words = t.trim() || (store.pending.length ? "Look at what I drew." : "");
+      return !!words && sendLive.current(words, false, true);
+    });
+  };
+  // Which AI answers is in that button's list too: on a phone nobody looked for it in the whole chat (Ben, 2026-12-28).
+  const model = useRef(p.model);
+  model.current = p.model;
+  useEffect(() => chatBar.set({ ai: p.model && { label: p.model.label, answers: !!p.model.answers, short: p.model.short ?? [], choose: () => void (model.current && !model.current.open && model.current.onClick()) } }), [p.model?.label, p.model?.answers, p.model?.short?.map((x) => `${x.on}${x.label}`).join("|")]);
   const phone = usePhoneLayout();
   const chatList = chats && (side || listOpen) && (
     <ChatChats
@@ -597,7 +674,11 @@ export function Chat(p: ChatProps) {
         rooms?.open(undefined);
         store.sent = false;
         store.historyKey = p.historyKey;
-        store.set(savedItems(h), false);
+        const saved = savedItems(h);
+        store.lastSaved = saved.slice(saved.findLastIndex((x) => x.kind === "user"));
+        store.asked = undefined;
+        store.set(saved, false);
+        void goesOn(h).catch(() => undefined);
         setOpened((n) => n + 1);
         if (!side) closeList();
       }}
@@ -610,7 +691,8 @@ export function Chat(p: ChatProps) {
     <div className={`chat-frame${side ? " with-side" : ""}`} ref={frame}>
     {side && chatList}
     {rooms && room === TASKS_ROOM && <TaskPane rooms={rooms} head={chats && !inBar ? menuButton : undefined} over={!side && chatList} />}
-    {rooms && room !== undefined && room !== TASKS_ROOM && <RoomPane key={room} rooms={rooms} room={room} narrow={frameW > 0 && frameW < 420} head={chats && !inBar ? menuButton : undefined} over={!side && chatList} />}
+    {rooms && room !== undefined && room !== TASKS_ROOM && <RoomPane key={room} rooms={rooms} room={room} narrow={frameW > 0 && frameW < 420} head={chats && !inBar ? menuButton : undefined} over={!side && chatList} ai={p.model && <><ModelButton model={{ ...p.model, open: aiHere, onClick: chooseHere }} />{p.model.answers && <span className="muted">answers in Only me</span>}</>} aiList={aiHere && <AiPlace el={aiEl} />} />}
+    {aiEl && createPortal(<ChatClaudeCodeCtx.Provider value={claudeCode}>{closeAi}{p.aboveList}</ChatClaudeCodeCtx.Provider>, aiEl)}
     <div
       className="chat"
       hidden={room !== undefined}
@@ -641,12 +723,16 @@ export function Chat(p: ChatProps) {
       {/* The transcript's own box: a list of chats over it ends above the message box, whatever its width. */}
       <div className="chat-middle">
         {!side && room === undefined && chatList}
-        <ChatClaudeCodeCtx.Provider value={claudeCode}>{p.aboveList}</ChatClaudeCodeCtx.Provider>
+        {room === undefined && <AiPlace el={aiEl} />}
         <div className="chat-list" ref={list}>
+          {items.length === 0 && !p.hideWelcome && !!p.welcomeActions?.length && p.renderActions?.(p.welcomeActions)}
           {items.length === 0 && !p.hideWelcome && <Markdown className="msg msg-ai chat-welcome" text={p.welcome} />}
-          {items.map((it, i) => p.renderItem?.(it, i, items) ?? <DefaultItem key={i} it={it} p={p} />)}
+          {items.map((it, i) => p.renderItem?.(it, i, items) ?? <DefaultItem key={i} it={it} p={p} {...(!running && i > lastAsked ? { onAgain: askAgain } : {})} />)}
           {running && <div className="muted chat-thinking">Working…</div>}
           {p.error && <div className="msg-error">{p.error}</div>}
+          {instead && !running && !!store.notSent && items.at(-1) === store.notSent && (
+            <div className="chat-actions chat-instead"><button type="button" className="primary" onClick={() => void sendWith(instead)}>Send it to {instead.label}</button></div>
+          )}
         </div>
       </div>
 
@@ -663,7 +749,7 @@ export function Chat(p: ChatProps) {
         </div>
       )}
       {p.belowAttachments}
-      <input ref={attachInput} type="file" accept="image/png,image/jpeg,image/webp,image/gif,application/pdf" multiple hidden aria-label="Attach images or PDFs" onChange={(e) => { void store.addImages([...(e.target.files ?? [])], "file"); e.target.value = ""; }} />
+      <input data-kept ref={attachInput} type="file" accept="image/png,image/jpeg,image/webp,image/gif,application/pdf" multiple hidden aria-label="Attach images or PDFs" onChange={(e) => { void store.addImages([...(e.target.files ?? [])], "file"); e.target.value = ""; }} />
       {p.aboveInput}
       {queued.length > 0 && (
         <div className="chat-queued" aria-label="Waiting to send">
@@ -674,12 +760,12 @@ export function Chat(p: ChatProps) {
                 {q.held && <button type="button" className="mini" title="It goes with what is open now" aria-label={`Send “${q.text}” now`} onClick={() => store.release(i, p.historyKey)}>Send</button>}
                 <button type="button" className="chip-x" aria-label={`Unqueue “${q.text}”`} onClick={() => store.unqueue(i)}>×</button>
               </span>
-              {q.held && <span className="muted" role="status">Not sent: you wrote it with something else open.</span>}
+              {q.held && <span className="muted" role="status">{q.why}</span>}
             </Fragment>
           ))}
         </div>
       )}
-      <ChatInput running={running} hasPending={pending.length > 0} onSend={send} onStop={p.onStop} placeholder={phone ? p.placeholder.replace(/\s*\(Enter.*$/, "").replace(", under this box", " in the whole chat") : p.placeholder} insert={p.insert} leading={<PlusMenu onFile={() => attachInput.current?.click()} {...(p.onCamera ? { onCamera: p.onCamera } : {})} items={p.plusItems ?? []} />}>
+      <ChatInput running={running} hasPending={pending.length > 0} onSend={send} onStop={p.onStop} placeholder={phone ? p.placeholder.replace(/\s*\(Enter.*$/, "").replace(/^(First choose an AI|You chat in your own coding agent).*$/, "Choose an AI to chat") : p.placeholder} insert={p.insert} leading={<PlusMenu onFile={() => attachInput.current?.click()} {...(p.onCamera ? { onCamera: p.onCamera } : {})} items={p.plusItems ?? []} />}>
         {p.inputExtra}
       </ChatInput>
       <ChatLine model={p.model} effort={p.effort} agentChanges={p.agentChanges} claudeCode={claudeCode?.mode} usual={p.claudeCodeUsual ?? CLAUDE_CODE_MODE_DEFAULT} running={running} fill={p.contextFill} />
@@ -765,6 +851,9 @@ export function PermissionCard({ request: r, answered, by, onAnswer }: { request
   );
 }
 
+/** Which AI answers; a click opens the choice. */
+const ModelButton = ({ model, more = "" }: { model: NonNullable<ChatProps["model"]>; more?: string }) => <button type="button" className="chat-line-item chat-model" onClick={model.onClick} aria-pressed={!!model.open} title={`${model.title ?? "The model; click for its settings"}${more}`}>{model.label}</button>;
+
 /**
  * The quiet line under the message box (batch 23 item 2, D0444; Claude desktop's): the model (a click opens its
  * settings, Claude Code's mode among them), the effort, the Auto / Propose menu and a ring (how full the context is, or spinning while an answer
@@ -777,7 +866,7 @@ function ChatLine({ model, effort, agentChanges, claudeCode, usual, running, fil
   const pct = fill === undefined ? undefined : Math.round(Math.min(1, Math.max(0, fill)) * 100);
   return (
     <div className="chat-line" aria-label="Chat settings">
-      {model && <button type="button" className="chat-line-item chat-model" onClick={model.onClick} aria-pressed={!!model.open} title={`${model.title ?? "The model; click for its settings"}${cc ? ` Claude Code: ${cc.label}.` : ""}`}>{model.label}</button>}
+      {model && <ModelButton model={model} more={cc ? ` Claude Code: ${cc.label}.` : ""} />}
       {effort && <span className="chat-line-item chat-effort" title="The model's effort (in the model settings)">{effort}</span>}
       {agentChanges && <AgentChangesMenu {...agentChanges} />}
       {cc && claudeCodeMoreThanUsual(cc.value, usual) && (
@@ -814,7 +903,7 @@ function PlusMenu({ onFile, onCamera, items }: { onFile: () => void; onCamera?: 
 }
 
 /** How an item looks unless the app draws it. */
-function DefaultItem({ it, p }: { it: ChatItem; p: ChatProps }) {
+function DefaultItem({ it, p, onAgain }: { it: ChatItem; p: ChatProps; onAgain?: (q: { text: string; files?: true }) => void }) {
   if (it.kind === "user")
     return (
       <div className="msg msg-user">
@@ -848,8 +937,9 @@ function DefaultItem({ it, p }: { it: ChatItem; p: ChatProps }) {
   return (
     <div>
       {/* A command's answer is Markdown (`code`, **bold**); other notes stay plain text. */}
-      {it.actions || /[`*]/.test(it.text) ? <Markdown className={`msg-${it.kind}`} text={it.text} /> : <div className={`msg-${it.kind}`}>{it.text}</div>}
+      {it.actions || /[`*]/.test(it.text) || (it.kind === "info" && (it.again || it.shown)) ? <Markdown className={`msg-${it.kind}`} text={it.text} /> : <div className={`msg-${it.kind}`}>{it.text}</div>}
       {it.actions && p.renderActions?.(it.actions)}
+      {it.again && onAgain && <div className="chat-actions"><button type="button" className="mini" onClick={() => onAgain(it.again!)}>Ask again</button></div>}
     </div>
   );
 }
@@ -898,10 +988,16 @@ export function scannerTimed(times: readonly number[]): boolean {
  * then + at the bottom left and [↑ send | ■ stop] [mic] at the bottom right. Enter sends, Shift+Enter is a new line;
  * while an answer runs the box stays open and Ctrl+Enter queues the message.
  */
+/** Where the list of AIs stands now: over the own conversation or over a room's. */
+function AiPlace({ el }: { el: HTMLElement | undefined }) {
+  const at = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => void (el && at.current?.append(el)), [el]);
+  return <div className="chat-over" ref={at} />;
+}
+
 export function ChatInput({ running, hasPending, onSend, onStop, placeholder, insert = noInsert, leading, children }: { leading?: ReactNode; running: boolean; hasPending: boolean; onSend: (t: string, how: { queue?: boolean; scanned?: boolean }) => boolean | Promise<boolean>; onStop: () => void; placeholder: string; insert?: ChatInsert | undefined; children?: ReactNode }) {
   // The box can be drawn anew in another place (a phone turned, Q0126): the words go with it.
   const text = useSyncExternalStore(boxText.subscribe, boxText.get), setText = boxText.set;
-  useStayWhile(!!text.trim() || hasPending);
   const box = useRef<HTMLTextAreaElement>(null);
   // When each printable key of this message came (from an empty box): a scanner's burst sets a unit (D0444).
   const keyTimes = useRef<number[]>([]);
@@ -956,7 +1052,7 @@ export function ChatInput({ running, hasPending, onSend, onStop, placeholder, in
       }}
     >
       <div className="chat-box" onClick={(e) => { if (e.target === e.currentTarget) box.current?.focus(); }}>
-        {/* What is in it holds the page (useStayWhile above); what was sent is no reason to stay (reconnect.ts). */}
+        {/* What is in it is kept over a reload (chat-kept.ts). */}
         <textarea
           data-kept
           ref={box}

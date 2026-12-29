@@ -2,7 +2,7 @@
  * "Pins, compared with the schematic" (D0528): the pins a program names in its source, constants followed, and the ones it
  * really set in a short run after its last build, each against the net the schematic puts on it.
  */
-import { type CodePin, type CodeTarget, ESP32_ANALOG, ESP32_GPIOS, type QuickNetlist } from "@zhinu/core";
+import { type CodePin, type CodeTarget, ESP32_ANALOG, ESP32_GPIOS, ESP32CAM_LIGHTS, esp32camInside, type QuickNetlist } from "@zhinu/core";
 import { bare } from "./source-text.ts";
 import type { LiveJob, LiveVar } from "./live-types.ts";
 import type { ElfInfo } from "./elf.ts";
@@ -11,7 +11,7 @@ type Use = CodePin["use"];
 /** Whose names a program's pins have. */
 type Chip = "avr" | "pico" | "esp32";
 /** What a program for this target calls its pins by. */
-export const chipOf = (t: CodeTarget): Chip => (t === "pico" || t === "esp32" ? t : "avr");
+export const chipOf = (t: CodeTarget): Chip => (t === "esp32cam" ? "esp32" : t === "pico" || t === "esp32" ? t : "avr");
 /** The ESP32's A0 and up, by GPIO: the core's variants/esp32/pins_arduino.h (3.3.8). */
 const ESP32_A: Record<number, number> = { 0: 36, 3: 39, 4: 32, 5: 33, 6: 34, 7: 35, 10: 4, 11: 0, 12: 2, 13: 15, 14: 13, 15: 12, 16: 14, 17: 27, 18: 25, 19: 26 };
 /** A GPIO as the DevKitC names its pin. */
@@ -120,7 +120,9 @@ export function pinRows(named: ReturnType<typeof pinsInSource>, net: QuickNetlis
     const held = n === undefined ? undefined : net!.fixed[n];
     if (!w && net && !net.analog && /^A[67]$/.test(pin)) w = `This board has no ${pin}: an Arduino Nano has.`;
     if (!w && /^A[67]$/.test(pin) && use !== "analog-in") w = `${pin} is an analog input only: analogRead works on it, and nothing else does.`;
-    if (!w && net && !n && use !== "serial" && pin !== "GP25") w = `Nothing is wired to ${pin} in the schematic.`;
+    const own = net?.camera && /^IO\d+$/.test(pin) ? Number(pin.slice(2)) : { VP: 36, VN: 39 }[net?.camera ? pin : ""], inside = own === undefined ? undefined : esp32camInside(own);
+    if (!w && inside) w = `${pin} ${inside} on an ESP32-CAM, and isn't on its header.`;
+    if (!w && net && !n && use !== "serial" && pin !== "GP25" && !(own !== undefined && own in ESP32CAM_LIGHTS && use !== "input")) w = `Nothing is wired to ${pin} in the schematic.`;
     if (!w && held !== undefined && (use === "output" || use === "pwm")) w = `The code drives ${pin}, and the schematic ties it to ${n}: that shorts the pin when they differ.`;
     const gpio = net?.chip === "esp32" ? net.pins.find((p) => p.name === pin)?.bit : undefined;
     if (!w && gpio !== undefined && gpio >= 34 && (use === "output" || use === "pwm")) w = `${pin} is an input only on an ESP32: it can't drive anything.`;

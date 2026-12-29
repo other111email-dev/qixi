@@ -1,6 +1,7 @@
 /** The chat's own state: a mode set from the session map (Qixi Q0087) is noticed and adds nothing to the transcript. */
 import { expect, it } from "vitest";
-import { createChatStore } from "./chat-store.ts";
+import type { ChatEvent, PermissionRequest } from "@zhinu/core";
+import { type ChatItem, createChatStore } from "./chat-store.ts";
 
 it("a mode set elsewhere is counted and told; the transcript and a running answer stay as they were", () => {
   const store = createChatStore();
@@ -74,4 +75,38 @@ it("one written with something else open is held for the person, and those after
   expect([take("box"), left()]).toEqual(["for the lid too", ["for the box (held)"]]);
   store.unqueue(0);
   expect([take("box"), store.queued]).toEqual([undefined, []]);
+});
+
+it("an answer that went on comes back once: its question, its steps, its card not twice, and what follows; the saved one gives way (Q0250)", () => {
+  const s = createChatStore();
+  let say = (_: ChatEvent) => {};
+  s.connect({}, (f) => ((say = f), () => undefined));
+  const saved: ChatItem[] = [{ kind: "user", text: "box" }, { kind: "text", text: "Done" }];
+  const request = { id: "p1", tool: "x", title: "X", offers: ["allow", "deny"] } as unknown as PermissionRequest;
+  s.lastSaved = saved;
+  s.set([{ kind: "user", text: "before" }, { kind: "text", text: "yes" }, ...saved]);
+  say({ type: "permission", request });
+  say({ type: "resume", id: "a", question: "box", events: [{ type: "tool_call", id: "1", name: "find_tools", args: {} }, { type: "tool_result", id: "1", name: "find_tools", text: "ok", isError: false } as ChatEvent, { type: "permission", request }], running: true, instead: true });
+  expect(s.items.map((x) => x.kind)).toEqual(["user", "text", "user", "tool", "permission"]);
+  expect(s.running).toBe(true);
+  say({ type: "text", text: "Do" });
+  // The page asked once more, when it knew its cell: in its own place, not under it.
+  say({ type: "resume", id: "a", question: "box", events: [{ type: "text", text: "Do" }], running: true });
+  expect(s.items.map((x) => x.kind)).toEqual(["user", "text", "user", "text"]);
+  say({ type: "text", text: "Done" });
+  say({ type: "done" });
+  expect(s.items.at(-1)).toEqual({ kind: "text", text: "Done" });
+  expect(s.running).toBe(false);
+});
+
+it("an answer that ended on an error offers its question again; one with pictures says they are gone", () => {
+  const s = createChatStore();
+  let say = (_: ChatEvent) => {};
+  s.connect({}, (f) => ((say = f), () => undefined));
+  say({ type: "resume", id: "a", question: "box", events: [{ type: "error", text: "Too late" }], running: false, ended: "Too late" });
+  expect(s.items.at(-1)).toEqual({ kind: "error", text: "Too late", again: { text: "box" } });
+  s.set([...s.items, { kind: "user", text: "🎤 this", attachments: [{ title: "a.png" }] as never }], true);
+  say({ type: "error", text: "Limit" });
+  say({ type: "done" });
+  expect(s.items.at(-1)).toMatchObject({ again: { text: "this", files: true } });
 });

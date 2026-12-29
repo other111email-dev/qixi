@@ -9,10 +9,16 @@
  * A snapshot is a copy of the module's whole memory, in pages; a page that didn't change is the one of the snapshot before.
  * The module can reach nothing but the functions given to it here.
  *
+ * An ESP32-CAM (`net.camera`, Q0160) is the same file with its camera and 4 MB of PSRAM switched on; what the camera sees is a
+ * `CameraSource` (camera-picture.ts).
+ *
  * Not here yet: the program's source lines (breakpoints, steps), I2C and SPI towards the circuit, the DAC, a radio.
  */
+import { type SerialLine as Line, SerialLines } from "./serial-lines.ts";
 import { ESP32_ALL_PINS_A, ESP32_ANALOG, ESP32_DRIVE, ESP32_FLASH_BYTES, ESP32_IO, ESP32_PIN_MAX_V, ESP32_VIH, ESP32_VIL, type LiveInput, QuickCircuit, type QuickNetlist, type QuickState } from "@zhinu/core";
+import { type CameraSource, testPicture } from "./camera-picture.ts";
 import type { ChipSnapshot, LiveChip } from "./live-chip.ts";
+import { bytesOf } from "./live-snaps.ts";
 import type { Esp32Files } from "./live-types.ts";
 
 /** Where a flash has its boot stage, its partition table and its program (live-esp32-image.ts makes one). */
@@ -42,7 +48,7 @@ interface Exports {
   memory: { buffer: ArrayBuffer; grow(pages: number): number };
   x_alloc(n: number): number;
   x_free(p: number, n: number): void;
-  x_new(flash: number, lo: number, hi: number): number;
+  x_new(flash: number, lo: number, hi: number, cam: number): number;
   x_wire(e: number): number;
   x_dram(e: number): number;
   x_dram_len(e: number): number;
@@ -51,12 +57,12 @@ interface Exports {
   x_run(e: number, until: number): number;
   x_cycles(e: number): number;
   x_poke(e: number): void;
+  x_serial_in(e: number, p: number, n: number): void;
   x_analog(e: number, pin: number): number;
 }
 /** Places in `Wire`, in words. */
 const DRIVEN = 0, LEVEL = 2, UP = 4, DOWN = 6, INPUT = 8, MOVES = 10, VOLTS = 12, WORDS = 52;
 
-interface Line { t: number; bytes: number[] }
 export interface Esp32Snapshot extends ChipSnapshot { last: number; pages: Uint8Array[]; open: (Line | null)[]; lines: number; starts: number; up: Float64Array; down: Float64Array; quick: QuickState }
 
 let compiled: object | undefined;
@@ -73,6 +79,8 @@ export class LiveEsp32 implements LiveChip {
   readonly at = -1;
   statement = -1;
   private readonly used = new Map<string, Set<string>>();
+  /** What the camera sees, of an ESP32-CAM. */
+  picture: CameraSource = testPicture;
   private readonly net: QuickNetlist;
   private readonly w: Exports;
   private readonly e: number;
@@ -82,8 +90,7 @@ export class LiveEsp32 implements LiveChip {
   /** The cycle the circuit is at. */
   private last = 0;
   private open: (Line | null)[] = [null, null, null];
-  private readonly lines: Line[] = [];
-  private dropped = 0;
+  private readonly lines = new SerialLines(LINES);
   /** How often the chip has started again. */
   private starts = 0;
   private before: Esp32Snapshot | undefined;
@@ -106,6 +113,7 @@ export class LiveEsp32 implements LiveChip {
       host_sync: (cycle: number) => this.sync(cycle),
       host_serial: (port: number, byte: number, cycle: number) => this.text(port, byte, cycle),
       host_note: (what: number, pin: number) => this.said(what, pin),
+      host_picture: (cycle: number, w: number, h: number, jpeg: number, have: number) => this.frame(cycle, w >>> 0, h >>> 0, jpeg !== 0, have >>> 0),
       // Its compiler is off.
       host_jit_compile: () => { throw new Error("not here"); },
       host_jit_release: () => {},
@@ -113,7 +121,7 @@ export class LiveEsp32 implements LiveChip {
     this.w = new WebAssembly.Instance(compiled, { env }).exports as unknown as Exports;
     let lo = 0, hi = 0;
     for (const i of this.wired) { const n = net.pins[i]!.bit; if (n < 32) lo |= 1 << n; else hi |= 1 << (n - 32); }
-    this.e = this.w.x_new(ESP32_FLASH_BYTES, lo >>> 0, hi >>> 0);
+    this.e = this.w.x_new(ESP32_FLASH_BYTES, lo >>> 0, hi >>> 0, +!!net.camera);
     this.wire = this.w.x_wire(this.e);
     this.give(ROM, files.rom);
     this.give(FLASH, flash);
@@ -126,6 +134,17 @@ export class LiveEsp32 implements LiveChip {
     const wrong = this.w.x_load(this.e, kind, p, bytes.length);
     this.w.x_free(p, bytes.length);
     if (wrong) throw new Error(`The ESP32 can't start this program: ${this.log.splice(0).join("; ").slice(0, 300)}`);
+  }
+
+  /** A picture for the camera's next frame, where it isn't there already: 0, or its length, its number and its bytes. */
+  private frame(cycle: number, w: number, h: number, jpeg: boolean, have: number): number {
+    const got = this.picture(cycle / HZ, w, h, jpeg);
+    if (!got || got.id === have) return 0;
+    const bytes = got.bytes(), p = this.w.x_alloc(bytes.length + 8), to = new Uint8Array(this.w.memory.buffer, p, bytes.length + 8);
+    new DataView(to.buffer, p).setUint32(0, bytes.length, true);
+    new DataView(to.buffer, p).setUint32(4, got.id, true);
+    to.set(bytes, 8);
+    return p;
   }
 
   // ---- What it says ----
@@ -169,11 +188,10 @@ export class LiveEsp32 implements LiveChip {
   }
   private line(l: Line): void {
     this.lines.push(l);
-    if (this.lines.length > LINES) this.dropped += this.lines.splice(0, LINES / 4).length;
   }
   serialSince(count: number): { t: number; text: string }[] {
     const text = new TextDecoder(), open = this.open.filter((l) => l !== null);
-    return [...this.lines.slice(-count), ...open].slice(-count).map((l) => ({ t: l.t, text: text.decode(new Uint8Array(l.bytes)) }));
+    return [...this.lines.newest(count), ...open].slice(-count).map((l) => ({ t: l.t, text: text.decode(new Uint8Array(l.bytes)) }));
   }
 
   // ---- The pins and the circuit ----
@@ -248,13 +266,22 @@ export class LiveEsp32 implements LiveChip {
     if (all > ESP32_ALL_PINS_A) out.push(`the pins carry ${Math.round(all * 1000)} mA together, more than the ${ESP32_ALL_PINS_A * 1000} mA the chip is rated for`);
     return out;
   }
-  work(ref: string, kind: LiveInput["kind"], value: number): boolean {
+  work(ref: string, kind: Exclude<LiveInput["kind"], "serial">, value: number): boolean {
     this.catchUp();
     const { quick } = this;
     // Handed back: NaN, which JSON writes as null.
     const done = kind === "arm" || kind === "draw" ? quick.servo(ref, kind, value ?? NaN) : kind !== "position" && kind !== "pressed" ? quick.sense(ref, kind, value ?? NaN) : quick.work(ref, kind, value);
     this.w.x_poke(this.e);
     return done;
+  }
+
+  /** Text sent to the program's Serial (port 0, the board's RX), as from a computer. */
+  serialIn(text: string): void {
+    this.catchUp();
+    const bytes = new TextEncoder().encode(text), p = this.w.x_alloc(bytes.length);
+    new Uint8Array(this.w.memory.buffer, p, bytes.length).set(bytes);
+    this.w.x_serial_in(this.e, p, bytes.length);
+    this.w.x_free(p, bytes.length);
   }
 
   // ---- Running ----
@@ -286,12 +313,11 @@ export class LiveEsp32 implements LiveChip {
   // ---- Going back ----
 
   aside<T>(what: () => T): T {
-    const here = this.save(), lines = [...this.lines], { dropped } = this, notes = [...this.notes];
+    const here = this.save(), lines = this.lines.keep(), notes = [...this.notes];
     try {
       return what();
     } finally {
-      this.lines.splice(0, this.lines.length, ...lines);
-      this.dropped = dropped;
+      lines();
       this.notes.clear();
       for (const n of notes) this.notes.add(n);
       this.load(here);
@@ -303,9 +329,9 @@ export class LiveEsp32 implements LiveChip {
       const old = before?.pages[k];
       pages.push(old && now.compare(old, 0, PAGE, o, o + PAGE) === 0 ? old : new Uint8Array(now.subarray(o, o + PAGE)));
     }
-    const snap: Esp32Snapshot = {
-      cycles: this.cycles, last: this.last, pages, open: this.open.map((l) => l && { t: l.t, bytes: [...l.bytes] }), lines: this.dropped + this.lines.length, starts: this.starts,
-      up: this.side.up.slice(), down: this.side.down.slice(), quick: this.quick.save(),
+    const quick = this.quick.save(), snap: Esp32Snapshot = {
+      cycles: this.cycles, bytes: bytesOf(quick) + 2000, last: this.last, pages, open: this.open.map((l) => l && { t: l.t, bytes: [...l.bytes] }), lines: this.lines.count, starts: this.starts,
+      up: this.side.up.slice(), down: this.side.down.slice(), quick,
     };
     this.before = snap;
     return snap;
@@ -317,7 +343,7 @@ export class LiveEsp32 implements LiveChip {
     all.fill(0, s.pages.length * PAGE);
     this.last = s.last;
     this.open = s.open.map((l) => l && { t: l.t, bytes: [...l.bytes] });
-    this.lines.length = Math.max(0, Math.min(this.lines.length, s.lines - this.dropped));
+    this.lines.goTo(s.lines);
     this.starts = s.starts;
     this.failed = undefined;
     this.side.up.set(s.up);

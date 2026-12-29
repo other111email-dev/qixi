@@ -238,9 +238,7 @@ describe("a page that is of no use any more", () => {
     const part = () => ({ textContent: "", disabled: false, onclick: undefined as (() => unknown) | undefined });
     const parts: Record<string, ReturnType<typeof part>> = {}, get = (k: string) => (parts[k] ??= part());
     const run = new Function("document", "location", "history", "sessionStorage", "fetch", "addEventListener", /<script[^>]*>([\s\S]*)<\/script>/.exec(html)![1]!);
-    const link = { remove: () => (gone = true) };
-    let gone = false;
-    run({ getElementById: get, querySelector: (k: string) => (k !== "main > a" ? get(k) : gone || !html.includes("<a href") ? null : link), addEventListener: () => undefined }, { origin: ORIGIN, replace: (x: string) => (to = x) }, { replaceState: () => undefined }, { getItem: () => null, removeItem: () => undefined }, async () => ({ status, json: async () => body }), () => undefined);
+    run({ getElementById: get, querySelector: get, addEventListener: () => undefined }, { origin: ORIGIN, replace: (x: string) => (to = x) }, { replaceState: () => undefined }, { getItem: () => null, removeItem: () => undefined }, async () => ({ status, json: async () => body }), () => undefined);
     await get("on").onclick!();
     const label = get("on").textContent, text = get("p").textContent;
     if (label) await get("on").onclick!();
@@ -256,12 +254,6 @@ describe("a page that is of no use any more", () => {
     expect(await press(html, late.status, JSON.parse(late.body) as object)).toEqual({ label: "Back to Qixi", text: expect.stringContaining("Start again"), to: "/", disabled: false });
     expect(await press(html, 409, { ok: false, error: "Full" })).toMatchObject({ label: "Back to Qixi", text: "Full", to: "/" });
     expect(await press(html, 429, { ok: false, error: "Wait" })).toEqual({ label: "", text: "Wait", to: "", disabled: false });
-  });
-  it("adding an account in the app: tried again after too many tries, then the way back, and nothing to refuse any more", async () => {
-    const html = afterServicePage({ nonce: "n", title: "Is this your account?", text: "Add x to Mei?", on: false, press: "add" });
-    expect(html).toContain(">Don't add it</a>");
-    expect(await press(html, 429, { ok: false, error: "Wait" })).toEqual({ label: "", text: "Wait", to: "", disabled: false });
-    expect(await press(html, 200, { ok: true, title: "Google added", text: "Yes" })).toMatchObject({ label: "Back to Qixi", text: "Yes", to: "/" });
   });
 });
 

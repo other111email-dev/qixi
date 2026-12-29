@@ -145,19 +145,23 @@ export interface SavedExchange {
   place?: string;
   /** Step cards the answer made (Zhinü batch 28 e9, D0493), drawn again under it after a reload. */
   cards?: { cell: string; walkthrough: string }[];
+  /** Why the answer isn't whole (Qixi Q0250). */
+  ended?: string;
 }
 
 export interface ChatHost {
   /** Whether a model is set up; without one, only slash commands answer. */
   status(): { model?: string; ready: boolean; offline?: boolean };
-  /** `focus`: where the person is (D0447), filled in by the chat. */
-  send(text: string, attachments: ChatAttachment[], focus?: ChatFocus): Promise<void>;
+  /** `focus`: where the person is (D0447), filled in by the chat. `ask`: the page's own name for the question (Qixi Q0250). */
+  send(text: string, attachments: ChatAttachment[], focus?: ChatFocus, ask?: string): Promise<void>;
   /** The connection behind it: the same one is the same conversation, also for a host made anew with the chat's window. */
   connection?: object;
   /** Streamed steps of the answer to this person's question. */
   onEvent(fn: (e: ChatEvent) => void): () => void;
-  /** Saved transcript to show on open. */
-  history(): Promise<SavedExchange[]>;
+  /** Saved transcript to show on open. `ask`: the last question this page sent, before it was loaded again. */
+  history(ask?: string): Promise<SavedExchange[]>;
+  /** After it (Qixi Q0250): an answer that goes on, or ended while the page was away, comes as a `resume` event; `arrived`: whether the question reached Qixi. */
+  now?(ask?: string, have?: string): Promise<{ arrived?: boolean }>;
   slashCommands: SlashCommand[];
   /** Ink the person sends to chat ("what's this?"): pictures cropped round it and its words, one per place. */
   attachInk?(list: ChatAttachment[]): void;

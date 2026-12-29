@@ -4,7 +4,8 @@
  * go with the next message (ink, images), whether an answer is coming.
  */
 import type { ChatAttachment, ChatEvent, PermissionAnswer, PermissionRequest, SavedAttachment } from "@zhinu/core";
-import { keepOverReload } from "../reconnect.ts";
+import { type ChatKept, keepChat } from "./chat-kept.ts";
+import { boxText } from "./box-text.ts";
 import { preparePdf, prepareImage } from "./images.ts";
 
 /** An attachment as the chat shows it: a thumbnail (data URL now, or a saved file to fetch) and its words. */
@@ -15,7 +16,8 @@ export type ChatItem =
   /** `actions`: buttons under a command's answer, drawn by the app (`renderActions`). */
   | { kind: "text"; text: string; actions?: unknown[] }
   | { kind: "tool"; id: string; name: string; args: unknown; result?: { text: string; isError: boolean } }
-  | { kind: "info" | "error"; text: string; actions?: unknown[] }
+  /** `again`: the question to ask again, when the answer isn't whole (Qixi Q0250). `files`: pictures went with it, which it doesn't have any more. */
+  | { kind: "info" | "error"; text: string; actions?: unknown[]; again?: { text: string; files?: true }; /** Also in a phone's small talk, which leaves plain notes out. */ shown?: true }
   /** A line across the transcript: the person moved to another design or item while the chat went on (D0447). */
   | { kind: "divider"; text: string }
   /**
@@ -29,8 +31,41 @@ export type ChatItem =
 export const shownOf = (a: ChatAttachment): ShownAttachment => ({ ...(a.title ? { title: a.title } : {}), ...(a.text ? { text: a.text } : {}), ...(a.image ? { src: `data:${a.image.mediaType};base64,${a.image.data}` } : {}), ...(a.id ? { id: a.id } : {}), ...(a.kind === "image" ? { own: true } : {}) });
 export const shownSaved = (a: SavedAttachment): ShownAttachment => ({ ...(a.title ? { title: a.title } : {}), ...(a.text ? { text: a.text } : {}), ...(a.image ? { saved: a.image } : {}), ...(a.id ? { id: a.id } : {}), ...(a.kind === "image" ? { own: true } : {}) });
 
-/** `key`: what was open when it was written (the app's `historyKey`). `held`: something else was open when its turn came. */
-export interface Queued { text: string; key?: unknown; held?: boolean }
+/** `key`: what was open when it was written (the app's `historyKey`). `held`: it goes only when the person sends it; `why`. */
+export interface Queued { text: string; key?: unknown; held?: boolean; why?: string }
+const OTHER_OPEN = "Not sent: you wrote it with something else open.";
+
+export interface AskedNow { id: string; raw: string; text: string; files: number; there?: true }
+/** A name nobody can guess. Also where the page has no crypto.randomUUID (a phone on the Wi-Fi without HTTPS). */
+export const newAsk = (): string => [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
+
+/** Its answer is there: only the name is kept, by which the page finds this talk when it is loaded again; not the words. */
+export const answered = (a: AskedNow): AskedNow => ({ id: a.id, raw: "", text: "", files: 0, there: true });
+
+/** The talk with one more event of an answer in it. */
+function withEvent(before: ChatItem[], e: ChatEvent): ChatItem[] {
+  const items = [...before];
+  if (e.type === "text") items.push({ kind: "text", text: e.text });
+  else if (e.type === "tool_call") items.push({ kind: "tool", id: e.id, name: e.name, args: e.args });
+  else if (e.type === "tool_result") {
+    const i = items.findLastIndex((x) => x.kind === "tool" && x.id === e.id);
+    if (i >= 0) items[i] = { ...(items[i] as Extract<ChatItem, { kind: "tool" }>), result: { text: e.text, isError: e.isError } };
+  } else if (e.type === "info" && e.actions?.length) items.push({ kind: "info", text: e.text, actions: e.actions });
+  else if (e.type === "info" || e.type === "error") items.push({ kind: e.type, text: e.text });
+  else if (e.type === "permission") {
+    if (!items.some((x) => x.kind === "permission" && x.request.id === e.request.id)) items.push({ kind: "permission", request: e.request });
+  } else if (e.type === "permission_done") {
+    const i = items.findIndex((x) => x.kind === "permission" && x.request.id === e.id);
+    if (i >= 0) items[i] = { ...(items[i] as Extract<ChatItem, { kind: "permission" }>), answered: e.answer, ...(e.by ? { by: e.by } : {}) };
+  }
+  return items;
+}
+/** An answer that ended on an error says how to ask again. */
+function withAgain(items: ChatItem[]): ChatItem[] {
+  const last = items.at(-1), q = items.findLast((x) => x.kind === "user");
+  if (last?.kind !== "error" || last.again || !q) return items;
+  return [...items.slice(0, -1), { ...last, again: { text: q.text.replace(/^🎤 /, ""), ...(q.attachments?.length ? { files: true as const } : {}) } }];
+}
 
 export interface ChatStore {
   items: ChatItem[];
@@ -55,13 +90,34 @@ export interface ChatStore {
   queuedDone(): void;
   /** One that was taken is on its way. */
   sendingQueued: boolean;
-  /** Messages that stand in the talk but were never sent, and aren't back in the box either. */
+  queuedGoing?: string | undefined;
+  /** Messages that stand in the talk but were never sent, and aren't back in the box either; and the lines that say so. */
   unsent: WeakSet<ChatItem>;
+  /** The line saying that the message still in the box wasn't sent; the next try takes it off. */
+  notSent?: ChatItem | undefined;
+  /** Lines that say what became of something over a reload, or of speech when the line went. */
+  told: WeakSet<ChatItem>;
+  /** Says what was lost; it is kept over reloads as well, until a message has gone (`wentOn`). */
+  tell(text: string, running?: boolean): void;
+  wentOn(): void;
+  /** The items a saved chat, loaded over the talk, must not take away: what was never sent. */
+  stays(): ChatItem[];
+  /** What waited before the page was loaded again (chat-kept.ts). */
+  kept: ChatKept;
   /** The shared room shown instead of the person's own chat, and the side of ☰ (Q0122). `room` is a new object each time one is opened. */
   place: { room?: { id: string } | undefined; side: "shared" | "me" };
   goTo(p: Partial<ChatStore["place"]>): void;
   /** What the chat has seen put into the person's own chat from elsewhere: how much waited, and which insert was the last. */
   seen: { pending: number; insert?: number };
+  /**
+   * The last question sent, by the name this page gave it (Qixi Q0250): the page that comes after a reload finds its answer by it. `raw`: as it stood
+   * in the box, `text`: as it went, with `files` pictures or files. `there`: Qixi has it; until then nobody knows.
+   */
+  asked?: AskedNow | undefined;
+  /** The last exchange of the saved chat that is shown: the same one with its steps takes its place. */
+  lastSaved?: ChatItem[] | undefined;
+  /** The question of an answer that came back (`resume`), and which answer: sent again, it takes its own place. */
+  cameBack?: { id: string; at: ChatItem } | undefined;
   /** Something was asked in this visit (the saved chat is then left alone). */
   sent: boolean;
   /** Counts Claude Code's mode being set from outside this chat (the session map, Qixi Q0087): the chat then reads it again. */
@@ -81,6 +137,8 @@ export interface ChatStore {
   attachInk(list: ChatAttachment[]): void;
   /** Add the person's own images to the next message (D0144): scaled, codes read, EXIF location removed. */
   addImages(files: Blob[], source: NonNullable<ChatAttachment["source"]>): Promise<void>;
+  /** How many of these are being read. */
+  reading: number;
 }
 
 export function createChatStore(o: { onCodes?: (codes: NonNullable<ChatAttachment["codes"]>) => void } = {}): ChatStore {
@@ -114,20 +172,35 @@ export function createChatStore(o: { onCodes?: (codes: NonNullable<ChatAttachmen
         const here = !q.key || q.key === key;
         if (next !== undefined || q.held) left.push(q);
         else if (here) next = q.text;
-        else if (key) left.push({ ...q, held: true });
+        else if (key) left.push({ ...q, held: true, why: OTHER_OPEN });
         else return undefined;
       }
       if (next === undefined && left.every((q, i) => q === store.queued[i])) return undefined;
       store.queued = left;
       store.sendingQueued = next !== undefined;
+      store.queuedGoing = next;
       store.set(store.items);
       return next;
     },
     queuedDone() {
       store.sendingQueued = false;
+      store.queuedGoing = undefined;
       store.set(store.items);
     },
     unsent: new WeakSet(),
+    told: new WeakSet(),
+    tell(text, running) {
+      const line: ChatItem = { kind: "error", text };
+      store.told.add(line);
+      store.unsent.add(line);
+      store.set([...store.items, line], running);
+    },
+    wentOn() {
+      const old = store.items.filter((x) => store.told.has(x) && store.unsent.delete(x));
+      if (old.length) store.set(store.items);
+    },
+    stays: () => store.items.filter((x) => store.unsent.has(x) || store.told.has(x) || (x === store.notSent && (!!boxText.get().trim() || store.pending.length > 0))),
+    kept: undefined as never, // below
     place: { side: "me" },
     goTo(p) {
       const next = { ...store.place, ...p };
@@ -156,8 +229,11 @@ export function createChatStore(o: { onCodes?: (codes: NonNullable<ChatAttachmen
         store.queued = [];
         store.place = { side: "me" };
       }
+      // A new connection is a new conversation on the server; what came over a reload is this person's still.
+      const stays = source === undefined ? store.stays() : [];
+      if (source !== undefined) store.asked = store.lastSaved = undefined;
       source = s;
-      store.set([], false); // a new connection is a new conversation on the server
+      store.set(stays, false);
       off = on((e) => store.onEvent(e));
     },
     onEvent(e) {
@@ -166,21 +242,28 @@ export function createChatStore(o: { onCodes?: (codes: NonNullable<ChatAttachmen
         store.set(store.items);
         return;
       }
-      const items = [...store.items];
-      if (e.type === "text") items.push({ kind: "text", text: e.text });
-      else if (e.type === "tool_call") items.push({ kind: "tool", id: e.id, name: e.name, args: e.args });
-      else if (e.type === "tool_result") {
-        const i = items.findLastIndex((x) => x.kind === "tool" && x.id === e.id);
-        if (i >= 0) items[i] = { ...(items[i] as Extract<ChatItem, { kind: "tool" }>), result: { text: e.text, isError: e.isError } };
-      } else if (e.type === "info" && e.actions?.length) items.push({ kind: "info", text: e.text, actions: e.actions });
-      else if (e.type === "info" || e.type === "error") items.push({ kind: e.type, text: e.text });
-      else if (e.type === "permission") {
-        if (!items.some((x) => x.kind === "permission" && x.request.id === e.request.id)) items.push({ kind: "permission", request: e.request });
-      } else if (e.type === "permission_done") {
-        const i = items.findIndex((x) => x.kind === "permission" && x.request.id === e.id);
-        if (i >= 0) items[i] = { ...(items[i] as Extract<ChatItem, { kind: "permission" }>), answered: e.answer, ...(e.by ? { by: e.by } : {}) };
+      if (e.type === "resume") {
+        // An answer that went on while this page was away (Q0250): its question and all of it so far, once. Its cards may be here already.
+        const cards = new Set(e.events.flatMap((x) => (x.type === "permission" ? [x.request.id] : [])));
+        const shown = [...(e.saved?.map(shownSaved) ?? []), ...(e.attachments?.map(shownOf) ?? [])];
+        // A page that loads asks more than once: before it knows its cell, and after.
+        const again = store.cameBack?.id === e.id ? store.items.indexOf(store.cameBack.at) : -1;
+        const said: ChatItem = { kind: "user", text: e.question, ...(shown.length ? { attachments: shown } : {}) };
+        const before = (again >= 0 ? store.items.slice(0, again) : store.items).filter((x) => !(x.kind === "permission" && cards.has(x.request.id)) && !(e.instead && store.lastSaved?.includes(x)));
+        const items = e.events.reduce(withEvent, [...before, said]);
+        store.cameBack = { id: e.id, at: said };
+        if (e.instead) store.lastSaved = undefined;
+        // One its person stopped has no error to end on.
+        if (e.ended !== undefined && items.at(-1)?.kind !== "error") items.push({ kind: "info", text: e.ended, again: { text: e.question, ...(shown.length ? { files: true as const } : {}) } });
+        store.set(e.running ? items : withAgain(items), e.running);
+        return;
       }
-      store.set(items, e.type === "done" ? false : store.running);
+      if (e.type === "done") {
+        if (store.asked?.there) store.asked = answered(store.asked);
+        store.set(store.running ? withAgain(store.items) : store.items, false);
+        return;
+      }
+      store.set(withEvent(store.items, e), store.running);
     },
     attach(a) {
       store.pending = [...store.pending.slice(-7), a];
@@ -191,7 +274,9 @@ export function createChatStore(o: { onCodes?: (codes: NonNullable<ChatAttachmen
       store.pending = [...store.pending.filter((a) => !a.overlays?.some((x) => now.has(x))), ...list].slice(-8);
       store.set(store.items);
     },
+    reading: 0,
     async addImages(files, src) {
+      store.reading++;
       for (const f of files.slice(0, 8)) {
         try {
           const isPdf = f.type === "application/pdf" || /\.pdf$/i.test((f as File).name ?? "");
@@ -204,9 +289,10 @@ export function createChatStore(o: { onCodes?: (codes: NonNullable<ChatAttachmen
           store.set([...store.items, { kind: "error", text: `Couldn't read that file: ${(e as Error).message}` }]);
         }
       }
+      store.reading--;
     },
   };
-  // Words that are in no box hold the page too, or a reload by itself would lose them; also while no chat is drawn.
-  keepOverReload({ keep: () => !store.sendingQueued && !store.queued.length && !store.items.some((x) => store.unsent.has(x)) });
+  // Also while no chat is drawn.
+  store.kept = keepChat(store);
   return store;
 }

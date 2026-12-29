@@ -10,3 +10,11 @@ describe("no \"Now on:\" line (batch 25 L7, Zhinü D0456, amending D0447)", () =
     expect(items.some((i) => i.kind === "divider")).toBe(false);
   });
 });
+
+it("a saved answer that isn't whole says why and can be asked again; an empty one of before says so too (Q0250)", () => {
+  const x = (o: object) => ({ at: "2026-12-29T00:00:00Z", by: "Ben", model: "m", question: "box", answer: "", tools: [], ...o });
+  const of = (o: object) => savedItems([x(o)] as never).filter((i) => i.kind !== "user" && i.kind !== "tool");
+  expect(of({ ended: "Cut off", answer: "Half" })).toMatchObject([{ kind: "text", text: "Half" }, { kind: "error", text: "Cut off", again: { text: "box" } }]);
+  expect(of({ tools: ["find_tools"] }).at(-1)).toMatchObject({ kind: "error", text: "This question has no answer." });
+  expect(of({ answer: "Whole" }).map((i) => i.kind)).toEqual(["text"]);
+});

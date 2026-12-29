@@ -1,8 +1,0 @@
-// The Qixi app for Android (Q0180). Built on GitHub's machines (.github/workflows/android.yml); no other library than Android's own.
-pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
-dependencyResolutionManagement {
-    repositoriesMode = RepositoriesMode.FAIL_ON_PROJECT_REPOS
-    repositories { google(); mavenCentral() }
-}
-rootProject.name = "qixi-android"
-include ":app"

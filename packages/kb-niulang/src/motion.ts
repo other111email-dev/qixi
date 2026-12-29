@@ -233,10 +233,13 @@ export function motionHandlers(ctx: MotionContext): H & { [ARMS]: ArmsAddon } {
       for (const id of new Set(list.map((x) => x.arm.assembly))) {
         const own = list.filter((x) => x.arm.assembly === id), { data } = await ctx.open();
         if (!data.items.has(id)) throw new Error(`${own.map((x) => x.ref).join(", ")} turns the assembly "${id}", which isn't in this knowledge base any more: choose another`);
-        const a = await at(id), title = a.item.title, s = withServos(setupOf(a), own.map((x) => ({ ref: x.ref, joint: x.arm.joint }))), t = await translate(a, s);
+        const a = await at(id), title = a.item.title, s = withServos(setupOf(a), own.map((x) => ({ ref: x.ref, joint: x.arm.joint, motor: !!x.arm.motor }))), t = await translate(a, s);
         for (const x of own) if (!t.model.joints.some((j) => j.id === x.arm.joint && turns(j))) throw new Error(`${x.ref} turns ${title}, whose joint "${x.arm.joint}" isn't there any more: choose another`);
         if (t.blocked.length) throw new Error(`${title} can't move yet: ${t.blocked.join("; ")}`);
-        for (const x of own) plan.arms.push({ ref: x.ref, data: x.data, joint: x.arm.joint, zero: x.arm.zero, way: x.arm.way, in: plan.assemblies.length });
+        for (const x of own) {
+          const at = { ref: x.ref, joint: x.arm.joint, way: x.arm.way, in: plan.assemblies.length };
+          if (x.data) plan.arms.push({ ...at, data: x.data, zero: x.arm.zero }); else (plan.wheels ??= []).push(at);
+        }
         plan.assemblies.push({ id, title, model: t.model, touching: await shapesOf(a, s) });
         plan.notes.push(...leftOut(a, s, t, own.map((x) => x.arm.joint)).map((n) => `${title}: ${n}.`));
       }

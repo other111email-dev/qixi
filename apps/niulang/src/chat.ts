@@ -95,8 +95,9 @@ export function niulangCommands(c: CommandContext): SlashCommand[] {
 
 /** What the host needs of a session client (any `SessionClient` with Zhinü's chat methods). */
 export interface ChatClient {
-  call(method: "chat.send", params: { text: string; attachments?: ChatAttachment[] }): Promise<null>;
-  call(method: "chat.history", params: Record<string, never>): Promise<ChatExchange[]>;
+  call(method: "chat.send", params: { text: string; attachments?: ChatAttachment[]; ask?: string }): Promise<null>;
+  call(method: "chat.history", params: { ask?: string }): Promise<ChatExchange[]>;
+  call(method: "chat.now", params: { ask?: string; have?: string }): Promise<{ arrived?: boolean }>;
   call(method: "chat.list", params: { query?: string; chatIndex?: number }): Promise<ChatList>;
   call(method: "chat.open", params: { id: string }): Promise<ChatExchange[]>;
   call(method: "chat.rename", params: { id?: string; title: string }): Promise<ChatSummary>;
@@ -118,15 +119,16 @@ export function niulangChatHost(client: ChatClient, live: { current: { commands:
   return {
     connection: client,
     status: () => chatReady(live.current.status),
-    send: (text, attachments, focus) => client.call("chat.send", { text, ...(attachments.length ? { attachments } : {}), ...(focus ? { focus } : {}) }).then(() => undefined),
+    send: (text, attachments, focus, ask) => client.call("chat.send", { text, ...(attachments.length ? { attachments } : {}), ...(focus ? { focus } : {}), ...(ask ? { ask } : {}) }).then(() => undefined),
     onEvent: (fn) => client.on("chat", fn),
     // After the session has been told what is open (state.tsx viewSettled): the chat is the open item's. A microtask
     // first: the chat's effect runs before the state's (child before parent), so its view.set isn't sent yet.
-    history: async () => {
+    history: async (ask) => {
       await null;
       await live.current.settled?.();
-      return client.call("chat.history", {});
+      return client.call("chat.history", ask ? { ask } : {});
     },
+    now: (ask, have) => client.call("chat.now", { ...(ask ? { ask } : {}), ...(have ? { have } : {}) }),
     // Past chats (D0315): the ☰ list in the shared chat.
     chats: {
       // Chat index v4 (Qixi Q0019): one list, chats by id; `chatIndex` says this client reads it.

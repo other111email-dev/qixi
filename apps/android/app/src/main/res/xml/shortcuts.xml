@@ -1,7 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- Under the icon, held down: the way to another server when the page can't offer it. -->
-<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
-    <shortcut android:shortcutId="server" android:icon="@mipmap/icon" android:shortcutShortLabel="@string/change_server">
-        <intent android:action="app.qixi.mobile.SERVER" android:targetPackage="app.qixi.mobile" android:targetClass="app.qixi.mobile.MainActivity" />
-    </shortcut>
-</shortcuts>

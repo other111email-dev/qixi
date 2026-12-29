@@ -14,6 +14,7 @@ const go = async (tool: string, args: Record<string, unknown>, now: LiveState | 
 it("works its person's run by its id, and another's only when it says so", async () => {
   expect((await go("live_run", { action: "stop" }, state({}))).calls).toEqual([["live.do", { do: "stop", run: "r1" }]]);
   expect((await go("live_input", { ref: "RV1", position: 0.5 }, state({}))).calls).toEqual([["live.input", { ref: "RV1", input: { kind: "position", value: 0.5 }, run: "r1" }]]);
+  expect((await go("live_input", { ref: "A1", serial: "f\n" }, state({}))).calls).toEqual([["live.input", { ref: "A1", input: { kind: "serial", value: "f\n" }, run: "r1" }]]);
   for (const other of [state({ may: "watch", mayStop: true }), state({ may: "steer" })]) {
     for (const [tool, args] of [["live_run", { action: "stop" }], ["live_run", { action: "seek", t: 0 }], ["live_input", { ref: "RV1", position: 1 }]] as const) {
       const r = await go(tool, args, other);

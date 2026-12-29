@@ -25,7 +25,7 @@ import { RunControls, runWords } from "./RunControls.tsx";
 import { runMarks, setRunMarks } from "./run-marks.ts";
 import { runsThisText, useLive } from "./use-live.ts";
 import { useTextEdit } from "./use-text-edit.ts";
-import { buildWords, fileOfRun, pinValues, summaryWords, useWords, wiredWords } from "./words.ts";
+import { buildWords, cantBuildWords, fileOfRun, pinValues, summaryWords, useWords, wiredWords } from "./words.ts";
 import { cameBuilt, CODE_TARGETS } from "@zhinu/core";
 
 type Mode = "summary" | "source";
@@ -220,9 +220,9 @@ export function CodeWindow({ req, panelId, onTitle }: { req: CodeRequest; panelI
         : <Source key={`${cell}/${p.name}`} client={client} cell={cell} cellName={place} allowed={allowed} drafts={mine} pen={pen} onRun={list?.noBuild || isBuilt ? undefined : () => void run()} p={p} state={s} panelId={panelId} go={go} finding={finding} onFindClosed={() => setFinding(false)} onFind={find}>
             <RunControls live={{ ...live, state: s, start: async (n, paused) => (paused ? live.start(n, true) : run()) }} program={p.name} disabled={busy} main />
           </Source>}
-      {/* A change that can't be built here, said before Run is pressed: the greyed Build can't be asked on a touch screen. */}
-      {mode === "source" && !isBuilt && list?.noBuild && (mine.length > 0 || p.buildState !== "current") && (
-        <div className="file-note" role="note" data-testid="cant-build">{list.noBuild}.{p.code.build?.ok ? " Run plays the program as it was last built, without the change." : ""}</div>
+      {/* That nothing can be built here, said before anyone changes the sketch: the greyed Build can't be asked on a touch screen. */}
+      {mode === "source" && !isBuilt && list?.noBuild && (
+        <div className="file-note" role="note" data-testid="cant-build">{cantBuildWords(p, list.noBuild, mine.length > 0)}</div>
       )}
       {live.ended && <div className="file-note" role="status" data-testid="live-ended">{live.ended}</div>}
       <ArmLine client={client} state={s} refused={live.refused?.program === p.name ? live.refused : undefined} without={(paused) => { setMode("source"); void live.start(p.name, paused, false); }} />
@@ -271,10 +271,11 @@ function Summary({ p, state, noBuild, onAsk, onLine, client, onBuild }: { client
         <dt>Build</dt>
         <dd>
           <span className={b.tone}>{b.text}</span>{p.code.build && <span className="muted">, {p.code.build.at.slice(0, 16).replace("T", " ")} UTC with {p.code.build.tool}</span>}
-          {noBuild && <div className="muted">{noBuild}</div>}
+          {noBuild && <div className="muted">{cantBuildWords(p, noBuild, false)}</div>}
           {problems.length > 0 && <ul className="code-problems">{problems.map((x, i) => <Problem key={i} x={x} onLine={onLine} />)}</ul>}
           <MissingLibrary client={client} problems={problems} onBuild={onBuild} />
         </dd>
+        {p.before && <><dt>Before a run</dt><dd>{p.before.map((n) => <div key={n} className="warn">{n}</div>)}</dd></>}
         <dt>Run</dt>
         <dd>{state ? runWords(state) : <span className="muted">Not running</span>}{warnings.map((w) => <div key={w} className="warn">{w}</div>)}</dd>
         {state && state.notes.length > 0 && <><dt>Left out of the quick run</dt><dd>{state.notes.map((n) => <div key={n}>{n}</div>)}</dd></>}

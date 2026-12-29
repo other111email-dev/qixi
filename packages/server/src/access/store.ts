@@ -16,7 +16,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { type AccessAccount, type AccessAnyone, type AccessAsk, type AccessDevice, type AccessInvite, type AccessLevel, type AccessPerson, AccessRefusal, APP_SHELL, PERMISSION, SERVICE_NAME } from "@zhinu/core";
+import { type AccessAccount, type AccessAnyone, type AccessAsk, type AccessDevice, type AccessInvite, type AccessLevel, type AccessPerson, AccessRefusal, PERMISSION, SERVICE_NAME } from "@zhinu/core";
 import { z } from "zod";
 import { type Account, type Accounts, readAccounts, type ServiceAccount, writeAccounts, writeSecret } from "./accounts.ts";
 import { severalKbs } from "../several.ts";
@@ -65,7 +65,7 @@ const File = z.object({
   codes: z.array(z.object({ id: z.string(), hash: z.string(), person: z.string(), at: z.string(), expires: z.string(), via: z.string() })).optional(),
   devices: z.array(z.object({ id: z.string(), hash: z.string(), person: z.string(), label: z.string(), at: z.string(), expires: z.string(), lastSeen: z.string(), program: z.boolean().optional(), called: z.string().optional(), /** With several knowledge bases (Q0117, `newDevices`). "new": signed in while another could answer for the person, and nobody has said that it is theirs. "may": it may answer. Neither: from before there were several. */ mark: z.enum(["new", "may"]).optional(), /** Which others are this person's too, as said here or in one of those. */ knows: z.array(z.string()).optional(), /** The browser that made this key, or the link it came in by. */ via: z.string().optional() })),
 });
-type File = z.infer<typeof File>;
+export type File = z.infer<typeof File>;
 
 /**
  * `<config>/access-ids.json`: which id each person has, with their devices and unused links, so an older Qixi (`back`),
@@ -81,7 +81,7 @@ const Ids = z.object({
   lost: z.boolean().optional(),
 });
 const MAX_GONE = 1000;
-type Ids = z.infer<typeof Ids>;
+export type Ids = z.infer<typeof Ids>;
 
 /** Through whom of those an owner let in somebody is here: themselves, if an owner invited or brought them. */
 const rootOf = (p: { id?: string | undefined; guest?: { by: string; from?: string | undefined } | undefined }): string => (p.guest ? (p.guest.from ?? p.guest.by) : p.id!);
@@ -118,7 +118,7 @@ export function personName(raw: unknown): string {
 
 /** "Firefox on Android", from the browser's own description. */
 export function deviceLabel(userAgent: string): string {
-  const browser = new RegExp(APP_SHELL).test(userAgent) ? "Qixi app" : /Electron\//.test(userAgent) ? "Qixi" : /Edg/.test(userAgent) ? "Edge" : /Firefox|FxiOS/.test(userAgent) ? "Firefox" : /Chrome|CriOS/.test(userAgent) ? "Chrome" : /Safari/.test(userAgent) ? "Safari" : "A browser";
+  const browser = /Electron\//.test(userAgent) ? "Qixi" : /Edg/.test(userAgent) ? "Edge" : /Firefox|FxiOS/.test(userAgent) ? "Firefox" : /Chrome|CriOS/.test(userAgent) ? "Chrome" : /Safari/.test(userAgent) ? "Safari" : "A browser";
   const os = /Android/.test(userAgent) ? "Android" : /iPhone|iPad/.test(userAgent) ? "iPhone or iPad" : /Windows/.test(userAgent) ? "Windows" : /Mac OS X/.test(userAgent) ? "macOS" : /Linux/.test(userAgent) ? "Linux" : "";
   return os ? `${browser} on ${os}` : browser;
 }
@@ -157,8 +157,8 @@ export const rightsOf = (who: Named): string | undefined => (who.before ? undefi
 export class AccessStore {
   readonly dir: string;
   private readonly file: string;
-  private data: File = { schemaVersion: ACCESS_SCHEMA_VERSION, people: [], invites: [], devices: [] };
-  private stamp = "";
+  protected data: File = { schemaVersion: ACCESS_SCHEMA_VERSION, people: [], invites: [], devices: [] };
+  protected stamp = "";
   /** The installed app's own window: one link and one cookie at a time, in memory, gone with the server. */
   private appLink: { hash: string; person: string; expires: number } | undefined;
   private appDevice: { hash: string; id: string; person: string } | undefined;
@@ -179,7 +179,7 @@ export class AccessStore {
   }
 
   /** Undefined: there have been no ids yet. A file that can't be read gives nobody theirs back. */
-  private ids(): Ids | undefined {
+  protected ids(): Ids | undefined {
     let text: string;
     try {
       text = readFileSync(join(this.dir, "access-ids.json"), "utf8");
@@ -195,7 +195,7 @@ export class AccessStore {
   }
 
   /** The file as it is now. One that can't be read lets nobody in (never "no file, so nobody is refused"). */
-  private read(): File {
+  protected read(): File {
     let stamp: string;
     try {
       const s = statSync(this.file, { bigint: true });
@@ -214,7 +214,7 @@ export class AccessStore {
   private alive = (x: { expires: string }) => Date.parse(x.expires) > this.now();
 
   /** Change the file: read, change, drop what ended, write whole; under a lock, so two programs don't undo each other. */
-  private write<T>(change: (f: File) => T): T {
+  protected write<T>(change: (f: File) => T): T {
     mkdirSync(this.dir, { recursive: true });
     const lock = `${this.file}.lock`;
     const until = Date.now() + 3000;
@@ -1004,6 +1004,10 @@ export class AccessStore {
   /** Everybody who was removed, by whichever program. */
   removed(): readonly { id: string; name: string }[] {
     return this.idsNow()?.gone ?? [];
+  }
+  /** The same for a process that is told of it (behind-front.ts); `lost`: nobody can say. */
+  leftTheServer(): { gone: readonly { id: string; name: string; before?: boolean | undefined }[]; lost: boolean } {
+    return { gone: this.idsNow()?.gone ?? [], lost: this.unsure() };
   }
   /** Whether what was kept with this id (none: from before ids) was somebody's an owner removed. */
   wasRemoved(name: string, id: string | undefined): boolean {

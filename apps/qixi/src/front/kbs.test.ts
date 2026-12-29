@@ -6,7 +6,7 @@ import { severalKbs } from "@zhinu/server/several";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { awakeAtMost, severalSettings } from "./front-main.ts";
 import { KbList } from "./kbs.ts";
-import { envFor } from "./spawn.ts";
+import { envFor } from "./spawn-env.ts";
 
 let top: string, o: { config: string; shared: string; dir: string };
 beforeEach(() => {
@@ -19,7 +19,7 @@ const file = () => join(o.config, "knowledge-bases.json");
 
 it("the shared one is always there, where it was; new ones get folders of their own that only Qixi reads", () => {
   const l = new KbList(o);
-  expect(l.list()).toEqual([{ id: "shared", name: "Shared", folder: o.shared, config: o.config }]);
+  expect(l.list()).toEqual([{ id: "shared", name: "Shared", folder: o.shared, config: join(o.config, "kbs", "shared") }]);
   const a = l.add({ name: "  Mei's \n parts ", by: "id-mei" });
   expect(a).toMatchObject({ name: "Mei's parts", by: "id-mei", folder: join(o.dir, a.id), config: join(o.config, "kbs", a.id) });
   expect(a.id).toMatch(/^[a-z0-9]{10}$/);
@@ -71,14 +71,14 @@ it("what the admin sets makes the file one that an older Qixi refuses; without i
 
 it("a process gets its own folders, and none of the front's settings", () => {
   const l = new KbList(o), a = l.add({ name: "A", by: "x" }), env = { ZHINU_KB: o.shared, ZHINU_CONFIG_DIR: o.config, QIXI_PORT: "5173", QIXI_SEVERAL_KBS: "1", QIXI_SERVER: "1", QIXI_KBS_AWAKE: "3", ZHINU_WORKSPACE: "/other", HOME: "/h" };
-  expect(envFor(a, env, o.config)).toEqual({ HOME: "/h", QIXI_SIGN_IN_DIR: o.config, NIULANG_LOCK_DIR: "/h/.cache/niulang/strength", QIXI_SERVER: "1", QIXI_SEVERAL_KBS: "1", QIXI_BEHIND_FRONT: "1", QIXI_PORT: "0", ZHINU_KB: a.folder, ZHINU_CONFIG_DIR: a.config, NIULANG_STRENGTH_DIR: join(a.config, "cache", "strength") });
-  expect(envFor(l.get("shared")!, env, o.config)).toEqual({ HOME: "/h", QIXI_SIGN_IN_DIR: o.config, QIXI_SERVER: "1", QIXI_SEVERAL_KBS: "1", QIXI_BEHIND_FRONT: "1", QIXI_PORT: "0", ZHINU_KB: o.shared, ZHINU_CONFIG_DIR: o.config });
+  expect(envFor(a, env)).toEqual({ HOME: "/h", QIXI_KB_ID: a.id, NIULANG_LOCK_DIR: "/h/.cache/niulang/strength", QIXI_SERVER: "1", QIXI_SEVERAL_KBS: "1", QIXI_BEHIND_FRONT: "1", QIXI_PORT: "0", ZHINU_KB: a.folder, ZHINU_CONFIG_DIR: a.config, NIULANG_STRENGTH_DIR: join(a.config, "cache", "strength") });
+  expect(envFor(l.get("shared")!, env)).toEqual({ HOME: "/h", QIXI_KB_ID: "shared", QIXI_SERVER: "1", QIXI_SEVERAL_KBS: "1", QIXI_BEHIND_FRONT: "1", QIXI_PORT: "0", ZHINU_KB: o.shared, ZHINU_CONFIG_DIR: join(o.config, "kbs", "shared") });
 });
 
 it("whether several are on: also in a process behind the front; a mistyped setting never reads as one", () => {
   const a = new KbList(o).add({ name: "A", by: "x" });
   expect([{}, { QIXI_SEVERAL_KBS: "" }, { QIXI_SEVERAL_KBS: "0" }].map((e) => severalKbs(e))).toEqual([false, false, false]);
-  expect([{ QIXI_SEVERAL_KBS: "1" }, { QIXI_SEVERAL_KBS: "yes" }, envFor(a, { QIXI_SEVERAL_KBS: "1" }, o.config)].map((e) => severalKbs(e))).toEqual([true, true, true]);
+  expect([{ QIXI_SEVERAL_KBS: "1" }, { QIXI_SEVERAL_KBS: "yes" }, envFor(a, { QIXI_SEVERAL_KBS: "1" })].map((e) => severalKbs(e))).toEqual([true, true, true]);
 });
 
 it("the settings: folders apart, whole numbers, and room for two beside the shared one on the smallest machine", () => {
@@ -87,7 +87,9 @@ it("the settings: folders apart, whole numbers, and room for two beside the shar
   for (const dir of [o.shared, join(o.shared, "x"), o.config, top, "kbs"]) expect(() => severalSettings({ ...env, QIXI_KBS_DIR: dir }), dir).toThrow();
   expect(() => severalSettings({ ...env, QIXI_KBS_AWAKE: "0" })).toThrow(/whole number/);
   expect(() => severalSettings({ ...env, QIXI_KBS_AWAKE: "2" })).toThrow(/3 or more/);
-  expect([awakeAtMost(512 * 2 ** 20), awakeAtMost(4 * 2 ** 30)]).toEqual([3, 7]);
+  expect([awakeAtMost(512 * 2 ** 20), awakeAtMost(4 * 2 ** 30)]).toEqual([3, 5]);
+  // Counted with what all may take together, where root says it (server-setup.sh, shares): 8 GB leave 6400 MB.
+  expect([awakeAtMost(8 * 2 ** 30, 6400), severalSettings({ ...env, QIXI_KBS_AWAKE: "", QIXI_KBS_MEMORY_MB: "6400" }).max]).toEqual([10, 10]);
   // By another name of the shared one, in the middle of a path that isn't there yet, and the other way round.
   mkdirSync(o.shared, { recursive: true });
   symlinkSync(o.shared, join(top, "elsewhere"));

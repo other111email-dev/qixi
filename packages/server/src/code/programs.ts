@@ -5,7 +5,7 @@
 import { closeSync, constants, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { basename, dirname, join } from "node:path";
-import { CODE_DIR, CODE_FILE, CODE_LOG_FILE, CODE_TARGETS, type CodeJson, type CodeLogEntry, CODE_SCHEMA_VERSION, fnv1a64, upgradeCode } from "@zhinu/core";
+import { CODE_DIR, CODE_FILE, CODE_LOG_FILE, CODE_TARGETS, type CodeJson, type CodeLogEntry, CODE_SCHEMA_VERSION, codeVersionFor, fnv1a64, upgradeCode } from "@zhinu/core";
 import { mayWriteRules } from "@zhinu/kb-host";
 import { simViewDir } from "../sim/view.ts";
 
@@ -110,7 +110,7 @@ export function readCode(dir: string): CodeJson {
   } catch {
     throw new Error(`${basename(dir)}/${CODE_FILE} can't be read: it isn't valid JSON`);
   }
-  if (j?.schemaVersion !== CODE_SCHEMA_VERSION) throw new Error(`${basename(dir)}/${CODE_FILE} is of a version this Qixi doesn't know (${String(j?.schemaVersion)})`);
+  if (j?.schemaVersion !== 3 && j?.schemaVersion !== CODE_SCHEMA_VERSION) throw new Error(`${basename(dir)}/${CODE_FILE} is of a version this Qixi doesn't know (${String(j?.schemaVersion)})`);
   if (typeof j.title !== "string" || typeof j.main !== "string" || !sourceNameOk(j.main) || !j.target || !(j.target in CODE_TARGETS)) throw new Error(`${basename(dir)}/${CODE_FILE} has no usable title, main or target`);
   const b = j.build;
   // What a build left is used by name only, inside build/.
@@ -118,7 +118,7 @@ export function readCode(dir: string): CodeJson {
   return j as CodeJson;
 }
 
-export const writeCode = (dir: string, c: CodeJson): void => writeFileWhole(join(dir, CODE_FILE), `${JSON.stringify(c, null, 2)}\n`);
+export const writeCode = (dir: string, c: CodeJson): void => writeFileWhole(join(dir, CODE_FILE), `${JSON.stringify({ ...c, schemaVersion: codeVersionFor(c.target) }, null, 2)}\n`);
 
 export function readBuilt(dir: string, rel: string): Buffer | undefined {
   const p = join(dir, rel);
