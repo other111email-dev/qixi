@@ -8,22 +8,25 @@
  *   by the driver. Nothing they send becomes a path, a command or HTML.
  * - The end of the tab's connection, or a tab that doesn't answer, ends the instrument for everybody at once.
  * - Who sees an instrument and who changes it is the sharer's choice, by people's ids here. To everybody else it isn't
- *   there: no list, count, event or error tells of it. Being the owner of this Qixi gives nothing.
+ *   there: no list, count, event or error tells of it. Being the server admin gives nothing.
  * - The server's own instruments (lab.ts) are never reached from here, and nothing here is written but a capture.
  */
 import { randomUUID } from "node:crypto";
 import { statSync } from "node:fs";
 import { join } from "node:path";
-import type { KbIndex } from "@zhinu/kb";
-import { type AccessLevel, type Actor, type LabWhoMay, type LabAsk, type LabAsker, type LabMeasured, type LabPerson, type LabScopeSettings, type LabShared, type LabSharedFrame, type LabSharedMethods, SHARED_PREFIX } from "@zhinu/core";
-import { AskedTransport, clipWarning, describeWaves, type Driver, driverFor, type Idn, identify, InstrumentCard, measuredOf, SHARED_CAPTURES, thinWave, type Waveform, writeCapture } from "@zhinu/lab";
+import type { KbIndex, Unseen } from "@zhinu/kb";
+import { type AccessLevel, type Actor, type LabWhoMay, type LabAsk, type LabAsker, type LabChanged, type LabMeasured, type LabPerson, type LabScopeSettings, type LabShared, type LabSharedFrame, type LabSharedMethods, sameSettings, SHARED_PREFIX } from "@zhinu/core";
+import { AskedTransport, clipWarning, cutOf, describeWaves, type Driver, driverFor, type Idn, identify, InstrumentCard, measuredOf, SHARED_CAPTURES, thinWave, type Waveform, writeCapture } from "@zhinu/lab";
 import { writerOf } from "./units.ts";
 
 type Caller = { id: string; actor: Actor };
 export type SharedLabHandlers = { [M in keyof LabSharedMethods]: (p: LabSharedMethods[M]["params"], c: Caller) => Promise<LabSharedMethods[M]["result"]> | LabSharedMethods[M]["result"] };
 
-/** The person behind a connection now, whether it is a window or their agent. `id`: none for a program that says nobody. */
-export interface Who { id?: string; name: string; level: AccessLevel; alone?: true }
+/**
+ * The person behind a connection now, whether it is a window or their agent. `id`: none for a program that says nobody (the server's own
+ * bridge). `program`: their own, with a key they made (Q0081): it is that person here, at their level and at most an editor's.
+ */
+export interface Who { id?: string; name: string; level: AccessLevel; alone?: true; program?: true }
 
 export interface SharedLabHost {
   workspace(): string | undefined;
@@ -49,12 +52,16 @@ const ANSWER_MS = { write: 3000, text: 3000, bytes: 8000, alive: 3000 } as const
 const TAB_MS = 12_000;
 /** A tab nobody asks anything is asked this often whether it is still there. */
 const ALIVE_MS = 20_000;
+/** A Fit nothing is heard of for this long is over (chosen: longer than a trace is waited for). */
+const FIT_MS = 60_000;
 const MAX_TEXT = 4096;
 /**
  * All the bytes of one trace, its "nothing yet" answers too, whatever the driver. A real DSO2C10 gave 4128; this leaves room
  * for two channels and a trace begun again. What a trace costs the server grows with it, and anybody can make one up.
  */
 export const MAX_TRACE = 16 * 1024;
+/** Between two traces one person keeps: each is worked out and written whole, and one after another without a pause would keep the server busy. A choice. */
+export const KEEP_MS = 3000;
 const MAX_EACH = 2;
 /** The one answer about a scope that isn't there for whoever asks, whether it ever was or not. */
 const GONE = "That scope isn't shared with you.";
@@ -84,20 +91,41 @@ export function withoutOwnCaptures<C extends { paths: string[]; items: { created
   return c.paths.length && !paths.length && !items.created.length && !items.removed.length ? undefined : { ...c, paths, items };
 }
 
-/** The knowledge base as somebody sees it: without what others kept for themselves, not even counted. `mine`: their own folder there. */
-export function withoutOthersCaptures(index: KbIndex, mine: string | undefined): KbIndex {
-  const hidden = (path: string | undefined) => path !== undefined && isOwnCapture(path) && !(mine !== undefined && (path === mine || path.startsWith(`${mine}/`)));
-  if (!Object.keys(index.files).some(hidden) && !index.findings.some((f) => hidden(f.path))) return index;
-  const gone = new Set(Object.values(index.nodes).filter((n) => hidden(n.path) || hidden(n.sidecar)).map((n) => n.id));
-  const but = <T>(o: Record<string, T>, keep: (k: string) => boolean) => Object.fromEntries(Object.entries(o).filter(([k]) => keep(k)));
-  return {
-    ...index,
-    files: but(index.files, (path) => !hidden(path)),
-    nodes: but(index.nodes, (id) => !gone.has(id)),
-    edges: index.edges.filter((e) => !gone.has(e.from) && !(e.to !== undefined && gone.has(e.to))),
-    aliases: Object.fromEntries(Object.entries(index.aliases).map(([a, ids]) => [a, ids.filter((id) => !gone.has(id))] as const).filter(([, ids]) => ids.length)),
-    findings: index.findings.filter((f) => !hidden(f.path) && !(f.node !== undefined && gone.has(f.node)) && !(f.others ?? []).some((o) => gone.has(o) || hidden(o))),
+/** What is kept from whoever keeps their own in `mine`. */
+export const keptFrom = (mine: string | undefined) => (path: string | undefined): boolean =>
+  path !== undefined && path.startsWith(`${SHARED_CAPTURES}/`) && isOwnCapture(path) && !(mine !== undefined && (path === mine || path.startsWith(`${mine}/`)));
+
+/** The ids of what others kept for themselves: enough to leave them out of a lookup, without a copy of the index. */
+export function othersCaptures(index: KbIndex, mine: string | undefined): Set<string> {
+  const hidden = keptFrom(mine), gone = new Set<string>();
+  for (const id in index.nodes) {
+    const n = index.nodes[id]!;
+    if (hidden(n.path) || hidden(n.sidecar)) gone.add(id);
+  }
+  return gone;
+}
+
+/** The findings somebody may see, given `gone` (othersCaptures). A folder's count of what is in it leaves the others' out too. */
+export function findingsSeen(index: KbIndex, mine: string | undefined, gone: ReadonlySet<string>): KbIndex["findings"] {
+  const hidden = keptFrom(mine);
+  /** What this person sees in a folder: its files and the folders in it. */
+  const inFolder = (dir: string) => {
+    const at = dir === "." ? "" : `${dir}/`, seen = new Set<string>();
+    for (const path in index.files) if (path.startsWith(at) && !hidden(path)) seen.add(path.slice(at.length).split("/", 1)[0]!);
+    return seen.size;
   };
+  return index.findings.flatMap((f) => {
+    if (hidden(f.path) || (f.node !== undefined && gone.has(f.node)) || (f.others ?? []).some((o) => gone.has(o) || hidden(o))) return [];
+    if (!gone.size || f.code !== "missing-readme" || !(f.path === "." || `${SHARED_CAPTURES}/`.startsWith(`${f.path}/`))) return [f];
+    const n = inFolder(f.path);
+    return n < 2 ? [] : [{ ...f, message: f.message.replace(/ has \d+ items /, ` has ${n} items `) }];
+  });
+}
+
+/** All of that for a check of the whole knowledge base, whose counts leave it out as well. */
+export function unseenBy(index: KbIndex, mine: string | undefined): Unseen {
+  const nodes = othersCaptures(index, mine);
+  return { nodes, file: keptFrom(mine), findings: findingsSeen(index, mine, nodes) };
 }
 
 /** Only the settings a scope driver knows, with numbers a scope could have. Throws a sentence otherwise. */
@@ -138,6 +166,28 @@ export function cleanSettings(given: unknown, channels: number): LabScopeSetting
   return out;
 }
 
+/** Before a step of a Fit: keep what it changes as it was before the first one that changed it. */
+function noteOld(f: { before?: LabScopeSettings; old?: LabScopeSettings }, s: LabScopeSettings): void {
+  const old = (f.old ??= {});
+  for (const [ch, c] of Object.entries(s.channels ?? {})) {
+    const was = f.before?.channels?.[ch];
+    if (!was || old.channels?.[ch] || (c.scale === undefined && c.offset === undefined)) continue;
+    (old.channels ??= {})[ch] = { ...(was.scale !== undefined ? { scale: was.scale } : {}), ...(was.offset !== undefined ? { offset: was.offset } : {}) };
+  }
+  if (s.trigger?.level !== undefined && f.before?.trigger?.level !== undefined) old.trigger ??= { level: f.before.trigger.level };
+}
+
+/** Whether `s` sets something that `old` names: V/div or position of one of its channels, or the trigger's level. */
+const touches = (s: LabScopeSettings, old: LabScopeSettings): boolean =>
+  Object.keys(old.channels ?? {}).some((ch) => s.channels?.[ch]?.scale !== undefined || s.channels?.[ch]?.offset !== undefined) || (old.trigger?.level !== undefined && s.trigger?.level !== undefined);
+
+/** Whether `s` is as `old` says, as near as a scope sets it (25ths of a division). */
+function isBack(s: LabScopeSettings, old: LabScopeSettings): boolean {
+  const near = (a: number | undefined, b: number | undefined, by: number) => b === undefined || (a !== undefined && Math.abs(a - b) <= by * 1.01);
+  const channels = Object.entries(old.channels ?? {}), step = Math.max(0, ...channels.map(([, c]) => (c.scale ?? 0) / 25));
+  return channels.every(([ch, c]) => near(s.channels?.[ch]?.scale, c.scale, 1e-6) && near(s.channels?.[ch]?.offset, c.offset, (c.scale ?? 0) / 25)) && near(s.trigger?.level, old.trigger?.level, step);
+}
+
 /** Somebody wants to change a setting: a trace that is waited for steps aside, since without a trigger that is up to 15 s. */
 class StepAside extends Error {}
 
@@ -157,6 +207,8 @@ class Share {
   over?: string;
   private readonly host: SharedLabHost;
   private readonly onDead: (why: string) => void;
+  /** What people are told of it is different now. */
+  private readonly onNews: () => void;
   private asked = 0;
   /** Whose change is under way (see setup). */
   private changer?: { who: LabAsker; still(): boolean };
@@ -182,12 +234,13 @@ class Share {
   private readonly beat: ReturnType<typeof setInterval>;
   private readonly t: AskedTransport;
 
-  constructor(host: SharedLabHost, connection: string, owner: string, by: string, onDead: (why: string) => void) {
+  constructor(host: SharedLabHost, connection: string, owner: string, by: string, onDead: (why: string) => void, onNews: () => void) {
     this.host = host;
     this.connection = connection;
     this.by = by;
     this.owner = owner;
     this.onDead = onDead;
+    this.onNews = onNews;
     this.t = new AskedTransport({
       write: async (cmd) => void (await this.ask("write", cmd)),
       text: async (cmd) => (await this.ask("text", cmd)).text!,
@@ -219,7 +272,7 @@ class Share {
   info(w: Who | undefined, connection: string): LabShared {
     const firmware = plain(this.idn.firmware, 32);
     return {
-      id: this.id, model: this.model, ...(firmware ? { firmware } : {}), by: this.by, since: this.since, channels: this.driver.scope!.channels, mayChange: this.mayChange(w),
+      id: this.id, model: this.model, ...(firmware ? { firmware } : {}), by: this.by, since: this.since, ...(this.fitBroken ? { fitBroken: this.fitBroken } : {}), channels: this.driver.scope!.channels, mayChange: this.mayChange(w),
       ...(w?.id === this.owner ? { mine: true as const } : {}), ...(w?.alone ? { alone: true as const } : {}), ...(connection === this.connection ? { access: this.access, you: this.owner } : {}),
     };
   }
@@ -303,6 +356,7 @@ class Share {
     // The answers are somebody else's input: only what a setting can be.
     for (const c of Object.values(s.channels ?? {})) if (c.coupling && !["DC", "AC", "GND"].includes(c.coupling)) delete c.coupling;
     this.settings = { at: Date.now(), value: s };
+    if (this.fitBroken && isBack(s, this.fitBroken)) this.forgetBroken();
     return s;
   }
 
@@ -331,23 +385,134 @@ class Share {
     return r;
   }
 
-  setup(s: LabScopeSettings, who: LabAsker, still: () => boolean): Promise<{ settings: LabScopeSettings; n: number }> {
+  /** `fn` before the next trace; one that is waited for steps aside. */
+  private first<T>(fn: () => Promise<T>): Promise<T> {
     this.wanting++;
     let began = false;
     const begin = () => !began && ((began = true), this.wanting--);
-    return this.alone(async () => {
-      begin();
+    return this.alone(() => (begin(), fn())).finally(begin);
+  }
+
+  /** The Fit under way: one at a time, for its own window. Its hold ends by itself when nothing is heard of it. */
+  private fit?: { token: string; connection: string; at: number; timer: ReturnType<typeof setTimeout>; before?: LabScopeSettings; /** What its steps changed, as it was. */ old?: LabScopeSettings };
+  /** What a Fit had changed that nobody ended, as it was before: until the scope is that way again, somebody sets by hand what it names, or a new Fit takes its first step. */
+  fitBroken?: LabScopeSettings;
+  /** The last Fit whose hold ended without it, and who changed settings through Qixi since: its page may still ask. */
+  private overFit?: { token: string; connection: string; by?: LabAsker };
+  /** Let go of a hold that isn't one any more, and keep what it left changed. `now`: whatever it is. */
+  checkFit(now = false): void {
+    const f = this.fit;
+    if (!f || (!now && this.fitting())) return;
+    this.letGo();
+    const c = this.changedBy;
+    this.overFit = { token: f.token, connection: f.connection, ...(c && c.token !== f.token ? { by: c.who } : {}) };
+    if (!f.old) return;
+    this.fitBroken = f.old;
+    this.onNews();
+  }
+  /** This connection closed; its Fit is over even where the host still counts it. */
+  leaves(connection: string): void {
+    if (this.fit?.connection === connection) this.checkFit(true);
+  }
+  isAs(old: LabScopeSettings): boolean {
+    return !!this.settings && isBack(this.settings.value, old);
+  }
+  private forgetBroken(): void {
+    if (!this.fitBroken) return;
+    this.fitBroken = undefined;
+    this.onNews();
+  }
+  private letGo(): void {
+    clearTimeout(this.fit?.timer);
+    this.fit = undefined;
+  }
+  private holdFor(ms: number): ReturnType<typeof setTimeout> {
+    const t = setTimeout(() => this.checkFit(), ms);
+    t.unref?.();
+    return t;
+  }
+  /** Who changed settings last through Qixi, and in which Fit. */
+  private changedBy?: { who: LabAsker; token?: string };
+  private fitting(): Share["fit"] {
+    const f = this.fit;
+    return f && Date.now() - f.at < FIT_MS && Date.now() >= f.at && this.host.connections().includes(f.connection) && this.mayChange(this.host.who(f.connection)) ? f : undefined;
+  }
+  /** Who made the settings differ from `was`; undefined when they don't. */
+  private changed(now: LabScopeSettings, was: LabScopeSettings | undefined, token: string, asker: string): LabChanged | undefined {
+    const c = this.changedBy, other = c && c.token !== token ? c.who : undefined;
+    if (was ? sameSettings(now, was) : !other) return undefined;
+    return this.named(other, asker);
+  }
+  private named(other: LabAsker | undefined, asker: string): LabChanged {
+    return other ? { by: `${other.name}${other.program ? `, through ${other.id === asker ? "your" : "their"} own program` : other.agent ? ", through the AI" : ""}`, ...(other.id === asker && !other.agent ? { you: true as const } : {}) } : {};
+  }
+
+  async beginFit(token: string, connection: string, still: () => boolean): Promise<{ settings: LabScopeSettings }> {
+    this.checkFit();
+    const f = this.fitting();
+    if (f && f.token !== token) {
+      const by = this.host.who(f.connection)!;
+      throw new Error(by.id === this.host.who(connection)?.id ? "You are fitting this scope already, in another window." : `${by.name} is fitting this scope to its signal now. Wait until that is done.`);
+    }
+    this.letGo();
+    const mine: NonNullable<Share["fit"]> = (this.fit = { token, connection, at: Date.now(), timer: this.holdFor(FIT_MS + 50) });
+    try {
+      return await this.first(async () => {
+        if (!still()) throw new Error("You may not change this scope any more.");
+        this.changedBy = undefined;
+        const settings = await this.readSettings();
+        mine.before = settings;
+        return { settings };
+      });
+    } catch (e) {
+      if (this.fit === mine) this.letGo();
+      throw e;
+    }
+  }
+
+  async endFit(token: string, connection: string, was: LabScopeSettings | undefined, asker: string): Promise<{ settings: LabScopeSettings; changed?: LabChanged }> {
+    // Only whose Fit it is, and once: for anybody else the instrument isn't asked anything, so nobody's trace waits for it.
+    if (this.fit?.token !== token) {
+      // Its own page, after the hold ran out, is told from memory who changed what it finds changed.
+      const o = this.overFit, last = this.settings?.value;
+      if (o?.token !== token || o.connection !== connection || !last) throw new Error("This Fit is over.");
+      return { settings: last, ...(was ? sameSettings(last, was) : !o.by) ? {} : { changed: this.named(o.by, asker) } };
+    }
+    this.letGo();
+    const settings = await this.first(() => this.readSettings()), changed = this.changed(settings, was, token, asker);
+    return { settings, ...(changed ? { changed } : {}) };
+  }
+
+  setup(s: LabScopeSettings, who: LabAsker, still: () => boolean, fit?: { token: string; was?: LabScopeSettings }): Promise<{ settings: LabScopeSettings; n: number; changed?: LabChanged }> {
+    return this.first(async () => {
       if (!still()) throw new Error("You may not change this scope any more.");
+      if (fit) {
+        const f = this.fitting();
+        if (f?.token !== fit.token) throw new Error("This Fit is over: press Fit it to the signal again.");
+        f.at = Date.now();
+        clearTimeout(f.timer);
+        f.timer = this.holdFor(FIT_MS + 50);
+        // Read again now: whoever turned a knob on the scope itself isn't overruled either.
+        const now = await this.readSettings(), changed = this.changed(now, fit.was, fit.token, who.id);
+        if (changed) return { settings: now, n: this.n, changed };
+        if (this.fit !== f) throw new Error("This Fit is over: press Fit it to the signal again.");
+        this.forgetBroken();
+        noteOld(f, s);
+      }
+      this.changedBy = { who, ...(fit ? { token: fit.token } : {}) };
+      if (this.overFit && this.overFit.token !== fit?.token) this.overFit.by = who;
       this.changer = { who, still };
       try {
         await this.driver.scope!.setup(this.t, s);
+        // Chosen by hand: nobody waits for what was there before the Fit.
+        if (this.fitBroken && touches(s, this.fitBroken)) this.forgetBroken();
       } finally {
         this.changer = undefined;
         this.last = undefined; // a trace from before it isn't handed out after it
         if (this.settings) this.settings.at = 0; // whatever arrived: what the scope has now is read, never assumed
       }
       return { settings: await this.readSettings(), n: this.n };
-    }).finally(begin);
+    });
   }
 
   /** A reading for these connections, begun again when a change of settings came between. */
@@ -399,7 +564,7 @@ class Share {
     if (wait > 0) await new Promise((r) => setTimeout(r, wait));
     this.startedAt = Date.now();
     const { waves, settings } = await this.aside(by, () => this.read());
-    const thin: { w: Waveform; warning: string | undefined; x: number[]; y: number[] }[] = [], measured: LabMeasured[] = [];
+    const thin: { w: Waveform; warning: string | undefined; x: number[]; y: number[]; sides?: string }[] = [], measured: LabMeasured[] = [];
     await this.work(async () => {
       for (const w of waves) {
         thin.push({ w, warning: clipWarning(w), ...thinWave(w) });
@@ -408,12 +573,13 @@ class Share {
         await breath();
       }
     });
+    const cut = waves.flatMap((w) => (w.clipped ? [{ channel: w.channel, share: (w.clipped.low + w.clipped.high) / w.y.length }] : []));
     const frame: LabSharedFrame = {
-      n: ++this.n, at: new Date().toISOString(), settings, measured,
+      n: ++this.n, at: new Date().toISOString(), settings, measured, ...(cut.length ? { cut } : {}),
       plot: {
         schemaVersion: 1, title: `Live: ${this.model} of ${this.by}`, x: { name: "time", unit: "s", values: thin[0]?.x ?? [] },
-        // Joined by a line, as a scope draws it; not where it was cut off, or the line would run straight across what is missing.
-        traces: thin.map(({ w, warning, x, y }, i) => ({ name: `CH${w.channel}`, unit: "V", y, ...(warning ? {} : { kind: "function" as const }), ...(i ? { x } : {}), ...(warning ? { warning } : {}) })),
+        // Joined by a line, as a scope draws it; where it was cut off there are gaps, and the trace's `cut` says how to draw them (without it: dots, or the line would run straight across).
+        traces: thin.map(({ w, warning, x, y, sides }, i) => ({ w, warning, x, y, i, cut: sides === undefined ? undefined : cutOf(w, sides) })).map(({ w, warning, x, y, i, cut }) => ({ name: `CH${w.channel}`, unit: "V", y, ...(warning && !cut ? {} : { kind: "function" as const }), ...(i ? { x } : {}), ...(warning ? { warning } : {}), ...(cut ? { cut } : {}) })),
       },
     };
     this.last = { at: Date.now(), frame };
@@ -426,6 +592,8 @@ class Share {
   }
 }
 
+const scopeKey = (s: Share) => JSON.stringify([s.owner, s.idn?.model, s.idn?.serial]);
+
 export class SharedLab {
   private readonly host: SharedLabHost;
   private readonly shares = new Map<string, Share>();
@@ -435,6 +603,10 @@ export class SharedLab {
   private readonly ended = new Map<string, { share: Share; why: string }>();
   /** Who has a trace being kept, by person: one at a time each. */
   private readonly keeping = new Set<string>();
+  /** Fits broken off on a scope that isn't shared now, by its sharer and its own serial number: said again when it is back. Kept in memory. */
+  private readonly brokenOff = new Map<string, LabScopeSettings>();
+  /** When each person's last one was done, for as long as it matters. */
+  private readonly kept = new Map<string, number>();
   /** What each connection was told last, by share: who sees nothing new hears nothing, not even that something happened. */
   private readonly told = new Map<string, Map<string, string>>();
   constructor(host: SharedLabHost) {
@@ -467,12 +639,14 @@ export class SharedLab {
       const here = new Set(people.map((p) => p.id)), may = new Set(people.filter((p) => p.edits).map((p) => p.id));
       for (const s of this.shares.values()) s.access = { ...s.access, people: s.access.people.filter((id) => here.has(id)), change: s.access.change.filter((id) => may.has(id)) };
     }
+    for (const s of this.shares.values()) s.checkFit();
     this.notify();
   }
 
   /** A connection closed: what it shared ends, for everybody, now. */
   gone(connection: string): void {
     this.told.delete(connection);
+    for (const s of this.shares.values()) s.leaves(connection);
     for (const s of this.of(connection)) this.end(s, `${s.by}'s browser tab was closed or lost its connection, so the scope isn't shared any more.`);
   }
 
@@ -486,6 +660,11 @@ export class SharedLab {
 
   private end(s: Share, why: string): void {
     if (s.over) return;
+    s.checkFit(true);
+    if (s.fitBroken) {
+      this.brokenOff.set(scopeKey(s), s.fitBroken);
+      while (this.brokenOff.size > 50) this.brokenOff.delete(this.brokenOff.keys().next().value!);
+    }
     s.end(why);
     this.starting.delete(s);
     if (!this.shares.delete(s.id)) return;
@@ -520,10 +699,13 @@ export class SharedLab {
         const me = this.host.who(c.id);
         if (me?.id === undefined) throw new Error("Sign in to share an instrument: this Qixi doesn't know whose it is");
         if ([...this.shares.values(), ...this.starting].filter((s) => s.owner === me.id).length >= MAX_EACH) throw new Error(`You share ${MAX_EACH} scopes already: stop sharing one first`);
-        const s: Share = new Share(this.host, c.id, me.id, me.name, (why) => this.end(s, why));
+        const s: Share = new Share(this.host, c.id, me.id, me.name, (why) => this.end(s, why), () => this.shares.has(s.id) && this.notify());
         this.starting.add(s);
         try {
           await s.begin();
+          const old = this.brokenOff.get(scopeKey(s));
+          this.brokenOff.delete(scopeKey(s));
+          if (old && !s.isAs(old)) s.fitBroken = old;
         } catch (e) {
           s.end((e as Error).message);
           throw e;
@@ -546,6 +728,7 @@ export class SharedLab {
         const see = access?.see === "everyone" || access?.see === "people" ? access.see : "me";
         const people = see === "people" ? chosen(access.people, here) : [];
         s.access = { see, people, change: see === "me" ? [] : chosen(access.change, here.filter((p) => p.edits && (see === "everyone" || people.includes(p.id)))) };
+        s.checkFit();
         this.notify();
         return s.access;
       },
@@ -566,11 +749,19 @@ export class SharedLab {
         const s = this.get(id, c);
         return s.while(c.id, s.settingsNow(c.id));
       },
-      "lab.shared.setup": async ({ id, settings }, c) => {
+      "lab.shared.fit": async ({ id, token, on, was }, c) => {
+        const s = this.get(id, c), still = () => s.mayChange(this.host.who(c.id));
+        if (typeof token !== "string" || !token || token.length > 60) throw new Error("A Fit needs its token");
+        // Who lost the permission may still end theirs.
+        if (!on) return s.while(c.id, s.endFit(token, c.id, was, this.host.who(c.id)!.id ?? ""));
+        if (!still()) throw new Error(`${s.by} hasn't let you change this scope's settings.`);
+        return s.while(c.id, s.beginFit(token, c.id, still));
+      },
+      "lab.shared.setup": async ({ id, settings, fit }, c) => {
         const s = this.get(id, c), me = this.host.who(c.id)!, still = () => s.mayChange(this.host.who(c.id));
         if (!still()) throw new Error(`${s.by} hasn't let you change this scope's settings.`);
-        const who: LabAsker = { id: me.id!, name: me.name, ...(c.actor.kind === "agent" ? { agent: true as const } : {}) };
-        return s.while(c.id, s.setup(cleanSettings(settings, s.driver.scope!.channels), who, still));
+        const who: LabAsker = { id: me.id!, name: me.name, ...(c.actor.kind === "agent" ? { agent: true as const } : {}), ...(me.program ? { program: true as const } : {}) };
+        return s.while(c.id, s.setup(cleanSettings(settings, s.driver.scope!.channels), who, still, fit));
       },
       "lab.shared.capture": async ({ id }, c) => {
         const ws = this.host.workspace();
@@ -580,6 +771,8 @@ export class SharedLab {
         if (this.keeping.has(key)) throw new Error("Your last trace is still being kept: wait for it, then keep another");
         this.keeping.add(key);
         try {
+          const wait = Math.min(KEEP_MS, (this.kept.get(key) ?? 0) + KEEP_MS - Date.now()); // a clock set back waits no longer
+          if (wait > 0) await s.while(c.id, new Promise<void>((r) => setTimeout(r, wait)));
           const { waves, settings } = await s.while(c.id, s.full(c.id));
           return await s.work(async () => {
             const me = this.host.who(c.id);
@@ -595,10 +788,13 @@ export class SharedLab {
             const measured: LabMeasured[] = [];
             for (const w of waves) (await breath(), measured.push(measuredOf(w)));
             await breath();
-            return { path: rec.path, plot: { ...rec.plot, title: name }, measured, text: `Kept a trace of ${name} as ${rec.path}. ${describeWaves(waves, labels)}${all ? "" : " Only you can open it here, and the owner of this Qixi, whose disk it is on."}` };
+            return { path: rec.path, plot: { ...rec.plot, title: name }, measured, text: `Kept a trace of ${name} as ${rec.path}. ${describeWaves(waves, labels)}${all ? "" : " Only you can open it here, and the server admin, whose disk it is on."}` };
           });
         } finally {
           this.keeping.delete(key);
+          const now = Date.now();
+          for (const [k, at] of this.kept) if (now - at > KEEP_MS) this.kept.delete(k);
+          this.kept.set(key, now);
         }
       },
     };

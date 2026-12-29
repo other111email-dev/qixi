@@ -10,6 +10,8 @@ export type AccessLevel = "owner" | "editor" | "viewer";
 export interface AccessPerson {
   name: string;
   level: AccessLevel;
+  /** On a server with several knowledge bases: not in the shared one, only in others (Q0117). `level` says nothing then. */
+  guest?: true;
 }
 
 export interface AccessInvite {
@@ -83,6 +85,8 @@ export interface AccessMe {
   /** Sign-in is on for every connection, this computer's too. */
   signIn: boolean;
   device?: string;
+  /** They own this knowledge base, on a server with several (Q0140): more than an editor may do inside it. */
+  keeps?: true;
   /** This Qixi has backups an owner can see (Q0065). */
   backups?: boolean;
   /** The person's own accounts at Google or GitHub, and the services this Qixi offers (`access.me`, not `hello`). */
@@ -111,6 +115,8 @@ export interface AccessList {
   accounts?: AccessAccount[];
   /** Whether people who weren't invited may ask to join, and who waits (Q0110); left out where people can't sign in with an account. */
   asking?: { on: boolean; waiting: AccessAsk[]; anyone?: AccessAnyone };
+  /** Whether people who aren't owners may bring somebody new to a knowledge base of theirs; only where there are several (Q0117). */
+  bringing?: boolean;
   signIn: boolean;
   /** The addresses other devices open: a server's public one (Q0059), or those on the Wi-Fi (ZHINU_LAN=1); none: only this computer reaches Qixi. */
   lan: string[];
@@ -138,6 +144,8 @@ export interface AccessMethods {
   "access.removePerson": { params: { person: string }; result: null };
   /** Let people who weren't invited ask to join (Q0110), or not: then the requests that wait end. */
   "access.asking": { params: { on: boolean }; result: null };
+  /** Let people bring somebody new to knowledge bases of their own (Q0117), or only owners. Who is here stays. */
+  "access.bringing": { params: { on: boolean }; result: null };
   /** Nobody comes in without a yes any more. Turning that on is for the server's terminal. */
   "access.stopAnyone": { params: Record<string, never>; result: null };
   /** Yes to a request: somebody new, under a name that nobody here has, whom that account signs in. */
@@ -158,11 +166,12 @@ export function accessAllows(level: AccessLevel, needed: AccessLevel): boolean {
 export class AccessRefusal extends Error {}
 
 /** The levels as people read them. */
-export const PERMISSION: Record<AccessLevel, string> = { owner: "Owner", editor: "Edit", viewer: "View" };
-/** The refusal, in words for the person. */
-export function accessRefusal(level: AccessLevel, needed: AccessLevel): string {
+export const PERMISSION: Record<AccessLevel, string> = { owner: "Server admin", editor: "Editor", viewer: "Viewer" };
+/** The refusal, in words for the person. `kb`: on a server with several knowledge bases (Q0140), whether whoever owns this one may do it. */
+export function accessRefusal(level: AccessLevel, needed: AccessLevel, kb?: "its owner does" | "they own it"): string {
+  if (needed === "owner" && kb) return kb === "they own it" ? "Only the server admin can do that: it reaches the server, not only this knowledge base, which you own." : "Only an owner of this knowledge base can do that.";
   const may = level === "viewer" ? "look, not change anything" : "edit designs and run simulations";
   return needed === "owner"
-    ? `Only the owner of this Qixi can do that. You have the permission ${PERMISSION[level]}: you can ${may}.`
-    : `You have the permission View: you can ${may}. Ask the owner of this Qixi if you need to.`;
+    ? `Only the server admin can do that. You have the permission ${PERMISSION[level]}: you can ${may}.`
+    : `You have the permission Viewer: you can ${may}. Ask the server admin if you need to.`;
 }

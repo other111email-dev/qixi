@@ -44,6 +44,7 @@ it("no model id: one note on the first answer, the call still ran", async () => 
   const { mcp, stderr } = await bridge([]);
   try {
     const first = await texts(mcp, "list_cells");
+    expect(first[1]).toContain("schematic_drawing_guide"); // the few lines that matter, once (batch 55 item 9)
     expect(first[0]).toContain("fixture/"); // the tool's own answer, unchanged
     expect(first.at(-1)).toContain('"claude-code 9.9.9, model not reported"');
     expect((await texts(mcp, "list_cells")).join("\n")).not.toContain("model not reported");

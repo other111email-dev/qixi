@@ -318,3 +318,10 @@ export interface LabMethods {
 /** A shared instrument's id starts with this, so no card in `lab/instruments/` is ever meant by it. */
 export const SHARED_PREFIX = "shared:";
 export const isSharedInstrument = (id: string): boolean => id.startsWith(SHARED_PREFIX);
+
+/** Whether two readings of the settings say the same, as far as both say it. */
+export function sameSettings(a: unknown, b: unknown): boolean {
+  if (typeof a === "number" && typeof b === "number") return Math.abs(a - b) <= 1e-6 * Math.max(Math.abs(a), Math.abs(b), 1e-6);
+  if (typeof a !== "object" || typeof b !== "object" || !a || !b) return a === b;
+  return Object.keys(a).every((k) => !Object.hasOwn(b, k) || sameSettings((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
+}

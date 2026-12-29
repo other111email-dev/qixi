@@ -1,7 +1,9 @@
+import { kbAddress } from "@zhinu/core/kb-address";
+
 /** A file of the knowledge base into the person's own downloads, by the browser: the same on a phone, or with Qixi on a server. */
 export function downloadFromKb(path: string): void {
   const a = document.createElement("a");
-  a.href = `/kb-file/${path.split("/").map(encodeURIComponent).join("/")}`;
+  a.href = kbAddress(`/kb-file/${path.split("/").map(encodeURIComponent).join("/")}`);
   a.download = path.split("/").pop() ?? "file";
   document.body.appendChild(a);
   a.click();

@@ -5,7 +5,7 @@
  * errors. Every change goes through the session's command API and carries
  * the agent's identity (D0004, D0016, D0024).
  */
-import { applyRow, applyTransform, symbolTransform, COMPANION_DEFAULTS, resolveKnowledge, DesignDecision, contextPrompt, sessionMapText, jobLine, bomRows, refRanges, reviewQueue, runErc, ercAnchor, checkReadability, readabilityText, sheetInstances, GUIDE_ID, REAL_ID, GUIDES, findWalkthroughs, contentBox, findFreeSpot, inside, libSymbolBox, paperBox, ACTIONS_OF, APP_NAMES, DEFAULTS_OF, defaultsPatch, KEYMAP_APPS, keymapOf, overridesOf, rebindApp, showCombo, type Anchor, type LibSymbol, pinLocation, pinPoints, type Point, type SheetDoc, enrichedNetlist, Equation, Expected, type Fact, FactKind, type FactTarget, groupsOf, isGroupStale, isStale, type KnowledgeGroup, type Member, memberText, type Methods, OverlayKind, type Project, busMembers, isBusName, splitPinRef, GENERIC_LIBRARY, genericLibrary, isGroundRail, librariesOf, placeCell, powerSpot, dropStub, placingPoints, movingPoints, stubSpot, stubFixAll, onSegment, junctionNeeded, railPointsDown, styleFor, type SymbolStyle, KICAD_LIBRARY, KICAD_LIBRARY_TITLE, kicadLibrariesHowTo, partLeftovers, leftoversText, kbRootOf , renameNote, cellFolderName, projectForNew, projectOfCell, type ProjectInfo, renameOldArgs, resolveToolName, unnamedNetLabel, unnamedSignalNets, computeNetlist, netSignal, resolveSignal, settleVerification, alsoText, fileThereWords } from "@zhinu/core";
+import { applyRow, applyTransform, symbolTransform, COMPANION_DEFAULTS, resolveKnowledge, DesignDecision, contextPrompt, sessionMapText, jobLine, bomRows, refRanges, reviewQueue, runErc, ercAnchor, checkReadability, readabilityText, sheetInstances, GUIDE_ID, REAL_ID, GUIDES, findWalkthroughs, contentBox, findFreeSpot, inside, libSymbolBox, paperBox, ACTIONS_OF, APP_NAMES, DEFAULTS_OF, defaultsPatch, KEYMAP_APPS, keymapOf, overridesOf, rebindApp, showCombo, type Anchor, type LibSymbol, pinLocation, pinPoints, type Point, type SheetDoc, enrichedNetlist, Equation, Expected, type Fact, FactKind, type FactTarget, groupsOf, isGroupStale, isStale, type KnowledgeGroup, type Member, memberText, type Methods, OverlayKind, type Project, busMembers, isBusName, splitPinRef, GENERIC_LIBRARY, genericLibrary, isGroundRail, librariesOf, placeCell, powerSpot, dropStub, placingPoints, movingPoints, stubSpot, stubFixAll, onSegment, junctionNeeded, railPointsDown, styleFor, type SymbolStyle, KICAD_LIBRARY, KICAD_LIBRARY_TITLE, kicadLibrariesHowTo, partLeftovers, leftoversText, kbRootOf , renameNote, cellFolderName, projectForNew, projectOfCell, type ProjectInfo, renameOldArgs, resolveToolName, unnamedNetLabel, unnamedSignalNets, computeNetlist, netSignal, resolveSignal, settleVerification, alsoText, fileThereWords, type ShownTo } from "@zhinu/core";
 import { BOARD_DELETE_TOOLS, DELETE_TOOLS } from "./delete-tools.ts";
 import { PROJECT_COPY_TOOLS } from "./project-copy-tools.ts";
 import { z } from "zod";
@@ -24,6 +24,8 @@ import { LAYOUT_MEASURE_TOOLS } from "./layout-measure-tools.ts";
 import { PARASITICS_TOOLS } from "./parasitics-tools.ts";
 import { LAYOUT_FAB_TOOLS } from "./layout-fab-tools.ts";
 import { TECHNOLOGY_TOOLS } from "./technology-tools.ts";
+import { ROOM_TOOLS } from "./room-tools.ts";
+import { TASK_TOOLS } from "./task-tools.ts";
 import { ROUTE_TOOLS } from "./route-tools.ts";
 import { FAB_TOOLS } from "./fab-tools.ts";
 import { WORKBENCH_TOOLS } from "./workbench-tools.ts";
@@ -35,6 +37,7 @@ import { NOTE_TOOLS } from "./note-tools.ts";
 import { SYSTEM_TOOLS } from "./system-tools.ts";
 import { UNITS_TOOLS } from "./units-tools.ts";
 import { CELL_TABLE_TOOLS } from "./cell-table-tools.ts";
+import { WHOLE_BOM_TOOLS } from "./whole-bom-tools.ts";
 import { LAB_TOOLS } from "./lab-tools.ts";
 import { DIAGNOSIS_TOOLS } from "./diagnosis-tools.ts";
 import { PART_TOOLS } from "./part-tools.ts";
@@ -59,6 +62,8 @@ import { HISTORY_TOOLS } from "./history-tools.ts";
 import { IMAGE_TOOLS } from "./image-tools.ts";
 import { PORTING_TOOLS } from "./porting-tools.ts";
 import { SCHEMATIC_DRAWING_GUIDE } from "./drawing-guide.ts";
+import { pointAt } from "./point-at.ts";
+import { qixiTour } from "./tour.ts";
 import { FilterArgs, filterOf, KNOWLEDGE_TOOLS, resolvedText } from "./knowledge-tools.ts";
 
 /** What a tool needs: the session's RPC and the open cell. */
@@ -614,6 +619,16 @@ const SINGLE_TOOL_MODULES: Record<string, Pick<ToolDef, "module" | "needs">> = {
 /** Tag a list of tools as an add-on's (D0127). */
 const inModule = (module: string, tools: ToolDef[]): ToolDef[] => tools.map((t) => ({ ...t, module }));
 
+/**
+ * What a cell opened or made by an agent comes to for the person (batch 55 item 7). An agent follows a window that has a
+ * cell open (D0190); one that found none works on the cell by itself, and saying "opened" then sent people looking.
+ */
+const notShown = (shown: ShownTo | undefined, made?: string): string =>
+  !shown || shown.window ? ""
+  : ` It is open for you only: the person doesn't see it yet. ${shown.windows
+      ? made ? !shown.line ? "It is listed in the Workspace (left) of their Qixi window, and a click opens it: tell them." : `Their Qixi says "Your agent made ${made}" with a Show it button, and lists it in the Workspace (left): tell them.` : "Tell them to open it in Qixi: a click on it in the Workspace (left), or its name in Find a cell… there."
+      : `They have no Qixi window open: tell them ${made ? "it will be in the Workspace (left) when they open Qixi, and a click opens it" : "to open Qixi and pick it in the Workspace (left), or by its name in Find a cell… there"}.`}`;
+
 export const TOOLS: ToolDef[] = [
   tool("list_cells", "List cells that can be opened in the live Zhinü session, and which one is open now. \"design\" in tool and parameter names means a cell (D0452).", {}, async (_a, ctx) => {
     const list = await ctx.call("cells.list", {});
@@ -626,16 +641,16 @@ export const TOOLS: ToolDef[] = [
     return [`Open now: ${st?.designId ?? "(none)"}${mine ? ` (project ${mine})` : ""}`, ...list.map((d) => `${d.id}  ${d.label}`), ...(projects.length ? [`Projects: ${projects.map((p) => `${p.folder}${p.title && p.title !== p.folder ? ` (${p.title})` : ""}: ${p.items.join(", ")}`).join("; ")}`] : [])].join("\n");
   }),
 
-  tool("open_cell", "Open a cell in the user's Zhinü window you work with (the user sees it there; their other windows keep their own cells). Use an id from list_cells.", { id: z.string() }, async ({ id }, ctx) => {
+  tool("open_cell", "Open a cell to work on: in the user's window you work with, when one has a cell open (their other windows keep their own cells), else for you alone; the answer says which. Use an id from list_cells.", { id: z.string() }, async ({ id }, ctx) => {
     const r = await ctx.call("cell.open", { id });
     await ctx.reload?.();
     const now = r?.designId ?? id;
-    return `Opened ${now}.${r?.guess ? ` "${id}" is an old name that no cell has now; ${now} is the one whose folder is called that. Make sure it is the cell that was meant before you change anything.` : now !== id ? ` It was called ${id} before.` : ""}${r?.saveProblem ? ` ${r.saveProblem}.` : ""}`;
+    return `Opened ${now}.${r?.guess ? ` "${id}" is an old name that no cell has now; ${now} is the one whose folder is called that. Make sure it is the cell that was meant before you change anything.` : now !== id ? ` It was called ${id} before.` : ""}${r?.saveProblem ? ` ${r.saveProblem}.` : ""}${notShown(r?.shown)}`;
   }),
 
   tool(
     "create_cell",
-    "Start a new, empty cell and open it in the user's window you work with. Name it the way the person said. Cells made for one task go in ONE project named for the task (\"Y harness demo\": its boards, cables and system cell), never one project per cell: give `project` on the first cell (an existing project's folder, or a new name), and the same on the next. With no `project` it goes in the open cell's project: only when it belongs to that task; say which project you used. A cell unrelated to the open one gets `project` with a new name. A cell is for everybody: when one in the project has the name this is refused and says whose it is; ask the person whether they mean that one (open_cell) or another name, and never pick a name like amp-2 for them. When you draw its circuit, name every net that carries a signal or a supply by its function (vin, vout, fb, clk, v3v3) with add_label, never left as Net-(…) (D0502).",
+    "Start a new, empty cell and open it in the user's window you work with; the answer says when they don't see it yet. Name it the way the person said. Cells made for one task go in ONE project named for the task (\"Y harness demo\": its boards, cables and system cell), never one project per cell: give `project` on the first cell (an existing project's folder, or a new name), and the same on the next. With no `project` it goes in the open cell's project: only when it belongs to that task; say which project you used. A cell unrelated to the open one gets `project` with a new name. A cell is for everybody: when one in the project has the name this is refused and says whose it is; ask the person whether they mean that one (open_cell) or another name, and never pick a name like amp-2 for them. When you draw its circuit, name every net that carries a signal or a supply by its function (vin, vout, fb, clk, v3v3) with add_label, never left as Net-(…) (D0502).",
     {
       name: z.string(),
       project: z.string().optional().describe('The project to put it in: an existing project\'s folder (list_cells lists them), or a new project\'s name ("Y harness demo"), made now and shared by later calls with the same name. Leave out to use the open cell\'s project.'),
@@ -646,7 +661,7 @@ export const TOOLS: ToolDef[] = [
         if (project) throw new Error("Give project or library, not both");
         const r = await ctx.call("cell.create", { name, library });
         await ctx.reload?.();
-        return `Created and opened "${name}" (${r.designId}) in library ${library} (libraries/${library}/). It's empty: place parts with place_part / place_array.${alsoText(r)}`;
+        return `Created${r.shown?.window === false ? "" : " and opened"} "${name}" (${r.designId}) in library ${library} (libraries/${library}/). It's empty: place parts with place_part / place_array.${notShown(r.shown, name)}${alsoText(r)}`;
       }
       // Batch 32 g5: the agent made five one-cell projects for one demo. With no project, the open cell's (as the UI's Add a cell… does).
       const before = await ctx.call("projects.list", {}).catch(() => [] as ProjectInfo[]);
@@ -671,7 +686,7 @@ export const TOOLS: ToolDef[] = [
           : asked
             ? ` in a new project ${inProject}; give project "${inProject}" to the next cells of this task`
             : ` in a new project ${inProject} of its own (no cell of theirs was open in a project). For more cells of this task, give project "${inProject}"`;
-      return `Created and opened "${name}" (${r.designId})${where}. It's empty: place parts with place_part / place_array.${alsoText(r)}`;
+      return `Created${r.shown?.window === false ? "" : " and opened"} "${name}" (${r.designId})${where}. It's empty: place parts with place_part / place_array.${notShown(r.shown, name)}${alsoText(r)}`;
     },
   ),
 
@@ -693,7 +708,7 @@ export const TOOLS: ToolDef[] = [
     async ({ flatten, row }, ctx) => {
       await design(ctx);
       const r = await ctx.call("cell.export", { ...(flatten ? { symbolViews: "flatten" as const } : {}), ...(row ? { row } : {}) });
-      return [`Exported to ${r.dir}: ${r.files.join(", ")}.`, ...(r.notes ? [`Notes on the sheet (Q0026, picked with notes_for_export): ${r.notes}.`] : []), r.check ? `${r.check.ok ? "✓" : "✗"} ${r.check.message}.` : "(kicad-cli isn't installed here, so the export wasn't checked.)", ...(r.pages ?? []).map((m) => `Changed for KiCad: ${m}`), ...(r.changed ?? []).map((c) => `Changed for KiCad: ${c.message}`), `Open ${r.files[0]} in KiCad to lay out the PCB.`].join("\n");
+      return [`Exported to ${r.dir}: ${r.files.join(", ")}.`, ...(r.checks ? [`Check before ordering config ${row} (tell the person): ${r.checks.join("; ")}.`] : []), ...(r.notes ? [`Notes on the sheet (Q0026, picked with notes_for_export): ${r.notes}.`] : []), r.check ? `${r.check.ok ? "✓" : "✗"} ${r.check.message}.` : "(kicad-cli isn't installed here, so the export wasn't checked.)", ...(r.pages ?? []).map((m) => `Changed for KiCad: ${m}`), ...(r.changed ?? []).map((c) => `Changed for KiCad: ${c.message}`), `Open ${r.files[0]} in KiCad to lay out the PCB.`].join("\n");
     },
   ),
 
@@ -810,6 +825,7 @@ export const TOOLS: ToolDef[] = [
     },
   ),
 
+  tool("qixi_tour", "How to show your person round Qixi, step by step (Qixi Q0127). Call it when they type \"Start the Qixi tour\", ask to be shown round, or have just connected you, and follow it.", {}, async (_a, ctx) => qixiTour((await ctx.call("access.me", {}).catch(() => undefined))?.level)),
   tool("schematic_drawing_guide", "How to draw a schematic people can read (D0512): page plan, generic parts, orientation, wires vs labels, supplies, the page. Read it before drawing more than a few parts; every agent follows it, in Zhinü's chat or through MCP.", {}, async () => SCHEMATIC_DRAWING_GUIDE),
 
   tool(
@@ -868,8 +884,8 @@ export const TOOLS: ToolDef[] = [
     async ({ path, text, name, another }, ctx) => {
       const r = await ctx.call("cell.importNetlist", { ...(path ? { path } : {}), ...(text ? { text } : {}), ...(name ? { name } : {}), ...(another ? { another } : {}) });
       await ctx.reload?.();
-      if (r.there) return `${fileThereWords(r.there)}. Tell the person.`;
-      return `Opened ${r.designId}: ${r.parts} parts, ${r.nets} nets from a ${r.format} netlist.${r.warnings.length ? `\nWarnings:\n${r.warnings.slice(0, 10).map((w) => `- ${w}`).join("\n")}` : ""}${alsoText(r)}`;
+      if (r.there) return `${fileThereWords(r.there)}. Tell the person.${notShown(r.shown)}`;
+      return `${r.shown?.window === false ? "Made" : "Opened"} ${r.designId}: ${r.parts} parts, ${r.nets} nets from a ${r.format} netlist.${r.warnings.length ? `\nWarnings:\n${r.warnings.slice(0, 10).map((w) => `- ${w}`).join("\n")}` : ""}${notShown(r.shown, name ?? "…")}${alsoText(r)}`;
     },
   ),
 
@@ -880,8 +896,8 @@ export const TOOLS: ToolDef[] = [
     async ({ paths, name, another }, ctx) => {
       const r = await ctx.call("cell.importAltium", { paths, ...(name ? { name } : {}), ...(another ? { another } : {}) });
       await ctx.reload?.();
-      if (r.there) return `${fileThereWords(r.there)}. Tell the person.`;
-      return `Opened ${r.designId}: ${r.parts} parts.${r.warnings.length ? `\nWarnings:\n${r.warnings.slice(0, 15).map((w) => `- ${w}`).join("\n")}` : ""}${alsoText(r)}`;
+      if (r.there) return `${fileThereWords(r.there)}. Tell the person.${notShown(r.shown)}`;
+      return `${r.shown?.window === false ? "Made" : "Opened"} ${r.designId}: ${r.parts} parts.${r.warnings.length ? `\nWarnings:\n${r.warnings.slice(0, 15).map((w) => `- ${w}`).join("\n")}` : ""}${notShown(r.shown, name ?? "…")}${alsoText(r)}`;
     },
   ),
 
@@ -892,8 +908,8 @@ export const TOOLS: ToolDef[] = [
     async ({ path, name, another }, ctx) => {
       const r = await ctx.call("cell.importPads", { path, ...(name ? { name } : {}), ...(another ? { another } : {}) });
       await ctx.reload?.();
-      if (r.there) return `${fileThereWords(r.there)}. Tell the person.`;
-      return `Opened ${r.designId}: ${r.parts} parts.${r.warnings.length ? `\nWarnings:\n${r.warnings.slice(0, 15).map((w) => `- ${w}`).join("\n")}` : ""}${alsoText(r)}`;
+      if (r.there) return `${fileThereWords(r.there)}. Tell the person.${notShown(r.shown)}`;
+      return `${r.shown?.window === false ? "Made" : "Opened"} ${r.designId}: ${r.parts} parts.${r.warnings.length ? `\nWarnings:\n${r.warnings.slice(0, 15).map((w) => `- ${w}`).join("\n")}` : ""}${notShown(r.shown, name ?? "…")}${alsoText(r)}`;
     },
   ),
 
@@ -904,8 +920,8 @@ export const TOOLS: ToolDef[] = [
     async ({ path, name, another }, ctx) => {
       const r = await ctx.call("cell.importOrcad", { path, ...(name ? { name } : {}), ...(another ? { another } : {}) });
       await ctx.reload?.();
-      if (r.there) return `${fileThereWords(r.there)}. Tell the person.`;
-      return `Opened ${r.designId}: ${r.parts} parts.${r.warnings.length ? `\nWarnings:\n${r.warnings.slice(0, 15).map((w) => `- ${w}`).join("\n")}` : ""}${alsoText(r)}`;
+      if (r.there) return `${fileThereWords(r.there)}. Tell the person.${notShown(r.shown)}`;
+      return `${r.shown?.window === false ? "Made" : "Opened"} ${r.designId}: ${r.parts} parts.${r.warnings.length ? `\nWarnings:\n${r.warnings.slice(0, 15).map((w) => `- ${w}`).join("\n")}` : ""}${notShown(r.shown, name ?? "…")}${alsoText(r)}`;
     },
   ),
 
@@ -987,9 +1003,9 @@ export const TOOLS: ToolDef[] = [
     const t = row ? (await ctx.call("cell.table", {})).table : null;
     const applied = row ? applyRow(p, t ?? undefined, row) : undefined;
     if (applied?.row?.kind === "simulation") return `${row} is Simulation only: it has no BOM (Export BOM… and the release check refuse it).`;
-    const rows = bomRows(applied?.project ?? p, row ? { excludeDnp: true } : {});
+    const rows = bomRows(applied?.project ?? p, applied?.row ? { excludeDnp: true, configs: applied.partConfigs } : {});
     if (!rows.length) return "No parts yet.";
-    return [...(applied?.row ? [`Config ${applied.row.row}${applied.row.partNumber ? ` (${applied.row.partNumber})` : ""}${applied.applied.length ? `: ${applied.applied.join(", ")}` : ""}`] : []), "Refs | Value | Footprint | Qty", ...rows.map((r) => `${refRanges(r.refs)} | ${r.value} | ${r.footprint || "(none)"} | ${r.qty}${r.dnp ? " | DNP" : ""}${r.offBoard ? " | off-board" : ""}`)].join("\n");
+    return [...(applied?.row ? [`Config ${applied.row.row}${applied.row.partNumber ? ` (${applied.row.partNumber})` : ""}${applied.applied.length ? `: ${applied.applied.join(", ")}` : ""}`] : []), "Refs | Value | Footprint | Qty", ...rows.map((r) => `${refRanges(r.refs)} | ${r.value} | ${r.footprint || "(none)"} | ${r.qty}${r.dnp ? " | DNP" : ""}${r.offBoard ? " | off-board" : ""}`), ...(applied?.checks.length ? ["Check before ordering (tell the person):", ...applied.checks.map((w) => `- ${w}`)] : [])].join("\n");
   }),
 
   tool(
@@ -1055,9 +1071,11 @@ export const TOOLS: ToolDef[] = [
 
   tool(
     "highlight",
-    `Highlight parts, pins or nets for the user, optionally with a short note. ${REMOVING}`,
-    { targets: z.array(z.string()).min(1), text: z.string().optional(), color: Color, lifetime: Lifetime, group: z.string().optional().describe(`Default "note:<first target>"`), why: z.string().optional() },
-    async ({ targets, text: note, color, lifetime, group, why }, ctx) => {
+    `Highlight parts, pins or nets for the user, optionally with a short note. Or point at a control of Qixi itself, by its name: control "Files", with window "Simulation" when it is in one, rings that button, menu or field in the person's page, at any size and on a phone, and opens the menu or brings forward the window it is behind. It never presses it: ask the person to. Your text shows beside buttons of the bar only, so say in the chat what the others are for. It needs no open cell, goes when the person clicks it or after a minute, and the next one replaces it; clear_my_overlays takes it away. If nothing has that name you are told what is there. ${REMOVING}`,
+    { targets: z.array(z.string()).optional().describe("Parts, pins or nets"), control: z.string().max(100).optional().describe("Instead of targets: the name on a button, menu or field, as the person sees it"), window: z.string().max(100).optional().describe('With control: the title of the window it is in, or "bar"'), text: z.string().optional(), color: Color, lifetime: Lifetime, group: z.string().optional().describe(`Default "note:<first target>"`), why: z.string().optional() },
+    async ({ targets, control, window, text: note, color, lifetime, group, why }, ctx) => {
+      if (control) return pointAt(ctx, { control, ...(window ? { window } : {}), ...(note ? { text: note } : {}) });
+      if (!targets?.length) throw new Error("Say targets (parts, pins or nets), or control (a button's name)");
       await design(ctx);
       const g = group ?? `note:${targets[0]}`;
       const cmds: unknown[] = [];
@@ -2142,7 +2160,11 @@ export const TOOLS: ToolDef[] = [
     "Remove overlays you made. ids: just these (an overlay's id, or its first 8 characters, as the tool that made it said, or the id in a \"Reference ⟨agent note…⟩\" the person pointed at); the rest stay. kinds: \"marks\" (the default: highlights, arrows, steps, callouts, comments, regions, probes, values), \"drawings\" (your sketches drawn as part of a layout or explanation, also cleared by clear_sketch) or \"all\". group: one group only, such as 'trace:J1→U5' or 'note:RV1'. orphaned=true removes only the ones pointing at parts, pins, wires or labels that were deleted. Says what was cleared. " + REMOVING,
     { ids: z.array(z.string()).optional().describe("Remove exactly these overlays of yours"), kinds: z.enum(["marks", "drawings", "all"]).default("marks"), group: z.string().optional(), orphaned: z.boolean().default(false) },
     async ({ ids, kinds, group, orphaned }, ctx) => {
-      const before = await design(ctx);
+      const pointed = !ids?.length && !group && !orphaned && kinds !== "drawings" && (await ctx.call("view.point", { clear: true }).then((r) => r.pages.some((p) => p.cleared), () => false));
+      const before = pointed ? await ctx.project() : await design(ctx);
+      // Somebody who only looks has nothing else of an agent's to clear.
+      if (pointed && (!before || !Object.keys(before.overlays).length)) return "The ring round the button is gone.";
+      if (!before) throw new Error("No cell is open.");
       if (ids?.length) {
         const uuids: string[] = [];
         const problems: string[] = [];
@@ -2263,6 +2285,7 @@ export const TOOLS: ToolDef[] = [
   // Notes on the sheet, picked per export (Qixi Q0026, batch 33 m3).
   ...NOTE_TOOLS,
   ...CELL_TABLE_TOOLS,
+  ...WHOLE_BOM_TOOLS,
   ...inModule("system", SYSTEM_TOOLS),
   ...inModule("units", UNITS_TOOLS),
   ...inModule("lab", LAB_TOOLS),
@@ -2284,6 +2307,8 @@ export const TOOLS: ToolDef[] = [
   ...MODEL_RECORD_TOOLS,
   ...inModule("faults", FAULT_TOOLS),
   ...inModule("answers", ANSWER_TOOLS),
+  ...inModule("rooms", ROOM_TOOLS),
+  ...inModule("rooms", TASK_TOOLS),
   ...PLOT_TOOLS,
   // Computed traces in Python (D0503): maths on saved results, plotted with its formula.
   ...COMPUTE_TOOLS,

@@ -13,6 +13,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, s
 import { threadId } from "node:worker_threads";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { refuseNewerKb } from "./newer.ts";
 import { buildIndex, INDEX_FORMAT, isIgnored, KB_CONFIG_PATH, OWNERSHIP_PATH, parseOwnership, type FileEntry, type Finding, type KbConfig, type KbIndex, type Ownership, type KbPlugin, hashText, readKbConfig } from "@zhinu/kb";
 
 export interface OpenedKb {
@@ -506,6 +507,7 @@ export function forgetKeptOpen(): void {
 }
 
 export { writeNode, writeNodeAlone, writeNodes, writeChecked, type PlannedWrite, fixLinks, writeMetrics, recordWrite, type WriteResult, type OpenFn, type MetricLine } from "./write.ts";
+export { NewerKbError, UnreadableKbError, whyKbShut, newerKb, refuseNewerKb, refuseInNewerKb } from "./newer.ts";
 export { foldersStay, inTurn, sameAsSeen, see, type Seen, untilFresh, writesOf, WRITE_TURN } from "./write-turn.ts";
 
 export { formatShow, formatAbout, formatCheck, formatSearch } from "./format.ts";
@@ -513,6 +515,7 @@ export { formatShow, formatAbout, formatCheck, formatSearch } from "./format.ts"
 /** Create a new knowledge base in a folder (existing files are never overwritten). Returns the files written. */
 export function initKb(rootArg: string, files: Record<string, string>): string[] {
   const root = resolve(rootArg);
+  refuseNewerKb(root);
   mkdirSync(root, { recursive: true });
   const written: string[] = [];
   for (const [rel, text] of Object.entries(files)) {

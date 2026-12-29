@@ -4,7 +4,7 @@
 #
 # In order: scripts/server-machine.sh from nothing to signed in; a stranger's look from outside; signing in, WebSocket, a
 # simulation in the sandbox; an update, and back; a backup, and a restart of the machine; then the machine is destroyed,
-# and a new one gets the same Qixi from the backup file. Both ways are timed.
+# and a new one gets the same Qixi from the backup file. Both ways are timed. There several knowledge bases are turned on (Q0119).
 #
 # What it can't show: a certificate that browsers trust (Caddy makes one itself here), the provider's own firewall and
 # image, the speed of a rented machine, a person with a browser or a phone.
@@ -91,7 +91,12 @@ jobs:
             git checkout -q FETCH_HEAD
             scripts/server-machine.sh --local-certificate'
           END
-          chmod +x "$RUNNER_TEMP"/{timed,invite,install}
+          cat > "$RUNNER_TEMP/up" <<END
+          #!/bin/bash
+          for _ in \$(seq 1 90); do [ "\$(curl -s --cacert "\$NODE_EXTRA_CA_CERTS" -m 5 -o /dev/null -w '%{http_code}' "$URL/sign-in")" = 200 ] && exit; sleep 1; done
+          echo "Qixi doesn't answer"; exit 1
+          END
+          chmod +x "$RUNNER_TEMP"/{timed,invite,install,up}
           { echo "## A public server on Ubuntu $UBUNTU, 4 processors, 8 GB"; echo; echo "| | time |"; echo "|---|---|"; } >> "$GITHUB_STEP_SUMMARY"
       - name: Rent a machine
         run: '"$RUNNER_TEMP/timed" "a new machine answers (image downloaded too)" scripts/try-public-server.sh new "$UBUNTU"'
@@ -268,6 +273,61 @@ jobs:
         run: |
           ssh server 'mkdir -m 700 b && tar -xzf backup.tar.gz -C b && { diff -rq b/kb /var/lib/qixi/kb || true; } > d.txt; cat d.txt; echo "$(find b/kb -type f | wc -l) files in the backup"; ! grep "^Only in b" d.txt'
           node scripts/server-try.mjs "$URL" "$("$RUNNER_TEMP/invite" Owner owner)"
+      - name: Several knowledge bases, backed up, put back, updated and back
+        if: ${{ !cancelled() && steps.again.outcome == 'success' }}
+        # Q0119, with systemd's own walls around the service. On the second machine: there is no way back from it.
+        run: |
+          try() { node scripts/server-try-several.mjs "$URL" "$RUNNER_TEMP/several.json" "$@"; }
+          trap 'code=$?; if [ "$code" != 0 ]; then echo "The cells on the disk:"; ssh server "find /var/lib/qixi/kbs -name schematic.jsonl -printf \"%TT %p\\n\"" || true; fi; exit $code' EXIT
+          # Q0144: the version that is public now first, so that an update brings the users to a server that has none.
+          ssh server "set -e; git init -q ~/old; cd ~/old; git fetch -q --depth 1 https://github.com/$GITHUB_REPOSITORY main; git checkout -q FETCH_HEAD; git log -1 --format='%h %cs'; ls scripts/qixi-helper.sh 2>/dev/null || true"
+          "$RUNNER_TEMP/timed" "the public version" ssh server '~/qixi/scripts/server-setup.sh update --from ~/old --unlisted'
+          "$RUNNER_TEMP/timed" "kbs on" ssh server qixi-server kbs on
+          id=$(try make "$("$RUNNER_TEMP/invite" Owner owner)" "$("$RUNNER_TEMP/invite" Lin editor)")
+          try add lamp-before
+          walls() { ssh server 'systemctl show qixi -p ReadWritePaths --value; stat -c "%U %a %n" /var/lib/qixi/* /var/lib/qixi/kbs/* /var/lib/qixi/settings/*; ps -eo user:24,pid,args | grep "[m]ain.ts"'; }
+          "$RUNNER_TEMP/timed" "update that gives each its user" ssh server '~/qixi/scripts/server-setup.sh update --from ~/qixi --unlisted' | tee said.txt
+          grep -q "a Linux user of its own now" said.txt
+          try look --has lamp-before   # nobody lost a sign-in or a design
+          second=$(try second)
+          walls | tee said.txt
+          grep -q "^qixi-kb-$id 700 /var/lib/qixi/kbs/$id$" said.txt
+          # Both awake, and what a broken one can do.
+          try look --has lamp-before
+          ssh server "~/qixi/scripts/server-try-walls.sh $id $second" | tee said.txt
+          "$RUNNER_TEMP/up"; try look --has lamp-before
+          node scripts/server-try.mjs "$URL" "$("$RUNNER_TEMP/invite" Owner owner)"   # simulations, Python, a STEP file in the shared one
+          "$RUNNER_TEMP/timed" "backup of several" ssh server qixi-server backup
+          file=$(ssh server 'ls /var/backups/qixi/qixi-*.tar.gz' | tail -1)
+          ssh server "FILE=$file ID=$id bash -s" <<'END'
+          set -euo pipefail
+          other=/var/backups/qixi/others/$(basename "$FILE")
+          [ "$(stat -c "%U %a" /var/backups/qixi/others)" = "root 700" ]
+          tar -tzf "$other" >o.txt; grep -q "^kbs/$ID/" o.txt
+          tar -tzf "$FILE" >f.txt; if grep -E "^(kbs|config/kbs|config/knowledge-bases)" f.txt; then echo "FAILED: the owners' backup names other knowledge bases"; exit 1; fi
+          if runuser -u qixi -- ls /var/backups/qixi/others; then echo "FAILED: the service can read the others' backups"; exit 1; fi
+          END
+          try add lamp-after
+          ssh server qixi-server restore "$file" --only "$id"
+          try look --has lamp-before --not lamp-after
+          try add lamp-after
+          ssh server qixi-server restore "$file"
+          try look --has lamp-before --not lamp-after
+          "$RUNNER_TEMP/timed" "back to a version with one user" ssh server qixi-server back
+          walls | tee said.txt
+          grep -q "^qixi 700 /var/lib/qixi/kbs/$id$" said.txt
+          ! grep -q "^qixi-kb-" said.txt || exit 1
+          try look --has lamp-before --not lamp-after
+          try add lamp-later
+          "$RUNNER_TEMP/timed" "update again" ssh server '~/qixi/scripts/server-setup.sh update --from ~/qixi --unlisted'
+          walls | tee said.txt
+          grep -q "^qixi-kb-$id 700 /var/lib/qixi/kbs/$id$" said.txt
+          try look --has lamp-before,lamp-later --not lamp-after
+          try copy lamp-later
+          ssh server qixi-server kbs | tee said.txt
+          grep -q "$id .*in use" said.txt
+          ! grep -q Lin said.txt || exit 1
+          ssh server qixi-server status
       - name: The second machine's log
         if: ${{ always() }}
-        run: ssh server 'journalctl -u qixi --no-pager -o cat | tail -60'
+        run: ssh server 'journalctl -u qixi -u "qixi-kb@*" -u "qixi-helper@*" --no-pager | tail -120'

@@ -41,6 +41,8 @@ export * from "./chat/agent-modes.ts";
 export * from "./chat/Chat.tsx";
 export * from "./chat/is-owner.ts";
 export * from "./chat/AiPicker.tsx";
+// An agent points at a button by its name (Qixi Q0127).
+export * from "./point/follow.ts";
 export * from "./chat/ChatChats.tsx";
 export * from "./chat/chat-bar.ts";
 // The whiteboard's drawing core and a whiteboard over a WhiteboardStore (Zhinü D0142, D0173; shared in batch 9, D0228).
@@ -63,6 +65,13 @@ export * from "./session-map/leaves.ts";
 // The app shell (batch 10 item 4, D0234): the top bar both tools share, and the tool manifest.
 export * from "./shell/ShellBar.tsx";
 export * from "./shell/PeopleHere.tsx";
+// A phone: which layout, its one window, what is at its sides, a window's rows, full screen (Qixi Q0126).
+export * from "./shell/narrow.ts";
+export * from "./shell/phone-dock.ts";
+export * from "./shell/full-screen.ts";
+export * from "./shell/phone-side.ts";
+export * from "./shell/PhoneRows.tsx";
+export * from "./shell/TaskHere.tsx";
 // The design dropdown both tools share (batch 12 item 9, Zhinü D0294).
 export * from "./shell/DesignPicker.tsx";
 export * from "./shell/picker-sections.ts";
@@ -84,6 +93,7 @@ export * from "./walkthrough-card.tsx";
 export * from "./shell/popout-windows.ts";
 export * from "./shell/title-slots.ts";
 export * from "./shell/files-window.tsx";
+export { kbPage, useKbHere } from "./kbs/kbs.ts";
 export * from "./shell/window-zoom.ts";
 // The key listener and the hotkey index (batch 11 item 9, Zhinü D0256, Niulang D0025).
 export * from "./shell/keys.ts";

@@ -2,6 +2,7 @@
  * scripts/server-setup.sh (Q0059) rehearsed in a throwaway folder (--rehearse): nothing outside it is written, nothing
  * of the system is run. The "source" is a stand-in whose build is a stand-in `pnpm`; its data files are Qixi's own.
  */
+import { FRONT_FILES } from "./front/own-settings.ts";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, statSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
@@ -47,7 +48,7 @@ describe.skipIf(process.platform !== "linux")("the server's setup script, rehear
     file(join(source, "apps/qixi/src/main.ts"), "");
     file(join(source, "apps/qixi/src/build-node.ts"), "");
     file(join(source, "scripts/server-setup.sh"), readFileSync(SCRIPT, "utf8"));
-    file(join(source, "packages/cli/src/main.ts"), "console.log(JSON.stringify({ args: process.argv.slice(2), config: process.env.ZHINU_CONFIG_DIR }));");
+    file(join(source, "packages/cli/src/main.ts"), "console.log(JSON.stringify({ args: process.argv.slice(2), config: process.env.ZHINU_CONFIG_DIR, several: process.env.QIXI_SEVERAL_KBS || undefined }));");
     file(join(source, "node_modules/left/out.js"), "");
     file(join(bin, "pnpm"), '#!/bin/sh\necho "$PWD: $* ${XDG_DATA_HOME-}" >>"$HOME/../../../../pnpm.log"\n[ ! -e fail-build ]\n');
     chmodSync(join(bin, "pnpm"), 0o755);
@@ -190,6 +191,12 @@ describe.skipIf(process.platform !== "linux")("the server's setup script, rehear
   it("a link for a person is made by Qixi's own user, for the public address", () => {
     const r = run("invite", "Ben K", "--as", "owner");
     expect(JSON.parse(r.out)).toEqual({ args: ["people", "invite", "Ben K", "--as", "owner", "--url", "https://q.example", "--actor", "mei"], config: at("var/lib/qixi/config") });
+    // With several knowledge bases it is told: who left something behind is looked at in each write of the list (Q0117).
+    const set = at("etc/qixi/server.env"), was = readFileSync(set, "utf8");
+    writeFileSync(set, `${was}QIXI_SEVERAL_KBS=1\n`);
+    const several = JSON.parse(run("invite", "Ben K").out) as { several?: string };
+    writeFileSync(set, was);
+    expect(several.several).toBe("1");
   });
 
   it("backs up with Qixi stopped, starts it again also when that fails, and keeps eight nights", () => {
@@ -1096,16 +1103,283 @@ writeFileSync(out + "/program.json", JSON.stringify({ build: { ok: true } }, nul
     expect(stages()).toEqual([]);
   }, 60_000);
 
+  it("several knowledge bases: turned on, backed up apart, put back one by one, and no way back to a version that knows only one (Q0119)", async () => {
+    // A test before left a build that marks its version as broken.
+    file(join(bin, "pnpm"), "#!/bin/sh\n", 0o755);
+    file(at("broken"), "none");
+    kb(21);
+    const drop = at("etc/systemd/system/qixi.service.d/several-kbs.conf"), env = () => readFileSync(at("etc/qixi/server.env"), "utf8");
+    expect(run("kbs", "on").out).toMatch(/one knowledge base only: update it first/);
+    expect([existsSync(drop), env().match(/^QIXI_SEVERAL/m)]).toEqual([false, null]);
+
+    // A version that knows several. Its own words stand in.
+    file(join(source, "packages/server/src/several.ts"), "");
+    file(join(source, "packages/kb/src/types.ts"), "export const KB_SCHEMA_VERSION = 21;\n");
+    file(join(source, "apps/qixi/src/front/kbs.ts"), "export const KBS_SCHEMA_VERSION = 1;\n");
+    file(join(source, "apps/qixi/src/front/terminal.ts"), "if (process.argv[2] === 'check' && process.argv[3] === 'mmmmmmmmm2') { console.error('in use'); process.exit(1); }\nconsole.log('kbs', ...process.argv.slice(2), process.env.ZHINU_KB);");
+    const update = async () => (await second(), run("update", "--from", source));
+    expect(await update()).toMatchObject({ code: 0 });
+    commands();
+    expect(run("kbs", "on").out).toMatch(/Settings, Your knowledge bases/);
+    expect(commands()).toEqual(["systemctl daemon-reload", STOP, ...START]);
+    expect(readFileSync(drop, "utf8")).toMatch(/^ReadWritePaths=\/var\/lib\/qixi\/kbs$/m);
+    expect(env().match(/^QIXI_SEVERAL_KBS=1$/gm)).toHaveLength(1);
+    expect(statSync(at("var/lib/qixi/kbs")).mode & 0o777).toBe(0o700);
+    expect(run("kbs", "on").out).toMatch(/on already/);
+    expect(run("back").out).toMatch(/knows one knowledge base only/);
+
+    // Kept somewhere else, they would be left out of a backup without a word: refused, and nothing stops for it.
+    const was = env();
+    file(at("etc/qixi/server.env"), `${was}QIXI_KBS_DIR=/srv/kbs\n`);
+    commands();
+    for (const a of [["kbs"], ["kbs", "on"], ["backup"]]) expect(run(...a).out, a.join(" ")).toMatch(/QIXI_KBS_DIR[^]*\/var\/lib\/qixi\/kbs only/);
+    file(at("etc/qixi/server.env"), was);
+    await second();
+
+    // Two with work in them.
+    const A = "aaaaaaaaa2", B = "bbbbbbbbb2", data = (...x: string[]) => at("var/lib/qixi", ...x), list = data("config/knowledge-bases.json");
+    const write = (id: string, text: string, n = 21) => (file(data("kbs", id, "_kb/kb.json"), `{"kbSchemaVersion": ${n}}`), file(data("kbs", id, "note.md"), text), file(data("config/kbs", id, "prefs.json"), text));
+    const read = (id: string) => [readFileSync(data("kbs", id, "note.md"), "utf8"), readFileSync(data("config/kbs", id, "prefs.json"), "utf8")];
+    write(A, "a1");
+    write(B, "b1");
+    file(data("config/kbs", A, "cache/strength/big"), "big");
+    file(data("config/kbs", A, "keep/cache/not-one"), "x");
+    file(list, '{"schemaVersion": 1, "people": "Mei"}');
+    file(note, "s1");
+    expect(run("backup").code).toBe(0);
+    const name = backups().filter((f) => f.startsWith("qixi-")).at(-1)!, whole = at("var/backups/qixi", name), others = at("var/backups/qixi/others", name);
+    const inside = (f: string) => spawnSync("tar", ["-tzf", f], { encoding: "utf8" }).stdout;
+    // An owner downloads the first: nothing in it says that there are others.
+    expect(inside(whole)).toMatch(/^kb\/note\.md$/m);
+    expect(inside(whole)).not.toMatch(/kbs|knowledge-bases|aaaa/);
+    expect(inside(others)).toMatch(new RegExp(`kbs/${B}/note.md`));
+    expect(inside(others)).toMatch(/keep\/cache\/not-one/);
+    expect(inside(others)).not.toMatch(/strength|^kb\//m);
+    expect(statSync(at("var/backups/qixi/others")).mode & 0o777).toBe(0o700);
+    expect(existsSync(`${others}.sha256`)).toBe(true);
+    expect(run("status").out).not.toMatch(/NO GOOD COPY/);
+
+    // One of them, then the shared one alone.
+    const change = () => (write(A, "a2"), write(B, "b2"), file(note, "s2"), file(list, '{"schemaVersion": 1, "people": "Mei, Tom"}'));
+    const all = () => [readFileSync(note, "utf8"), ...read(A), ...read(B), readFileSync(list, "utf8").includes("Tom")];
+    change();
+    expect(run("restore", whole, "--only", A).out).toMatch(/who is in it hasn't changed/);
+    expect(all()).toEqual(["s2", "a1", "a1", "b2", "b2", true]);
+    for (const [id, why] of [["../../etc", /ten letters/], ["", /ten letters/], ["ccccccccc2", /no knowledge base/]] as const) expect(run("restore", whole, "--only", id).out, id).toMatch(why);
+    await second();
+    expect(run("restore", whole, "--only", "shared").code).toBe(0);
+    expect(all()).toEqual(["s1", "a1", "a1", "b2", "b2", true]);
+    // The copy from before a format changed has no settings: those stay.
+    const single = at("var/lib/qixi/config/kbs", B, "before-format-20.tar.gz"), box = join(tmp, "single");
+    file(join(box, "kbs", B, "note.md"), "b0");
+    spawnSync("tar", ["-C", box, "-czf", single, `kbs/${B}`]);
+    await second();
+    expect(run("restore", single, "--only", B).code).toBe(0);
+    expect(all()).toEqual(["s1", "a1", "a1", "b0", "b2", true]);
+
+    // tar that fails half-way (a full disk) puts nothing back.
+    const real = spawnSync("sh", ["-c", "command -v tar"], { encoding: "utf8" }).stdout.trim();
+    file(join(bin, "tar"), `#!/bin/sh\ncase "$*" in *-xzf*) ${real} "$@"; exit 2 ;; esac\nexec ${real} "$@"\n`, 0o755);
+    const half = run("restore", whole, "--only", A);
+    unlinkSync(join(bin, "tar"));
+    expect(half.out).toMatch(/no room for it: nothing has changed/);
+    expect(all()).toEqual(["s1", "a1", "a1", "b0", "b2", true]);
+
+    // Everything of that time; and a copy from elsewhere, which has the shared one only.
+    change();
+    await second();
+    expect(run("restore", whole).out).toMatch(/people's own ones too/);
+    expect(all()).toEqual(["s1", "a1", "a1", "b1", "b1", false]);
+    change();
+    spawnSync("cp", [whole, join(tmp, "copy.tar.gz")]);
+    await second();
+    expect(run("restore", join(tmp, "copy.tar.gz")).out).toMatch(/the other knowledge bases stay as they are/);
+    expect(all()).toEqual(["s1", "a2", "a2", "b2", "b2", true]);
+    // Its other part is damaged: said, and not put back.
+    file(others, "x");
+    expect(run("restore", whole).out).toMatch(/part of it is damaged/);
+    expect(all()).toEqual(["s1", "a2", "a2", "b2", "b2", true]);
+
+    // An update that changed nothing of theirs keeps their work on the way back; one that did puts all of it back.
+    expect(await update()).toMatchObject({ code: 0 });
+    write(A, "a3");
+    file(note, "s3");
+    expect(run("back").code).toBe(0);
+    expect(all()).toEqual(["s3", "a3", "a3", "b2", "b2", true]);
+    expect(run("back").code).toBe(0);
+    write(A, "a4", 22);
+    expect(run("back").out).toMatch(/changed the format of a knowledge base[^]*--with-data/);
+    await second();
+    expect(run("back", "--with-data").code).toBe(0);
+    expect(all()).toEqual(["s1", "a2", "a2", "b2", "b2", true]);
+
+    // Only one that nobody has is removed, and only when it is meant.
+    expect(run("kbs", "delete", A).code).toBe(1);
+    commands();
+    expect(run("kbs", "delete", "mmmmmmmmm2", "--forever").out).toMatch(/in use[^]*nothing has changed/);
+    expect(commands()).toEqual([]);
+    expect(run("kbs", "delete", A, "--forever").out).toContain(`kbs delete ${A} ${data("kb")}`);
+    expect(commands()).toEqual([STOP, ...START]);
+    // A backup that goes takes its other part with it.
+    for (const f of backups()) unlinkSync(at("var/backups/qixi", f));
+    expect(run("backup").code).toBe(0);
+    expect(readdirSync(at("var/backups/qixi/others")).filter((f) => f.endsWith(".tar.gz"))).toEqual(backups());
+  }, 180_000);
+
+  it("the shared one's own settings: in a backup as they always were, back among the server's for an older version, and never one of the server's files (Q0144)", async () => {
+    const data = (...x: string[]) => at("var/lib/qixi/config", ...x), own = (...x: string[]) => data("kbs/shared", ...x), read = (f: string) => (existsSync(f) ? readFileSync(f, "utf8") : undefined);
+    const update = async () => (await second(), run("update", "--from", source));
+    // As the front leaves them, with what somebody put there who has that process: a list of people of their own.
+    const apart = (text: string) => {
+      spawnSync("rm", ["-rf", data("ai.json"), data(".hidden"), data("rooms")]);
+      file(data("access.json"), '{"schemaVersion": 1, "people": "the real ones"}');
+      file(own("ai.json"), text);
+      file(own(".hidden"), text);
+      file(own("rooms/general/a.jsonl"), text);
+      file(own("server.json"), "a running one's token");
+      file(own("access.json"), '{"schemaVersion": 1, "people": "made up"}');
+      file(own("access.json.lock"), "");
+      file(own("knowledge-bases.json"), "made up");
+    };
+    const before = version("current")!;
+    file(join(source, "apps/qixi/src/front/own-settings.ts"), "");
+    expect(await update()).toMatchObject({ code: 0 });
+    apart("one");
+    await second();
+    expect(run("backup").code).toBe(0);
+    const whole = at("var/backups/qixi", backups().filter((f) => f.startsWith("qixi-")).at(-1)!), others = whole.replace("backups/qixi/", "backups/qixi/others/");
+    const tar = (...a: string[]) => spawnSync("tar", a, { encoding: "utf8" }).stdout, inside = tar("-tzf", whole).split("\n");
+    expect(inside).toEqual(expect.arrayContaining(["config/ai.json", "config/.hidden", "config/rooms/general/a.jsonl"]));
+    expect(inside.filter((f) => /server\.json|kbs|knowledge-bases|\.lock/.test(f))).toEqual([]);
+    expect(inside.filter((f) => f === "config/access.json")).toHaveLength(1);
+    expect(tar("-xzOf", whole, "config/access.json")).toContain("the real ones");
+    expect(tar("-tzf", others)).toContain("config/knowledge-bases.json");
+    expect(tar("-tzf", others)).not.toContain("config/kbs/shared");
+
+    // Put back: among the server's, where the front takes them from at its start; the ones from now are aside, not mixed in.
+    apart("two");
+    await second();
+    expect(run("restore", whole).code).toBe(0);
+    expect([read(data("ai.json")), read(data("rooms/general/a.jsonl")), existsSync(own()), read(data("access.json"))]).toEqual(["one", "one", false, expect.stringContaining("the real ones")]);
+
+    // Back to a version that knows one folder: the settings of now are where it looks, the made-up lists aren't.
+    apart("three");
+    const back = run("back");
+    expect([back.code, version("current")]).toEqual([0, before]);
+    expect(back.out).toMatch(/left in .*kbs\/shared: access\.json$/m);
+    expect([read(data("ai.json")), read(data(".hidden")), read(data("rooms/general/a.jsonl")), read(data("access.json"))]).toEqual(["three", "three", "three", expect.stringContaining("the real ones")]);
+    expect(existsSync(own("ai.json"))).toBe(false);
+
+    // An update from there that doesn't answer, whose front had moved them already.
+    file(join(bin, "pnpm"), `#!/bin/sh\nbasename "$PWD" >"${at("broken")}"\nrm -rf "${data("ai.json")}"\nprintf four >"${own("ai.json")}"\n`, 0o755);
+    const r = await update();
+    file(join(bin, "pnpm"), "#!/bin/sh\n", 0o755);
+    expect([r.code, version("current"), read(data("ai.json"))]).toEqual([1, before, "four"]);
+  }, 120_000);
+
+  it("a user for each knowledge base: an update brings it, a backup and a restore keep their layout, and an older version gets all back (Q0144)", async () => {
+    file(join(bin, "pnpm"), "#!/bin/sh\n", 0o755);
+    file(at("broken"), "none");
+    const A = "aaaaaaaaa2", v = (...x: string[]) => at("var/lib/qixi", ...x), read = (f: string) => (existsSync(f) ? readFileSync(f, "utf8") : undefined);
+    const env = () => readFileSync(at("etc/qixi/server.env"), "utf8"), unit = (f: string) => at("etc/systemd/system", f), update = async () => (await second(), run("update", "--from", source));
+    spawnSync("rm", ["-rf", v("kbs"), v("config/kbs"), at("var/backups/qixi/others")]);
+    file(v("config/knowledge-bases.json"), `{"schemaVersion": 1, "kbs": [{"id": "${A}"}]}`);
+    file(v("config/access.json"), '{"schemaVersion": 1}');
+    file(v("config/ai.json"), "shared keys");
+    file(v("kbs", A, "_kb/kb.json"), '{\n  "kbSchemaVersion": 21\n}\n');
+    file(v("kbs", A, "note.md"), "theirs");
+    file(v("config/kbs", A, "ai-own-keys.json"), "a key");
+    expect(run("kbs", "apart").out).toMatch(/this version of Qixi can't: update it first/);
+    const older = version("current")!;
+    file(join(source, "scripts/qixi-helper.sh"), readFileSync(join(REPO, "scripts/qixi-helper.sh"), "utf8"));
+    commands();
+    const apart = () => {
+      expect([read(v("settings/shared/ai.json")), read(v("settings", A, "ai-own-keys.json")), read(v("kbs", A, "note.md")), read(v("config/ai.json")), existsSync(v("config/kbs", A))]).toEqual(["shared keys", "a key", "theirs", undefined, false]);
+      for (const d of ["settings", "homes", "carry", "kbs"]) expect(statSync(v(d)).mode & 0o777, d).toBe(0o711);
+      for (const d of ["settings", "homes", "kbs"]) expect(statSync(v(d, A)).mode & 0o777, d).toBe(0o700);
+    };
+    // The front's own files stay with it.
+    const r = await update();
+    expect(r.out).toMatch(/each knowledge base's process is a Linux user of its own now/);
+    expect(r.code).toBe(0);
+    apart();
+    expect(existsSync(v("config/access.json"))).toBe(true);
+    expect(env().match(/^QIXI_KB_USERS=1$/gm)).toHaveLength(1);
+    expect(commands()).toEqual(expect.arrayContaining(["systemctl enable --now qixi-helper.socket"]));
+    expect(readFileSync(at("users"), "utf8").trim().split("\n").sort()).toEqual([`qixi-kb-${A}`, "qixi-kb-shared"]);
+    const found = readFileSync(at("run/qixi/found"), "utf8").trim().split("\n");
+    expect(found.map((l) => l.replace(/ \d+ /, " N "))).toEqual(["shared N 21 -", `${A} N 21 keys`]);
+    const kbUnit = readFileSync(unit("qixi-kb@.service"), "utf8"), drop = readFileSync(unit("qixi.service.d/users.conf"), "utf8");
+    for (const line of ["User=qixi-kb-%i", "NoNewPrivileges=yes", "CapabilityBoundingSet=", "ProtectSystem=strict", "PartOf=qixi.service"]) expect(kbUnit.split("\n")).toContain(line);
+    expect(kbUnit).toMatch(/^ExecStart=\/usr\/bin\/env QIXI_KB_ID=%i .* \/\S+ apps\/qixi\/src\/main\.ts$/m);
+    expect(drop).toMatch(/^ReadWritePaths=\nReadWritePaths=(?!.*\/kbs?\b).*$/m);
+    // Again: nothing changes.
+    expect(run("spread").code).toBe(0);
+    expect(run("kbs", "apart").out).toMatch(/already/);
+    apart();
+
+    await second();
+    expect(run("backup").code).toBe(0);
+    apart();
+    const whole = at("var/backups/qixi", backups().filter((f) => f.startsWith("qixi-")).at(-1)!), others = whole.replace("backups/qixi/", "backups/qixi/others/");
+    const inside = (f: string) => spawnSync("tar", ["-tzf", f], { encoding: "utf8" }).stdout.split("\n");
+    expect(inside(whole)).toEqual(expect.arrayContaining(["config/ai.json", "config/access.json", "kb/_kb/kb.json"]));
+    expect(inside(others)).toEqual(expect.arrayContaining([`kbs/${A}/note.md`, `config/kbs/${A}/ai-own-keys.json`]));
+    file(v("settings/shared/ai.json"), "changed");
+    file(v("kbs", A, "note.md"), "changed");
+    await second();
+    expect(run("restore", whole).code).toBe(0);
+    apart();
+    file(v("kbs", A, "note.md"), "changed");
+    await second();
+    expect(run("restore", whole, "--only", A).code).toBe(0);
+    apart();
+
+    // What nobody expects is kept, and a link is followed nowhere.
+    file(v("config/kbs", A, "ai-own-keys.json"), "a key");
+    expect(run("spread").out).toMatch(/what was in .*settings\/aaaaaaaaa2 is in /);
+    apart();
+    symlinkSync(at("opt"), v("kbs/bbbbbbbbb2"));
+    expect(run("spread").code).toBe(0);
+    expect(readFileSync(at("users"), "utf8")).not.toContain("bbbbbbbbb2");
+    unlinkSync(v("kbs/bbbbbbbbb2"));
+
+    // One that is gone for good: its user too.
+    spawnSync("rm", ["-rf", v("kbs", A), v("settings", A)]);
+    expect(run("spread").code).toBe(0);
+    expect(readFileSync(at("users"), "utf8").trim()).toBe("qixi-kb-shared");
+    expect(existsSync(v("homes", A))).toBe(false);
+    await second();
+    expect(run("restore", whole).code).toBe(0);
+    apart();
+
+    // The version before has one user: all is where it looks, and its units are as they were.
+    const back = run("back");
+    expect([back.code, version("current")]).toEqual([0, older]);
+    expect([read(v("config/ai.json")), read(v("config/kbs", A, "ai-own-keys.json")), read(v("kbs", A, "note.md")), existsSync(v("settings"))]).toEqual(["shared keys", "a key", "theirs", false]);
+    expect([existsSync(unit("qixi-kb@.service")), existsSync(unit("qixi.service.d/users.conf")), /QIXI_KB_USERS/.test(env())]).toEqual([false, false, false]);
+
+    // And forward again.
+    const again = await update();
+    expect(again.code).toBe(0);
+    apart();
+  }, 180_000);
+
+  it("the script and the front name the same files as the server's own (Q0144)", () => {
+    const listed = /^FRONT_FILES=\((.*)\)$/m.exec(readFileSync(SCRIPT, "utf8"))![1]!.split(" ");
+    expect(listed).toEqual([...FRONT_FILES]);
+  });
+
   it("no secret is in the script or in what it writes, and nothing it wrote is outside its folder", () => {
     for (const f of [SCRIPT, at("etc/qixi/server.env"), at("etc/systemd/system/qixi.service")]) expect(readFileSync(f, "utf8"), f).not.toMatch(/(password|passwd|secret|token|api_?key)\s*=/i);
-    expect(readdirSync(root).sort()).toEqual(["bad.tar.gz", "broken", "commands.log", "etc", "opt", "pnpm.log", "usr", "var"]);
+    expect(readdirSync(root).sort()).toEqual(["bad.tar.gz", "broken", "commands.log", "etc", "opt", "pnpm.log", "run", "users", "usr", "var"]);
   });
 
   it.skipIf(spawnSync("systemd-analyze", ["--version"]).status !== 0)("systemd reads the units", () => {
     // Its own check wants the program to be there: /bin/true stands in.
     const units = at("units-check");
     mkdirSync(units, { recursive: true });
-    for (const f of ["qixi.service", "qixi-backup.service", "qixi-backup.timer"]) file(join(units, f), readFileSync(at("etc/systemd/system", f), "utf8").replace(/^ExecStart=\S+/m, "ExecStart=/bin/true"));
+    for (const f of ["qixi.service", "qixi-backup.service", "qixi-backup.timer", "qixi-kb@.service", "qixi-helper@.service", "qixi-helper.socket"]) file(join(units, f), readFileSync(at("etc/systemd/system", f), "utf8").replace(/^ExecStart=\S+/m, "ExecStart=/bin/true"));
     const r = spawnSync("systemd-analyze", ["verify", ...readdirSync(units).map((f) => join(units, f))], { encoding: "utf8" });
     expect((r.stderr + r.stdout).split("\n").filter((l) => l.includes("qixi"))).toEqual([]);
   });

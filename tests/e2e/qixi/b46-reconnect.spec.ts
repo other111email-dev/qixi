@@ -81,6 +81,11 @@ test("pages come back after a restart, with what was typed; signed out, to the s
   };
 
   // Nothing unsaved: both apps say what is going on, and are themselves again without a click.
+  // The chat's box was typed in and is empty again, as after a message was sent: that holds no page back (on a phone it held
+  // every one, Ben 2026-12-28).
+  const chatBox = page.locator(".chat-input textarea").first();
+  await chatBox.fill("a message");
+  await chatBox.fill("");
   for (const p of [page, niu]) await mark(p);
   await endServer(server);
   for (const p of [page, niu]) await expect(p.getByText("Connection lost. Trying again…").first()).toBeVisible({ timeout: 15_000 });

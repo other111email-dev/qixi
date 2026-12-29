@@ -3,6 +3,7 @@
  * WebSocket implementation passed in, so the core stays portable (D0019).
  */
 import type { CellThere } from "./cell-there.ts";
+import { askedOfFront, askFront } from "./front-methods.ts";
 import type { Actor } from "./provenance.ts";
 import { type ClientInfo, type Events, type JoinOptions, type Methods, PROTOCOL } from "./protocol.ts";
 
@@ -172,7 +173,10 @@ export function connectSession(url: string, actor: Actor, Socket: SocketCtor, ti
       try {
         const hello = (await call("hello", { protocol: PROTOCOL, actor, ...(client ? { client } : {}), ...(join?.follow ? { follow: join.follow } : {}), ...(join?.cell ?? join?.design ? { cell: join.cell ?? join.design } : {}), ...(join?.scoped ? { scoped: true } : {}) })) as Methods["hello"]["result"];
         resolve({
-          call: (m, p) => call(m, p) as never,
+          call: (m, p) => (askedOfFront(m) ? askFront(m as never, p as never).catch((e: Error) => {
+            callError?.(m, e.message, true);
+            throw new SessionError(e.message);
+          }) : call(m, p)) as never,
           on: (event, fn) => {
             const set = listeners.get(event) ?? new Set();
             set.add(fn as (d: unknown) => void);

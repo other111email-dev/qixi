@@ -7,7 +7,8 @@
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { type Cell, clockAmpBoard, gf180DemoLayout, type Layout, layoutFromLines, LAYOUT_SCHEMA_VERSION, topCell } from "@zhinu/board";
+import { type Cell, type Layout, layoutFromLines, LAYOUT_SCHEMA_VERSION, topCell } from "@zhinu/board";
+import { clockAmpBoard, gf180DemoLayout } from "@zhinu/board/testing";
 import { readJsonl } from "@zhinu/kb";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { migrateKbV7 } from "./kb-v7.ts";

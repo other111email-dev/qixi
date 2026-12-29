@@ -5,11 +5,33 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="light dark" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="apple-touch-icon" href="/icon-apple.png" />
     <title>Qixi</title>
   </head>
   <body data-palette="shared">
     <!-- Ask who is here while the code loads (batch 41 p2): the session's hello then goes out one round trip sooner (early-whoami.ts). -->
-    <script>window.__qixiWho = fetch("/api/whoami").then(function (r) { return r.ok ? r.json() : undefined; }).catch(function () { return undefined; });</script>
+    <!-- On a server with several knowledge bases (Qixi Q0112) this page is under /k/<id>/, and so is what it asks for (kb-address.ts). What it keeps in the browser is kept apart too, here, before any of its code: a browser keeps one store for a whole server. -->
+    <script>
+      (function () {
+        var m = /^\/k\/[a-z0-9]{1,32}(?=\/|$)/.exec(location.pathname), kb = m ? m[0] : "";
+        window.__qixiWho = fetch(kb + "/api/whoami").then(function (r) { return r.ok ? r.json() : undefined; }).catch(function () { return undefined; });
+        if (!kb) return;
+        ["localStorage", "sessionStorage"].forEach(function (name) {
+          var store;
+          try { store = window[name]; } catch (e) { return; } // blocked by the browser: the page copes, as ever
+          // The way back after signing in is for the sign-in page, which is the server's.
+          var key = function (k) { return k === "qixi-after-sign-in" ? k : kb + ":" + k; };
+          Object.defineProperty(window, name, { configurable: true, value: {
+            getItem: function (k) { return store.getItem(key(k)); },
+            setItem: function (k, v) { store.setItem(key(k), v); },
+            removeItem: function (k) { store.removeItem(key(k)); }
+          } });
+        });
+        if (!window.IDBFactory) return;
+        var open = IDBFactory.prototype.open;
+        IDBFactory.prototype.open = function (name, version) { return version === undefined ? open.call(this, kb + ":" + name) : open.call(this, kb + ":" + name, version); };
+      })();
+    </script>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

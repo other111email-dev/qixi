@@ -46,8 +46,10 @@ const STARTING_PAGE = `<!doctype html><html><head><meta charset="utf-8"><meta ht
 <style>body{font:15px system-ui,sans-serif;display:grid;place-items:center;height:100vh;margin:0;color:#555;background:#fafafa}@media (prefers-color-scheme:dark){body{color:#bbb;background:#1e1e1e}}</style>
 </head><body><p>Qixi is starting…</p></body></html>`;
 
-function starting(res: ServerResponse, why?: string) {
-  res.writeHead(503, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "retry-after": "1", "x-qixi-server": "1" });
+/** The "Qixi is starting" page, or why it can't. `again`: it only has to wait, so the page tries once more after so many seconds. */
+export function starting(res: ServerResponse, why?: string, again?: number) {
+  res.writeHead(503, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "retry-after": String(again ?? 1), "x-qixi-server": "1" });
+  if (why && again) return void res.end(STARTING_PAGE.replace(`content="1"`, `content="${again}"`).replace("Qixi is starting…", `${why.replace(/[<&>]/g, " ")}. This page tries again by itself.`));
   res.end(why ? STARTING_PAGE.replace("Qixi is starting…", `Qixi couldn't start: ${why.replace(/[<&>]/g, " ")}`).replace(/<meta http-equiv="refresh"[^>]*>/, "") : STARTING_PAGE);
 }
 
@@ -76,7 +78,7 @@ function isHost(header: string | undefined, host: string): boolean {
 }
 
 /** Creates the HTTP server and listens on the port before anything else (see the top). */
-export async function listenEarly(o: { port: number; portFallback?: boolean; host?: string; quiet?: boolean; only?: string }): Promise<EarlyServer> {
+export async function listenEarly(o: { port: number; portFallback?: boolean; host?: string; quiet?: boolean; only?: string; socket?: string }): Promise<EarlyServer> {
   let handler: RequestListener | undefined;
   let failure: string | undefined;
   const waiting: [IncomingMessage, ServerResponse][] = [];
@@ -111,14 +113,19 @@ export async function listenEarly(o: { port: number; portFallback?: boolean; hos
   };
   http.on("upgrade", holdUpgrade);
 
+  // A Unix socket instead of a port, for a server's front alone (Q0144). Who comes in there is a program of this machine, and that is what
+  // a connection says of itself from here on, as on a port of 127.0.0.1: such a socket has no address of its own.
+  if (o.socket) http.on("connection", (s: Duplex) => void Object.defineProperty(s, "remoteAddress", { value: "127.0.0.1" }));
   const host = o.host ?? "127.0.0.1";
   const listen = (p: number) => new Promise<void>((ok, fail) => {
     const onError = (e: Error) => fail(e);
     http.once("error", onError);
-    http.listen(p, host, () => {
+    const listening = () => {
       http.off("error", onError);
       ok();
-    });
+    };
+    if (o.socket) http.listen(o.socket, listening);
+    else http.listen(p, host, listening);
   });
   try {
     await listen(o.port);
@@ -131,7 +138,7 @@ export async function listenEarly(o: { port: number; portFallback?: boolean; hos
   }
   return {
     http,
-    port: (http.address() as AddressInfo).port,
+    port: o.socket ? 0 : (http.address() as AddressInfo).port,
     get isReady() {
       return !!handler;
     },

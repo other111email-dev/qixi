@@ -110,7 +110,7 @@ const list = (names: string) => names.trim().split(/\s+/);
  */
 export const CELL_PARAMS: ReadonlyMap<string, readonly string[]> = new Map<string, readonly string[]>([
   ...list("cell.open cell.pages cell.outline cell.symbol cell.updateParts cell.saveSymbol cell.removeSymbol").map((m) => [m, ["id"]] as const),
-  ...list("cell.table cell.setRow cell.removeRow cell.move examples.newer kb.conflicts steps.get steps.show steps.clear port.netlist files.write code.write sim.testbench.list knowledge.wiki knowledge.talk knowledge.restore knowledge.wikiExport").map((m) => [m, ["cell"]] as const),
+  ...list("bom.whole bom.plan bom.setPlan bom.setLines cell.table cell.setRow cell.removeRow cell.move examples.newer kb.conflicts steps.get steps.show steps.clear port.netlist files.write code.write sim.testbench.list knowledge.wiki knowledge.talk knowledge.restore knowledge.wikiExport").map((m) => [m, ["cell"]] as const),
   ["chat.recent", ["cell", "design", "item"]],
   ["arms.of", ["assembly"]],
   ["arms.set", ["arm.assembly"]],

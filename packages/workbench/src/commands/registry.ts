@@ -10,6 +10,7 @@
  * which situation it's in (`setSituation("layout.selected")`); a command lists the situations whose strip
  * shows it (`strip`), in order. Shared by Zhinü and Niulang (one look, D0222).
  */
+import { kbAddress } from "@zhinu/core/kb-address";
 import { useEffect, useState, useSyncExternalStore } from "react";
 
 export interface CommandDef {
@@ -200,7 +201,7 @@ export const onOpenFindCommand = onOpenHotkeyIndex;
  */
 let qixiServed: Promise<boolean> | undefined;
 export function servedByQixi(): Promise<boolean> {
-  return (qixiServed ??= fetch("/api/whoami", { method: "HEAD", cache: "no-store" }).then((r) => r.headers.get("x-qixi-server") === "1", () => false));
+  return (qixiServed ??= fetch(kbAddress("/api/whoami"), { method: "HEAD", cache: "no-store" }).then((r) => r.headers.get("x-qixi-server") === "1", () => false));
 }
 
 /**
@@ -216,7 +217,7 @@ export function registerOtherAppCommand(app: "zhinu" | "niulang"): () => void {
     const other = app === "zhinu"
       ? { id: "qixi.openNiulang", title: "Open Niulang", words: ["niulang", "牛郎", "mechanical", "cad", "3d", "enclosure", "other app"], path: "/niulang/" }
       : { id: "qixi.openZhinu", title: "Open Zhinü", words: ["zhinu", "zhinü", "织女", "schematic", "electronics", "circuit", "other app"], path: "/" };
-    off = registerCommands([{ id: other.id, title: other.title, words: other.words, where: "Qixi", kind: "view", run: () => void window.open(new URL(other.path, location.origin).href, "_blank", "noopener") }]);
+    off = registerCommands([{ id: other.id, title: other.title, words: other.words, where: "Qixi", kind: "view", run: () => void window.open(new URL(kbAddress(other.path), location.origin).href, "_blank", "noopener") }]);
   });
   return () => {
     live = false;

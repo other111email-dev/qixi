@@ -141,6 +141,7 @@ export * from "./trash-protocol.ts";
 // Copying a project between two Qixis (Qixi Q0063).
 export * from "./project-copy.ts";
 export * from "./access-protocol.ts";
+export * from "./kbs-protocol.ts";
 export * from "./shared-server.ts";
 export * from "./backup-protocol.ts";
 export * from "./ai-protocol.ts";
@@ -163,6 +164,8 @@ export * from "./units-protocol.ts";
 export * from "./lab-protocol.ts";
 // Types only: a module more in every process that loads core otherwise.
 export type * from "./lab-shared-protocol.ts";
+export * from "./rooms-protocol.ts";
+export * from "./tasks-protocol.ts";
 export * from "./diagnosis.ts";
 export * from "./bringup.ts";
 export * from "./wave-features.ts";
@@ -233,7 +236,12 @@ export * from "./jobs.ts";
 export * from "./design-items.ts";
 export * from "./cell-family.ts";
 export * from "./cell-table.ts";
+export * from "./bought-as.ts";
 export * from "./config-bom.ts";
+export * from "./whole-bom.ts";
+export * from "./bom-lines.ts";
+export * from "./buy-list.ts";
+export * from "./bom-view.ts";
 /** Unit records' folder (`production/units`, D0459), for hosts that don't import @zhinu/kb themselves. */
 export { UNITS_DIR } from "@zhinu/kb";
 /** The cell layout (Qixi Q0008, kbSchemaVersion 6) and one generalised cell (Q0006), for packages that reach @zhinu/kb only through core. */
@@ -251,4 +259,7 @@ export * from "./sheet-notes.ts";
 export * from "./newer-release.ts";
 export * from "./problem-report.ts";
 export * from "./rp2040.ts";
+export * from "./esp32.ts";
+export * from "./kb-address.ts";
+export * from "./front-methods.ts";
 export { inView, isViewFolder } from "./view-paths.ts";

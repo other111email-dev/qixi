@@ -42,7 +42,7 @@ export const LAB_TOOLS: ToolDef[] = [
       const shared = shares.map((s) => `${s.id}: ${s.model}, ${s.mine ? "the person's own" : `shared by ${s.by}`}, on the desk of whoever shares it (scope; read it with lab_scope_settings and lab_capture; ${s.mayChange ? "its settings may be changed" : "its settings are not yours to change"})`).join("\n");
       // The bench is the owner's: for anybody else what is shared is all there is.
       const r = await ctx.call("lab.instruments", {}).catch((e: Error) => {
-        if (/owner/i.test(e.message)) return undefined;
+        if (/owner|server admin/i.test(e.message)) return undefined;
         throw e;
       });
       if (!r) return `${shared || "Nobody shares a scope now. A person connects their own in the Lab window: Connect a scope."}\nThis Qixi's own instruments are its owner's.`;
@@ -84,13 +84,14 @@ export const LAB_TOOLS: ToolDef[] = [
   tool(
     "lab_capture",
     "Read a scope's waveforms into a CSV recorded on the unit (serial), with the probed net per channel, and show them in the waveform browser. The answer gives each channel's low, high and frequency, worked out from the points, or says that the trace was cut off at the scope's range: then don't read values off it; ask for more V/div and capture again. single: arm one acquisition first (needs the person's OK). overlay_sim: overlay the open cell's simulated waveform of each probed net, lined up on the trigger.",
-    { id: z.string(), channels: z.array(z.object({ channel: z.number().int(), net: z.string().optional(), label: z.string().optional() })), serial: z.string().optional(), single: z.boolean().optional(), overlay_sim: z.boolean().optional() },
+    { id: z.string(), channels: z.array(z.object({ channel: z.number().int(), net: z.string().optional(), label: z.string().optional() })).optional().describe("which channels to read, and what each probes; not needed for a scope with a shared: id, which gives every channel that is on"), serial: z.string().optional(), single: z.boolean().optional(), overlay_sim: z.boolean().optional() },
     async (a, ctx) => {
       if (isSharedInstrument(a.id)) {
         const r = await ctx.call("lab.shared.capture", { id: a.id });
         await ctx.call("view.openTab", { tab: "plot", title: r.path.split("/").pop()!, kbFile: r.path } as never).catch(() => undefined);
         return r.text;
       }
+      if (!a.channels?.length) throw new Error("Say which channels to read, e.g. channels: [{ channel: 1 }].");
       const r = await ctx.call("lab.capture", { id: a.id, channels: a.channels, ...(a.serial ? { serial: a.serial } : {}), ...(a.single ? { single: true } : {}), ...(a.overlay_sim ? { overlaySim: true } : {}) });
       await ctx.call("view.openTab", { tab: "plot", title: r.path.split("/").pop()!, data: r.plot }).catch(() => undefined);
       return `${r.text} Traces: ${r.plot.traces.map((t) => t.name).join(", ")}.`;

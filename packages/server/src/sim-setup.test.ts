@@ -8,7 +8,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { boardStack, collectDrcItems, copperKey, PARASITICS_CALCULATION } from "@zhinu/board";
+import { collectDrcItems } from "@zhinu/board";
+import { boardStack, copperKey, PARASITICS_CALCULATION } from "@zhinu/board/parasitics";
 import { type Actor, connectSession, pinLocation, RAW_MAX, type SessionClient } from "@zhinu/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { serve } from "./index.ts";

@@ -31,8 +31,8 @@ import { bridgeActor, ModelState, modelNotReportedNote, personAtThisComputer } f
 import { claudeCodeModel } from "./client-model.ts";
 import { type Found, makeFinder } from "./find-qixi.ts";
 import { registerSayModel } from "./say-model.ts";
-import { registerTools } from "./tools.ts";
-import { MCP_INSTRUCTIONS } from "./instructions.ts";
+import { afterFeatures, registerTools } from "./tools.ts";
+import { FIRST_ANSWER, MCP_INSTRUCTIONS } from "./instructions.ts";
 
 const { values } = parseArgs({
   options: {
@@ -66,6 +66,8 @@ const server = new McpServer(
 const sessionId = randomUUID().slice(0, 8);
 // No model id: the first tool call's answer says so once, and so does stderr (the client's log); never refused.
 const modelState = new ModelState(values.model);
+// Qixi's own chat (--follow) tells its agent these things itself.
+let first = !values.follow;
 const modelNote = modelNotReportedNote(() => modelState.current()?.model, () => server.server.getClientVersion());
 // Where Qixi is (find-qixi.ts), looked up for each connection; said on stderr (the client's log) when it changes.
 const find = makeFinder({ ...(values.url ? { url: values.url } : {}) });
@@ -88,7 +90,9 @@ const bridge = registerTools(server, {
   firstCallNote: () => {
     const n = modelNote.take();
     if (n) process.stderr.write(`zhinu-mcp: ${n}\n`);
-    return n;
+    const lines = [...(first ? [FIRST_ANSWER] : []), ...(n ? [n] : [])];
+    first = false;
+    return lines;
   },
   actor: (): Actor => {
     const m = modelState.current();
@@ -112,20 +116,13 @@ server.server.oninitialized = () => void bridge.refresh().finally(ready);
 const transport = new StdioServerTransport();
 await server.connect(transport);
 /**
- * The first tools/list waits (up to 10 s) until the session has said which add-ons are on (D0155).
+ * The first tools/list, or a call before it, waits (up to 10 s) until the session has said which add-ons are on (D0155).
  * Answered at once, it listed only the core tools and the add-on tools followed a moment later
  * (tools/list_changed). Claude Code sends its first request before that arrives, so every fresh
  * `claude --resume` told the model the add-on tools had been removed and, the message after,
  * that the zhinu server had disconnected (2.1.322; 2.1.325 never shows them at all). Reproduced
  * with a proxy that delays the connection to Zhinü by 4 s, 2026-11-21.
  */
-const handle = transport.onmessage!;
-let firstList = true;
-transport.onmessage = (msg) => {
-  if (firstList && "method" in msg && msg.method === "tools/list") {
-    firstList = false;
-    void Promise.race([featuresKnown, new Promise((r) => setTimeout(r, 10_000))]).then(() => handle(msg));
-  } else handle(msg);
-};
+afterFeatures(transport as never, bridge, () => featuresKnown);
 // Old tool and argument names (open_cell, get_layout, design: …) still answer, unlisted, with a note (D0472).
 aliasToolCalls(transport);

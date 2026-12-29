@@ -2,10 +2,11 @@
  * Which part of a placed cell a mark in its schematic is about (batch 49 item 10): its designator may be another part's
  * by now. By the symbol's id where the copy has it, else by what the parts look like; else as it was when placed, and said.
  */
-import { boardFromLayout, boardWithFilter, jlcAssembly, type Layout, topCell } from "@zhinu/board";
-import type { Project } from "@zhinu/core";
+import { boardFromLayout, jlcAssembly, type Layout, topCell } from "@zhinu/board";
+import { boardWithAmp, boardWithFilter } from "@zhinu/board/testing";
+import { applyRow, type CellRow, type CellRowsTable, type Project } from "@zhinu/core";
 import { expect, it } from "vitest";
-import { fittingsOf, fittingsText } from "./fab-fitting.ts";
+import { builtOtherwise, type CellAsBuilt, fittingsOf, fittingsText } from "./fab-fitting.ts";
 import { type OtherCells, symbolIds } from "./layout-blocks.ts";
 
 type Sym = { id: string; ref: string; page?: string; dnp?: boolean; Value?: string; MPN?: string };
@@ -83,4 +84,72 @@ it("the same cell twice on the board: each copy's parts", () => {
   const db = board([], ids), top = topCell(db), a1 = top.instances.find((i) => i.block)!;
   top.instances.push({ ...structuredClone(a1), name: "A2", at: { x: a1.at.x + 3e7, y: a1.at.y } });
   expect(order(db, renamed(true, false)).out).toEqual(["A1/R1", "A2/R1"]);
+});
+
+/** A schematic with these parts, as `applyRow` takes it. */
+const drawn = (parts: Record<string, Record<string, string>>) => ({
+  name: "p", rootFile: "r", libraries: { bindings: {} },
+  sheets: { r: { uuid: "root", file: "r", sheets: [], libSymbols: {}, wires: [], labels: [], junctions: [], noConnects: [], buses: [], busEntries: [], busAliases: [], texts: [], symbols: Object.entries(parts).map(([ref, fields]) => ({ uuid: ref, libId: "Device:R", at: { x: 0, y: 0 }, angle: 0, unit: 1, inBom: true, onBoard: true, dnp: false, fields: { Reference: ref, ...fields }, pins: {}, annotations: [{ path: "/root", reference: ref, unit: 1 }] })) } },
+}) as unknown as Project;
+const FILTER = drawn({ R1: { Value: "1k" }, R2: { Value: "1k" } }), AMP = drawn({ J1: { Value: "HDR" }, R1: { Value: "2k", MPN: "RC-2K" }, A1: { Value: "filter", Zhinu_Item: "my/filter" } }), TOP = drawn({ J1: { Value: "HDR" }, U1: { Value: "amp", Zhinu_Item: "my/amp" } });
+const cellsOf = (all: Record<string, Project>) => {
+  const find = (id: string) => (all[id] ? { id, name: id.slice(3), dir: id, project: all[id]! } : undefined);
+  return { find: ({ item, design }: { item?: string; design?: string }) => find((item ?? design)!), idNow: (id: string) => id, footprint: () => undefined } as unknown as OtherCells;
+};
+const table = (...rows: CellRow[]): CellRowsTable => ({ schemaVersion: 2, options: [], rows });
+const building = (tables: Record<string, CellRowsTable>): CellAsBuilt => (cell, config) => {
+  if (!tables[cell.id]) return undefined;
+  const r = applyRow(cell.project, tables[cell.id], config);
+  return { row: r.row!.row, project: r.project, partConfigs: r.partConfigs, ...(r.row!.kind === "simulation" ? { simulation: true } : {}) };
+};
+
+it("a block built as a config of its own cell: its parts that differ from the layout are named, a cell inside it too", () => {
+  const cells = cellsOf({ "my/filter": FILTER, "my/amp": AMP }), db = boardWithAmp({ pour: false });
+  const amp = table({ row: "plain" }, { row: "hot", changes: { R1: { fields: { Value: "3k", MPN: "RC-3K" } } } }, { row: "deep", changes: { A1: { config: "low" } } }), filter = table({ row: "std" }, { row: "low", notFitted: ["R2"] });
+  const said = (config: string | undefined, tables = { "my/amp": amp, "my/filter": filter }) => builtOtherwise(db, TOP, config ? { U1: config } : {}, cells, building(tables));
+  expect(said(undefined)).toEqual([]);
+  expect(said("hot")).toEqual([expect.stringMatching(/^U1 is built as amp's config hot, but the board has amp's layout as drawn, so JLC gets the drawn parts for U1\/R1:/)]);
+  expect(said("deep")).toEqual([expect.stringContaining("for U1/A1:"), expect.stringMatching(/^U1\/A1 is built as filter's config low.* U1\/A1\/R2:/)]);
+  // The default config of the cell inside, which nobody named; one for simulation only builds nothing.
+  expect(said("plain", { "my/amp": amp, "my/filter": { ...filter, default: "low" } })).toEqual([expect.stringMatching(/^U1\/A1 is built as filter's default config low/)]);
+  expect(said("plain", { "my/amp": amp, "my/filter": table({ row: "sim", kind: "simulation", notFitted: ["R2"] }) })).toEqual([]);
+  // A config that isn't there any more: said, and the package goes on.
+  expect(said("gone")).toEqual([expect.stringMatching(/^U1 is built as amp's config gone, which can't be read/)]);
+});
+
+it("random configs at two depths: a part is named when, and only when, its cell's config has it otherwise", () => {
+  let x = 4711, named = 0, not = 0;
+  const n = (k: number) => ((x = (x * 48271) % 2147483647), x % k);
+  const cells = cellsOf({ "my/filter": FILTER, "my/amp": AMP }), db = boardWithAmp({ pour: false });
+  for (let i = 0; i < 400; i++) {
+    // The books: per config, the parts it has otherwise, and the filter's config in the amp.
+    const books: Record<string, Set<string>> = {}, inside: Record<string, string | undefined> = {};
+    const rows = (cell: string, refs: string[]) => table(...[0, 1, 2].map((k): CellRow => {
+      const row = `${cell}${k}`, differ = (books[row] = new Set<string>()), changes: NonNullable<CellRow["changes"]> = {}, notFitted: string[] = [];
+      for (const ref of refs) {
+        const what = n(7), value = ref === "J1" ? "HDR" : cell === "a" ? "2k" : "1k";
+        if (what === 0) changes[ref] = { fields: { Value: "9k" } };
+        else if (what === 1) changes[ref] = { fields: { MPN: "NEW" } };
+        else if (what === 2) notFitted.push(ref);
+        else if (what === 3) changes[ref] = { fields: { Value: value, Note: "x" } }; // nothing of what it is ordered as
+        else if (what === 4) changes[ref] = { fields: { Tolerance: "1%" } };
+        if (what < 3 || what === 4) differ.add(ref);
+      }
+      if (cell === "a" && n(2)) {
+        changes["A1"] = { config: (inside[row] = `f${n(3)}`) };
+        differ.add("A1");
+      }
+      return { row, ...(notFitted.length ? { notFitted } : {}), ...(Object.keys(changes).length ? { changes } : {}) };
+    }));
+    const tables = { "my/amp": { ...rows("a", ["R1", "J1"]), default: `a${n(3)}` }, "my/filter": { ...rows("f", ["R1", "R2"]), default: `f${n(3)}` } };
+    const config = n(3) ? `a${n(3)}` : undefined, amp = config ?? tables["my/amp"].default, filter = inside[amp] ?? tables["my/filter"].default;
+    const said = builtOtherwise(db, TOP, config ? { U1: config } : {}, cells, building(tables)).join("\n");
+    const all = { "U1/R1": books[amp]!.has("R1"), "U1/J1": books[amp]!.has("J1"), "U1/A1/R1": books[filter]!.has("R1"), "U1/A1/R2": books[filter]!.has("R2") };
+    for (const [ref, differs] of Object.entries(all)) {
+      expect(new RegExp(`(?:for|,) ${ref}[,:]`).test(said), `${ref} in ${config}: ${said}\n${JSON.stringify(tables)}`).toBe(differs);
+      if (differs) named++;
+      else not++;
+    }
+  }
+  expect(Math.min(named, not)).toBeGreaterThan(300);
 });

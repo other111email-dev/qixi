@@ -67,7 +67,7 @@ describe("Niulang's workspace rows (views only, Q0029)", () => {
     for (const views of [["breadboard"], ["assembly"], ["assembly", "breadboard"]]) {
       const cell = { id: "dimmer", title: "dimmer", cellKind: "board" as const, dir: "projects/dimmer/dimmer", views };
       const kids = workspaceRows({ items: [cell], open: "dimmer" }).find((r) => r.key === "dimmer")!.children!;
-      expect(kids.map((r) => [r.key, r.children])).toEqual([["view:assembly", undefined], ["knowledge", undefined]]);
+      expect(kids.map((r) => [r.key, r.children])).toEqual([...(views.includes("assembly") ? [["view:config", undefined]] : []), ["view:assembly", undefined], ["knowledge", undefined]]); // BOM & configs: Qixi Q0115
       expect(onlyBreadboard(cell)).toBe(views.length === 1 && views[0] === "breadboard");
     }
   });

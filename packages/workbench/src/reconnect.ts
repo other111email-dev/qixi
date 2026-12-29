@@ -7,6 +7,7 @@
  * page, by the same rule. Zhinü D0534; both apps use it. Popped-out windows say it too, and hold the page back: a reload
  * closes them, with what is in them (batch 47 item 7).
  */
+import { kbAddress } from "@zhinu/core/kb-address";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { SessionClient } from "@zhinu/core";
 import { popoutWindows } from "./shell/popout-windows.ts";
@@ -64,9 +65,9 @@ export interface Lost {
 }
 export const LOST = "Connection lost. Trying again…";
 export const BACK = "Qixi is back. Something was typed on this page, so it stays as it is: copy what you need, then reload.";
-export const SIGNED_OUT = "This browser isn't signed in to this Qixi any more. Something was typed on this page: copy what you need first. To come in again you need a new link: from an owner, or, if you are the owner, from the terminal of the computer Qixi runs on.";
+export const SIGNED_OUT = "This browser isn't signed in to this Qixi any more. Something was typed on this page: copy what you need first. To come in again you need a new link: from the server admin, or, if you are the server admin, from the terminal of the computer Qixi runs on.";
 export const BACK_POPPED = "Qixi is back. Loading this page again closes its popped-out windows, so it waits for you.";
-export const SIGNED_OUT_POPPED = "This browser isn't signed in to this Qixi any more. The sign-in page closes the popped-out windows, so it waits for you. To come in again you need a new link: from an owner, or, if you are the owner, from the terminal of the computer Qixi runs on.";
+export const SIGNED_OUT_POPPED = "This browser isn't signed in to this Qixi any more. The sign-in page closes the popped-out windows, so it waits for you. To come in again you need a new link: from the server admin, or, if you are the server admin, from the terminal of the computer Qixi runs on.";
 export const SILENT = "Nothing heard from Qixi for a while: the connection is slow, or gone. This page may not show the newest changes.";
 export const SILENT_AWAY = "Qixi can't be reached just now, so this page stays as it is. Try again in a moment.";
 let says: Lost | undefined, silent: Lost | undefined;
@@ -123,7 +124,7 @@ export function useGone(client: { closed: Promise<void> } | undefined): boolean 
 /** Whether the server answers, and still knows this device. */
 async function ask(): Promise<"back" | "signed-out" | "away"> {
   try {
-    const r = await fetch("/api/whoami", { cache: "no-store", signal: AbortSignal.timeout(10_000) });
+    const r = await fetch(kbAddress("/api/whoami"), { cache: "no-store", signal: AbortSignal.timeout(10_000) });
     // A proxy in front answers for a server that is away, with a page of its own.
     if (!/json/.test(r.headers.get("content-type") ?? "")) return "away";
     if (r.ok) return "back";

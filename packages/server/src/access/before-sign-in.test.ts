@@ -100,7 +100,8 @@ describe("a server on the internet", () => {
   process.env.ZHINU_KB = kb;
   mkdirSync(join(dist, "assets"));
   writeFileSync(join(dist, "index.html"), "<title>the app</title>");
-  const store = new AccessStore(cfg);
+  // The clock stands still: else the allowance fills up again meanwhile, and now and then one more gets through after a flood, as it should.
+  const at = Date.now(), store = new AccessStore(cfg, () => at);
   let http: Server, port = 0;
   beforeAll(async () => {
     const { Gate } = await import("./gate.ts");
@@ -169,6 +170,32 @@ describe("a server on the internet", () => {
     })()]);
     expect((await ask("/api/whoami", office, { cookie })).status).toBe(200);
   });
+
+  /** A body that says 9000 bytes and doesn't come to its end: `sent` of them. No answer: 0. */
+  const unfinished = (path: "/sign-in" | "/connect", from: string, sent: number) => new Promise<number>((ok) => {
+    const r = request({ host: "127.0.0.1", port, path, method: "POST", agent: false, headers: { host: NAME, "x-forwarded-for": from, "x-forwarded-proto": "https", ...(path === "/sign-in" ? { origin: ORIGIN, "content-type": "application/json" } : {}), "content-length": 9000 } }, (res) => {
+      res.resume();
+      // Nothing more of it is read: the server ends the connection.
+      r.on("close", () => ok(res.statusCode!));
+    });
+    r.on("error", () => ok(0));
+    r.write("x".repeat(sent));
+  });
+  const BOTH = [["/sign-in", BEFORE_SIGN_IN.signIn.burst], ["/connect", BEFORE_SIGN_IN.connect.burst]] as const;
+
+  it("a body that is too long is answered and counts, though its connection ends with it", async () => {
+    for (const [path, burst] of BOTH) {
+      for (let i = 0; i < burst; i++) expect(await unfinished(path, "203.0.113.77", 5000), path).toBe(413);
+      expect(await unfinished(path, "203.0.113.77", 5000), path).toBe(429);
+    }
+  });
+
+  it("one that never comes counts too", async () => {
+    await Promise.all(BOTH.map(async ([path, burst]) => {
+      expect(new Set(await Promise.all(Array.from({ length: burst }, () => unfinished(path, "203.0.113.78", 100)))), path).toEqual(new Set([0]));
+      expect(await unfinished(path, "203.0.113.78", 5000), path).toBe(429);
+    }));
+  }, 40_000);
 
   it("a WebSocket before signing in is answered and counted too; a refused body ends the connection", async () => {
     const open = (more: Record<string, string>) =>

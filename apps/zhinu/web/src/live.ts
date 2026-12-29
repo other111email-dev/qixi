@@ -14,7 +14,7 @@ import { CELL_GONE, NO_SCHEMATIC } from "./cell-loaded.ts";
 import { LOCAL_PREFIX, localDesigns, localSession, openStored } from "./local.ts";
 import { connectionLost, justReloaded, usePeopleHere, watchLine, watchTyping, whoami } from "@qixi/workbench";
 import { movedText } from "./people.tsx";
-import { type Actor, amongOthers, type CommandCall, connectSession, type KbCellInfo, type Methods, type PersonHere, type Presence, type Project, type SessionClient, SessionError, unshareLibSymbols } from "@zhinu/core";
+import { type Actor, amongOthers, type CommandCall, connectSession, type KbCellInfo, type Methods, type PersonHere, type Presence, type Project, type SessionClient, SessionError, unshareLibSymbols, kbAddress } from "@zhinu/core";
 import { importKicadSchematic } from "@zhinu/kicad-io";
 import { applyPatches, enablePatches } from "immer";
 import { useEffect, useRef, useState } from "react";
@@ -174,7 +174,7 @@ export function useDesignSource(initialId: string, opts: SourceOptions = {}): De
         // With our server there, wait for its socket: on a busy computer (the desktop app starting while a build
         // runs) the handshake took over 3 s, and the page went offline for good. Without one, fall back quickly.
         // A window's own connection says so: the server never takes it for the window the person used last (D0456).
-        conn = await connectSession(`${proto}://${location.host}/rpc`, actor, WebSocket, who ? 30_000 : 3000, undefined, scoped ? { scoped: true } : undefined);
+        conn = await connectSession(`${proto}://${location.host}${kbAddress("/rpc")}`, actor, WebSocket, who ? 30_000 : 3000, undefined, scoped ? { scoped: true } : undefined);
         if (cancelled) return conn.close();
         // Signed in: the server says who this is (Q0058).
         const person = conn.hello.access?.person;
@@ -236,7 +236,7 @@ export function useDesignSource(initialId: string, opts: SourceOptions = {}): De
         // offer read-only previews of its designs, which look like the real thing (D0076). Only designs kept
         // on this device (D0051) are listed; nothing opens until the person picks one.
         // (Its API answers other machines with { refused: true }; a plain static server has no API.)
-        const server = await fetch("/api/designs").then((r) => r.json()).then((x: { refused?: boolean }) => x?.refused === true, () => false);
+        const server = await fetch(kbAddress("/api/designs")).then((r) => r.json()).then((x: { refused?: boolean }) => x?.refused === true, () => false);
         if (cancelled) return;
         setRefused(server);
         setStatus(why ? "" : (server ? "Not connected: this browser isn't signed in to that Qixi" : "Offline: open a design kept on this device, or a KiCad file"));

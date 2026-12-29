@@ -152,8 +152,12 @@ const fieldOf = (fp: Footprint, names: readonly string[]): string | undefined =>
 
 /** The LCSC / JLC number on a footprint, if it has a valid one ("C25804"). */
 export function lcscOf(fp: Footprint): string | undefined {
-  const v = fieldOf(fp, LCSC_FIELDS);
-  return v && LCSC_RE.test(v) ? v.toUpperCase() : undefined;
+  // A name with something else in it ("JLC: Basic") doesn't hide the number under the next one.
+  for (const n of LCSC_FIELDS) {
+    const v = fieldOf(fp, [n]);
+    if (v && LCSC_RE.test(v)) return v.toUpperCase();
+  }
+  return undefined;
 }
 
 const fpName = (fp: Footprint) => (fp.libId ?? "").replace(/^[^:]*:/, "");

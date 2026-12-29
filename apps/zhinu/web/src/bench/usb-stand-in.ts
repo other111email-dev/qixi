@@ -7,6 +7,12 @@
 export interface StandInOptions {
   /** A 5 V square wave of this many Hz. */
   hertz?: number;
+  /** The wave's two levels in volts, in place of 0 and 5, and the share of a period each edge takes (0: at once). */
+  wave?: { low: number; high: number; edge?: number };
+  /** CH1 as it stood before anybody set it. */
+  start?: { scale: number; offset: number; level?: number };
+  /** Normal sweep: no trace unless the trigger's level is inside the wave. */
+  normal?: boolean;
   /** What it says it is, in place of a DSO2C10. */
   model?: string;
   /** As on Linux with its own driver holding the scope: claiming is refused. */
@@ -25,12 +31,14 @@ export interface StandInOptions {
   noTrigger?: boolean;
   /** Parts of answers a closed tab left in the scope, read before any answer to a new question. */
   left?: number;
+  /** The same, as these bytes. */
+  leftBytes?: number[][];
   /** Never answers again once it was silent. */
   dead?: boolean;
 }
 
 export function usbStandIn(o: StandInOptions = {}) {
-  const set = { disp: [true, false], scale: [1, 1], offset: [-2.48, 0], probe: [10, 10], coup: ["DC", "DC"], time: 0.002, src: 1, slope: "RISing", level: 1.52 };
+  const set = { disp: [true, false], scale: [o.start?.scale ?? 1, 1], offset: [o.start?.offset ?? -2.48, 0], probe: [10, 10], coup: ["DC", "DC"], time: 0.002, src: 1, slope: "RISing", level: o.start?.level ?? 1.52 };
   const heard: string[] = [];
   const silent = [...(o.silentOnce ?? [])];
   let opened = false, claimed = false, halted = false, notReady = 2, answer: Uint8Array | undefined, waiting: ((r: { status: string; data?: DataView }) => void) | undefined, gone = false;
@@ -38,10 +46,12 @@ export function usbStandIn(o: StandInOptions = {}) {
   const text = (s: string) => new TextEncoder().encode(s);
   // an answer to an old question, and the end of a long one, which has no header
   for (let i = 0; i < (o.left ?? 0); i++) out.push(i % 2 ? new Uint8Array(500).fill(0x7d) : new Uint8Array([2, 200, 55, 0, 4, 0, 0, 0, 1, 0, 0, 0, 49, 46, 48, 48]));
+  for (const b of o.leftBytes ?? []) out.push(new Uint8Array(b));
   const dom = (name: string, message: string) => Object.assign(new Error(message), { name });
 
   const trace = (): Uint8Array => {
-    if (o.noTrigger || notReady-- > 0) return text("#9000000000");
+    const { low: least, high: most } = o.wave ?? { low: 0, high: 5 };
+    if (o.noTrigger || (o.normal && set.src === 1 && !(set.level > least && set.level < most)) || notReady-- > 0) return text("#9000000000");
     notReady = 2;
     const on = set.disp.map((d, i) => (d ? i : -1)).filter((i) => i >= 0), n = 4000;
     const b = new Uint8Array(128 + n), rate = n / (20 * set.time);
@@ -57,7 +67,9 @@ export function usbStandIn(o: StandInOptions = {}) {
     put(79, exp(rate, 3));
     for (let k = 0; k < n; k++) {
       const ch = on.length > 1 ? Math.floor(k / 2000) % 2 : on[0]!;
-      const volts = ch === 0 ? ((k * (o.hertz ?? 1000)) / rate) % 1 < 0.5 ? 5 : 0 : 0;
+      const { low, high, edge = 0 } = o.wave ?? { low: 0, high: 5 }, at = ((k * (o.hertz ?? 1000)) / rate) % 1;
+      const up = at < 0.5 ? (at < edge ? at / edge : 1) : at - 0.5 < edge ? 1 - (at - 0.5) / edge : 0;
+      const volts = ch === 0 ? low + (high - low) * up : 0;
       v.setInt8(128 + k, Math.max(-128, Math.min(127, Math.round(((volts + set.offset[ch]!) / set.scale[ch]!) * 25))));
     }
     return b;
@@ -77,7 +89,11 @@ export function usbStandIn(o: StandInOptions = {}) {
       const i = Number(m[1]) - 1, what = m[2]!.toUpperCase(), to = m[4];
       if (to === undefined) return text(what === "DISPLAY" ? (set.disp[i] ? "1" : "0") : what === "SCALE" ? set.scale[i]!.toExponential(2) : what === "OFFSET" ? set.offset[i]!.toExponential(3) : what === "PROBE" ? String(set.probe[i]) : set.coup[i]!);
       if (what === "DISPLAY") set.disp[i] = /^(ON|1)$/i.test(to);
-      else if (what === "SCALE") set.scale[i] = Number(to);
+      else if (what === "SCALE") {
+        // The trigger's level is kept in divisions (docs/lab-hantek/README.md): it goes along with the V/div.
+        if (set.src === i + 1) set.level *= Number(to) / set.scale[i]!;
+        set.scale[i] = Number(to);
+      }
       else if (what === "OFFSET") set.offset[i] = Number(step(Number(to), set.scale[i]! / 25).toFixed(6));
       else if (what === "PROBE") set.probe[i] = Number(to);
       else set.coup[i] = to;
@@ -90,7 +106,7 @@ export function usbStandIn(o: StandInOptions = {}) {
       if (what.startsWith("TIME")) set.time = Number(to);
       else if (what.endsWith("SOURCE")) set.src = Number(/\d/.exec(to)![0]);
       else if (what.endsWith("SLOPE")) set.slope = to;
-      else set.level = Number(to);
+      else set.level = Number(step(Number(to), set.scale[set.src - 1]! / 25).toFixed(6));
       return "";
     }
     return undefined;

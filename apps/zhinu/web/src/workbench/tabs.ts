@@ -97,6 +97,7 @@ export const isDesignBom = (fileId?: string) => !!fileId && /^disk:design:export
 export function tableKeyOf(r: OpenTab): string {
   switch (r.table) {
     case "bom":
+      return r.cell ? `bom:${r.cell}` : "design";
     case "parts":
       return "design";
     case "datasheet-pins":

@@ -24,6 +24,7 @@ import { MAIN_STATE_READS, MAIN_THREAD_READS, NiulangReadWorker, offThread, read
 import type { ReadOpts } from "./read-worker.ts";
 import { InUse } from "./in-use.ts";
 import { kbFile, sendKbFile } from "./server.ts";
+import { calculating } from "./strength.ts";
 import { NIULANG_INSTRUCTIONS, NIULANG_TOOLS } from "./tools.ts";
 
 export const NIULANG_ADDON_ID = "niulang";
@@ -414,6 +415,7 @@ export function niulangAddon(): HostAddon & { warm(): void; inUse: InUse } {
       const it = windows.get(connection)?.item;
       return it ? { dir: `${it.dir.replace(/\/+$/, "")}/mechanical/chat`, id: it.id, label: it.title } : undefined;
     },
+    working: calculating,
     closed: (connection) => {
       windows.delete(connection);
       inUse.closed(connection);

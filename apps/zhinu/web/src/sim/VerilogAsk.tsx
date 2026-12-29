@@ -42,7 +42,7 @@ export function VerilogAsk({ client, list, done }: { client: Client; list: Unall
     <div className="sim-verilog sim-verilog-ask" role="group" aria-label="Verilog to allow">
       <p role="note">
         <b>This cell has Verilog you haven't allowed yet.</b> It is a program and runs on this computer. Look at it first if it came with the cell or an agent wrote it.
-        {owner ? "" : " Only the owner of this Qixi can allow it."}
+        {owner ? "" : " Only the server admin can allow it."}
         {list.every((u) => u.contained) ? "" : " On this computer the simulation isn't fenced off from your files: Zhinü refuses Verilog that opens files, and that is all that stops it."}
       </p>
       {list.map((u) => (

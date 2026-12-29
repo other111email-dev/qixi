@@ -8,7 +8,7 @@
  */
 import { type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { agoWords } from "@zhinu/core";
-import { CellFinder, cellName, type FinderAction, type FinderItem, lazyPanel } from "@qixi/workbench";
+import { CellFinder, cellName, type FinderAction, type FinderItem, lazyPanel, PhoneRows } from "@qixi/workbench";
 import { exampleActions, useExamples } from "./examples.ts";
 import { type ItemRow, type NiulangState, SlotsCtx, useNiulang } from "./state.tsx";
 import { showPanel } from "./panels.tsx";
@@ -128,7 +128,6 @@ export function WorkspaceFinder() {
       <CellFinder
         items={finderItems(s.items, s.selected, elsewhere, kept.mine, kept.recent)}
         label="Find a cell"
-        placeholder="Find a cell…"
         actions={(typed) => [...finderActions(typed), ...exampleActions(examples.list, typed, (id) => void examples.add(id))]}
         onPick={(it) => void kept.add(it.cell)}
       />
@@ -196,6 +195,7 @@ export function CellRow({ searchFirst, find, rows }: { searchFirst?: number | un
   const cell = s.items.find((i) => i.id === s.selected);
   const name = (cell ? cellName({ id: cell.id, title: cell.title }).name : s.selected) || "No cell open";
   return (
+    <PhoneRows order={1} inPlace={!s.selected} about={s.selected ? name : undefined}>
     <div className="cell-row" data-testid="cell-row" ref={rowRef}>
       {searching ? (
         <>
@@ -235,5 +235,6 @@ export function CellRow({ searchFirst, find, rows }: { searchFirst?: number | un
       {!searching && rows}
       {!searching && find}
     </div>
+    </PhoneRows>
   );
 }

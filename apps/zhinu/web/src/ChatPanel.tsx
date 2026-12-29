@@ -4,13 +4,13 @@
  * connected through MCP: it can look at the design and show things on the
  * schematic. Optional: everything else works without it (D0009).
  */
-import type { SessionClient, SpokenWord, VoiceStatus } from "@zhinu/core";
+import { findSymbols, type RoomAbout, type SessionClient, type SpokenWord, type VoiceStatus } from "@zhinu/core";
 import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useZhinu } from "./context.tsx";
 import { mainLayoutWindow, openWindows } from "./cell-scope.tsx";
 import { pillsInWords } from "./find-pills.ts";
 import { can } from "./role.ts";
-import { aiName, noAiWords, looksOnly, AiPicker, beginTalk, CameraCapture, Chat, isOwner, useChatAi, type ChatItem, deliverRelease, finishTalk, Markdown, MicButton, plainError, talkAutoSend, ModelSettingsForm, type ShownAttachment, type SlashCommand, touchScreen, useAttachmentSrc, useTalkKey, useVoice, useWebcam } from "@qixi/workbench";
+import { AiChoiceList, aiName, cantAnswer, CHOOSE, noAiWords, looksOnly, ownerPicks, phoneLayout, beginTalk, CameraCapture, Chat, isOwner, useChatAi, type ChatItem, deliverRelease, finishTalk, Markdown, MicButton, plainError, talkAutoSend, ModelSettingsForm, type ShownAttachment, type SlashCommand, touchScreen, useAttachmentSrc, useTalkKey, useVoice, useWebcam } from "@qixi/workbench";
 import { EDIT_ACTIONS, type EditAction, type Keymap, type ReleaseCells, releaseCellsFor, showCombo, STEP_CARD_RE, subjectTitle } from "@zhinu/core";
 import { CameraScan, UnitChip } from "./unit/UnitChip.tsx";
 import { unitCodeOf } from "./unit/chat-scan.ts";
@@ -29,6 +29,7 @@ import { unitStore } from "./unit/store.ts";
 import { useInspected } from "./inspect.ts";
 import { MarkedPhoto, markedImage, type PhotoMark } from "./PhotoMarks.tsx";
 import { askInChat, askStore, chipOf, type ChatRef, refAttachment } from "./ask-about.tsx";
+import { showOnSchematic } from "./show.ts";
 import { chatStore as store, zhinuChatHost, zhinuChatInk } from "./chat-host.ts";
 
 /** The first thing a person sees in the chat: no model needed, so it works offline (D0035). */
@@ -48,7 +49,7 @@ function welcome(km: Keymap, voice = false, needsModel = false, o: { noAi?: stri
   // Phones and tablets: no keyboard, so the schematic shows an edit toolbar instead (D0050).
   if (touchScreen)
     return [
-      "**Welcome to Zhinü.** Edit with the toolbar above the schematic, or ask me anything.",
+      `**Welcome to Zhinü.** Edit with the ${phoneLayout() ? "tools under **Select** at the bottom" : "toolbar above the schematic"}, or ask me anything.`,
       "",
       "- tap to select · one finger to pan · pinch to zoom",
       "- **＋ Part** · **Wire** · **Label** · **⚠ Check** (electrical rules)",
@@ -98,7 +99,6 @@ export function ChatPanel() {
   const client = src.client;
   const selection = useInspected();
   const items = useSyncExternalStore(store.subscribe, () => store.items);
-  const [settings, setSettings] = useState(false);
   const [error, setError] = useState<string>();
   // The person's own images (D0144) and the camera (technicians on phones).
   const [camera, setCamera] = useState(false);
@@ -109,7 +109,7 @@ export function ChatPanel() {
   const [ask, setAsk] = useState<{ what: "images" | "voice"; host: string; label: string; then: () => void }>();
 
   // Whose AI answers (Q0080): this computer's own for an owner, unless they chose another; else what the picker says.
-  const { status, setStatus, mine, setMine } = useChatAi(client, (e) => setError(e.message));
+  const ai = useChatAi(client, (e) => setError(e.message)), { status, setStatus, mine, open: settings, setOpen: setSettings } = ai;
 
   // ---------- Voice (D0036): hold the talk key (Space) or tap 🎤 ----------
   const voice = useVoice(client);
@@ -264,7 +264,33 @@ export function ChatPanel() {
   const aiReady = picked ? picked.ready : !!cfg && (!!cfg.model || cfg.provider !== "openai-compatible");
   const live = useRef({ commands, status: { ready: false } as { model?: string; ready: boolean } });
   live.current = { commands, status: { ...(cfg?.model ? { model: cfg.model } : {}), ready: aiReady } };
-  const host = useMemo(() => (client ? zhinuChatHost(client, live) : undefined), [client]);
+  // Shared rooms (Qixi Q0122): what a thread is about, shown and taken from here.
+  const roomsOn = z.has("rooms"), wanted = useRef<RoomAbout>(undefined);
+  const where = useRef({ src, project: z.project, selection });
+  where.current = { src, project: z.project, selection };
+  const showWanted = () => {
+    const a = wanted.current, { src: s, project } = where.current;
+    if (!a || s.designId !== a.cell || !project) return;
+    wanted.current = undefined;
+    const part = a.part ? findSymbols(project, a.part)[0] : undefined;
+    if (part) showOnSchematic({ type: "symbol", id: part.id });
+    else if (a.net) showOnSchematic({ type: "net", name: a.net });
+  };
+  // Its cell had to open first.
+  useEffect(showWanted, [src.designId, z.project]);
+  const host = useMemo(() => (client ? zhinuChatHost(client, live, roomsOn ? {
+    show: (a) => (where.current.src.designs.some((d) => d.id === a.cell) ? () => {
+      wanted.current = a;
+      window.dispatchEvent(new CustomEvent("zhinu-open-cell-front", { detail: { cell: a.cell } }));
+      showWanted();
+    } : undefined),
+    here: () => {
+      const { src: s, project, selection: sel } = where.current;
+      if (!s.designId || !project) return undefined;
+      const label = s.designs.find((d) => d.id === s.designId)?.label ?? s.designId;
+      return { cell: s.designId, label, ...(sel?.type === "symbol" || sel?.type === "pin" ? { part: subjectTitle(project, { type: "symbol", id: sel.id }) } : sel?.type === "net" ? { net: sel.name } : {}) };
+    },
+  } : undefined) : undefined), [client, roomsOn]);
 
   if (src.mode !== "live" || !client || !host) {
     return (
@@ -291,7 +317,7 @@ export function ChatPanel() {
     }
     a.then();
   };
-  const who = picked ? aiName(picked) : cfg ? (cfg.provider === "claude-code" ? `${cfg.model || "claude-opus-5-5"} · Claude Code` : cfg.provider === "anthropic" ? `${cfg.model || "claude-opus-5-5"} · cloud` : cfg.model ? `${cfg.model} · ${/localhost|127\.0\.0\.1/.test(cfg.baseUrl ?? "") ? "local" : "remote"}` : "no model chosen") : "…";
+  const who = picked ? aiName(picked) : cfg ? (cfg.provider === "claude-code" ? `${cfg.model || "claude-opus-5-5"} · Claude Code` : cfg.provider === "anthropic" ? `${cfg.model || "claude-opus-5-5"} · cloud` : cfg.model ? `${cfg.model} · ${/localhost|127\.0\.0\.1/.test(cfg.baseUrl ?? "") ? "local" : "remote"}` : CHOOSE) : ai.missing !== undefined ? CHOOSE : "…";
 
   return (
     <Chat
@@ -303,7 +329,7 @@ export function ChatPanel() {
       historyNote="Above: this chat so far (saved in the knowledge base's chat/ folder). Asking goes on with it; ☰ has your other chats and New chat."
       {...(src.me?.id ? { person: src.me.id } : {})}
       welcome={welcome(keymap, !!voiceOk?.available, owner && !picked && !!status && !status.config.model && status.config.provider === "openai-compatible", { noAi: noAiWords(mine), looks: looksOnly(client), server: amongOthers(client?.hello.access) })}
-      hideWelcome={settings}
+      hideWelcome={owner && settings}
       commandsReady={!!z.project}
       sendRef={sendRef}
       commandRef={commandRef}
@@ -354,7 +380,7 @@ export function ChatPanel() {
           <PhotoWithMarks key={i} client={client} src={photoSrc(all, (it.args as { image: string }).image)!} id={(it.args as { image: string }).image} marks={(it.args as { marks: PhotoMark[] }).marks ?? []} canFile={z.has("units")} />
         ) : undefined
       }
-      {...(!owner ? {} : { model: { label: who, open: settings, onClick: () => setSettings((s) => !s), title: "The model and the agent's identity in the cell's history. Click for the model settings." } })}
+      model={{ label: who, open: settings, onClick: () => setSettings((s) => !s), title: owner ? "The model and the agent's identity in the cell's history. Click for the model settings." : "Which AI answers here. Click to choose." }}
       agentChanges={{ mode: z.prefs.agentEdits ?? "direct", set: (mode) => z.setPrefs({ agentEdits: mode }) }}
       claudeCodeUsual={z.prefs.claudeCodeMode}
       whoseAi={mine?.choice}
@@ -385,8 +411,8 @@ export function ChatPanel() {
         return [{ kind: "info", text: `Unit on the bench: ${ctx.unit.serial}${ctx.unit.revision ? ` rev ${ctx.unit.revision}` : ""}${ctx.warnings.length ? ` (⚠ ${ctx.warnings[0]})` : ""}. The chat knows it now; the Unit chip above has the details.` }];
       }}
       plusItems={[{ label: "Scan with camera", title: "Read a traveler's barcode or QR code with the camera; sets the unit on the bench", run: () => setScanCam(true) }]}
-      aboveList={!owner ? mine && <AiPicker client={client} mine={mine} set={setMine} /> : settings && (<>
-        {mine && (mine.server.length > 0 || mine.choice !== "computer") && <AiPicker client={client} mine={mine} set={setMine} />}
+      aboveList={settings && (!owner ? <AiChoiceList client={client} ai={ai} /> : <>
+        {(!mine || ownerPicks(mine)) && <AiChoiceList client={client} ai={ai} />}
         {(!mine || mine.choice === "computer") && <div className="chat-settings">
           <ModelSettingsForm
             client={client}
@@ -422,7 +448,7 @@ export function ChatPanel() {
       }
       aboveInput={<RefChips />}
       {...(webcam || touchScreen ? { onCamera: () => setCamera(true) } : {})}
-      placeholder={!owner && !aiReady ? "Pick an AI above, or type /help for commands that need none" : aiReady || !status ? "Ask about the cell, or /help…  (Enter to send, Shift+Enter for a new line)" : "Choose a model first (click the model under this box), or type /help for commands that need none"}
+      placeholder={(status || ai.missing !== undefined ? cantAnswer(mine, aiReady, "Commands (/help)") : undefined) ?? "Ask about the cell, or /help…  (Enter to send, Shift+Enter for a new line)"}
       inputExtra={
         <>
           {voiceOk && <MicButton state={voice.state} status={voiceOk} talkKeys={keymap.talk.map(showCombo).join("/")} onStart={() => void startVoice()} onFinish={() => void finishVoice()} />}
