@@ -177,6 +177,8 @@ final class QixiRooms implements Rooms {
             throw new Said(host + " can't answer just now (" + e.status + "). Try again in a minute.");
         } catch (IOException e) {
             rest();
+            // Into the phone's log, for whoever looks why: only the kind of fault, no words, address or key.
+            System.err.println("bbhive: no line after " + (System.nanoTime() - began) / 1_000_000 + " ms: " + e.getClass().getSimpleName() + (e.getCause() == null ? "" : ", " + e.getCause().getClass().getSimpleName() + (String.valueOf(e.getCause().getMessage()).matches("[A-Za-z_ ().:]{1,80}") ? " " + e.getCause().getMessage() : "")));
             // Android 15 lets an app's network through a moment after its window opens, so what begins at once may fail once or twice.
             if (System.nanoTime() - began < 4_000_000_000L) {
                 try {

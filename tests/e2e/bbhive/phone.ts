@@ -99,6 +99,7 @@ async function check(what: string, run: () => Promise<void>): Promise<void> {
     try {
       shot(`failed-${what.replace(/\W+/g, "-").slice(0, 40)}`);
       console.log(`      in front: ${front()}; on the screen: ${screen().map((x) => x.text).filter(Boolean).join(" / ").slice(0, 900)}`);
+      console.log(sh("logcat -d -v time | grep -E 'bbhive: no line|lingerMonitor|Switching to|BLOCKED_REASON|onBlockedStatus' | tail -25 || true"));
       sh("cmd connectivity airplane-mode disable");
       stop();
       key("HOME");
@@ -447,7 +448,12 @@ await check("its icon on the home screen opens it; asked only once", async () =>
   stop();
   key("HOME");
   const icon = /^bbhive( \| .*)?$/;
-  await see(icon);
+  await until("the icon", async () => {
+    if (find(icon)) return true;
+    sh("input swipe 900 900 150 900 200"); // the launcher puts new ones on its second page
+    await sleep(700);
+    return !!find(icon);
+  });
   shot("home-screen");
   await tap(icon);
   await until("bbhive", () => front() === APP);

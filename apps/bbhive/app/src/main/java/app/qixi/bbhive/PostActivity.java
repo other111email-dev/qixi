@@ -8,6 +8,8 @@ import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.OpenableColumns;
 import android.view.View;
 import android.view.ViewGroup;
@@ -48,7 +50,8 @@ public final class PostActivity extends Activity {
 
     private Ui ui;
     private Work work;
-    private boolean waits, posting;
+    private boolean waits, posting, looking;
+    private final Handler again = new Handler(Looper.getMainLooper());
     private String shared, fileName;
     /** Null: the person themselves. */
     private String who;
@@ -207,7 +210,7 @@ public final class PostActivity extends Activity {
         p.addView(foot, ui.gap(Ui.wide(0), 16, 8, 16, 10));
         setContentView(p);
         showNames();
-        look();
+        if (Work.inFront) look(); // else onResume does
     }
 
     /** A long text, only as much of it drawn as is seen. */
@@ -282,13 +285,18 @@ public final class PostActivity extends Activity {
     // ---- where ----
 
     private void look() {
+        again.removeCallbacksAndMessages(null);
+        if (room != null || looking || !Work.inFront) return;
+        looking = true;
         Work.go(work.rooms::list, (all, e) -> {
+            looking = false;
             if (isDestroyed()) return;
             showNames(); // the server has said by now who this is
             if (e != null) {
                 say(e.getMessage());
                 post.setText("Try again");
                 post.setEnabled(true);
+                if (!e.over) again.postDelayed(this::look, 3000); // by itself, while this page is in front
                 return;
             }
             rooms = new ArrayList<>();
@@ -380,12 +388,14 @@ public final class PostActivity extends Activity {
         super.onResume();
         Work.inFront = true;
         if (waits && work.connected()) begin();
+        else if (post != null && rooms == null) look();
     }
 
     @Override
     protected void onPause() {
         super.onPause();
         Work.inFront = false;
+        again.removeCallbacksAndMessages(null);
         work.rest();
     }
 }

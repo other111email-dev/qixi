@@ -36,7 +36,7 @@ final class Ws implements Closeable {
     }
 
     /** A file of 2 MB in base64, with room to spare. */
-    private static final int MOST = 8 * 1024 * 1024, HEAD = 16 * 1024, CONNECT_MS = 10_000;
+    private static final int MOST = 8 * 1024 * 1024, HEAD = 16 * 1024, CONNECT_MS = 5_000;
     private static final SecureRandom RANDOM = new SecureRandom();
     private final Socket socket;
     private final InputStream in;
