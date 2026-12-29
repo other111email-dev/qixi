@@ -110,28 +110,79 @@ b.onclick = async () => {
     if (r.in) return on();
     p.textContent = r.text || r.error || "That didn't work. Try again.";
     if (r.title) document.title = document.querySelector("h1").textContent = r.title;
+    if (r.waits) return wait(r.waits);
     // Answered, or this page is of no use any more (too old, the server started again, turned off): the button leads back to signing in.
     if (r.title || a.status === 400 || a.status === 409) { b.textContent = "Back to Qixi"; b.onclick = on; }
   } catch { p.textContent = "Qixi didn't answer. Try again."; }
   b.disabled = false;
 };`;
+/**
+ * After asking (Q0110, point 12): the page looks now and then whether the owner answered. Only while it is in sight, so a
+ * forgotten tab asks nothing, and it stops after an hour. A yes signs nobody in: the page begins the ordinary sign-in.
+ */
+const WAIT = `const NAMES = ${JSON.stringify(SERVICE_NAME)}, words = document.getElementById("next"), knob = document.getElementById("on");
+const post = async (body) => (await fetch("/sign-in", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })).json();
+let service = "", waiting = false, since = 0, last = 0, timer = 0;
+const button = (label, press) => { knob.textContent = label; knob.onclick = press; knob.disabled = false; };
+const later = () => { clearTimeout(timer); timer = setTimeout(look, Date.now() - since < 300000 ? 15000 : 60000); };
+const wait = (s) => {
+  service = s; waiting = true; since = last = Date.now();
+  words.textContent = "This page goes on by itself when you're let in. You can also close it and sign in with " + NAMES[s] + " later.";
+  button("Back to Qixi", on);
+  later();
+};
+const go = async () => {
+  knob.disabled = true;
+  try {
+    const r = await post({ service });
+    if (r.ok) return location.assign(r.to);
+    words.textContent = r.error || "That didn't work. Try again.";
+  } catch { words.textContent = "Qixi didn't answer. Try again."; }
+  knob.disabled = false;
+};
+const look = async () => {
+  clearTimeout(timer);
+  if (!waiting || document.hidden) return;
+  last = Date.now();
+  let r = {};
+  // No answer from Qixi, or too many looked: the next look.
+  try { r = await post({ waiting: true }); } catch {}
+  if (!waiting) return;
+  if (r.title) {
+    waiting = false;
+    document.title = document.querySelector("h1").textContent = r.title;
+    document.querySelector("p").textContent = r.text;
+    words.textContent = "";
+    if (r.at !== "yes") return button("Back to Qixi", on);
+    button("Sign in with " + NAMES[service], go);
+    return go();
+  }
+  if (Date.now() - since < 3600000) return later();
+  words.textContent = "No answer yet, and this page has stopped looking. You can also close it and sign in with " + NAMES[service] + " later.";
+  button("Check again", () => { wait(service); return look(); });
+};
+// Back in sight: at once, but not for every flick between windows.
+document.addEventListener("visibilitychange", () => { if (Date.now() - last >= 5000) look(); else if (waiting && !document.hidden) later(); });
+// Back from the service with the browser's own button.
+addEventListener("pageshow", () => { knob.disabled = false; });`;
 const PRESS = { ask: "Ask to join", enter: "Come in" };
 
 /**
  * What the browser gets when it comes back from a service. A page and no redirect: the sign-in cookie is SameSite=Strict, so
  * a browser sends it only with what a page of this Qixi asks for. `on`: it goes on by itself.
- * `press`: its button asks to join, or lets them in, instead.
+ * `press`: its button asks to join, or lets them in, instead. `waits`: the account at this service waits for the owner;
+ * the line under the text is right without a script too, which then says that the page goes on by itself.
  */
-export function afterServicePage(o: { nonce: string; title: string; text: string; on: boolean; press?: "ask" | "enter" }): string {
+export function afterServicePage(o: { nonce: string; title: string; text: string; on: boolean; press?: "ask" | "enter"; waits?: SignInService }): string {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>${escape(o.title)}</title><style nonce="${o.nonce}">${CSS}</style></head><body><main>
-<h1>${escape(o.title)}</h1><p role="status">${escape(o.text)}</p><button id="on">${o.on ? "Go on" : o.press ? PRESS[o.press] : "Back to Qixi"}</button>
+<h1>${escape(o.title)}</h1><p role="status">${escape(o.text)}</p>${o.waits || o.press === "ask" ? `<p id="next" role="status">${o.waits ? `After their yes, sign in with ${SERVICE_NAME[o.waits]} here again and you are in, without a link.` : ""}</p>` : ""}<button id="on">${o.on ? "Go on" : o.press ? PRESS[o.press] : "Back to Qixi"}</button>
 <script nonce="${o.nonce}">"use strict";
 ${GO}
 // What the service sent goes out of the address bar and the history.
 history.replaceState(null, "", "/sign-in");
 const on = () => { const to = sessionStorage.getItem("${BACK}") || "/"; sessionStorage.removeItem("${BACK}"); leave(to); };
 document.getElementById("on").onclick = on;
-${o.on ? "on();" : o.press ? press(o.press) : ""}</script>
+${o.waits || o.press === "ask" ? `${WAIT}\n` : ""}${o.on ? "on();" : o.waits ? `wait("${o.waits}");` : o.press ? press(o.press) : ""}</script>
 </main></body></html>`;
 }
 

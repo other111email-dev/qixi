@@ -41,6 +41,8 @@ export * from "./chat/agent-modes.ts";
 export * from "./chat/Chat.tsx";
 export * from "./chat/is-owner.ts";
 export * from "./chat/AiPicker.tsx";
+// An agent points at a button by its name (Qixi Q0127).
+export * from "./point/follow.ts";
 export * from "./chat/ChatChats.tsx";
 export * from "./chat/chat-bar.ts";
 // The whiteboard's drawing core and a whiteboard over a WhiteboardStore (Zhinü D0142, D0173; shared in batch 9, D0228).

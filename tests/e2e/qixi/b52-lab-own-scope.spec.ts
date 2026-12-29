@@ -74,7 +74,6 @@ test("a stranger comes in with GitHub, connects their own scope and sees its tra
   await expect(lin.getByRole("heading", { name: "Waiting for the server admin" })).toBeVisible();
   const ask = /^\s*(\S+)\s.*lin-hub/m.exec(q!.people(["asking"]))![1]!;
   q!.people(["let-in", ask, "Lin", "--as", "editor"]);
-  await sign();
   await inside(lin);
 
   await lab(lin);

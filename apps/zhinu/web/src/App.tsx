@@ -79,7 +79,7 @@ import { useSimDecor } from "./sim/explorer.ts";
 import type { ToastAction } from "./undo-note.ts";
 import { assemblyWindows, DOCK_APP, dockMemoryOn, layoutToRestore, savableLayout, savedBefore, saveLayoutPatch } from "./dock-memory.ts";
 import { useScopeSharing } from "./scope-sharing.ts";
-import { lazyChunk, lazyPanel, useJoinAsks, useSharedAsks } from "@qixi/workbench";
+import { followPointing, lazyChunk, lazyPanel, useJoinAsks, useSharedAsks } from "@qixi/workbench";
 import { ZhinuPeople } from "./people.tsx";
 // Notes a person's open gestures from the start, for the Plot that loads later (plot-gestures.ts).
 import "./workbench/plot-gestures.ts";
@@ -1399,6 +1399,7 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
       toast(`${who} set ${what}.`);
     });
   }, [src.client]);
+  useEffect(() => src.client && followPointing(src.client, "zhinu"), [src.client]);
   // Step cards (batch 28 e9, D0493): a step shown (by the agent: the "steps" event; by the person: the card) puts
   // windows where its marks are (step-windows.ts); cells not open yet open in their windows, then the step shows again.
   useEffect(() => {

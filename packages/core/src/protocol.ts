@@ -83,7 +83,7 @@ import type { ActivityPulse, DeviceKind, SessionMap } from "./session-map.ts";
 import type { JobInfo, WorkerInfo } from "./jobs.ts";
 import type { TraceOptions, TraceResult } from "./trace.ts";
 import type { CellRowsTable, CellRowFinding, CellOption, CellRow, ConfigUse } from "./cell-table.ts";
-import type { ExplodeRequest, FileRequest, LocalSetting, TabRequest } from "./workbench.ts";
+import type { ExplodeRequest, FileRequest, LocalSetting, PointAnswer, PointRequest, TabRequest } from "./workbench.ts";
 import type { PlotOp, PlotRequest, PlotView, PlotWindowInfo } from "./plot-view.ts";
 import type { PlotNames } from "./plot-files.ts";
 import type { PersonInfo, Symbology, UnitContext, UnitContextConfig, UnitCorrection } from "./unit-context.ts";
@@ -1038,6 +1038,13 @@ export interface Methods extends SimMethods, CodeMethods, ArduinoMethods, TextEd
    * of theirs, in Zhinü and Niulang, gets a `local` event and applies it. Additive in zhinu/v4. `delivered`: windows reached.
    */
   "view.setLocal": { params: LocalSetting; result: { delivered: number } };
+  /**
+   * Ring a button, menu or field of the page by its name (Qixi Q0127), in every page of the person the asker acts for; answers when
+   * they have looked. `delivered`: pages asked; `pages`: what those said that answered in time. Additive in zhinu/v6.
+   */
+  "view.point": { params: PointRequest; result: { delivered: number; pages: PointAnswer[] } };
+  /** A page's answer to a `point` event, from the connection that was asked. */
+  "view.pointed": { params: { ask: string; answer: PointAnswer }; result: null };
   /** Open a text file in the person's file viewer at a line, lines highlighted (D0142): to the person the asker acts for. */
   "view.openFile": { params: FileRequest; result: { delivered: number } };
   /**
@@ -1400,6 +1407,8 @@ export interface Events extends DatasheetEvents, Models3dEvents, LayoutEditEvent
   tab: TabRequest & { by: Actor };
   /** A browser-kept setting changed by an agent (view.setLocal, D0498); to every window of the person it acts for. */
   local: LocalSetting & { by: Actor };
+  /** Look for a control and ring it (view.point, Q0127); to every page of the person it acts for, which answers with `view.pointed`. `from`: the same for all of one agent's, so that none clears another's. */
+  point: PointRequest & { ask: string; from: string; by: Actor };
   openFile: FileRequest & { by: Actor };
   /** Explode sub-sheets in the schematic view (D0091); sent to the person the asker acts for. */
   explode: ExplodeRequest & { by: Actor };

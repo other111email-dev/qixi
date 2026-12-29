@@ -95,7 +95,7 @@ export const keeperMay = (method: string): boolean => Object.hasOwn(KEEPER, meth
  * or writes to others. Everything else that a viewer may do reads, or is their own settings.
  */
 export const NOT_WHILE_PAUSED: ReadonlySet<string> = new Set<keyof Methods>([
-  "chat.send", "chat.attachment", "chat.permission", "chat.agent", "addons.tool.run", "ai.ask", "ai.program.add",
+  "chat.send", "chat.rename", "chat.delete", "chat.reset", "chat.attachment", "chat.permission", "chat.agent", "addons.tool.run", "ai.ask", "ai.program.add",
   "rooms.write", "rooms.remove", "rooms.answer", "rooms.mine", "rooms.hint", "rooms.watch", "tasks.hint",
 ]);
 export const PAUSED = "The server admin paused this knowledge base: you can look at it, and nothing in it changes or runs until they resume it";

@@ -97,6 +97,9 @@ import {
   checkFileRequest,
   checkTabRequest,
   checkLocalSetting,
+  checkPoint,
+  checkPointAnswer,
+  type PointAnswer,
   releaseCheck,
   systemBlocks,
   type SystemNetlist,
@@ -416,6 +419,10 @@ const OF_ITS_PEOPLE = new Set(["presence", "people", "pointer", "rooms", "tasks"
 const STOPS = new Set(["jobs.list", "jobs.cancel", "sim.runs.stop", "selection.set", "live.do"]);
 /** A connection too many that never says a word is closed after this: a page says hello at once. */
 const OVER_CLOSE_MS = 5000;
+/** How long pages have to find a button that an agent points at: they may open a menu or a window for it first. */
+const POINT_MS = 4000;
+/** To take a ring away they open nothing. */
+const CLEAR_MS = 1000;
 
 /** A call that isn't answered after so long waits for something that may never come (a yes). Chosen. */
 const CALL_COUNTS_MS = 3600_000;
@@ -1191,6 +1198,13 @@ export class Session {
   /** The knowledge base's index for ink calls, opened in a worker thread (Q0054). */
   private kbIndex = new KbIndexWorker();
   private kbInk = kbInkHandlers(() => this.workspace, (root) => this.kbIndex.nodes(root));
+
+  /** Whose ring one is, for the pages: made up, as a connection's own id is nothing to hand out. */
+  private readonly pointers = new WeakMap<Client, string>();
+  /** Who may have a ring up: clear_my_overlays asks the pages only then, as one that sleeps would hold it up for nothing. */
+  private readonly ringing = new WeakSet<Client>();
+  /** Questions to pages where a control is, until they are answered (view.point). */
+  private readonly pointing = new Map<string, { asked: Set<string>; answer(id: string, a: PointAnswer): void }>();
 
   /**
    * The window a connection follows (D0189): the one it named, else its person's window used last (an agent's
@@ -5601,6 +5615,31 @@ export class Session {
         delivered++;
       }
       return { delivered };
+    },
+    // Pointing at a button by its name (Q0127): every page of the person looks, and only the ones asked may answer.
+    "view.point": async (raw, client) => {
+      const req = checkPoint(raw), person = personOf(client.actor), leads = this.leaderOf(client);
+      // A single window's own connection inside a page is that page again (D0456).
+      const pages = [...new Set([...(person ? this.windowsOf(person) : []), ...(leads && !leads.scoped && leads.actor?.kind === "human" ? [leads] : [])])];
+      if (!pages.length || (req.clear && !this.ringing.delete(client))) return { delivered: 0, pages: [] };
+      if (!req.clear) this.ringing.add(client);
+      if (!this.pointers.has(client)) this.pointers.set(client, randomUUID());
+      const from = this.pointers.get(client)!, ask = randomUUID(), answers = new Map<string, PointAnswer>();
+      await new Promise<void>((done) => {
+        const late = setTimeout(done, req.clear ? CLEAR_MS : POINT_MS);
+        this.pointing.set(ask, { asked: new Set(pages.map((c) => c.id)), answer: (id, a) => {
+          answers.set(id, a);
+          if (answers.size === pages.length) (clearTimeout(late), done());
+        } });
+        for (const c of pages) this.send(c, { event: "point", data: { ...req, ask, from, by: client.actor ?? { kind: "human", id: person } } });
+      });
+      this.pointing.delete(ask);
+      return { delivered: pages.length, pages: [...answers.values()] };
+    },
+    "view.pointed": (raw, client) => {
+      const p = this.pointing.get(String(raw?.ask));
+      if (p?.asked.delete(client.id)) p.answer(client.id, checkPointAnswer(raw.answer));
+      return null;
     },
     // Plot ops for the person's Plot tab (D0123): like view.openTab, only to the person the asker acts for.
     "view.plot": (raw, client) => {

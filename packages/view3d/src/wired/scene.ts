@@ -58,7 +58,7 @@ export class WiredScene {
   private lines: THREE.Vector3[][] = [];
   private fitted: readonly number[] | undefined;
   /** What each rail in use carries, written at its end. */
-  private labels: { text: string; sprite: THREE.Sprite }[] = [];
+  private labels: { text: string; sprite: THREE.Sprite; at: { ref: string; point: string } }[] = [];
 
   constructor(viewer: Stage) {
     this.viewer = viewer;
@@ -78,13 +78,7 @@ export class WiredScene {
       if (!part) continue;
       const real = shapes.get(w.ref), group = real ?? standIn(part), does = real ? part.connect : standInMoves(part);
       const held = stand.held.get(w.ref);
-      if (held) {
-        group.position.fromArray(held.translate as number[]);
-        group.quaternion.fromArray(held.rotate as number[]);
-      } else {
-        group.position.set(...placePoint(stand.at, stand.turn, w.at));
-        group.rotation.z = ((w.turn + stand.turn) * Math.PI) / 180;
-      }
+      putAt(group, w, stand);
       group.traverse((o) => (o.userData["wired"] = { kind: "part", ref: w.ref }));
       this.root.add(group);
       const screen = part.kind === "display" ? screenOf(group) : undefined;
@@ -129,17 +123,45 @@ export class WiredScene {
     this.root.updateMatrixWorld(true);
     this.drawWires(view);
     for (const l of railsOf(view)) {
-      const at = this.pointOf(l.at);
-      if (!at) continue;
+      if (!this.pointOf(l.at)) continue;
       const sprite = labelSprite(l.text, l.colour);
-      // Beyond the end of the board, the two rails of a pair a little apart.
-      sprite.position.copy(at).add(new THREE.Vector3(...placePoint([0, 0, 0], stand.turn, [10 + (l.at.point.includes("+") ? 0 : 1), l.at.point.includes("+") ? 1.6 : -1.6, 1])));
+      sprite.position.copy(this.labelAt(l.at, stand)!);
       sprite.raycast = () => undefined;
       this.root.add(sprite);
-      this.labels.push({ text: l.text, sprite });
+      this.labels.push({ text: l.text, sprite, at: l.at });
     }
     this.setLights(Object.fromEntries([...lit].map(([r, light]) => [r, { light }])));
     this.viewer.render();
+  }
+
+  /**
+   * The same breadboard somewhere else: what is drawn is moved, not built again (every shape read and every material's
+   * program compiled anew took seconds on a slow computer). False: another part is the assembly's own now, so `show` it.
+   * Knobs and buttons go back to their start, as after `show`: the inputs are the panel's.
+   */
+  move(stand: Stand): boolean {
+    const view = this.view;
+    if (!view || [...this.parts].some(([ref, p]) => !!p.held !== stand.held.has(ref))) return false;
+    for (const w of view.wiring.parts) { const p = this.parts.get(w.ref); if (p) putAt(p.group, w, stand); }
+    // As `show` does before it lays the wires, which keep out of the parts as they stand then.
+    for (const [ref, p] of this.parts) if (p.movers.length && p.part.kind !== "servo") this.setInput(ref, p.part.start ?? 0);
+    this.root.updateMatrixWorld(true);
+    // Their places are the table's, not the part's.
+    for (const p of this.parts.values()) if (p.lens) {
+      p.lens.halo.position.copy(new THREE.Box3().setFromObject(p.lens.body).getCenter(new THREE.Vector3()));
+      p.lens.lamp?.position.copy(p.lens.halo.position).add(new THREE.Vector3(0, 0, 4));
+    }
+    this.dropSpots();
+    this.drawWires(view, this.wires);
+    for (const l of this.labels) l.sprite.position.copy(this.labelAt(l.at, stand)!);
+    this.viewer.render();
+    return true;
+  }
+
+  /** Beyond the end of the board, the two rails of a pair a little apart. */
+  private labelAt(e: { ref: string; point: string }, stand: Stand): THREE.Vector3 | undefined {
+    const plus = e.point.includes("+");
+    return this.pointOf(e)?.add(new THREE.Vector3(...placePoint([0, 0, 0], stand.turn, [10 + (plus ? 0 : 1), plus ? 1.6 : -1.6, 1])));
   }
 
   private pointOf(e: { ref: string; point: string }): THREE.Vector3 | undefined {
@@ -169,12 +191,15 @@ export class WiredScene {
     return [...this.parts].filter(([, p]) => p.part.kind !== "breadboard" && p.part.kind !== "board").map(([ref, p]) => ({ ref, box: new THREE.Box3().setFromObject(p.group) }));
   }
 
-  private drawWires(view: WiringView) {
+  /** `had`: the wires as drawn before the breadboard was moved; they are bent anew. */
+  private drawWires(view: WiringView, had: WiredScene["wires"] = []) {
     this.lines = [];
+    this.wires = [];
     // What a wire goes over: each part's box, a little larger, a board on pins too; what lies under everything isn't in the way.
     const raw = [...this.boxes().map((b) => b.box), ...[...this.parts.values()].filter((p) => p.part.board && p.part.board !== "uno").map((p) => new THREE.Box3().setFromObject(p.group))], round = raw.map((b) => b.clone().expandByScalar(1.2));
     // Of several arcs, the one that covers least of the LEDs and knobs from where the view starts, then the shortest.
-    const eye = this.cameraFor(START)?.position ?? new THREE.Vector3(0, -200, 200);
+    // Without the labels: `show` has none yet, and after a move they are still at the old place.
+    const eye = this.cameraFor(START, false)?.position ?? new THREE.Vector3(0, -200, 200);
     const sights = this.targets().map((t) => new THREE.Line3(t.at, eye)), near = new THREE.Vector3();
     view.wiring.wires.forEach((w, i) => {
       const a = this.pointOf(w.from), b = this.pointOf(w.to);
@@ -198,9 +223,18 @@ export class WiredScene {
         if (!best || cost < best.cost) best = { curve, points, cost };
       }
       this.lines.push([a, ...best!.points, b]);
+      const tube = new THREE.TubeGeometry(best!.curve, 40, 0.7, 10), old = had.find((x) => x.index === i);
+      const lay = (c: THREE.Object3D, k: number) => { const [p, o] = k ? [b, ob] : [a, oa]; c.quaternion.setFromUnitVectors(Z, o); c.position.copy(p).addScaledVector(o, plug / 2 + 0.3); };
+      if (old) {
+        const [mesh, ...plugs] = old.on as THREE.Mesh[];
+        mesh!.geometry.dispose();
+        mesh!.geometry = tube;
+        plugs.forEach(lay);
+        return void this.wires.push(old);
+      }
       const m = new THREE.MeshStandardMaterial({ color: w.colour, roughness: 0.55 });
-      const mesh = new THREE.Mesh(new THREE.TubeGeometry(best!.curve, 40, 0.7, 10), m);
-      const plugs = !plug ? [] : ([[a, oa], [b, ob]] as const).map(([p, o]) => { const c = new THREE.Mesh(new THREE.BoxGeometry(JUMPER.wide, JUMPER.wide, plug + 0.6), new THREE.MeshStandardMaterial({ color: "#1d1e22", roughness: 0.6 })); c.quaternion.setFromUnitVectors(Z, o); c.position.copy(p).addScaledVector(o, plug / 2 + 0.3); return c; });
+      const mesh = new THREE.Mesh(tube, m);
+      const plugs = !plug ? [] : [0, 1].map((k) => { const c = new THREE.Mesh(new THREE.BoxGeometry(JUMPER.wide, JUMPER.wide, plug + 0.6), new THREE.MeshStandardMaterial({ color: "#1d1e22", roughness: 0.6 })); lay(c, k); return c; });
       for (const o of [mesh, ...plugs]) {
         o.userData["wired"] = { kind: "wire", index: i };
         this.root.add(o);
@@ -398,11 +432,11 @@ export class WiredScene {
   }
 
   /** Where the camera stands to see everything along `dir`, as near as it fits. */
-  private cameraFor(dir: THREE.Vector3): { position: THREE.Vector3; target: THREE.Vector3 } | undefined {
+  private cameraFor(dir: THREE.Vector3, labels = true): { position: THREE.Vector3; target: THREE.Vector3 } | undefined {
     const box = new THREE.Box3();
     for (const p of this.parts.values()) box.expandByObject(p.group);
     for (const l of this.lines) for (const q of l) box.expandByPoint(q);
-    for (const l of this.labels) box.expandByPoint(l.sprite.position.clone().add(new THREE.Vector3(6, 0, 0)));
+    if (labels) for (const l of this.labels) box.expandByPoint(l.sprite.position.clone().add(new THREE.Vector3(6, 0, 0)));
     if (box.isEmpty()) return undefined;
     const el = this.viewer.canvas, c = box.getCenter(new THREE.Vector3());
     const half = (this.viewer.getCamera().fov * Math.PI) / 360, aspect = (el.clientWidth || 1) / (el.clientHeight || 1);
@@ -491,6 +525,18 @@ export class WiredScene {
   dispose() {
     this.clear();
     this.viewer.extra.remove(this.root);
+  }
+}
+
+/** Where a part of the breadboard is: with it, or where the assembly holds it. */
+function putAt(group: THREE.Object3D, w: WiringView["wiring"]["parts"][number], stand: Stand) {
+  const held = stand.held.get(w.ref);
+  if (held) {
+    group.position.fromArray(held.translate as number[]);
+    group.quaternion.fromArray(held.rotate as number[]);
+  } else {
+    group.position.set(...placePoint(stand.at, stand.turn, w.at));
+    group.rotation.set(0, 0, ((w.turn + stand.turn) * Math.PI) / 180);
   }
 }
 

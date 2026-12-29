@@ -205,6 +205,11 @@ export interface AiProgramMethods {
   "ai.programs": { params: Record<string, never>; result: { programs: AiProgram[]; url?: string } };
   /** A key for one: said once, for what connects it. */
   "ai.program.add": { params: { name: string }; result: { program: AiProgram; key: string; url?: string } };
+  /**
+   * A one-time code for a message that the person's agent sets itself up from (Q0127): it gets a key for it at `/connect`. The key's
+   * `id` in the list is the code's then. `url`: as in the others, without it the page's own address.
+   */
+  "ai.program.code": { params: Record<string, never>; result: { id: string; code: string; expires: string; url?: string } };
   "ai.program.end": { params: { id: string }; result: { programs: AiProgram[]; url?: string } };
 }
 

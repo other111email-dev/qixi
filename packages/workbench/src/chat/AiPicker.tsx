@@ -4,11 +4,11 @@
  * stands under the chat's box, and a click there opens and closes the list over the chat; an owner's model settings are below it. The session decides
  * all of it (`ai.mine`); nothing is kept in the browser, a key least of all.
  */
-import { AI_SPAN_NAMES, type AiChoice, aiFullText, type AiMine, type AiOwnKind, type AiProgram, type AiSpan, aiUntilText, type AiUse, type ChatStatus, type SessionClient, kbAddress } from "@zhinu/core";
+import { AI_SPAN_NAMES, type AiChoice, aiFullText, type AiMine, type AiOwnKind, type AiSpan, aiUntilText, type AiUse, type ChatStatus, type SessionClient } from "@zhinu/core";
 import { type Dispatch, type FormEvent, type ReactNode, type SetStateAction, useCallback, useEffect, useRef, useState } from "react";
-import { AGENTS, type AgentId, agentKeyName, agentSteps } from "./agent-forms.ts";
 import { type AiFollower, followAi } from "./follow-ai.ts";
 import { isOwner } from "./is-owner.ts";
+import { OwnProgram } from "./OwnProgram.tsx";
 
 type Client = Pick<SessionClient, "call" | "on" | "hello">;
 
@@ -161,7 +161,12 @@ function AiPicker({ client, mine, set }: { client: Client; mine: AiMine; set(m: 
       {mine.gone !== undefined && <Note title="This server AI isn't open to you now.">Choose another above, or use your own. Everything else in Qixi works as before.</Note>}
       {(mine.choice === "own:anthropic" || mine.choice === "own:compat") && <OwnKey key={mine.choice} kind={mine.choice === "own:compat" ? "compat" : "anthropic"} client={client} mine={mine} set={set} />}
       {mine.choice === "program" && <OwnProgram client={client} owner={owner} />}
-      {mine.choice === "none" && <Note title="No AI.">Drawing, simulating and everything else works as before.</Note>}
+      {mine.choice === "none" && (
+        <Note title="No AI.">
+          <p>Drawing, simulating and everything else works as before.</p>
+          {(!owner || mine.programs) && <div className="chat-actions"><button type="button" className="primary" onClick={() => go("program")}>Connect my coding agent</button></div>}
+        </Note>
+      )}
       {error && <p className="error" role="alert">{error}</p>}
     </div>
   );
@@ -232,74 +237,6 @@ function OwnKey({ kind, client, mine, set }: { kind: AiOwnKind; client: Client; 
         {kind === "anthropic" && mine.anthropicAt ? ` This server sends it to ${mine.anthropicAt}, not to Anthropic itself: its owner set that.` : ""}
         {kind === "compat" ? " An address on this server or on its home network can't be used." : ""}
       </p>
-    </div>
-  );
-}
-
-const REFRESH_MS = 5000;
-const when = (iso: string) => new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
-
-/** A person's own coding agent on their own computer: pick which, a key for it, and how that one is told; the key is shown once. */
-function OwnProgram({ client, owner }: { client: Client; owner: boolean }) {
-  const [list, setList] = useState<AiProgram[]>();
-  const [agent, setAgent] = useState<AgentId>("claude");
-  /** Why the list couldn't be asked; gone with the next answer. */
-  const [lost, setLost] = useState("");
-  const [made, setMade] = useState<{ id: string; key: string; url: string }>();
-  const [copied, setCopied] = useState("");
-  const [error, setError] = useState("");
-  const load = useCallback(() => client.call("ai.programs", {}).then((r) => (setList(r.programs), setLost("")), (e: Error) => setLost(e.message)), [client]);
-  // Asked again while it can be seen: whether a program just connected is what somebody waits for here.
-  useEffect(() => {
-    void load();
-    const t = setInterval(() => document.visibilityState === "visible" && void load(), REFRESH_MS);
-    return () => clearInterval(t);
-  }, [load]);
-  const connect = () => void client.call("ai.program.add", { name: agentKeyName(agent) }).then((r) => {
-    setMade({ id: r.program.id, key: r.key, url: r.url ?? `${location.origin}${kbAddress("/mcp")}` });
-    setCopied("");
-    setError("");
-    return load();
-  }, (e: Error) => setError(e.message));
-  const copy = (text: string) => void navigator.clipboard.writeText(text).then(() => (setCopied(text), setError("")), () => setError("The browser didn't allow copying: select the text and copy it"));
-  return (
-    <div className="chat-consent" role="group" aria-label="Your own coding agent">
-      <strong>Your own coding agent</strong>
-      <p>You chat in that program, not in Qixi's box, and it works in this Qixi with you. It has to run on your own computer: its maker's cloud can't reach a Qixi at a private address.</p>
-      <div className="chat-actions" role="group" aria-label="Which agent">
-        {AGENTS.map((a) => <button key={a.id} type="button" className={`chip${agent === a.id ? " on" : ""}`} aria-pressed={agent === a.id} onClick={() => (setAgent(a.id), setCopied(""))}>{a.name}</button>)}
-      </div>
-      {made ? (
-        <>
-          {agentSteps(agent, made.url, made.key).map((s) => (
-            <div key={s.say} className="agent-step">
-              <p>{s.say}</p>
-              {s.copy.map((c) => (
-                <div key={c.label} className="agent-copy">
-                  {c.lines ? <textarea readOnly rows={c.lines} wrap="off" value={c.text} aria-label={c.label} spellCheck={false} onFocus={(e) => e.target.select()} /> : <input readOnly value={c.text} aria-label={c.label} onFocus={(e) => e.target.select()} />}
-                  <button type="button" className="mini" aria-label={`Copy: ${c.label}`} onClick={() => copy(c.text)}>{copied === c.text ? "Copied" : "Copy"}</button>
-                </div>
-              ))}
-            </div>
-          ))}
-          <p>It is shown only now: the key in it lets a program work here as you, so give it to nobody.</p>
-          <div className="chat-actions"><button type="button" className="mini" onClick={() => setMade(undefined)}>Done</button></div>
-        </>
-      ) : (
-        <div className="chat-actions"><button type="button" className="primary" onClick={connect}>Make a key and show me how</button></div>
-      )}
-      {!!list?.length && (
-        <ul className="people-list" aria-label="Your connected programs">
-          {list.map((p) => (
-            <li key={p.id} className="chat-actions">
-              <span>{p.name} <span className="muted">{p.lastSeen ? `Last heard from ${when(p.lastSeen)}` : `Not heard from yet, made ${when(p.at)}`}</span></span>
-              <button type="button" className="mini" onClick={() => void client.call("ai.program.end", { id: p.id }).then((r) => (setList(r.programs), setError(""), made?.id === p.id && setMade(undefined)), (e: Error) => setError(e.message))}>End</button>
-            </li>
-          ))}
-        </ul>
-      )}
-      {(error || lost) && <p className="error" role="alert">{error || lost}</p>}
-      <p className="muted">Its sign-in stays on your computer. {owner ? "You are the server admin, but it may do here only what an editor may: no settings, people or terminal, and not the instruments at the server." : "It may do here what you may."}</p>
     </div>
   );
 }

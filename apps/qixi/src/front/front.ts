@@ -4,6 +4,7 @@
  * that the address names (`/k/<id>/…`), starting it when need be. It reads nothing of any knowledge base itself.
  *
  *   /k/<id>/…          that knowledge base. The process gets the address without `/k/<id>`, as on a server with one.
+ *   /connect(.md)      how a person's agent connects itself, and where its code is exchanged (Q0127)
  *   /sign-in, /mcp     the server's: signing in; a program's key, for the shared one (`/k/<id>/mcp` for another)
  *   /api/kbs           which ones the person is in, making one, inviting to it (kb-api.ts)
  *   /assets/…, …       program files, the same for all, with no data in them
@@ -335,6 +336,8 @@ export async function startFront(o: FrontOptions): Promise<Front> {
     res.once("close", () => (gone = true));
     send(req, res, there.kb, there.running as KbProcess, "none", () => gone);
   };
+  // What an agent reads to connect itself (Q0127) names the address of the knowledge base it asked under; whether that is there isn't said.
+  gate.prefixOf = (req) => (goes.get(req)?.id ? `/k/${goes.get(req)!.id}` : "");
   gate.guard(http);
   // Before the gate: which knowledge base, and the address without it. So the gate sees the addresses it knows, and what
   // the front decides on is exactly what the process gets.

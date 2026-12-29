@@ -66,12 +66,13 @@ test("off at first; the owner turns it on; somebody asks, waits, is let in and s
   await expect(on).toHaveAttribute("aria-pressed", "true");
 
   await signIn(lin, "GitHub");
-  await expect(lin.getByRole("heading", { name: "You aren't in this Qixi yet" })).toBeVisible();
+  await expect(lin.getByRole("heading", { name: "Ask to join this Qixi" })).toBeVisible();
   await expect(lin.locator("body")).toContainText("lin-hub");
   await expect(lin.getByRole("button")).toHaveCount(1);
   await shot(lin, "ask");
   await lin.getByRole("button", { name: "Ask to join" }).click();
   await expect(lin.getByRole("heading", { name: "Waiting for the server admin" })).toBeVisible();
+  await expect(lin.locator("body")).toContainText("This page goes on by itself when you're let in");
   await shot(lin, "waiting");
   // Again while waiting, and what else they could try.
   await lin.getByRole("button", { name: "Back to Qixi" }).click();
@@ -100,7 +101,7 @@ test("off at first; the owner turns it on; somebody asks, waits, is let in and s
   await expect(ben.getByRole("list", { name: "People", exact: true })).toContainText("Lin");
   await expect(settingsButton()).not.toContainText("1");
 
-  await signIn(lin, "GitHub");
+  // Nobody touches their page: it notices, and signs in with the service.
   await inside(lin);
   expect((await whoami(lin)).body).toMatchObject({ name: "Lin", level: "editor" });
   await lin.context().close();
@@ -119,6 +120,7 @@ test("a no: a plain page, and no way to ask again", async () => {
   await shot(ben, "owner-like");
   await ask.getByRole("button", { name: "No", exact: true }).click();
   await expect(ask).toHaveCount(0);
+  await expect(p.getByRole("heading", { name: "The server admin said no" })).toBeVisible({ timeout: 30_000 });
   await signIn(p, "Google");
   await expect(p.getByRole("heading", { name: "The server admin said no" })).toBeVisible();
   await expect(p.getByRole("button", { name: "Ask to join" })).toHaveCount(0);
@@ -148,7 +150,7 @@ test("a throwaway server: turned on in the terminal, a stranger is in with one p
   await ben.getByRole("button", { name: "Remove stranger" }).click();
   await expect(ben.getByRole("list", { name: "People", exact: true })).not.toContainText("stranger");
   await signIn(p, "GitHub");
-  await expect(p.getByRole("heading", { name: "You aren't in this Qixi yet" })).toBeVisible();
+  await expect(p.getByRole("heading", { name: "Ask to join this Qixi" })).toBeVisible();
   await line.getByRole("button", { name: "End this" }).click();
   await expect(line).toHaveCount(0);
   there!.is = { ...there!.is, id: 4004, login: "another" };

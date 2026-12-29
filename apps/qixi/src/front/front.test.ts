@@ -123,6 +123,17 @@ describe("the address", () => {
     expect([api.status, JSON.parse(api.body)]).toEqual([403, { refused: true, signIn: true }]); // what a page knows itself signed out by
     expect((await ask(`/k/${mei.id}/`, "Mei", { ...HTML, host: "evil.example" })).status).toBe(421);
   });
+
+  it("what an agent reads to connect itself names the knowledge base it was asked under, whether there is one or not", async () => {
+    for (const p of ["", `/k/${mei.id}`, "/k/nothere"]) {
+      const r = await ask(`${p}/connect.md`);
+      expect(r.status, p).toBe(200);
+      expect(r.body, p).toContain(`- Address: \`${ORIGIN}${p}/mcp\``);
+      expect(r.body.replaceAll(`${ORIGIN}${p}/mcp`, "")).not.toContain("/k/");
+      expect(r.body).toContain(`"${ORIGIN}/connect"`);
+      expect(r.body).not.toContain("Mei");
+    }
+  });
 });
 
 describe("shared rooms (Q0122)", () => {

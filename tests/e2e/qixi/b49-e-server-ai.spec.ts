@@ -177,6 +177,7 @@ test("the owner opens an AI to Mei with a limit; she reaches it, gets more, and 
   await ai.getByRole("combobox", { name: "AI", exact: true }).selectOption({ label: "My own coding agent (Claude Code, Codex…)" });
   await both(mei, "5-mei-own-program");
   await expect(ai).toContainText("It may do here what you may.");
+  await ai.getByRole("button", { name: "Set it up by hand" }).click();
   await ai.getByRole("button", { name: "Make a key and show me how" }).click();
   await expect(ai.getByLabel("Command", { exact: true })).toHaveValue(/^claude mcp add --transport http qixi /);
 });

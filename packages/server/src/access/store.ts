@@ -31,6 +31,8 @@ export const MAX_INVITES = 50;
 export const MAX_DEVICES = 200;
 /** Programs of one person: nobody fills the list of devices for the others. */
 export const MAX_PROGRAMS = 10;
+/** How long the one-time code in a setup message for a person's own agent works (Q0127). */
+export const SETUP_CODE_MINUTES = 15;
 /** Browsers one account keeps signed in: one more ends the one not seen for longest, so nobody fills the list for the others. */
 export const MAX_ACCOUNT_DEVICES = 10;
 /** People one person brought to the server who haven't signed in yet (Q0117), and fewer for one who was brought: nobody fills the list for the others. */
@@ -59,6 +61,8 @@ const File = z.object({
   /** There has been an owner: a first one later isn't who set this Qixi up. */
   begun: z.boolean().optional(),
   invites: z.array(z.object({ id: z.string(), hash: z.string(), person: z.string(), by: z.string(), at: z.string(), expires: z.string(), phone: z.boolean().optional(), via: z.string().optional() })),
+  /** Setup codes for a person's own agent (Q0127), one for each person. `via`: the browser that made it; the code ends with it. */
+  codes: z.array(z.object({ id: z.string(), hash: z.string(), person: z.string(), at: z.string(), expires: z.string(), via: z.string() })).optional(),
   devices: z.array(z.object({ id: z.string(), hash: z.string(), person: z.string(), label: z.string(), at: z.string(), expires: z.string(), lastSeen: z.string(), program: z.boolean().optional(), called: z.string().optional(), /** With several knowledge bases (Q0117, `newDevices`). "new": signed in while another could answer for the person, and nobody has said that it is theirs. "may": it may answer. Neither: from before there were several. */ mark: z.enum(["new", "may"]).optional(), /** Which others are this person's too, as said here or in one of those. */ knows: z.array(z.string()).optional(), /** The browser that made this key, or the link it came in by. */ via: z.string().optional() })),
 });
 type File = z.infer<typeof File>;
@@ -93,6 +97,8 @@ const nowOwners = (people: readonly { id?: string | undefined; guest?: { by: str
 const isAccount = (a: Pick<ServiceAccount, "service" | "sub">, b: Pick<ServiceAccount, "service" | "sub">) => a.service === b.service && a.sub === b.sub;
 const hash = (secret: string) => createHash("sha256").update(secret).digest("hex");
 const secret = () => randomBytes(32).toString("base64url");
+/** Written off by a language model, so: short groups, and no letter that looks like another. 25 of 32 signs are 125 bits, nothing to guess. */
+const setupCode = () => [...randomBytes(25)].map((b, i) => (i && i % 5 === 0 ? "-" : "") + "abcdefghjkmnpqrstuvwxyz023456789"[b & 31]).join("");
 /** Names that look the same are the same person. */
 const same = (a: string, b: string) => fold(a) === fold(b);
 /** A person's name as a key: two that differ only in case or spaces are one person. */
@@ -248,6 +254,10 @@ export class AccessStore {
       f.invites = f.invites.filter(this.alive);
       f.devices = f.devices.filter(this.alive);
       if (this.several) this.endLeft(f);
+      // A code ends with the browser that made it, however that went, and with its person.
+      const codes = (f.codes ?? []).filter((c) => this.alive(c) && f.devices.some((d) => d.id === c.via && same(d.person, c.person)));
+      if (codes.length) f.codes = codes;
+      else delete f.codes;
       if (f.people.some((p) => p.level === "owner")) f.begun = true;
       const now: Ids = { schemaVersion: 1, people: f.people.map((p) => ({ id: p.id!, name: p.name, ...(p.before ? { before: true } : {}), ...(p.all ? { all: true } : {}), has: hasOf(p.name) })), gone: [...(ids?.gone ?? []), ...left].slice(-MAX_GONE), ...(lost || (ids?.gone.length ?? 0) + left.length > MAX_GONE ? { lost: true } : {}) };
       if (JSON.stringify(now) !== JSON.stringify(ids)) writeSecret(join(this.dir, "access-ids.json"), now);
@@ -655,13 +665,29 @@ export class AccessStore {
     return q?.waiting.some((x) => isAccount(x, account) && this.alive(x)) ? "waiting" : "may";
   }
 
+  /** The request of this account that waits. */
+  askOf(account: ServiceAccount): string | undefined {
+    return this.asks.read()?.waiting.find((x) => isAccount(x, account) && this.alive(x))?.id;
+  }
+
+  /** How that one request stands. "ended": without an answer, turned off, or who was let in is gone again. */
+  askStands(account: ServiceAccount, id: string): "waiting" | "yes" | "no" | "ended" {
+    const q = this.asks.read();
+    if (q?.refused.some((x) => x.id === id && isAccount(x, account))) return "no";
+    if (this.isHere(account)) return "yes";
+    return q?.waiting.some((x) => x.id === id && isAccount(x, account) && this.alive(x)) ? "waiting" : "ended";
+  }
+  private isHere(account: ServiceAccount): boolean {
+    const a = readAccounts(this.dir).accounts.find((x) => isAccount(x, account));
+    return !!a && this.read().people.some((p) => p.id === a.person);
+  }
+
   /** The account asks to join, once. "here": it is somebody's by now. */
   ask(account: ServiceAccount & { name: string }): "waiting" | "refused" | "here" {
     this.people(); // gives everybody an id, in a write of its own
-    const known = () => readAccounts(this.dir).accounts.some((a) => isAccount(a, account) && this.read().people.some((p) => p.id === a.person));
     const r = this.write(() => {
       if (!this.asks.read()?.on) throw new AccessRefusal("This Qixi takes no requests now. Ask its owner for a link");
-      if (known()) return "here";
+      if (this.isHere(account)) return "here";
       const was = this.asked(account);
       if (was !== "may") return was;
       return this.asks.change((q) => {
@@ -849,16 +875,52 @@ export class AccessStore {
    * the list, that only programs may use. The key is said once; the file keeps its hash.
    */
   addProgram(person: string, name: string, via?: string): { id: string; key: string; at: string } {
-    const label = personName(name), key = secret();
+    const label = personName(name);
+    return this.write((f) => this.putProgram(f, person, label, via));
+  }
+  /** Whether one more program of this person's has room; their name as it is on the list. */
+  private roomForProgram(f: File, person: string): string {
+    const p = f.people.find((x) => same(x.name, person));
+    if (!p) throw new AccessRefusal("You're signed out of this Qixi. Ask the server admin for a new link");
+    this.roomFor(f, p.name);
+    if (f.devices.filter((d) => this.alive(d) && d.program && same(d.person, person)).length >= MAX_PROGRAMS) throw new AccessRefusal(`You have ${MAX_PROGRAMS} programs connected already: end one first`);
+    return p.name;
+  }
+  private putProgram(f: File, person: string, label: string, via: string | undefined, id: string = randomUUID()): { id: string; key: string; at: string } {
+    const name = this.roomForProgram(f, person), key = secret(), at = new Date(this.now()).toISOString();
+    f.devices.push({ id, hash: hash(key), person: name, label, at, lastSeen: at, expires: new Date(this.now() + DEVICE_DAYS * 86400_000).toISOString(), program: true, ...(via && this.several ? { via } : {}) });
+    return { id, key, at };
+  }
+
+  /**
+   * A one-time code that a person's own agent exchanges for such a key (Q0127), so the key is in no text anybody copies. An
+   * earlier one of theirs that wasn't used is over. The key it gives gets the code's `id`: so its person sees whether it was used.
+   */
+  setupCode(person: string, via: string): { id: string; code: string; expires: string } {
+    const code = setupCode(), at = this.now();
     return this.write((f) => {
-      const p = f.people.find((x) => same(x.name, person));
-      if (!p) throw new Error("You're signed out of this Qixi. Ask its owner for a new link");
-      const live = f.devices.filter(this.alive);
-      this.roomFor(f, p.name);
-      if (live.filter((d) => d.program && same(d.person, person)).length >= MAX_PROGRAMS) throw new Error(`You have ${MAX_PROGRAMS} programs connected already: end one first`);
-      const at = new Date(this.now()).toISOString(), id = randomUUID();
-      f.devices.push({ id, hash: hash(key), person: p.name, label, at, lastSeen: at, expires: new Date(this.now() + DEVICE_DAYS * 86400_000).toISOString(), program: true, ...(via && this.several ? { via } : {}) });
-      return { id, key, at };
+      const c = { id: randomUUID(), hash: hash(code), person: this.roomForProgram(f, person), at: new Date(at).toISOString(), expires: new Date(at + SETUP_CODE_MINUTES * 60_000).toISOString(), via };
+      f.codes = [...(f.codes ?? []).filter((x) => !same(x.person, person)), c];
+      return { id: c.id, code, expires: c.expires };
+    });
+  }
+  /** Uses it: once. Undefined: wrong, used, replaced, too late, or its browser or person is gone. Without room for the key it is refused, and stays unused. */
+  useSetupCode(code: string, name: string): { id: string; key: string; person: string; level: AccessLevel } | undefined {
+    const h = hash(code.trim().toLowerCase());
+    const find = (f: File) => f.codes?.find((c) => c.hash === h && this.alive(c) && f.devices.some((d) => d.id === c.via && this.alive(d) && same(d.person, c.person)) && this.levelOf(f, c.person));
+    if (!find(this.read())) return undefined; // nothing is written for a guess
+    let label = "My coding agent";
+    try {
+      label = personName(name);
+    } catch {
+      /* a name for the person's own list, no more */
+    }
+    return this.write((f) => {
+      const c = find(f);
+      if (!c) return undefined;
+      const { id, key } = this.putProgram(f, c.person, label, c.via, c.id);
+      f.codes = f.codes!.filter((x) => x !== c);
+      return { id, key, person: c.person, level: this.levelOf(f, c.person)! };
     });
   }
 
