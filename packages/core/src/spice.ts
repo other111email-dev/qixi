@@ -47,7 +47,7 @@
  */
 import { NPORT_MODEL_LIBRARY } from "./nport.ts";
 import { genericSimElement } from "./generic-sim.ts";
-import { isDcMotor, MOTOR_SPEED, motorConstants, motorData, motorPins, motorSubckt, readFigure } from "./dc-motor.ts";
+import { isDcMotor, maybeMotor, MOTOR_SPEED, motorConstants, motorData, motorPins, motorSubckt, readFigure } from "./dc-motor.ts";
 import { DRIVER_LIMIT, driverLimits, driverOf, driverPins, driverPorts, driverSubckt, supplyTrouble } from "./motor-driver.ts";
 import { computeNetlist, type NetlistResult } from "./connectivity.ts";
 import { designHash, fnv1a64, parseValue } from "./debug-sim.ts";
@@ -730,9 +730,10 @@ export function buildSpice(project: Project, opts: SpiceOptions = {}, netlist: N
       partModels.push({ ref, symbol: sym.uuid, source: "kicad-fields", model, hash: fnv1a64([...lines, def].join("\n")), why });
     };
     const word = `${ref.replace(/[^A-Za-z0-9_]/g, "_")}_${sym.uuid.replace(/[^A-Za-z0-9]/g, "").slice(0, 8)}`;
+    const motor = () => { const { data, wrong } = motorData(sym.fields), c = motorConstants(data); return "why" in c ? { why: [c.why, ...wrong].join("; ") } : c; };
     if (bare && connected > 1 && isDcMotor(sym, symPins.length)) {
-      const { data, wrong } = motorData(sym.fields), c = motorConstants(data);
-      if ("why" in c) miss(`${c.why}${wrong.length ? `; can't be read: ${wrong.join("; ")}` : ""}`);
+      const c = motor();
+      if ("why" in c) miss(c.why);
       else own(itemName("X", ref), motorPins(symPins)!.map((pin, i) => ({ pin, port: i ? "-" : "+", node: node(pin)?.node ?? `NC-${ref}-${i + 1}`, ...(node(pin) ? { net: node(pin)!.net } : {}) })).concat({ pin: "", port: MOTOR_SPEED, node: `rpm_${word}` }), motorSubckt(`QIXI_MOTOR_${word}`, c.is), "DC motor, from its numbers", "its data sheet's numbers in its fields (Q0150)");
       continue;
     }
@@ -776,7 +777,9 @@ export function buildSpice(project: Project, opts: SpiceOptions = {}, netlist: N
       const el = fieldElement(part, f, value, symPins, node, models, includeP, readLibP, opts.values?.[ref] !== undefined, checkPins);
       if (typeof el === "string") {
         const risky = [...libRisk].find(([p]) => el.includes(p));
-        miss(risky ? `its model library ${risky[0]} can't run: ${risky[1]}` : el);
+        // Nothing else models it, and it has some of a motor's numbers: which are missing (Q0150).
+        const m = bare && maybeMotor(sym, symPins.length) && !suggestStandIns(ref, sym.libId, value, 2).length ? motor() : undefined;
+        miss(risky ? `its model library ${risky[0]} can't run: ${risky[1]}` : m && "why" in m ? m.why : el);
       }
       else if (refused([...el.lines, ...(f.library ? [`.include "${f.library}"`] : [])])) continue;
       else {

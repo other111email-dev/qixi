@@ -71,6 +71,8 @@ describe("stand-in suggestions", () => {
   it("suggests by library, value and prefix", () => {
     expect(suggestStandIns("U1", "Amplifier_Operational:LM2904", "LM2904", 8)[0]).toBe("opamp");
     expect(suggestStandIns("J1", "Connector:Barrel_Jack", "9V", 2)[0]).toBe("supply");
+    for (const value of ["BAT54", "BAT-54", "BAT 85", "BAT_43", "bat46w"]) expect(suggestStandIns("D1", "Parts:X", value, 2)[0], value).toBe("diode");
+    for (const [lib, value] of [["Device:Battery", "6V"], ["Device:Battery_Cell", "AA"], ["Parts:X", "9V battery"]]) expect(suggestStandIns("BT1", lib!, value!, 2)[0], value).toBe("supply");
     expect(suggestStandIns("U2", "Regulator_Linear:L7805", "L7805", 3)[0]).toBe("regulator");
   });
 });

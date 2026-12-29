@@ -19,7 +19,7 @@ import { boardOfPart, wiringOnly } from "./boards.ts";
 import { ESP32_GPIOS, ESP32_IO } from "./esp32.ts";
 import { PICO_IO } from "./rp2040.ts";
 import { FIRMWARE_FIELD, type FirmwarePins, firmwarePins, FW_PIN_MAX_A, FW_R_HIGH, FW_R_LOW, FW_R_PULLUP, FW_RAIN } from "./firmware.ts";
-import { isDcMotor, motorConstants, type MotorData, motorData, motorNotes, motorPins, readFigure } from "./dc-motor.ts";
+import { figureTrouble, isDcMotor, maybeMotor, motorConstants, type MotorData, motorData, motorNotes, motorPins, readFigure } from "./dc-motor.ts";
 import { QuickMotor } from "./quick-motor.ts";
 import { BODY, DRIVER_LIMIT, DriverLogic, driverLimits, driverNotes, driverOf, type DriverPart, driverPins, driverSheet, SIDES } from "./motor-driver.ts";
 import { QuickServo, type ServoData, servoData, servoNotes } from "./quick-servo.ts";
@@ -188,7 +188,7 @@ function esp32Pins(points: Map<string, string>): BoardPins {
 const INSTEAD: Record<string, string> = { R: "a resistor", C: "a capacitor", V: "a voltage source", D: "a diode" };
 /** The servos of a schematic, with their figures (quick-servo.ts). */
 export const servosOf = (project: Project): { ref: string; symbol: string; data: ServoData; wrong: string[] }[] =>
-  placed(project).flatMap((p) => (isServo(p.sym.libId, p.sym.fields["Value"]) ? [{ ref: p.ref, symbol: p.sym.uuid, ...servoData(p.sym.fields) }] : []));
+  placed(project).flatMap((p) => (!isDcMotor(p.sym, p.lib?.pins.length) && isServo(p.sym.libId, p.sym.fields["Value"]) ? [{ ref: p.ref, symbol: p.sym.uuid, ...servoData(p.sym.fields) }] : []));
 /** The DC motors of a schematic (dc-motor.ts); `why`: its numbers don't make one. */
 export const motorsOf = (project: Project): { ref: string; symbol: string; why?: string }[] =>
   placed(project).flatMap((p) => {
@@ -275,7 +275,9 @@ export function quickNetlist(project: Project, symbol: string, opts: Pick<SpiceO
     const name = `${p.sym.libId} ${p.sym.fields["Value"] ?? ""}`;
     const nets = (p.lib?.pins ?? []).map((x) => pin(x.number)).filter((x): x is string => !!x);
     if (new Set(nets).size < 2 && !p.sym.fields[FIRMWARE_FIELD]) continue; // no electrical role
-    const model = deviceOf(p.sym.libId, p.sym.fields["Value"]);
+    // A motor first: those after it go by the Value too, and one may be called "DC motor for servo arm".
+    const motor = isDcMotor(p.sym, p.lib?.pins.length);
+    const model = motor ? undefined : deviceOf(p.sym.libId, p.sym.fields["Value"]);
     const on = model && devicePins(model, p.lib?.pins ?? []);
     if (model && on) {
       const wired = Object.entries(on).flatMap(([role, ns]) => ns.map(pin).filter((x) => x !== undefined).slice(0, 1).map((n) => [role, n] as const));
@@ -295,14 +297,14 @@ export function quickNetlist(project: Project, symbol: string, opts: Pick<SpiceO
       parts.push({ kind: "pot", ref: p.ref, a: pin("1") ?? `${p.ref}.1`, w: pin("2") ?? `${p.ref}.2`, b: pin("3") ?? `${p.ref}.3`, ohms, position: potStart(p.sym.fields) });
       continue;
     }
-    if (/^switch:|sw_push|sw_spst|push.?button/i.test(name) && new Set(nets).size === 2) {
+    if (!motor && /^switch:|sw_push|sw_spst|push.?button/i.test(name) && new Set(nets).size === 2) {
       const [a, b] = [...new Set(nets)] as [string, string];
       const closed = closedAtRest(p.sym.libId, p.lib);
       parts.push({ kind: "button", ref: p.ref, a, b, pressed: false, ...(closed ? { closed } : {}) });
       if (closed) notes.push(`${p.ref} is a push-to-open button: it is closed until it is pressed.`);
       continue;
     }
-    if (isServo(p.sym.libId, p.sym.fields["Value"])) {
+    if (!motor && isServo(p.sym.libId, p.sym.fields["Value"])) {
       const on = servoPins(p.lib?.pins ?? []);
       if (!on) {
         notes.push(`${p.ref} is left out: which of its pins are the signal, + and − can't be told from their names.`);
@@ -314,7 +316,7 @@ export function quickNetlist(project: Project, symbol: string, opts: Pick<SpiceO
       notes.push(...servoNotes(p.ref, data, wrong));
       continue;
     }
-    const buzzer = isBuzzer(p.sym.libId, p.sym.fields["Value"]) ? buzzerPins(p.lib?.pins ?? []) : undefined;
+    const buzzer = !motor && isBuzzer(p.sym.libId, p.sym.fields["Value"]) ? buzzerPins(p.lib?.pins ?? []) : undefined;
     if (buzzer) {
       const [a, b] = buzzer.map((x) => pin(x) ?? `${p.ref}.${x}`) as [string, string];
       parts.push({ kind: "buzzer", ref: p.ref, a, b });
@@ -322,11 +324,11 @@ export function quickNetlist(project: Project, symbol: string, opts: Pick<SpiceO
       continue;
     }
     const els = byRef.get(p.ref) ?? [];
-    const turns = isDcMotor(p.sym, p.lib?.pins.length) ? motorData(p.sym.fields) : undefined, still = turns && motorConstants(turns.data);
-    const asMotor = () => {
+    const turns = motor ? motorData(p.sym.fields) : undefined, still = turns && motorConstants(turns.data);
+    const asMotor = ({ data, wrong } = turns!) => {
       const [a, b] = motorPins(p.lib!.pins)!.map((x) => pin(x) ?? `${p.ref}.${x}`) as [string, string];
-      parts.push({ kind: "motor", ref: p.ref, a, b, data: turns!.data });
-      notes.push(...motorNotes(p.ref, turns!.data, turns!.wrong, els.some((x) => !x.motor)));
+      parts.push({ kind: "motor", ref: p.ref, a, b, data });
+      notes.push(...motorNotes(p.ref, data, wrong, els.some((x) => !x.motor)));
     };
     if (still && "is" in still) {
       asMotor();
@@ -381,6 +383,10 @@ export function quickNetlist(project: Project, symbol: string, opts: Pick<SpiceO
       asMotor();
       continue;
     }
+    if (!model && !els.length && maybeMotor(p.sym, p.lib?.pins.length ?? 0) && !suggestStandIns(p.ref, p.sym.libId, p.sym.fields["Value"] ?? "", 2).length) {
+      asMotor(motorData(p.sym.fields));
+      continue;
+    }
     // Named like a sensor, but its pins aren't one's, and nothing above knew it either.
     if (model) notes.push(`${p.ref} (${model.id}) is left out: which of its pins is which can't be told from their names.`);
     else notes.push(`${p.ref} (${p.sym.fields["Value"] || p.sym.libId}) is left out: the quick circuit has no model for it. Its pins are open here.`);
@@ -397,7 +403,7 @@ export function quickNetlist(project: Project, symbol: string, opts: Pick<SpiceO
   for (const { own, ...d } of drivers) {
     const ohms = (net: string) => { const s = parts.reduce((x, p) => (p.kind === "R" && ((p.a === net && p.b === d.pins["gnd"]) || (p.b === net && p.a === d.pins["gnd"])) ? x + 1 / p.ohms : x), 0); return s ? 1 / s : undefined; };
     const given = own?.trim() ? readFigure("stall", own)?.value : undefined;
-    if (own?.trim() && given === undefined) notes.push(`${d.ref}'s ${DRIVER_LIMIT.toLowerCase()} "${own.trim().slice(0, 40)}" can't be read: write it like 1.5 A.`);
+    if (own?.trim() && given === undefined) notes.push(`${figureTrouble("stall", `${d.ref}'s ${DRIVER_LIMIT.toLowerCase()}`, own, "1.5 A")}.`);
     d.limits = driverLimits(driverSheet(d.model), d.pins, ohms, given);
     parts.push(d);
     const { vm, gnd } = d.pins as { vm: string; gnd: string }, from = parts.find((p) => p.kind === "V" && p.a === vm && p.b === gnd) as { volts: number } | undefined;

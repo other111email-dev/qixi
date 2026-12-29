@@ -1,6 +1,6 @@
 /** DC motors and a DRV8833 in the quick circuit (Q0150), against values worked out by hand from the motor's own numbers. */
 import { describe, expect, it } from "vitest";
-import { motorConstants, motorData, motorNotes, readFigure, toRpm } from "./dc-motor.ts";
+import { isDcMotor, motorConstants, motorData, motorNotes, readFigure, toRpm } from "./dc-motor.ts";
 import { DRV8833, driverLimits, driverNotes, driverPins, type DriverPart } from "./motor-driver.ts";
 import { QuickCircuit, type QuickNetlist, type QuickPart } from "./quick-circuit.ts";
 
@@ -24,7 +24,7 @@ describe("a motor's numbers", () => {
     expect(readFigure("torque", "6")).toBeUndefined(); // of what?
     expect(readFigure("stall", "about 1 A")).toBeUndefined();
     const r = motorData({ ...FIELDS, "Gear ratio": "lots", "Figures from": "Stall current: measured by Ben, 2026-12-28; the seller's page" });
-    expect(r.wrong).toEqual(['Gear ratio "lots" (write it like 50:1)']);
+    expect(r.wrong).toEqual(['Gear ratio "lots" can\'t be read: write it like 50:1']);
     expect(r.data.sources).toMatchObject({ stall: "measured by Ben, 2026-12-28", volts: "the seller's page", torque: "the seller's page" });
   });
 
@@ -212,5 +212,35 @@ describe("a DRV8833", () => {
     expect(driverPins(DRV8833, pins(["~{SLEEP}", "AOUT1", "AISEN", "AOUT2", "BOUT2", "BISEN", "BOUT1", "~{FAULT}", "BIN1", "BIN2", "VCP", "VM", "GND", "VINT", "AIN2", "AIN1", "PAD"]))).toMatchObject({ sleep: ["1"], Aout1: ["2"], Asense: ["3"], Bin2: ["10"], vm: ["12"], gnd: ["13", "17"] });
     expect(driverPins(DRV8833, pins(["IN1", "IN2", "IN3", "IN4", "OUT1", "OUT2", "OUT3", "OUT4", "VCC", "GND", "EEP"]))).toMatchObject({ Ain1: ["1"], Bin1: ["3"], Bin2: ["4"], Bout2: ["8"], sleep: ["11"] });
     expect(driverPins(DRV8833, pins(["A", "B"]))).toBeUndefined();
+  });
+});
+
+describe("names and figures as people type them", () => {
+  it("a motor's symbol is known by its name, in no time however long that is", () => {
+    const is = (name: string) => isDcMotor({ libId: `Lib:${name}`, fields: {} });
+    for (const x of ["Motor", "Motor_DC", "Motor_DC_ALT", "DC_Motor", "DCMotor", "Gearmotor", "DC-Gear-Motor", "MOTOR_IEC", "Motor_2"]) expect(is(x), x).toBe(true);
+    for (const x of ["Motor_Servo", "Motor_AC", "Motor_Battery", "Motor_Stepper", "Motor_Driver", "Conn_Motor", "Motorola", "LED", ""]) expect(is(x), x).toBe(false);
+    const t = Date.now();
+    for (const x of [`Motor_${"1".repeat(26)}x`, `Motor_${"1".repeat(5000)}x`, `Motor${"_dc".repeat(5000)}x`, `${"dc_".repeat(5000)}x`]) expect(is(x)).toBe(false);
+    expect(Date.now() - t).toBeLessThan(100);
+  });
+
+  it("a figure is read in no time however long its field is", () => {
+    const t = Date.now();
+    for (const x of [" ".repeat(50_000), `1${" ".repeat(50_000)}x`, `1${" ".repeat(50_000)}(`, "1".repeat(50_000)]) for (const k of ["stall", "gear", "torque"] as const) expect(readFigure(k, `6${x}!`)).toBeUndefined();
+    expect(Date.now() - t).toBeLessThan(100);
+    expect(readFigure("stall", "0.36 A  (theoretical)")).toEqual({ value: 0.36, remark: "theoretical" });
+  });
+
+  it("a figure of nothing or less is told apart from one that can't be read", () => {
+    const { wrong } = motorData({ "No-load current": "0 A", "No-load speed": "-270 rpm", "Stall current": "a lot" });
+    expect(wrong).toEqual([expect.stringMatching(/^No-load speed "-270 rpm" isn't allowed: it has to be more than 0$/), expect.stringMatching(/^No-load current "0 A" isn't allowed: it has to be more than 0$/), expect.stringMatching(/^Stall current "a lot" can't be read/)]);
+    expect(motorData({ "Load torque": "0 N·m" }).wrong).toEqual([]);
+  });
+
+  it("a current limit set by a resistor is said with what the sheet allows it to be off", () => {
+    const p: DriverPart = { model: "DRV8833", pins: { vm: "V", gnd: "GND", Aout1: "A", Aout2: "B", Asense: "S", Bsense: "GND" }, has: { sleep: false, sense: true }, limits: { A: 0.4 } };
+    expect(driverNotes("U1", p).join("\n")).toMatch(/U1 limits bridge A to 400 mA \(typical; by its sheet a real one may be 20 % lower or higher\)\./);
+    expect(driverNotes("U1", { ...p, has: { sleep: false, sense: false } }).join("\n")).toMatch(/bridge A to 400 mA\./);
   });
 });

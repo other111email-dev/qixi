@@ -8,6 +8,8 @@
  * Portable (D0019).
  */
 
+import { isDcMotor } from "./dc-motor.ts";
+
 /** One pin of a part, as the netlist builder sees it. */
 export interface PartPin {
   number: string;
@@ -205,7 +207,7 @@ const STAND_INS: StandIn[] = [
     label: "Diode (generic silicon)",
     description: "ngspice's default silicon diode (about 0.6–0.7 V forward). Ignores reverse recovery, breakdown (Zeners) and ratings.",
     prefixes: ["D"],
-    hints: [/diode|1n4|1n9|bat\d|schottky/i],
+    hints: [/diode|1n4|1n9|bat[-_ ]?\d|schottky/i],
     ports: [
       { name: "a", description: "anode", match: (p) => /^a(node)?$/i.test(p.name) || p.number === "2" },
       { name: "k", description: "cathode", match: (p) => /^k|^c(athode)?$/i.test(p.name) || p.number === "1" },
@@ -438,6 +440,8 @@ export const standInById = (id: string) => STAND_INS.find((s) => s.id === id);
 
 /** Stand-ins that probably fit a part, best first (by its prefix, library id and value). */
 export function suggestStandIns(ref: string, libId: string, value: string, pinCount: number): string[] {
+  // Nothing here stands in for a motor, whatever its Value speaks of ("Motor and LED").
+  if (isDcMotor({ libId, fields: {} }, pinCount)) return [];
   const prefix = ref.match(/^[A-Za-z]+/)?.[0]?.toUpperCase() ?? "";
   const text = `${libId} ${value}`;
   const scored = STAND_INS.map((s) => {

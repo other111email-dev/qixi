@@ -19,6 +19,8 @@ export interface DriverSheet {
   up: number; down: number;
   /** The volts at its sense pin at which it limits the current. */
   trip: number;
+  /** By how much of that a real one may be off. */
+  tripOff: number;
   /** From here its own protection may switch it off (A): the least the sheet gives. */
   most: number;
   /** From asleep, or from too low a supply, until it drives (s): the most the sheet gives. */
@@ -30,13 +32,13 @@ export interface DriverSheet {
  * Texas Instruments, "DRV8833 Dual H-Bridge Motor Driver", SLVSAR1E, January 2011, revised July 2015, read as web pages on
  * 2026-12-28 (ti.com/document-viewer/DRV8833/datasheet), which have no page numbers: §6.1 VM at most 11.8 V; §6.3 VM 2.7 to 10.8 V; §6.5 "Electrical
  * characteristics" VUVLO falling 2.6 V (its only number, in the column of the most), 90 mV hysteresis, typical; VIL, VIH and RPD of nSLEEP and of the rest; RDS(ON) at VM = 5 V,
- * IO = 500 mA, TJ = 25 °C, typical; VTRIP typical; IOCP least. §7.3.4: up to 1 ms to wake (given for nSLEEP; taken for a supply that comes back too). §7.3.2 Table 1: 00 coast, 01 reverse, 10 forward, 11 brake.
+ * IO = 500 mA, TJ = 25 °C, typical; VTRIP 160, 200, 240 mV (least, typical, most); IOCP least. §7.3.4: up to 1 ms to wake (given for nSLEEP; taken for a supply that comes back too). §7.3.2 Table 1: 00 coast, 01 reverse, 10 forward, 11 brake.
  */
 export const DRV8833: DriverSheet = {
   id: "DRV8833", title: "DRV8833, two motors", is: /(^|[^a-z0-9])DRV8833/i,
   source: "TI DRV8833 data sheet SLVSAR1E (July 2015), sections 6.1, 6.3, 6.5 and 7.3.2, read on ti.com 2026-12-28",
   bridges: ["A", "B"], supply: [2.7, 10.8], stands: 11.8, off: 2.6, again: 0.09,
-  input: [0.7, 2], pull: 150e3, sleep: [0.5, 2.5], sleepPull: 500e3, up: 0.2, down: 0.16, trip: 0.2, most: 2, wake: 1e-3,
+  input: [0.7, 2], pull: 150e3, sleep: [0.5, 2.5], sleepPull: 500e3, up: 0.2, down: 0.16, trip: 0.2, tripOff: 0.2, most: 2, wake: 1e-3,
   notes: [
     "its transistors have their typical resistance at 5 V and 25 °C (0.2 and 0.16 ohm); warm ones have more, up to about 0.33 and 0.28 ohm at 85 °C",
     "while it limits the current that is held at its mean here: the real one switches, and takes less from its supply meanwhile",
@@ -96,7 +98,10 @@ export function driverLimits(sheet: DriverSheet, pins: Record<string, string>, o
 const amps = (x: number) => (x < 1 ? `${Math.round(1000 * x)} mA` : `${Number(x.toPrecision(3))} A`);
 /** What is wrong with a supply of `v` volts, in words, or undefined. */
 export function supplyTrouble(s: DriverSheet, v: number): string | undefined {
-  const [low, high] = s.supply, range = `its sheet recommends ${low} to ${high} V`, n = Number(v.toPrecision(3));
+  const [low, high] = s.supply, range = `its sheet recommends ${low} to ${high} V`;
+  // Three digits, or as many as it takes to be on the same side of the limits: never "11.8 V is over 11.8 V".
+  let n = v;
+  for (let digits = 3; digits < 15; digits++) { n = Number(v.toPrecision(digits)); if ([low, high, s.stands].every((x) => Math.sign(n - x) === Math.sign(v - x))) break; }
   if (v > s.stands) return `${n} V at its supply pin may damage a real one for good: ${range}, and ${s.stands} V is the absolute maximum. Here it goes on working`;
   if (v > high) return `${n} V at its supply pin is too much: ${range}, and ${s.stands} V is the absolute maximum. Here it goes on working`;
   return v < low ? `${n} V at its supply pin is too little: ${range}` : undefined;
@@ -109,7 +114,7 @@ export function driverNotes(ref: string, p: DriverPart, volts?: number): string[
     `${ref} (${s.id}): figures from ${s.source}.`,
     ...s.notes.map((n) => `${ref}: ${n}.`),
     ...(p.has.sleep && p.pins["sleep"] === undefined ? [`${ref}'s sleep pin isn't wired: its own resistor holds it low, so ${ref} sleeps and drives nothing. Wire it to a high level.`] : []),
-    ...used.flatMap((b) => (p.has.sense && p.pins[`${b}sense`] === undefined ? [`${ref}'s ${b}ISEN pin isn't wired: its bridge ${b} has no way to ground. Wire it to ground, or through a resistor that sets the current limit.`] : p.limits[b] ? [`${ref} limits bridge ${b} to ${amps(p.limits[b])}.`] : [])),
+    ...used.flatMap((b) => (p.has.sense && p.pins[`${b}sense`] === undefined ? [`${ref}'s ${b}ISEN pin isn't wired: its bridge ${b} has no way to ground. Wire it to ground, or through a resistor that sets the current limit.`] : p.limits[b] ? [`${ref} limits bridge ${b} to ${amps(p.limits[b])}${p.has.sense ? ` (typical; by its sheet a real one may be ${100 * s.tripOff} % lower or higher)` : ""}.`] : [])),
     ...(!p.has.sense && !Object.keys(p.limits).length ? [`${ref}'s current limit isn't given (field ${DRIVER_LIMIT}): none is calculated.`] : []),
   ];
 }

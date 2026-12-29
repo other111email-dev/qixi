@@ -51,12 +51,27 @@ const UNITS: Record<Exclude<MotorKey, "gear">, [RegExp, (m: RegExpExecArray) => 
   speed: [by("(rpm|r/min|rev/min|/min|min-1)?", RPM), by("rad/s", 1)], torque: TORQUE, load: TORQUE, rotor: INERTIA, inertia: INERTIA,
 };
 
-/** One figure as typed ("0.36 A (theoretical)") in SI; undefined when it can't be read. */
+/** No figure is longer than this, whoever typed it: what reads it takes more than twice as long for twice the text. */
+const LONGEST = 200;
+/** These may be nothing at all; the others have to be more. */
+const MAY_BE_0: readonly MotorKey[] = ["load", "inertia", "rotor", "inductance"];
+/** One figure as typed ("0.36 A (theoretical)") in SI; undefined when it can't be read or isn't allowed. */
 export function readFigure(key: MotorKey, typed: string): { value: number; remark?: string } | undefined {
+  const x = anyFigure(key, typed);
+  return x && (x.value > 0 || (x.value === 0 && MAY_BE_0.includes(key))) ? x : undefined;
+}
+/** What is wrong with one that `readFigure` gives nothing for. */
+export function figureTrouble(key: MotorKey, name: string, typed: string, form: string): string {
+  const said = `${name} "${typed.trim().slice(0, 40)}"`;
+  return anyFigure(key, typed) ? `${said} isn't allowed: it has to be ${MAY_BE_0.includes(key) ? "0 or more" : "more than 0"}` : `${said} can't be read: write it like ${form}`;
+}
+/** The same with nothing and less than nothing let through. */
+function anyFigure(key: MotorKey, typed: string): { value: number; remark?: string } | undefined {
+  if (typed.length > LONGEST) return undefined;
   const r = /^([^(]*?)\s*(?:\(([^()]*)\))?$/.exec(typed.trim());
   if (!r) return undefined;
   const remark = r[2]?.trim();
-  const end = (value: number) => (Number.isFinite(value) && (value > 0 || (value === 0 && (key === "load" || key === "inertia" || key === "rotor" || key === "inductance"))) ? { value, ...(remark ? { remark } : {}) } : undefined);
+  const end = (value: number) => (Number.isFinite(value) ? { value, ...(remark ? { remark } : {}) } : undefined);
   if (key === "gear") {
     const g = /^(\d+(?:\.\d+)?)(?:\s*:\s*(\d+(?:\.\d+)?))?$/.exec(r[1]!);
     if (!g) return undefined;
@@ -64,7 +79,7 @@ export function readFigure(key: MotorKey, typed: string): { value: number; remar
     const [a, b] = [Number(g[1]), Number(g[2] ?? 1)];
     return a === 1 || b === 1 ? end(a * b) : undefined;
   }
-  const m = /^(\d+(?:\.\d*)?|\.\d+)(e[-+]?\d+)?\s*(.*)$/i.exec(r[1]!);
+  const m = /^([-+]?(?:\d+(?:\.\d*)?|\.\d+))(e[-+]?\d+)?\s*(.*)$/i.exec(r[1]!);
   if (!m) return undefined;
   for (const [re, by] of UNITS[key]) { const u = re.exec(m[3]!); if (u) return end(Number((Number(m[1]! + (m[2] ?? "")) * by(u)).toPrecision(12))); }
   return undefined;
@@ -85,14 +100,14 @@ function sourcesOf(text: string | undefined, given: MotorKey[]): MotorData["sour
   return out;
 }
 
-/** A motor's figures from its part's fields, and those that can't be read. */
+/** A motor's figures from its part's fields, and what is wrong with those that can't be used, in words. */
 export function motorData(fields: Readonly<Record<string, string | undefined>>): { data: MotorData; wrong: string[] } {
   const data: MotorData = {}, wrong: string[] = [], remarks: NonNullable<MotorData["remarks"]> = {};
   for (const f of MOTOR_FIGURES) {
     const typed = fields[f.field]?.trim();
     if (!typed) continue;
     const x = readFigure(f.key, typed);
-    if (!x) { wrong.push(`${f.field} "${typed.slice(0, 40)}" (write it like ${f.form})`); continue; }
+    if (!x) { wrong.push(figureTrouble(f.key, f.field, typed, f.form)); continue; }
     data[f.key] = x.value;
     if (x.remark) remarks[f.key] = x.remark;
   }
@@ -139,7 +154,7 @@ export function motorConstants(d: MotorData): { is: MotorConstants; over?: numbe
 /** What is said of a motor before it runs. */
 export function motorNotes(ref: string, d: MotorData, wrong: string[], ownModel = false): string[] {
   const out: string[] = [], c = motorConstants(d), fields = (ks: MotorKey[]) => ks.map((k) => MOTOR_FIGURES.find((f) => f.key === k)!.field.toLowerCase()).join(", ");
-  if (wrong.length) out.push(`${ref}: can't be read: ${wrong.join("; ")}.`);
+  if (wrong.length) out.push(`${ref}: ${wrong.join("; ")}.`);
   if ("why" in c) {
     out.push(`${ref} doesn't turn here: ${c.why}.${missingMotor(d).length ? " Give what its data sheet or seller says in the part's fields, and where it is from in \"Figures from\"." : ""}${ownModel ? " It has a SPICE model of its own, which the live run can't use." : ""}`);
     return out;
@@ -160,16 +175,23 @@ export function motorNotes(ref: string, d: MotorData, wrong: string[], ownModel 
 
 // ---------- In a schematic ----------
 
-/** A motor symbol's own name: Motor, Motor_DC, DC_Motor, Gearmotor, and their styles. Not "Motor_Servo", "Motor_AC" or "Motor_Battery". */
-const MOTOR_SYMBOL = /^(dc[_-]?|gear[_-]?)*motor([_-]?(dc|alt|iec|ansi|us|\d+))*$/i;
+/** A motor symbol's own name: Motor, Motor_DC, DC_Motor, Gearmotor, and their styles. Not "Motor_Servo", "Motor_AC" or "Motor_Battery". One digit a round: with \d+ in a repeat a long number takes for ever. */
+const MOTOR_SYMBOL = /^(?:(?:dc|gear)[_-]?)*motor(?:[_-]?(?:dc|alt|iec|ansi|us|\d))*$/i;
 /** Fields nothing but a motor has; a capacitor has a rated voltage too. */
 const MOTOR_ONLY = MOTOR_FIGURES.filter((f) => f.key === "speed" || f.key === "idle" || f.key === "stall" || f.key === "torque").map((f) => f.field);
+type Fielded = { libId: string; fields: Readonly<Record<string, string | undefined>> };
 /**
- * A brushed DC motor: its symbol is one (the generic cell's too), or it has a motor's figures in its fields. Its Value is
- * free text and says nothing: an LED may be called "Motor on".
+ * A brushed DC motor: its symbol is one (the generic cell's too), or its fields have all the numbers one is calculated from.
+ * Its Value is free text and says nothing: an LED may be called "Motor on". Nor does a single figure: a resistor may have a
+ * "Stall current" noted.
  */
-export const isDcMotor = (sym: { libId: string; fields: Readonly<Record<string, string | undefined>> }, pins = 2): boolean =>
-  pins === 2 && (MOTOR_SYMBOL.test(sym.libId.split(":").pop()!) || MOTOR_ONLY.some((f) => !!sym.fields[f]?.trim()));
+export const isDcMotor = (sym: Fielded, pins = 2): boolean => {
+  if (pins !== 2) return false;
+  const name = sym.libId.split(":").pop()!;
+  return (name.length <= 64 && MOTOR_SYMBOL.test(name)) || MOTOR_FIGURES.every((f) => !f.needed || !!sym.fields[f.field]?.trim());
+};
+/** Two pins and some figure only a motor has: taken for a motor that lacks numbers, only where nothing else models the part. */
+export const maybeMotor = (sym: Fielded, pins: number): boolean => pins === 2 && MOTOR_ONLY.some((f) => !!sym.fields[f]?.trim());
 /** A motor symbol's pin numbers, + and −: by name, else in order. */
 export function motorPins(pins: readonly { number: string; name: string }[]): [string, string] | undefined {
   if (pins.length !== 2) return undefined;

@@ -10,7 +10,7 @@
  *
  * Prototype. The stand-ins' sizes are for show; the hole grid is 2.54 mm and the Uno's sockets are where the board has them.
  */
-import { besideIt, boardFacts, type BoardId, boardOfPart, boardTitle, buzzerPins, type Connect, deviceOf, devicePins, DISPLAY_BOARDS, firmwarePins, isBuzzer, isServo, type NetlistResult, placePoint, PLUGGED_BOARDS, potStart, servoData, servoPins, servoStart, type Project, sheetInstances, holeStrip, standsInHoles, type Wiring, WiredNets, type WiringKind, type WiringPart } from "@zhinu/core";
+import { besideIt, boardFacts, type BoardId, boardOfPart, boardTitle, buzzerPins, type Connect, deviceOf, devicePins, DISPLAY_BOARDS, firmwarePins, isBuzzer, isDcMotor, isServo, type NetlistResult, placePoint, PLUGGED_BOARDS, potStart, servoData, servoPins, servoStart, type Project, sheetInstances, holeStrip, standsInHoles, type Wiring, WiredNets, type WiringKind, type WiringPart } from "@zhinu/core";
 import { aboveGround, isGround, type Level, type Voltages, voltages } from "./wiring-volts.ts";
 
 export { placePoint };
@@ -123,7 +123,7 @@ const PRINT: Record<string, string> = { vcc: "5V", v3v3: "3V3", ioref: "IOREF", 
 
 function kindOf(ref: string, lib: string, list: readonly { number: string; name: string }[], value = ""): WiringKind {
   const pins = list.length;
-  if (isBuzzer(lib, value) && pins === 2) return "buzzer";
+  if (isBuzzer(lib, value) && !isDcMotor({ libId: lib, fields: {} }, pins) && pins === 2) return "buzzer";
   // A module or a part with its legs in one row; one in a chip's package has more pins than a sensor with wire legs.
   const device = deviceOf(lib, value);
   if (device && (device.kind === "display" || pins <= 4) && devicePins(device, list)) return device.kind;
