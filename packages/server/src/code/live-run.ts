@@ -4,13 +4,14 @@
  *
  * Going back: a snapshot every 50 ms of simulated time. A moment is reached from the snapshot before it by running again
  * with the same inputs at the same clock cycles, which gives the same run. Changing an input in the past starts a new
- * future from there: what was run after it is let go.
+ * future from there: what was run after it is let go. The snapshots have a budget of bytes (live-snaps.ts), and the waveforms are in it.
  *
  * The arms its servos turn (Q0066) go along: `arms` is stepped each millisecond of the run, at the same clock cycles
  * every time, and its state is in every snapshot.
  */
-import { type ArmsDriver, deviceModel, inputNumber, isQuantity, ledLight, type LiveInput, type LivePart, type LiveState, type LiveTrace, parseIntelHex, type ServoMoved, type ServoNow } from "@zhinu/core";
+import { type ArmsDriver, deviceModel, inputNumber, isQuantity, driverSheet, ledLight, type LiveInput, type LivePart, type LiveState, type LiveTrace, parseIntelHex, type ServoMoved, type ServoNow, supplyTrouble, toRpm } from "@zhinu/core";
 import { BREAK, type ChipSnapshot, type LiveChip, STATEMENT } from "./live-chip.ts";
+import { bytesOf, LiveSnaps, SNAPS_ONE } from "./live-snaps.ts";
 import { LiveEmulator } from "./live-emulator.ts";
 import { checkEsp32Flash, LiveEsp32 } from "./live-esp32.ts";
 import { LivePico } from "./live-pico.ts";
@@ -24,8 +25,12 @@ const LEAD_S = 0.045;
 /** Shortest stretch the shown averages are taken over (s): ten periods of the Uno's usual 490 Hz PWM. */
 const FRAME = 0.02;
 const CHUNK = 4096;
-/** Waveform points kept, over all signals. */
-const MAX_VALUES = 24_000_000;
+/** The waveforms' part of what a run may keep (`room`), at most; the kept states have the rest, and what the waveforms don't need. */
+const WAVES = 1 / 2;
+/** And what is worked out for wide views (`thin`), at most: past it all of that goes, and is worked out again when it is looked at. */
+const LOOKS = 1 / 8;
+/** What one thing turned or pressed takes, about (bytes): all stay, a replay of the run needs them. */
+const INPUT = 200;
 /** Longest look for the line before (real ms). */
 const BACK_MS = 4000;
 /** A change of this much (V) makes a new waveform point. */
@@ -35,9 +40,11 @@ const SEEN_SERVO = [0.5, 0, 0, 0], SEEN_ARMS = [0.5, 0, 1e-3, 0.5];
 /** And of a temperature (°C) and of what a part gives off (W). */
 const SEEN_WARM = 0.02, SEEN_WATTS = 1e-3;
 
-interface Mark { t: number; int: Float64Array; intD: Float64Array; intHigh: Float64Array; intLow: Float64Array; up: Float64Array; down: Float64Array }
+interface Mark { t: number; int: Float64Array; intD: Float64Array; intHigh: Float64Array; intLow: Float64Array; up: Float64Array; down: Float64Array; /** Charge through each motor. */ motors: number[] }
 /** Columns a servo has in a kept moment: its arm, command (deg), current (A) and load (N·mm). */
 const COLS = 4;
+/** And a DC motor: its speed (turns a minute) and current (A). */
+const MOTOR_COLS = 2, SEEN_MOTOR = [0.5, 2e-3];
 type Snap = ChipSnapshot & { arms?: { at: unknown; next: number } };
 interface Input { cycles: number; ref: string; input: LiveInput }
 /** A full chunk's signal in blocks: each one's lowest and highest value with their moments, its first and last value, its integral. */
@@ -45,6 +52,10 @@ interface Thin { lo: Float64Array; hi: Float64Array; tLo: Float64Array; tHi: Flo
 interface Chunk { n: number; t: Float64Array; v: Float32Array; thin?: Map<string, Thin> }
 /** Points of a block. */
 const BLOCK = 64;
+/** What one signal of a full chunk takes in blocks, and what a chunk takes (bytes). */
+const THIN = bytesOf(Array.from({ length: 7 }, () => new Float64Array(CHUNK / BLOCK)));
+const bytesOfThin = (c: Chunk) => (c.thin?.size ?? 0) * THIN;
+const bytesOfChunk = (c: Chunk) => bytesOf(c.t) + bytesOf(c.v);
 
 export type Stop = "breakpoint" | "step";
 
@@ -96,7 +107,7 @@ export class LiveRun {
   readonly job: LiveJob;
   /** Furthest clock cycle run. */
   reached = 0;
-  private snaps: Snap[] = [];
+  private readonly snaps: LiveSnaps<Snap>;
   private readonly arms: ArmsDriver | undefined;
   /** The clock cycle at which the arms are moved next, over the time up to it. */
   private armsNext = Infinity;
@@ -109,9 +120,10 @@ export class LiveRun {
   /** Temperature sensors and the parts that warm them, by ref: a column each, after the servos'. */
   private readonly warm: { ref: string; feels: (t: number) => number }[];
   private readonly watts: string[];
-  /** Nodes, and what a kept moment has: their volts, then each servo's (COLS), then `warm` and `watts`. */
+  /** Nodes, and what a kept moment has: their volts, then each servo's (COLS), then `warm` and `watts`, then each motor's (MOTOR_COLS). */
   private readonly N: number;
   private readonly W: number;
+  private readonly motorsAt: number;
   private readonly row: Float64Array;
   private chunks: Chunk[] = [];
   private lastT = -1;
@@ -124,19 +136,24 @@ export class LiveRun {
   private breaks: Record<string, number[]> = {};
   private stepFrom: { file: string; line: number; pc: number } | undefined;
 
-  private readonly maxValues: number;
+  /** Most that the kept states, the waveforms and what was turned may take together (bytes), and what the waveforms take. */
+  private most: number;
+  private waves = 0;
+  private looks = 0;
 
-  constructor(job: LiveJob, maxValues = MAX_VALUES, arms?: ArmsDriver) {
+  constructor(job: LiveJob, most = SNAPS_ONE, arms?: ArmsDriver) {
     this.job = job;
     this.arms = arms;
-    this.maxValues = maxValues;
+    this.most = most;
     this.emu = chipFor(job);
     this.hz = this.emu.hz;
+    this.snaps = new LiveSnaps(this.hz, most);
     const q = this.emu.quick;
     this.N = q.nodes.length;
     this.warm = q.devices.flatMap((x) => { const i = deviceModel(x.model).senses.findIndex((s) => s.kind === "temperature"); return i >= 0 && x.run.feels ? [{ ref: x.ref, feels: (t: number) => x.run.feels!(i, t) }] : []; });
     this.watts = q.heat?.refs ?? [];
-    this.W = this.N + COLS * q.servos.length + this.warm.length + this.watts.length;
+    this.motorsAt = this.N + COLS * q.servos.length + this.warm.length + this.watts.length;
+    this.W = this.motorsAt + MOTOR_COLS * q.motors.length;
     this.row = new Float64Array(this.W);
     this.lastV = new Float64Array(this.W);
     if (arms) {
@@ -167,7 +184,10 @@ export class LiveRun {
   // ---- The arms ----
 
   private save(): Snap {
-    return { ...this.emu.save(), ...(this.arms ? { arms: { at: this.arms.save(), next: this.armsNext } } : {}) };
+    const s = this.emu.save();
+    if (!this.arms) return s;
+    const at = this.arms.save();
+    return { ...s, bytes: s.bytes + bytesOf(at), arms: { at, next: this.armsNext } };
   }
   private putBack(s: Snap["arms"]): void {
     if (!s) return;
@@ -187,6 +207,7 @@ export class LiveRun {
         const volts = q.v[x.p]! - q.v[x.n]!, { target, fell } = x.run;
         now.set(x.ref, { volts, powered: x.run.powered(volts), ...(fell === undefined ? {} : { fell }), ...(target ? { target } : {}) });
       }
+      for (const x of q.motors) if (a.refs.includes(x.ref)) now.set(x.ref, { volts: 0, powered: false, turn: ((x.run?.turn ?? 0) * 180) / Math.PI });
       this.moved(a.step(this.armsNext / this.hz - a.every, now));
       this.armsNext += a.every * this.hz;
     }
@@ -224,7 +245,7 @@ export class LiveRun {
     const { emu } = this, SNAP = SNAP_S * this.hz;
     let skip = resume;
     while (emu.cycles < until) {
-      const snap = this.snaps[this.snaps.length - 1]!.cycles + SNAP;
+      const snap = this.snaps.last.cycles + SNAP;
       const input = this.inputs[this.next];
       if (input && emu.cycles >= input.cycles) {
         this.apply(input);
@@ -277,11 +298,13 @@ export class LiveRun {
 
   /** Whether it can change a voltage: not a servo's arm, nor its current where both ends of its supply are held. */
   private moves({ ref, input }: Input): boolean {
+    if (input.kind === "serial") return false;
     if (input.kind !== "arm" && input.kind !== "draw") return true;
     const { parts, fixed } = this.job.net, p = parts.find((x) => x.ref === ref);
     return input.kind === "draw" && p?.kind === "servo" && !(p.p in fixed && p.n in fixed);
   }
   private apply(i: Input): void {
+    if (i.input.kind === "serial") return this.emu.serialIn?.(i.input.value);
     this.emu.work(i.ref, i.input.kind, inputNumber(i.input));
   }
 
@@ -295,7 +318,9 @@ export class LiveRun {
 
   /** Turn or press something now. In the past, what was run after this moment is let go. */
   input(ref: string, input: LiveInput): boolean {
-    if (input.kind === "arm" || input.kind === "draw") {
+    if (input.kind === "serial") {
+      if (!this.emu.serialIn || ref !== this.job.net.ref) return false;
+    } else if (input.kind === "arm" || input.kind === "draw") {
       if (this.arms?.refs.includes(ref)) throw new Error(`${ref} turns an assembly in this run, which says where its arm is and what it draws: start the run without it to set them`);
       if (!this.emu.quick.servos.some((s) => s.ref === ref)) return false;
     } else if (isQuantity(input.kind)) {
@@ -305,7 +330,7 @@ export class LiveRun {
     if (this.emu.cycles < this.reached) this.forget();
     const last = this.inputs[this.inputs.length - 1];
     // A knob dragged while paused: only where it ends counts.
-    if (last && last.cycles === this.emu.cycles && last.ref === ref && last.input.kind === input.kind) last.input = input;
+    if (last && last.cycles === this.emu.cycles && last.ref === ref && last.input.kind === input.kind && input.kind !== "serial") last.input = input;
     else this.inputs.push({ cycles: this.emu.cycles, ref, input });
     this.apply(this.inputs[this.inputs.length - 1]!);
     this.next = this.inputs.length;
@@ -315,12 +340,13 @@ export class LiveRun {
   private forget(): void {
     const c = this.emu.cycles, t = this.emu.quick.t;
     this.reached = c;
-    this.snaps = this.snaps.filter((s) => s.cycles <= c);
+    this.snaps.forget(c);
     this.inputs = this.inputs.slice(0, this.next);
-    while (this.chunks.length && this.chunks[this.chunks.length - 1]!.t[0]! > t) this.chunks.pop();
+    while (this.chunks.length && this.chunks[this.chunks.length - 1]!.t[0]! > t) this.gone(this.chunks.pop()!);
     const k = this.chunks[this.chunks.length - 1];
     if (k) {
       while (k.n > 1 && k.t[k.n - 1]! > t) k.n--;
+      this.looks -= bytesOfThin(k);
       delete k.thin;
       this.lastT = k.t[k.n - 1]!;
       for (let i = 0; i < this.W; i++) this.lastV[i] = k.v[(k.n - 1) * this.W + i]!;
@@ -336,19 +362,32 @@ export class LiveRun {
   private snap(): void {
     this.snaps.push(this.save());
     // The last 30 s densely, older ones a second apart.
-    if (this.snaps.length % 200 === 0) {
-      const old = this.emu.cycles - 30 * this.hz;
-      let kept = -Infinity;
-      this.snaps = this.snaps.filter((s) => {
-        if (s.cycles < old && s.cycles - kept < this.hz && kept !== -Infinity) return false;
-        kept = s.cycles;
-        return true;
-      });
+    if (this.snaps.list.length % 200 === 0) this.snaps.thin(this.emu.cycles - 30 * this.hz, 1);
+  }
+  /** Most that the kept states and the waveforms may take together from now on (bytes). */
+  room(bytes: number): void {
+    this.most = bytes;
+    this.share();
+  }
+  /** What is kept, about (bytes). */
+  get kept(): { states: number; waves: number; looks: number; inputs: number } {
+    return { states: this.snaps.bytes, waves: this.waves, looks: this.looks, inputs: this.inputs.length * INPUT };
+  }
+  private gone(c: Chunk): void {
+    this.waves -= bytesOfChunk(c);
+    this.looks -= bytesOfThin(c);
+  }
+  /** The oldest waveforms go when they are over their part; the states have what is left. */
+  private share(): void {
+    while (this.waves > this.most * WAVES && this.chunks.length > 2) {
+      this.gone(this.chunks.shift()!);
+      this.lost = this.chunks[0]!.t[0]!;
     }
+    this.snaps.room(Math.max(0, this.most - this.waves - this.looks - this.inputs.length * INPUT));
   }
 
   private restore(i: number): void {
-    const s = this.snaps[i]!;
+    const s = this.snaps.list[i]!;
     this.emu.load(s);
     this.putBack(s.arms);
     this.next = this.inputs.findIndex((x) => x.cycles >= s.cycles);
@@ -361,11 +400,11 @@ export class LiveRun {
     this.tick();
   }
 
-  /** Go to a clock cycle already run. */
+  /** Go to a clock cycle already run; the earliest there still is, where that one was let go. */
   goTo(cycles: number): void {
-    const c = Math.max(0, Math.min(cycles, this.reached));
-    let i = this.snaps.length - 1;
-    while (i > 0 && this.snaps[i]!.cycles > c - LEAD_S * this.hz) i--;
+    const { list, from } = this.snaps, c = Math.max(from, Math.min(cycles, this.reached));
+    let i = list.length - 1;
+    while (i > 0 && list[i]!.cycles > c - LEAD_S * this.hz) i--;
     this.endStep();
     this.restore(i);
     this.run(c, false, false);
@@ -376,8 +415,8 @@ export class LiveRun {
   back(): boolean {
     const now = this.emu.cycles, begin = performance.now();
     const { emu } = this;
-    for (let i = this.snaps.length - 1; i >= 0; i--) {
-      if (this.snaps[i]!.cycles >= now) continue;
+    for (let i = this.snaps.list.length - 1; i >= 0; i--) {
+      if (this.snaps.list[i]!.cycles >= now) continue;
       if (performance.now() - begin > BACK_MS) {
         this.goTo(now);
         throw new Error("The line before this one ran too long ago to step back to: go back in time instead");
@@ -397,6 +436,7 @@ export class LiveRun {
       return true;
     }
     this.goTo(now);
+    if (this.snaps.from) throw new Error(`The line before this one can't be gone back to. ${this.snaps.notes[0]}`);
     return false;
   }
 
@@ -404,7 +444,7 @@ export class LiveRun {
 
   private mark(t: number): Mark {
     const q = this.emu.quick;
-    return { t, int: q.int.slice(), intD: q.intD.slice(), intHigh: q.intHigh.slice(), intLow: q.intLow.slice(), up: this.emu.side.up.slice(), down: this.emu.side.down.slice() };
+    return { t, int: q.int.slice(), intD: q.intD.slice(), intHigh: q.intHigh.slice(), intLow: q.intLow.slice(), up: this.emu.side.up.slice(), down: this.emu.side.down.slice(), motors: q.motors.map((x) => x.run?.charge ?? 0) };
   }
   private rise(pin: number): void {
     const t = this.emu.quick.t, last = this.edges[this.edges.length - 1];
@@ -472,6 +512,20 @@ export class LiveRun {
         held: r.held, ...(r.load === undefined ? {} : { load: round(r.load) }), ...(arms?.arms[x.ref] ? { arm: arms.arms[x.ref]! } : r.given.length ? { set: r.given } : {}), ...(why ? { why } : {}),
       } };
     });
+    const drawn = new Map<number, number>();
+    q.motors.forEach((x, i) => {
+      if (!x.run) return void (parts[x.ref] = { motor: { why: x.why! } });
+      const amps = w && over ? (w[1].motors[i]! - w[0].motors[i]!) / over : x.run.current;
+      for (const n of [x.a, x.b]) drawn.set(n, (drawn.get(n) ?? 0) + Math.abs(amps));
+      parts[x.ref] = { motor: { rpm: round(toRpm(x.run.speed)), turn: round((x.run.turn * 180) / Math.PI), amps: round(amps), ...(x.run.speed === 0 && Math.abs(amps) > 1e-3 ? { stands: true } : {}) } };
+    });
+    for (const x of q.drivers) {
+      const s = driverSheet(x.part.model), why = !x.run.powered ? `its supply is under ${s.off} V, the most its sheet gives for switching off (a real one may go on a little lower)` : !x.run.awake ? "it sleeps: its sleep pin is low" : undefined;
+      const over2 = s.bridges.filter((_, k) => x.bridges[k]!.out.some((n) => n >= 0 && (drawn.get(n) ?? 0) > s.most));
+      const { vm, gnd } = x.part.pins as { vm: string; gnd: string }, volts = (q.volts(vm) ?? 0) - (q.volts(gnd) ?? 0), much = volts > s.supply[1] ? supplyTrouble(s, volts) : undefined;
+      const warning = [much, over2.length ? `bridge ${over2.join(", ")}: more than ${s.most} A, where a real ${s.id} may switch itself off` : undefined].filter(Boolean).join("; ");
+      parts[x.ref] = { driver: { does: Object.fromEntries(s.bridges.map((b, k) => [b, x.run.does(k)])), ...(why ? { why } : {}) }, ...(warning ? { warning } : {}) };
+    }
     for (const x of q.sounds) parts[x.ref] = { sound: { hz: round(x.run.s.hz), tones: x.run.s.tones.map(({ t, hz }) => ({ t, hz: round(hz) })) } };
     for (const x of q.deviceLooks()) parts[x.ref] = { device: x.look };
     if (hot.length) parts[job.net.ref] = { warning: hot.join("; ") };
@@ -482,8 +536,8 @@ export class LiveRun {
       ...(paused && at ? { at: { file: at.file, line: at.line, ...(at.fn ? { fn: at.fn } : {}) } } : {}),
       ...(paused && stopped ? { stopped } : {}),
       vars: paused ? job.vars.map((v) => ({ name: v.name, value: readVar(emu.memory, { ...v, address: v.address - emu.memoryFrom }) })) : [],
-      pins, nets, parts, ...(arms ? { assemblies: arms.assemblies, events: arms.events } : {}), serial: emu.serialSince(200), detail: [],
-      notes: [...job.notes, ...(this.arms?.notes ?? []), ...job.net.notes, ...emu.noteList, ...(this.lost ? [`Waveforms before ${(this.lost).toFixed(1)} s were let go to save memory.`] : [])],
+      pins, nets, parts, ...(arms ? { assemblies: arms.assemblies, events: arms.events } : {}), serial: emu.serialSince(200), ...(emu.serialIn ? { takesSerial: true as const } : {}), detail: [],
+      notes: [...job.notes, ...(this.arms?.notes ?? []), ...job.net.notes, ...emu.noteList, ...this.snaps.notes, ...(this.lost ? [`Waveforms before ${(this.lost).toFixed(1)} s were let go to save memory.`] : [])],
     };
   }
 
@@ -514,6 +568,10 @@ export class LiveRun {
       row[N + COLS * i + 2] = (x.run.drawKnown ? x.run.amps(v[x.p]! - v[x.n]!) : undefined) ?? NaN;
       row[N + COLS * i + 3] = x.run.load ?? NaN;
     });
+    emu.quick.motors.forEach((x, i) => {
+      row[this.motorsAt + MOTOR_COLS * i] = x.run ? toRpm(x.run.speed) : NaN;
+      row[this.motorsAt + MOTOR_COLS * i + 1] = x.run ? x.run.current : NaN;
+    });
     return row;
   }
   private keep(t: number, v: Float64Array): void {
@@ -521,10 +579,8 @@ export class LiveRun {
     if (!c || c.n === CHUNK) {
       c = { n: 0, t: new Float64Array(CHUNK), v: new Float32Array(CHUNK * this.W) };
       this.chunks.push(c);
-      if (this.chunks.length * CHUNK * this.W > this.maxValues) {
-        this.chunks.shift();
-        this.lost = this.chunks[0]!.t[0]!;
-      }
+      this.waves += bytesOfChunk(c);
+      this.share();
     }
     c.t[c.n] = t;
     c.v.set(v, c.n * this.W);
@@ -541,7 +597,8 @@ export class LiveRun {
       // the time: then 1 mA, and 0.5 N·mm. NaN and a number differ too.
       const least = this.arms ? SEEN_ARMS : SEEN_SERVO;
       const servos = this.N + COLS * this.emu.quick.servos.length;
-      for (let i = servos; i < this.W && !moved; i++) moved = Math.abs(v[i]! - this.lastV[i]!) > (i < servos + this.warm.length ? SEEN_WARM : SEEN_WATTS);
+      for (let i = this.motorsAt; i < this.W && !moved; i++) moved = Math.abs(v[i]! - this.lastV[i]!) > SEEN_MOTOR[(i - this.motorsAt) % MOTOR_COLS]!;
+      for (let i = servos; i < this.motorsAt && !moved; i++) moved = Math.abs(v[i]! - this.lastV[i]!) > (i < servos + this.warm.length ? SEEN_WARM : SEEN_WATTS);
       for (let i = this.N; i < servos && !moved; i++) moved = !Object.is(v[i], this.lastV[i]) && !(Math.abs(v[i]! - this.lastV[i]!) < least[(i - this.N) % COLS]!);
       if (moved) {
         if (this.beforeT > this.lastT) this.keep(this.beforeT, this.beforeV);
@@ -573,30 +630,36 @@ export class LiveRun {
   }
 
   /** What a trace's name means: a net, a pin of the board ("D9"), or "I(D1)" for a diode's current. */
-  private signal(name: string): { unit: LiveTrace["unit"]; /** Not a number at times: a servo's, before its first pulse. */ gaps?: true; of: (v: ArrayLike<number>, at: number) => number } | undefined {
+  private signal(name: string): { unit: LiveTrace["unit"]; /** The same for every spelling of one signal. */ key: string; /** Not a number at times: a servo's, before its first pulse. */ gaps?: true; of: (v: ArrayLike<number>, at: number) => number } | undefined {
     const q = this.emu.quick;
     const node = q.nodes.indexOf(name) >= 0 ? q.nodes.indexOf(name) : q.nodes.indexOf([...this.job.net.pins, ...(this.job.net.analog ?? [])].find((p) => p.name === name)?.net ?? "\0");
-    if (node >= 0) return { unit: "V", of: (v, at) => v[at + node]! };
+    if (node >= 0) return { unit: "V", key: `${node}`, of: (v, at) => v[at + node]! };
     const x = /^(angle|command|I|torque)\((.+)\)$/i.exec(name), k = x ? q.servos.findIndex((s) => s.ref === x[2]) : -1;
     if (k >= 0) {
       const what = x![1]!.toLowerCase() as "angle" | "command" | "i" | "torque", col = this.N + COLS * k + { angle: 0, command: 1, i: 2, torque: 3 }[what];
-      return { unit: what === "i" ? "A" : what === "torque" ? "N·mm" : "deg", gaps: true, of: (v, at) => v[at + col]! };
+      return { unit: what === "i" ? "A" : what === "torque" ? "N·mm" : "deg", key: `${col}`, gaps: true, of: (v, at) => v[at + col]! };
+    }
+    const mo = /^(speed|I)\((.+)\)$/i.exec(name), mk = mo ? q.motors.findIndex((s) => s.ref === mo[2] && s.run) : -1;
+    if (mk >= 0) {
+      const speed = mo![1]!.toLowerCase() === "speed", col = this.motorsAt + MOTOR_COLS * mk + (speed ? 0 : 1);
+      return { unit: speed ? "rpm" : "A", key: `${col}`, of: (v, at) => v[at + col]! };
     }
     const own = this.N + COLS * q.servos.length, h = /^(temperature|power)\((.+)\)$/i.exec(name), warm = h?.[1]!.toLowerCase() === "temperature";
     const w = h ? (warm ? this.warm.findIndex((x) => x.ref === h[2]) : this.watts.indexOf(h[2]!)) : -1;
-    if (w >= 0) return { unit: warm ? "°C" : "W", gaps: true, of: (v, at) => v[at + own + (warm ? 0 : this.warm.length) + w]! };
+    const wc = own + (warm ? 0 : this.warm.length) + w;
+    if (w >= 0) return { unit: warm ? "°C" : "W", key: `${wc}`, gaps: true, of: (v, at) => v[at + wc]! };
     const sup = /^supply\((.+)\)$/i.exec(name), sv = sup && q.servos.find((s) => s.ref === sup[1]);
-    if (sv) return { unit: "V", of: (v, at) => v[at + sv.p]! - v[at + sv.n]! };
+    if (sv) return { unit: "V", key: `supply ${sv.ref}`, of: (v, at) => v[at + sv.p]! - v[at + sv.n]! };
     const m = /^I\((.+)\)$/i.exec(name);
     const d = m ? q.diodes.findIndex((x) => x.ref === m[1]) : -1;
     if (d < 0) return undefined;
     const a = q.nodes.indexOf(q.diodes[d]!.a), b = q.nodes.indexOf(q.diodes[d]!.b);
-    return { unit: "A", of: (v, at) => q.diodeAmps(d, v[at + a]! - v[at + b]!) };
+    return { unit: "A", key: `diode ${d}`, of: (v, at) => q.diodeAmps(d, v[at + a]! - v[at + b]!) };
   }
 
   /** A full chunk's signal in blocks, so a wide view needn't go through every point each time. */
-  private thin(c: Chunk, name: string, of: (v: ArrayLike<number>, at: number) => number): Thin {
-    const all = (c.thin ??= new Map<string, Thin>()), old = all.get(name);
+  private thin(c: Chunk, key: string, of: (v: ArrayLike<number>, at: number) => number): Thin {
+    const old = c.thin?.get(key);
     if (old) return old;
     const m = Math.ceil(c.n / BLOCK), a = () => new Float64Array(m);
     const q: Thin = { lo: a(), hi: a(), tLo: a(), tHi: a(), first: a(), last: a(), area: a() };
@@ -613,7 +676,12 @@ export class LiveRun {
         q.last[b] = before = y;
       }
     }
-    all.set(name, q);
+    if (this.looks + THIN > this.most * LOOKS) {
+      for (const x of this.chunks) delete x.thin;
+      this.looks = 0;
+    }
+    (c.thin ??= new Map()).set(key, q);
+    this.looks += THIN;
     return q;
   }
 
@@ -621,7 +689,7 @@ export class LiveRun {
     const end = Math.min(to, this.reached / this.hz), start = Math.max(0, from, this.lost);
     const signals = names.map((n) => {
       const s = this.signal(n);
-      if (!s) throw new Error(`No signal ${n} in this run. There are: ${[...this.emu.quick.nodes, ...this.emu.quick.diodes.map((d) => `I(${d.ref})`), ...this.emu.quick.servos.flatMap((s) => [`angle(${s.ref})`, `command(${s.ref})`, `I(${s.ref})`, ...(this.arms?.refs.includes(s.ref) ? [`torque(${s.ref})`, `supply(${s.ref})`] : [])]), ...this.warm.map((x) => `temperature(${x.ref})`), ...this.watts.map((ref) => `power(${ref})`)].join(", ")}`);
+      if (!s) throw new Error(`No signal ${n} in this run. There are: ${[...this.emu.quick.nodes, ...this.emu.quick.diodes.map((d) => `I(${d.ref})`), ...this.emu.quick.motors.flatMap((s) => (s.run ? [`speed(${s.ref})`, `I(${s.ref})`] : [])), ...this.emu.quick.servos.flatMap((s) => [`angle(${s.ref})`, `command(${s.ref})`, `I(${s.ref})`, ...(this.arms?.refs.includes(s.ref) ? [`torque(${s.ref})`, `supply(${s.ref})`] : [])]), ...this.warm.map((x) => `temperature(${x.ref})`), ...this.watts.map((ref) => `power(${ref})`)].join(", ")}`);
       return s;
     });
     const out: LiveTrace[] = names.map((name, i) => ({ name, unit: signals[i]!.unit, t: [], y: [] }));
@@ -672,7 +740,7 @@ export class LiveRun {
         const e = Math.min(c.n, j + BLOCK) - 1;
         // A block much shorter than what one drawn point stands for: its lowest, highest and integral, worked out once and kept.
         if (averaged && c.n === CHUNK && c.t[j]! > start && c.t[e]! < end && c.t[e]! - c.t[j]! <= wide / 4) {
-          const q = this.thin(c, names[k]!, s.of), b = j / BLOCK;
+          const q = this.thin(c, s.key, s.of), b = j / BLOCK;
           see(c.t[j]!, q.first[b]!);
           see(c.t[e]!, q.last[b]!, q.area[b]!);
           if (q.tLo[b]! <= q.tHi[b]!) (point(q.tLo[b]!, q.lo[b]!), point(q.tHi[b]!, q.hi[b]!));
@@ -694,12 +762,14 @@ export class LiveRun {
       put(k, end, y1);
       if (averaged) out[k]!.mean = meansOf(ts, ys, out[k]!.t, half, parts).map(round);
     });
+    this.share(); // what was worked out is kept: the states have that much less
     return out;
   }
 
   /** What a replay of this run up to `t` needs, and the circuit it must find there. The run itself stays where it is. */
   startAt(t: number): LiveStart {
     if (!(t >= 0) || t > this.reached / this.hz) throw new Error(`${t} s hasn't been run yet (the run reached ${(this.reached / this.hz).toFixed(3)} s)`);
+    if (t * this.hz < this.snaps.from) throw new Error(`${t} s can't be gone back to. ${this.snaps.notes[0]}`);
     const loaded = this.arms?.refs.find((ref) => this.moves({ cycles: 0, ref, input: { kind: "draw", value: 1 } }));
     if (loaded) throw new Error(`${loaded}'s current follows its arm's load all the time here, and full SPICE knows nothing of the arm: this stretch can't be simulated in detail`);
     const { emu } = this, q = emu.quick, arms = this.save().arms;
@@ -711,8 +781,9 @@ export class LiveRun {
         const moved = this.inputs.filter((i) => this.moves(i));
         return {
           cycles: emu.cycles, quickNet: this.job.net,
-          works: this.inputs.slice(0, this.next).map((i) => [i.cycles, i.ref, i.input.kind, inputNumber(i.input)]),
+          works: this.inputs.slice(0, this.next).flatMap((i) => i.input.kind === "serial" ? [] : [[i.cycles, i.ref, i.input.kind, inputNumber(i.input)]]),
           nets: Object.fromEntries(q.nodes.map((n, i) => [n, q.v[i]!])),
+          motors: Object.fromEntries(q.motors.flatMap((x) => (x.run ? [[x.ref, x.run.speed]] : []))),
           turned: Object.fromEntries(q.workables().map((w) => [w.ref, w.kind === "pot" ? { kind: "position", value: w.value } : { kind: "pressed", value: w.value >= 0.5 }])),
           changed: moved.map((i) => i.cycles / this.hz), what: moved.map(({ ref, input }) => (input.kind === "draw" ? `${ref}'s current was ${input.value === null ? "handed back" : "set"}` : `${ref} was ${input.kind === "position" ? "turned" : "worked"}`)), ...(this.job.delay ? { delay: this.job.delay } : {}),
         };

@@ -68,7 +68,7 @@ export interface RunsEnv {
 }
 
 export interface RunLimits {
-  /** Runs on this computer at once. Each fills up to one core; one is left for everything else. */
+  /** Runs of this process at once: on a server, of one knowledge base. Each fills up to one core; one is left for everything else. */
   total: number;
   /** How long a run stays, paused, after the last one watching it left (ms). A choice: long enough for a reload or a look at another cell. */
   graceMs: number;

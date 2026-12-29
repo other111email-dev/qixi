@@ -5,7 +5,7 @@
 import { FRONT_FILES } from "./front/own-settings.ts";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, statSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, statSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -777,6 +777,25 @@ mkdirSync(out + "/built");
 for (const x of ["hex", "elf"]) writeFileSync(out + "/built/" + id + "." + x, x);
 writeFileSync(out + "/program.json", JSON.stringify({ build: { ok: true } }, null, 2));
 `);
+
+    // GitHub's test machines: the Uno's alone, into a folder of their own, by the same list and checks.
+    const own = join(tmp, "for-tests"), script = join(source, "scripts/server-setup.sh"), before = existsSync(script) ? readFileSync(script) : undefined;
+    copyFileSync(SCRIPT, script);
+    const forTests = (...parts: string[]) => spawnSync("bash", [script, "--rehearse", own, "arduino-for-tests", ...parts], { encoding: "utf8", env: environment() });
+    names("0".repeat(64));
+    net(true);
+    expect(forTests("uno").status).toBe(1); // another file than the list's
+    expect(existsSync(join(own, "opt/qixi/arduino"))).toBe(false);
+    did();
+    names();
+    expect(forTests("uno")).toMatchObject({ status: 0 });
+    expect(readFileSync(join(own, "opt/qixi/arduino/libraries/Servo/version"), "utf8")).toBe("Servo@1.2.2\n");
+    expect(existsSync(join(own, "opt/qixi/arduino/packages/arduino/tools/avr-gcc/7.3.0-x/bin/avr-gcc"))).toBe(true);
+    expect(did()).not.toMatch(/pico/);
+    expect([forTests("uno").status, did()]).toEqual([0, ""]); // they are there: nobody is asked again
+    expect(forTests("pico").status).toBe(1);
+    if (before) writeFileSync(script, before);
+    else unlinkSync(script);
 
     // Left out when asked, from then on too.
     names();

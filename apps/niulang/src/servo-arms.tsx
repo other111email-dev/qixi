@@ -25,6 +25,11 @@ const GROUPS = [
   { id: "amps", label: "Current (mA)", unit: "mA", of: (r: string) => [[`I(${r})`, "drawn"]], by: 1000 },
   { id: "supply", label: "Supply (V)", unit: "V", of: (r: string) => [[`supply(${r})`, "at the servo"]], by: 1 },
 ] as const;
+/** A DC motor's (Q0150). */
+const MOTOR_GROUPS = [
+  { id: "speed", label: "Speed (turns a minute)", unit: "rpm", of: (r: string) => [[`speed(${r})`, "of the motor"]], by: 1 },
+  { id: "amps", label: "Current (mA)", unit: "mA", of: (r: string) => [[`I(${r})`, "drawn"]], by: 1000 },
+] as const;
 
 /** A trace's points on an even grid, as the plot draws them. */
 function even(t: LiveTrace, from: number, to: number, by: number): number[] {
@@ -105,11 +110,11 @@ export function ServoArms({ item, joints, onRun }: { item: string; joints: Motio
   useEffect(() => () => { if (moved.current) s.viewer.current?.setPose(undefined); }, []);
 
   // ---------- The plot ----------
-  const [group, setGroup] = useState<(typeof GROUPS)[number]["id"]>("angle"), [ref, setRef] = useState<string>();
-  const shown = here.find((x) => x.ref === ref) ?? here[0], g = GROUPS.find((x) => x.id === group)!;
+  const [group, setGroup] = useState<(typeof GROUPS | typeof MOTOR_GROUPS)[number]["id"]>("angle"), [ref, setRef] = useState<string>();
+  const shown = here.find((x) => x.ref === ref) ?? here[0], groups = shown?.motor ? MOTOR_GROUPS : GROUPS, g = groups.find((x) => x.id === group) ?? groups[0];
   const [plot, setPlot] = useState<{ key: string; from: number; to: number; traces: LiveTrace[] }>();
   const asking = useRef<{ busy: boolean; next?: () => Promise<void> }>({ busy: false });
-  const names = shown ? g.of(shown.ref) : undefined, key = `${mine?.id} ${shown?.ref} ${group}`;
+  const names = shown ? g.of(shown.ref) : undefined, key = `${mine?.id} ${shown?.ref} ${g.id}`;
   const to = mine ? Math.max(mine.t, Math.min(SPAN, mine.reached), 0.05) : 0, from = Math.max(0, to - SPAN);
   useEffect(() => {
     if (!z || !mine || !names) return;
@@ -161,15 +166,15 @@ export function ServoArms({ item, joints, onRun }: { item: string; joints: Motio
   if (!cells) return null;
   const linked = here.length > 0, any = cells.length > 0;
   if (!linked && !editing) return any && !(cell && !z) ? (
-    <div className="nl-tool-row" data-testid="servo-arms"><button type="button" className="chip" onClick={() => { setCell(cell ?? cells[0]!.cell); setEditing(true); }} disabled={!joints.length} title={joints.length ? "Its program, its circuit and this arm in one run" : "No joint here turns"}>Turn a joint with an Arduino's servo…</button></div>
+    <div className="nl-tool-row" data-testid="servo-arms"><button type="button" className="chip" onClick={() => { setCell(cell ?? cells[0]!.cell); setEditing(true); }} disabled={!joints.length} title={joints.length ? "Its program, its circuit and this arm in one run" : "No joint here turns"}>Turn a joint with an Arduino's servo or motor…</button></div>
   ) : null;
   return (
-    <div className="nl-servo-arms" data-testid="servo-arms" role="group" aria-label="Turned by an Arduino's servo">
+    <div className="nl-servo-arms" data-testid="servo-arms" role="group" aria-label="Turned by an Arduino's servo or motor">
       <div className="nl-tool-row">
         <span className="nl-small"><b>Turned by an Arduino</b></span>
         {here.map((x) => (
           <span key={x.ref} className="badge" title={x.text}>
-            <button type="button" className="link" onClick={() => { setRef(x.ref); setEditing(true); }} title="Change it">{x.ref} of {cells.find((c) => c.cell === cell)?.title ?? cell} on {joints.find((j) => j.id === x.arm!.joint)?.label ?? "a joint that isn't there any more"}, {num4(x.arm!.zero)}° as designed{x.arm!.way < 0 ? ", turning the minus way" : ""}</button>{" "}
+            <button type="button" className="link" onClick={() => { setRef(x.ref); setEditing(true); }} title="Change it">{x.ref} of {cells.find((c) => c.cell === cell)?.title ?? cell} on {joints.find((j) => j.id === x.arm!.joint)?.label ?? "a joint that isn't there any more"}{x.motor ? "" : `, ${num4(x.arm!.zero)}° as designed`}{x.arm!.way < 0 ? ", turning the minus way" : ""}</button>{" "}
             <button type="button" className="link" onClick={() => void remove(x.ref)}>{sure === x.ref ? "Remove it: sure?" : "Remove"}</button>
           </span>
         ))}
@@ -188,12 +193,13 @@ export function ServoArms({ item, joints, onRun }: { item: string; joints: Motio
                 {Object.entries(mine.parts).flatMap(([r, p]) => (p.pressed === undefined ? [] : [<button key={r} type="button" className={`chip${p.pressed ? " on" : ""}`} aria-pressed={p.pressed} disabled={theirs || over} onClick={() => void act(async () => { if (z) await z.call("live.input", { ref: r, input: { kind: "pressed", value: !p.pressed }, run: mine.id }); })}>{r} {p.pressed ? "let go" : "press"}</button>]))}
               </div>
               <div className="nl-tool-row" data-testid="servo-arm-says" role="status">
+                {here.map((x) => { const m = mine.parts[x.ref]?.motor; return m && <span key={x.ref} className="nl-small"><b>{x.ref}</b> {m.why ? `doesn't turn: ${m.why}` : `${Math.round(m.rpm!)} turns a minute, draws ${Math.round(1000 * Math.abs(m.amps ?? 0))} mA`}</span>; })}
                 {here.map((x) => { const v = mine.parts[x.ref]?.servo; return v?.arm && (
                   <span key={x.ref} className="nl-small" data-doing={v.arm.doing}><b>{x.ref}</b> <span className={v.arm.doing === "stalled" ? "level-fail" : v.arm.doing === "slowed" ? "level-warn" : ""}>{v.arm.words}</span>{v.amps !== undefined ? `, draws ${Math.round(1000 * v.amps)} mA` : ", what it draws isn't known (its supply is calculated with its current without load)"}{v.why ? `; ${v.why}` : ""}</span>
                 ); })}
               </div>
               <div className="nl-tool-row">
-                <span className="nl-chips">{GROUPS.map((x) => <button key={x.id} type="button" className={`chip${x.id === group ? " on" : ""}`} aria-pressed={x.id === group} onClick={() => setGroup(x.id)}>{x.label}</button>)}</span>
+                <span className="nl-chips">{groups.map((x) => <button key={x.id} type="button" className={`chip${x === g ? " on" : ""}`} aria-pressed={x === g} onClick={() => setGroup(x.id)}>{x.label}</button>)}</span>
                 {here.length > 1 && <span className="nl-chips">{here.map((x) => <button key={x.ref} type="button" className={`chip${x === shown ? " on" : ""}`} aria-pressed={x === shown} onClick={() => setRef(x.ref)}>{x.ref}</button>)}</span>}
                 {frames && drawn && <MotionPlot frames={frames} from={drawn.from} tracks={drawn.traces.map((t, slot) => ({ slot, track: { id: t.name, label: names?.find((n) => n[0] === t.name)?.[1] ?? t.name, unit: g.unit } }))} t={Math.min(drawn.to, mine.t) - drawn.from} onSeek={(t) => { if (!theirs) void go({ do: "seek", t: drawn.from + t }); }} />}
               </div>
@@ -227,13 +233,13 @@ function Setup({ item, joints, cells, cell, pick, servos, start, ready, save, do
   return (
     <>
       <div className="nl-tool-row" data-testid="servo-arm-setup">
-        <span className="nl-small">servo</span>
+        <span className="nl-small">servo or motor</span>
         <select className="field-input" aria-label="Cell with the program" value={cell ?? ""} onChange={(e) => { setRef(undefined); pick(e.target.value); }}>{cells.map((c) => <option key={c.cell} value={c.cell}>{c.title}</option>)}</select>
-        {servos.length > 0 ? <select className="field-input" aria-label="Servo" value={servo?.ref} onChange={(e) => setRef(e.target.value)}>{servos.map((x) => <option key={x.servo} value={x.ref}>{x.ref}</option>)}</select> : <span className="nl-small muted">{ready ? "has no servo in its schematic" : "Reading its schematic…"}</span>}
+        {servos.length > 0 ? <select className="field-input" aria-label="Servo" value={servo?.ref} onChange={(e) => setRef(e.target.value)}>{servos.map((x) => <option key={x.servo} value={x.ref}>{x.ref}</option>)}</select> : <span className="nl-small muted">{ready ? "has no servo or motor in its schematic" : "Reading its schematic…"}</span>}
         <span className="nl-small">turns</span>
         <select className="field-input nl-motion-joint" aria-label="Joint" value={j?.id ?? ""} onChange={(e) => setJoint(e.target.value)}>{joints.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}</select>
-        <span className="nl-small">as designed at the servo's <input className="field-input nl-num" type="text" inputMode="decimal" aria-label="Servo angle as designed (°)" value={zero ?? String(was?.zero ?? 0)} onChange={(e) => setZero(e.target.value)} onKeyDown={enter} /> °</span>
-        <span className="nl-small">a rising angle turns it</span>
+        {!servo?.motor && <span className="nl-small">as designed at the servo's <input className="field-input nl-num" type="text" inputMode="decimal" aria-label="Servo angle as designed (°)" value={zero ?? String(was?.zero ?? 0)} onChange={(e) => setZero(e.target.value)} onKeyDown={enter} /> °</span>}
+        <span className="nl-small">{servo?.motor ? "forward turns it" : "a rising angle turns it"}</span>
         <select className="field-input" aria-label="Which way" value={way ?? was?.way ?? 1} onChange={(e) => setWay(Number(e.target.value) as 1 | -1)}><option value={1}>the plus way</option><option value={-1}>the minus way</option></select>
         <button type="button" className="primary" disabled={!servo || !j || !ready} onClick={put}>Save</button>
         <button type="button" className="mini" onClick={done}>Cancel</button>

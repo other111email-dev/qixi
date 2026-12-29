@@ -246,6 +246,8 @@ kicad_libraries() {
 # root keeps a copy that root made. QIXI in that folder says which list it was made from and which parts are in it: uno, pico.
 # They come last in an install or an update, when the new version runs: no lack of room or network here can undo that.
 ARDUINO=$OPT/arduino ARDUINO_NEW=$OPT/.arduino-new NO_ARDUINO=$ETC/no-arduino
+# The parts that are wanted: a server has both.
+ARDUINO_PARTS="uno pico"
 # "<list> <part>" for each part whose compiler doesn't start on this machine: not fetched again by itself.
 ARDUINO_FAILS=$OPT/arduino-fails
 pins() { grep -v '^#' "$1" | awk -F '\t' -v s="$SYSTEM" '$3 == s || $3 == "all"'; }
@@ -287,7 +289,7 @@ arduino_tools() {
   if arduino_elsewhere >/dev/null; then say "the Arduino tools: $ENV_FILE names your own, so none are fetched"; return 0; fi
   if ! pins "$list" | grep -q '^cli'; then say "note: there are no Arduino tools for $SYSTEM; going on without them"; return 1; fi
   mark=$(pins "$list" | sha256sum | cut -c1-64)
-  for g in uno pico; do
+  for g in $ARDUINO_PARTS; do
     if arduino_has "$mark" && arduino_has $g; then continue; fi
     if arduino_fails "$mark" $g; then left="$left $g"; else want="$want $g"; fi
   done
@@ -368,7 +370,9 @@ arduino_tools() {
   if [ -z "$got" ] || { ! arduino_has "$mark" && { [[ $got != *uno* ]] || { [[ $got != *pico* ]] && arduino_has pico; }; }; }; then rm -rf -- "${OPT:?}/.arduino-new"; return 1; fi
   if arduino_has "$mark"; then for g in uno pico; do if arduino_has $g; then got="$got $g"; fi; done; fi
   if ! { echo "$mark$got" >"$ARDUINO_NEW/QIXI" && chmod 644 "$ARDUINO_NEW/QIXI"; }; then rm -rf -- "${OPT:?}/.arduino-new"; return 1; fi
-  if [[ $got != *uno* || $got != *pico* ]]; then say "note: not all of the Arduino tools are there, only those for$got. $again"; return 1; fi
+  for g in $ARDUINO_PARTS; do
+    [[ $got == *$g* ]] || { say "note: not all of the Arduino tools are there, only those for$got. $again"; return 1; }
+  done
 }
 # A compiler has links to its own libraries; none may lead out of the folder.
 links_stay() {
@@ -1826,6 +1830,20 @@ cmd_arduino() {
   [ $rc = 0 ] || die "not all of it is there (above)"
 }
 
+# arduino-for-tests uno: the parts named, by the same list and the same checks, into <dir>/opt/qixi/arduino of a rehearsal,
+# without a Qixi there. For GitHub's test machines (linux-tests.yml).
+cmd_arduino_for_tests() {
+  [ -n "$R" ] || die "arduino-for-tests is for a rehearsal: --rehearse <dir>, first"
+  case "$*" in uno|"uno pico") ARDUINO_PARTS=$* ;; *) die "arduino-for-tests uno [pico]" ;; esac
+  mkdir -p "$OPT" "$BUILD/home"
+  trap drop_arduino EXIT
+  drop_arduino
+  trap drop_arduino EXIT
+  arduino_tools "$HERE/scripts/server-arduino.tsv" || die "not all of it is there (above)"
+  [ ! -f "$ARDUINO_NEW/QIXI" ] || { rm -rf -- "${ARDUINO:?}"; mv -T -- "$ARDUINO_NEW" "$ARDUINO"; }
+  say "$ARDUINO has the Arduino tools for $ARDUINO_PARTS"
+}
+
 cmd_back() {
   local data=0 now to file
   case "${1:-}" in "") ;; --with-data) data=1 ;; *) die "back [--with-data]" ;; esac
@@ -2138,6 +2156,7 @@ case "$cmd" in
   people) people "$@" ;;
   kbs) cmd_kbs "$@" ;;
   arduino) cmd_arduino "$@" ;;
+  arduino-for-tests) cmd_arduino_for_tests "$@" ;; # for linux-tests.yml
   status) cmd_status ;;
   spread) need_root; [ -L "$OPT/current" ] && [ -f "$ENV_FILE" ] || exit 0; nobody_left; hold_folders; spread ;; # at each start of qixi.service, before Qixi; without the lock, which who starts it may hold
   tidy) need_root; installed; lock; drop_parts ;; # at each start of the machine (qixi-backup-tidy.service)

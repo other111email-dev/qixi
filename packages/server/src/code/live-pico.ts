@@ -11,6 +11,7 @@
 import { GPIOPinState, RP2040, type RPPIO, USBCDC } from "rp2040js";
 import { type LiveInput, PICO_ALL_PINS_A, PICO_IO, PICO_PIN_MAX_V, PICO_VIH, PICO_VIL, QuickCircuit, type QuickNetlist, type QuickState } from "@zhinu/core";
 import { type ChipSnapshot, type LiveChip, STATEMENT } from "./live-chip.ts";
+import { bytesOf } from "./live-snaps.ts";
 import { FLASH } from "./live-pico-image.ts";
 import { ROM, romFunction, type RomChip } from "./live-pico-rom.ts";
 
@@ -57,7 +58,7 @@ interface Own {
   open: (Line | null)[];
   lines: number;
 }
-export interface PicoSnapshot extends ChipSnapshot { chip: Saved; sram: Uint8Array[]; up: Float64Array; down: Float64Array; quick: QuickState }
+export interface PicoSnapshot extends ChipSnapshot { chip: Saved; pages: Uint8Array[]; up: Float64Array; down: Float64Array; quick: QuickState }
 
 export class LivePico implements LiveChip {
   readonly hz = 1e9;
@@ -358,7 +359,7 @@ export class LivePico implements LiveChip {
     for (const [a, what] of [[given, "give"], [taken, "take"]] as const) if (a > PICO_ALL_PINS_A) out.push(`the pins ${what} ${Math.round(a * 1000)} mA together, more than the ${PICO_ALL_PINS_A * 1000} mA the chip is rated for`);
     return out;
   }
-  work(ref: string, kind: LiveInput["kind"], value: number): boolean {
+  work(ref: string, kind: Exclude<LiveInput["kind"], "serial">, value: number): boolean {
     this.sync();
     if (kind === "arm" || kind === "draw") return this.quick.servo(ref, kind, value ?? NaN); // handed back: NaN, which JSON writes as null
     if (kind !== "position" && kind !== "pressed") return this.quick.sense(ref, kind, value ?? NaN);
@@ -574,13 +575,17 @@ export class LivePico implements LiveChip {
   }
 
   save(): PicoSnapshot {
-    const { chip, before } = this, sram: Uint8Array[] = [];
+    const { chip, before } = this, pages: Uint8Array[] = [];
     // A page, or an object's fields, the same as in the snapshot before is that one's: most of the chip stands still.
     for (let o = 0, k = 0; o < RAM_BYTES; o += PAGE, k++) {
-      const now = chip.sram.subarray(o, o + PAGE), old = before?.sram[k];
-      sram.push(old && Buffer.compare(old, now) === 0 ? old : now.slice());
+      const now = chip.sram.subarray(o, o + PAGE), old = before?.pages[k];
+      pages.push(old && Buffer.compare(old, now) === 0 ? old : now.slice());
     }
-    const snap: PicoSnapshot = { cycles: this.cycles, chip: this.fields(before?.chip), sram, up: this.side.up.slice(), down: this.side.down.slice(), quick: this.quick.save() };
+    const fields = this.fields(before?.chip), quick = this.quick.save();
+    // An object's fields are counted in each snapshot, though most are shared: a few tens of KB too many.
+    let bytes = bytesOf(quick) + 2000;
+    for (const [, was] of fields) bytes += 100 + 8 * was.length + (ArrayBuffer.isView(was[0]) ? bytesOf(was[0]) : 0);
+    const snap: PicoSnapshot = { cycles: this.cycles, bytes, chip: fields, pages, up: this.side.up.slice(), down: this.side.down.slice(), quick };
     this.before = snap;
     return snap;
   }
@@ -615,7 +620,7 @@ export class LivePico implements LiveChip {
     }
     // Functions aren't in a snapshot, and a DMA channel's way of moving is one: by its width and byte order (2.5.7).
     for (const c of this.chip.dma.channels as unknown as Mover[]) c.transferFn = c.dataSize === 1 ? c.transfer8 : c.dataSize === 2 ? (c.ctrl & (1 << 22) ? c.transferSwap16 : c.transfer16) : c.ctrl & (1 << 22) ? c.transferSwap32 : c.transfer32;
-    s.sram.forEach((p, k) => this.chip.sram.set(p, k * PAGE));
+    s.pages.forEach((p, k) => this.chip.sram.set(p, k * PAGE));
     this.lines.length = Math.max(0, Math.min(this.lines.length, this.own.lines - this.dropped));
     this.side.up.set(s.up);
     this.side.down.set(s.down);

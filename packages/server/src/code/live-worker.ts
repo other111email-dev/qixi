@@ -16,6 +16,7 @@ let run: LiveRun;
 /** Start listening. A run whose servos turn an assembly's arms has them from live-arms-worker.ts; this file loads nothing for them. */
 export function listen(arms?: ArmsDriver): void {
   run = new LiveRun(debug ? { ...job, ...debugInfo(readElf(Buffer.from(debug.elf.buffer, debug.elf.byteOffset, debug.elf.byteLength)), debug.sources) } : job, undefined, arms);
+  if (job.room !== undefined) run.room(job.room);
   port.on("message", (m: { n: number; q: LiveAsk }) => {
     answer(m.q).then(
       (result) => port.postMessage({ n: m.n, result }),
@@ -127,7 +128,7 @@ const settle = () => new Promise<void>((done) => {
 });
 
 async function answer(q: LiveAsk): Promise<unknown> {
-  if (status === "error" && q.ask !== "state" && q.ask !== "traces") throw new Error(error);
+  if (status === "error" && q.ask !== "room" && q.ask !== "state" && q.ask !== "traces") throw new Error(error);
   switch (q.ask) {
     case "begin":
       run.toSetup();
@@ -174,6 +175,9 @@ async function answer(q: LiveAsk): Promise<unknown> {
     case "breaks":
       run.setBreaks(q.breaks);
       return undefined;
+    case "room":
+      run.room(q.bytes);
+      return undefined;
     case "input":
       if (q.newest && run.emu.cycles < run.reached) break;
       if (status === "playing") {
@@ -182,7 +186,7 @@ async function answer(q: LiveAsk): Promise<unknown> {
         resume = false;
         if (stop) pause(stop);
       }
-      if (!run.input(q.ref, q.input)) throw new Error(`${q.ref} isn't a ${{ position: "knob", pressed: "button", arm: "servo", draw: "servo", temperature: "temperature sensor", humidity: "humidity sensor", distance: "distance sensor" }[q.input.kind]} in this run`);
+      if (!run.input(q.ref, q.input)) throw new Error(`${q.ref} isn't a ${{ position: "knob", pressed: "button", arm: "servo", draw: "servo", temperature: "temperature sensor", humidity: "humidity sensor", distance: "distance sensor", serial: "board that can be sent text over Serial here (so far only an ESP32 can)" }[q.input.kind]} in this run`);
       if (status !== "playing" || performance.now() - sent > EVERY) send();
       break;
     case "traces":
