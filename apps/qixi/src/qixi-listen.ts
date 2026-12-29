@@ -42,13 +42,15 @@ export function wantsPage(req: IncomingMessage): boolean {
   return /text\/html/.test(String(req.headers.accept ?? ""));
 }
 
-const STARTING_PAGE = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="refresh" content="1"><title>Qixi is starting</title>
+const STARTING_PAGE = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="1"><title>Qixi is starting</title>
 <style>body{font:15px system-ui,sans-serif;display:grid;place-items:center;height:100vh;margin:0;color:#555;background:#fafafa}@media (prefers-color-scheme:dark){body{color:#bbb;background:#1e1e1e}}</style>
 </head><body><p>Qixi is starting…</p></body></html>`;
 
-function starting(res: ServerResponse, why?: string) {
-  res.writeHead(503, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "retry-after": "1", "x-qixi-server": "1" });
-  res.end(why ? STARTING_PAGE.replace("Qixi is starting…", `Qixi couldn't start: ${why.replace(/[<&>]/g, " ")}`).replace(/<meta http-equiv="refresh"[^>]*>/, "") : STARTING_PAGE);
+/** The "Qixi is starting" page, or why it can't. `again`: it only has to wait, so the page tries once more after so many seconds. */
+export function starting(res: ServerResponse, why?: string, again?: number) {
+  res.writeHead(503, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "retry-after": String(again ?? 1), "x-qixi-server": "1" });
+  if (why && again) return void res.end(STARTING_PAGE.replace(`content="1"`, `content="${again}"`).replace("Qixi is starting…", `${why.replace(/[<&>]/g, " ")}. This page tries again by itself.`));
+  res.end(why ? STARTING_PAGE.replace("Qixi is starting…", `Qixi couldn't start: ${why.replace(/[<&>]/g, " ")}</p><p><a href="">Try again</a>`).replace(/<meta http-equiv="refresh"[^>]*>/, "") : STARTING_PAGE);
 }
 
 /**

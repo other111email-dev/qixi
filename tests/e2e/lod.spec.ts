@@ -15,7 +15,7 @@ const view = async (page: Page) => JSON.parse((await page.locator("canvas.viewer
 test("names of things too small to read show on hover; sub-sheet names stay readable as long as they fit", async ({ page }) => {
   await page.goto("/?design=fixture/reused_sheet");
   await expect(page.locator(".conn-live")).toBeVisible();
-  await expect(page.locator('.app[data-design="fixture/reused_sheet"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.app:is([data-design="fixture/reused_sheet"], [data-design="reused_sheet"])')).toBeVisible({ timeout: 15_000 });
   const canvas = page.locator("canvas.viewer").first();
   await expect(canvas).toHaveAttribute("data-view", /scale/);
   // The canvas says what it drew and how long it took.

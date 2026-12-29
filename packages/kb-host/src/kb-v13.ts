@@ -16,7 +16,7 @@
  * `kb.json` (`kbV13Steps`); the version is bumped last; the log is `_kb/local/migrations/kb-v13-<time>.json`.
  * Idempotent: a second run finds nothing to do (no text is left on any page).
  */
-import { lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { inFolder, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "./confined-fs.ts";
 import { basename, dirname, join } from "node:path";
 import { loadProject, saveProject } from "@zhinu/core";
 import { INK_COMMENTS_KB_VERSION, KB_BACKUPS_DIR, KB_CONFIG_PATH, KB_MIGRATIONS_DIR, SHEET_NOTES_KB_VERSION } from "@zhinu/kb";
@@ -186,7 +186,7 @@ export interface KbV13Migration {
  * Bring a knowledge base at kbSchemaVersion 12 to 13 (see the top of this file). `dryRun`: the plan only. Tests:
  * `_crashAfter` stops as a crash would after that many moves / writes.
  */
-export function migrateKbV13(kb: string, opts: { dryRun?: boolean; now?: string; by?: string; steps?: V13Step[]; _crashAfter?: number } = {}): KbV13Migration {
+function migrateKbV13In(kb: string, opts: { dryRun?: boolean; now?: string; by?: string; steps?: V13Step[]; _crashAfter?: number } = {}): KbV13Migration {
   const cfgPath = join(kb, KB_CONFIG_PATH);
   const cfg = readJson<Record<string, unknown>>(cfgPath);
   const from = Number(cfg?.kbSchemaVersion ?? 1);
@@ -220,4 +220,9 @@ export function migrateKbV13(kb: string, opts: { dryRun?: boolean; now?: string;
   const steps = [...new Set([...had, ...todo.map((t) => t.id)])];
   writeAtomic(cfgPath, json({ ...cur, kbSchemaVersion: Math.max(Number(cur.kbSchemaVersion ?? 1), out.to), kbV13Steps: steps }));
   return { ...out, record };
+}
+
+/** Held to its folder: a path a file made up can't lead out of it (confined-fs.ts). */
+export function migrateKbV13(...a: Parameters<typeof migrateKbV13In>): ReturnType<typeof migrateKbV13In> {
+  return inFolder(a[0], () => migrateKbV13In(...a));
 }

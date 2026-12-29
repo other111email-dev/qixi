@@ -40,7 +40,7 @@ const net = (name: string, ...pins: string[]) => `(\n${name}\n${pins.join("\n")}
 
 it("generates, stores, reports, goes stale after an edit, and takes an agent's reasoned row", async () => {
   const s = await connectSession(url, ben, WebSocket as never);
-  await s.call("cell.importNetlist", { name: "divider", text: part("J1", "Conn") + part("R1", "10k") + part("R2", "10k") + part("C1", "100n") + net("+12V", "J1-1", "R1-1") + net("VREF", "R1-2", "R2-1", "C1-1") + net("GND", "J1-2", "R2-2", "C1-2") });
+  await s.call("cell.importNetlist", { another: true, name: "divider", text: part("J1", "Conn") + part("R1", "10k") + part("R2", "10k") + part("C1", "100n") + net("+12V", "J1-1", "R1-1") + net("VREF", "R1-2", "R2-1", "C1-1") + net("GND", "J1-2", "R2-2", "C1-2") });
   expect((await s.call("faults.stale", {})).generated).toBe(false);
   expect((await s.call("faults.report", {})).text).toMatch(/No fault library yet/);
 
@@ -121,7 +121,7 @@ it("generates, stores, reports, goes stale after an edit, and takes an agent's r
 
 it("keeps the simulated rows' circuits under the design's sims/faults/, checkable and runnable (D0182)", async () => {
   const s = await connectSession(url, ben, WebSocket as never);
-  await s.call("cell.importNetlist", { name: "divider2", text: part("J1", "Conn") + part("R1", "10k") + part("R2", "10k") + part("C1", "100n") + net("+12V", "J1-1", "R1-1") + net("VREF", "R1-2", "R2-1", "C1-1") + net("GND", "J1-2", "R2-2", "C1-2") });
+  await s.call("cell.importNetlist", { another: true, name: "divider2", text: part("J1", "Conn") + part("R1", "10k") + part("R2", "10k") + part("C1", "100n") + net("+12V", "J1-1", "R1-1") + net("VREF", "R1-2", "R2-1", "C1-1") + net("GND", "J1-2", "R2-2", "C1-2") });
   await s.call("faults.generate", {});
   const hw = join(WS, "projects", "divider2", "divider2", "views", "schematic");
   // The decks are derived (rebuilt by faults.generate): the schematic view's derived/faults/ (Qixi Q0008).
@@ -163,7 +163,7 @@ it("keeps the simulated rows' circuits under the design's sims/faults/, checkabl
 
 it("FMEA rows in the cell's knowledge (batch 37 H3, Q0039): none without chains, all when asked, judgement kept, reports into knowledge/derived/fmea", async () => {
   const s = await connectSession(url, ben, WebSocket as never);
-  await s.call("cell.importNetlist", { name: "fmea-divider", text: part("J1", "Conn") + part("R1", "10k") + part("R2", "10k") + part("C1", "100n") + net("+12V", "J1-1", "R1-1") + net("VREF", "R1-2", "R2-1", "C1-1") + net("GND", "J1-2", "R2-2", "C1-2") });
+  await s.call("cell.importNetlist", { another: true, name: "fmea-divider", text: part("J1", "Conn") + part("R1", "10k") + part("R2", "10k") + part("C1", "100n") + net("+12V", "J1-1", "R1-1") + net("VREF", "R1-2", "R2-1", "C1-1") + net("GND", "J1-2", "R2-2", "C1-2") });
   // No part is on a chain: no rows (the library is there; rows when asked).
   const g = await s.call("faults.generate", {});
   expect(g.fmea).toEqual({ rows: 0, created: 0, outOfDate: 0 });
@@ -197,4 +197,20 @@ it("FMEA rows in the cell's knowledge (batch 37 H3, Q0039): none without chains,
   expect(readFileSync(rep.files[1]!).subarray(0, 5).toString("latin1")).toBe("%PDF-");
   a.close?.();
   s.close?.();
+});
+
+it("a KiCad file's fault library stays when its first save makes it a cell with an id of its own (Qixi Q0084)", async () => {
+  const s = await connectSession(url, ben, WebSocket as never);
+  await s.call("cell.open", { id: "fixture/sim_divider" });
+  const g = await s.call("faults.generate", {});
+  expect(g.saved).toBeUndefined(); // no folder yet: kept in the session
+  await s.call("faults.verify", { row: "R1.open", level: "disputed", note: "tried it" });
+  const { project } = (await s.call("state.get", {}))!, r1 = project.sheets[project.rootFile]!.symbols.find((x) => x.annotations[0]?.reference === "R1")!;
+  await s.call("dispatch", { commands: { type: "symbol.move", args: { uuid: r1.uuid, at: { x: r1.at.x + 2.54, y: r1.at.y } } } as never });
+  await expect.poll(async () => (await s.call("state.get", {}))?.designId, { timeout: 10_000 }).toBe("sim_divider");
+  const library = (await s.call("faults.library", {})).library;
+  expect(library?.rows.length).toBe(g.rows);
+  expect(library?.rows.find((r) => r.id === "R1.open")?.verification).toMatchObject({ level: "disputed" });
+  expect((await s.call("faults.circuit", { row: "R1.open" })).text).toContain("R1.open");
+  s.close();
 });

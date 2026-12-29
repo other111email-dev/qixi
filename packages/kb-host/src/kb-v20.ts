@@ -22,7 +22,7 @@
  * `expected` record and every record already in the history.
  */
 import { createHash } from "node:crypto";
-import { lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { inFolder, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "./confined-fs.ts";
 import { basename, dirname, join } from "node:path";
 import {
   appendHistoryMany, expectedToProbe, historyMonthFile, historySecond, historyTime, readKnowledgeFile, KB_BACKUPS_DIR, KB_CONFIG_PATH, KB_MIGRATIONS_DIR, KNOWLEDGE_BY_KIND_KB_VERSION, KNOWLEDGE_FILES, KNOWLEDGE_HISTORY_DIR, knowledgeFileOf, knowledgeHistoryEntry,
@@ -325,7 +325,7 @@ export interface KbV20Migration {
  * Bring a knowledge base to kbSchemaVersion 20 (see the top of this file). `dryRun`: the plan only. Tests:
  * `_crashAfter` stops as a crash would after that many moves / writes.
  */
-export function migrateKbV20(kb: string, opts: { dryRun?: boolean; now?: string; by?: string; _crashAfter?: number } = {}): KbV20Migration {
+function migrateKbV20In(kb: string, opts: { dryRun?: boolean; now?: string; by?: string; _crashAfter?: number } = {}): KbV20Migration {
   const cfgPath = join(kb, KB_CONFIG_PATH);
   const cfg = readJson<Record<string, unknown>>(cfgPath);
   const from = Number(cfg?.kbSchemaVersion ?? 1);
@@ -373,4 +373,9 @@ export function knowledgeKindFindings(kb: string): ReturnType<typeof knowledgeLa
     if (Object.keys(texts).length) out.push(...knowledgeLayoutFindings(folder, texts));
   }
   return out;
+}
+
+/** Held to its folder: a path a file made up can't lead out of it (confined-fs.ts). */
+export function migrateKbV20(...a: Parameters<typeof migrateKbV20In>): ReturnType<typeof migrateKbV20In> {
+  return inFolder(a[0], () => migrateKbV20In(...a));
 }

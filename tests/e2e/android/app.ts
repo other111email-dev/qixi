@@ -1,0 +1,561 @@
+/**
+ * The Android app (Q0180, step 2; apps/android) in an emulated phone, over a throwaway Qixi server as a phone reaches one
+ * (qixi/behind-proxy.ts) and a made-up Google. For .github/workflows/android.yml, which starts the phone: it needs `adb`,
+ * port 53, and the certificate that the workflow made and the phone trusts.
+ *
+ *   node tests/e2e/android/app.ts <certificate folder> <folder for pictures>
+ *
+ * The phone's screen is read as a screen reader reads it (uiautomator); what the page itself sees, through the web view's
+ * own debugging, which Android opens on such test phones only. No real phone, no real Google.
+ */
+import { execFileSync } from "node:child_process";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { GITHUB_APP, GOOGLE_APP, standInServices } from "../../../packages/server/src/access/stand-in-services.ts";
+import { selfSignedCert } from "../../../packages/server/src/lan.ts";
+import { behindProxy } from "../qixi/behind-proxy.ts";
+import { runTmp } from "../run-tmp.ts";
+import { onlyTestNames } from "./names.ts";
+
+const [certs, shots] = process.argv.slice(2) as [string, string];
+const APP = "app.qixi.mobile", PORT = 7443;
+mkdirSync(shots, { recursive: true });
+runTmp();
+
+const adb = (...a: string[]) => execFileSync("adb", a, { encoding: "utf8", maxBuffer: 1 << 26, timeout: 60_000, stdio: ["ignore", "pipe", "pipe"] });
+/** One command for the phone's shell, as written. */
+const sh = (command: string) => adb("shell", command);
+const quote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
+const sleep = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
+async function until<T>(what: string, look: () => T | Promise<T>, ms = 60_000): Promise<NonNullable<T>> {
+  let last: unknown;
+  for (const end = Date.now() + ms; Date.now() < end; await sleep(500)) {
+    try {
+      const r = await look();
+      if (r) return r;
+    } catch (e) {
+      last = e;
+    }
+  }
+  throw new Error(`Never: ${what}${last ? ` (${(last as Error).message.slice(0, 300)})` : ""}`);
+}
+const same = (what: string, is: unknown, want: unknown) => {
+  if (JSON.stringify(is) !== JSON.stringify(want)) throw new Error(`${what}: ${JSON.stringify(is)}, not ${JSON.stringify(want)}`);
+};
+
+// ---- the screen ----
+
+interface Node { text: string; kind: string; app: string; box: [number, number, number, number] }
+function screen(): Node[] {
+  sh("uiautomator dump /sdcard/ui.xml");
+  const plain = (s: string) => s.replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n))).replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+  return [...sh("cat /sdcard/ui.xml").matchAll(/<node ([^>]*)>/g)].map(([, all]) => {
+    const get = (k: string) => plain(new RegExp(`(?:^| )${k}="([^"]*)"`).exec(all!)?.[1] ?? "");
+    const box = [...get("bounds").matchAll(/\d+/g)].map(Number) as Node["box"];
+    return { text: [get("text"), get("content-desc"), get("hint")].filter(Boolean).join(" | "), kind: get("class"), app: get("package"), box };
+  });
+}
+const find = (words: RegExp, kind = /./) => screen().filter((n) => words.test(n.text) && kind.test(n.kind) && n.box[2] > n.box[0] && n.box[3] > n.box[1]).at(-1);
+const see = (words: RegExp, kind?: RegExp, ms?: number) => until(`${words} on the screen`, () => find(words, kind), ms);
+async function tap(words: RegExp, kind?: RegExp): Promise<void> {
+  const { box: [l, t, r, b] } = await see(words, kind);
+  sh(`input tap ${Math.round((l + r) / 2)} ${Math.round((t + b) / 2)}`);
+}
+/** Into the field that has the cursor, instead of what is there. */
+function type(text: string): void {
+  sh("input keycombination 113 29"); // Ctrl+A
+  sh(`input text ${quote(text)}`);
+}
+const front = () => /mCurrentFocus=.*? ([\w.]+)\/|mCurrentFocus=.*? ([\w.]+)}/.exec(sh("dumpsys window"))?.slice(1).find(Boolean) ?? "";
+const key = (name: string) => sh(`input keyevent KEYCODE_${name}`);
+let n = 0;
+function shot(name: string): void {
+  writeFileSync(join(shots, `${String(++n).padStart(2, "0")}-${name}.png`), execFileSync("adb", ["exec-out", "screencap", "-p"], { maxBuffer: 1 << 26, timeout: 60_000 }));
+}
+
+// ---- the page ----
+
+/** Something asked of the page in the app's window, as if a finger had just touched it. */
+async function page<T>(code: string): Promise<T> {
+  const pid = sh(`pidof ${APP}`).trim();
+  adb("forward", "tcp:9333", `localabstract:webview_devtools_remote_${pid}`);
+  const all = (await (await fetch("http://127.0.0.1:9333/json", { signal: AbortSignal.timeout(10_000) })).json()) as { type: string; webSocketDebuggerUrl: string }[];
+  const ws = new WebSocket(all.find((p) => p.type === "page")!.webSocketDebuggerUrl);
+  try {
+    await new Promise((ok, no) => ((ws.onopen = ok), (ws.onerror = () => no(new Error("no debugging"))), setTimeout(() => no(new Error("the page's debugging didn't open")), 10_000)));
+    return await new Promise<T>((ok, no) => {
+      const late = setTimeout(() => no(new Error(`the page didn't answer: ${code}`)), 30_000);
+      ws.onmessage = (m) => {
+        const r = JSON.parse(String(m.data)) as { id: number; result?: { result: { value: T }; exceptionDetails?: unknown } };
+        if (r.id !== 1) return;
+        clearTimeout(late);
+        if (r.result?.exceptionDetails || !r.result) no(new Error(`${code}: ${JSON.stringify(r).slice(0, 400)}`));
+        else ok(r.result.result.value);
+      };
+      ws.send(JSON.stringify({ id: 1, method: "Runtime.evaluate", params: { expression: code, awaitPromise: true, returnByValue: true, userGesture: true } }));
+    });
+  } finally {
+    ws.close();
+  }
+}
+/**
+ * On Qixi's page: words that are there, and a finger on one of its buttons or fields. Asked of the page, as what Android
+ * reads out of a web view at once is now and then without some of its buttons; the finger is a real one on the screen.
+ */
+const onPage = (words: RegExp) => until(`${words} on the page`, () => page<boolean>(`${words}.test(document.body.innerText)`));
+async function touch(words: RegExp, kind = "button, a"): Promise<void> {
+  const at = await until(`${words} to touch on the page`, () => page<string>(`(() => { const e = [...document.querySelectorAll(${JSON.stringify(kind)})].find((e) => e.offsetParent && ${words}.test(e.textContent || e.placeholder || "")); if (!e) return ""; const r = e.getBoundingClientRect(); return JSON.stringify([(r.x + r.width / 2) * devicePixelRatio, (r.y + r.height / 2) * devicePixelRatio]); })()`));
+  const [x, y] = JSON.parse(at) as [number, number], [left, top] = (await until("the page's window", () => screen().find((n) => /WebView/.test(n.kind)))).box;
+  sh(`input tap ${Math.round(left + x)} ${Math.round(top + y)}`);
+}
+const who = () => page<string>(`fetch("/api/whoami").then(async (r) => r.ok ? (await r.json()).name ?? String(r.status) : String(r.status))`);
+/** Qixi's own window for a phone, not the sign-in page. */
+const inside = () => until("Qixi's window", () => page<boolean>(`!!document.querySelector(".phone-foot")`), 120_000);
+
+// ---- the app ----
+
+const start = () => sh(`am start -W -n ${APP}/.MainActivity`);
+const stop = () => sh(`am force-stop ${APP}`);
+const link = (url: string) => sh(`am start -W -a android.intent.action.VIEW -d ${quote(url)} -n ${APP}/.MainActivity`);
+async function server(address: string): Promise<void> {
+  sh(`am start -W -a ${APP}.SERVER -n ${APP}/.MainActivity`);
+  await see(/Which Qixi server/, /TextView/);
+  await tap(/./, /EditText/);
+  type(address);
+  await tap(/^Open$/, /Button/);
+}
+
+const failures: string[] = [];
+/** One thing to look at. The next one goes on after a failure, as each begins from a known place. */
+async function check(what: string, run: () => Promise<void>): Promise<void> {
+  const t = Date.now();
+  try {
+    await run();
+    console.log(`ok    ${what} (${Math.round((Date.now() - t) / 1000)} s)`);
+  } catch (e) {
+    failures.push(what);
+    // As it was: one failure isn't to look like seven.
+    q.front.setSecureContext(tls);
+    console.log(`FAILS ${what}: ${(e as Error).message}`);
+    try {
+      shot(`failed-${what.replace(/\W+/g, "-").slice(0, 40)}`);
+      console.log(`      in front: ${front()}; on the screen: ${screen().map((x) => x.text).filter(Boolean).join(" / ").slice(0, 900)}`);
+    } catch { /* the picture is all there is */ }
+  }
+}
+
+const names = await onlyTestNames();
+const there = await standInServices();
+// A browser really goes to the made-up Google, at this computer's own address.
+const at = new URL(there.endpoints.google.discovery).port;
+adb("reverse", `tcp:${at}`, `tcp:${at}`);
+const tls = { key: readFileSync(join(certs, "server.key"), "utf8"), cert: readFileSync(join(certs, "server.crt"), "utf8") };
+/** As a server from before it knew this app: it doesn't see its name. */
+let old = false;
+const endpoints = { ...there.endpoints, github: { ...there.endpoints.github, authorize: "https://github.com/login/oauth/authorize" } };
+const q = await behindProxy(PORT, { B51_ENDPOINTS: JSON.stringify(endpoints) }, "tests/e2e/qixi/sign-in-with-server.ts", {
+  tls,
+  change: (h) => (old ? { ...h, "user-agent": String(h["user-agent"]).replace(/ QixiApp\/\d+/, "") } : h),
+});
+q.people(["sign-in-with", "google"], `${GOOGLE_APP.id}\n${GOOGLE_APP.secret}\n`);
+q.people(["sign-in-with", "github"], `${GITHUB_APP.id}\n${GITHUB_APP.secret}\n`);
+const away = async () => {
+  const closed = new Promise((ok) => q.front.close(ok));
+  q.front.closeAllConnections();
+  await Promise.race([closed, sleep(3000)]);
+};
+const backAgain = () => new Promise<void>((ok) => q.front.listen(PORT + 1, "127.0.0.1", ok));
+
+await check("the first start opens app.qixi.app, which doesn't exist here: a plain page, never a white one", async () => {
+  start();
+  await see(/can't be reached just now/);
+  await see(/app\.qixi\.app/);
+  await see(/^Try again$/, /Button/);
+  shot("first-start-server-away");
+});
+
+await check("another server: what isn't an address is refused, the right one shows the sign-in page", async () => {
+  await tap(/^Change server$/, /Button/);
+  await tap(/./, /EditText/);
+  shot("which-server");
+  for (const bad of ["http://qixi.test", "https://someone@qixi.test", "nothing here"]) {
+    type(bad.replace(/ /g, "%s"));
+    await tap(/^Open$/, /Button/);
+    await see(/Which Qixi server/, /TextView/);
+  }
+  type(q.base.replace("https://", ""));
+  await tap(/^Open$/, /Button/);
+  await onPage(/Sign in to Qixi/);
+  await onPage(/copy it and paste it here/);
+  await onPage(/Change server/);
+  shot("sign-in-page");
+});
+
+await check("the page has nothing of the app's in it, and its own files are closed to it", async () => {
+  const odd = await page<string[]>(`Object.getOwnPropertyNames(window).filter((k) => /android|qixiapp|native|bridge|capacitor|cordova/i.test(k))`);
+  same("objects of the app in the page", odd, []);
+  same("a file of the phone's", await page(`fetch("file:///system/etc/hosts").then(() => "read", () => "refused")`), "refused");
+});
+
+await check("an invitation pasted in the app signs in and shows Qixi", async () => {
+  await touch(/sign-in/, "input");
+  type(q.invite("Ada", "editor"));
+  await touch(/^Continue$/);
+  await onPage(/Sign in as Ada/);
+  shot("invitation-pasted");
+  await touch(/Sign in as Ada/);
+  await inside();
+  same("who is signed in", await who(), "Ada");
+  await sleep(4000);
+  shot("window");
+});
+
+await check("the app ended right after signing in, never having gone out of sight: still signed in", async () => {
+  stop();
+  start();
+  await inside();
+  same("who is signed in", await who(), "Ada");
+});
+
+await check("an icon on the home screen: offered once, opens the app, and not offered when there is one", async () => {
+  const again = async () => {
+    stop();
+    start();
+    await inside();
+  };
+  const never = async (why: string) => {
+    await again();
+    await sleep(6000);
+    if (find(/Put Qixi on the home screen/)) throw new Error(`offered again ${why}`);
+  };
+  /** As if nobody had answered; into the same file, which stays the app's. */
+  const forget = () => {
+    stop();
+    const kept = `/data/user/0/${APP}/shared_prefs/qixi.xml`;
+    sh(`grep -v 'name="icon"' ${kept} > /data/local/tmp/kept.xml && cat /data/local/tmp/kept.xml > ${kept}`);
+  };
+  const asked = /Put Qixi on the home screen/;
+  await see(asked);
+  shot("icon-offered");
+  // Turned while it is up, and back.
+  sh("settings put system accelerometer_rotation 0");
+  sh("settings put system user_rotation 1");
+  await sleep(2500);
+  await see(asked);
+  shot("icon-offered-turned");
+  sh("settings put system user_rotation 0");
+  await sleep(2500);
+  await page(`(window.stayed = 1, 1)`);
+  // A link goes first; nobody answered, so it comes again once Qixi is quiet.
+  link(`https://other.test:${PORT + 1}/sign-in#made-up-code`);
+  await see(/Go to another server/);
+  if (find(asked)) throw new Error("the question lies over an invitation");
+  await tap(/^Cancel$/i, /Button/);
+  await see(asked);
+  // Back closes it, and is a no; the page is as it was.
+  key("BACK");
+  await until("the question gone", () => !find(asked));
+  same("in front", front(), APP);
+  same("the page", await page(`window.stayed`), 1);
+  await never("after Back");
+  // The app ended under the question: nobody answered. And the sign-in is there although the app never went out of sight.
+  forget();
+  await again();
+  await see(asked);
+  await again();
+  same("who is signed in", await who(), "Ada");
+  await see(asked);
+  await tap(/^No thanks$/i, /Button/);
+  // Ending the app in the same instant as the tap is nothing a person does; the answer is on the disk once the question is gone.
+  await until("the question gone", () => !find(asked));
+  if (!/name="icon" value="true"/.test(sh(`cat /data/user/0/${APP}/shared_prefs/qixi.xml`))) throw new Error("the no isn't on the disk");
+  await never("after a no");
+  forget();
+  await again();
+  await see(/Put Qixi on the home screen/);
+  await tap(/^Add icon$/i, /Button/);
+  await until("the phone's own question", () => front() !== APP);
+  await sleep(1000);
+  shot("icon-the-phones-question");
+  await tap(/^Add (to home screen|automatically)$/i, /Button/);
+  await sleep(2000);
+  await never("after a yes");
+  forget();
+  await never("although there is one");
+  stop();
+  key("HOME");
+  const icon = /^Qixi( \| .*)?$/;
+  await see(icon);
+  shot("icon-on-the-home-screen");
+  await tap(icon);
+  await until("the app from its icon", () => front() === APP);
+  await inside();
+});
+
+await check("the keyboard doesn't cover what is typed", async () => {
+  const box = await page<number>(`(() => { const t = [...document.querySelectorAll("textarea, input:not([type=file]):not([type=checkbox]), [contenteditable=true]")].find((e) => e.offsetParent && e.getBoundingClientRect().width > 80); if (!t) return -1; t.scrollIntoView({ block: "nearest" }); const r = t.getBoundingClientRect(); return JSON.stringify([r.x + r.width / 2, r.y + r.height / 2, devicePixelRatio, innerHeight]); })()`);
+  const [x, y, scale, before] = JSON.parse(String(box)) as [number, number, number, number];
+  const view = screen().filter((v) => /WebView/.test(v.kind)).at(0)!.box;
+  sh(`input tap ${Math.round(view[0] + x * scale)} ${Math.round(view[1] + y * scale)}`);
+  await until("the keyboard", () => /mInputShown=true/.test(sh("dumpsys input_method")));
+  await sleep(1500);
+  const [low, room] = JSON.parse(await page<string>(`JSON.stringify([document.activeElement.getBoundingClientRect().bottom, innerHeight, document.activeElement.tagName])`)) as [number, number];
+  shot("keyboard");
+  if (!(room < before - 100 && low <= room + 1)) throw new Error(`the field ends at ${low}, the page at ${room} (${before} without a keyboard)`);
+  key("BACK");
+  await sleep(1000);
+});
+
+await check("the sign-in is kept between starts", async () => {
+  key("HOME");
+  await sleep(1500);
+  stop();
+  start();
+  await inside();
+  same("who is signed in", await who(), "Ada");
+});
+
+await check("Back goes back in Qixi first, then out, and the app comes back as it was", async () => {
+  await page(`(window.stayed = 1, 1)`);
+  await page(`(setTimeout(() => location.assign("/niulang/"), 50), 1)`);
+  await until("Niulang", () => page<boolean>(`location.pathname === "/niulang/"`));
+  await sleep(4000);
+  shot("niulang");
+  key("BACK");
+  await until("the page before", () => page<boolean>(`location.pathname === "/"`));
+  await inside();
+  same("in front", front(), APP);
+  key("BACK");
+  await until("the phone's own screen", () => front() !== APP);
+  start();
+  await inside();
+});
+
+await check("a minute in another app, and the server ended the connection: back in Qixi the page is live within 10 s", async () => {
+  const lines = new Set<{ destroy(): unknown; destroyed: boolean }>();
+  q.front.on("upgrade", (_, line) => lines.add(line));
+  const other = () => sh("am start -W -a android.settings.SETTINGS");
+  stop();
+  start();
+  await inside();
+  await sleep(3000);
+  await page(`(window.seen = [], document.addEventListener("visibilitychange", () => window.seen.push(document.visibilityState)), 1)`);
+  other();
+  await sleep(3000);
+  start();
+  same("what the page heard", await until("the page in sight", () => page<string>(`window.seen.length > 1 && window.seen.join()`)), "hidden,visible");
+  if (![...lines].some((l) => !l.destroyed)) throw new Error("no connection to end");
+  other();
+  same("in front", front() === APP, false);
+  await sleep(35_000);
+  for (const l of lines) l.destroy();
+  lines.clear();
+  await sleep(25_000);
+  start();
+  await until("the page live again", async () => [...lines].some((l) => !l.destroyed) && (await page<boolean>(`!!document.querySelector(".phone-foot") && !/Connection lost|Nothing heard from Qixi|Qixi is back|can't be reached/.test(document.body.innerText)`)), 10_000);
+  shot("back-after-a-minute");
+});
+
+await check("another site opens in the phone's browser, not in the app", async () => {
+  await page(`(window.open("https://example.com/", "_blank", "noopener"), 1)`);
+  await until("the browser", () => front() === "com.android.chrome");
+  start();
+  await inside();
+  same("the page", await page(`location.origin`), q.base);
+});
+
+const wantBoth = `(window.got = "", navigator.mediaDevices.getUserMedia({ video: true, audio: true }).then((s) => { window.got = s.getTracks().map((t) => t.kind).sort().join(); s.getTracks().forEach((t) => t.stop()); }, (e) => { window.got = e.name; }), 1)`;
+await check("camera and microphone: the app asks for this server, Android for the app, then the page has them", async () => {
+  await page(wantBoth);
+  await see(/Let qixi\.test:\d+ use the camera and the microphone/);
+  shot("camera-asked-by-the-app");
+  await tap(/^Not now$/i, /Button/);
+  same("after a no", await until("an answer", () => page<string>(`window.got`)), "NotAllowedError");
+  await page(wantBoth);
+  await tap(/^Allow$/i, /Button/);
+  await see(/take pictures/i);
+  shot("camera-asked");
+  await tap(/while using the app/i, /Button/);
+  await see(/record audio/i);
+  await tap(/while using the app/i, /Button/);
+  same("what the page got", await until("an answer", () => page<string>(`window.got`)), "audio,video");
+});
+
+await check("a file of the phone's goes to the page once it is chosen", async () => {
+  sh(`mkdir -p /sdcard/Download && echo hello > /sdcard/Download/qixi-try.kicad_sch`);
+  // In the page and hidden, as Qixi's own are: one that is nowhere may be cleaned away while the person chooses. Three times, as it once came to nothing.
+  for (const round of [1, 2, 3]) {
+  await page(`(() => { window.file = ""; const i = document.createElement("input"); i.type = "file"; i.hidden = true; document.body.append(i); i.accept = ".kicad_sch"; i.onchange = async () => { window.file = i.files[0].name + ":" + (await i.files[0].text()).trim(); }; i.click(); return 1; })()`);
+  await until("Android's file window", () => /documentsui/.test(front()));
+  if (!find(/qixi-try/)) {
+    await tap(/Show roots/);
+    await tap(/^Downloads?$/);
+  }
+  await see(/qixi-try/);
+  if (round === 1) shot("choose-a-file");
+  await tap(/qixi-try/);
+  same("the file", await until("the file in the page", () => page<string>(`window.file`)).catch(async (e: Error) => { throw new Error(`${e.message}, round ${round}; the page says ${JSON.stringify(await page(`String(window.file)`))}`); }), "qixi-try.kicad_sch:hello");
+  }
+});
+
+await check("a photo for the page: without Android's yes the camera doesn't open, and the page hears that there is none", async () => {
+  sh(`pm revoke ${APP} android.permission.CAMERA`); // ends the app
+  start();
+  await inside();
+  await page(`(() => { window.photo = ""; const i = document.createElement("input"); i.type = "file"; i.hidden = true; document.body.append(i); i.accept = "image/*"; i.capture = "environment"; i.oncancel = () => { window.photo = "none"; }; i.onchange = () => { window.photo = "one"; }; i.click(); return 1; })()`);
+  await see(/take pictures/i);
+  await tap(/Don.t allow/i, /Button/);
+  same("what the page heard", await until("an answer", () => page<string>(`window.photo`)), "none");
+  same("in front", front(), APP);
+  sh(`pm grant ${APP} android.permission.CAMERA`);
+});
+
+await check("the server away: a plain page with Try again, and Qixi again once it is back", async () => {
+  await away();
+  stop();
+  start();
+  await see(/can't be reached just now/);
+  shot("server-away");
+  await tap(/^Try again$/, /Button/);
+  await see(/can't be reached just now/);
+  await backAgain();
+  await tap(/^Try again$/, /Button/);
+  await inside();
+  same("who is signed in", await who(), "Ada");
+});
+
+await check("a certificate that isn't the server's is never let through", async () => {
+  q.front.setSecureContext(selfSignedCert(["qixi.test"], ["127.0.0.1"]));
+  q.front.closeAllConnections();
+  stop();
+  start();
+  await see(/isn't safe/);
+  shot("wrong-certificate");
+  // The same with Qixi open before, when its page loads again.
+  q.front.setSecureContext(tls);
+  await tap(/^Try again$/, /Button/);
+  await inside();
+  q.front.setSecureContext(selfSignedCert(["qixi.test"], ["127.0.0.1"]));
+  q.front.closeAllConnections();
+  await page(`(setTimeout(() => location.reload(), 50), 1)`);
+  await see(/isn't safe/);
+  q.front.setSecureContext(tls);
+  await tap(/^Try again$/, /Button/);
+  await inside();
+  // And on the way to another page of it.
+  q.front.setSecureContext(selfSignedCert(["qixi.test"], ["127.0.0.1"]));
+  q.front.closeAllConnections();
+  await page(`(setTimeout(() => location.assign("/niulang/"), 50), 1)`);
+  await see(/isn't safe/);
+  q.front.setSecureContext(tls);
+  await server(q.base);
+  await inside();
+});
+
+await check("another server gets nothing of the last one, and coming back means signing in again", async () => {
+  await page(`(localStorage.setItem("mark", "ada"), document.cookie = "mark=ada; Secure; Max-Age=9999", 1)`);
+  await server(`https://other.test:${PORT + 1}`);
+  await until("the other server's answer", () => page<boolean>(`location.hostname === "other.test"`));
+  shot("another-server");
+  // Android's yes is the app's: without the app's own question this server would have both now.
+  await page(wantBoth);
+  await see(/Let other\.test:\d+ use the camera and the microphone/);
+  same("before anybody said yes", await page(`window.got`), "");
+  await tap(/^Not now$/i, /Button/);
+  same("after a no", await until("an answer", () => page<string>(`window.got`)), "NotAllowedError");
+  await server(q.base);
+  await onPage(/Sign in to Qixi/);
+  same("what is left", await page(`JSON.stringify([localStorage.getItem("mark"), document.cookie])`), `[null,""]`);
+  same("who is signed in", await who(), "403");
+});
+
+await check("an invitation opened in the app, with Google: through the phone's browser and back", async () => {
+  link(q.invite("Mei", "editor"));
+  await onPage(/Sign in as Mei/);
+  await touch(/Sign in with Google/);
+  // The made-up Google says yes at once, so the browser may be gone before anybody sees it.
+  await onPage(/Add mei@example\.com to Mei/);
+  shot("is-this-your-account");
+  await touch(/^Add it$/);
+  await inside();
+  same("who is signed in", await who(), "Mei");
+  if (!there.asked.some((a) => a.path === "/google/token")) throw new Error("the made-up Google was never asked");
+  same("in front", front(), APP);
+  // Signed in anew, on another visit to this server: the icon was answered long ago.
+  await sleep(8000);
+  if (find(/Put Qixi on the home screen/)) throw new Error("asked about the icon again");
+  shot("after-google");
+});
+
+await check("Google alone, on a phone that nobody signed in on; a code from elsewhere does nothing", async () => {
+  await server(`https://other.test:${PORT + 1}`);
+  await until("the other server", () => page<boolean>(`location.hostname === "other.test"`));
+  await server(q.base);
+  await onPage(/Sign in to Qixi/);
+  sh(`am start -W -a android.intent.action.VIEW -d ${quote("app.qixi.mobile://signed-in/?code=made-up")} -p ${APP}`);
+  await sleep(2000);
+  same("the page", await page(`location.pathname`), "/");
+  same("who is signed in", await who(), "403");
+  await touch(/Sign in with Google/);
+  await inside();
+  same("who is signed in", await who(), "Mei");
+});
+
+await check("refused after Google, then an invitation: it opens, although the address differs only after #", async () => {
+  await server(`https://other.test:${PORT + 1}`);
+  await until("the other server", () => page<boolean>(`location.hostname === "other.test"`));
+  await server(q.base);
+  const was = there.is;
+  there.is = { ...was, sub: "stranger-1", email: "stranger@example.com" };
+  await touch(/Sign in with Google/);
+  await onPage(/Only for people who were invited/);
+  same("the page", await page(`location.pathname`), "/sign-in");
+  there.is = was;
+  link(q.invite("Cleo", "viewer"));
+  await touch(/Sign in as Cleo/);
+  await inside();
+  same("who is signed in", await who(), "Cleo");
+  // Mei again, for what follows.
+  link(q.invite("Mei", "editor"));
+  await touch(/Sign in as Mei/);
+  await until("Mei", async () => (await who()) === "Mei");
+});
+
+await check("an invitation for another server asks first", async () => {
+  link(`https://other.test:${PORT + 1}/sign-in#made-up-code`);
+  await see(/Go to another server/);
+  shot("invitation-for-another-server");
+  await tap(/^Cancel$/i, /Button/);
+  same("who is signed in", await who(), "Mei");
+});
+
+await check("a server from before it knew the app: it says so, and a link works", async () => {
+  old = true;
+  await server(`https://other.test:${PORT + 1}`);
+  await until("the other server", () => page<boolean>(`location.hostname === "other.test"`));
+  await server(q.base);
+  await touch(/Sign in with GitHub/);
+  await see(/Not in the app yet/);
+  shot("an-older-server");
+  await tap(/^OK$/i, /Button/);
+  link(q.invite("Bo", "viewer"));
+  await touch(/Sign in as Bo/);
+  await inside();
+  same("who is signed in", await who(), "Bo");
+  old = false;
+});
+
+await check("dark", async () => {
+  sh("cmd uimode night yes");
+  await sleep(3000);
+  shot("dark");
+  await server(`https://nowhere.test`);
+  await see(/can't be reached just now/);
+  shot("dark-away");
+});
+
+names.close();
+there.close();
+await q.stop();
+console.log(failures.length ? `${failures.length} failed` : "all passed");
+process.exit(failures.length ? 1 : 0);

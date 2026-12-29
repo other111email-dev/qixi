@@ -54,7 +54,7 @@ test.afterEach(async () => {
 async function openFiles(page: Page) {
   await page.goto("/?design=fixture/rc_filter");
   await expect(page.locator(".conn-live")).toBeVisible({ timeout: 60_000 });
-  if (!(await page.locator(".explorer").isVisible())) await page.getByRole("button", { name: "Show files" }).click();
+  if (!(await page.locator('[data-files-tab="files"]').isVisible())) await page.getByRole("button", { name: "Show files" }).click();
   await page.locator('[data-files-tab="files"]').click();
   await expect(page.locator(".explorer")).toBeVisible();
 }
@@ -64,6 +64,11 @@ async function openDir(page: Page, path: string) {
   const parts = path.split("/");
   for (let i = 1; i <= parts.length; i++) {
     const row = dirRow(page, parts.slice(0, i).join("/"));
+    // The rows inside a folder come a moment after it opens: wait for this one, or for a compact row that holds it.
+    await expect.poll(async () => {
+      for (let j = i; j <= parts.length; j++) if (await dirRow(page, parts.slice(0, j).join("/")).count()) return true;
+      return false;
+    }).toBe(true);
     if (!(await row.count())) continue; // inside a compact row
     if ((await row.getAttribute("aria-expanded")) === "false") await row.click();
   }

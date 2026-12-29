@@ -3,7 +3,7 @@
  * anywhere may be made to take for ever, and on a shared server someone else may have sent it. So:
  *
  * - never on the server's main thread (there is no fallback that reads here), and never in the thread STEPs wait for;
- * - one file at a time, in order, each with a time limit (`MESH_THREAD.ms`) counted from when its turn starts: past it
+ * - one file at a time, people taking turns (turns.ts, Niulang 0253), each with a time limit (`MESH_THREAD.ms`) counted from when its turn starts: past it
  *   the thread is ended, the file is refused in words, and the next file gets a new thread;
  * - a file that runs the thread out of memory ends the thread, not the server.
  *
@@ -12,13 +12,17 @@
  */
 import { Worker } from "node:worker_threads";
 import type { MeshBody, MeshSource } from "@qixi/step/mesh";
+import { TurnOrder, whose } from "./turns.ts";
 
 export const MESH_THREAD = {
   /** Over twice the slowest file inside the limits as measured (52 s, half a million triangles of a free shape, on a busy four-core laptop). */
   ms: 120_000,
   heapMb: 2048,
   idleMs: 20_000,
-  /** Files waiting whose bytes are held here: this many, and this much together (four of the largest). More are refused, to try again. */
+  /**
+   * Files waiting whose bytes are held here: this many, and this much together (four of the largest). More are refused, to try
+   * again; but someone with none waiting gets one in until there is twice that, so one person's many files don't shut out another.
+   */
   waiting: 32,
   waitingBytes: 4 * 72 * 1024 * 1024,
 };
@@ -36,7 +40,7 @@ export type MeshJob =
 export type MeshReply = { id: number; ok: true; result: unknown } | { id: number; ok: false; error: string };
 
 interface Waiting { job: MeshJob; resolve(r: unknown): void; reject(e: Error): void }
-const queue: Waiting[] = [];
+const queue = new TurnOrder<Waiting>();
 let now: { id: number; w: Waiting; timer: ReturnType<typeof setTimeout> } | undefined;
 let thread: Worker | undefined;
 let idle: ReturnType<typeof setTimeout> | undefined;
@@ -78,8 +82,9 @@ function start(): Worker {
 
 function next(): void {
   if (now) return;
-  const w = queue.shift();
+  const w = queue.shift()?.item;
   if (!w) {
+    queue.rest();
     const t = thread;
     if (!t) return;
     t.unref(); // idle, it never keeps a CLI or a test alive
@@ -107,14 +112,16 @@ function next(): void {
 }
 
 const ask = <T>(job: MeshJob): Promise<T> => new Promise<T>((resolve, reject) => {
+  const who = whose();
   if (job.kind !== "view") {
-    const held = queue.flatMap((w) => (w.job.kind === "view" ? [] : [w.job.bytes.length]));
-    if (held.length >= MESH_THREAD.waiting || held.reduce((s, n) => s + n, job.bytes.length) > MESH_THREAD.waitingBytes) {
+    const sizes = (l: Waiting[]) => l.flatMap((w) => (w.job.kind === "view" ? [] : [w.job.bytes.length]));
+    const held = sizes(queue.items()), room = sizes(queue.items(who)).length ? 1 : 2;
+    if (held.length >= room * MESH_THREAD.waiting || held.reduce((s, n) => s + n, job.bytes.length) > room * MESH_THREAD.waitingBytes) {
       reject(new Error("Too many mesh files are waiting to be read. Try again in a minute."));
       return;
     }
   }
-  queue.push({ job, resolve: resolve as (r: unknown) => void, reject });
+  queue.push(who, { job, resolve: resolve as (r: unknown) => void, reject });
   next();
 });
 

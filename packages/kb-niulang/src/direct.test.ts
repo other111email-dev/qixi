@@ -92,6 +92,34 @@ describe("direct edits on the ECC83 enclosure (STEPs with no history)", () => {
     expect(again.step).toBe(`${MECH}/derived/base.step`);
   }, 180_000);
 
+  it("face numbers picked before the part changed are refused, nothing written; with its shape as it is now they do (Qixi Q0105)", async () => {
+    const b = await join_(url, ben);
+    const box = { title: "Block", plane: { origin: [0, 0, 0] as [number, number, number], normal: [0, 0, 1] as [number, number, number], xDir: [1, 0, 0] as [number, number, number] }, elements: (["b", "r", "t", "l"] as const).map((id, i, a) => { const c: [number, number][] = [[0, 0], [30, 0], [30, 20], [0, 20]]; return { id, type: "line" as const, from: c[i]!, to: c[(i + 1) % a.length]! }; }) };
+    const hole = (id: string, x: number) => ({ title: id, plane: { ...box.plane, origin: [0, 0, 10] as [number, number, number] }, elements: [{ id: "c", type: "circle" as const, center: [x, 10] as [number, number], radius: 2 }] });
+    const made = await b.call("niulang.feature.add", { item: "q105", itemTitle: "Q105", feature: { feature: "pad", title: "Block", sketch: box, length: 10 } });
+    const body = made.body.id;
+    await b.call("niulang.feature.add", { item: "q105", feature: { feature: "pocket", title: "Left", sketch: hole("Left", 6), type: "through-all" } });
+    const was = await b.call("niulang.feature.add", { item: "q105", feature: { feature: "pocket", title: "Right", sketch: hole("Right", 24), type: "through-all" } });
+    const seen = await b.call("niulang.body.faces", { body });
+    const right = seen.faces.find((f) => f.surface === "cylinder" && Math.abs(f.at[0] - 24) < 1e-3)!.face;
+    // Elsewhere the part gets another form: the left hole goes.
+    await b.call("niulang.feature.suppress", { feature: "Left", suppressed: true } as never);
+    const refs = async () => (await b.call("niulang.item.get", { item: "q105" })).bodies[0]!.refs.map((r) => r.name).sort();
+    const names = await refs(), rowsNow = async () => (await b.call("niulang.body.get", { body })).features.length, n = await rowsNow();
+    await expect(b.call("niulang.direct", { op: "delete-faces", body, pick: [right], shape: seen.shape })).rejects.toThrow(/changed since those faces were picked.*pick them again/);
+    await expect(b.call("niulang.ref.name", { body, name: "Mine", faces: [right], shape: seen.shape })).rejects.toThrow(/changed since/);
+    const tool = NIULANG_TOOLS.find((t) => t.name === "niulang_ref_name")!;
+    await expect(tool.run({ body, name: "Mine", faces: [right], shape: seen.shape }, ((m: string, p: object) => b.call(`niulang.${m}` as never, p as never)) as never)).rejects.toThrow(/changed since/);
+    expect(await refs()).toEqual(names);
+    expect(await rowsNow()).toBe(n);
+    // Counted on the shape it has now, the right hole is the one that goes.
+    const now = await b.call("niulang.body.faces", { body });
+    const pick = now.faces.find((f) => f.surface === "cylinder" && Math.abs(f.at[0] - 24) < 1e-3)!.face;
+    const a = await b.call("niulang.direct", { op: "delete-faces", body, pick: [pick], shape: now.shape });
+    expect(a.tree.result!.volume).toBeCloseTo(30 * 20 * 10, 3);
+    expect(was.tree.result!.volume).toBeLessThan(30 * 20 * 10 - 1);
+  }, 180_000);
+
   it("Ben pushes the lid's top 2 mm out: picked by number, named for him, the ref outlives the edit", async () => {
     const b = await join_(url, ben);
     const step = await readStep(join(dir, MECH, "imported/lid.step"));

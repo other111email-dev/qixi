@@ -208,3 +208,12 @@ describe("Simulations count runs in the one run shape (Qixi Q0016, batch 31 revi
     expect(sims.children!.map((c) => [c.label, c.note])).toEqual([["ac", "1 run"], ["tran", "2 runs"]]);
   });
 });
+
+describe("The cell's views in words, for agents (Qixi Q0072)", () => {
+  const said = (views: string[]) => itemsText({ ...designItems(project(), { id: "my/amp", label: "amp" }), views } as never).split("\n").find((l) => l.startsWith("Views"));
+  it("a breadboard is in the Assembly, never a row", () => {
+    expect(said(["schematic", "breadboard"])).toMatch(/: schematic, assembly\. Its breadboard is in the assembly\.$/);
+    expect(said(["schematic", "assembly", "breadboard"])).toMatch(/: schematic, assembly\. Its breadboard/);
+    expect(said(["schematic", "assembly"])).toMatch(/: schematic, assembly\.$/);
+  });
+});

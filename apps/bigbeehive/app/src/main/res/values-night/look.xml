@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Qixi's own colours: packages/ui/src/palettes/shared.css. Mixed ones (`soft`, `bubble`) are worked out from it. -->
+<resources>
+    <color name="bg">#16142a</color>
+    <color name="fg">#ebe8fb</color>
+    <color name="muted">#a9a4c9</color>
+    <color name="bar">#201d38</color>
+    <color name="border">#37325a</color>
+    <color name="accent">#b39aff</color>
+    <color name="on_a">#6a46bf</color>
+    <color name="on_b">#3160b5</color>
+    <color name="on_c">#a33a74</color>
+    <color name="title_a">#372e60</color>
+    <color name="title_b">#2a3560</color>
+    <color name="title_c">#462c50</color>
+    <color name="bubble">#30294f</color>
+    <color name="warn">#f0b955</color>
+    <color name="person_1">#7fb2ff</color>
+    <color name="person_2">#ff8fc8</color>
+    <color name="person_3">#7ed787</color>
+    <color name="person_4">#c9a2ff</color>
+    <color name="person_5">#ff9d7a</color>
+    <color name="person_6">#b9c3d1</color>
+    <bool name="day">false</bool>
+</resources>

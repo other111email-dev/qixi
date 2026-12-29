@@ -44,9 +44,10 @@ function writeAtomic(file: string, text: string) {
 
 /** A model's answer as the template's words: the JSON object in it. */
 export function parseTranslation(text: string): Partial<AnswerText> {
-  const m = /\{[\s\S]*\}/.exec(text);
-  if (!m) throw new Error("The model's answer has no JSON object");
-  const o = JSON.parse(m[0]) as Record<string, unknown>;
+  const from = text.indexOf("{"), to = text.lastIndexOf("}");
+  const json = from >= 0 && to > from ? text.slice(from, to + 1) : undefined;
+  if (!json) throw new Error("The model's answer has no JSON object");
+  const o = JSON.parse(json) as Record<string, unknown>;
   const out: Partial<AnswerText> = {};
   for (const k of ["question", "intro", "step", "causes", "outro"] as const) if (typeof o[k] === "string") out[k] = o[k] as string;
   return out;

@@ -19,7 +19,7 @@ test.afterEach(async ({ page }) => {
   await page.emulateMedia({ colorScheme: null });
   if (c && made.length) await c.call("files.delete", { paths: [...made], root: "kb", why: "b38-b10 spec cleanup", confirm: true }).catch(() => undefined);
   made.length = 0;
-  if (c && prefsBefore) await c.call("prefs.set", { prefs: { workspace: prefsBefore.workspace ?? { zhinu: [] }, recent: prefsBefore.recent ?? { zhinu: [] } } as Prefs }).catch(() => undefined);
+  if (c && prefsBefore) await c.call("prefs.set", { prefs: { workspace: prefsBefore.workspace ?? { cells: [] }, recent: prefsBefore.recent ?? { zhinu: [] } } as Prefs }).catch(() => undefined);
   c?.close();
   c = undefined;
   prefsBefore = undefined;

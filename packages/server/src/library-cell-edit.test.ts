@@ -185,7 +185,7 @@ describe("library benches in libraries/testbenches/ (make_testbench, Qixi Q0045)
   it("the bench opens like any cell (its schematic in the library folder) and can place its part", async () => {
     const b = await connect(ben);
     const r = await b.call("cell.open", { id: "my/solenoid-pull-in" });
-    expect(r.designId).toBe("my/solenoid-pull-in");
+    expect(r.designId).toBe("solenoid-pull-in"); // opened by its old name (Q0084)
     await b.call("dispatch", { commands: { type: "libraries.setStack", args: { stack: [{ library: "parts", policy: "prefer" }] } } });
     const placed = await b.call("libraries.place", { library: "parts", cell: "MU-SOL-12", at: { x: 50, y: 50 } });
     expect(placed.offBoard?.plugsInto).toBe("JST PH 2-pin housing");
@@ -202,7 +202,8 @@ describe("library benches in libraries/testbenches/ (make_testbench, Qixi Q0045)
     expect(t.isError, t.text).toBeFalsy();
     expect(t.text).toMatch(/in library parts/);
     expect(existsSync(join(WS, "libraries/parts/coil-driver/views/schematic"))).toBe(true);
-    expect((await a.call("state.get", {}))?.designId).toBe("my/coil-driver");
+    expect((await a.call("state.get", {}))?.designId).toBe("coil-driver");
+    expect((await a.call("cell.open", { id: "my/coil-driver" })).designId).toBe("coil-driver"); // its old name
     for (const library of ["nope", "../projects", "..", "_kb"]) {
       await expect(a.call("cell.create", { name: "x", library })).rejects.toThrow(/No library|can't be/);
     }
@@ -235,8 +236,8 @@ describe("library benches in libraries/testbenches/ (make_testbench, Qixi Q0045)
     expect(meta["formerPaths"]).toEqual(["projects/pilot/hdr-bench"]);
     expect(existsSync(join(WS, "projects/pilot/hdr-bench"))).toBe(false);
     expect((await a.call("libraries.view", { library: "parts", cell: "MU-HDR-2" })).benches.map((b) => b.test)).toEqual(["header-mate-fit"]);
-    // It still opens, by its folder name; its old path still finds it.
-    expect((await a.call("cell.open", { id: "my/header-mate-fit" })).designId).toBe("my/header-mate-fit");
+    // Its id stays (Q0084); its new folder's name and the names it had before still open it.
+    for (const id of ["hdr-bench", "my/header-mate-fit", "my/hdr-bench"]) expect((await a.call("cell.open", { id })).designId).toBe("hdr-bench");
     expect((await a.call("sim.testbench.list", { cell: "projects/pilot/hdr-bench" })).bench?.tests).toEqual([hdr]);
     // The open cell isn't renamed under its window.
     await a.call("cell.create", { name: "open one", project: "pilot" });

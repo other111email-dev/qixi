@@ -22,6 +22,7 @@
  * Not a cache: one folder per run, removed in `finally` (a crash leaves one `zhinu-kicad-config-*` folder in the
  * temp dir; safe to delete). Its size is the person's KiCad config folder (372 KB on Ben's machine, 2026-12-20).
  */
+import { severalKbs } from "./several.ts";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync } from "node:fs";
 import { execFile, execFileSync, type ExecFileOptions, type ExecFileSyncOptions } from "node:child_process";
 import { homedir, tmpdir } from "node:os";
@@ -143,6 +144,8 @@ export function runKicadCliSync(args: string[], opts: ExecFileSyncOptions = {}, 
 
 /** Run kicad-cli (async) with a throwaway config; as {@link runKicadCliSync}. */
 export async function runKicadCli(args: string[], opts: ExecFileOptions = {}, bin?: string): Promise<{ stdout: string; stderr: string }> {
+  // Outside the box simulations run in, on files that a knowledge base's people write (Q0140, point 8).
+  if (severalKbs()) throw new Error("KiCad's program isn't used on a server with several knowledge bases");
   const exe = which(opts.env ?? process.env, bin);
   if (!exe) throw notInstalled();
   const cfg = kicadCliConfig(opts.env ?? process.env);

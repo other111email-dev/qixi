@@ -1,0 +1,36 @@
+{
+  "summary": {
+    "text": "About ten times a second it sends the HC-SR04 a trigger pulse of 10 microseconds on D9 and measures how long the echo on D10 stays high. That time divided by 58 is the distance in centimetres, sent over serial at 9600 baud; with no echo within 30 ms it sends \"nothing\".",
+    "by": {
+      "kind": "agent",
+      "id": "examples-build",
+      "model": "claude-opus-5-6",
+      "provider": "anthropic (cloud)",
+      "onBehalfOf": "Ben",
+      "role": "engineer"
+    },
+    "at": "2026-12-26T00:18:10.450Z",
+    "sourceHash": "086c7b197c1b783b"
+  },
+  "build": {
+    "ok": true,
+    "at": "2026-12-26T00:18:10.503Z",
+    "sourceHash": "086c7b197c1b783b",
+    "tool": "Arduino AVR core 1.8.6, avr-gcc 7.3.0",
+    "hex": "build/distance-meter.hex",
+    "elf": "build/distance-meter.elf",
+    "problems": [],
+    "pinsSeen": [
+      {
+        "pin": "D9",
+        "uses": [
+          "output"
+        ]
+      }
+    ]
+  },
+  "built": {
+    "distance-meter.elf": "16665e1c08e97e4e99532ff7b99916fa45e398e42e67d62b8790bee5e18bb241",
+    "distance-meter.hex": "7f63b65cd5137fc62dfa6c1bef736a6381eb29168f2febb11f720906b03603bd"
+  }
+}

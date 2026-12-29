@@ -76,15 +76,16 @@ export function historyLines(batches: readonly HistoryBatch[], f: HistoryFilter,
     // "layout" / "board": the layout's own history (D0318); "schematic": the rest.
     const k = f.kind?.trim().toLowerCase();
     if ((k === "layout" || k === "board") && b.area !== "layout") continue;
-    if (k === "schematic" && b.area === "layout") continue;
+    if ((k === "files" || k === "programs") && b.area !== "files") continue;
+    if (k === "schematic" && b.area) continue;
     const from = Date.parse(b.from), to = Date.parse(b.to);
     if (since !== undefined && !Number.isNaN(to) && to < since) continue;
     if (until !== undefined && !Number.isNaN(from) && from > until) continue;
     for (const c of [...b.changes].reverse()) {
-      if (kindRe && k !== "layout" && k !== "board" && k !== "schematic" && !kindRe.test(c.text)) continue;
+      if (kindRe && k !== "layout" && k !== "board" && k !== "schematic" && k !== "files" && k !== "programs" && !kindRe.test(c.text)) continue;
       if (f.part && !mentions(c.text, f.part)) continue;
       if (f.text && !`${c.text} ${c.why ?? ""}`.toLowerCase().includes(f.text.toLowerCase())) continue;
-      lines.push(`#${b.area === "layout" ? "L" : ""}${b.batch} ${stamp(b.to)} ${who(b.actor)}: ${clip(c.text, 110)}${c.why && c.why !== c.text ? ` (why: ${clip(c.why, 60)})` : ""}`);
+      lines.push(`#${b.area === "layout" ? "L" : b.area === "files" ? "F" : ""}${b.batch} ${stamp(b.to)} ${who(b.actor)}: ${clip(c.text, 110)}${c.why && c.why !== c.text ? ` (why: ${clip(c.why, 60)})` : ""}`);
     }
   }
   return { lines, problems };
@@ -93,7 +94,7 @@ export function historyLines(batches: readonly HistoryBatch[], f: HistoryFilter,
 export const HISTORY_TOOLS: ToolDef[] = [
   tool(
     "cell_history",
-    'What changed in the open cell: who did it (a person, an AI model), when, what and why, newest first, one short line per change. Filters (all optional, combined): who ("ai", "human", a name or model id), since / until ("today", "yesterday", "3h", "2d", or a date), kind ("parts", "wiring", "notes", "knowledge", "proposals", "sheets", "layout" for edits, proposals, keeps and drops on the board, "schematic", or any word such as "deleted"), part (a designator or net name: R1 matches R1 and R1.2, not R10), text (words in the change or its reason). Paging: limit (default 30) and offset. "#121" is the saved batch number (one per person or agent per save); "#L12" a layout change (views/layout/history/YYYY-MM.jsonl). Also says where the history file is, so you can point the person to it. Use it for "what did you change on RV1 yesterday?", "who moved C3?", "what happened while I was away?".',
+    'What changed in the open cell: who did it (a person, an AI model), when, what and why, newest first, one short line per change. Filters (all optional, combined): who ("ai", "human", a name or model id), since / until ("today", "yesterday", "3h", "2d", or a date), kind ("parts", "wiring", "notes", "knowledge", "proposals", "sheets", "layout" for edits, proposals, keeps and drops on the board, "schematic", "files" for programs and text files changed by hand, or any word such as "deleted"), part (a designator or net name: R1 matches R1 and R1.2, not R10), text (words in the change or its reason). Paging: limit (default 30) and offset. "#121" is the saved batch number (one per person or agent per save); "#L12" a layout change (views/layout/history/YYYY-MM.jsonl), "#F3" a program or text file. Also says where the history file is, so you can point the person to it. Use it for "what did you change on RV1 yesterday?", "who moved C3?", "what happened while I was away?".',
     {
       who: z.string().optional(),
       since: z.string().optional(),

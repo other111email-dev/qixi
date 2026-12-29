@@ -8,13 +8,14 @@
  */
 import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { gf180DemoLayout, writeGds } from "@zhinu/board";
+import { writeGds } from "@zhinu/board";
+import { gf180DemoLayout } from "@zhinu/board/testing";
 import type { LibSymbol, SessionClient } from "@zhinu/core";
 import { boardDirOf } from "./cell-views.ts";
 
 const REPO = join(import.meta.dirname, "../../..");
 
-export const ITEMS_DESIGNS = { ic: "my/amp_core", die: "my/usb_phy", pkg: "my/hub_package" } as const;
+export const ITEMS_DESIGNS = { ic: "amp_core", die: "usb_phy", pkg: "hub_package" } as const;
 
 /** Wait until the design's folder has been saved (autosave), then return it. */
 async function folderOf(c: SessionClient): Promise<string> {
@@ -35,6 +36,9 @@ export async function makeItemsDesigns(c: SessionClient): Promise<{ workspace: s
   const as = (base: LibSymbol, libId: string): LibSymbol => ({ ...base, libId });
 
   const make = async (name: string, parts: [LibSymbol, string, number][], board: { gds?: true; pcb?: string }) => {
+    // One set for everybody on this server (Qixi Q0101): made by the first test that needs it.
+    const { there } = await c.call("cell.named", { name });
+    if (there) return (await c.call("cell.open", { id: there.cell }), folderOf(c));
     await c.call("cell.create", { name });
     const s = (await c.call("state.get", {}))!;
     let x = 25.4;

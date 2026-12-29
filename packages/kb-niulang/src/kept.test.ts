@@ -74,6 +74,7 @@ describe("the kept knowledge base (handlers on a copy of the ECC83 knowledge bas
   let h: H;
   beforeAll(async () => {
     process.env.ZHINU_CONFIG_DIR = mkdtempSync(join(tmpdir(), "niulang-cfg-"));
+    process.env.QIXI_CURA = ""; // none: "every read" below must not slice with, or open, the person's own Cura
     dir = mkdtempSync(join(tmpdir(), "niulang-kept-"));
     cpSync(FIXTURE, dir, { recursive: true });
     h = makeHandlers(dir, { writerKind: "human" });
@@ -125,6 +126,21 @@ describe("the kept knowledge base (handlers on a copy of the ECC83 knowledge bas
       writeFileSync(path, text);
     }
   });
+
+  it("ink drawn on the 3D view leaves it kept: nothing Niulang makes is read from it (Qixi Q0107)", async () => {
+    await h["item.get"]({ item: PART });
+    const before = statsOf(h).reads;
+    mkdirSync(join(dir, "chat", "ink"), { recursive: true });
+    await h["item.get"]({ item: PART }); // chat/ itself may be new
+    const reads = statsOf(h).reads;
+    expect(reads - before).toBeLessThanOrEqual(1);
+    writeFileSync(join(dir, "chat", "ink", "view-x.json"), JSON.stringify({ schemaVersion: 3, id: "ink-x", kind: "ink", space: "x", marks: [] }));
+    await h["item.get"]({ item: PART });
+    expect(statsOf(h).reads).toBe(reads);
+    writeFileSync(join(dir, "chat", "note.md"), "# Not ink\n");
+    await h["item.get"]({ item: PART });
+    expect(statsOf(h).reads).toBe(reads + 1);
+  }, 120_000);
 
   it("a same-size change inside one clock tick, its time set back, is still seen (racy files hashed, batch 41 n3)", async () => {
     const path = join(dir, ENCLOSURE_README);

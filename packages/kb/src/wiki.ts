@@ -212,7 +212,7 @@ const INDEX_WORD: Record<WikiIndexKey, string> = {
 };
 /** The kinds an index lists (records), when it lists records. */
 const INDEX_KINDS: Partial<Record<WikiIndexKey, string[]>> = {
-  groups: ["group"], chains: ["chain"], equations: ["equation"], probes: ["probe", "expected"], fmea: ["failure-mode", "failure"], answers: ["answer-template", "answer-override", "walkthrough"],
+  groups: ["group"], chains: ["chain"], equations: ["equation"], probes: ["probe", "expected"], fmea: ["failure-mode", "failure"], answers: ["answer-template", "answer-override", "walkthrough", "assembly-walkthrough"],
   interfaces: ["interface"], measurements: ["measurement"], intent: ["intent"], decisions: ["decision"], experience: ["experience"],
   notes: ["note", "fact", "export-notes", "observation", "doubt", "attempt", "question", "reply", "behaviour", "fault-note", "release-rules"],
 };
@@ -356,6 +356,8 @@ export interface WikiVerdict {
   level: string;
   note?: string;
   how?: string;
+  /** It came in a project file (Q0063): whose. `by` says so too. */
+  said?: string;
 }
 
 /** A record's verdicts (v1, Q0040: `prov.ver.history`), oldest first. */
@@ -363,7 +365,8 @@ export function verdictsOf(n: KnowledgeNode): WikiVerdict[] {
   const ver = ((n.prov ?? {}) as { ver?: { history?: unknown } }).ver;
   return arr<Record<string, unknown>>(ver?.history).map((h) => ({
     ...(str(h.at) ? { at: str(h.at)! } : {}),
-    by: str(h.by) ?? "unknown",
+    by: `${str(h.by) ?? "unknown"}${str(h.said) ? `, says ${str(h.said)}'s file` : ""}`,
+    ...(str(h.said) ? { said: str(h.said)! } : {}),
     // Only a model's verdict says `kind: "model"`; a person's has no kind (packages/core/src/provenance.ts), so absent is a person (b9 fix).
     who: h.kind === "model" ? ("model" as const) : ("person" as const),
     level: str(h.level) ?? "unverified",
@@ -373,7 +376,10 @@ export function verdictsOf(n: KnowledgeNode): WikiVerdict[] {
 }
 /** The record's verification now: a person's last verdict settles it, else the last verdict, else unverified. */
 export function levelOf(n: KnowledgeNode): { level: string; by?: string; who?: "person" | "model" } {
-  const v = verdictsOf(n);
+  const every = verdictsOf(n), v = every.filter((x) => !x.said);
+  // Only told by a project file: nothing here is verified by it; a doubt stands.
+  const told = every.at(-1);
+  if (!v.length && told?.said) return { level: told.level === "disputed" ? "disputed" : "unverified", by: told.by };
   const person = [...v].reverse().find((x) => x.who === "person");
   const last = person ?? v[v.length - 1];
   const flat = ((n.prov ?? {}) as { verification?: { level?: string; by?: string } }).verification;
@@ -645,7 +651,7 @@ function homePage(ix: WikiIndex): WikiPage {
   info.push({ section: "Knowledge" }, { label: "Records", value: [String(all.length)] }, { label: "Verified by a person", value: [String(all.filter((n) => levelOf(n).who === "person" && levelOf(n).level === "verified").length)] });
   if (src.netlist) pillList.push({ label: "Schematic", hint: "Opens the schematic window", do: { act: "schematic" } });
   if (src.model?.features?.length || src.model?.bodies?.length) pillList.push({ label: "Show in 3D", hint: "Opens the cell in Niulang's 3D window; your view stays where it is", do: { act: "show3d", subject: `cell:${src.name}` } });
-  if (src.model?.drawing) pillList.push({ label: "Open drawing", hint: "Opens the cell's drawing in Niulang", do: { act: "drawing" } });
+  if (src.model?.drawing) pillList.push({ label: "Open drawing", hint: "Opens the cell's drawing", do: { act: "drawing" } });
   for (const r of runsOf(ix, ix.byKind.get("probe") ?? []).slice(0, 2)) pillList.push(runPill(ix, r)!);
 
   // Purpose / How it works / Limits (the overview record, Q0043: no invented values; what's missing stays missing).
@@ -803,7 +809,7 @@ function partPage(ix: WikiIndex, p: Part): WikiPage {
   const probes = recs.filter((n) => n.kind === "probe" || n.kind === "expected");
   const fmea = recs.filter((n) => n.kind === "failure-mode" || n.kind === "failure");
   const equations = (ix.byKind.get("equation") ?? []).filter((e) => arr<AboutSubject>(e.about).some((s) => group && s.subject === `group:${group.id}`) || JSON.stringify((e as { equation?: unknown }).equation ?? {}).includes(`${p.ref} (`));
-  const notes = recs.filter((n) => !["role", "group", "chain", "probe", "expected", "failure-mode", "failure", "walkthrough", "answer-template"].includes(n.kind));
+  const notes = recs.filter((n) => !["role", "group", "chain", "probe", "expected", "failure-mode", "failure", "walkthrough", "assembly-walkthrough", "answer-template"].includes(n.kind));
   const blocks: WikiBlock[] = [];
   const stageOf = (c: KnowledgeNode) => {
     const st = arr<{ name?: string; from?: number; to?: number }>((c as { stages?: unknown }).stages);
@@ -901,7 +907,7 @@ function netPage(ix: WikiIndex, name: string): WikiPage {
   const role = recs.find((n) => n.kind === "role") ?? recs.find((n) => n.kind === "behaviour");
   const chains = recs.filter((n) => n.kind === "chain");
   const probes = recs.filter((n) => n.kind === "probe" || n.kind === "expected");
-  const notes = recs.filter((n) => !["role", "chain", "probe", "expected", "failure-mode", "walkthrough", "group"].includes(n.kind) && n !== role);
+  const notes = recs.filter((n) => !["role", "chain", "probe", "expected", "failure-mode", "walkthrough", "assembly-walkthrough", "group"].includes(n.kind) && n !== role);
   const blocks: WikiBlock[] = [];
   blocks.push(role?.text ? { p: linkText(ix, role.text, name) } : { p: [`No role is written for ${name} yet.`], muted: true });
   if (probes.length) {
@@ -1068,7 +1074,7 @@ function modelPage(ix: WikiIndex, kind: "feature" | "body" | "face" | "mate", id
     if (f.sketch) {
       const sk = m.sketches?.find((s) => s.id === f.sketch);
       blocks.push({ h: "Sketch" }, { p: [`Drawn on ${sk?.title ?? f.sketch}.`] });
-      pl.push({ label: "Open sketch", hint: "Opens the sketch in Niulang", do: { act: "sketch", id: f.sketch } });
+      pl.push({ label: "Open sketch", hint: "Opens the sketch", do: { act: "sketch", id: f.sketch } });
     }
     if (deps.length) blocks.push({ h: "What depends on it" }, { p: ["Later features on the same body: ", ...joinWords(deps.slice(0, 8).map((d) => ({ to: `feature:${d.id}`, text: d.title ?? d.id }))), "."] });
     // Why it is there and why it changed (Niulang D0098), oldest first: the card's Knowledge fold had them (fixK9).
@@ -1097,7 +1103,7 @@ function modelPage(ix: WikiIndex, kind: "feature" | "body" | "face" | "mate", id
     title = x.title ?? x.id;
     info.push(...rows(row("Kind", x.kind), row("Between", [x.a, x.b].filter(Boolean).join(" and ") || undefined)));
     if (x.text) blocks.push({ p: [x.text] });
-    pl.push({ label: "Open in assembly", hint: "Opens the assembly in Niulang", do: { act: "assembly" } });
+    pl.push({ label: "Open in assembly", hint: "Opens the assembly in 3D", do: { act: "assembly" } });
   }
   if (intents.length) {
     blocks.unshift({ h: "Design intent" }, { list: intents.map((n) => [linkTo(n, n.text ?? recordTitle(n))]) });
@@ -1108,7 +1114,7 @@ function modelPage(ix: WikiIndex, kind: "feature" | "body" | "face" | "mate", id
   const other = recs.filter((n) => n.kind !== "intent" && n.kind !== "measurement");
   if (other.length) blocks.push({ h: "Decisions and notes" }, { list: other.map((n) => [linkTo(n, n.text ?? recordTitle(n))]) });
   if (!blocks.length) blocks.push({ p: [`Nothing is written about this ${kind} yet.`], muted: true });
-  if (m.drawing) pl.push({ label: "Open drawing", hint: "Opens the cell's drawing in Niulang", do: { act: "drawing" } });
+  if (m.drawing) pl.push({ label: "Open drawing", hint: "Opens the cell's drawing", do: { act: "drawing" } });
   const word = { feature: "Feature", body: "Body", face: "Face", mate: "Mate" }[kind];
   return { key, title, lede: [`${word} of ${ix.src.name}.`], crumbs: [INDEX_WORD[under], title], under, infobox: { title, rows: info, pills: pl }, blocks, records: recs.map((n) => n.id) };
 }

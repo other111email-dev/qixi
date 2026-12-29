@@ -11,7 +11,7 @@
  * Links are never followed: a knowledge folder or file that is a symbolic link is refused for writing.
  */
 import { randomInt } from "node:crypto";
-import { appendFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "./confined-fs.ts";
 import { basename, dirname, join, relative, sep } from "node:path";
 import {
   appendHistoryMany, combinedKnowledgeText, diffKnowledge, isKnowledgePath, historyMonthFile, historyTime, KB_BACKUPS_DIR, KB_CONFIG_PATH, KNOWLEDGE_FILES, KNOWLEDGE_HISTORY_DIR, knowledgeFileOf as knowledgeFileOfKind, knowledgeHistoryEntry, LEGACY_KNOWLEDGE_FILE, readHistory, readKnowledgeFile, readKnowledgeHistory, readKnowledgeTexts,
