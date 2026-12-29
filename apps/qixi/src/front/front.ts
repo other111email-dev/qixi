@@ -247,6 +247,8 @@ export async function startFront(o: FrontOptions): Promise<Front> {
       r.pipe(res);
     });
     up.on("error", (e) => (res.headersSent ? res.destroy() : gone() ? undefined : away(req, res, e)));
+    // Neither an answer nor an error: it switched to something nobody asked for (101), which Node closes without a word.
+    up.once("close", () => { if (!res.headersSent && !gone()) plain(res, 502, NO_ANSWER); });
     res.once("close", () => up.destroy());
     if (body === "none") up.end();
     else req.pipe(up);

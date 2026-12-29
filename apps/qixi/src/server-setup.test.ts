@@ -1366,6 +1366,7 @@ writeFileSync(out + "/program.json", JSON.stringify({ build: { ok: true } }, nul
     // Also when Qixi was off; then it stays off.
     file(at("off"), "");
     await second();
+    commands(); // of the restore
     expect(run("backup").code).toBe(0);
     const off = commands();
     expect([off.some((c) => /stop .*qixi-kb@/.test(c)), off.some((c) => /start qixi\.service/.test(c))]).toEqual([true, false]);

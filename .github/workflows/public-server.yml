@@ -309,7 +309,6 @@ jobs:
             ssh server "printf '.subckt half a b\nR1 a b 1k\n.ends\n' >/var/lib/qixi/$1/projects/half.lib; chown qixi-kb-$2: /var/lib/qixi/$1/projects/half.lib"
             try model "$2" "/var/lib/qixi/$1/projects/half.lib"
           done
-          ssh server "~/qixi/scripts/server-try-walls.sh litter $id"
           node scripts/server-try.mjs "$URL" "$("$RUNNER_TEMP/invite" Owner owner)"   # simulations, Python, a STEP file in the shared one
           "$RUNNER_TEMP/timed" "backup of several" ssh server qixi-server backup
           file=$(ssh server 'ls /var/backups/qixi/qixi-*.tar.gz' | tail -1)
@@ -327,7 +326,12 @@ jobs:
           try add lamp-after
           ssh server qixi-server restore "$file"
           try look --has lamp-before --not lamp-after
+          # With links, a pipe, holes and folders without a path in it: a backup of that, put back whole.
+          ssh server "~/qixi/scripts/server-try-walls.sh litter $id"
+          "$RUNNER_TEMP/timed" "backup of what somebody littered" ssh server qixi-server backup
+          ssh server 'qixi-server restore "$(ls /var/backups/qixi/qixi-*.tar.gz | tail -1)"'
           ssh server "~/qixi/scripts/server-try-walls.sh littered $id"
+          try look --has lamp-before --not lamp-after
           "$RUNNER_TEMP/timed" "back to a version with one user" ssh server qixi-server back
           walls | tee said.txt
           grep -q "^qixi 700 /var/lib/qixi/kbs/$id$" said.txt

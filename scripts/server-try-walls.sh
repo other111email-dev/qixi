@@ -148,9 +148,9 @@ for n in 10.77.0 172.20.7 192.168.77 100.64.7; do net "reach another machine at 
 kill "$near"; ip link del near; ip netns del neighbour
 # Where a provider hands out a machine's secrets: something answers there for this.
 ip address add 169.254.169.254/32 dev lo
-python3 -m http.server --bind 169.254.169.254 80 >/dev/null 2>&1 & meta=$!
+python3 -m http.server --bind 169.254.169.254 8098 >/dev/null 2>&1 & meta=$!
 sleep 2
-net "reach the address of a machine's secrets" 169.254.169.254 80
+net "reach the address of a machine's secrets" 169.254.169.254 8098
 kill "$meta"; ip address del 169.254.169.254/32 dev lo
 inside python3 -c 'import socket; print(socket.getaddrinfo("github.com", 443)[0][4][0])' && ok "names are found" || fail "no names: $(tail -1 /tmp/said)"
 inside python3 -c "$tcp" github.com 443 && ok "the internet is there, for people's own AI keys" || fail "no internet: $(tail -1 /tmp/said)"

@@ -30,9 +30,10 @@ const ask = (path, headers, body) => new Promise((ok, no) => {
   const r = (outside ? secure : request)({ host: to?.hostname ?? "127.0.0.1", port: outside ? to.port || 443 : where, path, method: body ? "POST" : "GET", headers: { ...proxy, ...headers, ...(body ? { origin: kept.origin, "content-type": "application/json" } : {}) } }, (res) => {
     let text = "";
     res.on("data", (d) => (text += d));
+    res.on("error", no).on("close", () => no(new Error("cut off")));
     res.on("end", () => ok({ status: res.statusCode, text, cookie: String(res.headers["set-cookie"] ?? "").split(";")[0] }));
   });
-  r.on("error", no);
+  r.on("error", no).setTimeout(60_000, () => r.destroy(new Error("no answer in a minute")));
   r.end(body && JSON.stringify(body));
 });
 const failed = [];
@@ -69,6 +70,7 @@ if (what === "copy") {
 if (what === "lied") {
   const said = [];
   for (let i = 0; i < 24; i++) said.push(await ask(`/k/${kept.id}/api/whoami`, { cookie: kept.editor }).then((r) => r.status, (e) => e.code ?? e.message));
+  check("each is answered or cut off", !said.includes("no answer in a minute"), said.length);
   check("an answer that is none is refused", said.includes(502), said);
   const shared = await ask("/k/shared/api/whoami", { cookie: kept.owner });
   check("the shared one answers all the while", shared.status === 200, `HTTP ${shared.status}`);

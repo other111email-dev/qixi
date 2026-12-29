@@ -20,6 +20,7 @@ describe.skipIf(!here)("the release's checks", () => {
     put("release/exclude.txt", "release/\nscripts/\n");
     put("release/check-patterns.txt", `# home\n${home}\\b\n`);
     put("release/check-allow.txt", "");
+    put("release/check-allow-words.txt", "");
     put("release/ignored-allow.txt", "# meant to go out\nnotes/kept.local\n");
     put(".gitignore", "*.local\n");
     put("README.md", "hello\n");
