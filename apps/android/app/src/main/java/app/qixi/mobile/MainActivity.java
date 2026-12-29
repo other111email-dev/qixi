@@ -290,6 +290,11 @@ public final class MainActivity extends Activity {
         web.loadUrl(url);
     }
 
+    /** An address without what comes after #, which no server hears of. */
+    private static String page(String url) {
+        return url == null ? "" : url.split("#", 2)[0];
+    }
+
     private boolean ours(String url) {
         return server().equals(Address.origin(url));
     }
@@ -301,7 +306,10 @@ public final class MainActivity extends Activity {
             Uri uri = request.getUrl();
             String url = uri.toString(), scheme = String.valueOf(uri.getScheme());
             if (ours(url)) {
-                if (!Address.path(url).equals("/sign-in/app")) return false;
+                if (!Address.path(url).equals("/sign-in/app")) {
+                    wanted = url;
+                    return false;
+                }
                 outside(uri, true);
                 return true;
             }
@@ -353,8 +361,9 @@ public final class MainActivity extends Activity {
             handler.cancel();
             if (!ours(error.getUrl())) return;
             unsafe = Address.origin(error.getUrl());
-            // Over a page that is open only if that page itself was to load (onReceivedError), not for a picture in it.
-            if (cover.getVisibility() == View.VISIBLE && !asksServer) sayAway();
+            // Over an open page only if a page was to load, not for a picture in it. Android says no more after this: without
+            // a word here the old page would stay as if it had loaded again.
+            if (cover.getVisibility() == View.VISIBLE || page(error.getUrl()).equals(page(wanted)) || page(error.getUrl()).equals(page(view.getUrl()))) sayAway();
         }
 
         @Override

@@ -134,6 +134,8 @@ async function check(what: string, run: () => Promise<void>): Promise<void> {
     console.log(`ok    ${what} (${Math.round((Date.now() - t) / 1000)} s)`);
   } catch (e) {
     failures.push(what);
+    // As it was: one failure isn't to look like seven.
+    q.front.setSecureContext(tls);
     console.log(`FAILS ${what}: ${(e as Error).message}`);
     try {
       shot(`failed-${what.replace(/\W+/g, "-").slice(0, 40)}`);
@@ -332,6 +334,14 @@ await check("a certificate that isn't the server's is never let through", async 
   await see(/isn't safe/);
   q.front.setSecureContext(tls);
   await tap(/^Try again$/, /Button/);
+  await inside();
+  // And on the way to another page of it.
+  q.front.setSecureContext(selfSignedCert(["qixi.test"], ["127.0.0.1"]));
+  q.front.closeAllConnections();
+  await page(`(setTimeout(() => location.assign("/niulang/"), 50), 1)`);
+  await see(/isn't safe/);
+  q.front.setSecureContext(tls);
+  await server(q.base);
   await inside();
 });
 

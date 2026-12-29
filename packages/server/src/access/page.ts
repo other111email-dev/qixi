@@ -150,8 +150,8 @@ b.onclick = async () => {
     const a = await fetch("/sign-in", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ${what}: true }) }), r = await a.json();
     if (r.in) return on();
     p.textContent = r.text || r.error || "That didn't work. Try again.";
-    document.querySelector("main > a")?.remove();
-    if (r.title) document.title = document.querySelector("h1").textContent = r.title;
+${what === "add" ? `    document.querySelector("main > a").remove();
+` : ""}    if (r.title) document.title = document.querySelector("h1").textContent = r.title;
     if (r.waits) return wait(r.waits);
     // Answered, or this page is of no use any more (too old, the server started again, turned off): the button leads back to signing in.
     if (r.title || a.status === 400 || a.status === 409) { b.textContent = "Back to Qixi"; b.onclick = on; }
