@@ -48,15 +48,8 @@ jobs:
           export JAVA_HOME="$JAVA_HOME_21_X64" QIXI_ANDROID_KEYS="$RUNNER_TEMP/throwaway.jks" QIXI_ANDROID_KEYS_PASSWORD="$(openssl rand -hex 16)"
           "$JAVA_HOME/bin/keytool" -genkeypair -keystore "$QIXI_ANDROID_KEYS" -storepass "$QIXI_ANDROID_KEYS_PASSWORD" -keypass "$QIXI_ANDROID_KEYS_PASSWORD" \
             -alias qixi -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=Qixi test build (throwaway key)"
-          "$RUNNER_TEMP/gradle-$GRADLE_VERSION/bin/gradle" --no-daemon --console=plain :app:lintRelease :app:assembleRelease
+          "$RUNNER_TEMP/gradle-$GRADLE_VERSION/bin/gradle" --no-daemon --console=plain $([ -f gradle/verification-metadata.xml ] || echo --write-verification-metadata sha256) :app:lintRelease :app:assembleRelease
           rm -f "$QIXI_ANDROID_KEYS"
-      - name: Checksums of what Gradle loads
-        if: ${{ hashFiles('apps/android/gradle/verification-metadata.xml') == '' }}
-        working-directory: apps/android
-        run: |
-          export JAVA_HOME="$JAVA_HOME_21_X64"
-          "$RUNNER_TEMP/gradle-$GRADLE_VERSION/bin/gradle" --no-daemon --console=plain --write-verification-metadata sha256 :app:lintRelease :app:assembleRelease -x :app:validateSigningRelease -x :app:packageRelease
-          wc gradle/verification-metadata.xml
       - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
         with:
           name: gradle-checksums
