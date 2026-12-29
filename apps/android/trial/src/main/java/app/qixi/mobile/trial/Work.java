@@ -164,6 +164,7 @@ final class Work {
     void use(String id) {
         if (id.equals(model)) return;
         model = id;
+        open = false; // an answer still on its way goes on below the note, not in it
         if (!lines.isEmpty()) lines.add(new Line(NOTE, "Another model: the conversation starts anew for it."));
         tell();
         doing.execute(() -> {
