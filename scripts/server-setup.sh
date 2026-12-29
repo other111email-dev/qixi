@@ -800,7 +800,7 @@ one_folder() {
   while IFS= read -r -d '' n; do
     if is_fronts "$n" || [ -e "$VAR/config/$n" ] || [ -L "$VAR/config/$n" ]; then say "left in $own: $n"; continue; fi
     as qixi mv -n -- "$own/$n" "$VAR/config/$n" || return 1
-  done < <(as qixi find "$own" -mindepth 1 -maxdepth 1 -printf '%f\0')
+  done < <(cd / && as qixi find "$own" -mindepth 1 -maxdepth 1 -printf '%f\0')
   as qixi rmdir -- "$own" 2>/dev/null || true
 }
 
