@@ -870,6 +870,8 @@ kbd { font-family: "DejaVu Sans Mono", ui-monospace, monospace; font-size: 12px;
 /* Workspace and Files, at the left. */
 .phone-files { position: fixed; z-index: 1402; left: calc(6px + env(safe-area-inset-left)); top: calc(6px + env(safe-area-inset-top)); bottom: calc(6px + env(safe-area-inset-bottom)); width: var(--work); box-sizing: border-box; overflow: hidden; border: 1px solid var(--border); border-radius: 22px; background: var(--bar); box-shadow: 0 8px 30px #0004; padding: 8px; }
 .phone-files[hidden] { display: none; }
+/* A dialog opened from Workspace and files, the chat or the row lies over them, not behind; its own lists (.bar-drop) over it. */
+:root[data-phone] .help-back { z-index: 1499; }
 .phone-files > .phone-shut { position: absolute; right: 8px; top: 8px; min-height: 40px; padding: 3px 14px; }
 .phone-files .explorer button { min-height: 36px; }
 .files-tab.in-window { flex: none; display: flex; height: auto; padding: 0 76px 6px 0; gap: 4px; }
