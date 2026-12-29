@@ -882,7 +882,7 @@ kbd { font-family: "DejaVu Sans Mono", ui-monospace, monospace; font-size: 12px;
   /* The files beside it: who reads it and Undo give way (both are a tap away), so the names and the box can be read. */
   :root[data-phone-files] .phone-foot :is(.phone-to, .phone-undo) { display: none; }
   :root[data-phone]:not([data-phone-chat]) .phone-foot .chat-list { align-items: flex-end; }
-  :root[data-phone]:not([data-phone-chat]) .phone-foot .chat-list > :not(.chat-permission):not(:nth-last-child(1 of .msg-user, .room-msg, .chat-card, .msg-error, .chat-permission, :has(> .msg-ai), :has(> .msg-error), :has(> .msg-info.md))) { display: none !important; }
+  :root[data-phone]:not([data-phone-chat]) .phone-foot .chat-list > :not(.chat-permission, .chat-instead):not(:nth-last-child(1 of .msg-user, .room-msg, .chat-card, .msg-error, .chat-permission, :has(> .msg-ai), :has(> .msg-error), :has(> .msg-info.md))) { display: none !important; }
   .phone-talk { order: 4; flex: none; position: absolute; left: 0; bottom: calc(100% + 5px); }
   :root[data-phone-chat] .phone-foot > .phone-tools { max-width: none; } :root[data-phone-chat] .app { padding-bottom: calc(var(--foot) + env(safe-area-inset-bottom)); }
 }

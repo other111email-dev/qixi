@@ -110,7 +110,9 @@ test("Zhinü: alone nothing of it; then two people and an agent write in General
   const room = page.getByTestId("room");
   await expect(room.locator(".room-from b").first()).toHaveText("George");
   // Which AI answers in the own chat is shown here too, and chosen here (Ben, 2026-12-28).
-  await expect(room.locator(".chat-line")).toContainText("answers in Only me");
+  // Nobody chose one yet, so it doesn't say that one answers.
+  await expect(room.locator(".chat-line")).toContainText("Choose an AI");
+  await expect(room.locator(".chat-line")).not.toContainText("answers in Only me");
   const choice = room.getByRole("combobox", { name: "AI", exact: true });
   await expect(choice).toHaveCount(0);
   await room.locator(".chat-model").click();
