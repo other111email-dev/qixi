@@ -866,10 +866,16 @@ kbd { font-family: "DejaVu Sans Mono", ui-monospace, monospace; font-size: 12px;
 :root[data-phone-chat] .phone-foot .chat { background: none; font-size: 14px; }
 :root[data-phone-chat] .phone-foot .chat-input { padding: 6px 0 2px; border: none; }
 :root[data-phone] .phone-foot .mini { min-height: 40px; padding: 3px 12px; font-size: 13.5px; }
+/* As large as the chat's own words. */
+:root[data-phone] .phone-foot .chat-settings :is(p, .chat-consent) { font-size: 14px; } :root[data-phone] .phone-foot .chat-settings summary { padding: 8px 0; }
 :root[data-phone] .phone-foot .chat-settings :is(button, a).primary { min-height: 44px; padding: 3px 20px; font-size: 15px; }
 /* Workspace and Files, at the left. */
 .phone-files { position: fixed; z-index: 1402; left: calc(6px + env(safe-area-inset-left)); top: calc(6px + env(safe-area-inset-top)); bottom: calc(6px + env(safe-area-inset-bottom)); width: var(--work); box-sizing: border-box; overflow: hidden; border: 1px solid var(--border); border-radius: 22px; background: var(--bar); box-shadow: 0 8px 30px #0004; padding: 8px; }
 .phone-files[hidden] { display: none; }
+/* A dialog opened from Workspace and files, the chat or the row lies over them, not behind; its own lists (.bar-drop) over it. */
+:root[data-phone] .help-back { z-index: 1499; }
+/* The menu a long press opens in Workspace and files, too; one inside its own window keeps its place there. */
+:root[data-phone] .ctx-menu:not(.inline):not(.plot-what-menu) { z-index: 1503; }
 .phone-files > .phone-shut { position: absolute; right: 8px; top: 8px; min-height: 40px; padding: 3px 14px; }
 .phone-files .explorer button { min-height: 36px; }
 .files-tab.in-window { flex: none; display: flex; height: auto; padding: 0 76px 6px 0; gap: 4px; }
@@ -1158,6 +1164,8 @@ body:has(> .popout-note) > .dv-popout-window { position: relative !important; fl
 .chat-settings .chat-consent form { display: flex; flex-direction: column; gap: 6px; }
 .chat-settings .chat-consent input { min-width: 0; }
 .agent-step { display: flex; flex-direction: column; gap: 6px; }
+.chat-settings .error { color: var(--bad, #d33); }
+.chat-settings summary { cursor: pointer; } .chat-settings details[open] > :not(summary) { margin-top: 6px; }
 .agent-copy { display: flex; gap: 4px; align-items: center; }
 .agent-copy input, .agent-copy textarea { flex: 1; min-width: 0; resize: none; font-family: ui-monospace, monospace; font-size: 12px; }
 /* The Server page: tables, what needs a look, and what opens under a row. */
