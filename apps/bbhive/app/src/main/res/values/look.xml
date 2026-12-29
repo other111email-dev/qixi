@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Qixi's own colours: packages/ui/src/palettes/shared.css. Mixed ones (`soft`, `bubble`) are worked out from it. -->
+<resources>
+    <color name="bg">#f6f3fd</color>
+    <color name="fg">#262140</color>
+    <color name="muted">#5f597d</color>
+    <color name="bar">#ffffff</color>
+    <color name="border">#e0d9f0</color>
+    <color name="accent">#6f42cf</color>
+    <color name="on_ink">#ffffff</color>
+    <color name="on_a">#6f42cf</color>
+    <color name="on_b">#2d61c2</color>
+    <color name="on_c">#af3074</color>
+    <color name="title_a">#e4d9fb</color>
+    <color name="title_b">#d6e5fc</color>
+    <color name="title_c">#f9d9e8</color>
+    <color name="bubble">#e0d6f6</color>
+    <color name="warn">#855600</color>
+    <color name="person_1">#1d62c9</color>
+    <color name="person_2">#b8206f</color>
+    <color name="person_3">#2c7331</color>
+    <color name="person_4">#7336bd</color>
+    <color name="person_5">#a63a16</color>
+    <color name="person_6">#55606f</color>
+    <color name="icon_ground">#6f42cf</color>
+    <bool name="day">true</bool>
+    <style name="Hive" parent="@android:style/Theme.DeviceDefault.DayNight">
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowBackground">@color/bg</item>
+        <item name="android:colorAccent">@color/accent</item>
+        <item name="android:statusBarColor">@color/title_a</item>
+        <item name="android:navigationBarColor">@color/bar</item>
+        <item name="android:windowLightStatusBar">@bool/day</item>
+        <item name="android:windowLightNavigationBar">@bool/day</item>
+    </style>
+</resources>

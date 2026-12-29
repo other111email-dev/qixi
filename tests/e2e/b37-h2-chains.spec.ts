@@ -38,7 +38,7 @@ test("a chain's walkthrough follows the chain; the part's card has no chain sect
 
   await page.goto("/?design=fixture/rc_filter");
   await expect(page.locator(".conn-live")).toBeVisible();
-  await expect(page.locator('.app[data-design="fixture/rc_filter"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.app:is([data-design="fixture/rc_filter"], [data-design="rc_filter"])')).toBeVisible({ timeout: 15_000 });
   await expect(page.locator("canvas.viewer").first()).toHaveAttribute("data-view", /scale/);
   await page.locator("canvas.viewer").first().click({ position: { x: 5, y: 5 } });
   await page.keyboard.press("Control+f");

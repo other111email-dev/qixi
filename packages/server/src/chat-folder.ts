@@ -26,9 +26,13 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import type { ChatExchange, ChatSummary } from "@zhinu/core";
+import { isOf, type Named } from "./access/store.ts";
 import { addCell, CHAT_DIR, CHAT_INDEX_VERSION, cellOfLine, entryToV4, KB_BACKUPS_DIR, KB_CONFIG_PATH, touches, type ChatCellRef } from "@zhinu/kb";
 
 export { CHAT_INDEX_VERSION };
+/** Whose chats: a person of the list, or only a name (no sign-in, the command line). */
+export type Whose = Named | string;
+export const theirs = (c: { by: string; person?: string | undefined }, who: Whose): boolean => isOf(c, typeof who === "string" ? { name: who } : who);
 /** The id the migrated chat gets (its file stays `transcript.jsonl`). */
 export const LEGACY_CHAT_ID = "transcript";
 
@@ -41,6 +45,8 @@ export interface ChatMeta extends ChatSummary {
   item?: string;
   /** The cells the chat touched (v4, Qixi Q0019), oldest first: from its lines, and v3's `item`. */
   cells?: ChatCellRef[];
+  /** Which person of the name `by` (AccessStore's id), where people sign in (Q0079). None: from before ids, or without sign-in. */
+  person?: string;
   /** A chat from before D0315 (a design's one transcript), moved here by the chat layout migration: listed for everyone. */
   legacy?: boolean;
 }
@@ -167,9 +173,12 @@ export function newChatId(at: string): string {
 const SAFE_ID = /^[A-Za-z0-9_-]{1,80}$/;
 export const isChatId = (id: string) => SAFE_ID.test(id);
 
-/** The person's chats in a folder that aren't in the trash, newest first. */
-export function listChats(dir: string, person?: string, cell?: CellFilter): ChatMeta[] {
-  return readIndex(dir).chats.filter((c) => !c.trashed && inCell(c, cell) && (!person || c.by === person || c.id === LEGACY_CHAT_ID || c.legacy)).sort((a, b) => (a.last < b.last ? 1 : a.last > b.last ? -1 : 0));
+/**
+ * The person's chats in a folder that aren't in the trash, newest first. A chat from before D0315 is listed for every
+ * owner; for anyone else (`strict`) only for the person who wrote it: nobody a server lets in reads another's chat.
+ */
+export function listChats(dir: string, person?: Whose, cell?: CellFilter, strict = false): ChatMeta[] {
+  return readIndex(dir).chats.filter((c) => !c.trashed && inCell(c, cell) && (!person || theirs(c, person) || (!strict && (c.id === LEGACY_CHAT_ID || c.legacy)))).sort((a, b) => (a.last < b.last ? 1 : a.last > b.last ? -1 : 0));
 }
 
 export function findChat(dir: string, id: string): ChatMeta | undefined {
@@ -181,22 +190,23 @@ export function readChat(dir: string, id: string): ChatExchange[] {
   return c ? readExchanges(join(dir, c.file)) : [];
 }
 
-/** Every exchange in the folder's chats (trash left out), oldest first: what D0291's `chat.recent` reads of a saved chat. */
-export function readAll(dir: string, cell?: CellFilter): ChatExchange[] {
-  return listChats(dir, undefined, cell).flatMap((c) => readExchanges(join(dir, c.file))).sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
+/** Every exchange in a person's chats in the folder (trash left out), oldest first: what D0291's `chat.recent` reads. Nobody else's file is opened. */
+export function readAll(dir: string, person: Whose | undefined, cell?: CellFilter): ChatExchange[] {
+  // A chat from before D0315 may have several people's lines: theirs only.
+  return listChats(dir, person, cell).flatMap((c) => readExchanges(join(dir, c.file)).filter((x) => !person || theirs({ by: x.by, person: c.person }, person))).sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
 }
 
 /**
  * Add one exchange to chat `id` (made on its first exchange), and keep the index up to date. A new chat is filed under
- * no cell (Q0019); the cell the exchange was asked on joins the chat's `cells` (`cell`: its folder name, if known).
+ * no cell (Q0019), and kept as `person`'s (AccessStore's id, where people sign in); the cell the exchange was asked on joins the chat's `cells` (`cell`: its folder name, if known).
  */
-export function appendExchange(dir: string, id: string, x: ChatExchange, cell?: CellFilter): ChatMeta {
+export function appendExchange(dir: string, id: string, x: ChatExchange, cell?: CellFilter, person?: string): ChatMeta {
   if (!isChatId(id)) throw new Error(`Not a chat id: ${id}`);
   const idx = readIndex(dir);
   let c = idx.chats.find((m) => m.id === id);
   if (c?.trashed) throw new Error("That chat is in the trash");
   if (!c) {
-    c = { id, title: titleFrom(x.question), titleBy: "question", created: x.at, last: x.at, model: x.model, by: x.by, exchanges: 0, file: `chats/${id}.jsonl`, ...(x.app ? { app: x.app } : {}) };
+    c = { id, title: titleFrom(x.question), titleBy: "question", created: x.at, last: x.at, model: x.model, by: x.by, ...(person ? { person } : {}), exchanges: 0, file: `chats/${id}.jsonl`, ...(x.app ? { app: x.app } : {}) };
     idx.chats.push(c);
   }
   mkdirSync(join(dir, "chats"), { recursive: true });
@@ -277,7 +287,7 @@ export function moveMixed(from: string, to: string, at: string, title: string, p
       mkdirSync(join(to, "attachments"), { recursive: true });
       writeFileSync(join(to, a.image), readFileSync(join(from, a.image)));
     }
-    appendExchange(to, id, exchange, cells.to);
+    appendExchange(to, id, exchange, cells.to, sorted[0]!.chat.person);
   }
   renameChat(to, id, title, "person");
   const stamp = at.replace(/[:.]/g, "-");

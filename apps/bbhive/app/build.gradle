@@ -1,0 +1,34 @@
+plugins { id "com.android.application" }
+
+android {
+    namespace = "app.qixi.bbhive"
+    compileSdk = 36
+    defaultConfig {
+        applicationId = "app.qixi.bbhive"
+        minSdk = 29 // Android 10
+        targetSdk = 36
+        versionCode = (System.getenv("QIXI_ANDROID_BUILD") ?: "1").toInteger()
+        versionName = "0.1." + versionCode
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    signingConfigs {
+        // The key comes from outside, never from this folder: the workflow makes one for the run and throws it away.
+        given {
+            storeFile = file(System.getenv("QIXI_ANDROID_KEYS") ?: "missing.jks")
+            storePassword = System.getenv("QIXI_ANDROID_KEYS_PASSWORD")
+            keyAlias = "qixi"
+            keyPassword = System.getenv("QIXI_ANDROID_KEYS_PASSWORD")
+        }
+    }
+    buildTypes {
+        // The one that people get and the emulator tests.
+        release {
+            minifyEnabled = false
+            signingConfig = signingConfigs.given
+        }
+    }
+    lint { abortOnError = true; checkReleaseBuilds = true }
+}

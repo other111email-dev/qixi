@@ -50,7 +50,7 @@ const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&l
 /** The list as a page of its own (light and dark from the system), with no outside resources. */
 export function licencePage(index: LicenceIndex): string {
   const rows = index.files
-    .map((f) => `<li><a href="/api/licenses/${encodeURIComponent(f.file)}">${esc(f.title)}</a><br><span>${esc(f.covers)}</span><br><small>From ${esc(f.source)}</small></li>`)
+    .map((f) => `<li><a href="./${encodeURIComponent(f.file)}">${esc(f.title)}</a><br><span>${esc(f.covers)}</span><br><small>From ${esc(f.source)}</small></li>`)
     .join("\n");
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Qixi licences</title><style>

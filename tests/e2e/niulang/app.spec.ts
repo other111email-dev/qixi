@@ -15,7 +15,7 @@ test("Niulang: assembly in 3D, fit check, across, proposals", async ({ page }) =
   test.skip(!HAS_ECC83_BOARD, NO_ECC83_BOARD);
   await page.addInitScript(() => localStorage.setItem("niulang.theme", "light"));
   await page.goto("/");
-  await expect(page).toHaveTitle("牛郎 Niulang");
+  await expect(page).toHaveTitle("Qixi");
   await expect(page.locator(".brand")).toHaveText("牛郎 Niulang");
   // Nothing open: the 3D window's cell search is open (batch 26 d14); typing lists the cells.
   const entries = await openPicker(page, "Cell");

@@ -1,5 +1,5 @@
 {
-  "about": "Licence texts Qixi ships for third-party material that does not carry its own (THIRD-PARTY-NOTICES.md says why each is needed), and CC0-1.0 for the content Qixi copies into your designs (NOTICE.md lists it). Each text is copied unchanged from the upstream source named here; KaTeX and GF180MCU have their copyright lines added above the licence. Every npm package also keeps its own licence files in node_modules.",
+  "about": "Licence texts Qixi ships for third-party material that does not carry its own (THIRD-PARTY-NOTICES.md says why each is needed), and CC0-1.0 for the content Qixi copies into your designs (NOTICE.md lists it). Each text is copied unchanged from the upstream source named here; KaTeX, GF180MCU, the Pico SDK and Mbed OS have their copyright lines added above the licence. Every npm package also keeps its own licence files in node_modules.",
   "occt": "Qixi uses Open CASCADE Technology (OCCT): Niulang's solid modelling (replicad-opencascadejs) and reading STEP files (occt-import-js) are based on facilities provided by the Open CASCADE Technology software.",
   "files": [
     {
@@ -35,7 +35,7 @@
     {
       "file": "Emscripten-LICENSE.txt",
       "title": "Emscripten licence (MIT / University of Illinois NCSA)",
-      "covers": "Emscripten's runtime and libc compiled into Pyodide",
+      "covers": "Emscripten's runtime and libc compiled into Pyodide; and into MuJoCo (@mujoco/mujoco)",
       "source": "https://github.com/emscripten-core/emscripten/blob/205895566305f5d5ca67bcbbf3a59c10d21bf52a/LICENSE (main, 2026-12-16)"
     },
     {
@@ -73,6 +73,54 @@
       "title": "Creative Commons CC0 1.0 Universal",
       "covers": "The content Qixi copies into your designs: technology files, knowledge base templates and the other paths NOTICE.md lists (Q0056). Third-party content among them keeps its own licence.",
       "source": "https://creativecommons.org/publicdomain/zero/1.0/legalcode.txt (byte-identical to Debian base-files' /usr/share/common-licenses/CC0-1.0)"
+    },
+    {
+      "file": "MuJoCo-third-party.txt",
+      "title": "MuJoCo (Apache-2.0) and the libraries inside it (Qhull, libccd, tinyxml2, lodepng, tinyobjloader, miniz, MarchingCubeCpp)",
+      "covers": "@mujoco/mujoco 4.1.0, the physics engine of Niulang's Motion; the npm package carries no licence file. Qhull has its own licence, tinyxml2 and lodepng the zlib licence, libccd BSD-3-Clause, tinyobjloader and miniz MIT, MarchingCubeCpp public domain or MIT. Emscripten's runtime: see Emscripten-LICENSE.txt",
+      "source": "https://github.com/google-deepmind/mujoco/blob/4.1.0/LICENSE, and each library at the commit MuJoCo's cmake/MujocoDependencies.cmake names"
+    },
+    {
+      "file": "Pico-SDK-BSD-3-Clause.txt",
+      "title": "Raspberry Pi Pico SDK, BSD-3-Clause",
+      "covers": "The parts of the Pico SDK in the built program of the example Pico button (fixtures/examples/pico-button/built), through Arduino's Mbed OS RP2040 core 4.1.5",
+      "source": "The SPDX text of BSD-3-Clause; the copyright lines are from the SDK's files in https://github.com/arduino/ArduinoCore-mbed (4.1.5)"
+    },
+    {
+      "file": "Mbed-OS-Apache-2.0.txt",
+      "title": "Mbed OS, CMSIS and Arm's RTX5, Apache License 2.0",
+      "covers": "The parts of Mbed OS, CMSIS and the RTX5 kernel in the built program of the example Pico button (fixtures/examples/pico-button/built), through Arduino's Mbed OS RP2040 core 4.1.5; a few of Mbed OS's files are MIT",
+      "source": "The Apache-2.0 text of Debian base-files' /usr/share/common-licenses/Apache-2.0; the copyright lines are from the files' headers in https://github.com/arduino/ArduinoCore-mbed (4.1.5)"
+    },
+    {
+      "file": "newlib-COPYING.txt",
+      "title": "newlib and libgloss licences (BSD-style, several)",
+      "covers": "The parts of newlib and libgloss, the C library, in the built program of the example Pico button (fixtures/examples/pico-button/built)",
+      "source": "The NEWLIB and LIBGLOSS part of license.txt in Arm's GNU Embedded Toolchain 7-2017-q4 (share/doc/gcc-arm-none-eabi), unchanged"
+    },
+    {
+      "file": "esp32sim-MIT.txt",
+      "title": "esp32sim, MIT License",
+      "covers": "The ESP32 emulator in packages/server/esp32/qixi-esp32.wasm: esp32sim v0.5.0, changed as esp32sim.patch beside it says",
+      "source": "LICENSE in https://github.com/mikroverk/esp32sim at commit df873fe5de8746952d4bb556fe1c7d1fa2d6b2dc, unchanged"
+    },
+    {
+      "file": "Espressif-Apache-2.0.txt",
+      "title": "Espressif's ESP32 boot ROM, Apache License 2.0",
+      "covers": "packages/server/esp32/esp32_rev300_rom.elf, unchanged from esp-rom-elfs release 20260528: Copyright (c) 2015-2022 Espressif Systems (Shanghai) Co. Ltd.; the ROM's third-party libraries are listed at https://docs.espressif.com/projects/esp-idf/en/latest/esp32/COPYRIGHT.html#rom-source-code-copyrights. Also what esp32sim made from Espressif's sources (the ADC's calibration figures, the camera's byte packing) and the ADC tables Qixi's patch copies from ESP-IDF v5.5.4's adc_cali_line_fitting.c (Copyright 2015-2023 Espressif Systems (Shanghai) CO LTD)",
+      "source": "https://github.com/espressif/esp-rom-elfs (release 20260528); the Apache-2.0 text is esp-periph/LICENSE-ADC in https://github.com/mikroverk/esp32sim at commit df873fe5de8746952d4bb556fe1c7d1fa2d6b2dc"
+    },
+    {
+      "file": "ESP32-program-parts.txt",
+      "title": "FreeRTOS, Xtensa HAL, TLSF and newlib (MIT, BSD-style)",
+      "covers": "What Espressif's Arduino core 3.3.8 linked into the test program fixtures/firmware/esp32-blink.bin, beside the parts under LGPL-2.1, Apache-2.0 and GCC's runtime library exception",
+      "source": "The headers of esp32-libs 3.3.8 (FreeRTOS.h, xtensa/xtruntime-frames.h); for TLSF, whose headers name BSD-3-Clause only, the SPDX text and the copyright line of ESP-IDF v5.5.4's COPYRIGHT page; COPYING.NEWLIB of Espressif's compiler esp-x32 14.2.0"
+    },
+    {
+      "file": "Rust-standard-library.txt",
+      "title": "Rust's standard library and what is inside it (MIT, Unicode-3.0, Apache-2.0 WITH LLVM-exception)",
+      "covers": "The parts of Rust 1.99.0's standard library in packages/server/esp32/qixi-esp32.wasm: std, alloc, core (with Unicode's tables), hashbrown 0.17.1, dlmalloc 0.2.14, compiler_builtins with libm",
+      "source": "LICENSE-MIT, COPYRIGHT-library.html, COPYRIGHT.html and licenses/ of Rust 1.99.0 (https://static.rust-lang.org), put together in one file"
     }
   ]
 }

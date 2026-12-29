@@ -1,7 +1,7 @@
 /** The module registry (D0127): ownership, dependency rules and the settings file. */
 import { describe, expect, it } from "vitest";
 import {
-  ADDON_IDS, ADDON_MODULES, CORE_MODULES, effectiveFeatures, methodAllowed, moduleById, moduleOfCli, moduleOfMethod, moduleOfPanel, moduleOfPath, MODULES, parseFeatureList, parseFeatureSettings, settingsOn, toggleFeature, withDependencies,
+  ADDON_IDS, ADDON_MODULES, CORE_MODULES, effectiveFeatures, INNER_ADDONS, methodAllowed, moduleById, moduleOfCli, moduleOfMethod, moduleOfPanel, moduleOfPath, MODULES, parseFeatureList, parseFeatureSettings, settingsOn, toggleFeature, withDependencies,
 } from "./modules.ts";
 
 describe("registry", () => {
@@ -64,6 +64,16 @@ describe("dependency rules", () => {
     expect(toggleFeature(without, "units", false).on).toEqual(["faults"]);
   });
 
+  it("turns what is inside an add-on off with it, and still refuses what others need", () => {
+    INNER_ADDONS.set("bringup", "units");
+    try {
+      expect(toggleFeature(["units", "faults", "bringup"], "units", false)).toEqual({ on: ["faults"], changed: expect.arrayContaining(["units", "bringup"]) });
+      expect(() => toggleFeature(["units", "faults", "bringup"], "faults", false)).toThrow(/needed by Bring-up/);
+    } finally {
+      INNER_ADDONS.delete("bringup");
+    }
+  });
+
   it("refuses unknown ids and the core", () => {
     expect(() => toggleFeature([], "nope", true)).toThrow(/No feature/);
     expect(() => toggleFeature([], "schematic", false)).toThrow(/always on/);
@@ -118,7 +128,7 @@ describe("settings", () => {
 // Last in the file: it adds two add-ons to the registry (D0297, Niulang D0048).
 describe("add-ons inside a host's add-on", () => {
   it("follow the one they are inside unless turned off, in a stored list and in ZHINU_FEATURES; v2 files read as v3", async () => {
-    const { INNER_ADDONS, registerAddonModule } = await import("./modules.ts");
+    const { registerAddonModule } = await import("./modules.ts");
     const base = { description: "", decisions: [], why: "", events: [], cli: [], panels: [], knowledge: { kinds: [], paths: [] } };
     registerAddonModule({ ...base, id: "test-host", name: "Host", depends: [], methods: ["testhost.a"] });
     registerAddonModule({ ...base, id: "test-host-inner", name: "Inner", depends: ["test-host"], methods: ["testhost.b"], app: "niulang" }, { inside: "test-host" });

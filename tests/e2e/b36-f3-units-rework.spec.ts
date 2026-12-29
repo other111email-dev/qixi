@@ -6,6 +6,7 @@
  * logged (nothing is in effect after it) and clears the person's unit context.
  * Run: cd tests/e2e && ZHINU_E2E_PORT=5820 ZHINU_E2E_SKIP_PREVIEW=1 npx playwright test b36-f3-units-rework.spec.ts
  */
+import { cellIdNow } from "./cell-id.ts";
 import { existsSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
 import { type Actor, connectSession, type Project, type SessionClient } from "@zhinu/core";
@@ -59,7 +60,7 @@ test("f3: Units with rework… on a reworked part, schematic and layout; none on
   const c = await connectSession(RPC, ben, WebSocket as never);
   await c.call("cell.open", { id: DESIGN });
   const st = (await c.call("state.get", {}))!;
-  expect(st.designId).toBe(DESIGN);
+  expect(st.designId).toBe(await cellIdNow(DESIGN));
   // Two resistors with no rework in effect on any unit (other specs' units may have some on other parts): one gets a
   // value change on a new unit, the other stays without.
   const refs = Object.values((st.project as Project).sheets).flatMap((d) => d.symbols.map((s) => s.annotations[0]?.reference ?? "")).filter((r) => /^R\d+$/.test(r)).sort();

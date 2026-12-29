@@ -38,6 +38,10 @@ describe("Niulang's workbench adapters on Zhinü's session", () => {
     http = await serve(0, {}, { workspace: kb, addons: [niulangAddon()] });
     client = await connectSession<Methods & NiulangSessionMethods>(`ws://127.0.0.1:${(http.address() as AddressInfo).port}/rpc`, ben, WebSocket as never);
     call = ((m, p) => client.call(m, p as never)) as KbCall;
+    // The server's first read of each kind loads its code and opens the knowledge base: ~4 s each on a busy laptop. That
+    // is starting up, so it's waited for here; inside the first test and /fit it took most of their 5 s (batch 45 K).
+    await client.call("kb.ink.list", {});
+    await client.call("niulang.items.list", {});
   }, 60_000);
   afterAll(() => {
     client?.close();

@@ -32,13 +32,24 @@ export function mix(a: Rgb | string, p: number, b: Rgb | string): Rgb {
   return [0, 1, 2].map((i) => Math.round(x[i]! * p + y[i]! * (1 - p))) as Rgb;
 }
 
-/** The `--name: #hex;` variables of a palette block, light (`:root {…}`) and dark (`[data-theme="dark"] {…}`). */
-export function paletteVars(css: string): { light: Record<string, string>; dark: Record<string, string> } {
-  const block = (re: RegExp) => {
-    const m = re.exec(css);
-    const out: Record<string, string> = {};
-    for (const [, k, v] of (m?.[1] ?? "").matchAll(/--([a-z0-9-]+):\s*(#[0-9a-fA-F]{3,8})\s*;/g)) out[k!] = v!;
-    return out;
-  };
-  return { light: block(/:root\s*\{([^}]*)\}/), dark: block(/:root\[data-theme="dark"\]\s*\{([^}]*)\}/) };
+export type PaletteMode = "light" | "dark";
+
+/** A palette file's two blocks: light, and dark (the one whose selector names `data-theme="dark"`). */
+function paletteBlocks(css: string): Record<PaletteMode, string> {
+  const out = { light: "", dark: "" };
+  for (const [, selector, body] of css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^}]*)\}/g)) out[selector!.includes('data-theme="dark"') ? "dark" : "light"] += body!;
+  return out;
+}
+
+/** The `--name: #hex;` variables of a palette, light and dark. */
+export function paletteVars(css: string): Record<PaletteMode, Record<string, string>> {
+  const vars = (body: string) => Object.fromEntries([...body.matchAll(/--([a-z0-9-]+):\s*(#[0-9a-fA-F]{3,8})\s*;/g)].map(([, k, v]) => [k!, v!]));
+  const b = paletteBlocks(css);
+  return { light: vars(b.light), dark: vars(b.dark) };
+}
+
+/** The colours of a palette's gradient variable ("brand", "title"); none when it isn't a gradient there. */
+export function paletteStops(css: string, name: string, mode: PaletteMode): string[] {
+  const value = new RegExp(`--${name}:\\s*linear-gradient\\(([^;]*)\\);`).exec(paletteBlocks(css)[mode])?.[1] ?? "";
+  return value.match(/#[0-9a-fA-F]{6}/g) ?? [];
 }

@@ -76,6 +76,10 @@ export interface OverlayView {
 }
 export type BoardOverlay = (ctx: CanvasRenderingContext2D, view: OverlayView) => void;
 
+export interface BoardRequest { mode?: "2d" | "3d"; frameMarkers?: boolean; frameHighlight?: boolean }
+/** `zhinu-board-open`'s detail: whose window, and what is asked of it. Taken (`preventDefault`) by the App when it gave `request` to another window on the cell. */
+export interface BoardOpen { id: string; request?: BoardRequest }
+
 interface State {
   board?: Board;
   /** Bumped on every openBoard, so views refit. */
@@ -96,7 +100,7 @@ interface State {
   /** A fab folder read back (Items → Outputs → Fab files, D0338): its files, drill sizes and README beside the drawn Gerbers. */
   fab?: Omit<FabView, "board">;
   /** What someone asked the panel to do (a mode, framing the markers); kept until a panel is there to do it (D0071). */
-  request?: { serial: number; mode?: "2d" | "3d"; frameMarkers?: boolean; frameHighlight?: boolean };
+  request?: BoardRequest & { serial: number };
 }
 
 /**
@@ -118,6 +122,7 @@ export function createBoardViewer(id: string) {
   /** The 2D views' "overlays again over the cached board" (e15, D0487). */
   const repainters = new Set<() => void>();
 
+  let asked = 0;
   const viewer = {
     id,
     get: () => state,
@@ -126,6 +131,10 @@ export function createBoardViewer(id: string) {
       return () => void subs.delete(f);
     },
     /** Show a board. Throws (zod) if it isn't a valid board model. Opens its board panel (App listens). */
+    /** The cell of the board shown has a new id (Qixi Q0084): the board and its view stay. */
+    renamed(from: string, to: string) {
+      if (state.designId === from) set({ designId: to });
+    },
     openBoard(board: Board, opts: { reveal?: boolean; designId?: string; from?: string; title?: string; fillsLater?: boolean; fab?: Omit<FabView, "board"> } = {}) {
       const parsed = Board.parse(board);
       set({ board: parsed, serial: state.serial + 1, highlight: [], designId: opts.designId, from: opts.from, title: opts.title, fillsLoading: !!opts.fillsLater, fab: opts.fab, ...(state.step && parsed.step !== state.step.name ? { step: undefined } : {}) });
@@ -143,8 +152,19 @@ export function createBoardViewer(id: string) {
     },
     /** Bring this board's panel forward (App opens one if needed), optionally in 2D or 3D. */
     reveal(mode?: "2d" | "3d", opts: { frameMarkers?: boolean; frameHighlight?: boolean } = {}) {
-      if (mode || opts.frameMarkers || opts.frameHighlight) set({ request: { serial: (state.request?.serial ?? 0) + 1, ...(mode ? { mode } : {}), ...(opts.frameMarkers ? { frameMarkers: true } : {}), ...(opts.frameHighlight ? { frameHighlight: true } : {}) } });
-      if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("zhinu-board-open", { detail: id }));
+      const request: BoardRequest = { ...(mode ? { mode } : {}), ...opts };
+      const asks = Object.keys(request).length > 0;
+      // The page's own reveal may bring another window on the cell forward (App, D0488): then that one does it.
+      const taken = typeof window !== "undefined" && !window.dispatchEvent(new CustomEvent<BoardOpen>("zhinu-board-open", { cancelable: true, detail: { id, ...(asks ? { request } : {}) } }));
+      if (asks && !taken) viewer.ask(request);
+    },
+    /** What the panel is to do, without bringing it forward; kept until a panel is there. */
+    ask(request: BoardRequest) {
+      set({ request: { ...request, serial: ++asked } });
+    },
+    /** Done: a window opened later, perhaps on another cell, mustn't do it again. */
+    answered(serial: number) {
+      if (state.request?.serial === serial) set({ request: undefined });
     },
     /** Board points of what's highlighted: a pad ("U3.7") or every pad of a part ("U3"), for framing it (D0082). */
     highlightPoints(): Point[] {

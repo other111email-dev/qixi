@@ -15,6 +15,7 @@
  * Messages are plain JSON both ways, so a worker could run on another machine
  * later without its callers changing (Niulang D0022 §2).
  */
+import { AsyncLocalStorage } from "node:async_hooks";
 import { type ChildProcess, spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
@@ -60,6 +61,12 @@ export interface RunSpec extends JobOwner {
   timeoutMs?: number;
   /** Bytes kept of stdout and of stderr (default 32 MB, like execFile's maxBuffer). */
   maxBuffer?: number;
+  /** How far it is, from a line it wrote on stdout; undefined for a line that doesn't say. Shown in the job list. */
+  progress?: (line: string) => { fraction?: number; text?: string } | undefined;
+  /** For a program that runs another one (the simulation box): the signal that ended that one, from the code it ends with. */
+  endedBy?: (code: number) => string | undefined;
+  /** The command is bubblewrap: stopping it ends what is in its box first. */
+  boxed?: boolean;
 }
 
 export interface RunResult {
@@ -106,6 +113,25 @@ function stop(child: ChildProcess, grace = KILL_GRACE_MS): void {
   child.once("exit", () => clearTimeout(t));
 }
 
+/**
+ * Stop bubblewrap and what is in it (Linux). A signal to bubblewrap alone isn't enough: ended while it is still making
+ * its box, it leaves the half-made one behind for ever, holding our pipes (Q0095). So: hold it still, end what it started
+ * (the first process of a box takes the rest along), then itself. It is our child and held still, so its children's
+ * numbers can't be another program's.
+ */
+function stopBox(child: ChildProcess): void {
+  if (child.exitCode !== null || child.signalCode !== null || !child.pid) return;
+  child.kill("SIGSTOP");
+  try {
+    const proc = `/proc/${child.pid}`, until = performance.now() + 50;
+    while (!/\) [TZX]/.test(readFileSync(`${proc}/stat`, "utf8")) && performance.now() < until);
+    for (const p of readFileSync(`${proc}/task/${child.pid}/children`, "utf8").split(" ").map(Number)) if (Number.isInteger(p) && p > 1) process.kill(p, "SIGKILL");
+  } catch {
+    // ended meanwhile
+  }
+  child.kill("SIGKILL");
+}
+
 /** Resident memory of a process in bytes (Linux; undefined elsewhere). */
 function rss(pid: number | undefined): number | undefined {
   if (!pid || process.platform !== "linux") return undefined;
@@ -120,7 +146,24 @@ function rss(pid: number | undefined): number | undefined {
 const duration = (ms: number) => (ms < 1000 ? `${ms} ms` : `${Math.round(ms / 1000)} s`);
 const lastLines = (s: string, n = 6) => s.split("\n").map((l) => l.trim()).filter(Boolean).slice(-n).join(" · ");
 
+/** One signed-in person's work, whoever does it for them. Ended when they may no longer be here: nothing more starts for it. */
+export class PersonWork {
+  readonly person: string;
+  /** Which person of that name (the list's id). */
+  id: string | undefined;
+  ended = false;
+  constructor(person: string, id?: string) {
+    this.person = person;
+    this.id = id;
+  }
+}
+const working = new AsyncLocalStorage<PersonWork>();
+/** Run a call for a person: every job in it, and in what it starts, is theirs. */
+export const workFor = <T>(w: PersonWork | undefined, fn: () => T): T => (w ? working.run(w, fn) : fn());
+const LEFT = "their sign-in ending";
+
 interface Live {
+  work?: PersonWork | undefined;
   info: JobInfo;
   cancel: (by?: string) => void;
 }
@@ -170,10 +213,23 @@ export class JobRunner {
     return true;
   }
 
+  /** Stop everything of a person's, and let nothing more of it start (the next points of a run). */
+  endWork(w: PersonWork): void {
+    w.ended = true;
+    for (const l of [...this.live.values()]) if (l.work === w) l.cancel(LEFT);
+  }
+  /** @internal A job for somebody who may no longer be here: listed as stopped, never started. */
+  refused<T>(info: Omit<JobInfo, "id" | "startedAt" | "state">): Job<T> | undefined {
+    if (!working.getStore()?.ended) return undefined;
+    const { id } = this.begin(info, () => undefined);
+    this.end(id, "cancelled", { cancelledBy: LEFT });
+    return { id, done: Promise.reject(new JobError("cancelled", `${info.label} was stopped by ${LEFT}`)) };
+  }
+
   /** @internal Track a job; `end` moves it to the finished list. */
   begin(info: Omit<JobInfo, "id" | "startedAt" | "state">, cancel: (by?: string) => void): JobInfo {
     const full: JobInfo = { ...info, id: randomUUID(), startedAt: new Date().toISOString(), state: "running" };
-    this.live.set(full.id, { info: full, cancel });
+    this.live.set(full.id, { info: full, cancel, work: working.getStore() });
     this.changed();
     return full;
   }
@@ -203,14 +259,16 @@ export class JobRunner {
     let cancelledBy: string | undefined;
     let cancelled = false;
     let timedOut = false;
-    const info = this.begin({ kind: spec.kind, label: spec.label ?? spec.kind, ...(spec.by ? { by: spec.by } : {}) }, (by) => {
+    const what = { kind: spec.kind, label: spec.label ?? spec.kind, ...(spec.by ? { by: spec.by } : {}) }, no = this.refused<RunResult>(what);
+    if (no) return no;
+    const info = this.begin(what, (by) => {
       cancelled = true;
       cancelledBy = by;
-      if (child) stop(child);
+      if (child) (spec.boxed ? stopBox : stop)(child);
     });
     const max = spec.maxBuffer ?? 32 << 20;
     const done = new Promise<RunResult>((resolve, reject) => {
-      let stdout = "", stderr = "";
+      let stdout = "", stderr = "", part = "";
       try {
         child = spawn(spec.command, spec.args ?? [], { cwd: spec.cwd, env: childEnv(spec.command, spec.env ?? withoutKbEnv(process.env)), stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
       } catch (e) {
@@ -220,16 +278,23 @@ export class JobRunner {
       }
       const live = this.live.get(info.id);
       if (live && child.pid) live.info.pid = child.pid;
-      if (cancelled) stop(child);
+      if (cancelled) (spec.boxed ? stopBox : stop)(child);
       child.stdout!.setEncoding("utf8").on("data", (d: string) => {
         if (stdout.length < max) stdout += d;
+        if (!spec.progress) return;
+        const lines = (part + d).split("\n");
+        part = lines.pop()!;
+        for (const l of lines) {
+          const p = spec.progress(l);
+          if (p) this.progress(info.id, p);
+        }
       });
       child.stderr!.setEncoding("utf8").on("data", (d: string) => {
         if (stderr.length < max) stderr += d;
       });
       const timer = spec.timeoutMs ? setTimeout(() => {
         timedOut = true;
-        if (child) stop(child);
+        if (child) (spec.boxed ? stopBox : stop)(child);
       }, spec.timeoutMs) : undefined;
       let settled = false;
       child.once("error", (e) => {
@@ -239,7 +304,8 @@ export class JobRunner {
         this.end(info.id, "failed", { error: e.message });
         reject(new JobError("failed", `${spec.command} didn't start: ${e.message}`, { stdout, stderr }));
       });
-      child.once("close", (code, signal) => {
+      child.once("close", (code, own) => {
+        const signal = own ?? (code === null ? undefined : spec.endedBy?.(code));
         if (settled) return;
         settled = true;
         clearTimeout(timer);
@@ -310,6 +376,8 @@ export class Worker {
   private lastError: string | undefined;
   private stderr = "";
   private closing = false;
+  /** Ended because a person stopped a request it didn't let go of: not a crash. */
+  private endedByStop = false;
 
   constructor(runner: JobRunner, spec: WorkerSpec) {
     this.runner = runner;
@@ -335,6 +403,7 @@ export class Worker {
   private start(): Promise<void> {
     if (this.ready) return this.ready;
     this.closing = false;
+    this.endedByStop = false;
     this.state = "starting";
     this.stderr = "";
     this.startedAt = new Date().toISOString();
@@ -397,8 +466,8 @@ export class Worker {
         this.child = undefined;
         this.ready = undefined;
         const why = `${this.spec.name} ${signal ? `was killed (${signal})` : `exited (code ${code})`}${lastLines(this.stderr) ? `: ${lastLines(this.stderr)}` : ""}`;
-        this.state = wasClosing ? "stopped" : "crashed";
-        if (!wasClosing) this.lastError = why;
+        this.state = wasClosing || this.endedByStop ? "stopped" : "crashed";
+        if (this.state === "crashed") this.lastError = why;
         if (!isReady) reject(new JobError("crashed", why));
         // Every request still waiting gets an error: the caller never hangs on a dead worker.
         for (const [id, p] of this.pending) {
@@ -453,7 +522,9 @@ export class Worker {
   request<T = unknown>(method: string, params?: unknown, opts: RequestOptions = {}): Job<T> {
     const id = randomUUID();
     const label = opts.label ?? `${this.spec.name}: ${method}`;
-    const info = this.runner.begin({ kind: this.spec.kind, label, worker: this.spec.name, ...(opts.by ? { by: opts.by } : {}) }, (by) => this.cancelRequest(id, by));
+    const what = { kind: this.spec.kind, label, worker: this.spec.name, ...(opts.by ? { by: opts.by } : {}) }, no = this.runner.refused<T>(what);
+    if (no) return no;
+    const info = this.runner.begin(what, (by) => this.cancelRequest(id, by));
     const done = new Promise<T>((resolve, reject) => {
       const p: Pending = { jobId: info.id, resolve: resolve as (v: unknown) => void, reject, label, ...(opts.onProgress ? { onProgress: opts.onProgress } : {}) };
       this.pending.set(id, p);
@@ -498,7 +569,9 @@ export class Worker {
     // A worker deep in an engine call may not read stdin until it's done: restart it if it doesn't answer.
     const child = this.child;
     const t = setTimeout(() => {
-      if (this.pending.has(id) && child && this.child === child) stop(child);
+      if (!this.pending.has(id) || !child || this.child !== child) return;
+      this.endedByStop = true;
+      stop(child);
     }, this.spec.cancelGraceMs ?? 2000);
     t.unref();
   }

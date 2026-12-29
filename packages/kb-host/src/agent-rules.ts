@@ -27,9 +27,12 @@ export function agentRuleFiles(kb: string, project?: string): { path: string; te
   });
 }
 
-/** The rules as one prompt section, or undefined when there are none. */
-export function agentRulesText(kb: string, project?: string): string | undefined {
-  const files = agentRuleFiles(kb, project);
+/**
+ * The rules as one prompt section, or undefined when there are none. `shared`: for someone other than the owner of this
+ * Qixi, whose AGENTS.local.md is the owner's own and is left out.
+ */
+export function agentRulesText(kb: string, project?: string, o: { shared?: boolean } = {}): string | undefined {
+  const files = agentRuleFiles(kb, project).filter((f) => !o.shared || f.path !== "AGENTS.local.md");
   if (!files.length) return undefined;
   return [
     "Rules for agents in this knowledge base, in the order they apply (AGENTS.md, the project's AGENTS.md, then the person's AGENTS.local.md). Where a later file contradicts an earlier shared one, follow the shared one and say so.",

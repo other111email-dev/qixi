@@ -31,6 +31,7 @@
  * Portable (D0019).
  */
 import type { LayoutCommand } from "./commands.ts";
+import { blockOf, blocksOf } from "./blocks.ts";
 import { collectDrcItems, type DrcItem } from "./drc.ts";
 import { type Geom, type Layout, type LayoutShape, type NmPoint, topCell } from "./model.ts";
 import { featureDistance, pointInPolys, pointSegDist2, type Feature, type Pt } from "./poly.ts";
@@ -178,7 +179,7 @@ export function attachedTracks(db: Layout, names: string[], skip: Iterable<strin
   const moving = new Set(names);
   const items = collectDrcItems(db);
   const allPads = items.filter((i): i is DrcItem & { owner: string } => i.kind === "pad" && !!i.owner);
-  const pads = allPads.filter((p) => moving.has(p.owner));
+  const pads = allPads.filter((p) => moving.has(p.owner) || moving.has(blockOf(db, p.owner)?.name ?? ""));
   if (!pads.length) return [];
   const tracks = topCell(db).shapes.filter((s): s is Track => s.purpose === "track" && !!s.id && (s.geom.type === "path" || s.geom.type === "arc"));
   // Which track ends sit at each point on a layer and net (a joint), and where the vias are.
@@ -303,9 +304,12 @@ export interface DragObstacles {
 export function dragObstacles(db: Layout, names: string[], attached: AttachedTrack[], rules: RuleSet = resolveRules(db)): DragObstacles {
   const moving = new Set(names);
   const mine = new Set(attached.flatMap((t) => t.pieces.map((p) => p.shape.id)));
+  // Everything in a dragged block goes with it (D0541): its objects' ids begin with the block's.
+  const heads = blocksOf(db).filter((b) => moving.has(b.name)).flatMap((b) => [`${b.id ?? b.name}/`, `${b.name}/`]);
+  const inMoving = (i: DrcItem) => heads.some((h) => i.obj?.startsWith(h) || i.owner?.startsWith(h));
   const items = collectDrcItems(db)
     .filter((i) => (i.kind === "pad" || i.kind === "via" || i.kind === "track") && !(i.kind === "track" && i.obj && mine.has(i.obj)))
-    .map((i) => (i.kind === "pad" && i.owner && moving.has(i.owner) ? { ...i, by: true } : i));
+    .map((i) => ((i.kind === "pad" && i.owner && moving.has(i.owner)) || inMoving(i) ? { ...i, by: true } : i));
   return { items, rules, boardMin: rules.rules.find((r) => r.id === "setup:min_clearance")?.min ?? 0 };
 }
 

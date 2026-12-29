@@ -119,7 +119,7 @@ describe("pinInfo (the pin card)", () => {
   it("R1.1: on the same net; an unwired pin has none", () => {
     const r = pinInfo(p, nl, "r.kicad_sch", "/root", pinKey("r1", "1"))!;
     expect(r.net).toBe(pinInfo(p, nl, "r.kicad_sch", "/root", pinKey("u1", "3"))!.net);
-    expect(r.mpn).toBe("1k"); // no MPN field: the value
+    expect(r.mpn).toBe(""); // no part number: a value isn't one
     expect(pinInfo(p, nl, "r.kicad_sch", "/root", pinKey("u1", "4"))!.others).toEqual([]);
   });
   it("undefined for a pin or part that isn't there", () => {

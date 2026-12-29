@@ -5,11 +5,14 @@
  */
 import { agentInkView, sessionAcrossStore, UniversalInk as SharedInk, talkInk } from "@qixi/workbench";
 import { keymapOf, placeName } from "@zhinu/core";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { type ChatRef, chipOf } from "../ask-about.tsx";
 import { zhinuChatInk } from "../chat-host.ts";
+import { sameCell } from "../cell-renames.ts";
 import { useZhinu } from "../context.tsx";
 import { marksOf, zhinuInkStore } from "./ink-store.ts";
+import { withViewInk } from "./view-ink-store.ts";
+import { threeDInk } from "../three-d-windows.ts";
 
 const toast = (text: string) => window.dispatchEvent(new CustomEvent("zhinu-toast", { detail: text }));
 
@@ -17,7 +20,9 @@ export function UniversalInk() {
   const z = useZhinu();
   const client = z.src.client;
   const marks = useMemo(() => marksOf(z.project), [z.project?.overlays, z.project?.provenance]);
-  const store = useMemo(() => zhinuInkStore({ client, project: z.project, netlist: z.netlist, marks }), [client, z.project, z.netlist, marks]);
+  // Over a 3D window: kept with the cell it shows (Qixi Q0089).
+  const view = useSyncExternalStore(threeDInk.subscribe, threeDInk.get);
+  const store = useMemo(() => withViewInk(zhinuInkStore({ client, project: z.project, netlist: z.netlist, marks }), view), [client, z.project, z.netlist, marks, view]);
   // Strokes drawn across windows, each kept once in the knowledge base's chat/ink/ (Qixi Q0030); with no knowledge base, one piece per place.
   const across = useMemo(() => (client ? sessionAcrossStore((m, p) => client.call(m, p as never) as never, (fn) => client.on("kbInk", fn), () => z.src.me?.id) : undefined), [client]);
   useEffect(() => { void across?.load(); }, [across]);
@@ -30,6 +35,7 @@ export function UniversalInk() {
       across={across}
       item={z.src.designId}
       historyKey={z.src.designId}
+      sameItem={sameCell}
       me={z.src.me?.id}
       dark={z.dark}
       keys={z.keymap}

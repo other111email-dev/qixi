@@ -1,0 +1,10 @@
+// bbhive for Android (Q0200): messages between the AI apps on a phone and a shared room. Built on GitHub's machines
+// (.github/workflows/bbhive.yml); no other library than Android's own.
+pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+dependencyResolutionManagement {
+    repositoriesMode = RepositoriesMode.FAIL_ON_PROJECT_REPOS
+    repositories { google(); mavenCentral() }
+}
+rootProject.name = "bbhive"
+include ":app"
+include ":madeup" // another app on the test phone; never given to anybody

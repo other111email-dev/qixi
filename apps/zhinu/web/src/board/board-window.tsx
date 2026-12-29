@@ -11,6 +11,7 @@
  * draws its marker there too (batch 27 e1, Q0002): Probe as the board's probe glyph, Circle as a ring, Arrow as an
  * arrow, in the pill's colour with its label, in 2D and on the board's surface in 3D (drawn over the model).
  */
+import { cellName } from "@qixi/workbench";
 import { type Anchor, computeNetlist, probeMarkers, type Project } from "@zhinu/core";
 import { linkBoard } from "@zhinu/board";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -20,6 +21,7 @@ import { useZhinu } from "../context.tsx";
 import { findPills, usePills } from "../find-pills.ts";
 import { overlayColors } from "../overlays.ts";
 import { CellPill, FindField } from "../WindowBar.tsx";
+import { toast } from "../table/TableView.tsx";
 import { MAIN_BOARD, viewerFor } from "./api.ts";
 import { BoardPanel, type BoardWindowPrefs } from "./BoardPanel.tsx";
 import { padKeysFor, pillMarkers, pillPadKeys } from "./pill-markers.ts";
@@ -111,8 +113,8 @@ export function LayoutWindow({ panelId, viewerId, onTitle, prefs }: { panelId: s
   useEffect(() => () => viewer.setMarkers(probeSlot, []), [viewer, probeSlot]);
   const onPick = (it: SearchItem) => {
     if (it.group === "all") {
-      const now = z.prefs.workspace?.zhinu ?? [];
-      if (!now.includes(it.cell)) z.setPrefs({ workspace: { zhinu: [...now, it.cell] } });
+      const now = z.prefs.workspace?.cells ?? [];
+      if (!now.includes(it.cell)) z.setPrefs({ workspace: { cells: [...now, it.cell] } });
     }
     // The main layout window follows the page: moving it moves the page (and the schematic link with it).
     if (main) return z.src.open(it.cell);
@@ -130,7 +132,8 @@ export function LayoutWindow({ panelId, viewerId, onTitle, prefs }: { panelId: s
   const bar = { panelId, kind: "layout" as const, cell, onPick, onShow, actions: win?.actions ?? [], searchFirst: win?.cell === "" };
   // Not the dock's setActive: a press inside the window already makes it active, and calling it again lost the click (D0470).
   const activate = () => void (!main && openWindows.focus(panelId));
-  const row = { lead: <CellPill {...bar} />, find: cell ? <FindField {...bar} /> : null, attrs: { "data-kind": "layout", "data-cell": cell, "data-panel": panelId }, onActivate: activate, cell };
+  const cellShown = z.src.designs.find((d) => d.id === cell);
+  const row = { lead: <CellPill {...bar} />, find: cell ? <FindField {...bar} /> : null, attrs: { "data-kind": "layout", "data-cell": cell, "data-panel": panelId }, onActivate: activate, cell, about: cellShown ? cellName(cellShown).name : cell };
   return cell === "" ? (
     <div className="board-panel">
       <div className="toolbar win-bar win-row layout-row" {...row.attrs} onPointerDownCapture={activate}>{row.lead}</div>

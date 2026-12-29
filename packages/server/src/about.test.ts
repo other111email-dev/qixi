@@ -10,7 +10,7 @@ import type { ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { handleAbout, qixiAbout, qixiRoot, releaseVersion, SOURCE_REPO, sourceUrl } from "./about.ts";
+import { handleAbout, qixiAbout, qixiRoot, releaseVersion, SOURCE_REPO, sourceUrl, versionWords } from "./about.ts";
 
 const ROOT = qixiRoot();
 /** sha256 of https://www.gnu.org/licenses/agpl-3.0.txt as downloaded 2026-12-22 (batch 42 l1). */
@@ -51,6 +51,13 @@ describe("Qixi's licence files (Q0056)", () => {
     expect(files.length).toBeGreaterThanOrEqual(20);
     for (const f of files) expect((JSON.parse(readFileSync(join(ROOT, f), "utf8")) as { license?: string }).license, f).toBe("AGPL-3.0-or-later");
   });
+});
+
+it("a report's version: the release, else what an installed server was built from", () => {
+  expect(versionWords("0.2.0-beta.2", "/opt/qixi/releases/20261226-031900-1234567890")).toBe("0.2.0-beta.2");
+  expect(versionWords(null, "/opt/qixi/releases/20261226-031900-1234567890")).toBe("no release: commit 1234567890, installed 2026-12-26");
+  expect(versionWords(null, "/opt/qixi/releases/20261226-031900")).toBe("no release: installed 2026-12-26");
+  expect(versionWords(null, "/home/me/qixi")).toBe("from source, no release version");
 });
 
 describe("the source link", () => {

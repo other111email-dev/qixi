@@ -24,7 +24,7 @@
 import { execFileSync } from "node:child_process";
 import { copyFileSync, constants, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
-import { rewriteOwnershipForCells, upgradeCellFile } from "@zhinu/kb-host";
+import { refuseNewerKb, rewriteOwnershipForCells, upgradeCellFile } from "@zhinu/kb-host";
 
 /** 2 (D0467): a step may say `at`, where a cell's item.json went in as cell.json. */
 export const MERGE_RECORD_VERSION = 2;
@@ -155,6 +155,8 @@ export function planMerge(from: string, to: string): MergeStep[] {
 /** Merge `from` into the workspace `to` (or only plan it, `dryRun`). Returns the steps and the record's path. */
 export function mergeIntoWorkspace(from: string, to: string, opts: { by: string; dryRun?: boolean; now?: () => string }): { steps: MergeStep[]; record?: string } {
   if (!existsSync(join(to, "_kb", "kb.json"))) throw new Error(`${to} isn't a knowledge base (no _kb/kb.json): start the Qixi server on it once first`);
+  refuseNewerKb(to);
+  refuseNewerKb(from);
   const steps = planMerge(from, to);
   if (opts.dryRun) return { steps };
   const copy = (src: string, rel: string, dstRel: string) => {
