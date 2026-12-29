@@ -104,6 +104,13 @@ export function visitorSays(o: { server: boolean; fence: boolean; tools: boolean
 }
 const usesServo = (dir: string) => sourceFiles(dir).some((x) => /^\s*#\s*include\s*<Servo\.h>/m.test(readFileSync(join(dir, x), "utf8")));
 
+/** What an ESP32's program will miss in a run, said before it is started. */
+const esp32Before = (sources: Record<string, string>, code: CodeJson): string[] => {
+  const waits = wifiWaitWords(sources);
+  // A program that waits for Wi-Fi without end is told so in more words.
+  return [...waits, ...esp32Lacks(sources, code.build?.tool).filter((l) => !waits.length || !l.startsWith("Wi-Fi")), ...(code.target === "esp32cam" ? esp32camSays(sources) : [])];
+};
+
 const NO_FENCE = "Programs aren't built on this server: people sign in here, and the compiler can't be fenced off from the server's files. The fence is bubblewrap, on Linux: install it, or allow it for the service Qixi runs as";
 
 export class CodeHost {
@@ -227,7 +234,7 @@ export class CodeHost {
     const project = this.env.engine().state;
     const net = board && quickNetlist(project, board.symbol);
     const on = new Map(computeNetlist(project).nets.map((n) => [plainNet(n.name), n.nodes.filter((x) => x.ref !== board?.ref && !x.ref.startsWith("#")).map((x) => `${x.ref}.${x.pin}`)]));
-    const before = chipOf(code.target) === "esp32" ? wifiWaitWords(sourcesOf(dir)) : [];
+    const before = chipOf(code.target) === "esp32" ? esp32Before(sourcesOf(dir), code) : [];
     return {
       name, code, ...(board ? { ref: board.ref } : {}), files: sourceFiles(dir), sourceHash,
       buildState: !b ? "none" : !b.ok ? (b.sourceHash === sourceHash ? "failed" : "old") : !has ? "none" : b.sourceHash === sourceHash ? "current" : "old",
@@ -329,7 +336,8 @@ export class CodeHost {
         if (input.kind === "position" && !Number.isFinite(input.value)) throw new Error("A knob's position is a number from 0 to 1");
         if ((input.kind === "arm" || input.kind === "draw") && input.value !== null && !(Number.isFinite(input.value) && Math.abs(input.value) <= (input.kind === "arm" ? 3600 : 100) && (input.kind === "arm" || input.value >= 0))) throw new Error(input.kind === "arm" ? "A servo's arm is an angle in degrees, or null to hand it back" : "A servo's draw is a current in A, from 0 to 100, or null to hand it back");
         const r = this.worked(client, run);
-        if (input.kind === "arm" || input.kind === "draw") r.given?.set(`${ref} ${input.kind}`, { by: client, at: Date.now() });
+        // Only of a servo in this run's circuit: other names would stay here, and the worker refuses them.
+        if ((input.kind === "arm" || input.kind === "draw") && r.worker.job.net.parts.some((x) => x.kind === "servo" && x.ref === ref)) r.given?.set(`${ref} ${input.kind}`, { by: client, at: Date.now() });
         const s = await r.worker.ask({ ask: "input", ref, input });
         // Worked in the past: what was run after that moment is gone, and so are its stretches in full SPICE.
         if (this.dropDetails(r, s.reached)) return this.publish(client, r, s);

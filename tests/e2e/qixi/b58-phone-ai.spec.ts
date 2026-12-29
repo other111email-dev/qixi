@@ -50,8 +50,38 @@ const shot = async (p: Page, name: string) => {
     await p.screenshot({ path: `${SHOTS}/${name}-${colorScheme}.png` });
   }
 };
+/** At both widths, light and dark. */
+const wide = async (p: Page, name: string, chats?: () => Promise<void>) => {
+  const was = p.viewportSize()!;
+  for (const width of [360, 412]) {
+    await p.setViewportSize({ width, height: 780 });
+    await p.waitForTimeout(250);
+    await chats?.(); // the list of chats closes when the page changes its size
+    await shot(p, `${name}-${width}`);
+  }
+  await p.setViewportSize(was);
+  await p.waitForTimeout(250);
+  await chats?.();
+};
+/** What the button beside the box says is whole, and the box is wide enough to write in, on a narrow phone. */
+const beside = async (p: Page, words: string, whole = true) => {
+  const was = p.viewportSize()!, button = p.locator(".phone-to");
+  await p.setViewportSize({ width: 360, height: 780 });
+  await expect(button.locator(".phone-name")).toHaveText(words);
+  // A room's own box comes a moment after its name.
+  await expect(p.locator(".phone-foot .chat-input textarea").filter({ visible: true })).toBeVisible();
+  const px = await p.evaluate(() => {
+    const n = document.querySelector<HTMLElement>(".phone-to .phone-name")!, t = [...document.querySelectorAll<HTMLElement>(".phone-foot .chat-input textarea")].find((e) => e.offsetWidth)!;
+    return { cut: n.scrollWidth - n.clientWidth, box: t.clientWidth };
+  });
+  console.log(`beside "${words}" at 360 px: the box is ${px.box} px wide`);
+  expect(px.box).toBeGreaterThanOrEqual(120);
+  if (whole) expect(px.cut).toBeLessThanOrEqual(0);
+  else expect(px.cut).toBeGreaterThan(0);
+  await p.setViewportSize(was);
+};
 
-test("a tester picks the AI behind Agent, is shown round, and isn't sent to a program a phone doesn't have", async ({ browser }) => {
+test("a tester picks the AI beside the box, is shown round, and isn't sent to a program a phone doesn't have", async ({ browser }) => {
   test.setTimeout(180_000);
   const ben = await signIn(browser, link, false);
   await expect(ben.locator(".conn-live")).toBeVisible({ timeout: 60_000 });
@@ -81,8 +111,13 @@ test("a tester picks the AI behind Agent, is shown round, and isn't sent to a pr
   const who = p.getByRole("button", { name: /^Who reads it/ }), sheet = p.getByRole("group", { name: "Who reads it" });
   await expect(who).toBeVisible({ timeout: 60_000 });
   // The whole chat, its list of AIs, one's own agent: where to set that up, and nothing cut off.
+  await beside(p, "Sonnet 5.6");
+  await expect(who).toHaveAccessibleName("Who reads it: only me. Sonnet 5.6");
+  await wide(p, "slim");
   await who.tap();
   await expect(sheet.getByRole("button", { name: "Sonnet 5.6" })).toHaveAttribute("aria-pressed", "true");
+  expect(await sheet.getByRole("heading").allTextContents()).toEqual(["Which AI answers", "Who reads it", "The whole chat"]);
+  await wide(p, "slim-menu");
   await expect(sheet.getByRole("button", { name: "My own coding agent" })).toHaveCount(0);
   await shot(p, "agent-menu");
   await sheet.getByRole("button", { name: "Another…" }).tap();
@@ -103,16 +138,24 @@ test("a tester picks the AI behind Agent, is shown round, and isn't sent to a pr
   await shot(p, "own-agent-setup");
   // What stands in the list stays when a room is opened; with the whole chat closed nothing of it lies over the drawing.
   const close = p.getByRole("button", { name: "Close the list of AIs" });
-  await p.locator(".phone-to").tap();
-  await sheet.getByRole("button", { name: "General" }).tap();
+  // The whole chat has one button for chats and rooms, ☰; who reads it is chosen there.
+  await expect(p.locator(".phone-to")).toHaveCount(0);
+  const chats = p.getByRole("complementary", { name: "Chats" }), ofChats = p.locator(".phone-chat-head").getByRole("button", { name: "Chats" });
+  await ofChats.tap();
+  await chats.getByRole("button", { name: "Shared" }).tap();
+  await expect(chats.getByRole("button", { name: "New thread" })).toBeVisible();
+  await chats.getByRole("button", { name: /^General/ }).tap();
   await expect(p.getByTestId("room")).toBeVisible();
   await expect(close).toHaveCount(0);
-  await p.locator(".phone-to").tap();
-  await sheet.getByRole("button", { name: "My agent" }).tap();
+  const listed = async () => { if (!await chats.isVisible()) await ofChats.tap(); await expect(chats).toBeVisible(); };
+  await wide(p, "whole-chat-list-rooms", listed);
+  await chats.getByRole("button", { name: "Only me" }).tap();
+  await chats.getByRole("button", { name: "Close the list of chats" }).tap();
   await expect(own.getByRole("button", { name: "Copy setup message" })).toBeVisible();
   await p.locator(".phone-chat-head").getByRole("button", { name: "Close" }).tap();
   await expect(close).toBeHidden();
   await shot(p, "closed-while-choosing");
+  await beside(p, "Choose AI");
   await p.getByRole("button", { name: /^Windows:/ }).tap();
   await p.getByRole("group", { name: "Windows" }).getByRole("button", { name: "Whole chat" }).tap();
   // The list lies over the conversation: Close, said in words, puts it away.
@@ -133,8 +176,7 @@ test("a tester picks the AI behind Agent, is shown round, and isn't sent to a pr
   await head.getByRole("button", { name: "Chats" }).tap();
   await expect(p.getByRole("complementary", { name: "Chats" })).toBeVisible();
   await p.getByRole("button", { name: "New chat" }).tap(); // the welcome is an empty chat's
-  await head.getByRole("button", { name: "Chats" }).tap();
-  await shot(p, "chats");
+  await wide(p, "whole-chat-list", listed);
   await head.getByRole("button", { name: "Chats" }).tap();
   await head.getByRole("button", { name: "Close" }).tap();
 
@@ -142,13 +184,26 @@ test("a tester picks the AI behind Agent, is shown round, and isn't sent to a pr
   await who.tap();
   await sheet.getByRole("button", { name: "Sonnet 5.6" }).tap();
   await expect(sheet).toHaveCount(0);
+  await beside(p, "Sonnet 5.6");
+  // In a room it says which; a long name is cut, never the box.
+  await who.tap();
+  await sheet.getByRole("button", { name: "General" }).tap();
+  await beside(p, "General");
+  await who.tap();
+  await sheet.getByRole("button", { name: "New thread" }).tap();
+  await p.getByTestId("room").getByRole("textbox", { name: "Message" }).fill("Where does the long cable of the left servo go through the case?");
+  await p.getByRole("button", { name: "Send", exact: true }).tap();
+  await expect(who).toHaveAccessibleName(/^Who reads it: Where does/);
+  await beside(p, (await who.locator(".phone-name").textContent())!, false);
+  await who.tap();
+  await sheet.getByRole("button", { name: "Only me" }).tap();
   await expect(p.getByRole("textbox", { name: "Message" }).filter({ visible: true })).toHaveAttribute("placeholder", /^Ask about/);
   await p.getByRole("button", { name: /^Windows:/ }).tap();
   await p.getByRole("group", { name: "Windows" }).getByRole("button", { name: "Whole chat" }).tap();
   // Whoever leaves the list of AIs open sees the welcome under it.
   const round = p.getByRole("button", { name: "Show me round" });
   await round.scrollIntoViewIfNeeded();
-  await shot(p, "whole-chat");
+  await wide(p, "whole-chat");
   await round.tap();
   await expect(p.locator(".chat .msg-ai", { hasText: "heard:" })).toContainText("Start the Qixi tour", { timeout: 30_000 });
   await shot(p, "answered");

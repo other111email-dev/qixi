@@ -16,3 +16,4 @@ export { STEP_CARD_RE, stepCardTag } from "./step-tools.ts";
 export { qixiTour } from "./tour.ts";
 export { DRAFTING_RULES, DRAFTING_RULES_SHORT, SCHEMATIC_DRAWING_GUIDE } from "./drawing-guide.ts";
 export { planText } from "./project-copy-tools.ts";
+export { toolsForGoogle } from "./providers/plain-schema.ts";

@@ -623,6 +623,8 @@ button.icon-round.primary { font-size: 15px; font-weight: 700; }
 .info-sections { display: flex; flex-wrap: wrap; gap: 4px; margin: 8px 0 2px; }
 /* The main action of a panel (Run, Open…): one look everywhere (AGENTS.md "One look for the UI"). */
 button.primary { font: inherit; font-size: 12px; padding: 3px 16px; border-radius: 999px; border: 1px solid var(--accent); background: var(--accent); color: var(--bar); font-weight: 600; cursor: pointer; }
+/* A link that is the step to take (a page elsewhere) looks like that button. */
+a.primary { display: inline-flex; align-items: center; box-sizing: border-box; font-size: 12px; padding: 3px 16px; border-radius: 999px; border: 1px solid var(--accent); background: var(--accent); color: var(--bar); font-weight: 600; text-decoration: none; }
 button.primary:disabled { opacity: 0.5; cursor: default; }
 /* A key hint inside a filled button: the button's own colours, or it can't be read on the fill (batch 43 rn2). */
 button.primary kbd { background: transparent; color: inherit; border-color: currentColor; }
@@ -777,6 +779,7 @@ kbd { font-family: "DejaVu Sans Mono", ui-monospace, monospace; font-size: 12px;
 .phone-tools > .phone-windows { flex: 0 1 auto; min-width: 0; font-weight: 600; }
 .phone-tools > .phone-tool { flex: 0 1 auto; min-width: 60px; }
 .phone-tools > .draw-toggle { margin-left: auto; }
+.draw-toggle:disabled { opacity: 0.5; cursor: default; }
 .phone-tools > .draw-toggle.on { background: var(--accent); color: var(--bar); font-weight: 600; }
 .phone-ink { display: contents; } .phone-ink[hidden] { display: none; }
 .phone-ink .ink-tools { position: static; display: flex; flex-wrap: nowrap; flex: 1 1 auto; justify-content: flex-start; gap: 3px; padding: 0; margin: 0; border: none; background: none; box-shadow: none; min-width: 0; max-width: none; transform: none; overflow: visible; }
@@ -851,13 +854,19 @@ kbd { font-family: "DejaVu Sans Mono", ui-monospace, monospace; font-size: 12px;
 :root[data-phone-chat] .phone-foot { left: auto; top: calc(6px + env(safe-area-inset-top)); width: var(--side); box-sizing: border-box; flex-flow: column nowrap; align-items: stretch; gap: 6px; padding: 8px; pointer-events: auto; border: 1px solid var(--border); border-radius: 22px; background: var(--bar); box-shadow: 0 8px 30px #0004; max-height: none; }
 :root[data-phone-chat] .phone-foot > :is(.phone-talk, .phone-tools) { display: none; }
 :root[data-phone-chat] .phone-foot > .phone-sheet { flex: none; }
+/* The bar's own is under the whole chat. */
+.phone-foot > .phone-lost { order: 0; flex: none; padding: 4px 8px 8px; border: none; border-bottom: 1px solid var(--border); background: none; font-size: 13px; }
+:is(.phone-sheet, .chat-settings) > .error { color: var(--bad, #d33); }
 .phone-chat-head { order: 1; flex: none; display: flex; align-items: center; gap: 8px; padding-left: 8px; } .phone-chat-head b { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .phone-chat-head .muted { flex: 1; font-size: 12px; min-width: 0; }
 .phone-shut { margin-left: auto; flex: none; }
-:root[data-phone-chat] .phone-to { order: 2; align-self: flex-start; max-width: 100%; box-shadow: none; }
 :root[data-phone-chat] .phone-chat { order: 3; flex: 1; min-height: 0; } :root[data-phone-chat] .phone-chat .nl-chat { height: 100%; }
+/* ☰ is the only way to the chats and rooms there: wide enough for their names, its rows high enough for a finger. */
+:root[data-phone-chat] .phone-foot .chat-chats:not(.pinned) { width: 82% !important; } :root[data-phone-chat] .phone-foot .chat-chats:not(.pinned) .chat-chats-handle { display: none; }
+:root[data-phone-chat] .phone-foot .chat-chats-open { min-height: 36px; justify-content: center; }
 :root[data-phone-chat] .phone-foot .chat { background: none; font-size: 14px; }
 :root[data-phone-chat] .phone-foot .chat-input { padding: 6px 0 2px; border: none; }
 :root[data-phone] .phone-foot .mini { min-height: 40px; padding: 3px 12px; font-size: 13.5px; }
+:root[data-phone] .phone-foot .chat-settings :is(button, a).primary { min-height: 44px; padding: 3px 20px; font-size: 15px; }
 /* Workspace and Files, at the left. */
 .phone-files { position: fixed; z-index: 1402; left: calc(6px + env(safe-area-inset-left)); top: calc(6px + env(safe-area-inset-top)); bottom: calc(6px + env(safe-area-inset-bottom)); width: var(--work); box-sizing: border-box; overflow: hidden; border: 1px solid var(--border); border-radius: 22px; background: var(--bar); box-shadow: 0 8px 30px #0004; padding: 8px; }
 .phone-files[hidden] { display: none; }
@@ -874,7 +883,7 @@ kbd { font-family: "DejaVu Sans Mono", ui-monospace, monospace; font-size: 12px;
   :root[data-phone-chat] .phone-foot { right: calc(6px + env(safe-area-inset-right)); }
   :root[data-phone-chat] .phone-foot > .phone-tools { display: flex; position: fixed; left: calc(var(--foot-l) + env(safe-area-inset-left)); right: calc(var(--foot-r) + env(safe-area-inset-right)); bottom: calc(4px + env(safe-area-inset-bottom)); }
   :root[data-phone-chat] .app { padding-bottom: calc(var(--row) + 10px + env(safe-area-inset-bottom)); }
-  :root[data-phone-chat] .phone-foot[data-menu]:not([data-menu="readers"]) > .phone-sheet { position: fixed; left: calc(var(--foot-l) + env(safe-area-inset-left)); right: calc(var(--foot-r) + env(safe-area-inset-right)); bottom: calc(var(--row) + 10px + env(safe-area-inset-bottom)); }
+  :root[data-phone-chat] .phone-foot[data-menu] > .phone-sheet { position: fixed; left: calc(var(--foot-l) + env(safe-area-inset-left)); right: calc(var(--foot-r) + env(safe-area-inset-right)); bottom: calc(var(--row) + 10px + env(safe-area-inset-bottom)); }
 }
 /* On its side: tools and the chat's line in one row, one bubble. */
 @media (min-width: 701px) and (max-height: 500px) {

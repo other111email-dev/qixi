@@ -1,7 +1,7 @@
 import type { CodeProgram, LiveState } from "@zhinu/core";
 import { describe, expect, it } from "vitest";
 import { runWords } from "./RunControls.tsx";
-import { buildWords, fileOfRun, pinValues, summaryWords, valuesBeside, wiredWords } from "./words.ts";
+import { buildWords, cantBuildWords, fileOfRun, pinValues, summaryWords, valuesBeside, wiredWords } from "./words.ts";
 
 /** Made up: no program or run of anyone's. */
 const program = (over: Partial<CodeProgram> = {}): CodeProgram => ({
@@ -20,6 +20,13 @@ describe("the Code window's words", () => {
     const code = { ...program().code, summary: { text: "x", by: { kind: "human" as const, id: "Ben" }, at: "2026-12-24T12:00:00Z", sourceHash: "a" } };
     expect(summaryWords(program({ code }))).toEqual({ by: "Written by Ben, 2026-12-24.", old: false });
     expect(summaryWords(program({ code, sourceHash: "b" }))!.old).toBe(true);
+  });
+  it("where nothing can be built it says what runs, before and after a change to the sketch", () => {
+    const code = { ...program().code, build: { ok: true, at: "2026-12-29T12:00:00Z", sourceHash: "a", tool: "t", problems: [] } }, say = (buildState: CodeProgram["buildState"], unsaved = false) => cantBuildWords(program({ code, buildState }), "No compiler", unsaved);
+    expect(say("current")).toBe("No compiler. This program is built already, so it runs. A change to its sketch can't be built here: Run would go on playing it without the change.");
+    for (const s of [say("current", true), say("old")]) expect(s).toBe("No compiler. Run plays the program as it was last built, without the change.");
+    expect(say("none")).toBe("No compiler.");
+    expect(cantBuildWords(program(), "No compiler", true)).toBe("No compiler.");
   });
   it("never calls an old or failed build up to date", () => {
     expect((["none", "old", "failed", "current"] as const).map((buildState) => buildWords(program({ buildState })).tone)).toEqual(["muted", "warn", "bad", "good"]);

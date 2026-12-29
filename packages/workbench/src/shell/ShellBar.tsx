@@ -10,6 +10,7 @@
 import { useLineSays } from "../reconnect.ts";
 import { closeLostWords, useLostWords, useNotSaved } from "../settings/not-saved.ts";
 import type { IDockviewPanel } from "dockview-react";
+import { LostLine } from "./LostLine.tsx";
 import { PhoneFoot } from "./PhoneFoot.tsx";
 import { chooseLayout, chosenLayout, usePhoneLayout } from "./narrow.ts";
 import { usePopoutWindows } from "./popout-windows.ts";
@@ -52,7 +53,8 @@ export interface ShellBarProps {
   hidden?: ReactNode;
   /** Right after the name: the windows on a cell (Schematic, Layout, 3D). */
   views?: BarWindow[];
-  draw: ShellToggle & { title: string };
+  /** `waits`: there is nothing to draw on yet (the page is still connecting). */
+  draw: ShellToggle & { title: string; waits?: boolean };
   /** The tool's other windows, after Draw, and what else stands there (Niulang: what it is busy with). */
   tools?: BarWindow[];
   toolsMore?: ReactNode;
@@ -90,8 +92,7 @@ function ConnectionNote({ kept }: Pick<ShellBarProps, "kept">) {
   const notes = (kept?: ShellBarProps["kept"]) => (<>
     {(lost || kept) && (
       <div className="file-note" role="status" data-testid="connection-note">
-        {lost && <span>{lost.words}</span>}{" "}
-        {lost?.button && <button type="button" className="mini" title={lost.button.title} onClick={lost.button.run}>{lost.button.label}</button>}{" "}
+        <LostLine />{" "}
         {kept && <><span>{kept.words}</span>{" "}<button type="button" className="mini" title="Copies this text, for when its file isn't there any more" onClick={kept.copy}>Copy</button></>}
       </div>
     )}
@@ -148,7 +149,7 @@ export function ShellBar(p: ShellBarProps) {
 
 function WideBar(p: ShellBarProps) {
   const edge = useScrollEdge();
-  const draw = <button data-ink-through className={`icon draw-toggle${p.draw.on ? " on" : ""}`} onClick={p.draw.toggle} aria-pressed={p.draw.on} title={p.draw.title}>Draw</button>;
+  const draw = <button data-ink-through className={`icon draw-toggle${p.draw.on ? " on" : ""}`} onClick={p.draw.toggle} disabled={p.draw.waits} aria-pressed={p.draw.on} title={p.draw.title}>Draw</button>;
   // One pill for the connection and what leaves this computer (batch 26 d5a; Ben, 2026-12-04: "combine "Live Ben" and
   // "Something leaves this computer" into one pill, and that brings you to session map"; words, not emoji: ""local" /
   // "online" i think that's way more clear").

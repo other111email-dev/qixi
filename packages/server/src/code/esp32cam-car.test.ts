@@ -88,7 +88,7 @@ describe("through the session", () => {
     expect(p).toMatchObject({ ref: "A1", code: { target: "esp32cam" }, before: [expect.stringMatching(/without end at waits\.ino, line 4/)] });
   });
   it.skipIf(!can)("the car is driven by text sent to its Serial, and going back plays the same commands again", async () => {
-    expect((await c.call("code.write", { program: "esp32cam-car", files: sources, title: "Car" })).before).toBeUndefined();
+    expect((await c.call("code.write", { program: "esp32cam-car", files: sources, title: "Car" })).before).toEqual(["Wi-Fi isn't simulated: this program will find no network.", expect.stringMatching(/test picture, colour bars with the word TEST/)]);
     expect(await c.call("code.build", { program: "esp32cam-car" })).toMatchObject({ buildState: "current", code: { target: "esp32cam", schemaVersion: 4 } });
     expect((await c.call("live.start", { program: "esp32cam-car" })).notes.join("\n")).toMatch(/test picture[\s\S]*Wi-Fi isn't simulated/);
     const lines = async (word: string) => (await state()).serial.filter((l) => l.text === word);

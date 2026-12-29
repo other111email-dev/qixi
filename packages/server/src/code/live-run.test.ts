@@ -128,7 +128,7 @@ describe.skipIf(typeof tools === "string")("a live run", () => {
   });
 
   it("what a run keeps stops growing at its budget: states, waveforms and what was turned", () => {
-    const most = 1_000_000, run = fast(knob, most), kept = () => { const k = run.kept; return k.states + k.waves + k.inputs; };
+    const most = 1_000_000, run = fast(knob, most), kept = () => { const k = run.kept; return k.states + k.waves + k.looks + k.inputs; };
     const seen: number[] = [];
     for (let s = 1; s <= 30; s++) {
       run.input("RV1", { kind: "position", value: s / 30 });
@@ -145,6 +145,25 @@ describe.skipIf(typeof tools === "string")("a live run", () => {
     expect(notes).toMatch(/keeps fewer moments|no further/);
     run.room(most / 4);
     expect(kept()).toBeLessThan(most / 2);
+  });
+
+  it("looking at a run that stands still doesn't make it keep more without end: one spelling a signal, and a limit", () => {
+    const run = fast(toGround(220)), look = (...names: string[]) => { run.traces(1, 19, names, 100); const k = run.kept; return k.states + k.waves + k.looks + k.inputs; };
+    to(run, 20);
+    look("I(D1)", "D9");
+    const { looks } = run.kept;
+    expect(looks).toBeGreaterThan(0);
+    // The same two: a current written small, and the net by its own name or its pin's.
+    look("i(D1)", "I(D1)", "D9");
+    expect(run.kept.looks).toBe(looks);
+    look("A", "GND", "+5V");
+    expect(run.kept.looks).toBeGreaterThan(looks);
+    // Little room: what was worked out goes, never the waveforms, and the whole stays within it.
+    const before = run.traces(1, 19, ["D9", "A"], 100), room = 2 * run.kept.waves + 10_000;
+    run.room(room);
+    for (let i = 0; i < 5; i++) expect(look("I(D1)", "D9", "A", "GND", "+5V")).toBeLessThanOrEqual(room);
+    expect(run.kept.looks).toBeLessThanOrEqual(room / 8);
+    expect(run.traces(1, 19, ["D9", "A"], 100)).toEqual(before);
   });
 
   it("a wide view of a long run doesn't go through every point again, and shows the same", () => {

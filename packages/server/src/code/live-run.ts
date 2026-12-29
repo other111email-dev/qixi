@@ -27,6 +27,8 @@ const FRAME = 0.02;
 const CHUNK = 4096;
 /** The waveforms' part of what a run may keep (`room`), at most; the kept states have the rest, and what the waveforms don't need. */
 const WAVES = 1 / 2;
+/** And what is worked out for wide views (`thin`), at most: past it all of that goes, and is worked out again when it is looked at. */
+const LOOKS = 1 / 8;
 /** What one thing turned or pressed takes, about (bytes): all stay, a replay of the run needs them. */
 const INPUT = 200;
 /** Longest look for the line before (real ms). */
@@ -53,7 +55,7 @@ const BLOCK = 64;
 /** What one signal of a full chunk takes in blocks, and what a chunk takes (bytes). */
 const THIN = bytesOf(Array.from({ length: 7 }, () => new Float64Array(CHUNK / BLOCK)));
 const bytesOfThin = (c: Chunk) => (c.thin?.size ?? 0) * THIN;
-const bytesOfChunk = (c: Chunk) => bytesOf(c.t) + bytesOf(c.v) + bytesOfThin(c);
+const bytesOfChunk = (c: Chunk) => bytesOf(c.t) + bytesOf(c.v);
 
 export type Stop = "breakpoint" | "step";
 
@@ -137,6 +139,7 @@ export class LiveRun {
   /** Most that the kept states, the waveforms and what was turned may take together (bytes), and what the waveforms take. */
   private most: number;
   private waves = 0;
+  private looks = 0;
 
   constructor(job: LiveJob, most = SNAPS_ONE, arms?: ArmsDriver) {
     this.job = job;
@@ -339,11 +342,11 @@ export class LiveRun {
     this.reached = c;
     this.snaps.forget(c);
     this.inputs = this.inputs.slice(0, this.next);
-    while (this.chunks.length && this.chunks[this.chunks.length - 1]!.t[0]! > t) this.waves -= bytesOfChunk(this.chunks.pop()!);
+    while (this.chunks.length && this.chunks[this.chunks.length - 1]!.t[0]! > t) this.gone(this.chunks.pop()!);
     const k = this.chunks[this.chunks.length - 1];
     if (k) {
       while (k.n > 1 && k.t[k.n - 1]! > t) k.n--;
-      if (k.thin) this.waves -= bytesOfThin(k);
+      this.looks -= bytesOfThin(k);
       delete k.thin;
       this.lastT = k.t[k.n - 1]!;
       for (let i = 0; i < this.W; i++) this.lastV[i] = k.v[(k.n - 1) * this.W + i]!;
@@ -367,16 +370,20 @@ export class LiveRun {
     this.share();
   }
   /** What is kept, about (bytes). */
-  get kept(): { states: number; waves: number; inputs: number } {
-    return { states: this.snaps.bytes, waves: this.waves, inputs: this.inputs.length * INPUT };
+  get kept(): { states: number; waves: number; looks: number; inputs: number } {
+    return { states: this.snaps.bytes, waves: this.waves, looks: this.looks, inputs: this.inputs.length * INPUT };
+  }
+  private gone(c: Chunk): void {
+    this.waves -= bytesOfChunk(c);
+    this.looks -= bytesOfThin(c);
   }
   /** The oldest waveforms go when they are over their part; the states have what is left. */
   private share(): void {
     while (this.waves > this.most * WAVES && this.chunks.length > 2) {
-      this.waves -= bytesOfChunk(this.chunks.shift()!);
+      this.gone(this.chunks.shift()!);
       this.lost = this.chunks[0]!.t[0]!;
     }
-    this.snaps.room(Math.max(0, this.most - this.waves - this.inputs.length * INPUT));
+    this.snaps.room(Math.max(0, this.most - this.waves - this.looks - this.inputs.length * INPUT));
   }
 
   private restore(i: number): void {
@@ -623,35 +630,36 @@ export class LiveRun {
   }
 
   /** What a trace's name means: a net, a pin of the board ("D9"), or "I(D1)" for a diode's current. */
-  private signal(name: string): { unit: LiveTrace["unit"]; /** Not a number at times: a servo's, before its first pulse. */ gaps?: true; of: (v: ArrayLike<number>, at: number) => number } | undefined {
+  private signal(name: string): { unit: LiveTrace["unit"]; /** The same for every spelling of one signal. */ key: string; /** Not a number at times: a servo's, before its first pulse. */ gaps?: true; of: (v: ArrayLike<number>, at: number) => number } | undefined {
     const q = this.emu.quick;
     const node = q.nodes.indexOf(name) >= 0 ? q.nodes.indexOf(name) : q.nodes.indexOf([...this.job.net.pins, ...(this.job.net.analog ?? [])].find((p) => p.name === name)?.net ?? "\0");
-    if (node >= 0) return { unit: "V", of: (v, at) => v[at + node]! };
+    if (node >= 0) return { unit: "V", key: `${node}`, of: (v, at) => v[at + node]! };
     const x = /^(angle|command|I|torque)\((.+)\)$/i.exec(name), k = x ? q.servos.findIndex((s) => s.ref === x[2]) : -1;
     if (k >= 0) {
       const what = x![1]!.toLowerCase() as "angle" | "command" | "i" | "torque", col = this.N + COLS * k + { angle: 0, command: 1, i: 2, torque: 3 }[what];
-      return { unit: what === "i" ? "A" : what === "torque" ? "N·mm" : "deg", gaps: true, of: (v, at) => v[at + col]! };
+      return { unit: what === "i" ? "A" : what === "torque" ? "N·mm" : "deg", key: `${col}`, gaps: true, of: (v, at) => v[at + col]! };
     }
     const mo = /^(speed|I)\((.+)\)$/i.exec(name), mk = mo ? q.motors.findIndex((s) => s.ref === mo[2] && s.run) : -1;
     if (mk >= 0) {
       const speed = mo![1]!.toLowerCase() === "speed", col = this.motorsAt + MOTOR_COLS * mk + (speed ? 0 : 1);
-      return { unit: speed ? "rpm" : "A", of: (v, at) => v[at + col]! };
+      return { unit: speed ? "rpm" : "A", key: `${col}`, of: (v, at) => v[at + col]! };
     }
     const own = this.N + COLS * q.servos.length, h = /^(temperature|power)\((.+)\)$/i.exec(name), warm = h?.[1]!.toLowerCase() === "temperature";
     const w = h ? (warm ? this.warm.findIndex((x) => x.ref === h[2]) : this.watts.indexOf(h[2]!)) : -1;
-    if (w >= 0) return { unit: warm ? "°C" : "W", gaps: true, of: (v, at) => v[at + own + (warm ? 0 : this.warm.length) + w]! };
+    const wc = own + (warm ? 0 : this.warm.length) + w;
+    if (w >= 0) return { unit: warm ? "°C" : "W", key: `${wc}`, gaps: true, of: (v, at) => v[at + wc]! };
     const sup = /^supply\((.+)\)$/i.exec(name), sv = sup && q.servos.find((s) => s.ref === sup[1]);
-    if (sv) return { unit: "V", of: (v, at) => v[at + sv.p]! - v[at + sv.n]! };
+    if (sv) return { unit: "V", key: `supply ${sv.ref}`, of: (v, at) => v[at + sv.p]! - v[at + sv.n]! };
     const m = /^I\((.+)\)$/i.exec(name);
     const d = m ? q.diodes.findIndex((x) => x.ref === m[1]) : -1;
     if (d < 0) return undefined;
     const a = q.nodes.indexOf(q.diodes[d]!.a), b = q.nodes.indexOf(q.diodes[d]!.b);
-    return { unit: "A", of: (v, at) => q.diodeAmps(d, v[at + a]! - v[at + b]!) };
+    return { unit: "A", key: `diode ${d}`, of: (v, at) => q.diodeAmps(d, v[at + a]! - v[at + b]!) };
   }
 
   /** A full chunk's signal in blocks, so a wide view needn't go through every point each time. */
-  private thin(c: Chunk, name: string, of: (v: ArrayLike<number>, at: number) => number): Thin {
-    const all = (c.thin ??= new Map<string, Thin>()), old = all.get(name);
+  private thin(c: Chunk, key: string, of: (v: ArrayLike<number>, at: number) => number): Thin {
+    const old = c.thin?.get(key);
     if (old) return old;
     const m = Math.ceil(c.n / BLOCK), a = () => new Float64Array(m);
     const q: Thin = { lo: a(), hi: a(), tLo: a(), tHi: a(), first: a(), last: a(), area: a() };
@@ -668,8 +676,12 @@ export class LiveRun {
         q.last[b] = before = y;
       }
     }
-    all.set(name, q);
-    this.waves += THIN;
+    if (this.looks + THIN > this.most * LOOKS) {
+      for (const x of this.chunks) delete x.thin;
+      this.looks = 0;
+    }
+    (c.thin ??= new Map()).set(key, q);
+    this.looks += THIN;
     return q;
   }
 
@@ -728,7 +740,7 @@ export class LiveRun {
         const e = Math.min(c.n, j + BLOCK) - 1;
         // A block much shorter than what one drawn point stands for: its lowest, highest and integral, worked out once and kept.
         if (averaged && c.n === CHUNK && c.t[j]! > start && c.t[e]! < end && c.t[e]! - c.t[j]! <= wide / 4) {
-          const q = this.thin(c, names[k]!, s.of), b = j / BLOCK;
+          const q = this.thin(c, s.key, s.of), b = j / BLOCK;
           see(c.t[j]!, q.first[b]!);
           see(c.t[e]!, q.last[b]!, q.area[b]!);
           if (q.tLo[b]! <= q.tHi[b]!) (point(q.tLo[b]!, q.lo[b]!), point(q.tHi[b]!, q.hi[b]!));
@@ -750,6 +762,7 @@ export class LiveRun {
       put(k, end, y1);
       if (averaged) out[k]!.mean = meansOf(ts, ys, out[k]!.t, half, parts).map(round);
     });
+    this.share(); // what was worked out is kept: the states have that much less
     return out;
   }
 

@@ -17,6 +17,8 @@ import { type ChatRoute, NO_AI } from "../chat.ts";
 import { PartKeyStore, type SecretBox } from "../parts/keys.ts";
 import { allowedAddresses, cleanBaseUrl, guardedFetch, homeHost, plainFetch } from "./address.ts";
 import { AiRefusal, type AiTarget, anthropicUrl, callingFetch, type Checked, inTurn, keyText, NOT_NOW, type Offered, offered } from "./calls.ts";
+import { checkGemini, NOT_KEPT } from "./gemini-check.ts";
+import { geminiUrl, isGoogle, mayPick } from "./gemini.ts";
 import { AiUseStore, isFull, unitOf } from "./use.ts";
 
 /** The longest conversation sent, and all of one person's open ones together (bytes). Anthropic's API takes 32 MB; the second is a choice. */
@@ -53,12 +55,14 @@ const File = z.object({
   choices: z.record(z.string(), z.object({ choice: z.string(), /** The name of a server AI, to say which when it is gone. */ name: z.string().optional() })),
   /** Own keys saved on the server: what goes with them, the key itself is in ai-own-keys.json. */
   kept: z.record(z.string(), z.partialRecord(z.enum(["anthropic", "compat"]), Own)),
+  /** The same for a Gemini key (Q0210). Not in `kept`: a Qixi from before it couldn't read the file then, and reads this one without it. */
+  gemini: z.record(z.string(), Own).default({}),
 });
 type File = z.infer<typeof File>;
 
 /** Bounds, not measurements: far above what an owner sets up. */
 const MAX_MODELS = 50, MAX_KEYS = 20;
-const OWN_KINDS = ["anthropic", "compat"] as const;
+const OWN_KINDS = ["anthropic", "compat", "gemini"] as const;
 
 /** A window, as the AI host needs it. */
 export interface AiWindow {
@@ -98,7 +102,7 @@ export class AiHost {
   private readonly keys: PartKeyStore<string>;
   private readonly ownKeys: PartKeyStore<string>;
   readonly use: AiUseStore;
-  private data: File = { schemaVersion: 1, off: false, models: [], keys: [], people: {}, who: {}, aside: [], choices: {}, kept: {} };
+  private data: File = { schemaVersion: 1, off: false, models: [], keys: [], people: {}, who: {}, aside: [], choices: {}, kept: {}, gemini: {} };
   private broken: string | undefined;
   /** Own keys that aren't saved: by device (gone when it signs out) and kind. Bounded by the devices that may sign in. */
   private readonly held = new Map<string, Partial<Record<AiOwnKind, Own & { key: string }>>>();
@@ -109,6 +113,8 @@ export class AiHost {
   private readonly guarded: typeof fetch;
   /** Who asked for more of which model (`person|model`): until a limit isn't reached any more, or the server restarts. */
   private readonly asked = new Set<string>();
+  /** The Gemini key of a person that is being checked. Another one, removing it or choosing another AI takes its place here, and then that check changes nothing. */
+  private readonly checking = new Map<string, symbol>();
 
   constructor(o: AiHostOptions) {
     this.o = o;
@@ -162,8 +168,8 @@ export class AiHost {
     if (changed) this.save();
   }
 
-  private stored = () => [...new Set([this.data.people, this.data.choices, this.data.kept].flatMap((x) => Object.keys(x)))];
-  private parts = () => ({ people: this.data.people, choices: this.data.choices, kept: this.data.kept }) as Record<string, Record<string, unknown>>;
+  private stored = () => [...new Set(Object.values(this.parts()).flatMap((x) => Object.keys(x)))];
+  private parts = () => ({ people: this.data.people, choices: this.data.choices, kept: this.data.kept, gemini: this.data.gemini }) as Record<string, Record<string, unknown>>;
   private moveKeys(from: string, to: string): void {
     for (const k of OWN_KINDS) {
       const key = this.ownKeys.get(`${from}|${k}`);
@@ -263,11 +269,12 @@ export class AiHost {
     }
   }
 
+  private keptOf = (p: string, kind: AiOwnKind): Own | undefined => (kind === "gemini" ? this.data.gemini[p] : this.data.kept[p]?.[kind]);
   private place = (w: AiWindow) => w.device ?? `open:${personKey(w.person)}`;
   private ownOf(w: AiWindow, kind: AiOwnKind): (Own & { key: string; kept: boolean }) | undefined {
     const now = this.held.get(this.place(w))?.[kind];
     if (now) return { ...now, kept: false };
-    const p = personKey(w.person), kept = this.data.kept[p]?.[kind], key = this.ownKeys.get(`${p}|${kind}`)?.["key"];
+    const p = personKey(w.person), kept = this.keptOf(p, kind), key = this.ownKeys.get(`${p}|${kind}`)?.["key"];
     return kept && key !== undefined ? { ...kept, key, kept: true } : undefined;
   }
 
@@ -283,17 +290,17 @@ export class AiHost {
       const host = m.where === "local" ? undefined : m.where === "anthropic" ? safeHost(anthropicUrl()) : safeHost(m.baseUrl ?? "");
       const access: ModelAccess = {
         fetch: this.serverFetch(window, m.id), name: `Server AI: ${m.name}`, label: `Server AI: ${m.name} (${m.where === "local" ? "the server admin's own computer" : "cloud"})`,
-        ...(host ? { host } : {}), ...(m.effort ? { effort: true } : {}),
+        ...(host ? { host } : {}), ...(m.effort ? { effort: true } : {}), ...(isGoogle(m.baseUrl) ? { google: true as const } : {}),
       };
       return { key: `server:${m.id}:${m.where}:${m.model}:${m.baseUrl ?? ""}`, config: config(m.where === "anthropic", m.model), computer: false, access };
     }
-    if (choice !== "own:anthropic" && choice !== "own:compat") return undefined;
-    const kind = choice.slice(4) as AiOwnKind, own = this.ownOf(w, kind);
+    if (!choice.startsWith("own:")) return undefined;
+    const kind = choice.slice(4) as AiOwnKind, own = OWN_KINDS.includes(kind) ? this.ownOf(w, kind) : undefined;
     if (!own) return undefined;
-    const claude = kind === "anthropic", host = safeHost(claude ? anthropicUrl() : own.baseUrl ?? "");
+    const claude = kind === "anthropic", host = safeHost(claude ? anthropicUrl() : kind === "gemini" ? geminiUrl() : own.baseUrl ?? "");
     return {
       key: `${choice}:${own.model}:${own.baseUrl ?? ""}:${this.stamps.get(`${this.place(w)}|${kind}`) ?? 0}`, config: config(claude, own.model), computer: false,
-      access: { fetch: this.ownFetch(window, kind), name: claude ? "your own Anthropic key" : "your own model", label: `${claude ? "Anthropic" : "OpenAI-compatible"}, ${w.person}'s own key (cloud)`, ...(host ? { host } : {}), ...(own.models.find((x) => x.id === own.model)?.effort ? { effort: true } : {}) },
+      access: { fetch: this.ownFetch(window, kind), name: OWN_NAMES[kind].name, label: `${OWN_NAMES[kind].label}, ${w.person}'s own key (cloud)`, ...(host ? { host } : {}), ...(own.models.find((x) => x.id === own.model)?.effort ? { effort: true } : {}), ...(kind === "gemini" || isGoogle(own.baseUrl) ? { google: true as const } : {}) },
     };
   }
 
@@ -364,14 +371,26 @@ export class AiHost {
       },
       used: undefined, // theirs: nobody here counts it
       state: (p) => p || this.ownWorks(window, kind),
+      ...(kind === "gemini" ? { gone: () => this.nextGemini(window) } : {}),
     });
+  }
+
+  /** The model this person's Gemini chat asked isn't there any more: the next one of the table that their key has. The conversation goes on with it at the next message. */
+  private nextGemini(window: string): string | undefined {
+    const w = this.window(window), own = w && (this.held.get(this.place(w))?.gemini ?? this.data.gemini[personKey(w.person)]);
+    if (!w || !own) return undefined;
+    own.models = own.models.filter((m) => m.id !== own.model);
+    const next = own.models.find((m) => mayPick(m.id));
+    if (next) own.model = next.id;
+    this.save(w.person);
+    return next?.name;
   }
 
   /** An own key that couldn't be checked has answered: it works. */
   private ownWorks(window: string, kind: AiOwnKind): void {
     const w = this.window(window);
     if (!w) return;
-    const held = this.held.get(this.place(w))?.[kind], own = held ?? this.data.kept[personKey(w.person)]?.[kind];
+    const held = this.held.get(this.place(w))?.[kind], own = held ?? this.keptOf(personKey(w.person), kind);
     if (!own?.unchecked) return;
     delete own.unchecked;
     if (held) this.o.changed(w.person);
@@ -384,6 +403,7 @@ export class AiHost {
     return { where: m.where, baseUrl: m.where === "anthropic" ? anthropicUrl() : m.baseUrl!, ...(key ? { key } : {}), fetch: plainFetch };
   }
   private ownTarget(kind: AiOwnKind, key: string, baseUrl: string | undefined): AiTarget {
+    if (kind === "gemini") return { where: "compat", baseUrl: geminiUrl(), key, gemini: true, fetch: plainFetch };
     return kind === "anthropic" ? { where: "anthropic", baseUrl: anthropicUrl(), key, fetch: plainFetch } : { where: "compat", baseUrl: baseUrl!, ...(key ? { key } : {}), fetch: this.guarded };
   }
 
@@ -450,7 +470,7 @@ export class AiHost {
     }
     const chosen = choice.startsWith("server:") ? choice.slice(7) : undefined;
     const gone = chosen !== undefined && !server.some((m) => m.id === chosen) ? (this.model(chosen)?.name ?? this.data.choices[p]?.name ?? "the AI you used") : undefined;
-    return { choice, server, ...(gone !== undefined ? { gone } : {}), own, ...(anthropicUrl() === "https://api.anthropic.com" ? {} : { anthropicAt: safeHost(anthropicUrl()) ?? "another address" }), computer: w.level === "owner", ...(this.o.host ? { hosted: true as const } : {}), ...(w.device && !w.device.startsWith("app-") && this.o.people() ? { programs: true as const } : {}), ready: !!this.route(w.id) };
+    return { choice, server, ...(gone !== undefined ? { gone } : {}), own, ...(anthropicUrl() === "https://api.anthropic.com" ? {} : { anthropicAt: safeHost(anthropicUrl()) ?? "another address" }), ...(geminiUrl().startsWith("https://generativelanguage.googleapis.com/") ? {} : { geminiAt: safeHost(geminiUrl()) ?? "another address" }), computer: w.level === "owner", ...(this.o.host ? { hosted: true as const } : {}), ...(w.device && !w.device.startsWith("app-") && this.o.people() ? { programs: true as const } : {}), ready: !!this.route(w.id) };
   }
 
   // ---- The methods ----
@@ -688,8 +708,9 @@ export class AiHost {
         const w = this.person(c), ch = String(choice);
         mended();
         const m = ch.startsWith("server:") ? this.model(ch.slice(7)) : undefined;
-        const ok = ch === "none" || ch === "program" || ch === "own:anthropic" || ch === "own:compat" || (ch === "computer" && w.level === "owner") || (!!m && this.may(w, m.id));
+        const ok = ch === "none" || ch === "program" || OWN_KINDS.some((k) => ch === `own:${k}`) || (ch === "computer" && w.level === "owner") || (!!m && this.may(w, m.id));
         if (!ok) throw new Error("That AI isn't open to you");
+        if (ch !== "own:gemini") this.checking.delete(personKey(w.person));
         this.data.choices[personKey(w.person)] = { choice: ch, ...(m ? { name: m.name } : {}) };
         this.save(w.person);
         return this.mine(w);
@@ -699,6 +720,7 @@ export class AiHost {
         mended();
         if (!OWN_KINDS.includes(kind)) throw new Error("Your own AI is an Anthropic key or an OpenAI-compatible service");
         const before = this.ownOf(w, kind);
+        if (kind === "gemini") return this.setGemini(w, c, { raw, model, keep });
         const url = kind === "compat" ? cleanBaseUrl(baseUrl ?? before?.baseUrl) : undefined;
         // A key that is here already never goes to another address than the one it was entered for.
         const key = raw !== undefined && String(raw).trim() ? keyText(raw) : kind === "compat" && url !== before?.baseUrl ? "" : before?.key;
@@ -713,27 +735,13 @@ export class AiHost {
         const own: Own = { model: chosen, models: models as Own["models"], ...(url ? { baseUrl: there } : {}), ...(checked ? {} : { unchecked: true }) };
         // Signed out while the service was asked: nothing is kept for nobody.
         if (!this.window(c.id)) throw new Error("You're signed out of this Qixi. Ask the server admin for a new link");
-        const p = personKey(w.person), place = this.place(w), kept = keep ?? before?.kept ?? false;
-        const mine = this.held.get(place) ?? {};
-        if (kept) {
-          this.ownKeys.set(`${p}|${kind}`, { key }, this.at());
-          (this.data.kept[p] ??= {})[kind] = own;
-          delete mine[kind];
-        } else {
-          this.forgetKept(p, kind);
-          mine[kind] = { ...own, key };
-        }
-        this.held.set(place, mine);
-        const stamp = `${place}|${kind}`;
-        if (key !== before?.key) this.stamps.set(stamp, (this.stamps.get(stamp) ?? 0) + 1);
-        this.data.choices[p] = { choice: `own:${kind}` };
-        this.save(w.person);
-        return this.mine(w);
+        return this.keepOwn(w, kind, own, key, keep, before);
       },
       "ai.own.remove": ({ kind }, c) => {
         const w = this.person(c);
         mended();
         if (!OWN_KINDS.includes(kind)) throw new Error("There is no such key");
+        if (kind === "gemini") this.checking.delete(personKey(w.person));
         // On every device of theirs: "remove" means it is nowhere here any more.
         for (const [place, own] of this.held) if (place === this.place(w) || this.placeOf(place) === personKey(w.person)) delete own[kind];
         this.forgetKept(personKey(w.person), kind);
@@ -743,13 +751,72 @@ export class AiHost {
     };
   }
 
+  /** A person's own AI from now on, as it was checked. */
+  private keepOwn(w: AiWindow, kind: AiOwnKind, own: Own, key: string, keep: boolean | undefined, before: { key: string; kept: boolean } | undefined): AiMine {
+    const p = personKey(w.person), place = this.place(w), kept = keep ?? before?.kept ?? false;
+    const mine = this.held.get(place) ?? {};
+    if (kind !== "gemini") this.checking.delete(p);
+    if (kept) {
+      this.ownKeys.set(`${p}|${kind}`, { key }, this.at());
+      if (kind === "gemini") this.data.gemini[p] = own;
+      else (this.data.kept[p] ??= {})[kind] = own;
+      delete mine[kind];
+    } else {
+      this.forgetKept(p, kind);
+      mine[kind] = { ...own, key };
+    }
+    this.held.set(place, mine);
+    const stamp = `${place}|${kind}`;
+    if (key !== before?.key) this.stamps.set(stamp, (this.stamps.get(stamp) ?? 0) + 1);
+    this.data.choices[p] = { choice: `own:${kind}` };
+    this.save(w.person);
+    return this.mine(w);
+  }
+
+  /** "Gemini, free with your Google account" (Q0210): one key, tried at once; Qixi picks the model. */
+  private async setGemini(w: AiWindow, c: Caller, p: { raw: unknown; model: unknown; keep: boolean | undefined }): Promise<AiMine> {
+    const before = this.ownOf(w, "gemini"), entered = p.raw !== undefined && String(p.raw).trim() !== "";
+    if (!entered) {
+      // Another model, or kept from now on or not: the same key.
+      if (!before) throw new Error("Paste your key first");
+      const model = p.model === undefined ? before.model : before.models.find((m) => m.id === p.model)?.id;
+      if (!model) throw new Error("Pick a model from the list");
+      return this.keepOwn(w, "gemini", { model, models: before.models, ...(before.unchecked ? { unchecked: true } : {}) }, before.key, p.keep, before);
+    }
+    if (/^\s*https?:/i.test(String(p.raw))) throw new Error("That is an address, not the key. On Google's page, use the copy button beside the key");
+    const key = keyText(p.raw), person = personKey(w.person), mine = Symbol();
+    this.checking.set(person, mine);
+    const stop = () => this.checking.get(person) !== mine;
+    try {
+      const r = await inTurn(`own|${person}`, async () => {
+        if (stop()) throw new Error(NOT_KEPT);
+        return checkGemini(this.ownTarget("gemini", key, undefined), { stop });
+      }, "Your key is still being checked: wait for that");
+      // Removed, or another AI chosen, while Google was asked: that was later, so it holds.
+      if (stop()) throw new Error(NOT_KEPT);
+      // A phone's page may have slept meanwhile: the key is kept for whoever is still signed in there, and for nobody else.
+      if (!this.window(c.id) && (w.device ? this.placeOf(w.device) !== person : !!this.o.people())) throw new Error("You're signed out of this Qixi. Ask the server admin for a new link");
+      return this.keepOwn(w, "gemini", { model: r.model, models: r.models, ...(r.unchecked ? { unchecked: true } : {}) }, key, p.keep, before);
+    } finally {
+      if (!stop()) this.checking.delete(person);
+    }
+  }
+
   /** Whose device a held key's place is (the session tells). */
   placeOf: (device: string) => string | undefined = () => undefined;
 
   private forgetKept(p: string, kind: AiOwnKind): void {
     if (this.ownKeys.has(`${p}|${kind}`)) this.ownKeys.remove(`${p}|${kind}`);
-    if (this.data.kept[p]) delete this.data.kept[p]![kind];
+    if (kind === "gemini") delete this.data.gemini[p];
+    else if (this.data.kept[p]) delete this.data.kept[p]![kind];
   }
 }
+
+/** `name`: in messages. `label`: in the history of changes. */
+const OWN_NAMES: Record<AiOwnKind, { name: string; label: string }> = {
+  anthropic: { name: "your own Anthropic key", label: "Anthropic" },
+  compat: { name: "your own model", label: "OpenAI-compatible" },
+  gemini: { name: "Gemini", label: "Google Gemini" },
+};
 
 const config = (claude: boolean, model: string): ChatConfig => ({ provider: claude ? "anthropic" : "openai-compatible", model });
