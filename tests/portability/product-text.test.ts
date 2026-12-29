@@ -21,8 +21,8 @@ const CODE = /\.(ts|tsx|mts|mjs|js|jsx)$/;
 const DATA = /\.json$/;
 const TEST = /\.(test|spec)\.(ts|tsx|mts|mjs|js)$|(^|\/)(test|tests|__tests__|fixtures?)\//;
 
-/** What points at a left-out doc: a `docs/…` path, later.md, PLAN (§n, Phase n, PLAN.md). Not another site's own `https://<site>/docs/…` (Google's terms, Q0210); a link into a repo's docs/ has more before it and counts. */
-const LEFT_OUT = [/(?<![\w.-])(?<!https:\/\/[\w.-]+\/)docs\/[\w.-]/, /\blater\.md\b/, /\bPLAN\b/];
+/** What points at a left-out doc: a `docs/…` path, later.md, PLAN (§n, Phase n, PLAN.md). Not https://aistudio.google.com/docs/… (Google's terms, which a person is shown, Q0210). */
+const LEFT_OUT = [/(?<![\w.-])(?<!https:\/\/aistudio\.google\.com\/)docs\/[\w.-]/, /\blater\.md\b/, /\bPLAN\b/];
 
 /** Removes `//` and `/* *\/` comments, keeping strings, templates and everything else (line breaks kept, so line numbers stay). */
 export function stripComments(src: string): string {
@@ -92,9 +92,9 @@ it("keeps JSX text with a link in it (a URL's // is not a comment), and regexes 
   expect(stripComments(`default: // later.md`)).toBe(`default: `);
 });
 
-it("another site's /docs/ page isn't ours; ours is found by a path or in a link to a repo", () => {
+it("Google's own /docs/ pages aren't ours; every other docs/ is found", () => {
   const found = (s: string) => LEFT_OUT.some((r) => r.test(s));
-  expect(["https://aistudio.google.com/docs/terms", "see docs/PLAN.md", "docs/server.md", "https://github.com/a/b/blob/main/docs/server.md", "https://aistudio.google.com/docs/terms and docs/x"].map(found)).toEqual([false, true, true, true, true]);
+  expect(["https://aistudio.google.com/docs/terms", "see docs/PLAN.md", "docs/server.md", "https://github.com/a/b/blob/main/docs/server.md", "https://example.com/docs/server.md", "https://aistudio.google.com/docs/terms and docs/x"].map(found)).toEqual([false, true, true, true, true, true]);
 });
 
 it("no product string, tool description or shipped data names docs/, later.md or PLAN", () => {

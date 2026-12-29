@@ -65,6 +65,21 @@ export function useChatAi(client: Client | undefined, failed?: (e: Error) => voi
     if (half && phoneLayout() && geminiAway.out()) phoneSide.set({ chat: true });
     if (half === false) geminiAway.done();
   }, [half]);
+  // Closed by the person, the chat or the list: then they aren't on their way any more, and it doesn't open by itself again.
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (half && wasOpen.current && !open) geminiAway.done();
+    wasOpen.current = open;
+  }, [open, half]);
+  useEffect(() => {
+    if (!half) return;
+    let was = phoneSide.get().chat;
+    return phoneSide.subscribe(() => {
+      const is = phoneSide.get().chat;
+      if (was && !is) geminiAway.done();
+      was = is;
+    });
+  }, [half]);
   const one = (label: string, choice: AiChoice): AiShort => ({ label, on: mine?.choice === choice, pick: async () => (!client ? { answers: false } : client.call("ai.choose", { choice }).then((m) => (setMine(m), { answers: m.ready, ...(choice === "own:gemini" && !m.ready ? { setUp: true } : {}) }), (e: Error) => {
       const why = plainError(e);
       return { answers: false, why: why === NO_CONNECTION ? `Not chosen. ${why}` : why };

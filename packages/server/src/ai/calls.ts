@@ -234,7 +234,7 @@ function toolCalls(body: unknown): number {
 /** A model that can't take a picture or call tools says so with a 4xx, which the provider answers by asking again without. */
 const RETRIED_WITHOUT = /image|vision|multimodal|mmproj|support (tools|tool)|tools? (are|is) not supported/i;
 
-async function call(c: AiCaller, url: URL, body: string, beta: string | null, signal?: AbortSignal | null): Promise<Response> {
+async function call(c: AiCaller, url: URL, body: string, beta: string | null, signal?: AbortSignal | null, waiting?: (words: string) => void): Promise<Response> {
   const t = c.target();
   const to = t.where === "anthropic" ? `${t.baseUrl}/v1/messages${url.search}` : `${t.baseUrl}/chat/completions`;
   const failed = (p: AiProblem): never => {
@@ -271,7 +271,11 @@ async function call(c: AiCaller, url: URL, body: string, beta: string | null, si
       const p = geminiProblem(res.status, text, why, Date.now());
       const ms = p.kind === "minute" && p.waitMs !== undefined && p.waitMs <= GOOGLE_WAIT_MS && waits < GOOGLE_WAITS ? p.waitMs + 500 : p.kind === "busy" && again < 2 ? 1000 * 4 ** again : undefined;
       if (ms !== undefined) {
-        if (p.kind === "minute") waits++;
+        if (p.kind === "minute") {
+          waits++;
+          const s = Math.ceil(ms / 1000);
+          waiting?.(`Google's limit for this minute is reached. Qixi goes on by itself in ${s} second${s === 1 ? "" : "s"}.`);
+        }
         await (c.wait ?? sleep)(ms, signal);
         if (signal?.aborted) throw signal.reason; // stopped while it waited: not asked again
         c.target();
@@ -324,7 +328,7 @@ export function callingFetch(c: AiCaller): typeof fetch {
     const answer = inTurn(c.turn, async () => {
       if (signal?.aborted) throw stopped();
       sent = true;
-      return call(c, url, body, beta, signal);
+      return call(c, url, body, beta, signal, (init as { waiting?: (words: string) => void } | undefined)?.waiting);
     });
     if (!signal) return answer;
     return new Promise((ok, no) => {

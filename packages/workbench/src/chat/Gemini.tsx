@@ -36,7 +36,12 @@ function SetUp({ client, mine, set, cancel }: { client: Client; mine: AiMine; se
   const [box, setBox] = useState(() => typeof navigator === "undefined" || !navigator.clipboard?.readText);
   const [key, setKey] = useState(""), [keep, setKeep] = useState(mine.own.gemini?.kept ?? true);
   const [busy, setBusy] = useState(false), [slow, setSlow] = useState(false), [error, setError] = useState("");
-  const field = useRef<HTMLInputElement>(null), left = useRef(false);
+  const field = useRef<HTMLInputElement>(null), left = useRef(false), asked = useRef(false);
+  // Once it is drawn, which may be later than the next moment. Not when it is there from the start: a phone's keyboard would jump up.
+  const toBox = () => ((asked.current = true), setBox(true));
+  useEffect(() => {
+    if (box && asked.current) field.current?.focus();
+  }, [box]);
   useEffect(() => {
     const away = () => (left.current = true);
     window.addEventListener("blur", away);
@@ -69,9 +74,8 @@ function SetUp({ client, mine, set, cancel }: { client: Client; mine: AiMine; se
     try {
       text = await navigator.clipboard.readText();
     } catch {
-      setBox(true);
-      setError("The browser didn't let Qixi read what you copied. Hold your finger on the box, or right-click it, and choose Paste.");
-      return void setTimeout(() => field.current?.focus());
+      toBox();
+      return setError("The browser didn't let Qixi read what you copied. Hold your finger on the box, or right-click it, and choose Paste.");
     }
     if (!keyLike(text)) return setError(text.trim() ? "What you copied last isn't the key. On Google's page, press the copy button beside the key, then Paste here." : "Nothing is copied yet. On Google's page, press the copy button beside the key, then Paste here.");
     await use(text, true);
@@ -97,7 +101,7 @@ function SetUp({ client, mine, set, cancel }: { client: Client; mine: AiMine; se
         ) : (
           <div className="chat-actions">
             <button type="button" className="primary" disabled={busy} onClick={() => void paste()}>{busy ? "Checking…" : "Paste"}</button>
-            {!busy && <button type="button" className="mini" onClick={() => (setBox(true), setTimeout(() => field.current?.focus()))}>Use a box instead</button>}
+            {!busy && <button type="button" className="mini" onClick={toBox}>Use a box instead</button>}
           </div>
         )}
         {slow && <p role="status">A new key can take a minute before Google knows it. Qixi keeps trying; you don't have to do anything.</p>}

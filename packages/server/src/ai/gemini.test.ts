@@ -43,7 +43,7 @@ async function ask(c: SessionClient, text: string, attachments?: unknown[], duri
   await done;
   (off as (() => void) | undefined)?.();
   const of = (t: ChatEvent["type"]) => events.filter((e) => e.type === t).map((e) => ("text" in e ? e.text : "")).join("");
-  return { text: of("text"), error: of("error"), tools: events.flatMap((e) => (e.type === "tool_call" ? [e.name] : [])), results: events.flatMap((e) => (e.type === "tool_result" ? [e] : [])) };
+  return { text: of("text"), error: of("error"), infos: events.flatMap((e) => (e.type === "info" ? [e.text] : [])), tools: events.flatMap((e) => (e.type === "tool_call" ? [e.name] : [])), results: events.flatMap((e) => (e.type === "tool_result" ? [e] : [])) };
 }
 const chats = () => google.asked.filter((a) => a.path === "/chat/completions");
 
@@ -65,7 +65,7 @@ afterAll(() => {
 beforeEach(() => {
   google.refuse = [];
   google.asked = [];
-  google.say = undefined;
+  google.say = google.sayAfter = undefined;
   google.ai.times = 1;
 });
 
@@ -178,6 +178,7 @@ describe("what goes wrong, in plain words", () => {
     google.refuse = [{ ...REFUSALS.minute, times: 2 }];
     const r = await ask(mei, "patience");
     expect(r).toMatchObject({ error: "", text: "gemini-helium heard: patience" });
+    expect(r.infos).toEqual(Array(2).fill(expect.stringMatching(/^Google's limit for this minute is reached\. Qixi goes on by itself in \d+ seconds?\.$/)));
     expect(chats().length).toBe(3);
   });
 
@@ -200,6 +201,14 @@ describe("what goes wrong, in plain words", () => {
     expect((await ask(mei, "and now")).error).toBe("");
     const sent = JSON.parse(chats().at(-1)!.body).messages as { role: string; content: unknown; tool_calls?: unknown }[];
     expect(sent.filter((m) => m.role === "assistant" && !m.content && !m.tool_calls)).toEqual([]);
+  });
+
+  it("nothing said after its tools did something: that it is done, so nobody asks for it twice", async () => {
+    google.sayAfter = { choices: [{ message: { role: "assistant", content: "" } }] };
+    const r = await ask(mei, "call list_cells {}");
+    google.sayAfter = undefined;
+    expect(r.error).toBe("Done, but Gemini said nothing about it. Look at the design before you ask again.");
+    expect((await ask(mei, "and now")).error).toBe("");
   });
 
   it("a model that is gone gives way to the next of the table, and it says so", async () => {
@@ -229,8 +238,18 @@ describe("the check", () => {
     google.refuse = [{ ...REFUSALS.none, for: (p) => p !== "/models", times: 99 }];
     expect(await why(checkGemini(target(), { wait }))).toMatch(/none of the free Gemini models/);
   });
-  it("tools that Google refuses are said, instead of ready", async () => {
-    google.refuse = [{ status: 400, code: "INVALID_ARGUMENT", message: "function_declarations[3] is no good", for: (p) => p !== "/models" }];
+  it("a slow Google: an end, and the key is kept as untried", async () => {
+    const slow = { ...target(), fetch: ((u: string, i: RequestInit) => (u.endsWith("/models") ? fetch(u, i) : new Promise((_ok, no) => i.signal!.addEventListener("abort", () => no(i.signal!.reason))))) as typeof fetch };
+    const at = Date.now();
+    expect(await checkGemini(slow, { wait, slowMs: 600 })).toMatchObject({ model: "gemini-helium", unchecked: true });
+    expect(Date.now() - at).toBeLessThan(5000);
+  });
+  it("a model that refuses the tools gives way to the next", async () => {
+    google.refuse = [{ status: 400, code: "INVALID_ARGUMENT", message: "function_declarations[3] is no good", for: (_p, m) => m === "gemini-helium" }];
+    expect(await checkGemini(target(), { wait })).toMatchObject({ model: "gemini-4-hydrogen", unchecked: false });
+  });
+  it("tools that every model refuses are said, instead of ready", async () => {
+    google.refuse = [{ times: 99, status: 400, code: "INVALID_ARGUMENT", message: "function_declarations[3] is no good", for: (p) => p !== "/models" }];
     expect(await why(checkGemini(target(), { wait }))).toMatch(/^Google knows this key, but doesn't take what Qixi sends.*function_declarations\[3\] is no good/);
   });
   it("a project or a place that Google refuses is said at once", async () => {

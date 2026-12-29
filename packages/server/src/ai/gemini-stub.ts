@@ -22,6 +22,8 @@ export interface GeminiStub {
   refuse: (Refusal & { for?: (path: string, model: string) => boolean; times?: number })[];
   /** Answer with this instead, whole. */
   say: unknown;
+  /** The same, once a tool has answered. */
+  sayAfter: unknown;
   /** Every request, with what was asked for. */
   asked: { path: string; key: string; model: string; body: string }[];
   close(): void;
@@ -61,7 +63,7 @@ function wrongIn(messages: Msg[], signed: ReadonlyMap<string, string>): string |
 
 export async function stubGemini(port = 0): Promise<GeminiStub> {
   const ai = await stubAi(), signed = new Map<string, string>();
-  const s: Omit<GeminiStub, "url"> = { ai, models: ["models/gemini-3.5-flash-lite", "models/gemini-4-carbon", "models/gemini-4-hydrogen", "models/gemini-4-live", "models/gemini-embedding-2", "models/gemini-helium"], refuse: [], say: undefined, asked: [], close: () => (ai.close(), http.close()) };
+  const s: Omit<GeminiStub, "url"> = { ai, models: ["models/gemini-3.5-flash-lite", "models/gemini-4-carbon", "models/gemini-4-hydrogen", "models/gemini-4-live", "models/gemini-embedding-2", "models/gemini-helium"], refuse: [], say: undefined, sayAfter: undefined, asked: [], close: () => (ai.close(), http.close()) };
   const http = createServer((req, res) => void (async () => {
     let raw = "";
     for await (const b of req) raw += b;
@@ -86,6 +88,7 @@ export async function stubGemini(port = 0): Promise<GeminiStub> {
     const why = wrongIn(body.messages ?? [], signed);
     if (why) return no({ status: 400, code: "INVALID_ARGUMENT", message: why });
     if (s.say !== undefined) return send(200, s.say);
+    if (s.sayAfter !== undefined && body.messages?.at(-1)?.role === "tool") return send(200, s.sayAfter);
     const r = await fetch(`${ai.compat}/chat/completions`, { method: "POST", headers: { authorization: `Bearer ${key}` }, body: raw });
     const answer = (await r.json()) as { choices?: { message: { tool_calls?: Call[] } }[] };
     // On the first of several calls only.

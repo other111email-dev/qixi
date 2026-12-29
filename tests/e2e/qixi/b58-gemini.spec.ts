@@ -101,6 +101,17 @@ test("on a phone: chosen beside the box, two steps, back from Google's page, and
   await p.reload();
   await expect(page.getByRole("button", { name: "Paste", exact: true })).toBeVisible({ timeout: 60_000 });
 
+  // Closed, it stays closed, and is found again where it was chosen.
+  await p.locator(".phone-chat-head").getByRole("button", { name: "Close" }).tap();
+  await p.reload();
+  await expect(who).toBeVisible({ timeout: 60_000 });
+  await expect(p.locator(".phone-foot, .phone-to").first()).toBeVisible();
+  await who.tap();
+  await expect(sheet.getByRole("button", { name: FREE })).toBeVisible();
+  await expect(page).toHaveCount(0);
+  await sheet.getByRole("button", { name: FREE }).tap();
+  await expect(page.getByRole("button", { name: "Paste", exact: true })).toBeVisible();
+
   // Nothing copied, something else copied, a key that Google doesn't know: said, and Google is asked only about the last.
   const copy = (t: string) => p.evaluate((x) => navigator.clipboard.writeText(x), t);
   await copy("");
@@ -164,7 +175,7 @@ test("on a computer: a browser that doesn't give the clipboard has a box; a new 
   await box.fill(STUB_KEY);
   google!.refuse = [{ ...REFUSALS.young, times: 2 }];
   await box.press("Enter");
-  await expect(page.getByRole("status")).toHaveText(/^A new key can take a minute/);
+  await expect(page.getByRole("status")).toHaveText(/^A new key can take a minute/, { timeout: 9_000 }); // said after 6 s; two refusals take 10
   await shot(p, "computer-3-new-key");
   await expect(page).toContainText("Gemini is ready.", { timeout: 30_000 });
   await shot(p, "computer-4-ready");
