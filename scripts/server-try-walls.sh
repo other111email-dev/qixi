@@ -113,6 +113,31 @@ cant "end another one's process" kill -0 "$PB"
 cant "end the front" kill -0 "$PF"
 if plain sudo -n true || inside sudo -n true; then fail "it is root with sudo"; else ok "can't become root with sudo"; fi
 
+# Whoever holds these stops every backup and update. Only somebody who may open a file can hold its lock.
+for f in .lock .folders; do cant "hold the lock $f" flock -n "/opt/qixi/$f" true; done
+
+echo "== out of its unit"
+uid=$(id -u "qixi-kb-$A") linger=/var/lib/systemd/linger/qixi-kb-$A
+# Whether a user may have itself kept running differs between Ubuntus. What counts is that its process can't ask.
+if plain loginctl enable-linger && [ -e "$linger" ]; then echo "note   its user, on the machine at large, can have itself kept running: what holds is that its process reaches nobody to ask"; fi
+loginctl disable-linger "qixi-kb-$A"; rm -f -- "$linger"
+inside loginctl enable-linger; inside busctl call org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager SetUserLinger ubb "$uid" true false
+inside systemd-run --user true
+[ ! -e "$linger" ] && ok "can't have itself kept running outside of its unit" || fail "it had itself kept running: $linger"
+# Whatever else listens on this machine at a file or a name (sockets of dbus, journald, snapd and so on).
+mapfile -t sockets < <(ss -lxH | awk '{print $5}' | grep '^[/@]' | sort -u)
+all='import socket,sys
+for p in sys.argv[1:]:
+    for t in (socket.SOCK_STREAM, socket.SOCK_DGRAM, socket.SOCK_SEQPACKET):
+        s = socket.socket(socket.AF_UNIX, t); s.settimeout(3)
+        try: s.connect("\0" + p[1:] if p[0] == "@" else p); print(p); break
+        except OSError: pass'
+plain python3 -c "$all" "${sockets[@]}"; n=$(grep -c ^/ /tmp/said)
+[ "$n" -gt 0 ] && ok "its user, on the machine at large, reaches $n of ${#sockets[@]} sockets: $(grep ^/ /tmp/said | tr '\n' ' ')" || fail "nobody reaches a socket here, so the next line shows nothing"
+inside python3 -c "$all" "${sockets[@]}" /run/dbus/system_bus_socket /run/systemd/private /run/systemd/notify /run/systemd/journal/socket /run/systemd/journal/stdout /run/snapd.socket
+grep -q "^/run/qixi/$A/" /tmp/said && ! grep ^/ /tmp/said | grep -qv "^/run/qixi/$A/" && ok "it reaches its own sockets and no other: $(grep ^/ /tmp/said | tr '\n' ' ')" || fail "it reaches $(tr '\n' ' ' </tmp/said)"
+echo "note   names without a file, which no folder hides: $(grep ^@ /tmp/said | tr '\n' ' ')"
+
 echo "== reach"
 ask() { python3 - "$1" "$2" <<'END'
 import socket, sys
@@ -133,25 +158,25 @@ net "reach the front's port" 127.0.0.1 "$port"
 net "reach this machine's ssh" 127.0.0.1 22
 # Something that listens at every address of the machine, as many programs do: closed from outside perhaps, and not from here. 127.0.0.53 is where names
 # are asked for, and the machine's own address isn't one of "localhost".
-python3 -m http.server --bind 0.0.0.0 8099 >/dev/null 2>&1 & every=$!
+python3 -m http.server --bind :: 8099 >/dev/null 2>&1 & every=$!
 sleep 2
 own=$(ip -4 -o route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p')
+ip address add 2001:db8:77::1/128 dev lo nodad
 ip address add 203.0.113.77/32 dev lo # as a public address, which no list of private ones has
-for a in 127.0.0.1 127.0.0.53 "$own" 203.0.113.77; do net "reach a port of this machine at $a" "$a" 8099; done
-kill "$every"; ip address del 203.0.113.77/32 dev lo
+for a in 127.0.0.1 127.0.0.53 "$own" 203.0.113.77 ::1 2001:db8:77::1; do net "reach a port of this machine at $a" "$a" 8099; done
+kill "$every"; ip address del 203.0.113.77/32 dev lo; ip address del 2001:db8:77::1/128 dev lo
 # The networks that a machine may be in: another machine, as a namespace of its own.
 ip netns add neighbour && ip link add near type veth peer name far netns neighbour && ip link set near up && ip -n neighbour link set far up && ip -n neighbour link set lo up || fail "no neighbour could be made"
 for n in 10.77.0 172.20.7 192.168.77 100.64.7; do ip address add "$n.1/24" dev near; ip -n neighbour address add "$n.2/24" dev far; done
-ip netns exec neighbour python3 -m http.server 80 >/dev/null 2>&1 & near=$!
+ip address add fd77::1/64 dev near nodad; ip -n neighbour address add fd77::2/64 dev far nodad
+# Where a provider hands out a machine's secrets: another machine too, as there.
+ip address add 169.254.169.1/24 dev near; ip -n neighbour address add 169.254.169.254/24 dev far
+ip netns exec neighbour python3 -m http.server --bind :: 80 >/dev/null 2>&1 & near=$!
 sleep 3
 for n in 10.77.0 172.20.7 192.168.77 100.64.7; do net "reach another machine at $n.2" "$n.2" 80; done
+net "reach another machine at fd77::2" fd77::2 80
+net "reach the address of a machine's secrets" 169.254.169.254 80
 kill "$near"; ip link del near; ip netns del neighbour
-# Where a provider hands out a machine's secrets: something answers there for this.
-ip address add 169.254.169.254/32 dev lo
-python3 -m http.server --bind 169.254.169.254 8098 >/dev/null 2>&1 & meta=$!
-sleep 2
-net "reach the address of a machine's secrets" 169.254.169.254 8098
-kill "$meta"; ip address del 169.254.169.254/32 dev lo
 inside python3 -c 'import socket; print(socket.getaddrinfo("github.com", 443)[0][4][0])' && ok "names are found" || fail "no names: $(tail -1 /tmp/said)"
 inside python3 -c "$tcp" github.com 443 && ok "the internet is there, for people's own AI keys" || fail "no internet: $(tail -1 /tmp/said)"
 inside bwrap --unshare-all --ro-bind / / --chdir / true && ok "bubblewrap makes its sandbox in there" || fail "no sandbox: $(cat /tmp/said)"
@@ -178,8 +203,22 @@ echo "== links"
 # It puts links where root and the front will look. Nothing of theirs may change hands or be read.
 inside ln -s "$V/config/access.json" "$V/settings/$A/link-to-access" && [ -L "$V/settings/$A/link-to-access" ] || fail "the first link wasn't made, so this shows nothing: $(cat /tmp/said)"
 inside ln -s "$V/config" "$V/kbs/$A/link-to-config" && [ -L "$V/kbs/$A/link-to-config" ] || fail "the second link wasn't made: $(cat /tmp/said)"
+# And one of its programs got out: it runs in no unit of Qixi's, its user is kept running, and it swaps a folder for a link all the time.
+mkdir -p /root/aim; echo x >/root/aim/f
+setpriv --reuid "qixi-kb-$A" --regid "qixi-kb-$A" --clear-groups env -i PATH=/usr/bin:/bin sh -c "trap '' TERM HUP; cd $V/kbs/$A && mkdir -p swap/a && touch swap/a/f && while :; do mv swap/a swap/b; ln -s /root/aim swap/a; rm swap/a; mv swap/b swap/a; done" </dev/null >/dev/null 2>&1 & out=$!
+sleep 1
+hit=0; for _ in $(seq 1 3000); do chown -h "qixi-kb-$A:" "$V/kbs/$A/swap/a/f" 2>/dev/null; [ "$(stat -c %U /root/aim/f)" = root ] || { hit=1; break; }; done
+chown root:root /root/aim/f
+[ $hit = 1 ] && ok "a change of owner by its path is led astray, so the next line shows something" || fail "the link was never met, so the next line shows nothing"
+for _ in $(seq 1 500); do chown -hR -- "qixi-kb-$A:qixi-kb-$A" "$V/kbs/$A" 2>/dev/null; done
+[ "$(stat -c %U /root/aim/f)" = root ] && ok "the way Qixi does it isn't" || fail "it is led astray too"
+loginctl enable-linger "qixi-kb-$A"; sleep 2
+systemctl is-active --quiet "user@$uid.service" && [ -d "/proc/$out" ] || fail "nothing of its user runs outside, so what follows shows nothing"
 before=$(stat -c '%U %a' "$V/config" "$V/config/access.json" /etc/passwd)
 systemctl restart qixi
+[ ! -d "/proc/$out" ] && [ ! -e "$linger" ] && ! systemctl is-active --quiet "user@$uid.service" && ok "what got out has ended before owners changed" || fail "something of its user goes on: $(ps -o pid,args -u "$uid")"
+[ "$(stat -c %U /root/aim/f)" = root ] && ok "and the file behind the link is still root's" || fail "the file behind the link changed hands"
+rm -rf -- /root/aim "$V/kbs/$A/swap"
 [ "$(stat -c '%U %a' "$V/config" "$V/config/access.json" /etc/passwd)" = "$before" ] && ok "a link gives it nothing at the next start" || fail "a link changed an owner: $(stat -c '%U %a %n' "$V/config" "$V/config/access.json")"
 rm -f -- "$V/settings/$A/link-to-access" "$V/kbs/$A/link-to-config"
 [ "$(systemctl list-units --no-legend 'qixi-kb@*' | grep -c "$PA")" = 0 ] && [ ! -d "/proc/$PA" ] && ok "its process ended with the front" || fail "process $PA still runs"

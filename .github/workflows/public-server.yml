@@ -337,13 +337,34 @@ jobs:
           ssh server 'qixi-server restore "$(ls /var/backups/qixi/qixi-*.tar.gz | tail -1)"'
           ssh server "~/qixi/scripts/server-try-walls.sh littered $id"
           try look --has lamp-before --not lamp-after
+          # The firewall emptied by somebody else: status sees it, a restart mends it.
+          ssh server 'nft delete table inet qixi_walls; qixi-server status' | tee said.txt
+          grep -q "NOT GOOD: walls .*rule" said.txt
+          ssh server systemctl restart qixi; "$RUNNER_TEMP/up"; try look --has lamp-before
+          ssh server qixi-server status | grep "walls between knowledge bases: up"
+          # Down on request; then up again, but cut off (as by the power) before the setting is there; then to the older version.
+          ssh server qixi-server kbs apart off | tee said.txt
+          grep -q "switched off" said.txt
+          try look --has lamp-before
+          ssh server bash -s <<'END'
+          set -euo pipefail
+          setsid qixi-server kbs apart >cut.txt 2>&1 </dev/null & cut=$!
+          until [ -e /etc/systemd/system/qixi.service.d/users.conf ]; do kill -0 $cut; done
+          [ "$(ps -o pgid= -p $cut | tr -d ' ')" = $cut ]; kill -9 -- -$cut; sleep 1
+          if grep QIXI_KB_USERS /etc/qixi/server.env; then echo "FAILED: it was cut too late, so this shows nothing"; exit 1; fi
+          END
           "$RUNNER_TEMP/timed" "back to a version with one user" ssh server qixi-server back
           walls | tee said.txt
           grep -q "^qixi 700 /var/lib/qixi/kbs/$id$" said.txt
           ! grep -q "^qixi-kb-" said.txt || exit 1
           try look --has lamp-before --not lamp-after
           try add lamp-later
-          "$RUNNER_TEMP/timed" "update again" ssh server '~/qixi/scripts/server-setup.sh update --from ~/qixi --unlisted'
+          # Without nftables there are no walls, Qixi runs, and the update says it.
+          ssh server 'mv /usr/sbin/nft /usr/sbin/nft.away'
+          "$RUNNER_TEMP/timed" "update again" ssh server '~/qixi/scripts/server-setup.sh update --from ~/qixi --unlisted' 2>&1 | tee said.txt
+          grep -q "walls between knowledge bases: none, nftables is missing" said.txt
+          try look --has lamp-before,lamp-later --not lamp-after
+          ssh server 'mv /usr/sbin/nft.away /usr/sbin/nft; qixi-server kbs apart'
           walls | tee said.txt
           grep -q "^qixi-kb-$id 700 /var/lib/qixi/kbs/$id$" said.txt
           try look --has lamp-before,lamp-later --not lamp-after
@@ -351,7 +372,9 @@ jobs:
           ssh server qixi-server kbs | tee said.txt
           grep -q "$id .*in use" said.txt
           ! grep -q Lin said.txt || exit 1
-          ssh server qixi-server status
+          ssh server qixi-server status | tee said.txt
+          grep -q "walls between knowledge bases: up" said.txt
+          grep -q "simulations run in a sandbox" said.txt
       - name: The second machine's log
         if: ${{ always() }}
         run: ssh server 'journalctl -u qixi -u "qixi-kb@*" -u "qixi-helper@*" --no-pager | tail -120'

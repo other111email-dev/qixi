@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # qixi-helper: what root does for a running Qixi server with several knowledge bases (Q0144). systemd starts it when the front knocks on
 # /run/qixi-helper.sock, which only the front's user may open, and gives it the connection as its input and output. It reads one line, does that,
-# answers one line, and ends. Four words, each with the id of a knowledge base ("shared", or ten letters and digits):
+# answers one line, and ends. Five words, each with the id of a knowledge base ("shared", or ten letters and digits):
 #
-#   make <id>     its Linux user and its folders, empty ones, that only this user may open
+#   user <id>     its Linux user
+#   make <id>     the same, and its folders, empty ones, that only this user may open
 #   start <id>    its process (qixi-kb@<id>.service)
 #   stop <id>     the same
 #   remove <id>   its user, once nothing of it is on the disk
@@ -32,7 +33,7 @@ sys() { if [ -n "$R" ]; then echo "$*" >>"$R/commands.log"; else "$@" >&2; fi; }
 there() { if [ -n "$R" ]; then grep -qxF "$1" "$R/users" 2>/dev/null; else id -u "$1" >/dev/null 2>&1; fi; }
 
 IFS= read -r -t 10 -n 40 line || no "nothing was asked"
-[[ $line =~ ^(make|start|stop|remove)\ (shared|[a-z0-9]{10})$ ]] || no "that isn't one of its words"
+[[ $line =~ ^(user|make|start|stop|remove)\ (shared|[a-z0-9]{10})$ ]] || no "that isn't one of its words"
 word=${BASH_REMATCH[1]} id=${BASH_REMATCH[2]}
 user=qixi-kb-$id
 if [ "$id" = shared ]; then kb=$VAR/kb; else kb=$VAR/kbs/$id; fi
@@ -49,13 +50,14 @@ folder() {
 }
 
 case "$word" in
-  make)
+  user|make)
     if ! there "$user"; then
       [ "$(find "$VAR/settings" -mindepth 1 -maxdepth 1 2>/dev/null | wc -l)" -lt $MOST ] || no "there are too many knowledge bases"
       # What a user of this name left would be the new one's.
       sys useradd --system --user-group --home-dir "/var/lib/qixi/homes/$id" --no-create-home --shell /usr/sbin/nologin "$user"
       [ -z "$R" ] || echo "$user" >>"$R/users"
     fi
+    if [ "$word" = user ]; then echo ok; exit; fi
     for f in "${folders[@]}"; do folder "$f" "$user" "$user" 700; done
     # A project on its way to or from another one: this one and the front (its group) put it there and take it.
     folder "$VAR/carry/$id" "$user" qixi 2770

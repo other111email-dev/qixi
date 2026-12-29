@@ -43,7 +43,7 @@ it("starts and stops one that it made, and nothing else", () => {
   expect(did()).toEqual([`systemctl stop --no-block qixi-kb@${A}.service`]);
 });
 
-it("knows four words and an id, and nothing that looks like a path, a command or another user", () => {
+it("knows five words and an id, and nothing that looks like a path, a command or another user", () => {
   for (const l of ["", "\n", "make", "make \n", `make  ${A}\n`, ` make ${A}\n`, `make ${A} \n`, `make ${A}; id\n`, "make ../../etc/x\n", "make aaaaaaaaa\n", "make aaaaaaaaaaa\n", "make AAAAAAAAAA\n", "make $(id)aaaa\n", "make äaaaaaaaaa\n", "start caddy.serv\n", "start *\n", "make -aaaaaaaaa\n", `delete ${A}\n`, `make ${A}\r\n`, `make\t${A}\n`, `${"make ".repeat(5000)}\n`, `make\0${A}\n`.replace("make\0", "ma\0ke x")])
     expect(say(l), JSON.stringify(l.slice(0, 30))).toMatch(/^no /);
   expect(did()).toEqual([]);
