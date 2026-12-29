@@ -99,4 +99,9 @@ it("says so when the person has no page open, or it doesn't answer; and nobody e
   const zoe = await page("Zoe", token("Zoe", "editor")), eve = await page("Eve", token("Eve", "editor"));
   zoe.on("point", (p) => void eve.call("view.pointed", { ask: p.ask, answer: { app: "zhinu", found: { name: "Made up" } } }));
   expect(await run("highlight", { control: "Files" })).toMatch(/didn't answer/);
+  // An agent that rang nothing asks no page: one that sleeps would hold up clear_my_overlays for nothing.
+  const asked: unknown[] = [], other = await agent(store.addProgram("Zoe", "y").key);
+  zoe.on("point", (p) => asked.push(p));
+  await other("clear_my_overlays");
+  expect(asked).toEqual([]);
 });

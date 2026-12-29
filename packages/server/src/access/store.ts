@@ -665,13 +665,29 @@ export class AccessStore {
     return q?.waiting.some((x) => isAccount(x, account) && this.alive(x)) ? "waiting" : "may";
   }
 
+  /** The request of this account that waits. */
+  askOf(account: ServiceAccount): string | undefined {
+    return this.asks.read()?.waiting.find((x) => isAccount(x, account) && this.alive(x))?.id;
+  }
+
+  /** How that one request stands. "ended": without an answer, turned off, or who was let in is gone again. */
+  askStands(account: ServiceAccount, id: string): "waiting" | "yes" | "no" | "ended" {
+    const q = this.asks.read();
+    if (q?.refused.some((x) => x.id === id && isAccount(x, account))) return "no";
+    if (this.isHere(account)) return "yes";
+    return q?.waiting.some((x) => x.id === id && isAccount(x, account) && this.alive(x)) ? "waiting" : "ended";
+  }
+  private isHere(account: ServiceAccount): boolean {
+    const a = readAccounts(this.dir).accounts.find((x) => isAccount(x, account));
+    return !!a && this.read().people.some((p) => p.id === a.person);
+  }
+
   /** The account asks to join, once. "here": it is somebody's by now. */
   ask(account: ServiceAccount & { name: string }): "waiting" | "refused" | "here" {
     this.people(); // gives everybody an id, in a write of its own
-    const known = () => readAccounts(this.dir).accounts.some((a) => isAccount(a, account) && this.read().people.some((p) => p.id === a.person));
     const r = this.write(() => {
       if (!this.asks.read()?.on) throw new AccessRefusal("This Qixi takes no requests now. Ask its owner for a link");
-      if (known()) return "here";
+      if (this.isHere(account)) return "here";
       const was = this.asked(account);
       if (was !== "may") return was;
       return this.asks.change((q) => {
@@ -865,7 +881,7 @@ export class AccessStore {
   /** Whether one more program of this person's has room; their name as it is on the list. */
   private roomForProgram(f: File, person: string): string {
     const p = f.people.find((x) => same(x.name, person));
-    if (!p) throw new AccessRefusal("You're signed out of this Qixi. Ask its owner for a new link");
+    if (!p) throw new AccessRefusal("You're signed out of this Qixi. Ask the server admin for a new link");
     this.roomFor(f, p.name);
     if (f.devices.filter((d) => this.alive(d) && d.program && same(d.person, person)).length >= MAX_PROGRAMS) throw new AccessRefusal(`You have ${MAX_PROGRAMS} programs connected already: end one first`);
     return p.name;

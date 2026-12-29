@@ -34,6 +34,13 @@ describe("finding it", () => {
     expect(await find(two, "Close", "Library")).toEqual({ el: "b", name: "Close", where: "Library" });
     expect(await find(two, "Close")).toMatchObject({ el: "a", others: ["Library"] });
     expect(await find(two, "Library", "bar")).toMatchObject({ el: "lib" });
+    // The Files window is open, with a tab of that name: still the bar's button, unless the window is named.
+    const open = page([...BAR, c("tab", "Files", "Files")]);
+    expect(await find(open, "Files")).toEqual({ el: "files", name: "Show files", where: "the bar", others: ["Files"] });
+    expect(await find(open, "Files", "Files")).toMatchObject({ el: "tab" });
+    // A phone's bar with Settings open: its own entry in the menu, not the menu that says which window is open.
+    const phone = page([c("menu", ["Windows: Settings", "Settings"], "the bar")], { behind: (now) => [{ what: "the Windows menu", open: () => void now.push(c("entry", "Settings")) }] });
+    expect(await find(phone, "Settings")).toMatchObject({ el: "entry", opened: "the Windows menu" });
     // The name itself before one that only begins with it, wherever it stands.
     expect(await find(page([c("x", "Draw on the page", "the bar"), c("y", "Draw", "Layout")]), "Draw")).toMatchObject({ el: "y" });
   });

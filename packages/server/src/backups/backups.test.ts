@@ -131,7 +131,7 @@ describe("who may", () => {
     ];
     for (const c of others) {
       for (const [m, p] of [["backups.list", {}], ["backups.make", {}], ["backups.download", { name: NAME }], ["backups.download", { name: NAME, designsOnly: true }]] as const)
-        expect(await why(c.call(m, p as never)), m).toMatch(/Only the owner|only a person/);
+        expect(await why(c.call(m, p as never)), m).toMatch(/Only the server admin|only a person/);
     }
     expect(() => statSync(askFile())).toThrow();
     const ben = await join_(o.headers);

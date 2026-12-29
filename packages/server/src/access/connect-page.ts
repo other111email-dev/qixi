@@ -28,7 +28,7 @@ export function connectPage(origin: string, prefix: string): string {
 
 \`\`\`bash
 f="${file}"; ${names}
-( umask 077; mkdir -p "\${f%/*}" && rm -f "$d" "$w" "$n" && { [ ! -e "$f" ] || cat "$f" > "$w"; } && { [ -e "$w" ] || : > "$w"; } && cat "$w" > "$d" && echo "The draft is $d" )
+( umask 077; mkdir -p "\${f%/*}" && rm -f "$d" "$w" "$n" && { [ ! -e "$f" ] || cat "$f" > "$w"; } && { [ -e "$w" ] || : > "$w"; } && cat "$w" > "$d" && echo "The draft is $d" ) || echo "The draft couldn't be made. Nothing was changed: ask your person to allow writing to $f, then run this again."
 \`\`\`
 
 Then, with the entry in the draft:
@@ -38,12 +38,14 @@ f="${file}"; ${names}
 ( umask 077
   grep -q ${HOLE} "$d" || { echo "There is no ${HOLE} in $d. Nothing was changed."; exit 1; }
   [ "$(cat "$f" 2>/dev/null)" = "$(cat "$w")" ] || { echo "$f has changed since the draft was made. Nothing was changed: make the draft again."; exit 1; }
-  r=$(${curl("curl", name)}) || { echo "The code wasn't exchanged. Your settings are as they were."; exit 1; }
-  k=$(printf '%s\\n' "$r" | sed -n 1p); rm -f "$n"
-  printf 's/${HOLE}/%s/\\n' "$k" | sed -f /dev/stdin "$d" > "$n" || rm -f "$n"
-  if ! printf '%s\\n' "$k" | grep -qE '^[A-Za-z0-9_-]{43}$' || [ ! -s "$n" ] || grep -q ${HOLE} "$n"; then
+  put() { printf '%s\\n' "$1" | grep -qE '^[A-Za-z0-9_-]{43}$' && rm -f "$n" && printf 's/${HOLE}/%s/\\n' "$1" | LC_ALL=C sed -f /dev/stdin "$d" > "$n" && case "$(cat "$n")" in *"$1"*) true ;; *) false ;; esac && ! grep -q ${HOLE} "$n"; }
+  ( rm -f "$n"; : > "$n" && { [ ! -e "$f" ] || : >> "$f"; } ) 2>/dev/null || { rm -f "$n" 2>/dev/null; echo "$f can't be written. The code wasn't used: ask your person to allow writing to $f, then run this again."; exit 1; }
+  put "$(printf '%043d' 0)" || { rm -f "$n"; echo "The key couldn't be put into $d here. The code wasn't used and your settings are as they were. If your program limits what commands may do, ask your person to allow this one."; exit 1; }
+  rm -f "$n"
+  r=$(${curl("curl", name)}) || { echo "The code wasn't exchanged. Your settings are as they were. If you give up, delete $d and $w: they are copies of your settings."; exit 1; }
+  if ! put "$(printf '%s\\n' "$r" | sed -n 1p)"; then
     rm -f "$n"; echo "The key couldn't be put in. Your settings are as they were. ${unused}"; exit 1; fi
-  { touch "$f" && chmod go-rwx "$f" && cat "$n" > "$f"; } || { echo "Writing $f failed. The complete new settings, with the key, are in $n: copy that file over $f without showing it, then delete $n, $d and $w."; exit 1; }
+  { touch "$f" && chmod go-rwx "$f" && cat "$n" >| "$f"; } || { echo "Writing $f failed. The complete new settings, with the key, are in $n: copy that file over $f without showing it, then delete $n, $d and $w."; exit 1; }
   rm -f "$d" "$w" "$n"; printf '%s\\n' "$r" | sed -n 2p )
 \`\`\``;
   const power = (file: string, name: string) => `First, the draft:
@@ -60,8 +62,11 @@ Then, with the entry in the draft:
 \`\`\`powershell
 $f = ${file}; $d = "$f.qixi-draft"; $w = "$f.qixi-was"
 $t = [IO.File]::ReadAllText($d); $now = if (Test-Path $f) { [IO.File]::ReadAllText($f) } else { "" }
+$ok = $true
+try { [IO.File]::WriteAllText("$f.qixi-new", ""); Remove-Item "$f.qixi-new"; if (Test-Path $f) { [IO.File]::OpenWrite($f).Close() } } catch { $ok = $false }
 if (-not $t.Contains("${HOLE}")) { "There is no ${HOLE} in $d. Nothing was changed." }
 elseif ($now -cne [IO.File]::ReadAllText($w)) { "$f has changed since the draft was made. Nothing was changed: make the draft again." }
+elseif (-not $ok) { "$f can't be written. The code wasn't used: ask your person to allow writing to $f, then run this again." }
 else {
   $r = @(${curl("curl.exe", name)})
   if ($LASTEXITCODE -ne 0) { "The code wasn't exchanged. Your settings are as they were." }
@@ -109,11 +114,13 @@ You get the key yourself, with the one-time code from the message. With it you c
 
 Look first with \`claude mcp list\` (don't use \`claude mcp get\` later). If it shows \`qixi\` with this address, put \`replace=yes\` in the command; with another address, \`name=qixi2\`. \`--scope user\` means that you have Qixi in every project on this computer: say so to your person.
 
+If there is no \`claude\` command (only the desktop app is installed), stop here, before you use the code. Tell your person that this page doesn't cover that yet: Anthropic's documentation describes adding a server like this one only with that command. Don't write the entry by hand.
+
 macOS, Linux, and Git Bash on Windows:
 
 \`\`\`bash
 name=qixi; replace=no
-r=$(${curl("curl", "Claude Code")}) && {
+command -v claude >/dev/null || { echo "There is no claude command here. The code wasn't used."; false; } && r=$(${curl("curl", "Claude Code")}) && {
   [ "$replace" = no ] || claude mcp remove --scope user "$name" >/dev/null
   if claude mcp add --scope user --transport http "$name" "${mcp}" --header "Authorization: Bearer $(printf '%s\\n' "$r" | sed -n 1p)" >/dev/null; then printf '%s\\n' "$r" | sed -n 2p
   else echo "Adding it failed. ${unused}"; fi; }; unset r
@@ -123,11 +130,13 @@ Windows (PowerShell):
 
 \`\`\`powershell
 $name = "qixi"; $replace = $false
-$r = @(${curl("curl.exe", "Claude Code")})
-if ($LASTEXITCODE -ne 0) { "The code wasn't exchanged. Your settings are as they were." } else {
-  if ($replace) { claude mcp remove --scope user $name | Out-Null }
-  claude mcp add --scope user --transport http $name "${mcp}" --header "Authorization: Bearer $($r[0].Trim())" | Out-Null
-  if ($LASTEXITCODE -eq 0) { $r[1] } else { "Adding it failed. ${unused}" }
+if (-not (Get-Command claude -ErrorAction SilentlyContinue)) { "There is no claude command here. The code wasn't used." } else {
+  $r = @(${curl("curl.exe", "Claude Code")})
+  if ($LASTEXITCODE -ne 0) { "The code wasn't exchanged. Your settings are as they were." } else {
+    if ($replace) { claude mcp remove --scope user $name | Out-Null }
+    claude mcp add --scope user --transport http $name "${mcp}" --header "Authorization: Bearer $($r[0].Trim())" | Out-Null
+    if ($LASTEXITCODE -eq 0) { $r[1] } else { "Adding it failed. ${unused}" }
+  }
 }
 $r = $null
 \`\`\`
@@ -136,7 +145,7 @@ While \`claude mcp add\` runs, the key can be seen in this computer's list of pr
 
 ## The others: a draft first
 
-Your settings stay as they are until the key is there. For each program there are two commands. The first makes a draft beside the settings file: a copy that only this account can read, empty if there are no settings yet. Write the entry into the draft, with the word \`${HOLE}\` left as it is. The second exchanges the code, puts the key into the draft and the draft in the file's place, and deletes what it doesn't need any more. If the settings changed meanwhile, it stops before it uses the code. If you give up, delete the files whose names have \`.qixi-\` in them.
+Your settings stay as they are until the key is there. For each program there are two commands. The first makes a draft beside the settings file: a copy that only this account can read, empty if there are no settings yet. Write the entry into the draft, with the word \`${HOLE}\` left as it is. The second exchanges the code, puts the key into the draft and the draft in the file's place, and deletes what it doesn't need any more. Before it uses the code it tries all that with a made-up key, and stops if the settings changed meanwhile or can't be written. If you give up, delete the files whose names have \`.qixi-\` in them.
 
 ## Antigravity
 

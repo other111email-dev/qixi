@@ -13,6 +13,7 @@
  * picture the proposal shows).
  */
 import { kicadCliPath, runKicadCli } from "./kicad-cli.ts";
+import { severalKbs } from "./several.ts";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { createHash } from "node:crypto";
@@ -305,8 +306,8 @@ export function listProposals(dir: string | undefined): SymbolProposal[] {
   });
 }
 
-/** kicad-cli on PATH (or $ZHINU_KICAD_CLI), else undefined; found without running it (batch 41 f1). */
-const kicadCli = async (): Promise<string | undefined> => kicadCliPath();
+/** kicad-cli on PATH (or $ZHINU_KICAD_CLI), else undefined; found without running it (batch 41 f1). Not on a server with several knowledge bases: whoever owns one may ask for this, and no sandbox holds KiCad (Q0140). */
+const kicadCli = async (): Promise<string | undefined> => (severalKbs() ? undefined : kicadCliPath());
 
 /**
  * KiCad's own reader on the symbol (D0014): kicad-cli must load the library,
@@ -315,7 +316,7 @@ const kicadCli = async (): Promise<string | undefined> => kicadCliPath();
  */
 export async function kicadSymbolCheck(libText: string, name: string): Promise<{ check: SymbolCheck; svg?: string }> {
   const cli = await kicadCli();
-  if (!cli) return { check: { id: "kicad", level: "info", ok: true, message: "kicad-cli isn't installed, so KiCad's own reader didn't check the symbol" } };
+  if (!cli) return { check: { id: "kicad", level: "info", ok: true, message: "kicad-cli isn't installed or isn't used here, so KiCad's own reader didn't check the symbol" } };
   const tmp = mkdtempSync(join(tmpdir(), "zhinu-sym-"));
   try {
     const src = join(tmp, `${DATASHEET_LIB}.kicad_sym`), out = join(tmp, "resaved.kicad_sym");

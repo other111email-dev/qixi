@@ -132,7 +132,7 @@ export function OwnProgram({ client, owner }: { client: Client; owner: boolean }
         </ul>
       )}
       {(error || lost) && <p className="error" role="alert">{error || lost}</p>}
-      <p className="muted">Its sign-in stays on your computer. {owner ? "You are an owner, but it may do here only what an editor may: no settings, people or terminal, and not the instruments at the server." : "It may do here what you may."}</p>
+      <p className="muted">Its sign-in stays on your computer. {owner ? "You are the server admin, but it may do here only what an editor may: no settings, people or terminal, and not the instruments at the server." : "It may do here what you may."}</p>
     </div>
   );
 }

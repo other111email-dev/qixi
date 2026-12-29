@@ -202,12 +202,23 @@ describe.skipIf(process.platform === "win32").each(SHELLS)("the page's commands 
     expect(await run(put, { HOME: home, PATH: `${bin}:${process.env.PATH}` })).toContain("The key couldn't be put in. Your settings are as they were.");
     expect(readFileSync(at, "utf8")).toBe("a = 1\n");
     expect(existsSync(`${at}.qixi-new`)).toBe(false);
-    // A folder in the file's place: it can't be written.
+    // Not to be written, or a sed that doesn't take it: said before the code is used. A folder stands in for the sandbox's refusal.
+    const dir = `${at}.qixi-new`;
+    mkdirSync(dir);
+    expect(await run(put, { HOME: home })).toBe(`${at} can't be written. The code wasn't used: ask your person to allow writing to ${at}, then run this again.\n`);
+    rmSync(dir, { recursive: true });
+    const odd = mkdtempSync(join(tmpdir(), "zhinu-bin-"));
+    writeFileSync(join(odd, "sed"), "#!/bin/sh\nexit 1\n");
+    chmodSync(join(odd, "sed"), 0o755);
+    expect(await run(put, { HOME: home, PATH: `${odd}:${process.env.PATH}` })).toContain("The code wasn't used and your settings are as they were");
+    expect([readFileSync(at, "utf8"), existsSync(`${at}.qixi-new`)]).toEqual(["a = 1\n", false]);
+    // Only after the exchange a folder is in the file's place: the key isn't lost.
     rmSync(at);
     await run(make, { HOME: home });
     writeFileSync(`${at}.qixi-draft`, 'x = "Bearer QIXI_KEY"\n');
-    mkdirSync(at);
-    const said = await run(put, { HOME: home }), kept = /^x = "Bearer ([\w-]{43})"\n$/.exec(readFileSync(`${at}.qixi-new`, "utf8"))![1]!;
+    const curl = spawnSync("sh", ["-c", "command -v curl"], { encoding: "utf8" }).stdout.trim();
+    writeFileSync(join(bin, "curl"), `#!/bin/sh\n"${curl}" "$@"\nmkdir "${at}"\n`);
+    const said = await run(put, { HOME: home, PATH: `${bin}:${process.env.PATH}` }), kept = /^x = "Bearer ([\w-]{43})"\n$/.exec(readFileSync(`${at}.qixi-new`, "utf8"))![1]!;
     expect(store.byToken(kept)!.person).toBe("Zoe");
     expect(said).toContain(`are in ${at}.qixi-new`);
     expect(said).not.toContain(kept);

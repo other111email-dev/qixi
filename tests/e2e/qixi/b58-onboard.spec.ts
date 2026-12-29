@@ -62,7 +62,7 @@ test("one message connects a person's agent, and it points at buttons, on a phon
   await expect(own.getByRole("status")).toContainText("Waiting for your agent…");
   if (SHOTS) await page.screenshot({ path: join(SHOTS, "onboard-waiting.png") });
   const text = await page.evaluate(() => navigator.clipboard.readText());
-  expect(text).toBe(await own.getByLabel("The setup message").inputValue());
+  expect(text).toBe(await own.getByRole("textbox", { name: "The setup message" }).inputValue());
   expect(text).toContain("Start the Qixi tour");
 
   // What the agent does with it.
@@ -112,6 +112,7 @@ test("one message connects a person's agent, and it points at buttons, on a phon
   // An owner's agent learns nothing of the people of this server, though the page shows them.
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await page.getByRole("tab", { name: /^Server/ }).click();
+  await expect(page.getByRole("list", { name: "People", exact: true })).toBeVisible({ timeout: 15_000 });
   const theirs = await page.locator(".settings-body button:visible").evaluateAll((all) => all.map((b) => b.getAttribute("aria-label") ?? b.textContent!.trim()).filter((n) => n.length > 3));
   expect(theirs.length).toBeGreaterThan(0);
   const told = await run("highlight", { control: "Teleport" });

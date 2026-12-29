@@ -6,7 +6,7 @@ import { buildWords, fileOfRun, pinValues, summaryWords, valuesBeside, wiredWord
 /** Made up: no program or run of anyone's. */
 const program = (over: Partial<CodeProgram> = {}): CodeProgram => ({
   name: "knob", files: ["knob.ino"], sourceHash: "a", buildState: "none",
-  code: { schemaVersion: 2, title: "Knob", target: "uno", main: "knob.ino" },
+  code: { schemaVersion: 3, title: "Knob", target: "uno", main: "knob.ino" },
   pins: [{ pin: "A0", use: "analog-in", net: "WIPER", parts: ["RV1.2"], verdict: "match" }, { pin: "D9", use: "pwm", parts: [], verdict: "check" }],
   ...over,
 });
@@ -61,7 +61,9 @@ describe("the clock", () => {
   it("says why it stopped, and a speed that isn't real time", () => {
     expect(runWords(run({ stopped: "breakpoint", at: { file: "knob.ino", line: 20 } }))).toBe("1.2000 s · paused (breakpoint), before line 20");
     expect(runWords(run({ stopped: "you paused", at: { file: "knob.ino", line: 22 } }))).toBe("1.2000 s · paused, in line 22");
-    expect(runWords(run({ status: "playing", speed: 0.4 }))).toBe("1.2000 s · playing, 0.4 × real time");
+    expect(runWords(run({ status: "playing", speed: 0.4 }))).toBe("1.2000 s · playing, about 2.5 times slower than real time");
+    expect(runWords(run({ status: "playing", speed: 0.0357 }))).toBe("1.2000 s · playing, about 28 times slower than real time");
+    expect(runWords(run({ status: "playing", speed: 0.7 }))).toBe("1.2000 s · playing, 0.7 × real time");
     expect(runWords(run({ status: "playing" }))).toBe("1.2000 s · playing");
     expect(runWords(run({ status: "error", error: "The run stopped: x" }))).toBe("1.2000 s · The run stopped: x");
   });

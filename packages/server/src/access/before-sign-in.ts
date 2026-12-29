@@ -21,6 +21,8 @@ export const BEFORE_SIGN_IN = {
   other: { burst: 600, perSecond: 5 },
   /** Requests to join (Q0110): in a day fewer than the list holds (MAX_ASKS), so one address alone never fills it. */
   join: { burst: 10, perSecond: 1 / 3600 },
+  /** Waiting pages that ask how it stands (Q0110, point 12), one every 15 seconds at most: enough for several people in one house, and signing in keeps its own. */
+  waiting: { burst: 120, perSecond: 1 },
   /** What isn't a good setup code (Q0127): used, late or wrong. Against floods only: the code can't be guessed, and a good one never waits. */
   connect: { burst: 20, perSecond: 1 / 60 },
 };

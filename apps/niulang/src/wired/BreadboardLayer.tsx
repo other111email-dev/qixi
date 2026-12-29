@@ -22,7 +22,7 @@ import { isNarrow } from "../pane-state.ts";
 import { RunRow, type Timeline } from "../run-row.tsx";
 import { useNiulang } from "../state.tsx";
 import { builtForPlay } from "./play.ts";
-import { cannotPlay, type Change, newer, sameBuild, wrongWith } from "@qixi/view3d/wired/change";
+import { cannotPlay, type Change, newer, sameBuild, sameDrawing, wrongWith } from "@qixi/view3d/wired/change";
 import type { FirstPicture } from "./first-picture.ts";
 import { joinCell, schematicOf, type Z } from "./open.ts";
 import { DeviceCard } from "./DeviceCard.tsx";
@@ -123,6 +123,7 @@ export function BreadboardLayer({ host, built, width, inside: first }: { host: R
       void c.closed.then(() => {
         if (!live || conn !== c) return;
         clearTimeout(wait);
+        begun.current = undefined;
         offs.splice(0).forEach((f) => f());
         setZ(undefined);
         setRun(null);
@@ -217,6 +218,12 @@ export function BreadboardLayer({ host, built, width, inside: first }: { host: R
     const v = s.viewer.current;
     const w = scene.current, old = last.current;
     if (!view || (inside && !stand)) return void ((last.current = undefined), w?.show(NOTHING), v?.setDrawnElsewhere([]));
+    // Only moved: the shapes that are drawn go along.
+    if (old?.real && w && old.w === w && stand && old.stand !== stand && sameDrawing(old.view, view) && w.move(stand)) {
+      last.current = { w, view, real: true, stand };
+      v?.setDrawnElsewhere(drawnByScene(w, view));
+      return setDrawn((n) => n + 1);
+    }
     let live = true;
     // The same build with newer names and values: the camera stays, and real shapes stay until they are read again.
     const same = !!old && old.w === w && old.stand === stand && sameBuild(old.view, view), shapes = view.parts.some((p) => p.shape);
@@ -338,8 +345,12 @@ export function BreadboardLayer({ host, built, width, inside: first }: { host: R
    * Without them a knob turned in the moments after Play was turned for nobody: no run to send it to yet, and too late for
    * what Play takes along.
    */
-  const inputsNow = useRef<Record<string, number>>({}), begun = useRef<string>(undefined), drawnRun = useRef(false);
-  useEffect(() => { if (drawnRun.current && !mine) begun.current = undefined; drawnRun.current = !!mine; }, [mine]);
+  const inputsNow = useRef<Record<string, number>>({}), begun = useRef<string>(undefined), drawnRun = useRef<string>(undefined);
+  useEffect(() => { drawnRun.current = mine?.id; if (mine) begun.current = undefined; }, [mine?.id]);
+  /** A run that takes no input (it ended before it was drawn) isn't the one to turn for any more. */
+  const tell = useCallback(async (c: Z, i: { ref: string; input: ReturnType<typeof inputOf>; run: string }) => {
+    try { await c.call("live.input", i); } catch (e) { if (begun.current === i.run) begun.current = undefined; throw e; }
+  }, []);
   const setInput = useCallback((ref: string, kind: "turn" | "slide", v: number) => {
     if (mine?.may === "watch") return setErr(`This is ${mine.by}'s run: you can watch it, or start your own`);
     const x = Math.min(1, Math.max(0, v));
@@ -348,11 +359,11 @@ export function BreadboardLayer({ host, built, width, inside: first }: { host: R
     const answered = () => { hold.until = performance.now() + 150; };
     setInputs((i) => ({ ...i, [ref]: x }));
     inputsNow.current[ref] = x;
-    const run = mine?.id ?? begun.current;
+    const run = begun.current ?? mine?.id;
     if (!z || run === undefined) return;
     // A press and its release both count; a knob's older positions don't.
     const input = inputOf(kind, x);
-    if (kind === "slide") return void act(() => z.call("live.input", { ref, input, run })).finally(answered);
+    if (kind === "slide") return void act(() => tell(z, { ref, input, run })).finally(answered);
     send.current.next = { ref, input, run };
     send.current.answered = answered;
     if (send.current.busy) return;
@@ -361,7 +372,7 @@ export function BreadboardLayer({ host, built, width, inside: first }: { host: R
       while (send.current.next) {
         const n = send.current.next, done = send.current.answered;
         delete send.current.next;
-        await act(() => z.call("live.input", n));
+        await act(() => tell(z, n));
         done?.();
         await new Promise((r) => setTimeout(r, SEND_MS));
       }
@@ -377,9 +388,10 @@ export function BreadboardLayer({ host, built, width, inside: first }: { host: R
       await builtForPlay(program, { list: () => z.call("code.list", {}), build: (p) => z.call("code.build", { program: p, why: "Play" }) }, () => setBusy("Building the program"));
       setBusy("Starting");
       const { id: run } = await z.call("live.start", { program }); // the state comes with the "live" event, as every change does
-      begun.current = run;
+      if (zNow.current !== z) return; // another cell by now, or the server went
+      if (drawnRun.current !== run) begun.current = run;
       // Knobs turned before the run began.
-      for (const p of inputParts) if (inputsNow.current[p.ref] !== undefined && inputKind(p) === "turn") await z.call("live.input", { ref: p.ref, input: inputOf("turn", inputsNow.current[p.ref]!), run });
+      for (const p of inputParts) if (inputsNow.current[p.ref] !== undefined && inputKind(p) === "turn") await tell(z, { ref: p.ref, input: inputOf("turn", inputsNow.current[p.ref]!), run });
     } finally { setBusy(undefined); }
   });
   const go = (d: LiveDo) => act(async () => { if (z) await z.call("live.do", { ...d, ...(mine ? { run: mine.id } : {}) }); });

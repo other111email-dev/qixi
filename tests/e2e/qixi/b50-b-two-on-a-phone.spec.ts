@@ -61,7 +61,7 @@ test("two on one example, one on a phone: Draw and Files stay in reach, and the 
   await ben.getByRole("tab", { name: "Server", exact: true }).click();
   await ben.getByRole("button", { name: "Invite someone…" }).click();
   await ben.getByLabel("Their name").fill("Mei");
-  await ben.getByRole("group", { name: "Invite someone" }).getByLabel("Permissions").selectOption({ label: "Edit" });
+  await ben.getByRole("group", { name: "Invite someone" }).getByLabel("Permissions").selectOption({ label: "Editor" });
   await ben.getByRole("button", { name: "Make a link" }).click();
   const invite = await ben.getByLabel("Their link").inputValue();
   await ben.goto(BASE);

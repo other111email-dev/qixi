@@ -28,7 +28,7 @@ export function onServer(o: { config: string; shared: string; dir: string }) {
   const find = (id: string): KbEntry => {
     const k = all.find((x) => x.id === id && x.id !== SHARED);
     if (!k) throw new Error(`There is no knowledge base ${id} here`);
-    if (state(k) === "in use") throw new Error(`${id} has people in it: they delete it in Settings, Your knowledge bases, or an owner removes them from this server first`);
+    if (state(k) === "in use") throw new Error(`${id} has people in it: they delete it in Settings, Your knowledge bases, or the server admin removes them from this server first`);
     return k;
   };
   return {

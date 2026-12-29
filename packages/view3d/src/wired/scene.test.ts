@@ -1,6 +1,7 @@
 import type { Connect, WiringPart, WiringView } from "@zhinu/core";
 import * as THREE from "three";
-import { expect, test } from "vitest";
+import { breadboardConnect, standInConnect } from "../../../server/src/code/wiring.ts";
+import { expect, test, vi } from "vitest";
 import { type Stage, WiredScene } from "./scene.ts";
 
 const legs = (xs: Record<string, number>): Connect => ({ schemaVersion: 1, points: Object.fromEntries(Object.entries(xs).map(([n, x]) => [n, { at: [x, 0, 0], out: [0, 0, 1] }])) });
@@ -102,4 +103,64 @@ test("batch 49: without a run a servo's horn goes back to where the part starts"
   scene.restArms();
   expect(scene.arms()["M1"]).toBeCloseTo(rest);
   expect(scene.angles()).toEqual({ M1: 15 });
+});
+
+test("moved in an assembly, it stands as one drawn there from the start, with the shapes and materials it had", () => {
+  const led: WiringPart = { ref: "D1", kind: "led", pins: [], connect: { ...legs({ 1: 0, 2: 2.54 }), light: { body: "lens", colour: "#ff0000" } } };
+  const servo: WiringPart = { ref: "M1", kind: "servo", pins: [], connect: legs({ 1: 0 }), start: 15 };
+  // Rails in use have labels at their ends, which must not count when a wire's way is chosen.
+  const bb: WiringPart = { ref: "BB1", kind: "breadboard", pins: [], connect: breadboardConnect(30) }, holes = Object.keys(bb.connect.points);
+  const rail = (sign: string) => holes.filter((h) => h.startsWith(sign)), rows = holes.filter((h) => /^[a-j]\d+$/.test(h));
+  const jumps = [2, 9, 16, 23].flatMap((n, i) => [["+", "#cc3333"], ["-", "#222222"]].map(([s, colour], k) => ({ net: s!, colour: colour!, from: { ref: "BB1", point: rail(s!)[n]! }, to: { ref: "BB1", point: rows[(n * 31 + i * 17 + k * 53) % rows.length]! } })));
+  const parts = [pot, led, servo, bb], view: WiringView = { wiring: { schemaVersion: 2, parts: parts.map((p, i) => ({ ref: p.ref, at: [i * 30, i * 5, 0], turn: i * 90 })), wires: [{ net: "S", colour: "#e08a1e", from: { ref: "RV1", point: "2" }, to: { ref: "D1", point: "1" } }, { net: "P", colour: "#cc3333", from: { ref: "M1", point: "1" }, to: { ref: "RV1", point: "1" } }, ...jumps] }, kept: false, parts, notes: [] };
+  const held = (z: number) => new Map([["M1", { translate: [5, 0, z], rotate: [0, 0, 0, 1] }]]);
+  const a = { at: [0, 0, 0] as [number, number, number], turn: 0, held: held(40) }, b = { at: [-60, 20, 5] as [number, number, number], turn: 30, held: held(50) };
+  const places = [b, { ...b, at: [150, -80, 0] as [number, number, number], turn: 90 }, { ...a, at: [0, -40, 0] as [number, number, number] }, { ...a, at: [-300, 200, 0] as [number, number, number], turn: 200 }];
+  // Node has no canvas for the halo and the rails' labels.
+  const ctx = new Proxy({}, { get: (_, k) => (k === "measureText" ? () => ({ width: 10 }) : k === "createRadialGradient" ? () => ({ addColorStop: () => undefined }) : () => undefined), set: () => true });
+  vi.stubGlobal("document", { createElement: () => ({ getContext: () => ctx, width: 0, height: 0 }) });
+  const { scene, extra } = stage([pot]), fresh = stage([pot]);
+  scene.show(view, undefined, a);
+  scene.setInput("RV1", 0.8);
+  expect(scene.railLabels()).toHaveLength(2);
+  const all = (g: THREE.Object3D) => { g.updateMatrixWorld(true); const out: THREE.Object3D[] = []; g.traverse((o) => out.push(o)); return out; };
+  const materials = () => all(extra).flatMap((o) => (o as THREE.Mesh).material ?? []), before = materials();
+  for (const place of places) {
+    expect(scene.move(place)).toBe(true);
+    fresh.scene.show(view, undefined, place);
+    const mats = materials(), now = all(extra), want = all(fresh.extra);
+    expect(mats.length === before.length && mats.every((m, i) => m === before[i])).toBe(true);
+    expect(now.length).toBe(want.length);
+    let off = 0;
+    now.forEach((o, i) => {
+      o.matrixWorld.elements.forEach((x, k) => { off = Math.max(off, Math.abs(x - want[i]!.matrixWorld.elements[k]!)); });
+      const p = (o as THREE.Mesh).geometry?.getAttribute("position"), q = (want[i] as THREE.Mesh).geometry?.getAttribute("position");
+      if (p) p.array.forEach((x, k) => { off = Math.max(off, Math.abs(x - q!.array[k]!)); });
+    });
+    expect(off).toBeLessThan(1e-3);
+  }
+  // The servo stands on the breadboard now: that is another drawing.
+  expect(scene.move({ ...b, held: new Map() })).toBe(false);
+  vi.unstubAllGlobals();
+});
+
+test("a wire on a breadboard that was moved takes the way it takes when drawn there: the rails' labels don't count", () => {
+  const ctx = new Proxy({}, { get: (_, k) => (k === "measureText" ? () => ({ width: 10 }) : k === "createRadialGradient" ? () => ({ addColorStop: () => undefined }) : () => undefined), set: () => true });
+  vi.stubGlobal("document", { createElement: () => ({ getContext: () => ctx, width: 0, height: 0 }) });
+  // Among LEDs, which the wires' ways are chosen to leave in sight; seen from the labels' old place, half of them went another way.
+  const connect = breadboardConnect(30), holes = Object.keys(connect.points), rows = holes.filter((h) => /^[a-j]\d+$/.test(h));
+  const lamps = [3, 8, 13, 18].map((n, i) => ({ part: { ref: `D${i + 1}`, kind: "led", pins: [], connect: standInConnect("led", 2) } satisfies WiringPart, at: connect.points[`e${n}`]!.at }));
+  const wires = Array.from({ length: 10 }, (_, i) => { const sign = i % 2 ? "+" : "-"; return { net: sign, colour: "#cc3333", from: { ref: "BB1", point: holes.filter((h) => h.startsWith(sign))[(i * 5) % 25]! }, to: { ref: "BB1", point: rows[i * 7]! } }; });
+  const args = [[{ ref: "BB1", kind: "breadboard", pins: [], connect } satisfies WiringPart, ...lamps.map((l) => l.part)], [[0, 0, 0], ...lamps.map((l) => l.at)] as [number, number, number][], wires] as const;
+  const moved = stage([...args[0]], [...args[1]], [...args[2]]), view: WiringView = { wiring: { schemaVersion: 2, parts: args[0].map((p, i) => ({ ref: p.ref, at: args[1][i]!, turn: 0 })), wires }, kept: false, parts: [...args[0]], notes: [] };
+  const tubes = (g: THREE.Object3D) => { const out: number[][] = []; g.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && m.geometry instanceof THREE.TubeGeometry) out.push([...m.geometry.getAttribute("position").array]); }); return out; };
+  for (const [at, turn] of [[[150, -80, 0], 90], [[-300, 200, 0], 200], [[400, 0, 0], 0]] as [[number, number, number], number][]) {
+    const stand = { at, turn, held: new Map() }, fresh = stage([pot]);
+    fresh.scene.show(view, undefined, stand);
+    expect(moved.scene.move(stand)).toBe(true);
+    const a = tubes(moved.extra), b = tubes(fresh.extra);
+    expect(a).toHaveLength(10);
+    expect(a.map((x, i) => x.some((v, k) => Math.abs(v - b[i]![k]!) > 1e-3))).toEqual(a.map(() => false));
+  }
+  vi.unstubAllGlobals();
 });

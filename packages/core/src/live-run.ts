@@ -15,26 +15,30 @@ import type { ArmEvent, LiveArm, LiveAssembly, ServoArm, ServoArmView } from "./
 /** A cell's programs: `<cell>/views/code/<program>/code.json` beside its sources; what a build makes is in `build/`. */
 export const CODE_DIR = "code";
 export const CODE_FILE = "code.json";
-/** 2 (batch 48, D0538): the target "pico", and `build.image`. A file of version 1 is one of version 2 (`upgradeCode`). */
-export const CODE_SCHEMA_VERSION = 2;
+/** 2 (batch 48, D0538): the target "pico", and `build.image`.
+ * 3 (batch 53, Q0114): the target "esp32", which has both `build.elf` and `build.image`. An older file is one of version 3 (`upgradeCode`). */
+export const CODE_SCHEMA_VERSION = 3;
 
-export type CodeTarget = "uno" | "nano" | "pico";
+export type CodeTarget = "uno" | "nano" | "pico" | "esp32";
+/** Whether a program for it is kept as an image (`build.image`), not a .hex. */
+export const runsImage = (t: CodeTarget): t is "pico" | "esp32" => t === "pico" || t === "esp32";
 /** Whether a file of a program is source; the rest are its notes. */
 export const isSource = (file: string): boolean => !/\.(md|txt)$/i.test(file);
 /** A program that came built (`code.load`): what runs is here, no source it was made from. Its notes don't count. */
 export const cameBuilt = (code: CodeJson, files: string[]): boolean => code.build?.image !== undefined && code.build.elf === undefined && !files.some(isSource);
-export const CODE_TARGETS: Record<CodeTarget, string> = { uno: "Arduino Uno (ATmega328P)", nano: "Arduino Nano (ATmega328P)", pico: "Raspberry Pi Pico (RP2040)" };
+export const CODE_TARGETS: Record<CodeTarget, string> = { uno: "Arduino Uno (ATmega328P)", nano: "Arduino Nano (ATmega328P)", pico: "Raspberry Pi Pico (RP2040)", esp32: "ESP32-DevKitC V4 (ESP32)" };
 /** A program built elsewhere that a Pico runs: a `.uf2`, `.elf` or `.bin`. Biggest file taken. */
 export const IMAGE_MAX = 16 * 1024 * 1024;
 export const imageNameOk = (n: string): boolean => /^[A-Za-z0-9][\w.+-]{0,80}\.(uf2|elf|bin)$/i.test(n) && !n.includes("..");
 
-/** A `code.json` of any version as the newest. An older file is read as it is and becomes version 2 when it is next written. */
+/** A `code.json` of any version as the newest. An older file is read as it is and becomes the newest when it is next written. */
 export function upgradeCode(raw: unknown): unknown {
-  return (raw as { schemaVersion?: unknown } | null)?.schemaVersion === 1 ? { ...(raw as object), schemaVersion: CODE_SCHEMA_VERSION } : raw;
+  const v = (raw as { schemaVersion?: unknown } | null)?.schemaVersion;
+  return v === 1 || v === 2 ? { ...(raw as object), schemaVersion: CODE_SCHEMA_VERSION } : raw;
 }
 
 export interface CodeJson {
-  schemaVersion: 2;
+  schemaVersion: 3;
   title: string;
   target: CodeTarget;
   /** The part it runs on, by its symbol's uuid. */
@@ -74,7 +78,7 @@ export interface CodeBuild {
   /** Under the program's folder: `build/<program>.hex`, `.elf` (kept for its line table). */
   hex?: string;
   elf?: string;
-  /** A Pico's: `build/<program>.uf2`, `.elf` or `.bin`. */
+  /** A Pico's: `build/<program>.uf2`, `.elf` or `.bin`. An ESP32's: `build/<program>.bin`, its flash from the first byte. */
   image?: string;
   problems: CodeProblem[];
   /** What a short run of this build did with each pin, for the pin check: "output", "pullup", "analog-in", "switching". */
@@ -205,7 +209,7 @@ export interface LiveState {
   others?: boolean;
   /** For its own person: who else sees this run now. */
   watching?: string[];
-  /** The one asking may end it (its person, someone let in, an owner of this Qixi). */
+  /** The one asking may end it (its person, someone let in, a server admin). */
   mayStop?: boolean;
   program: string;
   /** The sources it was built from (`CodeBuild.sourceHash`): another `CodeProgram.sourceHash` means the text is not what runs. */

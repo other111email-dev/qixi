@@ -32,7 +32,7 @@ import { afterServicePage, pagePolicy, signInPage } from "./page.ts";
 import { sharedKbPath } from "./methods.ts";
 import { chatFilesOf } from "../chat-privacy.ts";
 import { hostName, type ServerMode } from "./server-mode.ts";
-import { type Endpoints, FLOW_MS, isService, type Purpose, START_AGAIN, ServiceSettings, SignInFault, SignInWith } from "./services.ts";
+import { type Endpoints, FLOW_MS, isService, type Purpose, START_AGAIN, ServiceSettings, SignInFault, SignInWith, WAIT_MS } from "./services.ts";
 import { AccessStore, DEVICE_DAYS, type Named } from "./store.ts";
 
 /** Who a request or connection is from. */
@@ -47,6 +47,12 @@ export interface Standing {
   level: AccessLevel;
   /** The person, when the server knows it (a device's). */
   person?: string;
+  /** They own the knowledge base this process serves, on a server with several (Q0140): what access/keeper.ts lists, beside their level. */
+  keeps?: true;
+  /** The server admin paused this knowledge base (Q0141): they look, whatever they were. */
+  paused?: true;
+  /** They are here only because everybody on the server may look (Q0142). */
+  looks?: true;
 }
 
 /** The access of each request that passed a gate (one per server; the API's handlers ask by request). */
@@ -186,6 +192,9 @@ export class Gate {
   }
 
   /** What an access may do now; undefined: nothing any more (a device removed or ended, or its file broken). */
+  /** Whether somebody (by id) is in this knowledge base only to look, like everybody on the server (behind-front.ts). */
+  onlyLooks: (id: string) => boolean = () => false;
+
   standing(a: Access): Standing | undefined {
     if (a.via !== "device" && a.via !== "key") return { level: "owner" };
     try {
@@ -255,7 +264,7 @@ export class Gate {
   }
 
   /** One cookie per port (browsers share cookies between a host's ports); over https bound to exactly this host. */
-  private cookieName(req: IncomingMessage, of: "device" | "service" | "ask" = "device"): string {
+  private cookieName(req: IncomingMessage, of: "device" | "service" | "ask" | "wait" = "device"): string {
     const port = /:(\d+)$/.exec(this.server?.host ?? req.headers.host ?? "")?.[1];
     return `${this.https(req) ? "__Host-" : ""}qixi_${of}${port ? `_${port}` : ""}`;
   }
@@ -410,7 +419,7 @@ export class Gate {
     } catch (e) {
       if (e instanceof AccessRefusal) return this.text(res, 409, `${e.message}\n`);
       this.warn(e);
-      this.text(res, 500, "Qixi couldn't read its list of people. Its owner finds why in Qixi's log\n");
+      this.text(res, 500, "Qixi couldn't read its list of people. The server admin finds why in Qixi's log\n");
     }
   }
 
@@ -453,7 +462,7 @@ export class Gate {
     this.head(res, status, "text/plain; charset=utf-8");
     res.end(body);
   }
-  private json(res: ServerResponse, status: number, body: unknown, more: Record<string, string> = {}) {
+  private json(res: ServerResponse, status: number, body: unknown, more: Record<string, string | string[]> = {}) {
     this.head(res, status, "application/json", more);
     res.end(JSON.stringify(body));
   }
@@ -476,6 +485,12 @@ export class Gate {
   /** Who may click "Ask to join": only this page's own call brings it along. Empty: it goes. */
   private askCookie(req: IncomingMessage, value: string): string {
     return `${this.cookieName(req, "ask")}=${value}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=${value ? FLOW_MS / 1000 : 0}`;
+  }
+
+  /** Whose request this browser may ask about, once the account asked. It is good for nothing else. Empty: it goes. */
+  private waitCookie(req: IncomingMessage, account?: ServiceAccount): string {
+    const ask = account && this.store.askOf(account);
+    return `${this.cookieName(req, "wait")}=${ask ? this.with!.sealWait(account, ask) : ""}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=${ask ? WAIT_MS / 1000 : 0}`;
   }
 
   private faultAt = new Map<string, number>();
@@ -520,7 +535,8 @@ export class Gate {
   private async backFrom(service: SignInService, req: IncomingMessage, res: ServerResponse): Promise<void> {
     const name = SERVICE_NAME[service], over = this.serviceCookie(req, "");
     const no = (status: number, title: string, text: string) => this.html(res, status, (nonce) => afterServicePage({ nonce, title, text, on: false }), { "set-cookie": over });
-    const done = (title: string, text: string, cookie?: string) => this.html(res, 200, (nonce) => afterServicePage({ nonce, title, text, on: true }), { "set-cookie": cookie ? [over, cookie] : over });
+    // Signed in: whatever this browser waited for is over. Its cookie isn't in this request, which another site began.
+    const done = (title: string, text: string, cookie?: string) => this.html(res, 200, (nonce) => afterServicePage({ nonce, title, text, on: true }), { "set-cookie": cookie ? [over, cookie, this.waitCookie(req)] : over });
     try {
       const q = new URL(req.url ?? "/", "http://localhost").searchParams;
       const { account, purpose } = await this.with!.finish(service, q, this.cookie(req, this.cookieName(req, "service")));
@@ -531,23 +547,23 @@ export class Gate {
       }
       const r = purpose.for === "invite" ? this.store.redeem(purpose.code, agent, account) : this.store.signInWith(account, agent);
       if (r) return done("Signed in", `You're signed in as ${r.person}.`, this.deviceCookie(req, r));
-      if (purpose.for === "invite") return no(404, "This link doesn't work any more", "It was used, has ended or was replaced meanwhile. Ask the owner of this Qixi for a new one.");
-      const whose = `This ${name} account${account.name ? ` (${account.name})` : ""} belongs to nobody here.`;
+      if (purpose.for === "invite") return no(404, "This link doesn't work any more", "It was used, has ended or was replaced meanwhile. Ask the server admin for a new one.");
+      const whose = `You're signed in with ${name}${account.name ? ` as ${account.name}` : ""}, but you haven't been let into this Qixi yet.`, invited = `Were you invited? Then open your invitation link and choose ${name} there.`;
       const as = this.store.comesInAs(account);
       if (as) {
         const text = `Anyone with a ${name} account may come in for now. Everybody here sees everything in it, what you make too: put in nothing private. They will see you as ${as}.`;
         return this.html(res, 200, (nonce) => afterServicePage({ nonce, title: "Come in?", text, on: false, press: "enter" }), { "set-cookie": [over, this.askCookie(req, this.with!.sealAccount(account))] });
       }
-      if (!this.store.asking()) return no(403, "Only for people who were invited", `${whose} If you were invited, open your link first and choose ${name} there. Otherwise ask the owner of this Qixi.`);
+      if (!this.store.asking()) return no(403, "Only for people who were invited", `${whose} ${invited} Otherwise ask the server admin for one.`);
       // Only an account that says something an owner can know somebody by.
-      if (!account.name) return no(403, "Only for people who were invited", `${whose} ${name} hasn't confirmed its address, so the owner couldn't tell who asks. Ask them for a link.`);
+      if (!account.name) return no(403, "Only for people who were invited", `${whose} ${name} hasn't confirmed your address, so you can't ask to join here: the server admin couldn't tell who asks. ${invited} Otherwise ask the server admin for one.`);
       const at = this.store.asked(account);
       if (at !== "may") {
-        const { title, text } = askWords(at, account);
-        return no(403, title, text);
+        const waits = at === "waiting" ? account.service : undefined;
+        return this.html(res, 403, (nonce) => afterServicePage({ nonce, ...askWords(at, account), on: false, ...(waits ? { waits } : {}) }), { "set-cookie": [over, this.waitCookie(req, account)] });
       }
-      const text = `${whose} You can ask the owner to let you in: they see this ${service === "google" ? "address" : "handle"} and since when you wait. If you were invited, open your link instead and choose ${name} there.`;
-      return this.html(res, 403, (nonce) => afterServicePage({ nonce, title: "You aren't in this Qixi yet", text, on: false, press: "ask" }), { "set-cookie": [over, this.askCookie(req, this.with!.sealAccount(account))] });
+      const text = `${whose} Ask to join, and the server admin decides: they see this ${service === "google" ? "address" : "handle"} and since when you wait. ${invited}`;
+      return this.html(res, 403, (nonce) => afterServicePage({ nonce, title: "Ask to join this Qixi", text, on: false, press: "ask" }), { "set-cookie": [over, this.askCookie(req, this.with!.sealAccount(account))] });
     } catch (e) {
       if (e instanceof SignInFault) {
         this.fault(e);
@@ -555,7 +571,7 @@ export class Gate {
       }
       if (e instanceof AccessRefusal) return no(409, "That didn't work", e.message);
       this.warn(e);
-      return no(500, "That didn't work", "Qixi couldn't read its list of people. The owner finds why in Qixi's log.");
+      return no(500, "That didn't work", "Qixi couldn't read its list of people. The server admin finds why in Qixi's log.");
     }
   }
 
@@ -566,13 +582,31 @@ export class Gate {
     // What is known already is only said again, and counts like any other try.
     if (this.store.asking() && this.store.asked(account) === "may") {
       const wait = this.before.ask(req, "join");
-      if (wait) return this.json(res, 429, { ok: false, error: "Many people asked from your network. Try again in an hour, or ask the owner of this Qixi for a link." }, { "retry-after": String(wait) });
+      if (wait) return this.json(res, 429, { ok: false, error: "Many people asked from your network. Try again in an hour, or ask the server admin for a link." }, { "retry-after": String(wait) });
     } else {
       const wait = this.accessOf(req) ? 0 : this.before.ask(req, "signIn");
       if (wait) return void this.tooMany(res, wait, true);
     }
     const at = this.store.ask({ ...account, name: account.name });
-    this.json(res, 200, { ok: true, ...askWords(at, account) }, { "set-cookie": this.askCookie(req, "") });
+    this.json(res, 200, { ok: true, ...askWords(at, account), ...(at === "waiting" ? { waits: account.service } : {}) }, { "set-cookie": [this.askCookie(req, ""), this.waitCookie(req, account)] });
+  }
+
+  /**
+   * A page that waits for the owner asks how it stands (Q0110, point 12). It learns that of its own request and nothing
+   * else, and a yes makes no session here: the page then begins the ordinary sign-in, where the service says again who it is.
+   */
+  private howItStands(req: IncomingMessage, res: ServerResponse, address: string | undefined): void {
+    const tooSoon = this.before.count(address, "waiting");
+    if (tooSoon) return void this.tooMany(res, tooSoon, true);
+    const w = this.with?.openWait(this.cookie(req, this.cookieName(req, "wait")));
+    const over = { "set-cookie": this.waitCookie(req) };
+    // Too old, the server started again, or not this browser's: signing in says it.
+    if (!w || !this.services().includes(w.account.service)) return this.json(res, 200, { ok: true, at: "unknown", title: "Sign in to see the answer", text: "This page can't look any more. Go back to Qixi and sign in with your account: then you see how it stands." }, over);
+    const at = this.store.askStands(w.account, w.ask), name = SERVICE_NAME[w.account.service];
+    if (at === "waiting") return this.json(res, 200, { ok: true, at });
+    if (at === "yes") return this.json(res, 200, { ok: true, at, service: w.account.service, title: "The server admin let you in", text: `Sign in with ${name} once more, and you are in.` });
+    if (at === "no") return this.json(res, 200, { ok: true, at, ...askWords("refused", w.account) }, over);
+    return this.json(res, 200, { ok: true, at, title: "Your request has ended", text: `Nobody waits here any more with your ${name} account (${w.account.name}). Go back to Qixi and sign in with it to see what you can do.` }, over);
   }
 
   /** "Come in" was clicked, on a server that lets anyone in for now. */
@@ -584,7 +618,7 @@ export class Gate {
     if (here) return this.json(res, 200, { ok: true, title: "You are here already", text: `You are here already as ${here}, and nothing was changed. To come in as somebody else, use another browser or sign out first.` });
     // As for a request to join: one address alone doesn't use up all the places.
     const wait = this.before.ask(req, "join");
-    if (wait) return this.json(res, 429, { ok: false, error: "Many people came from your network. Try again in an hour, or ask the owner of this Qixi for a link." }, { "retry-after": String(wait) });
+    if (wait) return this.json(res, 429, { ok: false, error: "Many people came from your network. Try again in an hour, or ask the server admin for a link." }, { "retry-after": String(wait) });
     const r = this.store.comeIn(account, String(req.headers["user-agent"] ?? ""));
     if (!r) return refuse(409, { error: `This Qixi doesn't let everybody in any more. Sign in with ${SERVICE_NAME[account.service]} again to see what you can do.` });
     res.setHeader("set-cookie", [this.askCookie(req, ""), this.deviceCookie(req, r)]);
@@ -613,13 +647,14 @@ export class Gate {
         this.before.count(address, "signIn");
         return void res.destroy();
       }
-      let p: { code?: unknown; look?: unknown; service?: unknown; link?: unknown; ask?: unknown; enter?: unknown };
+      let p: { code?: unknown; look?: unknown; service?: unknown; link?: unknown; ask?: unknown; enter?: unknown; waiting?: unknown };
       try {
         p = JSON.parse(body) as typeof p;
       } catch {
         return no(400);
       }
       if (p?.ask === true) return this.askToJoin(req, res, no);
+      if (p?.waiting === true) return this.howItStands(req, res, address);
       if (p?.enter === true) return this.comeIn(req, res, no);
       if (p?.service !== undefined) return await this.startWith(req, res, p, no);
       if (typeof p?.code !== "string" || p.code.length > 100) return no(400);
@@ -633,7 +668,7 @@ export class Gate {
     } catch (e) {
       if (e instanceof AccessRefusal) return this.json(res, 409, { ok: false, error: e.message });
       this.warn(e);
-      if (!res.headersSent) this.json(res, 500, { ok: false, error: "Qixi couldn't read its list of people. The owner finds why in Qixi's log." });
+      if (!res.headersSent) this.json(res, 500, { ok: false, error: "Qixi couldn't read its list of people. The server admin finds why in Qixi's log." });
       else res.end();
     }
   }
@@ -642,8 +677,8 @@ export class Gate {
 /** What somebody who asked is told: nothing of who is here. */
 function askWords(at: "waiting" | "refused" | "here", a: ServiceAccount): { title: string; text: string } {
   const name = SERVICE_NAME[a.service], account = `${name} account (${a.name})`;
-  if (at === "waiting") return { title: "Waiting for the owner", text: `The owner of this Qixi sees that your ${account} asks to join. After their yes, sign in with ${name} here again and you are in, without a link. Without an answer the request ends after ${ASK_DAYS} days.` };
-  if (at === "refused") return { title: "The owner said no", text: `The owner of this Qixi didn't let your ${account} in, and it can't ask again.` };
+  if (at === "waiting") return { title: "Waiting for the server admin", text: `The server admin sees that your ${account} asks to join. Without an answer the request ends after ${ASK_DAYS} days.` };
+  if (at === "refused") return { title: "The server admin said no", text: `The server admin didn't let your ${account} in, and it can't ask again.` };
   return { title: "You are in", text: `Sign in with ${name} again.` };
 }
 

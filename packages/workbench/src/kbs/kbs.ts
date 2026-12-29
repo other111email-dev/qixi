@@ -40,10 +40,11 @@ export const useKbs = (): KbsMine | undefined => useSyncExternalStore(watchKbs, 
 
 /** The one the page is in. */
 export const kbIdHere = (): string | undefined => kbOfPath(location.pathname)?.id;
-/** The one the page is in, for somebody who is in more than one: only then its name is shown. */
+/** The one the page is in, for somebody who is in more than one, or when it is paused: only then its name is shown. */
 export function useKbHere(): KbMine | undefined {
   const m = useKbs();
-  return m && m.kbs.length > 1 ? m.kbs.find((k) => k.id === kbIdHere()) : undefined;
+  const here = m?.kbs.find((k) => k.id === kbIdHere());
+  return here && (m!.kbs.length > 1 || here.paused) ? here : undefined;
 }
 
 /** The same app over another one. */
@@ -53,14 +54,17 @@ const people = (n: number) => (n === 1 ? "only you" : `${n} people`);
 const names = (k: KbMine) => (k.kind === "together" && k.others && k.others.length <= 2 && k.others.length > 0 ? `${k.others.length === 1 ? "you" : `you, ${k.others[0]}`} and ${k.others.at(-1)}` : undefined);
 /** Beside its name: who is in it. */
 export const whoIsIn = (k: KbMine): string => names(k) ?? people(k.count);
+/** What a paused one says to its people (Q0141). */
+export const PAUSED = "The server admin paused this knowledge base. You can look at everything in it, and whoever edited it can copy a project out of it: right-click it in Files, Copy to… Nothing in it changes until they resume it.";
 /** Under its name in the menu: also whose it is, and that one may only look. */
 export function aboutKb(k: KbMine): string {
   const owns = k.kind === "own" ? "" : k.keeps ? (k.count > 1 ? ", you own it" : "") : k.keeper ? (k.others?.length === 1 ? ", who owns it" : `, ${k.keeper} owns it`) : "";
-  return `${whoIsIn(k)}${owns}${k.level === "viewer" ? ", you may look" : ""}`;
+  if (k.looks) return "everybody here may look";
+  return `${whoIsIn(k)}${owns}${k.paused ? ", paused" : k.level === "viewer" ? ", you may look" : ""}`;
 }
 
 /** What a window about them shows. */
-export type KbWindowAsk = { about: string } | { make: true } | { carry: { project: string; move: boolean } };
+export type KbWindowAsk = { about: string } | { make: true } | { carry: { project: string; move: boolean; /** Into their own one, at once. */ own?: boolean } };
 const EVENT = "qixi-kb-window";
 export const openKbWindow = (detail: KbWindowAsk) => window.dispatchEvent(new CustomEvent(EVENT, { detail }));
 export function useKbWindow(fn: (a: KbWindowAsk) => void): void {
@@ -72,13 +76,16 @@ export function useKbWindow(fn: (a: KbWindowAsk) => void): void {
 }
 
 /** Where a project of the one the page is in may go. */
-export const mayGoTo = (m: KbsMine | undefined, here: string | undefined): KbMine[] => (m?.kbs.some((k) => k.id === here && k.level !== "viewer") ? m.kbs.filter((k) => k.id !== here && k.level !== "viewer") : []);
+export const mayGoTo = (m: KbsMine | undefined, here: string | undefined): KbMine[] => (m?.kbs.some((k) => k.id === here && (k.copies ?? k.level !== "viewer")) ? m.kbs.filter((k) => k.id !== here && k.level !== "viewer") : []);
 /** What a project's right-click menu in Files has more; the words say whether there will be one or two. */
 export function projectMenu(m: KbsMine | undefined, here: string | undefined, folder: { group: string; path: string }): { label: string; note: string; run(): void }[] {
   const project = folder.group === "kb" ? /^projects\/([^/]+)$/.exec(folder.path)?.[1] : undefined, kb = m?.kbs.find((k) => k.id === here);
-  if (!project || !kb || !mayGoTo(m, here).length) return [];
+  if (!project || !kb || !(kb.copies ?? kb.level !== "viewer")) return [];
+  const some = mayGoTo(m, here).length > 0, own = m!.kbs.find((k) => k.kind === "own");
   return [
-    ...(kb.keeps ? [{ label: "Move to…", note: `It leaves ${kb.name}`, run: () => openKbWindow({ carry: { project, move: true } }) }] : []),
-    { label: "Copy to…", note: "Then there are two", run: () => openKbWindow({ carry: { project, move: false } }) },
+    // Out of one they only look at, in one step: into their own, which is made when there is none.
+    ...(kb.level === "viewer" && kb.id !== own?.id && !own?.paused ? [{ label: "Copy to my own", note: "Then there are two; yours is yours to change", run: () => openKbWindow({ carry: { project, move: false, own: true } }) }] : []),
+    ...(some && kb.keeps && !kb.paused ? [{ label: "Move to…", note: `It leaves ${kb.name}`, run: () => openKbWindow({ carry: { project, move: true } }) }] : []),
+    ...(some ? [{ label: "Copy to…", note: "Then there are two", run: () => openKbWindow({ carry: { project, move: false } }) }] : []),
   ];
 }

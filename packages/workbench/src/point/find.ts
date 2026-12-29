@@ -72,7 +72,10 @@ export async function find<E>(page: Place<E>, asked: string, window?: string): P
     }
   }
   const hits = (list: Control<E>[], from?: Behind<E>): Hit<E>[] => list.flatMap((c) => {
-    const n = window && !isIn(window, c) ? 0 : fits(asked, c.names);
+    const m = window && !isIn(window, c) ? 0 : fits(asked, c.names);
+    // With no window named the bar is meant: the words on its button count as its name, before a tab called the same.
+    // On "Windows: Settings" they only say what is chosen now: anything called so comes first.
+    const n = m !== 3 ? m : c.names[0]!.includes(": ") ? 1 : c.bar && !window ? 4 : 3;
     return n && (!c.content || n >= 3) ? [{ c, n, ...(from ? { from } : {}) }] : [];
   });
   // Best name first; then what is in sight; then the bar. In the order of the page otherwise.

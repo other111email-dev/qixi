@@ -49,7 +49,7 @@ export const homeHost = (host: string): boolean => {
   return isIP(h) ? !publicIp(h) : /^[\w-]+(\.local)?$/.test(h);
 };
 
-const REFUSED = "That address can't be used here: only a service on the internet, over https. The owner of this Qixi can allow another one";
+const REFUSED = "That address can't be used here: only a service on the internet, over https. The server admin can allow another one";
 
 export interface AddressRules {
   /** Origins the owner lists (QIXI_OWN_AI_ADDRESSES), http and home addresses included. */
@@ -88,7 +88,7 @@ export function cleanBaseUrl(raw: unknown, o: { v1?: boolean } = {}): string {
 }
 
 /** A `fetch` for one person's own address. */
-export const OWN_UNKNOWN = "Qixi can't look up its own address just now, so it can't tell whether that one is its own. Try again in a while; the owner of this Qixi can also list the address, and then it is used without that check";
+export const OWN_UNKNOWN = "Qixi can't look up its own address just now, so it can't tell whether that one is its own. Try again in a while; the server admin can also list the address, and then it is used without that check";
 
 export function guardedFetch(rules: AddressRules): typeof fetch {
   return async (input, init) => {
