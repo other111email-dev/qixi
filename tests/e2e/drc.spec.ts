@@ -5,6 +5,7 @@
  * (kept with the person's name, out of the count); an agent's waiver shows as proposed with Keep / Drop;
  * then the GF180MCU rule-breaker cell in the same view, its findings by rule with the PDK deck as source.
  */
+import { expectCell } from "./cell-id.ts";
 import { expect, test } from "@playwright/test";
 import { type Actor, connectSession } from "@zhinu/core";
 import { addonsOn, offReason } from "./features.ts";
@@ -23,7 +24,7 @@ test("Check pane: findings by rule, zoom, waive with a reason; agent's waiver ke
   test.setTimeout(120_000);
   await page.goto(`/?design=${encodeURIComponent(DESIGN)}`);
   await expect(page.locator(".conn-live")).toBeVisible({ timeout: 60_000 });
-  await expect(page.locator(`.app[data-design="${DESIGN}"]`)).toBeVisible({ timeout: 30_000 });
+  await expectCell(page, DESIGN, 30_000);
   await openBoardViewer(page);
   await openLayoutChecks(page); // a card on the board when asked for (batch 28 e7, D0492)
   const pane = page.locator(".check-pane");

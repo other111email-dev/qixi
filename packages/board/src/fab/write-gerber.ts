@@ -376,6 +376,7 @@ function flashPad(w: GerberImageWriter, pad: Pad, grow: { x: number; y: number }
     shape = "roundrect";
     radius = grow.x;
   }
+  if (pad.details?.stack) warn("pads with a shape or size per layer are written with the one of the top layer on every layer (no padstacks yet)");
   if (pad.details?.chamfer) warn("chamfered pads are written as rounded rectangles (no chamfer yet)");
   switch (shape) {
     case "circle":
@@ -656,6 +657,7 @@ export function writeGerbers(board: Board, opts: GerberWriteOptions = {}): { fil
         let d = NM(v.diameter);
         if (copper) {
           if (!viaLayers(board, v.from, v.to).has(id)) continue;
+          if (v.details?.stack) warn("vias with a size per layer are written with the one of the top layer on every layer (no padstacks yet)");
           w.attrs(netAttr(v.net));
           w.flash({ x: NM(v.at.x), y: NM(v.at.y) }, { template: "C", params: [mmText(d)], fn: "ViaPad" });
         } else if (plan.plane === "mask") {

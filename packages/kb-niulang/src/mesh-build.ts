@@ -4,6 +4,9 @@
  * joins or cuts it with the mesh (@niulang/engine mesh-edit.ts). The result is an OBJ in millimetres in the view's
  * derived/, read again by the same reader as an import (Niulang 0242), so its flat and round faces are found again and
  * everything that works on an imported mesh works on it. The file that came in is only read.
+ *
+ * All of it runs in a thread of its own (mesh-build-worker.ts, Niulang 0253), as finding the faces again on a large mesh takes
+ * seconds: what it needs from elsewhere (the engine, the file reader, the cutting) it asks for through `MeshHost`.
  */
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -11,10 +14,10 @@ import {
   type BuildStep, checkDirect, type Engine, type FaceFingerprint, type FaceFit, type Feature, fingerprintOf, fitFaces, geometryOf, matchFaces, type Mesh, MeshBvh, type NamedFaces,
   type NamedRef, oneMesh, padExtent, parseSketch, planeFrame, profileOf, type Sketch, type StepMesh, stepFaces, type StepResult, type Vec3,
 } from "@niulang/core";
-import { editMesh, type MeshAct, type MeshEditOp } from "@niulang/engine";
-import type { MeshSource } from "@zhinu/server/mesh-source";
+import type { MeshAct, MeshEditAnswer, MeshEditOp, Triangles } from "@niulang/engine";
+import { type MeshSource, meshSourceOf } from "@zhinu/server/mesh-source";
 import { apply, composed, faceAt, IDENTITY, inverse, isIdentity, type Placing, placedFace, placedOf, placedPrint, placedShape, placedWords } from "./mesh-place.ts";
-import { type ReadStep, readMeshBytes, readStep } from "./step.ts";
+import { hashBytes, type ReadStep, trianglesOf } from "./step.ts";
 
 /** What can be done to a mesh; everything else on one is refused in words. */
 export const MESH_FEATURES: ReadonlySet<string> = new Set(["pad", "pocket", "hole", "boolean", "split"]); // and the direct edits of the whole body (Niulang 0249)
@@ -47,6 +50,18 @@ export function meshRefusal(f: Record<string, unknown>, sketch?: Pick<Sketch, "e
 interface Tool { mesh: Mesh; fits: FaceFit[]; names: { ref: string; faces: number[] }[] }
 interface Plane { origin: Vec3; normal: Vec3; fit: number; box: [Vec3, Vec3] }
 type Box = [Vec3, Vec3];
+
+/** What the build asks of the server: each has its own thread or process, queue and limits there. */
+export interface MeshHost {
+  engine: Engine;
+  /** A mesh file's bytes read, its faces found. */
+  readMesh(bytes: Uint8Array, source: MeshSource): Promise<ReadStep>;
+  edit(base: Triangles, ops: MeshEditOp[]): Promise<Extract<MeshEditAnswer, { ok: true }>>;
+}
+/** Numbers in memory the threads share: handed on without a copy. */
+const f64 = (a: ArrayLike<number>) => { const x = new Float64Array(new SharedArrayBuffer(8 * a.length)); x.set(a); return x; };
+const u32 = (a: ArrayLike<number>) => { const x = new Uint32Array(new SharedArrayBuffer(4 * a.length)); x.set(a); return x; };
+const head = (b: Uint8Array) => Buffer.from(b.buffer, b.byteOffset, Math.min(1000, b.byteLength)).toString("utf8");
 
 const asStep = (m: Mesh): StepMesh[] => [{ attributes: { position: { array: m.position } }, index: { array: m.index }, brep_faces: m.faces }];
 const boxOf = (p: ArrayLike<number>): Box => {
@@ -312,8 +327,6 @@ export function writeObj(position: ArrayLike<number>, index: ArrayLike<number>):
 }
 
 export interface MeshBuildInput {
-  root: string;
-  engine: Engine;
   by: string;
   plan: readonly { feature: Feature; skip?: StepResult["status"] | undefined }[];
   steps: readonly BuildStep[];
@@ -322,7 +335,7 @@ export interface MeshBuildInput {
   /** A copy (Niulang 0249): the other body's named faces, as this body's refs. */
   copied?: readonly { ref: string; faces: FaceFingerprint[] }[] | undefined;
   /** The other side of another body's split: that body just before it (an OBJ in mm), and the split's plane there. */
-  before?: { obj: string; plane: { origin: Vec3; normal: Vec3 } } | undefined;
+  before?: { obj: Uint8Array; plane: { origin: Vec3; normal: Vec3 } } | undefined;
   /** A flat face whose plane at the end of these features is asked for (`asked`): another body's split goes by it. */
   ask?: string | undefined;
   /** Other bodies a join or cut takes: their file (absolute) and whether it is a mesh. */
@@ -334,7 +347,9 @@ export interface MeshBuildInput {
   onProgress?(p: { fraction?: number; text?: string }): void;
 }
 export interface MeshBuildOutput {
-  obj: string;
+  obj: Uint8Array;
+  /** Of the OBJ's bytes. */
+  hash: string;
   steps: StepResult[];
   names: NamedFaces[];
   unnamed: number;
@@ -344,19 +359,21 @@ export interface MeshBuildOutput {
   asked?: { origin: Vec3; normal: Vec3 };
 }
 
-export async function buildMeshBody(o: MeshBuildInput): Promise<MeshBuildOutput> {
+export async function buildMeshBody(o: MeshBuildInput, host: MeshHost): Promise<MeshBuildOutput> {
+  const { engine, readMesh } = host, readFile = (file: string) => readMesh(new Uint8Array(readFileSync(file)), meshSourceOf(file)!);
   const first = o.plan[0]?.feature;
   // How the mesh this starts from lies already: another body's result, for a copy of it or the other side of its split.
   let base: ReadStep, from: Placing = IDENTITY;
-  if (first?.feature === "imported" && first.mesh && o.original) base = await readMeshBytes(new Uint8Array(readFileSync(o.original)), first.mesh as MeshSource);
+  if (first?.feature === "imported" && first.mesh && o.original) base = await readMesh(new Uint8Array(readFileSync(o.original)), first.mesh as MeshSource);
   else if (first?.feature === "boolean" && first.operation === "join") {
     if (first.bodies.length !== 1) throw new Error("a mesh body starts as a copy of one body; join the others to it after");
     const b = o.other(first.bodies[0]!);
     if (!b.mesh) throw new Error(`${b.title} isn't a mesh`);
     if (!existsSync(b.file)) throw new Error(`${b.title} isn't built yet`);
-    base = await readStep(b.file);
-    from = placedOf(readFileSync(b.file).subarray(0, 1000).toString("utf8")) ?? IDENTITY;
-  } else if (first?.feature === "split" && o.before) base = await readMeshBytes(new TextEncoder().encode(o.before.obj), { format: "obj", unit: "mm" }).then((r) => { from = placedOf(o.before!.obj.slice(0, 1000)) ?? IDENTITY; return r; });
+    const bytes = new Uint8Array(readFileSync(b.file)); // once: it may be built again while it is read
+    from = placedOf(head(bytes)) ?? IDENTITY;
+    base = await readMesh(bytes, meshSourceOf(b.file)!);
+  } else if (first?.feature === "split" && o.before) { from = placedOf(head(o.before.obj)) ?? IDENTITY; base = await readMesh(o.before.obj, { format: "obj", unit: "mm" }); }
   else throw new Error("a mesh body starts with the mesh it came as");
   const source = oneMesh(base.meshes);
   let box: Box = base.about!.bbox as Box;
@@ -371,10 +388,10 @@ export async function buildMeshBody(o: MeshBuildInput): Promise<MeshBuildOutput>
   const placings: { at: number; by: Placing }[] = [], since = (at: number): Placing => placings.filter((p) => p.at > at).reduce((m, p) => composed(m, p.by), IDENTITY);
   const willMove = o.plan.some((p) => !p.skip && p.feature.feature === "direct" && !["mend-body", "thin-body"].includes(p.feature.op));
   const lastText = o.previous && existsSync(o.previous) ? readFileSync(o.previous) : undefined;
-  const lastPlaced = lastText ? composed(inverse(from), placedOf(lastText.subarray(0, 1000).toString("utf8")) ?? IDENTITY) : undefined, moved0 = !!lastPlaced && !isIdentity(lastPlaced);
+  const lastPlaced = lastText ? composed(inverse(from), placedOf(head(lastText)) ?? IDENTITY) : undefined, moved0 = !!lastPlaced && !isIdentity(lastPlaced);
   let prev: Shape | undefined, prevRead = false;
   const previous = async () => {
-    if (!prevRead && lastText) { const r = await readMeshBytes(new Uint8Array(lastText), { format: "obj", unit: "mm" }).catch(() => undefined); if (r) prev = { meshes: r.meshes, fits: r.faces }; }
+    if (!prevRead && lastText) { const r = await readMesh(new Uint8Array(lastText), { format: "obj", unit: "mm" }).catch(() => undefined); if (r) prev = { meshes: r.meshes, fits: r.faces }; }
     prevRead = true;
     return prev;
   };
@@ -460,8 +477,8 @@ export async function buildMeshBody(o: MeshBuildInput): Promise<MeshBuildOutput>
         planes.push({ origin: at.origin, normal: n.map((x) => -x) as Vec3, fit: 0, box });
         continue;
       }
-      if (st.op === "pad" || st.op === "pocket") (made = await outlines(o.engine, st, o.by, box, planes)), (cut = st.op === "pocket");
-      else if (st.op === "hole") (made = await holes(o.engine, st, o.by, box, planes)), (cut = true);
+      if (st.op === "pad" || st.op === "pocket") (made = await outlines(engine, st, o.by, box, planes)), (cut = st.op === "pocket");
+      else if (st.op === "hole") (made = await holes(engine, st, o.by, box, planes)), (cut = true);
       else if (f.feature === "boolean") {
         const why = meshRefusal(f);
         if (why) throw new Error(why);
@@ -471,18 +488,18 @@ export async function buildMeshBody(o: MeshBuildInput): Promise<MeshBuildOutput>
           const b = o.other(id);
           if (!existsSync(b.file)) throw new Error(`${b.title} isn't built yet`);
           if (b.mesh) {
-            const r = await readStep(b.file);
+            const r = await readFile(b.file);
             made.push({ mesh: oneMesh(r.meshes), fits: r.faces, names: [] });
           } else {
-            const { shape } = await o.engine.call("load", { step: readFileSync(b.file, "utf8") }, { by: o.by, label: `reading ${id}` });
-            try { made.push(await triangles(o.engine, shape, o.by, diagonal(box))); } finally { await o.engine.call("release", { shapes: [shape] }).catch(() => undefined); }
+            const { shape } = await engine.call("load", { step: readFileSync(b.file, "utf8") }, { by: o.by, label: `reading ${id}` });
+            try { made.push(await triangles(engine, shape, o.by, diagonal(box))); } finally { await engine.call("release", { shapes: [shape] }).catch(() => undefined); }
           }
         }
       } else throw new Error("this can't be done to a mesh");
       const flat = [...planes];
       made = made.map((t) => flush(t, cut, flat, diagonal(box)));
       const overlap = f.feature === "boolean" && f.operation === "intersect";
-      ops.push({ id: f.id, cut, ...(overlap ? { act: { do: "overlap" as const } } : {}), what: `the shape of ${f.title}`, tools: made.map((t) => ({ position: Float64Array.from(t.mesh.position), index: Uint32Array.from(t.mesh.index) })) });
+      ops.push({ id: f.id, cut, ...(overlap ? { act: { do: "overlap" as const } } : {}), what: `the shape of ${f.title}`, tools: made.map((t) => ({ position: f64(t.mesh.position), index: u32(t.mesh.index) })) });
       tools.set(f.id, made);
       for (const t of made) {
         if (!cut) box = joinBox(box, boxOf(t.mesh.position));
@@ -495,11 +512,11 @@ export async function buildMeshBody(o: MeshBuildInput): Promise<MeshBuildOutput>
   }
 
   // Cut and joined, written, and read back as any mesh is: a result the reader doesn't find closed isn't kept.
-  let now: ReadStep, obj: string;
+  let now: ReadStep, obj: Uint8Array;
   for (;;) {
     o.onProgress?.({ fraction: 0.7, text: "cutting and joining" });
     // Stopped or fallen over, the edits are said to have failed and the shape is the file's own: never the last one kept with a good word on it.
-    const r = ops.length ? await editMesh({ position: Float64Array.from(source.position), index: Uint32Array.from(source.index) }, ops).catch((e: Error) => {
+    const r = ops.length ? await host.edit(trianglesOf(base.meshes), ops).catch((e: Error) => {
       results.set(ops[0]!.id, { feature: ops[0]!.id, status: "failed", error: e.message });
       for (const x of o.plan.slice(o.before ? 0 : 1)) { const s = results.get(x.feature.id); if (x.feature.id !== ops[0]!.id && (!s || s.status === "failed")) results.set(x.feature.id, { feature: x.feature.id, status: "waiting" }); }
       ops.length = 0;
@@ -510,9 +527,9 @@ export async function buildMeshBody(o: MeshBuildInput): Promise<MeshBuildOutput>
     if (bad >= 0) for (const x of ops.splice(bad).slice(1)) results.set(x.id, { feature: x.id, status: "waiting" });
     for (const [id, s] of results) if (bad >= 0 && s.status === "failed" && id !== r!.steps[bad]!.id) results.set(id, { feature: id, status: "waiting" });
     while (placings.length && placings.at(-1)!.at >= ops.length) placings.pop();
-    obj = (r ? writeObj(r.position, r.index) : writeObj(source.position, source.index)).replace("\n", `\n${placedWords(composed(from, since(-1)))}`);
+    obj = new TextEncoder().encode((r ? writeObj(r.position, r.index) : writeObj(source.position, source.index)).replace("\n", `\n${placedWords(composed(from, since(-1)))}`));
     o.onProgress?.({ fraction: 0.85, text: "finding its faces" });
-    now = await readMeshBytes(new TextEncoder().encode(obj), { format: "obj", unit: "mm" });
+    now = await readMesh(obj, { format: "obj", unit: "mm" });
     if (now.about!.closed || !ops.length) break;
     const last = ops.pop()!;
     for (const x of o.plan) { const s = results.get(x.feature.id); if (s?.status === "failed") results.set(x.feature.id, { feature: x.feature.id, status: "waiting" }); }
@@ -558,5 +575,5 @@ export async function buildMeshBody(o: MeshBuildInput): Promise<MeshBuildOutput>
   for (const n of names) { const w = [...new Set(n.faces.flatMap((f) => users.get(key(f))!))].filter((r) => r !== n.ref); if (w.length) n.sharedWith = w; }
   const a = now.about!;
   const asked = o.ask !== undefined ? await flatOf(o.ask) : undefined;
-  return { pins, ...(asked ? { asked } : {}), obj, steps: o.plan.map((p) => results.get(p.feature.id)!), names, unnamed: now.faces.filter((f) => !users.has(key(fingerprintOf(f)))).length, props: { volume: a.volume ?? 0, area: a.area, faces: now.faces.length, bbox: a.bbox as Box } };
+  return { pins, ...(asked ? { asked } : {}), obj, hash: now.hash, steps: o.plan.map((p) => results.get(p.feature.id)!), names, unnamed: now.faces.filter((f) => !users.has(key(fingerprintOf(f)))).length, props: { volume: a.volume ?? 0, area: a.area, faces: now.faces.length, bbox: a.bbox as Box } };
 }

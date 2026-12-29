@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { validateLayout } from "./commands.ts";
 import { LAYOUT_SCHEMA_VERSION, type Layout, topCell } from "./model.ts";
-import { applyCommands, applyPlaceOps, boxGeom, describePlacementDb, flipLayer, instanceBox, instancesAt, instancesIn, normalize180, shapesAt } from "./placement.ts";
+import { flipLayer } from "./flip.ts";
+import { applyCommands, applyPlaceOps, boxGeom, describePlacementDb, instanceBox, instancesAt, instancesIn, normalize180, shapesAt } from "./placement.ts";
 import { gf180DemoLayout } from "./sample-cells.ts";
 import { JLC_2LAYER } from "./tech.ts";
 

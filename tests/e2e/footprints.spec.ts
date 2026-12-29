@@ -32,7 +32,7 @@ test("footprint chooser: filtered search, preview, pad/pin check, assign, a mism
   await c.call("cell.open", { id: "fixture/rc_filter" });
   await page.goto("/?design=fixture/rc_filter");
   await expect(page.locator(".conn-live")).toBeVisible();
-  await expect(page.locator('.app[data-design="fixture/rc_filter"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.app:is([data-design="fixture/rc_filter"], [data-design="rc_filter"])')).toBeVisible({ timeout: 15_000 });
   await expect(page.locator("canvas.viewer").first()).toHaveAttribute("data-view", /scale/);
 
   // No footprint: the card's status line says so and opens the chooser (D0210); once assigned, the part line's Footprint link.

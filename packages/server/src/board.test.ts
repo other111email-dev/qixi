@@ -50,7 +50,7 @@ describe("a design's board (D0071)", () => {
 
     const changed = next(human, "board");
     const attached = await human.call("layout.attach", { files: [{ name: "rev-b.kicad_pcb", base64: readFileSync(PCB).toString("base64") }] });
-    expect(await changed).toEqual({ designId: "fixture/tiny" });
+    expect(await changed).toEqual({ designId: "tiny" }); // the first change made it a cell: its own id (Q0084)
     expect(attached).toMatchObject({ from: "attached", files: ["rev-b.kicad_pcb"] });
     expect(await human.call("layout.file", {})).toMatchObject({ from: "attached" });
     expect(existsSync(join(process.env.ZHINU_KB!, "projects", "tiny", "tiny", "views", "layout", "board", "rev-b.kicad_pcb") /* the cell's layout view (Qixi Q0008) */)).toBe(true);

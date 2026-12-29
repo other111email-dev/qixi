@@ -176,3 +176,56 @@ test("New sketch on a datum plane: XY turned 30° about x, 10 mm out (Niulang D0
   await page.getByRole("button", { name: "XY plane" }).click();
   await expect(page.getByTestId("sketcher")).toContainText("XY turned 30° about x, 10 mm out");
 });
+
+/**
+ * The window reads its sketch again after every change in its folder, and the server's word of a change (`kbChanged`)
+ * comes a moment after an edit's own answer. A reading asked for before an edit and answered after it took away what
+ * was just drawn until the next one: a click on the new circle did nothing (batch 51, seen twice on GitHub at the 6.6 above).
+ */
+test("Niulang sketcher: a late reading doesn't take away what was just drawn", async ({ page }) => {
+  const methods = new Map<number, string>(), late: (() => void)[] = [], words: (() => void)[] = [];
+  let hold = false, edits = 0;
+  await page.routeWebSocket(/\/rpc$/, (ws) => {
+    const server = ws.connectToServer();
+    const read = (m: string | Buffer) => { try { return JSON.parse(String(m)) as { id?: number; method?: string; event?: string }; } catch { return {}; } };
+    ws.onMessage((m) => { const { id, method } = read(m); if (id !== undefined && method) methods.set(id, method); server.send(m); });
+    server.onMessage((m) => {
+      const { id, event } = read(m), method = id === undefined ? undefined : methods.get(id);
+      // The first reading after `hold`, and every word of a change once it is held, wait to be let go.
+      if (hold && method === "niulang.sketch.get" && !late.length) { late.push(() => ws.send(m)); return; }
+      if (hold && event === "kbChanged" && late.length) { words.push(() => ws.send(m)); return; }
+      ws.send(m);
+      if (method === "niulang.sketch.edit") edits++;
+    });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "New sketch…" }).click();
+  await page.getByLabel("Part for the sketch").fill("e2e-sketch-late");
+  await page.getByRole("button", { name: "XY plane" }).click();
+  const sk = page.getByTestId("sketcher"), details = sk.getByLabel("Sketch details");
+  await expect(status(page)).toContainText("nothing drawn yet");
+  const scale = () => sk.locator("svg").evaluate((el) => el.dataset.scale);
+  await expect.poll(async () => { const a = await scale(); await page.waitForTimeout(300); return a === (await scale()); }, { timeout: 10_000 }).toBe(true);
+  await sk.locator(".nl-sketch-canvas").focus();
+  await page.keyboard.press("c");
+  hold = true; // the reading the first circle's own change brings
+  await click(page, [15, 20]);
+  await click(page, [20, 20]);
+  await expect(details).toContainText("1 circle");
+  await expect.poll(() => late.length, { timeout: 30_000 }).toBe(1);
+  await click(page, [40, 20]);
+  await click(page, [45, 20]);
+  await expect.poll(() => edits, { timeout: 30_000 }).toBe(2);
+  await expect(details).toContainText("2 circles");
+  late[0]!(); // from before the second circle
+  // Long enough for the window to have drawn it: what is checked is that nothing goes away.
+  await page.waitForTimeout(500);
+  await expect(details).toContainText("2 circles");
+  await page.keyboard.press("k");
+  await click(page, [40, 25]);
+  await expect(sk.locator(".nl-sketch-ask")).toContainText("Diameter of");
+  // Let go, the window goes on hearing what others change.
+  hold = false;
+  for (const w of words) w();
+  await expect(details).toContainText("2 circles");
+});

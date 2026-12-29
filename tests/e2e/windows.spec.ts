@@ -28,7 +28,7 @@ test("views open as their own tiled windows with worded buttons", async ({ page 
   await page.setViewportSize({ width: 1920, height: 900 });
   await page.goto("/?design=fixture/rc_filter");
   await expect(page.locator(".conn-live")).toBeVisible();
-  await expect(page.locator('.app[data-design="fixture/rc_filter"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.app:is([data-design="fixture/rc_filter"], [data-design="rc_filter"])')).toBeVisible({ timeout: 15_000 });
 
   await openBoardViewer(page);
   await hoverClick(page.getByRole("button", { name: "Settings", exact: true }));
@@ -67,7 +67,7 @@ test("views open as their own tiled windows with worded buttons", async ({ page 
 test("a popped-out schematic docks back with its zoom: by Dock, and by closing its window (D0168)", async ({ page }) => {
   await page.goto("/?design=fixture/rc_filter");
   await expect(page.locator(".conn-live")).toBeVisible();
-  await expect(page.locator('.app[data-design="fixture/rc_filter"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.app:is([data-design="fixture/rc_filter"], [data-design="rc_filter"])')).toBeVisible({ timeout: 15_000 });
   const scaleOf = async (c: Locator) => (JSON.parse((await c.getAttribute("data-view")) ?? "{}") as { scale?: number }).scale ?? 0;
   const windows = await page.locator(".dv-groupview").count();
   for (const how of ["Dock", "close the window"] as const) {
@@ -103,7 +103,7 @@ test("schematic sheets share a window as tabs, or tile into their own windows (D
   test.skip(!existsSync("/usr/share/kicad/demos/complex_hierarchy"), "KiCad demos not installed");
   await page.goto("/?design=demo/complex_hierarchy");
   await expect(page.locator(".conn-live")).toBeVisible();
-  await expect(page.locator('.app[data-design="demo/complex_hierarchy"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.app:is([data-design="demo/complex_hierarchy"], [data-design="complex_hierarchy"])')).toBeVisible({ timeout: 15_000 });
   const schematicWindows = page.locator(".dv-groupview", { has: page.locator(".schematic") });
   await expect(schematicWindows).toHaveCount(1);
 
@@ -138,7 +138,7 @@ test("schematic sheets share a window as tabs, or tile into their own windows (D
 test("the files window keeps its width when others open and close; a divider drag changes it", async ({ page }) => {
   await page.setViewportSize({ width: 1400, height: 850 });
   await page.goto("/?design=fixture/rc_filter");
-  await expect(page.locator('.app[data-design="fixture/rc_filter"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.app:is([data-design="fixture/rc_filter"], [data-design="rc_filter"])')).toBeVisible({ timeout: 15_000 });
   const files = windowOf(page, "Files");
   await expect(files).toBeVisible();
   const width = async () => Math.round((await files.boundingBox())!.width);

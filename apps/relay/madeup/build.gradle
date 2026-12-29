@@ -1,0 +1,19 @@
+// "Made-up AI": stands in for ChatGPT or Gemini in the emulated phone (tests/e2e/relay). It shares a text or a file and shows what
+// it is given. Never given to anybody.
+plugins { id "com.android.application" }
+
+android {
+    namespace = "app.qixi.madeup"
+    compileSdk = 36
+    defaultConfig {
+        applicationId = "app.qixi.madeup"
+        minSdk = 29
+        targetSdk = 36
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    buildTypes { release { signingConfig = signingConfigs.debug } }
+    lint { checkReleaseBuilds = false }
+}

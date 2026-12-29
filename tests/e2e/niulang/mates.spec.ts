@@ -106,6 +106,14 @@ test("Niulang: draw to mate, the board into its enclosure from scratch", async (
     const q = await screen(page, { hole });
     expect(await page.evaluate(([x, y]) => (window as unknown as { niulangTest: { pick(x: number, y: number): { instance: string } | undefined } }).niulangTest.pick(x!, y!)?.instance, [q.x, q.y]), hole).toBe("board");
   }
+  // Solid as it opens; seen through while a mate is drawn and proposed, and solid again after (Qixi Q0099).
+  const clear = page.getByRole("button", { name: "See through" });
+  await expect(clear).toHaveAttribute("aria-pressed", "false");
+  await page.getByTestId("viewer").hover();
+  await page.keyboard.press("j");
+  await expect(clear).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("Escape");
+  await expect(clear).toHaveAttribute("aria-pressed", "false");
   await arrow(page, await screen(page, { hole: "P5" }), await screen(page, { standoff: "Standoff 2" }));
   await openCard(page);
   const prop = page.getByTestId("mate-proposal");
@@ -118,6 +126,7 @@ test("Niulang: draw to mate, the board into its enclosure from scratch", async (
   await andShown(page, () => page.keyboard.press("Control+Enter"));
   await openCard(page);
   await expect(mates.locator(".nl-mate")).toHaveCount(1);
+  await expect(clear).toHaveAttribute("aria-pressed", "false");
   await expect(page.getByTestId("mates-status")).toContainText("can still slide along z, turn about P5's axis");
 
   // Arrow 2: P7 → Standoff 4 (the board moved: the points are read again).

@@ -22,7 +22,7 @@ import { registerGenerator, type BuiltinGenerator } from "./generators.ts";
 import { type Library, LibraryCell, type LibraryCellInput } from "./library.ts";
 import type { Provenance } from "./provenance.ts";
 import type { Path } from "./gear-teeth.ts";
-import { MACHINE_PART_GENERATOR, type MachineInputs, machineCells, machineInputs, machineKeyDims, type Wheel } from "./machine-parts.ts";
+import { frameCells, MACHINE_PART_GENERATOR, type MachineInputs, machineCells, machineInputs, machineKeyDims, type Wheel } from "./machine-parts.ts";
 import { CONNECTOR_HOUSING_GENERATOR, type ConnectorInfo, type ConnectorInputs, connectorCells, connectorInputs, connectorKeyDims } from "./connectors.ts";
 
 export const FASTENER_GENERATOR_ID = "qixi.fasteners";
@@ -391,8 +391,10 @@ export function standardHardwareLibrary(): Library {
     ...connectorCells(),
     // Gears, racks, timing pulleys, compression springs (batch 43 n2, Niulang 0244).
     ...machineCells(),
+    // Bars for frames: tubes, angles, T-slot aluminium (batch 44 n4, Niulang 0254).
+    ...frameCells(),
   ];
-  cached = { name: STANDARD_HARDWARE_LIBRARY, title: "Standard hardware (built in)", description: "ISO screws, nuts, washers and hex standoffs, and connector housings (JST PH / XH, Dupont, Molex KK / Micro-Fit; cable and board side), spur gears, racks, timing pulleys and compression springs, generated for the inputs (Niulang); mechanical only", builtin: true, cells: Object.fromEntries(cells.map((c) => [c.name, c])) };
+  cached = { name: STANDARD_HARDWARE_LIBRARY, title: "Standard hardware (built in)", description: "ISO screws, nuts, washers and hex standoffs, and connector housings (JST PH / XH, Dupont, Molex KK / Micro-Fit; cable and board side), spur gears, racks, timing pulleys, compression springs and frame profiles (tube, angle, T-slot aluminium), generated for the inputs (Niulang); mechanical only", builtin: true, cells: Object.fromEntries(cells.map((c) => [c.name, c])) };
   return cached;
 }
 

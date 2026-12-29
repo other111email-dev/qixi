@@ -44,8 +44,12 @@ import { withLength } from "../pcb-extras.ts";
  * place in its list), so the knowledge
  * base's `layout.jsonl` (batch 27 e17, D0483) can write one object per line; `layout-jsonl.ts` gives ids to objects
  * without one. v7 reads as v8 unchanged (the field is optional).
+ * v9 (2026-12-25): an instance may be a `block`, the layout of another cell placed in this one (D0541). v8 reads as v9
+ * unchanged (the field is optional); an older Zhinü refuses a v9 file rather than leave a block's copper out.
+ * v10 (2026-12-26): a block's cell may hold blocks, a block may be on the other side of the board (`mirror`) and may be
+ * not fitted (`block.dnp`) (batch 49 item 6). v9 reads as v10 unchanged: it had none of these.
  */
-export const LAYOUT_SCHEMA_VERSION = 8;
+export const LAYOUT_SCHEMA_VERSION = 10;
 
 /** Integer nanometres. */
 export const Nm = z.number().int();
@@ -333,6 +337,27 @@ export const Instance = z.object({
   sourceId: z.string().optional(),
   /** Locked in place (KiCad's footprint lock, IC instances too): moves, rotations and flips refuse it until unlocked (D0260). */
   locked: z.boolean().optional(),
+  /**
+   * The layout of another cell, placed as one block (v9, D0541): `cell` holds a copy of its board cell. blocks.ts takes it
+   * apart for everything that reads copper. With `mirror` it is on the other side of the board (v10).
+   */
+  block: z
+    .object({
+      /** The original: its id and its name when it was copied. */
+      from: z.string(),
+      name: z.string(),
+      /** What the original held when it was copied; another hash now means it has changed since. */
+      hash: z.string(),
+      /** The part's pins in the schematic above → its own net on each (a pin with none isn't here). */
+      pins: z.record(z.string(), z.string()).default({}),
+      /** Its nets that reach its pins → the parent's net there. Its other nets are its own ("A1/SENSE"). */
+      nets: z.record(z.string(), z.string()).default({}),
+      /** Marked "do not populate" in the schematic it was copied from, or for one order: none of its parts is fitted (v10). */
+      dnp: z.boolean().optional(),
+      /** Each part in it → its symbols in the original's schematic, one per unit, each as its page's path and its id (v10): a designator may go to another part later. Absent: placed before this was kept. */
+      parts: z.record(z.string(), z.array(z.string())).optional(),
+    })
+    .optional(),
   /** PCB-only data of a placed footprint. */
   pcb: z
     .object({
@@ -434,6 +459,11 @@ export const Cell = z.object({
   vias: z.array(LayoutVia).optional(),
   /** Zones and keep-outs: the board's (top cell), or a footprint's own in the cell's frame (D0271). */
   zones: z.array(LayoutZone).optional(),
+  /**
+   * Another cell's layout placed here (D0541) whose pours are older than its parts: a part in it was corrected on reading
+   * (flip.ts `repairFlips`). Its pours can't be filled here, so fab files wait until it is updated from its original.
+   */
+  poursOld: z.literal(true).optional(),
 });
 export type Cell = z.infer<typeof Cell>;
 
@@ -464,7 +494,7 @@ export type Layout = z.infer<typeof Layout>;
 interface ZoneV1 { layer: string; net: string | null; polygons: NmPoint[][] }
 
 /**
- * Read a stored layout of any known version (D0013): v1 to v8. A v1 zone (one layer, fill only) becomes
+ * Read a stored layout of any known version (D0013): v1 to v10. A v1 zone (one layer, fill only) becomes
  * a v2 zone on that layer with the same fill and no outline or settings (it was imported without them).
  * A newer file is refused with a message rather than misread.
  */
@@ -490,7 +520,12 @@ export function migrateLayout(raw: unknown): Layout {
   // v6 → v7: an optional text field, `unlocked` (D0418); nothing to change.
   if (v === 6) (raw = { ...(raw as object), layoutSchemaVersion: 7 }), (v = 7);
   // v7 → v8: optional ids on every object (D0483); nothing to change.
-  if (v === 7) raw = { ...(raw as object), layoutSchemaVersion: 8 };
+  if (v === 7) (raw = { ...(raw as object), layoutSchemaVersion: 8 }), (v = 8);
+  // v8 → v9: an optional instance field, `block` (D0541); nothing to change.
+  if (v === 8) (raw = { ...(raw as object), layoutSchemaVersion: 9 }), (v = 9);
+  // v9 → v10: blocks inside blocks, on the other side, not fitted (D0541); nothing to change here. Footprints flipped
+  // before v10 may have wrong pads: whoever reads a file corrects and says that with `readOldLayout` (old-layout.ts).
+  if (v === 9) raw = { ...(raw as object), layoutSchemaVersion: 10 };
   else if (v !== LAYOUT_SCHEMA_VERSION) throw new Error(`Layout schema version ${String(v)} is not one this Zhinü reads (it reads 1 to ${LAYOUT_SCHEMA_VERSION})`);
   return Layout.parse(raw);
 }

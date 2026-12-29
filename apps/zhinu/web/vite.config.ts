@@ -2,8 +2,13 @@ import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 import { VitePWA } from "vite-plugin-pwa";
 import { devDesigns } from "./dev-designs.ts";
+import { answerPageVisit, isPageVisit } from "./page-visits.ts";
 import { pdfjsAssets } from "./pdfjs-assets.ts";
 import { bundleReport } from "../../../scripts/bundle-report.ts";
+import { answerOrAway, isOtherVisit } from "../../qixi/src/away.ts";
+import { keepWasmCode } from "../../qixi/src/keep-wasm-code.ts";
+
+keepWasmCode(); // before any thread starts
 
 export default defineConfig({
   plugins: [
@@ -18,23 +23,26 @@ export default defineConfig({
       useCredentials: true,
       includeAssets: ["icon.svg", "popout.html"],
       manifest: {
-        name: "织女 Zhinü",
-        short_name: "Zhinü",
-        description: "Schematic editor you can talk to",
+        name: "Qixi",
+        short_name: "Qixi",
+        description: "Schematic editor and mechanical CAD on one knowledge base",
         theme_color: "#7c4ddb",
         background_color: "#17142a",
+        id: "/",
         display: "standalone",
-        icons: [{ src: "icon.svg", sizes: "any", type: "image/svg+xml", purpose: "any" }],
-        // Android: "Share → Zhinü" from a shop page opens it in the browser tile with its part bar (D0092, D0104).
-        share_target: { action: "/", method: "GET", params: { title: "share-title", text: "share-text", url: "share-url" } },
+        icons: [{ src: "icon-192.png", sizes: "192x192", type: "image/png" }, { src: "icon-512.png", sizes: "512x512", type: "image/png" }, { src: "icon-maskable.png", sizes: "512x512", type: "image/png", purpose: "maskable" }, { src: "icon.svg", sizes: "any", type: "image/svg+xml", purpose: "any" }],
+        // Android: "Share → Qixi" from a shop page opens it in the browser tile with its part bar (D0092, D0104).
+        share_target: { action: "/", method: "GET", enctype: "application/x-www-form-urlencoded", params: { title: "share-title", text: "share-text", url: "share-url" } },
       },
       workbox: {
         // pdf.js data (D0088) too, so datasheets open offline: character maps, standard fonts, decoders.
         globPatterns: ["**/*.{js,mjs,css,html,svg,woff2,woff,ttf,bcmap,pfb,wasm,icc}"],
         maximumFileSizeToCacheInBytes: 16 * 1024 * 1024,
-        // The live session and the server API are never answered from the cache; nor Niulang's pages and the workspace's
-        // files, which the Qixi server serves beside Zhinü's (Q0051): Zhinü's page must not answer a visit to /niulang/. Nor the sign-in page (Q0058).
-        navigateFallbackDenylist: [/^\/api\//, /^\/rpc/, /^\/niulang(\/|$)/, /^\/kb-file\//, /^\/sign-in/],
+        // A visit asks the server first and opens the kept page without one (page-visits.ts): neither Workbox's fallback
+        // nor its "/" as index.html, which both answer from the cache.
+        navigateFallback: null,
+        directoryIndex: null,
+        runtimeCaching: [{ urlPattern: isPageVisit, handler: answerPageVisit }, { urlPattern: isOtherVisit, handler: answerOrAway }],
       },
     }),
   ],
@@ -45,5 +53,5 @@ export default defineConfig({
   // never part of such a cycle.
   build: { rolldownOptions: { output: { codeSplitting: { groups: [{ name: "react", test: /[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/ }] } } } },
   // Loaded lazily by the board viewer (D0066); listed so the dev server doesn't discover them late and reload the page.
-  optimizeDeps: { include: ["three", "three/examples/jsm/controls/OrbitControls.js", "occt-import-js"] },
+  optimizeDeps: { include: ["three", "three/examples/jsm/controls/OrbitControls.js", "three/examples/jsm/lines/LineMaterial.js", "three/examples/jsm/lines/LineSegments2.js", "three/examples/jsm/lines/LineSegmentsGeometry.js", "occt-import-js"] },
 });

@@ -60,6 +60,9 @@ describe("licenses/ and THIRD-PARTY-NOTICES", () => {
     expect(t("CPython-LICENSE.txt")).toMatch(/PYTHON SOFTWARE FOUNDATION LICENSE VERSION 2/);
     expect(t("Emscripten-LICENSE.txt")).toMatch(/University of Illinois\/NCSA/);
     expect(t("GF180MCU-Apache-2.0.txt")).toMatch(/^GF180MCU layer numbers and design rules: Copyright 2022 GlobalFoundries PDK Authors, Apache-2\.0\.[\s\S]*Apache License\s+Version 2\.0/);
+    expect(t("Espressif-Apache-2.0.txt")).toMatch(/esp32_rev300_rom\.elf[\s\S]*Espressif Systems \(Shanghai\) Co\. Ltd\.[\s\S]*Apache License\s+Version 2\.0/);
+    expect(t("ESP32-program-parts.txt")).toMatch(/esp32-blink\.bin[\s\S]*Amazon\.com, Inc\.[\s\S]*Tensilica Inc\.[\s\S]*Matthew Conte[\s\S]*newlib/);
+    expect(t("Rust-standard-library.txt")).toMatch(/The Rust Project Contributors[\s\S]*hashbrown 0\.17\.1[\s\S]*dlmalloc 0\.2\.14[\s\S]*libm[\s\S]*UNICODE LICENSE V3/);
     expect(t("ngspice-COPYING.txt")).toMatch(/ngspice license/);
     expect(t("GPL-3.0.txt")).toMatch(/GNU GENERAL PUBLIC LICENSE\s+Version 3, 29 June 2007/);
     expect(t("GCC-runtime-library-exception-3.1.txt")).toMatch(/GCC RUNTIME LIBRARY EXCEPTION\s+Version 3\.1/);
@@ -87,7 +90,7 @@ describe("the licence list from the local server", () => {
     const page = get("/api/licenses/page");
     expect(page.headers["content-type"]).toMatch(/text\/html/);
     expect(page.body).toContain("Qixi uses Open CASCADE Technology (OCCT)");
-    expect(page.body).toContain('href="/api/licenses/OCCT_LGPL_EXCEPTION.txt"');
+    expect(page.body).toContain('href="./OCCT_LGPL_EXCEPTION.txt"');
     expect(page.body).not.toMatch(/https?:\/\/[^"]*\.(css|js)\b/); // nothing fetched from outside
     const text = get("/api/licenses/OCCT_LGPL_EXCEPTION.txt");
     expect(text.headers["content-type"]).toMatch(/text\/plain/);
@@ -109,6 +112,6 @@ describe("the licence list from the local server", () => {
     const html = licencePage({ about: "<a>", occt: "x & y", files: [{ file: "a b.txt", title: "<t>", covers: "c", source: "s" }] });
     expect(html).toContain("&lt;a&gt;");
     expect(html).toContain("x &amp; y");
-    expect(html).toContain('href="/api/licenses/a%20b.txt"');
+    expect(html).toContain('href="./a%20b.txt"');
   });
 });

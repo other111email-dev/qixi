@@ -21,12 +21,15 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { type Method, methodOn } from "@niulang/core";
 import { niulangFeaturesFor } from "./features.ts";
-import { formatCheck, formatSearch } from "@zhinu/kb-host";
+import { formatCheck, formatSearch, refuseNewerKb } from "@zhinu/kb-host";
 import { agentModelFromEnv, aliasToolCalls } from "@zhinu/core";
 import { z } from "zod";
 import { makeHandlers } from "./handlers.ts";
 import { openNiulangKb } from "./kb.ts";
 import { NIULANG_INSTRUCTIONS, NIULANG_TOOLS } from "./tools.ts";
+import { keepWasmCode } from "../../../apps/qixi/src/keep-wasm-code.ts";
+
+keepWasmCode(); // before any thread starts
 
 const { values } = parseArgs({
   options: {
@@ -59,7 +62,7 @@ const on = niulangFeaturesFor(root).on;
 const agent = () => values.model?.trim() || (() => { const c = server.server.getClientVersion(); return `${c?.name ?? "mcp-client"}${c?.version ? ` ${c.version}` : ""}, model not reported`; })();
 // Who runs the model (Zhinü D0016 AgentActor.provider): --provider, else the client's name, as the zhinu bridge does.
 const provider = () => values.provider?.trim() || server.server.getClientVersion()?.name?.trim() || "mcp-client";
-const h = () => makeHandlers(root, { writerKind: "agent", provider: provider(), ...(human() ? { onBehalfOf: human()! } : {}) });
+const h = () => (refuseNewerKb(root), makeHandlers)(root, { writerKind: "agent", provider: provider(), ...(human() ? { onBehalfOf: human()! } : {}) });
 const text = (t: string) => ({ content: [{ type: "text" as const, text: t }] });
 const err = (e: unknown) => ({ content: [{ type: "text" as const, text: (e as Error).message }], isError: true });
 const tool = (name: string, method: Method | undefined, def: { description: string; inputSchema: Record<string, z.ZodType> }, run: (a: Record<string, unknown>) => Promise<string>) => {

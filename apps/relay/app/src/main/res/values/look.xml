@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ground">#fafafa</color>
+    <color name="panel">#ffffff</color>
+    <color name="line">#d9d9d9</color>
+    <color name="words">#2b2b2b</color>
+    <color name="quiet">#666666</color>
+    <color name="accent">#2f6690</color>
+    <color name="on_accent">#ffffff</color>
+    <color name="warn">#9a3b12</color>
+    <color name="icon_ground">#2f6690</color>
+    <bool name="day">true</bool>
+    <style name="Relay" parent="@android:style/Theme.DeviceDefault.DayNight">
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowBackground">@color/ground</item>
+        <item name="android:colorAccent">@color/accent</item>
+        <item name="android:statusBarColor">@color/ground</item>
+        <item name="android:navigationBarColor">@color/ground</item>
+        <item name="android:windowLightStatusBar">@bool/day</item>
+        <item name="android:windowLightNavigationBar">@bool/day</item>
+    </style>
+</resources>

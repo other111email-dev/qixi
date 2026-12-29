@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ground">#1b1b1b</color>
+    <color name="panel">#262626</color>
+    <color name="line">#444444</color>
+    <color name="words">#e2e2e2</color>
+    <color name="quiet">#a3a3a3</color>
+    <color name="accent">#86b8dd</color>
+    <color name="on_accent">#10222f</color>
+    <color name="warn">#f0a080</color>
+    <bool name="day">false</bool>
+</resources>

@@ -132,6 +132,17 @@ export function niceTicks(min: number, max: number, opts: { target?: number; not
   };
 }
 
+/**
+ * The range a trace's values are fitted to. Values that differ by less than a ten-millionth of themselves are one level
+ * (5 V to 0.5 µV; ngspice itself stops at 1 µV, its vntol): that is a solver's rounding, and is drawn as the flat line it is,
+ * not as noise with ten-digit labels. Zooming in still shows it.
+ */
+export function fitValues(min: number, max: number, target = 5): { min: number; max: number } {
+  const top = Math.max(Math.abs(min), Math.abs(max));
+  if (max > min && max - min <= top * 1e-7) min = max = Number(((min + max) / 2).toPrecision(6));
+  return fitRange(min, max, target);
+}
+
 /** A data range rounded outward to ticks (Fit): it starts and ends on a labelled tick. */
 export function fitRange(min: number, max: number, target = 5): { min: number; max: number } {
   if (!Number.isFinite(min) || !Number.isFinite(max)) return { min: 0, max: 1 };

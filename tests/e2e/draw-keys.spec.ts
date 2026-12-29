@@ -4,6 +4,7 @@
  * tools; the key strip says "Drawing" while drawing. Written in day mode (not run by the session).
  * Batch 23 item 5 (D0442): R redoes while drawing; after Done, R is Rotate again (written in day mode, not run by the session).
  */
+import { byCell } from "./cell-id.ts";
 import { expect, type Page, test } from "@playwright/test";
 import { type Actor, connectSession, type Overlay, type SessionClient } from "@zhinu/core";
 
@@ -15,7 +16,7 @@ const ink = async (c: SessionClient) => Object.values((await c.call("state.get",
 async function open(page: Page, design: string) {
   await page.goto(`/?design=${encodeURIComponent(design)}`);
   await expect(page.locator(".conn-live")).toBeVisible();
-  await expect(page.locator(`.app[data-design="${design}"]`)).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator(`.app${byCell("data-design", design)}`)).toBeVisible({ timeout: 15_000 });
   await expect(page.locator("canvas.viewer").first()).toHaveAttribute("data-view", /scale/);
 }
 

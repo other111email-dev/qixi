@@ -15,8 +15,8 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { relative } from "node:path";
-import { type Actor, designKey, firstCrossing, isQueryLine, type LabLink, type LabPending, type LabTermLine, type Methods, overlayPlot, type PlotData, type Project, traceOfNet } from "@zhinu/core";
-import { captureScope, DMM_FUNCTIONS, describeCard, driverFor, DRIVERS, FAKE_MODELS, type FakeInstrument, identify, InstrumentCard, keepScript, loadInstruments, readDmm, saveInstrument, scopeSettings, serialMismatch, setInstrumentStatus, setupScope, type SignalSpec, snapshot, startFake, statusOfCard, withInstrument, writeCapture, writeReading, loadReadings } from "@zhinu/lab";
+import { type Actor, designKey, firstCrossing, isQueryLine, type LabLink, type LabPending, type LabSharedMethods, type LabTermLine, type Methods, overlayPlot, type PlotData, type Project, SUPPLY_MAY_BE_ON, traceOfNet } from "@zhinu/core";
+import { captureScope, DMM_FUNCTIONS, describeCard, describeWaves, driverFor, DRIVERS, FAKE_MODELS, type FakeInstrument, identify, InstrumentCard, keepScript, loadInstruments, readDmm, saveInstrument, scopeSettings, serialMismatch, setInstrumentStatus, setupScope, type SignalSpec, snapshot, startFake, statusOfCard, withInstrument, writeCapture, writeReading, loadReadings } from "@zhinu/lab";
 import { instrumentFiles, onInstrumentTraffic, wavesToPlot } from "@zhinu/lab";
 import { applySupply, type ConsoleSettings, describeLine, describeSupplyConditions, DutConsole, type FakeDut, type FakeSupply, fmtA, listSerialPorts, planSupply, railLimitsFromFacts, type RailLimit, saveUnitConsoleSettings, startFakeDut, startFakeSupply, supplyAllOff, type SupplyChannelState, supplyRead, unitConsoleSettings, writeConsoleLog } from "@zhinu/lab";
 import type { InstrumentSnapshot, LabConsoleInfo, LabConsoleLine, LabSerialPort, LabSupplyChannel } from "@zhinu/core";
@@ -25,7 +25,8 @@ import { moveToTrash, whoOf } from "./trash.ts";
 import { writerOf } from "./units.ts";
 import { relKey } from "@zhinu/kb-host";
 
-type LabMethod = Extract<keyof Methods, `lab.${string}`>;
+/** The server's own bench; scopes people share from their desks are lab-shared.ts (Q0116). */
+type LabMethod = Exclude<Extract<keyof Methods, `lab.${string}`>, keyof LabSharedMethods>;
 type Handlers = { [M in LabMethod]: (params: Methods[M]["params"], client: { actor: Actor }) => Promise<Methods[M]["result"]> | Methods[M]["result"] };
 
 export interface LabHost {
@@ -349,7 +350,8 @@ export class LabHostState {
     };
     /** Every supply write: check, show a person (agents), apply, remember. Off never waits (it only makes things safer). */
     const setSupply = async (id: string, req: { channel: number; volts?: number; currentLimit?: number; output?: boolean; ovp?: number; ocp?: number }, serial: string | undefined, actor: Actor) => {
-      checkUnit(serial);
+      const offOnly = req.output === false && req.volts === undefined && req.currentLimit === undefined && req.ovp === undefined && req.ocp === undefined;
+      if (!offOnly) checkUnit(serial);
       const card = await this.ready(this.card(id), writerOf(actor));
       // Every channel's rail (a global output switch powers them all), from the unit's design or the open one.
       const rails = new Map<number, RailLimit | undefined>();
@@ -357,8 +359,8 @@ export class LabHostState {
         if (!rails.has(ch)) rails.set(ch, this.railLimit(card.supply?.limits?.[String(ch)]?.rail, serial));
         return rails.get(ch);
       };
-      const rail = railFor(req.channel);
-      const offOnly = req.output === false && req.volts === undefined && req.currentLimit === undefined && req.ovp === undefined && req.ocp === undefined;
+      // Off needs no limits, so nothing about them may hold it up.
+      const rail = offOnly ? undefined : railFor(req.channel);
       // Only switching off gets past read only (it only makes things safer); OVP / OCP are settings.
       if (!offOnly) this.writable(card, `CH${req.channel}`);
       if (actor.kind !== "human" && !offOnly) {
@@ -371,7 +373,8 @@ export class LabHostState {
         r = await applySupply(card, req, railFor);
       } catch (e) {
         // Whatever happened, show (and snapshot) what the supply is doing now; if it can't be read, assume the worst.
-        const st = await supplyRead(card).catch(() => undefined);
+        // An off that isn't confirmed is said at once: the person has to go to the supply.
+        const st = offOnly ? undefined : await supplyRead(card).catch(() => undefined);
         if (st) this.remember(card, st.channels, st.ratings);
         else if (req.output !== false) {
           const prev = this.supplyState.get(card.id)?.get(req.channel);
@@ -379,10 +382,16 @@ export class LabHostState {
         }
         throw e;
       }
+      if (r.also) this.remember(card, r.also);
       const [channel] = this.remember(card, [r.after]);
       const c = channel!;
-      return { channel: c, text: `${r.summary.replace(/ \(now .*\)$/, "")}. Now: ${c.output ? `on, ${c.measuredVolts?.toFixed(3) ?? "?"} V, ${c.measuredCurrent !== undefined ? fmtA(c.measuredCurrent) : "?"} (${c.mode})` : "off"}.${rail ? ` Rail ${rail.rail}: ${rail.source}.` : ""}` };
+      return { channel: c, text: `${r.summary.replace(/ \(now .*\)$/, "")}. Now: ${c.output ? `on, ${c.measuredVolts?.toFixed(3) ?? "?"} V, ${c.measuredCurrent !== undefined ? fmtA(c.measuredCurrent) : "?"} (${c.mode})` : r.after.outputKnown === false ? "\"off\" was sent, but it can't report its output, so check by hand" : "off"}.${rail ? ` Rail ${rail.rail}: ${rail.source}.` : ""}${r.note ? ` ${r.note}` : ""}` };
     };
+    /** Read a supply's channels; when it can't be read, say what that means for its outputs, not only the socket's error. */
+    const readSupply = (card: InstrumentCard, channels?: number[]) =>
+      supplyRead(card, channels).catch((e: Error) => {
+        throw new Error(`${card.name} ${this.links.get(card.id)?.state === "connected" ? "could not be read: its outputs may be on" : SUPPLY_MAY_BE_ON} (${e.message})`);
+      });
     return {
       "lab.instruments": () => ({
         instruments: loadInstruments(ws()).map((c) => ({ ...c, status: statusOfCard(c), ...(c.simulated ? { running: this.fakes.has(c.id) || this.supplyFakes.has(c.id) } : {}), ...(this.links.has(c.id) ? { link: this.links.get(c.id)! } : {}) })),
@@ -496,8 +505,8 @@ export class LabHostState {
         this.writable(card, "changing its settings");
         const summary = `change ${card.name}'s settings: ${JSON.stringify(settings)}`;
         await this.approve(client.actor, id, "setup", summary);
-        await setupScope(card, settings);
-        return { message: `${card.name} set up.` };
+        const { report } = await setupScope(card, settings);
+        return { message: `${card.name} set up.${report.length ? ` Read back: ${report.join("; ")}.` : ""}` };
       },
       "lab.capture": async ({ id, channels, serial, single, overlaySim }, client) => {
         checkUnit(serial);
@@ -508,7 +517,7 @@ export class LabHostState {
         const cap = await captureScope(card, channels.map((c) => c.channel), { single: !!single });
         const key = keyFor(serial);
         const supplies = this.suppliesOn();
-        const rec = await writeCapture(ws(), { card, idn: cap.idn, driver: cap.driver, waves: cap.waves, labels: channels, settings: cap.settings, ...(serial ? { serial } : {}), ...(key ? { designKey: key } : {}), ...(supplies.length ? { supplies } : {}) }, w);
+        const rec = await writeCapture(ws(), { card, idn: cap.idn, driver: cap.driver, waves: cap.waves, labels: channels, settings: cap.settings, unread: cap.unread, ...(serial ? { serial } : {}), ...(key ? { designKey: key } : {}), ...(supplies.length ? { supplies } : {}) }, w);
         let plot: PlotData = rec.plot;
         const notes: string[] = [];
         if (overlaySim) {
@@ -527,12 +536,12 @@ export class LabHostState {
         }
         if (serial) this.host.changed(serial);
         const mismatch = serialMismatch(card, cap.idn);
-        return { path: rec.path, plot, text: [`Captured ${cap.waves.length} channel(s) from ${card.name} into ${rec.path}.`, ...notes, ...(mismatch ? [mismatch] : [])].join(" ") };
+        return { path: rec.path, plot, text: [`Captured ${cap.waves.length} channel(s) from ${card.name} into ${rec.path}.`, describeWaves(cap.waves, channels, cap.unread), ...notes, ...(mismatch ? [mismatch] : [])].join(" ") };
       },
       "lab.frame": async ({ id, channels }, client) => {
         const card = await this.ready(this.card(id), writerOf(client.actor));
         // The live view's traffic stays out of the terminal (muted for this call only; others on the device still show).
-        const cap = await listening.run({ mute: true }, () => captureScope(card, channels.map((c) => c.channel)));
+        const cap = await listening.run({ mute: true }, () => captureScope(card, channels.map((c) => c.channel), { settings: false }));
         return { plot: wavesToPlot(cap.waves, channels, `Live: ${card.name}`), at: new Date().toISOString() };
       },
       "lab.pending": () => this.list(),
@@ -660,7 +669,7 @@ export class LabHostState {
       // Power supplies (D0118).
       "lab.supply.status": async ({ id }, client) => {
         const card = await this.ready(this.card(id), writerOf(client.actor));
-        const r = await supplyRead(card);
+        const r = await readSupply(card);
         const channels = this.remember(card, r.channels, r.ratings);
         const text = channels.map((c) => `CH${c.channel}${c.limit?.rail ? ` (${c.limit.rail})` : ""}: set ${c.volts} V, limit ${fmtA(c.currentLimit)}, output ${c.output ? "ON" : "off"}${c.output ? `, measured ${c.measuredVolts?.toFixed(3) ?? "?"} V ${c.measuredCurrent !== undefined ? fmtA(c.measuredCurrent) : "?"} (${c.mode}${c.modeSource === "inferred" ? ", inferred" : ""})` : ""}${c.limit?.maxVolts !== undefined || c.limit?.maxCurrent !== undefined ? `; card limit${c.limit.maxVolts !== undefined ? ` ${c.limit.maxVolts} V` : ""}${c.limit.maxCurrent !== undefined ? ` ${fmtA(c.limit.maxCurrent)}` : ""}` : ""}`).join("\n");
         return { channels, driver: r.driver, text: `${card.name} (${r.driver}):\n${text}` };
@@ -669,7 +678,7 @@ export class LabHostState {
       "lab.supply.output": async ({ id, channel, on, serial }, client) => setSupply(id, { channel, output: on }, serial, client.actor),
       "lab.supply.measure": async ({ id, channel }, client) => {
         const card = await this.ready(this.card(id), writerOf(client.actor));
-        const r = await supplyRead(card, [channel]);
+        const r = await readSupply(card, [channel]);
         const c = r.channels[0];
         if (!c) throw new Error(`${card.name} has no channel ${channel}`);
         this.remember(card, [c], r.ratings);
@@ -688,8 +697,8 @@ export class LabHostState {
             (r.confirmed ? done : unconfirmed).push(c.name);
           } catch (e) {
             failed.push(`${c0.name}: ${(e as Error).message}`);
-            const st = await supplyRead(c0).catch(() => undefined);
-            if (st) this.remember(c0, st.channels, st.ratings);
+            // Said at once; what it does now is looked at afterwards.
+            void supplyRead(c0).then((st) => this.remember(c0, st.channels, st.ratings), () => undefined);
           }
         }));
         if (!cards.length) return { message: "No supplies on the bench." };
@@ -697,7 +706,7 @@ export class LabHostState {
           message: [
             done.length ? `All outputs off (read back): ${done.join(", ")}.` : "",
             unconfirmed.length ? `Sent "off", but these can't report their outputs, so check by hand: ${unconfirmed.join(", ")}.` : "",
-            failed.length ? `COULD NOT switch off (do it by hand): ${failed.join("; ")}` : "",
+            failed.length ? `NOT CONFIRMED OFF (switch off by hand): ${failed.join("; ")}` : "",
           ].filter(Boolean).join(" "),
         };
       },
