@@ -463,12 +463,21 @@ await check("camera and microphone: the app asks for this server, Android for th
 
 await check("a copied key: where the page may not read it, Qixi knows beforehand, and pasting into a box works", async () => {
   const key = "copied-key-0123456789";
-  await page(`navigator.clipboard.writeText(${JSON.stringify(key)}).then(() => 1)`);
-  const read = await page<string>(`navigator.clipboard.readText().then((t) => "read: " + t, (e) => "refused: " + e.name)`);
+  await inside();
+  // By a finger on a button, as a person does it: a page that nobody touched has no focus, and then nothing may be copied or read.
+  const byTouch = async (name: string, code: string) => {
+    await page(`(() => { delete window.did; const b = document.createElement("button"); b.id = "try-touch"; b.textContent = ${JSON.stringify(name)}; b.style = "position:absolute;top:30%;left:10%;z-index:99999;padding:20px"; b.onclick = () => ${code}.then((t) => (window.did = "did: " + (t ?? "")), (e) => (window.did = "refused: " + e.name + ": " + e.message)); document.body.append(b); return 1; })()`);
+    await touch(new RegExp(`^${name}$`));
+    const did = await until(`${name} answered`, () => page<string>(`window.did ?? ""`));
+    await page(`(document.querySelector("#try-touch").remove(), 1)`);
+    return did;
+  };
+  same("copying", await byTouch("Try copying", `navigator.clipboard.writeText(${JSON.stringify(key)})`), "did: ");
+  const read = await byTouch("Try reading", "navigator.clipboard.readText()");
   const says = await page<string>(`navigator.permissions.query({ name: "clipboard-read" }).then((p) => p.state, (e) => e.name)`);
   console.log(`      the page reading what was copied: ${read}; its permission says: ${says}`);
   // Gemini's page (Q0210) shows Paste unless the permission says no: then reading must work.
-  if (says !== "denied" && !read.startsWith("read: ")) throw new Error(`Paste is offered (${says}) and doesn't work (${read})`);
+  if (says !== "denied" && read !== `did: ${key}`) throw new Error(`Paste is offered (${says}) and doesn't work (${read})`);
   await page(`(() => { const i = document.createElement("input"); i.type = "password"; i.id = "try-paste"; i.style = "position:fixed;top:40%;left:10%;z-index:99999"; document.body.append(i); i.focus(); return 1; })()`);
   sh("input keyevent KEYCODE_PASTE");
   same("pasted into a box", await until("something pasted", () => page<string>(`document.querySelector("#try-paste").value`)), key);
