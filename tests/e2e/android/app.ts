@@ -210,6 +210,13 @@ await check("an invitation pasted in the app signs in and shows Qixi", async () 
   shot("window");
 });
 
+await check("the app ended right after signing in, never having gone out of sight: still signed in", async () => {
+  stop();
+  start();
+  await inside();
+  same("who is signed in", await who(), "Ada");
+});
+
 await check("an icon on the home screen: offered once, opens the app, and not offered when there is one", async () => {
   const again = async () => {
     stop();
@@ -227,8 +234,37 @@ await check("an icon on the home screen: offered once, opens the app, and not of
     const kept = `/data/user/0/${APP}/shared_prefs/qixi.xml`;
     sh(`grep -v 'name="icon"' ${kept} > /data/local/tmp/kept.xml && cat /data/local/tmp/kept.xml > ${kept}`);
   };
-  await see(/Put Qixi on the home screen/);
+  const asked = /Put Qixi on the home screen/;
+  await see(asked);
   shot("icon-offered");
+  // Turned while it is up, and back.
+  sh("settings put system accelerometer_rotation 0");
+  sh("settings put system user_rotation 1");
+  await sleep(2500);
+  await see(asked);
+  shot("icon-offered-turned");
+  sh("settings put system user_rotation 0");
+  await sleep(2500);
+  await page(`(window.stayed = 1, 1)`);
+  // A link goes first; nobody answered, so it comes again once Qixi is quiet.
+  link(`https://other.test:${PORT + 1}/sign-in#made-up-code`);
+  await see(/Go to another server/);
+  if (find(asked)) throw new Error("the question lies over an invitation");
+  await tap(/^Cancel$/i, /Button/);
+  await see(asked);
+  // Back closes it, and is a no; the page is as it was.
+  key("BACK");
+  await until("the question gone", () => !find(asked));
+  same("in front", front(), APP);
+  same("the page", await page(`window.stayed`), 1);
+  await never("after Back");
+  // The app ended under the question: nobody answered. And the sign-in is there although the app never went out of sight.
+  forget();
+  await again();
+  await see(asked);
+  await again();
+  same("who is signed in", await who(), "Ada");
+  await see(asked);
   await tap(/^No thanks$/i, /Button/);
   await never("after a no");
   forget();
@@ -442,6 +478,9 @@ await check("an invitation opened in the app, with Google: through the phone's b
   same("who is signed in", await who(), "Mei");
   if (!there.asked.some((a) => a.path === "/google/token")) throw new Error("the made-up Google was never asked");
   same("in front", front(), APP);
+  // Signed in anew, on another visit to this server: the icon was answered long ago.
+  await sleep(8000);
+  if (find(/Put Qixi on the home screen/)) throw new Error("asked about the icon again");
   shot("after-google");
 });
 

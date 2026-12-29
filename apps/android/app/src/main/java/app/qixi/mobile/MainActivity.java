@@ -83,6 +83,8 @@ public final class MainActivity extends Activity {
     private static final Pattern AWAITED = Pattern.compile("(^|; )__Host-qixi_app(_[0-9]+)?=.");
     /** A choice: without an answer after this, "can't be reached" instead of a spinner. The page behind has given up then. */
     private static final long PATIENCE_MS = 20_000;
+    /** A choice. */
+    private static final long QUIET_MS = 5_000;
     /** On the button whose words are white on the accent colour. */
     private static final Object MAIN = new Object();
     private static final int FILES = 1, PHOTO = 2, FOR_PAGE = 3, FOR_PHOTO = 4;
@@ -112,7 +114,7 @@ public final class MainActivity extends Activity {
     private ValueCallback<Uri[]> files;
     private Uri photo;
     private PermissionRequest asks;
-    private AlertDialog question;
+    private AlertDialog question, iconBox;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -150,7 +152,8 @@ public final class MainActivity extends Activity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
-        opened(intent);
+        // A link, a code or another server goes first: the question about the icon makes room, without an answer.
+        if (opened(intent) && iconBox != null) iconBox.dismiss();
     }
 
     @Override
@@ -349,8 +352,10 @@ public final class MainActivity extends Activity {
             shown = true;
             unsafe = null;
             if (!asksServer) cover.setVisibility(View.GONE);
-            later.removeCallbacks(offer);
-            later.postDelayed(offer, 1500); // Qixi first, then the question
+            // At once and not only when the app goes out of sight: the web view itself writes cookies every half a minute, and
+            // an app that ended before that had lost the sign-in, with an invitation that works once.
+            CookieManager.getInstance().flush();
+            quiet();
         }
 
         @Override
@@ -715,11 +720,18 @@ public final class MainActivity extends Activity {
      * any answer is kept, and one that is there already is answer enough (an icon that was dragged there can't be seen).
      */
     private void offerIcon() {
+        // Nothing else is going on: no other question or app over it (then the window has no focus), no signing in, no typing.
+        if (web == null || failed || cover.getVisibility() == View.VISIBLE || !hasWindowFocus() || kept.getBoolean("icon", false)) return;
+        String path = ours(web.getUrl()) ? Address.path(web.getUrl()) : "/sign-in";
+        if (path.startsWith("/sign-in") || !has(SIGNED_IN) || awaited()) return;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && root.getRootWindowInsets().isVisible(WindowInsets.Type.ime())) {
+            quiet();
+            return;
+        }
         ShortcutManager home = getSystemService(ShortcutManager.class);
-        if (isFinishing() || web == null || failed || cover.getVisibility() == View.VISIBLE || kept.getBoolean("icon", false) || !has(SIGNED_IN)) return;
-        if (question != null && question.isShowing() || !home.isRequestPinShortcutSupported()) return;
+        if (!home.isRequestPinShortcutSupported()) return;
         for (ShortcutInfo s : home.getPinnedShortcuts()) if (s.getId().equals("home")) return;
-        question = new AlertDialog.Builder(this)
+        iconBox = new AlertDialog.Builder(this)
             .setTitle(R.string.icon_title)
             .setMessage(R.string.icon_why)
             .setPositiveButton(R.string.icon_yes, (d, w) -> {
@@ -736,7 +748,25 @@ public final class MainActivity extends Activity {
     }
 
     private void iconAnswered() {
-        kept.edit().putBoolean("icon", true).apply();
+        kept.edit().putBoolean("icon", true).commit();
+    }
+
+    /** The question comes once nothing was touched or loaded for a moment. */
+    private void quiet() {
+        later.removeCallbacks(offer);
+        if (!kept.getBoolean("icon", false)) later.postDelayed(offer, QUIET_MS);
+    }
+
+    @Override
+    public void onUserInteraction() {
+        super.onUserInteraction();
+        quiet();
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean has) {
+        super.onWindowFocusChanged(has);
+        if (has) quiet();
     }
 
     /** First out of what lies over the page, then back in the page, then out of the app, which stays as it is. */
