@@ -305,7 +305,7 @@ jobs:
           ssh server systemctl restart qixi; "$RUNNER_TEMP/up"; try look --has lamp-before
           # Qixi itself crashes while a process of one can't end: it is ended before owners change.
           old=$(ssh server systemctl show "qixi-kb@$id" -p MainPID --value)
-          ssh server "[ $old -gt 1 ] && systemctl kill -s SIGSTOP qixi-kb@$id && systemctl kill -s SIGKILL qixi"
+          ssh server "[ $old -gt 1 ] && systemctl kill --kill-who=main -s SIGSTOP qixi-kb@$id && systemctl kill --kill-who=main -s SIGKILL qixi"
           sleep 10; "$RUNNER_TEMP/up"; ssh server "[ ! -d /proc/$old ]"; try look --has lamp-before
           # A model file of its own, and one of the shared one's.
           try add uses-a-model
