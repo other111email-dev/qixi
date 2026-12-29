@@ -516,6 +516,39 @@ describe("one person's request is never the start of another's", () => {
     }
   }, 60_000);
 
+  it("a process that lies can't end the front, whatever it answers (Q0144)", async () => {
+    let answer = "";
+    const inner = createServer((s) => void s.on("error", () => undefined).once("data", () => s.end(answer)));
+    await new Promise<void>((ok) => inner.listen(0, "127.0.0.1", ok));
+    const port = (inner.address() as { port: number }).port;
+    const start = async () => ({ port, key: "k", ended: new Promise<void>(() => undefined), busy: async () => ({ work: false, waits: false }), stop: () => undefined, kill: () => undefined, pid: 0, tell: async () => undefined, carrier: {} as never });
+    const g = await startFront({ server, who: (kb) => belongs[kb.id] ?? [], kbs, dist, port: 0, sleepMs: 60_000, max: 5, lookMs: 100_000, log: () => undefined, gate: new Gate({ server, store: new AccessStore(o.config) }), start });
+    const uncaught: unknown[] = [], keep = (e: unknown) => void uncaught.push(e), were = process.listeners("uncaughtException");
+    process.removeAllListeners("uncaughtException").on("uncaughtException", keep);
+    const first = async (said: string, line = "GET /k/shared/api/whoami HTTP/1.1", more: string[] = []) => {
+      answer = said;
+      return (await raw(head(line, "Mei", more), g.port, 300)).split("\r\n", 1)[0];
+    };
+    try {
+      const rest = "\r\nContent-Length: 2\r\n\r\nhi", ws = ["Connection: Upgrade", "Upgrade: websocket", "Sec-WebSocket-Version: 13", "Sec-WebSocket-Key: AAAAAAAAAAAAAAAAAAAAAA==", `Origin: ${ORIGIN}`];
+      for (const s of ["000 OK", "099 OK", "600 x", "999 x"]) expect(await first(`HTTP/1.1 ${s}${rest}`), s).toBe("HTTP/1.1 502 Bad Gateway");
+      // Its number goes on, its words for it don't.
+      for (const s of ["200 a\x01b", "200 mine"]) expect(await first(`HTTP/1.1 ${s}${rest}`), s).toBe("HTTP/1.1 200 OK");
+      expect(await first(`HTTP/1.1 404 a\x01b${rest}`, "GET /k/shared/rpc HTTP/1.1", ws)).toBe("HTTP/1.1 404 Not Found");
+      expect(await first(`HTTP/1.1 000 x${rest}`, "GET /k/shared/rpc HTTP/1.1", ws)).toBe("HTTP/1.1 502 Bad Gateway");
+      expect(await first("HTTP/1.1 101 a\x01b\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n", "GET /k/shared/rpc HTTP/1.1", ws)).toBe("HTTP/1.1 101 Switching Protocols");
+      // No answer at all, or half of one: only that request hears of it.
+      for (const s of ["", "nonsense\r\n\r\n", "HTTP/1.1 101 x\r\nConnection: Upgrade\r\nUpgrade: y\r\n\r\n", `HTTP/1.1 200 OK\r\nX-A: a\x01b${rest}`, "HTTP/1.1 200 OK\r\nTrailer: x\r\nContent-Length: 9\r\n\r\nhi", `HTTP/1.1 200 OK\r\nX: ${"x".repeat(20_000)}${rest}`]) await first(s);
+      expect(uncaught).toEqual([]);
+      expect(await first(`HTTP/1.1 200 OK${rest}`)).toBe("HTTP/1.1 200 OK");
+    } finally {
+      process.removeListener("uncaughtException", keep);
+      for (const l of were) process.on("uncaughtException", l);
+      inner.close();
+      await Promise.race([g.close(), new Promise((r) => setTimeout(r, 100))]);
+    }
+  }, 60_000);
+
   it("a body's mark is one length, or chunked", () => {
     const of = (...rawHeaders: string[]) => bodyOf({ rawHeaders });
     expect([of(), of("Content-Length", "0"), of("content-length", "12"), of("Transfer-Encoding", "chunked")]).toEqual(["none", "length", "length", "chunked"]);

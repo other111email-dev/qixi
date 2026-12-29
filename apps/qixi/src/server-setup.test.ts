@@ -1317,6 +1317,61 @@ writeFileSync(out + "/program.json", JSON.stringify({ build: { ok: true } }, nul
     expect(run("spread").code).toBe(0);
     expect(run("kbs", "apart").out).toMatch(/already/);
     apart();
+    // One that was cut off halfway is put right: the units without the setting, the setting without a unit.
+    writeFileSync(at("etc/qixi/server.env"), env().replace(/^QIXI_KB_USERS=1\n/m, ""));
+    expect(run("kbs", "apart").code).toBe(0);
+    expect(env()).toMatch(/^QIXI_KB_USERS=1$/m);
+    unlinkSync(unit("qixi.service.d/users.conf"));
+    expect(run("kbs", "apart").code).toBe(0);
+    expect(existsSync(unit("qixi.service.d/users.conf"))).toBe(true);
+    // Units that would let its processes do anything aren't written: all is as it was before, and says so.
+    const whole0 = readFileSync(unit("qixi.service"), "utf8");
+    writeFileSync(at("etc/qixi/server.env"), env().replace(/^QIXI_KB_USERS=1\n/m, ""));
+    writeFileSync(unit("qixi.service"), whole0.replace(/^ProtectHome=.*\n/m, ""));
+    const no = run("kbs", "apart");
+    expect([no.code, /QIXI_KB_USERS/.test(env()), existsSync(unit("qixi-kb@.service")), read(v("config/kbs/shared/ai.json"))]).toEqual([1, false, false, "shared keys"]);
+    writeFileSync(unit("qixi.service"), whole0);
+    expect(run("kbs", "apart").code).toBe(0);
+    apart();
+    // Whoever starts Qixi while folders change hands waits.
+    const held = spawn("flock", [at("opt/qixi/.folders"), "sleep", "2"], { stdio: "ignore" });
+    await new Promise((go) => setTimeout(go, 500));
+    const since = Date.now();
+    expect(run("spread").code).toBe(0);
+    expect(Date.now() - since).toBeGreaterThan(1000);
+    if (held.exitCode === null) await new Promise((ok) => held.once("exit", ok));
+
+    // A file of nothing but holes: long, and nearly nothing on the disk. It neither fills the server's account of it nor holds the backup up.
+    spawnSync("truncate", ["-s", "6G", v("kbs", A, "hole")]);
+    // And folders so deep that no path leads into them: tar would pack them and then unpack nothing whole.
+    spawnSync("python3", ["-c", "import os\nfor i in range(60):\n  os.mkdir('d' * 100); os.chdir('d' * 100)\nopen('f', 'w').write('x')"], { cwd: v("kbs", A) });
+    expect(run("spread").code).toBe(0);
+    expect(Number(new RegExp(`^${A} (\\d+) `, "m").exec(readFileSync(at("run/qixi/found"), "utf8"))![1])).toBeLessThan(10_000_000);
+    commands();
+    await second();
+    const b = run("backup");
+    expect([b.code, /kbs\/aaaaaaaaa2 has files that are mostly holes/.test(b.out)]).toEqual([0, true]);
+    // No process of theirs may be left when folders change hands.
+    const did = commands();
+    expect(did.indexOf("systemctl stop qixi-helper.socket qixi-helper@*.service qixi-kb@*.service")).toBe(did.indexOf("systemctl stop qixi.service") + 1);
+    apart();
+    const deep = readdirSync(v()).filter((f) => f.endsWith("-too-deep"));
+    expect([deep.length, readdirSync(v(deep[0]!)).length]).toEqual([1, 1]);
+    await second();
+    expect(run("restore", at("var/backups/qixi", backups().filter((f) => f.startsWith("qixi-")).at(-1)!), "--only", A).code).toBe(0);
+    expect(statSync(v("kbs", A, "hole")).size).toBe(6 * 1024 ** 3);
+    apart();
+    unlinkSync(v("kbs", A, "hole"));
+
+    // Also when Qixi was off; then it stays off.
+    file(at("off"), "");
+    await second();
+    expect(run("backup").code).toBe(0);
+    const off = commands();
+    expect([off.some((c) => /stop .*qixi-kb@/.test(c)), off.some((c) => /start qixi\.service/.test(c))]).toEqual([true, false]);
+    unlinkSync(at("off"));
+    expect(run("spread").code).toBe(0);
+    apart();
 
     await second();
     expect(run("backup").code).toBe(0);
@@ -1364,6 +1419,30 @@ writeFileSync(out + "/program.json", JSON.stringify({ build: { ok: true } }, nul
     expect(again.code).toBe(0);
     apart();
   }, 180_000);
+
+  it.skipIf(spawnSync("unshare", ["-rn", "nft", "list", "ruleset"]).status !== 0)("a knowledge base's user reaches the name server's port on this machine and no other (Q0144)", () => {
+    const text = /cat >"\$ETC\/walls\.nft" <<'END'[^\n]*\n([^]*?)\nEND\n/.exec(readFileSync(SCRIPT, "utf8"))![1]!;
+    file(at("walls-check.nft"), text);
+    const r = spawnSync("unshare", ["-rn", "sh", "-ec", `ip link set lo up; ip address add 203.0.113.7/32 dev lo; nft -f walls-check.nft
+      python3 - <<'P'
+import socket, subprocess
+s = socket.socket(); s.bind(("0.0.0.0", 8022)); s.listen()
+u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); u.bind(("127.0.0.53", 53)); u.settimeout(1)
+def tcp(a):
+    try: socket.create_connection((a, 8022), 1); return "in"
+    except OSError: return "no"
+def udp(port):
+    c = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try: c.sendto(b"x", ("127.0.0.53", port)); return "sent"
+    except OSError: return "no"
+all = lambda: print(*[tcp(a) for a in ("127.0.0.1", "127.0.0.53", "203.0.113.7")], udp(53), udp(54))
+all()
+for _ in range(2): subprocess.run("nft -f walls-check.nft; nft add element inet qixi_walls users '{ 0 }'", shell=True, check=True)
+all()
+P`], { cwd: root, encoding: "utf8" });
+    unlinkSync(at("walls-check.nft"));
+    expect(r.stdout, r.stderr).toBe("in in in sent sent\nno no no sent no\n");
+  });
 
   it("the script and the front name the same files as the server's own (Q0144)", () => {
     const listed = /^FRONT_FILES=\((.*)\)$/m.exec(readFileSync(SCRIPT, "utf8"))![1]!.split(" ");

@@ -30,8 +30,12 @@ export function lineOver<Out, In extends { say: string }>(socket: Socket, most =
       } catch {
         return void socket.destroy();
       }
-      if (heard.length) for (const h of [...heard]) h(m);
-      else early.push(m);
+      try { // what it says may have any form: a mistake over it ends this line, never the front
+        if (heard.length) for (const h of [...heard]) h(m);
+        else early.push(m);
+      } catch {
+        return void socket.destroy();
+      }
     }
     if (from < chunk.length) parts.push(chunk.subarray(from)), (size += chunk.length - from);
     if (size > most) socket.destroy();

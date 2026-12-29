@@ -37,8 +37,10 @@ export function programFolder(program: string): string {
 /** Folders with secrets (of a server with several knowledge bases also its sign-in's, which isn't this process's own), for the one case that somebody keeps them inside a folder that is shown. */
 export function secrets(): string[] {
   const own = process.env["ZHINU_CONFIG_DIR"] ?? join(homedir(), ".config", "zhinu");
-  // `<settings>/kbs/<id>` is this process's own; the server's are around it (apps/qixi/src/front/kbs.ts).
-  return [own, process.env[KB_ID_ENV] ? dirname(dirname(own)) : undefined, backupFolder()].map((p) => p && real(p)).filter((p): p is string => !!p);
+  // `<settings>/kbs/<id>` is this process's own and the server's are around it (apps/qixi/src/front/kbs.ts). With a Linux user for each (Q0144) it is
+  // `settings/<id>`: around it are the others', and around those the knowledge bases themselves.
+  const around = !process.env[KB_ID_ENV] ? undefined : basename(dirname(own)) === "kbs" ? dirname(dirname(own)) : dirname(own);
+  return [own, around, backupFolder()].map((p) => p && real(p)).filter((p): p is string => !!p);
 }
 
 export interface Fence {
