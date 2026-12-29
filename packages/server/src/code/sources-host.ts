@@ -31,7 +31,7 @@ const File = z.object({
 /** A heat that is no source: the part going from its start to what cools it (Niulang's REST). */
 const REST = "rest";
 /** Said when no add-on here has results. */
-const NO_RESULTS = "Heat (3D) is off in this knowledge base: turn it on in Features";
+const NO_RESULTS = "Niulang's Heat is off in this knowledge base: turn it on in Features";
 const MAX = 256 * 1024, CURVE_MAX = 4 * 1024 * 1024;
 
 export interface SourcesHostEnv {

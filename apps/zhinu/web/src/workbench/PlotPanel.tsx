@@ -984,7 +984,7 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
     if (!data) return;
     try {
       const who = personName();
-      const csv = plotToCsv(data, { name: csvName, traces: [...shown].filter((n) => indexOf.has(n)), provenance: [`${data.title ?? p.title ?? "plot"}`, `from ${p.run ? `simulation run ${p.run}` : fileId ?? "data sent to this window"}${sources.length ? `, with ${sources.map((s) => s.label ?? s.ref).join(", ")}` : ""}`, `exported by ${who}, ${new Date().toISOString()} (Qixi)`] });
+      const csv = plotToCsv(data, { name: csvName, traces: [...shown].filter((n) => indexOf.has(n)), provenance: [`${data.title ?? p.title ?? "plot"}`, `from ${p.run ? `simulation run ${p.run}` : fileId ?? "data sent to this window"}${sources.length ? `, with ${sources.map((s) => s.label ?? s.ref).join(", ")}` : ""}`, `exported by ${who}, ${new Date().toISOString()} (Zhinü)`] });
       const a = document.createElement("a");
       a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
       a.download = `${(data.title ?? p.title ?? "plot").replace(/[^\w.-]+/g, "_")}.csv`;

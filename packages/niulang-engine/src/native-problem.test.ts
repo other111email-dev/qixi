@@ -31,7 +31,7 @@ describe.skipIf(process.platform !== "linux")("a native engine that can't be use
       expect(e.nativeProblem()).toBeUndefined(); // nobody asked yet
       const p = await e.checkNative();
       expect(p).toMatchObject({ kind: "outdated" });
-      expect(p!.text).toContain("built for another version of Qixi");
+      expect(p!.text).toContain("built for another version of Niulang");
       expect(p!.fix).toContain("pnpm niulang native build"); // a checkout
       expect(p!.text + p!.fix).not.toContain(dir); // no path of the server's computer in what a page shows
       expect(e.nativeDetail()).toContain(`protocol ${ENGINE_PROTOCOL_VERSION - 3}`);

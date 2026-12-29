@@ -36,7 +36,7 @@ test("Niulang sketcher: draw a bracket, constrain it fully, change a dimension, 
   ben.close();
   await page.addInitScript(() => localStorage.setItem("niulang.theme", "light"));
   await page.goto("/");
-  await expect(page.locator(".brand")).toHaveText("七夕 Qixi");
+  await expect(page.locator(".brand")).toHaveText("牛郎 Niulang");
 
   // New sketch for a new part, on the XY plane: a tab beside the 3D view.
   await page.getByRole("button", { name: "New sketch…" }).click();

@@ -27,13 +27,13 @@ export function refOfItem(it: DrawOverlay, project: Project, netlist: Pick<Netli
   const by = it.tag;
   if (id.startsWith("erc:")) {
     const p = it.at.points[0];
-    return { id, kind: "ERC", label: refLabel("ERC", text), text, by: "Qixi's electrical check (plain code)", ...(p ? { anchor: { type: "point", at: p, path: sheetPath } } : {}) };
+    return { id, kind: "ERC", label: refLabel("ERC", text), text, by: "Zhinü's electrical check (plain code)", ...(p ? { anchor: { type: "point", at: p, path: sheetPath } } : {}) };
   }
   if (id.startsWith("comment:")) {
     const c = project.comments?.[id.slice(8)];
     return { id: id.slice(8), kind: "comment", label: refLabel("comment", c?.text ?? text), text, ...(by ? { by } : {}), ...(c?.anchor ? { anchor: c.anchor } : {}) };
   }
-  if (id.startsWith("stale:") || id.startsWith("stale-block:")) return { id, kind: "out of date", label: refLabel("out of date", by ?? text), text, ...(by ? { by: "Qixi (plain code)" } : {}) };
+  if (id.startsWith("stale:") || id.startsWith("stale-block:")) return { id, kind: "out of date", label: refLabel("out of date", by ?? text), text, ...(by ? { by: "Zhinü (plain code)" } : {}) };
   const o = project.overlays[id] as Overlay | undefined;
   if (!o) return undefined;
   const agent = by?.startsWith("AI");

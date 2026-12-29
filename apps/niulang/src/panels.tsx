@@ -7,7 +7,7 @@ import { plainError } from "@qixi/workbench";
 import { whiteboardItem } from "./stores.ts";
 import { useEffect, useMemo, useRef, useState, useContext } from "react";
 import { type BodyTreeView, type Interface, type NamedRef } from "@niulang/core";
-import { useViewCubeShown, AiChoiceList, aiName, askBeforeClose, cantAnswer, CHOOSE, noAiWords, looksOnly, ModelSettingsForm, CameraCapture, Chat, isOwner, lazyPanel, PhoneRows, useChatAi, typingIn, Explorer, type FileEntry, KB_ROOT_NAME, kbRootDetail, type InkStore, Markdown, MicButton, PanelInkTarget, type SlashCommand, touchScreen, useTalkKey, useVoice, voiceFailed, useWebcam, Whiteboard, type WhiteboardStore, beginTalk, createTalkInsert, deliverRelease, finishTalk, talkAutoSend } from "@qixi/workbench";
+import { useViewCubeShown, AiChoiceList, aiName, askBeforeClose, cantAnswer, CHOOSE, noAiWords, looksOnly, ModelSettingsForm, CameraCapture, Chat, isOwner, lazyPanel, PhoneRows, useChatAi, useNoSpeech, typingIn, Explorer, type FileEntry, KB_ROOT_NAME, kbRootDetail, type InkStore, Markdown, MicButton, PanelInkTarget, type SlashCommand, touchScreen, useTalkKey, useVoice, voiceFailed, useWebcam, Whiteboard, type WhiteboardStore, beginTalk, createTalkInsert, deliverRelease, finishTalk, talkAutoSend } from "@qixi/workbench";
 import { isJsonlFile, jsonlToMarkdown, type SessionClient, showCombo, type VoiceStatus, type SpokenWord } from "@zhinu/core";
 import { useKeymap } from "./keys.tsx";
 import { useAddons } from "./use-addons.ts";
@@ -729,8 +729,10 @@ function useChatMedia(say: (kind: "info" | "error", text: string) => void, send:
   const [camera, setCamera] = useState(false);
   const webcam = useWebcam();
   useEffect(() => { s.client.call("voice.status", {}).then(setVoiceOk, () => setVoiceOk(undefined)); }, [s.client]);
+  const noSpeech = useNoSpeech(s.client as unknown as Pick<SessionClient, "hello">, voiceOk, keymap.talk);
   const start = (): Promise<void> => {
     const v = voiceOk;
+    if (noSpeech.device) return Promise.resolve(noSpeech.tell());
     if (v && !v.available) return Promise.resolve(say("info", `🎤 ${v.error ?? "Voice is off."} ${v.hint ?? ""}`.trim()));
     if (v?.route.host && !v.route.allowed) return Promise.resolve(setAsk({ host: v.route.host, label: v.route.label }));
     return beginTalk(voice.start).catch((e: Error) => say("error", `Microphone: ${e.message}`));
@@ -765,7 +767,7 @@ function useChatMedia(say: (kind: "info" | "error", text: string) => void, send:
     <>
       {ask && (
         <div className="chat-consent" role="alertdialog" aria-label="Allow sending your voice">
-          <p>Your voice would go to <strong>{ask.label}</strong> ({ask.host}), off this computer, for the first time. Change it in Settings → Chat and models → Voice to keep audio here.</p>
+          <p>Your voice would go to <strong>{ask.label}</strong> ({ask.host}), off this computer, for the first time. Change it in Zhinü's model settings → Voice to keep audio here.</p>
           <div className="chat-settings-actions">
             <button type="button" className="primary" onClick={() => void allow()}>Allow {ask.host}</button>
             <button type="button" onClick={() => setAsk(undefined)}>Not now</button>
@@ -777,10 +779,10 @@ function useChatMedia(say: (kind: "info" | "error", text: string) => void, send:
   );
   const extra = (
     <>
-      {voiceOk && <MicButton state={voice.state} status={voiceOk} talkKeys={keymap.talk.map(showCombo).join("/")} onStart={() => void start()} onFinish={() => void finish()} />}
+      <MicButton state={voice.state} status={voiceOk} dictation={noSpeech.device} talkKeys={keymap.talk.map(showCombo).join("/")} onStart={() => void start()} onFinish={() => void finish()} />
     </>
   );
-  return { below, extra, voice: !!voiceOk?.available, camera: webcam || touchScreen ? () => setCamera(true) : undefined };
+  return { below, extra, note: noSpeech.note, voice: !!voiceOk?.available, camera: webcam || touchScreen ? () => setCamera(true) : undefined };
 }
 
 export function ChatPanel() {
@@ -850,6 +852,7 @@ export function ChatPanel() {
         sendRef={sendRef}
         insert={talkInsert}
         belowAttachments={media.below}
+        aboveInput={media.note}
         inputExtra={media.extra}
         {...(media.camera ? { onCamera: media.camera } : {})}
         loadSaved={async (path) => {

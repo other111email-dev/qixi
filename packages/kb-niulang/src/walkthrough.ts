@@ -461,7 +461,7 @@ export function walkthroughHandlers(ctx: WalkthroughContext): H {
       if (!w) throw new Error(`no walkthrough "${walkthrough}" (there are: ${named(mine)})`);
       if (fits.length > 1) throw new Error(`${walkthrough === undefined ? "say which walkthrough" : `several fit "${walkthrough}": say which, by its id`} (${named(fits)})`);
       if (!w.steps.length) throw new Error(`"${w.title}" has no steps yet`);
-      return { item: v.item.id, delivered: 0, walkthrough: w.id, step: clampStep(w.steps.length, step), text: `Nobody has ${v.item.title} open in 3D, so it isn't playing. The person plays it from the assembly's card (Walkthroughs).` };
+      return { item: v.item.id, delivered: 0, walkthrough: w.id, step: clampStep(w.steps.length, step), text: `Nobody has ${v.item.title} open in Niulang, so it isn't playing. The person plays it from the assembly's card (Walkthroughs).` };
     },
   };
 }

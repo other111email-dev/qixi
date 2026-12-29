@@ -51,7 +51,7 @@ export function deviceSubckt(n: Pick<SpiceNetlist, "nodes" | "circuit">, name: s
     if (/^\.(end|op|tran|ac|dc|noise|tf|sens|pz|disto|step|temp|probe|save|print|plot|meas|measure)\b/i.test(t)) return;
     body.push(l);
   });
-  return { text: [`* ---- the device ${name} (made by Qixi from its schematic, Q0016) ----`, `.subckt ${name} ${ports.map((p) => p.node).join(" ")}`, ...body, `.ends ${name}`, ""].join("\n"), ports };
+  return { text: [`* ---- the device ${name} (made by Zhinü from its schematic, Q0016) ----`, `.subckt ${name} ${ports.map((p) => p.node).join(" ")}`, ...body, `.ends ${name}`, ""].join("\n"), ports };
 }
 
 /**
@@ -337,7 +337,7 @@ export function resolveFill(kb: string, benchPath: string, p: { fill: string; en
     models.push({
       doc: {
         id, kind: SIM_MODEL_KIND, title: `${partId} (its schematic)`, simModelSchemaVersion: SIM_MODEL_SCHEMA_VERSION, cell: partId, entry: "schematic", level: "structural",
-        part: { mpn: partId, aliases: [] }, form: "subckt", file: "", name: sub.name, ports, pins: p.pins ?? {}, method: "Qixi made it from the cell's schematic for this run (Q0045)", numbers: [], checks: [], default: false,
+        part: { mpn: partId, aliases: [] }, form: "subckt", file: "", name: sub.name, ports, pins: p.pins ?? {}, method: "Zhinü made it from the cell's schematic for this run (Q0045)", numbers: [], checks: [], default: false,
       } as SimModelEntry["doc"],
       // The subcircuit's ports are its nodes; its header line names them in the ports' order.
       text: sub.text,

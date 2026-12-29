@@ -42,8 +42,8 @@ export const SOURCE_WORDS: Record<string, string> = {
   easyeda: "EasyEDA / LCSC's library (its terms first)",
   jlc: "JLC's assembly footprint (EasyEDA's; its terms first)",
   manufacturer: "the maker's own STEP model (their terms first)",
-  "zhinu-generator": "Qixi's generator for standard packages (chip parts, SOIC / QFN / QFP, headers, electrolytics), no AI",
-  "niulang-from-datasheet": "built in 3D from the datasheet's drawing, as a library cell's own 3D (N0229)",
+  "zhinu-generator": "Zhinü's generator for standard packages (chip parts, SOIC / QFN / QFP, headers, electrolytics), no AI",
+  "niulang-from-datasheet": "built in Niulang from the datasheet's drawing, as a library cell's own 3D (Niulang 0229)",
 };
 
 /** A source's words for one aspect (KiCad's 3D library is its own thing). */
@@ -87,7 +87,7 @@ export const DEFAULT_PARTS_POLICY: PartsPolicy = {
 export function parsePartsPolicy(raw: unknown): PartsPolicy {
   const r = raw as Record<string, unknown>;
   const v = Number(r?.["partsPolicySchemaVersion"] ?? NaN);
-  if (v > PARTS_POLICY_SCHEMA_VERSION) throw new Error(`parts-policy.json is schema ${v}, newer than this Qixi (${PARTS_POLICY_SCHEMA_VERSION})`);
+  if (v > PARTS_POLICY_SCHEMA_VERSION) throw new Error(`parts-policy.json is schema ${v}, newer than this Zhinü (${PARTS_POLICY_SCHEMA_VERSION})`);
   // v1 → v2: no 3D model line yet; the default one (D0427).
   if (v === 1) return PartsPolicy.parse({ ...r, partsPolicySchemaVersion: PARTS_POLICY_SCHEMA_VERSION, model3d: r?.["model3d"] ?? DEFAULT_PARTS_POLICY.model3d });
   return PartsPolicy.parse(r);

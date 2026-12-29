@@ -32,7 +32,7 @@ export const KICAD_MODELS = {
   licence: "CC-BY-SA-4.0 with KiCad's design exception",
   licenceUrl: "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/master/LICENSE.md",
   /** In our words: designs and generated files (a board, its STEP, Gerbers) need no attribution; the library itself, passed on, stays CC-BY-SA with its attribution. */
-  licenceNote: "Fetched on demand into this workspace, not bundled with Qixi. KiCad's design exception waives attribution (CC-BY-SA article 3) for designs and generated files that use the models; passing the model files themselves on keeps CC-BY-SA 4.0 and its attribution.",
+  licenceNote: "Fetched on demand into this workspace, not bundled with Zhinü. KiCad's design exception waives attribution (CC-BY-SA article 3) for designs and generated files that use the models; passing the model files themselves on keeps CC-BY-SA 4.0 and its attribution.",
 } as const;
 
 /** `Library:Name` → the KiCad model's library and name (KiCad's convention: `<Lib>.3dshapes/<Name>.step`). */
@@ -195,7 +195,7 @@ export type FootprintModels = z.infer<typeof FootprintModels>;
 
 export function parseFootprintModels(raw: unknown, where = "models file"): FootprintModels {
   const v = Number((raw as Record<string, unknown>)?.["modelRecordsSchemaVersion"] ?? NaN);
-  if (v > MODEL_RECORDS_SCHEMA_VERSION) throw new Error(`${where} is schema ${v}, newer than this Qixi (${MODEL_RECORDS_SCHEMA_VERSION})`);
+  if (v > MODEL_RECORDS_SCHEMA_VERSION) throw new Error(`${where} is schema ${v}, newer than this Zhinü (${MODEL_RECORDS_SCHEMA_VERSION})`);
   return FootprintModels.parse(raw);
 }
 

@@ -122,7 +122,7 @@ export interface DsParsed {
 function headerOf(o: unknown): DsHeader | string {
   if (!isObj(o) || o.kind !== "datasheet") return 'line 1 is the header ({"kind":"datasheet","schemaVersion":4,"part":{…},"sources":[…]})';
   if (typeof o.schemaVersion !== "number") return "the header has no schemaVersion";
-  if (o.schemaVersion > DATASHEET_RECORDS_SCHEMA_VERSION) return `datasheet schema ${o.schemaVersion} is newer than this Qixi (${DATASHEET_RECORDS_SCHEMA_VERSION}); update Qixi`;
+  if (o.schemaVersion > DATASHEET_RECORDS_SCHEMA_VERSION) return `datasheet schema ${o.schemaVersion} is newer than this Zhinü (${DATASHEET_RECORDS_SCHEMA_VERSION}); update Zhinü`;
   const part = isObj(o.part) && typeof o.part.mpn === "string" ? (o.part as DsHeader["part"]) : { mpn: "" };
   const sources = Array.isArray(o.sources) ? (o.sources as unknown[]).filter((s): s is DsSource => isObj(s) && typeof s.id === "string" && typeof s.name === "string") : [];
   return { ...o, kind: "datasheet", schemaVersion: o.schemaVersion, part, sources };
@@ -175,7 +175,7 @@ export function parseDatasheetRecords(text: string): DsParsed {
       first = false;
       const h = headerOf(o);
       if (typeof h === "string") {
-        if (/newer than this Qixi/.test(h)) throw new Error(h);
+        if (/newer than this Zhinü/.test(h)) throw new Error(h);
         out.problems.push({ line: i + 1, message: h });
         out.kept.push({ line: i + 1, text: raw });
       } else out.header = h;

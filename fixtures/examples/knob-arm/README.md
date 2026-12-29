@@ -6,15 +6,15 @@ A knob turns a small servo through an Arduino Uno, and the servo turns an arm wi
 
 - **Schematic:** `views/schematic/`
 - **Program:** `views/code/knob-arm/`, its source
-- **Assembly:** `views/assembly/`, made in 3D. It holds no shapes of its own: it joins four cells of this project, **Stand**, **Arm**, **Weight** and **Servo**
+- **Assembly:** `views/assembly/`, made in Niulang. It holds no shapes of its own: it joins four cells of this project, **Stand**, **Arm**, **Weight** and **Servo**
 - **Breadboard:** drawn from the schematic. It stands beside the arm in the assembly; `views/breadboard/place.json` says where, and that M1 is the assembly's servo
 - **What turns what:** `views/code/servo-arms.json`: M1 turns the arm, which stands level at the servo's 0°
 
-**It comes without a build.** The program uses Arduino's Servo library, which isn't part of Qixi. Play in the Code window builds it with the Arduino tools on your computer; if the library isn't there, the window says how to get it.
+**It comes without a build.** The program uses Arduino's Servo library, which isn't part of Qixi. Play in Zhinü's Code window builds it with the Arduino tools on your computer; if the library isn't there, the window says how to get it.
 
-**Try it.** Only this cell needs to be open. Open its assembly in 3D, press **Play** under the picture, and drag the potentiometer's knob on the breadboard: the arm follows. With the 50 g weight the servo lifts the arm at about a quarter of its strength.
+**Try it.** Only this cell needs to be open. In Niulang, open its assembly, press **Play** under the picture, and drag the potentiometer's knob on the breadboard: the arm follows. With the 50 g weight the servo lifts the arm at about a quarter of its strength.
 
-**Make it stall.** Press Stop, then **Simulate…** under Motion on the assembly's card. Click the weight's 50 g, type 250, press Enter, and play again: near level the arm asks for more than the servo has. It sinks to where its load is just what the servo can hold, and the servo takes its stall current. The Code window and the Plot show the same run.
+**Make it stall.** Press Stop, then **Simulate…** under Motion on the assembly's card. Click the weight's 50 g, type 250, press Enter, and play again: near level the arm asks for more than the servo has. It sinks to where its load is just what the servo can hold, and the servo takes its stall current. In Zhinü, the Code window and the Plot show the same run.
 
 **Change a part.** Each part is a cell, since you would make, buy or count it on its own. Find it by its name in **Find a cell…** and open it; the assembly follows what you change there.
 

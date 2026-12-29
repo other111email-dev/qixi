@@ -149,7 +149,7 @@ test("right-click an ERC marker, an agent's note or a part: Ask about this puts 
   // "/why" must start the message: put it first.
   await input.fill(`/why ${(await input.inputValue()).replace(/\/why$/, "").trim()}`);
   await input.press("Enter");
-  await expect(page.locator(".chat-list")).toContainText("made by Qixi's electrical check (plain code)");
+  await expect(page.locator(".chat-list")).toContainText("made by Zhinü's electrical check (plain code)");
   await expect(page.locator(".chat-list")).toContainText(markerText.slice(0, 20));
   await expect(page.getByLabel("References in your next message")).toHaveCount(0);
 
@@ -173,7 +173,7 @@ test("right-click an ERC marker, an agent's note or a part: Ask about this puts 
   await expect(page.locator(".msg-ai").last()).toHaveText(`That marker is about pin ${pin}.`);
   const sent = textOf(seen.at(-1)!.messages.at(-1));
   // The person's words come first, after Qixi's note (Q0091) and the focus line a new conversation is given (D0447).
-  expect(sent).toMatch(/^(\[From Qixi, not written by the person: [\s\S]*?\n\[End of Qixi's note\]\n\n)?(\[Where the person is now: Qixi; [^\n]*\]\n\n)?⟨ERC: .+⟩ why\?/);
+  expect(sent).toMatch(/^(\[From Qixi, not written by the person: [\s\S]*?\n\[End of Qixi's note\]\n\n)?(\[Where the person is now: Zhinü; [^\n]*\]\n\n)?⟨ERC: .+⟩ why\?/);
   expect(sent).toContain("Reference ⟨ERC:");
   expect(sent).toContain("(id erc:");
 

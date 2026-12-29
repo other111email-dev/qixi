@@ -39,8 +39,8 @@ export const usage = `usage: pnpm niulang <command> <kb> …
   interface accept  <kb> <assembly>              keep every proposal (prints what it wrote)
   pad       <kb> <item> --length <mm> (--rect <w>x<h> [--hole <x>,<y>,<d>] | --sketch-file <file>)
             [--title <name>] [--feature <id>] [--side one-side|two-sides|symmetric] [--length2 <mm>] [--reversed]
-                                                 pad a sketch into a solid (N0029; the engine runs in a worker)
-  body      <kb> <body | item>                    a body's feature tree, in order, with what each built (N0031)
+                                                 pad a sketch into a solid (Niulang D0029; the engine runs in a worker)
+  body      <kb> <body | item>                    a body's feature tree, in order, with what each built (Niulang D0031)
   feature add <kb> <item> --feature '<json>' [--body <id>] [--after <id>] [--new-body]
                                                  add a pad, pocket, fillet or chamfer ('{"feature":"fillet","radius":2,"edges":[{"between":["ref-a","ref-b"]}]}')
   feature edit <kb> <feature> --set '<json>'     change its parameters ('{"length":8}') and rebuild
@@ -62,60 +62,60 @@ export const usage = `usage: pnpm niulang <command> <kb> …
   mate suggest <kb> <assembly>                   mates for what's still free, with reasons (a dry run)
   routes    <kb> <assembly> [route] [--sweep]    cable routes: length (route + slack), bundles, bends, findings; --sweep builds
                                                  the solid on the engine (its STEP in views/assembly/derived/routes/)
-  assembly upgrade <kb> [--dry-run]              every assembly view file to the current format (v4, N0229), each backed up first
-  assembly create <kb> <title> <part[:qty]>… [--id <id>]   an assembly from parts, each beside the others (N0086)
-  assembly add    <kb> <assembly> [<part>] [--qty <n>] [--body <body>] [--supplied]   --body: one of the assembly cell's own bodies (N0229)
-  assembly supplied <kb> <assembly> <instance | part> [yes|no]   supplied with the cell: no line of the parts list (N0229)
+  assembly upgrade <kb> [--dry-run]              every assembly view file to the current format (v4, Niulang 0229), each backed up first
+  assembly create <kb> <title> <part[:qty]>… [--id <id>]   an assembly from parts, each beside the others (Niulang D0086)
+  assembly add    <kb> <assembly> [<part>] [--qty <n>] [--body <body>] [--supplied]   --body: one of the assembly cell's own bodies (Niulang 0229)
+  assembly supplied <kb> <assembly> <instance | part> [yes|no]   supplied with the cell: no line of the parts list (Niulang 0229)
   assembly remove <kb> <assembly> <instance | part>        and the mates that used it
   drive     <kb> <assembly> (--mate <mate> | --instance <inst> [--motion <n>]) [--value <v> [--keep] | --from <a> --to <b> [--steps <n>]] [--min <a>] [--max <b>]
-                                                 move a joint and say what happens; --keep stores the value (N0088)
+                                                 move a joint and say what happens; --keep stores the value (Niulang D0088)
   make      <kb> <item> [--process fdm|milling] [--technology <id>] [--up +Z] [--sides +Z,-Z] [--list]
-                                                 can the part be made? (N0250); --process keeps how on the part; exit 2: something found
+                                                 can the part be made? (Niulang 0250); --process keeps how on the part; exit 2: something found
   clash     <kb> <assembly> [--sweep <mate> <from>..<to>[:<steps>]] [--tolerance <mm>]
-                                                 where bodies overlap (touching is not a clash); over a driven mate too (N0090)
-  strength  <kb> <part> [--body <id>] [--run]     its strength simulation: setup and last answer; --run solves it first (N0251)
-  motion    <kb> <assembly> [--run]               how it moves by itself: setup and last answer; --run moves it first (N0258)
-  vibration <kb> <part> [--body <id>] [--run]     its natural frequencies, the same way (N0261)
-  heat <kb> <part> [--body <id>] [--run]          its steady temperatures, the same way (N0261)
+                                                 where bodies overlap (touching is not a clash); over a driven mate too (Niulang D0090)
+  strength  <kb> <part> [--body <id>] [--run]     its strength simulation: setup and last answer; --run solves it first (Niulang 0251)
+  motion    <kb> <assembly> [--run]               how it moves by itself: setup and last answer; --run moves it first (Niulang 0258)
+  vibration <kb> <part> [--body <id>] [--run]     its natural frequencies, the same way (Niulang 0261)
+  heat <kb> <part> [--body <id>] [--run]          its steady temperatures, the same way (Niulang 0261)
   clash tolerance <kb> <assembly> [<mm>]         read or set the assembly's clash tolerance
-  flat      <kb> <item> [--out path] [--no-write]  a sheet metal part's flat pattern (add-on sheet-metal, N0186):
+  flat      <kb> <item> [--out path] [--no-write]  a sheet metal part's flat pattern (add-on sheet-metal, Niulang D0186):
                                                  size, bends, and its DXF written to <cell>/views/3d/derived/exports/<cell>-flat.dxf
-  drawing   <kb> <drawing> [--dim '<json>' | --view '<json>' | --note '<text>'] [--export svg|pdf|dxf]   a part's drawing (add-on drawings, N0174; --note adds a general note, D0201):
+  drawing   <kb> <drawing> [--dim '<json>' | --view '<json>' | --note '<text>'] [--export svg|pdf|dxf]   a part's drawing (add-on drawings, Niulang D0174; --note adds a general note, D0201):
                                                  its views and dimensions; --dim adds one ({view, type, a, b} as
                                                  niulang_drawing_dimension); --view adds or changes a section, detail or
-                                                 broken-out section (as niulang_drawing_view, N0245); --export writes <cell>/views/drawing/derived/<id>.<ext>
+                                                 broken-out section (as niulang_drawing_view, Niulang 0245); --export writes <cell>/views/drawing/derived/<id>.<ext>
   drawing   <kb> <item> --new [--views front,top,right,iso] [--sheet A3] [--projection first] [--scale 2]
-  draw read <kb> <item> --file <drawing.json>   read strokes on a part's 3D view by code: face, shapes, arrow, readings (N0043)
+  draw read <kb> <item> --file <drawing.json>   read strokes on a part's 3D view by code: face, shapes, arrow, readings (Niulang D0043)
   draw keep <kb> <item> --file <drawing.json> [--reading n] [--length <mm>] [--through]
                                                  add a reading's feature (arrow out pads, into pockets)
   measure   <kb> <item> <a> [<b>] [--show] [--label <t>]
-                                                 a hole's Ø, an edge, a body's size, or between two (N0101): a thing is a
+                                                 a hole's Ø, an edge, a body's size, or between two (Niulang D0101): a thing is a
                                                  ref (name or id), edge:<refA>|<refB>, x,y,z (mm), body:<id>; --show keeps it on the 3D view
   sketch list <kb> <item>                        an item's sketches, each fully / under / over constrained
   sketch show <kb> <sketch>                      one sketch solved: what's free, conflicts, geometry, constraints
   sketch edit <kb> <sketch> --ops '<json>' | --ops-file <file> [--item <id>] [--title <t>] [--on XY|XZ|YZ|<face ref>] [--no-repad]
-                                                 draw and constrain (N0037; ops as niulang_sketch_edit), then solve;
+                                                 draw and constrain (Niulang D0037; ops as niulang_sketch_edit), then solve;
                                                  a new id makes a sketch; its pads are redone
   sketch solve <kb> --sketch-file <file> [--ops '<json>']   a dry run: solve without writing
-  import    <kb> <body>                          start a tree on a body that came as a STEP: "Imported STEP" first (N0049)
+  import    <kb> <body>                          start a tree on a body that came as a STEP: "Imported STEP" first (Niulang D0049)
   direct    <kb> push-pull|move|rotate|delete-faces <ref…> [--body <id>] [--distance <mm>] [--move x,y,z]
             [--axis ox,oy,oz,dx,dy,dz --angle <deg>] [--title <name>]
   direct    <kb> move-body|rotate-body|scale-body|mirror-body (--item <cell> | --body <id>) [--move x,y,z] [--angle <deg> (--axis … | --axis-ref <face>)]
-            [--factor <n> [--about x,y,z]] [--plane ox,oy,oz,nx,ny,nz | --plane-ref <face>] [--copy]   the whole body (N0240)
-  direct    <kb> mend-body --body <id> --hole <mm> [--join <mm>] | thin-body --body <id> --within <mm>   a mesh (N0249)
+            [--factor <n> [--about x,y,z]] [--plane ox,oy,oz,nx,ny,nz | --plane-ref <face>] [--copy]   the whole body (Niulang 0240)
+  direct    <kb> mend-body --body <id> --hole <mm> [--join <mm>] | thin-body --body <id> --within <mm>   a mesh (Niulang 0249)
   mesh-look <kb> <body> [--hole <mm>] [--join <mm>]   what is wrong with a mesh, and what that mend would do
                                                  a direct edit of named faces, an imported STEP too (D0049)
-  why       <kb> <feature | ref | sketch | body | item>   what it is for: intent and decision facts, its reasons (N0098, N0099)
+  why       <kb> <feature | ref | sketch | body | item>   what it is for: intent and decision facts, its reasons (Niulang D0098, D0099)
   note      <kb> intent|decision "<text>" --about <a>[,<b>…] [--words "<their words>"]
                                                  record design intent in the knowledge base (unverified until checked)
             feature add / edit / delete take --reason "<why>": added to the feature's reasons, never replacing them
-  kb check  <kb> [--all]                         the engine's check with Qixi's plugins
+  kb check  <kb> [--all]                         the engine's check with Zhinü's and Niulang's plugins
   kb search <kb> <text>
   call      <kb> <method> '<params json>'        any method of the command API
   features  [<kb>]                               which add-ons are on (NIULANG_FEATURES, else the kb's _kb/features.json; all from source)
   merge-into-workspace <old-kb> [<workspace>] [--dry-run] [--trash-old]
-                                                 copy a knowledge base of mechanical cells into the shared workspace
-                                                 (D0251, D0253; default: Qixi's); copies only, never
+                                                 copy a Niulang knowledge base into the shared workspace
+                                                 (Zhinü D0251, D0253; default: Zhinü's); copies only, never
                                                  deletes; --trash-old afterwards puts the old folder in the trash
 Writes need --by <handle or model id> (or git config user.name).`;
 
@@ -164,7 +164,7 @@ export async function main(argv: string[]): Promise<number> {
     // The knowledge base's one _kb/features.json (Niulang D0048), unless NIULANG_FEATURES says otherwise.
     const kbDir = rest[0] ?? process.env.NIULANG_KB ?? (process.env.ZHINU_KB || process.env.ZHINU_WORKSPACE);
     const { on, source } = niulangFeaturesFor(kbDir);
-    console.log(source === "env" ? "From NIULANG_FEATURES:" : source === "kb" ? `From ${kbDir}/_kb/features.json (turn them on and off in Settings → Add-ons; \`zhinu features on all\` turns on every add-on):` : "No setting: every add-on on (a source checkout):");
+    console.log(source === "env" ? "From NIULANG_FEATURES:" : source === "kb" ? `From ${kbDir}/_kb/features.json (turn them on and off in Settings → Add-ons; \`zhinu features on all\` turns on every add-on of both tools):` : "No setting: every add-on on (a source checkout):");
     for (const m of MODULES) console.log(`${m.core ? "core" : on.has(m.id) ? "on  " : "off "} ${m.id.padEnd(14)} ${m.title}${m.methods.length ? ` (${m.methods.join(", ")})` : ""}`);
     return 0;
   }
@@ -274,7 +274,7 @@ export async function main(argv: string[]): Promise<number> {
   const engine = (cmd === "routes" && flags.sweep) || ["pad", "feature", "rollback", "recompute", "import", "direct", "clash", "params", "mass", "export", "drawing", "flat"].includes(cmd ?? "") || (cmd === "sketch" && sub === "edit") || (cmd === "draw" && sub === "keep") ? (await import("@niulang/engine")).routedEngine({ name: "engine:wasm (cli)", nativeName: "engine:native (cli)" }) : undefined;
   const h = makeHandlers(kb, engine ? { engine } : {});
   const needBy = () => {
-    if (!by) throw new Error("who is writing? pass --by <handle or model id> (D0016)");
+    if (!by) throw new Error("who is writing? pass --by <handle or model id> (Zhinü D0016)");
     return by;
   };
   try {

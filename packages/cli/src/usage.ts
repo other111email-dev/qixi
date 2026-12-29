@@ -24,7 +24,7 @@ export const kbUsage = `usage:
                                            whiteboards → chat/, backups → _kb/backups/), …, then v6 (Qixi Q0005,
                                            Q0006, Q0008: _kb/local/, project slugs and READMEs, the cell layout with
                                            views/<view>/, units with their cells, .gitignore, AGENTS.md); nothing is deleted
-                                           then v7 (Qixi Q0011: .gitattributes; the .jsonl view and knowledge files), then v8 (Q0016: views/simulation), then v9 (Q0020: views/models), then v10 (Q0021: the config view), then v11 (Q0023: the datasheet view), then v12 (Q0024: a cell's ink in chat/ink/, comments as knowledge), then v13 (Q0026: sheet text as notes), then v14 (Q0027: library cells' ownership homes), then v15 (N0231: drawings in views/drawing/), then v16 (N0234: a library cell's stored STEP in views/3d/imported/), then v17 (Q0031: whiteboards in their cells' views/whiteboard/), then v18 (Q0036: the datasheet as records), then v19 (Q0037: one knowledge home per cell), then v20 (Q0042: the knowledge folder by kind, probes, knowledge history)
+                                           then v7 (Qixi Q0011: .gitattributes; the .jsonl view and knowledge files), then v8 (Q0016: views/simulation), then v9 (Q0020: views/models), then v10 (Q0021: the config view), then v11 (Q0023: the datasheet view), then v12 (Q0024: a cell's ink in chat/ink/, comments as knowledge), then v13 (Q0026: sheet text as notes), then v14 (Q0027: library cells' ownership homes), then v15 (Niulang 0231: drawings in views/drawing/), then v16 (Niulang 0234: a library cell's stored STEP in views/3d/imported/), then v17 (Q0031: whiteboards in their cells' views/whiteboard/), then v18 (Q0036: the datasheet as records), then v19 (Q0037: one knowledge home per cell), then v20 (Q0042: the knowledge folder by kind, probes, knowledge history)
   zhinu kb git-setup <dir>                 in a git clone of the knowledge base: write .gitattributes and register the
                                            qixi merge driver (.jsonl files merged object by object, Q0011)
   zhinu kb merge-driver <base> <ours> <theirs> [<path>]   what git runs (%O %A %B %P); conflicts become records
@@ -93,12 +93,12 @@ export const techUsage = [
   "  zhinu tech list <kb>                                   technologies (fab processes, PDKs) and when their rules were last checked (D0410)",
   "  zhinu tech show <kb> <id>                              a technology file: rules, quoted sources, proposals",
   "  zhinu tech copy <kb> <from> [--id new-id] [--name N]   copy one into the workspace (technologies/) to edit or add to",
-  "  zhinu tech seed <kb>                                   give a knowledge base technologies/ with Qixi's shipped ones (once, D0449)",
+  "  zhinu tech seed <kb>                                   give a knowledge base technologies/ with Zhinü's shipped ones (once, D0449)",
   "  zhinu tech import-kicad <kb> <id> <file.kicad_dru|.kicad_pro>... --name N [--target url]   a technology from KiCad rules (D0411)",
   "  zhinu tech refresh <kb> <id> [--path page.txt]          check the rules against their source again (D0412)",
   "  zhinu tech decide <kb> <id> <proposal> keep|reject [--note …]   keep or reject a proposed rule change",
   "  zhinu tech review <kb> <id> <rule> <order> passed|queried|failed [--text 0.1mm] [--note …]   record a fab's review of an order (D0413)",
-  "  zhinu tech update <kb> <id> [--apply] [--force]        what Qixi's newer version of a seeded copy changes; --apply takes it whole, --force also over edits made here (D0466)",
+  "  zhinu tech update <kb> <id> [--apply] [--force]        what Zhinü's newer version of a seeded copy changes; --apply takes it whole, --force also over edits made here (D0466)",
   "  zhinu tech pdk <kb> <id> [<path>]                       a technology's pinned PDK: where it is on this machine (sets it with a path; _kb/local/technologies.json, Qixi Q0010)",
 ].join("\n");
 
@@ -115,7 +115,7 @@ export const modelsUsage = [
 export const faultsUsage = "  zhinu faults <kb> <cell-dir> [--csv out.csv] [--full] [--context bringup|production|field]   fault library (FMEA) of a design";
 
 export const fabUsage = `  zhinu fab jlc <board.kicad_pcb> [<out-dir>] [--keep-dnp] [--writer zhinu|kicad] [--json]   JLCPCB Gerber zip, BOM and CPL (add-on fab; --writer kicad needs kicad-cli)
-  zhinu fab write <board.kicad_pcb | layout.jsonl | views/layout | layout.json> [<out-dir>] [--json]   Gerber X2 + Excellon drill (or GDS for an IC) from Qixi's own writers`;
+  zhinu fab write <board.kicad_pcb | layout.jsonl | views/layout | layout.json> [<out-dir>] [--json]   Gerber X2 + Excellon drill (or GDS for an IC) from Zhinü's own writers`;
 
 export const partsUsage = `  zhinu parts lookup <C-number | MPN | words> [--offline]   LCSC numbers, stock, JLC basic / extended
   zhinu parts jlc-list import <file.csv> | status | clear   the JLC parts list used for basic / extended, offline`;
@@ -153,7 +153,7 @@ zhinu eval recorded      the recorded replies in fixtures/agent-evals/recorded (
 export const chatUsage = `zhinu chat list <folder>
 zhinu chat untangle <kb> <cell-folder> --cell <cell-id> [--apply]
   <folder>: a design's folder (projects/<project>/<cell>/views/schematic; .../hardware before kbSchemaVersion 6), a cell's (projects/<project>/<cell>), the knowledge base, or a chat/ folder.
-  untangle: 3D exchanges saved in a schematic's chat before D0316 (asked in 3D, or only niulang_* tools)
+  untangle: Niulang exchanges saved in a Zhinü design's chat before D0316 (asked in Niulang, or only niulang_* tools)
   are listed; with --apply they move into a new chat of the item (in the knowledge base's chat/, or before
   kbSchemaVersion 5 in <item folder>/mechanical/chat/), each changed file kept first as <file>.before-untangle-<time>.`;
 

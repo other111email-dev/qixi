@@ -153,7 +153,7 @@ export const FMEA_TERMS: Record<string, string> = {
   RPN: "Risk score = severity × occurrence × detection; higher means look at it first.",
   Effect: "What you'd see on the board with this fault (and no other).",
   "Caught by": "The bring-up steps and tests that would catch it; none = a coverage gap.",
-  Method: "How Qixi worked it out: simulated (a small DC circuit solved), rules (from the netlist), or reasoned (by a person or an agent).",
+  Method: "How Zhinü worked it out: simulated (a small DC circuit solved), rules (from the netlist), or reasoned (by a person or an agent).",
   From: "The rule or the solve behind the row, in a few words; Ask, or ▸, for the full explanation.",
   Verification: "Whether a person has checked the row (only people can verify).",
   Mode: "The failure mode, from the catalogue of how parts of this kind fail.",
@@ -165,7 +165,7 @@ export const FMEA_TERMS: Record<string, string> = {
 export function explainFmeaLine(l: FmeaLine): string[] {
   const out: string[] = [];
   out.push(`What fails: ${l.ref}${l.partClass ? ` (${l.partClass.replace(/_/g, " ")})` : ""}, ${l.mode.replace(/^[a-z_]+: /, "").toLowerCase()} (${l.origin}).`);
-  out.push(`What you'd see: ${l.board || l.local || "no electrical effect Qixi can predict"}${l.predicts.length ? `. Measured: ${l.predicts.slice(0, 4).join("; ")}${l.predicts.length > 4 ? "; …" : ""}` : ""}.`);
+  out.push(`What you'd see: ${l.board || l.local || "no electrical effect Zhinü can predict"}${l.predicts.length ? `. Measured: ${l.predicts.slice(0, 4).join("; ")}${l.predicts.length > 4 ? "; …" : ""}` : ""}.`);
   out.push(`Scores: severity ${l.severity}, occurrence ${l.occurrence}, detection ${l.detection}, so RPN ${l.severity} × ${l.occurrence} × ${l.detection} = ${l.rpn}. ${l.detectedBy.length ? `Caught by ${l.detectedBy.join(", ")}.` : "No test or bring-up step catches it: a coverage gap."}`);
   const rules = l.rules.map((id) => faultRule(id)).filter((r) => !!r);
   if (rules.length) out.push(`Where it comes from: ${rules.map((r) => r.text).join(" ")}`);
@@ -207,7 +207,7 @@ export function fmeaLineDetails(l: FmeaLine): FmeaDetail[] {
 export function askAboutFmeaLine(l: FmeaLine): string {
   const rules = l.rules.map((id) => faultRule(id)).filter((r) => !!r).map((r) => `${r.id} ("${r.text}")`);
   return [
-    `Explain this row of the fault library (FMEA) of ${l.item}: what fails, what I'd see, why these scores, and how sure Qixi is.`,
+    `Explain this row of the fault library (FMEA) of ${l.item}: what fails, what I'd see, why these scores, and how sure Zhinü is.`,
     `Row ${l.id}: part ${l.ref}${l.partClass ? ` (${l.partClass})` : ""}, failure mode "${l.mode}", origin ${l.origin}.`,
     `Effects: local "${l.local || "-"}"; board "${l.board || "-"}"${l.system ? `; system "${l.system}"` : ""}.`,
     `Predictions: ${l.predicts.join("; ") || "none"}.`,

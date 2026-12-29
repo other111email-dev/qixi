@@ -24,7 +24,7 @@ export const niulangChatInk: Pick<ChatHost, "attachInk"> = {
 const tool = async (name: string) => {
   const { NIULANG_TOOLS } = await import("@niulang/kb/tools");
   const t = NIULANG_TOOLS.find((x) => x.name === name);
-  if (!t) throw new Error(`No 3D tool ${name}`);
+  if (!t) throw new Error(`No Niulang tool ${name}`);
   return t;
 };
 

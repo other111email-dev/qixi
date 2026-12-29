@@ -375,7 +375,7 @@ export function InfoPanel({ info, project, cell, open, onToggle, onClose, settin
             <div className="src-buttons">
               <span>Show in source:</span>
               <button onClick={() => onShowSource("kicad")}>KiCad file</button>
-              <button onClick={() => onShowSource("zhinu")}>Qixi JSON</button>
+              <button onClick={() => onShowSource("zhinu")}>Zhinü JSON</button>
             </div>
           )}
         </section>

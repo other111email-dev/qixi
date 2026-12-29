@@ -55,7 +55,7 @@ describe("simulation: netlist (no ngspice needed)", () => {
     if (n.file!.includes("/views/schematic/")) expect(n.file).toMatch(/\/views\/schematic\/derived\/exports\/spice\//);
     // The export is the netlist with a line saying it is a snapshot (D0140).
     const exported = readFileSync(n.file!, "utf8").split("\n");
-    expect(exported[1]).toMatch(/^\* Snapshot exported .*not used by Qixi's simulations/);
+    expect(exported[1]).toMatch(/^\* Snapshot exported .*not used by Zhinü's simulations/);
     expect([exported[0], ...exported.slice(2)].join("\n")).toBe(n.text);
     const st = await c.call("sim.status", {});
     expect(st.available ? st.version : st.install).toBeTruthy();

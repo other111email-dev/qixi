@@ -82,7 +82,7 @@ it("runs one Claude Code process for a whole chat, with Zhinü's tools and its i
 
   // The change came through the MCP bridge, as Claude Code, on Ben's behalf.
   const { actor } = await txn;
-  expect(actor).toMatchObject({ kind: "agent", model: "claude-opus-5-5", provider: "anthropic (cloud) via Claude Code, Qixi chat", onBehalfOf: "Ben" });
+  expect(actor).toMatchObject({ kind: "agent", model: "claude-opus-5-5", provider: "anthropic (cloud) via Claude Code, Zhinü chat", onBehalfOf: "Ben" });
   expect(actor.id).toMatch(/^claude-code-/);
 
   // Five messages, one process (so one bridge start), every tool there each time.
@@ -96,8 +96,8 @@ it("runs one Claude Code process for a whole chat, with Zhinü's tools and its i
   const msgs = entries().filter((e) => e.msg !== undefined);
   // The conversation's first message says where the person is (Zhinü D0447), the second the cell's new id; the rest don't,
   // nothing having changed.
-  expect(msgs[0]!.msg).toMatch(/^\[Where the person is now: Qixi; design "[^"]*" \(`fixture\/rc_filter`\)\.\]\n+show me R1$/);
-  expect(msgs[1]!.msg).toMatch(/^\[Where the person is now: Qixi; design "[^"]*" \(`rc_filter`\)\.\]\n+two$/);
+  expect(msgs[0]!.msg).toMatch(/^\[Where the person is now: Zhinü; design "[^"]*" \(`fixture\/rc_filter`\)\.\]\n+show me R1$/);
+  expect(msgs[1]!.msg).toMatch(/^\[Where the person is now: Zhinü; design "[^"]*" \(`rc_filter`\)\.\]\n+two$/);
   expect(msgs.slice(2).map((m) => m.msg)).toEqual(["three", "four", "five"]);
   expect(msgs.every((m) => m.pid === s!.pid && m.tools === msgs[0]!.tools && m.tools! > 40)).toBe(true);
   expect(s!.argv).toEqual(expect.arrayContaining(["-p", "--input-format", "stream-json", "--strict-mcp-config", "--permission-prompts", "host", "--permission-mode", "auto", "--allowedTools", "mcp__zhinu"]));

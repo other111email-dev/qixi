@@ -1,0 +1,41 @@
+/**
+ * What a phone's page shows (Qixi Q0280): a list of places, today always one. A place is a window of the dock by its id, the Chat
+ * or Workspace and files; the last two are drawn beside the dock (one chat, one box to write in), but are opened, left and gone
+ * back to like any window. Pure, so it is tested without a page.
+ */
+export const CHAT_PLACE = "chat", FILES_PLACE = "explorer"; // CHAT_PANEL and FILES_PANEL: their files ask for the layout
+export interface Places {
+  seen: readonly string[];
+  /** The one used last: Tools and the menu's name are its. */
+  used: string | undefined;
+}
+/** Shown, in the place of the one that wasn't used last where there is no room for one more. */
+export function put(p: Places, id: string, room: number): Places {
+  if (p.seen.includes(id)) return p.used === id ? p : { seen: p.seen, used: id };
+  if (room < 2 || !p.seen.length) return { seen: [id], used: id };
+  if (p.seen.length < room) return { seen: [...p.seen, id], used: id };
+  return { seen: p.seen.map((x) => (x === p.used ? x : id)), used: id };
+}
+/** Not shown any more; `instead` where nothing else is. */
+export function leave(p: Places, id: string, instead?: string): Places {
+  const seen = p.seen.filter((x) => x !== id), left = seen.length ? seen : instead && instead !== id ? [instead] : [];
+  return { seen: left, used: p.used && left.includes(p.used) ? p.used : left[0] };
+}
+
+/**
+ * Which windows to close so that a phone's memory isn't filled: of a kind that has several (a schematic of each cell looked at, a
+ * file each), those not seen for longest, over `most` in all. Never the only one of its kind (the Lab, a live run's Plot), nor one
+ * that `keep` says something about. `windows` in the order they were seen, the last one first.
+ */
+export function tooMany<W extends { id: string; kind: string }>(windows: readonly W[], keep: (w: W) => boolean, most = MOST_WINDOWS): W[] {
+  const left = [...windows], out: W[] = [];
+  for (let i = left.length - 1; i > 0 && left.length > most; i--) {
+    const w = left[i]!;
+    if (keep(w) || !left.some((x) => x !== w && x.kind === w.kind)) continue;
+    left.splice(i, 1);
+    out.push(w);
+  }
+  return out;
+}
+/** Chosen, not measured. */
+export const MOST_WINDOWS = 8;

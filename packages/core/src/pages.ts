@@ -135,7 +135,7 @@ export function adaptPages(project: Project): { project: Project; changes: PageC
       file: f.file,
       pages: pages.length,
       joined,
-      message: `${f.file} has ${pages.length} pages; KiCad has no pages inside one sheet, so pages 2–${pages.length} (${pages.slice(1).map((d) => d.file).join(", ")}) became KiCad sub-sheets placed on ${f.file}, right of the paper. They join page 1 through hierarchical labels and sheet pins${joined.length ? ` (${joined.join(", ")})` : ""}, which KiCad keeps separate per instance, unlike global labels that would join every instance's nets. Qixi's labels that join pages are hierarchical labels on pages 2–${pages.length} in KiCad, and nets only on a later page get the page in their KiCad name (/…/Page 2/…).`,
+      message: `${f.file} has ${pages.length} pages; KiCad has no pages inside one sheet, so pages 2–${pages.length} (${pages.slice(1).map((d) => d.file).join(", ")}) became KiCad sub-sheets placed on ${f.file}, right of the paper. They join page 1 through hierarchical labels and sheet pins${joined.length ? ` (${joined.join(", ")})` : ""}, which KiCad keeps separate per instance, unlike global labels that would join every instance's nets. Zhinü's labels that join pages are hierarchical labels on pages 2–${pages.length} in KiCad, and nets only on a later page get the page in their KiCad name (/…/Page 2/…).`,
     });
   }
   for (const d of Object.values(p.sheets)) if (d.pageOf) (delete d.pageOf, delete d.page);

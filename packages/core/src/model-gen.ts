@@ -533,7 +533,7 @@ export function generatorFamily(footprintName: string): GeneratorFamily | undefi
 export function generateModel(footprintId: string, fp: Footprint, o: ModelGenOptions = {}): GeneratedModel {
   const name = footprintId.slice(footprintId.indexOf(":") + 1);
   const hit = PATTERNS.map((p) => ({ ...p, m: name.match(p.re) })).find((p) => p.m);
-  if (!hit?.m) throw new Error(`No Qixi generator covers ${footprintId}. Generators: ${MODEL_GENERATORS.map((g) => `${g.family} (${g.names})`).join("; ")}. For other parts bring the maker's STEP (add_model_file) or fetch KiCad's (fetch_kicad_model).`);
+  if (!hit?.m) throw new Error(`No Zhinü generator covers ${footprintId}. Generators: ${MODEL_GENERATORS.map((g) => `${g.family} (${g.names})`).join("; ")}. For other parts bring the maker's STEP (add_model_file) or fetch KiCad's (fetch_kicad_model).`);
   if (o.height !== undefined && !(o.height > 0 && o.height < 50)) throw new Error("height must be between 0 and 50 mm");
   if (o.colour !== undefined && !Object.hasOwn(LED_COLOURS, o.colour)) throw new Error(`colour is one of ${Object.keys(LED_COLOURS).join(", ")} (got ${JSON.stringify(o.colour)})`);
   const notes: string[] = [];

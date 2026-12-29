@@ -162,7 +162,7 @@ async function writeOne(rootArg: string, reqIn: WriteRequest, writer: Writer, op
     return { at: now.toISOString(), by, ...(writer.model ? { model: writer.model } : {}), ...(id ? { id } : {}), ...(path ? { path } : {}), mode, outcome, codes, ms: Math.round(performance.now() - t0), retry };
   };
   if (!before.kb) {
-    return { written: false, mode, problems: [], message: `${rootArg} isn't a Qixi knowledge base (no _kb/kb.json), so nothing is written to it. Start one with \`zhinu kb init\`.` };
+    return { written: false, mode, problems: [], message: `${rootArg} isn't a Zhinü knowledge base (no _kb/kb.json), so nothing is written to it. Start one with \`zhinu kb init\`.` };
   }
 
   const node = prepareNode(before.index, req, writer, now.toISOString());
@@ -373,7 +373,7 @@ export async function fixLinks(rootArg: string, opts: { apply?: boolean; open?: 
     if (!r.fixed) continue;
     changes.push({ path: file, fixed: r.fixed });
     if (opts.apply) {
-      if (!kb.kb) return { changes: [], message: `${rootArg} isn't a Qixi knowledge base (no _kb/kb.json); nothing is changed in it. Run without --apply to see the fixes.` };
+      if (!kb.kb) return { changes: [], message: `${rootArg} isn't a Zhinü knowledge base (no _kb/kb.json); nothing is changed in it. Run without --apply to see the fixes.` };
       writeAtomic(abs, r.text);
     }
   }

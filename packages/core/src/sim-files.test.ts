@@ -48,7 +48,7 @@ describe("the run deck", () => {
     const i = d.deck.indexOf("set filetype=ascii");
     expect(i).toBeGreaterThan(0);
     expect(i).toBeLessThan(d.deck.indexOf("print v(/OUT)"));
-    expect(d.deck).toMatch(/added by Qixi: the last result to out\.raw/);
+    expect(d.deck).toMatch(/added by Zhinü: the last result to out\.raw/);
   });
   it("needs an analysis; .step only without its own script", () => {
     expect(() => buildRunDeck("X\n.include ../circuit.cir\n.end", circuit)).toThrow(/no analysis/);

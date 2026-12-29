@@ -69,9 +69,7 @@ export { AUTO_STAND_IN_NOTE };
 /** Topic of the facts a simulation writes (one per net, replaced by the next run). */
 export const SIM_FACT_TOPIC = "simulated DC voltage";
 /** First source of a fact written by a simulation run. */
-export const SIM_FACT_SOURCE = "Qixi simulation";
-/** What it said before Q0230: facts already written keep it. */
-const OLD_SIM_FACT_SOURCE = "Zhinü simulation";
+export const SIM_FACT_SOURCE = "Zhinü simulation";
 /** Overlay group of the latest operating point's values. */
 export const SIM_OVERLAY_GROUP = "sim:op";
 
@@ -228,7 +226,7 @@ export const simCommands = {
 
       if (a.facts ?? true) {
         for (const [net, volts] of nets) {
-          const existing = Object.values(d.knowledge).find((f) => f.target.type === "net" && f.target.name === net && f.topic === SIM_FACT_TOPIC && [SIM_FACT_SOURCE, OLD_SIM_FACT_SOURCE].some((s) => f.sources[0]?.startsWith(s)) && !f.retired);
+          const existing = Object.values(d.knowledge).find((f) => f.target.type === "net" && f.target.name === net && f.topic === SIM_FACT_TOPIC && f.sources[0]?.startsWith(SIM_FACT_SOURCE) && !f.retired);
           // A probe on the net pointing at this run (Qixi Q0042): no copied number; its reading is the run's, read live
           // (here from the run just recorded; `refreshProbeReadings` after loading).
           const probe = { quantity: "DC voltage", unit: "V", condition: conditions, source: { run: uuid, measure: `V(${net})` } };

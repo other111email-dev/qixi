@@ -735,10 +735,10 @@ export async function startNgspice(r: NgspiceRun): Promise<NgspiceRan> {
     const clean = (t: string) => withoutFolders(t, dirs);
     const files = async () => {
       ended = true;
-      if (!(await allEnded(join(scratch, INFO)))) return { notes: ["Qixi: something this simulation started didn't end, so its files aren't kept."], big: [], fileBytes: lim.fileBytes };
-      if (full) return { notes: ["Qixi: its files aren't kept, since it was stopped for how much it wrote."], big: [], fileBytes: lim.fileBytes };
+      if (!(await allEnded(join(scratch, INFO)))) return { notes: ["Zhinü: something this simulation started didn't end, so its files aren't kept."], big: [], fileBytes: lim.fileBytes };
+      if (full) return { notes: ["Zhinü: its files aren't kept, since it was stopped for how much it wrote."], big: [], fileBytes: lim.fileBytes };
       const c = await collect(run, r.dir, before, lim.fileBytes, FILES_TOTAL * lim.fileBytes);
-      return { notes: c.left.length ? [`Qixi: not kept from the run's folder: ${c.left.slice(0, 10).join(", ")}${c.left.length > 10 ? ` and ${c.left.length - 10} more` : ""}.`] : [], big: c.big, fileBytes: lim.fileBytes };
+      return { notes: c.left.length ? [`Zhinü: not kept from the run's folder: ${c.left.slice(0, 10).join(", ")}${c.left.length > 10 ? ` and ${c.left.length - 10} more` : ""}.`] : [], big: c.big, fileBytes: lim.fileBytes };
     };
     try {
       const out = await job.done;

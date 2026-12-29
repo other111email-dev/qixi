@@ -19,7 +19,7 @@ const tool = <S extends z.ZodRawShape>(name: string, description: string, shape:
 
 async function design(ctx: ToolContext): Promise<Project> {
   const p = await ctx.project();
-  if (!p) throw new Error("No cell is open. Use list_cells and open_cell first (or ask the user to open one in Qixi).");
+  if (!p) throw new Error("No cell is open. Use list_cells and open_cell first (or ask the user to open one in Zhinü).");
   return p;
 }
 
@@ -55,7 +55,7 @@ export const PROBE_TOOLS: ToolDef[] = [
 
   tool(
     "get_layout",
-    "The layout that goes with the open cell: where it came from (attached in Qixi, or the KiCad project's .kicad_pcb), its parts, and how it matches the schematic (parts or pins on one side only, nets split or merged: a sign of another revision). Probes show on this board.",
+    "The layout that goes with the open cell: where it came from (attached in Zhinü, or the KiCad project's .kicad_pcb), its parts, and how it matches the schematic (parts or pins on one side only, nets split or merged: a sign of another revision). Probes show on this board.",
     {},
     async (_a, ctx) => {
       const project = await design(ctx);

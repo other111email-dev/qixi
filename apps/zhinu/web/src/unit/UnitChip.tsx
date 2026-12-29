@@ -121,7 +121,7 @@ function ScanBar({ live }: { live: boolean }) {
       </form>
       {camera && <video ref={video} className="unit-video" aria-label="Camera" />}
       {camError && <p className="unit-warn">Camera: {camError}</p>}
-      {!live && <p className="muted">Offline: Qixi reads what the barcode says; lookups in files and test logs need the Qixi server.</p>}
+      {!live && <p className="muted">Offline: Zhinü reads what the barcode says; lookups in files and test logs need the Qixi server.</p>}
     </div>
   );
 }
@@ -137,7 +137,7 @@ function UnitPanel({ ctx, error, onClose, live }: { ctx: UnitContext | null; err
       <ScanBar live={live} />
       {error && <p className="unit-warn">{error}</p>}
       {!ctx ? (
-        <p className="muted">No unit yet. Scan its traveler with a USB or Bluetooth scanner anywhere in Qixi or into the chat (no setup), type the code above or in the chat, or use the camera (the chat's +).</p>
+        <p className="muted">No unit yet. Scan its traveler with a USB or Bluetooth scanner anywhere in Zhinü or into the chat (no setup), type the code above or in the chat, or use the camera (the chat's +).</p>
       ) : (
         <>
           {ctx.warnings.map((w) => (

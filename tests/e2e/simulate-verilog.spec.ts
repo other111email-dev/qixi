@@ -64,7 +64,7 @@ test("a GAL's card takes a Verilog file, asks before it runs, and the plot has i
   const card = await selectPart(page, "U1");
   await card.getByRole("button", { name: "Model", exact: true }).click();
   await expect(page.getByLabel("Model for U1").locator("option", { hasText: "A Verilog file…" })).toHaveCount(1);
-  await expect(card).toContainText("Qixi's automatic choice, unverified");
+  await expect(card).toContainText("Zhinü's automatic choice, unverified");
   // The model's choice looks like the other fields and stays on the card (batch 44 fx3).
   const choice = page.getByLabel("Model for U1", { exact: true });
   await expect(choice).toHaveClass(/field-input/);

@@ -62,7 +62,7 @@ describe("batch 27 e14: a base flange reads its sheet metal technology", () => {
     const base = await b.call("niulang.feature.add", { item: "al", itemTitle: "Al bracket", feature: { feature: "base-flange", title: "Plate", sketch: plate("Plate", 50, 30), thickness: 1.5, technology: "jlccnc-sheet-metal", material: "aluminium-5052" } });
     expect(base.features.map((f) => f.status.status)).toEqual(["ok"]);
     expect(base.text).toMatch(/1\.5 mm aluminium-5052 sheet \(jlccnc-sheet-metal\), bends R from the technology/);
-    expect(base.text).toMatch(/jlccnc-sheet-metal: R1\.25 from jlccnc-sheet-metal: C §2\.4 Bending Outer R Corner Radius \(outer 2\.75 mm − 1\.5 mm sheet\); jlccnc-sheet-metal gives no K-factor: Qixi's own is used; DFM: no findings/);
+    expect(base.text).toMatch(/jlccnc-sheet-metal: R1\.25 from jlccnc-sheet-metal: C §2\.4 Bending Outer R Corner Radius \(outer 2\.75 mm − 1\.5 mm sheet\); jlccnc-sheet-metal gives no K-factor: Niulang's own is used; DFM: no findings/);
     await b.call("niulang.feature.add", { item: "al", feature: { feature: "edge-flange", title: "Leg", edge: "Plate side b", length: 20 } });
     const flat = await b.call("niulang.sheet.flat", { item: "al", write: false });
     expect(flat.bends[0]!.radius).toBeCloseTo(1.25, 9);

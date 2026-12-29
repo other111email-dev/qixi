@@ -73,7 +73,7 @@ export function PythonSettings({ toast }: { toast(text: string): void }) {
             </button>
           )}
           {n?.found && missing.length > 0 && (
-            <button type="button" className="mini" disabled={!!busy} title="Makes Qixi's own Python environment from your Python (in Qixi's config folder) and installs with pip, a download; your system Python isn't changed" onClick={() => act("install")}>
+            <button type="button" className="mini" disabled={!!busy} title="Makes Qixi's own Python environment from your Python (in Zhinü's config folder) and installs with pip, a download; your system Python isn't changed" onClick={() => act("install")}>
               {busy === "install" ? "Installing…" : `Install ${missing.join(" and ")}`}
             </button>
           )}

@@ -37,7 +37,7 @@ function nativeFormat(bytes: Uint8Array, name: string): string | undefined {
   if (ole) return "a binary schematic (Altium .SchDoc / OrCAD .DSN)";
   if (/\.(oa|cdb)$/i.test(name)) return "a Cadence Virtuoso cellview";
   // FITTED from KiCad's QA files: PADS Logic native .sch files start 00 FE, then the version (0x000D).
-  if (bytes[0] === 0x00 && bytes[1] === 0xfe && /\.sch$/i.test(name)) return "a PADS Logic native schematic (.sch); in PADS Logic use File » Export to write the ASCII .txt, which Qixi reads";
+  if (bytes[0] === 0x00 && bytes[1] === 0xfe && /\.sch$/i.test(name)) return "a PADS Logic native schematic (.sch); in PADS Logic use File » Export to write the ASCII .txt, which Zhinü reads";
   if (bytes.slice(0, 1024).includes(0)) return "a binary file";
   return undefined;
 }
@@ -148,7 +148,7 @@ export function ImportWizard() {
       return;
     }
     const native = nativeFormat(bytes, f.name);
-    if (native) return setError(/PADS/.test(native) ? `This looks like ${native}.` : `This looks like ${native}. Qixi can't read that yet: export a netlist from the tool instead (see below).`);
+    if (native) return setError(/PADS/.test(native) ? `This looks like ${native}.` : `This looks like ${native}. Zhinü can't read that yet: export a netlist from the tool instead (see below).`);
     const text = new TextDecoder().decode(bytes);
     setFile({ name: f.name, text });
     suggest(f.name.replace(/\.[^.]+$/, ""));
@@ -224,7 +224,7 @@ export function ImportWizard() {
           <strong>Import from another tool</strong>
           <button className="close" onClick={close} aria-label="Close">×</button>
         </div>
-        <p className="muted">Choose (or drop on the window) {interop ? "KiCad, Altium or PADS Logic schematics (.kicad_sch, .SchDoc, PADS ASCII .txt: the drawing comes along)" : "KiCad schematics (.kicad_sch: the drawing comes along; Altium, OrCAD and PADS schematics are an add-on you can turn on in Settings → Add-ons)"}, or a netlist from Altium, OrCAD, Allegro, PADS, CADSTAR or Cadence Virtuoso. A netlist has the parts and their connections but not the drawing, so Qixi draws each part as a box with its pins and labels every connection with its net name.</p>
+        <p className="muted">Choose (or drop on the window) {interop ? "KiCad, Altium or PADS Logic schematics (.kicad_sch, .SchDoc, PADS ASCII .txt: the drawing comes along)" : "KiCad schematics (.kicad_sch: the drawing comes along; Altium, OrCAD and PADS schematics are an add-on you can turn on in Settings → Add-ons)"}, or a netlist from Altium, OrCAD, Allegro, PADS, CADSTAR or Cadence Virtuoso. A netlist has the parts and their connections but not the drawing, so Zhinü draws each part as a box with its pins and labels every connection with its net name.</p>
         <input type="file" multiple aria-label="Netlist file" onChange={(e) => e.target.files && void pick([...e.target.files])} />
         {altium && (
           <div className="interop-preview">
@@ -318,7 +318,7 @@ export function ExportForm({ section, view, onClose }: { section: ExportSection;
         return (await client!.call("layout.route.exportDsn", {})).text.split("\n")[0];
       case "sim.netlist": {
         const n = await client!.call("sim.netlist", { write: true });
-        return `Wrote ${n.file ?? "the SPICE netlist"} (a snapshot; Qixi's own simulations don't use it).`;
+        return `Wrote ${n.file ?? "the SPICE netlist"} (a snapshot; Zhinü's own simulations don't use it).`;
       }
     }
   };

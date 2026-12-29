@@ -97,7 +97,7 @@ function once(engine: Engine, { onProgress, ...input }: Omit<MeshBuildInput, "ot
       letGo([...held]);
       f();
     };
-    const failed = (e: Error & { code?: string }) => end(false, () => reject(new Error(e.code === "ERR_WORKER_OUT_OF_MEMORY" ? "working on the mesh takes more memory than Qixi gives it. Make its triangles fewer first (Fewer triangles)" : `working on the mesh failed: ${e.message}`)));
+    const failed = (e: Error & { code?: string }) => end(false, () => reject(new Error(e.code === "ERR_WORKER_OUT_OF_MEMORY" ? "working on the mesh takes more memory than Niulang gives it. Make its triangles fewer first (Fewer triangles)" : `working on the mesh failed: ${e.message}`)));
     const gone = (code: number) => end(false, () => reject(new Error(`working on the mesh stopped (exit ${code})`)));
     /** Its own work counts, not what it waits for. */
     const watch = () => {

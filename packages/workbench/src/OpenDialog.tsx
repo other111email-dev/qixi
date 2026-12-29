@@ -131,7 +131,7 @@ export function OpenDialog({ client, title = "Open a run or file", accept = () =
 
   useEffect(() => {
     let live = true;
-    client.call("files.openPlaces", {}).then((p) => live && setPlaces(p), (e: Error) => live && setError(/unknown method/i.test(e.message) ? "This server is older than the Open… dialog: update Qixi." : e.message));
+    client.call("files.openPlaces", {}).then((p) => live && setPlaces(p), (e: Error) => live && setError(/unknown method/i.test(e.message) ? "This server is older than the Open… dialog: update Zhinü." : e.message));
     return () => void (live = false);
   }, [client]);
 

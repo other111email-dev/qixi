@@ -142,8 +142,8 @@ const README = `# Lab
 - \`instruments/\`: one card per instrument (scopes, meters, supplies, …): how to reach it, which
   driver, serial and asset number, calibration, and a status history (dropped, sent for
   calibration, broken). Readings and captures name the card, so measurements can be audited later.
-- \`instruments/<id>/scripts/\`: scripts an agent wrote to talk to a device Qixi has no driver for
-  (the ad-hoc route, D0116), kept so the next time starts from what worked.
+- \`instruments/<id>/scripts/\`: scripts an agent wrote to talk to a device Zhinü has no driver for
+  (the ad-hoc route, Zhinü D0116), kept so the next time starts from what worked.
 - \`readings.jsonl\`, \`captures/\`: measurements not taken on a particular unit (those go in
   \`production/units/<serial>/\`).
 `;

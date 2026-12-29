@@ -32,7 +32,7 @@ export interface ArmsHostEnv {
 type M = "arms.get" | "arms.set" | "arms.of";
 type Handlers = { [K in M]: (p: CodeMethods[K]["params"], client: { actor: Actor }) => Promise<CodeMethods[K]["result"]> };
 
-const OFF = "Motion (3D) is off in this knowledge base, and it is what moves an assembly: turn it on in Features";
+const OFF = "Niulang's Motion is off in this knowledge base, and it is what moves an assembly: turn it on in Features";
 const ask = (f: ServoFigure[]) => f.map((x) => `${x.words}, as ${x.key}=${x.form}`).join("; ");
 
 export function readArms(designDir: string): ServoArm[] {

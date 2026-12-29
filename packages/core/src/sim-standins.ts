@@ -92,13 +92,13 @@ const STAND_INS: StandIn[] = [
       const body = limited
         ? [
             `.subckt ${sub} inp inn out vcc vee`,
-            "* Qixi stand-in: ideal op-amp, output limited to the supplies (smooth)",
+            "* Zhinü stand-in: ideal op-amp, output limited to the supplies (smooth)",
             "Rin inp inn 1e12",
             `Bo oi 0 V = (v(vcc)+v(vee))/2 + (v(vcc)-v(vee))/2 * tanh(2*${p["gain"]}*(v(inp)-v(inn)) / max(v(vcc)-v(vee), 1e-3))`,
             "Ro oi out 1",
             ".ends",
           ]
-        : [`.subckt ${sub} inp inn out`, "* Qixi stand-in: ideal op-amp, linear (supply pins not wired)", "Rin inp inn 1e12", `Eo oi 0 inp inn ${p["gain"]}`, "Ro oi out 1", ".ends"];
+        : [`.subckt ${sub} inp inn out`, "* Zhinü stand-in: ideal op-amp, linear (supply pins not wired)", "Rin inp inn 1e12", `Eo oi 0 inp inn ${p["gain"]}`, "Ro oi out 1", ".ends"];
       return {
         lines: [`${name} ${[inp, inn, out, ...(limited ? [vcc, vee] : [])].join(" ")} ${sub}`],
         models: [body.join("\n")],
@@ -170,7 +170,7 @@ const STAND_INS: StandIn[] = [
           [
             // `com`, not `gnd`: ngspice ties a subcircuit port called gnd to node 0, wrong when the pin is lifted (batch 43 l3).
             `.subckt ${sub} in com out`,
-            "* Qixi stand-in: linear regulator, fixed output with dropout",
+            "* Zhinü stand-in: linear regulator, fixed output with dropout",
             "Rq in com 1e6",
             `Bo oi com V = min(${p["vout"]}, max(v(in,com) - ${p["dropout"]}, 0))`,
             "Ro oi out 0.1",
@@ -317,7 +317,7 @@ const STAND_INS: StandIn[] = [
         models: [
           [
             `.subckt ${sub} a b`,
-            `* Qixi stand-in: crystal, Butterworth-Van Dyke model (series resonance ${spiceSi(fs)}Hz)`,
+            `* Zhinü stand-in: crystal, Butterworth-Van Dyke model (series resonance ${spiceSi(fs)}Hz)`,
             `Rm a m1 ${p["esr"]}`,
             `Lm m1 m2 ${lm.toExponential(6)}`,
             `Cm m2 b ${p["cm"]}`,
@@ -365,7 +365,7 @@ const STAND_INS: StandIn[] = [
         models: [
           [
             `.subckt ${sub} ${ports.join(" ")}`,
-            `* Qixi stand-in: clock oscillator, ${spiceSi(f)}Hz square wave`,
+            `* Zhinü stand-in: clock oscillator, ${spiceSi(f)}Hz square wave`,
             `Vclk clk 0 PULSE(0 1 0 ${tr.toExponential(3)} ${tr.toExponential(3)} ${(per / 2 - tr).toExponential(6)} ${per.toExponential(6)})`,
             `Bo oi com V = v(clk) * ${high}${enable}`,
             "Ro oi out 10",

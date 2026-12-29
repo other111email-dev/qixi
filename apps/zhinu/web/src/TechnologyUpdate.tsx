@@ -51,7 +51,7 @@ export function TechnologyUpdate({ path }: { path: string }) {
       },
     );
   };
-  const words = offer.newer ? `Qixi ships v${offer.newer} of this technology; this copy is from v${offer.version}` : `Qixi's shipped file has changed since this copy was made (v${offer.version})`;
+  const words = offer.newer ? `Zhinü ships v${offer.newer} of this technology; this copy is from v${offer.version}` : `Zhinü's shipped file has changed since this copy was made (v${offer.version})`;
   return (
     <div className="file-note tech-update" role="note" aria-label="Newer technology">
       {words}{offer.edited ? ", and it was edited here" : ""}.{" "}

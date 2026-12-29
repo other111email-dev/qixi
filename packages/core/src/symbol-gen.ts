@@ -347,7 +347,7 @@ function symbolBlock(plan: SymbolPlan, doc: Pick<DatasheetDoc, "part" | "source"
     prop("Value", doc.part.mpn, -bottom - 2.54),
     prop("Footprint", plan.footprint, -bottom - 5.08, true),
     prop("Datasheet", doc.source.url ?? doc.source.file ?? doc.source.name, 0, true),
-    prop("Description", plan.package === "box" ? desc : `${desc} (drawn by Qixi from the datasheet's pin table, ${plan.package})`, 0, true),
+    prop("Description", plan.package === "box" ? desc : `${desc} (drawn by Zhinü from the datasheet's pin table, ${plan.package})`, 0, true),
     prop("ki_keywords", [doc.part.mpn, doc.part.manufacturer, plan.package === "box" ? "" : plan.package].filter(Boolean).join(" "), 0, true),
     ...(plan.units > 1 ? [`\t\t(property "ki_locked" "" (at 0 0 0) (effects (font (size 1.27 1.27))))`] : []),
     ...units,
@@ -436,7 +436,7 @@ export function upsertLibrarySymbol(libText: string | undefined, name: string, b
 
 /** A `sym-lib-table` with an entry for the datasheet library (KiCad's project table format; existing entries kept). */
 export function symLibTableWith(table: string | undefined, lib = DATASHEET_LIB): string {
-  const entry = `\t(lib (name "${lib}") (type "KiCad") (uri "\${KIPRJMOD}/${lib}.kicad_sym") (options "") (descr "Symbols drawn by Qixi from datasheets"))`;
+  const entry = `\t(lib (name "${lib}") (type "KiCad") (uri "\${KIPRJMOD}/${lib}.kicad_sym") (options "") (descr "Symbols drawn by Zhinü from datasheets"))`;
   if (!table?.trim()) return `(sym_lib_table\n\t(version 7)\n${entry}\n)\n`;
   if (new RegExp(`\\(name "?${lib}"?\\)`).test(table)) return table;
   return table.replace(/\)\s*$/, `${entry}\n)\n`);
@@ -540,7 +540,7 @@ export function planBoxSymbol(spec: BoxSymbolSpec): SymbolPlan {
     plan.kicad = `(kicad_symbol_lib\n\t(version 20241209)\n\t(generator "zhinu")\n\t(generator_version "9.0")\n${plan.block}\n)\n`;
     return plan;
   }
-  plan.block = symbolBlock(plan, { part: { mpn: value, description: spec.description ?? `${value}: a box symbol from a pin list (drawn by Qixi)` }, source: { name: "pin list" }, partClass: "other" } as Pick<DatasheetDoc, "part" | "source" | "partClass">, spec.reference ?? "U");
+  plan.block = symbolBlock(plan, { part: { mpn: value, description: spec.description ?? `${value}: a box symbol from a pin list (drawn by Zhinü)` }, source: { name: "pin list" }, partClass: "other" } as Pick<DatasheetDoc, "part" | "source" | "partClass">, spec.reference ?? "U");
   plan.kicad = `(kicad_symbol_lib\n\t(version 20241209)\n\t(generator "zhinu")\n\t(generator_version "9.0")\n${plan.block}\n)\n`;
   return plan;
 }
@@ -578,7 +578,7 @@ function drawnBlock(name: string, spec: BoxSymbolSpec, pins: GenPin[], reference
     prop("Value", value, bottom - 2.54),
     prop("Footprint", "", 0, true),
     prop("Datasheet", "", 0, true),
-    prop("Description", spec.description ?? `${value}: a symbol drawn in Qixi's symbol editor`, 0, true),
+    prop("Description", spec.description ?? `${value}: a symbol drawn in Zhinü's symbol editor`, 0, true),
     `\t\t(symbol "${nm}_0_1"`,
     ...shapes.map((l) => `\t\t\t${l}`),
     `\t\t)`,

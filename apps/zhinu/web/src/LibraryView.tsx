@@ -95,7 +95,7 @@ const VIEWS: { id: ViewId; label: string; has(c: LibraryCell): boolean; title: s
   { id: "model", label: "Model", has: (c) => !!c.model || !!c.models?.length || !!inferred(c), title: "The simulation models: the cell's model entries (Qixi Q0020)" },
   { id: "datasheet", label: "Datasheet", has: (c) => !!c.datasheet || !!c.datasheetFile, title: "The datasheet: the maker's PDF and its reading, kept in the cell's datasheet view (Qixi Q0023)" },
   { id: "sourcing", label: "Sourcing", has: (c) => !!(c.sourcing?.mpn || c.sourcing?.lcsc), title: "Manufacturer, MPN, LCSC and distributors" },
-  { id: "model3d", label: "3D model", has: (c) => !!c.views.model3d || hasFootprint(c), title: "The part in 3D (a mechanical part's cell: its stored STEP or its preview at the defaults); without one, its footprint's 3D model, labelled" },
+  { id: "model3d", label: "3D model", has: (c) => !!c.views.model3d || hasFootprint(c), title: "The part in 3D (a Niulang part's cell: its stored STEP or its preview at the defaults); without one, its footprint's 3D model, labelled" },
   { id: "benches", label: "Benches", has: () => true, title: "The testbenches that test this part or that it fits (in libraries/testbenches/ or a project, Qixi Q0045), with its runs on each: never placed as parts" },
   // The part's Knowledge wiki (Qixi Q0043, batch 38 b6): experience with the part, its notes; opens the Knowledge window.
   { id: "knowledge", label: "Knowledge", has: () => true, title: "The part's Knowledge wiki: what it is, how it's used, what people learned using it (From experience), its notes and their history" },
@@ -728,7 +728,7 @@ export function LibraryView({ req }: { req: LibraryRequest }) {
                       <button className="mini" onClick={place}>Place</button>
                     </>
                   ) : (
-                    <button className="primary" onClick={place} disabled={mechanicalOnly(cell) || !!cell.proposal || (!!point && !point.check.ok && cell.kind !== "nport")} title={mechanicalOnly(cell) ? "A mechanical part (no schematic symbol): the Library view of a 3D window places it in an assembly" : cell.proposal ? "A proposal: keep it first (above)" : point && !point.check.ok ? `Not in the domain: ${point.check.problems.join("; ")}` : [maskedPlaceNote(masks), "It follows the cursor on the schematic; click to place it with these inputs, its fields and binding"].filter(Boolean).join(" ")} data-masked={masks?.ev?.point.masked ? "1" : "0"}>{cell.kind !== "nport" ? "Place with these inputs" : "Place"}</button>
+                    <button className="primary" onClick={place} disabled={mechanicalOnly(cell) || !!cell.proposal || (!!point && !point.check.ok && cell.kind !== "nport")} title={mechanicalOnly(cell) ? "A mechanical part (no schematic symbol): Niulang's Library view places it in an assembly" : cell.proposal ? "A proposal: keep it first (above)" : point && !point.check.ok ? `Not in the domain: ${point.check.problems.join("; ")}` : [maskedPlaceNote(masks), "It follows the cursor on the schematic; click to place it with these inputs, its fields and binding"].filter(Boolean).join(" ")} data-masked={masks?.ev?.point.masked ? "1" : "0"}>{cell.kind !== "nport" ? "Place with these inputs" : "Place"}</button>
                   )}
                   <button className="mini" onClick={ask} title="Ask the chat about this library part">Ask about this</button>
                 </div>

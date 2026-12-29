@@ -91,7 +91,7 @@ export function BrowserPanel(p: OpenTab) {
     return (
       <div className="wb browser-panel" data-desktop="no">
         <div className="wb-message">
-          <p>The browser tile is in the Qixi desktop app. Here, pages open in your own browser and product links in the Parts panel.</p>
+          <p>The browser tile is in the Zhinü desktop app. Here, pages open in your own browser and product links in the Parts panel.</p>
           {p.url && <p><a className="mini" href={p.url} target="_blank" rel="noopener noreferrer">Open {hostOf(p.url)} ↗</a></p>}
         </div>
       </div>

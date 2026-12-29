@@ -860,7 +860,7 @@ export { genericModelEntries };
 let built: Library | undefined;
 /** Zhinü's generic library (built once). */
 export function genericLibrary(): Library {
-  built ??= { name: GENERIC_LIBRARY, title: "Qixi generic parts", description: "Generic parts shipped with Qixi: values and packages as parameters, SPICE models, a KiCad footprint per package. Not buyable: bind them to real parts before ordering.", builtin: true, cells: Object.fromEntries(CELLS.map((c) => [c.name, c])) };
+  built ??= { name: GENERIC_LIBRARY, title: "Zhinü generic parts", description: "Generic parts shipped with Zhinü: values and packages as parameters, SPICE models, a KiCad footprint per package. Not buyable: bind them to real parts before ordering.", builtin: true, cells: Object.fromEntries(CELLS.map((c) => [c.name, c])) };
   return built;
 }
 

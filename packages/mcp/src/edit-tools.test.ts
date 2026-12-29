@@ -121,7 +121,7 @@ it.skipIf(!existsSync(LIBS))("a new design, built by an agent and exported, open
   await run("add_power", { pin: "R1.1", symbol: "+5V" });
   await run("add_power", { pin: "R3.2", symbol: "GND" });
   const exported = await run("export_kicad", {});
-  if (existsSync("/usr/bin/kicad-cli")) expect(exported).toMatch(/✓ KiCad reads the same \d+ nets as Qixi/);
+  if (existsSync("/usr/bin/kicad-cli")) expect(exported).toMatch(/✓ KiCad reads the same \d+ nets as Zhinü/);
   expect(exported).toMatch(/my-divider\.kicad_pro/);
   // Changed in KiCad (one resistor becomes 47k), then brought back (D0052).
   // The design is a project of its own (D0364): projects/<project>/my-divider.

@@ -82,7 +82,7 @@ export function forReading(x: ChatExchange, chatDir: string | undefined, workspa
   };
 }
 
-const APP_NAMES: Record<string, string> = { zhinu: "Qixi", niulang: "3D" };
+const APP_NAMES: Record<string, string> = { zhinu: "Zhinü", niulang: "Niulang" };
 export const appName = (app: string) => APP_NAMES[app] ?? app;
 
 /**

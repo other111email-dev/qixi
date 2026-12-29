@@ -66,7 +66,7 @@ test("default layout: files, schematic and chat with the built-in welcome; ? lis
   await expect(page.locator(".dv-tab", { hasText: "Files" })).toBeVisible();
   await expect(page.locator(".dv-tab", { hasText: "Chat" })).toBeVisible();
   await expect(page.locator(".dv-tab", { hasText: "Agents" })).toHaveCount(0);
-  await expect(page.locator(".chat-welcome")).toContainText("Welcome to Qixi");
+  await expect(page.locator(".chat-welcome")).toContainText("Welcome to Zhinü");
   // A fresh install has no chat model yet: the welcome still shows, and says how to pick one.
   await expect(page.locator(".chat-welcome")).toContainText("first choose a model");
   await page.locator("canvas.viewer").click({ position: { x: 5, y: 5 } });

@@ -248,7 +248,7 @@ describe.skipIf(!built)("the default engine (batch 41 o5): auto", () => {
       const b = await e.call("load", { step });
       expect(a.shape).toMatch(/^n\d+$/);
       expect(e.nativeOff()).toBeUndefined();
-      expect(log).toEqual([expect.stringMatching(/^Qixi's 3D engine: native \(native, OCCT 8\.0\.1 built from source \(no FreeImage\), .*niulang-occt-worker\)$|^Qixi's 3D engine: native \(native, conda-forge occt/)]);
+      expect(log).toEqual([expect.stringMatching(/^Niulang's engine: native \(native, OCCT 8\.0\.1 built from source \(no FreeImage\), .*niulang-occt-worker\)$|^Niulang's engine: native \(native, conda-forge occt/)]);
       expect(runner.workerInfo().some((w) => w.name === "engine:d-wasm" && w.pid)).toBe(false); // registered, never started
       await e.call("release", { shapes: [a.shape, b.shape] });
     } finally {
@@ -259,7 +259,7 @@ describe.skipIf(!built)("the default engine (batch 41 o5): auto", () => {
     const w = routedEngine({ runner, name: "engine:d2-wasm", nativeName: "engine:d2-native", log: (l) => log2.push(l) });
     try {
       expect(w.nativeOff()).toBe("NIULANG_ENGINE=wasm");
-      expect(log2).toEqual(["Qixi's 3D engine: WebAssembly (NIULANG_ENGINE=wasm)"]);
+      expect(log2).toEqual(["Niulang's engine: WebAssembly (NIULANG_ENGINE=wasm)"]);
       expect(runner.workerInfo().some((x) => x.name === "engine:d2-native" && x.pid)).toBe(false);
     } finally {
       w.close();

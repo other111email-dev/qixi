@@ -28,7 +28,7 @@ test("Fab files: Write lists the Gerbers and drill files; an agent's write shows
   await openLayoutChecks(page); // a card on the board when asked for (batch 28 e7, D0492)
   const fab = page.locator(".check-pane .fab-section");
   await expect(fab).toBeVisible({ timeout: 30_000 });
-  await expect(fab).toContainText("Texts are drawn in Qixi's stroke font");
+  await expect(fab).toContainText("Texts are drawn in Zhinü's stroke font");
 
   await fab.getByRole("button", { name: "Write", exact: true }).click();
   await expect(fab.locator(".fab-files li")).toHaveCount(10, { timeout: 30_000 }); // 9 Gerbers (copper ×2, mask ×2, paste ×2, silk ×2, edge) + PTH; ecc83 has no NPTH

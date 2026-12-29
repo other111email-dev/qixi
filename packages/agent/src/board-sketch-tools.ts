@@ -66,7 +66,7 @@ export const BOARD_SKETCH_TOOLS: ToolDef[] = [
     { sketch: z.string().optional().describe("Board sketch name or id (default: the scaled one, else the first)") },
     async ({ sketch }, ctx) => {
       const p = await ctx.project();
-      if (!p) throw new Error("No cell is open. Use list_cells and open_cell first (or ask the user to open one in Qixi).");
+      if (!p) throw new Error("No cell is open. Use list_cells and open_cell first (or ask the user to open one in Zhinü).");
       return describeBoardSketch(p, sketch);
     },
   ),

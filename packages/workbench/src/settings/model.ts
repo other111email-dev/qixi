@@ -19,7 +19,7 @@ export type SettingScope = "browser" | "person" | "computer" | "kb" | "design";
 /** What each scope means, in words (a badge next to every setting, D0296). */
 export const SCOPE_WORDS: Record<SettingScope, { label: string; title: string }> = {
   browser: { label: "You, in this browser", title: "Kept in this browser only: another browser or computer has its own." },
-  person: { label: "You, on this computer", title: "Your preferences on the computer the session runs on: every browser you use with it. The chat agent can read and change them for you." },
+  person: { label: "You, on this computer", title: "Your preferences on the computer the session runs on: every browser you use with it, in Zhinü and Niulang alike. The chat agent can read and change them for you." },
   computer: { label: "Everyone using this computer", title: "Kept on the computer the session runs on (~/.config/zhinu): everyone who connects to it gets the same." },
   kb: { label: "Everyone in this knowledge base", title: "Kept in the knowledge base's _kb folder: everyone who opens this knowledge base, on any computer, gets the same." },
   /** Zhinü batch 14 (D0331): saved with the open design, for everyone who opens it; changed by an undoable command. */

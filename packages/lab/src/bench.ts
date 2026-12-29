@@ -198,7 +198,7 @@ export async function readDmm(card: InstrumentCard, fn: DmmFunction): Promise<{ 
   return withInstrument(card, async (t) => {
     const idn = await identify(t);
     const d = driverFor(idn, card.driver);
-    if (!d.dmm) throw new Error(`${card.name}: the ${d.label} driver can't take a reading (it isn't a meter, or Qixi has no driver for ${idn.model || "it"}; use the ad-hoc route)`);
+    if (!d.dmm) throw new Error(`${card.name}: the ${d.label} driver can't take a reading (it isn't a meter, or Zhinü has no driver for ${idn.model || "it"}; use the ad-hoc route)`);
     if (!d.dmm.functions.includes(fn)) throw new Error(`${card.name} can't measure ${DMM_FUNCTIONS[fn].label}`);
     return { ...(await d.dmm.measure(t, fn)), idn, driver: d.id };
   });
@@ -284,7 +284,7 @@ export async function captureScope(card: InstrumentCard, channels: number[], opt
   return withInstrument(card, async (t, between) => {
     const idn = await identify(t);
     const d = driverFor(idn, card.driver);
-    if (!d.scope) throw new Error(`${card.name}: Qixi has no scope driver for ${idn.model || "it"}; use the ad-hoc route`);
+    if (!d.scope) throw new Error(`${card.name}: Zhinü has no scope driver for ${idn.model || "it"}; use the ad-hoc route`);
     const bad = channels.filter((c) => c < 1 || c > d.scope!.channels);
     if (bad.length) throw new Error(`${card.name} has channels 1–${d.scope.channels}`);
     if (opts.single) await d.scope.single(t);

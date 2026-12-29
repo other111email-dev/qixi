@@ -141,7 +141,7 @@ const waiverFile = (folder: string) => join(layoutDirOf(folder), "waivers.json")
 export function readWaivers(folder: string | undefined): DrcWaiver[] {
   if (!folder || !existsSync(waiverFile(folder))) return [];
   const raw = JSON.parse(readFileSync(waiverFile(folder), "utf8")) as { schemaVersion?: number; waivers?: DrcWaiver[] };
-  if (raw.schemaVersion !== DRC_WAIVERS_VERSION) throw new Error(`waivers.json schema version ${String(raw.schemaVersion)} is not one this Qixi reads (${DRC_WAIVERS_VERSION})`);
+  if (raw.schemaVersion !== DRC_WAIVERS_VERSION) throw new Error(`waivers.json schema version ${String(raw.schemaVersion)} is not one this Zhinü reads (${DRC_WAIVERS_VERSION})`);
   return raw.waivers ?? [];
 }
 

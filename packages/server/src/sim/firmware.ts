@@ -119,7 +119,7 @@ export function startFirmware(n: SpiceNetlist, rd: Pick<RunDeck, "deck" | "comma
     writeFileSync(join(dir, `firmware-${f.key}.json`), JSON.stringify(job));
   }
   const [title = "", ...rest] = rd.deck.split("\n");
-  const lines = ["* Qixi: starts the parts' firmware (D0526); only Qixi adds these lines", ...n.firmware.map((f) => firmwareModelLine(f.key, process.execPath))];
+  const lines = ["* Zhinü: starts the parts' firmware (D0526); only Qixi adds these lines", ...n.firmware.map((f) => firmwareModelLine(f.key, process.execPath))];
   return { deck: [title, ...lines, ...rest].join("\n"), env: { ZHINU_FIRMWARE_PROGRAM: PROGRAM, NODE_OPTIONS: "--max-old-space-size=256", ...(process.versions["electron"] ? { ELECTRON_RUN_AS_NODE: "1" } : {}) } };
 }
 

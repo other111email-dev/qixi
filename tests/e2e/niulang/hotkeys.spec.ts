@@ -31,7 +31,7 @@ test("Shift+? opens Niulang's hotkey index, Esc closes it; ? in the chat still t
   await expect(index.locator('[data-action="help"]')).toContainText("?");
   await expect(index.locator('[data-action="ink"]')).toContainText("D");
   await expect(index.locator('[data-action="wire"]')).toHaveCount(0);
-  await expect(index.getByRole("button", { name: "Reset to the defaults" })).toBeVisible();
+  await expect(index.getByRole("button", { name: "Reset to Niulang's" })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(index).toBeHidden();
   // Typing ? in the chat types it.

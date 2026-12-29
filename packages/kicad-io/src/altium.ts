@@ -146,7 +146,7 @@ export function importAltium(files: Record<string, Uint8Array>, name = "Altium d
     rootFile = `${name.replace(/[^\w.-]+/g, "_")}.kicad_sch`;
     const boxes: SheetRef[] = roots.map((k, i) => ({ uuid: uuidOf(`root-box:${k}`), name: sheets.get(k)!.name, file: sheets.get(k)!.file, at: { x: 25.4 + (i % 4) * 63.5, y: 25.4 + Math.floor(i / 4) * 38.1 }, size: { x: 50.8, y: 25.4 }, pins: [] }));
     docs[rootFile] = { ...emptyDoc(rootFile, uuidOf(`root:${name}`)), sheets: boxes };
-    warnings.push(`A flat project (${roots.length} top-level sheets): Qixi made a top sheet holding them; net labels and ports are global, as in Altium's automatic scope.`);
+    warnings.push(`A flat project (${roots.length} top-level sheets): Zhinü made a top sheet holding them; net labels and ports are global, as in Altium's automatic scope.`);
   }
 
   const project: Project = { schemaVersion: SCHEMA_VERSION, name, rootFile, sheets: docs, warnings, provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {} };

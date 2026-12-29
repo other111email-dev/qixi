@@ -45,7 +45,7 @@ export const WALKTHROUGH_TOOLS: NiulangTool[] = [
   {
     name: "niulang_walkthrough_play",
     method: "walkthrough.play",
-    description: "Play one of an assembly's walkthroughs in the person's 3D window that shows it, from `step`. They step through it with Back and Next or the arrow keys; Esc stops it.",
+    description: "Play one of an assembly's walkthroughs in the person's Niulang window that shows it, from `step`. They step through it with Back and Next or the arrow keys; Esc stops it.",
     input: { item: ASM, walkthrough: z.string().optional().describe("Id or title; left out: the only one"), step: z.number().int().min(1).optional().describe("1 = the first") },
     run: async (a, call) => (await call("walkthrough.play", { item: String(a.item), ...(a.walkthrough ? { walkthrough: String(a.walkthrough) } : {}), ...(a.step ? { step: Number(a.step) - 1 } : {}) } as never)).text,
   },

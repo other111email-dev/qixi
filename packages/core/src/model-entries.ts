@@ -42,7 +42,7 @@ export const isEntryId = (s: string) => MODEL_ENTRY_ID.test(s) && !s.includes(".
 /** Where a model written before Q0020 came from, from its sidecar: fitted (D0136) or agent-written (D0122). */
 export function sourceKindOfV1(doc: { method?: unknown; provenance?: unknown }): ModelOriginKind {
   const m = typeof doc.method === "string" ? doc.method : "";
-  if (/(?:Qixi|Zhinü)'s fitter|\(D0136\)/i.test(m)) return "fitted"; // fitToWrite's mark (D0136)
+  if (/Zhinü's fitter|\(D0136\)/i.test(m)) return "fitted"; // fitToWrite's mark (D0136)
   const p = (doc.provenance ?? {}) as Record<string, unknown>;
   return p["origin"] === "human" ? "datasheet" : "agent";
 }

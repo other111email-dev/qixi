@@ -351,7 +351,7 @@ export function writePdf(r: RenderedDrawing, title = "Drawing", o: PdfOptions = 
     fontRes += ` /F3 ${n} 0 R`;
   }
   objs[2] = `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${r3(W * k)} ${r3(H * k)}] /Resources << /Font << ${fontRes} >> >> /Contents 4 0 R >>`;
-  objs.push(`<< /Title ${pdfTitle(title)} /Producer (Qixi) >>`);
+  objs.push(`<< /Title ${pdfTitle(title)} /Producer (Niulang) >>`);
   let out = "%PDF-1.4\n%\xe2\xe3\xcf\xd3\n";
   const offs: number[] = [];
   objs.forEach((ob, i) => {

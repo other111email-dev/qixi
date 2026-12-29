@@ -148,7 +148,7 @@ export function inductanceSetup(c: NetCopper, stack: BoardStack, planes: Map<str
   if (!ports.length || ports.some((p) => p.plus === p.minus)) return { why: "its pins aren't joined by tracks yet" };
   let nw = 6, nh = 3;
   while (real.length * 2 * nw * nh > MOST_FILAMENTS && nw * nh > 1) nw > 2 ? (nw -= 2) : nh > 1 ? (nh -= 1) : (nw -= 1);
-  if (real.length * 2 > MOST_FILAMENTS) return { why: `it has ${real.length} pieces of track, more than Qixi works out at once` };
+  if (real.length * 2 > MOST_FILAMENTS) return { why: `it has ${real.length} pieces of track, more than Zhinü works out at once` };
   for (const [x, y, h] of nodes.slice()) nodes.push([x, y, -h]);
   const bar = (b: (typeof real)[number], off: number) => ({
     a: b.a + off, b: b.b + off, w: b.w * 1e-9, h: b.h * 1e-9, group: b.layer.replace(/[^A-Za-z0-9]/g, "_"),

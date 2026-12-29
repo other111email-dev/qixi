@@ -45,7 +45,7 @@ Work in small steps and check after every page; that is what makes this work for
    Use that one mapping for everything on this page, in every tool. A PDF lands at its true size
    (k = 25.4/72 mm per point): if the page is bigger than the cell's paper, set_page_size first (A3, B, …),
    then look again so the mapping is 1:1.
-   A picture has no true size: choose k so a resistor or a pin pitch drawn on it comes out at Qixi's size
+   A picture has no true size: choose k so a resistor or a pin pitch drawn on it comes out at Zhinü's size
    (a resistor body 7.62 mm long, pins on a 2.54 mm pitch), pass that mapping to every tool, and
    set_page_size so the drawing fits.
    A PDF printed scaled (OrCAD and Altium often fit the sheet to the paper): measure an IC's pin pitch with
@@ -60,7 +60,7 @@ Work in small steps and check after every page; that is what makes this work for
    (snap to the 1.27 mm grid when the mapping is true size). On a hand drawing the strokes are only a guide
    (wobbly lines break up, and dots are over-reported): trust the picture.
 3. Symbols: one per KIND of part on the page (same meaning and pins), not one per drawn instance.
-   - **Common parts come from Qixi's generic library** (D0512), even when the drawing's shape differs a little:
+   - **Common parts come from Zhinü's generic library** (D0512), even when the drawing's shape differs a little:
      resistor, capacitor (polarised too), inductor, diode, LED, switch (poles × throws), fuse, battery, V and I
      sources, ground and rails. place_part / place_library_part with the kind and value; the person's symbol
      style (ANSI / IEC) is used. The rule: its **pins must land where the drawn pins are** (same places, same
@@ -92,7 +92,7 @@ Work in small steps and check after every page; that is what makes this work for
    ones; its shape isn't scored. A traced symbol is scored by its ink. Your sketched notes count where they
    stand: a note's words cover the original's words there, and a note with nothing written under it is off.
    Places it calls missing are drawn things you haven't ported (or a title block or a logo: leave those out
-   with \`ignore\`, fractions of the page). PWR_FLAG symbols aren't drawn in Qixi: their places stay missing,
+   with \`ignore\`, fractions of the page). PWR_FLAG symbols aren't drawn in Zhinü: their places stay missing,
    say so. Look at its difference picture: red = only in the original, blue = only yours.
 7. Second reading, independently: go over the original net by net (from the picture, not from what you drew)
    and write each net's pins as REF.PIN; compare_netlist with those nets. Every difference is either your
@@ -105,7 +105,7 @@ Work in small steps and check after every page; that is what makes this work for
 - "Drawing matches the original: 97 %, 2 places off: …" (compare_to_original's numbers, every page).
 - "Connectivity: your second reading agrees (or: 3 nets differ: …)" (compare_netlist).
 - What you aren't sure of, with where to look (page, part, net), and anything left out.
-- Everything you made is unverified: the person checks it by looking at Qixi's schematic beside the original.
+- Everything you made is unverified: the person checks it by looking at Zhinü's schematic beside the original.
 
 ## 4. Notes become knowledge, after the person has checked the port
 When the person says the port is right (or asks for it), each ported note becomes knowledge: add_knowledge
@@ -132,7 +132,7 @@ const r2 = (n: number) => Math.round(n * 100) / 100;
 const pct = (n: number) => `${Math.round(n * 1000) / 10} %`;
 
 export const PORTING_TOOLS: ToolDef[] = [
-  tool("schematic_porting_guide", "How to port a schematic from a PDF, a picture or a folder of them into Qixi, exactly as drawn, checked page by page (D0509). Read it before porting.", {}, async () => SCHEMATIC_PORTING_GUIDE),
+  tool("schematic_porting_guide", "How to port a schematic from a PDF, a picture or a folder of them into Zhinü, exactly as drawn, checked page by page (D0509). Read it before porting.", {}, async () => SCHEMATIC_PORTING_GUIDE),
   tool(
     "look_at_original",
     "Look at a page of an original schematic you are porting (D0509): a PDF, PNG or JPEG the person named by path or sent in the chat, the whole page or a tile of it, as a picture; a folder lists the originals in it. Returns the page's size and the page mapping (sheet mm = x, y + k × page unit; use it in every tool for this page), and for a PDF every word printed in that part of the page with where it lands on the sheet (mm). Photos and scans are straightened first. Big pages: use tiles (\"2x2:1\" … \"3x3:9\") so details are readable. lines: true also lists the straight strokes and junction dots in sheet mm, measured by plain code.",
@@ -153,7 +153,7 @@ export const PORTING_TOOLS: ToolDef[] = [
       const text = [
         `${r.name}: page ${r.page} of ${r.pages}, ${r.size!.w} × ${r.size!.h} ${u}${r.kind === "pdf" ? ` (${r2((r.size!.w * 25.4) / 72)} × ${r2((r.size!.h * 25.4) / 72)} mm)` : ""}${r.straightened ? `; straightened by ${r.straightened}°` : ""}.`,
         `Shown: ${r.region!.x === 0 && r.region!.y === 0 && r.region!.w === r.size!.w && r.region!.h === r.size!.h ? "the whole page" : `x ${r.region!.x}–${r2(r.region!.x + r.region!.w)}, y ${r.region!.y}–${r2(r.region!.y + r.region!.h)} ${u}`}, ${r.png!.w} × ${r.png!.h} px (${r.png!.pxPerUnit} px per ${u}).`,
-        `Page mapping: sheet mm = (${r2(m.x)}, ${r2(m.y)}) + ${Math.round(m.k * 1e6) / 1e6} × ${u}; the cell's paper is ${r.paper!.x} × ${r.paper!.y} mm.${r.kind === "pdf" && Math.abs(m.k - 25.4 / 72) > 1e-6 ? " The page is bigger than the paper, so it is scaled down: set_page_size to the original's size first, so parts land at their true size." : ""}${r.kind === "picture" ? " A picture has no true size: choose k so its parts come out at Qixi's size, and pass that mapping." : ""}`,
+        `Page mapping: sheet mm = (${r2(m.x)}, ${r2(m.y)}) + ${Math.round(m.k * 1e6) / 1e6} × ${u}; the cell's paper is ${r.paper!.x} × ${r.paper!.y} mm.${r.kind === "pdf" && Math.abs(m.k - 25.4 / 72) > 1e-6 ? " The page is bigger than the paper, so it is scaled down: set_page_size to the original's size first, so parts land at their true size." : ""}${r.kind === "picture" ? " A picture has no true size: choose k so its parts come out at Zhinü's size, and pass that mapping." : ""}`,
         ...(r.words?.length ? [`Words on it (text, then where it lands on the sheet in mm):`, ...r.words.map((w) => `${w.str} @ (${w.sheet.x}, ${w.sheet.y})`), ...(r.moreWords ? [`… and ${r.moreWords} more: look at smaller tiles.`] : [])] : r.kind === "pdf" ? ["No words in it (the PDF's text may be drawn as lines; read it from the picture)."] : []),
         ...(r.lines ? [`Straight strokes (sheet mm; horizontal ones first, then vertical):`, ...r.lines.map((l) => `(${l.x0}, ${l.y0})–(${l.x1}, ${l.y1})`), ...(r.moreLines ? [`… and ${r.moreLines} more: look at smaller tiles.`] : []), `Filled dots (junctions): ${r.dots!.length ? r.dots!.map((d) => `(${d.x}, ${d.y})`).join(" ") : "none"}`] : []),
       ].join("\n");
@@ -162,7 +162,7 @@ export const PORTING_TOOLS: ToolDef[] = [
   ),
   tool(
     "compare_to_original",
-    "The drawing check for a ported page (D0509): plain code draws the open cell's page through the page mapping and lines it up with the original's page, the same way every time. Returns the match score (how much of each drawing lies on the other, within 0.5 % of the page's width), every part, label and wire stretch off by more than the tolerance (default 2 % of the page's width) with the move that fits it best, places drawn on the original that the port lacks, whether the proportions agree, and a difference picture (red: only in the original; blue: only in yours; grey: both). Text is left out (fonts never match); notes you sketched on the sheet cover the original's words where they stand. A part placed from Qixi's generic library or KiCad's libraries is on when its pins and its box land on the drawn ones (its shape isn't scored, D0512); a traced symbol is scored by its ink. Run it after each page and fix what it reports before checking connectivity.",
+    "The drawing check for a ported page (D0509): plain code draws the open cell's page through the page mapping and lines it up with the original's page, the same way every time. Returns the match score (how much of each drawing lies on the other, within 0.5 % of the page's width), every part, label and wire stretch off by more than the tolerance (default 2 % of the page's width) with the move that fits it best, places drawn on the original that the port lacks, whether the proportions agree, and a difference picture (red: only in the original; blue: only in yours; grey: both). Text is left out (fonts never match); notes you sketched on the sheet cover the original's words where they stand. A part placed from Zhinü's generic library or KiCad's libraries is on when its pins and its box land on the drawn ones (its shape isn't scored, D0512); a traced symbol is scored by its ink. Run it after each page and fix what it reports before checking connectivity.",
     {
       ...Source,
       sheet: z.string().optional().describe("The cell's page (sheet file); default the first"),

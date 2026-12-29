@@ -259,7 +259,7 @@ export function PdfPanel(p: OpenTab) {
                   <p className="pdf-failed-url">{p.url}</p>
                   <p className="pdf-failed-actions">
                     <a className="button primary" href={p.url} target="_blank" rel="noopener noreferrer">Open in browser ↗</a>
-                    {inDesktopApp() && <button onClick={() => openTab({ tab: "browser", url: p.url })} title="Show the address in Qixi's browser tile (with its part bar)">Browser tile</button>}
+                    {inDesktopApp() && <button onClick={() => openTab({ tab: "browser", url: p.url })} title="Show the address in Zhinü's browser tile (with its part bar)">Browser tile</button>}
                   </p>
                 </>
               )}

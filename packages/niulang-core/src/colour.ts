@@ -233,7 +233,7 @@ export interface StepFaceStyling { name: string; faces: number; skipped?: string
  * named, its solids styled with its colour. Parts keep their own products (as FreeCAD and KiCad write loose parts);
  * the same colour shares one style chain.
  */
-export function mergeColouredSteps(parts: readonly StepPart[], title = "Qixi", report?: StepFaceStyling[]): string {
+export function mergeColouredSteps(parts: readonly StepPart[], title = "Niulang", report?: StepFaceStyling[]): string {
   const lines: string[] = [];
   let offset = 0;
   const styled: { item: string; ctx: string; hex: string }[] = [];
@@ -310,7 +310,7 @@ export function mergeColouredSteps(parts: readonly StepPart[], title = "Qixi", r
     "ISO-10303-21;",
     "HEADER;",
     `FILE_DESCRIPTION((${q(title)}),'2;1');`,
-    `FILE_NAME(${q(`${title}.step`)},'1970-01-01T00:00:00',(''),(''),'Qixi (N0212)','','');`,
+    `FILE_NAME(${q(`${title}.step`)},'1970-01-01T00:00:00',(''),(''),'Niulang (D0212)','','');`,
     "FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));",
     "ENDSEC;",
     "DATA;",

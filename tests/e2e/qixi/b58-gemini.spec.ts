@@ -11,6 +11,7 @@ import { type GeminiStub, REFUSALS, stubGemini } from "../../../packages/server/
 import { STUB_KEY } from "../../../packages/server/src/ai/stub.ts";
 import { endServer } from "../end-server.ts";
 import { e2eTmp } from "../run-tmp.ts";
+import { goTo, pick, rows } from "../phone-menus.ts";
 
 const PORT = Number(process.env.QIXI_E2E_PORT ?? 5208) + 24, BASE = `http://localhost:${PORT}`, SHOTS = process.env.ZHINU_SHOTS;
 const FREE = "Gemini, free with your Google account";
@@ -77,16 +78,17 @@ const fits = (p: Page) => p.getByRole("group", { name: "Gemini", exact: true }).
 test("on a phone: chosen beside the box, two steps, back from Google's page, and the first answer", async ({ browser }) => {
   test.setTimeout(180_000);
   const p = await signIn(browser, await invited(browser, "Mei"), true, true);
-  const who = p.getByRole("button", { name: /^Who reads it/ }), page = p.getByRole("group", { name: "Gemini", exact: true });
+  const who = p.getByRole("button", { name: /^Which AI, which chat/ }), page = p.getByRole("group", { name: "Gemini", exact: true });
   await expect(who).toBeVisible({ timeout: 60_000 });
-  await who.tap();
-  const sheet = p.getByRole("group", { name: "Who reads it" });
+  await rows(p, "Which AI answers");
   await shot(p, "phone-1-menu");
-  await sheet.getByRole("button", { name: FREE }).tap();
+  await pick(p, "Which AI answers", FREE);
   await expect(page).toContainText("1. Get your key");
   await expect(page).toContainText('people of 18 and over, "for professional or business purposes, not for consumer use"');
   await shot(p, "phone-2-page");
   expect(await fits(p)).toEqual([]);
+  // Both steps, whose the terms are for and where the key is kept, without scrolling.
+  for (const e of [page.getByText("Free every day"), page.getByRole("button", { name: "Paste", exact: true }), page.getByText("Your key is kept"), page.getByText("More about the key")]) await expect(e).toBeInViewport({ ratio: 1 });
 
   // Google's page opens beside Qixi, which stays.
   const out = page.getByRole("link", { name: "Open Google's page" });
@@ -102,14 +104,13 @@ test("on a phone: chosen beside the box, two steps, back from Google's page, and
   await expect(page.getByRole("button", { name: "Paste", exact: true })).toBeVisible({ timeout: 60_000 });
 
   // Closed, it stays closed, and is found again where it was chosen.
-  await p.locator(".phone-chat-head").getByRole("button", { name: "Close" }).tap();
+  await goTo(p, "Schematic");
   await p.reload();
   await expect(who).toBeVisible({ timeout: 60_000 });
   await expect(p.locator(".phone-foot, .phone-to").first()).toBeVisible();
-  await who.tap();
-  await expect(sheet.getByRole("button", { name: FREE })).toBeVisible();
+  await expect((await rows(p, "Which AI answers")).filter({ hasText: FREE })).toBeVisible();
   await expect(page).toHaveCount(0);
-  await sheet.getByRole("button", { name: FREE }).tap();
+  await pick(p, "Which AI answers", FREE);
   await expect(page.getByRole("button", { name: "Paste", exact: true })).toBeVisible();
 
   // Nothing copied, something else copied, a key that Google doesn't know: said, and Google is asked only about the last.
@@ -153,7 +154,7 @@ test("on a phone: chosen beside the box, two steps, back from Google's page, and
   await p.getByRole("button", { name: "Send", exact: true }).tap();
   await expect(p.locator(".chat .msg-error")).toContainText("Google's limit for today is reached");
   await shot(p, "phone-6-limit");
-  await p.locator(".phone-chat-head").getByRole("button", { name: "Close" }).tap();
+  await goTo(p, "Schematic");
   await expect(p.locator(".phone-to .phone-name")).toHaveText("Gemini");
 });
 

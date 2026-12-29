@@ -1,7 +1,7 @@
 /**
  * Zhinü's and Niulang's chats know about each other (Zhinü D0290, D0291; batch 12 item 8): one Qixi server with
  * Niulang's add-on, Ben with a Zhinü design open in one window and the ECC83 assembly open in Niulang in the other.
- * Each window's agent is told what the other has open; the Niulang view goes only to the 3D window's chat (the
+ * Each window's agent is told what the other has open; the Niulang view goes only to the Niulang window's chat (the
  * Zhinü chat is no longer told "no Zhinü design is open"); recent_chats reads the other window. A scripted stand-in
  * for a local model server (OpenAI-compatible); no real model, no network.
  */
@@ -85,13 +85,13 @@ describe.skipIf(!existsSync(ECC83_PCB))("Zhinü's and Niulang's chats know about
     await zw.call("cell.open", { id: "fixture/rc_filter" });
     await nw.call("niulang.view.set", { item: "ecc83-in-enclosure", selection: ["P5"] });
 
-    // The 3D window asks first.
+    // The Niulang window asks first.
     script = [{ content: "The board fits with 0.4 mm to spare at P5." }];
     let before = requests.length;
     await ask(nw, "does the board fit at P5?");
     const nsys = told(requests[before]!);
-    expect(nsys).toContain("Open in the person's 3D view: ECC83 board in its enclosure");
-    expect(nsys).toContain(`Qixi window \`${zh}\`; open: design "Test design: rc_filter" (\`fixture/rc_filter\`)`);
+    expect(nsys).toContain("Open in Niulang, the person's 3D view: ECC83 board in its enclosure");
+    expect(nsys).toContain(`Zhinü window \`${zh}\`; open: design "Test design: rc_filter" (\`fixture/rc_filter\`)`);
 
     // One list in both apps (Qixi Q0019): the chat belongs to no cell; it names the item it touched, never the Zhinü
     // design open in the other window.
@@ -103,7 +103,7 @@ describe.skipIf(!existsSync(ECC83_PCB))("Zhinü's and Niulang's chats know about
     expect((await zw.call("chat.list", { chatIndex: 4 })).chats).toEqual(nlist.chats);
     expect((await nw.call("chat.history", {})).map((x) => x.question)).toEqual(["does the board fit at P5?"]);
 
-    // The Qixi window: told what the 3D window shows and asked, not given Niulang's view as its own.
+    // The Zhinü window: told what the Niulang window shows and asked, not given Niulang's view as its own.
     script = [
       { content: null, tool_calls: [{ id: "r0", type: "function", function: { name: "find_tools", arguments: '{"names":["recent_chats"]}' } }] },
       { content: null, tool_calls: [{ id: "r1", type: "function", function: { name: "recent_chats", arguments: JSON.stringify({ window: nh, limit: 3 }) } }] },
@@ -112,11 +112,11 @@ describe.skipIf(!existsSync(ECC83_PCB))("Zhinü's and Niulang's chats know about
     before = requests.length;
     const events = await ask(zw, "what did Niulang say about the fit?");
     const zsys = told(requests[before]!);
-    expect(zsys).toContain(`3D window \`${nh}\`; open: assembly ECC83 board in its enclosure (\`ecc83-in-enclosure\`), P5 selected; 1 exchange in its chat (fake-7b); last asked "does the board fit at P5?"`);
-    expect(zsys).not.toContain("Open in the person's 3D view");
+    expect(zsys).toContain(`Niulang window \`${nh}\`; open: assembly ECC83 board in its enclosure (\`ecc83-in-enclosure\`), P5 selected; 1 exchange in its chat (fake-7b); last asked "does the board fit at P5?"`);
+    expect(zsys).not.toContain("Open in Niulang, the person's 3D view");
     const read = events.findLast((e) => e.type === "tool_result") as Extract<ChatEvent, { type: "tool_result" }>;
     expect(read.isError).toBe(false);
-    expect(read.text).toContain(`From 3D window ${nh} (open: assembly ECC83 board in its enclosure`);
+    expect(read.text).toContain(`From Niulang window ${nh} (open: assembly ECC83 board in its enclosure`);
     expect(read.text).toContain("answered by fake-7b: The board fits with 0.4 mm to spare at P5.");
 
     // Another person on the same server: neither window is listed or readable.
@@ -124,7 +124,7 @@ describe.skipIf(!existsSync(ECC83_PCB))("Zhinü's and Niulang's chats know about
     expect(await ada.call("chat.windows", {})).toEqual([]);
     await expect(ada.call("chat.recent", { window: nh })).rejects.toThrow("of yours is open");
 
-    // The 3D window closes: its view leaves the list and nothing is left behind for the Zhinü chat.
+    // The Niulang window closes: its view leaves the list and nothing is left behind for the Zhinü chat.
     nw.close();
     await nw.closed;
     await new Promise((r) => setTimeout(r, 50));

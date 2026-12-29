@@ -133,11 +133,11 @@ export function WorkspacePanel() {
     if (k.startsWith("new:")) return [{ label: "Open in 3D", run: () => openCell(k.slice(4)) }, { label: "Dismiss", run: () => s.dismissArrived(k.slice(4)) }];
     const t = targetOf(path);
     if (t?.kind === "knowledge") return [{ label: "Open the Knowledge wiki", run: () => onOpen(path) }];
-    if (t?.kind === "view") return [{ label: CELL_VIEW_APP[t.view] === "zhinu" ? "Open in the main window" : "Open", run: () => openView(t.cell, t.view) }];
+    if (t?.kind === "view") return [{ label: CELL_VIEW_APP[t.view] === "zhinu" ? "Open in Zhinü" : "Open", run: () => openView(t.cell, t.view) }];
     if (t?.kind !== "cell") return [];
     const cell = s.items.find((i) => i.id === t.id);
     if (!cell) return [];
-    if (!opensHere(cell)) return [{ label: "Open the schematic", run: () => openView(cell.id, "schematic") }];
+    if (!opensHere(cell)) return [{ label: "Open in Zhinü", run: () => openView(cell.id, "schematic") }];
     const isAsm = cell.cellKind === "assembly";
     return [
       { label: "Open in 3D", run: () => openCell(cell.id) },

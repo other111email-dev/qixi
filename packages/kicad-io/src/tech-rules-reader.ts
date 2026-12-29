@@ -73,7 +73,7 @@ function kindOf(constraint: string, cond: string, layer: string | undefined): { 
       if (plain || viaOnly) return { check: "drill" };
       if (npth && /A\.Type=='Pad'/.test(c)) return { check: "drill", layer: "npth" };
       if (platedSlot) return { check: "slot-width", layer: "pth" };
-      return "a hole size with a condition Qixi's records don't have";
+      return "a hole size with a condition Zhinü's records don't have";
     case "hole_to_hole":
       if (plain) return { check: "hole-to-hole" };
       if (platedPads) return { check: "hole-to-hole", layer: "pth" };

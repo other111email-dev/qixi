@@ -11,7 +11,7 @@ import { isKbTarget, type ToolTarget, toolTarget } from "./window-target.ts";
 
 async function design(ctx: ToolContext): Promise<Project> {
   const p = await ctx.project();
-  if (!p) throw new Error("No cell is open. Use list_cells and open_cell first (or ask the user to open one in Qixi).");
+  if (!p) throw new Error("No cell is open. Use list_cells and open_cell first (or ask the user to open one in Zhinü).");
   return p;
 }
 
@@ -69,7 +69,7 @@ export const INK_TOOLS: ToolDef[] = [
   {
     name: "get_ink",
     description:
-      "What the person drew over the schematic, the layout or anywhere else in Qixi (a datasheet page, a table, the 3D view…), or from a 3D window's chat on the open cell (its 3D view with each drawing's camera, ready for niulang_draw_read, and its whiteboards), in words and with the parts, pins, nets and pads it marks (elsewhere: where on the page or window, and the words under it). By default their latest drawing (all ink in the place they drew last); `all` gives every place. Ink an agent sketched in the same place (yours too) is included and each mark says who drew it, so a reply drawn over your sketch reads as: Ben crossed out agent …'s box 'LDO'. Handwriting isn't read; ask them, or look at the picture if they showed you one. A stroke drawn across two or more windows is one mark (Qixi Q0030): it is listed once with every place it touches, in the order it went through them, and what it marks in each.",
+      "What the person drew over the schematic, the layout or anywhere else in Zhinü (a datasheet page, a table, the 3D view…), or from Niulang's chat on the open cell (its 3D view with each drawing's camera, ready for niulang_draw_read, and its whiteboards), in words and with the parts, pins, nets and pads it marks (elsewhere: where on the page or window, and the words under it). By default their latest drawing (all ink in the place they drew last); `all` gives every place. Ink an agent sketched in the same place (yours too) is included and each mark says who drew it, so a reply drawn over your sketch reads as: Ben crossed out agent …'s box 'LDO'. Handwriting isn't read; ask them, or look at the picture if they showed you one. A stroke drawn across two or more windows is one mark (Qixi Q0030): it is listed once with every place it touches, in the order it went through them, and what it marks in each.",
     input: z.object({
       all: z.boolean().default(false).describe("Every place with ink, not only the latest"),
       person: z.string().optional().describe("Only this person's ink (default: anyone's)"),
@@ -92,7 +92,7 @@ export const INK_TOOLS: ToolDef[] = [
       const project = acrossText ? await ctx.project() : await design(ctx);
       if (!project) return acrossText;
       const ink = humanInk(project, person);
-      if (!ink.length) return acrossText || "No ink on this cell. The person can draw anywhere with Draw in the top bar (or its hotkey).";
+      if (!ink.length) return acrossText || "No ink on this cell. The person can draw anywhere with Draw in Zhinü's top bar (or its hotkey).";
       const latest = spaceKey(ink[0]!);
       const places = new Set(all ? ink.map(spaceKey) : [latest]);
       // With any agent ink in the same places (D0128), so a reply drawn over a sketch reads as one: "Ben crossed out agent …'s box "LDO"".
@@ -115,7 +115,7 @@ export const INK_TOOLS: ToolDef[] = [
   {
     name: "show_ink_through",
     description:
-      "The 3D view: draw ink see-through where the part is in front of it (Show through, N0222), or stop. By mark id as get_ink lists them ([mark …, stroke …]); all of a mark's strokes, or only `strokes`. Works on anyone's ink (it changes how ink is drawn, not what was drawn); who set it and when is kept. Only for ink on the 3D view of the cell in the chat's window.",
+      "Niulang's 3D view: draw ink see-through where the part is in front of it (Show through, Niulang 0222), or stop. By mark id as get_ink lists them ([mark …, stroke …]); all of a mark's strokes, or only `strokes`. Works on anyone's ink (it changes how ink is drawn, not what was drawn); who set it and when is kept. Only for ink on the 3D view of the cell in the chat's window.",
     input: z.object({
       marks: z.array(z.string()).min(1).describe("Ink mark ids (from get_ink)"),
       strokes: z.array(z.string()).optional().describe("Only these strokes of the marks (default: all)"),
@@ -124,20 +124,20 @@ export const INK_TOOLS: ToolDef[] = [
     }) as unknown as z.ZodObject<z.ZodRawShape>,
     run: (async ({ marks, strokes, on, window }: { marks: string[]; strokes?: string[]; on: boolean; window?: string }, ctx: ToolContext) => {
       const t = await toolTarget(ctx, window);
-      if (!isKbTarget(t)) return "Show through is for ink on the 3D view; schematic and layout ink is always on top.";
+      if (!isKbTarget(t)) return "Show through is for ink on Niulang's 3D view; Zhinü's schematic and layout ink is always on top.";
       return kbInkThrough(ctx, t, { marks, strokes, on });
     }) as ToolDef["run"],
   },
   {
     name: "draw_across",
     description:
-      "Draw one stroke that goes across two or more places (Qixi Q0030), e.g. from R1 on the schematic to its pad on the layout, or from a datasheet line to the part it's about: kept once, as one mark, with every place as an anchor, in every window. Give each place and the stroke's points there in that place's own units, in order. Each window shows its piece over its own content. For ink in one place, use sketch. Labelled as yours; you can remove only your own (clear_my_overlays doesn't; ask the person, or the person erases it).",
+      "Draw one stroke that goes across two or more places (Qixi Q0030), e.g. from R1 on the schematic to its pad on the layout, or from a datasheet line to the part it's about: kept once, as one mark, with every place as an anchor, in both apps' windows. Give each place and the stroke's points there in that place's own units, in order. Each window shows its piece over its own content. For ink in one place, use sketch. Labelled as yours; you can remove only your own (clear_my_overlays doesn't; ask the person, or the person erases it).",
     input: DrawAcrossInput as unknown as z.ZodObject<z.ZodRawShape>,
     run: (async (a: z.infer<typeof DrawAcrossInput>, ctx: ToolContext) => {
       const id = `ai-${globalThis.crypto.randomUUID()}`;
       const anchors = a.places.map((p, i) => {
         const r = InkSpace.safeParse(p.space);
-        if (!r.success) throw new Error(`Place ${i + 1} isn't a place Qixi knows: ${JSON.stringify(p.space)}`);
+        if (!r.success) throw new Error(`Place ${i + 1} isn't a place Zhinü knows: ${JSON.stringify(p.space)}`);
         const space = r.data;
         // Sheets, the board and whiteboards are in mm; the rest in px.
         const mm = space.type === "sheet" || space.type === "board" || space.type === "scratch";

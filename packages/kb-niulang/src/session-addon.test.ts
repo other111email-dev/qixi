@@ -151,7 +151,7 @@ describe.skipIf(!existsSync(ECC83_PCB))("Niulang in Zhinü's session", () => {
     expect(off.on).not.toContain("niulang-zhinu-link");
     const file = JSON.parse(readFileSync(join(kb, "_kb", "features.json"), "utf8")) as { schemaVersion: number; on: string[]; off?: string[] };
     expect(file).toMatchObject({ schemaVersion: 3, off: ["niulang-zhinu-link"] });
-    await expect(b.call("niulang.fit.check", { assembly: "ecc83-in-bad-enclosure" })).rejects.toThrow(/Board in enclosure \(schematic link\) add-on, which is off/);
+    await expect(b.call("niulang.fit.check", { assembly: "ecc83-in-bad-enclosure" })).rejects.toThrow(/Board in enclosure \(Zhinü link\) add-on, which is off/);
     expect((await b.call("niulang.items.list", {})).length).toBeGreaterThan(0);
     expect((await g.call("addons.tools", {})).tools.map((t) => t.name)).not.toContain("niulang_fit");
     // On again: back, and `off` no longer lists it.
@@ -173,7 +173,7 @@ describe.skipIf(!existsSync(ECC83_PCB))("Niulang in Zhinü's session", () => {
     const b = await join_(url, ben);
     const r = await b.call("features.set", { id: NIULANG_ADDON_ID, on: true });
     expect(r.on).toEqual(expect.arrayContaining([NIULANG_ADDON_ID, "niulang-motion", "niulang-drawings"]));
-    expect(r.message).toMatch(/3D \(mechanical\).*Motion.* on\.$/);
+    expect(r.message).toMatch(/Niulang \(mechanical\).*Motion.* on\.$/);
     for (const id of r.on.filter((x) => x.startsWith("niulang-"))) await b.call("features.set", { id, on: false });
     await b.call("features.set", { id: NIULANG_ADDON_ID, on: false });
     expect((await b.call("features.set", { id: NIULANG_ADDON_ID, on: true })).on).toEqual([NIULANG_ADDON_ID]);
@@ -187,7 +187,7 @@ describe.skipIf(!existsSync(ECC83_PCB))("Niulang in Zhinü's session", () => {
     servers.push(http);
     const g = await join_(url, agent);
     expect((await g.call("addons.tools", {})).tools).toEqual([]);
-    await expect(g.call("niulang.fit.check", { assembly: "ecc83-in-bad-enclosure" })).rejects.toThrow(/3D \(mechanical\) add-on, which is off/);
+    await expect(g.call("niulang.fit.check", { assembly: "ecc83-in-bad-enclosure" })).rejects.toThrow(/Niulang \(mechanical\) add-on, which is off/);
     g.close();
   });
 });

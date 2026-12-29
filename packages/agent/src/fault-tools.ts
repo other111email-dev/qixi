@@ -131,7 +131,7 @@ export const FAULT_TOOLS: ToolDef[] = [
   ),
   tool(
     "fmea_write",
-    "Write an FMEA row by hand (a mode the generator can't see, a feature of a mechanical part: give about with feature:<id>), or add judgement to one: severity 1–10 (null clears it), the effect in your words, how to detect it, a note, its chain stages. Never put a number you didn't get from a run or a page: point to the run instead and leave values blank. Judgement clears the row's out-of-date mark. You can't change a person's judgement (suggest_knowledge instead).",
+    "Write an FMEA row by hand (a mode the generator can't see, a Niulang feature: give about with feature:<id>), or add judgement to one: severity 1–10 (null clears it), the effect in your words, how to detect it, a note, its chain stages. Never put a number you didn't get from a run or a page: point to the run instead and leave values blank. Judgement clears the row's out-of-date mark. You can't change a person's judgement (suggest_knowledge instead).",
     {
       row: z.string().describe('Row id, e.g. "C7.crack_short" (an existing row) or a new one'),
       ref: z.string().optional().describe("The part it is about (designator), for a new row"),

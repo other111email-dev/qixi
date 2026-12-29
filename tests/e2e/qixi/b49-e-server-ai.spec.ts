@@ -129,7 +129,7 @@ test("the owner opens an AI to Mei with a limit; she reaches it, gets more, and 
   const mei = await signIn(browser, url);
   // Her first words of the chat: nothing of the owner's setup, and she can start.
   const first = mei.locator(".chat-welcome");
-  await expect(first).toContainText("Welcome to Qixi");
+  await expect(first).toContainText("Welcome to Zhinü");
   // She has one, so the list is closed: its name stands under the box, and a click there opens it.
   const under = mei.locator(".chat .chat-model");
   await expect(under).toContainText("Server AI: Sonnet 5.6");

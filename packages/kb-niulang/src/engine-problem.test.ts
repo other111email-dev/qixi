@@ -61,7 +61,7 @@ describe.skipIf(process.platform !== "linux")("an out-of-date native engine", ()
       expect(addon.context!("Ben")).toBeUndefined(); // nothing open: no context, so no line either
       await c.call("niulang.feature.add", { item: "plate", itemTitle: "Plate", feature: { feature: "pad", length: 2, sketch: { title: "P", plane: { origin: [0, 0, 0], normal: [0, 0, 1], xDir: [1, 0, 0] }, elements: [{ id: "c", type: "circle", center: [0, 0], radius: 5 }] } } } as never);
       await c.call("niulang.view.set", { item: "plate" } as never);
-      expect(addon.context!("Ben")).toContain(`Qixi's 3D engine: ${problem!.text}`);
+      expect(addon.context!("Ben")).toContain(`Niulang's engine: ${problem!.text}`);
     } finally {
       c.close();
     }
@@ -72,7 +72,7 @@ describe.skipIf(process.platform !== "linux")("an out-of-date native engine", ()
   it("pnpm niulang native status says it, with the details; a missing one is still 'not built'", () => {
     const run = (env: NodeJS.ProcessEnv, ...a: string[]) => execFileSync(process.execPath, ["--no-warnings", join(import.meta.dirname, "cli.ts"), "native", "status", ...a], { encoding: "utf8", env: { ...process.env, ...env } });
     const out = run({});
-    expect(out).toContain("built for another version of Qixi");
+    expect(out).toContain("built for another version of Niulang");
     expect(out).toContain(`protocol ${ENGINE_PROTOCOL_VERSION - 3}`);
     expect(out).toContain("the server would use the WebAssembly worker for everything");
     // One engine, one answer: the one the setting names isn't also "not built" (batch 44 fx3).

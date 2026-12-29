@@ -20,7 +20,7 @@ import { options, recommend, repo, type SetupContext, status } from "./core/stat
 
 export const MCP_TOOLS = ["status", "options", "recommend", "repo"] as const;
 
-const INSTRUCTIONS = `Qixi Setup installs Qixi (an app for schematics, boards and 3D parts on one knowledge base) for the person you're helping.
+const INSTRUCTIONS = `Qixi Setup installs Qixi (a schematic editor and mechanical CAD tool on one knowledge base) for the person you're helping.
 You can look (status, options, repo) and suggest (recommend); you can't install, upgrade, downgrade or uninstall anything, or change any app's settings: the person does each of those with a click in Setup's window, which shows your suggestions marked "suggested by your AI".
 Answer questions like "do I need Python?" in your own words; Qixi's repository (repo) has its README and docs.`;
 

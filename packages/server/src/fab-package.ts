@@ -151,7 +151,7 @@ export async function writeJlcFabPackage(pcbFile: string, options: FabPackageOpt
     // G48 (D0409): silk thinner than the technology's minimum is plotted at the minimum, said in the notes.
     let silk: ReturnType<typeof widenSilk> = { db, count: 0, owners: [], texts: 0 };
     if (writer === "kicad") {
-      if (options.layout) throw new Error("kicad-cli plots a .kicad_pcb: this layout has none (use Qixi's writers, writer \"zhinu\")");
+      if (options.layout) throw new Error("kicad-cli plots a .kicad_pcb: this layout has none (use Zhinü's writers, writer \"zhinu\")");
       await kicad(cli, ["pcb", "export", "gerbers", "--output", `${plot}/`, "--layers", jlcLayers(copper).join(","), "--subtract-soldermask", pcbFile]);
       await kicad(cli, ["pcb", "export", "drill", "--output", `${plot}/`, "--format", "excellon", "--drill-origin", "absolute", "--excellon-units", "mm", "--excellon-zeros-format", "decimal", "--excellon-oval-format", "alternate", "--excellon-separate-th", pcbFile]);
     } else {
@@ -209,7 +209,7 @@ export async function writeJlcFabPackage(pcbFile: string, options: FabPackageOpt
     // package with parts missing their copper (fixABV; the fab files already said so, the package didn't).
     const padless = padlessNote(board);
     const text = [
-      `JLCPCB fab package for ${basename(pcbFile)}, written by Qixi ${new Date().toISOString().slice(0, 10)}.`,
+      `JLCPCB fab package for ${basename(pcbFile)}, written by Zhinü ${new Date().toISOString().slice(0, 10)}.`,
       "",
       `Upload ${basename(gerberZip)} on JLC's order page (Gerbers + drill, ${files.length} files).`,
       `For assembly, upload ${basename(bom)} as the BOM and ${basename(cpl)} as the CPL (pick and place).`,
@@ -219,7 +219,7 @@ export async function writeJlcFabPackage(pcbFile: string, options: FabPackageOpt
       jlcReportText(assembly),
       ...(libraryText ? [libraryText] : []),
       "",
-      writer === "kicad" ? "Gerbers and drill files plotted by kicad-cli." : `Gerbers and drill files written by Qixi's own writers (D0275); texts in Qixi's stroke font (D0417).${textsLeftOut ? ` ${textsLeftOut} texts are NOT in the Gerbers.` : ""}`,
+      writer === "kicad" ? "Gerbers and drill files plotted by kicad-cli." : `Gerbers and drill files written by Zhinü's own writers (D0275); texts in Zhinü's stroke font (D0417).${textsLeftOut ? ` ${textsLeftOut} texts are NOT in the Gerbers.` : ""}`,
       silk.count || silk.texts ? `Silkscreen: ${[silk.count ? `${silk.count} line${silk.count === 1 ? "" : "s"}${silk.owners.length ? ` (${silk.owners.join(", ")})` : ""}` : "", silk.texts ? `${silk.texts} text${silk.texts === 1 ? "" : "s"}' strokes` : ""].filter(Boolean).join(" and ")} thinner than ${db.technology.name}'s ${silk.min! / 1e6} mm minimum plotted ${silk.min! / 1e6} mm wide, so they print; the board itself is unchanged.` : writer === "kicad" ? "Silkscreen as drawn (kicad-cli plots the .kicad_pcb; lines below the fab's minimum are not widened on this route)." : "",
       rulesChecked,
       check.ok ? `Check: the zip reads back with ${layers.length} layers and the drill file(s).` : `Check FAILED: ${problems.join("; ")}`,

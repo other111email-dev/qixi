@@ -1,6 +1,6 @@
 /**
  * "Zhinü ships a newer version, review it" (D0466, batch 25 c5) in a real browser: a seeded technology copy
- * (technologies/<id>/technology.json, Qixi Q0010; <id>.tech.json before, D0449) opened from Files says when Qixi's shipped file differs from what was copied;
+ * (technologies/<id>/technology.json, Qixi Q0010; <id>.tech.json before, D0449) opened from Files says when Zhinü's shipped file differs from what was copied;
  * Review lists what taking it would change; Take makes the copy Zhinü's file, the old copy kept in _kb/migrations/.
  * Every shipped file is v1 today, so the spec makes the copy look older: it edits a rule (an edit made here) and
  * changes the recorded hash (Zhinü's file "changed since"). Needs the layout add-on.
@@ -37,7 +37,7 @@ test("a seeded technology whose shipped file changed: Review lists the change, T
   await page.locator('.tree-group[data-root="kb"] .tree-dir', { hasText: new RegExp(`^. ${ID.replace(/\./g, "\\.")}$`) }).click();
   await page.locator(".explorer .tree-file").filter({ has: page.locator(".tree-name", { hasText: /(^| )technology\.json$/ }) }).click();
   const note = page.getByRole("note", { name: "Newer technology" });
-  await expect(note).toContainText("Qixi's shipped file has changed since this copy was made (v1), and it was edited here.");
+  await expect(note).toContainText("Zhinü's shipped file has changed since this copy was made (v1), and it was edited here.");
   await note.getByRole("button", { name: "Review" }).click();
   const changes = note.getByRole("list", { name: "What taking it changes" });
   await expect(changes).toContainText("rule track-width: min 0.15 mm → 0.09 mm");

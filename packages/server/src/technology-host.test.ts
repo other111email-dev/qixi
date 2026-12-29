@@ -272,7 +272,7 @@ describe("a newer shipped version: review it, then take it (D0466, batch 25 c5)"
     // Not a copy of a shipped file: refused in words.
     await expect(Promise.resolve().then(() => h["layout.technology.update"]({ id: "nope" }, { actor: ben }))).rejects.toThrow(/No technology/);
     await h["layout.technology.save"]({ from: id, id: "our-shop" }, { actor: ben });
-    await expect(Promise.resolve().then(() => h["layout.technology.update"]({ id: "our-shop" }, { actor: ben }))).rejects.toThrow(/isn't a copy of one of Qixi's shipped technologies/);
+    await expect(Promise.resolve().then(() => h["layout.technology.update"]({ id: "our-shop" }, { actor: ben }))).rejects.toThrow(/isn't a copy of one of Zhinü's shipped technologies/);
     // Same as shipped: nothing to change.
     expect(await h["layout.technology.update"]({ id }, { actor: ben })).toMatchObject({ from: 1, to: 1, changes: [], taken: false });
 
@@ -289,7 +289,7 @@ describe("a newer shipped version: review it, then take it (D0466, batch 25 c5)"
       expect(r).toMatchObject({ id, from: 1, to: 2, edited: false, taken: false });
       expect(r.changes.map((c) => [c.part, c.id, c.change])).toEqual([["rule", last, "removed"], ["rule", "track-width", "changed"], ["rule", "new-rule", "added"], ["setting", "name", "changed"]]);
       expect(r.changes.find((c) => c.id === "track-width")!.text).toMatch(/^rule track-width: min [\d.]+ mm → 0\.08 mm$/);
-      expect(r.text).toMatch(/Qixi ships v2\. Taking it would change: .*Take it with take/);
+      expect(r.text).toMatch(/Zhinü ships v2\. Taking it would change: .*Take it with take/);
       expect(readFileSync(path, "utf8")).toBe(before);
       // An agent whose person reviews its changes: refused; it tells the person instead.
       const manual = technologyHandlers({ workspace: () => ws, direct: () => false, changed: () => {}, today: () => "2026-12-03" });
@@ -304,7 +304,7 @@ describe("a newer shipped version: review it, then take it (D0466, batch 25 c5)"
       expect(now.technology.name).toBe(`${JLC_2LAYER.name} (2027)`);
       expect(now.technology.rules.find((x) => x.id === "track-width")).toMatchObject({ min: 80_000, reviews: [{ by: "Ben", order: "Y1", result: "passed" }] });
       expect(now.technology.rules.some((x) => x.id === last)).toBe(false);
-      expect(now.provenance).toMatchObject({ by: "Ben", origin: "human", why: "took Qixi's shipped v2 (was v1)" });
+      expect(now.provenance).toMatchObject({ by: "Ben", origin: "human", why: "took Zhinü's shipped v2 (was v1)" });
       const kept = readdirSync(join(ws, KB_MIGRATIONS_DIR)).filter((f) => f.startsWith(`technology-${id}-v1-`));
       expect(kept).toHaveLength(1);
       expect(readFileSync(join(ws, KB_MIGRATIONS_DIR, kept[0]!), "utf8")).toBe(before);
@@ -312,7 +312,7 @@ describe("a newer shipped version: review it, then take it (D0466, batch 25 c5)"
       // Its README says the same as technology.json (batch 39 trial: it kept v1): version, copiedFrom, provenance, the
       // new name as title and heading (it was still the old one); the person's own line is kept.
       const readme = readTechnologyReadme(readFileSync(readmePath, "utf8"))!;
-      expect(readme.meta).toMatchObject({ id, version: 2, copiedFrom: { id, version: 2 }, title: `${JLC_2LAYER.name} (2027)`, provenance: { by: "Ben", origin: "human", why: "took Qixi's shipped v2 (was v1)" } });
+      expect(readme.meta).toMatchObject({ id, version: 2, copiedFrom: { id, version: 2 }, title: `${JLC_2LAYER.name} (2027)`, provenance: { by: "Ben", origin: "human", why: "took Zhinü's shipped v2 (was v1)" } });
       expect(readme.body).toContain(`# ${JLC_2LAYER.name} (2027)`);
       expect(readme.body).not.toContain(`# ${JLC_2LAYER.name}\n`);
       expect(readme.body).toContain("Our notes: ask the shop about via tenting.");

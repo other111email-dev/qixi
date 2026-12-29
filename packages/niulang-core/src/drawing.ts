@@ -191,7 +191,7 @@ export type DrawingNode = z.infer<typeof DrawingNode>;
 export function migrateDrawing(raw: unknown): DrawingNode {
   const o = { ...(raw as Record<string, unknown>) };
   let v = o.schemaVersion ?? 1;
-  if (typeof v !== "number" || v > DRAWINGS_SCHEMA_VERSION) throw new Error(`drawing ${String(o.id)} is format v${String(v)}; this Qixi reads up to v${DRAWINGS_SCHEMA_VERSION}`);
+  if (typeof v !== "number" || v > DRAWINGS_SCHEMA_VERSION) throw new Error(`drawing ${String(o.id)} is format v${String(v)}; this Niulang reads up to v${DRAWINGS_SCHEMA_VERSION}`);
   if (v === 1) {
     o.notes ??= [];
     v = 2;
@@ -688,7 +688,7 @@ export function sheetFrame(d: DrawingNode, sheet: [number, number], scale: numbe
   cell(x0, y0, "Drawn by", tb.drawnBy ?? "");
   cell(cx[0]!, y0, "Date", tb.date ?? "");
   cell(cx[1]!, y0, "Scale / sheet / projection", `${scaleWords(scale)}  ${d.sheet}  ${d.of === "harness" ? "flattened" : d.projection === "third" ? "3rd angle" : "1st angle"}`);
-  prims.push({ t: "text", at: [x1 - 1.5, y0 + row * 3 - 3], text: tb.company ?? "七夕 Qixi", size: 1.8, anchor: "end" });
+  prims.push({ t: "text", at: [x1 - 1.5, y0 + row * 3 - 3], text: tb.company ?? "牛郎 Niulang", size: 1.8, anchor: "end" });
   // Units note.
   prims.push({ t: "text", at: [BORDER + 3, BORDER + 3], text: `Dimensions in mm${general ? `. Unless noted: ${general}` : ""}`, size: 2.5 });
   notesBlock(d.notes, sheet, prims);

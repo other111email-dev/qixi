@@ -53,7 +53,7 @@ it("a short log stays as it is; a long one keeps its ends and what it says about
   expect(s.length).toBeLessThan(2.1 * MB);
   expect(s).toMatch(/^the start\n/);
   expect(s).toMatch(/\nthe end$/);
-  expect(s).toMatch(/MB of the log are left out here, but for what follows\.\nQixi: its lines about errors:\nError: node x9 is lost\n/);
+  expect(s).toMatch(/MB of the log are left out here, but for what follows\.\nZhinü: its lines about errors:\nError: node x9 is lost\n/);
   expect(problems(s)).toContain("node x9 is lost");
 });
 it("what decides whether a run is good is found in a shortened log, whatever else is printed around it", async () => {
@@ -80,7 +80,7 @@ it("values printed in the middle of a long log stay, and what is missing of them
   expect(s).toMatch(/^gain = -3$/m);
   expect(s).toMatch(/values it printed \(not all: at most 2000, and 100 of one name\)/);
   expect(s.split("v(out) = ")).toHaveLength(101);
-  expect(await shortLog(`${noise}a = 1\n${noise}`)).toMatch(/Qixi: values it printed:\na = 1\n/);
+  expect(await shortLog(`${noise}a = 1\n${noise}`)).toMatch(/Zhinü: values it printed:\na = 1\n/);
   expect(await shortLog(noise + noise)).toMatch(/left out here\.\n/);
 });
 it("a result read again says too that it was cut, once", () => {

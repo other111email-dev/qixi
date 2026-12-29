@@ -217,10 +217,10 @@ export class LayoutEditor {
       const key = (r: Technology["rules"][number]) => JSON.stringify(r);
       const was = new Map(cur.rules.map((r) => [r.id, key(r)])), now = new Map(next.rules.map((r) => [r.id, key(r)]));
       const added = [...now.keys()].filter((k) => !was.has(k)), removed = [...was.keys()].filter((k) => !now.has(k)), changed = [...now.keys()].filter((k) => was.has(k) && was.get(k) !== now.get(k));
-      if (!added.length && !removed.length && !changed.length && JSON.stringify(cur.layers) === JSON.stringify(next.layers)) return { rev: s.rev, text: `The board is ${cur.name} already (its rules as Qixi's).` };
+      if (!added.length && !removed.length && !changed.length && JSON.stringify(cur.layers) === JSON.stringify(next.layers)) return { rev: s.rev, text: `The board is ${cur.name} already (its rules as Zhinü's).` };
       const what = [added.length ? `added ${added.join(", ")}` : "", changed.length ? `changed ${changed.join(", ")}` : "", removed.length ? `removed ${removed.join(", ")}` : ""].filter(Boolean).join("; ");
-      const r = this.edit([{ op: "command", command: { op: "set_technology", technology: next } }], actor, opts.why ?? `${cur.id}'s rules brought up to date with Qixi's (${what || "layers"})`);
-      return { ...r, text: `${r.proposal ? "Proposed: bring" : "Brought"} the board's copy of ${cur.name} up to date with Qixi's: ${what || "its layers"}.\n${r.text}` };
+      const r = this.edit([{ op: "command", command: { op: "set_technology", technology: next } }], actor, opts.why ?? `${cur.id}'s rules brought up to date with Zhinü's (${what || "layers"})`);
+      return { ...r, text: `${r.proposal ? "Proposed: bring" : "Brought"} the board's copy of ${cur.name} up to date with Zhinü's: ${what || "its layers"}.\n${r.text}` };
     }
     const ops: PlaceOp[] = [{ op: "command", command: { op: "set_technology", technology: next } }];
     return this.edit(ops, actor, opts.why ?? `technology ${cur.id} → ${next.id}`);

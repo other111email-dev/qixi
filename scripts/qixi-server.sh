@@ -43,7 +43,7 @@ say() {
   if [ -z "$NO_BROWSER" ] && command -v notify-send >/dev/null; then notify-send -i "$REPO/apps/zhinu/web/public/icon.svg" "Qixi server" "$1" || true; fi
 }
 answers() { curl -s -o /dev/null --max-time 2 "$URL"; }
-# The Qixi server marks every answer with x-qixi-server; an older server without 3D doesn't.
+# The Qixi server marks every answer with x-qixi-server; an older Zhinü-only server doesn't.
 is_qixi_up() { curl -s -I --max-time 2 "$URL/" 2>/dev/null | grep -qi '^x-qixi-server:'; }
 # Which pages the running server serves (x-qixi-pages: built, dev or none); empty for a server of before batch 41.
 pages_mode() { curl -s -I --max-time 2 "$URL/" 2>/dev/null | tr -d '\r' | sed -n 's/^[xX]-[qQ]ixi-[pP]ages: *//p' | head -1; }
@@ -132,7 +132,7 @@ stop_all() {
 start_all() {
   if answers; then
     if ! is_qixi_up; then
-      say "An older server is running on port $PORT (before the Qixi server). Run: $0 restart"
+      say "An older Zhinü server is running on port $PORT (before the Qixi server). Run: $0 restart"
       [ "$OPEN" = "/" ] || return 1
     elif [ "$(pages_mode)" = built ] && [ "${QIXI_REBUILD:-1}" != 0 ] && [ -z "${QIXI_DIST_ZHINU:-}${QIXI_DIST_NIULANG:-}" ]; then
       use_node
@@ -191,10 +191,10 @@ case "${1:-start}" in
     if is_qixi_up; then
       m=$(pages_mode)
       case "$m" in built) m="built pages (dist/)" ;; dev) m="Vite dev mode" ;; none) m="no pages" ;; *) m="pages unknown" ;; esac
-      echo "Qixi server: running on port $PORT (pid $pid, $m): open $URL/ (3D on a page of its own: $URL/niulang/)"
-    else echo "Qixi server: port $PORT has an older server without 3D (pid $pid); restart switches to the Qixi server"; fi
+      echo "Qixi server: running on port $PORT (pid $pid, $m): Zhinü at $URL/, Niulang at $URL/niulang/"
+    else echo "Qixi server: port $PORT has an older Zhinü-only server (pid $pid); restart switches to the Qixi server"; fi
     o=$(listener "$OLD_NIULANG_PORT")
-    [ -n "$o" ] && cmdline "$o" | grep -q vite && echo "The separate 3D server of earlier versions is still on port $OLD_NIULANG_PORT (pid $o): stop removes it."
+    [ -n "$o" ] && cmdline "$o" | grep -q vite && echo "Niulang's own server of earlier versions is still on port $OLD_NIULANG_PORT (pid $o): stop removes it."
     true
     ;;
   start)

@@ -5,7 +5,7 @@
  * Hardware know-how (enriching a netlist, fault libraries) is Zhinü's, not
  * the engine's; a knowledge base's own conventions live in the knowledge base.
  */
-export const KB_GUIDE = `# Working in a Qixi knowledge base
+export const KB_GUIDE = `# Working in a Zhinü knowledge base
 
 A knowledge base is a folder of ordinary files (Markdown, JSON, JSONL, and anything else) that the
 engine turns into a graph. You can read and write the files directly; the engine indexes them.

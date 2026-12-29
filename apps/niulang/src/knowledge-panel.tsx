@@ -29,7 +29,7 @@ export function KnowledgePanel(p: IDockviewPanelProps<KnowledgeTarget>) {
     const item = s.items.find((i) => i.dir === cell.dir);
     const inNiulang = () => {
       if (!item) {
-        say(`${cell.name} has no 3D view.`);
+        say(`${cell.name} has no 3D cell in Niulang.`);
         return undefined;
       }
       if (s.selected !== item.id) {
@@ -52,7 +52,7 @@ export function KnowledgePanel(p: IDockviewPanelProps<KnowledgeTarget>) {
         return it && openSketch({ sketch: a.id, item: it.id });
       }
       case "drawing":
-        if (!item) return say(`${cell.name} has no drawing.`);
+        if (!item) return say(`${cell.name} has no drawing in Niulang.`);
         return void s.client.call("niulang.drawing.list", { item: item.id }).then((list) => {
           const id = list[0]?.id;
           if (!id) return say(`${cell.name} has no drawing yet: Add a view… › Drawing makes one.`);

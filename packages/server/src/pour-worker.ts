@@ -11,7 +11,7 @@ import { fillZones, migrateLayout, resolveRules, type RuleInputs } from "@zhinu/
 const PROTOCOL = "qixi-worker/1"; // @zhinu/core WORKER_PROTOCOL
 const send = (msg: unknown) => process.stdout.write(`${JSON.stringify(msg)}\n`);
 
-send({ type: "ready", protocol: PROTOCOL, title: "Qixi zone filler", lines: ["filler: after KiCad's ZONE_FILLER (D0286)"] });
+send({ type: "ready", protocol: PROTOCOL, title: "Zhinü zone filler", lines: ["filler: after KiCad's ZONE_FILLER (D0286)"] });
 const rl = createInterface({ input: process.stdin });
 rl.on("line", (line) => {
   let msg: { type: string; id?: string; method?: string; params?: unknown };

@@ -102,7 +102,7 @@ describe("the maker's STEP is the 3D model (batch 37 s4)", () => {
       const rev0 = lib().cells["M-01"]!.revision;
       const back = await b.call("niulang.library.add", { item: m1 });
       expect(back).toMatchObject({ revised: true, revision: rev0 + 1 });
-      expect(back.text).toMatch(/Qixi wrote none/);
+      expect(back.text).toMatch(/Niulang wrote none/);
       expect(back.text).toMatch(/earlier copy is in the trash/);
       expect(stored("M-01")).toEqual({ file: "M-01/views/3d/imported/M-01.step", hash: makerSha.slice(0, 16) });
       expect(existsSync(join(dir, copyRel))).toBe(false);
@@ -159,7 +159,7 @@ describe("the maker's STEP is the 3D model (batch 37 s4)", () => {
       writeFileSync(join(dir, n1Src), JSON.stringify({ file: n1Step, source: { kind: "niulang-from-datasheet" }, status: "candidate" }));
       const tidy = await b.call("niulang.library.add", { item: n1 });
       expect(tidy).toMatchObject({ revised: false });
-      expect(tidy.text).toMatch(/earlier STEP made in Qixi is in the trash/);
+      expect(tidy.text).toMatch(/earlier STEP made in Niulang is in the trash/);
       expect(readdirSync(join(libDir, "N-01", "views", "3d", "imported"))).toEqual(["N-01-3d.step"]);
       expect(trashOf(n1Step)).toHaveLength(2);
 

@@ -42,7 +42,7 @@ Where a later file contradicts an earlier shared one, the shared one wins; say s
 - Before proposing a change, look for \`attempt\` nodes and superseded decisions about the same parts, nets and
   groups (\`kb_about\`): it may have been tried already, and why it didn't work is written there. When a change is
   reverted or a branch dropped, ask "why are we dropping this?" and record an attempt (on main).
-- Ids such as Q0005, D0108 or N0005 are Qixi's own decision records (the whole app, the electronics side, the 3D side): their
+- Ids such as Q0005, D0108 or "Niulang D0005" are Qixi's own decision records (the suite, Zhinü, Niulang): their
   titles and status are listed in Qixi's DECISIONS.md. This knowledge base's own decisions are in its \`knowledge/\`.
 - How ids, \`about\`, links and the index work: \`zhinu kb guide\`. Write nodes with \`zhinu kb write\` (or the
   kb_write MCP tool); after changing files directly, run \`zhinu kb check .\` and fix what it reports.

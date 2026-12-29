@@ -80,10 +80,10 @@ describe("technology files (D0410)", () => {
   it("reads a bare Technology (a layout's copy) as version 0, and refuses newer versions and bad citations", () => {
     expect(readTechnologyFile(JSON.stringify(oldOf("jlc-2layer-1.6mm"))).technology).toEqual(oldOf("jlc-2layer-1.6mm"));
     const raw = JSON.parse(writeTechnologyFile({ technology: JLC_2LAYER, proposals: [] }));
-    expect(() => readTechnologyFile({ ...raw, schemaVersion: 4 })).toThrow(/version 4 is not one this Qixi reads/);
+    expect(() => readTechnologyFile({ ...raw, schemaVersion: 4 })).toThrow(/version 4 is not one this Zhinü reads/);
     // v2 (D0449) reads as v3 (Q0010: the folder; nothing inside changed); a kind the layout doesn't read is refused here, listed by its header.
     expect(readTechnologyFile({ ...raw, format: "zhinu-technology", schemaVersion: 2 }).technology.id).toBe(raw.id);
-    expect(() => readTechnologyFile({ ...raw, format: "zhinu-technology", schemaVersion: 3, kind: "sheet-metal" })).toThrow(/sheet-metal technology isn't one Qixi's layout reads/);
+    expect(() => readTechnologyFile({ ...raw, format: "zhinu-technology", schemaVersion: 3, kind: "sheet-metal" })).toThrow(/sheet-metal technology isn't one Zhinü's layout reads/);
     expect(readTechnologyHeader({ format: "zhinu-technology", schemaVersion: 3, id: "x", name: "X", kind: "sheet-metal" })).toMatchObject({ id: "x", kind: "sheet-metal", layout: false });
     expect(() => readTechnologyFile({ ...raw, rules: [{ ...raw.rules[0], cite: { source: "nowhere" } }] })).toThrow(/cites source "nowhere"/);
     expect(() => readTechnologyFile({ ...raw, rules: [raw.rules[0], raw.rules[0]] })).toThrow(/two rules with id/);

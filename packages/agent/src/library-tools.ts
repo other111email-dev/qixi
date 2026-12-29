@@ -16,6 +16,7 @@ import {
 } from "@zhinu/core";
 import { z } from "zod";
 import { BLOCK_FIELD, blockParts, blockSpot, findBlock } from "./sketch-tools.ts";
+import { choiceText, nameAsValue } from "./part-value.ts";
 import { partFromPolicy, policyText, standInPorts } from "./datasheet-first.ts";
 import { checkOnPage, fmtPt, pageMode, pinsText, snapMm, stubbedPlace, type ToolContext, type ToolDef } from "./tools.ts";
 
@@ -111,9 +112,11 @@ interface PlaceRequest extends PlaceArgs {
 }
 
 /** Place a library cell through the session (libraries.place): its symbol, fields and binding, with `why` on the binding. */
-async function placeCellTool(ctx: ToolContext, r: PlaceRequest): Promise<{ ref: string; text: string; proposed: boolean }> {
+async function placeCellTool(ctx: ToolContext, asked: PlaceRequest): Promise<{ ref: string; text: string; proposed: boolean }> {
   const project = await design(ctx);
-  const { cell } = await ctx.call("libraries.cell", { library: r.library, cell: r.cell });
+  const { cell } = await ctx.call("libraries.cell", { library: asked.library, cell: asked.cell });
+  const { value, ...others } = asked.parameters, unsaid = nameAsValue(cell, value);
+  const r = unsaid ? { ...asked, parameters: others as Record<string, string> } : asked;
   const symbol = symbolFor(cell, r.parameters, r.pins);
   const { file, at, wires, note } = await spotFor(ctx, project, symbol, r);
   const placed = await ctx.call("libraries.place", {
@@ -125,16 +128,13 @@ async function placeCellTool(ctx: ToolContext, r: PlaceRequest): Promise<{ ref: 
   if (r.block && placed.uuid) await ctx.call("dispatch", { commands: [{ type: "symbol.setField", args: { uuid: placed.uuid, name: BLOCK_FIELD, value: r.block } }] as never, why: `part of sketch block ${r.block}` });
   const p2 = await design(ctx);
   const ref = placed.reference ?? Object.values(p2.sheets).flatMap((d) => d.symbols).find((s) => s.uuid === placed.uuid)?.annotations[0]?.reference ?? "";
-  if (!placed.uuid || !ref) return { ref: "", proposed: true, text: `Proposed ${r.library}:${r.cell} at ${fmtPt(at)} (your edits are proposals the person reviews; it's on the sheet once kept).` };
+  if (!placed.uuid || !ref) return { ref: "", proposed: true, text: `Proposed ${r.library}:${r.cell} at ${fmtPt(at)} (your edits are proposals the person reviews; it's on the sheet once kept).${unsaid ?? ""}` };
   // Off-board (Qixi Q0023, b6): kept off the layout; the board-side mate is its own part with its own BOM line.
   const off = placed.offBoard ? ` Off-board (Exclude from board: not on the layout or the pick-and-place, still on the BOM)${placed.offBoard.plugsInto ? `; it plugs into ${placed.offBoard.plugsInto}` : ""}${placed.offBoard.mate ? `: place the board-side mate ${placed.offBoard.mate.library}:${placed.offBoard.mate.cell} (place_library_part) and wire its pins to ${ref}'s nets` : placed.offBoard.plugsInto ? ": place the board-side connector it mates with" : ""}.` : "";
-  return { ref, proposed: false, text: `${ref} (${r.library}:${r.cell}${r.parameters["value"] && cell.kind !== "nport" ? ` ${r.parameters["value"]}` : ""}${placed.fallback ? ", from a fallback library" : ""}) at ${fmtPt(at)}.${placed.uuid ? note : ""}${off} Pins: ${pinsText(p2, ref)}` };
+  return { ref, proposed: false, text: `${ref} (${r.library}:${r.cell}${r.parameters["value"] && cell.kind !== "nport" ? ` ${r.parameters["value"]}` : ""}${placed.fallback ? ", from a fallback library" : ""}) at ${fmtPt(at)}.${unsaid ?? ""}${placed.uuid ? note : ""}${off} Pins: ${pinsText(p2, ref)}` };
 }
 
-/** The values a parameter takes, when it is a list: said before an agent has to run into it. */
-const LISTED = 12;
-const choicesText = (m: PartMatch) => Object.entries(m.choices ?? {}).map(([name, c]) =>
-  ` · ${name}: ${c.values.slice(0, LISTED).join(" | ")}${c.values.length > LISTED ? ` | … (${c.values.length}, up to ${c.values.at(-1)})` : ""}${c.default !== undefined ? ` (default ${c.default})` : ""}`).join("");
+const choicesText = (m: PartMatch) => Object.entries(m.choices ?? {}).map(([name, c]) => ` · ${choiceText(name, c)}`).join("");
 
 const matchLine = (m: PartMatch, i: number) =>
   `${i + 1}. ${m.library}:${m.cell} (${m.kind}) ${m.description}${m.package ? ` · package ${m.package}${m.footprint ? ` → ${m.footprint}` : ""}` : ""} · ${m.pinCount} pins${m.mpn ? ` · MPN ${m.mpn}` : m.generic ? " · generic" : ""}${m.lcsc ? ` · LCSC ${m.lcsc}` : ""}${m.fallback ? " · fallback library" : ""}${m.allowed ? "" : " · NOT ALLOWED (stack says never)"} · ${m.verification}${choicesText(m)}`;
@@ -209,7 +209,7 @@ const AUTHOR_TOOLS: ToolDef[] = [
       mpn: z.string().optional(),
       lcsc: z.string().optional().describe('LCSC / JLC number, e.g. "C25804"'),
       replace: z.boolean().default(false).describe("Replace a cell of the same name"),
-      off_board: z.boolean().optional().describe("A bought part that isn't soldered to the board (a solenoid, a panel, a fan, a motor; Qixi Q0023): no footprint on it; placed with Exclude from board, still on the BOM. A footprint given is never thrown away (D0515): the mate's own isn't kept twice, else it becomes its own connector cell (a proposal) the mate points at; one that isn't a connector's is refused: ask the person"),
+      off_board: z.boolean().optional().describe("A bought part that isn't soldered to the board (a solenoid, a panel, a fan, a motor; Qixi Q0023): no footprint on it; placed with Exclude from board, still on the BOM. A footprint given is never thrown away (Zhinü D0515): the mate's own isn't kept twice, else it becomes its own connector cell (a proposal) the mate points at; one that isn't a connector's is refused: ask the person"),
       off_board_footprint: z.enum(["cell", "trash"]).optional().describe("Only when the person chose, after a refusal: an off-board part's footprint that isn't a connector's becomes its own cell, or goes to the Qixi trash. The answer and the revision note say an agent passed it"),
       plugs_into: z.string().optional().describe('For an off-board part: the connector its lead ends in, in words ("JST PH 2-pin header")'),
       mate: z.string().optional().describe('For an off-board part: the board-side mate\'s cell as library:cell ("parts:B2B-PH-K-S"), offered for placing beside it'),
@@ -328,7 +328,7 @@ export const LIBRARY_TOOLS: ToolDef[] = [
   ...AUTHOR_TOOLS,
   tool(
     "find_library_part",
-    "Find parts through this cell's library stack (D0206): libraries in priority order (each prefer / fallback / never; Qixi's generic library is always there), by kind, value, package, pins and words. Only parts of the kind asked for, with those pins. A parameter that takes only certain values (an LED's colour) is listed with them. To place one use place_library_part (which also falls back by itself when nothing matches).",
+    "Find parts through this cell's library stack (D0206): libraries in priority order (each prefer / fallback / never; Zhinü's generic library is always there), by kind, value, package, pins and words. Only parts of the kind asked for, with those pins. A parameter that takes only certain values (an LED's colour) is listed with them. To place one use place_library_part (which also falls back by itself when nothing matches).",
     { ...Query, limit: z.number().int().min(1).max(50).default(10) },
     async (a, ctx) => {
       const q = queryOf(a);

@@ -68,7 +68,7 @@ test("Parts policy page: reorder a source, then back to the default", async ({ p
   const c = await open(page);
   try {
     await page.getByRole("button", { name: "Settings", exact: true }).click();
-    await page.getByLabel("Qixi settings", { exact: true }).getByRole("tab", { name: "Parts policy" }).click();
+    await page.getByLabel("Zhinü settings", { exact: true }).getByRole("tab", { name: "Parts policy" }).click();
     const section = page.getByRole("tabpanel", { name: "Parts policy" });
     await expect(section.getByText(/This is the default/)).toBeVisible();
     const fp = section.locator('[data-aspect="footprint"]');

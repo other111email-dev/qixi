@@ -48,7 +48,7 @@ export const CELL_TABLE_TOOLS: ToolDef[] = [
       kind: z.enum(["build", "simulation"]).optional(),
       basedOn: z.string().optional(),
       models: z.object({ rule: z.array(z.string()), mustRunIn: z.string().optional() }).optional(),
-      params: z.record(z.string(), z.string()).optional().describe("The cell's own parameter values (a mechanical part's configuration)"),
+      params: z.record(z.string(), z.string()).optional().describe("The cell's own parameter values (a Niulang configuration)"),
       notFitted: z.array(z.string()).optional(),
       changes: z.record(z.string(), RowChange).optional(),
       choices: z.record(z.string(), z.string().nullable()).optional(),

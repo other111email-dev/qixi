@@ -56,7 +56,7 @@ const NOBODY: PersonHere[] = [];
 const FROM: Record<string, string> = {
   attached: "this cell's board",
   kicad: "this cell's KiCad board",
-  layout: "this cell's own layout, edited in Qixi (layout/layout.json)",
+  layout: "this cell's own layout, edited in Zhinü (layout/layout.json)",
   file: "opened on its own, not linked to the cell",
   example: "example board, not linked to the cell",
   fab: "the fab files read back (Gerbers + drill), as a fab will see them",
@@ -470,7 +470,7 @@ function BoardPanelBody({ viewer, main, onTitle, row, prefs }: { viewer: BoardVi
   useEffect(() => {
     if (!canStart) return;
     return registerCommands([
-      ...(own ? [{ id: "board.start.board", title: "Edit this board in Qixi (start its own layout from the board file)", words: ["layout", "edit board", "native layout", "own board"], where: "Layout", run: () => start("board") }] : []),
+      ...(own ? [{ id: "board.start.board", title: "Edit this board in Zhinü (start its own layout from the board file)", words: ["layout", "edit board", "native layout", "own board"], where: "Layout", run: () => start("board") }] : []),
       { id: "board.start.schematic", title: "Place by schematic (start the cell's own layout from the schematic)", words: ["layout", "new board", "place parts", "pcb"], where: "Layout", run: () => start("schematic") },
       { id: "board.start.gf180", title: "Start a chip cell (GF180MCU) as the cell's layout", words: ["ic", "chip", "layout", "gf180", "cell"], where: "Layout", run: () => start("blank", "gf180mcu") },
     ]);
@@ -684,7 +684,7 @@ function BoardPanelBody({ viewer, main, onTitle, row, prefs }: { viewer: BoardVi
       </div>
       {canStart && (own || sketchShown || !board) && (
         <div className="board-start" role="note">
-          {own ? <>Edit this board here: <button className="link" onClick={() => start("board")}>start Qixi's own layout from it</button> · or </> : <>No layout of its own yet: </>}
+          {own ? <>Edit this board here: <button className="link" onClick={() => start("board")}>start Zhinü's own layout from it</button> · or </> : <>No layout of its own yet: </>}
           <button className="link" onClick={() => start("schematic")}>place by schematic</button>
           <span className="muted"> (or / for more)</span>
         </div>

@@ -56,7 +56,7 @@ const num = metres;
  * a bundle of parallel bars: 48 % too much inductance). Points that are one electrically are joined by links instead.
  */
 export function writeBars(p: BarProblem, hz: number): string {
-  const out = ["* written by Qixi (D0535)", ".units m", `.default sigma=${num(p.sigma)}`];
+  const out = ["* written by Zhinü (D0535)", ".units m", `.default sigma=${num(p.sigma)}`];
   p.nodes.forEach(([x, y, z], i) => out.push(`N${i} x=${num(x)} y=${num(y)} z=${num(z)}`));
   p.segments.forEach((s, i) => {
     const more = [
@@ -97,7 +97,7 @@ export interface BarResult {
 /** Reads fasterhenry's JSON (its docs/output-formats.md, schema_version 1): impedances in ohms at each frequency. */
 export function readBars(json: string, ports: number): BarResult {
   const j = JSON.parse(json) as { schema_version?: number; frequencies_hz?: number[]; impedance_ohm?: { re: number; im: number }[][][] };
-  if (j.schema_version !== 1) throw new Error(`fasterhenry's result is format ${String(j.schema_version)}; this Qixi reads format 1`);
+  if (j.schema_version !== 1) throw new Error(`fasterhenry's result is format ${String(j.schema_version)}; this Zhinü reads format 1`);
   const hz = j.frequencies_hz?.[0], z = j.impedance_ohm?.[0];
   if (hz === undefined || z?.length !== ports || z.some((r) => r.length !== ports || r.some((v) => !Number.isFinite(v.re) || !Number.isFinite(v.im)))) throw new Error("fasterhenry's result can't be read");
   return { hz, r: z.map((row) => row.map((v) => v.re)), l: hz > 0 ? z.map((row) => row.map((v) => v.im / (2 * Math.PI * hz))) : null };
@@ -143,7 +143,7 @@ const LINKS = 0.006;
 /** The problem as one FasterCap input file. Conductors are named c0, c1, … (names of nets may hold anything). */
 export function writePanels(p: CapProblem, scale: number): string {
   const num = (v: number) => metres(v * scale);
-  const main: string[] = ["* written by Qixi (D0535)"];
+  const main: string[] = ["* written by Zhinü (D0535)"];
   const files: string[] = [];
   let n = 0;
   const file = (id: string, panels: Panel[]) => {

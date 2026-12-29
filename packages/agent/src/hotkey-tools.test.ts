@@ -30,7 +30,7 @@ function session() {
 it("says Niulang's keys when asked for Niulang, Zhinü's otherwise", async () => {
   const { ctx } = session();
   const nl = await runTool("get_hotkeys", { app: "niulang" }, ctx);
-  expect(nl).toMatch(/^Keys in 3D:/);
+  expect(nl).toMatch(/^Niulang's keys:/);
   expect(nl).toMatch(/fit: 3D view: fit everything in view — F or Home/);
   expect(nl).toMatch(/help: Show hotkeys — \?/);
   expect(nl).not.toMatch(/wire/);
@@ -41,11 +41,11 @@ it("says Niulang's keys when asked for Niulang, Zhinü's otherwise", async () =>
 it("changes and resets Niulang's keys in its own prefs, leaving Zhinü's alone", async () => {
   const { ctx, sets, prefs } = session();
   const said = await runTool("set_hotkey", { app: "niulang", action: "fit", keys: ["t"] }, ctx);
-  expect(said).toMatch(/3D: 3D view: fit everything in view: T\. Taken from: 3D view: see through on\/off/);
+  expect(said).toMatch(/Niulang: 3D view: fit everything in view: T\. Taken from: 3D view: see through on\/off/);
   expect(sets.at(-1)).toEqual({ keymaps: { niulang: { fit: ["t"], seeThrough: [] } } });
   expect(prefs().keymap).toEqual({ wire: ["ctrl+w"] });
   await expect(runTool("set_hotkey", { app: "niulang", action: "wire", keys: ["w"] }, ctx)).rejects.toThrow(/no action "wire"/);
-  expect(await runTool("reset_hotkeys", { app: "niulang" }, ctx)).toMatch(/3D: hotkeys reset/);
+  expect(await runTool("reset_hotkeys", { app: "niulang" }, ctx)).toMatch(/Niulang's hotkeys reset/);
   expect(prefs().keymaps?.niulang).toEqual({}); // Reset clears the changes (batch 27 e21, D0486): the defaults apply
-  expect(await runTool("set_hotkey", { action: "wire", keys: ["ctrl+alt+w"] }, ctx)).toMatch(/^Schematic: Draw a wire: Ctrl\+Alt\+W/);
+  expect(await runTool("set_hotkey", { action: "wire", keys: ["ctrl+alt+w"] }, ctx)).toMatch(/^Zhinü: Draw a wire: Ctrl\+Alt\+W/);
 });

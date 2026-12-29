@@ -22,7 +22,7 @@ import { projectForRow } from "../cell-table-host.ts";
 /** A sim deck's relative include, read from the sims folder (`../circuit.cir` is the design's circuit; Qixi Q0008 puts the two in different views). */
 const simInclude = (dir: string, p: string) => resolvePath(placeOf(dir, posix.normalize(`${SIMS_DIR}/${p.replace(/\\/g, "/")}`)));
 import {
-  type Actor, railLevel, unsourcedRails, unsourcedText, quickStandIns, type StandInAssignment, DIGITAL_FILE, spiceLogicalLines, startsControl, actorLabel, isAutoStandInNote, dcSourcesIn, genericModelEntries, autoStandIn, genericModelFiles, buildRunDeck, buildSpice, netlistRefusal, checksPass, CIRCUIT_FILE, describeAnalysis, type Engine, fnv1a64, isUsable, LIBRARY_MODEL_FIELD, type Methods, modelForPart, modelPinChecksFor, modelPinCheckText, modelStatus, newSimText, type Project, reviewLevel, runFromDeck, SCRATCH_SIM, DECK_FILE, LOG_FILE, RAW_FILE, RESULTS_FILE, RUN_FILE, resultLineText, type RunRecordV2, simPaths, SIM_RUNS_DIR, SIM_CIRCUIT_INCLUDE, SIM_SETUP_FILE, type PointSettings, ITEM_FIELD, setFormLines, SIM_KEEP_RAW_DEFAULT,
+  type Actor, railLevel, unsourcedRails, unsourcedText, quickStandIns, type StandInAssignment, DIGITAL_FILE, spiceLogicalLines, startsControl, actorLabel, AUTO_STAND_IN_NOTE, dcSourcesIn, genericModelEntries, autoStandIn, genericModelFiles, buildRunDeck, buildSpice, netlistRefusal, checksPass, CIRCUIT_FILE, describeAnalysis, type Engine, fnv1a64, isUsable, LIBRARY_MODEL_FIELD, type Methods, modelForPart, modelPinChecksFor, modelPinCheckText, modelStatus, newSimText, type Project, reviewLevel, runFromDeck, SCRATCH_SIM, DECK_FILE, LOG_FILE, RAW_FILE, RESULTS_FILE, RUN_FILE, resultLineText, type RunRecordV2, simPaths, SIM_RUNS_DIR, SIM_CIRCUIT_INCLUDE, SIM_SETUP_FILE, type PointSettings, ITEM_FIELD, setFormLines, SIM_KEEP_RAW_DEFAULT,
   plainRelativePath, includePathOf, SIMS_DIR, SimAnalysis, simFieldsOf, simFilePath, simFileRisks, simForm, type SimModelEntry, type SimModelInfo, SimModelWrite, type SimPartInfo, type SimRun, SimStep, simTextHash, type SpiceNetlist, STAND_IN_NOTE_FIELD, standInById, standInOfFields, standInParams, standIns as STAND_INS, suggestStandIns, type SymbolInstance,
 } from "@zhinu/core";
 import { cleanRuns, listRuns, outOfDate, removeRun, writeCircuit } from "./files.ts";
@@ -194,7 +194,7 @@ function partInfo(p: Project, symbol: string, n: SpiceNetlist, library: SimModel
     ...(miss ? { why: miss.why } : n.inert.includes(ref) ? { why: "no electrical role (fewer than two connected pins), so it's left out" } : {}),
     lines: els.flatMap((e) => e.lines),
     defs: [...new Set(els.flatMap((e) => e.defs ?? []))],
-    ...(a && s ? { standIn: { id: s.id, label: s.label, description: s.description, params: s.params.map((x) => ({ name: x.name, value: params[x.name] ?? x.default, ...(x.unit ? { unit: x.unit } : {}), description: x.description })), ...(a.why ? { note: a.why } : {}), auto: isAutoStandInNote(a.why) } } : {}),
+    ...(a && s ? { standIn: { id: s.id, label: s.label, description: s.description, params: s.params.map((x) => ({ name: x.name, value: params[x.name] ?? x.default, ...(x.unit ? { unit: x.unit } : {}), description: x.description })), ...(a.why ? { note: a.why } : {}), auto: a.why === AUTO_STAND_IN_NOTE } } : {}),
     simFields,
     options: {
       standIns: STAND_INS.map((x) => ({ id: x.id, label: x.label, suggested: suggested.includes(x.id) })).sort((x, y) => Number(y.suggested) - Number(x.suggested)),
@@ -382,7 +382,7 @@ export function simHandlers(host: SimHost): Handlers {
   };
   /** The nodes the circuit's parts are on, for the board's capacitance (D0535): one on any other node would leave it floating. */
   const deckNodes = (n: ReturnType<typeof netlistOf>): DeckNodes => ({ nodes: n.nodes, used: new Set(n.elements.flatMap((x) => x.pins.map((p) => p.node.toLowerCase()))), digital: new Set(n.digital.map((d) => d.node.toLowerCase())) });
-  const addedText = (devices: string, copper: string[] | undefined) => [...(devices ? [devices] : []), ...(copper ? ["* The board's capacitance (Qixi, D0535)", ...copper] : [])].join("\n");
+  const addedText = (devices: string, copper: string[] | undefined) => [...(devices ? [devices] : []), ...(copper ? ["* The board's capacitance (Zhinü, D0535)", ...copper] : [])].join("\n");
   const withAdded = (circuit: string, extra: string) => (extra ? `${circuit.replace(/\n\.end\s*$/i, "").trimEnd()}\n${extra}\n.end\n` : circuit);
   /** The capacitors a run would add now; undefined when it would be refused. */
   const boardLinesNow = (n: ReturnType<typeof netlistOf>): string[] | undefined => {
@@ -477,7 +477,7 @@ export function simHandlers(host: SimHost): Handlers {
         if (id) parts.push({ symbol: m.symbolId, standIn: id, ref: m.ref });
       }
       if (parts.length) {
-        e.dispatch(actor, { type: "sim.standins.apply", args: { parts: parts.map(({ symbol, standIn }) => ({ symbol, standIn, params: {} })) } }, { why: `Add stand-in models for ${parts.map((p) => p.ref).join(", ")} (Qixi's automatic choice when simulating; unverified)` });
+        e.dispatch(actor, { type: "sim.standins.apply", args: { parts: parts.map(({ symbol, standIn }) => ({ symbol, standIn, params: {} })) } }, { why: `Add stand-in models for ${parts.map((p) => p.ref).join(", ")} (Zhinü's automatic choice when simulating; unverified)` });
         netlist = netlistOf(false, va.failed.map((f) => f.id), undefined, undefined, opts.config, hasDc ? dcSources : undefined, opts.fill);
         for (const p of parts) {
           const el = netlist.elements.find((x) => x.ref === p.ref && x.source === "stand-in");
@@ -505,7 +505,7 @@ export function simHandlers(host: SimHost): Handlers {
     if (devices.length && !opts.fill?.saveIn) {
       const f = join(dirname(placeOf(dir, CIRCUIT_FILE)), "devices.cir");
       mkdirSync(dirname(f), { recursive: true });
-      writeFileSync(f, `* The devices this testbench places, as subcircuits (made by Qixi from their schematics, Q0016)\n${deviceText}`);
+      writeFileSync(f, `* The devices this testbench places, as subcircuits (made by Zhinü from their schematics, Q0016)\n${deviceText}`);
     }
     // The deck itself, checked like a sim file an agent wrote (D0124 review, batch 33): it never runs with a line that reaches outside.
     const refusal = netlistRefusal(netlist);
@@ -526,7 +526,7 @@ export function simHandlers(host: SimHost): Handlers {
     const elementName = (ref: string) => netlist.elements.find((x) => x.ref.toUpperCase() === ref.toUpperCase() || x.name.toUpperCase() === ref.toUpperCase() || `${x.ref}${x.unit ?? ""}`.toUpperCase() === ref.toUpperCase())?.name;
     const standIns = netlist.elements.filter((x) => x.source === "stand-in" && (!x.unit || x.unit === "A")).map((x) => {
       const sym = symbolById(e.state, x.symbolId);
-      return { ref: x.ref, standIn: x.standIn?.id ?? "", summary: x.model.replace(/^stand-in: /, ""), auto: isAutoStandInNote(sym?.fields[STAND_IN_NOTE_FIELD]) };
+      return { ref: x.ref, standIn: x.standIn?.id ?? "", summary: x.model.replace(/^stand-in: /, ""), auto: (sym?.fields[STAND_IN_NOTE_FIELD] ?? "") === AUTO_STAND_IN_NOTE };
     });
     return { dir, netlist, rails, va, vaWarnings, info, added, circuit, circuitText, devices: bindings.filter((b) => b.cell), elementName, standIns, ...(verilog ? { verilog } : {}), simulator: `${info.version ?? "ngspice"} (${info.via})`, ...(opts.config ? { config: opts.config } : {}), ...(opts.fill ? { fill: opts.fill } : {}) };
   };
@@ -733,7 +733,7 @@ export function simHandlers(host: SimHost): Handlers {
         file = placeOf(dir, `${host.engine().state.rootFile.replace(/\.kicad_sch$/, "")}.cir`);
         // A snapshot for another simulator (D0140): said in the file, since simulations here use circuit.cir, not this.
         const [title, ...rest] = n.text.split("\n");
-        writeFileSync(file, [title, `* Snapshot exported ${new Date().toISOString()}: not used by Qixi's simulations, which include circuit.cir (always current).`, ...rest].join("\n"));
+        writeFileSync(file, [title, `* Snapshot exported ${new Date().toISOString()}: not used by Zhinü's simulations, which include circuit.cir (always current).`, ...rest].join("\n"));
         host.filesChanged();
       }
       return {

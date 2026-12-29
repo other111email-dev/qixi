@@ -215,8 +215,8 @@ export function registerOtherAppCommand(app: "zhinu" | "niulang"): () => void {
   void servedByQixi().then((yes) => {
     if (!yes || !live) return;
     const other = app === "zhinu"
-      ? { id: "qixi.openNiulang", title: "Open 3D on a page of its own", words: ["niulang", "牛郎", "mechanical", "cad", "3d", "enclosure", "other app"], path: "/niulang/" }
-      : { id: "qixi.openZhinu", title: "Open the main window (schematic and the rest)", words: ["zhinu", "zhinü", "织女", "schematic", "electronics", "circuit", "other app"], path: "/" };
+      ? { id: "qixi.openNiulang", title: "Open Niulang", words: ["niulang", "牛郎", "mechanical", "cad", "3d", "enclosure", "other app"], path: "/niulang/" }
+      : { id: "qixi.openZhinu", title: "Open Zhinü", words: ["zhinu", "zhinü", "织女", "schematic", "electronics", "circuit", "other app"], path: "/" };
     off = registerCommands([{ id: other.id, title: other.title, words: other.words, where: "Qixi", kind: "view", run: () => void window.open(new URL(kbAddress(other.path), location.origin).href, "_blank", "noopener") }]);
   });
   return () => {

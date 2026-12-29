@@ -37,7 +37,7 @@ its part's value or its net's wiring changes.
 
 export const GROUPS = [
   { name: "KiCad source", hint: "The original files, exactly as imported" },
-  { name: "Qixi project", hint: "How Qixi stores this cell (what a save would write)" },
+  { name: "Zhinü project", hint: "How Zhinü stores this cell (what a save would write)" },
   { name: "knowledge", hint: "The cell's knowledge" },
 ];
 
@@ -583,9 +583,9 @@ export function ZhinuProvider({ children, openFile }: { children: ReactNode; ope
     if (project) countPageMade("files");
     const native = nativeFiles();
     const plain = netlistText();
-    for (const [path, text] of Object.entries(native)) out.push(withSheet({ id: `zhinu/${path}`, group: "Qixi project", path, lang: path.endsWith(".json") || path.endsWith(".jsonl") ? "json" : "text", size: text.length }, path));
+    for (const [path, text] of Object.entries(native)) out.push(withSheet({ id: `zhinu/${path}`, group: "Zhinü project", path, lang: path.endsWith(".json") || path.endsWith(".jsonl") ? "json" : "text", size: text.length }, path));
     out.push({ id: "knowledge/README.md", group: "knowledge", path: "README.md", lang: "text", size: KNOWLEDGE_README.length });
-    if (plain) out.push({ id: `zhinu/derived/${NETLIST_FILE}`, group: "Qixi project", path: `derived/${NETLIST_FILE}`, lang: "json", size: plain.length });
+    if (plain) out.push({ id: `zhinu/derived/${NETLIST_FILE}`, group: "Zhinü project", path: `derived/${NETLIST_FILE}`, lang: "json", size: plain.length });
     return out;
   }, [sources, listingDue, disk ? undefined : project, disk ? undefined : netlist, savedPaths, instances, project?.sheets, project?.sketches, disk, folders, folderFiles, designInWorkspace, product?.dir]);
   const home = (p: string) => p.replace(/^\/home\/[^/]+|^\/Users\/[^/]+/, "~");
@@ -594,15 +594,15 @@ export function ZhinuProvider({ children, openFile }: { children: ReactNode; ope
   // The KiCad original: linked (re-import with Ctrl+Alt+I), unlinked, or gone (D0058).
   const setLinked = (linked: boolean) =>
     void src.client?.call("cell.setLinked", { linked }).then(
-      () => toast(linked ? "Linked to the KiCad original again: Ctrl+Alt+I brings its changes in." : "Unlinked: Qixi won't read the KiCad original any more. Its copy is complete on its own."),
+      () => toast(linked ? "Linked to the KiCad original again: Ctrl+Alt+I brings its changes in." : "Unlinked: Zhinü won't read the KiCad original any more. Its copy is complete on its own."),
       (e: Error) => toast(e.message),
     );
   const kicadOriginal = (s: NonNullable<FolderListing["source"]>) =>
     s.missing && !s.dir
-      ? { key: "source", name: "KiCad original", hint: "Gone", detail: "The KiCad original is gone. Qixi's copy is complete and opens on its own." }
+      ? { key: "source", name: "KiCad original", hint: "Gone", detail: "The KiCad original is gone. Zhinü's copy is complete and opens on its own." }
       : s.linked
-        ? { key: "source", name: "KiCad original", hint: `${home(s.dir)}${s.missing ? " (missing)" : ""}`, detail: `${home(s.dir)} (read-only: Qixi never changes it). Linked: Ctrl+Alt+I brings in changes made in KiCad.${s.missing ? " The file is missing right now." : ""}`, onReveal: reveal("source"), action: { label: "Unlink", title: "Never read the KiCad original again: Qixi's copy stands on its own", run: () => setLinked(false) } }
-        : { key: "source", name: "KiCad original", hint: home(s.dir), detail: `${home(s.dir)}. Unlinked: Qixi doesn't read it; its copy stands on its own.`, action: { label: "Link", title: "Allow bringing in changes made in KiCad (Ctrl+Alt+I)", run: () => setLinked(true) } };
+        ? { key: "source", name: "KiCad original", hint: `${home(s.dir)}${s.missing ? " (missing)" : ""}`, detail: `${home(s.dir)} (read-only: Zhinü never changes it). Linked: Ctrl+Alt+I brings in changes made in KiCad.${s.missing ? " The file is missing right now." : ""}`, onReveal: reveal("source"), action: { label: "Unlink", title: "Never read the KiCad original again: Zhinü's copy stands on its own", run: () => setLinked(false) } }
+        : { key: "source", name: "KiCad original", hint: home(s.dir), detail: `${home(s.dir)}. Unlinked: Zhinü doesn't read it; its copy stands on its own.`, action: { label: "Link", title: "Allow bringing in changes made in KiCad (Ctrl+Alt+I)", run: () => setLinked(true) } };
   // The roots in the order the person chose (D0139); a root with nothing to show here is left out.
   const groups = useMemo((): ExplorerGroup[] => {
     // The listing is on its way: the knowledge base, not the stand-in for a page without a server.
@@ -612,7 +612,7 @@ export function ZhinuProvider({ children, openFile }: { children: ReactNode; ope
       key: "design",
       name: label ?? "Cell folder",
       hint: disk.design?.exists ? home(disk.design.dir) : "Not saved yet",
-      ...(disk.design?.exists ? {} : { detail: `Not saved yet. Qixi keeps its copy in ${home(disk.design?.dir ?? "the knowledge base")} once you change something.` }),
+      ...(disk.design?.exists ? {} : { detail: `Not saved yet. Zhinü keeps its copy in ${home(disk.design?.dir ?? "the knowledge base")} once you change something.` }),
       ...(disk.design?.exists ? { onReveal: reveal("design") } : disk.workspace ? { onReveal: reveal("kb") } : {}),
     });
     const out: ExplorerGroup[] = [];
@@ -688,7 +688,7 @@ export function ZhinuProvider({ children, openFile }: { children: ReactNode; ope
       toast("Reading the KiCad files…");
       src.client
         .call("cell.reimport", {})
-        .then((r) => toast(r.summary.length ? `From KiCad (${r.from}): ${r.summary.slice(0, 6).join(", ")}${r.summary.length > 6 ? ` and ${r.summary.length - 6} more` : ""}.${r.keptFromZhinu ? ` Kept ${r.keptFromZhinu} thing${r.keptFromZhinu > 1 ? "s" : ""} made in Qixi.` : ""} Ctrl+Z undoes it.` : `No changes in KiCad (${r.from}).`))
+        .then((r) => toast(r.summary.length ? `From KiCad (${r.from}): ${r.summary.slice(0, 6).join(", ")}${r.summary.length > 6 ? ` and ${r.summary.length - 6} more` : ""}.${r.keptFromZhinu ? ` Kept ${r.keptFromZhinu} thing${r.keptFromZhinu > 1 ? "s" : ""} made in Zhinü.` : ""} Ctrl+Z undoes it.` : `No changes in KiCad (${r.from}).`))
         .catch((e: Error) => toast(`Re-import failed: ${e.message}`));
     },
     downloadBom: () => {

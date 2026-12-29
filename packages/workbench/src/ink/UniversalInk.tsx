@@ -1241,7 +1241,7 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
     ...(dk[a]?.[0] ? { key: dk[a][0] } : {}),
     strip: DRAW_STRIP.includes(a) ? ["drawing"] : [],
     // In 3D / flat needs a 3D window (Q0035); find a command shows why when there's none.
-    ...(a === "drawFaces" ? { disabled: () => (live.current.has3d ? false : "Open a 3D window first") } : {}),
+    ...(a === "drawFaces" ? { disabled: () => (live.current.has3d ? false : "Open a 3D window first (Niulang)") } : {}),
     run: () => { if (!drawMode.on) drawMode.set(true); live.current.drawAct(a); },
   })))), [dk, nested]);
   useEffect(() => {

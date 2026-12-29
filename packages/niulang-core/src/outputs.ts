@@ -180,7 +180,7 @@ const sub = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 
 /** Binary STL of placed meshes. */
-export function writeStl(parts: readonly PlacedMesh[], header = "Qixi STL"): Uint8Array {
+export function writeStl(parts: readonly PlacedMesh[], header = "Niulang STL"): Uint8Array {
   const tris = [...triangles(parts)];
   const buf = new ArrayBuffer(84 + 50 * tris.length);
   const dv = new DataView(buf);
@@ -292,7 +292,7 @@ const num = (x: number) => `${+x.toFixed(6)}`;
  * A 3MF package: one object per distinct mesh (`objects`), one build item per placed copy (`items`, by object
  * index, with a transform). Vertices shared within an object as the mesh gives them.
  */
-export function write3mf(objects: readonly { name: string; mesh: Mesh; colour?: string | undefined; /** Each B-rep face's colour (mesh.faces order, Niulang D0227): a colour per triangle. */ faces?: readonly (string | undefined)[] | undefined }[], items: readonly { object: number; transform?: Transform }[], title = "Qixi"): Uint8Array {
+export function write3mf(objects: readonly { name: string; mesh: Mesh; colour?: string | undefined; /** Each B-rep face's colour (mesh.faces order, Niulang D0227): a colour per triangle. */ faces?: readonly (string | undefined)[] | undefined }[], items: readonly { object: number; transform?: Transform }[], title = "Niulang"): Uint8Array {
   // Colours (Niulang D0213): one <basematerials> group (core spec 1.3 §4.1) holding each distinct colour as a <base>
   // with displaycolor "#RRGGBB"; an object points at its base with pid / pindex, which slicers read as its colour.
   // Per-face colours (Niulang D0227): each triangle points at its face's base with `p1` (core spec 1.3 §4.1.4.1: a
@@ -326,7 +326,7 @@ export function write3mf(objects: readonly { name: string; mesh: Mesh; colour?: 
     const m = [R[0]![0]!, R[1]![0]!, R[2]![0]!, R[0]![1]!, R[1]![1]!, R[2]![1]!, R[0]![2]!, R[1]![2]!, R[2]![2]!, T[0], T[1], T[2]];
     return `<item objectid="${it.object + first}" transform="${m.map(num).join(" ")}"/>`;
   });
-  const model = `<?xml version="1.0" encoding="UTF-8"?>\n<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><metadata name="Title">${xml(title)}</metadata><metadata name="Application">Qixi</metadata><resources>${group}${obj.join("")}</resources><build>${build.join("")}</build></model>\n`;
+  const model = `<?xml version="1.0" encoding="UTF-8"?>\n<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><metadata name="Title">${xml(title)}</metadata><metadata name="Application">Niulang</metadata><resources>${group}${obj.join("")}</resources><build>${build.join("")}</build></model>\n`;
   const types = `<?xml version="1.0" encoding="UTF-8"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>\n`;
   const rels = `<?xml version="1.0" encoding="UTF-8"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>\n`;
   return zipStore([{ name: "[Content_Types].xml", data: utf8(types) }, { name: "_rels/.rels", data: utf8(rels) }, { name: "3D/3dmodel.model", data: utf8(model) }]);
@@ -418,7 +418,7 @@ export function flattenOutline(o: FaceOutline): Edge2D[][] {
 }
 
 /** DXF R12 text of 2D edges (mm). */
-export function writeFaceDxf(wires: readonly (readonly Edge2D[])[], comment = "Qixi"): string {
+export function writeFaceDxf(wires: readonly (readonly Edge2D[])[], comment = "Niulang"): string {
   const L: (string | number)[] = [999, comment.replace(/\n/g, " "), 0, "SECTION", 2, "HEADER", 9, "$ACADVER", 1, "AC1009", 9, "$INSUNITS", 70, 4, 0, "ENDSEC", 0, "SECTION", 2, "ENTITIES"];
   const r = (x: number) => +x.toFixed(6);
   for (const w of wires) for (const e of w) {

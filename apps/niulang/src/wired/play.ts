@@ -24,5 +24,5 @@ export async function builtForPlay(program: string, calls: PlayCalls, building: 
   }
   if (r.buildState === "current" || r.code.build?.ok) return; // built, and the source changed again meanwhile: the run says it is old
   const first = r.code.build?.problems.find((x) => x.severity === "error");
-  throw new Error(`${p.code.title} didn't build${first ? `: ${first.text}` : ""}. The Code window shows the whole message`);
+  throw new Error(`${p.code.title} didn't build${first ? `: ${first.text}` : ""}. Zhinü's Code window shows the whole message`);
 }

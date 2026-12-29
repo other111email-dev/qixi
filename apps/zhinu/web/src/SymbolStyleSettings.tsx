@@ -35,7 +35,7 @@ export function SymbolStyleSettings() {
   };
   return (
     <>
-      <Setting id="symbol-style" label="Symbol style" scope="person" hint="For parts placed from Qixi's generic library, by you or your agent. JIS (Japan) and GB (China) draw IEC's symbols.">
+      <Setting id="symbol-style" label="Symbol style" scope="person" hint="For parts placed from Zhinü's generic library, by you or your agent. JIS (Japan) and GB (China) draw IEC's symbols.">
         <Chips label="Symbol style" value={mine.symbols ?? "ansi"} options={REGION} onPick={(v) => setMine({ ...mine, ...(v ? { symbols: v } : {}) })} />
       </Setting>
       <Setting id="rail-style" label="Supply rails drawn as" scope="person" hint="House style, not region: ground, earth and chassis have their own symbols.">

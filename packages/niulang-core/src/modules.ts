@@ -36,9 +36,9 @@ export const MODULES: readonly ModuleManifest[] = [
   },
   {
     id: "zhinu-link",
-    title: "Board in enclosure (schematic link)",
+    title: "Board in enclosure (Zhinü link)",
     core: false,
-    why: "only for projects with electronics; uses the boards and their knowledge kinds",
+    why: "only for projects with electronics; uses Zhinü's boards and knowledge kinds",
     methods: ["interface.add", "interface.propose", "fit.check", "across"],
     cli: ["fit", "across", "interface add", "interface propose"],
     paths: ["knowledge/interfaces.json", "knowledge/knowledge.jsonl"],
@@ -47,7 +47,7 @@ export const MODULES: readonly ModuleManifest[] = [
     id: "drawings",
     title: "Drawings",
     core: false,
-    why: "2D drawings of parts for shops that work from paper or PDF (N0174–N0178)",
+    why: "2D drawings of parts for shops that work from paper or PDF (Niulang D0174–D0178)",
     methods: ["drawing.create", "drawing.get", "drawing.list", "drawing.edit", "drawing.dimension", "drawing.view", "drawing.export"],
     cli: ["drawing"],
     paths: ["views/drawing/drawings.json", "views/drawing/derived/*.svg", "views/drawing/derived/*.pdf", "views/drawing/derived/*.dxf"], // the Drawing view (Niulang 0231)
@@ -56,7 +56,7 @@ export const MODULES: readonly ModuleManifest[] = [
     id: "sheet-metal",
     title: "Sheet metal",
     core: false,
-    why: "bent sheet parts and their flat patterns, for shops that cut and fold (N0184–N0188)",
+    why: "bent sheet parts and their flat patterns, for shops that cut and fold (Niulang D0184–D0188)",
     methods: ["sheet.flat"],
     cli: ["flat"],
     paths: ["exports/*-flat.dxf"],
@@ -65,7 +65,7 @@ export const MODULES: readonly ModuleManifest[] = [
     id: "checks",
     title: "Strength simulation",
     core: false,
-    why: "whether a part holds its load, for parts that carry one; needs Gmsh and CalculiX on the computer (N0251)",
+    why: "whether a part holds its load, for parts that carry one; needs Gmsh and CalculiX on the computer (Niulang 0251)",
     methods: ["strength.get", "strength.field", "strength.set", "strength.run", "strength.stop", "vibration.get", "vibration.field", "vibration.set", "vibration.run", "heat.get", "heat.field", "heat.time", "heat.set", "heat.run"],
     cli: ["strength", "vibration", "heat"],
     paths: ["views/3d/strength.json", "views/3d/derived/strength-*.json", "views/3d/vibration.json", "views/3d/derived/vibration-*.json", "views/3d/heat.json", "views/3d/derived/heat-*.json"],
@@ -74,7 +74,7 @@ export const MODULES: readonly ModuleManifest[] = [
     id: "motion",
     title: "Motion",
     core: false,
-    why: "whether a mechanism moves as meant, and what its motors need, for assemblies that move (N0258)",
+    why: "whether a mechanism moves as meant, and what its motors need, for assemblies that move (Niulang 0258)",
     methods: ["motion.get", "motion.frames", "motion.set", "motion.run", "motion.stop"],
     cli: ["motion"],
     paths: ["views/assembly/motion.json", "views/assembly/derived/motion-*.json"],
@@ -88,7 +88,7 @@ export const MODULES: readonly ModuleManifest[] = [
     cli: [],
     paths: ["views/3d/derived/exports/*.gcode"],
   },
-  ...(["mesh", "reverse", "naming-assist", "redline", "paper", "parts", "instructions"] as const).map((id) => ({ id, title: id, core: false, why: "planned (N0006 §3); nothing built yet", methods: [] as Method[], cli: [] as string[], paths: [] as string[] })),
+  ...(["mesh", "reverse", "naming-assist", "redline", "paper", "parts", "instructions"] as const).map((id) => ({ id, title: id, core: false, why: "planned (Niulang D0006 §3); nothing built yet", methods: [] as Method[], cli: [] as string[], paths: [] as string[] })),
 ];
 
 export const moduleOf = (method: Method): ModuleManifest | undefined => MODULES.find((m) => m.methods.includes(method));

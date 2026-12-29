@@ -412,7 +412,7 @@ export function WhiteboardPanel({ panelId, page: initial, onTitle }: { panelId: 
       if (pics.length) return void addPictures(pics, at);
       toast("No picture on the clipboard: copy one first (or press Ctrl+V over the whiteboard)");
     } catch {
-      toast("The browser didn't let Qixi read the clipboard: press Ctrl+V over the whiteboard instead");
+      toast("The browser didn't let Zhinü read the clipboard: press Ctrl+V over the whiteboard instead");
     }
   };
   /** Pictures among the design's files (the explorer's), for Insert photo. */

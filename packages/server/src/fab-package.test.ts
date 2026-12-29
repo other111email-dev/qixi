@@ -171,7 +171,7 @@ describe("writeJlcFabPackage (Zhinü's own writers, D0276)", () => {
     expect(r.zipped).toEqual(expect.arrayContaining(["jlc-demo-F_Cu.gtl", "jlc-demo-B_Cu.gbl", "jlc-demo-F_Mask.gts", "jlc-demo-B_Mask.gbs", "jlc-demo-F_Silkscreen.gto", "jlc-demo-F_Paste.gtp", "jlc-demo-Edge_Cuts.gm1", "jlc-demo-PTH.drl"]));
     expect(r.zipped.some((n) => /Fab|Courtyard|User/.test(n))).toBe(false);
     expect(readFileSync(r.cpl, "utf8")).toBe(r.assembly.cplCsv);
-    expect(r.text).toMatch(/written by Qixi's own writers/);
+    expect(r.text).toMatch(/written by Zhinü's own writers/);
     // D0412: how current the fab's rules are, in the notes (a board read from a .kicad_pcb has no fab source yet).
     expect(r.text).toContain(r.rulesChecked);
     expect(r.rulesChecked).toMatch(/rules/);

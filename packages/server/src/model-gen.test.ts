@@ -94,6 +94,6 @@ describe.skipIf(!have)("generated models on KiCad's footprints (installed KiCad 
 
   it("refuses footprints no generator covers, saying which exist", () => {
     const fp = libs.get("Package_TO_SOT_SMD:SOT-23")!;
-    expect(() => generateModel("Package_TO_SOT_SMD:SOT-23", fp)).toThrow(/No Qixi generator covers .*chip/);
+    expect(() => generateModel("Package_TO_SOT_SMD:SOT-23", fp)).toThrow(/No Zhinü generator covers .*chip/);
   });
 });

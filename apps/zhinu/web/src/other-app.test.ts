@@ -35,7 +35,7 @@ test("the open cell, kept just now under a new id, is found by what the server h
 
 test("with the add-on off it says why and opens where it is turned on", async () => {
   await open("/kb/p/knob-arm", () => { throw new Error("niulang.items.list belongs to the Niulang add-on, which is off"); });
-  expect(said.join()).toMatch(/3D window, which comes with the 3D add-on\. It is off/);
+  expect(said.join()).toMatch(/3D window, which comes with the Niulang add-on\. It is off/);
   expect(sent).toEqual([{ type: "zhinu-panel", detail: "features" }]);
 });
 

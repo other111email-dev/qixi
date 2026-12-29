@@ -21,7 +21,7 @@ export async function meshToImport(bytes: Uint8Array, format: MeshFormat, unit: 
   const F = format.toUpperCase();
   if (unit !== undefined && !Object.hasOwn(MESH_UNIT_MM, unit)) throw new Error(`the unit is mm or inch, not ${JSON.stringify(unit)}`);
   if (format === "3mf" && unit) throw new Error(`${name} is a 3MF, which says its own unit: leave the unit out`);
-  if (bytes.length > MESH_LIMITS.fileBytes) throw new Error(`${name} is ${Math.round(bytes.length / 1024 / 1024)} MB; the most Qixi takes is ${MESH_LIMITS.fileBytes / 1024 / 1024} MB`);
+  if (bytes.length > MESH_LIMITS.fileBytes) throw new Error(`${name} is ${Math.round(bytes.length / 1024 / 1024)} MB; the most Niulang takes is ${MESH_LIMITS.fileBytes / 1024 / 1024} MB`);
   const told = async <T>(reading: Promise<T>): Promise<T> => {
     try {
       return await reading;

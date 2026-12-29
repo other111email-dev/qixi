@@ -271,7 +271,7 @@ export function plotOpenWhy(text: string): string | undefined {
 export function checkPlot(raw: unknown): PlotData {
   const o = raw as Partial<PlotData> | null;
   if (!o || typeof o !== "object") throw new Error("Plot data must be an object");
-  if (o.schemaVersion !== undefined && o.schemaVersion !== PLOT_SCHEMA_VERSION) throw new Error(`Plot schemaVersion ${String(o.schemaVersion)} isn't supported (this Qixi reads ${PLOT_SCHEMA_VERSION})`);
+  if (o.schemaVersion !== undefined && o.schemaVersion !== PLOT_SCHEMA_VERSION) throw new Error(`Plot schemaVersion ${String(o.schemaVersion)} isn't supported (this Zhinü reads ${PLOT_SCHEMA_VERSION})`);
   const nums = (a: unknown, what: string): number[] => {
     if (!Array.isArray(a) || a.some((v) => typeof v !== "number" && v !== null)) throw new Error(`${what} must be an array of numbers`);
     return a.map((v) => (v === null ? NaN : (v as number)));

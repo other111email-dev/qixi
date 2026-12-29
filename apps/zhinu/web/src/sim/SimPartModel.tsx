@@ -103,7 +103,7 @@ export function SimPartModel({ symbol }: { symbol: string }) {
       <p>
         <b>{vl?.file ? "Runs its Verilog" : info.source === "fields" && info.firmware?.file ? "Runs its firmware" : SOURCE[info.source]}</b>
         {vl?.file ? "" : standIn ? `: ${standIn.label}` : info.model && info.source !== "stand-in" ? `: ${info.model}` : ""}
-        {standIn?.auto && <span className="sim-badge"> Qixi's automatic choice, unverified</span>}
+        {standIn?.auto && <span className="sim-badge"> Zhinü's automatic choice, unverified</span>}
       </p>
       {fw && (
         <div className="sim-firmware" role="group" aria-label={`Firmware of ${info.ref}`}>

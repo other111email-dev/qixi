@@ -202,7 +202,7 @@ function cdl(text: string, d: NetlistData) {
 }
 
 export function parseNetlist(text: string, format = detectNetlist(text)): NetlistData {
-  if (!format) throw new Error("Not a netlist format Qixi knows (Protel, OrCAD PCB II, Allegro, PADS, CADSTAR, CDL/SPICE)");
+  if (!format) throw new Error("Not a netlist format Zhinü knows (Protel, OrCAD PCB II, Allegro, PADS, CADSTAR, CDL/SPICE)");
   const d: NetlistData = { format, parts: [], nets: [], warnings: [] };
   ({ protel, orcadpcb2: orcad, allegro, pads, cadstar, cdl, edif: readEdifNetlist })[format](text, d);
   // Parts named only in nets (some formats list parts separately, some don't).
@@ -239,7 +239,7 @@ ${prop("Reference", prefix, top + 1.27)}
 ${prop("Value", value, -top - 1.27)}
 ${prop("Footprint", footprint, 0, true)}
 ${prop("Datasheet", "", 0, true)}
-${prop("Description", "Drawn by Qixi from a netlist", 0, true)}
+${prop("Description", "Drawn by Zhinü from a netlist", 0, true)}
 (symbol "${esc(name)}_0_1" (rectangle (start ${f(-w / 2)} ${f(top)}) (end ${f(w / 2)} ${f(-top)}) (stroke (width 0.254) (type default)) (fill (type background))))
 (symbol "${esc(name)}_1_1" ${pinsText.join(" ")})
 ))`;

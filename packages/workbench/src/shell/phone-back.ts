@@ -1,0 +1,46 @@
+/**
+ * The phone's Back button goes to the window seen before (Qixi Q0280). Each window shown is an entry of the browser's history that
+ * says which one it is, so it also holds after the page has loaded itself again. The address stays the page's own.
+ */
+import { useEffect, useRef } from "react";
+
+interface Entry { n: number; at: string }
+const entry = (): Entry | undefined => (history.state as { qixiPhone?: Entry } | null)?.qixiPhone;
+const withEntry = (e: Entry) => ({ ...(history.state as object | null), qixiPhone: e });
+
+/** `at`: what is seen. `show`: shows it again, false when it isn't there any more. `cell`: the page's, for its address. */
+export function usePhoneBack(at: string | undefined, o: { restoring: boolean; show(at: string): boolean; cell: string }): void {
+  const now = useRef({ at, ...o }), begun = useRef(false), n = useRef(0);
+  now.current = { at, ...o };
+  useEffect(() => {
+    if (!at) return;
+    // A moment later: on the way to a window another may be in front for an instant.
+    const t = setTimeout(() => {
+      const e = entry();
+      if (e?.at !== at) {
+        // The first window, and those put back after a reload, are where this entry is already.
+        if (!begun.current || o.restoring) history.replaceState(withEntry({ n: e?.n ?? 0, at }), "");
+        else history.pushState(withEntry({ n: (e?.n ?? n.current) + 1, at }), "");
+      }
+      n.current = entry()!.n;
+      if (!o.restoring) begun.current = true;
+    }, 120);
+    return () => clearTimeout(t);
+  }, [at, o.restoring]);
+  useEffect(() => {
+    const on = () => {
+      const e = entry(), was = n.current, { at: seen, show, cell } = now.current;
+      if (!e) return;
+      // An entry made while another cell was open has that one in its address: a reload would open it.
+      const q = new URLSearchParams(location.search);
+      if (cell && q.has("design") && q.get("design") !== cell) (q.set("design", cell), history.replaceState(history.state, "", `${location.pathname}?${q}${location.hash}`));
+      n.current = e.n;
+      if (e.at === seen || show(e.at)) return;
+      // It was closed since: on to the next one, but never out of Qixi because of that.
+      if (e.n < was && e.n > 0) history.back();
+      else if (seen) history.replaceState(withEntry({ n: e.n, at: seen }), "");
+    };
+    window.addEventListener("popstate", on);
+    return () => window.removeEventListener("popstate", on);
+  }, []);
+}

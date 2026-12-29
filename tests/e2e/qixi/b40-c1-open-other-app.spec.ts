@@ -1,6 +1,6 @@
 /**
- * The installed Qixi is the Qixi server (Qixi Q0051, batch 40 c1): "Open 3D on a page of its own" in Zhinü's hotkey index and
- * "Open the main window" in Niulang's open the other app in a new tab (a new window in the desktop app), from the one server.
+ * The installed Qixi is the Qixi server (Qixi Q0051, batch 40 c1): "Open Niulang" in Zhinü's hotkey index and
+ * "Open Zhinü" in Niulang's open the other app in a new tab (a new window in the desktop app), from the one server.
  * Screenshots light and dark. Changes nothing it must restore (theme by emulated system setting only; the pages it
  * opens are closed).
  * Run: cd tests/e2e && QIXI_E2E_PORT=5910 npx playwright test -c qixi/playwright.config.ts --workers=1 b40-c1-open-other-app.spec.ts
@@ -19,8 +19,8 @@ async function index(page: Page) {
 }
 
 for (const [app, path, words, entry, otherPath, otherApp] of [
-  ["zhinu", "/", "niulang", "Open 3D on a page of its own", "/niulang/", "niulang"],
-  ["niulang", "/niulang/", "zhinu", "Open the main window", "/", "zhinu"],
+  ["zhinu", "/", "niulang", "Open Niulang", "/niulang/", "niulang"],
+  ["niulang", "/niulang/", "zhinu", "Open Zhinü", "/", "zhinu"],
 ] as const) {
   test(`${app}: "${entry}" in the hotkey index opens the other app from the same server`, async ({ page, context }) => {
     for (const scheme of ["light", "dark"] as const) {

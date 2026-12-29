@@ -20,25 +20,25 @@ test("Niulang Settings: add-ons all on, one off and on again; sections, search, 
   try {
     await light(page);
     await page.goto("/");
-    await expect(page.locator(".bar .brand").first()).toContainText("Qixi");
+    await expect(page.locator(".bar .brand").first()).toContainText("Niulang");
     await page.getByRole("button", { name: "Settings", exact: true }).click();
-    const panel = page.getByLabel("Qixi settings", { exact: true });
+    const panel = page.getByLabel("Niulang settings", { exact: true });
     await expect(panel.getByRole("tab")).toHaveText([/^Add-ons/, /^Agents ask/, "Chat and models", "Agents", "Hotkeys", "Display", "Companion", "Knowledge base", "People and devices", "Session map", "Usage", "About"]);
 
     // Niulang's add-ons first, all on; Zhinü's beside them; the planned ones named, nothing to turn on.
-    const mine = panel.getByRole("region", { name: "3D add-ons" });
-    const link = mine.getByRole("button", { name: /^Board in enclosure \(schematic link\): (on|off)$/ });
-    await expect(mine.getByRole("button", { name: "3D (mechanical): on" })).toBeVisible();
+    const mine = panel.getByRole("region", { name: "Niulang's add-ons" });
+    const link = mine.getByRole("button", { name: /^Board in enclosure \(Zhinü link\): (on|off)$/ });
+    await expect(mine.getByRole("button", { name: "Niulang (mechanical): on" })).toBeVisible();
     await expect(link).toHaveAttribute("aria-pressed", "true");
     await expect(mine.getByLabel("Planned add-ons")).toContainText("mesh");
-    await expect(panel.getByRole("region", { name: "Electronics add-ons" }).getByRole("button", { name: /^Companion: on$/ })).toBeVisible();
+    await expect(panel.getByRole("region", { name: "Zhinü's add-ons" }).getByRole("button", { name: /^Companion: on$/ })).toBeVisible();
     // Niulang can be turned off while one of its own add-ons is on: that one goes off with it (modules.test.ts).
-    await expect(mine.getByRole("button", { name: "3D (mechanical): on" })).toBeEnabled();
+    await expect(mine.getByRole("button", { name: "Niulang (mechanical): on" })).toBeEnabled();
 
     // Off: the fit check goes (its tool too); on again: back.
     await link.click();
     await expect(link).toHaveAttribute("aria-pressed", "false");
-    await expect(c.call("niulang.fit.check" as never, { assembly: "ecc83-in-enclosure" } as never)).rejects.toThrow(/Board in enclosure \(schematic link\) add-on, which is off/);
+    await expect(c.call("niulang.fit.check" as never, { assembly: "ecc83-in-enclosure" } as never)).rejects.toThrow(/Board in enclosure \(Zhinü link\) add-on, which is off/);
     expect((await c.call("features.list", {})).on).toContain("niulang");
     await link.click();
     await expect(link).toHaveAttribute("aria-pressed", "true");

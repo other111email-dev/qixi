@@ -13,7 +13,7 @@
 #   sudo qixi-server arduino                    the Arduino tools and the examples built with them, now
 #
 # <folder>: Qixi's source: a git checkout (its committed files are taken) or an unpacked copy. Default: this one.
-# --engine <file>: Qixi's native 3D engine for this machine's processor (niulang-engine-linux-….tar.gz, docs/server.md).
+# --engine <file>: Niulang's native engine for this machine's processor (niulang-engine-linux-….tar.gz, docs/server.md).
 # Without one Niulang uses its WebAssembly engine, which is slower. --ngspice <file>: Qixi's own ngspice
 # (ngspice-linux-….tar.gz); without one the system's is used. An update keeps the ones it has. scripts/server-programs.tsv of the
 # version being built says which files are meant (sha256) and, once they are published, where they are downloaded from.
@@ -133,7 +133,7 @@ end_build() {
   die "couldn't end the processes of qixi-build; nothing else has changed"
 }
 
-# The two programs beside Qixi (Q0064): Qixi's native 3D engine and an ngspice of Qixi's own.
+# The two programs beside Qixi (Q0064): Niulang's native engine and an ngspice of Qixi's own.
 # Where a version's native engine is (packages/niulang-engine/src/index.ts, NATIVE_WORKER_BUILT).
 NATIVE=packages/niulang-engine/native
 ENGINE=$NATIVE/build-source
@@ -147,7 +147,7 @@ listed() {
   local v; v=$(awk -F '\t' -v p="$2" -v s="$SYSTEM" -v c="$3" '$1 == p && $2 == s {print $c; exit}' "$1/scripts/server-programs.tsv" 2>/dev/null) || true
   [ "$v" = - ] || printf '%s' "$v"
 }
-name_of() { if [ "$1" = engine ]; then echo "Qixi's native 3D engine"; else echo "Qixi's own ngspice"; fi; }
+name_of() { if [ "$1" = engine ]; then echo "Niulang's native engine"; else echo "Qixi's own ngspice"; fi; }
 where_of() { if [ "$1" = engine ]; then echo "$ENGINE"; else echo "$NGSPICE"; fi; }
 program_of() { if [ "$1" = engine ]; then echo "$ENGINE/niulang-occt-worker"; else echo "$NGSPICE/bin/ngspice"; fi; }
 # having <program> <source>: the id of the version whose program goes along into the one being built from <source>: the
@@ -467,8 +467,8 @@ arduino_now() {
 # What the version that runs uses, in words.
 uses() {
   local v=""
-  if [ -x "$OPT/current/$ENGINE/niulang-occt-worker" ]; then say "3D engine: native"
-  else say "3D engine: WebAssembly (slower; docs/server.md, --engine)"; missing "Qixi's native 3D engine" "$(program_fix engine)"; fi
+  if [ -x "$OPT/current/$ENGINE/niulang-occt-worker" ]; then say "Niulang's engine: native"
+  else say "Niulang's engine: WebAssembly (slower; docs/server.md, --engine)"; missing "Niulang's native engine" "$(program_fix engine)"; fi
   if [ -x "$OPT/current/$NGSPICE/bin/ngspice" ]; then
     v=$(as qixi "$OPT/current/$NGSPICE/bin/ngspice" --version 2>/dev/null </dev/null | grep -o 'ngspice-[0-9.]*' | head -1) || true
     say "simulations: Qixi's own ${v:-ngspice, but it gives no answer}"
@@ -672,7 +672,7 @@ build() {
     if [ -n "$engine_of" ] && [ "$(realpath -- "$taken/$NATIVE" 2>/dev/null)" = "$(realpath -- "$taken")/$NATIVE" ] && rm -rf -- "${taken:?}/${ENGINE:?}" &&
       diff -rq --exclude=build-source "$OPT/releases/$engine_of/$NATIVE" "$taken/$NATIVE" >/dev/null; then cp -a "$OPT/releases/$engine_of/$ENGINE" "$taken/$ENGINE"
     elif [ -n "$(at current)" ] && [ -x "$OPT/current/$ENGINE/niulang-occt-worker" ]; then
-      say "note: Qixi's native 3D engine has changed in this version: give the new one with --engine. Until then it uses WebAssembly, which is slower"
+      say "note: Niulang's native engine has changed in this version: give the new one with --engine. Until then it uses WebAssembly, which is slower"
     fi
   fi
   # Its ngspice too: any Qixi can use it. Nothing in vendor/ is the source's, so what a package left there goes.
@@ -1602,7 +1602,7 @@ write_units() {
   mkdir -p "$UNITS" "$(dirname "$COMMAND")"
   cat >"$UNITS/qixi.service" <<END
 [Unit]
-Description=Qixi
+Description=Qixi (Zhinü and Niulang)
 After=network.target
 # On another disk (docs/server.md): not before it is there.
 RequiresMountsFor=/opt/qixi /var/lib/qixi /var/cache/qixi

@@ -105,7 +105,7 @@ test("Niulang companion: the boy appears and answers a click; the name calls him
   await page.goto("/");
   const boy = her(page);
   await expect(boy).toBeVisible();
-  await expect(page.locator(".bar .brand-button")).toHaveText("七夕 Qixi");
+  await expect(page.locator(".bar .brand-button")).toHaveText("牛郎 Niulang");
   // Clickable once the pointer rests on him (as Zhinü's, D0195).
   await poke(page);
   await expect(boy.locator(".companion-bubble")).toContainText(/Niulang|ox|Measure|hand|clearances|tickles/);
@@ -200,7 +200,7 @@ test("Niulang companion: off in Features, neither the boy nor the ox is there", 
   try {
     await light(page);
     await page.goto("/");
-    await expect(page.locator(".bar .brand")).toHaveText("七夕 Qixi");
+    await expect(page.locator(".bar .brand")).toHaveText("牛郎 Niulang");
     await expect(page.locator(".bar .brand-button")).toHaveCount(0);
     await expect(page.locator(".companion-her")).toHaveCount(0);
     await expect(page.locator(".companion-helper")).toHaveCount(0);

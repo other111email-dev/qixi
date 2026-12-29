@@ -280,7 +280,7 @@ export function mateHandlers(ctx: MateContext): MateHandlers {
       return (await reloaded(assembly, note, m.id)) as MateAnswer;
     },
     async "mate.decide"({ assembly, mate, keep, by }) {
-      if (ctx.writer(by).kind === "agent") throw new Error("Only a person keeps or drops a proposed mate (D0041): show it to them; they keep it with ✓ on its row in the Workspace.");
+      if (ctx.writer(by).kind === "agent") throw new Error("Only a person keeps or drops a proposed mate (Zhinü D0041): show it to them; they keep it with ✓ on its row in the Workspace in Niulang.");
       const l = await load(assembly);
       const m = findMate(l, mate);
       if (m.state !== "proposed") throw new Error(`${m.title} isn't a proposal (it's ${m.state})`);

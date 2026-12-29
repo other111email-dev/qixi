@@ -1,8 +1,8 @@
-# Qixi alpha: guide for testers and their AI agents
+# Zhinü alpha: guide for testers and their AI agents
 
-**If you are an AI agent helping someone try Qixi, read this whole file first.** It tells you how to install and run Qixi, and how to answer the tester's questions. `AGENTS.md` and `docs/` are for people *building* Qixi. Read them only if you need detail for an answer, and **don't change the code or commit anything** unless the tester asks you to.
+**If you are an AI agent helping someone try Zhinü, read this whole file first.** It tells you how to install and run Zhinü, and how to answer the tester's questions. `AGENTS.md` and `docs/` are for people *building* Zhinü. Read them only if you need detail for an answer, and **don't change the code or commit anything** unless the tester asks you to.
 
-Qixi (七夕) is a program for drawing electronic circuits, laying out their boards and designing the 3D parts around them. It saves designs in its own format and can import and export KiCad files (KiCad is a free circuit-design suite). It has a knowledge layer, so every part, net and decision can carry notes on *why* it is the way it is and *who* said so. It also has an optional built-in AI chat that can explain the circuit and edit it.
+Zhinü (织女, "zhee-nyoo", the weaver girl of the Chinese star legend) is a schematic editor: a program for drawing electronic circuits. It saves designs in its own format and can import and export KiCad files (KiCad is a free circuit-design suite). It has a knowledge layer, so every part, net and decision can carry notes on *why* it is the way it is and *who* said so. It also has an optional built-in AI chat that can explain the circuit and edit it.
 
 This is an **early private alpha** (November 2026). Expect rough edges. Bug reports are the whole point.
 
@@ -12,14 +12,14 @@ This is an **early private alpha** (November 2026). Expect rough edges. Bug repo
 
 Ask the tester, or work it out from how they talk:
 
-- **Non-technical tester** (family, friends, no electronics background). Use plain words and don't make them type commands; run the commands yourself. They can't judge whether a circuit is right, and nobody expects them to. Their most useful feedback is: *Could they work out how to do things? What confused them? What looked broken?* Qixi is meant to be learned by asking its built-in chat ("how do I draw a wire?"), so watching them try that is valuable.
+- **Non-technical tester** (family, friends, no electronics background). Use plain words and don't make them type commands; run the commands yourself. They can't judge whether a circuit is right, and nobody expects them to. Their most useful feedback is: *Could they work out how to do things? What confused them? What looked broken?* Zhinü is meant to be learned by asking its built-in chat ("how do I draw a wire?"), so watching them try that is valuable.
 - **Technical tester** (an engineer, or someone who uses KiCad, Altium or OrCAD). Be precise. Their most useful feedback is: *Does it import their real designs correctly? Are the nets and the ERC right? Does the KiCad export open cleanly in KiCad? What would stop them using it for real work?*
 
 ---
 
 ## 2. Install
 
-Qixi runs from source for now; there's no installer yet. Everything stays on the tester's computer.
+Zhinü runs from source for now; there's no installer yet. Everything stays on the tester's computer.
 
 **Supported:** Linux (tested daily). **macOS and Windows: untested in this alpha.** They should work for the web app. If something fails there, that is useful feedback: write down the exact error.
 
@@ -28,10 +28,10 @@ Qixi runs from source for now; there's no installer yet. Everything stays on the
 | Need | Why | Check |
 |---|---|---|
 | git | to download the code | `git --version` |
-| Node.js **24** | runs Qixi | `node --version` → `v24.x` |
+| Node.js **24** | runs Zhinü | `node --version` → `v24.x` |
 | pnpm 12 | installs packages (comes with Node through corepack) | `pnpm --version` |
 | Access to the private GitHub repo | the code | the tester got an invite from Ben |
-| *Optional:* KiCad 9 | KiCad's parts libraries (symbols, footprints) beyond Qixi's generic parts, KiCad's demo designs, checking exports with `kicad-cli`, and on Linux its ngspice library for simulation. **Qixi works without it**: drawing with generic parts, checks, export, layout and fab files, datasheets and knowledge; whatever needs KiCad says so | `kicad-cli version` |
+| *Optional:* KiCad 9 | KiCad's parts libraries (symbols, footprints) beyond Zhinü's generic parts, KiCad's demo designs, checking exports with `kicad-cli`, and on Linux its ngspice library for simulation. **Zhinü works without it**: drawing with generic parts, checks, export, layout and fab files, datasheets and knowledge; whatever needs KiCad says so | `kicad-cli version` |
 
 Install Node 24 with nvm (Linux/macOS) or nvm-windows / the official installer (Windows), then turn on pnpm:
 
@@ -59,7 +59,7 @@ pnpm install
 pnpm --filter @zhinu/web dev
 ```
 
-Then open **http://localhost:5173** in a browser (Chrome, Edge or Firefox). Leave the terminal running while you use Qixi; Ctrl+C stops it.
+Then open **http://localhost:5173** in a browser (Chrome, Edge or Firefox). Leave the terminal running while you use Zhinü; Ctrl+C stops it.
 
 **Desktop app (Linux; macOS probably works):**
 
@@ -67,7 +67,7 @@ Then open **http://localhost:5173** in a browser (Chrome, Edge or Firefox). Leav
 pnpm desktop
 ```
 
-This opens Qixi in its own window. On Windows, run `pnpm --filter @zhinu/web build`, then `apps\zhinu\desktop\node_modules\.bin\electron apps/zhinu/desktop` (untested).
+This opens Zhinü in its own window. On Windows, run `pnpm --filter @zhinu/web build`, then `apps\zhinu\desktop\node_modules\.bin\electron apps/zhinu/desktop` (untested).
 
 **Check that it works:** the page shows a list of designs, including test designs and, if KiCad is installed, KiCad's demo projects. Open one and you should see a schematic.
 
@@ -83,7 +83,7 @@ This opens Qixi in its own window. On Windows, run `pnpm --filter @zhinu/web bui
 
 ### 2.5 KiCad on macOS and Windows
 
-On Linux, Qixi finds KiCad's parts in `/usr/share/kicad/symbols`. On other systems, point it at KiCad's symbols folder before starting:
+On Linux, Zhinü finds KiCad's parts in `/usr/share/kicad/symbols`. On other systems, point it at KiCad's symbols folder before starting:
 
 - macOS: `KICAD_SYMBOL_DIR=/Applications/KiCad/KiCad.app/Contents/SharedSupport/symbols`
 - Windows (PowerShell): `$env:KICAD_SYMBOL_DIR="C:\Program Files\KiCad\9.0\share\kicad\symbols"`
@@ -103,7 +103,7 @@ Then restart the server. Designs in the workspace folder are kept.
 
 | Problem | Fix |
 |---|---|
-| `Port 5173 is in use` | Qixi is already running (open http://localhost:5173), or use `--port 5180` |
+| `Port 5173 is in use` | Zhinü is already running (open http://localhost:5173), or use `--port 5180` |
 | `engine "node" is incompatible` / syntax errors on startup | Wrong Node version: `nvm use 24` |
 | `pnpm: command not found` | `corepack enable` (with Node 24 active) |
 | Parts search shows no KiCad parts | Run `node scripts/fetch-kicad-libraries.mjs` (KiCad's symbols and footprints without KiCad), install KiCad, or set `KICAD_SYMBOL_DIR` (§2.5) |
@@ -116,18 +116,18 @@ Then restart the server. Designs in the workspace folder are kept.
 
 ## 3. AI chat (optional)
 
-**Qixi works fully without AI.** Every feature can be reached by hotkeys and clicking. Press **?** for the list. Chat is an add-on helper.
+**Zhinü works fully without AI.** Every feature can be reached by hotkeys and clicking. Press **?** for the list. Chat is an add-on helper.
 
 To use the built-in chat, open the chat panel and pick a provider in its settings:
 
-- **Local model (free, private):** install [Ollama](https://ollama.com), run `ollama pull qwen3` (or another model that supports tool calling), and Qixi finds it at `http://localhost:11434`. Any OpenAI-compatible server works (llama.cpp, LM Studio…).
+- **Local model (free, private):** install [Ollama](https://ollama.com), run `ollama pull qwen3` (or another model that supports tool calling), and Zhinü finds it at `http://localhost:11434`. Any OpenAI-compatible server works (llama.cpp, LM Studio…).
 - **Anthropic (Claude):** set `ANTHROPIC_API_KEY` in the environment before starting the server.
 - **Hosted OpenAI-compatible service:** set `ZHINU_OPENAI_API_KEY` and give the URL in the chat settings.
 - **Claude Code:** if `claude` is installed, it can be the chat's model.
 
-**Agents outside the app:** a coding agent such as Claude Code, run in this folder, can drive the live session through Qixi's MCP server (`.mcp.json` registers it; it connects to `ws://localhost:5173/rpc`, so the web app must be running). That lets you, the agent, look at what the tester sees: highlight parts, trace signals, explain the circuit.
+**Agents outside the app:** a coding agent such as Claude Code, run in this folder, can drive the live session through Zhinü's MCP server (`.mcp.json` registers it; it connects to `ws://localhost:5173/rpc`, so the web app must be running). That lets you, the agent, look at what the tester sees: highlight parts, trace signals, explain the circuit.
 
-**Privacy:** Qixi has no telemetry and sends nothing anywhere by itself. A hosted AI provider (Anthropic, OpenAI…) receives what the chat sends it, which includes parts of the open design. Part search contacts distributors only when you search.
+**Privacy:** Zhinü has no telemetry and sends nothing anywhere by itself. A hosted AI provider (Anthropic, OpenAI…) receives what the chat sends it, which includes parts of the open design. Part search contacts distributors only when you search.
 
 ---
 
@@ -149,24 +149,24 @@ Give the tester tasks that suit them. Don't do the tasks for them; help when the
 9. Optional: simulate (needs ngspice). Open the `sim_opamp` test design, pick a stand-in for U1, and run it.
 10. Optional add-ons: `pnpm zhinu features list` shows them. They're off by default; they're more experimental.
 
-You can check the import of a KiCad file yourself with `pnpm zhinu check <file.kicad_sch>`, which compares Qixi's nets with `kicad-cli`.
+You can check the import of a KiCad file yourself with `pnpm zhinu check <file.kicad_sch>`, which compares Zhinü's nets with `kicad-cli`.
 
 ---
 
 ## 5. Answering the tester's questions
 
 - **Prefer what's on screen.** Answer from the running app (through MCP if you're connected) before reading code.
-- **For "how do I…?":** the **?** hotkey list and the built-in chat are the intended ways to learn Qixi. Point the tester there, as well as answering.
+- **For "how do I…?":** the **?** hotkey list and the built-in chat are the intended ways to learn Zhinü. Point the tester there, as well as answering.
 - **For "why does it work like this?":** the reasons are recorded in `apps/zhinu/docs/decisions/` (one file per decision) and `apps/zhinu/docs/PLAN.md`. Search them (`grep -ri <topic> docs/decisions`) and give a short answer that links to the record.
 - **For "is this a bug?":** if it crashes, loses work, shows something wrong, or differs from KiCad, yes, report it. If it's "not built yet", `apps/zhinu/docs/PLAN.md` usually says so. It's still worth a short note if the tester missed it.
-- **Don't guess** about electronics or about what Qixi does. If you're not sure, say so and check (the app, the docs, the code).
-- **Don't fix Qixi's code** in the tester's copy unless they ask. Their copy should stay the same as everyone else's so reports can be reproduced.
+- **Don't guess** about electronics or about what Zhinü does. If you're not sure, say so and check (the app, the docs, the code).
+- **Don't fix Zhinü's code** in the tester's copy unless they ask. Their copy should stay the same as everyone else's so reports can be reproduced.
 
 **Quick facts for answers:**
 - Built by Ben, mostly with AI coding agents. Every AI-made change is labelled; there's a provenance system for exactly that.
 - Open source is planned; the license isn't chosen yet. **Please don't share the code or the repo outside the invited testers.**
-- Named after the festival on which the weaver girl, 织女 Zhinü ("zhee-nyoo"), and the cowherd, 牛郎 Niulang, meet. They are the companions in the app.
-- Qixi has its own layout editor (an add-on) and its own Gerber writers; KiCad is optional (export, its libraries, checks). Without KiCad, simulation needs ngspice installed on its own (bundling it is planned).
+- Pronounced "zhee-nyoo". Named after 织女, the weaver: it weaves the circuit and the knowledge about it together.
+- Zhinü has its own layout editor (an add-on) and its own Gerber writers; KiCad is optional (export, its libraries, checks). Without KiCad, simulation needs ngspice installed on its own (bundling it is planned).
 
 ---
 

@@ -667,7 +667,7 @@ export function checkPlotOps(raw: unknown): PlotOp[] {
 export function checkPlotView(raw: unknown): PlotView {
   const o = migratePlotView(raw) as (Omit<Partial<PlotView>, "schemaVersion"> & { schemaVersion?: number }) | null;
   if (!o || typeof o !== "object") throw new Error("A plot view must be an object");
-  if (o.schemaVersion !== PLOT_VIEW_SCHEMA_VERSION) throw new Error(`Plot view schemaVersion ${String(o.schemaVersion)} isn't supported (this Qixi reads 1 to ${PLOT_VIEW_SCHEMA_VERSION})`);
+  if (o.schemaVersion !== PLOT_VIEW_SCHEMA_VERSION) throw new Error(`Plot view schemaVersion ${String(o.schemaVersion)} isn't supported (this Zhinü reads 1 to ${PLOT_VIEW_SCHEMA_VERSION})`);
   const layout = STRIP_LAYOUTS.includes(o.layout as StripLayout) ? (o.layout as StripLayout) : "unit";
   const strips = (Array.isArray(o.strips) ? o.strips : []).map((s, i) => {
     const signals = Array.isArray(s?.signals) ? s.signals.filter((x): x is string => typeof x === "string") : [];

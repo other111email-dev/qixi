@@ -89,12 +89,12 @@ each copy's \`shipped\` says which version it came from. Edit a copy, or add you
 ];
 export const TECHNOLOGIES_README_V6 = `# Technologies
 
-This knowledge base's processes (D0410, D0449, Q0010): one folder per technology, \`<id>/README.md\` (what it
+This knowledge base's processes (Zhinü D0410, D0449; Qixi Q0010): one folder per technology, \`<id>/README.md\` (what it
 is, its version, where it came from, a PDK's pin) and \`<id>/technology.json\` (the data), used in place of a shipped
-technology with the same id. Kinds: pcb, ic, package (the layout reads them) and mechanical processes
-(sheet-metal: the sheet metal tools in 3D read it; cnc-milling, cnc-turning, additive, laser-cut, injection-moulding as
+technology with the same id. Kinds: pcb, ic, package (Zhinü's layout reads them) and mechanical processes
+(sheet-metal: Niulang's sheet metal reads it; cnc-milling, cnc-turning, additive, laser-cut, injection-moulding as
 they come). A full PDK is pinned, not copied: each machine says where it is installed (\`_kb/local/technologies.json\`).
-Qixi copied its shipped technologies in when this knowledge base got the folder; edit a copy, or add your own
+Zhinü copied its shipped technologies in when this knowledge base got the folder; edit a copy, or add your own
 (\`zhinu tech copy\`, \`zhinu tech import-kicad\`); a board keeps its own copy of the technology it was made in.
 `;
 

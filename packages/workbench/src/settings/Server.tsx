@@ -220,13 +220,13 @@ async function niulangOn(client: SettingsClient, toast: (text: string) => void) 
     const r = await client.call("features.set", { id, on: true });
     if (r.changed.length) said.push(r.message);
   }
-  toast(said.join(" ") || "3D is on already.");
+  toast(said.join(" ") || "Niulang is on already.");
 }
 
 function Look({ l, client, act, toast }: { l: ServerLook; client: SettingsClient; act: Act; toast(text: string): void }) {
   const button = l.raise && l.person && l.model ? { name: "Give more for today", run: () => client.call("ai.more", { person: l.person!, model: l.model! }) }
     : l.kind === "off" ? { name: "Turn it on again", run: () => client.call("ai.off", { off: false }) }
-    : l.kind === "niulang" ? { name: "Turn 3D on", run: () => niulangOn(client, toast) }
+    : l.kind === "niulang" ? { name: "Turn Niulang on", run: () => niulangOn(client, toast) }
     : undefined;
   return (
     <div className="server-look" role="group" aria-label="Needs a look">

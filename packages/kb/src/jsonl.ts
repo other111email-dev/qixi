@@ -679,7 +679,7 @@ export const KB_GITATTRIBUTES_LINES = [
   // git keeps ours and reports the conflict instead (re-import from KiCad, or Zhinü rewrites it on the next save).
   "**/views/schematic/kicad/*.kicad merge=binary",
 ];
-export const KB_GITATTRIBUTES = `# Written by Qixi (Q0011): history months' lines are unique, so git keeps both sides' (union); view and\n# knowledge files merge object by object with the qixi driver (\`zhinu kb git-setup\` registers it in each clone; without\n# it git merges them line by line, which still works for different objects); other .jsonl (tables, numbered logs) by line.\n${KB_GITATTRIBUTES_LINES.join("\n")}\n`;
+export const KB_GITATTRIBUTES = `# Written by Zhinü (Qixi Q0011): history months' lines are unique, so git keeps both sides' (union); view and\n# knowledge files merge object by object with the qixi driver (\`zhinu kb git-setup\` registers it in each clone; without\n# it git merges them line by line, which still works for different objects); other .jsonl (tables, numbered logs) by line.\n${KB_GITATTRIBUTES_LINES.join("\n")}\n`;
 const OLD_UNION_LINE = "*.jsonl merge=union";
 /**
  * Add the lines a `.gitattributes` is missing (never removes the person's). F0's first version wrote
@@ -688,9 +688,9 @@ const OLD_UNION_LINE = "*.jsonl merge=union";
 export function mergeGitattributes(text: string | undefined): string {
   if (text === undefined || !text.trim()) return KB_GITATTRIBUTES;
   let cur = text;
-  if (/^# (Written|Added) by (Qixi \(|Zhinü \(Qixi )Q0011\)/m.test(cur)) cur = cur.split("\n").filter((l) => l.trim().replace(/\s+/g, " ") !== OLD_UNION_LINE).join("\n");
+  if (/^# (Written|Added) by Zhinü \(Qixi Q0011\)/m.test(cur)) cur = cur.split("\n").filter((l) => l.trim().replace(/\s+/g, " ") !== OLD_UNION_LINE).join("\n");
   const have = new Set(cur.split(/\r?\n/).map((l) => l.trim().replace(/\s+/g, " ")));
   const missing = KB_GITATTRIBUTES_LINES.filter((l) => !have.has(l));
   if (!missing.length) return cur;
-  return `${cur}${cur.endsWith("\n") ? "" : "\n"}# Added by Qixi (Q0011)\n${missing.join("\n")}\n`;
+  return `${cur}${cur.endsWith("\n") ? "" : "\n"}# Added by Zhinü (Qixi Q0011)\n${missing.join("\n")}\n`;
 }

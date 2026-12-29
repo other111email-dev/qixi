@@ -141,7 +141,7 @@ describe("strokes across windows (Q0030)", () => {
     const mine = (await b.call("kb.ink.across.list", {})).across.find((x) => x.origin === "ai")!;
     expect([mine.by, mine.stroke, mine.anchors.map((x) => [x.piece.id, x.piece.shape ?? "free", x.piece.by?.kind])]).toEqual(["qwen3-coder-30b", undefined, [[`${mine.id}.1`, "free", "agent"], [`${mine.id}.2`, "arrow", "agent"]]]);
     // A place Zhinü doesn't know: refused, nothing kept.
-    expect((await runTool("draw_across", { places: [{ space: { type: "disk", path: "/etc" }, points: [{ x: 0, y: 0 }] }, { space: { type: "screen" }, points: [{ x: 0, y: 0 }] }] }, ctx)).text).toMatch(/isn't a place Qixi knows/);
+    expect((await runTool("draw_across", { places: [{ space: { type: "disk", path: "/etc" }, points: [{ x: 0, y: 0 }] }, { space: { type: "screen" }, points: [{ x: 0, y: 0 }] }] }, ctx)).text).toMatch(/isn't a place Zhinü knows/);
     expect((await b.call("kb.ink.across.list", {})).across).toHaveLength(2);
     expect((await runTool("get_ink", { all: true }, ctx)).text.match(/^- One /gm)).toHaveLength(2);
   });

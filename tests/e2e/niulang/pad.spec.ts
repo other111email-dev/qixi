@@ -15,7 +15,7 @@ test("Niulang: pad a rectangle with a hole, see it in 3D with its refs, pad it a
   // The path only: a mesh's address carries its STEP hash (`?v=`, batch 41 m1, Niulang 0238), which the check isn't about.
   page.on("response", (r) => { if (r.url().includes("/kb-file/")) files.push({ url: decodeURIComponent(new URL(r.url()).pathname), status: r.status() }); });
   await page.goto("/");
-  await expect(page.locator(".brand")).toHaveText("七夕 Qixi");
+  await expect(page.locator(".brand")).toHaveText("牛郎 Niulang");
 
   await page.getByRole("button", { name: "Pad a sketch…" }).click();
   const form = page.getByRole("form", { name: "Pad a sketch" });

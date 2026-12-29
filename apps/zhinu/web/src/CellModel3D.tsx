@@ -72,9 +72,9 @@ export function CellModel3D({ out, client, offBoard }: { out: CellOutput | undef
     };
   }, [gl, file, client]);
 
-  if (!m) return <div className="muted libview-empty">{offBoard ? "No 3D model of its own yet: an off-board part's whole body (with its leads and plug) is made in a 3D window as this cell's 3D view." : "No 3D model."}</div>;
+  if (!m) return <div className="muted libview-empty">{offBoard ? "No 3D model of its own yet: an off-board part's whole body (with its leads and plug) is made in Niulang as this cell's 3D view." : "No 3D model."}</div>;
   if (m.source === "error") return <div className="fp-warn libview-empty">{m.error}</div>;
-  if (m.source === "generated") return <div className="muted libview-empty">Generated in 3D by {m.generator} v{m.version}: the Library view of a 3D window draws it and places it in an assembly.</div>;
+  if (m.source === "generated") return <div className="muted libview-empty">Generated in 3D by {m.generator} v{m.version}: Niulang's Library view draws it and places it in an assembly.</div>;
   if (!gl) return <div className="muted libview-empty" data-state="nogl">3D needs WebGL, which is off in this browser.</div>;
   const at = m.at ? Object.entries(m.at).map(([k, v]) => `${k} ${v}`).join(", ") : "";
   return (
@@ -83,7 +83,7 @@ export function CellModel3D({ out, client, offBoard }: { out: CellOutput | undef
         <canvas ref={canvas} />
         {state !== "loading" && state !== "ready" && <div className="fp-warn libview-empty">{state}</div>}
       </div>
-      <div className="libview-caption">r{m.revision} · {m.preview ? `${m.generator}: preview at ${at || "its defaults"}; built for the inputs when placed` : "the stored STEP"} · no schematic symbol (a mechanical part)</div>
+      <div className="libview-caption">r{m.revision} · {m.preview ? `${m.generator}: preview at ${at || "its defaults"}; Niulang builds it for the inputs when placed` : "the stored STEP"} · no schematic symbol (a mechanical part)</div>
     </>
   );
 }

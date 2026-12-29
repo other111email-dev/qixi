@@ -343,7 +343,7 @@ export const nexar: Adapter = {
     label: "Octopart (Nexar)",
     fields: [{ key: "clientId", label: "Client ID", secret: false }, { key: "clientSecret", label: "Client secret", secret: true }],
     signup: "https://portal.nexar.com/",
-    note: "One search shows many distributors (also LCSC, Farnell, Arrow…). Create an app with the Supply scope. The free plan has a small allowance of parts (Nexar counts every part returned), so Qixi asks for 10 at a time.",
+    note: "One search shows many distributors (also LCSC, Farnell, Arrow…). Create an app with the Supply scope. The free plan has a small allowance of parts (Nexar counts every part returned), so Zhinü asks for 10 at a time.",
   },
   limits: { perMinute: 30, perDay: 500 },
   maxResults: 10,

@@ -17,7 +17,7 @@ export const DRAFTING_RULES_SHORT = `Drawing schematics (D0512): draw so a perso
 export const SCHEMATIC_DRAWING_GUIDE = `# Drawing a schematic people can read (D0512)
 
 A schematic is read by people long after it was drawn. Draw it the way a careful engineer would on paper.
-These rules hold for every agent, in Qixi's chat or through MCP. check_readability checks most of them with
+These rules hold for every agent, in Zhinü's chat or through MCP. check_readability checks most of them with
 plain code: run it when you finish (and after big changes) and fix what it lists.
 
 ## Before you place anything
@@ -27,7 +27,7 @@ plain code: run it when you finish (and after big changes) and fix what it lists
   between groups; parts inside a group sit close (2.54 mm grid, pins lined up).
 
 ## Parts
-- Common parts come from Qixi's generic library (place_part / place_library_part with a kind and value:
+- Common parts come from Zhinü's generic library (place_part / place_library_part with a kind and value:
   resistor, capacitor, inductor, diode, LED, switch, fuse, battery, V and I sources, ground and rails),
   drawn in the person's symbol style. Don't make your own symbol for them.
 - Orientation: in a signal path a two-pin part lies along the signal (horizontal); a part to a supply or
@@ -46,7 +46,7 @@ plain code: run it when you finish (and after big changes) and fix what it lists
 ## Supplies
 - add_power: positive rails point up, ground and negative rails down, each on a short stub of wire,
   never on top of a part. One ground symbol per place it's needed is fine; don't run long ground wires.
-- KiCad's PWR_FLAG isn't drawn in Qixi: mark_powered says a net is supplied from outside.
+- KiCad's PWR_FLAG isn't drawn in Zhinü: mark_powered says a net is supplied from outside.
 
 ## The page
 - Everything on the paper (set_page_size for a bigger one, or add_page for a second page).

@@ -98,7 +98,7 @@ export function migrateIndex(raw: unknown, dir: string): ChatIndex {
     const legacy = legacyChat(dir);
     return { schemaVersion: CHAT_INDEX_VERSION, chats: legacy ? [legacy] : [] };
   }
-  if (r.schemaVersion > CHAT_INDEX_VERSION) throw new Error(`The chat index in ${dir} is version ${r.schemaVersion}, newer than this Qixi (${CHAT_INDEX_VERSION}): update Qixi`);
+  if (r.schemaVersion > CHAT_INDEX_VERSION) throw new Error(`The chat index in ${dir} is version ${r.schemaVersion}, newer than this Zhinü (${CHAT_INDEX_VERSION}): update Zhinü`);
   // An entry that isn't an object (a hand edit, a bad merge) is skipped, as migrateChatIndexV4 does, rather than throwing
   // and losing the whole index on the next write (batch 32 review fix).
   const chats = Array.isArray(r.chats) ? r.chats.filter((c): c is ChatMeta => !!c && typeof c === "object" && !Array.isArray(c)) : [];

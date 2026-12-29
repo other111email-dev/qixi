@@ -201,7 +201,7 @@ describe("a part as a library cell, through the session", () => {
       // 2: a taken name of a cell that isn't this part's is refused (another part's stored cell); a cell Zhinü made (an
       // electrical cell) takes the part as its 3D view instead, with no inputs, its symbol kept (Niulang 0229).
       await b.call("libraries.putCell", { library: "my-parts", cell: { ...genericLibrary().cells["R"]!, name: "R10" } });
-      await expect(b.call("niulang.library.add", { item: "rv-a", cell: "R10", inputs: [{ name: "length", choices: ["20"] }] })).rejects.toThrow(/is an electrical cell of its own/);
+      await expect(b.call("niulang.library.add", { item: "rv-a", cell: "R10", inputs: [{ name: "length", choices: ["20"] }] })).rejects.toThrow(/made in Zhinü/);
       await b.call("niulang.library.add", { item: "rv-a", cell: "R10" });
       const r10 = JSON.parse(JSON.stringify(loadLibrary(readLibraryFolderFiles(lib)).cells["R10"]));
       expect(r10.symbol.pins.length).toBe(genericLibrary().cells["R"]!.symbol.pins.length);

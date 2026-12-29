@@ -19,7 +19,7 @@ export function loadSheetTechnology(root: string | undefined, id: string): { tec
     }
   }
   const shipped = SHIPPED_SHEET_METAL.find((t) => t.id === id);
-  return shipped ? { technology: shipped, from: "shipped with Qixi" } : undefined;
+  return shipped ? { technology: shipped, from: "shipped with Niulang" } : undefined;
 }
 
 /** The technology for a build: undefined (with why) when it can't be read, so the part still builds on the default radius. */

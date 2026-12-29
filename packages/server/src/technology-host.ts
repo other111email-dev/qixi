@@ -261,7 +261,7 @@ export const seedsOnItsOwn = (source: string): boolean => source === "kb" || sou
 export function technologiesLine(r: TechnologiesEnsured): string | undefined {
   const did = r.seeded.length || r.moved.length || r.failed.length;
   const parts = [
-    r.seeded.length ? `copied Qixi's ${r.seeded.length} technologies into ${TECH_DIR}/ (${r.seeded.join(", ")})` : "",
+    r.seeded.length ? `copied Zhinü's ${r.seeded.length} technologies into ${TECH_DIR}/ (${r.seeded.join(", ")})` : "",
     r.moved.length ? `moved ${r.moved.length} from ${OLD_TECH_DIR}/ to ${TECH_DIR}/` : "",
     r.failed.length ? `couldn't move ${r.failed.join("; ")} (left in ${OLD_TECH_DIR}/, still read)` : "",
     did && r.kept.length ? `left ${r.kept.join(", ")} in ${OLD_TECH_DIR}/ (${TECH_DIR}/ has a file of that name; it wins)` : "",
@@ -614,7 +614,7 @@ export function technologyHandlers(host: TechnologyHost): THandlers {
       const a = client.actor;
       if (!isHuman(a)) throw new Error("Only a person keeps or rejects a technology proposal");
       const e = need(id);
-      if (e.where !== "kb") throw new Error(`${id} has no proposals (it's Qixi's shipped copy)`);
+      if (e.where !== "kb") throw new Error(`${id} has no proposals (it's Zhinü's shipped copy)`);
       const p = e.file.proposals.find((x) => x.id === proposal || x.id.startsWith(proposal));
       if (!p) throw new Error(`${id} has no proposal ${proposal}`);
       if (p.status !== "open") throw new Error(`Proposal ${p.id} was ${p.status} already`);
@@ -663,14 +663,14 @@ export function technologyHandlers(host: TechnologyHost): THandlers {
     "layout.technology.update": ({ id, take, replaceEdits }, client) => {
       const e = need(id);
       const tid = e.file.technology.id;
-      if (e.where !== "kb" || !e.file.shipped) throw new Error(`${tid} isn't a copy of one of Qixi's shipped technologies${e.where === "shipped" ? " (it is Qixi's own: there is nothing to update)" : " (made here, not seeded): there's no shipped version to take"}`);
+      if (e.where !== "kb" || !e.file.shipped) throw new Error(`${tid} isn't a copy of one of Zhinü's shipped technologies${e.where === "shipped" ? " (it is Zhinü's own: there is nothing to update)" : " (made here, not seeded): there's no shipped version to take"}`);
       const from = e.file.shipped;
       const now = SHIPPED_TECHNOLOGY_FILES.find((x) => x.technology.id === from.id);
-      if (!now) throw new Error(`Qixi doesn't ship ${from.id} any more: the copy here is all there is`);
+      if (!now) throw new Error(`Zhinü doesn't ship ${from.id} any more: the copy here is all there is`);
       const to = now.version ?? 1;
       const state = shippedState(e.file);
       const changes = techDiff(e.file.technology, now.technology);
-      const head = `${tid}: this copy is from Qixi's v${from.version}${state.edited ? ", edited here since" : ""}; Qixi ships v${to}${state.differs ? (to > from.version ? "" : " (changed without a new version)") : ", the same as was copied"}.`;
+      const head = `${tid}: this copy is from Zhinü's v${from.version}${state.edited ? ", edited here since" : ""}; Zhinü ships v${to}${state.differs ? (to > from.version ? "" : " (changed without a new version)") : ", the same as was copied"}.`;
       const list = changes.length ? `Taking it would change: ${changes.map((c) => c.text).join("; ")}.` : "Taking it would change nothing.";
       const base = { id: tid, from: from.version, to, edited: state.edited, changes };
       if (!take) return { ...base, taken: false, text: `${head} ${list}${changes.length ? ` Take it with take${state.edited ? " and replaceEdits (the edits here go)" : ""}; boards keep their own copy.` : ""}` };
@@ -687,7 +687,7 @@ export function technologyHandlers(host: TechnologyHost): THandlers {
         technology,
         version: to,
         shipped: { id: from.id, version: to, sha256: techContentHash(now.technology), copied: at },
-        provenance: { by: who(a), origin: isHuman(a) ? "human" : "ai", at, why: `took Qixi's shipped v${to} (was v${from.version}${state.edited ? ", edited here" : ""})` },
+        provenance: { by: who(a), origin: isHuman(a) ? "human" : "ai", at, why: `took Zhinü's shipped v${to} (was v${from.version}${state.edited ? ", edited here" : ""})` },
       };
       // The copy as it was goes to _kb/migrations/ first (nothing goes without a trace, D0013): its edits and any
       // order reviews on rules the new version drops are there.
@@ -697,7 +697,7 @@ export function technologyHandlers(host: TechnologyHost): THandlers {
       const w = write(file);
       retakeReadme(ws(), tid, e.file.technology.name, file);
       const lost = [...reviews.keys()].filter((r) => !technology.rules.some((x) => x.id === r));
-      return { ...base, taken: true, path: relPath(w.path), text: `Took Qixi's v${to} of ${tid} (was v${from.version}): ${changes.length} change${changes.length === 1 ? "" : "s"}. ${relPath(w.path)}; the copy as it was is in ${kept}. Boards keep their own copy until their technology is set again.${lost.length ? ` Order reviews of ${lost.join(", ")} stay only in that kept copy (the new version has no such rule).` : ""}` };
+      return { ...base, taken: true, path: relPath(w.path), text: `Took Zhinü's v${to} of ${tid} (was v${from.version}): ${changes.length} change${changes.length === 1 ? "" : "s"}. ${relPath(w.path)}; the copy as it was is in ${kept}. Boards keep their own copy until their technology is set again.${lost.length ? ` Order reviews of ${lost.join(", ")} stay only in that kept copy (the new version has no such rule).` : ""}` };
     },
   };
 }

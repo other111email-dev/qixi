@@ -55,7 +55,7 @@ export function isLayoutMeasure(n: KnowledgeNode | Record<string, unknown>): boo
 export function readMeasureNodes(designDir: string): (LayoutMeasurementNode & { prov?: Record<string, unknown> })[] {
   const nodes = readFile(measureFileOf(designDir)).filter(isLayoutMeasure) as unknown as (LayoutMeasurementNode & { prov?: Record<string, unknown> })[];
   for (const n of nodes) {
-    if ((n.schemaVersion ?? 1) > LAYOUT_MEASUREMENT_SCHEMA_VERSION) throw new Error(`Measurement ${n.id} is format v${n.schemaVersion}; this Qixi reads up to v${LAYOUT_MEASUREMENT_SCHEMA_VERSION}. Please update.`);
+    if ((n.schemaVersion ?? 1) > LAYOUT_MEASUREMENT_SCHEMA_VERSION) throw new Error(`Measurement ${n.id} is format v${n.schemaVersion}; this Zhinü reads up to v${LAYOUT_MEASUREMENT_SCHEMA_VERSION}. Please update.`);
   }
   return nodes.sort((a, b) => String(a.prov?.at ?? "").localeCompare(String(b.prov?.at ?? "")) || a.id.localeCompare(b.id));
 }

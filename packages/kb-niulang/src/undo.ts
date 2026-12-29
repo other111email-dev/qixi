@@ -249,7 +249,7 @@ export class UndoJournal {
     if (!e.parent)
       for (const rel of restored)
         for (const x of this.touchers.get(rel) ?? []) x.others?.get(rel)?.delete(e);
-    if (left.length) console.warn(`Qixi: a failed command's files written since by another command were left as they are: ${left.join(", ")}`);
+    if (left.length) console.warn(`Niulang: a failed command's files written since by another command were left as they are: ${left.join(", ")}`);
     return failed;
   }
 
@@ -410,7 +410,7 @@ export class UndoJournal {
       const blocking = later.map((l) => ({ by: l.by, label: labelOf(l) }));
       const who = later.length
         ? `${[...new Set(later.map((l) => shortBy(l.by, by)))].join(" and ")} has since ${blocking.map((x) => lower(x.label)).join("; ")}`
-        : `${outside.join(", ")} changed outside Qixi since`;
+        : `${outside.join(", ")} changed outside Niulang since`;
       throw new UndoRefusedError(`Can't ${kind} ${lower(own.label)}: ${who}. Drop that first, or ${kind} anyway (takes ${later.length > 1 ? "all of them" : "both"} in one step).`, blocking);
     }
     // Newest first: each puts its places back as they were before it.

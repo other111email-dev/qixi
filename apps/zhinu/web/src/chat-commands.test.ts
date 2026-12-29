@@ -206,11 +206,11 @@ describe("/why", () => {
 
   it("on reference chips (Ask about this, D0165): what each is, who made it, then what's known about what it points at", () => {
     const { e } = world();
-    const erc = { id: "erc:pin_not_connected:SW_MAIN.BR:10,20:0", kind: "ERC", label: "ERC: Pin not connected (U1.2)", text: "Pin not connected (U1.2)", by: "Qixi's electrical check (plain code)", anchor: { type: "pin" as const, id: "u1", pin: "2" } };
+    const erc = { id: "erc:pin_not_connected:SW_MAIN.BR:10,20:0", kind: "ERC", label: "ERC: Pin not connected (U1.2)", text: "Pin not connected (U1.2)", by: "Zhinü's electrical check (plain code)", anchor: { type: "pin" as const, id: "u1", pin: "2" } };
     const note = { id: "ov-1", kind: "agent note", label: "agent note: check C1", text: "check C1", by: "AI · claude-opus-5-5", anchor: { type: "symbol" as const, id: "c1" } };
     const r = run(e, "/why", { refs: [erc, note], selection: { type: "symbol", id: "c2" } });
     expect(r.error).toBeFalsy();
-    expect(r.reply).toContain("**⟨ERC: Pin not connected (U1.2)⟩**: ERC, made by Qixi's electrical check (plain code)");
+    expect(r.reply).toContain("**⟨ERC: Pin not connected (U1.2)⟩**: ERC, made by Zhinü's electrical check (plain code)");
     expect(r.reply).toContain("> Pin not connected (U1.2)");
     expect(r.reply).toContain("**U1.2**");
     expect(r.reply).toContain("**⟨agent note: check C1⟩**: agent note, made by AI · claude-opus-5-5 `ov-1`");

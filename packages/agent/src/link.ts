@@ -68,7 +68,7 @@ export class SessionLink implements ToolContext {
       return await c.call(method, params);
     } catch (e) {
       if (!(e as { notSent?: boolean }).notSent) {
-        if ((e as Error).message === "Connection closed") throw new Error(`The connection to Qixi closed while ${method} ran (it reconnects by itself on the next call). Check whether it took effect before repeating it.`);
+        if ((e as Error).message === "Connection closed") throw new Error(`The connection to Zhinü closed while ${method} ran (it reconnects by itself on the next call). Check whether it took effect before repeating it.`);
         throw e;
       }
       if (this.client === c) {

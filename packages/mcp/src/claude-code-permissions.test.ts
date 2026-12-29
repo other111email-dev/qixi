@@ -186,7 +186,7 @@ it("review fix 4, 7: shell commands naming design files ask once-only; symlinks,
     const r = await ask(`ask Write ${JSON.stringify({ file_path, content: "x" })}`, () => {
       throw new Error(`asked for ${file_path}`);
     });
-    expect(said(r), file_path).toMatch(/Permission: deny \(Refused by Qixi/);
+    expect(said(r), file_path).toMatch(/Permission: deny \(Refused by Zhinü/);
   }
   // ~ is the home folder, not a folder of the knowledge base: no "Always for this folder".
   await ask('ask Write {"file_path":"~/qixi-test-never-written.txt","content":"x"}', (r) => {
@@ -225,7 +225,7 @@ it("refuses an Edit on a cell's views/ file without a card (design files go thro
     throw new Error("asked");
   });
   expect(ev.some((e) => e.type === "permission")).toBe(false);
-  expect(said(ev)).toMatch(/Permission: deny \(Refused by Qixi: a cell's views\/ files/);
+  expect(said(ev)).toMatch(/Permission: deny \(Refused by Zhinü: a cell's views\/ files/);
 });
 
 it("a card Claude Code takes back is marked so", async () => {

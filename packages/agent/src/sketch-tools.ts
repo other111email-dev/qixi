@@ -22,7 +22,7 @@ const tool = <S extends z.ZodRawShape>(name: string, description: string, shape:
 
 async function design(ctx: ToolContext): Promise<Project> {
   const p = await ctx.project();
-  if (!p) throw new Error("No cell is open. Use list_cells and open_cell first (or ask the user to open one in Qixi).");
+  if (!p) throw new Error("No cell is open. Use list_cells and open_cell first (or ask the user to open one in Zhinü).");
   return p;
 }
 
@@ -263,7 +263,7 @@ export const SKETCH_TOOLS: ToolDef[] = [
     {
       sketch: z.string().optional(),
       blocks: z.array(z.string()).optional().describe("Only these block ids (default: all)"),
-      build: z.enum(["guide", "templates"]).default("guide").describe('"guide" (default): the plan, for you to build block by block; "templates": Qixi builds each block from its own template by plain code (USB-C, buck, LDO, MCU, CAN transceiver, LED; other roles a header with the links), as your proposal, then you review and refine it'),
+      build: z.enum(["guide", "templates"]).default("guide").describe('"guide" (default): the plan, for you to build block by block; "templates": Zhinü builds each block from its own template by plain code (USB-C, buck, LDO, MCU, CAN transceiver, LED; other roles a header with the links), as your proposal, then you review and refine it'),
     },
     async ({ sketch, blocks: only, build }, ctx) => {
       const project = await design(ctx);

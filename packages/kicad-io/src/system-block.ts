@@ -57,7 +57,7 @@ ${prop("Reference", blockPrefix(!!opts.cable), top + 1.27)}
 ${prop("Value", name, -top - 1.27)}
 ${prop("Footprint", "", 0, true)}
 ${prop("Datasheet", "", 0, true)}
-${prop("Description", `${opts.cable ? "Cable" : "Board/assembly"} block drawn by Qixi from ${item}`, 0, true)}
+${prop("Description", `${opts.cable ? "Cable" : "Board/assembly"} block drawn by Zhinü from ${item}`, 0, true)}
 ${prop(ITEM_FIELD, item, 0, true)}
 ${prop(INTERFACE_FIELD, iface.hash, 0, true)}
 (symbol "${esc(lib)}_0_1" (rectangle (start ${f(-w / 2)} ${f(top)}) (end ${f(w / 2)} ${f(-top)}) (stroke (width 0.254) (type default)) (fill (type background))) ${texts.join(" ")})

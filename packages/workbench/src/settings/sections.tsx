@@ -35,7 +35,7 @@ const FOR_EVERYONE = ["people", "kbs", "hotkeys", "display", "companion", "about
 const FOR_ITS_OWNER = ["addons"];
 
 export type SettingsApp = "zhinu" | "niulang";
-const APP_NAME: Record<SettingsApp, string> = { zhinu: "Electronics", niulang: "3D" };
+const APP_NAME: Record<SettingsApp, string> = { zhinu: "Zhinü", niulang: "Niulang" };
 
 /** Which tool an add-on belongs to: Niulang's carry `app: "niulang"` (Niulang D0048); the rest are Zhinü's. */
 export const appOf = (m: Pick<FeatureInfo, "app">): SettingsApp => (m.app === "niulang" ? "niulang" : "zhinu");
@@ -45,7 +45,7 @@ const SOURCE: Record<FeaturesState["source"], string> = {
   kb: "This knowledge base's setting.",
   env: "Set by $ZHINU_FEATURES for this server; a change here is saved for the knowledge base.",
   user: "Your default (no setting in this knowledge base yet).",
-  checkout: "Running from a source checkout, so every add-on is on (D0138); nothing is saved until you change one.",
+  checkout: "Running from a source checkout, so every add-on is on (Zhinü D0138); nothing is saved until you change one.",
   detected: "Turned on because this knowledge base already has their data; nothing is saved until you change one.",
   default: "The bare default: every add-on off.",
 };
@@ -90,7 +90,7 @@ export interface SharedSectionsOptions {
   planned?: { id: string; name: string }[];
 }
 
-const LOCKED = "Engineers change this (D0069).";
+const LOCKED = "Engineers change this (Zhinü D0069).";
 
 /** Add-ons (Zhinü D0127, D0138; Niulang D0047, D0048): this tool's, then the other tool's when the server has both. */
 export function AddonsSection({ o }: { o: SharedSectionsOptions }) {
@@ -132,20 +132,20 @@ export function AddonsSection({ o }: { o: SharedSectionsOptions }) {
   const core = o.core ?? features.modules.filter((m) => m.core && appOf(m) === o.app);
   return (
     <div className="agents features" aria-label="Add-ons">
-      <Setting id="addons-all" label="Every add-on" scope="kb" {...(!admin ? { locked: LOCKED } : {})} hint={<>{SOURCE[features.source]}{features.all ? " All on, including add-ons added later." : ""} Turning one off keeps its files; they come back when it is on again.{features.file ? <> Kept in <code>{features.file}</code>.</> : null}</>}>
-        <button className="mini" disabled={!admin || busy === "all" || !!features.all} title="Every add-on, including ones added later" onClick={() => set("all", true)}>All on</button>
+      <Setting id="addons-all" label="Every add-on" scope="kb" {...(!admin ? { locked: LOCKED } : {})} hint={<>{SOURCE[features.source]}{features.all ? " All on, including add-ons added later." : ""} Turning one off keeps its files; they come back when it is on again.{features.file ? <> Kept in <code>{features.file}</code>, one file for Zhinü and Niulang (Niulang D0048).</> : null}</>}>
+        <button className="mini" disabled={!admin || busy === "all" || !!features.all} title="Every add-on of both tools, including ones added later" onClick={() => set("all", true)}>All on</button>
         <button className="mini" disabled={!admin || busy === "all" || features.on.length === 0} title="Back to the core only; data is kept" onClick={() => set("all", false)}>All off</button>
       </Setting>
-      <section aria-label={`${APP_NAME[o.app]} add-ons`}>
-        <h4>{APP_NAME[o.app]} add-ons</h4>
+      <section aria-label={`${APP_NAME[o.app]}'s add-ons`}>
+        <h4>{APP_NAME[o.app]}'s add-ons</h4>
         {mine.length ? mine.map(row) : <p className="muted">None on this server.</p>}
         {o.planned && o.planned.length > 0 && (
           <p className="muted" aria-label="Planned add-ons">Planned, nothing to turn on yet: {o.planned.map((p) => p.name).join(", ")}.</p>
         )}
       </section>
       {theirs.length > 0 && (
-        <section aria-label={`${APP_NAME[other]} add-ons`}>
-          <h4>{APP_NAME[other]} add-ons</h4>
+        <section aria-label={`${APP_NAME[other]}'s add-ons`}>
+          <h4>{APP_NAME[other]}'s add-ons <span className="muted">(the same server and knowledge base)</span></h4>
           {theirs.map(row)}
         </section>
       )}
@@ -157,7 +157,7 @@ export function AddonsSection({ o }: { o: SharedSectionsOptions }) {
             <div className="rv-title">{m.description}</div>
           </div>
         ))}
-        <p className="muted">Also from the command line: <code>zhinu features list|on|off &lt;id&gt;</code> (<code>on all</code> covers the 3D ones too).</p>
+        <p className="muted">Also from the command line: <code>zhinu features list|on|off &lt;id&gt;</code> (<code>on all</code> covers Niulang's too).</p>
       </section>
     </div>
   );
@@ -194,12 +194,12 @@ export function AgentsAskSection({ o }: { o: SharedSectionsOptions }) {
 export function ChatSection({ o }: { o: SharedSectionsOptions }) {
   return (
     <>
-      <Setting id="chat-model" label="Chat model, images and voice" scope="computer" {...(!o.admin ? { locked: LOCKED } : {})} hint="One choice for every chat in Qixi.">
+      <Setting id="chat-model" label="Chat model, images and voice" scope="computer" {...(!o.admin ? { locked: LOCKED } : {})} hint="The same for both tools: their chats run in the one session.">
         <div className="chat-settings settings-chat">
           <ModelSettingsForm client={o.client} canChange={o.admin} onSaved={() => o.toast("Chat and models saved.")} />
         </div>
       </Setting>
-      <Setting id="talk-send" label="Talking while drawing" scope="person" hint="Hold Space (the talk key) and talk while you draw. On release, the words and the new drawing go to the chat together (D0356).">
+      <Setting id="talk-send" label="Talking while drawing" scope="person" hint="Hold Space (the talk key) and talk while you draw. On release, the words and the new drawing go to the chat together (Zhinü D0356).">
         <label><input type="checkbox" checked={o.prefs.talkSend !== "review"} onChange={(e) => o.setPrefs({ talkSend: e.target.checked ? "auto" : "review" })} /> Send at once when I let go (off: put the words in the input to read first)</label>
       </Setting>
     </>
@@ -224,18 +224,18 @@ export function AgentsSection({ o }: { o: SharedSectionsOptions }) {
   const mode: ClaudeCodeMode = o.prefs.claudeCodeMode ?? CLAUDE_CODE_MODE_DEFAULT;
   return (
     <>
-      <Setting id="agent-changes" label="Design changes" scope="person" hint="For every agent. Auto: what the agent makes is kept as it goes, still marked as its own and unverified until you check it; undo takes it back. Propose: the agent proposes, you accept: each change waits, dashed, for ✓ or ✕ on its row in the Workspace. Lab supplies, console sends and anything leaving the computer ask either way (D0380).">
+      <Setting id="agent-changes" label="Design changes" scope="person" hint="Both tools; every agent. Auto: what the agent makes is kept as it goes, still marked as its own and unverified until you check it; undo takes it back. Propose: the agent proposes, you accept: each change waits, dashed, for ✓ or ✕ on its row in the Workspace. Lab supplies, console sends and anything leaving the computer ask either way (Zhinü D0380).">
         <select value={o.prefs.agentEdits ?? "direct"} onChange={(e) => o.setPrefs({ agentEdits: e.target.value as "propose" | "direct" })} aria-label="Design changes">
           {AGENT_MODES.map((m) => <option key={m.value} value={m.value}>{m.label}: {m.line}</option>)}
         </select>
       </Setting>
-      <Setting id="agent-libraries" label="Arduino libraries" scope="person" hint="When a program an agent works on needs a library that isn't on this computer. Ask me first: the chat shows what it is, who made it, its licence and size and why it is needed, and waits for your answer. Go ahead: the agent downloads it. Either way it comes from Arduino's own list, is checked against it and goes into your Arduino folder. No agent tool can change this (D0540).">
+      <Setting id="agent-libraries" label="Arduino libraries" scope="person" hint="When a program an agent works on needs a library that isn't on this computer. Ask me first: the chat shows what it is, who made it, its licence and size and why it is needed, and waits for your answer. Go ahead: the agent downloads it. Either way it comes from Arduino's own list, is checked against it and goes into your Arduino folder. No agent tool can change this (Zhinü D0540).">
         <select value={o.prefs.agentLibraries ?? "ask"} onChange={(e) => o.setPrefs({ agentLibraries: e.target.value as "ask" | "go" })} aria-label="Arduino libraries">
           <option value="ask">Ask me first</option>
           <option value="go">Go ahead</option>
         </select>
       </Setting>
-      <Setting id="claude-code-mode" label="Claude Code" scope="person" hint="When the chat model is Claude Code: its own mode for new chats (each chat can change its own: click the model under the message box). Whatever the mode, design files change only through Qixi's commands, and anything leaving the computer asks (Qixi Q0015).">
+      <Setting id="claude-code-mode" label="Claude Code" scope="person" hint="When the chat model is Claude Code: its own mode for new chats (each chat can change its own: click the model under the message box). Whatever the mode, design files change only through Zhinü's commands, and anything leaving the computer asks (Qixi Q0015).">
         <select value={mode} onChange={(e) => o.setPrefs({ claudeCodeMode: e.target.value as ClaudeCodeMode })} aria-label="Claude Code mode for new chats">
           {CLAUDE_CODE_MODES.map((m) => <option key={m.value} value={m.value}>{m.label}: {m.line}</option>)}
         </select>
@@ -286,7 +286,7 @@ export function DisplaySection({ o }: { o: SharedSectionsOptions }) {
           <option value="dark">Dark</option>
         </select>
       </Setting>
-      <Setting id="agent-ink" label="Agents' drawings" scope="person" hint="What agents draw stays saved either way (D0128).">
+      <Setting id="agent-ink" label="Agents' drawings" scope="person" hint="What agents draw stays saved either way (Zhinü D0128).">
         <label><input type="checkbox" checked={!ink.hidden} onChange={(e) => o.setPrefs({ agentInk: { ...ink, hidden: !e.target.checked } })} /> Show them</label>
         <label><input type="checkbox" checked={ink.rough ?? true} onChange={(e) => o.setPrefs({ agentInk: { ...ink, rough: e.target.checked } })} /> Slightly hand-drawn</label>
         <label>
@@ -388,7 +388,7 @@ export function KbSection({ o, extra }: { o: SharedSectionsOptions; extra?: Reac
       <Setting id="kb-path" label="Knowledge base" scope="kb" hint="The knowledge base this server opened ($ZHINU_KB, or the folder chosen at first run). Read-only here.">
         {path ? <code>{path}</code> : <span className="muted">This server has no knowledge base.</span>}
       </Setting>
-      <Setting id="who" label="Who you are" scope="person" hint="Every change you make is recorded as yours (D0016). Read-only here.">
+      <Setting id="who" label="Who you are" scope="person" hint="Every change you make is recorded as yours (Zhinü D0016). Read-only here.">
         <span>{o.me.kind === "human" ? o.me.id : actorLabel(o.me)}</span> · <span>{role === "technician" ? "Technician: browse, comment, mark probes and record measurements" : "Engineer: can change everything"}</span>
       </Setting>
       {extra}
@@ -453,10 +453,11 @@ export function AboutSection({ o }: { o: SharedSectionsOptions }) {
       .then((x) => live && setQixi(x), () => live && setQixi(null));
     return () => { live = false; };
   }, []);
+  const other = o.app === "zhinu" ? "Niulang" : "Zhinü";
   return (
     <div className="about" data-app={o.app}>
       <p className="about-name">
-        <strong>七夕 Qixi</strong>
+        <strong>{o.app === "zhinu" ? "织女 Zhinü" : "牛郎 Niulang"}</strong>, part of 七夕 Qixi with {other}
         {qixi?.version ? <>, version {qixi.version}</> : " (beta)"}.
       </p>
       {(o.client.hello.access?.level ?? "owner") === "owner" && <NewerQixi client={o.client} />}
@@ -480,7 +481,7 @@ export function AboutSection({ o }: { o: SharedSectionsOptions }) {
         )}
       </div>
       <p className="about-occt">
-        <strong>{OCCT_NOTICE}</strong> Qixi's solid modelling and reading STEP files are based on facilities provided by the Open CASCADE Technology software, under the LGPL-2.1 with the Open CASCADE exception.
+        <strong>{OCCT_NOTICE}</strong> Niulang's solid modelling and reading STEP files are based on facilities provided by the Open CASCADE Technology software, under the LGPL-2.1 with the Open CASCADE exception.
       </p>
       <h4>Third-party licences</h4>
       <p>

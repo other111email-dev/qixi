@@ -203,9 +203,9 @@ function statements(body: string, words: RegExp): string[] {
 function declaration(text: string, params: Map<string, number>, before?: VerilogPort): VerilogPort {
   const eq = text.indexOf("=");
   const plain = (eq < 0 ? text : text.slice(0, eq)).trim();
-  if (plain.length > MAX_DECLARATION) throw new Error(`the port "${plain.slice(0, 60)}…" isn't one Qixi can read`);
+  if (plain.length > MAX_DECLARATION) throw new Error(`the port "${plain.slice(0, 60)}…" isn't one Zhinü can read`);
   const m = /^(?:(input|output|inout)\b)?([\s\S]*?)([A-Za-z_][\w$]*)\s*((?:\[[^\]]*\]\s*)*)$/.exec(plain);
-  if (!m) throw new Error(`the port "${plain.replace(/\s+/g, " ").slice(0, 60)}" isn't one Qixi can read`);
+  if (!m) throw new Error(`the port "${plain.replace(/\s+/g, " ").slice(0, 60)}" isn't one Zhinü can read`);
   if (m[4]!.trim()) throw new Error(`port ${m[3]} is an array of values, which has no pins`);
   const middle = m[2]!.trim();
   const ranges = [...middle.matchAll(/\[([^\]]*)\]/g)].map((r) => r[1]!);
@@ -281,7 +281,7 @@ export function parseVerilog(text: string): VerilogModule[] {
         }
         for (const x of items) {
           const p = declared.get(x);
-          if (!p) throw new Error(`port ${x.slice(0, 60)} has no input or output declaration Qixi can read`);
+          if (!p) throw new Error(`port ${x.slice(0, 60)} has no input or output declaration Zhinü can read`);
           module.ports.push(p);
         }
       }
@@ -459,7 +459,7 @@ export function verilogTop(parts: readonly VerilogUse[], marker: string): string
   const names = [...ins.map((_, k) => `input i${k}`), ...outs.map((_, k) => `output reg o${k}`)];
   const each = (f: (k: number) => string) => outs.map((_, k) => f(k)).join(" ");
   return [
-    "// Written by Qixi for this run (D0527): the circuit's Verilog parts in one module, one bit for each pin.",
+    "// Written by Zhinü for this run (D0527): the circuit's Verilog parts in one module, one bit for each pin.",
     "`timescale 1ns/1ps",
     `module ${VERILOG_TOP}(${names.join(", ")});`,
     // Inputs begin unknown and get their value once every block is waiting, as in a testbench: a reset that is already

@@ -29,7 +29,7 @@ export function HotkeyHelp({ query, onAsk, runAction }: { query?: string; onAsk?
       onReset={() => z.setPrefs(defaultsPatch(which))}
       onClose={() => z.setHelpOpen(false)}
       resetLabel={which === "zhinu" ? "Reset to KiCad's" : "Reset to the defaults"}
-      appName={which === "zhinu" ? "Schematic" : which === "layout" ? "Layout" : "3D"}
+      appName={which === "zhinu" ? "Zhinü" : which === "layout" ? "Layout" : "Niulang"}
       {...(query ? { query } : {})}
       {...(onAsk ? { onAsk } : {})}
       {...(runAction && which === "zhinu" ? { runAction } : which !== "zhinu" ? { runAction: (a: string) => void setTimeout(() => pressKey((keymapOf(z.prefs, which) as Record<string, string[]>)[a]?.[0]), 0) } : {})}

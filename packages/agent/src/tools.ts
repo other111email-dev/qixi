@@ -41,6 +41,7 @@ import { WHOLE_BOM_TOOLS } from "./whole-bom-tools.ts";
 import { LAB_TOOLS } from "./lab-tools.ts";
 import { DIAGNOSIS_TOOLS } from "./diagnosis-tools.ts";
 import { PART_TOOLS } from "./part-tools.ts";
+import { choiceText, nameAsValue } from "./part-value.ts";
 import { LIBRARY_TOOLS } from "./library-tools.ts";
 import { LIBRARY_CELL_TOOLS } from "./library-cell-tools.ts";
 import { MASK_TOOLS } from "./mask-tools.ts";
@@ -73,7 +74,7 @@ const MARK_KINDS: OverlayKind[] = OverlayKind.options.filter((k) => k !== "ink")
 /** Which app's hotkeys (batch 11 item 9, D0256): Zhinü's unless the person is in Niulang. */
 /** Qixi Q0101: the same file twice is the same cell, unless somebody asks for a copy. */
 const ANOTHER = z.boolean().optional().describe("A copy of a cell that is there already, under a name of its own (give `name`). Only when the person asked for a copy");
-const APP_ARG = z.enum(KEYMAP_APPS).optional().describe('Which keys: "zhinu" (the schematic, default), "niulang" (3D), "layout" (the layout view), or "draw" (the draw tool\'s keys while drawing)');
+const APP_ARG = z.enum(KEYMAP_APPS).optional().describe('The app the person is in: "zhinu" (default), "niulang", or "layout" (Zhinü\'s layout editor, the layout view), or "draw" (the draw tool\'s keys while drawing, both apps)');
 
 export interface ToolContext {
   call<M extends keyof Methods>(method: M, params: Methods[M]["params"]): Promise<Methods[M]["result"]>;
@@ -145,7 +146,7 @@ const tool = <S extends z.ZodRawShape>(name: string, description: string, shape:
 
 async function design(ctx: ToolContext): Promise<Project> {
   const p = await ctx.project();
-  if (!p) throw new Error("No cell is open. Use list_cells and open_cell first (or ask the user to open one in Qixi).");
+  if (!p) throw new Error("No cell is open. Use list_cells and open_cell first (or ask the user to open one in Zhinü).");
   return p;
 }
 const resolve = async (ctx: ToolContext, target: string): Promise<Anchor[]> => (await ctx.call("query.resolve", { target })).anchors;
@@ -494,6 +495,8 @@ async function stackPlacement(ctx: ToolContext, project: Project, library: strin
     person = undefined;
   }
   const style = styleFor(cell, librariesOf(project).style, person);
+  const unsaid = nameAsValue(cell, value);
+  if (unsaid) return { ...placeCell({ name: library }, cell, { style }), unsaid };
   try {
     return placeCell({ name: library }, cell, { ...(value ? { parameters: { value } } : {}), style });
   } catch {
@@ -518,7 +521,7 @@ const STACK_KINDS: [RegExp, { kind: "resistor" | "potentiometer" | "capacitor" |
 ];
 
 /** The library stack's first allowed cell for a simple KiCad part, when its library is `prefer`red (not a fallback). */
-async function stackCellFor(ctx: ToolContext, libId: string): Promise<{ library: string; cell: string; policy: string; title: string } | undefined> {
+async function stackCellFor(ctx: ToolContext, libId: string): Promise<{ library: string; cell: string; policy: string; title: string; values?: { values: string[]; default?: string } } | undefined> {
   const q = STACK_KINDS.find(([re]) => re.test(libId))?.[1];
   if (!q) return undefined;
   try {
@@ -526,7 +529,7 @@ async function stackCellFor(ctx: ToolContext, libId: string): Promise<{ library:
     const m = r.matches.find((x) => x.allowed && x.policy === "prefer");
     if (!m) return undefined;
     const title = (await ctx.call("libraries.list", {})).libraries.find((l) => l.name === m.library)?.title ?? m.library;
-    return { library: m.library, cell: m.cell, policy: m.policy, title };
+    return { library: m.library, cell: m.cell, policy: m.policy, title, ...(m.choices?.["value"] ? { values: m.choices["value"] } : {}) };
   } catch {
     return undefined; // no part libraries here (offline tests): KiCad's symbol as before
   }
@@ -630,11 +633,11 @@ const notShown = (shown: ShownTo | undefined, made?: string): string =>
       : `They have no Qixi window open: tell them ${made ? "it will be in the Workspace (left) when they open Qixi, and a click opens it" : "to open Qixi and pick it in the Workspace (left), or by its name in Find a cell… there"}.`}`;
 
 export const TOOLS: ToolDef[] = [
-  tool("list_cells", "List cells that can be opened in the live Qixi session, and which one is open now. \"design\" in tool and parameter names means a cell (D0452).", {}, async (_a, ctx) => {
+  tool("list_cells", "List cells that can be opened in the live Zhinü session, and which one is open now. \"design\" in tool and parameter names means a cell (D0452).", {}, async (_a, ctx) => {
     const list = await ctx.call("cells.list", {});
     const st = await ctx.call("state.get", {});
     // An empty list says why (Niulang D0084): a knowledge base with items but no schematics has no cells; its boards are items.
-    if (!list.length) return `Open now: ${st?.designId ?? "(none)"}\nNo cells with a schematic in this knowledge base (it may hold mechanical cells only: if niulang_cells is among your tools, look there).`;
+    if (!list.length) return `Open now: ${st?.designId ?? "(none)"}\nNo Zhinü cells in this knowledge base (it may hold Niulang cells only: if niulang_cells is among your tools, look there).`;
     // The projects too (batch 32 g5), so create_cell can put a task's cells in one.
     const projects = await ctx.call("projects.list", {}).catch(() => [] as ProjectInfo[]);
     const mine = projectOfCell(st?.designId, projects);
@@ -703,7 +706,7 @@ export const TOOLS: ToolDef[] = [
 
   tool(
     "export_kicad",
-    "Write the open cell as a KiCad project, for PCB layout in KiCad. If KiCad is installed, its own netlist of the export is compared with Qixi's. Symbols with a schematic behind them (D0166) become KiCad sheet boxes with the same pins, or with `flatten` their contents are copied onto the parent sheet; the result lists each one changed. A cell with several pages (D0461) becomes one KiCad sub-sheet per extra page, joined by hierarchical labels and sheet pins. Tell the person where the files are, whether the check passed, and what was changed for KiCad.",
+    "Write the open cell as a KiCad project, for PCB layout in KiCad. If KiCad is installed, its own netlist of the export is compared with Zhinü's. Symbols with a schematic behind them (D0166) become KiCad sheet boxes with the same pins, or with `flatten` their contents are copied onto the parent sheet; the result lists each one changed. A cell with several pages (D0461) becomes one KiCad sub-sheet per extra page, joined by hierarchical labels and sheet pins. Tell the person where the files are, whether the check passed, and what was changed for KiCad.",
     { flatten: z.boolean().optional().describe("Flatten symbols with a schematic behind them instead of making sheet boxes"), row: z.string().optional().describe("A row of the cell's table (cell_table): its unfitted parts DNP, its changed values written; KiCad 9 has no variants, so one export per row") },
     async ({ flatten, row }, ctx) => {
       await design(ctx);
@@ -797,7 +800,7 @@ export const TOOLS: ToolDef[] = [
 
   tool(
     "check_cell",
-    "Electrical rules check, the same rules and results as KiCad's ERC: unconnected pins, conflicting pin types (two outputs joined…), inputs and power inputs with nothing driving them (a power net needs a power output, or mark_powered when its supply comes from outside: never place PWR_FLAG symbols). Also Qixi's own warnings: power symbols upside down or drawn on top of a part, connections with no wire so the net can't be clicked (add_net_wires fixes them), and supply rails made by a resistor divider feeding active parts (use a regulator, or ask the person). As info (not an error), the nets that join parts but have no name (KiCad's Net-(R1-Pad2)): name each by its function with add_label (D0502). With show=true the problems are marked on the schematic. The person can also run it without AI (its hotkey, listed under ?).",
+    "Electrical rules check, the same rules and results as KiCad's ERC: unconnected pins, conflicting pin types (two outputs joined…), inputs and power inputs with nothing driving them (a power net needs a power output, or mark_powered when its supply comes from outside: never place PWR_FLAG symbols). Also Zhinü's own warnings: power symbols upside down or drawn on top of a part, connections with no wire so the net can't be clicked (add_net_wires fixes them), and supply rails made by a resistor divider feeding active parts (use a regulator, or ask the person). As info (not an error), the nets that join parts but have no name (KiCad's Net-(R1-Pad2)): name each by its function with add_label (D0502). With show=true the problems are marked on the schematic. The person can also run it without AI (its hotkey, listed under ?).",
     { show: z.boolean().default(true), why: z.string().optional() },
     async ({ show, why }, ctx) => {
       const project = await design(ctx);
@@ -826,7 +829,7 @@ export const TOOLS: ToolDef[] = [
   ),
 
   tool("qixi_tour", "How to show your person round Qixi, step by step (Qixi Q0127). Call it when they type \"Start the Qixi tour\", ask to be shown round, or have just connected you, and follow it.", {}, async (_a, ctx) => qixiTour((await ctx.call("access.me", {}).catch(() => undefined))?.level)),
-  tool("schematic_drawing_guide", "How to draw a schematic people can read (D0512): page plan, generic parts, orientation, wires vs labels, supplies, the page. Read it before drawing more than a few parts; every agent follows it, in Qixi's chat or through MCP.", {}, async () => SCHEMATIC_DRAWING_GUIDE),
+  tool("schematic_drawing_guide", "How to draw a schematic people can read (D0512): page plan, generic parts, orientation, wires vs labels, supplies, the page. Read it before drawing more than a few parts; every agent follows it, in Zhinü's chat or through MCP.", {}, async () => SCHEMATIC_DRAWING_GUIDE),
 
   tool(
     "check_readability",
@@ -871,10 +874,10 @@ export const TOOLS: ToolDef[] = [
     },
   ),
 
-  tool("reimport_kicad", "Bring changes the person made in KiCad back into the open cell: from the KiCad files it came from, or from Qixi's KiCad export if that's newer. KiCad's edits come in; changes made in Qixi to things KiCad didn't touch stay; one undo step.", { why: z.string().optional() }, async (_a, ctx) => {
+  tool("reimport_kicad", "Bring changes the person made in KiCad back into the open cell: from the KiCad files it came from, or from Zhinü's KiCad export if that's newer. KiCad's edits come in; changes made in Zhinü to things KiCad didn't touch stay; one undo step.", { why: z.string().optional() }, async (_a, ctx) => {
     await design(ctx);
     const r = await ctx.call("cell.reimport", {});
-    return r.summary.length ? `From ${r.from}:\n${r.summary.map((x) => `- ${x}`).join("\n")}${r.keptFromZhinu ? `\nKept ${r.keptFromZhinu} object(s) made in Qixi that the KiCad file doesn't have.` : ""}` : `No changes in ${r.from}.`;
+    return r.summary.length ? `From ${r.from}:\n${r.summary.map((x) => `- ${x}`).join("\n")}${r.keptFromZhinu ? `\nKept ${r.keptFromZhinu} object(s) made in Zhinü that the KiCad file doesn't have.` : ""}` : `No changes in ${r.from}.`;
   }),
 
   tool(
@@ -988,16 +991,16 @@ export const TOOLS: ToolDef[] = [
 
   tool(
     "set_kicad_link",
-    "For a cell copied from KiCad: linked=false cuts Qixi's copy loose from the KiCad original (re-import refused, the original never read again; the copy stands on its own, e.g. when the person moves the cell to Qixi for good); linked=true allows bringing KiCad's changes in again.",
+    "For a cell copied from KiCad: linked=false cuts Zhinü's copy loose from the KiCad original (re-import refused, the original never read again; the copy stands on its own, e.g. when the person moves the cell to Zhinü for good); linked=true allows bringing KiCad's changes in again.",
     { linked: z.boolean() },
     async ({ linked }, ctx) => {
       await design(ctx);
       await ctx.call("cell.setLinked", { linked });
-      return linked ? "Linked: reimport_kicad can bring the original's changes in." : "Unlinked: Qixi won't read the KiCad original any more; its copy is complete on its own.";
+      return linked ? "Linked: reimport_kicad can bring the original's changes in." : "Unlinked: Zhinü won't read the KiCad original any more; its copy is complete on its own.";
     },
   ),
 
-  tool("get_bom", "Bill of materials, grouped by value and footprint, the same as KiCad's (kicad-cli sch export bom --group-by Value,Footprint): what the person's BOM & configs window shows and its Export BOM… CSV writes. Qixi also keeps it as exports/bom.csv in the cell's folder. config (or row, its old name): one of the cell's configs (see cell_configs): its unfitted parts are left out (as --exclude-dnp) and its changed values used; a Simulation only config has no BOM.", { config: z.string().optional(), row: z.string().optional().describe("The config's old name (row); use config") }, async ({ config, row: oldRow }, ctx) => {
+  tool("get_bom", "Bill of materials, grouped by value and footprint, the same as KiCad's (kicad-cli sch export bom --group-by Value,Footprint): what the person's BOM & configs window shows and its Export BOM… CSV writes. Zhinü also keeps it as exports/bom.csv in the cell's folder. config (or row, its old name): one of the cell's configs (see cell_configs): its unfitted parts are left out (as --exclude-dnp) and its changed values used; a Simulation only config has no BOM.", { config: z.string().optional(), row: z.string().optional().describe("The config's old name (row); use config") }, async ({ config, row: oldRow }, ctx) => {
     const row = config ?? oldRow;
     const p = await design(ctx);
     const t = row ? (await ctx.call("cell.table", {})).table : null;
@@ -1389,24 +1392,32 @@ export const TOOLS: ToolDef[] = [
     "Find parts to place: symbols already used in this cell, then KiCad's libraries (a KiCad 9 on this computer, else the copy that comes with Qixi; place_library_part places generic parts and the workspace's own libraries). Returns library ids like Device:R, Device:C, power:GND, Amplifier_Operational:LM358. For buyable parts (stock, prices, MPN at Digi-Key / Mouser / Octopart) use search_distributors.",
     { query: z.string(), limit: z.number().int().default(10) },
     async ({ query, limit }, ctx) => {
-      const project = await design(ctx);
+      // No cell need be open: what to place is often looked up before the cell is made.
+      const project = await ctx.project();
       const q = query.toLowerCase();
-      const local = [...new Set(Object.values(project.sheets).flatMap((d) => Object.keys(d.libSymbols)))].filter((id) => id.toLowerCase().includes(q));
+      const local = [...new Set(Object.values(project?.sheets ?? {}).flatMap((d) => Object.keys(d.libSymbols)))].filter((id) => id.toLowerCase().includes(q));
       const lib = await ctx.call("library.search", { query, limit });
+      // What place_part takes as `value` where that is a list (an LED's colour): said before it is refused.
+      const values = new Map<string, string>();
+      for (const id of new Set([...local, ...(lib.available ? lib.hits.map((h) => h.libId) : [])])) {
+        const c = (await stackCellFor(ctx, id))?.values;
+        if (c) values.set(id, ` · ${choiceText("value", c)}`);
+      }
+      const takes = (id: string) => values.get(id) ?? "";
       return [
-        ...(local.length ? ["In this cell: " + local.join(", ")] : []),
-        ...(lib.available ? lib.hits.map((h) => `${h.libId}${h.description ? ` — ${h.description}` : ""}`) : [`(KiCad's symbol libraries aren't here: place_library_part places Qixi's generic parts and the workspace's own libraries; add_power places supply and ground symbols. ${kicadLibrariesHowTo("symbol")})`]),
+        ...(local.length ? ["In this cell: " + local.map((id) => id + takes(id)).join(", ")] : []),
+        ...(lib.available ? lib.hits.map((h) => `${h.libId}${h.description ? ` — ${h.description}` : ""}${takes(h.libId)}`) : [`(KiCad's symbol libraries aren't here: place_library_part places Zhinü's generic parts and the workspace's own libraries; add_power places supply and ground symbols. ${kicadLibrariesHowTo("symbol")})`]),
       ].join("\n") || "Nothing found.";
     },
   ),
 
   tool(
     "place_part",
-    "Place a part on the schematic. Positions are in mm on a 1.27 mm grid (snapped); without `at` it goes into free space beside the existing circuit. Returns its designator, which library it came from, and where each pin is, so you can wire it. Simple parts (Device:R, Device:C, Device:L, LEDs, diodes, crystals, fuses, potentiometers) come from the cell's library stack (its preferred library, e.g. Qixi's generic parts, drawn in the person's symbol style); KiCad's own symbol only with kicad: true, when the person asked for that symbol. For several identical parts use place_array. Draw so a person can read it (D0512): signal left to right, supplies up, ground down, short wires, labels only for long or crossing runs (schematic_drawing_guide); run check_readability when you finish drawing.",
+    "Place a part on the schematic. Positions are in mm on a 1.27 mm grid (snapped); without `at` it goes into free space beside the existing circuit. Returns its designator, which library it came from, and where each pin is, so you can wire it. Simple parts (Device:R, Device:C, Device:L, LEDs, diodes, crystals, fuses, potentiometers) come from the cell's library stack (its preferred library, e.g. Zhinü generic parts, drawn in the person's symbol style); KiCad's own symbol only with kicad: true, when the person asked for that symbol. For several identical parts use place_array. Draw so a person can read it (D0512): signal left to right, supplies up, ground down, short wires, labels only for long or crossing runs (schematic_drawing_guide); run check_readability when you finish drawing.",
     {
       part: z.string().describe("Library id, e.g. Device:R"),
       kicad: z.boolean().optional().describe("Use exactly this KiCad symbol even when the library stack has that kind of part (only when the person asked for it)"),
-      value: z.string().optional().describe('e.g. "10k"'),
+      value: z.string().optional().describe('e.g. "10k"; an LED takes its colour ("red"), never the part\'s name. Where only certain values are allowed, search_parts lists them'),
       at: z.object({ x: z.number(), y: z.number() }).optional(),
       rotation: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]).default(0),
       reference: z.string().optional().describe("Designator; default: next free (R1, R2…)"),
@@ -1480,6 +1491,7 @@ export const TOOLS: ToolDef[] = [
       // The library stack first (as place_part, D0216): a row of Device:C becomes a row of the stack's capacitor.
       const stacked = await stackCellFor(ctx, part);
       const fromStack = stacked ? await stackPlacement(ctx, project, stacked.library, stacked.cell, value) : undefined;
+      const unsaid = fromStack && "unsaid" in fromStack ? fromStack.unsaid : undefined;
       const loaded = fromStack ? { symbol: fromStack.symbol } : await loadPart(ctx, part);
       const { symbol } = loaded;
       const bounded = (await pageMode(ctx)) === "bounded";
@@ -1504,7 +1516,7 @@ export const TOOLS: ToolDef[] = [
       const r = await dispatch(ctx, cmds, why ?? `placed ${count} × ${part}`);
       const p2 = await design(ctx);
       const refs = r.created.map((u) => p2.sheets[file]!.symbols.find((x) => x.uuid === u)?.annotations[0]?.reference ?? "?");
-      return `Placed ${refs.join(", ")} (${fromStack ? `${stacked!.library}:${stacked!.cell}` : part}${value ? ` ${value}` : ""}) in a ${arrangement}.${fromStack ? ` From the library stack (${stacked!.title}), not KiCad's ${part}.` : fromText(loaded, part)} Pins: ${refs.map((ref) => pinsText(p2, ref)).join("; ")}${pinJoinNote(project, p2)}`;
+      return `Placed ${refs.join(", ")} (${fromStack ? `${stacked!.library}:${stacked!.cell}` : part}${value && !unsaid ? ` ${value}` : ""}) in a ${arrangement}.${unsaid ?? ""}${fromStack ? ` From the library stack (${stacked!.title}), not KiCad's ${part}.` : fromText(loaded, part)} Pins: ${refs.map((ref) => pinsText(p2, ref)).join("; ")}${pinJoinNote(project, p2)}`;
     },
   ),
 
@@ -1867,7 +1879,7 @@ export const TOOLS: ToolDef[] = [
 
   tool(
     "add_power",
-    'Connect a pin to a power net with a power symbol, e.g. symbol "GND", "+5V", "+3V3", "-12V", "VCC", "Earth". The symbol comes from the cell\'s library stack (Qixi\'s generic rails, in the person\'s rail style) and is placed upright: positive rails point up, ground and negative rails down, on a short stub of wire when the pin points the other way, never on top of a part, with its net name shown. A KiCad power symbol only when you give its id ("power:+5V") because the person asked for it. Never use it for PWR_FLAG: mark_powered does that. Draw so a person can read it (D0512): signal left to right, supplies up, ground down, short wires, labels only for long or crossing runs (schematic_drawing_guide); run check_readability when you finish drawing.',
+    'Connect a pin to a power net with a power symbol, e.g. symbol "GND", "+5V", "+3V3", "-12V", "VCC", "Earth". The symbol comes from the cell\'s library stack (Zhinü\'s generic rails, in the person\'s rail style) and is placed upright: positive rails point up, ground and negative rails down, on a short stub of wire when the pin points the other way, never on top of a part, with its net name shown. A KiCad power symbol only when you give its id ("power:+5V") because the person asked for it. Never use it for PWR_FLAG: mark_powered does that. Draw so a person can read it (D0512): signal left to right, supplies up, ground down, short wires, labels only for long or crossing runs (schematic_drawing_guide); run check_readability when you finish drawing.',
     { pin: z.string(), symbol: z.string().describe('e.g. "GND", "+5V", "-12V"'), why: z.string().optional() },
     async ({ pin, symbol, why }, ctx) => {
       if (/(^|:)PWR_FLAG$/i.test(symbol)) throw new Error("Don't place PWR_FLAG symbols: mark_powered marks the net as powered (D0332); the KiCad export writes the flag.");
@@ -1888,7 +1900,7 @@ export const TOOLS: ToolDef[] = [
         ? { type: "libraries.place", args: { sheet: p.file, libSymbol: lib, at, rotation: 0, fields, binding } }
         : { type: "symbol.place", args: { sheet: p.file, libSymbol: lib, ...(kicad ? { kicad } : {}), at, rotation: 0 } });
       await dispatch(ctx, cmds, why ?? `${net} on ${pin}`);
-      return `${net} connected to ${pin}${spot.wires.length ? ` with a short wire (the symbol stands ${railPointsDown(net) ? "below" : "above"} it, upright)` : ""}; ${generic ? "Qixi's generic rail symbol" : `KiCad's ${lib.libId}`}.`;
+      return `${net} connected to ${pin}${spot.wires.length ? ` with a short wire (the symbol stands ${railPointsDown(net) ? "below" : "above"} it, upright)` : ""}; ${generic ? "Zhinü generic rail symbol" : `KiCad's ${lib.libId}`}.`;
     },
   ),
 
@@ -2073,13 +2085,13 @@ export const TOOLS: ToolDef[] = [
 
   tool(
     "get_hotkeys",
-    'The person\'s current hotkeys (their own changes included), for where they are: the schematic (default) or 3D (pass app "niulang" when they are in a 3D window or ask about 3D, its windows or the ox). Use it to answer "how do I…" questions and to teach a new user the few keys they need. Shift+? shows the same list in the app.',
+    'The person\'s current hotkeys (their own changes included), for the app they are in: Zhinü (the schematic editor, default) or Niulang (牛郎, the mechanical app: pass app "niulang" when they are in Niulang or ask about its 3D view, its windows or the ox). Use it to answer "how do I…" questions and to teach a new user the few keys they need. Shift+? shows the same list in either app.',
     { app: APP_ARG },
     async ({ app = "zhinu" }, ctx) => {
       const prefs = await ctx.call("prefs.get", {});
       const table = ACTIONS_OF[app], km = keymapOf(prefs, app), mine = overridesOf(prefs, app);
       const keys = Object.keys(table).map((id) => `${id}: ${table[id]!.label} — ${km[id]!.length ? km[id]!.map(showCombo).join(" or ") : "(no key)"}${mine[id] ? " (changed by them)" : ""}`);
-      if (app === "niulang") return [`Keys in ${APP_NAMES[app]}:`, ...keys, "3D view: drag to orbit, right-drag to pan, scroll to zoom; click a hole or a named face to see its other side."].join("\n");
+      if (app === "niulang") return [`${APP_NAMES[app]}'s keys:`, ...keys, "3D view: drag to orbit, right-drag to pan, scroll to zoom; click a hole or a named face to see its other side."].join("\n");
       return [
         ...keys,
         `Edit toolbar: ${prefs.toolbar ? "shown" : "hidden (hotkeys and chat instead)"}`,
@@ -2089,7 +2101,7 @@ export const TOOLS: ToolDef[] = [
     },
   ),
 
-  tool("get_session_map", "How this Qixi session is set up (D0078): who is connected (people, devices, agents), inputs, local processing (Whisper, ink, unit context), models with where they run (🖥 local / ☁ cloud) and each person's path, and what leaves this computer.", {}, async (_a, ctx) => sessionMapText(await ctx.call("session.map", {}))),
+  tool("get_session_map", "How this Zhinü session is set up (D0078): who is connected (people, devices, agents), inputs, local processing (Whisper, ink, unit context), models with where they run (🖥 local / ☁ cloud) and each person's path, and what leaves this computer.", {}, async (_a, ctx) => sessionMapText(await ctx.call("session.map", {}))),
 
   tool("list_jobs", "Heavy jobs running on the Qixi server in processes of their own (D0251): simulations (ngspice), engine calls, with who started them and their progress, and the last few that ended; long-lived workers (engines) with their memory. Each has an id for stop_job.", {}, async (_a, ctx) => {
     const { jobs, workers } = await ctx.call("jobs.list", {});
@@ -2113,7 +2125,7 @@ export const TOOLS: ToolDef[] = [
 
   tool(
     "set_hotkey",
-    'Change which keys do an action for this person, e.g. action "wire", keys ["ctrl+w"]; in 3D pass app "niulang" (its actions: get_hotkeys with app "niulang", e.g. "fit"). Keys: a letter or key name (delete, escape, home, f2…), with ctrl / alt / shift. A key taken from another action of the same app is removed there; say so. Saved for them on this machine.',
+    'Change which keys do an action for this person, e.g. action "wire", keys ["ctrl+w"]; in Niulang pass app "niulang" (its actions: get_hotkeys with app "niulang", e.g. "fit"). Keys: a letter or key name (delete, escape, home, f2…), with ctrl / alt / shift. A key taken from another action of the same app is removed there; say so. Saved for them on this machine.',
     { action: z.string().describe("The action's id, as get_hotkeys lists it"), keys: z.array(z.string()).describe("Empty to remove all keys from the action"), app: APP_ARG },
     async ({ action, keys, app = "zhinu" }, ctx) => {
       const prefs = await ctx.call("prefs.get", {});
@@ -2124,9 +2136,9 @@ export const TOOLS: ToolDef[] = [
     },
   ),
 
-  tool("reset_hotkeys", "Put all of this person's hotkeys back to the defaults: the schematic's (KiCad's), or 3D's with app \"niulang\".", { app: APP_ARG }, async ({ app = "zhinu" }, ctx) => {
+  tool("reset_hotkeys", "Put all of this person's hotkeys back to the defaults: Zhinü's (KiCad's), or Niulang's with app \"niulang\".", { app: APP_ARG }, async ({ app = "zhinu" }, ctx) => {
     await ctx.call("prefs.set", { prefs: defaultsPatch(app) });
-    return `${APP_NAMES[app]}: hotkeys reset to the defaults (${DEFAULTS_OF[app]}).`;
+    return `${APP_NAMES[app]}'s hotkeys reset to the defaults (${DEFAULTS_OF[app]}).`;
   }),
 
   // Settings (batch 29 f3, D0498): set_preference, the one entry point for every Settings row (settings-tools.ts).
@@ -2210,7 +2222,8 @@ export const TOOLS: ToolDef[] = [
     'What the person has selected in their schematic view right now, so "these", "this part" or "the selected ones" can be resolved.',
     {},
     async (_a, ctx) => {
-      const project = await design(ctx);
+      const project = await ctx.project();
+      if (!project) return "Nothing is selected: no cell is open.";
       // Their person's windows only: someone else's pick on the same cell isn't "these" (D0524).
       const me = (await ctx.call("presence.list", { mine: true })).filter((p) => p.actor.kind === "human");
       const anchors = me.flatMap((p) => p.focus ?? []);

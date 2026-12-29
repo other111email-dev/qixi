@@ -261,7 +261,7 @@ export function SessionMapView(props: SessionMapProps) {
     // The summary goes into the picture too.
     const ns = "http://www.w3.org/2000/svg";
     const head = document.createElementNS(ns, "g");
-    const lines = [`Qixi session · ${new Date(map.at).toLocaleString()}`, ...leaves];
+    const lines = [`Zhinü session · ${new Date(map.at).toLocaleString()}`, ...leaves];
     lines.forEach((l, i) => {
       const t = document.createElementNS(ns, "text");
       t.setAttribute("x", String(layout.minX + 24));

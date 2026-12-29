@@ -141,7 +141,7 @@ describe("model checks against the datasheet", () => {
     const va = doc({ form: "verilog-a", name: "vres", ports: ["p", "n"], checks: [{ ...vfCheck, bench: "XDUT a 0 {model}" }] });
     expect(lintModel(va, "module vres(p, n); endmodule")).toEqual(["Verilog-A is the last rung of the ladder: say in whyThisForm why a subcircuit or behavioural model isn't enough"]);
     expect(unsafeModel(va, 'module vres(p,n); initial $fopen("x"); endmodule')[0]).toMatch(/file or system/);
-    expect(osdiWrapper("vres", ["p", "n"], "r=1k")).toBe(".subckt vres p n\n* Qixi: Verilog-A module vres (compiled to OSDI with OpenVAF, loaded with pre_osdi)\n.model vres_va vres r=1k\nN1 p n vres_va\n.ends");
+    expect(osdiWrapper("vres", ["p", "n"], "r=1k")).toBe(".subckt vres p n\n* Zhinü: Verilog-A module vres (compiled to OSDI with OpenVAF, loaded with pre_osdi)\n.model vres_va vres r=1k\nN1 p n vres_va\n.ends");
   });
 
   it("Verilog-A may include only the standard headers and use no file or system tasks (D0132)", () => {

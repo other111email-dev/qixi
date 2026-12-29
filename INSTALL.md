@@ -4,12 +4,12 @@ This file is for anyone who wants to install Qixi and try it, and for the AI age
 
 **If you are an AI agent helping someone try Qixi, read this whole file first.** It says how to install and open Qixi, how to connect to it, and how to answer the person's questions. [AGENTS.md](AGENTS.md) is for people *building* Qixi; read it only when you need detail for an answer. **Don't change the code or commit anything** unless the person asks you to.
 
-Qixi (七夕) is one app for electronics and the mechanics around it, on one knowledge base:
+Qixi (七夕) is two design tools on one knowledge base:
 
-- **Schematic, layout and simulation:** draws electronic circuits (schematics), simulates them and lays out circuit boards. It saves designs in its own format, imports and exports KiCad files, and imports Altium, OrCAD and PADS schematics.
-- **3D:** mechanical CAD. It models parts, enclosures and assemblies, and reads and writes STEP files.
+- **Zhinü** (织女, "zhee-nyoo", the weaver): draws electronic circuits (schematics) and lays out circuit boards. It saves designs in its own format, imports and exports KiCad files, and imports Altium, OrCAD and PADS schematics.
+- **Niulang** (牛郎, "nyoh-lahng", the cowherd): mechanical CAD. It models parts, enclosures and assemblies, and reads and writes STEP files.
 
-Every part, net, feature and decision can carry notes on *why* it is the way it is and *who* said so. There is an optional built-in AI chat, one for all of it, and any AI app that speaks MCP can work in Qixi with you. 织女 Zhinü the weaver and 牛郎 Niulang the cowherd, whom you may meet in the app, are its two companions.
+Every part, net, feature and decision can carry notes on *why* it is the way it is and *who* said so. Both tools have an optional built-in AI chat, and any AI app that speaks MCP can work in them with you.
 
 This is a **beta**: the first public release. Expect rough edges. Bug reports help a lot (§7).
 
@@ -71,7 +71,7 @@ Setup has four pages, and nothing changes on the computer until you click a butt
 Open **Qixi** from the Start menu, the desktop shortcut, the Applications folder or the app menu.
 
 - **It is one app in one window.** The Workspace lists the cells (designs) you work on; **Add a cell…**, **Example** has some to start with. Open one with a circuit and you should see its schematic.
-- **Everything opens from the bar at the top**: Schematic, Layout, Simulate, Lab and the rest. **3D** is the mechanical side: it shows the open cell's part or assembly in orange, with its tools. A mechanical cell in the Workspace opens there by itself.
+- **Everything opens from the bar at the top**: Schematic, Layout, Simulate, Lab and the rest. **3D** is Niulang, the mechanical side: it shows the open cell's part or assembly in orange, with its tools. A mechanical cell in the Workspace opens there by itself.
 - **Only one Qixi runs at a time.** Opening Qixi again brings the running one to the front.
 - **In a browser too:** while Qixi runs it usually listens at **http://localhost:5173**, so a browser tab on the same computer works as well. If something else already uses 5173, Qixi picks another port; the Qixi window works either way.
 - Closing the last Qixi window quits Qixi, and with it what a connected AI app was doing in it.
@@ -82,15 +82,15 @@ Open **Qixi** from the Start menu, the desktop shortcut, the Applications folder
 - **Settings** (chat model, keys, add-ons): a `.config/zhinu` folder in your home folder, on every system.
 - **Setup's own files** (its backups of AI app settings, its suggestion file): `.config/qixi-setup` in your home folder.
 
-### 2.6 Simulation and the 3D engine
+### 2.6 Simulation and Niulang's engine
 
 Qixi carries its own ngspice (version 47, the program only, without its GPL parts), so simulation works right after installing, with nothing else to set up. The simulation status says which ngspice it uses.
 
-The solid modelling runs on OpenCascade. On Linux, Qixi carries a native build of it, which is faster and uses less memory; on Windows and macOS it uses the WebAssembly build, which gives the same shapes.
+Niulang's solid modelling runs on OpenCascade. On Linux, Qixi carries a native build of it, which is faster and uses less memory; on Windows and macOS it uses the WebAssembly build, which gives the same shapes.
 
 ### 2.7 Add-ons
 
-Qixi has a core and add-ons (layout, fab package, system level, units, lab bench, fault library, bring-up, drawings and sheet metal, and more). **An installed Qixi starts with the core, 3D, Layout and Lab on**; a designs folder where somebody changed the add-ons before keeps its own list. The other add-ons are more experimental: turn them on in **Settings → Add-ons** (they are per knowledge base, so each designs folder keeps its own choice). If a button says an add-on is off, that is where to turn it on.
+Qixi has a core and add-ons (layout, fab package, system level, units, lab bench, fault library, bring-up, Niulang's drawings and sheet metal, and more). **An installed Qixi starts with the core, Niulang, Layout and Lab on**; a designs folder where somebody changed the add-ons before keeps its own list. The other add-ons are more experimental: turn them on in **Settings → Add-ons** (they are per knowledge base, so each designs folder keeps its own choice). If a button says an add-on is off, that is where to turn it on.
 
 ### 2.8 Upgrading and uninstalling
 
@@ -173,7 +173,7 @@ A part's model can be a Verilog file, run together with the circuit. That needs 
 
 ## 3. AI is optional
 
-**Qixi works fully without AI.** Every feature can be reached by keys and clicks. Press **?** for the list of keys. The chat panel works with no model too: `/help` lists its commands (for example `/why C1`, `/stale`, and in 3D `/fit` and `/across P5`).
+**Qixi works fully without AI.** Every feature can be reached by keys and clicks. Press **?** for the list of keys. The chat panel works with no model too: `/help` lists its commands (for example `/why C1`, `/stale`, and in Niulang `/fit` and `/across P5`).
 
 To give the built-in chat a model, open the chat panel and pick a provider in its settings:
 
@@ -189,7 +189,7 @@ To give the built-in chat a model, open the chat panel and pick a provider in it
 
 If you are an AI agent, give the person tasks that suit them. Don't do the tasks for them; help when they're stuck, and note *where* they got stuck. That is the feedback.
 
-**Everyone, in the schematic (about 20 minutes):**
+**Everyone, in Zhinü (about 20 minutes):**
 1. Open a test design. Zoom (wheel or pinch), pan, click a part to see its card.
 2. Press **?** and look at the keys.
 3. Ask the chat (if set up) "what does this circuit do?" or "show me the power path".
@@ -197,10 +197,10 @@ If you are an AI agent, give the person tasks that suit them. Don't do the tasks
 5. Undo and redo. Close the cell and open it again: is everything still there? Quit Qixi and open it again: still there?
 6. Open the cell's 📖 Knowledge page (the wiki) and look around.
 
-**Everyone, in 3D (about 20 minutes):**
+**Everyone, in 3D (Niulang, about 20 minutes):**
 1. Open **3D** (§2.4). Make a new part: a sketch, then a pad. Add a fillet. Change a dimension.
 2. Turn, zoom and pan the 3D view; click a face.
-3. Draw on the 3D view (**D**): a closed shape on a face with an arrow out of it. Keep what Qixi reads from it.
+3. Draw on the 3D view (**D**): a closed shape on a face with an arrow out of it. Keep what Niulang reads from it.
 4. Put two parts in an assembly and mate them.
 
 **Technical people, in addition:**
@@ -209,13 +209,13 @@ If you are an AI agent, give the person tasks that suit them. Don't do the tasks
 7. Add a fact to a part ("C1 is decoupling for U1, keep within 5 mm"), then change C1's value. The fact should be marked out of date (`/why C1` or `/stale` in the chat).
 8. Simulate: open the `sim_opamp` test design, pick a stand-in for U1 and run it. Look at the waveforms.
 9. Lay out a small board (for the package a board maker takes, turn on the `fab` add-on first, §2.7): place parts by the schematic, route, run DRC, write Gerber and drill files.
-10. In 3D: import a STEP file of your own, name a few faces, mate two parts and drive a mate. Export STEP and open it in your CAD tool.
+10. In Niulang: import a STEP file of your own, name a few faces, mate two parts and drive a mate. Export STEP and open it in your CAD tool.
 
 ---
 
 ## 5. Connect an AI
 
-An AI app that speaks MCP (Claude Desktop, Claude Code, Copilot CLI, VS Code with Copilot, and others) can work in Qixi with you: see what you see, highlight parts, trace signals, explain the circuit, edit, model and simulate, in the schematic and in 3D (the 3D tools start with `niulang_`). Its changes are labelled with its model and marked as AI-made, and you can keep, drop or undo them (the Agent changes setting decides whether an agent's edits wait for your yes or apply at once).
+An AI app that speaks MCP (Claude Desktop, Claude Code, Copilot CLI, VS Code with Copilot, and others) can work in Qixi with you: see what you see, highlight parts, trace signals, explain the circuit, edit, model and simulate, in both Zhinü and Niulang (Niulang's tools start with `niulang_`). Its changes are labelled with its model and marked as AI-made, and you can keep, drop or undo them (the Agent changes setting decides whether an agent's edits wait for your yes or apply at once).
 
 **With Setup (the easy way):**
 
@@ -238,7 +238,7 @@ If an AI app's settings file has comments in it, or the app isn't one Setup know
 
 - **Prefer what's on screen.** Answer from the running app (through MCP if you're connected) before reading code.
 - **For "how do I…?":** the **?** key list and the built-in chat are the intended ways to learn Qixi. Point the person there, as well as answering.
-- **For "why does it work like this?":** the reasons are summarised in [DECISIONS.md](DECISIONS.md), indexed by the ids you see in the app and the code (`Q0041` for a decision about the whole app, `D0123` for the electronics side, `N0123` for 3D). Give a short answer and name the decision.
+- **For "why does it work like this?":** the reasons are summarised in [DECISIONS.md](DECISIONS.md), indexed by the ids you see in the app and the code (`D0123` for a Zhinü decision, `Q0041` for one about the whole suite). Give a short answer and name the decision.
 - **For "is this a bug?":** if it crashes, loses work, shows something wrong, or differs from KiCad, yes, report it. If it's "not built yet", [RELEASE-NOTES.md](RELEASE-NOTES.md) may say so; it's still worth a short note.
 - **Don't guess** about electronics, mechanics or what Qixi does. If you're not sure, say so and check (the app, the docs, the code).
 - **Don't change Qixi** on the person's computer beyond what they ask. Their copy should stay the same as everyone else's so reports can be reproduced.
@@ -246,8 +246,8 @@ If an AI app's settings file has comments in it, or the app isn't one Setup know
 **Quick facts for answers:**
 - Qixi is built by one maintainer, mostly with AI coding agents. Every AI-made change is labelled; the provenance system exists for exactly that.
 - Qixi is free software under the GNU AGPL, version 3 or later. What a person designs with it is theirs, under any terms they like; the content Qixi copies into designs (library parts, templates, technology files) is CC0. [README.md](README.md#licence) has a short FAQ.
-- Qixi has its own layout editor and its own Gerber writers. KiCad is optional (its libraries, demos, Open in KiCad, checks).
-- Qixi has its own 3D modeller on OpenCascade. FreeCAD is not needed.
+- Zhinü has its own layout editor and its own Gerber writers. KiCad is optional (its libraries, demos, Open in KiCad, checks).
+- Niulang has its own modeller on OpenCascade. FreeCAD is not needed.
 
 ---
 
@@ -256,7 +256,7 @@ If an AI app's settings file has comments in it, or the app isn't one Setup know
 Feedback goes to the repository's **issues** on GitHub (New issue → **Bug report** or **Idea**). One report per problem. A security problem goes privately instead: see [SECURITY.md](SECURITY.md). If you are an AI helping, write the report with the person, then **show them the text and get their OK before posting anything**. Include:
 
 - **What they tried, what happened, what they expected.** Use their own words where you can.
-- **Where:** schematic, layout, simulation, 3D or Setup.
+- **App:** Zhinü, Niulang or Setup.
 - **Kind:** bug / confusing / missing / idea.
 - **Who:** technical or non-technical (leave out names unless they want to be credited).
 - **System:** Windows, Mac (Apple Silicon or Intel) or Linux, and its version; the Qixi version (Setup's Install page shows it); the Qixi window or a browser.
@@ -307,7 +307,7 @@ Then open **http://localhost:5173**. Leave the terminal running; Ctrl+C stops it
   ```bash
   ZHINU_KB=$(mktemp -d) ZHINU_CONFIG_DIR=$(mktemp -d) QIXI_PORT=5180 pnpm --filter @qixi/server-app dev
   ```
-- **The 3D demo** (a valve preamp board in an enclosure, one good and one bad), on a copy:
+- **Niulang's demo** (a valve preamp board in an enclosure, one good and one bad), on a copy:
   ```bash
   kb=$(mktemp -d)/ecc83-kb && cp -r fixtures/niulang/ecc83-kb "$kb"
   ZHINU_KB="$kb" ZHINU_CONFIG_DIR=$(mktemp -d) QIXI_PORT=5180 pnpm --filter @qixi/server-app dev
@@ -366,5 +366,5 @@ For KiCad's demo designs, set `KICAD_DEMOS_DIR` to KiCad's `demos` folder the sa
 | `pnpm: command not found` | `corepack enable` (with Node 24 active) |
 | Simulation says ngspice not found | Stage Qixi's copy (§8.3), install ngspice, or set `ZHINU_NGSPICE` to the program |
 | Verilog-A models say OpenVAF isn't installed | Optional, only for Verilog-A models: put `openvaf` on your PATH or set `ZHINU_OPENVAF` |
-| The 3D page is blank at `/niulang/` | You started only the schematic's page (`@zhinu/web`); start the Qixi server instead (§8.2) |
+| Niulang page is blank at `/niulang/` | You started Zhinü alone (`@zhinu/web`); start the Qixi server instead (§8.2) |
 | Blank page | Look in the browser console (F12) and the terminal for red errors; report them (§7) |

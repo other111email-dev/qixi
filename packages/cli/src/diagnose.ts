@@ -44,7 +44,7 @@ export async function runDiagnose(cmd: "bringup" | "diagnose", args: string[], f
     lab: lab.handlers() as never,
     // On the command line the person running it is at the bench: an agent's action is refused (no one to approve it here).
     approve: async (actor, _i, _a, summary) => {
-      if (actor.kind !== "human") throw new Error(`Not done: "${summary}" needs a person's approval; run it in a Qixi session (Lab panel) instead`);
+      if (actor.kind !== "human") throw new Error(`Not done: "${summary}" needs a person's approval; run it in a Zhinü session (Lab panel) instead`);
     },
     showProbe: async () => {
       throw new Error("no schematic to show probes on (command line)");
@@ -58,7 +58,7 @@ export async function runDiagnose(cmd: "bringup" | "diagnose", args: string[], f
         case "plan": {
           if (!a) return (say(diagnoseUsage), 1);
           const p = loadDesignAt(kb, a);
-          if (!p) return (say(`No Qixi design at ${a} in ${kb}`), 1);
+          if (!p) return (say(`No Zhinü design at ${a} in ${kb}`), 1);
           const { bringupPlan } = await import("@zhinu/core");
           say(planText(bringupPlan(p)));
           return 0;

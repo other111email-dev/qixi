@@ -156,7 +156,7 @@ describe.skipIf(process.platform !== "linux")("the server's setup script, rehear
     // In one place, what is missing, each with the line that adds it.
     expect(none).toMatch(/missing \(\d+\), each with the line that adds it:[^]*  - the Arduino tools, so no sketch can be built/);
     expect(none).toContain(`  - KiCad symbols\nqixi-server:       sudo ${source}/scripts/server-setup.sh update --from ${source}\n`);
-    expect(none).toMatch(/  - Qixi's native 3D engine\n.* no build for linux-\w+ is published for this version\. With a file: .* --engine <file>\n/);
+    expect(none).toMatch(/  - Niulang's native engine\n.* no build for linux-\w+ is published for this version\. With a file: .* --engine <file>\n/);
     file(join(libs, "symbols/Device.kicad_sym"), "");
     file(join(arduino, "hardware/avr/1.8.6/cores/arduino/Arduino.h"), "");
     file(join(arduino, "tools/avr-gcc/7.3.0-x/bin/avr-gcc"), "");
@@ -652,7 +652,7 @@ describe.skipIf(process.platform !== "linux")("the server's setup script, rehear
     // An engine's line for other sources than this version's isn't used, also not its address.
     list("-\t47\t-", `${good.sha}\t${"0".repeat(64)}\thttps://files.example/engine.tar.gz`);
     await second();
-    expect(run("update", "--from", source).out).toMatch(/no build of Qixi's native 3D engine/);
+    expect(run("update", "--from", source).out).toMatch(/no build of Niulang's native engine/);
     for (const f of ["curl"]) spawnSync("rm", [join(bin, f)]);
     commands();
   }, 60_000);

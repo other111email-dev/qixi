@@ -68,9 +68,9 @@ export const meshFormatOf = (name: string): MeshFormat | undefined => /\.(stl|ob
 declare const TextDecoder: { new (label?: string): { decode(b: Uint8Array): string } };
 const latin1 = (b: Uint8Array) => new TextDecoder("latin1").decode(b);
 const count = (n: number) => String(n).replace(/\B(?=(\d{3})+$)/g, " ");
-const tooMany = (n: number) => new Error(`It has ${n > MESH_LIMITS.triangles ? `${count(n)}` : "too many"} triangles; the most Qixi takes is ${count(MESH_LIMITS.triangles)}. Reduce it first in the program it came from.`);
+const tooMany = (n: number) => new Error(`It has ${n > MESH_LIMITS.triangles ? `${count(n)}` : "too many"} triangles; the most Niulang takes is ${count(MESH_LIMITS.triangles)}. Reduce it first in the program it came from.`);
 
-const tooManyPoints = () => new Error(`It has more than ${count(MESH_LIMITS.points)} points; the most Qixi takes is ${count(MESH_LIMITS.triangles)} triangles. Reduce it first in the program it came from.`);
+const tooManyPoints = () => new Error(`It has more than ${count(MESH_LIMITS.points)} points; the most Niulang takes is ${count(MESH_LIMITS.triangles)} triangles. Reduce it first in the program it came from.`);
 
 /** Triangles added one by one, checked and bounded. */
 class Growing {
@@ -296,7 +296,7 @@ class Package {
     if (start + e.packed > b.length) throw damaged();
     if (e.size > this.left) throw big();
     const raw = b.subarray(start, start + e.packed);
-    if (e.method !== 0 && e.method !== 8) throw new Error(`This 3MF is packed in a way Qixi doesn't read (method ${e.method}).`);
+    if (e.method !== 0 && e.method !== 8) throw new Error(`This 3MF is packed in a way Niulang doesn't read (method ${e.method}).`);
     let data: Uint8Array;
     if (e.method === 0) data = raw;
     else {
@@ -406,7 +406,7 @@ function readModel(s: string): Model3mf {
         }
         for (const p of (a["requiredextensions"] ?? "").split(/\s+/).filter(Boolean)) {
           const uri = a[`xmlns:${p}`] ?? p;
-          if (!KNOWN_EXTENSIONS.test(uri)) throw new Error(`This 3MF needs a part of the format Qixi doesn't read (${uri.slice(0, 100)}).`);
+          if (!KNOWN_EXTENSIONS.test(uri)) throw new Error(`This 3MF needs a part of the format Niulang doesn't read (${uri.slice(0, 100)}).`);
         }
       } else if (name === "mesh" && o) g = new Growing(1);
       else if (name === "build") building = true;
@@ -469,7 +469,7 @@ function read3mf(b: Uint8Array, inflate: Inflate): RawMesh[] {
  * words otherwise by the caller); a 3MF says its own.
  */
 export function readMeshFile(bytes: Uint8Array, format: MeshFormat, opts: { unit?: MeshUnit; inflate?: Inflate } = {}): RawMesh[] {
-  if (bytes.length > MESH_LIMITS.fileBytes) throw new Error(`The file is ${count(Math.round(bytes.length / 1024 / 1024))} MB; the most Qixi takes is ${MESH_LIMITS.fileBytes / 1024 / 1024} MB.`);
+  if (bytes.length > MESH_LIMITS.fileBytes) throw new Error(`The file is ${count(Math.round(bytes.length / 1024 / 1024))} MB; the most Niulang takes is ${MESH_LIMITS.fileBytes / 1024 / 1024} MB.`);
   if (!bytes.length) throw new Error("The file is empty.");
   let out: RawMesh[];
   if (format === "3mf") {

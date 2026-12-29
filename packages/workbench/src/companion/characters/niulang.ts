@@ -267,7 +267,7 @@ export const NIULANG_CHARACTER: Character = {
   },
   breakLine: (left) => `Break: ${left} left. I'm resting too.`,
   called: "Here I am!",
-  wanderTitle: "Off: he stays in his corner, and still goes to what the chat points at",
+  wanderTitle: "Off: he stays in his corner, and still goes to what Niulang points at",
   settingsHint: "Nothing goes on the network. Five minutes away counts as a break. Turn him off in Settings → Add-ons (the companion add-on); his other settings are in Settings → Companion too.",
   draw: drawBoy,
   changesIn: herChangesIn,

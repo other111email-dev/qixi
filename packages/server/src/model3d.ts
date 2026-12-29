@@ -118,7 +118,7 @@ export class ModelFiles {
 
   private findIn(path: string, r: ModelRoots): ModelResult {
     if (!path.trim()) return { found: false, reason: "The footprint names no 3D model file", tried: [] };
-    if (/^kicad-embed:\/\//.test(path)) return { found: false, reason: "The model is embedded in a KiCad file, which Qixi doesn't read yet", tried: [] };
+    if (/^kicad-embed:\/\//.test(path)) return { found: false, reason: "The model is embedded in a KiCad file, which Zhinü doesn't read yet", tried: [] };
     const bases: string[] = [];
     const modelDirs = [r.modelDir, ...(r.fetched ?? [])].filter((d): d is string => !!d);
     for (const md of modelDirs.length ? modelDirs : [undefined]) {

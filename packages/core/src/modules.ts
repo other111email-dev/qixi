@@ -54,7 +54,7 @@ const core = (m: Omit<ModuleManifest, "core" | "depends" | "methods" | "events" 
 
 /** The bare core: always on (listed so people see what Zhinü is without add-ons). */
 export const CORE_MODULES: ModuleManifest[] = [
-  core({ id: "schematic", name: "Schematic editor", description: "Draw and edit schematics; KiCad import and export (checked against kicad-cli); netlists to and from other tools.", decisions: ["0004", "0014", "0023", "0054"], why: "What Qixi is." }),
+  core({ id: "schematic", name: "Schematic editor", description: "Draw and edit schematics; KiCad import and export (checked against kicad-cli); netlists to and from other tools.", decisions: ["0004", "0014", "0023", "0054"], why: "What Zhinü is." }),
   core({ id: "knowledge", name: "Knowledge base", description: "Facts, notes and decisions with provenance; the explorer and the knowledge base engine.", decisions: ["0016", "0108", "0109"], why: "The knowledge layer is the product's reason to exist." }),
   core({ id: "release", name: "ERC and release check", description: "Electrical rules and what blocks a release.", decisions: ["0087"], why: "Every schematic needs checking before it is released." }),
   core({ id: "parts", name: "BOM and parts", description: "Bill of materials, part search with your own keys, the browser and datasheets; part libraries (the generic library and your own) and the design's library stack; masks over them (policy, inventory, availability) that grey what can't be used now.", decisions: ["0088", "0092", "0101", "0206", "0207", "0208", "0389"], why: "Every design ends in a BOM; agents need a library to place parts from, with no network or model (D0009). Masks are how the library view and the release check say what can be used now (D0389).", methods: ["libraries.", "masks."] }),
@@ -125,21 +125,21 @@ export const ADDON_MODULES: ModuleManifest[] = [
     knowledge: { kinds: ["bringup-run", "diagnosis"], paths: ["production/units/*/bringup/", "production/units/*/diagnoses/"] },
   },
   {
-    id: "layout", name: "Layout editor", description: "Qixi's own layout editor for boards and chips (D0260): place parts by schematic, move / rotate / flip / lock, general shapes on layers, agents' placement proposals as ghosts, the placement rule set (D0261); plus layout rules from knowledge and a review of the board.",
+    id: "layout", name: "Layout editor", description: "Zhinü's own layout editor for boards and chips (D0260): place parts by schematic, move / rotate / flip / lock, general shapes on layers, agents' placement proposals as ghosts, the placement rule set (D0261); plus layout rules from knowledge and a review of the board.",
     depends: [], decisions: ["0093", "0094", "0095", "0260", "0261"],
-    why: "Layout used to happen only in KiCad (D0002); Qixi's own editor (D0236) is new and grows each batch, so it stays an add-on for now (D0260): the board view still shows any board without it, and KiCad export stays.",
+    why: "Layout used to happen only in KiCad (D0002); Zhinü's own editor (D0236) is new and grows each batch, so it stays an add-on for now (D0260): the board view still shows any board without it, and KiCad export stays.",
     methods: ["layout."], events: ["layout"], cli: ["tech"], panels: ["layout-editor"],
     knowledge: { kinds: ["technology"], paths: ["technologies/", "common/technologies/"] }, // common/: before D0449, still read
   },
   {
-    id: "fab", name: "Fab package for JLCPCB", description: "From the design's layout or routed .kicad_pcb: Gerbers and drill files (Qixi's own writers, or kicad-cli), and the assembly BOM and pick-and-place file in JLC's layout with its rotation corrections, as one zip and two CSVs.",
+    id: "fab", name: "Fab package for JLCPCB", description: "From the design's layout or routed .kicad_pcb: Gerbers and drill files (Zhinü's own writers, or kicad-cli), and the assembly BOM and pick-and-place file in JLC's layout with its rotation corrections, as one zip and two CSVs.",
     depends: [], decisions: ["0180", "0181", "0276"],
-    why: "Manufacturing outputs need a routed board; Qixi's own Gerber and drill writers need no KiCad (the kicad-cli writer is optional). LCSC numbers and basic / extended stay in core part search (D0179), since every BOM needs them.",
+    why: "Manufacturing outputs need a routed board; Zhinü's own Gerber and drill writers need no KiCad (the kicad-cli writer is optional). LCSC numbers and basic / extended stay in core part search (D0179), since every BOM needs them.",
     methods: ["fab."], events: [], cli: ["fab"], panels: ["fab-jlc"],
     knowledge: { kinds: [], paths: [] },
   },
   {
-    id: "sim-models", name: "Agent-written and fitted models", description: "Agents write SPICE / Verilog-A models from datasheets, or Qixi fits a template to the datasheet's points; with checks, review and defaults.",
+    id: "sim-models", name: "Agent-written and fitted models", description: "Agents write SPICE / Verilog-A models from datasheets, or Zhinü fits a template to the datasheet's points; with checks, review and defaults.",
     depends: [], decisions: ["0122", "0136"],
     why: "Writing models into the library (by an agent, or fitted to a datasheet's points, D0136) with checks, review and defaults is its own workflow; simulation itself works without it. Models already in the library stay readable (sim.model.list) and keep simulating when it is off.",
     methods: ["sim.model.write", "sim.model.validate", "sim.model.review", "sim.model.default", "sim.model.fit", "sim.model.link"], events: [], cli: ["fit"], panels: ["sim-models", "datasheet-fit"],
@@ -167,7 +167,7 @@ export const ADDON_MODULES: ModuleManifest[] = [
     knowledge: { kinds: [], paths: ["chat/rooms/", "chat/tasks/"] },
   },
   {
-    id: "companion", name: "Companion", description: "An 8-bit Zhinü with her magpie who lives in the whole app: she walks, hops and flies over it, goes to what the chat points at, suggests breaks and sleeps at night, under a sky behind the app that follows the time of day, the weather and the seasons.",
+    id: "companion", name: "Companion", description: "An 8-bit Zhinü with her magpie who lives in the whole app: she walks, hops and flies over it, goes to what Zhinü points at, suggests breaks and sleeps at night, under a sky behind the app that follows the time of day, the weather and the seasons.",
     depends: [], decisions: ["0131", "0147"],
     why: "For fun and for breaks, not for designing circuits. Plain code in the page: no server methods, nothing on the network; settings are per person (prefs). She and her sky stay off the drawing (D0032, D0147).",
     methods: [], events: [], cli: [], panels: [],
@@ -344,7 +344,7 @@ export function parseFeatureSettings(raw: unknown): FeatureSettings {
   const r = raw as Record<string, unknown>;
   const v = r.schemaVersion ?? 1;
   if (typeof v !== "number" || v < 1) throw new Error("features.json: bad schemaVersion");
-  if (v > FEATURES_SCHEMA_VERSION) throw new Error(`features.json: schemaVersion ${v} is newer than this Qixi understands (${FEATURES_SCHEMA_VERSION})`);
+  if (v > FEATURES_SCHEMA_VERSION) throw new Error(`features.json: schemaVersion ${v} is newer than this Zhinü understands (${FEATURES_SCHEMA_VERSION})`);
   const on = Array.isArray(r.on) ? r.on.filter((x): x is string => typeof x === "string") : [];
   return {
     schemaVersion: FEATURES_SCHEMA_VERSION,

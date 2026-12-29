@@ -75,7 +75,7 @@ export function stepFeature(s: SolidRecipe["steps"][number]): FeatureDraft {
 
 export async function libraryPlace(ctx: LibraryContext, p: LibraryPlaceParams): Promise<LibraryPlaceAnswer> {
   const library = p.library ?? STANDARD_HARDWARE_LIBRARY;
-  if (library !== STANDARD_HARDWARE_LIBRARY) throw new Error(`Only the standard hardware library can be placed in an assembly so far (not ${library})`);
+  if (library !== STANDARD_HARDWARE_LIBRARY) throw new Error(`Only the standard hardware library can be placed in Niulang so far (not ${library})`);
   const lib = standardHardwareLibrary();
   const cell = lib.cells[p.cell] ?? Object.values(lib.cells).find((c) => c.name.toLowerCase() === p.cell.toLowerCase() || c.description.toLowerCase().includes(p.cell.toLowerCase()));
   if (!cell) throw new Error(`No cell ${p.cell} in ${lib.title} (it has ${Object.keys(lib.cells).join(", ")})`);
@@ -175,7 +175,7 @@ export const LIBRARY_TOOLS: NiulangTool[] = [
   {
     name: "niulang_library_add",
     method: "library.add",
-    description: "Save a part as a library cell (N0216, N0347), so it can be placed again with other values: its feature tree is the function, the parameters you name are the inputs. E.g. \"make this bracket a library part with length 20 / 30 / 40\": inputs [{name: 'length', choices: ['20','30','40']}]. Inputs must be parameters of the part that its features or sketches use (niulang_params shows them; if the length is a plain number in a feature, first add the parameter and write the feature's value as its name with niulang_feature_edit). A range: {name, min, max}; a table: type 'table' on each column and rows [{size:'M3', length:'4'}, …]. A part with no inputs can be a cell as it is (a bought part's STEP from niulang_import_step). Kept in the knowledge base's libraries/<library>/ (default my-parts, 'My parts'), which Qixi's Library views list. Saving the same cell again after the part's tree changed makes its next revision; the answer says which parts would change (they stay on their revision). A library cell modelled in its own folder: its 3D is saved as its model, except when the maker's STEP is there (add_model_file): then the maker's is the model and Qixi writes no second copy, unless you say what is wrong with it (makerStepBad).",
+    description: "Save a part as a library cell (Niulang D0216, D0347), so it can be placed again with other values: its feature tree is the function, the parameters you name are the inputs. E.g. \"make this bracket a library part with length 20 / 30 / 40\": inputs [{name: 'length', choices: ['20','30','40']}]. Inputs must be parameters of the part that its features or sketches use (niulang_params shows them; if the length is a plain number in a feature, first add the parameter and write the feature's value as its name with niulang_feature_edit). A range: {name, min, max}; a table: type 'table' on each column and rows [{size:'M3', length:'4'}, …]. A part with no inputs can be a cell as it is (a bought part's STEP from niulang_import_step). Kept in the knowledge base's libraries/<library>/ (default my-parts, 'My parts'), which Zhinü's and Niulang's Library views list. Saving the same cell again after the part's tree changed makes its next revision; the answer says which parts would change (they stay on their revision). A library cell modelled in its own folder: its 3D is saved as its model, except when the maker's STEP is there (add_model_file): then the maker's is the model and Niulang writes no second copy, unless you say what is wrong with it (makerStepBad).",
     input: {
       item: z.string().describe("The part (cell id or title from niulang_cells)"),
       inputs: z.array(z.object({
@@ -192,7 +192,7 @@ export const LIBRARY_TOOLS: NiulangTool[] = [
       library: z.string().optional().describe("Library folder name (default my-parts)"),
       description: z.string().optional(),
       note: z.string().optional().describe("Why (the revision's note)"),
-      makerStepBad: z.string().optional().describe("A library cell with the maker's STEP (brought in with add_model_file): what is wrong with it (inch units, rotated, broken solids, …). Only then does Qixi write a STEP of its own; otherwise the maker's is the cell's 3D model and nothing is copied"),
+      makerStepBad: z.string().optional().describe("A library cell with the maker's STEP (brought in with add_model_file): what is wrong with it (inch units, rotated, broken solids, …). Only then does Niulang write a STEP of its own; otherwise the maker's is the cell's 3D model and nothing is copied"),
     },
     run: async ({ item, inputs, rows, cell, library, description, note, makerStepBad }, call) =>
       (await call("library.add", { item: String(item), ...(inputs ? { inputs: inputs as never } : {}), ...(rows ? { rows: rows as never } : {}), ...(cell ? { cell: String(cell) } : {}), ...(library ? { library: String(library) } : {}), ...(description ? { description: String(description) } : {}), ...(note ? { note: String(note) } : {}), ...(makerStepBad ? { makerStepBad: String(makerStepBad) } : {}) })).text,

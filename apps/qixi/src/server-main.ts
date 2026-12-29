@@ -98,7 +98,7 @@ if (!s) {
 }
 behind?.serves(s.port, () => s.session.working(), s.session.carrier());
 const base = `http://localhost:${s.port}`;
-console.log(`Qixi server on ${base}: open ${base}/ (3D on a page of its own: ${base}${NIULANG_BASE}), the session at ws://localhost:${s.port}/rpc, over ${s.workspace} (pages: ${s.pages === "built" ? "built, dist/" : s.pages === "dev" ? "Vite dev mode" : "none"})`);
+console.log(`Qixi server on ${base}: Zhinü at ${base}/, Niulang at ${base}${NIULANG_BASE}, the session at ws://localhost:${s.port}/rpc, over ${s.workspace} (pages: ${s.pages === "built" ? "built, dist/" : s.pages === "dev" ? "Vite dev mode" : "none"})`);
 if (signIn) {
   const { removeServerFile, writeServerFile } = await import("./server-file.ts");
   const gate = s.session.gate!;

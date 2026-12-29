@@ -175,7 +175,7 @@ export function agentName(id: string, actor?: Actor): string {
   if (actor?.kind === "agent") {
     const known = actor.model && actor.model !== "unknown";
     const name = /^claude/i.test(actor.model) ? "Claude" : known ? actor.model : undefined;
-    if (/(Qixi|Zhinü) chat/.test(actor.provider)) return `${name ?? "Agent"} (chat)`;
+    if (/Zhinü chat/.test(actor.provider)) return `${name ?? "Agent"} (chat)`;
     if (known) return actor.model;
   }
   const client = id.replace(/-[0-9a-f]{8}$/, "");

@@ -155,6 +155,6 @@ describe.skipIf(!existsSync(SYMBOLS) || !existsSync(FOOTPRINTS))("a 25-part USB 
 
     if (!hasKicadCli) return;
     const exported = await s.run("export_kicad", {});
-    expect(exported).toMatch(/✓ KiCad reads the same \d+ nets as Qixi and the same 25 footprints/);
+    expect(exported).toMatch(/✓ KiCad reads the same \d+ nets as Zhinü and the same 25 footprints/);
   }, 180_000);
 });

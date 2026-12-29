@@ -117,7 +117,7 @@ test("a Bash request is a card in the chat; the map says 1 waiting; Always for t
     const map = await c.call("session.map", {});
     expect(map.nodes.find((n) => n.id === "agent:chat")!.lines.join("\n")).toMatch(/Claude Code · auto · 1 waiting/);
     await page.getByRole("button", { name: "Settings", exact: true }).click();
-    const panel = page.getByLabel("Qixi settings", { exact: true });
+    const panel = page.getByLabel("Zhinü settings", { exact: true });
     await panel.getByRole("tab", { name: /^Session map/ }).click();
     const node = page.locator('.session-map [data-node="agent:chat"]');
     await expect(node).toContainText("1 waiting");
@@ -150,7 +150,7 @@ test("a Bash request is a card in the chat; the map says 1 waiting; Always for t
   await expect(chat.locator(".msg-ai").last()).toContainText("Permission: deny");
 
   // Settings → Agents: the two settings apart, auto by default, the always-folder listed and removable.
-  const panel = page.getByLabel("Qixi settings", { exact: true });
+  const panel = page.getByLabel("Zhinü settings", { exact: true });
   if (!(await panel.isVisible())) await page.getByRole("button", { name: "Settings", exact: true }).click();
   await panel.getByRole("tab", { name: /^Agents$/ }).click();
   const design = panel.getByRole("combobox", { name: "Design changes" });

@@ -42,7 +42,7 @@ async function about(page: Page, app: "Zhinü" | "Niulang", path: string) {
   await page.goto(path);
   await expect(page.locator(".conn-live")).toBeVisible({ timeout: 30_000 });
   await page.getByRole("button", { name: "Settings", exact: true }).click();
-  const panel = page.getByLabel("Qixi settings", { exact: true });
+  const panel = page.getByLabel(`${app} settings`, { exact: true });
   await panel.getByRole("tab", { name: /^About/ }).click();
   return panel;
 }

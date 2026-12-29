@@ -174,9 +174,9 @@ const COMPOUND = /[;&|`<>\n\r]|\$\(|\$\{/;
 export function bashKind(cmd: string, settings: string[] = []): { scope?: string; warning?: string } {
   const c = cmd.trim();
   if (ASK_ALWAYS.test(c) || ARDUINO_ADDS.test(c)) return { warning: "It reaches outside this computer or installs something, so it asks every time (D0380)." };
-  if (REACHES_SESSION.test(c)) return { warning: "It reaches a local server, perhaps Qixi's own session, so it asks every time." };
+  if (REACHES_SESSION.test(c)) return { warning: "It reaches a local server, perhaps Zhinü's own session, so it asks every time." };
   if (NAMES_SETTINGS.test(c) || settings.some((f) => namesFolder(c, f))) return { warning: "It names Qixi's own settings, which are yours to change (Settings); check it before allowing." };
-  if (NAMES_DESIGN.test(c)) return { warning: "It names design or settings files, which change only through Qixi's commands; check it before allowing." };
+  if (NAMES_DESIGN.test(c)) return { warning: "It names design or settings files, which change only through Zhinü's commands; check it before allowing." };
   if (COMPOUND.test(c)) return { warning: "It chains, pipes or redirects commands, so it can only be allowed once." };
   const words = c.split(/\s+/);
   const first = (words[0] ?? "").replace(/^.*\//, "");
@@ -238,12 +238,12 @@ export function guardedPath(rel: string): string | undefined {
   const p = normFolder(rel).toLowerCase();
   const parts = p.split("/");
   const name = parts.at(-1) ?? "";
-  if (parts[0] === "_kb") return "_kb/ is the knowledge base engine's own folder; Qixi writes it (kb_* tools)";
+  if (parts[0] === "_kb") return "_kb/ is the knowledge base engine's own folder; Zhinü writes it (kb_* tools)";
   if (parts.includes(".claude")) return ".claude/ holds Claude Code's own settings and hooks for this folder; change them yourself in a terminal, not from the chat";
-  if (parts.slice(0, -1).includes("views")) return "a cell's views/ files are the design itself; change it with Qixi's tools (mcp__zhinu__*), which keep provenance and the ownership checks";
+  if (parts.slice(0, -1).includes("views")) return "a cell's views/ files are the design itself; change it with Zhinü's tools (mcp__zhinu__*), which keep provenance and the ownership checks";
   if (parts[0] === "technologies") return "technologies/ are the fab rules as data; change them with technology_update / technology_copy";
-  if (name.endsWith(".jsonl")) return ".jsonl files are knowledge and history; change them with Qixi's tools (add_knowledge, set_field, …)";
-  if (["cell.json", "item.json", "library.json", "provenance.json", "proposals.json"].includes(name) || name.endsWith(".datasheet.json")) return `${name} is part of a cell or library; change it with Qixi's tools`;
+  if (name.endsWith(".jsonl")) return ".jsonl files are knowledge and history; change them with Zhinü's tools (add_knowledge, set_field, …)";
+  if (["cell.json", "item.json", "library.json", "provenance.json", "proposals.json"].includes(name) || name.endsWith(".datasheet.json")) return `${name} is part of a cell or library; change it with Zhinü's tools`;
   return undefined;
 }
 

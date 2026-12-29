@@ -71,7 +71,7 @@ test("switching the cell mid-chat: no Now on line, the bar names no cell, the mo
   await expect(page.locator(".dv-tab .chat-tab")).not.toContainText(`focus-clock-${stamp}`);
   await ask(page, "What does this design do?");
   // The first message says where the person is: the app, the cell, and the windows open.
-  expect(newest()).toMatch(/^(\[From Qixi, not written by the person: [\s\S]*?\n\[End of Qixi's note\]\n\n)?\[Where the person is now: Qixi; design /);
+  expect(newest()).toMatch(/^(\[From Qixi, not written by the person: [\s\S]*?\n\[End of Qixi's note\]\n\n)?\[Where the person is now: Zhinü; design /);
   expect(newest()).toContain(a);
   expect(newest()).toContain("windows open: schematic:");
 

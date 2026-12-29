@@ -12,6 +12,7 @@ import { connectSession, type SessionClient } from "@zhinu/core";
 import { type Stub, STUB_KEY, stubAi } from "../../../packages/server/src/ai/stub.ts";
 import { endServer } from "../end-server.ts";
 import { e2eTmp } from "../run-tmp.ts";
+import { goTo, pick, sheet, who } from "../phone-menus.ts";
 
 const PORT = Number(process.env.QIXI_E2E_PORT ?? 5208) + 9, BASE = `http://localhost:${PORT}`, SHOTS = process.env.ZHINU_SHOTS;
 let server: ChildProcess | undefined, stub: Stub | undefined, link = "";
@@ -97,11 +98,9 @@ async function phone(browser: Browser) {
 const fresh = (p: Page) => expect.poll(() => p.evaluate(() => (window as { before?: boolean }).before ?? false).catch(() => true), { timeout: 60_000, intervals: [50] }).toBe(false);
 const said = (p: Page) => p.evaluate(() => sessionStorage.getItem("said"));
 const box = (p: Page) => p.getByRole("textbox", { name: "Message" }).filter({ visible: true });
-const who = (p: Page) => p.getByRole("button", { name: /^Who reads it/ }), sheet = (p: Page) => p.locator(".phone-sheet[role=group]:not([hidden])");
 const head = (p: Page) => p.locator(".phone-chat-head");
 const whole = async (p: Page) => {
-  await p.getByRole("button", { name: /^Windows:/ }).tap();
-  await p.getByRole("group", { name: "Windows" }).getByRole("button", { name: "Whole chat" }).tap();
+  await goTo(p, "Chat");
   await expect(head(p)).toBeVisible();
 };
 const times = (took: number[]) => {
@@ -164,7 +163,7 @@ test("back from another app the page is there by itself, with the words, the fil
   await whole(p);
   await p.locator(".chat-model:visible").tap();
   await p.getByRole("group", { name: "Which AI answers" }).getByRole("combobox", { name: "AI", exact: true }).selectOption({ label: "My own coding agent (Claude Code, Codex…)" });
-  await p.getByRole("button", { name: "Close the list of AIs" }).tap();
+  await p.getByRole("button", { name: "Back to the chat" }).tap();
   await box(p).fill("Test");
   await p.getByRole("button", { name: "Send", exact: true }).tap();
   await expect(p.locator(".chat .msg-error")).toContainText("Not sent.");
@@ -186,21 +185,20 @@ test("back from another app the page is there by itself, with the words, the fil
   await expect(p.locator(".chat .msg-user", { hasText: "Test" })).toHaveCount(1);
   await expect(p.locator(".chat .msg-error")).toHaveCount(0);
   expect(await said(p)).toBeNull();
-  await head(p).getByRole("button", { name: "Close" }).tap();
+  await goTo(p, "Schematic");
 
   // A thread, with words and a file waiting, and another window in front.
   await p.getByRole("button", { name: /^Windows:/ }).tap();
   await p.getByRole("group", { name: "Windows" }).getByRole("button", { name: "Library", exact: true }).tap();
   await expect(p.getByRole("button", { name: /^Windows: Library/ })).toBeVisible();
-  await who(p).tap();
-  await sheet(p).getByRole("button", { name: "Knob arm" }).tap();
+  await pick(p, "Which chat", "Knob arm");
   await box(p).fill("M3, as in the file");
   await p.getByTestId("room").getByLabel("Attach files").setInputFiles({ name: "screw.txt", mimeType: "text/plain", buffer: Buffer.from("M3x8") });
   await expect(p.getByRole("button", { name: "Take screw.txt out" })).toBeVisible();
   took.push(await otherApp());
   await expect(box(p)).toHaveValue("M3, as in the file");
   await expect(p.getByRole("button", { name: "Take screw.txt out" })).toBeVisible();
-  await expect(who(p)).toHaveAccessibleName("Who reads it: Knob arm");
+  await expect(who(p)).toHaveAccessibleName("Which AI, which chat: Knob arm");
   await expect(p.getByRole("button", { name: /^Windows: Library/ })).toBeVisible();
   await expect(head(p)).toHaveCount(0);
   expect(await said(p)).toBeNull();
@@ -211,14 +209,13 @@ test("back from another app the page is there by itself, with the words, the fil
   // No connection, in sight: choosing an AI says so where it was chosen, in the menu and in the list.
   net(false);
   await cut();
-  await who(p).tap();
-  await sheet(p).getByRole("button", { name: "Sonnet 5.6" }).tap();
+  await pick(p, "Which AI answers", "Sonnet 5.6", { stay: true });
   await expect(sheet(p).getByRole("alert")).toHaveText("Not chosen. There is no connection to Qixi.");
   await shot(p, "no-connection-menu");
-  await sheet(p).getByRole("button", { name: /Another…|Sonnet 5.6/ }).last().tap();
+  await pick(p, "Which AI answers", "Add another…");
   await p.getByRole("combobox", { name: "AI", exact: true }).selectOption({ label: "No AI" });
   await expect(p.getByRole("group", { name: "Which AI answers" }).getByRole("alert")).toHaveText("There is no connection to Qixi.");
-  // The whole chat lies over the page's notice, so it has its own.
+  // The Chat window lies over the page's notice, so it has its own.
   const note = p.getByTestId("connection-note-chat");
   await expect(note).toBeInViewport();
   await shot(p, "no-connection-chat");
@@ -343,7 +340,7 @@ test("the app asks whether pictures may go to a company: the message stands in t
   await expect(waits).toHaveCount(0);
 
   await box(p).fill("Joy's secret");
-  await head(p).getByRole("button", { name: "Close" }).tap();
+  await goTo(p, "Schematic");
   await p.getByRole("button", { name: /^Windows:/ }).tap();
   await p.getByRole("group", { name: "Windows" }).getByRole("button", { name: "Settings" }).tap();
   await p.getByRole("tab", { name: /^People/ }).tap();

@@ -20,9 +20,9 @@ const tool = <S extends z.ZodRawShape>(name: string, description: string, shape:
  * differ per company, so an agent does it ad hoc (or writes a script for a
  * company that has many).
  */
-export const PORTING_GUIDE = `# Porting a wiring diagram / harness drawing into a Qixi system cell
+export const PORTING_GUIDE = `# Porting a wiring diagram / harness drawing into a Zhinü system cell
 
-Most Qixi cells never need this: a native system cell already has its boards, cables and wiring.
+Most Zhinü cells never need this: a native system cell already has its boards, cables and wiring.
 It is for people bringing an old, undocumented paper or PDF wiring diagram in. There is no importer
 (every company's format and data quality differ); you do it, and a person verifies it.
 
@@ -61,7 +61,7 @@ It is for people bringing an old, undocumented paper or PDF wiring diagram in. T
 `;
 
 export const SYSTEM_TOOLS: ToolDef[] = [
-  tool("system_porting_guide", "How to port an old paper/PDF wiring diagram or harness drawing into a Qixi system cell (one line per connector pair, cable part numbers, sources, unverified rows). Read it before doing that job.", {}, async () => PORTING_GUIDE),
+  tool("system_porting_guide", "How to port an old paper/PDF wiring diagram or harness drawing into a Zhinü system cell (one line per connector pair, cable part numbers, sources, unverified rows). Read it before doing that job.", {}, async () => PORTING_GUIDE),
   tool(
     "system_cells",
     "Cells in the knowledge base that can be placed as parts in a system (an assembly, a robot): boards, cables (a cable is a small cell with its connectors wired together) and sub-assemblies, with how many connectors each has.",
@@ -104,7 +104,7 @@ export const SYSTEM_TOOLS: ToolDef[] = [
   ),
   tool(
     "interconnect_table",
-    "The open system's interconnect table: each board (its ref and name, \"A3 (Power board)\"), its connectors, and what each connects to: through a cable (its W ref, part number, type, source and length) or mated (two connectors plugged straight into each other: a card in a slot, a mezzanine, board-to-board connectors; named by its connector pair), and the pin by pin list of one connection (near pin, near net, cable conductor, far pin, far net, how well the two net names match: exact / similar / different / unnamed) with each row's verification. Derived from the schematics and the system wiring. For porting an old wiring diagram into Qixi, read system_porting_guide first. Only a person can verify a row; you can dispute one with `dispute_interconnect_row`. The person sees it as the Netlist window grouped by Connector / board, scope The system (D0517; open_tab table \"interconnect\" opens it so); its verification shows there only when the cell is ported (imported, links read from a drawing, or rows already checked).",
+    "The open system's interconnect table: each board (its ref and name, \"A3 (Power board)\"), its connectors, and what each connects to: through a cable (its W ref, part number, type, source and length) or mated (two connectors plugged straight into each other: a card in a slot, a mezzanine, board-to-board connectors; named by its connector pair), and the pin by pin list of one connection (near pin, near net, cable conductor, far pin, far net, how well the two net names match: exact / similar / different / unnamed) with each row's verification. Derived from the schematics and the system wiring. For porting an old wiring diagram into Zhinü, read system_porting_guide first. Only a person can verify a row; you can dispute one with `dispute_interconnect_row`. The person sees it as the Netlist window grouped by Connector / board, scope The system (D0517; open_tab table \"interconnect\" opens it so); its verification shows there only when the cell is ported (imported, links read from a drawing, or rows already checked).",
     { connection: z.string().optional().describe('A connection key from the table ("A1.J1>A2.J5"); with it, the pin list. Leave out for the overview.'), cable: z.string().optional().describe('A cable ref ("W1" or "A6"): its pin table, one row per conductor and one column group per end (Y cables, splices, conductors not reaching every end)') },
     async ({ connection, cable }, ctx) => {
       const r = await ctx.call("interconnect.get", {});
@@ -134,7 +134,7 @@ export const SYSTEM_TOOLS: ToolDef[] = [
       uuid: z.string().optional().describe("The cable part's uuid, instead of `cable`"),
       partNumber: z.string().optional(),
       description: z.string().optional(),
-      length: z.string().optional().describe('Cable_Length, e.g. "320 mm" (niulang_route_length proposes it from the cable\'s routes)'),
+      length: z.string().optional().describe('Cable_Length, e.g. "320 mm" (Niulang\'s niulang_route_length proposes it from the cable\'s routes)'),
       stock: z.string().optional().describe('For a bought cable: its stock lengths, e.g. "150, 300, 500 mm" (Cable_Stock_Lengths; the length proposal picks the next one long enough)'),
     },
     async ({ cable, uuid, partNumber, description, length, stock }, ctx) => {

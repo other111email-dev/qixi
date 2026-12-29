@@ -114,9 +114,7 @@ export const STAND_IN_PINS_FIELD = "Zhinu.Sim.Pins";
 /** Who chose it and why ("Zhinü's automatic choice …"). */
 export const STAND_IN_NOTE_FIELD = "Zhinu.Sim.Note";
 /** The note on a stand-in Zhinü picked by itself before a run (D0124): it steps aside when a library model for the part appears. */
-export const AUTO_STAND_IN_NOTE = "Qixi's automatic choice when simulating (unverified): check it fits";
-/** Whether a stand-in's note is the automatic one; before Q0230 it said "Zhinü's", and saved cells keep that. */
-export const isAutoStandInNote = (note: string | undefined): boolean => note === AUTO_STAND_IN_NOTE || note === "Zhinü's automatic choice when simulating (unverified): check it fits";
+export const AUTO_STAND_IN_NOTE = "Zhinü's automatic choice when simulating (unverified): check it fits";
 /** A library model picked for this part by id (D0122), instead of the part number's default. */
 export const LIBRARY_MODEL_FIELD = "Zhinu.Sim.Model";
 export const ZHINU_SIM_FIELDS = [STAND_IN_FIELD, STAND_IN_PARAMS_FIELD, STAND_IN_PINS_FIELD, STAND_IN_NOTE_FIELD, LIBRARY_MODEL_FIELD, FIRMWARE_FIELD, VERILOG_FIELD, VERILOG_MODULE_FIELD, VERILOG_PINS_FIELD];
@@ -667,7 +665,7 @@ export function buildSpice(project: Project, opts: SpiceOptions = {}, netlist: N
     // A stand-in on this part (Zhinu.Sim.* fields, D0124) is used unless it has KiCad Sim.* fields, which win.
     let assigned = chosen ? undefined : (opts.standIns?.[sym.uuid] ?? (!f.device && !f.library ? standInOfFields(sym) : undefined));
     // Zhinü's own automatic stand-in steps aside for a usable library model of the part (a person's or agent's choice doesn't).
-    if (assigned && !opts.standIns?.[sym.uuid] && isAutoStandInNote(assigned.why) && opts.libraryModels?.length && modelForPart(opts.libraryModels, sym.libId, value, sym.fields)) assigned = undefined;
+    if (assigned && !opts.standIns?.[sym.uuid] && assigned.why === AUTO_STAND_IN_NOTE && opts.libraryModels?.length && modelForPart(opts.libraryModels, sym.libId, value, sym.fields)) assigned = undefined;
     if (assigned) {
       try {
         const els = standInElements(part, assigned, node, models).map((e) => ({ ...e, defs: defs() }));
@@ -841,9 +839,9 @@ export function buildSpice(project: Project, opts: SpiceOptions = {}, netlist: N
   const ties = opts.noTies ? [] : dcTies(checked(body), elements, nodes, [...libCache.values()].filter((t): t is string => !!t));
   for (const t of ties) {
     const what = t.nets.length ? `${t.nets.join(", ")} ${t.nets.length > 1 ? "have" : "has"} no DC path to ground (only ${t.pins.join(", ")} ${t.pins.length === 1 ? "connects" : "connect"} to ${t.nets.length > 1 ? "them" : "it"})` : `${t.pins.join(", ")} ${t.pins.length === 1 ? "isn't" : "aren't"} connected, and the model has no DC path to ground there`;
-    warnings.push(`${what}. Qixi tied it to ground through ${t.ohms}Ω (${t.element}, only in the simulation, not in your design) so the operating point can be solved.`);
+    warnings.push(`${what}. Zhinü tied it to ground through ${t.ohms}Ω (${t.element}, only in the simulation, not in your design) so the operating point can be solved.`);
   }
-  const tieLines = ties.length ? ["* Added by Qixi: nodes with no DC path to ground, tied through a large resistor so ngspice can solve them (not in the design)", ...ties.map((t) => `${t.element} ${t.node} 0 ${t.ohms}`)] : [];
+  const tieLines = ties.length ? ["* Added by Zhinü: nodes with no DC path to ground, tied through a large resistor so ngspice can solve them (not in the design)", ...ties.map((t) => `${t.element} ${t.node} 0 ${t.ohms}`)] : [];
   const circuit = [`* ${CIRCUIT_HEADER}`, ...body, ...tieLines, ""].join("\n");
   const netOfNode = new Map(Object.entries(nodes).map(([net, node]) => [node.toLowerCase(), net]));
   const loops = voltageLoops(["* deck", ...checked(body)].join("\n")).map((l) => {
@@ -858,7 +856,7 @@ export function buildSpice(project: Project, opts: SpiceOptions = {}, netlist: N
   const libTexts = [...libCache.values()].filter((t): t is string => !!t);
   const dnodes = [...digitalNodes(["* deck", ...checked(body)].join("\n"), libTexts)].filter((x) => !x.startsWith("zhinu_vd_")).sort();
   const digital = dnodes.map((node) => ({ node, name: `D(${digitalNetOf(node, netOfNode, bridges)})` }));
-  const nameLines = digital.length ? ["* Qixi: digital nodes and their names (D0510)", ...digital.map((d) => `* zhinu-digital ${d.node} ${d.name.replace(/\s+/g, "_")}`)] : [];
+  const nameLines = digital.length ? ["* Zhinü: digital nodes and their names (D0510)", ...digital.map((d) => `* zhinu-digital ${d.node} ${d.name.replace(/\s+/g, "_")}`)] : [];
   const title = (opts.title ?? "KiCad schematic").replace(/[\r\n`]+/g, " ");
   const text = [`.title ${title}`, ...body, ...tieLines, ...nameLines, ".end", ""].join("\n");
   // The finished deck, checked as a sim file an agent wrote (D0124 review, batch 33): nothing in it may reach outside.
@@ -1139,10 +1137,10 @@ function placeBridges(functional: { part: Part; el: SpiceElement; subckt: string
     });
     el.lines = [`${el.name} ${el.pins.map((p) => p.node).join(" ")} ${f.subckt}`];
   }
-  return { lines: lines.length ? ["* Qixi: bridges between digital pins and analog nets (D0510)", ...modelLines, ...lines] : [], bridges };
+  return { lines: lines.length ? ["* Zhinü: bridges between digital pins and analog nets (D0510)", ...modelLines, ...lines] : [], bridges };
 }
 
-export const CIRCUIT_HEADER = "circuit.cir: generated by Qixi from the design (parts, nets, models, stand-ins, directives on the sheets). Read-only: it is written again when the design changes. Simulations include it (sims/*.cir).";
+export const CIRCUIT_HEADER = "circuit.cir: generated by Zhinü from the design (parts, nets, models, stand-ins, directives on the sheets). Read-only: it is written again when the design changes. Simulations include it (sims/*.cir).";
 
 /** Ties for nodes with no DC path to ground (spice-dc.ts): one resistor per island, on its best-named node. */
 function dcTies(body: string[], elements: SpiceElement[], nodes: Record<string, string>, libs: string[]): SpiceNetlist["ties"] {

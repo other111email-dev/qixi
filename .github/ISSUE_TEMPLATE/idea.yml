@@ -12,8 +12,8 @@ body:
     attributes:
       label: Where
       options:
-        - Schematics, boards, simulation
-        - 3D and mechanics
+        - Zhinü (schematics, boards)
+        - Niulang (mechanical CAD)
         - Qixi Setup
         - AI and the MCP bridge
         - Something else

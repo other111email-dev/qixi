@@ -183,7 +183,7 @@ export function simForm(text: string): SimForm {
         return;
       }
     }
-    if (/^\*\s*(Qixi|Zhinü):/i.test(l)) return; // the form's own comment lines
+    if (/^\*\s*Zhinü:/i.test(l)) return; // the form's own comment lines
     f.other.push({ line: i, text: raw });
   });
   return f;
@@ -380,7 +380,7 @@ export function buildRunDeck(
   let title = lines[0] ?? "";
   let start = 1;
   if (title.trim().startsWith(".")) {
-    title = "Qixi simulation";
+    title = "Zhinü simulation";
     start = 0;
   }
   out.push(title);
@@ -402,7 +402,7 @@ export function buildRunDeck(
     if (/^\.end\s*$/i.test(l)) continue;
     if (isCircuitInclude(l)) {
       included = true;
-      out.push(`* ---- ${CIRCUIT_FILE} (generated from the design by Qixi) ----`, circuit.replace(/\n\.end\s*$/i, "").trimEnd(), `* ---- end of ${CIRCUIT_FILE} ----`);
+      out.push(`* ---- ${CIRCUIT_FILE} (generated from the design by Zhinü) ----`, circuit.replace(/\n\.end\s*$/i, "").trimEnd(), `* ---- end of ${CIRCUIT_FILE} ----`);
       continue;
     }
     // Other files are read from where the sim file is (sims/), not the run folder ngspice runs in.
@@ -425,7 +425,7 @@ export function buildRunDeck(
       if (!s) throw new Error(`Can't read "${l}": write .step <part> list <values>, .step <part> <start> <stop> <increment> or .step param <name> list <values>`);
       if (step) throw new Error("Only one .step line per simulation");
       step = s;
-      out.push(`* ${l}   (Qixi runs this sweep with ${s.param ? "alterparam" : s.ref.toLowerCase() === "temp" ? "option temp" : "alter"}, in the .control block at the end)`);
+      out.push(`* ${l}   (Zhinü runs this sweep with ${s.param ? "alterparam" : s.ref.toLowerCase() === "temp" ? "option temp" : "alter"}, in the .control block at the end)`);
       continue;
     }
     if (!own && ANALYSIS.test(l)) {
@@ -441,7 +441,7 @@ export function buildRunDeck(
       warnings.push(`${temps.line}: ngspice takes one temperature, so this ran at ${temps.values[0]} °C only. In a .control script, set each one with option temp = <°C> before the analysis.`);
     } else if (!step) {
       step = { ref: "temp", values: temps.values };
-      out[temps.at] = `* ${temps.line}   (Qixi runs each temperature with option temp, in the .control block at the end)`;
+      out[temps.at] = `* ${temps.line}   (Zhinü runs each temperature with option temp, in the .control block at the end)`;
     } else {
       out[temps.at] = `.temp ${temps.values[0]}`;
       warnings.push(`${temps.line}: ngspice takes one temperature, and this simulation already steps ${step.ref}, so it ran at ${temps.values[0]} °C only. Put each temperature in a simulation of its own, or drop the .step to sweep the temperature.`);
@@ -461,7 +461,7 @@ export function buildRunDeck(
     for (const [k, v] of pt.params) {
       if (!/^[A-Za-z_][\w]*$/.test(k)) throw new Error(`"${k}" can't be a variable name (letters, digits, _)`);
       if (defined(k)) preParams.push(`alterparam ${k} = ${v}`);
-      else out.push(`.param ${k} = ${v}   $ Qixi: this point's value`);
+      else out.push(`.param ${k} = ${v}   $ Zhinü: this point's value`);
     }
     if (own && (preParams.length || pt.alters.length || pt.temp !== undefined)) {
       if (pt.alters.length || preParams.length) throw new Error("A test with its own .control script can't take a point's part values or redefined variables: write the loop in the script, or drop the .control");
@@ -532,7 +532,7 @@ export function buildRunDeck(
   const osdi = (opts.osdi ?? []).map((f) => `pre_osdi ${f.replace(/\\/g, "/")}`);
   if (!own) {
     out.push(
-      "* ---- added by Qixi: run the analyses and write the results to out.raw ----",
+      "* ---- added by Zhinü: run the analyses and write the results to out.raw ----",
       ".control",
       "set filetype=ascii",
       "set appendwrite",
@@ -545,8 +545,8 @@ export function buildRunDeck(
   } else {
     // The file's own script runs as written; before it, ASCII output; after it, the last plot to out.raw unless the script writes it.
     const first = out.findIndex((l) => startsControl(l));
-    out.splice(first, 0, "* ---- added by Qixi: ASCII raw files ----", ".control", "set filetype=ascii", "set noaskquit", ...osdi, ".endc");
-    if (!/\bout\.raw\b/i.test(simText)) out.push("* ---- added by Qixi: the last result to out.raw ----", ".control", "write out.raw all", ...(opts.program ? ["quit"] : []), ".endc");
+    out.splice(first, 0, "* ---- added by Zhinü: ASCII raw files ----", ".control", "set filetype=ascii", "set noaskquit", ...osdi, ".endc");
+    if (!/\bout\.raw\b/i.test(simText)) out.push("* ---- added by Zhinü: the last result to out.raw ----", ".control", "write out.raw all", ...(opts.program ? ["quit"] : []), ".endc");
   }
   out.push(".end", "");
   return { deck: out.join("\n"), commands, ownControl: own, analyses, ...(step ? { step } : {}), warnings };

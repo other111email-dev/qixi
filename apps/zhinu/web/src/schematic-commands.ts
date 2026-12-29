@@ -47,7 +47,7 @@ export function schematicCommands(keymap: Keymap, runApp: (a: EditAction) => voi
       ...(STRIP[a] ? { short: STRIP[a] } : {}),
       words: WORDS[a] ?? [],
       ...(key ? { key } : {}),
-      where: app ? "Qixi" : "Schematic",
+      where: app ? "Zhinü" : "Schematic",
       ...(STRIP[a] ? { strip: ["schematic"] } : {}),
       ...(a === "ink" ? { draws: true } : {}),
       run: () => {

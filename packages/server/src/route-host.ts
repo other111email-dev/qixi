@@ -145,7 +145,7 @@ export function routeHandlers(d: RouteHostDeps): Handlers {
     },
     "layout.route.freeroute": async ({ passes, unroute }, client) => {
       const fr = process.env["ZHINU_FREEROUTING"];
-      if (!fr) throw new Error("Freerouting isn't set up: set ZHINU_FREEROUTING to its jar (java -jar) or launcher. It isn't installed on this machine (Freerouting 2.x needs Java 21 or later). Qixi's own autorouter works without it (/ Autoroute).");
+      if (!fr) throw new Error("Freerouting isn't set up: set ZHINU_FREEROUTING to its jar (java -jar) or launcher. It isn't installed on this machine (Freerouting 2.x needs Java 21 or later). Zhinü's own autorouter works without it (/ Autoroute).");
       const c = await current();
       const folder = d.folder();
       if (!folder) throw new Error("No knowledge base folder to write the DSN into");

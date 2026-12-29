@@ -673,7 +673,7 @@ export function loadProject(filesIn: FileMap, opts: { now?: string } = {}): { pr
     let meta = ProjectFile.parse(read("project.json"));
     fileVersion = meta.schemaVersion;
     if (meta.schemaVersion > SCHEMA_VERSION) {
-      throw new FormatError(`This project uses format v${meta.schemaVersion}; this Qixi only reads up to v${SCHEMA_VERSION}. Please update Qixi.`);
+      throw new FormatError(`This project uses format v${meta.schemaVersion}; this Zhinü only reads up to v${SCHEMA_VERSION}. Please update Zhinü.`);
     }
     while (meta.schemaVersion < SCHEMA_VERSION) {
       const m = migrations[meta.schemaVersion];

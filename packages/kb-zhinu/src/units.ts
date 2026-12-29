@@ -25,7 +25,7 @@ import { UNITS_DIR } from "@zhinu/kb";
 const README = `# Units: one record per tracked thing
 
 Every board, assembly, cable or tracked part that exists physically has a folder here, named by its
-serial number (D0115):
+serial number (Zhinü D0115):
 
 - \`record.md\`: what it is (serial, type, the design and revision it was built from) and free notes.
 - \`log.jsonl\`: what happened to it, append-only: built, rework and bodges, repairs, damage, status,
@@ -34,7 +34,7 @@ serial number (D0115):
   and shows on both.
 - \`captures/\`: measured data (CSV, with a sidecar saying which instrument took it).
 
-Write through Qixi (the chat's \`/unit\` commands, the unit_* agent tools or \`zhinu unit\`), so every entry is
+Write through Zhinü (the chat's \`/unit\` commands, the unit_* agent tools or \`zhinu unit\`), so every entry is
 checked and carries who wrote it.
 `;
 
@@ -203,7 +203,7 @@ export async function saveSerialConfig(root: string, c: SerialConfig, writer: Wr
   if (c.pattern) new RegExp(c.pattern); // throws on a bad pattern
   // Shared settings (Qixi Q0005): `_kb/units.md`; an old `production/units/README.md` with settings is read until then.
   const p = join(root, SERIAL_CONFIG_PATH);
-  const { fm, body } = existsSync(p) ? parseFrontMatter(readFileSync(p, "utf8")) : { fm: {} as Record<string, unknown>, body: "How serial numbers look in this knowledge base (D0119): `serial_prefix` and `serial_pattern` above.\n" };
+  const { fm, body } = existsSync(p) ? parseFrontMatter(readFileSync(p, "utf8")) : { fm: {} as Record<string, unknown>, body: "How serial numbers look in this knowledge base (Zhinü D0119): `serial_prefix` and `serial_pattern` above.\n" };
   const keep = Object.fromEntries(Object.entries(fm).filter(([k]) => !["serial_prefix", "serial_pattern", "provenance"].includes(k)));
   const node: Record<string, unknown> = { id: "units-settings", kind: "settings", title: "Units: serial numbers", ...keep, ...(c.prefix ? { serial_prefix: c.prefix } : {}), ...(c.pattern ? { serial_pattern: c.pattern } : {}) };
   const r = await writeNode(root, { path: SERIAL_CONFIG_PATH, node, body: body.replace(/^\n+/, "") }, writer);

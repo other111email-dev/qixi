@@ -42,7 +42,7 @@ describe("model generators", () => {
   });
 
   it("refuses what it doesn't cover, naming the families", () => {
-    expect(() => generateModel("Package_TO_SOT_SMD:SOT-23", fp("SOT-23", []))).toThrow(/No Qixi generator covers .*pin-header/);
+    expect(() => generateModel("Package_TO_SOT_SMD:SOT-23", fp("SOT-23", []))).toThrow(/No Zhinü generator covers .*pin-header/);
   });
 
   it("resistor codes and marking text", () => {

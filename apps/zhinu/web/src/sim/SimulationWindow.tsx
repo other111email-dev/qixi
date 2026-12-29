@@ -94,7 +94,7 @@ export function SimulationWindow({ panelId }: { panelId: string }) {
     </div>
   );
   if (!project) return <div className="simw"><div className="simw-bar win-row">{lead}</div><div className="panel-empty">{z.src.status || "Opening…"}</div></div>;
-  if (!client) return <div className="panel-empty">Simulation runs ngspice on the Qixi server (this computer). Open the cell from a running Qixi to simulate; the offline viewer can't.</div>;
+  if (!client) return <div className="panel-empty">Simulation runs ngspice on the Qixi server (this computer). Open the cell from a running Zhinü to simulate; the offline viewer can't.</div>;
 
   const canEdit = can(client, "edit_design");
   const canRun = can(client, "annotate");
@@ -109,7 +109,7 @@ export function SimulationWindow({ panelId }: { panelId: string }) {
     <>
       {status && !status.available && (
         <div className="sim-missing simw-notice" role="alert">
-          {status.box?.needed && !status.box.works ? simulationsOff(status) : <><b>ngspice isn't installed.</b> Qixi uses your own copy and never downloads it. {status.install}</>}{" "}
+          {status.box?.needed && !status.box.works ? simulationsOff(status) : <><b>ngspice isn't installed.</b> Zhinü uses your own copy and never downloads it. {status.install}</>}{" "}
           <button className="mini" onClick={() => check(true)}>Check again</button>
         </div>
       )}

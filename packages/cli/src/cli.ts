@@ -88,7 +88,7 @@ async function loadAny(path: string): Promise<Project> {
   // A cell folder (Qixi Q0008): its schematic view.
   if (existsSync(join(path, "views", "schematic", "schematic.jsonl")) || existsSync(join(path, "views", "schematic", "project.json"))) path = join(path, "views", "schematic");
   if (existsSync(join(path, "schematic.jsonl")) || existsSync(join(path, "project.json"))) return loadProject(readProjectDir(path)).project;
-  fail(`${path} is neither a .kicad_sch file nor a Qixi project folder`);
+  fail(`${path} is neither a .kicad_sch file nor a Zhinü project folder`);
 }
 
 /** The plain netlist in words: parts with their pins' nets, then nets with their pins (D0506). */
@@ -256,7 +256,7 @@ switch (cmd) {
     } else {
       console.log(`✗ ${src}: differs from kicad-cli`);
       for (const n of d.missing) console.log(`  only in KiCad: ${n.join(" ")}`);
-      for (const n of d.extra) console.log(`  only in Qixi: ${n.join(" ")}`);
+      for (const n of d.extra) console.log(`  only in Zhinü: ${n.join(" ")}`);
       process.exitCode = 1;
     }
     break;

@@ -49,7 +49,7 @@ function session(prefs: { symbolStyle?: SymbolStyle } = {}) {
       case "prefs.get": return prefs;
       case "dispatch": return dispatch(p["commands"], p["why"] as string | undefined);
       case "libraries.find": return { matches: findParts(libs, withInstalled(librariesOf(e.state).stack, true), p as never), stack: [] };
-      case "libraries.list": return { libraries: [{ name: "generic", title: "Qixi generic parts" }], stack: [] };
+      case "libraries.list": return { libraries: [{ name: "generic", title: "Zhinü generic parts" }], stack: [] };
       case "libraries.cell": return { cell: libs.generic.cells[p["cell"] as string] };
       case "libraries.place": {
         const cell = libs.generic.cells[p["cell"] as string]!;
@@ -82,7 +82,7 @@ describe("the agent places from the library stack, in the person's style (item 1
   it("Device:R becomes the generic resistor (a zigzag), and the tool says which library", async () => {
     const { e, ctx } = session();
     const t = await ok("place_part", { part: "Device:R", value: "6k8", at: { x: 50.8, y: 50.8 } }, ctx);
-    expect(t).toMatch(/From the library stack \(Qixi generic parts\), not KiCad's Device:R/);
+    expect(t).toMatch(/From the library stack \(Zhinü generic parts\), not KiCad's Device:R/);
     expect(byRef(e, "R1").libId).toBe("Zhinu_Generic:R");
     expect(byRef(e, "R1").fields["Value"]).toBe("6k8");
     expect(librariesOf(e.state).bindings[byRef(e, "R1").uuid]).toMatchObject({ library: "generic", cell: "R" });

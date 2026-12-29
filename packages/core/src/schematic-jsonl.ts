@@ -679,8 +679,8 @@ export function readSchematic(files: Record<string, string>, maxVersion: number)
   const header = parse(rows[0] ?? "", 0);
   if (header.kind !== SCHEMATIC_KIND) throw new SchematicFormatError(`${SCHEMATIC_FILE}: line 1 isn't a schematic header`);
   const version = Number(header.schemaVersion);
-  if (version > maxVersion) throw new SchematicFormatError(`This schematic uses format v${version}; this Qixi only reads up to v${maxVersion}. Please update Qixi.`);
-  if (header.unit !== SCHEMATIC_UNIT) throw new SchematicFormatError(`${SCHEMATIC_FILE}: unit "${String(header.unit)}" isn't one this Qixi reads (${SCHEMATIC_UNIT})`);
+  if (version > maxVersion) throw new SchematicFormatError(`This schematic uses format v${version}; this Zhinü only reads up to v${maxVersion}. Please update Zhinü.`);
+  if (header.unit !== SCHEMATIC_UNIT) throw new SchematicFormatError(`${SCHEMATIC_FILE}: unit "${String(header.unit)}" isn't one this Zhinü reads (${SCHEMATIC_UNIT})`);
   const root = String(header.root);
   const pages = (header.pages as Record<string, unknown>[] | undefined) ?? [{ id: undefined, file: header.file ?? root, ...header }];
   const pageOfId = new Map<string | undefined, string>();
@@ -696,7 +696,7 @@ export function readSchematic(files: Record<string, string>, maxVersion: number)
     } catch (e) {
       // An unreadable copy (a line merge left conflict markers in it) doesn't stop the cell opening: the page exports
       // from its model instead, and the next save writes a clean copy without the KiCad text.
-      warn(`${path} couldn't be read (${(e as Error).message}); the page exports from Qixi's model until it is re-imported from KiCad.`);
+      warn(`${path} couldn't be read (${(e as Error).message}); the page exports from Zhinü's model until it is re-imported from KiCad.`);
     }
   }
   const sheets: Record<string, SheetDoc> = {};

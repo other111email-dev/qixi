@@ -1,8 +1,8 @@
 /**
  * A technology's rules (a fab's minimums, D0248) as KiCad project rules, so `kicad-cli pcb drc` on an exported board
- * checks what Qixi's DRC checked (batch 21 item H, D0408; dry run 2 compared the two):
+ * checks what Zhinü's DRC checked (batch 21 item H, D0408; dry run 2 compared the two):
  *
- * - `.kicad_pro` board.design_settings.rules: the board minimums. Qixi's DRC (board rules.ts resolveRules) takes
+ * - `.kicad_pro` board.design_settings.rules: the board minimums. Zhinü's DRC (board rules.ts resolveRules) takes
  *   KiCad's defaults and the technology's records as implicit rules, the largest minimum winning, so each value
  *   written is that largest one (JLC's 0.2 mm copper-to-edge stays under KiCad's default 0.5 mm, as in Zhinü).
  * - `.kicad_dru`: the technology's records KiCad has no board minimum for, as custom rules
@@ -14,7 +14,7 @@
  *     drc_test_provider_solder_mask.cpp testSilkToMaskClearance evaluates it on the mask layer),
  *   - plated slot width (`slot-width` pth) → `hole_size` on a plated pad whose hole is oblong.
  *   Left out, said in `notCarried`: what KiCad can't express (smallest SMD pad, silk line width) and what
- *   Qixi's DRC doesn't check yet (silk text height, solder mask bridge), so both checks stay alike.
+ *   Zhinü's DRC doesn't check yet (silk text height, solder mask bridge), so both checks stay alike.
  *
  * Reimplemented from KiCad's source, not copied (D0023). Portable (D0019).
  */
@@ -63,10 +63,10 @@ export function technologyKicadRules(t: Technology): TechKicadRules {
   for (const r of pick("silk-clearance", (x) => /Mask$/.test(x.layer ?? ""))) for (const layer of ["F.Mask", "B.Mask"]) rule(`${t.id} ${r.id} ${layer}`, "silk_clearance", r.min!, `(layer "${layer}")`);
   for (const r of pick("slot-width", (x) => x.layer !== "npth")) rule(`${t.id} ${r.id}`, "hole_size", r.min!, `(condition "A.Type == 'Pad' && A.isPlated() && A.Hole_Shape == 'Oblong'")`);
 
-  // Rules for one kind of hole or one copper layer (D0414, D0415) and same-net spacing: Qixi's DRC checks them; not written as KiCad rules yet.
+  // Rules for one kind of hole or one copper layer (D0414, D0415) and same-net spacing: Zhinü's DRC checks them; not written as KiCad rules yet.
   const restricted = (r: TechRule) => r.check === "same-net-spacing" || !!r.hole || (r.check === "hole-clearance" && !!r.layer);
   const notCarried = R.filter((r) => restricted(r) || ["pad-size", "text-height", "density", "area", "enclosure"].includes(r.check) || (r.check === "width" && !r.layer?.endsWith(".Cu")) || (r.check === "spacing" && !r.layer?.endsWith(".Cu")) || (r.check === "slot-width" && r.layer === "npth"))
-    .map((r) => `${r.id} (${r.check}${r.layer ? ` on ${r.layer}` : ""}): ${r.check === "same-net-spacing" ? "KiCad's clearance check skips tracks of one net; Qixi's DRC checks it" : restricted(r) ? "Qixi's DRC checks it; not written as a KiCad rule yet" : r.check === "pad-size" || (r.check === "width" && /Silk/.test(r.layer ?? "")) ? "KiCad has no such constraint; Qixi's DRC checks it" : "not checked by Qixi's DRC yet, so not by KiCad's either"}`);
+    .map((r) => `${r.id} (${r.check}${r.layer ? ` on ${r.layer}` : ""}): ${r.check === "same-net-spacing" ? "KiCad's clearance check skips tracks of one net; Zhinü's DRC checks it" : restricted(r) ? "Zhinü's DRC checks it; not written as a KiCad rule yet" : r.check === "pad-size" || (r.check === "width" && /Silk/.test(r.layer ?? "")) ? "KiCad has no such constraint; Zhinü's DRC checks it" : "not checked by Zhinü's DRC yet, so not by KiCad's either"}`);
   return { setup, dru: rules.length ? [TECH_DRU_BEGIN, ...rules, TECH_DRU_END].join("\n") : "", notCarried };
 }
 

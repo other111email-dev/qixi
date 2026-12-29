@@ -329,8 +329,8 @@ export function checkLayoutHeader(h: Record<string, unknown> | undefined): asser
   if (!h) throw new Error("layout.jsonl has no header line");
   if (h.kind !== "layout") throw new Error(`layout.jsonl's header says kind "${String(h.kind)}", not "layout"`);
   const v = Number(h.schemaVersion);
-  if (!Number.isInteger(v) || v < 8 || v > LAYOUT_SCHEMA_VERSION) throw new Error(`Layout schema version ${String(h.schemaVersion)} is not one this Qixi reads in layout.jsonl (it reads 8 to ${LAYOUT_SCHEMA_VERSION})`);
-  if (!(LAYOUT_UNITS as readonly string[]).includes(String(h.unit))) throw new Error(`layout.jsonl is in unit "${String(h.unit)}", which this Qixi doesn't read (it reads ${LAYOUT_UNITS.join(", ")}); refused rather than misread`);
+  if (!Number.isInteger(v) || v < 8 || v > LAYOUT_SCHEMA_VERSION) throw new Error(`Layout schema version ${String(h.schemaVersion)} is not one this Zhinü reads in layout.jsonl (it reads 8 to ${LAYOUT_SCHEMA_VERSION})`);
+  if (!(LAYOUT_UNITS as readonly string[]).includes(String(h.unit))) throw new Error(`layout.jsonl is in unit "${String(h.unit)}", which this Zhinü doesn't read (it reads ${LAYOUT_UNITS.join(", ")}); refused rather than misread`);
 }
 
 /** Whether a header holds a layout (a technology and a top cell), or only the schematic's settings and placements. */
@@ -361,7 +361,7 @@ export function layoutFromLines(header: Record<string, unknown> | undefined, obj
   for (const o of objects) {
     const kind = String(o.kind);
     if (SKIPPED_KINDS.has(kind)) continue;
-    if (!OBJECT_KINDS.has(kind)) throw new Error(`layout.jsonl has an object of kind "${kind}" (${String(o.id)}), which this Qixi doesn't know; refused rather than dropped`);
+    if (!OBJECT_KINDS.has(kind)) throw new Error(`layout.jsonl has an object of kind "${kind}" (${String(o.id)}), which this Zhinü doesn't know; refused rather than dropped`);
     const { kind: _k, ...rest } = o;
     if (GEOM_KINDS.has(kind)) {
       const { id, ord, layer, net, purpose, ...g } = rest;

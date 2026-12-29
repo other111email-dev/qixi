@@ -67,7 +67,7 @@ describe("drawings (D0174–D0178)", () => {
     const { schemaVersion: _v, notes: _n, of: _o, ...raw } = node();
     expect(migrateDrawing(raw).schemaVersion).toBe(5);
     expect(migrateDrawing(raw).sheet).toBe("A4");
-    expect(() => migrateDrawing({ ...raw, schemaVersion: 6 })).toThrow("format v6; this Qixi reads up to v5");
+    expect(() => migrateDrawing({ ...raw, schemaVersion: 6 })).toThrow("format v6; this Niulang reads up to v5");
   });
 
   it("an id that isn't letters, digits, - and _ is refused on read: exports are named after it (batch 36 Y review)", () => {
@@ -127,7 +127,7 @@ describe("drawings (D0174–D0178)", () => {
     const v1 = migrateDrawing({ id: "d", kind: "drawing", schemaVersion: 1, title: "Box", item: "box", views: [{ id: "front", kind: "front" }], titleBlock: { title: "Box" } });
     expect(v1.schemaVersion).toBe(5);
     expect(v1.notes).toEqual([]);
-    expect(() => migrateDrawing({ ...v1, schemaVersion: 6 })).toThrow(/format v6; this Qixi reads up to v5/);
+    expect(() => migrateDrawing({ ...v1, schemaVersion: 6 })).toThrow(/format v6; this Niulang reads up to v5/);
     const long = "Break all sharp edges and remove burrs, 0.2 × 45° unless the drawing says otherwise";
     const d = node({ notes: [{ text: "未注倒角 C0.5", by: "Ben" }, { text: long }], titleBlock: { title: "支架 Bracket" } });
     const r = renderDrawing(d, boxViews(), resolve);

@@ -84,7 +84,7 @@ export function SimNotes({ sim, stand, auto, missing, loops, ties, pinChecks = [
           label="Loop of voltage sources"
           error
           hasModel={hasModel} ask={ask}
-          question={`In ${sim}, Qixi found a loop of voltage sources that ngspice can't solve: ${l.text} Elements: ${l.elements.join(", ")}; nets: ${l.nets.join(", ")}. Why is this a problem, and which one should I remove or change?`}
+          question={`In ${sim}, Zhinü found a loop of voltage sources that ngspice can't solve: ${l.text} Elements: ${l.elements.join(", ")}; nets: ${l.nets.join(", ")}. Why is this a problem, and which one should I remove or change?`}
           details={<p>{l.text}</p>}
         >
           {() => <><b>{list(l.parts)}</b> set the same voltage (a loop ngspice can't solve)</>}
@@ -94,10 +94,10 @@ export function SimNotes({ sim, stand, auto, missing, loops, ties, pinChecks = [
         <Note
           label="Stand-in models"
           hasModel={hasModel} ask={ask}
-          question={`In ${sim}, these parts use stand-in models: ${[...stand.entries()].map(([what, refs]) => `${refs.join(", ")}: ${what}${refs.some((r) => auto.has(r)) ? " (added automatically by Qixi)" : ""}`).join("; ")}. What does each stand-in assume, could it change the results of this simulation, and how would I check or replace it?`}
+          question={`In ${sim}, these parts use stand-in models: ${[...stand.entries()].map(([what, refs]) => `${refs.join(", ")}: ${what}${refs.some((r) => auto.has(r)) ? " (added automatically by Zhinü)" : ""}`).join("; ")}. What does each stand-in assume, could it change the results of this simulation, and how would I check or replace it?`}
           details={
             <p>
-              {[...stand.entries()].map(([what, refs], i) => <span key={what}>{i ? "; " : ""}{list(refs)} {refs.length > 1 ? "use" : "uses"} a stand-in ({what}){refs.some((r) => auto.has(r)) ? ", added by Qixi" : ""}</span>)}
+              {[...stand.entries()].map(([what, refs], i) => <span key={what}>{i ? "; " : ""}{list(refs)} {refs.length > 1 ? "use" : "uses"} a stand-in ({what}){refs.some((r) => auto.has(r)) ? ", added by Zhinü" : ""}</span>)}
               : you may want to inspect these. Select a part and open Model on its info card to see and change its model.
             </p>
           }
@@ -134,7 +134,7 @@ export function SimNotes({ sim, stand, auto, missing, loops, ties, pinChecks = [
         <Note
           label="No DC path to ground"
           hasModel={hasModel} ask={ask}
-          question={`In ${sim}, Qixi tied these nets to ground through ${ohms(ties[0]!.ohms)} in the simulation only, because they have no DC path to ground: ${ties.map((t) => `${(t.nets.length ? t.nets : t.pins).join(", ")} (${t.element} in circuit.cir; connected pins: ${t.pins.join(", ") || "none"})`).join("; ")}. Why do they have no DC path, does the tie change the results, and should I change the schematic?`}
+          question={`In ${sim}, Zhinü tied these nets to ground through ${ohms(ties[0]!.ohms)} in the simulation only, because they have no DC path to ground: ${ties.map((t) => `${(t.nets.length ? t.nets : t.pins).join(", ")} (${t.element} in circuit.cir; connected pins: ${t.pins.join(", ") || "none"})`).join("; ")}. Why do they have no DC path, does the tie change the results, and should I change the schematic?`}
           details={<ul className="sim-lines">{ties.map((t) => <li key={t.element}>{t.nets.length ? nets(t.nets) : t.pins.join(", ")}: tied to ground through {ohms(t.ohms)} ({t.element} in circuit.cir){t.nets.length && t.pins.length ? `; pins ${t.pins.join(", ")}` : ""}</li>)}</ul>}
         >
           {(toggle) =>
@@ -150,7 +150,7 @@ export function SimNotes({ sim, stand, auto, missing, loops, ties, pinChecks = [
         <Note
           label="Other notes"
           hasModel={hasModel} ask={ask}
-          question={`Simulating ${sim}, Qixi noted: ${warnings.map((w) => `“${w}”`).join(" ")} What do these mean for the results, and what should I do about them?`}
+          question={`Simulating ${sim}, Zhinü noted: ${warnings.map((w) => `“${w}”`).join(" ")} What do these mean for the results, and what should I do about them?`}
           details={<ul className="sim-lines">{warnings.map((w, i) => <li key={i}>{w}</li>)}</ul>}
         >
           {(toggle) => <><button className="link" onClick={toggle} title="List them"><b>{warnings.length} {plural(warnings.length, "note", "notes")}</b></button> about the circuit or the run</>}

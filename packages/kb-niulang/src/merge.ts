@@ -128,7 +128,7 @@ function onlyAdds(small: string, big: string): boolean {
 
 /** What merging `from` into `to` would do, without doing it. */
 export function planMerge(from: string, to: string): MergeStep[] {
-  if (!existsSync(join(from, "_kb", "kb.json")) && !existsSync(join(from, "products")) && !existsSync(join(from, "projects"))) throw new Error(`${from} doesn't look like a Qixi knowledge base with mechanical cells (no _kb/kb.json, no projects/ or products/)`);
+  if (!existsSync(join(from, "_kb", "kb.json")) && !existsSync(join(from, "products")) && !existsSync(join(from, "projects"))) throw new Error(`${from} doesn't look like a Niulang knowledge base (no _kb/kb.json, no projects/ or products/)`);
   if (resolve(from) === resolve(to)) throw new Error("The knowledge base to merge is the one it would go into");
   const steps: MergeStep[] = [];
   for (const rel of files(from)) {
@@ -231,7 +231,7 @@ export function formatMerge(steps: MergeStep[], opts: { dryRun?: boolean; record
   const count = (a: MergeAction) => steps.filter((s) => s.action === a).length;
   const lines = [
     `${opts.dryRun ? "Would copy" : "Copied"} ${count("copy")} file(s); ${count("same")} already there; ${count("derived")} index file(s) left for the engine to rebuild; the workspace's own kb.json kept.`,
-    ...steps.filter((s) => s.action === "extended").map((s) => `${s.path}: the mechanical rules ${opts.dryRun ? "would be" : "were"} added (the workspace's earlier one ${opts.dryRun ? "kept" : "is kept"} as ${s.to}).`),
+    ...steps.filter((s) => s.action === "extended").map((s) => `${s.path}: Niulang's mechanical rules ${opts.dryRun ? "would be" : "were"} added (the workspace's earlier one ${opts.dryRun ? "kept" : "is kept"} as ${s.to}).`),
     ...steps.filter((s) => s.action === "conflict").map((s) => `${s.path} differs from the workspace's: ${opts.dryRun ? "would be copied" : "copied"} beside it as ${s.to}; look and keep one.`),
     ...(opts.record ? [`Record: ${opts.record}. The old folder is untouched; \`--trash-old\` puts it in the trash when you're happy.`] : []),
   ];
