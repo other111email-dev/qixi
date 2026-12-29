@@ -53,6 +53,8 @@ export interface LiveStart {
   works: [cycle: number, ref: string, kind: LiveInput["kind"], value: number][];
   /** Volts at that very moment, by net name. */
   nets: Record<string, number>;
+  /** How fast its DC motors turned then (rad/s), by reference. */
+  motors: Record<string, number>;
   /** Every knob and button then. */
   turned: Record<string, LiveInput>;
   /** Times (s) of all changes in the run, later ones too. */

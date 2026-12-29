@@ -5,6 +5,7 @@
  *
  * Prototype: additive in the session API, no knowledge base migration. Proposed, unreviewed.
  */
+import type { BridgeDoes } from "./motor-driver.ts";
 import type { BoardId } from "./boards.ts";
 import type { Actor } from "./provenance.ts";
 import type { LiveDisplay } from "./quick-lcd.ts";
@@ -138,6 +139,9 @@ export interface LivePart {
   /** Anything the person should see at the part, e.g. "42 mA: more than this pin is rated for". */
   warning?: string;
   servo?: LiveServo;
+  motor?: LiveMotor;
+  /** A motor driver: what each of its bridges does now, by its letter, or why they do nothing. */
+  driver?: { does: Record<string, BridgeDoes>; why?: string };
   sound?: LiveSound;
   /** A sensor or a display (quick-devices.ts). */
   device?: DeviceLook & { model: string };
@@ -172,6 +176,18 @@ export interface DeviceLook {
 }
 
 /** A servo, from the pulses really on its pin (quick-servo.ts). What isn't known isn't there. */
+export interface LiveMotor {
+  /** Turns a minute of the shaft that comes out now, + with + on its first pin. */
+  rpm?: number;
+  /** Where that shaft is (deg since the start): it goes on over whole turns. */
+  turn?: number;
+  /** Current from + to −, averaged over the last frame (A). */
+  amps?: number;
+  /** Held by friction and load though it has a current. */
+  stands?: true;
+  /** Why it doesn't turn here: a number it needs isn't given. */
+  why?: string;
+}
 export interface LiveServo {
   /** Width of the last pulse (s). */
   pulse?: number;
@@ -250,8 +266,8 @@ export interface LiveDetail { id: string; from: number; to: number; state: "runn
 
 export interface LiveTrace {
   name: string;
-  /** "deg": a servo's `angle(M1)` and `command(M1)`; "N·mm": its `torque(M1)`. "°C": what a sensor senses, `temperature(U1)`; "W": what a part gives off that warms one, `power(R1)`. */
-  unit: "V" | "A" | "deg" | "N·mm" | "°C" | "W";
+  /** "deg": a servo's `angle(M1)` and `command(M1)`; "N·mm": its `torque(M1)`. "rpm": a motor's `speed(M1)`. "°C": what a sensor senses, `temperature(U1)`; "W": what a part gives off that warms one, `power(R1)`. */
+  unit: "V" | "A" | "deg" | "N·mm" | "°C" | "W" | "rpm";
   t: number[];
   y: number[];
   /** Only when thinned: the time average around each point, as long as `t`. */

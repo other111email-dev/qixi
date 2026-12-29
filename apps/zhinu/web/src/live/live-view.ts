@@ -39,18 +39,19 @@ export function signalsOf(s: LiveState, program: Pick<CodeProgram, "pins"> | und
   const felt = Object.entries(s.parts).flatMap(([ref, p]) => (p.device?.senses ?? []).filter((x) => x.kind === "temperature").map((x) => ({ ref, by: (x.warmed ?? []).map((h) => h.ref) })));
   const warm = [...felt.map(({ ref, by }): LiveSignal => ({ name: `temperature(${ref})`, pin: false, first: by.length > 0, unit: "°C" })), ...[...new Set(felt.flatMap((x) => x.by))].map((ref): LiveSignal => ({ name: `power(${ref})`, pin: false, first: true, unit: "W" }))];
   const heated = warm.some((x) => x.first) ? warm : [], other = heated.length ? [] : warm;
+  const motors = Object.entries(s.parts).filter(([, p]) => p.motor?.rpm !== undefined).flatMap(([ref]): LiveSignal[] => [{ name: `speed(${ref})`, pin: false, first: true, unit: "rpm" }, { name: `I(${ref})`, pin: false, first: true, unit: "A" }]);
   const loaded = Object.entries(s.parts).filter(([, p]) => p.servo?.arm).map(([ref]) => ref);
-  if (!loaded.length) return [...heated, ...pins, ...nets, ...arms, ...other];
+  if (!loaded.length) return [...motors, ...heated, ...pins, ...nets, ...arms, ...other];
   // An arm with a load is what one looks at: where it is, what it asks for, what that draws.
   const load = loaded.flatMap((ref): LiveSignal[] => [{ name: `torque(${ref})`, pin: false, first: true, unit: "N·mm" }, { name: `I(${ref})`, pin: false, first: true, unit: "A" }, { name: `command(${ref})`, pin: false, first: false, unit: "deg" }, { name: `supply(${ref})`, pin: false, first: false }]);
-  return [...[...pins, ...nets].map((x) => ({ ...x, first: false })), ...arms, ...load, ...warm];
+  return [...[...pins, ...nets].map((x) => ({ ...x, first: false })), ...arms, ...load, ...motors, ...warm];
 }
 export const firstShown = (all: LiveSignal[]): string[] => all.filter((x) => x.first).sort((a, b) => Number(/^LED|_A$/i.test(plain(a.name))) - Number(/^LED|_A$/i.test(plain(b.name)))).slice(0, 3).map((x) => x.name);
 export const signalLabel = (x: LiveSignal): string => {
-  const of = /^(angle|torque|I|command|supply|temperature|power)\((.*)\)$/.exec(x.name);
+  const of = /^(angle|torque|I|command|supply|temperature|power|speed)\((.*)\)$/.exec(x.name);
   return of ? `${of[2]} ${OF_WORDS[of[1]!]}` : x.pin ? (x.net ? `${x.name} · ${plain(x.net)}` : x.name) : plain(x.name);
 };
-const OF_WORDS: Record<string, string> = { temperature: "senses", power: "gives off", angle: "arm", torque: "torque", I: "current", command: "asked for", supply: "supply" };
+const OF_WORDS: Record<string, string> = { speed: "speed", temperature: "senses", power: "gives off", angle: "arm", torque: "torque", I: "current", command: "asked for", supply: "supply" };
 
 /** The stretch "Simulate … here" takes: from the run's moment, moved back so that it ends within what has been run. */
 export function stretchAt(s: Pick<LiveState, "t" | "reached">, length = DETAIL_S): { from: number; to: number } | undefined {

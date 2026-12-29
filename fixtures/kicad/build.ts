@@ -866,6 +866,48 @@ const fixtures: Fixture[] = [
     expected: [["RV1.2", "A1.9"], ["A1.24", "M1.1"], ["M1.2", "R1.1"], ["R1.2", "V1.1"], ["RV1.3", "A1.5"], ["RV1.1", "A1.6", "A1.7", "A1.29", "M1.3", "V1.2"]],
   },
   {
+    name: "knob_motor",
+    description: "The example with a DC motor (batch 58, Q0150): a knob sets the speed of a small gear motor through an Arduino Uno and a DRV8833. RV1's wiper goes to A0; D9 and D10 drive the chip's AIN1 and AIN2, and its bridge A turns M1 from a 6 V battery. The motor's numbers are those of Pololu's specification page for its item 1098 (50:1 Micro Metal Gearmotor LP 6V), read 2026-12-28; the capacitors are those of TI's pin table (SLVSAR1E, section 5). The sketch is fixtures/firmware/knob-motor.ino.",
+    sheets: [{
+      file: "knob_motor.kicad_sch",
+      parts: [
+        { ref: "A1", lib: "MCU_Module:Arduino_UNO_R3", value: "Arduino_UNO_R3", at: [127, 101.6], mirror: "y", text: { ref: [-12.7, 27.94], value: [17.78, 27.94] } },
+        { ref: "RV1", lib: "Device:R_Potentiometer", value: "10k", at: [86.36, 101.6], mirror: "x", text: { ref: [-5.08, -1.27], value: [-5.08, 1.27] }, fields: { "Zhinu.Sim.StandIn": "pot", "Zhinu.Sim.Params": "r=10k position=0.5" } },
+        { ref: "U1", lib: "Driver_Motor:DRV8833PWP", value: "DRV8833PWP", at: [187.96, 111.76], text: { ref: [-10.16, 16.51], value: [10.16, 16.51] } },
+        { ref: "M1", lib: "Motor:Motor_DC", value: "50:1 Micro Metal Gearmotor LP 6V", at: [220.98, 114.3], text: { ref: [7.62, -1.27], value: [25.4, 1.27] }, fields: {
+          "Rated voltage": "6 V", "No-load speed": "270 rpm (typical ±20 %)", "No-load current": "0.04 A (typical ±50 %)", "Stall current": "0.36 A (theoretical)", "Stall torque": "0.44 kg·cm (theoretical)", "Gear ratio": "51.45:1",
+          "Figures from": "the maker's specification page for Pololu item 1098, pololu.com/product/1098/specs, read 2026-12-28",
+        } },
+        { ref: "C1", lib: "Device:C", value: "10n", at: [160.02, 100.33], text: { ref: [-5.08, -1.27], value: [-5.08, 1.27] } },
+        { ref: "C2", lib: "Device:C", value: "2.2u", at: [187.96, 85.09], rot: 90, text: { ref: [0, -5.08], value: [0, 5.08] } },
+        { ref: "C3", lib: "Device:C", value: "10u", at: [208.28, 95.25], text: { ref: [5.08, -1.27], value: [5.08, 1.27] } },
+        { ref: "BT1", lib: "Device:Battery", value: "6V", at: [241.3, 96.52], text: { ref: [6.35, -1.27], value: [6.35, 1.27] }, fields: { "Sim.Device": "V", "Sim.Type": "DC", "Sim.Pins": "1=+ 2=-", "Sim.Params": "dc=6" } },
+      ],
+      wires: [
+        ["RV1.2", "A1.9"],
+        ["A1.24", [160.02, 109.22]], [[160.02, 109.22], [160.02, 114.3]], [[160.02, 114.3], "U1.16"], ["A1.25", [154.94, 111.76]], [[154.94, 111.76], [154.94, 116.84]], [[154.94, 116.84], "U1.15"],
+        // Its sleep pin high, both sense pins on ground: no current limit.
+        ["U1.1", [170.18, 101.6]], ["U1.3", [172.72, 106.68]], [[172.72, 106.68], [172.72, 109.22]], ["U1.6", [172.72, 109.22]],
+        ["U1.11", "C1.2"], ["C1.1", [160.02, 91.44]], [[160.02, 91.44], [195.58, 91.44]], ["U1.12", [195.58, 91.44]],
+        [[195.58, 91.44], [208.28, 91.44]], [[208.28, 91.44], [241.3, 91.44]],
+        ["U1.14", [193.04, 85.09]], [[193.04, 85.09], "C2.2"], ["C2.1", [180.34, 85.09]],
+        ["U1.2", [208.28, 114.3]], [[208.28, 114.3], [208.28, 106.68]], [[208.28, 106.68], [220.98, 106.68]], [[220.98, 106.68], "M1.1"],
+        ["U1.4", [208.28, 116.84]], [[208.28, 116.84], [208.28, 124.46]], [[208.28, 124.46], [220.98, 124.46]], [[220.98, 124.46], "M1.2"],
+        ["A1.29", [129.54, 132.08]], ["A1.6", [127, 132.08]], ["A1.7", [124.46, 132.08]],
+        [[129.54, 132.08], [127, 132.08]], [[127, 132.08], [124.46, 132.08]], [[127, 132.08], [127, 134.62]],
+        ["RV1.3", [86.36, 95.25]], ["RV1.1", [86.36, 107.95]], ["A1.5", [121.92, 73.66]],
+      ],
+      junctions: [[127, 132.08], [195.58, 91.44], [208.28, 91.44]],
+      noConnects: [...[1, 2, 3, 4, 8, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 26, 27, 28, 30, 31, 32].map((n) => `A1.${n}`), ...[5, 7, 8, 9, 10].map((n) => `U1.${n}`)],
+      labels: [
+        { kind: "label", text: "KNOB", at: [96.52, 101.6] }, { kind: "label", text: "DIR", at: [162.56, 114.3] }, { kind: "label", text: "PWM", at: [162.56, 116.84] },
+        { kind: "label", text: "VBAT", at: [215.9, 91.44] }, { kind: "label", text: "MOTOR_A", at: [210.82, 106.68] }, { kind: "label", text: "MOTOR_B", at: [210.82, 124.46] }, { kind: "label", text: "VCP", at: [163.83, 104.14] }, { kind: "label", text: "VINT", at: [193.04, 90.17] },
+      ],
+      power: [["power:+5V", [86.36, 95.25], 3.81], ["power:GND", [86.36, 107.95]], ["power:+5V", [121.92, 73.66], 3.81], ["power:GND", [127, 134.62]], ["power:+5V", [170.18, 101.6], 3.81], ["power:GND", [172.72, 109.22]], ["power:GND", [187.96, 127]], ["power:GND", [180.34, 85.09]], ["power:GND", [208.28, 99.06]], ["power:GND", [241.3, 101.6]]],
+    }],
+    expected: [["RV1.2", "A1.9"], ["A1.24", "U1.16"], ["A1.25", "U1.15"], ["U1.11", "C1.2"], ["U1.12", "C1.1", "C3.1", "BT1.1"], ["U1.14", "C2.2"], ["U1.2", "M1.1"], ["U1.4", "M1.2"], ["RV1.3", "A1.5", "U1.1"], ["RV1.1", "A1.6", "A1.7", "A1.29", "U1.3", "U1.6", "U1.13", "U1.17", "C2.1", "C3.2", "BT1.2"]],
+  },
+  {
     name: "sim_verilog",
     description: "Simulation with Verilog (D0527): two GAL16V8 on one 1 MHz clock and reset. U1's output feeds a 10k/10n filter (a PWM whose duty is 4 of 16, on I3 to I6), U2's a 10k load (a UART sender). Which Verilog they are is up to the test (fixtures/verilog).",
     sheets: [{

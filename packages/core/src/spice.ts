@@ -47,13 +47,15 @@
  */
 import { NPORT_MODEL_LIBRARY } from "./nport.ts";
 import { genericSimElement } from "./generic-sim.ts";
+import { isDcMotor, MOTOR_SPEED, motorConstants, motorData, motorPins, motorSubckt, readFigure } from "./dc-motor.ts";
+import { DRIVER_LIMIT, driverLimits, driverOf, driverPins, driverPorts, driverSubckt, supplyTrouble } from "./motor-driver.ts";
 import { computeNetlist, type NetlistResult } from "./connectivity.ts";
 import { designHash, fnv1a64, parseValue } from "./debug-sim.ts";
 import type { LibSymbol, Project, SymbolInstance } from "./model.ts";
 import { docHash, modelDeckText, unsafeSpice, modelForPart, modelPinMatch, partNames, type PinMatch, reviewLevel, type SimModelDoc, type SimModelEntry } from "./sim-models.ts";
 import type { PartModelUse } from "./model-entries.ts";
 import { type PartPin, standInById, standInParams, suggestStandIns } from "./sim-standins.ts";
-import type { StandInAssignment } from "./sim.ts";
+import { spiceToNumber, type StandInAssignment } from "./sim.ts";
 import { digitalNodes, floatingNodes, subcktDigitalPorts, voltageLoops } from "./spice-dc.ts";
 import { bridgeLevels, bridgeModels, type BridgeUse, DEFAULT_FAMILY, type LogicFamily, logicFamilyOf, endsControl, startsControl, xspiceRisk } from "./xspice.ts";
 import { includePathOf, simFileRisks } from "./sim-files.ts";
@@ -273,6 +275,8 @@ export interface SpiceElement {
   library?: { id: string; form: string; verification: string };
   /** The .model / .subckt text (or .include) this element needs, for the info card (D0124). */
   defs?: string[];
+  /** Made from a motor's or a motor driver's numbers (Q0150), as the live run has it: not a model someone chose. */
+  motor?: true;
 }
 
 export interface MissingModel {
@@ -546,6 +550,8 @@ export function buildSpice(project: Project, opts: SpiceOptions = {}, netlist: N
   /** Parts running Verilog (D0527). */
   const verilog: { use: VerilogUse; el: SpiceElement }[] = [];
   const boards: BoardSupply[] = [];
+  /** Motor drivers, added once every part is placed: their current limit follows from a resistor beside them. */
+  const later: (() => void)[] = [];
   /** An entry by any of its ids. */
   const entryById = (id: string) => {
     const k = id.trim().toLowerCase();
@@ -715,6 +721,42 @@ export function buildSpice(project: Project, opts: SpiceOptions = {}, netlist: N
       });
       continue;
     }
+    // A DC motor from its numbers, and a motor driver from its data sheet (Q0150), the same as in the live run.
+    const bare = !f.device && !f.library, sheet = bare ? driverOf(sym.libId, value) : undefined, legs = sheet && driverPins(sheet, symPins);
+    const own = (name: string, pins: SpiceElement["pins"], def: string, model: string, why: string) => {
+      models.push(def);
+      const lines = [`${name} ${pins.map((x) => x.node).join(" ")} ${/^\.subckt (\S+)/.exec(def)![1]}`];
+      elements.push({ ref, symbolId: sym.uuid, name, source: "inferred", model, pins, lines, defs: [def], motor: true });
+      partModels.push({ ref, symbol: sym.uuid, source: "kicad-fields", model, hash: fnv1a64([...lines, def].join("\n")), why });
+    };
+    const word = `${ref.replace(/[^A-Za-z0-9_]/g, "_")}_${sym.uuid.replace(/[^A-Za-z0-9]/g, "").slice(0, 8)}`;
+    if (bare && connected > 1 && isDcMotor(sym, symPins.length)) {
+      const { data, wrong } = motorData(sym.fields), c = motorConstants(data);
+      if ("why" in c) miss(`${c.why}${wrong.length ? `; can't be read: ${wrong.join("; ")}` : ""}`);
+      else own(itemName("X", ref), motorPins(symPins)!.map((pin, i) => ({ pin, port: i ? "-" : "+", node: node(pin)?.node ?? `NC-${ref}-${i + 1}`, ...(node(pin) ? { net: node(pin)!.net } : {}) })).concat({ pin: "", port: MOTOR_SPEED, node: `rpm_${word}` }), motorSubckt(`QIXI_MOTOR_${word}`, c.is), "DC motor, from its numbers", "its data sheet's numbers in its fields (Q0150)");
+      continue;
+    }
+    if (sheet && legs && connected > 1) {
+      later.push(() => {
+        const on = (r: string) => { const p = (legs[r] ?? []).find((x) => node(x) && wired({ number: x })); return p === undefined ? undefined : { pin: p, ...node(p)! }; };
+        const nets: Record<string, string> = {}, gnd = on("gnd");
+        for (const r of Object.keys(legs)) { const x = on(r); if (x) nets[r] = x.node; }
+        const ohms = (n: string) => { let s = 0; for (const e of elements) for (const l of e.lines) { const [name, a, b, r] = l.trim().split(/\s+/), v = /^R/i.test(name ?? "") ? spiceToNumber(r ?? "") : NaN; if (v > 0 && ((a === n && b === gnd?.node) || (b === n && a === gnd?.node))) s += 1 / v; } return s ? 1 / s : undefined; };
+        const has = { sleep: !!legs["sleep"], sense: Object.keys(legs).some((r) => r.endsWith("sense")) };
+        const limits = driverLimits(sheet, nets, ohms, sym.fields[DRIVER_LIMIT]?.trim() ? readFigure("stall", sym.fields[DRIVER_LIMIT]!)?.value : undefined);
+        const from = elements.find((e) => /^V/i.test(e.lines[0] ?? "") && e.pins[0]?.node === nets["vm"] && e.pins[1]?.node === gnd?.node)?.lines[0]!.trim().split(/\s+/), volts = from && spiceToNumber((/^dc$/i.test(from[3] ?? "") ? from[4] : from[3]) ?? "");
+        const trouble = volts === undefined || !Number.isFinite(volts) ? undefined : supplyTrouble(sheet, volts);
+        if (trouble) warnings.push(`${ref}: ${trouble}.`);
+        let nc = 1;
+        // Awake where its symbol has no sleep pin: held at its supply. A board's sense pins are its ground.
+        const pins = driverPorts(sheet).map((port) => {
+          const x = on(port), as = !x && port === "sleep" && !has.sleep ? on("vm") : !x && port.endsWith("sense") && !has.sense ? gnd : undefined;
+          return x ? { pin: x.pin, port, node: x.node, net: x.net } : { pin: legs[port]?.[0] ?? "", port, node: as?.node ?? `NC-${ref}-${nc++}` };
+        });
+        own(itemName("X", ref), pins, driverSubckt(`QIXI_DRIVER_${word}`, { model: sheet.id, pins: nets, has, limits }), `${sheet.id}, from its data sheet`, `${sheet.source} (Q0150)`);
+      });
+      continue;
+    }
     // A generic switch, controlled source, battery or fuse with no Sim fields (D0511): its lines from its inputs.
     const gb = !f.device && !f.library ? project.libraries?.bindings[sym.uuid] : undefined;
     const gen = gb?.library === "generic" ? genericSimElement({ ref, binding: gb, fields: { ...sym.fields, ...(opts.values?.[ref] !== undefined ? { Value: value } : {}) }, node: (pin) => node(pin)?.node, toSpiceValue }, spiceNumber, parseValue) : undefined;
@@ -746,6 +788,8 @@ export function buildSpice(project: Project, opts: SpiceOptions = {}, netlist: N
       miss((e as Error).message);
     }
   }
+
+  for (const f of later) f();
 
   // An Uno powers its own +5V and 3V3 (from USB) unless the design or the test already puts a source there (D0526).
   for (const b of boards) {

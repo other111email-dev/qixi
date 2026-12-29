@@ -205,7 +205,7 @@ const STAND_INS: StandIn[] = [
     label: "Diode (generic silicon)",
     description: "ngspice's default silicon diode (about 0.6–0.7 V forward). Ignores reverse recovery, breakdown (Zeners) and ratings.",
     prefixes: ["D"],
-    hints: [/diode|1n4|1n9|bat|schottky/i],
+    hints: [/diode|1n4|1n9|bat\d|schottky/i],
     ports: [
       { name: "a", description: "anode", match: (p) => /^a(node)?$/i.test(p.name) || p.number === "2" },
       { name: "k", description: "cathode", match: (p) => /^k|^c(athode)?$/i.test(p.name) || p.number === "1" },

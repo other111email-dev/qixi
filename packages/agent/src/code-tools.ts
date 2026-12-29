@@ -2,7 +2,7 @@
  * Agent tools for a cell's programs and the live run (D0528): the same methods the Code view, the Plot and Niulang's
  * wired-up view use. An agent's run is its person's (D0532), so what it pauses or turns, the person sees pause and turn.
  */
-import { type CodeLogEntry, type CodeProgram, displayAsText, formatSi, type LiveInput, type LivePart, type LiveServo, type LiveState, type LiveTrace, missingLibrary, arduinoFacts, type SenseSource, type SourcesView, type TextFile } from "@zhinu/core";
+import { type CodeLogEntry, type CodeProgram, displayAsText, formatSi, type LiveInput, type LiveMotor, type LivePart, type LiveServo, type LiveState, type LiveTrace, missingLibrary, arduinoFacts, type SenseSource, type SourcesView, type TextFile } from "@zhinu/core";
 import { z } from "zod";
 import { armsText } from "./arm-tools.ts";
 import type { ToolContext, ToolDef } from "./tools.ts";
@@ -69,6 +69,7 @@ const deviceText = (x: NonNullable<LivePart["device"]>): string => [
   x.why,
 ].filter(Boolean).join(", ");
 
+const motorText = (m: LiveMotor): string => (m.why ? `doesn't turn: ${m.why}` : `${m.stands ? "stands still" : `${m.rpm!.toFixed(1)} rpm`}, ${formatSi(m.amps ?? 0, "A")} on average`);
 export function liveText(s: LiveState | null): string {
   if (!s) return "No program is running (live_run with action start).";
   const out = [`${s.program} on ${s.ref}: ${s.status}${s.stopped ? ` (${s.stopped})` : ""} at ${s.t.toFixed(6)} s simulated, run up to ${s.reached.toFixed(3)} s${s.status === "playing" ? `, ${s.speed.toFixed(2)} × real time` : ""}.${s.error ? ` ${s.error}` : ""}`];
@@ -78,7 +79,7 @@ export function liveText(s: LiveState | null): string {
   const pins = Object.entries(s.pins).filter(([, p]) => p.mode !== "input" || p.volts > 0.01);
   if (pins.length) out.push(`Pins: ${pins.map(([n, p]) => `${n} ${p.mode} ${p.volts.toFixed(2)} V${p.duty !== undefined ? ` (on ${(p.duty * 100).toFixed(1)} % of the time)` : ""}`).join(", ")}`);
   out.push(`Nets, averaged over about 20 ms: ${Object.entries(s.nets).map(([n, v]) => `${n} ${v.toFixed(3)} V`).join(", ")}`);
-  const parts = Object.entries(s.parts).map(([r, p]) => `${r} ${[p.position !== undefined && `position ${p.position}`, p.pressed !== undefined && (p.pressed ? "pressed" : "not pressed"), p.amps !== undefined && `${formatSi(p.amps, "A")} on average`, p.servo && servoText(p.servo), p.device && deviceText(p.device), p.sound && (p.sound.hz > 0 ? `sounds at ${p.sound.hz.toFixed(1)} Hz (pitch only: loudness and tone aren't simulated)` : "silent"), p.warning].filter(Boolean).join(", ")}`);
+  const parts = Object.entries(s.parts).map(([r, p]) => `${r} ${[p.position !== undefined && `position ${p.position}`, p.pressed !== undefined && (p.pressed ? "pressed" : "not pressed"), p.amps !== undefined && `${formatSi(p.amps, "A")} on average`, p.servo && servoText(p.servo), p.motor && motorText(p.motor), p.driver && (p.driver.why ?? Object.entries(p.driver.does).map(([b, d]) => `bridge ${b} ${d}`).join(", ")), p.device && deviceText(p.device), p.sound && (p.sound.hz > 0 ? `sounds at ${p.sound.hz.toFixed(1)} Hz (pitch only: loudness and tone aren't simulated)` : "silent"), p.warning].filter(Boolean).join(", ")}`);
   if (parts.length) out.push(`Parts: ${parts.join("; ")}`);
   for (const [r, p] of Object.entries(s.parts)) {
     const d = p.device?.display, rows = d && !d.lines ? displayAsText(d) : [];

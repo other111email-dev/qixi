@@ -33,6 +33,7 @@
  */
 import type { LibGraphic, LibPin, LibSymbol, PinType, Point } from "./model.ts";
 import { GENERIC_KICAD_LIB, GENERIC_LIBRARY, type Library, LibraryCell, type CellPackage, type CellParameter, type PartKind, cellPinCount, parameterType, withPackages } from "./library.ts";
+import { MOTOR_FIGURES, MOTOR_SOURCE } from "./dc-motor.ts";
 import { type BuiltinGenerator, registerGenerator, runGenerator, type Generated } from "./generators.ts";
 
 /** The IPC-7351B footprint generator's id (land-pattern.ts registers it; not imported here, to keep generic-library light). */
@@ -656,6 +657,22 @@ function batteryCell(cells: string): LibraryCell {
   return { ...c, symbol: { ...c.symbol, libId: `${GENERIC_KICAD_LIB}:${one ? "Battery_Cell" : "Battery"}` }, views: { ...c.views, symbol: { generator: { id: GENERIC_SYMBOL_GENERATOR_ID, version: GENERIC_SYMBOL_GENERATOR_VERSION } } } };
 }
 
+/**
+ * A brushed DC motor's blank form (Q0150): every number is empty, since a motor nobody named has none. A real one is a cell
+ * with the same fields filled in, each with where it is from. Simulated from them alone (dc-motor.ts).
+ */
+const motor = cell({
+  name: "Motor", kind: "other", reference: "M", description: "DC motor with brushes, with or without a gearbox (generic: a blank form; fill in what its data sheet or seller says, and it turns in a simulation; not a buyable part)",
+  keywords: ["motor", "dc motor", "gearmotor", "brushed", "wheel", "M"],
+  pins: [pin("1", "+", "passive", 0, 5.08, 270, 2.54), pin("2", "-", "passive", 0, -5.08, 90, 2.54)],
+  graphics: [circle([0, 0], 2.54), line([[-1.016, -1.016], [-1.016, 1.016], [0, -0.254], [1.016, 1.016], [1.016, -1.016]]), ...plus(-1.778, 3.81, 0.381)],
+  parameters: {
+    value: value("DC motor", "", "Its name"),
+    ...Object.fromEntries(MOTOR_FIGURES.map((f) => [f.key, { default: "", ...(f.unit ? { unit: f.unit } : {}), field: f.field, description: `${f.about}, like ${f.form}${f.needed ? "" : ". May stay blank"}` }])),
+    source: { default: "", field: MOTOR_SOURCE, description: "Where the numbers are from: a data sheet, a seller's page, or who measured them. For one of them: Stall current: measured by …; the rest" },
+  },
+});
+
 // ----- Switches (b11): poles × throws × form; the position is a field (simulation), the drawing its rest -----
 
 export const SWITCH_FORMS = ["toggle", "slide", "rotary", "push-no", "push-nc"] as const;
@@ -833,7 +850,7 @@ export function parametricCell(c: LibraryCell, parameters: Record<string, string
 const CELLS: LibraryCell[] = [
   resistor, potentiometer, capacitor, polarized, inductor, fuse, diode, zener, led, bjt(true), bjt(false), mosfet(true), mosfet(false), opamp, comparator, crystal,
   switchCell({ poles: 1, throws: 1, form: "toggle" }), pushSwitch, connector, nport, ...logicCells,
-  voltageSource, currentSource, controlledCell("E"), batteryCell("1"),
+  voltageSource, currentSource, controlledCell("E"), batteryCell("1"), motor,
   ground, earth, chassis, rail, negativeRail,
 ];
 export { genericModelEntries };
