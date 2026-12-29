@@ -122,7 +122,7 @@ export class Limits {
 
   /** Why this person can't write any more, or undefined. `running`: bytes on the disk already but not counted as theirs yet. */
   full(person: string, running = 0, disk = true): string | undefined {
-    if (disk && this.freeNow() < this.floor) return "the server's disk is nearly full: its owner has to make room";
+    if (disk && this.freeNow() < this.floor) return "the server's disk is nearly full: the server admin has to make room";
     const most = this.settings.kbBytes;
     if (most !== undefined && this.kbBytes + this.since + running >= most) {
       // What was sent isn't all kept: looked at again, for the next try.

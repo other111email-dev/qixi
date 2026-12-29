@@ -6,7 +6,7 @@
  * QIXI_KB_SLEEP_MINUTES (15): one that nobody used for so long stops until it is opened again.
  * QIXI_KBS_AWAKE: how many run at once at most (default: by the machine's memory), 3 or more: the shared one always has its place, and one person at most half of the others.
  */
-import { mkdirSync, realpathSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { homedir, totalmem } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { Gate } from "@zhinu/server/gate";
@@ -15,9 +15,11 @@ import { folderBytes } from "@zhinu/server/limits";
 import type { ServerMode } from "@zhinu/server/server-mode";
 import { BUILT, REPO } from "../built-files.ts";
 import { whoBelongs } from "./belongs.ts";
-import { type Front, startFront } from "./front.ts";
-import { KbList, SHARED } from "./kbs.ts";
+import { sharedSettingsApart } from "./own-settings.ts";
+import { type Front, peopleIn, startFront } from "./front.ts";
+import { type Found, found, type KbEntry, KbList, SHARED } from "./kbs.ts";
 import { startProcess } from "./spawn.ts";
+import { helper, startUnit } from "./unit.ts";
 
 const MB = 1024 * 1024;
 /** What is left to the system, the front and a simulation, and what each open knowledge base is counted with: chosen, about twice what was measured (Q0112). */
@@ -36,8 +38,34 @@ function real(path: string): string {
   }
 }
 
+/**
+ * Each knowledge base is a Linux user of its own (Q0144), as scripts/server-setup.sh set this server up: QIXI_KB_USERS=1. Their folders are closed to the
+ * front, but for one that a project goes through. Settings for tests alone: QIXI_KB_RUN, QIXI_KB_HELPER.
+ */
+export interface Apart {
+  settings: string;
+  run: string;
+  helper: string;
+  carry(kb: { id: string }): string;
+  /** What root found when Qixi started: sizes, and who has keys. */
+  found(): Map<string, Found>;
+}
+export function apartSettings(env: NodeJS.ProcessEnv, shared: string): Apart | undefined {
+  if (["", "0", undefined].includes(env["QIXI_KB_USERS"])) return undefined;
+  if (env["QIXI_KB_USERS"] !== "1") throw new Error(`QIXI_KB_USERS is 1 or not set, not "${env["QIXI_KB_USERS"]}"`);
+  const top = dirname(shared), run = env["QIXI_KB_RUN"] || "/run/qixi";
+  let text = "";
+  try {
+    text = readFileSync(join(run, "found"), "utf8");
+  } catch {
+    // the first start, or it couldn't be measured: nothing is known of their sizes
+  }
+  const f = found(text);
+  return { settings: join(top, "settings"), run, helper: env["QIXI_KB_HELPER"] || "/run/qixi-helper.sock", carry: (kb) => join(top, "carry", kb.id), found: () => f };
+}
+
 /** The settings, checked; throws with what is wrong. */
-export function severalSettings(env: NodeJS.ProcessEnv): { config: string; shared: string; dir: string; sleepMs: number; max: number } {
+export function severalSettings(env: NodeJS.ProcessEnv): { config: string; shared: string; dir: string; sleepMs: number; max: number; apart?: Apart } {
   const shared = resolve(env["ZHINU_KB"]!), config = resolve(env["ZHINU_CONFIG_DIR"] ?? join(homedir(), ".config", "zhinu"));
   const dir = env["QIXI_KBS_DIR"] || join(dirname(shared), "kbs");
   const whole = (name: string, or: number) => {
@@ -53,17 +81,18 @@ export function severalSettings(env: NodeJS.ProcessEnv): { config: string; share
     if ([[dir, other], [real(dir), real(other)]].some(([a, b]) => within(a!, b!) || within(b!, a!))) throw new Error(`The folder for knowledge bases (${dir}) and ${what} (${other}) have to be apart`);
   const max = whole("QIXI_KBS_AWAKE", awakeAtMost());
   if (max < LEAST) throw new Error(`QIXI_KBS_AWAKE is ${LEAST} or more: the shared knowledge base always has its place, and with one other a single person could keep everybody else out`);
-  return { config, shared, dir, sleepMs: whole("QIXI_KB_SLEEP_MINUTES", 15) * 60_000, max };
+  const apart = apartSettings(env, shared);
+  return { config, shared, dir, sleepMs: whole("QIXI_KB_SLEEP_MINUTES", 15) * 60_000, max, ...(apart ? { apart } : {}) };
 }
 
 /**
  * What stays free on the disk is room for the next backup, which has all of them (Q0119): a process alone knows only its own.
  * Measured once at the start, as each process did: the nightly backup restarts Qixi.
  */
-export async function withRoom(kbs: KbList, uploadBytes: number, env: NodeJS.ProcessEnv): Promise<NodeJS.ProcessEnv> {
+export async function withRoom(kbs: KbList, uploadBytes: number, env: NodeJS.ProcessEnv, sizes?: Map<string, Found>): Promise<NodeJS.ProcessEnv> {
   if (env["QIXI_LIMIT_FREE_MB"]) return env;
   let bytes = uploadBytes;
-  for (const k of [...kbs.list(), ...kbs.deleted()]) bytes += await folderBytes(k.folder);
+  for (const k of [...kbs.list(), ...kbs.deleted()]) bytes += sizes ? (sizes.get(k.id)?.bytes ?? 0) : await folderBytes(k.folder);
   return { ...env, QIXI_LIMIT_FREE_MB: String(Math.ceil(bytes / MB)) };
 }
 
@@ -80,14 +109,21 @@ export async function trySharedOne(front: Pick<Front, "processes">, kbs: KbList,
 export async function runFront(server: ServerMode): Promise<Front> {
   const s = severalSettings(process.env);
   mkdirSync(s.dir, { recursive: true, mode: 0o700 });
-  const kbs = new KbList(s), store = new AccessStore(s.config), who = whoBelongs(store, kbs);
+  // With a user for each, root has done it before the front starts.
+  const apart = s.apart ? [] : sharedSettingsApart(s.config);
+  if (apart.length) console.log(`Qixi: the shared knowledge base's settings have a folder of their own now (kbs/shared): ${apart.length} moved.`);
+  const kbs = new KbList({ ...s, ...(s.apart ? { settings: s.apart.settings } : {}) }), store = new AccessStore(s.config), who = whoBelongs(store, kbs);
   const dist = { zhinu: process.env["QIXI_DIST_ZHINU"] ?? BUILT.zhinu, niulang: process.env["QIXI_DIST_NIULANG"] ?? BUILT.niulang };
-  const env = withRoom(kbs, server.limits.uploadBytes, process.env);
+  const env = withRoom(kbs, server.limits.uploadBytes, process.env, s.apart?.found());
+  const gate = new Gate({ server, store });
+  const people = (kb: KbEntry) => peopleIn(gate, kb, who(kb));
   const front = await startFront({
+    ...(s.apart ? { apart: s.apart } : {}),
     server, kbs, who, dist, sleepMs: s.sleepMs, max: s.max,
     port: Number(process.env["QIXI_PORT"] ?? 5173),
-    gate: new Gate({ server, store }),
-    start: startProcess({ program: resolve(import.meta.dirname, "../main.ts"), signInDir: s.config, members: who, env: () => env }),
+    gate,
+    start: s.apart ? startUnit({ run: s.apart.run, help: helper(s.apart.helper), people, freeMb: async () => (await env)["QIXI_LIMIT_FREE_MB"] })
+      : startProcess({ program: resolve(import.meta.dirname, "../main.ts"), people, env: () => env }),
   });
   void trySharedOne(front, kbs, s.config).catch((e: Error) => console.error(`Qixi: how it started couldn't be written: ${e.message}`));
   console.log(`Qixi for ${server.origin}: ${kbs.list().length} knowledge base(s), at most ${s.max} awake at once, each asleep after ${s.sleepMs / 60_000} min without use.`);

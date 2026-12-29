@@ -42,7 +42,7 @@ export const LAB_TOOLS: ToolDef[] = [
       const shared = shares.map((s) => `${s.id}: ${s.model}, ${s.mine ? "the person's own" : `shared by ${s.by}`}, on the desk of whoever shares it (scope; read it with lab_scope_settings and lab_capture; ${s.mayChange ? "its settings may be changed" : "its settings are not yours to change"})`).join("\n");
       // The bench is the owner's: for anybody else what is shared is all there is.
       const r = await ctx.call("lab.instruments", {}).catch((e: Error) => {
-        if (/owner/i.test(e.message)) return undefined;
+        if (/owner|server admin/i.test(e.message)) return undefined;
         throw e;
       });
       if (!r) return `${shared || "Nobody shares a scope now. A person connects their own in the Lab window: Connect a scope."}\nThis Qixi's own instruments are its owner's.`;

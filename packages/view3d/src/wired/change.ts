@@ -17,6 +17,9 @@ export interface Change {
 
 /** The parts' places and the wires' ends: what someone builds. Net names and who kept it aren't part of it. */
 const built = (v: WiringView) => JSON.stringify([v.wiring.parts.map((p) => [p.ref, p.at, p.turn, p.params]), v.wiring.wires.map((w) => [w.colour, w.from.ref, w.from.point, w.to.ref, w.to.point])]);
+const drawing = (v: WiringView) => JSON.stringify([v.wiring.parts, v.wiring.wires, v.parts]);
+/** Nothing that is drawn differs but, in an assembly, where it stands. */
+export const sameDrawing = (a: WiringView, b: WiringView): boolean => drawing(a) === drawing(b);
 export const sameBuild = (a: WiringView | undefined, b: WiringView): boolean => !!a && built(a) === built(b);
 
 /** The server's words for a wire on a leg (wiring.ts `readBack`): the circuit is right, that end isn't. */

@@ -346,7 +346,7 @@ export function simHandlers(host: SimHost): Handlers {
   /** The circuit's Verilog compiled and allowed to run (D0527), or an error that says why not. */
   const prepareVerilog = async (actor: Actor, netlist: SpiceNetlist, info: Awaited<ReturnType<typeof findNgspice>>, tests: TestToRun[]): Promise<{ compiled: CompiledVerilog; icarus: Icarus; link: { so: string; vpi: string }; reads: string[] }> => {
     const refs = netlist.verilog.map((v) => v.ref).join(", ");
-    if (!(host.ownersCall?.() ?? true)) throw new Error(`${refs} ${netlist.verilog.length > 1 ? "run" : "runs"} Verilog, a program on the computer Qixi runs on: only the owner of this Qixi can simulate it (D0527)`);
+    if (!(host.ownersCall?.() ?? true)) throw new Error(`${refs} ${netlist.verilog.length > 1 ? "run" : "runs"} Verilog, a program on the computer Qixi runs on: only the server admin can simulate it (D0527)`);
     const folder = host.designFolder?.();
     const config = host.configDir?.();
     if (!folder || !config) throw new Error(`${refs}: Verilog runs only for a cell with a folder`);
@@ -437,14 +437,14 @@ export function simHandlers(host: SimHost): Handlers {
     for (const t of tests) {
       const risks = simFileRisks(t.text, { pathOk }).filter((r) => r.kind !== "script" || !(t.own && mayScript(actor)));
       if (risks.length && t.author === "agent" && !t.approved) {
-        if (actor.kind === "human" && !human) throw new Error(`${t.name === SCRATCH_SIM ? "This deck" : `${t.name}.cir`} has lines that reach outside the simulation (${risks.map((r) => `line ${r.line + 1}: ${r.why}`).join("; ")}). Only the owner of this Qixi can run them.`);
+        if (actor.kind === "human" && !human) throw new Error(`${t.name === SCRATCH_SIM ? "This deck" : `${t.name}.cir`} has lines that reach outside the simulation (${risks.map((r) => `line ${r.line + 1}: ${r.why}`).join("; ")}). Only the server admin can run them.`);
         throw new Error(`${t.name === SCRATCH_SIM ? "This deck" : `${t.name}.cir`} has lines that reach outside the simulation, which an agent wrote or which came from another Qixi (${risks.map((r) => `line ${r.line + 1}: ${r.why}`).join("; ")}). They run only after the person approves the exact text: ${t.name === SCRATCH_SIM ? "write it as a sim file (sim_file_write) and ask them to approve it in Simulate" : "ask them to approve it in Simulate"}.`);
       }
     }
     // In a cell from another Qixi nobody here chose the file it names (Qixi Q0063).
     const view = host.designFolder?.(), guest = !!view && cameIn(itemDir(view));
     const agentFiles = agentWrittenFiles(e.state, host.sourceDir(), inside, !human || guest);
-    if (agentFiles.length) throw new Error(`${agentFiles.join("; ")}: outside the knowledge base, the cell's folders and KiCad's libraries. ${human ? "This cell came from another Qixi, so files elsewhere on this computer aren't read for it. Put the model beside the cell," : actor.kind === "human" ? "Only the owner of this Qixi can simulate with that (ngspice would show the file's lines in the log);" : "An agent can't simulate with that (ngspice would show the file's lines in the log); the person can run it themselves,"} or move the file into the knowledge base.`);
+    if (agentFiles.length) throw new Error(`${agentFiles.join("; ")}: outside the knowledge base, the cell's folders and KiCad's libraries. ${human ? "This cell came from another Qixi, so files elsewhere on this computer aren't read for it. Put the model beside the cell," : actor.kind === "human" ? "Only the server admin can simulate with that (ngspice would show the file's lines in the log);" : "An agent can't simulate with that (ngspice would show the file's lines in the log); the person can run it themselves,"} or move the file into the knowledge base.`);
     const info = await findNgspice();
     if (!info.available) throw new Error(noNgspice(info));
     opts.beforeChange?.();

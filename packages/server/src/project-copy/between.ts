@@ -8,7 +8,7 @@
  * with the file and its list (Q0063). What a project uses of the libraries is added when it isn't there; a part that is
  * there stays as it is, and that is said.
  */
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { Actor, DeleteReport } from "@zhinu/core";
@@ -17,10 +17,10 @@ import { cellIndex, findCellByRef, listProjects } from "@zhinu/kb-host";
 import { walk } from "./files.ts";
 import { collectLinks, noLinks } from "./links.ts";
 import { NEVER, packProject } from "./pack.ts";
-import { planProject, staysInside } from "./plan.ts";
+import { planProject, staysInside, withCopyNote } from "./plan.ts";
 import { lookOf } from "./swap.ts";
 import { takeProject } from "./take.ts";
-import { unpackProject } from "./unpack.ts";
+import { plainWords, unpackProject } from "./unpack.ts";
 
 /** Refused, in words for the person. */
 export class CarryRefusal extends Error {}
@@ -29,7 +29,7 @@ export interface Carrier {
   /** Writes the project to `file`. `look`: how it stood before; `links`: what stays here and points at it. */
   send(o: { project: string; person: string; file: string; links: boolean }): Promise<{ title: string; look: string; links: string[]; leftOut: string[] }>;
   /** Takes in what another knowledge base wrote. */
-  take(o: { file: string; person: string }): Promise<{ folder: string; notes: string[] }>;
+  take(o: { file: string; person: string; /** It stays in the first one too: this says so, on its page and in its history; `from`: that one's name, when these people may know it. */ copy?: { from?: string } }): Promise<{ folder: string; notes: string[] }>;
   /** To the trash, now that it is somewhere else; false when it isn't any more what was sent. */
   leave(o: { project: string; person: string; look: string }): Promise<boolean>;
 }
@@ -46,6 +46,8 @@ export interface CarrierHost {
   wrote(person: string, bytes: number): void;
 }
 
+/** In a line of a page: nothing that a page would read as its own. */
+const inLine = (s: string) => plainWords(s).replace(/[<>[\]`*_]/g, "");
 const some = (l: string[]) => `${l.slice(0, 5).join(", ")}${l.length > 5 ? ` and ${l.length - 5} more` : ""}`;
 /** For a file that a person sends off, said of every one; here it is the same server. */
 const COMMON = [NEVER, "What Qixi can make again", "The name of this computer's folders"];
@@ -84,7 +86,7 @@ export function carrier(host: CarrierHost): Carrier {
       };
     },
 
-    async take({ file, person }) {
+    async take({ file, person, copy }) {
       const root = kb(), full = host.full(person);
       if (full) throw new CarryRefusal(full);
       const top = join(root, KB_LOCAL_DIR, "carried"); // on the disk of the knowledge base: what comes in is moved into place
@@ -98,7 +100,10 @@ export function carrier(host: CarrierHost): Carrier {
         if (there.length) throw new CarryRefusal(`${some(there.map((i) => i.title))} ${there.length === 1 ? "is" : "are"} there already, and not the same. Nothing was changed`);
         if (own.every((i) => i.state === "same")) throw new CarryRefusal(`${p.plan.project.title} is there already, just the same. Nothing was changed`);
         const kept = p.plan.items.filter((i) => (i.kind === "library" || i.kind === "technology") && (i.state === "different" || i.state === "elsewhere"));
-        const r = await takeProject({ kb: root, flush: () => host.flush(), actor: actor(person), by: person, at: new Date().toISOString(), putAway: (d) => host.putAway(d) }, un, p, {});
+        const at = new Date().toISOString(), copyOf = copy && `${inLine(p.plan.project.title)}, from ${copy.from ? inLine(copy.from) : "another knowledge base"}`;
+        const readme = join(un.kb, "projects", p.folder, "README.md");
+        if (copyOf && own.some((i) => i.kind === "project" && i.state === "new") && existsSync(readme)) writeFileSync(readme, withCopyNote(readFileSync(readme, "utf8"), `> A copy of ${copyOf}, made by ${inLine(person)} on ${at.slice(0, 10)}. A change in one isn't in the other.`));
+        const r = await takeProject({ kb: root, ...(copyOf ? { copyOf } : {}), flush: () => host.flush(), actor: actor(person), by: person, at, putAway: (d) => host.putAway(d) }, un, p, {});
         host.wrote(person, un.bytes);
         host.changed(r.written.map((w) => w.path), [...new Set(r.written.flatMap((w) => (w.path.startsWith("libraries/") ? [w.path.split("/")[1]!] : [])))]);
         return { folder: r.project.folder, notes: [...(kept.length ? [`There already and kept, though not the same: ${some(kept.map((i) => i.title))}. The project uses what is there`] : []), ...r.notes] };

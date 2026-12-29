@@ -34,12 +34,13 @@ test("the owner's list has their own coding agent, and says whose computer the o
   await list.selectOption({ label: "My own coding agent (Claude Code, Codex…)" });
   const own = chat.getByRole("group", { name: "Your own coding agent" }), command = own.getByLabel("Command", { exact: true });
   await expect(own).toContainText("You chat in that program, not in Qixi's box");
-  await expect(own).toContainText("You are an owner, but it may do here only what an editor may");
+  await expect(own).toContainText("You are the server admin, but it may do here only what an editor may");
   await expect(chat.locator(".chat-input textarea")).toHaveAttribute("placeholder", /^You chat in your own coding agent/);
   if (SHOTS) await ben.screenshot({ path: `${SHOTS}/agent-before.png` });
 
   // The agent first, then its key, which is named after it.
   const chip = (name: string) => own.getByRole("group", { name: "Which agent" }).getByRole("button", { name, exact: true });
+  await own.getByRole("button", { name: "Set it up by hand" }).click();
   await chip("GitHub Copilot").click();
   await own.getByRole("button", { name: "Make a key and show me how" }).click();
   await expect(command).toHaveValue(/^copilot mcp add --transport http --header "Authorization: Bearer [\w-]{43}" qixi https:\/\/\S+\/mcp$/);
@@ -74,6 +75,7 @@ test("the owner's list has their own coding agent, and says whose computer the o
   await chat.locator(".chat-model").click({ timeout: 60_000 });
   await expect(programs).toHaveCount(1);
   expect(await shown()).not.toContain(key);
+  await own.getByRole("button", { name: "Set it up by hand" }).click();
   // As narrow as a phone nothing of it is cut off. The whole chat opens at the side there (Q0126), and its settings are asked for again.
   await ben.setViewportSize({ width: 360, height: 780 });
   await ben.getByRole("button", { name: /^Windows:/ }).click();
@@ -160,6 +162,7 @@ for (const [who, level] of [["Eve", "editor"], ["Vic", "viewer"]] as const)
       await expect(typed).toHaveAttribute("placeholder", /^You chat in your own coding agent, not here: this box needs a server AI or a key/);
       await expect(chat).toContainText("You chat in your own coding agent, not here: it works in this Qixi with you.");
       if (!app) {
+        await own.getByRole("button", { name: "Set it up by hand" }).click();
         await own.getByRole("button", { name: "Antigravity" }).click();
         await own.getByRole("button", { name: "Make a key and show me how" }).click();
         await expect(programs).toContainText("Not heard from yet");

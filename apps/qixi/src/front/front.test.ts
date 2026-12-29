@@ -11,12 +11,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type AccessLevel, connectSession, type KbsAnswer, type KbsAsk, PREFS_SCHEMA_VERSION, type SessionClient } from "@zhinu/core";
 import { AccessStore } from "@zhinu/server/access";
-import { FRONT_KEY_HEADER, type KbMember } from "@zhinu/server/behind-front";
+import { FRONT_KEY_HEADER, FRONT_WHO_HEADER, type KbMember, NOBODY_HERE } from "@zhinu/server/behind-front";
 import { Gate } from "@zhinu/server/gate";
 import { DEFAULT_LIMITS, type ServerMode } from "@zhinu/server/server-mode";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { REPO } from "../built-files.ts";
-import { bodyOf, type Front, startFront } from "./front.ts";
+import { bodyOf, type Front, peopleIn, startFront } from "./front.ts";
 import { Processes } from "./processes.ts";
 import { type KbEntry, KbList } from "./kbs.ts";
 import { type KbProcess, startProcess } from "./spawn.ts";
@@ -56,7 +56,8 @@ beforeAll(async () => {
   belongs[mei.id] = [{ id: id["Mei"]!, level: "owner" }]; // the answer says owner; she isn't the server's
   belongs[ann.id] = [{ id: id["Ann"]!, level: "editor" }];
   const who = (kb: KbEntry) => belongs[kb.id] ?? [];
-  f = await startFront({ server, who, kbs, dist, port: 0, sleepMs: 60_000, max: 10, lookMs: 100_000, log: () => undefined, gate: new Gate({ server, store: new AccessStore(o.config) }), start: startProcess({ program: join(REPO, "apps/qixi/src/main.ts"), signInDir: o.config, members: who, env }) });
+  const gate = new Gate({ server, store: new AccessStore(o.config) });
+  f = await startFront({ server, who, kbs, dist, port: 0, sleepMs: 60_000, max: 10, lookMs: 100_000, log: () => undefined, gate, start: startProcess({ program: join(REPO, "apps/qixi/src/main.ts"), people: (kb) => peopleIn(gate, kb, who(kb)), env }) });
   await Promise.all([page("shared", "Ada"), page(mei.id, "Mei"), page(ann.id, "Ann")].map((c) => c.then((x) => x.close())));
 }, 120_000);
 afterAll(async () => {
@@ -123,6 +124,17 @@ describe("the address", () => {
     expect([api.status, JSON.parse(api.body)]).toEqual([403, { refused: true, signIn: true }]); // what a page knows itself signed out by
     expect((await ask(`/k/${mei.id}/`, "Mei", { ...HTML, host: "evil.example" })).status).toBe(421);
   });
+
+  it("what an agent reads to connect itself names the knowledge base it was asked under, whether there is one or not", async () => {
+    for (const p of ["", `/k/${mei.id}`, "/k/nothere"]) {
+      const r = await ask(`${p}/connect.md`);
+      expect(r.status, p).toBe(200);
+      expect(r.body, p).toContain(`- Address: \`${ORIGIN}${p}/mcp\``);
+      expect(r.body.replaceAll(`${ORIGIN}${p}/mcp`, "")).not.toContain("/k/");
+      expect(r.body).toContain(`"${ORIGIN}/connect"`);
+      expect(r.body).not.toContain("Mei");
+    }
+  });
 });
 
 describe("shared rooms (Q0122)", () => {
@@ -147,7 +159,7 @@ describe("shared rooms (Q0122)", () => {
       expect((await annOwn.call("rooms.people", { room: t.id })).map((p) => p.name)).toEqual(["Ann"]);
       for (const c of [ada, meiShared, meiOwn]) expect(await why(c.call("rooms.read", { room: t.id }))).toBe("There is no such room");
       expect(JSON.stringify(heard)).not.toMatch(/general/i);
-      expect([existsSync(join(o.config, "rooms/general")), existsSync(join(ann.config, "rooms/general")), existsSync(join(ann.config, "rooms/people.json"))]).toEqual([true, false, true]);
+      expect([existsSync(join(kbs.get("shared")!.config, "rooms/general")), existsSync(join(ann.config, "rooms/general")), existsSync(join(ann.config, "rooms/people.json"))]).toEqual([true, false, true]);
     } finally {
       for (const c of [ada, meiShared, meiOwn, annOwn]) c.close();
     }
@@ -156,7 +168,7 @@ describe("shared rooms (Q0122)", () => {
 
 describe("an agent that waits to be called (Q0124)", () => {
   it("is reached through the front at its own knowledge base only, and wakes no process", async () => {
-    const mine = await page(mei.id, "Mei"), { key } = await mine.call("ai.program.add", { name: "Hers" });
+    const mine = await page(mei.id, "Mei"), { key } = store.addProgram("Mei", "Hers");
     const headers = { "content-type": "application/json", accept: "application/json, text/event-stream", ...PROXY, authorization: `Bearer ${key}` };
     const post = (body: object, more: Record<string, string> = {}) => new Promise<{ body: string; session: string }>((ok, no) => {
       const r = request({ host: "127.0.0.1", port: f.port, method: "POST", path: `/k/${mei.id}/mcp`, headers: { ...headers, ...more }, agent: false }, (res) => {
@@ -385,6 +397,56 @@ describe("a project goes to another one (Q0118)", () => {
   }, 90_000);
 });
 
+describe("everybody may look at the shared one (Q0142)", () => {
+  it("they see its cells and none of its people, change nothing, and take a copy of a project home that says what it is a copy of", async () => {
+    const was = belongs["shared"]!, wasAnn = belongs[ann.id]!;
+    belongs["shared"] = [...was, { id: id["Ann"]!, level: "viewer", looks: true }];
+    belongs[ann.id] = [{ id: id["Ann"]!, level: "editor", keeps: true }];
+    kbs.setSettings({ everybodyLooks: true });
+    const ask = (a: KbsAsk) => new Promise<KbsAnswer & { error?: string }>((ok, no) => {
+      const r = request({ host: "127.0.0.1", port: f.port, path: "/api/kbs", method: "POST", agent: false, headers: { ...PROXY, cookie: cookie["Ann"]!, origin: ORIGIN, "content-type": "application/json" } }, (res) => {
+        let body = "";
+        res.on("data", (d) => (body += d));
+        res.on("end", () => ok(JSON.parse(body) as KbsAnswer & { error?: string }));
+      });
+      r.on("error", no);
+      r.end(JSON.stringify(a));
+    });
+    const [ada, looker] = await Promise.all([page("shared", "Ada"), page("shared", "Ann")]);
+    try {
+      const heard: string[] = [];
+      for (const e of ["rooms", "presence", "people", "pointer"] as const) looker.on(e, () => heard.push(e));
+      expect(JSON.stringify(await looker.call("cells.list", {}))).toMatch(/card-a/);
+      expect(await looker.call("rooms.list", {})).toEqual({ rooms: [], quiet: true, mayStart: false, whenCalled: "ask" });
+      for (const m of ["rooms.read", "rooms.people", "rooms.write"] as const) expect(await why(looker.call(m, { room: "general", text: "hello" } as never)), m).toMatch(/closed/);
+      await ada.call("rooms.write", { room: "general", text: "Between us" });
+      expect(JSON.stringify(await looker.call("presence.list", {}))).not.toContain("Ada");
+      expect(JSON.stringify(await ada.call("rooms.people", { room: "general" }))).not.toContain("Ann");
+      expect(await why(looker.call("cell.create", { name: "Mine" } as never))).toMatch(/permission Viewer/);
+      expect(heard).toEqual([]);
+
+      const r = await ask({ do: "carry", id: "shared", project: "cards", to: ann.id, move: false }), at = join(ann.folder, "projects/cards");
+      expect(r.error).toBeUndefined();
+      expect(r).toMatchObject({ carried: { id: ann.id, folder: "cards", gone: false } });
+      expect(readFileSync(join(at, "README.md"), "utf8")).toMatch(/# cards\n\n<!-- qixi: a copy -->\n> A copy of cards, from Shared, made by Ann on 20\d\d-\d\d-\d\d\. .+\n<!-- qixi: a copy, end -->/);
+      expect(readFileSync(join(o.shared, "projects/cards/README.md"), "utf8")).not.toMatch(/A copy of/);
+      const history = readdirSync(join(at, "card-a/history")).filter((n) => n.endsWith(".jsonl")).map((n) => readFileSync(join(at, "card-a/history", n), "utf8")).join("");
+      expect(history).toMatch(/"why":"A copy of cards, from Shared"/);
+      // The note doesn't make it another project: again there is nothing to do. And moving out of Shared stays its owners'.
+      expect((await ask({ do: "carry", id: "shared", project: "cards", to: ann.id, move: false })).error).toMatch(/just the same/);
+      expect((await ask({ do: "carry", id: "shared", project: "cards", to: ann.id, move: true })).error).toMatch(/Only an owner/);
+      // When it isn't for everybody any more, neither is the copying.
+      kbs.setSettings({ everybodyLooks: false });
+      expect((await ask({ do: "carry", id: "shared", project: "workstation", to: ann.id, move: false })).error).toMatch(/only view Shared/);
+    } finally {
+      kbs.setSettings({ everybodyLooks: false });
+      belongs["shared"] = was;
+      belongs[ann.id] = wasAnn;
+      for (const c of [ada, looker]) c.close();
+    }
+  }, 90_000);
+});
+
 /** Bytes on a connection as they are, and what comes back until it is quiet. */
 const raw = (text: string, port = f.port, ms = 1500) => new Promise<string>((ok) => {
   let back = "";
@@ -467,7 +529,7 @@ describe("a process that doesn't get ready", () => {
   const program = join(top, "never.mjs"), pidFile = join(top, "never.pid");
   const made = () => { try { return Number(readFileSync(pidFile, "utf8")); } catch { return undefined; } };
   const kb = (): KbEntry => ({ id: "never", name: "N", folder: join(top, "never"), config: join(top, "never-config") });
-  const starter = (more: Partial<Parameters<typeof startProcess>[0]> = {}) => startProcess({ program, signInDir: o.config, members: () => [], env, startMs: 700, endMs: 200, ...more });
+  const starter = (more: Partial<Parameters<typeof startProcess>[0]> = {}) => startProcess({ program, people: () => NOBODY_HERE, env, startMs: 700, endMs: 200, ...more });
   beforeAll(() => writeFileSync(program, `import { writeFileSync } from "node:fs"; process.on("SIGTERM", () => {}); writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); process.on("message", () => {}); setTimeout(() => {}, 30_000);`));
 
   it("is ended after a time, by force if need be, and who asked hears it", async () => {
@@ -485,7 +547,7 @@ describe("a process that doesn't get ready", () => {
   }, 20_000);
   it("isn't begun when nobody can tell who belongs there, and no folder's name is in what is said", async () => {
     rmSync(pidFile, { force: true });
-    await expect(starter({ members: () => { throw new Error("/secret/place is broken"); } })(kb())).rejects.toThrow(/^It couldn't start; the server's log says why$/);
+    await expect(starter({ people: () => { throw new Error("/secret/place is broken"); } })(kb())).rejects.toThrow(/^It couldn't start; the server's log says why$/);
     await new Promise((r) => setTimeout(r, 500));
     expect(made()).toBeUndefined();
   }, 20_000);
@@ -493,7 +555,7 @@ describe("a process that doesn't get ready", () => {
 
 it("with real processes: more people than there is room for at one moment, and all but those get in", async () => {
   const mine = Array.from({ length: 3 }, (_, i) => kbs.add({ name: `R${i}`, by: "x" }));
-  const p = new Processes({ start: startProcess({ program: join(REPO, "apps/qixi/src/main.ts"), signInDir: o.config, members: () => [], env }), sleepMs: 1000, max: 3, log: () => undefined });
+  const p = new Processes({ start: startProcess({ program: join(REPO, "apps/qixi/src/main.ts"), people: () => NOBODY_HERE, env }), sleepMs: 1000, max: 3, log: () => undefined });
   try {
     const got = await Promise.allSettled(mine.map((k) => p.use(k)));
     expect(got.map((r) => r.status)).toEqual(["fulfilled", "fulfilled", "rejected"]);

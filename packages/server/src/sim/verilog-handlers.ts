@@ -77,7 +77,7 @@ export function verilogHandlers(host: VerilogHost): Handlers {
     return p;
   };
   const owner = () => {
-    if (!host.ownersCall()) throw new Error("Verilog is a program on the computer Qixi runs on: only the owner of this Qixi can set, check or allow it (D0527)");
+    if (!host.ownersCall()) throw new Error("Verilog is a program on the computer Qixi runs on: only the server admin can set, check or allow it (D0527)");
   };
   const now = async (symbol: string, ref: string) => {
     const verilog = await partVerilog(host.engine().state, symbol, host.designFolder(), host.configDir(), host.ngspice);

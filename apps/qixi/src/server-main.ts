@@ -16,9 +16,9 @@
  * Listen first (qixi-listen.ts): the port answers before the server's code is loaded; requests wait until it's ready.
  */
 import { accessSync, constants } from "node:fs";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { serverMode, type ServerMode } from "@zhinu/server/server-mode";
-import { severalKbs } from "@zhinu/server/several";
+import { KB_ID_ENV, severalKbs } from "@zhinu/server/several";
 import { listenEarly } from "./qixi-listen.ts";
 
 function writable(dir: string): boolean {
@@ -29,6 +29,10 @@ function writable(dir: string): boolean {
     return false;
   }
 }
+
+// Started by systemd as a Linux user of its own (Q0144): its unit names the knowledge base, and the folder where it meets the front.
+const sockets = process.env["QIXI_KB_SOCKETS"];
+if (sockets) (await import("./front/unit-env.ts")).unitEnv(process.env);
 
 let server: ServerMode | undefined;
 try {
@@ -54,7 +58,12 @@ if (severalKbs() && !isBehind) {
 // One of several, started by such a front.
 const behind = isBehind && server ? await (await import("./front/behind.ts")).behindFront() : undefined;
 const signIn = !!server || process.env["QIXI_SIGN_IN"] === "1";
-const early = await listenEarly({ port: Number(process.env["QIXI_PORT"] ?? 5173), ...(signIn ? { quiet: true } : {}), ...(server ? { only: server.host } : {}) });
+if (behind?.begin.freeMb) process.env["QIXI_LIMIT_FREE_MB"] ??= behind.begin.freeMb;
+const http = sockets && behind ? join(sockets, "http") : undefined;
+const listening = (socket?: string) => listenEarly({ ...(socket ? { socket } : {}), port: Number(process.env["QIXI_PORT"] ?? 5173), ...(signIn ? { quiet: true } : {}), ...(server ? { only: server.host } : {}) });
+let early: Awaited<ReturnType<typeof listening>>;
+if (http) await (await import("./front/behind.ts")).socketAt(http, async (path) => (early = await listening(path)));
+else early = await listening();
 const { NIULANG_BASE, startQixiServer } = await import("./qixi-server.ts");
 const pages = process.env["QIXI_NO_PAGES"] === "1" ? false : server || process.env["QIXI_PAGES"] === "built" ? "built" : true;
 // QIXI_DIST_ZHINU / QIXI_DIST_NIULANG: other build folders (scripts/qixi-server.sh's tests use a stand-in dist).
@@ -73,7 +82,7 @@ if (behind && behind.begin.id !== "shared") {
     process.exit(1);
   });
 }
-const s = await startQixiServer({ pages, early, dist, signIn, ...(server ? { server } : {}), ...(behind ? { host: { gate: await behind.gate(server!) } } : {}) }).catch(async (e: Error) => {
+const s = await startQixiServer({ pages, early: early!, dist, signIn, ...(server ? { server } : {}), ...(behind ? { host: { gate: await behind.gate(server!) } } : {}) }).catch(async (e: Error) => {
   // A knowledge base newer than this Qixi (Q0111), or one whose format can't be told. A server ends: starting again won't help until it is updated. On a
   // person's own computer it stays, so the browser shows why instead of finding nobody there.
   const { NewerKbError, UnreadableKbError } = await import("@zhinu/server");
@@ -93,7 +102,8 @@ console.log(`Qixi server on ${base}: Zhinü at ${base}/, Niulang at ${base}${NIU
 if (signIn) {
   const { removeServerFile, writeServerFile } = await import("./server-file.ts");
   const gate = s.session.gate!;
-  writeServerFile({ port: s.port, pid: process.pid, workspace: s.workspace, token: gate.programToken });
+  // On a socket no program finds it by a port: what an agent wants of it, it asks the server's address for.
+  if (!http) writeServerFile({ port: s.port, pid: process.pid, workspace: s.workspace, token: gate.programToken });
   process.once("exit", () => removeServerFile());
   // Nobody can sign in yet: the first link, for whoever can read this terminal.
   // On a server the output is the system's log, so no link goes in it: its owner makes one there.
@@ -101,7 +111,7 @@ if (signIn) {
     const l = server.limits, mib = (n: number | undefined) => (n === undefined ? undefined : `${n / 1024 / 1024} MB`);
     console.log(`Server for ${server.origin}. Per person (owners aside): ${l.simulations} simulation(s) at once, ${mib(l.uploadBytes)} at a time, ${l.connections} connections, ${mib(l.dayBytes) ?? "no limit"} written a day; ${mib(l.freeBytes) ?? "room for a backup"} stays free on the disk.`);
     if (writable(resolve(import.meta.dirname, "../../.."))) console.warn("The program folder can be changed by the account Qixi runs as: a server's should be read-only to it.");
-    if (!gate.store.hasOwnerDevice()) console.log("No owner is signed in yet. On the server: sudo qixi-server invite <your name> --as owner");
+    if (!behind && !gate.store.hasOwnerDevice()) console.log("No owner is signed in yet. On the server: sudo qixi-server invite <your name> --as owner");
   } else if (!gate.store.hasOwnerDevice()) {
     const { gitUserName } = await import("@zhinu/server");
     const i = gate.store.invite({ person: (await gitUserName()) || "Owner", level: "owner", by: "this server" });

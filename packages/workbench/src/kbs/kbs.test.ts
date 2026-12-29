@@ -60,18 +60,17 @@ it("another one opens in the same app", async () => {
 
 it("a project's menu: a copy for who edits both, a move also for who owns this one, nothing elsewhere", async () => {
   const { projectMenu } = await at("/");
+  // Out of one they only look at, when everybody may copy from it: into their own in one step. Not out of another one, and nothing goes out of a paused one but a copy.
+  const looks = { ...shared, level: "viewer" as const, keeps: false, looks: true as const, copies: true as const };
+  const labels = (kbs: KbMine[], here: string) => projectMenu({ person: "Ann", kbs, deleted: [] }, here, { group: "kb", path: "projects/arm" }).map((x) => x.label);
+  expect(labels([looks], "shared")).toEqual(["Copy to my own"]);
+  expect(labels([looks, own], "shared")).toEqual(["Copy to my own", "Copy to…"]);
+  expect(labels([{ ...looks, copies: undefined as never }, own], "shared")).toEqual([]);
+  expect(labels([own, { ...robot, keeps: true, paused: true, level: "viewer", copies: true }], robot.id)).toEqual(["Copy to my own", "Copy to…"]);
   const menu = (m: KbsMine | undefined, here: string, path = "projects/arm", group = "kb") => projectMenu(m, here, { group, path }).map((x) => `${x.label} ${x.note}`);
   expect(menu(all, "own1")).toEqual(["Move to… It leaves Ben's own", "Copy to… Then there are two"]);
   expect(menu(all, "abc")).toEqual(["Copy to… Then there are two"]);
   for (const [m, here, path, group] of [[undefined, "abc"], [{ ...all, kbs: [shared] }, "shared"], [{ ...all, kbs: [{ ...shared, level: "viewer" }, own] }, "shared"], [{ ...all, kbs: [own, { ...shared, level: "viewer" }] }, "own1"], [all, "abc", "projects"], [all, "abc", "projects/arm/cell"], [all, "abc", "libraries/x"], [all, "abc", "projects/arm", "folder:1"]] as [KbsMine | undefined, string, string?, string?][]) expect(menu(m, here, path, group), `${here} ${path}`).toEqual([]);
-});
-
-it("a backup is fetched from the knowledge base that the page is of, else the front refuses it", async () => {
-  await at("/k/shared/");
-  const { downloadAt } = await import("../settings/Backups.tsx");
-  expect(downloadAt({ path: "/api/backup/x" })).toBe("/k/shared/api/backup/x");
-  await at("/niulang/");
-  expect((await import("../settings/Backups.tsx")).downloadAt({ path: "/api/backup/x" })).toBe("/api/backup/x");
 });
 
 it("a browser that is new says of the others, without buttons, and how to go on; another one has them", async () => {
@@ -85,4 +84,12 @@ it("a browser that is new says of the others, without buttons, and how to go on;
     expect([text.includes("Yes, mine"), text.includes("This browser is new too")]).toEqual([!newHere, !!newHere]);
   }
   vi.doUnmock("./kbs.ts");
+});
+
+it("who may come in is asked of the server's front, never of the knowledge base the page is in; elsewhere of the session (Q0144)", async () => {
+  const { askedOfFront } = await import("@zhinu/core");
+  await at("/k/shared/");
+  expect(["access.invite", "ai.program.add", "backups.download", "access.me", "cells.list"].map(askedOfFront)).toEqual([true, true, true, false, false]);
+  await at("/niulang/");
+  expect(askedOfFront("access.invite")).toBe(false);
 });

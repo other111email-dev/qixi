@@ -7,6 +7,8 @@
  *   node scripts/server-try-several.mjs <port, or https://<name>> <state file> make <an owner's link> <an editor's link>    prints its address
  *   node scripts/server-try-several.mjs <port, or https://<name>> <state file> add <cell>
  *   node scripts/server-try-several.mjs <port, or https://<name>> <state file> look [--has a,b] [--not c]
+ *   node scripts/server-try-several.mjs <port, or https://<name>> <state file> copy <cell>    its project, to the shared one (last: it stays there)
+ *   node scripts/server-try-several.mjs <port, or https://<name>> <state file> second         another one, by the owner; prints its address
  *
  * The state file keeps the two cookies between calls. A port: this machine's own, with what a proxy adds made up.
  */
@@ -18,7 +20,7 @@ import { join } from "node:path";
 import { connectSession } from "../packages/core/src/index.ts";
 
 const [where, state, what, ...rest] = process.argv.slice(2), outside = where?.startsWith("https://");
-if (!where || !state || !["make", "add", "look"].includes(what)) throw new Error("server-try-several.mjs <port, or https://<name>> <state file> make <owner's link> <editor's link> | add <cell> | look [--has a,b] [--not c]");
+if (!where || !state || !["make", "add", "look", "copy", "second"].includes(what)) throw new Error("server-try-several.mjs <port, or https://<name>> <state file> make <owner's link> <editor's link> | add <cell> | look [--has a,b] [--not c]");
 const kept = what === "make" ? { origin: new URL(rest[0]).origin } : JSON.parse(readFileSync(state, "utf8")), host = new URL(kept.origin).host;
 const to = outside ? new URL(where) : undefined, proxy = outside ? {} : { host, "x-forwarded-for": "203.0.113.9", "x-forwarded-proto": "https", "x-forwarded-host": host };
 const ask = (path, headers, body) => new Promise((ok, no) => {
@@ -52,6 +54,21 @@ if (what === "make") {
   check("an editor makes one of their own", /^[a-z0-9]{10}$/.test(made.made ?? ""), made.error ?? made.made);
   kept.id = made.made;
   writeFileSync(state, JSON.stringify(kept), { mode: 0o600 });
+}
+if (what === "copy") {
+  const s = await open(kept.id, kept.editor), cell = (await s.call("kb.cells", {})).cells.find((c) => JSON.stringify(c).includes(rest[0])), project = /projects\/([^/"]+)/.exec(JSON.stringify(cell ?? {}))?.[1];
+  s.close();
+  const r = JSON.parse((await ask("/api/kbs", { cookie: kept.editor }, { do: "carry", id: kept.id, project, to: "shared", move: false })).text), b = await open("shared", kept.editor);
+  check(`${rest[0]}'s project (${project}) goes to the shared one`, !r.error && JSON.stringify((await b.call("kb.cells", {})).cells).includes(rest[0]), r.error ?? "copied");
+  b.close();
+  process.exit(failed.length ? 1 : 0);
+}
+if (what === "second") {
+  const made = JSON.parse((await ask("/api/kbs", { cookie: kept.owner }, { do: "own" })).text), s = await open(made.made, kept.owner);
+  check("the server's owner makes one of their own", Array.isArray((await s.call("kb.cells", {})).cells), made.made);
+  console.log(made.made);
+  s.close();
+  process.exit(failed.length ? 1 : 0);
 }
 if (what === "add") {
   const s = await open(kept.id, kept.editor);

@@ -6,7 +6,7 @@
 #   sudo qixi-server back [--with-data]         the version before; --with-data: also the data as it was before the update
 #   sudo qixi-server backup                     a backup now (nightly by itself)
 #   sudo qixi-server restore <backup file> [--only <id>]     put a backup's data back; the present data is moved aside, never deleted; --only: one knowledge base
-#   sudo qixi-server kbs [on | delete <id> --forever]     several knowledge bases: which there are, by their address; turn that on; remove a deleted one from the disk
+#   sudo qixi-server kbs [on | apart | delete <id> --forever]     several knowledge bases: which there are, by their address; turn that on; give each a Linux user of its own (an update does it too); remove a deleted one from the disk
 #   sudo qixi-server invite <name> [--as owner|editor|viewer]     a one-time sign-in link (default: editor)
 #   sudo qixi-server people …                   list, remove, cancel, set, remove-person, take-over, sign-in-with, asking, let-in, refuse, let-anyone-in, unlink (as `zhinu people`)
 #   sudo qixi-server status                     what is there, what is missing, and the line that adds it
@@ -29,9 +29,10 @@
 #   /etc/qixi/server.env       the settings (no secrets); install writes it once and never over it
 #   /var/lib/qixi/kb           the shared knowledge base; /var/lib/qixi/config: people, devices, settings, keys
 #   /var/lib/qixi/kbs          the others, once `kbs on` was run (Q0119)
+#   /var/lib/qixi/settings, homes, carry; /var/cache/qixi-kb     each with a folder for each knowledge base, which is a user of its own then (Q0144)
 #   /var/backups/qixi/         backups, which Qixi may read; /var/backups/qixi/others: the other knowledge bases', root's alone
-#   users qixi (runs it) and qixi-build (builds it, reaches neither the data nor the running program)
-#   units qixi.service, qixi-backup.service, qixi-backup.timer; the command /usr/local/sbin/qixi-server
+#   users qixi (runs it), qixi-kb-<id> (a knowledge base's process, with several) and qixi-build (builds it, reaches neither the data nor the running program)
+#   units qixi.service, qixi-backup.service, qixi-backup.timer, and qixi-kb@.service, qixi-helper.socket with several; the command /usr/local/sbin/qixi-server
 # It opens no port to the network (Qixi listens on 127.0.0.1), and installs no proxy and no package.
 #
 # --rehearse <dir>, the first argument: everything under <dir> instead of /, as the present user. Programs that change
@@ -56,6 +57,7 @@ fi
 R=$REHEARSE
 HERE=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
 OPT=$R/opt/qixi ETC=$R/etc/qixi VAR=$R/var/lib/qixi BACKUPS=$R/var/backups/qixi CACHE=$R/var/cache/qixi
+KB_CACHES=$R/var/cache/qixi-kb RUN=$R/run/qixi
 BUILD=$R/var/cache/qixi-build UNITS=$R/etc/systemd/system COMMAND=$R/usr/local/sbin/qixi-server
 ENV_FILE=$ETC/server.env
 # How many nightly backups stay: a choice, a week and a day.
@@ -294,7 +296,7 @@ arduino_tools() {
     free=$(df -Pk "$f" | awk 'NR==2 {print $4}')
     need=2500000 data=0
     # What the next backup needs stays free.
-    if [ "$(stat -c %d "$f")" = "$(stat -c %d "$BACKUPS" 2>/dev/null || stat -c %d "${BACKUPS%/*}" 2>/dev/null)" ]; then data=$(du -sk "$VAR/kb" "$VAR/config" "$VAR/kbs" 2>/dev/null | awk '{s+=$1} END {print s+0}'); fi
+    if [ "$(stat -c %d "$f")" = "$(stat -c %d "$BACKUPS" 2>/dev/null || stat -c %d "${BACKUPS%/*}" 2>/dev/null)" ]; then data=$(du -sk "$VAR/kb" "$VAR/config" "$VAR/kbs" "$VAR/settings" 2>/dev/null | awk '{s+=$1} END {print s+0}'); fi
     if [ "${free:-0}" -lt $((need + ${data:-0})) ]; then say "note: the Arduino tools need 2.5 GB free for a moment, beside $((${data:-0} / 1024)) MB for the next backup; $f has $((${free:-0} / 1024)) MB. Going on without new ones. $again"; return 1; fi
   done
   say "fetching the Arduino tools for$want from downloads.arduino.cc (about 200 MB for both, some minutes)…"
@@ -597,6 +599,9 @@ build() {
     die "$from has no scripts/server-setup.sh; nothing else has changed"
   fi
   cp -- "$stage/scripts/server-setup.sh" "$OPT/releases/.command"
+  # Root's too, for a server where each knowledge base is a Linux user of its own (Q0144).
+  rm -f -- "$OPT/releases/.helper"
+  if [ -f "$stage/scripts/qixi-helper.sh" ] && [ ! -L "$stage/scripts/qixi-helper.sh" ]; then cp -- "$stage/scripts/qixi-helper.sh" "$OPT/releases/.helper"; fi
   if [ -f "$stage/scripts/fetch-kicad-libraries.mjs" ] && [ ! -L "$stage/scripts/fetch-kicad-libraries.mjs" ] &&
     [ -f "$stage/scripts/kicad-libraries.json" ] && [ ! -L "$stage/scripts/kicad-libraries.json" ]; then
     mkdir "$OPT/releases/.fetch"
@@ -646,11 +651,12 @@ build() {
   trap drop_kicad EXIT
   [ -n "$R" ] || [ -z "$(find "$taken" ! -user root -print -quit)" ] || die "the build user still changed files of $ID; nothing else has changed"
   chmod -R u=rwX,go=rX "$taken"
-  rm -rf -- "${taken:?}/RELEASE" "${taken:?}/qixi-server" "${taken:?}/server-arduino.tsv"
+  rm -rf -- "${taken:?}/RELEASE" "${taken:?}/qixi-server" "${taken:?}/qixi-helper" "${taken:?}/server-arduino.tsv"
   # As the script itself: the source's own, not what a package left in its place.
   if [ -f "$OPT/releases/.arduino.tsv" ]; then mv -T -- "$OPT/releases/.arduino.tsv" "$taken/server-arduino.tsv"; chmod 644 "$taken/server-arduino.tsv"; fi
   mv -T -- "$OPT/releases/.command" "$taken/qixi-server"
   chmod 755 "$taken/qixi-server"
+  if [ -f "$OPT/releases/.helper" ]; then mv -T -- "$OPT/releases/.helper" "$taken/qixi-helper"; chmod 755 "$taken/qixi-helper"; fi
   printf 'id=%s\nfrom=%s\nbuilt=%s\n' "$ID" "$from" "$(date -u +%FT%TZ)" >"$taken/RELEASE"
   # The engine of an earlier version, when this one's is made from the same files: compared again, as packages ran since.
   if [[ $PUT != *" engine "* ]]; then
@@ -705,13 +711,14 @@ running() {
   systemctl is-active --quiet qixi.service
 }
 # Between the two, whatever ends the script (an error, Ctrl-C, a lost connection), Qixi runs again.
-stop() { trap 'drop_unfinished; start' EXIT; sys systemctl stop qixi.service; }
+stop() { trap 'drop_unfinished; start' EXIT; sys systemctl stop qixi.service; if walled; then sys systemctl stop qixi-helper.socket 'qixi-kb@*.service'; fi; gather; }
 # reset-failed: after a version that kept crashing, systemd refuses to start the service again for minutes, the good
 # version too. A start that fails isn't the end of the script: `answers` decides.
 start() {
   trap drop_unfinished EXIT
   rm -f -- "$VAR/config/started.json" # what the front of the start before said
   sys systemctl reset-failed qixi.service || true
+  if [ -n "$R" ]; then spread; fi # systemd's part, before Qixi (write_walls)
   sys systemctl start qixi.service || true
 }
 # Qixi answers: the public name gets the sign-in refusal, another name none of it.
@@ -746,6 +753,229 @@ kbs_elsewhere() {
   case "${dir%/}" in ""|/var/lib/qixi/kbs) return 1 ;; esac
   echo "QIXI_KBS_DIR in /etc/qixi/server.env is $dir, and this script looks after knowledge bases in /var/lib/qixi/kbs only: move the folder there and take the line out" >&2
 }
+# What in the settings folder is the server's own: who may sign in, which knowledge bases there are. As apps/qixi/src/front/own-settings.ts has
+# it (a test compares them). The rest is the shared one's, in config/kbs/shared once Qixi ran with several (Q0144).
+FRONT_FILES=(access.json access-ids.json accounts.json asks.json sign-in-with.json knowledge-bases.json started.json own-keys-left carrying kbs)
+is_fronts() { local f; for f in "${FRONT_FILES[@]}"; do case "$1" in "$f"|"$f".*) return 0 ;; esac; done; return 1; }
+knows_apart() { [ -f "$OPT/releases/$1/apps/qixi/src/front/own-settings.ts" ]; }
+# one_folder: the shared one's settings back among the server's, for a version that knows one folder only. Qixi is stopped. A process writes in
+# that folder: a list of people that it made up there stays where it is.
+one_folder() {
+  local own=$VAR/config/kbs/shared n
+  [ ! -L "$VAR/config/kbs" ] && [ ! -L "$own" ] || { echo "qixi-server: $own is a link: it has to be a folder" >&2; return 1; }
+  [ -d "$own" ] || return 0
+  while IFS= read -r -d '' n; do
+    if is_fronts "$n" || [ -e "$VAR/config/$n" ] || [ -L "$VAR/config/$n" ]; then say "left in $own: $n"; continue; fi
+    as qixi mv -n -- "$own/$n" "$VAR/config/$n" || return 1
+  done < <(as qixi find "$own" -mindepth 1 -maxdepth 1 -printf '%f\0')
+  as qixi rmdir -- "$own" 2>/dev/null || true
+}
+
+# ---- a Linux user for each knowledge base (Q0144) ----
+# While Qixi runs, each one's folders are its own user's: kb or kbs/<id>, settings/<id>, homes/<id>, carry/<id>. This script knows them as they were
+# before, all of them Qixi's user's and the settings in config/kbs/<id>: `gather` makes them so whenever it stops Qixi, and `spread` gives them out again
+# at each start (qixi.service runs it as root, before Qixi). So a backup, a restore and an older version have the layout they always had.
+
+walled() { [ "$(setting QIXI_KB_USERS)" = 1 ]; }
+knows_users() { [ -f "$OPT/releases/$1/qixi-helper" ]; }
+user_of() { echo "qixi-kb-$1"; }
+# The user a knowledge base's folder belongs to, to read as nobody else; Qixi's own when it is anybody's else.
+reader() {
+  local u=qixi
+  [ -n "$R" ] || u=$(stat -c %U -- "$1" 2>/dev/null) || u=qixi
+  case "$u" in qixi-kb-*) echo "$u" ;; *) echo qixi ;; esac
+}
+kb_ids() { local d id; echo shared; for d in "$VAR"/kbs/*/; do id=$(basename "$d"); if has_id "$id" && [ ! -L "$VAR/kbs/$id" ]; then echo "$id"; fi; done; }
+folder_of() { if [ "$1" = shared ]; then echo "$VAR/kb"; else echo "$VAR/kbs/$1"; fi; }
+# out_of_the_way <path>: something is there already, which nobody expects: kept, never written over.
+out_of_the_way() {
+  local to; [ -e "$1" ] || [ -L "$1" ] || return 0
+  to=$VAR/replaced-$(date -u +%Y%m%d-%H%M%S)-settings
+  mkdir -p -m 700 "$to" && mv -- "$1" "$to/$(basename "$(dirname "$1")")-$(basename "$1")-$RANDOM" && say "what was in $1 is in $to"
+}
+gather() {
+  local d id
+  [ -d "$VAR/settings" ] || return 0
+  [ ! -L "$VAR/config/kbs" ] || { echo "qixi-server: $VAR/config/kbs is a link: it has to be a folder" >&2; return 1; }
+  mkdir -p -m 700 "$VAR/config/kbs"
+  for d in "$VAR"/settings/*/; do
+    id=$(basename "$d"); [ "$id" = shared ] || has_id "$id" || continue
+    [ ! -L "$VAR/settings/$id" ] || continue
+    out_of_the_way "$VAR/config/kbs/$id" && mv -T -- "$VAR/settings/$id" "$VAR/config/kbs/$id" || return 1
+  done
+  # -h: what a link leads to isn't touched. Nobody but root runs here now.
+  for d in kb kbs config; do [ ! -d "$VAR/$d" ] || own -hR qixi:qixi "$VAR/$d"; done
+  [ ! -d "$VAR/kbs" ] || chmod 700 "$VAR/kbs"
+}
+spread() {
+  walled || return 0
+  local d n id u all top=(settings homes carry kbs)
+  [ ! -L "$VAR/config" ] && [ ! -L "$VAR/config/kbs" ] || die "$VAR/config and the kbs in it have to be folders, not links"
+  for d in "${top[@]/#/$VAR/}" "$KB_CACHES" "$RUN"; do mkdir -p "$d"; own root:root "$d"; chmod 711 "$d"; done
+  for d in "$VAR"/config/kbs/*/; do
+    id=$(basename "$d"); [ "$id" = shared ] || has_id "$id" || continue
+    [ ! -L "$VAR/config/kbs/$id" ] || continue
+    out_of_the_way "$VAR/settings/$id" && mv -T -- "$VAR/config/kbs/$id" "$VAR/settings/$id" || die "the settings of $id couldn't be given to its user"
+  done
+  # What isn't the server's own is the shared one's: after a backup was put back, and on a server that had one knowledge base.
+  mkdir -p -m 700 "$VAR/settings/shared"
+  while IFS= read -r -d '' n; do
+    if is_fronts "$n"; then continue; fi
+    out_of_the_way "$VAR/settings/shared/$n" && mv -- "$VAR/config/$n" "$VAR/settings/shared/$n" || die "the shared one's settings couldn't be given to its user"
+  done < <(find "$VAR/config" -mindepth 1 -maxdepth 1 -printf '%f\0')
+  all=$(kb_ids)
+  : >"$RUN/found.new"; own root:qixi "$RUN/found.new"; chmod 640 "$RUN/found.new"
+  for id in $all; do
+    u=$(user_of "$id")
+    # One that can't be made ready doesn't open; the others do.
+    n=$(echo "make $id" | "$OPT/current/qixi-helper" ${R:+--rehearse "$R"}) || true
+    if [ "$n" != ok ]; then echo "qixi-server: $id won't open: ${n#no }" >&2; continue; fi
+    for d in "$(folder_of "$id")" "$VAR/settings/$id" "$VAR/homes/$id" "$KB_CACHES/$id"; do
+      [ -n "$R" ] || find "$d" -xdev \( ! -user "$u" -o ! -group "$u" \) -exec chown -h -- "$u:$u" {} + || echo "qixi-server: $id may not open: not everything in $d could be given to its user" >&2
+    done
+    find "${VAR:?}/carry/$id" -mindepth 1 -delete || true # left when the server was cut off
+    found_line "$id" >>"$RUN/found.new"
+  done
+  mv -f -- "$RUN/found.new" "$RUN/found"
+  # Users of ones that are gone for good.
+  while read -r id; do
+    if [ "$id" = shared ] || ! has_id "$id" || grep -qxF "$id" <<<"$all"; then continue; fi
+    rm -rf --one-file-system -- "${VAR:?}/homes/$id"
+    n=$(echo "remove $id" | "$OPT/current/qixi-helper" ${R:+--rehearse "$R"}) || true
+    [ "$n" = ok ] || echo "qixi-server: the user of $id, which is gone, stays: ${n#no }" >&2
+  done < <(kb_users)
+}
+kb_users() { if [ -n "$R" ]; then cat "$R/users" 2>/dev/null || true; else getent passwd | cut -d: -f1; fi | sed -n 's/^qixi-kb-//p'; }
+# found_line <id>: for the front, which can't look into it (apps/qixi/src/front/kbs.ts, `found`): its size, the format of its data, whether it has keys.
+found_line() {
+  local d bytes format; d=$(folder_of "$1")
+  bytes=$(du -sbc -- "$d" "$VAR/settings/$1" 2>/dev/null | awk 'END {print $1 + 0}') || true
+  format=$(as "$(reader "$d")" timeout 10 head -c 1000000 "$d/_kb/kb.json" 2>/dev/null </dev/null | number kbSchemaVersion) || true
+  echo "$1 ${bytes:-0} ${format:--} $(if [ -e "$VAR/settings/$1/ai-own-keys.json" ]; then echo keys; else echo -; fi)"
+}
+
+# What Qixi and each knowledge base's process may do on this machine: the same for both.
+protections() { sed -n '/^ProtectHome=/,/^SystemCallArchitectures=/p' "$UNITS/qixi.service"; }
+write_walls() {
+  local drop=$UNITS/qixi.service.d node; node=$(sed -n 's/^ExecStart=\([^ ]*\) .*/\1/p' "$UNITS/qixi.service")
+  [ -n "$node" ] || { echo "qixi-server: $UNITS/qixi.service doesn't say which Node.js runs Qixi" >&2; return 1; }
+  mkdir -p "$drop"
+  # "users" comes after "several-kbs", whose folders it takes back.
+  cat >"$drop/users.conf" <<END || return 1
+[Unit]
+Wants=qixi-helper.socket
+After=qixi-helper.socket
+
+[Service]
+# Each knowledge base is a user of its own (Q0144): root gives them their folders, and what Qixi itself writes is the list of people.
+ExecStartPre=+/opt/qixi/current/qixi-server spread
+TimeoutStartSec=900
+ReadWritePaths=
+ReadWritePaths=/var/lib/qixi/config /var/lib/qixi/home /var/lib/qixi/carry /var/cache/qixi
+ProtectProc=invisible
+END
+  cat >"$UNITS/qixi-kb@.service" <<END || return 1
+[Unit]
+Description=Qixi's knowledge base %i
+# It ends with Qixi, which alone starts it (qixi-helper), and never runs without: a start asked for while Qixi stops fails.
+PartOf=qixi.service
+Requisite=qixi.service
+After=qixi.service
+RequiresMountsFor=/opt/qixi /var/lib/qixi
+CollectMode=inactive-or-failed
+
+[Service]
+Type=exec
+User=qixi-kb-%i
+Group=qixi-kb-%i
+WorkingDirectory=/opt/qixi/current
+EnvironmentFile=/etc/qixi/server.env
+# After the file's, which would win over Environment=.
+ExecStart=/usr/bin/env QIXI_KB_ID=%i QIXI_KB_SOCKETS=/run/qixi/%i ZHINU_CONFIG_DIR=/var/lib/qixi/settings/%i ZHINU_CACHE_DIR=/var/cache/qixi-kb/%i XDG_CACHE_HOME=/var/cache/qixi-kb/%i HOME=/var/lib/qixi/homes/%i $node apps/qixi/src/main.ts
+# 143: ended by the stop signal, after saving. Qixi starts it again when somebody asks for it.
+SuccessExitStatus=143
+Restart=no
+TimeoutStopSec=60
+OOMPolicy=continue
+UMask=0077
+# One can't take the machine from the others. All three are chosen, not measured.
+MemoryMax=60%
+TasksMax=1024
+CPUWeight=50
+ProtectSystem=strict
+ReadWritePaths=/var/lib/qixi/kb -/var/lib/qixi/kbs/%i /var/lib/qixi/settings/%i /var/lib/qixi/homes/%i /var/lib/qixi/carry/%i /var/cache/qixi-kb/%i /run/qixi/%i
+InaccessiblePaths=-/var/lib/qixi/config -/var/backups/qixi
+ProtectProc=invisible
+$(protections)
+# The internet, for people's own AI keys, and names (systemd-resolved is at 127.0.0.53). Not this machine's ports, not the network it is in, and not
+# the address where providers hand out a machine's secrets (169.254.169.254, in link-local). A model on this machine for the shared one, or a name
+# server in the local network: "sudo systemctl edit qixi-kb@.service" with IPAddressAllow=<its address> (docs/server.md).
+IPAddressDeny=localhost link-local multicast 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 100.64.0.0/10 fc00::/7
+IPAddressAllow=127.0.0.53
+END
+  cat >"$UNITS/qixi-helper.socket" <<END || return 1
+[Unit]
+Description=Where Qixi asks for a knowledge base's process
+
+[Socket]
+ListenStream=/run/qixi-helper.sock
+SocketUser=root
+SocketGroup=qixi
+SocketMode=0660
+Accept=yes
+MaxConnections=16
+
+[Install]
+WantedBy=sockets.target
+END
+  cat >"$UNITS/qixi-helper@.service" <<END || return 1
+[Unit]
+Description=Makes, starts, stops or removes a knowledge base's process for Qixi
+CollectMode=inactive-or-failed
+
+[Service]
+ExecStart=/opt/qixi/current/qixi-helper
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+TimeoutStopSec=5
+RuntimeMaxSec=120
+NoNewPrivileges=yes
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+END
+  sys systemctl daemon-reload && sys systemctl enable --now qixi-helper.socket
+}
+no_walls() { # Qixi is stopped, and its folders gathered: every process is Qixi's user again
+  sed -i '/^QIXI_KB_USERS=/d' "$ENV_FILE"
+  sys systemctl disable --now qixi-helper.socket || true
+  rm -f -- "$UNITS/qixi.service.d/users.conf" "$UNITS/qixi-kb@.service" "$UNITS/qixi-helper.socket" "$UNITS/qixi-helper@.service"
+  sys systemctl daemon-reload
+  # Empty now. What is left in them isn't Qixi's to throw away.
+  rmdir -- "$VAR/settings" 2>/dev/null || true
+}
+# walls_up: for a server with several knowledge bases that runs a version that can, unless its settings say QIXI_KB_USERS=0. Qixi runs, before and after.
+walls_up() {
+  if ! several || ! knows_users "$(at current)" || [ -n "$(setting QIXI_KB_USERS)" ]; then
+    # A newer version's units.
+    if walled && knows_users "$(at current)"; then write_walls || say "the units of the knowledge bases couldn't be written" >&2; fi
+    return 0
+  fi
+  say "each knowledge base becomes a user of this machine: Qixi stops for a moment"
+  stop
+  printf 'QIXI_KB_USERS=1\n' >>"$ENV_FILE"
+  if write_walls && start && answers; then say "each knowledge base's process is a Linux user of its own now, and can't read the others' folders"; return 0; fi
+  stop; no_walls; start
+  answers || die "Qixi doesn't answer. Its log: sudo journalctl -u qixi -n 50"
+  say "the knowledge bases couldn't be made users of their own, so all run as Qixi's user, as before. The log: sudo journalctl -u qixi -u 'qixi-kb@*' -n 100. Again: sudo qixi-server kbs apart" >&2
+  return 1
+}
+
 # There are others than the shared one on the disk, or were.
 others() { [ -f "$VAR/config/knowledge-bases.json" ]; }
 has_id() { [[ $1 =~ ^[a-z0-9]{10}$ ]]; }
@@ -760,7 +990,7 @@ others_formats() {
   local d id
   for d in "${1:-$VAR}"/kbs/*/; do
     id=$(basename "$d"); has_id "$id" || continue
-    echo "$id $(as qixi timeout 10 head -c 1000000 "$d/_kb/kb.json" 2>/dev/null | number kbSchemaVersion || true)"
+    echo "$id $(as "$(reader "$d")" timeout 10 head -c 1000000 "$d/_kb/kb.json" 2>/dev/null | number kbSchemaVersion || true)"
   done
 }
 # others_fit <release> [<folder>]: that version can read all of them, and the list of who is in which.
@@ -778,13 +1008,13 @@ others_fit() {
 # ---- data ----
 
 # This run's own copy, when it ends before the copy is a backup: it holds every key.
-drop_unfinished() { local f; for f in "$PACKED" "$OTHERS"; do if [ -n "$f" ]; then rm -f -- "$f.part" "$f.sha256.part"; fi; done; }
+drop_unfinished() { local f; if [ -n "$LISTS" ]; then rm -rf -- "${LISTS:?}"; LISTS=""; fi; for f in "$PACKED" "$OTHERS"; do if [ -n "$f" ]; then rm -f -- "$f.part" "$f.sha256.part"; fi; done; }
 number() { sed -n "s/.*\"$1\": *\([0-9]*\).*/\1/p" | head -1; }
 # The formats of the data on disk: a version may not read what a newer one wrote. Read as Qixi's user, who can put
 # anything there, a link or a pipe that never ends too.
 formats() { # [<folder>]
   local in=${1:-$VAR}
-  data() { as qixi timeout 10 head -c 1000000 "$1" 2>/dev/null || true; }
+  data() { as "$(reader "$(dirname "$(dirname "$1")")")" timeout 10 head -c 1000000 "$1" 2>/dev/null || true; }
   echo "kb $(data "$in/kb/_kb/kb.json" | number kbSchemaVersion) people $(data "$in/config/access.json" | number schemaVersion)"
 }
 formats_in() { # the same of a backup
@@ -794,6 +1024,19 @@ formats_in() { # the same of a backup
 # The other knowledge bases go into a file of their own, in a folder that is root's alone: an owner downloads backups in
 # Settings, and nobody is told there what others have, how much it is, or that it is there.
 PACKED="" OTHERS=""
+# shared_apart: which files are the shared one's own settings, for tar: as they lie there, as the backup names them, and the same names among the server's.
+LISTS=""
+shared_apart() {
+  local n own=$VAR/config/kbs/shared
+  [ -n "$LISTS" ] || LISTS=$(mktemp -d)
+  : >"$LISTS/pack"; : >"$LISTS/compare"; : >"$LISTS/leave"
+  if [ ! -d "$own" ] || [ -L "$own" ] || [ -L "$VAR/config/kbs" ]; then return 0; fi
+  while IFS= read -r -d '' n; do
+    # Nothing in there gets the name of one of the server's own files, and nothing has a line break in its name.
+    if is_fronts "$n" || [ "$n" = server.json ] || [[ $n == *$'\n'* ]]; then continue; fi
+    printf './%s\0' "$n" >>"$LISTS/pack"; printf 'config/%s\0' "$n" >>"$LISTS/compare"; printf 'config/%s\n' "$n" >>"$LISTS/leave"
+  done < <(find "$own" -mindepth 1 -maxdepth 1 -printf '%f\0')
+}
 pack() {
   share_backups; drop_parts; PACK_WHY="writing it failed"
   if kbs_elsewhere; then PACK_WHY="the other knowledge bases are in a folder that this script doesn't look after"; return 1; fi
@@ -804,7 +1047,10 @@ pack() {
   PACKED=$BACKUPS/$1.tar.gz
   # server.json is the running server's own token: a new one at each start. Only that one (--anchored), not a project's
   # own config/server.json.
-  if ! (umask 077; tar -C "$VAR" --anchored --exclude=config/server.json --exclude=config/started.json --exclude=config/kbs --exclude=config/knowledge-bases.json --exclude=config/carrying -czf "$PACKED.part" kb config) || ! as_written "$PACKED.part"; then
+  # The shared one's own settings go in beside the server's, as they were before they were apart: so every version can read every backup.
+  local list=(); shared_apart
+  if [ -s "$LISTS/pack" ]; then list=(--no-wildcards "--exclude-from=$LISTS/leave" --transform='s,^\./,config/,S' -C "$VAR/config/kbs/shared" --null -T "$LISTS/pack"); fi
+  if ! (umask 077; tar -C "$VAR" --anchored --exclude=config/server.json --exclude=config/started.json --exclude=config/kbs --exclude=config/knowledge-bases.json --exclude=config/carrying -czf "$PACKED.part" kb config ${list[@]+"${list[@]}"}) || ! as_written "$PACKED.part"; then
     drop_unfinished
     return 1
   fi
@@ -814,7 +1060,7 @@ pack() {
   local what=(config/knowledge-bases.json)
   for d in kbs config/kbs; do [ ! -d "$VAR/$d" ] || what+=("$d"); done
   # What can be calculated again, and the copies from before a format changed, stay out.
-  if ! (umask 077; tar -C "$VAR" --anchored --no-wildcards-match-slash --exclude='config/kbs/*/cache' --exclude='config/kbs/*/server.json' --exclude='config/kbs/*/before-format-*' -czf "$OTHERS.part" "${what[@]}") || ! as_written "$OTHERS.part"; then
+  if ! (umask 077; tar -C "$VAR" --anchored --no-wildcards-match-slash --exclude=config/kbs/shared --exclude='config/kbs/*/cache' --exclude='config/kbs/*/server.json' --exclude='config/kbs/*/before-format-*' -czf "$OTHERS.part" "${what[@]}") || ! as_written "$OTHERS.part"; then
     drop_unfinished
     return 1
   fi
@@ -858,6 +1104,8 @@ unpack() {
       # Who is in the others and their settings: not in this backup, so they go on.
       for d in knowledge-bases.json kbs; do [ ! -e "$aside/config/$d" ] || mv -- "$aside/config/$d" "$VAR/config/" || return 1; done
     fi
+    # The shared one's settings are in the backup, among the server's: those from before go aside with the rest.
+    if [ $DESIGNS = 0 ] && [ -d "$VAR/config/kbs/shared" ]; then mkdir -p "$aside/config/kbs" && mv -- "$VAR/config/kbs/shared" "$aside/config/kbs/" || return 1; fi
     rmdir "$next"
   }
   move_over "${2:-}" ||
@@ -888,7 +1136,11 @@ share_backups() {
 # as_written <file>: it can be read to its end, and every file in it is what is on the disk. Qixi is stopped.
 as_written() {
   PACK_WHY="what was written isn't the same as the data"
-  gzip -t "$1" && tar -C "$VAR" -dzf "$1" >&2
+  gzip -t "$1" || return 1
+  # The shared one's settings lie elsewhere than the backup says (pack), so they are compared there.
+  if [ "$(dirname "$1")" != "$BACKUPS" ] || [ ! -s "$LISTS/pack" ]; then tar -C "$VAR" -dzf "$1" >&2; return; fi
+  tar -C "$VAR" --anchored --no-wildcards "--exclude-from=$LISTS/leave" -dzf "$1" >&2 &&
+    tar -C "$VAR/config/kbs/shared" --transform='s,^config/,,S' -dzf "$1" --null -T "$LISTS/compare" >&2
 }
 # seal: the copy in $PACKED.part becomes the backup $PACKED. It reads back the same from the disk, not from memory; its
 # checksum is on the disk; only then does it get its name, so nobody fetches one that wasn't checked.
@@ -1274,6 +1526,7 @@ cmd_update() {
   point current "$new"
   start
   if answers; then
+    walls_up || true
     tidy_versions
     # The data from before each of the two versions kept: what `back --with-data` needs.
     drop_backups 'before-*.tar.gz' 2
@@ -1295,6 +1548,8 @@ cmd_update() {
   if [ "$(formats)" != "$before" ] || [ -n "$put" ]; then
     unpack "$PACKED" "$put" || { trap - EXIT; die "the data from before the update couldn't be put back, so Qixi is stopped. It is in $PACKED: sudo qixi-server restore $PACKED"; }
   fi
+  if walled && ! knows_users "$old"; then no_walls; fi
+  knows_apart "$old" || one_folder || say "the shared one's settings (AI keys, preferences) are still in $VAR/config/kbs/shared, where $old doesn't look" >&2
   start
   answers || die "and $old doesn't answer either. Its log: sudo journalctl -u qixi -n 50"
   die "the update to $new didn't work; $old runs again with the data it had. The log: sudo journalctl -u qixi -n 100"
@@ -1345,6 +1600,8 @@ cmd_back() {
   fi
   stop
   if [ $data = 1 ] && ! unpack "$file" "$put"; then start; die "nothing has changed"; fi
+  if walled && ! knows_users "$to"; then no_walls; say "version $to knows no users for each knowledge base: all processes are Qixi's own user with it, as before"; fi
+  if ! knows_apart "$to" && ! one_folder; then start; die "the shared one's settings couldn't be put back where $to looks for them, so $now runs on"; fi
   point current "$to"
   point previous "$now"
   start
@@ -1360,7 +1617,7 @@ cmd_backup() {
   if [ $kind = asked ] && too_soon; then say "one was asked for a moment ago: not made again"; [ -n "$R" ] || sleep 5; return; fi
   ask_units
   if [ -n "$R" ] || running; then was=1; fi
-  if [ $was = 1 ]; then stop; fi
+  if [ $was = 1 ]; then stop; else gather; fi
   pack "$kind-$(date -u +%Y%m%d-%H%M%S)" || { ended $kind "$PACK_WHY" || true; die "the backup wasn't made: $PACK_WHY"; }
   if [ $was = 1 ]; then start; fi
   seal || { drop_unfinished; ended $kind "$PACK_WHY" || true; die "the backup wasn't made: $PACK_WHY"; }
@@ -1446,8 +1703,21 @@ restore_one() {
 cmd_kbs() {
   if [ -f "$ENV_FILE" ] && [ -r "$ENV_FILE" ] && kbs_elsewhere; then die "nothing has changed"; fi
   case "${1:-}" in
-    "") need_root; installed; find_node installed; front_says list ;;
+    "")
+      need_root; installed; find_node installed
+      if walled && running; then
+        QIXI_KB_USERS=1 QIXI_KBS_FOUND=$(for id in $(kb_ids); do found_line "$id"; done) front_says list
+      else front_says list; fi
+      ;;
     on) kbs_on ;;
+    apart)
+      need_root; installed; lock
+      several || die "that is for a server with several knowledge bases: sudo qixi-server kbs on"
+      knows_users "$(at current)" || die "this version of Qixi can't: update it first"
+      if walled; then say "each knowledge base's process is a Linux user of its own already"; return; fi
+      sed -i '/^QIXI_KB_USERS=/d' "$ENV_FILE"
+      walls_up || exit 1
+      ;;
     delete)
       has_id "${2:-}" && [ "${3:-}" = --forever ] || die "kbs delete <id> --forever: its folder is removed from the disk (backups have it as long as they are kept). Only one that its people deleted, or that has nobody left"
       need_root; installed; find_node installed; lock
@@ -1458,15 +1728,15 @@ cmd_kbs() {
       start
       answers || die "Qixi doesn't answer. Its log: sudo journalctl -u qixi -n 50"
       ;;
-    *) die "kbs [on | delete <id> --forever]" ;;
+    *) die "kbs [on | apart | delete <id> --forever]" ;;
   esac
 }
-front_says() { (cd "$OPT/current" && as qixi HOME="$VAR/home" ZHINU_KB="$VAR/kb" ZHINU_CONFIG_DIR="$VAR/config" QIXI_SEVERAL_KBS="$(setting QIXI_SEVERAL_KBS)" "$NODE" apps/qixi/src/front/terminal.ts "$@"); }
+front_says() { (cd "$OPT/current" && as qixi HOME="$VAR/home" ZHINU_KB="$VAR/kb" ZHINU_CONFIG_DIR="$VAR/config" QIXI_SEVERAL_KBS="$(setting QIXI_SEVERAL_KBS)" QIXI_KB_USERS="${QIXI_KB_USERS:-}" QIXI_KBS_FOUND="${QIXI_KBS_FOUND:-}" "$NODE" apps/qixi/src/front/terminal.ts "$@"); }
 kbs_on() {
   need_root; installed; lock
   if several; then say "several knowledge bases are on already"; return; fi
   [ -f "$OPT/current/apps/qixi/src/front/terminal.ts" ] || die "this version of Qixi has one knowledge base only: update it first"
-  say "good to know first: this keeps people apart inside Qixi. All knowledge bases run as one user of this machine and have one web address, so it doesn't hold against somebody who finds a hole in Qixi, nor against whoever runs the machine (docs/server.md, Several knowledge bases)"
+  say "good to know first: all knowledge bases have one web address, so this doesn't hold against somebody who gets a script into a page of one, nor against whoever runs the machine (docs/server.md, Several knowledge bases)"
   local drop=$UNITS/qixi.service.d
   mkdir -p "$VAR/kbs"; chmod 700 "$VAR/kbs"; own qixi:qixi "$VAR/kbs"
   mkdir -p "$drop"
@@ -1482,6 +1752,7 @@ kbs_on() {
     start
     die "Qixi didn't answer with several knowledge bases$(others || echo ", so it is as it was"). The log: sudo journalctl -u qixi -n 100"
   fi
+  walls_up || true
   say "each person can now have a knowledge base of their own and make ones with others: Settings, Your knowledge bases. What was here is \"Shared\", at the same address as before"
 }
 
@@ -1555,6 +1826,7 @@ case "$cmd" in
   kbs) cmd_kbs "$@" ;;
   arduino) cmd_arduino "$@" ;;
   status) cmd_status ;;
+  spread) need_root; [ -L "$OPT/current" ] && [ -f "$ENV_FILE" ] || exit 0; spread ;; # at each start of qixi.service, before Qixi; without the lock, which who starts it may hold
   tidy) need_root; installed; lock; drop_parts ;; # at each start of the machine (qixi-backup-tidy.service)
   made-from) made_from "$HERE" ;; # for scripts/server-programs.tsv
   *) usage; exit 2 ;;

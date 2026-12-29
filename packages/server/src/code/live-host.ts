@@ -1,6 +1,7 @@
 /** The session's side of the live run (D0528): one worker at a time, asked by number, its states passed on. */
 import { Worker } from "node:worker_threads";
 import type { LiveState } from "@zhinu/core";
+import { esp32Files } from "./esp32-files.ts";
 import type { LiveAnswers, LiveAsk, LiveJob } from "./live-types.ts";
 
 /** Longest wait for an answer (real ms). */
@@ -30,7 +31,7 @@ export class LiveWorker {
 
   constructor(job: LiveJob, onState?: (s: LiveState) => void, onEnd?: (why: string) => void) {
     this.job = job;
-    this.w = new Worker(job.arms ? new URL("./live-arms-worker.ts", import.meta.url) : new URL("./live-worker.ts", import.meta.url), { name: "live-run", workerData: job, env: {}, resourceLimits: { maxOldGenerationSizeMb: 512 } });
+    this.w = new Worker(job.arms ? new URL("./live-arms-worker.ts", import.meta.url) : new URL("./live-worker.ts", import.meta.url), { name: "live-run", workerData: job.image && job.net.chip === "esp32" ? { ...job, esp32: esp32Files() } : job, env: {}, resourceLimits: { maxOldGenerationSizeMb: 512 } });
     this.w.on("message", (m: { n?: number; result?: never; error?: string; state?: LiveState }) => {
       if (m.state) return onState?.(m.state);
       const a = this.asked.get(m.n!);

@@ -2199,6 +2199,10 @@ span.bw-fold { cursor: default; }
 .example-news > button { flex: none; }
 .example-news-at { position: absolute; left: 0; top: 0; width: 1px; height: 1px; pointer-events: none; } /* where its window is, on screen or not */
 .agent-made { position: fixed; z-index: 1500; bottom: 20px; } /* over every window, under a toast */
+/* An agent points at a control (Qixi Q0127): round it, over everything, in nobody's way. */
+.point-ring { position: fixed; z-index: 1700; pointer-events: none; box-sizing: border-box; border: 3px solid var(--accent); border-radius: 12px; box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 30%, transparent); }
+.point-ring > span { position: absolute; width: max-content; max-width: min(320px, calc(100vw - 12px)); box-sizing: border-box; padding: 6px 10px; border: 1px solid var(--accent); border-radius: 12px; background: var(--panel); color: var(--fg); font-size: 13px; line-height: 1.35; box-shadow: var(--shadow); }
+@media (prefers-reduced-motion: no-preference) { .point-ring { animation: pulse 1.2s ease-in-out 3; } }
 @media (max-width: 700px) { .agent-made { position: relative; left: auto; bottom: auto; transform: none; align-self: center; flex: none; margin: 0 12px 6px; } } /* a phone: a row of its own under the windows, so it covers nothing */
 
 /*

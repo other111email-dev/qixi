@@ -103,7 +103,7 @@ describe("who is speaking", () => {
 
 describe("what each may call", () => {
   const all = Object.entries(METHOD_ACCESS) as [keyof Methods, AccessLevel][];
-  const REFUSED = /You have the permission View|owner of this Qixi/;
+  const REFUSED = /You have the permission Viewer|server admin/;
 
   it("every method is refused without sign-in: no connection opens at all", async () => {
     const tries = [{}, { origin: `http://127.0.0.1:${port}` }, { cookie: `qixi_device_${port}=${"a".repeat(43)}`, origin: `http://127.0.0.1:${port}` }, { authorization: `Bearer ${"a".repeat(43)}` }];
@@ -161,8 +161,8 @@ describe("what each may call", () => {
     await why(editor.call("cell.open", { id: "no/such cell" } as never));
     onCallError(() => undefined);
     expect(heard.map((x) => [x[0], x[2]])).toEqual([["voice.status", true], ["dispatch", true], ["cell.open", false]]);
-    expect(heard[0]![1]).toBe("Only the owner of this Qixi can do that. You have the permission Edit: you can edit designs and run simulations.");
-    expect(heard[1]![1]).toBe("Approving a simulation's script is for the owner of this Qixi only");
+    expect(heard[0]![1]).toBe("Only the server admin can do that. You have the permission Editor: you can edit designs and run simulations.");
+    expect(heard[1]![1]).toBe("Approving a simulation's script is for the server admin only");
   });
 
   it("an owner removes somebody, not themselves", async () => {
@@ -276,7 +276,7 @@ it("a viewer may prepare a problem report, cleaned of the names they may see, wi
   expect(r.error).toBe("cell.open: [person] and Zebulon can't open it");
   const account = userInfo().username;
   expect((await v.call("about.report", { error: { text: `is it ${account} on ${hostname()}?` } })).error).not.toContain("[person]");
-  expect(await why(v.call("about.newer", {}))).toMatch(/owner/);
+  expect(await why(v.call("about.newer", {}))).toMatch(/server admin/);
 });
 
 describe("accounts people sign in with (Q0106)", () => {
@@ -292,7 +292,7 @@ describe("accounts people sign in with (Q0106)", () => {
     // The service's number for the account stays on the server.
     expect(Object.keys(mine[0]!).sort()).toEqual(["at", "id", "name", "person", "service"]);
     const udos = (await udo.call("access.me", {})).accounts![0]!.id;
-    expect(await why(una.call("access.unlink", { id: udos }))).toMatch(/Only the owner/);
+    expect(await why(una.call("access.unlink", { id: udos }))).toMatch(/Only the server admin/);
     expect(await why(una.call("access.unlink", { id: "x" }))).toMatch(/isn't used here/);
     const bot = await join_({ authorization: `Bearer ${gate.programToken}` }, agent("bot"));
     expect(await why(bot.call("access.unlink", { id: udos }))).toMatch(/for a person to decide/);
@@ -307,7 +307,7 @@ describe("accounts people sign in with (Q0106)", () => {
     expect((await own.call("access.list", {})).accounts).toBeUndefined();
     // Out everywhere: an owner's to do, for somebody else, and the open connection ends.
     const ute = await join_(linked("Ute", "editor", "3"), human("Ute"));
-    expect(await why(una.call("access.signOutPerson", { person: "Ute" }))).toMatch(/owner/);
+    expect(await why(una.call("access.signOutPerson", { person: "Ute" }))).toMatch(/server admin/);
     expect(await why(bot.call("access.signOutPerson", { person: "Ute" }))).not.toBe("");
     expect(await why(own.call("access.signOutPerson", { person: "olga" }))).toMatch(/can't sign yourself out/);
     expect(await why(own.call("access.signOutPerson", { person: "Nobody" }))).toMatch(/Nobody called/);

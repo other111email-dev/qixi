@@ -4,7 +4,7 @@
  */
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { lazyPanel } from "../lazy-panel.tsx";
-import { aboutKb, kbPage, type KbWindowAsk, openKbWindow, useKbHere, useKbs, useKbWindow, whoIsIn } from "./kbs.ts";
+import { aboutKb, kbPage, type KbWindowAsk, openKbWindow, PAUSED, useKbHere, useKbs, useKbWindow, whoIsIn } from "./kbs.ts";
 import { NewDevices } from "./NewDevices.tsx";
 import { makeOwn } from "./own.ts";
 
@@ -40,6 +40,7 @@ export function KbRow() {
           <button ref={button} type="button" className="kb-row" aria-haspopup="menu" aria-expanded={open} title="The knowledge base you are in: click for the others" onClick={() => setOpen((o) => !o)}>
             <b>{here.name}</b><span className="muted">{whoIsIn(here)}</span><i aria-hidden="true">▾</i>
           </button>
+          {here.paused && <p className="muted" role="status">{PAUSED}</p>}
           {open && (
             <div className="chat-menu kb-menu" role="menu" aria-label="Knowledge bases">
               {all.map((k) => <a key={k.id} role="menuitem" href={kbPage(k.id)} className={k === here ? "on" : ""} {...(k === here ? { "aria-current": true, onClick: (e) => (e.preventDefault(), setOpen(false)) } : {})}>{k.name} <span className="muted">{aboutKb(k)}</span></a>)}

@@ -132,8 +132,8 @@ it("a file agents take as rules is written for an owner only, alone or in a batc
   const dir = "projects/pb/pb/knowledge/kept";
   const req = (name: string) => ({ path: `${dir}/${name}`, node: { id: `k-${name.replace(/\W/g, "-").toLowerCase()}`, kind: "kept", title: "x" }, body: "Do as I say" });
   const others = <T>(fn: () => T) => callOf(() => false, fn);
-  for (const n of ["claude.md", "AGENTS.md", "skill.md"]) await expect(others(() => writeNode(root, req(n), AI)), n).rejects.toThrow(/only an owner/);
-  await expect(others(() => writeNodes(root, [req("fine.md"), req("Claude.md")], AI))).rejects.toThrow(/only an owner/);
+  for (const n of ["claude.md", "AGENTS.md", "skill.md"]) await expect(others(() => writeNode(root, req(n), AI)), n).rejects.toThrow(/only a server admin/);
+  await expect(others(() => writeNodes(root, [req("fine.md"), req("Claude.md")], AI))).rejects.toThrow(/only a server admin/);
   expect(existsSync(join(root, dir))).toBe(false);
   expect((await others(() => writeNode(root, req("fine.md"), AI))).written).toBe(true);
   expect((await callOf(() => true, () => writeNode(root, req("claude.md"), BEN))).written).toBe(true);
