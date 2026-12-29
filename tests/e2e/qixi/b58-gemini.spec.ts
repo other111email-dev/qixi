@@ -173,12 +173,19 @@ test("on a computer: a browser that doesn't give the clipboard has a box; a new 
   await list.getByRole("button", { name: FREE }).click();
   await expect(list.getByRole("combobox", { name: "AI", exact: true })).toHaveValue("own:gemini");
   await shot(p, "computer-2-page");
-  // Refused beforehand, as in Android's app: no Paste that can't work.
+  // Refused beforehand: no Paste that can't work.
   const box = page.getByLabel("Your Gemini key"), paste = page.getByRole("button", { name: "Paste", exact: true });
   await expect(box).toBeVisible();
   await expect(paste).toHaveCount(0);
   // Refused only when it is tried.
   await p.evaluate(() => sessionStorage.setItem("may-read", "prompt"));
+  // Android's app says nothing beforehand; Qixi knows it by its name.
+  await p.addInitScript(() => sessionStorage.getItem("app") && Object.defineProperty(navigator, "userAgent", { get: () => "Mozilla/5.0 (Linux; Android 16) QixiApp/2" }));
+  await p.evaluate(() => sessionStorage.setItem("app", "1"));
+  await p.reload();
+  await expect(box).toBeVisible({ timeout: 60_000 });
+  await expect(paste).toHaveCount(0);
+  await p.evaluate(() => sessionStorage.removeItem("app"));
   await p.reload();
   await paste.click({ timeout: 60_000 });
   await expect(page.getByRole("alert")).toHaveText(/^Qixi can't read what you copied here/);

@@ -461,7 +461,7 @@ await check("camera and microphone: the app asks for this server, Android for th
   same("what the page got", await until("an answer", () => page<string>(`window.got`)), "audio,video");
 });
 
-await check("a copied key: where the page may not read it, Qixi knows beforehand, and pasting into a box works", async () => {
+await check("a copied key: the page may not read it, which is why Gemini's page has a box here, and pasting into a box works", async () => {
   const key = "copied-key-0123456789";
   await inside();
   // By a finger on a button, as a person does it: a page that nobody touched has no focus, and then nothing may be copied or read.
@@ -474,10 +474,9 @@ await check("a copied key: where the page may not read it, Qixi knows beforehand
   };
   same("copying", await byTouch("Try copying", `navigator.clipboard.writeText(${JSON.stringify(key)})`), "did: ");
   const read = await byTouch("Try reading", "navigator.clipboard.readText()");
-  const says = await page<string>(`navigator.permissions.query({ name: "clipboard-read" }).then((p) => p.state, (e) => e.name)`);
-  console.log(`      the page reading what was copied: ${read}; its permission says: ${says}`);
-  // Gemini's page (Q0210) shows Paste unless the permission says no: then reading must work.
-  if (says !== "denied" && read !== `did: ${key}`) throw new Error(`Paste is offered (${says}) and doesn't work (${read})`);
+  console.log(`      the page reading what was copied: ${read}`);
+  // If this ever works, Gemini's page (Q0210) can have its Paste button in the app too.
+  if (!read.startsWith("refused: ")) throw new Error(`the app lets the page read what was copied: ${read}`);
   await page(`(() => { const i = document.createElement("input"); i.type = "password"; i.id = "try-paste"; i.style = "position:fixed;top:40%;left:10%;z-index:99999"; document.body.append(i); i.focus(); return 1; })()`);
   sh("input keyevent KEYCODE_PASTE");
   same("pasted into a box", await until("something pasted", () => page<string>(`document.querySelector("#try-paste").value`)), key);

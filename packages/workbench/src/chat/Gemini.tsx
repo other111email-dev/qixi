@@ -3,7 +3,7 @@
  * page, paste it here; the server tries it and picks the model. While it isn't finished the person's choice is already
  * Gemini, so this page is there again when they come back from Google's, also when the phone has let go of Qixi's page meanwhile.
  */
-import type { AiMine, AiOwn, SessionClient } from "@zhinu/core";
+import { type AiMine, type AiOwn, APP_SHELL, type SessionClient } from "@zhinu/core";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { plainError } from "../plain-error.ts";
 import { boxText } from "./box-text.ts";
@@ -32,8 +32,8 @@ export function Gemini({ client, mine, set, first, close }: { client: Client; mi
 }
 
 function SetUp({ client, mine, set, cancel }: { client: Client; mine: AiMine; set(m: AiMine): void; cancel?: (() => void) | undefined }) {
-  // Without a clipboard to read (no https, some browsers) the box is there from the start.
-  const [box, setBox] = useState(() => typeof navigator === "undefined" || !navigator.clipboard?.readText);
+  // Without a clipboard to read (no https, some browsers, Android's web view and so the app, Q0180) the box is there from the start.
+  const [box, setBox] = useState(() => typeof navigator === "undefined" || !navigator.clipboard?.readText || new RegExp(APP_SHELL).test(navigator.userAgent));
   const [key, setKey] = useState(""), [keep, setKeep] = useState(mine.own.gemini?.kept ?? true);
   const [busy, setBusy] = useState(false), [slow, setSlow] = useState(false), [error, setError] = useState("");
   const field = useRef<HTMLInputElement>(null), left = useRef(false), asked = useRef(false);
@@ -42,7 +42,7 @@ function SetUp({ client, mine, set, cancel }: { client: Client; mine: AiMine; se
   useEffect(() => {
     if (box && asked.current) field.current?.focus();
   }, [box]);
-  // Where it is known beforehand that reading is refused (Android's app, Q0180, or a person's earlier no), no button that can't work.
+  // Where it is known beforehand that reading is refused (a person's earlier no), no button that can't work.
   useEffect(() => {
     void Promise.resolve(navigator.permissions?.query({ name: "clipboard-read" as PermissionName })).then((p) => p?.state === "denied" && setBox(true), () => undefined);
   }, []);
