@@ -12,7 +12,7 @@ name: Linux tests
 on:
   workflow_dispatch:
   push:
-    branches: ["test/**", "!test/arm**", "!test/b46-arm**", "!test/server**", "!test/programs**"]   # those are arm.yml's, public-server.yml's and server-programs.yml's
+    branches: ["test/**", "!test/arm**", "!test/b46-arm**", "!test/server**", "!test/programs**", "!test/trial**"]   # those are arm.yml's, public-server.yml's, server-programs.yml's and android-trial.yml's
 
 permissions:
   contents: read

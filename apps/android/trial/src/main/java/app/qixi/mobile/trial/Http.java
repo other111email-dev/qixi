@@ -40,6 +40,7 @@ final class Http implements Closeable {
         c.setReadTimeout(waitMs);
         c.setRequestProperty("User-Agent", "Qixi-ChatGPT-trial/0.1 (Android)");
         c.setRequestProperty("Accept", JSON);
+        c.setRequestProperty("Accept-Encoding", "identity"); // packed, an answer would come in lumps instead of word by word
         if (head != null) for (Map.Entry<String, String> h : head.entrySet()) c.setRequestProperty(h.getKey(), h.getValue());
         if (body != null) {
             byte[] b = body.getBytes(StandardCharsets.UTF_8);

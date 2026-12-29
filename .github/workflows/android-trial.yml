@@ -148,6 +148,7 @@ jobs:
       - name: The code without Android
         run: JAVA_HOME="$JAVA_HOME_21_X64" node apps/android/trial/checks/run.ts
       - name: Try the app
+        if: ${{ !cancelled() }}
         timeout-minutes: 20
         run: |
           adb install "$RUNNER_TEMP"/apk/*.apk

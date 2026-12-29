@@ -243,7 +243,7 @@ public final class ChatActivity extends Activity {
             views.get(i).setText(t);
             more = true;
         }
-        if (more) talkRoom.post(() -> talkRoom.fullScroll(View.FOCUS_DOWN));
+        if (more) talkRoom.post(() -> talkRoom.scrollTo(0, talk.getHeight()));
     }
 
     private TextView bubble(int kind) {

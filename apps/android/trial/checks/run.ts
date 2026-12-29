@@ -33,7 +33,7 @@ try {
   const files = (d: string): string[] => readdirSync(d).flatMap((f) => (statSync(join(d, f)).isDirectory() ? files(join(d, f)) : [join(d, f)]));
   const cell = files(s.kb).filter((f) => /trial.cell/i.test(f));
   console.log(cell.join("\n"));
-  const drawn = cell.some((f) => /generic:R/.test(readFileSync(f, "utf8")));
+  const drawn = cell.some((f) => /"ref":"R1".*"cell":"generic\/R"/.test(readFileSync(f, "utf8")));
   console.log(drawn ? "ok    the resistor is in the cell on the server" : "FAILS no resistor on the server");
   bad ||= !drawn;
   if (bad) console.log(s.q.log().slice(-3000));

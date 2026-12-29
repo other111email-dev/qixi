@@ -182,7 +182,7 @@ try {
     await write(`call create_cell {"name":"Phone cell"}`, /Created "Phone cell"/);
     await write(`call place_part {"part":"Device:R","at":{"x":50.8,"y":50.8}}`, /Placed R1/);
     shot("a-part-placed");
-    if (!files(s.kb).some((f) => /phone-cell/.test(f) && /generic:R/.test(readFileSync(f, "utf8")))) throw new Error("no resistor on the server");
+    if (!files(s.kb).some((f) => /phone-cell/.test(f) && /"ref":"R1".*"cell":"generic\/R"/.test(readFileSync(f, "utf8")))) throw new Error("no resistor on the server");
     await write("call check_readability {}", /Readability \d+/);
     await tap(/^Qixi$/, /Button/);
     await until("the cell in the Qixi window", () => page<boolean>(`/Phone cell/i.test(document.body.innerText)`)).catch((e: Error) => console.log(`note  ${e.message}`));
