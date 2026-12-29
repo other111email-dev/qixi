@@ -77,10 +77,12 @@ if (what === "lied") {
   process.exit(failed.length ? 1 : 0);
 }
 if (what === "model") {
-  const [kb, file] = rest, s = await open(kb, kept.editor);
-  await s.call("cell.importNetlist", { name: "uses-a-model", text: "* model\nV1 in 0 DC 10\nR1 in out 1k\nR2 out 0 1k\n.end\n" }).then((r) => s.call("cell.open", { id: r.designId }));
-  const r = await s.call("sim.run", { text: `model\n.include ${file}\nV1 in 0 DC 10\nX1 in out half\nR2 out 0 1k\n.control\nop\nprint v(out)\n.endc\n.end\n`, record: false }).catch((e) => ({ run: { error: e.message }, log: "" }));
-  check(`a simulation reads ${file}`, /v\(out\) = 5\.0/.test(r.log), r.run.error ?? r.log.slice(-300));
+  // In their own an editor's, beside the cell that `add uses-a-model` made (the same text opens it); in the shared one the server admin's, who may name any there.
+  const [kb, file] = rest, s = await open(kb, kb === "shared" ? kept.owner : kept.editor);
+  await s.call("cell.importNetlist", { name: "uses-a-model", text: "* uses-a-model\nV1 in 0 DC 10\nR1 in out 1k\nR2 out 0 1k\n.end\n" }).then((r) => s.call("cell.open", { id: r.designId }));
+  // Names of its own: Qixi puts the cell's circuit beside it.
+  const r = await s.call("sim.run", { text: `* a model\n.include ${file}\nV9 x9 0 DC 10\nX9 x9 y9 half\nR9 y9 0 1k\n.control\nop\nprint v(y9)\nwrite out.raw\n.endc\n.end\n`, record: false }).catch((e) => ({ run: { error: e.message }, log: "" }));
+  check(`a simulation reads ${file}`, /v\(y9\) = 5\.0/.test(r.log), r.run.error ?? r.log.slice(-300));
   s.close();
   process.exit(failed.length ? 1 : 0);
 }

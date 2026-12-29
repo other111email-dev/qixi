@@ -1313,8 +1313,10 @@ writeFileSync(out + "/program.json", JSON.stringify({ build: { ok: true } }, nul
     for (const line of ["User=qixi-kb-%i", "NoNewPrivileges=yes", "CapabilityBoundingSet=", "ProtectSystem=strict", "PartOf=qixi.service"]) expect(kbUnit.split("\n")).toContain(line);
     expect(kbUnit).toMatch(/^ExecStart=\/usr\/bin\/env QIXI_KB_ID=%i .* \/\S+ apps\/qixi\/src\/main\.ts$/m);
     expect(drop).toMatch(/^ReadWritePaths=\nReadWritePaths=(?!.*\/kbs?\b).*$/m);
-    // Again: nothing changes.
+    // Again: nothing changes. Also after a crash of Qixi's no process of theirs runs while owners change.
+    commands();
     expect(run("spread").code).toBe(0);
+    expect(commands()[0]).toBe("systemctl stop qixi-helper@*.service qixi-kb@*.service");
     expect(run("kbs", "apart").out).toMatch(/already/);
     apart();
     // One that was cut off halfway is put right: the units without the setting, the setting without a unit.

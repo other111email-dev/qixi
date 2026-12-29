@@ -843,6 +843,9 @@ gather() {
 spread() {
   walled || return 0
   local d n id u all top=(settings homes carry kbs)
+  # When Qixi itself crashed, systemd starts it again and theirs may still run, or not want to end. Whoever can write in a folder while root changes
+  # owners in it could put a link in the way.
+  sys systemctl stop 'qixi-helper@*.service' 'qixi-kb@*.service' || die "a knowledge base's process doesn't end"
   [ ! -L "$VAR/config" ] && [ ! -L "$VAR/config/kbs" ] || die "$VAR/config and the kbs in it have to be folders, not links"
   for d in "${top[@]/#/$VAR/}" "$KB_CACHES" "$RUN"; do mkdir -p "$d"; own root:root "$d"; chmod 711 "$d"; done
   for d in "$VAR"/config/kbs/*/; do
