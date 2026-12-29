@@ -874,6 +874,8 @@ kbd { font-family: "DejaVu Sans Mono", ui-monospace, monospace; font-size: 12px;
 .phone-files[hidden] { display: none; }
 /* A dialog opened from Workspace and files, the chat or the row lies over them, not behind; its own lists (.bar-drop) over it. */
 :root[data-phone] .help-back { z-index: 1499; }
+/* The menu a long press opens in Workspace and files, too; one inside its own window keeps its place there. */
+:root[data-phone] .ctx-menu:not(.inline):not(.plot-what-menu) { z-index: 1503; }
 .phone-files > .phone-shut { position: absolute; right: 8px; top: 8px; min-height: 40px; padding: 3px 14px; }
 .phone-files .explorer button { min-height: 36px; }
 .files-tab.in-window { flex: none; display: flex; height: auto; padding: 0 76px 6px 0; gap: 4px; }

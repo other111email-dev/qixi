@@ -126,6 +126,13 @@ for (const app of ["zhinu", "niulang"] as const) for (const size of SIZES) {
     const side = p.getByRole("region", { name: "Workspace and files" });
     await side.getByRole("tab", { name: "Files", exact: true }).tap();
     await expect(side.locator('[data-files-pane="files"]')).toBeVisible();
+    // The menu a long press opens in Files lies over the sheet: what a finger there hits is the menu, not the list under it.
+    await side.locator(".explorer .tree-root").first().click({ button: "right" });
+    const first = p.locator(".ctx-menu button:enabled").first();
+    await expect(first).toBeVisible();
+    expect(await first.evaluate((e) => { const r = e.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return hit === e || e.contains(hit); })).toBe(true);
+    await p.keyboard.press("Escape");
+    await expect(p.locator(".ctx-menu")).toHaveCount(0);
     await side.getByRole("tab", { name: "Workspace", exact: true }).tap();
     await shot("files");
     await oneBox(p);

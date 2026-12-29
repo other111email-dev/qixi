@@ -107,12 +107,12 @@ function SetUp({ client, mine, set, cancel }: { client: Client; mine: AiMine; se
         {slow && <p role="status">A new key can take a minute before Google knows it. Qixi keeps trying; you don't have to do anything.</p>}
         {error && <p className="error" role="alert">{error}</p>}
       </div>
-      <p className="muted">{keep ? `Your key is kept ${where} until you remove it.` : `Your key is forgotten when ${where === "on this computer" ? "Qixi ends" : "you sign out"}.`}</p>
+      <p className="muted">{keep ? `Your key is kept ${where} until you remove it${where === "on this computer" ? "" : "; whoever runs it could read it"}.` : `Your key is forgotten when ${where === "on this computer" ? "Qixi ends" : "you sign out"}.`}</p>
       <details>
         <summary>More about the key</summary>
         <div className="chat-actions"><button type="button" className={`chip${keep ? " on" : ""}`} aria-pressed={keep} disabled={busy} onClick={() => setKeep(!keep)}>Remember the key for next time</button></div>
         <p>
-          It is used for your chats only.{where === "on this computer" ? "" : " Whoever runs this server could read it."}
+          It is used for your chats only.
           {mine.geminiAt ? ` This server sends it to ${mine.geminiAt}, not to Google itself: its admin set that.` : ""}
           {" "}A key that you pay for works too. EEA means the European Economic Area.
         </p>
