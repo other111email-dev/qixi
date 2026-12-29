@@ -55,7 +55,7 @@ describe("the pages", () => {
       const asked: string[] = [];
       const store = { getItem: (k: string) => shared.get(k) ?? null, setItem: (k: string, v: string) => void shared.set(k, v), removeItem: (k: string) => void shared.delete(k) };
       class IDBFactory { open(...x: unknown[]) { opened.push(x); } }
-      const w: Record<string, unknown> = { location: { pathname }, localStorage: store, sessionStorage: store, IDBFactory, fetch: (u: string) => (asked.push(u), Promise.resolve({ ok: false })) };
+      const w: Record<string, unknown> = { location: { pathname }, localStorage: store, sessionStorage: store, IDBFactory, addEventListener: () => undefined, fetch: (u: string) => (asked.push(u), Promise.resolve({ ok: false })) };
       w["window"] = w;
       runInNewContext(a!, w);
       new (w["IDBFactory"] as typeof IDBFactory)().open("zhinu", 2);

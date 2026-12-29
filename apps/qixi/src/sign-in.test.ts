@@ -1,4 +1,5 @@
 /** The Qixi server with sign-in on (Q0058), as the installed Qixi runs it: both apps behind it, the bridge's token, Niulang's methods by level. */
+import { get } from "node:http";
 import { cpSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -79,6 +80,9 @@ describe("the installed Qixi's server", () => {
       expect(person.status, path).toBe(program.status);
       expect(await person.text(), path).toContain('<a href="/">Back to Qixi</a>');
       expect(program.headers.get("content-type"), path).toMatch(/^text\/(plain|markdown)/);
+      // Through Qixi's worker Chromium names no document, only a visit; what a page fetches itself is none.
+      const via = (mode: string) => new Promise<string>((ok, no) => get(base + path, { headers: { "sec-fetch-dest": "empty", "sec-fetch-mode": mode } }, (r) => (r.resume(), ok(String(r.headers["content-type"])))).on("error", no));
+      expect([await via("navigate"), await via("cors")], path).toEqual([expect.stringMatching(/^text\/html/), expect.stringMatching(/^text\/(plain|markdown)/)]);
     }
   });
 

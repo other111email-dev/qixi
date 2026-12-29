@@ -473,7 +473,7 @@ export class Gate {
   }
   private text(res: ServerResponse, status: number, body: string, more: Record<string, string> = {}) {
     // To a person who opened the address, with a way back: the installed app has no address bar (Q0180).
-    if (status >= 400 && opened(res.req)) return this.html(res, status, (nonce) => wordsPage({ nonce, title: "That didn't work", text: body.trim().replace(/^Refused: /, "") }), more);
+    if (status >= 400 && opened(res.req)) return this.html(res, status, (nonce) => wordsPage({ nonce, title: "That didn't work", text: body.trim().replace(/^Refused: ./, (x) => x.at(-1)!.toUpperCase()), back: status !== 421 }), more); // 421: the address itself is wrong
     this.head(res, status, "text/plain; charset=utf-8", more);
     res.end(body);
   }
@@ -726,8 +726,14 @@ function askWords(at: "waiting" | "refused" | "here", a: ServiceAccount): { titl
 
 /** In a line that an agent repeats: without what could look like the end of the name. */
 const plainName = (s: string) => s.replace(/["'`“”„‘’‚«»<>]/g, "").trim();
-/** A browser went to this address itself: only browsers say so, and a page can't make them. An agent that reads a page, or a script, doesn't. */
-const opened = (req: IncomingMessage) => req.method === "GET" && req.headers["sec-fetch-dest"] === "document";
+/**
+ * A browser went to this address itself: only browsers say so, and a page can't make them. An agent that reads a page, or a
+ * script, doesn't. Through Qixi's own worker (apps/qixi/src/away.ts) Chromium says "empty" for where it goes, and still that it is a visit.
+ */
+const opened = (req: IncomingMessage) => {
+  const to = req.headers["sec-fetch-dest"];
+  return req.method === "GET" && (to === "document" || (to === "empty" && req.headers["sec-fetch-mode"] === "navigate"));
+};
 const encrypted = (req: IncomingMessage) => (req.socket as { encrypted?: boolean } | undefined)?.encrypted === true;
 /** The path asked for; undefined for an address that isn't one (`//`), which the handlers behind would throw on. */
 function pathOf(req: IncomingMessage): string | undefined {

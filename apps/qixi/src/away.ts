@@ -12,9 +12,13 @@ interface Visit { request: Request }
 export const isOtherVisit = ({ request, url, sameOrigin }: Visit & { url: URL; sameOrigin: boolean }): boolean =>
   sameOrigin && request.mode === "navigate" && /^\/(niulang(\/|$)|sign-in(\/|$))/.test(url.pathname);
 
-/** The server's answer as it is. The sentence without one in 15 seconds, or with a proxy's word that Qixi isn't there. */
+/**
+ * The server's answer as it is. The sentence without one in 15 seconds, or with a proxy's word that Qixi isn't there.
+ * Coming back from Google or GitHub has no such limit: the server asks them first, and the code in the address works once.
+ */
 export const answerOrAway = async ({ request }: Visit): Promise<Response> => {
-  const answer = await Promise.race([fetch(request).catch(() => undefined), new Promise<undefined>((r) => setTimeout(r, 15_000))]);
+  const asked = fetch(request).catch(() => undefined);
+  const answer = await (/^\/sign-in\/./.test(new URL(request.url).pathname) ? asked : Promise.race([asked, new Promise<undefined>((r) => setTimeout(r, 15_000))]));
   if (answer && (answer.status < 502 || answer.status > 504 || answer.headers.has("x-qixi-server"))) return answer;
   const page = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" media="(prefers-color-scheme: light)" content="#fafafa"><meta name="theme-color" media="(prefers-color-scheme: dark)" content="#1e1e1e"><title>Qixi can't be reached</title>
 <style>:root{color-scheme:light dark}body{font:15px/1.5 system-ui,sans-serif;display:grid;place-content:center;justify-items:center;gap:12px;min-height:100vh;min-height:100dvh;box-sizing:border-box;margin:0;padding:24px;text-align:center;color:#333;background:#fafafa}p{margin:0;max-width:360px}button{font:inherit;padding:10px 20px;border:0;border-radius:999px;background:#3a6ea5;color:#fff}@media (prefers-color-scheme:dark){body{color:#ddd;background:#1e1e1e}}</style></head>
