@@ -3,7 +3,7 @@
 <header class="top"><div class="w"><nav aria-label="Site"><a class="home" href="index.html"><span lang="zh">七夕</span> Qixi</a><a class="try" href="https://app.qixi.app">Try it</a><a href="parts.html">Shared knowledge</a><a href="guide.html" aria-current="page">Guide</a><a href="index.html#download">Download</a><a href="https://github.com/other111email-dev/qixi">Source</a></nav></div></header>
 <main class="page" id="main"><div class="w"><h1>First steps</h1>
 <p>Qixi runs in your browser. This page takes you from signing in to a circuit and a part of your own. You need no experience, and nothing to install.</p>
-<div class="toc"><a href="#in">Get in</a><a href="#example">Open an example</a><a href="#ai">Choose an AI</a><a href="#schematic">Draw a circuit</a><a href="#part">Draw a part</a><a href="#together">Work with others</a><a href="#phone">On a phone</a><a href="#help">When something goes wrong</a></div>
+<div class="toc"><a href="#in">Get in</a><a href="#ai">Choose an AI</a><a href="#example">Open an example</a><a href="#schematic">Draw a circuit</a><a href="#part">Draw a part</a><a href="#together">Work with others</a><a href="#phone">On a phone</a><a href="#help">When something goes wrong</a></div>
 <p class="small jump">Want it on your own computer, or a server of your own? <a href="#own">Run Qixi yourself</a>.</p>
 
 <h2 id="in">Get in</h2>
@@ -14,13 +14,6 @@
 </ol>
 <p class="note">This is a beta, and everybody who is let in works in the same place and sees the same designs. Don't put anything secret there. It has rough edges, and file formats still change.</p>
 
-<h2 id="example">Open an example</h2>
-<ol>
-<li>On the left, click <b>Workspace</b>. In Qixi each design is called a cell, and this is the list of them.</li>
-<li>Type "knob" into <b>Find a cell</b>, look under <b>Examples</b> and open <b>Knob arm</b>. It is the one from our home page.</li>
-<li>In 3D, drag to turn it, right-drag to move it, and scroll to zoom.</li>
-</ol>
-
 <h2 id="ai">Choose an AI</h2>
 <p>You can draw everything by hand. With an AI you can also ask for it in your own words.</p>
 <ol>
@@ -30,8 +23,15 @@
 <li>If you have a key from an AI company, pick <b>Anthropic API, my key</b> or <b>OpenAI-compatible, my key</b>. The company charges you for what you use.</li>
 </ol>
 <p>New here? Click <b>Show me round</b> in the chat. The button is there once an AI is ready.</p>
-<p>What the AI makes is labelled as its work, and you can undo it.</p>
+<p>What the AI makes is labelled as its work, and you can undo it. On <b>Auto</b> it builds without stopping to ask. To look at each change first, open <b>Settings</b> and set <b>Design changes</b> to <b>Propose</b>.</p>
 <p class="note n">The AI you choose receives what you write to it and parts of your design.</p>
+
+<h2 id="example">Open an example</h2>
+<ol>
+<li>On the left, click <b>Workspace</b>. In Qixi each design is called a cell, and this is the list of them.</li>
+<li>Type "knob" into <b>Find a cell</b>, look under <b>Examples</b> and open <b>Knob arm</b>. It is the one from our home page.</li>
+<li>In 3D, drag to turn it, right-drag to move it, and scroll to zoom.</li>
+</ol>
 
 <h2 id="schematic">Draw your first circuit, in Zhinü</h2>
 <p>A battery, a resistor and an LED, all by hand. Use a computer with a keyboard for this one.</p>
@@ -72,8 +72,8 @@
 <h2 id="addons">More tools</h2>
 <p>Some tools stay out of the way until you want them. Open <b>Settings</b>, then <b>Add-ons</b>, and each one says what it is for. On a shared server only its owner can switch them.</p>
 <ul>
-<li>In Zhinü: the layout editor for boards, the fabrication files, and opening Altium, OrCAD and PADS schematics.</li>
-<li>In Niulang: checking that a board fits its enclosure, drawings, and sheet metal.</li>
+<li>In Zhinü: the layout editor for boards and chips, the fabrication files, opening Altium, OrCAD and PADS schematics, the lab, what happens when parts fail (FMEA), and bring-up checklists.</li>
+<li>In Niulang: motion with gravity, checking that a board fits its enclosure, drawings, and sheet metal.</li>
 </ul>
 
 

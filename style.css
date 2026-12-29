@@ -41,7 +41,7 @@ footer{border-top:1px solid var(--line);padding-block:26px;font-size:15px;color:
 .qx-doing{font-size:13px;margin-left:4px}.qx-zoom{margin-left:auto;display:flex;gap:6px}
 .qx .mini,.qx .chip{border:1px solid var(--border);border-radius:99px;background:var(--bar);color:var(--fg);min-height:40px;min-width:40px;padding:4px 14px}.qx .mini{padding:0;font-size:18px}
 .qx .chip.on{background:var(--on);border-color:transparent;background-origin:border-box;color:var(--on-ink)}
-.qx-stage{position:relative;background:var(--bg);flex:1;min-height:0;overflow:hidden;cursor:grab;touch-action:pan-y;user-select:none}.qx-stage:active{cursor:grabbing}
+.qx-stage{position:relative;background:var(--bg);flex:1;min-height:0;overflow:hidden;cursor:grab;touch-action:none;user-select:none}.qx-stage:active{cursor:grabbing}
 .qx-stage canvas,.qx-stage img{position:absolute;inset:0;width:100%;height:100%}.qx-stage img{object-fit:cover}.qx-stage:focus-visible,.qx-pane:focus-visible,.qx-talk:focus-visible{outline-offset:-3px}
 .qx-over{position:absolute;inset:0;pointer-events:none;overflow:hidden}
 .qx-ring,.qx-pointer{position:absolute;left:0;top:0;--c:var(--agent-ink,#0e8a80)}
@@ -79,7 +79,7 @@ footer{border-top:1px solid var(--line);padding-block:26px;font-size:15px;color:
 .room span{border:0;border-radius:4px 99px 99px;background:var(--z);color:var(--on)}.room .p3{background:var(--n)}.room .agent{background:var(--new-text);border-radius:99px}
 .pair{flex-wrap:nowrap;padding:14px}.pair img{width:50%;flex:1;aspect-ratio:1;object-fit:cover;border-radius:10px}.files pre{margin:0;font:16px/1.6 ui-monospace,"DejaVu Sans Mono",Consolas,monospace}
 @media(prefers-reduced-motion:no-preference){.chain span{animation:beat 3s infinite}.chain span:nth-child(2){animation-delay:.35s}.chain span:nth-child(3){animation-delay:.7s}@keyframes beat{0%,24%,to{transform:none}12%{transform:translateY(-9px)}}}
-.new{background:var(--nf)}.three{list-style:none;padding:0;margin:26px 0 0;display:grid;grid-template-columns:repeat(3,1fr);gap:18px}.three li{background:var(--bg);border-radius:14px;padding:20px}.three b{font-size:19px}.three span{display:block;margin-top:6px;color:var(--mut)}
+.pro{background:var(--zf)}.new{background:var(--nf)}.three{list-style:none;padding:0;margin:26px 0 0;display:grid;grid-template-columns:repeat(3,1fr);gap:18px}.three li{background:var(--bg);border-radius:14px;padding:20px}.three.four{grid-template-columns:repeat(4,1fr)}.three b{font-size:19px}.three span{display:block;margin-top:6px;color:var(--mut)}
 .new .btn{background:var(--z);border-color:var(--z);color:var(--on)}.quiet{align-self:center;padding:10px 6px;text-underline-offset:5px}
 #download h2{font-size:clamp(23px,2.4vw,30px)}
 .dl{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:24px}.dl>*{border:1px solid var(--line);border-radius:12px;padding:18px 20px;text-decoration:none;background:var(--bg)}.dl a:hover{border-color:var(--z)}.dl b{display:block;font-size:20px}
@@ -94,8 +94,8 @@ kbd,code{font:.9em ui-monospace,"DejaVu Sans Mono",Consolas,monospace;overflow-w
 .parts b{overflow-wrap:anywhere}.parts details{grid-column:2;color:var(--mut);font-size:16px}.parts summary{cursor:pointer;padding-block:8px;width:fit-content}
 
 .own{border-top:6px solid var(--line);background:var(--zf)}.own .note{background:var(--bg)}.own h2:first-child{margin-top:0}.jump{padding-block:4px}
-@media(max-width:1100px){.qx-body{grid-template-columns:1fr 1fr;grid-template-rows:480px 430px}.qx-3d{grid-column:1/-1}}
-@media(max-width:820px){.dl,.point,.three{grid-template-columns:1fr}.pic{min-height:130px}}
+@media(max-width:1100px){.three.four{grid-template-columns:1fr 1fr}.qx-body{grid-template-columns:1fr 1fr;grid-template-rows:480px 430px}.qx-3d{grid-column:1/-1}}
+@media(max-width:820px){.dl,.point,.three,.three.four{grid-template-columns:1fr}.pic{min-height:130px}}
 @media(max-width:760px){.qx{margin-inline:-10px!important}.qx-tabs{display:flex;gap:6px;overflow:auto;padding:2px}.qx-worktabs{display:none!important}.qx-body{display:flex;flex-direction:column}.qx-3d,.qx-work{height:350px}.qx .qx-tabs .chip{flex:1 0 auto;padding:4px 10px}
 .qx[data-tab="3d"] .qx-work,.qx:not([data-tab="3d"]) .qx-3d{display:none}.qx-chat{height:500px}}
 @media(max-width:560px){body{font-size:16px}.hero{min-height:800px}.hero .txt{padding-bottom:80vw}.hero .quiet{padding-inline:0}nav{gap:0 18px;padding-block:12px}nav .home{width:100%}.parts>li{grid-template-columns:1fr}.parts details{grid-column:1}}
