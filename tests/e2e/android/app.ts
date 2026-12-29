@@ -186,7 +186,7 @@ await check("the page has nothing of the app's in it, and its own files are clos
 });
 
 await check("an invitation pasted in the app signs in and shows Qixi", async () => {
-  await tap(/sign-in link|sign-in#/i, /EditText/);
+  await tap(/^/, /EditText/); // the page has one, and Android reads out no name for it
   type(q.invite("Ada", "editor"));
   await tap(/^Continue$/, /Button/);
   await see(/Sign in as Ada/, /Button/);
