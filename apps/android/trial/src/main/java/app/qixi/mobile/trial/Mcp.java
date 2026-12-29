@@ -107,7 +107,14 @@ final class Mcp {
 
     synchronized List<Json.Obj> tools(String model, Http.Stop stop) throws Said, IOException {
         open(stop);
-        if (stale) list(stop);
+        if (stale) {
+            try {
+                list(stop);
+            } catch (Gone e) {
+                forget(); // the server started again since
+                open(stop);
+            }
+        }
         if (!model.equals(said)) {
             // So that Qixi's history says which model changed a design (Q0046).
             if (has("say_model")) call("say_model", new Json.Obj().with("model", model), stop);
@@ -129,9 +136,15 @@ final class Mcp {
         if (session != null) return;
         if (!connected()) throw new Said("The app isn't connected to your Qixi. Open Setup and paste the setup message.");
         Json.Obj r = ask("initialize", new Json.Obj().with("protocolVersion", VERSION).with("capabilities", new Json.Obj()).with("clientInfo", new Json.Obj().with("name", "qixi-chatgpt-trial").with("version", "0.1")), stop, CALL_MS);
+        boolean whole = false;
+        try {
+            send(new Json.Obj().with("jsonrpc", "2.0").with("method", "notifications/initialized"), -1, stop, CALL_MS);
+            list(stop);
+            whole = true;
+        } finally {
+            if (!whole) forget(); // half a beginning isn't one: the next message begins anew, else it would have no tools
+        }
         instructions = r.str("instructions", "");
-        send(new Json.Obj().with("jsonrpc", "2.0").with("method", "notifications/initialized"), -1, stop, CALL_MS);
-        list(stop);
     }
 
     private void list(Http.Stop stop) throws Said, IOException {
@@ -142,6 +155,7 @@ final class Mcp {
             all.addAll(r.objs("tools"));
             if ((cursor = r.str("nextCursor")) == null) break;
         }
+        if (all.isEmpty()) throw new Said("Qixi named no tools just now. Try again.");
         tools = all;
         stale = false;
     }

@@ -119,6 +119,10 @@ public final class ChatActivity extends Activity {
         talk.setPadding(side / 2, 0, side / 2, side / 2);
         talkRoom = new ScrollView(this);
         talkRoom.addView(talk);
+        // The keyboard takes room away: who was at the end stays there.
+        talkRoom.addOnLayoutChangeListener((v, l, t, r, b, wasL, wasT, wasR, wasB) -> {
+            if (b - t < wasB - wasT && talkRoom.getScrollY() + (wasB - wasT) >= talk.getHeight() - Bar.dp(this, 24)) talkRoom.post(() -> talkRoom.scrollTo(0, talk.getHeight()));
+        });
         all.addView(talkRoom, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
 
         LinearLayout foot = new LinearLayout(this);

@@ -4,7 +4,7 @@
  * Needs a JDK (11 or later) and Qixi's built pages (pnpm --filter @qixi/server-app build:pages).
  */
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { selfSignedCert } from "../../../../packages/server/src/lan.ts";
 import { trialServers } from "../../../../tests/e2e/android/trial-servers.ts";
@@ -37,6 +37,9 @@ try {
   for (let i = 0; i < 40 && !(drawn = look()); i++) await new Promise((ok) => setTimeout(ok, 250));
   console.log(drawn ? "ok    the resistor is in the cell on the server" : "FAILS no resistor on the server");
   bad ||= !drawn;
+  const room = join(s.q.config, "rooms/general/messages.jsonl"), wrote = existsSync(room) && readFileSync(room, "utf8").includes("Hello from the trial");
+  console.log(wrote ? "ok    the message is in General" : "FAILS no message in General");
+  bad ||= !wrote;
   if (bad) console.log(s.q.log().slice(-3000));
 } finally {
   await s.stop();

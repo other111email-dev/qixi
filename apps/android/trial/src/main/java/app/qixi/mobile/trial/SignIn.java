@@ -39,7 +39,19 @@ final class SignIn {
     private static final int SIGN_IN_MS = 10 * 60_000, EARLY_MS = 5 * 60_000, CALL_MS = 20_000;
     private static final Set<String> OVER = new HashSet<>(Arrays.asList("invalid_grant", "invalid_refresh_token", "token_expired", "refresh_token_expired", "refresh_token_invalidated", "refresh_token_reused"));
     static final String SIGNED_OUT = "You aren't signed in with ChatGPT. Open Setup and tap Continue with ChatGPT.";
-    private static final String STRANGE = "OpenAI's answer wasn't complete, so nobody is signed in. Try again.";
+
+    /** `what`: a word of ours, so that a report says where it went wrong. */
+    private static Said strange(String what) {
+        return new Said("OpenAI's answer wasn't complete (" + what + "), so nobody is signed in. Try again.");
+    }
+
+    private static Said wrong(String what) {
+        return new Said("OpenAI's answer couldn't be checked (" + what + "), so nobody is signed in. Try again.");
+    }
+
+    private static String code(String s) {
+        return s != null && s.matches("[a-z0-9_]{1,80}") ? s : null;
+    }
 
     interface Watch {
         /** Shows this address in the phone's browser. */
@@ -190,7 +202,7 @@ final class SignIn {
             }
             String problem = null;
             try {
-                if (q.get("error") != null) throw new Said("access_denied".equals(q.get("error")) ? "You said no to it at OpenAI. Nothing was changed." : "OpenAI ended the sign-in. Try again.");
+                if (q.get("error") != null) throw new Said("access_denied".equals(q.get("error")) ? "OpenAI says that it wasn't allowed (access_denied). Nothing was changed." : "OpenAI ended the sign-in" + (code(q.get("error")) == null ? "" : " (" + code(q.get("error")) + ")") + ". Try again.");
                 take(a, q.get("code"), q.get("client_id"));
             } catch (Said e) {
                 problem = e.getMessage();
@@ -241,17 +253,17 @@ final class SignIn {
     }
 
     private void take(Attempt a, String code, String issued) throws Said, IOException {
-        if (code == null || code.isEmpty()) throw new Said(STRANGE);
-        if (a.client == null ? issued == null || issued.isEmpty() || issued.equals(FIRST_CLIENT) : issued != null && !issued.equals(a.client)) throw new Said(STRANGE);
+        if (code == null || code.isEmpty()) throw strange("no code");
+        if (a.client == null ? issued == null || issued.isEmpty() || issued.equals(FIRST_CLIENT) : issued != null && !issued.equals(a.client)) throw strange("client id");
         String client = a.client == null ? issued : a.client;
         Json.Obj r;
         try {
             r = token("grant_type", "authorization_code", "client_id", client, "code", code, "code_verifier", a.verifier, "redirect_uri", a.redirect(), "resource", OpenAi.API);
         } catch (Said e) {
-            throw "invalid_grant".equals(e.code) ? new Said("OpenAI didn't take the sign-in any more. Try again.") : new Said(e.getMessage() + ". Try again.");
+            throw "invalid_grant".equals(e.code) ? new Said("OpenAI didn't take the sign-in any more (invalid_grant). Try again.") : new Said(e.getMessage() + ". Try again.");
         }
         String account = account(r.str("id_token"), client, a.nonce), tokens = tokens(r, null), before = store.get("account");
-        if (tokens == null) throw new Said(STRANGE);
+        if (tokens == null) throw strange("tokens");
         synchronized (gate) {
             synchronized (this) {
                 if (a.over) return; // cancelled meanwhile: what came isn't kept
@@ -268,19 +280,19 @@ final class SignIn {
 
     /** Whose the ID token is, once everything about it is right. */
     private String account(String token, String client, String nonce) throws Said, IOException {
-        Said wrong = new Said("OpenAI's answer couldn't be checked, so nobody is signed in. Try again.");
         String[] p = token == null ? new String[0] : token.split("\\.", -1);
-        if (p.length != 3) throw wrong;
+        if (p.length != 3) throw wrong("no ID token");
         try {
             Json.Obj head = Json.obj(utf8(p[0])), c = Json.obj(utf8(p[1]));
             String kid = head.str("kid"), keysAt = discovery().str("jwks_uri", "");
-            if (!"RS256".equals(head.str("alg")) || kid == null || !openAis(keysAt)) throw wrong;
-            boolean good = false;
+            if (!"RS256".equals(head.str("alg")) || kid == null || !openAis(keysAt)) throw wrong("key");
+            boolean good = false, known = false;
             try (Http h = Http.call(keysAt, null, null, null, CALL_MS, null)) {
                 for (Json.Obj k : Json.obj(h.all()).objs("keys")) {
                     if (!kid.equals(k.str("kid")) || !"RSA".equals(k.str("kty")) || !"sig".equals(k.str("use", "sig"))) continue;
                     BigInteger n = new BigInteger(1, bytes(k.str("n", ""))), e = new BigInteger(1, bytes(k.str("e", "")));
                     if (n.bitLength() < 2048) continue;
+                    known = true;
                     Signature s = Signature.getInstance("SHA256withRSA");
                     s.initVerify(KeyFactory.getInstance("RSA").generatePublic(new RSAPublicKeySpec(n, e)));
                     s.update((p[0] + "." + p[1]).getBytes(StandardCharsets.US_ASCII));
@@ -290,10 +302,16 @@ final class SignIn {
             Object aud = c.get("aud");
             boolean forUs = client.equals(aud) || (aud instanceof List && ((List<?>) aud).contains(client) && (((List<?>) aud).size() == 1 || client.equals(c.str("azp"))));
             long late = 60; // clocks differ
-            if (!good || !forUs || !OpenAi.ISSUER.equals(c.str("iss")) || c.num("exp", 0) + late < System.currentTimeMillis() / 1000 || !same(c.str("nonce"), nonce) || c.str("sub") == null) throw wrong;
+            if (!known) throw wrong("key");
+            if (!good) throw wrong("signature");
+            if (!OpenAi.ISSUER.equals(c.str("iss"))) throw wrong("issuer");
+            if (!forUs) throw wrong("audience");
+            if (c.num("exp", 0) + late < System.currentTimeMillis() / 1000) throw wrong("time");
+            if (!same(c.str("nonce"), nonce)) throw wrong("nonce");
+            if (c.str("sub") == null) throw wrong("account");
             return c.str("sub");
         } catch (GeneralSecurityException | IllegalArgumentException e) {
-            throw wrong;
+            throw wrong("signature");
         }
     }
 
@@ -335,15 +353,23 @@ final class SignIn {
         if (kept == null) throw new Said(SIGNED_OUT);
         Json.Obj t = Json.obj(kept);
         if (!t.str("access", "").equals(refused) && t.num("ends", 0) - System.currentTimeMillis() > EARLY_MS) return t.str("access");
+        // It is renewed early: until its end the old one does, if OpenAI can't renew it just now.
+        boolean does = !t.str("access", "").equals(refused) && t.num("ends", 0) > System.currentTimeMillis();
         Json.Obj r;
         try {
             r = token("grant_type", "refresh_token", "client_id", store.get("client"), "refresh_token", t.str("refresh"), "resource", OpenAi.API);
         } catch (Said e) {
-            if (e.code == null || !OVER.contains(e.code)) throw new Said(e.getMessage() + ". You're still signed in: try again in a moment.");
+            boolean over = e.code != null && OVER.contains(e.code);
+            if (!over && does) return t.str("access");
+            if (!over) throw new Said(e.getMessage() + ". You're still signed in: try again in a moment.");
             store.put("tokens", null);
             throw new Said("Your ChatGPT sign-in has ended. Open Setup and tap Continue with ChatGPT.");
+        } catch (IOException e) {
+            if (does) return t.str("access");
+            throw e;
         }
         String next = tokens(r, t);
+        if (next == null && does) return t.str("access");
         if (next == null) throw new Said("OpenAI's sign-in gave no answer that could be used: try again in a moment.");
         keep(next);
         if (r.str("scope") != null) store.put("plan", mayUsePlan(r) ? "yes" : "no");
@@ -390,7 +416,7 @@ final class SignIn {
             Json.Obj r = Json.obj(h.all());
             if (h.status == 200) return r;
             String code = r.get("error") instanceof String ? r.str("error") : r.obj("error").str("code");
-            if (code != null && !code.matches("[a-z0-9_]{1,80}")) code = null;
+            code = code(code);
             throw new Said("OpenAI's sign-in answered with an error (" + h.status + (code == null ? "" : ", " + code) + ")", code, h.status);
         }
     }

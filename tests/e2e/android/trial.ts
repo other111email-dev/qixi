@@ -43,11 +43,15 @@ const same = (what: string, is: unknown, want: unknown) => {
 // ---- the screen ----
 
 interface Node { text: string; kind: string; app: string; box: [number, number, number, number] }
+/** Android writes a value that has a " in it between two '. */
 function screen(): Node[] {
   sh("uiautomator dump /sdcard/ui.xml");
   const plain = (s: string) => s.replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n))).replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
-  return [...sh("cat /sdcard/ui.xml").matchAll(/<node ((?:[^>"]|"[^"]*")*)>/g)].map(([, all]) => {
-    const get = (k: string) => plain(new RegExp(`(?:^| )${k}="([^"]*)"`).exec(all!)?.[1] ?? "");
+  return [...sh("cat /sdcard/ui.xml").matchAll(/<node ((?:[^>"']|"[^"]*"|'[^']*')*)>/g)].map(([, all]) => {
+    const get = (k: string) => {
+      const m = new RegExp(`(?:^| )${k}=(?:"([^"]*)"|'([^']*)')`).exec(all!);
+      return plain(m?.[1] ?? m?.[2] ?? "");
+    };
     const box = [...get("bounds").matchAll(/\d+/g)].map(Number) as Node["box"];
     return { text: [get("text"), get("content-desc"), get("hint")].filter(Boolean).join(" | "), kind: get("class"), app: get("package"), box };
   });
@@ -68,6 +72,13 @@ const key = (name: string) => sh(`input keyevent KEYCODE_${name}`);
 let n = 0;
 function shot(name: string): void {
   writeFileSync(join(shots, `${String(++n).padStart(2, "0")}-${name}.png`), execFileSync("adb", ["exec-out", "screencap", "-p"], { maxBuffer: 1 << 26, timeout: 60_000 }));
+}
+
+/** How many colours there are below the app's own bar: an empty window has one or two. */
+function colours(): number {
+  const b = execFileSync("adb", ["exec-out", "screencap"], { maxBuffer: 1 << 26, timeout: 60_000 }), w = b.readUInt32LE(0), h = b.readUInt32LE(4), at = b.length - w * h * 4, seen = new Set<number>();
+  for (let y = Math.round(h * 0.13); y < h * 0.95; y += 3) for (let x = 0; x < w; x += 3) seen.add(b.readUInt32LE(at + (y * w + x) * 4));
+  return seen.size;
 }
 
 /** Something asked of the page in the app's window, as if a finger had just touched it. */
@@ -205,9 +216,26 @@ await check("a sentence changes a design on the server", async () => {
   await write("call check_readability {}", /Readability \d+/);
   await tap(/^Qixi$/, /Button/);
   await until("the cell in the Qixi window", () => page<boolean>(`/Phone cell/i.test(document.body.innerText)`)).catch((e: Error) => console.log(`note  ${e.message}`));
+  // The page's text is there before it is drawn: what counts is what the person sees.
+  const t = Date.now();
+  await until("the page drawn in the Qixi window", () => colours() > 20, 30_000);
+  console.log(`      drawn after ${Date.now() - t} ms`);
+  await sleep(1000);
   shot("the-cell-in-qixi");
+  const shows = await page<boolean>(`(() => { const b = [...document.querySelectorAll("button")].find((b) => /^Show it$/.test(b.textContent.trim())); b?.click(); return !!b; })()`);
+  console.log(`      Show it: ${shows}`);
+  if (shows) {
+    await sleep(4000);
+    shot("shown");
+  }
   await tap(/^Chat$/, /Button/);
   await see(/Readability/);
+});
+
+await check("a message in General, written for the person", async () => {
+  await write(`call rooms_write {"room":"general","text":"Hello from the phone"}`, /Written in room general/);
+  await until("it is in the room", () => readFileSync(join(s.q.config, "rooms/general/messages.jsonl"), "utf8").includes("Hello from the phone"));
+  shot("general");
 });
 
 await check("a limit is said in plain words", async () => {

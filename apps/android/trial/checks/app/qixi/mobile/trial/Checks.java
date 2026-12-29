@@ -79,7 +79,7 @@ final class Checks {
         }
     }
 
-    static final class Seen implements Agent.Look {
+    static class Seen implements Agent.Look {
         final StringBuilder words = new StringBuilder();
         final List<String> done = new ArrayList<>();
 
@@ -97,6 +97,11 @@ final class Checks {
         public void does(String line) {
             done.add(line);
         }
+    }
+
+    /** What goes wrong next (tests/e2e/android/trial-servers.ts). */
+    static void odd(String json) throws IOException {
+        same("so be it", get("https://other.test:7446/made-up?" + java.net.URLEncoder.encode(json, "UTF-8").replace("+", "%20"), null)[0], "200");
     }
 
     public static void main(String[] args) throws Exception {
@@ -152,6 +157,30 @@ final class Checks {
         String after = openai.access(null);
         same("tokens the disk didn't take are kept later, not asked for with a used one", kept.get("tokens").contains(after) && !after.equals(next), true);
 
+        odd("{\"lasts\":60}");
+        String brief = openai.access(after);
+        odd("{\"tokenFails\":{\"status\":503,\"body\":{}}}");
+        same("a token that can't be renewed yet does until its end", openai.access(null), brief);
+        try {
+            openai.access(brief);
+            throw new AssertionError("a refused token went on");
+        } catch (Said e) {
+            has("but not one that was refused", e.getMessage(), "(503)");
+        }
+        odd("{\"tokenFails\":null,\"lasts\":3600}");
+        same("and then it is renewed", !openai.access(null).equals(brief), true);
+        for (String[] w : new String[][] {{"{\"claims\":{\"nonce\":\"x\"}}", "(nonce)"}, {"{\"claims\":{\"iss\":\"x\"}}", "(issuer)"}, {"{\"claims\":{\"aud\":\"x\"}}", "(audience)"}, {"{\"claims\":{\"exp\":9}}", "(time)"},
+            {"{\"claims\":{},\"strangeKey\":true}", "(signature)"}, {"{\"strangeKey\":false,\"tokenFails\":{\"status\":400,\"body\":{\"error\":\"invalid_client\"}}}", "(400, invalid_client)"}}) {
+            odd(w[0]);
+            Memory none = new Memory();
+            Browser x = new Browser();
+            new SignIn(none).start(x);
+            get(x.back(), null);
+            has("a failed sign-in says why", x.end(), w[1]);
+            same("and keeps nothing", none.get("tokens"), null);
+        }
+        odd("{\"tokenFails\":null}");
+
         qixi.connect(m);
         has("connected", qixi.who(), "Connected as Ada, who may edit");
         try {
@@ -162,6 +191,13 @@ final class Checks {
         }
         same("and the connection stays", qixi.connected(), true);
         Seen s = new Seen();
+        odd("{\"mcp\":true}");
+        try {
+            agent.ask("hello", "made-up-large", s, new Http.Stop());
+            throw new AssertionError("answered without tools");
+        } catch (Said e) {
+            System.out.println("ok    a beginning with Qixi that broke off is said: " + e.getMessage());
+        }
         agent.ask("hello", "made-up-large", s, new Http.Stop());
         has("an answer", s.words.toString(), "made-up-large heard: hello");
         s = new Seen();
@@ -178,6 +214,53 @@ final class Checks {
         agent.ask("call check_readability {}", "made-up-large", s, new Http.Stop());
         has("a tool that had to be loaded", String.valueOf(s.done), "check readability");
         System.out.println(s.words.substring(0, Math.min(300, s.words.length())));
+        s = new Seen();
+        agent.ask("call rooms_write {\"room\":\"general\",\"text\":\"Hello from the trial\"}", "made-up-large", s, new Http.Stop());
+        same("rooms_write needs no loading", s.done, "[rooms write…]");
+        has("and wrote", s.words.toString(), "Written in room general");
+        s = new Seen();
+        agent.ask("call decide_proposal {}", "made-up-large", s, new Http.Stop());
+        has("no tool decides for the person", s.words.toString(), "there is no tool named decide_proposal");
+        odd("{\"answer\":\"dotted\"}");
+        s = new Seen();
+        agent.ask("call list_cells", "made-up-large", s, new Http.Stop());
+        same("a tool with the namespace before its name", s.done, "[list cells…]");
+        s = new Seen();
+        agent.ask("call get_bom {}", "made-up-large", s, new Http.Stop());
+        same("also one that had to be loaded", s.done, "[get bom…]");
+        odd("{\"answer\":\"whole\"}");
+        s = new Seen();
+        agent.ask("all at once", "made-up-large", s, new Http.Stop());
+        has("an answer without deltas is shown", s.words.toString(), "heard: all at once");
+        odd("{\"answer\":\"refusal\"}");
+        s = new Seen();
+        agent.ask("something bad", "made-up-large", s, new Http.Stop());
+        same("a refusal is shown", s.words.toString(), "I can't help with that.\n");
+        odd("{\"answer\":null}");
+        Http.Stop during = new Http.Stop();
+        Seen waits = new Seen() {
+            @Override
+            public void does(String line) {
+                super.does(line);
+                if (line.startsWith("rooms wait")) new Thread(() -> {
+                    try {
+                        Thread.sleep(1500);
+                    } catch (InterruptedException e) {
+                        // stop now
+                    }
+                    during.stop();
+                }).start();
+            }
+        };
+        try {
+            agent.ask("call rooms_wait {\"seconds\":20}", "made-up-large", waits, during);
+            throw new AssertionError("went on after Stop");
+        } catch (Said e) {
+            has("Stop during a step says that it may still finish", e.getMessage(), "may still finish");
+        }
+        s = new Seen();
+        agent.ask("hello", "made-up-large", s, new Http.Stop());
+        has("and the chat goes on", s.words.toString(), "heard: hello");
         Http.Stop stop = new Http.Stop();
         stop.stop();
         try {

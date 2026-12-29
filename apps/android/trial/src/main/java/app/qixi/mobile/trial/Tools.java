@@ -14,9 +14,9 @@ import java.util.Set;
 final class Tools {
     static final String FIND = "find_tools", CALL = "call_tool";
     private static final Set<String> ALWAYS = new HashSet<>(Arrays.asList("list_cells", "open_cell", "cell_summary", "get_part", "get_net", "get_selection", "highlight",
-        "create_cell", "search_parts", "place_part", "connect", "add_label", "add_power", "set_field", "check_cell"));
-    /** The app does this one itself. */
-    private static final Set<String> NOT = new HashSet<>(Arrays.asList("say_model"));
+        "create_cell", "search_parts", "place_part", "connect", "add_label", "add_power", "set_field", "check_cell", "rooms_read", "rooms_write"));
+    /** The app says the model itself. The others would let the model say what the person decided, or change Qixi's own settings (Manual to Auto): the person does that in the Qixi window. */
+    private static final Set<String> NOT = new HashSet<>(Arrays.asList("say_model", "decide_proposal", "decide_placement", "record_verdict", "set_preference"));
     private static final int BY_NAME = 15, BY_WORDS = 5;
 
     private List<Json.Obj> all = new ArrayList<>();
@@ -33,7 +33,7 @@ final class Tools {
     void have(List<Json.Obj> tools) {
         all = new ArrayList<>();
         for (Json.Obj t : tools) if (t.str("name") != null && !NOT.contains(t.str("name"))) all.add(t);
-        if (sent != null) return;
+        if (sent != null || all.isEmpty()) return;
         sent = new ArrayList<>();
         List<String> rest = new ArrayList<>();
         for (Json.Obj t : all) {
@@ -61,6 +61,11 @@ final class Tools {
         return names;
     }
 
+    /** A name as the server knows it: models put the namespace before it at times. */
+    static String own(String name) {
+        return name.replaceFirst("^qixi(?:\\.|__|/)", "");
+    }
+
     private Json.Obj find(String name) {
         for (Json.Obj t : all) if (t.str("name").equals(name)) return t;
         return null;
@@ -79,7 +84,7 @@ final class Tools {
         Object asked = args.get("names");
         if (asked instanceof List) {
             for (Object n : ((List<?>) asked).subList(0, Math.min(BY_NAME, ((List<?>) asked).size()))) {
-                Json.Obj t = find(String.valueOf(n));
+                Json.Obj t = find(own(String.valueOf(n)));
                 if (t != null) found.add(t);
                 else say.append("There is no tool named ").append(n).append(". ");
             }
