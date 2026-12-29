@@ -51,7 +51,7 @@ public final class Main extends Activity {
 
     private Intent file(String name) {
         write(name, name.endsWith(".bin") ? new byte[] {(byte) 0x89, 'P', 'N', 'G', 0, (byte) 0xff} : text.getText().toString().getBytes(StandardCharsets.UTF_8));
-        return new Intent(Intent.ACTION_SEND).setType("text/markdown").putExtra(Intent.EXTRA_STREAM, Uri.parse("content://app.qixi.madeup.files/" + name)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        return new Intent(Intent.ACTION_SEND).setType("text/markdown").putExtra(Intent.EXTRA_STREAM, Uri.parse("content://" + getPackageName() + ".files/" + name)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
     }
 
     private void write(String name, byte[] b) {

@@ -49,7 +49,7 @@ jobs:
       - name: What is in it
         run: |
           mkdir out other && cp apps/bbhive/app/build/outputs/apk/release/app-release.apk "out/bbhive-test-$GITHUB_RUN_NUMBER.apk"
-          cp apps/bbhive/madeup/build/outputs/apk/release/madeup-release.apk other/madeup.apk
+          cp apps/bbhive/madeup/build/outputs/apk/*/release/madeup-*-release.apk other/
           tools=$(ls -d "$ANDROID_HOME"/build-tools/36.* | sort -V | tail -1)
           "$tools/apksigner" verify --verbose --print-certs out/*.apk
           "$tools/aapt2" dump badging out/*.apk | tee "$RUNNER_TEMP/badging.txt"
@@ -67,7 +67,7 @@ jobs:
         with:
           name: made-up-ai
           path: other/
-          retention-days: 3
+          retention-days: 1
           if-no-files-found: error
 
   code:
@@ -163,7 +163,8 @@ jobs:
         timeout-minutes: 20
         run: |
           adb install "$RUNNER_TEMP"/apk/*.apk
-          adb install "$RUNNER_TEMP"/other/madeup.apk
+          adb install "$RUNNER_TEMP"/other/madeup-plain-release.apk
+          adb install "$RUNNER_TEMP"/other/madeup-known-release.apk
           adb logcat -c
           node tests/e2e/bbhive/phone.ts "$RUNNER_TEMP/certs" "$RUNNER_TEMP/pictures"
       - name: What the phone said

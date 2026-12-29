@@ -29,12 +29,13 @@ final class Words {
     }
 
     private static final List<String> USUAL = List.of("ChatGPT", "Gemini", "Claude");
-    /** Apps we know by their id. */
-    private static final Map<String, String> APPS = Map.of("com.openai.chatgpt", "ChatGPT", "com.google.android.apps.bard", "Gemini", "com.anthropic.claude", "Claude");
+    /** Apps we know, by their id on Google Play (looked up there on 2026-12-29, each with its maker) and plain name. Also in the manifest. */
+    static final List<Map.Entry<String, String>> APPS = List.of(Map.entry("com.openai.chatgpt", "ChatGPT"), Map.entry("com.google.android.apps.bard", "Gemini"), Map.entry("com.anthropic.claude", "Claude"), Map.entry("ai.perplexity.app.android", "Perplexity"));
 
     /** Null: not one we know. */
     static String app(String id) {
-        return id == null ? null : APPS.get(id);
+        for (Map.Entry<String, String> a : APPS) if (a.getKey().equals(id)) return a.getValue();
+        return null;
     }
 
     /** The names to choose from: the app that something was given to last, as its answer comes next; those used last; the usual ones. */

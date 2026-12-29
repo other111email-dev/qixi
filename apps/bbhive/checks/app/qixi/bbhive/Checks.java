@@ -59,7 +59,7 @@ final class Checks {
         return m;
     }
 
-    private static void words() throws Said {
+    private static void words() throws Exception {
         Instant now = Instant.parse("2026-12-29T10:00:00Z");
         String md = "# Plan\r\n\r\n- one\r\n- **two**\r\n\r\n```c\r\nint x;\r\n```\r\n";
         List<Rooms.Post> p = Words.pack("ChatGPT", "Ben", md, null, 8000, true, now);
@@ -121,6 +121,7 @@ final class Checks {
 
         ok("the names: whom something was given to, then those used last", Words.names("Gemini", Words.used(Words.used("", "Claude"), "Perplexity")).equals(List.of("Gemini", "Perplexity", "Claude", "ChatGPT")) && Words.names(null, "").equals(List.of("ChatGPT", "Gemini", "Claude")));
         ok("which app it was", "Gemini".equals(Words.app("com.google.android.apps.bard")) && Words.app("app.qixi.madeup") == null && Words.app(null) == null);
+        for (Map.Entry<String, String> x : Words.APPS) ok("the manifest asks for " + x.getValue(), Files.readString(Path.of("apps/bbhive/app/src/main/AndroidManifest.xml")).contains("<package android:name=\"" + x.getKey() + "\" />"));
         long t0 = System.nanoTime();
         ok("a long row of spaces takes no time", Words.tidy("\n\na" + " ".repeat(400_000) + "b \n\t ").length() == 400_002 && System.nanoTime() - t0 < 1_000_000_000L);
         List<String> people = List.of("Ben", "Mei", "Mei Lin", "George");

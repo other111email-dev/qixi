@@ -8,7 +8,7 @@
         </intent>
     </queries>
 
-    <application android:label="Made-up AI" android:theme="@android:style/Theme.DeviceDefault.DayNight">
+    <application android:label="${label}" android:theme="@android:style/Theme.DeviceDefault.DayNight">
         <activity android:name=".Main" android:exported="true" android:launchMode="singleTask">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -20,6 +20,14 @@
                 <data android:mimeType="text/plain" />
             </intent-filter>
         </activity>
-        <provider android:name=".Files" android:authorities="app.qixi.madeup.files" android:exported="false" android:grantUriPermissions="true" />
+        <!-- One more place that takes a text; the test turns it on. -->
+        <activity-alias android:name=".Second" android:enabled="false" android:exported="true" android:label="Second entry" android:targetActivity=".Main">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity-alias>
+        <provider android:name=".Files" android:authorities="${applicationId}.files" android:exported="false" android:grantUriPermissions="true" />
     </application>
 </manifest>

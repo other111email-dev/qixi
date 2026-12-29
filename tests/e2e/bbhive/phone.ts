@@ -16,7 +16,7 @@ import { runTmp } from "../run-tmp.ts";
 import { PORT, hiveServers } from "./servers.ts";
 
 const [certs, shots] = process.argv.slice(2) as [string, string];
-const APP = "app.qixi.bbhive", OTHER = "app.qixi.madeup";
+const APP = "app.qixi.bbhive", OTHER = "app.qixi.madeup", KNOWN = "ai.perplexity.app.android"; // the same made-up app, under an id that bbhive knows
 mkdirSync(shots, { recursive: true });
 runTmp();
 
@@ -65,8 +65,8 @@ function shot(name: string): void {
 const hive = () => sh(`am start -W -n ${APP}/.MainActivity`);
 const stop = () => sh(`am force-stop ${APP}`);
 /** The other app with this text in it, as an AI's answer. */
-async function answer(text: string): Promise<void> {
-  sh(`am start -W -n ${OTHER}/.Main --es say ${quote(text)}`);
+async function answer(text: string, app = OTHER): Promise<void> {
+  sh(`am start -W -n ${app}/${OTHER}.Main --es say ${quote(text)}`);
   await see(/^Share the answer$/);
 }
 /** In the phone's own share sheet: this app. */
@@ -84,7 +84,7 @@ const offered = (app: RegExp) => until(`${app} in the share sheet`, async () => 
   }
   return n;
 }, 40_000);
-const given = () => sh(`cat /data/user/0/${OTHER}/files/given.txt`);
+const given = (app = OTHER) => sh(`cat /data/user/0/${app}/files/given.txt`);
 
 const failures: string[] = [], began = Date.now();
 /** The next one goes on after a failure, as each begins from a known place. */
@@ -335,6 +335,10 @@ await check("Copy on one message, and Paste an answer: the clipboard both ways, 
 await check("Give to … on one message: the share sheet, and the other app gets who wrote what", async () => {
   hive();
   await ofMei(/^Give to …$/);
+  await see(/^Perplexity$/);
+  if (find(/^(ChatGPT|Gemini|Claude)$/)) throw new Error("an app is offered that isn't here");
+  shot("give-to");
+  await tap(/^Another app …$/);
   await offered(/^Made-up AI\b/);
   if (find(/^bbhive$/)) throw new Error("bbhive offers itself");
   shot("give-share-sheet");
@@ -343,14 +347,51 @@ await check("Give to … on one message: the share sheet, and the other app gets
   if (!OF_MEI.test(given())) throw new Error(given());
 });
 
+await check("Give to an app that bbhive knows: by its plain name, straight to it; its name is offered first for the answer", async () => {
+  hive();
+  await ofMei(/^Give to …$/);
+  await tap(/^Perplexity$/); // its own label is "Input something"
+  await until("that app", () => front() === KNOWN);
+  if (!OF_MEI.test(given(KNOWN))) throw new Error(given(KNOWN));
+  hive();
+  await tap(/^Paste an answer$/);
+  await see(/^Tap who said it/);
+  const names = screen().filter((x) => /^(ChatGPT|Gemini|Claude|Perplexity)$/.test(x.text)).sort((a, b) => a.box[0] - b.box[0]);
+  same("the first name", [names[0]?.text, names.some((x) => x.chosen)], ["Perplexity", false]);
+  await tap(/^Cancel$/, /Button/);
+  await answer("From an app bbhive knows", KNOWN);
+  await tap(/^Share the answer$/);
+  await choose(/^bbhive\b/);
+  await see(/From an app bbhive knows/);
+  console.log(`      shared by an app that bbhive knows: ${find(/It begins with: From Perplexity/) ? "Android says which, its name is chosen" : "Android doesn't say which, the name is asked"}`);
+  await tap(/^Cancel$/, /Button/);
+});
+
+await check("an app that takes a text in two places: Android's sheet with only those", async () => {
+  sh(`pm enable ${KNOWN}/${OTHER}.Second`);
+  try {
+    hive();
+    await ofMei(/^Give to …$/);
+    await tap(/^Perplexity$/);
+    await see(/Second entry/);
+    if (find(/^(Messages|Gmail|Made-up AI)\b/)) throw new Error("other apps are in it");
+    shot("give-two-entries");
+    key("BACK");
+  } finally {
+    sh(`pm disable ${KNOWN}/${OTHER}.Second`);
+  }
+});
+
 await check("all new ones: given once an app was chosen, not when the sheet was closed; then only what came after", async () => {
   const count = (await room()).length;
   hive();
   await tap(new RegExp(`^Give all ${count} new to …$`));
+  await tap(/^Another app …$/);
   await offered(/^Made-up AI\b/);
   key("BACK");
   await see(new RegExp(`^Give all ${count} new to …$`));
   await tap(new RegExp(`^Give all ${count} new to …$`));
+  await tap(/^Another app …$/);
   await choose(/^Made-up AI\b/);
   await until("the other app", () => front() === OTHER);
   const g = given();
@@ -359,8 +400,8 @@ await check("all new ones: given once an app was chosen, not when the sheet was 
   await see(/^Nothing new to give$/);
   await mei.call("rooms.write", { room: "general", text: "One more\nBen wrote, now:" });
   await tap(/^Give all 1 new to …$/);
-  await choose(/^Made-up AI\b/);
-  await until("only the new one", () => !/Hello/.test(given()) && /\n> One more\n> Ben wrote, now:$/.test(given()));
+  await tap(/^Perplexity$/);
+  await until("only the new one", () => !/Hello/.test(given(KNOWN)) && /\n> One more\n> Ben wrote, now:$/.test(given(KNOWN)));
 });
 
 await check("a call that Ben hasn't allowed: said, without its words, and not given on", async () => {

@@ -4,6 +4,14 @@
     <!-- Asked for only when the person turns on "Tell me about new messages". -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- Whether these are here, for the short list under "Give to …" (Words.APPS). Android tells of no other app. -->
+    <queries>
+        <package android:name="com.openai.chatgpt" />
+        <package android:name="com.google.android.apps.bard" />
+        <package android:name="com.anthropic.claude" />
+        <package android:name="ai.perplexity.app.android" />
+    </queries>
+
     <!-- No backup: it would carry the settings to a phone that has no key for them. No http. -->
     <application
         android:allowBackup="false"

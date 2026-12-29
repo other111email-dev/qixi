@@ -1,5 +1,6 @@
 // "Made-up AI": stands in for ChatGPT or Gemini in the emulated phone (tests/e2e/bbhive). It shares a text or a file and shows what
-// it is given. Never given to anybody.
+// it is given. Never given to anybody. `known` is the same under the id of an app that bbhive knows (Perplexity's), with a label
+// that isn't its name, as Gemini's isn't: so bbhive itself has nothing in it that is there for a test.
 plugins { id "com.android.application" }
 
 android {
@@ -9,6 +10,11 @@ android {
         applicationId = "app.qixi.madeup"
         minSdk = 29
         targetSdk = 36
+    }
+    flavorDimensions = ["who"]
+    productFlavors {
+        plain { dimension = "who"; manifestPlaceholders = [label: "Made-up AI"] }
+        known { dimension = "who"; applicationId = "ai.perplexity.app.android"; manifestPlaceholders = [label: "Input something"] }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

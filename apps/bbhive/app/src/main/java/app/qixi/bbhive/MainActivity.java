@@ -4,9 +4,12 @@ import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.PendingIntent;
+import android.content.ActivityNotFoundException;
 import android.content.ComponentName;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.content.pm.ShortcutInfo;
 import android.content.pm.ShortcutManager;
 import android.graphics.Typeface;
@@ -637,18 +640,65 @@ public final class MainActivity extends Activity {
                 else new AlertDialog.Builder(this).setTitle("Not all of it").setMessage(done + "\n\n" + missing).setPositiveButton("OK", null).show();
                 return;
             }
-            if (missing.isEmpty()) sheet(from, g.text, last);
-            else new AlertDialog.Builder(this).setTitle("Not all of it").setMessage(missing).setNegativeButton("Cancel", null).setPositiveButton("Give these to …", (x, w) -> sheet(from, g.text, last)).show();
+            if (missing.isEmpty()) to(from, g.text, last);
+            else new AlertDialog.Builder(this).setTitle("Not all of it").setMessage(missing).setNegativeButton("Cancel", null).setPositiveButton("Give these to …", (x, w) -> to(from, g.text, last)).show();
         });
     }
 
-    /** `last`: up to there they count as given on, once an app was chosen. */
-    private void sheet(Rooms.RoomSummary from, String text, String last) {
-        Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text);
+    /** The AI apps that are here, by their plain names: in Android's own sheet some carry a label nobody knows them by. */
+    private void to(Rooms.RoomSummary from, String text, String last) {
+        List<Map.Entry<String, String>> here = new ArrayList<>();
+        for (Map.Entry<String, String> a : Words.APPS) if (!entries(a.getKey()).isEmpty()) here.add(a);
+        if (here.isEmpty()) {
+            sheet(from, text, last, null);
+            return;
+        }
+        String[] t = new String[here.size() + 1];
+        for (int i = 0; i < here.size(); i++) t[i] = here.get(i).getValue();
+        t[here.size()] = "Another app …";
+        new AlertDialog.Builder(this).setTitle("Give to").setItems(t, (d, i) -> {
+            if (i == here.size()) sheet(from, text, last, null);
+            else straight(from, text, last, here.get(i));
+        }).show();
+    }
+
+    private static Intent words(String text) {
+        return new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text);
+    }
+
+    /** Where this app takes a text. */
+    @SuppressWarnings("deprecation")
+    private List<ComponentName> entries(String app) {
+        List<ComponentName> all = new ArrayList<>();
+        for (ResolveInfo r : getPackageManager().queryIntentActivities(words("").setPackage(app), PackageManager.MATCH_DEFAULT_ONLY))
+            if (r.activityInfo.exported && r.activityInfo.permission == null) all.add(new ComponentName(r.activityInfo.packageName, r.activityInfo.name));
+        return all;
+    }
+
+    /** To that app itself. If it takes a text in several places, nothing says which of them opens a chat: the sheet with only those. */
+    private void straight(Rooms.RoomSummary from, String text, String last, Map.Entry<String, String> app) {
+        List<ComponentName> all = entries(app.getKey());
+        if (all.size() != 1) {
+            sheet(from, text, last, all.isEmpty() ? null : app.getKey());
+            return;
+        }
+        try {
+            startActivity(words(text).setComponent(all.get(0)));
+        } catch (ActivityNotFoundException | SecurityException e) {
+            sheet(from, text, last, null);
+            return;
+        }
+        SharedPreferences.Editor e = work.kept.edit().putString("gave", app.getValue());
+        if (last != null) e.putString("given " + from.id, last);
+        e.apply();
+    }
+
+    /** Android's own. `last`: up to there they count as given on, once an app was chosen. `only`: this app's entries. */
+    private void sheet(Rooms.RoomSummary from, String text, String last, String only) {
         // Android adds which app was chosen, so this one can't be sealed; it goes to a class of our own only.
         Intent given = new Intent(this, GivenReceiver.class);
         if (last != null) given.putExtra("room", from.id).putExtra("message", last);
-        Intent sheet = Intent.createChooser(send, "Give to", PendingIntent.getBroadcast(this, 1, given, PendingIntent.FLAG_CANCEL_CURRENT | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0)).getIntentSender());
+        Intent sheet = Intent.createChooser(words(text).setPackage(only), "Give to", PendingIntent.getBroadcast(this, 1, given, PendingIntent.FLAG_CANCEL_CURRENT | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0)).getIntentSender());
         sheet.putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, new ComponentName[] {new ComponentName(this, PostActivity.class)});
         startActivity(sheet);
     }
