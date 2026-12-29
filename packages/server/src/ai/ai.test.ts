@@ -116,7 +116,7 @@ describe("nobody may use an AI until the owner says so", () => {
     expect(JSON.stringify(s)).not.toMatch(/claude-opus|claude-code/);
     expect(s.claudeCode).toEqual({ installed: false, loggedIn: false });
     expect(await why(mei.call("ai.choose", { choice: "computer" }))).toMatch(/isn't open to you/);
-    for (const m of ["ai.state", "ai.key.save", "ai.person", "ai.off", "ai.more", "ai.offered"] as const) expect(await why(mei.call(m, {} as never)), m).toMatch(/Q0058|server admin/);
+    for (const m of ["ai.state", "ai.key.save", "ai.person", "ai.off", "ai.more", "ai.offered"] as const) expect(await why(mei.call(m, {} as never)), m).toMatch(/Q0058|owner/);
   });
 });
 
@@ -177,7 +177,7 @@ describe("the server's AIs", () => {
     // An editor's reaches no file of the server's disk and no setting of the owner's.
     for (const q of ['call read_schematic_image {"image":"img-1"}', 'call look_at_original {"path":"/etc/passwd"}', 'call set_preference {"claudeCodeMode":"auto"}']) {
       const r = await ask(mei, q);
-      expect(r.results.join(), q).toMatch(/server admin|Error/);
+      expect(r.results.join(), q).toMatch(/owner of this Qixi|Error/);
       expect(r.results.join(), q).not.toContain("root:");
     }
     const e = await ask(mei, 'call create_cell {"name":"By the chat"}');

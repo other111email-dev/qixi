@@ -132,7 +132,7 @@ export function textHandlers(host: TextHost): TextHandlers {
       ?? (bytes.length > rule.max ? `This file is over ${rule.max / 1024} KB, too big to change here` : undefined)
       ?? (!host.edits(client) ? "You can look at this Qixi's files, not change them" : undefined)
       ?? (isAgentRules(full) && !host.owner(client) ? RULES_ARE_OWNERS : undefined)
-      ?? ((library || rule.verilog) && !host.owner(client) ? (rule.verilog ? "Verilog is a program on the computer Qixi runs on: only the server admin changes it" : "Only the server admin changes library cells") : undefined);
+      ?? ((library || rule.verilog) && !host.owner(client) ? (rule.verilog ? "Verilog is a program on the computer Qixi runs on: only the owner of this Qixi changes it" : "Only the owner of this Qixi changes library cells") : undefined);
     const last = inCell ? fileHistory(cell).reverse().find((e) => e.file === rel) : undefined;
     const written: Written | undefined = last && { by: last.by, at: last.at, ...(last.why ? { why: last.why } : {}), ...(last.hash === hash ? {} : { since: true }) };
     return { text, hash, ...(readOnly ? { readOnly } : rule.note ? { note: rule.note } : {}), ...(written ? { written } : {}), full, cell: cell ?? "", rel, rule, mode: s.mode & 0o777 };

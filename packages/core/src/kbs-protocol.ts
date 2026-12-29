@@ -18,12 +18,6 @@ export interface KbMine {
   /** Of one made together: the others' names, and who keeps it, when that is somebody else. */
   others?: string[];
   keeper?: string;
-  /** The server admin paused it (Q0141): everybody in it looks, nobody changes anything. */
-  paused?: true;
-  /** The shared one, for somebody who isn't in it: everybody on the server may look (Q0142). */
-  looks?: true;
-  /** They only look, and may copy a project out of it all the same. Whoever edits may always. */
-  copies?: true;
 }
 export interface KbsMine {
   person: string;
@@ -68,35 +62,9 @@ export type KbsAsk =
    * A project to another one the person is in (Q0118): `move` also takes it out of `id`, for who keeps that. `sure`: they
    * were told what stays behind and points at it.
    */
-  | { do: "carry"; id: string; project: string; to: string; move: boolean; sure?: boolean }
-  /** The server admin's three (Q0141 to Q0143): the list; stopping one or letting it go on; the settings, those that are given. */
-  | { do: "server" }
-  | { do: "pause"; id: string; on: boolean }
-  | { do: "settings"; everybodyLooks?: boolean; mostInOne?: number; mostThrough?: number };
-/** One knowledge base as the server admin sees it. Never what is in it, nor who else is in it. */
-export interface KbOnServer {
-  id: string;
-  /** None for a private one: only that somebody has one. */
-  name?: string;
-  kind: KbMine["kind"];
-  /** Who owns it; nobody, when they were removed from the server. */
-  owners: string[];
-  /** On the disk, with its settings, trash and chats. */
-  bytes?: number;
-  /** The day it was last open. */
-  used?: string;
-  /** Since when. */
-  paused?: string;
-}
-export interface KbsServer {
-  kbs: KbOnServer[];
-  everybodyLooks: boolean;
-  mostInOne: number;
-  /** How many may come to the server through one person who isn't an admin; absent: this Qixi can't set it. */
-  mostThrough?: number;
-}
+  | { do: "carry"; id: string; project: string; to: string; move: boolean; sure?: boolean };
 /** What POST answers. `link`: shown once. `stays`: nothing was done yet: what would stay and point at a project that moves. */
-export type KbsAnswer = KbsMine & { made?: string; link?: { person: string; url: string; expires: string }; people?: KbPeople; carried?: KbCarried; stays?: string[]; server?: KbsServer };
+export type KbsAnswer = KbsMine & { made?: string; link?: { person: string; url: string; expires: string }; people?: KbPeople; carried?: KbCarried; stays?: string[] };
 /** `gone`: it isn't in the first one any more. `notes`: what to know about it. */
 export interface KbCarried {
   id: string;

@@ -100,7 +100,7 @@ export class ServerPage {
     const floor = this.h.floor();
     if (disk && floor !== undefined) {
       // With several knowledge bases a number here would say how much the others hold (Q0119).
-      if (disk.free < floor) out.push({ kind: "disk", text: `The disk is nearly full (${gb(disk.free)} free): only server admins can write until there is room.` });
+      if (disk.free < floor) out.push({ kind: "disk", text: `The disk is nearly full (${gb(disk.free)} free): only owners can write until there is room.` });
       else if (disk.free < 2 * floor) out.push({ kind: "disk", text: `The disk is filling up: ${gb(disk.free)} free. ${severalKbs() ? "When only the next backup still fits" : `Below ${gb(floor)}, one more backup's worth`}, only owners can write.` });
     }
     if (this.h.niulangOff()) out.push({ kind: "niulang", text: "Niulang (mechanics, and the breadboard view) is off in this knowledge base: people you invite don't see it. Turning it on brings Motion too, which the example Pendulum needs." });

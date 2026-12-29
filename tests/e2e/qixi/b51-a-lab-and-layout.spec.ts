@@ -41,7 +41,7 @@ test("Layout and Lab for everyone, and the Lab says whose instruments these are"
   await expect(button(mei, "Layout")).toBeVisible();
   await expect(button(mei, "3D")).toBeVisible();
   await button(mei, "Lab").click();
-  await expect(mei.getByRole("region", { name: "Scopes on people's desks" })).toContainText("This server's own instruments are the server admin's");
+  await expect(mei.getByRole("region", { name: "Scopes on people's desks" })).toContainText("This Qixi's own instruments are its owner's");
   await expect(mei.getByTestId("bench-place")).toHaveCount(0);
   await mei.screenshot({ path: `${SHOTS}/editor-bar.png` });
 });

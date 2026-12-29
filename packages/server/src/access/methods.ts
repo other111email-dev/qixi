@@ -163,7 +163,7 @@ export const METHOD_ACCESS = {
 export const LONG_WORK: ReadonlySet<string> = new Set<keyof Methods>([
   "layout.route.plan", "layout.route.autoroute", "layout.route.exportDsn", "layout.fab.write", "fab.jlc", "layout.drc.run", "layout.pour.fill", "layout.review", "layout.autoplace", "layout.step", "layout.exportKicad",
   "cell.export", "cell.exportPdf", "faults.generate", "faults.fmeaReport", "parasitics.run", "knowledge.wikiExport", "kb.check",
-  "project.copy.make", "addons.tool.run", "tasks.changes", "datasheet.read", "models3d.check", "models3d.generate",
+  "project.copy.make", "addons.tool.run", "tasks.changes",
 ]);
 
 /** Kept in the chats, whatever the person's level: counted as written, and refused on a full disk. */
@@ -178,7 +178,7 @@ export const EVENT_ACCESS = {
 } as const satisfies Record<keyof Events, MethodAccess>;
 
 const refuse = (what: string): never => {
-  throw new AccessRefusal(`${what} is for the server admin only`);
+  throw new AccessRefusal(`${what} is for the owner of this Qixi only`);
 };
 
 /**
@@ -201,8 +201,6 @@ export interface GuardContext {
   jobBy(id: string): string | undefined;
   /** Kept by this person for themselves, from a scope that not everybody sees (Q0116). */
   own?(rel: string): boolean;
-  /** They own this knowledge base (Q0140). */
-  keeps?: boolean;
 }
 
 type P = Record<string, unknown>;
@@ -254,7 +252,7 @@ export const GUARDS: Partial<Record<keyof Methods, (params: P, c: GuardContext) 
   },
   "jobs.cancel": (p, c) => {
     const by = c.jobBy(String(p["id"]));
-    if (by !== undefined && by !== c.person && !c.keeps) refuse("Stopping someone else's job");
+    if (by !== undefined && by !== c.person) refuse("Stopping someone else's job");
   },
 };
 

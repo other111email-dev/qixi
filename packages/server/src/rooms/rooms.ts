@@ -38,8 +38,6 @@ export interface RoomsHost {
   /** The knowledge base, whose threads these are. */
   kb(): string | undefined;
   who(connection: string): RoomsWho | undefined;
-  /** Somebody who only looks at the shared knowledge base (Q0142): for them there are no rooms, and nobody in them. */
-  onlyLooks?(connection: string): boolean;
   /** Everybody who may connect here; undefined: nobody signs in. */
   people(): (Whom & { level: AccessLevel })[] | undefined;
   /** What is connected now; `called`: when it last asked for something. */
@@ -447,11 +445,10 @@ export class Rooms {
 
   handlers(): RoomsHandlers {
     const edits = (w: RoomsWho) => {
-      if (w.level === "viewer") throw new Error(`You have the permission Viewer here: you can read the threads of this knowledge base${this.host.general ? ", and write in General" : ""}`);
+      if (w.level === "viewer") throw new Error(`You have the permission View here: you can read the threads of this knowledge base${this.host.general ? ", and write in General" : ""}`);
     };
     return {
       "rooms.list": (_p, c) => {
-        if (this.host.onlyLooks?.(c.id)) return { rooms: [], quiet: true, mayStart: false, whenCalled: "ask" };
         const w = this.who(c), rooms = this.all(), people = this.host.people();
         return {
           rooms: rooms.map((r) => this.summary(r, w)), mayStart: w.level !== "viewer" && !!this.threadFolder(), whenCalled: this.people().get(w).whenCalled ?? "ask",
@@ -475,7 +472,7 @@ export class Rooms {
         if (!general) edits(w);
         const words = typeof text === "string" ? text.normalize("NFC").replace(/\r\n?/g, "\n").replace(ODD, "").trim() : "";
         if (words.length > MOST.text) throw new Error(`That is ${words.length} characters, and a message may have ${MOST.text}: put it into a file and say in a sentence what it is`);
-        if (Array.isArray(files) && files.length && w.level === "viewer") throw new Error("You have the permission Viewer here: you can write, but not add files");
+        if (Array.isArray(files) && files.length && w.level === "viewer") throw new Error("You have the permission View here: you can write, but not add files");
         const did = w.program !== undefined && Array.isArray(helpers) ? helpers.slice(0, MOST.helpers).map((h) => line(h, 200)).filter(Boolean) : [];
         const calls = this.callsIn(words, r, w);
         this.brake(w, calls);

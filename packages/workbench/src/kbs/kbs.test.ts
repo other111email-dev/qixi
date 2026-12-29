@@ -60,13 +60,6 @@ it("another one opens in the same app", async () => {
 
 it("a project's menu: a copy for who edits both, a move also for who owns this one, nothing elsewhere", async () => {
   const { projectMenu } = await at("/");
-  // Out of one they only look at, when everybody may copy from it: into their own in one step. Not out of another one, and nothing goes out of a paused one but a copy.
-  const looks = { ...shared, level: "viewer" as const, keeps: false, looks: true as const, copies: true as const };
-  const labels = (kbs: KbMine[], here: string) => projectMenu({ person: "Ann", kbs, deleted: [] }, here, { group: "kb", path: "projects/arm" }).map((x) => x.label);
-  expect(labels([looks], "shared")).toEqual(["Copy to my own"]);
-  expect(labels([looks, own], "shared")).toEqual(["Copy to my own", "Copy to…"]);
-  expect(labels([{ ...looks, copies: undefined as never }, own], "shared")).toEqual([]);
-  expect(labels([own, { ...robot, keeps: true, paused: true, level: "viewer", copies: true }], robot.id)).toEqual(["Copy to my own", "Copy to…"]);
   const menu = (m: KbsMine | undefined, here: string, path = "projects/arm", group = "kb") => projectMenu(m, here, { group, path }).map((x) => `${x.label} ${x.note}`);
   expect(menu(all, "own1")).toEqual(["Move to… It leaves Ben's own", "Copy to… Then there are two"]);
   expect(menu(all, "abc")).toEqual(["Copy to… Then there are two"]);

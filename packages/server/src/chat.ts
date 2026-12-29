@@ -593,7 +593,7 @@ export class ChatHost {
       // All of Claude Code (Qixi Q0015): its cwd is the knowledge base (scratch/ set up there), its mode the chat's.
       const kb = this.kb();
       const claude = route.computer && route.config.provider === "claude-code";
-      if (route.config.provider === "claude-code" && !claude) throw new Error("Claude Code runs for the server admin only"); // never on a server for someone else
+      if (route.config.provider === "claude-code" && !claude) throw new Error("Claude Code runs for the owner of this Qixi only"); // never on a server for someone else
       if (kb && claude) ensureScratch(kb);
       const state = { mode: this.pendingModes.get(clientId) ?? this.defaultMode(human.id) };
       this.pendingModes.delete(clientId);

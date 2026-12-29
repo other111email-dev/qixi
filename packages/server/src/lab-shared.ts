@@ -8,7 +8,7 @@
  *   by the driver. Nothing they send becomes a path, a command or HTML.
  * - The end of the tab's connection, or a tab that doesn't answer, ends the instrument for everybody at once.
  * - Who sees an instrument and who changes it is the sharer's choice, by people's ids here. To everybody else it isn't
- *   there: no list, count, event or error tells of it. Being the server admin gives nothing.
+ *   there: no list, count, event or error tells of it. Being the owner of this Qixi gives nothing.
  * - The server's own instruments (lab.ts) are never reached from here, and nothing here is written but a capture.
  */
 import { randomUUID } from "node:crypto";
@@ -788,7 +788,7 @@ export class SharedLab {
             const measured: LabMeasured[] = [];
             for (const w of waves) (await breath(), measured.push(measuredOf(w)));
             await breath();
-            return { path: rec.path, plot: { ...rec.plot, title: name }, measured, text: `Kept a trace of ${name} as ${rec.path}. ${describeWaves(waves, labels)}${all ? "" : " Only you can open it here, and the server admin, whose disk it is on."}` };
+            return { path: rec.path, plot: { ...rec.plot, title: name }, measured, text: `Kept a trace of ${name} as ${rec.path}. ${describeWaves(waves, labels)}${all ? "" : " Only you can open it here, and the owner of this Qixi, whose disk it is on."}` };
           });
         } finally {
           this.keeping.delete(key);

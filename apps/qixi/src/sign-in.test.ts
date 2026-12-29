@@ -113,8 +113,8 @@ describe("the installed Qixi's server", () => {
     expect(await why(v.call("niulang.items.list" as never, {} as never))).toBe("");
     for (const m of names) {
       const level = niulangAccess(m, {});
-      if (level !== "viewer") expect(await why(v.call(m as never, {} as never)), m).toMatch(/editor|server admin/);
-      if (level === "owner") expect(await why(e.call(m as never, {} as never)), m).toMatch(/server admin/);
+      if (level !== "viewer") expect(await why(v.call(m as never, {} as never)), m).toMatch(/editor|owner/);
+      if (level === "owner") expect(await why(e.call(m as never, {} as never)), m).toMatch(/owner/);
     }
     v.close();
     e.close();

@@ -385,56 +385,6 @@ describe("a project goes to another one (Q0118)", () => {
   }, 90_000);
 });
 
-describe("everybody may look at the shared one (Q0142)", () => {
-  it("they see its cells and none of its people, change nothing, and take a copy of a project home that says what it is a copy of", async () => {
-    const was = belongs["shared"]!, wasAnn = belongs[ann.id]!;
-    belongs["shared"] = [...was, { id: id["Ann"]!, level: "viewer", looks: true }];
-    belongs[ann.id] = [{ id: id["Ann"]!, level: "editor", keeps: true }];
-    kbs.setSettings({ everybodyLooks: true });
-    const ask = (a: KbsAsk) => new Promise<KbsAnswer & { error?: string }>((ok, no) => {
-      const r = request({ host: "127.0.0.1", port: f.port, path: "/api/kbs", method: "POST", agent: false, headers: { ...PROXY, cookie: cookie["Ann"]!, origin: ORIGIN, "content-type": "application/json" } }, (res) => {
-        let body = "";
-        res.on("data", (d) => (body += d));
-        res.on("end", () => ok(JSON.parse(body) as KbsAnswer & { error?: string }));
-      });
-      r.on("error", no);
-      r.end(JSON.stringify(a));
-    });
-    const [ada, looker] = await Promise.all([page("shared", "Ada"), page("shared", "Ann")]);
-    try {
-      const heard: string[] = [];
-      for (const e of ["rooms", "presence", "people", "pointer"] as const) looker.on(e, () => heard.push(e));
-      expect(JSON.stringify(await looker.call("cells.list", {}))).toMatch(/card-a/);
-      expect(await looker.call("rooms.list", {})).toEqual({ rooms: [], quiet: true, mayStart: false, whenCalled: "ask" });
-      for (const m of ["rooms.read", "rooms.people", "rooms.write"] as const) expect(await why(looker.call(m, { room: "general", text: "hello" } as never)), m).toMatch(/closed/);
-      await ada.call("rooms.write", { room: "general", text: "Between us" });
-      expect(JSON.stringify(await looker.call("presence.list", {}))).not.toContain("Ada");
-      expect(JSON.stringify(await ada.call("rooms.people", { room: "general" }))).not.toContain("Ann");
-      expect(await why(looker.call("cell.create", { name: "Mine" } as never))).toMatch(/permission Viewer/);
-      expect(heard).toEqual([]);
-
-      const r = await ask({ do: "carry", id: "shared", project: "cards", to: ann.id, move: false }), at = join(ann.folder, "projects/cards");
-      expect(r.error).toBeUndefined();
-      expect(r).toMatchObject({ carried: { id: ann.id, folder: "cards", gone: false } });
-      expect(readFileSync(join(at, "README.md"), "utf8")).toMatch(/# cards\n\n<!-- qixi: a copy -->\n> A copy of cards, from Shared, made by Ann on 20\d\d-\d\d-\d\d\. .+\n<!-- qixi: a copy, end -->/);
-      expect(readFileSync(join(o.shared, "projects/cards/README.md"), "utf8")).not.toMatch(/A copy of/);
-      const history = readdirSync(join(at, "card-a/history")).filter((n) => n.endsWith(".jsonl")).map((n) => readFileSync(join(at, "card-a/history", n), "utf8")).join("");
-      expect(history).toMatch(/"why":"A copy of cards, from Shared"/);
-      // The note doesn't make it another project: again there is nothing to do. And moving out of Shared stays its owners'.
-      expect((await ask({ do: "carry", id: "shared", project: "cards", to: ann.id, move: false })).error).toMatch(/just the same/);
-      expect((await ask({ do: "carry", id: "shared", project: "cards", to: ann.id, move: true })).error).toMatch(/Only an owner/);
-      // When it isn't for everybody any more, neither is the copying.
-      kbs.setSettings({ everybodyLooks: false });
-      expect((await ask({ do: "carry", id: "shared", project: "workstation", to: ann.id, move: false })).error).toMatch(/only view Shared/);
-    } finally {
-      kbs.setSettings({ everybodyLooks: false });
-      belongs["shared"] = was;
-      belongs[ann.id] = wasAnn;
-      for (const c of [ada, looker]) c.close();
-    }
-  }, 90_000);
-});
-
 /** Bytes on a connection as they are, and what comes back until it is quiet. */
 const raw = (text: string, port = f.port, ms = 1500) => new Promise<string>((ok) => {
   let back = "";

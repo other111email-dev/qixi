@@ -6,13 +6,11 @@
  *    gate), so an agent invites nobody.
  *  - Everything is looked up through "is this person in it": one that isn't theirs is answered like one that isn't there.
  *  - Changing who is in it, its name and deleting it are for who keeps it. A private one has nobody else, ever.
- *  - The server admin (an owner of the server) has a list of all (Q0141): name, owner, size and last use, and may pause one. It says
- *    nothing of what is in one, and of a private one not even its name. Being the admin lets nobody into one.
  *  - Whoever has a link signs in as the person it is for. So a link is only ever made for somebody new, or again for one
  *    the same person brought who hasn't come yet (store.ts, `bring`).
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { AccessRefusal, type AccessLevel, type KbCarried, type KbMine, type KbPeople, type KbOnServer, type KbsAnswer, type KbsAsk, type KbsMine, type KbsServer } from "@zhinu/core";
+import { AccessRefusal, type AccessLevel, type KbCarried, type KbMine, type KbPeople, type KbsAnswer, type KbsAsk, type KbsMine } from "@zhinu/core";
 import type { AccessStore } from "@zhinu/server/access";
 import type { KbMember } from "@zhinu/server/behind-front";
 import type { WhoBelongs } from "./belongs.ts";
@@ -33,24 +31,10 @@ export interface KbApiOptions {
   changed(): void;
   /** It was deleted: its process saves and ends. */
   gone(id: string): Promise<void>;
-  /** How much room one takes on the disk, and the day it was last open. */
-  measure(kb: KbEntry): Promise<{ bytes: number; used?: string }>;
   /** Carries a project from one to another (Q0118, carry.ts); `by`: the person's id, whose places it takes; `may` is asked before each step. */
   carry(o: { from: KbEntry; to: KbEntry; project: string; person: string; by: string; move: boolean; sure: boolean; may(): boolean }): Promise<{ stays: string[] } | Omit<KbCarried, "id" | "name">>;
 }
 type Person = ReturnType<AccessStore["people"]>[number];
-const PAUSED = (name: string) => `The server admin paused ${name}: it can be looked at, and projects can be copied out of it, but nothing in it changes`;
-
-/** How many may come here through one person: the store's own number (Q0143), which it takes from here when it has one. */
-type Through = { mostFromOne?: number };
-const mostThrough = (store: AccessStore) => (store as Through).mostFromOne;
-const asBuilt = new WeakMap<object, number>();
-export function setMostThrough(store: AccessStore, kbs: KbList): void {
-  const s = store as Through, now = s.mostFromOne;
-  if (now === undefined) return;
-  if (!asBuilt.has(store)) asBuilt.set(store, now);
-  s.mostFromOne = kbs.settings.mostThrough ?? asBuilt.get(store)!;
-}
 
 export class KbApi {
   private readonly o: KbApiOptions;
@@ -68,8 +52,7 @@ export class KbApi {
   }
   /** Where an address without a knowledge base leads somebody; undefined: they are in none. */
   home(id: string): string | undefined {
-    const all = this.of(id);
-    return (all.find((x) => !x.me.looks) ?? all[0])?.kb.id; // the shared one only for who is in it, or in nothing else
+    return this.of(id)[0]?.kb.id;
   }
 
   mine(me: Person): KbsMine {
@@ -79,61 +62,12 @@ export class KbApi {
       kbs: this.of(me.id).map(({ kb, me: m, all }): KbMine => {
         const kind = kb.id === SHARED ? "shared" : kb.own ? "own" : "together", keeper = all.find((x) => x.keeps);
         return {
-          id: kb.id, name: kb.name, kind, level: m.level, keeps: !!m.keeps, count: all.filter((x) => !x.looks).length,
-          ...(kb.paused ? { paused: true as const } : {}), ...(m.looks ? { looks: true as const } : {}), ...(m.level === "viewer" && this.takesOut(kb, m) ? { copies: true as const } : {}),
+          id: kb.id, name: kb.name, kind, level: m.level, keeps: !!m.keeps, count: all.length,
           ...(kind === "together" ? { others: all.filter((x) => x.id !== me.id).map((x) => name(x.id)), ...(keeper && !m.keeps ? { keeper: name(keeper.id) } : {}) } : {}),
         };
       }),
       deleted: this.o.kbs.deleted().filter((k) => k.deleted!.by === me.id).map((k) => ({ id: k.id, name: k.name, at: k.deleted!.at })),
     };
-  }
-
-  /**
-   * Whether somebody may copy a project out of one: who edits it. Of a paused one who did before, so nobody's work is locked in; of the
-   * shared one everybody, when everybody on the server may look at it: it is there for that (Q0142).
-   */
-  private takesOut(kb: KbEntry, me: KbMember): boolean {
-    if (me.level !== "viewer") return true;
-    if (kb.paused) return !!me.keeps || kb.people?.find((p) => p.id === me.id)?.level === "editor";
-    return kb.id === SHARED && !!this.o.kbs.settings.everybodyLooks;
-  }
-
-  /** What the server admin sees of all of them. */
-  private async server(): Promise<KbsServer> {
-    const people = this.o.store.people(), { kbs } = this.o, out: KbOnServer[] = [];
-    for (const kb of kbs.list()) {
-      const kind = kb.id === SHARED ? "shared" : kb.own ? "own" : "together";
-      out.push({
-        id: kb.id, kind, ...(kb.own ? {} : { name: kb.name }), owners: this.o.who(kb).flatMap((m) => (m.keeps ? (people.find((p) => p.id === m.id)?.name ?? []) : [])),
-        ...(kb.paused ? { paused: kb.paused.at } : {}), ...(await this.o.measure(kb).catch(() => ({}))),
-      });
-    }
-    return { kbs: out, everybodyLooks: !!kbs.settings.everybodyLooks, mostInOne: kbs.mostInOne(), ...(mostThrough(this.o.store) === undefined ? {} : { mostThrough: mostThrough(this.o.store)! }) };
-  }
-  private async asAdmin(me: Person, a: Extract<KbsAsk, { do: "server" | "pause" | "settings" }>): Promise<KbsAnswer> {
-    const { kbs, store } = this.o;
-    if (me.level !== "owner") throw new KbRefusal("Only the server admin can do that");
-    if (a.do === "pause") {
-      const kb = kbs.get(String(a.id)), on = a.on === true;
-      if (!kb) throw new KbRefusal("It isn't there any more");
-      if (kb.id === SHARED) throw new KbRefusal("The shared one is the server's own: it can't be paused");
-      if (on !== !!kb.paused) {
-        kbs.change(kb.id, (k) => {
-          if (on) k.paused = { at: new Date().toISOString(), by: me.id };
-          else delete k.paused;
-        });
-        this.o.changed();
-        // What runs in it ends, and what was changed is saved. Not waited for: it may take a while.
-        if (on) this.o.gone(kb.id).catch((e: Error) => console.error(`Qixi: ${kb.id} is paused, and what runs in it couldn't be ended: ${e.message}`));
-      }
-    }
-    if (a.do === "settings") {
-      if (a.mostThrough !== undefined && mostThrough(store) === undefined) throw new KbRefusal("This Qixi can't change how many come through one person");
-      kbs.setSettings({ ...(a.everybodyLooks === undefined ? {} : { everybodyLooks: a.everybodyLooks === true }), ...(a.mostInOne === undefined ? {} : { mostInOne: a.mostInOne }), ...(a.mostThrough === undefined ? {} : { mostThrough: a.mostThrough === asBuilt.get(store) ? null : a.mostThrough }) });
-      setMostThrough(store, kbs);
-      this.o.changed();
-    }
-    return { ...this.mine(me), server: await this.server() };
   }
 
   private news(device: string): Pick<KbsMine, "newDevices" | "newHere"> {
@@ -143,12 +77,12 @@ export class KbApi {
 
   /** Whom somebody shares a knowledge base with, and so knows. An owner of the server has everybody on their Server page. */
   private known(me: Person): Person[] {
-    const ids = new Set(this.of(me.id).flatMap((x) => (x.me.looks ? [] : x.all.flatMap((m) => (m.looks ? [] : m.id)))));
+    const ids = new Set(this.of(me.id).flatMap((x) => x.all.map((m) => m.id)));
     return this.o.store.people().filter((p) => p.id !== me.id && (me.level === "owner" || ids.has(p.id)));
   }
 
   private people(kb: KbEntry, me: Person): KbPeople {
-    const all = this.o.store.people(), here = this.o.who(kb).filter((m) => !m.looks);
+    const all = this.o.store.people(), here = this.o.who(kb);
     return {
       people: here.flatMap((m) => {
         const p = all.find((x) => x.id === m.id)!;
@@ -165,7 +99,6 @@ export class KbApi {
       store.answerNewDevice(device ?? "", String(a.id), a.mine === true);
       return this.mine(me);
     }
-    if (a.do === "server" || a.do === "pause" || a.do === "settings") return this.asAdmin(me, a);
     const made = async (id: string, more: Partial<KbsAnswer> = {}): Promise<KbsAnswer> => (this.o.changed(), { ...this.mine(me), made: id, ...more });
     if (a.do === "own") return made((kbs.list().find((k) => k.own && k.by === me.id) ?? kbs.add({ name: `${me.name.slice(0, 54)}'s own`, by: me.id, own: true })).id);
     if (a.do === "make") return made(kbs.add({ name: a.name, by: me.id }).id);
@@ -180,7 +113,7 @@ export class KbApi {
     if (!found) throw new KbRefusal(NOT_HERE);
     const { kb } = found, shared = kb.id === SHARED;
     if (a.do === "leave") {
-      if (shared) throw new KbRefusal("Nobody leaves the shared one by themselves: the server admin can take you out");
+      if (shared) throw new KbRefusal("Nobody leaves the shared one by themselves: the owner of this Qixi can take you out");
       if (found.me.keeps && found.all.filter((m) => m.keeps).length === 1) throw new KbRefusal(found.all.length > 1 ? "You are its only owner. Make somebody else an owner too, or delete it" : "You are the only one in it: delete it instead");
       kbs.change(kb.id, (x) => (x.people = x.people.filter((p) => p.id !== me.id)));
       this.o.changed();
@@ -192,9 +125,7 @@ export class KbApi {
       const why = (): string | undefined => {
         const mine = this.of(me.id), from = mine.find((x) => x.kb.id === a.id), to = mine.find((x) => x.kb.id === a.to);
         if (!from || !to || from === to) return NOT_HERE;
-        if (from.kb.paused && move) return PAUSED(from.kb.name);
-        if (to.kb.paused) return PAUSED(to.kb.name);
-        if (!this.takesOut(from.kb, from.me)) return `You only view ${from.kb.name}, so you can't take a project out of it`;
+        if (from.me.level === "viewer") return `You only view ${from.kb.name}, so you can't take a project out of it`;
         if (to.me.level === "viewer") return `You only view ${to.kb.name}, so you can't put a project in it`;
         return move && !from.me.keeps ? `Only an owner of ${from.kb.name} can move a project out of it. You can copy it` : undefined;
       };
@@ -204,7 +135,6 @@ export class KbApi {
       return "stays" in r ? { ...this.mine(me), stays: r.stays } : { ...this.mine(me), carried: { id: to.id, name: to.name, ...r } };
     }
     if (!found.me.keeps) throw new KbRefusal("Only an owner of this knowledge base can do that");
-    if (kb.paused && a.do !== "people" && a.do !== "takeOut" && a.do !== "delete") throw new KbRefusal(PAUSED(kb.name));
     if (kb.own && a.do !== "rename" && a.do !== "delete" && a.do !== "people") throw new KbRefusal("This one is only yours. To work with somebody, make one with other people");
     if (a.do === "people") return { ...this.mine(me), people: this.people(kb, me) };
     if (shared && (a.do === "rename" || a.do === "delete")) throw new KbRefusal("The shared one is the server's: it keeps its name, and it can't be deleted");
@@ -223,7 +153,7 @@ export class KbApi {
       if (l !== "editor" && l !== "viewer") throw new KbRefusal("Somebody in a knowledge base edits or views");
       return l;
     };
-    const inIt = store.people().find((p) => same(p) && found.all.some((m) => m.id === p.id && !m.looks));
+    const inIt = store.people().find((p) => same(p) && found.all.some((m) => m.id === p.id));
     if (a.do === "invite") {
       if (inIt) throw new KbRefusal(`${inIt.name} is in it already`);
       const known = this.known(me).find(same), as = level(a.level);
@@ -257,7 +187,7 @@ export class KbApi {
     if (a.do === "set") {
       const l = level(a.level);
       if (shared) {
-        if (inIt.level === "owner") throw new KbRefusal("What a server admin may do is set in Settings, under Server");
+        if (inIt.level === "owner") throw new KbRefusal("What an owner of the server may do is set in Settings, under Server");
         return store.setLevel(inIt.name, l), after();
       }
       if (typeof a.keeps !== "boolean") throw new KbRefusal("Say whether they own it");

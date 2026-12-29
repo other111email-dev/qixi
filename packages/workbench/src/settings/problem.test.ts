@@ -33,7 +33,7 @@ it("keeps one error, the last, within its bound, also over a reload", async () =
 
 it("what the person may not do isn't a fault to report", () => {
   noteError("before");
-  noteCallError("voice.status", "Only the server admin can do that.", true);
+  noteCallError("voice.status", "Only the owner of this Qixi can do that.", true);
   expect(lastError()!.text).toBe("before");
   noteCallError("cell.open", "No cell z", false);
   expect(lastError()).toMatchObject({ text: "No cell z", during: "cell.open" });

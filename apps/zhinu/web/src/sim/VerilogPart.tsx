@@ -79,7 +79,7 @@ export function VerilogPart({ symbol, info, v: given, set, choose }: { symbol: s
         ? <p className="muted">{v.approved.by} allowed it to run on this computer, {new Date(v.approved.at).toLocaleString()}.</p>
         : (
           <p role="note">
-            Verilog is a program, and it runs on this computer. {owner ? "Read it before you allow it; if any of its files changes, Zhinü asks again." : "Only the server admin can allow it."}
+            Verilog is a program, and it runs on this computer. {owner ? "Read it before you allow it; if any of its files changes, Zhinü asks again." : "Only the owner of this Qixi can allow it."}
             {v.tool.available && !v.tool.contained ? " On this computer the simulation isn't fenced off from your files: Zhinü refuses Verilog that opens files, and that is all that stops it." : ""}
           </p>
         ))}

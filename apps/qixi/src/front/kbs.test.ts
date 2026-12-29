@@ -33,40 +33,13 @@ it("the shared one is always there, where it was; new ones get folders of their 
 it("a file that is newer, damaged or leads elsewhere isn't used, and stays as it is", () => {
   const good = { id: "abc", name: "A", by: "x", at: "2026-12-27T00:00:00Z", people: [{ id: "x", level: "editor", keeps: true }] };
   for (const [f, why] of [
-    [{ schemaVersion: 3, kbs: [] }, /newer Qixi/], [{ schemaVersion: 2, kbs: [], settings: { mostInOne: 5000 } }, /can't be read/], [{ schemaVersion: 2, kbs: [], settings: { everybodyLooks: "yes" } }, /can't be read/], [{ schemaVersion: 2, kbs: [{ ...good, paused: true }] }, /can't be read/], [{ schemaVersion: 1, kbs: [{ ...good, id: "../x" }] }, /can't be read/], [{ schemaVersion: 1, kbs: [{ ...good, id: "shared" }] }, /can't be read/],
+    [{ schemaVersion: 2, kbs: [] }, /newer Qixi/], [{ schemaVersion: 1, kbs: [{ ...good, id: "../x" }] }, /can't be read/], [{ schemaVersion: 1, kbs: [{ ...good, id: "shared" }] }, /can't be read/],
     [{ schemaVersion: 1, kbs: [good, good] }, /can't be read/], [{ schemaVersion: 1, kbs: [{ ...good, people: [{ id: "x", level: "owner" }] }] }, /can't be read/], [{ schemaVersion: 1, kbs: [{ ...good, people: undefined }] }, /can't be read/], [{ kbs: [] }, /can't be read/],
   ] as const) {
     writeFileSync(file(), JSON.stringify(f));
     expect(() => new KbList(o), JSON.stringify(f)).toThrow(why);
     expect(readFileSync(file(), "utf8")).toBe(JSON.stringify(f));
   }
-});
-
-it("what the admin sets makes the file one that an older Qixi refuses; without it the file stays as it was", () => {
-  const l = new KbList(o), a = l.add({ name: "A", by: "x" }), format = () => (JSON.parse(readFileSync(file(), "utf8")) as { schemaVersion: number }).schemaVersion;
-  expect(format()).toBe(1);
-  l.change(a.id, (k) => (k.paused = { at: "2026-12-28T00:00:00Z", by: "ada" }));
-  expect([format(), new KbList(o).get(a.id)!.paused?.by]).toEqual([2, "ada"]);
-  l.change(a.id, (k) => void delete k.paused);
-  expect(format()).toBe(1);
-  l.setSettings({ everybodyLooks: true, mostInOne: 2 });
-  expect([format(), new KbList(o).settings]).toEqual([2, { everybodyLooks: true, mostInOne: 2 }]);
-  for (const bad of [{ mostInOne: 1 }, { mostInOne: 201 }, { mostInOne: 2.5 }, { mostInOne: "9" as never }, { mostThrough: 0 }, { mostInOne: null as never }]) expect(() => l.setSettings(bad), JSON.stringify(bad)).toThrow(/Whole numbers/);
-  // Two are there, the third is refused; with a smaller number than are in it, somebody can still be taken out and renamed.
-  const more = (...ids: string[]) => l.change(a.id, (k) => void k.people.push(...ids.map((id) => ({ id, level: "viewer" as const }))));
-  more("b");
-  expect(() => more("c")).toThrow(/at most 2 people/);
-  l.setSettings({ mostInOne: 10 });
-  more("c", "d", "e");
-  l.setSettings({ mostInOne: 3 });
-  l.change(a.id, (k) => (k.name = "B"));
-  l.change(a.id, (k) => (k.people = k.people.filter((p) => p.id !== "e")));
-  expect(l.get(a.id)!.people!.map((p) => p.id)).toEqual(["x", "b", "c", "d"]);
-  l.setSettings({ everybodyLooks: false });
-  expect(new KbList(o).settings).toEqual({ mostInOne: 3 });
-  l.setSettings({ mostInOne: 50, mostThrough: 60 });
-  l.setSettings({ mostThrough: null });
-  expect([format(), new KbList(o).settings]).toEqual([1, {}]);
 });
 
 it("a process gets its own folders, and none of the front's settings", () => {

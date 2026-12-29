@@ -23,14 +23,13 @@ import { kbOfPath, ROOM_WATCH_HEAD, ROOM_WATCH_SAYS } from "@zhinu/core";
 import { Gate } from "@zhinu/server/gate";
 import { APP_POLICY, nowherePage, pagePolicy } from "@zhinu/server/page";
 import { FRONT_KEY_HEADER, type KbMember } from "@zhinu/server/behind-front";
-import { folderBytes } from "@zhinu/server/limits";
 import type { ServerMode } from "@zhinu/server/server-mode";
 import { builtFile, NIULANG_BASE, sendFile, SW_UNREGISTER } from "../built-files.ts";
 import { starting, wantsPage } from "../qixi-listen.ts";
 import type { WhoBelongs } from "./belongs.ts";
-import { KbApi, KBS_PATH, NOT_HERE, setMostThrough } from "./kb-api.ts";
+import { KbApi, KBS_PATH, NOT_HERE } from "./kb-api.ts";
 import { carrying } from "./carry.ts";
-import { type KbEntry, type KbList, lastUsed, SHARED } from "./kbs.ts";
+import { type KbEntry, type KbList, SHARED } from "./kbs.ts";
 import { KbAway, Processes, type Start } from "./processes.ts";
 import type { KbProcess } from "./spawn.ts";
 
@@ -58,7 +57,7 @@ export interface Front {
   close(): Promise<void>;
 }
 
-const LOOK_MS = 30_000, SIZE_MS = 60_000;
+const LOOK_MS = 30_000;
 /** Headers about one connection, which don't go on to the next (RFC 9110, 7.6.1). */
 const HOP = new Set(["connection", "keep-alive", "proxy-connection", "te", "trailer", "transfer-encoding", "upgrade"]);
 /** `Expect` was answered here. */
@@ -97,7 +96,6 @@ export async function startFront(o: FrontOptions): Promise<Front> {
   const processes = new Processes({ start: o.start, sleepMs: o.sleepMs, max: o.max, log, through });
   gate.headers = MARKS;
   gate.store.several = true;
-  setMostThrough(gate.store, kbs);
 
   /** Everybody in a knowledge base. An answer that fails is nobody. */
   const members = (kb: KbEntry): readonly KbMember[] => {
@@ -113,15 +111,7 @@ export async function startFront(o: FrontOptions): Promise<Front> {
     const a = gate.accessOf(req), d = a?.device ? gate.store.byDevice(a.device) : undefined, id = d && gate.store.personId(d.person);
     return id === undefined ? undefined : { id, name: d!.person };
   };
-  /** For the server admin's list (Q0141): read from the sizes and days of files, never from what is in them. Kept a while, since it goes through every folder. */
-  const sizes = new Map<string, { at: number; bytes: Promise<number> }>();
-  const measure = async (kb: KbEntry) => {
-    const known = sizes.get(kb.id), now = Date.now();
-    if (!known || now - known.at > SIZE_MS) sizes.set(kb.id, { at: now, bytes: folderBytes(kb.folder).then(async (n) => n + (kb.id === SHARED ? 0 : await folderBytes(kb.config))) });
-    const used = lastUsed(kb, !processes.asleep(kb.id));
-    return { bytes: await sizes.get(kb.id)!.bytes, ...(used ? { used } : {}) };
-  };
-  const api = new KbApi({ kbs, store: gate.store, who: members, origin: o.server.origin, changed: () => void look(), gone: (id) => processes.end(id), measure, carry: carrying({ dir: o.kbs.carrying, use: (kb, by) => awake(kb, by, true), log }) });
+  const api = new KbApi({ kbs, store: gate.store, who: members, origin: o.server.origin, changed: () => void look(), gone: (id) => processes.end(id), carry: carrying({ dir: o.kbs.carrying, use: (kb, by) => awake(kb, by, true), log }) });
   /** The knowledge base a request is for, if the person asking is in it. The same answer for one that isn't there. */
   const allowed = (req: IncomingMessage): KbEntry | undefined => isIn(kbs.get(goes.get(req)?.id ?? SHARED), personOf(req)?.id);
 
@@ -253,9 +243,7 @@ export async function startFront(o: FrontOptions): Promise<Front> {
         }
         if (wantsPage(req)) {
           const me = personOf(req), from = cameFrom(req, o.server.origin);
-          // The plain address leads to theirs, also when they may look at the shared one like everybody else.
-          const own = /^\/(niulang\/?)?$/.test(path) && !url.search && me ? api.home(me.id) : undefined;
-          const at = (from === undefined ? own : undefined) ?? isIn(kbs.get(from ?? SHARED), me?.id)?.id ?? own;
+          const at = isIn(kbs.get(from ?? SHARED), me?.id)?.id ?? (/^\/(niulang\/?)?$/.test(path) && !url.search && me ? api.home(me.id) : undefined);
           if (at === undefined) return me && !api.home(me.id) ? nowhere(res, me.name) : notHere(res);
           res.writeHead(302, { location: `/k/${at}${path}${url.search}`, "cache-control": "no-store", ...MARKS });
           return res.end();
@@ -320,7 +308,7 @@ export async function startFront(o: FrontOptions): Promise<Front> {
   // A program's key (Q0081), at /mcp: the gate has checked it and hands the request over.
   gate.programs = (req, res) => {
     // Without a knowledge base in its address, the shared one; the program of somebody who isn't in that gets to theirs.
-    const me = personOf(req), kb = goes.get(req)?.id !== undefined ? allowed(req) : me && kbs.get(api.home(me.id) ?? "");
+    const me = personOf(req), kb = allowed(req) ?? (goes.get(req)?.id === undefined && me ? kbs.get(api.home(me.id) ?? "") : undefined);
     if (!kb) return plain(res, 404, NOT_HERE);
     void pass(req, res, kb);
   };

@@ -14,9 +14,9 @@ import type { SettingsClient } from "./sections.tsx";
 const SignInCode = lazyPanel(() => import("./SignInCode.tsx"), "SignInCode", null);
 
 const LEVELS: { id: AccessLevel; name: string; may: string }[] = [
-  { id: "viewer", name: "Viewer", may: "looks at everything shared, changes nothing" },
-  { id: "editor", name: "Editor", may: "edits designs and runs simulations" },
-  { id: "owner", name: "Server admin", may: "everything: terminals, files, settings and people" },
+  { id: "viewer", name: "View", may: "looks at everything shared, changes nothing" },
+  { id: "editor", name: "Edit", may: "edits designs and runs simulations" },
+  { id: "owner", name: "Owner", may: "everything: terminals, files, settings and people" },
 ];
 const REFRESH_MS = 5000;
 const levelName = (l: AccessLevel) => LEVELS.find((x) => x.id === l)!.name;

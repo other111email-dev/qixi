@@ -71,13 +71,13 @@ test("off at first; the owner turns it on; somebody asks, waits, is let in and s
   await expect(lin.getByRole("button")).toHaveCount(1);
   await shot(lin, "ask");
   await lin.getByRole("button", { name: "Ask to join" }).click();
-  await expect(lin.getByRole("heading", { name: "Waiting for the server admin" })).toBeVisible();
+  await expect(lin.getByRole("heading", { name: "Waiting for the owner" })).toBeVisible();
   await shot(lin, "waiting");
   // Again while waiting, and what else they could try.
   await lin.getByRole("button", { name: "Back to Qixi" }).click();
   await expect(lin.getByRole("heading", { name: "Sign in to Qixi" })).toBeVisible();
   await signIn(lin, "GitHub");
-  await expect(lin.getByRole("heading", { name: "Waiting for the server admin" })).toBeVisible();
+  await expect(lin.getByRole("heading", { name: "Waiting for the owner" })).toBeVisible();
   expect((await whoami(lin)).status).toBe(403);
 
   // The owner sees it without looking for it.
@@ -85,7 +85,7 @@ test("off at first; the owner turns it on; somebody asks, waits, is let in and s
   await expect(ben.getByRole("tab", { name: /^Server/ })).toContainText("1");
   const ask = ben.getByRole("form", { name: "Asks to join: GitHub account lin-hub" });
   await expect(ask).toBeVisible({ timeout: 15_000 });
-  await expect(ask.getByRole("combobox").locator("option")).toHaveText(["Viewer", "Editor"]);
+  await expect(ask.getByRole("combobox").locator("option")).toHaveText(["View", "Edit"]);
   await shot(ben, "owner");
   const name = ask.getByRole("textbox");
   await expect(name).toHaveValue("lin-hub");
@@ -112,7 +112,7 @@ test("a no: a plain page, and no way to ask again", async () => {
   const p = await someone();
   await signIn(p, "Google");
   await p.getByRole("button", { name: "Ask to join" }).click();
-  await expect(p.getByRole("heading", { name: "Waiting for the server admin" })).toBeVisible();
+  await expect(p.getByRole("heading", { name: "Waiting for the owner" })).toBeVisible();
   const ask = ben.getByRole("form", { name: "Asks to join: Google account ben@elsewhere.example" });
   await expect(ask).toContainText("That doesn't mean it is Ben", { timeout: 15_000 });
   await expect(ask.getByRole("textbox")).toHaveValue("");
@@ -120,7 +120,7 @@ test("a no: a plain page, and no way to ask again", async () => {
   await ask.getByRole("button", { name: "No", exact: true }).click();
   await expect(ask).toHaveCount(0);
   await signIn(p, "Google");
-  await expect(p.getByRole("heading", { name: "The server admin said no" })).toBeVisible();
+  await expect(p.getByRole("heading", { name: "The owner said no" })).toBeVisible();
   await expect(p.getByRole("button", { name: "Ask to join" })).toHaveCount(0);
   await shot(p, "no");
   expect(q!.people(["asking"])).toContain("refused: Google account ben@elsewhere.example");

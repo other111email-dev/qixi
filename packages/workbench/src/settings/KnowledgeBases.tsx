@@ -1,6 +1,6 @@
 /** Settings, Your knowledge bases (Qixi Q0117): on a server with several, the ones a person is in, making one, and bringing back a deleted one. */
 import { useState } from "react";
-import { KbWindow, WHAT_THE_ADMIN_SEES } from "../kbs/KbWindow.tsx";
+import { KbWindow } from "../kbs/KbWindow.tsx";
 import { aboutKb, askKbs, kbIdHere, kbPage, type KbWindowAsk, useKbs } from "../kbs/kbs.ts";
 import { NewDevices } from "../kbs/NewDevices.tsx";
 import { makeOwn } from "../kbs/own.ts";
@@ -25,7 +25,6 @@ export function KnowledgeBasesSection() {
         {!m.kbs.some((k) => k.kind === "own") && <button type="button" className="mini" onClick={() => act(makeOwn())}>New, only for me</button>}
         <button type="button" className="mini" onClick={() => setAsk({ make: true })}>New, with other people…</button>
       </div>
-      <p className="muted settings-hint">{WHAT_THE_ADMIN_SEES}</p>
       {m.deleted.length > 0 && <>
         <h4>Deleted</h4>
         <ul className="people-list" aria-label="Deleted knowledge bases">

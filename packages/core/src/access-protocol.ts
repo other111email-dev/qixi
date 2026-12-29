@@ -85,8 +85,6 @@ export interface AccessMe {
   /** Sign-in is on for every connection, this computer's too. */
   signIn: boolean;
   device?: string;
-  /** They own this knowledge base, on a server with several (Q0140): more than an editor may do inside it. */
-  keeps?: true;
   /** This Qixi has backups an owner can see (Q0065). */
   backups?: boolean;
   /** The person's own accounts at Google or GitHub, and the services this Qixi offers (`access.me`, not `hello`). */
@@ -166,12 +164,11 @@ export function accessAllows(level: AccessLevel, needed: AccessLevel): boolean {
 export class AccessRefusal extends Error {}
 
 /** The levels as people read them. */
-export const PERMISSION: Record<AccessLevel, string> = { owner: "Server admin", editor: "Editor", viewer: "Viewer" };
-/** The refusal, in words for the person. `kb`: on a server with several knowledge bases (Q0140), whether whoever owns this one may do it. */
-export function accessRefusal(level: AccessLevel, needed: AccessLevel, kb?: "its owner does" | "they own it"): string {
-  if (needed === "owner" && kb) return kb === "they own it" ? "Only the server admin can do that: it reaches the server, not only this knowledge base, which you own." : "Only an owner of this knowledge base can do that.";
+export const PERMISSION: Record<AccessLevel, string> = { owner: "Owner", editor: "Edit", viewer: "View" };
+/** The refusal, in words for the person. */
+export function accessRefusal(level: AccessLevel, needed: AccessLevel): string {
   const may = level === "viewer" ? "look, not change anything" : "edit designs and run simulations";
   return needed === "owner"
-    ? `Only the server admin can do that. You have the permission ${PERMISSION[level]}: you can ${may}.`
-    : `You have the permission Viewer: you can ${may}. Ask the server admin if you need to.`;
+    ? `Only the owner of this Qixi can do that. You have the permission ${PERMISSION[level]}: you can ${may}.`
+    : `You have the permission View: you can ${may}. Ask the owner of this Qixi if you need to.`;
 }

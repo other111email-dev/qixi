@@ -47,7 +47,7 @@ describe("what a non-owner's parameters may reach", () => {
       GUARDS[m]!(p, c);
       return true;
     } catch (e) {
-      expect((e as Error).message).toMatch(/server admin/);
+      expect((e as Error).message).toMatch(/owner/);
       return false;
     }
   };
@@ -82,7 +82,7 @@ describe("what a non-owner's parameters may reach", () => {
       { text: '.include "/etc/passwd"' }, { text: "R1 a b 1\n.lib ../../x.lib tt" },
       { text: ".incpslt /etc/passwd" }, { text: ".inc\rlude /etc/passwd" },
     ];
-    for (const b of bad) expect(() => checkEditorParams(b), JSON.stringify(b)).toThrow(/server admin/);
+    for (const b of bad) expect(() => checkEditorParams(b), JSON.stringify(b)).toThrow(/owner/);
     for (const ok of [{ command: { type: "sim.file.write", args: { text: "R1 a 0 1k" } } }, { fields: { "Sim.Library": "models/x.lib" } }, { fields: { "Sim.Library": "${ZHINU_GENERIC}/opamp.lib" } }, { text: ".include models/x.lib" }]) expect(() => checkEditorParams(ok), JSON.stringify(ok)).not.toThrow();
   });
 
@@ -100,12 +100,12 @@ describe("what a non-owner's parameters may reach", () => {
       // Going on from the circuit's last line: directly, and past what buildRunDeck takes out in between.
       `${line}\n+ input_file="/etc/passwd"`, `${line}\n\n* x\n.op\n.end\n + file=x`, `${line}\n.tran 1u 1m\n+ x`,
     ]) {
-      expect(() => checkEditorParams(write(`t\n${bad}\n.end`)), bad).toThrow(/server admin/);
+      expect(() => checkEditorParams(write(`t\n${bad}\n.end`)), bad).toThrow(/owner/);
       // Both guards of a call, as the session asks them.
-      expect(() => (GUARDS["sim.run"]!({ text: `t\n${bad}\n.end` }, {} as GuardContext), checkEditorParams({ text: `t\n${bad}\n.end` }, "sim.run")), bad).toThrow(/server admin/);
+      expect(() => (GUARDS["sim.run"]!({ text: `t\n${bad}\n.end` }, {} as GuardContext), checkEditorParams({ text: `t\n${bad}\n.end` }, "sim.run")), bad).toThrow(/owner/);
     }
     // Anywhere else it is a path outside the design's folder like any other: a sheet's text, a part's library, another method.
-    for (const other of [{ text: line }, { text: fine }, { fields: { "Sim.Library": "../schematic/derived/circuit.cir" } }, { type: "text.set", args: { text: fine } }, { type: "sim.file.write", args: { name: line, text: fine } }]) expect(() => checkEditorParams(other), JSON.stringify(other)).toThrow(/server admin/);
-    expect(() => checkEditorParams({ text: fine, more: line }, "sim.run")).toThrow(/server admin/);
+    for (const other of [{ text: line }, { text: fine }, { fields: { "Sim.Library": "../schematic/derived/circuit.cir" } }, { type: "text.set", args: { text: fine } }, { type: "sim.file.write", args: { name: line, text: fine } }]) expect(() => checkEditorParams(other), JSON.stringify(other)).toThrow(/owner/);
+    expect(() => checkEditorParams({ text: fine, more: line }, "sim.run")).toThrow(/owner/);
   });
 });

@@ -227,7 +227,7 @@ describe("a round trip", () => {
     expect(text(B, "chat/chats/c1.jsonl")).toContain("secret-three?");
     expect(JSON.parse(text(B, "chat/index.json")).chats).toMatchObject([{ id: "c1", by: "Ben", file: "chats/c1.jsonl" }]);
     const ed = await onServer("Ed", "editor");
-    await expect(ed.call("project.copy.make", { project: "cards", chats: true })).rejects.toThrow(/server admin's to send/);
+    await expect(ed.call("project.copy.make", { project: "cards", chats: true })).rejects.toThrow(/owner's to send/);
   });
 });
 
@@ -245,9 +245,9 @@ describe("who may", () => {
     const vi = await onServer("Vi", "viewer"), ed = await onServer("Eddie", "editor"), olga = await onServer("Olga", "owner");
     const plan = await hand(olga, file);
     for (const [m, p] of [["start", { bytes: 10 }], ["start", { path: "/etc/passwd" }], ["add", { id: plan.id, offset: 0, data: "" }], ["look", { id: plan.id }], ["take", { id: plan.id, stamp: plan.stamp }]] as const)
-      for (const c of [vi, ed]) await expect(c.call(`project.copy.${m}` as never, p as never), m).rejects.toThrow(/server admin/);
-    await expect(vi.call("project.copy.make", { project: "cards" })).rejects.toThrow(/editor|server admin/i);
-    await expect(ed.call("project.copy.make", { project: "cards", folder: OUT })).rejects.toThrow(/server admin/);
+      for (const c of [vi, ed]) await expect(c.call(`project.copy.${m}` as never, p as never), m).rejects.toThrow(/owner/i);
+    await expect(vi.call("project.copy.make", { project: "cards" })).rejects.toThrow(/editor|owner/i);
+    await expect(ed.call("project.copy.make", { project: "cards", folder: OUT })).rejects.toThrow(/owner/i);
     expect(snapshot(B)).toEqual(before);
     // Another person's file isn't theirs to touch, an owner's neither.
     const other = await onServer("Olaf", "owner");

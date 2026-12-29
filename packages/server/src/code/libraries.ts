@@ -67,6 +67,28 @@ export function librariesIn(places: string[]): Library[] {
   });
 }
 
+/** The same, giving way to the server's other work: a person may have hundreds. */
+export async function librariesFound(places: string[]): Promise<Library[]> {
+  const out: Library[] = [];
+  let until = performance.now() + 8;
+  for (const p of places) {
+    let names: string[];
+    try {
+      names = readdirSync(p).filter((n) => !n.startsWith(".")).sort().slice(0, PLACE_MAX);
+    } catch {
+      continue;
+    }
+    for (const n of names) {
+      const l = readLibrary(join(p, n));
+      if (l) out.push(l);
+      if (performance.now() < until) continue;
+      await new Promise((r) => setImmediate(r));
+      until = performance.now() + 8;
+    }
+  }
+  return out;
+}
+
 const isFor = (l: Library, architecture: string) => !l.architectures.length || l.architectures.some((a) => a === "*" || a === architecture);
 
 /** What counts as a library's source, and nothing else is copied or found. In `src` a header may have no extension (`vector`). */

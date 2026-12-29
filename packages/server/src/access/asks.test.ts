@@ -144,9 +144,9 @@ describe.each(["google", "github"] as const)("with %s", (service) => {
     // Coming back asks nothing yet: only the click does.
     expect(store.asksWaiting()).toEqual([]);
     const r = await b.click();
-    expect([r.status, JSON.parse(r.body)]).toEqual([200, { ok: true, title: "Waiting for the server admin", text: expect.stringContaining("asks to join") }]);
+    expect([r.status, JSON.parse(r.body)]).toEqual([200, { ok: true, title: "Waiting for the owner", text: expect.stringContaining("asks to join") }]);
     const again = await b.with(service);
-    expect([again.status, again.body]).toEqual([403, expect.stringContaining("Waiting for the server admin")]);
+    expect([again.status, again.body]).toEqual([403, expect.stringContaining("Waiting for the owner")]);
     expect(again.body).not.toContain(">Ask to join<");
     expect(store.asksWaiting()).toHaveLength(1);
     // No session, no names, no pages.
@@ -171,7 +171,7 @@ describe.each(["google", "github"] as const)("with %s", (service) => {
     store.refuseAsk(store.asksWaiting()[0]!.id, "Ben");
     there.is = { ...is, login: "renamed", email: "renamed@example.com" };
     const r = await b.with(service);
-    expect([r.status, r.body]).toEqual([403, expect.stringContaining("The server admin said no")]);
+    expect([r.status, r.body]).toEqual([403, expect.stringContaining("The owner said no")]);
     expect(r.body).not.toMatch(/>Ask to join<|Ben/);
     for (const [k, v] of kept) b.jar.set(k, v);
     await b.click();

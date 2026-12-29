@@ -2,11 +2,9 @@
 import { type FormEvent, type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { KbCarried, KbMine, KbPeople, KbPerson, KbsAnswer, KbsAsk } from "@zhinu/core";
-import { askKbs, kbIdHere, kbPage, type KbWindowAsk, mayGoTo, PAUSED, useKbs } from "./kbs.ts";
+import { askKbs, kbIdHere, kbPage, type KbWindowAsk, mayGoTo, useKbs } from "./kbs.ts";
 
-/** Said wherever somebody makes one (Q0141). */
-export const WHAT_THE_ADMIN_SEES = "The server admin sees its name, who owns it, its size and when it was last used, and may pause it; of a private one not even the name. They don't see what is in it unless its owner invites them. Whoever runs the server can technically get at its files.";
-const LEVELS = [["viewer", "Viewer", "looks, changes nothing"], ["editor", "Editor", "edits and runs simulations"], ["owner", "Owner", "edits, invites, renames, deletes"]] as const;
+const LEVELS = [["viewer", "View", "looks, changes nothing"], ["editor", "Edit", "edits and runs simulations"], ["owner", "Owner", "edits, invites, renames, deletes"]] as const;
 type Level = (typeof LEVELS)[number][0];
 
 function Dialog({ title, onClose, children, actions }: { title: string; onClose(): void; children: ReactNode; actions: ReactNode }) {
@@ -69,7 +67,6 @@ function Make({ onMade, onClose }: { onMade(id: string): void; onClose(): void }
         <input className="field-input" autoFocus value={name} maxLength={60} onChange={(e) => setName(e.target.value)} placeholder="Its name" aria-label="Name of the knowledge base" />
       </form>
       <p className="muted">It is empty at first, and only you are in it. Next you say who else comes in; they see everything in it and nothing else of yours.</p>
-      <p className="muted">{WHAT_THE_ADMIN_SEES}</p>
       <Failed why={error} />
     </Dialog>
   );
@@ -111,9 +108,8 @@ function About({ id, onClose }: { id: string; onClose(): void }) {
   };
   return (
     <Dialog title={own ? kb.name : `People in ${kb.name}`} onClose={onClose} actions={<>{!here && <a className="chip" href={kbPage(id)}>Open {kb.name}</a>}<Close onClose={onClose} /></>}>
-      {kb.paused && <p role="status">{PAUSED}</p>}
       {own && <p>Nobody else can be let in here. Whoever runs this server can still get at it: they can read its files, or sign in as you.</p>}
-      {!own && !kb.keeps && <p>{kb.looks ? "Everybody on this server may look at it. The server admin says who may change it." : shared ? `${kb.count} people are in it. The server admin says who.` : `You${kb.others?.length ? `, ${kb.others.join(", ")}` : ""}.${kb.keeper ? ` ${kb.keeper} says who is in it.` : ""}`}</p>}
+      {!own && !kb.keeps && <p>{shared ? `${kb.count} people are in it. The owner of this Qixi says who.` : `You${kb.others?.length ? `, ${kb.others.join(", ")}` : ""}.${kb.keeper ? ` ${kb.keeper} says who is in it.` : ""}`}</p>}
       {lists && <>
         <ul className="people-list" aria-label={`People in ${kb.name}`}>
           {people?.people.map((p) => <Person key={p.name} p={p} shared={shared} busy={busy} act={(a) => void act({ ...a, id } as KbsAsk)} />)}
@@ -160,7 +156,7 @@ function Person({ p, shared, busy, act }: { p: KbPerson; shared: boolean; busy: 
     <li className="chat-actions">
       <strong>{p.name}{p.you ? " (you)" : ""}</strong>
       {p.waits && <span className="muted">hasn't signed in yet</span>}
-      {fixed ? <span className="muted">{shared && p.level === "owner" ? "Server admin" : p.keeps ? "Owner" : LEVELS.find(([l]) => l === p.level)![1]}</span>
+      {fixed ? <span className="muted">{p.keeps ? "Owner" : LEVELS.find(([l]) => l === p.level)![1]}</span>
         : <LevelChips value={p.keeps ? "owner" : p.level} label={`What ${p.name} may do`} disabled={busy} owner={!shared && !p.waits} set={(l) => act({ do: "set", person: p.name, level: l === "viewer" ? "viewer" : "editor", keeps: l === "owner" })} />}
       {p.waits?.mine && !shared && <button type="button" className="mini" disabled={busy} title="The one before ends" onClick={() => act({ do: "link", person: p.name })}>New link</button>}
       {!fixed && <button type="button" className="mini" disabled={busy} aria-label={`Take ${p.name} out`} onClick={() => act({ do: "takeOut", person: p.name })}>Take out</button>}
@@ -182,9 +178,8 @@ function Invite({ people, busy, invite }: { people: KbPeople | undefined; busy: 
   );
 }
 
-function Carry({ project, move, own, onClose }: { project: string; move: boolean; own?: boolean; onClose(): void }) {
+function Carry({ project, move, onClose }: { project: string; move: boolean; onClose(): void }) {
   const m = useKbs(), here = kbIdHere(), from = m?.kbs.find((k) => k.id === here), to = mayGoTo(m, here);
-  const started = useRef(false);
   const [pick, setPick] = useState<string>(), [busy, setBusy] = useState(false), [error, setError] = useState(""), [stays, setStays] = useState<string[]>(), [done, setDone] = useState<KbCarried>();
   const target: KbMine | undefined = to.find((k) => k.id === pick) ?? to[0], word = move ? "Move" : "Copy";
   const go = () => {
@@ -194,16 +189,6 @@ function Carry({ project, move, own, onClose }: { project: string; move: boolean
     askKbs({ do: "carry", id: here, project, to: target.id, move, ...(stays ? { sure: true } : {}) })
       .then((r) => (r.carried ? setDone(r.carried) : setStays(r.stays)), (e: Error) => setError(e.message)).finally(() => setBusy(false));
   };
-  // "Copy to my own": asked for with that click, so it goes at once; one's own is made first when there is none.
-  useEffect(() => {
-    if (!own || started.current || !here) return;
-    started.current = true;
-    const mine = m?.kbs.find((k) => k.kind === "own")?.id;
-    setBusy(true);
-    (mine ? Promise.resolve(mine) : askKbs({ do: "own" }).then((r) => r.made!))
-      .then((id) => (setPick(id), askKbs({ do: "carry", id: here, project, to: id, move: false })))
-      .then((r) => r.carried && setDone(r.carried), (e: Error) => setError(e.message)).finally(() => setBusy(false));
-  }, []);
   if (done) return (
     <Dialog title={`${done.title} is in ${done.name}`} onClose={onClose} actions={<><a className="chip" href={kbPage(done.id)}>Open {done.name}</a><Close onClose={onClose}>Done</Close></>}>
       <p>{done.gone ? `It left ${from?.name}: it is in the trash there.` : `It is in ${from?.name} too. From now on they are two: a change in one isn't in the other.`}</p>

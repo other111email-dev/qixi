@@ -118,7 +118,7 @@ export function projectCopyHandlers(host: ProjectCopyHost): Handlers {
   return {
     "project.copy.make": async ({ project, chats, folder }, c) => {
       const root = kb();
-      if (chats && !host.owner(c)) throw new Error("Chats and drawings are the server admin's to send");
+      if (chats && !host.owner(c)) throw new Error("Chats and drawings are the owner's to send");
       if (chats && c.actor.kind === "agent") throw new Error("Sending chats is your person's choice: they make the file in Qixi (Files, Copy a project)");
       if (folder !== undefined && !(isAbsolute(folder) && existsSync(folder) && statSync(folder).isDirectory())) throw new Error(`${folder} isn't a folder on this computer`);
       host.flush();

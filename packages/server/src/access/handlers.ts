@@ -27,7 +27,6 @@ export function accessMe(c: AccessCaller, standing: Standing | undefined, gate: 
   return {
     person: c.actor.kind === "human" ? c.actor.id : (c.actor.onBehalfOf ?? c.actor.id),
     level: standing?.level ?? "viewer", via: c.access?.via ?? "open", signIn: !!gate?.signIn, ...(c.access?.device ? { device: c.access.device } : {}),
-    ...(standing?.keeps ? { keeps: true as const } : {}),
     ...(hasBackups(!!gate?.signIn) ? { backups: true } : {}),
     ...(standing?.level === "owner" && gate?.waiting() ? { asking: gate.waiting() } : {}),
   };
@@ -94,19 +93,19 @@ export function accessHandlers(host: AccessHandlerHost): Handlers {
     "access.setLevel": ({ person, level }, c) => {
       const g = gate(c);
       // Signed in themselves: the last owner can't lock everyone out by a slip.
-      if (c.access?.device && level !== "owner" && samePerson(host.standing(c)?.person ?? "", String(person))) throw new Error("You can't take your own rights away: another server admin can");
+      if (c.access?.device && level !== "owner" && samePerson(host.standing(c)?.person ?? "", String(person))) throw new Error("You can't take your own rights away: another owner can");
       g.store.setLevel(String(person), level);
       return null;
     },
     "access.removePerson": ({ person }, c) => {
       const g = gate(c);
-      if (samePerson(host.standing(c)?.person ?? c.actor.id, String(person))) throw new Error("You can't remove yourself: another server admin can");
+      if (samePerson(host.standing(c)?.person ?? c.actor.id, String(person))) throw new Error("You can't remove yourself: another owner can");
       if (!g.store.removePerson(String(person))) throw new Error(`Nobody called ${person} is here`);
       return null;
     },
     "access.signOutPerson": ({ person }, c) => {
       const g = gate(c);
-      if (samePerson(host.standing(c)?.person ?? c.actor.id, String(person))) throw new Error("You can't sign yourself out everywhere here: another server admin can, or the server's terminal (people sign-out)");
+      if (samePerson(host.standing(c)?.person ?? c.actor.id, String(person))) throw new Error("You can't sign yourself out everywhere here: another owner can, or the server's terminal (people sign-out)");
       if (!g.store.signOutPerson(String(person))) throw new Error(`Nobody called ${person} is here`);
       return null;
     },
