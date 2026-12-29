@@ -579,7 +579,7 @@ function Bar({ theme, companion, api, shown, sessionMap }: { theme: Theme; compa
       // 3D (batch 26 d14; Ben: "make sure niulang overall top bar gets 3D button (since zhinu has schematic and layout button
       // so this keeps consistent)"): a new, empty 3D window with its cell pill's search focused. No cell dropdown here
       // any more: Find a cell… in the Workspace, or a window's cell pill.
-      views={[{ label: "3D", title: "A new 3D window: pick its cell in its cell pill (each 3D window shows its own cell)", testid: "new-3d", press: () => window.dispatchEvent(new CustomEvent(NEW_VIEW_EVENT)), is: isViewId, another: "New 3D window" }]}
+      views={[{ label: "3D", title: "A new 3D window: pick its cell in its cell pill (each 3D window shows its own cell)", testid: "new-3d", press: () => window.dispatchEvent(new CustomEvent(NEW_VIEW_EVENT)), is: isViewId }]}
       draw={{ on: drawing, toggle: () => drawMode.toggle(), title: `Draw anywhere: on the 3D view, the lists, a whiteboard; then show it to the chat (${keymap.ink.map(showCombo).join(" / ")})` }}
       // 3D and Whiteboards are in Items now (batch 24 items 2 and 5, Niulang D0215): one item's views, as Zhinü D0440.
       tools={[{ label: "Library", title: "Standard hardware (ISO screws, nuts, washers, standoffs): pick the size, Place into the open assembly (Niulang D0130, D0134)", on: !!shown["library"], press: () => toggleWindow(api.current, "library"), is: (id) => id === "library" }]}

@@ -38,8 +38,6 @@ export interface BarWindow {
   press(): void;
   /** Whether a window of the dock is one of these. */
   is(panelId: string): boolean;
-  /** Pressing again opens one more: the words for that. */
-  another?: string;
 }
 
 export interface ShellBarProps {
@@ -60,7 +58,7 @@ export interface ShellBarProps {
   toolsMore?: ReactNode;
   /** On a phone: what tells two windows of one kind apart (the cell). */
   about?(panelId: string): string | undefined;
-  /** On a phone: the chat and the files, which are at the sides of the one window there; and what that window is on, so that what lay over it closes when it changes. */
+  /** On a phone: the chat and the files, which are windows there beside the dock (Q0280); and what the dock's window is on, so that it is seen when that changes. */
   chatBody?: ReactNode;
   filesBody?: ReactNode;
   here?: string | undefined;

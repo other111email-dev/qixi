@@ -10,6 +10,7 @@ import { type Browser, expect, type Page, test } from "@playwright/test";
 import { connectSession, type SessionClient } from "@zhinu/core";
 import { endServer } from "../end-server.ts";
 import { e2eTmp } from "../run-tmp.ts";
+import { goTo, pick } from "../phone-menus.ts";
 
 const PORT = Number(process.env.QIXI_E2E_PORT ?? 5208) + 1, BASE = `http://localhost:${PORT}`;
 const SHOTS = process.env.ZHINU_SHOTS;
@@ -244,13 +245,11 @@ test("Zhinü: alone nothing of it; then two people and an agent write in General
   // A phone (Q0126): the room stays, and its line says which it is and who reads along.
   await george.setViewportSize({ width: 390, height: 780 });
   await george.waitForTimeout(500);
-  await expect(george.getByRole("button", { name: "Who reads it: General" })).toBeVisible();
+  await expect(george.getByRole("button", { name: "Which AI, which chat: General" })).toBeVisible();
   await expect(george.getByTestId("room").getByPlaceholder("Write to everyone on this server")).toBeVisible();
-  // Who reads it is chosen beside the box; the whole talk opens at the side (Q0126).
-  await george.getByRole("button", { name: /^Who reads it/ }).click();
-  await george.getByRole("group", { name: "Who reads it" }).getByRole("button", { name: "General" }).click();
-  await george.getByRole("button", { name: /^Windows:/ }).click();
-  await george.getByRole("button", { name: "Whole chat" }).click();
+  // Which chat is chosen beside the box; all of the talk is the Chat window (Q0280).
+  await pick(george, "Which chat", "General");
+  await goTo(george, "Chat");
   await expect(george.getByText("Read by everyone on this server").first()).toBeVisible();
   await shot(george, "6-phone");
   expect(await george.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
