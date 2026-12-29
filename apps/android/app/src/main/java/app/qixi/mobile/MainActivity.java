@@ -10,10 +10,13 @@ import android.content.ContentValues;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.content.pm.ShortcutInfo;
+import android.content.pm.ShortcutManager;
 import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.Insets;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.Icon;
 import android.net.Uri;
 import android.net.http.SslError;
 import android.os.Build;
@@ -74,6 +77,8 @@ public final class MainActivity extends Activity {
     static final String HOME = "https://app.qixi.app";
     /** Said by the pages that tell that the server is away (apps/qixi away.ts; APP_AWAY in packages/core get-app.ts). */
     private static final String AWAY_TITLE = "Qixi can't be reached";
+    /** The cookie of somebody signed in (the same place). */
+    private static final Pattern SIGNED_IN = Pattern.compile("(^|; )__Host-qixi_device(_[0-9]+)?=.");
     /** The cookie of a sign-in under way (cookieName in packages/server access/gate.ts). */
     private static final Pattern AWAITED = Pattern.compile("(^|; )__Host-qixi_app(_[0-9]+)?=.");
     /** A choice: without an answer after this, "can't be reached" instead of a spinner. The page behind has given up then. */
@@ -91,6 +96,8 @@ public final class MainActivity extends Activity {
         web.stopLoading();
         sayAway();
     };
+
+    private final Runnable offer = this::offerIcon;
 
     /** The page that is wanted, to try again. */
     private String wanted;
@@ -204,8 +211,12 @@ public final class MainActivity extends Activity {
 
     /** Whether this app sent somebody to sign in in the phone's browser who isn't back yet. */
     private boolean awaited() {
+        return has(AWAITED);
+    }
+
+    private boolean has(Pattern cookie) {
         String all = CookieManager.getInstance().getCookie(server() + "/");
-        return all != null && AWAITED.matcher(all).find();
+        return all != null && cookie.matcher(all).find();
     }
 
     // ---- the server ----
@@ -338,6 +349,8 @@ public final class MainActivity extends Activity {
             shown = true;
             unsafe = null;
             if (!asksServer) cover.setVisibility(View.GONE);
+            later.removeCallbacks(offer);
+            later.postDelayed(offer, 1500); // Qixi first, then the question
         }
 
         @Override
@@ -697,6 +710,35 @@ public final class MainActivity extends Activity {
 
     // ---- the phone's own things ----
 
+    /**
+     * Many home screens don't show a newly installed app. So once somebody is signed in the app offers its icon there, once:
+     * any answer is kept, and one that is there already is answer enough (an icon that was dragged there can't be seen).
+     */
+    private void offerIcon() {
+        ShortcutManager home = getSystemService(ShortcutManager.class);
+        if (isFinishing() || web == null || failed || cover.getVisibility() == View.VISIBLE || kept.getBoolean("icon", false) || !has(SIGNED_IN)) return;
+        if (question != null && question.isShowing() || !home.isRequestPinShortcutSupported()) return;
+        for (ShortcutInfo s : home.getPinnedShortcuts()) if (s.getId().equals("home")) return;
+        question = new AlertDialog.Builder(this)
+            .setTitle(R.string.icon_title)
+            .setMessage(R.string.icon_why)
+            .setPositiveButton(R.string.icon_yes, (d, w) -> {
+                iconAnswered();
+                home.requestPinShortcut(new ShortcutInfo.Builder(this, "home")
+                    .setShortLabel(getString(R.string.app))
+                    .setIcon(Icon.createWithResource(this, R.mipmap.icon))
+                    .setIntent(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setClass(this, MainActivity.class))
+                    .build(), null);
+            })
+            .setNegativeButton(R.string.icon_no, (d, w) -> iconAnswered())
+            .setOnCancelListener((d) -> iconAnswered())
+            .show();
+    }
+
+    private void iconAnswered() {
+        kept.edit().putBoolean("icon", true).apply();
+    }
+
     /** First out of what lies over the page, then back in the page, then out of the app, which stays as it is. */
     private void back() {
         if (asksServer && shown && !failed) closeServer(cover);
@@ -714,6 +756,8 @@ public final class MainActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
+        // Not the web view's onPause or pauseTimers: it tells the page itself when it goes out of sight and comes back
+        // (visibilitychange), and the page then looks after its connection.
         // The sign-in is on the disk before Android may end the app.
         CookieManager.getInstance().flush();
     }

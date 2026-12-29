@@ -142,6 +142,8 @@ jobs:
       - name: Try the app
         run: |
           adb install "$RUNNER_TEMP"/apk/*.apk
+          # The very same file once more, as somebody does who isn't sure that it worked.
+          adb install -r "$RUNNER_TEMP"/apk/*.apk
           adb shell dumpsys package com.google.android.webview | grep -m1 versionName || true
           adb logcat -c
           node tests/e2e/android/app.ts "$RUNNER_TEMP/certs" "$RUNNER_TEMP/pictures"

@@ -210,6 +210,49 @@ await check("an invitation pasted in the app signs in and shows Qixi", async () 
   shot("window");
 });
 
+await check("an icon on the home screen: offered once, opens the app, and not offered when there is one", async () => {
+  const again = async () => {
+    stop();
+    start();
+    await inside();
+  };
+  const never = async (why: string) => {
+    await again();
+    await sleep(6000);
+    if (find(/Put Qixi on the home screen/)) throw new Error(`offered again ${why}`);
+  };
+  /** As if nobody had answered; into the same file, which stays the app's. */
+  const forget = () => {
+    stop();
+    const kept = `/data/user/0/${APP}/shared_prefs/qixi.xml`;
+    sh(`grep -v 'name="icon"' ${kept} > /data/local/tmp/kept.xml && cat /data/local/tmp/kept.xml > ${kept}`);
+  };
+  await see(/Put Qixi on the home screen/);
+  shot("icon-offered");
+  await tap(/^No thanks$/i, /Button/);
+  await never("after a no");
+  forget();
+  await again();
+  await see(/Put Qixi on the home screen/);
+  await tap(/^Add icon$/i, /Button/);
+  await until("the phone's own question", () => front() !== APP);
+  await sleep(1000);
+  shot("icon-the-phones-question");
+  await tap(/^Add (to home screen|automatically)$/i, /Button/);
+  await sleep(2000);
+  await never("after a yes");
+  forget();
+  await never("although there is one");
+  stop();
+  key("HOME");
+  const icon = /^Qixi( \| .*)?$/;
+  await see(icon);
+  shot("icon-on-the-home-screen");
+  await tap(icon);
+  await until("the app from its icon", () => front() === APP);
+  await inside();
+});
+
 await check("the keyboard doesn't cover what is typed", async () => {
   const box = await page<number>(`(() => { const t = [...document.querySelectorAll("textarea, input:not([type=file]):not([type=checkbox]), [contenteditable=true]")].find((e) => e.offsetParent && e.getBoundingClientRect().width > 80); if (!t) return -1; t.scrollIntoView({ block: "nearest" }); const r = t.getBoundingClientRect(); return JSON.stringify([r.x + r.width / 2, r.y + r.height / 2, devicePixelRatio, innerHeight]); })()`);
   const [x, y, scale, before] = JSON.parse(String(box)) as [number, number, number, number];
@@ -247,6 +290,31 @@ await check("Back goes back in Qixi first, then out, and the app comes back as i
   await until("the phone's own screen", () => front() !== APP);
   start();
   await inside();
+});
+
+await check("a minute in another app, and the server ended the connection: back in Qixi the page is live within 10 s", async () => {
+  const lines = new Set<{ destroy(): unknown; destroyed: boolean }>();
+  q.front.on("upgrade", (_, line) => lines.add(line));
+  const other = () => sh("am start -W -a android.settings.SETTINGS");
+  stop();
+  start();
+  await inside();
+  await sleep(3000);
+  await page(`(window.seen = [], document.addEventListener("visibilitychange", () => window.seen.push(document.visibilityState)), 1)`);
+  other();
+  await sleep(3000);
+  start();
+  same("what the page heard", await until("the page in sight", () => page<string>(`window.seen.length > 1 && window.seen.join()`)), "hidden,visible");
+  if (![...lines].some((l) => !l.destroyed)) throw new Error("no connection to end");
+  other();
+  same("in front", front() === APP, false);
+  await sleep(35_000);
+  for (const l of lines) l.destroy();
+  lines.clear();
+  await sleep(25_000);
+  start();
+  await until("the page live again", async () => [...lines].some((l) => !l.destroyed) && (await page<boolean>(`!!document.querySelector(".phone-foot") && !/Connection lost|Nothing heard from Qixi|Qixi is back|can't be reached/.test(document.body.innerText)`)), 10_000);
+  shot("back-after-a-minute");
 });
 
 await check("another site opens in the phone's browser, not in the app", async () => {

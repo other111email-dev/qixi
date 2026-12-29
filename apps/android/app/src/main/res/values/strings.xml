@@ -17,6 +17,10 @@
     <string name="other_why">This invitation is for %1$s. The app is connected to %2$s and forgets its sign-in there. To come back you need a new link or your account.</string>
     <string name="google_title">Not in the app yet</string>
     <string name="google_why">This Qixi server can\'t sign you in with an account inside the app until it is updated. Copy an invitation link and paste it on the sign-in page instead.</string>
+    <string name="icon_title">Put Qixi on the home screen?</string>
+    <string name="icon_why">An icon to open it with. If there is one already, you don\'t need another.</string>
+    <string name="icon_yes">Add icon</string>
+    <string name="icon_no">No thanks</string>
     <string name="no_save">Saving files from the app doesn\'t work yet. Open Qixi in the phone\'s browser for that.</string>
     <string name="photo_stays">The photo also stays in this phone\'s gallery.</string>
     <string name="no_app">There is no app on this phone for that.</string>
