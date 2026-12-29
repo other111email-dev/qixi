@@ -16,7 +16,10 @@ import { between, figureWords, type ServoData, servoData } from "./quick-servo.t
 
 /** `<cell>/views/code/servo-arms.json`, beside the cell's programs: which servo of the schematic turns which joint of which assembly. */
 export const ARMS_FILE = "servo-arms.json";
-export const ARMS_SCHEMA_VERSION = 1;
+/** 2 (Q0150): a DC motor may turn a joint too (`motor`). Written only while one does. */
+export const ARMS_SCHEMA_VERSION = 2;
+/** The file for these. Without a DC motor it stays version 1, which an older Qixi reads. */
+export const armsFile = (arms: ServoArm[]): ServoArms => ({ schemaVersion: arms.some((a) => a.motor) ? ARMS_SCHEMA_VERSION : 1, arms });
 export interface ServoArm {
   /** The servo, by its symbol's uuid; `ref` is what it was called then, for a list that has no schematic open. */
   servo: string;
@@ -25,6 +28,8 @@ export interface ServoArm {
   assembly: string;
   /** Its joint, by Motion's id for it. */
   joint: string;
+  /** `servo` is a DC motor, which turns its joint without end and only shows it (Q0150): nothing of the assembly slows it. */
+  motor?: true;
   /** The servo's angle (deg) at which the joint stands where it does in the design. */
   zero: number;
   /** 1: the joint turns its plus way when the servo's angle rises; -1: the other way. */
@@ -32,7 +37,7 @@ export interface ServoArm {
   by: Actor;
   at: string;
 }
-export interface ServoArms { schemaVersion: 1; arms: ServoArm[] }
+export interface ServoArms { schemaVersion: 1 | 2; arms: ServoArm[] }
 
 /** A joint's place (deg from the design) for a servo's angle, and back. */
 export const jointAt = (a: Pick<ServoArm, "zero" | "way">, angle: number): number => a.way * (angle - a.zero);
@@ -100,7 +105,7 @@ export function withFigures(field: string | undefined, figures: Readonly<Record<
 // ---------- In a run ----------
 
 /** A servo as the circuit has it at one moment. */
-export interface ServoNow { volts: number; /** It has the supply it needs. */ powered: boolean; /** The supply (V) at which it last let go, being too low, until it follows a pulse again. */ fell?: number; /** What its last pulse asks for, and when that pulse ended (s); none: limp. */ target?: { angle: number; at: number } }
+export interface ServoNow { volts: number; /** It has the supply it needs. */ powered: boolean; /** The supply (V) at which it last let go, being too low, until it follows a pulse again. */ fell?: number; /** What its last pulse asks for, and when that pulse ended (s); none: limp. */ target?: { angle: number; at: number }; /** A DC motor's shaft (deg since the run began, over whole turns): the rest says nothing then. */ turn?: number }
 /** What its arm did meanwhile, for the circuit. */
 export interface ServoMoved { ref: string; angle: number; /** N·mm, + the way the angle rises: the mean over a pulse's period. */ load: number; amps?: number }
 
@@ -125,7 +130,7 @@ export interface ArmsState { arms: Record<string, LiveArm>; assemblies: LiveAsse
 
 /** What moves the servos' arms, stepped by the run in its own thread. */
 export interface ArmsDriver {
-  /** The servos it moves. */
+  /** The servos it moves, and the DC motors it follows. */
   readonly refs: readonly string[];
   /** One step of it (s). */
   readonly every: number;
@@ -149,8 +154,10 @@ export const WITHOUT_ARM = "The Code window can play it without the arm";
 
 // ---------- For the methods ----------
 
-/** A servo of the open cell and what it turns. */
+/** A servo or a DC motor of the open cell and what it turns. */
 export interface ServoArmView {
+  /** A DC motor: `data` and `missing` are empty, its numbers are fields of its own (dc-motor.ts). */
+  motor?: true;
   ref: string;
   servo: string;
   /** Its figures as its part's field has them, and which are missing. */

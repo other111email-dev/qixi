@@ -15,7 +15,7 @@ import { useMateState } from "./mate-state.ts";
 import { useDrawState } from "./draw-model.tsx";
 import { useDriveState } from "./drive-panel.tsx";
 import { relatedItems } from "./item-sections.ts";
-import { listMayChange } from "./list-changes.ts";
+import { listMayChange, movesNoPart } from "./list-changes.ts";
 import { onBreadboard } from "./workspace-rows.ts";
 import { SHEET_FEATURES } from "./icons.tsx";
 import type { Hit, Viewer } from "@qixi/view3d/viewer";
@@ -312,7 +312,8 @@ export function useCellState(app: AppState, slot: CellSlot) {
     setRev((n) => n + 1);
     // Sketches, dimensions kept on the view (tools.tsx reads those itself, Niulang D0102) and drive limits (the Drive
     // row holds its own, D0119) and walkthroughs (answers.jsonl, Niulang 0260) don't move the 3D view.
-    if (mine.every((p) => /(^|\/)(sketches|measurements|drives|strength|motion|vibration|heat)\.json$|(^|\/)knowledge\/answers\.jsonl$|\/derived\/(strength|motion|vibration|heat)-[^/]*\.json$/.test(p))) return;
+    // Nor does where the breadboard stands or what is on it: its own layer draws that and hears of it itself.
+    if (movesNoPart(mine)) return;
     // The views' own files (kbSchemaVersion 7) hold sketches and drive limits too: read again, keep the model if the same.
     const quiet = mine.every((p) => /(^|\/)(3d|assembly)\.jsonl$|(^|\/)(sketches|measurements|drives|strength|motion|vibration|heat)\.json$|(^|\/)knowledge\/answers\.jsonl$|\/derived\/(strength|motion|vibration|heat)-[^/]*\.json$/.test(p));
     reload(m.id, { quiet }).catch(() => undefined);

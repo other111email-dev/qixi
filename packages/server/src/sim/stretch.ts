@@ -3,7 +3,7 @@
  * under a symbol, which nothing that arrives over the session's JSON can carry.
  */
 import { writeFileSync } from "node:fs";
-import { type LiveInput, plainNet, type QuickNetlist, type RawPlot, type SpiceNetlist, spiceToNumber, writeRaw } from "@zhinu/core";
+import { type LiveInput, motorConstants, plainNet, type QuickNetlist, type RawPlot, type SpiceNetlist, spiceToNumber, writeRaw } from "@zhinu/core";
 import type { LiveWay } from "../code/detail-chip.ts";
 import { jobs } from "../jobs.ts";
 
@@ -15,6 +15,8 @@ export interface Stretch {
   starts: Record<string, LiveWay>;
   /** The live run's volts at that moment, by net: what the capacitors start at. */
   nets: Record<string, number>;
+  /** How fast its DC motors turned (rad/s), by reference (Q0150). */
+  motors?: Record<string, number>;
   /** How far each knob was turned and which buttons were pressed, by reference. */
   inputs: Record<string, LiveInput>;
   /** The live run's circuit: what full SPICE must have too. */
@@ -31,7 +33,8 @@ const why = (n: Partial<Pick<SpiceNetlist, "missing">>, ref: string) => ((m) => 
 
 /** A buzzer or servo that changes no voltage, so it may be missing: it takes no current here, or only from a rail that is held. */
 function noLoad(p: QuickNetlist["parts"][number], s: Pick<Stretch, "quick"> & Partial<Pick<Stretch, "starts">>): boolean {
-  if (p.kind === "buzzer") return true;
+  // A motor without its numbers is open in the live run too, which says so.
+  if (p.kind === "buzzer" || (p.kind === "motor" && "why" in motorConstants(p.data))) return true;
   if (p.kind !== "servo") return false;
   const held = (net: string) => s.quick!.fixed[net] !== undefined;
   // What another simulation set last: a number, or NaN when it was handed back.
@@ -41,7 +44,7 @@ function noLoad(p: QuickNetlist["parts"][number], s: Pick<Stretch, "quick"> & Pa
 }
 
 /** The deck lines and element values that put the circuit where the live run was. */
-export function stretchCircuit(n: Pick<SpiceNetlist, "elements"> & Partial<Pick<SpiceNetlist, "firmware" | "missing">>, s: Pick<Stretch, "nets" | "inputs" | "quick"> & Partial<Pick<Stretch, "starts">>): { lines: string[]; alters: [string, string][] } {
+export function stretchCircuit(n: Pick<SpiceNetlist, "elements"> & Partial<Pick<SpiceNetlist, "firmware" | "missing">>, s: Pick<Stretch, "nets" | "inputs" | "quick" | "motors"> & Partial<Pick<Stretch, "starts">>): { lines: string[]; alters: [string, string][] } {
   // The same circuit and program, or none: a part silently missing would make its curves look like the run's.
   for (const ref of Object.keys(s.starts ?? {})) if (!n.firmware?.some((f) => f.ref === ref)) throw new Error(`${ref} runs no program in this simulation${why(n, ref)}`);
   for (const p of s.quick?.parts ?? []) if (!noLoad(p, s) && !n.elements.some((e) => e.ref === p.ref)) throw new Error(`${p.ref} is in the live run, but not in the SPICE circuit${why(n, p.ref)}`);
@@ -58,6 +61,11 @@ export function stretchCircuit(n: Pick<SpiceNetlist, "elements"> & Partial<Pick<
     const net = only && x?.pins.find((p) => p.port === only.name)?.net;
     const v = net === undefined ? undefined : s.nets[plainNet(net)] ?? s.nets[net];
     if (x && v !== undefined && Number.isFinite(v)) ic.set(`${x.name}.sh`, v);
+  }
+  for (const [ref, w] of Object.entries(s.motors ?? {})) {
+    const x = n.elements.find((e) => e.ref === ref);
+    if (!x?.motor) throw new Error(`${ref} has a SPICE model of its own, which can't be set to the speed it has in the live run`);
+    ic.set(`${x.name}.x`, w);
   }
   const alters: [string, string][] = [];
   for (const [ref, input] of Object.entries(s.inputs)) {

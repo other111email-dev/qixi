@@ -3,7 +3,7 @@
  * throwaway knowledge base: fixtures/examples/<id>/program.json (summary, build record) and built/ (.hex, .elf).
  * Needs the Arduino AVR core (pico-button: Arduino's Mbed OS RP2040 core); the results are committed, so nobody else does.
  *
- *   node fixtures/examples/build.ts [blink | knob-dimmer | knob-servo | knob-arm | thermometer | distance-meter | room-climate | display | oled | pico-button]
+ *   node fixtures/examples/build.ts [blink | knob-dimmer | knob-servo | knob-arm | knob-motor | thermometer | distance-meter | room-climate | display | oled | pico-button]
  *
  * The knob servo and the knob arm ship their summary only: a build of them holds parts of Arduino's Servo library (D0532).
  *
@@ -24,6 +24,7 @@ const ID = (at === 2 ? undefined : process.argv[2]) ?? "knob-dimmer", PROGRAM = 
 const here = OUT ?? join(import.meta.dirname, ID);
 const SUMMARIES: Record<string, string> = {
   "blink": `Switches the LED on D9 on for half a second and off for half a second, for as long as it runs. It does nothing else.`,
+  "knob-motor": `Reads the knob on A0 about 50 times a second. D9 holds the driver's AIN1 high, and D10 gives AIN2 a PWM: while AIN2 is low the motor is driven, while it is high the motor is braked, so it turns faster the more of the time it is low. With the knob at one end the motor stands, at the other it is driven all the time. When the part of the time changes by 5 of 255 or more, it is sent over serial at 9600 baud.`,
   "thermometer": `Reads the TMP36 on A0 twice a second, turns its voltage into degrees (0.5 V at 0 °C, 10 mV for each degree) and sends them over serial at 9600 baud. Above 30 °C the Uno's own LED (D13) is on.`,
   "distance-meter": `About ten times a second it sends the HC-SR04 a trigger pulse of 10 microseconds on D9 and measures how long the echo on D10 stays high. That time divided by 58 is the distance in centimetres, sent over serial at 9600 baud; with no echo within 30 ms it sends "nothing".`,
   "room-climate": `Every 2.1 seconds it asks the DHT22 on D2 for a reading: it pulls the line low for 1.2 ms, lets go, and times the 40 bits of the answer without a library. It sends temperature and humidity over serial at 9600 baud, or "no answer" when a bit didn't come or the checksum is wrong.`,

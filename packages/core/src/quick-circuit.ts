@@ -4,7 +4,9 @@
  * resistances as in the full SPICE run (firmware.ts, from the datasheet); a servo (quick-servo.ts) and a buzzer's pitch
  * (quick-sound.ts) follow what the circuit does on their pins. Anything else is left open and named in `notes`.
  *
- * It isn't SPICE: no inductors, transistors or chips, no noise, no temperature in the parts themselves (what they give off can
+ * DC motors (quick-motor.ts) are solved along with it, and a motor driver (motor-driver.ts) switches its resistances (Q0150).
+ *
+ * It isn't SPICE: no inductors, transistors or other chips, no noise, no temperature in the parts themselves (what they give off can
  * warm a sensor: quick-heat.ts). `live.detail` runs a stretch in ngspice.
  *
  * Method: nodal analysis; capacitors by the two-stage, L-stable, second-order SDIRK formula (Alexander, "Diagonally implicit
@@ -14,9 +16,13 @@
  */
 import { computeNetlist } from "./connectivity.ts";
 import { boardOfPart, wiringOnly } from "./boards.ts";
+import { esp32camNotes, esp32camPins } from "./esp32-cam.ts";
 import { ESP32_GPIOS, ESP32_IO } from "./esp32.ts";
 import { PICO_IO } from "./rp2040.ts";
 import { FIRMWARE_FIELD, type FirmwarePins, firmwarePins, FW_PIN_MAX_A, FW_R_HIGH, FW_R_LOW, FW_R_PULLUP, FW_RAIN } from "./firmware.ts";
+import { figureTrouble, isDcMotor, maybeMotor, motorConstants, type MotorData, motorData, motorNotes, motorPins, readFigure } from "./dc-motor.ts";
+import { QuickMotor } from "./quick-motor.ts";
+import { BODY, DRIVER_LIMIT, DriverLogic, driverLimits, driverNotes, driverOf, type DriverPart, driverPins, driverSheet, SIDES } from "./motor-driver.ts";
 import { QuickServo, type ServoData, servoData, servoNotes } from "./quick-servo.ts";
 import { deviceModel, deviceOf, devicePins, type QuickDevice, signalsFor } from "./quick-devices.ts";
 import type { DeviceLook } from "./live-run.ts";
@@ -32,7 +38,8 @@ export type QuickPart =
   | { kind: "R"; ref: string; a: string; b: string; ohms: number }
   | { kind: "C"; ref: string; a: string; b: string; farads: number }
   | { kind: "D"; ref: string; a: string; b: string; is: number; n: number; rs: number; led: boolean }
-  | { kind: "V"; ref: string; a: string; b: string; volts: number }
+  /** `ohms`: a battery's inner resistance. */
+  | { kind: "V"; ref: string; a: string; b: string; volts: number; ohms?: number }
   /** `a` is pin 1, `b` pin 3, `w` the wiper; position 0 is at pin 1. */
   | { kind: "pot"; ref: string; a: string; w: string; b: string; ohms: number; position: number }
   /** `closed`: a push-to-open one, which conducts until it is pressed. */
@@ -42,10 +49,13 @@ export type QuickPart =
   /** `a` is its + pin. It takes no current here. */
   | { kind: "buzzer"; ref: string; a: string; b: string }
   /** A sensor or a display (quick-devices.ts): the net of each of its roles that is wired. */
-  | { kind: "device"; ref: string; model: string; pins: Record<string, string> };
+  | { kind: "device"; ref: string; model: string; pins: Record<string, string> }
+  /** `a` is +. Open where its numbers don't make a motor (dc-motor.ts). */
+  | { kind: "motor"; ref: string; a: string; b: string; data: MotorData }
+  | ({ kind: "driver"; ref: string } & DriverPart);
 
 /** The nets a part is on. */
-export const quickNets = (p: QuickPart): string[] => (p.kind === "pot" ? [p.a, p.w, p.b] : p.kind === "servo" ? [p.s, p.p, p.n] : p.kind === "device" ? Object.values(p.pins) : [p.a, p.b]);
+export const quickNets = (p: QuickPart): string[] => (p.kind === "pot" ? [p.a, p.w, p.b] : p.kind === "servo" ? [p.s, p.p, p.n] : p.kind === "device" || p.kind === "driver" ? Object.values(p.pins) : [p.a, p.b]);
 
 /** `port` "gp": a GPIO of the RP2040 or the ESP32, `bit` its number. */
 export interface QuickPin { name: string; port: "b" | "c" | "d" | "gp"; bit: number; net?: string }
@@ -70,6 +80,8 @@ export interface QuickNetlist {
   symbol: string;
   /** What runs the program; an ATmega328P when nothing is said. */
   chip?: "rp2040" | "esp32";
+  /** An ESP32-CAM: an ESP32 with a camera and PSRAM. */
+  camera?: true;
   /** Its pins' electrical side; an ATmega328P's at 5 V when nothing is said. */
   io?: QuickIo;
   /** Nets held at a voltage by the board: ground, 5 V, 3.3 V. */
@@ -139,13 +151,15 @@ function placed(project: Project): Placed[] {
 export const partsOf = (project: Project): { ref: string; part: string; path: string }[] => placed(project).map((p) => ({ ref: p.ref, part: p.sym.uuid, path: p.path }));
 
 /** A board that runs a program, and its pins by function (`FirmwarePins`). */
-export type BoardPins = Omit<FirmwarePins, "chip"> & { chip: "uno" | "nano" | "pico" | "esp32" };
-/** The parts in a design that can run a program: an Uno, a Nano, a Pico or an ESP32, with their pins by function. */
+export type BoardPins = Omit<FirmwarePins, "chip"> & { chip: "uno" | "nano" | "pico" | "esp32" | "esp32cam" };
+/** The parts in a design that can run a program: an Uno, a Nano, a Pico, an ESP32-DevKitC or an ESP32-CAM, with their pins by function. */
 export function boardsOf(project: Project): { ref: string; symbol: string; pins: BoardPins }[] {
   return placed(project).flatMap((p) => {
     const names = [p.sym.libId.split(":").pop(), p.sym.fields["Value"], p.lib?.fields["Value"]], pins = p.lib?.pins ?? [];
     const f = firmwarePins(names, pins);
     if (f) return f.chip !== "atmega328p" ? [{ ref: p.ref, symbol: p.sym.uuid, pins: { ...f, chip: f.chip } }] : [];
+    const cam = esp32camPins(names, pins);
+    if (cam) return [{ ref: p.ref, symbol: p.sym.uuid, pins: { chip: "esp32cam", ...cam } }];
     const b = boardOfPart(names, pins);
     const pins2 = b?.id === "pico" ? picoPins(b.points) : b?.id === "esp32-devkitc-v4" ? esp32Pins(b.points) : undefined;
     return pins2 ? [{ ref: p.ref, symbol: p.sym.uuid, pins: pins2 }] : [];
@@ -175,9 +189,18 @@ function esp32Pins(points: Map<string, string>): BoardPins {
   return { chip: "esp32", roles, names };
 }
 
+/** What a motor without its numbers may be modelled as, by the SPICE element's letter. */
+const INSTEAD: Record<string, string> = { R: "a resistor", C: "a capacitor", V: "a voltage source", D: "a diode" };
 /** The servos of a schematic, with their figures (quick-servo.ts). */
 export const servosOf = (project: Project): { ref: string; symbol: string; data: ServoData; wrong: string[] }[] =>
-  placed(project).flatMap((p) => (isServo(p.sym.libId, p.sym.fields["Value"]) ? [{ ref: p.ref, symbol: p.sym.uuid, ...servoData(p.sym.fields) }] : []));
+  placed(project).flatMap((p) => (!isDcMotor(p.sym, p.lib?.pins.length) && isServo(p.sym.libId, p.sym.fields["Value"]) ? [{ ref: p.ref, symbol: p.sym.uuid, ...servoData(p.sym.fields) }] : []));
+/** The DC motors of a schematic (dc-motor.ts); `why`: its numbers don't make one. */
+export const motorsOf = (project: Project): { ref: string; symbol: string; why?: string }[] =>
+  placed(project).flatMap((p) => {
+    if (!isDcMotor(p.sym, p.lib?.pins.length)) return [];
+    const c = motorConstants(motorData(p.sym.fields).data);
+    return [{ ref: p.ref, symbol: p.sym.uuid, ...("why" in c ? { why: c.why } : {}) }];
+  });
 /** The sensors of a schematic that are simulated (quick-devices.ts), and what each senses. */
 export const sensorsOf = (project: Project): SensorPart[] =>
   placed(project).flatMap((p) => {
@@ -211,13 +234,16 @@ export function potStart(fields: Readonly<Record<string, string | undefined>>): 
 export function quickNetlist(project: Project, symbol: string, opts: Pick<SpiceOptions, "readLibrary" | "libraryModels"> = {}): QuickNetlist {
   const all = placed(project);
   const board = boardsOf(project).find((b) => b.symbol === symbol);
-  if (!board) throw new Error("The part this program runs on isn't an Arduino Uno or Nano, a Raspberry Pi Pico or an ESP32-DevKitC in the open schematic");
-  const pico = board.pins.chip === "pico", esp32 = board.pins.chip === "esp32";
+  if (!board) throw new Error("The part this program runs on isn't an Arduino Uno or Nano, a Raspberry Pi Pico, an ESP32-DevKitC or an ESP32-CAM in the open schematic");
+  const pico = board.pins.chip === "pico", cam = board.pins.chip === "esp32cam", esp32 = cam || board.pins.chip === "esp32";
   const nl = computeNetlist(project);
   const netOf = new Map<string, string>();
   for (const n of nl.nets) if (n.nodes.length > 1) for (const x of n.nodes) netOf.set(`${x.ref}.${x.pin}`, plainNet(n.name));
   const notes: string[] = [];
   const parts: QuickPart[] = [];
+  /** Taken up when every resistor is known. */
+  const stiff: string[] = [];
+  const drivers: (Extract<QuickPart, { kind: "driver" }> & { own?: string | undefined })[] = [];
   const fixed: Record<string, number> = {};
   const hold = (role: string, volts: number) => {
     for (const num of board.pins.roles.get(role) ?? []) {
@@ -231,7 +257,8 @@ export function quickNetlist(project: Project, symbol: string, opts: Pick<SpiceO
   hold("ioref", 5);
   hold("v3v3", 3.3);
   const vin = (board.pins.roles.get("vin") ?? []).some((n) => netOf.has(`${board.ref}.${n}`));
-  notes.push(`${board.ref} is powered over USB: exactly 5 V and 3.3 V, with no limit on the current.`);
+  if (cam) notes.push(...esp32camNotes(board.ref, (role) => (board.pins.roles.get(role) ?? []).some((n) => netOf.has(`${board.ref}.${n}`))));
+  else notes.push(`${board.ref} is powered over USB: exactly 5 V and 3.3 V, with no limit on the current.`);
   if (vin) notes.push(`${board.ref}'s VIN isn't followed: the board runs from USB here.`);
   for (const [role, name] of [["vsys", "VSYS"], ["3v3_en", "3V3_EN"]] as const) if (pico && (board.pins.roles.get(role) ?? []).some((n) => netOf.has(`${board.ref}.${n}`))) notes.push(`${board.ref}'s ${name} isn't followed: the board runs from USB here.`);
 
@@ -254,7 +281,9 @@ export function quickNetlist(project: Project, symbol: string, opts: Pick<SpiceO
     const name = `${p.sym.libId} ${p.sym.fields["Value"] ?? ""}`;
     const nets = (p.lib?.pins ?? []).map((x) => pin(x.number)).filter((x): x is string => !!x);
     if (new Set(nets).size < 2 && !p.sym.fields[FIRMWARE_FIELD]) continue; // no electrical role
-    const model = deviceOf(p.sym.libId, p.sym.fields["Value"]);
+    // A motor first: those after it go by the Value too, and one may be called "DC motor for servo arm".
+    const motor = isDcMotor(p.sym, p.lib?.pins.length);
+    const model = motor ? undefined : deviceOf(p.sym.libId, p.sym.fields["Value"]);
     const on = model && devicePins(model, p.lib?.pins ?? []);
     if (model && on) {
       const wired = Object.entries(on).flatMap(([role, ns]) => ns.map(pin).filter((x) => x !== undefined).slice(0, 1).map((n) => [role, n] as const));
@@ -274,14 +303,14 @@ export function quickNetlist(project: Project, symbol: string, opts: Pick<SpiceO
       parts.push({ kind: "pot", ref: p.ref, a: pin("1") ?? `${p.ref}.1`, w: pin("2") ?? `${p.ref}.2`, b: pin("3") ?? `${p.ref}.3`, ohms, position: potStart(p.sym.fields) });
       continue;
     }
-    if (/^switch:|sw_push|sw_spst|push.?button/i.test(name) && new Set(nets).size === 2) {
+    if (!motor && /^switch:|sw_push|sw_spst|push.?button/i.test(name) && new Set(nets).size === 2) {
       const [a, b] = [...new Set(nets)] as [string, string];
       const closed = closedAtRest(p.sym.libId, p.lib);
       parts.push({ kind: "button", ref: p.ref, a, b, pressed: false, ...(closed ? { closed } : {}) });
       if (closed) notes.push(`${p.ref} is a push-to-open button: it is closed until it is pressed.`);
       continue;
     }
-    if (isServo(p.sym.libId, p.sym.fields["Value"])) {
+    if (!motor && isServo(p.sym.libId, p.sym.fields["Value"])) {
       const on = servoPins(p.lib?.pins ?? []);
       if (!on) {
         notes.push(`${p.ref} is left out: which of its pins are the signal, + and − can't be told from their names.`);
@@ -293,7 +322,7 @@ export function quickNetlist(project: Project, symbol: string, opts: Pick<SpiceO
       notes.push(...servoNotes(p.ref, data, wrong));
       continue;
     }
-    const buzzer = isBuzzer(p.sym.libId, p.sym.fields["Value"]) ? buzzerPins(p.lib?.pins ?? []) : undefined;
+    const buzzer = !motor && isBuzzer(p.sym.libId, p.sym.fields["Value"]) ? buzzerPins(p.lib?.pins ?? []) : undefined;
     if (buzzer) {
       const [a, b] = buzzer.map((x) => pin(x) ?? `${p.ref}.${x}`) as [string, string];
       parts.push({ kind: "buzzer", ref: p.ref, a, b });
@@ -301,23 +330,48 @@ export function quickNetlist(project: Project, symbol: string, opts: Pick<SpiceO
       continue;
     }
     const els = byRef.get(p.ref) ?? [];
+    const turns = motor ? motorData(p.sym.fields) : undefined, still = turns && motorConstants(turns.data);
+    const asMotor = ({ data, wrong } = turns!) => {
+      const [a, b] = motorPins(p.lib!.pins)!.map((x) => pin(x) ?? `${p.ref}.${x}`) as [string, string];
+      parts.push({ kind: "motor", ref: p.ref, a, b, data });
+      notes.push(...motorNotes(p.ref, data, wrong, els.some((x) => !x.motor)));
+    };
+    if (still && "is" in still) {
+      asMotor();
+      continue;
+    }
+    // Without its numbers, what else it is modelled as (a resistor, say) is used where the live run can, and said.
+    const instead = () => { if (still) notes.push(`${p.ref} doesn't turn here: ${still.why}. It is calculated as its own model, ${INSTEAD[letter!] ?? "another part"}.`); };
+    const sheet = driverOf(p.sym.libId, p.sym.fields["Value"]), legs = sheet && driverPins(sheet, p.lib?.pins ?? []);
+    if (sheet && legs) {
+      drivers.push({ kind: "driver", ref: p.ref, own: p.sym.fields[DRIVER_LIMIT], ...driverPart(sheet.id, p.ref, legs, pin) });
+      if (els.some((x) => !x.motor)) notes.push(`${p.ref} has a SPICE model of its own, which the live run can't use: here it is calculated from its data sheet.`);
+      continue;
+    }
     const e = els[0];
-    const l = e?.lines.length === 1 ? e.lines[0]!.trim().split(/\s+/) : [];
+    // A generic battery with an inner resistance is a source and a resistor (generic-sim.ts).
+    const inner = e?.lines.length === 2 && /^V/i.test(e.lines[0]!) && /^R__/.test(e.lines[1]!) ? num(e.lines[1]!.trim().split(/\s+/)[3] ?? "") : undefined;
+    const l = e?.lines.length === 1 || inner !== undefined ? e!.lines[0]!.trim().split(/\s+/) : [];
     const [a, b] = [e?.pins[0]?.net, e?.pins[1]?.net].map((x) => (x === undefined ? undefined : plainNet(x)));
     const letter = l[0]?.[0]?.toUpperCase();
     if (els.length === 1 && e && a && b && l.length >= 4) {
       const v = num(/^dc$/i.test(l[3]!) ? (l[4] ?? "") : l[3]!);
       if (letter === "R" && v !== undefined && v >= 0) {
         parts.push({ kind: "R", ref: p.ref, a, b, ohms: Math.max(v, 1e-3) });
+        instead();
         continue;
       }
       if (letter === "C" && v !== undefined && v > 0) {
         parts.push({ kind: "C", ref: p.ref, a, b, farads: v });
+        instead();
         continue;
       }
       if (letter === "V" && v !== undefined && l.length <= (/^dc$/i.test(l[3]!) ? 5 : 4)) {
-        if (fixed[b] === 0 && fixed[a] === undefined) fixed[a] = v;
+        if (inner) parts.push({ kind: "V", ref: p.ref, a, b, volts: v, ohms: inner });
+        else if (fixed[b] === 0 && fixed[a] === undefined) fixed[a] = v;
         else if (!(fixed[a] === v && fixed[b] === 0)) parts.push({ kind: "V", ref: p.ref, a, b, volts: v });
+        if (!inner && /batter|accu|(^|[^a-z])cell(?![a-z])/i.test(name)) stiff.push(p.ref);
+        instead();
         continue;
       }
       if (letter === "D") {
@@ -326,9 +380,18 @@ export function quickNetlist(project: Project, symbol: string, opts: Pick<SpiceO
           const par = (k: string, d: number) => num(m.params[k] ?? "") ?? d;
           parts.push({ kind: "D", ref: p.ref, a, b, is: par("is", 1e-14), n: par("n", 1), rs: Math.max(par("rs", 0), 0.01), led: /\bled\b|led_/i.test(name) || e.standIn?.id === "led" });
           if (m.params["bv"]) notes.push(`${p.ref}'s breakdown (Zener) voltage isn't in the quick circuit.`);
+          instead();
           continue;
         }
       }
+    }
+    if (turns) {
+      asMotor();
+      continue;
+    }
+    if (!model && !els.length && maybeMotor(p.sym, p.lib?.pins.length ?? 0) && !suggestStandIns(p.ref, p.sym.libId, p.sym.fields["Value"] ?? "", 2).length) {
+      asMotor(motorData(p.sym.fields));
+      continue;
     }
     // Named like a sensor, but its pins aren't one's, and nothing above knew it either.
     if (model) notes.push(`${p.ref} (${model.id}) is left out: which of its pins is which can't be told from their names.`);
@@ -342,6 +405,17 @@ export function quickNetlist(project: Project, symbol: string, opts: Pick<SpiceO
     if (a === undefined || b === undefined || Math.abs(a - b - p.volts) < 1e-9) continue;
     notes.push(`${p.ref} (${p.volts} V) does nothing here: it is between ${p.a}, which is held at ${a} V, and ${p.b}, at ${b} V. On a real board the two would work against each other and could damage it.`);
   }
+
+  for (const { own, ...d } of drivers) {
+    const ohms = (net: string) => { const s = parts.reduce((x, p) => (p.kind === "R" && ((p.a === net && p.b === d.pins["gnd"]) || (p.b === net && p.a === d.pins["gnd"])) ? x + 1 / p.ohms : x), 0); return s ? 1 / s : undefined; };
+    const given = own?.trim() ? readFigure("stall", own)?.value : undefined;
+    if (own?.trim() && given === undefined) notes.push(`${figureTrouble("stall", `${d.ref}'s ${DRIVER_LIMIT.toLowerCase()}`, own, "1.5 A")}.`);
+    d.limits = driverLimits(driverSheet(d.model), d.pins, ohms, given);
+    parts.push(d);
+    const { vm, gnd } = d.pins as { vm: string; gnd: string }, from = parts.find((p) => p.kind === "V" && p.a === vm && p.b === gnd) as { volts: number } | undefined;
+    notes.push(...driverNotes(d.ref, d, from?.volts ?? (fixed[vm] === undefined || fixed[gnd] === undefined ? undefined : fixed[vm] - fixed[gnd])));
+  }
+  if (stiff.length && parts.some((p) => p.kind === "motor")) notes.push(`${stiff.join(", ")}: no inner resistance is given, so the voltage doesn't dip when a motor starts. A real battery's does.`);
 
   const roles: QuickPin[] = [];
   // 29 is VSYS/3 on the board, 23 and 24 its regulator's and USB's; 25 is its own LED and on no header pin.
@@ -378,7 +452,16 @@ export function quickNetlist(project: Project, symbol: string, opts: Pick<SpiceO
     // A supply by its name with nothing making it: said, since every part on it would sit at 0 V.
     if (/^[+-]\d+(\.\d+)?v/i.test(n) && !parts.some((p) => p.kind === "V" && (p.a === n || p.b === n))) notes.push(`${n} has no source in the quick circuit: it floats.`);
   }
-  return { ref: board.ref, symbol, ...(pico ? { chip: "rp2040" as const, io: PICO_IO } : esp32 ? { chip: "esp32" as const, io: ESP32_IO } : {}), fixed, parts, pins: roles, ...(analog.length ? { analog } : {}), nets, notes, design: sp.designHash };
+  return { ref: board.ref, symbol, ...(pico ? { chip: "rp2040" as const, io: PICO_IO } : esp32 ? { chip: "esp32" as const, ...(cam ? { camera: true as const } : {}), io: ESP32_IO } : {}), fixed, parts, pins: roles, ...(analog.length ? { analog } : {}), nets, notes, design: sp.designHash };
+}
+
+/** A driver's nets by role. Pins of one role are joined in the chip: the first that is wired stands for them. */
+export function driverPart(model: string, ref: string, legs: Record<string, string[]>, net: (pin: string) => string | undefined): DriverPart {
+  const pins: Record<string, string> = {};
+  for (const [r, ns] of Object.entries(legs)) { const n = ns.map(net).find((x) => x !== undefined); if (n !== undefined) pins[r] = n; }
+  // Without these nothing works, so they float on nets of their own.
+  for (const r of ["vm", "gnd"]) pins[r] ??= `${ref}.${legs[r]![0]}`;
+  return { model, pins, has: { sleep: !!legs["sleep"], sense: Object.keys(legs).some((r) => r.endsWith("sense")) }, limits: {} };
 }
 
 /** Servos and buzzers by their symbol's or value's name; the wired-up view goes by the same. */
@@ -438,6 +521,8 @@ export interface QuickState {
   servos: Float64Array[];
   sounds: SoundState[];
   devices: Float64Array[];
+  motors: Float64Array[];
+  drivers: Float64Array[];
   heat?: Float64Array;
 }
 
@@ -461,6 +546,7 @@ export class QuickCircuit {
   intD: Float64Array;
   intHigh: Float64Array;
   intLow: Float64Array;
+  /** The first of `intD` are theirs; after them the ones inside drivers. */
   readonly diodes: Extract<QuickPart, { kind: "D" }>[];
   /** Called after each step with the time and `v`, and when something changes after a quiet stretch (which has no steps). */
   onPoint?: (t: number, v: Float64Array) => void;
@@ -487,6 +573,11 @@ export class QuickCircuit {
   readonly sounds: { ref: string; a: number; b: number; run: QuickSound }[];
   /** Sensors and displays: the node of each role (−1: not wired) and of its ground. */
   readonly devices: { ref: string; model: string; at: Int32Array; gnd: number; run: QuickDevice; signals: Signal[]; a: Float64Array; b: Float64Array }[];
+  /** DC motors; `run` is undefined where the numbers don't make one, and `why` says so. */
+  readonly motors: { ref: string; a: number; b: number; data: MotorData; run?: QuickMotor; why?: string }[];
+  private readonly turning: { a: number; b: number; run: QuickMotor }[];
+  /** Motor drivers: their nodes by role (undefined: not wired) and each bridge's. */
+  readonly drivers: { ref: string; part: DriverPart; vm: number; gnd: number; sleep: number | undefined; bridges: { in: [number, number]; out: [number, number]; low: number; limit: number | undefined }[]; run: DriverLogic }[];
   /** What its parts give off that warms a sensor (quick-heat.ts), and how each of those takes it. */
   readonly heat: QuickHeat | undefined;
   private readonly heaters: ({ kind: "D"; i: number } | { kind: "R" | "pot"; a: number; w: number; b: number; ohms: number; /** Its place among `positions`. */ at: number })[];
@@ -526,13 +617,33 @@ export class QuickCircuit {
     this.caps = net.parts.flatMap((p) => (p.kind === "C" ? [{ a: at.get(p.a)!, b: at.get(p.b)!, c: p.farads }] : []));
     this.diodes = net.parts.filter((p) => p.kind === "D");
     this.dn = this.diodes.map((p) => ({ a: at.get(p.a)!, b: at.get(p.b)!, is: p.is, nvt: p.n * TEMP_VT, rs: p.rs }));
-    this.intD = new Float64Array(this.dn.length);
-    this.amps = new Float64Array(this.dn.length);
-    this.slope = new Float64Array(this.dn.length);
     this.worked = net.parts.filter((p) => p.kind === "pot" || p.kind === "button");
     this.positions = Float64Array.from(this.worked, (p) => (p.kind === "pot" ? p.position : p.pressed ? 1 : 0));
     this.servos = net.parts.flatMap((p) => (p.kind === "servo" ? [{ ref: p.ref, s: at.get(p.s)!, p: at.get(p.p)!, n: at.get(p.n)!, run: new QuickServo(p.data) }] : []));
     this.sounds = net.parts.flatMap((p) => (p.kind === "buzzer" ? [{ ref: p.ref, a: at.get(p.a)!, b: at.get(p.b)!, run: new QuickSound() }] : []));
+    this.motors = net.parts.flatMap((p) => {
+      if (p.kind !== "motor") return [];
+      const c = motorConstants(p.data);
+      return [{ ref: p.ref, a: at.get(p.a)!, b: at.get(p.b)!, data: p.data, ...("why" in c ? { why: c.why } : { run: new QuickMotor(c.is) }) }];
+    });
+    this.turning = this.motors.flatMap((x) => (x.run ? [{ a: x.a, b: x.b, run: x.run }] : []));
+    this.drivers = net.parts.flatMap((p) => {
+      if (p.kind !== "driver") return [];
+      const { kind: _k, ref, ...part } = p, s = driverSheet(p.model), n = (r: string) => (p.pins[r] === undefined ? -1 : at.get(p.pins[r]!)!), run = new DriverLogic(s);
+      const x = {
+        ref, part, vm: n("vm"), gnd: n("gnd"), sleep: p.has.sleep ? n("sleep") : undefined, run,
+        // A sense pin that isn't there is ground inside; one that isn't wired leads nowhere.
+        bridges: s.bridges.map((b) => ({ in: [n(`${b}in1`), n(`${b}in2`)] as [number, number], out: [n(`${b}out1`), n(`${b}out2`)] as [number, number], low: p.has.sense ? n(`${b}sense`) : n("gnd"), limit: p.limits[b] })),
+      };
+      for (const b of x.bridges) for (const o of b.out) if (o >= 0) {
+        this.dn.push({ a: o, b: x.vm, is: BODY.is, nvt: BODY.n * TEMP_VT, rs: BODY.rs });
+        if (b.low >= 0) this.dn.push({ a: b.low, b: o, is: BODY.is, nvt: BODY.n * TEMP_VT, rs: BODY.rs });
+      }
+      return [x];
+    });
+    this.intD = new Float64Array(this.dn.length);
+    this.amps = new Float64Array(this.dn.length);
+    this.slope = new Float64Array(this.dn.length);
     // Those the circuit warms are copies of its own, one for all the sensors of a quantity.
     const own = new Map<string, Signal>();
     const mine = (g: Signal): Signal => { if (!g.heat?.length) return g; const had = own.get(g.id) ?? { ...g, warmer: 0 }; own.set(g.id, had); return had; };
@@ -670,16 +781,17 @@ export class QuickCircuit {
 
   /** Whether a voltage may change by itself up to `t`: false when it stands still and nothing on it is due before. */
   movesBefore(t: number): boolean {
-    return !this.settled || this.devices.some((x) => x.run.next() < t) || this.loads.some((x) => x.run.next() < t) || (this.heat?.next() ?? Infinity) < t;
+    return !this.settled || this.devices.some((x) => x.run.next() < t) || this.loads.some((x) => x.run.next() < t) || this.drivers.some((x) => x.run.next() < t) || (this.heat?.next() ?? Infinity) < t;
   }
   advance(dt: number): void {
-    if (!this.servos.length && !this.sounds.length && !this.devices.length) return this.solve(dt, this.t + dt);
+    if (!this.servos.length && !this.sounds.length && !this.devices.length && !this.drivers.length) return this.solve(dt, this.t + dt);
     const end = this.t + dt;
     for (;;) {
       let at = Infinity;
       for (const x of this.servos) at = Math.min(at, x.run.next());
       for (const x of this.sounds) at = Math.min(at, x.run.next());
       for (const x of this.devices) at = Math.min(at, x.run.next());
+      for (const x of this.drivers) at = Math.min(at, x.run.next());
       if (this.heat) at = Math.min(at, this.heat.next());
       const to = Math.min(at, end);
       if (to > this.t) {
@@ -692,6 +804,7 @@ export class QuickCircuit {
       for (const x of this.servos) if (x.run.next() <= at) x.run.happen(at);
       for (const x of this.sounds) if (x.run.next() <= at) x.run.happen();
       for (const x of this.devices) if (x.run.next() <= at && x.run.happen(at)) drives = true;
+      for (const x of this.drivers) if (x.run.next() <= at) (x.run.happen(at), (drives = true));
       if (this.heat && this.heat.next() <= at) {
         this.heat.happen();
         for (const x of this.devices) if (x.run.sourced?.(at)) drives = true;
@@ -712,7 +825,13 @@ export class QuickCircuit {
     }
     for (const x of this.sounds) x.run.point(t0, v[x.a]! - v[x.b]!, t1, v2[x.a]! - v2[x.b]!);
     for (const x of this.devices) if (x.run.point(t0, this.against(x, v, x.a), t1, this.against(x, v2, x.b))) load = true;
+    for (const x of this.drivers) if (this.reads(x, t1, v2)) load = true;
     if (load) this.loaded = true;
+  }
+  /** A driver looks at its pins. True when an output changes. */
+  private reads(x: QuickCircuit["drivers"][number], t: number, v: Float64Array): boolean {
+    const g = v[x.gnd]!, of = (n: number) => (n < 0 ? 0 : v[n]! - g);
+    return x.run.sees(t, of(x.vm), x.sleep === undefined ? undefined : of(x.sleep), (b, i) => of(x.bridges[b]!.in[i]));
   }
   /** A servo's current or what a device drives changed within the last step. */
   private loaded = false;
@@ -721,6 +840,7 @@ export class QuickCircuit {
     let left = dt;
     if (this.settled) {
       this.sum(dt, this.v, this.v);
+      for (const x of this.turning) x.run.steady(dt);
       this.t = end;
       return;
     }
@@ -736,11 +856,12 @@ export class QuickCircuit {
       this.steps++;
       let moved = 0;
       for (let i = 0; i < this.v.length; i++) moved = Math.max(moved, Math.abs(this.v2[i]! - this.v[i]!));
+      for (const x of this.turning) moved = Math.max(moved, x.run.take(h));
       this.sum(h, this.v, this.v2);
       const from = end - left;
       left -= h;
       this.t = left > 1e-12 ? end - left : end;
-      if (this.servos.length || this.sounds.length || this.devices.length) this.follow(from, this.t);
+      if (this.servos.length || this.sounds.length || this.devices.length || this.drivers.length) this.follow(from, this.t);
       this.v.set(this.v2);
       const grow = err > 0 ? Math.min(5, 0.9 * Math.sqrt(TOL / err)) : 5;
       // The last, cut step says nothing against the longer one planned before it.
@@ -751,11 +872,14 @@ export class QuickCircuit {
         this.loaded = false;
         this.changed();
       }
-      if (left > 1e-12 && this.devices.some((x) => x.run.next() < end)) return;
+      if (left > 1e-12 && (this.devices.some((x) => x.run.next() < end) || this.drivers.some((x) => x.run.next() < end))) return;
       if (loaded) continue;
       if (moved / h < 1e-6 && h >= 1e-6) {
         this.settled = true;
-        if (left > 1e-12) this.sum(left, this.v, this.v);
+        if (left > 1e-12) {
+          this.sum(left, this.v, this.v);
+          for (const x of this.turning) x.run.steady(left);
+        }
         this.t = end;
         return;
       }
@@ -811,10 +935,10 @@ export class QuickCircuit {
     for (const p of this.net.parts) {
       if (p.kind === "R") g(node(p.a), node(p.b), 1 / p.ohms);
       else if (p.kind === "V") {
-        const a = node(p.a), b = node(p.b);
-        g(a, b, G_SOURCE);
-        if (free[a]! >= 0) I[free[a]!]! += G_SOURCE * p.volts;
-        if (free[b]! >= 0) I[free[b]!]! -= G_SOURCE * p.volts;
+        const a = node(p.a), b = node(p.b), s = p.ohms ? 1 / p.ohms : G_SOURCE;
+        g(a, b, s);
+        if (free[a]! >= 0) I[free[a]!]! += s * p.volts;
+        if (free[b]! >= 0) I[free[b]!]! -= s * p.volts;
       } else if (p.kind === "pot") {
         const x = this.positions[w++]!;
         g(node(p.a), node(p.w), potSiemens(p.ohms, x));
@@ -838,8 +962,29 @@ export class QuickCircuit {
       if (free[a]! >= 0) I[free[a]!]! += G_SOURCE * d.volts;
       if (free[b]! >= 0) I[free[b]!]! -= G_SOURCE * d.volts;
     }
+    for (const x of this.drivers) {
+      const s = x.run.sheet;
+      if (x.sleep !== undefined && x.sleep >= 0) g(x.sleep, x.gnd, 1 / s.sleepPull);
+      x.bridges.forEach((b, k) => {
+        for (const i of b.in) if (i >= 0) g(i, x.gnd, 1 / s.pull);
+        const does = x.run.does(k);
+        SIDES[does].forEach((side, i) => {
+          const o = b.out[i]!;
+          if (o < 0) return;
+          if (side > 0) g(x.vm, o, 1 / s.up);
+          // While it drives, a limit makes the low side no plain resistance: that one is in `stage`.
+          else if (side < 0 && b.low >= 0 && (b.limit === undefined || does === "brake")) g(o, b.low, 1 / s.down);
+        });
+      });
+    }
+    this.limited = this.drivers.flatMap((x) => x.bridges.flatMap((b, k) => {
+      const does = x.run.does(k), o = does === "forward" ? b.out[1] : does === "reverse" ? b.out[0] : -1;
+      return b.limit !== undefined && o >= 0 && b.low >= 0 ? [{ a: o, b: b.low, s: 1 / x.run.sheet.down, most: b.limit }] : [];
+    }));
     this.dirty = false;
   }
+  /** Low sides that let through no more than a limit, as they conduct now. */
+  private limited: { a: number; b: number; s: number; most: number }[] = [];
 
   /** Diode current at `v` across it and its series resistance; the slope goes to `slope[i]`. */
   private diode(i: number, v: number): number {
@@ -868,7 +1013,9 @@ export class QuickCircuit {
     const { A, G, I, m, free, x } = this;
     const w = m + 1;
     out.set(from);
-    if (!m) return;
+    // Whatever way it ends, the motors are left with the voltages found.
+    const end = () => { for (const x of this.turning) x.run.amps(out[x.a]! - out[x.b]!, GAMMA * h); };
+    if (!m) return end();
     for (let round = 0; round < 60; round++) {
       for (let i = 0; i < m; i++) {
         for (let j = 0; j < m; j++) A[i * w + j] = G[i * m + j]!;
@@ -904,6 +1051,14 @@ export class QuickCircuit {
         const s = i === 0 ? 0 : x.run.slope(v);
         branch(x.p, x.n, s, i - s * v);
       }
+      for (const x of this.turning) {
+        const v = out[x.a]! - out[x.b]!, i = x.run.amps(v, GAMMA * h), s = x.run.slope;
+        branch(x.a, x.b, s, i - s * v);
+      }
+      for (const x of this.limited) {
+        const v = out[x.a]! - out[x.b]!, over = v * x.s > x.most;
+        branch(x.a, x.b, over ? G_MIN : x.s, over ? x.most - G_MIN * v : 0);
+      }
       // Gauss with pivoting on the diagonal's column.
       for (let c = 0; c < m; c++) {
         let p = c;
@@ -927,18 +1082,20 @@ export class QuickCircuit {
         off = Math.max(off, Math.abs(x[i]! - out[n]!));
         out[n] = x[i]!;
       }
-      if ((!this.dn.length && !this.loads.length) || off < 1e-7) return;
+      if ((!this.dn.length && !this.loads.length && !this.turning.length && !this.limited.length) || off < 1e-7) return end();
     }
+    end();
   }
 
   /** Try a step of `h`: the result is in `v2`, the answer is how far the stages differ (V). */
   private step(h: number): number {
     if (this.dirty) this.assemble();
-    const { caps, hist, v, v1, v2 } = this;
+    const { caps, hist, v, v1, v2, turning } = this;
     for (let k = 0; k < caps.length; k++) hist[k] = v[caps[k]!.a]! - v[caps[k]!.b]!;
+    for (const x of turning) x.run.first();
     this.stage(h, v, v1);
     let err = 0;
-    if (!caps.length) {
+    if (!caps.length && !turning.length) {
       v2.set(v1);
       return 0;
     }
@@ -949,7 +1106,9 @@ export class QuickCircuit {
       hk1[k] = (v1[c.a]! - v1[c.b]! - vn) / GAMMA;
       hist[k] = vn + (1 - GAMMA) * hk1[k]!;
     }
+    for (const x of turning) x.run.second(GAMMA);
     this.stage(h, v1, v2);
+    for (const x of turning) err = Math.max(err, x.run.miss());
     for (let k = 0; k < caps.length; k++) {
       const c = caps[k]!;
       err = Math.max(err, Math.abs(v2[c.a]! - v2[c.b]! - hist[k]! - GAMMA * hk1[k]!));
@@ -960,7 +1119,7 @@ export class QuickCircuit {
   // ---- Going back ----
 
   save(): QuickState {
-    return { t: this.t, v: this.v.slice(), high: this.high.slice(), low: this.low.slice(), pull: this.pull.slice(), pullDown: this.pullDown.slice(), drive: this.drive.slice(), h: this.h, positions: this.positions.slice(), int: this.int.slice(), intD: this.intD.slice(), intHigh: this.intHigh.slice(), intLow: this.intLow.slice(), settled: this.settled, servos: this.servos.map((x) => x.run.s.slice()), sounds: this.sounds.map((x) => x.run.save()), devices: this.devices.map((x) => x.run.s.slice()), ...(this.heat ? { heat: this.heat.s.slice() } : {}) };
+    return { t: this.t, v: this.v.slice(), high: this.high.slice(), low: this.low.slice(), pull: this.pull.slice(), pullDown: this.pullDown.slice(), drive: this.drive.slice(), h: this.h, positions: this.positions.slice(), int: this.int.slice(), intD: this.intD.slice(), intHigh: this.intHigh.slice(), intLow: this.intLow.slice(), settled: this.settled, servos: this.servos.map((x) => x.run.s.slice()), sounds: this.sounds.map((x) => x.run.save()), devices: this.devices.map((x) => x.run.s.slice()), motors: this.turning.map((x) => x.run.s.slice()), drivers: this.drivers.map((x) => x.run.save()), ...(this.heat ? { heat: this.heat.s.slice() } : {}) };
   }
   load(s: QuickState): void {
     this.t = s.t;
@@ -980,6 +1139,8 @@ export class QuickCircuit {
     this.servos.forEach((x, i) => x.run.s.set(s.servos[i]!));
     this.sounds.forEach((x, i) => x.run.load(s.sounds[i]!));
     this.devices.forEach((x, i) => x.run.s.set(s.devices[i]!));
+    this.turning.forEach((x, i) => x.run.s.set(s.motors[i]!));
+    this.drivers.forEach((x, i) => x.run.load(s.drivers[i]!));
     if (s.heat) this.heat?.load(s.heat);
     this.dirty = true;
   }

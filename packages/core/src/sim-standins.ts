@@ -8,6 +8,8 @@
  * Portable (D0019).
  */
 
+import { isDcMotor } from "./dc-motor.ts";
+
 /** One pin of a part, as the netlist builder sees it. */
 export interface PartPin {
   number: string;
@@ -205,7 +207,7 @@ const STAND_INS: StandIn[] = [
     label: "Diode (generic silicon)",
     description: "ngspice's default silicon diode (about 0.6–0.7 V forward). Ignores reverse recovery, breakdown (Zeners) and ratings.",
     prefixes: ["D"],
-    hints: [/diode|1n4|1n9|bat|schottky/i],
+    hints: [/diode|1n4|1n9|bat[-_ ]?\d|schottky/i],
     ports: [
       { name: "a", description: "anode", match: (p) => /^a(node)?$/i.test(p.name) || p.number === "2" },
       { name: "k", description: "cathode", match: (p) => /^k|^c(athode)?$/i.test(p.name) || p.number === "1" },
@@ -438,14 +440,19 @@ export const standInById = (id: string) => STAND_INS.find((s) => s.id === id);
 
 /** Stand-ins that probably fit a part, best first (by its prefix, library id and value). */
 export function suggestStandIns(ref: string, libId: string, value: string, pinCount: number): string[] {
+  // Nothing here stands in for a motor, whatever its Value speaks of ("Motor and LED").
+  if (isDcMotor({ libId, fields: {} }, pinCount)) return [];
   const prefix = ref.match(/^[A-Za-z]+/)?.[0]?.toUpperCase() ?? "";
   const text = `${libId} ${value}`;
+  // A battery by its symbol or its BT is no diode, whatever its Value: "BAT 9V" reads like a BAT54.
+  const symbol = libId.split(":").pop()!, battery = prefix === "BT" || (/batter(y|ies)/i.test(symbol) && !/diode|led|schottky/i.test(symbol));
   const scored = STAND_INS.map((s) => {
     let score = 0;
     if (s.hints.some((h) => h.test(text))) score += 2;
     // A crystal that is really an oscillator ("Crystal Clock Oscillator"): the oscillator wins.
     if (s.id === "crystal" && /oscillat|\bxo\d|[:_ ]xo/i.test(text)) score = 0;
     if (s.prefixes.includes(prefix)) score += 1;
+    if (battery && (s.id === "diode" || s.id === "led")) score = 0;
     const required = s.ports.filter((p) => !p.optional).length;
     if (pinCount < required) score = 0;
     return { id: s.id, score };

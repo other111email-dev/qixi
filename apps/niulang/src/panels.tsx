@@ -884,23 +884,29 @@ export function ExplorerPanel() {
     const isNew = k.paths.some((p) => !known.current.some((f) => f.path === p));
     if (k.items.created.length || k.items.removed.length || isNew) setN((x) => x + 1);
   }), [s.client]);
-  return (
-    <div className="nl-explorer">
-      <PanelInkTarget panel="explorer" view="explorer" title="Files" />
+  // Drawn again when the files change, not with everything the window hears of: it was about a quarter of the work after a breadboard was moved.
+  const now = useRef(s);
+  now.current = s;
+  const tree = useMemo(() => (
       <Explorer
         files={files}
         groups={[{ key: "kb", name: KB_ROOT_NAME, hint: dir, detail: kbRootDetail(dir), action: { label: "Reload", title: "Read the knowledge base's files again", run: () => setN((x) => x + 1) } }]}
         onOpen={(f) => {
           if (isStep(f.path)) {
-            const item = itemOfPath(s.items, f.path);
-            if (!item) return s.setError(`No cell holds ${f.path}.`);
-            s.open(item.id);
+            const item = itemOfPath(now.current.items, f.path);
+            if (!item) return now.current.setError(`No cell holds ${f.path}.`);
+            now.current.open(item.id);
             showPanel("view");
             return;
           }
           showPanel(`file:${f.path}`, { path: f.path });
         }}
       />
+  ), [files, dir]);
+  return (
+    <div className="nl-explorer">
+      <PanelInkTarget panel="explorer" view="explorer" title="Files" />
+      {tree}
     </div>
   );
 }

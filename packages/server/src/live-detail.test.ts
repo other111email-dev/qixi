@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type Actor, buildRunDeck, buildSpice, connectSession, firmwareHash, parseIntelHex, quickNetlist, type SessionClient } from "@zhinu/core";
+import { type Actor, buildRunDeck, buildSpice, connectSession, firmwareHash, parseIntelHex, plotsFrom, quickNetlist, type SessionClient } from "@zhinu/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { serve } from "./index.ts";
 import { meansOf } from "./code/live-run.ts";
@@ -101,6 +101,44 @@ describe.skipIf(!xspice.available)("a stretch of the knob dimmer", () => {
   }, 90_000);
 });
 
+describe.skipIf(!xspice.available)("a stretch of the knob motor", () => {
+  it("the motor turns on at the speed it had, driven by the program's own pulses (Q0150)", async () => {
+    const hexText = readFileSync(join(REPO, "fixtures/firmware/knob-motor.hex"), "utf8");
+    await c.call("cell.open", { id: "fixture/knob_motor" });
+    const a1 = Object.values((await c.call("state.get", {}))!.project.sheets).flatMap((d) => d.symbols).find((s) => s.annotations[0]!.reference === "A1")!.uuid;
+    await c.call("sim.firmware.set", { symbol: a1, file: "knob-motor.hex", text: hexText });
+    const project = (await c.call("state.get", {}))!.project;
+    const n = buildSpice(project, { readFirmware: () => hexText });
+    // Still speeding up: 0.05 s after reset, the knob half way.
+    const way: LiveWay = { cycles: 0.05 * 16e6, hash: firmwareHash(hexText), quickNet: quickNetlist(project, a1), works: [] };
+    const q = new DetailChip(parseIntelHex(hexText).flash, way.quickNet);
+    q.goTo(way);
+    const m = () => q.quick.motors[0]!.run!, from = m().speed, free = m().c.free;
+    expect(from / free).toBeGreaterThan(0.1);
+    const put = stretchCircuit(n, { nets: q.volts(), motors: { M1: from }, inputs: {}, quick: way.quickNet });
+    const dir = mkdtempSync(join(tmpdir(), "zhinu-stretch-")), SPAN = 0.02;
+    const rd = buildRunDeck(["t", ".include ../circuit.cir", `.tran 20u ${SPAN}`, ...put.lines].join("\n"), n.circuit, { firmware: firmwareDeckOptions(n), program: true });
+    const fw = startFirmware(n, rd, dir, () => hexText, { A1: way });
+    const out = await runDeckIn(fw.deck, dir, { env: fw.env, own: firmwareReads(), helpers: true });
+    expect((await finishFirmware(n, dir, out.plots, 1)).error, out.log).toBeUndefined();
+    const vec = (name: string) => out.plots[0]!.vectors.find((v) => v.name.toLowerCase() === name)?.real ?? expect.fail(`no ${name}: ${out.plots[0]!.vectors.map((v) => v.name).join(" ")}`);
+    const t = vec("time"), w = vec(`v(${n.elements.find((e) => e.ref === "M1")!.pins[2]!.node.toLowerCase()})`).map((x) => (x * Math.PI) / 30);
+    // In a plot it has the name and unit of the live run's.
+    expect(plotsFrom(out.plots[0]!, n, "t")[0]!.traces.find((x) => x.name === "speed(M1)")).toMatchObject({ unit: "rpm" });
+    expect(w[0]!).toBeCloseTo(from, 3);
+    let off = 0;
+    for (let k = 1; k <= 40; k++) {
+      const at = (k * SPAN) / 41, i = t.findIndex((x) => x >= at);
+      q.goTo({ ...way, works: [], cycles: Math.round(way.cycles + at * 16e6) });
+      off = Math.max(off, Math.abs(m().speed - w[i]!) / free);
+    }
+    if (process.env["MOTOR_SHOW"]) console.log(`stretch: from ${from.toFixed(2)} to ${m().speed.toFixed(2)} rad/s, off by ${(100 * off).toFixed(3)} % at most`);
+    expect(m().speed).toBeGreaterThan(from + 1);
+    // The record's band for starting and PWM.
+    expect(off).toBeLessThan(0.03);
+  }, 120_000);
+});
+
 describe("the circuit where the live run was", () => {
   const el = (ref: string, name: string, line: string, standIn: string | undefined, net = "/X") => ({ ref, name, lines: [line], pins: [{ pin: "1", port: "1", node: "x", net }, { pin: "2", port: "2", node: "0", net: "GND" }], ...(standIn ? { standIn: { id: standIn, assignment: "" } } : {}) });
   it("turns the knob, presses the button and charges only the capacitors", () => {
@@ -117,7 +155,7 @@ it("puts a stretch at the moment the chip really stood at, not the one asked for
   const done = await new Promise<{ from: number; to: number; state: string }>((ok) => runDetail(1, 1.01, {
     ref: "A1", reached: 2, update: ok,
     // In the middle of delay(): the next event is 0.5 ms on.
-    startAt: async () => ({ cycles: 1.0005 * 16e6, hash: "", quickNet: {} as never, works: [], nets: {}, turned: {}, changed: [1.0002], what: ["RV1 was turned"] }),
+    startAt: async () => ({ cycles: 1.0005 * 16e6, hash: "", quickNet: {} as never, works: [], nets: {}, motors: {}, turned: {}, changed: [1.0002], what: ["RV1 was turned"] }),
     simRun: async (p) => {
       deck = p.text;
       from = (p as unknown as Record<symbol, { from: number }>)[STRETCH]!.from;
@@ -132,7 +170,7 @@ it("puts a stretch at the moment the chip really stood at, not the one asked for
 it("a change inside the stretch is refused, saying what it was and when", async () => {
   const done = await new Promise<{ state: string; error?: string }>((ok) => runDetail(1, 1.01, {
     ref: "A1", reached: 2, update: ok,
-    startAt: async () => ({ cycles: 16e6, hash: "", quickNet: {} as never, works: [], nets: {}, turned: {}, changed: [0.5, 1.004], what: ["RV1 was turned", "M1's current was set"] }),
+    startAt: async () => ({ cycles: 16e6, hash: "", quickNet: {} as never, works: [], nets: {}, motors: {}, turned: {}, changed: [0.5, 1.004], what: ["RV1 was turned", "M1's current was set"] }),
     simRun: async () => ({ run: { dir: "x" } }),
   }));
   expect(done).toMatchObject({ state: "failed", error: expect.stringMatching(/^M1's current was set at 1\.0040 s, inside this stretch/) });
