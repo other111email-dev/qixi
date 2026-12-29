@@ -4,7 +4,8 @@
  * go with the next message (ink, images), whether an answer is coming.
  */
 import type { ChatAttachment, ChatEvent, PermissionAnswer, PermissionRequest, SavedAttachment } from "@zhinu/core";
-import { keepOverReload } from "../reconnect.ts";
+import { type ChatKept, keepChat } from "./chat-kept.ts";
+import { boxText } from "./box-text.ts";
 import { preparePdf, prepareImage } from "./images.ts";
 
 /** An attachment as the chat shows it: a thumbnail (data URL now, or a saved file to fetch) and its words. */
@@ -55,8 +56,14 @@ export interface ChatStore {
   queuedDone(): void;
   /** One that was taken is on its way. */
   sendingQueued: boolean;
-  /** Messages that stand in the talk but were never sent, and aren't back in the box either. */
+  /** Messages that stand in the talk but were never sent, and aren't back in the box either; and the lines that say so. */
   unsent: WeakSet<ChatItem>;
+  /** The line saying that the message still in the box wasn't sent; the next try takes it off. */
+  notSent?: ChatItem | undefined;
+  /** The items a saved chat, loaded over the talk, must not take away: what was never sent. */
+  stays(): ChatItem[];
+  /** What waited before the page was loaded again (chat-kept.ts). */
+  kept: ChatKept;
   /** The shared room shown instead of the person's own chat, and the side of ☰ (Q0122). `room` is a new object each time one is opened. */
   place: { room?: { id: string } | undefined; side: "shared" | "me" };
   goTo(p: Partial<ChatStore["place"]>): void;
@@ -81,6 +88,8 @@ export interface ChatStore {
   attachInk(list: ChatAttachment[]): void;
   /** Add the person's own images to the next message (D0144): scaled, codes read, EXIF location removed. */
   addImages(files: Blob[], source: NonNullable<ChatAttachment["source"]>): Promise<void>;
+  /** How many of these are being read. */
+  reading: number;
 }
 
 export function createChatStore(o: { onCodes?: (codes: NonNullable<ChatAttachment["codes"]>) => void } = {}): ChatStore {
@@ -128,6 +137,8 @@ export function createChatStore(o: { onCodes?: (codes: NonNullable<ChatAttachmen
       store.set(store.items);
     },
     unsent: new WeakSet(),
+    stays: () => store.items.filter((x) => store.unsent.has(x) || (x === store.notSent && !!boxText.get().trim())),
+    kept: undefined as never, // below
     place: { side: "me" },
     goTo(p) {
       const next = { ...store.place, ...p };
@@ -156,8 +167,10 @@ export function createChatStore(o: { onCodes?: (codes: NonNullable<ChatAttachmen
         store.queued = [];
         store.place = { side: "me" };
       }
+      // A new connection is a new conversation on the server; what came over a reload is this person's still.
+      const stays = source === undefined ? store.stays() : [];
       source = s;
-      store.set([], false); // a new connection is a new conversation on the server
+      store.set(stays, false);
       off = on((e) => store.onEvent(e));
     },
     onEvent(e) {
@@ -191,7 +204,9 @@ export function createChatStore(o: { onCodes?: (codes: NonNullable<ChatAttachmen
       store.pending = [...store.pending.filter((a) => !a.overlays?.some((x) => now.has(x))), ...list].slice(-8);
       store.set(store.items);
     },
+    reading: 0,
     async addImages(files, src) {
+      store.reading++;
       for (const f of files.slice(0, 8)) {
         try {
           const isPdf = f.type === "application/pdf" || /\.pdf$/i.test((f as File).name ?? "");
@@ -204,9 +219,10 @@ export function createChatStore(o: { onCodes?: (codes: NonNullable<ChatAttachmen
           store.set([...store.items, { kind: "error", text: `Couldn't read that file: ${(e as Error).message}` }]);
         }
       }
+      store.reading--;
     },
   };
-  // Words that are in no box hold the page too, or a reload by itself would lose them; also while no chat is drawn.
-  keepOverReload({ keep: () => !store.sendingQueued && !store.queued.length && !store.items.some((x) => store.unsent.has(x)) });
+  // Also while no chat is drawn.
+  store.kept = keepChat(store);
   return store;
 }

@@ -3,6 +3,7 @@
  * Explorer, Whiteboard and read-only files. The look is @qixi/ui's (AGENTS.md "One look"); the chat,
  * explorer, ink and whiteboard are @qixi/workbench's, over Niulang's adapters (chat.ts, stores.ts).
  */
+import { plainError } from "@qixi/workbench";
 import { whiteboardItem } from "./stores.ts";
 import { useEffect, useMemo, useRef, useState, useContext } from "react";
 import { type BodyTreeView, type Interface, type NamedRef } from "@niulang/core";
@@ -786,7 +787,7 @@ export function ChatPanel() {
   const s = useNiulang();
   // Whose AI answers (Q0080), as in Zhinü's chat.
   const me = s.client as unknown as Pick<SessionClient, "hello" | "call" | "on">;
-  const ai = useChatAi(me, (e) => setErr(e.message)), { status, setStatus, mine, open: settings, setOpen: setSettings } = ai;
+  const ai = useChatAi(me, (e) => setErr(plainError(e))), { status, setStatus, mine, open: settings, setOpen: setSettings } = ai;
   const owner = isOwner(me);
   const picked = mine && mine.choice !== "computer" ? mine : undefined;
   const [err, setErr] = useState<string>();

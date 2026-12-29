@@ -12,16 +12,17 @@
 import type { IDockviewPanel } from "dockview-react";
 import { type MouseEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { GENERAL_ROOM, TASKS_ROOM } from "@zhinu/core";
-import { CHAT_PANEL, chatBar } from "../chat/chat-bar.ts";
+import { CHAT_PANEL, type ChatBarState, chatBar } from "../chat/chat-bar.ts";
 import { NEW_THREAD } from "../chat/rooms/use-rooms.ts";
 import { closePanel } from "./before-close.ts";
 import { FILES_PANEL } from "./files-window.tsx";
 import { GetApp } from "../get-app.tsx";
 import { fullScreen, useFullScreen } from "./full-screen.ts";
 import { chooseLayout, touchOnly } from "./narrow.ts";
-import { usePhoneDock } from "./phone-dock.ts";
+import { bringWindows, usePhoneDock } from "./phone-dock.ts";
 import { phoneSide, usePhoneSide, wide } from "./phone-side.ts";
 import { rowsShown, useRowsVersion } from "./PhoneRows.tsx";
+import { LostLine } from "./LostLine.tsx";
 import type { BarWindow, ShellBarProps } from "./ShellBar.tsx";
 
 const chip = (label: string, run: () => void, o: { on?: boolean | undefined; title?: string; aria?: string; badge?: ReactNode; key?: string } = {}) => (
@@ -51,9 +52,23 @@ export function PhoneFoot(p: ShellBarProps) {
   // Another window, or another cell in it: what lay over it has done its work.
   // (Not when the first cell has only just arrived: a menu opened while the page was loading stays.)
   const here = `${shown?.id} ${p.here ?? ""}`, before = useRef({ window: shown?.id, cell: p.here });
+  phoneSide.here = p.here ?? "";
+  // The page loaded itself again: its windows come back once its cell is there, and take nothing at the sides away.
+  const back = side.back, there = !!back && !!shown && (p.here ?? "") === back.here;
+  useEffect(() => {
+    if (!there) return;
+    // A moment later: the app puts away what belongs to another cell first.
+    const t = setTimeout(() => {
+      bringWindows(back);
+      setTimeout(() => phoneSide.get().back === back && phoneSide.set({ back: undefined }), 300);
+    }, 0);
+    return () => clearTimeout(t);
+  }, [there]);
   useEffect(() => {
     const was = before.current;
     before.current = { window: shown?.id, cell: p.here };
+    if (back && (!p.here || p.here === back.here)) return;
+    if (back) phoneSide.set({ back: undefined }); // another cell than then
     if ((!was.window || was.window === shown?.id) && !was.cell) {
       // Picked in Files with no cell open yet: Files gives way to it all the same.
       if (p.here && !wide()) phoneSide.set({ files: false });
@@ -104,8 +119,9 @@ export function PhoneFoot(p: ShellBarProps) {
     if (wasOpen.current && !side.chat && tasks) bar.rooms?.open(undefined);
     wasOpen.current = side.chat;
   }, [side.chat]);
-  // A room whose name isn't known yet (its list on the way) is still a room: never "my agent" for what others read.
+  // A room whose name isn't known yet (its list on the way) is still a room: never one's own AI for what others read.
   const to = bar.rooms?.room === undefined ? undefined : bar.room || "Thread";
+  const ai = phoneAi(bar.ai);
 
   /** A tap on a bubble opens the whole chat; its own buttons, links and questions do what they do. */
   const bubble = (e: MouseEvent) => {
@@ -130,7 +146,7 @@ export function PhoneFoot(p: ShellBarProps) {
         onBlur={() => setTimeout(() => setTyping(!!foot.current?.contains(document.activeElement) && !!document.activeElement?.matches(".chat-input textarea") && touchOnly()), 200)}>
         {side.menu === "windows" && <div className="phone-sheet" role="group" aria-label="Windows"><WindowsMenu bar={p} shown={shown} close={close} /></div>}
         <div ref={sheet} className="phone-sheet" role="group" aria-label={`Tools: ${shown?.title ?? ""}`} hidden={side.menu !== "tools"} onClick={run} />
-        {side.menu === "readers" && <div className="phone-sheet" role="group" aria-label="Who reads it"><Readers close={close} /></div>}
+        {side.menu === "readers" && <div className="phone-sheet" role="group" aria-label="Which AI, and who reads it"><Readers close={close} /></div>}
         <div className="phone-talk">
           <button type="button" className="chip" aria-pressed={!side.tucked} onClick={() => phoneSide.set({ tucked: !side.tucked })}>{side.tucked ? "Show talk" : "Hide talk"}{side.tucked && waiting && <span className="room-new" role="img" aria-label="something new" />}</button>
         </div>
@@ -149,10 +165,12 @@ export function PhoneFoot(p: ShellBarProps) {
           <div className="phone-ink" ref={inkPlace} hidden={!p.draw.on} />
           <button type="button" className={`chip draw-toggle${p.draw.on ? " on" : ""}`} aria-pressed={p.draw.on} title={p.draw.title} onClick={p.draw.toggle}>Draw</button>
         </div>
-        {side.chat && <div className="phone-chat-head">{bar.hasList && <button type="button" className="chip chat-chats-button" onClick={() => chatBar.toggle?.()} aria-expanded={bar.listOpen} aria-label="Chats">☰</button>}<b>{to || bar.title || "Chat"}</b>{bar.readers && <span className="muted">{bar.readers}</span>}<button type="button" className="chip phone-shut" onClick={() => phoneSide.set({ chat: false })}>Close</button></div>}
-        <button type="button" className={`chip phone-to${side.menu === "readers" ? " on" : ""}`} aria-haspopup="true" aria-expanded={side.menu === "readers"} aria-label={`Who reads it: ${to || "my agent"}`} title={bar.readers} onClick={menu("readers")}>
-          <span className="phone-name">{to || "Agent"}</span>{waiting && <span className="room-new" role="img" aria-label="something new" />}<span className="caret" aria-hidden>▾</span>
-        </button>
+        {side.chat && <LostLine inChat />}
+        {side.chat && <div className="phone-chat-head">{bar.hasList && <button type="button" className="chip chat-chats-button" onClick={() => chatBar.toggle?.()} aria-expanded={bar.listOpen} aria-label="Chats">☰{bar.news && !bar.listOpen && <span className="room-new" role="img" aria-label="something new" />}</button>}<b>{to || bar.title || "Chat"}</b>{bar.readers && <span className="muted">{bar.readers}</span>}<button type="button" className="chip phone-shut" onClick={() => phoneSide.set({ chat: false })}>Close</button></div>}
+        {/* The whole chat has all of it already: the rooms behind ☰, the AI under the box (Ben, 2026-12-29). */}
+        {!side.chat && <button type="button" className={`chip phone-to${side.menu === "readers" ? " on" : ""}`} aria-haspopup="true" aria-expanded={side.menu === "readers"} aria-label={`Who reads it: ${to ?? `only me. ${ai}`}`} title={bar.readers} onClick={menu("readers")}>
+          <span className="phone-name">{to ?? ai}</span>{waiting && <span className="room-new" role="img" aria-label="something new" />}<span className="caret" aria-hidden>▾</span>
+        </button>}
         <div className="phone-chat" onClick={bubble}>{p.chatBody}</div>
       </div>
     </>
@@ -185,22 +203,30 @@ function useKeyboardRoom() {
   }, []);
 }
 
+/** The button's words for one's own chat: who answers there, as in the menu's own list, or that somebody has to be chosen. */
+export function phoneAi(ai: ChatBarState["ai"]): string {
+  if (!ai || ai.label === "…") return "AI";
+  return ai.answers ? ai.short.find((x) => x.on)?.label ?? ai.label.split(" · ")[0]! : "Choose AI";
+}
+
+/** The button beside the box: first which AI, then who reads it. */
 function Readers({ close }: { close(): void }) {
-  const { rooms, ai } = useSyncExternalStore(chatBar.subscribe, chatBar.get);
+  const { rooms, ai } = useSyncExternalStore(chatBar.subscribe, chatBar.get), [why, setWhy] = useState<string>();
   const to = (room: string | undefined) => () => (rooms?.open(room), phoneSide.set({ tucked: false }), close());
   const list = (rooms?.list?.rooms ?? []).filter((r) => !r.finished || r.id === rooms?.room);
   return (
     <>
-      <h4>Who reads it</h4>
-      {chip("My agent", to(undefined), { on: !rooms?.room })}
-      {list.map((r) => chip(r.id === GENERAL_ROOM ? "General" : r.title, to(r.id), { key: r.id, on: rooms?.room === r.id, ...(r.fresh && r.id !== rooms?.room ? { badge: <span className="room-new" role="img" aria-label={`${r.fresh} new`} /> } : {}) }))}
-      {rooms?.list?.mayStart && chip("New thread", to(NEW_THREAD), { on: rooms.room === NEW_THREAD })}
       {/* Always the one in use: a key of one's own is only in the whole list, so its name leads there. */}
-      {ai && <><h4>Which AI answers you</h4>{ai.short.map((x) => chip(x.label, () => (void x.pick(), rooms?.open(undefined), close()), { on: x.on, key: `ai-${x.label}` }))}{chip(ai.short.some((x) => x.on) ? "Another…" : ai.label, () => {
+      {ai && <><h4>Which AI answers</h4>{ai.short.map((x) => chip(x.label, () => void x.pick().then((r) => (setWhy(r.why), r.why || (rooms?.open(undefined), close()))), { on: x.on, key: `ai-${x.label}` }))}{chip(ai.short.some((x) => x.on) ? "Another…" : ai.label, () => {
         rooms?.open(undefined);
         ai.choose();
         phoneSide.set({ chat: true, menu: undefined, ...(wide() ? {} : { files: false }) });
       }, { title: "Choose another", on: !!ai.answers && !ai.short.some((x) => x.on) })}</>}
+      {why && <p className="error" role="alert">{why}</p>}
+      <h4>Who reads it</h4>
+      {chip("Only me", to(undefined), { on: !rooms?.room })}
+      {list.map((r) => chip(r.id === GENERAL_ROOM ? "General" : r.title, to(r.id), { key: r.id, on: rooms?.room === r.id, ...(r.fresh && r.id !== rooms?.room ? { badge: <span className="room-new" role="img" aria-label={`${r.fresh} new`} /> } : {}) }))}
+      {rooms?.list?.mayStart && chip("New thread", to(NEW_THREAD), { on: rooms.room === NEW_THREAD })}
       <h4>The whole chat</h4>
       {rooms?.tasks && chip("Tasks", to(TASKS_ROOM), { on: rooms.room === TASKS_ROOM, badge: <span className="muted"> {rooms.tasks.open} open, {rooms.tasks.check} to check</span> })}
       {chip("Open it", () => phoneSide.set({ chat: true, menu: undefined, ...(wide() ? {} : { files: false }) }), { title: "All that was said, your other chats, and the model" })}

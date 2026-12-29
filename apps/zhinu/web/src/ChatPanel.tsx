@@ -109,7 +109,7 @@ export function ChatPanel() {
   const [ask, setAsk] = useState<{ what: "images" | "voice"; host: string; label: string; then: () => void }>();
 
   // Whose AI answers (Q0080): this computer's own for an owner, unless they chose another; else what the picker says.
-  const ai = useChatAi(client, (e) => setError(e.message)), { status, setStatus, mine, open: settings, setOpen: setSettings } = ai;
+  const ai = useChatAi(client, (e) => setError(plainError(e))), { status, setStatus, mine, open: settings, setOpen: setSettings } = ai;
 
   // ---------- Voice (D0036): hold the talk key (Space) or tap 🎤 ----------
   const voice = useVoice(client);

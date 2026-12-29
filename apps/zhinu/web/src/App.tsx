@@ -52,6 +52,7 @@ import { SchematicPanel } from "./SchematicPanel.tsx";
 import type { BoardWindowPrefs } from "./board/index.ts";
 import { ensureDesignBoard, useDesignBoard } from "./board/design-board.ts";
 import { barActions, CellScope, openWindows, useOpenWindows } from "./cell-scope.tsx";
+import { askStore, type ChatRef } from "./ask-about.tsx";
 import { chatStore } from "./chat-host.ts";
 import { useFrontViewOnly, views } from "./views.ts";
 import { installAppKeys, setAppKeys } from "./app-keys.ts";
@@ -1573,7 +1574,12 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
   const editor = can(src.client, "edit_design");
   // The server was away and the page loaded itself again: what was typed is here still (D0534).
   const kept = useKeptWords(), lost = useConnectionLost();
-  useEffect(() => { if (src.mode === "live" && src.client && src.me) bringBack(src.client, src.me.id); }, [src.mode, src.client, src.me?.id]);
+  useEffect(() => {
+    if (src.mode !== "live" || !src.client || !src.me) return;
+    bringBack(src.client, src.me.id);
+    // What waited in the chat too, with what its reference chips stand for.
+    chatStore.kept.bringBack(src.me.id, "zhinu", { get: () => askStore.refs, set: (l) => askStore.add(l as ChatRef[]) });
+  }, [src.mode, src.client, src.me?.id]);
   // "What leaves this computer" beside the connection (D0437), with the session-map add-on.
   const sharedAsks = useSharedAsks(src.client), joinAsks = useJoinAsks(src.client);
   const leavesMarker = useLeavesMarker(src.client, src.mode === "live" && !lost, src.me?.id, z.has("session-map"));
