@@ -98,6 +98,16 @@ async function page<T>(code: string): Promise<T> {
     ws.close();
   }
 }
+/**
+ * On Qixi's page: words that are there, and a finger on one of its buttons or fields. Asked of the page, as what Android
+ * reads out of a web view at once is now and then without some of its buttons; the finger is a real one on the screen.
+ */
+const onPage = (words: RegExp) => until(`${words} on the page`, () => page<boolean>(`${words}.test(document.body.innerText)`));
+async function touch(words: RegExp, kind = "button, a"): Promise<void> {
+  const at = await until(`${words} to touch on the page`, () => page<string>(`(() => { const e = [...document.querySelectorAll(${JSON.stringify(kind)})].find((e) => e.offsetParent && ${words}.test(e.textContent || e.placeholder || "")); if (!e) return ""; const r = e.getBoundingClientRect(); return JSON.stringify([(r.x + r.width / 2) * devicePixelRatio, (r.y + r.height / 2) * devicePixelRatio]); })()`));
+  const [x, y] = JSON.parse(at) as [number, number], [left, top] = (await until("the page's window", () => screen().find((n) => /WebView/.test(n.kind)))).box;
+  sh(`input tap ${Math.round(left + x)} ${Math.round(top + y)}`);
+}
 const who = () => page<string>(`fetch("/api/whoami").then(async (r) => r.ok ? (await r.json()).name ?? String(r.status) : String(r.status))`);
 /** Qixi's own window for a phone, not the sign-in page. */
 const inside = () => until("Qixi's window", () => page<boolean>(`!!document.querySelector(".phone-foot")`), 120_000);
@@ -173,9 +183,9 @@ await check("another server: what isn't an address is refused, the right one sho
   }
   type(q.base.replace("https://", ""));
   await tap(/^Open$/, /Button/);
-  await see(/Sign in to Qixi/);
-  await see(/copy it and paste it here/);
-  await see(/Change server/);
+  await onPage(/Sign in to Qixi/);
+  await onPage(/copy it and paste it here/);
+  await onPage(/Change server/);
   shot("sign-in-page");
 });
 
@@ -186,12 +196,12 @@ await check("the page has nothing of the app's in it, and its own files are clos
 });
 
 await check("an invitation pasted in the app signs in and shows Qixi", async () => {
-  await tap(/^/, /EditText/); // the page has one, and Android reads out no name for it
+  await touch(/sign-in/, "input");
   type(q.invite("Ada", "editor"));
-  await tap(/^Continue$/, /Button/);
-  await see(/Sign in as Ada/, /Button/);
+  await touch(/^Continue$/);
+  await onPage(/Sign in as Ada/);
   shot("invitation-pasted");
-  await tap(/Sign in as Ada/, /Button/);
+  await touch(/Sign in as Ada/);
   await inside();
   same("who is signed in", await who(), "Ada");
   await sleep(4000);
@@ -301,15 +311,15 @@ await check("another server gets nothing of the last one, and coming back means 
   await until("the other server's answer", () => page<boolean>(`location.hostname === "other.test"`));
   shot("another-server");
   await server(q.base);
-  await see(/Sign in to Qixi/);
+  await onPage(/Sign in to Qixi/);
   same("what is left", await page(`JSON.stringify([localStorage.getItem("mark"), document.cookie])`), `[null,""]`);
   same("who is signed in", await who(), "403");
 });
 
 await check("an invitation opened in the app, with Google: through the phone's browser and back", async () => {
   link(q.invite("Mei", "editor"));
-  await see(/Sign in as Mei/, /Button/);
-  await tap(/Sign in with Google/, /Button/);
+  await onPage(/Sign in as Mei/);
+  await touch(/Sign in with Google/);
   // The made-up Google says yes at once, so the browser may be gone before anybody sees it.
   await inside();
   same("who is signed in", await who(), "Mei");
@@ -322,12 +332,12 @@ await check("Google alone, on a phone that nobody signed in on; a code from else
   await server(`https://other.test:${PORT + 1}`);
   await until("the other server", () => page<boolean>(`location.hostname === "other.test"`));
   await server(q.base);
-  await see(/Sign in to Qixi/);
+  await onPage(/Sign in to Qixi/);
   sh(`am start -W -a android.intent.action.VIEW -d ${quote("app.qixi.mobile://signed-in/?code=made-up")} -p ${APP}`);
   await sleep(2000);
   same("the page", await page(`location.pathname`), "/");
   same("who is signed in", await who(), "403");
-  await tap(/Sign in with Google/, /Button/);
+  await touch(/Sign in with Google/);
   await inside();
   same("who is signed in", await who(), "Mei");
 });
@@ -345,12 +355,12 @@ await check("a server from before it knew the app: it says so, and a link works"
   await server(`https://other.test:${PORT + 1}`);
   await until("the other server", () => page<boolean>(`location.hostname === "other.test"`));
   await server(q.base);
-  await tap(/Sign in with GitHub/, /Button/);
+  await touch(/Sign in with GitHub/);
   await see(/Not in the app yet/);
   shot("an-older-server");
   await tap(/^OK$/i, /Button/);
   link(q.invite("Bo", "viewer"));
-  await tap(/Sign in as Bo/, /Button/);
+  await touch(/Sign in as Bo/);
   await inside();
   same("who is signed in", await who(), "Bo");
   old = false;
