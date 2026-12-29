@@ -1,33 +1,16 @@
-/* The Qixi site's one script (Q0060): the example on the home page, and the sky at its top. Nothing is sent or kept. */
+/* The Qixi site's one script (Q0060): the sky at the top of Home, and when to load the demo. Nothing is sent or kept. */
 {
-  const el = document.getElementById("ai");
+  // The demo: its script (three.js and the recorded data are in it) is asked for only when it comes near.
+  const el = document.getElementById("qx");
   if (el) {
-    const q = (s) => el.querySelector(s), tabs = [...el.querySelectorAll("[data-q]")];
-    const SAYS = {
-      add: ["Add a low-pass filter at about 160 Hz", "Done: R1 is 10k and C1 is 100 nF, which puts the corner at 159 Hz."],
-      holes: ["Add screw holes to the lid", "Done: four 3.2 mm holes for M3 screws, in line with the holes in the board."],
-      sim: ["Simulate it at 1 kHz", "At 1 kHz the output is about 16% of the input (−16 dB)."],
-      fit: ["Does the board fit its case?", "Yes. The tallest part clears the lid by 2 mm, and all four holes line up."],
-    };
-    const DRAWS = { add: "A schematic: a resistor R1 from IN to OUT, and a capacitor C1 from OUT to ground", holes: "A lid with a screw hole in each corner", fit: "A board inside its case, with a screw hole in each corner" };
-    DRAWS.sim = DRAWS.add;
-    let on = "add", kept = null; // null: waiting, true: kept, false: dropped
-    const edits = (k) => k === "add" || k === "holes";
-    const draw = () => {
-      q(".me").textContent = SAYS[on][0];
-      q(".it").textContent = SAYS[on][1];
-      el.classList.toggle("kept", kept === true || !edits(on));
-      el.classList.toggle("gone", kept === false && edits(on));
-      el.classList.toggle("m", on === "holes" || on === "fit");
-      el.classList.toggle("fit", on === "fit");
-      q("svg").setAttribute("aria-label", DRAWS[on]);
-      q(".keep").style.visibility = edits(on) ? "visible" : "hidden";
-      q(".keep span").textContent = kept === null ? "Drawn by your AI, waiting for you" : kept ? "Kept by you" : "Dropped";
-      for (const b of tabs) b.setAttribute("aria-pressed", String(b.dataset.q === on));
-    };
-    for (const b of tabs) b.onclick = () => { on = b.dataset.q; kept = null; draw(); };
-    for (const b of el.querySelectorAll("[data-keep]")) b.onclick = () => { kept = b.dataset.keep === "yes"; draw(); };
-    draw();
+    const near = new IntersectionObserver((e) => {
+      if (!e.some((x) => x.isIntersecting)) return;
+      near.disconnect();
+      const s = document.createElement("script");
+      s.src = "demo.js";
+      document.body.append(s);
+    }, { rootMargin: "60px" });
+    near.observe(el);
   }
 }
 {
@@ -45,9 +28,12 @@
     let words = [], low = 0;
     const free = (x, y) => !words.some((b) => x >= b[0] && x < b[2] && y >= b[1] && y < b[3]);
     const place = () => {
-      const m = phone.matches, at = sky.getBoundingClientRect(), k = (m ? 130 : 480) / at.width, room = 10, range = document.createRange();
+      const m = phone.matches;
+      // The sky's own size first: its place on the page follows from it.
+      if (sky.width !== (m ? 130 : 480)) { sky.width = m ? 130 : 480; sky.height = m ? 250 : 230; }
+      const at = sky.getBoundingClientRect(), k = (m ? 130 : 480) / at.width, room = 10, range = document.createRange();
       words = [];
-      for (const e of document.querySelectorAll(".hero nav a,.hero h1,.hero p,.hero .btn")) {
+      for (const e of document.querySelectorAll(".hero nav a,.hero h1,.hero p,.hero .btn,.hero .quiet")) {
         range.selectNodeContents(e);
         const b = (e.matches(".btn") ? e : range).getBoundingClientRect();
         words.push([Math.floor((b.left - at.left - room) * k), Math.floor((b.top - at.top - room) * k), Math.ceil((b.right - at.left + room) * k), Math.ceil((b.bottom - at.top + room) * k)]);
