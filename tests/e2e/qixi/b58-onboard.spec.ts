@@ -56,8 +56,8 @@ test("one message connects a person's agent, and it points at buttons, on a phon
   const chat = page.locator(".chat").first(), own = chat.getByRole("group", { name: "Your own coding agent" });
   await chat.locator(".chat-model").click({ timeout: 60_000 });
   await chat.getByRole("combobox", { name: "AI", exact: true }).selectOption("program");
-  await expect(own).toContainText("Say no to anything else.");
-  await expect(own.getByRole("group", { name: "Which agent" })).toHaveCount(0); // behind "Set it up by hand"
+  await expect(own).toContainText("Only paste what you copied here yourself.");
+  await expect(own.getByRole("group", { name: "Which agent" })).toHaveCount(0); // behind "More"
   await own.getByRole("button", { name: "Copy setup message" }).click();
   await expect(own.getByRole("status")).toContainText("Waiting for your agent…");
   if (SHOTS) await page.screenshot({ path: join(SHOTS, "onboard-waiting.png") });
@@ -77,6 +77,7 @@ test("one message connects a person's agent, and it points at buttons, on a phon
   await expect(own.getByRole("status")).toContainText("Connected ✓", { timeout: 15_000 });
   await expect(own).toContainText("It calls itself Antigravity.");
   await expect(own.getByRole("button", { name: "Not you? End it" })).toBeVisible();
+  await expect(own.getByRole("button", { name: "End", exact: true })).toHaveCount(0); // one button for one connection
   if (SHOTS) await page.screenshot({ path: join(SHOTS, "onboard-connected.png") });
   expect(await page.evaluate(() => document.documentElement.outerHTML)).not.toContain(key);
   expect(await run("qixi_tour")).toContain("Show your person round Qixi");

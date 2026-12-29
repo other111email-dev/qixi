@@ -87,7 +87,9 @@ it("the settings: folders apart, whole numbers, and room for two beside the shar
   for (const dir of [o.shared, join(o.shared, "x"), o.config, top, "kbs"]) expect(() => severalSettings({ ...env, QIXI_KBS_DIR: dir }), dir).toThrow();
   expect(() => severalSettings({ ...env, QIXI_KBS_AWAKE: "0" })).toThrow(/whole number/);
   expect(() => severalSettings({ ...env, QIXI_KBS_AWAKE: "2" })).toThrow(/3 or more/);
-  expect([awakeAtMost(512 * 2 ** 20), awakeAtMost(4 * 2 ** 30)]).toEqual([3, 7]);
+  expect([awakeAtMost(512 * 2 ** 20), awakeAtMost(4 * 2 ** 30)]).toEqual([3, 5]);
+  // Counted with what all may take together, where root says it (server-setup.sh, shares): 8 GB leave 6400 MB.
+  expect([awakeAtMost(8 * 2 ** 30, 6400), severalSettings({ ...env, QIXI_KBS_AWAKE: "", QIXI_KBS_MEMORY_MB: "6400" }).max]).toEqual([10, 10]);
   // By another name of the shared one, in the middle of a path that isn't there yet, and the other way round.
   mkdirSync(o.shared, { recursive: true });
   symlinkSync(o.shared, join(top, "elsewhere"));

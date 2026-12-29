@@ -80,6 +80,8 @@ export interface AccessAnyone {
  */
 export interface AccessMe {
   person: string;
+  /** Theirs for good, where they are on the list: what a browser keeps for them goes by it, since a name can be given to somebody else. */
+  id?: string;
   level: AccessLevel;
   via: "open" | "device" | "program" | "key";
   /** Sign-in is on for every connection, this computer's too. */

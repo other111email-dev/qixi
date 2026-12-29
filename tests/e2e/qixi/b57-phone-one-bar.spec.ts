@@ -190,7 +190,7 @@ test("the talk lies over the drawing: two bubbles, a question with its buttons, 
   await expect(go).toBeVisible();
   expect(await hit()).toBe(true);
   await oneBox(p);
-  // A room whose list hasn't come yet has no name: it is not "my agent" for what others read.
+  // A room whose list hasn't come yet has no name: it is not one's own AI for what others read.
   // (Taken away again at each picture until the page has drawn it: the list's answer gives the name back.)
   const unnamed = await p.evaluate(async (path) => {
     const { chatBar } = (await import(/* @vite-ignore */ path)) as { chatBar: { get(): { room?: string }; set(x: unknown): void } };
@@ -211,7 +211,7 @@ test("the talk lies over the drawing: two bubbles, a question with its buttons, 
   if (SHOTS) await p.screenshot({ path: `${SHOTS}/question-room.png` });
   await p.locator(".phone-chat-head").getByRole("button", { name: "Close" }).tap();
   await p.getByRole("button", { name: /^Who reads it/ }).tap();
-  await p.getByRole("group", { name: "Who reads it" }).getByRole("button", { name: "My agent" }).tap();
+  await p.getByRole("group", { name: "Who reads it" }).getByRole("button", { name: "Only me" }).tap();
   // A press in the first half second after a question came up was meant for what was there before. (Both in the page's own time.)
   const pressed = await p.evaluate(async ([path, request]) => {
     const { chatStore } = await import(/* @vite-ignore */ path as string);
@@ -226,13 +226,21 @@ test("the talk lies over the drawing: two bubbles, a question with its buttons, 
   }, ["/src/chat-host.ts", { id: "ask-2", tool: "Bash", title: "ls", offers: ["allow", "deny"], at: new Date().toISOString() }] as const);
   expect(pressed).toEqual({ early: false, later: true });
 
+  // Which AI answers is behind the same button: it opens the whole chat with the choice.
+  await p.getByRole("button", { name: /^Who reads it/ }).tap();
+  await p.getByRole("group", { name: "Who reads it" }).locator('[title="Choose another"]').tap();
+  await expect(p.locator(".phone-chat .chat-model:visible")).toHaveAttribute("aria-pressed", "true");
+  if (SHOTS) await p.screenshot({ path: `${SHOTS}/which-ai.png` });
+  await p.locator(".phone-chat .chat-model:visible").tap();
+  await p.locator(".phone-chat-head").getByRole("button", { name: "Close" }).tap();
+
   // Tasks is a list: it opens the whole chat, and closing that is back at the line to write in.
   await p.getByRole("button", { name: /^Who reads it/ }).tap();
   await p.getByRole("group", { name: "Who reads it" }).getByRole("button", { name: /^Tasks/ }).tap();
   await expect(p.locator('[data-testid="tasks"]')).toBeVisible();
   if (SHOTS) await p.screenshot({ path: `${SHOTS}/tasks.png` });
   await p.locator(".phone-chat-head").getByRole("button", { name: "Close" }).tap();
-  await expect(p.getByRole("button", { name: "Who reads it: my agent" })).toBeVisible();
+  await expect(p.getByRole("button", { name: /^Who reads it: only me/ })).toBeVisible();
   await oneBox(p);
 
   // A tap on a bubble opens all of it, with what was typed.

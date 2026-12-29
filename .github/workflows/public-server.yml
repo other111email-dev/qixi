@@ -279,10 +279,12 @@ jobs:
         run: |
           try() { node scripts/server-try-several.mjs "$URL" "$RUNNER_TEMP/several.json" "$@"; }
           trap 'code=$?; if [ "$code" != 0 ]; then echo "The cells on the disk:"; ssh server "find /var/lib/qixi/kbs -name schematic.jsonl -printf \"%TT %p\\n\"" || true; fi; exit $code' EXIT
-          # Q0144: first the version that app.qixi.app runs (2026-12-28; on the branch test/linux-5), so that an update brings
-          # the users to a server that has none. Not `main`: that is still beta.2, from before there were several.
-          ssh server "set -e; git init -q ~/old; cd ~/old; git fetch -q --depth 1 https://github.com/$GITHUB_REPOSITORY 699164df59ed98b51083fbdcc668ebe695704dce; git checkout -q FETCH_HEAD; git log -1 --format='%h %cs'; ls scripts/qixi-helper.sh 2>/dev/null || true"
-          "$RUNNER_TEMP/timed" "the version of app.qixi.app" ssh server '~/qixi/scripts/server-setup.sh update --from ~/old --unlisted'
+          # Q0144: first the version that app.qixi.app runs (2026-12-29) and the one it had before, so that an update brings the users to a
+          # server that has none. Both from the public copies there; not `main`: that is still beta.2, from before there were several.
+          for v in b025dbdbe43109f9bb6424d2527437869468559d c80717a2f27b266b92b2a21874d23d43454c76a8; do
+            ssh server "set -e; [ -d ~/old ] || git init -q ~/old; cd ~/old; git fetch -q --depth 1 https://github.com/$GITHUB_REPOSITORY $v; git checkout -q FETCH_HEAD; git log -1 --format='%h %cs'; [ ! -e scripts/qixi-helper.sh ]"
+            "$RUNNER_TEMP/timed" "app.qixi.app's version ${v:0:9}" ssh server '~/qixi/scripts/server-setup.sh update --from ~/old --unlisted'
+          done
           walls() { ssh server 'systemctl show qixi -p ReadWritePaths --value; stat -c "%U %a %n" /var/lib/qixi/* /var/lib/qixi/kbs/* /var/lib/qixi/settings/*; ps -eo user:24,pid,args | grep "[m]ain.ts"'; }
           # The steps of docs/batch-58-reports/walls-on-app-qixi-app.md, in their order, on the version it runs, with its one knowledge base.
           were() { node scripts/server-try-several.mjs "$URL" "$RUNNER_TEMP/were.json" "$@"; }
@@ -300,8 +302,31 @@ jobs:
           "$RUNNER_TEMP/timed" "app.qixi.app: back" ssh server qixi-server back
           were still; designs | diff designs-before.txt -; ssh server 'systemctl cat qixi.service' | diff unit-before.txt -
           ssh server '~/qixi/scripts/server-setup.sh update --from ~/qixi --unlisted'
+          # Without nftables, and with one that doesn't work: red, and one knowledge base as before.
+          one() { ssh server qixi-server status | grep "walls between knowledge bases: none, there is one"; were still; designs | diff designs-before.txt -; }
+          ssh server 'mv /usr/sbin/nft /usr/sbin/nft.away'
+          if ssh server qixi-server kbs on >said.txt 2>&1; then cat said.txt; echo "FAILED: several without nftables"; exit 1; fi
+          cat said.txt; grep -q "nftables is missing" said.txt; one
+          ssh server 'printf "#!/bin/sh\nexit 1\n" >/usr/sbin/nft; chmod 755 /usr/sbin/nft'
+          if ssh server qixi-server kbs on >said.txt 2>&1; then cat said.txt; echo "FAILED: several without walls"; exit 1; fi
+          cat said.txt; grep -q "so there is one knowledge base, as before" said.txt; one
+          ssh server 'mv /usr/sbin/nft.away /usr/sbin/nft'
+          ssh server qixi-server backup
+          safe=$(ssh server 'ls /var/backups/qixi/qixi-*.tar.gz' | tail -1)
           "$RUNNER_TEMP/timed" "app.qixi.app: kbs on, with walls" ssh server qixi-server kbs on | tee said.txt
           grep -q "a Linux user of its own now" said.txt
+          grep -q "walls between knowledge bases: up" said.txt
+          were still
+          # And back to one, with the backup from right before.
+          id=$(try make "$("$RUNNER_TEMP/invite" Owner owner)" "$("$RUNNER_TEMP/invite" Lin editor)")
+          try add lamp-given-up
+          if ssh server qixi-server kbs off; then echo "FAILED: one again without a word about the others"; exit 1; fi
+          "$RUNNER_TEMP/timed" "app.qixi.app: kbs off, one again" ssh server qixi-server kbs off "$safe"
+          one
+          ssh server "[ ! -e /var/lib/qixi/kbs ] && ls -d /var/lib/qixi/replaced-*/kbs/$id && ! getent passwd qixi-kb-$id && ! systemctl list-units --all 'qixi-kb@*' | grep qixi-kb@"
+          ssh server qixi-server kbs on
+          # The line that says there are walls gets lost: the nightly backup doesn't take them down.
+          ssh server "sed -i /^QIXI_KB_USERS=/d /etc/qixi/server.env; systemctl start qixi-backup.service"
           ssh server qixi-server status | tee said.txt
           grep -q "walls between knowledge bases: up" said.txt
           were still; designs | diff designs-before.txt -
@@ -323,6 +348,12 @@ jobs:
           try look --has lamp-before
           ssh server "~/qixi/scripts/server-try-walls.sh $id $second" | tee said.txt
           "$RUNNER_TEMP/up"; try look --has lamp-before
+          # One that ended comes back when somebody opens it, here the shared one, and only it.
+          were still
+          front=$(ssh server systemctl show qixi -p MainPID -p NRestarts)
+          ssh server systemctl kill --kill-who=main -s SIGKILL qixi-kb@shared; sleep 2
+          were still; try look --has lamp-before
+          [ "$(ssh server systemctl show qixi -p MainPID -p NRestarts)" = "$front" ]
           # A process that lies to the front: only its own people notice.
           front=$(ssh server systemctl show qixi -p MainPID -p NRestarts)
           ssh server "~/qixi/scripts/server-try-walls.sh lie $id"

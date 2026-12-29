@@ -32,6 +32,8 @@ export interface ModelAccess {
   host?: string;
   /** The model takes an effort setting (Anthropic models differ). Undefined: send none. */
   effort?: boolean;
+  /** Google's service, by its OpenAI-compatible address (Q0210). */
+  google?: boolean;
 }
 
 /** How the agent is named in provenance. */
@@ -133,7 +135,7 @@ export function createModel(c: ChatConfig, host?: ClaudeCodeHost, access?: Model
   if (access) {
     if (!c.model) throw new Error("Choose a model first.");
     if (c.provider === "anthropic") return new AnthropicModel({ model: c.model, fallbacks: false, access });
-    if (c.provider === "openai-compatible") return new OpenAICompatModel({ baseUrl: "http://server-ai.invalid/v1", model: c.model, name: access.name, fetch: access.fetch });
+    if (c.provider === "openai-compatible") return new OpenAICompatModel({ baseUrl: "http://server-ai.invalid/v1", model: c.model, name: access.name, fetch: access.fetch, ...(access.google ? { google: true } : {}) });
     throw new Error("Claude Code isn't available here");
   }
   if (c.provider === "claude-code") {
@@ -152,7 +154,7 @@ export function createModel(c: ChatConfig, host?: ClaudeCodeHost, access?: Model
   if (c.provider === "anthropic") return new AnthropicModel({ model: c.model || "claude-opus-5-5", ...(c.effort ? { effort: c.effort } : {}) });
   if (!c.model) throw new Error("Choose a model first (none of the local server's models is selected).");
   const key = process.env.ZHINU_OPENAI_API_KEY;
-  return new OpenAICompatModel({ baseUrl: c.baseUrl ?? DEFAULT_CONFIG.baseUrl!, model: c.model, ...(key ? { apiKey: key } : {}) });
+  return new OpenAICompatModel({ baseUrl: c.baseUrl ?? DEFAULT_CONFIG.baseUrl!, model: c.model, ...(safeHost(c.baseUrl ?? "") === "generativelanguage.googleapis.com" ? { google: true } : {}), ...(key ? { apiKey: key } : {}) });
 }
 
 export class ChatAgent {
@@ -160,9 +162,9 @@ export class ChatAgent {
   private tools: ToolContext;
   private busy?: AbortController;
   private context: () => string | ContextPart[] | undefined;
-  /** Where the answer check says what it found (e12, D0494), so the pattern can be tuned. */
+  /** Where the answer check says what it found (e12, D0494), so the pattern can be tuned. How many places, never which: they are words of a person's chat, and a server's log is its admin's to read. */
   log: (entry: AnswerFinding & { at: "answer" | "retry" }) => void = (e) => {
-    if (e.fire || e.places.length) console.info(`[answer-check] ${e.at}: ${e.reason}${e.places.length ? ` (${e.places.slice(0, 4).join("; ")})` : ""}`);
+    if (e.fire || e.places.length) console.info(`[answer-check] ${e.at}: ${e.reason}${e.places.length ? ` (${e.places.length} place${e.places.length === 1 ? "" : "s"})` : ""}`);
   };
 
   /** `context`: extra system context, read on every message (e.g. the unit on the bench, D0070); in parts, only those that changed are sent again (Q0091). */

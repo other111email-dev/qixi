@@ -134,7 +134,7 @@ function changed(): void {
   if (typeof window !== "undefined") ((all.length || waiting) && !leaving ? window.addEventListener : window.removeEventListener).call(window, "beforeunload", ask as EventListener);
   listeners.forEach((f) => f());
 }
-keepOverReload({ keep: stored, leave: () => ((leaving = true), changed()) });
+keepOverReload({ keep: stored, leave: () => ((leaving = true), changed()), stay: () => ((leaving = false), changed()) });
 // Any reload, not only the page's own after the server was away: Vite's dev pages do that too, and first now and then
 // (run 51789155030), and so does a person with F5.
 if (typeof window !== "undefined") window.addEventListener("pagehide", () => void stored());

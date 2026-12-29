@@ -1327,6 +1327,31 @@ writeFileSync(out + "/program.json", JSON.stringify({ build: { ok: true } }, nul
     file(at("var/cache/qixi/simulations/sandbox.txt"), "simulations run in a sandbox (old)");
     file(at("var/cache/qixi-kb/shared/simulations/sandbox.txt"), "simulations run in a sandbox (new)");
     expect(run("status").out).toMatch(/simulations run in a sandbox \(new\)/);
+    // What all of them may take together, by the machine's memory, and set at each start. One's own limit stays as it was.
+    expect(kbUnit).toMatch(/^Slice=qixi-kbs\.slice$/m);
+    expect(kbUnit).toMatch(/^MemoryMax=60%$/m);
+    expect(kbUnit).toMatch(/^EnvironmentFile=\/etc\/qixi\/server\.env\nEnvironmentFile=-\/run\/qixi\/shares\.env$/m);
+    expect(read(unit("qixi-kbs.slice"))).toMatch(/^MemoryMax=80%$/m);
+    expect(read(unit("qixi.service.d/users.conf"))).toMatch(/^EnvironmentFile=-\/run\/qixi\/shares\.env$/m);
+    const shares = (mb: string, more = "") => {
+      const was = env();
+      file(at("memory-mb"), mb);
+      writeFileSync(at("etc/qixi/server.env"), was + more);
+      commands();
+      expect(run("spread").code).toBe(0);
+      writeFileSync(at("etc/qixi/server.env"), was);
+      return [read(at("run/qixi/shares.env"))!.match(/\d+/g)!.map(Number), commands().find((c) => c.includes("set-property"))];
+    };
+    const set = (mb: number) => `systemctl set-property --runtime qixi-kbs.slice MemoryMax=${mb}M`;
+    expect(shares("1000")).toEqual([[500, 1], set(500)]);
+    expect(shares("2000")).toEqual([[1000, 1], set(1000)]);
+    expect(shares("4000")).toEqual([[2976, 1], set(2976)]);
+    expect(shares("16000")).toEqual([[12800, 2], set(12800)]);
+    expect(shares("64000")).toEqual([[51200, 3], set(51200)]); // four cores: one stays free
+    expect(shares("8000", "QIXI_KBS_MEMORY_MB=5000\nZHINU_LIVE_RUNS=2\n")).toEqual([[5000, 2], set(5000)]);
+    expect(shares("8000", "QIXI_KBS_MEMORY_MB=lots\nZHINU_LIVE_RUNS=0\n")).toEqual([[6400, 1], set(6400)]);
+    expect(run("status").out).toMatch(/memory: all knowledge bases together at most 6400 of 8000 MB, live runs in each at most 1 /);
+    unlinkSync(at("memory-mb"));
     // Switched off in the settings while they are up: Qixi says why it doesn't start, and one command does it.
     writeFileSync(at("etc/qixi/server.env"), env().replace(/^QIXI_KB_USERS=1$/m, "QIXI_KB_USERS=0"));
     const zero = run("spread");
@@ -1334,11 +1359,32 @@ writeFileSync(out + "/program.json", JSON.stringify({ build: { ok: true } }, nul
     expect(run("kbs", "apart", "off").code).toBe(0);
     expect([read(v("config/kbs/shared/ai.json")), existsSync(unit("qixi-kb@.service")), existsSync(unit("qixi.service.d/users.conf")), env().match(/^QIXI_KB_USERS=.*$/gm)]).toEqual(["shared keys", false, false, ["QIXI_KB_USERS=0"]]);
     expect(says()).toMatch(/switched off/);
-    // It stays off over an update of nothing else, until somebody asks; without nftables that says why.
+    // It stays off until somebody asks; without nftables that says why, and nothing changes.
     file(at("no-nft"), "");
     const without = run("kbs", "apart");
-    expect([without.code, /nftables is missing/.test(without.out), /none, nftables is missing/.test(says())]).toEqual([1, true, true]);
+    expect([without.code, /nftables is missing[^\n]*Nothing has changed/.test(without.out), /switched off/.test(says())]).toEqual([1, true, true]);
     unlinkSync(at("no-nft"));
+    expect(run("kbs", "apart").code).toBe(0);
+    apart();
+    // Walls that are up stay up without nftables too: asking again takes nothing away.
+    file(at("no-nft"), "");
+    expect([run("kbs", "apart").code, env().match(/^QIXI_KB_USERS=.*$/gm), existsSync(unit("qixi-kb@.service"))]).toEqual([1, ["QIXI_KB_USERS=1"], true]);
+    unlinkSync(at("no-nft"));
+    // The line is gone and the walls are there: a backup doesn't take them down, and the next start has the line again.
+    writeFileSync(at("etc/qixi/server.env"), env().replace(/^QIXI_KB_USERS=1\n/m, ""));
+    const night = run("backup", "--nightly");
+    expect([night.code, /the line is back/.test(night.out), env().match(/^QIXI_KB_USERS=.*$/gm), existsSync(unit("qixi-kb@.service"))]).toEqual([0, true, ["QIXI_KB_USERS=1"], true]);
+    expect(says()).toMatch(/: up, each one/);
+    apart();
+    // Really half there: whoever isn't asked about walls changes nothing about them.
+    const kept = read(unit("qixi-helper@.service"))!;
+    writeFileSync(at("etc/qixi/server.env"), env().replace(/^QIXI_KB_USERS=1\n/m, ""));
+    unlinkSync(unit("qixi-helper@.service"));
+    const half = [run("spread"), await update()];
+    expect(half.map((r) => [r.code, /kbs apart off/.test(r.out)])).toEqual([[1, true], [1, true]]);
+    run("backup");
+    expect([existsSync(unit("qixi-kb@.service")), existsSync(unit("qixi.service.d/users.conf"))]).toEqual([true, true]);
+    file(unit("qixi-helper@.service"), kept);
     expect(run("kbs", "apart").code).toBe(0);
     apart();
     // Again: nothing changes. Also after a crash of Qixi's no process of theirs runs while owners change.
@@ -1483,10 +1529,36 @@ writeFileSync(out + "/program.json", JSON.stringify({ build: { ok: true } }, nul
     expect(run("status").out).toMatch(/walls between knowledge bases: none, there is one knowledge base here/);
     writeFileSync(at("etc/qixi/server.env"), `${env()}QIXI_SEVERAL_KBS=1\n`);
     expect((await update()).code).toBe(0);
-  }, 180_000);
+
+    // Back to one knowledge base: with others there, only with a backup from before them, and what was made since goes aside.
+    const several = () => /^QIXI_SEVERAL_KBS=1$/m.test(env()), newest = () => readdirSync(at("var/backups/qixi")).filter((f) => /^qixi-.*gz$/.test(f)).sort().at(-1)!;
+    file(v("config/knowledge-bases.json"), '{"schemaVersion": 1, "kbs": []}');
+    file(v("config/access.json"), '{"schemaVersion": 1, "people": "of then"}');
+    await second();
+    expect(run("backup").code).toBe(0);
+    const then = newest();
+    expect([/a backup from before them/.test(run("kbs", "off").out), /from when there were several/.test(run("kbs", "off", at("var/backups/qixi", then)).out), several()]).toEqual([true, true, true]);
+    for (const f of [then, `${then}.sha256`]) unlinkSync(at("var/backups/qixi/others", f)); // as one from before has it
+    file(v("config/access.json"), '{"schemaVersion": 1, "people": "of now"}');
+    const gone = run("kbs", "off", at("var/backups/qixi", then));
+    expect([gone.code, several(), /^QIXI_KB_USERS=1$/m.test(env()), existsSync(v("kbs")), existsSync(v("config/knowledge-bases.json")), existsSync(unit("qixi-kb@.service")), existsSync(unit("qixi.service.d/several-kbs.conf"))], gone.out).toEqual([0, false, false, false, false, false, false]);
+    expect([read(v("config/ai.json")), read(v("config/access.json"))]).toEqual(["shared keys", '{"schemaVersion": 1, "people": "of then"}']);
+    const aside = /everybody's own knowledge bases too, is in (\S+)/.exec(gone.out)![1]!;
+    expect([read(join(aside, "kbs", A, "note.md")), existsSync(join(aside, "config/knowledge-bases.json"))]).toEqual(["theirs", true]);
+
+    // On again: without nftables nothing changes; with it, with walls, or not at all. And off again as long as nobody made one.
+    file(at("no-nft"), "");
+    const refused = run("kbs", "on");
+    expect([refused.code, /Nothing has changed/.test(refused.out), several()]).toEqual([1, true, false]);
+    unlinkSync(at("no-nft"));
+    const again2 = run("kbs", "on");
+    expect([again2.code, several(), /walls between knowledge bases: up/.test(again2.out), read(v("settings/shared/ai.json"))], again2.out).toEqual([0, true, true, "shared keys"]);
+    expect([run("kbs", "off").code, several(), read(v("config/ai.json")), existsSync(unit("qixi-kb@.service"))]).toEqual([0, false, "shared keys", false]);
+    expect(run("kbs", "on").code).toBe(0); // the tests below read its units
+  }, 240_000);
 
   it.skipIf(spawnSync("unshare", ["-rn", "nft", "list", "ruleset"]).status !== 0)("a knowledge base's user reaches the name server's port on this machine and no other (Q0144)", () => {
-    const text = /cat >"\$ETC\/walls\.nft" <<'END'[^\n]*\n([^]*?)\nEND\n/.exec(readFileSync(SCRIPT, "utf8"))![1]!;
+    const text = /whole_file "\$ETC\/walls\.nft" <<'END'[^\n]*\n([^]*?)\nEND\n/.exec(readFileSync(SCRIPT, "utf8"))![1]!;
     file(at("walls-check.nft"), text);
     const r = spawnSync("unshare", ["-rn", "sh", "-ec", `ip link set lo up; ip address add 203.0.113.7/32 dev lo; nft -f walls-check.nft
       python3 - <<'P'

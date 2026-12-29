@@ -28,7 +28,7 @@ import { ASK_DAYS } from "./asks.ts";
 import { addressOf, BeforeSignIn } from "./before-sign-in.ts";
 import { connectPage, CONNECT_PAGE, CONNECT_PATH } from "./connect-page.ts";
 import { fromLoopback, isLocal, localHost, localOrigin, proxied, sameOrigin } from "./local.ts";
-import { afterServicePage, pagePolicy, signInPage } from "./page.ts";
+import { afterServicePage, INSTALL_FILES, pagePolicy, signInPage, wordsPage } from "./page.ts";
 import { sharedKbPath } from "./methods.ts";
 import { chatFilesOf } from "../chat-privacy.ts";
 import { hostName, type ServerMode } from "./server-mode.ts";
@@ -358,6 +358,10 @@ export class Gate {
     }
     if (this.signIn && path === CONNECT_PAGE) {
       const get = req.method === "GET" || req.method === "HEAD";
+      if (get && opened(req)) {
+        this.html(res, 200, (nonce) => wordsPage({ nonce, title: "For your coding agent", text: "Your agent reads this page to connect itself. You give it the setup message: in Qixi, in the chat's AI list, Copy setup message.", more: connectPage(this.origin(req), this.prefixOf(req)) }));
+        return true;
+      }
       if (get) this.head(res, 200, "text/markdown; charset=utf-8");
       else this.head(res, 405, "text/plain; charset=utf-8");
       res.end(get ? connectPage(this.origin(req), this.prefixOf(req)) : "Refused: only GET\n");
@@ -379,6 +383,8 @@ export class Gate {
       return true;
     }
     if (access) return false;
+    // To be put on a home screen from the sign-in page (Q0180): these files, for whoever may see that page.
+    if (!rebound && (req.method === "GET" || req.method === "HEAD") && INSTALL_FILES.has(path) && this.reachable(req)) return false;
     if (rebound) {
       if (path.startsWith("/api/")) this.json(res, 403, { refused: true });
       else this.text(res, 403, "Refused: Qixi answers only under localhost / 127.0.0.1 on this computer\n");
@@ -447,8 +453,7 @@ export class Gate {
     const why = "Too many requests came from your network just now. Wait a minute, then try again.";
     if (call) this.json(res, 429, { ok: false, again: true, error: why }, more);
     else {
-      this.head(res, 429, "text/plain; charset=utf-8", more);
-      res.end(`${why}\n`);
+      this.text(res, 429, `${why}\n`, more);
     }
     return true;
   }
@@ -459,8 +464,10 @@ export class Gate {
     if (status >= 400 && body) more = { connection: "close", ...more };
     res.writeHead(status, { "content-type": type, "cache-control": "no-store", "x-content-type-options": "nosniff", ...this.headers, ...more });
   }
-  private text(res: ServerResponse, status: number, body: string) {
-    this.head(res, status, "text/plain; charset=utf-8");
+  private text(res: ServerResponse, status: number, body: string, more: Record<string, string> = {}) {
+    // To a person who opened the address, with a way back: the installed app has no address bar (Q0180).
+    if (status >= 400 && opened(res.req)) return this.html(res, status, (nonce) => wordsPage({ nonce, title: "That didn't work", text: body.trim().replace(/^Refused: ./, (x) => x.at(-1)!.toUpperCase()), back: status !== 421 }), more); // 421: the address itself is wrong
+    this.head(res, status, "text/plain; charset=utf-8", more);
     res.end(body);
   }
   private json(res: ServerResponse, status: number, body: unknown, more: Record<string, string | string[]> = {}) {
@@ -685,6 +692,14 @@ function askWords(at: "waiting" | "refused" | "here", a: ServiceAccount): { titl
 
 /** In a line that an agent repeats: without what could look like the end of the name. */
 const plainName = (s: string) => s.replace(/["'`“”„‘’‚«»<>]/g, "").trim();
+/**
+ * A browser went to this address itself: only browsers say so, and a page can't make them. An agent that reads a page, or a
+ * script, doesn't. Through Qixi's own worker (apps/qixi/src/away.ts) Chromium says "empty" for where it goes, and still that it is a visit.
+ */
+const opened = (req: IncomingMessage) => {
+  const to = req.headers["sec-fetch-dest"];
+  return req.method === "GET" && (to === "document" || (to === "empty" && req.headers["sec-fetch-mode"] === "navigate"));
+};
 const encrypted = (req: IncomingMessage) => (req.socket as { encrypted?: boolean } | undefined)?.encrypted === true;
 /** The path asked for; undefined for an address that isn't one (`//`), which the handlers behind would throw on. */
 function pathOf(req: IncomingMessage): string | undefined {

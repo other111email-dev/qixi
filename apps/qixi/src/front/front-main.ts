@@ -4,7 +4,8 @@
  *
  * QIXI_KBS_DIR: where new knowledge bases are made (default: `kbs` beside ZHINU_KB, which stays the shared one).
  * QIXI_KB_SLEEP_MINUTES (15): one that nobody used for so long stops until it is opened again.
- * QIXI_KBS_AWAKE: how many run at once at most (default: by the machine's memory), 3 or more: the shared one always has its place, and one person at most half of the others.
+ * QIXI_KBS_AWAKE: how many run at once at most (default: by the memory they have), 3 or more: the shared one always has its place, and one person at most half of the others.
+ * QIXI_KBS_MEMORY_MB: what they may take together; root's script works it out and holds them to it where each is a Linux user of its own (`shares`).
  */
 import { mkdirSync, readFileSync, realpathSync, renameSync, statfsSync, writeFileSync } from "node:fs";
 import { homedir, totalmem } from "node:os";
@@ -22,11 +23,14 @@ import { startProcess } from "./spawn.ts";
 import { helper, startUnit } from "./unit.ts";
 
 const MB = 1024 * 1024;
-/** What is left to the system, the front and a simulation, and what each open knowledge base is counted with: chosen, about twice what was measured (Q0112). */
-const KEPT_MB = 1024, EACH_MB = 400;
+/**
+ * What is left to the system and the front, and what each open knowledge base is counted with: one with a live run in it. Measured: 297 MB with an Uno,
+ * up to 582 MB with an ESP32-CAM; 200 MB with none.
+ */
+const KEPT_MB = 1024, EACH_MB = 600;
 /** With one place beside the shared one, a single person could hold it and shut everybody else out. */
 const LEAST = 3;
-export const awakeAtMost = (memory = totalmem()): number => Math.max(LEAST, Math.floor((memory / MB - KEPT_MB) / EACH_MB));
+export const awakeAtMost = (memory = totalmem(), togetherMb = memory / MB - KEPT_MB): number => Math.max(LEAST, Math.floor(togetherMb / EACH_MB));
 
 /** Where a path really is: of one that isn't there yet, the part that is. */
 function real(path: string): string {
@@ -79,7 +83,7 @@ export function severalSettings(env: NodeJS.ProcessEnv): { config: string; share
   for (const [what, other] of [["the shared knowledge base", shared], ["Qixi's settings", config], ["the program", REPO]] as const)
     // By their names, and where they really are: a link would put them into the shared one, for everybody there to read.
     if ([[dir, other], [real(dir), real(other)]].some(([a, b]) => within(a!, b!) || within(b!, a!))) throw new Error(`The folder for knowledge bases (${dir}) and ${what} (${other}) have to be apart`);
-  const max = whole("QIXI_KBS_AWAKE", awakeAtMost());
+  const max = whole("QIXI_KBS_AWAKE", awakeAtMost(totalmem(), env["QIXI_KBS_MEMORY_MB"] ? whole("QIXI_KBS_MEMORY_MB", 0) : undefined));
   if (max < LEAST) throw new Error(`QIXI_KBS_AWAKE is ${LEAST} or more: the shared knowledge base always has its place, and with one other a single person could keep everybody else out`);
   const apart = apartSettings(env, shared);
   return { config, shared, dir, sleepMs: whole("QIXI_KB_SLEEP_MINUTES", 15) * 60_000, max, ...(apart ? { apart } : {}) };

@@ -85,7 +85,7 @@ export interface DesignSource {
  * table, simulation files) wait for it before their first call on an open or a switch, so the cell's own state isn't
  * queued behind them on the server, and calls that answer for the connection's cell don't get the one it left.
  */
-export { cellLoaded } from "./cell-loaded.ts";
+export { cellLoaded, noCellOpen } from "./cell-loaded.ts";
 
 /** The root of a set of .kicad_sch files: the one no other file uses as a sub-sheet. */
 export function rootOf(texts: Map<string, string>): string {
@@ -218,8 +218,9 @@ export function useDesignSource(initialId: string, opts: SourceOptions = {}): De
             recent = mine.find((r) => list.some((d) => d.id === r.id))?.id;
           }
           if (cancelled) return;
-          if (!recent && !wanted.current) setStatus("");
         }
+        // Nothing to open: connected, and the page says nothing more (with sign-in or without).
+        if (!first && !scoped && !recent && !wanted.current) setStatus("");
         if (recent && !wanted.current && !scoped) setDesignId(recent);
       } catch (e) {
         if (cancelled) return;
@@ -392,6 +393,19 @@ export function useDesignSource(initialId: string, opts: SourceOptions = {}): De
       setStatus(cell ? NO_SCHEMATIC : CELL_GONE);
     });
   };
+  const ask = (c: SessionClient, id: string) => {
+    asked.current = { designId: id, client: c };
+    missed.current = undefined;
+    setNoSchematic(undefined);
+    setStatus("Opening…");
+    wanted.current = id;
+    c.call("cell.open", { id }).then((r) => {
+      renamed(c, id, r.designId, r.guess);
+      // An old name for the cell shown already: the session has nothing to say, so no load ends the "Opening…".
+      if (r.designId === projectId && asked.current.designId === r.designId) setStatus("");
+    }, (e: Error) => notOpened(c, id, e));
+    c.hello.designId = id;
+  };
   useEffect(() => {
     if (!designId || mode === "connecting") return;
     if (mode === "live" && client) {
@@ -403,16 +417,7 @@ export function useDesignSource(initialId: string, opts: SourceOptions = {}): De
       if (missed.current === designId && !back) void client.call("cell.find", { ref: designId }).then(({ cell, guess }) => cell && missed.current === designId && renamed(client, designId, cell.id, guess), () => undefined);
       if (projectRef.current && client.hello.designId === designId && !back) return;
       if (again && !back) return;
-      missed.current = undefined;
-      setNoSchematic(undefined);
-      setStatus("Opening…");
-      wanted.current = designId;
-      client.call("cell.open", { id: designId }).then((r) => {
-        renamed(client, designId, r.designId, r.guess);
-        // An old name for the cell shown already: the session has nothing to say, so no load ends the "Opening…".
-        if (r.designId === projectId && asked.current.designId === r.designId) setStatus("");
-      }, (e: Error) => notOpened(client, designId, e));
-      client.hello.designId = designId;
+      ask(client, designId);
       return;
     }
     // A design kept on this device: run it here (D0051).
@@ -447,7 +452,12 @@ export function useDesignSource(initialId: string, opts: SourceOptions = {}): De
       if (text !== undefined && client.hello.designId === designId) setSources((m) => new Map(m).set(file, text));
       return text;
     },
-    open: (id) => setDesignId(id),
+    open: (id) => {
+      // Asked for before the page says it shows it, not in the effect after that: on a busy computer that came so late
+      // that an agent, which works where this window is, was still given the cell before.
+      if (mode === "live" && client && id && id !== designId && asked.current.designId !== id && !id.startsWith(LOCAL_PREFIX)) ask(client, id);
+      setDesignId(id);
+    },
     refreshDesigns: async () => {
       if (client && mode === "live") await client.call("cells.list", {}).then((l) => setDesigns(l), () => undefined);
     },
