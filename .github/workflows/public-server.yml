@@ -283,10 +283,36 @@ jobs:
           # the users to a server that has none. Not `main`: that is still beta.2, from before there were several.
           ssh server "set -e; git init -q ~/old; cd ~/old; git fetch -q --depth 1 https://github.com/$GITHUB_REPOSITORY 699164df59ed98b51083fbdcc668ebe695704dce; git checkout -q FETCH_HEAD; git log -1 --format='%h %cs'; ls scripts/qixi-helper.sh 2>/dev/null || true"
           "$RUNNER_TEMP/timed" "the version of app.qixi.app" ssh server '~/qixi/scripts/server-setup.sh update --from ~/old --unlisted'
-          "$RUNNER_TEMP/timed" "kbs on" ssh server qixi-server kbs on
-          id=$(try make "$("$RUNNER_TEMP/invite" Owner owner)" "$("$RUNNER_TEMP/invite" Lin editor)")
-          try add lamp-before
           walls() { ssh server 'systemctl show qixi -p ReadWritePaths --value; stat -c "%U %a %n" /var/lib/qixi/* /var/lib/qixi/kbs/* /var/lib/qixi/settings/*; ps -eo user:24,pid,args | grep "[m]ain.ts"'; }
+          # The steps of docs/batch-58-reports/walls-on-app-qixi-app.md, in their order, on the version it runs, with its one knowledge base.
+          were() { node scripts/server-try-several.mjs "$URL" "$RUNNER_TEMP/were.json" "$@"; }
+          were enter "$("$RUNNER_TEMP/invite" Owner owner)" "$("$RUNNER_TEMP/invite" Lin editor)"
+          ssh server 'systemctl cat qixi.service' >unit-before.txt
+          designs() { ssh server 'cd /var/lib/qixi/kb && find . -type f -name "*.jsonl" ! -path "*/_kb/*" -exec sha256sum {} + | sort -k2'; }
+          designs >designs-before.txt; [ -s designs-before.txt ]
+          ssh server qixi-server backup
+          safe=$(ssh server 'ls /var/backups/qixi/qixi-*.tar.gz' | tail -1)
+          ssh server cat "$safe" >safe.tar.gz
+          [ "$(sha256sum <safe.tar.gz | cut -c1-64)" = "$(ssh server cat "$safe.sha256" | cut -c1-64)" ]
+          "$RUNNER_TEMP/timed" "app.qixi.app: update, one knowledge base" ssh server '~/qixi/scripts/server-setup.sh update --from ~/qixi --unlisted' | tee said.txt
+          grep -q "walls between knowledge bases: none, there is one knowledge base here" said.txt
+          were still; designs | diff designs-before.txt -
+          "$RUNNER_TEMP/timed" "app.qixi.app: back" ssh server qixi-server back
+          were still; designs | diff designs-before.txt -; ssh server 'systemctl cat qixi.service' | diff unit-before.txt -
+          ssh server '~/qixi/scripts/server-setup.sh update --from ~/qixi --unlisted'
+          "$RUNNER_TEMP/timed" "app.qixi.app: kbs on, with walls" ssh server qixi-server kbs on | tee said.txt
+          grep -q "a Linux user of its own now" said.txt
+          ssh server qixi-server status | tee said.txt
+          grep -q "walls between knowledge bases: up" said.txt
+          were still; designs | diff designs-before.txt -
+          id=$(try make "$("$RUNNER_TEMP/invite" Owner owner)" "$("$RUNNER_TEMP/invite" Lin editor)")
+          try add lamp-first
+          walls | tee said.txt
+          grep -q "^qixi-kb-$id 700 /var/lib/qixi/kbs/$id$" said.txt
+          "$RUNNER_TEMP/timed" "app.qixi.app: back, with several" ssh server qixi-server back
+          were still; designs | diff designs-before.txt -; try look --has lamp-first
+          # And the other order: several already, before the version with walls.
+          try add lamp-before
           "$RUNNER_TEMP/timed" "update that gives each its user" ssh server '~/qixi/scripts/server-setup.sh update --from ~/qixi --unlisted' | tee said.txt
           grep -q "a Linux user of its own now" said.txt
           try look --has lamp-before   # nobody lost a sign-in or a design

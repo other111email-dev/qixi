@@ -12,6 +12,8 @@
  *
  *   node scripts/server-try-several.mjs <port, or https://<name>> <state file> lied           its process lies (server-try-walls.sh lie): the front goes on
  *   node scripts/server-try-several.mjs <port, or https://<name>> <state file> model <knowledge base> <file>    a simulation reads that model file
+ *   node scripts/server-try-several.mjs <port, or https://<name>> <state file> enter <an owner's link> <an editor's link>  signs both in, no more
+ *   node scripts/server-try-several.mjs <port, or https://<name>> <state file> still          both are still signed in; also on a server with one
  *
  * The state file keeps the two cookies between calls. A port: this machine's own, with what a proxy adds made up.
  */
@@ -23,8 +25,8 @@ import { join } from "node:path";
 import { connectSession } from "../packages/core/src/index.ts";
 
 const [where, state, what, ...rest] = process.argv.slice(2), outside = where?.startsWith("https://");
-if (!where || !state || !["make", "add", "look", "copy", "second", "lied", "model"].includes(what)) throw new Error("server-try-several.mjs <port, or https://<name>> <state file> make <owner's link> <editor's link> | add <cell> | look [--has a,b] [--not c]");
-const kept = what === "make" ? { origin: new URL(rest[0]).origin } : JSON.parse(readFileSync(state, "utf8")), host = new URL(kept.origin).host;
+if (!where || !state || !["make", "add", "look", "copy", "second", "lied", "model", "enter", "still"].includes(what)) throw new Error("server-try-several.mjs <port, or https://<name>> <state file> make <owner's link> <editor's link> | add <cell> | look [--has a,b] [--not c]");
+const kept = what === "make" || what === "enter" ? { origin: new URL(rest[0]).origin } : JSON.parse(readFileSync(state, "utf8")), host = new URL(kept.origin).host;
 const to = outside ? new URL(where) : undefined, proxy = outside ? {} : { host, "x-forwarded-for": "203.0.113.9", "x-forwarded-proto": "https", "x-forwarded-host": host };
 const ask = (path, headers, body) => new Promise((ok, no) => {
   const r = (outside ? secure : request)({ host: to?.hostname ?? "127.0.0.1", port: outside ? to.port || 443 : where, path, method: body ? "POST" : "GET", headers: { ...proxy, ...headers, ...(body ? { origin: kept.origin, "content-type": "application/json" } : {}) } }, (res) => {
@@ -48,11 +50,21 @@ const open = (kb, cookie) => connectSession(`${outside ? `wss://${to.host}` : `w
   }
 }, 60_000);
 
-if (what === "make") {
+if (what === "still") {
+  const who = async (cookie) => { const r = await ask("/api/whoami", cookie ? { cookie } : {}); return `HTTP ${r.status}`; };
+  check("nobody gets in without a sign-in", (await who()) !== "HTTP 200", await who());
+  for (const w of ["owner", "editor"]) check(`the ${w} is still signed in`, (await who(kept[w])) === "HTTP 200", await who(kept[w]));
+  process.exit(failed.length ? 1 : 0);
+}
+if (what === "make" || what === "enter") {
   for (const [who, link] of [["owner", rest[0]], ["editor", rest[1]]]) {
     const r = await ask("/sign-in", {}, { code: new URL(link).hash.slice(1) });
     check(`the ${who}'s link signs in`, r.status === 200 && r.cookie.startsWith("__Host-"), `HTTP ${r.status}`);
     kept[who] = r.cookie;
+  }
+  if (what === "enter") {
+    writeFileSync(state, JSON.stringify(kept), { mode: 0o600 });
+    process.exit(failed.length ? 1 : 0);
   }
   const made = JSON.parse((await ask("/api/kbs", { cookie: kept.editor }, { do: "own" })).text);
   check("an editor makes one of their own", /^[a-z0-9]{10}$/.test(made.made ?? ""), made.error ?? made.made);
