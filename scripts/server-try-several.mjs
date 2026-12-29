@@ -33,7 +33,7 @@ const ask = (path, headers, body) => new Promise((ok, no) => {
     let text = "";
     res.on("data", (d) => (text += d));
     res.on("error", no).on("close", () => no(new Error("cut off")));
-    res.on("end", () => ok({ status: res.statusCode, text, cookie: String(res.headers["set-cookie"] ?? "").split(";")[0] }));
+    res.on("end", () => ok({ status: res.statusCode, text, location: String(res.headers.location ?? ""), cookie: String(res.headers["set-cookie"] ?? "").split(";")[0] }));
   });
   r.on("error", no).setTimeout(60_000, () => r.destroy(new Error("no answer in a minute")));
   r.end(body && JSON.stringify(body));
@@ -51,7 +51,12 @@ const open = (kb, cookie) => connectSession(`${outside ? `wss://${to.host}` : `w
 }, 60_000);
 
 if (what === "still") {
-  const who = async (cookie) => { const r = await ask("/api/whoami", cookie ? { cookie } : {}); return `HTTP ${r.status}`; };
+  // With several, the page's old address leads to one of theirs, and this question is asked in the shared one.
+  const who = async (cookie) => {
+    const r = await ask("/", { accept: "text/html", ...(cookie ? { cookie } : {}) }), at = /^\/k\/[^/]+\//.test(r.location) ? "/k/shared" : "";
+    if (cookie && r.status !== 200 && !at) return `HTTP ${r.status} at /`;
+    return `HTTP ${(await ask(`${at}/api/whoami`, cookie ? { cookie } : {})).status}`;
+  };
   check("nobody gets in without a sign-in", (await who()) !== "HTTP 200", await who());
   for (const w of ["owner", "editor"]) check(`the ${w} is still signed in`, (await who(kept[w])) === "HTTP 200", await who(kept[w]));
   process.exit(failed.length ? 1 : 0);
