@@ -56,11 +56,16 @@ interface Files {
 
 /** This device was signed out: nothing more is kept. */
 let gone = false;
-const HERE = "qixi.chat:", OUT = "qixi.signedOut";
+/** `ALL`: the names of what this tab keeps, of every app and knowledge base: a page in one can't list what the storage holds (kb-address.ts), and these names it can reach. */
+const HERE = "qixi.chat:", ALL = "qixi.chats", OUT = "qixi.signedOut";
+const all = (): string[] => {
+  const l = JSON.parse(sessionStorage.getItem(ALL) ?? "[]") as unknown;
+  return Array.isArray(l) ? l.filter((x): x is string => typeof x === "string" && x.startsWith(HERE)) : [];
+};
 function forgetHere(): void {
   gone = true;
   try {
-    for (const k of Array.from({ length: sessionStorage.length }, (_, i) => sessionStorage.key(i))) if (k?.startsWith(HERE)) sessionStorage.removeItem(k);
+    for (const k of [...all(), ALL]) sessionStorage.removeItem(k);
   } catch { /* a private window kept nothing */ }
 }
 /** Takes away all that is kept of the chat in this browser, in its other tabs too. Done when the disk is empty. */
@@ -69,7 +74,14 @@ export async function forgetChats(): Promise<void> {
   try {
     localStorage.setItem(OUT, String(Date.now())); // the other tabs hear it
   } catch { /* they keep theirs until they are closed */ }
-  await inFiles("readwrite", (s) => s.clear(), true).catch(() => undefined);
+  try {
+    // Whole, of every knowledge base; where a browser can't list them, this page's own is emptied.
+    if (!indexedDB.databases) return void (await inFiles("readwrite", (s) => s.clear()));
+    await Promise.all((await indexedDB.databases()).filter(ours).map((d) => new Promise<void>((ok) => {
+      const r = indexedDB.deleteDatabase(d.name!);
+      r.onsuccess = r.onerror = () => ok();
+    })));
+  } catch { /* a private window kept nothing */ }
 }
 
 export function keepChat(store: ChatStore): ChatKept {
@@ -252,6 +264,9 @@ export function keepChat(store: ChatStore): ChatKept {
       }
       name = at;
       extra = more;
+      try {
+        if (!all().includes(at)) sessionStorage.setItem(ALL, JSON.stringify([...all(), at]));
+      } catch { /* full, or a private window: it keeps nothing then */ }
       const had = read(at);
       if (had.extra?.length) extra?.set(had.extra);
       if (had.text) boxText.set((t) => (t.trim() ? `${had.text}\n${t}` : had.text!)); // typed before the page was connected
@@ -291,9 +306,11 @@ function read(name: string): Words {
 }
 
 const DB = "qixi-chat", FILES = "files";
+/** In a list of the browser's databases the name begins with the knowledge base's address (kb-address.ts). */
+const ours = (d: IDBDatabaseInfo) => d.name === DB || !!d.name?.endsWith(`:${DB}`);
 /** One step in the browser's database, done when it is on the disk. `ifThere`: not worth making the database for. */
 async function inFiles<T = unknown>(mode: IDBTransactionMode, go: (s: IDBObjectStore) => IDBRequest | void, ifThere = false): Promise<T | undefined> {
-  if (ifThere && !(await indexedDB.databases?.())?.some((d) => d.name === DB)) return undefined;
+  if (ifThere && !(await indexedDB.databases?.())?.some(ours)) return undefined;
   const db = await new Promise<IDBDatabase>((ok, no) => {
     const r = indexedDB.open(DB, 1);
     r.onupgradeneeded = () => void r.result.createObjectStore(FILES, { keyPath: "key" });

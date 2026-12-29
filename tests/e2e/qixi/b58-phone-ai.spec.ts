@@ -68,6 +68,8 @@ const beside = async (p: Page, words: string, whole = true) => {
   const was = p.viewportSize()!, button = p.locator(".phone-to");
   await p.setViewportSize({ width: 360, height: 780 });
   await expect(button.locator(".phone-name")).toHaveText(words);
+  // A room's own box comes a moment after its name.
+  await expect(p.locator(".phone-foot .chat-input textarea").filter({ visible: true })).toBeVisible();
   const px = await p.evaluate(() => {
     const n = document.querySelector<HTMLElement>(".phone-to .phone-name")!, t = [...document.querySelectorAll<HTMLElement>(".phone-foot .chat-input textarea")].find((e) => e.offsetWidth)!;
     return { cut: n.scrollWidth - n.clientWidth, box: t.clientWidth };

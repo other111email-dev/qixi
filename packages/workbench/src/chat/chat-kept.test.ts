@@ -2,10 +2,16 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const tab = new Map<string, string>();
-let disk: Map<string, unknown>, full = false, broken = false;
+let names = new Set<string>(), disk: Map<string, unknown>, full = false, broken = false;
 /** The least of a browser's database that chat-kept.ts asks for; each answer comes a moment later. */
 const database = () => ({
-  databases: async () => [{ name: "qixi-chat" }],
+  databases: async () => [...names].map((name) => ({ name })),
+  deleteDatabase(name: string) {
+    const r: Record<string, unknown> = {};
+    if (names.delete(name)) disk.clear();
+    setTimeout(() => (r["onsuccess"] as () => void)(), 1);
+    return r;
+  },
   open() {
     const r: Record<string, unknown> = { result: { close() {}, transaction: () => {
       const t: Record<string, unknown> = {};
@@ -49,10 +55,11 @@ beforeEach(() => {
   vi.useFakeTimers({ now: 1_000_000_000 });
   tab.clear();
   disk = new Map();
+  names = new Set(["qixi-chat"]);
   full = broken = false;
   on = {};
   vi.stubGlobal("window", { addEventListener: (e: string, f: () => void) => void (on[e] = f), matchMedia: () => ({ matches: false, addEventListener() {} }) });
-  vi.stubGlobal("sessionStorage", { get length() { return tab.size; }, key: (i: number) => [...tab.keys()][i] ?? null, getItem: (k: string) => tab.get(k) ?? null, removeItem: (k: string) => void tab.delete(k), setItem: (k: string, v: string) => {
+  vi.stubGlobal("sessionStorage", { getItem: (k: string) => tab.get(k) ?? null, removeItem: (k: string) => void tab.delete(k), setItem: (k: string, v: string) => {
     if (full) throw new Error("QuotaExceededError");
     tab.set(k, v);
   } });
@@ -371,27 +378,40 @@ it("another person on the same page gets nothing, and nothing more is written fo
   expect(b.box.get()).toBe("Ben's");
   b.box.set("Ben's and more");
   on["pagehide"]!();
-  expect([...tab.entries()].map(([n, w]) => [n.split(":").at(-1), (JSON.parse(w) as { text: string }).text])).toEqual([["mei", "Mei's"], ["ben", "Ben's"]]);
+  expect([...tab.entries()].filter(([n]) => n.startsWith("qixi.chat:")).map(([n, w]) => [n.split(":").at(-1), (JSON.parse(w) as { text: string }).text])).toEqual([["mei", "Mei's"], ["ben", "Ben's"]]);
   expect(keep()).toBe(false);
 });
 
-it("signed out: nothing of the chat stays in the tab or on the disk, and the page that goes writes nothing again", async () => {
-  const a = await page(), { forgetChats } = await import("./chat-kept.ts");
-  tab.set("qixi.chat:niulang:ben", "{}");
+it("signed out: nothing of the chat stays, of no app and no knowledge base; the page that goes writes nothing again, nor do other tabs", async () => {
+  // As a page of a knowledge base sees them (kb-address.ts): the storage has three calls, and the databases' names begin with its address.
+  names = new Set(["/k/one:qixi-chat", "/k/two:qixi-chat", "/k/one:zhinu"]);
+  for (const [app, path] of [["niulang", "/k/one/"], ["zhinu", "/k/two/"]] as const) {
+    const x = await page(path);
+    x.store.kept.bringBack("ben", app);
+    x.box.set("secret");
+    keep();
+  }
   tab.set("else", "1");
+  const other = await page("/k/two/"), elsewhere = on["storage"]!;
+  other.store.kept.bringBack("ben", "zhinu");
+  const a = await page("/k/one/"), { forgetChats } = await import("./chat-kept.ts");
   a.store.kept.bringBack("ben", "zhinu");
   a.box.set("secret");
   a.store.attach(PHOTO);
   keep();
   await vi.advanceTimersByTimeAsync(20);
-  expect([keep(), disk.size, tab.size]).toEqual([true, 1, 3]);
+  expect([keep(), disk.size, [...tab.values()].filter((x) => x.includes("secret")).length]).toEqual([true, 1, 3]);
+  const heard: string[] = [];
+  vi.stubGlobal("localStorage", { setItem: (key: string) => void heard.push(key) });
   const done = forgetChats();
   await vi.advanceTimersByTimeAsync(20);
   await done;
+  elsewhere({ key: heard[0] });
+  other.box.set("secret 3");
   a.box.set("secret 2");
   expect(keep()).toBe(true);
   leave();
   on["pagehide"]!();
   await vi.advanceTimersByTimeAsync(2000);
-  expect([[...tab.keys()], disk.size]).toEqual([["else"], 0]);
+  expect([[...tab.keys()], [...names], disk.size]).toEqual([["else"], ["/k/one:zhinu"], 0]);
 });
