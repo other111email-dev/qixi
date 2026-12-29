@@ -121,7 +121,7 @@ for (const app of ["zhinu", "niulang"] as const) for (const size of SIZES) {
     expect(await drawing(p, app).getAttribute("data-view")).toBe(view);
 
     // The Chat and Workspace and files are windows like the others: the page is theirs, down to the same bar in the same place.
-    const row = (await tools(p).boundingBox())!, foot = (await box(p).boundingBox())!, first = app === "zhinu" ? "Schematic" : "3D";
+    const row = (await tools(p).boundingBox())!, foot = (await box(p).boundingBox())!, drawn = app === "zhinu" ? "Schematic" : "3D";
     const same = async () => {
       await expect.poll(async () => { const b = (await tools(p).boundingBox())!; return [b.x, b.y].map(Math.round); }).toEqual([row.x, row.y].map(Math.round));
       await expect.poll(async () => Math.abs((await box(p).boundingBox())!.y - foot.y)).toBeLessThan(2);
@@ -163,7 +163,7 @@ for (const app of ["zhinu", "niulang"] as const) for (const size of SIZES) {
     // Settings is a window like the others.
     await (await menu(p, "Windows")).getByRole("button", { name: "Settings", exact: true }).tap();
     await expect(tools(p).getByRole("button", { name: /^Windows: Settings/ })).toBeVisible();
-    await goTo(p, first);
+    await goTo(p, drawn);
     await expect(tools(p).getByRole("button", { name: /^Windows: (Schematic|3D)/ })).toBeVisible();
     await p.context().close();
   });
