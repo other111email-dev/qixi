@@ -3,7 +3,7 @@
  * add-on; packages/server/src/parasitics.ts. Kept per net in the layout view's `derived/parasitics/nets.json`
  * (worked out from the layout, so rebuildable), each with who asked, when, what was assumed and what worked it out.
  */
-import type { NetParasitics, SideBySide } from "@zhinu/board";
+import type { NetParasitics, SideBySide } from "@zhinu/board/parasitics";
 
 /** A program Zhinü looked for: its version when it is there. */
 export interface ParasiticsPrograms { fasterhenry?: string; fastercap?: string }

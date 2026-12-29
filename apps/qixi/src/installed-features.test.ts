@@ -58,7 +58,7 @@ it("a server's new knowledge base has Niulang, Layout and Lab on; a list stored 
   writeFileSync(join(tmp, "dist/index.html"), "<title>x</title>");
   const first = await onAtStart(tmp);
   expect(first.source).toBe("default");
-  expect(first.on).toEqual(expect.arrayContaining(["niulang", "layout", "lab"]));
+  expect(first.on).toEqual(expect.arrayContaining(["niulang", "layout", "lab", "rooms"]));
   for (const off of ["fab", "faults", "units", "interop"]) expect(first.on).not.toContain(off);
 
   mkdirSync(join(tmp, "kb/_kb"), { recursive: true });
@@ -66,7 +66,7 @@ it("a server's new knowledge base has Niulang, Layout and Lab on; a list stored 
   const stored = await onAtStart(tmp);
   expect(stored.source).toBe("kb");
   expect(stored.on).toContain("niulang");
-  for (const off of ["layout", "lab"]) expect(stored.on).not.toContain(off);
+  for (const off of ["layout", "lab", "rooms"]) expect(stored.on).not.toContain(off);
 }, 180_000);
 
 it("the desktop app starts with the same list", () => {

@@ -4,7 +4,7 @@
 #   sudo scripts/server-machine.sh                              its name is made from its address: 203-0-113-1.sslip.io
 #   sudo scripts/server-machine.sh --name qixi.example.com      a name of your own, whose DNS points here already
 #
-#   --ngspice <file>, --engine <file>, --unlisted    handed on to server-setup.sh
+#   --ngspice <file>, --engine <file>, --unlisted, --no-arduino    handed on to server-setup.sh
 #   --local-certificate                              Caddy signs its certificate itself: for trying without the internet's
 #                                                    trust. Browsers warn. The workflow public-server.yml uses it.
 #
@@ -18,11 +18,12 @@ HERE=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
 say() { echo; echo "== $*"; }
 die() { echo "server-machine: $*" >&2; exit 1; }
 
-NAME="" LOCAL=0 SETUP=()
+NAME="" LOCAL=0 ARDUINO=1 SETUP=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --local-certificate) LOCAL=1; shift ;;
     --unlisted) SETUP+=("$1"); shift ;;
+    --no-arduino) SETUP+=("$1"); ARDUINO=0; shift ;;
     --name|--ngspice|--engine)
       [ -n "${2:-}" ] || die "$1 needs a value"
       if [ "$1" = --name ]; then NAME=$2; else SETUP+=("$1" "$(readlink -f "$2")"); fi
@@ -118,6 +119,8 @@ say "4. Qixi (some minutes)"
 if [ -L /opt/qixi/current ]; then
   echo "it is installed already: left as it is (docs/server.md, Update)"
   grep -qxF "QIXI_PUBLIC_URL=https://$NAME" /etc/qixi/server.env || die "it is installed under another name: change QIXI_PUBLIC_URL in /etc/qixi/server.env to https://$NAME, restart it (systemctl restart qixi), then run this again"
+  # A download that failed the first time: tried again, and nothing done when they are there.
+  if [ $ARDUINO = 1 ] && [ ! -e /etc/qixi/no-arduino ] && [ -f /opt/qixi/current/server-arduino.tsv ]; then qixi-server arduino || true; fi
 else "$HERE/scripts/server-setup.sh" install --url "https://$NAME" --from "$HERE" ${SETUP[@]+"${SETUP[@]}"}; fi
 
 say "5. Caddy: https://$NAME"

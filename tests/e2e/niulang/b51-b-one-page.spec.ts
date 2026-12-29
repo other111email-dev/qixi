@@ -182,7 +182,7 @@ test("a part, an assembly and a drawing: every window opens in the one page, no 
   await expect.poll(parts, { timeout: 30_000 }).toBe(2);
   expect(await r1Value()).toBe("4k7");
   // With no 3D window there is nothing it could be about: said, and nothing is touched.
-  for (let n = await view.count(); n > 0; n--) await page.locator(".dv-groupview").filter({ has: view }).first().getByRole("button", { name: "Close", exact: true }).click();
+  for (let n = await view.count(); n > 0; n--) await page.locator(".dv-groupview").filter({ has: view }).first().locator("button.dock-close").click();
   await expect(view).toHaveCount(0);
   await title.click();
   await page.keyboard.press("Control+z");

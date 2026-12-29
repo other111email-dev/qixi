@@ -390,6 +390,13 @@ for (const size of [{ width: 1366, height: 768 }, { width: 1920, height: 1080 }]
     const wide = await page.evaluate(() => { const g = (window as unknown as W).__niulangWired.scene, a = g.screenOf("A1")!, b = g.screenOf("M1")!; return Math.hypot(a.x - b.x, a.y - b.y); });
     console.log(`${size.width}x${size.height}: picture ${await high()} px high, Arduino to servo ${wide.toFixed(0)} px`);
     expect(wide).toBeGreaterThan(110);
+    // The view cube is the small one in the low window, and a click on it turns the view as on the large one.
+    const canvas = page.locator(".nl-canvas"), side = size.height < 800 ? 64 : 104;
+    await expect(canvas).toHaveAttribute("data-cube", side === 64 ? "small" : "");
+    const pins = () => page.evaluate(() => { const g = (window as unknown as W).__niulangWired.scene; return ["A1", "M1"].map((r) => { const q = g.screenOf(r)!; return [Math.round(q.x), Math.round(q.y)]; }).join(); });
+    const was = await pins(), r = (await canvas.boundingBox())!;
+    await page.mouse.click(r.x + 26 + side * 0.4, r.y + r.height - 26 - side * 0.4);
+    await expect.poll(pins, { timeout: 10_000 }).not.toBe(was);
     // In a low window Niulang stays out, and Zhinü stands beside it.
     const p = (await view.boundingBox())!;
     if (await view.getByTestId("low-rows").count()) {
@@ -412,4 +419,64 @@ for (const size of [{ width: 1366, height: 768 }, { width: 1920, height: 1080 }]
       await expect(view.getByTestId("feature-pane")).toHaveAttribute("data-open", "true");
     } else expect(size.height).toBeGreaterThan(1000);
     c.close();
+  });
+
+const plane = (z: number) => ({ origin: [0, 0, z], normal: [0, 0, 1], xDir: [1, 0, 0] });
+const corners = [[-20, -10], [20, -10], [20, 10], [-20, 10]];
+const lowPlate = { title: "Plate 40 × 20", plane: plane(0), elements: ["bottom", "right", "top", "left"].map((id, i) => ({ id, type: "line", from: corners[i], to: corners[(i + 1) % 4] })) };
+
+// Ben's own arrangement: the schematic over the 3D window, the Code window and the chat beside them.
+for (const { high, night } of [{ high: 1000, night: false }, { high: 900, night: true }])
+  test(night ? "in a lower one he stays out, and Zhinü doesn't sleep in it either (1920×900)" : "in the 3D window under the schematic Niulang stands, on nothing (1920×1000)", async ({ page }) => {
+    test.setTimeout(150_000);
+    await page.setViewportSize({ width: 1920, height: high });
+    const c = await connectSession(`${URL_.replace("http", "ws")}/rpc`, { kind: "human", id: "Ben" }, WebSocket as never), { designId } = await c.call("examples.add", { id: "knob-arm" });
+    const before = (await c.call("prefs.get", {})).companion, hour = await page.evaluate(() => new Date().getHours());
+    // Night from now on, or never: this runs at any hour.
+    await c.call("prefs.set", { prefs: { companion: { breakEvery: 60, breakLength: 5, nightFrom: hour, nightTo: night ? (hour + 3) % 24 : hour, weather: false, animate: true, sky: true, roam: true, hemisphere: "auto" } } });
+    // At night a part without the run's row: the window's strip is then where the schematic's was, so nothing comes up where she sleeps.
+    if (night) {
+      await c.call("niulang.feature.add" as never, { item: "low-plate", itemTitle: "Low plate", feature: { feature: "pad", title: "Plate", sketch: lowPlate, length: 5 } } as never);
+    }
+    try {
+      await page.goto(`${URL_}/?design=${encodeURIComponent(designId)}`);
+      const schematic = page.locator(".dv-groupview").filter({ has: page.locator(".schematic") }).first(), group = page.locator(".dv-groupview").filter({ has: page.getByTestId("view-window") });
+      const her = page.locator('.companion-her[data-character="zhinu"]'), him = page.locator('.companion-her[data-character="niulang"]');
+      await expect(page.locator(".schematic canvas.viewer").first()).toHaveAttribute("data-view", /scale/, { timeout: 60_000 });
+      await page.evaluate(() => window.dispatchEvent(new CustomEvent("zhinu-code", { detail: { line: 1, v: Date.now() } })));
+      await expect(page.locator(".dv-groupview").filter({ has: page.locator(".cm-editor") })).toBeVisible({ timeout: 30_000 });
+      if (night) await expect(her).toHaveAttribute("data-act", "rest", { timeout: 20_000 }); // where the 3D window will open
+      if (night) await page.evaluate(() => window.dispatchEvent(new CustomEvent("zhinu-3d", { detail: { cell: "low-plate" } })));
+      else {
+        await page.getByRole("tab", { name: "Workspace" }).click();
+        await page.getByRole("tree", { name: "Workspace" }).getByRole("treeitem", { name: /^Assembly(,|$)/ }).first().click();
+        await expect(page.getByTestId("view-window").getByTestId("breadboard-count")).toContainText("mechanical", { timeout: 60_000 });
+      }
+      await expect(page.getByTestId("viewer")).toBeVisible({ timeout: 60_000 });
+      const g = (await group.boundingBox())!, s = (await schematic.boundingBox())!;
+      expect(g.y).toBeGreaterThan(s.y + s.height - 5); // under the schematic
+      // The middle of a companion, and whether it is in this window.
+      const inside = async (who: typeof her) => { const b = (await who.boundingBox())!, x = b.x + b.width / 2, y = b.y + b.height / 2; return x > g.x && x < g.x + g.width && y > g.y && y < g.y + g.height; };
+      if (night) {
+        await expect.poll(() => inside(her), { timeout: 15_000 }).toBe(false);
+        await expect(her).toHaveAttribute("data-act", "rest", { timeout: 15_000 }); // asleep again, by the schematic
+        expect(await inside(her)).toBe(false);
+        await expect(him).toHaveCount(0);
+      } else {
+        await expect(him).toBeAttached({ timeout: 20_000 });
+        await expect.poll(() => inside(him), { timeout: 15_000 }).toBe(true);
+        await expect(him).toHaveAttribute("data-act", "stand", { timeout: 15_000 });
+        // On no button, and not on the view cube at the lower left.
+        const b = (await him.boundingBox())!;
+        for (const el of await group.locator("button:visible, input:visible").all()) {
+          const r = await el.boundingBox();
+          if (r) expect(r.x + r.width <= b.x + 12 || r.x >= b.x + b.width - 12 || r.y + r.height <= b.y || r.y >= b.y + b.height, JSON.stringify({ r, b })).toBe(true);
+        }
+        expect(b.x).toBeGreaterThan(g.x + g.width / 2);
+      }
+      await shots(page, `assembly-1920x${high}`);
+    } finally {
+      await c.call("prefs.set", { prefs: { companion: before } } as never);
+      c.close();
+    }
   });

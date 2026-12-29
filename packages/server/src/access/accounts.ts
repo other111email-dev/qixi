@@ -24,7 +24,7 @@ export interface ServiceAccount {
 
 const Accounts = z.object({
   schemaVersion: z.literal(1),
-  accounts: z.array(z.object({ id: z.string(), service: z.enum(SIGN_IN_SERVICES), sub: z.string().min(1).max(255), name: z.string().optional(), person: z.string(), at: z.string(), devices: z.array(z.string()) })),
+  accounts: z.array(z.object({ id: z.string(), service: z.enum(SIGN_IN_SERVICES), sub: z.string().min(1).max(255), name: z.string().optional(), person: z.string(), at: z.string(), devices: z.array(z.string()), /** The browser that added it (Q0117). */ via: z.string().optional() })),
 });
 export type Accounts = z.infer<typeof Accounts>;
 export type Account = Accounts["accounts"][number];

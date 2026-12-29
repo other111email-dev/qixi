@@ -15,6 +15,7 @@
  * checkEditorParams: what an editor may not write into a design, whichever method carries it.
  */
 import { type AccessLevel, AccessRefusal, type Events, includePathOf, type Methods, plainRelativePath, SIM_CIRCUIT_INCLUDE, simFileRisks } from "@zhinu/core";
+import { SHARED_CAPTURES } from "@zhinu/lab";
 import { scriptsContained } from "../sim/box.ts";
 
 export type MethodAccess = AccessLevel;
@@ -26,11 +27,13 @@ export const METHOD_ACCESS = {
   // Who may connect.
   "access.me": "viewer", "access.signOut": "viewer", "access.unlink": "viewer", // their own account; anybody's is the owner's (the handler checks)
   "access.list": "owner", "access.invite": "owner", "access.cancelInvite": "owner", "access.removeDevice": "owner", "access.setLevel": "owner", "access.removePerson": "owner", "access.signOutPerson": "owner", "access.phone": "owner",
+  "access.asking": "owner", "access.letIn": "owner", "access.refuse": "owner", "access.stopAnyone": "owner", "access.bringing": "owner", // who asks to join (Q0110)
   // The server's backups (Q0065): they hold keys and sign-in data. Agents are refused in the handlers.
   "backups.list": "owner", "backups.make": "owner", "backups.download": "owner",
 
   // Cells.
   "cells.list": "viewer", "cell.items": "viewer", "cell.pages": "viewer", "cell.outline": "viewer", "cell.views": "viewer", "cell.find": "viewer", "kb.cells": "viewer", "cell.symbol": "viewer", "cell.table": "viewer", "cell.configUses": "viewer", "cell.open": "viewer", "projects.list": "viewer",
+  "bom.whole": "viewer", "bom.plan": "viewer", "bom.setPlan": "editor", "bom.setLines": "editor", // the whole BOM, its buying file and lines added by hand (Q0115)
   "examples.list": "viewer", "examples.of": "viewer", "examples.newer": "viewer", "real.get": "viewer", "examples.add": "editor",
   // A project's file (Q0063): taking one in is the owner's, since a simulation in it may run commands on this computer. So are chats, and a folder of the server's disk.
   "project.copy.make": "editor", "project.copy.read": "editor", "project.copy.start": "owner", "project.copy.add": "owner", "project.copy.look": "owner", "project.copy.take": "owner", "project.copy.drop": "editor",
@@ -63,7 +66,7 @@ export const METHOD_ACCESS = {
   "selection.set": "viewer", // each person's own (D0524)
   "people.list": "viewer", "pointer.set": "viewer", "selection.show": "viewer",
   "prefs.get": "viewer", "prefs.set": "viewer",
-  "view.show": "viewer", "view.play": "viewer", "view.openTab": "viewer", "view.setLocal": "viewer", "view.openFile": "viewer", "view.explode": "viewer", "view.plot": "viewer", "view.plots": "viewer", "window.target": "viewer",
+  "view.show": "viewer", "view.play": "viewer", "view.openTab": "viewer", "view.bom": "viewer", "view.setLocal": "viewer", "view.point": "viewer", "view.pointed": "viewer", "view.openFile": "viewer", "view.explode": "viewer", "view.plot": "viewer", "view.plots": "viewer", "window.target": "viewer",
   "steps.resolve": "viewer", "steps.get": "viewer", "steps.show": "editor", "steps.clear": "editor",
   "plot.windows": "viewer", "plot.names": "viewer", "plot.runFile": "viewer", "plot.why": "viewer",
   "plot.big.open": "viewer", "plot.big.info": "viewer", "plot.big.view": "viewer", "plot.big.close": "viewer",
@@ -74,7 +77,7 @@ export const METHOD_ACCESS = {
   "server.state": "owner", "server.stop": "owner",
   "ai.mine": "viewer", "ai.choose": "viewer", "ai.own.set": "viewer", "ai.own.remove": "viewer", "ai.ask": "viewer",
   // A key for a program of one's own, which has that person's level at most (Q0081).
-  "ai.programs": "viewer", "ai.program.add": "viewer", "ai.program.end": "viewer",
+  "ai.programs": "viewer", "ai.program.add": "viewer", "ai.program.code": "viewer", "ai.program.end": "viewer",
 
   // The computer it runs on, AI, voice.
   "session.map": "owner", "jobs.list": "editor", "jobs.cancel": "editor", // a job of their own (GUARDS)
@@ -82,6 +85,13 @@ export const METHOD_ACCESS = {
   "cloud.consent": "viewer", // for the AI they use themselves (the handler checks which)
   // A chat is its person's own, and its agent may do what they may (Q0079). A viewer's chat reads and explains.
   "chat.status": "viewer", "chat.send": "viewer", "chat.attachment": "viewer", "chat.history": "viewer", "chat.list": "viewer", "chat.open": "viewer", "chat.rename": "viewer", "chat.delete": "viewer", "chat.stop": "viewer", "chat.permission": "viewer", "chat.agent": "viewer", "chat.reset": "viewer", "chat.windows": "viewer", "chat.recent": "viewer",
+  // Shared rooms (Q0122). Words are no design change, so who may only look writes them in General; a thread and files ask for
+  // "editor", which the handlers check, since it hangs on the room. Whose agent may do what is checked there too.
+  "rooms.list": "viewer", "rooms.read": "viewer", "rooms.write": "viewer", "rooms.remove": "viewer", "rooms.people": "viewer", "rooms.file": "viewer", "rooms.answer": "viewer", "rooms.mine": "viewer", "rooms.news": "viewer", "rooms.hint": "viewer", "rooms.watch": "viewer",
+  "rooms.start": "editor", "rooms.set": "editor", "rooms.delete": "editor",
+  // The shared task list (Q0125): who may only look reads it. What a person may do and an agent may not is the handlers' to check.
+  "tasks.list": "viewer", "tasks.get": "viewer", "tasks.changes": "viewer", "tasks.here": "viewer", "tasks.forMe": "viewer", "tasks.hint": "viewer",
+  "tasks.add": "editor", "tasks.do": "editor", "tasks.mine": "editor", "tasks.next": "editor", "tasks.say": "editor",
   "chat.configure": "owner", "chat.commandUsage": "owner", "agents.always": "owner",
   "addons.tools": "viewer", "addons.tool.run": "viewer", // every call a tool makes is checked again (session.ts, invoke)
   "image.schematic": "owner", "port.original": "owner", "port.compare": "owner", "port.netlist": "viewer",
@@ -142,6 +152,10 @@ export const METHOD_ACCESS = {
   "units.list": "viewer", "units.get": "viewer", "units.asBuilt": "viewer", "units.withRework": "viewer", "units.create": "owner", "units.log": "owner", "units.install": "owner", "units.remove": "owner", "units.applyRework": "owner", "units.scan": "owner", "units.traveler": "owner", "units.config": "owner", "units.photo": "owner",
   "bringup.plan": "viewer", "bringup.run.get": "viewer", "bringup.run.list": "viewer", "bringup.run.start": "owner", "bringup.run.record": "owner", "bringup.run.read": "owner", "bringup.supply": "owner",
   "diagnosis.get": "viewer", "diagnosis.list": "viewer", "diagnosis.start": "owner", "diagnosis.observe": "owner", "diagnosis.observeCapture": "owner", "diagnosis.rank": "owner", "diagnosis.next": "owner", "diagnosis.ruleOut": "owner", "diagnosis.confirm": "owner", "diagnosis.measure": "owner",
+  // A scope on somebody's own desk, through their browser (Q0116). Answering, stopping and letting others change it are the sharing connection's alone (the handlers check whose it is):
+  // not "editor", so that somebody who may only look from now on can still stop, and answers don't count as written files (Q0059).
+  "lab.shared.list": "viewer", "lab.shared.frame": "viewer", "lab.shared.settings": "viewer", "lab.shared.answer": "viewer", "lab.shared.stop": "viewer", "lab.shared.access": "viewer", "lab.shared.people": "viewer",
+  "lab.shared.start": "editor", "lab.shared.setup": "editor", "lab.shared.fit": "editor", "lab.shared.capture": "editor",
   "lab.instruments": "owner", "lab.instrument.delete": "owner", "lab.connect": "owner", "lab.disconnect": "owner", "lab.terminal.read": "owner", "lab.terminal.send": "owner", "lab.instrument.save": "owner", "lab.instrument.status": "owner", "lab.identify": "owner", "lab.card": "owner", "lab.read": "owner", "lab.recordReading": "owner", "lab.readings": "owner", "lab.settings": "owner", "lab.setup": "owner", "lab.frame": "owner", "lab.capture": "owner", "lab.pending": "owner", "lab.decide": "owner", "lab.simulate": "owner", "lab.serial.ports": "owner", "lab.console.open": "owner", "lab.console.list": "owner", "lab.console.read": "owner", "lab.console.send": "owner", "lab.console.expect": "owner", "lab.console.allow": "owner", "lab.console.close": "owner", "lab.supply.status": "owner", "lab.supply.set": "owner", "lab.supply.output": "owner", "lab.supply.measure": "owner", "lab.supply.allOff": "owner", "lab.simulate.dut": "owner", "lab.keepScript": "owner",
 } as const satisfies Record<keyof Methods, MethodAccess>;
 
@@ -149,30 +163,32 @@ export const METHOD_ACCESS = {
 export const LONG_WORK: ReadonlySet<string> = new Set<keyof Methods>([
   "layout.route.plan", "layout.route.autoroute", "layout.route.exportDsn", "layout.fab.write", "fab.jlc", "layout.drc.run", "layout.pour.fill", "layout.review", "layout.autoplace", "layout.step", "layout.exportKicad",
   "cell.export", "cell.exportPdf", "faults.generate", "faults.fmeaReport", "parasitics.run", "knowledge.wikiExport", "kb.check",
-  "project.copy.make", "addons.tool.run",
+  "project.copy.make", "addons.tool.run", "tasks.changes", "datasheet.read", "models3d.check", "models3d.generate",
 ]);
 
 /** Kept in the chats, whatever the person's level: counted as written, and refused on a full disk. */
-export const CHAT_WRITES: ReadonlySet<string> = new Set<keyof Methods>(["chat.send"]);
+export const CHAT_WRITES: ReadonlySet<string> = new Set<keyof Methods>(["chat.send", "rooms.write", "rooms.start", "rooms.set", "rooms.answer", "rooms.mine"]);
 
 /** Who hears each event. One that isn't listed (a host add-on's own) goes to the owner only. */
 export const EVENT_ACCESS = {
-  opened: "viewer", cellId: "viewer", saveProblem: "viewer", txn: "viewer", presence: "viewer", selection: "viewer", people: "viewer", pointer: "viewer", movedAfterYou: "viewer", files: "viewer", kbChanged: "viewer", kbInk: "viewer", drc: "viewer", prefs: "viewer", view: "viewer", play: "viewer", steps: "viewer", tab: "viewer", local: "viewer", openFile: "viewer", explode: "viewer", plot: "viewer", board: "viewer", plotBig: "viewer",
+  opened: "viewer", agentMade: "viewer", rooms: "viewer", tasks: "viewer", buying: "viewer", bomView: "viewer", cellId: "viewer", saveProblem: "viewer", txn: "viewer", presence: "viewer", selection: "viewer", people: "viewer", pointer: "viewer", movedAfterYou: "viewer", files: "viewer", kbChanged: "viewer", kbInk: "viewer", drc: "viewer", prefs: "viewer", view: "viewer", play: "viewer", steps: "viewer", tab: "viewer", local: "viewer", point: "viewer", openFile: "viewer", explode: "viewer", plot: "viewer", board: "viewer", plotBig: "viewer",
   simModels: "viewer", libraries: "viewer", masks: "viewer", units: "viewer", diagnosis: "viewer", faults: "viewer", answers: "viewer", unit: "viewer", features: "viewer", datasheets: "viewer", partsPolicy: "viewer", models3d: "viewer", layout: "viewer", layoutMeasure: "viewer", parasitics: "viewer", deleted: "viewer",
   jobs: "editor",
-  labPending: "owner", lab: "owner", labConsole: "owner", labSupply: "owner", labTerminal: "owner", chat: "viewer", ai: "viewer", sessionMap: "owner", sessionActivity: "owner", featuresPending: "owner", deleteProposals: "owner", code: "viewer", live: "viewer", wiring: "viewer", sources: "viewer", sharedLibrary: "owner",
+  labPending: "owner", lab: "owner", labConsole: "owner", labSupply: "owner", labTerminal: "owner", labShared: "viewer", labAsk: "viewer", chat: "viewer", ai: "viewer", sessionMap: "owner", sessionActivity: "owner", featuresPending: "owner", deleteProposals: "owner", code: "viewer", live: "viewer", wiring: "viewer", sources: "viewer", sharedLibrary: "owner", joinAsks: "owner",
 } as const satisfies Record<keyof Events, MethodAccess>;
 
 const refuse = (what: string): never => {
-  throw new AccessRefusal(`${what} is for the owner of this Qixi only`);
+  throw new AccessRefusal(`${what} is for the server admin only`);
 };
 
 /**
  * A knowledge base path (relative) someone other than the owner may read: a project's or library's files, never the
- * chats, hidden folders or the knowledge base's own records.
+ * chats, hidden folders or the knowledge base's own records. And what was kept from scopes people shared from their own
+ * desks (Q0116): that one folder of the lab's, never the bench's own cards, readings and captures.
  */
 export function sharedKbPath(rel: string): boolean {
   const parts = rel.replace(/\\/g, "/").split("/").filter(Boolean);
+  if (parts[0] === "lab") return parts.length === 4 && parts.slice(0, 3).join("/") === SHARED_CAPTURES && /^[\w-][\w.-]*$/.test(parts[3]!);
   if (!["projects", "libraries", "technologies"].includes(parts[0] ?? "")) return false;
   return !parts.some((p) => p.startsWith(".") || ["chat", "_kb"].includes(p.toLowerCase()));
 }
@@ -183,18 +199,22 @@ export interface GuardContext {
   /** A file by its root and path, relative to the knowledge base with links resolved; undefined: outside it. */
   kbPath(root: string, path: string): string | undefined;
   jobBy(id: string): string | undefined;
+  /** Kept by this person for themselves, from a scope that not everybody sees (Q0116). */
+  own?(rel: string): boolean;
+  /** They own this knowledge base (Q0140). */
+  keeps?: boolean;
 }
 
 type P = Record<string, unknown>;
 const readable = (p: P, c: GuardContext) => {
   const rel = c.kbPath(String(p["root"]), String(p["path"] ?? ""));
-  if (rel === undefined || !sharedKbPath(rel)) refuse("That file");
+  if (rel === undefined || !(sharedKbPath(rel) || c.own?.(rel))) refuse("That file");
 };
 /** A Plot window's file id: `disk:<root>:<path>`, or (plot.names) a knowledge base path. `folder:` is the server's disk. */
 const plotFile = (id: unknown, c: GuardContext) => {
   const m = /^disk:(design|kb|workspace):(.+)$/.exec(String(id));
   const rel = m ? c.kbPath(m[1]!, m[2]!) : /^[a-z]+:/i.test(String(id)) ? undefined : c.kbPath("kb", String(id));
-  if (rel === undefined || !sharedKbPath(rel)) refuse("That file");
+  if (rel === undefined || !(sharedKbPath(rel) || c.own?.(rel))) refuse("That file");
 };
 const without = (key: string, what: string) => (p: P) => {
   if (p[key] !== undefined) refuse(what);
@@ -234,7 +254,7 @@ export const GUARDS: Partial<Record<keyof Methods, (params: P, c: GuardContext) 
   },
   "jobs.cancel": (p, c) => {
     const by = c.jobBy(String(p["id"]));
-    if (by !== undefined && by !== c.person) refuse("Stopping someone else's job");
+    if (by !== undefined && by !== c.person && !c.keeps) refuse("Stopping someone else's job");
   },
 };
 

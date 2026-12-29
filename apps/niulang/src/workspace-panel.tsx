@@ -19,9 +19,9 @@ import { AssemblyForm, askAssemblyForm } from "./assembly-form.tsx";
 import { showPanel } from "./panels.tsx";
 import { openKnowledge } from "./knowledge-open.ts";
 import { useNiulang } from "./state.tsx";
-import { openInZhinu } from "./other-app.ts";
+import { openBom, openInZhinu } from "./other-app.ts";
 import { CELL_VIEW_APP, type CellViewKey } from "@qixi/workbench";
-import { workspaceOrder } from "@zhinu/core";
+import { workspaceOrder, kbAddress, kbWindow } from "@zhinu/core";
 import { ELSEWHERE, onBreadboard, onlyBreadboard, opensHere, pathTo, targetOf, workspaceCells, workspaceRows } from "./workspace-rows.ts";
 import { thisProject } from "./item-sections.ts";
 import { NiulangSettingsCtx } from "./settings.tsx";
@@ -102,6 +102,7 @@ export function WorkspacePanel() {
   /** A view row (Q0029): 3D and Assembly open the cell in the 3D window, Drawing its drawing, Zhinü's views in Zhinü. */
   const openView = (cell: string, view: CellViewKey) => {
     const it = s.items.find((i) => i.id === cell);
+    if (view === "config" && it) return openBom(it.id);
     if (CELL_VIEW_APP[view] === "zhinu") return void (it && openInZhinu((m, p) => s.client.call(m as never, p as never) as Promise<unknown>, it, s.setError));
     if (view === "drawing") return openDrawing(cell, false);
     if (view === "whiteboard") return openWhiteboardView(cell, false);
@@ -115,7 +116,7 @@ export function WorkspacePanel() {
   const onOpen = (path: string[]) => {
     const k = path.at(-1) ?? "";
     if (k.startsWith("new:")) return openCell(k.slice(4));
-    if (k.startsWith(ELSEWHERE)) return void window.open(`${location.origin}/?design=${encodeURIComponent(k.slice(ELSEWHERE.length))}`, "qixi-zhinu");
+    if (k.startsWith(ELSEWHERE)) return void window.open(`${location.origin}${kbAddress("/")}?design=${encodeURIComponent(k.slice(ELSEWHERE.length))}`, kbWindow("qixi-zhinu"));
     const t = targetOf(path);
     if (!t) return;
     if (t.kind === "cell") return openCellRow(t.id);

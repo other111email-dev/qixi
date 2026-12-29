@@ -41,9 +41,9 @@ const SHARED_IN_FLIGHT = new Set(["features.list"]);
 const NO_CHANGE = new Set([
   // Asked as every item opens; not kept, since putting its line away (prefs.set) changes the answer.
   "examples.newer",
-  "hello", "about.newer", "about.report", "projects.list", "niulang.view.set", "prefs.get", "prefs.set", "features.list", "session.map", "people.list", "libraries.shared", "voice.status", "files.list",
+  "hello", "view.pointed", "about.newer", "about.report", "projects.list", "niulang.view.set", "prefs.get", "prefs.set", "features.list", "session.map", "people.list", "libraries.shared", "voice.status", "files.list",
   // Who is here, whose AI answers and the Server page (batch 49): none is about a cell, and the page asks every few seconds.
-  "ai.mine", "ai.choose", "ai.ask", "ai.own.set", "ai.own.remove", "ai.programs", "ai.program.add", "ai.program.end", "ai.state", "ai.offered", "ai.key.save", "ai.key.remove",
+  "ai.mine", "ai.choose", "ai.ask", "ai.own.set", "ai.own.remove", "ai.programs", "ai.program.add", "ai.program.code", "ai.program.end", "ai.state", "ai.offered", "ai.key.save", "ai.key.remove",
   "ai.model.save", "ai.model.limits", "ai.model.remove", "ai.person", "ai.more", "ai.off", "server.state", "server.stop", "access.list", "access.invite", "access.setLevel", "access.removePerson", "access.removeDevice", "access.cancelInvite", "access.me", "access.unlink", "access.signOutPerson",
   "chat.status", "chat.agent", "chat.list", "chat.history", "niulang.sketch.get", "niulang.intent.about", "niulang.why",
   "niulang.params.get", "niulang.mass.get", "niulang.make.get", "niulang.make.check", "niulang.strength.get", "niulang.strength.field", "niulang.strength.run", "niulang.strength.stop", "niulang.vibration.get", "niulang.vibration.field", "niulang.vibration.run", "niulang.heat.get", "niulang.heat.field", "niulang.heat.run", "niulang.motion.get", "niulang.motion.frames", "niulang.motion.run", "niulang.motion.stop", "niulang.engine.get", "niulang.slicer.get", "niulang.slicer.set", "niulang.slicer.slice", "niulang.slicer.open", "niulang.slicer.stop", "niulang.slicer.now", "niulang.slicer.save", "niulang.route.get", "niulang.route.cables", "niulang.library.find", "niulang.library.uses",
@@ -69,7 +69,7 @@ export function showsBoard(answer: unknown): boolean {
  * draws would be wrong, not just late (it goes in the first wave, adding no wave).
  */
 export const SIDE_CALLS = new Set([
-  "kb.ink.list", "kb.ink.get", "kb.ink.across.list", "chat.agent", "chat.list", "chat.history", "voice.status", "files.list",
+  "kb.ink.list", "kb.ink.get", "kb.ink.across.list", "chat.agent", "chat.list", "chat.history", "voice.status", "files.list", "rooms.list", "tasks.list", "tasks.here",
   "session.map", "people.list", "libraries.shared", "prefs.set", "niulang.view.set", "niulang.measurements.get", "niulang.mates.get", "niulang.sketch.list",
   "niulang.review.last", "niulang.fit.check", "niulang.engine.get", "examples.list", "examples.newer",
 ]);

@@ -12,7 +12,7 @@ import { closeSync, createReadStream, existsSync, fstatSync, openSync, statSync 
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { isAbsolute, join, normalize, resolve } from "node:path";
 import { call, type HandlerOptions, makeHandlers, NotFound } from "./handlers.ts";
-import { fileStamp, relKey } from "@zhinu/kb-host";
+import { fileStamp, refuseNewerKb, relKey } from "@zhinu/kb-host";
 import { meshFileHeader } from "@zhinu/server/step-mesh";
 
 const MAX_BODY = 1 << 20;
@@ -105,6 +105,7 @@ function answer(req: IncomingMessage, res: ServerResponse, abs: string, fd: numb
 /** Handles /rpc and /kb-file/…; calls `next` (if given) for anything else. */
 export function niulangRequestHandler(rootArg: string, opts: HandlerOptions = {}) {
   const root = resolve(rootArg);
+  refuseNewerKb(root); // Q0111
   const h = makeHandlers(root, opts);
   return async (req: IncomingMessage, res: ServerResponse, next?: () => void) => {
     const url = new URL(req.url ?? "/", "http://localhost");

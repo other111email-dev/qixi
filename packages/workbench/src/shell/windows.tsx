@@ -25,6 +25,8 @@ import { CHAT_PANEL, chatBar } from "../chat/chat-bar.ts";
 import { ChatTab } from "../chat/ChatTab.tsx";
 import { titleSlots, useTitleClaimed } from "./title-slots.ts";
 import { FILES_PANEL, FilesWindowTab, filesWindow } from "./files-window.tsx";
+import { phoneLayout } from "./narrow.ts";
+import { installPhoneDock } from "./phone-dock.ts";
 import { type Axis, canUnfold, fitTree, type Folded, type GridJson, nextFold, placeOf, sideOf, standingFolds } from "./window-fit.ts";
 
 export type WindowGroup = IDockviewHeaderActionsProps["group"];
@@ -70,11 +72,7 @@ export function windowActions(o: WindowActionsOptions): (p: IDockviewHeaderActio
           <button
             className="dock-mid"
             title="Pop out into a separate window (e.g. another monitor)"
-            onClick={() =>
-              void containerApi.addPopoutGroup(group, { popoutUrl: o.popoutUrl }).then((ok) => {
-                if (!ok) o.toast(POPUP_BLOCKED);
-              })
-            }
+            onClick={() => popOut(containerApi, group, o)}
             aria-label="Pop out"
           >
             Pop out
@@ -89,8 +87,14 @@ export function windowActions(o: WindowActionsOptions): (p: IDockviewHeaderActio
   };
 }
 
-/** A phone-width window (D0050): every view stacks as tabs there. */
-export const narrowWindow = () => window.innerWidth < 700;
+/** A phone-width window (D0050): one window at a time there, as on any phone or tablet (Qixi Q0126). */
+export const narrowWindow = (): boolean => phoneLayout() || window.innerWidth < 700;
+
+/** Pops a window out of the page, to another monitor say; says so when the browser doesn't let it. */
+export const popOut = (api: DockviewApi, group: WindowGroup, o: Pick<WindowActionsOptions, "popoutUrl" | "toast">): void =>
+  void api.addPopoutGroup(group, { popoutUrl: o.popoutUrl }).then((ok) => {
+    if (!ok) o.toast(POPUP_BLOCKED);
+  });
 
 /**
  * A window's title tab (`defaultTabComponent`): one view per window has no × of its own (the window's
@@ -408,5 +412,7 @@ export function setUpWindows(api: DockviewApi, s: WindowSetup): { dispose(): voi
   const palettes = installWindowPalettes(api);
   // Minimum widths and folding to a tab (batch 36 M, Q0034).
   const fit = installWindowFit(api, s);
-  return { dispose: () => { front.dispose(); pop.dispose(); unpop.dispose(); palettes.dispose(); fit.dispose(); } };
+  // A phone's one window (Q0126).
+  const phone = installPhoneDock(api);
+  return { dispose: () => { phone.dispose(); front.dispose(); pop.dispose(); unpop.dispose(); palettes.dispose(); fit.dispose(); } };
 }

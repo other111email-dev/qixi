@@ -70,7 +70,7 @@ it("the knob dimmer is added whole, opens, and a second time gives back the same
     // The program, with the part it runs on.
     expect(readFileSync(at("views/code/knob-dimmer/knob-dimmer.ino"), "utf8")).toBe(readFileSync(join(FIXTURES, "firmware/knob-dimmer.ino"), "utf8"));
     const code = JSON.parse(readFileSync(at("views/code/knob-dimmer/code.json"), "utf8")) as CodeJson;
-    expect(code).toMatchObject({ schemaVersion: 2, target: "uno", main: "knob-dimmer.ino" });
+    expect(code).toMatchObject({ schemaVersion: 3, target: "uno", main: "knob-dimmer.ino" });
     expect(existsSync(at("views/simulation/firmware/knob-dimmer.hex"))).toBe(true);
 
     // It opens from the knowledge base alone, and the firmware is on A1.
@@ -204,7 +204,7 @@ it("a copy without a number that a migration wrote again is as it was: not \"you
     // One number changed is a change.
     const motion = join(project, "swing-arm/views/assembly/motion.json");
     writeFileSync(motion, readFileSync(motion, "utf8").replace('"limit":200', '"limit":201'));
-    expect((await s.call("examples.newer", { cell: item! })).newer).toMatchObject({ text: expect.stringContaining("you changed it, or Qixi's is newer") as string });
+    expect((await s.call("examples.newer", { cell: item! })).newer).toMatchObject({ text: expect.stringContaining("it was changed here, or the example was updated") as string });
     rmSync(project, { recursive: true });
   } finally { s.close(); }
 });
@@ -254,11 +254,11 @@ it("an older copy of an example says so, the new one comes beside it, and the ol
     // Changed, by the person or in Qixi: which can't be known, so it isn't said.
     const ino = join(cell, "views/code/distance-meter/hc-sr04.ino");
     writeFileSync(ino, `${readFileSync(ino, "utf8")}// mine\n`);
-    expect((await s.call("examples.newer", {})).newer).toMatchObject({ id: "distance-meter", key: expect.stringMatching(/^[0-9a-f]+\/distance-meter$/) as string, text: "This isn't the Distance meter that Qixi has now: you changed it, or Qixi's is newer." });
+    expect((await s.call("examples.newer", {})).newer).toMatchObject({ id: "distance-meter", key: expect.stringMatching(/^[0-9a-f]+\/distance-meter$/) as string, text: "This Distance meter is different from Qixi's example: it was changed here, or the example was updated." });
     // With a number below today's it is certain. (0.5: today's may be the first.)
     writeFileSync(readme, fresh.replace(/^exampleVersion: .*$/m, "exampleVersion: 0.5").replace("title: Distance meter", "title: Garage"));
     const { newer } = await s.call("examples.newer", {});
-    expect(newer).toMatchObject({ text: "Qixi has a newer Distance meter than this one." });
+    expect(newer).toMatchObject({ text: "Qixi's example Distance meter was updated after this one was added." });
     expect(newer!.have).toBeUndefined();
 
     const before = bytes(join(WS, "projects/distance-meter"));

@@ -5,6 +5,7 @@ import { devDesigns } from "./dev-designs.ts";
 import { answerPageVisit, isPageVisit } from "./page-visits.ts";
 import { pdfjsAssets } from "./pdfjs-assets.ts";
 import { bundleReport } from "../../../scripts/bundle-report.ts";
+import { answerOrAway, isOtherVisit } from "../../qixi/src/away.ts";
 import { keepWasmCode } from "../../qixi/src/keep-wasm-code.ts";
 
 keepWasmCode(); // before any thread starts
@@ -27,10 +28,11 @@ export default defineConfig({
         description: "Schematic editor and mechanical CAD on one knowledge base",
         theme_color: "#7c4ddb",
         background_color: "#17142a",
+        id: "/",
         display: "standalone",
-        icons: [{ src: "icon.svg", sizes: "any", type: "image/svg+xml", purpose: "any" }],
+        icons: [{ src: "icon-192.png", sizes: "192x192", type: "image/png" }, { src: "icon-512.png", sizes: "512x512", type: "image/png" }, { src: "icon-maskable.png", sizes: "512x512", type: "image/png", purpose: "maskable" }, { src: "icon.svg", sizes: "any", type: "image/svg+xml", purpose: "any" }],
         // Android: "Share → Qixi" from a shop page opens it in the browser tile with its part bar (D0092, D0104).
-        share_target: { action: "/", method: "GET", params: { title: "share-title", text: "share-text", url: "share-url" } },
+        share_target: { action: "/", method: "GET", enctype: "application/x-www-form-urlencoded", params: { title: "share-title", text: "share-text", url: "share-url" } },
       },
       workbox: {
         // pdf.js data (D0088) too, so datasheets open offline: character maps, standard fonts, decoders.
@@ -40,7 +42,7 @@ export default defineConfig({
         // nor its "/" as index.html, which both answer from the cache.
         navigateFallback: null,
         directoryIndex: null,
-        runtimeCaching: [{ urlPattern: isPageVisit, handler: answerPageVisit }],
+        runtimeCaching: [{ urlPattern: isPageVisit, handler: answerPageVisit }, { urlPattern: isOtherVisit, handler: answerOrAway }],
       },
     }),
   ],

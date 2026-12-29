@@ -105,8 +105,10 @@ export class SignInFault extends Error {
     this.kind = kind;
   }
 }
-const START_AGAIN = "This took too long, was used already, or began in another browser. Start again.";
-const bad = (service: SignInService, log: string, kind = log) => new SignInFault(`${SERVICE_NAME[service]} couldn't say who you are. Try again, or use a link from the owner of this Qixi.`, `${SERVICE_NAME[service]}: ${log}`, `${SERVICE_NAME[service]}: ${kind}`);
+/** How long a browser that waits for the owner may ask how it stands (Q0110, point 12). The page itself stops sooner. */
+export const WAIT_MS = 24 * 3600_000;
+export const START_AGAIN = "This took too long, was used already, or began in another browser. Start again.";
+const bad = (service: SignInService, log: string, kind = log) => new SignInFault(`${SERVICE_NAME[service]} couldn't say who you are. Try again, or use a link from the server admin.`, `${SERVICE_NAME[service]}: ${log}`, `${SERVICE_NAME[service]}: ${kind}`);
 
 /** Where the services answer. Google's page says to take everything else from its discovery document. */
 export interface Endpoints {
@@ -288,12 +290,12 @@ export class SignInWith {
       prompt: "select_account", ...s.ask(flow.nonce),
     };
     for (const [k, v] of Object.entries(ask)) to.searchParams.set(k, v);
-    return { to: to.href, cookie: this.seal(flow) };
+    return { to: to.href, cookie: this.seal(flow, "flow") };
   }
 
   /** The flow this browser began here, if this is its answer: right state, in time, the first one. */
   private flow(service: SignInService, q: URLSearchParams, cookie: string | undefined): Flow | undefined {
-    const flow = this.open(cookie);
+    const flow = this.open<Flow>(cookie, "flow");
     return flow && flow.service === service && flow.until > this.tools.now() && same(one(q, "state"), flow.state) && !this.used.has(flow.id) ? flow : undefined;
   }
   /** Whether `finish` would ask the service with it: once for each flow. An answer with an error isn't remembered, so it counts for the address like a stranger's. */
@@ -342,7 +344,7 @@ export class SignInWith {
           text += read.decode(c, { stream: true });
         }
       } catch {
-        throw new SignInFault(`${SERVICE_NAME[service]} didn't answer. Try again, or use a link from the owner of this Qixi.`, `${SERVICE_NAME[service]} (${new URL(url).host}) didn't answer`);
+        throw new SignInFault(`${SERVICE_NAME[service]} didn't answer. Try again, or use a link from the server admin.`, `${SERVICE_NAME[service]} (${new URL(url).host}) didn't answer`);
       }
       let body: Json | undefined;
       try {
@@ -359,16 +361,35 @@ export class SignInWith {
     }
   }
 
-  private seal(flow: Flow): string {
-    const iv = randomBytes(12), c = createCipheriv("aes-256-gcm", this.key, iv);
-    return Buffer.concat([iv, c.update(JSON.stringify(flow), "utf8"), c.final(), c.getAuthTag()]).toString("base64url");
+  /** For the cookie of a browser whose account is nobody's here, and which may ask to join (Q0110): whose click it is then. */
+  sealAccount(account: ServiceAccount): string {
+    return this.seal({ account, until: this.tools.now() + FLOW_MS }, "account");
   }
-  private open(cookie: string | undefined): Flow | undefined {
+  openAccount(cookie: string | undefined): ServiceAccount | undefined {
+    const a = this.open<{ account: ServiceAccount; until: number }>(cookie, "account");
+    return a && a.until > this.tools.now() ? a.account : undefined;
+  }
+
+  /** For the cookie of a browser that asked to join, or came back while its account waits: which request it may ask about (Q0110, point 12). It signs nobody in. */
+  sealWait(account: ServiceAccount, ask: string): string {
+    return this.seal({ account, ask, until: this.tools.now() + WAIT_MS }, "wait");
+  }
+  openWait(cookie: string | undefined): { account: ServiceAccount; ask: string } | undefined {
+    const w = this.open<{ account: ServiceAccount; ask: string; until: number }>(cookie, "wait");
+    return w && w.until > this.tools.now() ? { account: w.account, ask: w.ask } : undefined;
+  }
+
+  /** `what` is sealed in, so one kind is never taken for the other. */
+  private seal(value: object, what: "flow" | "account" | "wait"): string {
+    const iv = randomBytes(12), c = createCipheriv("aes-256-gcm", this.key, iv).setAAD(Buffer.from(what));
+    return Buffer.concat([iv, c.update(JSON.stringify(value), "utf8"), c.final(), c.getAuthTag()]).toString("base64url");
+  }
+  private open<T>(cookie: string | undefined, what: "flow" | "account" | "wait"): T | undefined {
     if (!cookie || cookie.length > 4096) return undefined;
     try {
       const b = Buffer.from(cookie, "base64url"), d = createDecipheriv("aes-256-gcm", this.key, b.subarray(0, 12), { authTagLength: 16 });
-      d.setAuthTag(b.subarray(-16));
-      return JSON.parse(Buffer.concat([d.update(b.subarray(12, -16)), d.final()]).toString("utf8")) as Flow;
+      d.setAAD(Buffer.from(what)).setAuthTag(b.subarray(-16));
+      return JSON.parse(Buffer.concat([d.update(b.subarray(12, -16)), d.final()]).toString("utf8")) as T;
     } catch {
       return undefined;
     }

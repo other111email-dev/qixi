@@ -10,7 +10,7 @@ import { agoWords, type DesignItems, datasheetTarget, designItems, isViewFolder,
 import { cellName, ItemsTree, type TreeMenuItem, type TreeRow } from "@qixi/workbench";
 import { itemsRows, viewOpen, viewRows, withPageBoards } from "./items-rows.ts";
 import { openAssembly, openDrawing, openIn3D } from "./other-app.ts";
-import { CELL_VIEW_APP, cellViewRows, IN_ZHINU_TOO, KNOWLEDGE_ROW, listedViews, viewOfRowKey, type CellViewKey } from "@qixi/workbench";
+import { CELL_VIEW_APP, cellViewRows, IN_ZHINU_TOO, KNOWLEDGE_ROW, listedViews, viewOfRowKey, withBom, type CellViewKey } from "@qixi/workbench";
 import { openKnowledge } from "./knowledge-open.ts";
 import { openCode } from "./code/open.ts";
 import { libCellDir, parseLibCellId, useKbCells } from "./library-cells.ts";
@@ -256,7 +256,7 @@ export function ItemsPanel() {
       hint: [nameOf(id).title, opened(id), other.library ? "click to open it in the Library view" : "click to open it in 3D"].filter(Boolean).join(" · "),
       remove: { label: `Remove ${other.name} from the Workspace (it stays in ${other.library ? "its library" : "the knowledge base"})`, run: () => removeCell(id) },
       ...(client ? { lazy: true, folded: true } : {}),
-      ...(libViews[id] ? { children: cellViewRows("zhinu", other.name, listedViews(libViews[id]).map((key) => ({ key, ...(key === "layout" ? { note: "footprint" } : {}), ...(IN_ZHINU_TOO.has(key) ? { here: true } : {}) }))) } : failed[id] ? { children: [{ key: "unread", label: "Couldn't read this cell", hint: failed[id] }] } : {}),
+      ...(libViews[id] ? { children: cellViewRows("zhinu", other.name, listedViews(other.library ? libViews[id] : withBom(libViews[id])).map((key) => ({ key, ...(key === "layout" ? { note: "footprint" } : {}), ...(IN_ZHINU_TOO.has(key) ? { here: true } : {}) }))) } : failed[id] ? { children: [{ key: "unread", label: "Couldn't read this cell", hint: failed[id] }] } : {}),
     }];
     return [{
       key: `cell:${id}`,
@@ -429,6 +429,7 @@ export function ItemsPanel() {
     const other = path[0]?.startsWith("cell:") ? elsewhere(path[0].slice(5)) : undefined;
     if (other) {
       const view = viewOfRowKey(path[1]);
+      if (view === "config") return openTab({ tab: "table", table: "bom", cell: path[0]!.slice(5) }); // Qixi Q0115: it needs no schematic
       if (!other.library || (view && CELL_VIEW_APP[view] === "niulang")) return void (view === "assembly" ? openAssembly : view === "drawing" ? openDrawing : openIn3D)(client, { dir: other.dir }, other.name, toast);
       return openLibrary({ library: other.library, cell: other.name });
     }

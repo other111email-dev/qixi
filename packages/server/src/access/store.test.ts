@@ -97,7 +97,7 @@ describe("access.json", () => {
   it("one person per name: a link can't quietly give someone other rights", () => {
     const { s } = at(dir());
     s.invite({ person: "Ben", level: "owner", by: "Ben" });
-    expect(() => s.invite({ person: "ben ", level: "viewer", by: "Ben" })).toThrow(/already here with the permission Owner/);
+    expect(() => s.invite({ person: "ben ", level: "viewer", by: "Ben" })).toThrow(/already here with the permission Server admin/);
     expect(() => s.invite({ person: "Mei", level: "boss" as never, by: "Ben" })).toThrow();
     for (const bad of ["", "  ", "a\u200bb", "x".repeat(61), "__proto__", "constructor", "!!", 5, undefined]) expect(() => personName(bad)).toThrow();
     expect(personName("  Zoë  O'Neil-王 ")).toBe("Zoë O'Neil-王");

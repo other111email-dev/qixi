@@ -3,6 +3,7 @@
  * (eeschema/tools/sch_actions.cpp, D0033); each person can change them, by
  * asking the chat agent or in the hotkey list (?), which works without AI.
  */
+import type { BomPrefs } from "./bom-view.ts";
 import type { CompanionSettings } from "./companion.ts";
 import type { DockLayouts } from "./dock-layouts.ts";
 import type { PlotMouse } from "./plot-view.ts";
@@ -277,6 +278,8 @@ export interface Prefs {
   schemaVersion?: number;
   /** Examples whose "Qixi has a newer one" the person has put away (batch 49 item 4): the knowledge base and the cell (`ExampleNewer.key`), and the example's version then. Merged; an additive field. */
   exampleNews?: Record<string, number>;
+  /** BOM & configs (Qixi Q0115): the columns shown, and the shops and board makers a person uses. Checked by `checkBomPrefs`; a new optional field. */
+  bom?: BomPrefs;
   /** The library window's sizes and inputs mode, both apps (batch 18 items 2–3, Zhinü D0382); checked by `checkLibraryPrefs`. */
   library?: LibraryLayoutPrefs;
   /**

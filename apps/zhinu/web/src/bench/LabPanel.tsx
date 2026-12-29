@@ -22,10 +22,11 @@ import type { LabConsoleInfo, LabConsoleLine, LabDmmFunction, LabInstrumentStatu
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useZhinu } from "../context.tsx";
 import { openTab } from "../workbench/tabs.ts";
-import { isOwner, onQixisComputer } from "@qixi/workbench";
+import { isOwner, onQixisComputer, PhoneRows, usePhoneLayout } from "@qixi/workbench";
 import { useGone } from "@qixi/workbench/reconnect";
 import { BenchLost, BenchPlace, DutConsoleDetails, LAST_READ, SuppliesNotConnected, SupplyCards } from "./SupplyConsole.tsx";
 import { DeviceBar, DeviceForm, type DeviceRow, dutId, Filters, SendBox, Terminal, type TermLine, unlinked } from "./LabConsole.tsx";
+import { SharedScopes } from "./SharedScope.tsx";
 import "./bench.css";
 
 const toast = (text: string) => window.dispatchEvent(new CustomEvent("zhinu-toast", { detail: text }));
@@ -35,7 +36,15 @@ const FUNCTIONS: [LabDmmFunction, string][] = [["vdc", "DC V"], ["vac", "AC V"],
 const statusTag = (s: LabInstrumentStatus) => (s === "in-service" ? "good" : s === "broken" || s === "retired" ? "bad" : "warn");
 const calDue = (d?: string) => !!d && d < new Date().toISOString().slice(0, 10);
 
+/** The owner's Lab, or, for everybody else, only the scopes people share from their own desks (Qixi Q0116): the bench itself is the owner's (Q0098). */
 export function LabPanel() {
+  const client = useZhinu().src.client, gone = useGone(client);
+  if (!client) return <div className="panel-empty">The lab bench needs the Qixi server (it talks to the instruments).</div>;
+  if (isOwner(client)) return <OwnersLab />;
+  return <div className="agents bench lab-console" aria-label="Lab bench"><SharedScopes client={client} gone={gone} alone /></div>;
+}
+
+function OwnersLab() {
   const z = useZhinu();
   const client = z.src.client, gone = useGone(client);
   const [rows, setRows] = useState<Row[]>([]);
@@ -79,8 +88,6 @@ export function LabPanel() {
   const { lines, consoles, opened, changed, closed } = useTermLines(client);
 
   if (!client) return <div className="panel-empty">The lab bench needs the Qixi server (it talks to the instruments).</div>;
-  // A window kept from before, or of somebody who was an owner: the bar has no Lab for them (Q0098).
-  if (!isOwner(client)) return <div className="panel-empty">The Lab is for the owner of this Qixi: it works its instruments.</div>;
   const decide = (id: string, approve: boolean) => client.call("lab.decide", { id, approve }).catch((e: Error) => toast(e.message));
   const simulate = (model: string) => {
     if (model === "DUT") {
@@ -157,6 +164,8 @@ export function LabPanel() {
     <DutConsoleDetails client={client} units={units} con={dutCon} onOpened={(c) => (opened(c), setSel(dutId(c)), setTarget(dutId(c)))} onChanged={changed} onClosed={() => (dutCon && closed(dutCon), setSel(undefined))} />
   ) : undefined;
 
+  const phone = usePhoneLayout();
+  const allOffButton = (cls: string) => rows.some((r) => r.kind === "supply") && <button className={cls} disabled={gone} onClick={allOff} title={gone ? "No connection: switch the outputs off at the supply itself" : "Every output of every supply off, now. Never waits for approval."}>All outputs off</button>;
   return (
     <div className="agents bench lab-console" aria-label="Lab bench" ref={panelRef} tabIndex={-1} onKeyDown={keys}>
       {/* The devices row (M3 mark 2): a pill per device, the DUT console among them; Connect ＋ on the right. */}
@@ -172,6 +181,7 @@ export function LabPanel() {
         onSimulate={(m) => void simulate(m)}
         reload={load}
       />
+      <SharedScopes client={client} gone={gone} />
       {!onQixisComputer() && <BenchPlace host={location.hostname} />}
       {/* The filters row (M3 mark 3): All or one device; who wrote it. */}
       <Filters lines={lines} rows={rows} consoles={consoles} device={device} writer={writer} onDevice={setDevice} onWriter={setWriter} />
@@ -210,15 +220,17 @@ export function LabPanel() {
       {/* The send row (M3 mark 5): one send-to pill, the command, Send. */}
       <SendBox client={client} rows={shownRows} consoles={gone ? [] : consoles.filter((c) => c.open)} target={target} onTarget={setTarget} />
       {/* The bottom toolbar (M3 mark 6). */}
-      <div className="key-strip lab-foot" role="toolbar" aria-label="Lab">
+      <PhoneRows order={2}><div className="key-strip lab-foot" role="toolbar" aria-label="Lab">
         <span className="key-strip-ctx">Lab:</span>
         <button className="chip key-strip-k" disabled={!scope || capturingNow || gone} title={capturingNow ? "Capturing…" : scope ? `Capture ${scope.name}'s channels; Plot opens beside the Lab. Key: C` : noScope} aria-keyshortcuts="C" onClick={() => scope && void capture(scope)}>Capture <kbd>C</kbd></button>
         <button className="chip key-strip-k" disabled={!scope || gone} title={scope ? `A live view of ${scope.name} in Plot, beside the Lab (D0465). Key: L` : noScope} aria-keyshortcuts="L" onClick={() => scope && live(scope)}>Live <kbd>L</kbd></button>
         <button className="chip key-strip-k" onClick={keepScript} title="Keep what you sent to the send pill's device as a script on its card, for you and agents next time">Keep script</button>
         <button className="chip key-strip-k" onClick={() => openTab({ tab: "table", table: "readings" })} title="Every reading recorded (on units and on the bench) in the table viewer: sort, filter, copy, export">Readings</button>
         {/* Pinned to the strip's right edge: never scrolled or pushed out of sight (batch 26 G review). */}
-        {rows.some((r) => r.kind === "supply") && <button className="danger lab-alloff key-strip-pin" disabled={gone} onClick={allOff} title={gone ? "No connection: switch the outputs off at the supply itself" : "Every output of every supply off, now. Never waits for approval."}>All outputs off</button>}
-      </div>
+        {!phone && allOffButton("danger lab-alloff key-strip-pin")}
+      </div></PhoneRows>
+      {/* Never behind a menu: on a phone too it is in the window (Q0126). */}
+      {phone && <div className="lab-alloff-phone">{allOffButton("danger lab-alloff")}</div>}
     </div>
   );
 }

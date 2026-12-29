@@ -94,6 +94,8 @@ export interface ClaudeCodeHost {
   kb?: string;
   /** Qixi's settings folder on this computer, and where it really is if it is a link: Claude Code may not write there (D0540). */
   settings?: string[];
+  /** Qixi runs on a server (Q0059). */
+  onServer?: boolean;
 }
 
 /** What Claude Code is told about working in Zhinü's chat with all its tools (Qixi Q0015). */
@@ -122,8 +124,8 @@ export function whereOf(c: ChatConfig): { where: "local" | "cloud"; host: string
 }
 
 /** A model that only looks and answers (no tools, nothing kept): an image model (D0144), or the chat model asked to read a picture (D0134). */
-export function createViewer(c: ChatConfig, cwd: string, access?: ModelAccess): ChatModel {
-  if (c.provider === "claude-code" && !access) return new ClaudeCodeModel({ model: c.model || "claude-opus-5-5", cwd, access: "read", appendSystemPrompt: "You are describing an image for Zhinü, a schematic editor. Answer with text only; you have no tools." });
+export function createViewer(c: ChatConfig, cwd: string, access?: ModelAccess, onServer = false): ChatModel {
+  if (c.provider === "claude-code" && !access) return new ClaudeCodeModel({ model: c.model || "claude-opus-5-5", cwd, access: "read", onServer, appendSystemPrompt: "You are describing an image for Zhinü, a schematic editor. Answer with text only; you have no tools." });
   return createModel(c, undefined, access);
 }
 
@@ -142,6 +144,7 @@ export function createModel(c: ChatConfig, host?: ClaudeCodeHost, access?: Model
       cwd: host.cwd,
       mcp: { command: host.mcp.command, args: [...host.mcp.args, "--model", model, "--provider", providerLabel(c), "--on-behalf-of", host.human], ...(host.mcp.env ? { env: host.mcp.env } : {}) },
       access: c.claudeCodeAccess ?? "read",
+      ...(host.onServer ? { onServer: true } : {}),
       ...(host.mode ? { full: { mode: host.mode, settings: () => claudeCodeSettings(host.kb, host.settings) } } : {}),
       appendSystemPrompt: `${SYSTEM_PROMPT}\n\n${host.mode ? CLAUDE_CODE_FULL_PROMPT : "You are running inside Zhinü's chat panel, started by Zhinü's server. The person is chatting in the app, not a terminal: they can't answer permission prompts, and anything that would need one is refused."} Zhinü's MCP tools (mcp__zhinu__*) act in the live session they're looking at. Zhinü keeps this Claude Code running for the chat; when it restarts it (settings changed, idle for a while, or the server restarted) the conversation continues with a fresh connection to Zhinü, so earlier connection troubles don't carry over. If those tools aren't in your list, they may be deferred or the zhinu server may still be starting: load them with ToolSearch (query \"+zhinu\" or select:mcp__zhinu__<name>), which waits for a server that is connecting, and call one. Only say the connection to Zhinü is down after a zhinu tool call has failed, and quote its error. Add-ons that are on (their sections follow, if any) bring their own tools through the same zhinu server (e.g. mcp__zhinu__niulang_show); when a question is about an add-on's things, load and use its tools, not the schematic ones.`,
     });
@@ -157,9 +160,9 @@ export class ChatAgent {
   private tools: ToolContext;
   private busy?: AbortController;
   private context: () => string | ContextPart[] | undefined;
-  /** Where the answer check says what it found (e12, D0494), so the pattern can be tuned. */
+  /** Where the answer check says what it found (e12, D0494), so the pattern can be tuned. How many places, never which: they are words of a person's chat, and a server's log is its admin's to read. */
   log: (entry: AnswerFinding & { at: "answer" | "retry" }) => void = (e) => {
-    if (e.fire || e.places.length) console.info(`[answer-check] ${e.at}: ${e.reason}${e.places.length ? ` (${e.places.slice(0, 4).join("; ")})` : ""}`);
+    if (e.fire || e.places.length) console.info(`[answer-check] ${e.at}: ${e.reason}${e.places.length ? ` (${e.places.length} place${e.places.length === 1 ? "" : "s"})` : ""}`);
   };
 
   /** `context`: extra system context, read on every message (e.g. the unit on the bench, D0070); in parts, only those that changed are sent again (Q0091). */

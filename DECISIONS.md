@@ -106,7 +106,7 @@ A few records about the project's own working setup are left out, so the numberi
 
 ### Qixi (the whole suite)
 
-Cited in code as Q0001. 101 records.
+Cited in code as Q0001. 128 records.
 
 - **Q0001** Qixi decision records: decisions about the whole suite go in docs/decisions/ with Q ids — accepted
 - **Q0002** 3D views orbit without a stop (one shared rotator in @qixi/workbench); a find pill's marker shows in every view at a size you can see — proposed
@@ -200,15 +200,42 @@ Cited in code as Q0001. 101 records.
 - **Q0093** A page finds out by itself that its connection is dead; the pointer over somebody's ink says whose it is — proposed
 - **Q0094** Qixi runs the person's own slicer, with that slicer's own profiles; Cura first — proposed
 - **Q0095** Every simulation on Linux runs in a sandbox, and a server without one simulates nothing — proposed
+- **Q0096** Short simulations could run in the person's own browser, marked as not checked by the server — proposed
 - **Q0097** A source checkout has one Qixi in the applications menu, and every page is called Qixi with one icon — proposed
 - **Q0098** An installed Qixi and a server start with Layout and Lab on, beside Niulang — proposed
 - **Q0099** An assembly opens in the 3D window, solid, from everywhere; the Layout window is for the PCB only — proposed
 - **Q0100** Drawings, sketches and the mechanical library open in the one page; old links to Niulang's own page keep working — proposed
 - **Q0101** Any cell is one for everybody; a second one only for somebody who asks — proposed
+- **Q0102** An open cell follows its files when another program changes them — proposed
 - **Q0103** A slice is shown on the printer, with a slider for the layers and one for the time, and its G-code can be saved as a file — proposed
 - **Q0104** A public server is made by one script on an empty Ubuntu machine, rehearsed in a virtual one; before signing in each address has an allowance — proposed
 - **Q0105** Each 3D window stays with its own part: what is picked, typed, undone and given to a feature — proposed
 - **Q0106** Invited people may sign in with Google or GitHub: the service says who somebody is, Qixi alone whether they may come in; off until the owner sets it up on a server; own code, no new dependency — proposed
+- **Q0107** Ink is shown from the moment the pen lifts and saved behind it; its save touches only its own file — proposed
+- **Q0110** Somebody who wasn't invited may ask to join with a Google or GitHub account; an owner says yes or no; until the yes they reach nothing; off until an owner turns it on — proposed
+- **Q0111** A server has several knowledge bases, one private for each person; later single projects are shared, and an installed Qixi syncs with the server — proposed
+- **Q0112** A server's knowledge bases run in a process each, behind a front that signs people in and asks who belongs where — proposed
+- **Q0113** A server's install fetches the Arduino tools from Arduino, at versions and hashes that Qixi names, and builds there the two examples that ship without a build; status ends with what is missing and the line that adds it — proposed
+- **Q0114** An ESP32 board runs its program through esp32sim, built into one WebAssembly file; the ESP32 comes before the STM32, and a trial decides before any product code — proposed
+- **Q0115** The whole BOM is worked out from the cells each time, as a tree of what each cell holds, and a shopping list is added up from it and says whether it is complete; what no view holds is added by hand and kept in the config view; what a person has and orders is kept beside the cell, not in its design — proposed
+- **Q0116** On a Qixi server, people use the oscilloscope on their own desk through their browser: the browser tab carries the server's questions, lets through only what a scope's window needs, and sharing ends with the tab — proposed
+- **Q0117** Who keeps a knowledge base says who is in it; a private one has its person alone, and the server's owner isn't told of either — proposed
+- **Q0118** The Files window names the knowledge base one is in and leads to the others; a project is moved or copied to another one whole — proposed
+- **Q0119** Several knowledge bases on a server are turned on by one command, backed up apart from the shared one, and put back one by one; an update tries the shared one — proposed
+- **Q0120** An L432 program made by STM32duino runs on εmul: a trial, and what it would take to have STM32 boards in the live run — proposed
+- **Q0121** An agent from outside Qixi is told the essentials with its first answer, says its model's name when it knows no id, and what it makes is told to its person and listed, never opened over their work — proposed
+- **Q0122** Shared rooms in the Chat window, for people and their own agents — proposed
+- **Q0123** A config keeps with each part number what the part was when it was given; when the part has changed since, by whichever way, the number is not sure and that is said — proposed
+- **Q0124** An outside agent can wait to be called, by a request that ends — proposed
+- **Q0125** A shared list of tasks for people and their agents — proposed
+- **Q0126** A phone's and a tablet's page is the window, with one row of tools and the chat's line at the bottom — proposed
+- **Q0127** A person's agent connects itself from one copied message, shows them round, and can point at a button by its name — proposed
+- **Q0140** What the owner of a knowledge base may do inside it, and what stays the server admin's — proposed
+- **Q0141** The server admin sees a list of the knowledge bases, without what is in them, and may pause one — proposed
+- **Q0142** Everybody on a server may look at the shared knowledge base, when its admin says so, and copy projects out of it in one step — proposed
+- **Q0143** How many people one knowledge base holds, and how many come through one person, is the server admin's — proposed
+- **Q0144** The two walls before strangers: a Linux user for each knowledge base's process, and a web address for each — proposed
+- **Q0180** Qixi as an app on the phone: the home screen now, one store app after, and signing in from the AI apps — proposed
 
 ### Zhinü (schematic editor)
 
@@ -699,7 +726,7 @@ Cited in code as D0001 (or Zhinü D0001). 482 records.
 
 ### Niulang (mechanical CAD)
 
-Cited in code as Niulang 0001 or Niulang D0001; listed here as N0001. 233 records.
+Cited in code as Niulang 0001 or Niulang D0001; listed here as N0001. 235 records.
 
 - **N0001** Build Niulang the same way as Zhinü, with the same documentation and rules — proposed
 - **N0002** Niulang is a separate project and a client of Zhinü's knowledge base engine — proposed
@@ -934,3 +961,5 @@ Cited in code as Niulang 0001 or Niulang D0001; listed here as N0001. 233 record
 - **N0265** A display on the breadboard shows its real contents on its glass — proposed
 - **N0266** A walkthrough builds the assembly up: parts lie beside it until their step, then go in; an order that can't be built is named, and an agent's is refused — proposed
 - **N0267** How a part warms up: CalculiX over time with 1 W from each source, and a small network fitted to it — proposed
+- **N0268** An assembly and its breadboard come in one first picture — proposed
+- **N0269** Ink belongs to the part, however the part is turned for show — proposed

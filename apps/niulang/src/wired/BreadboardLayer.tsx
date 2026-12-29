@@ -8,7 +8,8 @@
  * It draws in the window's own viewer (`viewer.extra`) and gives the window its parts list, the card and the run's row
  * (run-row.tsx); another simulation is another such layer. It has a connection of its own, joined to the schematic.
  *
- * `inside`: over the cell's own assembly instead (batch 47 item 3), where `place.json` says the breadboard stands. The
+ * `inside`: over the cell's own assembly instead (batch 47 item 3), where `place.json` says the breadboard stands; it tells
+ * their first picture when it is in (first-picture.ts). The
  * servo that is one of the assembly's parts is there once: the window draws it, this layer its horn and the wires to it;
  * and the run moves the assembly's joints.
  */
@@ -21,7 +22,8 @@ import { isNarrow } from "../pane-state.ts";
 import { RunRow, type Timeline } from "../run-row.tsx";
 import { useNiulang } from "../state.tsx";
 import { builtForPlay } from "./play.ts";
-import { cannotPlay, type Change, newer, sameBuild, wrongWith } from "@qixi/view3d/wired/change";
+import { cannotPlay, type Change, newer, sameBuild, sameDrawing, wrongWith } from "@qixi/view3d/wired/change";
+import type { FirstPicture } from "./first-picture.ts";
 import { joinCell, schematicOf, type Z } from "./open.ts";
 import { DeviceCard } from "./DeviceCard.tsx";
 import { readShapes } from "@qixi/view3d/wired/library";
@@ -40,6 +42,8 @@ const SEND_MS = 40;
 /** How long after a lost connection, or a try that failed, the next try is (ms). */
 const REJOIN_MS = 2000;
 const WORDS_MS = 150;
+/** How long the picture waits for the list of programs (whether they can be built here can take a while to find out). */
+const PROGRAMS_MS = 500;
 const NOTHING: WiringView = { wiring: { schemaVersion: 2, parts: [], wires: [] }, kept: false, parts: [], notes: [] };
 
 /** The same picks, however their fields are ordered. */
@@ -59,7 +63,8 @@ const servoWords = (x: LiveServo): string[] => [
 ];
 
 /** `built`: changes when the window's viewer is made anew (popped out). `host`: the picture's box, for what lies over it. */
-export function BreadboardLayer({ host, built, width, inside }: { host: RefObject<HTMLDivElement | null>; built: number; width: number; inside?: boolean }) {
+export function BreadboardLayer({ host, built, width, inside: first }: { host: RefObject<HTMLDivElement | null>; built: number; width: number; inside?: FirstPicture }) {
+  const inside = !!first, partsIn = !!first?.partsIn;
   const s = useNiulang();
   const cell = s.selected, item = s.items.find((i) => i.id === cell);
   const [z, setZ] = useState<Z>();
@@ -118,6 +123,7 @@ export function BreadboardLayer({ host, built, width, inside }: { host: RefObjec
       void c.closed.then(() => {
         if (!live || conn !== c) return;
         clearTimeout(wait);
+        begun.current = undefined;
         offs.splice(0).forEach((f) => f());
         setZ(undefined);
         setRun(null);
@@ -128,7 +134,10 @@ export function BreadboardLayer({ host, built, width, inside }: { host: RefObjec
       offs.push(c.on("live", (st) => heard.current(st)));
       offs.push(c.on("selection", (sel) => setAnchors(sel?.anchors ?? [])));
       setZ(c);
-      const [state, view] = await Promise.all([c.call("live.state", {}), c.call("wiring.get", {})]);
+      // The programs with them, unless they take long: the run's row comes with the breadboard, not a moment later under the picture.
+      const readPrograms = async () => { const p = await c.call("code.list", {}); if (live) { setPrograms({ list: p.programs, ...(p.noBuild ? { noBuild: p.noBuild } : {}) }); setProgram((x) => (p.programs.some((q) => q.name === x) ? x : p.programs[0]?.name)); } };
+      const programs = readPrograms().then(() => undefined, (e: unknown) => ({ failed: e }));
+      const [state, view] = await Promise.all([c.call("live.state", {}), c.call("wiring.get", {}), Promise.race([programs, new Promise((r) => setTimeout(r, PROGRAMS_MS))])]);
       if (!live) return;
       setRun(state.state);
       // Joined again: what is drawn stays, and a schematic changed meanwhile is said like any other change.
@@ -155,16 +164,16 @@ export function BreadboardLayer({ host, built, width, inside }: { host: RefObjec
       offs.push(c.on("txn", () => { clearTimeout(wait); wait = setTimeout(() => void look(), 600); }));
       // Someone kept another arrangement, or took it away.
       offs.push(c.on("wiring", (d) => { if (d.cell === id) void look(); }));
-      const readPrograms = async () => { const p = await c.call("code.list", {}); if (live) { setPrograms({ list: p.programs, ...(p.noBuild ? { noBuild: p.noBuild } : {}) }); setProgram((x) => (p.programs.some((q) => q.name === x) ? x : p.programs[0]?.name)); } };
       offs.push(c.on("code", () => void readPrograms().catch(() => undefined)));
-      await readPrograms();
+      const not = await programs;
+      if (not) throw not.failed;
     };
     void (async () => {
       const id = await schematicOf((m, p) => s.client.call(m as never, p as never) as Promise<unknown>, item);
       if (live) await join(id);
     })().catch((e) => { if (live) setErr(words(e)); });
     // Another cell, or an error next: nothing of this one stays (batch 45 finding 3).
-    return () => { live = false; clearTimeout(wait); clearTimeout(back); offs.forEach((f) => f()); if (conn) letGo.current.add(conn); conn?.close(); setZ(undefined); setView(undefined); setChange(undefined); setSure(false); setRun(null); setInputs({}); setCard(undefined); setHover(undefined); setAnchors([]); setPrograms({ list: [] }); };
+    return () => { live = false; begun.current = undefined; inputsNow.current = {}; clearTimeout(wait); clearTimeout(back); offs.forEach((f) => f()); if (conn) letGo.current.add(conn); conn?.close(); setZ(undefined); setView(undefined); setChange(undefined); setSure(false); setRun(null); setInputs({}); setCard(undefined); setHover(undefined); setAnchors([]); setPrograms({ list: [] }); };
   }, [cell, folders, again, s.me.id]);
   const relaid = useRef<(v: WiringView) => void>(() => undefined);
   const update = () => act(async () => {
@@ -196,9 +205,9 @@ export function BreadboardLayer({ host, built, width, inside }: { host: RefObjec
   const [auto, setAuto] = useState<BreadboardPlace>();
   useEffect(() => {
     const v = s.viewer.current;
-    if (!inside || !view || view.place || !v || !s.loaded) return setAuto(undefined);
+    if (!inside || !view || view.place || !v || !partsIn) return setAuto(undefined);
     setAuto(besideParts(v, view));
-  }, [inside, view, built, s.loaded]);
+  }, [inside, view, built, s.loaded, partsIn]);
   const stands = view?.place ?? auto;
   const start_ = useMemo(() => (inside ? startOf(s.model) : {}), [inside, s.model]);
   const standsAt = useMemo(() => (inside && view && stands ? standKey(view, stands, start_) : undefined), [inside, view, stands, start_]);
@@ -209,6 +218,12 @@ export function BreadboardLayer({ host, built, width, inside }: { host: RefObjec
     const v = s.viewer.current;
     const w = scene.current, old = last.current;
     if (!view || (inside && !stand)) return void ((last.current = undefined), w?.show(NOTHING), v?.setDrawnElsewhere([]));
+    // Only moved: the shapes that are drawn go along.
+    if (old?.real && w && old.w === w && stand && old.stand !== stand && sameDrawing(old.view, view) && w.move(stand)) {
+      last.current = { w, view, real: true, stand };
+      v?.setDrawnElsewhere(drawnByScene(w, view));
+      return setDrawn((n) => n + 1);
+    }
     let live = true;
     // The same build with newer names and values: the camera stays, and real shapes stay until they are read again.
     const same = !!old && old.w === w && old.stand === stand && sameBuild(old.view, view), shapes = view.parts.some((p) => p.shape);
@@ -217,13 +232,15 @@ export function BreadboardLayer({ host, built, width, inside }: { host: RefObjec
       last.current = { w, view, real: false, stand };
       w?.show(view, undefined, stand);
       v?.applyTheme();
-      if (!same && !(inside && old)) {
+      if (first && !old) first.arrived();
+      if (!first && !same) {
         v?.frameAll(); // the near and far planes for this size
-        if (!inside) w?.fit();
+        w?.fit();
       }
       setDrawn((n) => n + 1);
     }
-    if (shapes) void readShapes(view, (item) => s.call("item.get", { item }), (done, of) => { if (live) setReading({ done, of }); }).then(({ shapes: real, failed }) => {
+    if (!shapes) first?.breadboard();
+    else void readShapes(view, (item) => s.call("item.get", { item }), (done, of) => { if (live) setReading({ done, of }); }).then(({ shapes: real, failed }) => {
       if (!live || !scene.current) return;
       setReading(undefined);
       last.current = { w: scene.current, view, real: true, stand };
@@ -233,9 +250,12 @@ export function BreadboardLayer({ host, built, width, inside }: { host: RefObjec
       if (!inside) scene.current.refit();
       if (failed.length) setErr(`Drawn as plain stand-ins, their library shape couldn't be read: ${failed.join(", ")}`);
       setDrawn((n) => n + 1);
+      first?.breadboard();
     });
     return () => { live = false; setReading(undefined); };
   }, [view, built, stand, inside]);
+  // It can't be laid out, and says why: the parts don't wait for it.
+  useEffect(() => { if (err && !view) first?.breadboard(); }, [err, view]);
   useEffect(() => () => s.viewer.current?.setDrawnElsewhere([]), [built]);
   /** This run is of this cell (two cells can both have an A1); a run that doesn't name its cell counts by its board. */
   const isMine = (r: LiveState) => (r.cell !== undefined ? r.cell === design : !!view?.parts.some((p) => p.ref === r.ref));
@@ -320,18 +340,31 @@ export function BreadboardLayer({ host, built, width, inside }: { host: RefObjec
   }, []);
   /** One send at a time, the newest value last: a slow answer never makes the knob lag. */
   const send = useRef<{ busy: boolean; next?: { ref: string; input: ReturnType<typeof inputOf>; run: string }; answered?: () => void }>({ busy: false });
+  /**
+   * What was turned here, at once and not only when it is drawn; and the run started here until its first state is drawn.
+   * Without them a knob turned in the moments after Play was turned for nobody: no run to send it to yet, and too late for
+   * what Play takes along.
+   */
+  const inputsNow = useRef<Record<string, number>>({}), begun = useRef<string>(undefined), drawnRun = useRef<string>(undefined);
+  useEffect(() => { drawnRun.current = mine?.id; if (mine) begun.current = undefined; }, [mine?.id]);
+  /** A run that takes no input (it ended before it was drawn) isn't the one to turn for any more. */
+  const tell = useCallback(async (c: Z, i: { ref: string; input: ReturnType<typeof inputOf>; run: string }) => {
+    try { await c.call("live.input", i); } catch (e) { if (begun.current === i.run) begun.current = undefined; throw e; }
+  }, []);
   const setInput = useCallback((ref: string, kind: "turn" | "slide", v: number) => {
     if (mine?.may === "watch") return setErr(`This is ${mine.by}'s run: you can watch it, or start your own`);
     const x = Math.min(1, Math.max(0, v));
     // The hand leads until the run has answered, however long that takes, and a moment more for its next state.
-    const hold = (held.current = { ref, until: z && mine ? Infinity : performance.now() + 400 });
+    const hold = (held.current = { ref, until: z && (mine || begun.current) ? Infinity : performance.now() + 400 });
     const answered = () => { hold.until = performance.now() + 150; };
     setInputs((i) => ({ ...i, [ref]: x }));
-    if (!z || !mine) return;
+    inputsNow.current[ref] = x;
+    const run = begun.current ?? mine?.id;
+    if (!z || run === undefined) return;
     // A press and its release both count; a knob's older positions don't.
     const input = inputOf(kind, x);
-    if (kind === "slide") return void act(() => z.call("live.input", { ref, input, run: mine.id })).finally(answered);
-    send.current.next = { ref, input, run: mine.id };
+    if (kind === "slide") return void act(() => tell(z, { ref, input, run })).finally(answered);
+    send.current.next = { ref, input, run };
     send.current.answered = answered;
     if (send.current.busy) return;
     send.current.busy = true;
@@ -339,7 +372,7 @@ export function BreadboardLayer({ host, built, width, inside }: { host: RefObjec
       while (send.current.next) {
         const n = send.current.next, done = send.current.answered;
         delete send.current.next;
-        await act(() => z.call("live.input", n));
+        await act(() => tell(z, n));
         done?.();
         await new Promise((r) => setTimeout(r, SEND_MS));
       }
@@ -355,8 +388,10 @@ export function BreadboardLayer({ host, built, width, inside }: { host: RefObjec
       await builtForPlay(program, { list: () => z.call("code.list", {}), build: (p) => z.call("code.build", { program: p, why: "Play" }) }, () => setBusy("Building the program"));
       setBusy("Starting");
       const { id: run } = await z.call("live.start", { program }); // the state comes with the "live" event, as every change does
+      if (zNow.current !== z) return; // another cell by now, or the server went
+      if (drawnRun.current !== run) begun.current = run;
       // Knobs turned before the run began.
-      for (const p of inputParts) if (inputs[p.ref] !== undefined && inputKind(p) === "turn") await z.call("live.input", { ref: p.ref, input: inputOf("turn", inputs[p.ref]!), run });
+      for (const p of inputParts) if (inputsNow.current[p.ref] !== undefined && inputKind(p) === "turn") await tell(z, { ref: p.ref, input: inputOf("turn", inputsNow.current[p.ref]!), run });
     } finally { setBusy(undefined); }
   });
   const go = (d: LiveDo) => act(async () => { if (z) await z.call("live.do", { ...d, ...(mine ? { run: mine.id } : {}) }); });
@@ -597,6 +632,7 @@ export function BreadboardLayer({ host, built, width, inside }: { host: RefObjec
         ? <PlaceForm view={view} start={stands} instances={others} save={(p) => void place(p)} {...(view.place ? { reset: () => void place(null) } : {})} alone={() => cell && s.open(cell, "breadboard")} done={() => { setPlacing(false); setErr(undefined); }} />
         : !inRow && <div className="nl-tool-row">{moveIt}{counts}</div>)}
       {!inside && (madeToo || counts) && !inRow && <div className="nl-tool-row">{madeToo && whole}{counts}</div>}
+      {box && first && !first.held && !view && !err && createPortal(<div className="nl-wired-foot"><div className="nl-wired-say muted" role="status" data-testid="breadboard-coming">The breadboard is still coming…</div></div>, box)}
       {inside && !stand && err && <div className="nl-tool-row" role="alert" data-testid="breadboard-says"><span className="nl-small level-fail">{err}</span></div>}
       {runs && shown && !(inside && motion) && (
         <RunRow line={line} after={!noRun && <>

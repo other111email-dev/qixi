@@ -131,8 +131,13 @@ async function placeCellTool(ctx: ToolContext, r: PlaceRequest): Promise<{ ref: 
   return { ref, proposed: false, text: `${ref} (${r.library}:${r.cell}${r.parameters["value"] && cell.kind !== "nport" ? ` ${r.parameters["value"]}` : ""}${placed.fallback ? ", from a fallback library" : ""}) at ${fmtPt(at)}.${placed.uuid ? note : ""}${off} Pins: ${pinsText(p2, ref)}` };
 }
 
+/** The values a parameter takes, when it is a list: said before an agent has to run into it. */
+const LISTED = 12;
+const choicesText = (m: PartMatch) => Object.entries(m.choices ?? {}).map(([name, c]) =>
+  ` · ${name}: ${c.values.slice(0, LISTED).join(" | ")}${c.values.length > LISTED ? ` | … (${c.values.length}, up to ${c.values.at(-1)})` : ""}${c.default !== undefined ? ` (default ${c.default})` : ""}`).join("");
+
 const matchLine = (m: PartMatch, i: number) =>
-  `${i + 1}. ${m.library}:${m.cell} (${m.kind}) ${m.description}${m.package ? ` · package ${m.package}${m.footprint ? ` → ${m.footprint}` : ""}` : ""} · ${m.pinCount} pins${m.mpn ? ` · MPN ${m.mpn}` : m.generic ? " · generic" : ""}${m.lcsc ? ` · LCSC ${m.lcsc}` : ""}${m.fallback ? " · fallback library" : ""}${m.allowed ? "" : " · NOT ALLOWED (stack says never)"} · ${m.verification}`;
+  `${i + 1}. ${m.library}:${m.cell} (${m.kind}) ${m.description}${m.package ? ` · package ${m.package}${m.footprint ? ` → ${m.footprint}` : ""}` : ""} · ${m.pinCount} pins${m.mpn ? ` · MPN ${m.mpn}` : m.generic ? " · generic" : ""}${m.lcsc ? ` · LCSC ${m.lcsc}` : ""}${m.fallback ? " · fallback library" : ""}${m.allowed ? "" : " · NOT ALLOWED (stack says never)"} · ${m.verification}${choicesText(m)}`;
 
 const Query = {
   kind: PartKind.optional().describe("What the part is: resistor, capacitor, led, opamp, mosfet-n, connector, ic, …"),
@@ -323,7 +328,7 @@ export const LIBRARY_TOOLS: ToolDef[] = [
   ...AUTHOR_TOOLS,
   tool(
     "find_library_part",
-    "Find parts through this cell's library stack (D0206): libraries in priority order (each prefer / fallback / never; Zhinü's generic library is always there), by kind, value, package, pins and words. Only parts of the kind asked for, with those pins. To place one use place_library_part (which also falls back by itself when nothing matches).",
+    "Find parts through this cell's library stack (D0206): libraries in priority order (each prefer / fallback / never; Zhinü's generic library is always there), by kind, value, package, pins and words. Only parts of the kind asked for, with those pins. A parameter that takes only certain values (an LED's colour) is listed with them. To place one use place_library_part (which also falls back by itself when nothing matches).",
     { ...Query, limit: z.number().int().min(1).max(50).default(10) },
     async (a, ctx) => {
       const q = queryOf(a);

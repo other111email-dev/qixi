@@ -145,6 +145,10 @@ export interface AiMine {
   own: Partial<Record<AiOwnKind, AiOwn>>;
   /** This window may use this computer's own choice (an owner's). */
   computer: boolean;
+  /** This Qixi is a server (Q0059): "this computer" is the server's, not the one its owner sits at. */
+  hosted?: true;
+  /** This window's person may make keys for programs of their own (Q0081): signed in, and not Qixi's own window on its own computer. */
+  programs?: true;
   /** A question sent now would go to a model. */
   ready: boolean;
   /** Where Anthropic keys are sent when the server sends them somewhere else than to Anthropic (ANTHROPIC_BASE_URL). */
@@ -156,6 +160,7 @@ export interface AiProgram {
   id: string;
   name: string;
   at: string;
+  /** When it last called; none: it never did. */
   lastSeen?: string;
 }
 
@@ -198,8 +203,13 @@ export interface AiMethods {
 export interface AiProgramMethods {
   /** Programs of the person's own that may connect as them. */
   "ai.programs": { params: Record<string, never>; result: { programs: AiProgram[]; url?: string } };
-  /** A key for one: said once, for the command that connects Claude Code. */
+  /** A key for one: said once, for what connects it. */
   "ai.program.add": { params: { name: string }; result: { program: AiProgram; key: string; url?: string } };
+  /**
+   * A one-time code for a message that the person's agent sets itself up from (Q0127): it gets a key for it at `/connect`. The key's
+   * `id` in the list is the code's then. `url`: as in the others, without it the page's own address.
+   */
+  "ai.program.code": { params: Record<string, never>; result: { id: string; code: string; expires: string; url?: string } };
   "ai.program.end": { params: { id: string }; result: { programs: AiProgram[]; url?: string } };
 }
 

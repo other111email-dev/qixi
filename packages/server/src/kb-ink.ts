@@ -10,10 +10,11 @@
  * Before kbSchemaVersion 3 these were `ink/` and `whiteboards/` at the top or in the item's folder; the root layout
  * migration (kb-host root-layout.ts) moves them, and boards still in an old place are listed until it has run.
  *
- * Every write goes through `@zhinu/kb-host`'s `writeNode` (checks, ownership, metrics: D0108, D0111), which
+ * Every write goes through `@zhinu/kb-host`'s `writeNodeAlone` (its own checks, ownership, metrics: D0108, D0111; the
+ * whole knowledge base isn't opened for a stroke, Qixi Q0107), which
  * stamps the node's provenance from the caller; each ink mark, stroke and whiteboard shape also says who
  * drew it (D0016, D0128), stamped here from the connection's actor, never from what the client sent.
- * Removing a file (a whiteboard) is a plain delete: `writeNode` has no delete.
+ * Removing a file (a whiteboard) is a plain delete: a node write has no delete.
  */
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
@@ -23,7 +24,7 @@ import {
   parseKbInkFile, SketchShape, Stroke, type StrokeAuthor, whiteboardFileName,
 } from "@zhinu/core";
 import { CHAT_DIR, CHAT_INK_DIR, own, PROJECTS_DIR, WHITEBOARD_VIEW_DIR } from "@zhinu/kb";
-import { openKb, writeNode } from "@zhinu/kb-host";
+import { cellIndex, openKb, untilFresh, writeNodeAlone } from "@zhinu/kb-host";
 import { moveToTrash, whoOf } from "./trash.ts";
 import { writerOf } from "./units.ts";
 
@@ -90,19 +91,69 @@ export function kbInkHandlers(workspace: () => string | undefined, nodesOf?: Ink
     return dirOf(n.path);
   }
 
-  async function write(path: string, node: Record<string, unknown>, actor: Actor) {
-    const r = await writeNode(root(), { path, node }, writerOf(actor));
+  /** `from`: the file's text the node was made from (none: a new file). If it is another by now, `FileChanged`: made again. */
+  async function write(path: string, node: Record<string, unknown>, actor: Actor, from: string | undefined) {
+    const r = await writeNodeAlone(root(), { path, node }, writerOf(actor), from);
     if (!r.written) throw new Error(r.message);
     return r;
   }
 
-  /** The ink file of a space, if any: where it is and what it holds. */
-  async function inkFile(space: string): Promise<{ path: string; file: KbInkFile } | undefined> {
-    const n = own((await index()).nodes, inkNodeId(space));
-    if (!n || n.kind !== "ink") return undefined;
-    const abs = join(root(), n.path);
-    if (!existsSync(abs)) return undefined;
-    return { path: n.path, file: parseKbInkFile(JSON.parse(readFileSync(abs, "utf8"))) };
+  /** An item that doesn't exist is an error. A cell is looked up among the cells, not in the index of everything (Q0107). */
+  async function itemIsThere(item: string): Promise<void> {
+    if (!cellIndex(root()).some((c) => c.id === item)) await itemFolder(item);
+  }
+
+  /** Where a place's ink file is made. */
+  const inkPath = (space: string) => `${CHAT_INK_DIR}/${slug(space)}-${hash(space, 6)}.json`;
+  /**
+   * Ink files that aren't in `chat/ink/` (put elsewhere by hand; normally none), as the index last had them: looked for
+   * once, and again at every `kb.ink.list`. Not at every stroke, for each view of a part is a new place with no file yet.
+   */
+  let elsewhere: { root: string; paths: Promise<string[]> } | undefined;
+  const lookElsewhere = (nodes: ReturnType<typeof index>) => {
+    const paths = nodes.then((i) => Object.values(i.nodes).filter((n) => n.kind === "ink" && !n.parent && dirOf(n.path) !== CHAT_INK_DIR).map((n) => n.path));
+    const mine = { root: root(), paths };
+    elsewhere = mine;
+    paths.catch(() => { if (elsewhere === mine) elsewhere = undefined; });
+    return paths;
+  };
+  /** The ink file of a space, if any: where it is, its text and what it holds. */
+  async function inkFile(space: string): Promise<{ path: string; text: string; file: KbInkFile } | undefined> {
+    const r = root();
+    const read = (path: string) => {
+      let text: string, raw: { kind?: unknown; id?: unknown };
+      try {
+        text = readFileSync(join(r, path), "utf8");
+        raw = JSON.parse(text);
+      } catch {
+        return undefined; // none there, or not JSON (a write to it is refused then)
+      }
+      return raw?.kind === "ink" && raw.id === inkNodeId(space) ? { path, text, file: parseKbInkFile(raw) } : undefined;
+    };
+    const here = () => {
+      const made = read(inkPath(space));
+      if (made) return made;
+      // Under another name in the same folder: the name's end says the place.
+      let names: string[] = [];
+      try {
+        names = readdirSync(join(r, CHAT_INK_DIR));
+      } catch {
+        // no folder yet
+      }
+      const end = `-${hash(space, 6)}.json`;
+      for (const n of names) {
+        const f = n.endsWith(end) ? read(`${CHAT_INK_DIR}/${n}`) : undefined;
+        if (f) return f;
+      }
+      return undefined;
+    };
+    const f = here();
+    if (f) return f;
+    for (const path of await (elsewhere?.root === r ? elsewhere.paths : lookElsewhere(index()))) {
+      const f = read(path);
+      if (f) return f;
+    }
+    return here(); // as it is now: that look may have waited
   }
 
   /**
@@ -272,12 +323,21 @@ export function kbInkHandlers(workspace: () => string | undefined, nodesOf?: Ink
       if (ink.world?.length && ink.space.type !== "view") throw new Error("Only ink on a 3D view has a place in the model (world)");
       const ids = new Set(strokes.map((s) => s.id));
       let world = ink.world === undefined ? undefined : InkWorld.array().parse(ink.world).filter((w) => ids.has(w.stroke));
-      const cur = await inkFile(space);
+      const item = typeof ink.space.item === "string" ? ink.space.item : undefined;
+      if (item) await itemIsThere(item);
+      const cur = await inkFile(space); // nothing waits between this and the write
       // `replaces` (Niulang D0220, "Keep it flat"): the mark is rewritten in place and keeps who drew it and when;
       // as with kb.ink.remove, people may rewrite any ink, an agent only its own.
-      const old = replaces === undefined ? undefined : cur?.file.marks.find((m) => m.id === replaces);
-      if (replaces !== undefined && !old) throw new Error(`No ink ${replaces} in ${space}`);
+      const named = replaces === undefined ? undefined : cur?.file.marks.find((m) => m.id === replaces);
+      if (replaces !== undefined && !named) throw new Error(`No ink ${replaces} in ${space}`);
+      // A person's strokes sent again (the answer to the first was lost, Qixi Q0107) are the mark there is, known by who
+      // drew it and the strokes' ids: kept once, and as they are now if they were changed meanwhile (kept flat, followed
+      // their face). Not an agent's: it may well call each of its drawings "s1".
+      const strokeIds = (l: readonly Stroke[]) => JSON.stringify(l.map((s) => s.id));
+      const old = named ?? (actor.kind === "human" ? cur?.file.marks.find((m) => m.origin === "human" && m.by === byOf(actor) && strokeIds(m.strokes) === strokeIds(strokes)) : undefined);
       if (old && actor.kind !== "human" && !(old.origin === "ai" && old.by === actor.model)) throw new Error("An agent can only rewrite its own ink; ask the person to change theirs");
+      const plain = (l: readonly Stroke[], w: readonly InkWorld[] | undefined) => JSON.stringify([l.map(({ by: _, ...s }) => s), (w ?? []).map(({ through: _, ...x }) => x)]);
+      if (old && !named && plain(old.strokes, old.world) === plain(strokes, world)) return { id: old.id };
       const oldBy = new Map(old?.strokes.map((s) => [s.id, s.by]) ?? []);
       // Show through is kb.ink.through's (Niulang 0222): a rewrite (the 3D view writing followed ink back from its
       // copy) keeps each stroke's flag as the file has it now, so one set meanwhile (an agent's) isn't dropped.
@@ -307,17 +367,15 @@ export function kbInkHandlers(workspace: () => string | undefined, nodesOf?: Ink
         origin: actor.kind === "human" ? "human" : "ai",
         ...(world?.length ? { world } : {}),
       };
-      const item = typeof ink.space.item === "string" ? ink.space.item : undefined;
       const title = typeof ink.space.title === "string" ? ink.space.title : typeof ink.space.name === "string" ? ink.space.name : undefined;
-      if (item) await itemFolder(item); // an item that doesn't exist is an error, as before
-      const path = cur?.path ?? `${CHAT_INK_DIR}/${slug(space)}-${hash(space, 6)}.json`;
+      const path = cur?.path ?? inkPath(space);
       const node: KbInkFile = {
         schemaVersion: KB_INK_SCHEMA_VERSION, id: inkNodeId(space), kind: "ink", space,
         ...(cur?.file.title ?? title ? { title: cur?.file.title ?? title } : {}),
         ...(cur?.file.item ?? item ? { item: cur?.file.item ?? item } : {}),
         marks: old ? cur!.file.marks.map((m) => (m.id === old.id ? mark : m)) : [...(cur?.file.marks ?? []), mark],
       };
-      await write(path, node as unknown as Record<string, unknown>, actor);
+      await write(path, node as unknown as Record<string, unknown>, actor, cur?.text);
       return { id: mark.id };
     },
 
@@ -333,7 +391,7 @@ export function kbInkHandlers(workspace: () => string | undefined, nodesOf?: Ink
         if (actor.kind === "agent" && cur.file.marks.some((m) => want.has(m.id))) throw new Error("An agent can only remove its own ink; ask the person to remove theirs");
         return { removed: 0 };
       }
-      await write(cur.path, { ...cur.file, marks: keep } as unknown as Record<string, unknown>, actor);
+      await write(cur.path, { ...cur.file, marks: keep } as unknown as Record<string, unknown>, actor, cur.text);
       return { removed };
     },
 
@@ -365,12 +423,14 @@ export function kbInkHandlers(workspace: () => string | undefined, nodesOf?: Ink
         return world.length ? { ...m, world } : m;
       });
       if (!read) throw new Error("None of these strokes has a place in the model (ink kept flat, or not read): Show through is for ink read into the 3D model");
-      if (changed) await write(cur.path, { ...cur.file, marks: next } as unknown as Record<string, unknown>, actor);
+      if (changed) await write(cur.path, { ...cur.file, marks: next } as unknown as Record<string, unknown>, actor, cur.text);
       return { changed };
     },
 
     async "kb.ink.list"({ item, marks }) {
-      const idx = await index();
+      const asked = index();
+      void lookElsewhere(asked).catch(() => undefined);
+      const idx = await asked;
       const spaces: { space: string; title?: string; count: number; ink?: KbInk[] }[] = [];
       for (const n of Object.values(idx.nodes)) {
         if (n.kind !== "ink" || n.parent) continue;
@@ -580,8 +640,8 @@ export function kbInkHandlers(workspace: () => string | undefined, nodesOf?: Ink
     },
   };
   const { "kb.ink.put": put, "kb.ink.remove": remove, "kb.ink.through": through } = h;
-  h["kb.ink.put"] = (p, actor) => inTurn(p.space, () => put(p, actor));
-  h["kb.ink.remove"] = (p, actor) => inTurn(p.space, () => remove(p, actor));
-  h["kb.ink.through"] = (p, actor) => inTurn(p.space, () => through(p, actor));
+  h["kb.ink.put"] = (p, actor) => inTurn(p.space, () => untilFresh(() => put(p, actor)));
+  h["kb.ink.remove"] = (p, actor) => inTurn(p.space, () => untilFresh(() => remove(p, actor)));
+  h["kb.ink.through"] = (p, actor) => inTurn(p.space, () => untilFresh(() => through(p, actor)));
   return h;
 }

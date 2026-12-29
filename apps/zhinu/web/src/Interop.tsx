@@ -10,6 +10,7 @@ import { exportNetlist, importAltium, importKicadSchematic, importOrcad, importP
 import { useEffect, useState } from "react";
 import { useZhinu } from "./context.tsx";
 import { canOpen, openThere, thereIn } from "./open-there.ts";
+import { jlcPackage } from "./jlc-package.ts";
 import { ExportNotes } from "./ExportNotes.tsx";
 import { EarlierExports } from "./outputs.tsx";
 import { download } from "./local.ts";
@@ -301,7 +302,8 @@ export function ExportForm({ section, view, onClose }: { section: ExportSection;
         return `Wrote ${r.files.length} PDF page${r.files.length === 1 ? "" : "s"} to ${r.dir}. Notes: ${r.notes}.`;
       }
       case "fab.jlc": {
-        const r = await client!.call("fab.jlc", {});
+        const r = await jlcPackage(client!);
+        if (!r) return "No JLC package written.";
         return `${r.notes ? `Notes: ${r.notes}. ` : ""}${r.ok ? "JLC files written" : `JLC files written, but the check found problems (${r.problems.join("; ")})`} in exports/jlc: ${r.files.join(", ")}.${r.unfitted.length ? ` Not ordered (do not populate): ${some(r.unfitted)}.` : ""}${r.markedOnBoardOnly.length ? ` Marked "do not populate" on the board, not in the schematic: ordered: ${some(r.markedOnBoardOnly)}.` : ""}${r.notInConfig.length ? ` Left out by the config: ${some(r.notInConfig)}.` : ""}${r.cellsOld ? ` ${r.cellsOld}` : ""}${r.marksUnsure ? ` ${r.marksUnsure}` : ""}${r.noLcsc.length ? ` No LCSC number: ${some(r.noLcsc)}.` : ""}${r.corrected.length ? ` Check rotation of ${some(r.corrected)} in JLC's preview.` : ""}`;
       }
       case "layout.fab.write": {

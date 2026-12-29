@@ -1,0 +1,440 @@
+/**
+ * Where shared rooms are kept (Q0122). General is the server's, in its own settings folder; threads are the knowledge
+ * base's, in its `chat/`, which git leaves alone and no index reads:
+ *
+ *   <settings>/rooms/people.json              each person's setting and how far they and their agent have read
+ *   <settings>/rooms/general/                 a room
+ *   <knowledge base>/chat/rooms/<id>/         a room
+ *     room.json        { schemaVersion, id, title, about?, finished?, history: who made, renamed, finished it }
+ *     messages.jsonl   one message a line with its provenance; a line with `set` says yes or no to a call in an earlier one
+ *     files/<id>       a file's bytes, without its name or ending
+ *
+ * A message taken back is written over, not marked: its words and files are gone. Files are private to this account.
+ *
+ * A room has a most for its words, each person a share of it, and their agent another. Over a share its own oldest
+ * messages go, with their files; over the room's most, agents' oldest first, then those of whoever has most there. So
+ * nobody pushes out others by writing much, and an agent never a person.
+ *
+ * Two programs over one folder (two Qixis of one account) don't undo each other: every look compares the file with what
+ * was read, and every change holds a lock and compares once more.
+ */
+import { randomUUID } from "node:crypto";
+import { appendFileSync, closeSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
+import { type Actor, ROOM_LIMITS, type RoomAbout, type RoomCallState, type RoomFile } from "@zhinu/core";
+
+export const ROOMS_SCHEMA_VERSION = 1;
+/** Threads, in a knowledge base. */
+export const THREADS_DIR = "chat/rooms";
+
+/** Somebody, as a record keeps them: by the id the sign-in list gives them (none where nobody signs in). */
+export interface Whom { name: string; person?: string }
+export interface KeptCall extends Whom {
+  agent?: true;
+  state?: RoomCallState;
+  /** Who said yes or no, and when; none: by the person's setting. */
+  by?: string;
+  at?: string;
+  /** Not named in the words: its own person wrote again soon after its answer (Q0124). A Qixi from before reads it as a call. */
+  follow?: true;
+}
+export interface KeptMessage {
+  id: string;
+  at: string;
+  by: string;
+  person?: string;
+  /** What was connected, for an agent's message. */
+  program?: string;
+  /** Provenance (D0016): the actor the server gave the connection. */
+  actor: Actor;
+  text: string;
+  files?: RoomFile[];
+  helpers?: string[];
+  calls?: KeptCall[];
+  removed?: { at: string; by: string };
+}
+export interface RoomMeta {
+  schemaVersion: number;
+  id: string;
+  title: string;
+  about?: RoomAbout;
+  finished?: true;
+  /** Who made it, then each change. */
+  history: { at: string; by: string; person?: string; actor?: Actor; did: string }[];
+}
+
+const ROOM_ID = /^[a-z0-9-]{1,40}$/;
+/** What a file was when it was last read or written here; another stamp: somebody else wrote. */
+export const stampOf = (file: string): string => {
+  try {
+    const x = statSync(file, { bigint: true });
+    return `${x.ino} ${x.size} ${x.mtimeNs}`;
+  } catch {
+    return "";
+  }
+};
+const LOCK_OLD_MS = 10_000;
+/** The change, with nobody else's in between. It is short, so a lock that stands is somebody at this very moment, or one that ended in the middle. */
+export function alone<T>(dir: string, run: () => T): T {
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const lock = join(dir, ".writing");
+  for (let i = 0; ; i++) {
+    try {
+      closeSync(openSync(lock, "wx", 0o600));
+      break;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+      let at = Date.now();
+      try {
+        at = statSync(lock).mtimeMs;
+      } catch {
+        continue; // it went meanwhile
+      }
+      if (Date.now() - at >= LOCK_OLD_MS) rmSync(lock, { force: true });
+      else if (i >= 20) throw new Error(BUSY);
+      else Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
+    }
+  }
+  try {
+    return run();
+  } finally {
+    rmSync(lock, { force: true });
+  }
+}
+const BUSY = "Another Qixi over the same folder wrote at the same moment: try again";
+
+export function write(file: string, data: string | Uint8Array): void {
+  mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+  const tmp = `${file}.${randomUUID().slice(0, 8)}.tmp`;
+  writeFileSync(tmp, data, { mode: 0o600 });
+  renameSync(tmp, file);
+}
+
+/** One room. Its messages stay in memory once read. */
+export class Room {
+  readonly dir: string;
+  meta: RoomMeta;
+  private kept: KeptMessage[] | undefined;
+  private stamp = "";
+  private sizes = new WeakMap<KeptMessage, number>();
+  constructor(dir: string, meta: RoomMeta) {
+    this.dir = dir;
+    this.meta = meta;
+  }
+  private get file(): string {
+    return join(this.dir, "messages.jsonl");
+  }
+
+  messages(): readonly KeptMessage[] {
+    const stamp = stampOf(this.file);
+    if (this.kept && stamp === this.stamp) return this.kept;
+    const out: KeptMessage[] = [], byId = new Map<string, KeptMessage>();
+    for (const line of stamp ? readFileSync(this.file, "utf8").split("\n") : []) {
+      let x: Partial<KeptMessage> & { set?: string; call?: Whom & { state: RoomCallState; by: string; at: string } };
+      try {
+        x = JSON.parse(line);
+      } catch {
+        continue; // empty, or cut off by a crash: the others are whole
+      }
+      if (!x || typeof x !== "object") continue;
+      if (x.set !== undefined) decide(byId.get(x.set), x.call);
+      else if (typeof x.id === "string" && typeof x.at === "string" && typeof x.by === "string" && typeof x.text === "string" && x.actor && !byId.has(x.id)) {
+        out.push(x as KeptMessage);
+        byId.set(x.id, x as KeptMessage);
+      }
+    }
+    this.stamp = stamp;
+    return (this.kept = out);
+  }
+  /** A change to the messages, made on what is on the disk now. */
+  private change(run: (all: KeptMessage[]) => void): void {
+    alone(this.dir, () => {
+      run(this.messages() as KeptMessage[]);
+      this.stamp = stampOf(this.file);
+    });
+  }
+
+  /** What a message takes, in bytes. */
+  private size(m: KeptMessage): number {
+    let n = this.sizes.get(m);
+    if (n === undefined) this.sizes.set(m, (n = Buffer.byteLength(JSON.stringify(m)) + 1));
+    return n;
+  }
+  /** Bytes of words and of files here: all, or one person's own (`agent`: their agent's). */
+  bytes(of?: Whom, agent = false): { words: number; files: number } {
+    let words = 0, files = 0;
+    for (const m of this.messages()) {
+      if (of && (!sameWhom(writer(m), of) || agent !== (m.program !== undefined))) continue;
+      words += this.size(m);
+      for (const f of m.files ?? []) files += f.size;
+    }
+    return { words, files };
+  }
+
+  private append(line: object): void {
+    // A line a crash cut off would swallow this one.
+    let start = "";
+    if (existsSync(this.file)) {
+      const fd = openSync(this.file, "r");
+      try {
+        const size = fstatSync(fd).size, last = Buffer.alloc(1);
+        if (size && readSync(fd, last, 0, 1, size - 1) === 1 && last[0] !== 10) start = "\n";
+      } finally {
+        closeSync(fd);
+      }
+    }
+    appendFileSync(this.file, `${start}${JSON.stringify(line)}\n`, { mode: 0o600 });
+  }
+
+  /** The next message's time: later than the last one's, so times order a room and say how far somebody has read. */
+  nextAt(): string {
+    const last = this.messages().at(-1)?.at;
+    return new Date(Math.max(Date.now(), last ? Date.parse(last) + 1 : 0)).toISOString();
+  }
+
+  /** Gives back the messages that went to make room. */
+  add(m: KeptMessage, files: readonly { id: string; bytes: Uint8Array }[]): KeptMessage[] {
+    if (!existsSync(join(this.dir, "room.json"))) this.save(); // General, from its first message on
+    let gone = new Set<KeptMessage>();
+    this.change((all) => {
+      m.at = this.nextAt();
+      gone = this.over([...all, m], m);
+      for (const f of files) write(join(this.dir, "files", f.id), f.bytes);
+      this.append(m);
+      all.push(m);
+      if (gone.size) this.rewrite(all.filter((x) => !gone.has(x)), gone);
+    });
+    return [...gone];
+  }
+  /**
+   * What goes because `m` comes: a good piece at once, so the file is seldom written anew. A person's words and their
+   * agent's are two shares. What an agent writes never takes a person's words away, its own person's neither.
+   */
+  private over(all: readonly KeptMessage[], m: KeptMessage): Set<KeptMessage> {
+    const gone = new Set<KeptMessage>(), most = ROOM_LIMITS.roomBytes, whose = (x: KeptMessage) => `${x.program === undefined ? "" : "agent "}${whomKey(writer(x))}`;
+    const of = new Map<string, { bytes: number; agent: boolean }>();
+    let sum = 0;
+    for (const x of all) {
+      const o = of.get(whose(x)) ?? { bytes: 0, agent: x.program !== undefined };
+      o.bytes += this.size(x);
+      sum += this.size(x);
+      of.set(whose(x), o);
+    }
+    const drop = (who: string, bytes: number) => {
+      const o = of.get(who)!;
+      for (const x of all) {
+        if (bytes <= 0) break;
+        if (x === m || gone.has(x) || whose(x) !== who) continue;
+        gone.add(x);
+        bytes -= this.size(x);
+        sum -= this.size(x);
+        o.bytes -= this.size(x);
+      }
+    };
+    const me = whose(m), share = m.program === undefined ? ROOM_LIMITS.shareBytes : ROOM_LIMITS.agentShareBytes;
+    if (of.get(me)!.bytes > share) drop(me, of.get(me)!.bytes - share * 0.75);
+    // Those from whom nothing is left to take but `m` itself are passed over.
+    const done = new Set<string>();
+    while (sum > most) {
+      const left = [...of].filter(([who, o]) => o.bytes > 0 && !done.has(who)), agents = left.filter(([, o]) => o.agent);
+      if (!agents.length && m.program !== undefined) throw new Error("This room is full of what people wrote, and an agent's message doesn't take the place of those: write in another room, or tell your person");
+      if (!left.length) break;
+      const [who, o] = (agents.length ? agents : left).reduce((a, b) => (b[1].bytes > a[1].bytes ? b : a)), had = o.bytes;
+      drop(who, ROOM_LIMITS.shareBytes / 4);
+      if (o.bytes === had) done.add(who);
+    }
+    return gone;
+  }
+  private rewrite(all: KeptMessage[], gone: Iterable<KeptMessage> = []): void {
+    write(this.file, all.map((m) => `${JSON.stringify(m)}\n`).join(""));
+    this.kept = all;
+    for (const m of gone) for (const f of m.files ?? []) rmSync(join(this.dir, "files", f.id), { force: true });
+  }
+
+  /** `id`: the message's; false: the call is that already. */
+  decide(id: string, call: Whom & { state: RoomCallState; by: string; at: string }): boolean {
+    const c = this.messages().find((x) => x.id === id)?.calls?.find((x) => x.agent && sameWhom(x, call));
+    if (!c || c.state === call.state) return false;
+    this.change((all) => {
+      const m = all.find((x) => x.id === id);
+      if (!m) return;
+      decide(m, call);
+      this.sizes.delete(m);
+      // Answers are lines of their own; many of them are put into their messages.
+      if (statSync(this.file).size > this.bytes().words + SPARE) this.rewrite(all);
+      else this.append({ set: id, call });
+    });
+    return true;
+  }
+
+  remove(id: string, by: string): void {
+    this.change((all) => {
+      const m = all.find((x) => x.id === id);
+      if (!m) return;
+      // Whom it called stays: a thread's title may still have its words (`Rooms.withheld`), and calls are counted.
+      const { text: _t, files: _f, helpers: _h, ...rest } = m;
+      this.rewrite(all.map((x) => (x === m ? { ...rest, text: "", removed: { at: new Date().toISOString(), by } } : x)), [m]);
+    });
+  }
+
+  file_(id: string): Uint8Array {
+    return readFileSync(join(this.dir, "files", id));
+  }
+
+  edit(by: string, person: string | undefined, actor: Actor, did: string, to: Partial<Pick<RoomMeta, "title">> & { finished?: boolean }): void {
+    alone(this.dir, () => {
+    const { finished, ...rest } = to, [first, ...later] = [...this.meta.history, { at: new Date().toISOString(), by, ...(person ? { person } : {}), actor, did }];
+    const next: RoomMeta = { ...this.meta, ...rest, history: [first!, ...later.slice(-HISTORY)] };
+    if (finished === true) next.finished = true;
+    else if (finished === false) delete next.finished;
+    this.save(next);
+    });
+  }
+  save(meta = this.meta): void {
+    write(join(this.dir, "room.json"), `${JSON.stringify(meta, null, 2)}\n`);
+    this.meta = meta;
+  }
+}
+/** Lines with answers that may stand beside the messages before the file is written anew. */
+const SPARE = 1024 * 1024;
+/** Changes of a thread's title and state that are kept, beside who started it. */
+const HISTORY = 50;
+
+/** Who wrote it, or whose agent did. */
+export const writer = (m: KeptMessage): Whom => ({ name: m.by, ...(m.person !== undefined ? { person: m.person } : {}) });
+
+function decide(m: KeptMessage | undefined, call: (Whom & { state: RoomCallState; by: string; at: string }) | undefined): void {
+  const c = m?.calls?.find((x) => x.agent && sameWhom(x, call));
+  if (c && call) Object.assign(c, { state: call.state, by: call.by, at: call.at });
+}
+
+const fold = (s: string) => s.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
+/** By id where there is one: a new person under a removed one's name is somebody else. */
+export const sameWhom = (a: Whom | undefined, b: Whom | undefined): boolean => !!a && !!b && a.person === b.person && (a.person !== undefined || fold(a.name) === fold(b.name));
+export const whomKey = (w: Whom): string => w.person ?? `name:${fold(w.name)}`;
+
+/** The rooms of one place: General's folder, or a knowledge base's threads. */
+export class RoomFolder {
+  private readonly dir: string;
+  private open = new Map<string, Room>();
+  private stamps = new Map<string, string>();
+  constructor(dir: string) {
+    this.dir = dir;
+  }
+
+  get(id: string): Room | undefined {
+    if (!ROOM_ID.test(id)) return undefined;
+    const have = this.open.get(id), dir = join(this.dir, id);
+    try {
+      if (!lstatSync(dir).isDirectory()) throw new Error("not a folder"); // nor a link to one
+      const stamp = stampOf(join(dir, "room.json"));
+      if (have && this.stamps.get(id) === stamp) return have;
+      const meta = JSON.parse(readFileSync(join(dir, "room.json"), "utf8")) as RoomMeta;
+      // One that a newer Qixi wrote is left alone: written by this one, it might lose something.
+      if (meta.schemaVersion !== ROOMS_SCHEMA_VERSION || meta.id !== id || typeof meta.title !== "string" || !Array.isArray(meta.history)) return undefined;
+      const r = have ?? new Room(dir, meta);
+      r.meta = meta;
+      this.open.set(id, r);
+      this.stamps.set(id, stamp);
+      return r;
+    } catch {
+      this.open.delete(id);
+      return undefined;
+    }
+  }
+  list(): Room[] {
+    let names: string[] = [];
+    try {
+      names = readdirSync(this.dir);
+    } catch {
+      /* none yet */
+    }
+    return names.flatMap((n) => this.get(n) ?? []);
+  }
+  make(meta: Omit<RoomMeta, "schemaVersion">): Room {
+    const r = new Room(join(this.dir, meta.id), { schemaVersion: ROOMS_SCHEMA_VERSION, ...meta });
+    r.save();
+    this.open.set(meta.id, r);
+    return r;
+  }
+  /** Gone at once, also if a program ends in the middle: out of the way first, under a name that is no room's. */
+  delete(r: Room): void {
+    const away = join(this.dir, `.gone-${randomUUID().slice(0, 8)}`);
+    renameSync(r.dir, away);
+    this.open.delete(r.meta.id);
+    this.stamps.delete(r.meta.id);
+    rmSync(away, { recursive: true, force: true });
+  }
+  /** A room that is written down with its first message. */
+  draft(meta: Omit<RoomMeta, "schemaVersion">): Room {
+    return new Room(join(this.dir, meta.id), { schemaVersion: ROOMS_SCHEMA_VERSION, ...meta });
+  }
+  exists(id: string): boolean {
+    return existsSync(join(this.dir, id));
+  }
+  /** Bytes of words and of files in all of them: everybody's, one person's own, or (`agent`) their agent's. */
+  bytes(of?: Whom, agent = false): { words: number; files: number } {
+    return this.list().map((r) => r.bytes(of, agent)).reduce((a, b) => ({ words: a.words + b.words, files: a.files + b.files }), { words: 0, files: 0 });
+  }
+}
+
+/** What Qixi keeps about each person for the rooms. */
+export interface PersonState {
+  name: string;
+  whenCalled?: "ask" | "itself" | "off";
+  /** By room: the time of the last message read. */
+  read: Record<string, string>;
+  agentRead: Record<string, string>;
+  /** Calls their agent has been told of. */
+  told?: string[];
+  /** By room, "agent <room>" for their agent's: their oldest messages go or are about to; `true` once they know. */
+  makesRoom?: Record<string, boolean>;
+}
+export class PeopleState {
+  private readonly file: string;
+  private people: Map<string, PersonState> | undefined;
+  private stamp = "";
+  constructor(file: string) {
+    this.file = file;
+  }
+  private all(): Map<string, PersonState> {
+    const stamp = stampOf(this.file);
+    if (this.people && stamp === this.stamp) return this.people;
+    this.stamp = stamp;
+    const m = new Map<string, PersonState>();
+    if (existsSync(this.file)) {
+      const raw = JSON.parse(readFileSync(this.file, "utf8")) as { schemaVersion?: number; people?: Record<string, PersonState> };
+      if (raw.schemaVersion !== ROOMS_SCHEMA_VERSION) throw new Error("The rooms' settings were written by another version of Qixi: update Qixi");
+      for (const [k, p] of Object.entries(raw.people ?? {})) m.set(k, { ...p, read: p.read ?? {}, agentRead: p.agentRead ?? {} });
+    }
+    return (this.people = m);
+  }
+  get(w: Whom): Readonly<PersonState> {
+    return this.all().get(whomKey(w)) ?? { name: w.name, read: {}, agentRead: {} };
+  }
+  set(w: Whom, change: (p: PersonState) => void): void {
+    alone(dirname(this.file), () => {
+    const p = structuredClone(this.get(w)) as PersonState;
+    change(p);
+    this.all().set(whomKey(w), { ...p, name: w.name });
+    write(this.file, `${JSON.stringify({ schemaVersion: ROOMS_SCHEMA_VERSION, people: Object.fromEntries(this.all()) }, null, 1)}\n`);
+    this.stamp = stampOf(this.file);
+    });
+  }
+}
+
+/** Whether this is a file of a room (or a link to one): nothing else in Qixi reads those, since an agent might be shown what is kept from it. */
+export function isRoomFile(file: string): boolean {
+  let at = file;
+  try {
+    at = realpathSync(file);
+  } catch {
+    /* not there */
+  }
+  let dir = dirname(at);
+  if (basename(dir) === "files") dir = dirname(dir);
+  if (basename(dir) === "rooms") return ["people.json", "tasks.json"].includes(basename(at));
+  // The shared task list (Q0125) keeps words from an agent too.
+  if (basename(dir) === "tasks" && basename(dirname(dir)) === "chat") return existsSync(join(dir, "list.json"));
+  return basename(dirname(dir)) === "rooms" && existsSync(join(dir, "room.json"));
+}

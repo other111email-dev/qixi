@@ -7,10 +7,8 @@ import { spawn } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { availableParallelism, setPriority, totalmem } from "node:os";
 import { join } from "node:path";
-import {
-  type Answer, boardStack, capacitanceCannot, capacitanceError, capacitanceOf, capacitanceSetup, collectDrcItems, copperKey, engineering, ERROR_UNKNOWN, HELD_BACK, INDUCTANCE_HZ, inductanceBetween, inductanceSetup, migrateLayout, netCopper, netResistance,
-  type NetParasitics, panelArgs, planeAreas, readBars, readPanels, writeBars, writePanels, COPPER_SIGMA, PLATING_NM, pourNets, poursUnfit, unfilled,
-} from "@zhinu/board";
+import { collectDrcItems, migrateLayout } from "@zhinu/board";
+import { type Answer, boardStack, capacitanceCannot, capacitanceError, capacitanceOf, capacitanceSetup, copperKey, engineering, ERROR_UNKNOWN, HELD_BACK, INDUCTANCE_HZ, inductanceBetween, inductanceSetup, netCopper, netResistance, type NetParasitics, panelArgs, planeAreas, readBars, readPanels, writeBars, writePanels, COPPER_SIGMA, PLATING_NM, pourNets, poursUnfit, unfilled } from "@zhinu/board/parasitics";
 import { GET_FASTERCAP, GET_FASTERHENRY, type SolverPrograms } from "./parasitics-programs.ts";
 
 export interface WorkerInput { db: unknown; net: string; er?: number; programs: SolverPrograms; /** The pours are known to be as new as the layout. */ poursKnown?: boolean }

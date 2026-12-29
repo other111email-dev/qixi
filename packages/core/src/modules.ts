@@ -86,7 +86,7 @@ export const ADDON_MODULES: ModuleManifest[] = [
     id: "lab", name: "Lab bench", description: "The Lab console: devices (simulated or real) on a bar, one terminal of everything sent and received, readings and captures, power supplies with limits, and the serial DUT console.",
     depends: [], decisions: ["0116", "0118", "0463"],
     why: "Talks to hardware and serial ports; nobody drawing a schematic needs it. Its state (connections, consoles, simulated instruments) only starts when it is on.",
-    methods: ["lab."], events: ["lab", "labPending", "labConsole", "labSupply", "labTerminal"], cli: ["lab"], panels: ["lab"],
+    methods: ["lab."], events: ["lab", "labPending", "labConsole", "labSupply", "labTerminal", "labShared", "labAsk"], cli: ["lab"], panels: ["lab"],
     knowledge: { kinds: ["instrument", "reading", "capture", "console-log"], paths: ["lab/", "production/units/*/captures/", "production/units/*/console/", "production/units/*/console.json"] },
   },
   {
@@ -158,6 +158,13 @@ export const ADDON_MODULES: ModuleManifest[] = [
     why: "A diagnostic view of the session; the editor works without it.",
     methods: ["session.map"], events: ["sessionMap", "sessionActivity"], cli: [], panels: ["session"],
     knowledge: { kinds: [], paths: [] },
+  },
+  {
+    id: "rooms", name: "Shared rooms", description: "In the Chat window, beside your own chats: a room for everybody on this server and threads in the knowledge base, where people and their own agents write to each other and pass files on; and the knowledge base's list of tasks, for both.",
+    depends: [], decisions: ["Q0122", "Q0125"],
+    why: "For Qixis with several people, or people with agents of their own; somebody alone needs none of it, and sees none of it until somebody writes.",
+    methods: ["rooms.", "tasks."], events: ["rooms", "tasks"], cli: [], panels: ["chat:rooms"],
+    knowledge: { kinds: [], paths: ["chat/rooms/", "chat/tasks/"] },
   },
   {
     id: "companion", name: "Companion", description: "An 8-bit Zhinü with her magpie who lives in the whole app: she walks, hops and flies over it, goes to what Zhinü points at, suggests breaks and sleeps at night, under a sky behind the app that follows the time of day, the weather and the seasons.",

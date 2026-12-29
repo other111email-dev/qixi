@@ -5,7 +5,7 @@
  * default, highlight what was clicked.
  */
 import { ViewBarChips } from "../view-bar.tsx";
-import { EdgeMarker, registerCommands, typingIn, usePlaybackFrame } from "@qixi/workbench";
+import { EdgeMarker, PhoneRows, registerCommands, typingIn, usePlaybackFrame } from "@qixi/workbench";
 import { openFind } from "../FindDialog.tsx";
 import "./board.css";
 import { Board, layoutFromBoard, padKey } from "@zhinu/board";
@@ -108,6 +108,8 @@ export interface BoardRow {
   onActivate?(): void;
   /** The window's cell: what Mark ▸ marks belong to (D0518). */
   cell?: string;
+  /** Its name, said beside Layout on a phone's button (Qixi Q0126). */
+  about?: string;
 }
 
 /**
@@ -552,6 +554,7 @@ function BoardPanelBody({ viewer, main, onTitle, row, prefs }: { viewer: BoardVi
         void open([...e.dataTransfer.files]);
       }}>
       {/* The white row (d11, M1 §1): the cell pill, 2D / 3D, Top side / Bottom side, Find, then the rest. */}
+      <PhoneRows order={1} about={row?.about}>
       <div className={`toolbar${row ? " win-bar win-row layout-row" : ""}`} {...(row?.attrs ?? {})} {...(row?.onActivate ? { onPointerDownCapture: row.onActivate } : {})}>
         {row?.lead}
         <div className="seg" role="group" aria-label="View">
@@ -601,6 +604,7 @@ function BoardPanelBody({ viewer, main, onTitle, row, prefs }: { viewer: BoardVi
         {board && s.designId === designId && z.project && <button type="button" className="chip" onClick={() => setExporting(true)} title="Export the cell: fab files to make it, or files for another tool (or ask the chat)">Export…</button>}
         <input ref={file} type="file" accept=".kicad_pcb,.json,.step,.stp,.gbr,.ger,.gtl,.gbl,.gto,.gbo,.gts,.gbs,.gtp,.gbp,.gm1,.gko,.g1,.g2,.g3,.g4,.drl,.xln,.exc,.ipc,.356,.d356,.csv,.pos,.txt" multiple hidden onChange={(e) => e.target.files && void open([...e.target.files])} aria-label="Board file" />
       </div>
+      </PhoneRows>
       <div className="board-main" ref={boardMain}>
         {!board ? (
           <div className="panel-empty">
@@ -687,10 +691,10 @@ function BoardPanelBody({ viewer, main, onTitle, row, prefs }: { viewer: BoardVi
       )}
       {/* Viewing (not editing): the bottom toolbar's Fit (d16, D0470); the layout editor's key strip has its own. */}
       {!editing && board && (
-        <div className="key-strip" role="toolbar" aria-label="Keys for Layout">
+        <PhoneRows order={2}><div className="key-strip" role="toolbar" aria-label="Keys for Layout">
           <span className="key-strip-ctx">Layout:</span>
           <button type="button" className="chip key-strip-k" onClick={() => view.current?.fit()} title={`Zoom to fit (${fitKeys.map(showCombo).join(" or ")}, or double-click the board)`}>Fit</button>
-        </div>
+        </div></PhoneRows>
       )}
       {exporting && <ExportForm section="make" view="layout" onClose={() => setExporting(false)} />}
       {menu && <AskMenu x={menu.x} y={menu.y} title={menu.title} ask={menu.ask} items={menu.items} onClose={() => setMenu(undefined)} />}

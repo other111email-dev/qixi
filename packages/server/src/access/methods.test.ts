@@ -29,7 +29,9 @@ describe("the permission table", () => {
     // Batch 49 item 11 (Ben's): everybody has a chat, at their own level and about their own chats only (ai/ai.test.ts,
     // chat.ts). These and no others: a new method of the chat is the owner's until it is named here.
     const everyones = ["chat.status", "chat.send", "chat.attachment", "chat.history", "chat.list", "chat.open", "chat.rename", "chat.delete", "chat.stop", "chat.permission", "chat.agent", "chat.reset", "chat.windows", "chat.recent", "cloud.consent"];
-    expect(owners.filter(([, l]) => l !== "owner").map(([m]) => m).sort()).toEqual(everyones.sort());
+    // Q0116: a scope on somebody's own desk, which is theirs and not this server's (lab-shared.test.ts). The server's bench, every other lab.*, stays the owner's.
+    const ownDesk = ["lab.shared.list", "lab.shared.start", "lab.shared.answer", "lab.shared.access", "lab.shared.people", "lab.shared.stop", "lab.shared.frame", "lab.shared.settings", "lab.shared.setup", "lab.shared.fit", "lab.shared.capture"];
+    expect(owners.filter(([, l]) => l !== "owner").map(([m]) => m).sort()).toEqual([...everyones, ...ownDesk].sort());
   });
 });
 
@@ -45,7 +47,7 @@ describe("what a non-owner's parameters may reach", () => {
       GUARDS[m]!(p, c);
       return true;
     } catch (e) {
-      expect((e as Error).message).toMatch(/owner/);
+      expect((e as Error).message).toMatch(/server admin/);
       return false;
     }
   };
@@ -80,7 +82,7 @@ describe("what a non-owner's parameters may reach", () => {
       { text: '.include "/etc/passwd"' }, { text: "R1 a b 1\n.lib ../../x.lib tt" },
       { text: ".incpslt /etc/passwd" }, { text: ".inc\rlude /etc/passwd" },
     ];
-    for (const b of bad) expect(() => checkEditorParams(b), JSON.stringify(b)).toThrow(/owner/);
+    for (const b of bad) expect(() => checkEditorParams(b), JSON.stringify(b)).toThrow(/server admin/);
     for (const ok of [{ command: { type: "sim.file.write", args: { text: "R1 a 0 1k" } } }, { fields: { "Sim.Library": "models/x.lib" } }, { fields: { "Sim.Library": "${ZHINU_GENERIC}/opamp.lib" } }, { text: ".include models/x.lib" }]) expect(() => checkEditorParams(ok), JSON.stringify(ok)).not.toThrow();
   });
 
@@ -98,12 +100,12 @@ describe("what a non-owner's parameters may reach", () => {
       // Going on from the circuit's last line: directly, and past what buildRunDeck takes out in between.
       `${line}\n+ input_file="/etc/passwd"`, `${line}\n\n* x\n.op\n.end\n + file=x`, `${line}\n.tran 1u 1m\n+ x`,
     ]) {
-      expect(() => checkEditorParams(write(`t\n${bad}\n.end`)), bad).toThrow(/owner/);
+      expect(() => checkEditorParams(write(`t\n${bad}\n.end`)), bad).toThrow(/server admin/);
       // Both guards of a call, as the session asks them.
-      expect(() => (GUARDS["sim.run"]!({ text: `t\n${bad}\n.end` }, {} as GuardContext), checkEditorParams({ text: `t\n${bad}\n.end` }, "sim.run")), bad).toThrow(/owner/);
+      expect(() => (GUARDS["sim.run"]!({ text: `t\n${bad}\n.end` }, {} as GuardContext), checkEditorParams({ text: `t\n${bad}\n.end` }, "sim.run")), bad).toThrow(/server admin/);
     }
     // Anywhere else it is a path outside the design's folder like any other: a sheet's text, a part's library, another method.
-    for (const other of [{ text: line }, { text: fine }, { fields: { "Sim.Library": "../schematic/derived/circuit.cir" } }, { type: "text.set", args: { text: fine } }, { type: "sim.file.write", args: { name: line, text: fine } }]) expect(() => checkEditorParams(other), JSON.stringify(other)).toThrow(/owner/);
-    expect(() => checkEditorParams({ text: fine, more: line }, "sim.run")).toThrow(/owner/);
+    for (const other of [{ text: line }, { text: fine }, { fields: { "Sim.Library": "../schematic/derived/circuit.cir" } }, { type: "text.set", args: { text: fine } }, { type: "sim.file.write", args: { name: line, text: fine } }]) expect(() => checkEditorParams(other), JSON.stringify(other)).toThrow(/server admin/);
+    expect(() => checkEditorParams({ text: fine, more: line }, "sim.run")).toThrow(/server admin/);
   });
 });

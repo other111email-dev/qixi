@@ -33,6 +33,11 @@ async function hoverClick(page: Page, p: { x: number; y: number }) {
   await page.mouse.click(p.x, p.y);
 }
 
+/** A cell that opens is fitted twice, up to half a second apart, and Home fits it again: go on once the view stands still. */
+async function viewStands(page: Page) {
+  let view: string | null = "";
+  await expect.poll(async () => { const was = view; view = await page.locator("canvas.viewer").first().getAttribute("data-view"); return view === was; }, { intervals: [600] }).toBe(true);
+}
 async function open(page: Page, design: string) {
   await page.goto(`/?design=${encodeURIComponent(design)}`);
   await expect(page.locator(".conn-live")).toBeVisible();
@@ -43,9 +48,7 @@ async function open(page: Page, design: string) {
   // …and the page shows it.
   await expect(page.locator(`.app${byCell("data-design", design)}`)).toBeVisible({ timeout: 15_000 });
   await expect(page.locator("canvas.viewer").first()).toHaveAttribute("data-view", /scale/);
-  // A cell that opens is fitted twice, up to half a second apart: go on once the view stands still.
-  let view: string | null = "";
-  await expect.poll(async () => { const was = view; view = await page.locator("canvas.viewer").first().getAttribute("data-view"); return view === was; }, { intervals: [600] }).toBe(true);
+  await viewStands(page);
   // Zoom in so parts are big enough to hit.
   const c = page.locator("canvas.viewer").first();
   const b = (await c.boundingBox())!;
@@ -119,6 +122,7 @@ test("lasso around a part selects it (and only it)", async ({ page }) => {
   const sym = (await symbolsOf(c)).find((s) => !s.libId.startsWith("power:"))!;
   // Bring the part to the middle of the canvas first (middle-drag pans): fitted, it can sit so near the edge
   // that the loop's corner would start outside the canvas (it did once the key strip made the canvas shorter).
+  await viewStands(page); // Home's fit and the changed setting, or the pan starts from the old view
   const at0 = await toPage(page, sym.at);
   const box = (await page.locator("canvas.viewer").first().boundingBox())!;
   await page.mouse.move(at0.x, at0.y);

@@ -19,6 +19,12 @@ import { fromLoopback } from "./local.ts";
 export const BEFORE_SIGN_IN = {
   signIn: { burst: 120, perSecond: 1 },
   other: { burst: 600, perSecond: 5 },
+  /** Requests to join (Q0110): in a day fewer than the list holds (MAX_ASKS), so one address alone never fills it. */
+  join: { burst: 10, perSecond: 1 / 3600 },
+  /** Waiting pages that ask how it stands (Q0110, point 12), one every 15 seconds at most: enough for several people in one house, and signing in keeps its own. */
+  waiting: { burst: 120, perSecond: 1 },
+  /** What isn't a good setup code (Q0127): used, late or wrong. Against floods only: the code can't be guessed, and a good one never waits. */
+  connect: { burst: 20, perSecond: 1 / 60 },
 };
 export type Kind = keyof typeof BEFORE_SIGN_IN;
 /** Past this the ones not heard of for longest are forgotten: that lets them ask again, it never shuts anybody out. */
@@ -60,7 +66,10 @@ export class BeforeSignIn {
 
   /** Counts a request; the seconds to wait when it is one too many, else 0. */
   ask(req: IncomingMessage, kind: Kind): number {
-    const address = addressOf(req);
+    return this.count(addressOf(req), kind);
+  }
+  /** The same for an address worked out before: a request that has ended by now has none any more, and would count for nobody. */
+  count(address: string | undefined, kind: Kind): number {
     if (!address) return 0;
     const { burst, perSecond } = BEFORE_SIGN_IN[kind], key = `${kind} ${address}`, at = this.now();
     const was = this.left.get(key);

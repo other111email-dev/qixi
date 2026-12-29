@@ -13,6 +13,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, s
 import { threadId } from "node:worker_threads";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { refuseNewerKb } from "./newer.ts";
 import { buildIndex, INDEX_FORMAT, isIgnored, KB_CONFIG_PATH, OWNERSHIP_PATH, parseOwnership, type FileEntry, type Finding, type KbConfig, type KbIndex, type Ownership, type KbPlugin, hashText, readKbConfig } from "@zhinu/kb";
 
 export interface OpenedKb {
@@ -505,7 +506,8 @@ export function forgetKeptOpen(): void {
   keptOpen = undefined;
 }
 
-export { writeNode, writeNodes, writeChecked, type PlannedWrite, fixLinks, writeMetrics, recordWrite, type WriteResult, type OpenFn, type MetricLine } from "./write.ts";
+export { writeNode, writeNodeAlone, writeNodes, writeChecked, type PlannedWrite, fixLinks, writeMetrics, recordWrite, type WriteResult, type OpenFn, type MetricLine } from "./write.ts";
+export { NewerKbError, UnreadableKbError, whyKbShut, newerKb, refuseNewerKb, refuseInNewerKb } from "./newer.ts";
 export { foldersStay, inTurn, sameAsSeen, see, type Seen, untilFresh, writesOf, WRITE_TURN } from "./write-turn.ts";
 
 export { formatShow, formatAbout, formatCheck, formatSearch } from "./format.ts";
@@ -513,6 +515,7 @@ export { formatShow, formatAbout, formatCheck, formatSearch } from "./format.ts"
 /** Create a new knowledge base in a folder (existing files are never overwritten). Returns the files written. */
 export function initKb(rootArg: string, files: Record<string, string>): string[] {
   const root = resolve(rootArg);
+  refuseNewerKb(root);
   mkdirSync(root, { recursive: true });
   const written: string[] = [];
   for (const [rel, text] of Object.entries(files)) {
@@ -534,7 +537,7 @@ export { migrateKbV6, V6_STEPS, runKbStep, kbStepPending, cellFolders, pickMain,
 export { unitFolders, unitHomes, unitHome, newUnitHome, resolveUnitPath } from "./units-home.ts";
 export { agentRuleFiles, agentRulesText } from "./agent-rules.ts";
 export { callOf, isAgentRules, mayWriteRules, RULES_ARE_OWNERS } from "./rule-files.ts";
-export { cellIndex, cellIdentity, cellIdFindings, testbenchNameFindings, testbenchFindings, writeTestbenchesReadmes, testbenchesReadmeTexts, isLibraryPartId, cellFrontMatter, modelNotReportedFindings, duplicateCellIds, findCellByRef, invalidateCellIndex, uniqueCellId, assertCellIdFree, readCellTableText, writeCellTableText, moveCell, type CellEntry, type CellMove } from "./cell-index.ts";
+export { cellIndex, cellIndexOnce, indexReads, cellIdentity, cellIdFindings, testbenchNameFindings, testbenchFindings, writeTestbenchesReadmes, testbenchesReadmeTexts, isLibraryPartId, cellFrontMatter, modelNotReportedFindings, duplicateCellIds, findCellByRef, invalidateCellIndex, uniqueCellId, assertCellIdFree, readCellTableText, writeCellTableText, moveCell, type CellEntry, type CellMove } from "./cell-index.ts";
 export { isLibraryFolder, readLibraryFolderFiles, libraryFolderStamp, writeLibraryFolderFiles, removeLibraryCellFiles, writeLibraryCells, keepMachinePathsLocal, localLibraryPaths } from "./library-folder.ts";
 export { librariesStep, technologiesStep, technologyReadmeFor, LIBRARIES_README_V6, TECHNOLOGIES_README_V6, OLD_LIBRARIES_READMES, OLD_TECHNOLOGIES_READMES } from "./libraries-technologies-v6.ts";
 // Batch 27 night B (Qixi Q0011): the .jsonl files on disk, the qixi merge driver, git-setup, conflicts; the v7 step list.

@@ -1,11 +1,10 @@
 /**
- * Programs of a person's own that work in this Qixi with them (Q0081): Claude Code on their computer, or
+ * Programs of a person's own that work in this Qixi with them (Q0081): a coding agent on their computer, or
  * another that speaks MCP. Each has a key its person makes and ends; what it may do is what they may, at most an
  * editor's (access/gate.ts). People only: an agent makes nobody a way in.
  */
 import type { AiProgram, AiProgramMethods, Actor } from "@zhinu/core";
 import type { Access, Gate, Standing } from "../access/gate.ts";
-import { samePerson } from "../access/store.ts";
 
 type Caller = { actor: Actor; access?: Access };
 type Handlers = { [M in keyof AiProgramMethods]: (p: AiProgramMethods[M]["params"], c: Caller) => AiProgramMethods[M]["result"] };
@@ -19,7 +18,7 @@ export function programHandlers(host: { gate(): Gate | undefined; standing(c: Ca
   };
   const list = (gate: Gate, person: string) => {
     const url = gate.addresses()[0];
-    const programs = gate.store.list().devices.filter((d) => d.program && samePerson(d.person, person)).map((d): AiProgram => ({ id: d.id, name: d.label, at: d.at, lastSeen: d.lastSeen }));
+    const programs = gate.store.programs(person).map(({ heard, ...p }): AiProgram => ({ ...p, ...(heard ? { lastSeen: heard } : {}) }));
     return { programs, ...(url ? { url: `${url}/mcp` } : {}) };
   };
   return {
@@ -29,9 +28,13 @@ export function programHandlers(host: { gate(): Gate | undefined; standing(c: Ca
     },
     "ai.program.add": ({ name }, c) => {
       const { gate, person } = who(c);
-      const { id, key, at } = gate.store.addProgram(person, typeof name === "string" && name.trim() ? name : "Claude Code");
+      const { id, key, at } = gate.store.addProgram(person, typeof name === "string" && name.trim() ? name : "Claude Code", c.access?.device);
       const l = list(gate, person);
       return { program: l.programs.find((p) => p.id === id) ?? { id, name: String(name), at }, key, ...(l.url ? { url: l.url } : {}) };
+    },
+    "ai.program.code": (_p, c) => {
+      const { gate, person } = who(c), { url } = list(gate, person);
+      return { ...gate.store.setupCode(person, c.access!.device!), ...(url ? { url } : {}) };
     },
     "ai.program.end": ({ id }, c) => {
       const { gate, person } = who(c);
