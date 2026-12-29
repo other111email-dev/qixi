@@ -410,14 +410,33 @@ await check("a minute in another app, and the server ended the connection: back 
 });
 
 await check("another site opens in the phone's browser, not in the app, and only when somebody touched the page", async () => {
-  for (const url of ["https://example.com/", "mailto:a@example.com", `${APP}://icon`]) {
+  const quiet = async (code: string) => {
     await inside();
     await sleep(6000); // a touch counts for five seconds
-    await page(`(setTimeout(() => location.assign(${JSON.stringify(url)}), 50), 1)`, false);
-    await sleep(3000);
-    same(`in front after ${url} without a touch`, front(), APP);
+    await page(`(setTimeout(() => ${code}, 50), 1)`, false);
+  };
+  const stays = async (after: string) => {
+    same(`in front after ${after}`, front(), APP);
     same("the page", await page(`location.origin`, false), q.base);
+  };
+  // As when the server took long: nothing opens by itself, and the person is asked.
+  for (const [code, asks] of [[`location.assign("https://example.com/")`, /^Open example\.com\?$/], [`window.open("https://example.com/", "_blank", "noopener")`, /^Open example\.com\?$/], [`location.assign("mailto:a@example.com")`, /^Open mailto:a@example\.com\?$/]] as const) {
+    await quiet(code);
+    await see(asks);
+    await stays(code);
+    if (/window/.test(code)) shot("a-late-link");
+    await tap(/^Cancel$/i, /Button/);
+    await sleep(1500);
+    await stays(`Cancel after ${code}`);
   }
+  await quiet(`window.open("https://example.com/", "_blank", "noopener")`);
+  await see(/^Open example\.com\?$/);
+  await tap(/^Open$/i, /Button/);
+  await until("the browser", () => front() === "com.android.chrome");
+  start();
+  await quiet(`location.assign("${APP}://icon")`);
+  await sleep(3000);
+  await stays("the icon's address without a touch");
   await page(`(window.open("https://example.com/", "_blank", "noopener"), 1)`);
   await until("the browser", () => front() === "com.android.chrome");
   start();
@@ -440,6 +459,20 @@ await check("camera and microphone: the app asks for this server, Android for th
   await see(/record audio/i);
   await tap(/while using the app/i, /Button/);
   same("what the page got", await until("an answer", () => page<string>(`window.got`)), "audio,video");
+});
+
+await check("a copied key: where the page may not read it, Qixi knows beforehand, and pasting into a box works", async () => {
+  const key = "copied-key-0123456789";
+  await page(`navigator.clipboard.writeText(${JSON.stringify(key)}).then(() => 1)`);
+  const read = await page<string>(`navigator.clipboard.readText().then((t) => "read: " + t, (e) => "refused: " + e.name)`);
+  const says = await page<string>(`navigator.permissions.query({ name: "clipboard-read" }).then((p) => p.state, (e) => e.name)`);
+  console.log(`      the page reading what was copied: ${read}; its permission says: ${says}`);
+  // Gemini's page (Q0210) shows Paste unless the permission says no: then reading must work.
+  if (says !== "denied" && !read.startsWith("read: ")) throw new Error(`Paste is offered (${says}) and doesn't work (${read})`);
+  await page(`(() => { const i = document.createElement("input"); i.type = "password"; i.id = "try-paste"; i.style = "position:fixed;top:40%;left:10%;z-index:99999"; document.body.append(i); i.focus(); return 1; })()`);
+  sh("input keyevent KEYCODE_PASTE");
+  same("pasted into a box", await until("something pasted", () => page<string>(`document.querySelector("#try-paste").value`)), key);
+  await page(`(document.querySelector("#try-paste").remove(), 1)`);
 });
 
 await check("a file of the phone's goes to the page once it is chosen", async () => {

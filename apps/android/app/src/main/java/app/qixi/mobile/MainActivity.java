@@ -116,7 +116,7 @@ public final class MainActivity extends Activity {
     private ValueCallback<Uri[]> files;
     private Uri photo;
     private PermissionRequest asks;
-    private AlertDialog question, iconBox;
+    private AlertDialog question, iconBox, leaves;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -279,6 +279,8 @@ public final class MainActivity extends Activity {
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
+        // Else the web view drops window.open without a word once a touch is five seconds old. No window opens: it all comes to shouldOverrideUrlLoading.
+        s.setJavaScriptCanOpenWindowsAutomatically(true);
         s.setUseWideViewPort(true);
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setAllowFileAccess(false);
@@ -348,10 +350,13 @@ public final class MainActivity extends Activity {
             else if (url.startsWith("https://accounts.google.com/o/oauth2/") || url.startsWith("https://github.com/login/oauth/authorize")) {
                 // A server from before it knew this app: what comes back would end in the phone's browser.
                 tell(R.string.google_title, getString(R.string.google_why));
-            } else if (!request.hasGesture()) {
-                // Nobody touched the page just now: it opens no other app by itself.
-            } else if (url.equals("app.qixi.mobile://icon")) addIcon(); // from QixiApp/2 on
-            else if (scheme.equals("https") || scheme.equals("http") || scheme.equals("mailto") || scheme.equals("tel")) outside(uri, false);
+            } else if (url.equals("app.qixi.mobile://icon")) {
+                if (request.hasGesture()) addIcon(); // from QixiApp/2 on
+            } else if (scheme.equals("https") || scheme.equals("http") || scheme.equals("mailto") || scheme.equals("tel")) {
+                // Nobody touched the page just now, or the server took longer than a touch counts (five seconds): the person says.
+                if (request.hasGesture()) outside(uri, false);
+                else askOutside(uri);
+            }
             return true;
         }
 
@@ -627,6 +632,18 @@ public final class MainActivity extends Activity {
         } catch (ActivityNotFoundException e) {
             toast(R.string.no_app);
         }
+    }
+
+    /** One question at a time, whatever the page does. */
+    private void askOutside(Uri uri) {
+        if (leaves != null && leaves.isShowing()) return;
+        String to = uri.getHost() == null ? uri.toString() : uri.getHost();
+        leaves = new AlertDialog.Builder(this)
+            .setTitle(getString(R.string.leave_title, to.length() > 80 ? to.substring(0, 80) + "…" : to))
+            .setMessage(R.string.leave_why)
+            .setPositiveButton(R.string.open, (d, w) -> outside(uri, false))
+            .setNegativeButton(R.string.cancel, null)
+            .show();
     }
 
     // ---- what lies over the page: opening, away, which server ----

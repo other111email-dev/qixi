@@ -142,9 +142,9 @@ test("in the app with Google: back in the same page, or, where Google's page lay
 
   const app = await phone(q!, IPHONE, true);
   await app.goto(q!.base);
-  // Google's page in a window of its own, sharing the app's cookies: the app's page stays where it is.
+  // Google's page in a window of its own, sharing the app's cookies: the app's page stays where it is. "aborted": any other failure would show the browser's error page in it.
   let to = "";
-  await app.route("**/google/authorize**", (r) => ((to = r.request().url()), r.abort()));
+  await app.route("**/google/authorize**", (r) => ((to = r.request().url()), r.abort("aborted")));
   await app.getByRole("button", { name: "Sign in with Google" }).click();
   await expect.poll(() => to).not.toBe("");
   await app.unroute("**/google/authorize**");

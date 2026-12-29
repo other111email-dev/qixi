@@ -142,9 +142,12 @@ test("the owner opens an AI to Mei with a limit; she reaches it, gets more, and 
   await ai.getByRole("combobox", { name: "AI", exact: true }).selectOption({ label: "Server AI: Sonnet 5.6" });
   await expect(ai).toContainText("Ben sees how much you use");
   const box = mei.locator(".chat textarea");
-  for (const [text, used] of [["hello one", "66%"], ["hello two", "100%"]] as const) {
-    await box.fill(text);
-    await box.press("Enter");
+  // The first is the button over the welcome: the tour in this chat (Q0127).
+  for (const [text, used] of [["Start the Qixi tour", "66%"], ["hello two", "100%"]] as const) {
+    if (text === "hello two") {
+      await box.fill(text);
+      await box.press("Enter");
+    } else await mei.locator(".chat").getByRole("button", { name: "Show me round" }).click();
     await expect(mei.locator(".chat .msg-ai", { hasText: `heard:` }).filter({ hasText: text })).toBeVisible({ timeout: 30_000 });
     // Counted, so the answer is over.
     await expect(ai).toContainText(used);
@@ -158,7 +161,7 @@ test("the owner opens an AI to Mei with a limit; she reaches it, gets more, and 
   // The owner reads it first on the page, and none of what she wrote.
   await expect(ben.getByRole("group", { name: "Needs a look" }).first()).toContainText("Mei has used up today's AI credits for Sonnet 5.6, and asks for more.", { timeout: 15_000 });
   await ben.getByRole("button", { name: "What Mei can use" }).click();
-  await expect(ben.locator("body")).not.toContainText("hello one");
+  await expect(ben.locator("body")).not.toContainText("hello two");
   await fits(ben, "docked at 1360 px");
   await both(ben, "4-server-page");
   await ben.setViewportSize({ width: 1024, height: 768 });
@@ -176,8 +179,8 @@ test("the owner opens an AI to Mei with a limit; she reaches it, gets more, and 
   // An own program: a key, shown once in the command to run.
   await ai.getByRole("combobox", { name: "AI", exact: true }).selectOption({ label: "My own coding agent (Claude Code, Codex…)" });
   await both(mei, "5-mei-own-program");
+  await ai.getByRole("button", { name: "More", exact: true }).click();
   await expect(ai).toContainText("It may do here what you may.");
-  await ai.getByRole("button", { name: "Set it up by hand" }).click();
   await ai.getByRole("button", { name: "Make a key and show me how" }).click();
   await expect(ai.getByLabel("Command", { exact: true })).toHaveValue(/^claude mcp add --transport http qixi /);
 });
@@ -189,7 +192,7 @@ test("the chat's first words, for someone without an AI and for someone who may 
   await ben.getByRole("tab", { name: /^Server/ }).click();
   const kimLink = await invited(ben, "Kim", "Editor"), annLink = await invited(ben, "Ann", "Viewer");
   const kim = await signIn(browser, kimLink), hers = kim.locator(".chat-welcome");
-  await expect(hers).toContainText("Your chat has no AI yet. Choose one in the list at the top of this chat (Choose an AI under the message box opens and closes it): a key of your own, or a coding agent of your own (Claude Code, Codex…). Or ask whoever invited you");
+  await expect(hers).toContainText("Your chat has no AI yet. Choose one in the list at the top of this chat (Choose an AI under the message box opens and closes it): Gemini free with your Google account, a key of your own, or a coding agent of your own (Claude Code, Codex…). Or ask whoever invited you");
   await expect(hers).not.toContainText("choose a model");
   await both(kim, "6-first-words-no-ai");
   const ann = await signIn(browser, annLink), looks = ann.locator(".chat-welcome");
@@ -253,7 +256,7 @@ test("the chat's first words, for someone without an AI and for someone who may 
   const list = ben.locator(".chat").getByRole("combobox", { name: "AI", exact: true });
   // Not a server (Q0059): "this computer" is the owner's. Whatever anybody else has here, they have too (Q0081 point 7).
   await expect(list.locator("optgroup").first()).toHaveAttribute("label", "From this server");
-  await expect(list.locator('optgroup[label="Your own"] option')).toHaveText(["This computer's own, as set below", "Anthropic API, my key", "OpenAI-compatible, my key", "My own coding agent (Claude Code, Codex…)"]);
+  await expect(list.locator('optgroup[label="Your own"] option')).toHaveText(["Gemini, free with your Google account", "This computer's own, as set below", "Anthropic API, my key", "OpenAI-compatible, my key", "My own coding agent (Claude Code, Codex…)"]);
   // How the list looks when it is open: a browser's own pop-up isn't in a picture of the page.
   await list.evaluate((l: HTMLSelectElement) => (l.size = 10));
   await ben.locator(".chat").screenshot({ path: `${SHOTS}/list-on-ones-own-computer.png` });

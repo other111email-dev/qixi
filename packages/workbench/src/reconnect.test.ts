@@ -237,3 +237,176 @@ it("popped-out windows hold the page, which would close them; it goes when the l
     if (how === "typed, then closed") expect(m.lostNow()!.words).toBe(m.BACK);
   }
 });
+
+it("somebody comes back to the page: asked at once whatever the pause was, not spoken of for two seconds, and never slower the more often they come", async () => {
+  answer = () => json(200, {});
+  // Gone while it was away, and the page hears of it only now; three times within the time in which a page's own reloads wait longer.
+  for (let i = 0; i < 3; i++) {
+    reload.mockClear();
+    const m = await load();
+    on["visibilitychange"]!();
+    await vi.advanceTimersByTimeAsync(300);
+    m.connectionLost();
+    expect([m.lostNow()!.words, m.lineSays()]).toEqual([m.CONNECTING, undefined]);
+    await vi.advanceTimersByTimeAsync(20);
+    expect(reload).toHaveBeenCalledTimes(1);
+  }
+  // Lost while nobody looked, long ago: the pauses had grown to half a minute.
+  reload.mockClear();
+  store.clear();
+  answer = () => { throw new TypeError("fetch failed"); };
+  const m = await load(), page = document as { visibilityState: string };
+  page.visibilityState = "hidden";
+  m.connectionLost();
+  await vi.advanceTimersByTimeAsync(100_000);
+  expect([m.lostNow()!.words, m.lineSays()]).toEqual([m.LOST, undefined]); // nobody looks: nothing to flash up when they do
+  page.visibilityState = "visible";
+  asked = [];
+  on["visibilitychange"]!();
+  expect(m.lineSays()).toBeUndefined();
+  await vi.advanceTimersByTimeAsync(1100); // the radio isn't there for the first question
+  expect(asked).toHaveLength(2);
+  expect(m.lineSays()).toBeUndefined();
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(m.lineSays()!.words).toBe(m.CONNECTING);
+  answer = () => json(200, {});
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(reload).toHaveBeenCalledTimes(1);
+});
+
+it("a page the browser had put aside whole counts as come back, its first showing doesn't; a question that hung since then holds nothing up", async () => {
+  let open!: (r: Response) => void;
+  const m = await load();
+  on["pageshow"]!({ persisted: false });
+  m.connectionLost();
+  expect(m.lostNow()!.words).toBe(m.LOST);
+  vi.stubGlobal("fetch", () => (asked.push(Date.now()), new Promise<Response>((ok) => (open = ok))));
+  await vi.advanceTimersByTimeAsync(1100);
+  expect(asked).toHaveLength(1);
+  const old = open;
+  on["pageshow"]!({ persisted: true });
+  await vi.advanceTimersByTimeAsync(1);
+  expect(asked).toHaveLength(2);
+  old(new Response("too late", { status: 500 }));
+  open(json(200, {}));
+  await vi.advanceTimersByTimeAsync(1);
+  expect(reload).toHaveBeenCalledTimes(1);
+});
+
+it("what takes a moment to put away is waited for; after twenty seconds the page stays, with its button", async () => {
+  for (const ends of [true, false]) {
+    reload.mockClear();
+    store.clear();
+    const m = await load();
+    let is: boolean | "wait" = "wait";
+    m.keepOverReload({ keep: () => is });
+    answer = () => json(200, {});
+    m.connectionLost();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(reload).not.toHaveBeenCalled();
+    expect(m.lostNow()!.button).toBeUndefined();
+    if (ends) is = true;
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(reload).toHaveBeenCalledTimes(ends ? 1 : 0);
+    if (!ends) expect(m.lostNow()!.words).toBe(m.BACK);
+  }
+});
+
+it("a photo being taken for the page: no reload while the camera is in front, nor before the photo has come", async () => {
+  const m = await load(), file = { target: { matches: (q: string) => q === 'input[type="file"]' } };
+  answer = () => json(200, {});
+  (on["click"] as (e: unknown) => void)(file);
+  m.connectionLost();
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(reload).not.toHaveBeenCalled();
+  on["visibilitychange"]!();
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(reload).not.toHaveBeenCalled();
+  on["change"]!();
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(reload).toHaveBeenCalledTimes(1);
+});
+
+it("a list of files opened right after coming back isn't reloaded away", async () => {
+  const { connectionLost } = await load();
+  answer = () => json(200, {});
+  on["visibilitychange"]!();
+  await vi.advanceTimersByTimeAsync(1000);
+  on["click"]!({ target: { matches: () => true } });
+  await vi.advanceTimersByTimeAsync(10_000);
+  connectionLost();
+  await vi.advanceTimersByTimeAsync(20_000);
+  expect(reload).not.toHaveBeenCalled();
+  on["change"]!();
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(reload).toHaveBeenCalledTimes(1);
+});
+
+it("the server is away again when Reload is pressed: said, also when the line went while nobody looked", async () => {
+  const m = await load(), doc = document as { visibilityState: string };
+  doc.visibilityState = "hidden";
+  on["input"]!({ target: { closest: () => null } });
+  answer = () => json(200, {});
+  m.connectionLost();
+  await vi.advanceTimersByTimeAsync(4000);
+  doc.visibilityState = "visible";
+  on["visibilitychange"]!();
+  answer = () => { throw new TypeError("fetch failed"); };
+  m.lineSays()!.button!.run();
+  await vi.advanceTimersByTimeAsync(100);
+  expect(m.lineSays()?.words).toBe(m.LOST);
+});
+
+it("the camera and a microphone in use hold the page for as long as they are open, and it goes by itself after", async () => {
+  const { connectionLost, pageBusy } = await load();
+  answer = () => json(200, {});
+  const done = pageBusy(), other = pageBusy();
+  connectionLost();
+  await vi.advanceTimersByTimeAsync(60_000);
+  done();
+  done();
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(reload).not.toHaveBeenCalled();
+  other();
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(reload).toHaveBeenCalledTimes(1);
+});
+
+it("says before Reload what it would lose, and lets those who can't keep it do what they can", async () => {
+  const m = await load(), did: string[] = [];
+  m.keepOverReload({ keep: () => false, leave: () => void did.push("leave"), lose: () => void did.push("lose"), loses: () => "the photos and files in the chat" });
+  m.keepOverReload({ keep: () => true, leave: () => void did.push("kept") });
+  answer = () => json(200, {});
+  m.connectionLost();
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(m.lineSays()?.words).toMatch(/^Qixi is back\. .*the photos and files in the chat/);
+  m.lineSays()!.button!.run();
+  await vi.advanceTimersByTimeAsync(100);
+  expect([did, reload.mock.calls.length]).toEqual([["lose", "kept"], 1]);
+});
+
+it("the browser asks whether to leave and the person stays: closing the page asks again", async () => {
+  const m = await load(), did: string[] = [];
+  m.keepOverReload({ keep: () => true, leave: () => void did.push("leave"), stay: () => void did.push("stay") });
+  answer = () => json(200, {});
+  reload.mockImplementation(() => on["beforeunload"]?.({ defaultPrevented: false }));
+  m.connectionLost();
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(did).toEqual(["leave"]); // nothing was asked: it goes
+  on["beforeunload"]!({ defaultPrevented: true });
+  await vi.advanceTimersByTimeAsync(10);
+  expect(did).toEqual(["leave", "stay"]);
+});
+
+it("words that come in without a key, by dictation or a swipe, aren't cut off", async () => {
+  const { connectionLost } = await load();
+  answer = () => json(200, {});
+  connectionLost();
+  for (let i = 0; i < 20; i++) {
+    on["input"]!({ target: { closest: () => ({}) } });
+    await vi.advanceTimersByTimeAsync(500);
+  }
+  expect(reload).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(reload).toHaveBeenCalledTimes(1);
+});

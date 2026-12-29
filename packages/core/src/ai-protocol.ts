@@ -116,7 +116,8 @@ export interface AiState {
 }
 
 /** How a person's own AI is reached. */
-export type AiOwnKind = "anthropic" | "compat";
+/** `gemini`: Google's Gemini with a key of the person's Google account; Qixi knows its address and picks the model (Q0210). */
+export type AiOwnKind = "anthropic" | "compat" | "gemini";
 
 export interface AiOwn {
   kind: AiOwnKind;
@@ -131,10 +132,10 @@ export interface AiOwn {
 }
 
 /**
- * What a chat uses: `server:<id>`, their own (`own:anthropic`, `own:compat`), `program` (their Claude Code or another
+ * What a chat uses: `server:<id>`, their own (`own:anthropic`, `own:compat`, `own:gemini`), `program` (their Claude Code or another
  * MCP program, which answers on their own computer), `none`, or (owners) `computer`: this computer's choice (chat.json).
  */
-export type AiChoice = `server:${string}` | "own:anthropic" | "own:compat" | "program" | "none" | "computer";
+export type AiChoice = `server:${string}` | `own:${AiOwnKind}` | "program" | "none" | "computer";
 
 export interface AiMine {
   choice: AiChoice;
@@ -153,6 +154,8 @@ export interface AiMine {
   ready: boolean;
   /** Where Anthropic keys are sent when the server sends them somewhere else than to Anthropic (ANTHROPIC_BASE_URL). */
   anthropicAt?: string;
+  /** The same for Gemini keys (QIXI_GEMINI_URL). */
+  geminiAt?: string;
 }
 
 /** A program of a person's own (Claude Code, another MCP program) that may connect as them. */

@@ -32,6 +32,8 @@ export interface ModelAccess {
   host?: string;
   /** The model takes an effort setting (Anthropic models differ). Undefined: send none. */
   effort?: boolean;
+  /** Google's service, by its OpenAI-compatible address (Q0210). */
+  google?: boolean;
 }
 
 /** How the agent is named in provenance. */
@@ -133,7 +135,7 @@ export function createModel(c: ChatConfig, host?: ClaudeCodeHost, access?: Model
   if (access) {
     if (!c.model) throw new Error("Choose a model first.");
     if (c.provider === "anthropic") return new AnthropicModel({ model: c.model, fallbacks: false, access });
-    if (c.provider === "openai-compatible") return new OpenAICompatModel({ baseUrl: "http://server-ai.invalid/v1", model: c.model, name: access.name, fetch: access.fetch });
+    if (c.provider === "openai-compatible") return new OpenAICompatModel({ baseUrl: "http://server-ai.invalid/v1", model: c.model, name: access.name, fetch: access.fetch, ...(access.google ? { google: true } : {}) });
     throw new Error("Claude Code isn't available here");
   }
   if (c.provider === "claude-code") {
@@ -152,7 +154,7 @@ export function createModel(c: ChatConfig, host?: ClaudeCodeHost, access?: Model
   if (c.provider === "anthropic") return new AnthropicModel({ model: c.model || "claude-opus-5-5", ...(c.effort ? { effort: c.effort } : {}) });
   if (!c.model) throw new Error("Choose a model first (none of the local server's models is selected).");
   const key = process.env.ZHINU_OPENAI_API_KEY;
-  return new OpenAICompatModel({ baseUrl: c.baseUrl ?? DEFAULT_CONFIG.baseUrl!, model: c.model, ...(key ? { apiKey: key } : {}) });
+  return new OpenAICompatModel({ baseUrl: c.baseUrl ?? DEFAULT_CONFIG.baseUrl!, model: c.model, ...(safeHost(c.baseUrl ?? "") === "generativelanguage.googleapis.com" ? { google: true } : {}), ...(key ? { apiKey: key } : {}) });
 }
 
 export class ChatAgent {

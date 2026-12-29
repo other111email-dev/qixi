@@ -739,14 +739,14 @@ describe("the phone's app, with the phone's own browser", () => {
     expect((await Promise.all([1, 2, 3].map(() => b.ask("/sign-in", { post: { app: ask } })))).map((r) => r.status).sort()).toEqual([200, 400, 400]);
     // Further tries count for whoever makes them, as a stranger's do.
     const seen = new Set<number>();
-    for (let i = 0; i < 100; i++) seen.add((await b.ask("/sign-in", { post: { app: ask } })).status);
+    for (let i = 0; i < BEFORE_SIGN_IN.signIn.burst + 20; i++) seen.add((await b.ask("/sign-in", { post: { app: ask } })).status);
     expect([...seen].sort()).toEqual([400, 429]);
   });
   it("an account that Google doesn't confirm an address of is never asked about in the app: nobody could tell whose it is", async () => {
     const code = invite("Nameless");
     there.is = { sub: "app-9", id: 9101, email: "evil@example.com", login: "evil", verified: false };
     const app = new AppWindow(), r = await app.code(await outside(await app.ask1({ code })));
-    expect([r.status, r.body.includes("Add it"), r.body.includes("hasn't confirmed")]).toEqual([403, false, true]);
+    expect([r.status, r.body.includes("Add it"), /hasn&#39;t confirmed an address/.test(r.body)]).toEqual([403, false, true]);
     expect((await app.ask("/sign-in", { post: { add: true } })).status).toBe(400);
     expect(store.accounts().some((a) => a.person === "Nameless")).toBe(false);
     // The invitation still works.

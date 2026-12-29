@@ -19,6 +19,8 @@
     <string name="google_why">This Qixi server can\'t sign you in with an account inside the app until it is updated. Copy an invitation link and paste it on the sign-in page instead.</string>
     <string name="not_ours_title">Not signed in</string>
     <string name="not_ours_why">That sign-in was for another Qixi server, so the app didn\'t give it to %1$s. If you didn\'t expect that, don\'t sign in here: %1$s may have sent you there to get in with your account.</string>
+    <string name="leave_title">Open %1$s?</string>
+    <string name="leave_why">The page wants to open this outside Qixi.</string>
     <string name="icon_title">Put Qixi on the home screen?</string>
     <string name="icon_why">An icon to open it with. If there is one already, you don\'t need another.</string>
     <string name="icon_yes">Add icon</string>

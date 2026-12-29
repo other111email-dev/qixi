@@ -24,7 +24,9 @@ export interface AccessHandlerHost {
 const NO_LAN = "Only this computer reaches this Qixi now. For phones and computers on the same Wi-Fi, start it with ZHINU_LAN=1 (e.g. ZHINU_LAN=1 pnpm --filter @zhinu/web dev), then make the link.";
 
 export function accessMe(c: AccessCaller, standing: Standing | undefined, gate: Gate | undefined): AccessMe {
+  const id = c.actor.kind === "human" ? gate?.store.personId(c.actor.id) : undefined;
   return {
+    ...(id !== undefined ? { id } : {}),
     person: c.actor.kind === "human" ? c.actor.id : (c.actor.onBehalfOf ?? c.actor.id),
     level: standing?.level ?? "viewer", via: c.access?.via ?? "open", signIn: !!gate?.signIn, ...(c.access?.device ? { device: c.access.device } : {}),
     ...(standing?.keeps ? { keeps: true as const } : {}),
