@@ -5,7 +5,7 @@
 import { SHARE_CACHE, SHARE_KEPT_MS, SHARE_PATH, type ShareKept } from "@zhinu/core";
 
 export type SharedIn =
-  | { from: "web"; files: File[]; text?: string }
+  | { from: "web"; files: File[]; text?: string; /** Nobody was signed in when it came. */ before?: true }
   /** Not here yet: `n` files, all of one kind or not. */
   | { from: "app"; n: number; kind: "image" | "pdf" | "file" }
   | { from: "nowhere"; why: string };
@@ -47,7 +47,7 @@ export async function lookShared(said: URLSearchParams | undefined, person: stri
     const r = await c.match(`${SHARE_PATH}file/${i}`), b = await r?.blob();
     if (b) files.push(new File([b], name, { type: r!.headers.get("content-type") ?? b.type }));
   }
-  return files.length ? { from: "web", files, ...(kept.text ? { text: kept.text } : {}) } : none;
+  return files.length ? { from: "web", files, ...(kept.text ? { text: kept.text } : {}), ...(kept.for === undefined ? { before: true as const } : {}) } : none;
 }
 
 export type Kind = "image" | "pdf" | "file";

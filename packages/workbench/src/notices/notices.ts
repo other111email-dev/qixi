@@ -177,5 +177,5 @@ export async function beginNotices(person: string | undefined): Promise<void> {
 
 /** Signed out: nothing is shown here any more, and no file waits for whoever signs in next. */
 export async function forgetNotices(): Promise<void> {
-  await Promise.allSettled([unsubscribe(), "caches" in window ? caches.delete(SHARE_CACHE) : undefined]);
+  await Promise.allSettled([unsubscribe(), "caches" in globalThis ? caches.delete(SHARE_CACHE) : undefined]);
 }

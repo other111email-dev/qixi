@@ -19,12 +19,13 @@ const word = takeShareWord();
 
 export function SharedIn({ client, person, edits, owner, open }: { client: SessionClient; person: string | undefined; edits: boolean; owner: boolean; /** As a file dropped on the page. */ open(files: File[]): void }) {
   const z = useZhinu(), [shared, setShared] = useState<Shared>(), [busy, setBusy] = useState(false), [error, setError] = useState<string>();
-  const input = useRef<HTMLInputElement>(null), wants = useRef<Where>("chat"), first = useRef<HTMLButtonElement>(null);
+  const input = useRef<HTMLInputElement>(null), wants = useRef<Where>("chat"), first = useRef<HTMLButtonElement & HTMLHeadingElement>(null);
   useEffect(() => {
     let live = true;
     lookShared(word, person).then((s) => live && setShared(s), () => undefined);
     return () => { live = false; };
   }, [person]);
+  // On the question, not on a button: a key pressed at the wrong moment puts nothing anywhere.
   useEffect(() => first.current?.focus(), [shared]);
   if (!shared) return null;
   const close = () => {
@@ -47,7 +48,9 @@ export function SharedIn({ client, person, edits, owner, open }: { client: Sessi
     if (where === "chat") {
       if (kinds.has("file")) throw new Error("The message takes pictures and PDFs");
       showChat();
+      const was = new Set(chatStore.pending);
       await chatStore.addImages(files, "file");
+      if (!chatStore.pending.some((a) => !was.has(a))) throw new Error("It couldn't be read, so nothing was added to the message. It is still here: choose another place, or leave it");
     } else if (where === "board") {
       if (kinds.size !== 1 || !kinds.has("image")) throw new Error("A whiteboard takes pictures");
       const shapes = [];
@@ -76,7 +79,7 @@ export function SharedIn({ client, person, edits, owner, open }: { client: Sessi
       close();
     } catch (e) {
       // From the app they come once: they are here now, so another place can still be chosen.
-      setShared({ from: "web", files });
+      setShared({ ...(shared.from === "web" ? shared : { from: "web" as const }), files });
       setError(plainError(e));
     }
     setBusy(false);
@@ -94,16 +97,17 @@ export function SharedIn({ client, person, edits, owner, open }: { client: Sessi
   return (
     <div className="help-back">
       <div className="help" role="dialog" aria-modal="true" aria-label="Shared to Qixi" data-testid="shared-in">
-        <h3>Where to put it?</h3>
-        <p><b>{what}</b>, shared from another app.{n > IN_CHAT && chat && ` The message takes the first ${IN_CHAT}.`}</p>
+        <h3 ref={first} tabIndex={-1}>Where to put it?</h3>
+        <p><b>{what}</b>, shared from another app{shared.from === "web" && shared.before ? ", before anybody signed in here" : ""}.{n > IN_CHAT && chat && ` The message takes the first ${IN_CHAT}.`}</p>
         {shared.from === "web" && shared.text && <p className="muted">With it came: <span style={{ overflowWrap: "anywhere" }}>{shared.text}</span></p>}
         <div className="chat-actions">
-          {chat && <button ref={first} className="mini primary" disabled={busy} onClick={() => choose("chat")}>In the chat message</button>}
+          {chat && <button className="mini primary" disabled={busy} onClick={() => choose("chat")}>In the chat message</button>}
           {kind === "image" && edits && cell && <button className="mini" disabled={busy} onClick={() => choose("board")}>On a new whiteboard of {cell}</button>}
           {kind === "pdf" && n === 1 && owner && <button className="mini" disabled={busy} onClick={() => choose("sheet")}>In the library, as a datasheet</button>}
           {kind !== "image" && <button className="mini" disabled={busy} onClick={() => choose("open")}>{kind === "pdf" ? "Only open it" : "Open or import it"}</button>}
           <button className="mini" disabled={busy} onClick={close}>Leave it</button>
         </div>
+        <p className="muted">If you didn't share this, leave it.</p>
         {chat && <p className="muted">In the message it waits until you send it; no AI sees it before.</p>}
         {kind === "image" && !edits && <p className="muted">You may look here but not change cells, so it can only go into your message.</p>}
         {kind === "image" && edits && !cell && <p className="muted">With a cell open, a picture can also go on a whiteboard of it.</p>}

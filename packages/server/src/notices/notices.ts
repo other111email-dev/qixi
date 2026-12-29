@@ -5,13 +5,13 @@
  *  - A browser gives an address at its maker's push service (Web Push); the text goes there encrypted (webpush.ts).
  *  - The Android app asks this server itself, and nobody else hears of it.
  *  - Each belongs to a signed-in browser or app. With that it goes: signed out, removed, or somebody else signed in there.
- *  - Addresses come from browsers, so they are strangers' words: https, a public host by name, the usual port, no redirect.
+ *  - Addresses come from browsers, so they are strangers' words: https at a browser maker's push service and nowhere else
+ *    (`PUSH_HOSTS`), told apart before any name is looked up, so nobody makes this server ask for a name of theirs.
  *
  * `<config>/notices.json` (0600) has them and this server's key. What the app hasn't fetched is only in memory.
  */
-import { mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync } from "node:fs";
 import { join } from "node:path";
-import { isIP } from "node:net";
 import { KB_ID, NOTICE_KINDS, type NoticeKind, type NoticesAsk, type NoticesMine, type NoticesNews, LOOKING_S } from "@zhinu/core";
 import { z } from "zod";
 import { SOURCE_REPO } from "../about.ts";
@@ -51,12 +51,15 @@ const File = z.object({
   schemaVersion: z.literal(1),
   /** This server's private key for Web Push (a JWK). */
   key: z.record(z.string(), z.unknown()),
-  places: z.array(z.object({ device: z.string(), person: z.string(), way: z.enum(["web", "app"]), to: To.optional(), kinds: Kinds, names: z.boolean(), at: z.string() })),
+  places: z.array(z.object({ device: z.string(), person: z.string(), way: z.enum(["web", "app"]), to: To.optional(), kinds: Kinds, names: z.boolean(), at: z.string() }).refine((p) => p.way === "app" || p.to !== undefined, "a browser has an address")),
 });
 type File = z.infer<typeof File>;
 type Place = File["places"][number];
 
-/** An address a browser gave: https at a host on the internet with a name, nothing else in it. What the name leads to is checked when it is used. */
+/** Where browsers' makers take messages, from their own pages (linked in Q0260). `.` first: any name under it too. */
+const PUSH_HOSTS = ["fcm.googleapis.com", "updates.push.services.mozilla.com", ".push.apple.com", ".notify.windows.com"];
+
+/** An address a browser gave: https at one of these, or at an origin the owner listed, nothing else in it. Asks nobody. */
 export function goodEndpoint(raw: unknown, allowed: readonly string[] = []): raw is string {
   if (typeof raw !== "string" || raw.length > 1000) return false;
   let u: URL;
@@ -67,8 +70,7 @@ export function goodEndpoint(raw: unknown, allowed: readonly string[] = []): raw
   }
   if (u.username || u.password || u.hash) return false;
   if (allowed.includes(u.origin)) return true;
-  const host = u.hostname.toLowerCase().replace(/\.$/, "");
-  return u.protocol === "https:" && u.port === "" && !host.startsWith("[") && !isIP(host) && host.includes(".") && !/\.(local|localhost|internal|home|lan|test|arpa)$/.test(host);
+  return u.protocol === "https:" && u.port === "" && PUSH_HOSTS.some((h) => (h.startsWith(".") ? u.hostname.endsWith(h) : u.hostname === h));
 }
 
 export interface NoticesOptions {
@@ -112,9 +114,16 @@ export class Notices {
     if (this.data) return this.data;
     const at = join(this.o.dir, "notices.json");
     try {
-      return (this.data = File.parse(JSON.parse(readFileSync(at, "utf8"))));
+      const f = File.parse(JSON.parse(readFileSync(at, "utf8")));
+      publicKey(f.key);
+      return (this.data = f);
     } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== "ENOENT") console.error("Qixi: notices.json can't be read, so notifications start anew: each browser has to turn them on again");
+      if ((e as NodeJS.ErrnoException).code !== "ENOENT") {
+        // Damaged, or a newer Qixi's: never written over. Can't it be moved, nothing is turned on or sent.
+        const aside = `${at}.set-aside-${this.now()}`;
+        renameSync(at, aside);
+        console.error(`Qixi: notices.json can't be read, so it is kept as ${aside} and notifications start anew: each browser has to turn them on again`);
+      }
     }
     return (this.data = { schemaVersion: 1, key: makeKey() as Record<string, unknown>, places: [] }); // written with the first place
   }
@@ -267,11 +276,13 @@ export class Notices {
   }
 
   private async push(p: Place, n: NoticesNews["notices"][number], again = true): Promise<void> {
-    const to = p.to as PushTo, host = new URL(to.endpoint).host;
+    const to = p.to as PushTo;
+    let host = "a push service";
     const still = () => this.data?.places.some((x) => x.device === p.device && x.person === p.person && x.to?.endpoint === to.endpoint) && this.personAt(p.device) === p.person;
     const later = (ms: number) => again && void setTimeout(() => void this.push(p, n, false), ms).unref();
     try {
-      if (!still()) return;
+      if (!still() || !goodEndpoint(to.endpoint, this.allowed)) return;
+      host = new URL(to.endpoint).host;
       const r = await this.send(to.endpoint, {
         method: "POST", signal: AbortSignal.timeout(SEND_MS),
         headers: { authorization: vapid(this.file().key, to.endpoint, this.o.origin ?? SOURCE, this.now()), "content-type": "application/octet-stream", "content-encoding": "aes128gcm", ttl: String(KEEPS[n.kind]), urgency: "high" },

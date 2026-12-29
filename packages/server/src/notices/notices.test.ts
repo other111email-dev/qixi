@@ -1,6 +1,6 @@
 /** Notifications (Q0260): who gets one, where it may be sent, when it ends; no real push service is asked. */
 import { createECDH, randomBytes } from "node:crypto";
-import { mkdtempSync, readFileSync, statSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, expect, it, vi } from "vitest";
@@ -15,7 +15,7 @@ const stay = () => new AbortController().signal;
 const to = (n: number | string = 1) => {
   const e = createECDH("prime256v1");
   e.generateKeys();
-  return { endpoint: `https://push.example.net/p/${n}`, p256dh: e.getPublicKey("base64url"), auth: randomBytes(16).toString("base64url") };
+  return { endpoint: `https://fcm.googleapis.com/fcm/send/${n}`, p256dh: e.getPublicKey("base64url"), auth: randomBytes(16).toString("base64url") };
 };
 /** Somebody signed in; answers their id and their browser's. */
 const signIn = (name: string) => {
@@ -34,10 +34,44 @@ beforeEach(() => {
   notices = new Notices({ dir, store, origin: "https://qixi.test", now: () => now, againMs: 1, fetch: (async (url: string, init: RequestInit) => (sent.push({ url, init }), new Response(null, { status }))) as typeof fetch });
 });
 
-it("only https to a host on the internet, by name and at the usual port", () => {
-  for (const bad of ["http://push.example.net/x", "https://127.0.0.1/x", "https://10.0.0.4/x", "https://[::1]/x", "https://localhost/x", "https://printer/x", "https://printer.local/x", "https://a.localhost/x", "https://nas.home.arpa/x", "https://metadata.google.internal/x", "https://push.example.net:8443/x", "https://a:b@push.example.net/x", "https://push.example.net/x#y", "https://2130706433/x", "https://0x7f.1/x", "file:///etc/passwd", "", 3, `https://push.example.net/${"x".repeat(1000)}`]) expect(goodEndpoint(bad), String(bad)).toBe(false);
-  for (const good of ["https://fcm.googleapis.com/fcm/send/abc:def", "https://updates.push.services.mozilla.com/wpush/v2/gAAA", "https://web.push.apple.com/QGu"]) expect(goodEndpoint(good), good).toBe(true);
+it("only https to a browser maker's push service, at the usual port", () => {
+  for (const bad of ["http://push.example.net/x", "https://127.0.0.1/x", "https://10.0.0.4/x", "https://172.16.0.1/x", "https://169.254.0.4/x", "https://[::1]/x", "https://localhost/x", "https://printer/x", "https://printer.local/x", "https://a.localhost/x", "https://nas.home.arpa/x", "https://metadata.google.internal/x", "https://push.example.net:8443/x", "https://a:b@push.example.net/x", "https://push.example.net/x#y", "https://2130706433/x", "https://0x7f.1/x", "file:///etc/passwd", "", 3, `https://push.example.net/${"x".repeat(1000)}`]) expect(goodEndpoint(bad), String(bad)).toBe(false);
+  for (const good of ["https://fcm.googleapis.com/fcm/send/abc:def", "https://updates.push.services.mozilla.com/wpush/v2/gAAA", "https://web.push.apple.com/QGu", "https://wns2-par02p.notify.windows.com/w/?token=x"]) expect(goodEndpoint(good), good).toBe(true);
   expect(goodEndpoint("http://127.0.0.1:9/x", ["http://127.0.0.1:9"])).toBe(true);
+});
+
+it("a stranger's name is refused without a lookup or a request, given or already in the file", async () => {
+  for (const host of ["push.example.net", "slow-dns.example", "evilfcm.googleapis.com", "fcm.googleapis.com.evil.example", "x.fcm.googleapis.com", "evilnotify.windows.com", "notify.windows.com.evil.example", "push.apple.com.evil.example"]) expect(goodEndpoint(`https://${host}/x`), host).toBe(false);
+  const ben = signIn("Ben"), looked = vi.fn();
+  const real = new Notices({ dir, store, origin: "https://qixi.test", now: () => now, againMs: 1, fetch: looked as never });
+  expect(real.ask(ben.device, { do: "on", way: "web", to: { ...to(), endpoint: "https://slow-dns.example/x" } }).status).toBe(400);
+  expect(real.ask(ben.device, { do: "on", way: "web", to: to() }).status).toBe(200);
+  const file = join(dir, "notices.json"), f = JSON.parse(readFileSync(file, "utf8")) as { places: { to: { endpoint: string } }[] };
+  f.places[0]!.to.endpoint = "https://slow-dns.example/x";
+  writeFileSync(file, JSON.stringify(f));
+  const again = new Notices({ dir, store, origin: "https://qixi.test", now: () => now, againMs: 1, fetch: looked as never });
+  again.ask(ben.device, { do: "try" });
+  await tick();
+  // guardedFetch is what looks names up: it was never asked.
+  expect(looked).not.toHaveBeenCalled();
+});
+
+it("a damaged or newer notices.json is set aside whole, and nothing fails", async () => {
+  const ben = signIn("Ben"), file = join(dir, "notices.json");
+  on(ben.device);
+  const good = JSON.parse(readFileSync(file, "utf8")) as { places: { to?: unknown }[] }, { to: _gone, ...bare } = good.places[0]!;
+  const quiet = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  for (const text of ["{ not json", JSON.stringify({ ...good, schemaVersion: 2 }), JSON.stringify({ ...good, places: [bare] }), JSON.stringify({ ...good, key: {} })]) {
+    for (const x of readdirSync(dir).filter((n) => n.includes("set-aside"))) rmSync(join(dir, x));
+    writeFileSync(file, text, { mode: 0o600 });
+    const n = new Notices({ dir, store, origin: "https://qixi.test", now: () => now, fetch: vi.fn() as never });
+    n.of().tell({ person: ben.id, kind: "answer" });
+    expect(n.ask(ben.device, { do: "on", way: "app" }).status).toBe(200);
+    const aside = readdirSync(dir).filter((x) => x.includes("set-aside"));
+    expect(aside).toHaveLength(1);
+    expect(readFileSync(join(dir, aside[0]!), "utf8")).toBe(text);
+  }
+  quiet.mockRestore();
 });
 
 it("a name that leads home is refused when it is used, and no redirect is followed (the guard of Q0080)", async () => {
@@ -52,7 +86,7 @@ it("sends little, encrypted, and says nothing of whom it is for", async () => {
   await tick();
   expect(sent).toHaveLength(1);
   const { url, init } = sent[0]!, h = init.headers as Record<string, string>;
-  expect(url).toBe("https://push.example.net/p/1");
+  expect(url).toBe("https://fcm.googleapis.com/fcm/send/1");
   expect(Object.keys(h).sort()).toEqual(["authorization", "content-encoding", "content-type", "ttl", "urgency"]);
   expect(JSON.stringify(h) + Buffer.from(init.body as Uint8Array).toString("latin1")).not.toMatch(/Ben|secret|robot|drawing/);
 });
@@ -134,7 +168,7 @@ it("a service that can't just now is asked once more, not for ever", async () =>
 
 it("what a browser may not say", () => {
   const ben = signIn("Ben");
-  for (const bad of [null, "x", {}, { do: "on" }, { do: "on", way: "web" }, { do: "on", way: "web", to: { ...to(), endpoint: "https://10.0.0.1/" } }, { do: "on", way: "web", to: { ...to(), auth: "x" } }, { do: "set", kinds: ["all"] }, { do: "set", names: "yes" }]) expect(notices.ask(ben.device, bad).status, JSON.stringify(bad)).toBe(400);
+  for (const bad of [null, "x", {}, { do: "on" }, { do: "on", way: "web" }, { do: "on", way: "web", to: { ...to(), endpoint: "https://10.0.0.4/" } }, { do: "on", way: "web", to: { ...to(), auth: "x" } }, { do: "set", kinds: ["all"] }, { do: "set", names: "yes" }]) expect(notices.ask(ben.device, bad).status, JSON.stringify(bad)).toBe(400);
   expect(notices.ask("nobody", { do: "on", way: "app" }).status).toBe(403);
   // "moved" turns nothing on.
   expect((notices.ask(ben.device, { do: "moved", to: to() }).body as NoticesMine).here).toBeUndefined();
