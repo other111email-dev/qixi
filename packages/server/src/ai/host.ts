@@ -99,7 +99,7 @@ export interface AiPerson { name: string; person?: string }
 /** What a window's id is for a person without one (Q0220). No connection's id begins so: those are random. */
 const AS = "person ";
 /** A service as people know it, by its address. */
-const SERVICES: Record<string, string> = { "api.anthropic.com": "Anthropic", "api.openai.com": "OpenAI", "generativelanguage.googleapis.com": "Google" };
+const SERVICES: Record<string, string> = { "api.anthropic.com": "Anthropic", "api.openai.com": "OpenAI", "generativelanguage.googleapis.com": "Google, which may use them if the key is a free one" };
 const OWN_COMPUTER = "the server admin's own computer";
 
 export class AiHost {

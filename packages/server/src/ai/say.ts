@@ -47,8 +47,9 @@ export function roomWords(e: unknown, who: string): string {
     [/credit|billing|quota|spend|can't pay/i, "Its account at the service has no credit left, or reached a limit there"],
     [/rate.?limit|\(429\)|limit (is|for)|too many requests|in one minute/i, "Its service lets it answer only so often. Try again later"],
     [/overloaded|too busy|\(5\d\d\)/i, "Its service is too busy just now. Try again in a minute"],
-    [/didn't answer in time|nothing answers at its address|its address isn't found|can't be reached/, "Its service can't be reached: no internet here, or the service is away"],
+    [/didn't answer(?! this)|nothing answers at its address|its address isn't found|can't be reached/, "Its service can't be reached: no internet here, or the service is away"],
     [/doesn't have this model|isn't free with your key/, "Its service doesn't have this model, or not for this key"], [/too long/, "The messages here are too long for it"],
+    [/where this Qixi runs/, "Its service doesn't answer from where this Qixi runs"], [/wants to check first/, "Its service wants to check first whose key it is"],
     [/declined to answer/, "The model declined to answer this"], [/isn't open to|isn't there any more|isn't here any more/, `${who} doesn't have this AI any more`],
     [/still answering you/, `It has too many questions of ${who} waiting. Try again in a minute`],
   ];

@@ -30,7 +30,7 @@ export function RoomAis({ host, room, members, close, pickAi }: { host: ChatRoom
       <div className="chat-over-head"><b>AIs in this room</b><button type="button" className="mini" aria-label="Close the AIs in this room" onClick={close}>Close</button></div>
       {members.map((m) => (
         <div key={m.id} className="room-ai" role="group" aria-label={m.name}>
-          <span className="room-name"><b>{m.name}</b><span className="muted room-ai-not">{m.mine ? "Yours" : `${m.by}'s`}{m.away ? " · can't answer now" : ` · ${m.model}, at ${m.goesTo}`}{!m.mine ? (m.others ? " · you may call it" : ` · only ${m.by} can call it`) : ""}</span></span>
+          <span className="room-name"><b>{m.name}</b><span className="muted room-ai-not">{m.mine ? "Yours" : `${m.by}'s`}{m.away ? " · can't answer now" : ` · ${m.model} · words go to ${m.goesTo}`}{!m.mine ? (m.others ? " · you may call it" : ` · only ${m.by} can call it`) : ""}</span></span>
           {m.mine && <button type="button" className={`chip${m.others ? " on" : ""}`} aria-pressed={!!m.others} disabled={busy} title={m.lent ? "Those who have this server AI too, each on their own share" : "Everybody who writes here, on your account: at most 20 answers an hour of all your AIs in rooms"} onClick={() => act(host.call("rooms.ai.set", { room, member: m.id, others: !m.others }))}>Others may call it</button>}
           {m.mayRemove && <button type="button" className="mini" disabled={busy} aria-label={`Take ${m.name} out`} onClick={() => act(host.call("rooms.ai.remove", { room, member: m.id }))}>Take out</button>}
         </div>
@@ -39,7 +39,7 @@ export function RoomAis({ host, room, members, close, pickAi }: { host: ChatRoom
       <b>Add an AI</b>
       {ais?.map((a) => (
         <div key={a.ai} className="room-ai">
-          <span className="room-name"><b>{a.name}</b><span className="muted room-ai-not">{a.not ?? `${a.whose} · ${a.model}`}</span></span>
+          <span className="room-name"><b>{a.name}</b><span className="muted room-ai-not">{a.not ?? `${a.whose} · ${a.model} · words go to ${a.goesTo}`}</span></span>
           {!a.not && <button type="button" className="mini primary" disabled={busy} aria-label={`Add ${a.name}, ${a.whose}`} onClick={() => act(host.call("rooms.ai.add", { room, ai: a.ai }), close)}>Add</button>}
         </div>
       ))}
