@@ -17,7 +17,7 @@ import { type ChatRoute, NO_AI } from "../chat.ts";
 import { PartKeyStore, type SecretBox } from "../parts/keys.ts";
 import { allowedAddresses, cleanBaseUrl, guardedFetch, homeHost, plainFetch } from "./address.ts";
 import { AiRefusal, type AiTarget, anthropicUrl, callingFetch, type Checked, inTurn, keyText, NOT_NOW, type Offered, offered } from "./calls.ts";
-import { checkGemini } from "./gemini-check.ts";
+import { checkGemini, NOT_KEPT } from "./gemini-check.ts";
 import { geminiUrl, isGoogle, mayPick } from "./gemini.ts";
 import { AiUseStore, isFull, unitOf } from "./use.ts";
 
@@ -113,7 +113,7 @@ export class AiHost {
   private readonly guarded: typeof fetch;
   /** Who asked for more of which model (`person|model`): until a limit isn't reached any more, or the server restarts. */
   private readonly asked = new Set<string>();
-  /** The last Gemini key of a person that is being checked: an earlier one's check ends. */
+  /** The Gemini key of a person that is being checked. Another one, removing it or choosing another AI takes its place here, and then that check changes nothing. */
   private readonly checking = new Map<string, symbol>();
 
   constructor(o: AiHostOptions) {
@@ -710,6 +710,7 @@ export class AiHost {
         const m = ch.startsWith("server:") ? this.model(ch.slice(7)) : undefined;
         const ok = ch === "none" || ch === "program" || OWN_KINDS.some((k) => ch === `own:${k}`) || (ch === "computer" && w.level === "owner") || (!!m && this.may(w, m.id));
         if (!ok) throw new Error("That AI isn't open to you");
+        if (ch !== "own:gemini") this.checking.delete(personKey(w.person));
         this.data.choices[personKey(w.person)] = { choice: ch, ...(m ? { name: m.name } : {}) };
         this.save(w.person);
         return this.mine(w);
@@ -740,6 +741,7 @@ export class AiHost {
         const w = this.person(c);
         mended();
         if (!OWN_KINDS.includes(kind)) throw new Error("There is no such key");
+        if (kind === "gemini") this.checking.delete(personKey(w.person));
         // On every device of theirs: "remove" means it is nowhere here any more.
         for (const [place, own] of this.held) if (place === this.place(w) || this.placeOf(place) === personKey(w.person)) delete own[kind];
         this.forgetKept(personKey(w.person), kind);
@@ -753,6 +755,7 @@ export class AiHost {
   private keepOwn(w: AiWindow, kind: AiOwnKind, own: Own, key: string, keep: boolean | undefined, before: { key: string; kept: boolean } | undefined): AiMine {
     const p = personKey(w.person), place = this.place(w), kept = keep ?? before?.kept ?? false;
     const mine = this.held.get(place) ?? {};
+    if (kind !== "gemini") this.checking.delete(p);
     if (kept) {
       this.ownKeys.set(`${p}|${kind}`, { key }, this.at());
       if (kind === "gemini") this.data.gemini[p] = own;
@@ -786,9 +789,11 @@ export class AiHost {
     const stop = () => this.checking.get(person) !== mine;
     try {
       const r = await inTurn(`own|${person}`, async () => {
-        if (stop()) throw new Error("Another key was entered");
+        if (stop()) throw new Error(NOT_KEPT);
         return checkGemini(this.ownTarget("gemini", key, undefined), { stop });
       }, "Your key is still being checked: wait for that");
+      // Removed, or another AI chosen, while Google was asked: that was later, so it holds.
+      if (stop()) throw new Error(NOT_KEPT);
       // A phone's page may have slept meanwhile: the key is kept for whoever is still signed in there, and for nobody else.
       if (!this.window(c.id) && (w.device ? this.placeOf(w.device) !== person : !!this.o.people())) throw new Error("You're signed out of this Qixi. Ask the server admin for a new link");
       return this.keepOwn(w, "gemini", { model: r.model, models: r.models, ...(r.unchecked ? { unchecked: true } : {}) }, key, p.keep, before);

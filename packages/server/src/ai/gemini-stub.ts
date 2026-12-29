@@ -10,7 +10,7 @@ import { pathToFileURL } from "node:url";
 import { type Stub, stubAi } from "./stub.ts";
 
 type Refusal = { status: number; code: string; message: string; details?: unknown[] };
-interface Call { id: string; extra_content?: { google?: { thought_signature?: string } } }
+interface Call { id: string; function: { name: string; arguments: string }; extra_content?: { google?: { thought_signature?: string } } }
 interface Msg { role: string; tool_calls?: Call[]; tool_call_id?: string }
 
 export interface GeminiStub {
@@ -20,6 +20,8 @@ export interface GeminiStub {
   models: string[];
   /** The next answers, in order; the first that `for` fits is used once, or as often as `times` says. */
   refuse: (Refusal & { for?: (path: string, model: string) => boolean; times?: number })[];
+  /** Answer with this instead, whole. */
+  say: unknown;
   /** Every request, with what was asked for. */
   asked: { path: string; key: string; model: string; body: string }[];
   close(): void;
@@ -41,6 +43,9 @@ export const REFUSALS = {
 /** Words of JSON Schema that no page of Google's shows for a tool: refused here, so a test sees one that slips through. */
 const UNSHOWN = /"(\$schema|const|oneOf|additionalProperties|pattern|default|propertyNames|\$ref|maxLength)":/;
 
+/** An object in a tool's arguments that names nothing in it: refused, as people report. */
+const empty = (s: unknown): boolean => !!s && typeof s === "object" && ((s as { type?: unknown }).type === "object" && !Object.keys((s as { properties?: object }).properties ?? {}).length || Object.values(s).some(empty));
+
 /** Why Google would refuse this conversation; undefined: it wouldn't. Only the current turn is checked (its page on thought signatures). */
 function wrongIn(messages: Msg[], signed: ReadonlyMap<string, string>): string | undefined {
   for (const m of messages.slice(messages.findLastIndex((x) => x.role === "user") + 1)) {
@@ -56,7 +61,7 @@ function wrongIn(messages: Msg[], signed: ReadonlyMap<string, string>): string |
 
 export async function stubGemini(port = 0): Promise<GeminiStub> {
   const ai = await stubAi(), signed = new Map<string, string>();
-  const s: Omit<GeminiStub, "url"> = { ai, models: ["models/gemini-3.5-flash-lite", "models/gemini-4-carbon", "models/gemini-4-hydrogen", "models/gemini-4-live", "models/gemini-embedding-2", "models/gemini-helium"], refuse: [], asked: [], close: () => (ai.close(), http.close()) };
+  const s: Omit<GeminiStub, "url"> = { ai, models: ["models/gemini-3.5-flash-lite", "models/gemini-4-carbon", "models/gemini-4-hydrogen", "models/gemini-4-live", "models/gemini-embedding-2", "models/gemini-helium"], refuse: [], say: undefined, asked: [], close: () => (ai.close(), http.close()) };
   const http = createServer((req, res) => void (async () => {
     let raw = "";
     for await (const b of req) raw += b;
@@ -77,12 +82,20 @@ export async function stubGemini(port = 0): Promise<GeminiStub> {
     if (!s.models.includes(`models/${model}`)) return no({ ...REFUSALS.gone, message: `models/${model} is not found for API version v1main` });
     const bad = UNSHOWN.exec(JSON.stringify(body.tools ?? ""));
     if (bad) return no({ status: 400, code: "INVALID_ARGUMENT", message: `Invalid JSON payload received. Unknown name ${bad[1]}` });
+    if (empty(body.tools)) return no({ status: 400, code: "INVALID_ARGUMENT", message: "function_declarations[0].parameters.properties: should be non-empty for OBJECT type" });
     const why = wrongIn(body.messages ?? [], signed);
     if (why) return no({ status: 400, code: "INVALID_ARGUMENT", message: why });
+    if (s.say !== undefined) return send(200, s.say);
     const r = await fetch(`${ai.compat}/chat/completions`, { method: "POST", headers: { authorization: `Bearer ${key}` }, body: raw });
     const answer = (await r.json()) as { choices?: { message: { tool_calls?: Call[] } }[] };
     // On the first of several calls only.
     const first = answer.choices?.[0]?.message.tool_calls?.[0];
+    // As it was told: call_tool's arguments are words.
+    for (const c of answer.choices?.[0]?.message.tool_calls ?? []) {
+      if (c.function.name !== "call_tool") continue;
+      const a = JSON.parse(c.function.arguments) as { arguments?: unknown };
+      c.function.arguments = JSON.stringify({ ...a, arguments: JSON.stringify(a.arguments ?? {}) });
+    }
     if (first) {
       signed.set(first.id, `signature-of-${first.id}`);
       first.extra_content = { google: { thought_signature: signed.get(first.id)! } };

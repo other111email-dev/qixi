@@ -8,7 +8,10 @@ import { AI_SPAN_NAMES, type AiChoice, aiFullText, type AiMine, type AiOwnKind, 
 import { type Dispatch, type FormEvent, type ReactNode, type SetStateAction, useCallback, useEffect, useRef, useState } from "react";
 import { type AiFollower, followAi } from "./follow-ai.ts";
 import { NO_CONNECTION, plainError } from "../plain-error.ts";
+import { phoneLayout } from "../shell/narrow.ts";
+import { phoneSide } from "../shell/phone-side.ts";
 import { Gemini, GEMINI_FREE } from "./Gemini.tsx";
+import { geminiAway } from "./gemini-away.ts";
 import { isOwner } from "./is-owner.ts";
 import { OwnProgram } from "./OwnProgram.tsx";
 
@@ -56,6 +59,12 @@ export function useChatAi(client: Client | undefined, failed?: (e: Error) => voi
   useEffect(() => {
     if (needed) setOpen(true);
   }, [needed]);
+  // Back from Google's page on a phone that has loaded Qixi anew: the steps stand in the whole chat, which is closed then.
+  const half = mine ? mine.choice === "own:gemini" && !mine.ready : undefined;
+  useEffect(() => {
+    if (half && phoneLayout() && geminiAway.out()) phoneSide.set({ chat: true });
+    if (half === false) geminiAway.done();
+  }, [half]);
   const one = (label: string, choice: AiChoice): AiShort => ({ label, on: mine?.choice === choice, pick: async () => (!client ? { answers: false } : client.call("ai.choose", { choice }).then((m) => (setMine(m), { answers: m.ready, ...(choice === "own:gemini" && !m.ready ? { setUp: true } : {}) }), (e: Error) => {
       const why = plainError(e);
       return { answers: false, why: why === NO_CONNECTION ? `Not chosen. ${why}` : why };
@@ -133,7 +142,7 @@ export function AiChoiceList({ client, ai, first }: { client: Client; ai: ChatAi
 function JustGemini({ client, set }: { client: Client; set(m: AiMine): void }) {
   const [error, setError] = useState("");
   return (
-    <div className="chat-settings" role="group" aria-label="Gemini">
+    <div className="chat-over-head" role="group" aria-label="Gemini">
       <div className="chat-actions"><button type="button" className="mini" onClick={() => void client.call("ai.choose", { choice: "own:gemini" }).then(set, (e: Error) => setError(plainError(e)))}>{GEMINI_FREE}</button></div>
       {error && <p className="error" role="alert">{error}</p>}
     </div>

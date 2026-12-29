@@ -7,6 +7,7 @@ import type { AiMine, AiOwn, SessionClient } from "@zhinu/core";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { plainError } from "../plain-error.ts";
 import { boxText } from "./box-text.ts";
+import { geminiAway } from "./gemini-away.ts";
 
 /** In the lists of AIs until there is a key. */
 export const GEMINI_FREE = "Gemini, free with your Google account";
@@ -79,11 +80,12 @@ function SetUp({ client, mine, set, cancel }: { client: Client; mine: AiMine; se
   return (
     <>
       <strong>{GEMINI_FREE}</strong>
-      <p>Google gives everybody some of it each day for free. For people of 18 and over. Google may use what you write to improve its products, so write nothing private.</p>
+      <p>Google gives everybody some of it each day for free. Google may use what you write to improve its products, so write nothing private.</p>
+      <p>Google's <Out to={TERMS}>terms</Out> say who a key is for: people of 18 and over, "for professional or business purposes, not for consumer use".</p>
       <div className="agent-step">
         <strong>1. Get your key</strong>
         <p>Sign in at Google and agree to its terms if it asks. Your key is in the list there; if the list is empty, press Create API key. Press the copy button beside the key and come back here.</p>
-        <div className="chat-actions"><Out to={KEYS_PAGE} className="primary">Open Google's page</Out></div>
+        <div className="chat-actions" onClick={() => geminiAway.went()}><Out to={KEYS_PAGE} className="primary">Open Google's page</Out></div>
       </div>
       <div className="agent-step">
         <strong>2. Paste it here</strong>
@@ -105,7 +107,7 @@ function SetUp({ client, mine, set, cancel }: { client: Client; mine: AiMine; se
       <p className="muted">
         {mine.hosted || !mine.computer ? `The key ${keep ? "is kept on this Qixi server until you remove it here" : "is forgotten when you sign out"}. It is used for your chats only, but whoever runs this server could read it.` : keep ? "The key is kept in Qixi's settings on this computer until you remove it here." : "The key is forgotten when Qixi ends."}
         {mine.geminiAt ? ` This server sends it to ${mine.geminiAt}, not to Google itself: its admin set that.` : ""}
-        {" "}A key that you pay for works too. In the European Economic Area, Switzerland and the UK, Google's terms ask for a paid one. <Out to={TERMS}>Google's terms</Out>
+        {" "}A key that you pay for works too. In the European Economic Area, Switzerland and the UK, Google's terms ask for a paid one.
       </p>
       {cancel && !busy && <div className="chat-actions"><button type="button" className="mini" onClick={cancel}>Cancel</button></div>}
     </>

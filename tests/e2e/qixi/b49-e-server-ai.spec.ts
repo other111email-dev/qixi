@@ -256,7 +256,7 @@ test("the chat's first words, for someone without an AI and for someone who may 
   const list = ben.locator(".chat").getByRole("combobox", { name: "AI", exact: true });
   // Not a server (Q0059): "this computer" is the owner's. Whatever anybody else has here, they have too (Q0081 point 7).
   await expect(list.locator("optgroup").first()).toHaveAttribute("label", "From this server");
-  await expect(list.locator('optgroup[label="Your own"] option')).toHaveText(["This computer's own, as set below", "Anthropic API, my key", "OpenAI-compatible, my key", "My own coding agent (Claude Code, Codex…)"]);
+  await expect(list.locator('optgroup[label="Your own"] option')).toHaveText(["Gemini, free with your Google account", "This computer's own, as set below", "Anthropic API, my key", "OpenAI-compatible, my key", "My own coding agent (Claude Code, Codex…)"]);
   // How the list looks when it is open: a browser's own pop-up isn't in a picture of the page.
   await list.evaluate((l: HTMLSelectElement) => (l.size = 10));
   await ben.locator(".chat").screenshot({ path: `${SHOTS}/list-on-ones-own-computer.png` });

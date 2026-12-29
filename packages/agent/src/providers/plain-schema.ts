@@ -1,3 +1,6 @@
+import { CALL_TOOL, ChatTools, type WireTool } from "../tool-search.ts";
+import { TOOLS } from "../tools.ts";
+
 /**
  * A tool's arguments in the few words of JSON Schema that Google's page on function calling shows (Qixi Q0210;
  * https://aistudio.google.com/docs/function-calling, read 2026-12-29: type, properties, required, description, enum,
@@ -24,9 +27,33 @@ export function plainSchema(s: Schema): Schema {
       out["type"] = type;
       if (type === "string") out["enum"] = all;
       else notes.push(`One of: ${all.map((v) => JSON.stringify(v)).join(", ")}.`);
-    } else out["anyOf"] = either.map(plainSchema);
+    } else {
+      // Beside a type of its own Google ignores the choices (https://aistudio.google.com/docs/structured-output, read in part).
+      delete out["type"];
+      out["anyOf"] = either.map(plainSchema);
+    }
   }
   if (s["default"] !== undefined) notes.push(`Without it: ${JSON.stringify(s["default"])}.`);
   if (notes.length) out["description"] = [s["description"], ...notes].filter(Boolean).join(" ");
   return out;
+}
+
+/**
+ * A tool as Google's service is told of it. No page says what it does with an object that names nothing in it: people report a
+ * refusal ("should be non-empty for OBJECT type") or `{}` in place of what was meant (FITTED). So a tool without arguments
+ * has no `parameters` (they are optional: https://aistudio.google.com/api-reference/caching, FunctionDeclaration), and
+ * `call_tool`, which carries every tool that isn't always there, takes the other's arguments as JSON in words, which
+ * `ChatTools.meant` reads.
+ */
+export function googleTool(t: WireTool): { type: "function"; function: { name: string; description: string; parameters?: Schema } } {
+  const s = plainSchema(t.schema), given = (s["properties"] ?? {}) as Record<string, Schema>;
+  if (t.name === CALL_TOOL) s["properties"] = { ...given, arguments: { type: "string", description: 'Its arguments as JSON, as its own schema says, such as {"id": "R1"}; {} for none' } };
+  return { type: "function", function: { name: t.name, description: t.description, ...(Object.keys(given).length ? { parameters: s } : {}) } };
+}
+
+/** What every message of a chat with Google carries, for trying a key with it. */
+export function toolsForGoogle(): unknown[] {
+  const t = new ChatTools({ byCall: true });
+  t.begin(TOOLS);
+  return t.small.map(googleTool);
 }

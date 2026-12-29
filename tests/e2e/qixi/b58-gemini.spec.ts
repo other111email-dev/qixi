@@ -84,6 +84,7 @@ test("on a phone: chosen beside the box, two steps, back from Google's page, and
   await shot(p, "phone-1-menu");
   await sheet.getByRole("button", { name: FREE }).tap();
   await expect(page).toContainText("1. Get your key");
+  await expect(page).toContainText('people of 18 and over, "for professional or business purposes, not for consumer use"');
   await shot(p, "phone-2-page");
   expect(await fits(p)).toEqual([]);
 
@@ -92,6 +93,10 @@ test("on a phone: chosen beside the box, two steps, back from Google's page, and
   await expect(out).toHaveAttribute("href", "https://aistudio.google.com/apikey");
   await expect(out).toHaveAttribute("target", "_blank");
   await expect(out).toHaveAttribute("rel", /noopener/);
+  // A stand-in for it: the real one is never opened.
+  await p.context().route("https://aistudio.google.com/**", (r) => r.fulfill({ contentType: "text/html", body: "<h1>Keys</h1>" }));
+  const [theirs] = await Promise.all([p.waitForEvent("popup"), out.tap()]);
+  await theirs.close();
   // The phone let go of Qixi's page meanwhile: the two steps are there again.
   await p.reload();
   await expect(page.getByRole("button", { name: "Paste", exact: true })).toBeVisible({ timeout: 60_000 });

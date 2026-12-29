@@ -65,6 +65,7 @@ afterAll(() => {
 beforeEach(() => {
   google.refuse = [];
   google.asked = [];
+  google.say = undefined;
   google.ai.times = 1;
 });
 
@@ -90,6 +91,8 @@ describe("one key, and the chat is ready", () => {
     expect(m).toMatchObject({ choice: "own:gemini", ready: true, own: { gemini: { model: "gemini-helium", kept: true } } });
     expect(m.own.gemini!.models.map((x) => x.id)).toEqual(["gemini-helium", "gemini-4-hydrogen", "gemini-3.5-flash-lite", "gemini-4-carbon"]);
     expect(google.asked.map((a) => [a.path, a.model])).toEqual([["/models", ""], ["/chat/completions", "gemini-helium"]]);
+    // With the tools that go with every message: "ready" means that these are taken too.
+    expect(JSON.parse(google.asked[1]!.body).tools.map((t: { function: { name: string } }) => t.function.name)).toEqual(expect.arrayContaining(["list_cells", "find_tools", "call_tool"]));
     expect(JSON.stringify([m, await mei.call("chat.status", {})])).not.toContain(STUB_KEY);
     for (const f of readdirSync(CFG)) if (f !== "ai-own-keys.json" && f.endsWith(".json")) expect(readFileSync(join(CFG, f), "utf8"), f).not.toContain(STUB_KEY);
     expect((await ask(mei, "hello there")).text).toMatch(/^gemini-helium heard:[\s\S]*hello there$/);
@@ -131,6 +134,8 @@ describe("tools: Google gets back what it sent, or it refuses", () => {
   it("find_tools and call_tool: two steps in one turn, each with its own signature", async () => {
     const r = await ask(mei, "call get_hotkeys {}");
     expect(r).toMatchObject({ error: "", tools: ["find_tools", "get_hotkeys"] });
+    // What call_tool carries came as words, and the tool got it as its arguments.
+    expect(r.results.at(-1)!.isError).toBe(false);
     const turn = JSON.parse(chats().at(-1)!.body).messages.slice(-4) as { tool_calls?: { extra_content: unknown }[] }[];
     expect(new Set(turn.flatMap((m) => m.tool_calls?.map((c) => JSON.stringify(c.extra_content)) ?? [])).size).toBe(2);
   });
@@ -186,6 +191,17 @@ describe("what goes wrong, in plain words", () => {
     expect(chats().length).toBe(2);
   });
 
+  it("an answer with nothing in it is said, and doesn't stay in the conversation", async () => {
+    for (const say of [{ choices: [{ message: { role: "assistant", content: null }, finish_reason: "stop" }] }, { choices: [{ finish_reason: "content_filter" }] }, { choices: [] }]) {
+      google.say = say;
+      expect((await ask(mei, "say something")).error).toBe("Gemini gave no answer. Ask again.");
+    }
+    google.say = undefined;
+    expect((await ask(mei, "and now")).error).toBe("");
+    const sent = JSON.parse(chats().at(-1)!.body).messages as { role: string; content: unknown; tool_calls?: unknown }[];
+    expect(sent.filter((m) => m.role === "assistant" && !m.content && !m.tool_calls)).toEqual([]);
+  });
+
   it("a model that is gone gives way to the next of the table, and it says so", async () => {
     google.models = google.models.filter((m) => m !== "models/gemini-helium");
     expect((await ask(mei, "hello?")).error).toBe("Google doesn't have this model any more. Qixi uses Gemini 4 Hydrogen from now on: send your message again");
@@ -202,7 +218,7 @@ describe("the check", () => {
     expect(await checkGemini(target(), { wait })).toMatchObject({ model: "gemini-helium", unchecked: false });
     google.refuse = [{ ...REFUSALS.young, times: 99 }];
     expect(await why(checkGemini(target(), { wait }))).toMatch(/can take a minute to work/);
-    expect(await why(checkGemini(target(), { wait, stop: () => true }))).toMatch(/Another key/);
+    expect(await why(checkGemini(target(), { wait, stop: () => true }))).toMatch(/wasn't kept/);
   });
   it("a model that isn't free, busy or used up gives way; never to one that costs", async () => {
     google.refuse = [{ ...REFUSALS.none, for: (_p, m) => m === "gemini-helium" }];
@@ -212,6 +228,10 @@ describe("the check", () => {
     expect(google.asked.map((a) => a.model)).not.toContain("gemini-4-carbon");
     google.refuse = [{ ...REFUSALS.none, for: (p) => p !== "/models", times: 99 }];
     expect(await why(checkGemini(target(), { wait }))).toMatch(/none of the free Gemini models/);
+  });
+  it("tools that Google refuses are said, instead of ready", async () => {
+    google.refuse = [{ status: 400, code: "INVALID_ARGUMENT", message: "function_declarations[3] is no good", for: (p) => p !== "/models" }];
+    expect(await why(checkGemini(target(), { wait }))).toMatch(/^Google knows this key, but doesn't take what Qixi sends.*function_declarations\[3\] is no good/);
   });
   it("a project or a place that Google refuses is said at once", async () => {
     google.refuse = [{ ...REFUSALS.place, for: (p) => p !== "/models" }];
@@ -235,6 +255,24 @@ it("the phone's page slept while the key was checked: it is there when they come
   await mei.call("ai.own.remove", { kind: "gemini" });
   expect(await mei.call("ai.mine", {})).toMatchObject({ choice: "own:gemini", ready: false, own: {} });
   expect(readFileSync(join(CFG, "ai-own-keys.json"), "utf8")).not.toContain("mei|gemini");
+});
+
+it("removing the key or choosing another AI while Google is asked holds when the answer comes", async () => {
+  for (const other of [() => mei.call("ai.own.remove", { kind: "gemini" }), () => mei.call("ai.choose", { choice: "none" })]) {
+    let go = () => {};
+    const held = new Promise<void>((ok) => (go = ok));
+    google.asked = [];
+    google.ai.wait = () => held;
+    const checked = why(mei.call("ai.own.set", { kind: "gemini", key: STUB_KEY, keep: true }));
+    while (!chats().length) await new Promise((r) => setTimeout(r, 10));
+    const after = await other();
+    google.ai.wait = async () => undefined;
+    go();
+    expect(await checked).toMatch(/^The key wasn't kept/);
+    expect(await mei.call("ai.mine", {})).toEqual(after);
+    expect(after.own).toEqual({});
+    await mei.call("ai.choose", { choice: "own:gemini" });
+  }
 });
 
 it("somebody who is removed leaves no key behind", () => {
