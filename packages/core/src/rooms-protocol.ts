@@ -50,7 +50,7 @@ export interface RoomMessage {
   at: string;
   by: string;
   /** Written by that person's agent; `program` is the name of their key, or the program that is connected. */
-  agent?: { program: string };
+  agent?: { program: string; /** To an agent that reads: another program of the same person, not itself. */ other?: true };
   /** Written by an AI in the room (Q0220): `by` is its name there, `of` the person who added it. */
   ai?: { model: string; of: string };
   /** Its writer isn't on the list of people any more, whoever has that name now. */

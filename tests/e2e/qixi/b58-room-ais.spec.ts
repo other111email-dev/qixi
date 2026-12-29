@@ -11,7 +11,7 @@ import { type Stub, STUB_KEY, stubAi } from "../../../packages/server/src/ai/stu
 import { endServer } from "../end-server.ts";
 import { e2eTmp } from "../run-tmp.ts";
 
-const PORT = Number(process.env.QIXI_E2E_PORT ?? 5208) + 22, BASE = `http://localhost:${PORT}`, SHOTS = process.env.ZHINU_SHOTS;
+const PORT = Number(process.env.QIXI_E2E_PORT ?? 5208) + 30, BASE = `http://localhost:${PORT}`, SHOTS = process.env.ZHINU_SHOTS;
 let server: ChildProcess | undefined, stub: Stub, link = "";
 
 test.beforeAll(async () => {
@@ -38,9 +38,12 @@ test.afterAll(async () => {
 const signIn = async (browser: Browser, url: string, phone: boolean): Promise<Page> => {
   const page = await (await browser.newContext(phone ? { viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true } : { viewport: { width: 1360, height: 900 } })).newPage();
   page.setDefaultTimeout(20_000);
+  // On GitHub this page was once back at the sign-in page (2026-12-29, cause not found): says which request was refused.
+  page.on("response", (r) => { if (r.status() === 401 || r.status() === 403) console.log(`refused (${r.status()}): ${new URL(r.url()).pathname}`); });
   await page.goto(url);
   await page.getByRole("button", { name: /^Sign in/ }).click();
   await expect(page.locator(".chat-frame")).toBeAttached({ timeout: 60_000 });
+  if (!phone) await expect(page.locator(".conn-live")).toBeVisible({ timeout: 60_000 });
   return page;
 };
 const sessionOf = async (page: Page): Promise<SessionClient> => {

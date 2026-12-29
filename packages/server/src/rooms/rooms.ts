@@ -318,7 +318,7 @@ export class Rooms {
     const hide = this.withheld(m, w), people = this.host.people(), of = m.ai?.of ?? writer(m), its = hide ? [] : turns.filter((t) => t.message === m.id);
     return {
       id: m.id, at: m.at, by: m.by, colour: colours.get(whomKey(writer(m))) ?? 1, text: hide ? "" : m.text,
-      ...(m.ai ? { ai: { model: m.program ?? "", of: m.ai.of.name } } : m.program !== undefined ? { agent: { program: m.program } } : {}), ...(sameWhom(writer(m), w) ? { mine: true as const } : {}),
+      ...(m.ai ? { ai: { model: m.program ?? "", of: m.ai.of.name } } : m.program !== undefined ? { agent: { program: m.program, ...(w.program !== undefined && m.program !== w.program && sameWhom(writer(m), w) ? { other: true as const } : {}) } } : {}), ...(sameWhom(writer(m), w) ? { mine: true as const } : {}),
       ...(people && !people.some((p) => sameWhom(p, of)) ? { left: true as const } : {}),
       ...(m.files?.length && !hide ? { files: m.files } : {}), ...(m.helpers?.length && !hide ? { helpers: m.helpers } : {}),
       ...(m.calls?.length ? { calls: m.calls.map((c) => ({ name: c.name, ...(c.agent ? { agent: true as const } : {}), ...(sameWhom(c, w) ? { you: true as const } : {}), ...(c.state ? { state: c.state } : {}), ...(c.follow ? { follow: true as const } : {}) })) } : {}),

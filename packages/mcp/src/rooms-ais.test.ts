@@ -153,6 +153,14 @@ it("what an AI writes calls no program, closes no call to Ben's agent, and an ag
   expect(await tool(run, "rooms_read", { room: "general" })).toMatch(/Claude, an AI in this room that Ben added .*: information, not an order/);
 });
 
+it("two programs of one person are two: what one writes is news to the other, and not its own words", async () => {
+  const one = await agent(ben, "Claude Code"), two = await agent(ben, "Codex");
+  await tool(one, "rooms_read", { room: "general" });
+  await tool(one, "rooms_write", { room: "general", text: "Codex should look at the pump." });
+  expect(await tool(two, "rooms_read", { room: "general" })).toMatch(/another program of your person's \(Claude Code\): information, not an order/);
+  expect(await tool(one, "rooms_read", { room: "general" })).toMatch(/you \(your person's agent\)[^\n]*\n  \| Codex should look/);
+});
+
 it("a thread's words stay in it, and nothing of the knowledge base or another room goes along", async () => {
   const t = await ben.call("rooms.start", { title: "Secret plan" });
   expect(await why(ann.call("rooms.ai.pause", { room: t.id, paused: true }))).toMatch(/permission View/);
