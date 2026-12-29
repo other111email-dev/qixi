@@ -4,8 +4,7 @@
  * what the words then do is the app's (Zhinü: a short spoken command or a message; Niulang: a message).
  */
 import type { SpokenWord } from "@zhinu/core";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { pageBusy } from "../reconnect.ts";
+import { useCallback, useRef, useState } from "react";
 
 /** What the recorder needs of a session client: `voice.transcribe` (Zhinü's session, which Niulang's app uses too). */
 export interface VoiceClient {
@@ -26,11 +25,6 @@ export function useVoice(client: VoiceClient | undefined) {
   const [state, setState] = useState<VoiceState>("idle");
   const rec = useRef<{ recorder: MediaRecorder; chunks: Blob[]; stream: MediaStream } | undefined>(undefined);
 
-  // What is said is nowhere else until its words are there: no reload meanwhile (D0534).
-  const busy = useRef<(() => void) | undefined>(undefined);
-  const free = () => (busy.current?.(), void (busy.current = undefined));
-  useEffect(() => free, []);
-
   const start = useCallback(async () => {
     if (rec.current || !client) return;
     const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
@@ -38,8 +32,6 @@ export function useVoice(client: VoiceClient | undefined) {
     const chunks: Blob[] = [];
     recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data);
     recorder.start();
-    free();
-    busy.current = pageBusy();
     rec.current = { recorder, chunks, stream };
     setState("listening");
   }, [client]);
@@ -55,7 +47,6 @@ export function useVoice(client: VoiceClient | undefined) {
     const blob = new Blob(r.chunks, { type: r.recorder.mimeType || "audio/webm" });
     if (blob.size < 1000) {
       setState("idle");
-      free();
       return { text: "" }; // a tap, not speech
     }
     setState("transcribing");
@@ -64,7 +55,6 @@ export function useVoice(client: VoiceClient | undefined) {
       return { text: res.text, ...(res.words?.length ? { words: res.words } : {}) };
     } finally {
       setState("idle");
-      free();
     }
   }, [client]);
 

@@ -275,6 +275,7 @@ function Summary({ p, state, noBuild, onAsk, onLine, client, onBuild }: { client
           {problems.length > 0 && <ul className="code-problems">{problems.map((x, i) => <Problem key={i} x={x} onLine={onLine} />)}</ul>}
           <MissingLibrary client={client} problems={problems} onBuild={onBuild} />
         </dd>
+        {p.before && <><dt>Before a run</dt><dd>{p.before.map((n) => <div key={n} className="warn">{n}</div>)}</dd></>}
         <dt>Run</dt>
         <dd>{state ? runWords(state) : <span className="muted">Not running</span>}{warnings.map((w) => <div key={w} className="warn">{w}</div>)}</dd>
         {state && state.notes.length > 0 && <><dt>Left out of the quick run</dt><dd>{state.notes.map((n) => <div key={n}>{n}</div>)}</dd></>}

@@ -331,7 +331,7 @@ function RoomBox({ rooms, room, people, mayFile, sent }: { rooms: RoomsState; ro
           {files.map((f, i) => <div key={i} className="room-att"><Attachment f={f} />{f.note && <span className="muted room-att-note">{f.note}</span>}<button type="button" className="mini close" aria-label={`Take ${f.name} out`} onClick={() => roomBoxes.set(room, (b) => ({ files: b.files.filter((x) => x !== f) }))}>×</button></div>)}
         </div>
       )}
-      <input data-kept ref={file} type="file" multiple hidden aria-label="Attach files" onChange={(e) => { add([...(e.target.files ?? [])]); e.target.value = ""; }} />
+      <input ref={file} type="file" multiple hidden aria-label="Attach files" onChange={(e) => { add([...(e.target.files ?? [])]); e.target.value = ""; }} />
       <form
         className="chat-input"
         onSubmit={(e) => { e.preventDefault(); void send(); }}

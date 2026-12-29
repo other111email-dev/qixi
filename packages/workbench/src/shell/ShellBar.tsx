@@ -10,7 +10,6 @@
 import { useLineSays } from "../reconnect.ts";
 import { closeLostWords, useLostWords, useNotSaved } from "../settings/not-saved.ts";
 import type { IDockviewPanel } from "dockview-react";
-import { LostLine } from "./LostLine.tsx";
 import { PhoneFoot } from "./PhoneFoot.tsx";
 import { chooseLayout, chosenLayout, usePhoneLayout } from "./narrow.ts";
 import { usePopoutWindows } from "./popout-windows.ts";
@@ -91,7 +90,8 @@ function ConnectionNote({ kept }: Pick<ShellBarProps, "kept">) {
   const notes = (kept?: ShellBarProps["kept"]) => (<>
     {(lost || kept) && (
       <div className="file-note" role="status" data-testid="connection-note">
-        <LostLine />{" "}
+        {lost && <span>{lost.words}</span>}{" "}
+        {lost?.button && <button type="button" className="mini" title={lost.button.title} onClick={lost.button.run}>{lost.button.label}</button>}{" "}
         {kept && <><span>{kept.words}</span>{" "}<button type="button" className="mini" title="Copies this text, for when its file isn't there any more" onClick={kept.copy}>Copy</button></>}
       </div>
     )}

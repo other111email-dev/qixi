@@ -1,7 +1,6 @@
 /** The Shared side of ☰ (Qixi Q0122): General, and this knowledge base's threads, the last written first. */
 import { type RoomSummary, TASKS_ROOM } from "@zhinu/core";
 import { useState } from "react";
-import { plainError } from "../../plain-error.ts";
 import { when } from "../ChatChats.tsx";
 import { aboutText, type RoomsState } from "./use-rooms.ts";
 
@@ -11,7 +10,7 @@ export function RoomList({ rooms, query, onOpened }: { rooms: RoomsState; query:
   const [deleting, setDeleting] = useState<string>();
   const [err, setErr] = useState<string>();
   const q = query.trim().toLowerCase(), all = (rooms.list?.rooms ?? []).filter((r) => !q || `${r.title} ${r.about ? aboutText(r.about) : ""}`.toLowerCase().includes(q));
-  const set = (room: string, p: { title?: string; finished?: boolean }) => void rooms.host.call("rooms.set", { room, ...p }).then(() => (setErr(undefined), rooms.refresh()), (e: Error) => setErr(plainError(e)));
+  const set = (room: string, p: { title?: string; finished?: boolean }) => void rooms.host.call("rooms.set", { room, ...p }).then(() => (setErr(undefined), rooms.refresh()), (e: Error) => setErr(e.message));
   const meta = (r: RoomSummary) => [
     ...(r.finished ? ["Finished"] : []), ...(r.about ? [`About ${aboutText(r.about)}`] : []), ...(r.last ? [when(r.last)] : []), r.count ? `${r.count} message${r.count === 1 ? "" : "s"}` : "Nothing yet",
   ].join(" · ");
@@ -19,7 +18,7 @@ export function RoomList({ rooms, query, onOpened }: { rooms: RoomsState; query:
     <div key={r.id} className="chat-chats-confirm" role="alertdialog" aria-label="Delete this thread?">
       <p>Delete “{r.title}”? {r.count ? "Everybody's messages and files in it are gone for good." : "Nothing is in it."}</p>
       <div className="chat-settings-actions">
-        <button type="button" className="primary" onClick={() => { setDeleting(undefined); void rooms.host.call("rooms.delete", { room: r.id }).then(() => (setErr(undefined), rooms.refresh()), (e: Error) => setErr(plainError(e))); }}>Delete</button>
+        <button type="button" className="primary" onClick={() => { setDeleting(undefined); void rooms.host.call("rooms.delete", { room: r.id }).then(() => (setErr(undefined), rooms.refresh()), (e: Error) => setErr(e.message)); }}>Delete</button>
         <button type="button" onClick={() => setDeleting(undefined)}>Cancel</button>
       </div>
     </div>

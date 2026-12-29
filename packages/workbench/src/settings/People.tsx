@@ -9,7 +9,6 @@ import { lazyPanel } from "../lazy-panel.tsx";
 import { onQixisComputer } from "../this-computer.ts";
 import { OwnAccounts } from "./Accounts.tsx";
 import type { SettingsClient } from "./sections.tsx";
-import { signOut } from "./sign-out.ts";
 
 /** Loaded when a link is made. */
 const SignInCode = lazyPanel(() => import("./SignInCode.tsx"), "SignInCode", null);
@@ -40,18 +39,21 @@ function LevelChoice({ value, set, label, disabled }: { value: AccessLevel; set(
 export function PeopleSection({ client, toast }: { client: SettingsClient; toast(text: string): void }) {
   const me = client.hello.access;
   if (!me) return <p className="muted">These designs are kept on this device: nobody else is here.</p>;
-  return me.level === "owner" ? <Owner client={client} me={me} toast={toast} /> : <Me client={client} me={me} toast={toast} />;
+  return me.level === "owner" ? <Owner client={client} me={me} toast={toast} /> : <Me client={client} me={me} />;
 }
 
-function Me({ client, me, toast }: { client: SettingsClient; me: AccessMe; toast(text: string): void }) {
+function Me({ client, me }: { client: SettingsClient; me: AccessMe }) {
   return (
     <>
       <p>You're signed in as <strong>{me.person}</strong>, with the permission {levelName(me.level)}: {LEVELS.find((l) => l.id === me.level)!.may}.</p>
-      {me.via === "device" && !me.device?.startsWith("app-") && <button type="button" className="mini" onClick={() => void signOut(client, toast)}>Sign this device out</button>}
+      {me.via === "device" && !me.device?.startsWith("app-") && <button type="button" className="mini" onClick={() => signOut(client)}>Sign this device out</button>}
       {me.via === "device" && <OwnAccounts client={client} />}
     </>
   );
 }
+
+/** The connection closes with the device, so an error here is the answer that couldn't come any more. */
+const signOut = (client: SettingsClient) => void client.call("access.signOut", {}).catch(() => undefined).then(() => setTimeout(() => location.assign("/sign-in"), 200));
 
 function Owner({ client, me, toast }: { client: SettingsClient; me: AccessMe; toast(text: string): void }) {
   const [list, setList] = useState<AccessList>();
@@ -106,7 +108,7 @@ function Owner({ client, me, toast }: { client: SettingsClient; me: AccessMe; to
               {list.devices.filter((d) => d.person === p.name).map((d) => (
                 <li key={d.id} className="chat-actions">
                   <span>{d.label}{d.current ? " (this one)" : d.connected ? " (connected)" : ""} <span className="muted">since {day(d.at)}, until {day(d.expires)}</span></span>
-                  <button type="button" className="mini" aria-label={`Sign out ${p.name}'s ${d.label}`} onClick={() => (d.current ? void signOut(client, toast) : act(client.call("access.removeDevice", { id: d.id })))}>Sign out</button>
+                  <button type="button" className="mini" aria-label={`Sign out ${p.name}'s ${d.label}`} onClick={() => (d.current ? signOut(client) : act(client.call("access.removeDevice", { id: d.id })))}>Sign out</button>
                 </li>
               ))}
               {list.invites.filter((i) => i.person === p.name).map((i) => (

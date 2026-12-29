@@ -10,8 +10,6 @@
 import type { ChatList, ChatSummary } from "@zhinu/core";
 import { type PointerEvent as ReactPointerEvent, useEffect, useRef, useState } from "react";
 import type { ChatChatsHost as Chats } from "../adapters.ts";
-import { plainError } from "../plain-error.ts";
-import { usePhoneLayout } from "../shell/narrow.ts";
 import { lazyPanel } from "../lazy-panel.tsx";
 import type { RoomsState } from "./rooms/use-rooms.ts";
 import { GENERAL_ROOM } from "@zhinu/core";
@@ -100,7 +98,7 @@ export function ChatChats({ chats, rooms, version, onOpened, onNew, onClose, onC
   useEffect(() => {
     let live = true;
     const t = setTimeout(() => {
-      chats.list(query.trim() || undefined).then((l) => live && (setList(l), setErr(undefined)), (e: Error) => live && setErr(plainError(e)));
+      chats.list(query.trim() || undefined).then((l) => live && (setList(l), setErr(undefined)), (e: Error) => live && setErr(e.message));
     }, query ? 200 : 0);
     return () => {
       live = false;
@@ -113,10 +111,8 @@ export function ChatChats({ chats, rooms, version, onOpened, onNew, onClose, onC
 
   const refresh = () => setTick((n) => n + 1);
   const current = list?.current?.id;
-  const run = (p: Promise<unknown>) => p.then(() => { refresh(); onChanged?.(); }, (e: Error) => setErr(plainError(e)));
-  // A phone has no other place for them once the whole chat is open (Q0126).
-  const phone = usePhoneLayout(), withRooms = !!rooms && (rooms.shown || (phone && !!rooms.list));
-  const shared = withRooms && rooms.side === "shared";
+  const run = (p: Promise<unknown>) => p.then(() => { refresh(); onChanged?.(); }, (e: Error) => setErr(e.message));
+  const shared = !!rooms?.shown && rooms.side === "shared";
   const here = shared ? undefined : list?.here;
   const roomOpened = () => { if (!pinned) onClose?.(); };
   const filtering = thisCell && !!here;
@@ -131,7 +127,7 @@ export function ChatChats({ chats, rooms, version, onOpened, onNew, onClose, onC
         {!pinned && onClose && <button type="button" className="mini" onClick={onClose} aria-label="Close the list of chats">×</button>}
       </div>
       <input ref={search} className="chat-chats-search" type="search" placeholder={shared ? "Search rooms" : "Search chats"} aria-label={shared ? "Search rooms" : "Search chats"} value={query} onChange={(e) => setQuery(e.target.value)} />
-      {withRooms && (
+      {rooms?.shown && (
         <div className="chat-chats-filters">
           <button type="button" className={`chip${shared ? " on" : ""}`} aria-pressed={shared} title="Rooms that others read too" onClick={() => { rooms.setSide("shared"); if (rooms.room === undefined && rooms.list?.rooms.some((r) => r.id === GENERAL_ROOM)) rooms.open(GENERAL_ROOM); }}>Shared</button>
           <button type="button" className={`chip${shared ? "" : " on"}`} aria-pressed={!shared} title="Your own chats: nobody else sees them" onClick={() => { rooms.setSide("me"); rooms.open(undefined); }}>Only me</button>
@@ -173,7 +169,7 @@ export function ChatChats({ chats, rooms, version, onOpened, onNew, onClose, onC
           return (
             <div key={k} className={`chat-chats-row${k === current && rooms?.room === undefined ? " on" : ""}`}>
               <button type="button" className="chat-chats-open" aria-current={k === current ? "true" : undefined} title={`${c.title}\n${new Date(c.last).toLocaleString()} · ${c.model} · ${c.exchanges} exchange${c.exchanges === 1 ? "" : "s"}${c.cells?.length ? `\nCells: ${c.cells.map((x) => x.name).join(", ")}` : ""}`} onClick={() => {
-                chats.open(c.id).then((hist) => { onOpened(hist, c); refresh(); }, (e: Error) => setErr(plainError(e)));
+                chats.open(c.id).then((hist) => { onOpened(hist, c); refresh(); }, (e: Error) => setErr(e.message));
               }}>
                 <span className="chat-chats-title">{c.title}</span>
                 <span className="muted chat-chats-meta">{when(c.last)}{c.model ? ` · ${c.model}` : ""}</span>

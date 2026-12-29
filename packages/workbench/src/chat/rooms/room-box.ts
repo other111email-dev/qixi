@@ -1,10 +1,11 @@
 /**
  * What waits in a shared room's box and isn't sent yet: words, files, and whether it is on its way. Outside the chat's
  * window, since that is closed and drawn anew when the page changes between the computer's and the phone's layout (Q0126).
- * By room; the page has one person and one connection, so nobody else's is here. Kept over a reload by chat-kept.ts.
+ * By room; the page has one person and one connection, so nobody else's is here.
  */
 import { useSyncExternalStore } from "react";
 import { plainError } from "../../plain-error.ts";
+import { keepOverReload } from "../../reconnect.ts";
 import type { Attached } from "./files.ts";
 
 export interface RoomBoxKept {
@@ -19,6 +20,8 @@ export interface RoomBoxKept {
 }
 const EMPTY: RoomBoxKept = { text: "", files: [], reading: 0, busy: false };
 const boxes = new Map<string, RoomBoxKept>(), turns = new Map<string, Promise<void>>(), fns = new Set<() => void>();
+/** Words and files waiting in a room that isn't shown now hold the page back too. */
+let watched: (() => void) | undefined;
 
 export const roomBoxes = {
   get: (room: string): RoomBoxKept => boxes.get(room) ?? EMPTY,
@@ -26,9 +29,9 @@ export const roomBoxes = {
   set(room: string, change: (b: RoomBoxKept) => Partial<RoomBoxKept>): void {
     const was = roomBoxes.get(room);
     boxes.set(room, { ...was, ...change(was) });
+    watched ??= keepOverReload({ keep: () => ![...boxes.values()].some((b) => b.text.trim() || b.files.length || b.reading || b.busy) });
     for (const f of [...fns]) f();
   },
-  all: (): ReadonlyMap<string, RoomBoxKept> => boxes,
   drop(room: string): void {
     boxes.delete(room);
     for (const f of [...fns]) f();

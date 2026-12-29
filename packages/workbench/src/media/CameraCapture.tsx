@@ -8,7 +8,6 @@
  * LAN), says why and how to fix it.
  */
 import { useEffect, useRef, useState } from "react";
-import { pageBusy } from "../reconnect.ts";
 import { cameraBlockedWhy, canOpenCamera } from "./camera.ts";
 
 export function CameraCapture({ onDone, onClose }: { onDone: (shots: Blob[]) => void; onClose: () => void }) {
@@ -22,8 +21,6 @@ export function CameraCapture({ onDone, onClose }: { onDone: (shots: Blob[]) => 
   // The first frame: until then a photo would be empty (videoWidth 0), so the shutter waits for it.
   const [ready, setReady] = useState(false);
 
-  // Its photos are only here until they are used: no reload meanwhile (D0534).
-  useEffect(() => pageBusy(), []);
   useEffect(() => {
     if (!canOpenCamera()) {
       setError(window.isSecureContext ? undefined : cameraBlockedWhy());
@@ -87,7 +84,6 @@ export function CameraCapture({ onDone, onClose }: { onDone: (shots: Blob[]) => 
             {error ? <p>{error}</p> : <p>{canOpenCamera() ? "Opening the camera…" : "This browser can't show the camera here."}</p>}
             <button className="primary" type="button" onClick={() => file.current?.click()}>Use the phone's camera app</button>
             <input
-              data-kept
               ref={file}
               type="file"
               accept="image/*"

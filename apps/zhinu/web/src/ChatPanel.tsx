@@ -10,7 +10,7 @@ import { useZhinu } from "./context.tsx";
 import { mainLayoutWindow, openWindows } from "./cell-scope.tsx";
 import { pillsInWords } from "./find-pills.ts";
 import { can } from "./role.ts";
-import { AiChoiceList, aiName, cantAnswer, CHOOSE, noAiWords, looksOnly, ownerPicks, phoneLayout, beginTalk, CameraCapture, Chat, isOwner, useChatAi, type ChatItem, deliverRelease, finishTalk, Markdown, MicButton, plainError, talkAutoSend, ModelSettingsForm, type ShownAttachment, type SlashCommand, touchScreen, useAttachmentSrc, useTalkKey, useVoice, voiceFailed, useWebcam } from "@qixi/workbench";
+import { AiChoiceList, aiName, cantAnswer, CHOOSE, noAiWords, looksOnly, ownerPicks, phoneLayout, beginTalk, CameraCapture, Chat, isOwner, useChatAi, type ChatItem, deliverRelease, finishTalk, Markdown, MicButton, plainError, talkAutoSend, ModelSettingsForm, type ShownAttachment, type SlashCommand, touchScreen, useAttachmentSrc, useTalkKey, useVoice, useWebcam } from "@qixi/workbench";
 import { EDIT_ACTIONS, type EditAction, type Keymap, type ReleaseCells, releaseCellsFor, showCombo, STEP_CARD_RE, subjectTitle } from "@zhinu/core";
 import { CameraScan, UnitChip } from "./unit/UnitChip.tsx";
 import { unitCodeOf } from "./unit/chat-scan.ts";
@@ -109,7 +109,7 @@ export function ChatPanel() {
   const [ask, setAsk] = useState<{ what: "images" | "voice"; host: string; label: string; then: () => void }>();
 
   // Whose AI answers (Q0080): this computer's own for an owner, unless they chose another; else what the picker says.
-  const ai = useChatAi(client, (e) => setError(plainError(e))), { status, setStatus, mine, open: settings, setOpen: setSettings } = ai;
+  const ai = useChatAi(client, (e) => setError(e.message)), { status, setStatus, mine, open: settings, setOpen: setSettings } = ai;
 
   // ---------- Voice (D0036): hold the talk key (Space) or tap 🎤 ----------
   const voice = useVoice(client);
@@ -150,7 +150,9 @@ export function ChatPanel() {
         words: heard,
         say: (t) => store.set([...store.items, { kind: "info", text: t }]),
       });
-    }, (e: Error) => voiceFailed(store, e));
+    }, (e: Error) => {
+      store.set([...store.items, { kind: "error", text: `Voice: ${e.message}` }], false);
+    });
   const finishVoice = () => releaseWith(voice.stop);
   // Browser tests (dev server only): hold and release the talk key with scripted words, no microphone or transcriber.
   const releaseLive = useRef(releaseWith);

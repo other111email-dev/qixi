@@ -57,9 +57,6 @@ describe("who is speaking", () => {
   it("a device is its person, whatever hello says", async () => {
     const mei = await join_(device("Mei", "editor").headers, { ...human("Ben") });
     expect(mei.hello.access).toMatchObject({ person: "Mei", level: "editor", via: "device", signIn: true });
-    // Their own id, by which the page keeps what is theirs: a name can be given to somebody else later.
-    expect(mei.hello.access?.id).toBe(gate.store.personId("Mei"));
-    expect(mei.hello.access?.id).toBeTruthy();
     expect(mei.hello.defaultHuman).toBeUndefined();
     const on = (await mei.call("presence.list", {})) as unknown as { actor: Actor }[];
     expect(JSON.stringify(on)).not.toContain('"id":"Ben"');

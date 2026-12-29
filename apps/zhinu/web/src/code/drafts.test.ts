@@ -116,24 +116,6 @@ describe("text that isn't saved", () => {
     expect(after.allDrafts()).toEqual([]);
     expect(store.size).toBe(0);
   });
-  it("closing the page asks again when the browser's question about a reload was answered with Stay", async () => {
-    let k: { leave(): void; stay(): void } | undefined, asks = false;
-    vi.resetModules();
-    vi.doMock("@qixi/workbench/reconnect", () => ({ keepOverReload: (x: typeof k) => (k = x) }));
-    vi.stubGlobal("window", { addEventListener: (e: string) => void (e === "beforeunload" && (asks = true)), removeEventListener: () => void (asks = false) });
-    try {
-      const d = await import("./drafts.ts");
-      d.type(d.programPlace({} as never, { cell: "my/a", cellName: "A", program: "main", file: "a.ino" }), "mine", { text: "one", hash: "h1" });
-      expect(asks).toBe(true);
-      k!.leave();
-      expect(asks).toBe(false);
-      k!.stay();
-      expect(asks).toBe(true);
-    } finally {
-      vi.doUnmock("@qixi/workbench/reconnect");
-      vi.stubGlobal("window", undefined);
-    }
-  });
   it("any reload keeps them, not only the page's own, and one that comes before the page is connected again", async () => {
     const store = new Map<string, string>(), had = globalThis.window;
     vi.stubGlobal("sessionStorage", { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) });

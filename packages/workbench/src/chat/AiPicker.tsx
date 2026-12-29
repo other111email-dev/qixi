@@ -7,7 +7,6 @@
 import { AI_SPAN_NAMES, type AiChoice, aiFullText, type AiMine, type AiOwnKind, type AiSpan, aiUntilText, type AiUse, type ChatStatus, type SessionClient } from "@zhinu/core";
 import { type Dispatch, type FormEvent, type ReactNode, type SetStateAction, useCallback, useEffect, useRef, useState } from "react";
 import { type AiFollower, followAi } from "./follow-ai.ts";
-import { NO_CONNECTION, plainError } from "../plain-error.ts";
 import { isOwner } from "./is-owner.ts";
 import { OwnProgram } from "./OwnProgram.tsx";
 
@@ -32,7 +31,7 @@ export interface ChatAi {
   /** While the chat can't answer: one of the server's AIs that could, to change to with the message in the box. */
   instead: AiShort | undefined;
 }
-export interface AiShort { label: string; on: boolean; /** Whether it can answer now; else why it wasn't chosen, for where it was asked for. */ pick(): Promise<{ answers: boolean; why?: string }> }
+export interface AiShort { label: string; on: boolean; /** Whether it is chosen now. */ pick(): Promise<boolean> }
 
 /** The chat's status and what this person may choose from and uses now, followed as they change. */
 export function useChatAi(client: Client | undefined, failed?: (e: Error) => void): ChatAi {
@@ -45,7 +44,7 @@ export function useChatAi(client: Client | undefined, failed?: (e: Error) => voi
   useEffect(() => {
     if (!client) return;
     setMissing(undefined);
-    const f = (on.current = followAi(client, { status: setStatus, mine: (m) => (show(m), setMissing(undefined)), failed: (e) => fail.current?.(e), missing: (e) => setMissing(plainError(e)) }));
+    const f = (on.current = followAi(client, { status: setStatus, mine: (m) => (show(m), setMissing(undefined)), failed: (e) => fail.current?.(e), missing: (e) => setMissing(e.message) }));
     return f.stop;
   }, [client]);
   const setMine = useCallback((m: AiMine) => on.current?.set(m), []);
@@ -55,10 +54,7 @@ export function useChatAi(client: Client | undefined, failed?: (e: Error) => voi
   useEffect(() => {
     if (needed) setOpen(true);
   }, [needed]);
-  const one = (label: string, choice: AiChoice): AiShort => ({ label, on: mine?.choice === choice, pick: async () => (!client ? { answers: false } : client.call("ai.choose", { choice }).then((m) => (setMine(m), { answers: m.ready }), (e: Error) => {
-      const why = plainError(e);
-      return { answers: false, why: why === NO_CONNECTION ? `Not chosen. ${why}` : why };
-    })) });
+  const one = (label: string, choice: AiChoice): AiShort => ({ label, on: mine?.choice === choice, pick: async () => !!client && client.call("ai.choose", { choice }).then((m) => (setMine(m), m.ready), (e: Error) => (fail.current?.(e), false)) });
   const short = !mine ? [] : [...mine.server.map((s) => one(`${s.name}${s.use.full ? " (used up)" : ""}`, `server:${s.id}`)), ...(mine.choice === "program" ? [one("My own coding agent", "program")] : [])];
   const could = mine && !mine.ready ? mine.server.find((s) => !s.use.full) : undefined;
   const instead = could && one(could.name, `server:${could.id}`);
@@ -129,7 +125,7 @@ export function AiChoiceList({ client, ai }: { client: Client; ai: ChatAi }) {
 
 function AiPicker({ client, mine, set }: { client: Client; mine: AiMine; set(m: AiMine): void }) {
   const [error, setError] = useState("");
-  const act = (p: Promise<AiMine>) => void p.then((m) => (set(m), setError("")), (e: Error) => setError(plainError(e)));
+  const act = (p: Promise<AiMine>) => void p.then((m) => (set(m), setError("")), (e: Error) => setError(e.message));
   const go = (choice: AiChoice) => act(client.call("ai.choose", { choice }));
   const now = mine.server.find((s) => `server:${s.id}` === mine.choice);
   const other = mine.server.find((s) => s !== now && !s.use.full);
@@ -139,7 +135,7 @@ function AiPicker({ client, mine, set }: { client: Client; mine: AiMine; set(m: 
     <div className="chat-settings" role="group" aria-label="Which AI answers">
       <label>
         AI
-        <select data-kept aria-label="AI" value={mine.choice} onChange={(e) => go(e.target.value as AiChoice)}>
+        <select aria-label="AI" value={mine.choice} onChange={(e) => go(e.target.value as AiChoice)}>
           {(mine.server.length > 0 || mine.gone !== undefined) && (
             <optgroup label="From this server">
               {mine.server.map((s) => <option key={s.id} value={`server:${s.id}`}>Server AI: {s.name}</option>)}
@@ -155,7 +151,6 @@ function AiPicker({ client, mine, set }: { client: Client; mine: AiMine; set(m: 
           <option value="none">No AI</option>
         </select>
       </label>
-      {error && <p className="error" role="alert">{error}</p>}
       {now && <UseBar use={now.use} words />}
       {now && (
         <p className="muted">
@@ -181,6 +176,7 @@ function AiPicker({ client, mine, set }: { client: Client; mine: AiMine; set(m: 
           {(!owner || mine.programs) && <div className="chat-actions"><button type="button" className="primary" onClick={() => go("program")}>Connect my coding agent</button></div>}
         </Note>
       )}
+      {error && <p className="error" role="alert">{error}</p>}
     </div>
   );
 }
@@ -203,7 +199,7 @@ function OwnKey({ kind, client, mine, set }: { kind: AiOwnKind; client: Client; 
   const send = (p: Promise<AiMine>, after?: () => void) => {
     setBusy(true);
     p.then((m) => (set(m), setError(""), after?.()), (e: Error) => {
-      setError(plainError(e));
+      setError(e.message);
       if (/type the model's name/.test(e.message)) setAskModel(true);
     }).finally(() => setBusy(false));
   };
@@ -218,7 +214,7 @@ function OwnKey({ kind, client, mine, set }: { kind: AiOwnKind; client: Client; 
         <label>
           Model
           {own.models.length ? (
-            <select data-kept aria-label="Model" value={own.model} disabled={busy} onChange={(e) => send(client.call("ai.own.set", { kind, model: e.target.value }))}>
+            <select aria-label="Model" value={own.model} disabled={busy} onChange={(e) => send(client.call("ai.own.set", { kind, model: e.target.value }))}>
               {!own.models.some((m) => m.id === own.model) && <option value={own.model}>{own.model}</option>}
               {own.models.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
             </select>
