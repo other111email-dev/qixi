@@ -76,6 +76,8 @@ jobs:
     timeout-minutes: 60
     env:
       IMAGE: system-images;android-35;google_apis;x86_64
+      # avdmanager and the emulator don't agree by themselves where phones are kept (XDG_CONFIG_HOME is set here).
+      ANDROID_AVD_HOME: /home/runner/avd
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -89,30 +91,31 @@ jobs:
           name: qixi-android
           path: ${{ runner.temp }}/apk
       - run: cd "$RUNNER_TEMP/apk" && sha256sum -c SHA256SUMS.txt
-      - name: Qixi and its pages
-        run: |
-          git config --global user.name Ben
-          corepack enable && pnpm install --frozen-lockfile
-          pnpm --filter @qixi/server-app build:pages
       - name: The phone
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
           tools="$ANDROID_HOME/cmdline-tools/latest/bin"
           "$tools/sdkmanager" --install emulator "$IMAGE" < /dev/null | tail -3
+          mkdir -p "$ANDROID_AVD_HOME"
           "$tools/avdmanager" create avd -n phone -k "$IMAGE" -d pixel_7 < /dev/null
           # The runner's own name server is on 127.0.0.53, so 127.0.0.1:53 is free: tests/e2e/android/names.ts answers there.
           sudo sysctl -w net.ipv4.ip_unprivileged_port_start=53
-          nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu swiftshader_indirect -camera-back emulated -camera-front emulated -dns-server 127.0.0.1 > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot  -gpu swiftshader_indirect -camera-back emulated -camera-front emulated -dns-server 127.0.0.1 > "$RUNNER_TEMP/emulator.log" 2>&1 &
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
-          timeout 300 adb wait-for-device
+          timeout 300 adb wait-for-device || { cat "$RUNNER_TEMP/emulator.log"; exit 1; }
           timeout 300 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 2; done'
           adb root && sleep 3 && adb wait-for-device
           adb shell settings put global window_animation_scale 0
           adb shell settings put global transition_animation_scale 0
           adb shell settings put global animator_duration_scale 0
           adb shell settings put secure show_ime_with_hard_keyboard 1
+      - name: Qixi and its pages
+        run: |
+          git config --global user.name Ben
+          corepack enable && pnpm install --frozen-lockfile
+          pnpm --filter @qixi/server-app build:pages
       - name: A certificate that the phone trusts
         run: |
           mkdir "$RUNNER_TEMP/certs" && cd "$RUNNER_TEMP/certs"
@@ -146,7 +149,7 @@ jobs:
       - name: What the phone said
         if: ${{ failure() }}
         run: |
-          adb logcat -d -t 3000 | grep -iE 'qixi|chromium|AndroidRuntime|cr_' | tail -150 || true
+          timeout 60 adb logcat -d -t 3000 | grep -iE 'qixi|chromium|AndroidRuntime|cr_' | tail -150 || true
           tail -20 "$RUNNER_TEMP/emulator.log" || true
       - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
         if: ${{ always() }}
