@@ -46,7 +46,7 @@ interface Node { text: string; kind: string; app: string; box: [number, number, 
 function screen(): Node[] {
   sh("uiautomator dump /sdcard/ui.xml");
   const plain = (s: string) => s.replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n))).replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
-  return [...sh("cat /sdcard/ui.xml").matchAll(/<node ([^>]*)>/g)].map(([, all]) => {
+  return [...sh("cat /sdcard/ui.xml").matchAll(/<node ((?:[^>"]|"[^"]*")*)>/g)].map(([, all]) => {
     const get = (k: string) => plain(new RegExp(`(?:^| )${k}="([^"]*)"`).exec(all!)?.[1] ?? "");
     const box = [...get("bounds").matchAll(/\d+/g)].map(Number) as Node["box"];
     return { text: [get("text"), get("content-desc"), get("hint")].filter(Boolean).join(" | "), kind: get("class"), app: get("package"), box };
@@ -116,141 +116,152 @@ const callback = (port: string, path: string) => new Promise<{ status: number; t
 const authorize = (n: number) => until("the sign-in page asked for", () => s.asked.filter((a) => a.startsWith("/api/accounts/authorize"))[n]);
 const files = (d: string): string[] => readdirSync(d).flatMap((f) => (statSync(join(d, f)).isDirectory() ? files(join(d, f)) : [join(d, f)]));
 
-let step = "";
-async function check(what: string, run: () => Promise<void>): Promise<void> {
-  step = what;
-  const t = Date.now();
-  await run();
-  console.log(`ok    ${what} (${Math.round((Date.now() - t) / 1000)} s)`);
-}
-
+/** What Android reads out, to look at later. */
+const keep = (name: string) => writeFileSync(join(shots, `${name}.xml`), sh("cat /sdcard/ui.xml"));
 let failed = false;
-try {
-  await check("the first start shows the setup", async () => {
-    start();
-    await see(/Continue with ChatGPT/, /Button/);
-    await see(/Not connected/);
-    shot("first-start");
-  });
-
-  await check("sign in with ChatGPT in the phone's browser; a wrong state is refused and the sign-in goes on waiting", async () => {
-    await tap(/^Continue with ChatGPT$/, /Button/);
-    const q = new URLSearchParams((await authorize(0)).split("?")[1]);
-    same("the client id", q.get("client_id"), "dynamic_agent_client");
-    await until("the browser", () => front() === "com.android.chrome");
-    await see(/A made-up sign-in/);
-    shot("the-browser");
-    const port = new URL(q.get("redirect_uri")!).port;
-    same("a wrong state", (await callback(port, "/auth/callback?code=x&state=wrong&client_id=y")).status, 400);
-    await tap(/^Allow$/);
-    await until("the app again", () => front() === APP);
-    await see(/Signed in\. Using your ChatGPT plan/);
-    await see(/Model: Made-up Large/);
-    shot("signed-in");
-  });
-
-  await check("the Qixi window, signed in there with an invitation", async () => {
-    await tap(/^Qixi$/, /Button/);
-    await see(/can't be reached just now/); // app.qixi.app, which doesn't exist here
-    sh(`am start -W -a app.qixi.mobile.SERVER -n ${QIXI}`);
-    await tap(/./, /EditText/);
-    type(s.q.base);
-    await tap(/^Open$/, /Button/);
-    await until("the sign-in page", () => page<boolean>(`/Sign in to Qixi/.test(document.body.innerText)`));
-    sh(`am start -W -a android.intent.action.VIEW -d ${quote(s.q.invite("Ada", "editor"))} -n ${QIXI}`);
-    await until("whose link it is", () => page<boolean>(`(() => { const b = [...document.querySelectorAll("button")].find((b) => /Sign in as Ada/.test(b.textContent)); b?.click(); return !!b; })()`));
-    await until("Qixi's window", () => page<boolean>(`!!document.querySelector(".phone-foot")`), 120_000);
-    same("objects of the app in the page", await page(`Object.getOwnPropertyNames(window).filter((k) => /android|qixiapp|native|bridge|trial/i.test(k))`), []);
-    shot("qixi-window");
-  });
-
-  await check("connect with the setup message", async () => {
-    await tap(/^Chat$/, /Button/);
-    const m = s.setup("Ada"), page = /https:\S+\/connect\.md/.exec(m)![0], code = /[a-z0-9]{5}(-[a-z0-9]{5}){4}/.exec(m)![0];
-    await tap(/Paste the setup message/, /EditText/);
-    type(`Read%s${page}%sThe%scode%sis%s${code}.`);
-    await tap(/^Connect$/, /Button/);
-    await see(/Write to ChatGPT/);
-    await tap(/^Setup$/, /Button/);
-    await see(/Connected as Ada, who may edit/);
-    shot("connected");
-    await tap(/^Close$/, /Button/);
-  });
-
-  await check("a sentence changes a design on the server", async () => {
-    await write("hello", /made-up-large heard: hello/);
-    await write(`call create_cell {"name":"Phone cell"}`, /Created "Phone cell"/);
-    await write(`call place_part {"part":"Device:R","at":{"x":50.8,"y":50.8}}`, /Placed R1/);
-    shot("a-part-placed");
-    if (!files(s.kb).some((f) => /phone-cell/.test(f) && /"ref":"R1".*"cell":"generic\/R"/.test(readFileSync(f, "utf8")))) throw new Error("no resistor on the server");
-    await write("call check_readability {}", /Readability \d+/);
-    await tap(/^Qixi$/, /Button/);
-    await until("the cell in the Qixi window", () => page<boolean>(`/Phone cell/i.test(document.body.innerText)`)).catch((e: Error) => console.log(`note  ${e.message}`));
-    shot("the-cell-in-qixi");
-    await tap(/^Chat$/, /Button/);
-    await see(/Readability/);
-  });
-
-  await check("a limit is said in plain words", async () => {
-    s.ai.refuse = { status: 429, body: { error: { code: "subscription_sharing_usage_limit_exceeded" } } };
-    await write("once more", /Usage limit reached/);
-    shot("limit");
-    s.ai.refuse = undefined;
-  });
-
-  await check("started anew: still signed in and connected", async () => {
-    sh(`am force-stop ${APP}`);
-    start();
-    await write("again", /heard: again/);
-  });
-
-  await check("no token and no key in the phone's log or in the app's files, and each only where it belongs", async () => {
-    const secrets = [...s.ai.tokens, ...s.keys].filter(Boolean);
-    if (secrets.length < 4 || !s.keys.size) throw new Error(`only ${secrets.length} secrets to look for`);
-    const log = adb("logcat", "-d");
-    same("in the log", secrets.filter((x) => log.includes(x)).length, 0);
-    writeFileSync(join(shots, "../secrets"), secrets.join("\n") + "\n");
-    adb("push", join(shots, "../secrets"), "/data/local/tmp/secrets");
-    same("in the app's files", sh(`grep -rlaF -f /data/local/tmp/secrets /data/user/0/${APP}; true`).trim(), "");
-    same("that look finds one", sh(`grep -laF -f /data/local/tmp/secrets /data/local/tmp/secrets; true`).trim(), "/data/local/tmp/secrets");
-    sh("rm /data/local/tmp/secrets");
-    same("OpenAI's tokens at Qixi", [...s.keys].filter((k) => s.ai.tokens.includes(k)).length, 0);
-    same("Qixi's key at OpenAI", s.ai.calls.filter((c) => [...s.keys].some((k) => JSON.stringify(c).includes(k))).length, 0);
-    same("a secret in an address", s.asked.filter((a) => secrets.some((x) => a.includes(x))).length, 0);
-  });
-
-  await check("signed out: OpenAI is told, and the tokens are gone", async () => {
-    await tap(/^Setup$/, /Button/);
-    await tap(/^Sign out$/, /Button/);
-    await see(/Not signed in/);
-    if (!s.ai.calls.some((c) => c.path === "/revoke")) throw new Error("OpenAI wasn't told");
-    if (/name="tokens"/.test(sh(`cat /data/user/0/${APP}/shared_prefs/vault.xml`))) throw new Error("the tokens are still there");
-    shot("signed-out");
-  });
-
-  await check("signing in takes a while, with the app out of sight: it still hears the way back", async () => {
-    await tap(/^Continue with ChatGPT$/, /Button/);
-    const asked = await authorize(1), q = new URLSearchParams(asked.split("?")[1]);
-    if (!q.get("client_id")!.startsWith("made-up-client")) throw new Error("not the client id it was given");
-    key("HOME");
-    sh("am start -W -a android.settings.SETTINGS");
-    await sleep(90_000);
-    const back = new URL(s.ai.allow(`https://other.test${asked}`));
-    const r = await callback(back.port, back.pathname + back.search);
-    if (r.status !== 200 || !/You're signed in/.test(r.text)) throw new Error(`${r.status} ${r.text.slice(0, 300)}`);
-    sh(`am force-stop com.android.chrome`);
-    start();
-    await write("back", /heard: back/);
-    shot("back-again");
-  });
-} catch (e) {
-  failed = true;
-  console.log(`FAILS ${step}: ${(e as Error).message}`);
+/** The next one goes on after a failure, to see all there is in one run. */
+async function check(what: string, run: () => Promise<void>): Promise<void> {
+  const t = Date.now();
   try {
-    shot("failed");
-    console.log(`      in front: ${front()}; on the screen: ${all().slice(0, 1500)}`);
-  } catch { /* the picture is all there is */ }
+    await run();
+    console.log(`ok    ${what} (${Math.round((Date.now() - t) / 1000)} s)`);
+  } catch (e) {
+    failed = true;
+    console.log(`FAILS ${what}: ${(e as Error).message}`);
+    try {
+      const name = `failed-${what.replace(/\W+/g, "-").slice(0, 40)}`;
+      shot(name);
+      console.log(`      in front: ${front()}; on the screen: ${all().slice(0, 1500)}`);
+      keep(name);
+    } catch { /* the picture is all there is */ }
+  }
 }
+
+await check("the first start shows the setup", async () => {
+  start();
+  await see(/Continue with ChatGPT/, /Button/);
+  await see(/Not connected/);
+  shot("first-start");
+});
+
+await check("sign in with ChatGPT in the phone's browser; a wrong state is refused and the sign-in goes on waiting", async () => {
+  await tap(/^Continue with ChatGPT$/, /Button/);
+  const q = new URLSearchParams((await authorize(0)).split("?")[1]);
+  same("the client id", q.get("client_id"), "dynamic_agent_client");
+  await until("the browser", () => front() === "com.android.chrome");
+  await see(/A made-up sign-in/);
+  shot("the-browser");
+  const port = new URL(q.get("redirect_uri")!).port;
+  same("a wrong state", (await callback(port, "/auth/callback?code=x&state=wrong&client_id=y")).status, 400);
+  await tap(/^Allow$/);
+  await until("the app again", () => front() === APP);
+  await see(/Signed in\. Using your ChatGPT plan/);
+  await see(/Model: Made-up Large/);
+  shot("signed-in");
+});
+
+await check("the Qixi window, signed in there with an invitation", async () => {
+  await tap(/^Qixi$/, /Button/);
+  await see(/can't be reached just now/); // app.qixi.app, which doesn't exist here
+  sh(`am start -W -a app.qixi.mobile.SERVER -n ${QIXI}`);
+  await tap(/./, /EditText/);
+  type(s.q.base);
+  await tap(/^Open$/, /Button/);
+  await until("the sign-in page", () => page<boolean>(`/Sign in to Qixi/.test(document.body.innerText)`));
+  sh(`am start -W -a android.intent.action.VIEW -d ${quote(s.q.invite("Ada", "editor"))} -n ${QIXI}`);
+  await until("whose link it is", () => page<boolean>(`(() => { const b = [...document.querySelectorAll("button")].find((b) => /Sign in as Ada/.test(b.textContent)); b?.click(); return !!b; })()`));
+  await until("Qixi's window", () => page<boolean>(`!!document.querySelector(".phone-foot")`), 120_000);
+  same("objects of the app in the page", await page(`Object.getOwnPropertyNames(window).filter((k) => /android|qixiapp|native|bridge|trial/i.test(k))`), []);
+  shot("qixi-window");
+});
+
+await check("connect with the setup message", async () => {
+  await tap(/^Chat$/, /Button/);
+  const m = s.setup("Ada"), page = /https:\S+\/connect\.md/.exec(m)![0], code = /[a-z0-9]{5}(-[a-z0-9]{5}){4}/.exec(m)![0];
+  await tap(/Paste the setup message/, /EditText/);
+  type(`Read%s${page}%sThe%scode%sis%s${code}.`);
+  await tap(/^Connect$/, /Button/);
+  await see(/Write to ChatGPT/);
+  await tap(/^Setup$/, /Button/);
+  await see(/Connected as Ada, who may edit/);
+  shot("connected");
+  await tap(/^Close$/, /Button/);
+});
+
+await check("a sentence changes a design on the server", async () => {
+  await write("hello", /made-up-large heard: hello/);
+  // The long answer fills the screen, and what Android reads out then may lack it: heard at the made-up OpenAI instead, and in the picture.
+  await tap(/Write to ChatGPT/, /EditText/);
+  type(`call create_cell {"name":"Phone cell"}`.replace(/ /g, "%s"));
+  await tap(/^Send$/, /Button/);
+  await until("the tool's answer at OpenAI", () => s.ai.calls.some((c) => c.path === "/v1/responses" && /Created \\"Phone cell/.test(JSON.stringify(c.body["input"]).replaceAll('\\\\', '\\'))));
+  await see(/^Send$/, /Button/);
+  await sleep(1000);
+  shot("a-cell-made");
+  keep("a-cell-made");
+  await write(`call place_part {"part":"Device:R","at":{"x":50.8,"y":50.8}}`, /Placed R1/);
+  shot("a-part-placed");
+  await until("the resistor on the server", () => files(s.kb).some((f) => /phone-cell/.test(f) && /"ref":"R1".*"cell":"generic\/R"/.test(readFileSync(f, "utf8"))));
+  await write("call check_readability {}", /Readability \d+/);
+  await tap(/^Qixi$/, /Button/);
+  await until("the cell in the Qixi window", () => page<boolean>(`/Phone cell/i.test(document.body.innerText)`)).catch((e: Error) => console.log(`note  ${e.message}`));
+  shot("the-cell-in-qixi");
+  await tap(/^Chat$/, /Button/);
+  await see(/Readability/);
+});
+
+await check("a limit is said in plain words", async () => {
+  s.ai.refuse = { status: 429, body: { error: { code: "subscription_sharing_usage_limit_exceeded" } } };
+  await write("once more", /Usage limit reached/);
+  shot("limit");
+  s.ai.refuse = undefined;
+});
+
+await check("started anew: still signed in and connected", async () => {
+  sh(`am force-stop ${APP}`);
+  start();
+  await write("again", /heard: again/);
+});
+
+await check("no token and no key in the phone's log or in the app's files, and each only where it belongs", async () => {
+  const secrets = [...s.ai.tokens, ...s.keys].filter(Boolean);
+  if (secrets.length < 4 || !s.keys.size) throw new Error(`only ${secrets.length} secrets to look for`);
+  const log = adb("logcat", "-d");
+  same("in the log", secrets.filter((x) => log.includes(x)).length, 0);
+  writeFileSync(join(shots, "../secrets"), secrets.join("\n") + "\n");
+  adb("push", join(shots, "../secrets"), "/data/local/tmp/secrets");
+  same("in the app's files", sh(`grep -rlaF -f /data/local/tmp/secrets /data/user/0/${APP}; true`).trim(), "");
+  same("that look finds one", sh(`grep -laF -f /data/local/tmp/secrets /data/local/tmp/secrets; true`).trim(), "/data/local/tmp/secrets");
+  sh("rm /data/local/tmp/secrets");
+  same("OpenAI's tokens at Qixi", [...s.keys].filter((k) => s.ai.tokens.includes(k)).length, 0);
+  same("Qixi's key at OpenAI", s.ai.calls.filter((c) => [...s.keys].some((k) => JSON.stringify(c).includes(k))).length, 0);
+  same("a secret in an address", s.asked.filter((a) => secrets.some((x) => a.includes(x))).length, 0);
+});
+
+await check("signed out: OpenAI is told, and the tokens are gone", async () => {
+  await tap(/^Setup$/, /Button/);
+  await tap(/^Sign out$/, /Button/);
+  await see(/Not signed in/);
+  if (!s.ai.calls.some((c) => c.path === "/revoke")) throw new Error("OpenAI wasn't told");
+  if (/name="tokens"/.test(sh(`cat /data/user/0/${APP}/shared_prefs/vault.xml`))) throw new Error("the tokens are still there");
+  shot("signed-out");
+});
+
+await check("signing in takes a while, with the app out of sight: it still hears the way back", async () => {
+  await tap(/^Continue with ChatGPT$/, /Button/);
+  const asked = await authorize(1), q = new URLSearchParams(asked.split("?")[1]);
+  if (!q.get("client_id")!.startsWith("made-up-client")) throw new Error("not the client id it was given");
+  key("HOME");
+  sh("am start -W -a android.settings.SETTINGS");
+  await sleep(90_000);
+  const back = new URL(s.ai.allow(`https://other.test${asked}`));
+  const r = await callback(back.port, back.pathname + back.search);
+  if (r.status !== 200 || !/You're signed in/.test(r.text)) throw new Error(`${r.status} ${r.text.slice(0, 300)}`);
+  sh(`am force-stop com.android.chrome`);
+  start();
+  await write("back", /heard: back/);
+  shot("back-again");
+});
 names.close();
 await s.stop();
 console.log(failed ? "failed" : "all passed");

@@ -123,6 +123,8 @@ public final class ChatActivity extends Activity {
 
         LinearLayout foot = new LinearLayout(this);
         foot.setGravity(Gravity.BOTTOM);
+        foot.setBaselineAligned(false); // else the button's top is cut off
+        foot.setPadding(side / 2, 0, side / 4, side / 4);
         write = new EditText(this);
         write.setHint("Write to ChatGPT");
         write.setTextSize(17);

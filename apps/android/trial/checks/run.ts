@@ -31,9 +31,10 @@ try {
   const run = spawn(`${bin}java`, ["-cp", join(tmp, "cls"), `-Djdk.net.hosts.file=${join(tmp, "hosts")}`, `-Djavax.net.ssl.trustStore=${join(tmp, "trust.p12")}`, "-Djavax.net.ssl.trustStorePassword=throwaway", "app.qixi.mobile.trial.Checks", join(tmp, "setup.txt"), "7444", JSON.stringify({ name: "Trial cell" }), JSON.stringify({ part: "Device:R", at: { x: 50.8, y: 50.8 } })], { stdio: "inherit" });
   bad = (await new Promise((ok) => run.on("exit", ok))) !== 0;
   const files = (d: string): string[] => readdirSync(d).flatMap((f) => (statSync(join(d, f)).isDirectory() ? files(join(d, f)) : [join(d, f)]));
-  const cell = files(s.kb).filter((f) => /trial.cell/i.test(f));
-  console.log(cell.join("\n"));
-  const drawn = cell.some((f) => /"ref":"R1".*"cell":"generic\/R"/.test(readFileSync(f, "utf8")));
+  // Qixi writes the file a moment after it answered.
+  const look = () => files(s.kb).filter((f) => /trial.cell/i.test(f)).some((f) => /"ref":"R1".*"cell":"generic\/R"/.test(readFileSync(f, "utf8")));
+  let drawn = false;
+  for (let i = 0; i < 40 && !(drawn = look()); i++) await new Promise((ok) => setTimeout(ok, 250));
   console.log(drawn ? "ok    the resistor is in the cell on the server" : "FAILS no resistor on the server");
   bad ||= !drawn;
   if (bad) console.log(s.q.log().slice(-3000));
