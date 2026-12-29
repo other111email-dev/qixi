@@ -303,6 +303,10 @@ jobs:
           try lied
           [ "$(ssh server systemctl show qixi -p MainPID -p NRestarts)" = "$front" ]
           ssh server systemctl restart qixi; "$RUNNER_TEMP/up"; try look --has lamp-before
+          # Qixi itself crashes while a process of one can't end: it is ended before owners change.
+          old=$(ssh server systemctl show "qixi-kb@$id" -p MainPID --value)
+          ssh server "[ $old -gt 1 ] && systemctl kill -s SIGSTOP qixi-kb@$id && systemctl kill -s SIGKILL qixi"
+          sleep 10; "$RUNNER_TEMP/up"; ssh server "[ ! -d /proc/$old ]"; try look --has lamp-before
           # A model file of its own, and one of the shared one's.
           try add uses-a-model
           for at in "$id /var/lib/qixi/kbs/$id/projects/uses-a-model/uses-a-model/views/simulation half.lib" "shared /var/lib/qixi/kb/projects /var/lib/qixi/kb/projects/half.lib"; do
@@ -310,7 +314,7 @@ jobs:
             ssh server "mkdir -p $2; printf '.subckt half a b\nR1 a b 1k\n.ends\n' >$2/half.lib; chown qixi-kb-$1: $2 $2/half.lib"
             try model "$1" "$3"
           done
-          node scripts/server-try.mjs "$URL" "$("$RUNNER_TEMP/invite" Owner owner)"   # simulations, Python, a STEP file in the shared one
+          node scripts/server-try.mjs "$URL" "$("$RUNNER_TEMP/invite" Owner owner)" --in=shared   # simulations, Python, a STEP file
           "$RUNNER_TEMP/timed" "backup of several" ssh server qixi-server backup
           file=$(ssh server 'ls /var/backups/qixi/qixi-*.tar.gz' | tail -1)
           ssh server "FILE=$file ID=$id bash -s" <<'END'
