@@ -185,7 +185,7 @@ function useKeyboardRoom() {
 }
 
 function Readers({ close }: { close(): void }) {
-  const { rooms } = useSyncExternalStore(chatBar.subscribe, chatBar.get);
+  const { rooms, ai } = useSyncExternalStore(chatBar.subscribe, chatBar.get);
   const to = (room: string | undefined) => () => (rooms?.open(room), phoneSide.set({ tucked: false }), close());
   const list = (rooms?.list?.rooms ?? []).filter((r) => !r.finished || r.id === rooms?.room);
   return (
@@ -194,6 +194,11 @@ function Readers({ close }: { close(): void }) {
       {chip("My agent", to(undefined), { on: !rooms?.room })}
       {list.map((r) => chip(r.id === GENERAL_ROOM ? "General" : r.title, to(r.id), { key: r.id, on: rooms?.room === r.id, ...(r.fresh && r.id !== rooms?.room ? { badge: <span className="room-new" role="img" aria-label={`${r.fresh} new`} /> } : {}) }))}
       {rooms?.list?.mayStart && chip("New thread", to(NEW_THREAD), { on: rooms.room === NEW_THREAD })}
+      {ai && <><h4>Which AI answers you</h4>{chip(ai.label, () => {
+        rooms?.open(undefined);
+        ai.choose();
+        phoneSide.set({ chat: true, menu: undefined, ...(wide() ? {} : { files: false }) });
+      }, { title: "Choose another" })}</>}
       <h4>The whole chat</h4>
       {rooms?.tasks && chip("Tasks", to(TASKS_ROOM), { on: rooms.room === TASKS_ROOM, badge: <span className="muted"> {rooms.tasks.open} open, {rooms.tasks.check} to check</span> })}
       {chip("Open it", () => phoneSide.set({ chat: true, menu: undefined, ...(wide() ? {} : { files: false }) }), { title: "All that was said, your other chats, and the model" })}

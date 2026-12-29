@@ -226,6 +226,14 @@ test("the talk lies over the drawing: two bubbles, a question with its buttons, 
   }, ["/src/chat-host.ts", { id: "ask-2", tool: "Bash", title: "ls", offers: ["allow", "deny"], at: new Date().toISOString() }] as const);
   expect(pressed).toEqual({ early: false, later: true });
 
+  // Which AI answers is behind the same button: it opens the whole chat with the choice.
+  await p.getByRole("button", { name: /^Who reads it/ }).tap();
+  await p.getByRole("group", { name: "Who reads it" }).locator('[title="Choose another"]').tap();
+  await expect(p.locator(".phone-chat .chat-model:visible")).toHaveAttribute("aria-pressed", "true");
+  if (SHOTS) await p.screenshot({ path: `${SHOTS}/which-ai.png` });
+  await p.locator(".phone-chat .chat-model:visible").tap();
+  await p.locator(".phone-chat-head").getByRole("button", { name: "Close" }).tap();
+
   // Tasks is a list: it opens the whole chat, and closing that is back at the line to write in.
   await p.getByRole("button", { name: /^Who reads it/ }).tap();
   await p.getByRole("group", { name: "Who reads it" }).getByRole("button", { name: /^Tasks/ }).tap();

@@ -25,6 +25,8 @@ export interface ChatBarState {
   readers?: string | undefined;
   /** The shared rooms, for the button beside the chat's line on a phone (Qixi Q0126). */
   rooms?: RoomsState | undefined;
+  /** Which AI answers, and what opens the choice (a phone's button beside the chat's line). */
+  ai?: { label: string; choose(): void } | undefined;
   /** Something new in a shared room that isn't open. */
   news?: boolean;
   /** What the chat is working on now: the open design (Zhinü), the open item (Niulang). */

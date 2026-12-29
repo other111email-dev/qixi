@@ -581,6 +581,17 @@ export function Chat(p: ChatProps) {
   };
   // A phone's button beside the line (Q0126) lists the rooms and says which one is written to.
   useEffect(() => chatBar.set({ rooms }), [rooms?.list, rooms?.room, rooms?.tasks]);
+  // In a shared room the choice opens when it is asked for there: open from the start (somebody without an AI) it would lie over what people write.
+  const [aiIn, setAiIn] = useState<string>();
+  const aiHere = !!p.model?.open && room !== undefined && aiIn === room;
+  const chooseHere = () => {
+    setAiIn(room);
+    if (aiHere || !p.model?.open) p.model?.onClick();
+  };
+  // Which AI answers is in that button's list too: on a phone nobody looked for it in the whole chat (Ben, 2026-12-28).
+  const model = useRef(p.model);
+  model.current = p.model;
+  useEffect(() => chatBar.set({ ai: p.model && { label: p.model.label, choose: () => void (model.current && !model.current.open && model.current.onClick()) } }), [p.model?.label]);
   const phone = usePhoneLayout();
   const chatList = chats && (side || listOpen) && (
     <ChatChats
@@ -612,7 +623,7 @@ export function Chat(p: ChatProps) {
     <div className={`chat-frame${side ? " with-side" : ""}`} ref={frame}>
     {side && chatList}
     {rooms && room === TASKS_ROOM && <TaskPane rooms={rooms} head={chats && !inBar ? menuButton : undefined} over={!side && chatList} />}
-    {rooms && room !== undefined && room !== TASKS_ROOM && <RoomPane key={room} rooms={rooms} room={room} narrow={frameW > 0 && frameW < 420} head={chats && !inBar ? menuButton : undefined} over={!side && chatList} />}
+    {rooms && room !== undefined && room !== TASKS_ROOM && <RoomPane key={room} rooms={rooms} room={room} narrow={frameW > 0 && frameW < 420} head={chats && !inBar ? menuButton : undefined} over={!side && chatList} ai={p.model && <><ModelButton model={{ ...p.model, open: aiHere, onClick: chooseHere }} /><span className="muted">answers in Only me</span></>} aiList={aiHere && <ChatClaudeCodeCtx.Provider value={claudeCode}>{p.aboveList}</ChatClaudeCodeCtx.Provider>} />}
     <div
       className="chat"
       hidden={room !== undefined}
@@ -643,7 +654,8 @@ export function Chat(p: ChatProps) {
       {/* The transcript's own box: a list of chats over it ends above the message box, whatever its width. */}
       <div className="chat-middle">
         {!side && room === undefined && chatList}
-        <ChatClaudeCodeCtx.Provider value={claudeCode}>{p.aboveList}</ChatClaudeCodeCtx.Provider>
+        {/* In one place at a time: a shared room shows it itself. */}
+        {(room === undefined || room === TASKS_ROOM) && <ChatClaudeCodeCtx.Provider value={claudeCode}>{p.aboveList}</ChatClaudeCodeCtx.Provider>}
         <div className="chat-list" ref={list}>
           {items.length === 0 && !p.hideWelcome && !!p.welcomeActions?.length && p.renderActions?.(p.welcomeActions)}
           {items.length === 0 && !p.hideWelcome && <Markdown className="msg msg-ai chat-welcome" text={p.welcome} />}
@@ -768,6 +780,9 @@ export function PermissionCard({ request: r, answered, by, onAnswer }: { request
   );
 }
 
+/** Which AI answers; a click opens the choice. */
+const ModelButton = ({ model, more = "" }: { model: NonNullable<ChatProps["model"]>; more?: string }) => <button type="button" className="chat-line-item chat-model" onClick={model.onClick} aria-pressed={!!model.open} title={`${model.title ?? "The model; click for its settings"}${more}`}>{model.label}</button>;
+
 /**
  * The quiet line under the message box (batch 23 item 2, D0444; Claude desktop's): the model (a click opens its
  * settings, Claude Code's mode among them), the effort, the Auto / Propose menu and a ring (how full the context is, or spinning while an answer
@@ -780,7 +795,7 @@ function ChatLine({ model, effort, agentChanges, claudeCode, usual, running, fil
   const pct = fill === undefined ? undefined : Math.round(Math.min(1, Math.max(0, fill)) * 100);
   return (
     <div className="chat-line" aria-label="Chat settings">
-      {model && <button type="button" className="chat-line-item chat-model" onClick={model.onClick} aria-pressed={!!model.open} title={`${model.title ?? "The model; click for its settings"}${cc ? ` Claude Code: ${cc.label}.` : ""}`}>{model.label}</button>}
+      {model && <ModelButton model={model} more={cc ? ` Claude Code: ${cc.label}.` : ""} />}
       {effort && <span className="chat-line-item chat-effort" title="The model's effort (in the model settings)">{effort}</span>}
       {agentChanges && <AgentChangesMenu {...agentChanges} />}
       {cc && claudeCodeMoreThanUsual(cc.value, usual) && (
