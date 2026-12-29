@@ -38,7 +38,8 @@ test.afterAll(async () => {
 const signIn = async (browser: Browser, url: string, phone: boolean): Promise<Page> => {
   const page = await (await browser.newContext(phone ? { viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true } : { viewport: { width: 1360, height: 900 } })).newPage();
   page.setDefaultTimeout(20_000);
-  // On GitHub this page was once back at the sign-in page (2026-12-29, cause not found): says which request was refused.
+  // On GitHub a page was back at the sign-in page (2026-12-29): says where it goes and which request was refused.
+  page.on("framenavigated", (f) => { if (f === page.mainFrame()) console.log(`${phone ? "phone" : "computer"} at ${new URL(f.url()).pathname}`); });
   page.on("response", (r) => { if (r.status() === 401 || r.status() === 403) console.log(`refused (${r.status()}): ${new URL(r.url()).pathname}`); });
   await page.goto(url);
   await page.getByRole("button", { name: /^Sign in/ }).click();
@@ -66,9 +67,11 @@ test("two AIs are added to a room and answer there; another person sees them, ma
   test.setTimeout(240_000);
   const ben = await signIn(browser, link, false), api = await sessionOf(ben), room = ben.getByTestId("room"), box = room.getByRole("textbox", { name: "Message" });
   const invite = `${BASE}${(await api.call("access.invite", { person: "Mei", level: "editor" })).path}`;
-  // No AI yet: the way to one.
+  // The rooms are there once somebody else has come in.
+  const mei = await signIn(browser, invite, true), hers = mei.getByTestId("room");
   await ben.locator(".chat-chats-button").first().click();
-  await ben.getByRole("complementary", { name: "Chats" }).getByRole("button", { name: "Shared" }).click().catch(() => undefined);
+  await ben.getByRole("complementary", { name: "Chats" }).getByRole("button", { name: "Shared", exact: true }).click();
+  // No AI yet: the way to one.
   await ben.getByRole("complementary", { name: "Chats" }).getByRole("button", { name: /^General/ }).click();
   await room.getByRole("button", { name: "Add an AI", exact: true }).click();
   const list = ben.getByRole("group", { name: "AIs in this room" });
@@ -108,7 +111,6 @@ test("two AIs are added to a room and answer there; another person sees them, ma
   await expect(room.getByRole("button", { name: "Stop Claude" })).toHaveCount(0);
   await shot(ben, "room-ais-answered");
 
-  const mei = await signIn(browser, invite, true), hers = mei.getByTestId("room");
   await mei.getByRole("button", { name: /^Who reads it/ }).tap();
   await mei.getByRole("group", { name: "Who reads it" }).getByRole("button", { name: "General" }).tap();
   await mei.getByRole("button", { name: /^Windows:/ }).tap();
