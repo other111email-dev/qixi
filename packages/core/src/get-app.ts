@@ -10,7 +10,7 @@ export const APP_WAYS: readonly (readonly [pattern: string, words: string])[] = 
   ["iPhone|iPad|iPod|Macintosh.* touch$", "Tap Share (it may be behind the menu button beside the address), then Add to Home Screen."],
   ["Android", "Open the browser's menu, then Install app or Add to Home screen."],
   ["Edg/", "Open Edge's menu, then Apps, then Install this site as an app."],
-  ["Chrome/", "Open Chrome's menu, then Cast, save, and share, then Install page as app."],
+  ["Chrome/", "Open Chrome's menu, then Cast, save, and share, then Install page as app. Another browser may have it in its own menu."],
   ["Macintosh.*Version/", "In Safari's menu File, choose Add to Dock."],
   ["", "This browser can't do it. Open this address in Chrome or Edge, or on your phone."],
 ];

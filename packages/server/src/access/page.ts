@@ -247,9 +247,9 @@ ${services.length ? `<div class="with" role="group" aria-label="With an account"
 }
 
 /** A few words instead of a page, for a person: in the installed app there is no address bar to leave them by. `more`: text that is meant for a program. */
-export function wordsPage(o: { nonce: string; title: string; text: string; more?: string }): string {
+export function wordsPage(o: { nonce: string; title: string; text: string; more?: string; back?: boolean }): string {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">${HEAD}<title>${escape(o.title)}</title><style nonce="${o.nonce}">${CSS}</style></head><body><main>
-<h1>${escape(o.title)}</h1><p>${escape(o.text)}</p><p><a href="/">Back to Qixi</a></p>${o.more ? `<pre>${escape(o.more)}</pre>` : ""}
+<h1>${escape(o.title)}</h1><p>${escape(o.text)}</p>${o.back === false ? "" : '<p><a href="/">Back to Qixi</a></p>'}${o.more ? `<pre>${escape(o.more)}</pre>` : ""}
 </main></body></html>`;
 }
 
