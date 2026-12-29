@@ -56,7 +56,10 @@ async function refill(ctx: ToolContext, zones?: number[]) {
   try {
     const r = await ctx.client.call("layout.pour.fill", zones?.length ? { zones } : {});
     lastFill = { text: r.text, at: Date.now() };
-    editor.set({ note: r.zones.length ? `Filled ${new Set(r.zones.map((z) => z.index)).size} pour${new Set(r.zones.map((z) => z.index)).size === 1 ? "" : "s"} in ${r.ms} ms` : r.text.split("\n")[0] });
+    // A pour that couldn't be filled comes first: its copper is still the old one.
+    const stayed = r.failed.map((f) => `Zone ${f.index + 1}${f.name ? ` "${f.name}"` : ""}`);
+    if (stayed.length) ctx.toast(`${stayed.join(", ")} couldn't be filled and stay${stayed.length === 1 ? "s" : ""} as before: see the Pour tool`);
+    editor.set({ note: stayed.length ? `Not filled: ${stayed.join(", ")}` : r.zones.length ? `Filled ${new Set(r.zones.map((z) => z.index)).size} pour${new Set(r.zones.map((z) => z.index)).size === 1 ? "" : "s"} in ${r.ms} ms` : r.text.split("\n")[0] });
     await loadLayout(ctx.client);
   } catch (e) {
     editor.set({ note: (e as Error).message });

@@ -65,7 +65,7 @@ export function runFolderOf(cellDir: string, runId: string): { dir: string; run:
 
 /** A `.meas` value printed in a run folder's logs (`points/<n>/<test>/log.txt`, a single run's `log.txt`). */
 export function measureIn(runDir: string, measure: string): number | undefined {
-  const re = new RegExp(`^\\s*${escape(measure)}\\s*=\\s*([-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?)`, "mi");
+  const re = new RegExp(`^[ \\t]*${escape(measure)}[ \\t]*=[ \\t]*([-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?)`, "mi");
   const logs: string[] = [];
   const walk = (d: string, depth: number) => {
     for (const n of list(d)) {

@@ -23,4 +23,10 @@ describe("pictureSize (D0161)", () => {
     expect(pictureSize(bytes([0x89], "PNG"))).toBeUndefined();
     expect(pictureSize(bytes([0xff, 0xd8, 0xff, 0xe0, 0, 16]))).toBeUndefined();
   });
+  it("a GIF is as large as its largest frame, whatever its screen says", () => {
+    const u = (n: number) => [n & 255, n >> 8];
+    const head = [...bytes("GIF89a"), ...u(1), ...u(1), 0, 0, 0];
+    const frame = (x: number, w: number, h: number) => [0x2c, ...u(x), ...u(0), ...u(w), ...u(h), 0, 2, 1, 0, 0];
+    expect(pictureSize(new Uint8Array([...head, 0x21, 0xf9, 4, 0, 0, 0, 0, 0, ...frame(0, 12000, 5), ...frame(10, 3, 12000), 0x3b]))).toEqual({ w: 12000, h: 12000, type: "image/gif" });
+  });
 });

@@ -89,7 +89,7 @@ export const LAYOUT_TOOLS: ToolDef[] = [
     { sketch: z.string().optional() },
     async ({ sketch }, ctx) => {
       const o = await ownBoard(ctx);
-      if (o && !sketch) return describeOwnBoard(o.layout, o.proposals);
+      if (o && !sketch) return describeOwnBoard(o.layout, o.proposals, undefined, o.pours);
       return describePlacements(await design(ctx), sketch);
     },
   ),

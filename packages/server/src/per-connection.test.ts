@@ -49,6 +49,22 @@ describe("per-connection state", () => {
     for (const end = Date.now() + ms; !ok(); await new Promise((r) => setTimeout(r, 20))) if (Date.now() > end) throw new Error(`still kept: ${JSON.stringify(sizes())}`);
   };
 
+  it("a mode set for a chat from the session map is told to that chat's window, and only there (Qixi Q0087)", async () => {
+    const [chat, map] = await Promise.all([connectSession(url, ben, WebSocket as never), connectSession(url, ben, WebSocket as never)]);
+    const heard: string[] = [];
+    chat.on("chat", (e) => e.type === "mode" && heard.push(`chat ${e.mode}`));
+    map.on("chat", (e) => e.type === "mode" && heard.push(`map ${e.mode}`));
+    const { window } = await chat.call("chat.agent", {});
+    await chat.call("chat.agent", { mode: "plan" }); // its own choice: the answer says it, no message
+    await map.call("chat.agent", { mode: "manual", window });
+    await chat.call("chat.agent", {}); // events come in order: whatever was sent is here now
+    await map.call("chat.agent", {});
+    expect(heard).toEqual(["chat manual"]);
+    chat.close();
+    map.close();
+    await until(() => sizes().clients === 0);
+  });
+
   it("windows that chose a chat mode and closed leave nothing behind", async () => {
     for (let i = 0; i < 3; i++) {
       const c = await connectSession(url, ben, WebSocket as never);

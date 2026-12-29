@@ -231,7 +231,7 @@ export function plotsFrom(plot: RawPlot, netlist: Pick<SpiceNetlist, "nodes" | "
     // AC: a node with no AC signal at all (a DC rail) is -∞ dB: no points to draw (NaN, null in JSON), rather than -6000 dB that spoils the scale.
     const silent = isAc && raw.real.every((r, i) => r === 0 && !raw.imag?.[i]);
     // A device's internal node inside a sub-circuit, as ngspice names it: "n.xy1.n1#m1" (OSDI device N1 of XY1, node m1) → "xy1.n1#m1" (D0132).
-    const v = { ...raw, name: raw.name.replace(/^v\([a-z]\.(x[^.()]*)\.([^()]*#.*)\)$/i, "v($1.$2)") };
+    const v = { ...raw, name: raw.name.replace(/^v\([a-z]\.(x[^.()]*)\.([^()#]*#.*)\)$/i, "v($1.$2)") };
     const vm = v.name.match(/^v\((.+)\)$/);
     const net = vm ? nets.get(vm[1]!) : v.type === "voltage" ? nets.get(v.name) : undefined;
     let name: string | undefined;

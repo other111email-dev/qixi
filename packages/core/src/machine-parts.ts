@@ -26,7 +26,8 @@
  * Pure and versioned (D0369): raise MACHINE_PART_GENERATOR_VERSION whenever a change here changes any recipe.
  * Portable (D0019).
  */
-import type { KeyDim, RecipeRef, RecipeStep, SolidRecipe } from "./fasteners.ts";
+import { FRAME_PROFILES, frameProfile, sectionBox, sectionOutline, sizeWords } from "./frame-profiles.ts";
+import type { KeyDim, Profile, RecipeRef, RecipeStep, SolidRecipe } from "./fasteners.ts";
 import { registerGenerator, type BuiltinGenerator } from "./generators.ts";
 import { BASIC_RACK, contactRatio, gearOutline, gearSpace, type Groove, pulleyOutline, rackOutline, tipWidth } from "./gear-teeth.ts";
 import { LibraryCell, type LibraryCellInput } from "./library.ts";
@@ -52,7 +53,7 @@ export const PULLEYS: Record<string, { pitch: number; groove: Groove; a2: number
   H: { pitch: 12.7, groove: { width: 4.19, depth: 3.05, angle: 20, bottomRadius: 1.6, tipRadius: 1.6 }, a2: 1.372, teeth: [14, 120] },
 };
 
-export type MachineKind = "gear" | "rack" | "pulley" | "spring";
+export type MachineKind = "gear" | "rack" | "pulley" | "spring" | "bar";
 export type MachineInputs = { kind: MachineKind } & Record<string, string>;
 
 /** What a mate needs to mesh a part with teeth; a gear's and a pulley's tooth 1 points along the part's +x, a rack's spaces are at whole pitches from x = 0. */
@@ -181,7 +182,27 @@ function spring(v: MachineInputs): SolidRecipe {
   };
 }
 
-const KINDS: Record<MachineKind, (v: MachineInputs) => SolidRecipe> = { gear, rack, pulley, spring };
+/** One straight bar of a frame profile (Niulang 0254, frame-profiles.ts), its section on z = 0 as a frame's member has it. */
+function bar(v: MachineInputs): SolidRecipe {
+  const k = frameProfile(v["cell"] ?? "", v["size"]), length = num(v, "length", "The length", { over: 0 }), s = k.row.section;
+  const o = sectionOutline(s), [w, h] = sectionBox(s);
+  // A sketch's elements each have their own id: edges of one face are numbered.
+  const outline = (p: ReturnType<typeof sectionOutline>["outer"], id: string): Profile => {
+    const seen = new Map<string, number>();
+    return { id, path: { from: p.from, segs: p.segs.map((q) => { const n = (seen.get(q.id) ?? 0) + 1; seen.set(q.id, n); return { ...q, id: n > 1 ? `${q.id}-${n}` : q.id }; }) } };
+  };
+  const profiles: Profile[] = s.kind === "round-tube" ? [{ id: "outside", circle: s.d }, { id: "inside", circle: s.d - 2 * s.t }]
+    : [outline(o.outer, "bar"), ...o.holes.map((p, i): Profile => (s.kind === "t-slot" ? { id: "bore", circle: s.bore } : outline(p, `hole${i + 1}`)))];
+  return {
+    id: slug(`${k.cell}-${k.row.size}-l${length}`), title: `${k.title} ${sizeWords(k.row.size)}, ${length} long`, family: "machine-bar",
+    steps: [{ op: "pad", title: "Bar", at: 0, dir: 1, length, profiles }],
+    refs: [{ name: "end 1", step: 0, face: "start", role: "plane" }, { name: "end 2", step: 0, face: "end", role: "plane" }, { name: "axis", step: 0, face: "z-axis", role: "axis" }],
+    threads: [], dims: { length, width: w, height: h }, zMin: 0, zMax: length,
+    about: `${k.title} to ${k.standard}${k.row.area ? `, cross-section ${k.row.area} cm² as published` : ""}.${s.kind === "t-slot" ? ` Its webs and corners are drawn simplified; ${k.row.area ? "its mass comes from the published cross-section" : "no cross-section is published, so its mass isn't given"}.` : ""}${k.row.note ? ` ${k.row.note}.` : ""} For several bars that meet at corners, with a cut list, use a frame (niulang_feature_add).`,
+  };
+}
+
+const KINDS: Record<MachineKind, (v: MachineInputs) => SolidRecipe> = { gear, rack, pulley, spring, bar };
 /** The recipe for one machine part (throws, in words, for inputs it can't be made with). */
 export function machineRecipe(v: MachineInputs): SolidRecipe {
   const f = Object.hasOwn(KINDS, v.kind) ? KINDS[v.kind] : undefined;
@@ -229,6 +250,7 @@ export function machineKeyDims(r: SolidRecipe): KeyDim[] {
       { name: "back to pitch line", value: D["height"]!, from: [0, -D["height"]!, z], to: [0, 0, z] },
       up("width", D["width"]!, 0, -D["height"]!),
     ];
+    case "machine-bar": return [up("length", D["length"]!, D["width"]! / 2, 0), across("width", D["width"]!)];
     case "machine-spring": return [up("free length", D["length"]!, D["outside"]! / 2, 0), across("outside diameter", D["outside"]!), across("inside diameter", D["inside"]!, 0)];
   }
   return [];
@@ -308,10 +330,27 @@ export function machineCells(): LibraryCell[] {
   ];
 }
 
+/** The frame profile cells (Niulang 0254): a kind of bar each, its sizes the cell's table (frame-profiles.ts, which says where each comes from). */
+export function frameCells(): LibraryCell[] {
+  return FRAME_PROFILES.map((k) => {
+    const c = machineCell(k.cell, "bar", k.standard, "Frame profiles", k.description, [...k.keywords, "frame", "profile", "bar"], {
+      size: { type: "table", default: k.dflt, description: "Size" }, length: mm("500", `Length (${OWN})`),
+    }, [{ expr: "length > 0", message: "the length must be more than 0" }]);
+    return LibraryCell.parse({
+      ...c,
+      table: { columns: ["size", "area"], rows: k.sizes.map((s) => ({ values: { size: s.size, ...(s.area ? { area: String(s.area) } : {}) } })) },
+      data: { columns: [{ name: "area", label: "Cross-section, published", unit: "cm²" }], rows: k.sizes.filter((s) => s.area).map((s) => ({ when: { size: s.size }, values: { area: String(s.area) } })) },
+      views: { model3d: { generator: { id: MACHINE_PART_GENERATOR_ID, version: MACHINE_PART_GENERATOR_VERSION, settings: { kind: "bar" satisfies MachineKind, cell: k.cell } } } },
+      revisions: [{ revision: 1, at: "2026-12-24T08:00:00.000Z", by: "claude-opus-5-6", note: "frame profile (batch 44 n4, Niulang 0254)" }],
+      provenance: { ...PROV, createdBy: { ...PROV.createdBy, id: "batch-44-n4" }, createdAt: "2026-12-24T08:00:00.000Z" },
+    } satisfies LibraryCellInput);
+  });
+}
+
 /** The generator's inputs for a machine part cell and its input values (undefined: not one). */
 export function machineInputs(cell: Pick<LibraryCell, "views">, values: Record<string, string>): MachineInputs | undefined {
   const g = cell.views.model3d?.generator;
   if (!g || g.id !== MACHINE_PART_GENERATOR_ID) return undefined;
-  const kind = (g.settings as { kind?: MachineKind } | undefined)?.kind;
-  return kind ? { ...values, kind } : undefined;
+  const { kind, cell: bar } = (g.settings as { kind?: MachineKind; cell?: string } | undefined) ?? {};
+  return kind ? { ...values, kind, ...(bar ? { cell: bar } : {}) } : undefined;
 }

@@ -130,8 +130,9 @@ test("P: layers only in the side panel, the selection card, the status line; the
   await expect(card).toContainText("area 4.5 mm²");
   await shot(page, "e6-card-polygon");
 
-  // Empty board closes it.
-  await click(page, { x: free.x + 0.2, y: free.y + 0.4 });
+  // Empty board closes it. A click picks a shape within 3 px, so this spot is over 1 mm from all three (0.7 mm from the
+  // polygon was 3.009 px here, and 2.995 once the window was 2 px shorter, batch 50).
+  await click(page, { x: free.x + 0.5, y: free.y });
   await expect(card).toHaveCount(0);
 
   // A part: the schematic's card (designator, Ask about), with where it is.
