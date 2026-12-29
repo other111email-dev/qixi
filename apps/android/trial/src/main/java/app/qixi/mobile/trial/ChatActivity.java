@@ -22,6 +22,7 @@ import android.widget.ScrollView;
 import android.widget.Spinner;
 import android.widget.TextView;
 import android.window.OnBackInvokedDispatcher;
+import app.qixi.mobile.HomeIcon;
 import app.qixi.mobile.R;
 import java.util.ArrayList;
 import java.util.List;
@@ -35,11 +36,12 @@ public final class ChatActivity extends Activity {
     private Work work;
     private LinearLayout setup, talk;
     private ScrollView setupRoom, talkRoom;
-    private TextView openaiState, qixiState;
+    private TextView openaiState, needs, qixiState;
     private Button signIn, cancel, signOut, again, connect, disconnect, send, stop, setupButton;
     private Spinner models;
     private EditText paste, write;
     private boolean setsUp;
+    private android.app.AlertDialog iconBox;
     private final Work.Shown me = this::changed;
     private List<SignIn.Model> listed = new ArrayList<>();
     /** The views of `work.lines`. */
@@ -66,6 +68,7 @@ public final class ChatActivity extends Activity {
         setup.setPadding(side, side / 2, side, side);
         setup.addView(heading("1. Your ChatGPT plan"));
         setup.addView(openaiState = text("", 16));
+        setup.addView(needs = text("Needs ChatGPT Plus or Pro.", 16));
         setup.addView(row(
             signIn = Bar.button(this, "Continue with ChatGPT", true, (v) -> work.signIn(new Work.Browser() {
                 @Override
@@ -111,6 +114,8 @@ public final class ChatActivity extends Activity {
             }),
             disconnect = Bar.button(this, "Disconnect", false, (v) -> work.disconnect())));
         setup.addView(text("What you write here, and what Qixi's tools answer, goes from this phone to OpenAI and counts towards your ChatGPT plan's limits. Your ChatGPT sign-in stays on this phone; Qixi's server never gets it.", 14));
+        setup.addView(heading("3. This app"));
+        setup.addView(row(Bar.button(this, "Put it on the home screen", false, (v) -> addIcon())));
         setupRoom = new ScrollView(this);
         setupRoom.addView(setup);
         all.addView(setupRoom, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
@@ -169,6 +174,45 @@ public final class ChatActivity extends Activity {
         if (work.shown == me) work.shown = null; // else a second window of this kind is there already
     }
 
+    @Override
+    protected void onDestroy() {
+        if (iconBox != null) iconBox.dismiss(); // unanswered: it comes again
+        super.onDestroy();
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean has) {
+        super.onWindowFocusChanged(has);
+        if (has) offerIcon();
+    }
+
+    // ---- the icon on the home screen ----
+
+    private android.content.SharedPreferences asked() {
+        return getSharedPreferences("asked", MODE_PRIVATE);
+    }
+
+    /** Once, after the first sign-in with ChatGPT; any answer is kept. */
+    private void offerIcon() {
+        if (!work.plan || work.waiting() || !hasWindowFocus() || iconBox != null && iconBox.isShowing() || asked().getBoolean("icon", false) || !HomeIcon.missing(this)) return;
+        iconBox = new android.app.AlertDialog.Builder(this)
+            .setTitle("Put it on the home screen?")
+            .setMessage("An icon to open this app with. Later: under Setup.")
+            .setPositiveButton(R.string.icon_yes, (d, w) -> addIcon())
+            .setNegativeButton(R.string.icon_no, (d, w) -> iconAnswered())
+            .setOnCancelListener((d) -> iconAnswered())
+            .show();
+    }
+
+    private void iconAnswered() {
+        asked().edit().putBoolean("icon", true).apply();
+    }
+
+    private void addIcon() {
+        iconAnswered();
+        if (!HomeIcon.add(this, R.string.trial_app)) android.widget.Toast.makeText(this, R.string.icon_by_hand, android.widget.Toast.LENGTH_LONG).show();
+    }
+
     // ---- the browser ----
 
     /** The phone's own browser, as a sheet over the app (a Custom Tab); not an app that takes OpenAI's addresses for itself. */
@@ -205,6 +249,7 @@ public final class ChatActivity extends Activity {
         String ai = waits ? "Sign in in the browser. This app waits for you." : work.plan ? "Signed in. Using your ChatGPT plan." : "Not signed in.";
         openaiState.setText(work.openaiSays == null ? ai : ai + "\n" + work.openaiSays);
         see(signIn, !waits && !work.plan);
+        see(needs, !waits && !work.plan);
         see(cancel, waits);
         see(signOut, !waits && work.signedIn);
         see(again, !waits && work.plan && work.models.isEmpty());
@@ -229,6 +274,7 @@ public final class ChatActivity extends Activity {
         see(send, ready && !work.answers);
         see(stop, work.answers);
         lines();
+        offerIcon();
     }
 
     private void lines() {

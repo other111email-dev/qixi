@@ -20,6 +20,8 @@
     <string name="icon_title">Put Qixi on the home screen?</string>
     <string name="icon_why">An icon to open it with. If there is one already, you don\'t need another.</string>
     <string name="icon_yes">Add icon</string>
+    <string name="icon_line">Icon on home screen</string>
+    <string name="icon_by_hand">This home screen doesn\'t take icons from apps. In the list of all apps, hold Qixi and drag it out.</string>
     <string name="icon_no">No thanks</string>
     <string name="no_save">Saving files from the app doesn\'t work yet. Open Qixi in the phone\'s browser for that.</string>
     <string name="photo_stays">The photo also stays in this phone\'s gallery.</string>

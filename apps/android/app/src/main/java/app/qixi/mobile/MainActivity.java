@@ -10,13 +10,10 @@ import android.content.ContentValues;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
-import android.content.pm.ShortcutInfo;
-import android.content.pm.ShortcutManager;
 import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.Insets;
 import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.Icon;
 import android.net.Uri;
 import android.net.http.SslError;
 import android.os.Build;
@@ -110,6 +107,8 @@ public class MainActivity extends Activity {
     /** Something of Qixi was seen since the start, so Cancel has something to go back to. */
     private boolean shown;
     private boolean asksServer;
+    /** Asked for from under the app's icon: once the app is in front, as Android wants it. */
+    private boolean wantsIcon;
     /** The page's address whose certificate was wrong: its load then fails with no reason said. */
     private String unsafe;
 
@@ -186,6 +185,10 @@ public class MainActivity extends Activity {
         if ("app.qixi.mobile.SERVER".equals(intent.getAction())) {
             askServer();
             return true;
+        }
+        if ("app.qixi.mobile.ICON".equals(intent.getAction())) {
+            wantsIcon = true;
+            return false; // and Qixi as ever
         }
         Uri at = intent.getData();
         if (!Intent.ACTION_VIEW.equals(intent.getAction()) || at == null) return false;
@@ -271,7 +274,7 @@ public class MainActivity extends Activity {
         s.setAllowContentAccess(false);
         s.setGeolocationEnabled(false);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-        s.setUserAgentString(s.getUserAgentString() + " QixiApp/1");
+        s.setUserAgentString(s.getUserAgentString() + " QixiApp/2");
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, false);
         web.setWebViewClient(new Pages());
         web.setWebChromeClient(new Wishes());
@@ -330,6 +333,7 @@ public class MainActivity extends Activity {
                 return true;
             }
             if (url.equals("app.qixi.mobile://server")) askServer();
+            else if (url.equals("app.qixi.mobile://icon")) addIcon(); // from QixiApp/2 on
             else if (url.startsWith("https://accounts.google.com/o/oauth2/") || url.startsWith("https://github.com/login/oauth/authorize")) {
                 // A server from before it knew this app: what comes back would end in the phone's browser.
                 new AlertDialog.Builder(MainActivity.this).setTitle(R.string.google_title).setMessage(R.string.google_why).setPositiveButton(android.R.string.ok, null).show();
@@ -730,23 +734,29 @@ public class MainActivity extends Activity {
             quiet();
             return;
         }
-        ShortcutManager home = getSystemService(ShortcutManager.class);
-        if (!home.isRequestPinShortcutSupported()) return;
-        for (ShortcutInfo s : home.getPinnedShortcuts()) if (s.getId().equals("home")) return;
+        if (!HomeIcon.missing(this)) return;
         iconBox = new AlertDialog.Builder(this)
             .setTitle(R.string.icon_title)
             .setMessage(R.string.icon_why)
-            .setPositiveButton(R.string.icon_yes, (d, w) -> {
-                iconAnswered();
-                home.requestPinShortcut(new ShortcutInfo.Builder(this, "home")
-                    .setShortLabel(getString(R.string.app))
-                    .setIcon(Icon.createWithResource(this, R.mipmap.icon))
-                    .setIntent(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setClass(this, MainActivity.class))
-                    .build(), null);
-            })
+            .setPositiveButton(R.string.icon_yes, (d, w) -> addIcon())
             .setNegativeButton(R.string.icon_no, (d, w) -> iconAnswered())
             .setOnCancelListener((d) -> iconAnswered())
             .show();
+    }
+
+    /** Asked for by the person, also after a no. */
+    protected void addIcon() {
+        iconAnswered();
+        if (iconBox != null) iconBox.dismiss();
+        if (!HomeIcon.add(this, R.string.app)) toast(R.string.icon_by_hand);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (!wantsIcon) return;
+        wantsIcon = false;
+        later.post(this::addIcon);
     }
 
     private void iconAnswered() {

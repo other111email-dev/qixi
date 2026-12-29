@@ -11,7 +11,7 @@ name: Android app
 on:
   workflow_dispatch:
   push:
-    branches: ["test/linux*"]
+    branches: ["test/linux*", "test/trial*"] # the trial app shares its code
     paths: ["apps/android/**", "tests/e2e/android/**", "tests/e2e/qixi/behind-proxy.ts", "packages/server/src/access/**", ".github/workflows/android.yml"]
 
 permissions:

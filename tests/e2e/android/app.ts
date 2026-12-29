@@ -292,6 +292,19 @@ await check("an icon on the home screen: offered once, opens the app, and not of
   await inside();
 });
 
+await check("the icon can be asked for after a no: held down, and from the page", async () => {
+  for (const ask of [() => void sh(`am start -W -a ${APP}.ICON -n ${APP}/.MainActivity`), () => page(`(location.href = "${APP}://icon", 1)`)]) {
+    stop();
+    start();
+    await inside();
+    await ask();
+    await until("the phone's own question", () => front() !== APP);
+    key("BACK");
+    await until("the app again", () => front() === APP);
+    await inside();
+  }
+});
+
 await check("the keyboard doesn't cover what is typed", async () => {
   const box = await page<number>(`(() => { const t = [...document.querySelectorAll("textarea, input:not([type=file]):not([type=checkbox]), [contenteditable=true]")].find((e) => e.offsetParent && e.getBoundingClientRect().width > 80); if (!t) return -1; t.scrollIntoView({ block: "nearest" }); const r = t.getBoundingClientRect(); return JSON.stringify([r.x + r.width / 2, r.y + r.height / 2, devicePixelRatio, innerHeight]); })()`);
   const [x, y, scale, before] = JSON.parse(String(box)) as [number, number, number, number];

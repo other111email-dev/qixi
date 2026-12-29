@@ -155,10 +155,23 @@ await check("the first start shows the setup", async () => {
   shot("first-start");
 });
 
+await check("allowed at OpenAI, but the exchange refuses, as for an account without Plus or Pro: said, and the id is kept", async () => {
+  s.ai.tokenFails = { status: 400, body: { error: "invalid_grant" } };
+  await see(/^Needs ChatGPT Plus or Pro\.$/);
+  await tap(/^Continue with ChatGPT$/, /Button/);
+  await authorize(0);
+  await until("the browser", () => front() === "com.android.chrome");
+  await tap(/^Allow$/);
+  await until("the app again", () => front() === APP);
+  await see(/refused after you allowed it \(invalid_grant\)\. Most likely/);
+  shot("refused");
+  s.ai.tokenFails = undefined;
+});
+
 await check("sign in with ChatGPT in the phone's browser; a wrong state is refused and the sign-in goes on waiting", async () => {
   await tap(/^Continue with ChatGPT$/, /Button/);
-  const q = new URLSearchParams((await authorize(0)).split("?")[1]);
-  same("the client id", q.get("client_id"), "dynamic_agent_client");
+  const q = new URLSearchParams((await authorize(1)).split("?")[1]);
+  if (!q.get("client_id")!.startsWith("made-up-client")) throw new Error(`not the id that was issued: ${q.get("client_id")}`);
   await until("the browser", () => front() === "com.android.chrome");
   await see(/A made-up sign-in/);
   shot("the-browser");
@@ -166,6 +179,10 @@ await check("sign in with ChatGPT in the phone's browser; a wrong state is refus
   same("a wrong state", (await callback(port, "/auth/callback?code=x&state=wrong&client_id=y")).status, 400);
   await tap(/^Allow$/);
   await until("the app again", () => front() === APP);
+  // Asked once, after the first sign-in.
+  await see(/^Put it on the home screen\?/);
+  shot("icon-offered");
+  await tap(/^No thanks$/i, /Button/);
   await see(/Signed in\. Using your ChatGPT plan/);
   await see(/Model: Made-up Large/);
   shot("signed-in");
@@ -266,6 +283,27 @@ await check("no token and no key in the phone's log or in the app's files, and e
   same("a secret in an address", s.asked.filter((a) => secrets.some((x) => a.includes(x))).length, 0);
 });
 
+await check("an icon on the home screen, from Setup after a no; it opens the chat", async () => {
+  if (find(/^Put it on the home screen\?/)) throw new Error("asked again");
+  if (/mInputShown=true/.test(sh("dumpsys input_method"))) key("BACK"); // the keyboard
+  await tap(/^Setup$/, /Button/);
+  sh("input swipe 540 1700 540 500 300");
+  await tap(/^Put it on the home screen$/, /Button/);
+  await until("the phone's own question", () => front() !== APP);
+  await sleep(1000);
+  shot("icon-the-phones-question");
+  await tap(/^Add (to home screen|automatically)$/i, /Button/);
+  await until("the app again", () => front() === APP);
+  await tap(/^Close$/, /Button/);
+  key("HOME");
+  const icon = /^Qixi ChatGPT trial( \| .*)?$/;
+  await see(icon);
+  shot("icon-on-the-home-screen");
+  await tap(icon);
+  await until("the app from its icon", () => front() === APP);
+  await see(/Write to ChatGPT/);
+});
+
 await check("signed out: OpenAI is told, and the tokens are gone", async () => {
   await tap(/^Setup$/, /Button/);
   await tap(/^Sign out$/, /Button/);
@@ -277,7 +315,7 @@ await check("signed out: OpenAI is told, and the tokens are gone", async () => {
 
 await check("signing in takes a while, with the app out of sight: it still hears the way back", async () => {
   await tap(/^Continue with ChatGPT$/, /Button/);
-  const asked = await authorize(1), q = new URLSearchParams(asked.split("?")[1]);
+  const asked = await authorize(2), q = new URLSearchParams(asked.split("?")[1]);
   if (!q.get("client_id")!.startsWith("made-up-client")) throw new Error("not the client id it was given");
   key("HOME");
   sh("am start -W -a android.settings.SETTINGS");

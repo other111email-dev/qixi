@@ -36,6 +36,10 @@ public final class QixiActivity extends MainActivity {
         all.addView(Bar.bar(this, false), 0);
     }
 
+    /** The trial's icon is the chat's to add. */
+    @Override
+    protected void addIcon() {}
+
     /** Which server the window shows (MainActivity.server). */
     static String server(android.content.Context c) {
         return c.getSharedPreferences("qixi", MODE_PRIVATE).getString("server", "https://app.qixi.app");

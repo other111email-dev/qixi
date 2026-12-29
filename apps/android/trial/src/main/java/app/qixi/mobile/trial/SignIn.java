@@ -98,13 +98,17 @@ final class SignIn {
     // ---- signing in ----
 
     private final class Attempt extends Thread {
-        final String state = secret(), nonce = secret(), verifier = secret(), client = store.get("client");
+        final String state = secret(), nonce = secret(), verifier = secret(), client;
+        /** No sign-in with this client id has worked yet: it is a new one, or was issued in a try that failed. */
+        final boolean fresh;
         final ServerSocket door;
         final Watch watch;
         boolean used, over;
 
-        Attempt(Watch watch) throws IOException {
+        Attempt(Watch watch, String client, boolean fresh) throws IOException {
             super("sign-in");
+            this.client = client;
+            this.fresh = fresh;
             this.watch = watch;
             // This phone only, on a port that is free; open for this one sign-in.
             door = new ServerSocket(0, 20, InetAddress.getByName("127.0.0.1"));
@@ -136,9 +140,11 @@ final class SignIn {
     void start(Watch watch) throws Said {
         cancel();
         if (store.get("host") == null) store.put("host", "urn:uuid:" + UUID.randomUUID()); // kept before it is first used
+        String known = store.get("client"), pending = store.get("pending");
+        store.put("pending", null); // tried once: one that OpenAI doesn't know would be in the way for ever
         Attempt a;
         try {
-            a = new Attempt(watch);
+            a = new Attempt(watch, known != null ? known : pending, known == null);
         } catch (IOException e) {
             throw new Said("The phone didn't let the app listen for the way back from the browser. Try again.");
         }
@@ -206,13 +212,29 @@ final class SignIn {
                 take(a, q.get("code"), q.get("client_id"));
             } catch (Said e) {
                 problem = e.getMessage();
+                if ("invalid_grant".equals(e.code) || e.status >= 500) again(a, q.get("client_id"));
             } catch (IOException e) {
+                again(a, q.get("client_id"));
                 problem = "OpenAI couldn't be reached. Look at your internet connection, then try again.";
             }
             page(socket, 200, problem == null ? "You're signed in" : "You aren't signed in", problem == null ? "Close this page to go back to the Qixi trial." : "Go back to the Qixi trial: it says why.");
             finish(a, problem);
         } catch (IOException e) {
             // a connection that said nothing, or went
+        }
+    }
+
+    /**
+     * The exchange failed after OpenAI had issued an id: the next try goes on with it ("start a fresh authorization with the issued
+     * client ID retained", OpenAI's page sign-in), instead of registering one more Qixi. After packages/server/src/ai/chatgpt.ts, `pending`.
+     */
+    private void again(Attempt a, String issued) {
+        String id = issued != null && !issued.isEmpty() ? issued : a.client;
+        if (!a.fresh || id == null || id.equals(FIRST_CLIENT) || id.length() > 500) return;
+        try {
+            store.put("pending", id);
+        } catch (Said e) {
+            // then the next try registers anew
         }
     }
 
@@ -260,7 +282,9 @@ final class SignIn {
         try {
             r = token("grant_type", "authorization_code", "client_id", client, "code", code, "code_verifier", a.verifier, "redirect_uri", a.redirect(), "resource", OpenAi.API);
         } catch (Said e) {
-            throw "invalid_grant".equals(e.code) ? new Said("OpenAI didn't take the sign-in any more (invalid_grant). Try again.") : new Said(e.getMessage() + ". Try again.");
+            // Others report it for accounts without such a plan (Q0190); OpenAI's pages don't say why it answers so. Plus and Pro: its page quickstart.
+            String words = "invalid_grant".equals(e.code) ? "OpenAI refused after you allowed it (invalid_grant). Most likely this ChatGPT account has no Plus or Pro plan, which OpenAI asks for here. If it has one, try once more." : e.getMessage() + ". Try again.";
+            throw new Said(words + (e.more == null ? "" : "\nOpenAI's own words: " + e.more), e.code, e.status);
         }
         String account = account(r.str("id_token"), client, a.nonce), tokens = tokens(r, null), before = store.get("account");
         if (tokens == null) throw strange("tokens");
@@ -269,12 +293,12 @@ final class SignIn {
                 if (a.over) return; // cancelled meanwhile: what came isn't kept
             }
             // A client id is one account's (profiles-and-sessions).
-            if (a.client != null && before != null && !before.equals(account)) {
+            if (!a.fresh && before != null && !before.equals(account)) {
                 store.put("client", null, "account", null, "tokens", null, "plan", null, "model", null);
                 throw new Said("That is another ChatGPT account than before, so the earlier one was forgotten here. Tap Continue with ChatGPT once more to use the new one.");
             }
             unsaved = null;
-            store.put("client", client, "account", account, "tokens", tokens, "plan", mayUsePlan(r) ? "yes" : "no");
+            store.put("pending", null, "client", client, "account", account, "tokens", tokens, "plan", mayUsePlan(r) ? "yes" : "no");
         }
     }
 
@@ -417,8 +441,16 @@ final class SignIn {
             if (h.status == 200) return r;
             String code = r.get("error") instanceof String ? r.str("error") : r.obj("error").str("code");
             code = code(code);
-            throw new Said("OpenAI's sign-in answered with an error (" + h.status + (code == null ? "" : ", " + code) + ")", code, h.status);
+            throw new Said("OpenAI's sign-in answered with an error (" + h.status + (code == null ? "" : ", " + code) + ")", code, h.status, plain(r.str("error_description", r.obj("error").str("message")), fields));
         }
+    }
+
+    /** What a server says, as plain text, short, and without what was sent or anything that looks like a code or a token. */
+    static String plain(String said, String... sent) {
+        if (said == null) return null;
+        for (int i = 0; i < sent.length; i += 2) if (!"grant_type".equals(sent[i]) && sent[i + 1] != null && sent[i + 1].length() > 5) said = said.replace(sent[i + 1], "…");
+        said = said.replaceAll("[\\p{C}\\s]+", " ").replaceAll("(?=[A-Za-z0-9_.~+/=-]{0,200}[0-9])[A-Za-z0-9_.~+/=-]{12,}|[A-Za-z0-9_.~+/=-]{26,}", "…").trim();
+        return said.isEmpty() ? null : said.length() > 200 ? said.substring(0, 200) + "…" : said;
     }
 
     /** The models this account may use, in OpenAI's order. */

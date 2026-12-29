@@ -179,7 +179,35 @@ final class Checks {
             has("a failed sign-in says why", x.end(), w[1]);
             same("and keeps nothing", none.get("tokens"), null);
         }
+        // As a real phone met it: allowed on OpenAI's page, back, and then the exchange refuses.
+        odd("{\"tokenFails\":{\"status\":400,\"body\":{\"error\":\"invalid_grant\",\"error_description\":\"Not for this plan. code ac_9fK3xQ7LmN2p <b>\\n\"}}}");
+        Memory no = new Memory();
+        SignIn free = new SignIn(no);
+        Browser y = new Browser();
+        free.start(y);
+        has("a first sign-in registers", y.url, "client_id=dynamic_agent_client");
+        get(y.back(), null);
+        String why = y.end(), issued = no.get("pending");
+        has("a refused exchange says the likeliest cause", why, "(invalid_grant). Most likely this ChatGPT account has no Plus or Pro plan");
+        has("and OpenAI's own words, without what looks like a code", why, "words: Not for this plan. code … <b>");
+        same("nobody is signed in", free.signedIn(), false);
+        has("the issued id is kept for the next try", issued, "made-up-client");
+        free = new SignIn(no); // the app started anew meanwhile
+        free.start(y);
+        has("which uses it", y.url, "client_id=" + issued + "&");
+        same("without registering another Qixi", y.url.contains("agent_name_hint"), false);
+        free.cancel();
+        free.start(y);
+        has("a try that never came back isn't in the way for ever", y.url, "client_id=dynamic_agent_client");
+        get(y.back(), null);
+        y.end();
         odd("{\"tokenFails\":null}");
+        issued = no.get("pending");
+        free.start(y);
+        get(y.back(), null);
+        same("with a plan the next try works", y.end(), "well");
+        same("with the same id", no.get("client"), issued);
+        same("kept in one place", no.get("pending"), null);
 
         qixi.connect(m);
         has("connected", qixi.who(), "Connected as Ada, who may edit");
