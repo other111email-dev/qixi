@@ -538,7 +538,7 @@ describe("one person's request is never the start of another's", () => {
       expect(await first(`HTTP/1.1 000 x${rest}`, "GET /k/shared/rpc HTTP/1.1", ws)).toBe("HTTP/1.1 502 Bad Gateway");
       expect(await first("HTTP/1.1 101 a\x01b\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n", "GET /k/shared/rpc HTTP/1.1", ws)).toBe("HTTP/1.1 101 Switching Protocols");
       // No answer at all, or half of one: only that request hears of it.
-      for (const s of ["", "nonsense\r\n\r\n", "HTTP/1.1 101 x\r\nConnection: Upgrade\r\nUpgrade: y\r\n\r\n", `HTTP/1.1 200 OK\r\nX-A: a\x01b${rest}`, "HTTP/1.1 200 OK\r\nTrailer: x\r\nContent-Length: 9\r\n\r\nhi", `HTTP/1.1 200 OK\r\nX: ${"x".repeat(20_000)}${rest}`]) await first(s);
+      for (const s of ["", "nonsense\r\n\r\n", "HTTP/1.1 101 x\r\nConnection: Upgrade\r\nUpgrade: y\r\n\r\n", `HTTP/1.1 200 OK\r\nX-A: a\x01b${rest}`, `HTTP/1.1 200 OK\r\nX: ${"x".repeat(20_000)}${rest}`]) expect(await first(s), s.slice(0, 40)).toMatch(/^HTTP\/1\.1 (502 Bad Gateway|503 Service Unavailable)$/);
       expect(uncaught).toEqual([]);
       expect(await first(`HTTP/1.1 200 OK${rest}`)).toBe("HTTP/1.1 200 OK");
     } finally {

@@ -920,8 +920,8 @@ After=qixi-helper.socket
 # In the machine's own view of the disk: in this unit's each of the paths below is a mount, and moving between two is copying.
 ExecStartPre=+/usr/bin/nsenter --mount=/proc/1/ns/mnt /opt/qixi/current/qixi-server spread
 TimeoutStartSec=900
-ReadWritePaths=
 # "-": the first start is what makes it, and systemd looks for all of them before that.
+ReadWritePaths=
 ReadWritePaths=/var/lib/qixi/config /var/lib/qixi/home -/var/lib/qixi/carry /var/cache/qixi
 ProtectProc=invisible
 END
