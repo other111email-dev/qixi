@@ -1,3 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- The picture fills what a launcher shows: the middle 72 of 108 (adaptive icons). -->
-<inset xmlns:android="http://schemas.android.com/apk/res/android" android:drawable="@drawable/icon_picture" android:inset="16.6%" />
