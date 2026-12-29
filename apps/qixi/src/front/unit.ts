@@ -1,6 +1,6 @@
 /**
  * A knowledge base's process as a Linux user of its own (Q0144), on a server that has QIXI_KB_USERS=1: systemd starts it (qixi-kb@<id>.service),
- * because the front may not become anybody else. The front asks for it at the helper's socket (scripts/qixi-helper.sh), in four words, and meets
+ * because the front may not become anybody else. The front asks for it at the helper's socket (scripts/qixi-helper.sh), in four of its words, and meets
  * the process in /run/qixi/<id>, which that one user writes and the front may go into.
  */
 import { lstatSync } from "node:fs";

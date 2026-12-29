@@ -1313,10 +1313,54 @@ writeFileSync(out + "/program.json", JSON.stringify({ build: { ok: true } }, nul
     for (const line of ["User=qixi-kb-%i", "NoNewPrivileges=yes", "CapabilityBoundingSet=", "ProtectSystem=strict", "PartOf=qixi.service"]) expect(kbUnit.split("\n")).toContain(line);
     expect(kbUnit).toMatch(/^ExecStart=\/usr\/bin\/env QIXI_KB_ID=%i .* \/\S+ apps\/qixi\/src\/main\.ts$/m);
     expect(drop).toMatch(/^ReadWritePaths=\nReadWritePaths=(?!.*\/kbs?\b).*$/m);
+    // Of /run it has the folder where it meets the front, and nothing else that listens there.
+    expect(kbUnit).toMatch(/^TemporaryFileSystem=\/run:ro\nBindPaths=\/run\/qixi\/%i\n/m);
+    expect(kbUnit).not.toMatch(/^ReadWritePaths=.*\/run\//m);
+    // The end of an update and status say it in one line, also what is wrong.
+    const says = () => run("status").out.split("\n").filter((l) => l.includes("walls between")).join();
+    expect(r.out).toMatch(/walls between knowledge bases: up/);
+    expect(says()).toMatch(/: up, each one/);
+    file(at("no-rule"), "");
+    expect(says()).toMatch(/NOT GOOD: .*firewall's rule .* is gone/);
+    unlinkSync(at("no-rule"));
+    // Their sandbox is the shared one's to tell of, in its own cache; the file of before is old.
+    file(at("var/cache/qixi/simulations/sandbox.txt"), "simulations run in a sandbox (old)");
+    file(at("var/cache/qixi-kb/shared/simulations/sandbox.txt"), "simulations run in a sandbox (new)");
+    expect(run("status").out).toMatch(/simulations run in a sandbox \(new\)/);
+    // Switched off in the settings while they are up: Qixi says why it doesn't start, and one command does it.
+    writeFileSync(at("etc/qixi/server.env"), env().replace(/^QIXI_KB_USERS=1$/m, "QIXI_KB_USERS=0"));
+    const zero = run("spread");
+    expect([zero.code, /kbs apart off/.test(zero.out), /half there/.test(says())]).toEqual([1, true, true]);
+    expect(run("kbs", "apart", "off").code).toBe(0);
+    expect([read(v("config/kbs/shared/ai.json")), existsSync(unit("qixi-kb@.service")), existsSync(unit("qixi.service.d/users.conf")), env().match(/^QIXI_KB_USERS=.*$/gm)]).toEqual(["shared keys", false, false, ["QIXI_KB_USERS=0"]]);
+    expect(says()).toMatch(/switched off/);
+    // It stays off over an update of nothing else, until somebody asks; without nftables that says why.
+    file(at("no-nft"), "");
+    const without = run("kbs", "apart");
+    expect([without.code, /nftables is missing/.test(without.out), /none, nftables is missing/.test(says())]).toEqual([1, true, true]);
+    unlinkSync(at("no-nft"));
+    expect(run("kbs", "apart").code).toBe(0);
+    apart();
     // Again: nothing changes. Also after a crash of Qixi's no process of theirs runs while owners change.
     commands();
     expect(run("spread").code).toBe(0);
-    expect(commands()[0]).toBe("systemctl stop qixi-helper@*.service qixi-kb@*.service");
+    const first = commands();
+    // Nobody of theirs runs, wherever: before the lock is asked for, and again once it is held.
+    const quiet = first.map((c, i) => (c === `loginctl disable-linger qixi-kb-${A}` ? i : -1)).filter((i) => i >= 0);
+    expect(quiet).toHaveLength(2);
+    expect(quiet[0]!).toBeLessThan(first.indexOf("systemctl stop qixi-helper@*.service qixi-kb@*.service"));
+    // One that doesn't end: nothing changes hands, and Qixi isn't started over it.
+    file(at("left"), "4711");
+    file(v("config/kbs", A, "ai-own-keys.json"), "a key");
+    const held0 = run("spread");
+    expect([held0.code, /4711.*nothing is changed while they run/.test(held0.out), existsSync(v("config/kbs", A))]).toEqual([1, true, true]);
+    unlinkSync(at("left"));
+    spawnSync("rm", ["-rf", v("config/kbs", A)]);
+    // Who may open a file can hold its lock.
+    for (const f of [".lock", ".folders"]) chmodSync(at("opt/qixi", f), 0o644);
+    expect(run("backup").code).toBe(0);
+    for (const f of [".lock", ".folders"]) expect(statSync(at("opt/qixi", f)).mode & 0o777, f).toBe(0o600);
+    apart();
     expect(run("kbs", "apart").out).toMatch(/already/);
     apart();
     // One that was cut off halfway is put right: the units without the setting, the setting without a unit.
@@ -1421,6 +1465,24 @@ writeFileSync(out + "/program.json", JSON.stringify({ build: { ok: true } }, nul
     const again = await update();
     expect(again.code).toBe(0);
     apart();
+
+    // Cut off (the power, kill -9) where neither the setting nor the files say all: `back` leaves nothing that the older version can't start with.
+    const users = unit("qixi.service.d/users.conf"), walled = env();
+    for (const cut of ["the units are there, the setting not yet", "the setting is there, the units half gone"]) {
+      if (cut.startsWith("the units")) writeFileSync(at("etc/qixi/server.env"), walled.replace(/^QIXI_KB_USERS=1\n/m, ""));
+      else { unlinkSync(users); unlinkSync(unit("qixi-kb@.service")); }
+      const r = run("back");
+      expect([r.code, version("current"), existsSync(users), existsSync(unit("qixi-helper.socket")), existsSync(at("etc/qixi/walls.nft")), /QIXI_KB_USERS/.test(env())], cut).toEqual([0, older, false, false, false, false]);
+      expect([read(v("config/ai.json")), read(v("config/kbs", A, "ai-own-keys.json"))], cut).toEqual(["shared keys", "a key"]);
+      expect((await update()).code, cut).toBe(0);
+      apart();
+    }
+    // With one knowledge base there are none, and that is said.
+    expect(run("back").code).toBe(0);
+    writeFileSync(at("etc/qixi/server.env"), env().replace(/^QIXI_SEVERAL_KBS=1\n/m, ""));
+    expect(run("status").out).toMatch(/walls between knowledge bases: none, there is one knowledge base here/);
+    writeFileSync(at("etc/qixi/server.env"), `${env()}QIXI_SEVERAL_KBS=1\n`);
+    expect((await update()).code).toBe(0);
   }, 180_000);
 
   it.skipIf(spawnSync("unshare", ["-rn", "nft", "list", "ruleset"]).status !== 0)("a knowledge base's user reaches the name server's port on this machine and no other (Q0144)", () => {
