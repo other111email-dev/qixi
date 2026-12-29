@@ -1314,7 +1314,7 @@ writeFileSync(out + "/program.json", JSON.stringify({ build: { ok: true } }, nul
     expect(kbUnit).toMatch(/^ExecStart=\/usr\/bin\/env QIXI_KB_ID=%i .* \/\S+ apps\/qixi\/src\/main\.ts$/m);
     expect(drop).toMatch(/^ReadWritePaths=\nReadWritePaths=(?!.*\/kbs?\b).*$/m);
     // Of /run it has the folder where it meets the front, and nothing else that listens there.
-    expect(kbUnit).toMatch(/^TemporaryFileSystem=\/run:ro\nBindPaths=\/run\/qixi\/%i\n/m);
+    expect(kbUnit).toMatch(/^BindReadOnlyPaths=\/run\/qixi-views\/%i:\/run\nBindPaths=\/run\/qixi\/%i\n/m);
     expect(kbUnit).not.toMatch(/^ReadWritePaths=.*\/run\//m);
     // The end of an update and status say it in one line, also what is wrong.
     const says = () => run("status").out.split("\n").filter((l) => l.includes("walls between")).join();
