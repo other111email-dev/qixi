@@ -14,7 +14,6 @@ import { toast } from "../table/TableView.tsx";
 import { readBytes, readText } from "../workbench/tabs.ts";
 import { clock, DETAIL_S, firstShown, FOLLOW, followZoom, keepInView, type LiveSignal, type Range, rangeOf, shapeOf, signalLabel, signalsOf, spiceTrace, stretchAt, stretchIn, swingWords, type View, within, zoomed } from "./live-view.ts";
 import { LiveStrip } from "./LiveStrip.tsx";
-import { SerialIn } from "./SerialIn.tsx";
 import { Timeline } from "./Timeline.tsx";
 import "../sim/sim.css";
 import "./live.css";
@@ -224,7 +223,6 @@ export function LivePlot() {
           </div>
           {serial && <aside className="sim-serial live-serial" aria-label="Serial output">
             <strong>Serial output</strong>
-            {s.takesSerial && client && <SerialIn client={client} board={s.ref} run={s.id} />}
             {s.serial.length ? (
               <table aria-label="Serial output"><tbody>{s.serial.slice(-200).reverse().map((l, i) => <tr key={`${l.t}-${i}`}><td className="muted"><button className="live-when" onClick={() => seek(l.t)} title="Move the run to when this was sent">{clock(l.t)}</button></td><td>{l.text}</td></tr>)}</tbody></table>
             ) : <p className="muted small">Nothing sent yet.</p>}

@@ -7,9 +7,7 @@
 //!
 //! When that happens depends only on the chip's own state, never on where a call of `x_run` ends, so a stretch run again
 //! from a copy of this module's memory is the same to the bit.
-use esp32::board::aithinker::{AiThinkerCam, PIN_VSYNC, PIN_XCLK};
-use esp_periph::i2c::I2cDevice;
-use esp_soc::{board::{BoardEdge, BoardModel, VirtualCycle}, picture::{Jpeg, Picture}, SocBus, Stop};
+use esp_soc::{board::{BoardEdge, BoardModel, VirtualCycle}, SocBus, Stop};
 use std::{cell::RefCell, rc::Rc};
 
 #[link(wasm_import_module = "env")]
@@ -21,10 +19,6 @@ extern "C" {
     /// Something the circuit has no part in: 1 an RMT pulse train on `pin`, 2 the chip starts again, 3 the DAC on `pin`,
     /// 4 a PWM so fast that its edges alone keep the run busy.
     fn host_note(what: u32, pin: u32);
-    /// The camera's picture for the frame that starts at `cycle`: a JPEG of exactly this size, or RGBA. `have` is the number of
-    /// the picture that is here, 0 for none of this size. 0: that one stays; else an `x_alloc` with the length of what
-    /// follows, the picture's number, and the bytes. This one may call `x_alloc`.
-    fn host_picture(cycle: f64, w: u32, h: u32, jpeg: u32, have: u32) -> *mut u8;
 }
 fn log(s: &str) { unsafe { host_log(s.as_ptr(), s.len()) } }
 
@@ -56,10 +50,8 @@ impl Pwm {
     fn next(&self) -> f64 { let period = HZ / self.hz; self.start + if self.high { period * self.duty as f64 / 65536.0 } else { period } }
 }
 struct Pin { n: u8, wired: bool, pad: u8, pwm: Option<Pwm>, /** The level given to the chip last. */ given: Option<bool>, volts: f32 }
-struct State { wire: Wire, pins: Vec<Pin>, at: u64, last: f64, next: f64, edges: Vec<BoardEdge>, released: Vec<u8>, volts: Vec<(u8, f32)>, cam: bool }
+struct State { wire: Wire, pins: Vec<Pin>, at: u64, last: f64, next: f64, edges: Vec<BoardEdge>, released: Vec<u8>, volts: Vec<(u8, f32)> }
 
-/// The camera's own pads among the RTC's, on an ESP32-CAM: its power, its two-wire bus and its frame signal.
-const CAMERA: [u8; 4] = [32, 26, 27, PIN_VSYNC];
 const DRIVEN: u8 = 8;
 const LEVEL: u8 = 16;
 const DAC: u8 = 32;
@@ -120,8 +112,7 @@ impl State {
         for p in &mut self.pins {
             let is = pad(p.n);
             if is & DRIVEN != 0 && p.wired && p.pwm.is_none() {
-                // GPIO 0 of an ESP32-CAM is the camera's clock (20 MHz): its edges are no business of the circuit's.
-                if let Some((hz, duty)) = clock(p.n) { if hz > 0.0 && !(self.cam && p.n == PIN_XCLK && hz > FAST) { p.pwm = Some(Pwm { hz, duty, start: now, high: duty > 0 }); changed = true; say_fast(p.n, 0.0, hz); } }
+                if let Some((hz, duty)) = clock(p.n) { if hz > 0.0 { p.pwm = Some(Pwm { hz, duty, start: now, high: duty > 0 }); changed = true; say_fast(p.n, 0.0, hz); } }
             }
             if is == p.pad { continue; }
             if is & DAC != 0 && p.pad & DAC == 0 { unsafe { host_note(3, u32::from(p.n)) }; }
@@ -138,33 +129,7 @@ impl State {
     }
 }
 
-/// The ESP32-CAM's camera: esp32sim's OV2640 on the AI-Thinker board's pins, whose pictures come from the host, one a frame.
-#[derive(Default)]
-struct Cam { board: AiThinkerCam, frames: u64, now: u64, /** For which frame and which settings of the sensor the host was asked last, and what it gave. */ asked: Option<(u64, u32, u32, u8)>, have: u32 }
-impl Cam {
-    fn ask(&mut self) {
-        let c = self.board.config();
-        let jpeg = c.image_mode & !0x02 == 0x10;
-        if !c.streaming || c.width == 0 || c.height == 0 || !(jpeg || c.image_mode == 0 || c.image_mode == 8) { return; }
-        let is = (self.frames, c.width, c.height, c.image_mode);
-        if self.asked == Some(is) { return; }
-        if self.asked.is_none_or(|a| (a.1, a.2, a.3) != (is.1, is.2, is.3)) { self.have = 0; }
-        self.asked = Some(is);
-        unsafe {
-            let p = host_picture(self.now as f64, c.width, c.height, u32::from(jpeg), self.have);
-            if p.is_null() { return; }
-            let word = |i: usize| u32::from_le_bytes([*p.add(i), *p.add(i + 1), *p.add(i + 2), *p.add(i + 3)]);
-            let (n, id) = (word(0) as usize, word(4));
-            let d = std::slice::from_raw_parts(p.add(8), n);
-            let ok = if jpeg { Jpeg::parse(d.to_vec()).and_then(|j| self.board.set_camera_jpeg(j)).map_err(|e| e.to_string()) }
-                else { Picture::from_rgba(c.width, c.height, d).ok_or("not a picture of this size").and_then(|q| self.board.set_camera_picture(q)).map_err(String::from) };
-            match ok { Ok(()) => self.have = id, Err(e) => log(&format!("camera: {e}")) }
-            x_free(p, n + 8);
-        }
-    }
-}
-
-struct Board(Rc<RefCell<State>>, Option<Cam>);
+struct Board(Rc<RefCell<State>>);
 impl BoardModel for Board {
     fn name(&self) -> &'static str { "qixi" }
     fn uses_uart_pins(&self) -> bool { true }
@@ -172,25 +137,10 @@ impl BoardModel for Board {
     fn rmt_frame(&mut self, pin: u8, _bits: &[bool]) { unsafe { host_note(1, u32::from(pin)) } }
     fn next_deadline(&self) -> Option<VirtualCycle> {
         let s = self.0.borrow();
-        let at = s.pins.iter().filter_map(|p| p.pwm.map(|w| w.next())).fold(s.next, f64::min).ceil() as u64;
-        Some(self.1.as_ref().and_then(|c| c.board.next_deadline()).map_or(at, |c| at.min(c)))
+        Some(s.pins.iter().filter_map(|p| p.pwm.map(|w| w.next())).fold(s.next, f64::min).ceil() as u64)
     }
-    fn advance_inputs_with_pads(&mut self, cycle: VirtualCycle, clock: &dyn Fn(u8) -> Option<(f64, u32)>, pad: &dyn Fn(u8) -> u8) {
-        self.0.borrow_mut().advance(cycle, clock, pad);
-        if let Some(c) = &mut self.1 {
-            c.now = cycle;
-            c.board.advance_inputs_with_clock(cycle, clock);
-            for e in c.board.take_edges() { if e.pin == PIN_VSYNC && !e.level { c.frames += 1; } self.0.borrow_mut().edges.push(e); }
-        }
-    }
+    fn advance_inputs_with_pads(&mut self, cycle: VirtualCycle, clock: &dyn Fn(u8) -> Option<(f64, u32)>, pad: &dyn Fn(u8) -> u8) { self.0.borrow_mut().advance(cycle, clock, pad); }
     fn take_edges(&mut self) -> Vec<BoardEdge> { std::mem::take(&mut self.0.borrow_mut().edges) }
-    fn i2c_devices(&mut self) -> Vec<(u8, u8, Box<dyn I2cDevice>)> { self.1.as_mut().map_or(Vec::new(), |c| c.board.i2c_devices()) }
-    fn gpio_output_at(&mut self, cycle: VirtualCycle, changes: &[(u8, bool)], enabled: u64, output: u64) { if let Some(c) = &mut self.1 { c.board.gpio_output_at(cycle, changes, enabled, output); } }
-    fn camera_dvp_pins(&self) -> Option<[u8; 11]> { self.1.as_ref()?.board.camera_dvp_pins() }
-    fn camera_frame_start(&mut self, claim: bool) -> Option<VirtualCycle> { self.1.as_mut()?.board.camera_frame_start(claim) }
-    fn invalidate_camera_frame_start(&mut self) { if let Some(c) = &mut self.1 { c.board.invalidate_camera_frame_start(); } }
-    fn camera_frame_with_clock(&mut self, clock: &dyn Fn(u8) -> Option<(f64, u32)>) -> Option<(u32, u32, std::sync::Arc<Vec<u8>>)> { let c = self.1.as_mut()?; c.ask(); c.board.camera_frame_with_clock(clock) }
-    fn camera_frame_is_jpeg(&self) -> bool { self.1.as_ref().is_some_and(|c| c.board.camera_frame_is_jpeg()) }
     fn released_inputs(&mut self) -> Vec<u8> { std::mem::take(&mut self.0.borrow_mut().released) }
     fn take_volts(&mut self) -> Vec<(u8, f32)> { std::mem::take(&mut self.0.borrow_mut().volts) }
     fn guest_reset(&mut self, _cycle: VirtualCycle, _cause: u32) {
@@ -208,21 +158,20 @@ macro_rules! at { ($e:expr) => { unsafe { &mut *$e } } }
 /// # Safety
 /// `p` and `n` are of an `x_alloc`.
 #[no_mangle] pub unsafe extern "C" fn x_free(p: *mut u8, n: usize) { drop(Box::from_raw(std::ptr::slice_from_raw_parts_mut(p, n.max(1)))); }
-/// `lo`, `hi`: the GPIOs that have a net. `cam`: not 0 for an AI-Thinker ESP32-CAM, with its camera and its 4 MB of PSRAM.
-#[no_mangle] pub extern "C" fn x_new(flash: usize, lo: u32, hi: u32, cam: u32) -> *mut Chip {
-    let cam = cam != 0;
+/// `lo`, `hi`: the GPIOs that have a net.
+#[no_mangle] pub extern "C" fn x_new(flash: usize, lo: u32, hi: u32) -> *mut Chip {
     std::panic::set_hook(Box::new(|i| log(&format!("{i}"))));
     let wired = u64::from(hi) << 32 | u64::from(lo);
     // The RTC pads too: their pulls are followed here.
-    let own = wired | [0u8, 2, 4, 12, 13, 14, 15, 25, 26, 27, 32, 33].iter().filter(|p| !(cam && CAMERA.contains(p))).fold(0u64, |m, p| m | 1 << p);
+    let own = wired | [0u8, 2, 4, 12, 13, 14, 15, 25, 26, 27, 32, 33].iter().fold(0u64, |m, p| m | 1 << p);
     let pins = (0..40u8).filter(|p| own >> p & 1 != 0).map(|n| Pin { n, wired: wired >> n & 1 != 0, pad: 0, pwm: None, given: None, volts: f32::NAN }).collect();
     let wire = Wire { driven: [0; 2], level: [0; 2], up: [0; 2], down: [0; 2], input: [0; 2], moves: 0, _pad: 0, volts: [0.0; 40] };
-    let s = Rc::new(RefCell::new(State { wire, pins, at: u64::MAX, last: 0.0, next: 0.0, edges: Vec::new(), released: Vec::new(), volts: Vec::new(), cam }));
+    let s = Rc::new(RefCell::new(State { wire, pins, at: u64::MAX, last: 0.0, next: 0.0, edges: Vec::new(), released: Vec::new(), volts: Vec::new() }));
     // A made-up MAC address, from the range anybody may use (its second digit).
     let mut m = esp32::machine([0x02, 0, 0, 0, 0, 1], flash);
-    m.bus.board = Box::new(Board(s.clone(), cam.then(Cam::default)));
+    m.bus.board = Box::new(Board(s.clone()));
     m.bus.set_flash_size(flash);
-    let _ = m.bus.set_psram_size(if cam { 4 << 20 } else { 0 });
+    let _ = m.bus.set_psram_size(0);
     m.rt.enabled = false;
     m.console.capture = false;
     m.console.mask = 0;
@@ -259,9 +208,5 @@ macro_rules! at { ($e:expr) => { unsafe { &mut *$e } } }
 #[no_mangle] pub extern "C" fn x_cycles(e: *mut Chip) -> f64 { at!(e).m.bus.cycles() as f64 }
 /// Something outside changed: the circuit is looked at before anything else goes on.
 #[no_mangle] pub extern "C" fn x_poke(e: *mut Chip) { at!(e).s.borrow_mut().next = 0.0; }
-/// Bytes that arrive at the chip's serial port 0, as from a computer; they come in one after the other at its baud rate.
-/// # Safety
-/// `p` and `n` are of an `x_alloc`.
-#[no_mangle] pub unsafe extern "C" fn x_serial_in(e: *mut Chip, p: *const u8, n: usize) { at!(e).m.bus.uart_input(0, std::slice::from_raw_parts(p, n)); }
 /// How often the program has read this analog input.
 #[no_mangle] pub extern "C" fn x_analog(e: *mut Chip, pin: u32) -> f64 { at!(e).m.bus.adc_observation(pin as u8).map_or(0.0, |o| o.generation as f64) }

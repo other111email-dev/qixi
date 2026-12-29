@@ -6,13 +6,13 @@ import { join } from "node:path";
 import { type Actor, connectSession, type LiveState, type SessionClient } from "@zhinu/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { serve } from "../index.ts";
-import { unoToolsForTests } from "./uno-tools-for-tests.ts";
+import { findToolchain } from "./build.ts";
 
 const kb = (process.env.ZHINU_KB = mkdtempSync(join(tmpdir(), "zhinu-ws-")));
 process.env.ZHINU_CONFIG_DIR = mkdtempSync(join(tmpdir(), "zhinu-cfg-"));
 const REPO = join(import.meta.dirname, "../../../..");
 const ben: Actor = { kind: "human", id: "Ben" };
-const can = typeof (await unoToolsForTests()) !== "string";
+const can = typeof (await findToolchain()) !== "string";
 
 let c: SessionClient, close: () => void, told = 0;
 beforeAll(async () => {

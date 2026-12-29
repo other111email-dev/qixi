@@ -358,7 +358,7 @@ export class LivePico implements LiveChip {
     for (const [a, what] of [[given, "give"], [taken, "take"]] as const) if (a > PICO_ALL_PINS_A) out.push(`the pins ${what} ${Math.round(a * 1000)} mA together, more than the ${PICO_ALL_PINS_A * 1000} mA the chip is rated for`);
     return out;
   }
-  work(ref: string, kind: Exclude<LiveInput["kind"], "serial">, value: number): boolean {
+  work(ref: string, kind: LiveInput["kind"], value: number): boolean {
     this.sync();
     if (kind === "arm" || kind === "draw") return this.quick.servo(ref, kind, value ?? NaN); // handed back: NaN, which JSON writes as null
     if (kind !== "position" && kind !== "pressed") return this.quick.sense(ref, kind, value ?? NaN);

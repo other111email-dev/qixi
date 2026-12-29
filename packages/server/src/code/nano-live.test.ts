@@ -12,11 +12,10 @@ import { boardsOf, connectSession, quickNetlist, type SessionClient } from "@zhi
 import { importKicadSchematic } from "@zhinu/kicad-io";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { serve } from "../index.ts";
-import { buildProgram } from "./build.ts";
+import { buildProgram, findToolchain } from "./build.ts";
 import { readElf } from "./elf.ts";
 import { LiveRun } from "./live-run.ts";
 import { debugInfo, pinRows, pinsInSource } from "./pins.ts";
-import { unoToolsForTests } from "./uno-tools-for-tests.ts";
 
 vi.setConfig({ testTimeout: 60_000 });
 process.env.ZHINU_KB = mkdtempSync(join(tmpdir(), "nano-kb-"));
@@ -24,7 +23,7 @@ process.env.ZHINU_CONFIG_DIR = mkdtempSync(join(tmpdir(), "nano-cfg-"));
 const REPO = join(import.meta.dirname, "../../../..");
 const text = readFileSync(join(REPO, "fixtures/firmware/nano-knob.ino"), "utf8");
 const load = (name: string) => importKicadSchematic(`${name}.kicad_sch`, async (f) => readFileSync(join(REPO, "fixtures/kicad", name, f), "utf8"));
-const tools = await unoToolsForTests(), can = typeof tools !== "string";
+const tools = await findToolchain(), can = typeof tools !== "string";
 const build = (source: string, target: "uno" | "nano") => buildProgram(tools as Exclude<typeof tools, string>, "t", "t.ino", { "t.ino": source }, "x", { target });
 
 it("the Nano's schematic is a quick circuit with its own pins: A6 is only an analog input", async () => {

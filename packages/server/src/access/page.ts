@@ -3,14 +3,24 @@
  * file), in both themes. The link's code is in the address after `#`, which a browser doesn't send: it isn't in a
  * proxy's log or a Referer, and a chat app that fetches the link for a preview can't use it up.
  */
-import { SERVICE_NAME, type SignInService } from "@zhinu/core";
+import { APP_ID, APP_IPHONE, APP_IPHONE_FIRST, APP_SERVER, APP_SHELL, APP_WAYS, SERVICE_NAME, type SignInService } from "@zhinu/core";
+
+/**
+ * What a phone needs to put Qixi on its home screen, answered before anybody signed in (Q0180): these files and no folder.
+ * They are the same in every Qixi and say nothing of this one.
+ */
+export const INSTALL_FILES: ReadonlySet<string> = new Set(["/manifest.webmanifest", "/icon.svg", "/icon-192.png", "/icon-512.png", "/icon-maskable.png", "/icon-apple.png"]);
+
+/** Every page here may be the first one in the installed app: no address bar, the camera's notch, the status bar in the page's colour. */
+const HEAD = `<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="referrer" content="no-referrer"><meta name="theme-color" media="(prefers-color-scheme: light)" content="#fafafa"><meta name="theme-color" media="(prefers-color-scheme: dark)" content="#1e1e1e"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Qixi"><link rel="icon" type="image/svg+xml" href="/icon.svg"><link rel="apple-touch-icon" href="/icon-apple.png"><link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">`;
 
 const CSS = `:root{color-scheme:light dark;--bg:#fafafa;--fg:#333;--muted:#6b6b6b;--card:#fff;--border:#ddd;--accent:#3a6ea5}
 @media (prefers-color-scheme:dark){:root{--bg:#1e1e1e;--fg:#ddd;--muted:#a0a0a0;--card:#262626;--border:#444;--accent:#5b93cf}}
-*{box-sizing:border-box}body{font:15px/1.5 system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;margin:0;padding:16px;color:var(--fg);background:var(--bg)}
+*{box-sizing:border-box}body{font:15px/1.5 system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;min-height:100dvh;margin:0;padding:max(16px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));overscroll-behavior:none;touch-action:manipulation;color:var(--fg);background:var(--bg)}
 main{width:100%;max-width:420px;padding:24px;border:1px solid var(--border);border-radius:12px;background:var(--card)}
 h1{font-size:19px;margin:0 0 8px}p{margin:8px 0}.muted{color:var(--muted);font-size:13px}
-input{width:100%;font:inherit;padding:8px 10px;margin:8px 0;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--fg)}
+a{color:var(--accent)}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}
+input{width:100%;font:inherit;font-size:16px;padding:8px 10px;margin:8px 0;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--fg)}
 button{font:inherit;padding:8px 16px;border:0;border-radius:999px;background:var(--accent);color:#fff;cursor:pointer}button:disabled{opacity:.6}`;
 
 /**
@@ -87,22 +97,53 @@ if (location.hash.length > 1) look(location.hash);`;
 const BACK = "qixi-after-sign-in";
 /** With an open link the account is linked for whom it is; without one it signs in whoever has it linked. */
 const WITH_JS = `
+let sent = false;
 for (const b of document.querySelectorAll("[data-with]")) b.onclick = async () => {
   b.disabled = true;
   try {
     const r = await post({ service: b.dataset.with, ...(open ? { code: open } : {}) });
-    if (r.ok) { sessionStorage.setItem("${BACK}", wanted()); location.assign(r.to); return; }
+    if (r.ok) { sent = true; sessionStorage.setItem("${BACK}", wanted()); location.assign(r.to); return; }
     say(r.error || NO);
   } catch { say("Qixi didn't answer. Try again."); }
   b.disabled = false;
 };
 // Back from the service with the browser's own button: the page is as it was left.
-addEventListener("pageshow", () => { for (const b of document.querySelectorAll("[data-with]")) b.disabled = false; });`;
+addEventListener("pageshow", () => { for (const b of document.querySelectorAll("[data-with]")) b.disabled = false; });
+// Google's page may lie over the installed app and end there (Q0180): seen again, the app asks whether it is signed in by now.
+document.addEventListener("visibilitychange", async () => {
+  if (!sent || document.hidden) return;
+  for (const b of document.querySelectorAll("[data-with]")) b.disabled = false;
+  // 403: still nobody. Signed in, a server with several knowledge bases answers 404 here, as the address names none.
+  try { const r = await fetch("/api/whoami", { cache: "no-store" }); if (r.ok || r.status === 404) go(); } catch {}
+});`;
+
+/**
+ * "Get the app" (Q0180), and what is different inside it. The app has no address bar and, on an iPhone, no sign-in of
+ * Safari's: a link is pasted there.
+ */
+const APP_JS = `
+const shell = new RegExp(${JSON.stringify(APP_SHELL)}).test(navigator.userAgent);
+const inApp = shell || matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+const browser = navigator.userAgent + (navigator.maxTouchPoints > 1 ? " touch" : "");
+if (shell) $("server").hidden = false;
+if (inApp) { if (!code) say($("say").dataset.app); }
+else {
+  const how = ${JSON.stringify(APP_WAYS)}.find(([p]) => new RegExp(p).test(browser))[1];
+  $("app-how").textContent = how + (new RegExp(${JSON.stringify(APP_IPHONE)}).test(browser) ? " ${APP_IPHONE_FIRST}" : "");
+  $("app").hidden = false;
+}
+addEventListener("beforeinstallprompt", (e) => {
+  e.preventDefault();
+  $("app-how").textContent = "";
+  $("app-get").hidden = false;
+  $("app-get").onclick = async () => { $("app-get").disabled = true; await e.prompt(); $("app").hidden = true; };
+});
+addEventListener("appinstalled", () => { $("app").hidden = true; });`;
 
 const escape = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 /** The one button of somebody whom nobody invited (Q0110): to ask, or to come in where anyone may. Who asks is in the sealed cookie, not here; the answer's words take the page's place. */
-const press = (what: "ask" | "enter") => `const b = document.getElementById("on"), p = document.querySelector("p");
+const press = (what: "ask" | "enter" | "add") => `const b = document.getElementById("on"), p = document.querySelector("p");
 b.onclick = async () => {
   b.disabled = true;
   try {
@@ -112,7 +153,7 @@ b.onclick = async () => {
     if (r.title) document.title = document.querySelector("h1").textContent = r.title;
     if (r.waits) return wait(r.waits);
     // Answered, or this page is of no use any more (too old, the server started again, turned off): the button leads back to signing in.
-    if (r.title || a.status === 400 || a.status === 409) { b.textContent = "Back to Qixi"; b.onclick = on; }
+    if (r.title || a.status === 400 || a.status === 409) { b.textContent = "Back to Qixi"; b.onclick = on;${what === "add" ? ` document.querySelector("main > a").remove();` : ""} }
   } catch { p.textContent = "Qixi didn't answer. Try again."; }
   b.disabled = false;
 };`;
@@ -165,47 +206,95 @@ const look = async () => {
 document.addEventListener("visibilitychange", () => { if (Date.now() - last >= 5000) look(); else if (waiting && !document.hidden) later(); });
 // Back from the service with the browser's own button.
 addEventListener("pageshow", () => { knob.disabled = false; });`;
-const PRESS = { ask: "Ask to join", enter: "Come in" };
+/** Google's page may have opened outside the installed app, which then knows nothing of it: the ways that don't need it. */
+const AFTER_IN_APP = `if (navigator.standalone === true) { const p = document.createElement("p"); p.className = "muted"; p.textContent = "If this keeps happening in the app: sign in to Qixi in Safari, then add it to the Home Screen again. Or go back and paste a link."; document.querySelector("main").append(p); }
+`;
+const PRESS = { ask: "Ask to join", enter: "Come in", add: "Add it" };
 
 /**
  * What the browser gets when it comes back from a service. A page and no redirect: the sign-in cookie is SameSite=Strict, so
  * a browser sends it only with what a page of this Qixi asks for. `on`: it goes on by itself.
- * `press`: its button asks to join, or lets them in, instead. `waits`: the account at this service waits for the owner;
+ * `press`: its button asks to join, lets them in, or adds the account to them, instead. `waits`: the account at this service waits for the owner;
  * the line under the text is right without a script too, which then says that the page goes on by itself.
  */
-export function afterServicePage(o: { nonce: string; title: string; text: string; on: boolean; press?: "ask" | "enter"; waits?: SignInService }): string {
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>${escape(o.title)}</title><style nonce="${o.nonce}">${CSS}</style></head><body><main>
-<h1>${escape(o.title)}</h1><p role="status">${escape(o.text)}</p>${o.waits || o.press === "ask" ? `<p id="next" role="status">${o.waits ? `After their yes, sign in with ${SERVICE_NAME[o.waits]} here again and you are in, without a link.` : ""}</p>` : ""}<button id="on">${o.on ? "Go on" : o.press ? PRESS[o.press] : "Back to Qixi"}</button>
+export function afterServicePage(o: { nonce: string; title: string; text: string; on: boolean; press?: "ask" | "enter" | "add"; waits?: SignInService }): string {
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8">${HEAD}<title>${escape(o.title)}</title><style nonce="${o.nonce}">${CSS}</style></head><body><main>
+<h1>${escape(o.title)}</h1><p role="status">${escape(o.text)}</p>${o.waits || o.press === "ask" ? `<p id="next" role="status">${o.waits ? `After their yes, sign in with ${SERVICE_NAME[o.waits]} here again and you are in, without a link.` : ""}</p>` : ""}<button id="on">${o.on ? "Go on" : o.press ? PRESS[o.press] : "Back to Qixi"}</button>${o.press === "add" ? ` <a href="/">Don't add it</a>` : ""}
 <script nonce="${o.nonce}">"use strict";
 ${GO}
 // What the service sent goes out of the address bar and the history.
 history.replaceState(null, "", "/sign-in");
-const on = () => { const to = sessionStorage.getItem("${BACK}") || "/"; sessionStorage.removeItem("${BACK}"); leave(to); };
+const on = () => {
+  const to = sessionStorage.getItem("${BACK}") || "/";
+  sessionStorage.removeItem("${BACK}");
+  // This browser only stood in for the phone's app (Q0180).
+  if (to === "app") location.assign("${toApp()}"); else leave(to);
+};
 document.getElementById("on").onclick = on;
-${o.waits || o.press === "ask" ? `${WAIT}\n` : ""}${o.on ? "on();" : o.waits ? `wait("${o.waits}");` : o.press ? press(o.press) : ""}</script>
+${o.waits || o.press === "ask" ? `${WAIT}\n` : ""}${o.on ? "on();" : o.press || o.waits ? "" : AFTER_IN_APP}${o.on ? "" : o.waits ? `wait("${o.waits}");` : o.press ? press(o.press) : ""}</script>
+</main></body></html>`;
+}
+
+/**
+ * To the phone's app and no other one: Android gives this address only to the app of that name (Chrome's documentation,
+ * "Android Intents with Chrome"; Firefox has it too). Another app that also wants the scheme never gets the code.
+ */
+const toApp = (code?: string) => `intent://signed-in/${code ? `?code=${code}` : ""}#Intent;scheme=${APP_ID};package=${APP_ID};end`;
+
+/** The phone's browser, standing in for the app (Q0180): on its way to the service, or with `code` on the way back. */
+export function appLeavesPage(nonce: string, code?: string): string {
+  const title = code ? "Back to the Qixi app" : "Sign in to the Qixi app";
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8">${HEAD}<title>${title}</title><style nonce="${nonce}">${CSS}</style></head><body><main>
+<h1>${title}</h1><p id="say" role="status">${code ? "One more step: go back to the app, and it signs you in." : "One moment…"}</p><button id="on"${code ? "" : " hidden"}>Open the Qixi app</button>
+<script nonce="${nonce}">"use strict";
+const b = document.getElementById("on");
+${code ? `history.replaceState(null, "", "/sign-in");
+sessionStorage.removeItem("${BACK}");
+b.onclick = () => location.assign("${toApp(code)}");
+b.click();` : `const ask = location.hash.slice(1);
+history.replaceState(null, "", location.pathname);
+sessionStorage.setItem("${BACK}", "app");
+const say = (t) => { document.getElementById("say").textContent = t; b.hidden = false; };
+b.onclick = () => location.assign("${toApp()}");
+(async () => {
+  try {
+    const r = await (await fetch("/sign-in", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ app: ask }) })).json();
+    if (r.ok) location.replace(r.to);
+    else say(r.error || "That didn't work. Start again in the app.");
+  } catch { say("Qixi didn't answer. Start again in the app."); }
+})();`}</script>
 </main></body></html>`;
 }
 
 /** `form`: whether a link could work here at all. `services`: what else people can sign in with; `asking`: also to ask to join; `anyone`: also to come in. */
 export function signInPage(o: { nonce: string; form: boolean; services?: SignInService[]; asking?: boolean; anyone?: boolean }): string {
   const services = o.services ?? [], anyone = !!o.anyone && services.length > 0, asking = anyone || (!!o.asking && services.length > 0);
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>Sign in to Qixi</title><style nonce="${o.nonce}">${CSS}${services.length ? WITH_CSS : ""}</style></head><body><main>
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8">${HEAD}<title>Sign in to Qixi</title><style nonce="${o.nonce}">${CSS}${services.length ? WITH_CSS : ""}</style></head><body><main>
 <h1>${o.form ? "Sign in to Qixi" : "Qixi answers only its own computer"}</h1>
 ${o.form
-    ? `<p id="say" role="status">You need a link from the server admin: open it in this browser, or paste it here.${anyone ? " Without one, choose an account below: for now anyone may come in." : asking ? " Without one, choose an account below: then you can ask to join." : ""}</p>
+    ? `<p id="say" role="status" data-app="You need a link from the server admin: copy it and paste it here.${services.length ? " Or choose an account below." : ""}">You need a link from the server admin: open it in this browser, or paste it here.${anyone ? " Without one, choose an account below: for now anyone may come in." : asking ? " Without one, choose an account below: then you can ask to join." : ""}</p>
 <form id="paste"><input id="link" aria-label="Sign-in link" placeholder="https://…/sign-in#…" autocomplete="off" spellcheck="false"><button>Continue</button></form>
 <button id="in" hidden>Sign in</button>
 ${services.length ? `<div class="with" role="group" aria-label="With an account">${services.map(button).join("")}</div>
 <p class="muted">${asking ? "If you have a link, open it first and choose the account here, once. Afterwards" : "An account works for people who were invited: open your link first and choose the account here, once. Afterwards"} it signs you in on any device, without a link. The server admin sees which account it is.</p>
 ` : ""}<p class="muted">There are no passwords${services.length ? " here" : ""}. The server admin makes links in Settings, under Server.</p>
-<script nonce="${o.nonce}">${JS}${services.length ? WITH_JS : ""}</script>`
+<p class="muted" id="app" hidden>Get the app: <span id="app-how"></span><button type="button" id="app-get" hidden>Install Qixi</button></p>
+<p class="muted" id="server" hidden>Your Qixi is somewhere else? <a href="${APP_SERVER}">Change server</a></p>
+<script nonce="${o.nonce}">${JS}${services.length ? WITH_JS : ""}${APP_JS}</script>`
     : `<p>To use it from a phone or another computer, its owner starts it with ZHINU_LAN=1 (this Wi-Fi only) or with sign-in on, and makes a sign-in link in Settings, under People and devices.</p>`}
+</main></body></html>`;
+}
+
+/** A few words instead of a page, for a person: in the installed app there is no address bar to leave them by. `more`: text that is meant for a program. */
+export function wordsPage(o: { nonce: string; title: string; text: string; more?: string; back?: boolean }): string {
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8">${HEAD}<title>${escape(o.title)}</title><style nonce="${o.nonce}">${CSS}</style></head><body><main>
+<h1>${escape(o.title)}</h1><p>${escape(o.text)}</p>${o.back === false ? "" : '<p><a href="/">Back to Qixi</a></p>'}${o.more ? `<pre>${escape(o.more)}</pre>` : ""}
 </main></body></html>`;
 }
 
 /** For somebody signed in who is in no knowledge base (Q0117): the one thing they can do is make their own. */
 export function nowherePage(o: { nonce: string; person: string; ask: string }): string {
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>Qixi</title><style nonce="${o.nonce}">${CSS}</style></head><body><main>
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8">${HEAD}<title>Qixi</title><style nonce="${o.nonce}">${CSS}</style></head><body><main>
 <h1>You aren't in a knowledge base here yet</h1><p role="status">You're signed in as ${escape(o.person)}. Make one of your own, or ask whoever invited you to let you into theirs.</p>
 <p class="muted">In Qixi only you see what is in your own. The server admin sees that you have one, its size and when it was last used, and may pause it. Whoever runs this server can get at everything on it, yours too: they can read its files, or sign in as you.</p><button id="own">Make my own</button>
 <script nonce="${o.nonce}">"use strict";
@@ -230,4 +319,4 @@ b.onclick = async () => {
  * desktop app and its browser tile open whole pages, and Niulang is a part of the same page.
  */
 export const APP_POLICY = "img-src 'self' data: blob:; frame-ancestors 'self'";
-export const pagePolicy = (nonce: string) => `default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'`;
+export const pagePolicy = (nonce: string) => `default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'; img-src 'self'; manifest-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'`;

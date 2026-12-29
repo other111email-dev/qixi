@@ -15,7 +15,7 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { ESP32CAM_PINS, applyTransform, PLUGGED_BOARDS, type Point, type Rotation, symbolTransform } from "../../packages/core/src/index.ts";
+import { applyTransform, PLUGGED_BOARDS, type Point, type Rotation, symbolTransform } from "../../packages/core/src/index.ts";
 import { A, L, type SList, S, atom, child, children, parseSExpr, printSExpr } from "../../packages/kicad-io/src/index.ts";
 import { parseSheet } from "../../packages/kicad-io/src/schematic.ts";
 
@@ -30,27 +30,22 @@ const uuid = (seed: string) => {
 
 // ---------- Library symbols ----------
 const libCache = new Map<string, SList>();
-/** The two ESP32 boards, which KiCad's libraries don't have: a plain box with the board's pins, half of them left, half right. */
-const ESP32_BOARDS: Record<string, { about: string; pins: string[] }> = {
-  "Qixi:ESP32-DevKitC-V4": { about: "Espressif's development board with an ESP32-WROOM-32E module", pins: PLUGGED_BOARDS["esp32-devkitc-v4"].pins.map((p) => p.names[0]!) },
-  "Qixi:ESP32-CAM": { about: "AI-Thinker's board with an ESP32, a camera and PSRAM", pins: ESP32CAM_PINS.map((p) => p.name) },
-};
-function esp32Board(libId: string): SList {
-  const { about, pins } = ESP32_BOARDS[libId]!, half = pins.length / 2, top = Number(((half - 1) * 1.27).toFixed(2)), edge = Number((top + 2.54).toFixed(2));
+/** The ESP32-DevKitC, which KiCad's libraries don't have: a plain box with the board's pins (core boards.ts), 1 to 19 left, 20 to 38 right. */
+function devkit(libId: string): SList {
   const effects = () => L("effects", L("font", L("size", 1.27, 1.27)));
   const text = (key: string, value: string, y: number, hide = false) => L("property", S(key), S(value), L("at", 0, y, 0), hide ? L("effects", L("font", L("size", 1.27, 1.27)), L("hide", "yes")) : effects());
   const name = libId.split(":")[1]!;
   return L("symbol", S(libId), L("exclude_from_sim", "no"), L("in_bom", "yes"), L("on_board", "yes"),
-    text("Reference", "A", edge + 2.54), text("Value", name, -edge - 2.54), text("Footprint", "", 0, true), text("Datasheet", "", 0, true), text("Description", about, 0, true),
-    L("symbol", S(`${name}_0_1`), L("rectangle", L("start", -10.16, edge), L("end", 10.16, -edge), L("stroke", L("width", 0.254), L("type", "default")), L("fill", L("type", "background")))),
-    L("symbol", S(`${name}_1_1`), ...pins.map((pin, i) => {
-      const right = i >= half, y = Number((top - (i % half) * 2.54).toFixed(2));
-      return L("pin", "passive", "line", L("at", right ? 15.24 : -15.24, y, right ? 180 : 0), L("length", 5.08), L("name", S(pin), effects()), L("number", S(String(i + 1)), effects()));
+    text("Reference", "A", 27.94), text("Value", name, -27.94), text("Footprint", "", 0, true), text("Datasheet", "", 0, true), text("Description", "Espressif's development board with an ESP32-WROOM-32E module", 0, true),
+    L("symbol", S(`${name}_0_1`), L("rectangle", L("start", -10.16, 25.4), L("end", 10.16, -25.4), L("stroke", L("width", 0.254), L("type", "default")), L("fill", L("type", "background")))),
+    L("symbol", S(`${name}_1_1`), ...PLUGGED_BOARDS["esp32-devkitc-v4"].pins.map((pin, i) => {
+      const right = i >= 19, y = Number((22.86 - (i % 19) * 2.54).toFixed(2));
+      return L("pin", "passive", "line", L("at", right ? 15.24 : -15.24, y, right ? 180 : 0), L("length", 5.08), L("name", S(pin.names[0]!), effects()), L("number", S(String(i + 1)), effects()));
     })));
 }
 
 function libSymbol(libId: string): SList {
-  if (ESP32_BOARDS[libId]) return esp32Board(libId);
+  if (libId === "Qixi:ESP32-DevKitC-V4") return devkit(libId);
   const [lib, name] = libId.split(":") as [string, string];
   if (!libCache.has(lib)) libCache.set(lib, parseSExpr(readFileSync(join(LIBDIR, `${lib}.kicad_sym`), "utf8")));
   const sym = children(libCache.get(lib)!, "symbol").find((s) => atom(s) === name);
@@ -642,27 +637,6 @@ const fixtures: Fixture[] = [
       power: [["power:+3V3", [86.36, 85.09]], ["power:GND", [86.36, 92.71]], ["power:+3V3", [106.68, 73.66]], ["power:+5V", [106.68, 120.65]], ["power:GND", [104.14, 114.3]], ["power:GND", [172.72, 86.36]], ["power:+5V", [165.1, 95.25]], ["power:GND", [168.91, 106.68]], ["power:GND", [181.61, 129.54]]],
     }],
     expected: [["RV1.2", "A1.5"], ["RV1.3", "A1.1"], ["A1.19", "M1.2"], ["A1.21", "SW1.1"], ["A1.28", "M1.1"], ["A1.32", "R1.1"], ["R1.2", "D1.2"], ["RV1.1", "A1.14", "SW1.2", "M1.3", "D1.1"]],
-  },
-  {
-    name: "esp32cam_drive",
-    description: "An AI-Thinker ESP32-CAM (batch 58, Q0160) with the four lines of a toy car's motor driver, each with 10 kΩ to ground in place of the driver: AIN1 on IO14, AIN2 on IO15, BIN1 on IO13, BIN2 on IO12. The live run plays the sketch esp32cam-car on it.",
-    sheets: [{
-      file: "esp32cam_drive.kicad_sch",
-      parts: [
-        { ref: "A1", lib: "Qixi:ESP32-CAM", value: "ESP32-CAM", at: [127, 101.6], text: { ref: [0, -13.97], value: [0, 13.97] } },
-        { ref: "C1", lib: "Device:C", value: "100n", at: [76.2, 95.25] },
-        { ref: "R1", lib: "Device:R", value: "10k", at: [76.2, 137.16], text: { ref: [3.81, -1.27], value: [3.81, 1.27] } },
-        { ref: "R2", lib: "Device:R", value: "10k", at: [88.9, 137.16], text: { ref: [3.81, -1.27], value: [3.81, 1.27] } },
-        { ref: "R3", lib: "Device:R", value: "10k", at: [101.6, 137.16], text: { ref: [3.81, -1.27], value: [3.81, 1.27] } },
-        { ref: "R4", lib: "Device:R", value: "10k", at: [114.3, 137.16], text: { ref: [3.81, -1.27], value: [3.81, 1.27] } },
-      ],
-      wires: [["A1.1", [106.68, 92.71]], [[106.68, 92.71], [106.68, 88.9]], ["A1.2", [104.14, 95.25]], [[104.14, 95.25], [101.6, 95.25]], [[101.6, 95.25], [101.6, 88.9]], [[101.6, 88.9], [93.98, 88.9]], [[93.98, 88.9], [93.98, 91.44]], ["A1.3", [99.06, 97.79]], ["A1.4", [99.06, 100.33]], ["A1.5", [99.06, 102.87]], ["A1.6", [99.06, 105.41]], ["R1.1", [76.2, 125.73]], ["R2.1", [88.9, 125.73]], ["R3.1", [101.6, 125.73]], ["R4.1", [114.3, 125.73]], ["A1.12", [149.86, 100.33]], [[149.86, 100.33], [149.86, 110.49]], ["A1.16", [149.86, 110.49]], [[149.86, 110.49], [149.86, 113.03]]],
-      junctions: [[149.86, 110.49]],
-      noConnects: [7, 8, 9, 10, 11, 13, 14, 15].map((n) => `A1.${n}`),
-      labels: [{ kind: "label", text: "AIN1", at: [99.06, 105.41] }, { kind: "label", text: "AIN1", at: [76.2, 125.73] }, { kind: "label", text: "AIN2", at: [99.06, 102.87] }, { kind: "label", text: "AIN2", at: [88.9, 125.73] }, { kind: "label", text: "BIN1", at: [99.06, 100.33] }, { kind: "label", text: "BIN1", at: [101.6, 125.73] }, { kind: "label", text: "BIN2", at: [99.06, 97.79] }, { kind: "label", text: "BIN2", at: [114.3, 125.73] }],
-      power: [["power:+5V", [106.68, 88.9]], ["power:+5V", "C1.1"], ["power:GND", "C1.2"], ["power:GND", [93.98, 91.44]], ["power:GND", [149.86, 113.03]], ["power:GND", "R1.2"], ["power:GND", "R2.2"], ["power:GND", "R3.2"], ["power:GND", "R4.2"]],
-    }],
-    expected: [["A1.6", "R1.1"], ["A1.5", "R2.1"], ["A1.4", "R3.1"], ["A1.3", "R4.1"], ["A1.1", "C1.1"], ["A1.2", "A1.12", "A1.16", "C1.2", "R1.2", "R2.2", "R3.2", "R4.2"]],
   },
   {
     name: "knob_servo",

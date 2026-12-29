@@ -277,7 +277,7 @@ export function readProblems(err: string, own: (path: string) => string | undefi
 
 const MCU = "-mmcu=atmega328p";
 /** What platform.txt and boards.txt give each board: its name for the core, and its pins' variant (the Nano's has A6 and A7). */
-export type ArduinoTarget = Exclude<CodeTarget, "pico" | "esp32" | "esp32cam">;
+export type ArduinoTarget = Exclude<CodeTarget, "pico" | "esp32">;
 const BOARD: Record<ArduinoTarget, { define: string; variant: string }> = { uno: { define: "AVR_UNO", variant: "standard" }, nano: { define: "AVR_NANO", variant: "eightanaloginputs" } };
 const CXX = ["-std=gnu++11", "-fpermissive", "-fno-exceptions", "-fno-threadsafe-statics", "-Wno-error=narrowing"];
 const avrKit = (t: Toolchain, target: ArduinoTarget): Kit => {
@@ -393,7 +393,7 @@ const MISSING = /^(.*?):\d+:\d+: fatal error: ([^:\n]{1,200}): No such file or d
 
 async function buildOne(t: Toolchain, name: string, main: string, sources: Record<string, string>, sourceHash: string, o: BuildOptions): Promise<Built> {
   // realpath: the temporary folder may be a link (macOS), and the compiler's messages name files inside it.
-  const target = o.target ?? "uno", kit = target === "pico" ? picoKit(t) : target === "esp32" || target === "esp32cam" ? esp32Kit(t, target === "esp32cam") : avrKit(t, target);
+  const target = o.target ?? "uno", kit = target === "pico" ? picoKit(t) : target === "esp32" ? esp32Kit(t) : avrKit(t, target);
   const work = mkdtempSync(join(realpathSync(tmpdir()), "zhinu-code-"));
   /** The libraries it uses, each copied to `libs/<n>-<folder's name>`. */
   const used: { library: Library; at: string; assembly: boolean; /** It came with the core. */ core: boolean }[] = [];

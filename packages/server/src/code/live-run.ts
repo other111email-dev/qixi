@@ -277,13 +277,11 @@ export class LiveRun {
 
   /** Whether it can change a voltage: not a servo's arm, nor its current where both ends of its supply are held. */
   private moves({ ref, input }: Input): boolean {
-    if (input.kind === "serial") return false;
     if (input.kind !== "arm" && input.kind !== "draw") return true;
     const { parts, fixed } = this.job.net, p = parts.find((x) => x.ref === ref);
     return input.kind === "draw" && p?.kind === "servo" && !(p.p in fixed && p.n in fixed);
   }
   private apply(i: Input): void {
-    if (i.input.kind === "serial") return this.emu.serialIn?.(i.input.value);
     this.emu.work(i.ref, i.input.kind, inputNumber(i.input));
   }
 
@@ -297,9 +295,7 @@ export class LiveRun {
 
   /** Turn or press something now. In the past, what was run after this moment is let go. */
   input(ref: string, input: LiveInput): boolean {
-    if (input.kind === "serial") {
-      if (!this.emu.serialIn || ref !== this.job.net.ref) return false;
-    } else if (input.kind === "arm" || input.kind === "draw") {
+    if (input.kind === "arm" || input.kind === "draw") {
       if (this.arms?.refs.includes(ref)) throw new Error(`${ref} turns an assembly in this run, which says where its arm is and what it draws: start the run without it to set them`);
       if (!this.emu.quick.servos.some((s) => s.ref === ref)) return false;
     } else if (isQuantity(input.kind)) {
@@ -309,7 +305,7 @@ export class LiveRun {
     if (this.emu.cycles < this.reached) this.forget();
     const last = this.inputs[this.inputs.length - 1];
     // A knob dragged while paused: only where it ends counts.
-    if (last && last.cycles === this.emu.cycles && last.ref === ref && last.input.kind === input.kind && input.kind !== "serial") last.input = input;
+    if (last && last.cycles === this.emu.cycles && last.ref === ref && last.input.kind === input.kind) last.input = input;
     else this.inputs.push({ cycles: this.emu.cycles, ref, input });
     this.apply(this.inputs[this.inputs.length - 1]!);
     this.next = this.inputs.length;
@@ -486,7 +482,7 @@ export class LiveRun {
       ...(paused && at ? { at: { file: at.file, line: at.line, ...(at.fn ? { fn: at.fn } : {}) } } : {}),
       ...(paused && stopped ? { stopped } : {}),
       vars: paused ? job.vars.map((v) => ({ name: v.name, value: readVar(emu.memory, { ...v, address: v.address - emu.memoryFrom }) })) : [],
-      pins, nets, parts, ...(arms ? { assemblies: arms.assemblies, events: arms.events } : {}), serial: emu.serialSince(200), ...(emu.serialIn ? { takesSerial: true as const } : {}), detail: [],
+      pins, nets, parts, ...(arms ? { assemblies: arms.assemblies, events: arms.events } : {}), serial: emu.serialSince(200), detail: [],
       notes: [...job.notes, ...(this.arms?.notes ?? []), ...job.net.notes, ...emu.noteList, ...(this.lost ? [`Waveforms before ${(this.lost).toFixed(1)} s were let go to save memory.`] : [])],
     };
   }
@@ -715,7 +711,7 @@ export class LiveRun {
         const moved = this.inputs.filter((i) => this.moves(i));
         return {
           cycles: emu.cycles, quickNet: this.job.net,
-          works: this.inputs.slice(0, this.next).flatMap((i) => i.input.kind === "serial" ? [] : [[i.cycles, i.ref, i.input.kind, inputNumber(i.input)]]),
+          works: this.inputs.slice(0, this.next).map((i) => [i.cycles, i.ref, i.input.kind, inputNumber(i.input)]),
           nets: Object.fromEntries(q.nodes.map((n, i) => [n, q.v[i]!])),
           turned: Object.fromEntries(q.workables().map((w) => [w.ref, w.kind === "pot" ? { kind: "position", value: w.value } : { kind: "pressed", value: w.value >= 0.5 }])),
           changed: moved.map((i) => i.cycles / this.hz), what: moved.map(({ ref, input }) => (input.kind === "draw" ? `${ref}'s current was ${input.value === null ? "handed back" : "set"}` : `${ref} was ${input.kind === "position" ? "turned" : "worked"}`)), ...(this.job.delay ? { delay: this.job.delay } : {}),

@@ -14,7 +14,7 @@ export interface LiveWay {
   hash: string;
   quickNet: QuickNetlist;
   /** Every knob and button worked, at its clock cycle (0: before the first instruction). */
-  works: [cycle: number, ref: string, kind: Exclude<LiveInput["kind"], "serial">, value: number][];
+  works: [cycle: number, ref: string, kind: LiveInput["kind"], value: number][];
   /** The core's delay() (LiveJob.delay): the live run skips through it, so the way there must too, or the cycles differ. */
   delay?: [number, number];
 }

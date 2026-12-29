@@ -7,7 +7,7 @@ import type { DockviewApi, IDockviewPanel } from "dockview-react";
 import { useSyncExternalStore } from "react";
 import { CHAT_PANEL } from "../chat/chat-bar.ts";
 import { onLayout, phoneLayout } from "./narrow.ts";
-import { phoneSide } from "./phone-side.ts";
+import { type PhoneBack, phoneSide } from "./phone-side.ts";
 import { backToWide, type LayoutJson } from "./wide-layout.ts";
 
 const FILES = "explorer"; // files-window.tsx FILES_PANEL, not imported: that file asks for the layout too
@@ -40,9 +40,40 @@ export const usePhoneDock = (): typeof phoneDock => {
   return phoneDock;
 };
 
+/** Its windows, to be opened again after a reload. Not one on a file of this device: only the page that opened it had that. */
+const windowsNow = (): Pick<PhoneBack, "front" | "windows"> => {
+  const front = phoneDock.shown()?.id;
+  return {
+    ...(front ? { front } : {}),
+    windows: phoneDock.windows().flatMap((p) => {
+      const params = (p.params ?? {}) as Record<string, unknown>;
+      let said = "";
+      try { said = JSON.stringify(params); } catch { return []; }
+      return /"local:/.test(said) || said.length > 20_000 ? [] : [{ id: p.id, component: p.view.contentComponent, title: p.title ?? p.id, params }];
+    }).slice(0, 20),
+  };
+};
+/** Opens those that aren't there, and brings the one that was in front there again. */
+export function bringWindows(b: PhoneBack): void {
+  if (!api) return;
+  for (const w of b.windows) {
+    const there = api.getPanel(w.id);
+    if (there) {
+      if (Object.keys(w.params).length) there.api.updateParameters(w.params); // its own cell and page
+      continue;
+    }
+    const into = api.groups.find((g) => g.api.location.type === "grid");
+    try {
+      api.addPanel({ id: w.id, component: w.component, title: w.title, params: w.params, inactive: true, ...(into ? { position: { referenceGroup: into } } : {}) });
+    } catch { /* an update has no such window any more */ }
+  }
+  if (b.front) api.getPanel(b.front)?.api.setActive();
+}
+
 /** Follows the dock, and lays its windows out for the page: called once, when the dock is there (setUpWindows). */
 export function installPhoneDock(a: DockviewApi): { dispose(): void } {
   api = a;
+  phoneSide.windows = windowsNow;
   let was: LayoutJson | undefined, busy = false, phone = phoneLayout(), timer: ReturnType<typeof setTimeout> | undefined;
   const titles = new Map<string, { dispose(): void }>();
   /** All windows behind one another, the one in front shown. */

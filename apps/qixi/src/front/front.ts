@@ -22,11 +22,12 @@ import { join } from "node:path";
 import type { Duplex } from "node:stream";
 import { kbOfPath, ROOM_WATCH_HEAD, ROOM_WATCH_SAYS } from "@zhinu/core";
 import { Gate } from "@zhinu/server/gate";
-import { APP_POLICY, nowherePage, pagePolicy } from "@zhinu/server/page";
+import { APP_POLICY, nowherePage, pagePolicy, wordsPage } from "@zhinu/server/page";
 import { FRONT_KEY_HEADER, type KbMember } from "@zhinu/server/behind-front";
 import { folderBytes } from "@zhinu/server/limits";
 import type { ServerMode } from "@zhinu/server/server-mode";
-import { builtFile, NIULANG_BASE, sendFile, SW_UNREGISTER } from "../built-files.ts";
+import { AWAY_REGISTER, AWAY_WORKER } from "../away.ts";
+import { builtFile, NIULANG_BASE, sendFile } from "../built-files.ts";
 import { starting, wantsPage } from "../qixi-listen.ts";
 import type { WhoBelongs } from "./belongs.ts";
 import { KbApi, KBS_PATH, NOT_HERE, setMostThrough } from "./kb-api.ts";
@@ -242,8 +243,9 @@ export async function startFront(o: FrontOptions): Promise<Front> {
       if (path === KBS_PATH) return device ? void api.answer(req, res, device, MARKS) : plain(res, 403, "Refused: this is for a person in a browser");
       if (path === "/sw.js" || path === "/registerSW.js") {
         // The page's offline copy (page-visits.ts) is of one knowledge base: with several there is none, and one from before goes.
+        // This one only says so when the server is away (Q0180).
         res.writeHead(200, { "content-type": "text/javascript", "cache-control": "no-store", ...MARKS });
-        return res.end(path === "/sw.js" ? SW_UNREGISTER : "");
+        return res.end(path === "/sw.js" ? AWAY_WORKER : AWAY_REGISTER);
       }
       if (req.method === "GET" || req.method === "HEAD") {
         const [dist, rel] = path.startsWith(NIULANG_BASE) ? [o.dist.niulang, path.slice(NIULANG_BASE.length - 1)] : [o.dist.zhinu, path];
@@ -274,8 +276,10 @@ export async function startFront(o: FrontOptions): Promise<Front> {
     res.end(nowherePage({ nonce, person, ask: KBS_PATH }));
   };
   const notHere = (res: ServerResponse) => {
-    res.writeHead(404, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": "default-src 'none'", ...MARKS });
-    res.end(`<!doctype html><meta charset="utf-8"><title>Qixi</title><p>${NOT_HERE}. Ask whoever sent you the link.</p><p><a href="/">To yours</a></p>`);
+    // Always the same bytes, whether it is there or not; nothing on the page is anybody's words, so nothing hangs on this one being a secret.
+    const nonce = "not-here";
+    res.writeHead(404, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": pagePolicy(nonce), ...MARKS });
+    res.end(wordsPage({ nonce, title: "Not here", text: `${NOT_HERE}. Ask whoever sent you the link.` }));
   };
 
   const open = new Set<Duplex>();

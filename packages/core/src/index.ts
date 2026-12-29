@@ -141,6 +141,7 @@ export * from "./trash-protocol.ts";
 // Copying a project between two Qixis (Qixi Q0063).
 export * from "./project-copy.ts";
 export * from "./access-protocol.ts";
+export * from "./get-app.ts";
 export * from "./kbs-protocol.ts";
 export * from "./shared-server.ts";
 export * from "./backup-protocol.ts";
@@ -260,6 +261,5 @@ export * from "./newer-release.ts";
 export * from "./problem-report.ts";
 export * from "./rp2040.ts";
 export * from "./esp32.ts";
-export * from "./esp32-cam.ts";
 export * from "./kb-address.ts";
 export { inView, isViewFolder } from "./view-paths.ts";

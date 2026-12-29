@@ -55,7 +55,7 @@ describe("the pages", () => {
       const asked: string[] = [];
       const store = { getItem: (k: string) => shared.get(k) ?? null, setItem: (k: string, v: string) => void shared.set(k, v), removeItem: (k: string) => void shared.delete(k) };
       class IDBFactory { open(...x: unknown[]) { opened.push(x); } }
-      const w: Record<string, unknown> = { location: { pathname }, localStorage: store, sessionStorage: store, IDBFactory, fetch: (u: string) => (asked.push(u), Promise.resolve({ ok: false })) };
+      const w: Record<string, unknown> = { location: { pathname }, localStorage: store, sessionStorage: store, IDBFactory, addEventListener: () => undefined, fetch: (u: string) => (asked.push(u), Promise.resolve({ ok: false })) };
       w["window"] = w;
       runInNewContext(a!, w);
       new (w["IDBFactory"] as typeof IDBFactory)().open("zhinu", 2);
@@ -70,6 +70,11 @@ describe("the pages", () => {
     expect(mine.store.getItem("draft")).toBe("secret");
     mine.store.setItem("qixi-after-sign-in", "/k/abc2/"); // for the sign-in page
     expect(one.store.getItem("qixi-after-sign-in")).toBe("/k/abc2/");
+    // What waits in a chat names its knowledge base itself: signing out in one takes it away in all (chat-kept.ts).
+    mine.store.setItem("qixi.chat:zhinu/k/abc2:ben", "words");
+    expect(other.store.getItem("qixi.chat:zhinu/k/abc2:ben")).toBe("words");
+    other.store.removeItem("qixi.chat:zhinu/k/abc2:ben");
+    expect(mine.store.getItem("qixi.chat:zhinu/k/abc2:ben")).toBeNull();
   });
 
   it("keep to the three calls that the script has", () => {

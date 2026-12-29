@@ -4,16 +4,15 @@
  */
 import { FW_R_HIGH, FW_R_LOW, type QuickNetlist } from "@zhinu/core";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { buildProgram } from "./build.ts";
+import { buildProgram, findToolchain } from "./build.ts";
 import { readElf } from "./elf.ts";
 import { LiveRun } from "./live-run.ts";
 import type { LiveJob } from "./live-types.ts";
 import { debugInfo } from "./pins.ts";
-import { unoToolsForTests } from "./uno-tools-for-tests.ts";
 
 vi.setConfig({ testTimeout: 60_000 }); // long runs, on a busy computer
 
-const tools = await unoToolsForTests();
+const tools = await findToolchain();
 const LED = { is: 1e-18, n: 1.9, rs: 2 };
 const net = (parts: QuickNetlist["parts"]): QuickNetlist => ({ ref: "A1", symbol: "x", fixed: { GND: 0, "+5V": 5 }, parts, pins: [{ name: "D9", port: "b", bit: 1, net: "D9" }], nets: [], notes: [] });
 /** An LED that lights while the pin is high, and one from 5 V that lights while it is low. */

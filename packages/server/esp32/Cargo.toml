@@ -9,7 +9,6 @@ crate-type = ["cdylib"]
 [dependencies]
 esp32 = { path = "../esp32sim/esp32" }
 xtensa-lx7 = { path = "../esp32sim/xtensa-lx7" }
-esp-periph = { path = "../esp32sim/esp-periph" }
 esp-soc = { path = "../esp32sim/esp-soc" }
 [profile.release]
 opt-level = 3

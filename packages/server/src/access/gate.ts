@@ -12,6 +12,7 @@
  *  - someone who isn't signed in gets the sign-in page and nothing else: no page bundle, no dev source, no API;
  *  - what someone not signed in asks for is counted for each address (Q0104, before-sign-in.ts);
  *  - on a server whose owner set it up, invited people also sign in with Google or GitHub (Q0106, services.ts);
+ *  - the phone's app signs in with them through the phone's own browser, and comes back with a code only it can use (Q0180);
  *  - where the owner allows it, an account that is nobody's here may ask to join (Q0110): one click, and it waits;
  *  - in server mode (Q0059) only under the public name in the server's settings, over https; any other Host gets 421.
  *
@@ -22,13 +23,13 @@ import { realpathSync } from "node:fs";
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import { join, relative, sep } from "node:path";
 import type { Duplex } from "node:stream";
-import { type AccessAccount, type AccessLevel, type AccessList, AccessRefusal, ROOM_WATCH_PATH, SERVICE_NAME, type SignInService } from "@zhinu/core";
+import { type AccessAccount, type AccessLevel, type AccessList, AccessRefusal, APP_BACK, APP_OPENS, APP_SHELL, ROOM_WATCH_PATH, SERVICE_NAME, type SignInService } from "@zhinu/core";
 import type { ServiceAccount } from "./accounts.ts";
 import { ASK_DAYS } from "./asks.ts";
 import { addressOf, BeforeSignIn } from "./before-sign-in.ts";
 import { connectPage, CONNECT_PAGE, CONNECT_PATH } from "./connect-page.ts";
 import { fromLoopback, isLocal, localHost, localOrigin, proxied, sameOrigin } from "./local.ts";
-import { afterServicePage, pagePolicy, signInPage } from "./page.ts";
+import { afterServicePage, appLeavesPage, INSTALL_FILES, pagePolicy, signInPage, wordsPage } from "./page.ts";
 import { sharedKbPath } from "./methods.ts";
 import { chatFilesOf } from "../chat-privacy.ts";
 import { hostName, type ServerMode } from "./server-mode.ts";
@@ -264,7 +265,7 @@ export class Gate {
   }
 
   /** One cookie per port (browsers share cookies between a host's ports); over https bound to exactly this host. */
-  private cookieName(req: IncomingMessage, of: "device" | "service" | "ask" | "wait" = "device"): string {
+  private cookieName(req: IncomingMessage, of: "device" | "service" | "ask" | "wait" | "app" = "device"): string {
     const port = /:(\d+)$/.exec(this.server?.host ?? req.headers.host ?? "")?.[1];
     return `${this.https(req) ? "__Host-" : ""}qixi_${of}${port ? `_${port}` : ""}`;
   }
@@ -344,10 +345,13 @@ export class Gate {
     // Back from Google or GitHub. An answer of a service that isn't set up is a page nobody has.
     const back = req.method === "GET" && path.startsWith("/sign-in/") ? this.services().find((s) => path === `/sign-in/${s}`) : undefined;
     // A flood from the same address doesn't keep out somebody who began here: only a start gives such an answer, and it counted.
-    const begun = back && this.with!.expects(back, new URL(req.url ?? "/", "http://localhost").searchParams, this.cookie(req, this.cookieName(req, "service")));
+    const query = () => new URL(req.url ?? "/", "http://localhost").searchParams;
+    // The app's window, back from the phone's browser (Q0180).
+    const appBack = req.method === "GET" && path === APP_BACK && this.services().length > 0;
+    const begun = back ? this.with!.expects(back, query(), this.cookie(req, this.cookieName(req, "service"))) : appBack && this.with!.expectsApp(query(), this.cookie(req, this.cookieName(req, "app")));
     // The sign-in's calls count for themselves, in signInCall: a link that works is never refused.
     if (!begun && !this.accessOf(req) && (!call || rebound)) {
-      const wait = this.before.ask(req, back ? "signIn" : "other");
+      const wait = this.before.ask(req, back || appBack ? "signIn" : "other");
       if (wait) return this.tooMany(res, wait, false);
     }
     if (path === "/sign-in" && !rebound) {
@@ -357,13 +361,21 @@ export class Gate {
     }
     if (this.signIn && path === CONNECT_PAGE) {
       const get = req.method === "GET" || req.method === "HEAD";
+      if (get && opened(req)) {
+        this.html(res, 200, (nonce) => wordsPage({ nonce, title: "For your coding agent", text: "Your agent reads this page to connect itself. You give it the setup message: in Qixi, in the chat's AI list, Copy setup message.", more: connectPage(this.origin(req), this.prefixOf(req)) }));
+        return true;
+      }
       if (get) this.head(res, 200, "text/markdown; charset=utf-8");
       else this.head(res, 405, "text/plain; charset=utf-8");
       res.end(get ? connectPage(this.origin(req), this.prefixOf(req)) : "Refused: only GET\n");
       return true;
     }
-    if (back) {
-      void this.backFrom(back, req, res);
+    if (back || appBack) {
+      void this.backFrom(back ?? "app", req, res);
+      return true;
+    }
+    if (req.method === "GET" && path === APP_OPENS && this.services().length) {
+      this.html(res, 200, (nonce) => appLeavesPage(nonce));
       return true;
     }
     const access = this.accessOf(req);
@@ -378,6 +390,8 @@ export class Gate {
       return true;
     }
     if (access) return false;
+    // To be put on a home screen from the sign-in page (Q0180): these files, for whoever may see that page.
+    if (!rebound && (req.method === "GET" || req.method === "HEAD") && INSTALL_FILES.has(path) && this.reachable(req)) return false;
     if (rebound) {
       if (path.startsWith("/api/")) this.json(res, 403, { refused: true });
       else this.text(res, 403, "Refused: Qixi answers only under localhost / 127.0.0.1 on this computer\n");
@@ -446,8 +460,7 @@ export class Gate {
     const why = "Too many requests came from your network just now. Wait a minute, then try again.";
     if (call) this.json(res, 429, { ok: false, again: true, error: why }, more);
     else {
-      this.head(res, 429, "text/plain; charset=utf-8", more);
-      res.end(`${why}\n`);
+      this.text(res, 429, `${why}\n`, more);
     }
     return true;
   }
@@ -458,8 +471,10 @@ export class Gate {
     if (status >= 400 && body) more = { connection: "close", ...more };
     res.writeHead(status, { "content-type": type, "cache-control": "no-store", "x-content-type-options": "nosniff", ...this.headers, ...more });
   }
-  private text(res: ServerResponse, status: number, body: string) {
-    this.head(res, status, "text/plain; charset=utf-8");
+  private text(res: ServerResponse, status: number, body: string, more: Record<string, string> = {}) {
+    // To a person who opened the address, with a way back: the installed app has no address bar (Q0180).
+    if (status >= 400 && opened(res.req)) return this.html(res, status, (nonce) => wordsPage({ nonce, title: "That didn't work", text: body.trim().replace(/^Refused: ./, (x) => x.at(-1)!.toUpperCase()), back: status !== 421 }), more); // 421: the address itself is wrong
+    this.head(res, status, "text/plain; charset=utf-8", more);
     res.end(body);
   }
   private json(res: ServerResponse, status: number, body: unknown, more: Record<string, string | string[]> = {}) {
@@ -480,6 +495,11 @@ export class Gate {
   /** Lax: the browser has to bring it along when the service sends it back here. Empty: it goes. */
   private serviceCookie(req: IncomingMessage, value: string): string {
     return `${this.cookieName(req, "service")}=${value}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=${value ? FLOW_MS / 1000 : 0}`;
+  }
+
+  /** Stays in the phone's app, whose window alone it belongs to (Q0180). Empty: it goes. */
+  private appCookie(req: IncomingMessage, value: string): string {
+    return `${this.cookieName(req, "app")}=${value}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=${value ? FLOW_MS / 1000 : 0}`;
   }
 
   /** Who may click "Ask to join": only this page's own call brings it along. Empty: it goes. */
@@ -506,7 +526,7 @@ export class Gate {
   /** `{service}` signs in with an account, with `code` it is linked by that invitation, with `link` for who is signed in here. */
   private async startWith(req: IncomingMessage, res: ServerResponse, p: { service?: unknown; code?: unknown; link?: unknown }, refuse: (status: number, body?: { error?: string }) => void): Promise<void> {
     if (!isService(p.service) || !this.with || !this.services().includes(p.service)) return refuse(404, { error: "This Qixi doesn't offer that." });
-    let purpose: Purpose = { for: "signIn" };
+    let purpose: Exclude<Purpose, { for: "app" }> = { for: "signIn" };
     if (p.link) {
       const a = this.accessOf(req);
       if (a?.via !== "device" || !this.store.byDevice(a.device!)) return refuse(403, { error: "Sign in first, then add the account." });
@@ -522,6 +542,11 @@ export class Gate {
       if (wait) return void this.tooMany(res, wait, true);
     }
     try {
+      if (new RegExp(APP_SHELL).test(req.headers["user-agent"] ?? "")) {
+        // After #, as a link's code: in no log. The app opens it in the phone's browser.
+        const { ask, cookie } = this.with.startForApp(p.service, purpose);
+        return this.json(res, 200, { ok: true, to: `${APP_OPENS}#${ask}` }, { "set-cookie": this.appCookie(req, cookie) });
+      }
       const { to, cookie } = await this.with.start(p.service, purpose);
       return this.json(res, 200, { ok: true, to }, { "set-cookie": this.serviceCookie(req, cookie) });
     } catch (e) {
@@ -531,15 +556,37 @@ export class Gate {
     }
   }
 
-  /** The browser is back from the service: who is it, and is it somebody here? */
-  private async backFrom(service: SignInService, req: IncomingMessage, res: ServerResponse): Promise<void> {
-    const name = SERVICE_NAME[service], over = this.serviceCookie(req, "");
+  /** The phone's browser goes to the service for the app (Q0180). What the app began counted there. */
+  private async startAsApp(req: IncomingMessage, res: ServerResponse, ask: unknown, refuse: (status: number, body?: { error?: string }) => void): Promise<void> {
+    if (typeof ask !== "string" || !this.services().length) return refuse(400);
+    try {
+      const { to, cookie } = await this.with!.startAsApp(ask);
+      this.json(res, 200, { ok: true, to }, { "set-cookie": this.serviceCookie(req, cookie) });
+    } catch (e) {
+      if (!(e instanceof SignInFault)) throw e;
+      this.fault(e);
+      refuse(400, { error: e.message });
+    }
+  }
+
+  /** The browser is back from the service, or the app's window from that browser: who is it, and is it somebody here? */
+  private async backFrom(from: SignInService | "app", req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const over = from === "app" ? this.appCookie(req, "") : this.serviceCookie(req, "");
     const no = (status: number, title: string, text: string) => this.html(res, status, (nonce) => afterServicePage({ nonce, title, text, on: false }), { "set-cookie": over });
     // Signed in: whatever this browser waited for is over. Its cookie isn't in this request, which another site began.
     const done = (title: string, text: string, cookie?: string) => this.html(res, 200, (nonce) => afterServicePage({ nonce, title, text, on: true }), { "set-cookie": cookie ? [over, cookie, this.waitCookie(req)] : over });
     try {
       const q = new URL(req.url ?? "/", "http://localhost").searchParams;
-      const { account, purpose } = await this.with!.finish(service, q, this.cookie(req, this.cookieName(req, "service")));
+      const { account, purpose } = from === "app" ? this.with!.finishInApp(q, this.cookie(req, this.cookieName(req, "app"))) : await this.with!.finish(from, q, this.cookie(req, this.cookieName(req, "service")));
+      const service = account.service, name = SERVICE_NAME[service];
+      // Nothing is done and nobody signed in here: that is the app's.
+      if (purpose.for === "app") return this.html(res, 200, (nonce) => appLeavesPage(nonce, this.with!.codeForApp(account, purpose)), { "set-cookie": over });
+      if (from === "app" && purpose.for !== "signIn") {
+        const person = purpose.for === "link" ? this.store.byDevice(purpose.device)?.person : this.store.look(purpose.code)?.person;
+        if (!person) return no(404, "That didn't work", purpose.for === "link" ? "You aren't signed in here any more. Sign in first, then add the account." : "This link was used, has ended or was replaced meanwhile. Ask the server admin for a new one.");
+        const text = `Add ${account.name ?? `this ${name} account`} to ${person}? Whoever has this ${name} account can then sign in here as ${person}. If it isn't yours, don't add it.`;
+        return this.html(res, 200, (nonce) => afterServicePage({ nonce, title: "Is this your account?", text, on: false, press: "add" }), { "set-cookie": [over, this.askCookie(req, this.with!.sealAdd({ account, then: purpose }))] });
+      }
       const agent = String(req.headers["user-agent"] ?? "");
       if (purpose.for === "link") {
         const person = this.store.linkAccount(purpose.device, account);
@@ -567,6 +614,8 @@ export class Gate {
     } catch (e) {
       if (e instanceof SignInFault) {
         this.fault(e);
+        // Any page can send the app a code: a wrong one doesn't end the sign-in that the person has under way.
+        if (from === "app") return this.html(res, 400, (nonce) => afterServicePage({ nonce, title: "That didn't work", text: e.message, on: false }));
         return no(400, "That didn't work", e.message);
       }
       if (e instanceof AccessRefusal) return no(409, "That didn't work", e.message);
@@ -609,6 +658,20 @@ export class Gate {
     return this.json(res, 200, { ok: true, at, title: "Your request has ended", text: `Nobody waits here any more with your ${name} account (${w.account.name}). Go back to Qixi and sign in with it to see what you can do.` }, over);
   }
 
+  /** "Add it" was clicked, in the app (Q0180): what the browser beside it couldn't be trusted to say alone. */
+  private addAccount(req: IncomingMessage, res: ServerResponse, refuse: (status: number, body?: { error?: string }) => void): void {
+    const add = this.with?.openAdd(this.cookie(req, this.cookieName(req, "ask")));
+    if (!add || !this.services().includes(add.account.service)) return refuse(400, { error: START_AGAIN });
+    const name = SERVICE_NAME[add.account.service], over = this.askCookie(req, "");
+    if (add.then.for === "link") {
+      const person = this.store.linkAccount(add.then.device, add.account);
+      return this.json(res, 200, { ok: true, title: `${name} added`, text: `${person} can sign in with this ${name} account from now on.` }, { "set-cookie": over });
+    }
+    const r = this.store.redeem(add.then.code, String(req.headers["user-agent"] ?? ""), add.account);
+    if (!r) return refuse(409, { error: "This link was used, has ended or was replaced meanwhile. Ask the server admin for a new one." });
+    this.json(res, 200, { ok: true, in: true, person: r.person }, { "set-cookie": [over, this.deviceCookie(req, r), this.waitCookie(req)] });
+  }
+
   /** "Come in" was clicked, on a server that lets anyone in for now. */
   private comeIn(req: IncomingMessage, res: ServerResponse, refuse: (status: number, body?: { error?: string }) => void): void {
     const account = this.with?.openAccount(this.cookie(req, this.cookieName(req, "ask")));
@@ -647,15 +710,17 @@ export class Gate {
         this.before.count(address, "signIn");
         return void res.destroy();
       }
-      let p: { code?: unknown; look?: unknown; service?: unknown; link?: unknown; ask?: unknown; enter?: unknown; waiting?: unknown };
+      let p: { code?: unknown; look?: unknown; service?: unknown; link?: unknown; app?: unknown; add?: unknown; ask?: unknown; enter?: unknown; waiting?: unknown };
       try {
         p = JSON.parse(body) as typeof p;
       } catch {
         return no(400);
       }
+      if (p?.add === true) return this.addAccount(req, res, no);
       if (p?.ask === true) return this.askToJoin(req, res, no);
       if (p?.waiting === true) return this.howItStands(req, res, address);
       if (p?.enter === true) return this.comeIn(req, res, no);
+      if (p?.app !== undefined) return await this.startAsApp(req, res, p.app, no);
       if (p?.service !== undefined) return await this.startWith(req, res, p, no);
       if (typeof p?.code !== "string" || p.code.length > 100) return no(400);
       if (p.look) {
@@ -684,6 +749,14 @@ function askWords(at: "waiting" | "refused" | "here", a: ServiceAccount): { titl
 
 /** In a line that an agent repeats: without what could look like the end of the name. */
 const plainName = (s: string) => s.replace(/["'`“”„‘’‚«»<>]/g, "").trim();
+/**
+ * A browser went to this address itself: only browsers say so, and a page can't make them. An agent that reads a page, or a
+ * script, doesn't. Through Qixi's own worker (apps/qixi/src/away.ts) Chromium says "empty" for where it goes, and still that it is a visit.
+ */
+const opened = (req: IncomingMessage) => {
+  const to = req.headers["sec-fetch-dest"];
+  return req.method === "GET" && (to === "document" || (to === "empty" && req.headers["sec-fetch-mode"] === "navigate"));
+};
 const encrypted = (req: IncomingMessage) => (req.socket as { encrypted?: boolean } | undefined)?.encrypted === true;
 /** The path asked for; undefined for an address that isn't one (`//`), which the handlers behind would throw on. */
 function pathOf(req: IncomingMessage): string | undefined {

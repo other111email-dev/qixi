@@ -8,16 +8,15 @@ import { join } from "node:path";
 import { FIRMWARE_CLOCK_HZ as HZ, type LiveServo, type LiveSound, type Project, type QuickNetlist, boardsOf, quickNetlist } from "@zhinu/core";
 import { importKicadSchematic } from "@zhinu/kicad-io";
 import { beforeAll, describe, expect, it } from "vitest";
-import { buildProgram } from "./build.ts";
+import { buildProgram, findToolchain } from "./build.ts";
 import { librariesIn, libraryPlaces, libraryWith } from "./libraries.ts";
 import { LiveWorker } from "./live-host.ts";
 import { LiveRun } from "./live-run.ts";
 import { pinsInSource } from "./pins.ts";
-import { unoToolsForTests } from "./uno-tools-for-tests.ts";
 
 const REPO = join(import.meta.dirname, "../../../..");
 const firmware = (f: string) => readFileSync(join(REPO, "fixtures/firmware", f), "utf8");
-const tools = await unoToolsForTests();
+const tools = await findToolchain();
 const servoHere = typeof tools !== "string" && libraryWith(librariesIn(libraryPlaces(tools)), "Servo.h").library?.name === "Servo";
 let project: Project, net: QuickNetlist;
 beforeAll(async () => {

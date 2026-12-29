@@ -235,7 +235,7 @@ Cited in code as Q0001. 128 records.
 - **Q0142** Everybody on a server may look at the shared knowledge base, when its admin says so, and copy projects out of it in one step — proposed
 - **Q0143** How many people one knowledge base holds, and how many come through one person, is the server admin's — proposed
 - **Q0144** The two walls before strangers: a Linux user for each knowledge base's process, and a web address for each — proposed
-- **Q0160** An ESP32-CAM runs its program live, with the emulator's own camera and a test picture — proposed
+- **Q0180** Qixi as an app on the phone: the home screen now, one store app after, and signing in from the AI apps — proposed
 
 ### Zhinü (schematic editor)
 

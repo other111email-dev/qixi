@@ -56,6 +56,7 @@ export * from "./ink/ink-ops.ts";
 export * from "./ink/across-store.ts";
 // The chat's microphone and camera (Zhinü D0036, D0144, D0145; shared in batch 10, D0234).
 export * from "./media/voice.ts";
+export * from "./media/voice-failed.ts";
 export * from "./media/Mic.tsx";
 export * from "./media/camera.ts";
 export * from "./media/CameraCapture.tsx";
