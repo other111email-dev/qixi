@@ -39,6 +39,8 @@ it("starts and stops one that it made, and nothing else", () => {
   expect(say(`start ${A}\n`)).toBe("ok");
   expect(did()).toEqual([`chown -h -- qixi-kb-${A}:qixi ${at("run/qixi", A)}`, `systemctl start --job-mode=fail qixi-kb@${A}.service`]);
   expect(statSync(at("run/qixi", A)).mode & 0o7777).toBe(0o2750);
+  // What its process sees instead of /run is there before its unit starts.
+  expect([statSync(at("run/qixi-views")).mode & 0o7777, statSync(at("run/qixi-views", A)).mode & 0o7777]).toEqual([0o700, 0o755]);
   expect(say(`stop ${A}\n`)).toBe("ok");
   expect(did()).toEqual([`systemctl stop --no-block qixi-kb@${A}.service`]);
 });

@@ -744,8 +744,8 @@ paths_there() {
     for p in $line; do all+=("$p"); done
   done < <(cat "$UNITS/$1" "$UNITS/$1.d"/*.conf 2>/dev/null | grep -E '^(ReadWritePaths|ReadOnlyPaths|InaccessiblePaths|BindPaths|BindReadOnlyPaths)=')
   for p in ${all[@]+"${all[@]}"}; do
-    # /run/qixi/<id> is made by the helper, just before.
-    case "$p" in -*|/run/qixi/%i) continue ;; esac
+    # /run/qixi/<id> and /run/qixi-views/<id> are made by the helper, just before.
+    case "$p" in -*|/run/qixi/%i|/run/qixi-views/%i:/run) continue ;; esac
     [ -e "$R${p//%i/$id}" ] || die "$1 names ${p//%i/$id}, which isn't there: systemd wouldn't start it (226/NAMESPACE)"
   done
 }
@@ -996,8 +996,8 @@ Group=qixi-kb-%i
 WorkingDirectory=/opt/qixi/current
 EnvironmentFile=/etc/qixi/server.env
 # As root. Without the rule it doesn't start.
-ExecStartPre=+/bin/sh -ec 'install -d -m 700 /run/qixi-views; install -d -m 755 /run/qixi-views/%i; nft -f /etc/qixi/walls.nft; nft add element inet qixi_walls users "{ \$\$(id -u qixi-kb-%i) }"'
-ExecStopPost=-+/bin/sh -c 'nft delete element inet qixi_walls users "{ \$\$(id -u qixi-kb-%i) }"; rm -rf --one-file-system -- /run/qixi-views/%i'
+ExecStartPre=+/bin/sh -ec 'nft -f /etc/qixi/walls.nft; nft add element inet qixi_walls users "{ \$\$(id -u qixi-kb-%i) }"'
+ExecStopPost=-+/bin/sh -c 'nft delete element inet qixi_walls users "{ \$\$(id -u qixi-kb-%i) }"'
 # After the file's, which would win over Environment=.
 ExecStart=/usr/bin/env QIXI_KB_ID=%i QIXI_KB_SOCKETS=/run/qixi/%i ZHINU_CONFIG_DIR=/var/lib/qixi/settings/%i ZHINU_CACHE_DIR=/var/cache/qixi-kb/%i XDG_CACHE_HOME=/var/cache/qixi-kb/%i HOME=/var/lib/qixi/homes/%i $node apps/qixi/src/main.ts
 # 143: ended by the stop signal, after saving. Qixi starts it again when somebody asks for it.
@@ -1016,7 +1016,7 @@ ReadWritePaths=/var/lib/qixi/kb -/var/lib/qixi/kbs/%i /var/lib/qixi/settings/%i 
 InaccessiblePaths=-/var/lib/qixi/config -/var/backups/qixi
 # Of /run only the folder where it meets the front, and where names are asked for. Else it could speak with every service that listens there: over
 # /run/dbus it had systemd run programs for its user outside of this unit, without these walls and limits; snapd, journald and others are there too.
-# An empty folder of its own in that place, and not TemporaryFileSystem=: with ProtectProc= systemd 249 (Ubuntu 22.04) leaves that one out for /run,
+# An empty folder of its own in that place (the helper makes it), and not TemporaryFileSystem=: with ProtectProc= systemd 249 (Ubuntu 22.04) leaves that one out for /run,
 # without a word (tried).
 BindReadOnlyPaths=/run/qixi-views/%i:/run
 BindPaths=/run/qixi/%i

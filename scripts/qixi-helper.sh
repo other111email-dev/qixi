@@ -67,6 +67,8 @@ case "$word" in
     for f in "${folders[@]}"; do [ -d "$f" ] && [ ! -L "$f" ] || no "a folder of it isn't there"; done
     # Where the front and its process meet: the process makes its sockets there, the front may only go in.
     folder "$RUN/$id" "$user" qixi 2750
+    # What it sees in the place of /run (qixi-kb@.service): root's, empty, and there before the unit starts. Nobody else may see whose are here.
+    install -d -m 700 -- "$RUN-views" && install -d -m 755 -- "$RUN-views/$id" || no "what it sees of /run couldn't be made"
     # The one before may still be saving. Then a start that waits for nothing: if Qixi itself is being stopped, it fails, and mustn't undo that.
     if [ -z "$R" ]; then
       for _ in $(seq 1 75); do [ "$(systemctl show -p ActiveState --value "qixi-kb@$id.service")" = deactivating ] || break; sleep 1; done
@@ -78,7 +80,7 @@ case "$word" in
     [ "$id" != shared ] || no "the shared one stays"
     for f in "${folders[@]:0:3}"; do [ ! -e "$f" ] && [ ! -L "$f" ] || no "something of it is still on the disk"; done
     sys systemctl stop "qixi-kb@$id.service" || true
-    rm -rf --one-file-system -- "${CACHES:?}/$id" "${VAR:?}/carry/$id" "${RUN:?}/$id"
+    rm -rf --one-file-system -- "${CACHES:?}/$id" "${VAR:?}/carry/$id" "${RUN:?}/$id" "${RUN:?}-views/$id"
     if there "$user"; then
       sys userdel "$user" || no "its user couldn't be removed"
       if [ -n "$R" ]; then sed -i "/^$user\$/d" "$R/users"; fi
