@@ -102,6 +102,8 @@ interface Conversation {
   over?: (how: "stopped") => void;
   /** When the conversation began (ms): connections opened later can't answer its cards (review fix 3). */
   since: number;
+  /** The connection whose chat it is now. */
+  window: string;
 }
 
 /**
@@ -607,7 +609,7 @@ export class ChatHost {
       const socket = this.socketFor(clientId);
       const link = new SessionLink(() => connectSession("memory://session", actor, socket, 5000, undefined, { follow: clientId }), { programs: () => this.programsFor(clientId) });
       const key = resumeKey && claude ? [human.id, this.idOf(human.id), resumeKey].filter((x) => x !== undefined).join("\u0000") : undefined;
-      conv = { route, agent: new ChatAgent(model, link, () => this.contextFor(human.id, clientId)), model, link, actor, person: human.id, ...(key ? { resumeKey: key } : {}), get mode() { return state.mode; }, set mode(m: ClaudeCodeMode) { state.mode = m; }, waiting: new Map(), allowed: new Set(), since: Date.now() };
+      conv = { route, agent: new ChatAgent(model, link, () => this.contextFor(human.id, clientId)), model, link, actor, person: human.id, ...(key ? { resumeKey: key } : {}), get mode() { return state.mode; }, set mode(m: ClaudeCodeMode) { state.mode = m; }, waiting: new Map(), allowed: new Set(), since: Date.now(), window: clientId };
       // Pick up this person's last Claude Code conversation about the design (not one another tab is using): it has the whole chat, a recap only the gist.
       const saved = key && recap ? this.savedFor(key, resumeKey!) : undefined;
       const inUse = (id: string) => [...this.conversations.values()].some((c) => c.model.conversationId?.() === id);
@@ -617,7 +619,7 @@ export class ChatHost {
       if (recap && !resumed) text = `[Earlier conversation about this cell, saved by Zhinü; for context only]\n${recap}\n[End of earlier conversation]\n\n${text}`;
     }
     if (conv.agent.running || conv.preparing) throw new Error("Still answering the previous message");
-    const cv = conv, toClient = emit, news = answerNews((what) => this.news({ window: clientId, person: human.id, ai: labelOf(cv.route), what }));
+    const cv = conv, toClient = emit, news = answerNews((what) => this.news({ of: cv, window: cv.window, person: human.id, ai: labelOf(cv.route), what }));
     cv.over = news.over;
     emit = (e) => {
       if (e.type === "done") this.remember(cv);
@@ -764,7 +766,7 @@ export class ChatHost {
       signal.addEventListener("abort", onAbort, { once: true });
       this.fanOut(clientId, { type: "permission", request }, emit);
       this.onWaiting();
-      this.news({ window: clientId, person: conv.person, ai: labelOf(conv.route), what: "asks" });
+      this.news({ window: conv.window, person: conv.person, ai: labelOf(conv.route), what: "asks" });
     });
   }
 
@@ -795,7 +797,7 @@ export class ChatHost {
       this.held.set(request.id, { window, person, since: conv?.since ?? Date.now(), request, answer, ...(o.asker ? { asker: o.asker } : {}) });
       tell({ type: "permission", request });
       this.onWaiting();
-      this.news({ window, person, ai: card.from ?? (conv ? labelOf(conv.route) : ""), what: "asks" });
+      this.news({ window: conv?.window ?? window, person, ai: card.from ?? (conv ? labelOf(conv.route) : ""), what: "asks" });
     });
   }
 

@@ -596,7 +596,7 @@ await check("files shared from another app: one, then two; to the page that asks
   same("what another input got", await until("an answer", () => page<string>(`window.other`)), "none");
   same("what the page took", await takeShared(), "share-one.txt:one");
   const again = await takeShared();
-  if (/share|one/.test(again) || front() !== APP) throw new Error(`a second time: ${again}, in front ${front()}`);
+  if (!["none", "nothing heard"].includes(again) || front() !== APP) throw new Error(`a second time: ${again}, in front ${front()}`);
   was = shares.length;
   await shareFiles([/share-one/, /share-two/]);
   same("the address", await newShare(was), "/?share=app&n=2&kind=file");

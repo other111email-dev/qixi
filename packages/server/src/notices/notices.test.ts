@@ -216,3 +216,11 @@ it("a process that ended answers nobody any more; a stopped answer is no news", 
   for (const what of ["began", "asks", "drawing", "began", "stopped"] as const) news({ ...about, what });
   expect(told).toEqual(["1", "asks ", "answer drawing", "0", "1", "0"]);
 });
+
+it("an answer that ends in another window than it began in is still its person's, once, and leads to the chat it is in now", () => {
+  const told: string[] = [], at: Record<string, { person?: string; chat: string }> = { a: { person: "p", chat: "c1" }, b: { chat: "c2" } };
+  const news = answersTold({ tell: (f) => void told.push(`${f.person} ${f.chat}`), answering: (p, n) => void told.push(`${p} ${n}`) }, (n) => at[n.window]!), of = {};
+  news({ of, window: "a", person: "Ben", ai: "x", what: "began" });
+  news({ of, window: "b", person: "Ben", ai: "x", what: "done" });
+  expect(told).toEqual(["p 1", "p c2", "p 0"]);
+});
