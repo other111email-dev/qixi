@@ -10,6 +10,7 @@ import android.content.ContentValues;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.Insets;
 import android.graphics.drawable.GradientDrawable;
@@ -25,6 +26,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.webkit.CookieManager;
@@ -73,6 +75,8 @@ public final class MainActivity extends Activity {
     private static final long ASKED_MS = 10 * 60_000;
     /** A choice: without an answer after this, "can't be reached" instead of a spinner. The page behind has given up then. */
     private static final long PATIENCE_MS = 20_000;
+    /** On the button whose words are white on the accent colour. */
+    private static final Object MAIN = new Object();
     private static final int FILES = 1, PHOTO = 2, FOR_PAGE = 3, FOR_PHOTO = 4;
 
     private SharedPreferences kept;
@@ -102,7 +106,6 @@ public final class MainActivity extends Activity {
         super.onCreate(state);
         kept = getSharedPreferences("qixi", MODE_PRIVATE);
         root = new FrameLayout(this);
-        root.setBackgroundColor(getColor(R.color.ground));
         setContentView(root);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             // Between the status bar, the camera's notch and the keyboard: the page itself then has nothing to keep clear of.
@@ -120,11 +123,11 @@ public final class MainActivity extends Activity {
         cover = new LinearLayout(this);
         cover.setOrientation(LinearLayout.VERTICAL);
         cover.setGravity(Gravity.CENTER);
-        cover.setBackgroundColor(getColor(R.color.ground));
         cover.setClickable(true); // nothing goes through to the page behind
         int side = dp(24);
         cover.setPadding(side, side, side, side);
         root.addView(cover, fill());
+        paint();
         // Opened again from the list of recent apps: what it was opened with then is over.
         boolean old = state != null || (getIntent().getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0;
         if (old || !opened(getIntent())) go(server() + "/");
@@ -135,6 +138,29 @@ public final class MainActivity extends Activity {
         super.onNewIntent(intent);
         setIntent(intent);
         opened(intent);
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration now) {
+        super.onConfigurationChanged(now);
+        paint();
+    }
+
+    /** Light or dark, also when the phone changes it while Qixi is open (the page does so by itself). */
+    private void paint() {
+        int ground = getColor(R.color.ground), words = getColor(R.color.words);
+        root.setBackgroundColor(ground);
+        cover.setBackgroundColor(ground);
+        if (web != null) web.setBackgroundColor(ground);
+        for (int i = 0; i < cover.getChildCount(); i++) {
+            View v = cover.getChildAt(i);
+            if (v instanceof TextView && v.getTag() != MAIN) ((TextView) v).setTextColor(words);
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            int dark = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+            WindowInsetsController bars = getWindow().getInsetsController();
+            if (bars != null) bars.setSystemBarsAppearance(getResources().getBoolean(R.bool.day) ? dark : 0, dark);
+        }
     }
 
     /** What the app was opened with. True: it is dealt with, and something is on its way to the screen. */
@@ -580,6 +606,7 @@ public final class MainActivity extends Activity {
         if (main) round.setColor(getColor(R.color.accent));
         else round.setStroke(dp(1), getColor(R.color.accent));
         b.setBackground(round);
+        if (main) b.setTag(MAIN);
         b.setTextColor(main ? 0xffffffff : getColor(R.color.words));
         b.setPadding(dp(24), 0, dp(24), 0);
         LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(48));
