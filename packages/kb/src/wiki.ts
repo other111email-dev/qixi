@@ -650,7 +650,7 @@ function homePage(ix: WikiIndex): WikiPage {
   const all = [...ix.byId.values()].filter((n) => n.kind !== "talk" && n.kind !== "talk-reply");
   info.push({ section: "Knowledge" }, { label: "Records", value: [String(all.length)] }, { label: "Verified by a person", value: [String(all.filter((n) => levelOf(n).who === "person" && levelOf(n).level === "verified").length)] });
   if (src.netlist) pillList.push({ label: "Schematic", hint: "Opens the schematic window", do: { act: "schematic" } });
-  if (src.model?.features?.length || src.model?.bodies?.length) pillList.push({ label: "Show in 3D", hint: "Opens the cell in Niulang's 3D window; your view stays where it is", do: { act: "show3d", subject: `cell:${src.name}` } });
+  if (src.model?.features?.length || src.model?.bodies?.length) pillList.push({ label: "Show in 3D", hint: "Opens the cell in a 3D window; your view stays where it is", do: { act: "show3d", subject: `cell:${src.name}` } });
   if (src.model?.drawing) pillList.push({ label: "Open drawing", hint: "Opens the cell's drawing", do: { act: "drawing" } });
   for (const r of runsOf(ix, ix.byKind.get("probe") ?? []).slice(0, 2)) pillList.push(runPill(ix, r)!);
 
@@ -1042,7 +1042,7 @@ function recordPage(ix: WikiIndex, n: KnowledgeNode): WikiPage {
   }
   const refs = arr<AboutSubject>(n.about).map((s) => str(s.alias)).filter((x): x is string => !!x && ix.partOfRef.has(x.split(".")[0]!));
   const run = (n as { probe?: ProbeField }).probe?.source?.run;
-  const pl = pills(refs.length && ix.src.netlist ? showPill(refs, []) : undefined, run ? runPill(ix, run) : undefined, n.kind === "intent" || n.kind === "interface" ? { label: "Show in 3D", hint: "Highlights it in Niulang's 3D window; your view stays where it is", do: { act: "show3d", subject: String(arr<AboutSubject>(n.about)[0]?.subject ?? `record:${n.id}`) } } : undefined, n.kind === "interface" ? { label: "Open in assembly", hint: "Opens the assembly it belongs to in Niulang", do: { act: "assembly" } } : undefined);
+  const pl = pills(refs.length && ix.src.netlist ? showPill(refs, []) : undefined, run ? runPill(ix, run) : undefined, n.kind === "intent" || n.kind === "interface" ? { label: "Show in 3D", hint: "Highlights it in a 3D window; your view stays where it is", do: { act: "show3d", subject: String(arr<AboutSubject>(n.about)[0]?.subject ?? `record:${n.id}`) } } : undefined, n.kind === "interface" ? { label: "Open in assembly", hint: "Opens the assembly it belongs to in 3D", do: { act: "assembly" } } : undefined);
   const title = recordTitle(n);
   return { key: own, title, lede: [`${n.kind[0]!.toUpperCase()}${n.kind.slice(1).replace(/-/g, " ")}`, ...(subjects.length && n.kind !== "group" ? [" about ", ...joinWords(subjects.slice(0, 4))] : n.kind === "group" && subjects.length ? [": ", ...joinWords(subjects.slice(0, 6), "and")] : []), "."], crumbs: [INDEX_WORD[under], title], under, infobox: { title, rows: info, pills: pl }, blocks, records: [n.id, ...recs.map((r) => r.id)] };
 }
@@ -1058,7 +1058,7 @@ function modelPage(ix: WikiIndex, kind: "feature" | "body" | "face" | "mate", id
   const info: WikiInfoRow[] = [];
   let title = id;
   let under: WikiIndexKey = "features";
-  const pl: WikiPill[] = [{ label: "Show in 3D", hint: "Highlights it in Niulang's 3D window; your view stays where it is (Q0044)", do: { act: "show3d", subject: key } }];
+  const pl: WikiPill[] = [{ label: "Show in 3D", hint: "Highlights it in a 3D window; your view stays where it is (Q0044)", do: { act: "show3d", subject: key } }];
   if (kind === "feature") {
     const f = m.features?.find((x) => x.id === id);
     if (!f) return undefined;

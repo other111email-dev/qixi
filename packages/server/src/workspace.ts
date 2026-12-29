@@ -98,7 +98,7 @@ export const LEGACY_KB_CHOICE_FILE = "workspace.json";
 /** Keep the person's choice of folder (kb.json in the config folder), so it's asked once. */
 export function rememberKb(path: string, configDir = process.env.ZHINU_CONFIG_DIR ?? join(homedir(), ".config", "zhinu")): void {
   mkdirSync(configDir, { recursive: true });
-  writeFileSync(join(configDir, KB_CHOICE_FILE), `${JSON.stringify({ path, chosen: new Date().toISOString(), note: "The knowledge base folder (Zhinü D0459). Change it here; Zhinü never moves the folder." }, null, 2)}\n`);
+  writeFileSync(join(configDir, KB_CHOICE_FILE), `${JSON.stringify({ path, chosen: new Date().toISOString(), note: "The knowledge base folder (D0459). Change it here; Qixi never moves the folder." }, null, 2)}\n`);
 }
 
 /**
@@ -209,7 +209,7 @@ function writeCellKnowledge(cell: string, text: string | undefined, disk: string
   // all of it, and writing would overwrite or remove what the reader couldn't see (fixK7). Left as it is, said.
   const bad = unreadableKnowledge.get(cell);
   if (bad !== undefined) {
-    console.error(`Zhinü: ${dir} can't be read (${bad}); the cell's knowledge wasn't saved over it. Fix the file (zhinu kb check) and save again.`);
+    console.error(`Qixi: ${dir} can't be read (${bad}); the cell's knowledge wasn't saved over it. Fix the file (zhinu kb check) and save again.`);
     return;
   }
   const before = disk !== undefined ? readKnowledgeFile(disk, { fill: false, conflicts: true }).nodes : [];
@@ -598,7 +598,7 @@ export function makeSourceFolder(workspace: string, id: string, name: string, fr
   if (!isKb(workspace)) {
     const dir = join(workspace, folder);
     mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, "source.json"), `${JSON.stringify({ id, from, note: "Zhinü's copy of this KiCad design. The original is not changed." }, null, 2)}\n`);
+    writeFileSync(join(dir, "source.json"), `${JSON.stringify({ id, from, note: "Qixi's copy of this KiCad design. The original is not changed." }, null, 2)}\n`);
     return dir;
   }
   // Qixi Q0005, Q0008: the cell's README says what it was imported from (an id); this machine's path is local.

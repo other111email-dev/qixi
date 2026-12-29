@@ -33,4 +33,4 @@ export async function toolTarget(ctx: ToolContext, window?: string): Promise<Too
 export const isKbTarget = (t: ToolTarget) => t.app !== "zhinu";
 
 /** The app's name in words. */
-export const appName = (app: string) => (app === "niulang" ? "Niulang" : app === "zhinu" ? "Zhinü" : app);
+export const appName = (app: string) => (app === "niulang" ? "3D" : app === "zhinu" ? "Qixi" : app);

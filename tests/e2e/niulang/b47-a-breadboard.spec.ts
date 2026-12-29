@@ -80,8 +80,12 @@ test("one picture, one servo, one Play: the potentiometer on the breadboard move
   await expect(page.getByTestId("run-row")).toHaveCount(1);
   await shots(page, "assembly");
   const horn = () => page.evaluate(() => (window as unknown as W).__niulangWired.scene.angles()["M1"]!), hornAtRest = await horn();
+  // The picture and the place of the run's words: they stay when it begins and the words change, so a knob aimed at is still there.
+  const sizes = async () => [(await page.locator(".nl-canvas").first().boundingBox())!.height, (await page.getByTestId("run-clock").boundingBox())!.width], atRest = await sizes();
   await page.getByTestId("run-play").click();
   await expect.poll(async () => (await c.call("live.state", {})).state?.status, { timeout: 60_000 }).toBe("playing");
+  await expect(page.getByTestId("run-clock")).toContainText("playing");
+  expect(await sizes()).toEqual(atRest);
   const at = async (ref: string, body?: string) => { const box = (await page.locator(".nl-canvas").first().boundingBox())!, p = (await page.evaluate(([r, b]) => (window as unknown as W).__niulangWired.scene.screenOf(r!, b), [ref, body] as const))!; return { x: box.x + p.x, y: box.y + p.y }; };
   const knob = await at("RV1", "knob"), before = (await c.call("live.state", {})).state!.parts["RV1"]!.position!;
   await page.mouse.move(knob.x, knob.y + 2);

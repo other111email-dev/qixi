@@ -34,7 +34,7 @@ describe("datasheet.jsonl grammar", () => {
   });
 
   it("refuses only a newer schema", () => {
-    expect(() => parseDatasheetRecords(lines({ ...header, schemaVersion: 99 }))).toThrow(/newer than this Zhinü/);
+    expect(() => parseDatasheetRecords(lines({ ...header, schemaVersion: 99 }))).toThrow(/newer than this Qixi/);
   });
 
   it("a later record with the same id wins (an append is an edit)", () => {

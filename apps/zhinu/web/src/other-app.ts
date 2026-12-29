@@ -42,7 +42,7 @@ async function mechanical(client: SessionClient | undefined, where: Where, label
     if (!id) say(`${label} has nothing in 3D yet.`);
     return id;
   } catch (e) {
-    return void say(`Niulang isn't on here: ${(e as Error).message}`);
+    return void say(`3D isn't on here: ${(e as Error).message}`);
   }
 }
 
@@ -70,7 +70,7 @@ export async function openAssembly(client: SessionClient | undefined, where: Whe
     const why = (e as Error).message;
     if (/^Unknown method/.test(why)) return say("The assembly is shown in the 3D window, which this server doesn't have.");
     if (!/\badd-on\b/.test(why)) return say(`The assembly couldn't be opened: ${why}`);
-    say(`${label}'s assembly is shown in the 3D window, which comes with the Niulang add-on. It is off: turn it on here, then open the assembly again.`);
+    say(`${label}'s assembly is shown in the 3D window, which comes with the 3D add-on. It is off: turn it on here, then open the assembly again.`);
     return void window.dispatchEvent(new CustomEvent("zhinu-panel", { detail: "features" }));
   }
   let it = itemIn(where, items);

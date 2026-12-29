@@ -17,7 +17,7 @@ const tool = <S extends z.ZodRawShape>(name: string, description: string, shape:
   run: run as ToolDef["run"],
 });
 
-const NO_LIBRARY = `KiCad's footprint libraries aren't here. ${kicadLibrariesHowTo("footprint")} Without them the generic chip resistors, capacitors and inductors (0402–1206) still get footprints from Zhinü's IPC-7351B generator; datasheet_propose_footprint makes others from a package drawing.`;
+const NO_LIBRARY = `KiCad's footprint libraries aren't here. ${kicadLibrariesHowTo("footprint")} Without them the generic chip resistors, capacitors and inductors (0402–1206) still get footprints from Qixi's IPC-7351B generator; datasheet_propose_footprint makes others from a package drawing.`;
 
 async function partRow(ctx: ToolContext, ref: string): Promise<FootprintCheck> {
   const row = (await ctx.call("footprint.check", { refs: [ref] })).parts[0];

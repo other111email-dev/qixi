@@ -13,7 +13,7 @@ const PROTOCOL = "qixi-worker/1"; // @zhinu/core WORKER_PROTOCOL
 const send = (msg: unknown) => process.stdout.write(`${JSON.stringify(msg)}\n`);
 const stop = new Set<string>();
 
-send({ type: "ready", protocol: PROTOCOL, title: "Zhinü autorouter (grid maze router)", lines: ["router: grid A*, rip-up and retry (D0282)"] });
+send({ type: "ready", protocol: PROTOCOL, title: "Qixi autorouter (grid maze router)", lines: ["router: grid A*, rip-up and retry (D0282)"] });
 const rl = createInterface({ input: process.stdin });
 rl.on("line", (line) => {
   let msg: { type: string; id?: string; method?: string; params?: unknown };

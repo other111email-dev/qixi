@@ -28,7 +28,7 @@ function NiulangKeys({ v }: { v: NiulangSettingsValue }) {
   return (
     <div className="settings-keys">
       <div className="settings-control">
-        <button type="button" className="mini" onClick={() => v.setPrefs(defaultsPatch("niulang"))}>Reset to Niulang's</button>
+        <button type="button" className="mini" onClick={() => v.setPrefs(defaultsPatch("niulang"))}>Reset to the defaults</button>
       </div>
       <HotkeyTable table={NIULANG_ACTIONS} keymap={v.keymap} overrides={overridesOf(v.prefs, "niulang")} onRebind={(o) => v.setPrefs(keymapPatch("niulang", o))} onNote={setNote} />
       {note && <p className="muted" role="status">{note}</p>}
@@ -76,5 +76,5 @@ export function SettingsPanel() {
     planned: PLANNED,
     sessionMap: <SessionMapSettings client={s.client} me={s.me} dark={s.dark} />,
   });
-  return <SettingsWindow label="Niulang settings" sections={sections} />;
+  return <SettingsWindow label="Qixi settings" sections={sections} />;
 }

@@ -53,7 +53,7 @@ import { type BoughtAs, boughtAs, type BoughtStep, gathered, givesNumber, isBoug
 import { ITEM_FIELD, placedCellOf } from "./system.ts";
 import { siNumber } from "./sim-standins.ts";
 import { entriesForPart, checksPass, type SimModelEntry } from "./sim-models.ts";
-import { AUTO_STAND_IN_NOTE, LIBRARY_MODEL_FIELD, STAND_IN_FIELD, STAND_IN_NOTE_FIELD, STAND_IN_PARAMS_FIELD, STAND_IN_PINS_FIELD } from "./spice.ts";
+import { isAutoStandInNote, LIBRARY_MODEL_FIELD, STAND_IN_FIELD, STAND_IN_NOTE_FIELD, STAND_IN_PARAMS_FIELD, STAND_IN_PINS_FIELD } from "./spice.ts";
 
 /** v4 (2026-12-27, Q0115): lines added by hand, bought or made, nothing to buy for power. v3 (2026-12-27, Q0123): what a config's numbers were given for (`givenFor`). Written as the oldest that holds what is there. v2 (2026-12-10, Q0021): the config view (`views/config/config.jsonl`). v1 (2026-12-05, Q0007): `table.jsonl`. */
 export const CELL_TABLE_SCHEMA_VERSION = 4;
@@ -867,7 +867,7 @@ export function applyRow(p: Project, t: CellRowsTable | undefined, row?: string,
             // automatic stand-in steps aside for it (a person's or agent's stand-in doesn't).
             if (entry.doc.form !== "kicad" && next.fields[LIBRARY_MODEL_FIELD] !== entry.doc.id) {
               const f: Record<string, string> = { ...next.fields, [LIBRARY_MODEL_FIELD]: entry.doc.id };
-              if (f[STAND_IN_NOTE_FIELD] === AUTO_STAND_IN_NOTE) for (const k of [STAND_IN_FIELD, STAND_IN_PARAMS_FIELD, STAND_IN_PINS_FIELD, STAND_IN_NOTE_FIELD]) delete f[k];
+              if (isAutoStandInNote(f[STAND_IN_NOTE_FIELD])) for (const k of [STAND_IN_FIELD, STAND_IN_PARAMS_FIELD, STAND_IN_PINS_FIELD, STAND_IN_NOTE_FIELD]) delete f[k];
               next = { ...next, fields: f };
               touched = true;
             }

@@ -31,7 +31,7 @@ export function TrashDialog({ client, onClose }: { client: Client; onClose(): vo
           <strong>Trash</strong>
           <button className="close" onClick={onClose} aria-label="Close">×</button>
         </div>
-        <p className="muted">Deleted files and folders wait here (in the knowledge base's _kb/local/trash) until restored; nothing is removed for good from Zhinü.</p>
+        <p className="muted">Deleted files and folders wait here (in the knowledge base's _kb/local/trash) until restored; nothing is removed for good from Qixi.</p>
         {proposals.length > 0 && (
           <section aria-label="Proposed deletes">
             <div className="menu-label">Waiting for you: deletes an agent proposed</div>

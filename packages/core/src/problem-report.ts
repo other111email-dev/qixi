@@ -193,7 +193,7 @@ function oneLineSnippet(text: string): string {
 }
 
 /** The bug form's places (.github/ISSUE_TEMPLATE/bug.yml; packages/server/src/about-session.test.ts checks they are there). */
-export const BUG_FORM = { template: "bug.yml", app: { zhinu: "Zhinü (schematics, boards)", niulang: "Niulang (mechanical CAD)" } } as const;
+export const BUG_FORM = { template: "bug.yml", app: { zhinu: "Schematics, boards, simulation", niulang: "3D and mechanics" } } as const;
 
 /** RFC 9110 §4.1: senders and recipients are to support URIs of at least 8000 octets. More may be refused. */
 export const ISSUE_URL_MAX = 8000;

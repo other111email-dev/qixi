@@ -3278,7 +3278,7 @@ class OcctEngine {
         const ax = circ.Axis().Direction();
         const full = Math.abs(t1 - t0 - 2 * Math.PI) < 1e-9;
         g = { type: "circle", center: this.xyz(circ.Location()), normal: [ax.X(), ax.Y(), ax.Z()], radius: circ.Radius(), ...(full ? {} : { from: this.xyz(c.Value(t0)), to: this.xyz(c.Value(t1)) }) };
-      } else throw new Error("that edge is a curve Niulang doesn't project yet (lines and circles only)");
+      } else throw new Error("that edge is a curve Qixi doesn't project yet (lines and circles only)");
       const p = projectEdge(g, plane);
       if (!out.some((q) => JSON.stringify(q) === JSON.stringify(p))) out.push(p);
     }

@@ -221,7 +221,7 @@ function entryDoc(p: LogicPart, entry: "functional" | "electrical", text: string
     cell,
     level: entry,
     language: entry === "functional" ? "xspice" : "spice",
-    source: { kind: "library", note: "Zhinü's generic library (D0510); FITTED, not from a datasheet" },
+    source: { kind: "library", note: "Qixi's generic library (D0510); FITTED, not from a datasheet" },
     sims: ["ngspice"],
     part: { mpn: p.name, aliases: [] },
     form: entry === "functional" ? "behavioural" : "subckt",

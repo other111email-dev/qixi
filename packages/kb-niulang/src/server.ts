@@ -131,7 +131,7 @@ export function niulangRequestHandler(rootArg: string, opts: HandlerOptions = {}
       return sendKbFile(req, res, abs);
     }
     if (next) return next();
-    send(res, 404, { error: { message: "Niulang serves POST /rpc and GET /kb-file/<path>" } });
+    send(res, 404, { error: { message: "This server answers POST /rpc and GET /kb-file/<path>" } });
   };
 }
 
@@ -153,7 +153,7 @@ export function startServer(opts: { root?: string; port?: number; host?: string 
 if (import.meta.main) {
   const s = await startServer();
   const a = s.address();
-  console.log(`Niulang server on http://127.0.0.1:${typeof a === "object" && a ? a.port : "?"} (knowledge base ${resolve(process.env.NIULANG_KB ?? DEFAULT_KB)})`);
+  console.log(`Qixi 3D server on http://127.0.0.1:${typeof a === "object" && a ? a.port : "?"} (knowledge base ${resolve(process.env.NIULANG_KB ?? DEFAULT_KB)})`);
   const stop = () => s.close(() => process.exit(0));
   process.on("SIGINT", stop);
   process.on("SIGTERM", stop);

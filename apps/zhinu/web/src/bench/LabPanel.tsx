@@ -247,7 +247,7 @@ const fromTerm = (l: LabTermLine): TermLine => ({ ...l, key: `t${l.n}` });
  */
 const fromDut = (id: string, l: LabConsoleLine): TermLine => ({
   key: `${id}:${l.n}`, n: l.n, at: l.at, device: `dut:${id}`, dir: l.dir, text: l.text,
-  by: l.dir === "tx" ? (l.by ?? "?") : l.dir === "rx" ? "board" : "Zhinü",
+  by: l.dir === "tx" ? (l.by ?? "?") : l.dir === "rx" ? "board" : "Qixi",
   ...(l.dir === "tx" && l.ai ? { ai: true } : {}),
 });
 

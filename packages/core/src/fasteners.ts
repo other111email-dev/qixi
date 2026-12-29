@@ -394,7 +394,7 @@ export function standardHardwareLibrary(): Library {
     // Bars for frames: tubes, angles, T-slot aluminium (batch 44 n4, Niulang 0254).
     ...frameCells(),
   ];
-  cached = { name: STANDARD_HARDWARE_LIBRARY, title: "Standard hardware (built in)", description: "ISO screws, nuts, washers and hex standoffs, and connector housings (JST PH / XH, Dupont, Molex KK / Micro-Fit; cable and board side), spur gears, racks, timing pulleys, compression springs and frame profiles (tube, angle, T-slot aluminium), generated for the inputs (Niulang); mechanical only", builtin: true, cells: Object.fromEntries(cells.map((c) => [c.name, c])) };
+  cached = { name: STANDARD_HARDWARE_LIBRARY, title: "Standard hardware (built in)", description: "ISO screws, nuts, washers and hex standoffs, and connector housings (JST PH / XH, Dupont, Molex KK / Micro-Fit; cable and board side), spur gears, racks, timing pulleys, compression springs and frame profiles (tube, angle, T-slot aluminium), generated for the inputs in 3D; mechanical only", builtin: true, cells: Object.fromEntries(cells.map((c) => [c.name, c])) };
   return cached;
 }
 

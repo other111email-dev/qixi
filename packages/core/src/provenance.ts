@@ -47,7 +47,7 @@ export const VerificationEvent = z.object({
   by: z.string(),
   /** Q0040: "model" for a model's own verdict; absent = a person's (every verdict before Q0040 was). */
   kind: z.enum(["person", "model"]).optional(),
-  /** A model's provider ("anthropic (cloud) via Zhinü chat"). */
+  /** A model's provider ("anthropic (cloud) via Qixi chat"). */
   provider: z.string().optional(),
   /** A model's session or connection id (which agent it was). */
   session: z.string().optional(),

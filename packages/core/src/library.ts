@@ -707,7 +707,7 @@ export const FEATURE_TREE_GENERATOR = "niulang.feature-tree";
 export function migrateLibraryFiles(filesIn: LibraryFiles): { files: LibraryFiles; from: number; to: number } {
   let files = filesIn;
   const from = libraryFilesVersion(files);
-  if (from < 0) throw new LibraryFormatError("Not a Zhinü library: no README.md (kind: library) or library.json");
+  if (from < 0) throw new LibraryFormatError("Not a Qixi library: no README.md (kind: library) or library.json");
   let v = from;
   while (v < LIBRARY_SCHEMA_VERSION) {
     const m = libraryMigrations[v];
@@ -724,10 +724,10 @@ export function migrateLibraryFiles(filesIn: LibraryFiles): { files: LibraryFile
 export function loadLibrary(filesIn: LibraryFiles): Library {
   let files = filesIn;
   const version = libraryFilesVersion(files);
-  if (version < 0) throw new LibraryFormatError("Not a Zhinü library: no README.md (kind: library) or library.json");
+  if (version < 0) throw new LibraryFormatError("Not a Qixi library: no README.md (kind: library) or library.json");
   if (version > LIBRARY_SCHEMA_VERSION) {
     const name = files["README.md"] ? readLibraryReadme(files["README.md"])?.name : (JSON.parse(files["library.json"]!) as { name?: string }).name;
-    throw new LibraryFormatError(`Library ${name ?? "?"} uses library format v${version}; this Zhinü reads up to v${LIBRARY_SCHEMA_VERSION}. Please update Zhinü.`);
+    throw new LibraryFormatError(`Library ${name ?? "?"} uses library format v${version}; this Qixi reads up to v${LIBRARY_SCHEMA_VERSION}. Please update Qixi.`);
   }
   if (version < LIBRARY_SCHEMA_VERSION) {
     // Older folders: their library.json (v4 and older) checked as before, then migrated in memory (D0013).

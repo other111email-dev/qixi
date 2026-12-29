@@ -17,10 +17,10 @@ test("Zhinü's Settings lists Niulang's add-ons too; a change shows in Niulang's
     await page.goto("/");
     await expect(page.locator(".conn-live")).toBeVisible({ timeout: 30_000 });
     await page.getByRole("button", { name: "Settings", exact: true }).click();
-    const z = page.getByLabel("Zhinü settings", { exact: true });
-    await expect(z.getByRole("region", { name: "Zhinü's add-ons" })).toBeVisible();
-    const theirs = z.getByRole("region", { name: "Niulang's add-ons" });
-    const link = theirs.getByRole("button", { name: /^Board in enclosure \(Zhinü link\): (on|off)$/ });
+    const z = page.getByLabel("Qixi settings", { exact: true });
+    await expect(z.getByRole("region", { name: "Electronics add-ons" })).toBeVisible();
+    const theirs = z.getByRole("region", { name: "3D add-ons" });
+    const link = theirs.getByRole("button", { name: /^Board in enclosure \(schematic link\): (on|off)$/ });
     await expect(link).toHaveAttribute("aria-pressed", "true");
     await link.click();
     await expect(link).toHaveAttribute("aria-pressed", "false");
@@ -28,8 +28,8 @@ test("Zhinü's Settings lists Niulang's add-ons too; a change shows in Niulang's
     const n = await context.newPage();
     await n.goto("/niulang/");
     await n.getByRole("button", { name: "Settings", exact: true }).click();
-    const mine = n.getByLabel("Niulang settings", { exact: true }).getByRole("region", { name: "Niulang's add-ons" });
-    const there = mine.getByRole("button", { name: /^Board in enclosure \(Zhinü link\): (on|off)$/ });
+    const mine = n.getByLabel("Qixi settings", { exact: true }).getByRole("region", { name: "3D add-ons" });
+    const there = mine.getByRole("button", { name: /^Board in enclosure \(schematic link\): (on|off)$/ });
     await expect(there).toHaveAttribute("aria-pressed", "false");
     await there.click();
     await expect(link).toHaveAttribute("aria-pressed", "true");

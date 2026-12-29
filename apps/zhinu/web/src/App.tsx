@@ -980,7 +980,7 @@ function useDockMemory(api: React.RefObject<DockviewApi | null>, ready: boolean,
       phoneDock.arrangementBack();
     } catch (err) {
       // dockview empties the dock when a layout doesn't load: forget it and put the default windows back.
-      console.warn("Zhinü: the saved window layout didn't load; back to the default", err);
+      console.warn("Qixi: the saved window layout didn't load; back to the default", err);
       z.setPrefs({ dockLayouts: { [DOCK_APP]: { [cell]: null } } });
       if (!d.panels.length) {
         d.addPanel({ id: "schematic-1", component: "schematic", title: "Schematic", params: {} });
@@ -1285,14 +1285,14 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
     const threeD = (e: Event) => {
       const off = !has.current(THREE_D_ADDON);
       if (holdAsk(e, off)) return;
-      if (off) return toast("3D is Niulang's, an add-on that is off: turn it on in Settings → Add-ons.");
+      if (off) return toast("3D is an add-on that is off: turn it on in Settings → Add-ons.");
       showThreeD(api.current!, (e as CustomEvent<ThreeDRequest>).detail ?? {}, srcNow.current.designId || undefined);
     };
     window.addEventListener(THREE_D_EVENT, threeD);
     const niulangs = (e: Event) => {
       const off = !has.current(THREE_D_ADDON);
       if (holdAsk(e, off)) return;
-      if (off) return toast("Drawings, sketches and the mechanical library are Niulang's, an add-on that is off: turn it on in Settings → Add-ons.");
+      if (off) return toast("Drawings, sketches and the mechanical library come with the 3D add-on, which is off: turn it on in Settings → Add-ons.");
       showNiulangWindow(api.current!, (e as CustomEvent<NiulangWindowRequest>).detail);
     };
     window.addEventListener(NIULANG_WINDOW_EVENT, niulangs);
@@ -1477,15 +1477,15 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
   useEffect(() => registerCommands(settingsCommands(() => window.dispatchEvent(new CustomEvent("zhinu-panel", { detail: "settings" })), { sessionMap: () => has.current("session-map") })), []);
   // The design's own windows (batch 23 item 4, D0440): no top-bar buttons any more; they open from Items, here and their keys.
   useEffect(() => registerCommands([
-    { id: "zhinu.board", title: "Layout viewer", words: ["layout", "board", "pcb", "2d", "3d"], where: "Zhinü", run: () => window.dispatchEvent(new CustomEvent("zhinu-board-open")) },
-    { id: "zhinu.threeD", title: "3D view of the open cell", words: ["3d", "niulang", "mechanical", "part", "assembly", "cad", "model"], where: "Zhinü", run: () => window.dispatchEvent(new CustomEvent(THREE_D_EVENT)), hidden: () => !has.current(THREE_D_ADDON) },
-    { id: "zhinu.mechanicalLibrary", title: "Mechanical library: standard hardware for assemblies", words: ["library", "hardware", "screw", "nut", "washer", "standoff", "bearing", "gear", "fastener", "iso"], where: "Zhinü", run: () => openNiulangWindow({ library: true }), hidden: () => !has.current(THREE_D_ADDON) || threeDWindows.any() /* then Niulang's own entry is listed (embed.tsx) */ },
-    { id: "zhinu.bomTable", title: "BOM & configs", words: ["bom", "bill of materials", "parts list", "table", "config", "configs", "configuration", "variants"], where: "Zhinü", run: () => openTab({ tab: "table", table: "bom" }) },
+    { id: "zhinu.board", title: "Layout viewer", words: ["layout", "board", "pcb", "2d", "3d"], where: "Qixi", run: () => window.dispatchEvent(new CustomEvent("zhinu-board-open")) },
+    { id: "zhinu.threeD", title: "3D view of the open cell", words: ["3d", "niulang", "mechanical", "part", "assembly", "cad", "model"], where: "Qixi", run: () => window.dispatchEvent(new CustomEvent(THREE_D_EVENT)), hidden: () => !has.current(THREE_D_ADDON) },
+    { id: "zhinu.mechanicalLibrary", title: "Mechanical library: standard hardware for assemblies", words: ["library", "hardware", "screw", "nut", "washer", "standoff", "bearing", "gear", "fastener", "iso"], where: "Qixi", run: () => openNiulangWindow({ library: true }), hidden: () => !has.current(THREE_D_ADDON) || threeDWindows.any() /* then Niulang's own entry is listed (embed.tsx) */ },
+    { id: "zhinu.bomTable", title: "BOM & configs", words: ["bom", "bill of materials", "parts list", "table", "config", "configs", "configuration", "variants"], where: "Qixi", run: () => openTab({ tab: "table", table: "bom" }) },
     // One Netlist window (batch 35 n2, D0517): the Interconnect table is its connector grouping, so its words find it too.
-    { id: "zhinu.netlist", title: "Netlist", words: ["netlist", "nets", "pins", "connectors", "interconnect", "cables", "harness", "system"], where: "Zhinü", run: () => openTab({ tab: "table", table: "nets" }) },
+    { id: "zhinu.netlist", title: "Netlist", words: ["netlist", "nets", "pins", "connectors", "interconnect", "cables", "harness", "system"], where: "Qixi", run: () => openTab({ tab: "table", table: "nets" }) },
     // The Simulation window (batch 31 f12, D0504): the Simulate button, and here by its Assembler-ish words.
-    { id: "zhinu.simulation", title: "Simulation window", words: ["simulate", "simulation", "ngspice", "sweep", "corners", "ade", "assembler", "testbench", "results"], where: "Zhinü", run: () => window.dispatchEvent(new CustomEvent("zhinu-panel", { detail: "simulate" })) },
-    { id: "zhinu.faults", title: "Faults", words: ["faults", "fmea", "failure modes", "coverage"], where: "Zhinü", run: () => window.dispatchEvent(new CustomEvent("zhinu-panel", { detail: "faults" })), hidden: () => !has.current("faults") },
+    { id: "zhinu.simulation", title: "Simulation window", words: ["simulate", "simulation", "ngspice", "sweep", "corners", "ade", "assembler", "testbench", "results"], where: "Qixi", run: () => window.dispatchEvent(new CustomEvent("zhinu-panel", { detail: "simulate" })) },
+    { id: "zhinu.faults", title: "Faults", words: ["faults", "fmea", "failure modes", "coverage"], where: "Qixi", run: () => window.dispatchEvent(new CustomEvent("zhinu-panel", { detail: "faults" })), hidden: () => !has.current("faults") },
   ]), []);
   // "Open Niulang" (Qixi Q0051): the other app in its own window, when the Qixi server serves both.
   useEffect(() => registerOtherAppCommand("zhinu"), []);
@@ -1681,7 +1681,7 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
               const shared = takeSharedLink(); // shared to the installed app (Android, D0092)
               const routed = shared ? webInstead({ tab: "browser", url: shared }) : undefined; // the Parts panel on the web (D0146)
               if (routed) {
-                if ("webPage" in routed) setMessage({ text: "Shared to Zhinü:", href: routed.webPage });
+                if ("webPage" in routed) setMessage({ text: "Shared to Qixi:", href: routed.webPage });
                 else showTab(e.api, routed);
               }
               const sync = () => {

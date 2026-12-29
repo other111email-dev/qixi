@@ -26,7 +26,7 @@ describe("explorer roots", () => {
     const r = readExplorerRoots({ schemaVersion: 4, roots: [{ kind: "folder", dir: "/a", label: "Parts" }, { kind: "kb" }, { kind: "folder", dir: "/a" }], showDesignRoot: true });
     expect(r.roots.map(rootKey)).toEqual(["folder:/a", "kb"]);
     expect(r.roots[0]!.label).toBe("Parts");
-    expect(() => readExplorerRoots({ schemaVersion: 5, roots: [] })).toThrow(/newer than this Zhinü/);
+    expect(() => readExplorerRoots({ schemaVersion: 5, roots: [] })).toThrow(/newer than this Qixi/);
     expect(() => readExplorerRoots({ schemaVersion: 4, roots: [{ kind: "disk" }] })).toThrow(/isn't valid/);
   });
 

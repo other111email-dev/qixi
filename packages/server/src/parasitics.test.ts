@@ -91,7 +91,7 @@ describe("board parasitics (D0535)", { timeout: 60_000 }, () => {
     expect(file).toBe(join(folder, "views/layout/derived/parasitics/nets.json"));
     const r = (JSON.parse(readFileSync(file, "utf8")) as { nets: Record<string, NetParasitics> }).nets["CLK"]!;
     expect(r.prov).toMatchObject({ by: "qwen3-coder-30b", origin: "ai", for: "Ben" });
-    expect(r.programs).toEqual(["Zhinü", "FasterCap 6.0.7"]);
+    expect(r.programs).toEqual(["Qixi", "FasterCap 6.0.7"]);
     expect(r.assumptions.join(" ")).toMatch(/εr 4\.5/);
     expect(r.capacitance).toMatchObject({ to: expect.arrayContaining([expect.objectContaining({ net: "GND", pour: true })]) });
     const again = make("", answers);

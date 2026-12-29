@@ -434,7 +434,7 @@ export function assemblyHandlers(ctx: AssemblyContext): AssemblyHandlers {
       const mates = [...standing(view, [...d.mates.values()].filter((m) => m.item === v.item.id).map((m) => m.value)).mates, ...nested.mates];
       if (!mate && !instance) throw new Error("say what to drive: a mate (an angle or distance mate) or an instance (its free movement)");
       const target: DriveTarget = mate ? { mate } : { instance: instance!, ...(motion !== undefined ? { motion } : {}) };
-      if (keep && ctx.writer(by ?? "").kind === "agent") throw new Error("Keeping a driven position changes the assembly: only a person keeps it (\"Keep this angle\" in Niulang). Tell them the value; or propose an angle mate with niulang_mate_add.");
+      if (keep && ctx.writer(by ?? "").kind === "agent") throw new Error("Keeping a driven position changes the assembly: only a person keeps it (\"Keep this angle\" in the 3D window). Tell them the value; or propose an angle mate with niulang_mate_add.");
       // Limits live on the joint (Niulang D0119): given ones are stored; without them, the stored ones.
       const given = { ...(min !== undefined ? { min } : {}), ...(max !== undefined ? { max } : {}) };
       const probe = makeDriver(view, mates, target, given);
@@ -456,7 +456,7 @@ export function assemblyHandlers(ctx: AssemblyContext): AssemblyHandlers {
         const moved = movedBetween(view, Object.fromEntries(view.instances.map((i) => [i.id, i.transform])), f.transforms);
         const said = `${word}: ${f.holds ? "every mate holds" : `the mates don't all hold (${f.misses.join("; ") || `missed by ${f.miss.toFixed(3)}${info.unit}`})`}; ${moved.length ? `moves ${moved.map((i) => i.alias).join(", ")}` : "nothing moves"} (${f.ms.toFixed(2)} ms).`;
         if (!keep) return frameAnswer(said);
-        if (ctx.proposes(by ?? "")) throw new Error("Keeping a driven position changes the assembly: in Manual mode only a person keeps it (\"Keep this angle\" in Niulang). Tell them the value; or propose an angle mate with niulang_mate_add.");
+        if (ctx.proposes(by ?? "")) throw new Error("Keeping a driven position changes the assembly: in Manual mode only a person keeps it (\"Keep this angle\" in the 3D window). Tell them the value; or propose an angle mate with niulang_mate_add.");
         if (!by) throw new Error("keep needs who keeps it (by)");
         if (!f.holds) throw new Error(`Not kept: ${said}`);
         if (info.mate) {

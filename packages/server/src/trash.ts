@@ -38,14 +38,14 @@ export function isDerived(rel: string): boolean {
 
 /** Why a path can't be deleted at all, or undefined. */
 export function refusal(rel0: string): string | undefined {
-  if (!rel0 || rel0 === ".") return "The whole workspace can't be deleted from Zhinü";
+  if (!rel0 || rel0 === ".") return "The whole workspace can't be deleted from Qixi";
   if (rel0.split("/").includes("..")) return `Not allowed: ${rel0}`;
   // Compared without case (batch 31 review of Q0017): on a case-insensitive disk "Projects" is projects.
   const rel = rel0.toLowerCase();
   if (rel === TRASH_DIR.toLowerCase() || rel.startsWith(`${TRASH_DIR.toLowerCase()}/`) || rel === "_kb/trash" || rel.startsWith("_kb/trash/")) return "That is the trash itself: restore what's in it, or empty it in your file manager";
-  if (rel === "_kb" || rel === "_kb/kb.json" || rel === "_kb/ownership.md") return `${rel0} is the knowledge base's own setup; it isn't deleted from Zhinü`;
+  if (rel === "_kb" || rel === "_kb/kb.json" || rel === "_kb/ownership.md") return `${rel0} is the knowledge base's own setup; it isn't deleted from Qixi`;
   // The knowledge base's structure (batch 31 f10, Q0017): its top folders and AGENTS.md / README.md, for people and agents alike.
-  if (isKbStructure(rel)) return `${rel0} is part of the knowledge base's structure; it isn't deleted from Zhinü or Niulang (delete what's inside it instead)`;
+  if (isKbStructure(rel)) return `${rel0} is part of the knowledge base's structure; it isn't deleted from Qixi (delete what's inside it instead)`;
   // A design's history is the record of how it got here: it goes with its design or not at all (D0327).
   if (/(^|\/)history(\/|$)/.test(rel)) return "A design's history is never deleted on its own: delete the whole design (its folder) instead";
   return undefined;

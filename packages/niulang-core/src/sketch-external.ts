@@ -62,7 +62,7 @@ export function projectEdge(e: Edge3D, plane: SketchPlane): ExternalGeometry {
       const u = dot(axis, f.x), v = dot(axis, f.y);
       return { type: "ellipse", center: intoPlane(plane, e.center), major: r12(e.radius), minor: r12(e.radius * Math.abs(c)), angle: r12((Math.atan2(v, u) * 180) / Math.PI) };
     }
-    throw new Error("that arc is at an angle to the sketch, so it would project as part of an ellipse; Niulang projects whole circles at an angle (as ellipses) but not arcs yet (use a sketch parallel to it, or a straight edge)");
+    throw new Error("that arc is at an angle to the sketch, so it would project as part of an ellipse; Qixi projects whole circles at an angle (as ellipses) but not arcs yet (use a sketch parallel to it, or a straight edge)");
   }
   const center = intoPlane(plane, e.center);
   if (!e.from || !e.to) return { type: "circle", center, radius: r12(e.radius) };

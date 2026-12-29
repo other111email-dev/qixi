@@ -945,6 +945,6 @@ class Step {
     const pc = this.add(`PRODUCT_CONTEXT('',#${app},'mechanical')`), prod = this.add(`PRODUCT('exact','exact','',(#${pc}))`), form = this.add(`PRODUCT_DEFINITION_FORMATION('','',#${prod})`);
     const dc = this.add(`PRODUCT_DEFINITION_CONTEXT('part definition',#${app},'design')`), def = this.add(`PRODUCT_DEFINITION('design','',#${form},#${dc})`), sh = this.add(`PRODUCT_DEFINITION_SHAPE('','',#${def})`);
     this.add(`SHAPE_DEFINITION_REPRESENTATION(#${sh},#${rep})`);
-    return `ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('Made exact from a mesh'),'2;1');\nFILE_NAME('','',(''),(''),'Niulang','Niulang','');\nFILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));\nENDSEC;\nDATA;\n${this.lines.map((l, i) => `#${i + 1}=${l};`).join("\n")}\nENDSEC;\nEND-ISO-10303-21;\n`;
+    return `ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('Made exact from a mesh'),'2;1');\nFILE_NAME('','',(''),(''),'Qixi','Qixi','');\nFILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));\nENDSEC;\nDATA;\n${this.lines.map((l, i) => `#${i + 1}=${l};`).join("\n")}\nENDSEC;\nEND-ISO-10303-21;\n`;
   }
 }

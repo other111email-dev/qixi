@@ -4,23 +4,23 @@ import { z } from "zod";
 import type { ToolContext, ToolDef } from "./tools.ts";
 
 const text = (servos: ServoArmView[]): string =>
-  servos.length ? servos.map((s) => `${s.text}${s.arm ? ` (assembly ${s.arm.assembly}, joint ${s.arm.joint}, zero ${s.arm.zero}, way ${s.arm.way}; set by ${s.arm.by.kind === "agent" ? s.arm.by.model : s.arm.by.id}, ${s.arm.at.slice(0, 10)})` : ""}${s.data.source ? ` Its figures are from: ${s.data.source}.` : ""}${s.missing.length && !s.arm ? ` To turn one it needs: ${s.missing.map((f) => `${f.key} (${f.words}, like ${f.form})`).join(", ")}.` : ""}`).join("\n") : "This schematic has no servo.";
+  servos.length ? servos.map((s) => `${s.text}${s.arm ? ` (assembly ${s.arm.assembly}, joint ${s.arm.joint}${s.motor ? "" : `, zero ${s.arm.zero}`}, way ${s.arm.way}; set by ${s.arm.by.kind === "agent" ? s.arm.by.model : s.arm.by.id}, ${s.arm.at.slice(0, 10)})` : ""}${s.data.source ? ` Its figures are from: ${s.data.source}.` : ""}${s.missing.length && !s.arm ? ` To turn one it needs: ${s.missing.map((f) => `${f.key} (${f.words}, like ${f.form})`).join(", ")}.` : ""}`).join("\n") : "This schematic has no servo and no DC motor.";
 
 const shape = {
-  ref: z.string().optional().describe("The servo, e.g. M1; left out: what each servo turns now"),
-  assembly: z.string().optional().describe("The assembly's cell id in Niulang (niulang_cells lists them)"),
+  ref: z.string().optional().describe("The servo or DC motor, e.g. M1; left out: what each turns now"),
+  assembly: z.string().optional().describe("The assembly's cell id (niulang_cells lists them)"),
   joint: z.string().optional().describe("Its joint, by id or name (niulang_motion lists them)"),
-  zero: z.number().optional().describe("The servo's angle (deg) at which the joint stands as designed; default: as it is now, else 0"),
-  way: z.union([z.literal(1), z.literal(-1)]).optional().describe("1: a rising servo angle turns the joint its plus way; -1: the other way"),
+  zero: z.number().optional().describe("The servo's angle (deg) at which the joint stands as designed; default: as it is now, else 0. Not for a DC motor"),
+  way: z.union([z.literal(1), z.literal(-1)]).optional().describe("1: a rising servo angle, or a DC motor turning forward, turns the joint its plus way; -1: the other way"),
   remove: z.boolean().optional().describe("It turns nothing any more"),
-  figures: z.record(z.string(), z.string()).optional().describe('Figures its part lacks, as its field writes them: {"torque": "4.8:0.127,6:0.147" (V : N·m at which it stalls), "stall": "4.8:0.7,6:0.8" (V : A), "speed": "4.8:0.12,6:0.10" (V : s for 60 deg), "rest": "6m", "moving": "120m", "dead": "10u" (dead band, s), "pulse": "900u:2100u", "angle": "0:120"}. Only what a data sheet or a person says, never a guess'),
+  figures: z.record(z.string(), z.string()).optional().describe('For a servo only: figures its part lacks, as its field writes them: {"torque": "4.8:0.127,6:0.147" (V : N·m at which it stalls), "stall": "4.8:0.7,6:0.8" (V : A), "speed": "4.8:0.12,6:0.10" (V : s for 60 deg), "rest": "6m", "moving": "120m", "dead": "10u" (dead band, s), "pulse": "900u:2100u", "angle": "0:120"}. Only what a data sheet or a person says, never a guess'),
   source: z.string().optional().describe("Where those figures are from: the data sheet and its page, or who gave them"),
 };
 type Args = z.infer<z.ZodObject<typeof shape>>;
 
 export const ARM_TOOLS: ToolDef[] = [{
   name: "servo_arm",
-  description: "Let a servo of the open schematic turn a joint of a Niulang assembly in the live run: the program sets its angle, the arm's weight slows or stalls it, and the current that takes goes back into the circuit. Say it once; it is kept with the cell. Then live_run start moves both, and its answer says in words what happened (reached, slowed, stalled, by how much); live_waveforms has angle(M1), command(M1), torque(M1) and I(M1). A figure the servo lacks is asked for: look it up in its data sheet or ask the person.",
+  description: "Let a servo or a DC motor of the open schematic turn a joint of a 3D assembly in the live run: Say it once; it is kept with the cell. Then live_run start moves both. A servo: the program sets its angle, the arm's weight slows or stalls it, and the current that takes goes back into the circuit; the answer says in words what happened (reached, slowed, stalled, by how much); live_waveforms has angle(M1), command(M1), torque(M1) and I(M1). A figure it lacks is asked for (`figures`, `source`). A DC motor: the joint turns at the motor's speed without end and only follows, so what it weighs or touches doesn't slow the motor (give that in the part's fields Load torque and Load inertia); live_waveforms has speed(M1) and I(M1). It has no `zero` and takes no `figures`: its numbers are the part's own fields (Rated voltage, No-load speed, No-load current, Stall current, Stall torque, and Figures from for the source), set with set_field. For both: look figures up in a data sheet or ask the person.",
   input: z.object(shape) as unknown as ToolDef["input"],
   run: (async (a: Args, ctx: ToolContext) => {
     const now = (await ctx.call("arms.get", {})).servos;

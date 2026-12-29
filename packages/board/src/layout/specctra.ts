@@ -110,7 +110,7 @@ export function writeDsn(db: Layout, rs: RuleSet, opts: DsnOptions = {}): { text
   const X = (p: NmPoint) => `${um(p.x)} ${um(-p.y)}`;
   const out: string[] = [];
   out.push(`(pcb ${q(opts.name ?? "board.dsn")}`);
-  out.push(`  (parser (string_quote ") (space_in_quoted_tokens on) (host_cad "Zhinü") (host_version "layout ${db.layoutSchemaVersion}"))`);
+  out.push(`  (parser (string_quote ") (space_in_quoted_tokens on) (host_cad "Qixi") (host_version "layout ${db.layoutSchemaVersion}"))`);
   out.push("  (resolution um 10)", "  (unit um)", "  (structure");
   conductors.forEach((l, i) => out.push(`    (layer ${q(l)} (type signal) (property (index ${i})))`));
   // Boundary: the outline's rings (edge items are segments; chain them into one closed path per ring).

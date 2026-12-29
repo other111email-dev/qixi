@@ -77,7 +77,7 @@ test("Run adds stand-ins and says so; a run folder with its point; a transient p
   await expect(w.getByRole("note", { name: "Stand-in models" })).toContainText("U1 uses a stand-in model Ask");
   // No model chosen: Ask shows the details in place (D0158).
   await w.getByRole("note", { name: "Stand-in models" }).getByRole("button", { name: "Ask" }).click();
-  await expect(w.getByLabel("Stand-in models: details")).toContainText(/U1 uses a stand-in \(Op-amp.*added by Zhinü: you may want to inspect these/);
+  await expect(w.getByLabel("Stand-in models: details")).toContainText(/U1 uses a stand-in \(Op-amp.*added by Qixi: you may want to inspect these/);
   await expect(w.getByRole("button", { name: "U1: show it on the schematic" }).first()).toBeVisible();
   const state = await c.call("state.get", {});
   const u1 = Object.values(state!.project.sheets).flatMap((d) => d.symbols).find((s) => s.annotations[0]!.reference === "U1")!;
@@ -128,7 +128,7 @@ test("Y1 gets the oscillator on Run and its info card's Model shows its SPICE; a
   await card.getByRole("button", { name: "Model", exact: true }).click();
   const model = card.getByRole("region", { name: "Simulation model" });
   await expect(model).toContainText("Stand-in model: Clock oscillator");
-  await expect(model).toContainText("Zhinü's automatic choice, unverified");
+  await expect(model).toContainText("Qixi's automatic choice, unverified");
   await expect(model.getByLabel("Y1 freq")).toHaveValue("1Meg");
   await expect(model.getByLabel("SPICE of Y1")).toContainText(/^XY1 /m);
 });

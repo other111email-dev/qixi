@@ -28,7 +28,7 @@
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import {
-  checkFaultDeck, FAULT_CIRCUITS_DIR, FAULT_DECK_MARK, type FaultCircuitFileOut,
+  checkFaultDeck, FAULT_CIRCUITS_DIR, isFaultDeck, type FaultCircuitFileOut,
   type Actor, designKey, emptyFaultLog, type FaultLog, type FaultLogLine, mergeFaultLog, parseFaultLog, type DiagnosisContext, type Engine, FAULT_LIBRARY_FILE, FAULT_LOG_FILE, faultLogFromNodes, OLD_FAULT_LIBRARY_FILE, type FaultReport, faultLibraryStale, FaultLibrary, faultReport, faultReportText,
   FaultRow, type FaultStaleness, fmeaCsv, fmeaAtStage, fmeaKnowledgeCsv, fmeaKnowledgeTable, fmeaNodes, FMEA_REPORT_DIR, fmeaRowsToWrite, isFmeaNode, resolveChains, generateFaultLibrary, type Methods, type PadLookup, pageTable, reasonedRow, type RowVerification, type Solver,
 } from "@zhinu/core";
@@ -99,7 +99,7 @@ export function writeCircuits(dir: string, circuits: readonly FaultCircuitFileOu
       const rel = `${FAULT_CIRCUITS_DIR}/${name}`;
       if (!name.endsWith(".cir") || linked.has(rel)) continue;
       const f = join(root, name);
-      if (!readFileSync(f, "utf8").startsWith(FAULT_DECK_MARK)) continue;
+      if (!isFaultDeck(readFileSync(f, "utf8"))) continue;
       rmSync(f);
       removed.push(rel);
     }

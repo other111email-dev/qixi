@@ -207,7 +207,7 @@ export function routedEngine(
     said = true;
     o.log?.(line);
   };
-  if (off) say(`Niulang's engine: WebAssembly (${off === "not built" ? "no native engine for this machine" : off})`);
+  if (off) say(`Qixi's 3D engine: WebAssembly (${off === "not built" ? "no native engine for this machine" : off})`);
   let methods: Promise<Set<string>> | undefined;
   /** The build steps the native worker builds (its `info().buildOps`). */
   let buildOps = new Set<string>();
@@ -230,7 +230,7 @@ export function routedEngine(
   const turnOff = (why: string, kind: EngineProblem["kind"]) => {
     if (!off) wrong(kind, why);
     off ??= why;
-    say(`Niulang's engine: WebAssembly (${why})`);
+    say(`Qixi's 3D engine: WebAssembly (${why})`);
     native?.close();
   };
   /** The messages the native worker answers ({} when it is off or doesn't start). */
@@ -241,14 +241,14 @@ export function routedEngine(
         // A worker built before a message changed would leave out what it doesn't know, silently (a section drawn uncut,
         // Niulang 0245): off, so the WebAssembly worker answers, until it is built again.
         if (i.protocol !== ENGINE_PROTOCOL_VERSION) {
-          const why = `the native engine speaks protocol ${i.protocol}, this Niulang ${ENGINE_PROTOCOL_VERSION}: build it again (pnpm niulang native build)`;
+          const why = `the native engine speaks protocol ${i.protocol}, this Qixi ${ENGINE_PROTOCOL_VERSION}: build it again (pnpm niulang native build)`;
           wrong("outdated", why);
           if (mode === "native") throw new Error(why);
           turnOff(why, "outdated");
           return new Set<string>();
         }
         nativeStarted = true;
-        say(`Niulang's engine: native (${i.build}, ${path})`);
+        say(`Qixi's 3D engine: native (${i.build}, ${path})`);
         buildOps = new Set(i.buildOps ?? []);
         return new Set(i.methods ?? []);
       },

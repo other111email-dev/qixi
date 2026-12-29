@@ -316,7 +316,7 @@ test("popped out it draws again, docked or closed it leaves nothing; with Niulan
     await c.call("features.set", { id: "niulang", on: false });
     await expect(win(page)).toHaveCount(0);
     await page.evaluate(() => void window.dispatchEvent(new CustomEvent("zhinu-3d", { detail: {} })));
-    await expect(page.getByText("3D is Niulang's, an add-on that is off")).toBeVisible();
+    await expect(page.getByText("3D is an add-on that is off")).toBeVisible();
     await expect(win(page)).toHaveCount(0);
   } finally {
     await c.call("features.set", { id: "niulang", on: true }).catch(() => undefined);

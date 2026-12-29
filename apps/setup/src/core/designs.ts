@@ -145,5 +145,5 @@ export function rememberDesigns(e: SetupEnv, dir: string, now = new Date()): voi
   rmdirSync(mkdtempSync(pathFor(e).join(dir, ".qixi-setup-")));
   const file = settingFile(e);
   backupFile(file, pathFor(e).join(setupStateDir(e), "backups", "qixi"), now); // only an unreadable one gets here
-  writeAtomic(file, `${JSON.stringify({ path: dir, chosen: now.toISOString(), note: "The knowledge base folder (Zhinü D0459). Change it here; Zhinü never moves the folder." }, null, 2)}\n`);
+  writeAtomic(file, `${JSON.stringify({ path: dir, chosen: now.toISOString(), note: "The knowledge base folder (D0459). Change it here; Qixi never moves the folder." }, null, 2)}\n`);
 }

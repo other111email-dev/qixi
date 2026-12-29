@@ -169,7 +169,7 @@ test("d15: no grid by default; Settings › Display turns it on per view", async
   const c = await session();
   // Off by default (a fresh config folder: no choice made).
   expect((await c.call("prefs.get", {})).gridBackground ?? {}).not.toMatchObject({ schematic: true });
-  const panel = page.getByLabel("Zhinü settings", { exact: true });
+  const panel = page.getByLabel("Qixi settings", { exact: true });
   if (!(await panel.isVisible())) await page.getByRole("button", { name: "Settings", exact: true }).click();
   await panel.getByRole("tab", { name: /^Display/ }).click();
   const group = panel.getByRole("group", { name: "Grid background" });

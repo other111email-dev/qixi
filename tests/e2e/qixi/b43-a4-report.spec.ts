@@ -37,7 +37,7 @@ for (const [app, path] of PATHS) {
       await expect.poll(() => page.evaluate(() => sessionStorage.getItem("qixi.last-error"))).toContain("ecc83-enclosure");
       await ready(page, path);
       await page.getByRole("button", { name: "Settings", exact: true }).click();
-      const panel = page.getByLabel(`${app} settings`, { exact: true });
+      const panel = page.getByLabel("Qixi settings", { exact: true });
       await panel.getByRole("tab", { name: /^About/ }).click();
       const box = panel.getByRole("group", { name: "Report a problem" });
       await box.getByRole("button", { name: "Report a problem" }).click();
@@ -53,7 +53,7 @@ for (const [app, path] of PATHS) {
       const u = new URL((await link.getAttribute("href"))!);
       expect(u.origin + u.pathname).toMatch(/^https:\/\/github\.com\/[^/]+\/qixi\/issues\/new$/);
       expect(u.searchParams.get("template")).toBe("bug.yml");
-      expect(u.searchParams.get("app")).toContain(app);
+      expect(u.searchParams.get("app")).toContain(app === "Niulang" ? "3D" : "Schematics");
       expect(u.searchParams.get("logs")).toBe("Only this & that");
       expect(u.searchParams.get("system")).toMatch(/^Linux \(/);
       await error.fill("");
@@ -70,7 +70,7 @@ for (const [app, path] of PATHS) {
     const find = page.getByRole("dialog", { name: "Hotkeys" });
     await find.getByLabel("Type what you want").fill("report a problem");
     await find.getByRole("option").filter({ hasText: "Report a problem" }).first().click();
-    await expect(page.getByLabel(`${app} settings`, { exact: true }).getByRole("group", { name: "Report a problem" }).getByLabel("Last error")).toBeVisible();
+    await expect(page.getByLabel("Qixi settings", { exact: true }).getByRole("group", { name: "Report a problem" }).getByLabel("Last error")).toBeVisible();
     expect(outside).toEqual([]);
   });
 }

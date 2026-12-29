@@ -361,7 +361,7 @@ export function writeStarterPcb(b: StarterBoard, opts: StarterOptions = {}): { t
     L("version", 20241229), L("generator", S("zhinu")), L("generator_version", S("9.0")),
     L("general", L("thickness", 1.6), L("legacy_teardrops", "no")),
     L("paper", S("A4")),
-    L("title_block", L("title", S(b.name)), L("comment", 1, S("Starter board from a Zhinü board sketch: run Update PCB from Schematic (F8) to bring in the rest"))),
+    L("title_block", L("title", S(b.name)), L("comment", 1, S("Starter board from a Qixi board sketch: run Update PCB from Schematic (F8) to bring in the rest"))),
     L("layers", ...LAYERS.map(([id, name, type, user]) => L(String(id), S(name), type, user ? S(user) : undefined))),
     L("setup", L("pad_to_mask_clearance", 0), L("allow_soldermask_bridges_in_footprints", "no"), L("tenting", "front", "back")),
     L("net", 0, S("")),

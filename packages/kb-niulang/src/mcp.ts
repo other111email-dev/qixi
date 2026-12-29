@@ -40,7 +40,7 @@ const { values } = parseArgs({
   },
 });
 if (!values.root) {
-  process.stderr.write("niulang-mcp: say which knowledge base (--root <dir> or NIULANG_KB). For the one Niulang's app shows, use the zhinu bridge's niulang_* tools instead (packages/mcp/src/main.ts, on the live session).\n");
+  process.stderr.write("niulang-mcp: say which knowledge base (--root <dir> or NIULANG_KB). For the one Qixi shows, use the zhinu bridge's niulang_* tools instead (packages/mcp/src/main.ts, on the live session).\n");
   process.exit(2);
 }
 const root = values.root;
@@ -79,7 +79,7 @@ const tool = (name: string, method: Method | undefined, def: { description: stri
 for (const t of NIULANG_TOOLS) {
   tool(t.name, t.method, { description: t.description, inputSchema: t.input }, (a) => t.run(a, (m, p) => h()[m]({ ...p, by: agent() } as never) as never));
 }
-tool("niulang_kb_check", undefined, { description: "The knowledge base engine's check, with Zhinü's and Niulang's plugins.", inputSchema: { all: z.boolean().optional() } }, async ({ all }) => formatCheck((await openNiulangKb(root)).kb.index, { all: !!all }));
+tool("niulang_kb_check", undefined, { description: "The knowledge base engine's check, with Qixi's plugins.", inputSchema: { all: z.boolean().optional() } }, async ({ all }) => formatCheck((await openNiulangKb(root)).kb.index, { all: !!all }));
 tool("niulang_kb_search", undefined, { description: "Find nodes and subjects (items, bodies, refs like 'Standoff 2', footprints like P5, interfaces) by id, title or alias.", inputSchema: { text: z.string() } }, async ({ text: q }) => formatSearch((await openNiulangKb(root)).kb.index, String(q)));
 
 // Old tool and argument names (niulang_cells, item: …) still answer, unlisted, with a note (Zhinü D0472).

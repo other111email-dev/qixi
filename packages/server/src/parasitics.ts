@@ -51,7 +51,7 @@ function readKept(file: string): Kept {
     // It can all be worked out again, so it doesn't stand in the way; the next result replaces it.
     return { parasiticsSchemaVersion: PARASITICS_SCHEMA_VERSION, nets: {}, damaged: `The results kept for this layout can't be read (${(e as Error).message}): work out the nets you need again.` };
   }
-  if (k.parasiticsSchemaVersion > PARASITICS_SCHEMA_VERSION) throw new Error(`${file} is format v${k.parasiticsSchemaVersion}; this Zhinü reads up to v${PARASITICS_SCHEMA_VERSION}. Please update.`);
+  if (k.parasiticsSchemaVersion > PARASITICS_SCHEMA_VERSION) throw new Error(`${file} is format v${k.parasiticsSchemaVersion}; this Qixi reads up to v${PARASITICS_SCHEMA_VERSION}. Please update.`);
   for (const [n, r] of Object.entries(k.nets)) k.nets[n] = asGiven(r);
   return k;
 }

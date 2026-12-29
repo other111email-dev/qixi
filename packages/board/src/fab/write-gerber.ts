@@ -568,7 +568,7 @@ export function writeGerbers(board: Board, opts: GerberWriteOptions = {}): { fil
     };
     for (const g of board.graphics) look(g.shape, g.layer);
     for (const fp of board.footprints) for (const g of fp.graphics) look(g.shape, g.layer);
-    for (const [ch, layers] of lacking) warn(`Text character "${ch}" (U+${ch.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}) isn't in Zhinü's stroke font: it prints as "?" on ${[...layers].sort().join(", ")}`);
+    for (const [ch, layers] of lacking) warn(`Text character "${ch}" (U+${ch.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}) isn't in Qixi's stroke font: it prints as "?" on ${[...layers].sort().join(", ")}`);
   }
   const base = opts.name ?? "board";
   // A layer is asked for by its id ("F.SilkS"), its user name ("top_cu") or KiCad 9's long name ("F.Silkscreen").
@@ -701,14 +701,14 @@ export function writeGerbers(board: Board, opts: GerberWriteOptions = {}): { fil
     }
     w.attrs({});
     const header = [
-      `%TF.GenerationSoftware,Zhinu,Zhinu,${esc(opts.version ?? "dev")}*%`,
+      `%TF.GenerationSoftware,Qixi,Qixi,${esc(opts.version ?? "dev")}*%`,
       ...(opts.date ? [`%TF.CreationDate,${opts.date}*%`] : []),
       `%TF.ProjectId,${esc(base)},00000000-0000-0000-0000-000000000000,rev?*%`,
       "%TF.SameCoordinates,Original*%",
       `%TF.FileFunction,${plan.fileFunction.join(",")}*%`,
       // Mask: the image is the openings (KiCad writes Negative too, GERBER_PLOTTER::StartPlot via the job).
       `%TF.FilePolarity,${plan.plane === "mask" ? "Negative" : "Positive"}*%`,
-      `G04 Written by Zhinu from the layout database (D0275); layer ${id}*`,
+      `G04 Written by Qixi from the layout database (D0275); layer ${id}*`,
     ];
     // KiCad names the file after the layer's user name (pcbnew/pcbplot.cpp BuildPlotFileName: '.' → '_').
     const fileLayer = (plan.layer.name || LONG[id] || id).replace(/[^\w-]+/g, "_");

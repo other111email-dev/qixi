@@ -53,7 +53,8 @@ export interface ShellBarProps {
   hidden?: ReactNode;
   /** Right after the name: the windows on a cell (Schematic, Layout, 3D). */
   views?: BarWindow[];
-  draw: ShellToggle & { title: string };
+  /** `waits`: there is nothing to draw on yet (the page is still connecting). */
+  draw: ShellToggle & { title: string; waits?: boolean };
   /** The tool's other windows, after Draw, and what else stands there (Niulang: what it is busy with). */
   tools?: BarWindow[];
   toolsMore?: ReactNode;
@@ -148,7 +149,7 @@ export function ShellBar(p: ShellBarProps) {
 
 function WideBar(p: ShellBarProps) {
   const edge = useScrollEdge();
-  const draw = <button data-ink-through className={`icon draw-toggle${p.draw.on ? " on" : ""}`} onClick={p.draw.toggle} aria-pressed={p.draw.on} title={p.draw.title}>Draw</button>;
+  const draw = <button data-ink-through className={`icon draw-toggle${p.draw.on ? " on" : ""}`} onClick={p.draw.toggle} disabled={p.draw.waits} aria-pressed={p.draw.on} title={p.draw.title}>Draw</button>;
   // One pill for the connection and what leaves this computer (batch 26 d5a; Ben, 2026-12-04: "combine "Live Ben" and
   // "Something leaves this computer" into one pill, and that brings you to session map"; words, not emoji: ""local" /
   // "online" i think that's way more clear").
@@ -178,7 +179,7 @@ function WideBar(p: ShellBarProps) {
       {chosenLayout() === "computer" && <button type="button" className="icon" title="One window, the tools and the chat at the bottom" onClick={() => chooseLayout("phone")}>Phone layout</button>}
       <div className="bar-right" role="group" aria-label="Settings, chat and connection">
       {p.settings && (
-        <button className={`icon${p.settings.on ? " on" : ""}`} onClick={p.settings.toggle} aria-pressed={p.settings.on} aria-label="Settings" title="Settings: add-ons, chat and models, hotkeys, display, the companion, the knowledge base (Zhinü D0295)">
+        <button className={`icon${p.settings.on ? " on" : ""}`} onClick={p.settings.toggle} aria-pressed={p.settings.on} aria-label="Settings" title="Settings: add-ons, chat and models, hotkeys, display, the companion, the knowledge base (D0295)">
           Settings{p.settings.pending ? <sup className="badge" aria-label={`${p.settings.pending} requests waiting`}>{p.settings.pending}</sup> : null}
         </button>
       )}

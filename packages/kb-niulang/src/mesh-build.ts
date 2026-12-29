@@ -320,7 +320,7 @@ function exactly(stored: readonly FaceFingerprint[], fits: readonly FaceFit[]): 
 
 /** A mesh as an OBJ in mm: every point once, so nothing has to be joined again. */
 export function writeObj(position: ArrayLike<number>, index: ArrayLike<number>): string {
-  const L = ["# Made by Niulang from an imported mesh and the features on it. Millimetres."];
+  const L = ["# Made by Qixi from an imported mesh and the features on it. Millimetres."];
   for (let i = 0; i < position.length; i += 3) L.push(`v ${+position[i]!.toPrecision(9)} ${+position[i + 1]!.toPrecision(9)} ${+position[i + 2]!.toPrecision(9)}`);
   for (let i = 0; i < index.length; i += 3) L.push(`f ${index[i]! + 1} ${index[i + 1]! + 1} ${index[i + 2]! + 1}`);
   return `${L.join("\n")}\n`;

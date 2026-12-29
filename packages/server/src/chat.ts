@@ -453,7 +453,7 @@ export class ChatHost {
       model.close?.(); // used once: don't leave a Claude Code process waiting (D0155)
     }
     if (blind) throw new Error(`The model can't see pictures: ${blind}`);
-    return { text, actor: { kind: "agent", id: `vision-${randomUUID().slice(0, 8)}`, model: cfg.model || "claude-opus-5-5", provider: labelOf(route).replace("via Zhinü chat", "via Zhinü (image model)"), onBehalfOf: person } };
+    return { text, actor: { kind: "agent", id: `vision-${randomUUID().slice(0, 8)}`, model: cfg.model || "claude-opus-5-5", provider: labelOf(route).replace("via Qixi chat", "via Qixi (image model)"), onBehalfOf: person } };
   }
 
   /**
@@ -491,7 +491,7 @@ export class ChatHost {
     const cfg: ChatConfig = { ...route.config, ...(model ? { model } : {}) };
     const id = cfg.model || (cfg.provider === "openai-compatible" ? "" : "claude-opus-5-5");
     if (!id) throw new Error("No model is set up (Model settings): a person verifies instead, as before (a second model is a power feature, Q0040)");
-    return { cfg, ...(route.access ? { access: route.access } : {}), actor: { kind: "agent", id: `verify-${randomUUID().slice(0, 8)}`, model: id, provider: (route.access ? labelOf(route) : providerLabel(cfg)).replace("via Zhinü chat", "via Zhinü (verify with another model)"), onBehalfOf: person } };
+    return { cfg, ...(route.access ? { access: route.access } : {}), actor: { kind: "agent", id: `verify-${randomUUID().slice(0, 8)}`, model: id, provider: (route.access ? labelOf(route) : providerLabel(cfg)).replace("via Qixi chat", "via Qixi (verify with another model)"), onBehalfOf: person } };
   }
 
   /** One verdict from `cfg` (Q0040), with a time limit. */
@@ -609,7 +609,7 @@ export class ChatHost {
       const resumed = !!saved && saved.model === this.modelFor(conv) && !inUse(saved.id) && !!model.resume;
       if (resumed) model.resume!(saved!.id);
       this.conversations.set(clientId, conv);
-      if (recap && !resumed) text = `[Earlier conversation about this cell, saved by Zhinü; for context only]\n${recap}\n[End of earlier conversation]\n\n${text}`;
+      if (recap && !resumed) text = `[Earlier conversation about this cell, saved by Qixi; for context only]\n${recap}\n[End of earlier conversation]\n\n${text}`;
     }
     if (conv.agent.running || conv.preparing) throw new Error("Still answering the previous message");
     const cv = conv, toClient = emit;
@@ -721,10 +721,10 @@ export class ChatHost {
     if (WRITE_TOOLS.has(req.tool) && d.path) {
       // Qixi's own settings are the person's (D0540): "Ask me first" would be worth little if an agent could write them.
       const own = realPath(this.configDir, this.configDir), to = relKey(own, realPath(d.path, this.kb() ?? process.cwd()));
-      if (!to.startsWith("..") && !isAbsolute(to)) return Promise.resolve({ behavior: "deny", message: "Refused by Zhinü: these are Qixi's own settings, which only the person changes (Settings)." });
+      if (!to.startsWith("..") && !isAbsolute(to)) return Promise.resolve({ behavior: "deny", message: "Refused by Qixi: these are Qixi's own settings, which only the person changes (Settings)." });
       const r = this.rel(d.path);
       const why = r !== undefined ? guardedPath(r) : undefined;
-      if (why) return Promise.resolve({ behavior: "deny", message: `Refused by Zhinü: ${why}.` });
+      if (why) return Promise.resolve({ behavior: "deny", message: `Refused by Qixi: ${why}.` });
     }
     const chatKey = d.scope && !d.warning ? `${d.scope}\u0000${d.folder ?? ""}` : undefined;
     if (chatKey && (conv.allowed.has(chatKey) || this.always.list(conv.person).some((r) => ruleCovers(r, d, conv.person)))) return Promise.resolve({ behavior: "allow" });
@@ -750,7 +750,7 @@ export class ChatHost {
           if (a === "allow-chat" && chatKey) conv.allowed.add(chatKey);
           if (a === "allow-folder" && chatKey && d.scope && d.folder !== undefined) this.always.add({ folder: d.folder, scope: d.scope, by, at: new Date().toISOString() });
           finish(a, by);
-          done(a === "deny" ? { behavior: "deny", message: `${by} said no in Zhinü's chat. Don't try another way to do the same; ask them what they'd like instead.` } : { behavior: "allow" });
+          done(a === "deny" ? { behavior: "deny", message: `${by} said no in Qixi's chat. Don't try another way to do the same; ask them what they'd like instead.` } : { behavior: "allow" });
         },
         cancel: onAbort,
       });
@@ -865,7 +865,7 @@ export class ChatHost {
 }
 
 /** How a route is named in provenance. */
-const labelOf = (r: ChatRoute): string => (r.access ? `${r.access.label} via Zhinü chat` : providerLabel(r.config));
+const labelOf = (r: ChatRoute): string => (r.access ? `${r.access.label} via Qixi chat` : providerLabel(r.config));
 
 type ClaudeCodeState = ChatStatus["claudeCode"];
 

@@ -65,7 +65,7 @@ test("an Uno's card takes a .hex; its serial text shows beside the waveforms", a
   await card.getByRole("button", { name: "Model", exact: true }).click();
   const fw = page.getByRole("group", { name: "Firmware of A1" });
   await expect(fw).toContainText("none");
-  await expect(card).toContainText("Zhinü's automatic choice, unverified");
+  await expect(card).toContainText("Qixi's automatic choice, unverified");
   // The model's choice looks like the other fields and stays on the card (batch 44 fx3).
   const choice = page.getByLabel("Model for A1", { exact: true });
   await expect(choice).toHaveClass(/field-input/);

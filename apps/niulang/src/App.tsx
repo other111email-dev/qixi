@@ -78,15 +78,15 @@ export function App() {
     return (
       <div className="app niulang" data-palette="shared">
         <ShellBar
-          brand="牛郎 Niulang"
+          brand="七夕 Qixi"
           files={{ on: false, toggle: () => undefined, title: "The knowledge base's files" }}
-          draw={{ on: false, toggle: () => undefined, title: "Draw: once connected" }}
+          draw={{ on: false, toggle: () => undefined, title: "Draw: once connected", waits: true }}
           chat={{ on: false, toggle: () => undefined }}
           theme={{ choice: theme.choice, set: theme.setChoice }}
           conn={{ mode: conn ? "offline" : "", label: conn ? "Not connected" : "…", title: conn ? "No session server" : "" }}
         />
         <div className="panel-empty" role={conn ? "alert" : "status"}>
-          {conn ? `Couldn't reach Niulang's session: ${conn.error}. Start it with scripts/niulang-desktop.sh (or pnpm --filter @niulang/app dev).` : "Connecting…"}
+          {conn ? `Couldn't reach Qixi's session: ${conn.error}. Start it with scripts/niulang-desktop.sh (or pnpm --filter @niulang/app dev).` : "Connecting…"}
         </div>
       </div>
     );
@@ -550,7 +550,7 @@ function PhoneNote() {
     setShown(false);
     try { localStorage.setItem("niulang.phoneNote", "seen"); } catch { /* it was shown */ }
   };
-  return <div className="file-note" role="note" data-testid="phone-note">On a phone, Niulang is mainly for looking: turn the picture, play a run, read. To build, use a larger screen. <button type="button" className="mini" onClick={close}>OK</button></div>;
+  return <div className="file-note" role="note" data-testid="phone-note">On a phone, 3D is mainly for looking: turn the picture, play a run, read. To build, use a larger screen. <button type="button" className="mini" onClick={close}>OK</button></div>;
 }
 
 function Bar({ theme, companion, api, shown, sessionMap }: { theme: Theme; companion?: boolean; api: { current: DockviewApi | undefined }; shown: Record<string, boolean>; sessionMap: boolean }) {
@@ -567,7 +567,7 @@ function Bar({ theme, companion, api, shown, sessionMap }: { theme: Theme; compa
   const waiting = shown.explorer && tab === "workspace" ? 0 : s.arrived.length;
   return (
     <ShellBar
-      brand="牛郎 Niulang"
+      brand="七夕 Qixi"
       {...(companion ? { companion: { call: () => window.dispatchEvent(new Event(NIULANG_CALL_EVENT)), title: "Niulang, your companion: call him over. Click him for his settings" } } : {})}
       files={{
         on: !!shown.explorer,
@@ -582,7 +582,7 @@ function Bar({ theme, companion, api, shown, sessionMap }: { theme: Theme; compa
       views={[{ label: "3D", title: "A new 3D window: pick its cell in its cell pill (each 3D window shows its own cell)", testid: "new-3d", press: () => window.dispatchEvent(new CustomEvent(NEW_VIEW_EVENT)), is: isViewId, another: "New 3D window" }]}
       draw={{ on: drawing, toggle: () => drawMode.toggle(), title: `Draw anywhere: on the 3D view, the lists, a whiteboard; then show it to the chat (${keymap.ink.map(showCombo).join(" / ")})` }}
       // 3D and Whiteboards are in Items now (batch 24 items 2 and 5, Niulang D0215): one item's views, as Zhinü D0440.
-      tools={[{ label: "Library", title: "Standard hardware (ISO screws, nuts, washers, standoffs): pick the size, Place into the open assembly (Niulang D0130, D0134)", on: !!shown["library"], press: () => toggleWindow(api.current, "library"), is: (id) => id === "library" }]}
+      tools={[{ label: "Library", title: "Standard hardware (ISO screws, nuts, washers, standoffs): pick the size, Place into the open assembly (N0130, N0134)", on: !!shown["library"], press: () => toggleWindow(api.current, "library"), is: (id) => id === "library" }]}
       // The busy text sits in the spacer (Niulang D0134): it takes the room left and never pushes the buttons or wraps the bar.
       toolsMore={<span className="nl-spacer nl-busy muted" data-testid="busy" title={s.busy || undefined}>{s.busy}</span>}
       chatBody={<ChatPanel />}

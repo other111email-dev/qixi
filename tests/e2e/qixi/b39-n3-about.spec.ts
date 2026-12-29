@@ -28,7 +28,7 @@ const PICO_PROGRAM = [
 /** Settings open at About; the panel. */
 async function about(page: Page, app: "Zhinü" | "Niulang") {
   await page.getByRole("button", { name: "Settings", exact: true }).click();
-  const panel = page.getByLabel(`${app} settings`, { exact: true });
+  const panel = page.getByLabel("Qixi settings", { exact: true });
   await panel.getByRole("tab", { name: /^About/ }).click();
   return panel;
 }

@@ -48,7 +48,7 @@ function readSettings(file: string): FeatureSettings | undefined {
   try {
     return parseFeatureSettings(JSON.parse(readFileSync(file, "utf8")));
   } catch (e) {
-    console.error(`Zhinü: ignoring ${file}: ${(e as Error).message}`);
+    console.error(`Qixi: ignoring ${file}: ${(e as Error).message}`);
     return undefined;
   }
 }

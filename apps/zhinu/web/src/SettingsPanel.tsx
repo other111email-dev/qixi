@@ -91,7 +91,7 @@ export function SettingsPanel() {
   const z = useZhinu();
   const { src } = z;
   const sharedAsks = useSharedAsks(src.client), joinAsks = useJoinAsks(src.client);
-  if (!src.client) return <div className="panel-empty">Settings need the session server; offline, Zhinü is the core only and keeps your keys in this browser (Shift+?).</div>;
+  if (!src.client) return <div className="panel-empty">Settings need the session server; offline, Qixi is the core only and keeps your keys in this browser (Shift+?).</div>;
   const client = src.client;
   const me: Actor = src.me ?? { kind: "human", id: "you" };
   const o: SharedSectionsOptions = {
@@ -137,5 +137,5 @@ export function SettingsPanel() {
       render: () => <PythonSettings toast={toast} />,
     },
   }]);
-  return <SettingsWindow label="Zhinü settings" sections={sections} />;
+  return <SettingsWindow label="Qixi settings" sections={sections} />;
 }

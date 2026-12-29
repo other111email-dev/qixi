@@ -78,10 +78,10 @@ export async function runChat(args: string[], values: { item?: string; apply?: b
     const cells = inChat ? { from: src.cell, to: basename(item) } : {};
     const found = findMixed(from, undefined, cells.from);
     if (!found.length) {
-      console.log(`No Niulang exchanges in ${from}.`);
+      console.log(`No 3D exchanges in ${from}.`);
       return 0;
     }
-    console.log(`${found.length} Niulang exchange${found.length === 1 ? "" : "s"} in ${from}:`);
+    console.log(`${found.length} 3D exchange${found.length === 1 ? "" : "s"} in ${from}:`);
     for (const f of found) console.log(`  ${f.exchange.at}  ${cut(f.exchange.question)}  [${f.exchange.tools.join(", ") || f.exchange.app}]`);
     if (!values.apply) {
       console.log(`\nDry run: nothing moved. Check they are all about ${values.item}, then add --apply to move them to ${to}.`);

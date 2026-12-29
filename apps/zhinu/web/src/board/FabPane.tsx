@@ -64,10 +64,10 @@ export function FabSection({ client, designId, sample }: { client: SessionClient
       <h4>
         <button className="check-group-head" aria-expanded={open} onClick={() => setOpen(!open)}>Fab files</button>
         {res && <span className="badge">{res.files.length}</span>}
-        <button className="mini" onClick={() => void write()} disabled={busy} title={`${sample ? "Write the cell's GDS" : "Write Gerber X2 + Excellon drill files with Zhinü's own writers"} (also: / → Export fab files)`}>{busy ? "Writing…" : res ? "Write again" : "Write"}</button>
+        <button className="mini" onClick={() => void write()} disabled={busy} title={`${sample ? "Write the cell's GDS" : "Write Gerber X2 + Excellon drill files with Qixi's own writers"} (also: / → Export fab files)`}>{busy ? "Writing…" : res ? "Write again" : "Write"}</button>
       </h4>
       {error && <div className="why bad-text" role="alert">{error}</div>}
-      {!res && !busy && !error && <div className="why">{sample ? "GDS of the sample cell." : "Gerber X2 for copper, mask, paste, silk and outline, Excellon PTH / NPTH drill files, into the cell's exports/fab folder. Texts are drawn in Zhinü's stroke font."}</div>}
+      {!res && !busy && !error && <div className="why">{sample ? "GDS of the sample cell." : "Gerber X2 for copper, mask, paste, silk and outline, Excellon PTH / NPTH drill files, into the cell's exports/fab folder. Texts are drawn in Qixi's stroke font."}</div>}
       {res && open && (
         <>
           <div className="why">{res.dir} · {res.from === "layout" ? "from the cell's layout" : res.from === "kicad_pcb" ? "from the .kicad_pcb" : res.from === "sample" ? "sample cell" : "from the board"} · by {res.by}</div>

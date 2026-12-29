@@ -90,7 +90,7 @@ const needWs = (h: ModelRecordsHost) => {
  */
 function storeCellModel(ws: string, cellId: string, bytes: Uint8Array, file: string, rec: Pick<Model3dRecord, "source" | "fetchedAt" | "fetchedBy" | "datasheet"> & { by: Actor }): { record: Model3dRecord; reused: boolean; trashed?: string[] } {
   if (bytes.length > MAX_FILE) throw new Error("The model file is over 64 MB");
-  if (!isStep(bytes)) throw new Error(`${file} isn't a STEP file (it doesn't start with ISO-10303-21); Zhinü's 3D views read STEP`);
+  if (!isStep(bytes)) throw new Error(`${file} isn't a STEP file (it doesn't start with ISO-10303-21); Qixi's 3D views read STEP`);
   const libsDir = join(ws, "libraries");
   const names = existsSync(libsDir) ? readdirSync(libsDir, { withFileTypes: true }).filter((e) => e.isDirectory() && /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(e.name) && isLibraryFolder(join(libsDir, e.name))).map((e) => e.name).sort() : [];
   for (const libName of names) {
@@ -133,7 +133,7 @@ function storeCellModel(ws: string, cellId: string, bytes: Uint8Array, file: str
     // any more once this one is; to the Qixi trash (restorable), after the cell names the new file.
     const trashed: string[] = [];
     if (existsSync(join(dir, copyRel))) {
-      moveToTrash(ws, [`libraries/${libName}/${copyRel}`], { who: whoOf(actor), at, why: `${c.name}'s 3D model is now ${file}; the STEP Niulang saved isn't needed` });
+      moveToTrash(ws, [`libraries/${libName}/${copyRel}`], { who: whoOf(actor), at, why: `${c.name}'s 3D model is now ${file}; the STEP saved from 3D isn't needed` });
       trashed.push(`libraries/${libName}/${copyRel}`);
     }
     return { record, reused: false, ...(trashed.length ? { trashed } : {}) };
@@ -237,7 +237,7 @@ async function defaultDownload(url: string): Promise<Uint8Array> {
 /** Store bytes as a new record (or find the record with the same bytes). */
 function store(ws: string, footprint: string, bytes: Uint8Array, rel: string, rec: Omit<Model3dRecord, "id" | "file" | "sha256" | "bytes" | "format" | "status" | "provenance"> & { by: Actor }): { record: Model3dRecord; reused: boolean; trashed?: string[] } {
   if (bytes.length > MAX_FILE) throw new Error("The model file is over 64 MB");
-  if (!isStep(bytes)) throw new Error(`${rec.name} isn't a STEP file (it doesn't start with ISO-10303-21); Zhinü's 3D views read STEP`);
+  if (!isStep(bytes)) throw new Error(`${rec.name} isn't a STEP file (it doesn't start with ISO-10303-21); Qixi's 3D views read STEP`);
   const hash = sha256(bytes);
   const records = readRecords(ws, footprint) ?? empty(footprint);
   const same = records.models.find((m) => m.sha256 === hash && m.source.kind === rec.source.kind);
@@ -373,7 +373,7 @@ export function modelRecordHandlers(host: ModelRecordsHost): MHandlers {
       if (footprint) kicadModelRef({ footprint });
       const src = Model3dSource.parse(source);
       // A model built in Niulang (Niulang 0229) is a library cell's own 3D: recorded on the cell, not on a footprint.
-      if (src.kind === "niulang-from-datasheet" && !cell) throw new Error("A model built in Niulang belongs to its library cell: give cell (the library cell's id), not a footprint");
+      if (src.kind === "niulang-from-datasheet" && !cell) throw new Error("A model built in 3D belongs to its library cell: give cell (the library cell's id), not a footprint");
       let bytes: Uint8Array;
       if (base64) bytes = new Uint8Array(Buffer.from(base64, "base64"));
       else if (path) {
@@ -460,7 +460,7 @@ export function modelRecordHandlers(host: ModelRecordsHost): MHandlers {
         source: {
           kind: "zhinu-generator",
           ref: `${g.generator.id} v${g.generator.version}`,
-          licence: "Zhinü's own output, generated from the footprint (no third-party content)",
+          licence: "Qixi's own output, generated from the footprint (no third-party content)",
           generator: { ...g.generator, inputsHash, inputs: g.inputs },
           note: g.notes.join("; "),
         },

@@ -120,7 +120,7 @@ test("a tester picks the AI beside the box, is shown round, and isn't sent to a 
   await wide(p, "slim-menu");
   await expect(sheet.getByRole("button", { name: "My own coding agent" })).toHaveCount(0);
   await shot(p, "agent-menu");
-  await sheet.getByRole("button", { name: "Another AI…" }).tap();
+  await sheet.getByRole("button", { name: "Another…" }).tap();
   const list = p.getByRole("group", { name: "Which AI answers" });
   await list.getByRole("combobox", { name: "AI", exact: true }).selectOption({ label: "My own coding agent (Claude Code, Codex…)" });
   const own = p.getByRole("group", { name: "Your own coding agent" });
@@ -137,7 +137,7 @@ test("a tester picks the AI beside the box, is shown round, and isn't sent to a 
   expect(await own.evaluate((e) => e.scrollHeight - e.clientHeight)).toBeLessThan(2);
   await shot(p, "own-agent-setup");
   // What stands in the list stays when a room is opened; with the whole chat closed nothing of it lies over the drawing.
-  const close = p.getByRole("button", { name: "Back to the chat" });
+  const close = p.getByRole("button", { name: "Close the list of AIs" });
   // The whole chat has one button for chats and rooms, ☰; who reads it is chosen there.
   await expect(p.locator(".phone-to")).toHaveCount(0);
   const chats = p.getByRole("complementary", { name: "Chats" }), ofChats = p.locator(".phone-chat-head").getByRole("button", { name: "Chats" });

@@ -9,6 +9,7 @@
  * A port: this machine's own, with what a proxy adds made up. https://<name>: through the real proxy, from anywhere
  * (NODE_EXTRA_CA_CERTS=<file> when it made its certificate itself).
  *
+ * --in=<knowledge base>: in that one of a server with several (Q0112): its addresses are below /k/<it>/.
  * --want-no-simulations: fail unless this server refuses to simulate and says why (its sandbox was made not to work).
  * --want-own-programs: fail unless simulations use Qixi's own ngspice and Niulang its native engine.
  * --want-arduino: fail unless a sketch with Arduino's Servo library and one for a Pico are built by the service, in its
@@ -23,6 +24,7 @@ import { connectSession } from "../packages/core/src/index.ts";
 
 const [where, link, ...wanted] = process.argv.slice(2), want = wanted.includes("--want-own-programs");
 if (!where || !link) throw new Error("server-try.mjs <port, or https://<name>> <sign-in link> [--want-own-programs] [--want-arduino]");
+const below = wanted.filter((x) => x.startsWith("--in=")).map((x) => `/k/${x.slice(5)}`)[0] ?? "";
 const root = join(import.meta.dirname, ".."), url = new URL(link), code = url.hash.slice(1);
 const outside = where.startsWith("https://"), to = outside ? new URL(where) : undefined;
 /** What the proxy adds. */
@@ -53,12 +55,12 @@ const signIn = () => ask("/sign-in", { origin: url.origin, "content-type": "appl
 const { status, cookie } = await signIn();
 check("the link signs in", status === 200 && cookie.startsWith("__Host-"), `HTTP ${status}`);
 check("the same link a second time doesn't", (await signIn()).cookie === "", "no cookie");
-const page = await ask("/", { cookie, accept: "text/html" });
+const page = await ask(`${below}/`, { cookie, accept: "text/html" });
 check("Zhinü's page", page.status === 200 && page.text.includes("/assets/"), `HTTP ${page.status}, ${page.text.length} characters`);
 
 // The server's own WebSocket package: Node's built-in one doesn't send another Host.
 const WS = createRequire(join(root, "packages/server/package.json"))("ws");
-const s = await connectSession(outside ? `wss://${to.host}/rpc` : `ws://127.0.0.1:${where}/rpc`, { kind: "human", id: "x" }, class extends WS {
+const s = await connectSession(outside ? `wss://${to.host}${below}/rpc` : `ws://127.0.0.1:${where}${below}/rpc`, { kind: "human", id: "x" }, class extends WS {
   constructor(at) {
     super(at, { headers: { ...proxy, origin: url.origin, cookie } });
   }

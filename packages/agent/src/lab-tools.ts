@@ -35,7 +35,7 @@ const Settings = z.object({
 export const LAB_TOOLS: ToolDef[] = [
   tool(
     "lab_instruments",
-    "The lab's instruments (scopes, meters, …), and scopes people share from their own desks (ids that start with shared:): id, model, serial, asset number, status (broken, suspect, out for calibration), calibration due, how to reach each, and which have a Zhinü driver.",
+    "The lab's instruments (scopes, meters, …), and scopes people share from their own desks (ids that start with shared:): id, model, serial, asset number, status (broken, suspect, out for calibration), calibration due, how to reach each, and which have a Qixi driver.",
     {},
     async (_a, ctx) => {
       const shares = await ctx.call("lab.shared.list", {}).catch(() => []);
@@ -53,13 +53,13 @@ export const LAB_TOOLS: ToolDef[] = [
   ),
   tool(
     "lab_device_card",
-    "Everything saved about one device: address and port, protocol hints, notes, and scripts that worked before. For the ad-hoc route (a device without a Zhinü driver): read this, connect with your own script (Python, shell, vendor tools), and keep the script that worked with lab_keep_script. Ask the person before sending anything that changes the device.",
+    "Everything saved about one device: address and port, protocol hints, notes, and scripts that worked before. For the ad-hoc route (a device without a Qixi driver): read this, connect with your own script (Python, shell, vendor tools), and keep the script that worked with lab_keep_script. Ask the person before sending anything that changes the device.",
     { id: z.string() },
     async ({ id }, ctx) => (await ctx.call("lab.card", { id })).text,
   ),
   tool(
     "lab_read",
-    "Read a meter through Zhinü's driver. With target (a net, pin or part of the unit's cell, e.g. VIN or U3.7) the reading is recorded on the unit's log (serial) with the instrument's serial, asset and calibration.",
+    "Read a meter through Qixi's driver. With target (a net, pin or part of the unit's cell, e.g. VIN or U3.7) the reading is recorded on the unit's log (serial) with the instrument's serial, asset and calibration.",
     { id: z.string(), function: DmmFn, target: z.string().optional(), serial: z.string().optional().describe("the unit under test") },
     async (a, ctx) => (await ctx.call("lab.read", { id: a.id, function: a.function, ...(a.target ? { target: a.target } : {}), ...(a.serial ? { serial: a.serial } : {}) })).text,
   ),
@@ -208,7 +208,7 @@ export const LAB_TOOLS: ToolDef[] = [
   // The Lab console (D0463): the bar of connected devices and one terminal of everything sent and received.
   tool(
     "lab_connect",
-    "Put a device on the Lab console's bar: Zhinü asks it who it is (*IDN?). Its pill goes green when it answers, grey with why when it doesn't. Lines can be sent to it (lab_terminal_send) only while it is connected.",
+    "Put a device on the Lab console's bar: Qixi asks it who it is (*IDN?). Its pill goes green when it answers, grey with why when it doesn't. Lines can be sent to it (lab_terminal_send) only while it is connected.",
     { id: z.string(), off: z.boolean().optional().describe("take it off the bar instead") },
     async ({ id, off }, ctx) => {
       if (off) return (await ctx.call("lab.disconnect", { id }), `${id} is off the bar.`);
@@ -218,7 +218,7 @@ export const LAB_TOOLS: ToolDef[] = [
   ),
   tool(
     "lab_terminal_read",
-    "The Lab console's terminal: everything sent to and received from the devices, in time order, by whom (the person, you, other agents, Zhinü's drivers), with the traffic a bench action wrapped (▸ details). Give `since` (a line number from before) to read only newer lines, `device` for one device.",
+    "The Lab console's terminal: everything sent to and received from the devices, in time order, by whom (the person, you, other agents, Qixi's drivers), with the traffic a bench action wrapped (▸ details). Give `since` (a line number from before) to read only newer lines, `device` for one device.",
     { since: z.number().int().optional(), device: z.string().optional(), limit: z.number().int().optional() },
     async (a, ctx) => {
       const { lines } = await ctx.call("lab.terminal.read", { ...(a.since !== undefined ? { since: a.since } : {}), ...(a.device ? { device: a.device } : {}), limit: a.limit ?? 200 });

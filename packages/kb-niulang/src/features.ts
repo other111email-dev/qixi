@@ -25,7 +25,7 @@ export function niulangFeaturesFor(kb: string | undefined, env: string | undefin
       const ids = MODULES.filter((m) => !m.core).map((m) => m.id).filter((id) => on.has(`niulang-${id}`) || (on.has("niulang") && !off.has(`niulang-${id}`)));
       return { on: new Set(ids), source: "kb" };
     } catch (e) {
-      console.error(`Niulang: ignoring ${file}: ${(e as Error).message}`);
+      console.error(`Qixi: ignoring ${file}: ${(e as Error).message}`);
     }
   }
   return { on: featuresOn(undefined), source: "default" };

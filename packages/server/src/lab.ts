@@ -120,7 +120,7 @@ export class LabHostState {
       if (l && "mute" in l) return;
       if (l) return void l.collect.push({ at: new Date().toISOString(), dir, text: shorten(text, DETAIL_CHARS) });
       // Traffic outside a traced action (a bring-up step, a driver's own call): its own line, by Zhinü.
-      this.say([{ device, dir, text, by: "Zhinü" }]);
+      this.say([{ device, dir, text, by: "Qixi" }]);
     });
   }
 
@@ -567,7 +567,7 @@ export class LabHostState {
           this.supplyFakes.set(cid, f);
           const line = protocol === "line";
           const r = await saveInstrument(ws(), {
-            id: cid, name: name ?? `Simulated supply${line ? " (line protocol)" : ""}`, kind: "supply", manufacturer: "Zhinü", model: line ? "SIM-PSU1" : "SIM-SUPPLY3", serial: f.serial,
+            id: cid, name: name ?? `Simulated supply${line ? " (line protocol)" : ""}`, kind: "supply", manufacturer: "Qixi", model: line ? "SIM-PSU1" : "SIM-SUPPLY3", serial: f.serial,
             connection: f.path ? { transport: "serial", path: f.path, baud: 9600, ...(line ? { serial: { eol: "", replyEnd: "idle", idleMs: 80 } } : {}) } : { transport: "tcp", host: f.host!, port: f.port! },
             ...(line ? { driver: "line-supply" } : {}),
             supply: { ...(line ? { channels: 1, line: { preset: "korad" as const } } : {}), limits: { "1": { maxVolts: 6, maxCurrent: 0.5, label: "logic" } } },
@@ -575,7 +575,7 @@ export class LabHostState {
             notes: "A simulated supply (no hardware): each channel drives a resistive load (50 Ω unless set), CC when the load wants more than the limit.",
           }, w);
           if (!r.written) throw new Error(r.message);
-          this.setLink(cid, { state: "connected", note: `Zhinü ${line ? "SIM-PSU1" : "SIM-SUPPLY3"} ${f.serial}` });
+          this.setLink(cid, { state: "connected", note: `Qixi ${line ? "SIM-PSU1" : "SIM-SUPPLY3"} ${f.serial}` });
           return { id: cid, message: `Simulated supply running ${f.path ? `on ${f.path}` : `at ${f.host}:${f.port}`} as ${cid}${line ? " (Korad-style line protocol)" : ""}.` };
         }
         const specs: Record<number, SignalSpec> = {};

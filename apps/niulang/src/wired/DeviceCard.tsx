@@ -130,7 +130,7 @@ function Heat({ z, from: sensor, now, act, use }: { z: Z; from: string; now: Ext
     return () => { on = false; };
   }, [z, now?.cell, now?.body, now?.at.join()]);
   if (!there) return <span className="nl-small muted">Looking for heat simulations…</span>;
-  if (!there.places.length) return <span className="nl-small" role="status">{there.why ?? "No part here has a heat simulation that was run. Open a part in Niulang, press Temperatures… in its card, and run it."}</span>;
+  if (!there.places.length) return <span className="nl-small" role="status">{there.why ?? "No part here has a heat simulation that was run. Open a part in 3D, press Temperatures… in its card, and run it."}</span>;
   const p = there.places[pick], at = text.split(/[,;\s]+/).filter(Boolean).map(Number), ok = at.length === 3 && at.every(Number.isFinite);
   const same = now && p && now.cell === p.cell && (now.body === undefined || now.body === p.body) && ok && words(now.at) === words(at) && pairs(now.time && Object.fromEntries(now.time.from.map((x) => [x.heat, who(x)]))) === pairs(time);
   // One that was chosen and isn't in the circuit any more stays until another is chosen, so nothing is dropped unseen.
@@ -154,7 +154,7 @@ function Heat({ z, from: sensor, now, act, use }: { z: Z; from: string; now: Ext
             <option value="time">as it warms up in the run</option>
           </select>
         </label>
-      ) : p && <span className="nl-small muted">For the heat this circuit itself makes: open {p.title} in Niulang, press Temperatures…, tick “how it warms up too” and run it again</span>}
+      ) : p && <span className="nl-small muted">For the heat this circuit itself makes: open {p.title} in 3D, press Temperatures…, tick “how it warms up too” and run it again</span>}
       {time && p?.heats?.map((h) => (
         <label key={h.id} className="nl-small">The heat {h.words} is{" "}
           <select value={time[h.id] ?? ""} aria-label={`What makes the heat ${h.words}`} onChange={(e) => setTime(Object.fromEntries(p.heats!.flatMap((x) => { const ref = x.id === h.id ? e.target.value : time[x.id]; return ref ? [[x.id, ref]] : []; })))}>

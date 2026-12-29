@@ -388,7 +388,7 @@ export function modelDeckText(e: Pick<SimModelEntry, "doc" | "text">): string {
 export function osdiWrapper(module: string, ports: string[], params?: string): string {
   return [
     `.subckt ${module} ${ports.join(" ")}`,
-    `* Zhinü: Verilog-A module ${module} (compiled to OSDI with OpenVAF, loaded with pre_osdi)`,
+    `* Qixi: Verilog-A module ${module} (compiled to OSDI with OpenVAF, loaded with pre_osdi)`,
     `.model ${module}_va ${module}${params ? ` ${params}` : ""}`,
     `N1 ${ports.join(" ")} ${module}_va`,
     ".ends",
@@ -428,7 +428,7 @@ export function openvafMessages(output: string, file = "model.va", max = 8): str
 
 /** A check's deck: the model, the bench (with {model} filled in), .end. */
 export function checkDeck(e: Pick<SimModelEntry, "doc" | "text">, c: SimCheck): string {
-  return [`.title Zhinü model check: ${e.doc.part.mpn} ${c.id}`, modelDeckText(e), c.bench.replace(/\{model\}/g, e.doc.name).trim(), ".end", ""].join("\n");
+  return [`.title Qixi model check: ${e.doc.part.mpn} ${c.id}`, modelDeckText(e), c.bench.replace(/\{model\}/g, e.doc.name).trim(), ".end", ""].join("\n");
 }
 
 /** ngspice control commands for one check: the analysis, then the measured vector as zm. */

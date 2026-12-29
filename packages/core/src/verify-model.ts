@@ -123,7 +123,7 @@ export function verifyPrompt(project: Project, id: string, netlist?: NetlistResu
   return lines.join("\n");
 }
 
-export const VERIFY_SYSTEM = "You check statements about an electronic circuit for Zhinü, a schematic editor, as a second pair of eyes. Another model or a person wrote them. Be strict: verify only what you can confirm; dispute anything wrong, unsupported or that you can't tell. Never invent values. Answer with JSON only.";
+export const VERIFY_SYSTEM = "You check statements about an electronic circuit for Qixi, a design app for electronics, as a second pair of eyes. Another model or a person wrote them. Be strict: verify only what you can confirm; dispute anything wrong, unsupported or that you can't tell. Never invent values. Answer with JSON only.";
 
 /** The model's answer → its verdict, or why it can't be read. */
 export function parseVerdict(text: string): { verdict: "verified" | "disputed"; note: string } | { error: string } {

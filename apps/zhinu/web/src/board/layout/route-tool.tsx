@@ -276,7 +276,7 @@ async function stopAutoroute(ctx: ToolContext) {
   const { jobs } = (await ctx.client?.call("jobs.list", {})) ?? { jobs: [] };
   await Promise.all(jobs.filter((j) => j.kind === "autoroute" && j.state === "running").map((j) => ctx.client!.call("jobs.cancel", { id: j.id })));
 }
-registerLayoutTool({ id: "autoroute", title: "Autoroute (Zhinü's router; the result is a proposal)", short: "Autoroute", words: ["auto route", "route all", "route the board", "router", "maze"], pcbOnly: true, disabled: () => (rs.running ? "Running" : false), run: (ctx) => void autoroute(ctx) });
+registerLayoutTool({ id: "autoroute", title: "Autoroute (Qixi's router; the result is a proposal)", short: "Autoroute", words: ["auto route", "route all", "route the board", "router", "maze"], pcbOnly: true, disabled: () => (rs.running ? "Running" : false), run: (ctx) => void autoroute(ctx) });
 registerLayoutTool({ id: "autorouteFresh", title: "Autoroute from scratch (take the old tracks off first)", words: ["reroute", "rip up", "unroute and route"], pcbOnly: true, disabled: () => (rs.running ? "Running" : false), run: (ctx) => void autoroute(ctx, { unroute: true }) });
 registerLayoutTool({ id: "autorouteStop", title: "Stop the autorouter", short: "Stop", words: ["cancel route", "stop routing"], disabled: () => (rs.running ? false : "Not running"), run: (ctx) => void stopAutoroute(ctx) });
 registerLayoutTool({

@@ -17,7 +17,7 @@ const tool = <S extends z.ZodRawShape>(name: string, description: string, shape:
 export const FEATURE_TOOLS: ToolDef[] = [
   tool(
     "list_features",
-    "Zhinü's modules: the core (always on) and the add-ons (system level, units, lab bench, fault library, bring-up and diagnosis, layout help, agent-written models, Altium/OrCAD/PADS import, session map), which are on in this knowledge base, and how much data each has. Tools of add-ons that are off aren't offered; if the person asks for something an add-on does, say which one and offer to ask for it with request_feature.",
+    "Qixi's modules: the core (always on) and the add-ons (system level, units, lab bench, fault library, bring-up and diagnosis, layout help, agent-written models, Altium/OrCAD/PADS import, session map), which are on in this knowledge base, and how much data each has. Tools of add-ons that are off aren't offered; if the person asks for something an add-on does, say which one and offer to ask for it with request_feature.",
     {},
     async (_a, ctx) => featuresText(await ctx.call("features.list", {})),
   ),

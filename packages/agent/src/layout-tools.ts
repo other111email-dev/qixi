@@ -19,7 +19,7 @@ const tool = <S extends z.ZodRawShape>(name: string, description: string, shape:
 
 async function design(ctx: ToolContext) {
   const p = await ctx.project();
-  if (!p) throw new Error("No cell is open. Use list_cells and open_cell first (or ask the user to open one in Zhinü).");
+  if (!p) throw new Error("No cell is open. Use list_cells and open_cell first (or ask the user to open one in Qixi).");
   return p;
 }
 
@@ -37,7 +37,7 @@ export function describePlacements(p: Project, which?: string): string {
 export const LAYOUT_TOOLS: ToolDef[] = [
   tool(
     "get_layout_rules",
-    "The PCB layout rules Zhinü derives from the cell's knowledge (plain code, IPC-2221/2141): track widths from current facts, clearances from voltage facts, differential pairs from 'differential pair' groups with an impedance fact, maximum lengths from length facts. Each rule names the facts it came from, their provenance, and how it was worked out. The KiCad export writes them as net classes (.kicad_pro) and custom rules (.kicad_dru). To change a rule, change the knowledge (add_knowledge with kind 'probe', e.g. quantity 'current', unit 'A', max 2 with method 'datasheet'; a value of your own isn't stored (Qixi Q0042): ask the person for it) or the board settings (set_layout_settings).",
+    "The PCB layout rules Qixi derives from the cell's knowledge (plain code, IPC-2221/2141): track widths from current facts, clearances from voltage facts, differential pairs from 'differential pair' groups with an impedance fact, maximum lengths from length facts. Each rule names the facts it came from, their provenance, and how it was worked out. The KiCad export writes them as net classes (.kicad_pro) and custom rules (.kicad_dru). To change a rule, change the knowledge (add_knowledge with kind 'probe', e.g. quantity 'current', unit 'A', max 2 with method 'datasheet'; a value of your own isn't stored (Qixi Q0042): ask the person for it) or the board settings (set_layout_settings).",
     {},
     async (_a, ctx) => {
       const p = await design(ctx);
@@ -69,7 +69,7 @@ export const LAYOUT_TOOLS: ToolDef[] = [
   ),
   tool(
     "propose_placement",
-    "Place parts by plain code: kept at once when the person's Agent changes setting is Auto (D0407), else proposed for them to keep or drop part by part. On the cell's own layout (Zhinü's layout editor, D0260): the placement rule set (D0261): connectors to the board edge (their Board Edge field, else the nearest), decoupling caps within their distance of their IC's power pin (knowledge groups of kind 'decoupling' and a distance fact where there is one; else a FITTED 5 mm), the rest near what they connect to (short ratsnest); or give your own `positions` (mm, with a why each). The parts show as ghosts with rows in the layout view (Ctrl+Enter keeps all, Ctrl+⌫ drops all). Without its own layout: places from the board sketch's regions and knowledge groups for the KiCad hand-off (D0094). Replaces earlier pending ghosts of the same parts. To place better, add knowledge first (create_knowledge_group, a distance fact).",
+    "Place parts by plain code: kept at once when the person's Agent changes setting is Auto (D0407), else proposed for them to keep or drop part by part. On the cell's own layout (Qixi's layout editor, D0260): the placement rule set (D0261): connectors to the board edge (their Board Edge field, else the nearest), decoupling caps within their distance of their IC's power pin (knowledge groups of kind 'decoupling' and a distance fact where there is one; else a FITTED 5 mm), the rest near what they connect to (short ratsnest); or give your own `positions` (mm, with a why each). The parts show as ghosts with rows in the layout view (Ctrl+Enter keeps all, Ctrl+⌫ drops all). Without its own layout: places from the board sketch's regions and knowledge groups for the KiCad hand-off (D0094). Replaces earlier pending ghosts of the same parts. To place better, add knowledge first (create_knowledge_group, a distance fact).",
     {
       sketch: z.string().optional().describe("Board sketch name or id (KiCad hand-off only; default: the scaled one)"),
       parts: z.array(z.string()).optional().describe("Own layout: only these parts (default: every unlocked part)"),

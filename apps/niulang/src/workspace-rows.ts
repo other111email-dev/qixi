@@ -100,7 +100,7 @@ export function workspaceRows(w: WorkspaceInput): TreeRow[] {
     };
   });
   for (const id of files) rows.push({
-    key: `${ELSEWHERE}${id}`, label: id.split("/").pop()!, top: true, hint: `${id} · click to open it in Zhinü`,
+    key: `${ELSEWHERE}${id}`, label: id.split("/").pop()!, top: true, hint: `${id} · click to open it in the main window`,
     ...(w.onRemove ? { remove: { label: `Remove ${id} from the Workspace`, run: () => w.onRemove!(id) } } : {}),
   });
   rows.push({ key: ADD_CELL, label: "Add a cell…", link: true });

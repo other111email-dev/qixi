@@ -1078,7 +1078,7 @@ export class Session {
     const settings = this.configDir ?? process.env.ZHINU_CONFIG_DIR ?? join(homedir(), ".config", "zhinu");
     return (this.rooms ??= new Rooms(this.roomsHost = {
       settings,
-      general: servesTheServer(settings),
+      general: servesTheServer(),
       kb: () => (this.workspace && isKb(this.workspace) ? this.workspace : undefined),
       who: (id) => {
         const c = this.clients.get(id);
@@ -1721,9 +1721,9 @@ export class Session {
     if (!this.workspace || !seedsOnItsOwn(source)) return;
     try {
       const line = technologiesLine(ensureTechnologies(this.workspace));
-      if (line) console.log(`Zhinü: technologies: ${line}`);
+      if (line) console.log(`Qixi: technologies: ${line}`);
     } catch (e) {
-      console.warn(`Zhinü: couldn't set up the workspace's technologies/ folder: ${(e as Error).message}`);
+      console.warn(`Qixi: couldn't set up the workspace's technologies/ folder: ${(e as Error).message}`);
     }
   }
 
@@ -1907,7 +1907,8 @@ export class Session {
   private forgetRemoved(): void {
     if (!this.gate) return;
     try {
-      const gone = this.gate.store.removed();
+      // One of several isn't told the names of strangers (behind-front.ts): of such a one it hears the name, and forgets them, when somebody here gets it.
+      const gone = this.gate.store.removed().filter((x) => x.name);
       // Those from before this server started: the program that removed them did it. Not so for one of several, which may have slept then: it
       // keeps a list. None yet: whose name somebody has again keeps what is there, for it may be theirs.
       const file = this.gate.store.several ? join(this.configDir ?? process.env.ZHINU_CONFIG_DIR ?? join(homedir(), ".config", "zhinu"), "people-forgotten.json") : undefined;
@@ -2710,7 +2711,7 @@ export class Session {
    * Where a caller's show / draw tools go (D0349, batch 15 item 6): the window it chats in (a chat's agent follows
    * it; a person's connection is its own), or the person's window named by its handle. A host add-on's window
    * (Niulang) gets that app and its open item; a Zhinü window its design. An agent with no window of its own (the
-   * MCP bridge on its own) gets the design as before, unless the person has windows of more than one app open:
+   * MCP bridge on its own) gets the design as before, unless the person has windows of more than one kind open:
    * then it is ambiguous and the tool says so (and names the windows) instead of guessing.
    */
   private windowTarget(c: Client & { actor: Actor }, handle?: string): Methods["window.target"]["result"] {
@@ -2737,8 +2738,8 @@ export class Session {
     // No window of its own: the design as before (D0189), unless windows of another app are open too.
     const apps = new Set(mine.map((x) => (this.appAddon(x) ? x.app : "zhinu")));
     if (apps.size > 1) {
-      const list = mine.map((x) => `\`${windowHandle(x.id)}\` (${this.appAddon(x) ? x.app : "Zhinü"}${this.windowOpen(x).open ? `: ${this.windowOpen(x).open}` : ""})`);
-      return { app: "zhinu", ambiguous: `You aren't in one window's chat and ${person} has windows of more than one app open: ${list.join(", ")}. Say which with window (its handle), or ask them.` };
+      const list = mine.map((x) => `\`${windowHandle(x.id)}\` (${this.appAddon(x) ? "3D" : "Qixi"}${this.windowOpen(x).open ? `: ${this.windowOpen(x).open}` : ""})`);
+      return { app: "zhinu", ambiguous: `You aren't in one window's chat and ${person} has windows of more than one kind open: ${list.join(", ")}. Say which with window (its handle), or ask them.` };
     }
     const d = this.designIdOf(c);
     return { app: "zhinu", ...(d ? { designId: d } : {}) };
@@ -3031,7 +3032,7 @@ export class Session {
   private chatRecent(client: Client & { actor: Actor }, p: { window?: string | undefined; design?: string | undefined; kb?: boolean | undefined; item?: string | undefined; limit?: number | undefined }): ChatRecent {
     const person = personOf(client.actor);
     const n = Math.max(1, Math.min(20, Math.floor(p.limit ?? 5)));
-    if ([p.window, p.design, p.kb, p.item].filter((x) => x !== undefined && x !== false).length !== 1) throw new Error("Give one of: window (a handle from chat.windows), design (a design id), item (a Niulang item id) or kb: true");
+    if ([p.window, p.design, p.kb, p.item].filter((x) => x !== undefined && x !== false).length !== 1) throw new Error("Give one of: window (a handle from chat.windows), design (a design id), item (a mechanical cell's id) or kb: true");
     const readBy = { actor: client.actor.id, ...(client.actor.kind === "agent" ? { model: client.actor.model, ...(client.actor.onBehalfOf ? { onBehalfOf: client.actor.onBehalfOf } : {}) } : {}), at: host.now() };
     if (p.window !== undefined) {
       const h = p.window.trim().toLowerCase();
@@ -3653,7 +3654,7 @@ export class Session {
     const d = this.design;
     const root = kbRootOf(root0); // "workspace": the knowledge base's name before D0467
     const base = root === "kb" ? this.workspace : root === "design" ? (d && this.workspace ? designDir(this.workspace, d.id) : undefined) : d && !d.own ? d.dir : undefined;
-    if (!base) throw new Error(root === "design" ? "This design has no folder yet: Zhinü saves a copy in the knowledge base when you change something" : root === "kb" ? "No knowledge base folder" : `No ${root} folder`);
+    if (!base) throw new Error(root === "design" ? "This design has no folder yet: Qixi saves a copy in the knowledge base when you change something" : root === "kb" ? "No knowledge base folder" : `No ${root} folder`);
     // A design's knowledge/ (and sim/) files live beside hardware/ in the new layout (D0108): read them where they're written.
     const full = normalize(root === "design" ? placeOf(base, rel) : join(base, rel));
     const within = normalize(root === "design" ? itemDir(base) : base);
@@ -3733,7 +3734,7 @@ export class Session {
     const known = new Set(sources.map((d) => d.id));
     const orphans = ws
       .filter((w) => !w.own && !known.has(w.id))
-      .map((w) => ({ id: w.id, label: `${w.name} (Zhinü copy)`, dir: w.dir, root: w.rootFile, copyOnly: true, ...(w.source ? { source: w.source } : {}) }));
+      .map((w) => ({ id: w.id, label: `${w.name} (Qixi copy)`, dir: w.dir, root: w.rootFile, copyOnly: true, ...(w.source ? { source: w.source } : {}) }));
     return [...ownDesignsOf(ws), ...sources, ...orphans];
   }
 
@@ -4246,7 +4247,7 @@ export class Session {
       const kept = applied ? schematicRefs(applied.project) : undefined;
       const dropped = kept && this.engine ? new Set([...schematicRefs(this.engine.state)].filter((r) => !kept.has(r))) : undefined;
       const layout = own?.from === "layout" ? withSchematicFields(own.db, state, dropped?.size ? { dropped } : {}) : undefined;
-      if (row && !layout) throw new Error("A config's JLC package is written from the layout database (Zhinü's own writers); this cell's board is only a KiCad file");
+      if (row && !layout) throw new Error("A config's JLC package is written from the layout database (Qixi's own writers); this cell's board is only a KiCad file");
       if ((!where || !pcb) && !layout) throw new Error("The cell has no routed .kicad_pcb or layout: attach it (Layout window → Open…), or link the KiCad project that has one");
       this.flush();
       const base = this.workspace ? this.folderFor(d) : join(tmpdir(), "zhinu-export", d.id.replace(/[^\w.-]+/g, "_"));
@@ -4408,7 +4409,7 @@ export class Session {
      */
     "cell.reimport": async (_p, client) => {
       const e = this.requireEngine(), d = this.design!;
-      if (!d.own && !this.linked(d)) throw new Error(d.copyOnly ? "The KiCad original of this cell is gone; Zhinü's copy is all there is." : "This cell is unlinked from its KiCad original, so Zhinü doesn't read it. Link it again first (Files › KiCad original).");
+      if (!d.own && !this.linked(d)) throw new Error(d.copyOnly ? "The KiCad original of this cell is gone; Qixi's copy is all there is." : "This cell is unlinked from its KiCad original, so Qixi doesn't read it. Link it again first (Files › KiCad original).");
       const root = e.state.rootFile;
       const candidates: string[] = [];
       if (!d.own && !d.copyOnly) candidates.push(d.dir);
@@ -4434,7 +4435,7 @@ export class Session {
     /** Link this KiCad copy to its original, or cut it loose (D0058). */
     "cell.setLinked": ({ linked }) => {
       const e = this.requireEngine(), d = this.design!;
-      if (d.own || d.copyOnly) throw new Error(d.own ? "This cell was made in Zhinü; it has no KiCad original." : "The KiCad original of this cell is gone.");
+      if (d.own || d.copyOnly) throw new Error(d.own ? "This cell was made in Qixi; it has no KiCad original." : "The KiCad original of this cell is gone.");
       if (!this.workspace) throw new Error("No knowledge base");
       this.flush();
       this.boardCache = undefined; // the KiCad board is used only while linked (D0071)
@@ -4943,7 +4944,7 @@ export class Session {
       const ai = this.aiOf(client), route = this.chat.imagesRoute(ai);
       if (route.via === "none") throw new Error("Reading a schematic from an image needs an image model (Model settings → Images); plain code can't read drawings");
       if (route.host && !this.consent.allowed(this.named(client, person), "images", route.host)) throw consentNeeded("images", route.host, route.label);
-      if (!this.libraries.available) throw new Error(`KiCad's symbol libraries aren't here, so parts can't be placed from them. Zhinü's generic parts and your own libraries work without them. ${kicadLibrariesHowTo("symbol")}`);
+      if (!this.libraries.available) throw new Error(`KiCad's symbol libraries aren't here, so parts can't be placed from them. Qixi's generic parts and your own libraries work without them. ${kicadLibrariesHowTo("symbol")}`);
       const lib = (libId: string) => {
         try {
           return this.libraries.get(libId);
@@ -5486,7 +5487,7 @@ export class Session {
           const m = /^(.+)\/([^/]+)$/.exec(target.trim());
           const named = m && !this.opened.has(target.trim()) ? m[1]! : undefined;
           const id = named ? [this.idNow(named), named].find((k) => this.opened.has(k)) ?? [...this.opened.keys()].find((k) => k.endsWith(`/${named}`) || this.opened.get(k)!.design.label === named) : here;
-          if (!id) throw new Error(named ? `${named} isn't open in Zhinü (open a window on it, or name a pin of ${here ?? "the open cell"})` : "No cell is open");
+          if (!id) throw new Error(named ? `${named} isn't open in Qixi (open a window on it, or name a pin of ${here ?? "the open cell"})` : "No cell is open");
           const od = this.opened.get(id)!;
           const t = named ? m![2]! : target.trim();
           const end = await this.as({ pinned: od }, async () => {

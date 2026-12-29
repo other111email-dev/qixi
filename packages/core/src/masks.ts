@@ -132,7 +132,7 @@ export function migrateMaskFile(raw: unknown, id: string): { mask: Mask; from: n
     return { mask: parseMask({ schemaVersion: 1, id, name, kind: "inventory", ...(typeof o["description"] === "string" ? { description: o["description"] } : {}), items, ...(id === "drawer" ? { place: "drawer" } : {}) }), from: 0 };
   }
   const v = (raw as { schemaVersion?: unknown })?.schemaVersion;
-  if (typeof v === "number" && v > MASKS_SCHEMA_VERSION) throw new MaskFormatError(`Mask ${id}: format version ${v} is newer than this Zhinü reads (${MASKS_SCHEMA_VERSION}); update Zhinü`);
+  if (typeof v === "number" && v > MASKS_SCHEMA_VERSION) throw new MaskFormatError(`Mask ${id}: format version ${v} is newer than this Qixi reads (${MASKS_SCHEMA_VERSION}); update Qixi`);
   if (v !== MASKS_SCHEMA_VERSION) throw new MaskFormatError(`Mask ${id}: unknown format version ${String(v)}`);
   return { mask: parseMask({ ...(raw as object), id }), from: 1 };
 }
@@ -146,7 +146,7 @@ export function parseMask(raw: unknown): Mask {
 export function migrateMaskChoice(raw: unknown): MaskChoice {
   const v = (raw as { schemaVersion?: unknown })?.schemaVersion;
   if (Array.isArray(raw)) return MaskChoice.parse({ schemaVersion: 1, on: raw }); // v0: a bare list of ids
-  if (typeof v === "number" && v > MASKS_SCHEMA_VERSION) throw new MaskFormatError(`Mask choice: format version ${v} is newer than this Zhinü reads`);
+  if (typeof v === "number" && v > MASKS_SCHEMA_VERSION) throw new MaskFormatError(`Mask choice: format version ${v} is newer than this Qixi reads`);
   const r = MaskChoice.safeParse({ ...(raw as object), schemaVersion: 1 });
   if (!r.success) throw new MaskFormatError(`Not a mask choice: ${r.error.issues.map((i) => i.message).join("; ")}`);
   return r.data;

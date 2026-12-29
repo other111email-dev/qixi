@@ -302,7 +302,7 @@ export function desktopEntry(exe: string, icon?: string): string {
     "[Desktop Entry]",
     "Type=Application",
     "Name=Qixi",
-    "Comment=Schematic editor and mechanical CAD on one knowledge base",
+    "Comment=Schematics, boards and 3D parts on one knowledge base",
     `Exec=${exec} %U`,
     ...(icon ? [`Icon=${icon}`] : []),
     "Terminal=false",

@@ -46,10 +46,10 @@ const subMethods = new Set(BUILT_ADDONS.flatMap((m) => m.methods.map((x) => `niu
 export const NIULANG_SUB_MANIFESTS: ModuleManifest[] = BUILT_ADDONS.map((m) => ({
   id: niulangAddonId(m.id),
   name: m.title,
-  description: `Niulang: ${m.why}. Its commands: ${m.methods.join(", ")}.`,
+  description: `3D: ${m.why}. Its commands: ${m.methods.join(", ")}.`,
   depends: [NIULANG_ADDON_ID],
-  decisions: ["Niulang D0006", "Niulang D0048"],
-  why: `A Niulang add-on (${m.id}); its data stays when it is off.`,
+  decisions: ["N0006", "N0048"],
+  why: `A 3D add-on (${m.id}); its data stays when it is off.`,
   methods: m.methods.map((x) => `niulang.${x}`),
   events: [],
   cli: [],
@@ -63,11 +63,11 @@ export const sessionAddonOf = (method: string): string => NIULANG_SUB_MANIFESTS.
 
 export const NIULANG_ADDON_MANIFEST: ModuleManifest = {
   id: NIULANG_ADDON_ID,
-  name: "Niulang (mechanical)",
-  description: `牛郎 Niulang's cells in the knowledge base: boards, enclosures and assemblies from STEP, parts padded from sketches, named references, interfaces, the fit check and "what's on the other side" (session API v${NIULANG_SESSION_API_VERSION}).`,
+  name: "3D (mechanical)",
+  description: `Mechanical cells in the knowledge base: boards, enclosures and assemblies from STEP, parts padded from sketches, named references, interfaces, the fit check and "what's on the other side" (session API v${NIULANG_SESSION_API_VERSION}).`,
   depends: [],
-  decisions: ["0224", "0225", "Niulang D0008", "Niulang D0017", "Niulang D0023", "Niulang D0029", "Niulang D0039"],
-  why: "Mechanical CAD is a separate tool (Niulang); only a host that passes it in (Niulang's app) has it.",
+  decisions: ["0224", "0225", "N0008", "N0017", "N0023", "N0029", "N0039"],
+  why: "For the parts, enclosures and assemblies a board goes in; only a server that carries the 3D side has it.",
   methods: NIULANG_SESSION_METHODS.filter((x) => !subMethods.has(x)),
   events: [],
   cli: [],
@@ -77,7 +77,7 @@ export const NIULANG_ADDON_MANIFEST: ModuleManifest = {
 };
 
 /** What the chat agent is told while the add-on is on. */
-export const NIULANG_PROMPT = `You are also helping with mechanical cells (牛郎 Niulang): enclosures, the boards in them, and whether they fit. ${NIULANG_INSTRUCTIONS} niulang_cells lists the cells (parts, boards, assemblies); niulang_show on a board cell counts its holes by kind and size (mounting, plated pad, non-plated, via) and gives its outline and tallest parts, read from its KiCad board. There may be no schematic open, and the person may not use Zhinü at all: that's normal here. For a question about a Niulang item (its holes, size, parts, fit), use the niulang_* tools, never Zhinü's schematic tools (get_layout, list_cells, open_cell), and don't ask for a cell to be opened in Zhinü.`;
+export const NIULANG_PROMPT = `You are also helping with mechanical cells (the 3D side of Qixi): enclosures, the boards in them, and whether they fit. ${NIULANG_INSTRUCTIONS} niulang_cells lists the cells (parts, boards, assemblies); niulang_show on a board cell counts its holes by kind and size (mounting, plated pad, non-plated, via) and gives its outline and tallest parts, read from its KiCad board. There may be no schematic open, and the person may only be working in 3D: that's normal here. For a question about a mechanical cell (its holes, size, parts, fit), use the niulang_* tools, never the schematic tools (get_layout, list_cells, open_cell), and don't ask for a schematic to be opened.`;
 
 /** The writer a session caller is (Zhinü D0016): a person by their handle, an agent by its model, for its person. */
 const byOf = (a: Actor) => (a.kind === "human" ? a.id : a.model);
@@ -117,7 +117,7 @@ function otherBoards(rows: { id: string; title: string; cellKind: string }[]): s
 /** The line for a 3D window among Zhinü's windows (Qixi Q0089): the page's own cell is open too, and said by Zhinü's own context. */
 function besideContext(what: string, sel: string, boards: readonly string[]): string {
   const show = boards.length ? ` niulang_show ${boards.map((b) => `\`${b}\``).join(", ")} gives the board's holes counted by kind and size, its outline and tallest parts.` : "";
-  return `The person also has a 3D window open beside their other windows; it shows: ${what}.${sel} "This part", "this face", "the enclosure" or "the 3D" in their questions means what that window shows; its shape, features, sketches, mates and fit are read and changed with the niulang_* tools.${show} Zhinü's open cell and its tools are there too: for its circuit and layout use those.`;
+  return `The person also has a 3D window open beside their other windows; it shows: ${what}.${sel} "This part", "this face", "the enclosure" or "the 3D" in their questions means what that window shows; its shape, features, sketches, mates and fit are read and changed with the niulang_* tools.${show} The open schematic cell and its tools are there too: for its circuit and layout use those.`;
 }
 
 /**
@@ -138,11 +138,11 @@ export async function viewContext(h: Pick<Handlers, "items.list" | "assembly.get
     boards = a.instances.filter((i) => i.view.item.cellKind === "board").map((i) => i.view.item.id);
   }
   const sel = view.selection?.filter((x) => x.trim()).length ? ` Selected: ${view.selection.filter((x) => x.trim()).join(", ")}.` : "";
-  const tail = "not Zhinü's schematic tools (get_layout, list_cells, open_cell), and don't ask them to open anything in Zhinü.";
-  if (!boards.length && !view.beside) return `Open in Niulang, the person's 3D view: ${what}.${sel} This is what "the part", "the enclosure" or "this" means in their questions. ${otherBoards(rows)} No Zhinü cell is open and none is needed: answer with the niulang_* tools, ${tail}`;
+  const tail = "not the schematic tools (get_layout, list_cells, open_cell), and don't ask them to open a schematic.";
+  if (!boards.length && !view.beside) return `Open in the person's 3D view: ${what}.${sel} This is what "the part", "the enclosure" or "this" means in their questions. ${otherBoards(rows)} No schematic is open and none is needed: answer with the niulang_* tools, ${tail}`;
   if (view.beside) return besideContext(what, sel, boards);
   const show = ` (niulang_show ${boards.map((b) => `\`${b}\``).join(", ")} gives the board's holes counted by kind and size, its outline and tallest parts)`;
-  return `Open in Niulang, the person's 3D view: ${what}.${sel} This is what "the board", "the pcb", "the enclosure" or "this" means in their questions. No Zhinü cell is open and none is needed: answer with the niulang_* tools${show}, ${tail}`;
+  return `Open in the person's 3D view: ${what}.${sel} This is what "the board", "the pcb", "the enclosure" or "this" means in their questions. No schematic is open and none is needed: answer with the niulang_* tools${show}, ${tail}`;
 }
 
 /** Niulang's add-ons as the session has them on now (Niulang D0048): `zhinu-link` is on when `niulang-zhinu-link` is. */
@@ -210,7 +210,7 @@ export function niulangHandlers(workspace: string, features: Pick<ReadonlySet<st
   const lastSaid = new Map<unknown, number>();
   // The app says what is open (D0027); kept per person, for their chat agent's context.
   out["niulang.view.set"] = (async (params: NiulangView | undefined, ctx) => {
-    if (ctx.actor.kind !== "human") throw new Error("niulang.view.set is for Niulang's app: it says what the person has open");
+    if (ctx.actor.kind !== "human") throw new Error("niulang.view.set is for the 3D window: it says what the person has open");
     // The engine builds the item the page shows, in the background (batch 41 n3): its first edit isn't a cold build.
     // Not again for the item warmed last (a second page on it, the view changing within it); a warm-up of an item
     // already built costs the engine's cache lookups only. Not in tests, nor with NIULANG_ENGINE_WARM=0.
@@ -312,7 +312,7 @@ const theEngine = async (): Promise<Engine> => (engineNow = (await import("@niul
 /** A line for the chat's context while something is wrong with the engine (batch 44 E, Niulang 0239); else nothing. */
 function withEngine(context: string | undefined): string | undefined {
   const p = context === undefined ? undefined : engineNow?.nativeProblem?.();
-  return p ? `${context}\nNiulang's engine: ${p.text} ${p.fix} Say so only if the person asks or it explains a wait.` : context;
+  return p ? `${context}\nQixi's 3D engine: ${p.text} ${p.fix} Say so only if the person asks or it explains a wait.` : context;
 }
 
 function warmEngine(): void {
@@ -452,7 +452,7 @@ export function niulangSessionPlugin(opts: { workspace?: string; host?: Omit<Hos
     name: "niulang-session",
     async configureServer(server: DevServerLike) {
       const workspace = opts.workspace ?? (process.env.ZHINU_KB || process.env.ZHINU_WORKSPACE) ?? process.env.NIULANG_KB;
-      if (!workspace) throw new Error("Set ZHINU_KB (or NIULANG_KB) to the knowledge base Niulang opens");
+      if (!workspace) throw new Error("Set ZHINU_KB (or NIULANG_KB) to the knowledge base Qixi opens");
       // Loaded here, not at the top, so importing this module for its types or handlers doesn't start Zhinü's server code.
       const { attachSession, handleApi, mayReadKbFile } = await import("@zhinu/server");
       // In middleware mode (no HTTP server of its own) a host owns the session: the Qixi server (Zhinü D0251),

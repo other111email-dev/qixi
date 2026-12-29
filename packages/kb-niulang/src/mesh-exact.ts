@@ -71,7 +71,7 @@ function inThread<T>(job: ExactJob, ms: number): Promise<T> {
     const done = (f: () => void) => { clearTimeout(timer); void w.terminate(); f(); };
     const timer = setTimeout(() => done(() => reject(new CantMakeExact(`it took over ${Math.round(ms / 1000)} s and was stopped`))), ms);
     w.on("message", (a: ExactReply) => done(() => (a.ok ? resolve(a.result as T) : reject(a.refused ? new CantMakeExact(a.error, a.areas) : new Error(a.error)))));
-    w.on("error", (e: Error & { code?: string }) => done(() => reject(new CantMakeExact(e.code === "ERR_WORKER_OUT_OF_MEMORY" ? "it takes more memory than Niulang gives it" : `it stopped: ${e.message}`))));
+    w.on("error", (e: Error & { code?: string }) => done(() => reject(new CantMakeExact(e.code === "ERR_WORKER_OUT_OF_MEMORY" ? "it takes more memory than Qixi gives it" : `it stopped: ${e.message}`))));
     w.on("exit", (code) => done(() => reject(new CantMakeExact(`it stopped (exit ${code})`))));
   });
 }

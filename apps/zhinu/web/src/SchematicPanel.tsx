@@ -1981,7 +1981,7 @@ function NotConnected() {
   const kept = src.designs.filter((d) => d.id.startsWith(LOCAL_PREFIX));
   return (
     <div className="not-connected" role="region" aria-label="Not connected">
-      <h2>Not connected to a Zhinü session</h2>
+      <h2>Not connected to a Qixi session</h2>
       {src.refusedWhy ? (
         <p>{src.refusedWhy}.</p>
       ) : src.refused ? (
@@ -1998,7 +1998,7 @@ function NotConnected() {
           </ol>
         </>
       ) : (
-        <p>There's no Qixi server here, so the live session, its cells, the chat and agents aren't available. Start Zhinü on your computer and open it there to work live.</p>
+        <p>There's no Qixi server here, so the live session, its cells, the chat and agents aren't available. Start Qixi on your computer and open it there to work live.</p>
       )}
       <p className="muted">Or work on this device only: edits are kept in this browser, separate from any computer, and Export downloads KiCad files.</p>
       <div className="actions">

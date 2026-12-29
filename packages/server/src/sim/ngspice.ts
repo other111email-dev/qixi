@@ -395,14 +395,14 @@ export async function shortLog(log: string): Promise<string> {
     }
     await new Promise((ok) => setImmediate(ok));
   }
-  const part = (what: string, lines: string[]) => (lines.length ? [`Zhinü: ${what}:`, ...lines] : []);
+  const part = (what: string, lines: string[]) => (lines.length ? [`Qixi: ${what}:`, ...lines] : []);
   return [
     log.slice(0, from).trimEnd(),
-    `Zhinü: ${Math.round((to - from) / 1e5) / 10} MB of the log are left out here${deciding.length + errors.length + values.length ? ", but for what follows" : ""}.`,
+    `Qixi: ${Math.round((to - from) / 1e5) / 10} MB of the log are left out here${deciding.length + errors.length + values.length ? ", but for what follows" : ""}.`,
     ...part("lines that say how the run went", deciding),
     ...part(`its lines about errors${moreErrors ? ` (the first ${LOG_ERRORS}, there are more)` : ""}`, errors),
     ...part(`values it printed${moreValues ? ` (not all: at most ${LOG_VALUES}, and ${LOG_VALUES_OF_ONE} of one name)` : ""}`, values),
-    "Zhinü: the end of the log:",
+    "Qixi: the end of the log:",
     log.slice(to),
   ].join("\n");
 }
@@ -457,7 +457,7 @@ export async function runDeckIn(deck: string, dir: string, opts: { timeoutMs?: n
   if (!info.available) throw new Error(noNgspice(info));
   await writeFile(join(dir, DECK), deck);
   const files = deckFiles(deck, dir, opts.cmPath);
-  if (files.refused) return { plots: [], log: `Zhinü: ${files.refused}\n`, timedOut: false, crashed: files.refused };
+  if (files.refused) return { plots: [], log: `Qixi: ${files.refused}\n`, timedOut: false, crashed: files.refused };
   const timeout = opts.timeoutMs ?? 60_000;
   let log = "";
   let timedOut = false;
@@ -469,19 +469,19 @@ export async function runDeckIn(deck: string, dir: string, opts: { timeoutMs?: n
     if (r.big.length) crashed = tooBig(r.fileBytes);
     else if (info.sandbox && hidden(log)) log += `\n${SEES}${files.files.length > MANY_FILES ? ` ${DEEP}` : ""}\n`;
     // jobs.ts keeps no more of it.
-    if (Math.max(r.stdout.length, r.stderr.length) >= LOG_KEPT) log += `\nZhinü: ngspice printed more than ${LOG_KEPT >> 20} MB; what came after that is lost, values too.\n`;
+    if (Math.max(r.stdout.length, r.stderr.length) >= LOG_KEPT) log += `\nQixi: ngspice printed more than ${LOG_KEPT >> 20} MB; what came after that is lost, values too.\n`;
   } catch (e) {
     if (!(e instanceof JobError)) throw e;
     log = `${e.stdout}\n${e.stderr}`;
     if (e.reason === "timeout") {
       timedOut = true;
-      log += `\nZhinü: ngspice took longer than ${Math.round(timeout / 1000)} s and was stopped.\n`;
+      log += `\nQixi: ngspice took longer than ${Math.round(timeout / 1000)} s and was stopped.\n`;
     } else if (e.reason === "cancelled") {
       stopped = e.message;
-      log += `\nZhinü: ${e.message}.\n`;
+      log += `\nQixi: ${e.message}.\n`;
     } else {
       crashed = /SIGXFSZ/.test(e.message) ? tooBig(opts.maxResultBytes) : e.message;
-      log += `\nZhinü: ${crashed}.\n`;
+      log += `\nQixi: ${crashed}.\n`;
     }
   }
   const raw = join(dir, "out.raw");
@@ -493,7 +493,7 @@ export async function runDeckIn(deck: string, dir: string, opts: { timeoutMs?: n
   const unread: string[] = [];
   const plots = existsSync(raw) && !stopped ? parseRaw(await readFile(raw, "utf8"), unread) : [];
   const printed = log.length;
-  log = (await shortLog(log)).replace(/\n{3,}/g, "\n\n") + unread.map((u) => `\nZhinü: too much for one run: ${u}.\n`).join("");
+  log = (await shortLog(log)).replace(/\n{3,}/g, "\n\n") + unread.map((u) => `\nQixi: too much for one run: ${u}.\n`).join("");
   return { plots, log, timedOut, printed, ...(unread.length ? { unread } : {}), ...(stopped ? { stopped } : {}), ...(crashed ? { crashed } : {}) };
 }
 
@@ -502,7 +502,7 @@ const tooBig = (bytes: number | undefined) => `its results are over ${bytes && N
 /** What a job keeps of a program's output (jobs.ts, its default): the rest is lost. */
 export const LOG_KEPT = 32 << 20;
 const hidden = (log: string) => /no such file or directory|can't open|cannot open|could not open|read-only file system/i.test(log);
-const SEES = "Zhinü: the simulation runs in a sandbox. It reads the model files it names with .include or .lib, and writes only in its own folder.";
+const SEES = "Qixi: the simulation runs in a sandbox. It reads the model files it names with .include or .lib, and writes only in its own folder.";
 /** From so many model files on, the number of open files may be why one can't be read (chosen, under box.ts's limit). */
 const MANY_FILES = 50;
 const DEEP = `It may have ${OPEN} files open at once, and ngspice keeps each one open while it reads those it includes: models that include each other more than about ${MANY_FILES} deep can't be read. Put them in fewer files.`;
@@ -558,7 +558,7 @@ export async function findXspice(fresh = false): Promise<XspiceInfo> {
   let info: XspiceInfo;
   try {
     const deck = [
-      "Zhinü XSPICE check (D0510)",
+      "Qixi XSPICE check (D0510)",
       "V1 in 0 PULSE(0 1 0 1n 1n 5n 10n)",
       "a1 [in] [d] zx_adc",
       "a2 d dn zx_inv",

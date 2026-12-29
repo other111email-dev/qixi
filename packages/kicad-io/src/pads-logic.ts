@@ -897,7 +897,7 @@ ${units.map((u, k) => `(symbol "${esc(id)}_${k + 1}_1" ${u})`).join("\n")}${extr
       file: rootFile, uuid: rootUuid, libSymbols: {}, symbols: [], wires: [], junctions: [], noConnects: [], labels: [], sheets: boxes, buses: [], busEntries: [], busAliases: {}, notes: [], paper: { x: 297, y: 210 },
       kicad: { head: [`(version 20250114)`, `(generator "zhinu")`, `(generator_version "9.0")`, `(uuid "${rootUuid}")`, `(paper "A4")`], libSymbols: {}, items: {}, passthrough: [] },
     };
-    warnings.push(`${sheetNums.length} PADS sheets: Zhinü made a top sheet holding them; PADS net names are design-wide, so named nets are global labels.`);
+    warnings.push(`${sheetNums.length} PADS sheets: Qixi made a top sheet holding them; PADS net names are design-wide, so named nets are global labels.`);
   }
   const project: Project = { schemaVersion: SCHEMA_VERSION, name, rootFile, sheets: docs, warnings, provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {} };
   // Designators: one per sheet copy (each PADS sheet is used once).

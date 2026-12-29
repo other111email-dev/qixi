@@ -483,7 +483,7 @@ export function outputsCommands(ctx: OutputsContext) {
     const triangles = placed.reduce((s, p) => s + p.mesh.index.length / 3, 0);
     const rel = outPath(d, it.value.id, out, it.value.id, format);
     let bytes: Uint8Array;
-    if (format === "stl") bytes = writeStl(placed, `Niulang ${title}`);
+    if (format === "stl") bytes = writeStl(placed, `Qixi ${title}`);
     else {
       const steps = [...meshes.keys()];
       const objects = steps.map((s) => { const b = bodies.find((x) => x.step === s)!; const colour = colourOfBody(b); const faces = faceColours(b, meshes.get(s)!); return { name: b.name, mesh: meshes.get(s)!, ...(colour ? { colour } : {}), ...(faces ? { faces } : {}) }; });
@@ -505,7 +505,7 @@ export function outputsCommands(ctx: OutputsContext) {
     const e = await ctx.engine();
     const o = await withShape(ctx.root, e, b.step, by, (shape) => e.call("faceOutline", { shape, faces: r.value.faces }, { by, label: `outline of ${r.value.name}` }));
     const wires = flattenOutline(o);
-    const text = writeFaceDxf(wires, `Niulang: ${r.value.name} of ${b.value.title}, mm, seen from outside the face`);
+    const text = writeFaceDxf(wires, `Qixi: ${r.value.name} of ${b.value.title}, mm, seen from outside the face`);
     const item = b.item ?? d.trees.get(r.value.body)?.item ?? "";
     const rel = outPath(d, item, out, `${item}-${r.value.name}`, "dxf");
     save(rel, text);

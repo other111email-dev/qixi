@@ -82,7 +82,7 @@ export function drawHandlers(ctx: DrawContext): DrawHandlers {
         out = await ctx.featureAdd({ item: p.item, body: face.body, feature: feature as FeatureDraft, reason: reason ?? r.reason, inferred, by });
       } catch (e) {
         const m = (e as Error).message;
-        if (/no body .* with features/.test(m)) throw new Error(`${face.body} is an imported STEP with no feature tree yet: drawing onto it starts one, which comes with direct editing (batch 12 item 15). Draw on a part made in Niulang meanwhile. (${m})`);
+        if (/no body .* with features/.test(m)) throw new Error(`${face.body} is an imported STEP with no feature tree yet: drawing onto it starts one, which comes with direct editing (batch 12 item 15). Draw on a part made in Qixi meanwhile. (${m})`);
         throw e;
       }
       return { ...out, reading: r };

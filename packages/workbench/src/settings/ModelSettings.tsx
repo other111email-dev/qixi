@@ -116,7 +116,7 @@ export function ModelSettingsForm({ client, onSaved, onCancel, canChange = true 
           <label>
             Access
             <select value={draft.claudeCodeAccess ?? "read"} onChange={(e) => setDraft({ ...draft, claudeCodeAccess: e.target.value as "read" | "edit" })}>
-              <option value="read">Read the repo + Zhinü tools</option>
+              <option value="read">Read the repo + Qixi's tools</option>
               <option value="edit">Also edit files in the repo</option>
             </select>
           </label>
@@ -127,11 +127,11 @@ export function ModelSettingsForm({ client, onSaved, onCancel, canChange = true 
               : !status.claudeCode.installed
               ? status.onServer
                 ? 'Claude Code isn\'t installed on this server (npm install -g @anthropic-ai/claude-code there). The one on your own computer is "My own coding agent" in the chat\'s AI list.'
-                : "Claude Code isn't installed where Zhinü runs (npm install -g @anthropic-ai/claude-code)."
+                : "Claude Code isn't installed where Qixi runs (npm install -g @anthropic-ai/claude-code)."
               : status.claudeCode.loggedIn
                 ? `Claude Code ${status.claudeCode.version ?? ""} · signed in.`
                 : `Claude Code is installed but not signed in. In a terminal${status.onServer ? " on the server" : ""}, run \`claude auth login\`, then save again.`}{" "}
-            Runs Claude Code in the Zhinü repo, connected to this session. It reads AGENTS.md like a terminal session. When it needs your permission it asks on a card in the chat.
+            Runs Claude Code in the Qixi repo, connected to this session. It reads AGENTS.md like a terminal session. When it needs your permission it asks on a card in the chat.
           </p>
         </>
       ) : (
@@ -151,7 +151,7 @@ export function ModelSettingsForm({ client, onSaved, onCancel, canChange = true 
           <p className="muted">
             {status.anthropic.credentials === "env"
               ? "Credentials found in the environment."
-              : "No key in the environment. Run `ant auth login` (or set ANTHROPIC_API_KEY) where Zhinü runs, then restart Zhinü. Zhinü never asks for or stores keys."}{" "}
+              : "No key in the environment. Run `ant auth login` (or set ANTHROPIC_API_KEY) where Qixi runs, then restart Qixi. Qixi never asks for or stores keys."}{" "}
             Costs money per message. Server-side fallbacks are on: if the model declines a request, Anthropic retries it on a fallback model, and the chat says so.
           </p>
         </>
@@ -254,7 +254,7 @@ function VoiceSettingsForm({ draft, setDraft, status, keyText, setKey }: { draft
             API key
             <input type="password" autoComplete="off" value={keyText} onChange={(e) => setKey(e.target.value)} placeholder={status.cloud?.provider === cloud.provider && status.cloud.keySet ? "saved (type to replace)" : "paste your key"} spellCheck={false} />
           </label>
-          <p className="muted">{prov?.note} The key stays on this computer (speech-keys.json, or the OS keychain in the desktop app); Zhinü never shows it again.{status.cloud?.lastError ? ` Last problem: ${status.cloud.lastError}` : ""}</p>
+          <p className="muted">{prov?.note} The key stays on this computer (speech-keys.json, or the OS keychain in the desktop app); Qixi never shows it again.{status.cloud?.lastError ? ` Last problem: ${status.cloud.lastError}` : ""}</p>
         </>
       )}
       {draft.engine === "local" && <p className="muted">{status.local.configured ? `Whisper ${status.local.model ?? "base"} on this computer; works offline.` : "Not set up: needs faster-whisper and ~/.config/zhinu/voice.json (see D0036)."}</p>}

@@ -526,7 +526,7 @@ export function migrateLayout(raw: unknown): Layout {
   // v9 → v10: blocks inside blocks, on the other side, not fitted (D0541); nothing to change here. Footprints flipped
   // before v10 may have wrong pads: whoever reads a file corrects and says that with `readOldLayout` (old-layout.ts).
   if (v === 9) raw = { ...(raw as object), layoutSchemaVersion: 10 };
-  else if (v !== LAYOUT_SCHEMA_VERSION) throw new Error(`Layout schema version ${String(v)} is not one this Zhinü reads (it reads 1 to ${LAYOUT_SCHEMA_VERSION})`);
+  else if (v !== LAYOUT_SCHEMA_VERSION) throw new Error(`Layout schema version ${String(v)} is not one this Qixi reads (it reads 1 to ${LAYOUT_SCHEMA_VERSION})`);
   return Layout.parse(raw);
 }
 

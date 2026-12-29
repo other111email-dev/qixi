@@ -27,7 +27,9 @@ import { formatSi } from "./sim.ts";
 /** Folder of the fault circuits, inside the design's folder (next to the sim files, D0124). */
 export const FAULT_CIRCUITS_DIR = "sims/faults";
 /** First line of every file written here, so the server only ever removes its own. */
-export const FAULT_DECK_MARK = "* Zhinü fault circuits";
+export const FAULT_DECK_MARK = "* Qixi fault circuits";
+/** Whether a file is one of these decks; before Q0230 the mark said "Zhinü". */
+export const isFaultDeck = (text: string): boolean => text.startsWith(FAULT_DECK_MARK) || text.startsWith("* Zhinü fault circuits");
 
 /** One circuit solved for a row. */
 export interface FaultSolve {
@@ -81,7 +83,7 @@ export function faultDeck(opts: { design: string; key: string; basis: string; at
   const L: string[] = [
     `${FAULT_DECK_MARK}: ${opts.design}, neighbourhood ${opts.key}`,
     `* basis ${opts.basis} · generated ${opts.at} by ${opts.by} (zhinu-fault-circuits v1, D0182)`,
-    "* Written by Zhinü's fault library (Faults window, faults.generate); regenerated with it, so edits here are lost.",
+    "* Written by Qixi's fault library (Faults window, faults.generate); regenerated with it, so edits here are lost.",
     "* Each section is one circuit solved for one fault row, for DC: its element and node names carry the",
     "* section's prefix (s3_…), so the sections share only ground (0) and the file runs as one operating point:",
     "*   ngspice -b <this file>",

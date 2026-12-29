@@ -31,7 +31,7 @@ export function defaultSymbolDir(): string {
  */
 export function notInstalled(libId: string, what = "placed"): string {
   const power = /^power:/i.test(libId);
-  return `${libId} is from KiCad's symbol libraries, which aren't here, so it can't be ${what}. ${power ? "For a supply or ground symbol use Zhinü's own rail and ground symbols (add_power). " : ""}Zhinü's generic parts and your own libraries work without them (place_library_part). ${kicadLibrariesHowTo("symbol")}`;
+  return `${libId} is from KiCad's symbol libraries, which aren't here, so it can't be ${what}. ${power ? "For a supply or ground symbol use Qixi's own rail and ground symbols (add_power). " : ""}Qixi's generic parts and your own libraries work without them (place_library_part). ${kicadLibrariesHowTo("symbol")}`;
 }
 
 /** What mends Qixi's own copy of KiCad's libraries. */

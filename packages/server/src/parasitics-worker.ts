@@ -59,7 +59,7 @@ export async function workOut(input: WorkerInput, dir: string): Promise<WorkerRe
   const began = performance.now();
   const db = migrateLayout(input.db as never);
   const stack = boardStack(db.technology, input.er), items = collectDrcItems(db), { net, programs } = input;
-  const used = ["Zhinü"];
+  const used = ["Qixi"];
   const assumptions: string[] = [
     `Copper at 20 °C, ${COPPER_SIGMA / 1e6} MS/m (IEC 60028); in a hole's wall ${PLATING_NM / 1000} µm of it (JLCPCB's average).`,
     "A pad on the outside of the board is one voltage, as solder covers it; rings and the copper on a hole's wall count as copper like the rest.",
@@ -76,7 +76,7 @@ export async function workOut(input: WorkerInput, dir: string): Promise<WorkerRe
   if (!("why" in resistance)) assumptions.push(`Resistance: from the outline of the net's copper on each layer, worked out twice, once always too low and once always too high; what is shown is within ${Math.max(0.1, Math.ceil(resistance.within * 10) / 10)} % of the exact value for that outline.`);
   if (!("why" in resistance) && resistance.through) assumptions.push(`Pins through the board are taken without the solder and the lead in their holes: a value can be up to ${engineering(resistance.through, "Ω")} too high for each such pin.`);
   const zones = items.some((i) => i.kind === "zone"), empty = unfilled(db);
-  if (zones && !input.poursKnown) assumptions.push("The pours are taken as they were last filled. Zhinü hasn't filled them since the layout was opened, so it can't tell whether they are up to date.");
+  if (zones && !input.poursKnown) assumptions.push("The pours are taken as they were last filled. Qixi hasn't filled them since the layout was opened, so it can't tell whether they are up to date.");
   if (empty.length) assumptions.push(`Drawn but not filled, so not counted: the pour of ${empty.join("; ")}.`);
 
   let inductance: NetParasitics["inductance"];

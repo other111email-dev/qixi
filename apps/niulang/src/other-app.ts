@@ -34,10 +34,10 @@ export async function openInZhinu(call: Call, cell: { dir: string; title: string
     try {
       design = zhinuIdOf(cell.folders ?? [], (await call("cells.list", {})) as { id: string; folders?: string[] }[]);
     } catch (e) {
-      return say(`Couldn't ask Zhinü: ${(e as Error).message}`);
+      return say(`Couldn't ask Qixi for its schematic: ${(e as Error).message}`);
     }
   }
   const url = zhinuUrl(cell, design);
-  if (!url) return say(`${cell.title} has nothing Zhinü opens yet.`);
+  if (!url) return say(`${cell.title} has no schematic, layout or symbol to open yet.`);
   window.open(url, kbWindow("qixi-zhinu"));
 }

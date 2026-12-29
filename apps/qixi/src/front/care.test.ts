@@ -1,5 +1,5 @@
 /** A server with several knowledge bases, for whoever looks after it (Q0119): what the setup script and the disk need to know. */
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, statfsSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
@@ -24,6 +24,10 @@ it("room for the next backup is room for all of them, unless it is set", async (
   writeFileSync(join(o.shared, "x"), Buffer.alloc(2 * MB));
   writeFileSync(join(a.folder, "x"), Buffer.alloc(3 * MB));
   expect((await withRoom(kbs, MB, {}))["QIXI_LIMIT_FREE_MB"]).toBe("6");
+  // One that fills its own counts up to what one may take.
+  expect((await withRoom(kbs, MB, { QIXI_LIMIT_KB_MB: "2" }))["QIXI_LIMIT_FREE_MB"]).toBe("5");
+  const free = Number((await withRoom(kbs, MB, {}, new Map([["shared", { bytes: MB }], [a.id, { bytes: 1e15 }]])))["QIXI_LIMIT_FREE_MB"]), disk = statfsSync(o.shared);
+  expect(free * MB).toBeLessThan((disk.blocks * disk.bsize) / 5);
   expect((await withRoom(kbs, MB, { QIXI_LIMIT_FREE_MB: "7" }))["QIXI_LIMIT_FREE_MB"]).toBe("7");
 });
 

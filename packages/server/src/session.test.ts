@@ -245,7 +245,7 @@ describe("a KiCad copy doesn't depend on its original (D0058)", () => {
     // The original is deleted: the copy is still listed and opens.
     rmSync(join(roots, "rc_filter"), { recursive: true });
     s = await start();
-    expect((await s.c.call("cells.list", {})).find((d) => d.id === "rc_filter")?.label).toMatch(/Zhinü copy/);
+    expect((await s.c.call("cells.list", {})).find((d) => d.id === "rc_filter")?.label).toMatch(/Qixi copy/);
     await s.c.call("cell.open", { id: "fixture/rc_filter" });
     expect(await labels(s.c)).toContain("ONLY_IN_ZHINU");
     expect((await s.c.call("files.list", {})).source).toMatchObject({ missing: true, linked: false });

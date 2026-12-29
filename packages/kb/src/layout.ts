@@ -72,7 +72,7 @@ export function rewriteUnitsPaths(text: string, names?: Iterable<string>): strin
 
 export const PRODUCTION_README = `# Production
 
-What is built from the projects (Zhinü D0459): \`units/\` has one folder per board, assembly or tracked part by
+What is built from the projects (D0459): \`units/\` has one folder per board, assembly or tracked part by
 serial number (D0115). Test programs, ATE and fixtures will go here too, when they are built.
 `;
 
@@ -83,13 +83,13 @@ parts in \`parts/\`, a vendor's download, a PDK's devices at a version and hash)
 matter: id, kind: library, title, owner, version, pin) and a folder per cell; a library cell is an ordinary cell
 (README.md, \`views/symbol/\`, \`views/layout/\` for its footprint, \`views/3d/\`, \`views/models/\`, \`knowledge/\`,
 \`views/datasheet/\`: the datasheet as records, \`datasheet.jsonl\` with \`data/*.csv\` (a family's table, its ordering codes)
-and the makers' PDFs in \`source/\`, Qixi Q0036). Categories are search tags, not folders. Zhinü's built-in generic library and
+and the makers' PDFs in \`source/\`, Qixi Q0036). Categories are search tags, not folders. Qixi's built-in generic library and
 libraries installed on the machine (KiCad's, a PDK's files) aren't here: the Library view shows them read-only.
 ${LIBRARIES_README_TESTBENCHES_PART}`;
 
 export const CHAT_README = `# Chat: raw conversation
 
-Chats, ink and whiteboards (Zhinü D0460): per person, not shared by default, side by side:
+Chats, ink and whiteboards (D0460): per person, not shared by default, side by side:
 
 - \`chats/\`: one file per chat (a unique id, so they merge cleanly); \`index.json\` lists them, each with the cells
   it touched (a chat belongs to no cell); \`trash/\` holds deleted chats and \`attachments/\` the images.

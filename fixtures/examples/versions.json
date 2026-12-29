@@ -13,7 +13,11 @@
   },
   "knob-arm": {
     "version": 1,
-    "content": "1626fa25c78be4b7"
+    "content": "a6ef4687440dac52"
+  },
+  "knob-motor": {
+    "version": 1,
+    "content": "c52ee9dfac607d1b"
   },
   "thermometer": {
     "version": 1,

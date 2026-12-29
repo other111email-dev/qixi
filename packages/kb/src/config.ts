@@ -66,7 +66,7 @@ export function newKbFiles(name: string): Record<string, string> {
     "_kb/README.md": `# ${name}: about this knowledge base
 
 This folder is a knowledge base: ordinary files, organised in folders, connected into a graph by
-ids, \`about\` fields and links (Zhinü D0108). Anyone can browse it in a file manager.
+ids, \`about\` fields and links (D0108). Anyone can browse it in a file manager.
 Ids like D0108 or Q0005 are Qixi's decision records, listed in Qixi's DECISIONS.md.
 
 ## Map
@@ -79,7 +79,7 @@ Write this knowledge base's own conventions in \`_kb/conventions.md\` (naming, w
 id: kb-ownership
 kind: ownership
 # warn: writes go through and problems are reported. block: writes with problems are refused.
-# An experiment (Zhinü D0108 §6); decide from \`zhinu kb metrics\` after real use.
+# An experiment (D0108 §6); decide from \`zhinu kb metrics\` after real use.
 mode: warn
 rules:
   - kinds: [project]

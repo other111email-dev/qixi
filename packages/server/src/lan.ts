@@ -56,7 +56,7 @@ const ipBytes = (ip: string) => Buffer.from(ip.split(".").map(Number));
 export function selfSignedCert(names: string[], ips: string[], now = new Date(), serial = randomBytes(16)): { key: string; cert: string } {
   const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
   const ecdsaSha256 = seq(oid("1.2.840.10045.4.3.2"));
-  const name = seq(set(seq(oid("2.5.4.3"), utf8(`Zhinü on ${hostname()}`.slice(0, 64)))));
+  const name = seq(set(seq(oid("2.5.4.3"), utf8(`Qixi on ${hostname()}`.slice(0, 64)))));
   const until = new Date(now.getTime() + 397 * 86400_000);
   const san = seq(...names.map((n) => tlv(0x82, Buffer.from(n))), ...ips.map((ip) => tlv(0x87, ipBytes(ip))));
   const tbs = seq(

@@ -24,7 +24,7 @@ export function relatedItems(items: ItemRow[], id: string | undefined): ItemRow[
 }
 
 /** Kinds, in the order All lists them. */
-export const PICK_GROUPS: [string, string][] = [["assembly", "Assemblies"], ["mechanical", "Parts and enclosures"], ["board", "Boards (Zhinü)"], ["system", "Systems"], ["cable", "Cables"], ["software", "Software"]];
+export const PICK_GROUPS: [string, string][] = [["assembly", "Assemblies"], ["mechanical", "Parts and enclosures"], ["board", "Boards"], ["system", "Systems"], ["cable", "Cables"], ["software", "Software"]];
 
 const KIND_WORD: Record<string, string> = { assembly: "assembly", mechanical: "part", board: "board", system: "system", cable: "cable", software: "software" };
 

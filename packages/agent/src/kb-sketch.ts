@@ -49,7 +49,7 @@ export async function kbSketch(ctx: ToolContext, t: ToolTarget, a: { whiteboard?
   }
   const labels = shapes.flatMap((s) => ("label" in s && s.label ? [s.label] : s.kind === "text" ? [s.text] : []));
   return [
-    `Drew ${drawn} shape${drawn === 1 ? "" : "s"} on ${created ? "a new " : ""}whiteboard "${space.name}" (${board.id}), ${where(t)} in ${appName(t.app)}${a.replace && old ? " (replacing your earlier ink there)" : ""}${labels.length ? `: ${labels.map((l) => `"${l}"`).join(", ")}` : ""}.`,
+    `Drew ${drawn} shape${drawn === 1 ? "" : "s"} on ${created ? "a new " : ""}whiteboard "${space.name}" (${board.id}), ${where(t)} in the ${appName(t.app)} window${a.replace && old ? " (replacing your earlier ink there)" : ""}${labels.length ? `: ${labels.map((l) => `"${l}"`).join(", ")}` : ""}.`,
     `It is in ${t.item ? `${t.item.title}'s` : "the cell's"} whiteboard view (its Whiteboard row in the Workspace); nothing else in the cell changed. get_ink reads what the person draws over it.`,
   ].join("\n");
 }
@@ -116,7 +116,7 @@ export async function kbGetInk(ctx: ToolContext, t: ToolTarget, a: { all: boolea
   const places = await inkPlaces(ctx, t);
   const got = (await Promise.all(places.map(async (space) => ({ space, ink: (await ctx.call("kb.ink.get", { space })).ink })))).filter((p) => p.ink.length);
   const human = got.flatMap((p) => p.ink.filter((m) => m.origin === "human" && (!a.person || m.by === a.person)).map((m) => ({ key: p.space, m })));
-  if (!human.length) return `No ink in ${where(t)} ${appName(t.app)} window (its 3D view and whiteboards). The person draws with Draw in ${appName(t.app)}'s top bar.`;
+  if (!human.length) return `No ink in ${where(t)} ${appName(t.app)} window (its 3D view and whiteboards). The person draws with Draw in its top bar.`;
   human.sort((x, y) => (x.m.at < y.m.at ? 1 : -1));
   a.latest?.(human[0]!.m.at);
   const keys = a.all ? [...new Set(human.map((h) => h.key))] : [human[0]!.key];

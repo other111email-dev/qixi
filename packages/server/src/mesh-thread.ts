@@ -75,7 +75,7 @@ function start(): Worker {
     drop(t);
     finish((w) => w.reject(new Error(why)));
   };
-  t.on("error", (e: Error & { code?: string }) => died(e.code === "ERR_WORKER_OUT_OF_MEMORY" ? "Reading it takes more memory than Niulang gives a file. Reduce it first in the program it came from." : `The reader stopped: ${e.message}`));
+  t.on("error", (e: Error & { code?: string }) => died(e.code === "ERR_WORKER_OUT_OF_MEMORY" ? "Reading it takes more memory than Qixi gives a file. Reduce it first in the program it came from." : `The reader stopped: ${e.message}`));
   t.on("exit", (code) => died(`The reader stopped (exit ${code}).`));
   return t;
 }

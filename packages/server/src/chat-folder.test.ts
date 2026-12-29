@@ -165,7 +165,7 @@ describe("chat folder storage (D0315)", () => {
   it("refuses an index from a newer Zhinü", () => {
     const dir = mkdtempSync(join(tmpdir(), "zhinu-chatdir-"));
     writeFileSync(join(dir, "index.json"), JSON.stringify({ schemaVersion: 99, chats: [] }));
-    expect(() => readIndex(dir)).toThrow(/newer than this Zhinü/);
+    expect(() => readIndex(dir)).toThrow(/newer than this Qixi/);
   });
 });
 
@@ -305,7 +305,7 @@ describe("chats per window, through the session (D0315, D0316)", () => {
     await c.call("chat.reset", {});
     expect(await c.call("chat.history", {})).toEqual([]);
     await ask(c, "Unrelated: R2 power?", "0.25 W.");
-    expect(lastUser()).toMatch(/^\[From Qixi, not written by the person: (?:(?!\[Where|Earlier conversation)[^])*\n\[End of Qixi's note\]\n\n\[Where the person is now: Zhinü; design [^\n]*\]\n\nUnrelated: R2 power\?$/); // a new chat: no recap of the other, only how things stand (Q0091) and where the person is (D0447)
+    expect(lastUser()).toMatch(/^\[From Qixi, not written by the person: (?:(?!\[Where|Earlier conversation)[^])*\n\[End of Qixi's note\]\n\n\[Where the person is now: Qixi; design [^\n]*\]\n\nUnrelated: R2 power\?$/); // a new chat: no recap of the other, only how things stand (Q0091) and where the person is (D0447)
 
     let l = await list(c);
     expect(l.chats.slice(0, 2).map((x) => [x.title, x.exchanges, x.model])).toEqual([["Unrelated: R2 power?", 1, "fake-7b"], ["Divider ratio?", 2, "fake-7b"]]);
@@ -366,7 +366,7 @@ describe("chats per window, through the session (D0315, D0316)", () => {
     await c.call("cell.open", { id: "fixture/sim_divider" });
     await c.call("chat.reset", {});
     await ask(c, "What's the ratio here?", "Half.");
-    expect(newest()).toContain("[Where the person is now: Zhinü; design");
+    expect(newest()).toContain("[Where the person is now: Qixi; design");
     expect(newest()).toContain("fixture/sim_divider");
     // Same place, same window: not said again.
     await ask(c, "And R2?", "10k.");
@@ -423,7 +423,7 @@ describe("chats per window, through the session (D0315, D0316)", () => {
     // Fix 1: a model change starts every conversation again, and the new one is told where the person is.
     await c.call("chat.configure", { config: { provider: "openai-compatible", baseUrl: modelUrl, model: "fake-7b" } });
     await ask(c, "Carried: R2?", "10k.");
-    expect(newest()).toContain("[Where the person is now: Zhinü; design");
+    expect(newest()).toContain("[Where the person is now: Qixi; design");
 
     await c.call("cell.open", { id: "fixture/rc_filter" });
     const l = await list(c);

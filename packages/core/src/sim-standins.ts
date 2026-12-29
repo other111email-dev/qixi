@@ -8,6 +8,8 @@
  * Portable (D0019).
  */
 
+import { isDcMotor } from "./dc-motor.ts";
+
 /** One pin of a part, as the netlist builder sees it. */
 export interface PartPin {
   number: string;
@@ -90,13 +92,13 @@ const STAND_INS: StandIn[] = [
       const body = limited
         ? [
             `.subckt ${sub} inp inn out vcc vee`,
-            "* Zhinü stand-in: ideal op-amp, output limited to the supplies (smooth)",
+            "* Qixi stand-in: ideal op-amp, output limited to the supplies (smooth)",
             "Rin inp inn 1e12",
             `Bo oi 0 V = (v(vcc)+v(vee))/2 + (v(vcc)-v(vee))/2 * tanh(2*${p["gain"]}*(v(inp)-v(inn)) / max(v(vcc)-v(vee), 1e-3))`,
             "Ro oi out 1",
             ".ends",
           ]
-        : [`.subckt ${sub} inp inn out`, "* Zhinü stand-in: ideal op-amp, linear (supply pins not wired)", "Rin inp inn 1e12", `Eo oi 0 inp inn ${p["gain"]}`, "Ro oi out 1", ".ends"];
+        : [`.subckt ${sub} inp inn out`, "* Qixi stand-in: ideal op-amp, linear (supply pins not wired)", "Rin inp inn 1e12", `Eo oi 0 inp inn ${p["gain"]}`, "Ro oi out 1", ".ends"];
       return {
         lines: [`${name} ${[inp, inn, out, ...(limited ? [vcc, vee] : [])].join(" ")} ${sub}`],
         models: [body.join("\n")],
@@ -168,7 +170,7 @@ const STAND_INS: StandIn[] = [
           [
             // `com`, not `gnd`: ngspice ties a subcircuit port called gnd to node 0, wrong when the pin is lifted (batch 43 l3).
             `.subckt ${sub} in com out`,
-            "* Zhinü stand-in: linear regulator, fixed output with dropout",
+            "* Qixi stand-in: linear regulator, fixed output with dropout",
             "Rq in com 1e6",
             `Bo oi com V = min(${p["vout"]}, max(v(in,com) - ${p["dropout"]}, 0))`,
             "Ro oi out 0.1",
@@ -205,7 +207,7 @@ const STAND_INS: StandIn[] = [
     label: "Diode (generic silicon)",
     description: "ngspice's default silicon diode (about 0.6–0.7 V forward). Ignores reverse recovery, breakdown (Zeners) and ratings.",
     prefixes: ["D"],
-    hints: [/diode|1n4|1n9|bat|schottky/i],
+    hints: [/diode|1n4|1n9|bat[-_ ]?\d|schottky/i],
     ports: [
       { name: "a", description: "anode", match: (p) => /^a(node)?$/i.test(p.name) || p.number === "2" },
       { name: "k", description: "cathode", match: (p) => /^k|^c(athode)?$/i.test(p.name) || p.number === "1" },
@@ -315,7 +317,7 @@ const STAND_INS: StandIn[] = [
         models: [
           [
             `.subckt ${sub} a b`,
-            `* Zhinü stand-in: crystal, Butterworth-Van Dyke model (series resonance ${spiceSi(fs)}Hz)`,
+            `* Qixi stand-in: crystal, Butterworth-Van Dyke model (series resonance ${spiceSi(fs)}Hz)`,
             `Rm a m1 ${p["esr"]}`,
             `Lm m1 m2 ${lm.toExponential(6)}`,
             `Cm m2 b ${p["cm"]}`,
@@ -363,7 +365,7 @@ const STAND_INS: StandIn[] = [
         models: [
           [
             `.subckt ${sub} ${ports.join(" ")}`,
-            `* Zhinü stand-in: clock oscillator, ${spiceSi(f)}Hz square wave`,
+            `* Qixi stand-in: clock oscillator, ${spiceSi(f)}Hz square wave`,
             `Vclk clk 0 PULSE(0 1 0 ${tr.toExponential(3)} ${tr.toExponential(3)} ${(per / 2 - tr).toExponential(6)} ${per.toExponential(6)})`,
             `Bo oi com V = v(clk) * ${high}${enable}`,
             "Ro oi out 10",
@@ -438,14 +440,19 @@ export const standInById = (id: string) => STAND_INS.find((s) => s.id === id);
 
 /** Stand-ins that probably fit a part, best first (by its prefix, library id and value). */
 export function suggestStandIns(ref: string, libId: string, value: string, pinCount: number): string[] {
+  // Nothing here stands in for a motor, whatever its Value speaks of ("Motor and LED").
+  if (isDcMotor({ libId, fields: {} }, pinCount)) return [];
   const prefix = ref.match(/^[A-Za-z]+/)?.[0]?.toUpperCase() ?? "";
   const text = `${libId} ${value}`;
+  // A battery by its symbol or its BT is no diode, whatever its Value: "BAT 9V" reads like a BAT54.
+  const symbol = libId.split(":").pop()!, battery = prefix === "BT" || (/batter(y|ies)/i.test(symbol) && !/diode|led|schottky/i.test(symbol));
   const scored = STAND_INS.map((s) => {
     let score = 0;
     if (s.hints.some((h) => h.test(text))) score += 2;
     // A crystal that is really an oscillator ("Crystal Clock Oscillator"): the oscillator wins.
     if (s.id === "crystal" && /oscillat|\bxo\d|[:_ ]xo/i.test(text)) score = 0;
     if (s.prefixes.includes(prefix)) score += 1;
+    if (battery && (s.id === "diode" || s.id === "led")) score = 0;
     const required = s.ports.filter((p) => !p.optional).length;
     if (pinCount < required) score = 0;
     return { id: s.id, score };

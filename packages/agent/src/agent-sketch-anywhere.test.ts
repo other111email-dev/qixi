@@ -75,7 +75,7 @@ describe("agents draw anywhere (D0142)", () => {
   });
 
   it("the guidance says it can draw anywhere, not only mark schematic parts", () => {
-    expect(SYSTEM_PROMPT).toMatch(/draw anywhere in Zhinü/);
+    expect(SYSTEM_PROMPT).toMatch(/draw anywhere in Qixi/);
     expect(SYSTEM_PROMPT).toMatch(/Never say you can only mark parts on the schematic/);
     const sketch = AGENT_SKETCH_TOOLS.find((t) => t.name === "sketch")!;
     for (const w of ["whiteboard", "file", "pdf", "view"]) expect(sketch.description + JSON.stringify(sketch.input.shape)).toContain(w);

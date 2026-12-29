@@ -12,9 +12,9 @@ import type { EngineProblem } from "@niulang/core";
 export type NativeFrom = "checkout" | "server" | "installed" | "setting";
 
 const WHAT: Record<EngineProblem["kind"], string> = {
-  outdated: "Niulang's faster engine was built for another version of Niulang",
-  "not-started": "Niulang's faster engine doesn't start",
-  stopped: "Niulang's faster engine stopped while it was working",
+  outdated: "Qixi's faster 3D engine was built for another version of Qixi",
+  "not-started": "Qixi's faster 3D engine doesn't start",
+  stopped: "Qixi's faster 3D engine stopped while it was working",
 };
 
 /** Getting an engine that fits, per place (docs/server.md for a server). */

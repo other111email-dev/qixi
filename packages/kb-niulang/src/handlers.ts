@@ -1173,7 +1173,7 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
   {
     const add = handlers["feature.add"];
     handlers["feature.add"] = async (p) => {
-      if ((p.feature.feature === "base-flange" || p.feature.feature === "edge-flange" || p.feature.feature === "hem" || p.feature.feature === "jog") && !on.has("sheet-metal")) throw new Error("base and edge flanges, hems and jogs belong to the sheet-metal add-on (Sheet metal), which is off here: turn it on in Settings → Add-ons (or `zhinu features on all`), or with NIULANG_FEATURES=sheet-metal (or all) when Niulang runs on its own");
+      if ((p.feature.feature === "base-flange" || p.feature.feature === "edge-flange" || p.feature.feature === "hem" || p.feature.feature === "jog") && !on.has("sheet-metal")) throw new Error("base and edge flanges, hems and jogs belong to the sheet-metal add-on (Sheet metal), which is off here: turn it on in Settings → Add-ons (or `zhinu features on all`), or with NIULANG_FEATURES=sheet-metal (or all) when the 3D server runs on its own");
       return add(p);
     };
   }
@@ -1184,7 +1184,7 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
     if (!mod || mod.core) continue;
     const run = (handlers as Record<string, (p: unknown) => Promise<unknown>>)[m]!;
     (handlers as Record<string, unknown>)[m] = async (p: unknown) => {
-      if (!methodOn(m, on)) throw new Error(`${m} belongs to the ${mod.id} add-on (${mod.title}), which is off here: turn it on in Settings → Add-ons (or \`zhinu features on all\`), or with NIULANG_FEATURES=${mod.id} (or all) when Niulang runs on its own`);
+      if (!methodOn(m, on)) throw new Error(`${m} belongs to the ${mod.id} add-on (${mod.title}), which is off here: turn it on in Settings → Add-ons (or \`zhinu features on all\`), or with NIULANG_FEATURES=${mod.id} (or all) when the 3D server runs on its own`);
       return run(p);
     };
   }

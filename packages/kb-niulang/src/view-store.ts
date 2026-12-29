@@ -226,7 +226,7 @@ async function writeSeen(root: string, reqs: readonly { path: string; node: Reco
   stay(); // moved during that open
   const mode = before.index.ownership?.mode ?? "warn";
   const out: WriteResult[] = [];
-  if (!before.kb) return reqs.map(() => ({ written: false, mode, problems: [], message: `${root} isn't a Zhinü knowledge base (no _kb/kb.json), so nothing is written to it.` }));
+  if (!before.kb) return reqs.map(() => ({ written: false, mode, problems: [], message: `${root} isn't a Qixi knowledge base (no _kb/kb.json), so nothing is written to it.` }));
   const maps = new Map<string, Record<string, Record<string, unknown>>>();
   const planned: { i: number; path: string; id: string; created: boolean }[] = [];
   const seen: Seen = new Map();

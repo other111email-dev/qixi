@@ -39,7 +39,7 @@ export const IMAGE_TOOLS: ToolDef[] = [
   ),
   tool(
     "read_schematic_image",
-    "Read an old paper, scanned or photographed schematic into the open cell in one go (D0144): Zhinü's own image model (Model settings → Images) reads parts, values and connections, plain code places them, wires them and checks them (symbols, every pin, ERC), marking what's unsure. The result is a proposal: nothing is kept until the person keeps it. image: its id from the message; or path (a PDF, PNG or JPEG on this computer) with page and tile (D0509). Afterwards tell the person what was built and the unsure items, and ask what to keep. To port a drawing exactly as drawn (parts and wires where they are on the page, checked), follow schematic_porting_guide instead: you read the page yourself with look_at_original.",
+    "Read an old paper, scanned or photographed schematic into the open cell in one go (D0144): Qixi's own image model (Model settings → Images) reads parts, values and connections, plain code places them, wires them and checks them (symbols, every pin, ERC), marking what's unsure. The result is a proposal: nothing is kept until the person keeps it. image: its id from the message; or path (a PDF, PNG or JPEG on this computer) with page and tile (D0509). Afterwards tell the person what was built and the unsure items, and ask what to keep. To port a drawing exactly as drawn (parts and wires where they are on the page, checked), follow schematic_porting_guide instead: you read the page yourself with look_at_original.",
     {
       image: z.string().max(40).optional(),
       path: z.string().optional().describe("A PDF, PNG or JPEG anywhere on this computer, as the person named it"),

@@ -78,7 +78,7 @@ export function setupHandlers(host: SimSetupHost): Pick<Handlers, "sim.setup.get
       const cur = readCurrentSetup(view, tests(host, view));
       const hist = readSimHistory(view, 500).filter((l) => l.what !== "test");
       const last = hist[hist.length - 1];
-      if (!last || last.after !== cur.hash) throw new Error(last ? "setup.json was changed outside Zhinü since its last recorded edit, so there's nothing to undo safely" : "Nothing to undo in the setup");
+      if (!last || last.after !== cur.hash) throw new Error(last ? "setup.json was changed outside Qixi since its last recorded edit, so there's nothing to undo safely" : "Nothing to undo in the setup");
       if (last.before === undefined) throw new Error("The last setup change made setup.json; there's no earlier setup to go back to");
       const setup = readSetup(last.before);
       const w = writeSetup(view, setup, { at: new Date().toISOString(), by: actorLabel(client.actor), what: "setup", why: "undo", change: `undo: ${last.change}` });

@@ -117,7 +117,7 @@ export function LayoutSettingsForm({ viewOnly, onClose }: { viewOnly: boolean; o
   const copy = (t: TechnologySummary) =>
     void client?.call("layout.technology.save", { from: t.id, why: "copied from Layout settings" }).then((r) => (toast(`A workspace copy of ${t.name}: ${r.path}`), z.openFile(`disk:workspace:${r.path}`)), (e: Error) => setError(e.message));
   const review = (t: TechnologySummary) =>
-    void client?.call("layout.technology.get", { id: t.id }).then((r) => (r.path ? z.openFile(`disk:workspace:${r.path}`) : setError(`${t.name} is Zhinü's own file: Copy to the workspace to see and change it.`)), (e: Error) => setError(e.message));
+    void client?.call("layout.technology.get", { id: t.id }).then((r) => (r.path ? z.openFile(`disk:workspace:${r.path}`) : setError(`${t.name} is Qixi's own file: Copy to the workspace to see and change it.`)), (e: Error) => setError(e.message));
   const current = all.find((t) => t.id === tech?.id);
 
   return (
@@ -146,7 +146,7 @@ export function LayoutSettingsForm({ viewOnly, onClose }: { viewOnly: boolean; o
               {ic && <span className="muted">An IC layout's technology is its PDK, with a fixed stack.</span>}
               <span className="layout-settings-links">
                 {current && <button className="link" onClick={() => review(current)} title="Its rules, sources and open proposals, in the technology file (Files)">Review</button>}
-                {current && current.where === "shipped" && !readOnly && <button className="link" onClick={() => copy(current)} title="A copy in the workspace's technologies/, used in place of Zhinü's (layout.technology.save)">Copy to the workspace</button>}
+                {current && current.where === "shipped" && !readOnly && <button className="link" onClick={() => copy(current)} title="A copy in the workspace's technologies/, used in place of Qixi's (layout.technology.save)">Copy to the workspace</button>}
                 {!readOnly && <button className="link" onClick={() => (askInChat([], "Make a technology from my KiCad rules (.kicad_dru / .kicad_pro): "), onClose())} title="The chat imports it (layout.technology.importKicad): give it the files">Import from KiCad…</button>}
               </span>
             </div>

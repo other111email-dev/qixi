@@ -13,6 +13,7 @@
 import { tslotBody } from "./tslot.ts";
 import { createHash } from "node:crypto";
 import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync, writeSync } from "node:fs";
+import { createServer, type Server } from "node:net";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import {
@@ -93,8 +94,21 @@ const alive = (pid: number) => {
 };
 /** One for the whole computer: a server's knowledge bases keep their results apart and share this (Qixi Q0112). */
 const lockDir = () => process.env["NIULANG_LOCK_DIR"] || strengthDir();
+/**
+ * On a server where each knowledge base is a Linux user of its own (Q0144) they share no folder: there the lock is a name in Linux's own list
+ * of sockets, which nobody else can have at the same time and which is gone with its process.
+ */
+let named: Server | undefined;
+function lockName(name: string): boolean {
+  const s = createServer().on("error", () => undefined);
+  s.listen(`\0${name}`).unref();
+  if (s.listening) named = s;
+  return s.listening;
+}
 /** The lock another Qixi process (the CLI beside the server) sees; false when one is running there. */
 function lock(): boolean {
+  const name = process.env["NIULANG_LOCK_NAME"];
+  if (name) return mkdirSync(strengthDir(), { recursive: true }), lockName(name);
   for (const d of [strengthDir(), lockDir()]) mkdirSync(d, { recursive: true });
   const p = join(lockDir(), "running.lock");
   for (let i = 0; i < 2; i++) {
@@ -112,7 +126,7 @@ function lock(): boolean {
   }
   return false;
 }
-const unlock = () => rmSync(join(lockDir(), "running.lock"), { force: true });
+const unlock = () => (process.env["NIULANG_LOCK_NAME"] ? (named?.close(), (named = undefined)) : rmSync(join(lockDir(), "running.lock"), { force: true }));
 
 const jobOf = (r: Running): StrengthJob => {
   const { started, ...j } = r.job;

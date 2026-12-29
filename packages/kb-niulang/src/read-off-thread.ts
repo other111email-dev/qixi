@@ -97,8 +97,8 @@ export class NiulangReadWorker {
       if (this.worker !== w) return;
       this.worker = undefined;
       this.broken = true;
-      console.warn(`Niulang: the read worker stopped (${why}); reads run on the server's main thread from now on`);
-      for (const p of this.waits.values()) p.fail(new Error(`Niulang's read worker stopped (${why})`));
+      console.warn(`Qixi 3D: the read worker stopped (${why}); reads run on the server's main thread from now on`);
+      for (const p of this.waits.values()) p.fail(new Error(`The 3D read worker stopped (${why})`));
       this.waits.clear();
     };
     w.on("error", (e) => down(e.message));

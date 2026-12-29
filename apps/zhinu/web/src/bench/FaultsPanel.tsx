@@ -40,14 +40,14 @@ const closeIntro = () => {
   }
 };
 
-const WINDOW_QUESTION = "What is the Faults window in Zhinü for? Explain FMEA (failure mode and effects analysis) to an electronics engineer who has never used it: what a row is, what severity, occurrence, detection and RPN mean, what coverage gaps, ambiguity groups and secondary damage are, and how I'd use this window to find blind spots in my tests before layout and to debug a board that doesn't work. Zhinü's rows come from a DC solve of the circuit around each part or from these rules: " + FAULT_RULES.map((r) => `${r.id} (${r.text})`).join("; ");
+const WINDOW_QUESTION = "What is the Faults window in Qixi for? Explain FMEA (failure mode and effects analysis) to an electronics engineer who has never used it: what a row is, what severity, occurrence, detection and RPN mean, what coverage gaps, ambiguity groups and secondary damage are, and how I'd use this window to find blind spots in my tests before layout and to debug a board that doesn't work. Qixi's rows come from a DC solve of the circuit around each part or from these rules: " + FAULT_RULES.map((r) => `${r.id} (${r.text})`).join("; ");
 
 /** The window in a few lines, until closed; Ask explains the rest (or, with no model, the terms show here). */
 function Intro({ onClose, ask }: { onClose?: () => void; ask: (q: string) => Promise<boolean> }) {
   const [more, setMore] = useState(false);
   return (
     <div className="fault-intro" role="note" aria-label="What is this window for?">
-      <p>Zhinü imagines each part failing one way at a time and works out what you'd measure. Use it to find blind spots in your tests before layout, and to debug a board that doesn't work. Ask on any row to learn more.</p>
+      <p>Qixi imagines each part failing one way at a time and works out what you'd measure. Use it to find blind spots in your tests before layout, and to debug a board that doesn't work. Ask on any row to learn more.</p>
       <div className="row">
         <button className="mini" onClick={() => void ask(WINDOW_QUESTION).then((sent) => !sent && setMore(true))} title="Ask the chat (with no model chosen, the terms show here)" aria-expanded={more}>Ask: What is this window for?</button>
         {onClose && <button className="mini" onClick={onClose} title="Hide this; hover over a tab or a column for what it means">Got it</button>}

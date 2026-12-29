@@ -135,7 +135,7 @@ export function padsNetlist(project: Project): string {
 
 /** CADSTAR netlist. netlist_exporter_cadstar.cpp. */
 export function cadstarNetlist(project: Project, now = new Date()): string {
-  let out = `.HEA\n.TIM ${iso(now)}\n.APP "Eeschema 9.0.8 (Zhinü)"\n.TYP FULL\n\n`;
+  let out = `.HEA\n.TIM ${iso(now)}\n.APP "Eeschema 9.0.8 (Qixi)"\n.TYP FULL\n\n`;
   for (const p of boardParts(project)) out += `.ADD_COM     ${p.ref}     "${us(p.value)}"     "${p.footprint || "$noname"}"\n`;
   out += "\n";
   const nets = netPins(project).map((n) => ({ ...n, quoted: `"${n.name}"` })).sort((a, b) => (a.quoted < b.quoted ? -1 : a.quoted > b.quoted ? 1 : 0));
@@ -180,7 +180,7 @@ export function cdlNetlist(project: Project): string {
     else body.push(`X${p.ref} ${nets.join(" ")} / ${cdlName(p.value || p.ref)}`);
   }
   const map = [...names].filter(([a, b]) => a !== b).map(([a, b]) => `*  ${b} = ${a}`);
-  return [`* CDL netlist of ${project.name}, written by Zhinü`, ...(map.length ? ["* Net names changed for CDL:", ...map] : []), `.SUBCKT ${top}`, ...body, `.ENDS ${top}`, ""].join("\n");
+  return [`* CDL netlist of ${project.name}, written by Qixi`, ...(map.length ? ["* Net names changed for CDL:", ...map] : []), `.SUBCKT ${top}`, ...body, `.ENDS ${top}`, ""].join("\n");
 }
 
 /**

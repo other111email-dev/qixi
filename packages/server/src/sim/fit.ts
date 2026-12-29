@@ -79,7 +79,7 @@ export function fitToWrite(doc: DatasheetDoc, fit: FitReport, actor: Actor) {
     pins: t.pins,
     ...(m.vaParams ? { vaParams: m.vaParams } : {}),
     datasheet: { source: doc.source.url ?? doc.source.file ?? doc.source.name, pages: String(doc.source.pages), revision: `reading ${doc.id}, PDF hash ${doc.source.hash}` },
-    method: `${t.method} ${fit.evaluations} evaluations, ${fit.stopped}. Fitted by ${actor.kind === "human" ? actor.id : actor.model} with Zhinü's fitter (D0136).`,
+    method: `${t.method} ${fit.evaluations} evaluations, ${fit.stopped}. Fitted by ${actor.kind === "human" ? actor.id : actor.model} with Qixi's fitter (D0136).`,
     ...(t.whyThisForm ? { whyThisForm: t.whyThisForm } : {}),
     numbers: fittedNumbers(t, fit, points),
     checks: fit.checks,

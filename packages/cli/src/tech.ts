@@ -35,7 +35,7 @@ export async function runTech(args: string[], flags: Flags, actor: () => Actor):
     case "list": {
       const r = await h["layout.technology.list"]({}, me());
       out(r, [
-        ...r.technologies.map((t) => `${t.id.padEnd(22)} ${t.kind.padEnd(11)} ${t.where.padEnd(9)} ${t.rules} rules${t.openProposals ? `, ${t.openProposals} open proposals` : ""}  ${t.checked.line}${t.shipped?.differs ? `  (Zhinü ships ${t.shipped.newer ? `v${t.shipped.newer}` : "a changed version"}: zhinu tech update ${kb} ${t.id})` : ""}${t.pin ? `  pinned ${t.pin.name} @ ${t.pin.version}: ${t.pdk?.installed ? `installed at ${t.pdk.path}` : `not installed here (get it: ${t.pdk?.where}; then zhinu tech pdk ${kb} ${t.id} <path>)`}` : ""}`),
+        ...r.technologies.map((t) => `${t.id.padEnd(22)} ${t.kind.padEnd(11)} ${t.where.padEnd(9)} ${t.rules} rules${t.openProposals ? `, ${t.openProposals} open proposals` : ""}  ${t.checked.line}${t.shipped?.differs ? `  (Qixi ships ${t.shipped.newer ? `v${t.shipped.newer}` : "a changed version"}: zhinu tech update ${kb} ${t.id})` : ""}${t.pin ? `  pinned ${t.pin.name} @ ${t.pin.version}: ${t.pdk?.installed ? `installed at ${t.pdk.path}` : `not installed here (get it: ${t.pdk?.where}; then zhinu tech pdk ${kb} ${t.id} <path>)`}` : ""}`),
         ...(r.others ?? []).map((o) => `${o.id.padEnd(22)} ${o.kind.padEnd(11)} ${o.where.padEnd(9)} not for the layout (read by the tool that knows ${o.kind}, Qixi Q0010)`),
       ].join("\n"));
       return 0;
@@ -43,7 +43,7 @@ export async function runTech(args: string[], flags: Flags, actor: () => Actor):
     case "show": {
       if (!a) throw new Error(`usage:\n${techUsage}`);
       const r = await h["layout.technology.get"]({ id: a }, me());
-      out(r, `${r.where === "kb" ? r.path : "Zhinü's shipped file"}. ${r.checked.line}\n${r.text}`);
+      out(r, `${r.where === "kb" ? r.path : "Qixi's shipped file"}. ${r.checked.line}\n${r.text}`);
       return 0;
     }
     case "pdk": {

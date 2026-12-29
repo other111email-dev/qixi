@@ -45,7 +45,7 @@ export const ROUTE_TOOLS: NiulangTool[] = [
   {
     name: "niulang_route_move_point",
     method: "route.set",
-    description: "Move one waypoint of a route (the way the person drags it in Niulang): to `at` (assembly mm), or pin it to a part's face with `on` (it then follows that part). Answers the route's new length and bends.",
+    description: "Move one waypoint of a route (the way the person drags it in 3D): to `at` (assembly mm), or pin it to a part's face with `on` (it then follows that part). Answers the route's new length and bends.",
     input: { assembly: ASM, route: ROUTE, point: z.string().describe("The waypoint's id"), at: V3.optional(), on: ON.extend({ offset: z.number().optional() }).optional() },
     run: async (a, call) => {
       const got = (await call("route.get", { assembly: String(a.assembly), route: String(a.route) })).routes[0];
@@ -68,7 +68,7 @@ export const ROUTE_TOOLS: NiulangTool[] = [
   {
     name: "niulang_route_length",
     method: "route.length",
-    description: "Compare a cable's routes with its Cable_Length (on its W part on the system sheet, in Zhinü) and propose the length: route + slack, rounded up to 10 mm, the longest of every assembly it's routed in (named); for a bought cable the next of its stock lengths (Cable_Stock_Lengths, or `stock` here), or none long enough. Too short is a warning, too long a note. When it differs: if the person lets you edit directly (Auto), it's written at once as yours, unverified, and waits for them to approve (Keep) or undo (Drop) in Niulang's Routes; in Manual mode it waits as a proposal. Never blocks: carry on with the rest of the design. apply: false only answers.",
+    description: "Compare a cable's routes with its Cable_Length (on its W part on the system sheet) and propose the length: route + slack, rounded up to 10 mm, the longest of every assembly it's routed in (named); for a bought cable the next of its stock lengths (Cable_Stock_Lengths, or `stock` here), or none long enough. Too short is a warning, too long a note. When it differs: if the person lets you edit directly (Auto), it's written at once as yours, unverified, and waits for them to approve (Keep) or undo (Drop) in the 3D window's Routes; in Manual mode it waits as a proposal. Never blocks: carry on with the rest of the design. apply: false only answers.",
     input: { assembly: ASM, route: ROUTE, apply: z.boolean().optional(), stock: z.array(z.number()).optional().describe("Stock lengths in mm, when the cable part doesn't list them") },
     run: async (a, call) => (await call("route.length", { assembly: String(a.assembly), route: String(a.route), ...(a.apply === false ? { apply: false } : {}), ...(Array.isArray(a.stock) ? { stock: a.stock as number[] } : {}) })).text,
   },

@@ -44,7 +44,7 @@ export async function runSystem(args: string[], row?: string): Promise<number> {
   if (!kb || !dirIn) return (say(benchUsage), 1);
   const dir = resolveDesignDir(kb, dirIn);
   const base = loadDesignAt(kb, dir);
-  if (!base) return (say(`No Zhinü design at ${dirIn} in ${kb}`), 1);
+  if (!base) return (say(`No Qixi design at ${dirIn} in ${kb}`), 1);
   const cell = findCellByRef(kb, dir);
   const tableText = cell ? readCellTableText(kb, cell.dir) : undefined;
   const applied = applyRow(base, tableText ? parseCellTable(tableText) : undefined, row);

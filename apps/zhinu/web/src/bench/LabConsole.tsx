@@ -158,7 +158,7 @@ function ConnectList(p: { rows: DeviceRow[]; simulatable: string[]; onClose(): v
       {!p.rows.length && <div className="menu-label">No saved devices yet.</div>}
       {p.rows.map((r) => (
         <div key={r.id} className="lab-connect-row">
-          <button role="menuitem" onClick={() => p.onConnect(r.id)} title={r.link?.state === "connected" ? "On the bar" : "Connect: Zhinü asks it who it is (*IDN?)"}>
+          <button role="menuitem" onClick={() => p.onConnect(r.id)} title={r.link?.state === "connected" ? "On the bar" : "Connect: Qixi asks it who it is (*IDN?)"}>
             <i className={`lab-dot ${dotClass(r.link)}`} aria-hidden />
             {r.name}
             <span className="muted">{[r.model, r.connection.host ?? r.connection.path, r.access === "read-only" ? "read only" : ""].filter(Boolean).join(", ")}</span>
@@ -240,7 +240,7 @@ export function DeviceForm(p: { client: SessionClient; card?: DeviceRow; onDone(
         <label>Kind <select value={f.kind} onChange={set("kind")} aria-label="Kind">{["scope", "dmm", "supply", "generator", "analyzer", "load", "other"].map((k) => <option key={k}>{k}</option>)}</select></label>
         <label>Model <input value={f.model} onChange={set("model")} aria-label="Model" /></label>
         <label>Serial number <input value={f.serial} onChange={set("serial")} aria-label="Serial number" /></label>
-        <label title="Read only: Zhinü sends only queries, and may set up the data transfer for a capture or a live view (D0465)">Access
+        <label title="Read only: Qixi sends only queries, and may set up the data transfer for a capture or a live view (D0465)">Access
           <select value={f.access} onChange={set("access")} aria-label="Access">
             <option value="read-write">Read/write</option>
             <option value="read-only" title="Reads only; may set up the data transfer (which channel and format a capture sends back, D0465)">Read only</option>
@@ -313,7 +313,7 @@ export function Terminal(p: { lines: TermLine[]; rows: DeviceRow[]; consoles: La
   return (
     <div className="lab-term" aria-label="Terminal">
       <div className="lab-lines" ref={box} role="log" aria-label="Terminal lines">
-        {!shown.length && <p className="muted small">{p.lines.length ? "Nothing here with these filters." : "Nothing sent or received yet. Connect a device, then type a command below; what you, your agent and Zhinü's drivers send shows here."}</p>}
+        {!shown.length && <p className="muted small">{p.lines.length ? "Nothing here with these filters." : "Nothing sent or received yet. Connect a device, then type a command below; what you, your agent and Qixi's drivers send shows here."}</p>}
         {groups.map((g) => (
           <div key={g[0]!.key} className="lab-group" data-device={g[0]!.device}>
             <div className="lab-group-head">

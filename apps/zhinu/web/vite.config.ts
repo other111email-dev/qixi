@@ -25,7 +25,7 @@ export default defineConfig({
       manifest: {
         name: "Qixi",
         short_name: "Qixi",
-        description: "Schematic editor and mechanical CAD on one knowledge base",
+        description: "Schematics, boards and 3D parts on one knowledge base",
         theme_color: "#7c4ddb",
         background_color: "#17142a",
         id: "/",

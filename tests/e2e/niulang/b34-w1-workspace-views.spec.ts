@@ -47,7 +47,7 @@ test("a part's rows are its views; Add a view… makes a drawing; no whiteboards
   await expect(tree).not.toContainText("Knowledge base");
   await expect(tree).not.toContainText("Sketches");
   await expect(tree.locator('[role="treeitem"][aria-level="3"]')).toHaveCount(0);
-  if (zh) await expect(tree.locator(`[role="none"]:has(> [role="treeitem"][aria-level="1"][aria-label^="${zh.title}"])`).first()).toContainText("in Zhinü");
+  if (zh) await expect(tree.locator(`[role="none"]:has(> [role="treeitem"][aria-level="1"][aria-label^="${zh.title}"])`).first()).toContainText("in the main window");
   if (SHOTS) await page.locator(".nl-workspace").screenshot({ path: `${SHOTS}/niulang-tree.png` });
 
   // Add a view… → Drawing: the drawing window opens, and the row turns into Drawing.

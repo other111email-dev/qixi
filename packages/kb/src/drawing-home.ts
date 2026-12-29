@@ -53,7 +53,7 @@ export function withDrawingHome(text: string): DrawingHomeEdit {
   const nl = /\r\n/.test(m[1]!) ? "\r\n" : "\n";
   const lines = m[1]!.split("\n").map((l) => l.replace(/\r$/, ""));
   const at = lines.findIndex((l) => /^rules:\s*(#.*)?$/.test(l));
-  if (at < 0) return { text, added: false, left: "its rules aren't a block list; add the drawing rule by hand (Niulang 0231)" };
+  if (at < 0) return { text, added: false, left: "its rules aren't a block list; add the drawing rule by hand (N0231)" };
   // The rules' items: `- ` lines at one indent under `rules:`, each running to the next item or the end of the list.
   const items: { start: number; end: number }[] = [];
   let dash = -1;
@@ -68,7 +68,7 @@ export function withDrawingHome(text: string): DrawingHomeEdit {
     } else if (items.length) items[items.length - 1]!.end = i;
     else break;
   }
-  if (!items.length) return { text, added: false, left: "its rules aren't a block list; add the drawing rule by hand (Niulang 0231)" };
+  if (!items.length) return { text, added: false, left: "its rules aren't a block list; add the drawing rule by hand (N0231)" };
   const mech = items.find((it) => /mechanical-body/.test(lines.slice(it.start, it.end + 1).join("\n")));
   const after = (mech ?? items[items.length - 1]!).end;
   const pad = " ".repeat(dash);
@@ -81,7 +81,7 @@ export function withDrawingHome(text: string): DrawingHomeEdit {
     const before = fm as { mode?: unknown };
     if (again.mode !== before.mode || !Array.isArray(again.rules) || again.rules.length !== rules.length + 1 || !again.rules.some((r) => kindsOf(r).includes(DRAWING_KIND))) throw new Error("changed more than the rule");
   } catch {
-    return { text, added: false, left: "the rule couldn't be added as text; add it by hand (Niulang 0231)" };
+    return { text, added: false, left: "the rule couldn't be added as text; add it by hand (N0231)" };
   }
   const start = m[0].indexOf("\n") + 1;
   return { text: text.slice(0, start) + out + text.slice(start + m[1]!.length), added: true };

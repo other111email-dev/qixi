@@ -182,8 +182,8 @@ function writeLibrary(root: string, lib: Library, changed: string[] = []): void 
 
 function readFunction(root: string, library: string, rel: string): CellFunction {
   const raw = JSON.parse(readFileSync(inLibrary(root, library, rel), "utf8")) as CellFunction;
-  if (raw.format !== CELL_FUNCTION_FORMAT) throw new Error(`${rel} isn't a Niulang cell function`);
-  if (raw.schemaVersion > CELL_FUNCTION_SCHEMA_VERSION) throw new Error(`${rel} is cell function format v${raw.schemaVersion}; this Niulang reads up to v${CELL_FUNCTION_SCHEMA_VERSION}. Please update Niulang.`);
+  if (raw.format !== CELL_FUNCTION_FORMAT) throw new Error(`${rel} isn't a Qixi cell function`);
+  if (raw.schemaVersion > CELL_FUNCTION_SCHEMA_VERSION) throw new Error(`${rel} is cell function format v${raw.schemaVersion}; this Qixi reads up to v${CELL_FUNCTION_SCHEMA_VERSION}. Please update Qixi.`);
   return raw;
 }
 
@@ -488,15 +488,15 @@ export async function libraryAdd(ctx: CellContext, p: LibraryAddParams): Promise
   const name = p.cell?.trim() || snap.title;
   let lib = readWorkspaceLibrary(ctx.root, library);
   const created = !lib;
-  if (!lib) lib = { name: library, title: p.libraryTitle?.trim() || (library === MY_PARTS_LIBRARY ? "My parts" : library), description: library === MY_PARTS_LIBRARY ? "Parts made in this knowledge base (Niulang feature trees and STEP files), grown as they are used (D0347 rule 12)" : "", cells: {} };
+  if (!lib) lib = { name: library, title: p.libraryTitle?.trim() || (library === MY_PARTS_LIBRARY ? "My parts" : library), description: library === MY_PARTS_LIBRARY ? "Parts made in this knowledge base (feature trees and STEP files), grown as they are used (D0347 rule 12)" : "", cells: {} };
   const prev = lib.cells[name];
   // A cell Zhinü made (a bought part's symbol, footprint, datasheet; Niulang 0229) takes this part as its 3D view: it
   // keeps everything else. Inputs need a family of Niulang's own, and a 3D view another tool generates isn't replaced.
   const electrical = !!prev && !niulangMade(prev);
-  if (electrical && inputs.length) throw new Error(`${name} in ${library} is a cell of its own (made in Zhinü): its 3D view can be this part as it is, with no inputs`);
+  if (electrical && inputs.length) throw new Error(`${name} in ${library} is an electrical cell of its own: its 3D view can be this part as it is, with no inputs`);
   if (electrical && prev.views.model3d?.generator && prev.views.model3d.generator.id !== FEATURE_TREE_GENERATOR) throw new Error(`${name} in ${library}'s 3D view is made by ${prev.views.model3d.generator.id}; pick another name`);
   // A taken name is this part's cell or refused (review 2): a cell of another generator, another part's.
-  if (prev && !electrical && (!prev.views.model3d || (prev.views.model3d.generator && prev.views.model3d.generator.id !== FEATURE_TREE_GENERATOR))) throw new Error(`${name} in ${library} isn't a Niulang part's cell; pick another name`);
+  if (prev && !electrical && (!prev.views.model3d || (prev.views.model3d.generator && prev.views.model3d.generator.id !== FEATURE_TREE_GENERATOR))) throw new Error(`${name} in ${library} isn't a mechanical part's cell; pick another name`);
   const prevSource = prev ? sourceItemOf(prev) : undefined;
   if (prev && prevSource !== p.item && !(electrical && !prev.views.model3d?.generator)) throw new Error(`${name} in ${library} is made from ${prevSource ?? "something else"}, not ${p.item}; pick another name`);
   // Two names, one file (review 1): "Plate A" and "Plate_A", or two names in Chinese, would overwrite each other.
@@ -543,7 +543,7 @@ export async function libraryAdd(ctx: CellContext, p: LibraryAddParams): Promise
   };
   const next = electrical ? LibraryCell.parse({ ...prev, views: { ...prev.views, model3d } }) : LibraryCell.parse({
     name, kind: "other", role: "family", source: { kind: "part", ref: `${snap.title} (${p.item})` },
-    description: p.description?.trim() || prev?.description || `${snap.title}, a Niulang part${inputs.length ? ` with ${inputs.map((x) => x.name).join(", ")} as inputs` : ""}`,
+    description: p.description?.trim() || prev?.description || `${snap.title}, a mechanical part${inputs.length ? ` with ${inputs.map((x) => x.name).join(", ")} as inputs` : ""}`,
     keywords: [...new Set([...(prev?.keywords ?? []), "mechanical", "category:Parts"])],
     symbol: { libId: `${library}:${name}`, fields: { Reference: "M", Value: name }, power: "none", unitCount: 1, pins: [], graphics: [], pinNames: { offset: 0, hidden: true }, pinNumbersHidden: true },
     parameters, constraints: [], ...(table ? { table } : {}),
@@ -560,7 +560,7 @@ export async function libraryAdd(ctx: CellContext, p: LibraryAddParams): Promise
   const dp = cellPoint(next, defaults);
   if (!dp.check.ok) throw new Error(`the default inputs (${Object.entries(defaults).map(([k, v]) => `${k} ${v}`).join(", ")}) aren't in the cell's domain: ${dp.check.problems.join("; ")}`);
   // This change's reason: the revision's note and, on a revision, the provenance's `why` (batch 36 fixP).
-  const reason = p.note?.trim() || (!prev ? `made from ${snap.title}` : electrical ? `3D model saved from Niulang (${snap.title})` : `saved again from ${snap.title} in Niulang`);
+  const reason = p.note?.trim() || (!prev ? `made from ${snap.title}` : electrical ? `3D model saved from its feature tree (${snap.title})` : `saved again from ${snap.title}`);
   const cell = reviseCell(prev, next, writer.id, reason, now);
   const revised = !prev || cell.revision !== prev.revision;
   // An agent's change is unverified, whatever the cell said (Zhinü D0016).
@@ -599,7 +599,7 @@ export async function libraryAdd(ctx: CellContext, p: LibraryAddParams): Promise
   const head = !revised
     ? `${name} in ${lib.title} is unchanged: still r${cell.revision}.`
     : created || !prev
-      ? `Saved ${snap.title} as ${name} r1 in ${lib.title} (libraries/${library})${stored ? ", its STEP as the model" : `: inputs ${domain || "none"}`}. Zhinü's and Niulang's Library views list it; place it with niulang_library_place.`
+      ? `Saved ${snap.title} as ${name} r1 in ${lib.title} (libraries/${library})${stored ? ", its STEP as the model" : `: inputs ${domain || "none"}`}. The Library view lists it; place it with niulang_library_place.`
       : `Saved ${name} r${cell.revision} in ${lib.title}${fnRel && files.some((f) => f.endsWith(fnRel!)) ? " (the feature tree changed)" : " (the inputs changed)"}.`;
   return { library, cell: name, revision: cell.revision, created: !prev, revised, files, uses, text: `${head} ${usesText(name, cell.revision, uses)}` };
 }
@@ -613,7 +613,7 @@ export async function libraryAdd(ctx: CellContext, p: LibraryAddParams): Promise
  * (`oldModelToTrash`). Returns what went to the trash.
  */
 function modelIntoCell(root: string, folderRel: string, cellName: string, modelRel: string, src: { move: string } | { copy: string }, by: Actor, at: string): string[] {
-  const why = `${cellName}'s 3D model replaced by its 3D saved from Niulang`;
+  const why = `${cellName}'s 3D model replaced by its own 3D`;
   const dest = join(root, folderRel, modelRel);
   mkdirSync(dirname(dest), { recursive: true });
   let ready: string;
@@ -647,7 +647,7 @@ function oldModelToTrash(root: string, folderRel: string, lib: Library, cellName
   const prefix = `${OLD_LIBRARY_MODELS_DIR}/${cellFilesBase(cellName)}-`;
   if (!prevFile.startsWith(prefix) || !/^[^/\\]+$/.test(prevFile.slice(OLD_LIBRARY_MODELS_DIR.length + 1)) || prevFile.split("/").includes("..")) return [];
   if (Object.values(lib.cells).some((c) => c.name !== cellName && c.views.model3d?.stored?.file === prevFile) || !existsSync(join(root, folderRel, prevFile))) return [];
-  moveToTrash(root, [`${folderRel}/${prevFile}`], { who: whoOf(by), at, why: `${cellName}'s 3D model replaced by its 3D saved from Niulang` });
+  moveToTrash(root, [`${folderRel}/${prevFile}`], { who: whoOf(by), at, why: `${cellName}'s 3D model replaced by its own 3D` });
   const modelsDir = join(root, folderRel, OLD_LIBRARY_MODELS_DIR);
   try {
     if (existsSync(modelsDir) && !readdirSync(modelsDir).length) rmdirSync(modelsDir);
@@ -684,7 +684,7 @@ async function libraryCellOwn3d(ctx: CellContext, p: LibraryAddParams, library: 
   // The maker's STEP is the model (batch 37 s4, Niulang 0236): Niulang writes its own only when it is missing or bad.
   const brought = broughtInStep(ctx.root, folderRel, prev.name);
   const badNow = p.makerStepBad?.trim();
-  if (badNow && (!brought || brought.niulangMade)) throw new Error(`${prev.name} has no maker's STEP to call bad (${brought ? `${brought.rel} was made in Niulang` : `nothing at ${libraryCellStepFile(cellFolder(prev.name))}`}); save without makerStepBad`);
+  if (badNow && (!brought || brought.niulangMade)) throw new Error(`${prev.name} has no maker's STEP to call bad (${brought ? `${brought.rel} was made in Qixi` : `nothing at ${libraryCellStepFile(cellFolder(prev.name))}`}); save without makerStepBad`);
   if (brought && !brought.niulangMade && !badNow && !brought.bad) return makerStepAsModel(ctx.root, folderRel, library, lib, prev, brought, p, writer, actor, now, it.value.title, bodies.length);
   const makerBad = brought && !brought.niulangMade ? (badNow ?? brought.bad) : undefined;
   // In the cell (batch 36 f1, Niulang 0234's rule): `<cell>/views/3d/imported/<cell>-3d.step`, never the library's
@@ -702,7 +702,7 @@ async function libraryCellOwn3d(ctx: CellContext, p: LibraryAddParams, library: 
       rmSync(join(ctx.root, tmpRel), { force: true });
       if (makerBad) markMakerRejected(ctx.root, folderRel, brought!, makerBad, actor, now);
       const gone = brought?.niulangMade ? earlierNiulangStepToTrash(ctx.root, folderRel, prev.name, brought, actor, now) : [];
-      return { library, cell: prev.name, revision: prev.revision, created: false, revised: false, files: [], uses: [], text: `${prev.name} in ${lib.title}: its 3D model is unchanged (${prevStored.file}).${gone.length ? ` Its earlier STEP made in Niulang is in the trash (${gone.join(", ")}), restorable: one STEP per cell.` : ""}` };
+      return { library, cell: prev.name, revision: prev.revision, created: false, revised: false, files: [], uses: [], text: `${prev.name} in ${lib.title}: its 3D model is unchanged (${prevStored.file}).${gone.length ? ` Its earlier STEP made in Qixi is in the trash (${gone.join(", ")}), restorable: one STEP per cell.` : ""}` };
     }
     const next = LibraryCell.parse({ ...prev, views: { ...prev.views, model3d: { stored: { file: modelRel, hash: h } } } });
     const reason = p.note?.trim() || `3D view saved as its model (${bodies.length} bod${bodies.length === 1 ? "y" : "ies"}${d.assemblies.has(p.item) ? ", with its assembly view" : ""})${makerBad ? `, the maker's STEP being bad: ${makerBad}` : ""}`;
@@ -723,7 +723,7 @@ async function libraryCellOwn3d(ctx: CellContext, p: LibraryAddParams, library: 
   if (brought?.niulangMade) trashed.push(...earlierNiulangStepToTrash(ctx.root, folderRel, prev.name, brought, actor, now));
   const files = [`${folderRel}/${modelRel}`, `${folderRel}/${cellFolder(prev.name)}/README.md`];
   const badText = makerBad ? ` The maker's STEP (${brought!.rel}) stays as it came, its record marked rejected: ${makerBad}.` : "";
-  return { library, cell: prev.name, revision: cell.revision, created: false, revised: true, files, uses: [], text: `Saved ${it.value.title}'s 3D (${bodies.length} bod${bodies.length === 1 ? "y" : "ies"}${d.assemblies.has(p.item) ? " and its assembly view: its own bodies and what comes with it" : ""}) as ${prev.name}'s 3D model in ${lib.title} (${folderRel}/${modelRel}); Zhinü's Library view shows it.${trashed.length ? ` The earlier one is in the trash (${trashed.join(", ")}), restorable.` : ""} Its symbol, footprint, models and datasheet are as they were.${badText}` };
+  return { library, cell: prev.name, revision: cell.revision, created: false, revised: true, files, uses: [], text: `Saved ${it.value.title}'s 3D (${bodies.length} bod${bodies.length === 1 ? "y" : "ies"}${d.assemblies.has(p.item) ? " and its assembly view: its own bodies and what comes with it" : ""}) as ${prev.name}'s 3D model in ${lib.title} (${folderRel}/${modelRel}); the Library view shows it.${trashed.length ? ` The earlier one is in the trash (${trashed.join(", ")}), restorable.` : ""} Its symbol, footprint, models and datasheet are as they were.${badText}` };
 }
 
 /**
@@ -768,12 +768,12 @@ function makerStepAsModel(root: string, folderRel: string, library: string, lib:
   const hadCopy = existsSync(join(root, folderRel, copyRel));
   const prevStored = prev.views.model3d?.stored;
   const same = prevStored?.file === brought.rel && prevStored.hash === h;
-  const own = bodies ? ` Its Niulang 3D view (${bodies} bod${bodies === 1 ? "y" : "ies"}) stays as it is; it isn't saved as a STEP while the maker's is good. If the maker's is wrong (units, orientation, broken solids), save again with makerStepBad saying what.` : "";
+  const own = bodies ? ` Its own 3D view (${bodies} bod${bodies === 1 ? "y" : "ies"}) stays as it is; it isn't saved as a STEP while the maker's is good. If the maker's is wrong (units, orientation, broken solids), save again with makerStepBad saying what.` : "";
   if (same && !hadCopy) return { library, cell: prev.name, revision: prev.revision, created: false, revised: false, files: [], uses: [], text: `${prev.name} in ${lib.title}: its 3D model is the maker's STEP (${brought.rel}), unchanged.${own}` };
   let cell = prev;
   if (!same) {
     const next = LibraryCell.parse({ ...prev, views: { ...prev.views, model3d: { stored: { file: brought.rel, hash: h } } } });
-    const reason = p.note?.trim() || "the maker's STEP as its 3D model (Niulang makes none while the maker's is good)";
+    const reason = p.note?.trim() || "the maker's STEP as its 3D model (Qixi makes none while the maker's is good)";
     cell = reviseCell(prev, next, writer.id, reason, now);
     cell.provenance = revisedProvenance(prev, cell, actor, writer, now, reason);
     checkReadable({ ...lib, cells: { ...lib.cells, [prev.name]: cell } }, prev.name);
@@ -782,19 +782,19 @@ function makerStepAsModel(root: string, folderRel: string, library: string, lib:
   // Only once the cell names the maker's file: Niulang's copy is never the model any more.
   const trashed: string[] = [];
   if (hadCopy) {
-    moveToTrash(root, [`${folderRel}/${copyRel}`], { who: whoOf(actor), at: now, why: `${prev.name}'s 3D model is the maker's STEP; Niulang's copy isn't needed (batch 37 s4)` });
+    moveToTrash(root, [`${folderRel}/${copyRel}`], { who: whoOf(actor), at: now, why: `${prev.name}'s 3D model is the maker's STEP; Qixi's copy isn't needed (batch 37 s4)` });
     trashed.push(`${folderRel}/${copyRel}`);
   }
   trashed.push(...oldModelToTrash(root, folderRel, lib, prev.name, prevStored?.file, brought.rel, actor, now));
   const files = same ? [] : [`${folderRel}/${cellFolder(prev.name)}/README.md`];
-  return { library, cell: prev.name, revision: cell.revision, created: false, revised: !same, files, uses: [], text: `${title}'s 3D model is the maker's STEP (${folderRel}/${brought.rel})${same ? ", as it was" : `, r${cell.revision}`}; Niulang wrote none.${trashed.length ? ` Niulang's earlier copy is in the trash (${trashed.join(", ")}), restorable.` : ""}${own}` };
+  return { library, cell: prev.name, revision: cell.revision, created: false, revised: !same, files, uses: [], text: `${title}'s 3D model is the maker's STEP (${folderRel}/${brought.rel})${same ? ", as it was" : `, r${cell.revision}`}; Qixi wrote none.${trashed.length ? ` Qixi's earlier copy is in the trash (${trashed.join(", ")}), restorable.` : ""}${own}` };
 }
 
 /** The maker's STEP said to be bad: its record marked rejected with the reason, who and when (written whole, then renamed). */
 function markMakerRejected(root: string, folderRel: string, brought: BroughtIn, reason: string, by: Actor, at: string): void {
   if (!brought.record) return; // no record to mark: the reason is in the cell's revision
   if (brought.record.status === "rejected" && String(brought.record.note ?? "").startsWith(reason)) return; // said already
-  const note = `${reason} (said by ${whoOf(by).by}, ${at.slice(0, 10)}; Niulang's own STEP is the cell's model, batch 37 s4)`;
+  const note = `${reason} (said by ${whoOf(by).by}, ${at.slice(0, 10)}; Qixi's own STEP is the cell's model, batch 37 s4)`;
   const f = join(root, folderRel, brought.srcRel);
   const tmp = `${f}.tmp-${process.pid}`;
   writeFileSync(tmp, canonicalJson({ ...brought.record, status: "rejected", note }) + "\n");
@@ -808,7 +808,7 @@ function markMakerRejected(root: string, folderRel: string, brought: BroughtIn, 
  */
 function earlierNiulangStepToTrash(root: string, folderRel: string, cellName: string, brought: BroughtIn, by: Actor, at: string): string[] {
   const paths = [`${folderRel}/${brought.rel}`, ...(existsSync(join(root, folderRel, brought.srcRel)) ? [`${folderRel}/${brought.srcRel}`] : [])];
-  moveToTrash(root, paths, { who: whoOf(by), at, why: `${cellName}'s 3D model is its STEP saved from Niulang; the earlier Niulang export isn't needed (batch 37 s4)` });
+  moveToTrash(root, paths, { who: whoOf(by), at, why: `${cellName}'s 3D model is its STEP saved from 3D; the earlier export isn't needed (batch 37 s4)` });
   return paths;
 }
 
@@ -830,7 +830,7 @@ export async function placeOwnCell(ctx: CellContext, p: LibraryPlaceParams): Pro
   const g = cell.views.model3d?.generator;
   const st = cell.views.model3d?.stored;
   if (!g && !st) throw new Error(`${cell.name} has no 3D view to place`);
-  if (g && g.id !== FEATURE_TREE_GENERATOR) throw new Error(`${cell.name}'s 3D view is made by ${g.id}, which Niulang can't run yet`);
+  if (g && g.id !== FEATURE_TREE_GENERATOR) throw new Error(`${cell.name}'s 3D view is made by ${g.id}, which Qixi can't run yet`);
   const inputs = point.inputs;
   const vals = Object.values(inputs);
   const base = slug([cell.name, ...vals].join("-")) + (cell.revision > 1 ? `-r${cell.revision}` : "");

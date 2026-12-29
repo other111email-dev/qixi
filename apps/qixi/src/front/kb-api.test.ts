@@ -34,7 +34,7 @@ const start = async () => {
       let over = () => undefined as void;
       const ended = new Promise<void>((ok) => (over = ok));
       const stop = () => void (h.closeAllConnections(), h.close(() => over()));
-      return { port: (h.address() as AddressInfo).port, key: "k", pid: 0, ended, busy: async () => (hang ? new Promise(() => undefined) : { work: false, waits: false }), carrier: undefined as never, stop, kill: stop, tell: async (m) => void (hang && kb.name === "A" ? await new Promise(() => undefined) : say(m)) };
+      return { port: (h.address() as AddressInfo).port, key: "k", pid: 0, ended, busy: async () => (hang ? new Promise(() => undefined) : { work: false, waits: false }), carrier: undefined as never, stop, kill: stop, tell: async (m) => void (hang && kb.name === "A" ? await new Promise(() => undefined) : say(m.members)) };
     },
   });
 };
@@ -444,6 +444,7 @@ it("the key a removed person kept in one that nobody opens any more is taken awa
   const id = (await ask("Mei", { do: "own" })).made!, { config } = kbs.get(id)!, other = kbs.get("shared")!.config;
   const ids = Object.fromEntries(store.people().map((p) => [p.name, p.id]));
   for (const at of [config, other]) {
+    mkdirSync(at, { recursive: true });
     const own = { model: "m", models: [], addedAt: "2026-01-01" };
     writeFileSync(join(at, "ai.json"), JSON.stringify({ schemaVersion: 1, off: false, models: [], keys: [], people: {}, who: { mei: ids["Mei"], ann: ids["Ann"] }, aside: [], choices: { mei: { choice: "none" }, ann: { choice: "none" } }, kept: {} }));
     writeFileSync(join(at, "ai-own-keys.json"), JSON.stringify({ schemaVersion: 1, keys: Object.fromEntries(["mei", "ann"].map((p) => [`${p}|anthropic`, { addedAt: own.addedAt, sealed: "plain", data: JSON.stringify({ key: `secret-${p}` }) }])) }));

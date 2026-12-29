@@ -14,7 +14,7 @@ const tool = <S extends z.ZodRawShape>(name: string, description: string, shape:
   run: run as ToolDef["run"],
 });
 
-const APP: Record<string, string> = { zhinu: "Zhinü", niulang: "Niulang" };
+const APP: Record<string, string> = { zhinu: "Qixi", niulang: "3D" };
 const app = (a: string | undefined) => (a ? (APP[a] ?? a) : "");
 
 export function windowsText(list: ChatWindowInfo[]): string {
@@ -47,18 +47,18 @@ export function recentText(r: ChatRecent): string {
 export const CHAT_WINDOW_TOOLS: ToolDef[] = [
   tool(
     "other_chats",
-    "The person's other chat windows open on this Qixi server (Zhinü, Niulang), each with its own chat agent: which app, what is open there, whether its agent is answering, its last question. Only this person's windows. Your instructions already list them; use this if that may have changed.",
+    "The person's other chat windows open on this Qixi server (the main window, 3D pages), each with its own chat agent: which kind, what is open there, whether its agent is answering, its last question. Only this person's windows. Your instructions already list them; use this if that may have changed.",
     {},
     async (_a, ctx) => windowsText(await ctx.call("chat.windows", {})),
   ),
   tool(
     "recent_chats",
-    "Read the last exchanges (question, answer, the model that answered, tools used) of one of the person's other chat windows (window: its handle from other_chats or your instructions), or of a saved chat: a cell's (cell: its id), a Niulang cell's (niulangCell: its id) or the knowledge base's (kb: true), only the person's own exchanges there. Read-only. Use it when the person refers to something said in their other window (\"what did Niulang say about the holes?\"). Pictures come as file paths, not inline.",
+    "Read the last exchanges (question, answer, the model that answered, tools used) of one of the person's other chat windows (window: its handle from other_chats or your instructions), or of a saved chat: a cell's (cell: its id), a mechanical cell's (niulangCell: its id) or the knowledge base's (kb: true), only the person's own exchanges there. Read-only. Use it when the person refers to something said in their other window (\"what did the 3D chat say about the holes?\"). Pictures come as file paths, not inline.",
     {
       window: z.string().optional().describe("A window handle, e.g. 3f2a1c9e"),
       cell: z.string().optional().describe("A cell id, for its saved chat"),
       kb: z.boolean().optional().describe("true: the knowledge base's saved chat (no cell)"),
-      niulangCell: z.string().optional().describe("A Niulang cell id, for its saved Niulang chat"),
+      niulangCell: z.string().optional().describe("A mechanical cell's id, for its saved 3D chat"),
       limit: z.number().int().min(1).max(20).optional().describe("How many exchanges, newest last (default 5)"),
     },
     async (a, ctx) => recentText(await ctx.call("chat.recent", { ...(a.window ? { window: a.window } : {}), ...(a.cell ? { cell: a.cell } : {}), ...(a.kb ? { kb: true } : {}), ...(a.niulangCell ? { item: a.niulangCell } : {}), ...(a.limit ? { limit: a.limit } : {}) })),

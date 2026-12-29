@@ -122,7 +122,7 @@ describe("writeFabFiles (D0275)", () => {
       { layer: "F.Fab", shape: { type: "text", at: { x: 5, y: 9 }, text: "牛", size: 1, rotation: 0, mirrored: false } },
     ] };
     const res = writeFabFiles(layoutFromBoard(tb), { name: "u", layers: ["F.SilkS"] });
-    expect(res.warnings.filter((w) => /isn't in Zhinü's stroke font/.test(w))).toEqual([
+    expect(res.warnings.filter((w) => /isn't in Qixi's stroke font/.test(w))).toEqual([
       expect.stringMatching(/"织" \(U\+7EC7\).*F\.SilkS/),
       expect.stringMatching(/"女" \(U\+5973\)/),
     ]);

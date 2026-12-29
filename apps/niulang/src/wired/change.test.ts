@@ -60,5 +60,5 @@ test("Play builds what isn't built; an old build still runs where it can't be re
   expect(await go("old", good, "No Arduino tools")).toEqual([0, 0]);
   await expect(go("none", refused)).rejects.toThrow("only an owner");
   await expect(go("none", good, "No Arduino tools")).rejects.toThrow("No Arduino tools");
-  await expect(go("old", () => program("failed", [{ severity: "error", text: "expected ';'" }]))).rejects.toThrow("Knob arm didn't build: expected ';'. Zhinü's Code window");
+  await expect(go("old", () => program("failed", [{ severity: "error", text: "expected ';'" }]))).rejects.toThrow("Knob arm didn't build: expected ';'. The Code window");
 });

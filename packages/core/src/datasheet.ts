@@ -238,7 +238,7 @@ export type DatasheetDoc = z.infer<typeof DatasheetDoc>;
 export function migrateDatasheet(raw: unknown): DatasheetDoc {
   const r = { ...(raw as Record<string, unknown>) };
   const v = Number(r["datasheetSchemaVersion"] ?? 1);
-  if (v > DATASHEET_SCHEMA_VERSION) throw new Error(`Datasheet reading schema ${v} is newer than this Zhinü (${DATASHEET_SCHEMA_VERSION})`);
+  if (v > DATASHEET_SCHEMA_VERSION) throw new Error(`Datasheet reading schema ${v} is newer than this Qixi (${DATASHEET_SCHEMA_VERSION})`);
   if (v < 2) {
     r["drawings"] ??= [];
     r["revisions"] ??= [];

@@ -49,7 +49,7 @@ export const MATE_TOOLS: NiulangTool[] = [
   {
     name: "niulang_mate_add",
     method: "mate.add",
-    description: "Add a mate, with your reason. In Auto mode (the person's Agent changes setting, the default) it is kept and the parts move now; in Manual mode it is stored as your proposal (dashed on its row in Niulang's Items) and the parts move only once the person keeps it. Give the mate from niulang_mate_propose or niulang_mate_suggest and a `reason` in words.",
+    description: "Add a mate, with your reason. In Auto mode (the person's Agent changes setting, the default) it is kept and the parts move now; in Manual mode it is stored as your proposal (dashed on its row in the 3D window's Items) and the parts move only once the person keeps it. Give the mate from niulang_mate_propose or niulang_mate_suggest and a `reason` in words.",
     input: { assembly: ASM, mate: DRAFT, reason: z.string().describe("Why this mate, in words the person reads") },
     run: async ({ assembly, mate, reason }, call) => {
       const r = await call("mate.add", { assembly: String(assembly), mate: { ...(mate as object), reason: String(reason) } as never });

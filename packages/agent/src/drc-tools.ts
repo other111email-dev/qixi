@@ -30,12 +30,12 @@ async function lastRun(ctx: ToolContext): Promise<DrcRunResult> {
   return r;
 }
 
-const CHECKS = "clearance, shorting_items, track_width, annular_width, drill_out_of_range, via_diameter, hole_clearance, hole_to_hole, copper_edge_clearance, silk_edge_clearance, courtyards_overlap, silk_over_copper, unconnected_items, track_dangling, via_dangling, length_out_of_range, copper_sliver; where tracks meet their net (Zhinü's own): acid_trap, track_end_off_pad, track_pad_overlap; IC/general: width, spacing, enclosure, area; LVS: lvs_open, lvs_short, missing_footprint, extra_footprint, net_conflict";
+const CHECKS = "clearance, shorting_items, track_width, annular_width, drill_out_of_range, via_diameter, hole_clearance, hole_to_hole, copper_edge_clearance, silk_edge_clearance, courtyards_overlap, silk_over_copper, unconnected_items, track_dangling, via_dangling, length_out_of_range, copper_sliver; where tracks meet their net (Qixi's own): acid_trap, track_end_off_pad, track_pad_overlap; IC/general: width, spacing, enclosure, area; LVS: lvs_open, lvs_short, missing_footprint, extra_footprint, net_conflict";
 
 export const DRC_TOOLS: ToolDef[] = [
   tool(
     "run_drc",
-    `Run Zhinü's own design rule check and LVS on the open cell's layout (its layout database, else its .kicad_pcb, else its board), by plain code, no KiCad needed. Rules come from the layout's technology (a fab's or a PDK's limits), the KiCad project (.kicad_pro board setup and net classes, .kicad_dru custom rules) and the cell's knowledge (current, voltage, length facts); every finding names its rule and where the rule came from. LVS compares the copper (what actually touches) with the schematic: open nets, shorts, missing or extra parts. Checks: ${CHECKS}. The result shows in the layout view's Check panel for the person, and stays as the cell's last check. sample "gf180" checks a GF180MCU IC cell made to break each rule (to see the IC side).`,
+    `Run Qixi's own design rule check and LVS on the open cell's layout (its layout database, else its .kicad_pcb, else its board), by plain code, no KiCad needed. Rules come from the layout's technology (a fab's or a PDK's limits), the KiCad project (.kicad_pro board setup and net classes, .kicad_dru custom rules) and the cell's knowledge (current, voltage, length facts); every finding names its rule and where the rule came from. LVS compares the copper (what actually touches) with the schematic: open nets, shorts, missing or extra parts. Checks: ${CHECKS}. The result shows in the layout view's Check panel for the person, and stays as the cell's last check. sample "gf180" checks a GF180MCU IC cell made to break each rule (to see the IC side).`,
     {
       checks: z.array(z.string()).optional().describe("Only these checks (names above); default all"),
       lvs: z.boolean().default(true).describe("Also compare with the schematic (PCB)"),
@@ -100,7 +100,7 @@ export const DRC_TOOLS: ToolDef[] = [
   ),
   tool(
     "get_drc_rules",
-    "The rules the check uses for the open cell, one per line, each with its value, the layers / nets / condition it applies to, why, and where it came from; custom rules Zhinü can't read yet are listed as NOT APPLIED with the reason. To change a knowledge rule change the knowledge (get_layout_rules, add_knowledge); KiCad project rules change in the project.",
+    "The rules the check uses for the open cell, one per line, each with its value, the layers / nets / condition it applies to, why, and where it came from; custom rules Qixi can't read yet are listed as NOT APPLIED with the reason. To change a knowledge rule change the knowledge (get_layout_rules, add_knowledge); KiCad project rules change in the project.",
     { sample: z.enum(["gf180"]).optional() },
     async ({ sample }, ctx) => (await ctx.call("layout.drc.rules", sample ? { sample } : {})).text,
   ),

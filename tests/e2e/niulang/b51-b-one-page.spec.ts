@@ -83,7 +83,7 @@ test("a part, an assembly and a drawing: every window opens in the one page, no 
   await unfold(/^Plate/);
   const drawingRow = row(/^Drawing/);
   await expect(drawingRow).toHaveCount(1, { timeout: 30_000 });
-  await expect(drawingRow).not.toContainText("in Niulang");
+  await expect(drawingRow).not.toContainText("in 3D");
   await drawingRow.click();
   const win = page.getByTestId("drawing-window");
   await expect(win.locator("svg").first()).toBeVisible({ timeout: 60_000 });

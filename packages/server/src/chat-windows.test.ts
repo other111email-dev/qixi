@@ -1,6 +1,6 @@
 /**
  * A person's chat windows know about each other (D0290) and can read each other (D0291), batch 12 item 8: two
- * connections as Ben (a Zhinü window with a design open, a second window that says it is Niulang's) and one as
+ * connections as Ben (a Qixi window with a design open, a second window that says it is Niulang's) and one as
  * another person. A scripted stand-in for a local model server (OpenAI-compatible); no real model, no network.
  * Niulang's own view in the list is tested with its add-on in packages/kb-niulang/src/chat-windows.test.ts.
  */
@@ -78,16 +78,16 @@ describe("a person's chat windows (D0290, D0291)", () => {
     script = [{ content: "Ada's answer." }];
     await ask(other, "Ada's secret question about R1?");
 
-    // Ben asks in the Zhinü window: its agent is told about his Niulang window (nothing asked there yet), not Ada's.
+    // Ben asks in the Qixi window: its agent is told about his 3D window (nothing asked there yet), not Ada's.
     script = [{ content: "C1 is 100 nF, so the corner is about 1.6 kHz." }];
     let before = requests.length;
     await ask(zw, "What is the filter's corner frequency?");
-    expect(system(before)).toContain(`Niulang window \`${nh}\``);
+    expect(system(before)).toContain(`3D window \`${nh}\``);
     expect(system(before)).toContain("no chat there yet");
     expect(system(before)).not.toContain(ah);
     expect(system(before)).not.toContain(`window \`${zh}\``); // not its own window
 
-    // Ben asks in the Niulang window: told what the Zhinü window has open and its last question; reads it with the tool.
+    // Ben asks in the 3D window: told what the Qixi window has open and its last question; reads it with the tool.
     script = [
       { content: null, tool_calls: [{ id: "r0", type: "function", function: { name: "find_tools", arguments: '{"names":["recent_chats"]}' } }] },
       { content: null, tool_calls: [{ id: "r1", type: "function", function: { name: "recent_chats", arguments: JSON.stringify({ window: zh }) } }] },
@@ -96,13 +96,13 @@ describe("a person's chat windows (D0290, D0291)", () => {
     before = requests.length;
     const events = await ask(nw, "What did my schematic chat say about the filter?");
     const ctx = system(before);
-    expect(ctx).toContain(`Zhinü window \`${zh}\``);
+    expect(ctx).toContain(`Qixi window \`${zh}\``);
     expect(ctx).toContain('open: design "Test design: rc_filter" (`fixture/rc_filter`)');
     expect(ctx).toContain('last asked "What is the filter\'s corner frequency?"');
     expect(ctx).not.toContain("Ada");
     const read = events.findLast((e) => e.type === "tool_result") as Extract<ChatEvent, { type: "tool_result" }>;
     expect(read.isError).toBe(false);
-    expect(read.text).toContain(`From Zhinü window ${zh}`);
+    expect(read.text).toContain(`From Qixi window ${zh}`);
     expect(read.text).toContain("Read-only, by fake-7b");
     expect(read.text).toContain("Ben asked: What is the filter's corner frequency?");
     expect(read.text).toContain("answered by fake-7b: C1 is 100 nF, so the corner is about 1.6 kHz.");
@@ -141,7 +141,7 @@ describe("a person's chat windows (D0290, D0291)", () => {
 
   it("words: a few lines, working windows say so", () => {
     const text = windowsContext([{ window: "3f2a1c9e", app: "niulang", open: "assembly ECC83 in enclosure (`ecc83-in-enclosure`)", working: true, exchanges: 2, lastQuestion: "does the board fit?", lastAt: "2026-11-26T21:58:00Z", model: "fake-7b" }])!;
-    expect(text).toContain("Niulang window `3f2a1c9e`; open: assembly ECC83 in enclosure (`ecc83-in-enclosure`); its chat agent (fake-7b) is answering now; asked \"does the board fit?\"\n");
+    expect(text).toContain("3D window `3f2a1c9e`; open: assembly ECC83 in enclosure (`ecc83-in-enclosure`); its chat agent (fake-7b) is answering now; asked \"does the board fit?\"\n");
     expect(text).not.toMatch(/ ago|just now/); // told again whenever this changes (Q0091)
     expect(text.split("\n").length).toBe(3);
     expect(windowsContext([])).toBeUndefined();

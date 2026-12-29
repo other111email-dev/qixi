@@ -20,11 +20,11 @@ const mm = (nm: number) => `${+(nm / 1e6).toFixed(4)} mm`;
 export const TECHNOLOGY_TOOLS: ToolDef[] = [
   tool(
     "technology_list",
-    "The technologies (fab processes, chip PDKs, mechanical processes) a cell can be made in: Zhinü's shipped ones (JLC 2 / 4 / 6 layer, GF180MCU, JLCCNC sheet metal) and the knowledge base's own (technologies/<id>/ in the knowledge base: README.md + technology.json, Qixi Q0010; seeded with copies of the shipped ones, D0449; a copy with a shipped id used in its place), each with when its rules were last checked against their source, how many proposals are open, and a PDK's pin (installed here or where to get it). Kinds the layout doesn't read (sheet-metal: Niulang's base flange takes it as `technology`) are listed apart.",
+    "The technologies (fab processes, chip PDKs, mechanical processes) a cell can be made in: Qixi's shipped ones (JLC 2 / 4 / 6 layer, GF180MCU, JLCCNC sheet metal) and the knowledge base's own (technologies/<id>/ in the knowledge base: README.md + technology.json, Qixi Q0010; seeded with copies of the shipped ones, D0449; a copy with a shipped id used in its place), each with when its rules were last checked against their source, how many proposals are open, and a PDK's pin (installed here or where to get it). Kinds the layout doesn't read (sheet-metal: the 3D base flange takes it as `technology`) are listed apart.",
     {},
     async (_a, ctx) => {
       const r = await ctx.call("layout.technology.list", {});
-      const lines = r.technologies.map((t) => `${t.id}: ${t.name} (${t.kind}, ${t.copper} conductor layers${t.stackup ? `, ${t.stackup}` : ""}, ${t.rules} rules; ${t.where}${t.shipped ? `, copy of Zhinü's v${t.shipped.version}${t.shipped.edited ? ", edited" : ""}${t.shipped.newer ? `; Zhinü now ships v${t.shipped.newer}: review the difference (technology_update)` : t.shipped.differs ? "; Zhinü's shipped file has changed since: review the difference (technology_update)" : ""}` : t.replacesShipped ? ", replaces Zhinü's" : ""}${t.openProposals ? `; ${t.openProposals} open proposals` : ""}${t.pin ? `; pinned to ${t.pin.name} @ ${t.pin.version}: ${t.pdk?.installed ? `installed at ${t.pdk.path}` : `not installed here: get it at ${t.pdk?.where ?? t.pin.version}`}` : ""}). ${t.checked.line}`);
+      const lines = r.technologies.map((t) => `${t.id}: ${t.name} (${t.kind}, ${t.copper} conductor layers${t.stackup ? `, ${t.stackup}` : ""}, ${t.rules} rules; ${t.where}${t.shipped ? `, copy of Qixi's v${t.shipped.version}${t.shipped.edited ? ", edited" : ""}${t.shipped.newer ? `; Qixi now ships v${t.shipped.newer}: review the difference (technology_update)` : t.shipped.differs ? "; Qixi's shipped file has changed since: review the difference (technology_update)" : ""}` : t.replacesShipped ? ", replaces Qixi's" : ""}${t.openProposals ? `; ${t.openProposals} open proposals` : ""}${t.pin ? `; pinned to ${t.pin.name} @ ${t.pin.version}: ${t.pdk?.installed ? `installed at ${t.pdk.path}` : `not installed here: get it at ${t.pdk?.where ?? t.pin.version}`}` : ""}). ${t.checked.line}`);
       const others = (r.others ?? []).map((o) => `${o.id}: ${o.name} (${o.kind}${o.version ? ` v${o.version}` : ""}; ${o.where}; not for the layout: read by the tool that knows ${o.kind})`);
       return [...lines, ...(others.length ? ["Other kinds:", ...others] : [])].join("\n");
     },
@@ -35,12 +35,12 @@ export const TECHNOLOGY_TOOLS: ToolDef[] = [
     { id: z.string() },
     async ({ id }, ctx) => {
       const r = await ctx.call("layout.technology.get", { id });
-      return `${r.where === "kb" ? `Knowledge base file ${r.path}` : "Zhinü's shipped file"}. ${r.checked.line}\n${r.text}`;
+      return `${r.where === "kb" ? `Knowledge base file ${r.path}` : "Qixi's shipped file"}. ${r.checked.line}\n${r.text}`;
     },
   ),
   tool(
     "technology_copy",
-    "Copy a technology into the knowledge base, to edit or add to: as `id` (a new technology, e.g. for another fab), or the same id (the knowledge base's copy is then used in place of Zhinü's).",
+    "Copy a technology into the knowledge base, to edit or add to: as `id` (a new technology, e.g. for another fab), or the same id (the knowledge base's copy is then used in place of Qixi's).",
     { from: z.string(), id: z.string().optional(), name: z.string().optional(), why: z.string() },
     async ({ from, id, name, why }, ctx) => {
       const r = await ctx.call("layout.technology.save", { from, ...(id ? { id } : {}), ...(name ? { name } : {}), why });
@@ -107,7 +107,7 @@ export const TECHNOLOGY_TOOLS: ToolDef[] = [
   ),
   tool(
     "technology_update",
-    "A seeded copy of one of Zhinü's technologies (technologies/ in the knowledge base, D0449) against the version Zhinü ships now (D0466): what taking it would change, rule by rule. With take, the copy becomes Zhinü's file whole (order reviews kept on rules still there; the old copy kept in _kb/local/migrations/); only when the person's Agent changes is Auto, otherwise tell the person the differences and let them take it (Files → technologies/<id>.tech.json → Review). A copy edited here needs replace_edits too. Boards keep their own copy.",
+    "A seeded copy of one of Qixi's technologies (technologies/ in the knowledge base, D0449) against the version Qixi ships now (D0466): what taking it would change, rule by rule. With take, the copy becomes Qixi's file whole (order reviews kept on rules still there; the old copy kept in _kb/local/migrations/); only when the person's Agent changes is Auto, otherwise tell the person the differences and let them take it (Files → technologies/<id>.tech.json → Review). A copy edited here needs replace_edits too. Boards keep their own copy.",
     { id: z.string(), take: z.boolean().optional(), replace_edits: z.boolean().optional() },
     async ({ id, take, replace_edits }, ctx) => {
       const r = await ctx.call("layout.technology.update", { id, ...(take ? { take: true } : {}), ...(replace_edits ? { replaceEdits: true } : {}) });

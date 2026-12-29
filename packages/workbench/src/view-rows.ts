@@ -33,7 +33,7 @@ export const CELL_VIEW_APP: Record<CellViewKey, QixiApp | "both"> = { schematic:
 export const opensIn = (k: CellViewKey, app: QixiApp) => CELL_VIEW_APP[k] === app || CELL_VIEW_APP[k] === "both";
 /** Niulang's views that open in Zhinü's page: in its 3D window (batch 50, Q0090), an assembly with a breadboard too (Q0099), a drawing in its own window (Q0100). */
 export const IN_ZHINU_TOO: ReadonlySet<CellViewKey> = new Set<CellViewKey>(["3d", "assembly", "drawing"]);
-export const APP_WORD: Record<QixiApp, string> = { zhinu: "Zhinü", niulang: "Niulang" };
+export const APP_WORD: Record<QixiApp, string> = { zhinu: "the main window", niulang: "3D" };
 
 /** The row keys: `view:<key>`, and Add a view…. */
 export const VIEW_ROW = "view:";

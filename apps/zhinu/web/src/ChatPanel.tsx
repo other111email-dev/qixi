@@ -27,6 +27,7 @@ const STEP_CARD_TOOLS = new Set(["make_steps", "show_probe", "create_walkthrough
 import { asBuiltStore } from "./unit/asbuilt.ts";
 import { unitStore } from "./unit/store.ts";
 import { useInspected } from "./inspect.ts";
+import { THREE_D_ADDON } from "./three-d-open.ts";
 import { MarkedPhoto, markedImage, type PhotoMark } from "./PhotoMarks.tsx";
 import { askInChat, askStore, chipOf, type ChatRef, refAttachment } from "./ask-about.tsx";
 import { showOnSchematic } from "./show.ts";
@@ -35,12 +36,14 @@ import { chatStore as store, zhinuChatHost, zhinuChatInk } from "./chat-host.ts"
 /** The first thing a person sees in the chat: no model needed, so it works offline (D0035). */
 
 /** `server`: signed in on a Qixi elsewhere, whose folders aren't this person's. */
-function welcome(km: Keymap, voice = false, needsModel = false, o: { noAi?: string | undefined; looks?: boolean; server?: boolean } = {}): string {
+function welcome(km: Keymap, voice = false, needsModel = false, o: { noAi?: string | undefined; looks?: boolean; server?: boolean; threeD?: boolean } = {}): string {
+  // What Qixi is for, first (Q0230): both kinds of design in this one chat; 3D is an add-on, so only while it is on.
+  const what = `Draw circuits${o.threeD ? " and design 3D parts" : ""} here`;
   const k = (a: EditAction) => (km[a].length ? km[a].map((c) => `**${showCombo(c)}**`).join(" / ") : "*(no key)*");
   // Somebody invited to look (Q0079): nothing here offers them an edit.
   if (o.looks)
     return [
-      "**Welcome to Zhinü.** You're here to look: open anything, and ask. You can't change the designs.",
+      `**Welcome to Qixi.** You're here to look: open a circuit${o.threeD ? " or a 3D part" : ""} and ask about it. You can't change anything.`,
       "",
       touchScreen ? "- tap to select · one finger to pan · pinch to zoom" : `- click to select · drag empty paper to pan · scroll to zoom · ${k("help")} all keys`,
       "- type **/why** (everything known about the selection), **/play** (walkthroughs), **/help**: no AI needed",
@@ -49,7 +52,7 @@ function welcome(km: Keymap, voice = false, needsModel = false, o: { noAi?: stri
   // Phones and tablets: no keyboard, so the schematic shows an edit toolbar instead (D0050).
   if (touchScreen)
     return [
-      `**Welcome to Zhinü.** Edit with the ${phoneLayout() ? "tools under **Select** at the bottom" : "toolbar above the schematic"}, or ask me anything.`,
+      `**Welcome to Qixi.** ${what}: ask me, or use the ${phoneLayout() ? "tools under **Select** at the bottom" : "toolbar above the schematic"}.`,
       "",
       "- tap to select · one finger to pan · pinch to zoom",
       "- **＋ Part** · **Wire** · **Label** · **⚠ Check** (electrical rules)",
@@ -60,7 +63,7 @@ function welcome(km: Keymap, voice = false, needsModel = false, o: { noAi?: stri
       "**From other tools:** **Add a cell…** (in the Workspace, or a window's cell list) → **Import from another tool** reads KiCad and Altium files and netlists from OrCAD, PADS, Virtuoso…",
     ].join("\n");
   return [
-    "**Welcome to Zhinü.** There are no edit buttons: you use a few keys, and you can ask me anything.",
+    `**Welcome to Qixi.** ${what}: ask me, or use a few keys.`,
     "",
     `- ${k("addPart")} add a part · ${k("wire")} draw a wire · ${k("label")} net label`,
     `- click to select, drag to move · ${k("rotate")} rotate · ${k("remove")} delete`,
@@ -70,7 +73,7 @@ function welcome(km: Keymap, voice = false, needsModel = false, o: { noAi?: stri
     "",
     ...(needsModel ? ["", "**To chat with me, first choose a model:** click the model under the message box (a local model, Claude Code, or Anthropic). The keys above work without one."] : o.noAi ? ["", o.noAi] : []),
     "",
-    "Forgot a key, or want different ones? Just ask: *“how do I draw a wire?”*, *“make wire Ctrl+W”*. I can also do edits for you: *“add a 10k pull-up on R3”*, *“start a new cell called preamp”*, *“export this to KiCad”*.",
+    `Forgot a key, or want different ones? Just ask: *“how do I draw a wire?”*, *“make wire Ctrl+W”*. I can also do edits for you: *“add a 10k pull-up on R3”*, *“${o.threeD ? "make a box for this board" : "start a new cell called preamp"}”*, *“export this to KiCad”*.`,
     "",
     `**From other tools:** drop KiCad or Altium files (or a netlist from OrCAD, PADS, Virtuoso…) on the window, ${o.server ? "or " : ""}pick **Add a cell…** → **Import from another tool** (in the Workspace or a window's cell list; ${k("importFrom")})${o.server ? "" : ", or ask me: *“import the Altium project in ~/Downloads/board”*"}. **Export for another tool** (${k("exportFor")}) goes the other way.`,
   ].join("\n");
@@ -206,13 +209,13 @@ export function ChatPanel() {
   /** /phone (D0145, Q0058): a one-time sign-in link for a phone of this person's own (the owner only), as a QR code to scan with the phone. */
   const phone: SlashCommand = {
     name: "phone",
-    help: "a QR code that opens Zhinü on a phone on this Wi-Fi",
+    help: "a QR code that opens Qixi on a phone on this Wi-Fi",
     async run(_args, ctx) {
       prep(ctx.typed);
       if (!client) return { error: "This page isn't connected to a Qixi server, so there is nothing for a phone to open." };
       const r = await client.call("access.phone", {});
       if (!r.enabled) return { text: r.hint };
-      ctx.say({ kind: "custom", type: "qr", data: { svg: r.qrSvg, text: `${r.fingerprint ? `Scan with the phone (same Wi-Fi), or open **${r.url}**. The phone warns about the certificate once: it's Zhinü's own (SHA-256 ${r.fingerprint.slice(0, 23)}…); accept it.` : `Scan with the phone, or open **${r.url}**.`} The link works once, for a day, and signs that phone in as you; sign it out in Settings, under People and devices.` } });
+      ctx.say({ kind: "custom", type: "qr", data: { svg: r.qrSvg, text: `${r.fingerprint ? `Scan with the phone (same Wi-Fi), or open **${r.url}**. The phone warns about the certificate once: it's Qixi's own (SHA-256 ${r.fingerprint.slice(0, 23)}…); accept it.` : `Scan with the phone, or open **${r.url}**.`} The link works once, for a day, and signs that phone in as you; sign it out in Settings, under People and devices.` } });
     },
   };
   /** Everything else (/check, /why, /play, /help, …, and unknown commands): the design's commands (chat-commands.ts). */
@@ -296,7 +299,7 @@ export function ChatPanel() {
         <div className="chat-head"><span className="chat-who">{src.mode === "connecting" ? "Connecting…" : "No chat offline"}</span><UnitChip /></div>
         <div className="chat-list">
           <Markdown className="msg msg-ai chat-welcome" text={welcome(keymap)} />
-          <p className="muted">The chat needs the session server (start Zhinü from the app menu or with <code>pnpm --filter @zhinu/web dev</code>). The keys above work without it.</p>
+          <p className="muted">The chat needs the session server (start Qixi from the app menu or with <code>pnpm --filter @zhinu/web dev</code>). The keys above work without it.</p>
         </div>
       </div>
     );
@@ -326,7 +329,7 @@ export function ChatPanel() {
       historyKey={src.designId ? "zhinu" : undefined}
       historyNote="Above: this chat so far (saved in the knowledge base's chat/ folder). Asking goes on with it; ☰ has your other chats and New chat."
       {...(src.me?.id ? { person: src.me.id } : {})}
-      welcome={welcome(keymap, !!voiceOk?.available, owner && !picked && !!status && !status.config.model && status.config.provider === "openai-compatible", { noAi: noAiWords(mine), looks: looksOnly(client), server: amongOthers(client?.hello.access) })}
+      welcome={welcome(keymap, !!voiceOk?.available, owner && !picked && !!status && !status.config.model && status.config.provider === "openai-compatible", { noAi: noAiWords(mine), looks: looksOnly(client), server: amongOthers(client?.hello.access), threeD: z.has(THREE_D_ADDON) })}
       // The tour in this chat (Q0127), once an AI can answer.
       welcomeActions={aiReady ? [{ label: "Show me round", ask: "Start the Qixi tour" } satisfies ChatAction] : []}
       hideWelcome={owner && settings}

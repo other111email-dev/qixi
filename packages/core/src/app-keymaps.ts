@@ -149,7 +149,7 @@ export const DRAW_ACTIONS = {
   drawShowChat: { label: "Drawing: Show the chat", keys: ["enter"] },
   // Qixi Q0088: a stroke started on Niulang's 3D window is in 3D, whichever Draw is on; while drawing, Shift+D makes the
   // next ones flat, and back (Q0035's key; the id is older than the words, people's own keys name it). Shift+D outside Draw is still Niulang's Draft (picked faces); nothing to draft while drawing.
-  drawFaces: { label: "Drawing: on Niulang's 3D window, in 3D / flat (switch)", keys: ["shift+d"] },
+  drawFaces: { label: "Drawing: on a 3D window, in 3D / flat (switch)", keys: ["shift+d"] },
 } as const satisfies ActionTable;
 export type DrawAction = keyof typeof DRAW_ACTIONS;
 
@@ -159,9 +159,9 @@ export type DrawAction = keyof typeof DRAW_ACTIONS;
 export const KEYMAP_APPS = ["zhinu", "niulang", "layout", "draw"] as const;
 export type KeymapApp = (typeof KEYMAP_APPS)[number];
 export const ACTIONS_OF: Record<KeymapApp, ActionTable> = { zhinu: EDIT_ACTIONS, niulang: NIULANG_ACTIONS, layout: LAYOUT_ACTIONS, draw: DRAW_ACTIONS };
-export const APP_NAMES: Record<KeymapApp, string> = { zhinu: "Zhinü", niulang: "Niulang", layout: "Zhinü's layout editor", draw: "Drawing (both apps)" };
+export const APP_NAMES: Record<KeymapApp, string> = { zhinu: "Schematic", niulang: "3D", layout: "Layout", draw: "Drawing" };
 /** Where an app's defaults come from, in words (the index's Reset button, the agent's reset_hotkeys). */
-export const DEFAULTS_OF: Record<KeymapApp, string> = { zhinu: "KiCad's", niulang: "Niulang's", layout: "Zhinü's (KiCad's and KLayout's letters)", draw: "the draw tool's (U undo, R redo, C clear, …)" };
+export const DEFAULTS_OF: Record<KeymapApp, string> = { zhinu: "KiCad's", niulang: "Qixi's own", layout: "Qixi's own (KiCad's and KLayout's letters)", draw: "the draw tool's (U undo, R redo, C clear, …)" };
 
 /**
  * Actions an app no longer has: a person's own keys for them are dropped (read as if never set, and left out of the
@@ -230,7 +230,7 @@ export function checkAppKeymaps(patch: unknown, cur: Prefs["keymaps"] = {}): Non
   if (!patch || typeof patch !== "object" || Array.isArray(patch)) throw new Error("keymaps is { <app>: { <action>: [keys] } }");
   const out: NonNullable<Prefs["keymaps"]> = { ...cur };
   for (const [app, map] of Object.entries(patch as Record<string, unknown>)) {
-    if (app === "zhinu") throw new Error("Zhinü's keys are in keymap, not keymaps");
+    if (app === "zhinu") throw new Error("The schematic's keys are in keymap, not keymaps");
     if (!(KEYMAP_APPS as readonly string[]).includes(app)) throw new Error(`No app "${app}" with keys (${KEYMAP_APPS.join(", ")})`);
     if (!map || typeof map !== "object" || Array.isArray(map)) throw new Error(`keymaps.${app} is { <action>: [keys] }`);
     const table = ACTIONS_OF[app as KeymapApp];

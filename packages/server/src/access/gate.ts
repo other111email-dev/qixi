@@ -103,12 +103,13 @@ export class Gate {
   private readonly with: SignInWith | undefined;
 
   /** `endpoints`: a made-up service's, for tests. */
-  constructor(o: { signIn?: boolean; store?: AccessStore; server?: ServerMode | undefined; endpoints?: Endpoints } = {}) {
+  /** `behind`: a process that has a front before it, which has the services' settings and people's accounts. */
+  constructor(o: { signIn?: boolean; store?: AccessStore; server?: ServerMode | undefined; endpoints?: Endpoints; behind?: true } = {}) {
     if (o.server && o.signIn === false) throw new Error("A Qixi server never runs without sign-in (QIXI_SERVER=1, Q0059)");
     this.server = o.server;
     this.signIn = !!o.signIn || !!o.server;
     this.store = o.store ?? new AccessStore();
-    this.with = o.server && new SignInWith({ origin: o.server.origin, settings: new ServiceSettings(this.store.dir), now: this.store.now, ...(o.endpoints ? { endpoints: o.endpoints } : {}) });
+    this.with = o.behind || !o.server ? undefined : new SignInWith({ origin: o.server.origin, settings: new ServiceSettings(this.store.dir), now: this.store.now, ...(o.endpoints ? { endpoints: o.endpoints } : {}) });
     this.store.signInOff = !this.signIn;
     this.store.onChange = () => this.onChange();
     this.store.onAsks = () => this.tellAsking();
@@ -151,7 +152,7 @@ export class Gate {
     return this.asking()?.waiting.length ?? 0;
   }
   private askingWas = 0;
-  private tellAsking(): void {
+  protected tellAsking(): void {
     const n = this.waiting();
     if (n !== this.askingWas) this.onAsking((this.askingWas = n));
   }
@@ -222,7 +223,7 @@ export class Gate {
     return access;
   }
 
-  private find(req: IncomingMessage): Access | undefined {
+  protected find(req: IncomingMessage): Access | undefined {
     if (!this.signIn && isLocal(req)) return localHost(req.headers.host) ? { via: "open" } : undefined;
     // A program here: never a page (a browser sends Origin on a WebSocket) and never through a proxy.
     const bearer = /^Bearer ([\w-]{43})$/.exec(req.headers.authorization ?? "")?.[1];

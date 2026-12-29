@@ -64,7 +64,7 @@ export function writeFabFiles(db: Layout, opts: GerberWriteOptions = {}): FabWri
   // quiet board with parts missing (batch 38 b1, Q0041).
   const padless = padlessNote(board);
   if (padless) warnings.unshift(padless);
-  const text = [`Wrote ${files.length} fab files for ${name} (Gerber X2 + Excellon, from Zhinü's own writers):`, ...files.map((f) => `- ${f.name}: ${f.summary}`), ...(warnings.length ? ["Notes:", ...warnings.map((w) => `- ${w}`)] : [])].join("\n");
+  const text = [`Wrote ${files.length} fab files for ${name} (Gerber X2 + Excellon, from Qixi's own writers):`, ...files.map((f) => `- ${f.name}: ${f.summary}`), ...(warnings.length ? ["Notes:", ...warnings.map((w) => `- ${w}`)] : [])].join("\n");
   return { technology: kind, files, warnings, text };
 }
 

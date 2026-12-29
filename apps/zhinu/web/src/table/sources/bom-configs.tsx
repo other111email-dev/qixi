@@ -724,7 +724,7 @@ function printBoms(name: string, boms: { config: string; lines: ConfigBomLine[];
     .map((b) => `<h2>${esc(name)} · ${esc(b.config)}</h2><table><tr><th>Refs</th><th>Qty</th><th>Part</th><th>Value</th><th>Footprint</th><th>MPN</th></tr>${b.lines.map((l) => `<tr><td>${esc(lineRefs(l))}</td><td>${l.qty}</td><td>${esc(l.part)}</td><td>${esc(l.config ? `${l.value} · ${l.config}` : l.value)}</td><td>${esc(l.footprint)}</td><td>${esc(l.mpn)}</td></tr>`).join("")}</table>${b.checks.length ? `<p>Check before ordering:</p><ul>${b.checks.map((c) => `<li>${esc(c)}</li>`).join("")}</ul>` : ""}`)
     .join("")}`;
   const w = window.open("", "_blank");
-  if (!w) return toast("The browser blocked the print window: allow pop-ups for Zhinü, or export CSV.");
+  if (!w) return toast("The browser blocked the print window: allow pop-ups for Qixi, or export CSV.");
   w.document.write(html);
   w.document.close();
   w.focus();

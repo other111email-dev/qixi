@@ -76,7 +76,7 @@ function inThread(job: MakeJob, ms: number): Promise<MakeReply> {
     const no = (error: string) => done({ ok: false, error, refused: true });
     const timer = setTimeout(() => no(`it took over ${Math.round(ms / 1000)} s and was stopped`), ms);
     w.on("message", done);
-    w.on("error", (e: Error & { code?: string }) => no(e.code === "ERR_WORKER_OUT_OF_MEMORY" ? "it takes more memory than Niulang gives it" : `the check stopped: ${e.message}`));
+    w.on("error", (e: Error & { code?: string }) => no(e.code === "ERR_WORKER_OUT_OF_MEMORY" ? "it takes more memory than Qixi gives it" : `the check stopped: ${e.message}`));
     w.on("exit", (code) => no(`the check stopped (exit ${code})`));
   });
 }

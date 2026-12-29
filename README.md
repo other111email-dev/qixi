@@ -1,23 +1,20 @@
 # 七夕 Qixi
 
-Qixi is a suite of two design tools that share one knowledge base:
+Qixi is one app for designing electronics and the mechanics around it, on one knowledge base: schematics, board layout and simulation, and 3D for the parts, enclosures and assemblies the boards go in.
 
-- **织女 Zhinü** ("zhee-nyoo", the weaver): a schematic and PCB layout editor.
-- **牛郎 Niulang** ("nyoh-lahng", the cowherd): mechanical CAD for the parts, enclosures and assemblies the boards go in.
-
-The names come from the festival on which the weaver girl and the cowherd meet. In Qixi, the knowledge base is the bridge between the two tools.
+The name is the festival on which the weaver girl, 织女 Zhinü ("zhee-nyoo"), and the cowherd, 牛郎 Niulang ("nyoh-lahng"), meet. They live in the app as its two companions. In the source code the electronics side is called `zhinu` and the 3D side `niulang`.
 
 Qixi is **AI-native**: any AI app can work in it with you, and every change records who made it. But it **works fully offline and without AI**: everything you do by hand needs no model and no network.
 
 **Status: beta (0.2.0-beta.2).** Expect rough edges, missing pieces and file format changes (each one comes with a migration). See [RELEASE-NOTES.md](RELEASE-NOTES.md) for what is in it.
 
-## What each tool does today
+## What it does today
 
-**Zhinü** draws and checks schematics, imports and exports KiCad, imports Altium, OrCAD and PADS schematics, and has its own layout editor with design rule checks and Gerber and drill output. It runs simulations with ngspice and shows the waveforms. Add-ons cover system-level designs (boards and cables as blocks), units by serial number, a lab bench for instruments, fault tables (FMEA), and bring-up and diagnosis.
+**Schematic, layout and simulation.** It draws and checks schematics, imports and exports KiCad, imports Altium, OrCAD and PADS schematics, and has its own layout editor with design rule checks and Gerber and drill output. It runs simulations with ngspice and shows the waveforms. Add-ons cover system-level designs (boards and cables as blocks), units by serial number, a lab bench for instruments, fault tables (FMEA), and bring-up and diagnosis.
 
-**Niulang** models parts from sketches and features on exact geometry (OpenCascade), imports and exports STEP, and builds assemblies with mates, motion and clash checks. It also has sheet metal, 2D drawings, cable routes and a check that a Zhinü board fits its enclosure. It is younger than Zhinü.
+**3D.** It models parts from sketches and features on exact geometry (OpenCascade), imports and exports STEP, and builds assemblies with mates, motion and clash checks. It also has sheet metal, 2D drawings, cable routes and a check that a board fits its enclosure. 3D is younger than the rest.
 
-Both tools are one app, served by one Qixi server (`/niulang/` is Niulang's own page, from before). They work on the same knowledge base folder and share one session, one history and one chat. The installed Qixi is that same server in a desktop app.
+It is all one app, served by one Qixi server (`/niulang/` is 3D on a page of its own, from before), with one knowledge base folder, one session, one history and one chat. The installed Qixi is that same server in a desktop app.
 
 ## Key ideas
 
@@ -32,13 +29,13 @@ Both tools are one app, served by one Qixi server (`/niulang/` is Niulang's own 
 
 Download **Qixi Setup** for your computer (Windows, Mac or Linux) from the [release page](https://github.com/other111email-dev/qixi/releases) and open it. Setup installs Qixi for you (no administrator rights, no Node, KiCad or ngspice needed) and can connect your AI app to it. [INSTALL.md](INSTALL.md) has the steps: which file to pick, opening it the first time (the Setups aren't signed yet), where your designs go, connecting an AI and sending feedback. An AI agent can follow it too: ask yours to *"read INSTALL.md, then help me install and try Qixi"*.
 
-Qixi opens as a desktop app, one window for both: **3D** in the bar at the top is Niulang. While it runs, a browser tab at http://localhost:5173 works too.
+Qixi opens as a desktop app, one window: the bar at the top has Schematic, Layout, 3D and the rest. While it runs, a browser tab at http://localhost:5173 works too.
 
 Developers can also run it from a source checkout (Node 24 and pnpm, [INSTALL.md §8](INSTALL.md#8-from-a-source-checkout-developers)).
 
 ## Let your AI drive it
 
-Qixi has its own MCP bridge, so any AI app that speaks MCP (Claude Desktop, Claude Code, Copilot CLI, VS Code with Copilot and others) can work in the running app with you: look at what you see, highlight parts, trace signals, edit, model and simulate, in Zhinü and Niulang. Setup connects it with one click per app and shows the change first; if Qixi isn't open, the bridge starts it in the background. Its changes are labelled with its model id and show up for you to keep or drop. Details in [INSTALL.md](INSTALL.md#5-connect-an-ai).
+Qixi has its own MCP bridge, so any AI app that speaks MCP (Claude Desktop, Claude Code, Copilot CLI, VS Code with Copilot and others) can work in the running app with you: look at what you see, highlight parts, trace signals, edit, model and simulate, in the schematic and in 3D. Setup connects it with one click per app and shows the change first; if Qixi isn't open, the bridge starts it in the background. Its changes are labelled with its model id and show up for you to keep or drop. Details in [INSTALL.md](INSTALL.md#5-connect-an-ai).
 
 The app also has its own chat panel. It works with no model at all (slash commands such as `/help`), with a local model (Ollama or any OpenAI-compatible server), or with a hosted one.
 
@@ -55,7 +52,7 @@ The app also has its own chat panel. It works with no model at all (slash comman
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Issues and ideas; pull requests aren't taken yet |
 | [SECURITY.md](SECURITY.md) | Reporting a security problem privately |
 | [NOTICE.md](NOTICE.md), [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) | Qixi's licence in short; what others made that Qixi includes |
-| [apps/niulang/README.md](apps/niulang/README.md) | Niulang in more detail |
+| [apps/niulang/README.md](apps/niulang/README.md) | 3D in more detail |
 
 ## Licence
 

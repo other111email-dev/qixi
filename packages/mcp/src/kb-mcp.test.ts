@@ -40,7 +40,7 @@ const call = async (name: string, args: Record<string, unknown> = {}) => {
 };
 
 it("teaches the agent how the knowledge base works in its instructions", () => {
-  expect(mcp.getInstructions()).toMatch(/Working in a Zhinü knowledge base/);
+  expect(mcp.getInstructions()).toMatch(/Working in a Qixi knowledge base/);
 });
 
 it("lists the tools", async () => {
@@ -61,10 +61,10 @@ it("shows backlinks and mentions, checks the tree, and doesn't write into the fo
   expect(readdirSync(root).sort()).toEqual(["captures", "facts.json", "notes.md"]);
 });
 
-it("refuses to write into a folder that isn't a Zhinü knowledge base", async () => {
+it("refuses to write into a folder that isn't a Qixi knowledge base", async () => {
   const r = (await mcp.callTool({ name: "kb_write", arguments: { path: "x.md", node: { id: "x", kind: "note" } } })) as { content: { text: string }[]; isError?: boolean };
   expect(r.isError).toBe(true);
-  expect(r.content[0]!.text).toMatch(/isn't a Zhinü knowledge base/);
+  expect(r.content[0]!.text).toMatch(/isn't a Qixi knowledge base/);
 });
 
 it("writes into a knowledge base as this agent, with problems and their fixes in the answer", async () => {

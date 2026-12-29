@@ -237,7 +237,7 @@ function applyStep(kb: string, p: StepPlan, crash?: () => void, tag = "v6"): { l
   }
   for (const d of p.prune) pruneEmpty(join(kb, d));
   // Said loudly (M review fix 6): what was left, and where the step's backups are.
-  if (left.length) console.warn(`Zhinü: kb ${tag} step ${p.step} left ${left.length} thing(s) as they were (backups under ${KB_BACKUPS_DIR}/, log under ${KB_MIGRATIONS_DIR}/):\n  ${left.join("\n  ")}`);
+  if (left.length) console.warn(`Qixi: kb ${tag} step ${p.step} left ${left.length} thing(s) as they were (backups under ${KB_BACKUPS_DIR}/, log under ${KB_MIGRATIONS_DIR}/):\n  ${left.join("\n  ")}`);
   try {
     unlinkSync(join(kb, pendingPath(p.step, tag)));
   } catch {

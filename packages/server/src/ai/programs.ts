@@ -9,7 +9,7 @@ import type { Access, Gate, Standing } from "../access/gate.ts";
 type Caller = { actor: Actor; access?: Access };
 type Handlers = { [M in keyof AiProgramMethods]: (p: AiProgramMethods[M]["params"], c: Caller) => AiProgramMethods[M]["result"] };
 
-export function programHandlers(host: { gate(): Gate | undefined; standing(c: Caller): Standing | undefined }): Handlers {
+export function programHandlers(host: { gate(): Gate | undefined; standing(c: Caller): Standing | undefined; /** Of the knowledge base a program connects to, when this isn't its process (Q0144). */ prefix?: string }): Handlers {
   const who = (c: Caller): { gate: Gate; person: string } => {
     if (c.actor.kind !== "human") throw new Error("A key for a program is for a person to make, in the chat's AI list");
     const gate = host.gate(), person = c.access?.via === "device" ? host.standing(c)?.person : undefined;
@@ -17,7 +17,7 @@ export function programHandlers(host: { gate(): Gate | undefined; standing(c: Ca
     return { gate, person };
   };
   const list = (gate: Gate, person: string) => {
-    const url = gate.addresses()[0];
+    const at = gate.addresses()[0], url = at && at + (host.prefix ?? "");
     const programs = gate.store.programs(person).map(({ heard, ...p }): AiProgram => ({ ...p, ...(heard ? { lastSeen: heard } : {}) }));
     return { programs, ...(url ? { url: `${url}/mcp` } : {}) };
   };

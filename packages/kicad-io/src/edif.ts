@@ -29,7 +29,7 @@ export function edifNetlist(project: Project, now = new Date()): string {
   const lines: string[] = [];
   const top = ident(project.name, new Set());
   const ts = [now.getUTCFullYear(), now.getUTCMonth() + 1, now.getUTCDate(), now.getUTCHours(), now.getUTCMinutes(), now.getUTCSeconds()].join(" ");
-  lines.push(`(edif ${top}`, "  (edifVersion 2 0 0)", "  (edifLevel 0)", "  (keywordMap (keywordLevel 0))", `  (status (written (timeStamp ${ts}) (program "Zhinu")))`);
+  lines.push(`(edif ${top}`, "  (edifVersion 2 0 0)", "  (edifLevel 0)", "  (keywordMap (keywordLevel 0))", `  (status (written (timeStamp ${ts}) (program "Qixi")))`);
   // Cells: one per distinct set of pin numbers and value (a part type).
   const cellIds = new Set<string>();
   const cells = new Map<string, { id: string; pins: Map<string, string> }>();

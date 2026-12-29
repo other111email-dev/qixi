@@ -170,7 +170,7 @@ export const schematicStep: V6Step = {
           // Any version the app reads (v0: a bare list of ids that are on), as the masks store reads it.
           m = migrateMaskChoice(JSON.parse(masks)) as unknown as Record<string, unknown>;
         } catch (e) {
-          ctx.note(`${view}/masks.json: not a mask choice this Zhinü reads (${(e as Error).message}); left where it is`);
+          ctx.note(`${view}/masks.json: not a mask choice this Qixi reads (${(e as Error).message}); left where it is`);
         }
         if (m && r) {
           const { schemaVersion: _v, ...choice } = m;

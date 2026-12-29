@@ -192,7 +192,7 @@ test("a bound part whose footprint was changed: its cell says so", async ({ page
     const card1 = await card(page, "R1");
     await card1.locator(".info-part").getByRole("button", { name: "generic:R ↗" }).click();
     const lib = page.getByLabel("Library view");
-    await expect(lib.getByLabel("Path")).toContainText("Zhinü generic parts › Resistors › R");
+    await expect(lib.getByLabel("Path")).toContainText("Qixi generic parts › Resistors › R");
     // The generic cell's caution notice (D0383) is a note too: this one is the footprint's.
     await expect(lib.getByLabel("Part info").getByRole("note").filter({ hasText: "R1 uses" })).toHaveText("R1 uses Resistor_SMD:R_0805_2012Metric; this cell's package is Resistor_SMD:R_0603_1608Metric.");
 

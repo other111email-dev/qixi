@@ -264,7 +264,7 @@ function SaveAsCell({ item, title, view }: { item: string; title: string; view: 
     }
   })();
   const stop = (e: React.KeyboardEvent) => e.stopPropagation();
-  if (!open) return <div className="nl-chips"><button type="button" className="chip" data-testid="cell-open" onClick={() => setOpen(true)} title="Save this part as a library cell: its feature tree is the function, the parameters you tick are its inputs (Niulang D0216)">Save as library cell…</button>{said && <span className="nl-small muted" role="status" aria-label="Library cell">{said}</span>}</div>;
+  if (!open) return <div className="nl-chips"><button type="button" className="chip" data-testid="cell-open" onClick={() => setOpen(true)} title="Save this part as a library cell: its feature tree is the function, the parameters you tick are its inputs (N0216)">Save as library cell…</button>{said && <span className="nl-small muted" role="status" aria-label="Library cell">{said}</span>}</div>;
   return (
     <div className="nl-cell" role="group" aria-label="Save as library cell" data-testid="cell-form">
       <div className="nl-chips">

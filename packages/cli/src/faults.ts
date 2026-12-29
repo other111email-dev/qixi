@@ -19,7 +19,7 @@ export async function runFaults(args: string[], flags: { csv?: string; full?: bo
   const [kb, designDir] = args;
   if (!kb || designDir === undefined) throw new Error(`usage:\n${faultsUsage}`);
   const project = loadDesignAt(kb, designDir);
-  if (!project) throw new Error(`No Zhinü design at ${designDir} in ${kb}`);
+  if (!project) throw new Error(`No Qixi design at ${designDir} in ${kb}`);
   const context = DiagnosisContext.parse(flags.context ?? "bringup");
   // Generated, so derived (e19, Qixi Q0012): the view's derived/faults/; before, its knowledge/faults/ (still read).
   const oldFile = join(kb, knowledgeDirFor(designDir, (p) => existsSync(join(kb, p))), "faults", "library.json");

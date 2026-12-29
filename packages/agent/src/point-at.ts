@@ -8,7 +8,7 @@ export function pointWords(req: PointRequest, delivered: number, pages: readonly
   const asked = `"${req.control}"${req.window ? ` in ${req.window}` : ""}`;
   if (!delivered) return "Your person has no Qixi page open, so nothing is ringed. Ask them to open Qixi in their browser.";
   if (!pages.length) return `Their page didn't answer, so ${asked} may not be ringed. It may be busy or in the background, or from an older Qixi: ask them to look at it, or to load it again.`;
-  const on = (p: PointAnswer) => (pages.length > 1 ? ` (${p.app === "niulang" ? "Niulang" : "Qixi"}${p.phone ? " on a phone" : ""})` : "");
+  const on = (p: PointAnswer) => (pages.length > 1 ? ` (${p.app === "niulang" ? "3D page" : "Qixi"}${p.phone ? " on a phone" : ""})` : "");
   const said = pages.flatMap((p) => {
     if (!p.found) return [];
     const { name, where, covered } = p.found;

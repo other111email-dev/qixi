@@ -61,8 +61,8 @@ export function NiulangHotkeys({ prefs, setPrefs, keymap, onClose, query, runAct
       onRebind={(o) => setPrefs(keymapPatch("niulang", o))}
       onReset={() => setPrefs(defaultsPatch("niulang"))}
       onClose={onClose}
-      resetLabel="Reset to Niulang's"
-      appName="Niulang"
+      resetLabel="Reset to the defaults"
+      appName="3D"
       commandWindows={["view"]}
       {...(query ? { query } : {})}
       runAction={runAction}

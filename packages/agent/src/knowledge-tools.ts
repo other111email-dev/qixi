@@ -18,7 +18,7 @@ const tool = <S extends z.ZodRawShape>(name: string, description: string, shape:
 
 async function design(ctx: ToolContext): Promise<Project> {
   const p = await ctx.project();
-  if (!p) throw new Error("No cell is open. Use list_cells and open_cell first (or ask the user to open one in Zhinü).");
+  if (!p) throw new Error("No cell is open. Use list_cells and open_cell first (or ask the user to open one in Qixi).");
   return p;
 }
 

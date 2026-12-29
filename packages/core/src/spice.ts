@@ -47,13 +47,15 @@
  */
 import { NPORT_MODEL_LIBRARY } from "./nport.ts";
 import { genericSimElement } from "./generic-sim.ts";
+import { isDcMotor, maybeMotor, MOTOR_SPEED, motorConstants, motorData, motorPins, motorSubckt, readFigure } from "./dc-motor.ts";
+import { DRIVER_LIMIT, driverLimits, driverOf, driverPins, driverPorts, driverSubckt, supplyTrouble } from "./motor-driver.ts";
 import { computeNetlist, type NetlistResult } from "./connectivity.ts";
 import { designHash, fnv1a64, parseValue } from "./debug-sim.ts";
 import type { LibSymbol, Project, SymbolInstance } from "./model.ts";
 import { docHash, modelDeckText, unsafeSpice, modelForPart, modelPinMatch, partNames, type PinMatch, reviewLevel, type SimModelDoc, type SimModelEntry } from "./sim-models.ts";
 import type { PartModelUse } from "./model-entries.ts";
 import { type PartPin, standInById, standInParams, suggestStandIns } from "./sim-standins.ts";
-import type { StandInAssignment } from "./sim.ts";
+import { spiceToNumber, type StandInAssignment } from "./sim.ts";
 import { digitalNodes, floatingNodes, subcktDigitalPorts, voltageLoops } from "./spice-dc.ts";
 import { bridgeLevels, bridgeModels, type BridgeUse, DEFAULT_FAMILY, type LogicFamily, logicFamilyOf, endsControl, startsControl, xspiceRisk } from "./xspice.ts";
 import { includePathOf, simFileRisks } from "./sim-files.ts";
@@ -112,7 +114,9 @@ export const STAND_IN_PINS_FIELD = "Zhinu.Sim.Pins";
 /** Who chose it and why ("Zhinü's automatic choice …"). */
 export const STAND_IN_NOTE_FIELD = "Zhinu.Sim.Note";
 /** The note on a stand-in Zhinü picked by itself before a run (D0124): it steps aside when a library model for the part appears. */
-export const AUTO_STAND_IN_NOTE = "Zhinü's automatic choice when simulating (unverified): check it fits";
+export const AUTO_STAND_IN_NOTE = "Qixi's automatic choice when simulating (unverified): check it fits";
+/** Whether a stand-in's note is the automatic one; before Q0230 it said "Zhinü's", and saved cells keep that. */
+export const isAutoStandInNote = (note: string | undefined): boolean => note === AUTO_STAND_IN_NOTE || note === "Zhinü's automatic choice when simulating (unverified): check it fits";
 /** A library model picked for this part by id (D0122), instead of the part number's default. */
 export const LIBRARY_MODEL_FIELD = "Zhinu.Sim.Model";
 export const ZHINU_SIM_FIELDS = [STAND_IN_FIELD, STAND_IN_PARAMS_FIELD, STAND_IN_PINS_FIELD, STAND_IN_NOTE_FIELD, LIBRARY_MODEL_FIELD, FIRMWARE_FIELD, VERILOG_FIELD, VERILOG_MODULE_FIELD, VERILOG_PINS_FIELD];
@@ -273,6 +277,8 @@ export interface SpiceElement {
   library?: { id: string; form: string; verification: string };
   /** The .model / .subckt text (or .include) this element needs, for the info card (D0124). */
   defs?: string[];
+  /** Made from a motor's or a motor driver's numbers (Q0150), as the live run has it: not a model someone chose. */
+  motor?: true;
 }
 
 export interface MissingModel {
@@ -546,6 +552,8 @@ export function buildSpice(project: Project, opts: SpiceOptions = {}, netlist: N
   /** Parts running Verilog (D0527). */
   const verilog: { use: VerilogUse; el: SpiceElement }[] = [];
   const boards: BoardSupply[] = [];
+  /** Motor drivers, added once every part is placed: their current limit follows from a resistor beside them. */
+  const later: (() => void)[] = [];
   /** An entry by any of its ids. */
   const entryById = (id: string) => {
     const k = id.trim().toLowerCase();
@@ -659,7 +667,7 @@ export function buildSpice(project: Project, opts: SpiceOptions = {}, netlist: N
     // A stand-in on this part (Zhinu.Sim.* fields, D0124) is used unless it has KiCad Sim.* fields, which win.
     let assigned = chosen ? undefined : (opts.standIns?.[sym.uuid] ?? (!f.device && !f.library ? standInOfFields(sym) : undefined));
     // Zhinü's own automatic stand-in steps aside for a usable library model of the part (a person's or agent's choice doesn't).
-    if (assigned && !opts.standIns?.[sym.uuid] && assigned.why === AUTO_STAND_IN_NOTE && opts.libraryModels?.length && modelForPart(opts.libraryModels, sym.libId, value, sym.fields)) assigned = undefined;
+    if (assigned && !opts.standIns?.[sym.uuid] && isAutoStandInNote(assigned.why) && opts.libraryModels?.length && modelForPart(opts.libraryModels, sym.libId, value, sym.fields)) assigned = undefined;
     if (assigned) {
       try {
         const els = standInElements(part, assigned, node, models).map((e) => ({ ...e, defs: defs() }));
@@ -715,6 +723,43 @@ export function buildSpice(project: Project, opts: SpiceOptions = {}, netlist: N
       });
       continue;
     }
+    // A DC motor from its numbers, and a motor driver from its data sheet (Q0150), the same as in the live run.
+    const bare = !f.device && !f.library, sheet = bare ? driverOf(sym.libId, value) : undefined, legs = sheet && driverPins(sheet, symPins);
+    const own = (name: string, pins: SpiceElement["pins"], def: string, model: string, why: string) => {
+      models.push(def);
+      const lines = [`${name} ${pins.map((x) => x.node).join(" ")} ${/^\.subckt (\S+)/.exec(def)![1]}`];
+      elements.push({ ref, symbolId: sym.uuid, name, source: "inferred", model, pins, lines, defs: [def], motor: true });
+      partModels.push({ ref, symbol: sym.uuid, source: "kicad-fields", model, hash: fnv1a64([...lines, def].join("\n")), why });
+    };
+    const word = `${ref.replace(/[^A-Za-z0-9_]/g, "_")}_${sym.uuid.replace(/[^A-Za-z0-9]/g, "").slice(0, 8)}`;
+    const motor = () => { const { data, wrong } = motorData(sym.fields), c = motorConstants(data); return "why" in c ? { why: [c.why, ...wrong].join("; ") } : c; };
+    if (bare && connected > 1 && isDcMotor(sym, symPins.length)) {
+      const c = motor();
+      if ("why" in c) miss(c.why);
+      else own(itemName("X", ref), motorPins(symPins)!.map((pin, i) => ({ pin, port: i ? "-" : "+", node: node(pin)?.node ?? `NC-${ref}-${i + 1}`, ...(node(pin) ? { net: node(pin)!.net } : {}) })).concat({ pin: "", port: MOTOR_SPEED, node: `rpm_${word}` }), motorSubckt(`QIXI_MOTOR_${word}`, c.is), "DC motor, from its numbers", "its data sheet's numbers in its fields (Q0150)");
+      continue;
+    }
+    if (sheet && legs && connected > 1) {
+      later.push(() => {
+        const on = (r: string) => { const p = (legs[r] ?? []).find((x) => node(x) && wired({ number: x })); return p === undefined ? undefined : { pin: p, ...node(p)! }; };
+        const nets: Record<string, string> = {}, gnd = on("gnd");
+        for (const r of Object.keys(legs)) { const x = on(r); if (x) nets[r] = x.node; }
+        const ohms = (n: string) => { let s = 0; for (const e of elements) for (const l of e.lines) { const [name, a, b, r] = l.trim().split(/\s+/), v = /^R/i.test(name ?? "") ? spiceToNumber(r ?? "") : NaN; if (v > 0 && ((a === n && b === gnd?.node) || (b === n && a === gnd?.node))) s += 1 / v; } return s ? 1 / s : undefined; };
+        const has = { sleep: !!legs["sleep"], sense: Object.keys(legs).some((r) => r.endsWith("sense")) };
+        const limits = driverLimits(sheet, nets, ohms, sym.fields[DRIVER_LIMIT]?.trim() ? readFigure("stall", sym.fields[DRIVER_LIMIT]!)?.value : undefined);
+        const from = elements.find((e) => /^V/i.test(e.lines[0] ?? "") && e.pins[0]?.node === nets["vm"] && e.pins[1]?.node === gnd?.node)?.lines[0]!.trim().split(/\s+/), volts = from && spiceToNumber((/^dc$/i.test(from[3] ?? "") ? from[4] : from[3]) ?? "");
+        const trouble = volts === undefined || !Number.isFinite(volts) ? undefined : supplyTrouble(sheet, volts);
+        if (trouble) warnings.push(`${ref}: ${trouble}.`);
+        let nc = 1;
+        // Awake where its symbol has no sleep pin: held at its supply. A board's sense pins are its ground.
+        const pins = driverPorts(sheet).map((port) => {
+          const x = on(port), as = !x && port === "sleep" && !has.sleep ? on("vm") : !x && port.endsWith("sense") && !has.sense ? gnd : undefined;
+          return x ? { pin: x.pin, port, node: x.node, net: x.net } : { pin: legs[port]?.[0] ?? "", port, node: as?.node ?? `NC-${ref}-${nc++}` };
+        });
+        own(itemName("X", ref), pins, driverSubckt(`QIXI_DRIVER_${word}`, { model: sheet.id, pins: nets, has, limits }), `${sheet.id}, from its data sheet`, `${sheet.source} (Q0150)`);
+      });
+      continue;
+    }
     // A generic switch, controlled source, battery or fuse with no Sim fields (D0511): its lines from its inputs.
     const gb = !f.device && !f.library ? project.libraries?.bindings[sym.uuid] : undefined;
     const gen = gb?.library === "generic" ? genericSimElement({ ref, binding: gb, fields: { ...sym.fields, ...(opts.values?.[ref] !== undefined ? { Value: value } : {}) }, node: (pin) => node(pin)?.node, toSpiceValue }, spiceNumber, parseValue) : undefined;
@@ -734,7 +779,9 @@ export function buildSpice(project: Project, opts: SpiceOptions = {}, netlist: N
       const el = fieldElement(part, f, value, symPins, node, models, includeP, readLibP, opts.values?.[ref] !== undefined, checkPins);
       if (typeof el === "string") {
         const risky = [...libRisk].find(([p]) => el.includes(p));
-        miss(risky ? `its model library ${risky[0]} can't run: ${risky[1]}` : el);
+        // Nothing else models it, and it has some of a motor's numbers: which are missing (Q0150).
+        const m = bare && maybeMotor(sym, symPins.length) && !suggestStandIns(ref, sym.libId, value, 2).length ? motor() : undefined;
+        miss(risky ? `its model library ${risky[0]} can't run: ${risky[1]}` : m && "why" in m ? m.why : el);
       }
       else if (refused([...el.lines, ...(f.library ? [`.include "${f.library}"`] : [])])) continue;
       else {
@@ -746,6 +793,8 @@ export function buildSpice(project: Project, opts: SpiceOptions = {}, netlist: N
       miss((e as Error).message);
     }
   }
+
+  for (const f of later) f();
 
   // An Uno powers its own +5V and 3V3 (from USB) unless the design or the test already puts a source there (D0526).
   for (const b of boards) {
@@ -792,9 +841,9 @@ export function buildSpice(project: Project, opts: SpiceOptions = {}, netlist: N
   const ties = opts.noTies ? [] : dcTies(checked(body), elements, nodes, [...libCache.values()].filter((t): t is string => !!t));
   for (const t of ties) {
     const what = t.nets.length ? `${t.nets.join(", ")} ${t.nets.length > 1 ? "have" : "has"} no DC path to ground (only ${t.pins.join(", ")} ${t.pins.length === 1 ? "connects" : "connect"} to ${t.nets.length > 1 ? "them" : "it"})` : `${t.pins.join(", ")} ${t.pins.length === 1 ? "isn't" : "aren't"} connected, and the model has no DC path to ground there`;
-    warnings.push(`${what}. Zhinü tied it to ground through ${t.ohms}Ω (${t.element}, only in the simulation, not in your design) so the operating point can be solved.`);
+    warnings.push(`${what}. Qixi tied it to ground through ${t.ohms}Ω (${t.element}, only in the simulation, not in your design) so the operating point can be solved.`);
   }
-  const tieLines = ties.length ? ["* Added by Zhinü: nodes with no DC path to ground, tied through a large resistor so ngspice can solve them (not in the design)", ...ties.map((t) => `${t.element} ${t.node} 0 ${t.ohms}`)] : [];
+  const tieLines = ties.length ? ["* Added by Qixi: nodes with no DC path to ground, tied through a large resistor so ngspice can solve them (not in the design)", ...ties.map((t) => `${t.element} ${t.node} 0 ${t.ohms}`)] : [];
   const circuit = [`* ${CIRCUIT_HEADER}`, ...body, ...tieLines, ""].join("\n");
   const netOfNode = new Map(Object.entries(nodes).map(([net, node]) => [node.toLowerCase(), net]));
   const loops = voltageLoops(["* deck", ...checked(body)].join("\n")).map((l) => {
@@ -809,7 +858,7 @@ export function buildSpice(project: Project, opts: SpiceOptions = {}, netlist: N
   const libTexts = [...libCache.values()].filter((t): t is string => !!t);
   const dnodes = [...digitalNodes(["* deck", ...checked(body)].join("\n"), libTexts)].filter((x) => !x.startsWith("zhinu_vd_")).sort();
   const digital = dnodes.map((node) => ({ node, name: `D(${digitalNetOf(node, netOfNode, bridges)})` }));
-  const nameLines = digital.length ? ["* Zhinü: digital nodes and their names (D0510)", ...digital.map((d) => `* zhinu-digital ${d.node} ${d.name.replace(/\s+/g, "_")}`)] : [];
+  const nameLines = digital.length ? ["* Qixi: digital nodes and their names (D0510)", ...digital.map((d) => `* zhinu-digital ${d.node} ${d.name.replace(/\s+/g, "_")}`)] : [];
   const title = (opts.title ?? "KiCad schematic").replace(/[\r\n`]+/g, " ");
   const text = [`.title ${title}`, ...body, ...tieLines, ...nameLines, ".end", ""].join("\n");
   // The finished deck, checked as a sim file an agent wrote (D0124 review, batch 33): nothing in it may reach outside.
@@ -1090,10 +1139,10 @@ function placeBridges(functional: { part: Part; el: SpiceElement; subckt: string
     });
     el.lines = [`${el.name} ${el.pins.map((p) => p.node).join(" ")} ${f.subckt}`];
   }
-  return { lines: lines.length ? ["* Zhinü: bridges between digital pins and analog nets (D0510)", ...modelLines, ...lines] : [], bridges };
+  return { lines: lines.length ? ["* Qixi: bridges between digital pins and analog nets (D0510)", ...modelLines, ...lines] : [], bridges };
 }
 
-export const CIRCUIT_HEADER = "circuit.cir: generated by Zhinü from the design (parts, nets, models, stand-ins, directives on the sheets). Read-only: it is written again when the design changes. Simulations include it (sims/*.cir).";
+export const CIRCUIT_HEADER = "circuit.cir: generated by Qixi from the design (parts, nets, models, stand-ins, directives on the sheets). Read-only: it is written again when the design changes. Simulations include it (sims/*.cir).";
 
 /** Ties for nodes with no DC path to ground (spice-dc.ts): one resistor per island, on its best-named node. */
 function dcTies(body: string[], elements: SpiceElement[], nodes: Record<string, string>, libs: string[]): SpiceNetlist["ties"] {

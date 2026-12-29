@@ -37,7 +37,7 @@ const open = async (page: Page, theme: string) => {
 for (const theme of ["light", "dark"]) test(`an out-of-date engine: said, and after OK not again (${theme})`, async ({ page }) => {
   await open(page, theme);
   const note = page.getByTestId("engine-note");
-  await expect(note).toContainText("built for another version of Niulang", { timeout: 30_000 });
+  await expect(note).toContainText("built for another version of Qixi", { timeout: 30_000 });
   await expect(note).toContainText("start Qixi again");
   if (process.env.E_SHOTS) await page.screenshot({ path: `${process.env.E_SHOTS}/note-${theme}.png` });
   await note.getByRole("button", { name: "OK" }).click();

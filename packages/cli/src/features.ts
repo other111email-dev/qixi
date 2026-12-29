@@ -62,7 +62,7 @@ export function runFeatures(args: string[], values: { default?: boolean; json?: 
     if (id === ALL) console.log(sub === "on" ? `Every add-on on in ${where2}, including ones added later${r.changed.length ? ` (turned on: ${names(r.changed)})` : ""}.` : `Every add-on off in ${where2}. Their data stays and comes back when they are on again.`);
     else if (!r.changed.length) console.log(`${m.name} is already ${sub} in ${where2}.`);
     else console.log(sub === "on" ? `On in ${where2}: ${names(r.changed)}.` : `Off in ${where2}: ${names(r.changed)}. Its data stays and comes back when it is on again.`);
-    if (scope === "kb") console.log("A running Zhinü on this knowledge base picks it up with the next request.");
+    if (scope === "kb") console.log("A running Qixi on this knowledge base picks it up with the next request.");
     return 0;
   }
   console.error(`usage:\n${featuresUsage}`);

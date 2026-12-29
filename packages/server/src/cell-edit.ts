@@ -40,7 +40,7 @@ export function editCellHeadless(workspace: string, designDir: string, commands:
   if (designDir.split("/").includes("..") || designDir.startsWith("/")) throw new Error(`${designDir}: not a cell folder in the knowledge base`);
   const dir = join(workspace, designDir);
   const files = readProjectDir(dir);
-  if (!files) throw new Error(`${designDir} has no Zhinü design to change`);
+  if (!files) throw new Error(`${designDir} has no Qixi design to change`);
   const loaded = loadProject(files);
   // As opening it in the session does: runs a migration left inside the design become run folders, the newest read back.
   loaded.project.simulation = prepareRuns(dir, loaded.runFiles, loaded.project);

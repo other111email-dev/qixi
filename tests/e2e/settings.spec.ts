@@ -15,7 +15,7 @@ const agent: Actor = { kind: "agent", id: "e2e-agent", model: "test-model", prov
 
 /** Settings, open, at a section (its list on the left). */
 async function settings(page: Page, section?: string): Promise<Locator> {
-  const panel = page.getByLabel("Zhinü settings", { exact: true });
+  const panel = page.getByLabel("Qixi settings", { exact: true });
   if (!(await panel.isVisible())) await page.getByRole("button", { name: "Settings", exact: true }).click();
   if (section) await panel.getByRole("tab", { name: new RegExp(`^${section}`) }).click();
   return panel;

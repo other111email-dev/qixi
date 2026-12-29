@@ -765,7 +765,7 @@ function useChatMedia(say: (kind: "info" | "error", text: string) => void, send:
     <>
       {ask && (
         <div className="chat-consent" role="alertdialog" aria-label="Allow sending your voice">
-          <p>Your voice would go to <strong>{ask.label}</strong> ({ask.host}), off this computer, for the first time. Change it in Zhinü's model settings → Voice to keep audio here.</p>
+          <p>Your voice would go to <strong>{ask.label}</strong> ({ask.host}), off this computer, for the first time. Change it in Settings → Chat and models → Voice to keep audio here.</p>
           <div className="chat-settings-actions">
             <button type="button" className="primary" onClick={() => void allow()}>Allow {ask.host}</button>
             <button type="button" onClick={() => setAsk(undefined)}>Not now</button>
@@ -884,23 +884,29 @@ export function ExplorerPanel() {
     const isNew = k.paths.some((p) => !known.current.some((f) => f.path === p));
     if (k.items.created.length || k.items.removed.length || isNew) setN((x) => x + 1);
   }), [s.client]);
-  return (
-    <div className="nl-explorer">
-      <PanelInkTarget panel="explorer" view="explorer" title="Files" />
+  // Drawn again when the files change, not with everything the window hears of: it was about a quarter of the work after a breadboard was moved.
+  const now = useRef(s);
+  now.current = s;
+  const tree = useMemo(() => (
       <Explorer
         files={files}
         groups={[{ key: "kb", name: KB_ROOT_NAME, hint: dir, detail: kbRootDetail(dir), action: { label: "Reload", title: "Read the knowledge base's files again", run: () => setN((x) => x + 1) } }]}
         onOpen={(f) => {
           if (isStep(f.path)) {
-            const item = itemOfPath(s.items, f.path);
-            if (!item) return s.setError(`No cell holds ${f.path}.`);
-            s.open(item.id);
+            const item = itemOfPath(now.current.items, f.path);
+            if (!item) return now.current.setError(`No cell holds ${f.path}.`);
+            now.current.open(item.id);
             showPanel("view");
             return;
           }
           showPanel(`file:${f.path}`, { path: f.path });
         }}
       />
+  ), [files, dir]);
+  return (
+    <div className="nl-explorer">
+      <PanelInkTarget panel="explorer" view="explorer" title="Files" />
+      {tree}
     </div>
   );
 }

@@ -119,7 +119,7 @@ export function writeStarterBoard(project: Project, outDir: string, opts: { hasB
   if (!sketch) return undefined;
   const file = `${project.rootFile.replace(/\.kicad_sch$/, "")}.kicad_pcb`;
   const no = (message: string): StarterBoardResult => ({ file, written: false, message, warnings: [] });
-  if (existsSync(join(outDir, file)) || readdirSync(outDir).some((n) => n.endsWith(".kicad_pcb"))) return no(`The KiCad project already has a board, so the board sketch "${sketch.name}" wasn't written (Zhinü never overwrites a board)`);
+  if (existsSync(join(outDir, file)) || readdirSync(outDir).some((n) => n.endsWith(".kicad_pcb"))) return no(`The KiCad project already has a board, so the board sketch "${sketch.name}" wasn't written (Qixi never overwrites a board)`);
   if (opts.hasBoard) return no(`The design already has a board, so the board sketch "${sketch.name}" wasn't written as a starter board`);
   const joined = starterBoardFromSketch(project, sketch);
   if (!joined) return no(`Board sketch "${sketch.name}" needs an outline and a scale (type one real dimension) before it can become a starter board`);
@@ -203,8 +203,8 @@ export function exportDesign(project: Project, outDir: string, sourceDir?: strin
     const withFp = ours.filter((p) => p.footprint && theirs[p.ref] === p.footprint).length;
     const fpText = fpDiff.length ? `; footprints differ for ${fpDiff.slice(0, 8).join(", ")}${fpDiff.length > 8 ? ` and ${fpDiff.length - 8} more` : ""}` : withFp ? ` and the same ${withFp} footprint${withFp === 1 ? "" : "s"}` : "";
     result.check = d.equal && !fpDiff.length
-      ? { ok: true, nets: ref.length, footprints: withFp, message: `KiCad reads the same ${ref.length} nets as Zhinü${fpText}` }
-      : { ok: false, nets: ref.length, footprints: withFp, message: d.equal ? `KiCad reads the same ${ref.length} nets as Zhinü${fpText}` : `KiCad's netlist differs from Zhinü's (${d.missing.length} nets only in KiCad, ${d.extra.length} only in Zhinü)${fpText}` };
+      ? { ok: true, nets: ref.length, footprints: withFp, message: `KiCad reads the same ${ref.length} nets as Qixi${fpText}` }
+      : { ok: false, nets: ref.length, footprints: withFp, message: d.equal ? `KiCad reads the same ${ref.length} nets as Qixi${fpText}` : `KiCad's netlist differs from Qixi's (${d.missing.length} nets only in KiCad, ${d.extra.length} only in Qixi)${fpText}` };
   } catch (e) {
     const notInstalled = (e as NodeJS.ErrnoException).code === "ENOENT";
     if (!notInstalled) result.check = { ok: false, nets: 0, message: `kicad-cli couldn't read the export: ${String((e as { stderr?: Buffer }).stderr ?? (e as Error).message).trim().slice(0, 300)}` };

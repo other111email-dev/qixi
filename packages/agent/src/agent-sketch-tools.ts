@@ -21,7 +21,7 @@ const tool = <S extends z.ZodRawShape>(name: string, description: string, shape:
 
 async function design(ctx: ToolContext): Promise<Project> {
   const p = await ctx.project();
-  if (!p) throw new Error("No cell is open. Use list_cells and open_cell first (or ask the user to open one in Zhinü).");
+  if (!p) throw new Error("No cell is open. Use list_cells and open_cell first (or ask the user to open one in Qixi).");
   return p;
 }
 
@@ -83,11 +83,11 @@ const Place = {
  */
 async function sketchInKb(t: ToolTarget, a: PlaceArgs & { shapes: ShapeIn[]; replace: boolean; title?: string | undefined }, ctx: ToolContext): Promise<string> {
   const app = appName(t.app);
-  if (a.place !== "whiteboard" && a.place !== "scratch") throw new Error(`From ${app}'s chat you draw on ${t.item ? `${t.item.title}'s` : "the knowledge base's"} whiteboards: place "whiteboard" (a new name makes one). The 3D view's ink is the person's (Draw); sheets, boards, files and PDFs are Zhinü's: use Zhinü's chat for those.`);
+  if (a.place !== "whiteboard" && a.place !== "scratch") throw new Error(`From the ${app} window's chat you draw on ${t.item ? `${t.item.title}'s` : "the knowledge base's"} whiteboards: place "whiteboard" (a new name makes one). The 3D view's ink is the person's (Draw); sheets, boards, files and PDFs belong to the main window: use its chat for those.`);
   for (const x of a.shapes) {
-    if (x.kind === "image") throw new Error(`Pictures on ${app}'s whiteboards aren't supported yet: draw the shapes`);
+    if (x.kind === "image") throw new Error(`Pictures on the ${app} window's whiteboards aren't supported yet: draw the shapes`);
     if (x.picture) throw new Error("picture: true needs a picture on the whiteboard; draw in whiteboard mm instead");
-    if (x.anchor || ("around" in x && x.around?.length) || ("lines" in x && x.lines)) throw new Error("On a whiteboard give positions in mm: anchors, around and lines are for Zhinü's sheets and files");
+    if (x.anchor || ("around" in x && x.around?.length) || ("lines" in x && x.lines)) throw new Error("On a whiteboard give positions in mm: anchors, around and lines are for sheets and files");
   }
   const space: InkSpace = { type: "scratch", page: "", name: a.whiteboard ?? a.page ?? "Ideas" };
   const { shapes } = toShapes(undefined as unknown as Project, a.shapes as InkShapeIn[], space);
@@ -290,12 +290,12 @@ function inkIn(p: Project, space: InkSpace): Overlay[] {
 /** Drawn by an agent (any; the server decides which are the caller's own). */
 const byAgent = (o: Overlay, p: Project) => p.provenance[o.uuid]?.createdBy.kind === "agent";
 
-const SKETCH_GUIDE = `You can draw anywhere in Zhinü, like the person: a sheet, the layout, a whiteboard, a text file's lines (circle line 2 of sims/x.cir: place "file", an ellipse with lines [2, 2]), a PDF page, a plot or any other window. When a sketch helps more than words: where something could go, how blocks could be split or joined, an alternative to compare (on a whiteboard, "A" and "B" side by side), what a waveform should look like, which line of a file you mean. Keep it simple: a few labelled boxes and arrows. Say what you're drawing as you draw it ("first the supply… then the MCU here"); call sketch once per step so the person watches it build. Your ink is drawn in your own colour and labelled as yours; the person can draw over it to answer (get_ink reads their reply), hide it or clear it. Ink never changes the cell: to make an agent block diagram real, sketch_from_drawing then expand it as a proposal.`;
+const SKETCH_GUIDE = `You can draw anywhere in Qixi, like the person: a sheet, the layout, a whiteboard, a text file's lines (circle line 2 of sims/x.cir: place "file", an ellipse with lines [2, 2]), a PDF page, a plot or any other window. When a sketch helps more than words: where something could go, how blocks could be split or joined, an alternative to compare (on a whiteboard, "A" and "B" side by side), what a waveform should look like, which line of a file you mean. Keep it simple: a few labelled boxes and arrows. Say what you're drawing as you draw it ("first the supply… then the MCU here"); call sketch once per step so the person watches it build. Your ink is drawn in your own colour and labelled as yours; the person can draw over it to answer (get_ink reads their reply), hide it or clear it. Ink never changes the cell: to make an agent block diagram real, sketch_from_drawing then expand it as a proposal.`;
 
 export const AGENT_SKETCH_TOOLS: ToolDef[] = [
   tool(
     "sketch",
-    `Draw to show the person an idea or point at something (D0128, D0142), anywhere they can draw: boxes, ellipses, arrows, lines, words and numbered steps, in the place's units (sheet and layout: mm, x right, y down; whiteboard: mm on an endless page; file: px, a line is ${FILE_LINE_PX} px high and a character about ${FILE_CHAR_PX} px wide, but give \`lines\` and "L2" points instead; pdf page and windows: px from the top-left). On a sheet, points may be part or pin names ("U3", "U3.5"), a box can go \`around\` parts, and \`anchor\` ties a shape to a part, pin or net so it follows the part. A file or PDF is opened for the person at that place before you draw. On a whiteboard an image shape puts a picture there (one the person sent in the chat, by its id, or a picture file of the cell), and shapes with picture: true are drawn over it in fractions of the picture: "circle the fuse box" is an image shape then an ellipse with picture: true. A box with a label is a block; arrows between blocks are links, so a block diagram you draw can later become a schematic (sketch_from_drawing, then expand: always a proposal). Use replace to redraw your sketch in that place. From Niulang's chat it draws on the open cell's whiteboards in Niulang (place "whiteboard"), never in a Zhinü design open elsewhere. ${SKETCH_GUIDE}`,
+    `Draw to show the person an idea or point at something (D0128, D0142), anywhere they can draw: boxes, ellipses, arrows, lines, words and numbered steps, in the place's units (sheet and layout: mm, x right, y down; whiteboard: mm on an endless page; file: px, a line is ${FILE_LINE_PX} px high and a character about ${FILE_CHAR_PX} px wide, but give \`lines\` and "L2" points instead; pdf page and windows: px from the top-left). On a sheet, points may be part or pin names ("U3", "U3.5"), a box can go \`around\` parts, and \`anchor\` ties a shape to a part, pin or net so it follows the part. A file or PDF is opened for the person at that place before you draw. On a whiteboard an image shape puts a picture there (one the person sent in the chat, by its id, or a picture file of the cell), and shapes with picture: true are drawn over it in fractions of the picture: "circle the fuse box" is an image shape then an ellipse with picture: true. A box with a label is a block; arrows between blocks are links, so a block diagram you draw can later become a schematic (sketch_from_drawing, then expand: always a proposal). Use replace to redraw your sketch in that place. From a 3D window's chat it draws on the open cell's whiteboards there (place "whiteboard"), never in a schematic open elsewhere. ${SKETCH_GUIDE}`,
     {
       ...Place,
       shapes: z.array(Shape).min(1).max(40),

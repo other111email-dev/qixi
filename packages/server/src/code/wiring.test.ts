@@ -123,6 +123,13 @@ test.each([["2", "+", "3", "-"], ["2", "-", "3", "+"], ["1", "-", "2", "+"], ["7
   expect(checkWiring(l.wiring, [...parts, l.breadboard])).toEqual([]);
 });
 
+test("a motor is no buzzer because its Value has the word", async () => {
+  const project = await read("knob_motor"), m1 = () => wiringParts(project, computeNetlist(project)).parts.find((p) => p.ref === "M1")!;
+  const was = m1().kind;
+  Object.values(project.sheets).flatMap((d) => d.symbols).find((s) => s.annotations.some((a) => a.reference === "M1"))!.fields["Value"] = "Motor with buzzer";
+  expect(m1().kind).toBe(was);
+});
+
 test("a servo and a buzzer that are wired to nothing leave no wires", async () => {
   const { parts } = await load("knob_servo");
   const all = parts.map((p) => (p.ref === "M1" || p.ref === "BZ1" ? { ...p, pins: p.pins.map(({ net: _, ...q }) => q) } : p)), l = layOut(all);

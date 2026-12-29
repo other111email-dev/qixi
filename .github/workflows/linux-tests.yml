@@ -7,6 +7,18 @@
 #
 # Not here: the speed tests (@perf, perf:gates: they need a quiet, known machine), tests/tmp-cleanup and the tests of
 # files the public copy leaves out (release/exclude.txt), and Verilog, which skips itself without Icarus and its link.
+#
+# Also not here, and only this list says so in one place: what needs a compiler these machines don't get. Run them on a
+# computer that has the tools, whenever the live run, the builds or the emulators change.
+#   Espressif's core for the ESP32 (packages/server/src/code):
+#     esp32-live.test.ts     "sketches built here", "the include guard, with Espressif's core", "pins that need a program of
+#                            their own", "through the session". What does run here: Blink as it was built (esp32-blink.bin)
+#     esp32cam-live.test.ts  "an ESP32-CAM's program": the camera, PSRAM, going back, the run's memory budget
+#     esp32cam-car.test.ts   the car's program in a run, and driven through a session
+#     tests/e2e/b53-esp32.spec.ts, the one that says "no Arduino core for the ESP32 here"
+#   Arduino's core for the Pico: packages/server/src/code/pico-build.test.ts, "a sketch for the Pico"
+#   The Uno's tools, which only the server jobs have: one test of packages/kb-niulang/src/servo-arms.test.ts, and in tests/e2e
+#     b45-code-window, b45-live-plot, one of b46-plot-drags, and parts of b46-code-edit, niulang/b45-n-wired, niulang/b46-boards
 name: Linux tests
 
 on:
@@ -95,9 +107,9 @@ jobs:
           - { name: core and small packages, unit: "packages/core packages/board packages/kicad-io packages/kb packages/kb-zhinu packages/cli packages/lab packages/render packages/step packages/ui packages/view3d packages/workbench tests/portability" }
           - { name: niulang, unit: "packages/niulang-core packages/niulang-engine apps/niulang" }
           - { name: web and hosts, unit: "apps/zhinu/web apps/qixi apps/setup packages/kb-host packages/mcp packages/agent" }
-          - { name: server 1, unit: "packages/server", shard: 1/3 }
-          - { name: server 2, unit: "packages/server", shard: 2/3 }
-          - { name: server 3, unit: "packages/server", shard: 3/3 }
+          - { name: server 1, unit: "packages/server", shard: 1/3, uno: true }
+          - { name: server 2, unit: "packages/server", shard: 2/3, uno: true }
+          - { name: server 3, unit: "packages/server", shard: 3/3, uno: true }
           - { name: browser 1, e2e: playwright.config.ts, shard: 1/6 }
           - { name: browser 2, e2e: playwright.config.ts, shard: 2/6 }
           - { name: browser 3, e2e: playwright.config.ts, shard: 3/6 }
@@ -142,6 +154,24 @@ jobs:
       - name: Check
         if: ${{ matrix.run }}
         run: ${{ matrix.run }}
+      # Arduino's compiler for the Uno and its Servo library, from arduino.cc (Ben, 2026-12-29: "Yes, allow it"), by the list and
+      # the script a Qixi server gets them with (Q0113). Fetched once for each state of that list, kept by GitHub from then on.
+      - name: The Uno's tools, kept from before
+        id: uno
+        if: ${{ matrix.uno }}
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ${{ runner.temp }}/uno/opt/qixi/arduino
+          key: uno-tools-${{ runner.arch }}-${{ hashFiles('scripts/server-arduino.tsv') }}
+      - name: The Uno's tools, from arduino.cc
+        if: ${{ matrix.uno && steps.uno.outputs.cache-hit != 'true' }}
+        run: scripts/server-setup.sh --rehearse "$RUNNER_TEMP/uno" arduino-for-tests uno
+      - name: Keep them
+        if: ${{ matrix.uno && steps.uno.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ${{ runner.temp }}/uno/opt/qixi/arduino
+          key: ${{ steps.uno.outputs.cache-primary-key }}
       - name: Unit tests
         if: ${{ matrix.unit }}
         env:
@@ -150,11 +180,13 @@ jobs:
           ONLY: ${{ matrix.only }}
           EXCLUDE: ${{ matrix.exclude }}
           ZHINU_POUR_PART: ${{ matrix.pours }}
+          QIXI_NEEDS_UNO: ${{ matrix.uno && '1' || '' }}   # a test that would be skipped without the Uno's tools fails instead
         run: |
-          failed=""
+          failed="" names=""
+          if [ -n "$QIXI_NEEDS_UNO" ]; then export ARDUINO_DIRECTORIES_DATA="$RUNNER_TEMP/uno/opt/qixi/arduino"; names=--reporter=verbose; fi
           for p in $PACKAGES; do
             echo "::group::$p"
-            (cd "$p" && pnpm exec vitest run $ONLY --maxWorkers=2 ${SHARD:+--shard=$SHARD} ${EXCLUDE:+--exclude "$EXCLUDE"}) 2>&1 | tee "$RUNNER_TEMP/one.log" || failed="$failed $p"
+            (cd "$p" && pnpm exec vitest run $ONLY --maxWorkers=2 $names ${SHARD:+--shard=$SHARD} ${EXCLUDE:+--exclude "$EXCLUDE"}) 2>&1 | tee "$RUNNER_TEMP/one.log" || failed="$failed $p"
             echo "::endgroup::"
             echo "- $p: $(sed 's/\x1b\[[0-9;]*m//g' "$RUNNER_TEMP/one.log" | grep -E '^ *Tests ' | tail -1 | tr -s ' ')" >> "$GITHUB_STEP_SUMMARY"
           done

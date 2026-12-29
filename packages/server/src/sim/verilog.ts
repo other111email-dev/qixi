@@ -528,7 +528,7 @@ export function startVerilog(c: CompiledVerilog, deck: string, dir: string, icar
     else symlinkSync(realpathSync(from), join(dir, to));
   }
   const [title = "", ...rest] = deck.split("\n");
-  return [title, "* Zhinü: starts the parts' Verilog (D0527); only Qixi adds this line", `.model ${VERILOG_MODEL} d_cosim(simulation="./${LINKS.so}" sim_args=["${PROGRAM_FILE}"] lib_args=["./${LINKS.vvp}" "./${LINKS.vpi}"])`, ...rest].join("\n");
+  return [title, "* Qixi: starts the parts' Verilog (D0527); only Qixi adds this line", `.model ${VERILOG_MODEL} d_cosim(simulation="./${LINKS.so}" sim_args=["${PROGRAM_FILE}"] lib_args=["./${LINKS.vvp}" "./${LINKS.vpi}"])`, ...rest].join("\n");
 }
 
 /** What the run leaves: the person's own files and their results. */

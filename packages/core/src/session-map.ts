@@ -239,7 +239,7 @@ export function statsLine(s: ModelStats, where: Where | undefined): string {
   return parts.join(" · ");
 }
 
-const viaZhinuChat = (a: Actor) => a.kind === "agent" && /Zhinü chat/.test(a.provider);
+const viaZhinuChat = (a: Actor) => a.kind === "agent" && /(Qixi|Zhinü) chat/.test(a.provider);
 
 /** Which app the map is drawn for (D0254): boxes that have nothing to do there are left out. */
 export interface MapView {
@@ -488,7 +488,7 @@ export function buildSessionMap(f: SessionFacts, view: MapView = {}): SessionMap
     edge("server", "files", "out:kicad", "in", "files", everyone);
   }
   if (addonOn("niulang") && (app === "niulang" || f.addons?.includes("niulang"))) {
-    node({ id: "out:mechanical", kind: "output", column: "outputs", title: "Mechanical items", subtitle: "牛郎 Niulang", lines: ["boards, enclosures, assemblies in the knowledge base"], where: "local", status: app === "niulang" ? "connected" : "idle", ports: [port("in", "in", "commands", "changes")], settings: [] });
+    node({ id: "out:mechanical", kind: "output", column: "outputs", title: "Mechanical items", subtitle: "3D", lines: ["boards, enclosures, assemblies in the knowledge base"], where: "local", status: app === "niulang" ? "connected" : "idle", ports: [port("in", "in", "commands", "changes")], settings: [] });
     edge("server", "design", "out:mechanical", "in", "commands", everyone);
   }
 

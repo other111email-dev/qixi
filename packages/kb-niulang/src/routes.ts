@@ -372,7 +372,7 @@ export function routeHandlers(ctx: RouteContext): RouteHandlers {
       const cables = cableCells(ctx.root, data, ctx.linkOn());
       const text = cables.length
         ? `Cable cells: ${cables.map((c) => `${c.title} (\`${c.id}\`)`).join(", ")}.`
-        : `No cable cells in the knowledge base${ctx.linkOn() ? "" : " (zhinu-link is off, so Zhinü schematics weren't read)"}.`;
+        : `No cable cells in the knowledge base${ctx.linkOn() ? "" : " (zhinu-link is off, so the schematics weren't read)"}.`;
       return { cables, text };
     },
     async "route.get"({ assembly, route, sweep: doSweep, by }) {
@@ -408,7 +408,7 @@ export function routeHandlers(ctx: RouteContext): RouteHandlers {
       const after = await load(assembly);
       const stored = after.routes.find((x) => x.id === id)!;
       const { geometry, cable } = geometryOf(after.view, after.data, stored);
-      return { route: stored, geometry, ...(cable ? { cable } : {}), text: `${was ? "Updated" : "Added"} ${stored.title}${stored.state === "proposed" ? " as a proposal (Manual mode: a person keeps or drops it in Niulang's Routes, or route.decide)" : ""}. ${geometry.text}${up.changed ? ` (${l.file} upgraded to assembly format v${ASSEMBLY_VIEW_SCHEMA_VERSION}; the old file is kept in ${up.backup}.)` : ""}` };
+      return { route: stored, geometry, ...(cable ? { cable } : {}), text: `${was ? "Updated" : "Added"} ${stored.title}${stored.state === "proposed" ? " as a proposal (Manual mode: a person keeps or drops it in the 3D window's Routes, or route.decide)" : ""}. ${geometry.text}${up.changed ? ` (${l.file} upgraded to assembly format v${ASSEMBLY_VIEW_SCHEMA_VERSION}; the old file is kept in ${up.backup}.)` : ""}` };
     },
 
     async "route.remove"({ assembly, route, by }) {
@@ -423,7 +423,7 @@ export function routeHandlers(ctx: RouteContext): RouteHandlers {
     },
 
     async "route.decide"({ assembly, route, keep, by }) {
-      if ((ctx.writer?.(by).kind ?? "human") === "agent") throw new Error("Only a person keeps or drops a proposed route (Zhinü D0041): show it to them; they keep it in Niulang's Routes.");
+      if ((ctx.writer?.(by).kind ?? "human") === "agent") throw new Error("Only a person keeps or drops a proposed route (D0041): show it to them; they keep it in the 3D window's Routes.");
       const l = await load(assembly);
       const r = findRoute(l.routes, route, l.view.item.title);
       if (r.state !== "proposed") throw new Error(`${r.title} isn't a proposal (it's kept)`);
@@ -473,7 +473,7 @@ export function routeHandlers(ctx: RouteContext): RouteHandlers {
           ? ` ${r.ref} is the cable's ref in ${ambiguous.length} systems (${listed(ambiguous)}), so it isn't clear which Cable_Length to write: give the cable a ref of its own in each system and the route that ref.`
           : ` The cable is a part in ${ambiguous.length} systems (${listed(ambiguous)}): give the route its ref to say which.`)
         : parts.length ? ` The route's ref ${r.ref} isn't the cable's ref on any system sheet (it is ${listed(parts)}): give the route that ref.`
-        : ` ${cell.title} isn't placed as a part on any system sheet yet, so there's no Cable_Length to write (place it with place_board in Zhinü).`;
+        : ` ${cell.title} isn't placed as a part on any system sheet yet, so there's no Cable_Length to write (place it with place_board).`;
       const system = part ? { cell: part.system, title: part.systemTitle, ref: part.ref } : undefined;
       if (!proposal.differs || !part || proposal.proposed === undefined) return { proposal, ...(system ? { system } : {}), text: proposal.text + where };
       // Kept on the route that needs the most.
@@ -500,13 +500,13 @@ export function routeHandlers(ctx: RouteContext): RouteHandlers {
         // The record first, as a proposal (review fix 6): if the write is refused, the card is there and says what was
         // proposed; the field is never changed without one.
         await saveRecord(home.file, home.route, { ...record, state: "proposed" }, by);
-        const why = `${part.ref} Cable_Length ${record.was || "(none)"} → ${record.value}: ${proposal.text} (from Niulang's route ${proposal.from.routeTitle} in ${proposal.from.assemblyTitle})`;
+        const why = `${part.ref} Cable_Length ${record.was || "(none)"} → ${record.value}: ${proposal.text} (from the 3D route ${proposal.from.routeTitle} in ${proposal.from.assemblyTitle})`;
         const r2 = await writeLength(part.designDir, part.uuid, record.value, writer, why);
         note = agent
-          ? ` Applied: ${part.ref}'s Cable_Length in ${part.systemTitle} is now ${record.value}${r2.open ? " (on the open sheet)" : ""}, yours and unverified; it waits for a person to approve it (Keep) or undo it (Drop) in Niulang's Routes.`
+          ? ` Applied: ${part.ref}'s Cable_Length in ${part.systemTitle} is now ${record.value}${r2.open ? " (on the open sheet)" : ""}, yours and unverified; it waits for a person to approve it (Keep) or undo it (Drop) in the 3D window's Routes.`
           : ` Written: ${part.ref}'s Cable_Length in ${part.systemTitle} is now ${record.value}.`;
       } else {
-        note = waits ? ` Proposed (Manual mode): a person keeps or drops it in Niulang's Routes (route.lengthDecide).` : " Not written (apply: false): kept as a proposal.";
+        note = waits ? ` Proposed (Manual mode): a person keeps or drops it in the 3D window's Routes (route.lengthDecide).` : " Not written (apply: false): kept as a proposal.";
         record = { ...record, state: "proposed" };
       }
       await saveRecord(home.file, readRoutes(ctx.root, home.file).find((x) => x.id === home.route.id) ?? home.route, record, by);
@@ -515,7 +515,7 @@ export function routeHandlers(ctx: RouteContext): RouteHandlers {
 
     async "route.lengthDecide"({ assembly, route, keep, by }) {
       const writer = ctx.writer?.(by) ?? { kind: "human" as const, id: by };
-      if (writer.kind === "agent") throw new Error("Only a person keeps or drops a length proposal (Zhinü D0041): show it to them; they decide in Niulang's Routes.");
+      if (writer.kind === "agent") throw new Error("Only a person keeps or drops a length proposal (D0041): show it to them; they decide in the 3D window's Routes.");
       const l = await load(assembly);
       const r = findRoute(l.routes, route, l.view.item.title);
       const rec = r.lengthProposal;

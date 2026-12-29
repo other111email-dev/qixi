@@ -49,7 +49,7 @@ const targetsOf = (m: MarkInput): string[] => (m.type === "probe" ? [m.red, ...(
  * (wrong pins, a probe on a many-pin part, several probe pairs in one step) so the agent fixes them in one go.
  */
 export async function makeSteps(ctx: ToolContext, plan: { title: string; kind: "debug" | "probe" | "explain"; steps: StepInput[]; show: number; why?: string }): Promise<{ id: string; cell: string; shown?: { step: number; of: number; places: { cell: string; page?: string; side?: string; what: string }[]; closed: string[] } }> {
-  if (!(await ctx.project())) throw new Error("No cell is open. Use list_cells and open_cell first (or ask the user to open one in Zhinü).");
+  if (!(await ctx.project())) throw new Error("No cell is open. Use list_cells and open_cell first (or ask the user to open one in Qixi).");
   const targets = [...new Set(plan.steps.flatMap((s) => s.marks.flatMap(targetsOf)))];
   const { ends } = await ctx.call("steps.resolve", { targets });
   const got = new Map(ends.map((e) => [e.target, e]));

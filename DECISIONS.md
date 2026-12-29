@@ -1,6 +1,6 @@
 # Decisions in Qixi
 
-Qixi is two apps on one knowledge base: Zhinü (织女), a schematic editor, and Niulang (牛郎), a mechanical CAD tool. Much of the code was written by AI agents, directed and reviewed by people. To keep that honest, every choice that someone could question later is written down as a decision record.
+Qixi is one app on one knowledge base. It was built as two: Zhinü (织女), the schematic editor, and Niulang (牛郎), the mechanical CAD tool, and the records, the code and the folders still use those names. Much of the code was written by AI agents, directed and reviewed by people. To keep that honest, every choice that someone could question later is written down as a decision record.
 
 The code cites these records by id, in comments, tooltips, error messages and agent tool descriptions. This file explains how the records work and what the most important ones say. The records themselves are not part of this copy. An index of every record's title and status follows at the end.
 
@@ -10,9 +10,9 @@ The code cites these records by id, in comments, tooltips, error messages and ag
 |---|---|---|
 | `Q0001` | the whole suite (knowledge base, cells, shared formats, shared UI) | Q0040 |
 | `D0001` | Zhinü (sometimes written "Zhinü D0001") | D0019 |
-| `Niulang 0001` or `Niulang D0001` | Niulang; listed in the index as `N0001` | N0023 |
+| `N0001` (in comments also `Niulang 0001` or `Niulang D0001`) | Niulang | N0023 |
 
-A bare `D` id inside Niulang's own code may mean a Niulang record. When it matters, the code says "Niulang".
+A bare `D` id inside Niulang's own code may mean a Niulang record. When it matters, the code says "Niulang" or uses `N`.
 
 ## How a decision is made and recorded
 
@@ -106,7 +106,7 @@ A few records about the project's own working setup are left out, so the numberi
 
 ### Qixi (the whole suite)
 
-Cited in code as Q0001. 129 records.
+Cited in code as Q0001. 132 records.
 
 - **Q0001** Qixi decision records: decisions about the whole suite go in docs/decisions/ with Q ids — accepted
 - **Q0002** 3D views orbit without a stop (one shared rotator in @qixi/workbench); a find pill's marker shows in every view at a size you can see — proposed
@@ -235,8 +235,11 @@ Cited in code as Q0001. 129 records.
 - **Q0142** Everybody on a server may look at the shared knowledge base, when its admin says so, and copy projects out of it in one step — proposed
 - **Q0143** How many people one knowledge base holds, and how many come through one person, is the server admin's — proposed
 - **Q0144** The two walls before strangers: a Linux user for each knowledge base's process, and a web address for each — proposed
+- **Q0150** Brushed DC motors and a motor driver: one model with six numbers from a data sheet, the same in the live run and in ngspice — proposed
+- **Q0160** An ESP32-CAM runs its program live, with the emulator's own camera and a test picture — proposed
 - **Q0180** Qixi as an app on the phone: the home screen now, one store app after, and signing in from the AI apps — proposed
 - **Q0210** "Gemini, free with your Google account": two steps to an AI of one's own for somebody who has never heard of an API key — proposed
+- **Q0230** People and AIs read one name, Qixi; Zhinü and Niulang are its two companions — proposed
 
 ### Zhinü (schematic editor)
 
@@ -727,7 +730,7 @@ Cited in code as D0001 (or Zhinü D0001). 482 records.
 
 ### Niulang (mechanical CAD)
 
-Cited in code as Niulang 0001 or Niulang D0001; listed here as N0001. 235 records.
+Cited in the app as N0001, in code comments as Niulang 0001 or Niulang D0001. 235 records.
 
 - **N0001** Build Niulang the same way as Zhinü, with the same documentation and rules — proposed
 - **N0002** Niulang is a separate project and a client of Zhinü's knowledge base engine — proposed

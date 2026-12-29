@@ -27,7 +27,7 @@ describe("Niulang's Item dropdown", () => {
     expect(s[2]!.items.map((i) => `${i.group}: ${i.label}`)).toEqual([
       "Assemblies: ECC83 board in its enclosure",
       "Parts and enclosures: ECC83 enclosure", "Parts and enclosures: Floss pick", "Parts and enclosures: TNP demo",
-      "Boards (Zhinü): ECC83 push-pull preamp board",
+      "Boards: ECC83 push-pull preamp board",
     ]);
     expect(s[2]!.note).toBe("5 cells");
   });

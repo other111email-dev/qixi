@@ -11,8 +11,8 @@ describe("cell view rows (Q0029)", () => {
     const views = [{ key: "3d" as const, note: "4 features" }, { key: "schematic" as const, badge: "ERC ✓", tone: "good" as const }];
     const z = cellViewRows("zhinu", "GL55", views);
     const n = cellViewRows("niulang", "GL55", views);
-    expect(cellViewsText(z)).toBe("Schematic [ERC ✓], 3D (in Niulang · 4 features)");
-    expect(cellViewsText(n)).toBe("Schematic [ERC ✓] (in Zhinü), 3D (4 features)");
+    expect(cellViewsText(z)).toBe("Schematic [ERC ✓], 3D (in 3D · 4 features)");
+    expect(cellViewsText(n)).toBe("Schematic [ERC ✓] (in the main window), 3D (4 features)");
     expect(z.map((r) => r.key)).toEqual(n.map((r) => r.key));
     for (const r of z) expect(r.children).toBeUndefined();
     let ran = "";
@@ -39,7 +39,7 @@ describe("cell view rows (Q0029)", () => {
     // A cell with no views at all (a library part still being made) still has its Knowledge row.
     expect(cellViewRows("zhinu", "GL55", []).map((r) => r.key)).toEqual([KNOWLEDGE_ROW]);
     // The views in words leave it out: it isn't a view.
-    expect(cellViewsText(cellViewRows("zhinu", "amp", views))).toBe("Schematic, 3D (in Niulang)");
+    expect(cellViewsText(cellViewRows("zhinu", "amp", views))).toBe("Schematic, 3D (in 3D)");
     expect(KNOWLEDGE_ICON).toBe("📖");
   });
 
@@ -54,7 +54,7 @@ describe("cell view rows (Q0029)", () => {
     expect(viewOfRowKey("view:breadboard")).toBeUndefined();
     // Zhinü opens one with a breadboard, to probe it; one of mechanical parts only is Niulang's.
     expect(cellViewsText(cellViewRows("zhinu", "dimmer", [{ key: "assembly", here: true }]))).toBe("Assembly");
-    expect(cellViewsText(cellViewRows("zhinu", "Knob arm", [{ key: "assembly" }]))).toBe("Assembly (in Niulang)");
+    expect(cellViewsText(cellViewRows("zhinu", "Knob arm", [{ key: "assembly" }]))).toBe("Assembly (in 3D)");
     expect(cellViewRows("zhinu", "amp", [], [{ key: "assembly", run: () => undefined }]).at(-1)!.choices!.map((c) => c.label)).toEqual(["Assembly"]);
   });
 

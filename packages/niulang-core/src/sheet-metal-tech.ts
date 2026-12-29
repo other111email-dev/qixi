@@ -144,7 +144,7 @@ export const DEFAULT_BEND_RADIUS = 1;
 
 /** The inner bend radius a base flange builds with: its own, else its technology's for the thickness, else 1 mm. */
 export function baseFlangeRadius(f: { radius?: number | undefined; thickness: number; technology?: string | undefined }, tech: SheetMetalTechnology | undefined): SheetFromTech {
-  const kWhy = tech ? (tech.sheetMetal.kFactor ? undefined : `${tech.id} gives no K-factor: Niulang's own is used`) : undefined;
+  const kWhy = tech ? (tech.sheetMetal.kFactor ? undefined : `${tech.id} gives no K-factor: Qixi's own is used`) : undefined;
   if (f.radius !== undefined) return { radius: f.radius, radiusFrom: "feature", radiusWhy: tech ? `the feature's own (overrides ${tech.id})` : "the feature's own", ...(kWhy ? { kFactorWhy: kWhy } : {}) };
   if (tech) {
     const r = techBendRadius(tech, f.thickness);
@@ -152,7 +152,7 @@ export function baseFlangeRadius(f: { radius?: number | undefined; thickness: nu
     return { radius: DEFAULT_BEND_RADIUS, radiusFrom: "default", radiusWhy: `${tech.id} has no bend radius for ${f.thickness} mm: ${DEFAULT_BEND_RADIUS} mm used`, ...(kWhy ? { kFactorWhy: kWhy } : {}) };
   }
   if (f.technology) return { radius: DEFAULT_BEND_RADIUS, radiusFrom: "default", radiusWhy: `technology ${f.technology} not found: ${DEFAULT_BEND_RADIUS} mm used` };
-  return { radius: DEFAULT_BEND_RADIUS, radiusFrom: "default", radiusWhy: "Niulang's default" };
+  return { radius: DEFAULT_BEND_RADIUS, radiusFrom: "default", radiusWhy: "Qixi's default" };
 }
 
 /** One DFM finding (as a DRC finding: the rule, its source, where). */

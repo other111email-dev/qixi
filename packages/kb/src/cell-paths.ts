@@ -563,14 +563,14 @@ export function splitMachineRoots<T extends { roots: { kind: string; dir?: strin
 
 /** The knowledge base's `.gitignore` (Q0005): what is per person or per machine, and what a tool rebuilds. */
 export const KB_GITIGNORE_LINES = ["chat/", "_kb/local/", "AGENTS.local.md", "**/derived/"];
-export const KB_GITIGNORE = `# Written by Zhinü (Qixi Q0005): per person, per machine, or rebuilt by a tool.\n${KB_GITIGNORE_LINES.join("\n")}\n`;
+export const KB_GITIGNORE = `# Written by Qixi (Q0005): per person, per machine, or rebuilt by a tool.\n${KB_GITIGNORE_LINES.join("\n")}\n`;
 /** Add the lines a `.gitignore` is missing (never removes the person's). */
 export function mergeGitignore(text: string | undefined): string {
   if (text === undefined) return KB_GITIGNORE;
   const have = new Set(text.split(/\r?\n/).map((l) => l.trim()));
   const missing = KB_GITIGNORE_LINES.filter((l) => !have.has(l));
   if (!missing.length) return text;
-  return `${text}${text.endsWith("\n") || !text ? "" : "\n"}# Added by Zhinü (Qixi Q0005)\n${missing.join("\n")}\n`;
+  return `${text}${text.endsWith("\n") || !text ? "" : "\n"}# Added by Qixi (Q0005)\n${missing.join("\n")}\n`;
 }
 
 /**

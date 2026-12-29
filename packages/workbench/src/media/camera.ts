@@ -11,7 +11,7 @@ export const touchScreen = typeof window !== "undefined" && window.matchMedia?.(
 /** Why the camera can't open here, in words a person can act on. */
 export function cameraBlockedWhy(): string {
   if (typeof window !== "undefined" && !window.isSecureContext)
-    return `The browser blocks the camera on ${location.protocol}//${location.host} because it isn't https. On the computer, start Zhinü with ZHINU_LAN=1 and type /phone in its chat for an https link (a QR code), or use adb reverse and http://localhost.`;
+    return `The browser blocks the camera on ${location.protocol}//${location.host} because it isn't https. On the computer, start Qixi with ZHINU_LAN=1 and type /phone in its chat for an https link (a QR code), or use adb reverse and http://localhost.`;
   return "This browser has no camera access.";
 }
 

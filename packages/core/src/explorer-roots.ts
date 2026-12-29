@@ -75,7 +75,7 @@ export const rootKey = (r: ExplorerRoot): string => (r.kind === "folder" ? `fold
 /** Read a stored roots file (any version this build knows), checked; throws with a plain reason otherwise. */
 export function readExplorerRoots(raw: unknown): ExplorerRoots {
   const v = (raw as { schemaVersion?: unknown } | null)?.schemaVersion;
-  if (typeof v === "number" && v > EXPLORER_ROOTS_VERSION) throw new Error(`explorer roots file is schemaVersion ${v}, newer than this Zhinü (${EXPLORER_ROOTS_VERSION}): update Zhinü`);
+  if (typeof v === "number" && v > EXPLORER_ROOTS_VERSION) throw new Error(`explorer roots file is schemaVersion ${v}, newer than this Qixi (${EXPLORER_ROOTS_VERSION}): update Qixi`);
   // Version 1 (D0139) had no product root: it goes first, as in the new default (D0156); the person can remove it.
   if (v === 1 && raw && typeof raw === "object") {
     const old = raw as { roots?: unknown };

@@ -110,10 +110,10 @@ export function writeExcellon(board: Board, opts: ExcellonWriteOptions = {}): { 
     }
     const out = [
       "M48",
-      `; DRILL file {Zhinu ${opts.version ?? "dev"}}${opts.date ? ` date ${opts.date}` : ""}`,
+      `; DRILL file {Qixi ${opts.version ?? "dev"}}${opts.date ? ` date ${opts.date}` : ""}`,
       "; FORMAT={-:-/ absolute / metric / decimal}",
       ...(opts.date ? [`; #@! TF.CreationDate,${opts.date}`] : []),
-      `; #@! TF.GenerationSoftware,Zhinu,Zhinu,${opts.version ?? "dev"}`,
+      `; #@! TF.GenerationSoftware,Qixi,Qixi,${opts.version ?? "dev"}`,
       `; #@! TF.FileFunction,${plated ? `Plated,1,${copper},PTH` : `NonPlated,1,${copper},NPTH`}`,
       "FMAT,2",
       "METRIC",

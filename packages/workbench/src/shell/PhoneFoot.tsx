@@ -164,7 +164,7 @@ export function PhoneFoot(p: ShellBarProps) {
             {undo && <button type="button" className="chip phone-undo" onClick={undo}>Undo</button>}
           </>}
           <div className="phone-ink" ref={inkPlace} hidden={!p.draw.on} />
-          <button type="button" className={`chip draw-toggle${p.draw.on ? " on" : ""}`} aria-pressed={p.draw.on} title={p.draw.title} onClick={p.draw.toggle}>Draw</button>
+          <button type="button" className={`chip draw-toggle${p.draw.on ? " on" : ""}`} aria-pressed={p.draw.on} disabled={p.draw.waits} title={p.draw.title} onClick={p.draw.toggle}>Draw</button>
         </div>
         {side.chat && <LostLine inChat />}
         {side.chat && <div className="phone-chat-head">{bar.hasList && <button type="button" className="chip chat-chats-button" onClick={() => chatBar.toggle?.()} aria-expanded={bar.listOpen} aria-label="Chats">☰{bar.news && !bar.listOpen && <span className="room-new" role="img" aria-label="something new" />}</button>}<b>{to || bar.title || "Chat"}</b>{bar.readers && <span className="muted">{bar.readers}</span>}<button type="button" className="chip phone-shut" onClick={() => phoneSide.set({ chat: false })}>Close</button></div>}
@@ -218,7 +218,7 @@ function Readers({ close }: { close(): void }) {
   return (
     <>
       {/* Always the one in use: a key of one's own is only in the whole list, so its name leads there. */}
-      {ai && <><h4>Which AI answers</h4>{ai.short.map((x) => chip(x.label, () => void pickAi(x).then(setWhy), { on: x.on, key: `ai-${x.label}` }))}{chip(ai.short.some((x) => x.on) || (!ai.answers && ai.short.length) ? "Another AI…" : ai.label, () => {
+      {ai && <><h4>Which AI answers</h4>{ai.short.map((x) => chip(x.label, () => void pickAi(x).then(setWhy), { on: x.on, key: `ai-${x.label}` }))}{chip(ai.short.some((x) => x.on) ? "Another…" : ai.label, () => {
         rooms?.open(undefined);
         ai.choose();
         phoneSide.set({ chat: true, menu: undefined, ...(wide() ? {} : { files: false }) });

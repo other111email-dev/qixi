@@ -87,7 +87,7 @@ const HELP = [
   "- `/critical [C1 | group: Name] [off]` · `/block on|off` the release rules",
   '- `/group "Inner" in "Outer"` · `/group "Inner" out` nest knowledge groups',
   "- `/play [number | title]` play a walkthrough on the schematic (no argument: list them) · `/play make it real` from the breadboard to a board in a case: what is done, what is next",
-  "- `/phone` a QR code that opens Zhinü on a phone on this Wi-Fi, with its camera (needs ZHINU_LAN=1)",
+  "- `/phone` a QR code that opens Qixi on a phone on this Wi-Fi, with its camera (needs ZHINU_LAN=1)",
 ];
 const HELP_END = [
   "",

@@ -269,7 +269,7 @@ function KeysPanel() {
     }
   };
   if (!list) return <div className="parts-keys muted">Loading…</div>;
-  const where = list[0]?.storage === "keychain" ? "Keys are kept in your computer's keychain." : "Keys are kept in part-keys.json in Zhinü's settings folder, readable only by you.";
+  const where = list[0]?.storage === "keychain" ? "Keys are kept in your computer's keychain." : "Keys are kept in part-keys.json in Qixi's settings folder, readable only by you.";
   return (
     <div className="parts-keys">
       <div className="muted">Your own keys, free from each distributor. Only what you search for is sent to them, never your design. {where} They never go into design files or the chat.</div>

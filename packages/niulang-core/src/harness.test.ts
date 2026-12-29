@@ -101,6 +101,6 @@ describe("the sheet", () => {
     expect(v3.of).toBe("3d");
     expect(v3.harness).toBeUndefined();
     expect(node().harness).toEqual({ assembly: "asm", route: Y.id, angles: "straight" });
-    expect(() => migrateDrawing({ ...v3, schemaVersion: 6 })).toThrow(/format v6; this Niulang reads up to v5/);
+    expect(() => migrateDrawing({ ...v3, schemaVersion: 6 })).toThrow(/format v6; this Qixi reads up to v5/);
   });
 });

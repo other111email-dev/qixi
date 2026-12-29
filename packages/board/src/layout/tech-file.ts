@@ -154,12 +154,12 @@ export function readTechnologyFile(input: string | unknown, name = "technology f
   let v = obj.schemaVersion;
   // v0: a bare Technology (a layout's copy, or a file written before D0410).
   if (v === undefined && obj.format === undefined) (obj = { ...obj, format: TECH_FILE_FORMAT, schemaVersion: 1 }), (v = 1);
-  if (obj.format !== TECH_FILE_FORMAT) throw new Error(`${name}: format "${String(obj.format)}" isn't a Zhinü technology ("${TECH_FILE_FORMAT}")`);
+  if (obj.format !== TECH_FILE_FORMAT) throw new Error(`${name}: format "${String(obj.format)}" isn't a Qixi technology ("${TECH_FILE_FORMAT}")`);
   // v1 → v2 (D0449): only optional fields were added; a v1 file has neither. v2 → v3 (Q0010): the folder; nothing inside.
   if (v === 1) (obj = { ...obj, schemaVersion: 2 }), (v = 2);
   if (v === 2) (obj = { ...obj, schemaVersion: 3 }), (v = 3);
-  if (v !== TECH_FILE_SCHEMA_VERSION) throw new Error(`${name}: technology file version ${String(v)} is not one this Zhinü reads (it reads 0 to ${TECH_FILE_SCHEMA_VERSION})`);
-  if (typeof obj.kind === "string" && !(LAYOUT_TECH_KINDS as readonly string[]).includes(obj.kind)) throw new Error(`${name}: a ${obj.kind} technology isn't one Zhinü's layout reads (${LAYOUT_TECH_KINDS.join(", ")})`);
+  if (v !== TECH_FILE_SCHEMA_VERSION) throw new Error(`${name}: technology file version ${String(v)} is not one this Qixi reads (it reads 0 to ${TECH_FILE_SCHEMA_VERSION})`);
+  if (typeof obj.kind === "string" && !(LAYOUT_TECH_KINDS as readonly string[]).includes(obj.kind)) throw new Error(`${name}: a ${obj.kind} technology isn't one Qixi's layout reads (${LAYOUT_TECH_KINDS.join(", ")})`);
   const nm = lengthsToNm(obj);
   const t = Technology.safeParse(nm);
   if (!t.success) throw new Error(`${name}: ${t.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ")}`);
@@ -199,10 +199,10 @@ export function readTechnologyHeader(input: string | unknown, name = "technology
     }
   }
   if (!isObj(raw)) throw new Error(`${name}: not a technology (a JSON object)`);
-  if (raw.format !== undefined && raw.format !== TECH_FILE_FORMAT) throw new Error(`${name}: format "${String(raw.format)}" isn't a Zhinü technology ("${TECH_FILE_FORMAT}")`);
+  if (raw.format !== undefined && raw.format !== TECH_FILE_FORMAT) throw new Error(`${name}: format "${String(raw.format)}" isn't a Qixi technology ("${TECH_FILE_FORMAT}")`);
   if (typeof raw.id !== "string" || typeof raw.kind !== "string") throw new Error(`${name}: a technology has an id and a kind`);
   const v = typeof raw.schemaVersion === "number" ? raw.schemaVersion : 0;
-  if (v > TECH_FILE_SCHEMA_VERSION) throw new Error(`${name}: technology file version ${v} is newer than this Zhinü reads (up to ${TECH_FILE_SCHEMA_VERSION})`);
+  if (v > TECH_FILE_SCHEMA_VERSION) throw new Error(`${name}: technology file version ${v} is newer than this Qixi reads (up to ${TECH_FILE_SCHEMA_VERSION})`);
   const prov = TechFileProvenance.safeParse(raw.provenance);
   const shipped = TechShipped.safeParse(raw.shipped);
   return {

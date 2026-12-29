@@ -68,11 +68,11 @@ describe("writeNode, block mode", () => {
 });
 
 describe("what is never written", () => {
-  it("a folder that isn't a Zhinü knowledge base", async () => {
+  it("a folder that isn't a Qixi knowledge base", async () => {
     const root = mkdtempSync(join(tmpdir(), "zhinu-notkb-"));
     const r = await writeNode(root, { path: "a.md", node: { id: "a", kind: "note" } }, BEN);
     expect(r.written).toBe(false);
-    expect(r.message).toMatch(/isn't a Zhinü knowledge base/);
+    expect(r.message).toMatch(/isn't a Qixi knowledge base/);
     expect(existsSync(join(root, "a.md"))).toBe(false);
     expect(existsSync(join(root, "_kb"))).toBe(false);
   });

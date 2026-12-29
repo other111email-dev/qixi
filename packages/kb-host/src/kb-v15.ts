@@ -159,7 +159,7 @@ function planCell(ctx: StepContext, d: string, backups: string) {
       let node = raw;
       if (isObj(raw) && raw.kind === "drawing") {
         node = drawingNodeV3(raw, s.view, `${views}/${s.view}/derived/drawings/`, `${targetDerived}/`);
-        if (!node) return leave(`${s.rel}: drawing ${k} is a newer format than this Niulang knows`);
+        if (!node) return leave(`${s.rel}: drawing ${k} is a newer format than this Qixi knows`);
       }
       if (k in all && !same(all[k], node)) return leave(`drawing ${k} is in ${s.rel} and in ${target} with different contents`);
       all[k] = node;

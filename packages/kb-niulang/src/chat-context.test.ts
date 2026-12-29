@@ -82,8 +82,8 @@ describe.skipIf(!existsSync(ECC83_PCB))("Niulang's chat and the open item", () =
     // What Niulang's app sends when the assembly is open and P5 is picked (state.tsx).
     const set = await c.call("niulang.view.set", { item: "ecc83-in-enclosure", selection: ["P5"] });
     expect(set.context).toBe(
-      "Open in Niulang, the person's 3D view: ECC83 board in its enclosure (`ecc83-in-enclosure`, an assembly of board `ecc83-pp` (ECC83 push-pull preamp board) and mechanical part `ecc83-enclosure` (ECC83 enclosure)). Selected: P5. "
-        + "This is what \"the board\", \"the pcb\", \"the enclosure\" or \"this\" means in their questions. No Zhinü cell is open and none is needed: answer with the niulang_* tools (niulang_show `ecc83-pp` gives the board's holes counted by kind and size, its outline and tallest parts), not Zhinü's schematic tools (get_layout, list_cells, open_cell), and don't ask them to open anything in Zhinü.",
+      "Open in the person's 3D view: ECC83 board in its enclosure (`ecc83-in-enclosure`, an assembly of board `ecc83-pp` (ECC83 push-pull preamp board) and mechanical part `ecc83-enclosure` (ECC83 enclosure)). Selected: P5. "
+        + "This is what \"the board\", \"the pcb\", \"the enclosure\" or \"this\" means in their questions. No schematic is open and none is needed: answer with the niulang_* tools (niulang_show `ecc83-pp` gives the board's holes counted by kind and size, its outline and tallest parts), not the schematic tools (get_layout, list_cells, open_cell), and don't ask them to open a schematic.",
     );
 
     await c.call("chat.configure", { config: { provider: "openai-compatible", baseUrl: modelUrl, model: "fake-7b" } });
@@ -107,11 +107,11 @@ describe.skipIf(!existsSync(ECC83_PCB))("Niulang's chat and the open item", () =
     expect(result?.isError).toBe(false);
     expect(result?.text.split("\n")[0]).toContain("33 drilled holes: 4 mounting holes (4 × 3.2 mm plated); 29 plated pad holes (10 × 0.8 mm, 2 × 1 mm, 9 × 1.02 mm, 8 × 1.5 mm); no vias.");
 
-    // Closing the item clears it: the next message has no "Open in Niulang".
+    // Closing the item clears it: the next message has no "Open in the person's 3D view".
     expect(await c.call("niulang.view.set", {})).toEqual({});
     script = [{ content: "Nothing is open." }];
     await ask(c, "and now?");
-    expect(told(requests.at(-1)!)).not.toContain("Open in Niulang");
+    expect(told(requests.at(-1)!)).not.toContain("Open in the person's 3D view");
     c.close();
   });
 
@@ -122,7 +122,7 @@ describe.skipIf(!existsSync(ECC83_PCB))("Niulang's chat and the open item", () =
     await c.call("chat.configure", { config: { provider: "openai-compatible", baseUrl: modelUrl, model: "fake-7b" } });
     script = [{ content: "Nothing is open." }];
     await ask(c, "what is open?");
-    expect(told(requests.at(-1)!)).not.toContain("Open in Niulang");
+    expect(told(requests.at(-1)!)).not.toContain("Open in the person's 3D view");
     // And the other way: from the assembly to a part.
     await Promise.all([c.call("niulang.view.set", { item: "ecc83-in-enclosure" }), c.call("niulang.view.set", { item: "ecc83-enclosure" })]);
     script = [{ content: "The enclosure." }];
@@ -138,7 +138,7 @@ describe.skipIf(!existsSync(ECC83_PCB))("Niulang's chat and the open item", () =
     const { context } = await c.call("niulang.view.set", { item: "ecc83-in-enclosure", selection: ["P5"], beside: true });
     expect(context).toContain("also has a 3D window open beside their other windows; it shows: ECC83 board in its enclosure (`ecc83-in-enclosure`, an assembly of board `ecc83-pp`");
     expect(context).toContain("Selected: P5.");
-    expect(context).not.toMatch(/No Zhinü cell is open|don't ask them to open anything/);
+    expect(context).not.toMatch(/No schematic is open|don't ask them to open a schematic/);
     // The window closed: gone from the next message.
     expect(await c.call("niulang.view.set", { beside: true })).toEqual({});
     c.close();
@@ -148,7 +148,7 @@ describe.skipIf(!existsSync(ECC83_PCB))("Niulang's chat and the open item", () =
     const c: Client = await connectSession<Methods & NiulangSessionMethods>(url, ben, WebSocket as never, 30_000, { app: "niulang" });
     // A mechanical part open (Ben's Cube pyramid; the fixture's enclosure here): no board in it.
     const set = await c.call("niulang.view.set", { item: "ecc83-enclosure" });
-    expect(set.context).toContain("Open in Niulang, the person's 3D view: ECC83 enclosure (`ecc83-enclosure`, mechanical part).");
+    expect(set.context).toContain("Open in the person's 3D view: ECC83 enclosure (`ecc83-enclosure`, mechanical part).");
     expect(set.context).not.toContain('"the pcb", "the enclosure" or "this" means');
     expect(set.context).toContain('If they ask about "the board" or "the pcb", they mean a board cell in the knowledge base: ECC83 push-pull preamp board (`ecc83-pp`). Answer from niulang_show on it');
     expect(set.context).toContain("name the board in the answer and ask whether they meant another board; don't look for .kicad_pcb files yourself.");
@@ -169,7 +169,7 @@ describe.skipIf(!existsSync(ECC83_PCB))("Niulang's chat and the open item", () =
     expect(system).toContain("name the board and ask whether they meant another; never read .kicad_pcb files yourself.");
 
     const results = events.filter((e): e is Extract<ChatEvent, { type: "tool_result" }> => e.type === "tool_result");
-    expect(results[0]?.text).toContain("No Zhinü cells in this knowledge base (it may hold Niulang cells only");
+    expect(results[0]?.text).toContain("No cells with a schematic in this knowledge base (it may hold mechanical cells only");
     expect(results[2]?.isError).toBe(false);
     expect(results[2]?.text.split("\n")[0]).toContain("33 drilled holes");
     const answer = events.filter((e): e is Extract<ChatEvent, { type: "text" }> => e.type === "text").map((e) => e.text).join("");
@@ -180,7 +180,7 @@ describe.skipIf(!existsSync(ECC83_PCB))("Niulang's chat and the open item", () =
 
   it("only a person's app sets the view, not an agent", async () => {
     const g = await connectSession<Methods & NiulangSessionMethods>(url, { kind: "agent", id: "a", model: "fake-7b", provider: "test", onBehalfOf: "Ben" }, WebSocket as never);
-    await expect(g.call("niulang.view.set", { item: "ecc83-pp" })).rejects.toThrow(/for Niulang's app/);
+    await expect(g.call("niulang.view.set", { item: "ecc83-pp" })).rejects.toThrow(/for the 3D window/);
     g.close();
   });
 });

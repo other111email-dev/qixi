@@ -32,7 +32,7 @@ test("the chat's Agent changes chip and Settings: Auto keeps an agent's edit, Ma
 
     // The same setting in Settings → Agents (Qixi Q0015: "Design changes").
     await page.getByRole("button", { name: "Settings", exact: true }).click();
-    const panel = page.getByLabel("Zhinü settings", { exact: true });
+    const panel = page.getByLabel("Qixi settings", { exact: true });
     await panel.getByRole("tab", { name: /^Agents$/ }).click();
     const select = panel.getByRole("combobox", { name: "Design changes" });
     await expect(select).toHaveValue("direct");

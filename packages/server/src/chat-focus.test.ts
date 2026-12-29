@@ -6,12 +6,12 @@ import { FollowedChats, focusLine, placeKey, whereOf } from "./chat-focus.ts";
 
 describe("where the person is, for the chat's model (batch 24 item 6, D0447)", () => {
   it("names the app, the open design or item, the window in front and the selection", () => {
-    expect(focusLine({ app: "niulang", item: "piston-assembly", place: "piston assembly", window: "Items" })).toBe('[Where the person is now: Niulang; item "piston assembly" (`piston-assembly`); window in front: Items.]');
-    expect(focusLine({ app: "zhinu", design: "fixture/rc_filter", selection: ["R1", "C1"] })).toBe('[Where the person is now: Zhinü; design "fixture/rc_filter"; selected: R1, C1.]');
-    expect(focusLine({ app: "niulang" })).toBe("[Where the person is now: Niulang; no item open.]");
+    expect(focusLine({ app: "niulang", item: "piston-assembly", place: "piston assembly", window: "Items" })).toBe('[Where the person is now: 3D; item "piston assembly" (`piston-assembly`); window in front: Items.]');
+    expect(focusLine({ app: "zhinu", design: "fixture/rc_filter", selection: ["R1", "C1"] })).toBe('[Where the person is now: Qixi; design "fixture/rc_filter"; selected: R1, C1.]');
+    expect(focusLine({ app: "niulang" })).toBe("[Where the person is now: 3D; no item open.]");
     expect(focusLine({})).toBeUndefined();
     // What is open and found (batch 25 L7, c12; D0456, D0458): the chat belongs to no cell, so it is told.
-    expect(focusLine({ app: "zhinu", design: "a", place: "A", open: ["schematic: A / Power (in front)", "layout: B"], finds: ["C1 pin 1 (probe)"] })).toBe('[Where the person is now: Zhinü; design "A" (`a`); windows open: schematic: A / Power (in front) | layout: B; found and marked: C1 pin 1 (probe).]');
+    expect(focusLine({ app: "zhinu", design: "a", place: "A", open: ["schematic: A / Power (in front)", "layout: B"], finds: ["C1 pin 1 (probe)"] })).toBe('[Where the person is now: Qixi; design "A" (`a`); windows open: schematic: A / Power (in front) | layout: B; found and marked: C1 pin 1 (probe).]');
     expect(whereOf({ app: "zhinu" }, { open: ["schematic: A", 3 as never, ""], finds: [] })).toEqual({ app: "zhinu", design: undefined, item: undefined, place: undefined, window: undefined, selection: [], open: ["schematic: A"] });
   });
   it("says the person moved when the chat's previous message was on another design", () => {

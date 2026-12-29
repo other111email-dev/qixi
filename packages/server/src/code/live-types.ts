@@ -26,6 +26,8 @@ export interface LiveJob {
   seekMs?: number;
   /** What moves its servos' arms (Q0066). */
   arms?: ArmsJob;
+  /** Most that the run's kept states may take (bytes); the server says so again when others start or end. */
+  room?: number;
   /** Said in `notes` beside the circuit's own. */
   notes: string[];
 }
@@ -35,6 +37,8 @@ export type LiveAsk =
   /** On to a moment not run yet, flat out. */
   | { ask: "ahead"; t: number }
   | { ask: "breaks"; breaks: Record<string, number[]> }
+  /** Most that the run's kept states may take from now on. */
+  | { ask: "room"; bytes: number }
   | { ask: "input"; ref: string; input: LiveInput; /** Only where the run is at its newest moment: in the past it would drop what came after. */ newest?: boolean }
   | { ask: "traces"; from: number; to: number; names: string[]; points: number }
   /** The circuit and the inputs at a moment already run, for a stretch in full SPICE. */
@@ -50,9 +54,11 @@ export interface LiveStart {
   cycles: number;
   quickNet: QuickNetlist;
   /** What was turned or pressed since reset, up to `cycles`. */
-  works: [cycle: number, ref: string, kind: LiveInput["kind"], value: number][];
+  works: [cycle: number, ref: string, kind: Exclude<LiveInput["kind"], "serial">, value: number][];
   /** Volts at that very moment, by net name. */
   nets: Record<string, number>;
+  /** How fast its DC motors turned then (rad/s), by reference. */
+  motors: Record<string, number>;
   /** Every knob and button then. */
   turned: Record<string, LiveInput>;
   /** Times (s) of all changes in the run, later ones too. */

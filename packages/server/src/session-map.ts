@@ -13,7 +13,7 @@ export function deviceOf(actor: Actor, info: { userAgent?: string; inProcess?: b
   if (said?.kind) return said.kind;
   if (info.inProcess) return actor.kind === "agent" ? "chat-agent" : "script";
   const ua = info.userAgent ?? "";
-  if (actor.kind === "agent") return /Zhinü chat/.test(actor.provider) ? "chat-agent" : "mcp";
+  if (actor.kind === "agent") return /(Qixi|Zhinü) chat/.test(actor.provider) ? "chat-agent" : "mcp";
   if (/Electron\//.test(ua)) return "desktop";
   // The server only answers this computer, so a phone gets here through `adb reverse` (D0076).
   if (/Android|iPhone|iPad|Mobile/.test(ua)) return "phone";

@@ -78,7 +78,7 @@ test("Assembly opens in the 3D window, probes both ways with the schematic and f
   const row = page.getByRole("tree", { name: "Workspace" }).getByRole("treeitem", { name: /^Assembly(,|$)/ });
   // One Assembly (Q0072), opened here for cross-probing.
   await expect(row).toHaveCount(1, { timeout: 30_000 });
-  await expect(row).not.toContainText("in Niulang");
+  await expect(row).not.toContainText("in 3D");
   const named = (name: RegExp) => page.getByRole("tree", { name: "Workspace" }).getByRole("treeitem", { name });
   await expect(named(/^Breadboard(,|$)/)).toHaveCount(0);
   expect(scripts).toEqual([]); // loaded on first use
@@ -308,7 +308,7 @@ test("Assembly opens in the 3D window, probes both ways with the schematic and f
   expect(await addons()).not.toContain("niulang");
   // Asked for with the add-on off: why there is nothing to see, and the place to turn it on.
   await again();
-  await expect(page.locator(".toast, [role=status], [role=alert]").filter({ hasText: "comes with the Niulang add-on. It is off" }).first()).toBeVisible({ timeout: 60_000 });
+  await expect(page.locator(".toast, [role=status], [role=alert]").filter({ hasText: "comes with the 3D add-on. It is off" }).first()).toBeVisible({ timeout: 60_000 });
   await expect(view).toHaveCount(0);
   await expect(page.locator(".settings")).toBeVisible();
   await shots(page, "assembly-addon-off");

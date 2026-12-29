@@ -15,7 +15,7 @@ OLD_KB="$HOME/Desktop/Niulang Designs/ecc83-kb"
 QIXI_OPEN=/niulang/ "$HERE/qixi-server.sh" "$@"
 code=$?
 if [ "${1:-start}" != stop ] && [ -d "$OLD_KB" ]; then
-  echo "Niulang: the demo knowledge base of earlier versions is still at $OLD_KB. To bring it into the shared workspace (copies; nothing is deleted):"
+  echo "Qixi: the 3D demo knowledge base of earlier versions is still at $OLD_KB. To bring it into the shared workspace (copies; nothing is deleted):"
   echo "  cd $(dirname "$HERE") && pnpm niulang merge-into-workspace \"$OLD_KB\" --dry-run   # see what it would do, then without --dry-run"
 fi
 exit $code

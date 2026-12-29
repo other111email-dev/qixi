@@ -159,7 +159,7 @@ describe("built-in chat", () => {
     const fresh = String(requests[before2]!.messages.find((m) => m.role === "user")!.content), note = "[End of Qixi's note]\n\n";
     expect(fresh.startsWith("[From Qixi, not written by the person: ")).toBe(true);
     expect(fresh.split(note)).toHaveLength(2);
-    expect(fresh.split(note)[1]).toBe('[Where the person is now: Zhinü; design "Test design: rc_filter" (`rc_filter`).]\n\nHi');
+    expect(fresh.split(note)[1]).toBe('[Where the person is now: Qixi; design "Test design: rc_filter" (`rc_filter`).]\n\nHi');
     expect(fresh).not.toContain("Earlier conversation");
     c2.close();
   });
@@ -175,7 +175,7 @@ describe("built-in chat", () => {
     };
     expect(await own("one", { content: null, tool_calls: [{ id: "h1", type: "function", function: { name: "highlight", arguments: '{"targets":["R1"],"text":"this one"}' } }] }, { content: "Highlighted." })).toContain("(`fixture/sim_rc`)");
     await expect.poll(async () => (await c.call("window.target", {})) as object, { timeout: 5000 }).toMatchObject({ designId: "sim_rc" });
-    expect(await own("two", { content: "ok" })).toBe('[Where the person is now: Zhinü; design "Test design: sim_rc" (`sim_rc`).]\n\ntwo');
+    expect(await own("two", { content: "ok" })).toBe('[Where the person is now: Qixi; design "Test design: sim_rc" (`sim_rc`).]\n\ntwo');
     expect(await own("three", { content: "ok" })).toBe("three");
     c.close();
   });

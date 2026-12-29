@@ -11,12 +11,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type AccessLevel, connectSession, type KbsAnswer, type KbsAsk, PREFS_SCHEMA_VERSION, type SessionClient } from "@zhinu/core";
 import { AccessStore } from "@zhinu/server/access";
-import { FRONT_KEY_HEADER, type KbMember } from "@zhinu/server/behind-front";
+import { FRONT_KEY_HEADER, FRONT_WHO_HEADER, type KbMember, NOBODY_HERE } from "@zhinu/server/behind-front";
 import { Gate } from "@zhinu/server/gate";
 import { DEFAULT_LIMITS, type ServerMode } from "@zhinu/server/server-mode";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { REPO } from "../built-files.ts";
-import { bodyOf, type Front, startFront } from "./front.ts";
+import { bodyOf, type Front, peopleIn, startFront } from "./front.ts";
 import { Processes } from "./processes.ts";
 import { type KbEntry, KbList } from "./kbs.ts";
 import { type KbProcess, startProcess } from "./spawn.ts";
@@ -57,7 +57,8 @@ beforeAll(async () => {
   belongs[mei.id] = [{ id: id["Mei"]!, level: "owner" }]; // the answer says owner; she isn't the server's
   belongs[ann.id] = [{ id: id["Ann"]!, level: "editor" }];
   const who = (kb: KbEntry) => belongs[kb.id] ?? [];
-  f = await startFront({ server, who, kbs, dist, port: 0, sleepMs: 60_000, max: 10, lookMs: 100_000, log: () => undefined, gate: new Gate({ server, store: new AccessStore(o.config) }), start: startProcess({ program: join(REPO, "apps/qixi/src/main.ts"), signInDir: o.config, members: who, env }) });
+  const gate = new Gate({ server, store: new AccessStore(o.config) });
+  f = await startFront({ server, who, kbs, dist, port: 0, sleepMs: 60_000, max: 10, lookMs: 100_000, log: () => undefined, gate, start: startProcess({ program: join(REPO, "apps/qixi/src/main.ts"), people: (kb) => peopleIn(gate, kb, who(kb)), env }) });
   await Promise.all([page("shared", "Ada"), page(mei.id, "Mei"), page(ann.id, "Ann")].map((c) => c.then((x) => x.close())));
 }, 120_000);
 afterAll(async () => {
@@ -164,7 +165,7 @@ describe("shared rooms (Q0122)", () => {
       expect((await annOwn.call("rooms.people", { room: t.id })).map((p) => p.name)).toEqual(["Ann"]);
       for (const c of [ada, meiShared, meiOwn]) expect(await why(c.call("rooms.read", { room: t.id }))).toBe("There is no such room");
       expect(JSON.stringify(heard)).not.toMatch(/general/i);
-      expect([existsSync(join(o.config, "rooms/general")), existsSync(join(ann.config, "rooms/general")), existsSync(join(ann.config, "rooms/people.json"))]).toEqual([true, false, true]);
+      expect([existsSync(join(kbs.get("shared")!.config, "rooms/general")), existsSync(join(ann.config, "rooms/general")), existsSync(join(ann.config, "rooms/people.json"))]).toEqual([true, false, true]);
     } finally {
       for (const c of [ada, meiShared, meiOwn, annOwn]) c.close();
     }
@@ -173,7 +174,7 @@ describe("shared rooms (Q0122)", () => {
 
 describe("an agent that waits to be called (Q0124)", () => {
   it("is reached through the front at its own knowledge base only, and wakes no process", async () => {
-    const mine = await page(mei.id, "Mei"), { key } = await mine.call("ai.program.add", { name: "Hers" });
+    const mine = await page(mei.id, "Mei"), { key } = store.addProgram("Mei", "Hers");
     const headers = { "content-type": "application/json", accept: "application/json, text/event-stream", ...PROXY, authorization: `Bearer ${key}` };
     const post = (body: object, more: Record<string, string> = {}) => new Promise<{ body: string; session: string }>((ok, no) => {
       const r = request({ host: "127.0.0.1", port: f.port, method: "POST", path: `/k/${mei.id}/mcp`, headers: { ...headers, ...more }, agent: false }, (res) => {
@@ -521,6 +522,39 @@ describe("one person's request is never the start of another's", () => {
     }
   }, 60_000);
 
+  it("a process that lies can't end the front, whatever it answers (Q0144)", async () => {
+    let answer = "";
+    const inner = createServer((s) => void s.on("error", () => undefined).once("data", () => s.end(answer)));
+    await new Promise<void>((ok) => inner.listen(0, "127.0.0.1", ok));
+    const port = (inner.address() as { port: number }).port;
+    const start = async () => ({ port, key: "k", ended: new Promise<void>(() => undefined), busy: async () => ({ work: false, waits: false }), stop: () => undefined, kill: () => undefined, pid: 0, tell: async () => undefined, carrier: {} as never });
+    const g = await startFront({ server, who: (kb) => belongs[kb.id] ?? [], kbs, dist, port: 0, sleepMs: 60_000, max: 5, lookMs: 100_000, log: () => undefined, gate: new Gate({ server, store: new AccessStore(o.config) }), start });
+    const uncaught: unknown[] = [], keep = (e: unknown) => void uncaught.push(e), were = process.listeners("uncaughtException");
+    process.removeAllListeners("uncaughtException").on("uncaughtException", keep);
+    const first = async (said: string, line = "GET /k/shared/api/whoami HTTP/1.1", more: string[] = []) => {
+      answer = said;
+      return (await raw(head(line, "Mei", more), g.port, 300)).split("\r\n", 1)[0];
+    };
+    try {
+      const rest = "\r\nContent-Length: 2\r\n\r\nhi", ws = ["Connection: Upgrade", "Upgrade: websocket", "Sec-WebSocket-Version: 13", "Sec-WebSocket-Key: AAAAAAAAAAAAAAAAAAAAAA==", `Origin: ${ORIGIN}`];
+      for (const s of ["000 OK", "099 OK", "600 x", "999 x"]) expect(await first(`HTTP/1.1 ${s}${rest}`), s).toBe("HTTP/1.1 502 Bad Gateway");
+      // Its number goes on, its words for it don't.
+      for (const s of ["200 a\x01b", "200 mine"]) expect(await first(`HTTP/1.1 ${s}${rest}`), s).toBe("HTTP/1.1 200 OK");
+      expect(await first(`HTTP/1.1 404 a\x01b${rest}`, "GET /k/shared/rpc HTTP/1.1", ws)).toBe("HTTP/1.1 404 Not Found");
+      expect(await first(`HTTP/1.1 000 x${rest}`, "GET /k/shared/rpc HTTP/1.1", ws)).toBe("HTTP/1.1 502 Bad Gateway");
+      expect(await first("HTTP/1.1 101 a\x01b\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n", "GET /k/shared/rpc HTTP/1.1", ws)).toBe("HTTP/1.1 101 Switching Protocols");
+      // No answer at all, or half of one: only that request hears of it.
+      for (const s of ["", "nonsense\r\n\r\n", "HTTP/1.1 101 x\r\nConnection: Upgrade\r\nUpgrade: y\r\n\r\n", `HTTP/1.1 200 OK\r\nX-A: a\x01b${rest}`, `HTTP/1.1 200 OK\r\nX: ${"x".repeat(20_000)}${rest}`]) expect(await first(s), s.slice(0, 40)).toMatch(/^HTTP\/1\.1 (502 Bad Gateway|503 Service Unavailable)$/);
+      expect(uncaught).toEqual([]);
+      expect(await first(`HTTP/1.1 200 OK${rest}`)).toBe("HTTP/1.1 200 OK");
+    } finally {
+      process.removeListener("uncaughtException", keep);
+      for (const l of were) process.on("uncaughtException", l);
+      inner.close();
+      await Promise.race([g.close(), new Promise((r) => setTimeout(r, 100))]);
+    }
+  }, 60_000);
+
   it("a body's mark is one length, or chunked", () => {
     const of = (...rawHeaders: string[]) => bodyOf({ rawHeaders });
     expect([of(), of("Content-Length", "0"), of("content-length", "12"), of("Transfer-Encoding", "chunked")]).toEqual(["none", "length", "length", "chunked"]);
@@ -534,7 +568,7 @@ describe("a process that doesn't get ready", () => {
   const program = join(top, "never.mjs"), pidFile = join(top, "never.pid");
   const made = () => { try { return Number(readFileSync(pidFile, "utf8")); } catch { return undefined; } };
   const kb = (): KbEntry => ({ id: "never", name: "N", folder: join(top, "never"), config: join(top, "never-config") });
-  const starter = (more: Partial<Parameters<typeof startProcess>[0]> = {}) => startProcess({ program, signInDir: o.config, members: () => [], env, startMs: 700, endMs: 200, ...more });
+  const starter = (more: Partial<Parameters<typeof startProcess>[0]> = {}) => startProcess({ program, people: () => NOBODY_HERE, env, startMs: 700, endMs: 200, ...more });
   beforeAll(() => writeFileSync(program, `import { writeFileSync } from "node:fs"; process.on("SIGTERM", () => {}); writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); process.on("message", () => {}); setTimeout(() => {}, 30_000);`));
 
   it("is ended after a time, by force if need be, and who asked hears it", async () => {
@@ -552,7 +586,7 @@ describe("a process that doesn't get ready", () => {
   }, 20_000);
   it("isn't begun when nobody can tell who belongs there, and no folder's name is in what is said", async () => {
     rmSync(pidFile, { force: true });
-    await expect(starter({ members: () => { throw new Error("/secret/place is broken"); } })(kb())).rejects.toThrow(/^It couldn't start; the server's log says why$/);
+    await expect(starter({ people: () => { throw new Error("/secret/place is broken"); } })(kb())).rejects.toThrow(/^It couldn't start; the server's log says why$/);
     await new Promise((r) => setTimeout(r, 500));
     expect(made()).toBeUndefined();
   }, 20_000);
@@ -560,7 +594,7 @@ describe("a process that doesn't get ready", () => {
 
 it("with real processes: more people than there is room for at one moment, and all but those get in", async () => {
   const mine = Array.from({ length: 3 }, (_, i) => kbs.add({ name: `R${i}`, by: "x" }));
-  const p = new Processes({ start: startProcess({ program: join(REPO, "apps/qixi/src/main.ts"), signInDir: o.config, members: () => [], env }), sleepMs: 1000, max: 3, log: () => undefined });
+  const p = new Processes({ start: startProcess({ program: join(REPO, "apps/qixi/src/main.ts"), people: () => NOBODY_HERE, env }), sleepMs: 1000, max: 3, log: () => undefined });
   try {
     const got = await Promise.allSettled(mine.map((k) => p.use(k)));
     expect(got.map((r) => r.status)).toEqual(["fulfilled", "fulfilled", "rejected"]);

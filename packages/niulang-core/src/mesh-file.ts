@@ -47,7 +47,7 @@ export function encodeMesh(mesh: Mesh, stepHash: string): Uint8Array {
 
 export function decodeMesh(bytes: Uint8Array): MeshFile {
   const magic = text(bytes.subarray(0, 8));
-  if (magic !== MESH_FILE_MAGIC) throw new Error("not a Niulang mesh file (NLMESH1)");
+  if (magic !== MESH_FILE_MAGIC) throw new Error("not a Qixi mesh file (NLMESH1)");
   const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const n = dv.getUint32(8, true);
   const h = JSON.parse(text(bytes.subarray(12, 12 + n))) as { stepHash: string; nodes: number; triangles: number; normals: boolean; faces: [number, number][] };

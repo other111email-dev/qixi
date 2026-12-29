@@ -190,7 +190,7 @@ export function bomCells(h: WholeBomHost): BomCells {
     for (const x of assembly?.problems ?? []) problems.push(`The assembly of ${c.title}: ${x}.`);
     const { instances, own } = assembly ?? {};
     const shapes = attempt("The 3D view", () => readKept(full, ["views", "3d"], "3d.jsonl", VIEW_MAX, shapesOf));
-    if (shapes?.frame) problems.push(`${c.title} has a frame. The profiles to saw for it aren't on this list: its cut list is in Niulang, and in Files for a workshop.`);
+    if (shapes?.frame) problems.push(`${c.title} has a frame. The profiles to saw for it aren't on this list: its cut list is in 3D, and in Files for a workshop.`);
     const ties = attempt("Where the breadboard stands", () => readKept(full, ["views", BREADBOARD_VIEW], PLACE_FILE, SMALL, (t) => {
       const v = JSON.parse(t) as unknown;
       return isObj(v) && isObj(v.parts) ? Object.fromEntries(Object.entries(v.parts).flatMap(([ref, p]) => (isObj(p) && typeof p.instance === "string" ? [[ref, p.instance] as const] : []))) : {};

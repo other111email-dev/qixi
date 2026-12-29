@@ -17,7 +17,7 @@ import { type CSSProperties, type RefObject, useCallback, useEffect, useMemo, us
 import { createPortal } from "react-dom";
 import { KeyStrip, LiveSoundControls, registerCommands, setSituation, stopWord, WhoseRun } from "@qixi/workbench";
 import { type Anchor, plainNet, wiredAnchors, WiredNets, wiredPicked, wiredWords } from "@zhinu/core";
-import type { BreadboardPlace, CodeProgram, LiveDo, LiveServo, LiveState, WiringPart, WiringView } from "@zhinu/core";
+import type { BreadboardPlace, CodeProgram, LiveDo, LiveMotor, LiveServo, LiveState, WiringPart, WiringView } from "@zhinu/core";
 import { isNarrow } from "../pane-state.ts";
 import { RunRow, type Timeline } from "../run-row.tsx";
 import { useNiulang } from "../state.tsx";
@@ -61,6 +61,9 @@ const servoWords = (x: LiveServo): string[] => [
   ...(x.set?.length ? [`${x.set.map((k) => (k === "arm" ? "Arm" : "Current")).join(" and ")} set by another simulation`] : []),
   ...(x.why ? [x.why[0]!.toUpperCase() + x.why.slice(1)] : []),
 ];
+
+/** What a motor in the run does. */
+const motorWords = (x: LiveMotor): string[] => (x.why ? [`Doesn't turn: ${x.why}`] : [x.stands ? "Stands still: too little current for its friction and load" : `${Math.abs(x.rpm!).toFixed(0)} turns a minute${x.rpm! < -0.5 ? ", backwards" : ""}`, `Takes ${(Math.abs(x.amps ?? 0) * 1000).toFixed(0)} mA`]);
 
 /** `built`: changes when the window's viewer is made anew (popped out). `host`: the picture's box, for what lies over it. */
 export function BreadboardLayer({ host, built, width, inside: first }: { host: RefObject<HTMLDivElement | null>; built: number; width: number; inside?: FirstPicture }) {
@@ -598,6 +601,8 @@ export function BreadboardLayer({ host, built, width, inside: first }: { host: R
               {kind === "turn" && <span className="nl-small">turned to {Math.round(valueOf(shownCard.ref) * 100)} %</span>}
               {kind === "slide" && <button type="button" className={`chip${valueOf(shownCard.ref) > 0.5 ? " on" : ""}`} aria-pressed={valueOf(shownCard.ref) > 0.5} onClick={() => setInput(shownCard.ref, "slide", valueOf(shownCard.ref) > 0.5 ? 0 : 1)}>{valueOf(shownCard.ref) > 0.5 ? "Let go" : "Hold down"}</button>}
               {kind && !reading && <span className="nl-small muted">{!shownCard.shape ? "Drawn plain: how far it moves here is only for show" : !joint ? "Its library part doesn't say how it moves, so it stays still here" : joint.source ? `Moves as in: ${joint.source}` : "How far it moves here has no source yet"}</span>}
+              {st?.motor && <span className="nl-small" data-testid="wired-motor">{motorWords(st.motor).join(" · ")}</span>}
+              {st?.driver?.why && <span className="nl-small">{`Does nothing: ${st.driver.why}`}</span>}
               {st?.servo && <span className="nl-small" data-testid="wired-servo">{servoWords(st.servo).join(" · ")}</span>}
               {(shownCard.kind === "sensor" || shownCard.kind === "display") && z && <DeviceCard key={shownCard.ref} z={z} part={shownCard} {...(st?.device ? { look: st.device } : {})} {...(mine && !over ? { run: mine.id } : {})} watch={theirs} act={act} />}
               {!mine && runs && !noRun && shownCard.kind === "servo" && <span className="nl-small muted">Press Play to see its arm turn</span>}

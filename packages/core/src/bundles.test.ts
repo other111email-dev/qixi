@@ -23,7 +23,7 @@ const contactBlock = (id: string, conns: { ref: string; nets: string[]; right?: 
     rows[c.right ? "r" : "l"]++;
   }
   return {
-    libId: `Zhinu_Blocks:${id}`, fields: { Reference: cable ? "W" : "A", Value: id, Description: `${cable ? "Cable" : "Board/assembly"} block drawn by Zhinü` }, power: "none", unitCount: 1, pins,
+    libId: `Zhinu_Blocks:${id}`, fields: { Reference: cable ? "W" : "A", Value: id, Description: `${cable ? "Cable" : "Board/assembly"} block drawn by Qixi` }, power: "none", unitCount: 1, pins,
     graphics: [{ kind: "rect", a: { x: -7.62, y: 7.62 }, b: { x: 7.62, y: -20 }, unit: 0, bodyStyle: 1, width: 0.254, fill: "background" }],
     pinNames: { offset: 1.016, hidden: false }, pinNumbersHidden: false,
   };
