@@ -3,6 +3,7 @@
  * button that opens a listbox, not a native <select>, so specs pick entries by their id (`data-value`); since
  * batch 16 item 12 (D0361) it has sections, each option also says its `data-section`.
  */
+import { byCell, cellIdRe } from "./cell-id.ts";
 import { expect, type Page } from "@playwright/test";
 
 /**
@@ -19,6 +20,7 @@ const TITLE_LIST = '[role="listbox"][aria-label="Cells and pages"]';
  * Niulang, which has none.
  */
 async function hasPill(page: Page, label: string) {
+  await openRows(page);
   const pill = pillOf(page, label);
   await expect(pill.or(page.locator('.win-bar[data-kind="schematic"]')).or(page.locator(NL_ROW)).first()).toBeVisible({ timeout: 15_000 });
   return (await pill.count()) > 0;
@@ -29,11 +31,20 @@ async function hasPill(page: Page, label: string) {
  * as a pill, and clicking it opens Find a cell (the shared CellFinder: rows carry the cell id as `data-value`, the group
  * as `data-section`: "workspace", "all", "actions"). These helpers drive the 3D window in front.
  */
-const NL_ROW = '[data-testid="view-window"][data-front="true"] [data-testid="cell-row"]';
+// (On a phone, Qixi Q0126, the row of the window shown is in the menu at the bottom.)
+const NL_ROW = '[data-testid="view-window"][data-front="true"] [data-testid="cell-row"], .phone-sheet [data-testid="cell-row"]';
 const NL_LIST = '[role="listbox"][aria-label="Open a cell in this window: matches"]';
 const isNiulang = async (page: Page) => (await page.locator(NL_ROW).count()) > 0;
+/** On a phone, and in a page at most 700 px wide, a window's row is under the second button at the bottom (Qixi Q0126): opened if it isn't. */
+export async function openRows(page: Page) {
+  // Either the bar or the phone's row: both are drawn whether the page is connected, offline or refused.
+  await expect(page.locator("header.bar, .phone-foot").first()).toBeVisible({ timeout: 30_000 });
+  const tools = page.getByRole("button", { name: /^Tools:/ });
+  if (await page.locator(".phone-foot").count() && await tools.getAttribute("aria-expanded") !== "true") await tools.click();
+}
 /** Niulang: the front 3D window's cell search, opened. */
 export async function openCellRowSearch(page: Page) {
+  await openRows(page);
   const row = page.locator(NL_ROW);
   await expect(row).toBeVisible();
   const box = row.getByRole("combobox", { name: "Open a cell in this window" });
@@ -43,6 +54,7 @@ export async function openCellRowSearch(page: Page) {
 }
 /** The first schematic window's cell search, opened (the cell pill in its white row since batch 26 d7, D0470; its field is at the top of the list). */
 export async function openTitleSearch(page: Page) {
+  await openRows(page);
   const bar = page.locator('.win-bar[data-kind="schematic"]').first();
   await expect(bar).toBeVisible();
   const box = page.getByRole("combobox", { name: /Open a cell/ }).first();
@@ -56,20 +68,21 @@ export async function pickDesign(page: Page, value: string, label = "Cell") {
   if (!(await hasPill(page, label)) && (await isNiulang(page))) {
     const box = await openCellRowSearch(page);
     await box.fill(value);
-    await page.locator(`${NL_LIST} [role="option"][data-value="${value}"]`).first().click();
+    await page.locator(`${NL_LIST} [role="option"]${byCell("data-value", value)}`).first().click();
     return;
   }
   if (!(await hasPill(page, label))) {
     const box = await openTitleSearch(page);
-    if (!value.startsWith("__")) await box.fill(value);
-    await page.locator(`${TITLE_LIST} [role="option"][data-value="${value}"]`).first().click();
+    // By the name a person types: a KiCad file's old address isn't found once the file is a cell (Qixi Q0084).
+    if (!value.startsWith("__")) await box.fill(/^(?:my|demo|fixture)\//.test(value) ? value.split("/").pop()! : value);
+    await page.locator(`${TITLE_LIST} [role="option"]${byCell("data-value", value)}`).first().click();
     return;
   }
   await openPicker(page, label);
   // All shows a few rows per group (D0361): filter by the id so the entry is listed, then take the first (an entry
   // can be in This project, Recent and All).
   await page.getByRole("searchbox", { name: `Find ${label.toLowerCase()}` }).fill(value);
-  await page.locator(`[role="listbox"][aria-label="${label}"] [role="option"][data-value="${value}"]`).first().click();
+  await page.locator(`[role="listbox"][aria-label="${label}"] [role="option"]${byCell("data-value", value)}`).first().click();
 }
 
 /** Zhinü: the import wizard, through the cell search's Add a cell… and the form's "Import from another tool" (d9, D0471). */
@@ -108,7 +121,7 @@ export async function openPicker(page: Page, label = "Cell") {
 
 /** The design the window has open (what the old <select>'s value said): the app root's `data-design`, which the pill shows too. */
 export async function expectDesign(page: Page, id: string) {
-  await expect(page.locator(".app").first()).toHaveAttribute("data-design", id);
+  await expect(page.locator(".app").first()).toHaveAttribute("data-design", cellIdRe(id));
 }
 
 /**

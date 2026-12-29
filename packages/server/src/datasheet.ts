@@ -13,12 +13,13 @@
  * picture the proposal shows).
  */
 import { kicadCliPath, runKicadCli } from "./kicad-cli.ts";
+import { severalKbs } from "./several.ts";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { createHash } from "node:crypto";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
-import { expandHome, datasheetCellFor, datasheetRecordsFile, datasheetViewFile, loadDatasheetView, looseRecordsFile, readingFiles, writeDatasheetView } from "@zhinu/kb-host";
+import { expandHome, isInside, datasheetCellFor, datasheetRecordsFile, datasheetViewFile, loadDatasheetView, looseRecordsFile, readingFiles, writeDatasheetView } from "@zhinu/kb-host";
 import {
   type Actor, actorLabel, DATASHEET_LIB, type DatasheetDoc, DatasheetDoc as DatasheetDocSchema, datasheetDoc, type DatasheetOp, type DatasheetSummary, datasheetSlug, DATASHEETS_DIR, editDatasheet, footprintFor, guessMpn, type PdfTextItem, planSymbol,
   type SymbolCheck, symLibTableWith, linesOf, cellsOf, type SymbolProposal, upsertLibrarySymbol, planBoxSymbol, type BoxSymbolSpec, diffReadings, cellOf, type LandDensity,
@@ -200,6 +201,8 @@ export async function datasheetText(ws: string | undefined, mpn: string, pages?:
   const d = findDatasheet(ws, mpn);
   if (!d) throw new Error(`No reading of ${mpn}: read its datasheet first (datasheet_read)`);
   if (!ws || !d.doc.source.kept) throw new Error(`${mpn}'s reading has no copy of its PDF in the knowledge base: read it again (datasheet_read) to keep one`);
+  // The reading's own word for where its PDF is.
+  if (!isInside(join(ws, d.doc.source.kept), ws)) throw new Error(`${mpn}'s reading names a PDF outside the knowledge base: read it again (datasheet_read)`);
   const { items, pages: total } = await pdfTextItems(new Uint8Array(readFileSync(join(ws, d.doc.source.kept))));
   const want = pages?.length ? new Set(pages) : undefined;
   const byPage = new Map<number, string[]>();
@@ -303,8 +306,8 @@ export function listProposals(dir: string | undefined): SymbolProposal[] {
   });
 }
 
-/** kicad-cli on PATH (or $ZHINU_KICAD_CLI), else undefined; found without running it (batch 41 f1). */
-const kicadCli = async (): Promise<string | undefined> => kicadCliPath();
+/** kicad-cli on PATH (or $ZHINU_KICAD_CLI), else undefined; found without running it (batch 41 f1). Not on a server with several knowledge bases: whoever owns one may ask for this, and no sandbox holds KiCad (Q0140). */
+const kicadCli = async (): Promise<string | undefined> => (severalKbs() ? undefined : kicadCliPath());
 
 /**
  * KiCad's own reader on the symbol (D0014): kicad-cli must load the library,
@@ -313,7 +316,7 @@ const kicadCli = async (): Promise<string | undefined> => kicadCliPath();
  */
 export async function kicadSymbolCheck(libText: string, name: string): Promise<{ check: SymbolCheck; svg?: string }> {
   const cli = await kicadCli();
-  if (!cli) return { check: { id: "kicad", level: "info", ok: true, message: "kicad-cli isn't installed, so KiCad's own reader didn't check the symbol" } };
+  if (!cli) return { check: { id: "kicad", level: "info", ok: true, message: "kicad-cli isn't installed or isn't used here, so KiCad's own reader didn't check the symbol" } };
   const tmp = mkdtempSync(join(tmpdir(), "zhinu-sym-"));
   try {
     const src = join(tmp, `${DATASHEET_LIB}.kicad_sym`), out = join(tmp, "resaved.kicad_sym");
@@ -437,6 +440,8 @@ export interface DatasheetHost {
   workspace(): string | undefined;
   /** The open design's folder (created on demand), if a design is open. */
   designFolder(): string | undefined;
+  /** The same, only if it is there already: reading must never make a cell's folder (Q0062). */
+  folderIfAny(): string | undefined;
   /** A PDF tab's file id → bytes ("disk:design:x.pdf", "folder:<dir>:x.pdf"). */
   /** `actor`: who asks; a `folder:` file outside the knowledge base is the person's (batch 31 review of Q0017). */
   readFile(fileId: string, actor?: Actor): Uint8Array;
@@ -594,7 +599,7 @@ export function datasheetHandlers(host: DatasheetHost): DsHandlers {
       host.changed();
       return { proposal };
     },
-    "datasheet.symbol.list": () => ({ proposals: listProposals(host.designFolder()) }),
+    "datasheet.symbol.list": () => ({ proposals: listProposals(host.folderIfAny()) }),
     "datasheet.symbol.decide": ({ name, keep, note }, client) => {
       const r = decideSymbol(host.designFolder(), name, keep, client.actor, note);
       host.changed(r.proposal.mpn);
@@ -607,7 +612,7 @@ export function datasheetHandlers(host: DatasheetHost): DsHandlers {
       host.changed(mpn);
       return { proposal };
     },
-    "datasheet.footprint.list": () => ({ proposals: listFootprintProposals(host.designFolder()) }),
+    "datasheet.footprint.list": () => ({ proposals: listFootprintProposals(host.folderIfAny()) }),
     "datasheet.footprint.crossCheck": ({ name, others, tolerance }) => {
       const policy = readPartsPolicy(host.workspace()).policy;
       return { proposal: recheckFootprint(host.designFolder(), name, others ?? [], policy.footprint.crossCheck, tolerance) };
@@ -618,7 +623,7 @@ export function datasheetHandlers(host: DatasheetHost): DsHandlers {
       return r;
     },
     "datasheet.derived": ({ mpn }) => {
-      const items = derivedItems(host.designFolder(), loadDatasheets(host.workspace()), listProposals(host.designFolder()));
+      const items = derivedItems(host.folderIfAny(), loadDatasheets(host.workspace()), listProposals(host.folderIfAny()));
       return { items: mpn ? items.filter((i) => i.mpn.toLowerCase() === mpn.toLowerCase()) : items };
     },
     "partsPolicy.get": () => readPartsPolicy(host.workspace()),

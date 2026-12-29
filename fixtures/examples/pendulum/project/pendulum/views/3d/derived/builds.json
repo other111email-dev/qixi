@@ -1,0 +1,142 @@
+{
+  "pendulum-body": {
+    "status": "ok",
+    "volume": 109099.582242572,
+    "area": 31575.988469664,
+    "faces": 13,
+    "edges": 31,
+    "vertices": 22,
+    "bbox": [
+      [
+        -60.00000015,
+        -40.00000015,
+        -1.5e-7
+      ],
+      [
+        60.00000015,
+        30.00000015,
+        172.00000015
+      ]
+    ],
+    "engine": "occt-wasm: replicad-opencascadejs 1.2.1 (single-threaded), OCCT 8.0",
+    "steps": [
+      {
+        "feature": "pendulum-pad-1",
+        "status": "ok",
+        "volume": 44437.256661177,
+        "faces": 7,
+        "delta": 44437.256661177
+      },
+      {
+        "feature": "pendulum-pad-2",
+        "status": "ok",
+        "volume": 109099.582242572,
+        "faces": 13,
+        "delta": 64662.325581395
+      }
+    ],
+    "refChanges": [
+      {
+        "ref": "ref-pendulum-pad-1-side-a",
+        "change": "merged",
+        "faces": 1,
+        "with": [
+          "ref-pendulum-pad-2-start"
+        ],
+        "text": "Post side a shares a face with ref-pendulum-pad-2-start"
+      },
+      {
+        "ref": "ref-pendulum-pad-2-start",
+        "change": "split",
+        "faces": 2,
+        "text": "Foot start face is now 2 faces (split by a later feature); it stands for all of them"
+      },
+      {
+        "ref": "ref-pendulum-pad-2-start",
+        "change": "merged",
+        "faces": 2,
+        "with": [
+          "ref-pendulum-pad-1-side-a"
+        ],
+        "text": "Foot start face shares a face with ref-pendulum-pad-1-side-a"
+      }
+    ],
+    "unnamed": 0
+  },
+  "pendulum-body-2": {
+    "status": "ok",
+    "volume": 21304.875176762,
+    "area": 7294.697074279,
+    "faces": 10,
+    "edges": 22,
+    "vertices": 14,
+    "bbox": [
+      [
+        -9.9280001,
+        -24.0000001,
+        86.9999999
+      ],
+      [
+        113.2630001,
+        -9.9999999,
+        169.1960001
+      ]
+    ],
+    "engine": "occt-wasm: replicad-opencascadejs 1.2.1 (single-threaded), OCCT 8.0",
+    "steps": [
+      {
+        "feature": "pendulum-pad-3",
+        "status": "ok",
+        "volume": 7318.149228706,
+        "faces": 7,
+        "delta": 7318.149228706
+      },
+      {
+        "feature": "pendulum-pad-4",
+        "status": "ok",
+        "volume": 21304.875176762,
+        "faces": 10,
+        "delta": 13986.725948056
+      }
+    ],
+    "refChanges": [
+      {
+        "ref": "ref-pendulum-pad-3-start",
+        "change": "split",
+        "faces": 2,
+        "text": "Rod start face is now 2 faces (split by a later feature); it stands for all of them"
+      },
+      {
+        "ref": "ref-pendulum-pad-3-start",
+        "change": "merged",
+        "faces": 2,
+        "with": [
+          "ref-pendulum-pad-4-start"
+        ],
+        "text": "Rod start face shares a face with ref-pendulum-pad-4-start"
+      },
+      {
+        "ref": "ref-pendulum-pad-4-start",
+        "change": "split",
+        "faces": 2,
+        "text": "Bob start face is now 2 faces (split by a later feature); it stands for all of them"
+      },
+      {
+        "ref": "ref-pendulum-pad-4-start",
+        "change": "merged",
+        "faces": 2,
+        "with": [
+          "ref-pendulum-pad-3-start"
+        ],
+        "text": "Bob start face shares a face with ref-pendulum-pad-3-start"
+      },
+      {
+        "ref": "ref-pendulum-pad-3-side-c",
+        "change": "lost",
+        "faces": 0,
+        "text": "Rod side c has no face now; kept and marked lost"
+      }
+    ],
+    "unnamed": 0
+  }
+}

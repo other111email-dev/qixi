@@ -3,10 +3,11 @@
  * stay 2D ghosts with "Back to view", what "In 3D:" says after a drawing, and the words the chat gets.
  */
 import { describe, expect, it } from "vitest";
-import { inkSpaceKey, type InkWorld, type ViewInkSpace } from "@zhinu/core";
-import type { InkMark } from "@qixi/workbench";
-import { HUNG_ALPHA, lastReading, LOST_ALPHA, otherViews, strokeKey, strokesForReading, type ViewInkMark, worldLines } from "./view-ink.ts";
-import { kbInkStore } from "./stores.ts";
+import { fitStrokes, inkSpaceKey, type InkWorld, type ViewInkSpace } from "@zhinu/core";
+import { type InkMark, inkRemoval, newInk, strokeKey as strokeKeyOf, withLook } from "@qixi/workbench";
+import { flatHere, type FollowedMarks, followMarks, HUNG_ALPHA, lastReading, LOST_ALPHA, markMoved, otherViews, strokeKey, strokeMoved, strokesForReading, type ViewInkMark, worldLines } from "./view-ink.ts";
+import { projectPoint } from "@niulang/core";
+import { kbInkStore, targetOf } from "./stores.ts";
 
 const view = (x: number): ViewInkSpace => ({ type: "view", item: "box", camera: { position: [x, 0, 100], target: [0, 0, 0], up: [0, 0, 1], fov: 40 }, size: [800, 600] });
 const stroke = (id: string, shape?: "text") => ({ id, points: [{ x: 1, y: 2 }, { x: 30, y: 40 }], width: 3, color: "red", tool: "pen" as const, ...(shape ? { shape, text: "hi" } : {}) });
@@ -157,6 +158,69 @@ describe("the ink store with a 3D reader (Niulang D0220)", () => {
     expect(puts.at(-1)!.ink.world).toBeUndefined();
   });
 
+  it("flat ink: asked flat it isn't read; Put it in 3D reads it in place, from its own camera; flat stays flat until then (Qixi Q0088)", async () => {
+    const { call, puts } = fake();
+    const store = kbInkStore(call);
+    const space = view(0);
+    const off = store.addEmbed("0", "box", (ink) => ink.strokes.map((s) => w(s.id, "ring")));
+    const a = await store.add({ space, strokes: [stroke("a")], flat: true }, { keep: true });
+    await store.add({ space, strokes: [stroke("b")] }, { keep: true });
+    const kinds = () => store.marks().map((m) => (m as ViewInkMark).world?.map((x) => x.kind));
+    expect(kinds()).toEqual([["flat"], ["ring"]]);
+    expect(store.marks().map((m) => store.flat!(m, m.strokes[0]!.id))).toEqual([true, false]);
+    expect(flatHere(store.marks(), space)).toEqual({ marks: [a], strokes: 1 });
+    expect(flatHere(store.marks(), view(50))).toEqual({ marks: [], strokes: 0 });
+    await store.putIn3d([a]);
+    expect(puts.at(-1)).toMatchObject({ replaces: a, ink: { space, strokes: [stroke("a")], world: [w("a", "ring")] } });
+    expect(kinds()).toEqual([["ring"], ["ring"]]);
+    expect(flatHere(store.marks(), space).strokes).toBe(0);
+    // No 3D window can read it: said, and it stays flat.
+    await store.flatten(a);
+    off();
+    await expect(store.putIn3d([a])).rejects.toThrow("stays flat");
+    expect(kinds()[0]).toEqual(["flat"]);
+  });
+
+  it("an Undo pressed before Put it in 3D or Keep it flat has come back asks a page that knows (GitHub, 2026-12-26)", async () => {
+    const { call } = fake();
+    let hold: Promise<void> | undefined;
+    const store = kbInkStore((async (m: string, p: never) => { const r = await call(m as never, p); if (m === "kb.ink.put") await hold; return r; }) as unknown as typeof call);
+    store.addEmbed("0", "box", (ink) => ink.strokes.map((s) => w(s.id, "ring")));
+    const a = await store.add({ space: view(0), strokes: [stroke("a")], flat: true }, { keep: true });
+    const flat = () => store.flat!(store.marks()[0]!, "a");
+    for (const [change, now] of [[() => store.putIn3d([a]), false], [() => store.flatten(a), true]] as const) {
+      let go = () => {};
+      hold = new Promise<void>((r) => (go = r));
+      const done = change();
+      // The session has it, this page hasn't read it back: its marks are the old ones, its answer the new one.
+      await new Promise((r) => setTimeout(r));
+      expect((store.marks()[0] as ViewInkMark).world![0]!.kind).toBe(now ? "ring" : "flat");
+      expect(flat()).toBe(now);
+      go();
+      await done;
+      expect((store.marks()[0] as ViewInkMark).world![0]!.kind).toBe(now ? "flat" : "ring");
+      expect(flat()).toBe(now);
+    }
+  });
+
+  it("an older reading of a place that comes in after a newer one doesn't put the old ink back", async () => {
+    const { call } = fake();
+    let hold: Promise<void> | undefined;
+    let tell: (e: { space?: string }) => void = () => {};
+    const store = kbInkStore((async (m: string, p: never) => { const wait = hold, r = await call(m as never, p); if (m === "kb.ink.get") await wait; return r; }) as unknown as typeof call, ((fn: typeof tell) => ((tell = fn), () => {})) as never);
+    store.addEmbed("0", "box", (ink) => ink.strokes.map((s) => w(s.id, "ring")));
+    const a = await store.add({ space: view(0), strokes: [stroke("a")], flat: true }, { keep: true });
+    let go = () => {};
+    hold = new Promise<void>((r) => (go = r));
+    tell({ space: inkSpaceKey(view(0)) });
+    await new Promise((r) => setTimeout(r));
+    hold = undefined;
+    await store.putIn3d([a]);
+    go();
+    await new Promise((r) => setTimeout(r));
+    expect((store.marks()[0] as ViewInkMark).world![0]!.kind).toBe("ring");
+  });
+
   it("one reader per 3D window: each cell's ink is read by a window showing it; closing one leaves the others' (batch 26 review)", async () => {
     const { call, puts } = fake();
     const store = kbInkStore(call);
@@ -186,5 +250,134 @@ describe("the ink store with a 3D reader (Niulang D0220)", () => {
     off2();
     await store.add({ space: view(0), strokes: [stroke("z")] }, { keep: true });
     expect(puts.at(-1)!.ink.world).toBeUndefined();
+  });
+});
+
+describe("ink on a part moved for show (batch 52)", () => {
+  const space: ViewInkSpace = { type: "view", item: "box", camera: { position: [0, -20, 100], target: [0, 0, 0], up: [0, 0, 1], fov: 40 }, size: [800, 600] };
+  const face = { body: "arm", face: { surface: "plane", centroid: [0, 0, 5], area: 1 }, frame: { o: [0, 0, 5], x: [1, 0, 0], z: [0, 0, 1] } } as unknown as NonNullable<InkWorld["anchors"]>[number];
+  const quarter = new Map([["arm", { translate: [0, 0, 0] as [number, number, number], rotate: [0, 0, Math.SQRT1_2, Math.SQRT1_2] as [number, number, number, number] }]]);
+  const pts3 = Array.from({ length: 5 }, (_, i) => [10 + 2 * i, 0, 5] as [number, number, number]);
+  const world: InkWorld = { stroke: "s", kind: "surface", points: pts3, words: "", anchors: [face] };
+  const px = (p: [number, number, number]) => projectPoint({ position: [0, -20, 100], target: [0, 0, 0], up: [0, 0, 1], fov: 40 }, [800, 600], p)!;
+  const freehand = { ...stroke("s"), points: pts3.map(px) };
+  const m: ViewInkMark = { ...mark("m", space, []), strokes: [freehand], world: [world] };
+  const same = (a: { x: number; y: number }[], b: { x: number; y: number }[]) => { expect(a).toHaveLength(b.length); a.forEach((p, i) => expect(Math.hypot(p.x - b[i]!.x, p.y - b[i]!.y)).toBeLessThan(0.1)); };
+
+  it("the stroke at its own camera turns with the part, and comes back as drawn", () => {
+    const seen = markMoved(m, quarter, (st) => st.points);
+    same(seen.strokes[0]!.points, pts3.map(([x, y, z]) => px([-y, x, z])));
+    same(strokeMoved(seen.strokes[0]!, seen.world![0]!, world, space, (st) => st.points).points, freehand.points);
+    expect(markMoved(m, new Map(), (st) => st.points)).toBe(m);
+    expect(markMoved(m, new Map([["other", quarter.get("arm")!]]), (st) => st.points)).toBe(m);
+  });
+  it("a view that is higher now shows the stroke on the same place of the part", () => {
+    const [got] = fitStrokes([freehand], space, { ...space, size: [700, 660] });
+    same(got!.points, pts3.map((p) => projectPoint({ position: [0, -20, 100], target: [0, 0, 0], up: [0, 0, 1], fov: 40 }, [700, 660], p)!));
+    expect(got!.width).toBeCloseTo(freehand.width * 1.1);
+  });
+  it("a drawn arrow stays an arrow, a rectangle that turned is its outline", () => {
+    const arrow = { ...freehand, shape: "arrow" as const, points: [freehand.points[0]!, freehand.points[4]!] };
+    const got = markMoved({ ...m, strokes: [arrow] }, quarter, () => freehand.points).strokes[0]!;
+    expect(got.shape).toBe("arrow");
+    same(got.points, [px([0, 10, 5]), px([0, 18, 5])]);
+    const rect = markMoved({ ...m, strokes: [{ ...arrow, shape: "rect" as const }] }, quarter, () => freehand.points).strokes[0]!;
+    expect(rect.shape).toBeUndefined();
+    expect(rect.points).toHaveLength(5);
+  });
+  it("the store keeps the strokes the reader carried back, and shows them as the window has the part", async () => {
+    const puts: { ink: { strokes: typeof freehand[]; world?: InkWorld[] } }[] = [];
+    const store = kbInkStore((async (method: string, p: never) => { if (method === "kb.ink.put") { puts.push(p); return { id: "k1" }; } return { ink: [], spaces: [] }; }) as never);
+    const drawn = markMoved(m, quarter, (st) => st.points);
+    store.addEmbed("0", "box", (ink) => ({ world: [world], strokes: ink.strokes.map((x) => strokeMoved(x, drawn.world![0]!, world, space, (st) => st.points)) }));
+    let moves = quarter;
+    store.showAs("0", "box", (x) => markMoved(x, moves, (st) => st.points).strokes, () => true);
+    const saved = store.add({ space, strokes: drawn.strokes }, { keep: true });
+    same(store.shown!(store.marks()[0]!)[0]!.points, drawn.strokes[0]!.points);
+    moves = new Map();
+    same(store.shown!(store.marks()[0]!)[0]!.points, freehand.points);
+    await saved;
+    same(puts[0]!.ink.strokes[0]!.points, freehand.points);
+  });
+  it("Keep it flat on a moved part keeps it where it is seen, in px of the view it was drawn in", async () => {
+    const puts: { ink: { strokes: typeof freehand[]; world?: InkWorld[] } }[] = [];
+    const store = kbInkStore((async (method: string, p: never) => { if (method === "kb.ink.put") { puts.push(p); return { id: "k1" }; } return { ink: [m], spaces: [{ space: inkSpaceKey(space), count: 1, ink: [m] }] }; }) as never);
+    await store.load();
+    store.showAs("0", "box", (x) => markMoved(x, quarter, (st) => st.points).strokes, () => true);
+    await store.flatten("m");
+    expect(puts[0]!.ink.world![0]!.kind).toBe("flat");
+    same(puts[0]!.ink.strokes[0]!.points, pts3.map(([x, y, z]) => px([-y, x, z])));
+  });
+
+  /** A store over a file in memory whose reader counts, and reads everything somewhere wrong. */
+  const counted = async (file: ViewInkMark[]) => {
+    let list = file, n = 0, reads = 0;
+    const store = kbInkStore((async (method: string, p: { space: string; ids: string[]; ink: ViewInkMark; replaces?: string }) => {
+      if (method === "kb.ink.put") { const id = p.replaces ?? `k${++n}`; list = [...list.filter((x) => x.id !== id), { ...p.ink, id, by: "Ben", origin: "human", kept: true, at: "2026-12-27T00:00:00Z" }]; return { id }; }
+      if (method === "kb.ink.remove") { list = list.filter((x) => !p.ids.includes(x.id)); return {}; }
+      return { ink: list, spaces: list.length ? [{ space: inkSpaceKey(space), count: list.length, ink: list }] : [] };
+    }) as never);
+    await store.load();
+    store.addEmbed("0", "box", (ink) => { reads++; return ink.strokes.map((x) => ({ ...world, stroke: x.id, points: [[99, 99, 99]] as [number, number, number][], anchors: [{ ...face, body: "in front" }] })); });
+    store.showAs("0", "box", (x) => markMoved(x, quarter, (st) => st.points).strokes, () => true);
+    return { store, file: () => list, reads: () => reads };
+  };
+  it("another colour, and put back after an erase: never read again, the rectangle still one, its place to the last digit", async () => {
+    const rect = { ...freehand, shape: "rect" as const, points: [freehand.points[0]!, freehand.points[4]!] };
+    const { store, file, reads } = await counted([{ ...m, strokes: [rect] }]);
+    const kept = store.asKept!(store.marks()[0]!, "s")!;
+    await store.change!({ erase: ["m"], add: newInk([{ space, stroke: { ...store.shown!(store.marks()[0]!)[0]!, id: "blue", color: "blue" }, kept: withLook(kept, { ...rect, color: "blue" }) }]) });
+    expect(file()).toMatchObject([{ strokes: [{ ...rect, id: "blue", color: "blue" }], world: [{ ...world, stroke: "blue" }] }]);
+    const blue = store.asKept!(store.marks()[0]!, "blue")!;
+    await store.erase([store.marks()[0]!.id]);
+    expect(file()).toEqual([]);
+    await store.change!({ erase: [], add: newInk([{ space, stroke: { ...freehand, id: "back" }, kept: blue }]) });
+    expect(file()).toMatchObject([{ strokes: [{ ...rect, id: "back", color: "blue" }], world: [{ ...world, stroke: "back" }] }]);
+    expect(reads()).toBe(0);
+  });
+  it("Show through stays with a stroke that is dragged, on screen and in the file", async () => {
+    const through = { by: "Ben", at: "2026-12-27T00:00:00Z", origin: "human" as const };
+    const calls: { strokes?: string[]; on?: boolean }[] = [];
+    let list: ViewInkMark[] = [{ ...m, world: [{ ...world, through }] }];
+    const store = kbInkStore((async (method: string, p: { ids: string[]; ink: ViewInkMark; strokes?: string[]; on?: boolean }) => {
+      if (method === "kb.ink.put") { list = [...list, { ...p.ink, id: "k1", by: "Ben", origin: "human", kept: true }]; return { id: "k1" }; }
+      if (method === "kb.ink.remove") { list = list.filter((x) => !p.ids.includes(x.id)); return {}; }
+      if (method === "kb.ink.through") { calls.push(p); return { changed: 1 }; }
+      return { ink: list, spaces: list.length ? [{ space: inkSpaceKey(space), count: 1, ink: list }] : [] };
+    }) as never);
+    await store.load();
+    store.addEmbed("0", "box", (ink) => ink.strokes.map((x) => ({ ...world, stroke: x.id })));
+    const kept = store.asKept!(store.marks()[0]!, "s")!;
+    const sent = store.change!({ erase: ["m"], add: newInk([{ space, stroke: { ...freehand, id: "d" }, kept, dragged: true }]) });
+    expect((store.marks().find((x) => x.strokes[0]!.id === "d") as ViewInkMark).world![0]!.through).toEqual(through);
+    await sent;
+    expect(calls).toMatchObject([{ strokes: ["d"], on: true }]);
+  });
+  it("one stroke of a mark erased: the others stay as they are kept", async () => {
+    const { store, file, reads } = await counted([{ ...m, strokes: [freehand, { ...freehand, id: "t" }], world: [world, { ...world, stroke: "t" }] }]);
+    await store.change!(inkRemoval(store.marks(), new Set([strokeKeyOf(space, "s")]), store.flat, store.asKept));
+    expect(file()).toMatchObject([{ strokes: [{ ...freehand, id: "t" }], world: [{ ...world, stroke: "t" }] }]);
+    expect(reads()).toBe(0);
+  });
+  it("two windows at one camera: the one a stroke was drawn in reads it, and each shows it as it has the part", async () => {
+    const { store, file } = await counted([]);
+    store.addEmbed("1", "box", (ink) => ink.strokes.map((x) => ({ ...world, stroke: x.id })), () => true);
+    store.showAs("1", "box", (x) => x.strokes, () => true);
+    await store.add(newInk([{ space, stroke: freehand, from: targetOf("0", "box") }])[0]!, { keep: true });
+    expect(file()[0]!.world![0]!.points).toEqual([[99, 99, 99]]);
+    await store.erase([store.marks()[0]!.id]);
+    await store.add(newInk([{ space, stroke: freehand, from: targetOf("1", "box") }])[0]!, { keep: true });
+    expect(file()[0]!.world![0]!.points).toEqual(world.points);
+    same(store.shown!(store.marks()[0]!, targetOf("1", "box"))[0]!.points, freehand.points);
+    same(store.shown!(store.marks()[0]!, targetOf("0", "box"))[0]!.points, pts3.map(([x, y, z]) => px([-y, x, z])));
+  });
+  it("marks are followed once: asked again on the same bodies, the same marks and nothing worked out", () => {
+    const known: FollowedMarks = new WeakMap(), bodies = [{ id: "arm", get meshes(): never[] { looked++; return []; } }] as never;
+    let looked = 0;
+    const first = followMarks([m], "box", bodies, known), n = looked;
+    const again = followMarks([m, { ...m, id: "new" }], "box", bodies, known);
+    expect(again.marks[0]).toBe(first.marks[0]);
+    expect(n).toBeGreaterThan(0);
+    expect(looked).toBe(2 * n); // only the new one
   });
 });

@@ -103,8 +103,18 @@ export class UndoJournal {
    */
   private touchers = new Map<string, Set<Entry>>();
 
+  /** Where each cell was at the last undo or redo: one whose making was undone is redone by its name (Qixi Q0089). */
+  private dirs = new Map<string, string>();
+
   constructor(root: string) {
     this.root = root;
+  }
+
+  /** The folders of `cells`; `now`: every cell there is, with its folder. */
+  foldersOf(cells: readonly string[] | undefined, now: Iterable<readonly [string, string]>): string[] | undefined {
+    const today = new Map(now);
+    for (const [cell, dir] of today) this.dirs.set(cell, dir);
+    return cells?.map((c) => today.get(c) ?? this.dirs.get(c)).filter((x): x is string => !!x);
   }
 
   private stack(m: Map<string, number[]>, by: string): number[] {
@@ -330,12 +340,13 @@ export class UndoJournal {
     }
   }
 
-  undo(by: string, anyway = false): UndoAnswer | null {
-    return this.replay(by, "undo", anyway);
+  /** `within`: only a change that wrote in one of these folders (relative to the root), the newest of them (Qixi Q0089). */
+  undo(by: string, anyway = false, within?: readonly string[]): UndoAnswer | null {
+    return this.replay(by, "undo", anyway, within);
   }
 
-  redo(by: string, anyway = false): UndoAnswer | null {
-    return this.replay(by, "redo", anyway);
+  redo(by: string, anyway = false, within?: readonly string[]): UndoAnswer | null {
+    return this.replay(by, "redo", anyway, within);
   }
 
   /** Units of an entry: each node of a collection file (features.json: id → node), else the whole file. */
@@ -379,9 +390,16 @@ export class UndoJournal {
     return { later: [...found].sort((x, y) => y.seq - x.seq), outside: [...outside] };
   }
 
-  private replay(by: string, kind: "undo" | "redo", anyway: boolean): UndoAnswer | null {
+  /** The newest of a stack's changes that wrote in one of these folders. */
+  private newestIn(st: readonly number[], within: readonly string[]): number | undefined {
+    const dirs = within.map((d) => d.replace(/\\/g, "/").replace(/\/+$/, ""));
+    const inside = (rel: string) => { const f = rel.replace(/\\/g, "/"); return dirs.some((d) => f.startsWith(`${d}/`)); };
+    return [...st].reverse().find((seq) => [...this.log[seq - 1]!.files.keys()].some(inside));
+  }
+
+  private replay(by: string, kind: "undo" | "redo", anyway: boolean, within?: readonly string[]): UndoAnswer | null {
     const st = this.stack(kind === "undo" ? this.undoStacks : this.redoStacks, by);
-    const seq = st.at(-1);
+    const seq = within ? this.newestIn(st, within) : st.at(-1);
     if (seq === undefined) return null;
     const own = this.log[seq - 1]!;
     const { later, outside } = this.blame(seq);
@@ -404,7 +422,7 @@ export class UndoJournal {
     const withThem = [...later.map((l) => ({ by: l.by, label: labelOf(l) })), ...(own.with ?? [])];
     const e: Entry = { seq: this.log.length + 1, by, label: own.label, files, kind, at: new Date().toISOString(), agent: own.agent && own.by === by, undid: [own.seq, ...later.map((l) => l.seq).reverse()], ...(withThem.length ? { with: withThem } : {}) };
     this.log.push(e);
-    st.pop();
+    st.splice(st.indexOf(seq), 1);
     own.gone = true;
     for (const l of later) {
       l.gone = true;
@@ -528,10 +546,18 @@ export const TRACKED: Method[] = [
   "pad", "feature.add", "feature.edit", "feature.rename", "feature.suppress", "feature.delete", "feature.move", "body.rollback", "feature.decide", "draw.keep", "sketch.edit", "body.import", "body.exact", "direct", "ref.name", "ref.rename",
   // Niulang D0117: assemblies, mates, Keep this angle, intent notes, kept measurements, clash settings.
   "assembly.create", "assembly.add", "assembly.remove", "assembly.supplied", "assembly.mirror", "drive", "mate.add", "mate.edit", "mate.decide", "mate.remove", "route.set", "route.remove", "route.decide", "interface.add", "intent.add", "measure", "measurements.clear", "clash.settings", "explode",
+  // Niulang 0260: an assembly's walkthroughs.
+  "walkthrough.set",
   // Niulang D0227: colours.
   "colour.set",
   // Niulang 0246: tolerances.
   "tolerance.set",
+  // Niulang 0251: what holds and loads a part in its strength simulation.
+  "strength.set",
+  // Niulang 0258: how an assembly moves.
+  "motion.set",
+  // Niulang 0261: how its natural frequencies are worked out, and what heats and cools it.
+  "vibration.set", "heat.set",
 ];
 
 /** Titles of the features a command changed, from its answer. */
@@ -598,8 +624,13 @@ export function changeLabel(method: Method, p: Record<string, unknown>, r: unkno
     case "intent.add": return `noted ${p.kind === "decision" ? "a decision" : "an intent"}: ${of(p.text)}`;
     case "measure": return `kept a measurement on ${of(p.item)}${(r as { text?: string } | undefined)?.text ? ` (${(r as { text: string }).text})` : ""}`;
     case "measurements.clear": return `cleared ${p.id ? "a measurement" : "the measurements"} on ${of(p.item)}`;
+    case "motion.set": return `changed the motion of ${of(p.item)}`;
+    case "vibration.set": return `changed the natural frequencies' setup of ${of(p.item)}`;
+    case "heat.set": return `changed what heats and cools ${of(p.item)}`;
+    case "strength.set": return `changed the strength simulation of ${of(p.item)}`;
     case "clash.settings": return `set the clash tolerance of ${of(p.assembly)} to ${String(p.tolerance)} mm`;
     case "explode": return p.remove ? `removed an exploded view of ${of(p.assembly)}` : `changed the exploded view of ${of(p.assembly)}`;
+    case "walkthrough.set": return `${p.remove ? "removed" : "changed"} ${of((r as { walkthrough?: { walkthrough?: { title?: string } } } | undefined)?.walkthrough?.walkthrough?.title) || "a walkthrough"} of ${of(p.item)}`;
     default: return method;
   }
 }

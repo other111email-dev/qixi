@@ -1,8 +1,7 @@
 /**
- * Global Draw over Niulang's 3D window is flat (Qixi Q0030, batch 35 t9). Ben, 2026-12-12: "let's make global draw
- * only make flat stroke over niulang's 3d window". The top bar's Draw keeps a stroke on the 3D view flat at its
- * camera (read into nothing, no "In 3D:" reading); the 3D window's own Ink (the key strip's Ink) still lies a stroke
- * on the faces (Niulang D0220, unchanged).
+ * Flat ink over Niulang's 3D window, when it is asked for (Qixi Q0030's flat Draw; Q0088, batch 50: Draw itself is in 3D
+ * there now). With the Ink bar's Flat on, a stroke stays flat at its camera (read into nothing, no "In 3D:" reading);
+ * the top bar's Draw and the 3D window's own Ink (the key strip's Ink) both lie a stroke on the faces (Niulang D0220).
  * Run: cd tests/e2e && NIULANG_E2E_PORT=5820 npx playwright test -c niulang/playwright.config.ts --workers=1 b35-t9-flat-draw.spec.ts
  */
 import { expect, type Page, test } from "@playwright/test";
@@ -48,7 +47,7 @@ async function stroke(page: Page, pts: V3[]) {
   await page.mouse.up();
 }
 
-test("global Draw over the 3D window makes a flat stroke; the 3D window's own Ink still lies on the faces", async ({ page }) => {
+test("Flat makes a flat stroke over the 3D window; the 3D window's own Ink still lies on the faces", async ({ page }) => {
   test.setTimeout(180_000);
   const rect = { plane: plane(0), elements: [
     { id: "b", type: "line", from: [-30, -20], to: [30, -20] }, { id: "r", type: "line", from: [30, -20], to: [30, 20] },
@@ -64,8 +63,9 @@ test("global Draw over the 3D window makes a flat stroke; the 3D window's own In
   }
   const wavy: V3[] = Array.from({ length: 16 }, (_, i) => [-22 + (44 * i) / 15, -12 + 2 * Math.sin(i / 2), 10]);
 
-  // The top bar's Draw: the same wavy line on the top face is kept flat at this camera.
+  // The top bar's Draw with Flat on: a wavy line on the top face is kept flat at this camera.
   await page.getByRole("button", { name: "Draw", exact: true }).click();
+  await page.getByRole("toolbar", { name: "Ink" }).getByRole("button", { name: /^Flat/ }).click();
   await stroke(page, wavy);
   await expect.poll(kinds, { timeout: 15_000 }).toEqual(["flat"]);
   await expect(page.getByTestId("ink-read")).toHaveCount(0);

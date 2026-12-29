@@ -4,6 +4,7 @@
  * an agent's write_fab_files (the same session method) updates the list in the window; the GF180 cell in the
  * same view writes GDS.
  */
+import { expectCell } from "./cell-id.ts";
 import { expect, test } from "@playwright/test";
 import { type Actor, connectSession } from "@zhinu/core";
 import { addonsOn, offReason } from "./features.ts";
@@ -22,7 +23,7 @@ test("Fab files: Write lists the Gerbers and drill files; an agent's write shows
   test.setTimeout(120_000);
   await page.goto(`/?design=${encodeURIComponent(DESIGN)}`);
   await expect(page.locator(".conn-live")).toBeVisible({ timeout: 60_000 });
-  await expect(page.locator(`.app[data-design="${DESIGN}"]`)).toBeVisible({ timeout: 30_000 });
+  await expectCell(page, DESIGN, 30_000);
   await openBoardViewer(page);
   await openLayoutChecks(page); // a card on the board when asked for (batch 28 e7, D0492)
   const fab = page.locator(".check-pane .fab-section");

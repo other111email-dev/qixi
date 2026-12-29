@@ -17,7 +17,7 @@ test.afterEach(async () => {
 test("Zhinü: ? finds and runs commands (type, ↑↓, Enter, click), keys still rebind; no / or Ctrl+K", async ({ page }) => {
   await page.goto("/?design=fixture/rc_filter");
   await expect(page.locator(".conn-live")).toBeVisible();
-  await expect(page.locator('.app[data-design="fixture/rc_filter"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.app:is([data-design="fixture/rc_filter"], [data-design="rc_filter"])')).toBeVisible({ timeout: 15_000 });
   const canvas = page.locator("canvas.viewer").first();
   await expect(canvas).toHaveAttribute("data-view", /scale/, { timeout: 15_000 });
   const strip = page.getByRole("toolbar", { name: "Keys for Schematic" });
@@ -76,7 +76,7 @@ test("Zhinü: ? finds and runs commands (type, ↑↓, Enter, click), keys still
 test("Esc the moment a wire starts drops it (keys see the newest editor)", async ({ page }) => {
   await page.goto("/?design=fixture/rc_filter");
   await expect(page.locator(".conn-live")).toBeVisible();
-  await expect(page.locator('.app[data-design="fixture/rc_filter"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.app:is([data-design="fixture/rc_filter"], [data-design="rc_filter"])')).toBeVisible({ timeout: 15_000 });
   const canvas = page.locator("canvas.viewer").first();
   await expect(canvas).toHaveAttribute("data-view", /scale/, { timeout: 15_000 });
   await canvas.click({ position: { x: 5, y: 5 } });

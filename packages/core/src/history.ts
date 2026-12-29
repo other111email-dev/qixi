@@ -22,8 +22,8 @@ export const HistoryBatch = z.object({
   to: z.string(),
   actor: Actor,
   changes: z.array(z.object({ text: z.string(), why: z.string().optional() })),
-  /** Layout changes (D0318) come from the design's `layout/history.jsonl`, numbered on their own ("#L3"); absent: the schematic's. */
-  area: z.literal("layout").optional(),
+  /** Layout changes (D0318) come from the design's `layout/history.jsonl`, numbered on their own ("#L3"); absent: the schematic's. "files": texts of the cell changed by hand and its programs (D0534), numbered on their own ("#F3"). */
+  area: z.enum(["layout", "files"]).optional(),
 });
 export type HistoryBatch = z.infer<typeof HistoryBatch>;
 

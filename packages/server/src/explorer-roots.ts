@@ -66,6 +66,14 @@ export class ExplorerRootsStore {
     this.file = join(configDir, "explorer.json");
   }
 
+  /** Somebody was removed: the folders they chose for Files go, in every knowledge base. */
+  forget(who: (person: string) => boolean): void {
+    const all = this.all();
+    let changed = false;
+    for (const ws of Object.values(all)) for (const person of Object.keys(ws)) if (who(person)) delete ws[person], (changed = true);
+    if (changed) writeFileSync(this.file, `${JSON.stringify(all, null, 2)}\n`);
+  }
+
   private all(): Record<string, Record<string, unknown>> {
     try {
       return JSON.parse(readFileSync(this.file, "utf8")) as Record<string, Record<string, unknown>>;

@@ -8,6 +8,7 @@
  * The window layouts this open saves (prefs dockLayouts) are put back in afterEach.
  * Run: cd tests/e2e && ZHINU_E2E_PORT=5994 npx playwright test b41-fx7-open-work.spec.ts --workers=1
  */
+import { byCell } from "./cell-id.ts";
 import { expect, type Page, test } from "@playwright/test";
 import { type Actor, connectSession, type SessionClient } from "@zhinu/core";
 
@@ -58,7 +59,7 @@ test("fx7: a cold open makes neither the Workspace's rows nor the Files list in 
 
   await page.goto(`/?design=${encodeURIComponent(CELL)}`);
   await expect(page.locator(".conn-live")).toBeVisible({ timeout: 30_000 });
-  await expect(page.locator(`.schematic[data-cell="${CELL}"] canvas.viewer`).first()).toHaveAttribute("data-view", /scale/, { timeout: 30_000 });
+  await expect(page.locator(`.schematic${byCell("data-cell", CELL)} canvas.viewer`).first()).toHaveAttribute("data-view", /scale/, { timeout: 30_000 });
   // The session's listing and rows have come (after the drawing, as z1 orders them) …
   await expect.poll(() => answered("files.list"), { timeout: 30_000 }).toBeGreaterThan(0);
   await expect.poll(() => answered("cell.items"), { timeout: 30_000 }).toBeGreaterThan(0);

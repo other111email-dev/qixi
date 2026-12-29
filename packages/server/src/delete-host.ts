@@ -13,7 +13,7 @@ import { dirname, join, relative, sep } from "node:path";
 import { deleteNeedsName } from "@zhinu/core";
 import type { Actor, TrashWho, DeleteLink, DeleteProposal, DeleteReport, DeleteResult, Methods, TrashEntry } from "@zhinu/core";
 import { incoming, matchesHome, own, rulesFor } from "@zhinu/kb";
-import { isInside, type OpenedKb, unitHomes } from "@zhinu/kb-host";
+import { cellIdNow, isInside, type OpenedKb, unitHomes } from "@zhinu/kb-host";
 import { loadUnits } from "@zhinu/kb-zhinu";
 import { getProposal, inside, isDerived, listProposals, listTrash, moveToTrash, refusal, relPath, reportText, restoreTrash, saveProposal, whoOf, writeProposal } from "./trash.ts";
 import { placeOf } from "./workspace.ts";
@@ -270,7 +270,8 @@ export function deleteHandlers(host: DeleteHost): Handlers {
         // The delete is the agent's (who proposed it); who kept it is recorded beside.
         if (p.board) {
           const open = host.design();
-          if (open?.id !== p.board) throw new Error(`Open ${p.board} to keep removing its board`);
+          // Proposed when the cell still had its old name (Qixi Q0084)?
+          if (!open || open.id !== cellIdNow(w, p.board)) throw new Error(`Open ${p.board} to keep removing its board`);
           host.removeBoard(actor, () => (t = moveToTrash(w, still, { who: pickWho(p), at: host.now(), ...(p.why ? { why: p.why } : {}), report: rep, board: p.board, proposal: p.id, decidedBy: decided })));
           await after(still, false, p.by, true);
         } else t = await trash(still, actor, p.why, rep, { proposal: p.id, decidedBy: decided }, p);

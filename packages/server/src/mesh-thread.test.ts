@@ -6,6 +6,7 @@ import { decodeStepMesh } from "@qixi/step";
 import { ball, box, noisy, stlBinary } from "@qixi/step/testing/meshes";
 import { afterEach, describe, expect, it } from "vitest";
 import { MESH_THREAD, meshSizeInThread, readMeshInThread } from "./mesh-thread.ts";
+import { asPerson } from "./turns.ts";
 import { currentStepMesh, ensureStepMesh, stepFileHash } from "./step-mesh.ts";
 
 const MS = MESH_THREAD.ms, IDLE = MESH_THREAD.idleMs;
@@ -63,6 +64,22 @@ describe("many files at once", () => {
       // One is being read, two wait.
       expect(all.map((r) => r.status)).toEqual(["fulfilled", "fulfilled", "fulfilled", "rejected", "rejected"]);
       expect(String((all[4] as PromiseRejectedResult).reason)).toMatch(/Too many mesh files are waiting to be read. Try again in a minute/);
+    } finally {
+      MESH_THREAD.waiting = most;
+    }
+  }, 60_000);
+
+  it("another person's file is read before the rest of someone's many, and gets in though theirs fill the queue", async () => {
+    const most = MESH_THREAD.waiting, did: string[] = [];
+    MESH_THREAD.waiting = 4;
+    try {
+      const read = (who: string, n: number) => asPerson(who, () => meshSizeInThread(cube, { format: "stl", unit: "mm" })).then(() => { did.push(`${who}${n}`); });
+      const ann = Promise.allSettled([1, 2, 3, 4, 5, 6].map((n) => read("Ann", n)));
+      const bo = read("Bo", 1);
+      await expect(read("Bo", 2)).rejects.toThrow(/Too many mesh files/); // one gets in, not many
+      await bo;
+      expect((await ann).map((r) => r.status)).toEqual(["fulfilled", "fulfilled", "fulfilled", "fulfilled", "fulfilled", "rejected"]);
+      expect(did).toEqual(["Ann1", "Bo1", "Ann2", "Ann3", "Ann4", "Ann5"]);
     } finally {
       MESH_THREAD.waiting = most;
     }

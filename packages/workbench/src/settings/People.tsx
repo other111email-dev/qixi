@@ -5,18 +5,24 @@
  */
 import { useCallback, useEffect, useState } from "react";
 import type { AccessLevel, AccessLink, AccessList, AccessMe } from "@zhinu/core";
+import { lazyPanel } from "../lazy-panel.tsx";
+import { onQixisComputer } from "../this-computer.ts";
+import { OwnAccounts } from "./Accounts.tsx";
 import type { SettingsClient } from "./sections.tsx";
+import { signOut } from "./sign-out.ts";
+
+/** Loaded when a link is made. */
+const SignInCode = lazyPanel(() => import("./SignInCode.tsx"), "SignInCode", null);
 
 const LEVELS: { id: AccessLevel; name: string; may: string }[] = [
   { id: "viewer", name: "Viewer", may: "looks at everything shared, changes nothing" },
   { id: "editor", name: "Editor", may: "edits designs and runs simulations" },
-  { id: "owner", name: "Owner", may: "everything: AI chat, terminals, files, settings and people" },
+  { id: "owner", name: "Server admin", may: "everything: terminals, files, settings and people" },
 ];
 const REFRESH_MS = 5000;
 const levelName = (l: AccessLevel) => LEVELS.find((x) => x.id === l)!.name;
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 const time = (iso: string) => new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
-const here = () => ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
 
 /** The address to give: the Wi-Fi one the server knows, else the one this page was opened at. */
 export function linkUrl(l: Pick<AccessLink, "path" | "urls">, origin: string): string {
@@ -34,20 +40,18 @@ function LevelChoice({ value, set, label, disabled }: { value: AccessLevel; set(
 export function PeopleSection({ client, toast }: { client: SettingsClient; toast(text: string): void }) {
   const me = client.hello.access;
   if (!me) return <p className="muted">These designs are kept on this device: nobody else is here.</p>;
-  return me.level === "owner" ? <Owner client={client} me={me} toast={toast} /> : <Me client={client} me={me} />;
+  return me.level === "owner" ? <Owner client={client} me={me} toast={toast} /> : <Me client={client} me={me} toast={toast} />;
 }
 
-function Me({ client, me }: { client: SettingsClient; me: AccessMe }) {
+function Me({ client, me, toast }: { client: SettingsClient; me: AccessMe; toast(text: string): void }) {
   return (
     <>
-      <p>You're signed in as <strong>{me.person}</strong>, {levelName(me.level).toLowerCase()}: {LEVELS.find((l) => l.id === me.level)!.may}.</p>
-      {me.via === "device" && !me.device?.startsWith("app-") && <button type="button" className="mini" onClick={() => signOut(client)}>Sign this device out</button>}
+      <p>You're signed in as <strong>{me.person}</strong>, with the permission {levelName(me.level)}: {LEVELS.find((l) => l.id === me.level)!.may}.</p>
+      {me.via === "device" && !me.device?.startsWith("app-") && <button type="button" className="mini" onClick={() => void signOut(client, toast)}>Sign this device out</button>}
+      {me.via === "device" && <OwnAccounts client={client} />}
     </>
   );
 }
-
-/** The connection closes with the device, so an error here is the answer that couldn't come any more. */
-const signOut = (client: SettingsClient) => void client.call("access.signOut", {}).catch(() => undefined).then(() => setTimeout(() => location.assign("/sign-in"), 200));
 
 function Owner({ client, me, toast }: { client: SettingsClient; me: AccessMe; toast(text: string): void }) {
   const [list, setList] = useState<AccessList>();
@@ -65,7 +69,7 @@ function Owner({ client, me, toast }: { client: SettingsClient; me: AccessMe; to
   const act = (p: Promise<unknown>) => void p.then(() => setError(""), (e: Error) => setError(e.message)).then(load);
   const make = () => act(client.call("access.invite", { person: name, level }).then((l) => (setLink(l), setName(""))));
   const url = link && linkUrl(link, location.origin);
-  const local = here() && !list?.lan.length;
+  const local = onQixisComputer() && !list?.lan.length;
   return (
     <>
       <p className="muted settings-hint">Give a person a link: opened once, it signs that browser in. No passwords. {me.signIn ? "Everyone signs in here, this computer too." : "On this computer nobody signs in; anyone using it is the owner."}</p>
@@ -85,22 +89,24 @@ function Owner({ client, me, toast }: { client: SettingsClient; me: AccessMe; to
             <button type="button" className="mini" onClick={() => void navigator.clipboard.writeText(url).then(() => toast("Link copied"), () => setError("The browser didn't allow copying: select the link and copy it"))}>Copy</button>
             <button type="button" className="mini" onClick={() => setLink(undefined)}>Done</button>
           </div>
+          <SignInCode key={link.id} link={link} url={url} invites={list?.invites ?? []} />
         </div>
       )}
       <h4>People</h4>
-      {list && !list.people.length && <p className="muted">Nobody has a link or a signed-in device yet.</p>}
+      {list && !list.people.length && <p className="muted">Nobody is here yet.</p>}
       <ul className="people-list" aria-label="People">
         {list?.people.map((p) => (
           <li key={p.name}>
             <div className="chat-actions">
               <strong>{p.name}</strong>
               <LevelChoice value={p.level} set={(l) => act(client.call("access.setLevel", { person: p.name, level: l }))} label={`What ${p.name} may do`} disabled={me.via === "device" && p.name === me.person} />
+              {p.name !== me.person && <button type="button" className="mini" title="Off the list, with their devices and links. Their designs stay." aria-label={`Remove ${p.name}`} onClick={() => act(client.call("access.removePerson", { person: p.name }))}>Remove</button>}
             </div>
             <ul>
               {list.devices.filter((d) => d.person === p.name).map((d) => (
                 <li key={d.id} className="chat-actions">
                   <span>{d.label}{d.current ? " (this one)" : d.connected ? " (connected)" : ""} <span className="muted">since {day(d.at)}, until {day(d.expires)}</span></span>
-                  <button type="button" className="mini" aria-label={`Sign out ${p.name}'s ${d.label}`} onClick={() => (d.current ? signOut(client) : act(client.call("access.removeDevice", { id: d.id })))}>Sign out</button>
+                  <button type="button" className="mini" aria-label={`Sign out ${p.name}'s ${d.label}`} onClick={() => (d.current ? void signOut(client, toast) : act(client.call("access.removeDevice", { id: d.id })))}>Sign out</button>
                 </li>
               ))}
               {list.invites.filter((i) => i.person === p.name).map((i) => (

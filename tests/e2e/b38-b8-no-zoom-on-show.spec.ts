@@ -8,6 +8,7 @@
  * edge marker appears and its Go to is what moves the view. Find still goes. Another sheet: the window stays, a line
  * says where, Go to opens it.
  */
+import { expectCell } from "./cell-id.ts";
 import { existsSync } from "node:fs";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { TOOLS, type ToolContext } from "@zhinu/agent";
@@ -33,7 +34,7 @@ const viewOf = async (el: Locator) => JSON.parse((await el.getAttribute("data-vi
 async function open(page: Page, design: string) {
   await page.goto(`/?design=${encodeURIComponent(design)}`);
   await expect(page.locator(".conn-live")).toBeVisible({ timeout: 60_000 });
-  await expect(page.locator(`.app[data-design="${design}"]`)).toBeVisible({ timeout: 30_000 });
+  await expectCell(page, design, 30_000);
   const canvas = page.locator(".schematic canvas.viewer").first();
   await expect(canvas).toHaveAttribute("data-view", /scale/);
   await canvas.click({ position: { x: 5, y: 5 } }); // the schematic is in front, used last
@@ -44,9 +45,17 @@ async function open(page: Page, design: string) {
 async function zoomAndPanAway(page: Page, canvas: Locator) {
   const box = (await canvas.boundingBox())!;
   await page.mouse.move(box.x + 20, box.y + 20);
+  // The page counts the wheel's turns it got: a slow one took the last after two reads of the view had been the same, and
+  // the view was off by just that turn.
+  await page.evaluate(() => {
+    const w = window as unknown as { __turns?: number };
+    if (w.__turns === undefined) window.addEventListener("wheel", () => void (w.__turns = w.__turns! + 1), { capture: true, passive: true });
+    w.__turns = 0;
+  });
   for (let i = 0; i < 4; i++) await page.mouse.wheel(0, -200);
   await page.keyboard.down("Shift");
   for (let i = 0; i < 6; i++) await page.mouse.wheel(0, -1500);
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __turns: number }).__turns)).toBe(10);
   await page.keyboard.up("Shift");
   await expect.poll(async () => (await viewOf(canvas))?.scale ?? 0).toBeGreaterThan(0);
   // Settled: two reads the same.
@@ -86,15 +95,47 @@ test.describe("b8: showing never moves the view (Q0044)", () => {
       for (const w of Object.values((await ai.call("state.get", {}))!.project.walkthroughs)) if (w.title === "E2E b8 tour") walks.push(w.uuid);
 
       // A probe and a highlight: drawn, the view unchanged.
+      // The layout window opens for it: no edge marker may show there, not even while it opens (batch 46: one flashed
+      // for a pin that was in view, its place worked out from a guessed window size).
+      await page.evaluate(() => {
+        const seen: string[] = ((window as unknown as { b46Markers: string[] }).b46Markers = []);
+        new MutationObserver(() => {
+          for (const m of document.querySelectorAll('.board-panel [data-testid="edge-marker"]')) seen.push(m.textContent ?? "");
+        }).observe(document.body, { childList: true, subtree: true });
+      });
       await run("show_probe", { red: "R1.1", instrument: "dc_volts" }, ai);
       await run("highlight", { targets: ["U1"] }, ai);
       await page.waitForTimeout(600);
       expect(await viewOf(canvas)).toEqual(before);
+      if (addonsOn("layout")) await expect(page.locator(".board-panel canvas.board-2d").first()).toHaveAttribute("data-view", /scale/, { timeout: 15_000 });
+      expect(await page.evaluate(() => (window as unknown as { b46Markers: string[] }).b46Markers)).toEqual([]);
 
       // Go to (the person's click): now the view moves, to R1.
       await run("show_details", { target: "R1" }, ai);
       await expect(marker).toContainText("R1");
-      await marker.getByRole("button", { name: "Go to" }).click();
+      // A card opens over the marker between the press and the release (a stand-in here): the marker, which keeps clear
+      // of cards, waits for the release, or the click is lost (batch 46 item 1).
+      // R1's own card opens first, and the marker makes room for it: pressed only once the pointer is on Go to, or the
+      // press lands on the sheet beside it, which ends the show (seen on GitHub).
+      let go!: { x: number; y: number; width: number; height: number };
+      await expect(async () => {
+        const b = marker.getByRole("button", { name: "Go to" });
+        go = (await b.boundingBox({ timeout: 1000 }))!;
+        await page.mouse.move(go.x + go.width / 2, go.y + go.height / 2);
+        await page.waitForTimeout(200); // two looks of the marker
+        expect(await b.evaluate((x) => x.matches(":hover"))).toBe(true);
+        expect(await b.boundingBox({ timeout: 1000 })).toEqual(go);
+      }).toPass({ timeout: 15_000 });
+      await page.mouse.down();
+      await canvas.evaluate((cv, g) => {
+        const host = cv.parentElement!, h = host.getBoundingClientRect(), d = document.createElement("div");
+        d.className = "ask b46-card";
+        d.style.cssText = `position:absolute;pointer-events:none;left:${g.x - h.x - 40}px;top:${g.y - h.y - 20}px;width:${g.width + 80}px;height:${g.height + 40}px`;
+        host.append(d);
+      }, go);
+      await page.waitForTimeout(300); // over three looks of the marker
+      await page.mouse.up();
+      await page.evaluate(() => document.querySelector(".b46-card")?.remove());
       await expect.poll(async () => JSON.stringify(await viewOf(canvas))).not.toBe(JSON.stringify(before));
       await expect(marker).toHaveCount(0);
 
@@ -121,7 +162,10 @@ test.describe("b8: showing never moves the view (Q0044)", () => {
     test.setTimeout(120_000);
     await open(page, DESIGN);
     await openBoardViewer(page);
-    const board = page.locator(".board-panel canvas.board-2d").first();
+    // The cell's own layout, with its parts: until it is read, a blank board shows, on a canvas that goes when it comes
+    // (batch 46 item 1: that one was taken, here and on GitHub).
+    await expect(page.locator(".board-panel")).toContainText(/[1-9]\d* parts · /, { timeout: 30_000 });
+    const board = page.locator(".board-panel .layout-editor canvas.board-2d").first();
     await expect(board).toHaveAttribute("data-view", /scale/, { timeout: 30_000 });
     const before = await zoomAndPanAway(page, board);
     const ai = await connectSession(RPC, agent, WebSocket as never, 20_000, undefined, { design: DESIGN });

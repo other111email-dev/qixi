@@ -85,6 +85,12 @@ async function both(name: string) {
 
 const close = (a: { scale: number; ox: number; oy: number }, b: typeof a) => Math.abs(a.scale / b.scale - 1) + Math.abs(a.ox - b.ox) + Math.abs(a.oy - b.oy) < 0.01;
 
+/** What the window's row and the Edit toolbar held is under the second button at the bottom (Q0126). */
+async function toolsMenu() {
+  const b = page.getByRole("button", { name: /^Tools:/ });
+  if (await b.getAttribute("aria-expanded", { timeout: 60_000 }) !== "true") await b.tap();
+}
+
 async function signInAndOpen() {
   await page.goto(q!.invite("Ben", "owner"));
   await both("1-sign-in");
@@ -92,6 +98,8 @@ async function signInAndOpen() {
   await expect(page.locator(".conn-live")).toBeVisible({ timeout: 60_000 });
   // From another cell, by the cell's name above the sheet: the list of cells, a tap.
   await page.goto(`${q!.base}/?design=${encodeURIComponent("fixture/rc_filter")}`);
+  // Its row and the edit tools are under the tool button since Q0126.
+  await toolsMenu();
   const pill = page.locator(".win-cell").first();
   await expect(pill).toContainText("rc_filter", { timeout: 60_000 });
   // The name is whole (it was cut to two letters at this width).
@@ -120,8 +128,10 @@ test("sign in, and open a cell", async () => {
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await both("3-cell");
   // The tools stay inside the phone too.
+  await toolsMenu();
   const tools = (await page.getByRole("toolbar", { name: "Edit" }).boundingBox())!;
   expect(tools.x + tools.width).toBeLessThanOrEqual(390);
+  await page.getByRole("button", { name: /^Tools:/ }).tap();
 });
 
 test("one finger pans, also from a part; two pinch, and carry the sheet with them", async () => {
@@ -175,6 +185,7 @@ test("draw a wire tap by tap, looking around on the way; a double tap ends it; u
   // A part selected: its card is away while the wire tool is in hand.
   await tap(await at(part(await now(), "R1").at));
   await expect(page.locator(".panel").first()).toContainText("R1");
+  await toolsMenu();
   await page.getByRole("button", { name: "Wire", exact: true }).tap();
   await expect(page.locator(".panel")).toHaveCount(0);
   const c1 = part(await now(), "C1").at;
@@ -192,6 +203,7 @@ test("draw a wire tap by tap, looking around on the way; a double tap ends it; u
   await tap(end);
   await tap(end);
   await expect.poll(async () => sheet(await now()).wires.length).toBe(wires + 2);
+  await toolsMenu();
   await page.getByRole("button", { name: "Select", exact: true }).tap();
   await page.getByRole("button", { name: "Undo", exact: true }).tap();
   await expect.poll(async () => sheet(await now()).wires.length).toBe(wires);

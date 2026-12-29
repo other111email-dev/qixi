@@ -13,7 +13,7 @@
  * Portable (D0019).
  */
 import type { PlotData } from "./plot.ts";
-import { parseRaw, type RawPlot } from "./sim-raw.ts";
+import { parseRaw, RAW_MAX, readRaw, type RawPlot } from "./sim-raw.ts";
 import { plotsFrom } from "./sim.ts";
 import { busValues, digitalBuses, digitalTrace, parseVcd } from "./xspice.ts";
 
@@ -45,8 +45,9 @@ export function parseRawBytes(bytes: Uint8Array): RawPlot[] {
     const nl = bytes.indexOf(10, b);
     const headerText = `${latin1(bytes, at, b)}Values:\n`;
     // The header parsed as an ASCII plot with no values gives names, types and counts.
-    const head = parseRaw(headerText)[0];
+    const head = readRaw(headerText, true)[0];
     if (!head) throw new Error("Not an ngspice raw file (no header before Binary:)");
+    if (plots.length >= RAW_MAX.plots) break;
     const width = head.complex ? 16 : 8;
     const start = nl + 1;
     const need = head.points * head.vectors.length * width;
@@ -119,6 +120,9 @@ export function plotFromRaw(bytes: Uint8Array, opts: { deck?: string; nodes?: Re
   return opts.vcd ? withDigital(plots, opts.vcd, opts.deck) : plots;
 }
 
+/** Bits written out for all buses together (chosen, Q0095); a bus beyond it is there as its single bits only. */
+const BUS_WORK = 20_000_000;
+
 /**
  * A run's digital signals (D0510: ngspice's eprvcd output) added to its first transient plot as digital traces
  * (D0464 "steps", with their levels 0 / 1 / X / Z in `logic`), named as the deck's `* zhinu-digital <node> <name>`
@@ -137,11 +141,16 @@ export function withDigital(plots: PlotData[], vcd: string, deck?: string): Plot
     .map((s) => digitalTrace(s, names.get(s.name.toLowerCase()) ?? `D(${s.name})`, end))
     .filter((t) => !have.has(t.name));
   // Buses (Q0 Q1 Q2 …): one value trace each, its members MSB first, beside the bits.
-  const buses = digitalBuses(traces.map((t) => t.name)).map((b) => {
-    const v = busValues(b.members.map((m) => traces.find((t) => t.name === m)!));
+  const byName = new Map(traces.map((t) => [t.name, t]));
+  let room = BUS_WORK;
+  const buses = digitalBuses(traces.map((t) => t.name)).flatMap((b) => {
+    const members = b.members.map((m) => byName.get(m)!);
+    room -= members.length * members.reduce((n, m) => n + m.x.length, 0);
+    if (room < 0) return [];
+    const v = busValues(members);
     const x = end !== undefined && v.t.length && end > v.t[v.t.length - 1]! ? [...v.t, end] : v.t;
     const labels = x.length > v.v.length ? [...v.v, v.v[v.v.length - 1]!] : v.v;
-    return { name: b.name, x, y: x.map(() => 0.5), kind: "steps" as const, labels };
+    return [{ name: b.name, x, y: x.map(() => 0.5), kind: "steps" as const, labels }];
   });
   return plots.map((x, k) => (k === i ? { ...x, traces: [...x.traces, ...traces, ...buses] } : x));
 }

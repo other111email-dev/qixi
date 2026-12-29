@@ -3,7 +3,7 @@
  * other pins on it, the datasheet row it came from (D0135), and the chip "Ask about this" puts in the chat (D0165).
  * Plain code; the card itself is PinCard.tsx.
  */
-import type { DatasheetDoc, DsPinRow, NetlistResult, PinType, Project } from "@zhinu/core";
+import { type DatasheetDoc, type DsPinRow, type NetlistResult, numberOf, type PinType, type Project } from "@zhinu/core";
 import type { ChatRef } from "./ask-about.tsx";
 import { parsePinKey, PIN_TYPE_WORDS } from "./pin-marks.ts";
 
@@ -53,7 +53,7 @@ export function pinInfo(project: Project, netlist: Pick<NetlistResult, "itemNets
     type: lp.type,
     typeWords: PIN_TYPE_WORDS[lp.type],
     value,
-    mpn: s.fields["MPN"] || s.fields["Mpn"] || s.fields["Manufacturer Part Number"] || value,
+    mpn: numberOf(s.fields, "mpn") ?? "",
     ...(net ? { net } : {}),
     others,
     path,

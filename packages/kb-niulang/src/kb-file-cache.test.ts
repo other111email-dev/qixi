@@ -3,8 +3,9 @@
  * matches; a mesh asked for by its STEP hash cacheable for good only when the file is that hash's mesh, so a changed
  * STEP (another hash, another address) never shows an old shape.
  */
-import { mkdirSync, mkdtempSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync, statSync, truncateSync, utimesSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
+import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -13,7 +14,19 @@ import { setRacyWindowMs } from "@zhinu/kb-host";
 import { sendKbFile, kbFile } from "./server.ts";
 
 let dir: string, server: Server, base: string, racyWas: number;
+/** Runs right after an answer has begun, before the file's bytes have gone out. */
+let meanwhile: (() => void) | undefined;
 const mesh = (hash: string) => encodeStepMesh({ success: true, root: { name: "", meshes: [0], children: [] }, meshes: [{ name: "", attributes: { position: { array: [0, 0, 0, 1, 0, 0, 0, 1, 0] } }, index: { array: [0, 1, 2] }, brep_faces: [{ first: 0, last: 0 }] }] }, hash);
+
+/** Two requests for one file on one connection, as the bytes that come back: a client like fetch hides bytes too many. */
+const raw = (path: string) =>
+  new Promise<string>((ok, fail) => {
+    const at = new URL(`${base}/${path}`);
+    const get = (more: string) => `GET ${at.pathname} HTTP/1.1\r\nHost: x\r\n${more}\r\n`;
+    const s = connect(Number(at.port), at.hostname, () => s.write(get("") + get("Connection: close\r\n")));
+    let got = "";
+    s.on("data", (d) => { got += d.toString("latin1"); }).on("close", () => ok(got)).on("error", fail);
+  });
 
 beforeAll(async () => {
   // The files here are written a moment before they are asked for: inside the racy window (fx4), whose own test sets it back.
@@ -26,6 +39,8 @@ beforeAll(async () => {
     const abs = kbFile(dir, new URL(req.url ?? "/", "http://x").pathname.slice("/kb-file/".length));
     if (!abs) return void res.writeHead(404).end();
     sendKbFile(req, res, abs);
+    meanwhile?.();
+    meanwhile = undefined;
   });
   await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
   base = `http://127.0.0.1:${(server.address() as { port: number }).port}/kb-file`;
@@ -63,6 +78,33 @@ describe("/kb-file/ caching", () => {
     const changed = await fetch(`${base}/part/body.step`, { headers: { "if-none-match": tag } });
     expect(changed.status).toBe(200);
     expect(await changed.text()).toBe("ISO-10303-21; changed");
+  });
+
+  // Batch 46: the size was read first and the file a moment later, so more bytes went out than announced and the next
+  // answer on that connection was unreadable (seen on GitHub: "Response does not match the HTTP/1.1 protocol").
+  it("a file that grows while it is sent: as long as announced, and the connection still works", async () => {
+    const p = join(dir, "part/grows.step");
+    writeFileSync(p, "ISO-10303-21;");
+    meanwhile = () => appendFileSync(p, " changed");
+    const got = await raw("part/grows.step");
+    expect(got).toMatch(/^HTTP\/1\.1 200 [\s\S]*\r\n\r\nISO-10303-21;HTTP\/1\.1 200 /); // the next answer right after the 13 bytes announced
+    expect(got).toMatch(/\r\n\r\nISO-10303-21; changed$/);
+  });
+
+  it("a file that shrinks while it is sent: the answer fails at once instead of waiting for the rest", async () => {
+    const p = join(dir, "part/shrinks.step");
+    writeFileSync(p, "ISO-10303-21; a longer file");
+    meanwhile = () => truncateSync(p, 5);
+    const got = await raw("part/shrinks.step");
+    expect(got.match(/HTTP\/1\.1/g)).toHaveLength(1); // closed: the next answer isn't taken for the rest of this file
+    expect(await (await fetch(`${base}/part/shrinks.step`)).text()).toBe("ISO-1");
+  });
+
+  it("an empty file", async () => {
+    writeFileSync(join(dir, "part/empty.step"), "");
+    const r = await fetch(`${base}/part/empty.step`);
+    expect(r.status).toBe(200);
+    expect(await r.text()).toBe("");
   });
 
   it("a file rewritten with the same size and its time put back: a new ETag, not a stale 304 (batch 41 rn)", async () => {
