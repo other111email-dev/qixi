@@ -16,6 +16,7 @@ import { CHAT_PANEL, chatBar } from "../chat/chat-bar.ts";
 import { NEW_THREAD } from "../chat/rooms/use-rooms.ts";
 import { closePanel } from "./before-close.ts";
 import { FILES_PANEL } from "./files-window.tsx";
+import { GetApp } from "../get-app.tsx";
 import { fullScreen, useFullScreen } from "./full-screen.ts";
 import { chooseLayout, touchOnly } from "./narrow.ts";
 import { usePhoneDock } from "./phone-dock.ts";
@@ -238,6 +239,7 @@ function WindowsMenu({ bar: p, shown, close }: { bar: ShellBarProps; shown: IDoc
       {([["system", "Auto"], ["light", "Light"], ["dark", "Dark"]] as const).map(([v, l]) => chip(l, () => p.theme.set(v), { on: p.theme.choice === v, aria: `Theme: ${l}` }))}
       {p.settings && chip("Settings", then(() => (s ? s.api.setActive() : p.settings!.toggle())), { on: s !== undefined && s === shown, ...(p.settings.pending ? { badge: <sup className="badge" aria-label={`${p.settings.pending} requests waiting`}>{p.settings.pending}</sup> } : {}) })}
       {s && chip("Close settings", () => closePanel(s))}
+      <GetApp chip />
       {(fullScreen.can() || full) && chip(full ? "Leave full screen" : "Full screen", ask(fullScreen.toggle))}
       {fullScreen.canTurn() && chip(fullScreen.onItsSide() ? "Upright" : "On its side", ask(fullScreen.turn))}
       {!touchOnly() && p.popOut && shown && chip("Pop out", then(() => p.popOut!(shown)), { title: "Into a separate window, on another monitor say" })}

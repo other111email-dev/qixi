@@ -9,6 +9,9 @@
 [data-palette] { color: var(--fg); }
 html, body, #root { margin: 0; height: 100%; background: var(--bg); color: var(--fg); }
 .app { display: flex; flex-direction: column; height: 100dvh; }
+/* By touch (Q0180): the page itself doesn't bounce or reload when pulled, and two quick taps don't zoom it. An iPhone zooms into a field with letters under 16px. */
+@media (pointer: coarse) { html, body { overscroll-behavior: none; touch-action: manipulation; } }
+@supports (-webkit-touch-callout: none) { :root[data-phone] :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"]), textarea, select) { font-size: 16px !important; } }
 /* Clear of a phone's camera, rounded corners and gesture line where the page reaches the screen's edges: in full screen or from the Home screen (Qixi Q0126). Nothing on a computer. */
 .app { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
 .bar {
