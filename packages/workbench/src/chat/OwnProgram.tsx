@@ -15,7 +15,7 @@ const HELP_MS = 2 * 60_000, CODE_MS = 15 * 60_000;
 const when = (iso: string) => new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 
 /** For somebody who knows AI from a website or an app only (Ben, 2026-12-28). */
-const WHAT = "A coding agent is an AI program on your computer, such as Claude Code or Codex. The ChatGPT website or app can't connect here yet.";
+const WHAT = "A coding agent is an AI program on your computer, such as Claude Code or Codex. This is different from chatting on a website like ChatGPT: it can work in other programs for you, such as Qixi.";
 
 interface Setup { id: string; text: string; at: number }
 /** How far the agent is with a message: nothing yet, it has its key, or it called. Drawn again with the list, every few seconds. */
