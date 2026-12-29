@@ -94,6 +94,8 @@ export interface ChatProps {
   person?: string;
   /** The first message, Markdown (no model needed). */
   welcome: string;
+  /** Buttons over the welcome, for renderActions: what somebody new can begin with. */
+  welcomeActions?: unknown[];
   /** The welcome is hidden (settings are open). */
   hideWelcome?: boolean;
   /** A row under the window's bar for the app's own chips (Zhinü: the Unit chip); hidden while empty. */
@@ -643,6 +645,7 @@ export function Chat(p: ChatProps) {
         {!side && room === undefined && chatList}
         <ChatClaudeCodeCtx.Provider value={claudeCode}>{p.aboveList}</ChatClaudeCodeCtx.Provider>
         <div className="chat-list" ref={list}>
+          {items.length === 0 && !p.hideWelcome && !!p.welcomeActions?.length && p.renderActions?.(p.welcomeActions)}
           {items.length === 0 && !p.hideWelcome && <Markdown className="msg msg-ai chat-welcome" text={p.welcome} />}
           {items.map((it, i) => p.renderItem?.(it, i, items) ?? <DefaultItem key={i} it={it} p={p} />)}
           {running && <div className="muted chat-thinking">Working…</div>}

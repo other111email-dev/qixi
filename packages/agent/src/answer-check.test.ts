@@ -49,7 +49,7 @@ describe("the answer check (e12, D0494)", () => {
   it("the log says how many places, never the answer's words", async () => {
     const model: ChatModel = {
       async send(_t: string, ctx: TurnContext) {
-        ctx.emit({ type: "text", text: "Red on SECRET1.1, black on SECRET1.2, DC volts." });
+        ctx.emit({ type: "text", text: "Red on R7341.1, black on R7341.2, DC volts." });
       },
       reset() {},
     };
@@ -62,7 +62,7 @@ describe("the answer check (e12, D0494)", () => {
       console.info = info;
     }
     expect(said.join("\n")).toMatch(/\[answer-check\] answer: .*\(\d+ places?\)/);
-    expect(said.join("\n")).not.toMatch(/SECRET|volts/i);
+    expect(said.join("\n")).not.toMatch(/R7341|volts/i);
   });
 
   it("no retry when the turn made a card", async () => {
