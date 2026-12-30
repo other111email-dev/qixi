@@ -7,10 +7,11 @@ import { type AccessLevel, type AccessLink, type AccessList, type AccessMe, AI_S
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { UseBar } from "../chat/AiPicker.tsx";
 import { lazyPanel } from "../lazy-panel.tsx";
-import { accountText } from "./account-text.ts";
+import { accountText, OwnAccounts } from "./Accounts.tsx";
 import { limitText } from "./ai-amounts.ts";
 import { Asking } from "./Asking.tsx";
 import { size } from "./Backups.tsx";
+import { DiscordHere } from "./Discord.tsx";
 import { KbsOnServer } from "./KbsOnServer.tsx";
 import { inviteMessage } from "./invite-message.ts";
 import { settingsSection } from "./model.ts";
@@ -110,7 +111,7 @@ export function ServerSection({ client, me, toast }: { client: SettingsClient; m
       {access.bringing !== undefined && (
         <div className="chat-actions">
           <button type="button" className={`chip${access.bringing ? " on" : ""}`} aria-pressed={access.bringing} onClick={() => void act(client.call("access.bringing", { on: !access.bringing }))}>People may bring others</button>
-          <span className="muted">{access.bringing ? "On: anybody here can invite somebody new to a knowledge base of theirs. They don't come into Global." : "Off: only server admins bring somebody new. Who is here stays, and people can still let each other in."}</span>
+          <span className="muted">{access.bringing ? "On: anybody here can invite somebody new to a knowledge base of theirs. They don't come into the shared one." : "Off: only server admins bring somebody new. Who is here stays, and people can still let each other in."}</span>
         </div>
       )}
       <ul className="server-list" aria-label="People">
@@ -124,7 +125,7 @@ export function ServerSection({ client, me, toast }: { client: SettingsClient; m
             <li key={p.name}>
               <div className="server-line">
                 <span className="server-name" title={here?.here ? "Here now" : here?.lastSeen ? `Last seen ${day(here.lastSeen)}` : "Not signed in"}><span className={`server-dot${here?.here ? " in" : ""}`} role="img" aria-label={here?.here ? "here now" : "not here"} />{p.name}{mine && <span className="muted"> (you)</span>}</span>
-                {mine ? <span>Server admin</span> : p.guest ? <span className="muted" title="Somebody here brought them to a knowledge base of theirs. They don't see Global. To let them in: Your account, Global, People…">Not in Global</span> : <select aria-label={`Permissions of ${p.name}`} value={p.level} onChange={(e) => void act(client.call("access.setLevel", { person: p.name, level: e.target.value as AccessLevel }))}>{LEVELS.map(([l, n]) => <option key={l} value={l}>{n}</option>)}</select>}
+                {mine ? <span>Server admin</span> : p.guest ? <span className="muted" title="Somebody here brought them to a knowledge base of theirs. They don't see the shared one. To let them in: Settings, Your knowledge bases, Shared, People">Not in Shared</span> : <select aria-label={`Permissions of ${p.name}`} value={p.level} onChange={(e) => void act(client.call("access.setLevel", { person: p.name, level: e.target.value as AccessLevel }))}>{LEVELS.map(([l, n]) => <option key={l} value={l}>{n}</option>)}</select>}
                 <span>Server AI: <button type="button" className="mini" aria-expanded={shown} aria-label={`What ${p.name} can use`} onClick={() => setOpen(shown ? undefined : p.name)}>{owner ? "All" : names.join(", ") || (waiting.length ? "None yet" : "None")} {shown ? "▴" : "▾"}</button></span>
                 {owner ? <span className="muted">no limit</span> : ai.off ? <span className="muted">off</span> : top && <UseBar use={top} words />}
                 {!mine && <button type="button" className="mini server-end" aria-label={`${nowhere ? "Remove" : "Sign out"} ${p.name}`} onClick={() => setLeaving(p.name)}>{nowhere ? "Remove…" : "Sign out…"}</button>}
@@ -155,6 +156,7 @@ export function ServerSection({ client, me, toast }: { client: SettingsClient; m
         })}
       </ul>
       <p className="muted settings-hint">Anyone can always use their own AI, or none. That is their choice and isn't counted here.</p>
+      <OwnAccounts client={client} />
       {kbPrefix() && <KbsOnServer />}
 
       <div className="server-head"><h4>Server AI</h4>{!ai.off && ai.models.length > 0 && <button type="button" className="mini" onClick={() => void act(client.call("ai.off", { off: true }))}>Turn off for everyone but me</button>}</div>
@@ -197,6 +199,7 @@ export function ServerSection({ client, me, toast }: { client: SettingsClient; m
         </ul>
       )}
 
+      <DiscordHere client={client} />
       <h4>This machine</h4>
       <dl className="server-facts">
         {m.disk && <div><dt>Disk</dt><dd>{size(m.disk.free)} free</dd></div>}
@@ -282,7 +285,7 @@ function PersonRow({ person, owner, own, ai, access, client, act, allow, asked }
       <ul className="people-list" aria-label={`Where ${person} is signed in`}>
         {devices.map((d) => (
           <li key={d.id} className="chat-actions">
-            <span>{d.label}{d.program ? ", a program" : ""}{d.current ? " (this one)" : d.connected ? " (connected)" : d.idle ? " (idle: not used for a while, signs nobody in)" : ""} <span className="muted">since {time(d.at)}, last seen {day(d.lastSeen)}</span></span>
+            <span>{d.label}{d.program ? ", a program" : ""}{d.current ? " (this one)" : d.connected ? " (connected)" : ""} <span className="muted">since {time(d.at)}, last seen {day(d.lastSeen)}</span></span>
             {!d.current && <button type="button" className="mini" aria-label={`Sign out ${person}'s ${d.label}`} onClick={() => void act(client.call("access.removeDevice", { id: d.id }))}>Sign out</button>}
           </li>
         ))}

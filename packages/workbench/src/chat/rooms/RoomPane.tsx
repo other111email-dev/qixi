@@ -67,15 +67,16 @@ export function RoomPane({ rooms, room, head, over, narrow, ai, aiList }: { room
     if (first) host.call("rooms.read", { room, before: first, limit: PAGE }).then((r) => setRead((x) => x && { ...x, messages: [...r.messages, ...x.messages], more: r.more }), (e: Error) => setErr(plainError(e)));
   };
 
-  const general = room === GENERAL_ROOM, about = read?.room.about, show = about && host.show?.(about);
+  const discord = read?.room.discord, general = room === GENERAL_ROOM, about = read?.room.about, show = about && host.show?.(about);
   const mayWrite = starting ? !!rooms.list?.mayStart : read?.room.mayWrite;
   const me = people.find((p) => p.you);
   return (
     <div className="chat" aria-label={starting ? "New thread" : read?.room.title ?? "Shared room"} data-testid="room">
-      {(head || about || narrow) && (
+      {(head || about || narrow || discord) && (
         <div className="chat-head">
           {head}
-          {narrow && !about && <span className="chat-who">Read by {readers(general ? "general" : "thread")}</span>}
+          {narrow && !about && !discord && <span className="chat-who">Read by {readers(general ? "general" : "thread")}</span>}
+          {discord && <span className="chat-who room-linked" role="note" data-testid="room-discord"><b>Linked with Discord:</b> everybody in #{discord.channel} of {discord.server} reads what is written here.{discord.trouble ? ` ${discord.trouble}.` : ""}</span>}
           {about && <span className="chat-who">About {aboutText(about)}</span>}
           {show && <button type="button" className="mini" onClick={show} title={`Shows ${aboutText(about)}`}>Show</button>}
         </div>
@@ -98,7 +99,7 @@ export function RoomPane({ rooms, room, head, over, narrow, ai, aiList }: { room
         </div>
       </div>
       {mayWrite ? (
-        <RoomBox key={room} rooms={rooms} room={room} people={people} mayFile={starting || !!read?.room.mayFile} sent={() => { atEnd.current = true; setErr(undefined); }} />
+        <RoomBox key={room} discord={discord} rooms={rooms} room={room} people={people} mayFile={starting || !!read?.room.mayFile} sent={() => { atEnd.current = true; setErr(undefined); }} />
       ) : read && <div className="msg-info room-readonly">You can read this thread. Writing in it needs the permission Editor.</div>}
       {(ai || (me?.agent && rooms.list)) && <div className="chat-line" aria-label="Chat settings">{ai}{me?.agent && rooms.list && <WhenMenu mine={rooms.list.whenCalled} listening={!!rooms.list.listening} set={(whenCalled) => void host.call("rooms.mine", { whenCalled }).then(rooms.refresh, (e: Error) => setErr(plainError(e)))} />}</div>}
     </div>
@@ -126,9 +127,10 @@ function Message({ m, room, host, fail, answered }: { m: RoomMessage; room: stri
   const [asking, setAsking] = useState(false);
   const said = callNames(m).join("\n"), names = useMemo(() => (said ? said.split("\n") : undefined), [said]);
   const me = m.mine && !m.agent, who = m.agent ? `${m.by}'s agent` : m.by, time = new Date(m.at).toLocaleString();
+  if (m.note) return <div className="msg-info" data-message={m.id} title={time}>{m.text}</div>;
   const from = !me && (
     <div className="room-from" style={{ "--person": `var(--person-${m.colour})` } as CSSProperties}>
-      <span className="person-dot" /><b>{who}</b>{m.left && <span className="room-tag" title="Whoever has this name now is somebody else">no longer here</span>}{m.agent && <span className="room-tag">agent · {m.agent.program}</span>}<span className="muted" title={time}>{when(m.at)}</span>
+      <span className="person-dot" /><b>{who}</b>{m.left && <span className="room-tag" title="Whoever has this name now is somebody else">no longer here</span>}{m.discord && <span className="room-tag" title="Written in Discord, by somebody who isn't signed in here">from Discord</span>}{m.edited && <span className="muted">edited</span>}{m.agent && <span className="room-tag">agent · {m.agent.program}</span>}<span className="muted" title={time}>{when(m.at)}</span>
     </div>
   );
   if (m.removed) return <div>{from}<div className="msg-info">{me ? "You took this message back." : "Taken back."}</div></div>;
@@ -263,7 +265,7 @@ function Attachment({ f }: { f: Attached }) {
 // ---- The box ------------------------------------------------------------------------------------------------------
 
 const TALLEST = 200;
-function RoomBox({ rooms, room, people, mayFile, sent }: { rooms: RoomsState; room: string; people: RoomPerson[]; mayFile: boolean; sent(): void }) {
+function RoomBox({ rooms, room, people, mayFile, sent, discord }: { discord: RoomSummary["discord"] | undefined; rooms: RoomsState; room: string; people: RoomPerson[]; mayFile: boolean; sent(): void }) {
   const { host } = rooms, starting = room === NEW_THREAD, general = room === GENERAL_ROOM;
   // Kept outside this window (room-box.ts), so it is all there when the chat is drawn anew.
   const { text, files, reading, busy, err } = useRoomBox(room);
@@ -352,7 +354,7 @@ function RoomBox({ rooms, room, people, mayFile, sent }: { rooms: RoomsState; ro
             rows={1}
             maxLength={ROOM_LIMITS.text}
             aria-label="Message"
-            placeholder={`Write to ${readers(general ? "general" : "thread")}`}
+            placeholder={`Write to ${readers(general ? "general" : "thread", discord)}`}
             onChange={(e) => { setText(e.target.value); setCursor(e.target.selectionStart); setAway(false); setPick(0); }}
             onSelect={(e) => setCursor(e.currentTarget.selectionStart)}
             onPaste={(e) => {

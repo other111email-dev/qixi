@@ -63,8 +63,6 @@ export const SETTINGS_ALIASES: Record<string, { window: "settings"; section?: st
   settings: { window: "settings" },
   // The Server page took People and devices in where people sign in (Q0082): one id.
   server: { window: "settings", section: "people" },
-  // One's own has a window of its own (Q0300); the section leads there.
-  kbs: { window: "settings", section: "account" },
   about: { window: "settings", section: "about" },
   licenses: { window: "settings", section: "about" },
   // Qixi's own licence and source (Q0056) are on About too.

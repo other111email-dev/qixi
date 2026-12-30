@@ -13,6 +13,11 @@ export function connectFor(env: Record<string, string | undefined> = process.env
 export const NEW_BROWSER = "This browser is new: first say in an earlier one of yours that it is you. Then your computer answers here too";
 export const NO_PICTURES = "Pictures, files and marks don't go to your computer's AI yet. Send only words, or choose another AI for this";
 
+/** Before what the program on somebody's computer says itself. */
+export const PROGRAM_SAYS = " The program on your computer says: ";
+/** The part of a refusal that is Qixi's own words: what the program says is for its person alone, not for a file. */
+export const saidByQixi = (why: string): string => why.split(PROGRAM_SAYS)[0]!;
+
 export const HEAD = { "content-type": "application/json", "cache-control": "no-store", "x-content-type-options": "nosniff" };
 export function refuse(res: ServerResponse, error: ConnectRefusalKind, says: string, more: Record<string, string> = {}): void {
   if (res.headersSent || res.destroyed) return;

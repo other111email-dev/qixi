@@ -3,7 +3,7 @@
  * file), in both themes. The link's code is in the address after `#`, which a browser doesn't send: it isn't in a
  * proxy's log or a Referer, and a chat app that fetches the link for a preview can't use it up.
  */
-import { APP_IPHONE, APP_IPHONE_FIRST, APP_WAYS, SERVICE_NAME, type SignInService } from "@zhinu/core";
+import { APP_IPHONE, APP_IPHONE_FIRST, APP_WAYS, SERVICE_NAME, SHARE_CACHE, SHARE_KEPT_MS, SHARE_PATH, SHARE_WORKER_PATH, type SignInService } from "@zhinu/core";
 
 /**
  * What a phone needs to put Qixi on its home screen, answered before anybody signed in (Q0180): these files and no folder.
@@ -81,7 +81,7 @@ const look = async (text) => {
     if (!r.ok) { say(r.error || NO); return; }
     if (r.app) return use();
     open = code;
-    say("This link signs this browser in as " + r.person + " (" + r.level + "). It stays signed in for up to " + r.days + " days, and is signed out when nobody uses it for " + r.idle + " days.");
+    say("This link signs this browser in as " + r.person + " (" + r.level + "). It stays signed in until it is removed or " + r.days + " days have passed.");
     $("paste").hidden = true;
     $("in").hidden = false;
     $("in").textContent = "Sign in as " + r.person;
@@ -137,6 +137,17 @@ addEventListener("beforeinstallprompt", (e) => {
   $("app-get").onclick = async () => { $("app-get").disabled = true; await e.prompt(); $("app").hidden = true; };
 });
 addEventListener("appinstalled", () => { $("app").hidden = true; });`;
+
+/** The installed app takes files from other apps before anybody signed in too (Q0260): they wait in this browser, for a while. */
+const SHARED_JS = `
+if ("serviceWorker" in navigator && window.caches) (async () => {
+  await navigator.serviceWorker.register("${SHARE_WORKER_PATH}", { scope: "${SHARE_PATH}" });
+  if (!(await caches.has("${SHARE_CACHE}"))) return;
+  const c = await caches.open("${SHARE_CACHE}"), r = await c.match("${SHARE_PATH}kept"), k = r && (await r.json());
+  if (!k) return;
+  if (Date.now() - k.at < ${SHARE_KEPT_MS}) $("shared").hidden = false;
+  else for (const x of await c.keys()) if (!x.url.endsWith("/who")) await c.delete(x);
+})().catch(() => {});`;
 
 const escape = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
@@ -235,13 +246,14 @@ export function signInPage(o: { nonce: string; form: boolean; services?: SignInS
 <h1>${o.form ? "Sign in to Qixi" : "Qixi answers only its own computer"}</h1>
 ${o.form
     ? `<p id="say" role="status" data-app="You need a link from the server admin: copy it and paste it here.${services.length ? " Or choose an account below." : ""}">You need a link from the server admin: open it in this browser, or paste it here.${anyone ? " Without one, choose an account below: for now anyone may come in." : asking ? " Without one, choose an account below: then you can ask to join." : ""}</p>
+<p class="muted" id="shared" role="status" hidden>What you shared waits on this device for up to ${SHARE_KEPT_MS / 60_000} minutes. Once you're signed in, Qixi asks where to put it.</p>
 <form id="paste"><input id="link" aria-label="Sign-in link" placeholder="https://…/sign-in#…" autocomplete="off" spellcheck="false"><button>Continue</button></form>
 <button id="in" hidden>Sign in</button>
 ${services.length ? `<div class="with" role="group" aria-label="With an account">${services.map(button).join("")}</div>
 <p class="muted">${asking ? "If you have a link, open it first and choose the account here, once. Afterwards" : "An account works for people who were invited: open your link first and choose the account here, once. Afterwards"} it signs you in on any device, without a link. The server admin sees which account it is.</p>
 ` : ""}<p class="muted">There are no passwords${services.length ? " here" : ""}. The server admin makes links in Settings, under Server.</p>
 <p class="muted" id="app" hidden>Get the app: <span id="app-how"></span><button type="button" id="app-get" hidden>Install Qixi</button></p>
-<script nonce="${o.nonce}">${JS}${services.length ? WITH_JS : ""}${APP_JS}</script>`
+<script nonce="${o.nonce}">${JS}${services.length ? WITH_JS : ""}${APP_JS}${SHARED_JS}</script>`
     : `<p>To use it from a phone or another computer, its owner starts it with ZHINU_LAN=1 (this Wi-Fi only) or with sign-in on, and makes a sign-in link in Settings, under People and devices.</p>`}
 </main></body></html>`;
 }
@@ -280,4 +292,10 @@ b.onclick = async () => {
  * desktop app and its browser tile open whole pages, and Niulang is a part of the same page.
  */
 export const APP_POLICY = "img-src 'self' data: blob:; frame-ancestors 'self'";
-export const pagePolicy = (nonce: string) => `default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'; img-src 'self'; manifest-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'`;
+/**
+ * For a page asked for by a browser or the phone app: it shows no page inside itself either (Qixi's pages have none), so no other
+ * site is there when the Android app gives a shared file to whichever frame of the window asks for one (Q0260). The desktop
+ * app's browser tile is an Electron <webview>, so its window goes without.
+ */
+export const pagesPolicy = (agent: string | undefined): string => (/ Electron\//.test(agent ?? "") ? APP_POLICY : `${APP_POLICY}; frame-src 'self'`);
+export const pagePolicy = (nonce: string) => `default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'`;

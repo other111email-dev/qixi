@@ -4,6 +4,14 @@ import type { ToolDef } from "../tools.ts";
 
 export type { ChatEvent };
 
+/** Why an answer isn't whole, as its person reads it (Qixi Q0250). */
+const SHORT = {
+  steps: (n: number) => `This answer isn't finished: Qixi stops the AI after ${n} steps for one message. Write "Go on" and it goes on from here.`,
+  long: () => 'This answer isn\'t finished: it became longer than this AI may write at once. Write "Go on" and it goes on from here.',
+  declined: () => "The AI declined to answer this.",
+};
+export const cutShort = (why: keyof typeof SHORT, steps = 0): ChatEvent => ({ type: "info", text: SHORT[why](steps), short: true });
+
 /** A permission prompt as the provider got it (Claude Code's `can_use_tool` control request). */
 export interface PermissionAsk {
   tool: string;

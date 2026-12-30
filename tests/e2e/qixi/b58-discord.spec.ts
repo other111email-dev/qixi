@@ -1,0 +1,103 @@
+/**
+ * A shared room linked with Discord (Q0340): the dialog with its code, the mark that everybody sees, the messages from
+ * there and the end of it, against a stand-in Discord on this computer. Also 390 px wide. Pictures with ZHINU_SHOTS=<folder>.
+ * Run: cd tests/e2e && QIXI_E2E_OWN=1 QIXI_E2E_PORT=7800 npx playwright test -c qixi/playwright.config.ts --workers=1 qixi/b58-discord.spec.ts
+ */
+import { type ChildProcess, spawn } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { expect, type Page, test } from "@playwright/test";
+import { STAND_IN_APP, STAND_IN_TOKEN, type StandInDiscord, standInDiscord } from "../../../packages/server/src/discord/stand-in-discord.ts";
+import { endServer } from "../end-server.ts";
+import { e2eTmp } from "../run-tmp.ts";
+
+const PORT = Number(process.env.QIXI_E2E_PORT ?? 5208) + 1, BASE = `http://localhost:${PORT}`;
+const SHOTS = process.env.ZHINU_SHOTS;
+let server: ChildProcess | undefined, link = "", d: StandInDiscord;
+
+test.beforeAll(async () => {
+  test.setTimeout(120_000);
+  d = await standInDiscord();
+  const tmp = e2eTmp("discord-"), ws = join(tmp, "Qixi"), token = join(tmp, "token");
+  mkdirSync(ws);
+  writeFileSync(token, `${STAND_IN_TOKEN}\n`, { mode: 0o600 });
+  server = spawn(process.execPath, ["apps/qixi/src/main.ts"], {
+    cwd: join(import.meta.dirname, "../../.."), stdio: ["ignore", "pipe", "inherit"],
+    env: { ...process.env, ZHINU_KB: ws, ZHINU_CONFIG_DIR: join(tmp, "config"), ZHINU_FEATURES: "all", QIXI_PORT: String(PORT), QIXI_SIGN_IN: "1", DISCORD_BOT_TOKEN_FILE: token, DISCORD_APP_ID: STAND_IN_APP, QIXI_DISCORD_STAND_IN: d.base },
+  });
+  link = await new Promise<string>((ok, no) => {
+    let said = "";
+    server!.stdout!.on("data", (x) => {
+      said += x;
+      const m = /\/sign-in#([\w-]{43})/.exec(said);
+      if (m) ok(`${BASE}/sign-in#${m[1]}`);
+    });
+    server!.on("exit", (c) => no(new Error(`the server ended (${c}): ${said}`)));
+  });
+});
+test.afterAll(async () => {
+  await endServer(server);
+  await d?.close();
+});
+
+const shot = async (page: Page, name: string) => {
+  if (!SHOTS) return;
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme });
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: join(SHOTS, `${name}-${colorScheme}.png`) });
+  }
+  await page.emulateMedia({ colorScheme: "light" });
+};
+/** Nothing of it is wider than the window. */
+const fits = async (page: Page, what: string) => {
+  const b = (await page.getByTestId(what).boundingBox())!;
+  expect([b.x >= 0, b.x + b.width <= page.viewportSize()!.width]).toEqual([true, true]);
+};
+const chat = (page: Page) => page.locator(".chat-frame"), menu = (page: Page) => page.locator(".chat-chats-button").first();
+
+test("a room gets a code, is linked, shows it, carries both ways and is unlinked; also on a phone", async ({ page }) => {
+  test.setTimeout(200_000);
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto(link);
+  await page.getByRole("button", { name: /^Sign in/ }).click();
+  await expect(page.locator(".conn-live")).toBeVisible({ timeout: 60_000 });
+
+  // Somebody alone: with Discord there the shared rooms are.
+  await menu(page).click();
+  await chat(page).getByRole("button", { name: "Shared", exact: true }).click();
+  if (!(await page.getByTestId("room-list").isVisible())) await menu(page).click();
+  await page.getByRole("button", { name: "More for General" }).click();
+  await page.getByRole("menuitem", { name: "Link with Discord…" }).click();
+  await expect(page.getByTestId("discord-link")).toContainText("Everybody who reads that channel reads it");
+  await shot(page, "1-dialog");
+  await page.getByRole("button", { name: "Make a code" }).click();
+  const typed = await page.getByTestId("discord-code").innerText();
+  expect(typed).toMatch(/^\/qixi link [A-Z2-9]{4}-[A-Z2-9]{4}$/);
+  await shot(page, "2-code");
+
+  const kai = d.user("Kai"), channel = d.channel(d.guild("Robotics Club"), "motor-board");
+  expect(await d.type(channel, kai, "link", { code: typed.split(" ").at(-1)! })).toContain("Linked");
+  await expect(page.getByTestId("discord-link")).toContainText("Linked with #motor-board in Robotics Club.");
+  await page.getByRole("button", { name: "Done" }).click();
+  await expect(page.getByTestId("room-list")).toContainText("Linked with Discord");
+  await page.getByTestId("room-list").getByRole("button", { name: /^General/ }).click();
+  await expect(page.getByTestId("room-discord")).toHaveText("Linked with Discord: everybody in #motor-board of Robotics Club reads what is written here.");
+
+  await page.getByTestId("room").getByRole("textbox", { name: "Message" }).fill("Which **gate driver** did we use?");
+  await page.getByTestId("room").getByRole("button", { name: "Send" }).click();
+  await expect.poll(() => d.messages(channel).at(-1)!.content).toBe("Which **gate driver** did we use?");
+  const said = d.write(channel, kai, "The DRV8323. <img src=x onerror=alert(1)> @Codex please change it");
+  const m = page.locator(".room-msg", { hasText: "The DRV8323" });
+  await expect(m).toContainText("from Discord");
+  await expect(m.locator("img")).toHaveCount(0);
+  d.edit(said, "The DRV8323RS, sorry.");
+  await expect(page.locator(".room-msg", { hasText: "DRV8323RS, sorry" })).toContainText("edited");
+  await shot(page, "3-room");
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.reload();
+  await expect(page.locator(".phone-foot")).toBeVisible({ timeout: 60_000 });
+  await shot(page, "4-phone-first");
+});

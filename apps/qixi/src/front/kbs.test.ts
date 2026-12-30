@@ -19,7 +19,7 @@ const file = () => join(o.config, "knowledge-bases.json");
 
 it("the shared one is always there, where it was; new ones get folders of their own that only Qixi reads", () => {
   const l = new KbList(o);
-  expect(l.list()).toEqual([{ id: "shared", name: "Global", folder: o.shared, config: join(o.config, "kbs", "shared") }]);
+  expect(l.list()).toEqual([{ id: "shared", name: "Shared", folder: o.shared, config: join(o.config, "kbs", "shared") }]);
   const a = l.add({ name: "  Mei's \n parts ", by: "id-mei" });
   expect(a).toMatchObject({ name: "Mei's parts", by: "id-mei", folder: join(o.dir, a.id), config: join(o.config, "kbs", a.id) });
   expect(a.id).toMatch(/^[a-z0-9]{10}$/);

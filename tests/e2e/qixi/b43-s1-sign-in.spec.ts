@@ -91,7 +91,7 @@ test("sign in by link, invite a viewer, what they get, sign them out", async ({ 
   await expect(stranger.locator(".conn-live")).toBeVisible({ timeout: 60_000 });
   // Settings has their own choices only, and says who they are here.
   await stranger.getByRole("button", { name: "Settings", exact: true }).click();
-  await stranger.getByRole("tab", { name: "Your account" }).click();
+  await stranger.getByRole("button", { name: /People and devices/ }).or(stranger.getByRole("tab", { name: /People and devices/ })).first().click();
   await expect(stranger.getByText("You're signed in as Mei, with the permission Viewer")).toBeVisible();
   await expect(stranger.getByText("Chat and models")).toHaveCount(0);
   await both(stranger, "4-viewer-settings");

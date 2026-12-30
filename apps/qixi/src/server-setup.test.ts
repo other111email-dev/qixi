@@ -1139,7 +1139,7 @@ writeFileSync(out + "/program.json", JSON.stringify({ build: { ok: true } }, nul
     const update = async () => (await second(), run("update", "--from", source));
     expect(await update()).toMatchObject({ code: 0 });
     commands();
-    expect(run("kbs", "on").out).toMatch(/Your account, Your knowledge bases/);
+    expect(run("kbs", "on").out).toMatch(/Settings, Your knowledge bases/);
     expect(commands()).toEqual(["systemctl daemon-reload", STOP, ...START]);
     expect(readFileSync(drop, "utf8")).toMatch(/^ReadWritePaths=\/var\/lib\/qixi\/kbs$/m);
     expect(env().match(/^QIXI_SEVERAL_KBS=1$/gm)).toHaveLength(1);

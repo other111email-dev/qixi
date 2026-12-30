@@ -9,8 +9,6 @@ import type { Endpoints } from "./services.ts";
 
 export const GOOGLE_APP = { id: "made-up-1.apps.googleusercontent.com", secret: "made-up-secret-of-google" };
 export const GITHUB_APP = { id: "Iv1.madeup0000", secret: "made-up-secret-of-github" };
-/** One dot, a PNG. */
-export const PICTURE = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==", "base64");
 type Claims = Record<string, unknown>;
 
 const pair = () => generateKeyPairSync("rsa", { modulusLength: 2048 });
@@ -56,8 +54,7 @@ export async function standInServices(): Promise<StandIn> {
     let raw = "";
     for await (const c of req) raw += c;
     const form = Object.fromEntries(new URLSearchParams(raw));
-    // The picture is fetched in the background: not part of what a sign-in asks.
-    if (u.pathname !== "/github/picture") s.asked.push({ path: u.pathname, form, ...(req.headers.authorization ? { authorization: req.headers.authorization } : {}) });
+    s.asked.push({ path: u.pathname, form, ...(req.headers.authorization ? { authorization: req.headers.authorization } : {}) });
     const say = (body: unknown, status = 200, headers: Record<string, string> = {}) => res.writeHead(status, { "content-type": "application/json", ...headers }).end(typeof body === "string" ? body : JSON.stringify(body));
     const other = s.instead[u.pathname];
     if (other) return say(other.body ?? "{}", other.status ?? 200, other.headers);
@@ -67,9 +64,8 @@ export async function standInServices(): Promise<StandIn> {
     if (u.pathname === "/google/keys") return say({ keys: [{ ...(key.publicKey.export({ format: "jwk" }) as JsonWebKey), kid, use: "sig", alg: "RS256" }] }, 200, { "cache-control": "public, max-age=3600" });
     if (u.pathname === "/github/user") {
       const who = tokens.get(/^Bearer (.*)$/.exec(req.headers.authorization ?? "")?.[1] ?? "");
-      return who ? say({ id: who.id, login: who.login, avatar_url: `${base}/github/picture?v=4`, name: "Somebody", email: "public@example.com" }) : say({ message: "Bad credentials" }, 401);
+      return who ? say({ id: who.id, login: who.login, name: "Somebody", email: "public@example.com" }) : say({ message: "Bad credentials" }, 401);
     }
-    if (u.pathname === "/github/picture") return res.writeHead(200, { "content-type": "image/png" }).end(PICTURE);
     const service = u.pathname.split("/")[1]!, app = service === "google" ? GOOGLE_APP : GITHUB_APP, c = codes.get(form["code"] ?? "");
     const no = (error: string) => say({ error, error_description: `about ${form["client_secret"]}` }, service === "google" ? 400 : 200);
     if (req.method !== "POST" || !/\/token$/.test(u.pathname)) return say("{}", 404);
@@ -91,7 +87,7 @@ export async function standInServices(): Promise<StandIn> {
   await new Promise<void>((ok) => http.listen(0, "127.0.0.1", ok));
   const base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
   const s: StandIn = {
-    endpoints: { google: { discovery: `${base}/google/about` }, github: { authorize: `${base}/github/authorize`, token: `${base}/github/token`, user: `${base}/github/user`, pictures: base } },
+    endpoints: { google: { discovery: `${base}/google/about` }, github: { authorize: `${base}/github/authorize`, token: `${base}/github/token`, user: `${base}/github/user` } },
     is: { ...first }, claims: {}, token: undefined, instead: {}, asked: [], now: Date.now,
     yes(to) {
       const u = new URL(to), code = give("a code", randomBytes(12).toString("hex")), back = new URL(u.searchParams.get("redirect_uri")!);

@@ -17,6 +17,9 @@
 export const CONNECT_VERSION = 1;
 export const CONNECT_PATHS = { page: "/computer", pair: "/computer/pair", next: "/computer/next", tell: "/computer/tell", end: "/computer/end" } as const;
 
+/** In Qixi's words when nobody knows how far a job came: the page then offers to go on, not to ask again (Q0250). */
+export const PART_DONE = "Part of it may be done";
+
 /** Numbers both sides keep to. Chosen, not measured. */
 export const CONNECT_LIMITS = {
   /** `next` is answered within this. The program gives up on a request after 15 s more, and asks again. */

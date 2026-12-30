@@ -1,6 +1,7 @@
 /** The chat's own state: a mode set from the session map (Qixi Q0087) is noticed and adds nothing to the transcript. */
 import { expect, it } from "vitest";
-import { createChatStore, goOnWords } from "./chat-store.ts";
+import type { ChatEvent, PermissionRequest } from "@zhinu/core";
+import { type ChatItem, createChatStore, goOnWords, toGoOn } from "./chat-store.ts";
 
 it("a mode set elsewhere is counted and told; the transcript and a running answer stay as they were", () => {
   const store = createChatStore();
@@ -76,9 +77,71 @@ it("one written with something else open is held for the person, and those after
   expect([take("box"), store.queued]).toEqual([undefined, []]);
 });
 
+it("an answer that went on comes back once: its question, its steps, its card not twice, and what follows; the saved one gives way (Q0250)", () => {
+  const s = createChatStore();
+  let say = (_: ChatEvent) => {};
+  s.connect({}, (f) => ((say = f), () => undefined));
+  const saved: ChatItem[] = [{ kind: "user", text: "box" }, { kind: "text", text: "Done" }];
+  const request = { id: "p1", tool: "x", title: "X", offers: ["allow", "deny"] } as unknown as PermissionRequest;
+  s.lastSaved = saved;
+  s.set([{ kind: "user", text: "before" }, { kind: "text", text: "yes" }, ...saved]);
+  say({ type: "permission", request });
+  say({ type: "resume", id: "a", question: "box", events: [{ type: "tool_call", id: "1", name: "find_tools", args: {} }, { type: "tool_result", id: "1", name: "find_tools", text: "ok", isError: false } as ChatEvent, { type: "permission", request }], running: true, instead: true });
+  expect(s.items.map((x) => x.kind)).toEqual(["user", "text", "user", "tool", "permission"]);
+  expect(s.running).toBe(true);
+  say({ type: "text", text: "Do" });
+  // The page asked once more, when it knew its cell: in its own place, not under it.
+  say({ type: "resume", id: "a", question: "box", events: [{ type: "text", text: "Do" }], running: true });
+  expect(s.items.map((x) => x.kind)).toEqual(["user", "text", "user", "text"]);
+  say({ type: "text", text: "Done" });
+  say({ type: "done" });
+  expect(s.items.at(-1)).toEqual({ kind: "text", text: "Done" });
+  expect(s.running).toBe(false);
+});
+
+it("an answer that ended on an error offers its question again; one with pictures says they are gone", () => {
+  const s = createChatStore();
+  let say = (_: ChatEvent) => {};
+  s.connect({}, (f) => ((say = f), () => undefined));
+  say({ type: "resume", id: "a", question: "box", events: [{ type: "error", text: "Too late" }], running: false, ended: "Too late" });
+  expect(s.items.at(-1)).toEqual({ kind: "error", text: "Too late", again: { text: "box" } });
+  s.set([...s.items, { kind: "user", text: "🎤 this", attachments: [{ title: "a.png" }] as never }], true);
+  say({ type: "error", text: "Limit" });
+  say({ type: "done" });
+  expect(s.items.at(-1)).toMatchObject({ again: { text: "this", files: true } });
+  // Another model can go on: that is offered, not to ask the one whose day is over again.
+  const goOn = { model: "m", name: "M" };
+  say({ type: "resume", id: "b", question: "box", events: [{ type: "error", text: "Day over", goOn }], running: false, ended: "This answer isn't finished: Day over" });
+  expect(s.items.at(-1)).toEqual({ kind: "error", text: "Day over", goOn });
+});
+
 it("another model is told that the request may be begun, also when the one before it did nothing (Q0210)", () => {
   const user = (text: string) => ({ kind: "user" as const, text }), over = { kind: "error" as const, text: "limit" };
   expect(goOnWords([user("draw a light"), over])).toBe("draw a light");
   expect(goOnWords([user("draw a light"), { kind: "text", text: "R1 is there" }, over])).toBe("Go on where you stopped: draw a light");
   expect(goOnWords([user("Go on where you stopped: draw a light"), over])).toBe("Go on where you stopped: draw a light");
+});
+
+it("once a tool has run it offers to go on, not the whole question again (Q0250)", () => {
+  const s = createChatStore();
+  let say = (_: ChatEvent) => {};
+  s.connect({}, (f) => ((say = f), () => undefined));
+  const tool = { type: "tool_call", id: "1", name: "place_part", args: {} } as ChatEvent, steps = 'This answer isn\'t finished: Qixi stops the AI after 12 steps for one message. Write "Go on" and it goes on from here.';
+  s.set([{ kind: "user", text: "🎤 draw a light" }], true);
+  say(tool);
+  say({ type: "error", text: steps });
+  say({ type: "done" });
+  expect(s.items.at(-1)).toEqual({ kind: "error", text: steps, again: { text: "draw a light", begun: true } });
+  // A tool of an answer before counts for that one only.
+  s.set([...s.items, { kind: "user", text: "and a switch" }], true);
+  say({ type: "error", text: "Busy" });
+  say({ type: "done" });
+  expect(s.items.at(-1)).toMatchObject({ again: { text: "and a switch" } });
+  expect(s.items.at(-1)).not.toHaveProperty("again.begun");
+  // Come back to, stopped, with a picture; and one's own computer that went away: what it did meanwhile nobody heard.
+  say({ type: "resume", id: "a", question: "box", attachments: [{ title: "a.png" }] as never, events: [tool], running: false, ended: "You stopped this answer." });
+  expect(s.items.at(-1)).toMatchObject({ kind: "info", again: { text: "box", files: true, begun: true } });
+  say({ type: "resume", id: "b", question: "lid", events: [{ type: "error", text: "Your computer went away while it worked. Part of it may be done: look at it first." }], running: false, ended: "x" });
+  expect(s.items.at(-1)).toMatchObject({ again: { text: "lid", begun: true } });
+  expect([toGoOn("draw a light"), toGoOn(toGoOn("draw a light")), toGoOn("")]).toEqual(["Go on where you stopped: draw a light", "Go on where you stopped: draw a light", "Go on where you stopped."]);
 });

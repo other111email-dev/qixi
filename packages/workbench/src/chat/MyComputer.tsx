@@ -4,8 +4,6 @@
  */
 import { type AiChoice, type AiMine, type AiProgram, CONNECT_AIS, type ConnectMine, kbAddress, pairingLine, type SessionClient } from "@zhinu/core";
 import { useCallback, useEffect, useState } from "react";
-import { NewHere } from "../kbs/NewHere.tsx";
-import { useKbs } from "../kbs/kbs.ts";
 import { plainError } from "../plain-error.ts";
 import { touchOnly } from "../shell/narrow.ts";
 
@@ -23,18 +21,6 @@ export function myComputerName(mine: AiMine): string {
 }
 const STATE = { ready: "ready", signedOut: "not signed in", missing: "not installed" };
 
-/** In a browser that is new: said, not left out. */
-export function NewBrowser() {
-  const kbs = useKbs();
-  return (
-    <div className="chat-consent" role="note" aria-label="My computer">
-      <strong>My computer doesn't answer here yet: this browser is new.</strong>
-      <NewHere kbs={kbs} />
-      <p className="muted">Somebody else could have signed in as you, so nothing is sent to your computer from here before that.</p>
-    </div>
-  );
-}
-
 export function MyComputer({ client, mine, set }: { client: Client; mine: AiMine; set(m: AiMine): void }) {
   const c = mine.connect;
   const [list, setList] = useState<AiProgram[]>();
@@ -48,8 +34,7 @@ export function MyComputer({ client, mine, set }: { client: Client; mine: AiMine
     const t = setInterval(() => document.visibilityState === "visible" && void load(), REFRESH_MS);
     return () => clearInterval(t);
   }, [load]);
-  if (!c && mine.connectNew) return <NewBrowser />;
-  if (!c) return <div className="chat-consent" role="note"><strong>My computer</strong><p>This Qixi doesn't offer it to you now: choose another AI above.</p></div>;
+  if (!c) return <div className="chat-consent" role="note"><strong>My computer</strong><p>It doesn't answer here. If this browser is new, first say in an earlier one of yours that it is you. Else this Qixi doesn't offer it to you: choose another AI above.</p></div>;
   const has = !!list?.length, paired = !!line && !!list?.some((p) => p.id === line.id);
   const copy = (text: string) => void navigator.clipboard.writeText(text).then(() => (setCopied(true), setError("")), () => setError("The browser didn't copy it: select the line and copy that"));
   const make = () => void client.call("ai.program.code", { computer: true }).then((r) => {

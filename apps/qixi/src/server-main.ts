@@ -82,7 +82,7 @@ if (behind && behind.begin.id !== "shared") {
     process.exit(1);
   });
 }
-const s = await startQixiServer({ pages, early: early!, dist, signIn, ...(server ? { server } : {}), ...(behind ? { host: { gate: await behind.gate(server!) } } : {}) }).catch(async (e: Error) => {
+const s = await startQixiServer({ pages, early: early!, dist, signIn, ...(server ? { server } : {}), ...(behind ? { host: { gate: await behind.gate(server!), notices: behind.notices } } : {}) }).catch(async (e: Error) => {
   // A knowledge base newer than this Qixi (Q0111), or one whose format can't be told. A server ends: starting again won't help until it is updated. On a
   // person's own computer it stays, so the browser shows why instead of finding nobody there.
   const { NewerKbError, UnreadableKbError } = await import("@zhinu/server");
@@ -95,6 +95,19 @@ const s = await startQixiServer({ pages, early: early!, dist, signIn, ...(server
 if (!s) {
   await new Promise(() => undefined); // until it is stopped
   process.exit();
+}
+if (behind) {
+  s.session.discordBridge = behind.discord;
+  behind.rooms(s.session.discordRooms());
+} else {
+  // Rooms linked with Discord (Q0340): only where somebody set it up is any of it loaded.
+  const { DISCORD_ENV } = await import("@zhinu/server/discord-settings");
+  if (DISCORD_ENV.some((k) => process.env[k])) {
+    const { startDiscord } = await import("@zhinu/server/discord");
+    const d = startDiscord({ dir: s.session.settingsDir, origin: server?.origin ?? `http://localhost:${s.port}`, several: false });
+    for (const k of DISCORD_ENV) delete process.env[k];
+    s.session.discordBridge = d.attach("shared", s.session.discordRooms()).side;
+  }
 }
 behind?.serves(s.port, () => s.session.working(), s.session.carrier());
 const base = `http://localhost:${s.port}`;

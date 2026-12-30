@@ -37,17 +37,7 @@ const settings = async (p: Page) => {
   await p.goto(`${q!.base}/`);
   await inside(p);
   await p.getByRole("button", { name: "Settings", exact: true }).click();
-  await p.getByRole("tab", { name: /^Server$/ }).click();
-};
-
-const account = async (p: Page) => {
-  await p.goto(`${q!.base}/`);
-  await inside(p);
-  // Coming back from a service, the window is there again.
-  if (await p.locator(".account-head").isVisible().catch(() => false)) return;
-  await p.getByRole("button", { name: "Settings", exact: true }).click();
-  await p.getByRole("tab", { name: "Your account" }).click();
-  await p.getByRole("button", { name: "Open your account" }).click();
+  await p.getByRole("tab", { name: /^(Server|People and devices)$/ }).click();
 };
 
 test("off: nothing of it on the page; set up in the terminal, it is there at once", async () => {
@@ -99,16 +89,14 @@ test("an invitation with Google, another browser without a link, and nobody else
   await expect(stranger.getByRole("heading", { name: "Sign in to Qixi" })).toBeVisible();
   there!.reset();
 
-  await account(mei);
+  await settings(mei);
   // This page is "inside" until it leaves: a mark on it tells the way back from never having gone.
   await mei.evaluate(() => void Object.assign(window, { before: true }));
-  await mei.getByRole("button", { name: "Link GitHub…" }).click();
+  await mei.getByRole("button", { name: "Add GitHub…" }).click();
   await mei.waitForFunction(() => !("before" in window), undefined, { timeout: 60_000 });
   await inside(mei);
-  await account(mei);
-  await expect(mei.getByRole("region", { name: "Signing in" })).toContainText("GitHub mei-hub");
-  // Its picture, which this server fetched (Q0300).
-  await expect(mei.locator(".account-head img.face")).toHaveJSProperty("naturalWidth", 1);
+  await settings(mei);
+  await expect(mei.getByRole("group", { name: "Accounts you sign in with" })).toContainText("GitHub (mei-hub)");
   await shot(mei, "settings-person");
   await mei.context().close();
   await phone.context().close();
