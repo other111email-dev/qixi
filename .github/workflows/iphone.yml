@@ -1,0 +1,147 @@
+# The Qixi app for the iPhone (Q0310; apps/iphone): builds it for the simulator and tries it there over a throwaway Qixi
+# (tests/e2e/iphone/app.ts), Safari and the home screen too, which is how testers with an iPhone use Qixi today. Beside it the
+# same pages in Playwright's WebKit on Linux at several iPhones' sizes (tests/e2e/iphone/pages.ts).
+#
+# No Apple account, no key and no secret: nothing here can be put on a real iPhone. Free on a public repo.
+# Artifacts: iphone-pictures (what was on the simulator's screen), iphone-app-simulator, webkit-pictures.
+name: iPhone app
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["test/iphone*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: iphone-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pages:
+    name: Pages in WebKit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: The app's rules for addresses, and that its Swift can be read at all
+        run: |
+          swiftc -o "$RUNNER_TEMP/addresses" apps/iphone/src/Address.swift apps/iphone/checks/main.swift
+          "$RUNNER_TEMP/addresses"
+          swiftc -frontend -parse apps/iphone/src/*.swift
+          swiftc -frontend -parse apps/iphone/uitests/src/*.swift
+      - name: Qixi and its pages
+        run: |
+          git config --global user.name Ben
+          corepack enable && pnpm install --frozen-lockfile
+          pnpm --filter @qixi/server-app build:pages
+          echo "127.0.0.1 qixi.test" | sudo tee -a /etc/hosts
+      - name: The server's side of signing in from an app, and the types of what drives the checks
+        run: |
+          (cd packages/server && pnpm exec vitest run src/access/services.test.ts src/access/asks.test.ts)
+          (cd packages/workbench && pnpm exec vitest run src/notices)
+          for p in packages/server packages/workbench tests/e2e; do (cd "$p" && pnpm exec tsc -p tsconfig.json --noEmit); done
+      - name: WebKit
+        # Ubuntu's servers now and then stop in the middle of a file (2026-12-30: 28 minutes of nothing). Then once more.
+        run: |
+          printf 'Acquire::Retries "5";\nAcquire::http::Timeout "20";\nAcquire::https::Timeout "20";\n' | sudo tee /etc/apt/apt.conf.d/99-qixi > /dev/null
+          cd tests/e2e
+          for i in 1 2 3; do timeout 420 pnpm exec playwright install --with-deps webkit && exit 0; sleep 5; done; exit 1
+      - name: Look at the pages
+        timeout-minutes: 15
+        run: node tests/e2e/iphone/pages.ts "$RUNNER_TEMP/pictures"
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        if: ${{ always() }}
+        with:
+          name: webkit-pictures
+          path: ${{ runner.temp }}/pictures/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  app:
+    name: In an iPhone simulator
+    # The Intel kind, with Xcode 26 beside its own older one: on 2026-12-30 no Arm machine, macos-26 or macos-15, took a job.
+    runs-on: macos-15-intel
+    timeout-minutes: 110
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Addresses
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
+          xcodebuild -version && swift --version
+          swiftc -o "$RUNNER_TEMP/addresses" apps/iphone/src/Address.swift apps/iphone/checks/main.swift
+          "$RUNNER_TEMP/addresses"
+      - name: The app, for a real iPhone too, unsigned
+        # Only that it compiles: an iPhone takes no app without a signature.
+        run: xcodebuild build -quiet -project apps/iphone/Qixi.xcodeproj -target Qixi -configuration Release -sdk iphoneos CODE_SIGNING_ALLOWED=NO SYMROOT="$RUNNER_TEMP/device"
+      - name: The simulator
+        run: |
+          # The newest iPhone of the plain kind that this machine's Xcode has.
+          read -r id name < <(xcrun simctl list devices available --json | node -e '
+            const all = Object.entries(JSON.parse(require("fs").readFileSync(0, "utf8")).devices).filter(([r]) => /SimRuntime\.iOS-/.test(r));
+            const version = (r) => r.match(/iOS-(\d+)-(\d+)/).slice(1).map(Number);
+            all.sort(([a], [b]) => version(b)[0] - version(a)[0] || version(b)[1] - version(a)[1]);
+            const one = all.flatMap(([r, l]) => l.map((d) => ({ ...d, r }))).find((d) => /^iPhone \d+$/.test(d.name));
+            console.log(one.udid, one.name.replace(/ /g, "_"), one.r);')
+          echo "$name" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "PHONE=$id" >> "$GITHUB_ENV"
+          # The keyboard on the screen, not the machine's.
+          defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
+          xcrun simctl boot "$id" && xcrun simctl bootstatus "$id" -b | tail -1
+      - name: The app and its checks, for the simulator
+        run: |
+          xcodebuild build-for-testing -quiet -project apps/iphone/Qixi.xcodeproj -scheme Qixi -destination "id=$PHONE" -derivedDataPath "$RUNNER_TEMP/built"
+          app="$RUNNER_TEMP/built/Build/Products/Release-iphonesimulator/Qixi.app"
+          apps/iphone/check-app.sh "$app"
+          du -sh "$app"
+          mkdir "$RUNNER_TEMP/app" && ditto -c -k --keepParent "$app" "$RUNNER_TEMP/app/Qixi-simulator.zip"
+      - name: Qixi and its pages
+        run: |
+          git config --global user.name Ben
+          corepack enable && pnpm install --frozen-lockfile
+          pnpm --filter @qixi/server-app build:pages
+      - name: Names and a certificate that the simulator trusts
+        run: |
+          # The app opens app.qixi.app by itself: here that is this machine, where nothing answers, never the real one.
+          printf '127.0.0.1 qixi.test other.test app.qixi.app\n::1 app.qixi.app\n' | sudo tee -a /etc/hosts
+          sudo dscacheutil -flushcache
+          mkdir "$RUNNER_TEMP/certs" && cd "$RUNNER_TEMP/certs"
+          openssl version
+          openssl req -x509 -newkey rsa:2048 -nodes -days 30 -keyout ca.key -out ca.crt -subj "/CN=Qixi throwaway test" -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign"
+          openssl req -newkey rsa:2048 -nodes -keyout server.key -out server.csr -subj "/CN=qixi.test"
+          printf 'subjectAltName=DNS:qixi.test,DNS:other.test\nextendedKeyUsage=serverAuth\nbasicConstraints=CA:FALSE\n' > ext
+          openssl x509 -req -in server.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 30 -extfile ext -out server.crt
+          xcrun simctl keychain "$PHONE" add-root-cert ca.crt
+      - name: Try the app, and Safari
+        timeout-minutes: 70
+        run: node tests/e2e/iphone/app.ts "$RUNNER_TEMP/certs" "$RUNNER_TEMP/pictures" "$PHONE" "$RUNNER_TEMP/built"
+      - name: What the app and the simulator said
+        if: ${{ failure() }}
+        run: xcrun simctl spawn "$PHONE" log show --last 15m --style compact --predicate 'process == "Qixi" AND messageType >= error' 2>/dev/null | tail -80 || true
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        if: ${{ always() }}
+        with:
+          name: iphone-pictures
+          path: ${{ runner.temp }}/pictures/
+          retention-days: 7
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        if: ${{ always() }}
+        with:
+          name: iphone-app-simulator
+          path: ${{ runner.temp }}/app/
+          retention-days: 7
+          if-no-files-found: ignore

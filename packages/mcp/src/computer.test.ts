@@ -527,7 +527,10 @@ describe("who may, once more", () => {
       expect(await why(ben.call("ai.choose", { choice: "connect" }))).toMatch(/isn't open to you/);
       // Said to the person it is offered to, and to nobody else.
       const mine = await ben.call("ai.mine", {});
-      expect([mine.connect, mine.connectNew]).toEqual([undefined, true]);
+      expect([mine.connect, mine.connectNew, mine.connectNewHas]).toEqual([undefined, true, true]);
+      for (const { id } of (await ben.call("ai.programs", {})).programs) await ben.call("ai.program.end", { id });
+      const none = await ben.call("ai.mine", {});
+      expect([none.connectNew, none.connectNewHas]).toEqual([true, undefined]);
       const others = await ann.call("ai.mine", {});
       expect([others.connect, others.connectNew]).toEqual([undefined, undefined]);
       expect(p.got).toEqual([]);
@@ -604,19 +607,29 @@ describe("connecting", () => {
   });
 
   it("a program that is too old answers nothing, and the chat says what to do; a new one ends that (Q0330)", async () => {
-    const p = new Program(await pair(mei));
+    const p = new Program(await pair(mei)), id = (await mei.call("ai.programs", {})).programs.find((x) => x.computer)!.id;
     for (const program of ["0.2.9", "0.2", "x", ""]) expect((await p.next({ program })).body).toMatchObject({ error: "version", says: expect.stringMatching(/too old.*copy a new line/) });
     await mei.call("ai.choose", { choice: "connect" });
     expect(await mei.call("ai.mine", {})).toMatchObject({ ready: false, connect: { has: true, connected: false, why: expect.stringMatching(/too old.*copy a new line/) } });
     expect(await why(mei.call("chat.send", { text: "hello" }))).toMatch(/too old.*copy a new line/);
     // Also for whoever has another AI chosen, as in "Add an AI" (Q0320).
-    expect(await mei.call("ai.choose", { choice: "none" })).toMatchObject({ connect: { why: expect.stringMatching(/too old/) } });
+    expect(await mei.call("ai.choose", { choice: "none" })).toMatchObject({ connect: { why: expect.stringMatching(/too old/), old: [id] } });
     await mei.call("ai.choose", { choice: "connect" });
     expect(p.got).toEqual([]);
     void p.start();
     await vi.waitFor(async () => expect((await mei.call("ai.mine", {})).connect?.connected).toBe(true), 5000);
+    expect((await mei.call("ai.mine", {})).connect).not.toHaveProperty("old");
     await mei.call("ai.choose", { choice: "connect" });
     await ready(mei);
+  });
+
+  it("a page can tell that its line has ended: a newer code was made in another window (Q0320)", async () => {
+    const first = await ben.call("ai.program.code", { computer: true });
+    expect((await ben.call("ai.programs", {})).code).toBe(first.id);
+    const second = await ben.call("ai.program.code", {});
+    expect((await ben.call("ai.programs", {})).code).toBe(second.id);
+    // Nobody hears of another's.
+    expect((await mei.call("ai.programs", {})).code).not.toBe(second.id);
   });
 
   it("what is too much, too often or not as agreed is refused", async () => {

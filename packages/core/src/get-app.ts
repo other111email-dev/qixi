@@ -18,6 +18,23 @@ export const APP_WAYS: readonly (readonly [pattern: string, words: string])[] = 
 export const APP_IPHONE = APP_WAYS[0]![0];
 export const APP_IPHONE_FIRST = "Sign in here first: then the app is signed in too.";
 
+/**
+ * The phone's app (Q0180, step 2; apps/android, and apps/iphone, Q0310): a window onto this Qixi that says so in its browser's name. It opens
+ * `APP_OPENS` in the phone's own browser instead, as Google refuses its sign-in inside an app, and comes back by
+ * `APP_SCHEME`. A link to `APP_SERVER` in its page opens its own screen for choosing another server.
+ */
+export const APP_SHELL = "\\bQixiApp/\\d";
+export const APP_ID = "app.qixi.mobile";
+export const APP_OPENS = "/sign-in/app";
+export const APP_BACK = "/sign-in/app-back";
+/** The title of the pages that say the server is away (apps/qixi away.ts): the app then shows its own, with Change server. */
+export const APP_AWAY = "Qixi can't be reached";
+export const APP_SERVER = `${APP_ID}://server`;
+
+/** A tap on it asks the phone for an icon on the home screen. An app from before does nothing with it, so it isn't shown there. */
+export const APP_ICON = `${APP_ID}://icon`;
+export const APP_ICON_FROM = "\\bQixiApp/([2-9]|\\d\\d)";
+
 /** The name of this browser as the patterns want it. */
 export const browserName = (n: { userAgent: string; maxTouchPoints?: number }): string => n.userAgent + ((n.maxTouchPoints ?? 0) > 1 ? " touch" : "");
 export const appWay = (browser: string): string => APP_WAYS.find(([p]) => new RegExp(p).test(browser))![1];

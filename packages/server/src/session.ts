@@ -1162,7 +1162,7 @@ export class Session {
         return { who, url: `${at}${ROOM_WATCH_PATH}`, ...(far === undefined ? { local: true as const } : {}) };
       },
       tell: (room) => this.broadcast("rooms", { room }),
-      called: (to, by, room, agent) => { if (to.person !== undefined) this.notices?.tell({ person: to.person, kind: agent ? "asks" : "called", ...(agent ? { what: "agent" as const } : {}), who: by, room }); },
+      called: (to, by, room, agent, from) => { if (to.person !== undefined) this.notices?.tell({ person: to.person, kind: agent ? "asks" : "called", ...(agent ? { what: "agent" as const } : {}), who: by, from: from.person ?? from.name, room }); },
       mayKnowTask: (task, w) => this.sharedTasks().mayKnow(task, w),
     }));
   }

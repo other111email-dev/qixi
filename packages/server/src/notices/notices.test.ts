@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { beforeEach, expect, it, vi } from "vitest";
 import { AccessStore } from "../access/store.ts";
 import { isRefused } from "../ai/address.ts";
-import { goodEndpoint, HOLD_MS, MOST_A_MINUTE, MOST_PLACES, Notices } from "./notices.ts";
+import { goodEndpoint, HOLD_MS, MOST_A_MINUTE, MOST_ASKS, MOST_CALLS, MOST_CHANGES, MOST_OF_A_CALLER, MOST_PLACES, Notices } from "./notices.ts";
 import { answersTold } from "./answer-news.ts";
 import type { NoticesMine, NoticesNews } from "@zhinu/core";
 
@@ -168,9 +168,63 @@ it("one browser is one place; a person has ten at most, and a minute twenty", as
   const mei = signIn("Mei");
   on(mei.device, 5); // the browser of all[5], signed in as somebody else
   expect(places()).not.toContain(all[5]!.device);
-  for (let i = 0; i < MOST_A_MINUTE + 5; i++) notices.of().tell({ person: mei.id, kind: "called" });
+  for (let i = 0; i < MOST_A_MINUTE + 5; i++) notices.of().tell({ person: mei.id, kind: "answer" });
   await tick();
   expect(sent).toHaveLength(MOST_A_MINUTE);
+});
+
+it("calls have their own, smaller number, and one caller less: a person's answers are told all the same", async () => {
+  const ben = signIn("Ben"), k = notices.of("ab1");
+  on(ben.device);
+  // One caller, by themselves and through their agent.
+  for (let i = 0; i < 20; i++) k.tell({ person: ben.id, kind: i % 2 ? "called" : "asks", ...(i % 2 ? {} : { what: "agent" as const }), who: i % 2 ? "Mei" : "Mei's agent", from: "mei", room: "general" });
+  await tick();
+  expect(sent).toHaveLength(MOST_OF_A_CALLER);
+  k.tell({ person: ben.id, kind: "called", who: "Ann", from: "ann", room: "general" }); // somebody else still gets through
+  for (let i = 0; i < 40; i++) k.tell({ person: ben.id, kind: "called", from: `p${i}`, room: "general" });
+  await tick();
+  expect(sent).toHaveLength(MOST_CALLS);
+  for (let i = 0; i < MOST_A_MINUTE + 5; i++) k.tell({ person: ben.id, kind: i % 2 ? "asks" : "answer" });
+  await tick();
+  expect(sent).toHaveLength(MOST_CALLS + MOST_A_MINUTE);
+  now += 60_001;
+  k.tell({ person: ben.id, kind: "called", from: "mei" });
+  await tick();
+  expect(sent).toHaveLength(MOST_CALLS + MOST_A_MINUTE + 1);
+});
+
+it("the app: calls over many minutes don't push out an answer it hasn't fetched", async () => {
+  const ben = signIn("Ben"), k = notices.of("ab1");
+  notices.ask(ben.device, { do: "on", way: "app" });
+  k.tell({ person: ben.id, kind: "answer", chat: "c1" });
+  for (let i = 0; i < 40; i++, now += 30_000) k.tell({ person: ben.id, kind: "called", from: "mei", room: `r${i}` });
+  const got = ((await notices.news(ben.device, { after: 0, hold: false }, stay())).body as NoticesNews).notices;
+  expect(got.map((x) => x.open)).toEqual(["/k/ab1/?chat=c1", ...Array.from({ length: 19 }, (_, i) => `/k/ab1/?room=r${i + 21}`)]);
+});
+
+it("one person's pages ask and change only so much in a minute; what changes nothing writes nothing", () => {
+  const ben = signIn("Ben"), mei = signIn("Mei"), t = to(1), file = join(dir, "notices.json");
+  const writes = vi.spyOn(notices as unknown as { write(f: unknown): void }, "write"), ask = (raw: unknown) => notices.ask(ben.device, raw);
+  ask({ do: "on", way: "web", to: t });
+  expect(writes).toHaveBeenCalledTimes(1);
+  const was = readFileSync(file, "utf8");
+  for (const same of [{ do: "on", way: "web", to: t }, { do: "moved", to: t }, { do: "set", names: false }, { do: "set", kinds: ["called", "answer", "asks"] }, { do: "set" }, { do: "looking", on: true }]) expect(ask(same).status, JSON.stringify(same)).toBe(200);
+  expect(notices.ask(mei.device, { do: "off" }).status).toBe(200);
+  expect(writes).toHaveBeenCalledTimes(1);
+  expect(readFileSync(file, "utf8")).toBe(was);
+  const said = Array.from({ length: MOST_CHANGES + 5 }, (_, i) => ask({ do: "set", names: i % 2 === 0 }).status);
+  expect(said.slice(0, MOST_CHANGES - 1).every((s) => s === 200)).toBe(true);
+  expect(said.slice(MOST_CHANGES - 1)).toEqual([429, 200, 429, 200, 429, 200]); // what is so already is no change
+  expect(writes).toHaveBeenCalledTimes(MOST_CHANGES);
+  expect(ask({ do: "on", way: "app" })).toMatchObject({ status: 429, after: 60 });
+  // The one who asks too much is refused, nobody else; and off works all the same.
+  for (let i = 0; i < MOST_ASKS; i++) ask({ do: "looking", on: true });
+  expect(ask({ do: "looking", on: true }).status).toBe(429);
+  expect(notices.ask(mei.device, { do: "on", way: "app" }).status).toBe(200);
+  expect(ask({ do: "off" })).toMatchObject({ status: 200 });
+  expect(JSON.parse(readFileSync(file, "utf8")).places).toHaveLength(1);
+  now += 60_001;
+  expect(ask({ do: "on", way: "web", to: t }).status).toBe(200);
 });
 
 it("a service that can't just now is asked once more, not for ever", async () => {

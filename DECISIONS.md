@@ -106,7 +106,7 @@ A few records about the project's own working setup are left out, so the numberi
 
 ### Qixi (the whole suite)
 
-Cited in code as Q0001. 144 records.
+Cited in code as Q0001. 145 records.
 
 - **Q0001** Qixi decision records: decisions about the whole suite go in docs/decisions/ with Q ids — accepted
 - **Q0002** 3D views orbit without a stop (one shared rotator in @qixi/workbench); a find pill's marker shows in every view at a size you can see — proposed
@@ -249,6 +249,7 @@ Cited in code as Q0001. 144 records.
 - **Q0290** A browser that signs in again is the one it was, one nobody uses is signed out, and an account of one's own shows who a new one is — proposed
 - **Q0291** A round button at the top right says who one is, and its menu leads to what is one's own — proposed
 - **Q0300** One page for what is a person's own, and the server's knowledge base is called Global — proposed
+- **Q0310** The iPhone app: a thin shell of our own like Android's, tried in Apple's simulator now, to testers through TestFlight after — proposed
 - **Q0320** "Add an AI": which one do you use, then its ways, then the steps of one — proposed
 - **Q0330** Qixi Connect for testers: one line to paste, nothing left in Codex's folder, and Linux first — proposed
 - **Q0340** A shared room can be linked with a channel or thread on Discord — proposed

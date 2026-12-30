@@ -115,6 +115,23 @@ test("an iPhone: the two taps in words; in the app the link is pasted, and Get t
   await app.context().close();
 });
 
+test("in the Android app, Settings offers its icon and another server; an app from before knows nothing of the icon", async () => {
+  for (const [version, icon] of [[1, 0], [2, 1], [10, 1]] as const) {
+    const app = await phone(q!, { ...PIXEL, userAgent: `${PIXEL.userAgent} QixiApp/${version}` });
+    await app.goto(q!.invite("Mei", "editor"));
+    await app.getByRole("button", { name: "Sign in as Mei" }).click();
+    await inside(app);
+    await app.getByRole("button", { name: /^Windows?:/ }).first().click();
+    await app.getByRole("button", { name: "Settings", exact: true }).click();
+    await app.getByRole("tab", { name: "About" }).click();
+    await expect(app.getByRole("link", { name: "Change server" })).toHaveAttribute("href", "app.qixi.mobile://server");
+    await expect(app.getByRole("link", { name: "Icon on home screen" })).toHaveCount(icon);
+    if (icon) await expect(app.getByRole("link", { name: "Icon on home screen" })).toHaveAttribute("href", "app.qixi.mobile://icon");
+    if (version === 2) await shot(app, "about-android-app");
+    await app.context().close();
+  }
+});
+
 test("in the app with Google: back in the same page, or, where Google's page lay over the app, as soon as the app is seen again", async () => {
   test.setTimeout(150_000);
   const one = await phone(q!, IPHONE, true);

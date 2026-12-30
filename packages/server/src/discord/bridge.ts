@@ -209,13 +209,13 @@ export class DiscordBridge {
   }
   state(): DiscordState {
     const more = { ...(this.name ? { name: this.name } : {}), invite: inviteAddress(this.o.settings.app), links: this.book.links.length };
-    if (this.otherApp) return { state: "wrong", why: "DISCORD_APP_ID is another app's than the token. Copy the Application ID of the app whose bot this is (docs/discord-setup.md, step 5) and restart Qixi", ...more };
+    if (this.otherApp) return { state: "wrong", why: "DISCORD_APP_ID is another app's than the token. Copy the Application ID of the app whose bot this is (Discord setup guide, step 5) and restart Qixi", ...more };
     switch (this.is.is) {
       case "on": return { state: "on", ...more };
       case "trying": return { state: "trying", why: `${this.is.why ?? "Discord can't be reached just now"}. Qixi tries again by itself`, ...more };
       case "refused": return {
         state: "wrong", ...more,
-        why: this.is.why === "token" ? "Discord refused the token. Make a new one in the Developer Portal (Bot, Reset Token), put it into the file on the server and restart Qixi (docs/discord-setup.md, step 4)"
+        why: this.is.why === "token" ? "Discord refused the token. Make a new one in the Developer Portal (Bot, Reset Token), put it into the file on the server and restart Qixi (Discord setup guide, step 4)"
           : this.is.why === "intent" ? "The Message Content Intent is off. Turn it on in the Developer Portal: your app, Bot, Privileged Gateway Intents. Qixi looks again every few minutes"
           : "Discord refused the connection. Qixi's log on the server has more",
       };

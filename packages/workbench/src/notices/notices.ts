@@ -12,7 +12,8 @@ export type NoticesWay = "web" | "app" | "old-app" | "iphone" | "desktop" | "non
 export function noticesWay(w: Window & typeof globalThis = window): NoticesWay {
   const ua = w.navigator.userAgent;
   if (/ Electron\//.test(ua)) return "desktop";
-  if (/\bQixiApp\//.test(ua)) return new RegExp(APP_NOTICES_FROM).test(ua) ? "app" : "old-app";
+  // The iPhone's app can't yet (Q0310): there the home screen is the way, not a newer app.
+  if (/\bQixiApp\//.test(ua)) return new RegExp(APP_NOTICES_FROM).test(ua) ? "app" : new RegExp(APP_IPHONE).test(browserName(w.navigator)) ? "iphone" : "old-app";
   if ("serviceWorker" in w.navigator && "PushManager" in w && "Notification" in w) return "web";
   return new RegExp(APP_IPHONE).test(browserName(w.navigator)) ? "iphone" : "none";
 }

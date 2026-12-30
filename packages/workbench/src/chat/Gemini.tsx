@@ -4,6 +4,7 @@
  * Gemini, so this page is there again when they come back from Google's, also when the phone has let go of Qixi's page meanwhile.
  */
 import type { AiMine, AiOwn, SessionClient } from "@zhinu/core";
+import { APP_SHELL } from "@zhinu/core/get-app";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { plainError } from "../plain-error.ts";
 import { boxText } from "./box-text.ts";
@@ -33,8 +34,8 @@ export function Gemini({ client, mine, set, first, close }: { client: Client; mi
 
 /** The two steps. `away`: marks that the person went to Google's page, for the place these steps stand in. */
 export function SetUp({ client, mine, set, cancel, away = geminiAway }: { client: Client; mine: AiMine; set(m: AiMine): void; cancel?: (() => void) | undefined; away?: Pick<typeof geminiAway, "went"> }) {
-  // Without a clipboard to read (no https, some browsers) the box is there from the start.
-  const [box, setBox] = useState(() => typeof navigator === "undefined" || !navigator.clipboard?.readText);
+  // Without a clipboard to read (no https, some browsers, Android's web view and so the app, Q0180) the box is there from the start.
+  const [box, setBox] = useState(() => typeof navigator === "undefined" || !navigator.clipboard?.readText || new RegExp(APP_SHELL).test(navigator.userAgent));
   const [key, setKey] = useState(""), [keep, setKeep] = useState(mine.own.gemini?.kept ?? true);
   const [busy, setBusy] = useState(false), [slow, setSlow] = useState(false), [error, setError] = useState("");
   const field = useRef<HTMLInputElement>(null), left = useRef(false), asked = useRef(false);
@@ -43,6 +44,10 @@ export function SetUp({ client, mine, set, cancel, away = geminiAway }: { client
   useEffect(() => {
     if (box && asked.current) field.current?.focus();
   }, [box]);
+  // Where it is known beforehand that reading is refused (a person's earlier no), no button that can't work.
+  useEffect(() => {
+    void Promise.resolve(navigator.permissions?.query({ name: "clipboard-read" as PermissionName })).then((p) => p?.state === "denied" && setBox(true), () => undefined);
+  }, []);
   useEffect(() => {
     const away = () => (left.current = true);
     window.addEventListener("blur", away);
@@ -77,7 +82,7 @@ export function SetUp({ client, mine, set, cancel, away = geminiAway }: { client
       text = await navigator.clipboard.readText();
     } catch {
       toBox();
-      return setError("The browser didn't let Qixi read what you copied. Hold your finger on the box, or right-click it, and choose Paste.");
+      return setError("Qixi can't read what you copied here. Hold your finger on the box, or right-click it, and choose Paste.");
     }
     if (!keyLike(text)) return setError(text.trim() ? "What you copied last isn't the key. On Google's page, press the copy button beside the key, then Paste here." : "Nothing is copied yet. On Google's page, press the copy button beside the key, then Paste here.");
     await use(text, true);

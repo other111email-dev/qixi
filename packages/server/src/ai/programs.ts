@@ -5,6 +5,7 @@
  */
 import type { AiProgram, AiProgramMethods, Actor } from "@zhinu/core";
 import type { Access, Gate, Standing } from "../access/gate.ts";
+import { personKey } from "../access/store.ts";
 import { connectFor, NEW_BROWSER } from "../connect/offer.ts";
 import { setupFile } from "../connect/setup-file.ts";
 
@@ -23,10 +24,12 @@ export function programHandlers(host: { gate(): Gate | undefined; standing(c: Ca
     const programs = gate.store.programs(person).map(({ heard, ...p }): AiProgram => ({ ...p, ...(heard ? { lastSeen: heard } : {}) }));
     return { programs, ...(url ? { url: `${url}/mcp` } : {}) };
   };
+  // Each new code ends the person's earlier one, made in whatever window: that one says so by this.
+  const newest = new Map<string, string>();
   return {
     "ai.programs": (_p, c) => {
-      const { gate, person } = who(c);
-      return list(gate, person);
+      const { gate, person } = who(c), code = newest.get(personKey(person));
+      return { ...list(gate, person), ...(code ? { code } : {}) };
     },
     "ai.program.add": ({ name }, c) => {
       const { gate, person } = who(c);
@@ -40,7 +43,9 @@ export function programHandlers(host: { gate(): Gate | undefined; standing(c: Ca
       // Else whoever made a link in this person's name could have their messages sent to a computer of their own.
       if (computer === true && !gate.store.mayAnswer(c.access!.device!)) throw new Error(NEW_BROWSER);
       const setup = computer === true ? setupFile()?.sha256 : undefined;
-      return { ...gate.store.setupCode(person, c.access!.device!, computer === true), ...(url ? { url } : {}), ...(setup ? { setup } : {}) };
+      const made = gate.store.setupCode(person, c.access!.device!, computer === true);
+      newest.set(personKey(person), made.id);
+      return { ...made, ...(url ? { url } : {}), ...(setup ? { setup } : {}) };
     },
     "ai.program.end": ({ id }, c) => {
       const { gate, person } = who(c);
