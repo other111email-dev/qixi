@@ -110,6 +110,15 @@ export class FollowedChats {
     const k = FollowedChats.key(person, place), was = this.map.get(k);
     if (was?.dir === chat.dir && was.id === chat.id) return;
     this.map.set(k, { dir: chat.dir, id: chat.id });
+    this.save();
+  }
+  /** Their account is deleted (Q0400). */
+  forget(who: (person: string) => boolean): void {
+    const theirs = [...this.map.keys()].filter((k) => who(k.slice(0, k.indexOf("\u0000"))));
+    for (const k of theirs) this.map.delete(k);
+    if (theirs.length) this.save();
+  }
+  private save(): void {
     if (!this.file) return;
     try {
       mkdirSync(dirname(this.file), { recursive: true });

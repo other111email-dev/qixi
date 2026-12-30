@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { type AccessLevel, type Actor, type ChatEvent, connectSession, type ConnectJob, type ConnectSaid, type NextReply, pairingLine, type PairReply, readPairingLine, type SessionClient, setupLine } from "@zhinu/core";
+import { saysOk } from "../../server/src/safety/says-ok.fixture.ts";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildConnect, CONNECT_FILE } from "../../../apps/qixi/src/build-connect.ts";
 
@@ -33,7 +34,7 @@ const token = (name: string, level: AccessLevel) => store.redeem(store.invite({ 
 async function enter(name: string, t: string): Promise<SessionClient> {
   const c = await connectSession(`${base.replace("http", "ws")}/rpc`, { kind: "human", id: name } as Actor, withHeaders({ cookie: `qixi_device_${new URL(base).port}=${t}`, origin: base }), 5000);
   open.push(c);
-  return c;
+  return saysOk(c);
 }
 const post = async (path: string, body: unknown, headers: Record<string, string> = {}, signal?: AbortSignal) => {
   const r = await fetch(`${base}${path}`, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: typeof body === "string" ? body : JSON.stringify(body), ...(signal ? { signal } : {}) });

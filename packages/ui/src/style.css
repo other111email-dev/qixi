@@ -436,7 +436,13 @@ button.icon-round.primary { font-size: 15px; font-weight: 700; }
 .room-msg > .tool, .room-msg:not(.mine) > .room-files { margin-top: 4px; }
 /* Taking a message back: there on hover, on a touch screen always. */
 .room-more { font-size: 11px; }
-@media (hover: hover) { button.room-more { position: absolute; top: 0; right: 0; opacity: 0; } .room-msg.mine > button.room-more { right: auto; left: 0; } .room-msg:hover > button.room-more, button.room-more:focus-visible { opacity: 1; } }
+@media (hover: hover) { .chat-menu-anchor.room-more { position: absolute; top: 0; right: 0; opacity: 0; } .room-msg.mine > .chat-menu-anchor.room-more { right: auto; left: 0; } .room-msg:hover > .chat-menu-anchor.room-more, .chat-menu-anchor.room-more:focus-within, .chat-menu-anchor.room-more.on { opacity: 1; } }
+.chat-menu-left { left: 0; top: 100%; margin-top: 4px; }
+/* What is reported, as it goes (Qixi Q0420). */
+.chat-consent.report-form { margin: 4px 0; }
+.report-form { display: flex; flex-direction: column; gap: 8px; width: 100%; box-sizing: border-box; font-size: 13px; }
+.report-form textarea { width: 100%; box-sizing: border-box; }
+.report-goes blockquote, .reports blockquote { margin: 4px 0; padding: 4px 10px; border-left: 3px solid var(--border); max-height: 180px; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .room-card { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; gap: 12px; max-width: min(280px, 100%); padding: 8px 14px 8px 10px; border: 1px solid var(--border); border-radius: 14px; background: var(--bar); color: var(--fg); cursor: pointer; }
 .room-card:hover, .room-card:focus-visible { border-color: var(--accent); }
 .room-page { flex: none; width: 38px; height: 48px; box-sizing: border-box; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); display: flex; flex-direction: column; gap: 4px; padding: 7px 5px 5px; }
@@ -837,7 +843,7 @@ kbd { font-family: "DejaVu Sans Mono", ui-monospace, monospace; font-size: 12px;
    off the page. The box stays the last (order 8): the row of tools lies in the room above it, so nothing may come under it. */
 :root[data-phone-chat] .phone-foot :is(.chat-attach, .chat-queued, .chat-refs, .mic-note, .chat-consent, .chat-camera, .room-error, .room-about, .room-note, .room-readonly) { flex: 0 1 auto; max-height: 35%; overflow-y: auto; }
 /* A note in the list of AIs is part of that list, which scrolls as a whole: in a box of its own its buttons were cut off. */
-.phone-foot .chat-settings .chat-consent { flex: none !important; max-height: none !important; overflow: visible !important; }
+.phone-foot :is(.chat-settings, .room-msg) .chat-consent { flex: none !important; max-height: none !important; overflow: visible !important; }
 .phone-foot .chat-attach img { max-height: 56px; max-width: 90px; } .phone-foot .chat-attach figure { max-width: 110px; }
 :root[data-phone]:not([data-phone-chat]) .phone-foot .chat-input { flex: 1 1 0; min-width: 0; padding: 0; border: none; background: none; }
 .phone-foot .chat-box { flex-direction: row; align-items: flex-end; gap: 4px; padding: 3px; border-radius: 24px; background: var(--bar); box-shadow: var(--shadow); }
@@ -1231,6 +1237,7 @@ body:has(> .popout-note) > .dv-popout-window { position: relative !important; fl
 .chat-settings-group legend { padding: 0 4px; font-weight: 600; }
 .chat-consent { margin: 4px 8px; padding: 8px; border: 1px solid var(--accent); border-radius: 10px; background: var(--bg); }
 .chat-consent p { margin: 0 0 6px; }
+.chat-consent a { color: var(--accent); }
 .chat-settings .chat-consent { margin: 0; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
 .chat-settings .chat-consent p { margin: 0; }
 .chat-settings .chat-consent form { display: flex; flex-direction: column; gap: 6px; }
@@ -1314,8 +1321,22 @@ body:has(> .popout-note) > .dv-popout-window { position: relative !important; fl
 .marked-photo img { display: block; max-width: 100%; max-height: 60vh; border-radius: 10px; }
 .marked-photo .photo-marks { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .camera { position: fixed; inset: 0; z-index: 1000; display: flex; flex-direction: column; background: #000; color: #fff; }
-.camera-view { position: relative; flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; }
-.camera-view video { width: 100%; height: 100%; object-fit: contain; }
+.camera-view { position: relative; flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; container-type: size; }
+.camera-view > video { width: 100%; height: 100%; object-fit: contain; }
+.camera-pic { position: relative; overflow: hidden; touch-action: none; } .camera-pic video { display: block; width: 100%; height: 100%; object-fit: cover; }
+.camera-tools { position: absolute; top: calc(8px + env(safe-area-inset-top)); left: 8px; right: 8px; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.camera-time { background: rgb(0 0 0 / 0.6); border-radius: 999px; padding: 8px 14px; font-variant-numeric: tabular-nums; }
+.camera-ring { position: absolute; width: 64px; height: 64px; margin: -32px 0 0 -32px; border: 2px solid var(--accent); border-radius: 50%; pointer-events: none; }
+/* Where to hold a code: four corners, the rest a little darker. */
+.camera-scan { position: absolute; top: 50%; left: 50%; aspect-ratio: 1; transform: translate(-50%, -50%); border-radius: 18px; box-shadow: 0 0 0 100vmax rgb(0 0 0 / 0.45); pointer-events: none; }
+.camera-scan i { position: absolute; width: 44px; height: 44px; border: 0 solid #fff; }
+.camera-scan i:nth-child(1) { top: 0; left: 0; border-width: 5px 0 0 5px; border-top-left-radius: 18px; } .camera-scan i:nth-child(2) { top: 0; right: 0; border-width: 5px 5px 0 0; border-top-right-radius: 18px; }
+.camera-scan i:nth-child(3) { bottom: 0; left: 0; border-width: 0 0 5px 5px; border-bottom-left-radius: 18px; } .camera-scan i:nth-child(4) { bottom: 0; right: 0; border-width: 0 5px 5px 0; border-bottom-right-radius: 18px; }
+.camera-scan.read i { border-color: var(--good); }
+.camera-zoom { display: flex; align-items: center; gap: 10px; padding: 6px 20px 0; } .camera-zoom input { flex: 1; min-width: 0; accent-color: var(--accent); min-height: 32px; } .camera-zoom span { min-width: 3em; text-align: right; font-variant-numeric: tabular-nums; }
+.camera-said { margin: 0; padding: 8px 16px 0; text-align: center; font-size: 14px; overflow-wrap: anywhere; }
+.camera-modes { display: flex; justify-content: center; gap: 8px; padding: 10px 8px 0; }
+.camera :is(.chip, .mini:not(.close), .primary) { min-height: 40px; padding: 4px 16px; font-size: 14px; }
 .camera-none { padding: 16px; text-align: center; max-width: 36em; display: flex; flex-direction: column; gap: 12px; align-items: center; }
 .camera-flash { position: absolute; inset: 0; background: #fff; opacity: 0.6; pointer-events: none; }
 .camera-shots { display: flex; gap: 6px; overflow-x: auto; padding: 6px 8px; }
@@ -1325,6 +1346,10 @@ body:has(> .popout-note) > .dv-popout-window { position: relative !important; fl
 .camera-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); }
 .camera-shutter { width: 68px; height: 68px; border-radius: 50%; border: 4px solid #fff; background: var(--accent); cursor: pointer; padding: 0; }
 .camera-shutter:disabled { opacity: 0.4; }
+.camera-shutter.film { background: var(--bad); background-clip: content-box; padding: 3px; } .camera-shutter.film.on { padding: 17px; }
+.camera-space { width: 80px; }
+.camera .chip.on { background: var(--accent); border-color: var(--accent); color: var(--bar); }
+.msg-film { display: block; max-width: 100%; max-height: 60vh; border-radius: 10px; }
 .phone-qr { display: flex; gap: 10px; align-items: flex-start; flex-wrap: wrap; }
 .phone-qr-code { background: #fff; padding: 6px; border-radius: 10px; line-height: 0; }
 .phone-qr-code svg { width: 180px; height: 180px; }

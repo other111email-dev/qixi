@@ -9,6 +9,7 @@
  * gets `marks` for the drawing on a board; `SlashCommand.run` gets a context; `ChatHost.attachInk` takes the
  * attachments the ink layer made (pictures and words), and `history` entries may carry attachments.
  */
+import type { SafetyClient } from "./safety/safety-host.ts";
 import type { ChatAgentState, ClaudeCodeMode, PermissionAnswer, RoomAbout, RoomsMethods, TasksMethods } from "@zhinu/core";
 import type { ChatAttachment, ChatEvent, ChatFocus, ChatList, InkAcross, InkDescription, InkInfo, InkSpace, KbWhiteboard, SavedAttachment, Stroke } from "@zhinu/core";
 import type { DrawTarget } from "./ink/draw-mode.ts";
@@ -173,12 +174,15 @@ export interface ChatHost {
   chats?: ChatChatsHost;
   /** Claude Code in the chat (Qixi Q0015): its permission cards and its mode (`chat.permission`, `chat.agent`). */
   agent?: ChatAgentHost;
+  /** Asking before a chat first goes somewhere, reporting and blocking (Qixi Q0420). */
+  safety?: SafetyClient;
   /** Shared rooms (Qixi Q0122), while that add-on is on. */
   rooms?: ChatRoomsHost;
 }
 
 /** The session's shared rooms, and what the app knows of the thing a thread is about. */
 export interface ChatRoomsHost {
+  safety?: SafetyClient;
   call<M extends keyof (RoomsMethods & TasksMethods)>(method: M, params: (RoomsMethods & TasksMethods)[M]["params"]): Promise<(RoomsMethods & TasksMethods)[M]["result"]>;
   /** Something in this room changed. */
   on(fn: (room: string) => void): () => void;

@@ -5,6 +5,7 @@
  * agent's identity in the design's history, one process for a whole chat, Stop,
  * restarting on a model change, and resuming after a reconnect or idle stop.
  */
+import { saysOk } from "../../server/src/safety/says-ok.fixture.ts";
 import { mkdtempSync, readFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -69,7 +70,7 @@ function ask(c: SessionClient, text: string, onEvent?: (e: ChatEvent) => void): 
 }
 
 it("runs one Claude Code process for a whole chat, with Zhinü's tools and its identity; Stop keeps the chat; a model change restarts it", async () => {
-  const c = await connectSession(url, { kind: "human", id: "Ben" }, WebSocket as never);
+  const c = await saysOk(await connectSession(url, { kind: "human", id: "Ben" }, WebSocket as never), { rules: false });
   const st = await c.call("chat.configure", { config: { provider: "claude-code", model: "claude-opus-5-5" } });
   expect(st.claudeCode).toMatchObject({ installed: true, loggedIn: true });
   await c.call("cell.open", { id: "fixture/rc_filter" });
@@ -129,14 +130,14 @@ it("runs one Claude Code process for a whole chat, with Zhinü's tools and its i
 
 it("picks up the same Claude Code conversation after a reconnect (server restart, page reload) and after an idle stop", async () => {
   const before = starts().length;
-  const a = await connectSession(url, { kind: "human", id: "Ben" }, WebSocket as never);
+  const a = await saysOk(await connectSession(url, { kind: "human", id: "Ben" }, WebSocket as never), { rules: false });
   await a.call("cell.open", { id: "fixture/rc_filter" });
   await ask(a, "hello again");
   const pid = starts().at(-1)!.pid;
   a.close(); // the connection goes: its conversation and process with it
   await until(() => !alive(pid));
 
-  const b = await connectSession(url, { kind: "human", id: "Ben" }, WebSocket as never);
+  const b = await saysOk(await connectSession(url, { kind: "human", id: "Ben" }, WebSocket as never), { rules: false });
   await b.call("cell.open", { id: "fixture/rc_filter" });
   process.env.ZHINU_CLAUDE_IDLE_MS = "300";
   await ask(b, "still there?");

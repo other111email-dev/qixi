@@ -123,6 +123,8 @@ import { compareConnectivity, toSimpleNets, exportNetlist, importAltium, importK
 import { isAbsolute, join } from "node:path";
 import { AiHost } from "./ai/host.ts";
 import { programHandlers } from "./ai/programs.ts";
+import { type SafetyHost, safetyHandlers } from "./safety/host.ts";
+import { SafetyStore } from "./safety/store.ts";
 import { ConnectHost } from "./connect/host.ts";
 import { connectFor, saidByQixi } from "./connect/offer.ts";
 import { ServerPage } from "./server-page.ts";
@@ -224,7 +226,9 @@ import { Rooms, type RoomsHost } from "./rooms/rooms.ts";
 import { say as sayWatch } from "./rooms/watch.ts";
 import { servesTheServer } from "./several.ts";
 import { programName } from "./rooms/program-name.ts";
-import { sameWhom, type Whom } from "./rooms/store.ts";
+import { PeopleState, sameWhom, type Whom } from "./rooms/store.ts";
+import { TaskPeople } from "./tasks/store.ts";
+import { chatsLeave, type LeftForGood } from "./leave-for-good.ts";
 import { cellLinks, type CellNow, changeIn } from "./tasks/cells.ts";
 import { Tasks } from "./tasks/tasks.ts";
 import { BigPlots } from "./plot-big.ts";
@@ -236,7 +240,7 @@ import { clampStep, fnv1a64, GUIDE_ID, GUIDES, makeReal, REAL_ID, realText, Netl
 import { editCellHeadless, writeDerivedFiles } from "./cell-edit.ts";
 import { type CellRowsTable, type CellThere, type FileMap, cellFolderName, cellNameKey, filesHash, takenWords, type FeaturesState, kbRootOf, modelRecordLine, pageList, schematicRefs, withoutKbEnv } from "@zhinu/core";
 import { UndoRefused, undoNote, shortActor, type UndoReply, agentEditsDefault, agentEditsOf, CLAUDE_CODE_MODE_DEFAULT, isClaudeCodeMode } from "@zhinu/core";
-import { type AiMethods, accessAllows, amongOthers, type AccessLevel, AccessRefusal, accessRefusal, parseReading, planReading, READING_PROMPT, runErc, type BlockShape, type Sketch, buildReading, type LibSymbol as CoreLibSymbol, type SymbolPlan } from "@zhinu/core";
+import { type AiAsk, needsAiOk, withoutAsk, type AiMethods, accessAllows, amongOthers, type AccessLevel, AccessRefusal, accessRefusal, parseReading, planReading, READING_PROMPT, runErc, type BlockShape, type Sketch, buildReading, type LibSymbol as CoreLibSymbol, type SymbolPlan } from "@zhinu/core";
 import { type DrcEnv, drcRules, keepWaiver, lastDrc, renameDrc, runDesignDrc, unwaive, waiveFinding } from "./drc-host.ts";
 import { lastFabFiles, renameFabFiles, writeDesignFabFiles } from "./fab-host.ts";
 import { drcLayout } from "./drc-host.ts";
@@ -730,6 +734,32 @@ export class Session {
     },
   };
   /**
+   * Somebody's account is deleted (Q0400): what is kept here for them alone goes for good. For the front process alone, as `carrier`: no session
+   * method leads here. Throws when it couldn't; asked again, it does what is left.
+   */
+  leaveForGood(who: LeftForGood): void {
+    this.endSignedOut();
+    // An answer that is just ending would write itself into the chat afterwards.
+    if (this.turns.running().some((t) => samePerson(t.person, who.name))) throw new Error("An answer of theirs is just ending");
+    const named = (person: string) => samePerson(person, who.name);
+    for (const k of [...this.lastOf.keys()]) if (named(k)) this.lastOf.delete(k);
+    // The keys first.
+    this.ai.erase(who);
+    if (this.workspace) chatsLeave(this.workspace, who);
+    this.chat.forget(who);
+    this.askedStore.forget(who);
+    this.chatFollowed.forget(named);
+    this.consent.forget(who);
+    this.unit.forget(named);
+    this.explorerRoots.forget(named);
+    const rooms = join(this.settingsDir, "rooms");
+    for (const w of [{ name: who.name, person: who.id }, ...(who.before || who.all ? [{ name: who.name }] : [])]) {
+      new PeopleState(join(rooms, "people.json")).forget(w);
+      new TaskPeople(join(rooms, "tasks.json")).forget(w);
+    }
+    this.prefs.erase(named);
+  }
+  /**
    * A project to and from another knowledge base of this server (Q0118). For the front process alone, which has asked who
    * may: no session method leads here.
    */
@@ -1167,6 +1197,9 @@ export class Session {
       },
       tell: (room) => this.broadcast("rooms", { room }),
       called: (to, by, room, agent, from) => { if (to.person !== undefined) this.notices?.tell({ person: to.person, kind: agent ? "asks" : "called", ...(agent ? { what: "agent" as const } : {}), who: by, from: from.person ?? from.name, room }); },
+      accepted: (w) => !this.gate?.signIn || w.person === undefined || this.safety.accepted({ name: w.name, id: w.person }),
+      agreed: (w, to) => this.safety.agreed(w.person === undefined ? { name: w.name } : { name: w.name, id: w.person }, to.id),
+      blocked: (w, by) => this.safety.blocked(w.person === undefined ? { name: w.name } : { name: w.name, id: w.person }, by),
       mayKnowTask: (task, w) => this.sharedTasks().mayKnow(task, w),
     }));
   }
@@ -1668,6 +1701,7 @@ export class Session {
   /** `addons`: add-ons from the host (D0224 §1, D0225), gated like the built-in ones. */
   constructor(roots: DesignRoots, opts: { configDir?: string; rpcUrl?: () => string | undefined; workspace?: string; parts?: Omit<PartSearchOptions, "configDir">; addons?: HostAddon[]; jobs?: JobRunner; kbWatch?: boolean; gate?: Gate; limits?: Limits; notices?: NoticeSink } = {}) {
     this.gate = opts.gate;
+    this.safety = opts.gate?.safety ?? new SafetyStore(opts.configDir);
     this.limits = opts.limits;
     this.notices = opts.notices;
     if (opts.gate) opts.gate.onChange = () => this.endSignedOut();
@@ -1709,6 +1743,11 @@ export class Session {
     this.parts = new PartSearchHost({ ...(opts.configDir ? { configDir: opts.configDir } : {}), ...opts.parts });
     // The chat agent joins in process, like any other client.
     this.chat = new ChatHost(memorySocket((ws) => this.connect(ws, { inProcess: true })), opts.rpcUrl ?? (() => undefined), opts.configDir);
+    const whose = (person: string): Named => (this.gate?.signIn ? this.gate.store.named(person) : { name: person });
+    this.chat.mayGo = (person, to, picture) => {
+      if (to && !this.safety.agreed(whose(person), to.id) && !(picture !== undefined && this.consent.allowed(whose(person), "images", picture))) throw needsAiOk(to);
+    };
+    this.safety.onChange.add(this.safetyChanged);
     this.chat.idOf = (person) => (this.gate?.signIn ? rightsOf(this.gate.store.named(person)) : undefined);
     // …with the rights of the person whose window it answers (Q0079), never the server's own: its connection carries
     // the window's sign-in, so each call is held to that person's level and limits, and ends when they are signed out.
@@ -1742,6 +1781,7 @@ export class Session {
     });
     this.ai = new AiHost({
       connect: this.connected,
+      mayGo: (person, to) => this.chat.mayGo(person, to),
       configDir: opts.configDir ?? process.env.ZHINU_CONFIG_DIR ?? join(homedir(), ".config", "zhinu"),
       box: opts.parts?.secretBox,
       window: (id) => {
@@ -3620,6 +3660,28 @@ export class Session {
     });
   }
 
+  /** Whether somebody's pictures may go there: they allowed that host (D0144), or said OK to that service (Q0420), which the chat asks for before anything goes to it. */
+  private picturesOk(who: Named, host: string, ai: ChatRoute | undefined): boolean {
+    const to = ai && this.chat.picturesGoTo(ai);
+    return this.consent.allowed(who, "images", host) || (!!to && (this.safety.agreed(who, to.id) || to.id === this.chat.goesTo(ai)?.id));
+  }
+
+  /** What people here said once (Q0420): the gate's, which on a server with several knowledge bases knows it from the front. */
+  private readonly safety: SafetyStore;
+  private safetyChanged = (): void => {
+    this.chat.holdBack();
+    // Blocked, or no more: the rooms look different to that person.
+    this.broadcast("rooms", { room: "" });
+  };
+  /** For `safety.*` and `report.*`, where this session is the whole server (safety/host.ts). */
+  private safetyHost(): SafetyHost {
+    const g = this.gate, on = !!g?.signIn && !!g.reports, people = () => (on ? g!.store.people().map(({ name, id }) => ({ name, id })) : []);
+    return {
+      safety: this.safety, ...(on ? { reports: g!.reports } : {}), named: (name) => (g?.signIn ? g.store.named(name) : { name }), people, here: people, kb: { id: "" },
+      admins: () => (on ? g!.store.people().filter((p) => p.level === "owner") : []), operator: g?.server?.operator, rooms: (_kb, f) => f(this.discordRooms()), tell: (f) => this.notices?.tell(f),
+    };
+  }
+
   /** Whose AI works for a call: the one its person's chat uses, and none when that has none. Nobody's window: this computer's own. */
   private aiOf(c: Client): ChatRoute {
     const w = this.chatWindowOf(c);
@@ -4952,7 +5014,7 @@ export class Session {
       const engine = this.engine;
       if (!engine) throw new Error("Open a cell first");
       const person = personOf(client.actor);
-      const { cfg, access, actor } = this.chat.verifier(person, model, this.aiOf(client));
+      const look = this.chat.verifier(person, model, this.aiOf(client)), { actor } = look;
       if (client.actor.kind === "agent" && client.actor.model === actor.model) throw new Error(`${actor.model} is the asking agent's own model: choose another (model) so the second look is another model's (Q0040)`);
       const verifier: Actor = { ...actor, ...(client.actor.role ? { role: client.actor.role } : {}) };
       const { items, skipped } = verifyCandidates(engine.state, actor.model, { ...(targets ? { targets } : {}), ...(kind ? { kind } : {}) });
@@ -4960,7 +5022,7 @@ export class Session {
       const failed: { id: string; why: string }[] = [];
       for (const it of items) {
         try {
-          const answer = await this.chat.secondLook(cfg, verifyPrompt(engine.state, it.id), VERIFY_SYSTEM, access);
+          const answer = await this.chat.secondLook(look, verifyPrompt(engine.state, it.id), VERIFY_SYSTEM);
           const v = parseVerdict(answer);
           if ("error" in v) {
             failed.push({ id: it.id, why: v.error });
@@ -5353,7 +5415,7 @@ export class Session {
           const blocks = merged.shapes.filter((x) => x.kind === "block").length, links = merged.shapes.length - blocks;
           return { sketch: id, via: "vision" as const, blocks, links, notes: merged.notes, message: `Read by ${seen.actor.kind === "agent" ? seen.actor.model : "the model"}, checked by plain code.` };
         } catch (err) {
-          why = `Vision model not used (${(err as Error).message}); `;
+          why = `Vision model not used (${withoutAsk((err as Error).message)}); `;
         }
       }
       if (!code) throw new Error(`${why}no drawn block diagram on ${path}: draw rectangles with words in them and arrows between`);
@@ -5368,7 +5430,7 @@ export class Session {
       if (!img) throw new Error(id ? `No recent image ${id} (images sent in the chat are kept until the server restarts)` : "Give an image, or the id of one sent in the chat");
       const ai = this.aiOf(client), route = this.chat.imagesRoute(ai);
       if (route.via === "none") throw new Error("Reading a schematic from an image needs an image model (Model settings → Images); plain code can't read drawings");
-      if (route.host && !this.consent.allowed(this.named(client, person), "images", route.host)) throw consentNeeded("images", route.host, route.label);
+      if (route.host && !this.picturesOk(this.named(client, person), route.host, ai)) throw consentNeeded("images", route.host, route.label);
       if (!this.libraries.available) throw new Error(`KiCad's symbol libraries aren't here, so parts can't be placed from them. Zhinü's generic parts and your own libraries work without them. ${kicadLibrariesHowTo("symbol")}`);
       const lib = (libId: string) => {
         try {
@@ -6244,17 +6306,18 @@ export class Session {
       return { cancelled: true, job: this.jobs.get(id) ?? j };
     },
     "chat.status": async (p, client) => {
-      const allowed = (h: string) => this.consent.allowed(this.named(client), "images", h);
-      if (p?.computer === true && this.standing(client)?.level === "owner") return this.chat.status(allowed);
+      const at = this.chatWindowOf(client).id, ai = this.chat.routeOf(at), allowed = (h: string) => this.picturesOk(this.named(client), h, ai);
+      if (p?.computer === true && this.standing(client)?.level === "owner") return this.chat.status((h) => this.picturesOk(this.named(client), h, this.chat.computer()));
       // Before the wait: `mine` is of the same moment as the route.
       const mine = client.actor.kind === "human" ? this.ai.mineOf(client) : undefined;
-      const s = await this.chat.status(allowed, { route: this.chat.routeOf(this.chatWindowOf(client).id) });
-      return mine ? { ...s, mine } : s;
+      const s = await this.chat.status(allowed, { route: ai }), who = this.named(client);
+      const asks = ai && client.actor.kind === "human" ? [this.chat.goesTo(ai), this.chat.picturesGoTo(ai)].filter((x, i, all): x is AiAsk => !!x && !this.safety.agreed(who, x.id) && all.findIndex((y) => y?.id === x.id) === i) : [];
+      return { ...s, ...(mine ? { mine } : {}), ...(asks.length ? { asks } : {}) };
     },
     "chat.configure": ({ config }, client) => {
       // Every conversation starts again with the new model: each is told where the person is again (review fix 1).
       this.chatFocusSent.clear();
-      return this.chat.configure(config, (h) => this.consent.allowed(this.named(client), "images", h));
+      return this.chat.configure(config, (h) => this.picturesOk(this.named(client), h, this.chat.computer()));
     },
     "chat.send": ({ text, attachments: raw, focus, ask }, client) => {
       if (client.actor.kind !== "human") throw new Error("The built-in chat is for people; agents can use the session directly.");
@@ -6262,11 +6325,13 @@ export class Session {
       const attachments = checkAttachments(raw);
       const ai = this.chat.routeOf(client.id);
       if (!ai) throw new Error(this.chat.whyNone(client.id));
+      // Asked before anything of it is kept: "Not now" leaves no trace, and the page sends it again after the OK (Q0420).
+      this.chat.mayGo(client.actor.id, this.chat.goesTo(ai));
       this.ai.settle(client.id);
       this.chat.refresh(client.id); // another AI than the last answer's: told where the person is and what was said
       // The person's own images leave the computer only after they said yes for that host (D0144).
       const route = this.chat.imagesRoute(ai);
-      if (route.host && attachments.some((a) => a.kind === "image" && a.image) && !this.consent.allowed(this.named(client), "images", route.host)) throw consentNeeded("images", route.host, route.label);
+      if (route.host && attachments.some((a) => a.kind === "image" && a.image) && !this.picturesOk(this.named(client), route.host, ai)) throw consentNeeded("images", route.host, route.label);
       // The exchange is saved where it was asked (D0057, D0316): in the window's current chat (D0315), or a new one in its
       // home (the design's, the Niulang item's, else the knowledge base's). A conversation gets a recap of that chat.
       const d = this.design;
@@ -6331,7 +6396,7 @@ export class Session {
       // Before the question counts as asked: a conversation with another AI than this page's ends here, and not the answer with it.
       this.handOver(client, convKey);
       this.chat.refresh(client.id);
-      const turn = this.turns.start({ person: me.name, who: asker, window: client.id, chat: { id: target.id, ...(target.dir ? { dir: target.dir } : {}), ...(target.fresh ? { fresh: true } : {}) }, place: placeKey(where), question: text, attachments: [...attachments], asked });
+      const turn = this.turns.start({ person: me.name, who: asker, window: client.id, chat: { id: target.id, ...(target.dir ? { dir: target.dir } : {}), ...(target.fresh ? { fresh: true } : {}) }, place: placeKey(where), question: text, attachments: attachments.map(({ video: _v, file, ...a }) => (file && !a.title ? { ...a, title: file.name } : a)), asked });
       let model = "", isOver = false, answers = () => model;
       const say = (e: ChatEvent) => {
         this.turns.record(turn, e);
@@ -6533,7 +6598,7 @@ export class Session {
       const c = this.chatWindowOf(client);
       // Every chat's pictures are in one folder: where people sign in, each sees those of their own chats only.
       if (this.strictly(client) || this.gate?.signIn) {
-        const mine = this.listedHomes(c).some((h) => h.dir && existsSync(h.dir) && listChats(h.dir, this.named(client), h.cell, this.strictly(client)).some((m) => readChat(h.dir!, m.id).some((x) => x.attachments?.some((a) => a.image === path))));
+        const mine = this.listedHomes(c).some((h) => h.dir && existsSync(h.dir) && listChats(h.dir, this.named(client), h.cell, this.strictly(client)).some((m) => readChat(h.dir!, m.id).some((x) => x.attachments?.some((a) => a.image === path || a.video === path))));
         if (!mine) throw new Error(`No such chat attachment: ${path}`);
       }
       const dirs = [this.currentChat(c)?.dir, ...this.chatHomes(c).map((h) => h.dir)].filter((x): x is string => !!x);
@@ -6678,6 +6743,7 @@ export class Session {
     }),
     // Whose AI people use (Q0080): ai/.
     ...this.aiMethods(),
+    ...safetyHandlers(() => this.safetyHost()),
     ...programHandlers({ gate: () => this.gate, standing: (c) => this.standing(c as Client) }),
     "server.state": () => this.serverPage().state(),
     "server.stop": (p, client) => this.serverPage().handlers(() => (client.actor.kind === "human" ? client.actor.id : client.actor.model))["server.stop"](p, client),
@@ -6814,8 +6880,8 @@ export class Session {
       translate: async (words, lang) => {
         // A model's work on the owner's account (Q0058): the answer comes in its own language for the others.
         if (!this.ownersCall()) throw new Error("translating uses the server admin's AI model, so only they can ask for it");
-        const { cfg, actor } = this.chat.verifier("answers");
-        return { words: parseTranslation(await this.chat.secondLook(cfg, translatePrompt(words, lang), TRANSLATE_SYSTEM)), model: actor.model };
+        const c = this.context.getStore(), asks = c && "actor" in c && c.actor ? personOf(c.actor) : "answers", look = this.chat.verifier(asks);
+        return { words: parseTranslation(await this.chat.secondLook(look, translatePrompt(words, lang), TRANSLATE_SYSTEM)), model: look.actor.model };
       },
       changed: () => this.design && this.toDesign(this.design.id, "answers", { designId: this.design.id }),
       filesChanged: () => this.design && this.toDesign(this.design.id, "files", { designId: this.design.id }),

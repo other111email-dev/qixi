@@ -13,16 +13,6 @@ export type SharedIn =
 const LOST = "What you shared didn't arrive. Share it once more, or use + beside the message box.";
 const BIG = "That was too much at once: 10 files and 40 MB together are the most. Share fewer, or use + beside the message box.";
 
-/** What the address says of a share, taken out of it: loading the page again doesn't ask again. */
-export function takeShareWord(): URLSearchParams | undefined {
-  const q = new URLSearchParams(location.search);
-  if (!q.has("share")) return undefined;
-  const said = new URLSearchParams([...q].filter(([k]) => ["share", "n", "kind"].includes(k)));
-  for (const k of ["share", "n", "kind"]) q.delete(k);
-  history.replaceState(history.state, "", `${location.pathname}${q.size ? `?${q}` : ""}${location.hash}`);
-  return said;
-}
-
 /** No longer kept in this browser. Who was signed in stays noted. */
 export async function dropShared(): Promise<void> {
   const c = await caches.open(SHARE_CACHE);

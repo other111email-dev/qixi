@@ -393,8 +393,8 @@ export class DiscordBridge {
       this.upTo(l, m.id);
       // Said only while somebody waits for it, and never in the way of the next message.
       if (later?.length && Date.now() - Date.parse(m.timestamp) < 60_000 && this.mayAnswer(l)) {
-        const names = (is: string) => [...new Set(later.filter((x) => x.is === is).map((x) => plain(x.name)))], asked = names("asked"), off = names("later");
-        const said = [asked.length ? `Asked ${asked.join(", ")} in Qixi whether their agent may answer.` : "", off.length ? `The agent of ${off.join(", ")} isn't listening now. It finds this when it next looks.` : ""].filter(Boolean).join(" ");
+        const names = (is: string) => [...new Set(later.filter((x) => x.is === is).map((x) => plain(x.name)))], asked = names("asked"), off = names("later"), first = names("ok");
+        const said = [asked.length ? `Asked ${asked.join(", ")} in Qixi whether their agent may answer.` : "", off.length ? `The agent of ${off.join(", ")} isn't listening now. It finds this when it next looks.` : "", first.length ? `${first.join(", ")}: no agent was called. Say OK in Qixi once first: write to that agent there, in a room.` : ""].filter(Boolean).join(" ");
         await this.hook(l, { username: "Qixi", content: said }).catch((e: Error) => this.log(e.message));
       }
     }

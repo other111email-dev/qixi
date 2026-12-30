@@ -23,6 +23,7 @@ import type { ShellTheme } from "../shell/ShellBar.tsx";
 const BackupsSection = lazyPanel(() => import("./Backups.tsx"), "BackupsSection");
 const NoticesSection = lazyPanel(() => import("../notices/NoticesSection.tsx"), "NoticesSection");
 const PeopleSection = lazyPanel(() => import("./People.tsx"), "PeopleSection");
+const ReportsSection = lazyPanel(() => import("../safety/ReportsSection.tsx"), "ReportsSection");
 const ServerSection = lazyPanel(() => import("./Server.tsx"), "ServerSection");
 const AccountSection = lazyPanel(() => import("./People.tsx"), "AccountSection");
 /** Owners of a Qixi where people sign in have this page; it holds People and devices too. */
@@ -74,6 +75,8 @@ export interface SharedSectionsOptions {
   sharedAsks: number;
   /** People who ask to join (useJoinAsks). */
   joinAsks: number;
+  /** Reports that no admin has done yet (useOpenReports). */
+  reports?: number;
   /** Engineers change workspace and computer settings (Zhinü D0069). */
   admin: boolean;
   prefs: Prefs;
@@ -533,6 +536,7 @@ export function sharedSections(o: SharedSectionsOptions, extra: { after: string;
     hasServerPage(o.client.hello.access)
       ? { id: "people", title: "Server", words: ["server", "people", "devices", "share", "invite", "link", "sign in", "sign out", "login", "phone", "device", "owner", "edit", "view", "access", "who may connect", "remove", "ai", "key", "model", "limit", "credits", "running", "jobs", "stop", "disk", "memory", "backup", "status", "ask", "join", "asks", "waiting"], ...(o.joinAsks ? { badge: o.joinAsks } : {}), render: () => elsewhere ? <p>The server's people, AI and backups are in <a href={kbPage("shared")}>Global</a>: open Settings, Server there.</p> : <ServerSection client={o.client} me={o.client.hello.access!} toast={o.toast} /> }
       : { id: "people", title: "People and devices", words: ["share", "invite", "link", "sign in", "sign out", "login", "phone", "device", "owner", "editor", "viewer", "access", "who may connect", "remove"], render: () => <PeopleSection client={o.client} toast={o.toast} /> },
+    ...(hasServerPage(o.client.hello.access) ? [{ id: "reports", title: "Reports", words: ["report", "reports", "abuse", "harassment", "spam", "rules", "block", "remove", "message", "moderation"], ...(o.reports ? { badge: o.reports } : {}), render: () => <ReportsSection client={o.client} /> }] : []),
     // A Qixi on a server only (Q0065).
     ...(o.client.hello.access?.backups && !elsewhere ? [{ id: "backups", title: "Backups", words: ["backup", "copy", "download", "restore", "disk", "save", "safe", "keys", "server"], render: () => <BackupsSection client={o.client} /> }] : []),
     { id: "session-map", title: "Session map", words: ["who is connected", "models", "what leaves this computer", "cloud", "privacy", "audio", "voice", "wires", "agents", "connections"], render: () => <SessionMapSection o={o} /> },

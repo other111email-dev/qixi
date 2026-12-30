@@ -19,6 +19,7 @@ import { type AccessLevel, AccessRefusal } from "@zhinu/core";
 import { type Access, Gate, type Standing } from "./access/gate.ts";
 import { isLocal } from "./access/local.ts";
 import type { ServerMode } from "./access/server-mode.ts";
+import type { SafetyHere, SafetyOfKb, SafetyStore } from "./safety/store.ts";
 import { ACCESS_SCHEMA_VERSION, AccessStore, type File, type Ids, samePerson } from "./access/store.ts";
 
 /** Somebody in a knowledge base: the id they have in the server's sign-in list, and what they may do here. */
@@ -54,6 +55,8 @@ export interface PeopleHere {
   /** Those who belong here; `level` is theirs on the server. */
   people: readonly { id: string; name: string; level: AccessLevel; before?: true; all?: true }[];
   devices: readonly { id: string; person: string; expires: string; program?: string; /** Its AI answers in their chat (Q0270). */ computer?: true; /** Nobody has said yet that this browser is theirs (Q0117). */ new?: true }[];
+  /** What those here said once (Q0420): OK to the rules and to which AI services, and whom of here, or on Discord, they blocked. */
+  safety?: readonly SafetyHere[];
   /** Who was removed from the server: what they left here goes. The name only of somebody who was in here, or whose name somebody here has now. */
   gone: readonly { id: string; name: string; before?: true }[];
   /** Nobody can say any more who was removed. */
@@ -64,14 +67,17 @@ export interface PeopleHere {
 export const NOBODY_HERE: PeopleHere = { members: [], people: [], devices: [], gone: [] };
 
 /** Made by the front, from the sign-in files. `was`: whether somebody who was removed had been in this one. */
-export function peopleHere(store: AccessStore, members: readonly KbMember[], o: { was(id: string): boolean; server?: { asking: number } }): PeopleHere {
+export function peopleHere(store: AccessStore, members: readonly KbMember[], o: { was(id: string): boolean; server?: { asking: number }; safety?: SafetyStore }): PeopleHere {
   const all = store.people(), people = all.filter((p) => members.some((m) => m.id === p.id)), here = new Set(people.map((p) => p.name)), { devices } = store.list();
   const lastSeen = (name: string) => devices.filter((d) => samePerson(d.person, name)).map((d) => d.lastSeen).sort().at(-1);
   const { gone, lost } = store.leftTheServer();
+  // Whose account is being deleted (Q0400): they are still in it, and nothing of theirs gets in.
+  const leaving = store.leaving(), out = (name: string) => leaving.length > 0 && leaving.some((l) => people.some((p) => p.id === l.id && p.name === name));
   return {
     members,
     people: people.map(({ id, name, level, before, all }) => ({ id, name, level, ...(before ? { before } : {}), ...(all ? { all } : {}) })),
-    devices: devices.filter((d) => !d.idle && here.has(d.person)).map((d) => ({ id: d.id, person: d.person, expires: d.expires, ...(d.program ? { program: d.label } : {}), ...(d.program && store.isComputer(d.id) ? { computer: true as const } : {}), ...(!d.program && !store.mayAnswer(d.id) ? { new: true as const } : {}) })),
+    devices: devices.filter((d) => !d.idle && here.has(d.person) && !out(d.person)).map((d) => ({ id: d.id, person: d.person, expires: d.expires, ...(d.program ? { program: d.label } : {}), ...(d.program && store.isComputer(d.id) ? { computer: true as const } : {}), ...(!d.program && !store.mayAnswer(d.id) ? { new: true as const } : {}) })),
+    ...(o.safety ? { safety: o.safety.here(people.map((p) => p.id)) } : {}),
     gone: gone.map((g) => ({ id: g.id, name: o.server || o.was(g.id) || people.some((p) => samePerson(p.name, g.name)) ? g.name : "", ...(g.before ? { before: true as const } : {}) })),
     ...(lost ? { lost: true as const } : {}),
     ...(o.server ? { server: { everybody: all.map(({ name, level }) => ({ name, level, ...(lastSeen(name) ? { lastSeen: lastSeen(name)! } : {}) })), asking: o.server.asking, keysLeft: store.keysLeft() } } : {}),
@@ -173,6 +179,7 @@ export class GateBehindFront extends Gate {
   /** Who belongs here from now on. Connections of those who don't any more are ended. */
   setPeople(p: PeopleHere): void {
     this.here.set(p);
+    (this.safety as SafetyOfKb).set(p.safety ?? []);
     this.onChange();
     this.tellAsking();
   }

@@ -74,6 +74,7 @@ import type { UnitsMethods } from "./units-protocol.ts";
 import type { LabMethods, LabPending, LabTermLine } from "./lab-protocol.ts";
 import type { LabAsk, LabShared, LabSharedMethods } from "./lab-shared-protocol.ts";
 import type { RoomsMethods } from "./rooms-protocol.ts";
+import type { AiAsk, SafetyMethods } from "./safety-protocol.ts";
 import type { TasksEvents, TasksMethods } from "./tasks-protocol.ts";
 import type { BigPlotInfo, PlotBigMethods } from "./plot-big.ts";
 import type { DiagnosisMethods } from "./diagnosis-protocol.ts";
@@ -318,6 +319,8 @@ export interface ChatStatus {
   images?: DataRoute & { via: ImageModelConfig["via"] };
   /** What `ai.mine` says, for the asking person as this was asked, so an opening page asks once. Optional, additive; not with `computer`, nor for agents. */
   mine?: AiMine;
+  /** Services that the asking person's messages or pictures would go to, and that they haven't said OK to yet (Q0420). Optional, additive. */
+  asks?: AiAsk[];
 }
 
 /**
@@ -338,6 +341,8 @@ export interface ChatAttachment {
   title?: string;
   /** base64 PNG or JPEG (in a request); kept as a file in the design's chat folder, not in the transcript. */
   image?: { mediaType: "image/png" | "image/jpeg"; data: string };
+  /** The video whose pictures `image` has (Qixi Q0390, base64). It is kept with the chat for the person; no model gets it. */
+  video?: { mediaType: "video/mp4" | "video/webm"; data: string };
   /** What it shows, in words (the ink description). */
   text?: string;
   /** What the ink points at, so the agent can select or answer about exactly that. */
@@ -364,6 +369,8 @@ export interface SavedAttachment {
   title?: string;
   /** Path of the image in the design's chat folder, e.g. "attachments/2026-11-16T10-00-00-0.png". */
   image?: string;
+  /** Path of the video whose pictures it has (Q0390), beside it. */
+  video?: string;
   text?: string;
   anchors?: Anchor[];
   kind?: "image" | "file";
@@ -673,7 +680,7 @@ export interface KbAbout {
   pointsHere: { rel: string; via: string; text?: string; from: KbItem }[];
 }
 
-export interface Methods extends SimMethods, CodeMethods, ArduinoMethods, TextEditMethods, PythonMethods, DatasheetMethods, Models3dMethods, LayoutEditMethods, TrashMethods, ProjectCopyMethods, RouteMethods, PourMethods, LayoutMeasureMethods, ParasiticsMethods, LibraryMethods, MasksMethods, BindMethods, SystemMethods, UnitsMethods, LabMethods, LabSharedMethods, RoomsMethods, TasksMethods, FaultsMethods, AnswersMethods, DiagnosisMethods, KbInkMethods, KbWhiteboardMethods, KbKeepMethods, PlotBigMethods, OpenDialogMethods, WikiMethods, AccessMethods, BackupMethods, AiMethods, AiProgramMethods, ServerMethods, PeopleMethods {
+export interface Methods extends SimMethods, CodeMethods, ArduinoMethods, TextEditMethods, PythonMethods, DatasheetMethods, Models3dMethods, LayoutEditMethods, TrashMethods, ProjectCopyMethods, RouteMethods, PourMethods, LayoutMeasureMethods, ParasiticsMethods, LibraryMethods, MasksMethods, BindMethods, SystemMethods, UnitsMethods, LabMethods, LabSharedMethods, RoomsMethods, SafetyMethods, TasksMethods, FaultsMethods, AnswersMethods, DiagnosisMethods, KbInkMethods, KbWhiteboardMethods, KbKeepMethods, PlotBigMethods, OpenDialogMethods, WikiMethods, AccessMethods, BackupMethods, AiMethods, AiProgramMethods, ServerMethods, PeopleMethods {
   /** `role`: the role this connection acts in (D0069), from the server's local config; ask for a lower one with `actor.role`. */
   /** `client`: what kind of client this is (D0078), for the session map; otherwise the server guesses from the connection. */
   /**

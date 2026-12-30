@@ -15,6 +15,8 @@
  * - An outside agent may hold a request open that ends when it is called (watch.ts, Q0124). It says that there is a call.
  * - Nothing here starts a program, and nothing written becomes a path, a command or HTML.
  */
+import { agentGoesTo } from "../ai/goes-to.ts";
+import { type AiAsk, needsAiOk, needsRules } from "@zhinu/core";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import {
@@ -65,6 +67,13 @@ export interface RoomsHost {
   cell?(id: string): string | undefined;
   /** Tell everybody who hears events that something in a room changed; never what. */
   tell(room: string): void;
+  /**
+   * What people here said once (Q0420): whether they said OK to the rules (true where nobody signs in), whether what they write may go to that
+   * agent, and whether they blocked who wrote something.
+   */
+  accepted(w: Whom): boolean;
+  agreed(w: Whom, to: AiAsk): boolean;
+  blocked(w: Whom, by: { person?: string | undefined; discord?: string | undefined }): boolean;
   /** Somebody is called with @, or (`agent`) their agent is and it waits for their yes (Q0260): for their notifications. `from`: whose writing it is, also their agent's. */
   called?(to: Whom, by: string, room: string, agent: boolean, from: Whom): void;
 }
@@ -203,6 +212,25 @@ export class Rooms {
     return { room, general, folder };
   }
 
+  // ---- Blocked, and asked first (Q0420) ------------------------------------------------------------------------
+
+  /** Who wrote it, for whoever may have blocked them: the person, and their account on Discord. */
+  private byOf(m: KeptMessage): { person?: string | undefined; discord?: string | undefined } {
+    const there = m.discord && m.person?.startsWith(discordPerson("")) ? m.person.slice(discordPerson("").length) : undefined;
+    return { person: m.discord ? m.discord.is?.person : m.person, discord: there };
+  }
+  /** Written by somebody this person blocked, or by their agent. */
+  private shut(w: Whom, m: KeptMessage): boolean {
+    return !m.note && !sameWhom(author(m), w) && this.host.blocked(w, this.byOf(m));
+  }
+  /** Agents these words would reach, that their writer hasn't said OK to. */
+  private unasked(w: Whom, calls: NonNullable<KeptMessage["calls"]>): AiAsk[] {
+    return calls.flatMap((c) => {
+      const to = agentGoesTo(c, sameWhom(c, w));
+      return c.agent && c.state !== "off" && !this.host.agreed(w, to) ? [to] : [];
+    });
+  }
+
   // ---- As one reader sees it -------------------------------------------------------------------------------
 
   /** Whether this message is kept from this agent: somebody else calls it, and its person hasn't said yes. */
@@ -221,14 +249,15 @@ export class Rooms {
   }
 
   private shown(room: Room, m: KeptMessage, w: RoomsWho, colours: Map<string, number>): RoomMessage {
-    const hide = this.withheld(m, w), people = this.host.people();
+    // Whom somebody blocked: their page folds it and can open it; their agent is told that it is there and not what it says.
+    const shut = this.shut(w, m), hide = this.withheld(m, w) || (shut && w.program !== undefined), people = this.host.people();
     return {
       id: m.id, at: m.discord?.at ?? m.at, by: m.by, ...(m.discord ? { discord: true as const, ...(m.discord.edited ? { edited: true as const } : {}), ...(m.discord.quote && !hide ? { quote: w.program === undefined ? m.discord.quote : "(an answer to another message there)" } : {}), ...(m.note ? { note: true as const } : {}), ...(m.discord.is ? { is: { name: m.discord.is.name, ...(sameWhom(m.discord.is, w) ? { you: true as const } : {}) } } : {}) } : {}), colour: colours.get(whomKey(writer(m))) ?? 1, text: hide ? "" : m.text,
       ...(m.program !== undefined ? { agent: { program: m.program } } : {}), ...(sameWhom(writer(m), w) ? { mine: true as const } : {}),
       ...(people && !m.discord && !people.some((p) => sameWhom(p, writer(m))) ? { left: true as const } : {}),
       ...(m.files?.length && !hide ? { files: m.files } : {}), ...(m.helpers?.length && !hide ? { helpers: m.helpers } : {}),
       ...(m.calls?.length ? { calls: m.calls.map((c) => ({ name: c.name, ...(c.agent ? { agent: true as const } : {}), ...(sameWhom(c, w) ? { you: true as const } : {}), ...(c.state ? { state: c.state } : {}), ...(c.follow ? { follow: true as const } : {}) })) } : {}),
-      ...(m.removed ? { removed: true as const } : w.program === undefined && (sameWhom(writer(m), w) || w.level === "owner") ? { mayRemove: true as const } : {}), ...(hide ? { withheld: true as const } : {}),
+      ...(m.removed ? { removed: true as const } : w.program === undefined && (sameWhom(writer(m), w) || w.level === "owner") ? { mayRemove: true as const } : {}), ...(shut ? { blocked: true as const } : {}), ...(hide ? { withheld: true as const } : {}),
     };
   }
   /** Each writer's colour in a room, in the order they came. */
@@ -320,6 +349,8 @@ export class Rooms {
   }
   /** What a person's own setting says when these words call their agent. `w`: whose words, of the people here; `there`: their account on Discord. */
   private door(p: Whom, w: Whom | undefined, there?: string): RoomCallState {
+    // As if nobody might: that they are blocked isn't said (Q0420).
+    if (!(w && sameWhom(p, w)) && this.host.blocked(p, { person: w?.person, discord: there })) return "off";
     const has = this.people().get(p), on = (x: Whom | undefined) => !!x && !!has.allow?.some((y) => sameWhom(x, y));
     if ((w && sameWhom(p, w)) || on(w) || (there !== undefined && on({ name: "", person: discordPerson(there) }))) return "yes";
     const said = w ? has.whenCalled ?? "ask" : has.fromDiscord ?? "off";
@@ -346,7 +377,7 @@ export class Rooms {
    * never opens this.
    */
   private follows(text: string, room: Room, w: RoomsWho): boolean {
-    if (w.program !== undefined || (this.people().get(w).whenCalled ?? "ask") === "off" || /(^|[^\p{L}\p{N}_.])@[\p{L}\p{N}]/u.test(text)) return false;
+    if (w.program !== undefined || !this.host.agreed(w, agentGoesTo(w, true)) || (this.people().get(w).whenCalled ?? "ask") === "off" || /(^|[^\p{L}\p{N}_.])@[\p{L}\p{N}]/u.test(text)) return false;
     let asked = false;
     for (const m of room.messages()) {
       if (m.removed) continue;
@@ -389,7 +420,7 @@ export class Rooms {
       const lastOwn = all.findLast((m) => sameWhom(writer(m), w) && m.program !== undefined)?.at ?? "";
       for (const m of all) {
         const c = m.calls?.find((x) => x.agent && sameWhom(x, w));
-        if (!c || m.removed) continue;
+        if (!c || m.removed || this.shut(w, m)) continue;
         if (c.state === "yes" && lastOwn < (c.at && c.at > m.at ? c.at : m.at)) out.calls.push({ room: r.meta.id, title, message: this.shown(r, m, w, (colours ??= this.colours(r))) });
         else if (c.state === "waiting") out.waiting.push({ room: r.meta.id, title, by: m.program !== undefined ? `${m.by}'s agent` : m.discord && !m.discord.is ? `${m.by} on Discord` : m.discord?.is?.name ?? m.by, at: m.at });
       }
@@ -504,7 +535,7 @@ export class Rooms {
   private something(w: RoomsWho, room: string | undefined, since: number): boolean {
     if (this.newsFor(w).calls.length) return true;
     const r = room === undefined ? undefined : this.all().find((x) => x.meta.id === room);
-    return !!r?.messages().some((m) => Date.parse(m.at) >= since && !m.discord && !(sameWhom(writer(m), w) && m.program !== undefined));
+    return !!r?.messages().some((m) => Date.parse(m.at) >= since && !m.discord && !this.shut(w, m) && !(sameWhom(writer(m), w) && m.program !== undefined));
   }
   private known = "";
   /** Somebody may have come, gone or been given another permission: the pages look again (the first other person brings the rooms). */
@@ -613,8 +644,14 @@ export class Rooms {
           let calls: NonNullable<KeptMessage["calls"]> = [];
           try {
             calls = this.callsIn(own, r, is, x.user);
+            // A person here who hasn't said OK to that agent yet can't be asked on Discord: they are told where.
+            const no = is ? this.unasked(is, calls) : [];
+            if (no.length) {
+              if (later.length < 200) later.push({ id: x.id, name: is!.name, is: "ok" });
+              calls = calls.filter((c) => !no.some((a) => a.id === agentGoesTo(c, sameWhom(c, is)).id));
+            }
             // Not when it is said to somebody there: an @, or an answer to what another wrote on Discord.
-            if (is && !calls.length && own && !text.includes("@") && (!quote || quote === ANSWERS_QIXI) && this.follows(own, r, is)) calls = [{ name: is.name, ...(is.person !== undefined ? { person: is.person } : {}), agent: true, state: "yes", follow: true }];
+            if (is && !no.length && !calls.length && own && !text.includes("@") && (!quote || quote === ANSWERS_QIXI) && this.follows(own, r, is)) calls = [{ name: is.name, ...(is.person !== undefined ? { person: is.person } : {}), agent: true, state: "yes", follow: true }];
             if (is && calls.length) this.mayNow(is);
             // Those on somebody's list don't share what strangers may do together.
             else if (calls.length && !this.mayCallFromThere(x.user, calls.some((c) => this.people().get(c).allow?.some((y) => y.person === discordPerson(x.user))))) calls = [];
@@ -627,7 +664,7 @@ export class Rooms {
             ...(calls.length ? { calls } : {}),
           }, bytes);
           for (const c of calls) {
-            if (!c.agent || c.state === "waiting") this.host.called?.(c, is?.name ?? `${by} on Discord`, id, !!c.agent, is ?? { name: by, person: discordPerson(x.user) });
+            if ((!c.agent || c.state === "waiting") && !this.host.blocked(c, { person: is?.person, discord: x.user })) this.host.called?.(c, is?.name ?? `${by} on Discord`, id, !!c.agent, is ?? { name: by, person: discordPerson(x.user) });
             if (c.agent && !c.follow && later.length < 200 && (c.state === "waiting" || (c.state === "yes" && !this.runs(c).now))) later.push({ id: x.id, name: c.name, is: c.state === "waiting" ? "asked" : "later" });
           }
         }
@@ -672,6 +709,24 @@ export class Rooms {
         const title = this.host.cell?.(id);
         return title === undefined ? undefined : { title };
       },
+      reported: async ({ room: id, message, person }) => {
+        // Whoever only looks at the shared knowledge base isn't among the people here.
+        const r = this.host.people()?.some((p) => p.person === person) ? room(id) : undefined, m = r?.messages().find((x) => x.id === message);
+        if (!r || !m || m.removed || m.note) return undefined;
+        const { person: by, discord: there } = this.byOf(m);
+        return {
+          title: r.meta.title, by: { name: m.by, ...(by !== undefined ? { person: by } : {}) }, ...(m.program !== undefined ? { agent: m.program } : {}), ...(there !== undefined ? { discord: there } : {}), at: m.discord?.at ?? m.at, text: m.text,
+          files: (m.files ?? []).map(({ id, name, size, kind }) => ({ id, name, size, kind })),
+        };
+      },
+      takeBack: async ({ room: id, message, by }) => {
+        const r = room(id), m = r?.messages().find((x) => x.id === message);
+        if (!r || !m || m.removed) return false;
+        r.remove(m.id, by);
+        this.changed(id);
+        if (!m.discord) this.toDiscord(id);
+        return true;
+      },
     };
   }
 
@@ -707,7 +762,10 @@ export class Rooms {
         if (words.length > MOST.text) throw new Error(`That is ${words.length} characters, and a message may have ${MOST.text}: put it into a file and say in a sentence what it is`);
         if (Array.isArray(files) && files.length && w.level === "viewer") throw new Error("You have the permission Viewer here: you can write, but not add files");
         const did = w.program !== undefined && Array.isArray(helpers) ? helpers.slice(0, MOST.helpers).map((h) => line(h, 200)).filter(Boolean) : [];
-        const calls = this.callsIn(words, r, w);
+        if (!this.host.accepted(w)) throw needsRules();
+        const calls = this.callsIn(words, r, w), first = this.unasked(w, calls)[0];
+        // Nothing is written before the OK: the page asks and sends the same words again.
+        if (first) throw needsAiOk(first);
         this.brake(w, calls);
         if (!calls.length && this.follows(words, r, w)) calls.push({ name: w.name, ...(w.person !== undefined ? { person: w.person } : {}), agent: true, state: "yes", follow: true });
         // General drops one's oldest words; many threads would each keep a share.
@@ -728,7 +786,7 @@ export class Rooms {
         if (w.program === undefined) this.seen(r, w);
         this.changed(r.meta.id);
         this.toDiscord(r.meta.id);
-        for (const c of calls) if (!c.agent || c.state === "waiting") this.host.called?.(c, w.program === undefined ? w.name : `${w.name}'s agent`, r.meta.id, !!c.agent, w);
+        for (const c of calls) if ((!c.agent || c.state === "waiting") && !this.shut(c, m)) this.host.called?.(c, w.program === undefined ? w.name : `${w.name}'s agent`, r.meta.id, !!c.agent, w);
         return this.shown(r, m, w, this.colours(r));
       },
       "rooms.discord.code": async ({ room }, c) => {
@@ -781,6 +839,7 @@ export class Rooms {
       "rooms.start": ({ title, about }, c) => {
         const w = this.who(c), folder = this.threadFolder();
         edits(w);
+        if (!this.host.accepted(w)) throw needsRules();
         if (!folder) throw new Error("A thread belongs to a knowledge base, and none is open here");
         const name = line(title, MOST.title);
         if (!name) throw new Error("A thread needs a title");

@@ -5,7 +5,10 @@
  * The app supplies a `ChatHost` (how a message is sent and the answer streams back) and plugs in its
  * extras: the head (model, settings), its own items and actions, more buttons by the message box.
  */
-import { type ChatAgentState, CLAUDE_CODE_MODE_DEFAULT, claudeCodeModeInfo, claudeCodeMoreThanUsual, type ClaudeCodeMode, type ChatAttachment, type ChatFocus, FILE_FOR_YOU_RE, PERMISSION_ANSWERS, type PermissionRequest, TASKS_ROOM } from "@zhinu/core";
+import { type ChatAgentState, CLAUDE_CODE_MODE_DEFAULT, claudeCodeModeInfo, claudeCodeMoreThanUsual, type ClaudeCodeMode, type ChatAttachment, type ChatFocus, type Asked, askedIn, FILE_FOR_YOU_RE, PERMISSION_ANSWERS, type PermissionRequest, REPORT_LIMITS, TASKS_ROOM } from "@zhinu/core";
+import { AskCard } from "../safety/AskCard.tsx";
+import { MoreMenu } from "../safety/MoreMenu.tsx";
+import type { SafetyClient } from "../safety/safety-host.ts";
 import { useStaysAtEnd } from "./stays-at-end.ts";
 import { ChatClaudeCodeCtx } from "./claude-code-mode.tsx";
 import { createPortal } from "react-dom";
@@ -17,7 +20,7 @@ import { downloadFromKb, firstTime } from "../kb-download.ts";
 import { commandName, isChatCommand, modelText } from "./commands.ts";
 import { keepOverReload, useConnectionLost } from "../reconnect.ts";
 import { MAYBE_DONE, plainError } from "../plain-error.ts";
-import { imageFiles, pdfFiles } from "./images.ts";
+import { blobOf, imageFiles, pdfFiles } from "./images.ts";
 import { Markdown } from "./Markdown.tsx";
 import type { AiShort } from "./AiPicker.tsx";
 import { AGENT_MODES, type AgentMode, agentModeInfo } from "./agent-modes.ts";
@@ -38,6 +41,7 @@ import { inkToChat } from "../media/talk-send.ts";
 
 /** A shared room (Q0122): loaded when one is first opened. */
 const TaskPane = lazyPanel(() => import("./rooms/TaskPane.tsx"), "TaskPane");
+const ReportForm = lazyPanel(() => import("../safety/ReportForm.tsx"), "ReportForm");
 const RoomPane = lazyPanel(() => import("./rooms/RoomPane.tsx"), "RoomPane");
 
 /** Of a question from before Qixi kept why. */
@@ -158,7 +162,7 @@ export interface ChatProps {
   aboveInput?: ReactNode;
   /** More buttons in the message box, right of send / stop (the microphone). */
   inputExtra?: ReactNode;
-  /** "Take a picture" in the + menu (the camera); undefined: this device has none. */
+  /** "Camera" in the + menu: photos, a video, codes (Q0390); undefined: this device has none. */
   onCamera?: () => void;
   placeholder: string;
   insert?: ChatInsert;
@@ -469,6 +473,8 @@ export function Chat(p: ChatProps) {
     return onChatQueued(drain);
   }, [p.commandsReady]);
 
+  /** What has to be said OK to before the message in the box can go (Q0420). */
+  const [asks, setAsks] = useState<{ needs: Asked; again(): void }>();
   const here = useRef(true);
   useEffect(() => { here.current = true; return () => void (here.current = false); }, []);
   /** False: it wasn't sent. From the box (`boxed`) it then leaves the transcript, and stays in the box (batch 47 item 7). */
@@ -533,6 +539,17 @@ export function Chat(p: ChatProps) {
     } catch (e) {
       // Only when the line went nobody knows; the page asks when it is back.
       if (plainError(e) !== MAYBE_DONE && store.asked?.id === ask) store.asked = undefined;
+      // It would go to a service that the person hasn't said OK to (Q0420): asked, with everything where it was before.
+      const needs = host.safety && askedIn((e as Error).message);
+      if (needs) {
+        store.set(store.items.filter((x) => x !== said), false);
+        store.pending = [...own, ...store.pending];
+        if (fromQueue) store.seen.pending = store.pending.length;
+        store.sent = before;
+        p.onNotSent?.();
+        setAsks({ needs, again });
+        return inBox();
+      }
       if (p.sendFailed?.(e as Error, t, spoken, attachments, again)) {
         // Its pictures wait again, for the person's yes.
         if (fromQueue) store.seen.pending = store.pending.length;
@@ -556,6 +573,7 @@ export function Chat(p: ChatProps) {
       sent();
     }
     store.wentOn();
+    setAsks(undefined);
     return true;
   };
   if (p.sendRef) p.sendRef.current = sendText;
@@ -767,7 +785,7 @@ export function Chat(p: ChatProps) {
         <div className="chat-list" ref={list} onScroll={(e) => { const el = e.currentTarget; if (el.clientHeight) atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}>
           {items.length === 0 && !p.hideWelcome && !!p.welcomeActions?.length && p.renderActions?.(p.welcomeActions)}
           {items.length === 0 && !p.hideWelcome && <Markdown className="msg msg-ai chat-welcome" text={p.welcome} />}
-          {items.map((it, i) => p.renderItem?.(it, i, items) ?? <DefaultItem key={i} it={it} p={p} from={fromOf(items, i)} {...(!running && i > lastAsked ? { onAgain: askAgain } : {})} />)}
+          {items.map((it, i) => p.renderItem?.(it, i, items) ?? <DefaultItem key={i} it={it} p={p} from={fromOf(items, i)} {...(it.kind === "text" && host?.safety?.signIn && !(running && i === items.length - 1) ? { safety: host.safety, question: askedBefore(items, i) } : {})} {...(!running && i > lastAsked ? { onAgain: askAgain } : {})} />)}
           {running && <div className="muted chat-thinking">Working… <TellMe /></div>}
           {goOn && !running && p.model?.goOn && (
             <div className="chat-actions chat-instead"><button type="button" className="primary" disabled={goingOn} onClick={() => void goOnWith(goOn)}>Go on with {goOn.name}</button></div>
@@ -791,6 +809,7 @@ export function Chat(p: ChatProps) {
           ))}
         </div>
       )}
+      {asks && host?.safety && <AskCard key={JSON.stringify(asks.needs)} asked={asks.needs} safety={host.safety} onOk={() => { setAsks(undefined); asks.again(); }} onNo={() => setAsks(undefined)} />}
       {p.belowAttachments}
       <input data-kept ref={attachInput} type="file" accept="image/png,image/jpeg,image/webp,image/gif,application/pdf" multiple hidden aria-label="Attach images or PDFs" onChange={(e) => { void store.addImages([...(e.target.files ?? [])], "file"); e.target.value = ""; }} />
       {p.aboveInput}
@@ -933,11 +952,11 @@ function PlusMenu({ onFile, onCamera, items }: { onFile: () => void; onCamera?: 
   const m = useMenu();
   return (
     <div className="chat-menu-anchor chat-plus" ref={m.box}>
-      <button type="button" className="mini icon-round" aria-haspopup="menu" aria-expanded={m.open} aria-label="Add" title="Add: a file or picture, or take a picture (you can also paste or drop images here)" onClick={() => m.setOpen((o) => !o)}>+</button>
+      <button type="button" className="mini icon-round" aria-haspopup="menu" aria-expanded={m.open} aria-label="Add" title="Add a file or picture, or open the camera (you can also paste or drop images here)" onClick={() => m.setOpen((o) => !o)}>+</button>
       {m.open && (
         <div className="chat-menu chat-menu-up" role="menu" aria-label="Add">
           <button type="button" role="menuitem" onClick={() => { m.setOpen(false); onFile(); }}>Add a file or picture…</button>
-          {onCamera && <button type="button" role="menuitem" onClick={() => { m.setOpen(false); onCamera(); }}>Take a picture</button>}
+          {onCamera && <button type="button" role="menuitem" onClick={() => { m.setOpen(false); onCamera(); }}>Camera</button>}
           {items.map((x) => <button key={x.label} type="button" role="menuitem" title={x.title} onClick={() => { m.setOpen(false); x.run(); }}>{x.label}</button>)}
         </div>
       )}
@@ -953,8 +972,27 @@ export function fromOf(items: readonly ChatItem[], at: number): string | undefin
   return writerWords(it.by);
 }
 
+/** An answer's question. */
+const askedBefore = (items: readonly ChatItem[], i: number): string | undefined => {
+  const q = items.slice(0, i).findLast((x) => x.kind === "user");
+  return q?.kind === "user" ? q.text : undefined;
+};
+/** An AI's answer; where there are admins it can be reported to them (Q0420): that answer alone. A command's answer isn't an AI's. */
+function Answer({ it, p, from, safety, question }: { it: Extract<ChatItem, { kind: "text" }>; p: ChatProps; from?: string | undefined; safety?: SafetyClient | undefined; question?: string | undefined }) {
+  const [report, setReport] = useState(false), ai = it.by && (writerWords(it.by) || it.by);
+  return (
+    <div className={safety && ai ? "room-msg" : undefined}>
+      {from && <div className="msg-from">{from}</div>}
+      <Markdown className="msg msg-ai" text={it.text} />
+      {it.actions && p.renderActions?.(it.actions)}
+      {safety && ai && !report && <MoreMenu items={[{ label: "Report this answer…", line: "To the server admins. You see first what goes", run: () => setReport(true) }]} />}
+      {safety && ai && report && <ReportForm about={{ answer: { ai, text: it.text.slice(0, REPORT_LIMITS.answer) } }} question={question?.slice(0, REPORT_LIMITS.answer)} safety={safety} close={() => setReport(false)} />}
+    </div>
+  );
+}
+
 /** How an item looks unless the app draws it. */
-function DefaultItem({ it, p, from, onAgain }: { it: ChatItem; p: ChatProps; /** Who wrote it, where that has to be said. */ from?: string | undefined; onAgain?: (q: Again) => void }) {
+function DefaultItem({ it, p, from, onAgain, safety, question }: { it: ChatItem; p: ChatProps; /** Who wrote it, where that has to be said. */ from?: string | undefined; onAgain?: (q: Again) => void; safety?: SafetyClient; question?: string | undefined }) {
   if (it.kind === "user")
     return (
       <div className="msg msg-user">
@@ -963,13 +1001,7 @@ function DefaultItem({ it, p, from, onAgain }: { it: ChatItem; p: ChatProps; /**
       </div>
     );
   if (it.kind === "text")
-    return (
-      <div>
-        {from && <div className="msg-from">{from}</div>}
-        <Markdown className="msg msg-ai" text={it.text} />
-        {it.actions && p.renderActions?.(it.actions)}
-      </div>
-    );
+    return <Answer it={it} p={p} from={from} safety={safety} question={question} />;
   if (it.kind === "tool") {
     const file = fileOf(it);
     const row = (
@@ -1177,10 +1209,14 @@ function InkFold({ a, loadSaved }: { a: ShownAttachment; loadSaved?: ((path: str
   );
 }
 function PlainFigure({ a, loadSaved, extra }: { a: ShownAttachment; loadSaved?: ((path: string) => Promise<string>) | undefined; extra?: ((a: ShownAttachment, src: string | undefined) => ReactNode) | undefined }) {
-  const src = useSrc(a, loadSaved);
+  const src = useSrc(a, loadSaved), [film, setFilm] = useState<string>(), [err, setErr] = useState(false);
+  // A blob's address: Safari plays no video from a data: one.
+  const play = () => void Promise.resolve(a.film ?? loadSaved?.(a.filmSaved!)).then((d) => setFilm(URL.createObjectURL(blobOf(d!)))).catch(() => setErr(true));
+  useEffect(() => () => { if (film) URL.revokeObjectURL(film); }, [film]);
   return (
     <figure style={{ margin: 0 }}>
-      {src ? <img src={src} alt={a.title ?? "Shown to the chat"} /> : a.saved ? <span className="muted">🖼</span> : null}
+      {film ? <video className="msg-film" src={film} controls autoPlay playsInline aria-label={a.title ?? "Video"} /> : src ? <img src={src} alt={a.title ?? "Shown to the chat"} /> : a.saved ? <span className="muted">🖼</span> : null}
+      {(a.film || a.filmSaved) && !film && <div><button type="button" className="mini" onClick={play}>Play the video</button>{err && <span className="muted"> It isn't there any more.</span>}</div>}
       {a.text && <figcaption className="msg-ink">{a.text}</figcaption>}
       {extra?.(a, src)}
     </figure>

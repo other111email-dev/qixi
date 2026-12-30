@@ -214,6 +214,7 @@ test("a tester picks the AI beside the box, is shown round, and isn't sent to a 
   await pick(p, "Which chat", "New thread…");
   await p.getByTestId("room").getByRole("textbox", { name: "Message" }).fill("Where does the long cable of the left servo go through the case?");
   await p.getByRole("button", { name: "Send", exact: true }).tap();
+  await p.getByTestId("ask-card").getByRole("button", { name: "OK" }).tap(); // the rules, once (Q0420)
   await expect(who).toHaveAccessibleName(/^Which AI, which chat: Where does/);
   await beside(p, (await who.locator(".phone-name").textContent())!, false);
   await pick(p, "Which chat", "Only me");

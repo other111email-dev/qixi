@@ -7,7 +7,7 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { type Named, rightsOf } from "./access/store.ts";
+import { isOf, type Named, rightsOf } from "./access/store.ts";
 
 export type ConsentWhat = "images" | "voice";
 
@@ -40,6 +40,17 @@ export class ConsentStore {
   allow(who: Named, what: ConsentWhat, host: string, at: string): void {
     const p = (this.data.people[keyOf(who)] ??= {});
     (p[what] ??= {})[host] = at;
+    this.save();
+  }
+
+  /** Their account is deleted (Q0400). */
+  forget(who: Named): void {
+    const theirs = Object.keys(this.data.people).filter((k) => ((at) => isOf(at < 0 ? { by: k } : { by: k.slice(0, at), person: k.slice(at + 1) }, who))(k.indexOf("\u0000")));
+    for (const k of theirs) delete this.data.people[k];
+    if (theirs.length) this.save();
+  }
+
+  private save(): void {
     mkdirSync(dirname(this.file), { recursive: true });
     const tmp = `${this.file}.tmp`;
     writeFileSync(tmp, `${JSON.stringify(this.data, null, 2)}\n`);

@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { type AccessLevel, type Actor, connectSession, ROOM_WATCH_SAYS as SAYS, type SessionClient } from "@zhinu/core";
+import { saysOk } from "../../server/src/safety/says-ok.fixture.ts";
 import { afterAll, beforeAll, expect, it } from "vitest";
 
 const kb = (process.env.ZHINU_KB = mkdtempSync(join(tmpdir(), "zhinu-watch-kb-")));
@@ -22,7 +23,7 @@ async function person(name: string, level: AccessLevel): Promise<SessionClient> 
   const { token } = store.redeem(store.invite({ person: name, level, by: "test" }).code, "")!;
   const c = await connectSession(`${base.replace("http", "ws")}/rpc`, { kind: "human", id: name } as Actor, withHeaders({ cookie: `qixi_device_${new URL(base).port}=${token}`, origin: base }), 5000);
   open.push(c);
-  return c;
+  return saysOk(c);
 }
 /** Its first call without asking for the list of tools, as a program does that knows them. */
 async function agent(of: SessionClient): Promise<{ c: Client; key: string }> {

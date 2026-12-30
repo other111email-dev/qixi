@@ -14,6 +14,7 @@
  *  - on a server whose owner set it up, invited people also sign in with Google or GitHub (Q0106, services.ts);
  *  - the phone's app signs in with them through the phone's own browser, and comes back with a code only it can use (Q0180);
  *  - where the owner allows it, an account that is nobody's here may ask to join (Q0110): one click, and it waits;
+ *  - whose account is being deleted (Q0400) gets the page that says so, where they can still keep it, and nothing else;
  *  - in server mode (Q0059) only under the public name in the server's settings, over https; any other Host gets 421.
  *
  * It wraps the server's `emit`, so it runs before every listener, also ones added before or after it (Vite's).
@@ -23,7 +24,7 @@ import { realpathSync } from "node:fs";
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import { join, relative, sep } from "node:path";
 import type { Duplex } from "node:stream";
-import { type AccessAccount, type AccessLevel, type AccessList, AccessRefusal, CONNECT_PATHS, CONNECT_VERSION, NOTICES_PATH, type PairReply, ROOM_WATCH_PATH, SERVICE_NAME, SHARE_PATH, SHARE_WORKER_PATH, type SignInService, type WhoReply, APP_BACK, APP_OPENS, APP_SHELL } from "@zhinu/core";
+import { type AccessAccount, type AccessLevel, type AccessList, AccessRefusal, CONNECT_PATHS, CONNECT_VERSION, DELETE_ACCOUNT_PATH, NOTICES_PATH, type PairReply, ROOM_WATCH_PATH, SERVICE_NAME, SHARE_PATH, SHARE_WORKER_PATH, type SignInService, type WhoReply, APP_BACK, APP_OPENS, APP_SHELL } from "@zhinu/core";
 import type { ServiceAccount } from "./accounts.ts";
 import { PICTURE_PATH } from "./pictures.ts";
 import { ASK_DAYS } from "./asks.ts";
@@ -31,6 +32,9 @@ import { addressOf, BeforeSignIn } from "./before-sign-in.ts";
 import { connectPage, CONNECT_PAGE, CONNECT_PATH } from "./connect-page.ts";
 import { fromLoopback, isLocal, localHost, localOrigin, proxied, sameOrigin } from "./local.ts";
 import { afterServicePage, appLeavesPage, INSTALL_FILES, pagePolicy, signInPage, wordsPage } from "./page.ts";
+import { PRIVACY_PATH, privacyPage } from "./privacy.ts";
+import { deleteAccountPage, leavingPage } from "./delete-page.ts";
+import { TERMS_PATH, termsPage } from "./terms.ts";
 import type { Notices, Said } from "../notices/notices.ts";
 import { sharedKbPath } from "./methods.ts";
 import { chatFilesOf } from "../chat-privacy.ts";
@@ -39,6 +43,8 @@ import { connectFor, refuse } from "../connect/offer.ts";
 import { setupFile } from "../connect/setup-file.ts";
 import { hostName, type ServerMode } from "./server-mode.ts";
 import { type Endpoints, FLOW_MS, isService, type Purpose, START_AGAIN, ServiceSettings, SignInFault, SignInWith, WAIT_MS } from "./services.ts";
+import { Reports } from "../safety/reports.ts";
+import { SafetyOfKb, SafetyStore } from "../safety/store.ts";
 import { AccessStore, DEVICE_DAYS, IDLE_DAYS, type Named } from "./store.ts";
 
 const CODE_OVER = "This code doesn't work: it was used, is older than 15 minutes, or a newer one was made. Copy a new line in Qixi";
@@ -104,6 +110,9 @@ export class Gate {
   watching: ((req: IncomingMessage, res: ServerResponse, token: string) => void) | undefined;
   /** Notifications (Q0260), where people sign in: the program that serves sets it, never a knowledge base's process behind a front. */
   notices: Notices | undefined;
+  /** What people said once, and reports to the admins (Q0420). A process behind a front knows of the first what it is told, and has no reports. */
+  readonly safety: SafetyStore;
+  readonly reports: Reports | undefined;
   /** Answers a program on a person's own computer that fetches their messages for its AI (Q0270), once the gate knows whose it is (`link`). The session sets this, and the front. */
   computers: ((req: IncomingMessage, res: ServerResponse, link: string, path: string) => void) | undefined;
   /** Where there are several knowledge bases: the one a request names in its address, as `/k/<id>` (the front sets this). */
@@ -122,13 +131,29 @@ export class Gate {
     this.signIn = !!o.signIn || !!o.server;
     this.store = o.store ?? new AccessStore();
     this.with = o.behind || !o.server ? undefined : new SignInWith({ origin: o.server.origin, settings: new ServiceSettings(this.store.dir), now: this.store.now, ...(o.endpoints ? { endpoints: o.endpoints } : {}) });
+    this.safety = o.behind ? new SafetyOfKb() : new SafetyStore(this.store.dir, this.store.now);
+    this.reports = o.behind || !this.signIn ? undefined : new Reports(this.store.dir, this.store.now);
     this.store.signInOff = !this.signIn;
-    this.store.onChange = () => (this.onChange(), this.notices?.tidy());
+    this.store.onChange = () => (this.onChange(), this.tidy());
     this.store.onAsks = () => this.tellAsking();
     this.askingWas = this.waiting();
     // Requests end by themselves, and the terminal answers them too: looked at with the devices.
-    this.sweep = setInterval(() => (this.onChange(), this.tellAsking(), this.notices?.tidy()), SWEEP_MS);
+    this.sweep = setInterval(() => (this.onChange(), this.tellAsking(), this.tidy()), SWEEP_MS);
     this.sweep.unref();
+  }
+
+  /** What was kept of people who are gone from the server goes, and reports whose time is over. */
+  private tidy(): void {
+    this.notices?.tidy();
+    if (!this.reports) return;
+    try {
+      const gone = this.store.removed().map((p) => p.id);
+      this.safety.forget(...gone);
+      this.reports.forget(...gone);
+      this.reports.tidy();
+    } catch (e) {
+      console.error(`Qixi: what people who left had said or reported couldn't be tidied: ${(e as Error).message}`);
+    }
   }
 
   close(): void {
@@ -300,10 +325,21 @@ export class Gate {
     return undefined;
   }
 
+  /** Somebody who asked for their account to be deleted (Q0400). When that can't be told they get in as before: nothing is deleted then either. */
+  leaves(a: Access | undefined): ReturnType<AccessStore["leavesSoon"]> {
+    if (a?.via !== "device" && a?.via !== "key") return undefined;
+    try {
+      return this.store.leavesSoon(a.device!);
+    } catch (e) {
+      this.warn(e);
+      return undefined;
+    }
+  }
+
   /** An upgrade that may go on: let in, and (a page) from this server's own origin, never another site's. */
   private lets(req: IncomingMessage): boolean {
     const a = this.accessOf(req);
-    if (!a || pathOf(req) === undefined) return false;
+    if (!a || pathOf(req) === undefined || this.leaves(a)) return false;
     if (a.via === "open") return localOrigin(req.headers.origin);
     if (a.via === "key") return pathOf(req) === "/rpc" && !req.headers.origin;
     return a.via === "program" || this.ownPage(req);
@@ -483,7 +519,11 @@ export class Gate {
     }
     if (path === "/sign-in" && !rebound) {
       if (req.method === "POST") void this.signInCall(req, res);
-      else this.page(res, 200, this.signIn || encrypted(req) || isLocal(req));
+      else this.page(res, 200, this.signIn || encrypted(req) || isLocal(req), this.leaves(this.accessOf(req))?.person);
+      return true;
+    }
+    if (path === DELETE_ACCOUNT_PATH && !rebound) {
+      void this.deleteAccount(req, res);
       return true;
     }
     if (this.signIn && path === CONNECT_PAGE) {
@@ -495,6 +535,16 @@ export class Gate {
       if (get) this.head(res, 200, "text/markdown; charset=utf-8");
       else this.head(res, 405, "text/plain; charset=utf-8");
       res.end(get ? connectPage(this.origin(req), this.prefixOf(req)) : "Refused: only GET\n");
+      return true;
+    }
+    // Open to anybody, as the app stores ask (Q0410): the program's words, this server's public name and what its owner wrote for it.
+    if (!rebound && path === PRIVACY_PATH && (req.method === "GET" || req.method === "HEAD") && (this.signIn || isLocal(req) || encrypted(req))) {
+      this.html(res, 200, (nonce) => privacyPage({ nonce, operator: this.server?.operator, host: this.server?.host, deletes: this.signIn && !!this.store.several }));
+      return true;
+    }
+    // The same for the rules (Q0420), where people sign in: elsewhere nobody writes to others.
+    if (!rebound && this.signIn && path === TERMS_PATH && (req.method === "GET" || req.method === "HEAD")) {
+      this.html(res, 200, (nonce) => termsPage({ nonce, operator: this.server?.operator, host: this.server?.host }));
       return true;
     }
     // For the installed web app (Q0260), whoever asks: there is nothing of this Qixi in it.
@@ -517,7 +567,13 @@ export class Gate {
       this.html(res, 200, (nonce) => appLeavesPage(nonce));
       return true;
     }
-    const access = this.accessOf(req);
+    const access = this.accessOf(req), leaves = this.leaves(access);
+    if (leaves && !((req.method === "GET" || req.method === "HEAD") && INSTALL_FILES.has(path))) {
+      if (path.startsWith("/api/")) this.json(res, 403, { refused: true, signIn: true });
+      else if (req.method === "GET" && (opened(req) || /text\/html/.test(String(req.headers.accept ?? "")))) this.html(res, 200, (nonce) => leavingPage({ nonce, ...leaves }));
+      else this.text(res, 403, "This account is being deleted\n");
+      return true;
+    }
     // Programs of people's own (Q0081): the one address they have, and nothing else with their key.
     if (path === "/mcp" && this.programs) {
       if (access?.via === "key") this.programs(req, res, access);
@@ -543,6 +599,32 @@ export class Gate {
     else if ((req.method === "GET" || req.method === "HEAD") && !path.startsWith("/kb-file/") && /text\/html/.test(String(req.headers.accept ?? ""))) this.page(res, 401, this.reachable(req));
     else this.text(res, 401, "Sign in to Qixi first: open /sign-in\n");
     return true;
+  }
+
+  /** What deleting an account does and how, for anybody; for who is signed in the place to do it, and to take it back (Q0400). */
+  private async deleteAccount(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const access = this.accessOf(req), leaves = this.leaves(access), device = access?.via === "device" ? access.device! : undefined;
+    if (req.method === "GET" || req.method === "HEAD")
+      return this.html(res, 200, (nonce) => (leaves ? leavingPage({ nonce, ...leaves }) : deleteAccountPage({ nonce, kind: !this.signIn ? "open" : this.store.several ? "several" : "one", ...(this.server ? { host: this.server.host } : {}), signedIn: !!device && !!this.store.byDevice(device) })));
+    if (req.method !== "POST" || !device || !this.ownPage(req) || !/^application\/json\b/.test(String(req.headers["content-type"] ?? ""))) return this.json(res, 403, { error: "Only a page of this Qixi can ask that" });
+    const body = await this.body(req, res);
+    if (body === undefined) return this.json(res, 413, { error: "That is too much at once" });
+    if (body === null) return void res.destroy();
+    try {
+      let keep: unknown;
+      try {
+        keep = (JSON.parse(body) as { keep?: unknown } | null)?.keep;
+      } catch {
+        /* said below */
+      }
+      if (keep !== true) return this.json(res, 400, { error: "Qixi doesn't know that question" });
+      this.store.keepAccount(device);
+      this.json(res, 200, { ok: true });
+    } catch (e) {
+      if (e instanceof AccessRefusal) return this.json(res, 409, { error: e.message });
+      this.warn(e);
+      this.json(res, 500, { error: "That didn't work. The server admin finds why in Qixi's log" });
+    }
   }
 
   /** Notifications of the browser or app that asks: its cookie says which. A cookie is neither renewed nor changed here. */
@@ -658,8 +740,8 @@ export class Gate {
     this.head(res, status, "text/html; charset=utf-8", { "content-security-policy": pagePolicy(nonce), "referrer-policy": "no-referrer", ...more });
     res.end(page(nonce));
   }
-  private page(res: ServerResponse, status: number, form: boolean) {
-    this.html(res, status, (nonce) => signInPage({ nonce, form, services: this.services(), asking: this.store.asking(), anyone: !!this.store.anyone() }));
+  private page(res: ServerResponse, status: number, form: boolean, leaving?: string) {
+    this.html(res, status, (nonce) => signInPage({ nonce, form, ...(leaving ? { leaving } : {}), services: this.services(), asking: this.store.asking(), anyone: !!this.store.anyone() }));
   }
   private deviceCookie(req: IncomingMessage, r: { token: string; days?: number }): string {
     return `${this.cookieName(req)}=${r.token}; Path=/${this.https(req) ? "; Secure" : ""}; HttpOnly; SameSite=Strict${r.days ? `; Max-Age=${r.days * 86400}` : ""}`;

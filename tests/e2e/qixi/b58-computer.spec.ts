@@ -153,7 +153,8 @@ test("connected once on the computer, it answers on the phone, and Stop ends it"
   await p.locator(".chat-model").click();
   const laptop = PROGRAM ? hostname().slice(0, 60) : "Laptop", computers = (await yourAis(p)).getByRole("listitem");
   await expect(choice.locator("option:checked")).toHaveText(`Codex on ${laptop}`, { timeout: 20_000 });
-  await expect(computers.filter({ hasText: laptop }).first()).toContainText("Ready");
+  // By its whole name: "Laptop" is found in "Old laptop" too.
+  await expect(computers.filter({ hasText: `Codex on ${laptop}` })).toContainText("Ready");
   await shot(p, "computer-3-connected");
   await computers.getByRole("button", { name: "Disconnect AI on Old laptop" }).click();
   await computers.getByRole("button", { name: "Disconnect it" }).click();
@@ -168,6 +169,8 @@ test("connected once on the computer, it answers on the phone, and Stop ends it"
   await expect(phone.locator(".phone-to")).toHaveAccessibleName(/^Which AI, which chat: Codex/, { timeout: 60_000 });
   await said.fill("Make a lamp");
   await phone.getByRole("button", { name: "Send", exact: true }).tap();
+  await expect(phone.getByTestId("ask-card")).toContainText("Your messages would go to OpenAI"); // through one's own computer too (Q0420)
+  await phone.getByTestId("ask-card").getByRole("button", { name: "OK" }).tap();
   await expect(phone.locator(".chat .msg-ai", { hasText: "Make a lamp" }).last()).toContainText(PROGRAM ? "The cell is there. You said: Make a lamp" : "heard: Make a lamp", { timeout: 30_000 });
   await shot(phone, "phone-1-answered");
   await said.fill("long work");

@@ -25,7 +25,7 @@ async function pictured(f: File): Promise<{ name: string; blob: Blob; note?: str
       // A drawing program may keep its drawing in there (draw.io does): worth a word, a camera's few lines aren't.
       return { name, blob: new Blob([bare as Uint8Array<ArrayBuffer>], { type: "image/png" }), ...(f.size - bare.length > 4096 ? { note: "Goes as a picture only, without the data a program kept in it" } : {}) };
     }
-    return { name, blob: f, ...(CAMERA.test(name) || is(4, "ftyp") || f.type.startsWith("video/") ? { note: "Goes as it is, with what the camera wrote in it: that can be where it was taken" } : {}) };
+    return { name, blob: f, ...(ours.has(f) ? {} : CAMERA.test(name) || is(4, "ftyp") || f.type.startsWith("video/") ? { note: "Goes as it is, with what the camera wrote in it: that can be where it was taken" } : {}) };
   }
   try {
     const c = await toCanvas(f, PHOTO_SIDE), x = c.getContext("2d")!;
@@ -61,6 +61,14 @@ export function barePng(b: Uint8Array): Uint8Array {
   for (const p of parts) (out.set(p, at), (at += p.length));
   return out;
 }
+
+/** Made by Qixi's own camera: nothing in it says where. */
+const ours = new WeakSet<File>();
+export const filmed = (blob: Blob, type: string, at = new Date()): File => {
+  const f = new File([blob], `video-${at.toISOString().slice(0, 19).replace(/\D/g, "")}.${type === "video/mp4" ? "mp4" : "webm"}`, { type });
+  ours.add(f);
+  return f;
+};
 
 /** `note`: what the person should know before it goes. */
 export interface Attached { name: string; size: number; data: string; note?: string }

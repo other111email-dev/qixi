@@ -28,7 +28,7 @@ function world(names: string[]) {
   const people: Person[] = names.map((n) => ({ name: n, person: `id-${n}`, level: "editor" })), told: string[] = [], gone = new Set<string>();
   const who = (c: string): RoomsWho | undefined => { const p = people.find((x) => x.name === c.replace(/\*.*$/, "")); return p && !gone.has(c) ? { ...p, ...(c.includes("*") ? { program: "x" } : {}) } : undefined; };
   const cfg = mkdtempSync(join(tmpdir(), "watch-")), kb = mkdtempSync(join(tmpdir(), "watch-kb-"));
-  const rooms = new Rooms({ settings: cfg, general: true, kb: () => kb, people: () => people, connected: () => [], tell: (r) => void told.push(r), who, outside: (c) => (c.endsWith("chat") ? undefined : { who: () => who(c), url: "http://x/mcp/watch" }) });
+  const rooms = new Rooms({ settings: cfg, general: true, kb: () => kb, people: () => people, accepted: () => true, agreed: () => true, blocked: () => false, connected: () => [], tell: (r) => void told.push(r), who, outside: (c) => (c.endsWith("chat") ? undefined : { who: () => who(c), url: "http://x/mcp/watch" }) });
   const h = rooms.handlers(), as = (n: string) => ({ id: n, actor: { kind: n.includes("*") ? "agent" : "human", id: n } as Actor });
   const token = async (n: string) => (vi.advanceTimersByTime(13_000), await h["rooms.watch"]({}, as(n))).token;
   const start = (t: string) => { const r = new Res(); rooms.watches.answer(r as unknown as ServerResponse, t); return r; };

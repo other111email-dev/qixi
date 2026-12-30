@@ -471,6 +471,15 @@ export class PeopleState {
   get(w: Whom): Readonly<PersonState> {
     return this.all().get(whomKey(w)) ?? { name: w.name, read: {}, agentRead: {} };
   }
+  /** Their account is deleted (Q0400): what they read, what they set for their agent, and their account at Discord. */
+  forget(w: Whom): void {
+    if (this.all().has(whomKey(w))) alone(dirname(this.file), () => {
+      const people = this.all();
+      people.delete(whomKey(w));
+      write(this.file, `${JSON.stringify({ schemaVersion: ROOMS_SCHEMA_VERSION, people: Object.fromEntries(people) }, null, 1)}\n`);
+      this.stamp = stampOf(this.file);
+    });
+  }
   set(w: Whom, change: (p: PersonState) => void): void {
     alone(dirname(this.file), () => {
     const p = structuredClone(this.get(w)) as PersonState;

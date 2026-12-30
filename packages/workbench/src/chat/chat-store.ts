@@ -6,13 +6,14 @@
 import type { ChatAttachment, ChatEvent, PermissionAnswer, PermissionRequest, SavedAttachment } from "@zhinu/core";
 import { type ChatKept, keepChat } from "./chat-kept.ts";
 import { boxText } from "./box-text.ts";
-import { preparePdf, prepareImage } from "./images.ts";
+import type { Video } from "../media/lens.ts";
+import { preparePdf, prepareImage, prepareVideo } from "./images.ts";
 
 /** What the button under an answer that isn't whole sends. */
 export interface Again { text: string; files?: true; begun?: true }
 
 /** An attachment as the chat shows it: a thumbnail (data URL now, or a saved file to fetch) and its words. */
-export type ShownAttachment = { title?: string; text?: string; src?: string; saved?: string; id?: string; own?: boolean };
+export type ShownAttachment = { title?: string; text?: string; src?: string; saved?: string; id?: string; own?: boolean; /** The video whose pictures these are (Q0390): here, or saved. */ film?: string; filmSaved?: string };
 
 export type ChatItem =
   | { kind: "user"; text: string; attachments?: ShownAttachment[] }
@@ -32,8 +33,8 @@ export type ChatItem =
   /** Something only the app draws (Zhinü: a live card, D0148; the phone's QR code, D0145). */
   | { kind: "custom"; type: string; data: unknown };
 
-export const shownOf = (a: ChatAttachment): ShownAttachment => ({ ...(a.title ? { title: a.title } : {}), ...(a.text ? { text: a.text } : {}), ...(a.image ? { src: `data:${a.image.mediaType};base64,${a.image.data}` } : {}), ...(a.id ? { id: a.id } : {}), ...(a.kind === "image" ? { own: true } : {}) });
-export const shownSaved = (a: SavedAttachment): ShownAttachment => ({ ...(a.title ? { title: a.title } : {}), ...(a.text ? { text: a.text } : {}), ...(a.image ? { saved: a.image } : {}), ...(a.id ? { id: a.id } : {}), ...(a.kind === "image" ? { own: true } : {}) });
+export const shownOf = (a: ChatAttachment): ShownAttachment => ({ ...(a.title ? { title: a.title } : {}), ...(a.text ? { text: a.text } : {}), ...(a.image ? { src: `data:${a.image.mediaType};base64,${a.image.data}` } : {}), ...(a.video ? { film: `data:${a.video.mediaType};base64,${a.video.data}` } : {}), ...(a.id ? { id: a.id } : {}), ...(a.kind === "image" ? { own: true } : {}) });
+export const shownSaved = (a: SavedAttachment): ShownAttachment => ({ ...(a.title ? { title: a.title } : {}), ...(a.text ? { text: a.text } : {}), ...(a.image ? { saved: a.image } : {}), ...(a.video ? { filmSaved: a.video } : {}), ...(a.id ? { id: a.id } : {}), ...(a.kind === "image" ? { own: true } : {}) });
 
 /** `key`: what was open when it was written (the app's `historyKey`). `held`: it goes only when the person sends it; `why`. */
 export interface Queued { text: string; key?: unknown; held?: boolean; why?: string }
@@ -150,6 +151,9 @@ export interface ChatStore {
   attachInk(list: ChatAttachment[]): void;
   /** Add the person's own images to the next message (D0144): scaled, codes read, EXIF location removed. */
   addImages(files: Blob[], source: NonNullable<ChatAttachment["source"]>): Promise<void>;
+  /** A video from the camera (Q0390): its pictures on one sheet for the AI, and the video itself. */
+  /** With these photos: all of it or nothing, and then why. `only`: in place of what waits. */
+  addVideo(v: Video, photos: Blob[], only: boolean): Promise<string | undefined>;
   /** How many of these are being read. */
   reading: number;
 }
@@ -284,7 +288,11 @@ export function createChatStore(o: { onCodes?: (codes: NonNullable<ChatAttachmen
     },
     attachInk(list) {
       const now = new Set(list.flatMap((a) => a.overlays ?? []));
-      store.pending = [...store.pending.filter((a) => !a.overlays?.some((x) => now.has(x))), ...list].slice(-8);
+      // What the person added never makes room for ink: ink that doesn't fit is left out, and that is said.
+      let all = store.pending.filter((a) => !a.overlays?.some((x) => now.has(x))), left = 0;
+      for (const a of list) if (tooMuch([...all, a])) left++; else all = [...all, a];
+      store.pending = all;
+      if (left) store.items = [...store.items, { kind: "info", text: `${left === 1 ? "A drawing" : `${left} drawings`} didn't fit into this message. Say so in the next one, and it can look at them.` }];
       store.set(store.items);
     },
     reading: 0,
@@ -294,8 +302,13 @@ export function createChatStore(o: { onCodes?: (codes: NonNullable<ChatAttachmen
         try {
           const isPdf = f.type === "application/pdf" || /\.pdf$/i.test((f as File).name ?? "");
           const p = isPdf ? await preparePdf(f as File, src) : await prepareImage(f, src, (f as File).name);
+          const why = tooMuch([...store.pending, p.attachment]);
+          if (why) {
+            store.set([...store.items, { kind: "error", text: `${p.attachment.title ?? "A file"} wasn't added. ${why} Send what waits first.` }]);
+            continue;
+          }
           if (p.gps) store.removedGps.set(p.attachment, p.gps);
-          store.pending = [...store.pending, p.attachment].slice(-8);
+          store.pending = [...store.pending, p.attachment];
           store.set(store.items);
           if (p.attachment.codes?.length) o.onCodes?.(p.attachment.codes);
         } catch (e) {
@@ -304,10 +317,33 @@ export function createChatStore(o: { onCodes?: (codes: NonNullable<ChatAttachmen
       }
       store.reading--;
     },
+    async addVideo(v, photos, only) {
+      store.reading++;
+      try {
+        const list = [await prepareVideo(v)];
+        for (const [i, p] of photos.entries()) list.push((await prepareImage(p, "camera", `Photo ${i + 1}`)).attachment);
+        const now = only ? [] : store.pending, why = tooMuch([...now, ...list]);
+        if (why) return why;
+        store.pending = [...now, ...list];
+        store.set(store.items);
+        return undefined;
+      } finally {
+        store.reading--;
+      }
+    },
   };
   // Also while no chat is drawn.
   store.kept = keepChat(store);
   return store;
+}
+
+/** What goes with one message: so many things, and as sent so much. A server takes 16 MB at once from a person, words and all. One thing alone is measured by its own limit. */
+export const TOGETHER = 8;
+const TOGETHER_MOST = 15_000_000;
+const sizeOf = (a: ChatAttachment): number => (a.image?.data.length ?? 0) + (a.video?.data.length ?? 0) + (a.file?.data.length ?? 0);
+export function tooMuch(l: readonly ChatAttachment[]): string | undefined {
+  if (l.length > TOGETHER) return `At most ${TOGETHER} things go with one message.`;
+  return l.length > 1 && l.reduce((n, a) => n + sizeOf(a), 0) > TOGETHER_MOST ? "That is too large for one message." : undefined;
 }
 
 const GO_ON = "Go on where you stopped: ";

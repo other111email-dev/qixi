@@ -73,6 +73,8 @@ export interface RoomMessage {
   /** What the agent's helpers did, one line each. */
   helpers?: string[];
   calls?: RoomCall[];
+  /** The reader blocked its writer (Q0420): folded, never left out. To the reader's agent without its words (`withheld` too). */
+  blocked?: true;
   /** Taken back: words and files are gone. */
   removed?: true;
   /** The reader may take it back. */
