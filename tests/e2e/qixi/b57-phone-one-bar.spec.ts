@@ -196,18 +196,29 @@ test("the first step: with no cell open, one picked in Files is what is seen", a
   await p.context().close();
 });
 
-test("the talk lies over the drawing: two bubbles, a question with its buttons, and touches go past them", async ({ browser }) => {
+test("the talk lies over the drawing: the newest line in sight, the rest by scrolling, a question with its buttons, and touches go past them", async ({ browser }) => {
   test.setTimeout(150_000);
   const p = await open(browser, "zhinu", [390, 780]);
   await say(p, [{ kind: "user", text: "first" }, { kind: "text", text: "second" }, { kind: "tool", id: "t", name: "check_cell", args: {}, result: { text: "ok" } }, { kind: "text", text: `third ${"and more of it ".repeat(60)}` }]);
   const list = p.locator(".phone-foot .chat:not([hidden]) .chat-list");
   await expect(list.getByText("second")).toBeVisible();
-  await expect(list.getByText("first")).toBeHidden();
+  const lines = () => list.evaluate((e) => ({ high: e.clientHeight, all: e.scrollHeight, left: Math.round(e.scrollHeight - e.scrollTop - e.clientHeight) }));
+  await expect.poll(lines).toMatchObject({ left: 0 });
   const long = list.locator("> *").filter({ hasText: /^third/ });
-  expect((await long.boundingBox())!.height).toBeLessThan(110);
+  // Low, however much is said; the end of the newest is what is seen, whole; a swipe brings what was before.
+  const at = await lines();
+  expect(at.high).toBeLessThanOrEqual(300);
+  expect(at.all).toBeGreaterThan(at.high);
+  await expect(list.getByText("first")).not.toBeInViewport();
+  await list.evaluate((e) => { e.scrollTop = 0; });
+  await expect(list.getByText("first")).toBeInViewport();
+  await say(p, [{ kind: "text", text: "newest" }]);
+  await expect(list.getByText("newest")).toBeInViewport();
+  await expect.poll(lines).toMatchObject({ left: 0 });
+  await list.evaluate((e) => { e.scrollTop = e.scrollHeight - e.clientHeight - 80; });
   // Beside a bubble the finger reaches the drawing.
   const b = (await long.boundingBox())!;
-  expect(await p.evaluate(([x, y]) => document.elementFromPoint(x!, y!)?.matches("canvas"), [385, b.y + b.height / 2])).toBe(true);
+  expect(await p.evaluate(([x, y]) => document.elementFromPoint(x!, y!)?.matches("canvas"), [385, (await list.boundingBox())!.y + 60])).toBe(true);
 
   await p.getByRole("button", { name: "Hide talk" }).tap();
   await expect(list.getByText("second")).toBeHidden();
@@ -286,6 +297,18 @@ test("the talk lies over the drawing: two bubbles, a question with its buttons, 
   await expect(p.locator(".phone-chat-head")).toBeVisible();
   await expect(list.getByText("first")).toBeVisible();
   await expect(box(p)).toHaveValue("half a sent");
+  await p.context().close();
+});
+
+test("a pin found on a phone is shown where it was looked for: no other window comes to the front", async ({ browser }) => {
+  const p = await open(browser, "zhinu", [390, 780]);
+  await p.evaluate(() => window.dispatchEvent(new CustomEvent("zhinu-find")));
+  const box = p.getByLabel("Find a part, pin or net");
+  await box.first().fill("R1.1");
+  await box.first().press("Enter");
+  await p.waitForTimeout(1500); // the layout used to come after half a second
+  await expect(tools(p).getByRole("button", { name: /^Windows: Schematic/ })).toBeVisible();
+  await expect(drawing(p, "zhinu")).toBeVisible();
   await p.context().close();
 });
 

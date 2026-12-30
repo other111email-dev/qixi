@@ -202,7 +202,7 @@ export const CIRCUIT_TOOLS: ToolDef[] = [
   {
     name: "make_box",
     description:
-      "Makes a solid block or plate in 3D, in millimetres, as a new mechanical part, in one call: optional round holes straight through it. It opens in the person's 3D window by itself; nothing has to be looked up or checked before or after. " +
+      "Makes a solid block, cube or plate in 3D, in millimetres, in one call: optional round holes straight through it. In a new cell of its own, or with `cell` in one that is there (any cell can have a 3D view, one with a schematic too). It opens in the person's 3D window by itself; nothing has to be looked up or checked before or after. " +
       "For any other shape, a hollow box or a change to a part, find_tools niulang.",
     input: z.object({
       name: z.string().min(1).max(80).describe("What the person would call it"),
@@ -211,20 +211,23 @@ export const CIRCUIT_TOOLS: ToolDef[] = [
       height: z.number().positive().describe("mm, up"),
       holes: z.array(z.object({ x: z.number(), y: z.number(), diameter: z.number().positive() })).max(200).optional().describe("Centres in mm from the middle of the block"),
       project: z.string().optional().describe("The project's folder it goes in; without it a project of its own"),
+      cell: z.string().optional().describe("A cell that is there, by its id: the block goes into its 3D view as a body of its own. Without it a new cell is made"),
       why: z.string().optional(),
     }) as unknown as ToolDef["input"],
-    run: (async (a: { name: string; width: number; depth: number; height: number; holes?: { x: number; y: number; diameter: number }[]; project?: string; why?: string }, ctx: ToolContext) => {
+    run: (async (a: { cell?: string; name: string; width: number; depth: number; height: number; holes?: { x: number; y: number; diameter: number }[]; project?: string; why?: string }, ctx: ToolContext) => {
       for (const h of a.holes ?? []) {
         const r = h.diameter / 2;
         if (Math.abs(h.x) + r >= a.width / 2 || Math.abs(h.y) + r >= a.depth / 2) throw new Error(`The hole of ${h.diameter} mm at (${h.x}, ${h.y}) isn't wholly inside the block, which goes from ${-a.width / 2} to ${a.width / 2} and from ${-a.depth / 2} to ${a.depth / 2} mm: nothing was made. x and y are from the middle of the block. Mend it, or ask the person`);
       }
       const there = new Set([...(await ctx.call("cells.list", {})).map((c) => c.id), ...(await ctx.call("projects.list", {}).catch(() => [])).flatMap((p) => p.items)].flatMap((x) => x.split("/")));
+      const into = a.cell?.trim().split("/").at(-1);
+      if (into && !there.has(into)) throw new Error(`There is no cell "${a.cell}": nothing was made. Leave cell out to make a new one, or take an id from list_cells`);
       const base = a.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "part";
       // Two cells of one name in a project are nobody's friend (cell-there.ts), and asking again costs a request: the next free name, said.
       let cell = base, title = a.name;
-      for (let n = 2; there.has(cell); n++) (cell = `${base}-${n}`), (title = `${a.name} ${n}`);
+      for (let n = 2; !into && there.has(cell); n++) (cell = `${base}-${n}`), (title = `${a.name} ${n}`);
       const args = {
-        cell, cellTitle: title, length: a.height, ...(a.project ? { project: a.project } : {}), ...(a.why ? { reason: a.why } : {}),
+        ...(into ? { cell: into, newBody: true, title: a.name } : { cell, cellTitle: title }), length: a.height, ...(a.project && !into ? { project: a.project } : {}), ...(a.why ? { reason: a.why } : {}),
         // Its middle at the origin.
         rectangle: { width: a.width, height: a.depth, at: [-a.width / 2, -a.depth / 2] as [number, number], ...(a.holes?.length ? { holes: a.holes.map((h) => ({ center: [h.x, h.y] as [number, number], diameter: h.diameter })) } : {}) },
       };

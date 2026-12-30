@@ -5,7 +5,6 @@
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { lazyPanel } from "../lazy-panel.tsx";
 import { aboutKb, kbPage, type KbWindowAsk, openKbWindow, PAUSED, useKbHere, useKbs, useKbWindow, whoIsIn } from "./kbs.ts";
-import { NewDevices } from "./NewDevices.tsx";
 import { makeOwn } from "./own.ts";
 
 const KbWindow = lazyPanel(() => import("./KbWindow.tsx"), "KbWindow", null);
@@ -34,7 +33,6 @@ export function KbRow() {
   const go = (f: () => void) => () => (setOpen(false), setError(""), f());
   return (
     <>
-      <NewDevices />
       {here && (
         <div ref={box} className="kb-switch" onKeyDown={keys}>
           <button ref={button} type="button" className="kb-row" aria-haspopup="menu" aria-expanded={open} title="The knowledge base you are in: click for the others" onClick={() => setOpen((o) => !o)}>

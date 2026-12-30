@@ -1,7 +1,7 @@
 /**
  * Another browser signed in as this person (Qixi Q0117, Q0290). One that came by their own Google or GitHub account is only said. About any other
  * they are asked, since on a server somebody else can make a link in anybody's name. "It wasn't me" first says all that ends with it. A browser
- * that is new itself only says it. Above the Files window, and in Your account.
+ * that is new itself only says it. In Your account and nowhere else (Ben, 2026-12-30).
  */
 import { type KbsAsk, type KbsMine, SERVICE_NAME } from "@zhinu/core";
 import { useState } from "react";

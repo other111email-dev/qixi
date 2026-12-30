@@ -234,7 +234,7 @@ export function connect(o: Options): Client {
     for (let tries = 0; !all.signal.aborted; ) {
       if (Date.now() - lookedAt > (looks.some((l) => l.state === "ready") ? 600_000 : 30_000)) void look();
       try {
-        const body: NextRequest = { v: CONNECT_VERSION, run, program: PROGRAM, jobs: [...jobs.keys()], ais: looks.map(({ ai, state }) => ({ ai, state })) };
+        const body: NextRequest = { v: CONNECT_VERSION, run, program: PROGRAM, jobs: [...jobs.keys()], ais: looks.map(({ ai, state, model }) => ({ ai, state, ...(model && { model: model.replace(/[^\p{L}\p{N}\p{P} ]/gu, "").trim().slice(0, 60) }) })) };
         const r = (await post(link.qixi + CONNECT_PATHS.next, link.link, body, all.signal, CONNECT_LIMITS.holdMs + 15_000)) as NextReply;
         if (!connected) o.log(`Connected to ${link.qixi} as ${link.person}.`);
         connected = true;

@@ -1912,7 +1912,7 @@ export function bodyCommands(ctx: BodyContext) {
     if (!it) {
       if (!/^[a-z0-9][a-z0-9-]*$/.test(item)) throw new Error(`a new item's id is lowercase letters, digits and dashes ("${item}" isn't)`);
       const surfaceStart = draft.feature === "surface-extrude" || draft.feature === "surface-revolve" || ((draft.feature === "fill" || draft.feature === "ruled" || draft.feature === "boundary") && !JSON.stringify(draft).includes('"surface"'));
-      if (draft.feature !== "pad" && draft.feature !== "revolve" && draft.feature !== "base-flange" && draft.feature !== "frame" && !(draft.feature === "boolean" && draft.operation === "join") && !((draft.feature === "loft" || draft.feature === "sweep") && !draft.subtractive) && !surfaceStart) throw new Error(`a new part starts with a pad, a revolve, a loft, a sweep, a frame or a surface from a sketch (a ${draft.feature}${draft.feature === "loft" ? " that cuts" : ""} needs a solid or a surface to work on)`);
+      if (draft.feature !== "pad" && draft.feature !== "revolve" && draft.feature !== "base-flange" && draft.feature !== "frame" && !(draft.feature === "boolean" && draft.operation === "join") && !((draft.feature === "loft" || draft.feature === "sweep") && !draft.subtractive) && !surfaceStart) throw new Error(`a new part starts with a pad, a revolve, a loft, a sweep, a frame or a surface from a sketch (a ${draft.feature}${draft.feature === "loft" ? " that cuts" : ""} needs a solid or a surface to work on). Start with niulang_pad, or make_box for a plain block`);
       // A new part goes into a project (Niulang D0115): the one asked for, else its own.
       const made = newNamedDir(ctx.root, d, item, { ...(project ? { project } : {}), title: itemTitle?.trim() || item, by, named: !!named, as: "part" });
       try {
@@ -2439,7 +2439,7 @@ export function bodyCommands(ctx: BodyContext) {
   const get: H<"body.get"> = async ({ body, item }) => {
     const { data: d } = await ctx.open();
     const id = body ?? [...d.trees.values()].find((t) => t.item === item)?.value.body;
-    if (!id) throw new NotFound(item ? `${item} has no body with features` : "say which body (or item)");
+    if (!id) throw new NotFound(item ? `${item} has no 3D body yet. Any cell can have one: niulang_pad with this cell (or make_box with cell) starts it` : "say which body (or item)");
     return view(d, id);
   };
 

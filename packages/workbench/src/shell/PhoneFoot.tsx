@@ -347,7 +347,8 @@ function useKeyboardRoom() {
 /** The button's words for one's own chat: who answers there, as in the menu's own list, or that somebody has to be chosen. */
 export function phoneAi(ai: ChatBarState["ai"]): string {
   if (!ai || ai.label === "…") return "AI";
-  return ai.answers ? ai.short.find((x) => x.on)?.label ?? ai.label.split(" · ")[0]! : "Choose AI";
+  const on = ai.short.find((x) => x.on);
+  return ai.answers ? on?.brief ?? on?.label ?? ai.label.split(" · ")[0]! : "Choose AI";
 }
 
 /** The button beside the box: which AI answers, and which chat is written to (Ben, 2026-12-29: "just have two dropdowns"). `news`: something was said while the talk is hidden. */

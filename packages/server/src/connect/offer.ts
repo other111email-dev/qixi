@@ -11,7 +11,7 @@ export function connectFor(env: Record<string, string | undefined> = process.env
 }
 
 /** An owner can make a sign-in link in anybody's name (Q0117). */
-export const NEW_BROWSER = "This browser is new: first say in an earlier one of yours that it is you. Then your computer answers here too";
+export const NEW_BROWSER = "This browser is new: first say in an earlier one of yours, in Your account, that it is you. Then your computer answers here too";
 export const NO_PICTURES = "Pictures, files and marks don't go to your computer's AI yet. Send only words, or choose another AI for this";
 
 /** Before what the program on somebody's computer says itself. */

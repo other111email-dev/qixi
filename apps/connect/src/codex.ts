@@ -11,7 +11,7 @@
  * else is in it only Codex's own packages and caches stay visible; the person's settings, conversations, skills and other
  * sign-ins are covered up, and what is written over them inside is gone afterwards. Nothing of it is read here but the names.
  */
-import { existsSync, lstatSync, mkdirSync, readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { CONNECT_LIMITS } from "../../../packages/core/src/connect-protocol.ts";
 import { ABOUT, blocks, faultOf, findProgram, isScript, json, plain, type Agent, type Answer, type Ask, type Host, type Look, type QixiAccess } from "./agent.ts";
@@ -93,6 +93,7 @@ export function codexSettings(qixi?: QixiAccess): string[] {
   return set.flatMap((s) => ["-c", s]);
 }
 
+const sessionsOf = (host: Host) => join(host.own, "ai/codex/sessions");
 export const codexFolder = (host: Host) => (process.env["CODEX_HOME"]?.startsWith("/") && !host.standIn ? process.env["CODEX_HOME"] : join(host.home, ".codex"));
 
 interface Room {
@@ -244,7 +245,7 @@ export const codex: Agent = {
       const { version, wrong } = await checked(r, codexSettings(), false);
       if (!version) return { ...base, state: "missing", off: "Codex is there but doesn't start." };
       const signed = await runInWall({ ...r, command: ["/ai/codex", ...codexSettings(), "login", "status"], ms: 20_000 });
-      return { ...base, version, state: signed.why === "exit" && signed.code === 0 ? "ready" : "signedOut", ...(wrong && { off: wrong }) };
+      return { ...base, version, state: signed.why === "exit" && signed.code === 0 ? "ready" : "signedOut", ...((m) => (m ? { model: m } : {}))(modelIn(sessionsOf(host))), ...(wrong && { off: wrong }) };
     } finally {
       await r.leave();
     }
@@ -256,22 +257,49 @@ export const codex: Agent = {
     const r = await room(host, found.path);
     if (!r) return { type: "error", kind: "notSignedIn" };
     try {
-      return await answer(r, a);
+      return await answer(r, a, sessionsOf(host));
     } finally {
       await r.leave();
     }
   },
 };
 
+/**
+ * The model of a conversation, or of the one worked in last. `exec --json` names none (exec/src/exec_events.rs, 0.180.0), but Codex
+ * writes it into the conversation's own file for every message: a line `{"type":"turn_context","payload":{"model":…}}` (its shape seen
+ * in files of 0.180.0). Only ours are read, in Qixi Connect's folder, never the person's own; only this field is taken.
+ */
+export function modelIn(sessions: string, conversation?: string): string | undefined {
+  try {
+    // sessions/YYYY/MM/DD/rollout-<time>-<conversation>.jsonl (rollout/src/rollout_file_name.rs)
+    const files = readdirSync(sessions, { recursive: true, encoding: "utf8" }).filter((f) => /rollout-[^/]*\.jsonl$/.test(f) && (!conversation || f.endsWith(`-${conversation}.jsonl`)));
+    const at = files.map((f) => join(sessions, f)).filter((f) => lstatSync(f).isFile()).sort((x, y) => statSync(y).mtimeMs - statSync(x).mtimeMs)[0];
+    if (!at) return undefined;
+    // The last message's is near the end; a long conversation isn't read whole.
+    const size = statSync(at).size, most = 4 * 1024 * 1024, buf = Buffer.alloc(Math.min(size, most)), fd = openSync(at, "r");
+    try {
+      readSync(fd, buf, 0, buf.length, size - buf.length);
+    } finally {
+      closeSync(fd);
+    }
+    const last = buf.toString("utf8").split("\n").filter((l) => l.includes('"turn_context"')).map((l) => json(l)).filter((e) => e?.["type"] === "turn_context").at(-1);
+    const model = (last?.["payload"] as { model?: unknown } | undefined)?.model;
+    return typeof model === "string" && model.trim() ? model.trim().slice(0, 60) : undefined;
+  } catch {
+    return undefined; // not said then
+  }
+}
+
 /** One message, in the room that was made for it. */
-async function answer(r: Room, a: Ask): Promise<Answer> {
+async function answer(r: Room, a: Ask, sessions: string): Promise<Answer> {
   const env = { ...r.env, [KEY_ENV]: a.qixi.key }, settings = codexSettings(a.qixi), secrets = [a.qixi.key];
   const until = Date.now() + a.ms;
   const { wrong } = await checked({ wall: r.wall, env, inside: r.inside }, settings, true, a.signal);
   if (a.signal.aborted) return { type: "error", kind: "stopped" };
   if (wrong) return { type: "error", kind: "failed", says: plain(wrong, secrets) };
 
-  let refused = "", failed = "", answered = false, finished = false;
+  let refused = "", failed = "", answered = false, finished = false, thread = a.conversation, model = "", asked = false;
+  const says = (m: string | undefined) => { if (m && m !== model) a.say({ type: "model", model: (model = m) }); };
   const once = async (conversation?: string) => runInWall({
     wall: r.wall, env, inside: r.inside, ms: Math.max(1, until - Date.now()), signal: a.signal, stdin: a.text,
     // It renews its sign-in before it asks for an answer: what comes of the answer shows that this is over.
@@ -281,15 +309,18 @@ async function answer(r: Room, a: Ask): Promise<Answer> {
       const e = json(l);
       if (!e) return undefined;
       const item = e["item"] as Record<string, any> | undefined;
-      if (e["type"] === "thread.started" && typeof e["thread_id"] === "string") a.say({ type: "conversation", id: e["thread_id"] });
+      if (e["type"] === "thread.started" && typeof e["thread_id"] === "string") a.say({ type: "conversation", id: (thread = e["thread_id"]) });
       else if (e["type"] === "turn.started") a.say({ type: "working" });
       else if (e["type"] === "turn.completed") return (finished = true), "end";
       else if (e["type"] === "turn.failed") return (failed = String(e["error"]?.message ?? "It failed.")), "end";
       else if (e["type"] === "error") failed = String(e["message"] ?? "");
       else if (item && String(e["type"]).startsWith("item.")) {
         const done = e["type"] === "item.completed", id = String(item["id"]);
+        if (!asked) (asked = true), says(modelIn(sessions, thread));
+        // Its maker let another one answer (event_processor_with_jsonl_output.rs: "model rerouted: {} -> {} ({:?})").
+        if (item["type"] === "error") says(/^model rerouted: \S+ -> (\S+)/.exec(String(item["message"] ?? ""))?.[1]?.slice(0, 60));
         if (item["type"] === "mcp_tool_call" && item["server"] === "qixi") {
-          if (e["type"] === "item.started") a.say({ type: "tool", id, name: String(item["tool"]) });
+          if (e["type"] === "item.started") a.say({ type: "tool", id, name: String((item["tool"] === "call_tool" && (item["arguments"] as { name?: unknown } | undefined)?.name) || item["tool"]) });
           else if (done) a.say({ type: "toolDone", id, ok: item["status"] === "completed" && !item["error"] });
         } else if (item["type"] === "agent_message") {
           if (done && typeof item["text"] === "string") for (const text of blocks(item["text"], CONNECT_LIMITS.block)) (answered = true), a.say({ type: "text", text });
