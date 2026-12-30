@@ -34,7 +34,7 @@ import { KeymapCtx, NIULANG_APP_ACTIONS, NiulangHotkeys, niulangKeys, useKeymap,
 import { tabInkKeep } from "./ink-unsaved.ts";
 import { kbInkStore, type KbInkEvents, kbWhiteboardStore, type KbCall, whiteboardItem } from "./stores.ts";
 import { NiulangSettingsCtx, SettingsPanel } from "./settings.tsx";
-import { applyViewCube, connectionLost, followPointing, looksOnly, justReloaded, lazyPanel, narrowWindow, PeopleHere, TaskHere, phoneDock, phoneSide, popOut, usePhoneLayout, useConnectionLost, usePeopleHere, watchLine, watchTyping } from "@qixi/workbench";
+import { AddAiHost, applyViewCube, connectionLost, followPointing, looksOnly, justReloaded, lazyPanel, narrowWindow, PeopleHere, TaskHere, phoneDock, phoneSide, popOut, usePhoneLayout, useConnectionLost, usePeopleHere, watchLine, watchTyping } from "@qixi/workbench";
 // Windows whose code loads the first time they open (batch 41 p2, F20): the library (its own 3D previews) and the
 // Knowledge window; the sketcher and the Drawing window since batch 44.
 const LibraryPanel = lazyPanel(() => import("./library-panel.tsx"), "LibraryPanel");
@@ -361,6 +361,7 @@ function Connected({ client, me, theme }: { client: NiulangClient; me: Actor; th
         {state.error && <div className="nl-error" role="alert"><span className="level-fail">✕</span> {state.error} <button type="button" className="mini" onClick={() => state.setError(undefined)}>×</button></div>}
         <EngineNote client={client} />
         <PhoneNote />
+        <AddAiHost client={client as never} showChat={() => api.current && addWindow(api.current, "chat")} showSettings={() => api.current && addWindow(api.current, "settings")} />
         <div className="body">
           <div className="dock">
             <DockviewReact

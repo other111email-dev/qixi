@@ -3,8 +3,9 @@ import type { ServerResponse } from "node:http";
 import { CONNECT_STATUS, type ConnectRefusal, type ConnectRefusalKind } from "@zhinu/core";
 import { personKey } from "../access/store.ts";
 
-/** Whom whoever runs this server lets use it, by their names in the list of people. Nobody without the setting. */
+/** Whom whoever runs this server lets use it, by their names in the list of people; `*`: everybody on it. Nobody without the setting. */
 export function connectFor(env: Record<string, string | undefined> = process.env): (person: string) => boolean {
+  if (env["QIXI_CONNECT_FOR"]?.split(",").some((n) => n.trim() === "*")) return () => true;
   const names = new Set((env["QIXI_CONNECT_FOR"] ?? "").split(",").filter((n) => n.trim()).map(personKey));
   return (person) => names.has(personKey(person));
 }

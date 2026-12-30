@@ -579,6 +579,7 @@ describe("a person's own computer (Q0270)", () => {
     store.several = true;
     try {
       const { code } = store.setupCode("Mei", store.byToken(cookie["Mei"]!.split("=")[1]!)!.device, true);
+      expect(JSON.parse((await post("/computer/who", { v: 1, code })).body)).toMatchObject({ v: 1, level: "edit" });
       const p = JSON.parse((await post("/computer/pair", { v: 1, code, name: "Laptop" })).body) as { link: string };
       const next = (ms?: number) => post("/computer/next", { v: 1, run: "r1", program: "1", ais: [{ ai: "codex", state: "ready" }], jobs: [] }, p.link, ms);
       // At once: nothing else has told the process of it.

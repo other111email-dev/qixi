@@ -192,7 +192,7 @@ test("the chat's first words, for someone without an AI and for someone who may 
   await ben.getByRole("tab", { name: /^Server/ }).click();
   const kimLink = await invited(ben, "Kim", "Editor"), annLink = await invited(ben, "Ann", "Viewer");
   const kim = await signIn(browser, kimLink), hers = kim.locator(".chat-welcome");
-  await expect(hers).toContainText("Your chat has no AI yet. Choose one in the list at the top of this chat (Choose an AI under the message box opens and closes it): Gemini free with your Google account, a key of your own, or a coding agent of your own (Claude Code, Codex…). Or ask whoever invited you");
+  await expect(hers).toContainText("Your chat has no AI yet. Choose one in the list at the top of this chat (Choose an AI under the message box opens and closes it): Add an AI… for one of your own: Gemini, ChatGPT, Claude, GitHub Copilot or another. Or ask whoever invited you");
   await expect(hers).not.toContainText("choose a model");
   await both(kim, "6-first-words-no-ai");
   const ann = await signIn(browser, annLink), looks = ann.locator(".chat-welcome");
@@ -256,7 +256,7 @@ test("the chat's first words, for someone without an AI and for someone who may 
   const list = ben.locator(".chat").getByRole("combobox", { name: "AI", exact: true });
   // Not a server (Q0059): "this computer" is the owner's. Whatever anybody else has here, they have too (Q0081 point 7).
   await expect(list.locator("optgroup").first()).toHaveAttribute("label", "From this server");
-  await expect(list.locator('optgroup[label="Your own"] option')).toHaveText(["Gemini, free with your Google account", "This computer's own, as set below", "Anthropic API, my key", "OpenAI-compatible, my key", "My own coding agent (Claude Code, Codex…)"]);
+  await expect(list.locator('optgroup[label="Your own"] option')).toHaveText(["This computer's own, as set below", "My own coding agent (Claude Code, Codex…)"]);
   // How the list looks when it is open: a browser's own pop-up isn't in a picture of the page.
   await list.evaluate((l: HTMLSelectElement) => (l.size = 10));
   await ben.locator(".chat").screenshot({ path: `${SHOTS}/list-on-ones-own-computer.png` });

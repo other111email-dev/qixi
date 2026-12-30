@@ -237,8 +237,7 @@ a.mini { text-decoration: none; display: inline-block; }
 .plot-title { font-size: 13px; padding: 0 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 50%; }
 .plot-title .plot-when { font-weight: 400; }
 .plot-foot .plot-hint { font-size: 11.5px; padding-left: 4px; }
-.plot-hint { display: inline-flex; align-items: center; gap: 8px; }
-.plot-hint.alone { flex: none; padding: 4px 10px; font-size: 13px; } .plot-hint.alone > .mini { margin-left: auto; min-height: 40px; }
+.plot-hint.alone { flex: none; padding: 4px 10px; font-size: 13px; }
 .plot-source-menu { z-index: 40; min-width: 200px; }
 .plot-offset { position: absolute; left: 12px; top: 80px; }
 .plot-panel[data-measuring="1"] .u-over { cursor: crosshair; }

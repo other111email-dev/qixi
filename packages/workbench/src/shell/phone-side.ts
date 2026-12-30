@@ -1,7 +1,7 @@
 /** What a phone's page shows (Qixi Q0126, Q0280): which window, which menu; and whether the talk is hidden. */
 import { useSyncExternalStore } from "react";
 import { phoneLayout } from "./narrow.ts";
-import { CHAT_PLACE, FILES_PLACE, leave, type Places, put, resized, type Room, roomOf } from "./phone-places.ts";
+import { CHAT_PLACE, FILES_PLACE, leave, type Places, put } from "./phone-places.ts";
 
 /** Where a phone's page was before it loaded itself again (chat-kept.ts keeps it): its cell, its windows with the one in front, and whether the Chat or the files were seen. */
 export interface PhoneBack {
@@ -11,8 +11,6 @@ export interface PhoneBack {
   chat: boolean;
   files: boolean;
   tucked: boolean;
-  /** All that was seen, where it was two windows. */
-  seen?: string[];
 }
 export interface PhoneSide extends Places {
   /** The Chat window is seen, as `seen` says: set either way. */
@@ -22,18 +20,12 @@ export interface PhoneSide extends Places {
   /** The last messages over the drawing are put away. */
   tucked: boolean;
   menu: "windows" | "tools" | "readers" | undefined;
-  /** Whether two windows have room, and how (Q0281). */
-  room: Room;
-  /** The first one's part of the page, in percent: the divider between two. */
-  cut: number;
   /** Where the drawing tools go: a place in the row at the bottom (UniversalInk.tsx puts them there). */
   ink: HTMLElement | null;
   /** To be put back once its cell is there (PhoneFoot.tsx). */
   back?: PhoneBack | undefined;
 }
-let state: PhoneSide = { seen: [], used: undefined, chat: false, files: false, tucked: false, menu: undefined, ink: null, room: typeof window === "undefined" || !window.innerWidth ? "one" : roomOf(window.innerWidth, window.innerHeight), cut: 50 };
-/** What was seen when there was room for two. */
-let before: Places | undefined;
+let state: PhoneSide = { seen: [], used: undefined, chat: false, files: false, tucked: false, menu: undefined, ink: null };
 const fns = new Set<() => void>();
 const SIDES = [["chat", CHAT_PLACE], ["files", FILES_PLACE]] as const;
 function commit(next: PhoneSide): void {
@@ -60,20 +52,7 @@ export const phoneSide = {
     if (state.seen.includes(id)) commit({ ...state, ...leave(state, id, phoneSide.front?.()) });
   },
   /** How many windows are seen at once. */
-  room: (): number => (state.room === "one" ? 1 : 2),
-  /** The page has another size. */
-  fit(room: Room): void {
-    if (room === state.room) return;
-    const r = resized(state, room === "one" ? 1 : 2, before);
-    before = r.before;
-    commit({ ...state, room, ...r.now });
-  },
-  /** Exactly these: one alone, or two put back. */
-  only(ids: readonly string[], used = ids[0]): void {
-    if (!ids.length) return;
-    before = undefined;
-    commit({ ...state, seen: ids.slice(0, phoneSide.room()), used: ids.slice(0, phoneSide.room()).includes(used!) ? used : ids[0], menu: undefined });
-  },
+  room: (): number => 1,
   /** The dock's window in front (set by phone-dock.ts): what is seen when the Chat or the files are left. */
   front: undefined as (() => string | undefined) | undefined,
   subscribe(f: () => void): () => void {
@@ -105,6 +84,6 @@ export const phoneSide = {
 export function phoneNow(): PhoneBack | undefined {
   if (!phoneLayout()) return undefined;
   // Still being put back: what was there before stands.
-  return state.back ?? { here: phoneSide.here, windows: [], ...phoneSide.windows?.(), chat: state.chat, files: state.files, tucked: state.tucked, ...(state.seen.length > 1 ? { seen: [...state.seen] } : {}) };
+  return state.back ?? { here: phoneSide.here, windows: [], ...phoneSide.windows?.(), chat: state.chat, files: state.files, tucked: state.tucked };
 }
 export const usePhoneSide = (): PhoneSide => useSyncExternalStore(phoneSide.subscribe, phoneSide.get, phoneSide.get);

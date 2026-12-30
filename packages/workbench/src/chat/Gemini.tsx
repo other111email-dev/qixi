@@ -31,7 +31,8 @@ export function Gemini({ client, mine, set, first, close }: { client: Client; mi
   );
 }
 
-function SetUp({ client, mine, set, cancel }: { client: Client; mine: AiMine; set(m: AiMine): void; cancel?: (() => void) | undefined }) {
+/** The two steps. `away`: marks that the person went to Google's page, for the place these steps stand in. */
+export function SetUp({ client, mine, set, cancel, away = geminiAway }: { client: Client; mine: AiMine; set(m: AiMine): void; cancel?: (() => void) | undefined; away?: Pick<typeof geminiAway, "went"> }) {
   // Without a clipboard to read (no https, some browsers) the box is there from the start.
   const [box, setBox] = useState(() => typeof navigator === "undefined" || !navigator.clipboard?.readText);
   const [key, setKey] = useState(""), [keep, setKeep] = useState(mine.own.gemini?.kept ?? true);
@@ -89,7 +90,7 @@ function SetUp({ client, mine, set, cancel }: { client: Client; mine: AiMine; se
       <div className="agent-step">
         <strong>1. Get your key</strong>
         <p>Sign in, press the copy button beside your key, and come back. If you see projects, tap “1 key” beside Default Gemini Project first. No key at all? Press Create API key.</p>
-        <div className="chat-actions" onClick={() => geminiAway.went()}><Out to={KEYS_PAGE} className="primary">Open Google's page</Out></div>
+        <div className="chat-actions" onClick={() => away.went()}><Out to={KEYS_PAGE} className="primary">Open Google's page</Out></div>
       </div>
       <div className="agent-step">
         <strong>2. Paste it here</strong>

@@ -161,7 +161,7 @@ test("back from another app the page is there by itself, with the words, the fil
 
   // Ben, 2026-12-29 07:14: one's own agent chosen, "Test" sent and not sent, the whole chat open, another app, and back.
   await whole(p);
-  await pick(p, "Which AI answers", "Add another…");
+  await pick(p, "Which AI answers", "Manage AIs…");
   await p.getByRole("group", { name: "Which AI answers" }).getByRole("combobox", { name: "AI", exact: true }).selectOption({ label: "My own coding agent (Claude Code, Codex…)" });
   await p.getByRole("button", { name: "Back to the chat" }).tap();
   await box(p).fill("Test");
@@ -212,7 +212,7 @@ test("back from another app the page is there by itself, with the words, the fil
   await pick(p, "Which AI answers", "Sonnet 5.6", { stay: true });
   await expect(sheet(p).getByRole("alert")).toHaveText("Not chosen. There is no connection to Qixi.");
   await shot(p, "no-connection-menu");
-  await pick(p, "Which AI answers", "Add another…");
+  await pick(p, "Which AI answers", "Manage AIs…");
   await p.getByRole("combobox", { name: "AI", exact: true }).selectOption({ label: "No AI" });
   await expect(p.getByRole("group", { name: "Which AI answers" }).getByRole("alert")).toHaveText("There is no connection to Qixi.");
   // The Chat window lies over the page's notice, so it has its own.

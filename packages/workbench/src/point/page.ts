@@ -70,14 +70,14 @@ export const page: Place = {
   shown: () => documents().flatMap((d) => controls(d, seen)),
   windows: () => {
     // Under the Chat or the files none of the dock's is seen.
-    const { chat, files, seen: now } = phoneSide.get(), front = phoneDock.shown(), over = (chat || files) && !now.includes(front?.id ?? "");
-    return phoneDock.windows().map((p) => ({ title: p.title ?? p.id, front: phoneLayout() ? !over && (p === front || now.includes(p.id)) : p.api.isVisible, show: async () => (p.api.setActive(), phoneSide.set({ menu: undefined }), drawn()) })).sort((a, b) => +b.front - +a.front);
+    const { chat, files } = phoneSide.get(), front = chat || files ? undefined : phoneDock.shown();
+    return phoneDock.windows().map((p) => ({ title: p.title ?? p.id, front: phoneLayout() ? p === front : p.api.isVisible, show: async () => (p.api.setActive(), phoneSide.set({ menu: undefined }), drawn()) })).sort((a, b) => +b.front - +a.front);
   },
   behind: () => {
     if (!phoneLayout()) return [];
     const was = phoneSide.get(), out: Behind[] = [];
     const own = (e: Element) => !e.closest("[hidden]");
-    const open = (id: string, menu?: "tools") => () => (phoneSide.see(id, { menu }), drawn()), front = phoneDock.shown(), under = front && (was.chat || was.files) && !was.seen.includes(front.id) ? front : undefined;
+    const open = (id: string, menu?: "tools") => () => (phoneSide.see(id, { menu }), drawn()), under = was.chat || was.files ? phoneDock.shown() : undefined;
     if (was.menu !== "tools") out.push({ what: "the Tools menu at the bottom", holds: () => rowsShown().flatMap((r) => controls(r.host, own, { where: phoneDock.shown()?.title ?? "the window" })), open: under ? open(under.id, "tools") : () => (phoneSide.set({ menu: "tools" }), drawn()) });
     if (under) out.push({ what: `the window ${under.title ?? under.id}`, holds: () => controls(under.group.element, own, { where: under.title ?? under.id }), open: open(under.id) });
     // The chat's own rows are hidden by the styles until it is the window seen.

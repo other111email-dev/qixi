@@ -228,10 +228,10 @@ const SERVICES: Record<SignInService, Service> = {
 // ---- the flow ----
 
 export type Purpose =
-  /** Sign in as whoever has this account linked. */
-  | { for: "signIn" }
+  /** Sign in as whoever has this account linked. `was`: the entry this browser had (Q0290). */
+  | { for: "signIn"; was?: string }
   /** Use an invitation, and link the account. */
-  | { for: "invite"; code: string }
+  | { for: "invite"; code: string; was?: string }
   /** Link the account for the person of a browser that is signed in. */
   | { for: "link"; device: string };
 interface Flow {

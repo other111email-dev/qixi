@@ -81,8 +81,14 @@ it("a browser that is new says of the others, without buttons, and how to go on;
     const { NewDevices } = await import("./NewDevices.tsx");
     const text = await new Response((await prerender(createElement(NewDevices))).prelude).text();
     expect(text).toContain("Firefox on Linux");
-    expect([text.includes("Yes, mine"), text.includes("This browser is new too")]).toEqual([!newHere, !!newHere]);
+    expect([text.includes(">Yes, mine<"), text.includes("This browser is new too")]).toEqual([!newHere, !!newHere]);
   }
+  // Where to say yes, by name where one can answer; or one's own account here.
+  const { whereToSayYes, NewHere } = await import("./NewHere.tsx");
+  expect(whereToSayYes({ ...all, newDevices: [{ ...devices[0]!, may: true }, { id: "d2", label: "Safari on macOS", at: devices[0]!.at, idle: true }] })).toMatch(/^Open Qixi in Firefox on Linux \(signed in [^)]+\), and/);
+  expect(whereToSayYes(undefined)).toMatch(/an earlier browser of yours/);
+  const text = await new Response((await prerender(createElement(NewHere, { kbs: { ...all, newHere: true, provenAt: ["google"] } }))).prelude).text();
+  expect([text.includes("Google"), text.includes("ask the server admin")]).toEqual([true, false]);
   vi.doUnmock("./kbs.ts");
 });
 

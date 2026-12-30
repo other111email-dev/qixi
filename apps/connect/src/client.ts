@@ -2,13 +2,13 @@
 import { randomUUID } from "node:crypto";
 import {
   CONNECT_LIMITS, CONNECT_LINK, CONNECT_PATHS, CONNECT_VERSION,
-  type ConnectAi, type ConnectJob, type ConnectRefusal, type ConnectSaid, type NextReply, type NextRequest, type PairReply, type TellReply,
+  type ConnectAi, type ConnectJob, type ConnectRefusal, type ConnectSaid, type NextReply, type NextRequest, type PairReply, type TellReply, type WhoReply, type WhoRequest,
 } from "../../../packages/core/src/connect-protocol.ts";
 import type { Agent, Host, Look } from "./agent.ts";
 import { shown } from "./shown.ts";
 import { CONVERSATION, forgetLink, knowsConversation, rememberConversation, sameQixi, type Link } from "./store.ts";
 
-export const PROGRAM = "0.1.0";
+export const PROGRAM = "0.2.0";
 
 export class Refused extends Error {
   readonly status: number;
@@ -46,6 +46,17 @@ async function post(address: string, link: string | undefined, body: unknown, si
   throw new Refused(r.status, typeof no?.error === "string" ? no.error : "", typeof no?.says === "string" ? shown(no.says).slice(0, 300) : "", Number(r.headers.get("retry-after")) || 0);
 }
 
+/** Whose a code is, before it is used; undefined: this Qixi doesn't say (an older one). Throws when the code is no good. */
+export async function whose(qixi: string, code: string): Promise<{ person: string; level: "edit" | "look" } | undefined> {
+  try {
+    const w = (await post(qixi + CONNECT_PATHS.who, undefined, { v: CONNECT_VERSION, code } satisfies WhoRequest, new AbortController().signal, 30_000)) as WhoReply;
+    const person = shown(w.person).slice(0, 100);
+    return person ? { person, level: w.level === "look" ? "look" : "edit" } : undefined;
+  } catch (e) {
+    if (e instanceof Refused && [401, 404].includes(e.status) && e.kind !== "code") return undefined;
+    throw e;
+  }
+}
 export async function pair(qixi: string, code: string, name: string): Promise<Link> {
   const p = (await post(qixi + CONNECT_PATHS.pair, undefined, { v: CONNECT_VERSION, code, name }, new AbortController().signal, 30_000)) as PairReply;
   if (!CONNECT_LINK.test(p.link) || typeof p.key !== "string" || !/^[\w.~+/=-]{16,500}$/.test(p.key) || !sameQixi(qixi, p.mcp)) throw new Error("That Qixi answered something this program doesn't understand.");

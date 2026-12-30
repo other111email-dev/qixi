@@ -75,13 +75,13 @@ import { type DeletePlace, OpenDialog, PanelInkTarget, useExplorerDelete } from 
 import { fileEntryOfChoice } from "./open-choice.ts";
 import { UniversalInk } from "./ink/UniversalInk.tsx";
 import type { StepPlace, StepShown } from "@zhinu/core";
-import { cellShown, onCellRenamed, renamedParams, sameCell, useCellVisit } from "./cell-renames.ts";
+import { onCellRenamed, renamedParams, sameCell, useCellVisit } from "./cell-renames.ts";
 import { needsOf, noteOf, planStepWindows, stepWindows, windowsNow } from "./step-windows.ts";
 import { useSimDecor } from "./sim/explorer.ts";
 import type { ToastAction } from "./undo-note.ts";
 import { assemblyWindows, DOCK_APP, dockMemoryOn, layoutToRestore, savableLayout, savedBefore, saveLayoutPatch } from "./dock-memory.ts";
 import { useScopeSharing } from "./scope-sharing.ts";
-import { followPointing, lazyChunk, lazyPanel, useJoinAsks, useSharedAsks } from "@qixi/workbench";
+import { AddAiHost, followPointing, lazyChunk, lazyPanel, useJoinAsks, useSharedAsks } from "@qixi/workbench";
 import { ZhinuPeople } from "./people.tsx";
 // Notes a person's open gestures from the start, for the Plot that loads later (plot-gestures.ts).
 import "./workbench/plot-gestures.ts";
@@ -1596,8 +1596,6 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
     const left = allDrafts().filter((x) => x.place.cell !== src.designId);
     if (left.length) toast(`Not saved yet: ${left.map((x) => `${x.place.name} in ${x.place.cellName}`).join(", ")}. It is kept while this page is open: open that cell and the file again to save it.`);
   }, [src.designId]);
-  // After all above that goes by `sameCell`.
-  useEffect(() => cellShown(src.designId), [src.designId]);
 
   // Roles (D0069): what this page may do; the session enforces it either way.
   const role = roleOf(src.client);
@@ -1678,6 +1676,7 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
         status={src.status}
         kept={kept ? { words: kept, copy: () => void navigator.clipboard.writeText(keptText()).then(() => toast("Copied."), () => toast("The browser didn't allow copying.")) } : undefined}
       />
+      {src.mode === "live" && src.client && <AddAiHost client={src.client} showChat={() => window.dispatchEvent(new CustomEvent("zhinu-panel", { detail: "chat" }))} showSettings={() => window.dispatchEvent(new CustomEvent("zhinu-panel", { detail: "settings" }))} />}
       <div className="body">
         <div className="dock">
           <DockviewReact

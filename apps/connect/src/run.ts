@@ -1,6 +1,6 @@
 /** Runs one agent program inside the wall, with bounds on time and output, and ends it with all it started. */
 import { spawn, type ChildProcess } from "node:child_process";
-import type { Writable } from "node:stream";
+import type { Readable, Writable } from "node:stream";
 import { socketFilter } from "./syscalls.ts";
 import { bwrapPath, wallArgs, type Wall } from "./wall.ts";
 
@@ -24,7 +24,11 @@ export interface Start {
   signal?: AbortSignal;
   /** Each whole line of its output. `"end"`: it has said all it will; it gets a moment to close by itself. */
   line?: (line: string) => "end" | "stop" | undefined;
+  /** The first process inside, by its number out here. */
+  inside?: (pid: number) => void;
 }
+/** Where bubblewrap says who that is: after the filter's place, which stays empty without one. */
+const INFO_FD = 4;
 export interface Ended {
   why: "exit" | "stopped" | "tooLong" | "tooMuch" | "refused";
   code: number | null;
@@ -40,7 +44,7 @@ export function runInWall(o: Start): Promise<Ended> {
     const filter = socketFilter(process.arch);
     if (!filter) return done({ why: "exit", code: null, out: "", err: "no filter for this kind of computer" });
     if (o.signal?.aborted) return done({ why: "stopped", code: null, out: "", err: "" });
-    const child: ChildProcess = spawn(bwrap, [...wallArgs(o.wall), ...o.command], { env: o.env, stdio: ["pipe", "pipe", "pipe", ...(o.wall.desktopSockets ? [] : ["pipe" as const])], shell: false });
+    const child: ChildProcess = spawn(bwrap, ["--info-fd", String(INFO_FD), ...wallArgs(o.wall), ...o.command], { env: o.env, stdio: ["pipe", "pipe", "pipe", o.wall.desktopSockets ? "ignore" : "pipe", "pipe"], shell: false });
     let why: Ended["why"] = "exit", out = "", err = "", rest: Buffer[] = [], restBytes = 0, bytes = 0, over = false, closing: NodeJS.Timeout | undefined;
     // Only ever this child, by Node's own hold on it. bubblewrap's end takes everything inside with it (--die-with-parent, its own process list).
     const end = (w: Ended["why"]) => {
@@ -83,6 +87,11 @@ export function runInWall(o: Start): Promise<Ended> {
     const at3 = child.stdio[3] as Writable | undefined;
     at3?.on("error", () => {});
     at3?.end(filter);
+    let info = "";
+    (child.stdio[INFO_FD] as Readable | undefined)?.on("error", () => {}).on("data", (d: Buffer) => {
+      const pid = /"child-pid": (\d+)/.exec((info += d.toString("latin1")).slice(0, 2000))?.[1];
+      if (pid && Number(pid) > 1) o.inside?.(Number(pid)), (o = { ...o, inside: undefined });
+    });
     child.stdin!.on("error", () => {});
     child.stdin!.end(o.stdin ?? "");
     let finished = false;

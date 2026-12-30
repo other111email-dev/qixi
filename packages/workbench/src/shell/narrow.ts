@@ -55,7 +55,5 @@ export function onLayout(f: () => void): () => void {
   };
 }
 export const usePhoneLayout = (): boolean => useSyncExternalStore(onLayout, phoneLayout, () => false);
-/** Used with a finger first, whatever else it has: a tablet with a pen too. */
-export const fingerFirst = (): boolean => matches(FINGER);
 /** Fingers only: no mouse, pen or touchpad that could hover, so no keys to name either. */
 export const touchOnly = (): boolean => matches(FINGER) && !matches("(any-pointer: fine)");

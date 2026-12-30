@@ -1,14 +1,18 @@
 /** "My computer" (Q0270) from end to end over HTTP, with a stand-in for the program on somebody's computer: who may start something there, that it runs once, and what each secret opens. */
-import { mkdtempSync, readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { type AccessLevel, type Actor, type ChatEvent, connectSession, type ConnectJob, type ConnectSaid, type NextReply, pairingLine, type PairReply, readPairingLine, type SessionClient } from "@zhinu/core";
+import { type AccessLevel, type Actor, type ChatEvent, connectSession, type ConnectJob, type ConnectSaid, type NextReply, pairingLine, type PairReply, readPairingLine, type SessionClient, setupLine } from "@zhinu/core";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { buildConnect, CONNECT_FILE } from "../../../apps/qixi/src/build-connect.ts";
 
+const ROOT = join(import.meta.dirname, "../../..");
 process.env.ZHINU_KB = mkdtempSync(join(tmpdir(), "zhinu-computer-kb-"));
 const CFG = (process.env.ZHINU_CONFIG_DIR = mkdtempSync(join(tmpdir(), "zhinu-computer-cfg-")));
 process.env.ZHINU_FEATURES = "all";
@@ -316,6 +320,11 @@ describe("who may, once more", () => {
       expect(await why(ben.call("ai.program.code", { computer: true }))).toMatch(/This browser is new/);
       expect(await why(ben.call("chat.send", { text: "from a link somebody made" }))).toMatch(/This browser is new/);
       expect(await why(ben.call("ai.choose", { choice: "connect" }))).toMatch(/isn't open to you/);
+      // Said to the person it is offered to, and to nobody else.
+      const mine = await ben.call("ai.mine", {});
+      expect([mine.connect, mine.connectNew]).toEqual([undefined, true]);
+      const others = await ann.call("ai.mine", {});
+      expect([others.connect, others.connectNew]).toEqual([undefined, undefined]);
       expect(p.got).toEqual([]);
     } finally {
       may.mockRestore();
@@ -351,6 +360,61 @@ describe("connecting", () => {
     expect((await post("/computer/end", { v: 1 }, { authorization: `Bearer ${third.link}` })).status).toBe(200);
     expect((await post("/computer/next", {}, { authorization: `Bearer ${third.link}` })).body.error).toBe("ended");
   });
+
+  it("a code says whose it is and can still be used; a wrong one, or an agent's, says nothing (Q0330)", async () => {
+    const { code } = readPairingLine(await line(ben))!, who = (c: string) => post("/computer/who", { v: 1, code: c });
+    expect((await who(code)).body).toEqual({ v: 1, person: "Ben", level: "edit" });
+    expect((await who(code)).status).toBe(200);
+    expect((await who("wrong-wrong-wrong")).body.error).toBe("code");
+    expect((await who((await ann.call("ai.program.code", {})).code)).body.error).toBe("code");
+    expect((await post("/computer/pair", { v: 1, code, name: "Laptop" })).status).toBe(200);
+    expect((await who(code)).body.error).toBe("code");
+  });
+
+  it("with * everybody on this Qixi may connect a computer", async () => {
+    expect(await why(ann.call("ai.program.code", { computer: true }))).toMatch(/doesn't offer/);
+    process.env.QIXI_CONNECT_FOR = "*";
+    try {
+      const p = await pair(ann);
+      expect(p.person).toBe("Ann");
+      await post("/computer/end", { v: 1 }, { authorization: `Bearer ${p.link}` });
+    } finally {
+      process.env.QIXI_CONNECT_FOR = "Ben, Mei";
+    }
+  });
+
+  it("the program is handed out to anybody, with nothing of anybody in it, and is the one that the page names", async () => {
+    const { sha256 } = await buildConnect(ROOT, join(ROOT, "apps/qixi/dist/node", CONNECT_FILE));
+    const r = await fetch(`${base}/computer/setup`), body = Buffer.from(await r.arrayBuffer()), text = body.toString("utf8");
+    expect(r.status).toBe(200);
+    expect(r.headers.get("content-type")).toMatch(/^text\/plain/);
+    expect(createHash("sha256").update(body).digest("hex")).toBe(sha256);
+    const made = await ben.call("ai.program.code", { computer: true });
+    expect(made.setup).toBe(sha256);
+    expect(setupLine(base, made.code, made.setup!)).toContain(`'${base}/computer/setup'`);
+    expect((await ben.call("ai.program.code", {})).setup).toBeUndefined();
+    expect(text).not.toContain(base);
+    expect(text).not.toContain(ROOT);
+    expect((await fetch(`${base}/computer/setup`, { method: "POST" })).status).toBe(405);
+  });
+
+  it("the person's own Codex reaches Qixi's tools through the program, and no more once it is ended", async () => {
+    const p = await pair(ben), home = mkdtempSync(join(tmpdir(), "zhinu-connect-")), own = join(home, ".config/qixi-connect");
+    mkdirSync(own, { recursive: true });
+    writeFileSync(join(own, "link.json"), JSON.stringify({ ...p, qixi: base }), { mode: 0o600 });
+    const c = new Client({ name: "codex-stand-in", version: "1" });
+    await c.connect(new StdioClientTransport({ command: process.execPath, args: [join(ROOT, "apps/connect/src/main.ts"), "mcp"], env: { HOME: home, PATH: "/nowhere" } }) as never);
+    try {
+      expect((await c.listTools()).tools.map((t) => t.name)).toContain("list_cells");
+      const [a, b] = await Promise.all([c.callTool({ name: "list_cells", arguments: {} }), c.callTool({ name: "kb_about", arguments: {} })]);
+      expect(a.isError ?? false).toBe(false);
+      expect(b.content).not.toEqual([]);
+      await post("/computer/end", { v: 1 }, { authorization: `Bearer ${p.link}` });
+      expect(await why(c.listTools())).toMatch(/doesn't let this computer in any more/);
+    } finally {
+      await c.close();
+    }
+  }, 30_000);
 
   it("what is too much, too often or not as agreed is refused", async () => {
     const p = new Program(await pair(ben)), auth = { authorization: `Bearer ${p.p.link}` };

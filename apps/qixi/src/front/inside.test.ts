@@ -15,11 +15,13 @@ import { Gate } from "@zhinu/server/gate";
 import { ServiceSettings } from "@zhinu/server/sign-in-with";
 import { DEFAULT_LIMITS, type ServerMode } from "@zhinu/server/server-mode";
 import { afterAll, beforeAll, expect, it } from "vitest";
+import { buildConnect, CONNECT_FILE } from "../build-connect.ts";
 import { type Front, peopleIn, startFront } from "./front.ts";
 import { type KbEntry, KbList } from "./kbs.ts";
 import { FRONT_FILES, sharedSettingsApart } from "./own-settings.ts";
 import { startProcess } from "./spawn.ts";
 
+const ROOT = join(import.meta.dirname, "../../../..");
 const top = mkdtempSync(join(tmpdir(), "qixi-inside-")), HOST = "qixi.example.com", ORIGIN = `https://${HOST}`;
 const o = { config: join(top, "config"), shared: join(top, "kb"), dir: join(top, "kbs") }, notes = join(top, "notes.txt"), dist = join(top, "dist");
 const server: ServerMode = { origin: ORIGIN, host: HOST, limits: DEFAULT_LIMITS }, PROXY = { host: HOST, "x-forwarded-for": "203.0.113.9", "x-forwarded-proto": "https" };
@@ -105,6 +107,10 @@ const files = (at: string): string[] => (statSync(at).isDirectory() ? readdirSyn
 it("a person's own computer (Q0270): the process hears whose it is and never its link, and only a link gets there", async () => {
   process.env["QIXI_CONNECT_FOR"] = "Mei";
   const { code } = store.setupCode("Mei", store.byToken(cookie["Mei"]!.split("=")[1]!)!.device, true), at = `/k/${team.id}/computer`;
+  // The line for one knowledge base (Q0330): the program itself, and whose the code is.
+  await buildConnect(ROOT, join(ROOT, "apps/qixi/dist/node", CONNECT_FILE));
+  expect(await send(`${at}/setup`, {})).toMatchObject({ status: 200, body: expect.stringMatching(/^#!\/bin\/sh\n# Qixi Connect/) });
+  expect(JSON.parse((await send(`${at}/who`, {}, JSON.stringify({ v: 1, code }))).body)).toMatchObject({ person: "Mei" });
   const paired = JSON.parse((await send(`${at}/pair`, {}, JSON.stringify({ v: 1, code, name: "Laptop" }))).body) as { link: string; key: string; mcp: string };
   expect(paired.mcp).toBe(`${ORIGIN}/k/${team.id}/mcp`);
   secret["Mei's computer"] = paired.link;

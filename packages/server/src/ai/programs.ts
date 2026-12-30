@@ -6,6 +6,7 @@
 import type { AiProgram, AiProgramMethods, Actor } from "@zhinu/core";
 import type { Access, Gate, Standing } from "../access/gate.ts";
 import { connectFor, NEW_BROWSER } from "../connect/offer.ts";
+import { setupFile } from "../connect/setup-file.ts";
 
 type Caller = { actor: Actor; access?: Access };
 type Handlers = { [M in keyof AiProgramMethods]: (p: AiProgramMethods[M]["params"], c: Caller) => AiProgramMethods[M]["result"] };
@@ -38,7 +39,8 @@ export function programHandlers(host: { gate(): Gate | undefined; standing(c: Ca
       if (computer === true && !connectFor()(person)) throw new Error("This Qixi doesn't offer that");
       // Else whoever made a link in this person's name could have their messages sent to a computer of their own.
       if (computer === true && !gate.store.mayAnswer(c.access!.device!)) throw new Error(NEW_BROWSER);
-      return { ...gate.store.setupCode(person, c.access!.device!, computer === true), ...(url ? { url } : {}) };
+      const setup = computer === true ? setupFile()?.sha256 : undefined;
+      return { ...gate.store.setupCode(person, c.access!.device!, computer === true), ...(url ? { url } : {}), ...(setup ? { setup } : {}) };
     },
     "ai.program.end": ({ id }, c) => {
       const { gate, person } = who(c);

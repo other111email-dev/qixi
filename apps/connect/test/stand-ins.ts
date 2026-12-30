@@ -25,13 +25,22 @@ const out = (o) => console.log(JSON.stringify(o));
 const mode = (() => { try { return fs.readFileSync(home + "/version.json", "utf8"); } catch { return ""; } })();
 const set = new Map(args.flatMap((a, i) => (args[i - 1] === "-c" ? [[a.slice(0, a.indexOf("=")), a.slice(a.indexOf("=") + 1)]] : [])));
 const plain = args.filter((a, i) => a !== "-c" && args[i - 1] !== "-c");
-if (plain[0] === "--version") console.log("codex-cli 0.150.0");
+if (plain[0] === "--version") console.log("codex-cli 0.180.0");
 else if (plain[0] === "login") { const inn = fs.existsSync(home + "/auth.json"); console.log(inn ? "Logged in using ChatGPT" : "Not logged in"); process.exit(inn ? 0 : 1); }
 else if (plain[0] === "features") {
   // As codex-rs/cli/src/main.rs prints it; more than 4000 letters, as the real one.
   const rows = [...["shell_tool", "unified_exec", "hooks", "apps", "plugins", "view_image", "multi_agent", "fast_mode", "pets"].map((f) => [f, "stable", true]), ["guardianv2.thread_context", "removed", false], ...Array.from({ length: 80 }, (_, i) => ["some_other_feature_number_" + i, "under development", false])];
   for (const [f, stage, on] of rows) if (!mode.includes("without:" + f)) console.log(f.padEnd(29) + "  " + stage.padEnd(17) + "  " + (mode.includes("on:" + f) || ((f === "unified_exec" || set.get("features." + f) !== "false") && on)));
   if (mode.includes("line:")) console.log(mode.slice(5));
+}
+else if (plain[0] === "mcp" && !set.size) {
+  // As the person types it, outside the wall: its settings file is written anew and takes the old one's name (cli/src/mcp_cmd.rs, utils/path-utils/src/lib.rs).
+  const at = home + "/config.toml", M = "#server ", all = (() => { try { return fs.readFileSync(at, "utf8").split("\\n").filter(Boolean); } catch { return []; } })();
+  const servers = all.filter((l) => l.startsWith(M)).map((l) => JSON.parse(l.slice(M.length))), name = args[2];
+  const save = (list) => { fs.writeFileSync(at + ".new", [...all.filter((l) => !l.startsWith(M)), ...list.map((x) => M + JSON.stringify(x))].join("\\n") + "\\n"); fs.renameSync(at + ".new", at); };
+  if (args[1] === "list") console.log(JSON.stringify(servers));
+  else if (args[1] === "add") save([...servers.filter((x) => x.name !== name), { name, enabled: true, transport: { type: "stdio", command: args[4], args: args.slice(5), env: null } }]);
+  else if (args[1] === "remove") save(servers.filter((x) => x.name !== name));
 }
 else if (plain[0] === "mcp") console.log(JSON.stringify([{ name: "qixi", enabled: set.has("mcp_servers.qixi.url") }, ...(mode.includes("other") ? [{ name: "other", enabled: true }] : [])], null, 2));
 else if (plain[0] === "exec") {
@@ -65,6 +74,14 @@ else if (plain[0] === "exec") {
     });
     h.stdin.write("text('hi')\\n");
   }
+  else if (words === "renew") {
+    // As codex-rs/login/src/auth/storage.rs does: a new file beside it, then its name.
+    fs.writeFileSync(home + "/.auth-x1", "renewed", { mode: 0o600 });
+    fs.renameSync(home + "/.auth-x1", home + "/auth.json");
+    say("Renewed");
+    out({ type: "turn.completed", usage: {} });
+  }
+  else if (words === "slow") setTimeout(() => { say(fs.readdirSync(home).join()); out({ type: "turn.completed", usage: {} }); }, 1500);
   else if (words === "spoil") {
     const tried = {};
     for (const f of ["config.toml", "AGENTS.md", "AGENTS.override.md", "hooks.json", ".env", "environments.toml", "rules/x", "skills/x", "prompts/x", "plugins/x", "memories/x", "agents/x"]) {

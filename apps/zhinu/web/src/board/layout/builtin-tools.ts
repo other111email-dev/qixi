@@ -618,7 +618,7 @@ registerLayoutTool({
   run: (ctx) => void decideProposal(ctx.client, { names: "all", decision: "rejected" }),
 });
 registerLayoutTool({
-  id: "nextProposal", edits: false, title: "Next proposed part", short: "Next", key: "nextProposal", words: ["proposal", "ghost"], strip: ["layout.proposals"],
+  id: "nextProposal", edits: false, title: "Next proposed part", short: "Next", again: true, key: "nextProposal", words: ["proposal", "ghost"], strip: ["layout.proposals"],
   disabled: () => (pendingParts().length ? false : "No proposal waiting"),
   run(ctx) {
     const list = pendingParts();

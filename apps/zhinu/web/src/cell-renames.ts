@@ -18,21 +18,14 @@ export const onCellRenamed = (f: (r: CellRename) => void): (() => void) => {
   return () => void told.delete(f);
 };
 
-let last: CellRename | undefined, arrived = false;
+let last: CellRename | undefined;
 export function cellRenamed(from: string, to: string, guess?: boolean): void {
   if (from === to) return;
   last = { from, to, ...(guess ? { guess } : {}) };
-  arrived = false;
   for (const f of told) f(last);
 }
 /** Whether going from `was` to `now` is the same cell under its new id, not another cell opened. A guess isn't sure to be: nothing is carried over. */
 export const sameCell = (was: string | undefined, now: string | undefined): boolean => was === now || (last !== undefined && !last.guess && last.from === was && last.to === now);
-
-/** The page shows this cell now (App.tsx, once what goes by `sameCell` has looked): a new id is forgotten when the page goes on from it, since its old name may be another cell's by then. */
-export function cellShown(id: string | undefined): void {
-  if (id === last?.to) arrived = true;
-  else if (arrived || id !== last?.from) last = undefined;
-}
 
 /**
  * A number that changes when another cell is opened and stays when the same cell goes on under its new id: what a window

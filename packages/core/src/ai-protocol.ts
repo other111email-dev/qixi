@@ -166,6 +166,8 @@ export interface AiMine {
   programs?: true;
   /** Only where this Qixi offers it to them. */
   connect?: ConnectMine;
+  /** Instead of `connect`: it is offered to them, but not in this browser, which is new (Q0117). */
+  connectNew?: true;
   /** A question sent now would go to a model. */
   ready: boolean;
   /** Where Anthropic keys are sent when the server sends them somewhere else than to Anthropic (ANTHROPIC_BASE_URL). */
@@ -230,7 +232,7 @@ export interface AiProgramMethods {
    * A one-time code for a message that the person's agent sets itself up from (Q0127): it gets a key for it at `/connect`. The key's
    * `id` in the list is the code's then. `url`: as in the others, without it the page's own address.
    */
-  "ai.program.code": { params: { /** For Qixi Connect (Q0270), exchanged at `/computer/pair`. */ computer?: true }; result: { id: string; code: string; expires: string; url?: string } };
+  "ai.program.code": { params: { /** For Qixi Connect (Q0270), exchanged at `/computer/pair`. */ computer?: true }; result: { id: string; code: string; expires: string; url?: string; /** The SHA-256 of the program that this Qixi hands out, for `setupLine` (Q0330); none: it has none to hand out. */ setup?: string } };
   "ai.program.end": { params: { id: string }; result: { programs: AiProgram[]; url?: string } };
 }
 

@@ -107,17 +107,24 @@ test("connected once on the computer, it answers on the phone, and Stop ends it"
 
   const p = await signIn(browser, url, false);
   await expect(p.locator(".conn-live")).toBeVisible({ timeout: 60_000 });
-  const list = p.getByRole("group", { name: "Which AI answers" }), mine = p.getByRole("group", { name: "My computer", exact: true });
+  const list = p.getByRole("group", { name: "Which AI answers" }), mine = p.getByRole("group", { name: "My computer", exact: true }), add = p.getByRole("dialog", { name: "Add an AI" });
   await expect(list).toBeVisible({ timeout: 60_000 });
-  await list.getByRole("combobox", { name: "AI", exact: true }).selectOption({ label: "My computer (Codex, Antigravity)" });
+  await list.getByRole("combobox", { name: "AI", exact: true }).selectOption({ label: "Add an AI…" }); // Q0320
+  await add.getByRole("button", { name: /^ChatGPT/ }).click();
+  await add.getByRole("button", { name: /ChatGPT plan/ }).click();
+  await add.getByRole("button", { name: "Linux", exact: true }).click();
   await shot(p, "computer-1");
-  await mine.getByRole("button", { name: "Connect this computer" }).click();
-  const box = mine.getByLabel("The line for Qixi Connect");
+  await add.getByRole("button", { name: "Copy the line" }).click();
+  await add.getByText("I have Qixi Connect already").click();
+  const box = add.getByLabel("The line for Qixi Connect");
   await expect(box).toHaveValue(new RegExp(`^${BASE}/computer#`));
   await shot(p, "computer-2-line");
   const line = await box.inputValue(), code = line.split("#")[1]!;
   if (PROGRAM) await realProgram(line);
   else void program((await post("/computer/pair", { v: 1, code, name: "Laptop" })) as PairReply);
+  await expect(add.getByRole("status")).toHaveText("ChatGPT is ready", { timeout: 20_000 });
+  await add.getByRole("button", { name: "Start chatting" }).click();
+  await p.locator(".chat-model").click();
   await expect(mine.getByRole("status")).toHaveText("Connected ✓ Codex on your computer answers here.", { timeout: 20_000 });
   await expect(mine.getByRole("list", { name: "Your computers" })).toContainText(PROGRAM ? hostname().slice(0, 60) : "Laptop");
   await shot(p, "computer-3-connected");

@@ -8,9 +8,9 @@ interface Entry { n: number; at: string }
 const entry = (): Entry | undefined => (history.state as { qixiPhone?: Entry } | null)?.qixiPhone;
 const withEntry = (e: Entry) => ({ ...(history.state as object | null), qixiPhone: e });
 
-/** `at`: what is seen. `show`: shows it again, false when it isn't there any more. `room`: how the page is, turned or not. `cell`: the page's, for its address. */
-export function usePhoneBack(at: string | undefined, o: { restoring: boolean; room: string; show(at: string): boolean; cell: string }): void {
-  const now = useRef({ at, ...o }), room = useRef(o.room), begun = useRef(false), n = useRef(0);
+/** `at`: what is seen. `show`: shows it again, false when it isn't there any more. `cell`: the page's, for its address. */
+export function usePhoneBack(at: string | undefined, o: { restoring: boolean; show(at: string): boolean; cell: string }): void {
+  const now = useRef({ at, ...o }), begun = useRef(false), n = useRef(0);
   now.current = { at, ...o };
   useEffect(() => {
     if (!at) return;
@@ -21,19 +21,18 @@ export function usePhoneBack(at: string | undefined, o: { restoring: boolean; ro
       noted = true;
       const e = entry();
       if (e?.at !== at) {
-        // The first window, those put back after a reload, and what a turned page shows, are where this entry is already.
-        if (!begun.current || o.restoring || room.current !== o.room) history.replaceState(withEntry({ n: e?.n ?? 0, at }), "");
+        // The first window, and those put back after a reload, are where this entry is already.
+        if (!begun.current || o.restoring) history.replaceState(withEntry({ n: e?.n ?? 0, at }), "");
         else history.pushState(withEntry({ n: (e?.n ?? n.current) + 1, at }), "");
       }
       n.current = entry()!.n;
-      room.current = o.room;
       if (!o.restoring) begun.current = true;
     };
     const t = setTimeout(note, 120);
     // Whoever touches the page has seen this window: a busy phone may bring the touch before the timer.
     window.addEventListener("pointerdown", note, true);
     return () => (clearTimeout(t), window.removeEventListener("pointerdown", note, true));
-  }, [at, o.restoring, o.room]);
+  }, [at, o.restoring]);
   useEffect(() => {
     const on = () => {
       const e = entry(), was = n.current, { at: seen, show, cell } = now.current;
