@@ -11,7 +11,5 @@ export async function pickAi(ai: Pick<AiShort, "pick">): Promise<string | undefi
   const { rooms } = chatBar.get();
   if (rooms?.room !== room || phoneSide.get().menu !== menu) return undefined;
   rooms?.open(undefined);
-  // Not ready yet: what is still to do stands in the Chat window's list (Q0210).
-  if (r.setUp) chatBar.get().ai?.choose(), phoneSide.set({ chat: true, menu: undefined });
   return undefined;
 }

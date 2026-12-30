@@ -10,7 +10,7 @@ import { type Browser, expect, type Page, test } from "@playwright/test";
 import { type Stub, STUB_KEY, stubAi } from "../../../packages/server/src/ai/stub.ts";
 import { endServer } from "../end-server.ts";
 import { e2eTmp } from "../run-tmp.ts";
-import { goTo, pick, rows } from "../phone-menus.ts";
+import { goTo, pick, rows, yourAis } from "../phone-menus.ts";
 
 const PORT = Number(process.env.QIXI_E2E_PORT ?? 5208) + 7, BASE = `http://localhost:${PORT}`, SHOTS = process.env.ZHINU_SHOTS;
 let server: ChildProcess | undefined, stub: Stub | undefined, link = "";
@@ -135,25 +135,26 @@ test("a tester picks the AI beside the box, is shown round, and isn't sent to a 
   await expect(chatRows).toHaveCount(0);
   await expect(sheet).toBeVisible();
   const aiRows = await rows(p, "Which AI answers");
-  expect(await aiRows.allTextContents()).toEqual(["Sonnet 5.6", "Add an AI…", "Manage AIs…"]);
+  expect(await aiRows.allTextContents()).toEqual(["Sonnet 5.6", "No AI", "Set up AIs…"]);
   for (const r of await aiRows.all()) expect((await r.boundingBox())!.height).toBeGreaterThanOrEqual(43.5);
   await shot(p, "ai-rows");
-  await pick(p, "Which AI answers", "Manage AIs…");
+  // Its last row leads to Your account, where they are set up (Q0370), and one's own agent says where to do that.
+  await (await yourAis(p)).getByRole("button", { name: "Add an AI…" }).tap();
+  const add = p.getByRole("dialog", { name: "Add an AI" });
+  await add.getByRole("button", { name: /^GitHub Copilot/ }).tap();
+  await expect(add).toContainText("Open localhost");
+  await expect(add.getByRole("button", { name: "Copy the message" })).toHaveCount(0);
+  await shot(p, "own-agent");
+  await add.getByRole("button", { name: "Show the setup here anyway" }).tap();
+  await expect(add.getByRole("button", { name: "Copy the message" })).toBeVisible();
+  await shot(p, "own-agent-setup");
+  await add.getByRole("button", { name: "Close" }).tap();
+  await goTo(p, "Chat");
+  await pick(p, "Which AI answers", "No AI");
   const list = p.getByRole("group", { name: "Which AI answers" });
-  await list.getByRole("combobox", { name: "AI", exact: true }).selectOption({ label: "My own coding agent (Claude Code, Codex…)" });
-  const own = p.getByRole("group", { name: "Your own coding agent" });
-  await expect(own).toContainText("Have one? Open localhost");
+  await expect(list).toBeVisible();
   // What the box says without an AI for it fits a phone (Ben, 2026-12-29: it was cut off at "You chat in your own coding").
   await expect(p.getByRole("textbox", { name: "Message" }).filter({ visible: true })).toHaveAttribute("placeholder", "Choose an AI to chat");
-  await expect(own.getByRole("button", { name: "Copy setup message" })).toHaveCount(0);
-  await shot(p, "own-agent");
-  const show = own.getByRole("button", { name: "Show the setup here anyway" });
-  await show.scrollIntoViewIfNeeded();
-  await show.tap();
-  await expect(own.getByRole("button", { name: "Copy setup message" })).toBeVisible();
-  // The list scrolls as one: nothing in it is a second box with its own cut edge.
-  expect(await own.evaluate((e) => e.scrollHeight - e.clientHeight)).toBeLessThan(2);
-  await shot(p, "own-agent-setup");
   // What stands in the list stays when a room is opened; with another window seen nothing of it lies over the drawing.
   const close = p.getByRole("button", { name: "Back to the chat" });
   // The button beside the box is there in the Chat window too, and which AI isn't said a second time under the box.
@@ -170,7 +171,7 @@ test("a tester picks the AI beside the box, is shown round, and isn't sent to a 
   await wide(p, "whole-chat-list-rooms", listed);
   await chats.getByRole("button", { name: "Only me" }).tap();
   await chats.getByRole("button", { name: "Close the list of chats" }).tap();
-  await expect(own.getByRole("button", { name: "Copy setup message" })).toBeVisible();
+  await expect(list).toBeVisible();
   await goTo(p, "Schematic");
   await expect(close).toBeHidden();
   await shot(p, "closed-while-choosing");
@@ -179,7 +180,7 @@ test("a tester picks the AI beside the box, is shown round, and isn't sent to a 
   // The list lies over the conversation: Close, said in words, puts it away.
   await close.tap();
   await expect(list).toHaveCount(0);
-  // One's own agent doesn't read this box: what was written goes to the server's AI with one tap, and nothing lies over the answer.
+  // Nobody answers now: what was written goes to the server's AI with one tap, and nothing lies over the answer.
   const box = p.getByRole("textbox", { name: "Message" }).filter({ visible: true });
   await box.fill("what is this?");
   await p.getByRole("button", { name: "Send", exact: true }).tap();

@@ -48,6 +48,7 @@ test("names over messages, a short button, no microphone, and see-through bubble
   await p.goto("/niulang/?item=ecc83-enclosure");
   await expect(p.getByTestId("viewer").first()).toHaveAttribute("data-loaded", /^[1-9]/, { timeout: 60_000 });
   const html = p.locator("html");
+  await expect(p.locator(".chat-input .mic").filter({ visible: true })).toHaveCount(1); // the preferences are here
   await expect(html).not.toHaveAttribute("data-clear-talk"); // only the schematic was chosen
   await goTo(p, "Your account");
   await part.getByRole("checkbox", { name: "3D" }).check();

@@ -184,7 +184,6 @@ export const showCombo = (c: string) => {
   return parts.map((p) => (p.length <= 1 ? p.toUpperCase() : p[0]!.toUpperCase() + p.slice(1))).join("+");
 };
 
-/** Per-person preferences kept by the session server (D0035). */
 /** The windows a phone's talk can be see-through over (`Prefs.clearTalk`), by the dock's names for them; what isn't listed is "other". */
 export const TALK_WINDOWS = [
   { id: "schematic", label: "Schematic", panels: ["schematic"] },
@@ -199,6 +198,7 @@ export const TALK_WINDOWS = [
 ] as const;
 export type TalkWindow = (typeof TALK_WINDOWS)[number]["id"];
 
+/** Per-person preferences kept by the session server (D0035). */
 export interface Prefs {
   /**
    * Symbol style for parts placed from the generic library (batch 14 item 19, D0331): "ansi" (zigzag

@@ -159,10 +159,9 @@ test("back from another app the page is there by itself, with the words, the fil
   await p.goto(`${BASE}/?design=knob-dimmer`);
   await expect(p.locator('.app[data-design="knob-dimmer"]')).toBeVisible({ timeout: 60_000 });
 
-  // Ben, 2026-12-29 07:14: one's own agent chosen, "Test" sent and not sent, the whole chat open, another app, and back.
+  // Ben, 2026-12-29 07:14: an AI that can't answer chosen, "Test" sent and not sent, the whole chat open, another app, and back.
   await whole(p);
-  await pick(p, "Which AI answers", "Manage AIs…");
-  await p.getByRole("group", { name: "Which AI answers" }).getByRole("combobox", { name: "AI", exact: true }).selectOption({ label: "My own coding agent (Claude Code, Codex…)" });
+  await pick(p, "Which AI answers", "No AI");
   await p.getByRole("button", { name: "Back to the chat" }).tap();
   await box(p).fill("Test");
   await p.getByRole("button", { name: "Send", exact: true }).tap();
@@ -206,15 +205,14 @@ test("back from another app the page is there by itself, with the words, the fil
   await expect(box(p)).toHaveValue("");
   await expect.poll(async () => (await rpc.call("rooms.read", { room: thread })).messages.map((m) => [m.text, m.files?.length ?? 0])).toEqual([["M3, as in the file", 1]]);
 
-  // No connection, in sight: choosing an AI says so where it was chosen, in the menu and in the list.
+  // No connection, in sight: choosing an AI says so where it was chosen.
   net(false);
   await cut();
   await pick(p, "Which AI answers", "Sonnet 5.6", { stay: true });
   await expect(sheet(p).getByRole("alert")).toHaveText("Not chosen. There is no connection to Qixi.");
   await shot(p, "no-connection-menu");
-  await pick(p, "Which AI answers", "Manage AIs…");
-  await p.getByRole("combobox", { name: "AI", exact: true }).selectOption({ label: "No AI" });
-  await expect(p.getByRole("group", { name: "Which AI answers" }).getByRole("alert")).toHaveText("There is no connection to Qixi.");
+  await who(p).tap();
+  await goTo(p, "Chat");
   // The Chat window lies over the page's notice, so it has its own.
   const note = p.getByTestId("connection-note-chat");
   await expect(note).toBeInViewport();

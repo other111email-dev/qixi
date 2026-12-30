@@ -277,14 +277,10 @@ test("the talk lies over the drawing: the newest line in sight, the rest by scro
   }, ["/src/chat-host.ts", { id: "ask-2", tool: "Bash", title: "ls", offers: ["allow", "deny"], at: new Date().toISOString() }] as const);
   expect(pressed).toEqual({ early: false, later: true });
 
-  // Which AI answers is behind the same button; its last row opens the Chat window with the whole choice.
-  await pick(p, "Which AI answers", "Manage AIs…");
-  const all = p.getByRole("button", { name: "Back to the chat" });
-  await expect(p.locator(".phone-chat-head")).toBeVisible();
-  await expect(all).toBeVisible();
+  // Which AI answers is behind the same button; its last row leads to where they are set up (Q0370).
+  await pick(p, "Which AI answers", "Set up AIs…");
+  await expect(p.getByRole("region", { name: "Your AIs" })).toBeInViewport();
   if (SHOTS) await p.screenshot({ path: `${SHOTS}/which-ai.png` });
-  await all.tap();
-  await expect(all).toHaveCount(0);
   await goTo(p, "Schematic");
 
   // Tasks is a list in the Chat window, with its count; another window is back at the line to write in.

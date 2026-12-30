@@ -11,10 +11,9 @@ import { type GeminiStub, REFUSALS, stubGemini } from "../../../packages/server/
 import { STUB_KEY } from "../../../packages/server/src/ai/stub.ts";
 import { endServer } from "../end-server.ts";
 import { e2eTmp } from "../run-tmp.ts";
-import { goTo, pick, rows } from "../phone-menus.ts";
+import { addAi, goTo, rows, yourAis } from "../phone-menus.ts";
 
 const PORT = Number(process.env.QIXI_E2E_PORT ?? 5208) + 24, BASE = `http://localhost:${PORT}`, SHOTS = process.env.ZHINU_SHOTS;
-const ADD = "Add an AI…";
 /** From the first question to the two steps (Q0320). */
 const toSteps = async (p: Page) => {
   const d = p.getByRole("dialog", { name: "Add an AI" });
@@ -84,11 +83,11 @@ const fits = (p: Page, at = p.getByRole("dialog", { name: "Add an AI" })) => at.
 test("on a phone: chosen beside the box, two steps, back from Google's page, and the first answer", async ({ browser }) => {
   test.setTimeout(180_000);
   const p = await signIn(browser, await invited(browser, "Mei"), true, true);
-  const who = p.getByRole("button", { name: /^Which AI, which chat/ }), page = p.getByRole("dialog", { name: "Add an AI" }), kept = p.getByRole("group", { name: "Gemini", exact: true });
+  const who = p.getByRole("button", { name: /^Which AI, which chat/ }), page = p.getByRole("dialog", { name: "Add an AI" }), kept = p.getByRole("group", { name: "Manage Gemini", exact: true });
   await expect(who).toBeVisible({ timeout: 60_000 });
   await rows(p, "Which AI answers");
   await shot(p, "phone-1-menu");
-  await pick(p, "Which AI answers", ADD);
+  await addAi(p);
   await toSteps(p);
   await expect(page).toContainText("1. Get your key");
   await expect(page).toContainText('people of 18 and over, "for professional or business purposes, not for consumer use"');
@@ -115,9 +114,8 @@ test("on a phone: chosen beside the box, two steps, back from Google's page, and
   await p.reload();
   await expect(who).toBeVisible({ timeout: 60_000 });
   await expect(p.locator(".phone-foot, .phone-to").first()).toBeVisible();
-  await expect((await rows(p, "Which AI answers")).filter({ hasText: ADD })).toBeVisible();
   await expect(page).toHaveCount(0);
-  await pick(p, "Which AI answers", ADD);
+  await addAi(p);
   await toSteps(p);
   await expect(page.getByRole("button", { name: "Paste", exact: true })).toBeVisible();
 
@@ -146,15 +144,13 @@ test("on a phone: chosen beside the box, two steps, back from Google's page, and
   expect(await p.content()).not.toContain(good);
   await page.getByRole("button", { name: "Start chatting" }).tap();
   await expect(page).toHaveCount(0);
-  await pick(p, "Which AI answers", "Manage AIs…");
+  await (await yourAis(p)).getByRole("button", { name: "Manage Gemini" }).tap();
   await expect(kept.getByRole("combobox", { name: "Model" }).locator("option:checked")).toHaveText("Gemini Helium");
-  await kept.getByRole("button", { name: "Write it for me" }).scrollIntoViewIfNeeded();
   await shot(p, "phone-4-ready");
   expect(await fits(p, kept)).toEqual([]);
-  await kept.getByRole("button", { name: "Write it for me" }).tap();
-  await expect(kept).toHaveCount(0);
+  await goTo(p, "Schematic");
   const box = p.getByRole("textbox", { name: "Message" }).filter({ visible: true });
-  await expect(box).toHaveValue("Draw a small light: an LED with its resistor on 5 volts");
+  await box.fill("Draw a small light: an LED with its resistor on 5 volts");
   await p.getByRole("button", { name: "Send", exact: true }).tap();
   await expect(p.locator(".chat .msg-ai", { hasText: "heard:" })).toContainText("resistor on 5 volts", { timeout: 30_000 });
   await shot(p, "phone-5-answered");
@@ -179,10 +175,10 @@ test("on a computer: a browser that doesn't give the clipboard has a box; a new 
   });
   await expect(p.locator(".conn-live")).toBeVisible({ timeout: 60_000 });
   await p.goto(`${BASE}/niulang/`);
-  const list = p.getByRole("group", { name: "Which AI answers" }), page = p.getByRole("dialog", { name: "Add an AI" }), kept = p.getByRole("group", { name: "Gemini", exact: true });
+  const list = p.getByRole("group", { name: "Which AI answers" }), page = p.getByRole("dialog", { name: "Add an AI" }), kept = p.getByRole("group", { name: "Manage Gemini", exact: true });
   await expect(list).toBeVisible({ timeout: 60_000 });
   await shot(p, "computer-1-no-ai");
-  await list.getByRole("button", { name: ADD }).click();
+  await addAi(p);
   await toSteps(p);
   await shot(p, "computer-2-page");
   // Refused beforehand: no Paste that can't work.
@@ -197,7 +193,8 @@ test("on a computer: a browser that doesn't give the clipboard has a box; a new 
   // Nobody has gone to Google's page, so after a reload the window is opened again by hand.
   const again = async () => {
     await p.reload();
-    await list.getByRole("button", { name: ADD }).click({ timeout: 60_000 });
+    await expect(list).toBeVisible({ timeout: 60_000 });
+    await addAi(p);
     await toSteps(p);
   };
   await again();
@@ -216,12 +213,9 @@ test("on a computer: a browser that doesn't give the clipboard has a box; a new 
   await expect(page).toContainText("Gemini is ready", { timeout: 30_000 });
   await page.getByRole("button", { name: "Start chatting" }).click();
   await expect(page).toHaveCount(0);
-  await p.locator(".nl-chat .chat-model").click();
-  await expect(kept).toContainText("Gemini is ready.");
+  await (await yourAis(p)).getByRole("button", { name: "Manage Gemini" }).click();
   await shot(p, "computer-4-ready");
-  await kept.getByRole("button", { name: "Write it for me" }).click();
-  await expect(p.getByRole("textbox", { name: "Message" }).filter({ visible: true })).toHaveValue(/^Make a small box/);
-  await p.locator(".nl-chat .chat-model").click();
   await kept.getByRole("button", { name: "Remove the key" }).click();
-  await expect(kept).toContainText("1. Get your key");
+  await expect(kept).toHaveCount(0);
+  await expect(p.getByRole("region", { name: "Your AIs" })).toContainText("None yet");
 });

@@ -16,10 +16,12 @@ import { comeBack, earlierOnes, newLink, signOutOthers, staysLinked, waysIn } fr
 import { settingsSection } from "../settings/model.ts";
 import type { SettingsClient } from "../settings/sections.tsx";
 import { signOut } from "../settings/sign-out.ts";
-import { openAddAi } from "../add-ai/open.ts";
+import { type AddAiAsk, openAddAi } from "../add-ai/open.ts";
+import { isOpenAi } from "../add-ai/ways.ts";
+import { KEYS_PAGE, Out } from "../chat/Gemini.tsx";
 import { Face } from "../shell/Face.tsx";
 import { ADD_AI } from "../chat/AiPicker.tsx";
-import { accountPart, openAiList } from "./account-open.ts";
+import { accountPart } from "./account-open.ts";
 import { type AiRow, aiRows } from "./ais.ts";
 import { projectFile, saveFile } from "./project-file.ts";
 
@@ -144,25 +146,34 @@ function SigningIn({ client, me, load }: { client: SettingsClient; me: AccessMe;
 /** How Qixi looks on a person's phone (Ben, 2026-12-30): kept with their preferences, so set on any device. */
 function OnYourPhone({ client }: { client: SettingsClient }) {
   const [prefs, setPrefs] = useState<Prefs>(), [error, setError] = useState("");
+  // What is ticked while an answer is on its way counts: the next tick builds on it, and an older answer doesn't take it back.
+  const now = useRef<Prefs | undefined>(undefined), going = useRef(0);
+  const show = useCallback((p: Prefs | undefined) => setPrefs((now.current = p)), []);
   useEffect(() => {
     let live = true;
-    const off = client.on("prefs", (p) => live && setPrefs(p));
-    client.call("prefs.get", {}).then((p) => live && setPrefs(p), (e: Error) => live && setError(plainError(e)));
+    const off = client.on("prefs", (p) => live && !going.current && show(p));
+    client.call("prefs.get", {}).then((p) => live && !going.current && show(p), (e: Error) => live && setError(plainError(e)));
     return () => ((live = false), off());
-  }, [client]);
+  }, [client, show]);
   const set = (patch: Pick<Prefs, "clearTalk" | "phoneMic">) => {
-    const before = prefs;
-    setPrefs({ ...prefs, ...patch } as Prefs); // at once, and back if it isn't kept
-    void client.call("prefs.set", { prefs: patch }).then((p) => (setPrefs(p), setError("")), (e: Error) => (setPrefs(before), setError(plainError(e))));
+    show({ ...now.current, ...patch } as Prefs);
+    going.current++;
+    let failed = "";
+    void client.call("prefs.set", { prefs: patch }).catch((e: Error) => void (failed = plainError(e))).then(async () => {
+      if (--going.current) return failed ? setError(failed) : undefined;
+      setError(failed);
+      const kept = await client.call("prefs.get", {}).catch(() => undefined);
+      if (kept && !going.current) show(kept);
+    });
   };
   const box = (name: string, on: boolean, change: (on: boolean) => void) => <label key={name}><input type="checkbox" checked={on} disabled={!prefs} onChange={(e) => change(e.target.checked)} /> {name}</label>;
-  const clear = prefs?.clearTalk ?? [];
+  const clear = prefs?.clearTalk ?? [], ticked = () => now.current?.clearTalk ?? [];
   return (
     <Part title="On your phone" part="phone" hint="Goes with you to every device you sign in on.">
       <ul>
         <Row name={<b>See-through chat</b>} about="These windows show through the messages that lie over them. It reads well over drawings, less so over text." under={
           <div className="account-boxes" role="group" aria-label="See-through chat over">
-            {TALK_WINDOWS.map((w) => box(w.label, clear.includes(w.id), (on) => set({ clearTalk: on ? [...clear, w.id] : clear.filter((x) => x !== w.id) })))}
+            {TALK_WINDOWS.map((w) => box(w.label, clear.includes(w.id), (on) => set({ clearTalk: on ? [...ticked(), w.id] : ticked().filter((x) => x !== w.id) })))}
           </div>
         } />
         <Row name={box("Microphone beside the message box", !!prefs?.phoneMic, (phoneMic) => set({ phoneMic }))} about="Your keyboard has one already. Tablets and computers always show Qixi's." />
@@ -198,12 +209,29 @@ function YourAis({ client, openSettings }: { client: SettingsClient; openSetting
         {can.computer ? "It no longer answers in your chat, and its key ends. To use it again, connect that computer again." : "Its key ends at once. To use it again, connect it again."}
       </Sure>
     );
-    const own = mine!.own[can.kind]!;
+    const own = mine!.own[can.kind]!, where = mine!.computer && !mine!.hosted ? "on this computer" : "on this server";
+    const again: AddAiAsk = can.kind === "gemini" ? { maker: "gemini", way: "key" } : can.kind === "anthropic" ? { maker: "claude", way: "key" } : isOpenAi(own.baseUrl) ? { maker: "chatgpt", way: "key" } : { maker: "another", way: "service" };
+    const model = (id: string) => {
+      setBusy(true);
+      client.call("ai.own.set", { kind: can.kind, model: id }).then((m) => (setMine(m), setError("")), fail).finally(() => setBusy(false));
+    };
     return (
       <div className="server-open" role="group" aria-label={`Manage ${r.name}`} onKeyDown={(e) => e.key === "Escape" && no()}>
-        <p>Model: {own.model}. The key is {own.kept ? "kept on this server until you remove it" : "forgotten when you sign out"}. To change either, choose it in the chat's list of AIs.</p>
+        <label className="account-model">
+          Model{" "}
+          {own.models.length ? (
+            <select data-kept aria-label="Model" value={own.model} disabled={busy} onChange={(e) => model(e.target.value)}>
+              {!own.models.some((m) => m.id === own.model) && <option value={own.model}>{own.model}</option>}
+              {own.models.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+            </select>
+          ) : <b>{own.model}</b>}
+        </label>
+        <p className="muted">
+          For your chats only. The key is {own.kept ? `kept ${where} until you remove it` : `forgotten when ${where === "on this computer" ? "Qixi ends" : "you sign out"}`}.
+          {can.kind === "gemini" && <> Removing it here doesn't end it at Google: <Out to={KEYS_PAGE}>Google's page for keys</Out></>}
+        </p>
         <div className="chat-actions">
-          <button type="button" className="mini" onClick={openAiList}>Open the list</button>
+          <button type="button" className="mini" onClick={() => openAddAi(again)}>Another key…</button>
           <button type="button" className="mini" disabled={busy} onClick={() => act(client.call("ai.own.remove", { kind: can.kind }).then(setMine))}>Remove the key</button>
           <button type="button" className="mini" onClick={no}>Close</button>
         </div>
@@ -211,7 +239,7 @@ function YourAis({ client, openSettings }: { client: SettingsClient; openSetting
     );
   };
   return (
-    <Part title="Your AIs" part="ais" hint="Nobody else can use your own ones.">
+    <Part title="Your AIs" part="ais" hint="The chat's list has the ones that are ready. Nobody else can use your own ones.">
       {!mine && !error && <p className="muted">Asking…</p>}
       {mine && !rows.length && <p>None yet. Everything but the chat works without one.</p>}
       {rows.length > 0 && <ul>

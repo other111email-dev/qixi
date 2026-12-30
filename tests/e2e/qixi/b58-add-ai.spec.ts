@@ -11,8 +11,8 @@ import type { PairReply } from "../../../packages/core/src/connect-protocol.ts";
 import { type GeminiStub, stubGemini } from "../../../packages/server/src/ai/gemini-stub.ts";
 import { type Stub, STUB_KEY, stubAi } from "../../../packages/server/src/ai/stub.ts";
 import { endServer } from "../end-server.ts";
-import { pick, rows } from "../phone-menus.ts";
 import { e2eTmp } from "../run-tmp.ts";
+import { addAi, rows, yourAis } from "../phone-menus.ts";
 
 const PORT = Number(process.env.QIXI_E2E_PORT ?? 5208) + 12, BASE = `http://localhost:${PORT}`, SHOTS = process.env.ZHINU_SHOTS;
 let server: ChildProcess | undefined, google: GeminiStub | undefined, ai: Stub | undefined, owner: Page | undefined, link = "", live = true;
@@ -89,8 +89,8 @@ test("on a phone: Gemini with a free key, from the first question to the answer"
   test.setTimeout(180_000);
   const p = await signIn(browser, await invited(browser, "Mei"), true), d = add(p);
   await expect(p.getByRole("button", { name: /^Which AI, which chat/ })).toBeVisible({ timeout: 60_000 });
-  expect(await (await rows(p, "Which AI answers")).allTextContents()).toEqual(["Add an AI…", "Manage AIs…"]);
-  await pick(p, "Which AI answers", "Add an AI…");
+  expect(await (await rows(p, "Which AI answers")).allTextContents()).toEqual(["No AI", "Set up AIs…"]);
+  await addAi(p);
   await expect(d.getByRole("heading", { name: "Which one do you use?" })).toBeVisible();
   expect(await names(p)).toEqual(["Gemini", "ChatGPT", "Claude", "GitHub Copilot", "Another AI"]);
   expect(await fits(p)).toEqual([]);
@@ -157,14 +157,14 @@ test("on a computer: a refused key, a service with several models, a program tha
   test.setTimeout(240_000);
   const p = await signIn(browser, await invited(browser, "Ann"), false), d = add(p), list = p.getByRole("group", { name: "Which AI answers" }), choice = list.getByRole("combobox", { name: "AI", exact: true });
   await expect(list).toBeVisible({ timeout: 60_000 });
-  // The chat's list has only what is there to be used, and the way to more.
-  expect(await choice.locator("option").allTextContents()).toEqual(["My own coding agent (Claude Code, Codex…)", "No AI", "Add an AI…"]);
+  // The chat's list has only what is ready to be used (Q0370).
+  expect(await choice.locator("option").allTextContents()).toEqual(["No AI"]);
   const open = async (maker: RegExp, way?: RegExp) => {
-    if (!(await d.isVisible())) await choice.selectOption({ label: "Add an AI…" });
+    if (!(await d.isVisible())) await addAi(p);
     await d.getByRole("button", { name: maker }).click();
     if (way) await d.getByRole("button", { name: way }).click();
   };
-  await choice.selectOption({ label: "Add an AI…" });
+  await addAi(p);
   await expect(d.getByRole("heading", { name: "Which one do you use?" })).toBeVisible();
   await shot(p, "computer-1-which");
   await open(/^ChatGPT/);
@@ -193,7 +193,6 @@ test("on a computer: a refused key, a service with several models, a program tha
   await expect(p.locator(".chat-model")).toContainText("Your own Anthropic key");
 
   // Another service: its list says which models, and the person which one.
-  await p.locator(".chat-model").click();
   await open(/^Another AI/, /service with a key/);
   await d.getByLabel("Address of the service").fill(ai!.compat);
   await d.getByLabel("Your key", { exact: true }).fill(STUB_KEY);
@@ -250,4 +249,20 @@ test("on a computer: a refused key, a service with several models, a program tha
   await shot(p, "computer-8-codex-ready");
   await d.getByRole("button", { name: "Start chatting" }).click();
   await expect(p.locator(".chat-model")).toContainText("Codex (gpt-test) on my computer");
+  // All that is ready is in the chat's list, by the names in Your account, and one click picks it.
+  await p.locator(".chat-model").click();
+  await expect(choice.locator("option")).toHaveText(["Codex on Laptop", "Anthropic", "Your own model", "Copilot, in its own window", "No AI"]);
+  await expect(choice).toHaveValue("connect:codex");
+  await shot(p, "computer-9-the-chats-list");
+  await choice.selectOption({ label: "Copilot, in its own window" });
+  await expect(list).toContainText("You chat with it in its own window.");
+  await expect(p.locator(".chat-model")).toHaveText("Your own coding agent");
+  // Changed and taken away in Your account; gone from there, it is gone from the list.
+  const ais = await yourAis(p), row = ais.getByRole("listitem").filter({ hasText: "Anthropic" });
+  await row.getByRole("button", { name: "Manage Anthropic" }).click();
+  await expect(row.getByRole("combobox", { name: "Model" })).toHaveValue(/opus/);
+  await shot(p, "computer-10-manage");
+  await row.getByRole("button", { name: "Remove the key" }).click();
+  await expect(row).toHaveCount(0);
+  await expect(choice.locator("option", { hasText: "Anthropic" })).toHaveCount(0);
 });
