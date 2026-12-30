@@ -324,3 +324,14 @@ it("an account is one's own by saying so also when the browser that added it is 
   handlers["access.accountMine"]({ id }, by(laptop));
   expect(may(sign(FOREIGN))).toEqual([true]);
 });
+
+it("a yes to an account by mistake: a no to the browser that added it still ends both", () => {
+  const { store, handlers, link, sign, by, services } = set(), laptop = link();
+  store.linkAccount(laptop, OWN);
+  const other = link();
+  store.linkAccount(other, FOREIGN);
+  sign(OWN, other);
+  handlers["access.accountMine"]({ id: store.accounts().find((a) => a.service === "github")!.id }, by(laptop));
+  store.answerNewDevice(laptop, other, false);
+  expect(services()).not.toContain("github");
+});
