@@ -222,8 +222,9 @@ export const CIRCUIT_TOOLS: ToolDef[] = [
       const known = (await ctx.call("cells.list", {})).map((c) => c.id), projects = await ctx.call("projects.list", {}).catch(() => []);
       const there = new Set([...known, ...projects.flatMap((p) => p.items)].flatMap((x) => x.split("/")));
       // The knowledge base's cells by their whole id, or by their one folder: a project's name, or an example's, is no cell to put it in.
+      // (A folder that is no cell is in `items` and not in `cells`: which id is whose isn't known there, so only the id will do.)
       const ids = new Set([...known.filter((id) => !id.includes("/")), ...projects.flatMap((p) => p.cells ?? p.items)]);
-      const asked = a.cell?.trim(), byFolder = projects.flatMap((p) => p.items.flatMap((f, i) => (asked?.includes("/") && [`${p.folder}/${f}`, `projects/${p.folder}/${f}`].includes(asked) ? [p.cells ? p.cells[i] ?? "" : f] : [])));
+      const asked = a.cell?.trim(), byFolder = projects.filter((p) => p.cells?.length === p.items.length).flatMap((p) => p.items.flatMap((f, i) => (asked?.includes("/") && [`${p.folder}/${f}`, `projects/${p.folder}/${f}`].includes(asked) ? [p.cells![i]!] : [])));
       const into = asked && (ids.has(asked) ? asked : byFolder.length === 1 ? byFolder[0] : undefined);
       if (asked && !into) throw new Error(`There is no cell "${a.cell}": nothing was made. Leave cell out to make a new one, or take an id from list_cells`);
       const base = a.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "part";

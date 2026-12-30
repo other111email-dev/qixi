@@ -150,7 +150,11 @@ function OnYourPhone({ client }: { client: SettingsClient }) {
     client.call("prefs.get", {}).then((p) => live && setPrefs(p), (e: Error) => live && setError(plainError(e)));
     return () => ((live = false), off());
   }, [client]);
-  const set = (patch: Pick<Prefs, "clearTalk" | "phoneMic">) => void client.call("prefs.set", { prefs: patch }).then((p) => (setPrefs(p), setError("")), (e: Error) => setError(plainError(e)));
+  const set = (patch: Pick<Prefs, "clearTalk" | "phoneMic">) => {
+    const before = prefs;
+    setPrefs({ ...prefs, ...patch } as Prefs); // at once, and back if it isn't kept
+    void client.call("prefs.set", { prefs: patch }).then((p) => (setPrefs(p), setError("")), (e: Error) => (setPrefs(before), setError(plainError(e))));
+  };
   const row = (k: "clearTalk" | "phoneMic", name: string, about: string) => <Row name={<label><input type="checkbox" checked={!!prefs?.[k]} disabled={!prefs} onChange={(e) => set({ [k]: e.target.checked })} /> <b>{name}</b></label>} about={about} />;
   return (
     <Part title="On your phone" part="phone" hint="Goes with you to every device you sign in on.">

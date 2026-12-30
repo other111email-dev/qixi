@@ -212,10 +212,15 @@ test("the talk lies over the drawing: the newest line in sight, the rest by scro
   await expect(list.getByText("first")).not.toBeInViewport();
   await list.evaluate((e) => { e.scrollTop = 0; });
   await expect(list.getByText("first")).toBeInViewport();
+  // Who reads there is left there while an answer goes on; what they say themself brings the newest, and it stays there.
+  await say(p, [{ kind: "text", text: "going on" }]);
+  await expect(list.getByText("first")).toBeInViewport();
+  await say(p, [{ kind: "user", text: "asked now" }]);
+  await expect(list.getByText("asked now")).toBeInViewport();
   await say(p, [{ kind: "text", text: "newest" }]);
   await expect(list.getByText("newest")).toBeInViewport();
   await expect.poll(lines).toMatchObject({ left: 0 });
-  await list.evaluate((e) => { e.scrollTop = e.scrollHeight - e.clientHeight - 80; });
+  await list.evaluate((e) => { e.scrollTop = 150; });
   // Beside a bubble the finger reaches the drawing.
   const b = (await long.boundingBox())!;
   expect(await p.evaluate(([x, y]) => document.elementFromPoint(x!, y!)?.matches("canvas"), [385, (await list.boundingBox())!.y + 60])).toBe(true);

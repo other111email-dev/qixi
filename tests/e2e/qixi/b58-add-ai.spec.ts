@@ -149,7 +149,7 @@ test("on a phone: Gemini with a free key, from the first question to the answer"
   await expect(p.locator(".chat .msg-ai", { hasText: "heard:" })).toContainText("hello there", { timeout: 30_000 });
   // Closed for good: it doesn't open again by itself.
   await p.reload();
-  await expect(p.locator(".phone-to .phone-name")).toHaveText("AI", { timeout: 60_000 });
+  await expect(p.locator(".phone-to")).toHaveAccessibleName(/^Which AI, which chat: Gemini/, { timeout: 60_000 });
   await expect(d).toHaveCount(0);
 });
 

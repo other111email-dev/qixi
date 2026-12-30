@@ -336,7 +336,7 @@ async function answer(r: Room, a: Ask, sessions: string): Promise<Answer> {
   // The conversation is gone on this computer: a new one. Only when nothing at all had begun.
   if (a.conversation && end.why === "exit" && end.code !== 0 && !answered && !finished && /no (saved |rollout|conversation|session|thread)|not found/i.test(failed || end.err)) (failed = ""), (end = await once());
   // At the first word its file may have named the message before only.
-  if (!rerouted) says(modelIn(sessions, thread));
+  if (!rerouted && thread) says(modelIn(sessions, thread));
   if (end.why === "stopped") return { type: "error", kind: "stopped" };
   if (end.why === "tooLong") return { type: "error", kind: "tooLong" };
   if (end.why === "refused") return { type: "error", kind: "failed", says: `Ended, because it reached for something that isn't Qixi's: ${plain(refused, secrets).slice(0, 80)}.` };

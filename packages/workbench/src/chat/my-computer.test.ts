@@ -18,12 +18,15 @@ it("the name stands once over each answer, live and from the saved chat; Qixi's 
   s.set([{ kind: "text", text: "Hello from Qixi" }, { kind: "user", text: "a" }], true);
   s.onEvent({ type: "text", text: "one" });
   s.onEvent({ type: "by", model: LUNA });
+  // A command answered in between is Qixi's own word.
+  s.set([...s.items, { kind: "user", text: "/help" }, { kind: "text", text: "Commands" }]);
   s.onEvent({ type: "text", text: "two" });
+  s.onEvent({ type: "by", model: LUNA });
   s.onEvent({ type: "done" });
   s.set([...s.items, { kind: "user", text: "b" }], true);
   s.onEvent({ type: "text", text: "three" });
   s.onEvent({ type: "by", model: "claude-sonnet-5-6" });
-  expect(s.items.map((_, i) => fromOf(s.items, i))).toEqual([undefined, undefined, "GPT-6 Luna (Codex)", undefined, undefined, "Claude Sonnet 5.6"]);
+  expect(s.items.map((_, i) => fromOf(s.items, i))).toEqual([undefined, undefined, "GPT-6 Luna (Codex)", undefined, undefined, "GPT-6 Luna (Codex)", undefined, "Claude Sonnet 5.6"]);
   const saved = savedItems([{ question: "a", answer: "one", model: LUNA, tools: [], at: "", by: "Ben" }] as never);
   expect(fromOf(saved, 1)).toBe("GPT-6 Luna (Codex)");
 });

@@ -6333,8 +6333,7 @@ export class Session {
         this.turns.record(turn, e);
         this.toPages(turn, e);
       };
-      let toldBy = "";
-      const sayBy = () => { const m = answers(); if (m && m !== toldBy) say({ type: "by", model: (toldBy = m) }); };
+      const sayBy = () => { const m = answers(); if (m) say({ type: "by", model: m }); };
       const on = (data: ChatEvent) => {
         // It was ended here already: what still comes is too late, and saved nowhere.
         if (isOver) return;
@@ -6363,7 +6362,6 @@ export class Session {
         if (isOver) return;
         isOver = true;
         this.map.turn(statKey, Date.now() - started, ownWhy !== undefined ? "Their computer gave no answer" : failed);
-        if (answer.length) sayBy();
         model = answers();
         // Never an empty answer without a word (Q0250).
         if (turn.why === undefined && failed !== undefined) turn.why = failed === ENDED.place ? failed : `This answer isn't finished: ${ownWhy ?? failed}`;
