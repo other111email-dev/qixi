@@ -687,8 +687,9 @@ export function Chat(p: ChatProps) {
   };
   // A notification was tapped (Q0260). While an answer comes, the chat is the one shown.
   useGoTo(!!host, (to) => {
-    if (to.room) return rooms?.open(to.room);
-    toMine.current();
+    // Kept at once in the chat's store: whether rooms are on is known a moment after the chat is there, and it opens then.
+    if (to.room) return store.goTo({ room: { id: to.room } });
+    store.goTo({ room: undefined, side: "me" });
     if (to.chat && !store.running) void chats?.open(to.chat).then(chatOpened, (e: unknown) => store.set([...store.items, { kind: "error", text: plainError(e) }]));
   });
   const chatList = chats && (side || listOpen) && (

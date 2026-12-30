@@ -51,7 +51,7 @@ export async function phoneQixi(port: number, name: string, extra: NodeJS.Proces
     invite: async (by, person, level) => {
       const c = await session(by);
       try {
-        return `${base}/${(await c.call("access.invite", { person, level })).urls[0]!.replace(/^https?:\/\/[^/]+\//, "")}`;
+        return `${base}${(await c.call("access.invite", { person, level })).path}`;
       } finally {
         c.close();
       }
