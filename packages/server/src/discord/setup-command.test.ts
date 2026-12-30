@@ -1,6 +1,6 @@
 /** scripts/discord-setup.mjs against a small stand-in for Discord: what it writes, what it never says, and that a wrong token changes nothing. */
 import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -81,5 +81,18 @@ describe.skipIf(process.platform === "win32")("Discord in one command (Q0340)", 
     const r = await run(`${TOKEN}\n`);
     expect(r).toMatchObject({ code: 0 });
     expect(r.out).toContain("turn on Message Content Intent");
+  });
+  it("a failure half-way leaves no token behind, and off takes a leftover away", async () => {
+    // A folder where the token's file belongs: putting it there fails.
+    mkdirSync(join(dir, "discord-token", "x"), { recursive: true });
+    const r = await run(`${TOKEN}\n`);
+    expect(r).toMatchObject({ code: 1, out: expect.stringContaining("the new token isn't kept") });
+    expect(r.out).not.toContain(TOKEN);
+    expect(readdirSync(dir).sort()).toEqual(["discord-token", "server.env"]);
+    rmSync(join(dir, "discord-token"), { recursive: true });
+    writeFileSync(join(dir, "discord-token.new"), TOKEN);
+    writeFileSync(join(dir, "server.env"), "DISCORD_BOT_TOKEN_FILE=/elsewhere/token\n");
+    expect((await run("", "off")).out).toContain("/elsewhere/token");
+    expect(readdirSync(dir)).toEqual(["server.env"]);
   });
 });
