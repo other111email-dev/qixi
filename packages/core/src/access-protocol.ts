@@ -51,6 +51,8 @@ export interface AccessAccount {
   service: SignInService;
   name?: string;
   at: string;
+  /** Added in a browser while that was new (Q0290): its person hasn't said yet that it is theirs. */
+  unsure?: true;
 }
 
 /** An account at such a service that asks to join (Q0110). It reaches nothing here until an owner says yes. */
@@ -146,6 +148,8 @@ export interface AccessMethods {
   "access.removeDevice": { params: { id: string }; result: null };
   /** Sign another browser of one's own out (Q0290). */
   "access.signOutOwn": { params: { id: string }; result: null };
+  /** An `unsure` account is one's own. */
+  "access.accountMine": { params: { id: string }; result: null };
   /** End signing in with an account: a person their own, an owner anybody's. The browsers it signed in are signed out, but for the one that asks. */
   "access.unlink": { params: { id: string }; result: null };
   "access.setLevel": { params: { person: string; level: AccessLevel }; result: null };

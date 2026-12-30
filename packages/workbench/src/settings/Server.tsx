@@ -7,7 +7,7 @@ import { type AccessLevel, type AccessLink, type AccessList, type AccessMe, AI_S
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { UseBar } from "../chat/AiPicker.tsx";
 import { lazyPanel } from "../lazy-panel.tsx";
-import { accountText } from "./Accounts.tsx";
+import { accountText } from "./account-text.ts";
 import { limitText } from "./ai-amounts.ts";
 import { Asking } from "./Asking.tsx";
 import { size } from "./Backups.tsx";

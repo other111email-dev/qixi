@@ -63,6 +63,10 @@ export function accessHandlers(host: AccessHandlerHost): Handlers {
       gate(c).store.removeOwn(c.access?.device ?? "", String(id));
       return null;
     },
+    "access.accountMine": ({ id }, c) => {
+      gate(c).store.accountMine(c.access?.device ?? "", String(id));
+      return null;
+    },
     "access.unlink": ({ id }, c) => {
       const g = gate(c), s = host.standing(c), a = g.accounts(s?.level === "owner").find((x) => x.id === String(id));
       if (!a || (s?.level !== "owner" && !(s?.person && samePerson(a.person, s.person)))) throw a ? new AccessRefusal(accessRefusal(s?.level ?? "viewer", "owner")) : new Error("That account isn't used here any more");
