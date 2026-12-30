@@ -50,3 +50,44 @@ it("on a server with one: the pages that have no kept page", () => {
   expect(["/niulang/", "/niulang/item/x", "/sign-in", "/sign-in/google"].map(is)).toEqual([true, true, true, true]);
   expect(["/", "/api/about", "/kb-file/a", "/sign-into"].map(is)).toEqual([false, false, false, false]);
 });
+/** The page's own script, with its clock and its server in the test's hand. */
+async function page() {
+  const text = await (await worker(away).visit("https://q/k/a/"))!.text(), script = /<script>(.*?)<\/script>/s.exec(text)![1]!;
+  const on: Record<string, () => void> = {}, waiting: ((status: number) => void)[] = [], document = { hidden: false };
+  const is = { loads: 0, tick: () => undefined as unknown };
+  runInNewContext(script, {
+    document, AbortSignal, addEventListener: (n: string, f: () => void) => (on[n] = f), location: { reload: () => is.loads++ }, setInterval: (f: () => unknown) => (is.tick = f),
+    fetch: () => new Promise((ok, no) => waiting.push((status) => (status ? ok({ status }) : no(new TypeError("Failed to fetch"))))),
+  });
+  const answer = async (status: number) => { waiting.shift()!(status); await new Promise((r) => setTimeout(r)); };
+  return { is, on, waiting, document, answer };
+}
+it("comes back by itself: asks while it is in sight, and loads again at an answer that is Qixi's", async () => {
+  const p = await page();
+  for (const status of [0, 502, 504]) {
+    p.is.tick();
+    await p.answer(status);
+    expect(p.is.loads, String(status)).toBe(0);
+  }
+  p.document.hidden = true;
+  p.is.tick();
+  expect(p.waiting.length).toBe(0);
+  p.document.hidden = false;
+  p.is.tick();
+  await p.answer(401);
+  expect(p.is.loads).toBe(1);
+});
+it("loads again once: neither a slow answer nor the browser's word cuts the first off", async () => {
+  const p = await page();
+  for (let i = 0; i < 4; i++) p.is.tick();
+  expect(p.waiting.length).toBe(1); // one question at a time
+  await p.answer(200);
+  for (let i = 0; i < 3; i++) p.is.tick();
+  p.on["online"]!();
+  expect([p.waiting.length, p.is.loads]).toEqual([0, 1]);
+  const q = await page();
+  q.is.tick();
+  q.on["online"]!();
+  await q.answer(200);
+  expect(q.is.loads).toBe(1);
+});

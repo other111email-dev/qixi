@@ -166,7 +166,8 @@ for (const app of ["zhinu", "niulang"] as const) for (const size of SIZES) {
     await expect(p.locator(".phone-chat-head")).toHaveCount(0);
     // (Polled: the drawing takes the other half a moment after the Chat is gone.)
     await expect.poll(() => drawing(p, app).boundingBox()).toEqual(before);
-    expect(await drawing(p, app).getAttribute("data-view")).toBe(view);
+    // A drawing that nobody moved is fitted again a frame after its size is.
+    await expect.poll(() => drawing(p, app).getAttribute("data-view")).toBe(view);
 
     // Settings is a window like the others.
     await (await menu(p, "Windows")).getByRole("button", { name: "Settings", exact: true }).tap();

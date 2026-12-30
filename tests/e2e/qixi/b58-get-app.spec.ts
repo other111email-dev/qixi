@@ -193,6 +193,13 @@ test("several knowledge bases: with the server away the app says so, and Try aga
     await expect(p.getByRole("status")).toContainText("Qixi can't be reached just now");
     await p.context().setOffline(false);
     await inside(p);
+    // The browser's word that it is online again can come before the page listens: it asks by itself too.
+    await p.context().setOffline(true);
+    await p.goto(many.base);
+    await expect(p.getByRole("status")).toContainText("Qixi can't be reached just now");
+    await p.evaluate(() => addEventListener("online", (e) => e.stopImmediatePropagation(), true));
+    await p.context().setOffline(false);
+    await inside(p);
     await p.context().close();
   } finally {
     await many.stop();
