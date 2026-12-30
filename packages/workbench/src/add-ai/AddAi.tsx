@@ -297,8 +297,8 @@ function Program({ name, inside, here, more }: { name: string; inside: string; h
 function Codex({ here }: { here: Here }) {
   const { client, mine, set } = here, c = mine.connect, codex = c?.ais.find((a) => a.ai === "codex");
   const { list, lost, load, ended } = usePrograms(client), [more, setMore] = useState(false), connected = !!c?.connected;
-  // Its name, at once and not at the next look.
-  useEffect(() => void (connected && load()), [connected, load]);
+  // Its name, and that the line was used, at once and not at the next look.
+  useEffect(() => void ((connected || c?.old?.length) && load()), [connected, c?.old?.length, load]);
   const [made, setMade] = useState<ConnectLines & { id: string; at: number }>(), [copied, setCopied] = useState(""), [error, setError] = useState(""), [show, setShow] = useState(!here.phone);
   const paired = !!made && list.some((p) => p.id === made.id), computers = list.filter((p) => p.computer);
   // What is on the computer comes a moment after it is connected, and again when somebody has signed in there.

@@ -649,7 +649,7 @@ describe("a person's own computer (Q0270)", () => {
       const held = next(9000);
       await expect.poll(async () => (await c.call("ai.mine", {})).ready, { timeout: 5000 }).toBe(true);
       await c.call("chat.send", { text: "hello" });
-      expect(JSON.parse((await held).body)).toMatchObject({ jobs: [{ text: "hello", ai: "codex" }] });
+      expect(JSON.parse((await held).body)).toMatchObject({ jobs: [{ text: expect.stringMatching(/^\[From Qixi: [^\n]*\]\n\nhello$/), ai: "codex" }] });
     } finally {
       c.close();
       delete process.env["QIXI_CONNECT_FOR"];

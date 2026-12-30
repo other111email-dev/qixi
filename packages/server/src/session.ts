@@ -3260,12 +3260,27 @@ export class Session {
   }
 
   /**
-   * What those pages had talked about with the AI lacks the question that is asked now, so it ends there. Before the question goes: an AI's own memory of
-   * the chat (Claude Code's, Codex's) goes on in one page at a time, and only when no other holds it.
+   * The conversation with the AI goes to the page that asks now, from another page of the person's that had it, whichever chat that one shows by now: one
+   * page holds it at a time, so that it has everything. An AI that keeps the chat itself (Claude Code, Codex) takes it up again by its own name for it,
+   * which it can once no page holds it.
    */
-  private letGoElsewhere(t: Turn): void {
-    for (const c of this.elsewhere(t)) {
-      if (this.chat.hasConversation(c.id)) this.chat.drop(c.id);
+  private handOver(t: Turn, key: string): void {
+    const to = t.window;
+    for (const c of this.clients.values()) {
+      if (c.id === to || c.actor?.kind !== "human" || this.chatConv.get(c.id) !== key || this.turns.of(c.id) || this.chat.windowState(c.id)?.running) continue;
+      const n = this.named(c);
+      if (!samePerson(t.person, n.name) || t.who !== n.id) continue;
+      if (this.chat.keepsItself(c.id) || this.chat.hasConversation(to)) this.chat.drop(c.id, true, false);
+      else if (this.chat.hasConversation(c.id)) {
+        const before = new Map([...this.clients.values()].map((x) => [x.id, this.designIdOf(x)]));
+        // The chat's own agent works where it is asked; another one that follows that window goes on doing so.
+        for (const x of this.clients.values()) if (x.follow === c.id && x.ofChat !== undefined && this.chat.placeOf(x.ofChat) === c.id) {
+          x.follow = to;
+          if (x.actor && this.agentWindows.get(x.actor.id) === c.id) this.agentWindows.set(x.actor.id, to);
+        }
+        this.chat.handTo(c.id, to);
+        this.announce(before);
+      }
       this.chatConv.delete(c.id);
       this.chatFocusSent.delete(c.id);
     }
@@ -6398,7 +6413,7 @@ export class Session {
       this.ending.set(turn, end);
       const toldOver = this.answerNews?.began(asker);
       try {
-        this.letGoElsewhere(turn);
+        this.handOver(turn, convKey);
         this.chat.send(client.id, client.actor, modelText, on, recap || undefined, attachments, (u) => this.map.usage(statKey, u), resumeKey);
       } catch (e) {
         this.turns.forget(turn); // it never began

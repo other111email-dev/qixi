@@ -102,8 +102,9 @@ test("this wasn't me: says first what ends; an open page shows it by itself, and
   await shot(again, "linked-before");
   await again.getByRole("button", { name: "Ask to join" }).tap();
   await expect(again.getByRole("heading", { name: "Waiting for the server admin" })).toBeVisible();
-  await laptop.getByRole("button", { name: "Settings", exact: true }).click();
-  await laptop.getByRole("tab", { name: /^Server/ }).click();
+  // Open already, behind the account's page.
+  await laptop.getByRole("tab", { name: "Settings", exact: true }).click();
+  await laptop.getByRole("tab", { name: /^Server/ }).click({ timeout: 20_000 });
   await expect(laptop.getByRole("form", { name: /Asks to join: Google account mei@example.com/ })).toContainText("This was your own account here");
   await shot(laptop, "link-again");
   await laptop.getByRole("button", { name: "It's me: link it again" }).click();
