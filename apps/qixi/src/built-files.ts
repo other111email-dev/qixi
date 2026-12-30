@@ -69,7 +69,7 @@ export function sendFile(res: ServerResponse, file: string, dist: string) {
 export const SW_UNREGISTER = `// Qixi dev mode (QIXI_DEV=1): removes the built pages' service worker.
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (e) => e.waitUntil((async () => {
-  for (const k of await caches.keys()) await caches.delete(k);
+  for (const k of await caches.keys()) if (k !== "qixi-share") await caches.delete(k);
   await self.registration.unregister();
   for (const c of await self.clients.matchAll({ type: "window" })) c.navigate(c.url);
 })()));

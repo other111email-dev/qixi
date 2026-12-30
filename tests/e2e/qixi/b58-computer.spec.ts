@@ -136,6 +136,10 @@ test("connected once on the computer, it answers on the phone, and Stop ends it"
   await said.fill("long work");
   await phone.getByRole("button", { name: "Send", exact: true }).tap();
   await expect(phone.locator(".chat .msg-ai", { hasText: "long work" })).toBeVisible({ timeout: 30_000 });
+  // The page goes and comes back (Q0250): the computer worked on, and its chat is here again, once, with a Stop that reaches it.
+  await phone.reload();
+  await expect(phone.locator(".chat .msg-ai", { hasText: "long work" })).toHaveCount(1, { timeout: 60_000 });
+  await expect(phone.locator(".chat .msg-user", { hasText: "long work" })).toHaveCount(1);
   await phone.getByRole("button", { name: "Stop", exact: true }).first().tap();
   await expect(phone.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0, { timeout: 20_000 });
   // It is over there too: the next one is answered.

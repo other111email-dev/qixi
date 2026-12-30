@@ -84,7 +84,7 @@ export const METHOD_ACCESS = {
   "voice.status": "owner", "voice.configure": "owner", "voice.transcribe": "owner",
   "cloud.consent": "viewer", // for the AI they use themselves (the handler checks which)
   // A chat is its person's own, and its agent may do what they may (Q0079). A viewer's chat reads and explains.
-  "chat.status": "viewer", "chat.send": "viewer", "chat.attachment": "viewer", "chat.history": "viewer", "chat.list": "viewer", "chat.open": "viewer", "chat.rename": "viewer", "chat.delete": "viewer", "chat.stop": "viewer", "chat.permission": "viewer", "chat.agent": "viewer", "chat.reset": "viewer", "chat.windows": "viewer", "chat.recent": "viewer",
+  "chat.status": "viewer", "chat.send": "viewer", "chat.attachment": "viewer", "chat.history": "viewer", "chat.now": "viewer", "chat.list": "viewer", "chat.open": "viewer", "chat.rename": "viewer", "chat.delete": "viewer", "chat.stop": "viewer", "chat.permission": "viewer", "chat.agent": "viewer", "chat.reset": "viewer", "chat.windows": "viewer", "chat.recent": "viewer",
   // Shared rooms (Q0122). Words are no design change, so who may only look writes them in General; a thread and files ask for
   // "editor", which the handlers check, since it hangs on the room. Whose agent may do what is checked there too.
   "rooms.list": "viewer", "rooms.read": "viewer", "rooms.write": "viewer", "rooms.remove": "viewer", "rooms.people": "viewer", "rooms.file": "viewer", "rooms.answer": "viewer", "rooms.mine": "viewer", "rooms.news": "viewer", "rooms.hint": "viewer", "rooms.watch": "viewer",

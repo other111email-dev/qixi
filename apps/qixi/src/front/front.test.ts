@@ -13,6 +13,7 @@ import { type AccessLevel, connectSession, type KbsAnswer, type KbsAsk, PREFS_SC
 import { AccessStore } from "@zhinu/server/access";
 import { FRONT_KEY_HEADER, FRONT_WHO_HEADER, type KbMember, NOBODY_HERE } from "@zhinu/server/behind-front";
 import { Gate } from "@zhinu/server/gate";
+import type { NoticeSink } from "@zhinu/server/notices";
 import { DEFAULT_LIMITS, type ServerMode } from "@zhinu/server/server-mode";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { REPO } from "../built-files.ts";
@@ -461,6 +462,58 @@ const raw = (text: string, port = f.port, ms = 1500) => new Promise<string>((ok)
   setTimeout(() => s.destroy(), ms);
 });
 const head = (line: string, person: string, more: string[] = []) => `${[line, `Host: ${NAME}`, "X-Forwarded-For: 203.0.113.9", "X-Forwarded-Proto: https", `Cookie: ${cookie[person]}`, ...more].join("\r\n")}\r\n\r\n`;
+
+describe("notifications (Q0260)", () => {
+  it("asked at the front, also under a knowledge base's address; a process is believed only of its own people, and in its form", async () => {
+    let news: NoticeSink | undefined;
+    const start = async () => ({ port: 1, key: "k", ended: new Promise<void>(() => undefined), busy: async () => ({ work: false, waits: false }), stop: () => undefined, kill: () => undefined, pid: 0, tell: async () => undefined, carrier: {} as never, news: (to: NoticeSink) => void (news = to) });
+    const g = await startFront({ server, who: (kb) => belongs[kb.id] ?? [], kbs, dist, port: 0, sleepMs: 60_000, max: 5, lookMs: 100_000, log: () => undefined, gate: new Gate({ server, store: new AccessStore(o.config) }), start });
+    const post = (person: string) => new Promise<number>((ok, no) => {
+      const r = request({ host: "127.0.0.1", port: g.port, path: "/api/notices", method: "POST", headers: { ...PROXY, cookie: cookie[person]!, origin: ORIGIN, "content-type": "application/json" }, agent: false }, (res) => (res.resume(), ok(res.statusCode!)));
+      r.on("error", no);
+      r.end(JSON.stringify({ do: "on", way: "app" }));
+    });
+    const heard = async (person: string) => JSON.parse((await ask("/api/notices?after=0&hold=0", person, {}, g.port)).body) as { running: boolean; notices: { title: string; open: string }[] };
+    try {
+      expect([await post("Mei"), await post("Ann")]).toEqual([200, 200]);
+      await ask(`/k/${mei.id}/`, "Mei", HTML, g.port); // wakes it
+      await expect.poll(() => !!news).toBe(true);
+      news!.answering(id["Mei"]!, 1);
+      news!.answering(id["Ann"]!, 1);
+      news!.tell({ person: id["Mei"]!, kind: "answer", what: "drawing", chat: "c1" });
+      news!.tell({ person: id["Ann"]!, kind: "answer", chat: "c1" });
+      expect(await heard("Mei")).toMatchObject({ running: true, notices: [{ title: "Your drawing is ready", open: `/k/${mei.id}/?chat=c1` }] });
+      expect(await heard("Ann")).toMatchObject({ running: false, notices: [] });
+      expect((await ask(`/k/${mei.id}/api/notices`, "Mei", {}, g.port)).status).toBe(200);
+      // Not in it any more: what was kept for the phone from before isn't given out either.
+      const was = belongs[mei.id];
+      belongs[mei.id] = [];
+      try {
+        expect((await heard("Mei")).notices).toEqual([]);
+      } finally {
+        belongs[mei.id] = was!;
+      }
+      expect((await ask("/api/notices", undefined, {}, g.port)).status).toBe(403);
+    } finally {
+      await Promise.race([g.close(), new Promise((r) => setTimeout(r, 100))]);
+    }
+  }, 60_000);
+  it("what was shared leads to theirs, before and after signing in", async () => {
+    const to = async (path: string, person?: string) => (await ask(path, person, HTML)).headers["location"];
+    // Without a knowledge base in the address: where Qixi itself would open for them.
+    for (const [who, home] of [["Ann", ann.id], ["Mei", "shared"]] as const) {
+      expect(await to("/", who)).toBe(`/k/${home}/`);
+      expect(await to("/?share=web", who)).toBe(`/k/${home}/?share=web`);
+      expect(await to("/?share=app&n=1&kind=image", who)).toBe(`/k/${home}/?share=app&n=1&kind=image`);
+    }
+    // One she isn't in, left since or never there: hers, and the same for both. Anything else there stays "not here".
+    for (const id of [mei.id, "nothere"]) {
+      expect(await to(`/k/${id}/?share=web`, "Ann")).toBe(`/k/${ann.id}/?share=web`);
+      expect((await ask(`/k/${id}/?chat=c1`, "Ann", HTML)).status).toBe(404);
+    }
+    expect((await ask("/share/worker.js")).status).toBe(200);
+  });
+});
 
 describe("one person's request is never the start of another's", () => {
   it("with real processes: a body that the front would drop the length of", async () => {

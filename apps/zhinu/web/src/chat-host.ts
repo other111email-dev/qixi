@@ -30,9 +30,10 @@ export function zhinuChatHost(client: SessionClient, live: { current: { commands
   return {
     connection: client,
     status: () => live.current.status,
-    send: (text, attachments, focus) => client.call("chat.send", { text, ...(attachments.length ? { attachments } : {}), ...(focus ? { focus } : {}) }).then(() => undefined),
+    send: (text, attachments, focus, ask) => client.call("chat.send", { text, ...(attachments.length ? { attachments } : {}), ...(focus ? { focus } : {}), ...(ask ? { ask } : {}) }).then(() => undefined),
     onEvent: (fn) => client.on("chat", fn),
-    history: () => client.call("chat.history", {}),
+    history: (ask) => client.call("chat.history", ask ? { ask } : {}),
+    now: (ask, have) => client.call("chat.now", { ...(ask ? { ask } : {}), ...(have ? { have } : {}) }),
     // Past chats (D0315): the ☰ list in the shared chat.
     chats: {
       // Chat index v4 (Qixi Q0019): one list, chats by id; `chatIndex` says this client reads it.

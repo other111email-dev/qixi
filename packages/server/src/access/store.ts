@@ -527,12 +527,12 @@ export class AccessStore {
     });
     this.onChange();
   }
-  /** Their person says that these accounts are theirs. `by`: the browser that says so stands behind them from now on, not the one that added them. */
+  /** Their person says that these accounts are theirs. `by`: the browser that says so stands behind them where the one that added them can't. */
   private sureOf(f: File, which: (a: Account) => boolean, by?: string): boolean {
     const all = this.accountsNow(), its = all?.accounts.filter(which) ?? [], unsure = its.filter((a) => a.unsure);
     for (const a of unsure) {
       delete a.unsure;
-      if (by) a.via = by;
+      if (by && !this.proves(f, a)) a.via = by; // else a later no to the one that added it still ends it
     }
     if (unsure.length) this.saveAccounts(f, all!);
     return its.length > 0;

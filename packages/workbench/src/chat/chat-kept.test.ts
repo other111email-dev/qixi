@@ -456,3 +456,25 @@ it("a photo that comes back unsent isn't said to be gone", async () => {
   const b = await back();
   expect([b.store.pending.length, talk(b.store)]).toEqual([1, []]);
 });
+
+it("asked whether it arrived (Q0250): then it leaves the box, what was typed meanwhile stays; else it stays, and that is said", async () => {
+  const { MAYBE_SENT, NOT_THERE } = await import("./chat-kept.ts");
+  const ask = { id: "0123456789abcdef0123456789abcdef", raw: "hello", text: "hello", files: 0 };
+  for (const yes of [true, false]) {
+    tab.clear();
+    const a = await page();
+    a.store.kept.bringBack("ben", "zhinu");
+    a.box.set("hello");
+    void a.box.send(() => new Promise(() => undefined));
+    a.store.asked = ask;
+    a.store.set([]);
+    const b = await back();
+    expect(b.store.asked).toEqual(ask);
+    expect(talk(b.store)).toEqual([`error: ${MAYBE_SENT}`]);
+    b.box.set((t) => `${t}\nand more`);
+    b.store.kept.arrived(yes);
+    expect([b.box.get(), talk(b.store)]).toEqual(yes ? ["and more", []] : ["hello\nand more", [`error: ${NOT_THERE}`]]);
+    // Known now: the next page asks for its answer, or for nothing.
+    expect((await back()).store.asked).toEqual(yes ? { ...ask, there: true } : undefined);
+  }
+});

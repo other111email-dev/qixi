@@ -1,5 +1,6 @@
 /** A knowledge base's process, as seen from inside it (Q0112): its line to the front. Used by server-main.ts. */
 import type { Carrier } from "@zhinu/server/between";
+import type { NoticeSink } from "@zhinu/server/notices";
 import type { ServerMode } from "@zhinu/server/server-mode";
 import { chmodSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
@@ -19,6 +20,8 @@ export interface Behind {
   gate(server: ServerMode): Promise<import("@zhinu/server/behind-front").GateBehindFront>;
   /** It serves: whether something is going on in it, for the front to ask before it stops this process; and what carries a project (Q0118). */
   serves(port: number, busy: () => Busy, carrier: Carrier): void;
+  /** For people's notifications (Q0260): the front has their browsers, this process none. */
+  notices: NoticeSink;
 }
 
 /** For the person: what it says, unless that is the system's own word or has a place on this computer in it. */
@@ -82,6 +85,7 @@ export async function behindFront(): Promise<Behind> {
   return {
     begin,
     failed: (why) => tell({ say: "failed", why }),
+    notices: { tell: (of) => void tell({ say: "notice", of }), answering: (person, count) => void tell({ say: "answering", person, count }) },
     serves(port, isBusy, carrier) {
       busy = isBusy;
       line.on((m) => {

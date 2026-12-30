@@ -5,6 +5,7 @@
  */
 import type { Carrier } from "@zhinu/server/between";
 import type { PeopleHere } from "@zhinu/server/behind-front";
+import type { NoticeFact } from "@zhinu/server/notices";
 import type { Busy } from "./processes.ts";
 
 /** To the process. `begin` comes first and once. */
@@ -14,8 +15,8 @@ export type ToKb =
   | { say: "busy"; n: number }
   /** A project to or from another knowledge base (Q0118): the front has asked who may. */
   | { [D in keyof Carrier]: { say: "carry"; n: number; do: D; with: Parameters<Carrier[D]>[0] } }[keyof Carrier];
-/** From the process: `answer` to a message with that `n`. */
-export type FromKb = { say: "ready"; port: number } | { say: "failed"; why: string } | { say: "answer"; n: number; busy?: Busy; carried?: unknown; refused?: string };
+/** From the process: `answer` to a message with that `n`; `notice` and `answering` for people's notifications (Q0260), at any time. */
+export type FromKb = { say: "notice"; of: NoticeFact } | { say: "answering"; person: string; count: number } | { say: "ready"; port: number } | { say: "failed"; why: string } | { say: "answer"; n: number; busy?: Busy; carried?: unknown; refused?: string };
 
 /** Set for a process that has a front. */
 export const BEHIND = "QIXI_BEHIND_FRONT";

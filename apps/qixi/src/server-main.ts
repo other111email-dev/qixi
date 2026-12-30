@@ -82,7 +82,7 @@ if (behind && behind.begin.id !== "shared") {
     process.exit(1);
   });
 }
-const s = await startQixiServer({ pages, early: early!, dist, signIn, ...(server ? { server } : {}), ...(behind ? { host: { gate: await behind.gate(server!) } } : {}) }).catch(async (e: Error) => {
+const s = await startQixiServer({ pages, early: early!, dist, signIn, ...(server ? { server } : {}), ...(behind ? { host: { gate: await behind.gate(server!), notices: behind.notices } } : {}) }).catch(async (e: Error) => {
   // A knowledge base newer than this Qixi (Q0111), or one whose format can't be told. A server ends: starting again won't help until it is updated. On a
   // person's own computer it stays, so the browser shows why instead of finding nobody there.
   const { NewerKbError, UnreadableKbError } = await import("@zhinu/server");

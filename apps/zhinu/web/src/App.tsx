@@ -6,7 +6,7 @@
  */
 import { endedWords, lostRun } from "./code/lost-run.ts";
 import { useLibraryFromUrl } from "./library-cells.ts";
-import { TaskHere, agentInkView, inkPlayback, onOpenHotkeyIndex, pressKey, registerCommands, registerOtherAppCommand, setKeyStripHidden, settingsCommands, settingsSection } from "@qixi/workbench";
+import { beginNotices, TaskHere, agentInkView, inkPlayback, onOpenHotkeyIndex, pressKey, registerCommands, registerOtherAppCommand, setKeyStripHidden, settingsCommands, settingsSection } from "@qixi/workbench";
 import { schematicCommands } from "./schematic-commands.ts";
 import { AddCell } from "./AddCell.tsx";
 import { AgentMade } from "./AgentMade.tsx";
@@ -92,6 +92,7 @@ import "./workbench/plot-gestures.ts";
 const SharingNow = lazyChunk(() => import("./bench/SharingNow.tsx"), "SharingNow");
 /** The word in the top bar that this tab shares a scope; its code comes when one is shared. */
 const ScopeShared = () => (useScopeSharing() ? <Suspense fallback={null}><SharingNow /></Suspense> : null);
+const SharedIn = lazyPanel(() => import("./SharedIn.tsx"), "SharedIn", null);
 const WhiteboardPanel = lazyPanel(() => import("./sketch/WhiteboardPanel.tsx"), "WhiteboardPanel");
 const SimulationWindow = lazyPanel(() => import("./sim/SimulationWindow.tsx"), "SimulationWindow");
 const ChatPanel = lazyPanel(() => import("./ChatPanel.tsx"), "ChatPanel");
@@ -1500,6 +1501,12 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
   // "Open Niulang" (Qixi Q0051): the other app in its own window, when the Qixi server serves both.
   useEffect(() => registerOtherAppCommand("zhinu"), []);
   useEffect(() => installAppKeys(window), []);
+  // PDFs, CSVs and plot data open in their tabs (D0088); design files go to the import wizard.
+  const openFiles = (files: File[]) => {
+    for (const f of files.filter((f) => tabForFile(f.name))) void openLocalFile(f);
+    const rest = files.filter((f) => !tabForFile(f.name));
+    if (rest.length) z.setInterop("import", rest);
+  };
   // Files dragged onto the window import them (KiCad, Altium, netlists; D0112).
   const [dragging, setDragging] = useState(false);
   useEffect(() => {
@@ -1516,12 +1523,7 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
       if (!hasFiles(e)) return;
       e.preventDefault();
       setDragging(false);
-      const files = [...(e.dataTransfer?.files ?? [])];
-      // PDFs, CSVs and plot data open in their tabs (D0088); design files go to the import wizard.
-      const tabbed = files.filter((f) => tabForFile(f.name));
-      for (const f of tabbed) void openLocalFile(f);
-      const rest = files.filter((f) => !tabForFile(f.name));
-      if (rest.length) z.setInterop("import", rest);
+      openFiles([...(e.dataTransfer?.files ?? [])]);
     };
     window.addEventListener("dragover", over);
     window.addEventListener("dragleave", leave);
@@ -1608,6 +1610,10 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
     // What waited in the chat too, with what its reference chips stand for.
     chatStore.kept.bringBack(src.client.hello.access?.id ?? src.me.id, "zhinu", { get: () => askStore.refs, set: (l) => askStore.add(l as ChatRef[]) });
   }, [src.mode, src.client, src.me?.id]);
+  // Notifications, and what came from another app (Q0260).
+  useEffect(() => {
+    if (src.mode === "live" && src.client) void beginNotices(src.client.hello.access?.id);
+  }, [src.mode, src.client]);
   // "What leaves this computer" beside the connection (D0437), with the session-map add-on.
   const sharedAsks = useSharedAsks(src.client), joinAsks = useJoinAsks(src.client);
   const visit = useCellVisit(src.designId);
@@ -1812,6 +1818,7 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
       {z.interop === "export" && <ExportWizard />}
       {z.has("layout") && layoutSettingsAsked && <Suspense fallback={null}><LayoutSettingsHost first={layoutSettingsAsked} /></Suspense>}
       <AgentMade />
+      {src.mode === "live" && src.client && <SharedIn client={src.client} person={src.client.hello.access?.id} edits={editor} owner={(src.client.hello.access?.level ?? "owner") === "owner"} open={openFiles} />}
       {message && (
         <div className="toast reading-surface" role="status" onClick={() => setMessage(undefined)}>
           {typeof message === "string" ? message : (

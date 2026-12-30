@@ -25,9 +25,10 @@ import type { Duplex } from "node:stream";
 import { CONNECT_PATHS, CONNECT_VERSION, kbOfPath, type NextReply, ROOM_WATCH_HEAD, ROOM_WATCH_SAYS } from "@zhinu/core";
 import { refuse } from "@zhinu/server/connect-offer";
 import { Gate } from "@zhinu/server/gate";
-import { APP_POLICY, nowherePage, pagePolicy, wordsPage } from "@zhinu/server/page";
+import { pagesPolicy, nowherePage, pagePolicy, wordsPage } from "@zhinu/server/page";
 import { FRONT_KEY_HEADER, FRONT_WHO_HEADER, type KbMember, type PeopleHere, peopleHere } from "@zhinu/server/behind-front";
 import { folderBytes } from "@zhinu/server/limits";
+import { Notices, type NoticeSink } from "@zhinu/server/notices";
 import type { ServerMode } from "@zhinu/server/server-mode";
 import { AWAY_REGISTER, AWAY_WORKER } from "../away.ts";
 import { builtFile, NIULANG_BASE, sendFile } from "../built-files.ts";
@@ -154,6 +155,15 @@ export async function startFront(o: FrontOptions): Promise<Front> {
   /** The knowledge base a request is for, if the person asking is in it. The same answer for one that isn't there. */
   const allowed = (req: IncomingMessage): KbEntry | undefined => isIn(kbs.get(goes.get(req)?.id ?? SHARED), personOf(req)?.id);
 
+  /** Notifications (Q0260): a process says what happened to whom, and is believed only of who is in its knowledge base. */
+  const notices = new Notices({ dir: gate.store.dir, store: gate.store, origin: o.server.origin, isIn: (kb, id) => !!isIn(kbs.get(kb), id) });
+  gate.notices = notices;
+  const newsOf = (kb: KbEntry): NoticeSink => {
+    const to = notices.of(kb.id), here = (id: string) => !!isIn(kbs.get(kb.id), id);
+    return { tell: (f) => here(f.person) && to.tell(f), answering: (person, n) => (n <= 0 || here(person)) && to.answering(person, n) };
+  };
+  const heard = new WeakSet<object>();
+
   /** What each process was told last, and the telling that is under way. */
   const told = new WeakMap<object, { what: string; sent: Promise<void> }>();
   const tell = async (kb: KbEntry, r: KbProcess): Promise<void> => {
@@ -171,6 +181,11 @@ export async function startFront(o: FrontOptions): Promise<Front> {
   const awake = async (kb: KbEntry, by?: string, move = false) => {
     opened.add(kb.id);
     const lease = await processes.use(kb, by, move), running = lease.running as KbProcess;
+    if (!heard.has(running)) {
+      heard.add(running);
+      running.news?.(newsOf(kb));
+      void running.ended.then(() => notices.ended(kb.id));
+    }
     try {
       await tell(kb, running);
     } catch (e) {
@@ -311,13 +326,14 @@ export async function startFront(o: FrontOptions): Promise<Front> {
         const [dist, rel] = path.startsWith(NIULANG_BASE) ? [o.dist.niulang, path.slice(NIULANG_BASE.length - 1)] : [o.dist.zhinu, path];
         const file = /\.[a-z0-9]+$/i.test(path) && !path.endsWith(".html") ? builtFile(dist, rel) : undefined;
         if (file) {
-          for (const [k, v] of Object.entries({ ...MARKS, "content-security-policy": APP_POLICY, "x-content-type-options": "nosniff" })) res.setHeader(k, v);
+          for (const [k, v] of Object.entries({ ...MARKS, "content-security-policy": pagesPolicy(req.headers["user-agent"]), "x-content-type-options": "nosniff" })) res.setHeader(k, v);
           return sendFile(res, file, dist);
         }
         if (wantsPage(req)) {
           const me = personOf(req), from = cameFrom(req, o.server.origin);
           // The plain address leads to theirs, also when they may look at the shared one like everybody else.
-          const own = /^\/(niulang\/?)?$/.test(path) && !url.search && me ? api.home(me.id) : undefined;
+          // So does a file or link shared to the installed app (Q0260).
+          const own = /^\/(niulang\/?)?$/.test(path) && (!url.search || url.search.startsWith("?share")) && me ? api.home(me.id) : undefined;
           const at = (from === undefined ? own : undefined) ?? isIn(kbs.get(from ?? SHARED), me?.id)?.id ?? own;
           if (at === undefined) return me && !api.home(me.id) ? nowhere(res, me.name) : notHere(res);
           res.writeHead(302, { location: `/k/${at}${path}${url.search}`, "cache-control": "no-store", ...MARKS });
@@ -327,6 +343,11 @@ export async function startFront(o: FrontOptions): Promise<Front> {
       return plain(res, 404, "Which knowledge base? On this server an address says it: /k/<knowledge base>/…. Load the page again.");
     }
     const kb = allowed(req);
+    // What was shared went to the one that was open last (Q0260), which they may have left since: then to theirs.
+    if (!kb && wantsPage(req) && url.search.startsWith("?share")) {
+      const me = personOf(req), own = me && api.home(me.id);
+      if (own) return void res.writeHead(302, { location: `/k/${own}/${url.search}`, "cache-control": "no-store", ...MARKS }).end();
+    }
     if (!kb) return wantsPage(req) ? notHere(res) : plain(res, 404, NOT_HERE);
     void pass(req, res, kb);
   });
