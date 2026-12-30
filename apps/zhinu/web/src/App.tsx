@@ -31,6 +31,7 @@ import { createPortal } from "react-dom";
 import { TrashDialog } from "./TrashDialog.tsx";
 import { useExplorerReveal } from "./explorer-reveal.ts";
 import { CALL_EVENT, Companion } from "./companion/ZhinuCompanion.tsx";
+import { type PlacePick, placePick } from "./place-pick.ts";
 import { isThreeD, openThreeD } from "./three-d-open.ts";
 import { ADDON_PANELS } from "./addon-panels.tsx";
 import { type LibraryRequest, openLibrary } from "./library-open.ts";
@@ -823,7 +824,7 @@ function showThreeD(d: DockviewApi, req: ThreeDRequest, openCell: string | undef
   if ("full" in plan) {
     // A phone has no Close: the one not seen for longest makes room.
     const old = narrow() ? phoneDock.oldest((id) => isThreeD(id) && !threeDKeys.busy(id)) : undefined;
-    if (!old) return toast(narrow() ? "Four 3D windows are open and something is being changed in each: save it first." : "Four 3D windows are open: close one first, or pick another cell in a window's title.");
+    if (!old) return toast(narrow() ? "Four 3D windows are open: pick another cell in a window's title." : "Four 3D windows are open: close one first, or pick another cell in a window's title.");
     old.api.close();
     return showThreeD(d, req, openCell);
   }
@@ -1549,10 +1550,14 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
     if (last) last.api.setActive();
     else newCellWindow("schematic");
   };
-  // Place, from the Library: what is placed goes on the schematic, so a phone shows it.
+  // Place, from the Library: a phone shows the schematic of the page's cell, and that window alone takes what is placed (place-pick.ts).
   useEffect(() => {
     if (!phone) return;
-    const on = () => schematicHere();
+    const on = (e: Event) => {
+      schematicHere();
+      const at = api.current?.activePanel;
+      if (at?.api.component === "schematic") placePick.give(at.id, (e as CustomEvent<PlacePick>).detail);
+    };
     window.addEventListener("zhinu-place", on);
     return () => window.removeEventListener("zhinu-place", on);
   });

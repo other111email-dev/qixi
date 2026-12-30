@@ -3,7 +3,11 @@
  * looking at Shared, and "Copy to my own". Behind a proxy over https. Ports: QIXI_E2E_PORT + 58 and + 59.
  * Needs the built pages: pnpm --filter @qixi/server-app build:pages
  */
+import { createHash } from "node:crypto";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
+import { PROTOCOL } from "../../../packages/core/src/protocol.ts";
 import { PAGES_BUILT, serverBehindProxy, type ServerBehindProxy } from "./behind-proxy.ts";
 
 const PORT = Number(process.env.QIXI_E2E_PORT ?? 5208) + 58, SHOTS = process.env.QIXI_SHOTS;
@@ -14,6 +18,32 @@ let q: ServerBehindProxy | undefined, admin: Page, mei: Page, club = "";
 const inside = (p: Page) => expect(p.locator(".conn-live")).toBeVisible({ timeout: 90_000 });
 /** Asked as the page asks. */
 const ask = (p: Page, a: object) => p.evaluate(async (body) => (await fetch("/api/kbs", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })).json() as Promise<Record<string, unknown>>, a);
+/** One call over the page's own sign-in to a knowledge base's live session: what it answered, or why not. */
+const call = (p: Page, kb: string, method: string, params: object) => p.evaluate(([kb, method, params, protocol]) => new Promise<string>((ok) => {
+  const ws = new WebSocket(`wss://${location.host}/k/${kb}/rpc`);
+  const done = (s: string) => (ok(s), ws.close());
+  // Who it is the server knows from the sign-in, whatever is said here.
+  ws.onopen = () => {
+    ws.send(JSON.stringify({ id: 0, method: "hello", params: { protocol, actor: { kind: "human", id: "Ada" } } }));
+    ws.send(JSON.stringify({ id: 1, method, params }));
+  };
+  ws.onmessage = (e) => {
+    const m = JSON.parse(String(e.data)) as { id?: number; error?: { message: string }; result?: unknown };
+    if (m.id === 1) done(m.error ? `no: ${m.error.message}` : `yes: ${JSON.stringify(m.result)}`);
+  };
+  ws.onerror = () => done("no way in");
+  setTimeout(() => done("no answer"), 20_000);
+}), [kb, method, params, PROTOCOL] as const);
+/** Every file of a folder and what is in it, without what a computer keeps for itself. */
+const files = (dir: string) => Object.fromEntries(readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => join(e.parentPath, e.name)).filter((f) => !f.startsWith(join(dir, "_kb/local/"))).sort().map((f) => [f.slice(dir.length + 1), createHash("sha256").update(readFileSync(f)).digest("hex")]));
+/** A project's row in Files, under "projects", which is closed at first. */
+async function projectRow(p: Page, name: string) {
+  const tab = p.getByRole("tab", { name: "Files", exact: true }), tree = p.getByRole("navigation", { name: "Files" }), folder = tree.getByRole("button", { name: /^[▸▾] projects$/ });
+  await tab.click();
+  await expect(folder).toBeVisible({ timeout: 30_000 });
+  if ((await folder.getAttribute("aria-expanded")) === "false") await folder.click();
+  return tree.getByRole("button", { name: new RegExp(`^[▸▾] ${name}$`) });
+}
 async function shot(p: Page, name: string) {
   if (!SHOTS) return;
   for (const colorScheme of ["light", "dark"] as const) {
@@ -103,16 +133,38 @@ test("everybody may look at Shared, and takes a project home in one step", async
   await expect(looks).toHaveAttribute("aria-pressed", "true");
   await tom.goto(`${q!.base}/k/shared/`);
   await inside(tom);
-  // The project's own menu in Files; the folder is shown under the knowledge base's files.
-  const files = tom.getByRole("tab", { name: "Files", exact: true });
-  if (await files.isVisible()) await files.click();
-  const project = tom.getByText("ecc83-pp", { exact: true }).first();
-  await project.click({ button: "right" });
-  await tom.getByRole("button", { name: /^Copy to my own/ }).or(tom.getByRole("menuitem", { name: /^Copy to my own/ })).click();
-  await expect(tom.getByRole("dialog")).toContainText(/is in/, { timeout: 120_000 });
+  // Mei's work in Shared, on the disk before anything is copied; and what lies in her others.
+  const shared = join(q!.config, "../kb"), mine = (await ask(mei, { do: "own" }))["made"] as string;
+  expect(await call(mei, "shared", "cell.create", { name: "Mei in Shared" })).toMatch(/^yes/);
+  expect(await call(mei, mine, "cell.create", { name: "Mei alone" })).toMatch(/^yes/);
+  expect(await call(tom, "shared", "cells.list", {})).toContain("Mei in Shared");
+  await expect.poll(() => Object.keys(files(shared)).some((f) => /mei-in-shared/i.test(f))).toBe(true);
+  const before = files(shared);
+  expect(Object.keys(before).filter((f) => f.startsWith("projects/ecc83-pp/")).length).toBeGreaterThan(5);
+
+  await (await projectRow(tom, "ecc83-pp")).click({ button: "right" });
+  await tom.getByRole("menuitem", { name: /^Copy to my own/ }).click();
+  await expect(tom.getByRole("dialog")).toContainText(/ECC83 preamp is in Tom's own/, { timeout: 120_000 });
+  await expect(tom.getByRole("dialog")).toContainText("It is in Shared too");
   await shot(tom, "kb-copied");
-  const kbs = (await ask(tom, { do: "own" }))["kbs"] as { id: string; kind: string }[];
-  await tom.goto(`${q!.base}/k/${kbs.find((k) => k.kind === "own")!.id}/`);
+  const own = ((await ask(tom, { do: "own" }))["kbs"] as { id: string; kind: string }[]).find((k) => k.kind === "own")!.id;
+  await tom.getByRole("dialog").getByRole("link", { name: "Open Tom's own" }).click();
+  await tom.waitForURL(`**/k/${own}/**`);
   await inside(tom);
-  await expect(tom.getByText("ecc83-pp").first()).toBeVisible();
+  await expect(await projectRow(tom, "ecc83-pp")).toBeVisible();
+
+  // It is his to change, and nothing in Shared changed: not by the copy, nor by what he does with it.
+  expect(await call(tom, own, "cell.create", { name: "Tom's lamp", project: "ecc83-pp" })).toMatch(/^yes/);
+  expect(await call(tom, own, "cells.list", {})).toContain("Tom's lamp");
+  expect(await call(tom, own, "cells.list", {})).not.toMatch(/Mei in Shared|Mei alone/);
+  expect(await call(tom, "shared", "cells.list", {})).not.toContain("Tom's lamp");
+  expect(await call(tom, "shared", "cell.create", { name: "Tom in Shared" })).toMatch(/^no: .*Viewer/);
+  // Nobody gets into another's, not the server admin either; and there is no other way to carry than out of Shared, to one's own.
+  for (const [who, kb] of [[tom, mine], [mei, own], [admin, own], [admin, mine]] as const) {
+    expect(await call(who, kb, "cells.list", {})).toBe("no way in");
+    expect(await who.evaluate(async (k) => Promise.all(["", "api/whoami", "kb-file/README.md"].map(async (x) => (await fetch(`/k/${k}/${x}`)).status)), kb)).toEqual([404, 404, 404]);
+  }
+  for (const a of [{ id: mine, to: own, move: false }, { id: own, to: "shared", move: false }, { id: own, to: mine, move: false }, { id: "shared", to: mine, move: false }, { id: "shared", to: own, move: true }]) expect((await ask(tom, { do: "carry", project: "ecc83-pp", ...a }))["error"], JSON.stringify(a)).toBeTruthy();
+  expect(files(shared)).toEqual(before);
+  expect(existsSync(join(shared, "projects/ecc83-pp"))).toBe(true);
 });

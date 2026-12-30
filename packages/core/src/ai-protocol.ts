@@ -9,6 +9,7 @@
  * People only: an agent, whoever it works for, neither gives anyone an AI nor changes a limit or a key.
  */
 import type { AccessLevel } from "./access-protocol.ts";
+import type { ConnectAi, ConnectAiState } from "./connect-protocol.ts";
 
 /** Where a model runs: Anthropic's API, another service with an OpenAI-compatible API, or a computer of the owner's. */
 export type AiWhere = "anthropic" | "compat" | "local";
@@ -134,8 +135,21 @@ export interface AiOwn {
 /**
  * What a chat uses: `server:<id>`, their own (`own:anthropic`, `own:compat`, `own:gemini`), `program` (their Claude Code or another
  * MCP program, which answers on their own computer), `none`, or (owners) `computer`: this computer's choice (chat.json).
+ * `connect`: the coding agent on their own computer answers here (Q0270), whichever is ready there, or the one named.
  */
-export type AiChoice = `server:${string}` | `own:${AiOwnKind}` | "program" | "none" | "computer";
+export type AiChoice = `server:${string}` | `own:${AiOwnKind}` | "program" | "none" | "computer" | "connect" | `connect:${ConnectAi}`;
+
+/** The AIs on a person's own computer (Q0270), as their page shows it. */
+export interface ConnectMine {
+  /** They have connected one, whether or not it is on. */
+  has: boolean;
+  /** It asked for work within the last moments. */
+  connected: boolean;
+  /** What is on it, as it last said. */
+  ais: { ai: ConnectAi; state: ConnectAiState; model?: string }[];
+  /** Why the one they chose can't answer now, in words. */
+  why?: string;
+}
 
 export interface AiMine {
   choice: AiChoice;
@@ -150,6 +164,8 @@ export interface AiMine {
   hosted?: true;
   /** This window's person may make keys for programs of their own (Q0081): signed in, and not Qixi's own window on its own computer. */
   programs?: true;
+  /** Only where this Qixi offers it to them. */
+  connect?: ConnectMine;
   /** A question sent now would go to a model. */
   ready: boolean;
   /** Where Anthropic keys are sent when the server sends them somewhere else than to Anthropic (ANTHROPIC_BASE_URL). */
@@ -165,6 +181,8 @@ export interface AiProgram {
   at: string;
   /** When it last called; none: it never did. */
   lastSeen?: string;
+  /** Its AI answers in this person's chat (Q0270). */
+  computer?: true;
 }
 
 export interface AiMethods {
@@ -212,7 +230,7 @@ export interface AiProgramMethods {
    * A one-time code for a message that the person's agent sets itself up from (Q0127): it gets a key for it at `/connect`. The key's
    * `id` in the list is the code's then. `url`: as in the others, without it the page's own address.
    */
-  "ai.program.code": { params: Record<string, never>; result: { id: string; code: string; expires: string; url?: string } };
+  "ai.program.code": { params: { /** For Qixi Connect (Q0270), exchanged at `/computer/pair`. */ computer?: true }; result: { id: string; code: string; expires: string; url?: string } };
   "ai.program.end": { params: { id: string }; result: { programs: AiProgram[]; url?: string } };
 }
 

@@ -90,7 +90,10 @@ test("an invitation with Google, another browser without a link, and nobody else
   there!.reset();
 
   await settings(mei);
+  // This page is "inside" until it leaves: a mark on it tells the way back from never having gone.
+  await mei.evaluate(() => void Object.assign(window, { before: true }));
   await mei.getByRole("button", { name: "Add GitHub…" }).click();
+  await mei.waitForFunction(() => !("before" in window), undefined, { timeout: 60_000 });
   await inside(mei);
   await settings(mei);
   await expect(mei.getByRole("group", { name: "Accounts you sign in with" })).toContainText("GitHub (mei-hub)");

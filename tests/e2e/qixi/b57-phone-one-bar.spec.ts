@@ -6,6 +6,8 @@
  */
 import { resolve } from "node:path";
 import { type Browser, expect, type Page, test } from "@playwright/test";
+import { type Actor, connectSession } from "@zhinu/core";
+import { byCell } from "../cell-id.ts";
 import { goTo, pick } from "../phone-menus.ts";
 
 test.use({ actionTimeout: 15_000 });
@@ -326,6 +328,8 @@ test("R1 picked: the button says so, and has what can be done with it; Wire show
   await expect(tools(p).getByRole("button", { name: "Tools: Select" })).toBeVisible();
   await (await menu(p, "Tools")).getByRole("button", { name: "Wire", exact: true }).tap();
   await expect(tools(p).getByRole("button", { name: "Tools: Wire" })).toBeVisible();
+  // The menu is gone from the sheet, or it would take the wire's taps.
+  await expect(tools(p).getByRole("button", { name: "Tools: Wire" })).toHaveAttribute("aria-expanded", "false");
   await p.context().close();
 });
 
@@ -444,7 +448,7 @@ test("one window at a time: the one before is found again as it was left, also w
 test("Layout, 3D and Schematic are the open cell's, not those of the cell looked at before", async ({ browser }) => {
   test.setTimeout(180_000);
   const p = await open(browser, "zhinu", [390, 780]);
-  const at = (cell: string) => expect(p.locator(`.app[data-design="fixture/${cell}"]`)).toBeVisible({ timeout: 30_000 });
+  const at = (cell: string) => expect(p.locator(`.app${byCell("data-design", `fixture/${cell}`)}`)).toBeVisible({ timeout: 30_000 }); // another spec may have edited it: its own id then
   const cell = (id: string) => p.evaluate((detail) => window.dispatchEvent(new CustomEvent("zhinu-open-cell", { detail })), `fixture/${id}`); // a tap on its row in the Workspace
   const show = async (name: string, says: RegExp) => {
     await (await menu(p, "Windows")).getByRole("button", { name, exact: true }).tap();
@@ -466,6 +470,45 @@ test("Layout, 3D and Schematic are the open cell's, not those of the cell looked
   await show("Layout", /^Windows: Layout, rc_filter/);
   await p.waitForTimeout(400);
   await at("rc_filter");
+  await p.context().close();
+});
+
+test("Place puts a part in the open cell alone, though another cell's schematic is kept behind it", async ({ browser }) => {
+  test.setTimeout(150_000);
+  const ben: Actor = { id: "Ben", kind: "human" }, stamp = Date.now().toString(36);
+  const cells = await Promise.all(["a", "b"].map(async (n) => {
+    const c = await connectSession(`ws://127.0.0.1:${process.env.QIXI_E2E_PORT ?? 5208}/rpc`, ben, WebSocket as never);
+    const { designId } = await c.call("cell.create", { name: `place ${n} ${stamp}` });
+    return { c, designId, parts: async () => Object.values((await c.call("state.get", {}))!.project.sheets).flatMap((d) => d.symbols).length };
+  }));
+  const [a, b] = cells as [typeof cells[number], typeof cells[number]];
+  const p = await open(browser, "zhinu", [390, 780]);
+  const show = async (id: string) => {
+    await p.evaluate((detail) => window.dispatchEvent(new CustomEvent("zhinu-open-cell", { detail })), id);
+    await expect(p.locator(`.app[data-design="${id}"]`)).toBeVisible({ timeout: 30_000 });
+    await expect(sheetOf(id)).toHaveAttribute("data-view", /scale/, { timeout: 30_000 });
+  };
+  const sheetOf = (id: string) => p.locator(`.schematic[data-cell="${id}"] canvas.viewer`).filter({ visible: true });
+  const tapOn = async (id: string) => {
+    const r = (await sheetOf(id).boundingBox())!;
+    await p.touchscreen.tap(r.x + r.width / 2, r.y + r.height / 3);
+  };
+  await show(a.designId);
+  await show(b.designId);
+  await goTo(p, "Library");
+  const lib = p.getByLabel("Library view"), col = (n: string) => lib.getByLabel(n, { exact: true });
+  await col("Library").locator('[data-library="generic"]').tap();
+  await col("Category").locator('[data-kind="resistor"]').tap();
+  await col("Cell").locator('[data-cell="R"]').tap();
+  await lib.getByRole("button", { name: "Place with these inputs", exact: true }).tap();
+  await expect(tools(p).getByRole("button", { name: /^Windows: Schematic/ })).toBeVisible();
+  await tapOn(b.designId);
+  await expect.poll(b.parts).toBe(1);
+  await show(a.designId);
+  await tapOn(a.designId);
+  await p.waitForTimeout(1000); // a part would be there by then: B's was
+  expect(await a.parts()).toBe(0);
+  for (const { c } of cells) c.close();
   await p.context().close();
 });
 
