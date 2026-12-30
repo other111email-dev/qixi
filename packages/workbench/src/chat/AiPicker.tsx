@@ -15,7 +15,7 @@ import { isOwner } from "./is-owner.ts";
 import { IF_NONE, whereToSayYes } from "../kbs/NewHere.tsx";
 import { useKbs } from "../kbs/kbs.ts";
 import { isMyComputer, myComputerName, NewBrowser, pickedThere } from "./MyComputer.tsx";
-import { REFRESH_MS } from "./OwnProgram.tsx";
+import { usePrograms } from "./programs.ts";
 import { onOwnModelSaved, useOwnStatus } from "./own-status.ts";
 
 type Client = Pick<SessionClient, "call" | "on" | "hello">;
@@ -71,16 +71,7 @@ export function useChatAi(client: Client | undefined, failed?: (e: Error) => voi
     if (needed) setOpen(true);
   }, [needed]);
   // Agents with a window of their own are in the person's list of programs only. One may connect while the list is open.
-  const [programs, setPrograms] = useState<AiProgram[]>(), has = !!mine?.programs;
-  useEffect(() => {
-    if (!client || !has) return;
-    let live = true;
-    const look = () => document.visibilityState === "visible" && void client.call("ai.programs", {}).then((r) => live && setPrograms(r.programs), () => undefined);
-    look();
-    window.addEventListener("focus", look);
-    const t = open ? setInterval(look, REFRESH_MS) : undefined;
-    return () => ((live = false), window.removeEventListener("focus", look), clearInterval(t));
-  }, [client, has, mine, open]);
+  const [programs] = usePrograms(client, mine, open);
   const one = (label: string, choice: AiChoice): AiShort => ({ label, on: !!mine && pickedThere(mine) === choice, pick: async () => (!client ? { answers: false } : client.call("ai.choose", { choice }).then((m) => (setMine(m), { answers: m.ready }), (e: Error) => {
       const why = plainError(e);
       return { answers: false, why: why === NO_CONNECTION ? `Not chosen. ${why}` : why };

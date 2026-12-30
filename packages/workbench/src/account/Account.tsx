@@ -6,6 +6,7 @@ import { type AccessMe, type AiMine, type AiProgram, type KbMine, kbPrefix, ownA
 import { type ReactNode, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { followAi } from "../chat/follow-ai.ts";
 import { useOwnStatus } from "../chat/own-status.ts";
+import { usePrograms } from "../chat/programs.ts";
 import { YourAgent } from "./YourAgent.tsx";
 import { KbWindow, WHAT_THE_ADMIN_SEES } from "../kbs/KbWindow.tsx";
 import { askKbs, kbIdHere, kbPage, type KbWindowAsk, lookAtKbs, useKbs, whoSees } from "../kbs/kbs.ts";
@@ -187,19 +188,11 @@ function OnYourPhone({ client }: { client: SettingsClient }) {
 }
 
 function YourAis({ client, openSettings }: { client: SettingsClient; openSettings(): void }) {
-  const [mine, setMine] = useState<AiMine>(), [programs, setPrograms] = useState<AiProgram[]>();
+  const [mine, setMine] = useState<AiMine>();
   const [error, setError] = useState(""), [open, setOpen] = useState<string>(), [busy, setBusy] = useState(false);
   const fail = (e: Error) => setError(plainError(e));
   useEffect(() => followAi(client, { mine: setMine, status: () => undefined, failed: () => undefined, missing: fail }).stop, [client]);
-  const has = !!mine?.programs, status = useOwnStatus(client, mine);
-  useEffect(() => {
-    if (!has) return;
-    const look = () => void client.call("ai.programs", {}).then((r) => setPrograms(r.programs), fail);
-    look();
-    const t = setInterval(() => document.visibilityState === "visible" && look(), REFRESH_MS);
-    return () => clearInterval(t);
-    // `mine`: as soon as something about the AIs changed, like the chat's list beside it.
-  }, [client, has, mine]);
+  const status = useOwnStatus(client, mine), [programs, setPrograms] = usePrograms(client, mine, true, fail);
   const act = (p: Promise<unknown>) => {
     setBusy(true);
     p.then(() => (setError(""), setOpen(undefined)), fail).finally(() => setBusy(false));
