@@ -41,7 +41,7 @@ async function drawOnTop(page: Page, slot: number) {
   for (const p of ps.slice(1)) await page.mouse.move(box.x + p.x, box.y + p.y, { steps: 2 });
   await page.mouse.up();
 }
-// The 3D window's own Ink (Qixi Q0030): on the faces; off with D.
+// Draw from the 3D window's key strip; off with D.
 const draw = async (page: Page, on: boolean) => {
   if (on) return inkOnFaces(page);
   await page.keyboard.press("d");

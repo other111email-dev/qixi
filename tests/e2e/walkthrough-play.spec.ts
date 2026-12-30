@@ -3,6 +3,7 @@
  * person's window, only that one (not their other window on the same design); Esc stops it; play_walkthrough
  * replays it from a step.
  */
+import { byCell } from "./cell-id.ts";
 import { expect, test } from "@playwright/test";
 import { TOOLS, type ToolContext } from "@zhinu/agent";
 import { type Actor, connectSession, type SessionClient } from "@zhinu/core";
@@ -21,7 +22,7 @@ test("a walkthrough an agent makes plays in the person's window used last, not t
   const open = async (p: typeof page) => {
     await p.goto(`/?design=${DESIGN}`);
     await expect(p.locator(".conn-live")).toBeVisible();
-    await expect(p.locator(`.app[data-design="${DESIGN}"]`)).toBeVisible({ timeout: 15_000 });
+    await expect(p.locator(`.app${byCell("data-design", DESIGN)}`)).toBeVisible({ timeout: 15_000 });
     await p.locator("canvas.viewer").click({ position: { x: 5, y: 5 } }); // used: the schematic is in front
   };
   const other = await context.newPage();

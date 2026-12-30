@@ -10,6 +10,7 @@
  * On its own ecc83 copy (`demo/ecc83-menus`); every edit is taken back in afterEach. Screenshots go to $N4_SHOTS.
  * Run: cd tests/e2e && ZHINU_E2E_PORT=5840 ZHINU_E2E_SKIP_PREVIEW=1 npx playwright test b35-n4-menus.spec.ts
  */
+import { cellIdNow } from "./cell-id.ts";
 import { existsSync, mkdirSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
 import { type Actor, connectSession, type Project, type SessionClient } from "@zhinu/core";
@@ -74,7 +75,7 @@ test("n4: trimmed right-click menus for part, pin and net, schematic and layout"
   await expect(page.locator(".conn-live")).toBeVisible();
   await expect(canvas(page)).toHaveAttribute("data-view", /scale/, { timeout: 20_000 });
   const c = await connectSession(RPC, ben, WebSocket as never);
-  await expect.poll(async () => (await state(c)).designId, { timeout: 15_000 }).toBe(DESIGN);
+  await expect.poll(async () => (await state(c)).designId, { timeout: 15_000 }).toBe(await cellIdNow(DESIGN));
   const st = await state(c);
   before = { ncs: Object.values(st.project.sheets).flatMap((d) => d.noConnects.map((n) => `${d.file}|${n.x},${n.y}`)) };
   const doc = sheetOf(st.project, "R2");

@@ -10,8 +10,8 @@
  *   zhinu cell move  <kb> <cell> <project> [--dry-run] into another project; links by id keep working
  */
 import { resolve } from "node:path";
-import { applyRow, bomCsv, cellTableSummary as tableText, cellTableText, checkCellTable, emptyTable, parseCellTable, removeRow, schematicRefs, setRow, type CellRow } from "@zhinu/core";
-import { cellIndex, duplicateCellIds, findCellByRef, moveCell, readCellTableText, writeCellTableText } from "@zhinu/kb-host";
+import { applyRow, bomCsv, cellTableSummary as tableText, cellTableText, checkCellTable, emptyTable, keepGivenFor, parseCellTable, removeRow, schematicRefs, setRow, type CellRow } from "@zhinu/core";
+import { cellIndex, duplicateCellIds, findCellByRef, moveCell, readCellTableText, resolveCell, writeCellTableText } from "@zhinu/kb-host";
 import { loadDesignAt, resolveDesignDir } from "@zhinu/kb-zhinu";
 import { cellUsage } from "./usage.ts";
 
@@ -57,7 +57,12 @@ export function runCell(args: string[], values: { row?: string; json?: boolean; 
     case "row": {
       const [what, arg] = rest;
       let t = table ?? emptyTable();
-      if (what === "set" && arg) t = setRow(t, JSON.parse(arg) as CellRow);
+      if (what === "set" && arg) {
+        // What its numbers were given for is kept as `cell.setRow` keeps it.
+        const row = JSON.parse(arg) as CellRow, idx = cellIndex(kb), cellOf = (name: string) => resolveCell(kb, name, idx)?.dir;
+        t = keepGivenFor(design, table, setRow(t, row), row.row, { cellOf });
+        if (design) for (const w of applyRow(design, t, row.row, { cellOf }).checks) say(`! ${w}`);
+      }
       else if (what === "remove" && arg) t = removeRow(t, arg);
       else return (say(cellUsage), 1);
       const errors = check(t).filter((x) => x.level === "error");
@@ -72,8 +77,8 @@ export function runCell(args: string[], values: { row?: string; json?: boolean; 
       // A Simulation only config (Qixi Q0022) builds nothing, so it has no BOM: the same refusal as Export BOM….
       if (applied.row?.kind === "simulation") return (say(`${applied.row.row} is Simulation only: it has no bill of materials${values.row ? "" : " (it is the default config; pick a Build one with --row)"}`), 1);
       if (applied.row) say(`Row ${applied.row.row}${applied.row.partNumber ? ` (${applied.row.partNumber})` : ""}${applied.applied.length ? `: ${applied.applied.join(", ")}` : ""}`);
-      for (const w of applied.warnings) say(`! ${w}`);
-      process.stdout.write(bomCsv(applied.project, applied.row ? { excludeDnp: true } : {}));
+      for (const w of applied.checks) say(`! ${w}`);
+      process.stdout.write(bomCsv(applied.project, applied.row ? { excludeDnp: true, configs: applied.partConfigs } : {}));
       return 0;
     }
   }

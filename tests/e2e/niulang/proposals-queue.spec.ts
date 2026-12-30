@@ -40,12 +40,18 @@ test("Niulang: keeping Cube 40 then Cube 20 at once keeps Cube 30 too; the tree 
   // Watch Cube 20's row from now on: once its ✓ is clicked it must never be a plain proposal again
   // (dashed and not "keeping…"), which is what Ben saw when an older answer arrived after a newer one.
   await page.evaluate(() => {
-    const w = window as unknown as { backAsProposal: number; clicked: boolean };
-    w.backAsProposal = 0;
+    const w = window as unknown as { backAsProposal: number; clicked: boolean; saidKeeping: number; buttonOn: number };
+    w.backAsProposal = w.saidKeeping = w.buttonOn = 0;
     w.clicked = false;
     const check = () => {
       const r = [...document.querySelectorAll(".nl-feat")].find((e) => e.textContent?.includes("Cube 20"));
       if (w.clicked && r && r.classList.contains("prop") && !r.classList.contains("deciding")) w.backAsProposal++;
+      // While it says "keeping" its button is off; watched here, as a quick computer has kept it before a test can look.
+      if (w.clicked && r?.getAttribute("data-deciding") === "keeping") {
+        w.saidKeeping++;
+        const b = r.querySelector<HTMLButtonElement>('[aria-label="Keep Cube 20"]');
+        if (b && !b.disabled) w.buttonOn++;
+      }
     };
     // From the click itself (capture runs before React's handler; the observer's callbacks after its render).
     document.addEventListener("click", (e) => { if ((e.target as Element).closest?.('[aria-label="Keep Cube 20"]')) w.clicked = true; }, true);
@@ -57,8 +63,7 @@ test("Niulang: keeping Cube 40 then Cube 20 at once keeps Cube 30 too; the tree 
   await tree.getByRole("button", { name: "Keep Cube 20" }).click();
   // Said first, and the rows say so at once: Cube 30 goes with Cube 20.
   await expect(page.getByTestId("decide-said")).toHaveText("Keeping Cube 20 also keeps Cube 30, which it sits on.");
-  await expect(row(page, "Cube 20")).toHaveAttribute("data-deciding", "keeping");
-  await expect(tree.getByRole("button", { name: "Keep Cube 20" })).toBeDisabled();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { saidKeeping: number }).saidKeeping)).toBeGreaterThan(0);
 
   for (const t of ["Cube 40", "Cube 30", "Cube 20"]) await expect(row(page, t)).not.toHaveClass(/prop/, { timeout: 90_000 });
   await expect(row(page, "Cube 10")).toHaveClass(/prop/);
@@ -68,6 +73,7 @@ test("Niulang: keeping Cube 40 then Cube 20 at once keeps Cube 30 too; the tree 
   await page.waitForTimeout(1500);
   await expect(row(page, "Cube 20")).not.toHaveClass(/prop/);
   expect(await page.evaluate(() => (window as unknown as { backAsProposal: number }).backAsProposal)).toBe(0);
+  expect(await page.evaluate(() => (window as unknown as { buttonOn: number }).buttonOn)).toBe(0);
 });
 
 test("Niulang: dropping Cube 30 asks about Cube 20 and Cube 10, then drops all three", async ({ page }) => {

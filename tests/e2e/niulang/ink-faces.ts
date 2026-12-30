@@ -1,7 +1,6 @@
 /**
- * The 3D window's own Ink (Qixi Q0030, batch 35 t9): strokes lie on the part's faces (Niulang D0220). The top bar's
- * Draw and D are the global Draw, flat over the 3D view; the key strip's Ink in the 3D view is the faces one.
- * Off again with D (the ink surface covers the strip while drawing).
+ * Draw started from the 3D window's key strip (its Ink): the same Draw as the top bar's and D since Qixi Q0088, strokes
+ * started on the 3D window are in 3D (Niulang D0220). Off again with D (the ink surface covers the strip while drawing).
  */
 import { expect, type Page } from "@playwright/test";
 

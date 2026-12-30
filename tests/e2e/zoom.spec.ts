@@ -33,7 +33,7 @@ test("zoom in past the old limit into nested sub-sheets, and out until the desig
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto("/?design=fixture/reused_sheet");
   await expect(page.locator(".conn-live")).toBeVisible();
-  await expect(page.locator('.app[data-design="fixture/reused_sheet"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.app:is([data-design="fixture/reused_sheet"], [data-design="reused_sheet"])')).toBeVisible({ timeout: 15_000 });
   const canvas = canvasOf(page);
   await expect(canvas).toHaveAttribute("data-zoom-limits", /max/);
 

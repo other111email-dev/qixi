@@ -40,7 +40,21 @@ import { isKb, placeOf } from "./workspace.ts";
 type FaultsMethod = Extract<keyof Methods, `faults.${string}`>;
 type Handlers = { [M in FaultsMethod]: (params: Methods[M]["params"], client: { actor: Actor }) => Promise<Methods[M]["result"]> | Methods[M]["result"] };
 
+/** The fault libraries (and logs, and circuit files) of designs without a folder, by design id: for the session only. */
+export class FaultsKept {
+  readonly library = new Map<string, FaultLibrary>();
+  readonly log = new Map<string, FaultLog>();
+  /** Design id → path → text. */
+  readonly circuits = new Map<string, Map<string, string>>();
+  /** A KiCad file became a cell at its first save (Qixi Q0084): what was kept for it goes on, and into its folder when next read. */
+  rename(from: string, to: string): void {
+    for (const m of [this.library, this.log, this.circuits] as Map<string, unknown>[]) if (m.has(from)) m.set(to, m.get(from)).delete(from);
+  }
+}
+
 export interface FaultsHost {
+  /** What is kept in memory (the session's, so that it can follow a cell's new id). */
+  kept: FaultsKept;
   engine(): Engine;
   /** The workspace (knowledge base root), if this server has one. */
   workspace(): string | undefined;
@@ -126,11 +140,7 @@ const mergeLog = mergeFaultLog;
 type LogLine = FaultLogLine;
 
 export function faultsHandlers(host: FaultsHost): Handlers {
-  // Designs without a folder keep their library (and log) for the session only.
-  const memory = new Map<string, FaultLibrary>();
-  const memoryLog = new Map<string, FaultLog>();
-  /** Circuit files of designs without a folder: design id → path → text. */
-  const memoryCircuits = new Map<string, Map<string, string>>();
+  const { library: memory, log: memoryLog, circuits: memoryCircuits } = host.kept;
   /** Parsed and merged library per file version. */
   let cache: { key: string; notes: unknown; lib: FaultLibrary } | undefined;
   let staleCache: { state: unknown; lib: FaultLibrary; pads: unknown; stale: FaultStaleness } | undefined;

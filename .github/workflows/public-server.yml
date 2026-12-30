@@ -1,0 +1,437 @@
+# A public Qixi server, rehearsed (Q0104): what a person does with a machine rented by the hour, on Ubuntu 22.04 and
+# 24.04, x86-64. Ubuntu's own cloud image runs in a virtual machine with systemd (scripts/try-public-server.sh), so it is
+# as empty as a rented one, can be restarted and destroyed, and GitHub's machine around it stands for the internet.
+#
+# In order: scripts/server-machine.sh from nothing to signed in; a stranger's look from outside; signing in, WebSocket, a
+# simulation in the sandbox; an update, and back; a backup, and a restart of the machine; then the machine is destroyed,
+# and a new one gets the same Qixi from the backup file. Both ways are timed. There several knowledge bases are turned on (Q0119).
+#
+# What it can't show: a certificate that browsers trust (Caddy makes one itself here), the provider's own firewall and
+# image, the speed of a rented machine, a person with a browser or a phone.
+#
+# Starts when a branch named test/server… is pushed (linux-tests.yml leaves those alone), or by hand. It publishes nothing.
+name: Public server
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["test/server**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: public-server-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ngspice:
+    uses: ./.github/workflows/ngspice.yml
+    with:
+      only: linux-x64
+
+  server:
+    name: Ubuntu ${{ matrix.ubuntu }}
+    needs: ngspice
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        ubuntu: ["24.04", "22.04"]
+    env:
+      # Made from the machine's address, as for a try without a name of one's own.
+      URL: https://203-0-113-1.sslip.io
+      UBUNTU: ${{ matrix.ubuntu }}
+    defaults:
+      run:
+        shell: bash   # with pipefail
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        with:
+          name: ngspice-linux-x64
+          path: ${{ runner.temp }}/programs
+      - name: This computer, which stands for the internet
+        run: |
+          corepack enable
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils cloud-image-utils nmap
+          # Packages for the two looks from outside: the server has its own.
+          ELECTRON_SKIP_BINARY_DOWNLOAD=1 pnpm install --frozen-lockfile
+          getent hosts 203-0-113-1.sslip.io || echo "sslip.io gives no answer just now"
+          echo "203.0.113.1 203-0-113-1.sslip.io" | sudo tee -a /etc/hosts
+          cat > "$RUNNER_TEMP/timed" <<'END'
+          #!/bin/bash
+          # timed <what> <command…>
+          what=$1; shift; t=$SECONDS; rc=0; "$@" || rc=$?
+          echo "| $what | $((SECONDS - t)) s |" | tee -a "$GITHUB_STEP_SUMMARY"
+          exit $rc
+          END
+          cat > "$RUNNER_TEMP/invite" <<'END'
+          #!/bin/bash
+          # invite <name> <level>: a link, for the scripts here; they use it up at once. GitHub hides it in the log.
+          link=$(ssh server qixi-server invite "$1" --as "$2" | grep -o 'https://[^ ]*/sign-in#[^ ]*' | head -1)
+          echo "::add-mask::${link#*#}" >&2
+          echo "$link"
+          END
+          # What a person types on a new machine (the day's page has the same lines).
+          cat > "$RUNNER_TEMP/install" <<END
+          #!/bin/bash
+          exec ssh server 'set -e
+            apt-get -o DPkg::Lock::Timeout=600 update -qq; apt-get -o DPkg::Lock::Timeout=600 install -y -qq git >/dev/null
+            git init -q ~/qixi; cd ~/qixi
+            git fetch -q --depth 1 https://github.com/$GITHUB_REPOSITORY $GITHUB_SHA
+            git checkout -q FETCH_HEAD
+            scripts/server-machine.sh --local-certificate'
+          END
+          cat > "$RUNNER_TEMP/up" <<END
+          #!/bin/bash
+          for _ in \$(seq 1 90); do [ "\$(curl -s --cacert "\$NODE_EXTRA_CA_CERTS" -m 5 -o /dev/null -w '%{http_code}' "$URL/sign-in")" = 200 ] && exit; sleep 1; done
+          echo "Qixi doesn't answer"; exit 1
+          END
+          chmod +x "$RUNNER_TEMP"/{timed,invite,install,up}
+          { echo "## A public server on Ubuntu $UBUNTU, 4 processors, 8 GB"; echo; echo "| | time |"; echo "|---|---|"; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Rent a machine
+        run: '"$RUNNER_TEMP/timed" "a new machine answers (image downloaded too)" scripts/try-public-server.sh new "$UBUNTU"'
+      - name: From nothing to signed in
+        id: installed
+        run: |
+          t=$SECONDS
+          "$RUNNER_TEMP/timed" "server-machine.sh" "$RUNNER_TEMP/install"
+          ssh server cat /usr/local/share/ca-certificates/qixi-local-certificate.crt > "$RUNNER_TEMP/root.crt"
+          echo "NODE_EXTRA_CA_CERTS=$RUNNER_TEMP/root.crt" >> "$GITHUB_ENV"
+          export NODE_EXTRA_CA_CERTS=$RUNNER_TEMP/root.crt
+          node scripts/server-outside.mjs "$URL" "$("$RUNNER_TEMP/invite" Owner owner)"
+          echo "| **from an empty machine to signed in** | **$((SECONDS - t)) s** |" >> "$GITHUB_STEP_SUMMARY"
+      - name: What the server says of itself
+        run: |
+          ssh server qixi-server status | tee said.txt
+          grep -q "the address answers" said.txt
+          grep -q "qixi-server: running" said.txt
+          grep -q "simulations run in a sandbox (bubblewrap)" said.txt
+          grep -q "KiCad symbols: .*/vendor/kicad-libraries/symbols" said.txt
+          # Q0113: fetched from Arduino during the install, and the two examples that ship without a build are built.
+          grep -q "Arduino tools: Arduino AVR core 1.8.6" said.txt
+          grep -q "Pico tools: Arduino Mbed OS RP2040 core 4.1.5" said.txt
+          grep -q "examples: all of them come built" said.txt
+          ssh server 'bash -es' <<'END'
+          du -sh /opt/qixi/arduino; stat -c "%U %a" /opt/qixi/arduino
+          other=$(find /opt/qixi/arduino ! -user root -print -quit)
+          if [ -n "$other" ]; then echo "FAILED: $other isn't root's"; exit 1; fi
+          if runuser -u qixi -- touch /opt/qixi/arduino/x; then echo "FAILED: the service can write there"; exit 1; fi
+          END
+          ssh server 'caddy version; node --version; bwrap --version; ngspice --version | grep -o "ngspice-[0-9.]*" | head -1; cat /etc/caddy/Caddyfile; systemctl is-active qixi caddy qixi-backup.timer unattended-upgrades'
+      - name: The sandbox and Ubuntu's protection
+        if: ${{ !cancelled() && steps.installed.outcome == 'success' }}
+        # Asked as Qixi's own user. In the sandbox somebody asks for all rights there are and tries to use one.
+        run: |
+          ssh server "VERSION=$UBUNTU bash -s" <<'END'
+          set -uo pipefail
+          bad=0; fail() { echo "FAILED: $*"; bad=1; }
+          as() { runuser -u qixi -- "$@"; }
+          box="bwrap --unshare-all --ro-bind / / --chdir /"
+          as $box true && echo "ok: bubblewrap makes a sandbox" || fail "no sandbox"
+          on=$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null || echo none)
+          echo "kernel.apparmor_restrict_unprivileged_userns: $on"
+          if [ "$VERSION" = 24.04 ]; then
+            [ "$on" = 1 ] || fail "the protection is off"
+            aa-status 2>/dev/null | grep -i bwrap || fail "no profile is loaded"
+            as unshare -Ur mount -t tmpfs none /mnt 2>&1 && fail "another program got rights in a namespace" || echo "ok: another program gets none"
+            as $box --uid 0 --gid 0 --cap-add ALL --tmpfs /mnt mount -t tmpfs none /mnt 2>&1 && fail "what runs in the sandbox got rights" || echo "ok: nor does what runs in the sandbox"
+            apparmor_parser -R /etc/apparmor.d/qixi-bwrap
+            as $box true 2>&1 && echo "NOTE: it works without the profile too" || echo "ok: without the profile there is no sandbox, so it is needed"
+            apparmor_parser -r /etc/apparmor.d/qixi-bwrap
+            as $box true || fail "no sandbox after the profile came back"
+          fi
+          journalctl -k --no-pager | grep -i 'apparmor="DENIED"' | tail -5
+          exit $bad
+          END
+      - name: The service keeps its walls, with the sandbox inside them
+        if: ${{ !cancelled() && steps.installed.outcome == 'success' }}
+        # These three cover parts of /proc, which once kept Python and an Arduino's program from starting (Q0104). The later steps run both.
+        run: |
+          for s in ProtectHostname ProtectKernelTunables ProtectKernelLogs; do ssh server systemctl show qixi -p $s | tee -a walls.txt; done
+          [ "$(grep -c '=yes$' walls.txt)" = 3 ]
+      - name: From outside, nothing but the sign-in page
+        if: ${{ !cancelled() && steps.installed.outcome == 'success' }}
+        run: |
+          # Every port of the machine, without any firewall in front of it.
+          sudo nmap -Pn -n -p- -T4 --open -oG open.txt 203.0.113.1 >/dev/null
+          open=$(grep -oE '[0-9]+/open/tcp' open.txt | cut -d/ -f1 | sort -n | tr '\n' ' ')
+          echo "open: $open"
+          [ "$open" = "22 80 443 " ]
+          curl -m 5 -s -o /dev/null http://203.0.113.1:5173/ && { echo "5173 answers"; exit 1; }
+          curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' "http://${URL#https://}/" | tee said.txt
+          grep -q "^308 $URL/" said.txt
+          # By its bare address, or another name: no certificate, so no page.
+          ! curl -sk -m 10 -o /dev/null https://203.0.113.1/ || exit 1
+          ! curl -sk -m 10 -o /dev/null --resolve other.example:443:203.0.113.1 https://other.example/ || exit 1
+          node scripts/server-outside.mjs "$URL"
+      - name: Simulations, Python, a STEP file, through Caddy
+        if: ${{ !cancelled() && steps.installed.outcome == 'success' }}
+        run: node scripts/server-try.mjs "$URL" "$("$RUNNER_TEMP/invite" Owner owner)"
+      - name: Sketches with Servo and for a Pico are built by the service, Knob arm runs
+        if: ${{ !cancelled() && steps.installed.outcome == 'success' }}
+        run: node scripts/server-try.mjs "$URL" "$("$RUNNER_TEMP/invite" Owner owner)" --want-arduino
+      - name: Ubuntu 24.04 without the profile, no sandbox, so no simulation
+        if: ${{ !cancelled() && steps.installed.outcome == 'success' && matrix.ubuntu == '24.04' }}
+        run: |
+          up() { for _ in $(seq 1 60); do [ "$(curl -s --cacert "$NODE_EXTRA_CA_CERTS" -m 5 -o /dev/null -w '%{http_code}' "$URL/sign-in")" = 200 ] && return; sleep 1; done; }
+          ssh server 'apparmor_parser -R /etc/apparmor.d/qixi-bwrap && systemctl restart qixi'; up; sleep 5
+          bad=0
+          ssh server qixi-server status | grep "SIMULATIONS ARE OFF" || bad=1
+          node scripts/server-try.mjs "$URL" "$("$RUNNER_TEMP/invite" Owner owner)" --want-no-simulations || bad=1
+          ssh server 'apparmor_parser -r /etc/apparmor.d/qixi-bwrap && systemctl restart qixi'; up; sleep 5
+          ssh server qixi-server status | grep "simulations run in a sandbox" || bad=1
+          exit $bad
+      - name: A flood before signing in
+        if: ${{ !cancelled() && steps.installed.outcome == 'success' }}
+        run: |
+          node scripts/server-outside.mjs "$URL" "$("$RUNNER_TEMP/invite" Mei editor)" --flood
+          ssh server 'journalctl -u qixi --no-pager -o cat | grep "too many requests"'
+          sleep 130   # until this address has its allowance again
+      - name: Update, giving it Qixi's own ngspice
+        if: ${{ !cancelled() && steps.installed.outcome == 'success' }}
+        run: |
+          scp "$RUNNER_TEMP/programs/ngspice-linux-x64.tar.gz" server:
+          "$RUNNER_TEMP/timed" "update" ssh server 'qixi-server update --from ~/qixi --unlisted --ngspice ~/ngspice-linux-x64.tar.gz' | tee said.txt
+          grep -q "Qixi's own ngspice-47" said.txt
+          # The Arduino tools stay, and nothing is fetched again; the new version's examples are built anew.
+          ! grep -q "fetching the Arduino tools" said.txt || exit 1
+          grep -q "examples: all of them come built" said.txt
+          node scripts/server-try.mjs "$URL" "$("$RUNNER_TEMP/invite" Owner owner)" --want-own-programs --want-arduino
+      - name: The Arduino tools gone, and back with the one line that status names
+        if: ${{ !cancelled() && steps.installed.outcome == 'success' }}
+        run: |
+          ssh server 'rm -rf /opt/qixi/arduino; qixi-server status' | tee said.txt
+          grep -q "sudo qixi-server arduino" said.txt
+          "$RUNNER_TEMP/timed" "qixi-server arduino" ssh server qixi-server arduino | tee said.txt
+          grep -q "Arduino tools: Arduino AVR core 1.8.6" said.txt
+          ssh server qixi-server arduino | tee said.txt   # nothing to do: nothing fetched, no restart
+          ! grep -qE "fetching|restarts" said.txt || exit 1
+      - name: Back
+        if: ${{ !cancelled() && steps.installed.outcome == 'success' }}
+        run: |
+          "$RUNNER_TEMP/timed" "back" ssh server qixi-server back
+          node scripts/server-outside.mjs "$URL" "$("$RUNNER_TEMP/invite" Owner owner)" --cells server-try,knob-dimmer
+      - name: The program ends, Caddy restarts, the machine restarts
+        if: ${{ !cancelled() && steps.installed.outcome == 'success' }}
+        run: |
+          ssh server 'bash -s' <<'END'
+          set -euo pipefail
+          answers() { for _ in $(seq 1 60); do [ "$(curl -s -m 5 -o /dev/null -w '%{http_code}' "$1/sign-in")" = 200 ] && return; sleep 1; done; echo "no answer after: $2"; exit 1; }
+          url=$(sed -n 's/^QIXI_PUBLIC_URL=//p' /etc/qixi/server.env)
+          pid=$(systemctl show -p MainPID --value qixi)
+          [ "$pid" -gt 1 ]; kill -KILL "$pid"; sleep 6
+          answers "$url" "Qixi was killed"; [ "$(systemctl show -p MainPID --value qixi)" != "$pid" ]; echo "ok: Qixi came back by itself"
+          systemctl restart qixi; answers "$url" "a restart of Qixi"; echo "ok: Qixi restarted"
+          systemctl restart caddy; answers "$url" "a restart of Caddy"; echo "ok: Caddy restarted"
+          END
+          t=$SECONDS before=$(ssh server cat /proc/sys/kernel/random/boot_id)
+          ssh server reboot || true
+          for _ in $(seq 1 120); do sleep 2; now=$(ssh -o ConnectTimeout=2 server cat /proc/sys/kernel/random/boot_id 2>/dev/null) && [ "$now" != "$before" ] && break; done
+          [ "$now" != "$before" ]
+          for _ in $(seq 1 90); do [ "$(curl -s --cacert "$NODE_EXTRA_CA_CERTS" -m 5 -o /dev/null -w '%{http_code}' "$URL/sign-in")" = 200 ] && break; sleep 1; done
+          echo "| the machine restarts, until Qixi answers | $((SECONDS - t)) s |" >> "$GITHUB_STEP_SUMMARY"
+          node scripts/server-try.mjs "$URL" "$("$RUNNER_TEMP/invite" Owner owner)"
+      - name: A backup, taken off the machine
+        id: backup
+        if: ${{ !cancelled() && steps.installed.outcome == 'success' }}
+        run: |
+          "$RUNNER_TEMP/timed" "backup" ssh server qixi-server backup
+          ssh server qixi-server people list | tee people-before.txt
+          file=$(ssh server 'ls /var/backups/qixi/qixi-*.tar.gz' | tail -1)
+          scp "server:$file" "$RUNNER_TEMP/backup.tar.gz"
+          ls -l "$RUNNER_TEMP/backup.tar.gz"
+      - name: Qixi's log
+        if: ${{ always() }}
+        run: ssh server 'journalctl -u qixi --no-pager -o cat | tail -80; echo ---; journalctl -u caddy --no-pager -o cat | cut -c1-300 | tail -30'
+      - name: The machine is destroyed; a new one from the backup file
+        if: ${{ !cancelled() && steps.backup.outcome == 'success' }}
+        id: again
+        run: |
+          scripts/try-public-server.sh destroy
+          "$RUNNER_TEMP/timed" "a second new machine answers" scripts/try-public-server.sh new "$UBUNTU"
+          t=$SECONDS
+          "$RUNNER_TEMP/timed" "server-machine.sh" "$RUNNER_TEMP/install"
+          scp "$RUNNER_TEMP/backup.tar.gz" server:
+          "$RUNNER_TEMP/timed" "restore" ssh server 'qixi-server restore ~/backup.tar.gz'
+          ssh server cat /usr/local/share/ca-certificates/qixi-local-certificate.crt > "$RUNNER_TEMP/root.crt"
+          node scripts/server-outside.mjs "$URL" "$("$RUNNER_TEMP/invite" Owner owner)" --cells server-try,knob-dimmer
+          echo "| **from an empty machine and a backup file to the same Qixi, signed in** | **$((SECONDS - t)) s** |" >> "$GITHUB_STEP_SUMMARY"
+          ssh server qixi-server people list | tee people-after.txt
+          grep -q Mei people-before.txt; grep -q Mei people-after.txt
+      - name: Every file of the backup is there
+        if: ${{ !cancelled() && steps.again.outcome == 'success' }}
+        run: |
+          ssh server 'mkdir -m 700 b && tar -xzf backup.tar.gz -C b && { diff -rq b/kb /var/lib/qixi/kb || true; } > d.txt; cat d.txt; echo "$(find b/kb -type f | wc -l) files in the backup"; ! grep "^Only in b" d.txt'
+          node scripts/server-try.mjs "$URL" "$("$RUNNER_TEMP/invite" Owner owner)"
+      - name: Several knowledge bases, backed up, put back, updated and back
+        if: ${{ !cancelled() && steps.again.outcome == 'success' }}
+        # Q0119, with systemd's own walls around the service. On the second machine: there is no way back from it.
+        run: |
+          try() { node scripts/server-try-several.mjs "$URL" "$RUNNER_TEMP/several.json" "$@"; }
+          trap 'code=$?; if [ "$code" != 0 ]; then echo "The cells on the disk:"; ssh server "find /var/lib/qixi/kbs -name schematic.jsonl -printf \"%TT %p\\n\"" || true; fi; exit $code' EXIT
+          # Q0144: first the version that app.qixi.app runs (2026-12-29) and the one it had before, so that an update brings the users to a
+          # server that has none. Both from the public copies there; not `main`: that is still beta.2, from before there were several.
+          for v in b025dbdbe43109f9bb6424d2527437869468559d c80717a2f27b266b92b2a21874d23d43454c76a8; do
+            ssh server "set -e; [ -d ~/old ] || git init -q ~/old; cd ~/old; git fetch -q --depth 1 https://github.com/$GITHUB_REPOSITORY $v; git checkout -q FETCH_HEAD; git log -1 --format='%h %cs'; [ ! -e scripts/qixi-helper.sh ]"
+            "$RUNNER_TEMP/timed" "app.qixi.app's version ${v:0:9}" ssh server '~/qixi/scripts/server-setup.sh update --from ~/old --unlisted'
+          done
+          walls() { ssh server 'systemctl show qixi -p ReadWritePaths --value; stat -c "%U %a %n" /var/lib/qixi/* /var/lib/qixi/kbs/* /var/lib/qixi/settings/*; ps -eo user:24,pid,args | grep "[m]ain.ts"'; }
+          # The steps of docs/batch-58-reports/walls-on-app-qixi-app.md, in their order, on the version it runs, with its one knowledge base.
+          were() { node scripts/server-try-several.mjs "$URL" "$RUNNER_TEMP/were.json" "$@"; }
+          were enter "$("$RUNNER_TEMP/invite" Owner owner)" "$("$RUNNER_TEMP/invite" Lin editor)"
+          ssh server 'systemctl cat qixi.service' >unit-before.txt
+          designs() { ssh server 'cd /var/lib/qixi/kb && find . -type f -name "*.jsonl" ! -path "*/_kb/*" -exec sha256sum {} + | sort -k2'; }
+          designs >designs-before.txt; [ -s designs-before.txt ]
+          ssh server qixi-server backup
+          safe=$(ssh server 'ls /var/backups/qixi/qixi-*.tar.gz' | tail -1)
+          ssh server cat "$safe" >safe.tar.gz
+          [ "$(sha256sum <safe.tar.gz | cut -c1-64)" = "$(ssh server cat "$safe.sha256" | cut -c1-64)" ]
+          "$RUNNER_TEMP/timed" "app.qixi.app: update, one knowledge base" ssh server '~/qixi/scripts/server-setup.sh update --from ~/qixi --unlisted' | tee said.txt
+          grep -q "walls between knowledge bases: none, there is one knowledge base here" said.txt
+          were still; designs | diff designs-before.txt -
+          "$RUNNER_TEMP/timed" "app.qixi.app: back" ssh server qixi-server back
+          were still; designs | diff designs-before.txt -; ssh server 'systemctl cat qixi.service' | diff unit-before.txt -
+          ssh server '~/qixi/scripts/server-setup.sh update --from ~/qixi --unlisted'
+          # Without nftables, and with one that doesn't work: red, and one knowledge base as before.
+          one() { ssh server qixi-server status | grep "walls between knowledge bases: none, there is one"; were still; designs | diff designs-before.txt -; }
+          ssh server 'mv /usr/sbin/nft /usr/sbin/nft.away'
+          if ssh server qixi-server kbs on >said.txt 2>&1; then cat said.txt; echo "FAILED: several without nftables"; exit 1; fi
+          cat said.txt; grep -q "nftables is missing" said.txt; one
+          ssh server 'printf "#!/bin/sh\nexit 1\n" >/usr/sbin/nft; chmod 755 /usr/sbin/nft'
+          if ssh server qixi-server kbs on >said.txt 2>&1; then cat said.txt; echo "FAILED: several without walls"; exit 1; fi
+          cat said.txt; grep -q "so there is one knowledge base, as before" said.txt; one
+          ssh server 'mv /usr/sbin/nft.away /usr/sbin/nft'
+          ssh server qixi-server backup
+          safe=$(ssh server 'ls /var/backups/qixi/qixi-*.tar.gz' | tail -1)
+          "$RUNNER_TEMP/timed" "app.qixi.app: kbs on, with walls" ssh server qixi-server kbs on | tee said.txt
+          grep -q "a Linux user of its own now" said.txt
+          grep -q "walls between knowledge bases: up" said.txt
+          were still
+          # And back to one, with the backup from right before.
+          id=$(try make "$("$RUNNER_TEMP/invite" Owner owner)" "$("$RUNNER_TEMP/invite" Lin editor)")
+          try add lamp-given-up
+          if ssh server qixi-server kbs off; then echo "FAILED: one again without a word about the others"; exit 1; fi
+          "$RUNNER_TEMP/timed" "app.qixi.app: kbs off, one again" ssh server qixi-server kbs off "$safe"
+          one
+          ssh server "[ ! -e /var/lib/qixi/kbs ] && ls -d /var/lib/qixi/replaced-*/kbs/$id && ! getent passwd qixi-kb-$id && ! systemctl list-units --all 'qixi-kb@*' | grep qixi-kb@"
+          ssh server qixi-server kbs on
+          # The line that says there are walls gets lost: the nightly backup doesn't take them down.
+          ssh server "sed -i /^QIXI_KB_USERS=/d /etc/qixi/server.env; systemctl start qixi-backup.service"
+          ssh server qixi-server status | tee said.txt
+          grep -q "walls between knowledge bases: up" said.txt
+          were still; designs | diff designs-before.txt -
+          id=$(try make "$("$RUNNER_TEMP/invite" Owner owner)" "$("$RUNNER_TEMP/invite" Lin editor)")
+          try add lamp-first
+          walls | tee said.txt
+          grep -q "^qixi-kb-$id 700 /var/lib/qixi/kbs/$id$" said.txt
+          "$RUNNER_TEMP/timed" "app.qixi.app: back, with several" ssh server qixi-server back
+          were still; designs | diff designs-before.txt -; try look --has lamp-first
+          # And the other order: several already, before the version with walls.
+          try add lamp-before
+          "$RUNNER_TEMP/timed" "update that gives each its user" ssh server '~/qixi/scripts/server-setup.sh update --from ~/qixi --unlisted' | tee said.txt
+          grep -q "a Linux user of its own now" said.txt
+          try look --has lamp-before   # nobody lost a sign-in or a design
+          second=$(try second)
+          walls | tee said.txt
+          grep -q "^qixi-kb-$id 700 /var/lib/qixi/kbs/$id$" said.txt
+          # Both awake, and what a broken one can do.
+          try look --has lamp-before
+          ssh server "~/qixi/scripts/server-try-walls.sh $id $second" | tee said.txt
+          "$RUNNER_TEMP/up"; try look --has lamp-before
+          # One that ended comes back when somebody opens it, here the shared one, and only it.
+          were still
+          front=$(ssh server systemctl show qixi -p MainPID -p NRestarts)
+          ssh server systemctl kill --kill-who=main -s SIGKILL qixi-kb@shared; sleep 2
+          were still; try look --has lamp-before
+          [ "$(ssh server systemctl show qixi -p MainPID -p NRestarts)" = "$front" ]
+          # A process that lies to the front: only its own people notice.
+          front=$(ssh server systemctl show qixi -p MainPID -p NRestarts)
+          ssh server "~/qixi/scripts/server-try-walls.sh lie $id"
+          try lied
+          [ "$(ssh server systemctl show qixi -p MainPID -p NRestarts)" = "$front" ]
+          ssh server systemctl restart qixi; "$RUNNER_TEMP/up"; try look --has lamp-before
+          # Qixi itself crashes while a process of one can't end: it is ended before owners change.
+          old=$(ssh server systemctl show "qixi-kb@$id" -p MainPID --value)
+          ssh server "[ $old -gt 1 ] && systemctl kill --kill-who=main -s SIGSTOP qixi-kb@$id && systemctl kill --kill-who=main -s SIGKILL qixi"
+          sleep 10; "$RUNNER_TEMP/up"; ssh server "[ ! -d /proc/$old ]"; try look --has lamp-before
+          # A model file of its own, and one of the shared one's.
+          try add uses-a-model
+          for at in "$id /var/lib/qixi/kbs/$id/projects/uses-a-model/uses-a-model/views/simulation half.lib" "shared /var/lib/qixi/kb/projects /var/lib/qixi/kb/projects/half.lib"; do
+            set -- $at
+            ssh server "mkdir -p $2; printf '.subckt half a b\nR1 a b 1k\n.ends\n' >$2/half.lib; chown qixi-kb-$1: $2 $2/half.lib"
+            try model "$1" "$3"
+          done
+          node scripts/server-try.mjs "$URL" "$("$RUNNER_TEMP/invite" Owner owner)" --in=shared   # simulations, Python, a STEP file
+          "$RUNNER_TEMP/timed" "backup of several" ssh server qixi-server backup
+          file=$(ssh server 'ls /var/backups/qixi/qixi-*.tar.gz' | tail -1)
+          ssh server "FILE=$file ID=$id bash -s" <<'END'
+          set -euo pipefail
+          other=/var/backups/qixi/others/$(basename "$FILE")
+          [ "$(stat -c "%U %a" /var/backups/qixi/others)" = "root 700" ]
+          tar -tzf "$other" >o.txt; grep -q "^kbs/$ID/" o.txt
+          tar -tzf "$FILE" >f.txt; if grep -E "^(kbs|config/kbs|config/knowledge-bases)" f.txt; then echo "FAILED: the owners' backup names other knowledge bases"; exit 1; fi
+          if runuser -u qixi -- ls /var/backups/qixi/others; then echo "FAILED: the service can read the others' backups"; exit 1; fi
+          END
+          try add lamp-after
+          ssh server qixi-server restore "$file" --only "$id"
+          try look --has lamp-before --not lamp-after
+          try add lamp-after
+          ssh server qixi-server restore "$file"
+          try look --has lamp-before --not lamp-after
+          # With links, a pipe, holes and folders without a path in it: a backup of that, put back whole.
+          ssh server "~/qixi/scripts/server-try-walls.sh litter $id"
+          "$RUNNER_TEMP/timed" "backup of what somebody littered" ssh server qixi-server backup
+          ssh server 'qixi-server restore "$(ls /var/backups/qixi/qixi-*.tar.gz | tail -1)"'
+          ssh server "~/qixi/scripts/server-try-walls.sh littered $id"
+          try look --has lamp-before --not lamp-after
+          # The firewall emptied by somebody else: status sees it, a restart mends it.
+          ssh server 'nft delete table inet qixi_walls; qixi-server status' | tee said.txt
+          grep -q "NOT GOOD: walls .*rule" said.txt
+          ssh server systemctl restart qixi; "$RUNNER_TEMP/up"; try look --has lamp-before
+          ssh server qixi-server status | grep "walls between knowledge bases: up"
+          # Down on request; then up again, but cut off (as by the power) before the setting is there; then to the older version.
+          ssh server qixi-server kbs apart off | tee said.txt
+          grep -q "switched off" said.txt
+          try look --has lamp-before
+          ssh server bash -s <<'END'
+          set -euo pipefail
+          setsid qixi-server kbs apart >cut.txt 2>&1 </dev/null & cut=$!
+          until [ -e /etc/systemd/system/qixi.service.d/users.conf ]; do kill -0 $cut; done
+          [ "$(ps -o pgid= -p $cut | tr -d ' ')" = $cut ]; kill -9 -- -$cut; sleep 1
+          if grep QIXI_KB_USERS /etc/qixi/server.env; then echo "FAILED: it was cut too late, so this shows nothing"; exit 1; fi
+          END
+          "$RUNNER_TEMP/timed" "back to a version with one user" ssh server qixi-server back
+          walls | tee said.txt
+          grep -q "^qixi 700 /var/lib/qixi/kbs/$id$" said.txt
+          ! grep -q "^qixi-kb-" said.txt || exit 1
+          try look --has lamp-before --not lamp-after
+          try add lamp-later
+          # Without nftables there are no walls, Qixi runs, and the update says it.
+          ssh server 'mv /usr/sbin/nft /usr/sbin/nft.away'
+          "$RUNNER_TEMP/timed" "update again" ssh server '~/qixi/scripts/server-setup.sh update --from ~/qixi --unlisted' 2>&1 | tee said.txt
+          grep -q "walls between knowledge bases: none, nftables is missing" said.txt
+          try look --has lamp-before,lamp-later --not lamp-after
+          ssh server 'mv /usr/sbin/nft.away /usr/sbin/nft; qixi-server kbs apart'
+          walls | tee said.txt
+          grep -q "^qixi-kb-$id 700 /var/lib/qixi/kbs/$id$" said.txt
+          try look --has lamp-before,lamp-later --not lamp-after
+          try copy lamp-later
+          ssh server qixi-server kbs | tee said.txt
+          grep -q "$id .*in use" said.txt
+          ! grep -q Lin said.txt || exit 1
+          ssh server qixi-server status | tee said.txt
+          grep -q "walls between knowledge bases: up" said.txt
+          grep -q "simulations run in a sandbox" said.txt
+      - name: The second machine's log
+        if: ${{ always() }}
+        run: ssh server 'journalctl -u qixi -u "qixi-kb@*" -u "qixi-helper@*" --no-pager | tail -120'

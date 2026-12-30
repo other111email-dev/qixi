@@ -1,13 +1,14 @@
 /**
  * Recently opened things, per person and per app (batch 16 item 12, Zhinü D0361, Niulang D0106): the top-bar
  * dropdown's Recent section. Kept by the session server in the person's prefs (`recent`), like the theme, so it
- * survives a reload and another browser. Each app's list is its own ("zhinu": design ids, "niulang": item ids),
+ * survives a reload and another browser. Each app's list is its own ("zhinu", "niulang"), cell ids (Qixi Q0084),
  * newest first, at most `RECENT_KEEP` entries.
  */
 import type { Prefs } from "./keymap.ts";
+import { joinWorkspace } from "./prefs-cells.ts";
 
 export interface RecentEntry {
-  /** A design id (Zhinü) or an item id (Niulang). */
+  /** A cell's id. */
   id: string;
   /** When it was opened (ISO time). */
   at: string;
@@ -17,7 +18,7 @@ export interface RecentEntry {
  * How many entries each app keeps: every Workspace cell's "opened … ago" and its place in the Workspace's order
  * (batch 26 d4; core review 6: 10 dropped the rest), plus a few beyond. The cell search shows `RECENT_SHOW` of others.
  */
-export const RECENT_KEEP = 60;
+export const RECENT_KEEP = 100;
 export const RECENT_SHOW = 5;
 
 /** `list` with `id` opened at `at`: moved (or added) to the front, the oldest dropped past `RECENT_KEEP`. */
@@ -67,28 +68,27 @@ export function checkRecent(patch: unknown, cur: Prefs["recent"] = {}): NonNulla
   return out;
 }
 
-/** At most this many cells in a person's workspace per app (L7, D0456). */
-export const WORKSPACE_KEEP = 50;
+/** At most this many cells in a person's Workspace (L7, D0456); 100 since the two apps' lists of 50 are one (Qixi Q0084). */
+export const WORKSPACE_KEEP = 100;
 
 /**
- * The cells a person keeps in their workspace, per app (batch 25 L7, Zhinü D0456; D0452 §2: "per person, saved,
- * reopens as left"): `{ zhinu: ["<cell id>", …] }` in the order shown. A new optional field of the prefs (D0013: no
- * migration; a person without it starts with the cell they have open).
+ * The cells a person keeps in their Workspace (batch 25 L7, Zhinü D0456; D0452 §2: "per person, saved, reopens as
+ * left"): `{ cells: ["<cell id>", …] }` in the order they were added, the same in both apps (Qixi Q0084). A patch with
+ * `cells` is the whole list. One under an app's name, as pages and agents from before send it, only adds its cells: it
+ * was written from that app's own list, and what it leaves out may be the other app's.
  */
 export function checkWorkspaceCells(patch: unknown, cur: Prefs["workspace"] = {}): NonNullable<Prefs["workspace"]> {
-  if (!patch || typeof patch !== "object" || Array.isArray(patch)) throw new Error("workspace is { <app>: [<cell id>, …] }");
-  const out: NonNullable<Prefs["workspace"]> = { ...cur };
-  for (const [app, list] of Object.entries(patch as Record<string, unknown>)) {
-    if (!/^[a-z][a-z0-9-]{0,31}$/.test(app)) throw new Error(`workspace: "${app}" isn't an app name`);
-    if (!Array.isArray(list)) throw new Error(`workspace.${app} is a list of cell ids`);
-    const clean: string[] = [];
-    for (const id of list as unknown[]) {
-      if (typeof id !== "string" || !id || id.length > 300) throw new Error(`workspace.${app}: each entry is a cell id`);
-      if (!clean.includes(id)) clean.push(id);
-    }
-    // Over the cap, the earliest added go: a cell just added (at the end) is never the one dropped (batch 30 W: the
-    // 51st cell added from Find a cell… vanished, with a toast saying it was added).
-    out[app] = clean.slice(-WORKSPACE_KEEP);
-  }
-  return out;
+  if (!patch || typeof patch !== "object" || Array.isArray(patch)) throw new Error("workspace is { cells: [<cell id>, …] }");
+  const { cells, ...old } = patch as Record<string, unknown>;
+  const read = (name: string, list: unknown): string[] => {
+    if (!/^[a-z][a-z0-9-]{0,31}$/.test(name)) throw new Error(`workspace: "${name}" isn't an app name`);
+    if (!Array.isArray(list)) throw new Error(`workspace.${name} is a list of cell ids`);
+    for (const id of list as unknown[]) if (typeof id !== "string" || !id || id.length > 300) throw new Error(`workspace.${name}: each entry is a cell id`);
+    return list as string[];
+  };
+  const now = cells === undefined ? joinWorkspace(cur) : read("cells", cells);
+  const added = Object.entries(old).flatMap(([app, list]) => read(app, list));
+  // Over the cap, the earliest added go: a cell just added (at the end) is never the one dropped (batch 30 W: the
+  // 51st cell added from Find a cell… vanished, with a toast saying it was added).
+  return { cells: [...new Set([...now, ...added])].slice(-WORKSPACE_KEEP) };
 }

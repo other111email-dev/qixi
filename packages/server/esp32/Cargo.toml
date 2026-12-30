@@ -1,0 +1,19 @@
+[package]
+name = "qixi-esp32"
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-or-later"
+[lib]
+crate-type = ["cdylib"]
+# esp32sim v0.5.0 with esp32sim.patch, put beside this crate by build.sh.
+[dependencies]
+esp32 = { path = "../esp32sim/esp32" }
+xtensa-lx7 = { path = "../esp32sim/xtensa-lx7" }
+esp-periph = { path = "../esp32sim/esp-periph" }
+esp-soc = { path = "../esp32sim/esp-soc" }
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+strip = "debuginfo"
+[workspace]

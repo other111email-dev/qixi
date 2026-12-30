@@ -61,7 +61,8 @@ function ask(c: SessionClient, text: string): Promise<ChatEvent[]> {
   });
 }
 
-const system = (i: number) => String(requests[i]!.messages[0]!.content);
+/** What a request tells the model: the instructions, and Qixi's note with the last message (Q0091). */
+const system = (i: number) => `${requests[i]!.messages[0]!.content}\n${requests[i]!.messages.at(-1)!.content}`;
 
 describe("a person's chat windows (D0290, D0291)", () => {
   it("each agent is told about the person's other windows, reads them with recent_chats, and never sees another person's", async () => {
@@ -88,6 +89,7 @@ describe("a person's chat windows (D0290, D0291)", () => {
 
     // Ben asks in the Niulang window: told what the Zhinü window has open and its last question; reads it with the tool.
     script = [
+      { content: null, tool_calls: [{ id: "r0", type: "function", function: { name: "find_tools", arguments: '{"names":["recent_chats"]}' } }] },
       { content: null, tool_calls: [{ id: "r1", type: "function", function: { name: "recent_chats", arguments: JSON.stringify({ window: zh }) } }] },
       { content: "Your Zhinü chat (fake-7b) said the corner is about 1.6 kHz." },
     ];
@@ -98,7 +100,7 @@ describe("a person's chat windows (D0290, D0291)", () => {
     expect(ctx).toContain('open: design "Test design: rc_filter" (`fixture/rc_filter`)');
     expect(ctx).toContain('last asked "What is the filter\'s corner frequency?"');
     expect(ctx).not.toContain("Ada");
-    const read = events.find((e) => e.type === "tool_result") as Extract<ChatEvent, { type: "tool_result" }>;
+    const read = events.findLast((e) => e.type === "tool_result") as Extract<ChatEvent, { type: "tool_result" }>;
     expect(read.isError).toBe(false);
     expect(read.text).toContain(`From Zhinü window ${zh}`);
     expect(read.text).toContain("Read-only, by fake-7b");
@@ -138,9 +140,9 @@ describe("a person's chat windows (D0290, D0291)", () => {
   });
 
   it("words: a few lines, working windows say so", () => {
-    const now = Date.parse("2026-11-26T22:00:00Z");
-    const text = windowsContext([{ window: "3f2a1c9e", app: "niulang", open: "assembly ECC83 in enclosure (`ecc83-in-enclosure`)", working: true, exchanges: 2, lastQuestion: "does the board fit?", lastAt: "2026-11-26T21:58:00Z", model: "fake-7b" }], now)!;
-    expect(text).toContain("Niulang window `3f2a1c9e`; open: assembly ECC83 in enclosure (`ecc83-in-enclosure`); its chat agent (fake-7b) is answering now; asked \"does the board fit?\" 2 min ago");
+    const text = windowsContext([{ window: "3f2a1c9e", app: "niulang", open: "assembly ECC83 in enclosure (`ecc83-in-enclosure`)", working: true, exchanges: 2, lastQuestion: "does the board fit?", lastAt: "2026-11-26T21:58:00Z", model: "fake-7b" }])!;
+    expect(text).toContain("Niulang window `3f2a1c9e`; open: assembly ECC83 in enclosure (`ecc83-in-enclosure`); its chat agent (fake-7b) is answering now; asked \"does the board fit?\"\n");
+    expect(text).not.toMatch(/ ago|just now/); // told again whenever this changes (Q0091)
     expect(text.split("\n").length).toBe(3);
     expect(windowsContext([])).toBeUndefined();
   });

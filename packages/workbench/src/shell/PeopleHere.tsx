@@ -1,6 +1,6 @@
 /**
  * Who else is on this cell (Zhinü D0524), in both apps' top bars: nothing at all while one person is here alone; else
- * "2 here" with a dot in each one's colour, and on a click the list. `where` says more about one of them (Zhinü: the
+ * "2 here" with a dot in each one's colour (on a phone one dot and the number, so the bar's windows stay), and on a click the list. `where` says more about one of them (Zhinü: the
  * sheet their pointer is on).
  */
 import { type CSSProperties, useEffect, useRef, useState } from "react";
@@ -58,8 +58,8 @@ export function PeopleHere({ people, where }: { people: PersonHere[]; where?(p: 
   if (!people.length) return null;
   return (
     <span className="people-here" ref={box}>
-      <button type="button" className={`conn-pill${open ? " on" : ""}`} aria-expanded={open} aria-haspopup="true" title={`On this cell now: ${people.map((p) => (p.you ? `${p.person} (you)` : p.person)).join(", ")}`} onClick={() => setOpen(!open)}>
-        {people.map(dot)}{people.length} here
+      <button type="button" aria-label={`${people.length} here`} className={`conn-pill${open ? " on" : ""}`} aria-expanded={open} aria-haspopup="true" title={`On this cell now: ${people.map((p) => (p.you ? `${p.person} (you)` : p.person)).join(", ")}`} onClick={() => setOpen(!open)}>
+        {people.map(dot)}{people.length}<span className="people-word"> here</span>
       </button>
       {open && (
         <div className="people-pop" role="group" aria-label="Who is here">

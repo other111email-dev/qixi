@@ -6,7 +6,7 @@
  */
 import { readFileSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
-import { type Actor, connectSession } from "@zhinu/core";
+import { type Actor, type ChatConfig, connectSession } from "@zhinu/core";
 import { addonsOn, offReason } from "./features.ts";
 import { removeNewChats } from "./chat-clean.ts";
 
@@ -37,7 +37,7 @@ test("session map: nodes, paths, what leaves, activity, SVG export", async ({ pa
   await c.call("cell.open", { id: "fixture/rc_filter" });
   await page.goto("/?design=fixture/rc_filter");
   await expect(page.locator(".conn-live")).toBeVisible();
-  await expect(page.locator('.app[data-design="fixture/rc_filter"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.app:is([data-design="fixture/rc_filter"], [data-design="rc_filter"])')).toBeVisible({ timeout: 15_000 });
   await openMap(page);
 
   const map = page.locator(".session-map");
@@ -89,14 +89,24 @@ test("session map: nodes, paths, what leaves, activity, SVG export", async ({ pa
   for (const x of [c, agent, tia]) x.close();
 });
 
+// Also when the test stops halfway: the specs after this one expect no chat model.
+let chatWas: ChatConfig | undefined;
+test.afterEach(async () => {
+  if (!chatWas) return;
+  const c = await connectSession(RPC, ben, WebSocket as never);
+  await c.call("chat.configure", { config: chatWas });
+  chatWas = undefined;
+  c.close();
+});
+
 test("session map layout (D0150, D0160): curved wires go round boxes, hover names both ends and fades the rest, drag a node, kept after reload, Reset layout", async ({ page }) => {
   const c = await connectSession(RPC, ben, WebSocket as never);
   // Ben's set-up on 2026-11-20: Claude Opus as the chat model, so the ink picture goes to its image input.
-  const was = (await c.call("chat.status", {})).config;
+  chatWas = (await c.call("chat.status", {})).config;
   await c.call("chat.configure", { config: { provider: "anthropic", model: "claude-opus-5-5" } });
   await c.call("cell.open", { id: "fixture/rc_filter" });
   await page.goto("/?design=fixture/rc_filter");
-  await expect(page.locator('.app[data-design="fixture/rc_filter"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.app:is([data-design="fixture/rc_filter"], [data-design="rc_filter"])')).toBeVisible({ timeout: 15_000 });
   await openMap(page);
   const map = page.locator(".session-map");
   const picture = map.locator('[data-edge="in:ink.picture->model:chat.image"]');
@@ -186,7 +196,7 @@ test("session map layout (D0150, D0160): curved wires go round boxes, hover name
 
   // Kept after a reload (this browser, this design).
   await page.reload();
-  await expect(page.locator('.app[data-design="fixture/rc_filter"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.app:is([data-design="fixture/rc_filter"], [data-design="rc_filter"])')).toBeVisible({ timeout: 15_000 });
   if (!(await map.isVisible())) await openMap(page);
   await expect(ink).toHaveAttribute("transform", after!);
 
@@ -200,7 +210,6 @@ test("session map layout (D0150, D0160): curved wires go round boxes, hover name
   await ink.click();
   await expect(map.locator(".sm-detail")).toContainText("Ink description");
 
-  await c.call("chat.configure", { config: was }); // the specs after this one expect no chat model
   c.close();
 });
 

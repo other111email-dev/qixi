@@ -2,7 +2,7 @@
 // did, so its numbers stay comparable with the baseline. The breakdown kept its page traces
 // (docs/batch-41-reports/baseline/niulang-open-traces/); its table gives the waves of each.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { spawnSync } from "node:child_process";
@@ -10,9 +10,11 @@ import { tmpdir } from "node:os";
 import { traceSummary, waves } from "./lib/page.mjs";
 
 const DIR = join(import.meta.dirname, "../../docs/batch-41-reports/baseline/niulang-open-traces");
+// The public copy has no docs/, and so not these traces.
+const opts = existsSync(DIR) ? {} : { skip: "the recorded traces are in docs/, which this copy doesn't have" };
 const trace = (f) => JSON.parse(readFileSync(join(DIR, f), "utf8"));
 
-test("waves before ready reproduce the breakdown's table (cold opens: 13, 10–11, 14–15)", () => {
+test("waves before ready reproduce the breakdown's table (cold opens: 13, 10–11, 14–15)", opts, () => {
   // The breakdown's table: ecc83-enclosure cold 13; ecc83-in-enclosure cold 11 (10–11 across runs); tps cold 14–15.
   for (const [f, want] of [["ecc83-enclosure-cold-2.json", [13]], ["ecc83-in-enclosure-cold-2.json", [10, 11]], ["parts-tps-24-360w-cold-2.json", [14, 15]]]) {
     const t = trace(f);
@@ -20,7 +22,7 @@ test("waves before ready reproduce the breakdown's table (cold opens: 13, 10–1
   }
 });
 
-test("RPCs before ready match the breakdown's table (52, 50, 53)", () => {
+test("RPCs before ready match the breakdown's table (52, 50, 53)", opts, () => {
   for (const [f, n] of [["ecc83-enclosure-cold-2.json", 52], ["ecc83-in-enclosure-cold-2.json", 50], ["parts-tps-24-360w-cold-2.json", 53]]) {
     const t = trace(f);
     const s = traceSummary({ rpc: t.rpc, http: [], events: [] }, t.readyMs);

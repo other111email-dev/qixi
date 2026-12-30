@@ -170,6 +170,33 @@ describe("the knowledge base with no design open (D0226)", () => {
     expect(kb.index.findings.filter((f) => f.severity === "error")).toEqual([]);
   });
 
+  it("ink written to one place at the same time is all kept: strokes, a mark rewritten, one removed (batch 46 item 1)", async () => {
+    // On a cell, as a 3D view's ink is: the cell is looked up between reading the file and writing it.
+    mkdirSync(join(ws, "projects", "box", "box"), { recursive: true });
+    writeFileSync(join(ws, "projects", "box", "box", "item.json"), JSON.stringify({ id: "box-item", kind: "item", title: "Box" }));
+    const space = { type: "view", item: "box-item", camera: { position: [0, 0, 100], target: [0, 0, 0], up: [0, 1, 0], fov: 50 }, size: [800, 600] };
+    const key = inkSpaceKey(space as unknown as InkSpace);
+    const st = (id: string, x = 0) => ({ id, points: [{ x, y: 0 }, { x: x + 10, y: 0 }], width: 3, color: "red", tool: "pen" as const });
+    const b = await join_(session(), ben);
+    const put = (id: string) => b.call("kb.ink.put", { space: key, ink: { space, strokes: [st(id)] } });
+    const first = await put("s0");
+    await Promise.all(["s1", "s2", "s3", "s4"].map(put));
+    const ids = async () => (await b.call("kb.ink.get", { space: key })).ink.flatMap((m) => m.strokes.map((x) => x.id)).sort();
+    expect(await ids()).toEqual(["s0", "s1", "s2", "s3", "s4"]);
+    const [, , r] = await Promise.all([
+      b.call("kb.ink.put", { space: key, ink: { space, strokes: [st("s0", 50)] }, replaces: first.id }),
+      put("s5"),
+      b.call("kb.ink.get", { space: key }).then((g) => b.call("kb.ink.remove", { space: key, ids: [g.ink.find((m) => m.strokes[0]!.id === "s1")!.id] })),
+    ]);
+    expect(r).toEqual({ removed: 1 });
+    expect(await ids()).toEqual(["s0", "s2", "s3", "s4", "s5"]);
+    expect((await b.call("kb.ink.get", { space: key })).ink.find((m) => m.id === first.id)!.strokes[0]!.points[0]!.x).toBe(50);
+    // One refused write doesn't hold up the next.
+    await expect(b.call("kb.ink.put", { space: key, ink: { space, strokes: [st("x")] }, replaces: "gone" })).rejects.toThrow(/No ink gone/);
+    await put("s6");
+    expect(await ids()).toContain("s6");
+  });
+
   it("files a space's ink with the item it's about", async () => {
     mkdirSync(join(ws, "projects", "box", "box"), { recursive: true });
     writeFileSync(join(ws, "projects", "box", "box", "item.json"), JSON.stringify({ id: "box-item", kind: "item", title: "Box" }));
@@ -364,9 +391,11 @@ describe("the knowledge base with no design open (D0226)", () => {
     const g = await join_(session(), agent);
     await b.call("kb.whiteboard.put", { whiteboard: { id: "wb-enc", name: "Enclosure", strokes: [stroke("e1")], shapes: [] }, item: "box-item" });
     const board = (await b.call("kb.whiteboard.get", { id: "wb-enc" })).whiteboard;
-    await expect(g.call("kb.keep", { caption: "  ", source: { kind: "whiteboard", id: "wb-enc" } , item: "box" })).rejects.toThrow(/caption/);
+    await expect(g.call("kb.keep", { caption: "  ", source: { kind: "whiteboard", id: "wb-enc" } , item: "box-item" })).rejects.toThrow(/caption/);
     await expect(g.call("kb.keep", { caption: "x", source: { kind: "whiteboard", id: "wb-enc" } })).rejects.toThrow(/No design is open/);
-    const r = await g.call("kb.keep", { caption: "Enclosure idea: two-part shell", source: { kind: "whiteboard", id: "wb-enc", title: "Enclosure" }, snapshot: board, item: "box" });
+    // Its folder's name isn't enough to write by; the refusal says which cell it could be (Qixi Q0084).
+    await expect(g.call("kb.keep", { caption: "x", source: { kind: "whiteboard", id: "wb-enc" }, item: "box" })).rejects.toThrow(/"box-item" \(projects\/box\/box\)/);
+    const r = await g.call("kb.keep", { caption: "Enclosure idea: two-part shell", source: { kind: "whiteboard", id: "wb-enc", title: "Enclosure" }, snapshot: board, item: "box-item" });
     expect(r.path).toBe("projects/box/box/knowledge/kept/enclosure-idea-two-part-shell.md");
     expect(await b.call("kb.whiteboard.remove", { id: "wb-enc" })).toEqual({ removed: true });
     const kb = await openKb(ws);
@@ -377,7 +406,7 @@ describe("the knowledge base with no design open (D0226)", () => {
     expect(readFileSync(join(ws, r.path), "utf8")).toMatch(/Kept from the whiteboard "Enclosure" \(wb-enc\)/);
     expect(kb.index.findings.filter((f) => f.severity === "error" || /ownership|home/.test(f.code))).toEqual([]);
     // A quote from a chat: a second item, its own file.
-    const q = await b.call("kb.keep", { caption: "Why the shell is two parts", source: { kind: "chat", id: "c1", quote: "so the USB port can be serviced" }, item: "box" });
+    const q = await b.call("kb.keep", { caption: "Why the shell is two parts", source: { kind: "chat", id: "c1", quote: "so the USB port can be serviced" }, item: "box-item" });
     expect(readFileSync(join(ws, q.path), "utf8")).toContain("> so the USB port can be serviced");
   });
 

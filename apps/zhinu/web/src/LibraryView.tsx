@@ -40,7 +40,7 @@
 import { DatasheetRecords } from "./DatasheetRecords.tsx";
 import { CellModel3D, FootprintModel3D } from "./CellModel3D.tsx";
 import { openCellWindow } from "./ItemsPanel.tsx";
-import { cellDefaultPackage, cellPackages, GENERIC_LIBRARY, PACKAGE_PARAM, KICAD_LIBRARY, kicadLibrariesHowTo, withInstalled, NPORT_CELL, type ReconfigureResult, type CellSummary,  type LibraryCell, type LibraryInfo, librariesOf, genericSimWords, normalizeStack, parametricCell, styledSymbol, type PartKind, type BindResult, type SessionClient, type TestbenchListing } from "@zhinu/core";
+import { amongOthers, cellDefaultPackage, cellPackages, GENERIC_LIBRARY, PACKAGE_PARAM, KICAD_LIBRARY, kicadLibrariesHowTo, withInstalled, NPORT_CELL, type ReconfigureResult, type CellSummary,  type LibraryCell, type LibraryInfo, librariesOf, genericSimWords, normalizeStack, parametricCell, styledSymbol, type PartKind, type BindResult, type SessionClient, type TestbenchListing } from "@zhinu/core";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { stackEdits } from "./library-stack.ts";
 import { StackTools } from "./LibraryStack.tsx";
@@ -527,7 +527,7 @@ export function LibraryView({ req }: { req: LibraryRequest }) {
       viewRef={viewRef}
       bottomRef={bottomRef}
       top={<>
-        <input className="libview-search" value={text} onChange={(e) => setText(e.target.value)} placeholder="Search every library: 330, 0603, LED, op amp…" aria-label="Search the libraries" />
+        <input data-kept className="libview-search" value={text} onChange={(e) => setText(e.target.value)} placeholder="Search every library: 330, 0603, LED, op amp…" aria-label="Search the libraries" />
         <button className="mini" onClick={() => openTab({ tab: "table", table: "search", ...(cell?.sourcing?.mpn || text ? { query: cell?.sourcing?.mpn ?? text } : {}), ...(bindTo ? { part: bindTo } : {}) })} title="Part search at distributors (Digi-Key, Mouser, Octopart) with your own keys: stock, prices, Use this part (D0101)">Search distributors</button>
       </>}
       path={<>
@@ -559,7 +559,7 @@ export function LibraryView({ req }: { req: LibraryRequest }) {
             })}
             {/* No KiCad install and no copy shipped with Qixi (a source checkout, D0523): the row would just be gone, so say so (batch 38 b1, Q0041). */}
             {libs.length > 0 && !libs.some((l) => l.name === KICAD_LIBRARY) && (
-              <div className="muted" role="note" data-kicad-missing title="KiCad's symbol libraries come with Qixi, or from a KiCad 9 install (or KICAD9_SYMBOL_DIR)">KiCad 9: its libraries aren't here. The generic parts and your own libraries work without them. {kicadLibrariesHowTo("symbol")}</div>
+              <div className="muted" role="note" data-kicad-missing >{amongOthers(client?.hello.access) ? "This Qixi doesn't have KiCad's parts. The generic parts and your own libraries work without them." : <>KiCad 9: its libraries aren't here. The generic parts and your own libraries work without them. {kicadLibrariesHowTo("symbol")}</>}</div>
             )}
             {adding ? (
               <div className="libview-add">

@@ -1,7 +1,7 @@
 /**
  * Batch 30 group W (Niulang 0228): Niulang's Workspace is the person's.
- *  - e3: opened with nothing selected, it lists the person's cells (prefs.workspace.niulang), never every cell and never
- *    a Zhinü schematic; opening a cell from it keeps the same list.
+ *  - e3: opened with nothing selected, it lists the person's cells (prefs.workspace.cells), never every cell; one with
+ *    only a schematic is in it and opens in Zhinü (Qixi Q0084); opening a cell from it keeps the same list.
  *  - e5: Find a cell… lists Workspace, Recent, All and Actions with nothing typed, without Zhinü schematics; a pick from
  *    All in a 3D window's pill opens it there.
  *  - e6: a pick in the Workspace's Find a cell… only adds the cell.
@@ -30,13 +30,13 @@ let saved: { workspace?: string[]; recent?: unknown[] } = {};
 test.afterAll(async () => {
   if (dir) rmSync(join(dir, ".."), { recursive: true, force: true });
   const c = await session();
-  await c.call("prefs.set", { prefs: { workspace: { niulang: saved.workspace ?? [] }, recent: { niulang: saved.recent ?? [] } } });
+  await c.call("prefs.set", { prefs: { workspace: { cells: saved.workspace ?? [] }, recent: { niulang: saved.recent ?? [] } } });
   c.close();
 });
 test.beforeAll(async () => {
   const c = await session();
   const before = (await c.call("prefs.get", {})) as { workspace?: Record<string, string[]>; recent?: Record<string, unknown[]> };
-  saved = { workspace: before.workspace?.["niulang"] ?? [], recent: before.recent?.["niulang"] ?? [] };
+  saved = { workspace: before.workspace?.cells ?? [], recent: before.recent?.["niulang"] ?? [] };
   // A Zhinü schematic in the same knowledge base (a board with no board file: Niulang can't open it).
   // A Zhinü schematic as it is on disk (a cell README and views/schematic/, like Ben's "test LED"), in the server's copy.
   const root = readFileSync(join(tmpdir(), `niulang-e2e-root-${PORT}`), "utf8").trim();
@@ -50,11 +50,11 @@ test.beforeAll(async () => {
     if (!schematic) await new Promise((r) => setTimeout(r, 200));
   }
   expect(schematic).not.toBe("");
-  await c.call("prefs.set", { prefs: { workspace: { niulang: ["ecc83-enclosure", schematic] }, recent: { niulang: [{ id: "ecc83-in-enclosure", at: new Date(Date.now() - 4 * 60_000).toISOString() }] } } });
+  await c.call("prefs.set", { prefs: { workspace: { cells: ["ecc83-enclosure", schematic] }, recent: { niulang: [{ id: "ecc83-in-enclosure", at: new Date(Date.now() - 4 * 60_000).toISOString() }] } } });
   c.close();
 });
 
-test("e3: nothing open: the person's cells, not every cell, no Zhinü schematic; opening one keeps the list", async ({ page }) => {
+test("e3: nothing open: the person's cells, not every cell; one only Zhinü opens is there too; opening one keeps the list", async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("niulang.theme", "light"));
   await page.goto("/");
   await showWorkspace(page);
@@ -63,7 +63,8 @@ test("e3: nothing open: the person's cells, not every cell, no Zhinü schematic;
   const all = (await c.call("niulang.items.list", {})) as { id: string; title: string; noBody?: true }[];
   c.close();
   expect(all.find((i) => i.id === schematic)?.noBody).toBe(true);
-  await expect(page.getByRole("tree", { name: "Workspace" })).not.toContainText("W zhinu schematic");
+  // One list for both apps (Qixi Q0084): a cell that has only a schematic is in it, and opens in Zhinü.
+  await expect(cellRow(page, "W zhinu schematic")).toBeVisible();
   const before = await cells(page).allInnerTexts();
   expect(before.length).toBeLessThan(all.length);
   if (SHOTS) await page.locator(".nl-workspace").screenshot({ path: `${SHOTS}/e3-niulang-workspace-nothing-open.png` });
@@ -81,8 +82,8 @@ test("e5 / e6: Find a cell… lists Workspace, Recent, All, Actions with nothing
   const find = page.getByRole("combobox", { name: "Find a cell" });
   await find.click();
   const list = page.locator(LIST);
-  await expect(list.locator(".bar-drop-group")).toHaveText(["Workspace", "Recent", "All", "Actions"]);
-  await expect(list.locator('[data-section="recent"][data-value="ecc83-in-enclosure"]')).toContainText(/min ago/);
+  await expect(list.locator(".bar-drop-group")).toHaveText(["Workspace", "Recent", "All", "Actions", "Examples"]); // Examples last (Q0062)
+  await expect(list.locator('[data-section="recent"][data-value="ecc83-in-enclosure"]')).toContainText(/just now|min ago/); // "just now" when a spec before this one opened it: the newest time is kept (checkRecent)
   await expect(list.locator(`[data-value="${schematic}"]`)).toHaveCount(0);
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/e5-niulang-find-a-cell-empty.png` });
   // A pick from All only joins the Workspace (e6): the 3D window keeps its cell.
@@ -93,7 +94,7 @@ test("e5 / e6: Find a cell… lists Workspace, Recent, All, Actions with nothing
     const c = await session();
     const p = (await c.call("prefs.get", {})) as { workspace?: Record<string, string[]> };
     c.close();
-    return p.workspace?.niulang ?? [];
+    return p.workspace?.cells ?? [];
   }).toContain(id);
   await page.waitForTimeout(500);
   await expect(page).toHaveURL(/item=ecc83-enclosure/);

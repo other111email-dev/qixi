@@ -51,6 +51,7 @@ export function genericSimWords(c: { name: string; kind: string; model?: unknown
     case "V": case "I": return "The simulator takes the source from its value, as KiCad does (5, AC 1, SIN(…), PULSE(…), PWL(…), EXP(…)): no Sim fields needed.";
     case "Controlled": return "An ideal E, G, F or H source; its value is the gain. F and H sense the current flowing in pin 3 and out pin 4. No Sim fields needed.";
     case "Battery": return "An ideal DC source of its voltage, through its internal resistance. No Sim fields needed.";
+    case "Motor": return "It turns by the numbers in its fields, the same in a live run and in ngspice. Blank ones that are needed are named. No Sim fields needed. A plain transient in ngspice begins with it turning already, as it begins with charged capacitors; to see it start, add .ic v(X<its reference>.x)=0 (XM1.x for M1).";
     case "Fuse": return "A resistor of its cold resistance; it doesn't blow. No Sim fields needed.";
     case "Switch": return "An ideal switch per pole and throw (Ron, Roff). It starts in its Position field's position; the Switching field moves it during a run (\"2 at 1ms, 1 at 3ms\"), break before make. No Sim fields needed.";
   }
