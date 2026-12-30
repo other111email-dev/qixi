@@ -7,7 +7,7 @@ import { plainError } from "@qixi/workbench";
 import { whiteboardItem } from "./stores.ts";
 import { useEffect, useMemo, useRef, useState, useContext } from "react";
 import { type BodyTreeView, type Interface, type NamedRef } from "@niulang/core";
-import { useViewCubeShown, AiChoiceList, aiName, askBeforeClose, cantAnswer, CHOOSE, noAiWords, looksOnly, ModelSettingsForm, CameraCapture, Chat, isOwner, lazyPanel, PhoneRows, useChatAi, useNoSpeech, typingIn, Explorer, type FileEntry, KB_ROOT_NAME, kbRootDetail, type InkStore, Markdown, MicButton, PanelInkTarget, type SlashCommand, touchScreen, useTalkKey, useVoice, voiceFailed, useWebcam, Whiteboard, type WhiteboardStore, beginTalk, createTalkInsert, deliverRelease, finishTalk, talkAutoSend } from "@qixi/workbench";
+import { useViewCubeShown, AiChoiceList, aiName, askBeforeClose, cantAnswer, CHOOSE, noAiWords, looksOnly, ModelSettingsForm, CameraCapture, Chat, isOwner, lazyPanel, PhoneRows, useChatAi, useNoSpeech, typingIn, Explorer, type FileEntry, KB_ROOT_NAME, kbRootDetail, type InkStore, Markdown, MicButton, useClearTalk, PanelInkTarget, type SlashCommand, touchScreen, useTalkKey, useVoice, voiceFailed, useWebcam, Whiteboard, type WhiteboardStore, beginTalk, createTalkInsert, deliverRelease, finishTalk, talkAutoSend } from "@qixi/workbench";
 import { isJsonlFile, jsonlToMarkdown, type SessionClient, showCombo, type VoiceStatus, type SpokenWord } from "@zhinu/core";
 import { useKeymap } from "./keys.tsx";
 import { useAddons } from "./use-addons.ts";
@@ -724,6 +724,7 @@ function useChatMedia(say: (kind: "info" | "error", text: string) => void, send:
   const keymap = useKeymap(); // Niulang's keys as the person has them (batch 11 item 9)
   const prefs = useContext(NiulangSettingsCtx)?.prefs;
   const voice = useVoice(s.client);
+  useClearTalk(prefs?.clearTalk);
   const [voiceOk, setVoiceOk] = useState<VoiceStatus>();
   const [ask, setAsk] = useState<{ host: string; label: string }>();
   const [camera, setCamera] = useState(false);
@@ -779,7 +780,7 @@ function useChatMedia(say: (kind: "info" | "error", text: string) => void, send:
   );
   const extra = (
     <>
-      <MicButton state={voice.state} status={voiceOk} dictation={noSpeech.device} talkKeys={keymap.talk.map(showCombo).join("/")} onStart={() => void start()} onFinish={() => void finish()} />
+      <MicButton onPhone={prefs?.phoneMic} state={voice.state} status={voiceOk} dictation={noSpeech.device} talkKeys={keymap.talk.map(showCombo).join("/")} onStart={() => void start()} onFinish={() => void finish()} />
     </>
   );
   return { below, extra, note: noSpeech.note, voice: !!voiceOk?.available, camera: webcam || touchScreen ? () => setCamera(true) : undefined };

@@ -6333,6 +6333,8 @@ export class Session {
         this.turns.record(turn, e);
         this.toPages(turn, e);
       };
+      let toldBy = "";
+      const sayBy = () => { const m = answers(); if (m && m !== toldBy) say({ type: "by", model: (toldBy = m) }); };
       const on = (data: ChatEvent) => {
         // It was ended here already: what still comes is too late, and saved nowhere.
         if (isOver) return;
@@ -6345,7 +6347,7 @@ export class Session {
         }
         if (data.type === "info" && data.short) turn.why ??= data.text;
         if (data.type === "info" && /can't see images/.test(data.text)) this.map.visionRefused(statKey);
-        if (data.type === "text") answer.push(data.text);
+        if (data.type === "text") answer.push(data.text), sayBy();
         if (data.type === "tool_call") tools.push(data.name);
         if (data.type === "permission") cardsAsked.set(data.request.id, { tool: data.request.tool, title: data.request.title });
         if (data.type === "permission_done") {
@@ -6361,6 +6363,7 @@ export class Session {
         if (isOver) return;
         isOver = true;
         this.map.turn(statKey, Date.now() - started, ownWhy !== undefined ? "Their computer gave no answer" : failed);
+        if (answer.length) sayBy();
         model = answers();
         // Never an empty answer without a word (Q0250).
         if (turn.why === undefined && failed !== undefined) turn.why = failed === ENDED.place ? failed : `This answer isn't finished: ${ownWhy ?? failed}`;

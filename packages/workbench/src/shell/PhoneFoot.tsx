@@ -229,7 +229,7 @@ export function PhoneFoot(p: ShellBarProps) {
         {side.chat && <LostLine inChat />}
         {side.chat && <div className={`phone-chat-head${two && last === CHAT_PANEL ? " used" : ""}`}>{bar.hasList && <button type="button" className="chip chat-chats-button" onClick={() => chatBar.toggle?.()} aria-expanded={bar.listOpen} aria-label="Chats">☰{bar.news && !bar.listOpen && <span className="room-new" role="img" aria-label="something new" />}</button>}<b>{to || bar.title || "Chat"}</b>{bar.readers && <span className="muted">{bar.readers}</span>}{bar.rooms?.tasks && <TasksChip n={bar.rooms.tasks} on={tasks} press={() => bar.rooms!.open(tasks ? undefined : TASKS_ROOM)} />}{two && <Only id={CHAT_PANEL} name="Chat" />}</div>}
         <button type="button" className={`chip phone-to${side.menu === "readers" ? " on" : ""}`} aria-haspopup="true" aria-expanded={side.menu === "readers"} aria-label={`Which AI, which chat: ${to ?? `${ai}, only me`}`} title={bar.readers} onClick={menu("readers")}>
-          <span className="phone-name">{to ?? ai}</span>{waiting && <span className="room-new" role="img" aria-label="something new" />}<span className="caret" aria-hidden>▾</span>
+          <span className="phone-name">{to ?? (ai === "Choose AI" ? ai : "AI")}</span>{waiting && <span className="room-new" role="img" aria-label="something new" />}<span className="caret" aria-hidden>▾</span>
         </button>
         <div className="phone-chat" onClick={bubble}>{p.chatBody}</div>
       </div>
@@ -348,7 +348,7 @@ function useKeyboardRoom() {
 export function phoneAi(ai: ChatBarState["ai"]): string {
   if (!ai || ai.label === "…") return "AI";
   const on = ai.short.find((x) => x.on);
-  return ai.answers ? on?.brief ?? on?.label ?? ai.label.split(" · ")[0]! : "Choose AI";
+  return ai.answers ? on?.label ?? ai.label.split(" · ")[0]! : "Choose AI";
 }
 
 /** The button beside the box: which AI answers, and which chat is written to (Ben, 2026-12-29: "just have two dropdowns"). `news`: something was said while the talk is hidden. */

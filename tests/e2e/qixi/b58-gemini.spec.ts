@@ -166,7 +166,7 @@ test("on a phone: chosen beside the box, two steps, back from Google's page, and
   await expect(p.locator(".chat .msg-error")).toContainText("Google's limit for today is reached");
   await shot(p, "phone-6-limit");
   await goTo(p, "Schematic");
-  await expect(p.locator(".phone-to .phone-name")).toHaveText("Gemini");
+  await expect(p.locator(".phone-to .phone-name")).toHaveText("AI");
 });
 
 test("on a computer: a browser that doesn't give the clipboard has a box; a new key takes its time; and the key is removed", async ({ browser }) => {

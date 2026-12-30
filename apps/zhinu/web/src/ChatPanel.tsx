@@ -10,7 +10,7 @@ import { useZhinu } from "./context.tsx";
 import { mainLayoutWindow, openWindows } from "./cell-scope.tsx";
 import { pillsInWords } from "./find-pills.ts";
 import { can } from "./role.ts";
-import { AiChoiceList, aiName, cantAnswer, CHOOSE, noAiWords, looksOnly, phoneLayout, beginTalk, CameraCapture, Chat, isOwner, useChatAi, useNoSpeech, type ChatItem, deliverRelease, finishTalk, Markdown, MicButton, plainError, talkAutoSend, ModelSettingsForm, type ShownAttachment, type SlashCommand, touchScreen, useAttachmentSrc, useTalkKey, useVoice, voiceFailed, useWebcam } from "@qixi/workbench";
+import { AiChoiceList, aiName, cantAnswer, CHOOSE, noAiWords, looksOnly, phoneLayout, beginTalk, CameraCapture, Chat, isOwner, useChatAi, useNoSpeech, type ChatItem, deliverRelease, finishTalk, Markdown, MicButton, useClearTalk, plainError, talkAutoSend, ModelSettingsForm, type ShownAttachment, type SlashCommand, touchScreen, useAttachmentSrc, useTalkKey, useVoice, voiceFailed, useWebcam } from "@qixi/workbench";
 import { EDIT_ACTIONS, type EditAction, type Keymap, type ReleaseCells, releaseCellsFor, showCombo, STEP_CARD_RE, subjectTitle } from "@zhinu/core";
 import { CameraScan, UnitChip } from "./unit/UnitChip.tsx";
 import { unitCodeOf } from "./unit/chat-scan.ts";
@@ -113,6 +113,7 @@ export function ChatPanel() {
 
   // ---------- Voice (D0036): hold the talk key (Space) or tap 🎤 ----------
   const voice = useVoice(client);
+  useClearTalk(z.prefs?.clearTalk);
   const [voiceOk, setVoiceOk] = useState<VoiceStatus>();
   useEffect(() => {
     if (client) void client.call("voice.status", {}).then(setVoiceOk).catch(() => setVoiceOk(undefined));
@@ -453,7 +454,7 @@ export function ChatPanel() {
       placeholder={(status || ai.missing !== undefined ? cantAnswer(mine, aiReady, "Commands (/help)") : undefined) ?? "Ask about the cell, or /help…  (Enter to send, Shift+Enter for a new line)"}
       inputExtra={
         <>
-          <MicButton state={voice.state} status={voiceOk} dictation={noSpeech.device} talkKeys={keymap.talk.map(showCombo).join("/")} onStart={() => void startVoice()} onFinish={() => void finishVoice()} />
+          <MicButton onPhone={z.prefs?.phoneMic} state={voice.state} status={voiceOk} dictation={noSpeech.device} talkKeys={keymap.talk.map(showCombo).join("/")} onStart={() => void startVoice()} onFinish={() => void finishVoice()} />
         </>
       }
     />

@@ -2,7 +2,7 @@
  * "Your account" (Qixi Q0300, docs/mockups/account-page-batch-58.html), a window in both apps: what is a person's own, in one place.
  * It decides nothing: each part asks the server what the older places asked, and shows only what this Qixi has.
  */
-import { type AccessMe, type AiMine, type AiProgram, type ChatStatus, type KbMine, kbPrefix, ownAccess, type OwnDevice, type ProjectInfo, SERVICE_NAME } from "@zhinu/core";
+import { type AccessMe, type AiMine, type AiProgram, type ChatStatus, type KbMine, kbPrefix, ownAccess, type OwnDevice, type Prefs, type ProjectInfo, SERVICE_NAME } from "@zhinu/core";
 import { type ReactNode, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { followAi } from "../chat/follow-ai.ts";
 import { KbWindow, WHAT_THE_ADMIN_SEES } from "../kbs/KbWindow.tsx";
@@ -104,6 +104,7 @@ export function AccountPage({ client, person, toast, openSettings }: AccountProp
       <Failed why={error} />
       {signedIn && <SigningIn client={client} me={me} load={load} />}
       <YourAis client={client} openSettings={openSettings} />
+      <OnYourPhone client={client} />
       {kbPrefix() && <YourKbs />}
       {signedIn && <Browsers client={client} me={me} load={load} toast={toast} />}
       {me && <YourData client={client} me={me} />}
@@ -134,6 +135,28 @@ function SigningIn({ client, me, load }: { client: SettingsClient; me: AccessMe;
             <Row key={s} name={<b>{n}</b>} state="Not linked"><button type="button" className="mini" onClick={() => void goSignIn(s, true).then((why) => setError(why ?? ""))}>Link {n}…</button></Row>
           );
         })}
+      </ul>
+      <Failed why={error} />
+    </Part>
+  );
+}
+
+/** How Qixi looks on a person's phone (Ben, 2026-12-30): kept with their preferences, so set on any device. */
+function OnYourPhone({ client }: { client: SettingsClient }) {
+  const [prefs, setPrefs] = useState<Prefs>(), [error, setError] = useState("");
+  useEffect(() => {
+    let live = true;
+    const off = client.on("prefs", (p) => live && setPrefs(p));
+    client.call("prefs.get", {}).then((p) => live && setPrefs(p), (e: Error) => live && setError(plainError(e)));
+    return () => ((live = false), off());
+  }, [client]);
+  const set = (patch: Pick<Prefs, "clearTalk" | "phoneMic">) => void client.call("prefs.set", { prefs: patch }).then((p) => (setPrefs(p), setError("")), (e: Error) => setError(plainError(e)));
+  const row = (k: "clearTalk" | "phoneMic", name: string, about: string) => <Row name={<label><input type="checkbox" checked={!!prefs?.[k]} disabled={!prefs} onChange={(e) => set({ [k]: e.target.checked })} /> <b>{name}</b></label>} about={about} />;
+  return (
+    <Part title="On your phone" part="phone" hint="Goes with you to every device you sign in on.">
+      <ul>
+        {row("clearTalk", "See-through chat", "Whatever window you are in shows through the messages that lie over it.")}
+        {row("phoneMic", "Microphone beside the message box", "Your keyboard has one already. Tablets and computers always show Qixi's.")}
       </ul>
       <Failed why={error} />
     </Part>

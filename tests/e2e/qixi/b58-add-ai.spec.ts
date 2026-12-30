@@ -149,7 +149,7 @@ test("on a phone: Gemini with a free key, from the first question to the answer"
   await expect(p.locator(".chat .msg-ai", { hasText: "heard:" })).toContainText("hello there", { timeout: 30_000 });
   // Closed for good: it doesn't open again by itself.
   await p.reload();
-  await expect(p.locator(".phone-to .phone-name")).toHaveText("Gemini", { timeout: 60_000 });
+  await expect(p.locator(".phone-to .phone-name")).toHaveText("AI", { timeout: 60_000 });
   await expect(d).toHaveCount(0);
 });
 
@@ -249,5 +249,5 @@ test("on a computer: a refused key, a service with several models, a program tha
   await expect(d).toContainText("Through Codex on Laptop.");
   await shot(p, "computer-8-codex-ready");
   await d.getByRole("button", { name: "Start chatting" }).click();
-  await expect(p.locator(".chat-model")).toContainText("Codex on my computer");
+  await expect(p.locator(".chat-model")).toContainText("Codex (gpt-test) on my computer");
 });

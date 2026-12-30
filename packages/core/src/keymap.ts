@@ -254,6 +254,10 @@ export interface Prefs {
    * "review" puts the words in the input and the ink as attachments, to read before sending. Both apps.
    */
   talkSend?: "auto" | "review";
+  /** 🎤 beside the message box on a phone too (Ben, 2026-12-30): off by default, a phone's keyboard has one. Tablets and computers always have it. */
+  phoneMic?: boolean;
+  /** On a phone the window, whichever it is, shows through the talk that lies over it (Ben, 2026-12-30, to try); off by default. */
+  clearTalk?: boolean;
   /** The part views under the BOM and Parts tables (D0300): hidden, and the strip's height in px. */
   partViews?: { hidden?: boolean; height?: number };
   /** The footprint box in the library view and the BOM strip: drawn from above ("2d", default) or the 3D model ("3d", D0305). */

@@ -17,7 +17,7 @@ import { geminiAway } from "./gemini-away.ts";
 import { isOwner } from "./is-owner.ts";
 import { IF_NONE, whereToSayYes } from "../kbs/NewHere.tsx";
 import { useKbs } from "../kbs/kbs.ts";
-import { isMyComputer, MyComputer, myComputerBrief, myComputerName, NewBrowser } from "./MyComputer.tsx";
+import { isMyComputer, MyComputer, myComputerName, NewBrowser } from "./MyComputer.tsx";
 import { OwnProgram } from "./OwnProgram.tsx";
 
 type Client = Pick<SessionClient, "call" | "on" | "hello">;
@@ -43,7 +43,7 @@ export interface ChatAi {
   /** This chat goes on with another model of the person's Gemini key (Qixi Q0210), whose day isn't used up. */
   goOn(model: string): Promise<{ answers: boolean; why?: string }>;
 }
-export interface AiShort { label: string; /** In a few letters, beside a phone's box. */ brief?: string; on: boolean; /** Whether it can answer now; else why it wasn't chosen, for where it was asked for, or that the whole list is where it goes on. */ pick(): Promise<{ answers: boolean; why?: string; setUp?: boolean }> }
+export interface AiShort { label: string; on: boolean; /** Whether it can answer now; else why it wasn't chosen, for where it was asked for, or that the whole list is where it goes on. */ pick(): Promise<{ answers: boolean; why?: string; setUp?: boolean }> }
 
 /** The chat's status and what this person may choose from and uses now, followed as they change. */
 export function useChatAi(client: Client | undefined, failed?: (e: Error) => void): ChatAi {
@@ -95,7 +95,7 @@ export function useChatAi(client: Client | undefined, failed?: (e: Error) => voi
       const why = plainError(e);
       return { answers: false, why: why === NO_CONNECTION ? `Not chosen. ${why}` : why };
     })) });
-  const short = !mine ? [] : [...mine.server.map((s) => one(`${s.name}${s.use.full ? " (used up)" : ""}`, `server:${s.id}`)), ...(mine.own.gemini || mine.choice === "own:gemini" ? [one(mine.own.gemini ? "Gemini" : GEMINI_FREE, "own:gemini")] : []), ...(mine.connect?.has ? [{ ...one(myComputerName({ ...mine, choice: isMyComputer(mine.choice) ? mine.choice : "connect", ready: true }), isMyComputer(mine.choice) ? mine.choice : "connect"), brief: myComputerBrief(mine) }] : []), ...(mine.connectNew ? [{ label: "My computer", on: isMyComputer(mine.choice), pick: async () => ({ answers: false, why: `My computer doesn't answer here yet: this browser is new. ${whereToSayYes(kbs)} ${kbs?.provenAt ? "Or sign in here with an account you added before: Manage AIs… shows how." : IF_NONE}` }) }] : []), ...(mine.choice === "program" ? [one("My own coding agent", "program")] : [])];
+  const short = !mine ? [] : [...mine.server.map((s) => one(`${s.name}${s.use.full ? " (used up)" : ""}`, `server:${s.id}`)), ...(mine.own.gemini || mine.choice === "own:gemini" ? [one(mine.own.gemini ? "Gemini" : GEMINI_FREE, "own:gemini")] : []), ...(mine.connect?.has ? [one(myComputerName({ ...mine, choice: isMyComputer(mine.choice) ? mine.choice : "connect", ready: true }), isMyComputer(mine.choice) ? mine.choice : "connect")] : []), ...(mine.connectNew ? [{ label: "My computer", on: isMyComputer(mine.choice), pick: async () => ({ answers: false, why: `My computer doesn't answer here yet: this browser is new. ${whereToSayYes(kbs)} ${kbs?.provenAt ? "Or sign in here with an account you added before: Manage AIs… shows how." : IF_NONE}` }) }] : []), ...(mine.choice === "program" ? [one("My own coding agent", "program")] : [])];
   const could = mine && !mine.ready ? mine.server.find((s) => !s.use.full) : undefined;
   const instead = could && one(could.name, `server:${could.id}`);
   const goOn: ChatAi["goOn"] = async (model) => (!client ? { answers: false, why: NO_CONNECTION } : client.call("ai.own.set", { kind: "gemini", model }).then((m) => (setMine(m), { answers: m.ready }), (e: Error) => ({ answers: false, why: plainError(e) })));

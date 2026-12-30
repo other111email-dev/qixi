@@ -7,6 +7,7 @@ import { useCallback, useEffect, useState } from "react";
 import { NewHere } from "../kbs/NewHere.tsx";
 import { useKbs } from "../kbs/kbs.ts";
 import { plainError } from "../plain-error.ts";
+import { modelWords } from "./model-words.ts";
 import { openAddAi } from "../add-ai/open.ts";
 
 type Client = Pick<SessionClient, "call" | "on" | "hello">;
@@ -15,16 +16,8 @@ const REFRESH_MS = 5000;
 export const isMyComputer = (c: AiChoice): boolean => c === "connect" || c.startsWith("connect:");
 /** The AI that answers there, or the one that would. */
 const chosenAi = (choice: AiChoice, c: ConnectMine) => (choice === "connect" ? (c.ais.find((a) => a.state === "ready") ?? c.ais.find((a) => a.state === "signedOut"))?.ai : c.ais.find((a) => `connect:${a.ai}` === choice)?.ai);
-/** A model's name as its maker writes it, from the id its program gives: "gpt-6-luna" is GPT-6 Luna. What isn't known stays as it is. */
-export const modelWords = (id: string): string => id.replace(/^gpt-(\d[\w.]*)(?:-([a-z]+))?$/, (_, n: string, w?: string) => `GPT-${n}${w ? ` ${w[0]!.toUpperCase()}${w.slice(1)}` : ""}`);
 /** The model that answered there last, as its program said. */
 const modelOf = (mine: AiMine): string | undefined => mine.connect?.ais.find((a) => a.ai === chosenAi(mine.choice, mine.connect!))?.model;
-/** In a few letters, for the button beside a phone's box: the model's own name ("Luna"), else the program's. */
-export function myComputerBrief(mine: AiMine): string {
-  const c = mine.connect, ai = c && chosenAi(mine.choice, c), model = c && modelOf(mine);
-  if (!c?.connected || !ai) return "My computer";
-  return (model && (/^gpt-\d[\w.]*-([a-z]+)$/.test(model) ? modelWords(model).split(" ")[1] : /^gpt-\d[\w.]*$/.test(model) ? modelWords(model) : undefined)) || CONNECT_AIS[ai];
-}
 /** Under the chat's box. */
 export function myComputerName(mine: AiMine): string {
   const c = mine.connect, ai = c && chosenAi(mine.choice, c), model = c && modelOf(mine);

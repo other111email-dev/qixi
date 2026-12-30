@@ -261,7 +261,7 @@ export const TOOLS_AS_WRITTEN: NiulangTool[] = [
       if (!rows.length) return "No cells.";
       const groups = new Map<string, typeof rows>();
       for (const i of rows) { const k = i.project ? `Project ${i.project.title} (${i.project.folder})` : "No project"; (groups.get(k) ?? groups.set(k, []).get(k)!).push(i); }
-      return [...groups].sort(([a], [b]) => a.localeCompare(b)).map(([k, is]) => `${k}:\n${is.map((i) => `  ${i.id}: ${i.title} (${i.dir}; ${i.views?.length ? `has ${i.views.join(", ")}` : "empty"})`).join("\n")}`).join("\n");
+      return [...groups].sort(([a], [b]) => a.localeCompare(b)).map(([k, is]) => `${k}:\n${is.map((i) => `  ${i.id}: ${i.title} (${i.dir}; ${i.views?.length ? `has ${i.views.join(", ")}` : "nothing drawn in it"})`).join("\n")}`).join("\n");
     },
   },
   {

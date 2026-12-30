@@ -94,6 +94,8 @@ describe("agent changes through the session", () => {
     expect(await text("make_box", { name: "Second", width: 10, depth: 10, height: 10, cell: "lamp-board" })).toMatch(/volume 1000\.000 mm³/);
     expect(await text("niulang_cells", {}).catch(() => (g.call("addons.tool.run", { name: "niulang_cells", args: {} }) as Promise<{ text: string }>).then((r) => r.text))).toMatch(/lamp-board: Lamp board \(.*has .*3d/);
     expect((await runTool("make_box", { name: "Nowhere", width: 1, depth: 1, height: 1, cell: "not-there" }, ctx)).text).toMatch(/no cell "not-there": nothing was made/);
+    // A project's name is no cell, nor is a folder of another's.
+    for (const cell of ["boxes", "projects", "projects/nowhere/lamp-board"]) expect((await runTool("make_box", { name: "Nowhere", width: 1, depth: 1, height: 1, cell }, ctx)).text).toMatch(/nothing was made/);
     const b = await join_(url, ben);
     await b.call("prefs.set", { prefs: { agentEdits: "propose" } });
     expect(await text("make_box", { name: "Looked through", width: 10, depth: 10, height: 10, project: "boxes" })).toMatch(/waits as a proposal/);

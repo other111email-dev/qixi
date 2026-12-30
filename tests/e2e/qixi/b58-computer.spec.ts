@@ -162,7 +162,7 @@ test("connected once on the computer, it answers on the phone, and Stop ends it"
   phone.setDefaultTimeout(20_000);
   await phone.goto(BASE);
   const said = phone.getByRole("textbox", { name: "Message" }).filter({ visible: true });
-  await expect(phone.locator(".phone-to .phone-name")).toHaveText("Codex", { timeout: 60_000 });
+  await expect(phone.locator(".phone-to .phone-name")).toHaveText("AI", { timeout: 60_000 });
   await said.fill("Make a lamp");
   await phone.getByRole("button", { name: "Send", exact: true }).tap();
   await expect(phone.locator(".chat .msg-ai", { hasText: "Make a lamp" }).last()).toContainText(PROGRAM ? "The cell is there. You said: Make a lamp" : "heard: Make a lamp", { timeout: 30_000 });

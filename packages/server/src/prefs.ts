@@ -188,6 +188,11 @@ export class PrefsStore {
       if (!["auto", "review"].includes(patch.talkSend)) throw new Error('talkSend is "auto" or "review"');
       clean.talkSend = patch.talkSend;
     }
+    for (const k of ["phoneMic", "clearTalk"] as const) {
+      if (patch[k] === undefined) continue;
+      if (typeof patch[k] !== "boolean") throw new Error(`${k} is true or false`);
+      clean[k] = patch[k];
+    }
     if (patch.libraryDims !== undefined) {
       if (typeof patch.libraryDims !== "boolean") throw new Error("libraryDims is true or false");
       clean.libraryDims = patch.libraryDims;

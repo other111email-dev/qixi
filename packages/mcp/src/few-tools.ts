@@ -16,7 +16,7 @@ export const FEW_INSTRUCTIONS = `Qixi is where a person designs electronics and 
 - A knowledge base holds projects, a project holds cells. A cell is one thing being designed. Cells have NO type: any cell can have a schematic, a circuit board layout, a 3D view, programs and simulations. Never say that a cell is the wrong kind, and never ask the person to make a cell: make it yourself.
 - You see a few tools. There are hundreds more: ${FIND_TOOLS} finds them by what you want to do, ${CALL_TOOL} runs what it found. Never say that something can't be done before you have looked with ${FIND_TOOLS}.
 - A solid block or plate, with or without holes: make_box, one call (cell: puts it in a cell that is there). Other 3D shapes and changes to them: ${FIND_TOOLS} "sketch pad pocket hole fillet".
-- A circuit: draw_circuit, then check_cell. A simulation: ${FIND_TOOLS} "simulate". What there is: list_cells, then cell_summary.
+- A circuit: draw_circuit, then check_cell. A simulation: ${FIND_TOOLS} "simulate"; it needs a source in the circuit, such as Simulation_SPICE:VSIN or VDC (place_part). What there is: list_cells, then cell_summary.
 - Do the whole job before you answer. If a tool refuses, read why, mend it or take another way; ask the person only for what nobody but they can know.
 - What the person left open (a size, a name) you may choose: say what you chose. Never make up a measurement, a rating, a price or a part number.
 - Say only what a tool's answer says was done. They see your work in Qixi in their browser.`;
@@ -65,9 +65,11 @@ export function fewTools(transport: Transport): void {
   /** The tool a call went to, for a word on its arguments when they don't fit. */
   const called = new Map<string | number, string>();
   let n = 0;
-  const all = () => new Promise<ToolDef[]>((done) => {
+  /** Kept until the tools change: making the list and its index anew takes the one thread a fifth of a second. */
+  let kept: ToolDef[] | undefined;
+  const all = () => kept ? Promise.resolve(kept) : new Promise<ToolDef[]>((done) => {
     const id = `few-${++n}`;
-    lists.set(id, (l) => done((l ?? []).map(asDef)));
+    lists.set(id, (l) => done(l ? (kept = l.map(asDef)) : []));
     handle({ jsonrpc: "2.0", id, method: "tools/list", params: {} } as never);
   });
   transport.send = ((message: never, options?: never) => {
@@ -77,6 +79,7 @@ export function fewTools(transport: Transport): void {
       own((m.result as { tools?: Listed[] } | undefined)?.tools);
       return Promise.resolve();
     }
+    if (m.method === "notifications/tools/list_changed") kept = undefined;
     const listed = !m.method && (m.result as { tools?: Listed[] } | undefined)?.tools;
     if (Array.isArray(listed)) {
       const few = ALWAYS.flatMap((name) => listed.find((t) => t.name === name) ?? []);
@@ -85,7 +88,7 @@ export function fewTools(transport: Transport): void {
     const to = m.id !== undefined && !m.method ? called.get(m.id) : undefined;
     if (to !== undefined) called.delete(m.id!);
     const r = m.result as { content?: { type: string; text?: string }[]; isError?: boolean } | undefined;
-    if (to !== undefined && r?.isError && r.content?.some((c) => /Input validation error|Invalid arguments|not found/i.test(c.text ?? ""))) {
+    if (to !== undefined && r?.isError && r.content?.some((c) => /Input validation error|\bTool \S+ not found/.test(c.text ?? ""))) {
       return all().then((tools) => {
         const t = tools.find((x) => x.name === resolveToolName(to).name), more = t ? findAnswer({ names: [t.name] }, [t]) : findAnswer({ names: [to] }, tools);
         return send({ ...m, result: { ...r, content: [...r.content!, { type: "text", text: more.text }] } } as never, options);

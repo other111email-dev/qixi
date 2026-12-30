@@ -272,8 +272,10 @@ export const codex: Agent = {
 export function modelIn(sessions: string, conversation?: string): string | undefined {
   try {
     // sessions/YYYY/MM/DD/rollout-<time>-<conversation>.jsonl (rollout/src/rollout_file_name.rs)
-    const files = readdirSync(sessions, { recursive: true, encoding: "utf8" }).filter((f) => /rollout-[^/]*\.jsonl$/.test(f) && (!conversation || f.endsWith(`-${conversation}.jsonl`)));
-    const at = files.map((f) => join(sessions, f)).filter((f) => lstatSync(f).isFile()).sort((x, y) => statSync(y).mtimeMs - statSync(x).mtimeMs)[0];
+    // Real folders only: a link could lead anywhere.
+    const inside = (dirs: string[]) => dirs.flatMap((d) => readdirSync(d, { withFileTypes: true }).filter((x) => x.isDirectory()).map((x) => join(d, x.name)));
+    const files = inside(inside(inside([sessions]))).flatMap((d) => readdirSync(d, { withFileTypes: true }).filter((x) => x.isFile() && /^rollout-.*\.jsonl$/.test(x.name) && (!conversation || x.name.endsWith(`-${conversation}.jsonl`))).map((x) => join(d, x.name)));
+    const at = files.sort((x, y) => statSync(y).mtimeMs - statSync(x).mtimeMs)[0];
     if (!at) return undefined;
     // The last message's is near the end; a long conversation isn't read whole.
     const size = statSync(at).size, most = 4 * 1024 * 1024, buf = Buffer.alloc(Math.min(size, most)), fd = openSync(at, "r");
@@ -298,7 +300,7 @@ async function answer(r: Room, a: Ask, sessions: string): Promise<Answer> {
   if (a.signal.aborted) return { type: "error", kind: "stopped" };
   if (wrong) return { type: "error", kind: "failed", says: plain(wrong, secrets) };
 
-  let refused = "", failed = "", answered = false, finished = false, thread = a.conversation, model = "", asked = false;
+  let refused = "", failed = "", answered = false, finished = false, thread = a.conversation, model = "", asked = false, rerouted = false;
   const says = (m: string | undefined) => { if (m && m !== model) a.say({ type: "model", model: (model = m) }); };
   const once = async (conversation?: string) => runInWall({
     wall: r.wall, env, inside: r.inside, ms: Math.max(1, until - Date.now()), signal: a.signal, stdin: a.text,
@@ -318,7 +320,7 @@ async function answer(r: Room, a: Ask, sessions: string): Promise<Answer> {
         const done = e["type"] === "item.completed", id = String(item["id"]);
         if (!asked) (asked = true), says(modelIn(sessions, thread));
         // Its maker let another one answer (event_processor_with_jsonl_output.rs: "model rerouted: {} -> {} ({:?})").
-        if (item["type"] === "error") says(/^model rerouted: \S+ -> (\S+)/.exec(String(item["message"] ?? ""))?.[1]?.slice(0, 60));
+        if (item["type"] === "error") { const to = /^model rerouted: \S+ -> (\S+)/.exec(String(item["message"] ?? ""))?.[1]?.slice(0, 60); if (to) (rerouted = true), says(to); }
         if (item["type"] === "mcp_tool_call" && item["server"] === "qixi") {
           if (e["type"] === "item.started") a.say({ type: "tool", id, name: String((item["tool"] === "call_tool" && (item["arguments"] as { name?: unknown } | undefined)?.name) || item["tool"]) });
           else if (done) a.say({ type: "toolDone", id, ok: item["status"] === "completed" && !item["error"] });
@@ -333,6 +335,8 @@ async function answer(r: Room, a: Ask, sessions: string): Promise<Answer> {
   let end = await once(a.conversation);
   // The conversation is gone on this computer: a new one. Only when nothing at all had begun.
   if (a.conversation && end.why === "exit" && end.code !== 0 && !answered && !finished && /no (saved |rollout|conversation|session|thread)|not found/i.test(failed || end.err)) (failed = ""), (end = await once());
+  // At the first word its file may have named the message before only.
+  if (!rerouted) says(modelIn(sessions, thread));
   if (end.why === "stopped") return { type: "error", kind: "stopped" };
   if (end.why === "tooLong") return { type: "error", kind: "tooLong" };
   if (end.why === "refused") return { type: "error", kind: "failed", says: `Ended, because it reached for something that isn't Qixi's: ${plain(refused, secrets).slice(0, 80)}.` };

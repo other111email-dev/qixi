@@ -112,7 +112,7 @@ test("a tester picks the AI beside the box, is shown round, and isn't sent to a 
   const who = p.getByRole("button", { name: /^Which AI, which chat/ }), sheet = p.getByRole("group", { name: "Which AI, and which chat" });
   await expect(who).toBeVisible({ timeout: 60_000 });
   // The Chat window, its list of AIs, one's own agent: where to set that up, and nothing cut off.
-  await beside(p, "Sonnet 5.6");
+  await beside(p, "AI");
   await expect(who).toHaveAccessibleName("Which AI, which chat: Sonnet 5.6, only me");
   await wide(p, "slim");
   await who.tap();
@@ -203,7 +203,7 @@ test("a tester picks the AI beside the box, is shown round, and isn't sent to a 
   await expect(sheet.getByRole("combobox", { name: "Which AI answers" })).toContainText("Sonnet 5.6");
   await who.tap();
   await expect(sheet).toHaveCount(0);
-  await beside(p, "Sonnet 5.6");
+  await beside(p, "AI");
   // In a room it says which; a long name is cut, never the box.
   await pick(p, "Which chat", "General", { stay: true });
   await expect(sheet).toContainText("In General no AI answers by itself. Sonnet 5.6 answers in Only me.");

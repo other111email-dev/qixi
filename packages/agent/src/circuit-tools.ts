@@ -219,9 +219,13 @@ export const CIRCUIT_TOOLS: ToolDef[] = [
         const r = h.diameter / 2;
         if (Math.abs(h.x) + r >= a.width / 2 || Math.abs(h.y) + r >= a.depth / 2) throw new Error(`The hole of ${h.diameter} mm at (${h.x}, ${h.y}) isn't wholly inside the block, which goes from ${-a.width / 2} to ${a.width / 2} and from ${-a.depth / 2} to ${a.depth / 2} mm: nothing was made. x and y are from the middle of the block. Mend it, or ask the person`);
       }
-      const there = new Set([...(await ctx.call("cells.list", {})).map((c) => c.id), ...(await ctx.call("projects.list", {}).catch(() => [])).flatMap((p) => p.items)].flatMap((x) => x.split("/")));
-      const into = a.cell?.trim().split("/").at(-1);
-      if (into && !there.has(into)) throw new Error(`There is no cell "${a.cell}": nothing was made. Leave cell out to make a new one, or take an id from list_cells`);
+      const known = (await ctx.call("cells.list", {})).map((c) => c.id), projects = await ctx.call("projects.list", {}).catch(() => []);
+      const there = new Set([...known, ...projects.flatMap((p) => p.items)].flatMap((x) => x.split("/")));
+      // The knowledge base's cells by their whole id, or by their one folder: a project's name, or an example's, is no cell to put it in.
+      const ids = new Set([...known.filter((id) => !id.includes("/")), ...projects.flatMap((p) => p.cells ?? p.items)]);
+      const asked = a.cell?.trim(), byFolder = projects.flatMap((p) => p.items.flatMap((f, i) => (asked?.includes("/") && [`${p.folder}/${f}`, `projects/${p.folder}/${f}`].includes(asked) ? [p.cells ? p.cells[i] ?? "" : f] : [])));
+      const into = asked && (ids.has(asked) ? asked : byFolder.length === 1 ? byFolder[0] : undefined);
+      if (asked && !into) throw new Error(`There is no cell "${a.cell}": nothing was made. Leave cell out to make a new one, or take an id from list_cells`);
       const base = a.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "part";
       // Two cells of one name in a project are nobody's friend (cell-there.ts), and asking again costs a request: the next free name, said.
       let cell = base, title = a.name;

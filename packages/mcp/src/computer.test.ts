@@ -278,7 +278,7 @@ describe("one message", () => {
     expect((await p.tell(id, [{ type: "model", model: "gpt-test" }, { type: "text", text: "Second half." }])).status).toBe(200);
     const again = await back();
     await vi.waitFor(() => expect(again.resume()).toMatchObject({ question: "while I am away", running: true }));
-    expect(again.resume()!.events.map((e) => ("text" in e ? e.text : ""))).toEqual(["First half.", "Second half."]);
+    expect(again.resume()!.events.filter((e) => e.type !== "by").map((e) => ("text" in e ? e.text : ""))).toEqual(["First half.", "Second half."]);
     await p.tell(id, [{ type: "done" }]);
     await vi.waitFor(() => expect(again.events.at(-1)?.type).toBe("done"));
     expect((await again.c.call("chat.history", {})).at(-1)).toMatchObject({ question: "while I am away", answer: "First half.\n\nSecond half.", model: "Codex, model “gpt-test” as the program on their computer says" });
