@@ -1,6 +1,6 @@
 /** What a phone shows, and which windows it doesn't keep (Qixi Q0280). */
 import { expect, it } from "vitest";
-import { leave, put, tooMany } from "./phone-places.ts";
+import { leave, notClosed, put, tooMany } from "./phone-places.ts";
 
 const none = { seen: [], used: undefined };
 
@@ -21,4 +21,11 @@ it("closes the windows not seen for longest, of a kind there are several of, and
   expect(tooMany(all, (x) => x.id === "s1", 5).map((x) => x.id)).toEqual(["s2"]);
   // The only file, the Lab and the one in front stay, whatever the number.
   expect(tooMany(all, () => false, 1).map((x) => x.id)).toEqual(["s1", "s2"]);
+});
+
+it("a computer's twelve windows made narrow are all there still; only what is opened there gives way", () => {
+  const w = (id: string) => ({ id, kind: "schematic" }), computers = Array.from({ length: 12 }, (_, i) => `s${i}`);
+  const keep = notClosed({ inFront: "s3", computers, asks: (id) => id === "typed" });
+  expect(tooMany(computers.map(w), keep)).toEqual([]);
+  expect(tooMany(["s3", "new", "typed", "plot:follow", ...computers.slice(4), "old"].map(w), keep).map((x) => x.id)).toEqual(["old", "new"]);
 });

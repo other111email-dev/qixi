@@ -7,7 +7,7 @@ import type { DockviewApi, IDockviewPanel } from "dockview-react";
 import { useSyncExternalStore } from "react";
 import { asksBeforeClose } from "./before-close.ts";
 import { onLayout, phoneLayout } from "./narrow.ts";
-import { CHAT_PLACE, FILES_PLACE, tooMany } from "./phone-places.ts";
+import { CHAT_PLACE, FILES_PLACE, notClosed, tooMany } from "./phone-places.ts";
 import { type PhoneBack, phoneSide } from "./phone-side.ts";
 import { backToWide, type LayoutJson } from "./wide-layout.ts";
 
@@ -44,6 +44,9 @@ export const phoneDock = {
     const there = phoneDock.windows().filter((p) => is(p.id));
     return there.sort((a, b) => since(a.id) - since(b.id))[0];
   },
+  /** Of several of a kind, the one not seen for longest that may be closed to make room: not the one shown, nor one that holds something unsaved. */
+  oldest: (is: (id: string) => boolean): IDockviewPanel | undefined =>
+    phoneDock.windows().filter((p) => is(p.id) && p !== phoneDock.shown() && !asksBeforeClose(p.id)).sort((a, b) => since(b.id) - since(a.id))[0],
   /** Shows a window, the Chat or the files. False: there is none of that name any more. */
   show(id: string): boolean {
     if (SIDES.includes(id)) return phoneSide.see(id), true;
@@ -116,7 +119,7 @@ export function installPhoneDock(a: DockviewApi): { dispose(): void } {
       }
       const inFront = phoneDock.shown()?.id;
       const all = phoneDock.windows().map((p) => ({ id: p.id, kind: p.view.contentComponent, p })).sort((x, y) => since(x.id) - since(y.id));
-      for (const w of tooMany(all, (x) => x.id === inFront || asksBeforeClose(x.id))) w.p.api.close();
+      for (const w of tooMany(all, notClosed({ inFront, computers: Object.keys(was?.panels ?? {}), asks: asksBeforeClose }))) w.p.api.close();
     } finally {
       busy = false;
       changed();

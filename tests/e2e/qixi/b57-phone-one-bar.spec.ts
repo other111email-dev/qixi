@@ -440,3 +440,55 @@ test("one window at a time: the one before is found again as it was left, also w
   await tools(p).getByRole("button", { name: "Draw", exact: true }).tap();
   await p.context().close();
 });
+
+test("Layout, 3D and Schematic are the open cell's, not those of the cell looked at before", async ({ browser }) => {
+  test.setTimeout(180_000);
+  const p = await open(browser, "zhinu", [390, 780]);
+  const at = (cell: string) => expect(p.locator(`.app[data-design="fixture/${cell}"]`)).toBeVisible({ timeout: 30_000 });
+  const cell = (id: string) => p.evaluate((detail) => window.dispatchEvent(new CustomEvent("zhinu-open-cell", { detail })), `fixture/${id}`); // a tap on its row in the Workspace
+  const show = async (name: string, says: RegExp) => {
+    await (await menu(p, "Windows")).getByRole("button", { name, exact: true }).tap();
+    await expect(tools(p).getByRole("button", { name: says })).toBeVisible();
+  };
+  await show("Layout", /^Windows: Layout, rc_filter/);
+  await show("3D", /^Windows: 3D/);
+  // A 3D window on a cell of its own, as picked in its title.
+  await p.evaluate(() => window.dispatchEvent(new CustomEvent("zhinu-3d", { detail: { cell: "fixture/rc_filter" } })));
+  await cell("buses");
+  await at("buses");
+  for (const [name, says] of [["Layout", /^Windows: Layout, buses/], ["3D", /^Windows: 3D/], ["Schematic", /^Windows: Schematic, buses/], ["Layout", /^Windows: Layout, buses/]] as const) {
+    await show(name, says);
+    await p.waitForTimeout(400); // the page follows the window in front a moment later
+    await at("buses");
+  }
+  await cell("rc_filter");
+  await at("rc_filter");
+  await show("Layout", /^Windows: Layout, rc_filter/);
+  await p.waitForTimeout(400);
+  await at("rc_filter");
+  await p.context().close();
+});
+
+for (const touch of [true, false]) test(`twelve windows of a computer's page are twelve again after ${touch ? "a tablet's Phone layout" : "a narrow window"}`, async ({ browser }) => {
+  test.setTimeout(150_000);
+  const p = await open(browser, "zhinu", [1280, 800], { touch });
+  if (touch) await (await menu(p, "Windows")).getByRole("button", { name: "Computer layout" }).tap();
+  await expect(p.locator("header.bar")).toBeVisible();
+  const many = () => p.locator(".dock .dv-tab").filter({ hasNotText: "Chat" }).count(), first = await many();
+  await p.evaluate(async (n) => {
+    for (let i = 0; i < n; i++) {
+      window.dispatchEvent(new CustomEvent("zhinu-new-window", { detail: "schematic" }));
+      await new Promise((r) => setTimeout(r, 30));
+    }
+  }, 12 - first);
+  await expect.poll(many).toBe(12);
+  if (touch) await p.getByRole("button", { name: "Phone layout" }).tap();
+  else await p.setViewportSize({ width: 600, height: 800 });
+  await expect(tools(p)).toBeVisible();
+  await p.waitForTimeout(600);
+  if (touch) await (await menu(p, "Windows")).getByRole("button", { name: "Computer layout" }).tap();
+  else await p.setViewportSize({ width: 1280, height: 800 });
+  await expect(p.locator("header.bar")).toBeVisible();
+  await expect.poll(many).toBe(12);
+  await p.context().close();
+});
