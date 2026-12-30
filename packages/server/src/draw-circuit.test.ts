@@ -15,11 +15,12 @@ process.env.ZHINU_CACHE_DIR = mkdtempSync(join(tmpdir(), "zhinu-cache-"));
 process.env.ZHINU_FEATURES = "core";
 const agent: Actor = { kind: "agent", id: "drawer", model: "test-model", provider: "vitest (not an AI)", onBehalfOf: "Ben" };
 
-let close = () => {}, bot: SessionClient, ctx: ToolContext;
+let close = () => {}, url = "", bot: SessionClient, ctx: ToolContext;
 beforeAll(async () => {
   const http = await serve(0, { fixtures: join(import.meta.dirname, "../../../fixtures/kicad") });
   close = () => void http.close();
-  bot = await connectSession(`ws://127.0.0.1:${(http.address() as AddressInfo).port}/rpc`, agent, WebSocket as never);
+  url = `ws://127.0.0.1:${(http.address() as AddressInfo).port}/rpc`;
+  bot = await connectSession(url, agent, WebSocket as never);
   ctx = { call: ((m: never, p: never) => bot.call(m, p)) as ToolContext["call"], project: async () => (await bot.call("state.get", {}))?.project };
 });
 afterAll(() => {
@@ -159,6 +160,46 @@ it("one undo takes the whole drawing, a redo brings it back, and what was there 
     expect((await undo(true)).text).toMatch(/Back in one go: C1, C2/);
     expect(await refs()).toEqual(["C1", "C2", "R9"]);
   }
+}, 30_000);
+
+it("the undo of a drawing stops where the drawing began, whatever its parts are called by now", async () => {
+  const ben = await connectSession(url, { kind: "human", id: "Ben" }, WebSocket as never), rc = [net("in", "R1.1"), net("out", "R1.2", "C1.1"), net("GND", "C1.2")];
+  const sheet = async () => (await ctx.project())!, undo = (redo = false) => runTool("undo_my_last", { redo }, ctx);
+  const has = async () => Object.values((await sheet()).sheets).flatMap((d) => d.symbols.map((s) => s.annotations[0]?.reference)).filter((x) => x && !x.startsWith("#")).sort();
+  for (const how of ["placed", "renamed"]) {
+    await draw({ new_cell: `second R5 ${how}`, parts: [part("R1", "resistor", "1k"), part("C1", "capacitor", "1n")], nets: rc });
+    const wires = Object.values((await sheet()).sheets).flatMap((d) => d.wires).length, id = (await bot.call("state.get", {}))!.designId;
+    await draw({ parts: [part("R5", "resistor", "1k"), part("D5", "led", "red")], nets: [net("+5V", "R5.1"), net("led_a", "R5.2", "D5.A"), net("GND", "D5.K")] });
+    await ben.call("cell.open", { id } as never);
+    const mine = await runTool("place_part", { part: "Device:R", value: "2k", reference: how === "placed" ? "R5" : "R8", at: { x: 203.2, y: 152.4 } }, { call: ((m: never, p: never) => ben.call(m, p)) as ToolContext["call"], project: ctx.project.bind(ctx) });
+    expect(mine.isError, mine.text).toBe(false);
+    if (how === "renamed") {
+      const file = (await sheet()).rootFile, r8 = (await sheet()).sheets[file]!.symbols.find((s) => s.annotations[0]?.reference === "R8")!;
+      await ben.call("dispatch", { commands: [{ type: "symbol.setField", args: { uuid: r8.uuid, name: "Reference", value: "R5" } }] } as never);
+    }
+    expect((await undo()).text).toMatch(/Undone in one go: R5, D5/);
+    expect(await has()).toEqual(["C1", "R1", "R5"]);
+    expect(Object.values((await sheet()).sheets).flatMap((d) => d.wires)).toHaveLength(wires);
+    expect((await undo()).text).toMatch(/Undone in one go: R1, C1/);
+    expect(await has()).toEqual(["R5"]);
+    // Ben's part keeps its symbol, though the AI's were the first drawn with it.
+    for (const d of Object.values((await sheet()).sheets)) for (const s of d.symbols) expect(Object.keys(d.libSymbols)).toContain(s.libId);
+  }
+  ben.close();
+}, 60_000);
+
+it("a drawing that somebody works on isn't undone by half: nothing goes, and it says why", async () => {
+  await draw({ new_cell: "worked on", ...CIRCUITS["low pass"] });
+  const ben = await connectSession(url, { kind: "human", id: "Ben" }, WebSocket as never);
+  await ben.call("cell.open", { id: (await bot.call("state.get", {}))!.designId } as never);
+  const now = async () => JSON.stringify((await ctx.project())!.sheets), file = (await ctx.project())!.rootFile;
+  const r1 = (await ctx.project())!.sheets[file]!.symbols.find((s) => s.annotations[0]?.reference === "R1")!;
+  await ben.call("dispatch", { commands: [{ type: "symbol.setField", args: { uuid: r1.uuid, name: "Value", value: "47k" } }] } as never);
+  const before = await now(), r = await runTool("undo_my_last", {}, ctx);
+  expect(r.text).toMatch(/^Nothing was undone\. Can't undo .*Ben has since/);
+  expect(await now()).toBe(before);
+  expect((await runTool("undo_my_last", { anyway: true }, ctx)).text).toMatch(/Undone in one go: R1, C1/);
+  ben.close();
 }, 30_000);
 
 it("only a supply is drawn as one", () => {

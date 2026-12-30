@@ -3857,12 +3857,12 @@ export class Session {
     return key;
   }
 
-  private undoRedo(kind: "undo" | "redo", actor: Actor, anyway: boolean): UndoReply | null {
+  private undoRedo(kind: "undo" | "redo", actor: Actor, anyway: boolean, runs: { first: number; last: number }[] = []): UndoReply | null {
     const e = this.requireEngine();
     try {
-      const r = kind === "undo" ? e.undo(actor, { anyway }) : e.redo(actor, { anyway });
-      if (!r) return null;
-      return { seq: r.txn.seq, note: undoNote(kind, r.undone, actor), undone: r.undone.map((u) => ({ seq: u.seq, who: shortActor(u.actor, actor), changes: u.changes })) };
+      const did = e.replayRun(actor, kind, runs, { anyway }), last = did.at(-1), undone = did.flatMap((r) => r.undone);
+      if (!last) return null;
+      return { seq: last.txn.seq, ...(did.length > 1 ? { run: { first: did[0]!.txn.seq, last: last.txn.seq } } : {}), note: undoNote(kind, undone, actor), undone: undone.map((u) => ({ seq: u.seq, who: shortActor(u.actor, actor), changes: u.changes })) };
     } catch (x) {
       if (!(x instanceof UndoRefused)) throw x;
       return { refused: x.message, blocking: x.blocking.map((u) => ({ seq: u.seq, who: shortActor(u.actor, actor), changes: u.changes })) };
@@ -5141,8 +5141,8 @@ export class Session {
       }
     },
     // Your own changes, with a note on what it undid; refused, with why, when someone's later change sits on it (D0362).
-    undo: (p, client) => this.undoRedo("undo", client.actor, p?.anyway === true),
-    redo: (p, client) => this.undoRedo("redo", client.actor, p?.anyway === true),
+    undo: (p, client) => this.undoRedo("undo", client.actor, p?.anyway === true, p?.runs),
+    redo: (p, client) => this.undoRedo("redo", client.actor, p?.anyway === true, p?.runs),
     // Remove the cell's schematic (batch 28 e5, D0489): every page cleared and the extra pages gone, one undo step.
     "schematic.remove": ({ why, confirm }, client) => {
       const e = this.requireEngine();

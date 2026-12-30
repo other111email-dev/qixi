@@ -87,6 +87,13 @@ describe("agent changes through the session", () => {
     expect(said).not.toMatch(/Note:|already/); // today's argument names, nothing to say about them
     expect(await text("make_box", { name: "Small box", width: 10, depth: 10, height: 10, project: "boxes" })).toMatch(/There was a "Small box" already, untouched; this one is called "Small box 2"/);
     expect(made("small-box-2")).toBeDefined();
+    expect(said).not.toMatch(/waits as a proposal/);
+    const b = await join_(url, ben);
+    await b.call("prefs.set", { prefs: { agentEdits: "propose" } });
+    expect(await text("make_box", { name: "Looked through", width: 10, depth: 10, height: 10, project: "boxes" })).toMatch(/waits as a proposal/);
+    expect(made("looked-through").proposal).toMatchObject({ action: "add" });
+    await b.call("prefs.set", { prefs: { agentEdits: "direct" } });
+    b.close();
     const pad = await g.call("addons.tool.run", { name: "niulang_pad", args: { cell: "by-pad", project: "boxes", rectangle: { width: 60, height: 40 }, length: 20, reason: "to hold screws" } });
     expect(pad.isError, pad.text).toBe(false);
     const [box, own] = [made("small-box"), made("by-pad")];

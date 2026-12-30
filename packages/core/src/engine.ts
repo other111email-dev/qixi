@@ -150,7 +150,7 @@ const changesText = (u: Undone) => u.changes.join("; ") || "a change";
 
 function refusalText(kind: "undo" | "redo", own: Undone, blocking: Undone[]): string {
   const who = [...new Set(blocking.map((b) => shortActor(b.actor, own.actor)))].join(" and ");
-  return `Can't ${kind} ${changesText(own)}: ${who} has since ${blocking.map(changesText).join("; ")}. Drop ${blocking.length === 1 ? "that change" : "those changes"} first, or ${kind} anyway (takes ${blocking.length === 1 ? "both" : "all of them"} in one step).`;
+  return `Can't ${kind} ${changesText(own)}: ${who} ${who === "you" ? "have" : "has"} since ${blocking.map(changesText).join("; ")}. Drop ${blocking.length === 1 ? "that change" : "those changes"} first, or ${kind} anyway (takes ${blocking.length === 1 ? "both" : "all of them"} in one step).`;
 }
 
 /** The note after an undo or redo (D0362): "Undid: moved R3 (you)", for `me`. */
@@ -2629,6 +2629,34 @@ export class Engine {
   /** Redo the actor's own newest undo (D0362), with the same check. */
   redo(actor: Actor, opts: { anyway?: boolean } = {}): UndoResult | undefined {
     return this.replay(actor, "redo", opts.anyway ?? false);
+  }
+
+  /**
+   * As `undo` / `redo`, for a run of the actor's own changes that belong together (a circuit an AI drew in one call,
+   * Qixi Q0210): when their newest change is in one of `runs`, the run goes whole, never further back than its first,
+   * or not at all: it is tried on a copy first, so a refusal by somebody's work on it leaves everything as it was.
+   */
+  replayRun(actor: Actor, kind: "undo" | "redo", runs: readonly { first: number; last: number }[], opts: { anyway?: boolean } = {}): UndoResult[] {
+    const top = (e: Engine) => e.stackOf(kind === "undo" ? e.undoStacks : e.redoStacks, actor).at(-1);
+    const newest = top(this), run = newest === undefined ? undefined : runs.find((r) => newest >= r.first && newest <= r.last);
+    const all = (e: Engine) => {
+      const out: UndoResult[] = [];
+      do {
+        const r = e.replay(actor, kind, opts.anyway ?? false);
+        if (!r) break;
+        out.push(r);
+      } while (run && (top(e) ?? 0) >= run.first);
+      return out;
+    };
+    if (run) {
+      const copy = new Engine(this._state, this.host, this._log);
+      for (const [from, to] of [[this.undoStacks, copy.undoStacks], [this.redoStacks, copy.redoStacks]] as const) {
+        to.clear();
+        for (const [k, s] of from) to.set(k, [...s]);
+      }
+      all(copy);
+    }
+    return all(this);
   }
 
   private stackOf(stacks: Map<string, number[]>, actor: Actor): number[] {
