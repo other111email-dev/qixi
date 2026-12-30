@@ -248,6 +248,7 @@ function LayoutEditorBody(p: LayoutEditorProps & { store: EditorStore }) {
       words: [...(t.words ?? []), ...(t.pcbOnly ? ["pcb only"] : [])],
       ...(keyOf(t, km) ? { key: keyOf(t, km)! } : {}),
       where: "Layout",
+      ...(t.again ? { again: true } : {}),
       strip: [...(t.strip ?? []), ...(t.pointer && t.id !== "select" ? [`layout.tool.${t.id}`] : [])],
       disabled: () => (!canEdit && t.id !== "measure" && t.id !== "fit" && t.id !== "select" ? "Needs the right to edit the cell" : t.pcbOnly && ctxRef.current?.pcb() === false ? "PCB only" : t.disabled?.(ctxRef.current!) || false),
       active: () => editor.get().tool === t.id,
@@ -256,8 +257,8 @@ function LayoutEditorBody(p: LayoutEditorProps & { store: EditorStore }) {
     // While a mode is on: its own finishing keys on the strip.
     const modeDefs: CommandDef[] = [
       { id: "layout.mode.finish", title: "Finish", key: "enter", where: "Layout", strip: ["layout.tool.path", "layout.tool.polygon"], run: () => layoutTool(editor.get().tool)?.onKey?.(new KeyboardEvent("keydown", { key: "Enter" }), ctxRef.current!) },
-      { id: "layout.mode.back", title: "Undo point", key: "backspace", where: "Layout", strip: ["layout.tool.path", "layout.tool.polygon"], run: () => layoutTool(editor.get().tool)?.onKey?.(new KeyboardEvent("keydown", { key: "Backspace" }), ctxRef.current!) },
-      { id: "layout.mode.layer", title: "Layer + −", key: "+", where: "Layout", strip: ["layout.tool.path", "layout.tool.polygon", "layout.tool.box", "layout.tool.circle", "layout.tool.via"], run: () => stepLayer(ctxRef.current!, -1) },
+      { id: "layout.mode.back", title: "Undo point", again: true, key: "backspace", where: "Layout", strip: ["layout.tool.path", "layout.tool.polygon"], run: () => layoutTool(editor.get().tool)?.onKey?.(new KeyboardEvent("keydown", { key: "Backspace" }), ctxRef.current!) },
+      { id: "layout.mode.layer", title: "Layer + −", again: true, key: "+", where: "Layout", strip: ["layout.tool.path", "layout.tool.polygon", "layout.tool.box", "layout.tool.circle", "layout.tool.via"], run: () => stepLayer(ctxRef.current!, -1) },
       { id: "layout.mode.stop", title: "Stop", key: "escape", where: "Layout", strip: layoutTools().filter((t) => t.pointer && t.id !== "select").map((t) => `layout.tool.${t.id}`), run: () => setTool("select") },
     ];
     // Layout settings… (e7, D0492): also from the Workspace tree and the layer panel's header; read only in view only.

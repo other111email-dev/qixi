@@ -424,9 +424,9 @@ test("whatever stands over the box in the Chat window, a finger at Send hits Sen
     await p.setViewportSize({ width: 390, height: 780 });
     await expect(async () => {
       await zoom(1);
-      const at = await p.evaluate(() => ({ wide: document.documentElement.scrollWidth - innerWidth, keys: document.documentElement.style.getPropertyValue("--phone-keys"), under: innerHeight - document.querySelector(".phone-to")!.getBoundingClientRect().bottom, page: `${innerWidth}x${innerHeight} at ${visualViewport!.scale}` }));
+      const at = await p.evaluate(() => ({ wide: document.documentElement.scrollWidth, keys: document.documentElement.style.getPropertyValue("--phone-keys"), under: innerHeight - document.querySelector(".phone-to")!.getBoundingClientRect().bottom, page: `${innerWidth}x${innerHeight} at ${visualViewport!.scale}` }));
       expect(at.page, "the page is as wide as the phone").toBe("390x780 at 1");
-      expect(at.wide, "nothing is wider than the page").toBeLessThanOrEqual(0);
+      expect(at.wide, "nothing is wider than the phone").toBeLessThanOrEqual(390); // not innerWidth, which grows with it
       expect(at.keys, "no keyboard is there").toBe("0px");
       expect(at.under).toBeLessThan(12);
     }).toPass({ timeout: 3000 });
@@ -436,6 +436,16 @@ test("whatever stands over the box in the Chat window, a finger at Send hits Sen
     await expect(sheet(p)).toHaveCount(0);
     await free("own chat, turned upright", true, [[390, 780]]);
   }
+  // What that looks for is seen: something 500 px wide.
+  const wide = await p.evaluate(async () => {
+    const e = document.body.appendChild(document.createElement("div"));
+    e.style.cssText = "position: absolute; top: 0; left: 0; width: 500px; height: 10px";
+    await new Promise((ok) => setTimeout(ok, 300));
+    const w = document.documentElement.scrollWidth;
+    e.remove();
+    return w;
+  });
+  expect(wide).toBeGreaterThan(390);
   // Zoomed in by two fingers and moved to a button: no keyboard is taken to be there, and a finger hits what it is on (it is noted, not done).
   const TOUCH = ["touchstart", "touchend", "pointerdown", "pointerup", "mousedown", "mouseup", "click"];
   for (const scale of [1.17, 3]) for (const [name, q] of Object.entries({ Send: ".chat-send", "the box": ".chat-input textarea", "which AI": ".phone-to", Draw: ".phone-tools .draw-toggle", "take out": ".chat-attach button.close" })) {

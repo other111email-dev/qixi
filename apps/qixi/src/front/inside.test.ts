@@ -102,6 +102,26 @@ const upgrade = (path: string, headers: Record<string, string>) => new Promise<{
 });
 const files = (at: string): string[] => (statSync(at).isDirectory() ? readdirSync(at).flatMap((n) => files(join(at, n))) : [at]);
 
+it("a person's own computer (Q0270): the process hears whose it is and never its link, and only a link gets there", async () => {
+  process.env["QIXI_CONNECT_FOR"] = "Mei";
+  const { code } = store.setupCode("Mei", store.byToken(cookie["Mei"]!.split("=")[1]!)!.device, true), at = `/k/${team.id}/computer`;
+  const paired = JSON.parse((await send(`${at}/pair`, {}, JSON.stringify({ v: 1, code, name: "Laptop" }))).body) as { link: string; key: string; mcp: string };
+  expect(paired.mcp).toBe(`${ORIGIN}/k/${team.id}/mcp`);
+  secret["Mei's computer"] = paired.link;
+  secret["Mei's computer's key"] = paired.key;
+  const link = { authorization: `Bearer ${paired.link}` };
+  await send(`/k/${team.id}/api/whoami`, { cookie: cookie["Mei"]! }); // awake
+  expect(await send(`${at}/next`, { ...link, "x-qixi-who": "somebody" }, "{}")).toMatchObject({ status: 200, body: "hello" });
+  for (const h of [{}, { cookie: cookie["Mei"]! }, { authorization: `Bearer ${paired.key}` }, { authorization: `Bearer ${secret["Mei's key"]}` }] as Record<string, string>[]) expect((await send(`${at}/next`, h, "{}")).status).toBe(401);
+  expect((await send(`${at}/next`, { ...link, "x-forwarded-proto": "http" }, "{}")).status).toBe(400);
+  expect((await send(`/k/${team.id}/mcp`, link, "{}")).status).toBe(401);
+  // Not a knowledge base she isn't in.
+  expect(JSON.parse((await send(`/k/${team.id.slice(0, -1)}${team.id.endsWith("a") ? "b" : "a"}/computer/next`, link, "{}")).body)).toMatchObject({ error: "ended" });
+  store.removeDevice(store.byComputer(paired.link)!.device);
+  expect((await send(`${at}/next`, link, "{}")).status).toBe(401);
+  delete process.env["QIXI_CONNECT_FOR"];
+});
+
 it("a process is given nothing that opens another knowledge base, and its settings lead to nothing that does", async () => {
   for (const kb of ["shared", team.id]) {
     expect((await send(`/k/${kb}/api/whoami`, { cookie: `${cookie["Mei"]}; other=1` })).body).toBe("hello");
