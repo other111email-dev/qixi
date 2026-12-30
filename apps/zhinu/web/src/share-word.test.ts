@@ -49,3 +49,11 @@ it("keeps no word that the browser's own store answers, and works without a stor
   vi.stubGlobal("sessionStorage", { getItem: () => { throw new Error("closed"); }, setItem: () => { throw new Error("closed"); }, removeItem: () => { throw new Error("closed"); } });
   expect((await page("?share=app&n=1&kind=file")).shareWord("mei")!.get("n")).toBe("1");
 });
+
+it("forgets an older one once something newer is shared, a link too", async () => {
+  for (const newer of ["?share=big", "?share-url=https%3A%2F%2Fexample.com"]) {
+    (await page("?share=app&n=2&kind=image")).shareWord("mei");
+    expect((await page(newer)).shareWord("gus")?.get("share")).toBe(newer === "?share=big" ? "big" : undefined);
+    expect((await page()).shareWord("mei")).toBeUndefined();
+  }
+});
