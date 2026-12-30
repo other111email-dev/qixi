@@ -194,12 +194,18 @@ test("on a computer: a browser that doesn't give the clipboard has a box; a new 
   // Android's app says nothing beforehand; Qixi knows it by its name.
   await p.addInitScript(() => sessionStorage.getItem("app") && Object.defineProperty(navigator, "userAgent", { get: () => "Mozilla/5.0 (Linux; Android 16) QixiApp/2" }));
   await p.evaluate(() => sessionStorage.setItem("app", "1"));
-  await p.reload();
-  await expect(box).toBeVisible({ timeout: 60_000 });
+  // Nobody has gone to Google's page, so after a reload the window is opened again by hand.
+  const again = async () => {
+    await p.reload();
+    await list.getByRole("button", { name: ADD }).click({ timeout: 60_000 });
+    await toSteps(p);
+  };
+  await again();
+  await expect(box).toBeVisible();
   await expect(paste).toHaveCount(0);
   await p.evaluate(() => sessionStorage.removeItem("app"));
-  await p.reload();
-  await paste.click({ timeout: 60_000 });
+  await again();
+  await paste.click();
   await expect(page.getByRole("alert")).toHaveText(/^Qixi can't read what you copied here/);
   await expect(box).toBeFocused();
   await box.fill(STUB_KEY);

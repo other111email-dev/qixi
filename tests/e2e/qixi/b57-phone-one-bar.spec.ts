@@ -164,7 +164,8 @@ for (const app of ["zhinu", "niulang"] as const) for (const size of SIZES) {
     await expect(side).toBeHidden();
     await p.goBack();
     await expect(p.locator(".phone-chat-head")).toHaveCount(0);
-    expect(await drawing(p, app).boundingBox()).toEqual(before);
+    // (Polled: the drawing takes the other half a moment after the Chat is gone.)
+    await expect.poll(() => drawing(p, app).boundingBox()).toEqual(before);
     expect(await drawing(p, app).getAttribute("data-view")).toBe(view);
 
     // Settings is a window like the others.
