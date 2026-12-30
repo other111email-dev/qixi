@@ -13,7 +13,7 @@ import { signInPage } from "./page.ts";
 import { serverMode } from "./server-mode.ts";
 import { FLOW_MS, ServiceSettings, SignInWith } from "./services.ts";
 import { GITHUB_APP, GOOGLE_APP, jwt, type StandIn, standInServices } from "./stand-in-services.ts";
-import { AccessStore, MAX_ACCOUNT_DEVICES } from "./store.ts";
+import { AccessStore, IDLE_DAYS, MAX_ACCOUNT_DEVICES } from "./store.ts";
 
 const NAME = "qixi.example.com", ORIGIN = `https://${NAME}`;
 const cfg = mkdtempSync(join(tmpdir(), "zhinu-cfg-")), kb = mkdtempSync(join(tmpdir(), "zhinu-ws-")), dist = mkdtempSync(join(tmpdir(), "zhinu-dist-"));
@@ -639,4 +639,35 @@ it("a good answer that is too long, or that is somewhere else, isn't taken", asy
   there.instead = { "/github/user": { status: 302, headers: { location: "/github/moved" } }, "/github/moved": { body: JSON.stringify(good) } };
   expect((await new Browser().all("github")).status).toBe(400);
   expect(there.asked.map((a) => a.path)).not.toContain("/github/moved");
+});
+
+describe("signing in again on the same browser (Q0290)", () => {
+  const of = (person: string) => store.list().devices.filter((d) => d.person === person);
+  it("renews its entry, also when it was idle too long; the old cookie is over", async () => {
+    for (const [days, person] of [[1, "Again"], [IDLE_DAYS + 1, "Later"]] as const) {
+      const { b, is } = await member(person), [was] = of(person), old = [...b.jar].find(([k]) => /device/.test(k))![1];
+      const file = join(cfg, "access.json"), f = JSON.parse(readFileSync(file, "utf8")) as { devices: { id: string; lastSeen: string }[] };
+      f.devices.find((d) => d.id === was!.id)!.lastSeen = new Date(Date.now() - days * 86400_000).toISOString();
+      writeFileSync(file, JSON.stringify(f));
+      expect(await b.who()).toBe(days > IDLE_DAYS ? undefined : person);
+      there.is = is;
+      expect((await b.all("google")).status).toBe(200);
+      expect([await b.who(), of(person).map((d) => d.id)]).toEqual([person, [was!.id]]);
+      expect(store.byToken(old)).toBeUndefined();
+    }
+  });
+  it("another browser, and another person on this one, get entries of their own", async () => {
+    const { b, is } = await member("Two"), { is: other } = await member("Other");
+    there.is = is;
+    await new Browser().all("google");
+    expect(of("Two")).toHaveLength(2);
+    there.is = other;
+    await b.all("google");
+    expect([await b.who(), of("Two").length, of("Other").length]).toEqual(["Other", 2, 2]);
+  });
+  it("a link opened there renews it too", async () => {
+    const { b } = await member("Link"), [was] = of("Link");
+    expect((await b.ask("/sign-in", { post: { code: invite("Link") } })).status).toBe(200);
+    expect([await b.who(), of("Link").map((d) => d.id)]).toEqual(["Link", [was!.id]]);
+  });
 });

@@ -8,7 +8,7 @@ import type { AccessLevel, KbsAnswer, KbsAsk } from "@zhinu/core";
 import { AccessStore } from "@zhinu/server/access";
 import { Gate } from "@zhinu/server/gate";
 import { DEFAULT_LIMITS, type ServerMode } from "@zhinu/server/server-mode";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { whoBelongs } from "./belongs.ts";
 import { type Front, startFront } from "./front.ts";
 import { KbList } from "./kbs.ts";
@@ -330,6 +330,19 @@ it("browsers signed in as one person are told of each other; a new one can't ans
   const one = new AccessStore(o.config);
   one.redeem(one.invite({ person: "Mei", level: "editor", by: "Ada" }).code, "x");
   expect(await news("Mei")).toEqual([]);
+});
+
+it("a new browser is told where to say yes, and that its person's own account shows it is them; a link in their name isn't enough", async () => {
+  const mei = store.byToken(cookie["Mei"]!.split("=")[1]!)!.device, services = vi.spyOn(Gate.prototype, "services").mockReturnValue(["google"]);
+  const mine = { service: "google", sub: "hers" } as const, at = async (as: string) => (({ newHere, provenAt, newDevices }) => ({ newHere, provenAt, may: newDevices?.map((d) => !!d.may) }))(await state(as));
+  const other = link("Other");
+  expect(await at("Other")).toEqual({ newHere: true, provenAt: undefined, may: [true] });
+  store.linkAccount(mei, mine);
+  expect(await at("Other")).toEqual({ newHere: true, provenAt: ["google"], may: [true] });
+  const r = store.signInWith(mine, "x", other)!;
+  cookie["Other"] = `__Host-qixi_device=${r.token}`;
+  expect([await at("Other"), (await news("Mei")).map((d) => d.id)]).toEqual([{ newHere: undefined, provenAt: undefined, may: [true] }, [other]]);
+  services.mockRestore();
 });
 
 it("after everybody is signed out the first one may answer, and who comes back later is told of it", async () => {

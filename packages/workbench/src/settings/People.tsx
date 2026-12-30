@@ -47,9 +47,19 @@ function Me({ client, me, toast }: { client: SettingsClient; me: AccessMe; toast
   return (
     <>
       <p>You're signed in as <strong>{me.person}</strong>, with the permission {levelName(me.level)}: {LEVELS.find((l) => l.id === me.level)!.may}.</p>
-      {me.via === "device" && !me.device?.startsWith("app-") && <button type="button" className="mini" onClick={() => void signOut(client, toast)}>Sign this device out</button>}
-      {me.via === "device" && <OwnAccounts client={client} />}
+      <YourAccount client={client} me={me} toast={toast} />
     </>
+  );
+}
+
+/** This browser, one's other ones and one's accounts: the same for everybody who signs in, on the Server page too. */
+export function YourAccount({ client, me, toast }: { client: SettingsClient; me: AccessMe; toast(text: string): void }) {
+  if (me.via !== "device") return null;
+  return (
+    <div role="group" aria-label="Your account and devices">
+      {!me.device?.startsWith("app-") && <button type="button" className="mini" onClick={() => void signOut(client, toast)}>Sign this device out</button>}
+      <OwnAccounts client={client} />
+    </div>
   );
 }
 
@@ -105,7 +115,7 @@ function Owner({ client, me, toast }: { client: SettingsClient; me: AccessMe; to
             <ul>
               {list.devices.filter((d) => d.person === p.name).map((d) => (
                 <li key={d.id} className="chat-actions">
-                  <span>{d.label}{d.current ? " (this one)" : d.connected ? " (connected)" : ""} <span className="muted">since {day(d.at)}, until {day(d.expires)}</span></span>
+                  <span>{d.label}{d.current ? " (this one)" : d.connected ? " (connected)" : ""} <span className="muted">since {day(d.at)}, until {day(d.expires)}{d.idle ? `, idle since ${day(d.lastSeen)}` : ""}</span></span>
                   <button type="button" className="mini" aria-label={`Sign out ${p.name}'s ${d.label}`} onClick={() => (d.current ? void signOut(client, toast) : act(client.call("access.removeDevice", { id: d.id })))}>Sign out</button>
                 </li>
               ))}

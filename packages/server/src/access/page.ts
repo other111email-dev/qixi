@@ -81,7 +81,7 @@ const look = async (text) => {
     if (!r.ok) { say(r.error || NO); return; }
     if (r.app) return use();
     open = code;
-    say("This link signs this browser in as " + r.person + " (" + r.level + "). It stays signed in until it is removed or " + r.days + " days have passed.");
+    say("This link signs this browser in as " + r.person + " (" + r.level + "). It stays signed in for up to " + r.days + " days, and is signed out when nobody uses it for " + r.idle + " days.");
     $("paste").hidden = true;
     $("in").hidden = false;
     $("in").textContent = "Sign in as " + r.person;

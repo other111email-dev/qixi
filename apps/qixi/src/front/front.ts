@@ -150,7 +150,7 @@ export async function startFront(o: FrontOptions): Promise<Front> {
     const used = lastUsed(kb, !processes.asleep(kb.id));
     return { bytes: await sizes.get(kb.id)!.bytes, ...(used ? { used } : {}) };
   };
-  const api = new KbApi({ kbs, store: gate.store, who: members, origin: o.server.origin, changed: () => void look(), gone: (id) => processes.end(id), measure, carry: carrying({ dir: o.kbs.carrying, ...(o.apart ? { apart: o.apart.carry } : {}), use: (kb, by) => awake(kb, by, true), log }) });
+  const api = new KbApi({ kbs, store: gate.store, services: () => gate.services(), who: members, origin: o.server.origin, changed: () => void look(), gone: (id) => processes.end(id), measure, carry: carrying({ dir: o.kbs.carrying, ...(o.apart ? { apart: o.apart.carry } : {}), use: (kb, by) => awake(kb, by, true), log }) });
   /** The knowledge base a request is for, if the person asking is in it. The same answer for one that isn't there. */
   const allowed = (req: IncomingMessage): KbEntry | undefined => isIn(kbs.get(goes.get(req)?.id ?? SHARED), personOf(req)?.id);
 
