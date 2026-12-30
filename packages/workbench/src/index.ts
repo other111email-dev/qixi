@@ -24,6 +24,7 @@ export * from "./ink/UniversalInk.tsx";
 export * from "./ink/DrawTools.tsx";
 // The chat core (Zhinü D0025, D0074, D0137, D0144; moved here in batch 9, D0227).
 export * from "./chat/chat-store.ts";
+export { boxText } from "./chat/box-text.ts";
 export * from "./chat/commands.ts";
 export * from "./chat/queue.ts";
 export * from "./notices/go-to.ts";

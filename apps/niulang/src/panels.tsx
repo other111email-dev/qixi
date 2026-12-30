@@ -7,7 +7,7 @@ import { plainError } from "@qixi/workbench";
 import { whiteboardItem } from "./stores.ts";
 import { useEffect, useMemo, useRef, useState, useContext } from "react";
 import { type BodyTreeView, type Interface, type NamedRef } from "@niulang/core";
-import { useViewCubeShown, AiChoiceList, ownerPicks, aiName, askBeforeClose, cantAnswer, CHOOSE, noAiWords, looksOnly, ModelSettingsForm, CameraCapture, Chat, isOwner, lazyPanel, PhoneRows, useChatAi, useNoSpeech, typingIn, Explorer, type FileEntry, KB_ROOT_NAME, kbRootDetail, type InkStore, Markdown, MicButton, useClearTalk, PanelInkTarget, type SlashCommand, touchScreen, useTalkKey, useVoice, voiceFailed, useWebcam, Whiteboard, type WhiteboardStore, beginTalk, createTalkInsert, deliverRelease, finishTalk, talkAutoSend } from "@qixi/workbench";
+import { useViewCubeShown, boxText, AiChoiceList, ownerPicks, aiName, askBeforeClose, cantAnswer, CHOOSE, noAiWords, looksOnly, ModelSettingsForm, CameraCapture, Chat, isOwner, lazyPanel, PhoneRows, useChatAi, useNoSpeech, typingIn, Explorer, type FileEntry, KB_ROOT_NAME, kbRootDetail, type InkStore, Markdown, MicButton, useClearTalk, PanelInkTarget, type SlashCommand, touchScreen, useTalkKey, useVoice, voiceFailed, useWebcam, Whiteboard, type WhiteboardStore, beginTalk, createTalkInsert, deliverRelease, finishTalk, talkAutoSend } from "@qixi/workbench";
 import { isJsonlFile, jsonlToMarkdown, type SessionClient, showCombo, type VoiceStatus, type SpokenWord } from "@zhinu/core";
 import { useKeymap } from "./keys.tsx";
 import { useAddons } from "./use-addons.ts";
@@ -775,7 +775,7 @@ function useChatMedia(say: (kind: "info" | "error", text: string) => void, send:
           </div>
         </div>
       )}
-      {camera && <CameraCapture onClose={() => setCamera(false)} onDone={(shots) => void chatStore.addImages(shots, "camera")} />}
+      {camera && <CameraCapture onClose={() => setCamera(false)} onDone={(shots) => void chatStore.addImages(shots, "camera")} onVideo={(v) => void chatStore.addVideo(v)} onScan={(t) => boxText.add(t)} scanHint="What it says goes into your message." />}
     </>
   );
   const extra = (

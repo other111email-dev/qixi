@@ -10,6 +10,7 @@
  *    planned), and their text goes with the message.
  */
 import type { ChatAttachment, Symbology } from "@zhinu/core";
+import { clock, type Video } from "../media/lens.ts";
 
 export const MAX_SIDE = 1600;
 
@@ -88,8 +89,8 @@ interface DetectedBarcode {
   rawValue: string;
   format: string;
 }
-type DetectorCtor = new (opts: { formats: string[] }) => { detect(source: CanvasImageSource): Promise<DetectedBarcode[]> };
-const FORMATS: Record<string, Symbology> = { code_128: "code128", code_39: "code39", qr_code: "qr", data_matrix: "datamatrix", ean_13: "ean13", pdf417: "pdf417", aztec: "aztec" };
+export type DetectorCtor = new (opts: { formats: string[] }) => { detect(source: CanvasImageSource): Promise<DetectedBarcode[]> };
+export const BARCODE_FORMATS: Record<string, Symbology> = { code_128: "code128", code_39: "code39", qr_code: "qr", data_matrix: "datamatrix", ean_13: "ean13", pdf417: "pdf417", aztec: "aztec" };
 /**
  * ZXing on raw pixels (one code; tried as is and inverted for light-on-dark labels). ZXing (~870 KiB) is its own
  * chunk, loaded the first time a code is read without BarcodeDetector (batch 41 p2, F20).
@@ -103,8 +104,8 @@ export async function readCodes(canvas: HTMLCanvasElement): Promise<{ text: stri
   const Ctor = (globalThis as { BarcodeDetector?: DetectorCtor }).BarcodeDetector;
   if (Ctor) {
     try {
-      const hits = await new Ctor({ formats: Object.keys(FORMATS) }).detect(canvas);
-      if (hits.length) return [...new Map(hits.map((h) => [h.rawValue, { text: h.rawValue, symbology: FORMATS[h.format] ?? h.format }])).values()];
+      const hits = await new Ctor({ formats: Object.keys(BARCODE_FORMATS) }).detect(canvas);
+      if (hits.length) return [...new Map(hits.map((h) => [h.rawValue, { text: h.rawValue, symbology: BARCODE_FORMATS[h.format] ?? h.format }])).values()];
     } catch {
       /* fall through to ZXing */
     }
@@ -164,6 +165,19 @@ export async function prepareImage(blob: Blob, source: NonNullable<ChatAttachmen
   };
 }
 
+/** base64 of any bytes. */
+const base64 = (b: Uint8Array): string => {
+  let bin = "";
+  for (let i = 0; i < b.length; i += 0x8000) bin += String.fromCharCode(...b.subarray(i, i + 0x8000));
+  return btoa(bin);
+};
+/** A video for the chat (Q0390): no AI here is sent the video, so what goes to it is the sheet of its pictures, and that is said. */
+export async function prepareVideo(v: Video): Promise<ChatAttachment> {
+  const bytes = async (b: Blob) => base64(new Uint8Array(await b.arrayBuffer()));
+  const text = `A video of ${v.seconds.toFixed(1)} s, taken just now with the camera (${new Date().toLocaleString()}). The picture has ${v.stills} still${v.stills === 1 ? "" : "s from it, left to right and down"}, each with its time; the video${v.sound ? " and its sound are" : " is"} kept with the chat for the person.`;
+  return { kind: "image", id: newId(), source: "camera", title: `Camera video, ${clock(v.seconds)}`, image: { mediaType: "image/jpeg", data: await bytes(v.sheet) }, video: { mediaType: v.type, data: await bytes(v.blob) }, text };
+}
+
 /** PDFs among dropped or attached things (batch 32 g11, D0509: schematics to port). */
 export const pdfFiles = (list: FileList | null | undefined): File[] => Array.from(list ?? []).filter((f) => f.type === "application/pdf" || /\.pdf$/i.test(f.name));
 
@@ -174,10 +188,8 @@ export const PDF_MAX = 40_000_000;
 export async function preparePdf(file: File, source: NonNullable<ChatAttachment["source"]>): Promise<Prepared> {
   if (file.size > PDF_MAX) throw new Error(`${file.name} is over ${PDF_MAX / 1e6} MB: give the agent its path instead`);
   const bytes = new Uint8Array(await file.arrayBuffer());
-  let bin = "";
-  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   const name = file.name.slice(0, 160) || "document.pdf";
-  return { attachment: { kind: "file", id: `pdf-${newId().replace(/^img-/, "")}`, source, title: `PDF: ${name}`, file: { name, mediaType: "application/pdf", data: btoa(bin) } } };
+  return { attachment: { kind: "file", id: `pdf-${newId().replace(/^img-/, "")}`, source, title: `PDF: ${name}`, file: { name, mediaType: "application/pdf", data: base64(bytes) } } };
 }
 
 /** Image files among dropped or pasted things. */

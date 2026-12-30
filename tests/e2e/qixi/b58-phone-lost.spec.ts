@@ -296,7 +296,7 @@ test("the line goes with the camera open inside the page: it stays until its pho
     navigator.mediaDevices.getUserMedia = async () => c.captureStream(10);
   });
   await p.getByRole("button", { name: "Add", exact: true }).tap();
-  await p.getByRole("menuitem", { name: "Take a picture" }).tap();
+  await p.getByRole("menuitem", { name: "Camera" }).tap();
   const cam = p.getByRole("dialog", { name: "Camera" });
   await cam.getByRole("button", { name: "Take photo" }).tap();
   await expect(cam.getByRole("button", { name: "Use 1 photo" })).toBeEnabled();

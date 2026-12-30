@@ -106,7 +106,7 @@ A few records about the project's own working setup are left out, so the numberi
 
 ### Qixi (the whole suite)
 
-Cited in code as Q0001. 149 records.
+Cited in code as Q0001. 150 records.
 
 - **Q0001** Qixi decision records: decisions about the whole suite go in docs/decisions/ with Q ids — accepted
 - **Q0002** 3D views orbit without a stop (one shared rotator in @qixi/workbench); a find pill's marker shows in every view at a size you can see — proposed
@@ -257,6 +257,7 @@ Cited in code as Q0001. 149 records.
 - **Q0360** An AI on a person's own computer sees a few tools, finds the rest, and every refusal says how to go on — proposed
 - **Q0370** The chat's list of AIs has what is ready in Your account, and nothing is set up there — proposed
 - **Q0380** Each person says who may call their agent, also from Discord — proposed
+- **Q0390** One Camera in the + menu, for photos, a video and codes — proposed
 
 ### Zhinü (schematic editor)
 

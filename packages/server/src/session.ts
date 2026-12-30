@@ -6331,7 +6331,7 @@ export class Session {
       // Before the question counts as asked: a conversation with another AI than this page's ends here, and not the answer with it.
       this.handOver(client, convKey);
       this.chat.refresh(client.id);
-      const turn = this.turns.start({ person: me.name, who: asker, window: client.id, chat: { id: target.id, ...(target.dir ? { dir: target.dir } : {}), ...(target.fresh ? { fresh: true } : {}) }, place: placeKey(where), question: text, attachments: [...attachments], asked });
+      const turn = this.turns.start({ person: me.name, who: asker, window: client.id, chat: { id: target.id, ...(target.dir ? { dir: target.dir } : {}), ...(target.fresh ? { fresh: true } : {}) }, place: placeKey(where), question: text, attachments: attachments.map(({ video: _v, ...a }) => a), asked });
       let model = "", isOver = false, answers = () => model;
       const say = (e: ChatEvent) => {
         this.turns.record(turn, e);
@@ -6533,7 +6533,7 @@ export class Session {
       const c = this.chatWindowOf(client);
       // Every chat's pictures are in one folder: where people sign in, each sees those of their own chats only.
       if (this.strictly(client) || this.gate?.signIn) {
-        const mine = this.listedHomes(c).some((h) => h.dir && existsSync(h.dir) && listChats(h.dir, this.named(client), h.cell, this.strictly(client)).some((m) => readChat(h.dir!, m.id).some((x) => x.attachments?.some((a) => a.image === path))));
+        const mine = this.listedHomes(c).some((h) => h.dir && existsSync(h.dir) && listChats(h.dir, this.named(client), h.cell, this.strictly(client)).some((m) => readChat(h.dir!, m.id).some((x) => x.attachments?.some((a) => a.image === path || a.video === path))));
         if (!mine) throw new Error(`No such chat attachment: ${path}`);
       }
       const dirs = [this.currentChat(c)?.dir, ...this.chatHomes(c).map((h) => h.dir)].filter((x): x is string => !!x);

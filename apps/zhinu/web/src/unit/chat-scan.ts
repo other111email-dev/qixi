@@ -28,6 +28,9 @@ export function scanKind(text: string): ScanKind | undefined {
   return undefined;
 }
 
+/** Of a code that the camera read (Qixi Q0390): whether it is a unit's. A link on a poster isn't, a traveler's link with a serial in it is. */
+export const isUnitCode = (text: string): boolean => { const k = scanKind(text); return k === "structured" || (k === "code" && !/^[a-z][a-z+.-]*:/i.test(text.trim())); };
+
 /** The text to scan for this message, or undefined when it's an ordinary message. */
 export async function unitCodeOf(text: string, how: { scanned: boolean }, o: { modelReady: boolean; lookup?: ((raw: string) => Promise<string | undefined>) | undefined }): Promise<string | undefined> {
   const t = text.trim();

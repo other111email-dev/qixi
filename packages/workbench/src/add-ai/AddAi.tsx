@@ -7,7 +7,8 @@ import { type FormEvent, type ReactNode, useCallback, useEffect, useRef, useStat
 import { AGENTS, setupMessage } from "../chat/agent-forms.ts";
 import { SetUp as GeminiSteps } from "../chat/Gemini.tsx";
 import { NewBrowser } from "../chat/MyComputer.tsx";
-import { ByHand, REFRESH_MS, type Setup, setupStep, SetupState } from "../chat/OwnProgram.tsx";
+import { ByHand, type Setup, setupStep, SetupState } from "../chat/OwnProgram.tsx";
+import { REFRESH_MS } from "../chat/programs.ts";
 import { Dialog } from "../kbs/KbWindow.tsx";
 import { plainError } from "../plain-error.ts";
 import { touchOnly } from "../shell/narrow.ts";

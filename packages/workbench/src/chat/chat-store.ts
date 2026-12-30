@@ -6,13 +6,14 @@
 import type { ChatAttachment, ChatEvent, PermissionAnswer, PermissionRequest, SavedAttachment } from "@zhinu/core";
 import { type ChatKept, keepChat } from "./chat-kept.ts";
 import { boxText } from "./box-text.ts";
-import { preparePdf, prepareImage } from "./images.ts";
+import type { Video } from "../media/lens.ts";
+import { preparePdf, prepareImage, prepareVideo } from "./images.ts";
 
 /** What the button under an answer that isn't whole sends. */
 export interface Again { text: string; files?: true; begun?: true }
 
 /** An attachment as the chat shows it: a thumbnail (data URL now, or a saved file to fetch) and its words. */
-export type ShownAttachment = { title?: string; text?: string; src?: string; saved?: string; id?: string; own?: boolean };
+export type ShownAttachment = { title?: string; text?: string; src?: string; saved?: string; id?: string; own?: boolean; /** The video whose pictures these are (Q0390): here, or saved. */ film?: string; filmSaved?: string };
 
 export type ChatItem =
   | { kind: "user"; text: string; attachments?: ShownAttachment[] }
@@ -32,8 +33,8 @@ export type ChatItem =
   /** Something only the app draws (Zhinü: a live card, D0148; the phone's QR code, D0145). */
   | { kind: "custom"; type: string; data: unknown };
 
-export const shownOf = (a: ChatAttachment): ShownAttachment => ({ ...(a.title ? { title: a.title } : {}), ...(a.text ? { text: a.text } : {}), ...(a.image ? { src: `data:${a.image.mediaType};base64,${a.image.data}` } : {}), ...(a.id ? { id: a.id } : {}), ...(a.kind === "image" ? { own: true } : {}) });
-export const shownSaved = (a: SavedAttachment): ShownAttachment => ({ ...(a.title ? { title: a.title } : {}), ...(a.text ? { text: a.text } : {}), ...(a.image ? { saved: a.image } : {}), ...(a.id ? { id: a.id } : {}), ...(a.kind === "image" ? { own: true } : {}) });
+export const shownOf = (a: ChatAttachment): ShownAttachment => ({ ...(a.title ? { title: a.title } : {}), ...(a.text ? { text: a.text } : {}), ...(a.image ? { src: `data:${a.image.mediaType};base64,${a.image.data}` } : {}), ...(a.video ? { film: `data:${a.video.mediaType};base64,${a.video.data}` } : {}), ...(a.id ? { id: a.id } : {}), ...(a.kind === "image" ? { own: true } : {}) });
+export const shownSaved = (a: SavedAttachment): ShownAttachment => ({ ...(a.title ? { title: a.title } : {}), ...(a.text ? { text: a.text } : {}), ...(a.image ? { saved: a.image } : {}), ...(a.video ? { filmSaved: a.video } : {}), ...(a.id ? { id: a.id } : {}), ...(a.kind === "image" ? { own: true } : {}) });
 
 /** `key`: what was open when it was written (the app's `historyKey`). `held`: it goes only when the person sends it; `why`. */
 export interface Queued { text: string; key?: unknown; held?: boolean; why?: string }
@@ -150,6 +151,8 @@ export interface ChatStore {
   attachInk(list: ChatAttachment[]): void;
   /** Add the person's own images to the next message (D0144): scaled, codes read, EXIF location removed. */
   addImages(files: Blob[], source: NonNullable<ChatAttachment["source"]>): Promise<void>;
+  /** A video from the camera (Q0390): its pictures on one sheet for the AI, and the video itself. */
+  addVideo(v: Video): Promise<void>;
   /** How many of these are being read. */
   reading: number;
 }
@@ -303,6 +306,18 @@ export function createChatStore(o: { onCodes?: (codes: NonNullable<ChatAttachmen
         }
       }
       store.reading--;
+    },
+    async addVideo(v) {
+      store.reading++;
+      try {
+        const a = await prepareVideo(v);
+        store.pending = [...store.pending, a].slice(-8);
+        store.set(store.items);
+      } catch (e) {
+        store.set([...store.items, { kind: "error", text: `Couldn't add the video: ${(e as Error).message}` }]);
+      } finally {
+        store.reading--;
+      }
     },
   };
   // Also while no chat is drawn.

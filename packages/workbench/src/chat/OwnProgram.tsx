@@ -7,7 +7,6 @@ import { useState } from "react";
 import { plainError } from "../plain-error.ts";
 import { AGENTS, type AgentId, agentKeyName, agentSteps } from "./agent-forms.ts";
 
-export const REFRESH_MS = 5000;
 /** When to say what may be in the way; the code is over after CODE_MS (the server's SETUP_CODE_MINUTES). */
 const HELP_MS = 2 * 60_000, CODE_MS = 15 * 60_000;
 

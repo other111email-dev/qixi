@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { scanKind, unitCodeOf } from "./chat-scan.ts";
+import { isUnitCode, scanKind, unitCodeOf } from "./chat-scan.ts";
 
 describe("a unit code typed or scanned into the chat (batch 23 item 2, D0444)", () => {
   it("knows codes from messages", () => {
@@ -24,5 +24,10 @@ describe("a unit code typed or scanned into the chat (batch 23 item 2, D0444)", 
     expect(await unitCodeOf("SB-0077", { scanned: false }, { modelReady: false, lookup })).toBe("SB-0077");
     expect(await unitCodeOf("what is R1?", { scanned: false }, { modelReady: false })).toBeUndefined();
     expect(await unitCodeOf("U-1", { scanned: false }, { modelReady: true, lookup: async () => { throw new Error("down"); } })).toBeUndefined();
+  });
+
+  it("of what the camera read, a serial or a traveler's data is a unit's; a link or words aren't (Qixi Q0390)", () => {
+    for (const t of ["SN-00417", "SN=U-2002;PN=AMP-2", '{"sn":"U-7","rev":"C"}']) expect(isUnitCode(t), t).toBe(true);
+    for (const t of ["https://example.com/manual?p=7", "mailto:x@y.z?n=1", "hello there", "WIFI"]) expect(isUnitCode(t), t).toBe(false);
   });
 });

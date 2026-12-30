@@ -125,7 +125,7 @@ export function keepChat(store: ChatStore): ChatKept {
       rooms: Object.fromEntries([...roomBoxes.all()].flatMap(([id, b]) => (b.files.length ? [[id, b.files]] : []))),
     };
     let size = 0;
-    for (const x of f.mine) size += (x.a.image?.data.length ?? 0) + (x.a.text?.length ?? 0);
+    for (const x of f.mine) size += (x.a.image?.data.length ?? 0) + (x.a.video?.data.length ?? 0) + (x.a.text?.length ?? 0);
     for (const l of Object.values(f.rooms)) for (const x of l) size += x.data.length;
     if (size > MOST_FILES) return void (it.is = "no");
     inFiles("readwrite", (s) => s.put(f)).then(() => (it.is = "there"), () => (it.is = "no"));

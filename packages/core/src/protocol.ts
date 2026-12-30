@@ -338,6 +338,8 @@ export interface ChatAttachment {
   title?: string;
   /** base64 PNG or JPEG (in a request); kept as a file in the design's chat folder, not in the transcript. */
   image?: { mediaType: "image/png" | "image/jpeg"; data: string };
+  /** The video whose pictures `image` has (Qixi Q0390, base64). It is kept with the chat for the person; no model gets it. */
+  video?: { mediaType: "video/mp4" | "video/webm"; data: string };
   /** What it shows, in words (the ink description). */
   text?: string;
   /** What the ink points at, so the agent can select or answer about exactly that. */
@@ -364,6 +366,8 @@ export interface SavedAttachment {
   title?: string;
   /** Path of the image in the design's chat folder, e.g. "attachments/2026-11-16T10-00-00-0.png". */
   image?: string;
+  /** Path of the video whose pictures it has (Q0390), beside it. */
+  video?: string;
   text?: string;
   anchors?: Anchor[];
   kind?: "image" | "file";

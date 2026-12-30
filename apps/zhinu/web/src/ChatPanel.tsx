@@ -4,16 +4,16 @@
  * connected through MCP: it can look at the design and show things on the
  * schematic. Optional: everything else works without it (D0009).
  */
-import { findSymbols, type RoomAbout, type SessionClient, type SpokenWord, type VoiceStatus } from "@zhinu/core";
+import { findSymbols, type RoomAbout, type SessionClient, type SpokenWord, type Symbology, type VoiceStatus } from "@zhinu/core";
 import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useZhinu } from "./context.tsx";
 import { mainLayoutWindow, openWindows } from "./cell-scope.tsx";
 import { pillsInWords } from "./find-pills.ts";
 import { can } from "./role.ts";
-import { AiChoiceList, ownerPicks, aiName, cantAnswer, CHOOSE, noAiWords, looksOnly, phoneLayout, beginTalk, CameraCapture, Chat, isOwner, useChatAi, useNoSpeech, type ChatItem, deliverRelease, finishTalk, Markdown, MicButton, useClearTalk, plainError, talkAutoSend, ModelSettingsForm, type ShownAttachment, type SlashCommand, touchScreen, useAttachmentSrc, useTalkKey, useVoice, voiceFailed, useWebcam } from "@qixi/workbench";
+import { boxText, AiChoiceList, ownerPicks, aiName, cantAnswer, CHOOSE, noAiWords, looksOnly, phoneLayout, beginTalk, CameraCapture, Chat, isOwner, useChatAi, useNoSpeech, type ChatItem, deliverRelease, finishTalk, Markdown, MicButton, useClearTalk, plainError, talkAutoSend, ModelSettingsForm, type ShownAttachment, type SlashCommand, touchScreen, useAttachmentSrc, useTalkKey, useVoice, voiceFailed, useWebcam } from "@qixi/workbench";
 import { EDIT_ACTIONS, type EditAction, type Keymap, type ReleaseCells, releaseCellsFor, showCombo, STEP_CARD_RE, subjectTitle } from "@zhinu/core";
-import { CameraScan, UnitChip } from "./unit/UnitChip.tsx";
-import { unitCodeOf } from "./unit/chat-scan.ts";
+import { UnitChip } from "./unit/UnitChip.tsx";
+import { isUnitCode, unitCodeOf } from "./unit/chat-scan.ts";
 import { voiceCommand } from "./voice.ts";
 import { amongOthers, GUIDES, guideWalkthrough, REAL_ID } from "@zhinu/core";
 import { playReal } from "./make-real.tsx";
@@ -103,7 +103,6 @@ export function ChatPanel() {
   // The person's own images (D0144) and the camera (technicians on phones).
   const [camera, setCamera] = useState(false);
   // "Scan with camera" in the + menu (D0444): reads a traveler's code and sets the unit.
-  const [scanCam, setScanCam] = useState(false);
   const webcam = useWebcam();
   /** Asked the first time images or voice would leave the computer (D0144, D0145). */
   const [ask, setAsk] = useState<{ what: "images" | "voice"; host: string; label: string; then: () => void }>();
@@ -409,11 +408,8 @@ export function ChatPanel() {
         });
         if (!raw) return undefined;
         await unitStore.scan(raw, how.scanned ? "wedge" : "typed");
-        const ctx = unitStore.ctx;
-        if (unitStore.error || !ctx) return [{ kind: "error", text: `Unit: ${unitStore.error ?? "not found"}` }];
-        return [{ kind: "info", text: `Unit on the bench: ${ctx.unit.serial}${ctx.unit.revision ? ` rev ${ctx.unit.revision}` : ""}${ctx.warnings.length ? ` (⚠ ${ctx.warnings[0]})` : ""}. The chat knows it now; the Unit chip above has the details.` }];
+        return [unitSaid()];
       }}
-      plusItems={[{ label: "Scan with camera", title: "Read a traveler's barcode or QR code with the camera; sets the unit on the bench", run: () => setScanCam(true) }]}
       aboveList={settings && (!owner ? <AiChoiceList client={client} ai={ai} /> : <>
         <AiChoiceList client={client} ai={ai} />
         {(!mine || !ownerPicks(mine)) && <div className="chat-settings">
@@ -445,8 +441,7 @@ export function ChatPanel() {
               </div>
             </div>
           )}
-          {camera && <CameraCapture onClose={() => setCamera(false)} onDone={(shots) => void store.addImages(shots, "camera")} />}
-          {scanCam && <CameraScan onClose={() => setScanCam(false)} />}
+          {camera && <CameraCapture onClose={() => setCamera(false)} onDone={(shots) => void store.addImages(shots, "camera")} onVideo={(v) => void store.addVideo(v)} onScan={(t, s) => void scanned(t, s)} scanHint="A unit's code sets the unit on the bench; anything else goes into your message." />}
         </>
       }
       aboveInput={<><RefChips />{noSpeech.note}</>}
@@ -519,6 +514,19 @@ const loadSaved = (client: SessionClient, path: string): Promise<string> => {
 };
 /** Saved thumbnails for one connection (stable, so a thumbnail is fetched once). */
 const loaders = new WeakMap<SessionClient, (path: string) => Promise<string>>();
+/** What the chat says once a code was looked up. */
+function unitSaid(): { kind: "info" | "error"; text: string; shown: true } {
+  const ctx = unitStore.ctx;
+  if (unitStore.error || !ctx) return { kind: "error", text: `Unit: ${unitStore.error ?? "not found"}`, shown: true };
+  return { kind: "info", text: `Unit on the bench: ${ctx.unit.serial}${ctx.unit.revision ? ` rev ${ctx.unit.revision}` : ""}${ctx.warnings.length ? ` (⚠ ${ctx.warnings[0]})` : ""}. The chat knows it now; the Unit chip above has the details.`, shown: true };
+}
+/** A code that the camera read (Q0390): a unit's sets the unit, any other's words go into the box. Nothing is opened or sent by it. */
+async function scanned(text: string, symbology?: Symbology): Promise<void> {
+  if (!isUnitCode(text)) return boxText.add(text);
+  await unitStore.scan(text, "camera", symbology);
+  store.set([...store.items, unitSaid()]);
+}
+
 const loaderFor = (client: SessionClient) => {
   let f = loaders.get(client);
   if (!f) loaders.set(client, (f = (path: string) => loadSaved(client, path)));
