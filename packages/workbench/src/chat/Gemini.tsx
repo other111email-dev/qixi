@@ -84,7 +84,7 @@ function SetUp({ client, mine, set, cancel }: { client: Client; mine: AiMine; se
   const submit = (e: FormEvent) => (e.preventDefault(), void use(key, false));
   return (
     <>
-      <p>Free, but Google allows only a small amount each day. Google may use what you write, so nothing private.</p>
+      <p>Free every day, within Google's limits. Google may use what you write, so nothing private.</p>
       <p><Out to={TERMS}>Google's terms</Out>: for people of 18 and over, "for professional or business purposes, not for consumer use". In the EEA, Switzerland and the UK only with a paid key.</p>
       <div className="agent-step">
         <strong>1. Get your key</strong>

@@ -8,8 +8,8 @@ import { checkPlot, type PlotData } from "./plot.ts";
 import { type AgentTableData, checkAgentTable } from "./table-sources.ts";
 
 /** "settings" (D0295): the Settings window at a section; "features" (its old name) is read as settings at Add-ons. */
-export type TabKind = "pdf" | "browser" | "table" | "plot" | "whiteboard" | "settings" | "3d";
-export const TAB_KINDS: TabKind[] = ["pdf", "browser", "table", "plot", "whiteboard", "settings", "3d"];
+export type TabKind = "pdf" | "browser" | "table" | "plot" | "whiteboard" | "settings";
+export const TAB_KINDS: TabKind[] = ["pdf", "browser", "table", "plot", "whiteboard", "settings"];
 /** Settings' sections an agent may open (Zhinü D0295; a tool without one shows its first). */
 /** "kb": the knowledge base section ("workspace" before D0467, still opens it). */
 export const SETTINGS_SECTIONS = ["addons", "agents-ask", "chat", "parts-policy", "hotkeys", "display", "companion", "kb", "usage"] as const;
@@ -94,7 +94,6 @@ export function checkTabRequest(raw: unknown): TabRequest {
     out.table = r.table;
   }
   if (r.cell !== undefined) out.cell = String(r.cell).slice(0, 200);
-  if (r.tab === "3d" && !out.cell) throw new Error("tab \"3d\" needs the cell to show (cell: its id)");
   if (r.mpn !== undefined) out.mpn = String(r.mpn).slice(0, 80);
   if (r.rows !== undefined) out.rows = checkAgentTable(r.rows);
 

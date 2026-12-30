@@ -7,6 +7,7 @@
 import { resolve } from "node:path";
 import { type Browser, expect, type Page, test } from "@playwright/test";
 import { type Actor, connectSession } from "@zhinu/core";
+import { byCell } from "../cell-id.ts";
 import { goTo, pick } from "../phone-menus.ts";
 
 test.use({ actionTimeout: 15_000 });
@@ -327,6 +328,8 @@ test("R1 picked: the button says so, and has what can be done with it; Wire show
   await expect(tools(p).getByRole("button", { name: "Tools: Select" })).toBeVisible();
   await (await menu(p, "Tools")).getByRole("button", { name: "Wire", exact: true }).tap();
   await expect(tools(p).getByRole("button", { name: "Tools: Wire" })).toBeVisible();
+  // The menu is gone from the sheet, or it would take the wire's taps.
+  await expect(tools(p).getByRole("button", { name: "Tools: Wire" })).toHaveAttribute("aria-expanded", "false");
   await p.context().close();
 });
 
@@ -445,7 +448,7 @@ test("one window at a time: the one before is found again as it was left, also w
 test("Layout, 3D and Schematic are the open cell's, not those of the cell looked at before", async ({ browser }) => {
   test.setTimeout(180_000);
   const p = await open(browser, "zhinu", [390, 780]);
-  const at = (cell: string) => expect(p.locator(`.app[data-design="fixture/${cell}"]`)).toBeVisible({ timeout: 30_000 });
+  const at = (cell: string) => expect(p.locator(`.app${byCell("data-design", `fixture/${cell}`)}`)).toBeVisible({ timeout: 30_000 }); // another spec may have edited it: its own id then
   const cell = (id: string) => p.evaluate((detail) => window.dispatchEvent(new CustomEvent("zhinu-open-cell", { detail })), `fixture/${id}`); // a tap on its row in the Workspace
   const show = async (name: string, says: RegExp) => {
     await (await menu(p, "Windows")).getByRole("button", { name, exact: true }).tap();

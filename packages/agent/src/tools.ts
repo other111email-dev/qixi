@@ -42,7 +42,6 @@ import { LAB_TOOLS } from "./lab-tools.ts";
 import { DIAGNOSIS_TOOLS } from "./diagnosis-tools.ts";
 import { PART_TOOLS } from "./part-tools.ts";
 import { choiceText, nameAsValue } from "./part-value.ts";
-import { CIRCUIT_TOOLS } from "./circuit-tools.ts";
 import { LIBRARY_TOOLS } from "./library-tools.ts";
 import { LIBRARY_CELL_TOOLS } from "./library-cell-tools.ts";
 import { MASK_TOOLS } from "./mask-tools.ts";
@@ -453,7 +452,7 @@ async function connectBus({ name, from, to, x, why }: { name: string; from: stri
 }
 
 /** "R1.2" → R1 pin 2. */
-export function parsePin(t: string, project?: Project): { ref: string; pin: string } {
+function parsePin(t: string, project?: Project): { ref: string; pin: string } {
   const sp = project ? splitPinRef(project, t) : undefined;
   if (sp) return sp;
   const m = t.match(/^(.+)\.([^.]+)$/);
@@ -522,7 +521,7 @@ const STACK_KINDS: [RegExp, { kind: "resistor" | "potentiometer" | "capacitor" |
 ];
 
 /** The library stack's first allowed cell for a simple KiCad part, when its library is `prefer`red (not a fallback). */
-export async function stackCellFor(ctx: ToolContext, libId: string): Promise<{ library: string; cell: string; policy: string; title: string; values?: { values: string[]; default?: string } } | undefined> {
+async function stackCellFor(ctx: ToolContext, libId: string): Promise<{ library: string; cell: string; policy: string; title: string; values?: { values: string[]; default?: string } } | undefined> {
   const q = STACK_KINDS.find(([re]) => re.test(libId))?.[1];
   if (!q) return undefined;
   try {
@@ -2307,7 +2306,6 @@ export const TOOLS: ToolDef[] = [
 
   ...PART_TOOLS,
   ...LIBRARY_TOOLS,
-  ...CIRCUIT_TOOLS,
   // Library cells edited in place and read as the Library view shows them (D0514, batch 34 k3).
   ...LIBRARY_CELL_TOOLS,
   ...MASK_TOOLS,

@@ -3440,19 +3440,6 @@ export class Session {
     if (shown?.window === false) for (const c of this.windowsOf(person)) this.send(c, { event: "agentMade", data: { cell, title, by: client.actor } });
   }
 
-  /**
-   * A chat's agent made a part: it opens in 3D in the window it was asked in, as `create_cell` opens a schematic there, and
-   * is in the Workspace (Q0210). Not for a program outside the page, which may be busy while the person does something
-   * else (Q0121). Answers what to add to the tool's words.
-   */
-  private showMade(client: Client & { actor: Actor }, id: string): string {
-    const page = client.follow ? this.leaderOf(client) : undefined, cell = this.cellsNow().find((c) => c.id === id);
-    if (!cell || !page || page.actor?.kind !== "human" || (page.app && page.app !== "zhinu")) return "";
-    this.madeByAgent(client, cell.id, cell.title, undefined);
-    this.send(page, { event: "tab", data: { tab: "3d", cell: cell.id, title: cell.title, by: client.actor } });
-    return `\nOpened in the person's 3D window: ${cell.title}.`;
-  }
-
   /** The person's own pages, without the connections of single windows inside them (D0456). */
   private windowsOf = (person: string): Client[] => [...this.clients.values()].filter((c) => !c.scoped && this.windowOf(c, person));
 
@@ -6249,10 +6236,9 @@ export class Session {
         call: (m, p) => this.invoke(client, m, p) as never,
         project: async () => this.as(client, () => this.engine?.state),
       };
-      const cell = (parsed.data as { item?: unknown }).item, fresh = typeof cell === "string" && client.actor.kind === "agent" && !this.cellsNow().some((c) => c.id === cell);
       try {
         const out = await t.run(parsed.data as never, ctx);
-        const text = (typeof out === "string" ? out : out.text) + (fresh ? this.showMade(client, cell) : "");
+        const text = typeof out === "string" ? out : out.text;
         return { text: note ? `${note}\n${text}` : text, isError: false }; // host add-ons' tools return words (pictures: D0308 core tools only)
       } catch (e) {
         return { text: `Error: ${(e as Error).message}`, isError: true };

@@ -16,7 +16,7 @@ export type ChatItem =
   /** `actions`: buttons under a command's answer, drawn by the app (`renderActions`). */
   | { kind: "text"; text: string; actions?: unknown[] }
   | { kind: "tool"; id: string; name: string; args: unknown; result?: { text: string; isError: boolean } }
-  | { kind: "info" | "error"; text: string; actions?: unknown[]; /** Another model that goes on with this chat, at one tap (Qixi Q0210). */ goOn?: { model: string; name: string } }
+  | { kind: "info" | "error"; text: string; actions?: unknown[] }
   /** A line across the transcript: the person moved to another design or item while the chat went on (D0447). */
   | { kind: "divider"; text: string }
   /**
@@ -206,7 +206,6 @@ export function createChatStore(o: { onCodes?: (codes: NonNullable<ChatAttachmen
         const i = items.findLastIndex((x) => x.kind === "tool" && x.id === e.id);
         if (i >= 0) items[i] = { ...(items[i] as Extract<ChatItem, { kind: "tool" }>), result: { text: e.text, isError: e.isError } };
       } else if (e.type === "info" && e.actions?.length) items.push({ kind: "info", text: e.text, actions: e.actions });
-      else if (e.type === "error" && e.goOn) items.push({ kind: "error", text: e.text, goOn: e.goOn });
       else if (e.type === "info" || e.type === "error") items.push({ kind: e.type, text: e.text });
       else if (e.type === "permission") {
         if (!items.some((x) => x.kind === "permission" && x.request.id === e.request.id)) items.push({ kind: "permission", request: e.request });

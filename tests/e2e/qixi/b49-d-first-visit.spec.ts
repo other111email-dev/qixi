@@ -100,7 +100,13 @@ test("Niulang on a phone: the picture alone, one note, and the Chat window", asy
   const page = await visit("Ann", { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   await page.goto(`${q!.base}/niulang/?item=pendulum`);
   await loaded(page);
-  await expect(page.getByText("Your chat has no AI yet")).toHaveCount(0);
+  // The Chat is a window that is kept behind the picture (Q0280): not seen, not under a finger, and nothing in it can take the focus.
+  await expect(page.getByText("Your chat has no AI yet").filter({ visible: true })).toHaveCount(0);
+  expect(await page.evaluate(() => [...document.querySelectorAll<HTMLElement>(".chat, .chat *")].filter((e) => {
+    e.focus?.();
+    const r = e.getBoundingClientRect(), at = r.width && r.height ? document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) : null;
+    return !e.closest(".phone-foot") && (e.checkVisibility({ visibilityProperty: true }) || document.activeElement === e || (!!at && e.contains(at)));
+  }).map((e) => `${e.tagName}.${e.className}`))).toEqual([]);
   expect((await page.getByTestId("viewer").boundingBox())!.width).toBeGreaterThan(330);
   const note = page.getByTestId("phone-note");
   await expect(note).toContainText("mainly for looking");

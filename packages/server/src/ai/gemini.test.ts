@@ -1,5 +1,5 @@
 /** "Gemini, free with your Google account" (Q0210), through the session's own methods, against a made-up Google (gemini-stub.ts). */
-import { appendFileSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -43,7 +43,7 @@ async function ask(c: SessionClient, text: string, attachments?: unknown[], duri
   await done;
   (off as (() => void) | undefined)?.();
   const of = (t: ChatEvent["type"]) => events.filter((e) => e.type === t).map((e) => ("text" in e ? e.text : "")).join("");
-  return { text: of("text"), error: of("error"), goOn: events.flatMap((e) => (e.type === "error" && e.goOn ? [e.goOn] : []))[0], infos: events.flatMap((e) => (e.type === "info" ? [e.text] : [])), tools: events.flatMap((e) => (e.type === "tool_call" ? [e.name] : [])), results: events.flatMap((e) => (e.type === "tool_result" ? [e] : [])) };
+  return { text: of("text"), error: of("error"), infos: events.flatMap((e) => (e.type === "info" ? [e.text] : [])), tools: events.flatMap((e) => (e.type === "tool_call" ? [e.name] : [])), results: events.flatMap((e) => (e.type === "tool_result" ? [e] : [])) };
 }
 const chats = () => google.asked.filter((a) => a.path === "/chat/completions");
 
@@ -157,88 +157,6 @@ describe("tools: Google gets back what it sent, or it refuses", () => {
     expect(sizes.length).toBe(2);
     expect(Math.max(...sizes.map((s) => s.tokens))).toBeLessThan(30_000);
   });
-});
-
-/** One made-up answer after another: each the calls of one step. */
-const play = async (steps: [string, unknown][][], text = SMALL_LIGHT) => {
-  await mei.call("chat.reset", {});
-  google.asked = [];
-  let step = 0;
-  google.say = () => {
-    const calls = steps[step++] ?? [];
-    return { choices: [{ message: calls.length
-      ? { role: "assistant", content: null, tool_calls: calls.map(([name, args], i) => ({ id: `p${step}_${i}`, type: "function", function: { name, arguments: JSON.stringify(args) } })) }
-      : { role: "assistant", content: "Done." } }] };
-  };
-  const r = await ask(mei, text);
-  google.say = undefined;
-  const sizes = chats().map((a) => guess(a.body));
-  if (process.env.QIXI_MEASURE) appendFileSync(process.env.QIXI_MEASURE, `${JSON.stringify({ text, requests: sizes.length, sizes, sum: sizes.reduce((a, b) => a + b, 0), results: r.results })}\n`);
-  return { ...r, sizes };
-};
-const SMALL_LIGHT = "Draw a small light: an LED with its resistor on 5 volts, in a new cell called Gemini test.";
-
-describe("a first drawing", () => {
-  it("one call at a time, as Ben's went", async () => {
-    const one = (name: string, args: unknown = {}): [string, unknown][] => [[name, args]];
-    const r = await play([
-      one("list_cells"), one("find_tools", { names: ["schematic_drawing_guide", "layout_info"] }), one("search_parts", { query: "LED" }), one("search_parts", { query: "resistor" }), one("create_cell", { name: "Gemini test A" }),
-      one("call_tool", { name: "schematic_drawing_guide", arguments: "{}" }), one("call_tool", { name: "layout_info", arguments: "{}" }), one("search_parts", { query: "LED" }), one("search_parts", { query: "Device:R" }),
-      one("place_part", { part: "Device:R", value: "330", at: { x: 101.6, y: 63.5 } }), one("place_part", { part: "Device:LED", value: "LED", at: { x: 101.6, y: 88.9 }, rotation: 90 }),
-      one("find_tools", { names: ["move_part"] }), one("call_tool", { name: "move_part", arguments: JSON.stringify({ ref: "D1", at: { x: 101.6, y: 81.28 } }) }),
-      one("connect", { from: "R1.2", to: "D1.2" }), one("add_power", { pin: "R1.1", symbol: "+5V" }), one("add_power", { pin: "D1.1", symbol: "GND" }), one("add_label", { pin: "D1.2", name: "led_a" }), one("check_cell"),
-    ]);
-    expect(r.error).toBe("");
-  }, 60_000);
-  it("in one call: two requests, joined, checked, and it reads well", async () => {
-    const r = await play([[["draw_circuit", {
-      new_cell: "Gemini test B", parts: [{ ref: "R1", part: "resistor", value: "330" }, { ref: "D1", part: "led", value: "red" }],
-      nets: [{ name: "+5V", pins: ["R1.1"] }, { name: "led_a", pins: ["R1.2", "D1.A"] }, { name: "GND", pins: ["D1.K"] }], from_outside: ["+5V", "GND"], why: "A small light on 5 V",
-    }]]]);
-    expect(r.error).toBe("");
-    expect(r.sizes).toHaveLength(2);
-    expect(r.results.map((x) => x.text).join("\n")).toMatch(/Drew R1 330, D1 red\.[\s\S]*led_a: [\s\S]*NOT checked/);
-  }, 60_000);
-  it("the calls of one answer all run, one after another", async () => {
-    const r = await play([[["create_cell", { name: "Gemini test C" }]], [["place_part", { part: "Device:R", value: "330", reference: "R1", at: { x: 101.6, y: 63.5 } }], ["add_power", { pin: "R1.1", symbol: "+5V" }], ["get_part", { ref: "R1" }]]]);
-    expect(r.sizes).toHaveLength(3);
-    expect(r.results.at(-1)!.text).toMatch(/\+5V/);
-  }, 60_000);
-  it("a box where 3D parts aren't there: said, in one call", async () => {
-    // This server is without Niulang; with it: tests/e2e/qixi/b58-box-in-chat.spec.ts.
-    const r = await play([[["make_box", { name: "Small box", width: 60, depth: 40, height: 20 }]]], "Make a small box, 60 by 40 by 20 mm, in 3D");
-    expect(r.sizes).toHaveLength(2);
-    expect(r.results[0]!.text).toMatch(/3D parts are turned off in this Qixi/);
-  }, 60_000);
-});
-
-describe("a model's day is used up", () => {
-  const over = (m: string) => ({ ...REFUSALS.day, times: 99, for: (p: string, model?: string) => p !== "/models" && model === m });
-  it("another one is offered, not taken; with it the chat goes on with all that was said", async () => {
-    await mei.call("chat.reset", {});
-    await ask(mei, "remember the number forty-two");
-    google.refuse = [over("gemini-helium") as never];
-    const r = await ask(mei, "and now");
-    expect(r.error).toMatch(/limit for today is reached.*Gemini 4 Hydrogen can go on now/);
-    expect(r.goOn).toEqual({ model: "gemini-4-hydrogen", name: "Gemini 4 Hydrogen" });
-    expect((await mei.call("ai.mine", {})).own.gemini!.model).toBe("gemini-helium");
-    await mei.call("ai.own.set", { kind: "gemini", model: r.goOn!.model });
-    google.asked = [];
-    expect((await ask(mei, "Go on where you stopped: and now")).error).toBe("");
-    expect(chats()).toHaveLength(1);
-    expect(chats()[0]!.model).toBe("gemini-4-hydrogen");
-    expect(chats()[0]!.body).toContain("forty-two");
-    // That one's day over too: the next, and never one whose day is known to be over, nor one that costs.
-    google.refuse = [over("gemini-helium") as never, over("gemini-4-hydrogen") as never, over("gemini-3.5-flash-lite") as never];
-    const second = await ask(mei, "still there?");
-    expect(second.goOn?.model).toBe("gemini-3.5-flash-lite");
-    await mei.call("ai.own.set", { kind: "gemini", model: second.goOn!.model });
-    const third = await ask(mei, "still there?");
-    expect(third.goOn).toBeUndefined();
-    expect(third.error).toMatch(/other free models are used up for today too/);
-    google.refuse = [];
-    await mei.call("ai.own.set", { kind: "gemini", model: "gemini-helium" });
-  }, 60_000);
 });
 
 describe("what goes wrong, in plain words", () => {

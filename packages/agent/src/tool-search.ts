@@ -33,10 +33,8 @@ export const ALWAYS: readonly string[] = [
   "list_cells", "open_cell", "cell_summary", "get_part", "get_net", "get_selection",
   // Showing something.
   "highlight", "make_steps", "show_probe",
-  // Drawing a circuit, whole or part by part, and checking it.
-  "draw_circuit", "create_cell", "search_parts", "place_part", "connect", "add_label", "add_power", "set_field", "move_part", "check_cell",
-  // A plain part in 3D (Q0210): one call, not a search first.
-  "make_box",
+  // Drawing a circuit and checking it.
+  "create_cell", "search_parts", "place_part", "connect", "add_label", "add_power", "set_field", "check_cell",
 ];
 
 /** Up to this many more than ALWAYS, all are simply loaded: a search would cost more than it saves. */

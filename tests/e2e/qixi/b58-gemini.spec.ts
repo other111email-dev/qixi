@@ -88,7 +88,7 @@ test("on a phone: chosen beside the box, two steps, back from Google's page, and
   await shot(p, "phone-2-page");
   expect(await fits(p)).toEqual([]);
   // Both steps, whose the terms are for and where the key is kept, without scrolling.
-  for (const e of [page.getByText("Free, but Google allows only a small amount each day"), page.getByRole("button", { name: "Paste", exact: true }), page.getByText("Your key is kept"), page.getByText("More about the key")]) await expect(e).toBeInViewport({ ratio: 1 });
+  for (const e of [page.getByText("Free every day"), page.getByRole("button", { name: "Paste", exact: true }), page.getByText("Your key is kept"), page.getByText("More about the key")]) await expect(e).toBeInViewport({ ratio: 1 });
 
   // Google's page opens beside Qixi, which stays.
   const out = page.getByRole("link", { name: "Open Google's page" });

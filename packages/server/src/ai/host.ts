@@ -20,7 +20,7 @@ import { allowedAddresses, cleanBaseUrl, guardedFetch, homeHost, plainFetch } fr
 import { NEW_BROWSER } from "../connect/offer.ts";
 import { AiRefusal, type AiTarget, anthropicUrl, callingFetch, type Checked, inTurn, keyText, NOT_NOW, type Offered, offered } from "./calls.ts";
 import { checkGemini, NOT_KEPT } from "./gemini-check.ts";
-import { geminiUrl, isGoogle, mayPick, pacificMidnight } from "./gemini.ts";
+import { geminiUrl, isGoogle, mayPick } from "./gemini.ts";
 import { AiUseStore, isFull, unitOf } from "./use.ts";
 
 /** The longest conversation sent, and all of one person's open ones together (bytes). Anthropic's API takes 32 MB; the second is a choice. */
@@ -388,21 +388,8 @@ export class AiHost {
       },
       used: undefined, // theirs: nobody here counts it
       state: (p) => p || this.ownWorks(window, kind),
-      ...(kind === "gemini" ? { gone: () => this.nextGemini(window), day: () => this.otherGemini(window) } : {}),
+      ...(kind === "gemini" ? { gone: () => this.nextGemini(window) } : {}),
     });
-  }
-
-  /** Whose Gemini models had their day's limit, and until when. In memory: after a restart Google says it again. */
-  private readonly spent = new Map<string, number>();
-  /** This model's day is over: the next free one of the key whose day isn't, as far as is known. The person decides. */
-  private otherGemini(window: string): { model: string; name: string } | undefined {
-    const w = this.window(window), own = w && this.ownOf(w, "gemini");
-    if (!w || !own) return undefined;
-    const now = Date.now(), of = (m: string) => `${this.place(w)}|${m}`;
-    for (const [k, t] of this.spent) if (t <= now) this.spent.delete(k);
-    this.spent.set(of(own.model), pacificMidnight(now));
-    const next = own.models.find((m) => mayPick(m.id) && !this.spent.has(of(m.id)));
-    return next && { model: next.id, name: next.name };
   }
 
   /** The model this person's Gemini chat asked isn't there any more: the next one of the table that their key has. The conversation goes on with it at the next message. */
