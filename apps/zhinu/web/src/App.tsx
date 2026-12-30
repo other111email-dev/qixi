@@ -31,6 +31,7 @@ import { createPortal } from "react-dom";
 import { TrashDialog } from "./TrashDialog.tsx";
 import { useExplorerReveal } from "./explorer-reveal.ts";
 import { CALL_EVENT, Companion } from "./companion/ZhinuCompanion.tsx";
+import { type PlacePick, placePick } from "./place-pick.ts";
 import { isThreeD, openThreeD } from "./three-d-open.ts";
 import { ADDON_PANELS } from "./addon-panels.tsx";
 import { type LibraryRequest, openLibrary } from "./library-open.ts";
@@ -820,7 +821,13 @@ function showCode(d: DockviewApi, req: CodeRequest) {
 /** A 3D window (Qixi Q0089): the one asked for brought forward, else opened beside the main views. */
 function showThreeD(d: DockviewApi, req: ThreeDRequest, openCell: string | undefined) {
   const plan = planThreeD(d, req, openCell, Date.now(), threeDKeys.busy);
-  if ("full" in plan) return toast("Four 3D windows are open: close one first, or pick another cell in a window's title.");
+  if ("full" in plan) {
+    // A phone has no Close: the one not seen for longest makes room.
+    const old = narrow() ? phoneDock.oldest((id) => isThreeD(id) && !threeDKeys.busy(id)) : undefined;
+    if (!old) return toast(narrow() ? "Four 3D windows are open: pick another cell in a window's title." : "Four 3D windows are open: close one first, or pick another cell in a window's title.");
+    old.api.close();
+    return showThreeD(d, req, openCell);
+  }
   if ("show" in plan) {
     const p = d.getPanel(plan.show)!;
     if (plan.params) p.api.updateParameters({ ...p.params, ...plan.params });
@@ -1079,7 +1086,8 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
       const id = (e as CustomEvent<string>).detail;
       const d = api.current;
       if (!d || !id) return;
-      const on = d.panels.find((x) => x.api.component === "schematic" && (x.params as CellParams | undefined)?.cell === id);
+      // On a phone the window without a cell of its own is on the page's: it is the one left, so no second one of it (Q0280).
+      const on = d.panels.find((x) => x.api.component === "schematic" && ((x.params as CellParams | undefined)?.cell ?? (narrow() ? src.designId : undefined)) === id);
       if (on) return on.api.setActive();
       const fresh = `schematic-${Date.now().toString(36)}`;
       d.addPanel({ id: fresh, component: "schematic", title: "Schematic", params: { cell: id }, ...withPosition(besideMain(d, views.front())) });
@@ -1130,7 +1138,7 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
     bomLink = null;
     const q = new URLSearchParams(location.search);
     q.delete("bom");
-    history.replaceState(null, "", `${location.pathname}${q.size ? `?${q}` : ""}${location.hash}`);
+    history.replaceState(history.state, "", `${location.pathname}${q.size ? `?${q}` : ""}${location.hash}`);
     openTab({ tab: "table", table: "bom", ...(cell === src.designId ? {} : { cell }) });
   }, [dockReady, z.prefsLive]);
   useEffect(() => {
@@ -1535,6 +1543,24 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
     return () => window.removeEventListener("zhinu-toast", on);
   }, []);
 
+  /** A phone's Schematic (Q0280): the one on the page's cell, opened if there is none; with no cell open, the one seen last. */
+  const schematicHere = () => {
+    if (src.designId) return void window.dispatchEvent(new CustomEvent("zhinu-open-cell", { detail: src.designId }));
+    const last = phoneDock.last((id) => /^(step-)?schematic/.test(id));
+    if (last) last.api.setActive();
+    else newCellWindow("schematic");
+  };
+  // Place, from the Library: a phone shows the schematic of the page's cell, and that window alone takes what is placed (place-pick.ts).
+  useEffect(() => {
+    if (!phone) return;
+    const on = (e: Event) => {
+      schematicHere();
+      const at = api.current?.activePanel;
+      if (at?.api.component === "schematic") placePick.give(at.id, (e as CustomEvent<PlacePick>).detail);
+    };
+    window.addEventListener("zhinu-place", on);
+    return () => window.removeEventListener("zhinu-place", on);
+  });
   /** The 3D button: closes the 3D windows that are open (each asks first about what isn't saved), or opens one. */
   const toggleThreeD = () => {
     const open3d = api.current?.panels.filter((p) => isThreeD(p.id)) ?? [];
@@ -1594,10 +1620,10 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
         views={[
           // No cell pill any more (L7, D0456: "design only lives in windows and items"): each window's title opens
           // cells; Schematic and Layout open a new, empty window whose title is the search.
-          { label: "Schematic", aria: "Schematic", title: "A new schematic window: type a cell or page in its title (pb1, sheet 2…)", press: () => newCellWindow("schematic"), is: (id) => /^(step-)?schematic/.test(id), another: "New schematic window" },
-          ...(!z.features || z.has("layout") ? [{ label: "Layout", aria: "Layout", title: "A new layout window: type a cell in its title", press: () => newCellWindow("layout"), is: (id: string) => /^(step-)?board/.test(id), another: "New layout window" }] : []),
+          { label: "Schematic", aria: "Schematic", title: "A new schematic window: type a cell or page in its title (pb1, sheet 2…)", press: () => newCellWindow("schematic"), here: schematicHere, is: (id) => /^(step-)?schematic/.test(id) },
+          ...(!z.features || z.has("layout") ? [{ label: "Layout", aria: "Layout", title: "A new layout window: type a cell in its title", press: () => newCellWindow("layout"), here: () => api.current && showBoard(api.current, "board", src.designId), is: (id: string) => /^(step-)?board/.test(id) }] : []),
           // 3D beside Layout (batch 50, Q0090): the mechanical side, in this page; only with Niulang's add-on.
-          ...(z.has("niulang") ? [{ label: "3D", aria: "3D", title: "The open cell in 3D: its part, assembly or breadboard", on: threeD, press: toggleThreeD, is: isThreeD }] : []),
+          ...(z.has("niulang") ? [{ label: "3D", aria: "3D", title: "The open cell in 3D: its part, assembly or breadboard", on: threeD, press: toggleThreeD, here: () => openThreeD(), is: isThreeD }] : []),
         ]}
         draw={{ on: drawing, toggle: () => drawMode.toggle(), title: `Draw anywhere: on the schematic, the layout, a datasheet, any window; then show it to the chat (${z.keymap.ink.map(showCombo).join(" / ") || "no key"})` }}
         tools={[

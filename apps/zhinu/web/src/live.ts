@@ -438,7 +438,7 @@ export function useDesignSource(initialId: string, opts: SourceOptions = {}): De
   }, [designId, mode, client, designs]);
 
   useEffect(() => {
-    if (designId && !scoped) history.replaceState(null, "", `?design=${encodeURIComponent(designId)}${requestedRole() ? `&role=${requestedRole()}` : ""}`);
+    if (designId && !scoped) history.replaceState(history.state, "", `?design=${encodeURIComponent(designId)}${requestedRole() ? `&role=${requestedRole()}` : ""}`);
   }, [designId]);
 
   return {

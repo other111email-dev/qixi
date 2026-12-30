@@ -12,6 +12,7 @@ import { connectSession, type SessionClient } from "@zhinu/core";
 import { type Stub, STUB_KEY, stubAi } from "../../../packages/server/src/ai/stub.ts";
 import { endServer } from "../end-server.ts";
 import { e2eTmp } from "../run-tmp.ts";
+import { goTo, pick, sheet, who } from "../phone-menus.ts";
 
 const PORT = Number(process.env.QIXI_E2E_PORT ?? 5208) + 9, BASE = `http://localhost:${PORT}`, SHOTS = process.env.ZHINU_SHOTS;
 let server: ChildProcess | undefined, stub: Stub | undefined, link = "";
@@ -97,11 +98,9 @@ async function phone(browser: Browser) {
 const fresh = (p: Page) => expect.poll(() => p.evaluate(() => (window as { before?: boolean }).before ?? false).catch(() => true), { timeout: 60_000, intervals: [50] }).toBe(false);
 const said = (p: Page) => p.evaluate(() => sessionStorage.getItem("said"));
 const box = (p: Page) => p.getByRole("textbox", { name: "Message" }).filter({ visible: true });
-const who = (p: Page) => p.getByRole("button", { name: /^Who reads it/ }), sheet = (p: Page) => p.locator(".phone-sheet[role=group]:not([hidden])");
 const head = (p: Page) => p.locator(".phone-chat-head");
 const whole = async (p: Page) => {
-  await p.getByRole("button", { name: /^Windows:/ }).tap();
-  await p.getByRole("group", { name: "Windows" }).getByRole("button", { name: "Whole chat" }).tap();
+  await goTo(p, "Chat");
   await expect(head(p)).toBeVisible();
 };
 const times = (took: number[]) => {
@@ -110,7 +109,7 @@ const times = (took: number[]) => {
 };
 const shot = async (p: Page, name: string) => void (SHOTS && (await p.screenshot({ path: `${SHOTS}/${name}.png` })));
 
-let rpc: SessionClient, thread = "", mei = "", kai = "", lin = "", ann = "", joy = "";
+let rpc: SessionClient, thread = "", mei = "", kai = "", lin = "", ann = "", joy = "", fay = "";
 /** The owner's part, and away again: two servers and two browsers are near a test run's memory limit. */
 test.beforeAll(async ({ browser }) => {
   test.setTimeout(180_000);
@@ -146,7 +145,7 @@ test.beforeAll(async ({ browser }) => {
     await f.getByRole("button", { name: /^(Done|Close)$/ }).click();
     return url;
   };
-  mei = await invite("Mei"), kai = await invite("Kai"), lin = await invite("Lin"), ann = await invite("Ann"), joy = await invite("Joy");
+  mei = await invite("Mei"), kai = await invite("Kai"), lin = await invite("Lin"), ann = await invite("Ann"), joy = await invite("Joy"), fay = await invite("Fay");
   await ben.context().close();
 });
 test.afterAll(() => rpc?.close());
@@ -162,7 +161,7 @@ test("back from another app the page is there by itself, with the words, the fil
 
   // Ben, 2026-12-29 07:14: one's own agent chosen, "Test" sent and not sent, the whole chat open, another app, and back.
   await whole(p);
-  await p.locator(".chat-model:visible").tap();
+  await pick(p, "Which AI answers", "Add another…");
   await p.getByRole("group", { name: "Which AI answers" }).getByRole("combobox", { name: "AI", exact: true }).selectOption({ label: "My own coding agent (Claude Code, Codex…)" });
   await p.getByRole("button", { name: "Back to the chat" }).tap();
   await box(p).fill("Test");
@@ -186,21 +185,20 @@ test("back from another app the page is there by itself, with the words, the fil
   await expect(p.locator(".chat .msg-user", { hasText: "Test" })).toHaveCount(1);
   await expect(p.locator(".chat .msg-error")).toHaveCount(0);
   expect(await said(p)).toBeNull();
-  await head(p).getByRole("button", { name: "Close" }).tap();
+  await goTo(p, "Schematic");
 
   // A thread, with words and a file waiting, and another window in front.
   await p.getByRole("button", { name: /^Windows:/ }).tap();
   await p.getByRole("group", { name: "Windows" }).getByRole("button", { name: "Library", exact: true }).tap();
   await expect(p.getByRole("button", { name: /^Windows: Library/ })).toBeVisible();
-  await who(p).tap();
-  await sheet(p).getByRole("button", { name: "Knob arm" }).tap();
+  await pick(p, "Which chat", "Knob arm");
   await box(p).fill("M3, as in the file");
   await p.getByTestId("room").getByLabel("Attach files").setInputFiles({ name: "screw.txt", mimeType: "text/plain", buffer: Buffer.from("M3x8") });
   await expect(p.getByRole("button", { name: "Take screw.txt out" })).toBeVisible();
   took.push(await otherApp());
   await expect(box(p)).toHaveValue("M3, as in the file");
   await expect(p.getByRole("button", { name: "Take screw.txt out" })).toBeVisible();
-  await expect(who(p)).toHaveAccessibleName("Who reads it: Knob arm");
+  await expect(who(p)).toHaveAccessibleName("Which AI, which chat: Knob arm");
   await expect(p.getByRole("button", { name: /^Windows: Library/ })).toBeVisible();
   await expect(head(p)).toHaveCount(0);
   expect(await said(p)).toBeNull();
@@ -211,14 +209,13 @@ test("back from another app the page is there by itself, with the words, the fil
   // No connection, in sight: choosing an AI says so where it was chosen, in the menu and in the list.
   net(false);
   await cut();
-  await who(p).tap();
-  await sheet(p).getByRole("button", { name: "Sonnet 5.6" }).tap();
+  await pick(p, "Which AI answers", "Sonnet 5.6", { stay: true });
   await expect(sheet(p).getByRole("alert")).toHaveText("Not chosen. There is no connection to Qixi.");
   await shot(p, "no-connection-menu");
-  await sheet(p).getByRole("button", { name: /Another AI…|Sonnet 5.6/ }).last().tap();
+  await pick(p, "Which AI answers", "Add another…");
   await p.getByRole("combobox", { name: "AI", exact: true }).selectOption({ label: "No AI" });
   await expect(p.getByRole("group", { name: "Which AI answers" }).getByRole("alert")).toHaveText("There is no connection to Qixi.");
-  // The whole chat lies over the page's notice, so it has its own.
+  // The Chat window lies over the page's notice, so it has its own.
   const note = p.getByTestId("connection-note-chat");
   await expect(note).toBeInViewport();
   await shot(p, "no-connection-chat");
@@ -343,12 +340,115 @@ test("the app asks whether pictures may go to a company: the message stands in t
   await expect(waits).toHaveCount(0);
 
   await box(p).fill("Joy's secret");
-  await head(p).getByRole("button", { name: "Close" }).tap();
+  await goTo(p, "Schematic");
   await p.getByRole("button", { name: /^Windows:/ }).tap();
   await p.getByRole("group", { name: "Windows" }).getByRole("button", { name: "Settings" }).tap();
   await p.getByRole("tab", { name: /^People/ }).tap();
   await p.getByRole("button", { name: "Sign this device out" }).tap();
   await expect(p.getByRole("heading", { name: "Sign in to Qixi" })).toBeVisible({ timeout: 60_000 });
   expect(await p.evaluate(() => Object.keys(sessionStorage).filter((k) => k.startsWith("qixi.chat")))).toEqual([]);
+  await p.context().close();
+});
+
+test("whatever stands over the box in the Chat window, a finger at Send hits Send, on small phones and on their side", async ({ browser }) => {
+  test.setTimeout(240_000);
+  const { p, waits } = await inChat(browser, fay);
+  const KINDS = ["chat-attach", "chat-queued", "chat-refs", "mic-note", "chat-consent", "chat-camera", "room-error", "room-about", "room-note"];
+  /** Rows of these kinds over the box, as the page's own stand there: before the form. */
+  const put = (kinds: string[]) => p.evaluate((all) => {
+    for (const e of document.querySelectorAll(".test-row")) e.remove();
+    const form = [...document.querySelectorAll<HTMLElement>(".phone-foot .chat-input")].find((e) => e.offsetWidth)!;
+    for (const k of all) {
+      const e = document.createElement("div");
+      e.className = `test-row ${k}`;
+      e.textContent = "Something that is said over the box, as long as such things are. ".repeat(3);
+      form.before(e);
+    }
+  }, kinds);
+  /** Send, the box and × are hit where they are; each row ends above the tools and the box, which are on the page. */
+  const free = async (what: string, out = true, sizes: readonly (readonly [number, number])[] = [[360, 640], [390, 780], [780, 360]]) => {
+    for (const [width, height] of sizes) {
+      await p.setViewportSize({ width, height });
+      await expect(async () => {
+        const bad = await p.evaluate((takeOut) => {
+          const shown = (q: string) => [...document.querySelectorAll<HTMLElement>(`.phone-foot ${q}`)].filter((e) => e.offsetWidth), out: string[] = [];
+          const hit = (e: HTMLElement | undefined, name: string) => {
+            if (!e) return void out.push(`no ${name}`);
+            const r = e.getBoundingClientRect(), at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+            if (r.bottom > innerHeight || r.right > innerWidth || !at || (at !== e && !e.contains(at))) out.push(`${name} is under ${at?.className ?? "the page's edge"}`);
+          };
+          hit(shown(".chat-send")[0], "Send");
+          hit(shown(".chat-input textarea")[0], "the box");
+          hit(shown(".phone-to")[0], "which AI");
+          hit(shown(".phone-tools .draw-toggle")[0], "Draw");
+          if (takeOut) for (const e of shown(".chat-attach:not(.test-row) button.close")) (e.scrollIntoView({ block: "nearest" }), hit(e, "take out"));
+          const top = shown(".phone-tools")[0]!.getBoundingClientRect().top;
+          for (const e of shown(":is(.test-row, .chat-attach)")) if (e.getBoundingClientRect().bottom > top + 1) out.push(`${e.className} goes under the tools`);
+          return out;
+        }, out);
+        expect(bad, `${what} at ${width}x${height}`).toEqual([]);
+      }).toPass({ timeout: 5000 });
+    }
+  };
+  const each = async (where: string) => {
+    for (const k of KINDS) (await put([k]), await free(`${where}: ${k}`));
+    await put(["chat-refs", "mic-note"]);
+    await free(`${where}: a few`);
+    // Nine at once are more than a page 360 px high holds: there each gives way, × too, but never the box and Send.
+    await put(KINDS);
+    await free(`${where}: all of them`, false);
+    if (SHOTS) for (const [width, height] of [[360, 640], [780, 360]] as const) (await p.setViewportSize({ width, height }), await p.waitForTimeout(300), await shot(p, `over-the-box-${where}-${width}`));
+    await put([]);
+  };
+  const long = "Which screw is this, and does it hold the arm? ".repeat(12), png = { name: "a.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAACgAAAAoCAIAAAADnC86AAAAMElEQVR4nO3NQQkAAAgEsItkBCMa2RKCn8H+S0+9iFgsFovFYrFYLBaLxWKxWHxnAe1QQFstVmEfAAAAAElFTkSuQmCC", "base64") };
+  await box(p).fill("short");
+  await free("own chat");
+  await p.getByLabel("Attach images or PDFs").setInputFiles(png);
+  await expect(waits).toHaveCount(1);
+  await free("own chat, a picture");
+  await box(p).fill(long);
+  await free("own chat, a picture and a long text");
+  if (SHOTS) (await p.setViewportSize({ width: 390, height: 780 }), await shot(p, "photo-and-long-text"));
+  await each("own chat");
+
+  // Turned upright again, and the rows gone: everything is where it was, each time.
+  for (let i = 0; i < 5; i++) {
+    await p.setViewportSize({ width: 780, height: 360 });
+    await put(KINDS);
+    await p.waitForTimeout(i * 60);
+    await put([]);
+    await p.setViewportSize({ width: 390, height: 780 });
+    await expect(async () => {
+      const at = await p.evaluate(() => ({ keys: document.documentElement.style.getPropertyValue("--phone-keys"), under: innerHeight - document.querySelector(".phone-to")!.getBoundingClientRect().bottom, page: `${innerWidth}x${innerHeight} at ${visualViewport!.scale}` }));
+      expect(at.page, "the page is as wide as the phone").toBe("390x780 at 1");
+      expect(at.keys, "no keyboard is there").toBe("0px");
+      expect(at.under).toBeLessThan(12);
+    }).toPass({ timeout: 3000 });
+    await who(p).tap();
+    await expect(sheet(p)).toBeVisible();
+    await who(p).tap();
+    await expect(sheet(p)).toHaveCount(0);
+    await free("own chat, turned upright", true, [[390, 780]]);
+  }
+  // The visual viewport still has the height from before the turn, and no event comes when it has the new one: not a keyboard for good.
+  const lag = await p.evaluate(async () => {
+    const v = visualViewport!, keys = () => document.documentElement.style.getPropertyValue("--phone-keys");
+    let late = true;
+    Object.defineProperty(v, "height", { configurable: true, get: () => (late ? 360 : innerHeight) });
+    v.dispatchEvent(new Event("resize"));
+    const first = keys();
+    late = false;
+    await new Promise((ok) => setTimeout(ok, 500));
+    const then = keys();
+    delete (v as { height?: number }).height;
+    return { first, then };
+  });
+  expect(lag).toMatchObject({ first: "420px", then: "0px" });
+  // A room has a box and rows of its own.
+  await pick(p, "Which chat", "Knob arm");
+  await box(p).fill(long);
+  await p.getByTestId("room").getByLabel("Attach files").setInputFiles(png);
+  await expect(p.getByRole("button", { name: "Take a.png out" })).toBeVisible();
+  await each("a room");
   await p.context().close();
 });

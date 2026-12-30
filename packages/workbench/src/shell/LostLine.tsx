@@ -1,4 +1,4 @@
-/** No connection, and what to do: under the bar, and in the whole chat of a phone, which lies over the bar's (Q0126). */
+/** No connection, and what to do: under the bar, and in the Chat window and the files of a phone, which lie over the bar's (Q0126). */
 import { useLineSays } from "../reconnect.ts";
 
 export function LostLine({ inChat }: { inChat?: boolean }) {

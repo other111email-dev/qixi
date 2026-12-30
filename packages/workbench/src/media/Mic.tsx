@@ -5,18 +5,22 @@
  */
 import { comboOf, type VoiceStatus } from "@zhinu/core";
 import { useEffect, useRef } from "react";
+import { type DictationDevice, noSpeechButton } from "./no-speech.ts";
 import type { VoiceState } from "./voice.ts";
 
-export function MicButton({ state, status, talkKeys, onStart, onFinish }: { state: VoiceState; status: VoiceStatus; talkKeys: string; onStart: () => void; onFinish: () => void }) {
+/** `dictation`: Qixi writes no speech down here, the button leads to this device's own (NoSpeech.tsx). */
+export function MicButton({ state, status, dictation, talkKeys, onStart, onFinish }: { state: VoiceState; status: VoiceStatus | undefined; dictation?: DictationDevice | undefined; talkKeys: string; onStart: () => void; onFinish: () => void }) {
+  const own = dictation && noSpeechButton(dictation);
+  if (!own && !status) return null;
   return (
     <button
       type="button"
       className={`mini icon-round mic mic-${state}`}
       onClick={() => void (state === "listening" ? onFinish() : state === "idle" ? onStart() : undefined)}
-      title={!status.available ? `${status.error ?? "Voice is off."} ${status.hint ?? ""}` : state === "listening" ? "Listening… click (or release the key) to stop" : `Talk: hold ${talkKeys || "(no key)"} or click (${status.route.where === "cloud" ? `speech goes to ${status.route.label}` : "speech is transcribed on this machine"})`}
-      aria-label="Dictate"
-      aria-pressed={state === "listening"}
-      data-off={!status.available || undefined}
+      title={own ? own.title : !status!.available ? `${status!.error ?? "Voice is off."} ${status!.hint ?? ""}` : state === "listening" ? "Listening… click (or release the key) to stop" : `Talk: hold ${talkKeys || "(no key)"} or click (${status!.route.where === "cloud" ? `speech goes to ${status!.route.label}` : "speech is transcribed on this machine"})`}
+      aria-label={own ? own.label : "Dictate"}
+      aria-pressed={own ? undefined : state === "listening"}
+      data-off={(!own && !status!.available) || undefined}
     >
       {/* The one symbol kept as a button label (Ben: "it's cute and understandable enough"). */}
       {state === "listening" ? "🟥" : state === "transcribing" ? "…" : "🎤"}

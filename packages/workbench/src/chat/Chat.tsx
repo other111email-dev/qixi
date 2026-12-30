@@ -181,7 +181,7 @@ export function Chat(p: ChatProps) {
   const running = useSyncExternalStore(store.subscribe, () => store.running);
   const queued = useSyncExternalStore(store.subscribe, () => store.queued);
   const sendingQueued = useSyncExternalStore(store.subscribe, () => store.sendingQueued);
-  // On a phone ☰ is in the whole chat's own head (PhoneFoot.tsx).
+  // On a phone ☰ is in the Chat window's own head (PhoneFoot.tsx), and its list lies over the talk.
   const phoneHead = usePhoneLayout(), inBar = useSyncExternalStore(chatBar.subscribe, () => !!chatBar.get().inBar) || phoneHead;
   const list = useRef<HTMLDivElement>(null);
   const attachInput = useRef<HTMLInputElement>(null);
@@ -268,7 +268,7 @@ export function Chat(p: ChatProps) {
   // edge) does the list open over the transcript, as before (never over the message box).
   const grown = useRef<Grown | undefined>(undefined);
   const [grownOn, setGrownOn] = useState(false);
-  const side = !!chats && listOpen && besideOk(frameW, shownW, grownOn);
+  const side = !phoneHead && !!chats && listOpen && besideOk(frameW, shownW, grownOn);
   const closeList = (give = true) => {
     setListOpen(false);
     const g = grown.current;

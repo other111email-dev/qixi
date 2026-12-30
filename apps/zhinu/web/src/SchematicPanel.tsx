@@ -9,7 +9,8 @@ import { isAutoNetName, shownNotes, unfittedRefs } from "@zhinu/core";
 import { GuideLine, useCellGuide } from "./guide.tsx";
 import { GUIDE_ID, REAL_ID } from "@zhinu/core";
 import { RealLine, useReal } from "./make-real.tsx";
-import { EdgeMarker, ElsewhereLine, narrowWindow, openHotkeyIndex, paletteAt, PhoneRows, touchOnly, usePhoneLayout, registerCommands, usePlaybackFrame, WalkthroughCard } from "@qixi/workbench";
+import { type PlacePick, placePick } from "./place-pick.ts";
+import { EdgeMarker, ElsewhereLine, narrowWindow, openHotkeyIndex, paletteAt, phoneLayout, PhoneRows, touchOnly, usePhoneLayout, registerCommands, usePlaybackFrame, WalkthroughCard } from "@qixi/workbench";
 import { bundleMarks, designHash, expandBundles, hasBundles, isRunStale, type LibSymbol, resolveTarget, runsOf, stubFixAll } from "@zhinu/core";
 import { openTab } from "./workbench/tabs.ts";
 import { openKnowledgePage, wikiPageOf } from "./knowledge-link.ts";
@@ -1073,12 +1074,24 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
   // A symbol kept from a datasheet (D0135), or a library cell from the library view (D0216), follows the cursor here until a click places it.
   useEffect(() => {
     const on = (e: Event) => {
-      const d = (e as CustomEvent<{ symbol: LibSymbol; kicad?: string; cell?: PlaceCell }>).detail;
+      if (phoneLayout()) return; // only the window on the page's cell, below
+      const d = (e as CustomEvent<PlacePick>).detail;
       if (d?.symbol) editor.actions.startPlace(d.symbol, d.kicad, d.cell);
     };
     window.addEventListener("zhinu-place", on);
     return () => window.removeEventListener("zhinu-place", on);
   }, [editor.actions]);
+  // On a phone App gives it to the one window that is seen, which takes it once its cell is there.
+  const placeReady = !!project && !!scene && src.designId === cell;
+  useEffect(() => {
+    if (!placeReady || !panelId) return;
+    const take = () => {
+      const d = placePick.take(panelId);
+      if (d) editor.actions.startPlace(d.symbol, d.kicad, d.cell);
+    };
+    take();
+    return placePick.subscribe(take);
+  }, [placeReady, panelId, editor.actions]);
   // Keys go to the schematic view the person last clicked in, from any window (app-keys.ts).
   const keysNow = useRef({ editor, chooser, askLabel, explodeForm });
   keysNow.current = { editor, chooser, askLabel, explodeForm };
