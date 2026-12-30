@@ -8,7 +8,7 @@ const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: 
 /** Where to say yes. Only what this person's page says of their other browsers anyway. */
 export function whereToSayYes(kbs: KbsMine | undefined): string {
   const could = (kbs?.newDevices ?? []).filter((d) => d.may).map((d) => `${d.label} (signed in ${day(d.at)})`);
-  return `Open Qixi in ${could.length ? could.join(" or ") : "an earlier browser of yours"}, and answer "Yes, mine" there.`;
+  return `Open Qixi in ${could.length ? could.join(" or ") : "an earlier browser of yours"}, then Your account there, and answer "Yes, mine".`;
 }
 export const IF_NONE = "If you have none, ask the server admin to sign you out everywhere and to send you a new link. If you are the server admin: on the Server page, sign your old browsers out, then make a link for yourself.";
 

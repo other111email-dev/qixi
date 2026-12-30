@@ -511,7 +511,7 @@ export class AccessStore {
   mayNotEnd(device: string, account: string): string | undefined {
     const f = this.read(), me = f.devices.find((d) => d.id === device), a = this.accountsNow()?.accounts.find((x) => x.id === account);
     if (!this.several || !me || !a) return undefined;
-    if (me.mark === "new") return "This browser is new: first say in an earlier one of yours that it is you";
+    if (me.mark === "new") return "This browser is new: first say in an earlier one of yours, in Your account, that it is you";
     // With an account that it came by itself its person may do that; the earlier browsers that are idle stay (`unlinkAccount`).
     return (this.apart(f, me) && this.proves(f, a)) || (!a.devices.includes(me.id) && f.devices.some((d) => d.id === a.via && this.notByMe(f, me, d))) ? NOT_BY_THIS : undefined;
   }
@@ -531,7 +531,7 @@ export class AccessStore {
     this.write((f) => {
       const d = this.strangers(f, device).find((x) => x.id === id), me = f.devices.find((x) => x.id === device)!;
       if (!d) throw new AccessRefusal("That browser isn't signed in any more, or you have answered already");
-      if (me.mark === "new") throw new AccessRefusal("This browser is new too: first say in an earlier one that it is yours. If you have none, ask the owner of this Qixi to sign you out everywhere and to send you a new link");
+      if (me.mark === "new") throw new AccessRefusal("This browser is new too: first say in an earlier one, in Your account, that it is yours. If you have none, ask the owner of this Qixi to sign you out everywhere and to send you a new link");
       if (!theirs) {
         const ends = said === undefined ? undefined : this.noEnds(f, me, d.id, this.accountsNow()), told = new Set(said?.split(" "));
         if (ends?.key.split(" ").some((x) => !told.has(x))) throw new AccessRefusal(`More ends with that browser than this page said${ends.accounts.length ? `: also ${ends.accounts.map((a) => SERVICE_NAME[a.service]).join(" and ")}` : ""}. Nothing was done. Look again at what ends, and reload this page if it doesn't say so`);
@@ -564,7 +564,7 @@ export class AccessStore {
   accountMine(device: string, account: string): void {
     this.write((f) => {
       const me = f.devices.find((d) => d.id === device && this.inUse(d) && !d.program), id = me && f.people.find((p) => same(p.name, me.person))?.id;
-      if (me?.mark === "new" || (me && this.apart(f, me))) throw new AccessRefusal("This browser is new: first say in an earlier one of yours that it is you");
+      if (me?.mark === "new" || (me && this.apart(f, me))) throw new AccessRefusal("This browser is new: first say in an earlier one of yours, in Your account, that it is you");
       if (!id || !this.sureOf(f, (a) => a.id === account && a.person === id, device)) throw new AccessRefusal("That account isn't used here any more");
     });
   }
@@ -855,7 +855,7 @@ export class AccessStore {
    */
   linkAsked(device: string, id: string): void {
     const d = this.read().devices.find((x) => x.id === device);
-    if (!d || !this.mayAnswer(device)) throw new AccessRefusal("This browser is new: first say in an earlier one of yours that it is you");
+    if (!d || !this.mayAnswer(device)) throw new AccessRefusal("This browser is new: first say in an earlier one of yours, in Your account, that it is you");
     const x = this.stillWaits(id), was = this.asks.read()?.ended.find((e) => isAccount(e, x));
     if (!was?.own || was.id !== this.personId(d.person)) throw new AccessRefusal("That account wasn't yours here. If it is yours, link it in Your account, in this browser");
     this.linkAccount(device, { service: x.service, sub: x.sub, name: x.name });
@@ -1366,7 +1366,7 @@ export class AccessStore {
   removeOwn(device: string, id: string): void {
     const f = this.read(), me = f.devices.find((d) => d.id === device), d = f.devices.find((x) => x.id === id);
     if (!me || !d || d === me || d.program || !same(d.person, me.person)) throw new AccessRefusal("That browser isn't signed in any more");
-    if (!this.mayAnswer(device)) throw new AccessRefusal("This browser is new: first say in an earlier one of yours that it is you");
+    if (!this.mayAnswer(device)) throw new AccessRefusal("This browser is new: first say in an earlier one of yours, in Your account, that it is you");
     if (this.several && this.notByMe(f, me, d)) throw new AccessRefusal(NOT_BY_THIS);
     this.removeDevice(id);
   }

@@ -97,7 +97,7 @@ it("a browser that is new says of the others, without buttons, and how to go on;
   expect(whatEnds({ label: "Chrome on Android" })).not.toMatch(/unlinks|too|key/);
   // Where to say yes, by name where one can answer; or one's own account here.
   const { whereToSayYes, NewHere } = await import("./NewHere.tsx");
-  expect(whereToSayYes({ ...all, newDevices: [{ ...devices[0]!, may: true }, { id: "d2", label: "Safari on macOS", at: devices[0]!.at, idle: true }] })).toMatch(/^Open Qixi in Firefox on Linux \(signed in [^)]+\), and/);
+  expect(whereToSayYes({ ...all, newDevices: [{ ...devices[0]!, may: true }, { id: "d2", label: "Safari on macOS", at: devices[0]!.at, idle: true }] })).toMatch(/^Open Qixi in Firefox on Linux \(signed in [^)]+\), then Your account there, and/);
   expect(whereToSayYes(undefined)).toMatch(/an earlier browser of yours/);
   const text = await new Response((await prerender(createElement(NewHere, { kbs: { ...all, newHere: true, provenAt: ["google"] } }))).prelude).text();
   expect([text.includes("Google"), text.includes("ask the server admin")]).toEqual([true, false]);
