@@ -46,7 +46,8 @@ const watch = (p: Page) => p.evaluate(() => {
 const box = async (l: Locator) => (await l.boundingBox())!;
 /** Nothing is wider than the page; what a finger presses is whole on it, high enough, and lies under nothing. */
 async function fits(p: Page) {
-  expect(await p.evaluate(() => ({
+  // (Polled: a window takes its new half a moment after the other one came or went.)
+  await expect.poll(() => p.evaluate(() => ({
     wide: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - document.documentElement.clientWidth,
     bad: [...document.querySelectorAll<HTMLElement>(".phone-tools button, .phone-to, .phone-foot .chat-box button, .phone-only, .phone-chat-head button")].filter((b) => b.offsetWidth && !b.matches(":disabled")).filter((b) => {
       const r = b.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
