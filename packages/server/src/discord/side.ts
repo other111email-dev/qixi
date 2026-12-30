@@ -12,6 +12,9 @@ import { z } from "zod";
 /** Discord's ids: numbers of up to 64 bits, as text. */
 export const Snowflake = z.string().regex(/^\d{1,20}$/);
 
+/** What stands for the quote of a message that Qixi wrote there: it is in the room itself. */
+export const ANSWERS_QIXI = "(an answer to a message from Qixi)";
+
 /** A message as it goes into a room. */
 export interface FromDiscord {
   id: string;
@@ -21,6 +24,10 @@ export interface FromDiscord {
   at: string;
   edited?: string;
   text: string;
+  /** What the writer typed, without names others chose: only here somebody is called (Q0380). */
+  own?: string;
+  /** What it answers, somebody else's words: shown to people, never given to an agent. */
+  quote?: string;
   files?: DiscordFile[];
 }
 /** `id`: the attachment's at Discord. Without `data` it is only there. */

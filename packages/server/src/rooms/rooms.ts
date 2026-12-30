@@ -21,6 +21,7 @@ import {
   type AccessLevel, type Actor, GENERAL_ROOM, PERSON_COLOURS, ROOM_LIMITS as MOST, type RoomAbout, type RoomFile, roomFileKind, roomFileSize, roomPicture, type RoomCallState, type RoomMessage, type RoomPerson,
   type RoomsMethods, type RoomsNews, type RoomSummary, type WhenCalled,
 } from "@zhinu/core";
+import { ANSWERS_QIXI } from "../discord/side.ts";
 import type { BridgeSide, CalledThere, RoomsSide, ShownLink } from "../discord/side.ts";
 import { type WakingCall, Watches, type WatchWho } from "./watch.ts";
 import { author, discordPerson, type KeptMessage, PeopleState, type Room, RoomFolder, sameWhom, THREADS_DIR, type Whom, whomKey, writer } from "./store.ts";
@@ -72,6 +73,7 @@ type Caller = { id: string; actor: Actor };
 export type RoomsHandlers = { [M in keyof RoomsMethods]: (p: RoomsMethods[M]["params"], c: Caller) => Promise<RoomsMethods[M]["result"]> | RoomsMethods[M]["result"] };
 
 const NO_ROOM = "There is no such room";
+const ASKS_MS = 15 * 60_000;
 const NEW_BROWSER = "This browser is new: first say in an earlier one of yours, in Your account, that it is you";
 /** An agent counts as running for this long after it last asked for something: one that only stays connected may be asleep. */
 const RUNNING_MS = 120_000;
@@ -221,7 +223,7 @@ export class Rooms {
   private shown(room: Room, m: KeptMessage, w: RoomsWho, colours: Map<string, number>): RoomMessage {
     const hide = this.withheld(m, w), people = this.host.people();
     return {
-      id: m.id, at: m.discord?.at ?? m.at, by: m.by, ...(m.discord ? { discord: true as const, ...(m.discord.edited ? { edited: true as const } : {}), ...(m.note ? { note: true as const } : {}), ...(m.discord.is ? { is: { name: m.discord.is.name, ...(sameWhom(m.discord.is, w) ? { you: true as const } : {}) } } : {}) } : {}), colour: colours.get(whomKey(writer(m))) ?? 1, text: hide ? "" : m.text,
+      id: m.id, at: m.discord?.at ?? m.at, by: m.by, ...(m.discord ? { discord: true as const, ...(m.discord.edited ? { edited: true as const } : {}), ...(m.discord.quote && !hide ? { quote: w.program === undefined ? m.discord.quote : "(an answer to another message there)" } : {}), ...(m.note ? { note: true as const } : {}), ...(m.discord.is ? { is: { name: m.discord.is.name, ...(sameWhom(m.discord.is, w) ? { you: true as const } : {}) } } : {}) } : {}), colour: colours.get(whomKey(writer(m))) ?? 1, text: hide ? "" : m.text,
       ...(m.program !== undefined ? { agent: { program: m.program } } : {}), ...(sameWhom(writer(m), w) ? { mine: true as const } : {}),
       ...(people && !m.discord && !people.some((p) => sameWhom(p, writer(m))) ? { left: true as const } : {}),
       ...(m.files?.length && !hide ? { files: m.files } : {}), ...(m.helpers?.length && !hide ? { helpers: m.helpers } : {}),
@@ -411,10 +413,11 @@ export class Rooms {
     this.wrote.set(key, [...at, now]);
   }
   /** Whether one more call by somebody on Discord who is nobody here is taken: each only so often, and all of them together. */
-  private mayCallFromThere(user: string): boolean {
+  private mayCallFromThere(user: string, listed = false): boolean {
     const now = Date.now(), lately = (k: string) => (this.wrote.get(k) ?? []).filter((t) => now - t < 3600_000), own = `discord call ${user}`, all = "discord calls", mine = lately(own), every = lately(all);
-    if (mine.length >= MOST.discordCalls || every.length >= MOST.discordAllCalls) return false;
-    this.wrote.set(own, [...mine, now]).set(all, [...every, now]);
+    if (mine.length >= MOST.discordCalls || (!listed && every.length >= MOST.discordAllCalls)) return false;
+    this.wrote.set(own, [...mine, now]);
+    if (!listed) this.wrote.set(all, [...every, now]);
     return true;
   }
   /** The person here whose account on Discord this is, in this room: they have to be somebody still, and one who may write in it. */
@@ -428,6 +431,12 @@ export class Rooms {
     const waits = [...this.waiters.values()].some((x) => sameWhom(x.who, p)) || this.watches.open().some((x) => sameWhom(x, p));
     return { ...(program !== undefined ? { program } : {}), now: waits || (!!agent && Date.now() - agent.called < RUNNING_MS) };
   }
+  /** Who typed a person's code on Discord, until that person says whether it is them. */
+  private asks = new Map<string, { id: string; name: string; until: number }>();
+  private asking(w: Whom): { id: string; name: string } | undefined {
+    const x = this.asks.get(whomKey(w));
+    return x && x.until > Date.now() ? x : undefined;
+  }
   private doorOf(w: RoomsWho): RoomsMethods["rooms.mine"]["result"] {
     const p = this.people().get(w), show = (x: Whom) => ({ name: x.name, ...(x.person?.startsWith(discordPerson("")) ? { discord: x.person.slice(discordPerson("").length) } : {}) });
     const base = { whenCalled: p.whenCalled ?? ("ask" satisfies WhenCalled), fromDiscord: p.fromDiscord ?? ("off" satisfies WhenCalled) };
@@ -437,7 +446,7 @@ export class Rooms {
     for (const x of this.host.people() ?? []) add(x);
     // The newest name of each; one who is somebody here is on the list by that.
     for (const r of this.all()) for (const m of [...r.messages()].reverse()) if (m.discord && !m.note && !m.discord.is && others.length < 200) add({ name: m.by, person: m.person! });
-    return { ...base, allow: allow.map(show), others: others.map(show), ...(this.host.discord?.().on || p.discord ? { discord: { can: !!this.host.people(), ...(p.discord ? { as: p.discord.name } : {}) } } : {}) };
+    return { ...base, allow: allow.map(show), others: others.map(show), ...(this.host.discord?.().on || p.discord ? { discord: { can: !!this.host.people(), ...(p.discord ? { as: p.discord.name } : {}), ...(this.asking(w) ? { asks: this.asking(w)!.name } : {}) } } : {}) };
   }
   /** One of `others`, or of the list, as it is kept: never a name that somebody made up. */
   private pick(x: unknown, from: readonly Whom[]): Whom {
@@ -600,19 +609,21 @@ export class Rooms {
           const at = new Date(x.at), text = [words(x.text), ...left].filter(Boolean).join("\n");
           if (!text && !files.length) continue;
           if (!whose.has(x.user)) whose.set(x.user, this.linkedAs(x.user, id === GENERAL_ROOM));
-          const is = whose.get(x.user), by = line(x.name, 80) || "Somebody";
+          const is = whose.get(x.user), own = words(x.own ?? ""), quote = line(x.quote, 220), by = line(x.name, 80) || "Somebody";
           let calls: NonNullable<KeptMessage["calls"]> = [];
           try {
-            calls = this.callsIn(text, r, is, x.user);
-            if (is && !calls.length && this.follows(text, r, is)) calls = [{ name: is.name, ...(is.person !== undefined ? { person: is.person } : {}), agent: true, state: "yes", follow: true }];
+            calls = this.callsIn(own, r, is, x.user);
+            // Not when it is said to somebody there: an @, or an answer to what another wrote on Discord.
+            if (is && !calls.length && own && !text.includes("@") && (!quote || quote === ANSWERS_QIXI) && this.follows(own, r, is)) calls = [{ name: is.name, ...(is.person !== undefined ? { person: is.person } : {}), agent: true, state: "yes", follow: true }];
             if (is && calls.length) this.mayNow(is);
-            else if (calls.length && !this.mayCallFromThere(x.user)) calls = [];
+            // Those on somebody's list don't share what strangers may do together.
+            else if (calls.length && !this.mayCallFromThere(x.user, calls.some((c) => this.people().get(c).allow?.some((y) => y.person === discordPerson(x.user))))) calls = [];
           } catch {
             calls = []; // too many at once: it stays what it says, and calls nobody
           }
           add(r, {
             id: randomUUID(), at: r.nextAt(), by: line(x.name, 80) || "Somebody", person: discordPerson(x.user), actor: { kind: "human", id: discordPerson(x.user) }, text, ...(files.length ? { files } : {}),
-            discord: { id: x.id, at: (Number.isNaN(at.getTime()) ? new Date() : at).toISOString(), ...(x.edited ? { edited: x.edited } : {}), ...(ids.length ? { files: ids } : {}), ...(is ? { is: { name: is.name, ...(is.person !== undefined ? { person: is.person } : {}) } } : {}) },
+            discord: { id: x.id, at: (Number.isNaN(at.getTime()) ? new Date() : at).toISOString(), ...(x.edited ? { edited: x.edited } : {}), ...(ids.length ? { files: ids } : {}), ...(quote ? { quote } : {}), ...(is ? { is: { name: is.name, ...(is.person !== undefined ? { person: is.person } : {}) } } : {}) },
             ...(calls.length ? { calls } : {}),
           }, bytes);
           for (const c of calls) {
@@ -626,9 +637,9 @@ export class Rooms {
       me: async ({ maker, user, name }) => {
         const all = this.host.people() ?? [], p = all.find((x) => x.person === maker);
         if (!p) return undefined;
-        // One account is one person here: the newest who showed that it is theirs.
-        for (const x of all) if (!sameWhom(x, p) && this.people().get(x).discord?.id === user) this.people().set(x, (s) => void delete s.discord);
-        this.people().set(p, (s) => void (s.discord = { id: user, name: line(name, 80) || "Somebody", at: new Date().toISOString() }));
+        // Who has the code isn't yet who made it: that one says so in Qixi, by the name (`rooms.discord.isMe`).
+        this.asks.set(whomKey(p), { id: user, name: line(name, 80) || "Somebody", until: Date.now() + ASKS_MS });
+        this.host.tell(this.host.general ? GENERAL_ROOM : "");
         return { name: p.name };
       },
       whoIs: async ({ user, end }) => {
@@ -639,10 +650,10 @@ export class Rooms {
       edit: async ({ room: id, id: message, text, edited, files }) => {
         const r = must(id), m = r.messages().find((x) => x.discord?.id === message && !x.note);
         if (!m || m.removed) return;
-        const here = m.discord!.files ?? [];
-        r.reword(m.id, [words(text), ...(files ?? []).filter((f) => !here.includes(f.id)).map(only)].filter(Boolean).join("\n"), edited, files?.map((f) => f.id));
-        // A yes was to the words as they were then.
-        for (const c of m.calls ?? []) if (c.agent && c.state === "yes" && c.by !== undefined) r.decide(m.id, { name: c.name, ...(c.person !== undefined ? { person: c.person } : {}), state: "waiting", by: "Qixi", at: new Date().toISOString() });
+        const here = m.discord!.files ?? [], now = [words(text), ...(files ?? []).filter((f) => !here.includes(f.id)).map(only)].filter(Boolean).join("\n");
+        // A yes was to the words as they were then. Taken back first: should the rest fail, nothing new stands under it.
+        if (now !== m.text || (files && files.length !== here.length)) for (const c of m.calls ?? []) if (c.agent && c.state === "yes" && c.by !== undefined) r.decide(m.id, { name: c.name, ...(c.person !== undefined ? { person: c.person } : {}), state: "waiting", by: "Qixi", at: new Date().toISOString() });
+        r.reword(m.id, now, edited, files?.map((f) => f.id));
         this.changed(id);
       },
       remove: async ({ room: id, ids }) => {
@@ -747,6 +758,19 @@ export class Rooms {
         this.mayChange(w);
         return bridge.me({ maker: w.person });
       },
+      "rooms.discord.isMe": ({ name, yes }, c) => {
+        const w = this.who(c), x = this.asking(w);
+        if (w.program !== undefined) throw new Error("Whose account on Discord it is is for a person to say");
+        if (!x || x.name !== name) throw new Error("Nobody waits for that any more: make a new code");
+        if (yes === true && this.host.isNew?.(c.id)) throw new Error(NEW_BROWSER);
+        this.mayChange(w);
+        this.asks.delete(whomKey(w));
+        if (yes !== true) return null;
+        // One account is one person here: the newest who showed that it is theirs.
+        for (const o of this.host.people() ?? []) if (!sameWhom(o, w) && this.people().get(o).discord?.id === x.id) this.people().set(o, (s) => void delete s.discord);
+        this.people().set(w, (s) => void (s.discord = { id: x.id, name: x.name, at: new Date().toISOString() }));
+        return null;
+      },
       "rooms.discord.notMe": (_p, c) => {
         const w = this.who(c);
         if (w.program !== undefined) throw new Error("That is for its person to do");
@@ -834,6 +858,7 @@ export class Rooms {
       },
       "rooms.answer": ({ room, message, allow }, c) => {
         const w = this.who(c), { room: r } = this.find(room), m = r.messages().find((x) => x.id === message), call = m?.calls?.find((x) => x.agent && sameWhom(x, w));
+        if (allow === true && this.host.isNew?.(c.id)) throw new Error(NEW_BROWSER);
         if (w.program !== undefined) throw new Error("Whether an agent answers is for its person to say, in Qixi's Chat window");
         if (!m || m.removed || !call) throw new Error("There is no such call");
         if (call.state === (allow === true ? "yes" : "no")) return null;
@@ -854,6 +879,8 @@ export class Rooms {
         if (whenCalled !== undefined) {
           if (w.program !== undefined) throw new Error("When an agent may answer is for its person to say, in Qixi's Chat window");
           if (!(["ask", "itself", "off"] as readonly unknown[]).includes(whenCalled)) throw new Error("whenCalled is ask, itself or off");
+          const open = { off: 0, ask: 1, itself: 2 };
+          if (open[whenCalled] > open[this.people().get(w).whenCalled ?? "ask"] && this.host.isNew?.(c.id)) throw new Error(NEW_BROWSER);
           if (this.people().get(w).whenCalled !== whenCalled) {
             this.mayChange(w);
             this.people().set(w, (p) => void (p.whenCalled = whenCalled));

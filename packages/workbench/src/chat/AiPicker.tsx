@@ -210,7 +210,7 @@ function AiPicker({ client, mine, picks, set }: { client: Client; mine: AiMine; 
       {mine.gone !== undefined && <Note title="This server AI isn't open to you now.">Choose another above. Everything else in Qixi works as before.</Note>}
       {isMyComputer(mine.choice) && (mine.connectNew ? <NewBrowser /> : !mine.ready && <p role="status">{mine.connect?.why ?? "Your computer isn't connected. Is it on and awake?"}</p>)}
       {mine.connectNewHas && !isMyComputer(mine.choice) && <p className="muted">The AI on your computer isn't in this list yet: this browser is new. Your account says what to do.</p>}
-      {mine.choice === "program" && <p className="muted">You chat with it in its own window. What it draws shows up here.</p>}
+      {mine.choice === "program" && there && <p className="muted">You chat with it in its own window. What it draws shows up here.</p>}
       {mine.choice === "none" && <p className="muted">Drawing, simulating and everything else works as before.</p>}
       <div className="chat-actions"><button type="button" className={ready.length ? "mini" : "primary"} onClick={() => openAccount("ais")}>{SET_UP}</button></div>
     </div>

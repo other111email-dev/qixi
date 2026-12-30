@@ -143,6 +143,7 @@ function Message({ m, room, host, fail, answered }: { m: RoomMessage; room: stri
   // Before the person says yes they see it letter for letter: Markdown has words it doesn't draw (comments, unused links).
   const raw = call?.state === "waiting";
   const files = m.files?.length ? <Files files={m.files} room={room} host={host} mine={!!me} raw={raw} /> : null;
+  const quote = m.quote && <div className="muted room-quote">{m.quote}</div>;
   const text = m.text && (raw ? <pre className="msg room-raw">{m.text}</pre> : <Markdown className={me ? "msg msg-user" : "msg"} text={lines(m)} {...(names ? { names } : {})} />);
   const more = m.mayRemove && (asking ? (
     <span className="room-more on">Take it back, words and files?{" "}
@@ -154,7 +155,7 @@ function Message({ m, room, host, fail, answered }: { m: RoomMessage; room: stri
   return (
     <div className={`room-msg${me ? " mine" : ""}`} data-message={m.id} title={me ? time : undefined}>
       {from}
-      {me ? <>{files}{text}</> : <>{text}{m.helpers?.length ? (
+      {me ? <>{files}{text}</> : <>{quote}{text}{m.helpers?.length ? (
         <details className="tool" open={raw}><summary>✓ {m.helpers.length} helper{m.helpers.length === 1 ? "" : "s"} worked on this</summary>{m.helpers.map((h, i) => <div key={i}>{h}</div>)}</details>
       ) : null}{files}</>}
       {waits && waits.length > 0 && <div className="muted room-note">{waits.map((c) => (c.state === "waiting" ? `${c.name}'s agent answers only if ${c.name} says yes.` : c.state === "no" ? `${c.name} said not now.` : `${c.name} lets nobody call their agent now.`)).join(" ")}</div>}

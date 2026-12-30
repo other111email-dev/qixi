@@ -33,7 +33,7 @@ export function roomMessage(m: RoomMessage): string {
   if (m.withheld) return `${head}: calls you. Your person hasn't said yes to it, so its words aren't shown to you. Don't answer it; they can say yes in Qixi's Chat window, under Shared.`;
   const you = m.calls?.find((c) => c.you);
   return [
-    `${head}${you && !m.mine && !m.is?.you ? (you.agent ? ", calls you, and your person lets you answer" : ", calls your person") : ""}:`, ...(m.text ? [quoted(m.text)] : []),
+    `${head}${you && !m.mine && !m.is?.you ? (you.agent ? ", calls you, and your person lets you answer" : ", calls your person") : ""}:`, ...(m.quote ? ["  in answer to another message on Discord, whose words aren't here"] : []), ...(m.text ? [quoted(m.text)] : []),
     ...(m.helpers?.length ? ["  what its helpers did, in its words:", quoted(m.helpers.join("\n"))] : []), ...(m.files ?? []).map((f) => `  file ${f.id}, named ${inLine(f.name)} (${f.kind}, ${roomFileSize(f.size)})${f.kind === "text" || f.kind === "markdown" || (f.kind === "image" && /\.(png|jpe?g)$/i.test(f.name)) ? "" : ", not readable by you"}`),
   ].join("\n");
 }

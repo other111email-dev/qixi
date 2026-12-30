@@ -59,6 +59,8 @@ export interface RoomMessage {
   discord?: true;
   /** The person here whose Discord account wrote it: they had linked it (Q0380). `you`: the reader, or the reader's person. */
   is?: { name: string; you?: true };
+  /** Of a message from Discord that answers another: who wrote that one, and its words. To an agent only that it is an answer: they are somebody else's. */
+  quote?: string;
   /** Qixi's own words about the link with Discord, nobody's. */
   note?: true;
   /** Changed in Discord after it came. */
@@ -129,7 +131,7 @@ export interface AgentDoor {
   /** Whom one could add: people here, and who wrote from Discord lately. */
   others: DoorPerson[];
   /** Discord is connected here; `as`: the person's own account there, once they linked it. `can`: they may link one (where people sign in). */
-  discord?: { can: boolean; as?: string };
+  discord?: { can: boolean; as?: string; /** Who typed the person's code there, by the name shown there: it counts once the person says that it is them. */ asks?: string };
 }
 
 export interface RoomPerson {
@@ -208,6 +210,8 @@ export interface RoomsMethods {
   "rooms.discord.unlink": { params: { room: string }; result: null };
   /** A one-time code by which the person's own Discord account becomes theirs here (Q0380); `notMe` ends that. */
   "rooms.discord.me": { params: Record<string, never>; result: { code: string; until: string } };
+  /** Whether whoever typed it is them. `name`: as it was shown, so that nobody else is meant. */
+  "rooms.discord.isMe": { params: { name: string; yes: boolean }; result: null };
   "rooms.discord.notMe": { params: Record<string, never>; result: null };
   /** For the server's owner. */
   "rooms.discord.state": { params: Record<string, never>; result: DiscordState };

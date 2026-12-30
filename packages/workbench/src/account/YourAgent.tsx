@@ -34,12 +34,12 @@ export function YourAgent({ client }: { client: SettingsClient }) {
     return () => window.removeEventListener("focus", look);
   }, [look]);
   // The code is typed on Discord: the page sees here that it was.
-  const waits = !!code && !door?.discord?.as;
+  const asks = door?.discord?.asks, waits = !!code && !asks;
   useEffect(() => {
     if (!waits) return void setCode(undefined);
-    const t = setInterval(() => void look(), LOOK_MS);
+    const t = setInterval(() => (Date.now() > Date.parse(code!.until) ? setCode(undefined) : document.visibilityState === "visible" && void look()), LOOK_MS);
     return () => clearInterval(t);
-  }, [waits, look]);
+  }, [waits, code, look]);
   if (!door) return null;
   const change = (p: { whenCalled?: WhenCalled; fromDiscord?: WhenCalled; allow?: DoorPerson; disallow?: DoorPerson }) => does(async () => setDoor(await client.call("rooms.mine", p)));
   const there = door.discord, typed = code && `/qixi-me link ${code.code}`;
@@ -67,11 +67,19 @@ export function YourAgent({ client }: { client: SettingsClient }) {
       {there && (
         <div className="account-door" role="group" aria-label="You on Discord">
           <span>You on Discord</span>
-          {there.as ? (
-            <span className="account-door-chips"><b>{there.as}</b><button type="button" className="mini" disabled={busy} onClick={() => does(async () => { await client.call("rooms.discord.notMe", {}); await look(); })}>Unlink</button></span>
+          {asks ? (
+            <span className="account-door-code" role="alert">
+              <span><b>{asks}</b> typed your code on Discord. Is that you? If it isn't, somebody else has seen it.</span>
+              <span className="account-door-chips">
+                <button type="button" className="mini primary" disabled={busy} onClick={() => does(async () => { await client.call("rooms.discord.isMe", { name: asks, yes: true }); await look(); })}>Yes, that's me</button>
+                <button type="button" className="mini" disabled={busy} onClick={() => does(async () => { await client.call("rooms.discord.isMe", { name: asks, yes: false }); await look(); })}>No</button>
+              </span>
+            </span>
+          ) : there.as ? (
+            <span className="account-door-chips"><b>{there.as}</b><button type="button" className="mini" disabled={busy} onClick={() => does(async () => { await client.call("rooms.discord.notMe", {}); await look(); })}>Unlink</button><span className="muted">Signing out of Qixi doesn't end this</span></span>
           ) : typed ? (
             <span className="account-door-code">
-              <span>Type this on Discord, in a server that has the Qixi app. Only you see the answer. It works once, until {new Date(code.until).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.</span>
+              <span>Type this on Discord, in a server that has the Qixi app: as a command, so that nobody else sees it. It works once, until {new Date(code.until).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.</span>
               <span className="account-door-chips"><code data-testid="discord-me">{typed}</code><button type="button" className="mini primary" onClick={() => void navigator.clipboard.writeText(typed).then(() => setSaid("Copied."), () => setSaid("The browser didn't copy it: select it and copy that."))}>Copy</button></span>
             </span>
           ) : there.can ? (

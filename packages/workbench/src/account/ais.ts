@@ -41,7 +41,8 @@ function computerRow(p: AiProgram, mine: AiMine): AiRow {
 function ownWhy(s: ChatStatus): string | undefined {
   const { provider } = s.config, cc = s.claudeCode;
   if (provider === "claude-code") return cc.checking ? undefined : !cc.installed ? "Claude Code isn't installed there" : !cc.loggedIn ? "Claude Code isn't signed in there" : undefined;
-  return provider === "openai-compatible" && !s.local.ok ? "its model can't be reached now" : undefined;
+  // Only when nothing is there at all: some answer without a list of models, and some take long for it (`probeOpenAICompat`).
+  return provider === "openai-compatible" && !s.local.ok && /fetch failed/i.test(s.local.error ?? "") ? "its model can't be reached now" : undefined;
 }
 const capital = (t: string) => t[0]!.toUpperCase() + t.slice(1);
 

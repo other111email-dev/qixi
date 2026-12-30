@@ -119,7 +119,11 @@ test("a room gets a code, is linked, shows it, carries both ways and is unlinked
   await agent.scrollIntoViewIfNeeded();
   await shot(page, "3a-your-agent");
   const own = d.user("my_name_there");
-  expect(await d.type(channel, own, "link", { me: true, code: mine.split(" ").at(-1)! })).toMatch(/^Done: you are /);
+  expect(await d.type(channel, own, "link", { me: true, code: mine.split(" ").at(-1)! })).toMatch(/^Almost done/);
+  await expect(agent.getByRole("alert")).toContainText("my_name_there typed your code on Discord. Is that you?", { timeout: 15_000 });
+  await agent.scrollIntoViewIfNeeded();
+  await shot(page, "3a2-is-that-you");
+  await agent.getByRole("button", { name: "Yes, that's me" }).click();
   await expect(agent.getByRole("group", { name: "You on Discord" })).toContainText("my_name_there", { timeout: 15_000 });
   await there.getByRole("radio", { name: "Everybody" }).click();
   await expect(agent.getByRole("note")).toContainText("work without asking you");

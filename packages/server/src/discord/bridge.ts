@@ -20,7 +20,7 @@ import { type Link, LinkBook, type Place } from "./links.ts";
 import { attachment, DiscordError, DiscordRest } from "./rest.ts";
 import type { DiscordSettings } from "./settings.ts";
 import type { BridgeSide, DiscordFile, FromDiscord, RoomOut, RoomsSide } from "./side.ts";
-import { type DiscordMessage, type DiscordUser, fromDiscord, isWritten, later, nameOf, shownName, split, toDiscord } from "./words.ts";
+import { type DiscordMessage, type DiscordUser, fromDiscord, isWritten, later, nameOf, shownName, split, toDiscord, type Names, ownWords, quoteOf } from "./words.ts";
 
 /** What the bot needs in a channel ("topics/permissions"): see it, read what was missed, and make the webhook that writes. Nothing else. */
 export const NEEDS = { "View Channel": 1n << 10n, "Read Message History": 1n << 16n, "Manage Webhooks": 1n << 29n } as const;
@@ -91,7 +91,8 @@ export class DiscordBridge {
   private codes: Code[] = [];
   /** For a person's own account: worth nothing in another knowledge base than the one that asked. */
   private mine: { code: string; kb: string; maker: string; until: number }[] = [];
-  private wrong: { user: string; at: number }[] = [];
+  /** `me`: at a person's own code, counted apart, since anybody may try that. */
+  private wrong: { user: string; at: number; me?: true }[] = [];
   /** One thing after the other for each link. */
   private readonly turns = new Map<string, Promise<void>>();
   private readonly waits = new Set<string>();
@@ -316,6 +317,8 @@ export class DiscordBridge {
         break;
       case "MESSAGE_CREATE": {
         const m = d as unknown as DiscordMessage, l = this.of(m.channel_id);
+        // A person's code, sent as a message instead of typed into the command: others can read it, so it is worth nothing any more.
+        if (this.mine.length && m.content) this.mine = this.mine.filter((c) => !m.content!.toUpperCase().replace(/[^A-Z0-9]/g, "").includes(c.code));
         if (l) this.turn(l, async (side) => {
           // Also one that is told after a newer one: a room leaves out what it has.
           if (!this.whole.has(l.id)) return;
@@ -357,11 +360,14 @@ export class DiscordBridge {
     return isWritten(m) && m.webhook_id !== l.webhook.id && m.author?.id !== this.bot && m.application_id !== this.o.settings.app && later(m.id, l.since);
   }
   private text(l: Link, m: DiscordMessage): string {
+    return fromDiscord(m, this.names(l));
+  }
+  private names(l: Link): Names {
     const g = this.guilds.get(l.guild);
-    return fromDiscord(m, { channel: (id) => g?.channels.get(id), role: (id) => g?.roles.get(id) }, l.since, l.webhook.id);
+    return { channel: (id) => g?.channels.get(id), role: (id) => g?.roles.get(id) };
   }
   private async message(l: Link, m: DiscordMessage): Promise<FromDiscord> {
-    const files = this.filesOf(m);
+    const files = this.filesOf(m), quote = quoteOf(m, this.names(l), l.since, l.webhook.id);
     let got = 0;
     for (const [i, a] of (m.attachments ?? []).entries()) {
       const b = a.size > ROOM_LIMITS.fileBytes || got >= ROOM_LIMITS.files ? undefined : await attachment(a.url, ROOM_LIMITS.fileBytes, this.o.settings.base);
@@ -369,7 +375,7 @@ export class DiscordBridge {
     }
     return {
       id: m.id, user: m.author.id, name: nameOf(m.author, m.member), at: m.timestamp, ...(m.edited_timestamp ? { edited: m.edited_timestamp } : {}),
-      text: this.text(l, m), ...(files.length ? { files } : {}),
+      text: this.text(l, m), own: ownWords(m), ...(quote ? { quote } : {}), ...(files.length ? { files } : {}),
     };
   }
   private readonly filesOf = (m: DiscordMessage): DiscordFile[] => (m.attachments ?? []).map((a) => ({ id: a.id, name: a.filename, size: a.size }));
@@ -685,41 +691,36 @@ export class DiscordBridge {
     if (sub?.name === "link") return this.link(i, String(sub.options?.find((x) => x.name === "code")?.value ?? ""));
     return "Qixi doesn't know that.";
   }
-  private tooMany(user: string): boolean {
+  private tooMany(user: string, me = false): boolean {
     this.wrong = this.wrong.filter((w) => Date.now() - w.at < CODE_MS);
-    return this.wrong.length >= WRONG_ALL || this.wrong.filter((w) => w.user === user).length >= WRONG;
+    const those = this.wrong.filter((w) => !!w.me === me);
+    return those.length >= WRONG_ALL || those.filter((w) => w.user === user).length >= WRONG;
   }
   /** Whose account it is (Q0380). Only a knowledge base's own rooms keep it, so none can say who somebody is in another. */
   private async me(i: Interaction): Promise<string> {
     const sub = i.data!.options?.[0], who = i.member?.user;
     if (!i.guild_id || !who) return "This works in a Discord server only.";
     if (sub?.name === "link") {
-      if (this.tooMany(who.id)) return "Too many wrong codes. Try again in 15 minutes.";
+      if (this.tooMany(who.id, true)) return "Too many wrong codes. Try again in 15 minutes.";
       const typed = String(sub.options?.find((x) => x.name === "code")?.value ?? "").toUpperCase().replace(/[^A-Z0-9]/g, ""), code = this.mine.find((c) => c.code === typed);
       if (!code || code.until <= Date.now()) {
-        this.wrong.push({ user: who.id, at: Date.now() });
-        return "That code doesn't work: it is used, older than 15 minutes, or mistyped. Make a new one in Qixi: Your account, Your agent.";
+        this.wrong.push({ user: who.id, at: Date.now(), me: true });
+        return "That code doesn't work: it is used, older than 15 minutes, mistyped, or somebody could read it in a channel. Make a new one in Qixi: Your account, Your agent.";
       }
       const side = this.sides.get(code.kb);
       if (!side) return "Nobody has that knowledge base open in Qixi just now. Open it there, then type the same again.";
       this.mine = this.mine.filter((c) => c !== code);
-      const is = await side.me({ maker: code.maker, user: who.id, name: nameOf(who, i.member) });
-      return is ? `Done: you are ${plain(is.name)} in Qixi. In a channel that is linked with it, write “@my agent” and what you want.` : "That code doesn't work any more: who made it isn't in that Qixi now.";
+      const shown = nameOf(who, i.member), is = await side.me({ maker: code.maker, user: who.id, name: shown === who.username ? shown : `${shown.slice(0, 40)} (${who.username})` });
+      return is ? `Almost done: now say in Qixi that this is you (Your account, Your agent). Then write “@my agent” and what you want, in a channel that is linked with it.` : "That code doesn't work any more: who made it isn't in that Qixi now.";
     }
     if (sub?.name !== "status" && sub?.name !== "unlink") return "Qixi doesn't know that.";
-    const end = sub.name === "unlink", names = new Set<string>();
-    let missed = false;
-    for (const side of [...this.sides.values()]) {
-      try {
-        const is = await side.whoIs({ user: who.id, ...(end ? { end } : {}) });
-        if (is) names.add(plain(is.name));
-      } catch {
-        missed = true;
-      }
-    }
-    const rest = `${missed ? " Not everything could be asked just now." : ""} A knowledge base that nobody has open now isn't in this: look there in Your account.`;
-    if (!names.size) return `Qixi doesn't know this account as anybody's.${rest}`;
-    return end ? `Done: this account isn't ${[...names].join(", ")} in Qixi any more.${rest}` : `In Qixi you are ${[...names].join(", ")}.${rest}`;
+    // Only the knowledge base of this channel is asked: no other one has to learn of this account.
+    const l = i.channel && this.of(i.channel.id), side = l && this.sides.get(l.kb), end = sub.name === "unlink";
+    if (!l) return "Type this in a channel that is linked with Qixi. In Qixi it is in Your account, Your agent.";
+    if (!side) return "Nobody has that knowledge base open in Qixi just now. Open it there, then type the same again.";
+    const is = await side.whoIs({ user: who.id, ...(end ? { end } : {}) });
+    if (!is) return "Here Qixi doesn't know this account as anybody's.";
+    return end ? `Done: this account isn't ${plain(is.name)} in Qixi any more.` : `Here you are ${plain(is.name)} in Qixi.`;
   }
   private async link(i: Interaction, typed: string): Promise<string> {
     const here = i.channel!, who = i.member!.user!, now = Date.now();

@@ -62,7 +62,7 @@ export interface KeptMessage {
   calls?: KeptCall[];
   removed?: { at: string; by: string };
   /** Written in Discord (Q0340): its id there, when it was written and changed, and what each of `files` is there. `person` is then `discord:<their id>`, which no id of this Qixi's list can be. */
-  discord?: { id: string; at: string; edited?: string; files?: string[]; /** Whose account it was then, of the people here (Q0380). */ is?: Whom };
+  discord?: { id: string; at: string; edited?: string; files?: string[]; /** Whose account it was then, of the people here (Q0380). */ is?: Whom; /** What it answers there: another's words. */ quote?: string };
   /** What Qixi itself says about the link; `discord` is there too. */
   note?: true;
   /** Written here and copied to Discord: the messages it became there. */

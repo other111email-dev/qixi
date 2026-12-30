@@ -47,11 +47,13 @@ it("what can't answer now is not offered, and says why where it is the chosen on
   const why = (m: Partial<AiMine>, p?: AiProgram[], own?: unknown) => (expect(readyAis({ ...mine, ...m }, p, own as never)).toEqual([]), chatAis({ ...mine, ...m }, p, own as never).map((x) => x.why));
   expect(why({ own: { gemini: key } })[0]).toMatch(/^daily limit reached, again at/);
   expect(why({ connect: { has: true, connected: true, ais: ais("signedOut"), computers: [{ id: "c1", ais: ais("signedOut") }] } }, [laptop])).toEqual(["not signed in there"]);
-  const cc = (installed: boolean, loggedIn: boolean, checking = false) => ({ config: { provider: "claude-code", model: "" }, claudeCode: { installed, loggedIn, checking }, local: { ok: false, models: [] } });
+  const cc = (installed: boolean, loggedIn: boolean, checking = false) => ({ config: { provider: "claude-code", model: "" }, claudeCode: { installed, loggedIn, checking }, local: { ok: false, models: [], error: "fetch failed" } });
   expect(why({ computer: true }, [], cc(false, false))).toEqual(["Claude Code isn't installed there"]);
   expect(why({ computer: true }, [], cc(true, false))).toEqual(["Claude Code isn't signed in there"]);
   expect(readyAis({ ...mine, computer: true }, [], cc(false, false, true) as never)).toHaveLength(1);
   expect(why({ computer: true }, [], { ...cc(false, false), config: { provider: "openai-compatible", model: "qwen3" } })).toEqual(["its model can't be reached now"]);
+  // One that answers, only not with a list of models, can be picked.
+  expect(readyAis({ ...mine, computer: true }, [], { ...cc(false, false), config: { provider: "openai-compatible", model: "qwen3" }, local: { ok: false, models: [], error: "answered 404" } } as never)).toHaveLength(1);
   // Ready on one of two computers: only that one is named.
   const two = { has: true, connected: true, ais: ais("ready"), computers: [{ id: "c1", ais: ais("signedOut") }, { id: "c2", ais: ais("ready") }] };
   expect(readyAis({ ...mine, connect: two }, [laptop, { ...laptop, id: "c2", name: "desk" }], undefined)).toEqual([{ choice: "connect:codex", label: "Codex on desk" }]);

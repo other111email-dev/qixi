@@ -198,7 +198,8 @@ function YourAis({ client, openSettings }: { client: SettingsClient; openSetting
     look();
     const t = setInterval(() => document.visibilityState === "visible" && look(), REFRESH_MS);
     return () => clearInterval(t);
-  }, [client, has]);
+    // `mine`: as soon as something about the AIs changed, like the chat's list beside it.
+  }, [client, has, mine]);
   const act = (p: Promise<unknown>) => {
     setBusy(true);
     p.then(() => (setError(""), setOpen(undefined)), fail).finally(() => setBusy(false));
