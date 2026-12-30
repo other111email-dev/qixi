@@ -107,7 +107,7 @@ export const PROTOCOL = "zhinu/v6";
 
 /** What an undo or redo did, or why it didn't (D0362). `who`: "you", a person's name, "Claude" or a model id. */
 export type UndoReply =
-  | { seq: number; note: string; undone: { seq: number; who: string; changes: string[] }[]; refused?: undefined }
+  | { seq: number; /** One of the caller's `runs` went whole: the numbers of the undos (redos) that did it. */ run?: { first: number; last: number }; note: string; undone: { seq: number; who: string; changes: string[] }[]; refused?: undefined }
   | { seq?: undefined; refused: string; blocking: { seq: number; who: string; changes: string[] }[] };
 /**
  * Older protocols the server still accepts (D0013): zhinu/v1 clients get v2's per-connection designs (D0189), which are
@@ -918,9 +918,10 @@ export interface Methods extends SimMethods, CodeMethods, ArduinoMethods, TextEd
    * Undo / redo the caller's own newest change (D0362). `note`: what it undid ("Undid: moved R3 (you)").
    * `refused`: a later change by someone else sits on it, in words, with `blocking`; call again with
    * `anyway` to take those too, in one step. Additive in zhinu/v3 (`seq` as before; null: nothing to undo).
+   * `runs`: own changes that belong together, by their numbers; when the newest is in one, it goes whole or not at all (Qixi Q0210, additive).
    */
-  undo: { params: { anyway?: boolean }; result: UndoReply | null };
-  redo: { params: { anyway?: boolean }; result: UndoReply | null };
+  undo: { params: { anyway?: boolean; runs?: { first: number; last: number }[] }; result: UndoReply | null };
+  redo: { params: { anyway?: boolean; runs?: { first: number; last: number }[] }; result: UndoReply | null };
   "query.netlist": { params: Record<string, never>; result: { nets: NetInfo[]; itemNets: [string, string][] } };
   "query.resolve": { params: { target: string }; result: { anchors: Anchor[]; description: string } };
   "query.trace": { params: { from: string; to: string; options?: TraceOptions }; result: TraceResult | null };
