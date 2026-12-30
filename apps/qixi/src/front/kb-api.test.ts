@@ -466,7 +466,7 @@ it("the key a removed person kept in one that nobody opens any more is taken awa
   await f.look();
   expect([kept(config), kept(other)]).toEqual([["mei", "ann"], ["mei", "ann"]]);
   store.removePerson("Mei");
-  for (let i = 0; i < 100 && kept(config).length + kept(other).length > 2; i++) await new Promise((r) => setTimeout(r, 50));
+  await f.look(); // the first time it loads the code for that, which took 0.8 to 2.5 s here: waited for, not guessed
   expect([kept(config), kept(other)]).toEqual([["ann"], ["ann"]]);
 }, 30_000);
 
