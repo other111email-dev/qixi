@@ -81,12 +81,13 @@ export class SessionLink implements ToolContext {
 
   async project() {
     await this.get();
+    if (!this.current) await this.reload(true); // one may be open now, or Qixi says why this agent has none (Q0250)
     return this.current;
   }
 
-  async reload() {
+  async reload(why = false) {
     if (!this.client) return;
-    const st = await this.client.call("state.get", {});
+    const st = await this.client.call("state.get", why ? { why } : {});
     this.current = st?.project;
     this.designId = st?.designId;
   }

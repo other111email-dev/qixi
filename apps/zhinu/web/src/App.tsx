@@ -6,7 +6,7 @@
  */
 import { endedWords, lostRun } from "./code/lost-run.ts";
 import { useLibraryFromUrl } from "./library-cells.ts";
-import { TaskHere, agentInkView, inkPlayback, onOpenHotkeyIndex, pressKey, registerCommands, registerOtherAppCommand, setKeyStripHidden, settingsCommands, settingsSection } from "@qixi/workbench";
+import { beginNotices, TaskHere, agentInkView, inkPlayback, onOpenHotkeyIndex, pressKey, registerCommands, registerOtherAppCommand, setKeyStripHidden, settingsCommands, settingsSection } from "@qixi/workbench";
 import { schematicCommands } from "./schematic-commands.ts";
 import { AddCell } from "./AddCell.tsx";
 import { AgentMade } from "./AgentMade.tsx";
@@ -75,13 +75,13 @@ import { type DeletePlace, OpenDialog, PanelInkTarget, useExplorerDelete } from 
 import { fileEntryOfChoice } from "./open-choice.ts";
 import { UniversalInk } from "./ink/UniversalInk.tsx";
 import type { StepPlace, StepShown } from "@zhinu/core";
-import { onCellRenamed, renamedParams, sameCell, useCellVisit } from "./cell-renames.ts";
+import { cellShown, onCellRenamed, renamedParams, sameCell, useCellVisit } from "./cell-renames.ts";
 import { needsOf, noteOf, planStepWindows, stepWindows, windowsNow } from "./step-windows.ts";
 import { useSimDecor } from "./sim/explorer.ts";
 import type { ToastAction } from "./undo-note.ts";
 import { assemblyWindows, DOCK_APP, dockMemoryOn, layoutToRestore, savableLayout, savedBefore, saveLayoutPatch } from "./dock-memory.ts";
 import { useScopeSharing } from "./scope-sharing.ts";
-import { AddAiHost, followPointing, lazyChunk, lazyPanel, useJoinAsks, useSharedAsks } from "@qixi/workbench";
+import { ACCOUNT_TITLE, AccountPage, followPointing, lazyChunk, lazyPanel, useAccountWindow, useJoinAsks, useSharedAsks, AddAiHost } from "@qixi/workbench";
 import { ZhinuPeople } from "./people.tsx";
 // Notes a person's open gestures from the start, for the Plot that loads later (plot-gestures.ts).
 import "./workbench/plot-gestures.ts";
@@ -92,9 +92,16 @@ import "./workbench/plot-gestures.ts";
 const SharingNow = lazyChunk(() => import("./bench/SharingNow.tsx"), "SharingNow");
 /** The word in the top bar that this tab shares a scope; its code comes when one is shared. */
 const ScopeShared = () => (useScopeSharing() ? <Suspense fallback={null}><SharingNow /></Suspense> : null);
+const SharedIn = lazyPanel(() => import("./SharedIn.tsx"), "SharedIn", null);
 const WhiteboardPanel = lazyPanel(() => import("./sketch/WhiteboardPanel.tsx"), "WhiteboardPanel");
 const SimulationWindow = lazyPanel(() => import("./sim/SimulationWindow.tsx"), "SimulationWindow");
 const ChatPanel = lazyPanel(() => import("./ChatPanel.tsx"), "ChatPanel");
+/** Your account (Qixi Q0300). */
+function ZhinuAccount() {
+  const { src } = useZhinu();
+  if (!src.client) return <div className="panel-empty">Your account is on the Qixi server, and this page isn't connected to one.</div>;
+  return <AccountPage client={src.client} person={src.me?.id ?? "You"} toast={toast} openSettings={() => window.dispatchEvent(new CustomEvent("zhinu-panel", { detail: "settings" }))} />;
+}
 const SettingsPanel = lazyPanel(() => import("./SettingsPanel.tsx"), "SettingsPanel");
 const LibraryView = lazyPanel(() => import("./LibraryView.tsx"), "LibraryView");
 const SymbolEditorWindow = lazyPanel(() => import("./symbol-editor/SymbolEditorWindow.tsx"), "SymbolEditorWindow");
@@ -363,6 +370,7 @@ const rawComponents = {
   chat: () => <ChatPanel />,
   // Settings (D0295); "features" kept so saved layouts with the old Features window still open (as Settings).
   settings: () => <SettingsPanel />,
+  account: () => <ZhinuAccount />,
   features: () => <SettingsPanel />,
   board: (p: IDockviewPanelProps<CellParams>) => <BoardWindow {...p} />,
   // Whiteboards (D0142; id "scratch" kept so saved layouts still open). The Blocks window is gone (D0174).
@@ -670,7 +678,7 @@ export function App() {
   );
 }
 
-type PanelKind = "explorer" | "chat" | "simulate" | "lab" | "faults" | "settings";
+type PanelKind = "explorer" | "chat" | "simulate" | "lab" | "faults" | "settings" | "account";
 const SIDE_PANELS: Record<PanelKind, { title: string; direction: "left" | "right"; width: number }> = {
   // The Files window: Workspace and Files, two tabs of one window (batch 25 c16, D0462; before, D0298's two panels).
   explorer: { title: "Files", direction: "left", width: 220 },
@@ -681,6 +689,7 @@ const SIDE_PANELS: Record<PanelKind, { title: string; direction: "left" | "right
   faults: { title: "Faults", direction: "right", width: 560 },
   chat: { title: "Chat", direction: "right", width: 360 },
   settings: { title: "Settings", direction: "right", width: 560 },
+  account: { title: ACCOUNT_TITLE, direction: "right", width: 560 },
 };
 /** A phone-sized window: side panels open as full-width tabs beside the schematic instead of squeezing it (D0050). */
 export const narrow = narrowWindow;
@@ -719,6 +728,8 @@ function addSidePanel(d: DockviewApi, kind: PanelKind) {
   const s = SIDE_PANELS[kind];
   const main = d.panels.find((p) => !(p.id in SIDE_PANELS));
   if (narrow() && main) d.addPanel({ id: kind, component: kind, title: s.title, position: { referencePanel: main.id, direction: "within" } });
+  // Your account is opened from Settings: a tab beside it, not one more narrow window (Qixi Q0300).
+  else if (kind === "account" && d.getPanel("settings")) d.addPanel({ id: kind, component: kind, title: s.title, position: { referencePanel: "settings", direction: "within" } });
   else d.addPanel({ id: kind, component: kind, title: s.title, position: { direction: s.direction }, initialWidth: s.width });
 }
 
@@ -1209,7 +1220,7 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
     Object.assign(agentInkView, { rough: agentInkPrefs?.rough ?? true, hidden: agentInkPrefs?.hidden ?? false, live: (agentInkPrefs?.playback ?? "live") === "live" });
     inkPlayback.changed();
   }, [agentInkPrefs?.rough, agentInkPrefs?.hidden, agentInkPrefs?.playback]);
-  const [open, setOpen] = useState<Record<PanelKind, boolean>>({ explorer: false, chat: false, simulate: false, lab: false, faults: false, settings: false });
+  const [open, setOpen] = useState<Record<PanelKind, boolean>>({ explorer: false, chat: false, simulate: false, lab: false, faults: false, settings: false, account: false });
   const [threeD, setThreeD] = useState(false);
   // Add-ons that are off (D0127): their panels and tabs don't open, and close when one is turned off.
   const has = useRef(z.has);
@@ -1247,6 +1258,7 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
       if (words) toast(words);
     }, () => undefined);
   }, [src.mode === "live" ? src.client : undefined]);
+  useAccountWindow((id) => window.dispatchEvent(new CustomEvent("zhinu-panel", { detail: id })));
   // Hotkeys can ask for a panel (e.g. Chat).
   useEffect(() => {
     const on = (e: Event) => {
@@ -1500,6 +1512,12 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
   // "Open Niulang" (Qixi Q0051): the other app in its own window, when the Qixi server serves both.
   useEffect(() => registerOtherAppCommand("zhinu"), []);
   useEffect(() => installAppKeys(window), []);
+  // PDFs, CSVs and plot data open in their tabs (D0088); design files go to the import wizard.
+  const openFiles = (files: File[]) => {
+    for (const f of files.filter((f) => tabForFile(f.name))) void openLocalFile(f);
+    const rest = files.filter((f) => !tabForFile(f.name));
+    if (rest.length) z.setInterop("import", rest);
+  };
   // Files dragged onto the window import them (KiCad, Altium, netlists; D0112).
   const [dragging, setDragging] = useState(false);
   useEffect(() => {
@@ -1516,12 +1534,7 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
       if (!hasFiles(e)) return;
       e.preventDefault();
       setDragging(false);
-      const files = [...(e.dataTransfer?.files ?? [])];
-      // PDFs, CSVs and plot data open in their tabs (D0088); design files go to the import wizard.
-      const tabbed = files.filter((f) => tabForFile(f.name));
-      for (const f of tabbed) void openLocalFile(f);
-      const rest = files.filter((f) => !tabForFile(f.name));
-      if (rest.length) z.setInterop("import", rest);
+      openFiles([...(e.dataTransfer?.files ?? [])]);
     };
     window.addEventListener("dragover", over);
     window.addEventListener("dragleave", leave);
@@ -1596,6 +1609,8 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
     const left = allDrafts().filter((x) => x.place.cell !== src.designId);
     if (left.length) toast(`Not saved yet: ${left.map((x) => `${x.place.name} in ${x.place.cellName}`).join(", ")}. It is kept while this page is open: open that cell and the file again to save it.`);
   }, [src.designId]);
+  // After all above that goes by `sameCell`.
+  useEffect(() => cellShown(src.designId), [src.designId]);
 
   // Roles (D0069): what this page may do; the session enforces it either way.
   const role = roleOf(src.client);
@@ -1608,6 +1623,10 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
     // What waited in the chat too, with what its reference chips stand for.
     chatStore.kept.bringBack(src.client.hello.access?.id ?? src.me.id, "zhinu", { get: () => askStore.refs, set: (l) => askStore.add(l as ChatRef[]) });
   }, [src.mode, src.client, src.me?.id]);
+  // Notifications, and what came from another app (Q0260).
+  useEffect(() => {
+    if (src.mode === "live" && src.client) void beginNotices(src.client.hello.access?.id);
+  }, [src.mode, src.client]);
   // "What leaves this computer" beside the connection (D0437), with the session-map add-on.
   const sharedAsks = useSharedAsks(src.client), joinAsks = useJoinAsks(src.client);
   const visit = useCellVisit(src.designId);
@@ -1654,6 +1673,7 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
         {...(leavesMarker ? { leaves: { ...leavesMarker, open: () => openTab({ tab: "settings", section: "session-map" }) } } : {})}
         {...(src.mode === "live" ? { settings: { on: open.settings, toggle: () => togglePanel("settings"), pending: (z.features?.pending.length ?? 0) + sharedAsks + joinAsks } } : {})}
         chat={{ on: open.chat, toggle: () => togglePanel("chat") }}
+        {...(src.mode === "live" && src.client ? { account: { client: src.client } } : {})}
         theme={{ choice: z.themeChoice, set: (c) => z.setThemeChoice(c) }}
         conn={lost ? { mode: "offline", label: "Offline", title: lost.words } : {
           mode: src.mode,
@@ -1778,6 +1798,7 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
               e.api.onDidAddPanel(restore);
               e.api.onDidAddPanel(sync);
               e.api.onDidRemovePanel(sync);
+              e.api.onDidLayoutFromJSON(sync); // a phone's page grown to a computer's: its windows are put back without being added
               // Default: files (narrow), schematic, chat (D0035). Notes and walkthroughs: on the schematic and its right-click menu (D0171).
               // A phone gets the schematic alone; Files and Chat open as tabs from the header (D0050).
               if (!narrow() && window.innerWidth > 900) {
@@ -1813,6 +1834,7 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
       {z.interop === "export" && <ExportWizard />}
       {z.has("layout") && layoutSettingsAsked && <Suspense fallback={null}><LayoutSettingsHost first={layoutSettingsAsked} /></Suspense>}
       <AgentMade />
+      {src.mode === "live" && src.client && <SharedIn client={src.client} person={src.client.hello.access?.id} edits={editor} owner={(src.client.hello.access?.level ?? "owner") === "owner"} open={openFiles} />}
       {message && (
         <div className="toast reading-surface" role="status" onClick={() => setMessage(undefined)}>
           {typeof message === "string" ? message : (

@@ -11,6 +11,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { type Actor, connectSession } from "@zhinu/core";
 import { pageSettled } from "./settled.ts";
 import { openFilesWindow } from "./workspace.ts";
+import { leavesRow } from "../account-menu.ts";
 
 const PORT = Number(process.env.NIULANG_E2E_PORT ?? 5203);
 const RPC = `ws://localhost:${PORT}/rpc`;
@@ -103,7 +104,7 @@ test("Niulang chat: the mic sends what was heard; the camera's photo goes with t
 test("Niulang session map: opens from the bar and shows Niulang's session and its add-ons", async ({ page }) => {
   await light(page);
   await page.goto("/");
-  await page.locator("header.bar").getByRole("button", { name: "What leaves this computer: open the session map in Settings" }).click();
+  await (await leavesRow(page)).click();
   const map = page.locator(".session-map");
   await expect(map).toBeVisible();
   await expect(map).toContainText("What leaves this computer");

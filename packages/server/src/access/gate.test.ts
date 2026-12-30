@@ -56,6 +56,18 @@ it("after signing in, the page only goes to an address of its own (batch 43 rs: 
   expect(to("/niulang/%3Fa=1")).toBe("https://q.example/niulang/?a=1");
 });
 
+it("an invitation to one knowledge base pasted on the sign-in page leads there, and only within this Qixi", () => {
+  const js = signInPage({ nonce: "n", form: true }), take = /const take = [\s\S]*?\n};/.exec(js)?.[0] ?? "const take = () => {};", wanted = /const wanted = .*/.exec(js)![0];
+  const after = (link: string) => {
+    const location = { search: "", pathname: "/sign-in", origin: "https://q.example" };
+    const history = { replaceState: (_: unknown, __: string, to: string) => Object.assign(location, { search: new URL(to, location.origin).search, pathname: new URL(to, location.origin).pathname }) };
+    return new Function("location", "history", "URLSearchParams", "URL", "link", `${take}; ${wanted}; take(link); return wanted();`)(location, history, URLSearchParams, URL, link) as string;
+  };
+  expect(js).toContain('take($("link").value)');
+  expect(after(" https://q.example/sign-in?go=%2Fk%2Fab-1%2F#code ")).toBe("/k/ab-1/");
+  for (const plain of ["https://other.example/sign-in?go=%2Fk%2Fab-1%2F#code", "https://q.example/sign-in#code", "code", ""]) expect(after(plain), plain).toBe("/");
+});
+
 describe("sign-in on", () => {
   let http: Server, port = 0;
   const store = new AccessStore(cfg);

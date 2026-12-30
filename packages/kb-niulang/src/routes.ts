@@ -23,7 +23,6 @@ import { type CellEntry, cellIndex, cellIndexOnce, findCellByRef, readCellDesign
 import { findDesigns, loadDesignAt } from "@zhinu/kb-zhinu";
 // The subpath, not the package: the read worker loads routes.ts, and the package index is the whole server, its chat
 // agent and the Anthropic SDK (batch 41 fx5: 1,123 modules, ~3 CPU-s before the worker's first read).
-import { editCellHeadless } from "@zhinu/server/cell-edit";
 import { actorOf } from "./actor.ts";
 import { readDriveLimits } from "./drive-limits.ts";
 import { hashBytes, readStep } from "./step.ts";
@@ -625,6 +624,8 @@ export function routeHandlers(ctx: RouteContext): RouteHandlers {
   async function writeLength(designDir: string, uuid: string, value: string, actor: Writer, why: string): Promise<{ open: boolean }> {
     const commands = [{ type: "symbol.setField", args: { uuid, name: CABLE_FIELDS.length, value } }];
     if (ctx.editCell) return ctx.editCell(designDir, commands, actorOf(actor), why);
+    // Loaded here: only this needs the schematic's files and exports, and every start of the read worker waited for them (read-off-thread.test.ts).
+    const { editCellHeadless } = await import("@zhinu/server/cell-edit");
     editCellHeadless(ctx.root, designDir, commands, actorOf(actor), why);
     return { open: false };
   }

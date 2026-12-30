@@ -300,7 +300,8 @@ async function call(c: AiCaller, url: URL, body: string, beta: string | null, si
     if ([429, 500, 502, 503, 529].includes(res.status) && again < 2) {
       const after = Number(res.headers.get("retry-after"));
       if (!(after > 20)) {
-        await (c.wait ?? sleep)(after > 0 ? after * 1000 : 1000 * 4 ** again);
+        await (c.wait ?? sleep)(after > 0 ? after * 1000 : 1000 * 4 ** again, signal);
+        if (signal?.aborted) throw signal.reason; // stopped while it waited: not asked again
         // Something may have changed in the meantime: a person taken off, everything turned off.
         c.target();
         continue;

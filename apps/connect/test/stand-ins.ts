@@ -51,7 +51,14 @@ else if (plain[0] === "exec") {
   out({ type: "turn.started" });
   if (words === "shell") { out({ type: "item.started", item: { id: "item_1", type: "command_execution", command: "bash -lc ls", status: "in_progress" } }); setTimeout(() => say("Should not be heard"), 300); setTimeout(() => {}, 60000); }
   else if (words === "limit") { out({ type: "error", message: "You've hit your usage limit. Try again at 9:15 PM. " + process.env.QIXI_CONNECT_KEY }); out({ type: "turn.failed", error: { message: "You've hit your usage limit. Try again at 9:15 PM. " + process.env.QIXI_CONNECT_KEY } }); process.exit(1); }
-  else if (words === "hang") setInterval(() => {}, 1000);
+  else if (words === "hang") { process.on("SIGTERM", () => setTimeout(() => process.exit(1), 100)); setInterval(() => {}, 1000); }
+  else if (words === "deaf") setInterval(() => {}, 1000); // The first process inside doesn't even hear a SIGTERM that it has no word for.
+  else if (words === "renewing") {
+    // Asks its maker, and saves what came a second later; SIGTERM drops what it is at, as the real one does (core/src/tasks/mod.rs).
+    process.on("SIGTERM", () => process.exit(1));
+    setTimeout(() => { fs.writeFileSync(home + "/.auth-new", "renewed"); fs.renameSync(home + "/.auth-new", home + "/auth.json"); say("After the stop"); }, 1500);
+    setInterval(() => {}, 1000);
+  }
   else if (words === "garbage") { process.stdout.write("\\x00\\xff{{{not json\\n[1,2]\\nnull\\n"); process.stdout.write("x".repeat(200000)); }
   else if (words === "die") process.exit(9);
   else if (words.startsWith("code")) {

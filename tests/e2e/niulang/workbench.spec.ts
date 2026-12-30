@@ -61,7 +61,7 @@ test("Niulang chat: /fit with no model, then a scripted model answers fit and P5
   test.skip(!HAS_ECC83_BOARD, NO_ECC83_BOARD);
   await light(page);
   await page.goto("/?item=ecc83-in-bad-enclosure");
-  await expect(page.locator(".conn-live")).toContainText("Ben"); // who, from the computer's user (hello), no "You" field
+  await expect(page.locator(".conn-live")).toHaveAccessibleName("Ben, your account"); // who, from the computer's user (hello), no "You" field
   const chat = page.locator(".nl-chat");
   await expect(chat.locator(".chat-model")).toHaveText("Choose an AI"); // the model sits under the box (D0444)
   // The item is open before /fit (it asks "Which assembly?" with nothing open).

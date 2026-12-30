@@ -171,17 +171,17 @@ test("on a computer: a refused key, a service with several models, a program tha
   expect(await names(p)).toEqual(["With my ChatGPT plan, through Codex", "With an OpenAI key"]);
   await shot(p, "computer-2-chatgpt");
   await d.getByRole("button", { name: /OpenAI key/ }).click();
-  await expect(d.getByLabel("Your key")).toHaveAttribute("type", "password");
+  await expect(d.getByLabel("Your key", { exact: true })).toHaveAttribute("type", "password");
   await d.getByRole("button", { name: "Back" }).click();
   await d.getByRole("button", { name: "Back" }).click();
 
   // Refused, in plain words, without the key or the service's own words.
   await open(/^Claude/, /Anthropic key/);
-  await d.getByLabel("Your key").fill("not-a-key-they-know");
+  await d.getByLabel("Your key", { exact: true }).fill("not-a-key-they-know");
   await d.getByRole("button", { name: "Use it" }).click();
   await expect(d.getByRole("alert")).toHaveText("Anthropic doesn't accept this key. Copy it again there, so that all of it comes along, or make a new one.");
   await shot(p, "computer-3-refused");
-  await d.getByLabel("Your key").fill(STUB_KEY);
+  await d.getByLabel("Your key", { exact: true }).fill(STUB_KEY);
   await d.getByText("More about the key").click();
   await d.getByRole("button", { name: "Remember the key for next time" }).click();
   await expect(d).toContainText("Forgotten when you sign out.");
@@ -196,7 +196,7 @@ test("on a computer: a refused key, a service with several models, a program tha
   await p.locator(".chat-model").click();
   await open(/^Another AI/, /service with a key/);
   await d.getByLabel("Address of the service").fill(ai!.compat);
-  await d.getByLabel("Your key").fill(STUB_KEY);
+  await d.getByLabel("Your key", { exact: true }).fill(STUB_KEY);
   await d.getByRole("button", { name: "Use it" }).click();
   await d.getByLabel("Model", { exact: true }).selectOption("small-model");
   await d.getByRole("button", { name: "Use this one" }).click();
@@ -234,16 +234,16 @@ test("on a computer: a refused key, a service with several models, a program tha
   await d.getByRole("button", { name: "Copy the line" }).click();
   await expect(d.getByRole("status")).toContainText("Waiting for your computer…");
   // From a checkout that wasn't built there is no program to hand out: said, and never half a line. Built, the line has the code that the short one has.
-  const whole = d.getByLabel("The line for the terminal"), none = d.getByText("This Qixi can't hand out its program for your computer yet");
+  const whole = d.getByRole("textbox", { name: "The line for the terminal" }), none = d.getByText("This Qixi can't hand out its program for your computer yet");
   await expect(whole.or(none)).toBeVisible();
   await shot(p, "computer-7-codex-linux");
   await d.getByText("I have Qixi Connect already").click();
-  const line = await d.getByLabel("The line for Qixi Connect").inputValue();
+  const line = await d.getByRole("textbox", { name: "The line for Qixi Connect" }).inputValue();
   if (await whole.count()) expect(await whole.inputValue()).toContain(`QIXI_CONNECT_LINE='${line}' sh`);
   expect(line).toMatch(new RegExp(`^${BASE}/computer#`));
   const paired = (await post("/computer/pair", { v: 1, code: line.split("#")[1], name: "Laptop" })) as PairReply;
   void (async () => {
-    while (live) if (!(await post("/computer/next", { v: 1, run: "run-1", program: "test", ais: [{ ai: "codex", state: "ready", model: "gpt-test" }], jobs: [] }, paired.link).catch(() => undefined))) return;
+    while (live) if (!(await post("/computer/next", { v: 1, run: "run-1", program: "9.0.0", ais: [{ ai: "codex", state: "ready", model: "gpt-test" }], jobs: [] }, paired.link).catch(() => undefined))) return;
   })();
   await expect(d.getByRole("status")).toHaveText("ChatGPT is ready", { timeout: 20_000 });
   await expect(d).toContainText("Through Codex on Laptop.");

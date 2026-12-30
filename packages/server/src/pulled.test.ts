@@ -234,9 +234,14 @@ it("a KiCad file open with nothing changed goes on in the cell a pull brings fro
     writeFileSync(readme, readFileSync(readme, "utf8").replace(`id: ${id}`, `id: ${to}\nimportedFrom: ${JSON.stringify({ id: file })}`));
   };
   await b.call("cell.open", { id: "fixture/blink" });
+  const told: string[] = [];
+  b.on("cellId", (e) => told.push(`${e.from} is ${e.to}`));
+  b.on("opened", (e) => told.push(`opened ${e.designId}`));
   bring("fixture/blink", "blink");
   await until(async () => (await state(b)).designId === "blink");
   expect(await shown("FIRST", b)).toBe(true);
+  // A window hears that its cell goes on under the new id, before it reads it anew.
+  expect(told).toEqual(["fixture/blink is blink", "opened blink"]);
   await b.call("cell.open", { id: "fixture/rc_filter" });
   await label(b, "CHANGED");
   bring("fixture/rc_filter", "rc_came");

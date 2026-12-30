@@ -115,6 +115,23 @@ test("an iPhone: the two taps in words; in the app the link is pasted, and Get t
   await app.context().close();
 });
 
+test("in the Android app, Settings offers its icon and another server; an app from before knows nothing of the icon", async () => {
+  for (const [version, icon] of [[1, 0], [2, 1], [10, 1]] as const) {
+    const app = await phone(q!, { ...PIXEL, userAgent: `${PIXEL.userAgent} QixiApp/${version}` });
+    await app.goto(q!.invite("Mei", "editor"));
+    await app.getByRole("button", { name: "Sign in as Mei" }).click();
+    await inside(app);
+    await app.getByRole("button", { name: /^Windows?:/ }).first().click();
+    await app.getByRole("button", { name: "Settings", exact: true }).click();
+    await app.getByRole("tab", { name: "About" }).click();
+    await expect(app.getByRole("link", { name: "Change server" })).toHaveAttribute("href", "app.qixi.mobile://server");
+    await expect(app.getByRole("link", { name: "Icon on home screen" })).toHaveCount(icon);
+    if (icon) await expect(app.getByRole("link", { name: "Icon on home screen" })).toHaveAttribute("href", "app.qixi.mobile://icon");
+    if (version === 2) await shot(app, "about-android-app");
+    await app.context().close();
+  }
+});
+
 test("in the app with Google: back in the same page, or, where Google's page lay over the app, as soon as the app is seen again", async () => {
   test.setTimeout(150_000);
   const one = await phone(q!, IPHONE, true);
@@ -159,14 +176,15 @@ test("in the app with Google: back in the same page, or, where Google's page lay
 
 test("several knowledge bases: with the server away the app says so, and Try again brings it back", async () => {
   test.setTimeout(240_000);
-  const many = await serverBehindProxy(PORT + 2, { QIXI_SEVERAL_KBS: "1" });
+  const many = await serverBehindProxy(PORT + 2, { QIXI_SEVERAL_KBS: "1" }, undefined, true);
   try {
     const p = await phone(many, PIXEL, true);
     await p.goto(many.invite("Ben", "owner"));
     await p.getByRole("button", { name: "Sign in as Ben" }).click();
     await inside(p);
     await expect.poll(() => p.evaluate(() => !!navigator.serviceWorker.controller), { timeout: 30_000 }).toBe(true);
-    expect(await p.evaluate(() => caches.keys())).toEqual([]);
+    // Nothing of Qixi is kept: only who is signed in, for a file that somebody shares (Q0260).
+    expect(await p.evaluate(async () => (await Promise.all((await caches.keys()).map(async (k) => (await (await caches.open(k)).keys()).map((r) => new URL(r.url).pathname)))).flat().filter((x) => x !== "/share/who"))).toEqual([]);
     await p.context().setOffline(true);
     await p.goto(many.base);
     await expect(p.getByRole("status")).toContainText("Qixi can't be reached just now");

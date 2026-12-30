@@ -188,7 +188,8 @@ describe("a first drawing", () => {
       one("find_tools", { names: ["move_part"] }), one("call_tool", { name: "move_part", arguments: JSON.stringify({ ref: "D1", at: { x: 101.6, y: 81.28 } }) }),
       one("connect", { from: "R1.2", to: "D1.2" }), one("add_power", { pin: "R1.1", symbol: "+5V" }), one("add_power", { pin: "D1.1", symbol: "GND" }), one("add_label", { pin: "D1.2", name: "led_a" }), one("check_cell"),
     ]);
-    expect(r.error).toBe("");
+    // More steps than one message has: said, and it had been left out before (Q0250).
+    expect(r.error).toMatch(/Qixi stops the AI after 12 steps/);
   }, 60_000);
   it("in one call: two requests, joined, checked, and it reads well", async () => {
     const r = await play([[["draw_circuit", {
@@ -238,6 +239,45 @@ describe("a model's day is used up", () => {
     expect(third.error).toMatch(/other free models are used up for today too/);
     google.refuse = [];
     await mei.call("ai.own.set", { kind: "gemini", model: "gemini-helium" });
+  }, 60_000);
+  it("over while the page was away: the next page is offered the other model, and the same conversation goes on with it (Q0250)", async () => {
+    const q = "count them\ncall list_cells {}", held: (() => void)[] = [];
+    // Of a key of her own: which models' days are over is known for each key.
+    google.ai.keys.add("pias-key");
+    const pias = device("Pia", "editor"), pia = await enter("Pia", pias);
+    await pia.call("ai.own.set", { kind: "gemini", key: "pias-key" });
+    await pia.call("ai.own.set", { kind: "gemini", model: "gemini-helium" });
+    await ask(pia, "remember the number forty-three");
+    const wait = google.ai.wait, first = await enter("Pia", pias);
+    google.ai.wait = () => new Promise((ok) => held.push(ok));
+    try {
+      const chat = (await pia.call("chat.list", { chatIndex: 4 } as never)).chats[0]!;
+      await first.call("chat.open", { id: chat.id });
+      await first.call("chat.send", { text: q });
+      await expect.poll(() => held.length).toBe(1);
+      first.close();
+      const page = await enter("Pia", pias), events: ChatEvent[] = [];
+      page.on("chat", (e) => events.push(e));
+      await page.call("chat.history", {});
+      await page.call("chat.now", {});
+      await expect.poll(() => events[0]).toMatchObject({ type: "resume", question: q, running: true });
+      google.refuse = [over("gemini-helium") as never];
+      google.ai.wait = wait;
+      held.splice(0).forEach((f) => f());
+      await expect.poll(() => events.at(-1)?.type).toBe("done");
+      const said = events.findLast((e) => e.type === "error");
+      expect(said).toMatchObject({ goOn: { model: "gemini-4-hydrogen" } });
+      expect((await page.call("chat.history", {})).at(-1)!.ended).toMatch(/^This answer isn't finished: .*limit for today/);
+      await page.call("ai.own.set", { kind: "gemini", model: "gemini-4-hydrogen" });
+      google.asked = [];
+      expect((await ask(page, "Go on where you stopped: count them")).error).toBe("");
+      expect(chats()[0]!.model).toBe("gemini-4-hydrogen");
+      // With the step that was done, not begun again from the saved words.
+      expect(chats()[0]!.body).toMatch(/list_cells.*"role":"tool"/s);
+    } finally {
+      google.ai.wait = wait;
+      google.refuse = [];
+    }
   }, 60_000);
   it("whose day is over is the key's, also when somebody else uses the same key", async () => {
     const ola = await enter("Ola", device("Ola", "editor"));

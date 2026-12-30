@@ -204,7 +204,7 @@ export function wrongSwitches(features: string, servers: string, withQixi: boole
 }
 /** Short enough for the place that the chat has for it. */
 const notStarted = (version: string | undefined, wrong: string) =>
-  `Codex ${version ?? "(version unknown)"} wasn't started: ${wrong}. Qixi Connect knows Codex ${LIST_FROM}; get the newest Qixi Connect, or use that Codex.`;
+  `Codex ${version ?? "(version unknown)"} wasn't started: ${wrong}. Qixi Connect knows Codex ${LIST_FROM}; copy a new line in Qixi to get the newest Qixi Connect, or use that Codex.`;
 
 /** The version, and whether its switches hold. */
 async function checked(r: Pick<Room, "wall" | "env" | "inside">, settings: string[], withQixi: boolean, signal?: AbortSignal): Promise<{ version?: string; wrong?: string }> {
@@ -274,6 +274,8 @@ async function answer(r: Room, a: Ask): Promise<Answer> {
   let refused = "", failed = "", answered = false, finished = false;
   const once = async (conversation?: string) => runInWall({
     wall: r.wall, env, inside: r.inside, ms: Math.max(1, until - Date.now()), signal: a.signal, stdin: a.text,
+    // It renews its sign-in before it asks for an answer: what comes of the answer shows that this is over.
+    past: (l) => /^\{"type":"(item\.|turn\.completed|turn\.failed)/.test(l),
     command: ["/ai/codex", "exec", "--json", "--skip-git-repo-check", "--ignore-user-config", "--ignore-rules", "--sandbox", "read-only", "-C", "/ai/empty", ...settings, ...(conversation ? ["resume", conversation] : []), "-"],
     line: (l) => {
       const e = json(l);

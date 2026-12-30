@@ -128,6 +128,8 @@ export interface AiOwn {
   baseUrl?: string;
   /** The service gave no way to check the key, and it hasn't answered yet. */
   unchecked?: boolean;
+  /** Gemini: today's free use of this model is over, until then. */
+  over?: string;
   /** Saved on the server (else in memory until they sign out or the server restarts). */
   kept: boolean;
 }
@@ -147,8 +149,12 @@ export interface ConnectMine {
   connected: boolean;
   /** What is on it, as it last said. */
   ais: { ai: ConnectAi; state: ConnectAiState; model?: string }[];
+  /** Of each computer that is there now, by its program's id: what is on it. */
+  computers?: { id: string; ais: ConnectMine["ais"] }[];
   /** Why the one they chose can't answer now, in words. */
   why?: string;
+  /** Computers whose Qixi Connect is too old to work here (Q0330), by their program's id, while none is there that isn't. */
+  old?: string[];
 }
 
 export interface AiMine {
@@ -168,6 +174,8 @@ export interface AiMine {
   connect?: ConnectMine;
   /** Instead of `connect`: it is offered to them, but not in this browser, which is new (Q0117). */
   connectNew?: true;
+  /** With `connectNew`: they have connected a computer. */
+  connectNewHas?: true;
   /** A question sent now would go to a model. */
   ready: boolean;
   /** Where Anthropic keys are sent when the server sends them somewhere else than to Anthropic (ANTHROPIC_BASE_URL). */
@@ -225,7 +233,7 @@ export interface AiMethods {
 
 export interface AiProgramMethods {
   /** Programs of the person's own that may connect as them. */
-  "ai.programs": { params: Record<string, never>; result: { programs: AiProgram[]; url?: string } };
+  "ai.programs": { params: Record<string, never>; result: { programs: AiProgram[]; url?: string; /** The person's newest one-time code, by its id: any earlier one is dead. None: not known (none made since this Qixi started). */ code?: string } };
   /** A key for one: said once, for what connects it. */
   "ai.program.add": { params: { name: string }; result: { program: AiProgram; key: string; url?: string } };
   /**

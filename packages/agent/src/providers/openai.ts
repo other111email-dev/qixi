@@ -9,7 +9,7 @@
 import { ChatTools, definitionsText, FIND_TOOLS, FREE_STEPS, type ToolAnswer } from "../tool-search.ts";
 import { googleTool } from "./plain-schema.ts";
 import { Standing } from "./standing.ts";
-import { type ChatImage, type ChatModel, takenBack, type TurnContext } from "./types.ts";
+import { type ChatImage, type ChatModel, cutShort, takenBack, type TurnContext } from "./types.ts";
 
 export interface OpenAICompatOptions {
   /** e.g. http://localhost:11434/v1 (Ollama), http://localhost:8080/v1 (llama.cpp) */
@@ -126,15 +126,17 @@ export class OpenAICompatModel implements ChatModel {
       if (body.usage) ctx.usage?.({ input: body.usage.prompt_tokens ?? 0, output: body.usage.completion_tokens ?? 0 });
       const choice = body.choices?.[0];
       const { content, tool_calls, extra_content } = choice?.message ?? {};
+      const short = tool_calls?.length ? undefined : choice?.finish_reason === "length" ? cutShort("long") : choice?.finish_reason === "content_filter" ? cutShort("declined") : undefined;
       // Nothing to show and nothing to do: said, and not kept, or the next question would carry an empty answer.
       if (!content?.trim() && !tool_calls?.length) {
+        if (short && !did && choice?.finish_reason === "length") return ctx.emit(short);
         const name = this.opts.name ?? "the model";
         // What its tools did stands: asked again at once, it would be done twice.
         throw new Error(did ? `Done, but ${name} said nothing about it. Look at the design before you ask again.` : `${name.replace(/^./, (c) => c.toUpperCase())} gave no answer. Ask again.`);
       }
       this.history.push({ role: "assistant", content: content ?? null, ...(tool_calls?.length ? { tool_calls } : {}), ...(extra_content ? { extra_content } : {}) });
       if (content) ctx.emit({ type: "text", text: content });
-      if (!tool_calls?.length) return;
+      if (!tool_calls?.length) return void (short && ctx.emit(short));
       let onlyFound = true;
       for (const call of tool_calls) {
         let args: unknown;
@@ -157,7 +159,7 @@ export class OpenAICompatModel implements ChatModel {
       this.tools.settle();
       if (onlyFound && free > 0) free--, most++;
     }
-    ctx.emit({ type: "info", text: `Stopped after ${ctx.maxSteps} steps.` });
+    ctx.emit(cutShort("steps", ctx.maxSteps));
   }
 }
 

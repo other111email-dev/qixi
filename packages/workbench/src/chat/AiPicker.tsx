@@ -7,6 +7,7 @@
 import { AI_SPAN_NAMES, type AiChoice, aiFullText, type AiMine, type AiOwnKind, type AiSpan, aiUntilText, type AiUse, type ChatStatus, type SessionClient } from "@zhinu/core";
 import { type Dispatch, type FormEvent, type ReactNode, type SetStateAction, useCallback, useEffect, useRef, useState } from "react";
 import { type AiFollower, followAi } from "./follow-ai.ts";
+import { onAiList } from "../account/account-open.ts";
 import { NO_CONNECTION, plainError } from "../plain-error.ts";
 import { phoneLayout } from "../shell/narrow.ts";
 import { phoneSide } from "../shell/phone-side.ts";
@@ -67,6 +68,8 @@ export function useChatAi(client: Client | undefined, failed?: (e: Error) => voi
   useEffect(() => {
     if (needed) setOpen(true);
   }, [needed]);
+  // Asked for from somewhere else (Your account, "Add an AI…").
+  useEffect(() => onAiList(() => setOpen(true)), []);
   // Back from Google's page on a phone that has loaded Qixi anew: the steps stand in the Chat window, which is another one then.
   const half = mine ? mine.choice === "own:gemini" && !mine.ready : undefined;
   useEffect(() => {
@@ -206,7 +209,7 @@ function AiPicker({ client, mine, set, first, close }: { client: Client; mine: A
             {mine.computer && <option value="computer">{mine.hosted ? "This server's own" : "This computer's own"}, as set below</option>}
             {has("anthropic") && <option value="own:anthropic">Anthropic API, my key</option>}
             {has("compat") && <option value="own:compat">OpenAI-compatible, my key</option>}
-            {(mine.connect?.has || mine.connectNew || isMyComputer(mine.choice)) && <option value="connect">My computer (Codex, Antigravity)</option>}
+            {(mine.connect?.has || mine.connectNewHas || isMyComputer(mine.choice)) && <option value="connect">My computer (Codex, Antigravity)</option>}
             {(!owner || mine.programs || mine.choice === "program") && <option value="program">My own coding agent (Claude Code, Codex…)</option>}
           </optgroup>
           <option value="none">No AI</option>
@@ -226,7 +229,7 @@ function AiPicker({ client, mine, set, first, close }: { client: Client; mine: A
           <p>{now.use.full.span === "everyone" ? "It" : "Yours"} can be used again {aiUntilText(now.use.full)}.</p>
           <div className="chat-actions">
             {other && <button type="button" className="mini" onClick={() => go(`server:${other.id}`)}>Use Server AI: {other.name}</button>}
-            <button type="button" className="mini" onClick={() => go("own:anthropic")}>Use my own…</button>
+            <button type="button" className="mini" onClick={() => openAddAi()}>Use my own…</button>
             {now.asked ? <span className="muted" role="status">{by ?? "The server admin"} has been asked.</span> : <button type="button" className="mini" onClick={() => act(client.call("ai.ask", { model: now.id }))}>Ask {by ?? "the server admin"} for more</button>}
           </div>
         </Note>
@@ -237,12 +240,12 @@ function AiPicker({ client, mine, set, first, close }: { client: Client; mine: A
       {isMyComputer(mine.choice) && <MyComputer client={client} mine={mine} set={set} />}
       {mine.choice === "program" && <OwnProgram client={client} owner={owner} others={owner || mine.server.length > 0} />}
       {mine.choice === "none" && (
-        <Note title="No AI.">
-          <p>Drawing, simulating and everything else works as before.</p>
+        <>
+          <p className="muted">Drawing, simulating and everything else works as before.</p>
           <div className="chat-actions">
             <button type="button" className="primary" onClick={() => openAddAi()}>{ADD_AI}</button>
           </div>
-        </Note>
+        </>
       )}
     </div>
   );
@@ -309,7 +312,7 @@ function OwnKey({ kind, client, mine, set }: { kind: AiOwnKind; client: Client; 
       {own?.unchecked && !changing && <p className="muted" role="status">Whether this key works couldn't be checked: its service doesn't say. The first answer will show it.</p>}
       {error && <p className="error" role="alert">{error}</p>}
       <p className="muted">
-        For your chats only, and {(changing ? keep : own?.kept) ? "kept on this server until you remove it or sign out everywhere: a full backup of the server holds it too" : "forgotten when you sign out"}. Whoever runs this server could read it.
+        For your chats only, and {(changing ? keep : own?.kept) ? "kept on this server until you remove it: a full backup of the server holds it too" : "forgotten when you sign out"}. Whoever runs this server could read it.
         {kind === "anthropic" && mine.anthropicAt ? ` This server sends it to ${mine.anthropicAt}, not to Anthropic itself: its owner set that.` : ""}
         {kind === "compat" ? " An address on this server or on its home network can't be used." : ""}
       </p>

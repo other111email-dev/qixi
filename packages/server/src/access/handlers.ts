@@ -5,6 +5,7 @@
 import { type AccessMe, type AccessMethods, AccessRefusal, accessRefusal, type Actor, qrSvg, SERVICE_NAME } from "@zhinu/core";
 import type { Access, Gate, Standing } from "./gate.ts";
 import { hasBackups } from "../backups/folder.ts";
+import { PICTURE_PATH } from "./pictures.ts";
 import { samePerson } from "./store.ts";
 
 export interface AccessCaller {
@@ -56,11 +57,15 @@ export function accessHandlers(host: AccessHandlerHost): Handlers {
     "access.me": (_p, c) => {
       const me = accessMe(c, host.standing(c), host.gate()), services = host.gate()?.services() ?? [];
       if (c.actor.kind !== "human" || me.via !== "device") return me;
-      const devices = host.gate()!.store.own(me.device!), accounts = host.gate()!.accounts().filter((a) => samePerson(a.person, me.person));
-      return { ...me, ...(services.length ? { services } : {}), ...(accounts.length ? { accounts } : {}), ...(devices.length ? { devices } : {}) };
+      const store = host.gate()!.store, devices = store.own(me.device!), accounts = host.gate()!.accounts().filter((a) => samePerson(a.person, me.person)), picture = me.id === undefined ? undefined : store.picture(me.id);
+      return { ...me, ...(services.length ? { services } : {}), ...(accounts.length ? { accounts } : {}), ...(devices.length ? { devices } : {}), ...(picture ? { picture: `${PICTURE_PATH}${me.id}?${picture.tag}` } : {}) };
     },
     "access.signOutOwn": ({ id }, c) => {
       gate(c).store.removeOwn(c.access?.device ?? "", String(id));
+      return null;
+    },
+    "access.accountMine": ({ id }, c) => {
+      gate(c).store.accountMine(c.access?.device ?? "", String(id));
       return null;
     },
     "access.unlink": ({ id }, c) => {

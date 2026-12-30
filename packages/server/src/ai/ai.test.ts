@@ -854,6 +854,12 @@ describe("whose things are kept: the person's, not the name's (batch 49, securit
     await ben.call("ai.choose", { choice: "computer" });
   });
 
+  it("a chat whose place nobody knows any more isn't called signed out (Q0250)", () => {
+    const ai = new AiHost({ configDir: mkdtempSync(join(tmpdir(), "zhinu-ai-host-")), window: () => undefined, lost: (id) => id.startsWith("chat:"), people: () => [], computer: () => ({}) as never, changed: () => undefined });
+    expect(ai.whyNone("chat:1")).toMatch(/couldn't tell any more which cell/);
+    expect(ai.whyNone("w")).toMatch(/signed out/);
+  });
+
   it("an ai.json that doesn't say whose is nobody's", () => {
     const configDir = mkdtempSync(join(tmpdir(), "zhinu-ai-who-"));
     const model = { id: "m1", name: "Local", where: "local", model: "x", baseUrl: "http://127.0.0.1:9/v1", by: "Ben", limits: {} };

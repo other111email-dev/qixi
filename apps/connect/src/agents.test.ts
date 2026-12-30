@@ -117,6 +117,25 @@ describe.skipIf(!wallWorks().ok)("the coding agents inside the wall", { timeout:
     expect(readdirSync(at).sort()).toEqual(was);
   });
 
+  it("codex: Stop while it renews its sign-in lets it save the new one, and one that doesn't listen is ended all the same", { timeout: 40_000 }, async () => {
+    const c = computer(), at = join(c.home, ".codex"), was = readdirSync(at).sort();
+    /** Stops when it has begun to work; how long it then took. */
+    const stopped = async (text: string) => {
+      const stop = new AbortController(), heard: string[] = [];
+      let from = 0;
+      const end = await codex.ask(c, { text, qixi: { mcp: "https://qixi.test/mcp", key: KEY }, ms: 30_000, signal: stop.signal, say: (s) => (s.type === "text" && heard.push(s.text), s.type === "working" && ((from = Date.now()), stop.abort())) });
+      return { end, heard, took: Date.now() - from };
+    };
+    const r = await stopped("renewing");
+    expect(r).toMatchObject({ end: { type: "error", kind: "stopped" }, heard: [] });
+    expect(r.took).toBeLessThan(3000); // Its first word after that ends the wait.
+    expect(readFileSync(join(at, "auth.json"), "utf8")).toBe("renewed");
+    const deaf = await stopped("deaf");
+    expect(deaf.end).toEqual({ type: "error", kind: "stopped" });
+    expect(deaf.took).toBeGreaterThan(6000);
+    expect(readdirSync(at).sort()).toEqual(was);
+  });
+
   it("codex: what the person makes themself while it runs stays, and the covers stay until the last one is out", async () => {
     const c = computer(), at = join(c.home, ".codex");
     rmSync(join(at, "config.toml"));
@@ -184,7 +203,7 @@ describe.skipIf(!wallWorks().ok)("the coding agents inside the wall", { timeout:
       const c = computer();
       c.codexDoes(does);
       const r = await ask(codex, c, "hello");
-      expect(r.end).toMatchObject({ kind: "failed", says: expect.stringMatching(/^Codex 0\.180\.0 wasn't started: .*get the newest Qixi Connect, or use that Codex\.$/) });
+      expect(r.end).toMatchObject({ kind: "failed", says: expect.stringMatching(/^Codex 0\.180\.0 wasn't started: .*copy a new line in Qixi to get the newest Qixi Connect, or use that Codex\.$/) });
       expect(r.end).toMatchObject({ says: expect.stringContaining(says) });
       expect(r.said).toEqual([]);
       expect((await codex.look(c)).off).toContain(says);

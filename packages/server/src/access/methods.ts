@@ -25,7 +25,7 @@ export const METHOD_ACCESS = {
   // About's buttons (batch 43 a3, a4): asking GitHub reaches the network; a report answers with the person's own text, cleaned.
   "about.newer": "owner", "about.report": "viewer",
   // Who may connect.
-  "access.me": "viewer", "access.signOut": "viewer", "access.unlink": "viewer", "access.signOutOwn": "viewer", // their own account; anybody's is the owner's (the handler checks)
+  "access.me": "viewer", "access.signOut": "viewer", "access.unlink": "viewer", "access.signOutOwn": "viewer", "access.accountMine": "viewer", // their own account; anybody's is the owner's (the handler checks)
   "access.list": "owner", "access.invite": "owner", "access.cancelInvite": "owner", "access.removeDevice": "owner", "access.setLevel": "owner", "access.removePerson": "owner", "access.signOutPerson": "owner", "access.phone": "owner",
   "access.asking": "owner", "access.letIn": "owner", "access.refuse": "owner", "access.stopAnyone": "owner", "access.bringing": "owner", // who asks to join (Q0110)
   // The server's backups (Q0065): they hold keys and sign-in data. Agents are refused in the handlers.
@@ -84,11 +84,13 @@ export const METHOD_ACCESS = {
   "voice.status": "owner", "voice.configure": "owner", "voice.transcribe": "owner",
   "cloud.consent": "viewer", // for the AI they use themselves (the handler checks which)
   // A chat is its person's own, and its agent may do what they may (Q0079). A viewer's chat reads and explains.
-  "chat.status": "viewer", "chat.send": "viewer", "chat.attachment": "viewer", "chat.history": "viewer", "chat.list": "viewer", "chat.open": "viewer", "chat.rename": "viewer", "chat.delete": "viewer", "chat.stop": "viewer", "chat.permission": "viewer", "chat.agent": "viewer", "chat.reset": "viewer", "chat.windows": "viewer", "chat.recent": "viewer",
+  "chat.status": "viewer", "chat.send": "viewer", "chat.attachment": "viewer", "chat.history": "viewer", "chat.now": "viewer", "chat.list": "viewer", "chat.open": "viewer", "chat.rename": "viewer", "chat.delete": "viewer", "chat.stop": "viewer", "chat.permission": "viewer", "chat.agent": "viewer", "chat.reset": "viewer", "chat.windows": "viewer", "chat.recent": "viewer",
   // Shared rooms (Q0122). Words are no design change, so who may only look writes them in General; a thread and files ask for
   // "editor", which the handlers check, since it hangs on the room. Whose agent may do what is checked there too.
   "rooms.list": "viewer", "rooms.read": "viewer", "rooms.write": "viewer", "rooms.remove": "viewer", "rooms.people": "viewer", "rooms.file": "viewer", "rooms.answer": "viewer", "rooms.mine": "viewer", "rooms.news": "viewer", "rooms.hint": "viewer", "rooms.watch": "viewer",
   "rooms.start": "editor", "rooms.set": "editor", "rooms.delete": "editor",
+  // Discord (Q0340): the handler asks for who started the thread, or an owner; how the server is connected is its owner's to see.
+  "rooms.discord.code": "editor", "rooms.discord.unlink": "editor", "rooms.discord.state": "owner",
   // The shared task list (Q0125): who may only look reads it. What a person may do and an agent may not is the handlers' to check.
   "tasks.list": "viewer", "tasks.get": "viewer", "tasks.changes": "viewer", "tasks.here": "viewer", "tasks.forMe": "viewer", "tasks.hint": "viewer",
   "tasks.add": "editor", "tasks.do": "editor", "tasks.mine": "editor", "tasks.next": "editor", "tasks.say": "editor",
@@ -167,7 +169,7 @@ export const LONG_WORK: ReadonlySet<string> = new Set<keyof Methods>([
 ]);
 
 /** Kept in the chats, whatever the person's level: counted as written, and refused on a full disk. */
-export const CHAT_WRITES: ReadonlySet<string> = new Set<keyof Methods>(["chat.send", "rooms.write", "rooms.start", "rooms.set", "rooms.answer", "rooms.mine"]);
+export const CHAT_WRITES: ReadonlySet<string> = new Set<keyof Methods>(["chat.send", "rooms.write", "rooms.start", "rooms.set", "rooms.answer", "rooms.mine", "rooms.discord.code"]);
 
 /** Who hears each event. One that isn't listed (a host add-on's own) goes to the owner only. */
 export const EVENT_ACCESS = {

@@ -137,7 +137,7 @@ test("an owner makes a backup in Settings and downloads it, whole or designs onl
   await owner.getByRole("button", { name: "Make a link" }).click();
   const mei = await signedIn(browser, await owner.getByLabel("Their link").inputValue());
   await mei.getByRole("button", { name: "Settings", exact: true }).click();
-  await expect(mei.getByRole("tab", { name: "People and devices" })).toBeVisible();
+  await expect(mei.getByRole("tab", { name: "Your account" })).toBeVisible();
   await expect(mei.getByRole("tab", { name: "Backups" })).toHaveCount(0);
 });
 

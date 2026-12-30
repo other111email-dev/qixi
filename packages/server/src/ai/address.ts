@@ -58,8 +58,8 @@ export interface AddressRules {
   own?: string | undefined;
 }
 
-/** The origins in QIXI_OWN_AI_ADDRESSES, separated by commas or spaces. What isn't an address is left out, and said. */
-export function allowedAddresses(env: string | undefined): string[] {
+/** The origins in a setting (QIXI_OWN_AI_ADDRESSES, QIXI_PUSH_ADDRESSES), separated by commas or spaces. What isn't an address is left out, and said. */
+export function allowedAddresses(env: string | undefined, name = "QIXI_OWN_AI_ADDRESSES"): string[] {
   return (env ?? "").split(/[\s,]+/).filter(Boolean).flatMap((a) => {
     try {
       const u = new URL(a);
@@ -67,7 +67,7 @@ export function allowedAddresses(env: string | undefined): string[] {
     } catch {
       /* below */
     }
-    console.error(`Qixi: QIXI_OWN_AI_ADDRESSES: ${a} isn't an address (like http://192.168.1.20:11434)`);
+    console.error(`Qixi: ${name}: ${a} isn't an address (like http://192.168.1.20:11434)`);
     return [];
   });
 }
@@ -176,7 +176,7 @@ function request(url: URL, init: RequestInit | undefined, how: { lookup?: Lookup
     });
     req.on("close", () => whole || reject(new Error("The connection was closed before there was an answer")));
     req.on("error", (e) => reject(e.message === REFUSED ? new Error(REFUSED) : e));
-    req.end(init?.body == null ? undefined : String(init.body));
+    req.end(init?.body == null ? undefined : init.body instanceof Uint8Array ? init.body : String(init.body));
   });
 }
 

@@ -130,7 +130,7 @@ export class KbList {
   private settingsOf = (id: string) => (this.o.settings ? join(this.o.settings, id) : join(this.o.config, "kbs", id));
 
   list(): KbEntry[] {
-    return [{ id: SHARED, name: "Shared", folder: this.o.shared, config: this.settingsOf(SHARED) }, ...this.stored.filter((k) => !k.deleted).map(this.entry)];
+    return [{ id: SHARED, name: "Global", folder: this.o.shared, config: this.settingsOf(SHARED) }, ...this.stored.filter((k) => !k.deleted).map(this.entry)];
   }
   deleted(): KbEntry[] {
     return this.stored.filter((k) => k.deleted).map(this.entry);

@@ -18,7 +18,6 @@ export const connectStep = (qixi: string, code: string, setup: string | undefine
 export const terminalAsks = (host: string, person: string): string => `Codex: ready
 Connect to ${host} as ${person}?
 (yes/no) yes
-Start by itself from now on?
-(yes/no) yes
-May Codex also use Qixi when you
-open it yourself? (yes/no) yes`;
+Start by itself from now on, when
+you sign in to this computer?
+(yes/no) yes`;

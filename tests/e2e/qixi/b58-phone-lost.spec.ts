@@ -343,8 +343,10 @@ test("the app asks whether pictures may go to a company: the message stands in t
   await goTo(p, "Schematic");
   await p.getByRole("button", { name: /^Windows:/ }).tap();
   await p.getByRole("group", { name: "Windows" }).getByRole("button", { name: "Settings" }).tap();
-  await p.getByRole("tab", { name: /^People/ }).tap();
-  await p.getByRole("button", { name: "Sign this device out" }).tap();
+  await p.getByRole("tab", { name: "Your account" }).tap();
+  await p.getByRole("button", { name: "Open your account" }).tap();
+  await p.getByRole("button", { name: "Sign out here" }).tap();
+  await p.getByRole("alertdialog", { name: "Sign out here?" }).getByRole("button", { name: "Sign out" }).tap();
   await expect(p.getByRole("heading", { name: "Sign in to Qixi" })).toBeVisible({ timeout: 60_000 });
   expect(await p.evaluate(() => Object.keys(sessionStorage).filter((k) => k.startsWith("qixi.chat")))).toEqual([]);
   await p.context().close();

@@ -1,10 +1,10 @@
 /**
- * Qixi in the Codex that the person opens themself (Qixi Q0330): only after a yes, only by Codex's own commands (`codex mcp`, read in 0.180.0's
- * codex-rs/cli/src/mcp_cmd.rs), and taken out by them again. Here Codex runs as when the person types it, with their settings and outside the
- * wall: so nothing of what a server says is in the command.
+ * Takes Qixi out of the settings of the person's own Codex, where an earlier version (0.2.0) put it on a yes. None is put in any more (Qixi Q0330): that
+ * Codex has a shell and no wall, and would read what others write in Qixi. By Codex's own commands (`codex mcp`, read in 0.180.0's
+ * codex-rs/cli/src/mcp_cmd.rs), as when the person types them: so nothing of what a server says is in the command.
  */
 import { execFile } from "node:child_process";
-import { readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync, realpathSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { findProgram, type Host } from "./agent.ts";
 import { codexFolder } from "./codex.ts";
@@ -36,17 +36,6 @@ async function has(host: Host): Promise<string[] | null | undefined> {
 }
 const same = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
 
-export async function putInCodex(host: Host, command: string[]): Promise<{ ok: boolean; says: string }> {
-  const was = await has(host);
-  if (was === undefined) return { ok: false, says: "Codex didn't say what it has already, so nothing was changed there." };
-  const mine = noted(host);
-  if (was && !same(was, command) && !(mine && same(was, mine))) return { ok: false, says: `Codex has something of its own named "${NAME}" already. It was left as it is.` };
-  // Before the change: what is in there is then never without a note of whose it is.
-  writeFileSync(join(host.own, NOTE), JSON.stringify({ command }), { mode: 0o600 });
-  await codexSays(host, ["add", NAME, "--", ...command]);
-  if (same((await has(host)) ?? [], command)) return { ok: true, says: "Codex has Qixi's tools now, in every new chat with it." };
-  return { ok: false, says: "Codex didn't take it. You can try again later: qixi-connect codex" };
-}
 function noted(host: Host): string[] | undefined {
   try {
     const c = (JSON.parse(readFileSync(join(host.own, NOTE), "utf8")) as { command?: unknown }).command;

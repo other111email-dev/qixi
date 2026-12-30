@@ -16,9 +16,10 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { type AccessAccount, type AccessAnyone, type AccessAsk, type AccessDevice, type AccessInvite, type AccessLevel, type AccessPerson, AccessRefusal, CONNECT_LIMITS, CONNECT_LINK, type OwnDevice, PERMISSION, SERVICE_NAME } from "@zhinu/core";
+import { type AccessAccount, type AccessAnyone, type AccessAsk, type AccessDevice, type AccessInvite, type AccessLevel, type AccessPerson, AccessRefusal, CONNECT_LIMITS, CONNECT_LINK, type OwnDevice, PERMISSION, SERVICE_NAME, APP_SHELL } from "@zhinu/core";
 import { z } from "zod";
 import { type Account, type Accounts, readAccounts, type ServiceAccount, writeAccounts, writeSecret } from "./accounts.ts";
+import { keepPicture, readPicture } from "./pictures.ts";
 import { severalKbs } from "../several.ts";
 import { ANYONE_HOURS, ANYONE_MOST, ASK_DAYS, ASK_KEPT_MS, type Asks, AsksFile, couldPassFor, looksLike, MAX_ASKS } from "./asks.ts";
 
@@ -67,7 +68,7 @@ const File = z.object({
   codes: z.array(z.object({ id: z.string(), hash: z.string(), person: z.string(), at: z.string(), expires: z.string(), via: z.string(), /** For Qixi Connect (Q0270): good at /computer/pair and not at /connect. */ computer: z.literal(true).optional() })).optional(),
   /** Computers whose AI answers in their person's chat (Q0270): the second secret of a program's entry in `devices`, by its id; it ends with that one. Apart from it, so a Qixi from before drops it and never takes it for a key. */
   computers: z.array(z.object({ id: z.string(), hash: z.string() })).optional(),
-  devices: z.array(z.object({ id: z.string(), hash: z.string(), person: z.string(), label: z.string(), at: z.string(), expires: z.string(), lastSeen: z.string(), program: z.boolean().optional(), called: z.string().optional(), /** With several knowledge bases (Q0117, `newDevices`). "new": signed in while another could answer for the person, and nobody has said that it is theirs. "may": it may answer. Neither: from before there were several. */ mark: z.enum(["new", "may"]).optional(), /** Which others are this person's too, as said here or in one of those. */ knows: z.array(z.string()).optional(), /** It may answer only because these were idle when it came (Q0290): until one of them knows it, it ends nothing of theirs, and an account it adds proves nothing. */ past: z.array(z.string()).optional(), /** Somebody else signed in there since: its cookie is gone, so it is idle. */ left: z.literal(true).optional(), /** The browser that made this key, or the link it came in by. */ via: z.string().optional() })),
+  devices: z.array(z.object({ id: z.string(), hash: z.string(), person: z.string(), label: z.string(), at: z.string(), expires: z.string(), lastSeen: z.string(), program: z.boolean().optional(), called: z.string().optional(), /** With several knowledge bases (Q0117, `newDevices`). "new": signed in while another could answer for the person, and nobody has said that it is theirs. "may": it may answer. Neither: from before there were several. */ mark: z.enum(["new", "may"]).optional(), /** Which others are this person's too, as said here or in one of those. */ knows: z.array(z.string()).optional(), /** It may answer only because these were idle when it came (Q0290): until one of them knows it, it ends nothing of theirs, and an account it adds proves nothing. */ past: z.array(z.string()).optional(), /** Since when it could answer for the person: as old as what showed that it is theirs. None: since it came. */ since: z.string().optional(), /** Somebody else signed in there since: its cookie is gone, so it is idle. */ left: z.literal(true).optional(), /** The browser that made this key, or the link it came in by. */ via: z.string().optional() })),
 });
 export type File = z.infer<typeof File>;
 
@@ -122,7 +123,7 @@ export function personName(raw: unknown): string {
 
 /** "Firefox on Android", from the browser's own description. */
 export function deviceLabel(userAgent: string): string {
-  const browser = /Electron\//.test(userAgent) ? "Qixi" : /Edg/.test(userAgent) ? "Edge" : /Firefox|FxiOS/.test(userAgent) ? "Firefox" : /Chrome|CriOS/.test(userAgent) ? "Chrome" : /Safari/.test(userAgent) ? "Safari" : "A browser";
+  const browser = new RegExp(APP_SHELL).test(userAgent) ? "Qixi app" : /Electron\//.test(userAgent) ? "Qixi" : /Edg/.test(userAgent) ? "Edge" : /Firefox|FxiOS/.test(userAgent) ? "Firefox" : /Chrome|CriOS/.test(userAgent) ? "Chrome" : /Safari/.test(userAgent) ? "Safari" : "A browser";
   const os = /Android/.test(userAgent) ? "Android" : /iPhone|iPad/.test(userAgent) ? "iPhone or iPad" : /Windows/.test(userAgent) ? "Windows" : /Mac OS X/.test(userAgent) ? "macOS" : /Linux/.test(userAgent) ? "Linux" : "";
   return os ? `${browser} on ${os}` : browser;
 }
@@ -261,12 +262,17 @@ export class AccessStore {
         Object.assign(p, { id: was?.id ?? randomUUID(), ...(before ? { before } : {}), ...(was?.all ? { all: true } : {}) });
       }
       if (ids?.people.length || ids?.gone.length) f.begun = true;
-      const were = f.people;
-      const out = change(f);
+      const were = f.people, before = structuredClone(f.devices);
+      // Whose time is over goes before the change: who comes by it isn't somebody who was there already.
+      if (this.several && !f.devices.every(this.alive)) {
+        f.devices = f.devices.filter(this.alive);
+        this.endLeft(f, before);
+      }
+      const had = structuredClone(f.devices), out = change(f);
       const left = were.filter((p) => !f.people.some((x) => x.id === p.id)).map((p) => ({ id: p.id!, name: p.name, ...(p.before ? { before: true } : {}) }));
       f.invites = f.invites.filter(this.alive);
       f.devices = f.devices.filter(this.alive);
-      if (this.several) this.endLeft(f, itself);
+      if (this.several) this.endLeft(f, had, itself);
       // A code ends with the browser that made it, however that went, and with its person.
       const codes = (f.codes ?? []).filter((c) => this.alive(c) && f.devices.some((d) => d.id === c.via && same(d.person, c.person)));
       if (codes.length) f.codes = codes;
@@ -380,7 +386,7 @@ export class AccessStore {
       if (to) {
         delete p.guest;
         p.level = to;
-      } else if (p.level === "owner") throw new AccessRefusal("An owner of the server is always in the shared one");
+      } else if (p.level === "owner") throw new AccessRefusal("An owner of the server is always in Global");
       else p.guest = { by, came: true, from: p.id! };
     });
     this.onChange();
@@ -475,23 +481,27 @@ export class AccessStore {
   /**
    * An account is proof of who signs in with it (Q0290) once a browser that may answer stands behind it: the one that added it, now or when it
    * went (`sure`). One from before there were several knowledge bases, or by which an owner let its person in, has no `via`. Of one whose
-   * browser is new, `apart` or unknown nobody but that browser has ever said that it is theirs: a server admin can make such a one.
+   * browser is new, `apart` or unknown nobody but that browser has ever said that it is theirs: a server admin can make such a one. Nor has
+   * anybody of one that was added in a browser while it was new, which then signed in with another account (`unsure`): somebody's link opened it.
    */
   private proves(f: File, a: Account): boolean {
     const by = f.devices.find((d) => d.id === a.via);
+    if (a.unsure) return false;
     return !a.via || !!a.sure || (!!by && by.mark !== "new" && !this.apart(f, by));
   }
+  private since = (d: File["devices"][number]) => Date.parse(d.since ?? d.at);
   /**
-   * Whether `me` mustn't end `d`: it could answer and nobody uses it, or didn't when `me` came, and it doesn't know `me`. Its person isn't
-   * there to be asked, so somebody who came meanwhile could end it, with its account. One that came while `me` was idle can't claim that.
+   * Whether `me` mustn't end `d`: it could answer and nobody uses it, or didn't when `me` came; it could before `me`, and doesn't know `me`.
+   * Its person isn't there to be asked, so somebody who came later could end it. Two that came by the person's accounts are as old as each other.
    */
-  private notByMe = (f: File, me: File["devices"][number], d: File["devices"][number]) => d !== me && this.answers(d, me.person) && !d.knows?.includes(me.id) && (!!me.past?.includes(d.id) || (this.idle(d) && !d.past?.includes(me.id)));
+  private notByMe = (f: File, me: File["devices"][number], d: File["devices"][number]) => d !== me && this.answers(d, me.person) && !d.knows?.includes(me.id) && (!!me.past?.includes(d.id) || (this.idle(d) && this.since(d) < this.since(me)));
   /** Why a browser may not end an account of its own person. */
   mayNotEnd(device: string, account: string): string | undefined {
     const f = this.read(), me = f.devices.find((d) => d.id === device), a = this.accountsNow()?.accounts.find((x) => x.id === account);
     if (!this.several || !me || !a) return undefined;
     if (me.mark === "new") return "This browser is new: first say in an earlier one of yours that it is you";
-    return (this.apart(f, me) && this.proves(f, a)) || f.devices.some((d) => (a.via === d.id || a.devices.includes(d.id)) && this.notByMe(f, me, d)) ? NOT_BY_THIS : undefined;
+    // With an account that it came by itself its person may do that; the earlier browsers that are idle stay (`unlinkAccount`).
+    return (this.apart(f, me) && this.proves(f, a)) || (!a.devices.includes(me.id) && f.devices.some((d) => d.id === a.via && this.notByMe(f, me, d))) ? NOT_BY_THIS : undefined;
   }
   /** It isn't new itself. */
   mayAnswer(device: string): boolean {
@@ -510,26 +520,56 @@ export class AccessStore {
       if (!theirs) return this.endMade(f, d.id, { me });
       if (!this.apart(f, me)) delete d.past;
       else if (d.mark === "new") d.past = [...me.past!]; // it is as good as the one that says so
+      d.since = new Date(Math.min(d.mark === "new" ? Infinity : this.since(d), this.since(me))).toISOString();
       d.mark = "may";
+      if (!this.apart(f, me)) this.sureOf(f, (a) => a.via === d.id);
       const here = new Set(f.devices.map((x) => x.id)), now = [d.id, ...(d.knows ?? [])];
       for (const x of f.devices) if (x === me || (x !== d && x.knows?.includes(me.id))) x.knows = [...new Set([...(x.knows ?? []), ...now])].filter((k) => k !== x.id && here.has(k));
     });
     this.onChange();
   }
+  /** Their person says that these accounts are theirs. `by`: the browser that says so stands behind them where the one that added them can't. */
+  private sureOf(f: File, which: (a: Account) => boolean, by?: string): boolean {
+    const all = this.accountsNow(), its = all?.accounts.filter(which) ?? [], unsure = its.filter((a) => a.unsure);
+    for (const a of unsure) {
+      delete a.unsure;
+      if (by && !this.proves(f, a)) a.via = by; // else a later no to the one that added it still ends it
+    }
+    if (unsure.length) this.saveAccounts(f, all!);
+    return its.length > 0;
+  }
+  /** The person says in a browser of theirs that an account is theirs which was added while that one, or another, was new. */
+  accountMine(device: string, account: string): void {
+    this.write((f) => {
+      const me = f.devices.find((d) => d.id === device && this.inUse(d) && !d.program), id = me && f.people.find((p) => same(p.name, me.person))?.id;
+      if (me?.mark === "new" || (me && this.apart(f, me))) throw new AccessRefusal("This browser is new: first say in an earlier one of yours that it is you");
+      if (!id || !this.sureOf(f, (a) => a.id === account && a.person === id, device)) throw new AccessRefusal("That account isn't used here any more");
+    });
+  }
   /**
    * A browser that wasn't the person's, and all that came of it: keys it made for programs, links, accounts it added, whom those signed in,
    * and so on. `me`: the one that said no; it and whom it knows stay. The account it signed in with goes too then: it is in somebody else's hands.
+   * Earlier browsers that are idle stay (`notByMe`), without that account.
    * Without `me` it only left, and browsers that aren't new stay. `accountsStay`: only its keys and links end.
    */
   private endMade(f: File, id: string, { me, accountsStay }: { me?: File["devices"][number]; accountsStay?: boolean } = {}): void {
-    const keep = me ? new Set([me.id, ...(me.knows ?? [])]) : new Set(f.devices.filter((d) => !d.program && d.mark !== "new").map((d) => d.id));
-    const gone = new Set([id]), ended = new Set<string>();
+    if (me && f.devices.some((d) => d.id === id && this.notByMe(f, me, d))) throw new AccessRefusal(NOT_BY_THIS);
+    const keep = me ? new Set([me.id, ...(me.knows ?? []), ...f.devices.filter((d) => this.notByMe(f, me, d)).map((d) => d.id)]) : this.known(f);
     let all: Accounts | undefined;
     try {
       all = readAccounts(this.dir);
     } catch (e) {
       console.error(`Qixi sign-in: ${(e as Error).message}`); // it signs nobody in, and mustn't keep the browser in
     }
+    const { gone, ended } = this.madeBy(f, id, all, keep, { me, accountsStay });
+    if (me && this.apart(f, me) && all?.accounts.some((a) => ended.has(a.id) && this.proves(f, a))) throw new AccessRefusal(NOT_BY_THIS);
+    f.devices = f.devices.filter((d) => !gone.has(d.id));
+    f.invites = f.invites.filter((i) => !i.via || !gone.has(i.via));
+    if (all && ended.size) this.saveAccounts(f, { ...all, accounts: all.accounts.filter((a) => !ended.has(a.id)) });
+  }
+  /** What came of it: the browsers, and the accounts. `keep`: browsers that stay. */
+  private madeBy(f: File, id: string, all: Accounts | undefined, keep: ReadonlySet<string>, { me, accountsStay }: { me?: File["devices"][number] | undefined; accountsStay?: boolean | undefined } = {}): { gone: Set<string>; ended: Set<string> } {
+    const gone = new Set([id]), ended = new Set<string>();
     for (let n = -1; n !== gone.size + ended.size; ) {
       n = gone.size + ended.size;
       for (const a of all?.accounts ?? []) {
@@ -538,11 +578,9 @@ export class AccessStore {
       }
       for (const d of f.devices) if (d.via && gone.has(d.via) && !keep.has(d.id)) gone.add(d.id);
     }
-    if (me && f.devices.some((d) => gone.has(d.id) && this.notByMe(f, me, d))) throw new AccessRefusal(NOT_BY_THIS);
-    f.devices = f.devices.filter((d) => !gone.has(d.id));
-    f.invites = f.invites.filter((i) => !i.via || !gone.has(i.via));
-    if (all && ended.size) this.saveAccounts(f, { ...all, accounts: all.accounts.filter((a) => !ended.has(a.id)) });
+    return { gone, ended };
   }
+  private known = (f: File) => new Set(f.devices.filter((d) => !d.program && d.mark !== "new").map((d) => d.id));
   /**
    * However a browser went (signed out, pushed out by newer ones, its account ended, its time over): nobody would be asked about it any more,
    * so nobody could end what it made. A new one's things go with it. Of another one the keys for programs and the links go, unless a browser
@@ -550,9 +588,9 @@ export class AccessStore {
    * Accounts that a new one added stay when it signs itself out, or its time is over, and nobody else could answer: they may be its person's
    * only way back (Q0290). They prove nothing then. Whom somebody else signs out goes with all.
    */
-  private endLeft(f: File, itself?: string): void {
-    this.keepProof(f);
-    const were = this.read().devices.filter((d) => d.mark), done = new Set<string>();
+  private endLeft(f: File, had: File["devices"], itself?: string): void {
+    this.keepProof(f, had);
+    const were = had.filter((d) => d.mark), done = new Set<string>();
     for (;;) {
       const d = were.find((x) => !done.has(x.id) && !f.devices.some((y) => y.id === x.id));
       if (!d) return;
@@ -569,30 +607,40 @@ export class AccessStore {
   }
 
   /** A browser that could answer went: what it added is as good as it was. */
-  private keepProof(f: File): void {
-    const went = new Set(this.read().devices.filter((d) => !d.program && d.mark !== "new" && !f.devices.some((x) => x.id === d.id) && !this.apart(f, d)).map((d) => d.id));
-    const all = went.size ? this.accountsNow() : undefined, its = all?.accounts.filter((a) => a.via && !a.sure && went.has(a.via)) ?? [];
+  private keepProof(f: File, had: File["devices"]): void {
+    const went = new Set(had.filter((d) => !d.program && d.mark !== "new" && !f.devices.some((x) => x.id === d.id) && !this.apart(f, d)).map((d) => d.id));
+    const all = went.size ? this.accountsNow() : undefined, its = all?.accounts.filter((a) => a.via && !a.sure && !a.unsure && went.has(a.via)) ?? [];
     for (const a of its) a.sure = true;
     if (its.length) this.saveAccounts(f, all!);
   }
 
   /**
-   * Whether another browser of theirs could say of one that it is them. One nobody used for long counts only for who has an account that
-   * `proves`: they need no other browser to get in as themselves. Without one it would keep each later one new, though nobody can open it.
+   * Whether something of theirs could say of a browser that it is them: another one that is in use, or an account that `proves`, with which they
+   * get in as themselves, also when none of their browsers is left: else whoever signs them out and opens a link in their name first would be
+   * the one who answers. A browser nobody used for long doesn't count: it would keep each later one new, though nobody can open it.
    */
   private othersMay(f: File, person: string, but?: string): boolean {
-    const could = f.devices.filter((d) => d.id !== but && this.answers(d, person));
-    if (could.some(this.inUse) || !could.length) return could.length > 0;
-    const id = f.people.find((p) => same(p.name, person))?.id;
-    return !!this.accountsNow()?.accounts.some((a) => a.person === id && this.proves(f, a));
+    return f.devices.some((d) => d.id !== but && this.answers(d, person) && this.inUse(d)) || this.proving(f, person).length > 0;
   }
-  /** Whether a browser that signs in may answer. `proof`: with an account that shows who it is. */
-  private answersNow(f: File, d: File["devices"][number], proof: boolean): void {
-    if (proof) delete d.past;
-    else if (d.mark !== "new" || this.othersMay(f, d.person, d.id)) return;
+  private proving(f: File, person: string, all = this.accountsNow()): Account[] {
+    const id = f.people.find((p) => same(p.name, person))?.id;
+    return id === undefined ? [] : (all?.accounts ?? []).filter((a) => a.person === id && this.proves(f, a));
+  }
+  /** Whether a browser that signs in may answer. `proof`: with an account that shows who it is; all accounts, which the caller writes. */
+  private answersNow(f: File, d: File["devices"][number], proof: Accounts | undefined): void {
+    if (proof) {
+      delete d.past;
+      // Whichever account it was: all that came by one are as old as the oldest, and later than the browser that added that.
+      const oldest = Math.min(...this.proving(f, d.person, proof).map((a) => Date.parse(a.at) + 1));
+      if (d.mark === "new") {
+        for (const a of proof.accounts) if (a.via === d.id) a.unsure = true;
+        d.since = new Date(oldest).toISOString();
+      } else if (oldest < this.since(d)) d.since = new Date(oldest).toISOString();
+    } else if (d.mark !== "new" || this.othersMay(f, d.person, d.id)) return;
     else {
       const past = f.devices.filter((x) => x !== d && this.answers(x, d.person)).map((x) => x.id);
       if (past.length) d.past = past;
+      d.since = new Date(this.now()).toISOString();
     }
     if (d.mark) d.mark = "may";
   }
@@ -606,12 +654,13 @@ export class AccessStore {
    * what others said of it and what it made, and gets a new cookie. So no second one is left behind, and it isn't new again. False: another
    * person's, or gone; one that was signed out is gone, so nothing brings back what somebody said isn't theirs.
    */
-  private renew(f: File, person: string, token: string, userAgent: string, was: string | undefined, account?: Account, proof = false): boolean {
+  private renew(f: File, person: string, token: string, userAgent: string, was: string | undefined, account?: Account, proof?: Accounts): boolean {
     const other = f.devices.find((x) => x.id === was && !x.program && !same(x.person, person));
     if (other) other.left = true; // its cookie is overwritten now: nobody can open it any more
     const d = was === undefined ? undefined : f.devices.find((x) => x.id === was && !x.program && same(x.person, person) && this.alive(x));
     if (!d) return false;
     const at = new Date(this.now()).toISOString();
+    if (d.mark !== "new") d.since ??= d.at;
     Object.assign(d, { hash: hash(token), label: deviceLabel(userAgent), at, lastSeen: at, expires: new Date(this.now() + DEVICE_DAYS * 86400_000).toISOString() });
     delete d.left;
     this.answersNow(f, d, proof);
@@ -620,7 +669,7 @@ export class AccessStore {
   }
 
   /** A browser of a person's, signed in from now on. With an account: one of the few it keeps. */
-  private addDevice(f: File, person: string, token: string, userAgent: string, account?: Account, via?: string, proof = false): void {
+  private addDevice(f: File, person: string, token: string, userAgent: string, account?: Account, via?: string, proof?: Accounts): void {
     if (account) {
       const its = f.devices.filter((d) => account.devices.includes(d.id) && this.alive(d)).sort((a, b) => a.lastSeen.localeCompare(b.lastSeen) || a.at.localeCompare(b.at));
       const out = new Set(its.slice(0, Math.max(0, its.length - MAX_ACCOUNT_DEVICES + 1)).map((d) => d.id));
@@ -642,15 +691,15 @@ export class AccessStore {
    * An account becomes a person's, in the middle of a write. One that is another person's here stays theirs; one of a
    * person who is gone is nobody's. One for each service, so what an owner sees is all there is.
    */
-  private addAccount(f: File, person: { name: string; id?: string | undefined }, account: ServiceAccount, more: (a: Account, proof: boolean) => void = () => undefined, via?: string): void {
+  private addAccount(f: File, person: { name: string; id?: string | undefined }, account: ServiceAccount, more: (a: Account, proof: Accounts | undefined) => void = () => undefined, via?: string): void {
     const all = readAccounts(this.dir), service = SERVICE_NAME[account.service], here = new Set(f.people.map((p) => p.id));
     const its = (a: Account) => a.service === account.service && a.sub === account.sub;
     const known = all.accounts.find((a) => its(a) && here.has(a.person));
     if (known && known.person !== person.id) throw new AccessRefusal(`This ${service} account is somebody else's here already. Choose another one`);
-    if (!known && all.accounts.some((a) => a.service === account.service && a.person === person.id)) throw new AccessRefusal(`${person.name} signs in with another ${service} account already. To change it, sign in without it and end that one in Settings first`);
+    if (!known && all.accounts.some((a) => a.service === account.service && a.person === person.id)) throw new AccessRefusal(`${person.name} signs in with another ${service} account already. To change it, sign in without it and end that one in Your account first`);
     const a: Account = known ?? { id: randomUUID(), service: account.service, sub: account.sub, person: person.id!, at: new Date(this.now()).toISOString(), devices: [] };
     if (account.name) a.name = account.name;
-    more(a, !!known && this.several && this.proves(f, known));
+    more(a, known && this.several && this.proves(f, known) ? all : undefined);
     if (this.several && !known && (via ?? a.devices[0])) a.via = via ?? a.devices[0]!;
     this.saveAccounts(f, { ...all, accounts: [...all.accounts.filter((x) => !its(x)), a] });
     // Somebody here now: what they asked before, or were refused, is over.
@@ -707,7 +756,7 @@ export class AccessStore {
       const person = a && f.people.find((p) => p.id === a.person);
       if (!person) return undefined;
       if (account.name) a.name = account.name;
-      const proof = this.several && this.proves(f, a), nobodys = !!a.via && !a.sure && !f.devices.some((d) => d.id === a.via);
+      const proof = this.several && this.proves(f, a) ? all : undefined, nobodys = !!a.via && !a.sure && !f.devices.some((d) => d.id === a.via);
       if (!this.renew(f, person.name, token, userAgent, was, a, proof)) this.addDevice(f, person.name, token, userAgent, a, undefined, proof);
       // The browser that added it is gone and nobody stands behind it: this one does from now on, for a yes and a no.
       if (this.several && nobodys) a.via = f.devices.find((d) => d.hash === hash(token))!.id;
@@ -723,9 +772,26 @@ export class AccessStore {
     return this.write((f) => {
       const d = f.devices.find((x) => x.id === device && this.inUse(x) && !x.program), person = d && f.people.find((p) => same(p.name, d.person));
       if (!person) throw new AccessRefusal("This browser isn't signed in any more. Sign in first, then add the account");
-      this.addAccount(f, person, account, (_a, proof) => proof && this.answersNow(f, d, true), device);
+      this.addAccount(f, person, account, (_a, proof) => proof && this.answersNow(f, d, proof), device);
       return person.name;
     });
+  }
+
+  /** After signing in with it: its picture, for the person's page (Q0300). */
+  async fetchPicture(account: ServiceAccount): Promise<void> {
+    if (account.picture) await keepPicture(this.dir, account.picture, () => readAccounts(this.dir).accounts.find((a) => isAccount(a, account))?.id);
+  }
+  /** A person's picture, of one of their accounts. */
+  picture(id: string): { data: Buffer; type: string; tag: string } | undefined {
+    try {
+      for (const a of readAccounts(this.dir).accounts) {
+        const p = a.person === id ? readPicture(this.dir, a.id) : undefined;
+        if (p) return p;
+      }
+    } catch {
+      /* without the list of accounts there is a letter */
+    }
+    return undefined;
   }
 
   /** The accounts people here sign in with. */
@@ -734,16 +800,17 @@ export class AccessStore {
     if (!all.length) return [];
     return all.flatMap((a) => {
       const p = people.find((x) => x.id === a.person);
-      return p ? [{ id: a.id, person: p.name, service: a.service, at: a.at, ...(a.name ? { name: a.name } : {}) }] : [];
+      return p ? [{ id: a.id, person: p.name, service: a.service, at: a.at, ...(a.name ? { name: a.name } : {}), ...(this.several && a.unsure ? { unsure: true as const } : {}) }] : [];
     });
   }
 
-  /** The account opens nothing from now on, and the browsers it signed in are signed out (not `keep`, the one that asks). */
+  /** The account opens nothing from now on, and the browsers it signed in are signed out (not `keep`, the one that asks, nor earlier ones of the same person that are idle). */
   unlinkAccount(id: string, keep?: string): boolean {
     const gone = this.write((f) => {
       const all = readAccounts(this.dir), a = all.accounts.find((x) => x.id === id);
       if (!a) return false;
-      f.devices = f.devices.filter((d) => d.id === keep || !a.devices.includes(d.id));
+      const me = this.several ? f.devices.find((d) => d.id === keep) : undefined;
+      f.devices = f.devices.filter((d) => d.id === keep || !a.devices.includes(d.id) || (me && this.notByMe(f, me, d)));
       this.saveAccounts(f, { ...all, accounts: all.accounts.filter((x) => x !== a) });
       return true;
     });
@@ -1251,14 +1318,20 @@ export class AccessStore {
   /** A person's own browsers, for the page in one of them; none for a new one. */
   own(device: string): OwnDevice[] {
     const f = this.read(), me = f.devices.find((d) => d.id === device);
-    if (!me || me.mark === "new") return [];
-    return f.devices.filter((d) => !d.program && this.alive(d) && same(d.person, me.person)).map((d) => ({ id: d.id, label: d.label, at: d.at, lastSeen: d.lastSeen, ...(this.idle(d) ? { idle: true as const } : {}), ...(d === me ? { current: true as const } : {}) }));
+    if (!me || !this.mayAnswer(device)) return []; // asked so: behind the front only that knows
+    const all = this.several ? this.accountsNow() : undefined;
+    /** Signed out by another one, a new browser takes the accounts that it added with it (`endLeft`). */
+    const ends = (d: File["devices"][number]) => {
+      const { ended } = d.mark === "new" ? this.madeBy(f, d.id, all, this.known(f)) : { ended: undefined };
+      return ended?.size ? { ends: all!.accounts.filter((a) => ended.has(a.id)).map((a) => a.service) } : {};
+    };
+    return f.devices.filter((d) => !d.program && this.alive(d) && same(d.person, me.person)).map((d) => ({ id: d.id, label: d.label, at: d.at, lastSeen: d.lastSeen, ...(this.idle(d) ? { idle: true as const } : {}), ...(d === me ? { current: true as const } : {}), ...ends(d) }));
   }
   /** Another browser of one's own is signed out. */
   removeOwn(device: string, id: string): void {
     const f = this.read(), me = f.devices.find((d) => d.id === device), d = f.devices.find((x) => x.id === id);
     if (!me || !d || d === me || d.program || !same(d.person, me.person)) throw new AccessRefusal("That browser isn't signed in any more");
-    if (me.mark === "new") throw new AccessRefusal("This browser is new: first say in an earlier one of yours that it is you");
+    if (!this.mayAnswer(device)) throw new AccessRefusal("This browser is new: first say in an earlier one of yours that it is you");
     if (this.several && this.notByMe(f, me, d)) throw new AccessRefusal(NOT_BY_THIS);
     this.removeDevice(id);
   }
@@ -1312,7 +1385,7 @@ export class AccessStore {
 /** Said to a browser that came while the person's earlier ones were idle, or that those don't know. */
 const NOT_BY_THIS = "That would sign out an earlier browser of yours that wasn't used for a while and doesn't know this one. Say there that this one is yours, or ask the server admin to sign it out. Not used, it ends by itself";
 /** Why "let anyone in" is refused: it puts everybody in one knowledge base, which is what several are there to avoid. */
-export const ANYONE_NOT_HERE = "This server has several knowledge bases (QIXI_SEVERAL_KBS), and letting anyone in would put strangers in the shared one. Here people are invited, each to where they belong. Nothing was changed";
+export const ANYONE_NOT_HERE = "This server has several knowledge bases (QIXI_SEVERAL_KBS), and letting anyone in would put strangers in Global. Here people are invited, each to where they belong. Nothing was changed";
 export { ANYONE_HOURS, ANYONE_MOST } from "./asks.ts";
 /** Whether two names are the same person's. */
 export const samePerson = same;

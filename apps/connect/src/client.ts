@@ -8,7 +8,7 @@ import type { Agent, Host, Look } from "./agent.ts";
 import { shown } from "./shown.ts";
 import { CONVERSATION, forgetLink, knowsConversation, rememberConversation, sameQixi, type Link } from "./store.ts";
 
-export const PROGRAM = "0.2.0";
+export const PROGRAM = "0.3.0";
 
 export class Refused extends Error {
   readonly status: number;
@@ -107,6 +107,8 @@ const wait = (ms: number, signal: AbortSignal) =>
 export function connect(o: Options): Client {
   const run = randomUUID(), { link } = o, pace = o.pace ?? { retry: 1000, tell: 500 };
   const all = new AbortController();
+  /** The last message of each chat, until its AI is gone: a stopped one takes some seconds, and the next goes on with the same conversation. */
+  const ofChat = new Map<string, Promise<void>>();
   const jobs = new Map<string, AbortController>(), seen = new Set<string>(), working = new Set<Promise<void>>();
   /** When this program began each message of the last hour. The server counts too, but it is the server that this is against. */
   let began: number[] = [];
@@ -132,7 +134,7 @@ export function connect(o: Options): Client {
     finish("ended");
   };
 
-  async function work(job: ConnectJob, stop: AbortController, tooMany: boolean) {
+  async function work(job: ConnectJob, stop: AbortController, tooMany: boolean, before: Promise<void> | undefined) {
     const said: ConnectSaid[] = [];
     let n = 0, gone = false, told = 0, wake = () => {}, last = false;
     /** One tell, again and again with the same number until it is answered. False: this job is over at Qixi. */
@@ -183,10 +185,16 @@ export function connect(o: Options): Client {
       }
     })();
     say({ type: "starting" });
+    // For the person it is over at once; the AI gets its moment to end. The place is free as soon as Qixi has heard it.
+    void telling.then(() => jobs.delete(job.id));
+    const stopped = () => say({ type: "error", kind: "stopped" });
+    stop.signal.addEventListener("abort", stopped, { once: true });
+    if (stop.signal.aborted) stopped();
+    await before;
     const agent = o.agents.find((a) => a.ai === job.ai);
     if (tooMany) say({ type: "error", kind: "failed", says: `Not started: this computer takes ${CONNECT_LIMITS.jobsPerHour} messages an hour.` });
     else if (!agent) say({ type: "error", kind: "failed", says: "Not started: it is off in Qixi Connect on this computer." });
-    else {
+    else if (!stop.signal.aborted) {
       const minutes = Math.min(CONNECT_LIMITS.jobMinutes, Number(job.minutes) > 0 ? Number(job.minutes) : CONNECT_LIMITS.jobMinutes);
       const answer = await agent
         .ask(o.host, { text: job.text, qixi: { mcp: link.mcp, key: link.key }, ms: minutes * 60_000, signal: stop.signal, say, ...(job.conversation && knowsConversation(o.dir, job.conversation) && { conversation: job.conversation }) })
@@ -209,14 +217,16 @@ export function connect(o: Options): Client {
     const stop = new AbortController();
     jobs.set(job.id, stop);
     o.log(`A message for ${job.ai === "codex" ? "Codex" : "Antigravity"}.`); // Never its words.
-    const p = work(job, stop, tooMany)
+    const p = work(job, stop, tooMany, ofChat.get(job.chat))
       .catch((e: Error) => o.log(`Something went wrong: ${e.message.replaceAll(link.key, "…").replaceAll(link.link, "…")}`))
       .finally(() => {
         jobs.delete(job.id);
         working.delete(p);
+        if (ofChat.get(job.chat) === p) ofChat.delete(job.chat);
         o.log("Finished.");
       });
     working.add(p);
+    ofChat.set(job.chat, p);
   }
 
   void (async () => {

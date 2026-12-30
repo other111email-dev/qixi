@@ -12,8 +12,7 @@ import { agy, RUNS as AGY_RUNS } from "./agy.ts";
 import { connect, endLink, pair, Refused, whose, type Status } from "./client.ts";
 import { clearUp, codex } from "./codex.ts";
 import { installed, uninstall } from "./installed.ts";
-import { passOn } from "./mcp.ts";
-import { putInCodex, takeOutOfCodex } from "./own-codex.ts";
+import { takeOutOfCodex } from "./own-codex.ts";
 import { dontStartByItself, startByItself, startsByItself, systemctl, UNIT, wontStay } from "./service.ts";
 import { setUp } from "./setup.ts";
 import { shown, shownLines } from "./shown.ts";
@@ -29,7 +28,6 @@ const HELP = `Qixi Connect: your own Codex or Antigravity answers what you write
   qixi-connect status   whether it runs and is connected
   qixi-connect run      runs in this window until Ctrl+C
   qixi-connect start    starts by itself from now on, whenever you sign in to this computer
-  qixi-connect codex    lets Codex use Qixi too when you open it yourself (codex off takes that back)
   qixi-connect stop     no longer starts by itself, and ends it now
   qixi-connect remove   ends the connection and forgets everything it kept
 
@@ -115,12 +113,20 @@ async function found(): Promise<boolean> {
 /** Its run holds the old connection, and would go on with it. */
 const RUNS = "Qixi Connect runs now. End it first (\"qixi-connect stop\", or Ctrl+C in its window), then connect again. The line you copied can still be used.";
 
+/** An entry that an earlier version made in the person's own Codex would go on with whatever is connected now (Q0330). */
+async function outOfCodex(): Promise<boolean> {
+  const out = await takeOutOfCodex(host).catch(() => false);
+  if (!out) say("Codex still has Qixi in its settings, from an earlier Qixi Connect. Take it out with: codex mcp remove qixi");
+  return out;
+}
+
 async function doPair(from?: string): Promise<boolean> {
   const p = readPairingLine(from ?? (await ask("Paste the line you copied in Qixi (AI list, My computer): ")) ?? "");
   if (!p) return say("That isn't a line from Qixi. It looks like https://…/computer#…"), false;
   const qixi = pastedAddress(p.qixi);
   if (!qixi) return say("That address isn't one of a Qixi. It must start with https:// and hold nothing unusual."), false;
   if (await running()) return say(RUNS), false;
+  await outOfCodex();
   let who: Awaited<ReturnType<typeof whose>>;
   try {
     who = await whose(qixi, p.code);
@@ -167,7 +173,7 @@ async function doRun(): Promise<number> {
   rmSync(join(dir, AGY_RUNS), { recursive: true, force: true }); // Of a run that was cut off.
   c = connect({ dir, host, link, agents: agents(), log: (s) => say(`${new Date().toTimeString().slice(0, 8)} ${s}`) });
   for (const s of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(s, () => c.stop());
-  await c.over;
+  if ((await c.over) === "ended") await outOfCodex();
   one.close();
   rmSync(door, { force: true });
   return 0;
@@ -194,18 +200,6 @@ async function first() {
 }
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
-/** What Codex starts for Qixi's tools: the installed command, or this very program in a checkout that stays. */
-const bridge = () => ((i) => (i ? [i.command, "mcp"] : wontStay(MAIN) ? undefined : [process.execPath, MAIN, "mcp"]))(installed(MAIN));
-async function doCodex(): Promise<{ ok: boolean; says: string }> {
-  const command = bridge();
-  if (!command) return { ok: false, says: `Not from here: ${wontStay(MAIN)}.` };
-  try {
-    return await putInCodex(host, command);
-  } catch (e) {
-    return { ok: false, says: (e as Error).message };
-  }
-}
-
 async function doSetup(): Promise<boolean> {
   let paused = false;
   return setUp({
@@ -227,14 +221,13 @@ async function doSetup(): Promise<boolean> {
     pair: () => doPair(given),
     start: doStart,
     dont: () => dontStartByItself(systemctl),
-    codexToo: async () => (await doCodex()).says,
   });
 }
 
 async function doRemove() {
   dontStartByItself(systemctl);
   // Whatever goes wrong with Codex, the connection is ended.
-  const out = await takeOutOfCodex(host).catch(() => false);
+  const out = await outOfCodex();
   const link = loadLink(dir);
   let told = true;
   if (link) await endLink(link).catch((e) => (told = e instanceof Refused && e.status === 401));
@@ -244,7 +237,7 @@ async function doRemove() {
   rmSync(dir, { recursive: true, force: true });
   const here = installed(MAIN);
   if (here) uninstall(here);
-  say(`Removed.${told ? "" : " Qixi couldn't be told: end it there too, in the AI list."}${out ? " Codex and Antigravity are as they were." : " Codex still has Qixi in its settings. Take it out with: codex mcp remove qixi"}`);
+  say(`Removed.${told ? "" : " Qixi couldn't be told: end it there too, in the AI list."}${out ? " Codex and Antigravity are as they were." : ""}`);
   if (here && existsSync(RULE)) say(`If you allowed bubblewrap for this, this takes it back: sudo apparmor_parser -R ${RULE} && sudo rm ${RULE}`);
 }
 
@@ -261,10 +254,4 @@ else if (command === "start") {
 } else if (command === "stop") dontStartByItself(systemctl), say((await running()) ? "It no longer starts by itself. It still runs in another window: press Ctrl+C there." : "It doesn't run, and no longer starts by itself.");
 else if (command === "remove") await doRemove();
 else if (command === "setup") process.exitCode = (await doSetup()) ? 0 : 1;
-else if (command === "mcp") await passOn(() => loadLink(dir), process.stdin, process.stdout), process.exit(0);
-else if (command === "codex") {
-  if (rest[0] === "off") say((await takeOutOfCodex(host).catch(() => false)) ? "Codex no longer has Qixi from here." : "That didn't work. Take it out with: codex mcp remove qixi");
-  else if (!loadLink(dir)) say("Not connected to a Qixi yet: run \"qixi-connect pair\"."), (process.exitCode = 1);
-  else ((r) => (say(r.says), (process.exitCode = r.ok ? 0 : 1)))(await doCodex());
-}
 else say(HELP), (process.exitCode = 2);

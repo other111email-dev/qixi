@@ -104,9 +104,9 @@ try {
   await enter();
   const before = all();
 
-  console.log("\n-- not signed in to Codex yet, then all three questions, yes");
+  console.log("\n-- not signed in to Codex yet, then both questions, yes");
   const l = await line();
-  const got = await terminal(l, [["as Tess? (yes/no)", "yes"], ["goes on by itself when it is ready", async () => (writeFileSync(join(HOME, ".codex/auth.json"), "sign-in"), "")], ["when you sign in to this computer? (yes/no)", "yes"], ["open it yourself?", "yes"]]);
+  const got = await terminal(l, [["as Tess? (yes/no)", "yes"], ["goes on by itself when it is ready", async () => (writeFileSync(join(HOME, ".codex/auth.json"), "sign-in"), "")], ["when you sign in to this computer? (yes/no)", "yes"]]);
   console.log(got.text.split("\n").slice(0, 40).map((x) => `     | ${x}`).join("\n"));
   check("the line ends well", got.code === 0 && got.text.includes("Ready. Go back to Qixi"));
   const signedIn = [...before, ".codex/auth.json 7 sign-in"].sort();
@@ -114,8 +114,11 @@ try {
   await until(async () => (await state())?.connected);
   await me.call("ai.choose", { choice: "connect" });
   check("Qixi sees the computer", await ready());
-  check("Codex's settings have the command, and what was there", /^model = "mine"\n#qixi .*"\/home\/tester\/\.local\/bin\/qixi-connect","args":\["mcp"\]/.test(readFileSync(join(HOME, ".codex/config.toml"), "utf8")), readFileSync(join(HOME, ".codex/config.toml"), "utf8"));
-  check("no secret in Codex's settings or in the program's unit", !/qixi-computer|qixi-key/.test(readFileSync(join(HOME, ".codex/config.toml"), "utf8") + readFileSync(join(HOME, ".config/systemd/user/qixi-connect.service"), "utf8")));
+  const settings = () => readFileSync(join(HOME, ".codex/config.toml"), "utf8"), MINE = "model = \"mine\"\n";
+  check("nothing is in Codex's settings that wasn't there", settings() === MINE, settings());
+  /** As 0.2.0 left it after a yes. */
+  const entry = () => (writeFileSync(join(HOME, ".codex/config.toml"), `${MINE}#qixi {"name":"qixi","enabled":true,"transport":{"type":"stdio","command":"/home/tester/.local/bin/qixi-connect","args":["mcp"]}}\n`), writeFileSync(join(HOME, ".config/qixi-connect/own-codex.json"), JSON.stringify({ command: ["/home/tester/.local/bin/qixi-connect", "mcp"] })));
+  check("no secret in the program's unit", !/qixi-computer|qixi-key/.test(readFileSync(join(HOME, ".config/systemd/user/qixi-connect.service"), "utf8")));
 
   console.log("\n-- one message");
   const a = await ask("hello there");
@@ -136,6 +139,19 @@ try {
   const twice = await terminal(l, []);
   check("it says that the code was used", twice.code === 1 && twice.text.includes("This code doesn't work"), twice.text);
   check("and what runs goes on", (await door()) && (await ready()));
+
+  console.log("\n-- an entry in Codex's settings from an earlier version");
+  entry();
+  const second = await terminal(await line(), [["as Tess? (yes/no)", "yes"], ["when you sign in to this computer? (yes/no)", "no"]]);
+  check("a second line takes it out, and a no starts nothing by itself", second.code === 0 && settings() === MINE && !existsSync(join(TRIAL, "unit.pid")) && !existsSync(join(HOME, ".config/systemd/user/qixi-connect.service")), second.text + settings());
+  await terminal("qixi-connect start");
+  check("started by hand it answers", (await ready()) && (await ask("third")).includes("third"));
+  entry();
+  for (const p of (await me.call("ai.programs", {})).programs) await me.call("ai.program.end", { id: p.id });
+  check("ended in Qixi: it is out there too", await until(() => settings() === MINE && !existsSync(join(HOME, ".config/qixi-connect/link.json"))), settings());
+  const anew = await terminal(await line(), [["as Tess? (yes/no)", "yes"], ["when you sign in to this computer? (yes/no)", "yes"]]);
+  check("and a new line connects again", anew.code === 0 && (await ready()));
+  entry();
 
   console.log("\n-- uninstall");
   const gone = await terminal("qixi-connect remove");
@@ -181,9 +197,9 @@ try {
   check("the server gone between the question and the yes: said, and not connected", half.code === 1 && half.text.includes("can't be reached") && !existsSync(join(HOME, ".config/qixi-connect/link.json")), half.text);
   await serverOn();
   await enter();
-  const then = await terminal(await line(), [["as Tess? (yes/no)", "yes"], ["(yes/no)", "no"], ["(yes/no)", "no"]]);
-  check("a new line then works, and two times no starts nothing", then.code === 0 && !existsSync(join(TRIAL, "unit.pid")) && !readFileSync(join(HOME, ".codex/config.toml"), "utf8").includes("qixi"), then.text);
-  await installed("two times no");
+  const then = await terminal(await line(), [["as Tess? (yes/no)", "yes"], ["(yes/no)", "no"]]);
+  check("a new line then works, and a no starts nothing", then.code === 0 && !existsSync(join(TRIAL, "unit.pid")) && !readFileSync(join(HOME, ".codex/config.toml"), "utf8").includes("qixi"), then.text);
+  await installed("a no");
 } catch (e) {
   check("the trial went through", false, (e as Error).stack);
 } finally {

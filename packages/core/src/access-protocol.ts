@@ -37,7 +37,7 @@ export interface AccessDevice {
 }
 
 /** One of a person's own browsers, for them. */
-export type OwnDevice = Pick<AccessDevice, "id" | "label" | "at" | "lastSeen" | "idle"> & { current?: true };
+export type OwnDevice = Pick<AccessDevice, "id" | "label" | "at" | "lastSeen" | "idle"> & { current?: true; /** Accounts that were linked there while it was new: signing it out ends them too (Q0290). */ ends?: SignInService[] };
 
 /** Services whose accounts people can sign in with, where the owner set one up (Q0106). */
 export const SIGN_IN_SERVICES = ["google", "github"] as const;
@@ -51,6 +51,8 @@ export interface AccessAccount {
   service: SignInService;
   name?: string;
   at: string;
+  /** Added in a browser while that was new (Q0290): its person hasn't said yet that it is theirs. */
+  unsure?: true;
 }
 
 /** An account at such a service that asks to join (Q0110). It reaches nothing here until an owner says yes. */
@@ -98,6 +100,8 @@ export interface AccessMe {
   backups?: boolean;
   /** The person's own browsers, with idle ones, the one that asks last seen now (`access.me`, not `hello`). None in one that is new: it isn't told of them there. */
   devices?: OwnDevice[];
+  /** Where this server has their picture (`access.me`, not `hello`); none: a letter (Q0300). */
+  picture?: string;
   /** The person's own accounts at Google or GitHub, and the services this Qixi offers (`access.me`, not `hello`). */
   accounts?: AccessAccount[];
   services?: SignInService[];
@@ -146,6 +150,8 @@ export interface AccessMethods {
   "access.removeDevice": { params: { id: string }; result: null };
   /** Sign another browser of one's own out (Q0290). */
   "access.signOutOwn": { params: { id: string }; result: null };
+  /** An `unsure` account is one's own. */
+  "access.accountMine": { params: { id: string }; result: null };
   /** End signing in with an account: a person their own, an owner anybody's. The browsers it signed in are signed out, but for the one that asks. */
   "access.unlink": { params: { id: string }; result: null };
   "access.setLevel": { params: { person: string; level: AccessLevel }; result: null };
@@ -167,6 +173,9 @@ export interface AccessMethods {
 }
 
 const RANK: Record<AccessLevel, number> = { viewer: 0, editor: 1, owner: 2 };
+
+/** A picture's address, if it is one of this Qixi's own: no page of ours asks another site for one (Q0291). */
+export const sameSitePicture = (at: string | undefined): string | undefined => (at && /^\/(?![/\\])/.test(at) ? at : undefined);
 
 /** Whether `level` includes what `needed` may do. */
 export function accessAllows(level: AccessLevel, needed: AccessLevel): boolean {

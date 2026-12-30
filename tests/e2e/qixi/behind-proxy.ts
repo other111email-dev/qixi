@@ -5,10 +5,10 @@
  */
 import { execFileSync, spawn } from "node:child_process";
 import { cpSync, existsSync } from "node:fs";
-import { type IncomingMessage, request } from "node:http";
-import { createServer } from "node:https";
+import { type IncomingHttpHeaders, type IncomingMessage, request, type ServerResponse } from "node:http";
+import { createServer, type Server } from "node:https";
 import { join } from "node:path";
-import { type Browser, chromium, expect } from "@playwright/test";
+import { type Browser, chromium } from "@playwright/test";
 import { selfSignedCert } from "../../../packages/server/src/lan.ts";
 import { endServer } from "../end-server.ts";
 import { e2eTmp } from "../run-tmp.ts";
@@ -34,10 +34,21 @@ export interface ServerBehindProxy {
 }
 
 /** What a proxy sends on: the Host as asked, and who asked. */
-const passOn = (req: IncomingMessage) => ({ ...req.headers, "x-forwarded-for": "203.0.113.9", "x-forwarded-proto": "https", "x-forwarded-host": String(req.headers.host) });
+const passOn = (req: IncomingMessage, change: (h: IncomingHttpHeaders) => IncomingHttpHeaders) => ({ ...change(req.headers), "x-forwarded-for": "203.0.113.9", "x-forwarded-proto": "https", "x-forwarded-host": String(req.headers.host) });
 
-/** Qixi on `port` over a throwaway copy of the knowledge base, the proxy on `port + 1`. `program`: another one than Qixi's own start. */
-export async function serverBehindProxy(port: number, extra: NodeJS.ProcessEnv = {}, program = "apps/qixi/src/main.ts"): Promise<ServerBehindProxy> {
+/** `behindProxy` with a browser that knows it. `workers`: it also takes a service worker from there, which Chromium doesn't with a certificate made here. */
+export async function serverBehindProxy(port: number, extra: NodeJS.ProcessEnv = {}, program?: string, workers = false): Promise<ServerBehindProxy> {
+  const s = await behindProxy(port, extra, program);
+  const browser = await chromium.launch({ args: [`--host-resolver-rules=MAP ${NAME} 127.0.0.1`, ...(workers ? ["--ignore-certificate-errors"] : [])] });
+  return { ...s, browser, stop: async () => (await browser.close(), s.stop()) };
+}
+
+/**
+ * Qixi on `port` over a throwaway copy of the knowledge base, the proxy on `port + 1`. `program`: another one than Qixi's own
+ * start. `tls`: a certificate for qixi.test; `change`: what the proxy does to what a browser sends; `answer`: true when it answered itself.
+ */
+export async function behindProxy(port: number, extra: NodeJS.ProcessEnv = {}, program = "apps/qixi/src/main.ts", o: { tls?: { key: string; cert: string }; change?: (h: IncomingHttpHeaders) => IncomingHttpHeaders; answer?: (req: IncomingMessage, res: ServerResponse) => boolean } = {}): Promise<Omit<ServerBehindProxy, "browser"> & { front: Server }> {
+  const change = o.change ?? ((h) => h);
   const tmp = e2eTmp("server-"), ws = join(tmp, "kb");
   cpSync(join(REPO, "fixtures/niulang/ecc83-kb"), ws, { recursive: true });
   const base = `https://${NAME}:${port + 1}`, config = join(tmp, "config");
@@ -47,14 +58,16 @@ export async function serverBehindProxy(port: number, extra: NodeJS.ProcessEnv =
   const server = spawn(process.execPath, [program], { cwd: REPO, env, stdio: ["ignore", "pipe", "pipe"] });
   for (const s of [server.stdout!, server.stderr!]) s.on("data", (d) => (log += d));
   const status = () => new Promise<number>((ok) => request({ host: "127.0.0.1", port, path: "/api/whoami", headers: { host: `${NAME}:${port + 1}` } }, (r) => (r.resume(), ok(r.statusCode ?? 0))).on("error", () => ok(0)).end());
-  await expect.poll(async () => (server.exitCode === null ? await status() : log), { timeout: 90_000 }).toBe(403).catch((e) => {
+  for (const until = Date.now() + 90_000; (await status()) !== 403; await new Promise((ok) => setTimeout(ok, 200))) {
+    if (server.exitCode === null && Date.now() < until) continue;
     server.kill();
-    throw e;
-  });
+    throw new Error(`The server didn't start:\n${log}`);
+  }
 
-  const { key, cert } = selfSignedCert([NAME], ["127.0.0.1"]);
+  const { key, cert } = o.tls ?? selfSignedCert([NAME], ["127.0.0.1"]);
   const front = createServer({ key, cert }, (req, res) => {
-    const up = request({ host: "127.0.0.1", port, path: req.url, method: req.method, headers: passOn(req) }, (r) => {
+    if (o.answer?.(req, res)) return;
+    const up = request({ host: "127.0.0.1", port, path: req.url, method: req.method, headers: passOn(req, change) }, (r) => {
       res.writeHead(r.statusCode ?? 502, r.headers);
       r.pipe(res);
     });
@@ -62,7 +75,7 @@ export async function serverBehindProxy(port: number, extra: NodeJS.ProcessEnv =
     req.pipe(up);
   });
   front.on("upgrade", (req, socket, head) => {
-    const up = request({ host: "127.0.0.1", port, path: req.url, headers: passOn(req) });
+    const up = request({ host: "127.0.0.1", port, path: req.url, headers: passOn(req, change) });
     sockets.add(socket);
     socket.on("close", () => sockets.delete(socket)).on("error", () => up.destroy());
     up.on("error", () => socket.destroy());
@@ -78,14 +91,12 @@ export async function serverBehindProxy(port: number, extra: NodeJS.ProcessEnv =
     up.end();
   });
   await new Promise<void>((ok) => front.listen(port + 1, "127.0.0.1", ok));
-  const browser = await chromium.launch({ args: [`--host-resolver-rules=MAP ${NAME} 127.0.0.1`] });
   return {
-    base, config, browser,
+    base, config, front,
     log: () => log,
     invite: (name, level) => /https:\S+\/sign-in#[\w-]{43}/.exec(execFileSync(process.execPath, ["packages/cli/src/main.ts", "people", "invite", name, "--as", level, "--url", base], { cwd: REPO, env, encoding: "utf8" }))![0],
     people: (args, typed = "") => execFileSync(process.execPath, ["packages/cli/src/main.ts", "people", ...args], { cwd: REPO, env, encoding: "utf8", input: typed }),
     stop: async () => {
-      await browser.close();
       for (const s of sockets) s.destroy();
       front.close();
       await endServer(server);

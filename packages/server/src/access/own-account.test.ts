@@ -119,23 +119,25 @@ it("while the person's browser is idle, a stranger's can't end it, its account o
   expect(b.told(first)).toEqual([more]);
 });
 
-it("a no to an idle one the asker is known to works, and one that ends an idle one by the way doesn't", () => {
+it("a no that ends an account leaves an earlier browser that is idle; to one the asker is known to it works", () => {
   const { clock, store, link, sign, services } = set(), laptop = link(), phone = link();
   store.linkAccount(laptop, OWN);
-  const tablet = sign(OWN), old = sign(OWN);
+  const tablet = sign(OWN);
+  sign(OWN);
   clock.t += IDLE / 2;
   for (const d of [phone, tablet]) store.seen(d);
   clock.t += IDLE / 2 + DAY;
   link(tablet), sign(OWN, phone);
-  // The account that signed the phone in signed the idle ones in too.
-  expect(() => store.answerNewDevice(tablet, phone, false)).toThrow(/doesn't know this one/);
-  expect(services()).toEqual(["google"]);
-  link(old);
-  store.answerNewDevice(old, tablet, true);
+  // The account that signed the phone in goes, with what else came by it; the laptop was there before it.
+  store.answerNewDevice(tablet, phone, false);
+  expect([services(), store.list().devices.map((d) => d.id).sort()]).toEqual([[], [laptop, tablet].sort()]);
+  expect(() => store.answerNewDevice(tablet, laptop, false)).toThrow(/doesn't know this one/);
+  link(laptop);
+  store.answerNewDevice(laptop, tablet, true);
   clock.t += IDLE;
   link(tablet);
-  store.answerNewDevice(tablet, old, true);
-  expect(store.list().devices.find((d) => d.id === old)?.idle).toBe(true);
+  store.answerNewDevice(tablet, laptop, false);
+  expect(store.list().devices.map((d) => d.id)).toEqual([tablet]);
 });
 
 it("signing a new browser out says what ends with it; the only owner is kept from it, and can do what it says", async () => {
@@ -223,4 +225,128 @@ it("a window that stays open keeps its browser in use, however long nobody loads
   for (let i = 0; i <= IDLE_DAYS + 1; i++) (clock.t += DAY, gate.onChange());
   expect([!!store.byDevice(laptop), store.byDevice(other), closed.mock.calls.length]).toEqual([true, undefined, 0]);
   s.close();
+});
+
+it("the only owner's only browser is new and its 90 days are over: the account it added goes on signing in, again and again", () => {
+  const { clock, store, link, sign, may, services } = set("owner"), laptop = link(), phone = link();
+  store.linkAccount(phone, OWN);
+  store.removeDevice(laptop);
+  clock.t += DEVICE_DAYS * DAY;
+  // Nothing was written meanwhile: this sign-in is what notices that the time is over.
+  expect([may(sign(OWN)), services()]).toEqual([[true], ["google"]]);
+  expect(may(sign(OWN))).toEqual([true]);
+});
+
+it("an admin who signs the person out and comes in their name is new, and the person can say no when they are back", () => {
+  for (const by of ["no", "own list", "unlink"]) {
+    const { store, handlers, link, sign, may, told, services, by: from } = set(), laptop = link();
+    store.linkAccount(laptop, OWN);
+    store.removeDevice(laptop);
+    const first = link();
+    store.linkAccount(first, FOREIGN);
+    const second = sign(FOREIGN);
+    sign(FOREIGN, first);
+    // As themselves in the same browser: that entry is idle at once.
+    store.redeem(store.invite({ person: "Adam", level: "editor", by: "x" }).code, "x", undefined, first);
+    const back = sign(OWN);
+    expect([by, may(first, second, back), told(back).sort()]).toEqual([by, [false, false, true], [first, second].sort()]);
+    if (by === "no") store.answerNewDevice(back, second, false);
+    else if (by === "own list") handlers["access.signOutOwn"]({ id: first }, from(back));
+    else handlers["access.unlink"]({ id: store.accounts().find((a) => a.service === "github")!.id }, from(back));
+    expect([by, services()]).toEqual([by, ["google"]]);
+    expect(store.signInWith(FOREIGN, "x")).toBeUndefined();
+  }
+});
+
+it("somebody got into the person's account: their no ends it and what it signed in, and spares an earlier browser that is idle", () => {
+  for (const trick of [false, true]) {
+    const { clock, store, handlers, link, sign, by, services } = set(), laptop = link();
+    clock.t += DAY;
+    store.linkAccount(laptop, OWN);
+    sign(OWN, laptop);
+    clock.t += IDLE;
+    const phone = sign(OWN), thief = sign(OWN);
+    // The thief can't end the idle one, nor as they end the account.
+    expect(() => store.answerNewDevice(thief, laptop, false)).toThrow();
+    expect(() => handlers["access.signOutOwn"]({ id: laptop }, by(thief))).toThrow(/doesn't know this one/);
+    // Signed in as somebody else there, the thief's entry is idle too: that protects nobody who came by the same account.
+    if (trick) store.redeem(store.invite({ person: "Adam", level: "editor", by: "x" }).code, "x", undefined, thief);
+    store.answerNewDevice(phone, thief, false);
+    expect([trick, services(), store.list().devices.filter((d) => d.person === "Mei").map((d) => d.id).sort()]).toEqual([trick, [], [laptop, phone].sort()]);
+  }
+  const { clock, store, handlers, link, sign, by, services } = set(), laptop = link();
+  clock.t += DAY;
+  store.linkAccount(laptop, OWN);
+  sign(OWN, laptop);
+  clock.t += IDLE;
+  const phone = sign(OWN);
+  handlers["access.unlink"]({ id: store.accounts()[0]!.id }, by(phone));
+  expect([services(), store.list().devices.map((d) => d.id).sort()]).toEqual([[], [laptop, phone].sort()]);
+});
+
+it("who could only come because the earlier ones were idle can't end an account by saying no to a browser it signed in", () => {
+  const { clock, store, link, sign, services } = set(), laptop = link();
+  clock.t += IDLE;
+  const stranger = link();
+  link(laptop);
+  store.linkAccount(laptop, OWN);
+  const phone = sign(OWN);
+  expect(() => store.answerNewDevice(stranger, phone, false)).toThrow(/doesn't know this one/);
+  expect(services()).toEqual(["google"]);
+});
+
+it("signing in with one's own account in a browser that somebody's link opened doesn't make what was added there one's own", () => {
+  for (const how of ["the person says so", "a yes from another", "nobody"]) {
+    const { store, handlers, link, sign, may, by } = set(), laptop = link();
+    store.linkAccount(laptop, OWN);
+    const other = link();
+    store.linkAccount(other, FOREIGN);
+    const { id } = store.accounts().find((a) => a.service === "github")!;
+    expect(() => handlers["access.accountMine"]({ id }, by(other))).toThrow(/This browser is new/);
+    sign(OWN, other);
+    expect([may(other, sign(FOREIGN)), store.accounts().find((a) => a.id === id)!.unsure]).toEqual([[true, false], true]);
+    if (how === "the person says so") handlers["access.accountMine"]({ id }, by(other));
+    if (how === "a yes from another") store.answerNewDevice(laptop, other, true);
+    if (how === "nobody") store.removeDevice(other); // gone, it vouches for nothing either
+    expect([how, may(sign(FOREIGN)), store.accounts().find((a) => a.id === id)?.unsure]).toEqual([how, [how !== "nobody"], how === "nobody" ? true : undefined]);
+  }
+});
+
+it("an account is one's own by saying so also when the browser that added it is gone", () => {
+  const { store, handlers, link, sign, may, by } = set(), laptop = link();
+  store.linkAccount(laptop, OWN);
+  const other = link();
+  store.linkAccount(other, FOREIGN);
+  const { id } = store.accounts().find((a) => a.service === "github")!;
+  sign(OWN, other);
+  store.removeDevice(other);
+  expect(may(sign(FOREIGN))).toEqual([false]);
+  handlers["access.accountMine"]({ id }, by(laptop));
+  expect(may(sign(FOREIGN))).toEqual([true]);
+});
+
+it("a yes to an account by mistake: a no to the browser that added it still ends both", () => {
+  const { store, handlers, link, sign, by, services } = set(), laptop = link();
+  store.linkAccount(laptop, OWN);
+  const other = link();
+  store.linkAccount(other, FOREIGN);
+  sign(OWN, other);
+  handlers["access.accountMine"]({ id: store.accounts().find((a) => a.service === "github")!.id }, by(laptop));
+  store.answerNewDevice(laptop, other, false);
+  expect(services()).not.toContain("github");
+});
+
+it("a person is told which linked accounts end with another browser, and just those do", () => {
+  const { store, handlers, link, by, services } = set(), laptop = link(), phone = link();
+  store.linkAccount(phone, OWN); // while the phone was new
+  const ends = () => (handlers["access.me"]({}, by(laptop)) as AccessMe).devices!.map((d) => [d.id, d.ends]);
+  expect([ends(), services()]).toEqual([[[laptop, undefined], [phone, ["google"]]], ["google"]]);
+  store.answerNewDevice(laptop, phone, true);
+  const third = link();
+  store.linkAccount(third, FOREIGN);
+  expect(ends()).toEqual([[laptop, undefined], [phone, undefined], [third, ["github"]]]);
+  handlers["access.signOutOwn"]({ id: phone }, by(laptop));
+  expect(services()).toEqual(["github", "google"]);
+  handlers["access.signOutOwn"]({ id: third }, by(laptop));
+  expect(services()).toEqual(["google"]);
 });

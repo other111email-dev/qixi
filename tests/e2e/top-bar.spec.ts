@@ -8,6 +8,7 @@ import { expect, test } from "@playwright/test";
 import { type Actor, connectSession } from "@zhinu/core";
 import { addonsOn, offReason } from "./features.ts";
 import { removeNewChats } from "./chat-clean.ts";
+import { accountButton, leavesRow } from "./account-menu.ts";
 
 // This spec sends to a model: its chats go after each test, so the next spec on the worker opens no leftover chat (s3).
 removeNewChats();
@@ -40,24 +41,21 @@ test("the bar groups the work on the left and the rest on the right; no Live: te
 test.describe("the session map in Settings", () => {
   test.skip(!addonsOn("session-map"), offReason("session-map"));
 
-  test("the marker is plain with no cloud model, warns with one, and opens the map in Settings", async ({ page }) => {
+  test("the account's menu says whether something leaves, and opens the map in Settings", async ({ page }) => {
     const c = await connectSession(RPC, ben, WebSocket as never);
     const was = (await c.call("chat.status", {})).config;
     try {
       await c.call("chat.configure", { config: { provider: "openai-compatible", model: "qwen3-coder", baseUrl: "http://localhost:11434/v1" } });
       await page.goto("/?design=fixture/rc_filter");
-      // One pill for the connection and what leaves (batch 26 d5a): "local" plain, "online" warns; words, no emoji.
-      const marker = page.locator("header.bar .conn-pill");
-      await expect(marker).toBeVisible({ timeout: 15_000 });
-      await expect(marker).toHaveClass(/conn-live/);
-      await expect(marker).not.toHaveClass(/out/);
-      await expect(marker.locator(".conn-where")).toHaveText("local");
-      await expect(marker).toContainText("Ben");
-      await expect(page.getByRole("button", { name: "Ben, local. What leaves this computer: open the session map in Settings", exact: true })).toBeVisible();
+      // A row of the round button's menu (Qixi Q0291); its second line says it in words.
+      await expect(accountButton(page)).toBeVisible({ timeout: 15_000 });
+      await expect(accountButton(page)).toHaveAccessibleName("Ben, your account");
+      const marker = await leavesRow(page);
+      await expect(marker).toContainText("What leaves this computer…");
+      await expect(marker).toContainText("Nothing does now");
 
       await c.call("chat.configure", { config: { provider: "anthropic", model: "claude-opus-5-5" } });
-      await expect(marker).toHaveClass(/out/, { timeout: 20_000 });
-      await expect(marker.locator(".conn-where")).toHaveText("online");
+      await expect(marker).toContainText("Something does now", { timeout: 20_000 });
 
       await marker.click();
       const settings = page.getByRole("tabpanel", { name: "Session map" });

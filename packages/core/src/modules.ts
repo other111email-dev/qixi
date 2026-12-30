@@ -161,7 +161,7 @@ export const ADDON_MODULES: ModuleManifest[] = [
   },
   {
     id: "rooms", name: "Shared rooms", description: "In the Chat window, beside your own chats: a room for everybody on this server and threads in the knowledge base, where people and their own agents write to each other and pass files on; and the knowledge base's list of tasks, for both.",
-    depends: [], decisions: ["Q0122", "Q0125"],
+    depends: [], decisions: ["Q0122", "Q0125", "Q0340"],
     why: "For Qixis with several people, or people with agents of their own; somebody alone needs none of it, and sees none of it until somebody writes.",
     methods: ["rooms.", "tasks."], events: ["rooms", "tasks"], cli: [], panels: ["chat:rooms"],
     knowledge: { kinds: [], paths: ["chat/rooms/", "chat/tasks/"] },

@@ -18,6 +18,9 @@ ExecStart=${[node, main, "run", ...more].map(word).join(" ")}
 Restart=on-failure
 RestartSec=10
 UMask=0077
+# Its end is told to Qixi Connect alone, which ends the AI gently; what is left after that is ended too.
+KillMode=mixed
+TimeoutStopSec=20
 
 [Install]
 WantedBy=default.target

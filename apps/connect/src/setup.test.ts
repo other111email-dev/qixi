@@ -9,7 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { setupLine } from "../../../packages/core/src/connect-protocol.ts";
 import { buildConnect } from "../../qixi/src/build-connect.ts";
 import { computer } from "../test/stand-ins.ts";
-import { putInCodex, takeOutOfCodex } from "./own-codex.ts";
+import { takeOutOfCodex } from "./own-codex.ts";
 import { setUp, type Steps } from "./setup.ts";
 
 const ROOT = fileURLToPath(new URL("../../..", import.meta.url)), CODE = "abcd-efgh-jkmn";
@@ -30,22 +30,21 @@ describe("after the line", () => {
       say: (x = "") => void did.push(`say ${x.trim()}`), yes: async (q) => (did.push(`ask ${q.trim()}`), answers.shift() ?? false),
       look: async () => ((r) => ({ ready: r, says: r ? "Codex: ready" : "Codex: not found" }))(looks++ >= readyAfter),
       pause: async () => true, goOn: () => void did.push("goOn"), pair: async () => (did.push("pair"), true),
-      start: () => (did.push("start"), true), dont: () => void did.push("dont"), codexToo: async () => (did.push("codex"), "Codex has it."), wait: async () => void did.push("wait"), ...more,
+      start: () => (did.push("start"), true), dont: () => void did.push("dont"), wait: async () => void did.push("wait"), ...more,
     };
     return { s, did };
   }
-  it("asks two things, and does only what was agreed to", async () => {
-    const both = steps(0, [true, true]);
-    expect(await setUp(both.s)).toBe(true);
-    expect(both.did.filter((d) => !d.startsWith("say"))).toEqual(["pair", expect.stringMatching(/^ask Start by itself/), expect.stringMatching(/^ask May Codex also use Qixi/), "codex", "start"]);
-    const none = steps(0, [false, false]);
+  it("asks once more after the connection, and does only what was agreed to", async () => {
+    const yes = steps(0, [true]);
+    expect(await setUp(yes.s)).toBe(true);
+    expect(yes.did.filter((d) => !d.startsWith("say"))).toEqual(["pair", expect.stringMatching(/^ask Start by itself/), "start"]);
+    const none = steps(0, [false]);
     await setUp(none.s);
-    expect(none.did).not.toContain("codex");
     expect(none.did).not.toContain("start");
     expect(none.did).toContain("dont"); // also when an earlier yes made it start by itself
   });
   it("without Codex it connects first, since the code ends, and goes on by itself when Codex is there", async () => {
-    const { s, did } = steps(3, [true, false]);
+    const { s, did } = steps(3, [true]);
     expect(await setUp(s)).toBe(true);
     expect(did.indexOf("pair")).toBeLessThan(did.indexOf("wait"));
     expect(did.filter((d) => d === "wait")).toHaveLength(3);
@@ -58,26 +57,26 @@ describe("after the line", () => {
   });
 });
 
-describe("Qixi in the person's own Codex", { timeout: 30_000 }, () => {
-  const COMMAND = ["/home/x/.local/bin/qixi-connect", "mcp"];
-  it("is put in by Codex's own command and taken out again, and the rest of its settings stays", async () => {
-    const c = computer(), at = join(c.home, ".codex/config.toml");
+describe("an entry that 0.2.0 made in the person's own Codex", { timeout: 30_000 }, () => {
+  const COMMAND = ["/home/x/.local/bin/qixi-connect", "mcp"], entry = (transport: object) => `#server ${JSON.stringify({ name: "qixi", enabled: true, transport })}\n`;
+  const left = (c: ReturnType<typeof computer>, transport: object) => {
     mkdirSync(c.own, { recursive: true });
-    expect(await putInCodex(c, COMMAND)).toMatchObject({ ok: true });
-    expect(await putInCodex(c, COMMAND)).toMatchObject({ ok: true });
-    expect(readFileSync(at, "utf8")).toMatch(/^\[mcp_servers.other\]\n#server .*"qixi".*\n$/);
-    expect(readFileSync(at, "utf8")).not.toMatch(/key|qixi-computer/i);
+    writeFileSync(join(c.home, ".codex/config.toml"), `[mcp_servers.other]\n${entry(transport)}`);
+    writeFileSync(join(c.own, "own-codex.json"), JSON.stringify({ command: COMMAND }));
+  };
+  it("is taken out by Codex's own command, and the rest of its settings stays", async () => {
+    const c = computer();
+    left(c, { type: "stdio", command: COMMAND[0], args: ["mcp"] });
     expect(await takeOutOfCodex(c)).toBe(true);
-    expect(readFileSync(at, "utf8")).toBe("[mcp_servers.other]\n");
+    expect(readFileSync(join(c.home, ".codex/config.toml"), "utf8")).toBe("[mcp_servers.other]\n");
+    expect(existsSync(join(c.own, "own-codex.json"))).toBe(false);
     expect(readdirSync(join(c.home, ".codex")).sort()).toEqual(["AGENTS.md", "auth.json", "config.toml", "sessions", "skills"]);
   });
-  it("one that the person made themself is never replaced or taken out", async () => {
-    const c = computer(), at = join(c.home, ".codex/config.toml"), theirs = `#server ${JSON.stringify({ name: "qixi", enabled: true, transport: { type: "streamable_http", url: "https://a.test/mcp" } })}\n`;
-    mkdirSync(c.own, { recursive: true });
-    writeFileSync(at, theirs);
-    expect((await putInCodex(c, COMMAND)).says).toContain("already");
+  it("one that the person made themself is left alone", async () => {
+    const c = computer(), theirs = { type: "streamable_http", url: "https://a.test/mcp" };
+    left(c, theirs);
     expect(await takeOutOfCodex(c)).toBe(true);
-    expect(readFileSync(at, "utf8")).toBe(theirs);
+    expect(readFileSync(join(c.home, ".codex/config.toml"), "utf8")).toContain(entry(theirs));
   });
 });
 
