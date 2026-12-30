@@ -7,9 +7,11 @@
 import { AI_SPAN_NAMES, type AiChoice, aiFullText, type AiMine, type AiOwnKind, type AiSpan, aiUntilText, type AiUse, type ChatStatus, type SessionClient } from "@zhinu/core";
 import { type Dispatch, type FormEvent, type ReactNode, type SetStateAction, useCallback, useEffect, useRef, useState } from "react";
 import { type AiFollower, followAi } from "./follow-ai.ts";
+import { onAiList } from "../account/account-open.ts";
 import { NO_CONNECTION, plainError } from "../plain-error.ts";
 import { phoneLayout } from "../shell/narrow.ts";
 import { phoneSide } from "../shell/phone-side.ts";
+import { onChatStarts, openAddAi } from "../add-ai/open.ts";
 import { Gemini, GEMINI_FREE } from "./Gemini.tsx";
 import { geminiAway } from "./gemini-away.ts";
 import { isOwner } from "./is-owner.ts";
@@ -34,7 +36,7 @@ export interface ChatAi {
   /** The list over the chat is open: from the start for somebody without an AI, else after a click on the AI's name under the box. */
   open: boolean;
   setOpen: Dispatch<SetStateAction<boolean>>;
-  /** The short list, for a phone: the server's AIs, Gemini where there are none of those or it is set up (Q0210), and one's own agent for whoever has chosen it (it is set up on a computer). Another key of one's own needs the whole list. */
+  /** The short list, for a phone: the server's AIs, Gemini where it is set up or was begun (Q0210), and one's own agent for whoever has chosen it (it is set up on a computer). Another key of one's own needs the whole list. */
   short: AiShort[];
   /** While the chat can't answer: one of the server's AIs that could, to change to with the message in the box. */
   instead: AiShort | undefined;
@@ -60,11 +62,14 @@ export function useChatAi(client: Client | undefined, failed?: (e: Error) => voi
   }, [client]);
   const setMine = useCallback((m: AiMine) => on.current?.set(m), []);
   const again = useCallback(() => on.current?.again(), []);
+  useEffect(() => onChatStarts(() => setOpen(false)), []);
   // Opened when it becomes needed, and then left to the person: picking one doesn't close it before they are done.
   const needed = (!isOwner(client) && (missing !== undefined || (!!mine && needsList(mine)))) || (mine?.choice === "own:gemini" && !mine.ready);
   useEffect(() => {
     if (needed) setOpen(true);
   }, [needed]);
+  // Asked for from somewhere else (Your account, "Add an AI…").
+  useEffect(() => onAiList(() => setOpen(true)), []);
   // Back from Google's page on a phone that has loaded Qixi anew: the steps stand in the Chat window, which is another one then.
   const half = mine ? mine.choice === "own:gemini" && !mine.ready : undefined;
   useEffect(() => {
@@ -90,7 +95,7 @@ export function useChatAi(client: Client | undefined, failed?: (e: Error) => voi
       const why = plainError(e);
       return { answers: false, why: why === NO_CONNECTION ? `Not chosen. ${why}` : why };
     })) });
-  const short = !mine ? [] : [...mine.server.map((s) => one(`${s.name}${s.use.full ? " (used up)" : ""}`, `server:${s.id}`)), ...(!mine.server.length || mine.own.gemini || mine.choice === "own:gemini" ? [one(mine.own.gemini ? "Gemini" : GEMINI_FREE, "own:gemini")] : []), ...(mine.connect?.has ? [one(myComputerName({ ...mine, choice: isMyComputer(mine.choice) ? mine.choice : "connect", ready: true }), isMyComputer(mine.choice) ? mine.choice : "connect")] : []), ...(mine.connectNew ? [{ label: "My computer", on: isMyComputer(mine.choice), pick: async () => ({ answers: false, why: `My computer doesn't answer here yet: this browser is new. ${whereToSayYes(kbs)} ${kbs?.provenAt ? "Or sign in here with an account you added before: Add another… shows how." : IF_NONE}` }) }] : []), ...(mine.choice === "program" ? [one("My own coding agent", "program")] : [])];
+  const short = !mine ? [] : [...mine.server.map((s) => one(`${s.name}${s.use.full ? " (used up)" : ""}`, `server:${s.id}`)), ...(mine.own.gemini || mine.choice === "own:gemini" ? [one(mine.own.gemini ? "Gemini" : GEMINI_FREE, "own:gemini")] : []), ...(mine.connect?.has ? [one(myComputerName({ ...mine, choice: isMyComputer(mine.choice) ? mine.choice : "connect", ready: true }), isMyComputer(mine.choice) ? mine.choice : "connect")] : []), ...(mine.connectNew ? [{ label: "My computer", on: isMyComputer(mine.choice), pick: async () => ({ answers: false, why: `My computer doesn't answer here yet: this browser is new. ${whereToSayYes(kbs)} ${kbs?.provenAt ? "Or sign in here with an account you added before: Manage AIs… shows how." : IF_NONE}` }) }] : []), ...(mine.choice === "program" ? [one("My own coding agent", "program")] : [])];
   const could = mine && !mine.ready ? mine.server.find((s) => !s.use.full) : undefined;
   const instead = could && one(could.name, `server:${could.id}`);
   const goOn: ChatAi["goOn"] = async (model) => (!client ? { answers: false, why: NO_CONNECTION } : client.call("ai.own.set", { kind: "gemini", model }).then((m) => (setMine(m), { answers: m.ready }), (e: Error) => ({ answers: false, why: plainError(e) })));
@@ -106,12 +111,13 @@ export async function chatHasAi(client: Pick<Client, "call">): Promise<boolean> 
 
 /** What the chat's first words add for someone whose AI isn't this computer's own setting: how to get one. undefined: they have one, or nobody knows yet. */
 export function noAiWords(mine: AiMine | undefined): string | undefined {
-  if (mine?.choice === "program") return `**You chat in your own coding agent, not here:** it works in this Qixi with you. This box needs ${mine.server.length ? "a server AI" : "an AI on this server"} or a key of your own. To choose one, or to connect your agent, ${phoneLayout() ? "tap the button beside the message box, then **Add another…**" : `click **${aiName(mine)}** under the message box`}.`;
+  if (mine?.choice === "program") return `**You chat in your own coding agent, not here:** it works in this Qixi with you. This box needs ${mine.server.length ? "a server AI" : "an AI on this server"} or a key of your own. To choose or add one, ${phoneLayout() ? "tap the button beside the message box" : `click **${aiName(mine)}** under the message box`}.`;
   if (!mine || mine.ready || mine.choice === "computer") return undefined;
   if (isMyComputer(mine.choice) && mine.connect?.has) return `**${mine.connect.why ?? "Your computer isn't connected. Is it on and awake?"}** Or choose another AI: ${phoneLayout() ? "tap the button beside the message box" : `click **${aiName(mine)}** under the message box`}.`;
   if (isMyComputer(mine.choice) && mine.connectNew) return `**My computer doesn't answer here yet: this browser is new.** The list at the top of this chat says how to change that. Or choose another AI there.`;
-  return `**Your chat has no AI ${mine.gone === undefined ? "yet" : "now"}.** Choose one in the list at the top of this chat (${phoneLayout() ? "or beside the message box" : `**${CHOOSE}** under the message box opens and closes it`}): ${mine.server.length ? "one of this server's, " : ""}${GEMINI_FREE.replace(",", "")}, a key of your own, or a coding agent of your own (Claude Code, Codex…).${mine.computer || mine.server.length ? "" : " Or ask whoever invited you to open one of theirs to you."} Everything else works without one.`;
+  return `**Your chat has no AI ${mine.gone === undefined ? "yet" : "now"}.** Choose one in the list at the top of this chat (${phoneLayout() ? "or beside the message box" : `**${CHOOSE}** under the message box opens and closes it`}): ${mine.server.length ? "one of this server's, or " : ""}**${ADD_AI}** for one of your own: Gemini, ChatGPT, Claude, GitHub Copilot or another.${mine.computer || mine.server.length ? "" : " Or ask whoever invited you to open one of theirs to you."} Everything else works without one.`;
 }
+export const ADD_AI = "Add an AI…";
 /** Somebody who may look and not change: the first words offer them no edits. */
 export const looksOnly = (client: Pick<Client, "hello"> | undefined): boolean => client?.hello.access?.level === "viewer";
 
@@ -149,7 +155,7 @@ export const cantAnswer = (mine: AiMine | undefined, ready: boolean, none: strin
 
 /** The list over the chat, or that it can't be had. */
 export function AiChoiceList({ client, ai, first }: { client: Client; ai: ChatAi; /** A first thing to ask, for somebody whose Gemini has just been set up. */ first?: string }) {
-  if (ai.mine && ai.mine.computer && !ownerPicks(ai.mine)) return <JustGemini client={client} set={ai.setMine} />;
+  if (ai.mine && ai.mine.computer && !ownerPicks(ai.mine)) return <JustAdd />;
   if (ai.mine) return <AiPicker client={client} mine={ai.mine} set={ai.setMine} first={first} close={() => ai.setOpen(false)} />;
   if (ai.missing === undefined) return null;
   return (
@@ -164,12 +170,10 @@ export function AiChoiceList({ client, ai, first }: { client: Client; ai: ChatAi
 }
 
 /** Over the model settings of whoever has a Qixi to themselves: that is all there is to choose there. */
-function JustGemini({ client, set }: { client: Client; set(m: AiMine): void }) {
-  const [error, setError] = useState("");
+function JustAdd() {
   return (
-    <div className="chat-over-head" role="group" aria-label="Gemini">
-      <div className="chat-actions"><button type="button" className="mini" onClick={() => void client.call("ai.choose", { choice: "own:gemini" }).then(set, (e: Error) => setError(plainError(e)))}>{GEMINI_FREE}</button></div>
-      {error && <p className="error" role="alert">{error}</p>}
+    <div className="chat-over-head" role="group" aria-label="Add an AI">
+      <div className="chat-actions"><button type="button" className="mini" onClick={() => openAddAi()}>{ADD_AI}</button></div>
     </div>
   );
 }
@@ -186,12 +190,14 @@ function AiPicker({ client, mine, set, first, close }: { client: Client; mine: A
   const now = mine.server.find((s) => `server:${s.id}` === mine.choice);
   const other = mine.server.find((s) => s !== now && !s.use.full);
   const by = now?.by ?? mine.server[0]?.by;
+  // One of their own that is set up, or was begun here; the others are behind "Add an AI…" (Q0320).
+  const has = (k: AiOwnKind) => !!mine.own[k] || mine.choice === `own:${k}`;
   const owner = mine.computer, whose = by && by === client.hello.access?.person ? "your" : `${by ?? "the server admin"}'s`;
   return (
     <div className="chat-settings" role="group" aria-label="Which AI answers">
       <label>
         AI
-        <select data-kept aria-label="AI" value={isNew || isMyComputer(mine.choice) ? "connect" : mine.choice} onChange={(e) => go(e.target.value as AiChoice)}>
+        <select data-kept aria-label="AI" value={isNew || isMyComputer(mine.choice) ? "connect" : mine.choice} onChange={(e) => (e.target.value === "add" ? openAddAi() : go(e.target.value as AiChoice))}>
           {(mine.server.length > 0 || mine.gone !== undefined) && (
             <optgroup label="From this server">
               {mine.server.map((s) => <option key={s.id} value={`server:${s.id}`}>Server AI: {s.name}</option>)}
@@ -199,14 +205,15 @@ function AiPicker({ client, mine, set, first, close }: { client: Client; mine: A
             </optgroup>
           )}
           <optgroup label="Your own">
-            <option value="own:gemini">{mine.own.gemini ? "Gemini, my key" : GEMINI_FREE}</option>
+            {has("gemini") && <option value="own:gemini">{mine.own.gemini ? "Gemini, my key" : GEMINI_FREE}</option>}
             {mine.computer && <option value="computer">{mine.hosted ? "This server's own" : "This computer's own"}, as set below</option>}
-            <option value="own:anthropic">Anthropic API, my key</option>
-            <option value="own:compat">OpenAI-compatible, my key</option>
-            {(mine.connect || mine.connectNew || isMyComputer(mine.choice)) && <option value="connect">My computer (Codex, Antigravity)</option>}
+            {has("anthropic") && <option value="own:anthropic">Anthropic API, my key</option>}
+            {has("compat") && <option value="own:compat">OpenAI-compatible, my key</option>}
+            {(mine.connect?.has || mine.connectNewHas || isMyComputer(mine.choice)) && <option value="connect">My computer (Codex, Antigravity)</option>}
             {(!owner || mine.programs || mine.choice === "program") && <option value="program">My own coding agent (Claude Code, Codex…)</option>}
           </optgroup>
           <option value="none">No AI</option>
+          <option value="add">{ADD_AI}</option>
         </select>
       </label>
       {error && <p className="error" role="alert">{error}</p>}
@@ -222,7 +229,7 @@ function AiPicker({ client, mine, set, first, close }: { client: Client; mine: A
           <p>{now.use.full.span === "everyone" ? "It" : "Yours"} can be used again {aiUntilText(now.use.full)}.</p>
           <div className="chat-actions">
             {other && <button type="button" className="mini" onClick={() => go(`server:${other.id}`)}>Use Server AI: {other.name}</button>}
-            <button type="button" className="mini" onClick={() => go("own:anthropic")}>Use my own…</button>
+            <button type="button" className="mini" onClick={() => openAddAi()}>Use my own…</button>
             {now.asked ? <span className="muted" role="status">{by ?? "The server admin"} has been asked.</span> : <button type="button" className="mini" onClick={() => act(client.call("ai.ask", { model: now.id }))}>Ask {by ?? "the server admin"} for more</button>}
           </div>
         </Note>
@@ -233,13 +240,12 @@ function AiPicker({ client, mine, set, first, close }: { client: Client; mine: A
       {isMyComputer(mine.choice) && <MyComputer client={client} mine={mine} set={set} />}
       {mine.choice === "program" && <OwnProgram client={client} owner={owner} others={owner || mine.server.length > 0} />}
       {mine.choice === "none" && (
-        <Note title="No AI.">
-          <p>Drawing, simulating and everything else works as before.</p>
+        <>
+          <p className="muted">Drawing, simulating and everything else works as before.</p>
           <div className="chat-actions">
-            <button type="button" className="primary" onClick={() => go("own:gemini")}>{GEMINI_FREE}</button>
-            {(!owner || mine.programs) && <button type="button" className="mini" onClick={() => go("program")}>Connect my coding agent</button>}
+            <button type="button" className="primary" onClick={() => openAddAi()}>{ADD_AI}</button>
           </div>
-        </Note>
+        </>
       )}
     </div>
   );
@@ -306,7 +312,7 @@ function OwnKey({ kind, client, mine, set }: { kind: AiOwnKind; client: Client; 
       {own?.unchecked && !changing && <p className="muted" role="status">Whether this key works couldn't be checked: its service doesn't say. The first answer will show it.</p>}
       {error && <p className="error" role="alert">{error}</p>}
       <p className="muted">
-        For your chats only, and {(changing ? keep : own?.kept) ? "kept on this server until you remove it or sign out everywhere: a full backup of the server holds it too" : "forgotten when you sign out"}. Whoever runs this server could read it.
+        For your chats only, and {(changing ? keep : own?.kept) ? "kept on this server until you remove it: a full backup of the server holds it too" : "forgotten when you sign out"}. Whoever runs this server could read it.
         {kind === "anthropic" && mine.anthropicAt ? ` This server sends it to ${mine.anthropicAt}, not to Anthropic itself: its owner set that.` : ""}
         {kind === "compat" ? " An address on this server or on its home network can't be used." : ""}
       </p>

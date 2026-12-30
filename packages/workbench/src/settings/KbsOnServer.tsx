@@ -65,7 +65,7 @@ export function KbsOnServer() {
         </ul>
         <p className="muted settings-hint">You see this, and nothing that is in them. To look into one, its owner has to invite you.</p>
         <div className="chat-actions">
-          <button type="button" className={`chip${s.everybodyLooks ? " on" : ""}`} aria-pressed={s.everybodyLooks} disabled={busy} onClick={() => void act({ do: "settings", everybodyLooks: !s.everybodyLooks })}>Everybody may look at Shared</button>
+          <button type="button" className={`chip${s.everybodyLooks ? " on" : ""}`} aria-pressed={s.everybodyLooks} disabled={busy} onClick={() => void act({ do: "settings", everybodyLooks: !s.everybodyLooks })}>Everybody may look at Global</button>
           <span className="muted">{s.everybodyLooks ? "On: everybody on this server sees everything in it, with the names of who made it, and may copy projects out of it. Only who you let in changes it, or sees who is in it and what they write to each other." : "Off: only who you let in sees it."}</span>
         </div>
         <Most key={`${s.mostInOne} ${s.mostThrough}`} s={s} busy={busy} save={(n) => void act({ do: "settings", ...n })} />

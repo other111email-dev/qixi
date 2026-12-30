@@ -238,7 +238,9 @@ describe("a page that is of no use any more", () => {
     const part = () => ({ textContent: "", disabled: false, onclick: undefined as (() => unknown) | undefined });
     const parts: Record<string, ReturnType<typeof part>> = {}, get = (k: string) => (parts[k] ??= part());
     const run = new Function("document", "location", "history", "sessionStorage", "fetch", "addEventListener", /<script[^>]*>([\s\S]*)<\/script>/.exec(html)![1]!);
-    run({ getElementById: get, querySelector: get, addEventListener: () => undefined }, { origin: ORIGIN, replace: (x: string) => (to = x) }, { replaceState: () => undefined }, { getItem: () => null, removeItem: () => undefined }, async () => ({ status, json: async () => body }), () => undefined);
+    const link = { remove: () => (gone = true) };
+    let gone = false;
+    run({ getElementById: get, querySelector: (k: string) => (k !== "main > a" ? get(k) : gone || !html.includes("<a href") ? null : link), addEventListener: () => undefined }, { origin: ORIGIN, replace: (x: string) => (to = x) }, { replaceState: () => undefined }, { getItem: () => null, removeItem: () => undefined }, async () => ({ status, json: async () => body }), () => undefined);
     await get("on").onclick!();
     const label = get("on").textContent, text = get("p").textContent;
     if (label) await get("on").onclick!();
@@ -254,6 +256,12 @@ describe("a page that is of no use any more", () => {
     expect(await press(html, late.status, JSON.parse(late.body) as object)).toEqual({ label: "Back to Qixi", text: expect.stringContaining("Start again"), to: "/", disabled: false });
     expect(await press(html, 409, { ok: false, error: "Full" })).toMatchObject({ label: "Back to Qixi", text: "Full", to: "/" });
     expect(await press(html, 429, { ok: false, error: "Wait" })).toEqual({ label: "", text: "Wait", to: "", disabled: false });
+  });
+  it("adding an account in the app: tried again after too many tries, then the way back, and nothing to refuse any more", async () => {
+    const html = afterServicePage({ nonce: "n", title: "Is this your account?", text: "Add x to Mei?", on: false, press: "add" });
+    expect(html).toContain(">Don't add it</a>");
+    expect(await press(html, 429, { ok: false, error: "Wait" })).toEqual({ label: "", text: "Wait", to: "", disabled: false });
+    expect(await press(html, 200, { ok: true, title: "Google added", text: "Yes" })).toMatchObject({ label: "Back to Qixi", text: "Yes", to: "/" });
   });
 });
 
@@ -395,7 +403,10 @@ describe("the page that waits (point 12)", () => {
     expect([p.asked.at(-1), p.went, p.get("h1").textContent, p.get("on").textContent]).toEqual([{ service: "google" }, ["https://service.example/"], "The server admin let you in", "Sign in with Google"]);
     const n = p.asked.length;
     await p.pass(3600_000);
+    // The service's page lay over this one and was closed (Q0310): the button isn't left dead, and nothing is asked by itself.
+    expect(p.get("on").disabled).toBe(true);
     await p.sight(true);
+    expect(p.get("on").disabled).toBe(false);
     expect(p.asked).toHaveLength(n);
   });
   it("the page: seldom, not while out of sight, and after an hour only with the button", async () => {

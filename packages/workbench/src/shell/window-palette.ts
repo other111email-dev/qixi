@@ -29,6 +29,7 @@ export const WINDOW_PALETTE: Readonly<Record<string, Palette>> = {
   browser: "shared",
   chat: "shared",
   settings: "shared",
+  account: "shared",
   features: "shared", // Settings, by its old name
   session: "shared",
   scratch: "shared", // Whiteboards

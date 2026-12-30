@@ -59,7 +59,7 @@ async function program(p: PairReply) {
   const run = "run-1", ns = new Map<string, number>(), jobs: string[] = [];
   const tell = (job: string, said: ConnectSaid[]) => (ns.set(job, (ns.get(job) ?? 0) + 1), post("/computer/tell", { v: 1, run, job, n: ns.get(job), said }, p.link));
   while (live) {
-    const r = (await post("/computer/next", { v: 1, run, program: "test", ais: [{ ai: "codex", state: "ready", model: "gpt-test" }, { ai: "antigravity", state: "signedOut" }], jobs }, p.link).catch(() => undefined)) as NextReply | undefined;
+    const r = (await post("/computer/next", { v: 1, run, program: "9.0.0", ais: [{ ai: "codex", state: "ready", model: "gpt-test" }, { ai: "antigravity", state: "signedOut" }], jobs }, p.link).catch(() => undefined)) as NextReply | undefined;
     if (!r) return;
     for (const id of r.stop) if (jobs.includes(id)) (await tell(id, [{ type: "error", kind: "stopped" }]), jobs.splice(jobs.indexOf(id), 1));
     for (const j of r.jobs) {
@@ -107,20 +107,48 @@ test("connected once on the computer, it answers on the phone, and Stop ends it"
 
   const p = await signIn(browser, url, false);
   await expect(p.locator(".conn-live")).toBeVisible({ timeout: 60_000 });
-  const list = p.getByRole("group", { name: "Which AI answers" }), mine = p.getByRole("group", { name: "My computer", exact: true });
+  const list = p.getByRole("group", { name: "Which AI answers" }), mine = p.getByRole("group", { name: "My computer", exact: true }), add = p.getByRole("dialog", { name: "Add an AI" });
   await expect(list).toBeVisible({ timeout: 60_000 });
-  await list.getByRole("combobox", { name: "AI", exact: true }).selectOption({ label: "My computer (Codex, Antigravity)" });
+  await list.getByRole("combobox", { name: "AI", exact: true }).selectOption({ label: "Add an AI…" }); // Q0320
+  await add.getByRole("button", { name: /^ChatGPT/ }).click();
+  await add.getByRole("button", { name: /ChatGPT plan/ }).click();
+  await add.getByRole("button", { name: "Linux", exact: true }).click();
   await shot(p, "computer-1");
-  await mine.getByRole("button", { name: "Connect this computer" }).click();
-  const box = mine.getByLabel("The line for Qixi Connect");
+  await add.getByRole("button", { name: "Copy the line" }).click();
+  // Somebody has the program from before (Q0330): the short line connects it, and it may do nothing. The window has the button for the line that brings the new one.
+  await add.getByText("I have Qixi Connect already").click();
+  const short = add.getByRole("textbox", { name: "The line for Qixi Connect" });
+  await expect(short).toHaveValue(new RegExp(`^${BASE}/computer#`));
+  const old = (await post("/computer/pair", { v: 1, code: (await short.inputValue()).split("#")[1], name: "Old laptop" })) as PairReply;
+  expect(await post("/computer/next", { v: 1, run: "run-0", program: "0.2.0", ais: [], jobs: [] }, old.link).catch((e: Error) => e.message)).toContain("426");
+  await expect(add).toContainText("Qixi Connect on your computer is too old", { timeout: 20_000 });
+  await expect(add.getByRole("button", { name: "Copy a new line" })).toBeVisible();
+  await expect(short).toHaveCount(0);
+  await shot(p, "computer-1b-too-old");
+  await add.getByRole("button", { name: "Close" }).click();
+  // The chat's list leads there too, not to the short line alone.
+  await list.getByRole("combobox", { name: "AI", exact: true }).selectOption({ label: "My computer (Codex, Antigravity)" });
+  await expect(mine.getByRole("status")).toContainText("is too old");
+  await expect(mine.getByRole("textbox")).toHaveCount(0);
+  await mine.getByRole("button", { name: "Copy a new line" }).click();
+  await expect(add.getByRole("heading", { name: "With my ChatGPT plan, through Codex" })).toBeVisible();
+  await add.getByRole("button", { name: "Linux", exact: true }).click();
+  await add.getByRole("button", { name: "Copy a new line" }).click();
+  await add.getByText("I have Qixi Connect already").click();
+  const box = add.getByRole("textbox", { name: "The line for Qixi Connect" });
   await expect(box).toHaveValue(new RegExp(`^${BASE}/computer#`));
   await shot(p, "computer-2-line");
   const line = await box.inputValue(), code = line.split("#")[1]!;
   if (PROGRAM) await realProgram(line);
   else void program((await post("/computer/pair", { v: 1, code, name: "Laptop" })) as PairReply);
+  await expect(add.getByRole("status").filter({ hasText: "ChatGPT is ready" })).toBeVisible({ timeout: 20_000 });
+  await add.getByRole("button", { name: "Start chatting" }).click();
+  await p.locator(".chat-model").click();
   await expect(mine.getByRole("status")).toHaveText("Connected ✓ Codex on your computer answers here.", { timeout: 20_000 });
   await expect(mine.getByRole("list", { name: "Your computers" })).toContainText(PROGRAM ? hostname().slice(0, 60) : "Laptop");
   await shot(p, "computer-3-connected");
+  await mine.getByRole("listitem").filter({ hasText: "Old laptop" }).getByRole("button", { name: "End" }).click();
+  await expect(mine.getByRole("listitem")).toHaveCount(1);
 
   // The same person's phone: here with the computer's sign-in.
   const state = await p.context().storageState();
@@ -136,6 +164,10 @@ test("connected once on the computer, it answers on the phone, and Stop ends it"
   await said.fill("long work");
   await phone.getByRole("button", { name: "Send", exact: true }).tap();
   await expect(phone.locator(".chat .msg-ai", { hasText: "long work" })).toBeVisible({ timeout: 30_000 });
+  // The page goes and comes back (Q0250): the computer worked on, and its chat is here again, once, with a Stop that reaches it.
+  await phone.reload();
+  await expect(phone.locator(".chat .msg-ai", { hasText: "long work" })).toHaveCount(1, { timeout: 60_000 });
+  await expect(phone.locator(".chat .msg-user", { hasText: "long work" })).toHaveCount(1);
   await phone.getByRole("button", { name: "Stop", exact: true }).first().tap();
   await expect(phone.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0, { timeout: 20_000 });
   // It is over there too: the next one is answered.

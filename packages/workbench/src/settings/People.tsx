@@ -1,13 +1,12 @@
 /**
  * Settings, People and devices (Qixi Q0058), in both apps: the owner makes a one-time link for a named person, says
- * what they may do, and signs devices out; everyone else sees who they are here and can sign this device out. Only
- * a person can (the session refuses agents).
+ * what they may do, and signs devices out. Only a person can (the session refuses agents). Everyone's own is in Your account (Q0300).
  */
 import { useCallback, useEffect, useState } from "react";
 import type { AccessLevel, AccessLink, AccessList, AccessMe } from "@zhinu/core";
 import { lazyPanel } from "../lazy-panel.tsx";
 import { onQixisComputer } from "../this-computer.ts";
-import { OwnAccounts } from "./Accounts.tsx";
+import { openAccount } from "../account/account-open.ts";
 import type { SettingsClient } from "./sections.tsx";
 import { signOut } from "./sign-out.ts";
 
@@ -40,26 +39,18 @@ function LevelChoice({ value, set, label, disabled }: { value: AccessLevel; set(
 export function PeopleSection({ client, toast }: { client: SettingsClient; toast(text: string): void }) {
   const me = client.hello.access;
   if (!me) return <p className="muted">These designs are kept on this device: nobody else is here.</p>;
-  return me.level === "owner" ? <Owner client={client} me={me} toast={toast} /> : <Me client={client} me={me} toast={toast} />;
+  return <Owner client={client} me={me} toast={toast} />;
 }
 
-function Me({ client, me, toast }: { client: SettingsClient; me: AccessMe; toast(text: string): void }) {
+/** Settings, Your account: what they may do here; the rest is in its own window (Q0300). */
+export function AccountSection({ me }: { me: AccessMe | undefined }) {
+  const signedIn = me?.via === "device";
   return (
     <>
-      <p>You're signed in as <strong>{me.person}</strong>, with the permission {levelName(me.level)}: {LEVELS.find((l) => l.id === me.level)!.may}.</p>
-      <YourAccount client={client} me={me} toast={toast} />
+      {signedIn && <p>You're signed in as <strong>{me.person}</strong>, with the permission {levelName(me.level)}: {LEVELS.find((l) => l.id === me.level)!.may}.</p>}
+      <p>{signedIn ? "Your AIs, your accounts at Google or GitHub, the browsers you are signed in with and signing out" : "Your AIs and your designs' files"} are in a window of their own.</p>
+      <button type="button" className="primary" onClick={() => openAccount()}>Open your account</button>
     </>
-  );
-}
-
-/** This browser, one's other ones and one's accounts: the same for everybody who signs in, on the Server page too. */
-export function YourAccount({ client, me, toast }: { client: SettingsClient; me: AccessMe; toast(text: string): void }) {
-  if (me.via !== "device") return null;
-  return (
-    <div role="group" aria-label="Your account and devices">
-      {!me.device?.startsWith("app-") && <button type="button" className="mini" onClick={() => void signOut(client, toast)}>Sign this device out</button>}
-      <OwnAccounts client={client} />
-    </div>
   );
 }
 

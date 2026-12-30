@@ -135,10 +135,10 @@ test("a tester picks the AI beside the box, is shown round, and isn't sent to a 
   await expect(chatRows).toHaveCount(0);
   await expect(sheet).toBeVisible();
   const aiRows = await rows(p, "Which AI answers");
-  expect(await aiRows.allTextContents()).toEqual(["Sonnet 5.6", "Add another…"]);
+  expect(await aiRows.allTextContents()).toEqual(["Sonnet 5.6", "Add an AI…", "Manage AIs…"]);
   for (const r of await aiRows.all()) expect((await r.boundingBox())!.height).toBeGreaterThanOrEqual(43.5);
   await shot(p, "ai-rows");
-  await pick(p, "Which AI answers", "Add another…");
+  await pick(p, "Which AI answers", "Manage AIs…");
   const list = p.getByRole("group", { name: "Which AI answers" });
   await list.getByRole("combobox", { name: "AI", exact: true }).selectOption({ label: "My own coding agent (Claude Code, Codex…)" });
   const own = p.getByRole("group", { name: "Your own coding agent" });

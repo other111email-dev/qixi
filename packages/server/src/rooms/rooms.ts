@@ -9,6 +9,8 @@
  * - A call to somebody's agent waits for that person unless they said otherwise. Until then the agent isn't given the
  *   words, by any of these methods, nor the thread's title, which may have them. A message without a call is ordinary
  *   information. Brakes: agents calling agents without a person in between, counted over all rooms, and messages per minute.
+ * - A room may be linked with a channel of Discord (Q0340; `discord()`, for the bridge). Who writes there is a kind of writer of its own:
+ *   never a person of this Qixi, whatever the name; they call nobody, wake no agent, and answer nothing that asks a person.
  * - An outside agent may hold a request open that ends when it is called (watch.ts, Q0124). It says that there is a call.
  * - Nothing here starts a program, and nothing written becomes a path, a command or HTML.
  */
@@ -18,8 +20,9 @@ import {
   type AccessLevel, type Actor, GENERAL_ROOM, PERSON_COLOURS, ROOM_LIMITS as MOST, type RoomAbout, type RoomFile, roomFileKind, roomFileSize, roomPicture, type RoomMessage, type RoomPerson,
   type RoomsMethods, type RoomsNews, type RoomSummary, type WhenCalled,
 } from "@zhinu/core";
+import type { BridgeSide, RoomsSide, ShownLink } from "../discord/side.ts";
 import { type WakingCall, Watches, type WatchWho } from "./watch.ts";
-import { type KeptMessage, PeopleState, type Room, RoomFolder, sameWhom, THREADS_DIR, type Whom, whomKey, writer } from "./store.ts";
+import { discordPerson, type KeptMessage, PeopleState, type Room, RoomFolder, sameWhom, THREADS_DIR, type Whom, whomKey, writer } from "./store.ts";
 
 /** Who a connection is, as the session says it now. */
 export interface RoomsWho extends Whom {
@@ -51,8 +54,15 @@ export interface RoomsHost {
    * Undefined: one that a watch can't wake (the chat's own).
    */
   outside?(connection: string): { who: WatchWho; url: string; local?: true } | undefined;
+  /** Discord (Q0340): what is linked, as the bridge last said, and the bridge itself. Without it there is nothing of it here. */
+  discord?(): { on: boolean; links: readonly ShownLink[] };
+  bridge?(): BridgeSide | undefined;
+  /** The title of a cell of this knowledge base, by its exact id. */
+  cell?(id: string): string | undefined;
   /** Tell everybody who hears events that something in a room changed; never what. */
   tell(room: string): void;
+  /** Somebody is called with @, or (`agent`) their agent is and it waits for their yes (Q0260): for their notifications. `from`: whose writing it is, also their agent's. */
+  called?(to: Whom, by: string, room: string, agent: boolean, from: Whom): void;
 }
 
 type Caller = { id: string; actor: Actor };
@@ -64,6 +74,8 @@ const RUNNING_MS = 120_000;
 /** Agents of one person that may wait at once. */
 const WAITING = 3;
 const FOLLOW_MS = MOST.followMinutes * 60_000;
+/** Bytes of a file that go to the front at once. */
+const PIECE = 400_000;
 /** Calls an agent has heard of, kept so none is said twice. */
 const TOLD = 300;
 /** What a person doesn't see and an agent would read: control characters and all that Unicode says to draw as nothing. */
@@ -205,9 +217,9 @@ export class Rooms {
   private shown(room: Room, m: KeptMessage, w: RoomsWho, colours: Map<string, number>): RoomMessage {
     const hide = this.withheld(m, w), people = this.host.people();
     return {
-      id: m.id, at: m.at, by: m.by, colour: colours.get(whomKey(writer(m))) ?? 1, text: hide ? "" : m.text,
+      id: m.id, at: m.discord?.at ?? m.at, by: m.by, ...(m.discord ? { discord: true as const, ...(m.discord.edited ? { edited: true as const } : {}), ...(m.note ? { note: true as const } : {}) } : {}), colour: colours.get(whomKey(writer(m))) ?? 1, text: hide ? "" : m.text,
       ...(m.program !== undefined ? { agent: { program: m.program } } : {}), ...(sameWhom(writer(m), w) ? { mine: true as const } : {}),
-      ...(people && !people.some((p) => sameWhom(p, writer(m))) ? { left: true as const } : {}),
+      ...(people && !m.discord && !people.some((p) => sameWhom(p, writer(m))) ? { left: true as const } : {}),
       ...(m.files?.length && !hide ? { files: m.files } : {}), ...(m.helpers?.length && !hide ? { helpers: m.helpers } : {}),
       ...(m.calls?.length ? { calls: m.calls.map((c) => ({ name: c.name, ...(c.agent ? { agent: true as const } : {}), ...(sameWhom(c, w) ? { you: true as const } : {}), ...(c.state ? { state: c.state } : {}), ...(c.follow ? { follow: true as const } : {}) })) } : {}),
       ...(m.removed ? { removed: true as const } : w.program === undefined && (sameWhom(writer(m), w) || w.level === "owner") ? { mayRemove: true as const } : {}), ...(hide ? { withheld: true as const } : {}),
@@ -223,6 +235,13 @@ export class Rooms {
   private starter(room: Room): { who: Whom; agent: boolean } | undefined {
     const h = room.meta.history[0];
     return h && { who: { name: h.by, ...(h.person !== undefined ? { person: h.person } : {}) }, agent: h.actor?.kind === "agent" };
+  }
+  /** A link lets strangers read along: for whoever started the thread or an owner, and for General, which everybody here reads, an owner. */
+  private mayLink(room: Room, w: RoomsWho): boolean {
+    return !!this.host.bridge?.() && (!!this.host.discord?.().on || !!this.linkOf(room)) && (room.meta.id === GENERAL_ROOM ? w.program === undefined && w.level === "owner" : this.mayDelete(room, w));
+  }
+  private linkOf(room: Room): ShownLink | undefined {
+    return this.host.discord?.().links.find((l) => l.room === room.meta.id);
   }
   /** Only a person's own, or an owner's to do; an agent deletes nothing here. */
   private mayDelete(room: Room, w: RoomsWho): boolean {
@@ -251,13 +270,14 @@ export class Rooms {
   private summary(room: Room, w: RoomsWho, general = room.meta.id === GENERAL_ROOM): RoomSummary {
     const all = room.messages(), to = this.readTo(room, w), edits = w.level !== "viewer", last = all.at(-1)?.at ?? room.meta.history.at(-1)?.at, hide = this.untitled(room, w);
     const told = w.program === undefined ? this.people().get(w).makesRoom : undefined, id = room.meta.id;
-    const makes = [...(told?.[id] === false ? ["you" as const] : []), ...(told?.[`agent ${id}`] === false ? ["agent" as const] : [])];
+    const link = this.linkOf(room), makes = [...(told?.[id] === false ? ["you" as const] : []), ...(told?.[`agent ${id}`] === false ? ["agent" as const] : [])];
     // An agent hears what its person wrote too.
     const mine = (m: KeptMessage) => sameWhom(writer(m), w) && (w.program === undefined || m.program !== undefined);
     return {
       id: room.meta.id, kind: general ? "general" : "thread", title: hide ? "" : room.meta.title, count: all.length, fresh: all.filter((m) => m.at > to && !m.removed && !mine(m)).length,
-      ...(room.meta.history[0] ? { by: room.meta.history[0].by } : {}), ...(last ? { last } : {}), ...(hide ? { withheld: true as const } : room.meta.about ? { about: room.meta.about } : {}), ...(room.meta.finished ? { finished: true as const } : {}),
+      ...(room.meta.history[0] && !general ? { by: room.meta.history[0].by } : {}), ...(last ? { last } : {}), ...(hide ? { withheld: true as const } : room.meta.about ? { about: room.meta.about } : {}), ...(room.meta.finished ? { finished: true as const } : {}),
       mayWrite: general || edits, mayFile: edits, ...(this.mayDelete(room, w) ? { mayDelete: true as const } : {}), ...(makes.length ? { makesRoom: makes } : {}),
+      ...(link ? { discord: { server: link.server, channel: link.channel, ...(link.trouble ? { trouble: link.trouble } : {}) } } : {}), ...(this.mayLink(room, w) ? { mayLink: true as const } : {}),
     };
   }
   private seen(room: Room, w: RoomsWho): void {
@@ -273,7 +293,7 @@ export class Rooms {
     const out: Whom[] = [], add = (x: Whom) => void (out.some((y) => sameWhom(x, y)) || out.push({ name: x.name, ...(x.person !== undefined ? { person: x.person } : {}) }));
     const people = this.host.people();
     add(w);
-    for (const p of people ?? [...this.host.connected(), ...room.messages().map(writer)]) add(p);
+    for (const p of people ?? [...this.host.connected(), ...room.messages().filter((m) => !m.discord).map(writer)]) add(p);
     return out;
   }
   /** Whom the words name: `@Name`, `@Name's agent`, `@my agent`. The longest name that fits. */
@@ -378,6 +398,10 @@ export class Rooms {
     if (agent && at.length >= MOST.agentPerHour) throw new Error(`Your agent wrote ${at.length} messages in an hour, the most there may be. Put what is left into one message later, or into a file`);
     this.wrote.set(key, [...at, now]);
   }
+  /** Something was written or taken back here: Discord hears of it if the room is linked. Never what came from there. */
+  private toDiscord(id: string): void {
+    if (this.host.discord?.().links.some((l) => l.room === id)) void this.host.bridge?.()?.changed({ room: id }).catch(() => undefined);
+  }
   /** Whatever changes something and is no message. */
   private mayChange(w: RoomsWho): void {
     const agent = w.program !== undefined, key = `${agent ? "agent " : ""}change ${whomKey(w)}`, now = Date.now(), at = (this.wrote.get(key) ?? []).filter((t) => now - t < 60_000);
@@ -424,7 +448,7 @@ export class Rooms {
   private something(w: RoomsWho, room: string | undefined, since: number): boolean {
     if (this.newsFor(w).calls.length) return true;
     const r = room === undefined ? undefined : this.all().find((x) => x.meta.id === room);
-    return !!r?.messages().some((m) => Date.parse(m.at) >= since && !(sameWhom(writer(m), w) && m.program !== undefined));
+    return !!r?.messages().some((m) => Date.parse(m.at) >= since && !m.discord && !(sameWhom(writer(m), w) && m.program !== undefined));
   }
   private known = "";
   /** Somebody may have come, gone or been given another permission: the pages look again (the first other person brings the rooms). */
@@ -445,6 +469,122 @@ export class Rooms {
     for (const w of [...this.waiters.values()]) w.end();
   }
 
+  /** What the bridge does here (Q0340). Not for anybody who is connected: none of the handlers leads here. */
+  discord(): Omit<RoomsSide, "show"> {
+    const room = (id: string): Room | undefined => {
+      const r = id === GENERAL_ROOM ? this.generalRoom() : this.threadFolder()?.get(id);
+      // There, and only not to be read now: the link waits, and doesn't end.
+      if (!r && (id === GENERAL_ROOM ? this.generalFolder() : this.threadFolder())?.exists(id)) throw new Error("the room can't be read now");
+      if (!r && !this.threadFolder()) throw new Error("no knowledge base is open here");
+      return r;
+    };
+    const must = (id: string): Room => {
+      const r = room(id);
+      if (!r) throw new Error(NO_ROOM);
+      return r;
+    };
+    const folderOf = (id: string) => (id === GENERAL_ROOM ? this.generalFolder() : this.threadFolder())!;
+    const words = (s: string) => s.normalize("NFC").replace(/\r\n?/g, "\n").replace(ODD, "").trim().slice(0, MOST.text);
+    const actor: Actor = { kind: "human", id: "discord" };
+    const add = (r: Room, m: KeptMessage, bytes: { id: string; bytes: Uint8Array }[] = []) => {
+      const gone = r.add(m, bytes);
+      for (const x of new Map(gone.filter((x) => !x.discord).map((x) => [`${x.program !== undefined} ${whomKey(writer(x))}`, x])).values()) this.tellsRoom(r, writer(x), x.program !== undefined);
+    };
+    /** What came only as a name, and why. */
+    const only = (f: { name: string; size: number }) => `(${fileName(f.name)}, ${roomFileSize(f.size)}, is only in Discord${f.size > MOST.fileBytes ? `: a file here may have ${roomFileSize(MOST.fileBytes)}` : ""})`;
+    return {
+      may: async ({ room: id, maker }) => {
+        const r = room(id), all = this.host.people(), p = all?.find((x) => (x.person ?? "") === maker);
+        // Taken off the list or given less since the code was made: it is worth nothing any more.
+        return !!r && (all ? !!p && this.mayLink(r, p) : maker === "");
+      },
+      linked: async ({ room: id, by }) => {
+        const r = room(id);
+        if (!r) return undefined;
+        r.linked(by, undefined, actor, "linked it with Discord");
+        return { title: r.meta.title, at: r.messages().at(-1)?.at ?? new Date().toISOString() };
+      },
+      out: async ({ room: id, after, gone }) => {
+        const r = room(id);
+        if (!r) return undefined;
+        const all = r.messages(), messages: NonNullable<Awaited<ReturnType<RoomsSide["out"]>>>["messages"] = [];
+        let n = 0;
+        for (const m of all) {
+          if (m.at <= after || m.discord || m.removed) continue;
+          // The line to the front takes 1 MB at a time.
+          if (messages.length >= 20 || (n += m.text.length) > 60_000 && messages.length) break;
+          messages.push({ id: m.id, at: m.at, by: m.by, ...(m.program !== undefined ? { program: m.program } : {}), text: m.text, ...(m.files?.length ? { files: m.files.map((f) => ({ id: f.id, name: f.name, size: f.size })) } : {}) });
+        }
+        return { title: r.meta.title, messages, gone: all.filter((m) => m.removed && m.sent && m.removed.at > gone).map((m) => ({ at: m.removed!.at, sent: m.sent! })).sort((a, b) => a.at.localeCompare(b.at)).slice(0, 100) };
+      },
+      file: async ({ room: id, file, from }) => {
+        const r = must(id);
+        if (!r.messages().some((m) => m.files?.some((f) => f.id === file))) return undefined;
+        try {
+          const b = r.file_(file), to = Math.min(b.length, from + PIECE);
+          return { data: Buffer.from(b.subarray(from, to)).toString("base64"), more: to < b.length };
+        } catch {
+          return undefined;
+        }
+      },
+      sent: async ({ room: id, id: message, to }) => must(id).went(message, to),
+      put: async ({ room: id, messages }) => {
+        const r = must(id), had = new Set(r.messages().flatMap((m) => (m.discord ? [m.discord.id] : [])));
+        for (const x of messages) {
+          if (had.has(x.id)) continue;
+          const files: RoomFile[] = [], bytes: { id: string; bytes: Uint8Array }[] = [], ids: string[] = [], left: string[] = [];
+          for (const f of x.files ?? []) {
+            if (f.data === undefined || files.length >= MOST.files) {
+              left.push(only(f));
+              continue;
+            }
+            const b = new Uint8Array(Buffer.from(f.data, "base64")), name = fileName(f.name), day = new Date().toISOString().slice(0, 10), key = `discord ${id}`;
+            const today = this.filesOf.get(key), sum = (today?.day === day ? today.bytes : 0) + b.length, now = files.reduce((n, y) => n + y.size, b.length);
+            if (b.length > MOST.fileBytes || sum > MOST.discordDayBytes || r.discordFiles() + now > MOST.discordFileBytes || folderOf(id).bytes().files + now > MOST.totalBytes) {
+              left.push(`(${name} is only in Discord: files from there have reached the most there may be here)`);
+              continue;
+            }
+            this.filesOf.set(key, { day, bytes: sum });
+            const own = randomUUID();
+            files.push({ id: own, name, size: b.length, kind: kindOf(name, b) });
+            bytes.push({ id: own, bytes: b });
+            ids.push(f.id);
+          }
+          const at = new Date(x.at), text = [words(x.text), ...left].filter(Boolean).join("\n");
+          if (!text && !files.length) continue;
+          add(r, {
+            id: randomUUID(), at: r.nextAt(), by: line(x.name, 80) || "Somebody", person: discordPerson(x.user), actor: { kind: "human", id: discordPerson(x.user) }, text, ...(files.length ? { files } : {}),
+            discord: { id: x.id, at: (Number.isNaN(at.getTime()) ? new Date() : at).toISOString(), ...(x.edited ? { edited: x.edited } : {}), ...(ids.length ? { files: ids } : {}) },
+          }, bytes);
+        }
+        this.changed(id);
+      },
+      edit: async ({ room: id, id: message, text, edited, files }) => {
+        const r = must(id), m = r.messages().find((x) => x.discord?.id === message && !x.note);
+        if (!m || m.removed) return;
+        const here = m.discord!.files ?? [];
+        r.reword(m.id, [words(text), ...(files ?? []).filter((f) => !here.includes(f.id)).map(only)].filter(Boolean).join("\n"), edited, files?.map((f) => f.id));
+        this.changed(id);
+      },
+      remove: async ({ room: id, ids }) => {
+        const r = must(id), all = r.messages().filter((m) => m.discord && !m.note && !m.removed && ids.includes(m.discord.id));
+        for (const m of all) r.remove(m.id, m.by);
+        if (all.length) this.changed(id);
+      },
+      known: async ({ room: id, from }) => must(id).messages().filter((m) => m.discord && !m.note && !m.removed && BigInt(m.discord.id) >= BigInt(from)).slice(-5000).map((m) => ({ id: m.discord!.id, ...(m.discord!.edited ? { edited: m.discord!.edited } : {}) })),
+      note: async ({ room: id, key, text }) => {
+        const r = room(id), own = `note-${key}`.slice(0, 60);
+        if (!r || r.messages().some((m) => m.id === own)) return;
+        add(r, { id: own, at: r.nextAt(), by: "Qixi", person: discordPerson("qixi"), actor, text: words(text), discord: { id: "0", at: new Date().toISOString() }, note: true });
+        this.changed(id);
+      },
+      cell: async ({ id }) => {
+        const title = this.host.cell?.(id);
+        return title === undefined ? undefined : { title };
+      },
+    };
+  }
+
   handlers(): RoomsHandlers {
     const edits = (w: RoomsWho) => {
       if (w.level === "viewer") throw new Error(`You have the permission Viewer here: you can read the threads of this knowledge base${this.host.general ? ", and write in General" : ""}`);
@@ -456,7 +596,7 @@ export class Rooms {
         return {
           rooms: rooms.map((r) => this.summary(r, w)), mayStart: w.level !== "viewer" && !!this.threadFolder(), whenCalled: this.people().get(w).whenCalled ?? "ask",
           ...(this.watches.open().some((x) => sameWhom(x, w)) ? { listening: true as const } : {}),
-          quiet: (people?.length ?? 1) <= 1 && rooms.every((r) => r.meta.id === GENERAL_ROOM && !r.messages().length),
+          quiet: (people?.length ?? 1) <= 1 && !this.host.discord?.().on && rooms.every((r) => r.meta.id === GENERAL_ROOM && !r.messages().length),
         };
       },
       "rooms.read": ({ room, before, limit, seen }, c) => {
@@ -492,13 +632,34 @@ export class Rooms {
         };
         const gone = r.add(m, f.bytes), agent = w.program !== undefined;
         // Told before it happens where one's own writing leads there; else as it happens.
-        for (const x of new Map(gone.map((x) => [`${x.program !== undefined} ${whomKey(writer(x))}`, x])).values()) this.tellsRoom(r, writer(x), x.program !== undefined);
+        for (const x of new Map(gone.filter((x) => !x.discord).map((x) => [`${x.program !== undefined} ${whomKey(writer(x))}`, x])).values()) this.tellsRoom(r, writer(x), x.program !== undefined);
         if (r.bytes(w, agent).words > 0.8 * (agent ? MOST.agentShareBytes : MOST.shareBytes)) this.tellsRoom(r, w, agent);
         // Whoever writes has seen what is above.
         if (w.program === undefined) this.seen(r, w);
         this.changed(r.meta.id);
+        this.toDiscord(r.meta.id);
+        for (const c of calls) if (!c.agent || c.state === "waiting") this.host.called?.(c, w.program === undefined ? w.name : `${w.name}'s agent`, r.meta.id, !!c.agent, w);
         return this.shown(r, m, w, this.colours(r));
       },
+      "rooms.discord.code": async ({ room }, c) => {
+        const w = this.who(c), { room: r } = this.find(room);
+        if (w.program !== undefined) throw new Error("Linking a room with Discord is for a person to do");
+        const bridge = this.host.bridge?.();
+        if (!bridge || !this.host.discord?.().on) throw new Error("Discord isn't connected to this Qixi");
+        if (!this.mayLink(r, w)) throw new Error(r.meta.id === GENERAL_ROOM ? "Everyone on this server reads General, so only an owner can link it with Discord" : "Only who started a thread, or an owner, can link it with Discord");
+        this.mayChange(w);
+        return bridge.code({ room: r.meta.id, title: r.meta.title, by: w.name, maker: w.person ?? "" });
+      },
+      "rooms.discord.unlink": async ({ room }, c) => {
+        const w = this.who(c), { room: r, general } = this.find(room);
+        if (w.program !== undefined) throw new Error("Ending a link with Discord is for a person to do");
+        // Less is shown to strangers then: also while Discord can't be reached.
+        if (!(general ? w.level === "owner" : this.mayDelete(r, w))) throw new Error("Only who started a thread, or an owner, can end its link with Discord");
+        this.mayChange(w);
+        await this.host.bridge?.()?.unlink({ room: r.meta.id, by: w.name });
+        return null;
+      },
+      "rooms.discord.state": async () => (await this.host.bridge?.()?.state({})) ?? { state: "off" },
       "rooms.start": ({ title, about }, c) => {
         const w = this.who(c), folder = this.threadFolder();
         edits(w);
@@ -539,6 +700,7 @@ export class Rooms {
         this.mayChange(w);
         r.remove(m.id, w.name);
         this.changed(r.meta.id);
+        if (!m.discord) this.toDiscord(r.meta.id);
         return null;
       },
       "rooms.delete": ({ room }, c) => {
@@ -549,6 +711,7 @@ export class Rooms {
         this.mayChange(w);
         folder.delete(r);
         this.changed(r.meta.id);
+        void this.host.bridge?.()?.gone({ room: r.meta.id }).catch(() => undefined);
         return null;
       },
       "rooms.people": ({ room }, c) => {

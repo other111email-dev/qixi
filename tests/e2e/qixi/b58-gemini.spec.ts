@@ -14,7 +14,13 @@ import { e2eTmp } from "../run-tmp.ts";
 import { goTo, pick, rows } from "../phone-menus.ts";
 
 const PORT = Number(process.env.QIXI_E2E_PORT ?? 5208) + 24, BASE = `http://localhost:${PORT}`, SHOTS = process.env.ZHINU_SHOTS;
-const FREE = "Gemini, free with your Google account";
+const ADD = "Add an AI…";
+/** From the first question to the two steps (Q0320). */
+const toSteps = async (p: Page) => {
+  const d = p.getByRole("dialog", { name: "Add an AI" });
+  await d.getByRole("button", { name: /^Gemini/ }).click();
+  await d.getByRole("button", { name: /free Google key/ }).click();
+};
 let server: ChildProcess | undefined, google: GeminiStub | undefined, owner: Page | undefined, link = "";
 
 test.describe.configure({ mode: "serial" });
@@ -73,16 +79,17 @@ const invited = async (browser: Browser, name: string) => {
   return url;
 };
 /** Nothing is wider than the page of a narrow phone. */
-const fits = (p: Page) => p.getByRole("group", { name: "Gemini", exact: true }).evaluate((e) => [e, ...e.querySelectorAll("*")].filter((x) => x.getBoundingClientRect().right > innerWidth || x.scrollWidth > x.clientWidth + 1 && getComputedStyle(x).display !== "inline").map((x) => `${x.tagName} ${x.textContent?.slice(0, 40)}`));
+const fits = (p: Page, at = p.getByRole("dialog", { name: "Add an AI" })) => at.evaluate((e) => [e, ...e.querySelectorAll("*")].filter((x) => x.getBoundingClientRect().right > innerWidth || x.scrollWidth > x.clientWidth + 1 && getComputedStyle(x).display !== "inline").map((x) => `${x.tagName} ${x.textContent?.slice(0, 40)}`));
 
 test("on a phone: chosen beside the box, two steps, back from Google's page, and the first answer", async ({ browser }) => {
   test.setTimeout(180_000);
   const p = await signIn(browser, await invited(browser, "Mei"), true, true);
-  const who = p.getByRole("button", { name: /^Which AI, which chat/ }), page = p.getByRole("group", { name: "Gemini", exact: true });
+  const who = p.getByRole("button", { name: /^Which AI, which chat/ }), page = p.getByRole("dialog", { name: "Add an AI" }), kept = p.getByRole("group", { name: "Gemini", exact: true });
   await expect(who).toBeVisible({ timeout: 60_000 });
   await rows(p, "Which AI answers");
   await shot(p, "phone-1-menu");
-  await pick(p, "Which AI answers", FREE);
+  await pick(p, "Which AI answers", ADD);
+  await toSteps(p);
   await expect(page).toContainText("1. Get your key");
   await expect(page).toContainText('people of 18 and over, "for professional or business purposes, not for consumer use"');
   await shot(p, "phone-2-page");
@@ -104,13 +111,14 @@ test("on a phone: chosen beside the box, two steps, back from Google's page, and
   await expect(page.getByRole("button", { name: "Paste", exact: true })).toBeVisible({ timeout: 60_000 });
 
   // Closed, it stays closed, and is found again where it was chosen.
-  await goTo(p, "Schematic");
+  await page.getByRole("button", { name: "Close" }).tap();
   await p.reload();
   await expect(who).toBeVisible({ timeout: 60_000 });
   await expect(p.locator(".phone-foot, .phone-to").first()).toBeVisible();
-  await expect((await rows(p, "Which AI answers")).filter({ hasText: FREE })).toBeVisible();
+  await expect((await rows(p, "Which AI answers")).filter({ hasText: ADD })).toBeVisible();
   await expect(page).toHaveCount(0);
-  await pick(p, "Which AI answers", FREE);
+  await pick(p, "Which AI answers", ADD);
+  await toSteps(p);
   await expect(page.getByRole("button", { name: "Paste", exact: true })).toBeVisible();
 
   // Nothing copied, something else copied, a key that Google doesn't know: said, and Google is asked only about the last.
@@ -133,15 +141,18 @@ test("on a phone: chosen beside the box, two steps, back from Google's page, and
   google!.ai.keys.add(good);
   await copy(good);
   await page.getByRole("button", { name: "Paste", exact: true }).tap();
-  await expect(page).toContainText("Gemini is ready.");
+  await expect(page).toContainText("Gemini is ready");
   expect(await p.evaluate(() => navigator.clipboard.readText())).toBe("");
   expect(await p.content()).not.toContain(good);
-  await expect(page.getByRole("combobox", { name: "Model" }).locator("option:checked")).toHaveText("Gemini Helium");
-  await page.getByRole("button", { name: "Write it for me" }).scrollIntoViewIfNeeded();
-  await shot(p, "phone-4-ready");
-  expect(await fits(p)).toEqual([]);
-  await page.getByRole("button", { name: "Write it for me" }).tap();
+  await page.getByRole("button", { name: "Start chatting" }).tap();
   await expect(page).toHaveCount(0);
+  await pick(p, "Which AI answers", "Manage AIs…");
+  await expect(kept.getByRole("combobox", { name: "Model" }).locator("option:checked")).toHaveText("Gemini Helium");
+  await kept.getByRole("button", { name: "Write it for me" }).scrollIntoViewIfNeeded();
+  await shot(p, "phone-4-ready");
+  expect(await fits(p, kept)).toEqual([]);
+  await kept.getByRole("button", { name: "Write it for me" }).tap();
+  await expect(kept).toHaveCount(0);
   const box = p.getByRole("textbox", { name: "Message" }).filter({ visible: true });
   await expect(box).toHaveValue("Draw a small light: an LED with its resistor on 5 volts");
   await p.getByRole("button", { name: "Send", exact: true }).tap();
@@ -161,28 +172,56 @@ test("on a phone: chosen beside the box, two steps, back from Google's page, and
 test("on a computer: a browser that doesn't give the clipboard has a box; a new key takes its time; and the key is removed", async ({ browser }) => {
   test.setTimeout(180_000);
   const p = await signIn(browser, await invited(browser, "Ann"), false, false);
+  // What the browser says beforehand of reading what was copied; it refuses either way.
+  await p.addInitScript(() => {
+    const asked = navigator.permissions.query.bind(navigator.permissions);
+    navigator.permissions.query = (d) => ((d.name as string) === "clipboard-read" ? Promise.resolve({ state: sessionStorage.getItem("may-read") ?? "denied" } as PermissionStatus) : asked(d));
+  });
   await expect(p.locator(".conn-live")).toBeVisible({ timeout: 60_000 });
   await p.goto(`${BASE}/niulang/`);
-  const list = p.getByRole("group", { name: "Which AI answers" }), page = p.getByRole("group", { name: "Gemini", exact: true });
+  const list = p.getByRole("group", { name: "Which AI answers" }), page = p.getByRole("dialog", { name: "Add an AI" }), kept = p.getByRole("group", { name: "Gemini", exact: true });
   await expect(list).toBeVisible({ timeout: 60_000 });
   await shot(p, "computer-1-no-ai");
-  await list.getByRole("button", { name: FREE }).click();
-  await expect(list.getByRole("combobox", { name: "AI", exact: true })).toHaveValue("own:gemini");
+  await list.getByRole("button", { name: ADD }).click();
+  await toSteps(p);
   await shot(p, "computer-2-page");
-  await page.getByRole("button", { name: "Paste", exact: true }).click();
-  await expect(page.getByRole("alert")).toHaveText(/^The browser didn't let Qixi read/);
-  const box = page.getByLabel("Your Gemini key");
+  // Refused beforehand: no Paste that can't work.
+  const box = page.getByLabel("Your Gemini key"), paste = page.getByRole("button", { name: "Paste", exact: true });
+  await expect(box).toBeVisible();
+  await expect(paste).toHaveCount(0);
+  // Refused only when it is tried.
+  await p.evaluate(() => sessionStorage.setItem("may-read", "prompt"));
+  // Android's app says nothing beforehand; Qixi knows it by its name.
+  await p.addInitScript(() => sessionStorage.getItem("app") && Object.defineProperty(navigator, "userAgent", { get: () => "Mozilla/5.0 (Linux; Android 16) QixiApp/2" }));
+  await p.evaluate(() => sessionStorage.setItem("app", "1"));
+  // Nobody has gone to Google's page, so after a reload the window is opened again by hand.
+  const again = async () => {
+    await p.reload();
+    await list.getByRole("button", { name: ADD }).click({ timeout: 60_000 });
+    await toSteps(p);
+  };
+  await again();
+  await expect(box).toBeVisible();
+  await expect(paste).toHaveCount(0);
+  await p.evaluate(() => sessionStorage.removeItem("app"));
+  await again();
+  await paste.click();
+  await expect(page.getByRole("alert")).toHaveText(/^Qixi can't read what you copied here/);
   await expect(box).toBeFocused();
   await box.fill(STUB_KEY);
   google!.refuse = [{ ...REFUSALS.young, times: 2 }];
   await box.press("Enter");
   await expect(page.getByRole("status")).toHaveText(/^A new key can take a minute/, { timeout: 9_000 }); // said after 6 s; two refusals take 10
   await shot(p, "computer-3-new-key");
-  await expect(page).toContainText("Gemini is ready.", { timeout: 30_000 });
+  await expect(page).toContainText("Gemini is ready", { timeout: 30_000 });
+  await page.getByRole("button", { name: "Start chatting" }).click();
+  await expect(page).toHaveCount(0);
+  await p.locator(".nl-chat .chat-model").click();
+  await expect(kept).toContainText("Gemini is ready.");
   await shot(p, "computer-4-ready");
-  await page.getByRole("button", { name: "Write it for me" }).click();
+  await kept.getByRole("button", { name: "Write it for me" }).click();
   await expect(p.getByRole("textbox", { name: "Message" }).filter({ visible: true })).toHaveValue(/^Make a small box/);
   await p.locator(".nl-chat .chat-model").click();
-  await page.getByRole("button", { name: "Remove the key" }).click();
-  await expect(page).toContainText("1. Get your key");
+  await kept.getByRole("button", { name: "Remove the key" }).click();
+  await expect(kept).toContainText("1. Get your key");
 });

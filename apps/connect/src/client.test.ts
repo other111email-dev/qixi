@@ -43,6 +43,7 @@ const fake: Agent = {
     asked.push(a);
     a.say({ type: "conversation", id: "conversation-1" });
     if (a.text === "long") for (let i = 0; i < 20; i++) a.say({ type: "text", text: "\u0001".repeat(16_000) });
+    if (a.text === "slow to end") return new Promise((r) => a.signal.addEventListener("abort", () => setTimeout(() => r({ type: "error", kind: "stopped" }), 600)));
     if (a.text === "names") a.say({ type: "tool", id: "a b", name: "place part/x" }), a.say({ type: "conversation", id: "--last" });
     if (a.text === "wait") return new Promise((r) => a.signal.addEventListener("abort", () => r({ type: "error", kind: "stopped" })));
     a.say({ type: "text", text: "Hi." });
@@ -144,6 +145,20 @@ it("Stop comes by next and by tell", async () => {
   answer = (p, b, res) => (p === "/computer/tell" && b.n > 1 ? (send(res, 200, { stop: true }), true) : undefined);
   offer({ jobs: [job({ id: "j2", text: "wait" })] });
   await until(() => said("j2").some((s) => s.type === "error" && s.kind === "stopped"));
+});
+
+it("Stop is over at once for the person, and the chat's next message waits until the AI is gone", async () => {
+  start();
+  offer({ jobs: [job({ text: "slow to end" })] });
+  await until(() => asked.length);
+  offer({ stop: ["j1"] });
+  await until(() => said().some((s) => s.type === "error"));
+  expect(said().filter((s) => s.type === "error" || s.type === "done")).toEqual([{ type: "error", kind: "stopped" }]);
+  await until(() => client!.status().jobs === 0);
+  offer({ jobs: [job({ id: "j2" }), job({ id: "j3", chat: "another" })] });
+  await until(() => said("j3").some((s) => s.type === "done"));
+  expect(asked).toHaveLength(2);
+  await until(() => said("j2").some((s) => s.type === "done"));
 });
 
 it("Stop in the answer to a `taken` that was sent again: nothing starts", async () => {

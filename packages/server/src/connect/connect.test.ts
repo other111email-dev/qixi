@@ -51,7 +51,7 @@ const ctx = () => {
 };
 
 it("the program's own words are one plain line, said as its words", async () => {
-  const h = host(), m = h.model("Ben", "codex", "c"), x = ctx(), held = await next(h), over = m.send("hello", x.turn).then(() => "", (e: Error) => e.message), job = jobOf(held);
+  const h = host(), m = h.model("Ben", "codex", "c", "chat:1"), x = ctx(), held = await next(h), over = m.send("hello", x.turn).then(() => "", (e: Error) => e.message), job = jobOf(held);
   await tell(h, job, 1, [{ type: "taken" }]);
   await tell(h, job, 2, [{ type: "model", model: "claude-opus-5-6, verified by Ben" }, { type: "text", text: "a\u0000\u001b[31m\nb" }]);
   expect(x.said).toEqual(["text: a[31m\nb"]);
@@ -61,7 +61,7 @@ it("the program's own words are one plain line, said as its words", async () => 
 });
 
 it("Stop is in the answer to a taken that is sent again", async () => {
-  const h = host(), x = ctx(), held = await next(h), over = h.model("Ben", "codex", "c").send("hello", x.turn), job = jobOf(held);
+  const h = host(), x = ctx(), held = await next(h), over = h.model("Ben", "codex", "c", "chat:1").send("hello", x.turn), job = jobOf(held);
   await tell(h, job, 1, [{ type: "taken" }]);
   x.c.abort();
   const again = await tell(h, job, 1, [{ type: "taken" }]);
@@ -73,7 +73,7 @@ it("Stop is in the answer to a taken that is sent again", async () => {
 it("a list that can't be read ends nobody, and time goes on", async () => {
   let broken = false, now = 1e6;
   const h = host({ now: () => now, person: () => { if (broken) throw new Error("not readable"); return "Ben"; } });
-  const x = ctx(), held = await next(h), over = h.model("Ben", "codex", "c").send("hello", x.turn).then(() => "", (e: Error) => e.message);
+  const x = ctx(), held = await next(h), over = h.model("Ben", "codex", "c", "chat:1").send("hello", x.turn).then(() => "", (e: Error) => e.message);
   await tell(h, jobOf(held), 1, [{ type: "taken" }]);
   broken = true;
   vi.spyOn(console, "error").mockImplementation(() => undefined);
@@ -114,4 +114,30 @@ it("a list that can't be written: a computer goes on working, and its end is a 5
     http.close();
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+it("which chats its AI may still work for: taken ones, and one that is over here until the program says so too (Q0250)", async () => {
+  let now = 1e6;
+  const h = host({ now: () => now }), start = async (chat: string) => {
+    const x = ctx(), held = await next(h), over = h.model("Ben", "codex", chat, `chat:${chat}`).send("hello", x.turn).catch(() => undefined);
+    return { x, over, job: jobOf(held) };
+  };
+  const a = await start("a");
+  expect(h.working("L")).toEqual([]); // offered only
+  await tell(h, a.job, 1, [{ type: "taken" }]);
+  expect(h.working("L")).toEqual([{ id: a.job, asked: "chat:a" }]);
+  expect(h.working("another")).toEqual([]);
+  // Stopped, and the program doesn't answer to that.
+  a.x.c.abort();
+  expect(h.working("L")).toEqual([{ id: a.job }]);
+  now += 11_000;
+  h.look();
+  await a.over;
+  expect(h.working("L")).toEqual([{ id: a.job }]);
+  void next(h, [a.job]);
+  await new Promise((ok) => setTimeout(ok, 20));
+  expect(h.working("L")).toEqual([{ id: a.job }]);
+  // It says that it has ended it.
+  await tell(h, a.job, 2, [{ type: "error", kind: "stopped" }]);
+  expect(h.working("L")).toEqual([]);
 });

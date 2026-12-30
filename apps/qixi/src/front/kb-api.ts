@@ -81,7 +81,7 @@ export class KbApi {
       kbs: this.of(me.id).map(({ kb, me: m, all }): KbMine => {
         const kind = kb.id === SHARED ? "shared" : kb.own ? "own" : "together", keeper = all.find((x) => x.keeps);
         return {
-          id: kb.id, name: kb.name, kind, level: m.level, keeps: !!m.keeps, count: all.filter((x) => !x.looks).length,
+          id: kb.id, name: kb.name, kind, level: m.level, keeps: !!m.keeps, count: all.filter((x) => !x.looks).length, editors: all.filter((x) => !x.looks && x.level !== "viewer").length, ...(kb.id === SHARED && this.o.kbs.settings.everybodyLooks ? { everybody: true as const } : {}),
           ...(kb.paused ? { paused: true as const } : {}), ...(m.looks ? { looks: true as const } : {}), ...(m.level === "viewer" && this.takesOut(kb, m) ? { copies: true as const } : {}),
           ...(kind === "together" ? { others: all.filter((x) => x.id !== me.id).map((x) => name(x.id)), ...(keeper && !m.keeps ? { keeper: name(keeper.id) } : {}) } : {}),
         };
@@ -118,7 +118,7 @@ export class KbApi {
     if (a.do === "pause") {
       const kb = kbs.get(String(a.id)), on = a.on === true;
       if (!kb) throw new KbRefusal("It isn't there any more");
-      if (kb.id === SHARED) throw new KbRefusal("The shared one is the server's own: it can't be paused");
+      if (kb.id === SHARED) throw new KbRefusal("Global is the server's own: it can't be paused");
       if (on !== !!kb.paused) {
         kbs.change(kb.id, (k) => {
           if (on) k.paused = { at: new Date().toISOString(), by: me.id };
@@ -151,6 +151,12 @@ export class KbApi {
     return this.o.store.people().filter((p) => p.id !== me.id && (me.level === "owner" || ids.has(p.id)));
   }
 
+  /** Whether somebody may see another one's name (Q0300): they share a knowledge base, or it is the server admin. */
+  seesName(who: string, whose: string): boolean {
+    const me = this.o.store.people().find((p) => p.id === who);
+    return !!me && this.known(me).some((p) => p.id === whose);
+  }
+
   private people(kb: KbEntry, me: Person): KbPeople {
     const all = this.o.store.people(), here = this.o.who(kb).filter((m) => !m.looks);
     return {
@@ -166,7 +172,7 @@ export class KbApi {
   async ask(me: Person, a: KbsAsk, device?: string): Promise<KbsAnswer> {
     const { kbs, store } = this.o;
     if (a.do === "device") {
-      store.answerNewDevice(device ?? "", String(a.id), a.mine === true);
+      store.answerNewDevice(device ?? "", String(a.id), a.mine === true, { said: String(a.sure ?? ""), out: a.out === true });
       return this.mine(me);
     }
     if (a.do === "server" || a.do === "pause" || a.do === "settings") return this.asAdmin(me, a);
@@ -184,7 +190,7 @@ export class KbApi {
     if (!found) throw new KbRefusal(NOT_HERE);
     const { kb } = found, shared = kb.id === SHARED;
     if (a.do === "leave") {
-      if (shared) throw new KbRefusal("Nobody leaves the shared one by themselves: the server admin can take you out");
+      if (shared) throw new KbRefusal("Nobody leaves Global by themselves: the server admin can take you out");
       if (found.me.keeps && found.all.filter((m) => m.keeps).length === 1) throw new KbRefusal(found.all.length > 1 ? "You are its only owner. Make somebody else an owner too, or delete it" : "You are the only one in it: delete it instead");
       kbs.change(kb.id, (x) => (x.people = x.people.filter((p) => p.id !== me.id)));
       this.o.changed();
@@ -211,7 +217,7 @@ export class KbApi {
     if (kb.paused && a.do !== "people" && a.do !== "takeOut" && a.do !== "delete") throw new KbRefusal(PAUSED(kb.name));
     if (kb.own && a.do !== "rename" && a.do !== "delete" && a.do !== "people") throw new KbRefusal("This one is only yours. To work with somebody, make one with other people");
     if (a.do === "people") return { ...this.mine(me), people: this.people(kb, me) };
-    if (shared && (a.do === "rename" || a.do === "delete")) throw new KbRefusal("The shared one is the server's: it keeps its name, and it can't be deleted");
+    if (shared && (a.do === "rename" || a.do === "delete")) throw new KbRefusal("Global is the server's: it keeps its name, and it can't be deleted");
     if (a.do === "rename") return made(kbs.change(kb.id, (x) => (x.name = kbName(a.name))).id);
     if (a.do === "delete") {
       kbs.change(kb.id, (x) => (x.deleted = { at: new Date().toISOString(), by: me.id }));

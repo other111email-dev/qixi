@@ -10,16 +10,28 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { ChatEvent, ChatImage, ChatModel, TurnContext } from "@zhinu/agent";
-import { CONNECT_AIS, CONNECT_LIMITS as MOST, CONNECT_PATHS, CONNECT_VERSION, type ConnectAi, type ConnectFault, type ConnectJob, type ConnectMine, type ConnectRefusalKind, type ConnectSaid, type NextReply } from "@zhinu/core";
+import { CONNECT_AIS, CONNECT_LIMITS as MOST, CONNECT_PATHS, CONNECT_VERSION, type ConnectAi, type ConnectFault, type ConnectJob, type ConnectMine, type ConnectRefusalKind, type ConnectSaid, type NextReply, PART_DONE } from "@zhinu/core";
 import { z } from "zod";
 import { personKey } from "../access/store.ts";
-import { HEAD, NO_PICTURES, refuse } from "./offer.ts";
+import { HEAD, NO_PICTURES, PROGRAM_SAYS, refuse } from "./offer.ts";
 
 /** Chosen: how often it looks at the time, how long after an offer the same is offered again, and how long a Stop waits for the program. */
 const LOOK_MS = 5000, AGAIN_MS = 5000, STOP_MS = 10_000;
 /** A program that didn't ask for this long is forgotten here; its person's list still has it. */
 const FORGET_MS = 3600_000;
 const NEXT_BYTES = 16_000;
+
+/**
+ * The oldest program that may work here (Q0330). Raised when a newer one mends what its wall or its switches missed: nothing else reaches those who
+ * have it, since it takes no new version by itself (then a server could change what runs on somebody's computer). It is the program's
+ * own word, so this helps against an old one and not against a false one.
+ */
+const OLDEST = [0, 3, 0];
+const OLD = "Qixi Connect on your computer is too old for this Qixi, so it answers nothing. In Qixi, copy a new line and paste it on that computer: that brings the new one.";
+const tooOld = (program: string): boolean => {
+  const m = /^(\d{1,6})(?:\.(\d{1,6}))?(?:\.(\d{1,6}))?$/.exec(program), v = OLDEST.map((_, i) => Number(m?.[i + 1] ?? 0)), i = v.findIndex((x, k) => x !== OLDEST[k]);
+  return !m || (i >= 0 && v[i]! < OLDEST[i]!);
+};
 
 const Ai = z.enum(["codex", "antigravity"]);
 const Id = z.string().regex(/^[\w.:-]{1,100}$/);
@@ -44,6 +56,8 @@ const Tell = z.object({ v: z.number(), run: Id, job: Id, n: z.number().int().min
 
 interface Job {
   job: ConnectJob;
+  /** The chat it was asked in, by the name its place is found with (chat.ts, `placeOf`). */
+  asked: string;
   link: string;
   /** The program that took it; none yet: it may still be taken back without a trace. */
   run?: string;
@@ -92,7 +106,7 @@ export interface ConnectHostOptions {
 }
 
 const away = "Your computer isn't connected. Is it on and awake?";
-const maybe = "Part of it may be done: look before you ask again.";
+const maybe = `${PART_DONE}: look at it first.`;
 const STATE = { missing: (ai: string) => `${ai} isn't on your computer.`, signedOut: (ai: string) => `${ai} on your computer isn't signed in. Open it there and sign in.` };
 const FAULT: Record<ConnectFault, (ai: string) => string> = {
   notInstalled: STATE.missing, notSignedIn: STATE.signedOut,
@@ -106,6 +120,10 @@ export class ConnectHost {
   private readonly o: ConnectHostOptions;
   private readonly links = new Map<string, Link>();
   private readonly jobs = new Map<string, Job>();
+  /** Jobs that are over here while the program hasn't said so, and their link: its AI may still call. */
+  private readonly loose = new Map<string, string>();
+  /** Links whose program is too old: it asks again only after an hour, and the person should hear why. */
+  private readonly old = new Set<string>();
   /** When each person's jobs of the last hour began. */
   private readonly lately = new Map<string, number[]>();
   private timer: NodeJS.Timeout | undefined;
@@ -145,7 +163,7 @@ export class ConnectHost {
     } catch {
       return refuse(res, "bad", "That isn't JSON");
     }
-    if ((said as { v?: unknown } | null)?.v !== CONNECT_VERSION) return refuse(res, "version", "Qixi Connect on your computer is another version than this Qixi. Get the newest one");
+    if ((said as { v?: unknown } | null)?.v !== CONNECT_VERSION) return refuse(res, "version", OLD);
     if (tell) {
       const t = Tell.safeParse(said);
       return t.success ? this.tell(res, link, t.data) : refuse(res, "bad", "Qixi can't read that");
@@ -174,6 +192,10 @@ export class ConnectHost {
 
   private next(res: ServerResponse, id: string, p: z.infer<typeof Next>): void {
     const now = this.now(), person = this.o.person(id)!;
+    if (tooOld(p.program)) {
+      if (!this.old.has(id)) this.old.add(id), this.o.changed(person);
+      return refuse(res, "version", OLD);
+    }
     let l = this.links.get(id);
     if (l && l.run !== p.run) {
       if (l.before.has(p.run)) return refuse(res, "newer", "Qixi Connect was started again: this one ends");
@@ -184,8 +206,10 @@ export class ConnectHost {
       const was = l.run;
       l.run = p.run;
       l.told.clear();
+      for (const [x, link] of this.loose) if (link === id) this.loose.delete(x);
       for (const j of [...this.jobs.values()]) if (j.link === id && j.run === was) this.over(j, `Qixi Connect was started again on your computer while it worked. ${maybe}`);
     }
+    this.old.delete(id);
     if (!l) this.links.set(id, (l = { id, person, run: p.run, before: new Set(), ais: [], heard: now, told: new Map(), nexts: [], tells: [], connected: false }));
     if (tooMany(l.nexts, now, MOST.nextPerMinute)) return refuse(res, "slow", "Too many requests", { "retry-after": "10" });
     l.heard = now;
@@ -199,6 +223,7 @@ export class ConnectHost {
       // Taken a while ago, and the program doesn't know it.
       else if (now - j.takenAt! > MOST.holdMs) this.over(j, `Your computer lost its work on this. ${maybe}`);
     }
+    for (const [x, link] of this.loose) if (link === id && !p.jobs.includes(x)) this.loose.delete(x);
     const unknown = p.jobs.filter((x) => !this.jobs.has(x));
     for (const x of l.told.keys()) if (!p.jobs.includes(x)) l.told.delete(x);
     const reply = this.replyTo(l, unknown);
@@ -244,6 +269,7 @@ export class ConnectHost {
 
   private tell(res: ServerResponse, id: string, t: z.infer<typeof Tell>): void {
     const now = this.now(), l = this.links.get(id), j = this.jobs.get(t.job);
+    if (this.loose.get(t.job) === id && l?.run === t.run && t.said.some((s) => s.type === "done" || s.type === "error")) this.loose.delete(t.job);
     // Another computer's job is one that isn't there.
     if (!l || l.run !== t.run || !j || j.link !== id || (j.run ? j.run !== t.run : t.n !== 1)) return refuse(res, "gone", "This work is over in Qixi");
     if (tooMany(l.tells, now, MOST.tellPerMinute)) return refuse(res, "slow", "Too many requests", { "retry-after": "5" });
@@ -274,7 +300,7 @@ export class ConnectHost {
       j.emit({ type: "text", text: s.text.replace(/[^\P{Cc}\n\t]/gu, "") });
     } else if (s.type === "done") this.over(j, undefined, true);
     // The person's own Stop needs no reason.
-    else if (s.type === "error") this.over(j, s.kind === "stopped" && j.stopping ? undefined : `${FAULT[s.kind](ai)}${plain(s.says ?? "", 300) ? ` The program on your computer says: “${plain(s.says!, 300)}”` : ""}`, true);
+    else if (s.type === "error") this.over(j, s.kind === "stopped" && j.stopping ? undefined : `${FAULT[s.kind](ai)}${plain(s.says ?? "", 300) ? `${PROGRAM_SAYS}“${plain(s.says!, 300)}”` : ""}`, true);
   }
 
   // ---- The chat's side ----
@@ -283,7 +309,11 @@ export class ConnectHost {
   mine(person: string): ConnectMine | undefined {
     if (!this.o.offered(person)) return undefined;
     const l = this.linkOf(person);
-    return { has: this.o.has(person), connected: !!l, ais: l?.ais ?? [] };
+    return { has: this.o.has(person), connected: !!l, ais: l?.ais ?? [], ...(l ? { computers: this.linksOf(person).map(({ id, ais }) => ({ id, ais })) } : this.isOld(person) ? { why: OLD, old: this.oldOf(person) } : {}) };
+  }
+  /** The jobs this computer has taken. `asked`: the chat of one that goes on; none: it is over or being stopped, though its AI may not know. */
+  working(link: string): { id: string; asked?: string }[] {
+    return [...[...this.jobs.values()].filter((j) => j.link === link && j.run).map((j) => ({ id: j.job.id, ...(j.stopping ? {} : { asked: j.asked }) })), ...[...this.loose].filter(([, l]) => l === link).map(([id]) => ({ id }))];
   }
   /** Which AI answers when none was picked: the first that can. */
   pick(person: string, wanted?: ConnectAi): ConnectAi {
@@ -295,22 +325,35 @@ export class ConnectHost {
     if (!this.o.offered(person)) return "This Qixi doesn't offer that";
     if (!this.o.has(person)) return "Connect your computer first, in the AI list";
     const l = this.linkOf(person, wanted);
-    if (!l) return away;
+    if (!l) return this.isOld(person) ? OLD : away;
     const ai = this.pick(person, wanted), state = l.ais.find((a) => a.ai === ai)?.state ?? "missing";
     return state === "ready" ? undefined : STATE[state](CONNECT_AIS[ai]);
+  }
+  private isOld(person: string): boolean {
+    return this.oldOf(person).length > 0;
+  }
+  private oldOf(person: string): string[] {
+    const theirs: string[] = [];
+    for (const id of [...this.old]) {
+      const p = this.o.person(id);
+      if (p === undefined) this.old.delete(id);
+      else if (personKey(p) === personKey(person)) theirs.push(id);
+    }
+    return theirs;
   }
   /** Their computer that is there, one that has the AI first; the one that was heard from last, of several. */
   private linkOf(person: string, ai?: ConnectAi): Link | undefined {
     const ready = (l: Link) => Number(l.ais.some((a) => a.state === "ready" && (!ai || a.ai === ai)));
-    return [...this.links.values()].filter((l) => personKey(l.person) === personKey(person) && this.here(l) && this.o.person(l.id) !== undefined).sort((a, b) => ready(b) - ready(a) || b.heard - a.heard)[0];
+    return this.linksOf(person).sort((a, b) => ready(b) - ready(a) || b.heard - a.heard)[0];
   }
+  private linksOf = (person: string): Link[] => [...this.links.values()].filter((l) => personKey(l.person) === personKey(person) && this.here(l) && this.o.person(l.id) !== undefined);
   private here = (l: Link): boolean => !!l.held || this.now() - l.heard < MOST.awayMs;
 
   /**
    * One message of a person to the AI on their computer: `text` as they wrote it. Ends when the AI has, or when nobody can know any more. Throws,
    * in words, when it doesn't come to an answer.
    */
-  async run(person: string, ask: { chat: string; ai: ConnectAi; text: string; conversation?: string | undefined }, o: { signal: AbortSignal; emit(e: ChatEvent): void; conversation(id: string): void; model(name: string): void }): Promise<void> {
+  async run(person: string, ask: { chat: string; asked: string; ai: ConnectAi; text: string; conversation?: string | undefined }, o: { signal: AbortSignal; emit(e: ChatEvent): void; conversation(id: string): void; model(name: string): void }): Promise<void> {
     const no = this.why(person, ask.ai);
     if (no) throw new Error(no);
     if (ask.text.length > MOST.message) throw new Error("That message is too long for your computer's AI: make it shorter");
@@ -331,7 +374,7 @@ export class ConnectHost {
         this.wake(l.id);
       };
       this.jobs.set(job.id, {
-        job, link: l.id, at: now, heard: now, n: 0, letters: 0, tools: new Set(), emit: o.emit,
+        job, asked: ask.asked, link: l.id, at: now, heard: now, n: 0, letters: 0, tools: new Set(), emit: o.emit,
         conversation: (id) => o.conversation(`${l.id}|${id}`), model: o.model,
         end: (why) => {
           o.signal.removeEventListener("abort", stop);
@@ -351,6 +394,7 @@ export class ConnectHost {
   /** `said`: the program itself said that it is over; else it has to hear so. */
   private over(j: Job, why?: string, said = false): void {
     if (!this.jobs.delete(j.job.id)) return;
+    if (j.run && !said) this.loose.set(j.job.id, j.link);
     j.end(why);
     const l = j.run && !said ? this.links.get(j.link) : undefined;
     if (l?.held && l.run === j.run) this.letGo(l, () => send(l.held!.res, { v: CONNECT_VERSION, jobs: [], stop: [j.job.id] } satisfies NextReply));
@@ -374,7 +418,10 @@ export class ConnectHost {
       const ended = !this.still(l.id);
       if (ended && l.held) this.letGo(l, () => refuse(l.held!.res, this.o.person(l.id) === undefined ? "ended" : "off", "This computer isn't connected to Qixi any more"));
       const here = !ended && this.here(l);
-      if (ended || now - l.heard > FORGET_MS) this.links.delete(l.id);
+      if (ended || now - l.heard > FORGET_MS) {
+        this.links.delete(l.id);
+        for (const [x, link] of this.loose) if (link === l.id) this.loose.delete(x);
+      }
       if (l.connected !== here) (l.connected = here), this.o.changed(l.person);
     }
     for (const [p, at] of this.lately) if (at.every((t) => now - t >= 3600_000)) this.lately.delete(p);
@@ -393,11 +440,12 @@ export class ConnectHost {
     for (const j of [...this.jobs.values()]) this.over(j, `Qixi was started again while your computer worked. ${maybe}`);
     for (const l of this.links.values()) this.letGo(l);
     this.links.clear();
+    this.loose.clear();
   }
 
   /** A chat's model that is the AI on `person`'s computer. */
-  model(person: string, ai: ConnectAi, chat: string): ChatModel & { answeredBy(): string } {
-    return new ComputerModel(this, person, ai, chat);
+  model(person: string, ai: ConnectAi, chat: string, asked: string): ChatModel & { answeredBy(): string } {
+    return new ComputerModel(this, person, ai, chat, asked);
   }
 }
 
@@ -408,10 +456,13 @@ class ComputerModel implements ChatModel {
   private readonly ai: ConnectAi;
   /** For the program: the same for one chat, and nothing can be read off it. */
   private readonly chat: string;
+  /** For Qixi: where its AI works. */
+  private readonly asked: string;
   private conversation: string | undefined;
   private model: string | undefined;
 
-  constructor(host: ConnectHost, person: string, ai: ConnectAi, chat: string) {
+  constructor(host: ConnectHost, person: string, ai: ConnectAi, chat: string, asked: string) {
+    this.asked = asked;
     this.chat = `chat-${createHash("sha256").update(chat).digest("base64url").slice(0, 16)}`;
     this.host = host;
     this.person = person;
@@ -419,7 +470,7 @@ class ComputerModel implements ChatModel {
   }
   async send(text: string, ctx: TurnContext, images?: ChatImage[]): Promise<void> {
     if (images?.length) throw new Error(NO_PICTURES);
-    await this.host.run(this.person, { chat: this.chat, ai: this.ai, text, conversation: this.conversation }, { signal: ctx.signal, emit: ctx.emit, conversation: (id) => (this.conversation = id), model: (m) => (this.model = m || undefined) });
+    await this.host.run(this.person, { chat: this.chat, asked: this.asked, ai: this.ai, text, conversation: this.conversation }, { signal: ctx.signal, emit: ctx.emit, conversation: (id) => (this.conversation = id), model: (m) => (this.model = m || undefined) });
   }
   /** Its tools aren't the chat's: so the chat never asks it anything by itself. */
   callsTools(): boolean {

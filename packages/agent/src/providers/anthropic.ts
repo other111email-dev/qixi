@@ -23,7 +23,7 @@ import type { BetaMessageParam } from "@anthropic-ai/sdk/resources/beta/messages
 import type { ModelAccess } from "../agent.ts";
 import { ChatTools, FIND_TOOLS, FREE_STEPS, type WireTool } from "../tool-search.ts";
 import { Standing } from "./standing.ts";
-import { type ChatImage, type ChatModel, takenBack, type TurnContext } from "./types.ts";
+import { type ChatImage, type ChatModel, cutShort, takenBack, type TurnContext } from "./types.ts";
 
 export interface AnthropicOptions {
   model: string;
@@ -108,12 +108,12 @@ export class AnthropicModel implements ChatModel {
       for (const b of res.content) if (b.type === "text" && b.text) ctx.emit({ type: "text", text: b.text });
 
       if (res.stop_reason === "refusal") {
-        ctx.emit({ type: "info", text: "The model declined this request." });
+        ctx.emit(cutShort("declined"));
         return;
       }
       if (res.stop_reason === "pause_turn") continue; // the API paused a long turn; send again to resume
       if (res.stop_reason !== "tool_use") {
-        if (res.stop_reason === "max_tokens") ctx.emit({ type: "info", text: "The answer was cut off (length limit)." });
+        if (res.stop_reason === "max_tokens" || res.stop_reason === "model_context_window_exceeded") ctx.emit(cutShort("long"));
         return;
       }
       const results: Anthropic.Beta.BetaToolResultBlockParam[] = [], beside: string[] = [];
@@ -139,6 +139,6 @@ export class AnthropicModel implements ChatModel {
       this.history.push({ role: "user", content: [...results, ...(beside.length ? [{ type: "text" as const, text: `[${FIND_TOOLS}] ${beside.join(" ")}` }] : [])] });
       if (onlyFound && free > 0) free--, most++;
     }
-    ctx.emit({ type: "info", text: `Stopped after ${ctx.maxSteps} steps.` });
+    ctx.emit(cutShort("steps", ctx.maxSteps));
   }
 }

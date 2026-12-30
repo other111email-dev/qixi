@@ -32,7 +32,9 @@ export default defineConfig({
         display: "standalone",
         icons: [{ src: "icon-192.png", sizes: "192x192", type: "image/png" }, { src: "icon-512.png", sizes: "512x512", type: "image/png" }, { src: "icon-maskable.png", sizes: "512x512", type: "image/png", purpose: "maskable" }, { src: "icon.svg", sizes: "any", type: "image/svg+xml", purpose: "any" }],
         // Android: "Share → Qixi" from a shop page opens it in the browser tile with its part bar (D0092, D0104).
-        share_target: { action: "/", method: "GET", enctype: "application/x-www-form-urlencoded", params: { title: "share-title", text: "share-text", url: "share-url" } },
+        // Files, and links as before (Q0260): a worker of its own takes them (server: access/share-worker.ts). A copy installed
+        // before that goes on sending links to `/?share-url=…` until Chrome has fetched this anew.
+        share_target: { action: "/share/", method: "POST", enctype: "multipart/form-data", params: { title: "share-title", text: "share-text", url: "share-url", files: [{ name: "files", accept: ["image/*", "application/*", "text/*", "model/*"] }] } },
       },
       workbox: {
         // pdf.js data (D0088) too, so datasheets open offline: character maps, standard fonts, decoders.

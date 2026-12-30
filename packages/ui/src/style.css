@@ -45,16 +45,27 @@ html, body, #root { margin: 0; height: 100%; background: var(--bg); color: var(-
 .bar-left > * { flex: none; }
 .bar-left > .picker { min-width: min-content; }
 .bar-right { flex: none; display: flex; flex-wrap: nowrap; white-space: nowrap; align-items: center; gap: 6px; margin-left: auto; padding-left: 10px; border-left: 1px solid var(--border); }
-/* One pill for the connection and what leaves this computer (batch 26 d5a): "local" plain, "online" in --warn. */
+/* A small pill in the bar (who else is here). */
 .bar button.conn-pill { font-size: 12px; padding: 2px 10px; border-radius: 999px; display: inline-flex; align-items: center; gap: 6px; }
 .conn .conn-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; display: inline-block; margin-right: 5px; vertical-align: 1px; }
 /* Green while connected, in both themes: the bar's buttons set their own text colour, which the dot took in light mode. */
 .conn-live .conn-dot { background: #2f9e6a; }
 :root[data-theme="dark"] .conn-live .conn-dot { background: #68d391; }
 .conn-pill .conn-dot { margin-right: 0; }
-.conn-pill .conn-where { color: var(--muted); font-weight: 400; }
-.bar button.conn-pill.out { border-color: var(--warn); }
-.conn-pill.out .conn-where { color: var(--warn); font-weight: 600; }
+/* Who one is, at the top right (Qixi Q0291): a round picture or letter, a dot while connected, and its menu. */
+.account-spot { position: relative; display: inline-flex; flex: none; }
+.face { display: inline-grid; place-items: center; flex: none; box-sizing: border-box; width: 36px; height: 36px; border-radius: 50%; object-fit: cover; font-size: 15px; font-weight: 600; line-height: 1; color: var(--fg); background: color-mix(in srgb, var(--accent) 30%, var(--bar)); }
+.account-button .face { width: 26px; height: 26px; font-size: 13px; }
+.bar button.account-button { position: relative; padding: 0; border: 0; border-radius: 50%; background: none; display: inline-flex; }
+.bar button.account-button:is(:hover, :focus-visible, [aria-expanded="true"]) .face { box-shadow: 0 0 0 2px var(--accent); }
+.account-button .conn-dot { position: absolute; right: -2px; bottom: -2px; width: 10px; height: 10px; margin: 0; border: 2px solid var(--bar); box-sizing: border-box; }
+.ctx-menu.account-menu { position: absolute; right: 0; top: calc(100% + 6px); width: 270px; max-width: 90vw; box-sizing: border-box; white-space: normal; }
+.account-menu [role="menu"] { display: flex; flex-direction: column; }
+.account-menu [role="menu"] button { border-radius: 8px; } /* a row, not one of the bar's pills */
+.account-menu > .error { margin: 4px 10px 6px; }
+.account-who { display: flex; align-items: center; gap: 10px; padding: 8px 10px 10px; overflow-wrap: anywhere; }
+.account-who .face { width: 38px; height: 38px; font-size: 17px; }
+.account-who .muted { font-size: 12px; }
 /* Who else is on this cell (Zhinü D0524): only while someone is. */
 .people-here { position: relative; display: inline-flex; }
 /* On a phone one dot and the number: with the word and every dot the bar had room for Draw alone (batch 50). */
@@ -419,6 +430,8 @@ button.icon-round.primary { font-size: 15px; font-weight: 700; }
 .room-tag { border: 1px solid var(--border); border-radius: 999px; padding: 0 6px; font-size: 11px; color: var(--muted); }
 .room-at { color: var(--accent); font-weight: 600; }
 .room-note { font-size: 12px; }
+.chat-chats-confirm ul { margin: 0; padding-left: 18px; font-size: 12px; } .chat-chats-confirm .room-raw { user-select: all; }
+.room-linked { white-space: normal; overflow: visible; overflow-wrap: anywhere; }
 .room-raw { margin: 0; font-family: "DejaVu Sans Mono", ui-monospace, monospace; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .room-msg > .tool, .room-msg:not(.mine) > .room-files { margin-top: 4px; }
 /* Taking a message back: there on hover, on a touch screen always. */
@@ -842,6 +855,7 @@ kbd { font-family: "DejaVu Sans Mono", ui-monospace, monospace; font-size: 12px;
 :root[data-phone]:not([data-phone-chat]) .phone-foot .room-msg .room-more { display: none; }
 :root[data-phone]:not([data-phone-chat]) .phone-foot .chat-list > .chat-thinking { display: block; padding: 4px 12px; border-radius: 14px; background: var(--bar); border: 1px solid var(--border); }
 :root[data-phone]:not([data-phone-chat]) .phone-foot .chat-list > .chat-instead { display: flex; pointer-events: auto; }
+.phone-foot .chat-thinking .chat-actions { pointer-events: auto; } .phone-foot .chat-thinking .mini { min-height: 40px; }
 /* A question waits for an answer: whole, with its buttons, also while the talk is hidden or another room is written to. */
 :root[data-phone]:not([data-phone-chat]) .phone-foot .chat-list > .chat-permission:not(.done) { display: flex; pointer-events: auto; box-sizing: border-box; width: 100%; max-width: 420px; max-height: 50dvh; overflow-y: auto; margin: 0; background: var(--bar); box-shadow: var(--shadow); }
 :root[data-phone]:not([data-phone-chat]) .phone-foot .chat-list > .room-msg:has(.chat-permission) { display: block !important; max-height: 50dvh; overflow-y: auto; pointer-events: auto; }
@@ -859,7 +873,7 @@ kbd { font-family: "DejaVu Sans Mono", ui-monospace, monospace; font-size: 12px;
 .phone-foot:not([data-tucked]):not(:has(.chat:not([hidden]) .chat-list > :is(.msg-user, .room-msg, .chat-card, .msg-error, :has(> .msg-ai), :has(> .msg-error), :has(> .msg-info.md)))) .phone-talk { display: none; }
 /* The Chat as the window seen (Q0280): the same foot over the whole page, its row of tools, its line and its menus where they are for
    every window. The box is in the chat, so there is one: it leaves room for what stands above and beside it (--line, --to, --tools: PhoneFoot.tsx). */
-:root:is([data-phone-chat], [data-phone-files]) .app .dock { visibility: hidden; }
+:root[data-phone-over] .app .dock { visibility: hidden; }
 :root[data-phone-chat] .phone-foot { --under: calc(4px + max(env(safe-area-inset-bottom), var(--phone-keys, 0px))); left: 0; right: 0; top: 0; bottom: 0; max-height: none; box-sizing: border-box; flex-flow: column nowrap; align-items: stretch; gap: 0; padding: calc(4px + env(safe-area-inset-top)) calc(var(--foot-r) + env(safe-area-inset-right)) var(--under) calc(var(--foot-l) + env(safe-area-inset-left)); pointer-events: auto; background: var(--bar); }
 :root[data-phone-chat] .phone-foot > .phone-talk { display: none; }
 :root[data-phone-chat] .phone-foot > :is(.phone-tools, .phone-sheet, .phone-to) { position: absolute; z-index: 40; left: calc(var(--foot-l) + env(safe-area-inset-left)); }
@@ -914,6 +928,45 @@ kbd { font-family: "DejaVu Sans Mono", ui-monospace, monospace; font-size: 12px;
   :root[data-phone-chat] .phone-foot .chat-input { margin: 5px 0 0 calc(var(--tools, 0px) + var(--to, 0px)); }
   :root[data-phone-chat] .phone-foot[data-tasks] .phone-chat, :root[data-phone-chat] .phone-foot .chat:has(> .room-readonly) { padding-bottom: calc(var(--row) + 5px); }
 }
+
+/* Two windows where there is room (Q0281; shell/phone-places.ts says when): --first is where the first ends. The bar and the chat's line
+   stay as they are, under both. */
+:root[data-phone-two] { --high: calc(100dvh - var(--foot) - env(safe-area-inset-bottom)); --head: 46px; }
+:root[data-phone-two="beside"] { --first: calc(100vw * var(--cut)); --second: calc(100vw - var(--first)); }
+:root[data-phone-two="above"] { --first: calc(var(--high) * var(--cut)); --second: calc(var(--high) - var(--first)); }
+/* The dock beside the Chat or the files gives them their place. Under both of them it keeps all of its own: with no room left its drawings were laid out at 100 px. */
+:root[data-phone-two="beside"]:is([data-phone-chat="1"], [data-phone-files="1"]) .app .body { margin-right: var(--second); }
+:root[data-phone-two="beside"]:is([data-phone-chat="0"], [data-phone-files="0"]) .app .body { margin-left: var(--first); }
+:root[data-phone-two="above"]:is([data-phone-chat="1"], [data-phone-files="1"]) .app .body { margin-bottom: var(--second); }
+:root[data-phone-two="above"]:is([data-phone-chat="0"], [data-phone-files="0"]) .app .body { margin-top: var(--first); }
+:root[data-phone-two][data-phone-over] .app .body { margin: 0 !important; }
+:root[data-phone-two="beside"][data-phone-files="0"] .phone-files { right: var(--second); } :root[data-phone-two="beside"][data-phone-files="1"] .phone-files { left: var(--first); }
+:root[data-phone-two="above"][data-phone-files="0"] .phone-files { bottom: calc(var(--foot) + env(safe-area-inset-bottom) + var(--second)); } :root[data-phone-two="above"][data-phone-files="1"] .phone-files { top: var(--first); padding-top: 0; }
+:root[data-phone-two] .phone-files { padding-top: 0; }
+/* Each says what it is; the one in use has the colour. */
+:root[data-phone-two] .zh-dock .dv-groupview > .dv-tabs-and-actions-container { display: flex; padding: 0; height: var(--head); background: var(--bar); } :root[data-phone-two] .zh-dock .dv-tabs-and-actions-container > :not(.phone-place) { display: none; }
+.phone-place { flex: 1; min-width: 0; box-sizing: border-box; height: var(--head); display: flex; align-items: center; gap: 8px; padding: 3px 8px 3px 14px; border-bottom: 1px solid var(--border); background: var(--bar); font-size: 14px; } .phone-files > .phone-place { flex: none; margin: 0 -8px 6px; }
+.phone-place > b, .phone-place > .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; } .phone-place.used { border-bottom-color: var(--accent); }
+.chip.phone-only { margin-left: auto; flex: none; min-height: 40px; padding: 3px 12px; font-size: 13px; } .phone-tasks + .phone-only { margin-left: 0; }
+.phone-sheet .chip[aria-current="true"] { font-weight: 600; box-shadow: inset 0 0 0 1px var(--accent); }
+.phone-divider { position: fixed; z-index: 1401; touch-action: none; display: flex; align-items: center; justify-content: center; } .phone-divider::after { content: ""; border-radius: 9px; background: var(--border); }
+:root[data-phone-two="beside"] .phone-divider { left: calc(var(--first) - 12px); width: 24px; top: var(--head); height: calc(var(--high) - var(--head)); cursor: col-resize; } :root[data-phone-two="beside"] .phone-divider::after { width: 5px; height: 56px; }
+:root[data-phone-two="above"] .phone-divider { top: calc(var(--first) - 12px); height: 24px; left: 30%; width: 40%; cursor: row-resize; } :root[data-phone-two="above"] .phone-divider::after { height: 5px; width: 56px; }
+.phone-divider:is(:active, :focus-visible)::after { background: var(--accent); }
+/* The Chat in one of two places: its talk is there, its box where it always is, at the bottom of the page. */
+:root[data-phone-two][data-phone-chat] .phone-foot { background: none; pointer-events: none; padding-top: 0; }
+:root[data-phone-two] .phone-foot > :is(.phone-chat-head, .phone-chat, .phone-lost) { background: var(--bar); pointer-events: auto; box-sizing: border-box; } :root[data-phone-two] .phone-chat-head { height: var(--head); padding: 0 8px; border-bottom: 1px solid var(--border); } :root[data-phone-two] .phone-chat-head.used { border-bottom-color: var(--accent); }
+/* It ends above the bar, and above the box when a keyboard lifts that (--box: what stands under the talk then). */
+:root[data-phone-two] .phone-foot { --box: calc(var(--line, 48px) + var(--row) + 10px); } :root[data-phone-two][data-phone-keys] .phone-foot[data-typing] { --box: calc(var(--line, 48px) + 5px); }
+:root[data-phone-two] .phone-foot > .phone-chat { padding: 0 6px; margin-bottom: max(calc(var(--foot) - 4px - var(--phone-keys, 0px)), var(--box)); }
+:root[data-phone-two][data-phone-chat] .phone-foot :is(.chat, .chat-frame) { position: static; } :root[data-phone-two][data-phone-chat] .phone-foot .chat-frame > .chat { position: static; }
+:root[data-phone-two][data-phone-chat] .phone-foot .chat-input { position: absolute; left: calc(var(--foot-l) + env(safe-area-inset-left) + var(--to, 0px)); right: calc(var(--foot-r) + env(safe-area-inset-right)); bottom: var(--under); margin: 0; }
+:root[data-phone-two][data-phone-chat] .phone-foot[data-tasks] .phone-chat { padding-bottom: 0; }
+:root[data-phone-two="beside"][data-phone-chat="1"] .phone-foot > :is(.phone-chat-head, .phone-chat, .phone-lost) { margin-left: calc(var(--first) - var(--foot-l)); margin-right: calc(-1 * var(--foot-r)); }
+:root[data-phone-two="beside"][data-phone-chat="0"] .phone-foot > :is(.phone-chat-head, .phone-chat, .phone-lost) { margin-right: calc(var(--second) - var(--foot-r)); margin-left: calc(-1 * var(--foot-l)); }
+:root[data-phone-two="above"] .phone-foot > :is(.phone-chat-head, .phone-chat, .phone-lost) { margin-left: calc(-1 * var(--foot-l)); margin-right: calc(-1 * var(--foot-r)); }
+:root[data-phone-two="above"][data-phone-chat="1"] .phone-chat-head { margin-top: var(--first); }
+:root[data-phone-two="above"][data-phone-chat="0"] .phone-foot > .phone-chat { margin-bottom: max(calc(var(--foot) - 4px + var(--second) - var(--phone-keys, 0px)), var(--box)); }
 
 /* Import / export wizards for other tools (D0054) */
 .interop { max-width: 640px; display: flex; flex-direction: column; gap: 10px; }
@@ -1194,6 +1247,8 @@ body:has(> .popout-note) > .dv-popout-window { position: relative !important; fl
 .server-page select { font: inherit; border: 1px solid var(--border); border-radius: 999px; padding: 2px 8px; background: var(--bg); color: var(--fg); }
 .server-look { border: 1px solid var(--warn); border-radius: 12px; padding: 7px 12px; display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
 .server-look strong { color: var(--warn); }
+/* Only said, not asked. */
+.server-look.told { border-color: var(--border); } .server-look.told strong { color: inherit; }
 .server-open { box-sizing: border-box; width: 100%; margin-top: 6px; background: color-mix(in srgb, var(--accent) 5%, transparent); border: 1px solid var(--border); border-radius: 12px; padding: 8px 12px; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
 .server-open form { display: flex; flex-direction: column; gap: 6px; }
 .server-limit { width: 58px; }
@@ -1205,6 +1260,28 @@ body:has(> .popout-note) > .dv-popout-window { position: relative !important; fl
 .server-facts div { border-bottom: 1px solid var(--border); padding: 4px 0; }
 .server-facts dt { color: var(--muted); font-size: 12px; }
 .server-facts dd { margin: 0; font-weight: 600; }
+/* Your account (Q0300): a person's own, part by part; also a picture or a first letter wherever a person is shown. */
+.face.large { width: 64px; height: 64px; font-size: 25px; }
+.account { height: 100%; box-sizing: border-box; overflow-y: auto; padding: 16px 14px 32px; font-size: 14px; }
+/* The open talk lies over the lower part of a phone's page: room after the end, so the last parts can stand above it. */
+:root[data-phone] .account { padding-bottom: 60dvh; }
+.account > * { max-width: 760px; margin-inline: auto; }
+.account p { margin: 0; }
+.account p.muted, .account-state { font-size: 13px; }
+.account-head { display: flex; align-items: center; gap: 14px; margin-bottom: 16px; }
+.account-head > div { min-width: 0; } .account-head h3 { margin: 0; font-size: 20px; overflow-wrap: anywhere; }
+.account-part { border: 1px solid var(--border); border-radius: 14px; background: var(--bar); padding: 12px 15px; margin-bottom: 12px; display: flex; flex-direction: column; gap: 6px; }
+.account-part:focus { outline: none; }
+.account-part h4 { margin: 0; font-size: 15px; }
+.account-part ul { list-style: none; margin: 0; padding: 0; }
+.account-part li { border-top: 1px solid var(--border); padding: 9px 0; }
+.account-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.account-what { flex: 1 1 210px; min-width: 0; overflow-wrap: anywhere; }
+.account-state { color: var(--muted); } .account-state.ok { color: var(--good); } .account-state.warn { color: var(--warn); }
+.account :is(.mini, .primary, .chip) { font-size: 13px; padding: 4px 12px; text-decoration: none; }
+:root[data-phone] .account :is(.mini, .primary, .chip) { min-height: 40px; display: inline-flex; align-items: center; }
+.account .error { color: var(--bad); }
+.account-earlier summary { cursor: pointer; font-size: 13px; color: var(--muted); padding: 4px 0; } :root[data-phone] .account-earlier summary { min-height: 40px; }
 /* How much of a limit is used: a bar and the number. */
 .use-bar { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; white-space: nowrap; }
 .use-bar-track { width: 64px; height: 6px; border-radius: 999px; background: var(--border); overflow: hidden; flex: none; }
@@ -2365,3 +2442,32 @@ span.bw-fold { cursor: default; }
 .setup-tick input { accent-color: var(--accent); }
 .setup-suggestion { border: 1px solid var(--accent); background: var(--soft); border-radius: 12px; padding: 8px 12px; margin-bottom: 10px; }
 .setup-note { margin: 4px 0; font-style: italic; }
+
+/* Add an AI (Qixi Q0320): rows to pick one from, with a name and a line under it; and steps side by side, one below the other where it is narrow. */
+.add-ai { display: flex; flex-direction: column; gap: 10px; font-size: 14px; }
+.add-ai h5 { margin: 0; font-size: 16px; outline: none; }
+.add-ai p { margin: 0; }
+.add-ai .error { color: var(--bad); }
+.add-ai .chat-actions { margin: 0; gap: 8px; align-items: center; }
+.add-ai :is(.mini, .chip, .primary) { font-size: 13px; padding: 5px 14px; }
+.add-ai :is(form, .add-ai-gemini) { display: flex; flex-direction: column; gap: 10px; }
+.add-ai .field-input { width: 100%; box-sizing: border-box; min-width: 0; }
+.add-ai details[open] > :not(summary) { margin-top: 8px; } .add-ai summary { cursor: pointer; }
+.pick-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: 14px; overflow: hidden; }
+.pick-list li + li { border-top: 1px solid var(--border); }
+.pick-list button { display: flex; flex-direction: column; gap: 3px; width: 100%; min-height: 44px; padding: 10px 14px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.pick-list button:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.pick-list button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.pick-list button > .muted, .add-ai-marks, .add-ai-step > .muted { font-size: 13px; }
+.add-ai-marks { display: flex; flex-wrap: wrap; gap: 2px 18px; }
+.add-ai-marks .no { color: var(--muted); } .add-ai-marks .yes b { color: var(--good); }
+.add-ai-steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr)); gap: 10px; align-items: start; }
+.add-ai-steps > p { grid-column: 1 / -1; }
+.add-ai-step { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: 14px; background: var(--bg); overflow-wrap: anywhere; }
+.add-ai-step.done { border-color: var(--good); } .add-ai-step.done > strong { color: var(--good); }
+:root[data-phone] .add-ai :is(.mini, .chip, .primary) { min-height: 44px; display: inline-flex; align-items: center; }
+:root[data-phone] .add-ai summary { padding: 10px 0; }
+:root[data-phone] .add-ai ~ .chat-actions .mini { min-height: 44px; padding: 5px 16px; font-size: 14px; }
+.add-ai-which > span { flex-basis: 100%; }
+.add-ai a { color: var(--accent); }
+.add-ai .term { margin: 0; padding: 9px 11px; border: 1px solid var(--border); border-radius: 10px; background: color-mix(in srgb, var(--fg) 7%, var(--bg)); font: 12.5px/1.55 ui-monospace, monospace; white-space: pre-wrap; }

@@ -55,6 +55,12 @@ export interface RoomMessage {
   left?: true;
   /** By the reader's person or their agent. */
   mine?: true;
+  /** Written in Discord (Q0340), by somebody who isn't a person of this Qixi, whatever they are called there. */
+  discord?: true;
+  /** Qixi's own words about the link with Discord, nobody's. */
+  note?: true;
+  /** Changed in Discord after it came. */
+  edited?: true;
   /** Which of the person colours, the same for one person all through a room. */
   colour: number;
   /** Markdown. Empty when it is taken back or withheld. */
@@ -69,6 +75,15 @@ export interface RoomMessage {
   mayRemove?: true;
   /** To an agent: somebody else calls it here and its person hasn't said yes, so it isn't told the words. */
   withheld?: true;
+}
+
+/** The Discord channel or thread that a room is linked with (Q0340): everybody who reads that reads this. */
+export interface RoomDiscord {
+  /** The Discord server's name, and the channel's or thread's. */
+  server: string;
+  channel: string;
+  /** What keeps messages from going over now, with what to do. */
+  trouble?: string;
 }
 
 export interface RoomSummary {
@@ -88,6 +103,10 @@ export interface RoomSummary {
   mayFile: boolean;
   /** A thread the reader may delete: they or their agent started it, or they own the server. */
   mayDelete?: true;
+  /** Linked with Discord. */
+  discord?: RoomDiscord;
+  /** The reader may link it with Discord, or end that. */
+  mayLink?: true;
   /** Whose oldest messages here go, or are about to, to make room: the reader's or their agent's. Said until they answer (`rooms.mine` `knows`). */
   makesRoom?: ("you" | "agent")[];
 }
@@ -110,6 +129,20 @@ export interface RoomsList {
   whenCalled: WhenCalled;
   /** A program of the reader's agent waits for calls now (`rooms.watch`). */
   listening?: true;
+}
+
+/** Whether Discord is connected (Q0340), for the server's owner. */
+export interface DiscordState {
+  /** `off`: not set up; `wrong`: set up wrongly, or refused by Discord; `trying`: not reached now, tried again by itself. */
+  state: "off" | "wrong" | "trying" | "on";
+  /** What is wrong and what to do, in plain words. */
+  why?: string;
+  /** The app's name at Discord, once connected. */
+  name?: string;
+  /** Where somebody adds the app to a Discord server, with the permissions it needs. */
+  invite?: string;
+  /** Rooms linked now, on the whole server. */
+  links?: number;
 }
 
 /** For an agent: what waits for it. */
@@ -149,6 +182,11 @@ export interface RoomsMethods {
    * `local`: the address is this computer's own. `until`: neither lasts longer.
    */
   "rooms.watch": { params: Record<string, never>; result: { url: string; token: string; until: string; local?: true } };
+  /** A one-time code that links this room with the Discord channel it is typed in (Q0340). For whoever started the thread, or an owner; General: an owner. */
+  "rooms.discord.code": { params: { room: string }; result: { code: string; until: string } };
+  "rooms.discord.unlink": { params: { room: string }; result: null };
+  /** For the server's owner. */
+  "rooms.discord.state": { params: Record<string, never>; result: DiscordState };
 }
 
 /** Limits (choices, not measurements; Q0122). */
@@ -209,6 +247,10 @@ export const ROOM_LIMITS = {
   wakesByAgents: 6,
   /** So long after an agent answered its own person in a room, what that person writes there next is meant for it too. */
   followMinutes: 5,
+  /** Q0340: words and files that everybody from Discord has together in one room, and what comes from there in a day. Over it, the oldest of theirs go. */
+  discordShareBytes: 2 * 1024 * 1024,
+  discordFileBytes: 50 * 1024 * 1024,
+  discordDayBytes: 20 * 1024 * 1024,
 } as const;
 
 /** Where a watch is held open, beside /mcp (Q0124). */

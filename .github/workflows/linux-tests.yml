@@ -24,7 +24,7 @@ name: Linux tests
 on:
   workflow_dispatch:
   push:
-    branches: ["test/**", "!test/arm**", "!test/b46-arm**", "!test/server**", "!test/programs**"]   # those are arm.yml's, public-server.yml's and server-programs.yml's
+    branches: ["test/**", "!test/arm**", "!test/b46-arm**", "!test/server**", "!test/programs**", "!test/android**", "!test/iphone**"]   # those are arm.yml's, public-server.yml's, server-programs.yml's, android.yml's and iphone.yml's
 
 permissions:
   contents: read
@@ -119,6 +119,8 @@ jobs:
           # Every add-on off: only the specs where that can matter (tests/e2e/core-specs.ts).
           - { name: browser core only, e2e: playwright.config.ts, shard: 1/1, features: core }
           - { name: qixi browser, e2e: qixi/playwright.config.ts, shard: 1/1 }
+          # The specs that need the built pages (PAGES_BUILT: Qixi as a server, with sign-in) skip themselves above.
+          - { name: qixi browser with built pages, e2e: qixi/playwright.config.ts, shard: 1/1, pages: true }
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -192,15 +194,21 @@ jobs:
           done
           [ -z "$failed" ] || { echo "Failed:$failed"; exit 1; }
         shell: bash
+      - name: Build the pages
+        if: ${{ matrix.pages }}
+        run: pnpm --filter @qixi/server-app build:pages
       - name: Browser tests
         if: ${{ matrix.e2e }}
         env:
+          PAGES: ${{ matrix.pages }}
           CONFIG: ${{ matrix.e2e }}
           SHARD: ${{ matrix.shard }}
           ZHINU_E2E_FEATURES: ${{ matrix.features || 'all' }}
         run: |
           cd tests/e2e
-          pnpm exec playwright test -c "$CONFIG" --grep-invert @perf --workers=1 --shard="$SHARD" 2>&1 | tee "$RUNNER_TEMP/one.log"
+          only=()
+          if [ "$PAGES" = true ]; then mapfile -t only < <(grep -l PAGES_BUILT qixi/*.spec.ts | xargs -n1 basename); [ ${#only[@]} -gt 0 ]; fi
+          pnpm exec playwright test -c "$CONFIG" "${only[@]}" --grep-invert @perf --workers=1 --shard="$SHARD" 2>&1 | tee "$RUNNER_TEMP/one.log"
         shell: bash
       - name: Browser summary
         if: ${{ always() && matrix.e2e }}

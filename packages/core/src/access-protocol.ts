@@ -37,7 +37,7 @@ export interface AccessDevice {
 }
 
 /** One of a person's own browsers, for them. */
-export type OwnDevice = Pick<AccessDevice, "id" | "label" | "at" | "lastSeen" | "idle"> & { current?: true };
+export type OwnDevice = Pick<AccessDevice, "id" | "label" | "at" | "lastSeen" | "idle"> & { current?: true; /** It has a page open now. */ connected?: true; /** Accounts that were linked there while it is new: they stay when it is signed out, and Qixi asks whether they are theirs (Q0290). */ added?: SignInService[] };
 
 /** Services whose accounts people can sign in with, where the owner set one up (Q0106). */
 export const SIGN_IN_SERVICES = ["google", "github"] as const;
@@ -69,7 +69,7 @@ export interface AccessAsk {
   /** Somebody here whose name this could be taken for. */
   like?: string;
   /** Whom this account signed in here before, until it was ended or they were removed. */
-  was?: { person: string; at: string };
+  was?: { person: string; at: string; /** It was known to be their own, and they are here still. */ own?: true };
 }
 
 /** Whoever has an account comes in without a yes (Q0110, point 11): turned on in the server's terminal only, for a throwaway server. */
@@ -100,6 +100,8 @@ export interface AccessMe {
   backups?: boolean;
   /** The person's own browsers, with idle ones, the one that asks last seen now (`access.me`, not `hello`). None in one that is new: it isn't told of them there. */
   devices?: OwnDevice[];
+  /** Where this server has their picture (`access.me`, not `hello`); none: a letter (Q0300). */
+  picture?: string;
   /** The person's own accounts at Google or GitHub, and the services this Qixi offers (`access.me`, not `hello`). */
   accounts?: AccessAccount[];
   services?: SignInService[];
@@ -140,8 +142,8 @@ export type AccessPhone = { enabled: false; hint: string } | { enabled: true; ur
 
 export interface AccessMethods {
   "access.me": { params: Record<string, never>; result: AccessMe };
-  /** Sign this device out: its cookie ends and its connections close. `ask`: it isn't yet, since more would end than one expects; `anyway` does it. */
-  "access.signOut": { params: { anyway?: boolean }; result: null | { ask: string } };
+  /** Sign this device out: its cookie ends and its connections close. Accounts stay linked. */
+  "access.signOut": { params: Record<string, never>; result: null };
   "access.list": { params: Record<string, never>; result: AccessList };
   "access.invite": { params: { person: string; level: AccessLevel }; result: AccessLink };
   "access.cancelInvite": { params: { id: string }; result: null };
@@ -165,12 +167,17 @@ export interface AccessMethods {
   "access.stopAnyone": { params: Record<string, never>; result: null };
   /** Yes to a request: somebody new, under a name that nobody here has, whom that account signs in. */
   "access.letIn": { params: { id: string; person: string; level: Exclude<AccessLevel, "owner"> }; result: AccessPerson };
+  /** A request from an account that was the caller's own until it ended: linked to them again. */
+  "access.linkAsked": { params: { id: string }; result: null };
   /** No to a request: that account can't ask again. */
   "access.refuse": { params: { id: string }; result: null };
   "access.phone": { params: Record<string, never>; result: AccessPhone };
 }
 
 const RANK: Record<AccessLevel, number> = { viewer: 0, editor: 1, owner: 2 };
+
+/** A picture's address, if it is one of this Qixi's own: no page of ours asks another site for one (Q0291). */
+export const sameSitePicture = (at: string | undefined): string | undefined => (at && /^\/(?![/\\])/.test(at) ? at : undefined);
 
 /** Whether `level` includes what `needed` may do. */
 export function accessAllows(level: AccessLevel, needed: AccessLevel): boolean {

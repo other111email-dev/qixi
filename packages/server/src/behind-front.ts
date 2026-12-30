@@ -178,6 +178,10 @@ export class GateBehindFront extends Gate {
   }
 
   override onlyLooks = (id: string): boolean => !!this.here.member(id)?.looks;
+  override keeps = (id: string): boolean => {
+    const m = this.here.member(id);
+    return !!m?.keeps && m.level === "editor";
+  };
   override asking(): undefined {
     return undefined;
   }

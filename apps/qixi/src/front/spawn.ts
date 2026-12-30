@@ -4,6 +4,9 @@ import { randomBytes } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import type { Carrier } from "@zhinu/server/between";
 import type { PeopleHere } from "@zhinu/server/behind-front";
+import { NOTICE_KINDS } from "@zhinu/core";
+import { ASKED, type BridgeSide, type BridgeWord, FORMS, overLine, type RoomsSide, type SideWord } from "@zhinu/server/discord-side";
+import type { NoticeFact, NoticeSink } from "@zhinu/server/notices";
 import { type FromKb, type ToKb } from "./line.ts";
 import { type KbEntry, KbRefusal } from "./kbs.ts";
 import type { Busy, Running } from "./processes.ts";
@@ -19,6 +22,11 @@ export interface KbProcess extends Running {
   tell(people: PeopleHere): Promise<void>;
   /** A project to or from another knowledge base (Q0118). */
   carrier: Carrier;
+  /** Where it tells of answers and questions (Q0260). The front asks who that is about. */
+  news?(to: NoticeSink): void;
+  /** Its rooms, for the bridge to Discord (Q0340), and the bridge for what it asks. */
+  rooms?: RoomsSide;
+  discord?(to: BridgeSide): void;
 }
 /** How long an answer may take. One that is busy with something long answers late; it isn't asked to stop then. */
 const ANSWER_MS = 20_000;
@@ -52,6 +60,11 @@ const FORM: { [D in keyof Carrier]: (x: Record<string, unknown>) => Awaited<Retu
   take: (x) => ({ folder: word(x["folder"]), notes: texts(x["notes"]) }) as Awaited<ReturnType<Carrier["take"]>>,
   leave: (x) => (x as unknown) === true,
 };
+/** What it says happened, in its form: each word is one, and the kind is one of the three. */
+export const factOf = (x: unknown): NoticeFact => {
+  const o = (x && typeof x === "object" ? x : {}) as Record<string, unknown>, text = (k: string) => (typeof o[k] === "string" ? { [k]: (o[k] as string).slice(0, 300) } : {});
+  return { person: "", ...text("person"), kind: NOTICE_KINDS.find((k) => k === o["kind"]) ?? "answer", ...text("what"), ...text("ai"), ...text("cell"), ...text("who"), ...text("from"), ...text("chat"), ...text("room") } as NoticeFact;
+};
 const busyForm = (b: Busy | undefined): Busy => (b && typeof b === "object" ? { work: b.work !== false, waits: b.waits === true, ...(b.whose ? { whose: texts(b.whose) } : {}), ...(b.unsaid ? { unsaid: true } : {}) } : { work: true, waits: false });
 
 /** Says the first words to a process and hears that it serves. */
@@ -59,7 +72,7 @@ export async function speak(kb: KbEntry, people: PeopleHere, there: There, stop?
   const { line, ended } = there;
   const key = randomBytes(32).toString("base64url");
   const asked = new Map<number, (m: Extract<FromKb, { say: "answer" }>) => void>();
-  let n = 0, why = "";
+  let n = 0, why = "", sink: NoticeSink | undefined, bridge: BridgeSide | undefined;
   const say = (m: ToKb) => void line.send(m);
   const ask = (m: (n: number) => ToKb, ms = ANSWER_MS) => new Promise<Extract<FromKb, { say: "answer" }>>((ok, no) => {
     const mine = ++n, over = () => asked.delete(mine);
@@ -73,6 +86,17 @@ export async function speak(kb: KbEntry, people: PeopleHere, there: There, stop?
     if (a.refused !== undefined) throw new KbRefusal(word(a.refused).slice(0, 500));
     return FORM[d]((a.carried ?? {}) as Record<string, unknown>) as Awaited<ReturnType<Carrier[D]>>;
   };
+  /** What it asks of the bridge, in its form; only ever about its own rooms, which `bridge` is made for. */
+  const discordAsked = async (m: Extract<FromKb, { say: "discordAsks" }>) => {
+    try {
+      if (!bridge) throw new Error("Discord isn't set up on this server");
+      if (!Object.hasOwn(ASKED, m.do)) throw new Error("There is nothing like that");
+      const word: BridgeWord = m.do, is = await (bridge[word] as (o: unknown) => Promise<unknown>)(ASKED[word].parse(m.with));
+      say({ say: "discordSays", n: m.n, is });
+    } catch (e) {
+      say({ say: "discordSays", n: m.n, refused: (e as Error).name === "ZodError" ? "That isn't a question" : (e as Error).message });
+    }
+  };
   let late: NodeJS.Timeout | undefined;
   const port = await new Promise<number>((ok, no) => {
     late = setTimeout(() => no(new Error("It took too long to start; the server's log may say why")), there.startMs ?? START_MS);
@@ -82,6 +106,9 @@ export async function speak(kb: KbEntry, people: PeopleHere, there: There, stop?
     line.on((m) => {
       if (m.say === "ready") Number.isInteger(m.port) && m.port >= 0 && m.port < 65536 ? ok(m.port) : no(new Error("It gave no proper answer"));
       else if (m.say === "failed") why = typeof m.why === "string" ? m.why.slice(0, 500) : "";
+      else if (m.say === "notice") sink?.tell(factOf(m.of));
+      else if (m.say === "answering") typeof m.person === "string" && Number.isInteger(m.count) && sink?.answering(m.person, m.count);
+      else if (m.say === "discordAsks") void (Number.isInteger(m.n) && discordAsked(m));
       else asked.get(m.n)?.(m);
     });
     void ended.then(() => no(new Error(why || there.why?.() || "It couldn't start; the server's log says why")));
@@ -101,6 +128,13 @@ export async function speak(kb: KbEntry, people: PeopleHere, there: There, stop?
       return busyForm((await ask((k) => ({ say: "busy", n: k })).catch(() => ({ busy: undefined }))).busy);
     },
     tell: async (people) => void (await ask((k) => ({ say: "people", n: k, people }))),
+    news: (to) => void (sink = to),
+    discord: (to) => void (bridge = to),
+    rooms: overLine<RoomsSide>(async (word, o) => {
+      const a = await ask((k) => ({ say: "discord", n: k, do: word as SideWord, with: o }));
+      if (a.refused !== undefined) throw new Error(String(a.refused).slice(0, 300));
+      return FORMS[word as SideWord].parse(a.carried);
+    }),
     carrier: { send: carry("send"), take: carry("take"), leave: carry("leave") },
     stop: there.stop,
     kill: there.kill,

@@ -6,11 +6,13 @@
  * extras: the head (model, settings), its own items and actions, more buttons by the message box.
  */
 import { type ChatAgentState, CLAUDE_CODE_MODE_DEFAULT, claudeCodeModeInfo, claudeCodeMoreThanUsual, type ClaudeCodeMode, type ChatAttachment, type ChatFocus, FILE_FOR_YOU_RE, PERMISSION_ANSWERS, type PermissionRequest, TASKS_ROOM } from "@zhinu/core";
+import { useStaysAtEnd } from "./stays-at-end.ts";
 import { ChatClaudeCodeCtx } from "./claude-code-mode.tsx";
 import { createPortal } from "react-dom";
 import { Fragment, type ReactNode, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { type ChatHost, SHOW_PERMISSION_EVENT, type SlashCommand, type SlashContext } from "../adapters.ts";
-import { type ChatItem, type ChatStore, goOnWords, type ShownAttachment, shownOf, shownSaved } from "./chat-store.ts";
+import { LINE_WENT } from "./chat-kept.ts";
+import { type Again, againOf, type ChatItem, type ChatStore, answered, goOnWords, newAsk, type ShownAttachment, shownOf, shownSaved, toGoOn } from "./chat-store.ts";
 import { downloadFromKb, firstTime } from "../kb-download.ts";
 import { commandName, isChatCommand, modelText } from "./commands.ts";
 import { keepOverReload, useConnectionLost } from "../reconnect.ts";
@@ -24,6 +26,8 @@ import { boxText } from "./box-text.ts";
 import { ChatChats } from "./ChatChats.tsx";
 import { useMenu } from "./use-menu.ts";
 import { useRooms } from "./rooms/use-rooms.ts";
+import { useGoTo } from "../notices/go-to.ts";
+import { TellMe } from "../notices/TellMe.tsx";
 import { lazyPanel } from "../lazy-panel.tsx";
 import { besideOk, clampWidth, closesOnShrink, growNeeded, loadWidth, saveWidth } from "./list-width.ts";
 import { chatBar, giveBack, type Grown, growWindow } from "./chat-bar.ts";
@@ -35,6 +39,8 @@ import { inkToChat } from "../media/talk-send.ts";
 const TaskPane = lazyPanel(() => import("./rooms/TaskPane.tsx"), "TaskPane");
 const RoomPane = lazyPanel(() => import("./rooms/RoomPane.tsx"), "RoomPane");
 
+/** Of a question from before Qixi kept why. */
+export const NO_ANSWER = "This question has no answer.";
 type Saved = Awaited<ReturnType<ChatHost["history"]>>;
 /**
  * A saved chat as the transcript shows it (D0057). No "Now on: …" line any more (batch 25 L7, Zhinü D0456, amending
@@ -44,7 +50,11 @@ type Saved = Awaited<ReturnType<ChatHost["history"]>>;
 export const savedItems = (h: Saved): ChatItem[] => {
   const out: ChatItem[] = [];
   for (const x of h) {
-    out.push({ kind: "user", text: x.question, ...(x.attachments?.length ? { attachments: x.attachments.map(shownSaved) } : {}) }, { kind: "text", text: x.answer });
+    out.push({ kind: "user", text: x.question, ...(x.attachments?.length ? { attachments: x.attachments.map(shownSaved) } : {}) });
+    if (x.answer.trim()) out.push({ kind: "text", text: x.answer });
+    // Never an empty answer without a word (Qixi Q0250): why it isn't whole, and the way to ask again.
+    const ended = x.ended ?? (x.answer.trim() || x.cards?.length ? undefined : NO_ANSWER);
+    if (ended !== undefined) out.push({ kind: ended.startsWith("You stopped") ? "info" : "error", text: ended, again: againOf({ text: x.question, files: !!x.attachments?.length }, !!x.tools?.length, ended) });
     // Step cards (Zhinü D0493): the app draws them (`renderItem`, custom "steps").
     for (const c of x.cards ?? []) out.push({ kind: "custom", type: "steps", data: c });
   }
@@ -357,6 +367,12 @@ export function Chat(p: ChatProps) {
   // current chat, again whenever what is open changes (its chats are elsewhere), unless an answer is coming.
   // Where the running answer's question was asked (review fix 3).
   const askedKey = useRef<unknown>(undefined);
+  /** An answer that goes on in Qixi, or ended while no page was there, comes back into the talk; and whether the last question reached Qixi (Q0250). */
+  const goesOn = async (h: Saved) => {
+    const ask = store.asked?.id, r = await host?.now?.(ask, h.at(-1)?.at);
+    store.goesOnMs = r?.goesOnMs ?? store.goesOnMs;
+    if (r?.arrived !== undefined && store.asked?.id === ask) store.kept.arrived(r.arrived);
+  };
   useEffect(() => {
     if (!host) return;
     // An answer is coming while the design or item changes: the transcript stays, so mark the move now (D0447). The
@@ -377,7 +393,8 @@ export function Chat(p: ChatProps) {
       return;
     }
     const acted = commandsRun.current;
-    host.history().then((h) => {
+    // In a moment: what the page kept over a reload (the question it had asked) is put back in the same breath as this runs.
+    Promise.resolve().then(() => host.history(store.asked?.id)).then((h) => {
       if (store.running || (store.sent && store.historyKey === key)) return;
       // A "/" command answered while the saved chat was loading (Niulang's waits for the session to know the open
       // item): the person is already working here, so don't put the saved chat over it.
@@ -385,8 +402,11 @@ export function Chat(p: ChatProps) {
       store.sent = false;
       store.historyKey = key;
       shownAt.current = commandsRun.current;
-      store.set([...(h.length ? [...savedItems(h), ...(p.historyNote ? [{ kind: "info" as const, text: p.historyNote }] : [])] : []), ...store.stays()]);
-    }, () => undefined);
+      const saved = savedItems(h);
+      store.lastSaved = saved.slice(saved.findLastIndex((x) => x.kind === "user"));
+      store.set([...(h.length ? [...saved, ...(p.historyNote ? [{ kind: "info" as const, text: p.historyNote }] : [])] : []), ...store.stays()]);
+      return goesOn(h);
+    }).catch(() => undefined);
   }, [host, p.historyKey]);
 
   useEffect(() => {
@@ -396,6 +416,7 @@ export function Chat(p: ChatProps) {
   useEffect(() => {
     list.current?.scrollTo({ top: list.current.scrollHeight });
   }, [items]);
+  useStaysAtEnd(list, `${room ?? ""} ${tabMounts} ${moved}`);
 
   // Whatever is put into the person's own chat from elsewhere (ink, a picture, words for its box) shows it.
   useEffect(() => {
@@ -474,7 +495,7 @@ export function Chat(p: ChatProps) {
     }
     fresh?.commit();
     chatClock.sent();
-    const before = store.sent, own = store.pending;
+    const before = store.sent, own = store.pending, ask = newAsk();
     store.sent = true;
     store.historyKey = p.historyKey;
     askedKey.current = p.historyKey;
@@ -486,6 +507,7 @@ export function Chat(p: ChatProps) {
       const g = store.removedGps.get(a);
       return g?.keep ? { ...a, text: `${a.text ? `${a.text}\n` : ""}Location where it was taken: ${g.lat}, ${g.lon}` } : a;
     }), ...extra];
+    store.asked = { id: ask, raw, text: t, files: store.pending.length };
     // On its way it is nowhere else, a PDF without a word too: no reload until it is there, or back in the box.
     const sent = keepOverReload({ keep: () => "wait" });
     store.pending = [];
@@ -495,8 +517,12 @@ export function Chat(p: ChatProps) {
     try {
       // Where the person is (D0447): the app's part (design or item) and the window in front; the server adds what it knows.
       const focus = { ...p.focus?.(), ...(chatBar.get().front ? { window: chatBar.get().front } : {}) };
-      await host.send(t, attachments, Object.keys(focus).length ? focus : undefined);
+      await host.send(t, attachments, Object.keys(focus).length ? focus : undefined, ask);
+      // Its answer may be over by now.
+      if (store.asked?.id === ask) store.asked = store.running ? { ...store.asked, there: true } : answered(store.asked);
     } catch (e) {
+      // Only when the line went nobody knows; the page asks when it is back.
+      if (plainError(e) !== MAYBE_DONE && store.asked?.id === ask) store.asked = undefined;
       if (p.sendFailed?.(e as Error, t, spoken, attachments, again)) {
         // Its pictures wait again, for the person's yes.
         if (fromQueue) store.seen.pending = store.pending.length;
@@ -506,7 +532,7 @@ export function Chat(p: ChatProps) {
       }
       if (!here.current) boxed = false; // the box went with the chat's window: the message stays in the transcript
       const why = plainError(e);
-      const line: ChatItem = { kind: "error", text: why === MAYBE_DONE ? "The connection went before the answer came, so this message may have been sent or not." : `Not sent. ${why}` };
+      const line: ChatItem = { kind: "error", text: why === MAYBE_DONE ? LINE_WENT : `Not sent. ${why}` };
       if (boxed) {
         store.notSent = line;
         store.sent = before;
@@ -538,10 +564,12 @@ export function Chat(p: ChatProps) {
     };
   }, [host]);
 
-  // The connection went in the middle of an answer: it won't go on here. What is queued stays, to copy.
+  // The connection went in the middle of an answer: it goes on in Qixi, and the page that comes back shows it (Q0250). What is queued stays, to copy.
   const lost = !!useConnectionLost();
   useEffect(() => {
-    if (lost && store.running) store.set([...store.items, { kind: "error", text: "The connection went before the answer was finished." }], false);
+    if (!lost || !store.running) return;
+    const min = Math.round((store.goesOnMs ?? 0) / 60_000);
+    store.set(min ? [...store.items, { kind: "info", text: `The connection went. If this answer is still running, Qixi goes on with it for up to ${min} minute${min === 1 ? "" : "s"}: it shows here once the page is connected again.`, shown: true }] : store.items, false);
   }, [lost, store]);
   // Messages queued while an answer runs (Ctrl+Enter, like Claude desktop; D0444): sent one at a time, in order, once
   // the answer ends. × takes one back out. "/" commands never wait: they run at once.
@@ -584,11 +612,22 @@ export function Chat(p: ChatProps) {
   const typedLive = useRef(send);
   typedLive.current = send;
 
+  const askingAgain = useRef(false);
+  /** The question of an answer that isn't whole, once more, or to go on with it. One that had pictures goes back into the box: they have to be added again. */
+  const askAgain = (q: Again) => {
+    if (askingAgain.current) return; // pressed twice, before the first one was on its way
+    if (q.begun || !q.files) return void (askingAgain.current = true, sendText(q.begun ? toGoOn(q.text) : q.text, false).finally(() => (askingAgain.current = false)));
+    boxText.set((x) => (x.trim() ? `${q.text}\n${x}` : q.text));
+    store.set([...store.items, { kind: "info", text: "Your question is in the box again. Add its pictures or files, then send it." }]);
+  };
+  const lastAsked = items.findLastIndex((x) => x.kind === "user");
+
   const newChat = () => {
     if (!chats) return;
     void chats.reset().then(() => setFresh((n) => n + 1), () => undefined); // it starts in the person's usual mode
     store.sent = false;
     store.pending = [];
+    store.asked = store.lastSaved = undefined;
     store.set([], false);
     if (!side) closeList();
   };
@@ -637,6 +676,24 @@ export function Chat(p: ChatProps) {
   model.current = p.model;
   useEffect(() => chatBar.set({ ai: p.model && { label: p.model.label, answers: !!p.model.answers, short: p.model.short ?? [], choose: () => void (model.current && !model.current.open && model.current.onClick()) } }), [p.model?.label, p.model?.answers, p.model?.short?.map((x) => `${x.on}${x.label}`).join("|")]);
   const phone = usePhoneLayout();
+  const chatOpened = (h: Parameters<typeof savedItems>[0]) => {
+    rooms?.open(undefined);
+    store.sent = false;
+    store.historyKey = p.historyKey;
+    const saved = savedItems(h);
+    store.lastSaved = saved.slice(saved.findLastIndex((x) => x.kind === "user"));
+    store.asked = undefined;
+    store.set(saved, false);
+    void goesOn(h).catch(() => undefined);
+    setOpened((n) => n + 1);
+  };
+  // A notification was tapped (Q0260). While an answer comes, the chat is the one shown.
+  useGoTo(!!host, (to) => {
+    // Kept at once in the chat's store: whether rooms are on is known a moment after the chat is there, and it opens then.
+    if (to.room) return store.goTo({ room: { id: to.room } });
+    store.goTo({ room: undefined, side: "me" });
+    if (to.chat && !store.running) void chats?.open(to.chat).then(chatOpened, (e: unknown) => store.set([...store.items, { kind: "error", text: plainError(e) }]));
+  });
   const chatList = chats && (side || listOpen) && (
     <ChatChats
       chats={chats}
@@ -651,11 +708,7 @@ export function Chat(p: ChatProps) {
       onNew={() => (rooms?.open(undefined), newChat())}
       onChanged={() => setOpened((n) => n + 1)}
       onOpened={(h) => {
-        rooms?.open(undefined);
-        store.sent = false;
-        store.historyKey = p.historyKey;
-        store.set(savedItems(h), false);
-        setOpened((n) => n + 1);
+        chatOpened(h);
         if (!side) closeList();
       }}
     />
@@ -703,8 +756,8 @@ export function Chat(p: ChatProps) {
         <div className="chat-list" ref={list}>
           {items.length === 0 && !p.hideWelcome && !!p.welcomeActions?.length && p.renderActions?.(p.welcomeActions)}
           {items.length === 0 && !p.hideWelcome && <Markdown className="msg msg-ai chat-welcome" text={p.welcome} />}
-          {items.map((it, i) => p.renderItem?.(it, i, items) ?? <DefaultItem key={i} it={it} p={p} />)}
-          {running && <div className="muted chat-thinking">Working…</div>}
+          {items.map((it, i) => p.renderItem?.(it, i, items) ?? <DefaultItem key={i} it={it} p={p} {...(!running && i > lastAsked ? { onAgain: askAgain } : {})} />)}
+          {running && <div className="muted chat-thinking">Working… <TellMe /></div>}
           {goOn && !running && p.model?.goOn && (
             <div className="chat-actions chat-instead"><button type="button" className="primary" disabled={goingOn} onClick={() => void goOnWith(goOn)}>Go on with {goOn.name}</button></div>
           )}
@@ -882,7 +935,7 @@ function PlusMenu({ onFile, onCamera, items }: { onFile: () => void; onCamera?: 
 }
 
 /** How an item looks unless the app draws it. */
-function DefaultItem({ it, p }: { it: ChatItem; p: ChatProps }) {
+function DefaultItem({ it, p, onAgain }: { it: ChatItem; p: ChatProps; onAgain?: (q: Again) => void }) {
   if (it.kind === "user")
     return (
       <div className="msg msg-user">
@@ -916,8 +969,9 @@ function DefaultItem({ it, p }: { it: ChatItem; p: ChatProps }) {
   return (
     <div>
       {/* A command's answer is Markdown (`code`, **bold**); other notes stay plain text. */}
-      {it.actions || /[`*]/.test(it.text) ? <Markdown className={`msg-${it.kind}`} text={it.text} /> : <div className={`msg-${it.kind}`}>{it.text}</div>}
+      {it.actions || /[`*]/.test(it.text) || (it.kind === "info" && (it.again || it.shown)) ? <Markdown className={`msg-${it.kind}`} text={it.text} /> : <div className={`msg-${it.kind}`}>{it.text}</div>}
       {it.actions && p.renderActions?.(it.actions)}
+      {it.again && onAgain && <div className="chat-actions"><button type="button" className="mini" onClick={() => onAgain(it.again!)}>{it.again.begun ? "Go on" : "Ask again"}</button></div>}
     </div>
   );
 }

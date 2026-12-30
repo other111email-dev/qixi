@@ -4,9 +4,9 @@ import { createElement } from "react";
 import { prerender } from "react-dom/static";
 import { beforeEach, expect, it, vi } from "vitest";
 
-const shared: KbMine = { id: "shared", name: "Shared", kind: "shared", level: "owner", keeps: true, count: 5 };
-const own: KbMine = { id: "own1", name: "Ben's own", kind: "own", level: "owner", keeps: true, count: 1 };
-const robot: KbMine = { id: "abc", name: "Garden robot", kind: "together", level: "editor", keeps: false, count: 2, others: ["Mei"], keeper: "Mei" };
+const shared: KbMine = { id: "shared", name: "Global", kind: "shared", level: "owner", keeps: true, count: 5, editors: 4 };
+const own: KbMine = { id: "own1", name: "Ben's own", kind: "own", level: "owner", keeps: true, count: 1, editors: 1 };
+const robot: KbMine = { id: "abc", name: "Garden robot", kind: "together", level: "editor", keeps: false, count: 2, editors: 2, others: ["Mei"], keeper: "Mei" };
 const all: KbsMine = { person: "Ben", kbs: [shared, own, robot], deleted: [] };
 const asked = vi.fn(async (..._a: unknown[]) => Response.json(all));
 const at = async (pathname: string) => {
@@ -27,7 +27,7 @@ it("where there is one knowledge base, nothing is asked and the Files window is 
   const { prelude } = await prerender(createElement(KbRow));
   expect(await new Response(prelude).text()).toBe("");
   const { sharedSections } = await import("../settings/sections.tsx");
-  expect(sharedSections({ client: { hello: {} } } as never).map((s) => s.id)).not.toContain("kbs");
+  expect(sharedSections({ client: { hello: {} } } as never).map((s) => s.id)).toContain("account");
 }, 30_000);
 
 it("with several it is asked once, of the server and not of the knowledge base", async () => {
@@ -36,7 +36,7 @@ it("with several it is asked once, of the server and not of the knowledge base",
   expect(asked.mock.calls).toEqual([["/api/kbs", {}]]);
   const { sharedSections } = await import("../settings/sections.tsx");
   // Somebody who isn't an owner has the section too.
-  expect(sharedSections({ client: { hello: { access: { level: "viewer" } } } } as never).map((s) => s.id)).toContain("kbs");
+  expect(sharedSections({ client: { hello: { access: { level: "viewer" } } } } as never).map((s) => s.id)).toContain("account");
   // The server's backups are the shared one's to show (Q0119).
   const owner = { client: { hello: { access: { level: "owner", signIn: true, backups: true } } } } as never;
   expect(sharedSections(owner).map((s) => s.id)).not.toContain("backups");
@@ -51,6 +51,11 @@ it("says who is in each, and whose it is", async () => {
   expect(aboutKb({ ...robot, count: 3, others: ["Mei", "Tom"], level: "viewer" })).toBe("you, Mei and Tom, Mei owns it, you may look");
   expect(aboutKb({ ...robot, count: 4, others: ["Mei", "Tom", "Ann"], keeps: true })).toBe("4 people, you own it");
   expect(aboutKb({ ...shared, level: "editor", keeps: false })).toBe("5 people");
+});
+
+it("the same as sentences, on one's account page (Q0300)", async () => {
+  const { whoSees } = await at("/k/abc/");
+  expect([shared, { ...shared, everybody: true as const }, { ...shared, editors: 1 }, { ...shared, editors: 0 }, own, robot].map(whoSees)).toEqual(["5 people can see it. 4 people can edit", "Everyone on this Qixi can see it. 4 people can edit", "5 people can see it. 1 person can edit", "5 people can see it. Nobody can edit", "Only you", "You and Mei"]);
 });
 
 it("another one opens in the same app", async () => {
@@ -83,6 +88,13 @@ it("a browser that is new says of the others, without buttons, and how to go on;
     expect(text).toContain("Firefox on Linux");
     expect([text.includes(">Yes, mine<"), text.includes("This browser is new too")]).toEqual([!newHere, !!newHere]);
   }
+  // By the person's own account: said, not asked. What a no ends is named.
+  await at("/k/abc/");
+  vi.doMock("./kbs.ts", () => ({ useKbs: () => ({ ...all, newDevices: [{ ...devices[0]!, may: true, by: "google" }, { ...devices[0]!, id: "d2", label: "Old one", by: "google", idle: true }] }), askKbs: async () => all }));
+  const { NewDevices, whatEnds } = await import("./NewDevices.tsx"), told = await new Response((await prerender(createElement(NewDevices))).prelude).text();
+  expect([told.includes("New sign-in"), told.includes("Is this you?"), told.includes("Old one")]).toEqual([true, false, false]);
+  expect(whatEnds({ label: "Chrome on Android", ends: { key: "a d", links: 1, accounts: [{ service: "google", name: "a@b.c" }], browsers: ["Firefox on Linux"], programs: 1 } })).toMatch(/signs out Chrome on Android\. It signs out Firefox on Linux too\. It unlinks Google \(a@b\.c\).*program's key ends\. An unused link made there ends/);
+  expect(whatEnds({ label: "Chrome on Android" })).not.toMatch(/unlinks|too|key/);
   // Where to say yes, by name where one can answer; or one's own account here.
   const { whereToSayYes, NewHere } = await import("./NewHere.tsx");
   expect(whereToSayYes({ ...all, newDevices: [{ ...devices[0]!, may: true }, { id: "d2", label: "Safari on macOS", at: devices[0]!.at, idle: true }] })).toMatch(/^Open Qixi in Firefox on Linux \(signed in [^)]+\), and/);

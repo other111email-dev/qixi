@@ -1,0 +1,166 @@
+# The Qixi app for Android (Q0180; apps/android): builds the APK, then tries that same file in an emulated phone over a
+# throwaway Qixi server (tests/e2e/android/app.ts). Nothing of Android's tools is needed on anybody's own computer.
+#
+# Artifacts: qixi-android (the APK and its SHA-256), android-pictures (what was on the phone's screen).
+#
+# The APK is signed with a key made in this run and thrown away with it. So a phone takes it, but not as an update of one
+# from another run: the older one has to be removed first, and with it goes the sign-in. A key that stays is the owner's
+# to make and keep; it doesn't belong in this file or in the repo.
+name: Android app
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["test/linux*", "test/android*"]
+    paths: ["apps/android/**", "tests/e2e/android/**", "tests/e2e/qixi/behind-proxy.ts", "packages/server/src/access/**", "packages/server/src/notices/**", "packages/workbench/src/notices/**", "packages/core/src/notices-protocol.ts", "packages/core/src/share-protocol.ts", "apps/zhinu/web/src/SharedIn.tsx", "apps/zhinu/web/src/shared-in.ts", ".github/workflows/android.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GRADLE_VERSION: "8.13"
+  # https://services.gradle.org/distributions/gradle-8.13-bin.zip.sha256
+  GRADLE_SHA256: 20f1b1176237254a6fc204d8434196fa11a4cfb387567519c61556e8710aed78
+
+jobs:
+  apk:
+    name: APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: Gradle
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/gradle.zip" "https://services.gradle.org/distributions/gradle-$GRADLE_VERSION-bin.zip"
+          echo "$GRADLE_SHA256  $RUNNER_TEMP/gradle.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP"
+      - name: Build
+        working-directory: apps/android
+        env:
+          QIXI_ANDROID_BUILD: ${{ github.run_number }}
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64" QIXI_ANDROID_KEYS="$RUNNER_TEMP/throwaway.jks" QIXI_ANDROID_KEYS_PASSWORD="$(openssl rand -hex 16)"
+          "$JAVA_HOME/bin/keytool" -genkeypair -keystore "$QIXI_ANDROID_KEYS" -storepass "$QIXI_ANDROID_KEYS_PASSWORD" -keypass "$QIXI_ANDROID_KEYS_PASSWORD" \
+            -alias qixi -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=Qixi test build (throwaway key)"
+          "$RUNNER_TEMP/gradle-$GRADLE_VERSION/bin/gradle" --no-daemon --console=plain :app:lintRelease :app:assembleRelease
+          rm -f "$QIXI_ANDROID_KEYS"
+      - name: What is in it
+        run: |
+          mkdir out && cp apps/android/app/build/outputs/apk/release/app-release.apk "out/Qixi-android-test-$GITHUB_RUN_NUMBER.apk"
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/36.* | sort -V | tail -1)
+          "$tools/apksigner" verify --verbose --print-certs out/*.apk
+          "$tools/aapt2" dump badging out/*.apk | tee "$RUNNER_TEMP/badging.txt"
+          apps/android/check-apk.sh --self-test
+          apps/android/check-apk.sh "$RUNNER_TEMP/badging.txt"
+          "$tools/aapt2" dump xmltree --file AndroidManifest.xml out/*.apk > "$RUNNER_TEMP/manifest.txt"
+          apps/android/check-apk.sh --closed "$RUNNER_TEMP/manifest.txt" out/*.apk
+          JAVA_HOME="$JAVA_HOME_21_X64" apps/android/check-addresses.sh
+          (cd out && sha256sum *.apk | tee SHA256SUMS.txt)
+          { echo '```'; cat out/SHA256SUMS.txt; stat -c '%s bytes' out/*.apk; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: qixi-android
+          path: out/
+          retention-days: 30
+          if-no-files-found: error
+
+  phone:
+    name: In an emulated phone
+    needs: apk
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      IMAGE: system-images;android-35;google_apis;x86_64
+      # avdmanager and the emulator don't agree by themselves where phones are kept (XDG_CONFIG_HOME is set here).
+      ANDROID_AVD_HOME: /home/runner/avd
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        with:
+          name: qixi-android
+          path: ${{ runner.temp }}/apk
+      - run: cd "$RUNNER_TEMP/apk" && sha256sum -c SHA256SUMS.txt
+      - name: The phone
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          tools="$ANDROID_HOME/cmdline-tools/latest/bin"
+          "$tools/sdkmanager" --install emulator "$IMAGE" < /dev/null | tail -3
+          mkdir -p "$ANDROID_AVD_HOME"
+          "$tools/avdmanager" create avd -n phone -k "$IMAGE" -d pixel_7 < /dev/null
+          # The runner's own name server is on 127.0.0.53, so 127.0.0.1:53 is free: tests/e2e/android/names.ts answers there.
+          sudo sysctl -w net.ipv4.ip_unprivileged_port_start=53
+          nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot  -gpu swiftshader_indirect -camera-back emulated -camera-front emulated -dns-server 127.0.0.1 > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          timeout 300 adb wait-for-device || { cat "$RUNNER_TEMP/emulator.log"; exit 1; }
+          timeout 300 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 2; done'
+          # Right after the start adb is sometimes away for a moment: until it answers as root, two minutes at most.
+          timeout 120 bash -c 'until [ "$(adb shell id -u 2>/dev/null | tr -d "\r")" = 0 ]; do adb root || true; sleep 3; done'
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          adb shell settings put secure show_ime_with_hard_keyboard 1
+      - name: Qixi and its pages
+        run: |
+          git config --global user.name Ben
+          corepack enable && pnpm install --frozen-lockfile
+          pnpm --filter @qixi/server-app build:pages
+      - name: A certificate that the phone trusts
+        run: |
+          mkdir "$RUNNER_TEMP/certs" && cd "$RUNNER_TEMP/certs"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 30 -keyout ca.key -out ca.crt -subj "/CN=Qixi throwaway test" -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign"
+          openssl req -newkey rsa:2048 -nodes -keyout server.key -out server.csr -subj "/CN=qixi.test"
+          printf 'subjectAltName=DNS:qixi.test,DNS:other.test\nextendedKeyUsage=serverAuth\nbasicConstraints=CA:FALSE\n' > ext
+          openssl x509 -req -in server.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 30 -extfile ext -out server.crt
+          name=$(openssl x509 -subject_hash_old -noout -in ca.crt).0
+          adb push ca.crt "/data/local/tmp/$name"
+          # Android's own list is read-only since 14: a copy with one more lies over it, for every app started from now on.
+          cat > trust.sh <<END
+          set -e
+          mkdir -p /data/local/tmp/ca && cp /apex/com.android.conscrypt/cacerts/* /data/local/tmp/ca/
+          mount -t tmpfs tmpfs /system/etc/security/cacerts
+          cp /data/local/tmp/ca/* /data/local/tmp/$name /system/etc/security/cacerts/
+          chown root:root /system/etc/security/cacerts/* && chmod 644 /system/etc/security/cacerts/*
+          chcon u:object_r:system_file:s0 /system/etc/security/cacerts/*
+          for z in \$(pidof zygote64) \$(pidof zygote); do nsenter --mount=/proc/\$z/ns/mnt -- /bin/mount --bind /system/etc/security/cacerts /apex/com.android.conscrypt/cacerts; done
+          END
+          adb push trust.sh /data/local/tmp/trust.sh && adb shell sh /data/local/tmp/trust.sh
+          # Chrome has a list of its own: told of this one key. And no welcome pages.
+          spki=$(openssl x509 -in server.crt -pubkey -noout | openssl pkey -pubin -outform der | openssl dgst -sha256 -binary | base64)
+          adb shell "echo 'chrome --disable-fre --no-first-run --no-default-browser-check --ignore-certificate-errors-spki-list=$spki' > /data/local/tmp/chrome-command-line"
+          adb shell am set-debug-app --persistent com.android.chrome
+      - name: Try the app
+        # Four times what it takes: a run that is stuck ends here, with its log and pictures.
+        timeout-minutes: 30
+        run: |
+          adb install "$RUNNER_TEMP"/apk/*.apk
+          # The very same file once more, as somebody does who isn't sure that it worked.
+          adb install -r "$RUNNER_TEMP"/apk/*.apk
+          adb shell dumpsys package com.google.android.webview | grep -m1 versionName || true
+          adb logcat -c
+          node tests/e2e/android/app.ts "$RUNNER_TEMP/certs" "$RUNNER_TEMP/pictures"
+      - name: What the phone said
+        if: ${{ failure() }}
+        run: |
+          timeout 60 adb logcat -d -t 3000 | grep -iE 'qixi|chromium|AndroidRuntime|cr_' | tail -150 || true
+          tail -20 "$RUNNER_TEMP/emulator.log" || true
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        if: ${{ always() }}
+        with:
+          name: android-pictures
+          path: ${{ runner.temp }}/pictures/
+          retention-days: 7
+          if-no-files-found: ignore

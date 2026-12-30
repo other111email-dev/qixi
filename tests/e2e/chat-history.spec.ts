@@ -140,6 +140,8 @@ test("☰ lists past chats: reopen and continue, rename, delete, search; reopeni
   await expect(page.locator(".chat .msg-user")).toHaveText(["What is the LED current?", "And the resistor power?"]);
   const before = seen.length;
   await ask(page, "So is 20 mA fine?");
+  // Nothing of the other chat came in meanwhile, though its answer is only a moment old (Q0250).
+  await expect(page.locator(".chat .msg-user")).toHaveText(["What is the LED current?", "And the resistor power?", "So is 20 mA fine?"]);
   const user = seen[before]!.find((m) => m.role === "user")!;
   const sent = typeof user.content === "string" ? user.content : (user.content ?? []).map((p) => p.text ?? "").join("");
   expect(sent).toContain("And the resistor power?");
