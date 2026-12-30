@@ -151,7 +151,7 @@ it("an answer that ended with nobody there is shown with its steps, in place of 
   const again = await open("Mei", meiDevice), { h } = await back(again);
   expect(h.at(-1)!.question).toBe(q);
   expect(resumes(again)).toMatchObject([{ question: q, running: false, instead: true }]);
-  expect(resumes(again)[0]!.events.map((e) => e.type)).toEqual(["tool_call", "tool_result", "tool_call", "tool_result", "text"]);
+  expect(resumes(again)[0]!.events.map((e) => e.type)).toEqual(["tool_call", "tool_result", "tool_call", "tool_result", "text", "by"]);
   const third = await open("Mei", meiDevice);
   await back(third);
   expect(resumes(third)).toEqual([]);

@@ -25,10 +25,11 @@ import { usePhoneBack } from "./phone-back.ts";
 import { PhonePick, type PickRow } from "./PhonePick.tsx";
 import { pageSize, phoneSide, roomNow, usePhoneSide } from "./phone-side.ts";
 import { openAddAi } from "../add-ai/open.ts";
-import { ADD_AI } from "../chat/AiPicker.tsx";
+import { SET_UP } from "../chat/AiPicker.tsx";
 import { pickAi } from "./pick-ai.ts";
 import { rowsShown, useRowsVersion } from "./PhoneRows.tsx";
 import { LostLine } from "./LostLine.tsx";
+import { useClearOver } from "./clear-talk.ts";
 import type { BarWindow, ShellBarProps } from "./ShellBar.tsx";
 
 const chip = (label: string, run: () => void, o: { on?: boolean | undefined; title?: string; aria?: string; badge?: ReactNode; key?: string; used?: boolean } = {}) => (
@@ -47,6 +48,13 @@ export function PhoneFoot(p: ShellBarProps) {
   const menu = (m: NonNullable<typeof side.menu>) => () => phoneSide.set({ menu: side.menu === m ? undefined : m });
   const close = () => phoneSide.set({ menu: undefined });
   useKeyboardRoom();
+
+  const over = (side.seen.length ? side.seen : shown ? [shown.id] : []).map((id) => (id === FILES_PANEL ? "explorer" : id === CHAT_PANEL ? "chat" : dock.api()?.getPanel(id)?.view.contentComponent ?? ""));
+  const clear = useClearOver(over);
+  useLayoutEffect(() => {
+    document.documentElement.toggleAttribute("data-clear-talk", clear);
+    return () => document.documentElement.removeAttribute("data-clear-talk");
+  }, [clear]);
 
   // For the styles: what is open, and that a finger's keyboard is.
   useLayoutEffect(() => {
@@ -229,7 +237,7 @@ export function PhoneFoot(p: ShellBarProps) {
         {side.chat && <LostLine inChat />}
         {side.chat && <div className={`phone-chat-head${two && last === CHAT_PANEL ? " used" : ""}`}>{bar.hasList && <button type="button" className="chip chat-chats-button" onClick={() => chatBar.toggle?.()} aria-expanded={bar.listOpen} aria-label="Chats">☰{bar.news && !bar.listOpen && <span className="room-new" role="img" aria-label="something new" />}</button>}<b>{to || bar.title || "Chat"}</b>{bar.readers && <span className="muted">{bar.readers}</span>}{bar.rooms?.tasks && <TasksChip n={bar.rooms.tasks} on={tasks} press={() => bar.rooms!.open(tasks ? undefined : TASKS_ROOM)} />}{two && <Only id={CHAT_PANEL} name="Chat" />}</div>}
         <button type="button" className={`chip phone-to${side.menu === "readers" ? " on" : ""}`} aria-haspopup="true" aria-expanded={side.menu === "readers"} aria-label={`Which AI, which chat: ${to ?? `${ai}, only me`}`} title={bar.readers} onClick={menu("readers")}>
-          <span className="phone-name">{to ?? ai}</span>{waiting && <span className="room-new" role="img" aria-label="something new" />}<span className="caret" aria-hidden>▾</span>
+          <span className="phone-name">{to ?? (ai === "Choose AI" ? ai : "AI")}</span>{waiting && <span className="room-new" role="img" aria-label="something new" />}<span className="caret" aria-hidden>▾</span>
         </button>
         <div className="phone-chat" onClick={bubble}>{p.chatBody}</div>
       </div>
@@ -347,7 +355,8 @@ function useKeyboardRoom() {
 /** The button's words for one's own chat: who answers there, as in the menu's own list, or that somebody has to be chosen. */
 export function phoneAi(ai: ChatBarState["ai"]): string {
   if (!ai || ai.label === "…") return "AI";
-  return ai.answers ? ai.short.find((x) => x.on)?.label ?? ai.label.split(" · ")[0]! : "Choose AI";
+  const on = ai.short.find((x) => x.on);
+  return ai.answers ? on?.label ?? ai.label.split(" · ")[0]! : "Choose AI";
 }
 
 /** The button beside the box: which AI answers, and which chat is written to (Ben, 2026-12-29: "just have two dropdowns"). `news`: something was said while the talk is hidden. */
@@ -359,14 +368,9 @@ function Readers({ news }: { news: boolean }) {
   const short = ai?.short.find((x) => x.on), now = short?.label ?? (ai?.answers ? ai.label : phoneAi(ai));
   const ais: PickRow[] = !ai ? [] : [
     ...ai.short.map((x) => ({ key: `ai-${x.label}`, label: x.label, on: x.on, pick: () => void pickAi(x).then(setWhy) })),
-    // A key of one's own is only in the whole list: it stands here while it is the one in use.
+    // One that isn't in the list, as this computer's own before its status came: it stands here while it is the one in use.
     ...(ai.answers && !short ? [{ key: "own", label: ai.label, on: true, pick: () => rooms?.open(undefined) }] : []),
-    { key: "add", label: ADD_AI, pick: () => openAddAi() },
-    { key: "more", label: "Manage AIs…", pick: () => {
-      rooms?.open(undefined);
-      ai.choose();
-      phoneSide.see(CHAT_PANEL);
-    } },
+    { key: "set-up", label: SET_UP, pick: () => (phoneSide.set({ menu: undefined, ...(phoneSide.room() < 2 ? { chat: false, files: false } : {}) }), openAccount("ais")) },
   ];
   const chats: PickRow[] = [
     { key: "me", label: "Only me", on: room === undefined, pick: to(undefined) },

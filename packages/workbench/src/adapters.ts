@@ -137,6 +137,8 @@ export interface SlashCommand {
 export interface SavedExchange {
   question: string;
   answer: string;
+  /** The model that answered. */
+  model?: string;
   by: string;
   at: string;
   attachments?: SavedAttachment[];

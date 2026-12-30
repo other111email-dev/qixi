@@ -6,7 +6,7 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { ACTION_IDS, checkAppKeymaps, checkBomPrefs, checkCompanion, checkRecent, checkWorkspaceCells, checkLibraryPrefs, checkDockLayouts, checkPlotMouse, checkPythonPrefs, mergePythonPrefs, agentEditsDefault, type EditAction, normalizeCombo, type Prefs, SymbolStyle, migratePrefs, PREFS_SCHEMA_VERSION, prefsNow } from "@zhinu/core";
+import { ACTION_IDS, checkAppKeymaps, checkBomPrefs, checkCompanion, checkRecent, checkWorkspaceCells, checkLibraryPrefs, checkDockLayouts, checkPlotMouse, checkPythonPrefs, mergePythonPrefs, agentEditsDefault, type EditAction, TALK_WINDOWS, normalizeCombo, type Prefs, SymbolStyle, migratePrefs, PREFS_SCHEMA_VERSION, prefsNow } from "@zhinu/core";
 
 export class PrefsStore {
   private file: string;
@@ -187,6 +187,15 @@ export class PrefsStore {
     if (patch.talkSend !== undefined) {
       if (!["auto", "review"].includes(patch.talkSend)) throw new Error('talkSend is "auto" or "review"');
       clean.talkSend = patch.talkSend;
+    }
+    if (patch.phoneMic !== undefined) {
+      if (typeof patch.phoneMic !== "boolean") throw new Error("phoneMic is true or false");
+      clean.phoneMic = patch.phoneMic;
+    }
+    if (patch.clearTalk !== undefined) {
+      const given: unknown = patch.clearTalk, ids = TALK_WINDOWS.map((w) => w.id);
+      if (!Array.isArray(given) || given.some((x) => !ids.includes(x))) throw new Error(`clearTalk is a list of: ${ids.join(", ")}`);
+      clean.clearTalk = ids.filter((id) => given.includes(id));
     }
     if (patch.libraryDims !== undefined) {
       if (typeof patch.libraryDims !== "boolean") throw new Error("libraryDims is true or false");

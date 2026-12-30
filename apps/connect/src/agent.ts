@@ -22,6 +22,8 @@ export interface Look {
   state: ConnectAiState;
   path?: string;
   version?: string;
+  /** The model it answered with last, if that can be told. */
+  model?: string;
   /** Set when it may not be started although it is there: why, in words for the person. */
   off?: string;
 }

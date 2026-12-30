@@ -95,7 +95,7 @@ it("an answer that went on comes back once: its question, its steps, its card no
   expect(s.items.map((x) => x.kind)).toEqual(["user", "text", "user", "text"]);
   say({ type: "text", text: "Done" });
   say({ type: "done" });
-  expect(s.items.at(-1)).toEqual({ kind: "text", text: "Done" });
+  expect(s.items.at(-1)).toEqual({ kind: "text", text: "Done", by: "" });
   expect(s.running).toBe(false);
 });
 

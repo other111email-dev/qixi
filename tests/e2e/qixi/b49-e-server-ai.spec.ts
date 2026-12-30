@@ -10,6 +10,7 @@ import { type Browser, expect, type Page, test } from "@playwright/test";
 import { type Stub, STUB_KEY, stubAi } from "../../../packages/server/src/ai/stub.ts";
 import { endServer } from "../end-server.ts";
 import { e2eTmp } from "../run-tmp.ts";
+import { addAi, yourAis } from "../phone-menus.ts";
 
 const PORT = Number(process.env.QIXI_E2E_PORT ?? 5208) + 4;
 const BASE = `http://localhost:${PORT}`;
@@ -177,12 +178,15 @@ test("the owner opens an AI to Mei with a limit; she reaches it, gets more, and 
   await expect(ai).not.toContainText("isn't open to you now", { timeout: 15_000 });
 
   // An own program: a key, shown once in the command to run.
-  await ai.getByRole("combobox", { name: "AI", exact: true }).selectOption({ label: "My own coding agent (Claude Code, Codex…)" });
+  await addAi(mei);
+  const add = mei.getByRole("dialog", { name: "Add an AI" });
+  await add.getByRole("button", { name: /^Claude/ }).click();
+  await add.getByRole("button", { name: /Claude plan/ }).click();
   await both(mei, "5-mei-own-program");
-  await ai.getByRole("button", { name: "More", exact: true }).click();
-  await expect(ai).toContainText("It may do here what you may.");
-  await ai.getByRole("button", { name: "Make a key and show me how" }).click();
-  await expect(ai.getByLabel("Command", { exact: true })).toHaveValue(/^claude mcp add --transport http qixi /);
+  await add.getByText("Set it up by hand").click();
+  await expect(add).toContainText("It may do here what you may.");
+  await add.getByRole("button", { name: "Make a key and show me how" }).click();
+  await expect(add.getByLabel("Command", { exact: true })).toHaveValue(/^claude mcp add --transport http qixi /);
 });
 
 test("the chat's first words, for someone without an AI and for someone who may only look", async ({ browser }) => {
@@ -192,7 +196,7 @@ test("the chat's first words, for someone without an AI and for someone who may 
   await ben.getByRole("tab", { name: /^Server/ }).click();
   const kimLink = await invited(ben, "Kim", "Editor"), annLink = await invited(ben, "Ann", "Viewer");
   const kim = await signIn(browser, kimLink), hers = kim.locator(".chat-welcome");
-  await expect(hers).toContainText("Your chat has no AI yet. Choose one in the list at the top of this chat (Choose an AI under the message box opens and closes it): Add an AI… for one of your own: Gemini, ChatGPT, Claude, GitHub Copilot or another. Or ask whoever invited you");
+  await expect(hers).toContainText("Your chat has no AI yet. Choose one in the list at the top of this chat (Choose an AI under the message box opens and closes it). Set up AIs… there adds one of your own: Gemini, ChatGPT, Claude, GitHub Copilot or another. Or ask whoever invited you");
   await expect(hers).not.toContainText("choose a model");
   await both(kim, "6-first-words-no-ai");
   const ann = await signIn(browser, annLink), looks = ann.locator(".chat-welcome");
@@ -254,13 +258,8 @@ test("the chat's first words, for someone without an AI and for someone who may 
   ben.on("request", (r) => void asked.push(r.url()));
   await ben.locator(".chat .chat-model").click(); // an owner's list of AIs is with the model's settings
   const list = ben.locator(".chat").getByRole("combobox", { name: "AI", exact: true });
-  // Not a server (Q0059): "this computer" is the owner's. Whatever anybody else has here, they have too (Q0081 point 7).
-  await expect(list.locator("optgroup").first()).toHaveAttribute("label", "From this server");
-  await expect(list.locator('optgroup[label="Your own"] option')).toHaveText(["This computer's own, as set below", "My own coding agent (Claude Code, Codex…)"]);
-  // How the list looks when it is open: a browser's own pop-up isn't in a picture of the page.
-  await list.evaluate((l: HTMLSelectElement) => (l.size = 10));
-  await ben.locator(".chat").screenshot({ path: `${SHOTS}/list-on-ones-own-computer.png` });
-  await ben.locator('.chat select[aria-label="AI"]').evaluate((l: HTMLSelectElement) => (l.size = 0)); // a listbox while it is open
+  // Not a server (Q0059): "this computer" is the owner's. The list has what is ready, no more (Q0370).
+  await expect(list.locator("option")).toHaveText([`This computer's own: ${OWN.model}`, "Server AI: Sonnet 5.6", "No AI"]);
   await list.selectOption({ label: "Server AI: Sonnet 5.6" });
   await expect(ben.locator(".chat .chat-model")).toContainText("Sonnet 5.6");
   await expect(ben.locator(".chat")).toContainText("on your key.");
@@ -282,11 +281,16 @@ test("the chat's first words, for someone without an AI and for someone who may 
   const chat = ben.locator(".nl-chat");
   await expect(chat.locator(".chat-model")).toContainText("Sonnet 5.6", { timeout: 60_000 });
   await chat.locator(".chat-model").click();
-  await chat.getByRole("combobox", { name: "AI", exact: true }).selectOption({ value: "computer" });
-  const nlForm = ben.getByRole("form", { name: "Model settings" });
+  // Its model can't be reached, so it is no choice; nor does it take the name of the one that is chosen (Q0370).
+  await expect(chat.getByRole("combobox", { name: "AI", exact: true }).locator("option:checked")).toHaveText("Server AI: Sonnet 5.6");
+  await expect(chat.getByRole("combobox", { name: "AI", exact: true })).not.toContainText("own");
+  // Set in Settings, which Your account leads to (Q0370).
+  await (await yourAis(ben)).getByRole("button", { name: "Settings of This computer's own" }).click();
+  const nlForm = ben.locator(".settings-body").getByRole("group", { name: "Chat and models" });
   await expect(nlForm.getByPlaceholder("e.g. qwen3:8b")).toHaveValue(OWN.model);
   await expect(nlForm.getByPlaceholder("http://localhost:11434/v1")).toHaveValue(OWN.baseUrl);
   await nlForm.getByRole("button", { name: "Save" }).click();
-  await expect(chat.locator(".chat-model")).toHaveText(OWN.model);
+  await expect(nlForm).toContainText("Saved.");
+  await expect(chat.locator(".chat-model")).toContainText("Sonnet 5.6");
   expect(JSON.parse(readFileSync(chatJson, "utf8"))).toMatchObject(OWN);
 });

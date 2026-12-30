@@ -106,7 +106,7 @@ A few records about the project's own working setup are left out, so the numberi
 
 ### Qixi (the whole suite)
 
-Cited in code as Q0001. 146 records.
+Cited in code as Q0001. 148 records.
 
 - **Q0001** Qixi decision records: decisions about the whole suite go in docs/decisions/ with Q ids — accepted
 - **Q0002** 3D views orbit without a stop (one shared rotator in @qixi/workbench); a find pill's marker shows in every view at a size you can see — proposed
@@ -254,6 +254,8 @@ Cited in code as Q0001. 146 records.
 - **Q0330** Qixi Connect for testers: one line to paste, nothing left in Codex's folder, and Linux first — proposed
 - **Q0340** A shared room can be linked with a channel or thread on Discord — proposed
 - **Q0350** Qixi's logo is the weaver and the herder holding up a gear on the magpies' bridge — proposed
+- **Q0360** An AI on a person's own computer sees a few tools, finds the rest, and every refusal says how to go on — proposed
+- **Q0370** The chat's list of AIs has what is ready in Your account, and nothing is set up there — proposed
 
 ### Zhinü (schematic editor)
 

@@ -1,11 +1,11 @@
-import { chmodSync, existsSync, readdirSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { ConnectSaid } from "../../../packages/core/src/connect-protocol.ts";
 import { computer, type Computer } from "../test/stand-ins.ts";
 import { blocks, type Agent } from "./agent.ts";
 import { agy } from "./agy.ts";
-import { codex, wrongSwitches } from "./codex.ts";
+import { codex, modelIn, wrongSwitches } from "./codex.ts";
 import { wallWorks } from "./wall.ts";
 
 const KEY = "qixi-secret-key-0123456789";
@@ -264,6 +264,13 @@ it("Codex's lists are taken for what they say, and nothing is taken for granted"
   expect(wrongSwitches(list(), JSON.stringify([{ name: "qixi", enabled: true }, { name: "x", enabled: true }]), true)).toMatch(/also use/);
 });
 
+it("Codex's model is read from its conversation's own file: the last message's, and nothing when it isn't there", () => {
+  const c = computer(), at = join(c.own, "said/2026/12/30"), line = (type: string, payload: object) => JSON.stringify({ timestamp: "t", type, payload });
+  expect(modelIn(join(c.own, "said"))).toBeUndefined();
+  mkdirSync(at, { recursive: true });
+  writeFileSync(join(at, "rollout-2026-12-30T07-28-02-aaa.jsonl"), [line("session_meta", { id: "aaa" }), line("turn_context", { model: "gpt-6-sol" }), line("response_item", { text: '"turn_context" {"model":"no"}' }), line("turn_context", { model: "gpt-6-luna" }), '{"type":"turn_con'].join("\n"));
+  expect([modelIn(join(c.own, "said"), "aaa"), modelIn(join(c.own, "said")), modelIn(join(c.own, "said"), "bbb")]).toEqual(["gpt-6-luna", "gpt-6-luna", undefined]);
+});
 it("a long answer is cut where a paragraph ends", () => {
   const t = `${"a".repeat(90)}\n\n${"b".repeat(90)}\n\n${"c".repeat(250)}`;
   const b = blocks(t, 100);

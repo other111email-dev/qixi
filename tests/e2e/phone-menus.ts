@@ -29,3 +29,17 @@ export async function pick(p: Page, which: "Which AI answers" | "Which chat", na
   await expect(sheet(p).getByRole("listbox")).toHaveCount(0);
   if (!o.stay && await sheet(p).isVisible()) await who(p).click();
 }
+/** "Your AIs" in Your account, from the chat's list of AIs (Q0370), on a phone and on a computer. */
+export async function yourAis(p: Page, chat = p.locator("body")) {
+  const part = p.getByRole("region", { name: "Your AIs" });
+  if (await part.isVisible()) return part;
+  if (await who(p).isVisible()) await pick(p, "Which AI answers", "Set up AIs…");
+  else {
+    const button = chat.getByRole("button", { name: "Set up AIs…" });
+    if (!(await button.isVisible())) await chat.locator(".chat-model").first().click();
+    await button.click();
+  }
+  await expect(part).toBeVisible();
+  return part;
+}
+export const addAi = async (p: Page) => (await yourAis(p)).getByRole("button", { name: "Add an AI…" }).click();

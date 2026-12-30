@@ -336,7 +336,7 @@ export class AiHost {
     if (isConnect(c)) return (w.browser && this.o.connect?.why(w.person, wantedOf(c))) || NEW_BROWSER;
     if (c === "program") return "You chat in your own coding agent, not here: write to it there. This box needs a server AI or a key of your own: pick one under it";
     if (c === "none") return NO_AI;
-    return "Enter your key first, in the AI list (click under the message box): it isn't here any more, or not on this device";
+    return "Enter your key first, in Your account, under Your AIs: it isn't here any more, or not on this device";
   }
 
   /** How long each window's conversation was when it was last sent: they are held in memory, pictures and all. */

@@ -141,6 +141,68 @@ afterAll(() => {
   http.close();
 });
 
+/** The AI's own way in, with the key its computer got. */
+async function itsAi(p: Program): Promise<Client> {
+  const c = new Client({ name: "codex", version: "1" });
+  await c.connect(new StreamableHTTPClientTransport(new URL(p.p.mcp), { requestInit: { headers: { authorization: `Bearer ${p.p.key}` } } }) as never);
+  open.push(c);
+  return c;
+}
+
+describe("few tools (Q0360)", () => {
+  type Got = { isError?: boolean; content: { text?: string }[] };
+  const words = (r: unknown) => (r as Got).content.map((x) => x.text ?? "").join("\n");
+  it("it sees the chat's small set, finds the rest by what it wants to do, and calls what it found", { timeout: 60_000 }, async () => {
+    // It may change something only while it works on a message of theirs, and begins anew with each.
+    const p = await set(ben), work = ask(ben, "make some"), id = await p.take();
+    await p.tell(id, [{ type: "starting" }, { type: "working" }]);
+    const c = await itsAi(p), names = (await c.listTools()).tools.map((t) => t.name);
+    expect(names).toEqual(expect.arrayContaining(["make_box", "draw_circuit", "list_cells", "find_tools", "call_tool"]));
+    expect(names.length).toBeLessThan(30);
+    expect(names).not.toContain("simulate");
+    expect(c.getInstructions()).toMatch(/Cells have NO type/);
+    const found = await c.callTool({ name: "find_tools", arguments: { query: "simulate the circuit" } });
+    expect(words(found)).toMatch(/## simulate\n/);
+    // Through call_tool, with its arguments as an object, as words, or beside the name.
+    for (const [i, args] of [{ name: "create_cell", arguments: { name: "few-0" } }, { name: "create_cell", arguments: JSON.stringify({ name: "few-1" }) }, { name: "create_cell", cell: "x", arguments: { name: "few-2" } }].entries()) {
+      const r = await c.callTool({ name: "call_tool", arguments: args });
+      expect((r as Got).isError, words(r)).toBeFalsy();
+      expect(words(r)).toContain(`few-${i}`);
+    }
+    // An old name is still known, called through it or as it is.
+    expect(words(await c.callTool({ name: "call_tool", arguments: { name: "list_designs", arguments: {} } }))).toMatch(/list_designs is now called list_cells/);
+    expect(words(await c.callTool({ name: "list_designs", arguments: {} }))).toMatch(/list_designs is now called list_cells/);
+    // One it knows the name of works as it is, though it isn't in the list.
+    expect((await c.callTool({ name: "list_features", arguments: {} }) as Got).isError).toBeFalsy();
+    await p.tell(id, [{ type: "text", text: "Made" }, { type: "done" }]);
+    await work.done;
+  });
+  it("wrong arguments, a name that isn't there and nothing asked for are answered with how to go on", { timeout: 60_000 }, async () => {
+    const c = await itsAi(await set(ben));
+    const bad = await c.callTool({ name: "call_tool", arguments: { name: "create_cell", arguments: {} } });
+    expect((bad as Got).isError).toBe(true);
+    expect(words(bad)).toMatch(/## create_cell\n[^]*Arguments \(JSON Schema\)/);
+    const none = await c.callTool({ name: "call_tool", arguments: { name: "simulate_circuit", arguments: {} } });
+    expect((none as Got).isError).toBe(true);
+    expect(words(none)).toMatch(/## simulate/);
+    expect(words(await c.callTool({ name: "find_tools", arguments: {} }))).toMatch(/Say what you want to do/);
+    expect(words(await c.callTool({ name: "call_tool", arguments: {} }))).toMatch(/needs the name of a tool/);
+  });
+  it("a program with a key of its person's own still sees them all", { timeout: 60_000 }, async () => {
+    const c = new Client({ name: "claude-code", version: "1" }), { key } = await ben.call("ai.program.add", { name: "Claude Code" });
+    await c.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`), { requestInit: { headers: { authorization: `Bearer ${key}` } } }) as never);
+    open.push(c);
+    expect((await c.listTools()).tools.length).toBeGreaterThan(200);
+  });
+  it("the model it says it is stands beside its name, also when it asks for work again", { timeout: 60_000 }, async () => {
+    const p = await set(ben), a = ask(ben, "hi"), id = await p.take();
+    await p.tell(id, [{ type: "model", model: "gpt-6-luna" }, { type: "text", text: "Hi" }]);
+    await p.tell(id, [{ type: "done" }]);
+    await a.done;
+    await vi.waitFor(async () => expect((await ben.call("ai.mine", {})).connect?.ais.find((x) => x.ai === "codex")?.model).toBe("gpt-6-luna"), 5000);
+  });
+});
+
 describe("one message", () => {
   it("goes as it was written, its AI works in Qixi with the key, and the answer comes back", { timeout: 60_000 }, async () => {
     const turns = vi.spyOn(SessionMapHost.prototype, "turn"), p = await set(ben), text = "Make a cell called osmanthus-lamp,\nplease";
@@ -216,7 +278,7 @@ describe("one message", () => {
     expect((await p.tell(id, [{ type: "model", model: "gpt-test" }, { type: "text", text: "Second half." }])).status).toBe(200);
     const again = await back();
     await vi.waitFor(() => expect(again.resume()).toMatchObject({ question: "while I am away", running: true }));
-    expect(again.resume()!.events.map((e) => ("text" in e ? e.text : ""))).toEqual(["First half.", "Second half."]);
+    expect(again.resume()!.events.filter((e) => e.type !== "by").map((e) => ("text" in e ? e.text : ""))).toEqual(["First half.", "Second half."]);
     await p.tell(id, [{ type: "done" }]);
     await vi.waitFor(() => expect(again.events.at(-1)?.type).toBe("done"));
     expect((await again.c.call("chat.history", {})).at(-1)).toMatchObject({ question: "while I am away", answer: "First half.\n\nSecond half.", model: "Codex, model “gpt-test” as the program on their computer says" });

@@ -62,6 +62,7 @@ export * from "./ink/across-store.ts";
 export * from "./media/voice.ts";
 export * from "./media/voice-failed.ts";
 export * from "./media/Mic.tsx";
+export { useClearTalk } from "./shell/clear-talk.ts";
 export * from "./media/NoSpeech.tsx";
 export * from "./media/camera.ts";
 export * from "./media/CameraCapture.tsx";

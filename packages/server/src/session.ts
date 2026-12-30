@@ -6333,6 +6333,7 @@ export class Session {
         this.turns.record(turn, e);
         this.toPages(turn, e);
       };
+      const sayBy = () => { const m = answers(); if (m) say({ type: "by", model: m }); };
       const on = (data: ChatEvent) => {
         // It was ended here already: what still comes is too late, and saved nowhere.
         if (isOver) return;
@@ -6345,7 +6346,7 @@ export class Session {
         }
         if (data.type === "info" && data.short) turn.why ??= data.text;
         if (data.type === "info" && /can't see images/.test(data.text)) this.map.visionRefused(statKey);
-        if (data.type === "text") answer.push(data.text);
+        if (data.type === "text") answer.push(data.text), sayBy();
         if (data.type === "tool_call") tools.push(data.name);
         if (data.type === "permission") cardsAsked.set(data.request.id, { tool: data.request.tool, title: data.request.title });
         if (data.type === "permission_done") {

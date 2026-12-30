@@ -89,7 +89,7 @@ describe("built-in chat", () => {
     const txn = new Promise<{ actor: Actor }>((r) => c.on("txn", r));
     const events = await ask(c, "What does R1 do?");
 
-    expect(events.map((e) => e.type)).toEqual(["tool_call", "tool_result", "tool_call", "tool_result", "text", "done"]);
+    expect(events.map((e) => e.type)).toEqual(["tool_call", "tool_result", "tool_call", "tool_result", "text", "by", "done"]);
     const part = events[1] as Extract<ChatEvent, { type: "tool_result" }>;
     expect(part.isError).toBe(false);
     expect(part.text).toContain("R1:");

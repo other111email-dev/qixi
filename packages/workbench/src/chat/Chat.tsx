@@ -25,6 +25,7 @@ import { askQueue, chatQueue, onChatQueued } from "./queue.ts";
 import { boxText } from "./box-text.ts";
 import { ChatChats } from "./ChatChats.tsx";
 import { useMenu } from "./use-menu.ts";
+import { writerWords } from "./model-words.ts";
 import { useRooms } from "./rooms/use-rooms.ts";
 import { useGoTo } from "../notices/go-to.ts";
 import { TellMe } from "../notices/TellMe.tsx";
@@ -51,7 +52,7 @@ export const savedItems = (h: Saved): ChatItem[] => {
   const out: ChatItem[] = [];
   for (const x of h) {
     out.push({ kind: "user", text: x.question, ...(x.attachments?.length ? { attachments: x.attachments.map(shownSaved) } : {}) });
-    if (x.answer.trim()) out.push({ kind: "text", text: x.answer });
+    if (x.answer.trim()) out.push({ kind: "text", text: x.answer, ...(x.model ? { by: x.model } : {}) });
     // Never an empty answer without a word (Qixi Q0250): why it isn't whole, and the way to ask again.
     const ended = x.ended ?? (x.answer.trim() || x.cards?.length ? undefined : NO_ANSWER);
     if (ended !== undefined) out.push({ kind: ended.startsWith("You stopped") ? "info" : "error", text: ended, again: againOf({ text: x.question, files: !!x.attachments?.length }, !!x.tools?.length, ended) });
@@ -194,6 +195,7 @@ export function Chat(p: ChatProps) {
   // On a phone ☰ is in the Chat window's own head (PhoneFoot.tsx), and its list lies over the talk.
   const phoneHead = usePhoneLayout(), inBar = useSyncExternalStore(chatBar.subscribe, () => !!chatBar.get().inBar) || phoneHead;
   const list = useRef<HTMLDivElement>(null);
+  const atEnd = useRef(true), first = useRef<ChatItem | undefined>(undefined);
   const attachInput = useRef<HTMLInputElement>(null);
   // Claude Code in the chat (Qixi Q0015): its mode for this chat and the cards already waiting (a second window, a
   // reload), read on open, after each answer and whenever something else may have changed it, since the line under the
@@ -414,8 +416,14 @@ export function Chat(p: ChatProps) {
   }, [host]);
 
   useEffect(() => {
-    list.current?.scrollTo({ top: list.current.scrollHeight });
-  }, [items]);
+    const el = list.current;
+    // Whoever reads what came before is left there; what they ask themself, and another chat, begin at the newest.
+    const other = first.current !== items[0];
+    first.current = items[0];
+    if (!el || !(atEnd.current || other || items.at(-1)?.kind === "user")) return;
+    atEnd.current = true;
+    el.scrollTo({ top: el.scrollHeight });
+  }, [items, running]);
   useStaysAtEnd(list, `${room ?? ""} ${tabMounts} ${moved}`);
 
   // Whatever is put into the person's own chat from elsewhere (ink, a picture, words for its box) shows it.
@@ -756,10 +764,10 @@ export function Chat(p: ChatProps) {
       <div className="chat-middle">
         {!side && room === undefined && chatList}
         {room === undefined && <AiPlace el={aiEl} />}
-        <div className="chat-list" ref={list}>
+        <div className="chat-list" ref={list} onScroll={(e) => { const el = e.currentTarget; if (el.clientHeight) atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}>
           {items.length === 0 && !p.hideWelcome && !!p.welcomeActions?.length && p.renderActions?.(p.welcomeActions)}
           {items.length === 0 && !p.hideWelcome && <Markdown className="msg msg-ai chat-welcome" text={p.welcome} />}
-          {items.map((it, i) => p.renderItem?.(it, i, items) ?? <DefaultItem key={i} it={it} p={p} {...(!running && i > lastAsked ? { onAgain: askAgain } : {})} />)}
+          {items.map((it, i) => p.renderItem?.(it, i, items) ?? <DefaultItem key={i} it={it} p={p} from={fromOf(items, i)} {...(!running && i > lastAsked ? { onAgain: askAgain } : {})} />)}
           {running && <div className="muted chat-thinking">Working… <TellMe /></div>}
           {goOn && !running && p.model?.goOn && (
             <div className="chat-actions chat-instead"><button type="button" className="primary" disabled={goingOn} onClick={() => void goOnWith(goOn)}>Go on with {goOn.name}</button></div>
@@ -937,8 +945,16 @@ function PlusMenu({ onFile, onCamera, items }: { onFile: () => void; onCamera?: 
   );
 }
 
+/** Whose name stands over an answer: once for each, and again when another model goes on (Ben, 2026-12-30). */
+export function fromOf(items: readonly ChatItem[], at: number): string | undefined {
+  const it = items[at];
+  if (it?.kind !== "text" || !it.by) return undefined;
+  for (let i = at - 1; i >= 0 && items[i]!.kind !== "user"; i--) { const x = items[i]!; if (x.kind === "text" && x.by) return x.by === it.by ? undefined : writerWords(it.by); }
+  return writerWords(it.by);
+}
+
 /** How an item looks unless the app draws it. */
-function DefaultItem({ it, p, onAgain }: { it: ChatItem; p: ChatProps; onAgain?: (q: Again) => void }) {
+function DefaultItem({ it, p, from, onAgain }: { it: ChatItem; p: ChatProps; /** Who wrote it, where that has to be said. */ from?: string | undefined; onAgain?: (q: Again) => void }) {
   if (it.kind === "user")
     return (
       <div className="msg msg-user">
@@ -949,6 +965,7 @@ function DefaultItem({ it, p, onAgain }: { it: ChatItem; p: ChatProps; onAgain?:
   if (it.kind === "text")
     return (
       <div>
+        {from && <div className="msg-from">{from}</div>}
         <Markdown className="msg msg-ai" text={it.text} />
         {it.actions && p.renderActions?.(it.actions)}
       </div>

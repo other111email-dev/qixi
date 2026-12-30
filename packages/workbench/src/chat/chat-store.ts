@@ -17,7 +17,8 @@ export type ShownAttachment = { title?: string; text?: string; src?: string; sav
 export type ChatItem =
   | { kind: "user"; text: string; attachments?: ShownAttachment[] }
   /** `actions`: buttons under a command's answer, drawn by the app (`renderActions`). */
-  | { kind: "text"; text: string; actions?: unknown[] }
+  /** `by`: who wrote it, as the saved chat keeps it (`ChatExchange.model`); nobody: Qixi itself; "": not said yet. */
+  | { kind: "text"; text: string; actions?: unknown[]; by?: string }
   | { kind: "tool"; id: string; name: string; args: unknown; result?: { text: string; isError: boolean } }
   /** `again`: the question to ask again, when the answer isn't whole (Qixi Q0250). `files`: pictures went with it, which it doesn't have any more. `begun`: part of it may be done, so it goes on instead. */
   | { kind: "info" | "error"; text: string; actions?: unknown[]; again?: Again; /** Also in a phone's small talk, which leaves plain notes out. */ shown?: true; /** Another model that goes on with this chat, at one tap (Qixi Q0210). */ goOn?: { model: string; name: string } }
@@ -48,7 +49,9 @@ export const answered = (a: AskedNow): AskedNow => ({ id: a.id, raw: "", text: "
 /** The talk with one more event of an answer in it. */
 function withEvent(before: ChatItem[], e: ChatEvent): ChatItem[] {
   const items = [...before];
-  if (e.type === "text") items.push({ kind: "text", text: e.text });
+  // An AI's words wait for a name (""); Qixi's own, the answer to a "/" command between them, have none to wait for.
+  if (e.type === "text") items.push({ kind: "text", text: e.text, by: "" });
+  else if (e.type === "by") return items.map((x) => (x.kind === "text" && x.by === "" ? { ...x, by: e.model } : x));
   else if (e.type === "tool_call") items.push({ kind: "tool", id: e.id, name: e.name, args: e.args });
   else if (e.type === "tool_result") {
     const i = items.findLastIndex((x) => x.kind === "tool" && x.id === e.id);

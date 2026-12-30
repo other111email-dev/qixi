@@ -126,7 +126,7 @@ describe("Niulang's workbench adapters on Zhinü's session", () => {
     expect(await run("across", "P5")).toEqual({ text: expect.stringContaining("P5 sits on Standoff 2 of ECC83 enclosure (bad) (0.05 mm off, tolerance 0.20 mm).") });
     expect(await run("across", "ecc83-in-enclosure P5")).toEqual({ text: expect.stringMatching(/^P5 sits on Standoff 2 of ECC83 enclosure /) });
     expect(await run("across")).toMatchObject({ error: expect.stringContaining("Across what?") });
-    expect(await run("items")).toMatchObject({ text: expect.stringContaining("assembly ecc83-in-bad-enclosure") });
+    expect(await run("items")).toMatchObject({ text: expect.stringMatching(/ecc83-in-bad-enclosure: .*has assembly/) });
     expect(await run("check")).toMatchObject({ text: expect.any(String) });
   });
 });

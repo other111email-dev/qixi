@@ -4,10 +4,10 @@
  */
 import { type AiChoice, type AiMine, type AiProgram, kbAddress, type SessionClient } from "@zhinu/core";
 import { type FormEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
-import { setupMessage } from "../chat/agent-forms.ts";
+import { AGENTS, setupMessage } from "../chat/agent-forms.ts";
 import { SetUp as GeminiSteps } from "../chat/Gemini.tsx";
 import { NewBrowser } from "../chat/MyComputer.tsx";
-import { REFRESH_MS, type Setup, setupStep, SetupState } from "../chat/OwnProgram.tsx";
+import { ByHand, REFRESH_MS, type Setup, setupStep, SetupState } from "../chat/OwnProgram.tsx";
 import { Dialog } from "../kbs/KbWindow.tsx";
 import { plainError } from "../plain-error.ts";
 import { touchOnly } from "../shell/narrow.ts";
@@ -246,7 +246,7 @@ function usePrograms(client: Client) {
 
 /** One that has its own window (Q0127): a message to paste into it, and it connects itself. */
 function Program({ name, inside, here, more }: { name: string; inside: string; here: Here; more?: string }) {
-  const { client, mine, set } = here, { list, lost, end, ended } = usePrograms(client);
+  const { client, mine, set } = here, { list, lost, end, load, ended } = usePrograms(client);
   const [setup, setSetup] = useState<Setup>(), [copied, setCopied] = useState(false), [error, setError] = useState(""), [tour, setTour] = useState(false);
   const copy = (text: string) => copyText(text, () => (setCopied(true), setError("")), setError);
   const make = () => void client.call("ai.program.code", {}).then((r) => {
@@ -288,7 +288,11 @@ function Program({ name, inside, here, more }: { name: string; inside: string; h
           {ended(setup) ? <p role="status">This message has ended: a newer one was made in another window. Copy a new one.</p> : setup ? <><SetupState setup={setup} program={got} copied={copied} copy={() => copy(setup.text)} end={() => stop(setup.id)} />{said}</> : <p className="muted">It asks you to allow three things: reading a page on {location.host}, a command or two that connect it, and a change to its own settings. This page changes by itself when it is in.</p>}
         </Card>
       </Cards>
-      {!!others.length && <p className="muted">Connected already: {others.map((p) => p.name).join(", ")}. To end one, choose “My own coding agent” in the chat's list of AIs.</p>}
+      {!!others.length && <p className="muted">Connected already: {others.map((p) => p.name).join(", ")}. To end one: Your account, Your AIs.</p>}
+      <details>
+        <summary>Set it up by hand</summary>
+        <ByHand client={client} first={AGENTS.find((a) => a.name === name)?.id ?? "another"} admin={mine.computer} made={() => void load()} />
+      </details>
     </>
   );
 }

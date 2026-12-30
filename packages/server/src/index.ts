@@ -43,6 +43,8 @@ export interface McpProgram {
   person: string;
   userAgent: string;
   access: Access;
+  /** The AI on a person's own computer: shown few tools (Q0360). */
+  few?: boolean;
 }
 
 /** Answers `/mcp`; each call works in the session through `connect`. */
@@ -353,7 +355,7 @@ export function attachSession(http: Server, roots: DesignRoots, opts: HostOption
       session.came(access);
       (mcp ??= load()).then((m) => {
         m.end((key) => !gate.standing({ via: "key", device: key }));
-        return m.handle(req, res, { key: access.device!, person, userAgent: String(req.headers["user-agent"] ?? ""), access });
+        return m.handle(req, res, { key: access.device!, person, userAgent: String(req.headers["user-agent"] ?? ""), access, few: gate.store.isComputer(access.device!) });
       }).catch((e: Error) => {
         console.error(`Qixi: /mcp: ${e.message}`);
         if (!res.headersSent) res.writeHead(500);

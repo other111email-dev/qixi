@@ -573,6 +573,8 @@ export type ChatEvent =
    * said and done so far. `id`: the same answer sent again takes the place of the one before. `running`: more events follow. `instead`: it is the saved chat's last exchange, shown with its steps. `ended`: why it isn't whole.
    */
   | { type: "resume"; id: string; question: string; attachments?: ChatAttachment[]; saved?: SavedAttachment[]; events: ChatEvent[]; running: boolean; instead?: true; ended?: string }
+  /** Who wrote the text just said (Qixi Q0360; additive): the words that `ChatExchange.model` keeps. */
+  | { type: "by"; model: string }
   | { type: "done" };
 
 /**

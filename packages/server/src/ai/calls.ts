@@ -295,7 +295,7 @@ async function call(c: AiCaller, url: URL, body: string, beta: string | null, si
         throw e;
       }
       const next = p.kind === "gone" ? c.gone?.() : undefined;
-      throw new AiRefusal(next ? `${p.words}. Qixi uses ${next} from now on: send your message again` : p.kind === "gone" ? `${p.words}. Enter your key again in the AI list, under the message box, and Qixi looks for another` : p.words);
+      throw new AiRefusal(next ? `${p.words}. Qixi uses ${next} from now on: send your message again` : p.kind === "gone" ? `${p.words}. Enter your key again in Your account, under Your AIs, and Qixi looks for another` : p.words);
     }
     if ([429, 500, 502, 503, 529].includes(res.status) && again < 2) {
       const after = Number(res.headers.get("retry-after"));

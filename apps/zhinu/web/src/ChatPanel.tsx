@@ -10,7 +10,7 @@ import { useZhinu } from "./context.tsx";
 import { mainLayoutWindow, openWindows } from "./cell-scope.tsx";
 import { pillsInWords } from "./find-pills.ts";
 import { can } from "./role.ts";
-import { AiChoiceList, aiName, cantAnswer, CHOOSE, noAiWords, looksOnly, phoneLayout, beginTalk, CameraCapture, Chat, isOwner, useChatAi, useNoSpeech, type ChatItem, deliverRelease, finishTalk, Markdown, MicButton, plainError, talkAutoSend, ModelSettingsForm, type ShownAttachment, type SlashCommand, touchScreen, useAttachmentSrc, useTalkKey, useVoice, voiceFailed, useWebcam } from "@qixi/workbench";
+import { AiChoiceList, ownerPicks, aiName, cantAnswer, CHOOSE, noAiWords, looksOnly, phoneLayout, beginTalk, CameraCapture, Chat, isOwner, useChatAi, useNoSpeech, type ChatItem, deliverRelease, finishTalk, Markdown, MicButton, useClearTalk, plainError, talkAutoSend, ModelSettingsForm, type ShownAttachment, type SlashCommand, touchScreen, useAttachmentSrc, useTalkKey, useVoice, voiceFailed, useWebcam } from "@qixi/workbench";
 import { EDIT_ACTIONS, type EditAction, type Keymap, type ReleaseCells, releaseCellsFor, showCombo, STEP_CARD_RE, subjectTitle } from "@zhinu/core";
 import { CameraScan, UnitChip } from "./unit/UnitChip.tsx";
 import { unitCodeOf } from "./unit/chat-scan.ts";
@@ -68,7 +68,7 @@ function welcome(km: Keymap, voice = false, needsModel = false, o: { noAi?: stri
     "- type **/check** (ready to release?), **/why** (everything known about the selection), **/play** (walkthroughs), **/help**: no model needed (to ask the model something starting with “/”, start with **//**)",
     ...(voice ? [`- 🎤 hold ${k("talk")} and talk: *“rotate”*, *“undo”*, or anything you'd type here`] : []),
     "",
-    ...(needsModel ? ["", "**To chat with me, first choose a model:** click the model under the message box (a local model, Claude Code, or Anthropic). The keys above work without one."] : o.noAi ? ["", o.noAi] : []),
+    ...(needsModel ? ["", "**To chat with me, first choose a model:** click the AI's name under the message box. The keys above work without one."] : o.noAi ? ["", o.noAi] : []),
     "",
     "Forgot a key, or want different ones? Just ask: *“how do I draw a wire?”*, *“make wire Ctrl+W”*. I can also do edits for you: *“add a 10k pull-up on R3”*, *“start a new cell called preamp”*, *“export this to KiCad”*.",
     "",
@@ -113,6 +113,7 @@ export function ChatPanel() {
 
   // ---------- Voice (D0036): hold the talk key (Space) or tap 🎤 ----------
   const voice = useVoice(client);
+  useClearTalk(z.prefs?.clearTalk);
   const [voiceOk, setVoiceOk] = useState<VoiceStatus>();
   useEffect(() => {
     if (client) void client.call("voice.status", {}).then(setVoiceOk).catch(() => setVoiceOk(undefined));
@@ -413,9 +414,9 @@ export function ChatPanel() {
         return [{ kind: "info", text: `Unit on the bench: ${ctx.unit.serial}${ctx.unit.revision ? ` rev ${ctx.unit.revision}` : ""}${ctx.warnings.length ? ` (⚠ ${ctx.warnings[0]})` : ""}. The chat knows it now; the Unit chip above has the details.` }];
       }}
       plusItems={[{ label: "Scan with camera", title: "Read a traveler's barcode or QR code with the camera; sets the unit on the bench", run: () => setScanCam(true) }]}
-      aboveList={settings && (!owner ? <AiChoiceList client={client} ai={ai} first={looksOnly(client) ? "What is on this page?" : "Draw a small light: an LED with its resistor on 5 volts"} /> : <>
-        <AiChoiceList client={client} ai={ai} first={looksOnly(client) ? "What is on this page?" : "Draw a small light: an LED with its resistor on 5 volts"} />
-        {(!mine || mine.choice === "computer") && <div className="chat-settings">
+      aboveList={settings && (!owner ? <AiChoiceList client={client} ai={ai} /> : <>
+        <AiChoiceList client={client} ai={ai} />
+        {(!mine || !ownerPicks(mine)) && <div className="chat-settings">
           <ModelSettingsForm
             client={client}
             canChange={can(client, "admin")}
@@ -453,7 +454,7 @@ export function ChatPanel() {
       placeholder={(status || ai.missing !== undefined ? cantAnswer(mine, aiReady, "Commands (/help)") : undefined) ?? "Ask about the cell, or /help…  (Enter to send, Shift+Enter for a new line)"}
       inputExtra={
         <>
-          <MicButton state={voice.state} status={voiceOk} dictation={noSpeech.device} talkKeys={keymap.talk.map(showCombo).join("/")} onStart={() => void startVoice()} onFinish={() => void finishVoice()} />
+          <MicButton onPhone={z.prefs?.phoneMic} state={voice.state} status={voiceOk} dictation={noSpeech.device} talkKeys={keymap.talk.map(showCombo).join("/")} onStart={() => void startVoice()} onFinish={() => void finishVoice()} />
         </>
       }
     />

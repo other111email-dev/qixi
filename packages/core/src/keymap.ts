@@ -184,6 +184,20 @@ export const showCombo = (c: string) => {
   return parts.map((p) => (p.length <= 1 ? p.toUpperCase() : p[0]!.toUpperCase() + p.slice(1))).join("+");
 };
 
+/** The windows a phone's talk can be see-through over (`Prefs.clearTalk`), by the dock's names for them; what isn't listed is "other". */
+export const TALK_WINDOWS = [
+  { id: "schematic", label: "Schematic", panels: ["schematic"] },
+  { id: "layout", label: "Layout", panels: ["board"] },
+  { id: "3d", label: "3D", panels: ["view"] },
+  { id: "drawing", label: "Sketches and drawings", panels: ["sketch", "drawing"] },
+  { id: "plot", label: "Plot", panels: ["plot"] },
+  { id: "whiteboard", label: "Whiteboard", panels: ["scratch", "whiteboard"] },
+  { id: "library", label: "Library", panels: ["library", "nl-library"] },
+  { id: "files", label: "Workspace and files", panels: ["explorer", "items"] },
+  { id: "other", label: "Every other window", panels: [] },
+] as const;
+export type TalkWindow = (typeof TALK_WINDOWS)[number]["id"];
+
 /** Per-person preferences kept by the session server (D0035). */
 export interface Prefs {
   /**
@@ -254,6 +268,10 @@ export interface Prefs {
    * "review" puts the words in the input and the ink as attachments, to read before sending. Both apps.
    */
   talkSend?: "auto" | "review";
+  /** 🎤 beside the message box on a phone too (Ben, 2026-12-30): off by default, a phone's keyboard has one. Tablets and computers always have it. */
+  phoneMic?: boolean;
+  /** On a phone: the windows that show through the talk lying over them (Ben, 2026-12-30, to try); none by default. */
+  clearTalk?: TalkWindow[];
   /** The part views under the BOM and Parts tables (D0300): hidden, and the strip's height in px. */
   partViews?: { hidden?: boolean; height?: number };
   /** The footprint box in the library view and the BOM strip: drawn from above ("2d", default) or the 3D model ("3d", D0305). */

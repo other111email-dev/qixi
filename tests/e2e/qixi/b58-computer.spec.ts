@@ -11,6 +11,7 @@ import { type Browser, expect, type Page, test } from "@playwright/test";
 import type { ConnectSaid, NextReply, PairReply } from "../../../packages/core/src/connect-protocol.ts";
 import { endServer } from "../end-server.ts";
 import { e2eTmp } from "../run-tmp.ts";
+import { addAi, yourAis } from "../phone-menus.ts";
 
 const PORT = Number(process.env.QIXI_E2E_PORT ?? 5208) + 27, BASE = `http://localhost:${PORT}`, SHOTS = process.env.ZHINU_SHOTS;
 const PROGRAM = process.env.QIXI_CONNECT_PROGRAM, CODEX = process.env.QIXI_CONNECT_CODEX;
@@ -113,9 +114,9 @@ test("connected once on the computer, it answers on the phone, and Stop ends it"
 
   const p = await signIn(browser, url, false);
   await expect(p.locator(".conn-live")).toBeVisible({ timeout: 60_000 });
-  const list = p.getByRole("group", { name: "Which AI answers" }), mine = p.getByRole("group", { name: "My computer", exact: true }), add = p.getByRole("dialog", { name: "Add an AI" });
+  const list = p.getByRole("group", { name: "Which AI answers" }), choice = list.getByRole("combobox", { name: "AI", exact: true }), add = p.getByRole("dialog", { name: "Add an AI" });
   await expect(list).toBeVisible({ timeout: 60_000 });
-  await list.getByRole("combobox", { name: "AI", exact: true }).selectOption({ label: "Add an AI…" }); // Q0320
+  await addAi(p);
   await add.getByRole("button", { name: /^ChatGPT/ }).click();
   await add.getByRole("button", { name: /ChatGPT plan/ }).click();
   await add.getByRole("button", { name: "Linux", exact: true }).click();
@@ -132,12 +133,12 @@ test("connected once on the computer, it answers on the phone, and Stop ends it"
   await expect(short).toHaveCount(0);
   await shot(p, "computer-1b-too-old");
   await add.getByRole("button", { name: "Close" }).click();
-  // The chat's list leads there too, not to the short line alone.
-  await list.getByRole("combobox", { name: "AI", exact: true }).selectOption({ label: "My computer (Codex, Antigravity)" });
-  await expect(mine.getByRole("status")).toContainText("is too old");
-  await expect(mine.getByRole("textbox")).toHaveCount(0);
-  await mine.getByRole("button", { name: "Copy a new line" }).click();
-  await expect(add.getByRole("heading", { name: "With my ChatGPT plan, through Codex" })).toBeVisible();
+  // Your account says so too, and the chat's list doesn't offer it.
+  await expect((await yourAis(p)).getByRole("listitem").filter({ hasText: "Old laptop" })).toContainText("Needs a newer Qixi Connect", { timeout: 20_000 });
+  expect(await choice.locator("option").allTextContents()).toEqual(["No AI"]);
+  await addAi(p);
+  await add.getByRole("button", { name: /^ChatGPT/ }).click();
+  await add.getByRole("button", { name: /ChatGPT plan/ }).click();
   await add.getByRole("button", { name: "Linux", exact: true }).click();
   await add.getByRole("button", { name: "Copy a new line" }).click();
   await add.getByText("I have Qixi Connect already").click();
@@ -150,11 +151,13 @@ test("connected once on the computer, it answers on the phone, and Stop ends it"
   await expect(add.getByRole("status").filter({ hasText: "ChatGPT is ready" })).toBeVisible({ timeout: 20_000 });
   await add.getByRole("button", { name: "Start chatting" }).click();
   await p.locator(".chat-model").click();
-  await expect(mine.getByRole("status")).toHaveText("Connected ✓ Codex on your computer answers here.", { timeout: 20_000 });
-  await expect(mine.getByRole("list", { name: "Your computers" })).toContainText(PROGRAM ? hostname().slice(0, 60) : "Laptop");
+  const laptop = PROGRAM ? hostname().slice(0, 60) : "Laptop", computers = (await yourAis(p)).getByRole("listitem");
+  await expect(choice.locator("option:checked")).toHaveText(`Codex on ${laptop}`, { timeout: 20_000 });
+  await expect(computers.filter({ hasText: laptop }).first()).toContainText("Ready");
   await shot(p, "computer-3-connected");
-  await mine.getByRole("listitem").filter({ hasText: "Old laptop" }).getByRole("button", { name: "End" }).click();
-  await expect(mine.getByRole("listitem")).toHaveCount(1);
+  await computers.getByRole("button", { name: "Disconnect AI on Old laptop" }).click();
+  await computers.getByRole("button", { name: "Disconnect it" }).click();
+  await expect(computers).toHaveCount(1);
 
   // The same person's phone: here with the computer's sign-in.
   const state = await p.context().storageState();
@@ -162,7 +165,7 @@ test("connected once on the computer, it answers on the phone, and Stop ends it"
   phone.setDefaultTimeout(20_000);
   await phone.goto(BASE);
   const said = phone.getByRole("textbox", { name: "Message" }).filter({ visible: true });
-  await expect(phone.locator(".phone-to .phone-name")).toHaveText("Codex on my computer", { timeout: 60_000 });
+  await expect(phone.locator(".phone-to")).toHaveAccessibleName(/^Which AI, which chat: Codex/, { timeout: 60_000 });
   await said.fill("Make a lamp");
   await phone.getByRole("button", { name: "Send", exact: true }).tap();
   await expect(phone.locator(".chat .msg-ai", { hasText: "Make a lamp" }).last()).toContainText(PROGRAM ? "The cell is there. You said: Make a lamp" : "heard: Make a lamp", { timeout: 30_000 });
@@ -204,6 +207,8 @@ test("connected once on the computer, it answers on the phone, and Stop ends it"
   await other.context().close();
   await phone.context().close();
 
-  await mine.getByRole("list", { name: "Your computers" }).getByRole("button", { name: "End" }).click();
-  await expect(mine.getByRole("button", { name: "Connect this computer" })).toBeVisible();
+  await computers.getByRole("button", { name: /^Disconnect Codex on/ }).click();
+  await computers.getByRole("button", { name: "Disconnect it" }).click();
+  await expect(computers).toHaveCount(0);
+  await expect(choice.locator("option", { hasText: "Codex on" })).toHaveCount(0);
 });

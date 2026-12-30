@@ -83,6 +83,8 @@ interface Link {
   /** Programs that were started before this one with the same link. */
   before: Set<string>;
   ais: ConnectMine["ais"];
+  /** The model each AI said it answered with last: newer than what `next` says, which is looked up now and then. */
+  models: Map<ConnectAi, string>;
   heard: number;
   /** `next`, held open. */
   held?: { res: ServerResponse; timer: NodeJS.Timeout };
@@ -210,10 +212,10 @@ export class ConnectHost {
       for (const j of [...this.jobs.values()]) if (j.link === id && j.run === was) this.over(j, `Qixi Connect was started again on your computer while it worked. ${maybe}`);
     }
     this.old.delete(id);
-    if (!l) this.links.set(id, (l = { id, person, run: p.run, before: new Set(), ais: [], heard: now, told: new Map(), nexts: [], tells: [], connected: false }));
+    if (!l) this.links.set(id, (l = { id, person, run: p.run, before: new Set(), ais: [], models: new Map(), heard: now, told: new Map(), nexts: [], tells: [], connected: false }));
     if (tooMany(l.nexts, now, MOST.nextPerMinute)) return refuse(res, "slow", "Too many requests", { "retry-after": "10" });
     l.heard = now;
-    const ais = p.ais.map(({ ai, state, model }) => ({ ai, state, ...(plain(model ?? "", 60) ? { model: plain(model!, 60) } : {}) })), other = JSON.stringify(ais) !== JSON.stringify(l.ais);
+    const ais = p.ais.map(({ ai, state, model }) => ((m) => ({ ai, state, ...(m ? { model: m } : {}) }))(l!.models.get(ai) ?? plain(model ?? "", 60))), other = JSON.stringify(ais) !== JSON.stringify(l.ais);
     l.ais = ais;
     // The one before is a line that broke, and nobody here noticed.
     this.letGo(l);
@@ -291,7 +293,14 @@ export class ConnectHost {
   private heard(j: Job, s: ConnectSaid): void {
     const ai = CONNECT_AIS[j.job.ai];
     if (s.type === "starting") j.emit({ type: "info", text: `Starting ${ai} on your computer…` });
-    else if (s.type === "model") j.model?.(plain(s.model, 60));
+    else if (s.type === "model") {
+      const m = plain(s.model, 60), l = this.links.get(j.link), a = l?.ais.find((x) => x.ai === j.job.ai);
+      j.model?.(m);
+      if (!m || !l || !a || a.model === m) return;
+      l.models.set(j.job.ai, m);
+      l.ais = l.ais.map((x) => (x === a ? { ...a, model: m } : x));
+      this.o.changed(l.person);
+    }
     else if (s.type === "conversation") j.conversation?.(s.id);
     else if (s.type === "tool" && !j.tools.has(s.id) && j.tools.size < 2000) j.tools.add(s.id), j.emit({ type: "tool_call", id: `${j.job.id}:${s.id}`, name: s.name, args: {} });
     else if (s.type === "toolDone" && j.tools.has(s.id)) j.emit({ type: "tool_result", id: `${j.job.id}:${s.id}`, text: s.ok ? "Done" : "It didn't work", isError: !s.ok });
@@ -323,7 +332,7 @@ export class ConnectHost {
   /** Why nothing can be asked now, in the person's words; undefined: it can. */
   why(person: string, wanted?: ConnectAi): string | undefined {
     if (!this.o.offered(person)) return "This Qixi doesn't offer that";
-    if (!this.o.has(person)) return "Connect your computer first, in the AI list";
+    if (!this.o.has(person)) return "Connect your computer first, in Your account";
     const l = this.linkOf(person, wanted);
     if (!l) return this.isOld(person) ? OLD : away;
     const ai = this.pick(person, wanted), state = l.ais.find((a) => a.ai === ai)?.state ?? "missing";

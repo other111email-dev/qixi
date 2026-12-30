@@ -5,7 +5,7 @@ export { claudeCodeStatus, ClaudeCodeModel } from "./providers/claude-code.ts";
 export { probeOpenAICompat } from "./providers/openai.ts";
 export type { ChatEvent, ChatImage, ChatModel, ContextPart, PermissionAsk, PermissionReply, TurnContext } from "./providers/types.ts";
 export * from "./tools.ts";
-export { ALWAYS, ChatTools, searchTools } from "./tool-search.ts";
+export { ALWAYS, CALL_TOOL, ChatTools, definitionsText, FIND_TOOLS, searchTools } from "./tool-search.ts";
 export { calledLine } from "./room-tools.ts";
 export { tasksLine } from "./task-tools.ts";
 export { historyLines } from "./history-tools.ts";
