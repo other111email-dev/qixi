@@ -142,6 +142,21 @@ jobs:
           spki=$(openssl x509 -in server.crt -pubkey -noout | openssl pkey -pubin -outform der | openssl dgst -sha256 -binary | base64)
           adb shell "echo 'chrome --disable-fre --no-first-run --no-default-browser-check --ignore-certificate-errors-spki-list=$spki' > /data/local/tmp/chrome-command-line"
           adb shell am set-debug-app --persistent com.android.chrome
+      - name: The names it knows
+        run: |
+          # Also in the phone's own list: on some of GitHub's machines (Amazon's) it gets no answer from names.ts, and then finds
+          # nothing. Only the names of the test: app.qixi.app stays unknown, as names.ts wants it.
+          printf '127.0.0.1 localhost\n::1 ip6-localhost\n10.0.2.2 qixi.test other.test\n' > "$RUNNER_TEMP/hosts"
+          cat > "$RUNNER_TEMP/names.sh" <<'END'
+          set -e
+          chmod 644 /data/local/tmp/hosts && chown root:root /data/local/tmp/hosts && chcon u:object_r:system_file:s0 /data/local/tmp/hosts
+          for p in 1 $(pidof netd) $(pidof zygote64) $(pidof zygote); do nsenter --mount=/proc/$p/ns/mnt -- /bin/mount --bind /data/local/tmp/hosts /system/etc/hosts; done
+          END
+          adb push "$RUNNER_TEMP/hosts" /data/local/tmp/hosts && adb push "$RUNNER_TEMP/names.sh" /data/local/tmp/names.sh
+          adb shell sh /data/local/tmp/names.sh
+          # Said here rather than by an hour of failing checks.
+          adb shell ping -c 1 -W 2 qixi.test | tee "$RUNNER_TEMP/ping.txt" || true
+          grep -q '10\.0\.2\.2' "$RUNNER_TEMP/ping.txt"
       - name: Try the app
         # Four times what it takes: a run that is stuck ends here, with its log and pictures.
         timeout-minutes: 30
