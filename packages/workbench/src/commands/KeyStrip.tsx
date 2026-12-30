@@ -22,7 +22,7 @@ export function KeyStrip({ situation: own, label: ownLabel }: { situation: strin
   const key = (c: CommandDef) => {
     const off = c.disabled?.();
     return (
-      <button key={c.id} type="button" className={`chip key-strip-k${c.active?.() ? " on" : ""}`} disabled={!!off} title={off ? `${c.title}: ${off}` : c.title} aria-pressed={c.active ? !!c.active() : undefined} onClick={() => c.run()}>
+      <button key={c.id} type="button" className={`chip key-strip-k${c.active?.() ? " on" : ""}`} disabled={!!off} {...(c.again ? { "data-again": "" } : {})} title={off ? `${c.title}: ${off}` : c.title} aria-pressed={c.active ? !!c.active() : undefined} onClick={() => c.run()}>
         {c.short ?? c.title}
         {c.key && <kbd>{showCombo(c.key)}</kbd>}
       </button>

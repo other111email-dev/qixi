@@ -75,7 +75,7 @@ import { type DeletePlace, OpenDialog, PanelInkTarget, useExplorerDelete } from 
 import { fileEntryOfChoice } from "./open-choice.ts";
 import { UniversalInk } from "./ink/UniversalInk.tsx";
 import type { StepPlace, StepShown } from "@zhinu/core";
-import { onCellRenamed, renamedParams, sameCell } from "./cell-renames.ts";
+import { onCellRenamed, renamedParams, sameCell, useCellVisit } from "./cell-renames.ts";
 import { needsOf, noteOf, planStepWindows, stepWindows, windowsNow } from "./step-windows.ts";
 import { useSimDecor } from "./sim/explorer.ts";
 import type { ToastAction } from "./undo-note.ts";
@@ -885,7 +885,7 @@ function showSessionMap(d: DockviewApi) {
   d.addPanel({ id: "session", component: "session", title: "Session map", ...withPosition(besideMain(d, ref)) });
 }
 
-const TAB_TITLES: Record<OpenTab["tab"], string> = { pdf: "PDF", browser: "Browser", table: "Table", plot: "Plot", whiteboard: "Whiteboard", settings: "Settings" };
+const TAB_TITLES: Record<OpenTab["tab"], string> = { pdf: "PDF", browser: "Browser", table: "Table", plot: "Plot", whiteboard: "Whiteboard", settings: "Settings", "3d": "3D" };
 
 /** A workbench tab (D0088): its own window beside the view in front (D0079), or brought forward with the new request. */
 function showTab(d: DockviewApi, req: OpenTab) {
@@ -1383,6 +1383,8 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
     return c.on("tab", ({ by, ...req }) => {
       // A whiteboard (D0161) opens in the one Whiteboards window, switched to it; what's drawn there says the rest.
       if (req.tab === "whiteboard") return void window.dispatchEvent(new CustomEvent("zhinu-scratch", { detail: req.whiteboard }));
+      // A part or an assembly, in the 3D window (Q0210).
+      if (req.tab === "3d") return openThreeD({ cell: req.cell });
       openTab({ ...req, by: by.kind === "agent" ? by.model : by.id });
       // On the web a browser request went elsewhere and says so itself (D0146).
       if (by.kind === "agent" && (req.tab !== "browser" || inDesktopApp())) toast(`${by.model} opened ${req.title ?? `a ${req.tab} tab`}.`);
@@ -1608,6 +1610,7 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
   }, [src.mode, src.client, src.me?.id]);
   // "What leaves this computer" beside the connection (D0437), with the session-map add-on.
   const sharedAsks = useSharedAsks(src.client), joinAsks = useJoinAsks(src.client);
+  const visit = useCellVisit(src.designId);
   const leavesMarker = useLeavesMarker(src.client, src.mode === "live" && !lost, src.me?.id, z.has("session-map"));
 
   return (
@@ -1645,6 +1648,7 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
         chatBody={<ChatPanel />}
         filesBody={dockReady && api.current && <FilesWindow workspace={<ItemsPanel />} files={<ExplorerPanel containerApi={api.current} />} />}
         here={src.designId}
+        visit={visit}
         popOut={(p) => api.current && popOut(api.current, p.group, POPOUTS)}
         phoneNote={editor ? undefined : "Technician: browse, comment, mark probes and record measurements"}
         {...(leavesMarker ? { leaves: { ...leavesMarker, open: () => openTab({ tab: "settings", section: "session-map" }) } } : {})}

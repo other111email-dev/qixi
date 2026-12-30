@@ -575,7 +575,31 @@ export class ChatHost {
   /** Another AI picked, or its setup changed: the next message starts with that one, told what was said before (`recap`). */
   refresh(window: string): void {
     const c = this.conversations.get(window);
-    if (c && this.outdated(window, c)) this.drop(window);
+    if (c && this.outdated(window, c) && !this.goOn(window, c)) this.drop(window);
+  }
+
+  /**
+   * Another model of the same Gemini key (Qixi Q0210): the conversation goes on with everything in it, so nothing is
+   * looked up twice when one model's day is over. What it does from now on carries the new model's name.
+   */
+  private goOn(window: string, c: Conversation): boolean {
+    const to = this.routeOf(window), own = "own:gemini:";
+    if (!to?.key.startsWith(own) || !c.route.key.startsWith(own) || !c.model.goOnWith) return false;
+    const human: Actor = { kind: "human", id: c.person };
+    c.model.goOnWith(to.config.model, to.access?.fetch);
+    c.link.close();
+    c.route = to;
+    // The same chat, so the same one to undo what was drawn in it; each change says which model made it.
+    c.actor = { ...this.actorFor(human, to), id: c.actor.id };
+    c.link = this.linkFor(window, c.actor);
+    c.agent.goOnWith(c.link);
+    return true;
+  }
+
+  /** An agent's own connection, on the design of the window it was asked from. */
+  private linkFor(clientId: string, actor: Actor): SessionLink {
+    const socket = this.socketFor(clientId);
+    return new SessionLink(() => connectSession("memory://session", actor, socket, 5000, undefined, { follow: clientId }), { programs: () => this.programsFor(clientId) });
   }
 
   /** Nothing is being answered, and the window's AI is another one now: the next message won't go on with this conversation. */
@@ -610,8 +634,7 @@ export class ChatHost {
       const key = resumeKey && (claude || route.own) ? [human.id, this.idOf(human.id), resumeKey].filter((x) => x !== undefined).join("\u0000") : undefined;
       const model = route.own?.(key ?? clientId) ?? createModel(route.config, url && route.computer ? { cwd: kb ?? repoRoot(), mcp: { command: process.execPath, args: [MCP_MAIN, "--url", url, "--follow", clientId], ...bridgeEnv() }, human: human.id, mode: () => state.mode, ...(kb ? { kb } : {}), settings: this.settingsAt(), onServer: this.onServer } : undefined, route.access); // throws if not configured
       const actor = this.actorFor(human, route);
-      const socket = this.socketFor(clientId);
-      const link = new SessionLink(() => connectSession("memory://session", actor, socket, 5000, undefined, { follow: clientId }), { programs: () => this.programsFor(clientId) });
+      const link = this.linkFor(clientId, actor);
       conv = { route, agent: new ChatAgent(model, link, () => this.contextFor(human.id, clientId)), model, link, actor, person: human.id, ...(key ? { resumeKey: key } : {}), get mode() { return state.mode; }, set mode(m: ClaudeCodeMode) { state.mode = m; }, waiting: new Map(), allowed: new Set(), since: Date.now() };
       // Pick up this person's last Claude Code conversation about the design (not one another tab is using): it has the whole chat, a recap only the gist.
       const saved = key && recap ? this.savedFor(key, resumeKey!) : undefined;

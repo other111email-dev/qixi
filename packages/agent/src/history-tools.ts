@@ -9,6 +9,7 @@
 import { type Actor, actorLabel, type HistoryBatch } from "@zhinu/core";
 import { z } from "zod";
 import type { ToolContext, ToolDef } from "./tools.ts";
+import { restOfDrawing } from "./undo-whole.ts";
 
 const tool = <S extends z.ZodRawShape>(name: string, description: string, shape: S, run: (args: z.infer<z.ZodObject<S>>, ctx: ToolContext) => Promise<string>): ToolDef => ({
   name,
@@ -131,7 +132,9 @@ export const HISTORY_TOOLS: ToolDef[] = [
       const r = await ctx.call(redo ? "redo" : "undo", anyway ? { anyway } : {});
       if (!r) return redo ? "Nothing of yours to redo." : "Nothing of yours to undo in this cell (only changes from this chat session count).";
       if (r.refused !== undefined) return `${r.refused} (Ask the person before using anyway: true.)`;
-      return r.note.replace(/\(you\)/g, "(yours)");
+      // One call's drawing goes, and comes back, whole.
+      const whole = await restOfDrawing(ctx, redo, r.undone[0]?.seq, r.seq);
+      return `${r.note.replace(/\(you\)/g, "(yours)")}${whole}`;
     },
   ),
 ];

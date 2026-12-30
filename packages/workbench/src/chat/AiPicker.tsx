@@ -36,6 +36,8 @@ export interface ChatAi {
   short: AiShort[];
   /** While the chat can't answer: one of the server's AIs that could, to change to with the message in the box. */
   instead: AiShort | undefined;
+  /** This chat goes on with another model of the person's Gemini key (Qixi Q0210), whose day isn't used up. */
+  goOn(model: string): Promise<{ answers: boolean; why?: string }>;
 }
 export interface AiShort { label: string; on: boolean; /** Whether it can answer now; else why it wasn't chosen, for where it was asked for, or that the whole list is where it goes on. */ pick(): Promise<{ answers: boolean; why?: string; setUp?: boolean }> }
 
@@ -88,7 +90,8 @@ export function useChatAi(client: Client | undefined, failed?: (e: Error) => voi
   const short = !mine ? [] : [...mine.server.map((s) => one(`${s.name}${s.use.full ? " (used up)" : ""}`, `server:${s.id}`)), ...(!mine.server.length || mine.own.gemini || mine.choice === "own:gemini" ? [one(mine.own.gemini ? "Gemini" : GEMINI_FREE, "own:gemini")] : []), ...(mine.connect?.has ? [one(myComputerName({ ...mine, choice: isMyComputer(mine.choice) ? mine.choice : "connect", ready: true }), isMyComputer(mine.choice) ? mine.choice : "connect")] : []), ...(mine.choice === "program" ? [one("My own coding agent", "program")] : [])];
   const could = mine && !mine.ready ? mine.server.find((s) => !s.use.full) : undefined;
   const instead = could && one(could.name, `server:${could.id}`);
-  return { status, setStatus, mine, setMine, missing, again, open, setOpen, short, instead };
+  const goOn: ChatAi["goOn"] = async (model) => (!client ? { answers: false, why: NO_CONNECTION } : client.call("ai.own.set", { kind: "gemini", model }).then((m) => (setMine(m), { answers: m.ready }), (e: Error) => ({ answers: false, why: plainError(e) })));
+  return { goOn, status, setStatus, mine, setMine, missing, again, open, setOpen, short, instead };
 }
 
 /** Whether this person's chat has an AI to ask now: what they chose from the server's or their own, or this computer's own setting. */
@@ -102,10 +105,7 @@ export async function chatHasAi(client: Pick<Client, "call">): Promise<boolean> 
 export function noAiWords(mine: AiMine | undefined): string | undefined {
   if (mine?.choice === "program") return `**You chat in your own coding agent, not here:** it works in this Qixi with you. This box needs ${mine.server.length ? "a server AI" : "an AI on this server"} or a key of your own. To choose one, or to connect your agent, ${phoneLayout() ? "tap the button beside the message box, then **Add another…**" : `click **${aiName(mine)}** under the message box`}.`;
   if (!mine || mine.ready || mine.choice === "computer") return undefined;
-const needsList = (mine: AiMine): boolean => (!mine.ready && mine.choice !== "program" && !(isMyComputer(mine.choice) && mine.connect?.has)) || mine.server.some((s) => `server:${s.id}` === mine.choice && !!s.use.full);
   if (isMyComputer(mine.choice) && mine.connect?.has) return `**${mine.connect.why ?? "Your computer isn't connected. Is it on and awake?"}** Or choose another AI: ${phoneLayout() ? "tap the button beside the message box" : `click **${aiName(mine)}** under the message box`}.`;
-  if (isMyComputer(mine.choice) && mine.connect?.has) return myComputerName(mine);
-  mine?.choice === "program" ? `You chat in your own coding agent, not here: this box needs a server AI or a key. ${none} need none` : ready ? undefined : mine && isMyComputer(mine.choice) && mine.connect?.has ? `${mine.connect.why ?? "Your computer isn't connected."} ${none} need no AI` : `First choose an AI, under this box. ${none} need none`;
   return `**Your chat has no AI ${mine.gone === undefined ? "yet" : "now"}.** Choose one in the list at the top of this chat (${phoneLayout() ? "or beside the message box" : `**${CHOOSE}** under the message box opens and closes it`}): ${mine.server.length ? "one of this server's, " : ""}${GEMINI_FREE.replace(",", "")}, a key of your own, or a coding agent of your own (Claude Code, Codex…).${mine.computer || mine.server.length ? "" : " Or ask whoever invited you to open one of theirs to you."} Everything else works without one.`;
 }
 /** Somebody who may look and not change: the first words offer them no edits. */

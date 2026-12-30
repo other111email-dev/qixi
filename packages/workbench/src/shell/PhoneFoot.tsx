@@ -53,7 +53,7 @@ export function PhoneFoot(p: ShellBarProps) {
 
   // Another window, or another cell in it: that is what is seen now.
   // (Not when the first cell has only just arrived: a menu opened while the page was loading stays.)
-  const here = `${shown?.id} ${p.here ?? ""}`, before = useRef({ window: shown?.id, cell: p.here });
+  const here = `${shown?.id} ${p.visit ?? p.here ?? ""}`, before = useRef({ window: shown?.id, cell: p.here });
   phoneSide.here = p.here ?? "";
   // The page loaded itself again: its windows come back once its cell is there, and the Chat or the files stay if they were seen.
   const back = side.back, there = !!back && !!shown && (p.here ?? "") === back.here;
@@ -144,15 +144,17 @@ export function PhoneFoot(p: ShellBarProps) {
     const t = e.target as Element;
     if (!side.chat && t.closest(".chat-list") && !t.closest("button, a, summary, input, select, textarea, .chat-permission")) phoneSide.see(CHAT_PANEL);
   };
-  // A tool or a command is chosen: the drawing is wanted again. The window's row stays: its buttons open lists and forms.
+  // A tool or a command is chosen: the drawing is wanted again. The window's row stays: its buttons open lists and forms. So does the menu for
+  // what is pressed several times in a row (`data-again`: Rotate, Redo, Layer + −).
   // The page's own listener, not React's: the rows are another component's portal, whose presses React tells that one alone, so the menu
   // stayed open over the sheet and took the taps that were meant for a wire.
   useEffect(() => {
     const el = sheet.current;
     if (!el) return;
     const run = (e: Event) => {
-      const b = (e.target as Element).closest("button");
-      if (b && b.closest(".edit-tools, .key-strip") && b.getAttribute("aria-haspopup") === null && b.getAttribute("aria-expanded") === null) close();
+      // The way it took, not where it is now: Let go, Stop and Done are gone by the time this hears of them.
+      const way = e.composedPath().filter((x) => x instanceof Element), b = way.find((x) => x.matches("button"));
+      if (b && way.some((x) => x.matches(".edit-tools, .key-strip")) && !way.some((x) => x.matches("[data-again], [aria-haspopup], [aria-expanded]"))) close();
     };
     el.addEventListener("click", run);
     return () => el.removeEventListener("click", run);
