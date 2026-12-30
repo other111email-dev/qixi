@@ -134,13 +134,13 @@ export const isWritten = (m: DiscordMessage): boolean => m.type === undefined ||
 export const nameOf = (u: DiscordUser, member?: { nick?: string | null }): string => member?.nick || u.global_name || u.username;
 
 export interface Names { channel?(id: string): string | undefined; role?(id: string): string | undefined }
-/** A name that somebody chose, in the middle of another's words: whole and in quotation marks unless it is one plain word, so it can't go on as a sentence of theirs. */
-const inside = (name: string): string => (/^[\p{L}\p{M}\p{N}_.-]{1,40}$/u.test(name) ? name : `\u201c${name.replace(/[\s\u201c\u201d"]+/gu, " ").trim().slice(0, 40)}\u201d`);
+/** A name that somebody chose, in the middle of another's words: always in quotation marks, so it can't go on as a sentence of theirs. */
+const inside = (name: string): string => `\u201c${name.replace(/[\s\u201c\u201d"]+/gu, " ").trim().slice(0, 40)}\u201d`;
 /** `<@1>` and its like become what the person there sees. */
 function plain(text: string, m: DiscordMessage, names: Names): string {
   const people = new Map((m.mentions ?? []).map((u) => [u.id, nameOf(u, u.member)]));
   return text
-    .replace(/<@!?(\d+)>/g, (_x, id: string) => `@${inside(people.get(id) ?? "somebody")}`)
+    .replace(/<@!?(\d+)>/g, (_x, id: string) => `@${people.has(id) ? inside(people.get(id)!) : "somebody"}`)
     .replace(/<@&(\d+)>/g, (_x, id: string) => `@${names.role?.(id) === undefined ? "a role" : inside(names.role(id)!)}`)
     .replace(/<#(\d+)>/g, (_x, id: string) => `#${names.channel?.(id) === undefined ? "a channel" : inside(names.channel(id)!)}`)
     .replace(/<\/([^:>]+):\d+>/g, "/$1")
@@ -152,10 +152,12 @@ function plain(text: string, m: DiscordMessage, names: Names): string {
 }
 
 /**
- * What the writer typed and nothing else: without quotes, and without the names of people, roles and channels, which others chose.
- * Only here is looked for whom it calls (Q0380).
+ * The writer's own words and nothing else: without the names of people, roles and channels, which others chose, and without what
+ * they quote or show as code, by hand too. Only here is looked for whom it calls (Q0380). The same forms as `plain`, no wider.
  */
-export const ownWords = (m: DiscordMessage): string => (m.content ?? "").replace(/<(?:@[!&]?|#)\d+>|<\/[^>]*>|<a?:\w+:\d+>|<t:[^>]*>/g, " \u00b7 ");
+export const ownWords = (m: DiscordMessage): string => (m.content ?? "")
+  .replace(/^[ \t]*>>> [\s\S]*/m, "").replace(/(`{3,})[\s\S]*?(?:\1|$)/g, " \u00b7 ").replace(/(`{1,2})(?!`)[^`]+\1/g, " \u00b7 ").replace(/^[ \t]*>.*$/gm, "")
+  .replace(/<(?:@[!&]?|#)\d+>|<\/[^:>]+:\d+>|<a?:\w+:\d+>|<t:-?\d{1,13}(?::\w)?>/g, " \u00b7 ");
 
 /** The message that this one answers, in one line, apart from its own words: they are somebody else's.
  * `since`: the link's beginning; what is older is never quoted. Nor is what our `webhook` wrote:

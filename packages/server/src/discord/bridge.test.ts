@@ -160,7 +160,7 @@ describe("both ways", () => {
     const l = await linked(), pia = d.user("Pia");
     d.write(l.channel, l.kai, "joined", { type: 7 });
     d.write(l.channel, l.kai, `<@${pia.id}> see <#${l.channel.id}> <:chip:123456> <t:1767225600:R> <@999>`, { mentions: [pia] });
-    await expect.poll(l.texts).toEqual(["@Pia see #general :chip: 2026-01-01 00:00 UTC @somebody"]);
+    await expect.poll(l.texts).toEqual(["@\u201cPia\u201d see #\u201cgeneral\u201d :chip: 2026-01-01 00:00 UTC @somebody"]);
   });
 });
 

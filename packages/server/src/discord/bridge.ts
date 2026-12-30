@@ -317,8 +317,7 @@ export class DiscordBridge {
         break;
       case "MESSAGE_CREATE": {
         const m = d as unknown as DiscordMessage, l = this.of(m.channel_id);
-        // A person's code, sent as a message instead of typed into the command: others can read it, so it is worth nothing any more.
-        if (this.mine.length && m.content) this.mine = this.mine.filter((c) => !m.content!.toUpperCase().replace(/[^A-Z0-9]/g, "").includes(c.code));
+        this.seenCode(m);
         if (l) this.turn(l, async (side) => {
           // Also one that is told after a newer one: a room leaves out what it has.
           if (!this.whole.has(l.id)) return;
@@ -330,6 +329,7 @@ export class DiscordBridge {
       }
       case "MESSAGE_UPDATE": {
         const m = d as unknown as DiscordMessage, l = this.of(m.channel_id);
+        this.seenCode(m);
         // Without it only a preview was added to it.
         if (!l || !m.author || !m.edited_timestamp || !this.theirs(l, m)) break;
         this.turn(l, async (side) => this.reword(l, side, m));
@@ -344,6 +344,10 @@ export class DiscordBridge {
         this.safely(() => this.asked(d as unknown as Interaction));
         break;
     }
+  }
+  /** A person's code, sent as a message instead of typed into the command: others can read it, so it is worth nothing any more. */
+  private seenCode(m: DiscordMessage): void {
+    if (this.mine.length && m.content) this.mine = this.mine.filter((c) => !m.content!.toUpperCase().replace(/[^A-Z0-9]/g, "").includes(c.code));
   }
   private called(l: Link, to: { server?: string; name?: string }): void {
     if (Object.entries(to).every(([k, v]) => l[k as "name"] === v)) return;
