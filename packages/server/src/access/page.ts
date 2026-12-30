@@ -3,7 +3,7 @@
  * file), in both themes. The link's code is in the address after `#`, which a browser doesn't send: it isn't in a
  * proxy's log or a Referer, and a chat app that fetches the link for a preview can't use it up.
  */
-import { APP_ID, APP_IPHONE, APP_IPHONE_FIRST, APP_SERVER, APP_SHELL, APP_WAYS, SERVICE_NAME, SHARE_CACHE, SHARE_KEPT_MS, SHARE_PATH, SHARE_WORKER_PATH, type SignInService } from "@zhinu/core";
+import { APP_ID, APP_IPHONE, APP_IPHONE_FIRST, APP_SERVER, APP_SHELL, APP_WAYS, DELETE_ACCOUNT_PATH, SERVICE_NAME, SHARE_CACHE, SHARE_KEPT_MS, SHARE_PATH, SHARE_WORKER_PATH, type SignInService } from "@zhinu/core";
 
 /**
  * What a phone needs to put Qixi on its home screen, answered before anybody signed in (Q0180): these files and no folder.
@@ -292,11 +292,12 @@ b.onclick = () => location.assign(${toApp()});
 }
 
 /** `form`: whether a link could work here at all. `services`: what else people can sign in with; `asking`: also to ask to join; `anyone`: also to come in. */
-export function signInPage(o: { nonce: string; form: boolean; services?: SignInService[]; asking?: boolean; anyone?: boolean }): string {
+export function signInPage(o: { nonce: string; form: boolean; services?: SignInService[]; asking?: boolean; anyone?: boolean; /** Whose account is being deleted, who is signed in here (Q0400). */ leaving?: string }): string {
   const services = o.services ?? [], anyone = !!o.anyone && services.length > 0, asking = anyone || (!!o.asking && services.length > 0);
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">${HEAD}<title>Sign in to Qixi</title><style nonce="${o.nonce}">${PAGE_CSS}${services.length ? WITH_CSS : ""}</style></head><body><main>
 <h1>${o.form ? "Sign in to Qixi" : "Qixi answers only its own computer"}</h1>
-${o.form
+${o.leaving ? `<p>${escape(o.leaving)}'s account is being deleted, and they are signed in here. <a href="${DELETE_ACCOUNT_PATH}">Keep the account</a></p>
+` : ""}${o.form
     ? `<p id="say" role="status" data-app="You need a link from the server admin: copy it and paste it here.${services.length ? " Or choose an account below." : ""}">You need a link from the server admin: open it in this browser, or paste it here.${anyone ? " Without one, choose an account below: for now anyone may come in." : asking ? " Without one, choose an account below: then you can ask to join." : ""}</p>
 <p class="muted" id="shared" role="status" hidden>What you shared waits on this device for up to ${SHARE_KEPT_MS / 60_000} minutes. Once you're signed in, Qixi asks where to put it.</p>
 <form id="paste"><input id="link" aria-label="Sign-in link" placeholder="https://…/sign-in#…" inputmode="url" autocapitalize="none" autocorrect="off" autocomplete="off" spellcheck="false"><button>Continue</button></form>

@@ -106,7 +106,7 @@ A few records about the project's own working setup are left out, so the numberi
 
 ### Qixi (the whole suite)
 
-Cited in code as Q0001. 151 records.
+Cited in code as Q0001. 152 records.
 
 - **Q0001** Qixi decision records: decisions about the whole suite go in docs/decisions/ with Q ids — accepted
 - **Q0002** 3D views orbit without a stop (one shared rotator in @qixi/workbench); a find pill's marker shows in every view at a size you can see — proposed
@@ -258,6 +258,7 @@ Cited in code as Q0001. 151 records.
 - **Q0370** The chat's list of AIs has what is ready in Your account, and nothing is set up there — proposed
 - **Q0380** Each person says who may call their agent, also from Discord — proposed
 - **Q0390** One Camera in the + menu, for photos, a video and codes — proposed
+- **Q0400** Everybody can delete their account themselves, with what is theirs alone — proposed
 - **Q0410** Qixi on Google Play: a bundle that is the same app as the APK, signed by the owner in a job of its own, and an open page about privacy on every server — proposed
 
 ### Zhinü (schematic editor)

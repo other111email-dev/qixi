@@ -224,7 +224,9 @@ import { Rooms, type RoomsHost } from "./rooms/rooms.ts";
 import { say as sayWatch } from "./rooms/watch.ts";
 import { servesTheServer } from "./several.ts";
 import { programName } from "./rooms/program-name.ts";
-import { sameWhom, type Whom } from "./rooms/store.ts";
+import { PeopleState, sameWhom, type Whom } from "./rooms/store.ts";
+import { TaskPeople } from "./tasks/store.ts";
+import { chatsLeave, type LeftForGood } from "./leave-for-good.ts";
 import { cellLinks, type CellNow, changeIn } from "./tasks/cells.ts";
 import { Tasks } from "./tasks/tasks.ts";
 import { BigPlots } from "./plot-big.ts";
@@ -729,6 +731,32 @@ export class Session {
       for (const id of new Set([...this.opened.keys()])) this.toDesign(id, "files", { designId: id });
     },
   };
+  /**
+   * Somebody's account is deleted (Q0400): what is kept here for them alone goes for good. For the front process alone, as `carrier`: no session
+   * method leads here. Throws when it couldn't; asked again, it does what is left.
+   */
+  leaveForGood(who: LeftForGood): void {
+    this.endSignedOut();
+    // An answer that is just ending would write itself into the chat afterwards.
+    if (this.turns.running().some((t) => samePerson(t.person, who.name))) throw new Error("An answer of theirs is just ending");
+    const named = (person: string) => samePerson(person, who.name);
+    for (const k of [...this.lastOf.keys()]) if (named(k)) this.lastOf.delete(k);
+    // The keys first.
+    this.ai.erase(who);
+    if (this.workspace) chatsLeave(this.workspace, who);
+    this.chat.forget(who);
+    this.askedStore.forget(who);
+    this.chatFollowed.forget(named);
+    this.consent.forget(who);
+    this.unit.forget(named);
+    this.explorerRoots.forget(named);
+    const rooms = join(this.settingsDir, "rooms");
+    for (const w of [{ name: who.name, person: who.id }, ...(who.before || who.all ? [{ name: who.name }] : [])]) {
+      new PeopleState(join(rooms, "people.json")).forget(w);
+      new TaskPeople(join(rooms, "tasks.json")).forget(w);
+    }
+    this.prefs.erase(named);
+  }
   /**
    * A project to and from another knowledge base of this server (Q0118). For the front process alone, which has asked who
    * may: no session method leads here.

@@ -12,10 +12,11 @@
  *    the same person brought who hasn't come yet (store.ts, `bring`).
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { AccessRefusal, type AccessLevel, type KbCarried, type KbMine, type KbPeople, type KbOnServer, type KbsAnswer, type KbsAsk, type KbsMine, type KbsServer, type SignInService } from "@zhinu/core";
+import { AccessRefusal, type AccountLeaves, type AccessLevel, type KbCarried, type KbMine, type KbPeople, type KbOnServer, type KbsAnswer, type KbsAsk, type KbsMine, type KbsServer, type SignInService } from "@zhinu/core";
 import type { AccessStore } from "@zhinu/server/access";
 import type { KbMember } from "@zhinu/server/behind-front";
-import type { WhoBelongs } from "./belongs.ts";
+import { heirOf, type WhoBelongs } from "./belongs.ts";
+import { goesWith, othersIn } from "./leaving.ts";
 import { KbAway } from "./processes.ts";
 import { type KbEntry, type KbList, kbName, type KbPersonHere, KbRefusal, SHARED } from "./kbs.ts";
 
@@ -157,6 +158,22 @@ export class KbApi {
     return !!me && this.known(me).some((p) => p.id === whose);
   }
 
+  /** What deleting the account of `me` would do as things are now (Q0400): by the rules that count on the day. */
+  private leaves(me: Person, device: string | undefined): AccountLeaves {
+    const { kbs, store } = this.o, all = store.people(), goes = goesWith(kbs, all, me.id), name = (id: string | undefined) => all.find((p) => p.id === id)?.name;
+    const not = device === undefined ? "Only a person in a browser can ask that" : store.whyNotLeave(device);
+    return {
+      goes: goes.map((k) => ({ name: k.name, ...(k.own ? { own: true as const } : {}), ...(k.deleted?.by === me.id ? { deleted: true as const, ...(othersIn(k, all, me.id) ? { others: true as const } : {}) } : {}) })),
+      stays: this.of(me.id).filter(({ kb, me: m }) => !m.looks && !goes.some((k) => k.id === kb.id)).map(({ kb, me: m, all: here }) => {
+        if (kb.id === SHARED) return { name: kb.name, global: true as const };
+        const was = !!m.keeps && !here.some((x) => x.keeps && x.id !== me.id), owner = was ? name(heirOf((kb.people ?? []).filter((p) => p.id !== me.id && all.some((x) => x.id === p.id)))) : undefined;
+        return { name: kb.name, ...(was ? { was: true as const } : {}), ...(owner !== undefined ? { owner } : {}) };
+      }),
+      key: goes.map((k) => k.id).sort().join(" "),
+      ...(not === undefined ? {} : { not }),
+    };
+  }
+
   private people(kb: KbEntry, me: Person): KbPeople {
     const all = this.o.store.people(), here = this.o.who(kb).filter((m) => !m.looks);
     return {
@@ -174,6 +191,14 @@ export class KbApi {
     if (a.do === "device") {
       store.answerNewDevice(device ?? "", String(a.id), a.mine === true, { said: String(a.sure ?? ""), out: a.out === true });
       return this.mine(me);
+    }
+    if (a.do === "leaves") return { ...this.mine(me), leaves: this.leaves(me, device) };
+    if (a.do === "deleteAccount") {
+      const now = this.leaves(me, device), told = new Set(String(a.sure ?? "").split(" "));
+      if (now.not === undefined && now.key.split(" ").some((id) => id && !told.has(id))) throw new KbRefusal("More would go than this page said. Nothing was done. Look at the list again");
+      const l = store.askToLeave(device ?? "", String(a.name ?? ""));
+      this.o.changed();
+      return { ...this.mine(me), until: store.leavesSoon(device ?? "")?.until ?? l.until };
     }
     if (a.do === "server" || a.do === "pause" || a.do === "settings") return this.asAdmin(me, a);
     const made = async (id: string, more: Partial<KbsAnswer> = {}): Promise<KbsAnswer> => (this.o.changed(), { ...this.mine(me), made: id, ...more });

@@ -13,12 +13,10 @@ import { escape, HEAD, PAGE_CSS } from "./page.ts";
 
 export const PRIVACY_PATH = "/privacy";
 const CHANGED = "30 December 2026";
-/** Deleting one's account oneself (Q0400): the page may only promise it where it is. True together with that change. */
-export const DELETES_ITSELF = false;
 
 const list = (...items: string[]) => `<ul>${items.map((x) => `<li>${x}</li>`).join("")}</ul>`;
 
-export function privacyPage(o: { nonce: string; operator?: Operator | undefined; host?: string | undefined; deletes?: boolean }): string {
+export function privacyPage(o: { nonce: string; operator?: Operator | undefined; host?: string | undefined; /** Whether people delete their account themselves here (Q0400). */ deletes?: boolean }): string {
   const { operator: by } = o, where = o.host ? ` at ${escape(o.host)}` : "", title = by ? "Privacy policy" : "What Qixi keeps, and who gets it";
   const contact = by && `<a href="${escape(MAIL.test(by.contact) ? `mailto:${by.contact}` : by.contact)}">${escape(by.contact)}</a>`;
   const ask = contact ? `write to ${contact}` : "ask whoever runs this server";
@@ -52,6 +50,7 @@ ${list(
 <h2>What goes to others, and when</h2>
 ${list(
     "<b>An AI, when you give it something to do:</b> your message, the conversation so far, the pictures you add, and what the AI looks up in your knowledge base to answer. That can hold names of people. Of a video it gets still pictures. It goes to the service whose AI is chosen: with your own key, to the service you entered (for example Google, Anthropic or OpenAI); with an AI of this server, to the service its admin chose, or to none if it runs here. Your account, Your AIs, lists them. What a service does with it is in its own terms.",
+    "<b>Speech:</b> only server admins can speak here instead of typing. This server turns it into words itself, unless its admin chose a service for that. Then the recording goes to that service, after whoever speaks said yes to it. The recording isn't kept here.",
     "<b>Your own computer,</b> if you connected it with Qixi Connect and chose its AI: your message goes to that computer, and from there to the maker of the AI on it.",
     "<b>The AI of somebody else in a room:</b> an agent can read the rooms that its person may read, and its maker gets what it reads.",
     "<b>Discord,</b> if a room is linked with a channel there: each message, its files and your name as shown here. The room says so at the top. Discord keeps it under its own rules, and everybody in that channel can read it. What is written there comes here, with the writer's name and Discord's number for them.",
@@ -78,8 +77,8 @@ ${list(
 ${list(
     "A message in a room that you take back is erased here, with its files. What went to Discord is deleted there too, as long as the room is linked.",
     "<b>A chat, file or knowledge base that you delete in Qixi isn't erased at once:</b> it goes to a trash on the server, so that it can come back. It stays there until whoever runs the server removes it.",
-    "The server makes a backup every night and keeps the last eight, if it is set up as Qixi comes; what is erased is in these until they are replaced. Whoever runs it may keep other copies.",
-    o.deletes ?? DELETES_ITSELF
+    "The server makes a backup every night and keeps the last eight, if it is set up as Qixi comes. Others, from before an update or asked for, stay until newer ones take their place, and those that whoever runs it makes by hand until they delete them. So does what was here before they put a backup back. What is erased is in all of these until then.",
+    o.deletes
       ? `<b>Your account:</b> in Qixi, Your account, <b>Delete my account…</b>, or at <a href="/delete-account">/delete-account</a> without the app. You have 7 days to change your mind. That page says what goes and what stays.`
       : `<b>Your account:</b> ${ask}. They can take you off the server, which ends your sign-ins, linked accounts and saved AI keys. What you made together with others stays, with your name.`,
   )}

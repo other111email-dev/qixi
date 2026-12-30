@@ -2,7 +2,7 @@
  * "Your account" (Qixi Q0300, docs/mockups/account-page-batch-58.html), a window in both apps: what is a person's own, in one place.
  * It decides nothing: each part asks the server what the older places asked, and shows only what this Qixi has.
  */
-import { type AccessMe, type AiMine, type AiProgram, type KbMine, kbPrefix, ownAccess, type OwnDevice, type Prefs, type ProjectInfo, SERVICE_NAME, TALK_WINDOWS } from "@zhinu/core";
+import { type AccessMe, type AiMine, type AiProgram, type KbMine, kbPrefix, ownAccess, type OwnDevice, type Prefs, type ProjectInfo, DELETE_ACCOUNT_PATH, LEAVE_DAYS, SERVICE_NAME, TALK_WINDOWS } from "@zhinu/core";
 import { type ReactNode, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { followAi } from "../chat/follow-ai.ts";
 import { useOwnStatus } from "../chat/own-status.ts";
@@ -114,6 +114,7 @@ export function AccountPage({ client, person, toast, openSettings }: AccountProp
       {kbPrefix() && <YourKbs />}
       {signedIn && <Browsers client={client} me={me} load={load} toast={toast} />}
       {me && <YourData client={client} me={me} />}
+      {signedIn && <DeleteAccount />}
       <p className="muted"><a href="/privacy">Privacy</a>: what this Qixi keeps, and who gets it.</p>
     </div>
   );
@@ -368,6 +369,16 @@ function YourData({ client, me }: { client: SettingsClient; me: AccessMe }) {
         {done && <p role="status">{done}</p>}
       </>}
       <Failed why={error} />
+    </Part>
+  );
+}
+
+/** The server's own page does it (Q0400): it works as well for somebody who is in no knowledge base, and is where app stores link to. */
+function DeleteAccount() {
+  const here = !!kbPrefix();
+  return (
+    <Part title="Delete your account" part="delete" hint={here ? `First you see what goes and what stays. For ${LEAVE_DAYS} days you can still keep it.` : "On this Qixi the server admin does that. Read what goes and what stays."}>
+      <div className="chat-actions"><button type="button" className="mini" onClick={() => location.assign(DELETE_ACCOUNT_PATH)}>{here ? "Delete my account…" : "How that works"}</button></div>
     </Part>
   );
 }

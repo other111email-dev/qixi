@@ -234,6 +234,17 @@ export class AiHost {
     if (!this.use.broken) this.use.lower(p);
   }
 
+  /** Their account is deleted (Q0400): beside what a removal takes, what is laid aside for them, and what they used. */
+  erase(who: Named): void {
+    if (this.broken ?? this.use.broken) throw new Error(this.broken ?? this.use.broken);
+    const key = personKey(who.name), mine = rightsOf(who) ?? "", is = (w: string | undefined) => who.all || w === undefined || w === "?" || w === mine;
+    const has = this.stored().includes(key) && is(this.data.who[key]), aside = this.data.aside.filter((a) => a.person === key && is(a.who));
+    if (has) this.leave(key);
+    for (const a of aside) this.drop(a);
+    if (has || aside.length) this.save(who.name);
+    this.use.erase(key);
+  }
+
   /**
    * The window now. Removed and invited again by another program (`qixi-server people`) between two looks at the list,
    * the person of this name is another one: what the first one had goes before anything is answered.

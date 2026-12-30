@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { Gate } from "./gate.ts";
+import { METHOD_ACCESS } from "./methods.ts";
 import { operatorOf } from "./operator.ts";
 import { signInPage } from "./page.ts";
 import { privacyPage } from "./privacy.ts";
@@ -65,6 +66,12 @@ describe("the page", () => {
     expect(await ask("/privacy", "HEAD")).toMatchObject({ status: 200, body: "" });
     const all = await Promise.all(Array.from({ length: 640 }, () => ask("/privacy", "HEAD")));
     expect(all.some((r) => r.status === 429)).toBe(true);
+  });
+
+  it("says where speech goes, as voice.ts does it: to the service the admin chose, else nowhere", async () => {
+    const { body } = await (await serve())("/privacy");
+    expect(body).toMatch(/<b>Speech:<\/b> only server admins can speak here[^<]*turns it into words itself, unless its admin chose a service[^<]*goes to that service/);
+    expect(METHOD_ACCESS["voice.transcribe"]).toBe("owner");
   });
 
   it("promises to delete an account by oneself only where that is there", () => {

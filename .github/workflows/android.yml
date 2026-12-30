@@ -22,6 +22,11 @@ on:
 permissions:
   contents: read
 
+# Said here, bash also gets -o pipefail: without it a failing step that pipes what it says into `tee` counts as done.
+defaults:
+  run:
+    shell: bash
+
 concurrency:
   group: android-${{ github.ref }}
   cancel-in-progress: true
@@ -206,7 +211,7 @@ jobs:
     name: Signed for Google Play
     needs: [apk, phone]
     # Never for a push or a pull request, nor when somebody else starts it or starts it again.
-    if: ${{ github.event_name == 'workflow_dispatch' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner && github.ref_name == github.event.repository.default_branch }}
+    if: ${{ github.event_name == 'workflow_dispatch' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner && github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: google-play

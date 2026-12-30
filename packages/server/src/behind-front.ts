@@ -68,10 +68,12 @@ export function peopleHere(store: AccessStore, members: readonly KbMember[], o: 
   const all = store.people(), people = all.filter((p) => members.some((m) => m.id === p.id)), here = new Set(people.map((p) => p.name)), { devices } = store.list();
   const lastSeen = (name: string) => devices.filter((d) => samePerson(d.person, name)).map((d) => d.lastSeen).sort().at(-1);
   const { gone, lost } = store.leftTheServer();
+  // Whose account is being deleted (Q0400): they are still in it, and nothing of theirs gets in.
+  const leaving = store.leaving(), out = (name: string) => leaving.length > 0 && leaving.some((l) => people.some((p) => p.id === l.id && p.name === name));
   return {
     members,
     people: people.map(({ id, name, level, before, all }) => ({ id, name, level, ...(before ? { before } : {}), ...(all ? { all } : {}) })),
-    devices: devices.filter((d) => !d.idle && here.has(d.person)).map((d) => ({ id: d.id, person: d.person, expires: d.expires, ...(d.program ? { program: d.label } : {}), ...(d.program && store.isComputer(d.id) ? { computer: true as const } : {}), ...(!d.program && !store.mayAnswer(d.id) ? { new: true as const } : {}) })),
+    devices: devices.filter((d) => !d.idle && here.has(d.person) && !out(d.person)).map((d) => ({ id: d.id, person: d.person, expires: d.expires, ...(d.program ? { program: d.label } : {}), ...(d.program && store.isComputer(d.id) ? { computer: true as const } : {}), ...(!d.program && !store.mayAnswer(d.id) ? { new: true as const } : {}) })),
     gone: gone.map((g) => ({ id: g.id, name: o.server || o.was(g.id) || people.some((p) => samePerson(p.name, g.name)) ? g.name : "", ...(g.before ? { before: true as const } : {}) })),
     ...(lost ? { lost: true as const } : {}),
     ...(o.server ? { server: { everybody: all.map(({ name, level }) => ({ name, level, ...(lastSeen(name) ? { lastSeen: lastSeen(name)! } : {}) })), asking: o.server.asking, keysLeft: store.keysLeft() } } : {}),

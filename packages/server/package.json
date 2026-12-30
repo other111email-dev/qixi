@@ -9,6 +9,7 @@
     ".": "./src/index.ts",
     "./features": "./src/features.ts",
     "./access": "./src/access/store.ts",
+    "./leave-for-good": "./src/leave-for-good.ts",
     "./own-keys": "./src/ai/own-keys.ts",
     "./behind-front": "./src/behind-front.ts",
     "./between": "./src/project-copy/between.ts",

@@ -17,7 +17,7 @@
  *                      is seen and never reaches another one.
  */
 import { randomBytes } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
 import { createServer, type IncomingMessage, request, type Server, type ServerResponse, STATUS_CODES } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
@@ -39,6 +39,7 @@ import { handleBackup } from "@zhinu/server/backups";
 import { ACCESS_PATH, askAccess } from "./access-api.ts";
 import { KbApi, KBS_PATH, NOT_HERE, setMostThrough } from "./kb-api.ts";
 import { carrying } from "./carry.ts";
+import { leavings } from "./leaving.ts";
 import { type Found, type KbEntry, type KbList, lastUsed, SHARED } from "./kbs.ts";
 import { KbAway, Processes, type Start } from "./processes.ts";
 import type { KbProcess } from "./spawn.ts";
@@ -53,7 +54,7 @@ export interface FrontOptions {
   who: WhoBelongs;
   start: Start;
   /** Each knowledge base is a Linux user of its own (Q0144, front-main.ts). */
-  apart?: { carry(kb: { id: string }): string; found(): Map<string, Found> };
+  apart?: { carry(kb: { id: string }): string; found(): Map<string, Found>; /** Its folders go for good (Q0400, unit.ts); its process has ended. */ empty(kb: KbEntry): Promise<void> };
   dist: { zhinu: string; niulang: string };
   sleepMs: number;
   max: number;
@@ -140,7 +141,8 @@ export async function startFront(o: FrontOptions): Promise<Front> {
   const isIn = (kb: KbEntry | undefined, id: string | undefined) => (kb && id !== undefined && members(kb).some((m) => m.id === id) ? kb : undefined);
   const personOf = (req: IncomingMessage): { id: string; name: string } | undefined => {
     const a = gate.accessOf(req), d = a?.device ? gate.store.byDevice(a.device) : undefined, id = d && gate.store.personId(d.person);
-    return id === undefined ? undefined : { id, name: d!.person };
+    // Whose account is being deleted (Q0400) is in none until they keep it: what they have open closes too.
+    return id === undefined || gate.leaves(a) ? undefined : { id, name: d!.person };
   };
   /** For the server admin's list (Q0141): read from the sizes and days of files, never from what is in them. Kept a while, since it goes through every folder. */
   const sizes = new Map<string, { at: number; bytes: Promise<number> }>();
@@ -160,7 +162,7 @@ export async function startFront(o: FrontOptions): Promise<Front> {
   const allowed = (req: IncomingMessage): KbEntry | undefined => isIn(kbs.get(goes.get(req)?.id ?? SHARED), personOf(req)?.id);
 
   /** Notifications (Q0260): a process says what happened to whom, and is believed only of who is in its knowledge base. */
-  const notices = new Notices({ dir: gate.store.dir, store: gate.store, origin: o.server.origin, isIn: (kb, id) => !!isIn(kbs.get(kb), id) });
+  const notices = new Notices({ dir: gate.store.dir, store: gate.store, origin: o.server.origin, isIn: (kb, id) => !!isIn(kbs.get(kb), id) && !gate.store.leaving().some((l) => l.id === id) });
   gate.notices = notices;
   const newsOf = (kb: KbEntry): NoticeSink => {
     const to = notices.of(kb.id), here = (id: string) => !!isIn(kbs.get(kb.id), id);
@@ -538,8 +540,28 @@ export async function startFront(o: FrontOptions): Promise<Front> {
    */
   let forgetting: Promise<void> | undefined;
   const forgotten = new Map<string, string>(), cant = new Map<string, string>();
+  /** Accounts that are deleted (Q0400, leaving.ts). */
+  const leave = leavings({
+    kbs, store: gate.store, who: members, log,
+    async forget(kb, who) {
+      const l = await awake(kb);
+      try {
+        await l.running.leave(who);
+      } finally {
+        l.done();
+      }
+    },
+    async empty(kb) {
+      if (kb.id === SHARED) throw new Error("Global stays");
+      await processes.end(kb.id);
+      if (!processes.asleep(kb.id)) throw new Error("its process hasn't ended");
+      if (o.apart) return o.apart.empty(kb);
+      for (const d of [kb.folder, kb.config]) rmSync(d, { recursive: true, force: true });
+    },
+  });
   /** One at a time: with a process to start it takes longer than from one look to the next. */
-  const forget = () => (forgetting ??= forgetNow().finally(() => (forgetting = undefined)));
+  // Not begun before `forgetting` is there: taking somebody off the list calls `look`, and so this, in the middle of it.
+  const forget = () => (forgetting ??= Promise.resolve().then(leave).then(forgetNow).finally(() => (forgetting = undefined)));
   const forgetNow = async () => {
     try {
       const gone = gate.store.removed(), upTo = `${gone.length} ${gone.at(-1)?.id}`, there = [...kbs.list(), ...kbs.deleted()];
@@ -599,7 +621,7 @@ export async function startFront(o: FrontOptions): Promise<Front> {
       const closed = new Promise<void>((ok) => http.close(() => ok()));
       await processes.close();
       await forgetting;
-      if (!o.apart) await forget(); // a backup may be what it stops for
+      if (!o.apart) await forgetNow(); // a backup may be what it stops for
       http.closeAllConnections();
       for (const s of open.keys()) s.destroy(); // Node leaves those that became something else
       await closed;

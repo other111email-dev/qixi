@@ -798,7 +798,7 @@ kbs_elsewhere() {
 }
 # What in the settings folder is the server's own: who may sign in, which knowledge bases there are. As apps/qixi/src/front/own-settings.ts has
 # it (a test compares them). The rest is the shared one's, in config/kbs/shared once Qixi ran with several (Q0144).
-FRONT_FILES=(access.json access-ids.json accounts.json account-pictures asks.json notices.json sign-in-with.json knowledge-bases.json started.json own-keys-left carrying discord kbs)
+FRONT_FILES=(access.json access-ids.json leaving.json accounts.json account-pictures asks.json notices.json sign-in-with.json knowledge-bases.json started.json own-keys-left carrying discord kbs)
 is_fronts() { local f; for f in "${FRONT_FILES[@]}"; do case "$1" in "$f"|"$f".*) return 0 ;; esac; done; return 1; }
 knows_apart() { [ -f "$OPT/releases/$1/apps/qixi/src/front/own-settings.ts" ]; }
 # one_folder: the shared one's settings back among the server's, for a version that knows one folder only. Qixi is stopped. A process writes in
@@ -1345,7 +1345,32 @@ unpack() {
     die "couldn't change the data over: what was here is in $aside, the backup's data in $next. Qixi is stopped"
   ASIDE=$aside
   trap 'drop_unfinished; start' EXIT
+  if [ $DESIGNS = 0 ]; then days_again; fi
   say "the data that was here is in $aside (delete it when you no longer need it)"
+}
+# days_again: who had asked for their account to be deleted when that backup was made may have kept it since (Q0400). So everybody who
+# still waited gets all their days again, before Qixi starts. As Qixi's user, whose file it is. packages/server/src/access/leaving.ts has the format.
+days_again() {
+  local f=$VAR/config/leaving.json n
+  if ! as qixi test -e "$f"; then return 0; fi
+  [ -n "$NODE" ] || find_node installed
+  n=$(as qixi timeout 60 "$NODE" -e '
+    const fs = require("node:fs"), f = process.argv[1], all = JSON.parse(fs.readFileSync(f, "utf8")), now = Date.now();
+    if (all.schemaVersion !== 1) throw new Error("another format");
+    const waits = all.leaving.filter((l) => !l.gone);
+    for (const l of waits) {
+      Object.assign(l, { until: new Date(now + 7 * 86400000).toISOString(), seen: new Date(now).toISOString() });
+      delete l.wait;
+    }
+    fs.writeFileSync(f + ".new", JSON.stringify(all, null, 2) + "\n", { mode: 0o600 });
+    fs.renameSync(f + ".new", f);
+    console.log(waits.length);' "$f" 2>/dev/null </dev/null) || n=-
+  if [ "$n" = - ]; then
+    mv -- "$f" "$ASIDE/leaving.json-of-the-backup" || die "$f can't be read or changed: it says whose account is deleted, maybe of somebody who kept theirs since. Look at it, or remove it. Qixi is stopped"
+    say "who had asked for their account to be deleted at that time couldn't be read: nobody's is deleted, and they have to ask again. What said so is in $ASIDE/leaving.json-of-the-backup"
+  elif [ "$n" != 0 ]; then
+    say "$n account(s) waited to be deleted when that backup was made. Maybe somebody kept theirs since: each has 7 days from now again, and the page they get when they sign in says until when they can keep it"
+  fi
 }
 people_again() { say "the people and devices are those of that time too: someone you removed since can sign in again. Look: sudo qixi-server people list"; }
 

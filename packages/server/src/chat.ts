@@ -15,6 +15,7 @@ import { randomUUID } from "node:crypto";
 /** Biggest PDF kept from a chat message, in bytes (the workbench's PDF_MAX; batch 32 review, Y finding 5). */
 export const CHAT_FILE_MAX = 40_000_000;
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { isOf, type Named } from "./access/store.ts";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, normalize, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -159,6 +160,11 @@ export class AlwaysRules {
   remove(person: string, folder: string, scope: string): AlwaysRule[] {
     this.write((this.all().kbs[this.kb()] ?? []).filter((x) => !(x.folder === folder && x.scope === scope && this.theirs(x, person))));
     return this.list(person);
+  }
+  /** Their account is deleted (Q0400): every rule they gave, in every knowledge base. */
+  forget(who: Named) {
+    const f = this.all(), kbs = Object.fromEntries(Object.entries(f.kbs).map(([kb, rules]) => [kb, rules.filter((r) => !isOf(r, who))]));
+    if (JSON.stringify(kbs) !== JSON.stringify(f.kbs)) writeFileSync(this.file, `${JSON.stringify({ ...f, kbs }, null, 2)}\n`);
   }
 }
 
@@ -578,6 +584,16 @@ export class ChatHost {
       // Only the next start of this chat knows less (a full disk): the answer itself still arrives.
       console.error(`Qixi: which Claude Code conversation goes on isn't kept: ${(e as Error).message}`);
     }
+  }
+
+  /** Their account is deleted (Q0400): which conversations of theirs would go on, and what they always allowed. */
+  forget(who: Named): void {
+    const all = Object.entries(this.resumable()), rest = all.filter(([k]) => {
+      const [by, ...more] = k.split("\u0000");
+      return !isOf({ by: by!, person: more.length > 1 ? more[0] : undefined }, who);
+    });
+    if (rest.length < all.length) writeFileSync(this.resumeFile, `${JSON.stringify(Object.fromEntries(rest), null, 2)}\n`);
+    this.always.forget(who);
   }
 
   /** With which model a kept conversation goes on. On their own computer: with the same AI, whatever model it names. */
