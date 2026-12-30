@@ -34,7 +34,7 @@ import { KeymapCtx, NIULANG_APP_ACTIONS, NiulangHotkeys, niulangKeys, useKeymap,
 import { tabInkKeep } from "./ink-unsaved.ts";
 import { kbInkStore, type KbInkEvents, kbWhiteboardStore, type KbCall, whiteboardItem } from "./stores.ts";
 import { NiulangSettingsCtx, SettingsPanel } from "./settings.tsx";
-import { applyViewCube, connectionLost, followPointing, looksOnly, justReloaded, lazyPanel, narrowWindow, PeopleHere, TaskHere, phoneDock, phoneSide, popOut, usePhoneLayout, useConnectionLost, usePeopleHere, watchLine, watchTyping } from "@qixi/workbench";
+import { ACCOUNT_TITLE, AccountPage, useAccountWindow, applyViewCube, connectionLost, followPointing, looksOnly, justReloaded, lazyPanel, narrowWindow, PeopleHere, TaskHere, phoneDock, phoneSide, popOut, usePhoneLayout, useConnectionLost, usePeopleHere, watchLine, watchTyping } from "@qixi/workbench";
 // Windows whose code loads the first time they open (batch 41 p2, F20): the library (its own 3D previews) and the
 // Knowledge window; the sketcher and the Drawing window since batch 44.
 const LibraryPanel = lazyPanel(() => import("./library-panel.tsx"), "LibraryPanel");
@@ -201,6 +201,7 @@ function Connected({ client, me, theme }: { client: NiulangClient; me: Actor; th
     settingsSection.ask(t.section);
     addWindow(api.current, "settings");
   }), [client]);
+  useAccountWindow((id) => api.current && addWindow(api.current, id));
   useEffect(() => registerCommands(settingsCommands(() => api.current && addWindow(api.current, "settings"))), []);
   // The library opens from ? (Shift+?, type "library"), not a bar button: one more button wraps the bar onto a second line at 1360 px (batch-17 merge).
   // The open part's drawing (Niulang D0174): in the 3D view's strip and the hotkey index.
@@ -326,6 +327,7 @@ function Connected({ client, me, theme }: { client: NiulangClient; me: Actor; th
     explorer: () => <FilesWindow workspace={<WorkspacePanel />} files={<ExplorerPanel />} />,
     // Settings (Niulang D0047): the shared window with Niulang's sections.
     settings: () => <SettingsPanel />,
+    account: () => <AccountPage client={client as never} person={me.id} toast={say} openSettings={() => api.current && addWindow(api.current, "settings")} />,
     // The library (Niulang D0130): standard hardware and other parts with a 3D view, placed into the open assembly.
     library: () => <LibraryPanel />,
     // The Knowledge window (Qixi Q0043, batch 38 b6): a cell's wiki, shared with Zhinü.
@@ -485,7 +487,7 @@ function viewGroupRef(a: DockviewApi) {
   return g ? { referenceGroup: g } : undefined;
 }
 
-const NARROW_TABS: Record<string, string> = { chat: "Chat", whiteboard: "Whiteboard", explorer: "Files", library: "Library", settings: "Settings" };
+const NARROW_TABS: Record<string, string> = { chat: "Chat", whiteboard: "Whiteboard", explorer: "Files", library: "Library", settings: "Settings", account: ACCOUNT_TITLE };
 
 /** Where each window opens when asked for (the bar, the chat's "Show the chat", the explorer). */
 function addWindow(a: DockviewApi, asked: string) {
@@ -519,7 +521,7 @@ function addWindow(a: DockviewApi, asked: string) {
     fitWindows(a);
   }
   if (id === "library") a.addPanel({ id: "library", component: "library", title: "Library", position: viewRef(a) ? { referencePanel: viewRef(a)!, direction: "below" } : { direction: "right" } });
-  if (id === "settings") a.addPanel({ id: "settings", component: "settings", title: "Settings", position: { direction: "right" }, initialWidth: 560 });
+  if (id === "settings" || id === "account") a.addPanel({ id, component: id, title: NARROW_TABS[id]!, position: { direction: "right" }, initialWidth: 560 });
 }
 
 /** A bar button or an Items row (the 3D view, Niulang D0215): open the window, or close it when it's open and in front (as Zhinü's togglePanel). */

@@ -1,6 +1,6 @@
 /** The chat's own state: a mode set from the session map (Qixi Q0087) is noticed and adds nothing to the transcript. */
 import { expect, it } from "vitest";
-import { createChatStore } from "./chat-store.ts";
+import { createChatStore, goOnWords } from "./chat-store.ts";
 
 it("a mode set elsewhere is counted and told; the transcript and a running answer stay as they were", () => {
   const store = createChatStore();
@@ -74,4 +74,11 @@ it("one written with something else open is held for the person, and those after
   expect([take("box"), left()]).toEqual(["for the lid too", ["for the box (held)"]]);
   store.unqueue(0);
   expect([take("box"), store.queued]).toEqual([undefined, []]);
+});
+
+it("another model is told that the request may be begun, also when the one before it did nothing (Q0210)", () => {
+  const user = (text: string) => ({ kind: "user" as const, text }), over = { kind: "error" as const, text: "limit" };
+  expect(goOnWords([user("draw a light"), over])).toBe("draw a light");
+  expect(goOnWords([user("draw a light"), { kind: "text", text: "R1 is there" }, over])).toBe("Go on where you stopped: draw a light");
+  expect(goOnWords([user("Go on where you stopped: draw a light"), over])).toBe("Go on where you stopped: draw a light");
 });

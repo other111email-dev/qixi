@@ -137,7 +137,7 @@ function About({ id, onClose }: { id: string; onClose(): void }) {
       )}
       {!shared && (sure ? (
         <div role="group" aria-label={`Delete ${kb.name}`} className="chat-actions">
-          <span>Nobody can open it then. It stays on the server, and you can bring it back in Settings, Your knowledge bases.</span>
+          <span>Nobody can open it then. It stays on the server, and you can bring it back in Your account, under Your knowledge bases.</span>
           <button type="button" className="danger" disabled={busy} onClick={() => void out({ do: "delete", id })}>Delete</button>
           <button type="button" className="mini" onClick={() => setSure(false)}>Cancel</button>
         </div>

@@ -96,7 +96,7 @@ async function spotFor(ctx: ToolContext, project: Project, symbol: LibSymbol, a:
 }
 
 /** The symbol a placement will put down (for finding room): the cell's, or its connector / n-port variant. */
-function symbolFor(cell: LibraryCell, parameters: Record<string, string>, pins?: number): LibSymbol {
+export function symbolFor(cell: LibraryCell, parameters: Record<string, string>, pins?: number): LibSymbol {
   if (cell.kind === "nport") return nportFromParameters(parameters, pins).symbol;
   if (pins !== undefined && cell.kind === "connector") return genericVariant(cell, pins).symbol;
   return cell.symbol;

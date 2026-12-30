@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { SHARED } from "./kbs.ts";
 
 /** What stays with the front. A new file of the front's goes here and in scripts/server-setup.sh (a test compares them). */
-export const FRONT_FILES = ["access.json", "access-ids.json", "accounts.json", "asks.json", "sign-in-with.json", "knowledge-bases.json", "started.json", "own-keys-left", "carrying", "kbs"] as const;
+export const FRONT_FILES = ["access.json", "access-ids.json", "accounts.json", "account-pictures", "asks.json", "sign-in-with.json", "knowledge-bases.json", "started.json", "own-keys-left", "carrying", "kbs"] as const;
 /** Half-written ones and locks: `access.json.lock`, `accounts.json.1234.tmp`, `started.json.new`. */
 const isFronts = (name: string) => FRONT_FILES.some((f) => name === f || name.startsWith(`${f}.`));
 

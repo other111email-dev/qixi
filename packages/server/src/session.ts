@@ -617,6 +617,10 @@ function folderStamp(dir: string, keep: (name: string) => boolean = () => true):
   return `${newest}/${n}`;
 }
 
+/** An opened cell's own mark: its change numbers mean something only with it (Qixi Q0210). */
+const openings = new WeakMap<Engine, string>();
+const openingOf = (e: Engine): string => openings.get(e) ?? (openings.set(e, randomUUID()), openings.get(e)!);
+
 export class Session {
   private clients = new Map<string, Client>();
   private presence = new Map<string, Presence>();
@@ -1634,7 +1638,8 @@ export class Session {
       window: (id) => {
         const c = this.clients.get(id), now = c && this.standing(c);
         const person = now?.person ?? (c?.actor?.kind === "human" ? c.actor.id : undefined);
-        return c && now && person !== undefined && !c.info.inProcess ? { id, person, level: now.level, device: c.access?.device, browser: c.access?.via === "device" && !c.access.device?.startsWith("app-") && !!this.gate?.store.mayAnswer(c.access.device!), who: this.gate?.signIn ? this.named(c, person) : undefined } : undefined;
+        const browser = c?.access?.via === "device" && !c.access.device?.startsWith("app-"), may = browser && !!this.gate?.store.mayAnswer(c.access!.device!);
+        return c && now && person !== undefined && !c.info.inProcess ? { id, person, level: now.level, device: c.access?.device, browser: may, newBrowser: browser && !may, who: this.gate?.signIn ? this.named(c, person) : undefined } : undefined;
       },
       people: () => {
         // Without sign-in the list says nothing about who is here; the app's own window isn't on it (store.ts).
@@ -1942,6 +1947,7 @@ export class Session {
   private endSignedOut(): void {
     for (const c of [...this.clients.values()]) {
       if (!c.access?.device) continue;
+      this.seenNow(c); // a window that stays open is used, however long nobody loads it again (Q0290)
       const now = this.standing(c);
       if (!now) c.ws.close?.();
       else if (now.level === "owner") c.owned = true;
@@ -3440,6 +3446,20 @@ export class Session {
     if (shown?.window === false) for (const c of this.windowsOf(person)) this.send(c, { event: "agentMade", data: { cell, title, by: client.actor } });
   }
 
+  /**
+   * A chat's agent made a part: it opens in 3D in the window it was asked in, as `create_cell` opens a schematic there, and
+   * is in the Workspace (Q0210). Not for a program outside the page, which may be busy while the person does something
+   * else (Q0121). Answers what to add to the tool's words.
+   */
+  private showMade(client: Client & { actor: Actor }, id: string): string {
+    const page = client.follow ? this.leaderOf(client) : undefined, cell = this.cellsNow().find((c) => c.id === id);
+    if (!cell || !client.follow) return "";
+    if (!page || page.actor?.kind !== "human" || (page.app && page.app !== "zhinu")) return `\nNot opened for the person: ${cell.title} is in the knowledge base, no page of theirs could show it by itself.`;
+    this.madeByAgent(client, cell.id, cell.title, undefined);
+    this.send(page, { event: "tab", data: { tab: "3d", cell: cell.id, title: cell.title, by: client.actor } });
+    return `\nOpened in the person's 3D window: ${cell.title}.`;
+  }
+
   /** The person's own pages, without the connections of single windows inside them (D0456). */
   private windowsOf = (person: string): Client[] => [...this.clients.values()].filter((c) => !c.scoped && this.windowOf(c, person));
 
@@ -3843,12 +3863,12 @@ export class Session {
     return key;
   }
 
-  private undoRedo(kind: "undo" | "redo", actor: Actor, anyway: boolean): UndoReply | null {
+  private undoRedo(kind: "undo" | "redo", actor: Actor, anyway: boolean, runs: { opening: string; first: number; last: number }[] = []): UndoReply | null {
     const e = this.requireEngine();
     try {
-      const r = kind === "undo" ? e.undo(actor, { anyway }) : e.redo(actor, { anyway });
-      if (!r) return null;
-      return { seq: r.txn.seq, note: undoNote(kind, r.undone, actor), undone: r.undone.map((u) => ({ seq: u.seq, who: shortActor(u.actor, actor), changes: u.changes })) };
+      const did = e.replayRun(actor, kind, runs.filter((r) => r.opening === openingOf(e)), { anyway }), last = did.at(-1), undone = did.flatMap((r) => r.undone);
+      if (!last) return null;
+      return { seq: last.txn.seq, ...(did.length > 1 ? { run: { first: did[0]!.txn.seq, last: last.txn.seq } } : {}), note: undoNote(kind, undone, actor), undone: undone.map((u) => ({ seq: u.seq, who: shortActor(u.actor, actor), changes: u.changes })) };
     } catch (x) {
       if (!(x instanceof UndoRefused)) throw x;
       return { refused: x.message, blocking: x.blocking.map((u) => ({ seq: u.seq, who: shortActor(u.actor, actor), changes: u.changes })) };
@@ -4906,7 +4926,7 @@ export class Session {
       const s = share ? shareLibSymbols(this.engine.state) : undefined;
       const project = s?.project ?? this.engine.state;
       const saveProblem = this.saveNote(this.od);
-      return { designId: this.design.id, ...(saveProblem ? { saveProblem } : {}), project: client.lean ? leanProject(project) : project, seq: this.engine.log.length, ...(client.lean ? { lean: true } : {}), ...(s ? { libSymbols: s.libSymbols } : {}) };
+      return { designId: this.design.id, ...(saveProblem ? { saveProblem } : {}), project: client.lean ? leanProject(project) : project, seq: this.engine.log.length, opening: openingOf(this.engine), ...(client.lean ? { lean: true } : {}), ...(s ? { libSymbols: s.libSymbols } : {}) };
     },
     "source.get": ({ file }) => {
       const text = this.sources.get(file);
@@ -5127,8 +5147,8 @@ export class Session {
       }
     },
     // Your own changes, with a note on what it undid; refused, with why, when someone's later change sits on it (D0362).
-    undo: (p, client) => this.undoRedo("undo", client.actor, p?.anyway === true),
-    redo: (p, client) => this.undoRedo("redo", client.actor, p?.anyway === true),
+    undo: (p, client) => this.undoRedo("undo", client.actor, p?.anyway === true, p?.runs),
+    redo: (p, client) => this.undoRedo("redo", client.actor, p?.anyway === true, p?.runs),
     // Remove the cell's schematic (batch 28 e5, D0489): every page cleared and the extra pages gone, one undo step.
     "schematic.remove": ({ why, confirm }, client) => {
       const e = this.requireEngine();
@@ -6236,9 +6256,10 @@ export class Session {
         call: (m, p) => this.invoke(client, m, p) as never,
         project: async () => this.as(client, () => this.engine?.state),
       };
+      const at = parsed.data as { cell?: unknown; item?: unknown }, cell = at.cell ?? at.item, fresh = typeof cell === "string" && client.actor.kind === "agent" && !this.cellsNow().some((c) => c.id === cell);
       try {
         const out = await t.run(parsed.data as never, ctx);
-        const text = typeof out === "string" ? out : out.text;
+        const text = (typeof out === "string" ? out : out.text) + (fresh ? this.showMade(client, cell) : "");
         return { text: note ? `${note}\n${text}` : text, isError: false }; // host add-ons' tools return words (pictures: D0308 core tools only)
       } catch (e) {
         return { text: `Error: ${(e as Error).message}`, isError: true };

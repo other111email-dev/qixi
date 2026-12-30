@@ -96,6 +96,9 @@ export * from "./shell/popout-windows.ts";
 export * from "./shell/title-slots.ts";
 export * from "./shell/files-window.tsx";
 export { kbPage, useKbHere } from "./kbs/kbs.ts";
+export { ACCOUNT_TITLE, type AccountPart, openAccount, useAccountWindow } from "./account/account-open.ts";
+export { projectFile, saveFile } from "./account/project-file.ts";
+export { AccountPage } from "./account/account-page.ts";
 export * from "./shell/window-zoom.ts";
 // The key listener and the hotkey index (batch 11 item 9, Zhinü D0256, Niulang D0025).
 export * from "./shell/keys.ts";

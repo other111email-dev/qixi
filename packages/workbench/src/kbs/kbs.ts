@@ -8,7 +8,7 @@ import { type KbMine, type KbsAnswer, type KbsAsk, type KbsError, type KbsMine, 
 let mine: KbsMine | undefined, asked = false;
 const fns = new Set<() => void>();
 const set = (m: KbsMine) => {
-  mine = { person: m.person, kbs: m.kbs, deleted: m.deleted, ...(m.newDevices ? { newDevices: m.newDevices } : {}), ...(m.newHere ? { newHere: m.newHere } : {}) };
+  mine = { person: m.person, kbs: m.kbs, deleted: m.deleted, ...(m.newDevices ? { newDevices: m.newDevices } : {}), ...(m.newHere ? { newHere: m.newHere } : {}), ...(m.provenAt ? { provenAt: m.provenAt } : {}) };
   for (const f of fns) f();
 };
 
@@ -54,6 +54,13 @@ const people = (n: number) => (n === 1 ? "only you" : `${n} people`);
 const names = (k: KbMine) => (k.kind === "together" && k.others && k.others.length <= 2 && k.others.length > 0 ? `${k.others.length === 1 ? "you" : `you, ${k.others[0]}`} and ${k.others.at(-1)}` : undefined);
 /** Beside its name: who is in it. */
 export const whoIsIn = (k: KbMine): string => names(k) ?? people(k.count);
+/** The same as a sentence, for one's account page (Q0300). */
+export function whoSees(k: KbMine): string {
+  if (k.kind !== "shared") return k.kind === "own" || k.count === 1 ? "Only you" : capital(whoIsIn(k));
+  const edit = `${k.editors === 1 ? "1 person" : `${k.editors} people`} can edit`;
+  return k.everybody ? `Everyone on this Qixi can see it. ${edit}` : `${capital(whoIsIn(k))} can see it. ${edit}`;
+}
+const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 /** What a paused one says to its people (Q0141). */
 export const PAUSED = "The server admin paused this knowledge base. You can look at everything in it, and whoever edited it can copy a project out of it: right-click it in Files, Copy to… Nothing in it changes until they resume it.";
 /** Under its name in the menu: also whose it is, and that one may only look. */

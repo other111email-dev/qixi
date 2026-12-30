@@ -283,7 +283,7 @@ export class ConnectHost {
   mine(person: string): ConnectMine | undefined {
     if (!this.o.offered(person)) return undefined;
     const l = this.linkOf(person);
-    return { has: this.o.has(person), connected: !!l, ais: l?.ais ?? [] };
+    return { has: this.o.has(person), connected: !!l, ais: l?.ais ?? [], ...(l ? { computers: this.linksOf(person).map(({ id, ais }) => ({ id, ais })) } : {}) };
   }
   /** Which AI answers when none was picked: the first that can. */
   pick(person: string, wanted?: ConnectAi): ConnectAi {
@@ -302,8 +302,9 @@ export class ConnectHost {
   /** Their computer that is there, one that has the AI first; the one that was heard from last, of several. */
   private linkOf(person: string, ai?: ConnectAi): Link | undefined {
     const ready = (l: Link) => Number(l.ais.some((a) => a.state === "ready" && (!ai || a.ai === ai)));
-    return [...this.links.values()].filter((l) => personKey(l.person) === personKey(person) && this.here(l) && this.o.person(l.id) !== undefined).sort((a, b) => ready(b) - ready(a) || b.heard - a.heard)[0];
+    return this.linksOf(person).sort((a, b) => ready(b) - ready(a) || b.heard - a.heard)[0];
   }
+  private linksOf = (person: string): Link[] => [...this.links.values()].filter((l) => personKey(l.person) === personKey(person) && this.here(l) && this.o.person(l.id) !== undefined);
   private here = (l: Link): boolean => !!l.held || this.now() - l.heard < MOST.awayMs;
 
   /**

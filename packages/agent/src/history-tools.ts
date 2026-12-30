@@ -9,6 +9,7 @@
 import { type Actor, actorLabel, type HistoryBatch } from "@zhinu/core";
 import { z } from "zod";
 import type { ToolContext, ToolDef } from "./tools.ts";
+import { undoOrRedo } from "./undo-whole.ts";
 
 const tool = <S extends z.ZodRawShape>(name: string, description: string, shape: S, run: (args: z.infer<z.ZodObject<S>>, ctx: ToolContext) => Promise<string>): ToolDef => ({
   name,
@@ -128,10 +129,10 @@ export const HISTORY_TOOLS: ToolDef[] = [
     'Undo your own newest change to the cell (D0362), or redo your newest undo (redo: true). Only your own: the person\'s Ctrl+Z undoes theirs. Use it when the person says "undo that" / "undo what you just did" about your change. Says what it undid. If someone made a later change that sits on yours (the person wired the part you placed), it is refused with who and what: tell the person, and only with their go-ahead call again with anyway: true, which takes both in one step.',
     { redo: z.boolean().default(false), anyway: z.boolean().default(false) },
     async ({ redo, anyway }, ctx) => {
-      const r = await ctx.call(redo ? "redo" : "undo", anyway ? { anyway } : {});
+      const { reply: r, whole } = await undoOrRedo(ctx, redo, anyway);
       if (!r) return redo ? "Nothing of yours to redo." : "Nothing of yours to undo in this cell (only changes from this chat session count).";
-      if (r.refused !== undefined) return `${r.refused} (Ask the person before using anyway: true.)`;
-      return r.note.replace(/\(you\)/g, "(yours)");
+      if (r.refused !== undefined) return `Nothing was ${redo ? "redone" : "undone"}. ${r.refused} (Ask the person before using anyway: true.)`;
+      return whole ?? r.note.replace(/\(you\)/g, "(yours)");
     },
   ),
 ];

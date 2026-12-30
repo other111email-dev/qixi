@@ -63,7 +63,7 @@ export interface Front {
   http: Server;
   port: number;
   processes: Processes;
-  /** Look now at who belongs where and at what sleeps. */
+  /** Look now at who belongs where, at what sleeps, and at what removed people left; done when all of it is. */
   look(): Promise<void>;
   close(): Promise<void>;
 }
@@ -150,7 +150,8 @@ export async function startFront(o: FrontOptions): Promise<Front> {
     const used = lastUsed(kb, !processes.asleep(kb.id));
     return { bytes: await sizes.get(kb.id)!.bytes, ...(used ? { used } : {}) };
   };
-  const api = new KbApi({ kbs, store: gate.store, who: members, origin: o.server.origin, changed: () => void look(), gone: (id) => processes.end(id), measure, carry: carrying({ dir: o.kbs.carrying, ...(o.apart ? { apart: o.apart.carry } : {}), use: (kb, by) => awake(kb, by, true), log }) });
+  const api = new KbApi({ kbs, store: gate.store, services: () => gate.services(), who: members, origin: o.server.origin, changed: () => void look(), gone: (id) => processes.end(id), measure, carry: carrying({ dir: o.kbs.carrying, ...(o.apart ? { apart: o.apart.carry } : {}), use: (kb, by) => awake(kb, by, true), log }) });
+  gate.seesName = (who, whose) => api.seesName(who, whose);
   /** The knowledge base a request is for, if the person asking is in it. The same answer for one that isn't there. */
   const allowed = (req: IncomingMessage): KbEntry | undefined => isIn(kbs.get(goes.get(req)?.id ?? SHARED), personOf(req)?.id);
 
@@ -501,7 +502,8 @@ export async function startFront(o: FrontOptions): Promise<Front> {
   }) as Server["emit"];
 
   /**
-   * What removed people left in knowledge bases that sleep: a key of their own at an AI service. A process does it for its own, but one that is
+   * What removed people left in knowledge bases that sleep: a key of their own at an AI service. Nobody can use it from the moment they are
+   * removed; it is off the disk a few seconds later the first time (the code for it is loaded then), or at a next look. A process does it for its own, but one that is
    * only theirs never starts again (Q0119).
    */
   let forgetting: Promise<void> | undefined;
@@ -557,7 +559,7 @@ export async function startFront(o: FrontOptions): Promise<Front> {
     http.listen(o.port, "127.0.0.1", () => (http.off("error", no), ok()));
   });
   return {
-    http, processes, look, port: (http.address() as AddressInfo).port,
+    http, processes, look: () => look().then(() => forgetting), port: (http.address() as AddressInfo).port,
     async close() {
       clearInterval(every);
       gate.close();

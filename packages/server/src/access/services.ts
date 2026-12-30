@@ -26,6 +26,7 @@ import { join } from "node:path";
 import { SERVICE_NAME, SIGN_IN_SERVICES, type SignInService } from "@zhinu/core";
 import { z } from "zod";
 import { type ServiceAccount, writeSecret } from "./accounts.ts";
+import { GITHUB_PICTURES, pictureUrl } from "./pictures.ts";
 
 /** Choices, not measurements: time to choose an account and type a password. GitHub's own code lasts ten minutes too. */
 export const FLOW_MS = 10 * 60_000;
@@ -113,11 +114,11 @@ const bad = (service: SignInService, log: string, kind = log) => new SignInFault
 /** Where the services answer. Google's page says to take everything else from its discovery document. */
 export interface Endpoints {
   google: { discovery: string };
-  github: { authorize: string; token: string; user: string };
+  github: { authorize: string; token: string; user: string; pictures: string };
 }
 export const ENDPOINTS: Endpoints = {
   google: { discovery: "https://accounts.google.com/.well-known/openid-configuration" },
-  github: { authorize: "https://github.com/login/oauth/authorize", token: "https://github.com/login/oauth/access_token", user: "https://api.github.com/user" },
+  github: { authorize: "https://github.com/login/oauth/authorize", token: "https://github.com/login/oauth/access_token", user: "https://api.github.com/user", pictures: GITHUB_PICTURES },
 };
 const GOOGLE_ISSUERS = ["https://accounts.google.com", "accounts.google.com"];
 
@@ -220,7 +221,8 @@ const SERVICES: Record<SignInService, Service> = {
       const { body } = await t.get("github", t.ends.github.user, { headers: { authorization: `Bearer ${token}`, accept: "application/vnd.github+json" } });
       // "Will never change for the user or be used to point to a different user" (GitHub's best practices); the handle can.
       if (!Number.isSafeInteger(body["id"]) || (body["id"] as number) <= 0) throw bad("github", "it named nobody");
-      return { service: "github", sub: String(body["id"]), ...readable(body["login"]) };
+      const picture = pictureUrl(body["avatar_url"], t.ends.github.pictures);
+      return { service: "github", sub: String(body["id"]), ...readable(body["login"]), ...(picture ? { picture } : {}) };
     },
   },
 };
@@ -228,10 +230,10 @@ const SERVICES: Record<SignInService, Service> = {
 // ---- the flow ----
 
 export type Purpose =
-  /** Sign in as whoever has this account linked. */
-  | { for: "signIn" }
+  /** Sign in as whoever has this account linked. `was`: the entry this browser had (Q0290). */
+  | { for: "signIn"; was?: string }
   /** Use an invitation, and link the account. */
-  | { for: "invite"; code: string }
+  | { for: "invite"; code: string; was?: string }
   /** Link the account for the person of a browser that is signed in. */
   | { for: "link"; device: string };
 interface Flow {

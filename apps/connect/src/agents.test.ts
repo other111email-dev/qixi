@@ -153,7 +153,7 @@ describe.skipIf(!wallWorks().ok)("the coding agents inside the wall", { timeout:
   });
 
   it("codex: isn't started when its own word is that something else is on", async () => {
-    for (const [does, says] of [["on:shell_tool", "left this on: shell_tool"], ["on:hooks", "hooks"], ["without:unified_exec", "whether this is off: unified_exec"], ["line:new_shell  stable  true", "doesn't know: new_shell"], ["line:Shell? yes", "can't be read"], ["other", "MCP server other"]] as const) {
+    for (const [does, says] of [["on:shell_tool", "left this on: shell_tool"], ["on:hooks", "hooks"], ["without:shell_tool", "whether this is off: shell_tool"], ["line:new_shell  stable  true", "doesn't know: new_shell"], ["line:Shell? yes", "can't be read"], ["other", "MCP server other"]] as const) {
       const c = computer();
       c.codexDoes(does);
       const r = await ask(codex, c, "hello");
@@ -197,7 +197,7 @@ describe.skipIf(!wallWorks().ok)("the coding agents inside the wall", { timeout:
 });
 
 it("Codex's lists are taken for what they say, and nothing is taken for granted", () => {
-  const names = ["shell_tool", "unified_exec", "apps", "plugins", "hooks", "multi_agent"], mine = JSON.stringify([{ name: "qixi", enabled: true }]);
+  const names = ["shell_tool", "apps", "plugins", "hooks", "multi_agent"], mine = JSON.stringify([{ name: "qixi", enabled: true }]);
   const list = (more: Record<string, string> = {}) => names.map((n) => `${n}  stable             ${more[n] ?? "false"}`).join("\n");
   expect(wrongSwitches(list(), mine, true)).toBeUndefined();
   for (const n of names) {
@@ -205,6 +205,9 @@ it("Codex's lists are taken for what they say, and nothing is taken for granted"
     expect(wrongSwitches(list().replace(new RegExp(`^${n} .*\\n?`, "m"), ""), mine, true), n).toMatch(new RegExp(`whether this is off: ${n}$`));
   }
   expect(wrongSwitches(`${list()}\nview_image  stable  true`, mine, true)).toMatch(/left this on/);
+  // 0.180.0 leaves this one on whatever it is told: it is how a shell runs, and there is none while shell_tool is off.
+  expect(wrongSwitches(`${list()}\nunified_exec  stable  true`, mine, true)).toBeUndefined();
+  expect(wrongSwitches(`${list({ shell_tool: "true" })}\nunified_exec  stable  true`, mine, true)).toMatch(/left this on: shell_tool$/);
   expect(wrongSwitches(`${list()}\npets  stable  true\nsomething_new  under development  false\nguardianv2.thread_context  removed  false\n`, mine, true)).toBeUndefined();
   expect(wrongSwitches(`${list()}\nsomething_new  under development  true`, mine, true)).toMatch(/doesn't know: something_new/);
   for (const l of ["shell_tool  stable  true", "x stable maybe", "Warning: something", "Weird-Name  stable  true"]) expect(wrongSwitches(`${list()}\n${l}`, mine, true), l).toMatch(/can't be read/);

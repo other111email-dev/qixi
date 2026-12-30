@@ -2,16 +2,14 @@
  * Copying a project to and from another Qixi (Q0063): one file, made and downloaded here, opened there. Taking one in
  * shows what it would write first; nothing here is replaced unless the person says so for that cell.
  */
-import { ChipChoice, FormField } from "@qixi/workbench";
+import { ChipChoice, FormField, projectFile, saveFile } from "@qixi/workbench";
 import { type CopyChoice, type CopyDone, type CopyItem, type CopyMade, type CopyPlan, copySize, PROJECT_COPY_LIMITS, PROJECT_COPY_PIECE, projectOfCell, type ProjectInfo, type SessionClient } from "@zhinu/core";
 import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { useZhinu } from "./context.tsx";
-import { download } from "./local.ts";
 import type { ProjectCopyAsk } from "./project-copy-open.ts";
 
 /** The day here, as the file's name has it (its own time is UTC). */
 const day = (at: string) => (Number.isNaN(Date.parse(at)) ? at : new Date(at).toLocaleDateString("sv-SE"));
-const fromBase64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 async function toBase64(b: Blob): Promise<string> {
   const url = await new Promise<string>((ok, no) => {
     const r = new FileReader();
@@ -78,26 +76,14 @@ function Send({ client, project: first, onClose }: { client: SessionClient; proj
   const make = async () => {
     setError("");
     setBusy("Making the file…");
-    let id: string | undefined;
     try {
-      const m = await client.call("project.copy.make", { project, chats });
-      id = m.id;
-      const parts: Uint8Array<ArrayBuffer>[] = [];
-      for (let offset = 0, done = false; !done; ) {
-        if (gone.current) return;
-        const r = await client.call("project.copy.read", { id, offset });
-        const b = fromBase64(r.data);
-        parts.push(b);
-        offset += b.length;
-        done = r.done;
-        setBusy(`Downloading: ${copySize(offset)} of ${copySize(m.bytes)}`);
-      }
-      download(m.name, new Blob(parts, { type: "application/octet-stream" }));
-      setMade(m);
+      const r = await projectFile(client, project, { chats, gone: () => gone.current, got: (n, of) => setBusy(`Downloading: ${copySize(n)} of ${copySize(of)}`) });
+      if (!r) return;
+      saveFile(r.made.name, r.file);
+      setMade(r.made);
     } catch (e) {
       setError((e as Error).message);
     } finally {
-      if (id) void client.call("project.copy.drop", { id }).catch(() => undefined);
       setBusy("");
     }
   };
