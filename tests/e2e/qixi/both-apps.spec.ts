@@ -7,13 +7,14 @@ import { type Actor, connectSession } from "@zhinu/core";
 import { expect, test, type Page } from "@playwright/test";
 import { openPicker } from "../design-picker.ts";
 import { HAS_ECC83_BOARD, NO_ECC83_BOARD } from "../standalone.ts";
+import { leavesRow } from "../account-menu.ts";
 
 const PORT = process.env.QIXI_E2E_PORT ?? "5208";
 const RPC = `ws://localhost:${PORT}/rpc`;
 const ben: Actor = { kind: "human", id: "Ben" };
 
 async function openMap(page: Page) {
-  await page.getByRole("button", { name: "What leaves this computer: open the session map in Settings" }).click();
+  await (await leavesRow(page)).click();
   await expect(page.locator(".session-map")).toBeVisible();
 }
 
@@ -31,9 +32,13 @@ test("Zhinü at / and Niulang at /niulang/ share one session", async ({ page, co
   // Item dropdown (Niulang D0078; the Items panel shows only the open item, D0077), and the board opens from it.
   const n = await context.newPage();
   await n.goto("/niulang/");
-  await expect(n).toHaveTitle("牛郎 Niulang");
+  await expect(n).toHaveTitle("Qixi");
+  await expect(n.locator("html")).toHaveAttribute("data-palette", "niulang");
   await expect(n.locator(".conn-live")).toBeVisible({ timeout: 30_000 });
-  const board = (await openPicker(n, "Cell")).filter({ hasText: "ECC83 push-pull preamp board" });
+  const cells = await openPicker(n, "Cell");
+  // Found by its name: with nothing typed the list shows eight of a group ("N more, keep typing"), and specs before this one leave cells.
+  await n.getByRole("combobox", { name: "Open a cell in this window" }).fill("ECC83 push-pull preamp board");
+  const board = cells.filter({ hasText: "ECC83 push-pull preamp board" });
   await expect(board.first()).toBeVisible({ timeout: 30_000 });
   await board.first().click();
   await expect(n).toHaveURL(/item=ecc83-pp/);

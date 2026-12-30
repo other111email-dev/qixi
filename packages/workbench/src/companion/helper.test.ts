@@ -1,6 +1,6 @@
 // The ox lies beside the boy wherever he is (batch 11 item 6, Niulang D0024).
 import { describe, expect, it } from "vitest";
-import { HELPER_OFF, type HelperInput, type HelperState, helperSpeed, helperSpot, helperStep } from "./helper.ts";
+import { HELPER_OFF, helperCovers, type HelperInput, type HelperState, helperSpeed, helperSpot, helperStep } from "./helper.ts";
 import { OX_OUTLINE_DARK, oxOutlineOf } from "./characters/niulang.ts";
 
 const W = 64; // the ox at 2× (30 + 2 px of outline)
@@ -107,5 +107,17 @@ describe("the ox on the dark theme", () => {
     expect(contrast(OX_OUTLINE_DARK, "#1c1713")).toBeGreaterThanOrEqual(7);
     // and still dark on light
     expect(contrast(oxOutlineOf(false), "#faf3e4")).toBeGreaterThanOrEqual(7);
+  });
+});
+
+describe("the helper keeps clear of controls and words (batch 45 K)", () => {
+  it("lies on his other side when it would cover something on the usual one; as before when both have some", () => {
+    const her = { x: 600, y: 700 }, w = 80, h = 50;
+    const left = helperSpot(her, 1280, w), words = { x: left.x - 10, y: 670, w: 20, h: 16 };
+    expect(left.x).toBeLessThan(her.x);
+    const other = helperSpot(her, 1280, w, h, [words]);
+    expect(other.x).toBeGreaterThan(her.x);
+    expect(helperCovers(other, w, h, [words])).toBe(false);
+    expect(helperSpot(her, 1280, w, h, [{ x: 0, y: 0, w: 1280, h: 800 }])).toEqual(left);
   });
 });

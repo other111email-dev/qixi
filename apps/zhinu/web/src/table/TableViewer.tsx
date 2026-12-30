@@ -48,7 +48,7 @@ function Source({ req }: { req: OpenTab }) {
       return <DataSource {...req} />;
     // The BOM is the BOM & configs window (Qixi Q0022): the design's BOM file (exports/bom.csv) opens it too.
     case "bom":
-      return <BomConfigsSource />;
+      return <BomConfigsSource {...(req.cell ? { cell: req.cell } : {})} />;
     default:
       if (!req.table && isDesignBom(fileIdOf(req))) return <BomConfigsSource />;
       return <DesignTableSource {...req} />;

@@ -6,6 +6,7 @@
  * Each test works on a copy of a fixture in the (throwaway) knowledge base: a cell needs a folder there to have a
  * simulation view. Skipped when ngspice isn't installed (program or library).
  */
+import { byCell } from "./cell-id.ts";
 import { expect, type Page, test } from "@playwright/test";
 import { type Actor, connectSession, newSimText, type Prefs, type SessionClient, simForm } from "@zhinu/core";
 
@@ -17,7 +18,7 @@ const ben: Actor = { kind: "human", id: "Ben" };
 const opened: SessionClient[] = [];
 let prefsBefore: Prefs | undefined;
 test.afterEach(async () => {
-  if (opened[0] && prefsBefore) await opened[0].call("prefs.set", { prefs: { workspace: prefsBefore.workspace ?? { zhinu: [] }, recent: prefsBefore.recent ?? { zhinu: [] } } as Prefs }).catch(() => undefined);
+  if (opened[0] && prefsBefore) await opened[0].call("prefs.set", { prefs: { workspace: prefsBefore.workspace ?? { cells: [] }, recent: prefsBefore.recent ?? { zhinu: [] } } as Prefs }).catch(() => undefined);
   prefsBefore = undefined;
   for (const c of opened.splice(0)) c.close();
 });
@@ -33,7 +34,7 @@ async function openCopy(page: Page, fixture: string) {
   await c.call("cell.open", { id: cell });
   await page.goto(`/?design=${encodeURIComponent(cell)}`);
   await expect(page.locator(".conn-live")).toBeVisible();
-  await expect(page.locator(`.app[data-design="${cell}"]`)).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator(`.app${byCell("data-design", cell)}`)).toBeVisible({ timeout: 15_000 });
   return { c, cell };
 }
 

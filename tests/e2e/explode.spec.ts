@@ -5,6 +5,7 @@
  * descend into it and back up; a double-click inside an exploded box opens that sheet to edit;
  * an agent's view.explode does the same from outside.
  */
+import { byCell } from "./cell-id.ts";
 import { existsSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
 import { type Actor, connectSession, rebind } from "@zhinu/core";
@@ -26,7 +27,7 @@ const toPage = async (page: Page, p: { x: number; y: number }) => {
 const openDemo = async (page: Page, id: string, timeout = 30_000) => {
   await page.goto(`/?design=${id}`);
   await expect(page.locator(".conn-live")).toBeVisible();
-  await expect(page.locator(`.app[data-design="${id}"]`)).toBeVisible({ timeout });
+  await expect(page.locator(`.app${byCell("data-design", id)}`)).toBeVisible({ timeout });
   await expect(page.locator("canvas.viewer").first()).toHaveAttribute("data-view", /scale/);
   const c = await connectSession(RPC, ben, WebSocket as never);
   const project = (await c.call("state.get", {}))!.project;

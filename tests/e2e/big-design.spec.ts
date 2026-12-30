@@ -52,7 +52,7 @@ test("open vme-wren: state size, page heap, first Board view", { tag: "@perf" },
   const m = await measure(page);
   const t0 = Date.now();
   await page.goto("/?design=demo/vme-wren");
-  await expect(page.locator('.app[data-design="demo/vme-wren"]')).toBeVisible({ timeout: 120_000 });
+  await expect(page.locator('.app:is([data-design="demo/vme-wren"], [data-design="vme-wren"])')).toBeVisible({ timeout: 120_000 });
   await expect(page.locator(".conn-live")).toBeVisible({ timeout: 120_000 });
   await expect.poll(() => m.frames.some((f) => f.head.includes('"project"')), { timeout: 120_000 }).toBe(true);
   const opened = Date.now() - t0;
@@ -70,7 +70,7 @@ test("open vme-wren: state size, page heap, first Board view", { tag: "@perf" },
   const page2 = await page.context().newPage();
   const m2 = { frames: [] as { at: number; head: string }[], stop: () => {} }; // not observed: Playwright copying 41 MB frames over CDP slows the page
   await page2.goto("/?design=demo/vme-wren");
-  await expect(page2.locator('.app[data-design="demo/vme-wren"]')).toBeVisible({ timeout: 120_000 });
+  await expect(page2.locator('.app:is([data-design="demo/vme-wren"], [data-design="vme-wren"])')).toBeVisible({ timeout: 120_000 });
   await page2.waitForTimeout(5000); // the schematic settled: what's left is the board's own cost in the page
   // ZHINU_E2E_BIG_PROFILE=<file>: a CPU profile of the page while it shows the board (open it in Chrome's DevTools).
   const prof = process.env.ZHINU_E2E_BIG_PROFILE ? await page2.context().newCDPSession(page2) : undefined;

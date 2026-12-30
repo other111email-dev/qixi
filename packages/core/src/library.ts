@@ -713,7 +713,10 @@ export function migrateLibraryFiles(filesIn: LibraryFiles): { files: LibraryFile
     const m = libraryMigrations[v];
     if (!m) throw new LibraryFormatError(`No migration from library format v${v}`);
     files = m(files);
-    v = libraryFilesVersion(files);
+    const next = libraryFilesVersion(files);
+    // A README and a library.json that say different versions: a step raises one and the other is read, for ever.
+    if (next <= v) throw new LibraryFormatError(`This library says it is format v${v}, but its files aren't`);
+    v = next;
   }
   return { files, from, to: v };
 }
@@ -831,6 +834,8 @@ export interface PartMatch {
   mpn?: string;
   lcsc?: string;
   verification: string;
+  /** Parameters that take only certain values (an LED's colours), with those values and the default. Additive. */
+  choices?: Record<string, { values: string[]; default?: string }>;
 }
 
 /** Pin numbers of a symbol, each once (units share numbers only for stacked pins). */
@@ -885,6 +890,12 @@ function matchesCell(c: LibraryCell, q: PartQuery): { ok: boolean; package?: str
   return { ok: true, ...(pkg ? { package: pkg } : {}) };
 }
 
+/** What a cell's parameters may be, where only certain values are taken. Its package is said apart, and a fixed one isn't chosen. */
+function choicesOf(c: LibraryCell): Pick<PartMatch, "choices"> {
+  const list = Object.entries(c.parameters).filter(([k, p]) => k !== PACKAGE_PARAM && !p.fixed && p.choices?.length);
+  return list.length ? { choices: Object.fromEntries(list.map(([k, p]) => [k, { values: [...p.choices!], ...(p.default !== undefined ? { default: p.default } : {}) }])) } : {};
+}
+
 /**
  * Parts matching a query, through the design's stack: libraries in stack
  * order, `never` libraries left out (unless `includeNever`), libraries not
@@ -914,6 +925,7 @@ export function findParts(libraries: ReadonlyMap<string, Library> | Record<strin
         ...(c.sourcing?.mpn ? { mpn: c.sourcing.mpn } : {}),
         ...(c.sourcing?.lcsc ? { lcsc: c.sourcing.lcsc } : {}),
         verification: c.provenance.verification.level,
+        ...choicesOf(c),
       }]);
     }
     hits.sort((a, b) => b[0] - a[0] || a[1].cell.localeCompare(b[1].cell));

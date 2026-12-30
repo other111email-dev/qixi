@@ -2,6 +2,8 @@
  * Live-session client (browser, Node 24, agents). Works with any standard
  * WebSocket implementation passed in, so the core stays portable (D0019).
  */
+import type { CellThere } from "./cell-there.ts";
+import { askedOfFront, askFront } from "./front-methods.ts";
 import type { Actor } from "./provenance.ts";
 import { type ClientInfo, type Events, type JoinOptions, type Methods, PROTOCOL } from "./protocol.ts";
 
@@ -29,18 +31,37 @@ export interface SessionClient<T extends MethodTable<T> = Methods> {
   on<E extends keyof Events>(event: E, fn: (data: Events[E]) => void): () => void;
   hello: Methods["hello"]["result"];
   close(): void;
-  /** Resolves when the connection closes. */
+  /** Resolves when the connection closes, or when `beat` found it dead. */
   closed: Promise<void>;
+  /**
+   * Keep asking whether the server is still there (a page's own connection; a program's doesn't need it). A line that
+   * is lost without a close (a laptop that slept, another network, a VPN path) stays "open" for the browser: nothing
+   * arrives, nothing fails, and the page went on showing the cell as it was (batch 50). `now`: ask at once.
+   * `silent`: nothing is heard, but something that may be big waits, so the line isn't ended; false once it is heard again.
+   */
+  beat?(silent?: (is: boolean) => void): { now(): void; stop(): void };
 }
+/** FITTED: nothing heard for this long, and the server is asked. */
+export const BEAT_QUIET_MS = 20_000;
+/** FITTED: asked, and nothing at all heard for this long: the line is dead. */
+export const BEAT_ANSWER_MS = 15_000;
+/**
+ * The page's own small calls, sent while nobody does anything. While any other waits for its answer, a silent line may be
+ * a slow one with a big message on its way (only a whole one is heard): such a line is never ended, only said to be
+ * silent. An unknown call counts as big.
+ */
+const SMALL = new Set(["people.list", "session.map", "pointer.set", "presence.set", "selection.set", "selection.show", "prefs.set", "lab.shared.frame", "lab.shared.answer"]);
 
 export class SessionError extends Error {
   /** True when the call never reached the server (the connection was already closed), so it is safe to send again. */
   notSent?: boolean;
+  /** The cell that has the name already: nothing was made (Qixi Q0101). */
+  there?: CellThere;
 }
 
-let callError: ((method: string, message: string) => void) | undefined;
+let callError: ((method: string, message: string, refused: boolean) => void) | undefined;
 /** Hear of every call the server refuses or fails, on any connection of this page (batch 43 a4: "Report a problem" offers the last one). One listener. */
-export function onCallError(fn: (method: string, message: string) => void): void {
+export function onCallError(fn: (method: string, message: string, refused: boolean) => void): void {
   callError = fn;
 }
 
@@ -59,6 +80,10 @@ export function connectSession(url: string, actor: Actor, Socket: SocketCtor, ti
   return new Promise((resolve, reject) => {
     const ws = new Socket(url);
     let nextId = 1;
+    /** When the server was last heard, whatever it said: a busy one that says anything is alive. */
+    let heard = Date.now(), dead = false;
+    /** Told when a line that was said to be silent is heard again. */
+    let again: (() => void) | undefined;
     const pending = new Map<number, { method: string; resolve(v: unknown): void; reject(e: Error): void }>();
     const listeners = new Map<string, Set<(d: unknown) => void>>();
     let closedResolve!: () => void;
@@ -68,7 +93,7 @@ export function connectSession(url: string, actor: Actor, Socket: SocketCtor, ti
     const call = (method: string, params: unknown) =>
       new Promise((res, rej) => {
         // A closed (or closing) socket drops what is sent without a word, so the call would wait forever.
-        if (ws.readyState !== OPEN) {
+        if (dead || ws.readyState !== OPEN) {
           const e = new SessionError("Connection closed");
           e.notSent = true;
           return rej(e);
@@ -78,8 +103,54 @@ export function connectSession(url: string, actor: Actor, Socket: SocketCtor, ti
         ws.send(JSON.stringify({ id, method, params }));
       });
 
+    const ended = () => {
+      if (dead) return;
+      dead = true;
+      for (const p of pending.values()) p.reject(new SessionError("Connection closed"));
+      pending.clear();
+      closedResolve();
+    };
+    const beat = (silent?: (is: boolean) => void) => {
+      let timer: unknown, askedAt: number | undefined, due = 0;
+      const wait = (ms: number) => {
+        clearTimeout(timer);
+        due = Date.now() + ms;
+        timer = setTimeout(look, ms);
+      };
+      const ask = () => {
+        askedAt = Date.now();
+        call("people.list", {}).catch(() => undefined); // refused or not: it answered
+        wait(BEAT_ANSWER_MS);
+      };
+      const look = () => {
+        if (dead) return;
+        const now = Date.now();
+        if (askedAt === undefined || heard >= askedAt) {
+          askedAt = undefined;
+          return now - heard >= BEAT_QUIET_MS ? ask() : wait(heard + BEAT_QUIET_MS - now);
+        }
+        // This timer came late (the computer slept, the page was busy or in the background): what the server said
+        // meanwhile may still be waiting its turn. Only a wait that ended on time tells, however often one comes late:
+        // a computer that slept twice in a row was called dead on a line that worked (batch 51 item 4).
+        if (now - due > 2000) return wait(BEAT_ANSWER_MS);
+        if ([...pending.values()].some((p) => !SMALL.has(p.method))) {
+          if (!again) (silent?.(true), again = () => ((again = undefined), silent?.(false)));
+          return wait(BEAT_ANSWER_MS);
+        }
+        ended(); // now: the browser's own close waits for an answer from the other end
+        ws.close();
+      };
+      wait(BEAT_QUIET_MS);
+      const stop = () => (clearTimeout(timer), again?.());
+      void closed.then(stop);
+      return { now: () => void (!dead && askedAt === undefined && ask()), stop };
+    };
+
     ws.addEventListener("message", (e) => {
-      const msg = JSON.parse(String(e.data)) as { id?: number; result?: unknown; error?: { message: string }; event?: string; data?: unknown };
+      if (dead) return;
+      heard = Date.now();
+      again?.();
+      const msg = JSON.parse(String(e.data)) as { id?: number; result?: unknown; error?: { message: string; refused?: true; there?: CellThere }; event?: string; data?: unknown };
       if (msg.event) {
         for (const fn of listeners.get(msg.event) ?? []) fn(msg.data);
         return;
@@ -88,15 +159,11 @@ export function connectSession(url: string, actor: Actor, Socket: SocketCtor, ti
       if (!p) return;
       pending.delete(msg.id!);
       if (msg.error) {
-        callError?.(p.method, msg.error.message);
-        p.reject(new SessionError(msg.error.message));
+        callError?.(p.method, msg.error.message, msg.error.refused === true || !!msg.error.there); // both by design, not a fault
+        p.reject(Object.assign(new SessionError(msg.error.message), msg.error.there ? { there: msg.error.there } : {}));
       } else p.resolve(msg.result);
     });
-    ws.addEventListener("close", () => {
-      for (const p of pending.values()) p.reject(new SessionError("Connection closed"));
-      pending.clear();
-      closedResolve();
-    });
+    ws.addEventListener("close", ended);
     ws.addEventListener("error", () => {
       clearTimeout(timer);
       reject(new SessionError(`Couldn't connect to ${url}`));
@@ -106,7 +173,10 @@ export function connectSession(url: string, actor: Actor, Socket: SocketCtor, ti
       try {
         const hello = (await call("hello", { protocol: PROTOCOL, actor, ...(client ? { client } : {}), ...(join?.follow ? { follow: join.follow } : {}), ...(join?.cell ?? join?.design ? { cell: join.cell ?? join.design } : {}), ...(join?.scoped ? { scoped: true } : {}) })) as Methods["hello"]["result"];
         resolve({
-          call: (m, p) => call(m, p) as never,
+          call: (m, p) => (askedOfFront(m) ? askFront(m as never, p as never).catch((e: Error) => {
+            callError?.(m, e.message, true);
+            throw new SessionError(e.message);
+          }) : call(m, p)) as never,
           on: (event, fn) => {
             const set = listeners.get(event) ?? new Set();
             set.add(fn as (d: unknown) => void);
@@ -116,6 +186,7 @@ export function connectSession(url: string, actor: Actor, Socket: SocketCtor, ti
           hello,
           close: () => ws.close(),
           closed,
+          beat,
         });
       } catch (e) {
         reject(e);

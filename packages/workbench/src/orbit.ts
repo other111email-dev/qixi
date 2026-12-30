@@ -1,6 +1,6 @@
 /**
  * Free orbit for the 3D views of both apps (Q0002; batch 27 e2): Zhinü's layout 3D (and its footprint / cell model
- * views, all from `apps/zhinu/web/src/board/scene3d.ts`) and Niulang's 3D window (`apps/niulang/src/viewer.ts`).
+ * views, all from `apps/zhinu/web/src/board/scene3d.ts`) and Niulang's 3D window (`packages/view3d/src/viewer.ts`).
  *
  * Ben, 2026-12-05: "on layout 3d view, can you make it so i can infinitely rotate when drag mouse up/down? just like how
  * able to already when dragging left/right"; "yes: niulang 3d view as well keep turning on vertical drag".

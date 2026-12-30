@@ -14,7 +14,8 @@ import { basename, dirname, join, resolve } from "node:path";
 import { JLC_LIBRARY_LABEL, jlcOf } from "@zhinu/core";
 import { writeJlcFabPackage } from "@zhinu/server/fab";
 import { PartSearchHost } from "@zhinu/server/parts";
-import { readLayoutPath } from "@zhinu/server/layout-store";
+import { readLayoutPathPours } from "@zhinu/server/layout-store";
+import { poursForFab } from "@zhinu/server/pour-state";
 import { kicadFootprintReader } from "@zhinu/server/export";
 import { fabUsage, partsUsage } from "./usage.ts";
 
@@ -25,22 +26,26 @@ export async function runFab(args: string[], flags: { json?: boolean; "keep-dnp"
   if (sub === "write" && pcb) {
     // A KiCad board, or Zhinü's own layout (D0483): `layout.jsonl`, its view folder, or an old `layout.json`.
     const own = !/\.kicad_pcb$/i.test(pcb);
-    const db = own ? readLayoutPath(pcb, kicadFootprintReader() ?? undefined) : importKicadLayout(readFileSync(pcb, "utf8"), basename(pcb));
+    const { db, pours } = own ? readLayoutPathPours(pcb, kicadFootprintReader() ?? undefined) : { db: importKicadLayout(readFileSync(pcb, "utf8"), basename(pcb)), pours: {} };
+    // Refused with a pour's old or missing copper, as in the app.
+    const notes = poursForFab(db, pours, { kicad: !own });
     const outDir = resolve(out ?? join(statSync(pcb).isDirectory() ? pcb : dirname(pcb), "fab"));
     const r = writeFabFiles(db, { name: statSync(pcb).isDirectory() ? basename(resolve(pcb, "..", "..")) : basename(pcb).replace(/\.(kicad_pcb|jsonl?)$/i, ""), date: new Date().toISOString() });
     mkdirSync(outDir, { recursive: true });
     for (const f of r.files) writeFileSync(join(outDir, f.name), f.bytes ?? f.text ?? "");
-    if (flags.json) console.log(JSON.stringify({ dir: outDir, technology: r.technology, files: r.files.map((f) => ({ name: f.name, kind: f.kind, what: f.what, summary: f.summary })), warnings: r.warnings }, null, 2));
-    else console.log(`${r.text}\nIn ${outDir}.`);
+    if (flags.json) console.log(JSON.stringify({ dir: outDir, technology: r.technology, files: r.files.map((f) => ({ name: f.name, kind: f.kind, what: f.what, summary: f.summary })), warnings: [...notes, ...r.warnings] }, null, 2));
+    else console.log(`${r.text}${notes.map((n) => `\n- ${n}`).join("")}\nIn ${outDir}.`);
     return 0;
   }
   if (sub !== "jlc" || !pcb) throw new Error(`usage:\n${fabUsage}`);
   if (flags.writer && flags.writer !== "zhinu" && flags.writer !== "kicad") throw new Error(`--writer is zhinu or kicad, not "${flags.writer}"`);
   const parts = new PartSearchHost();
   const outDir = resolve(out ?? join(dirname(pcb), "jlc"));
-  const r = await writeJlcFabPackage(resolve(pcb), { outDir, ...(flags.writer ? { writer: flags.writer as "zhinu" | "kicad" } : {}), ...(flags["keep-dnp"] ? { excludeDnp: false } : {}), ...(parts.jlc.status().imported ? { jlcInfo: (c: string) => parts.jlc.info(c) } : {}) });
+  // Only the board file is read here: said, as its marks may be older than the schematic's.
+  const remark = "Only the board file was read: parts marked \"do not populate\" in the schematic alone are in this order. Update the PCB from the schematic first, or make the order from the cell in Zhinü.";
+  const r = await writeJlcFabPackage(resolve(pcb), { outDir, remark, ...(flags.writer ? { writer: flags.writer as "zhinu" | "kicad" } : {}), ...(flags["keep-dnp"] ? { excludeDnp: false } : {}), ...(parts.jlc.status().imported ? { jlcInfo: (c: string) => parts.jlc.info(c) } : {}) });
   if (flags.json) {
-    console.log(JSON.stringify({ dir: outDir, files: [r.gerberZip, r.bom, r.cpl, r.report].map((f) => basename(f)), ok: r.check.ok, problems: r.check.problems, noLcsc: r.assembly.noLcsc, warnings: r.assembly.warnings, library: r.library }, null, 2));
+    console.log(JSON.stringify({ dir: outDir, files: [r.gerberZip, r.bom, r.cpl, r.report].map((f) => basename(f)), ok: r.check.ok, problems: r.check.problems, noLcsc: r.assembly.noLcsc, unfitted: r.assembly.unfitted, notes: [remark], warnings: r.assembly.warnings, library: r.library }, null, 2));
   } else {
     console.log(`${outDir}: ${basename(r.gerberZip)}, ${basename(r.bom)}, ${basename(r.cpl)}, ${basename(r.report)}`);
     console.log("");

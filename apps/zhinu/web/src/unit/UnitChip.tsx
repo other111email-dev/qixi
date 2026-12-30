@@ -5,7 +5,7 @@
  *
  * Shown only while a unit is set (batch 23 item 2, D0444): there is no "Scan unit" call to action any more. A unit
  * is set by a scanner anywhere in the app, by typing or scanning its code into the chat (chat-scan.ts), by a photo
- * of its label through the chat's +, or by "Scan with camera" in that + menu (`CameraScan` below).
+ * of its label through the chat's +, or by Camera, Scan in that + menu (Qixi Q0390, `scanned` in chat-scan.ts).
  */
 import type { ContextSource, SessionClient, UnitContext } from "@zhinu/core";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -65,30 +65,6 @@ export function UnitChip({ client }: { client?: SessionClient }) {
       </button>
       {open && <UnitPanel ctx={ctx} error={error} onClose={() => setOpen(false)} live={!!client} />}
     </span>
-  );
-}
-
-/** "Scan with camera" from the chat's + menu (D0444): reads a traveler's barcode live, sets the unit, closes. */
-export function CameraScan({ onClose }: { onClose(): void }) {
-  const [camError, setCamError] = useState<string>();
-  const video = useRef<HTMLVideoElement>(null);
-  const support = cameraSupport();
-  useEffect(() => {
-    if (!support.ok || !video.current) return;
-    let stop: (() => void) | undefined;
-    scanWithCamera(video.current, (t, sym) => {
-      onClose();
-      void unitStore.scan(t, "camera", sym);
-    }).then((s) => (stop = s), (e: Error) => setCamError(e.message));
-    return () => stop?.();
-  }, []);
-  return (
-    <div className="unit-scan chat-camera-scan" role="dialog" aria-label="Scan with camera">
-      {support.ok ? <video ref={video} className="unit-video" aria-label="Camera" /> : <p className="unit-warn">{support.why ?? "No camera here."}</p>}
-      {camError && <p className="unit-warn">Camera: {camError}</p>}
-      <p className="muted">Hold the traveler's barcode or QR code in view; the unit is set when it's read.</p>
-      <button type="button" className="mini" onClick={onClose}>Cancel</button>
-    </div>
   );
 }
 

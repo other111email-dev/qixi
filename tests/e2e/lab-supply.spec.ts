@@ -16,6 +16,22 @@ const ben: Actor = { kind: "human", id: "Ben" };
 
 test.skip(process.platform !== "linux", "simulated serial devices need a pty (Linux)");
 
+test("a saved supply that isn't connected: the Lab says its outputs may be on, until it is", async ({ page, baseURL }) => {
+  const s = await connectSession(`${baseURL!.replace(/^http/, "ws")}/rpc`, ben, WebSocket as never);
+  const { id } = await s.call("lab.simulate", { model: "SUPPLY", id: "e2e-left-on", name: "Left on" });
+  await s.call("lab.disconnect", { id }); // as after a restart: the card is there, the connection isn't
+  await page.goto("/?design=fixture/rc_filter");
+  await expect(page.locator(".conn-live")).toBeVisible();
+  await page.getByRole("button", { name: "Lab", exact: true }).click();
+  const note = page.getByTestId("supply-not-connected").filter({ hasText: "Left on" });
+  await expect(note).toHaveText("Left on not connected: its outputs may be on.");
+  await expect(note).toBeInViewport();
+  await s.call("lab.connect", { id });
+  await expect(note).toHaveCount(0);
+  await s.call("lab.instrument.delete", { id });
+  s.close();
+});
+
 test("supply channel cards and the DUT console against the simulated supply and DUT", async ({ page, baseURL }) => {
   const RPC = `${baseURL!.replace(/^http/, "ws")}/rpc`;
   const s = await connectSession(RPC, ben, WebSocket as never);

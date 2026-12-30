@@ -2,6 +2,7 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { newSimText } from "@zhinu/core";
 import { describe, expect, it } from "vitest";
 import { Session } from "../session.ts";
 import { checkDeck, checkEditorParams, type GuardContext, GUARDS, METHOD_ACCESS, sharedKbPath } from "./methods.ts";
@@ -22,10 +23,15 @@ describe("the permission table", () => {
     s.close();
   });
 
-  it("AI, terminals, Python, the lab, settings, folders and file import are the owner's (Ben's list)", () => {
+  it("the server's own AI settings, terminals, Python, the lab, settings, folders and file import are the owner's (Ben's list)", () => {
     const owners = Object.entries(METHOD_ACCESS).filter(([m]) => /^(chat|python|lab|folder|explorer|voice|cloud|agents)\./.test(m) || /^(features\.(set|decide)|files\.(browse|reveal|openPlaces|openInKicad)|cell\.import(Project|Altium|Pads|Orcad)|cell\.reimport)$/.test(m));
     expect(owners.length).toBeGreaterThan(60);
-    expect(owners.filter(([, l]) => l !== "owner")).toEqual([]);
+    // Batch 49 item 11 (Ben's): everybody has a chat, at their own level and about their own chats only (ai/ai.test.ts,
+    // chat.ts). These and no others: a new method of the chat is the owner's until it is named here.
+    const everyones = ["chat.status", "chat.send", "chat.attachment", "chat.history", "chat.now", "chat.list", "chat.open", "chat.rename", "chat.delete", "chat.stop", "chat.permission", "chat.agent", "chat.reset", "chat.windows", "chat.recent", "cloud.consent"];
+    // Q0116: a scope on somebody's own desk, which is theirs and not this server's (lab-shared.test.ts). The server's bench, every other lab.*, stays the owner's.
+    const ownDesk = ["lab.shared.list", "lab.shared.start", "lab.shared.answer", "lab.shared.access", "lab.shared.people", "lab.shared.stop", "lab.shared.frame", "lab.shared.settings", "lab.shared.setup", "lab.shared.fit", "lab.shared.capture"];
+    expect(owners.filter(([, l]) => l !== "owner").map(([m]) => m).sort()).toEqual([...everyones, ...ownDesk].sort());
   });
 });
 
@@ -41,7 +47,7 @@ describe("what a non-owner's parameters may reach", () => {
       GUARDS[m]!(p, c);
       return true;
     } catch (e) {
-      expect((e as Error).message).toMatch(/owner/);
+      expect((e as Error).message).toMatch(/server admin/);
       return false;
     }
   };
@@ -54,6 +60,9 @@ describe("what a non-owner's parameters may reach", () => {
     expect(lets("cell.importNetlist", { text: "x" })).toBe(true);
     expect(lets("cell.importNetlist", { path: "/etc/passwd" })).toBe(false);
     expect(lets("layout.fab.write", { dir: "/tmp" })).toBe(false);
+    expect(lets("sim.firmware.set", { symbol: "x", text: ":00000001FF" })).toBe(true);
+    expect(lets("sim.firmware.set", { symbol: "x", path: "projects/p/build/a.hex" })).toBe(true);
+    for (const path of ["projects/p/chat/files/a.hex", "_kb/a.hex", "projects/.git/a.hex", "outside.hex"]) expect(lets("sim.firmware.set", { symbol: "x", path }), path).toBe(false);
     expect(lets("footprint.model", { path: "${KICAD9_3DMODEL_DIR}/R.3dshapes/R_0603.step" })).toBe(true);
     for (const path of ["/etc/passwd", "${KIPRJMOD}/../../x.step", "${HOME}/x.step", "${KIPRJMOD}/x.json"]) expect(lets("footprint.model", { path }), path).toBe(false);
     expect(lets("jobs.cancel", { id: "hers" })).toBe(true);
@@ -73,7 +82,30 @@ describe("what a non-owner's parameters may reach", () => {
       { text: '.include "/etc/passwd"' }, { text: "R1 a b 1\n.lib ../../x.lib tt" },
       { text: ".incpslt /etc/passwd" }, { text: ".inc\rlude /etc/passwd" },
     ];
-    for (const b of bad) expect(() => checkEditorParams(b), JSON.stringify(b)).toThrow(/owner/);
+    for (const b of bad) expect(() => checkEditorParams(b), JSON.stringify(b)).toThrow(/server admin/);
     for (const ok of [{ command: { type: "sim.file.write", args: { text: "R1 a 0 1k" } } }, { fields: { "Sim.Library": "models/x.lib" } }, { fields: { "Sim.Library": "${ZHINU_GENERIC}/opamp.lib" } }, { text: ".include models/x.lib" }]) expect(() => checkEditorParams(ok), JSON.stringify(ok)).not.toThrow();
+  });
+
+  it("a simulation may take in its cell's own circuit, by the one line Qixi writes, and nothing beside it", () => {
+    const write = (text: string) => ({ commands: { type: "sim.file.write", args: { name: "a", text } } });
+    const fine = newSimText("A test", { analysis: { kind: "tran", stop: "1m" } } as never);
+    expect(fine).toContain("\n.include ../schematic/derived/circuit.cir\n");
+    for (const ok of [fine, fine.replace(/\n/g, "\r\n"), `${fine}\n.model d1 d(is=1e-14\n+ rs=1)`, `${fine}\nR9 a 0 1k\n+ tc=1`]) expect(() => checkEditorParams(write(ok)), ok).not.toThrow();
+    expect(() => checkEditorParams({ text: fine }, "sim.run")).not.toThrow();
+    const line = ".include ../schematic/derived/circuit.cir";
+    for (const bad of [
+      ".include ../schematic/derived/devices.cir", ".include ../schematic/derived/../derived/circuit.cir", ".include ../../other/views/schematic/derived/circuit.cir", ".include /etc/circuit.cir",
+      '.include "../schematic/derived/circuit.cir"', ".inc ../schematic/derived/circuit.cir", ".lib ../schematic/derived/circuit.cir tt", `${line} x`, `${line}/../../x`,
+      `${line}\n.include ../../x.lib`, `.include ../../x.lib\n${line}`, `${line}\n.control\nshell id\n.endc`,
+      // Going on from the circuit's last line: directly, and past what buildRunDeck takes out in between.
+      `${line}\n+ input_file="/etc/passwd"`, `${line}\n\n* x\n.op\n.end\n + file=x`, `${line}\n.tran 1u 1m\n+ x`,
+    ]) {
+      expect(() => checkEditorParams(write(`t\n${bad}\n.end`)), bad).toThrow(/server admin/);
+      // Both guards of a call, as the session asks them.
+      expect(() => (GUARDS["sim.run"]!({ text: `t\n${bad}\n.end` }, {} as GuardContext), checkEditorParams({ text: `t\n${bad}\n.end` }, "sim.run")), bad).toThrow(/server admin/);
+    }
+    // Anywhere else it is a path outside the design's folder like any other: a sheet's text, a part's library, another method.
+    for (const other of [{ text: line }, { text: fine }, { fields: { "Sim.Library": "../schematic/derived/circuit.cir" } }, { type: "text.set", args: { text: fine } }, { type: "sim.file.write", args: { name: line, text: fine } }]) expect(() => checkEditorParams(other), JSON.stringify(other)).toThrow(/server admin/);
+    expect(() => checkEditorParams({ text: fine, more: line }, "sim.run")).toThrow(/server admin/);
   });
 });

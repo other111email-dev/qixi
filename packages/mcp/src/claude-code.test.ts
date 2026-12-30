@@ -76,7 +76,7 @@ it("runs one Claude Code process for a whole chat, with Zhinü's tools and its i
 
   const txn = new Promise<{ actor: Actor }>((r) => c.on("txn", r));
   const first = await ask(c, "show me R1");
-  expect(first.map((e) => e.type)).toEqual(["tool_call", "tool_result", "text", "done"]);
+  expect(first.map((e) => e.type)).toEqual(["tool_call", "tool_result", "text", "by", "done"]);
   expect(first[0]).toMatchObject({ name: "highlight" });
   expect(first[1]).toMatchObject({ isError: false });
 
@@ -86,13 +86,19 @@ it("runs one Claude Code process for a whole chat, with Zhinü's tools and its i
   expect(actor.id).toMatch(/^claude-code-/);
 
   // Five messages, one process (so one bridge start), every tool there each time.
-  for (const t of ["two", "three", "four", "five"]) expect((await ask(c, t)).at(-2)).toEqual({ type: "text", text: "Done (sess-1)." });
+  // The change is saved within a second, and the KiCad file is a cell from then on (Qixi Q0084): waited for, so that what
+  // the next messages say doesn't depend on how fast they are sent.
+  await expect.poll(async () => (await c.call("window.target", {})) as object, { timeout: 10_000 }).toMatchObject({ designId: "rc_filter" });
+
+  for (const t of ["two", "three", "four", "five"]) expect((await ask(c, t)).findLast((e) => e.type === "text")).toEqual({ type: "text", text: "Done (sess-1)." });
   expect(starts()).toHaveLength(1);
   const [s] = starts();
   const msgs = entries().filter((e) => e.msg !== undefined);
-  // The conversation's first message says where the person is (Zhinü D0447); the rest don't, nothing having changed.
+  // The conversation's first message says where the person is (Zhinü D0447), the second the cell's new id; the rest don't,
+  // nothing having changed.
   expect(msgs[0]!.msg).toMatch(/^\[Where the person is now: Zhinü; design "[^"]*" \(`fixture\/rc_filter`\)\.\]\n+show me R1$/);
-  expect(msgs.slice(1).map((m) => m.msg)).toEqual(["two", "three", "four", "five"]);
+  expect(msgs[1]!.msg).toMatch(/^\[Where the person is now: Zhinü; design "[^"]*" \(`rc_filter`\)\.\]\n+two$/);
+  expect(msgs.slice(2).map((m) => m.msg)).toEqual(["three", "four", "five"]);
   expect(msgs.every((m) => m.pid === s!.pid && m.tools === msgs[0]!.tools && m.tools! > 40)).toBe(true);
   expect(s!.argv).toEqual(expect.arrayContaining(["-p", "--input-format", "stream-json", "--strict-mcp-config", "--permission-prompts", "host", "--permission-mode", "auto", "--allowedTools", "mcp__zhinu"]));
   expect(s!.argv).not.toContain("--resume");
@@ -107,9 +113,9 @@ it("runs one Claude Code process for a whole chat, with Zhinü's tools and its i
       void c.call("chat.stop", {});
     }
   });
-  expect(slow.map((e) => e.type)).toEqual(["tool_call", "tool_result", "text", "done"]); // no error for the interrupted turn
+  expect(slow.map((e) => e.type)).toEqual(["tool_call", "tool_result", "text", "by", "done"]); // no error for the interrupted turn
   expect(entries().some((e) => e.interrupt)).toBe(true);
-  expect((await ask(c, "after stop")).at(-2)).toEqual({ type: "text", text: "Done (sess-1)." });
+  expect((await ask(c, "after stop")).findLast((e) => e.type === "text")).toEqual({ type: "text", text: "Done (sess-1)." });
   expect(starts()).toHaveLength(1);
 
   // Another model is another actor: the process is replaced.

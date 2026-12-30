@@ -23,7 +23,7 @@
  * over. The record goes to `_kb/migrations/`. Idempotent; symbolic links are never followed. `dryRun`: the plan only.
  */
 import { createHash } from "node:crypto";
-import { lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { checkPlanned, inFolder, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmdirSync, unlinkSync, writeFileSync } from "./confined-fs.ts";
 import { basename, dirname, join } from "node:path";
 import { BACKUPS_DIR, CHAT_ATTACHMENTS_DIR, CHAT_CHATS_DIR, CHAT_DIR, CHAT_INDEX_PATH, CHAT_INDEX_V3, CELL_LAYOUT_KB_VERSION, CHAT_LAYOUT_KB_VERSION, CHAT_TRASH_DIR, CHAT_WHITEBOARDS_DIR, KB_CONFIG_PATH, PROJECTS_DIR } from "@zhinu/kb";
 import { CELL_FILES_KB_VERSION } from "./cell-files.ts";
@@ -173,6 +173,9 @@ const exchanges = (p: string): Exchange[] => {
   }
 };
 
+/** A chat's file as a cell's old index names it: in its folder, or its folder's chats/ or trash/. */
+const CHAT_FILE = /^((trash|chats)\/)?[^/\\]+\.jsonl$/;
+
 /** An index.json's entries, or undefined when it can't be read as one. */
 function indexEntries(raw: string): ChatEntry[] | undefined {
   let idx: { schemaVersion?: number; chats?: ChatEntry[] } | undefined;
@@ -310,7 +313,7 @@ function redo(kb: string, e: PlannedEdit, cur: string): string | undefined {
   return json({ schemaVersion: CHAT_INDEX_V3, chats: [...now, ...add] });
 }
 
-export function migrateChatLayout(kb: string, opts: { dryRun?: boolean; now?: string; by?: string; /** tests only */ _crashAfter?: number } = {}): ChatLayoutMigration {
+function migrateChatLayoutIn(kb: string, opts: { dryRun?: boolean; now?: string; by?: string; /** tests only */ _crashAfter?: number } = {}): ChatLayoutMigration {
   const cfg = readJson<{ kbSchemaVersion?: number }>(join(kb, KB_CONFIG_PATH));
   const from = Number(cfg?.kbSchemaVersion ?? 1);
   const base: ChatLayoutMigration = { already: true, from, to: from, moved: [], rewritten: [], chats: {}, whiteboards: {}, left: [] };
@@ -350,6 +353,7 @@ export function migrateChatLayout(kb: string, opts: { dryRun?: boolean; now?: st
     return n;
   };
   const move = (fromRel: string, toDir: string, name: string) => {
+    checkPlanned(kb, fromRel);
     const n = free(toDir, name);
     moves.push({ from: fromRel, to: `${toDir}/${n}`, ...(n !== name ? { renamed: "taken" } : {}) });
     return n;
@@ -368,7 +372,7 @@ export function migrateChatLayout(kb: string, opts: { dryRun?: boolean; now?: st
   for (const place of cellPlaces(kb)) {
     for (const dirRel of place.chats) {
       const dir = join(kb, dirRel);
-      const list = folderEntries(dir);
+      const list = folderEntries(dir), moved = new Set<string>();
       // Images first: a renamed one is rewritten in the chats that name it.
       const images = new Map<string, string>();
       for (const n of entries(join(dir, "attachments"))) {
@@ -381,6 +385,12 @@ export function migrateChatLayout(kb: string, opts: { dryRun?: boolean; now?: st
         if (nn !== n) images.set(`attachments/${n}`, `attachments/${nn}`);
       }
       for (const c of list) {
+        // The index's words: only a chat's file in this very folder. `../` would move any file away (Q0063's review).
+        if (!CHAT_FILE.test(c.file) || moved.has(c.file)) {
+          left.push(`${dirRel}/index.json: the entry ${JSON.stringify(c.file.slice(0, 120))} (not a chat of this folder, or listed twice)`);
+          continue;
+        }
+        moved.add(c.file);
         const src = join(dir, c.file);
         if (!isFile(src)) continue; // listed but gone: its entry is dropped (the server didn't show it either)
         let id = c.id === "transcript" ? `transcript-${idSlug(place.cell)}` : c.id;
@@ -454,4 +464,9 @@ export function migrateChatLayout(kb: string, opts: { dryRun?: boolean; now?: st
   writeAtomic(join(kb, CHAT_LAYOUT_PENDING), json(p));
   const done = applyPlan(kb, p, opts._crashAfter);
   return { ...report, left: done.left, record: done.record };
+}
+
+/** Held to its folder: a path a file made up can't lead out of it (confined-fs.ts). */
+export function migrateChatLayout(...a: Parameters<typeof migrateChatLayoutIn>): ReturnType<typeof migrateChatLayoutIn> {
+  return inFolder(a[0], () => migrateChatLayoutIn(...a));
 }

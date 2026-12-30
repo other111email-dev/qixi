@@ -8,6 +8,7 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { type Actor, ADDON_IDS, connectSession } from "@zhinu/core";
 import { addonsOn, coreOnly } from "./features.ts";
+import { leavesRow } from "./account-menu.ts";
 
 const RPC = `ws://localhost:${process.env["ZHINU_E2E_PORT"] ?? 5190}/rpc`;
 const ben: Actor = { kind: "human", id: "Ben" };
@@ -24,7 +25,7 @@ async function settings(page: Page, section?: string): Promise<Locator> {
 async function open(page: Page) {
   await page.goto("/?design=fixture/rc_filter");
   await expect(page.locator(".conn-live")).toBeVisible();
-  await expect(page.locator('.app[data-design="fixture/rc_filter"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.app:is([data-design="fixture/rc_filter"], [data-design="rc_filter"])')).toBeVisible({ timeout: 15_000 });
 }
 
 test("header buttons follow the add-ons; Settings turns one on and off; agents ask first", async ({ page }) => {
@@ -36,10 +37,10 @@ test("header buttons follow the add-ons; Settings turns one on and off; agents a
     for (const name of ["Simulate", "Chat", "Settings", "Library"]) await expect(page.getByRole("button", { name, exact: true })).toBeVisible();
     // One design's windows open from Items, not the bar, with their add-ons on or off (batch 23 item 4, D0440).
     for (const name of ["BOM table", "Layout viewer", "Faults", "Interconnect table"]) await expect(page.getByRole("button", { name, exact: true }), name).toHaveCount(0);
-    for (const [name, id] of [["Lab", "lab"], ["What leaves this computer: open the session map in Settings", "session-map"]] as const) {
-      // The connection pill's name ends with the marker's words (batch 26 d5a): "Ben, local. What leaves …".
-      await expect(page.getByRole("button", { name: id === "lab" ? name : new RegExp(`${name}$`), exact: id === "lab" }), name).toHaveCount(addonsOn(id) ? 1 : 0);
-    }
+    await expect(page.getByRole("button", { name: "Lab", exact: true })).toHaveCount(addonsOn("lab") ? 1 : 0);
+    // What leaves this computer is a row of the account's menu (Qixi Q0291).
+    await expect(await leavesRow(page)).toHaveCount(addonsOn("session-map") ? 1 : 0);
+    await page.keyboard.press("Escape");
     // Units and bring-up have no windows, on or off: they are chat commands and a card (D0148).
     for (const name of ["Units", "Bring-up"]) await expect(page.getByRole("button", { name, exact: true }), name).toHaveCount(0);
 
@@ -52,6 +53,15 @@ test("header buttons follow the add-ons; Settings turns one on and off; agents a
 
     // The layout add-on has no window of its own any more: it is the board view's editor (D0260).
     const toggle = panel.getByRole("button", { name: /^Layout editor: (on|off)$/ });
+    const parasitics = panel.getByRole("button", { name: /^Board parasitics: (on|off)$/ });
+    if (addonsOn("parasitics")) {
+      // Board parasitics (D0535) needs it: disabled, and the page says why, until that is off.
+      await expect(toggle).toBeDisabled();
+      await expect(panel.locator('[data-feature="layout"]')).toContainText("Stays on while Board parasitics is on.");
+      await parasitics.click();
+      await expect(parasitics).toHaveAttribute("aria-pressed", "false");
+      await expect(panel.locator('[data-feature="layout"]')).not.toContainText("Stays on while");
+    }
     if (addonsOn("layout")) {
       await toggle.click();
       await expect(page.locator(".toast")).toContainText("Layout editor off");
@@ -65,7 +75,6 @@ test("header buttons follow the add-ons; Settings turns one on and off; agents a
     await expect(c.call("layout.get", {})).resolves.toBeTruthy();
 
     // An agent asks to turn the session map on (or off): it waits for Allow under Settings → Agents ask.
-    const map = page.getByRole("button", { name: "What leaves this computer: open the session map in Settings" });
     const wasOn = addonsOn("session-map");
     const bot = await connectSession(RPC, agent, WebSocket as never);
     const asked = bot.call("features.set", { id: "session-map", on: !wasOn, why: "to show who is connected" });
@@ -76,7 +85,8 @@ test("header buttons follow the add-ons; Settings turns one on and off; agents a
     await expect(ask).toContainText("to show who is connected");
     await ask.getByRole("button", { name: "Allow" }).click();
     await asked;
-    await expect(map).toHaveCount(wasOn ? 0 : 1);
+    await expect(await leavesRow(page)).toHaveCount(wasOn ? 0 : 1);
+    await page.keyboard.press("Escape");
     bot.close();
   } finally {
     // Back to how this run started (dependents first when turning off).
@@ -101,6 +111,7 @@ test("core only: an add-on's files show as kept while it is off", async ({ page 
     await open(page);
     const files = page.getByRole("button", { name: "Show files" });
     if ((await files.getAttribute("aria-pressed")) !== "true") await files.click();
+    await page.locator('[data-files-tab="files"]').click();
     const product = page.locator('.tree-group[data-root="product"]');
     for (const name of ["production", "units", "E2E-OFF-1"]) {
       const folder = product.locator(".tree-dir", { hasText: new RegExp(`^. ${name}$`) }).first();
@@ -148,7 +159,9 @@ test("All off and All on (D0138): every add-on at once, the core stays; leaves t
     expect(on.all).toBe(true);
     expect([...on.on].sort()).toEqual([...ADDON_IDS].sort());
 
-    // Turning one off afterwards leaves "all" (the rest stay on).
+    // Turning one off afterwards leaves "all" (the rest stay on). Layout editor only once Board parasitics, which needs it, is off.
+    await panel.getByRole("button", { name: /^Board parasitics: on$/ }).click();
+    await expect(panel.getByRole("button", { name: /^Board parasitics: off$/ })).toBeVisible();
     await panel.getByRole("button", { name: /^Layout editor: on$/ }).click();
     await expect(panel.getByRole("button", { name: /^Layout editor: off$/ })).toBeVisible();
     await expect(allOn).toBeEnabled();
@@ -170,7 +183,7 @@ test("every section of Settings works; search; the key strip switch; who each se
     await open(page);
     const panel = await settings(page);
     const tabs = panel.getByRole("tab");
-    await expect(tabs).toHaveText([/^Add-ons/, /^Agents ask/, "Chat and models", "Parts policy", "Python", "Agents", "Hotkeys", "Display", "Plot", "Companion", "Knowledge base", "People and devices", "Session map", "Usage", "About"]);
+    await expect(tabs).toHaveText([/^Add-ons/, /^Agents ask/, "Chat and models", "Parts policy", "Python", "Agents", "Hotkeys", "Display", "Plot", "Companion", "Knowledge base", "Your account", "People and devices", "Session map", "Usage", "About"]);
 
     // Search: by the words of a setting, not only the section's name.
     const search = panel.getByRole("searchbox", { name: "Search settings" });

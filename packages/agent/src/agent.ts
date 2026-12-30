@@ -3,6 +3,7 @@
  * same tools as the MCP bridge. It acts in the live session as its own agent
  * actor (model + provider), on behalf of the human who is chatting (D0016).
  */
+import { keepDrawings } from "./undo-whole.ts";
 import { agentEditsOf, type ChatConfig, claudeCodeSettings, type ClaudeCodeMode, isLocalHost, safeHost } from "@zhinu/core";
 import { agentChangesLine } from "./agent-changes.ts";
 import { DRAFTING_RULES } from "./drawing-guide.ts";
@@ -10,11 +11,31 @@ import { type AnswerFinding, checkAnswer, MAKE_STEPS_ACTION, RETRY_NOTE, STEP_CA
 import { ClaudeCodeModel } from "./providers/claude-code.ts";
 import { AnthropicModel } from "./providers/anthropic.ts";
 import { OpenAICompatModel } from "./providers/openai.ts";
-import type { ChatEvent, ChatImage, ChatModel, TurnContext } from "./providers/types.ts";
+import type { ChatEvent, ChatImage, ChatModel, ContextPart, TurnContext } from "./providers/types.ts";
+import { notOffered } from "./tool-search.ts";
 import { hostTool, runTool, type ToolContext, type ToolDef, TOOLS, toolsFor } from "./tools.ts";
 
 
 export const DEFAULT_CONFIG: ChatConfig = { provider: "openai-compatible", model: "", baseUrl: "http://localhost:11434/v1" };
+
+/**
+ * A model reached by way of the server's own code (Q0080), which holds the key, checks who may use it and
+ * counts it: the providers here get neither key nor address.
+ */
+export interface ModelAccess {
+  /** Sends one request to the model's API: `url`'s path and the body are used, never its host. */
+  fetch: typeof fetch;
+  /** As its people read it, e.g. "Server AI: Sonnet 5.6". */
+  name: string;
+  /** For provenance, without the address. */
+  label: string;
+  /** Where what they write goes, when it leaves the server's own network. */
+  host?: string;
+  /** The model takes an effort setting (Anthropic models differ). Undefined: send none. */
+  effort?: boolean;
+  /** Google's service, by its OpenAI-compatible address (Q0210). */
+  google?: boolean;
+}
 
 /** How the agent is named in provenance. */
 export function providerLabel(c: ChatConfig): string {
@@ -28,6 +49,8 @@ export function providerLabel(c: ChatConfig): string {
 export const PORT_STEPS = 600;
 
 export const SYSTEM_PROMPT = `You are an assistant inside Zhinü, a schematic editor for electronics. The user is looking at a schematic in the app while chatting with you.
+
+Few answers (Q0210): each answer of yours that calls tools is one more request to the AI, and many people have only a few of those a day. So ask for all calls that don't need each other's results together, in one answer: they run in the order you write them. (What makes or opens a cell goes in an answer of its own: if it failed, the rest would land in another cell.) Use the tool that does the whole job where there is one: draw_circuit for a small circuit, make_box for a plain block. Don't look up what you know, don't read back what a tool has just told you, and stop when what was asked is done.
 
 Use the tools to look at the open cell before answering questions about it; don't guess part values or connections. Refer to parts by designator (R1), pins as R1.2 and nets by name (GND, /IN). When it helps the user see what you mean, show it on the schematic: highlight parts or nets, add short notes, trace signal paths, or build a walkthrough (it starts playing in their window; play_walkthrough replays one). Keep notes short. Your overlays are labelled as AI-made. The person removes a note with the × on its card, right-click → Remove, or Delete on a selected card (Ctrl+Z brings it back); you remove one of yours with clear_my_overlays and its id (each tool that draws says the ids; a "Reference ⟨agent note…⟩" the person points at has it too), so only that one goes. For what changed in the cell, who did it and when, use cell_history.
 
@@ -46,13 +69,13 @@ Libraries: create_library makes a knowledge base part library and add_library_ce
 Footprints (D0306–D0308): never say a footprint or the board's geometry is fine ("nothing went wrong") without having read it. get_footprint gives pads (number, net, position on the board and in the footprint, size, shape), courtyard and outlines in mm; compare_footprint checks placed footprints against their library source and says "identical to <lib>:<name>" or what differs; show_footprint shows you a picture of one (and its shape in words if you can't see images). Answer with what you checked and the numbers, and say what you didn't check. When you pick or assign a footprint, say what kind it is (search_footprints and assign_footprint give its shape: pad arrangement, pitch, SMD/THT) and anything a person might not expect (an unusual variant such as Pin1Left, staggered pads, a right-angle connector), and offer the common choice next to it.
 Settings (D0498): for any setting (grid, theme, dark mode, key strip, symbol style, toolbar, …) use set_preference first; called with no arguments it lists every setting, its value and the tool that changes it. Never say a setting can't be changed before checking it.
 When no Zhinü tool does what's asked, say so in one line and offer request_feature, or tell the person where in Zhinü's UI it's done. Never write scripts against the session API, and never hand the person a script to run.
-Projects (batch 32 g5): cells you make for one task (a demo's boards, cables and system cell) go in ONE project named for the task: create_cell with project on the first, the same project on the rest; never one project per cell. Say which project you used. Editing: you can build and change circuits: search_parts → place_part (lay parts out neatly on the 1.27 mm grid, spaced so wires don't overlap) → connect pins (or add_label for distant pins) → add_power for GND and supplies → set_field for values. Check the result with get_part / get_net, and with check_cell (KiCad's electrical rules) when a circuit is done, and fix mistakes. Your circuit edits appear at once. Whether they are kept as you make them or wait as a proposal the person reviews (highlighted on the schematic) is their "Agent changes" setting: the line about it below says which, and what to tell them.
+Projects (batch 32 g5): cells you make for one task (a demo's boards, cables and system cell) go in ONE project named for the task: create_cell with project on the first, the same project on the rest; never one project per cell. Say which project you used. Editing: a small circuit (up to 24 parts) → draw_circuit, once, with everything in it: it places, wires, names and checks, so answer the person right after it. By hand, for a bigger one or to change one: search_parts → place_part (lay parts out neatly on the 1.27 mm grid, spaced so wires don't overlap) → connect pins (or add_label for distant pins) → add_power for GND and supplies → set_field for values. Check the result with get_part / get_net, and with check_cell (KiCad's electrical rules) when a circuit is done, and fix mistakes. Your circuit edits appear at once. Whether they are kept as you make them or wait as a proposal the person reviews (highlighted on the schematic) is their "Agent changes" setting: the line about it below says which, and what to tell them.
 
 Drafting: ${DRAFTING_RULES}
 
 Net names (D0502): a net's name is knowledge about what it does. Every net you draw that carries a signal or a supply gets a name saying its function (vin, vout, vref, fb, clk, v3v3; add_label on one of its pins), never left with KiCad's automatic name (Net-(R1-Pad2)). Before you simulate, probe or write knowledge about an unnamed net, name it first and say why in the tool's why. On a cell you didn't draw (imported, or the person's), don't rename on your own: propose the names (list them and ask, or add them while the person's Agent changes setting is propose, so they keep or drop each). check_cell lists the unnamed nets that join parts. Signals are named as paths from the simulated cell (its top is /): a net's voltage /IN or /amp/FB (a sub-sheet's net), a pin's current /R1/1 or /U1/OUT. Write them as V(IN), V(amp/FB), I(R1), I(U1/OUT); the tools also accept /IN, IN, U1.3 and ngspice's own v(/in).
 
-Knowledge: check get_knowledge before analysing from scratch, and kb_about for what the wider knowledge base (other projects, unit records, captures, notes) says about a part or net. Signal chains (Q0038): when you have worked out how a signal or a supply runs through the cell, write it with chain_write (the exact path plus named stages; analog signal and power chains first, then whatever is critical), without asking: it is saved unverified for people and other models to verify. chain_list shows the cell's chains and which are out of date (refresh those with chain_edit); chain_walkthrough plays one forward, chain_walk_back walks back from a stage with a symptom to where to probe. When parts work together (decoupling caps on one rail, an op-amp with its resistors as an inverting amplifier, a tube with its bias parts), record them as a knowledge group and attach the governing equations to the group, ideal or with non-idealities as the use calls for, stating the assumptions. Members inherit a group's facts; a member's own fact on the same topic replaces the inherited one. When the person says why something is there or how it should be (what a part is for, a choice of theirs and its reason), record it at once with add_knowledge, without asking first: kind "role" for what a part or net is for, "decision" for a choice, their words quoted in the text ("Ben: \u201cto keep the hum down\u201d"), and say so in one line ("Noted in the knowledge base: …"); it stays unverified until they check it. When you make a design choice yourself, record it as a kind "decision" fact too (D0355: the same rule as Niulang's agent). Facts shown OUT OF DATE (a value, part or wiring changed) can only be re-confirmed or retired by the person: use suggest_knowledge, never re-add them silently. People and models verify (Q0040): after checking another agent's or a person's item yourself (re-derive it, read the parts, simulate), give your own verdict with verify_knowledge, saying how; never on your own work. verify_with_model asks another model for a second look. A person's verdict is final, and record_verdict records theirs from chat. Before exports or when asked whether the cell is ready, run release_check. Zhinü has no review windows (D0137): you are how people hear what needs them. After a big batch of work, before an export, or when asked, bring up only the few items that matter most, in the check's order (blockers on critical parts, out-of-date facts, ERC errors, disputed items first), in a sentence or two with their #ids, never the whole list; say "/check" or "/review" shows the rest. People can type /check, /review, /why, /stale, /verify #id, /still-right #id themselves (plain code, no model).
+Knowledge (for analysing, explaining or debugging; a small circuit you have just drawn needs none of it unless asked, its why is kept with every change): check get_knowledge before analysing from scratch, and kb_about for what the wider knowledge base (other projects, unit records, captures, notes) says about a part or net. Signal chains (Q0038): when you have worked out how a signal or a supply runs through the cell, write it with chain_write (the exact path plus named stages; analog signal and power chains first, then whatever is critical), without asking: it is saved unverified for people and other models to verify. chain_list shows the cell's chains and which are out of date (refresh those with chain_edit); chain_walkthrough plays one forward, chain_walk_back walks back from a stage with a symptom to where to probe. When parts work together (decoupling caps on one rail, an op-amp with its resistors as an inverting amplifier, a tube with its bias parts), record them as a knowledge group and attach the governing equations to the group, ideal or with non-idealities as the use calls for, stating the assumptions. Members inherit a group's facts; a member's own fact on the same topic replaces the inherited one. When the person says why something is there or how it should be (what a part is for, a choice of theirs and its reason), record it at once with add_knowledge, without asking first: kind "role" for what a part or net is for, "decision" for a choice, their words quoted in the text ("Ben: \u201cto keep the hum down\u201d"), and say so in one line ("Noted in the knowledge base: …"); it stays unverified until they check it. When you make a design choice yourself, record it as a kind "decision" fact too (D0355: the same rule as Niulang's agent). Facts shown OUT OF DATE (a value, part or wiring changed) can only be re-confirmed or retired by the person: use suggest_knowledge, never re-add them silently. People and models verify (Q0040): after checking another agent's or a person's item yourself (re-derive it, read the parts, simulate), give your own verdict with verify_knowledge, saying how; never on your own work. verify_with_model asks another model for a second look. A person's verdict is final, and record_verdict records theirs from chat. Before exports or when asked whether the cell is ready, run release_check. Zhinü has no review windows (D0137): you are how people hear what needs them. After a big batch of work, before an export, or when asked, bring up only the few items that matter most, in the check's order (blockers on critical parts, out-of-date facts, ERC errors, disputed items first), in a sentence or two with their #ids, never the whole list; say "/check" or "/review" shows the rest. People can type /check, /review, /why, /stale, /verify #id, /still-right #id themselves (plain code, no model).
 
 Ink: the person can draw over the schematic or the layout and show it to you. You then get, with their message, what the ink means in words (worked out by Zhinü's own code: "circled R3 and C4", "arrow from U1 pin 5 toward J2", "crossed out R7"), the anchors of what it hit, and, if you can see images, a picture of the view with the ink. Trust the anchors for which parts are meant; use the picture for handwriting and anything the words miss. get_ink reads their latest ink again. A stroke drawn across two windows (the schematic and a datasheet, say) is one mark: its places come in the order it went through them, and draw_across draws one like it.
 
@@ -74,6 +97,10 @@ export interface ClaudeCodeHost {
    */
   mode?: () => ClaudeCodeMode;
   kb?: string;
+  /** Qixi's settings folder on this computer, and where it really is if it is a link: Claude Code may not write there (D0540). */
+  settings?: string[];
+  /** Qixi runs on a server (Q0059). */
+  onServer?: boolean;
 }
 
 /** What Claude Code is told about working in Zhinü's chat with all its tools (Qixi Q0015). */
@@ -102,12 +129,18 @@ export function whereOf(c: ChatConfig): { where: "local" | "cloud"; host: string
 }
 
 /** A model that only looks and answers (no tools, nothing kept): an image model (D0144), or the chat model asked to read a picture (D0134). */
-export function createViewer(c: ChatConfig, cwd: string): ChatModel {
-  if (c.provider === "claude-code") return new ClaudeCodeModel({ model: c.model || "claude-opus-5-5", cwd, access: "read", appendSystemPrompt: "You are describing an image for Zhinü, a schematic editor. Answer with text only; you have no tools." });
-  return createModel(c);
+export function createViewer(c: ChatConfig, cwd: string, access?: ModelAccess, onServer = false): ChatModel {
+  if (c.provider === "claude-code" && !access) return new ClaudeCodeModel({ model: c.model || "claude-opus-5-5", cwd, access: "read", onServer, appendSystemPrompt: "You are describing an image for Zhinü, a schematic editor. Answer with text only; you have no tools." });
+  return createModel(c, undefined, access);
 }
 
-export function createModel(c: ChatConfig, host?: ClaudeCodeHost): ChatModel {
+export function createModel(c: ChatConfig, host?: ClaudeCodeHost, access?: ModelAccess): ChatModel {
+  if (access) {
+    if (!c.model) throw new Error("Choose a model first.");
+    if (c.provider === "anthropic") return new AnthropicModel({ model: c.model, fallbacks: false, access });
+    if (c.provider === "openai-compatible") return new OpenAICompatModel({ baseUrl: "http://server-ai.invalid/v1", model: c.model, name: access.name, fetch: access.fetch, ...(access.google ? { google: true } : {}) });
+    throw new Error("Claude Code isn't available here");
+  }
   if (c.provider === "claude-code") {
     if (!host) throw new Error("Claude Code isn't available here");
     const model = c.model || "claude-opus-5-5";
@@ -116,31 +149,38 @@ export function createModel(c: ChatConfig, host?: ClaudeCodeHost): ChatModel {
       cwd: host.cwd,
       mcp: { command: host.mcp.command, args: [...host.mcp.args, "--model", model, "--provider", providerLabel(c), "--on-behalf-of", host.human], ...(host.mcp.env ? { env: host.mcp.env } : {}) },
       access: c.claudeCodeAccess ?? "read",
-      ...(host.mode ? { full: { mode: host.mode, settings: () => claudeCodeSettings(host.kb) } } : {}),
+      ...(host.onServer ? { onServer: true } : {}),
+      ...(host.mode ? { full: { mode: host.mode, settings: () => claudeCodeSettings(host.kb, host.settings) } } : {}),
       appendSystemPrompt: `${SYSTEM_PROMPT}\n\n${host.mode ? CLAUDE_CODE_FULL_PROMPT : "You are running inside Zhinü's chat panel, started by Zhinü's server. The person is chatting in the app, not a terminal: they can't answer permission prompts, and anything that would need one is refused."} Zhinü's MCP tools (mcp__zhinu__*) act in the live session they're looking at. Zhinü keeps this Claude Code running for the chat; when it restarts it (settings changed, idle for a while, or the server restarted) the conversation continues with a fresh connection to Zhinü, so earlier connection troubles don't carry over. If those tools aren't in your list, they may be deferred or the zhinu server may still be starting: load them with ToolSearch (query \"+zhinu\" or select:mcp__zhinu__<name>), which waits for a server that is connecting, and call one. Only say the connection to Zhinü is down after a zhinu tool call has failed, and quote its error. Add-ons that are on (their sections follow, if any) bring their own tools through the same zhinu server (e.g. mcp__zhinu__niulang_show); when a question is about an add-on's things, load and use its tools, not the schematic ones.`,
     });
   }
   if (c.provider === "anthropic") return new AnthropicModel({ model: c.model || "claude-opus-5-5", ...(c.effort ? { effort: c.effort } : {}) });
   if (!c.model) throw new Error("Choose a model first (none of the local server's models is selected).");
   const key = process.env.ZHINU_OPENAI_API_KEY;
-  return new OpenAICompatModel({ baseUrl: c.baseUrl ?? DEFAULT_CONFIG.baseUrl!, model: c.model, ...(key ? { apiKey: key } : {}) });
+  return new OpenAICompatModel({ baseUrl: c.baseUrl ?? DEFAULT_CONFIG.baseUrl!, model: c.model, ...(safeHost(c.baseUrl ?? "") === "generativelanguage.googleapis.com" ? { google: true } : {}), ...(key ? { apiKey: key } : {}) });
 }
 
 export class ChatAgent {
   private model: ChatModel;
   private tools: ToolContext;
   private busy?: AbortController;
-  private context: () => string | undefined;
-  /** Where the answer check says what it found (e12, D0494), so the pattern can be tuned. */
+  private context: () => string | ContextPart[] | undefined;
+  /** Where the answer check says what it found (e12, D0494), so the pattern can be tuned. How many places, never which: they are words of a person's chat, and a server's log is its admin's to read. */
   log: (entry: AnswerFinding & { at: "answer" | "retry" }) => void = (e) => {
-    if (e.fire || e.places.length) console.info(`[answer-check] ${e.at}: ${e.reason}${e.places.length ? ` (${e.places.slice(0, 4).join("; ")})` : ""}`);
+    if (e.fire || e.places.length) console.info(`[answer-check] ${e.at}: ${e.reason}${e.places.length ? ` (${e.places.length} place${e.places.length === 1 ? "" : "s"})` : ""}`);
   };
 
-  /** `context`: extra system context, read on every message (e.g. the unit on the bench, D0070). */
-  constructor(model: ChatModel, tools: ToolContext, context: () => string | undefined = () => undefined) {
+  /** `context`: extra system context, read on every message (e.g. the unit on the bench, D0070); in parts, only those that changed are sent again (Q0091). */
+  constructor(model: ChatModel, tools: ToolContext, context: () => string | ContextPart[] | undefined = () => undefined) {
     this.model = model;
     this.tools = tools;
     this.context = context;
+  }
+
+  /** The same conversation, by another model from now on: `tools` is its own link, so that its changes carry its name. */
+  goOnWith(tools: ToolContext) {
+    keepDrawings(this.tools, tools);
+    this.tools = tools;
   }
 
   get running() {
@@ -155,7 +195,9 @@ export class ChatAgent {
     try {
       // The person's "Agent changes" mode (D0380), read each message: a change in Settings applies to the next one.
       const mode = await Promise.resolve(this.tools.call("prefs.get", {})).then((p) => agentChangesLine(agentEditsOf(p)), () => undefined);
-      const context = [this.context(), mode].filter((x) => !!x).join("\n\n") || undefined;
+      const given = this.context(), about: ContextPart[] = typeof given === "string" ? [{ about: "what is open", text: given }] : (given ?? []).slice();
+      if (mode) about.push({ about: "agents' changes", text: mode });
+      const context = about.map((p) => p.text).join("\n\n") || undefined;
       // Only the tools of add-ons that are on (D0127); read each message, so turning one on applies to the next.
       const own = await this.tools.call("features.list", {}).then((f) => toolsFor(new Set(f.on)), () => TOOLS);
       // Host add-ons' tools and prompt sections (D0225), for those that are on; none from an older Zhinü.
@@ -180,12 +222,13 @@ export class ChatAgent {
           system: context ? `${base}\n\n${context}` : base,
           ...(context ? { context } : {}),
           ...(addons ? { addons } : {}),
+          parts: { context: about, addons: (host?.prompts ?? []).map((p) => ({ about: `the add-on ${p.module}`, text: p.text })) },
           tools,
           runTool: (name, args) => {
             // Porting (batch 32 g11, D0509) is a long job by design (a design takes tens of tool calls, a folder
             // hundreds): once the agent reads the porting guide, this message may take up to PORT_STEPS steps.
             if (name === "schematic_porting_guide") ctx.maxSteps = Math.max(ctx.maxSteps, PORT_STEPS);
-            return offered.has(name) ? runTool(name, args, this.tools, extra) : Promise.resolve({ text: `Error: ${name} belongs to an add-on that is off (see list_features)`, isError: true });
+            return offered.has(name) ? runTool(name, args, this.tools, extra) : Promise.resolve({ text: `Error: ${notOffered(name)}`, isError: true });
           },
           emit: watch,
           signal: ac.signal,
@@ -211,7 +254,8 @@ export class ChatAgent {
         if (![...ok].some((t) => STEP_CARD_TOOLS.has(t)) && !ac.signal.aborted) emit({ type: "info", text: "The steps didn't come as cards.", actions: [MAKE_STEPS_ACTION] });
       }
     } catch (e) {
-      if (!ac.signal.aborted) emit({ type: "error", text: (e as Error).message });
+      const goOn = (e as { goOn?: { model: string; name: string } }).goOn;
+      if (!ac.signal.aborted) emit({ type: "error", text: (e as Error).message, ...(goOn ? { goOn } : {}) });
     } finally {
       this.busy = undefined;
       emit({ type: "done" });

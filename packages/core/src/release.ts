@@ -18,6 +18,7 @@
  * It warns; exports are only stopped when a person set `release.block` (PLAN §5.13).
  */
 import { type CellRowsTable, checkCellTable, schematicRefs } from "./cell-table.ts";
+import { configChecks, isSimulationOnly } from "./config-bom.ts";
 import { computeNetlist, type NetlistResult } from "./connectivity.ts";
 import { refOfSymbol } from "./enrich.ts";
 import { runErc } from "./erc.ts";
@@ -107,11 +108,16 @@ export function systemReleaseItems(problems: SystemProblem[]): ReleaseItem[] {
  */
 /** The cell's table (Qixi Q0007): every row's parts exist, options offer real cells, part numbers and rows unique. */
 export function tableReleaseItems(project: Project, table: CellRowsTable, cellIds?: ReadonlySet<string>): ReleaseItem[] {
-  return checkCellTable(table, schematicRefs(project), cellIds).map((f) => ({ kind: f.level === "error" ? "table-error" : "table-warning", severity: f.level === "error" ? "blocker" : "warning", text: `Table${f.row ? ` row ${f.row}` : ""}: ${f.message}`, where: f.row ? [f.row] : [] }));
+  const found = checkCellTable(table, schematicRefs(project), cellIds).map((f) => ({ kind: f.level === "error" ? "table-error" : "table-warning", severity: f.level === "error" ? "blocker" : "warning", text: `Table${f.row ? ` row ${f.row}` : ""}: ${f.message}`, where: f.row ? [f.row] : [] }) satisfies ReleaseItem);
+  // Part numbers a Build config keeps that may be another part's (batch 52): what is ordered by them is wrong or can't be told.
+  // The same thing in several configs (one based on another) is one line.
+  const said = new Map<string, string[]>();
+  for (const r of table.rows) if (!isSimulationOnly(table, r.row)) for (const text of configChecks(project, table, r.row)) said.set(text, [...(said.get(text) ?? []), r.row]);
+  return [...found, ...[...said].map(([text, rows]): ReleaseItem => ({ kind: "table-warning", severity: "warning", text: `Table row${rows.length > 1 ? "s" : ""} ${rows.join(", ")}: ${text}`, where: rows }))];
 }
 
 /** `table` (Q0007): the cell's table, when it has one, checked with the rest (and `cellIds`, the knowledge base's, when the host knows them). */
-export function releaseCheck(project: Project, netlist?: NetlistResult, system: SystemProblem[] = [], cells?: ReleaseCells, masked: readonly MaskedPart[] = [], table?: { table?: CellRowsTable; cellIds?: ReadonlySet<string>; /** The table didn't read (a broken `table.jsonl`): a blocker. */ error?: string }): ReleaseReport {
+export function releaseCheck(project: Project, netlist?: NetlistResult, system: SystemProblem[] = [], cells?: ReleaseCells, masked: readonly MaskedPart[] = [], table?: { table?: CellRowsTable; /** The cell as drawn, when `project` is it as a config builds it. */ drawn?: Project; cellIds?: ReadonlySet<string>; /** The table didn't read (a broken `table.jsonl`): a blocker. */ error?: string }): ReleaseReport {
   const n = netlist ?? computeNetlist(project);
   const items: ReleaseItem[] = [];
   const facts = Object.values(project.knowledge ?? {}).filter((f) => !f.retired);
@@ -134,7 +140,7 @@ export function releaseCheck(project: Project, netlist?: NetlistResult, system: 
     const last = p.verification.history.at(-1);
     const what = f ? `fact ${shortId(id)} "${clip(f.text)}"` : g ? `group "${g.name}"` : `${refOfSymbol(project, id)}`;
     const model = last?.kind === "model" ? " (model)" : "";
-    items.push({ kind: "disputed", severity: "blocker", id, text: `Disputed: ${what}${last ? ` (by ${last.by}${model}${last.note ? `: ${last.note}` : last.quote ? `: "${last.quote}"` : ""})` : ""}`, where: f ? whereOf(f.target) : g ? [`group ${g.name}`] : [] });
+    items.push({ kind: "disputed", severity: "blocker", id, text: `Disputed: ${what}${last ? ` (by ${last.by}${model}${last.said ? `, says ${last.said}'s file` : ""}${last.note ? `: ${last.note}` : last.quote ? `: "${last.quote}"` : ""})` : ""}`, where: f ? whereOf(f.target) : g ? [`group ${g.name}`] : [] });
   }
 
   // Unverified AI facts: on critical parts they block, elsewhere they warn.
@@ -182,7 +188,7 @@ export function releaseCheck(project: Project, netlist?: NetlistResult, system: 
 
   items.push(...systemReleaseItems(system));
   items.push(...libraryReleaseItems(project, cells));
-  if (table?.table) items.push(...tableReleaseItems(project, table.table, table.cellIds));
+  if (table?.table) items.push(...tableReleaseItems(table.drawn ?? project, table.table, table.cellIds));
   if (table?.error) items.push({ kind: "table-error", severity: "blocker", text: `Table: ${table.error}`, where: [] });
   for (const m of masked) items.push({ kind: "masked-part", severity: "warning", id: m.uuid, where: [m.reference], text: m.text });
 

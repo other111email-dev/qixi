@@ -3,6 +3,7 @@
  * (no white row), find with pills shared by the windows on a cell, a found pin marked as the pin, Value / Move / Drag off
  * the key strip, drag keeps wires and Ctrl+drag leaves them. Checked through the live session where it can be.
  */
+import { byCell, cellIdNow, cellIdRe, expectCell } from "./cell-id.ts";
 import { existsSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
 import { type Actor, connectSession, type SessionClient } from "@zhinu/core";
@@ -21,13 +22,13 @@ restoreWorkspaceAfter();
 async function open(page: Page, design: string) {
   await page.goto(`/?design=${encodeURIComponent(design)}`);
   await expect(page.locator(".conn-live")).toBeVisible({ timeout: 30_000 });
-  await expect(page.locator(`.app[data-design="${design}"]`)).toBeVisible({ timeout: 30_000 });
-  await expect(page.locator(`.schematic[data-cell="${design}"] canvas.viewer`).first()).toHaveAttribute("data-view", /scale/, { timeout: 30_000 });
+  await expectCell(page, design, 30_000);
+  await expect(page.locator(`.schematic${byCell("data-cell", await cellIdNow(design))} canvas.viewer`).first()).toHaveAttribute("data-view", /scale/, { timeout: 30_000 });
 }
 
 /** The bar of the schematic window on this cell. */
-const barOf = (page: Page, cell: string) => page.locator(`.win-bar[data-kind="schematic"][data-cell="${cell}"]`);
-const schematicOf = (page: Page, cell: string) => page.locator(`.schematic[data-cell="${cell}"]`);
+const barOf = (page: Page, cell: string) => page.locator(`.win-bar[data-kind="schematic"]${byCell("data-cell", cell)}`);
+const schematicOf = (page: Page, cell: string) => page.locator(`.schematic${byCell("data-cell", cell)}`);
 
 async function toPage(page: Page, cell: string, p: { x: number; y: number }) {
   const canvas = schematicOf(page, cell).locator("canvas.viewer").first();
@@ -39,6 +40,7 @@ async function toPage(page: Page, cell: string, p: { x: number; y: number }) {
 test("L7: Schematic opens an empty window whose title is the search; two cells side by side; the page follows the focused one", async ({ page }) => {
   test.skip(!HAS_KICAD_DEMOS, NO_KICAD_DEMOS);
   await open(page, "demo/ecc83");
+  const ecc = await cellIdNow("demo/ecc83"); // nothing here edits it, so it keeps this id
   // No cell pill on the top bar; Schematic and Layout buttons instead.
   await expect(page.locator('button[aria-haspopup="listbox"][aria-label="Cell"]')).toHaveCount(0);
   // Layout is an add-on (D0127): without it there is no Layout button.
@@ -50,7 +52,7 @@ test("L7: Schematic opens an empty window whose title is the search; two cells s
   // here and adds it to the Workspace.
   await search.pressSequentially("rc filt");
   const list = page.locator('[role="listbox"][aria-label="Cells and pages"]');
-  const row = list.locator('[data-value="fixture/rc_filter"]');
+  const row = list.locator(':is([data-value="fixture/rc_filter"], [data-value="rc_filter"])');
   await expect(row).toHaveAttribute("data-section", /^(all|workspace|recent)$/);
   const section = await row.getAttribute("data-section");
   await page.keyboard.press("Enter");
@@ -63,24 +65,24 @@ test("L7: Schematic opens an empty window whose title is the search; two cells s
     const find = page.getByRole("combobox", { name: "Find a cell" });
     await find.click();
     await find.fill("rc_filter");
-    await page.locator('[role="listbox"][aria-label="Find a cell: matches"] [data-value="fixture/rc_filter"]').click();
+    await page.locator('[role="listbox"][aria-label="Find a cell: matches"] :is([data-value="fixture/rc_filter"], [data-value="rc_filter"])').click();
   }
   // The first window kept its cell.
-  await expect(schematicOf(page, "demo/ecc83")).toHaveCount(1);
+  await expect(schematicOf(page, ecc)).toHaveCount(1);
   // Focus follows: Simulate, the chat and the Workspace use the cell of the window last used.
   await schematicOf(page, "fixture/rc_filter").locator("canvas.viewer").click({ position: { x: 8, y: 8 } });
-  await expect(page.locator(".app")).toHaveAttribute("data-design", "fixture/rc_filter", { timeout: 15_000 });
-  await schematicOf(page, "demo/ecc83").locator("canvas.viewer").click({ position: { x: 8, y: 8 } });
-  await expect(page.locator(".app")).toHaveAttribute("data-design", "demo/ecc83", { timeout: 15_000 });
+  await expect(page.locator(".app")).toHaveAttribute("data-design", cellIdRe("fixture/rc_filter"), { timeout: 15_000 });
+  await schematicOf(page, ecc).locator("canvas.viewer").click({ position: { x: 8, y: 8 } });
+  await expect(page.locator(".app")).toHaveAttribute("data-design", ecc, { timeout: 15_000 });
   // The Workspace holds both cells, by name; the title is the hover text (batch 27 e24).
   await page.getByRole("tab", { name: "Workspace" }).or(page.locator(".dv-tab", { hasText: "Workspace" })).first().click();
   await expect(page.locator(".items").getByText("rc_filter", { exact: true }).first()).toBeVisible();
   // The chat's bar names no cell.
   await expect(page.locator(".chat-tab")).not.toContainText("·");
   // The search lists the Workspace's cells with nothing typed, and the old menu's actions.
-  await barOf(page, "demo/ecc83").locator(".win-now").click();
+  await barOf(page, ecc).locator(".win-now").click();
   await expect(page.getByRole("combobox", { name: "Open a cell or page in this window" })).toBeFocused();
-  await expect(list.locator('[data-section="workspace"][data-value="fixture/rc_filter"]')).toHaveCount(1);
+  await expect(list.locator('[data-section="workspace"]:is([data-value="fixture/rc_filter"], [data-value="rc_filter"])')).toHaveCount(1);
   await expect(list.locator('[data-value="__add__"]')).toHaveCount(1);
   await page.keyboard.press("Escape");
   await expect(list).toHaveCount(0);
@@ -101,7 +103,7 @@ test("L7: the title search finds pages: \"sheet 2\" and the path goes up by its 
   // The pill names the page; its list (nothing typed) has the pages above it, page 1 among them (batch 26 d17, D0470).
   await expect(bar.locator(".win-cell-page")).toContainText("page 2");
   await bar.locator(".win-now").click();
-  await page.locator(`[role="listbox"][aria-label="Cells and pages"] [data-value="page:demo/complex_hierarchy:${top}"]`).click();
+  await page.locator(`[role="listbox"][aria-label="Cells and pages"] :is([data-value="page:demo/complex_hierarchy:${top}"], [data-value="page:complex_hierarchy:${top}"])`).click();
   await expect(schematicOf(page, "demo/complex_hierarchy")).toHaveAttribute("data-path", top!);
 });
 
@@ -157,7 +159,7 @@ test("c12, c17: find a pin → a pill, the pin itself selected; the pill's form;
   await page.locator('button.icon[aria-label="Schematic"]').click();
   await expect(page.getByRole("combobox", { name: "Open a cell or page in this window" })).toBeFocused();
   await page.keyboard.type("rc_filter");
-  await page.locator('[role="listbox"][aria-label="Cells and pages"] [data-value="fixture/rc_filter"]').first().click();
+  await page.locator('[role="listbox"][aria-label="Cells and pages"] :is([data-value="fixture/rc_filter"], [data-value="rc_filter"])').first().click();
   await expect(barOf(page, "fixture/rc_filter")).toHaveCount(2);
   await expect(barOf(page, "fixture/rc_filter").nth(1).locator(".win-pill")).toContainText("R1 pin 1");
   // × removes it everywhere.

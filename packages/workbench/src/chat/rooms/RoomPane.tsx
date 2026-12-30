@@ -1,0 +1,456 @@
+/**
+ * A shared room in the chat window (Qixi Q0122; docs/mockups/chat-shared-rooms.html): what people and their agents wrote,
+ * the question whether one's own agent may answer, files as cards, and the box to write in. What others wrote is drawn by
+ * the chat's Markdown, which never makes HTML of it.
+ */
+import { CameraCapture, type CameraVideo } from "../../media/CameraCapture.tsx";
+import { useWebcam } from "../../media/camera.ts";
+import { GENERAL_ROOM, ROOM_LIMITS, type RoomAbout, type RoomFile, roomFileSize, type RoomMessage, type RoomPerson, roomPicture, type RoomSummary, type WhenCalled } from "@zhinu/core";
+import { type CSSProperties, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useStaysAtEnd } from "../stays-at-end.ts";
+import type { ChatRoomsHost } from "../../adapters.ts";
+import { plainError } from "../../plain-error.ts";
+import { when } from "../ChatChats.tsx";
+import { useMenu } from "../use-menu.ts";
+import { openAccount } from "../../account/account-open.ts";
+import { Markdown } from "../Markdown.tsx";
+import { callChoices, callNames, typedCall } from "./call-list.ts";
+import { attach, filmed, type Attached, bytesOf, save } from "./files.ts";
+import { roomBoxes, sendBox, useRoomBox } from "./room-box.ts";
+import { aboutText, NEW_THREAD, readers, type RoomsState } from "./use-rooms.ts";
+
+const PAGE = 50;
+
+const WHEN: { value: WhenCalled; label: string; line: string }[] = [
+  { value: "ask", label: "Ask me first", line: "You say yes to each call. What is written without a call, it may read as information" },
+  { value: "itself", label: "Answers by itself", line: "It uses your own allowance" },
+  { value: "off", label: "Not now", line: "Nobody else can call it, but for those you chose" },
+];
+
+/** One room; the caller gives each its own `key`, so nothing of one is ever seen in another. `narrow`: the window's title has no room to say who reads along. */
+/** `ai`: which AI answers in the person's own chat. It is shown here too, though it doesn't answer in a room (Ben, 2026-12-28: "Please have it show in both"). */
+export function RoomPane({ rooms, room, head, over, narrow, ai, aiList }: { rooms: RoomsState; room: string; head?: ReactNode; over?: ReactNode; narrow?: boolean; ai?: ReactNode; aiList?: ReactNode }) {
+  const { host } = rooms, starting = room === NEW_THREAD;
+  const [read, setRead] = useState<{ room: RoomSummary; messages: RoomMessage[]; more: boolean }>();
+  const [people, setPeople] = useState<RoomPerson[]>([]);
+  const [err, setErr] = useState<string>();
+  const list = useRef<HTMLDivElement>(null);
+  const many = useRef(PAGE), asked = useRef(0), atEnd = useRef(true);
+
+  const look = useCallback(() => {
+    if (starting) return;
+    const n = ++asked.current, seen = (list.current?.ownerDocument ?? document).visibilityState === "visible";
+    host.call("rooms.read", { room, limit: many.current, seen }).then((r) => {
+      if (n !== asked.current) return;
+      setRead(r);
+      if (seen && r.room.fresh === 0) rooms.refresh();
+    }, (e: Error) => n === asked.current && setErr(plainError(e)));
+    host.call("rooms.people", { room }).then((p) => n === asked.current && setPeople(p), () => undefined);
+  }, [host, room, starting, rooms.refresh]);
+  useEffect(() => {
+    look();
+    const off = host.on((r) => r === room && look());
+    // Written while the page was behind others: read now that somebody looks.
+    const doc = list.current?.ownerDocument ?? document, back = () => doc.visibilityState === "visible" && look();
+    doc.addEventListener("visibilitychange", back);
+    return () => {
+      asked.current++;
+      off();
+      doc.removeEventListener("visibilitychange", back);
+    };
+  }, [host, room, look]);
+  useLayoutEffect(() => {
+    const el = list.current;
+    if (el && atEnd.current) el.scrollTop = el.scrollHeight;
+  }, [read]);
+  useStaysAtEnd(list, room);
+  const older = () => {
+    many.current = Math.min(200, many.current + PAGE);
+    const first = read?.messages[0]?.id;
+    if (read && read.messages.length < 200) return look();
+    // Past what is read anew at each change: put in front, as they are.
+    if (first) host.call("rooms.read", { room, before: first, limit: PAGE }).then((r) => setRead((x) => x && { ...x, messages: [...r.messages, ...x.messages], more: r.more }), (e: Error) => setErr(plainError(e)));
+  };
+
+  const discord = read?.room.discord, general = room === GENERAL_ROOM, about = read?.room.about, show = about && host.show?.(about);
+  const mayWrite = starting ? !!rooms.list?.mayStart : read?.room.mayWrite;
+  const me = people.find((p) => p.you);
+  return (
+    <div className="chat" aria-label={starting ? "New thread" : read?.room.title ?? "Shared room"} data-testid="room">
+      {(head || about || narrow || discord) && (
+        <div className="chat-head">
+          {head}
+          {narrow && !about && !discord && <span className="chat-who">Read by {readers(general ? "general" : "thread")}</span>}
+          {discord && <span className="chat-who room-linked" role="note" data-testid="room-discord"><b>Linked with Discord:</b> everybody in #{discord.channel} of {discord.server} reads what is written here.{discord.trouble ? ` ${discord.trouble}.` : ""}</span>}
+          {about && <span className="chat-who">About {aboutText(about)}</span>}
+          {show && <button type="button" className="mini" onClick={show} title={`Shows ${aboutText(about)}`}>Show</button>}
+        </div>
+      )}
+      <div className="chat-middle">
+        {over}
+        {aiList}
+        <div className="chat-list" ref={list} aria-live="polite" onScroll={(e) => { const el = e.currentTarget; atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}>
+          {read?.more && <button type="button" className="mini" onClick={older}>Show older messages</button>}
+          {starting && <div className="msg-info">Everyone in this knowledge base will read this thread. Its first line becomes its title.</div>}
+          {read && !read.messages.length && <div className="msg-info">Nothing here yet. {general ? "Everyone on this server reads what you write here." : ""}</div>}
+          {read?.messages.map((m) => <Message key={m.id} m={m} room={room} host={host} fail={setErr} answered={read.messages.some((x) => x.mine && x.agent && x.at > m.at)} />)}
+          {read?.room.makesRoom && (
+            <div className="msg-info" role="status">
+              {read.room.makesRoom.includes("you") ? "Your oldest messages here" : "Your agent's oldest messages here"}{read.room.makesRoom.length > 1 ? ", and your agent's," : ""} make room for new ones. Keep what you still need somewhere else.{" "}
+              <button type="button" className="mini" onClick={() => void host.call("rooms.mine", { knows: room }).then(look, (e: Error) => setErr(plainError(e)))}>OK</button>
+            </div>
+          )}
+          {err && <div className="msg-error">{err}</div>}
+        </div>
+      </div>
+      {mayWrite ? (
+        <RoomBox key={room} discord={discord} rooms={rooms} room={room} people={people} mayFile={starting || !!read?.room.mayFile} sent={() => { atEnd.current = true; setErr(undefined); }} />
+      ) : read && <div className="msg-info room-readonly">You can read this thread. Writing in it needs the permission Editor.</div>}
+      {(ai || (me?.agent && rooms.list)) && <div className="chat-line" aria-label="Chat settings">{ai}{me?.agent && rooms.list && <WhenMenu mine={rooms.list.whenCalled} listening={!!rooms.list.listening} set={(whenCalled) => void host.call("rooms.mine", { whenCalled }).then(rooms.refresh, (e: Error) => setErr(plainError(e)))} />}</div>}
+    </div>
+  );
+}
+
+function WhenMenu({ mine, listening, set }: { mine: WhenCalled; listening: boolean; set(w: WhenCalled): void }) {
+  const m = useMenu();
+  return (
+    <div className="chat-menu-anchor" ref={m.box}>
+      <button type="button" className="chat-line-item" aria-haspopup="menu" aria-expanded={m.open} title={`When somebody else calls your agent in a shared room.${listening ? " It listens now: a call it may answer reaches it at once" : ""}`} onClick={() => m.setOpen((o) => !o)}>When my agent is called: {WHEN.find((x) => x.value === mine)!.label}{listening ? " · listening" : ""} ▾</button>
+      {m.open && (
+        <div className="chat-menu chat-menu-up chat-menu-right" role="menu" aria-label="When my agent is called">
+          {WHEN.map((x) => <button key={x.value} type="button" role="menuitemradio" aria-checked={x.value === mine} className={x.value === mine ? "on" : ""} onClick={() => { m.setOpen(false); set(x.value); }}><span>{x.label}</span><span className="muted">{x.line}</span></button>)}
+          <button type="button" role="menuitem" onClick={() => { m.setOpen(false); openAccount("agent"); }}><span>Choose who…</span><span className="muted">Single people, and those on Discord: in Your account</span></button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** A person's line breaks stay line breaks, as in the box they typed in; an agent writes Markdown. */
+const lines = (m: RoomMessage) => (m.agent || m.text.includes("```") ? m.text : m.text.replace(/([^\n])\n(?=[^\n])/g, "$1  \n"));
+
+function Message({ m, room, host, fail, answered }: { m: RoomMessage; room: string; host: ChatRoomsHost; fail(e: string): void; answered: boolean }) {
+  const [asking, setAsking] = useState(false);
+  const said = callNames(m).join("\n"), names = useMemo(() => (said ? said.split("\n") : undefined), [said]);
+  const me = m.mine && !m.agent, who = m.agent ? `${m.by}'s agent` : m.by, time = new Date(m.at).toLocaleString();
+  if (m.note) return <div className="msg-info" data-message={m.id} title={time}>{m.text}</div>;
+  const from = !me && (
+    <div className="room-from" style={{ "--person": `var(--person-${m.colour})` } as CSSProperties}>
+      <span className="person-dot" /><b>{who}</b>{m.left && <span className="room-tag" title="Whoever has this name now is somebody else">no longer here</span>}{m.discord && <span className="room-tag" title={m.is ? `Written in Discord by ${m.is.name}, whose account there is linked` : "Written in Discord, by somebody who isn't signed in here"}>{m.is ? `${m.is.name}, from Discord` : "from Discord"}</span>}{m.edited && <span className="muted">edited</span>}{m.agent && <span className="room-tag">agent · {m.agent.program}</span>}<span className="muted" title={time}>{when(m.at)}</span>
+    </div>
+  );
+  if (m.removed) return <div>{from}<div className="msg-info">{me ? "You took this message back." : "Taken back."}</div></div>;
+  const call = m.calls?.find((c) => c.you && c.agent && !m.mine);
+  const answer = (allow: boolean) => void host.call("rooms.answer", { room, message: m.id, allow }).catch((e: Error) => fail(plainError(e)));
+  // Before the person says yes they see it letter for letter: Markdown has words it doesn't draw (comments, unused links).
+  const raw = call?.state === "waiting";
+  const files = m.files?.length ? <Files files={m.files} room={room} host={host} mine={!!me} raw={raw} /> : null;
+  const quote = m.quote && <div className="muted room-quote">{m.quote}</div>;
+  const text = m.text && (raw ? <pre className="msg room-raw">{m.text}</pre> : <Markdown className={me ? "msg msg-user" : "msg"} text={lines(m)} {...(names ? { names } : {})} />);
+  const more = m.mayRemove && (asking ? (
+    <span className="room-more on">Take it back, words and files?{" "}
+      <button type="button" className="mini primary" onClick={() => void host.call("rooms.remove", { room, message: m.id }).catch((e: Error) => fail(plainError(e)))}>Take it back</button>{" "}
+      <button type="button" className="mini" onClick={() => setAsking(false)}>Keep it</button>
+    </span>
+  ) : <button type="button" className="mini room-more" onClick={() => setAsking(true)}>Take back</button>);
+  const waits = m.mine && (m.calls ?? []).filter((c) => c.agent && !c.you && c.state !== "yes");
+  return (
+    <div className={`room-msg${me ? " mine" : ""}`} data-message={m.id} title={me ? time : undefined}>
+      {from}
+      {me ? <>{files}{text}</> : <>{quote}{text}{m.helpers?.length ? (
+        <details className="tool" open={raw}><summary>✓ {m.helpers.length} helper{m.helpers.length === 1 ? "" : "s"} worked on this</summary>{m.helpers.map((h, i) => <div key={i}>{h}</div>)}</details>
+      ) : null}{files}</>}
+      {waits && waits.length > 0 && <div className="muted room-note">{waits.map((c) => (c.state === "waiting" ? `${c.name}'s agent answers only if ${c.name} says yes.` : c.state === "no" ? `${c.name} said not now.` : `${c.name} lets nobody call their agent now.`)).join(" ")}</div>}
+      {me && m.calls?.some((c) => c.you && c.follow) && <div className="muted room-note">Your agent gets this too, since it just answered you here.</div>}
+      {more}
+      {call?.state === "waiting" && (
+        <div className="chat-permission" role="group" aria-label={`${who} calls your agent`}>
+          <div className="chat-permission-head"><b>{who} calls your agent</b></div>
+          <div>Let it answer here? Above is exactly what it gets{m.files?.length ? ", with the files" : ""}. It uses your own allowance.</div>
+          <div className="chat-permission-actions"><button type="button" className="mini primary" onClick={() => answer(true)}>Let it answer</button><button type="button" className="mini" onClick={() => answer(false)}>Not now</button></div>
+        </div>
+      )}
+      {call?.state === "yes" && !answered && <div className="muted room-note">Your agent may answer this. It reads it when it next looks here.</div>}
+    </div>
+  );
+}
+
+// ---- Files --------------------------------------------------------------------------------------------------------
+
+const ending = (n: string) => (/\.([A-Za-z0-9]{1,5})$/.exec(n)?.[1] ?? "file").toUpperCase();
+export function FileCard({ name, size, onClick, open }: { name: string; size: number; onClick?: () => void; open?: boolean }) {
+  return (
+    <button type="button" className="room-card" title={name} aria-expanded={open} onClick={onClick}>
+      <span className="room-page" aria-hidden="true"><i /><i /><i /><b>{ending(name)}</b></span>
+      <span className="room-name"><span>{name.replace(/(.)\.[^.]+$/, "$1")}</span><span className="muted">{roomFileSize(size)}</span></span>
+    </button>
+  );
+}
+
+function Files({ files, room, host, mine, raw }: { files: RoomFile[]; room: string; host: ChatRoomsHost; mine: boolean; raw: boolean }) {
+  const [open, setOpen] = useState<string>();
+  /** The pictures loaded already, for opening them without asking again. */
+  const got = useRef(new Map<string, string>());
+  const flip = (id: string) => setOpen(open === id ? undefined : id);
+  return (
+    <div className={`room-files${mine ? " mine" : ""}`}>
+      {files.map((f) => f.kind === "image" ? <Picture key={f.id} f={f} room={room} host={host} open={open === f.id} got={got.current} onClick={() => flip(f.id)} />
+        : <FileCard key={f.id} name={f.name} size={f.size} open={open === f.id} onClick={() => flip(f.id)} />)}
+      {files.map((f) => open === f.id && <FileOpen key={f.id} f={f} room={room} host={host} raw={raw} had={got.current.get(f.id)} close={() => setOpen(undefined)} />)}
+    </div>
+  );
+}
+
+/** What an <img> may be given of a file, or nothing: its bytes say what its name says, and it isn't too large to draw. */
+const shown = (f: { name: string; data: string }): string | undefined => {
+  const type = roomPicture(f.name, bytesOf(f.data));
+  return type && `data:${type};base64,${f.data}`;
+};
+
+/** A picture in the talk: loaded once it is near the screen, in a box of one size, so nothing jumps when it comes. */
+function Picture({ f, room, host, open, got, onClick }: { f: RoomFile; room: string; host: ChatRoomsHost; open: boolean; got: Map<string, string>; onClick(): void }) {
+  const [src, setSrc] = useState<string | null>();
+  const box = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    let live = true;
+    const load = () => host.call("rooms.file", { room, file: f.id }).then((r) => {
+      if (!live) return;
+      got.set(f.id, r.data);
+      setSrc(shown(r) ?? null);
+    }, () => live && setSrc(null));
+    // The window it is in, which may be one of its own.
+    const el = box.current, Sees = (el?.ownerDocument.defaultView as (Window & typeof globalThis) | null)?.IntersectionObserver;
+    if (!el || !Sees) return void load(), () => void (live = false);
+    const o = new Sees((e) => {
+      if (!e.some((x) => x.isIntersecting)) return;
+      o.disconnect();
+      void load();
+    }, { rootMargin: "300px" });
+    o.observe(el);
+    return () => {
+      live = false;
+      o.disconnect();
+    };
+  }, [host, room, f.id, got]);
+  if (src === null) return <FileCard name={f.name} size={f.size} open={open} onClick={onClick} />;
+  return <button type="button" ref={box} className="room-picture" title={f.name} aria-label={`Picture ${f.name}`} aria-expanded={open} onClick={onClick}>{src ? <img src={src} alt="" onError={() => setSrc(null)} /> : <span className="muted">{f.name}</span>}</button>;
+}
+
+function FileOpen({ f, room, host, raw, had, close }: { f: RoomFile; room: string; host: ChatRoomsHost; raw: boolean; had?: string | undefined; close(): void }) {
+  const [data, setData] = useState<string | undefined>(had);
+  const [err, setErr] = useState<string>();
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (had !== undefined) return;
+    let live = true;
+    host.call("rooms.file", { room, file: f.id }).then((r) => live && setData(r.data), (e: Error) => live && setErr(plainError(e)));
+    return () => void (live = false);
+  }, [host, room, f.id, had]);
+  // The kind is the server's, from the name and the first bytes together.
+  const text = useMemo(() => (data !== undefined && (f.kind === "text" || f.kind === "markdown") ? new TextDecoder().decode(bytesOf(data)) : undefined), [data, f.kind]);
+  const image = data !== undefined && f.kind === "image" ? shown({ name: f.name, data }) : undefined;
+  return (
+    <div className="room-doc" ref={box} data-testid="room-doc" aria-label={f.name}>
+      {err ? <div className="msg-error">{err}</div> : data === undefined ? <span className="muted">Loading…</span>
+        : f.kind === "markdown" && !raw ? <Markdown text={text!} /> : text !== undefined ? <pre>{text}</pre>
+        : image ? <img src={image} alt={f.name} />
+        : <span className="muted">Qixi doesn't show this kind of file, only keeps it for you. Open it only if you trust who sent it.</span>}
+      <div className="chat-actions">
+        <button type="button" className="mini primary" disabled={data === undefined} onClick={() => save(f.name, data!, box.current!.ownerDocument)}>Download</button>
+        <button type="button" className="mini" onClick={close}>Close</button>
+      </div>
+    </div>
+  );
+}
+
+/** A file waiting to be sent: a picture as itself. */
+function Attachment({ f }: { f: Attached }) {
+  const src = useMemo(() => shown(f), [f]);
+  return src ? <img src={src} alt={`${f.name}, ${roomFileSize(f.size)}`} title={f.name} /> : <FileCard name={f.name} size={f.size} />;
+}
+
+// ---- The box ------------------------------------------------------------------------------------------------------
+
+const TALLEST = 200;
+function RoomBox({ rooms, room, people, mayFile, sent, discord }: { discord: RoomSummary["discord"] | undefined; rooms: RoomsState; room: string; people: RoomPerson[]; mayFile: boolean; sent(): void }) {
+  const { host } = rooms, starting = room === NEW_THREAD, general = room === GENERAL_ROOM;
+  // Kept outside this window (room-box.ts), so it is all there when the chat is drawn anew.
+  const { text, files, reading, busy, err } = useRoomBox(room);
+  const setErr = (e: string | undefined) => roomBoxes.set(room, () => ({ err: e }));
+  const setText = (t: string) => roomBoxes.set(room, () => ({ text: t }));
+  const [cursor, setCursor] = useState(0);
+  const [pick, setPick] = useState(0);
+  const [away, setAway] = useState(false);
+  // A new thread may be about what is open and selected; the person says so.
+  const here: RoomAbout | undefined = starting ? host.here?.() : undefined;
+  const [aboutIt, setAboutIt] = useState(false);
+  const box = useRef<HTMLTextAreaElement>(null), file = useRef<HTMLInputElement>(null);
+  /** Where the cursor goes with the next text: at once, or letters typed meanwhile would land in front of it. */
+  const caret = useRef<number>(undefined);
+  const plus = useMenu();
+  useEffect(() => box.current?.focus(), []);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, TALLEST)}px`;
+    if (caret.current !== undefined) el.setSelectionRange(caret.current, caret.current);
+    caret.current = undefined;
+  }, [text]);
+
+  const typed = away ? undefined : typedCall(text.slice(0, cursor)), choices = typed === undefined ? [] : callChoices(people, typed);
+  const chosen = Math.min(pick, choices.length - 1);
+  const put = (say: string) => {
+    const from = cursor - typed!.length, next = `${text.slice(0, from)}${say} ${text.slice(cursor)}`, at = from + say.length + 1;
+    setText(next);
+    setCursor(at);
+    setAway(true);
+    box.current?.focus();
+    caret.current = at;
+  };
+  const [camera, setCamera] = useState(false), hasCamera = useWebcam() && mayFile;
+  /** `only`: in place of what waits, once these are read. */
+  const add = (list: readonly File[], only = false) => {
+    if (!list.length) return;
+    if (starting && busy) return setErr("The thread is just starting: add it again in a moment.");
+    if (!mayFile) return setErr("Adding files needs the permission Editor.");
+    roomBoxes.set(room, (b) => ({ reading: b.reading + 1 }));
+    // One lot after the other, each onto what is there then.
+    void roomBoxes.inTurn(room, async () => {
+      const r = await attach(list, () => (only ? 0 : roomBoxes.get(room).files.length));
+      roomBoxes.set(room, (b) => ({ files: [...(only && r.list.length ? [] : b.files), ...r.list] }));
+      setErr(r.error);
+    }).catch((e: Error) => setErr(plainError(e))).finally(() => roomBoxes.set(room, (b) => ({ reading: b.reading - 1 })));
+  };
+  const send = () => sendBox(room, {
+    start: starting ? async (words, l) => {
+      // Without its call: a title is read by those whom nobody called too.
+      const title = (people.reduce((t, p) => t.replaceAll(`@${p.name}'s agent`, ""), words.split("\n")[0]!).trim() || l[0]?.name || "").replace(/[#*_`>]/g, "").trim();
+      return (await host.call("rooms.start", { title: title.length > 60 ? `${title.slice(0, 59)}…` : title || "Thread", ...(here && aboutIt ? { about: here } : {}) })).id;
+    } : undefined,
+    write: (to, words, l) => host.call("rooms.write", { room: to, text: words, ...(l.length ? { files: l.map(({ name, data }) => ({ name, data })) } : {}) }),
+    went: sent,
+    open: rooms.open,
+  });
+  return (
+    <>
+      {err && <div className="msg-error room-error" role="alert">{err}</div>}
+      {here && <div className="chat-chats-filters room-about"><button type="button" className={`chip${aboutIt ? " on" : ""}`} aria-pressed={aboutIt} title="The thread gets a button that shows it" onClick={() => setAboutIt(!aboutIt)}>About {aboutText(here)}</button></div>}
+      {reading > 0 && <div className="muted room-note" role="status">Getting the file ready…</div>}
+      {files.length > 0 && (
+        <div className="chat-attach" aria-label="Files for your next message">
+          {files.map((f, i) => <div key={i} className="room-att"><Attachment f={f} />{f.note && <span className="muted room-att-note">{f.note}</span>}<button type="button" className="mini close" aria-label={`Take ${f.name} out`} onClick={() => roomBoxes.set(room, (b) => ({ files: b.files.filter((x) => x !== f) }))}>×</button></div>)}
+        </div>
+      )}
+      {camera && (
+        <CameraCapture
+          onClose={() => setCamera(false)}
+          {...(mayFile ? { onVideo: async (v: CameraVideo, photos: Blob[], only: boolean) => {
+            if ((only ? 0 : roomBoxes.get(room).files.length) + 1 + photos.length > ROOM_LIMITS.files) return `At most ${ROOM_LIMITS.files} files go with one message.`;
+            return void add([filmed(v.blob, v.type), ...photos.map((b, i) => new File([b], `photo-${i + 1}.jpg`, { type: "image/jpeg" }))], only);
+          }, videoBytes: ROOM_LIMITS.fileBytes } : {})}
+          fit={ROOM_LIMITS.files - files.length}
+          onDone={(l) => add(l.map((b, i) => (b instanceof File ? b : new File([b], `photo-${i + 1}.jpg`, { type: "image/jpeg" }))))}
+          onScan={(t) => setText(`${text}${text && !/\s$/.test(text) ? " " : ""}${t} `.slice(0, ROOM_LIMITS.text))}
+          scanHint="What it says goes into your message."
+        />
+      )}
+      <input data-kept ref={file} type="file" multiple hidden aria-label="Attach files" onChange={(e) => { add([...(e.target.files ?? [])]); e.target.value = ""; }} />
+      <form
+        className="chat-input"
+        onSubmit={(e) => { e.preventDefault(); void send(); }}
+      >
+        <div className="chat-box" onClick={(e) => { if (e.target === e.currentTarget) box.current?.focus(); }}>
+          {choices.length > 0 && (
+            <div className="chat-menu chat-menu-up room-calls" role="listbox" aria-label="Call somebody">
+              {choices.map((c, i) => <button key={c.say} type="button" role="option" aria-selected={i === chosen} className={i === chosen ? "on" : ""} onMouseDown={(e) => e.preventDefault()} onClick={() => put(c.say)}><span>{c.say}</span><span className="muted">{c.note}</span></button>)}
+              <div className="muted room-calls-note">Qixi can't start a program on somebody's computer. An agent that isn't running reads this when its person next lets it look.</div>
+            </div>
+          )}
+          <textarea
+            data-kept
+            ref={box}
+            // A thread that starts gets a box of its own: what came in here meanwhile would be gone.
+            readOnly={starting && busy}
+            value={text}
+            rows={1}
+            maxLength={ROOM_LIMITS.text}
+            aria-label="Message"
+            placeholder={`Write to ${readers(general ? "general" : "thread", discord)}`}
+            onChange={(e) => { setText(e.target.value); setCursor(e.target.selectionStart); setAway(false); setPick(0); }}
+            onSelect={(e) => setCursor(e.currentTarget.selectionStart)}
+            onPaste={(e) => {
+              const got = [...e.clipboardData.files];
+              if (!got.length) return;
+              e.preventDefault();
+              add(got);
+            }}
+            onKeyDown={(e) => {
+              if (choices.length) {
+                if (e.key === "ArrowDown" || e.key === "ArrowUp") return e.preventDefault(), setPick((chosen + (e.key === "ArrowDown" ? 1 : choices.length - 1)) % choices.length);
+                if (e.key === "Escape") return e.preventDefault(), e.stopPropagation(), setAway(true);
+                if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) return e.preventDefault(), put(choices[chosen]!.say);
+              }
+              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                void send();
+              }
+            }}
+          />
+          <div className="chat-box-row">
+            <div className="chat-menu-anchor chat-plus" ref={plus.box}>
+              <button type="button" className="mini icon-round" aria-haspopup="menu" aria-expanded={plus.open} aria-label="Add" title="Add a file, or call somebody" onClick={() => plus.setOpen((o) => !o)}>+</button>
+              {plus.open && (
+                <div className="chat-menu chat-menu-up" role="menu" aria-label="Add">
+                  {mayFile && <button type="button" role="menuitem" onClick={() => { plus.setOpen(false); file.current?.click(); }}>Add a file or picture…</button>}
+                  {hasCamera && <button type="button" role="menuitem" onClick={() => { plus.setOpen(false); setCamera(true); }}>Camera</button>}
+                  <button type="button" role="menuitem" onClick={() => {
+                    plus.setOpen(false);
+                    const at = cursor, gap = at && !/\s/.test(text[at - 1]!) ? " " : "";
+                    setText(`${text.slice(0, at)}${gap}@${text.slice(at)}`);
+                    setCursor(at + gap.length + 1);
+                    setAway(false);
+                    box.current?.focus();
+                    caret.current = at + gap.length + 1;
+                  }}>Call somebody or their agent (@)</button>
+                </div>
+              )}
+            </div>
+            <span className="chat-box-spacer" />
+            <button type="submit" className="icon-round primary chat-send" disabled={busy || (!text.trim() && !files.length)} aria-label="Send" title="Send (Enter)">↑</button>
+          </div>
+        </div>
+      </form>
+      <DropFiles onFiles={add} />
+    </>
+  );
+}
+
+/** Files dropped anywhere on the room go to its box, not to the window's import. */
+function DropFiles({ onFiles }: { onFiles(f: File[]): void }) {
+  const at = useRef<HTMLSpanElement>(null), live = useRef(onFiles);
+  live.current = onFiles;
+  useEffect(() => {
+    const pane = at.current?.closest<HTMLElement>(".chat");
+    if (!pane) return;
+    const over = (e: DragEvent) => {
+      if (![...(e.dataTransfer?.items ?? [])].some((i) => i.kind === "file")) return;
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    const drop = (e: DragEvent) => {
+      const f = [...(e.dataTransfer?.files ?? [])];
+      if (!f.length) return;
+      e.preventDefault();
+      e.stopPropagation();
+      live.current(f);
+    };
+    pane.addEventListener("dragover", over);
+    pane.addEventListener("drop", drop);
+    return () => {
+      pane.removeEventListener("dragover", over);
+      pane.removeEventListener("drop", drop);
+    };
+  }, []);
+  return <span ref={at} hidden />;
+}

@@ -19,11 +19,10 @@ import { basename, dirname, join, posix } from "node:path";
 import { oneMesh, type AssemblyView, type CableSpec, checkTree, driveStep, endWorld, type Engine, fastOverlap, IDENTITY, infoKey, type LengthNeed, type LengthProposalRecord, makeDriver, type Mate, MeshBvh, parseLength, parseStockLengths, proposeCableLength, Route, ROUTE_LIMITS, type RouteDraft, type RouteDriveStep, type RouteGeometry, routeDriveReport, routeGeometry, routeLineId, routeText, runsOf, type Methods, type Mesh, type Transform, tubeMesh, DEFAULT_LEAD_FACTOR } from "@niulang/core";
 import { type Actor, ASSEMBLY_VIEW_FILE, ASSEMBLY_VIEW_SCHEMA_VERSION, blockFields, CABLE_FIELDS, computeNetlist, isCableDesign, loadProject, systemBlocks } from "@zhinu/core";
 import type { Writer } from "@zhinu/kb";
-import { cellIndex, findCellByRef, readCellDesignFiles, uniqueCellId } from "@zhinu/kb-host";
+import { type CellEntry, cellIndex, cellIndexOnce, findCellByRef, readCellDesignFiles, uniqueCellId } from "@zhinu/kb-host";
 import { findDesigns, loadDesignAt } from "@zhinu/kb-zhinu";
 // The subpath, not the package: the read worker loads routes.ts, and the package index is the whole server, its chat
 // agent and the Anthropic SDK (batch 41 fx5: 1,123 modules, ~3 CPU-s before the worker's first read).
-import { editCellHeadless } from "@zhinu/server/cell-edit";
 import { actorOf } from "./actor.ts";
 import { readDriveLimits } from "./drive-limits.ts";
 import { hashBytes, readStep } from "./step.ts";
@@ -192,10 +191,10 @@ export function readRoutes(root: string, file: string): Route[] {
  * Q0007: a cell id, a path to or inside the cell, a folder name), so a Zhinü cell without a README of its own (every
  * cell `cell.create` makes, the Y harness's cable) is still found and its conductors read.
  */
-export function cableCellOf(root: string, data: NiulangData, ref: string): { dir: string; title: string } | undefined {
+export function cableCellOf(root: string, data: NiulangData, ref: string, index: () => CellEntry[] = cellIndexOnce(root)): { dir: string; title: string } | undefined {
   const it = data.items.get(ref);
   if (it) return { dir: it.dir, title: it.value.title };
-  const c = findCellByRef(root, ref);
+  const c = findCellByRef(root, ref, index());
   return c ? { dir: c.dir, title: c.title } : undefined;
 }
 
@@ -298,13 +297,13 @@ export function cableCells(root: string, data: NiulangData, linkOn: boolean): { 
   return out.sort((a, b) => a.title.localeCompare(b.title) || a.dir.localeCompare(b.dir));
 }
 
-/** A route's geometry in an assembly as it stands, with the cable cell's conductors when they can be read. */
-export function routeAnswer(root: string, data: NiulangData, view: AssemblyView, route: Route, linkOn: boolean): { route: Route; geometry: RouteGeometry; cable?: CableSpec } {
+/** A route's geometry in an assembly as it stands, with the cable cell's conductors when they can be read. `index`: the cells for one call, for a caller with several routes. */
+export function routeAnswer(root: string, data: NiulangData, view: AssemblyView, route: Route, linkOn: boolean, index?: () => CellEntry[]): { route: Route; geometry: RouteGeometry; cable?: CableSpec } {
   let spec: CableSpec | undefined, note: string | undefined;
   if (!route.cable) note = undefined;
   else if (!linkOn) note = "the zhinu-link add-on is off, so the cable cell's schematic wasn't read";
   else {
-    const cell = cableCellOf(root, data, route.cable);
+    const cell = cableCellOf(root, data, route.cable, index);
     if (!cell) note = `there's no cell "${route.cable}" in the knowledge base`;
     else {
       spec = cableSpecOf(root, cell.dir);
@@ -343,8 +342,8 @@ export function routeHandlers(ctx: RouteContext): RouteHandlers {
     return r;
   }
 
-  const geometryOf = (view: AssemblyView, data: NiulangData, route: Route) => {
-    const { geometry, cable } = routeAnswer(ctx.root, data, view, route, ctx.linkOn());
+  const geometryOf = (view: AssemblyView, data: NiulangData, route: Route, index?: () => CellEntry[]) => {
+    const { geometry, cable } = routeAnswer(ctx.root, data, view, route, ctx.linkOn(), index);
     return { geometry, ...(cable ? { cable } : {}) };
   };
 
@@ -378,9 +377,9 @@ export function routeHandlers(ctx: RouteContext): RouteHandlers {
     async "route.get"({ assembly, route, sweep: doSweep, by }) {
       const l = await load(assembly);
       const list = route ? [findRoute(l.routes, route, l.view.item.title)] : l.routes;
-      const routes = [];
+      const routes = [], index = cellIndexOnce(ctx.root);
       for (const r of list) {
-        const { geometry, cable } = geometryOf(l.view, l.data, r);
+        const { geometry, cable } = geometryOf(l.view, l.data, r, index);
         routes.push({ route: r, geometry, ...(cable ? { cable } : {}), ...(doSweep ? { sweep: await sweep(l.v._dir, r, geometry, by ?? "niulang") } : {}) });
       }
       const text = routes.length ? routes.map((x) => x.geometry.text).join("\n") : `${l.view.item.title} has no cable routes.`;
@@ -625,6 +624,8 @@ export function routeHandlers(ctx: RouteContext): RouteHandlers {
   async function writeLength(designDir: string, uuid: string, value: string, actor: Writer, why: string): Promise<{ open: boolean }> {
     const commands = [{ type: "symbol.setField", args: { uuid, name: CABLE_FIELDS.length, value } }];
     if (ctx.editCell) return ctx.editCell(designDir, commands, actorOf(actor), why);
+    // Loaded here: only this needs the schematic's files and exports, and every start of the read worker waited for them (read-off-thread.test.ts).
+    const { editCellHeadless } = await import("@zhinu/server/cell-edit");
     editCellHeadless(ctx.root, designDir, commands, actorOf(actor), why);
     return { open: false };
   }

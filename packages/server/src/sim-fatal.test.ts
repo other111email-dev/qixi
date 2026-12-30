@@ -43,6 +43,11 @@ describe("ngspice's fatal-error message in plain words (no ngspice needed)", () 
     expect(said).not.toMatch(/awaits to be detached/);
     expect(said).toMatch(/fatal error.*each run starts a fresh ngspice/);
   });
+  it("knows the ending of the ngspice program Qixi ships too", () => {
+    const log = "Undefined parameter [foo]\nCannot compute substitute\n\nERROR: fatal error in ngspice, exit(1)\n";
+    expect(problems(log)).toMatch(/Undefined parameter \[foo\].*each run starts a fresh ngspice/);
+    expect(fatalInLibrary("fatal error in the deck")).toBe(false);
+  });
 });
 
 describe.skipIf(!ngspice.available)("ngspice in a workspace whose path has a space", () => {
