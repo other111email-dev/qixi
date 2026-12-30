@@ -19,7 +19,7 @@ export function NoticesSection() {
     <>
       <Setting id="notices" label="Notifications" scope="browser" hint={<>
         Only while you aren't looking at Qixi. A tap opens the chat; nothing is allowed or answered from a notification.
-        {n.way === "web" ? " Your browser's maker (Google, Apple, Mozilla or Microsoft) passes them on: it sees when, and this server's address, not the words." : " They come straight from this server, without Google."}
+        {n.way === "web" ? " Your browser's maker (Google, Apple, Mozilla or Microsoft) passes them on: it sees when, and this server's address, not the words." : " They come straight from this server, without Google. One to try comes once you leave Qixi."}
       </>}>
         {here ? <>
           <span role="status">On, on this device.</span>{" "}
@@ -27,7 +27,7 @@ export function NoticesSection() {
           <button type="button" className="mini" disabled={n.busy} onClick={() => void turnOff()}>Turn off</button>
         </> : <button type="button" className="mini primary" disabled={n.busy || n.blocked} onClick={() => void turnOn()}>Turn on</button>}
         {n.blocked && <p role="status">This browser was told not to show Qixi's notifications. Allow them in its settings for this site, then load the page again.</p>}
-        {here?.shown === false && <p role="status">Your phone doesn't let the app show them. Allow them in Android's settings: Apps, Qixi, Notifications.</p>}
+        {here?.shown === false && <p role="status">Your phone doesn't show them yet. Turn them off and on again here, and say yes when asked. If that doesn't help, allow them in Android's settings: Apps, Qixi, Notifications.</p>}
         {n.error && <p className="error" role="alert">{n.error}</p>}
       </Setting>
       {here && <>

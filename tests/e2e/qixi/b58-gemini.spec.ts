@@ -172,6 +172,11 @@ test("on a phone: chosen beside the box, two steps, back from Google's page, and
 test("on a computer: a browser that doesn't give the clipboard has a box; a new key takes its time; and the key is removed", async ({ browser }) => {
   test.setTimeout(180_000);
   const p = await signIn(browser, await invited(browser, "Ann"), false, false);
+  // What the browser says beforehand of reading what was copied; it refuses either way.
+  await p.addInitScript(() => {
+    const asked = navigator.permissions.query.bind(navigator.permissions);
+    navigator.permissions.query = (d) => ((d.name as string) === "clipboard-read" ? Promise.resolve({ state: sessionStorage.getItem("may-read") ?? "denied" } as PermissionStatus) : asked(d));
+  });
   await expect(p.locator(".conn-live")).toBeVisible({ timeout: 60_000 });
   await p.goto(`${BASE}/niulang/`);
   const list = p.getByRole("group", { name: "Which AI answers" }), page = p.getByRole("dialog", { name: "Add an AI" }), kept = p.getByRole("group", { name: "Gemini", exact: true });
@@ -180,9 +185,22 @@ test("on a computer: a browser that doesn't give the clipboard has a box; a new 
   await list.getByRole("button", { name: ADD }).click();
   await toSteps(p);
   await shot(p, "computer-2-page");
-  await page.getByRole("button", { name: "Paste", exact: true }).click();
-  await expect(page.getByRole("alert")).toHaveText(/^The browser didn't let Qixi read/);
-  const box = page.getByLabel("Your Gemini key");
+  // Refused beforehand: no Paste that can't work.
+  const box = page.getByLabel("Your Gemini key"), paste = page.getByRole("button", { name: "Paste", exact: true });
+  await expect(box).toBeVisible();
+  await expect(paste).toHaveCount(0);
+  // Refused only when it is tried.
+  await p.evaluate(() => sessionStorage.setItem("may-read", "prompt"));
+  // Android's app says nothing beforehand; Qixi knows it by its name.
+  await p.addInitScript(() => sessionStorage.getItem("app") && Object.defineProperty(navigator, "userAgent", { get: () => "Mozilla/5.0 (Linux; Android 16) QixiApp/2" }));
+  await p.evaluate(() => sessionStorage.setItem("app", "1"));
+  await p.reload();
+  await expect(box).toBeVisible({ timeout: 60_000 });
+  await expect(paste).toHaveCount(0);
+  await p.evaluate(() => sessionStorage.removeItem("app"));
+  await p.reload();
+  await paste.click({ timeout: 60_000 });
+  await expect(page.getByRole("alert")).toHaveText(/^Qixi can't read what you copied here/);
   await expect(box).toBeFocused();
   await box.fill(STUB_KEY);
   google!.refuse = [{ ...REFUSALS.young, times: 2 }];

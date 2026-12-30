@@ -3,6 +3,7 @@ import { type AccessMe, kbPrefix } from "@zhinu/core";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { openAccount } from "../account/account-open.ts";
 import { accountText } from "../settings/account-text.ts";
+import { comeBack } from "../settings/leaving.ts";
 import { signOut } from "../settings/sign-out.ts";
 import { onQixisComputer } from "../this-computer.ts";
 import type { ShellAccount } from "./AccountButton.tsx";
@@ -43,7 +44,7 @@ export function AccountMenu({ account, me, name, leaves, close }: { account: She
         {row("Your AIs…", () => openAccount("ais"))}
         {kbPrefix() !== "" && row("Your knowledge bases…", () => openAccount("kbs"))}
         {leaves && owner && <><hr />{row(onQixisComputer() ? "What leaves this computer…" : "What leaves this server…", leaves.open, leaves.out ? "Something does now" : "Nothing does now")}</>}
-        {device && <><hr /><button type="button" role="menuitem" disabled={going} onClick={leave}>Sign out{!me?.accounts?.length && <small className="muted">To come back you need a new link{owner ? ", made on the server or by another admin" : " from the server admin"}</small>}</button></>}
+        {device && <><hr /><button type="button" role="menuitem" disabled={going} onClick={leave}>Sign out{comeBack(me) && <small className="muted">{comeBack(me)}</small>}</button></>}
       </div>
       {error && <p className="error" role="alert">{error}</p>}
     </div>

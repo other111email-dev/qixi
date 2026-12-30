@@ -16,7 +16,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { type AccessAccount, type AccessAnyone, type AccessAsk, type AccessDevice, type AccessInvite, type AccessLevel, type AccessPerson, AccessRefusal, CONNECT_LIMITS, CONNECT_LINK, type OwnDevice, PERMISSION, SERVICE_NAME } from "@zhinu/core";
+import { type AccessAccount, type AccessAnyone, type AccessAsk, type AccessDevice, type AccessInvite, type AccessLevel, type AccessPerson, AccessRefusal, CONNECT_LIMITS, CONNECT_LINK, type OwnDevice, PERMISSION, SERVICE_NAME, APP_SHELL } from "@zhinu/core";
 import { z } from "zod";
 import { type Account, type Accounts, readAccounts, type ServiceAccount, writeAccounts, writeSecret } from "./accounts.ts";
 import { keepPicture, readPicture } from "./pictures.ts";
@@ -123,7 +123,7 @@ export function personName(raw: unknown): string {
 
 /** "Firefox on Android", from the browser's own description. */
 export function deviceLabel(userAgent: string): string {
-  const browser = /Electron\//.test(userAgent) ? "Qixi" : /Edg/.test(userAgent) ? "Edge" : /Firefox|FxiOS/.test(userAgent) ? "Firefox" : /Chrome|CriOS/.test(userAgent) ? "Chrome" : /Safari/.test(userAgent) ? "Safari" : "A browser";
+  const browser = new RegExp(APP_SHELL).test(userAgent) ? "Qixi app" : /Electron\//.test(userAgent) ? "Qixi" : /Edg/.test(userAgent) ? "Edge" : /Firefox|FxiOS/.test(userAgent) ? "Firefox" : /Chrome|CriOS/.test(userAgent) ? "Chrome" : /Safari/.test(userAgent) ? "Safari" : "A browser";
   const os = /Android/.test(userAgent) ? "Android" : /iPhone|iPad/.test(userAgent) ? "iPhone or iPad" : /Windows/.test(userAgent) ? "Windows" : /Mac OS X/.test(userAgent) ? "macOS" : /Linux/.test(userAgent) ? "Linux" : "";
   return os ? `${browser} on ${os}` : browser;
 }
@@ -554,14 +554,22 @@ export class AccessStore {
    */
   private endMade(f: File, id: string, { me, accountsStay }: { me?: File["devices"][number]; accountsStay?: boolean } = {}): void {
     if (me && f.devices.some((d) => d.id === id && this.notByMe(f, me, d))) throw new AccessRefusal(NOT_BY_THIS);
-    const keep = me ? new Set([me.id, ...(me.knows ?? []), ...f.devices.filter((d) => this.notByMe(f, me, d)).map((d) => d.id)]) : new Set(f.devices.filter((d) => !d.program && d.mark !== "new").map((d) => d.id));
-    const gone = new Set([id]), ended = new Set<string>();
+    const keep = me ? new Set([me.id, ...(me.knows ?? []), ...f.devices.filter((d) => this.notByMe(f, me, d)).map((d) => d.id)]) : this.known(f);
     let all: Accounts | undefined;
     try {
       all = readAccounts(this.dir);
     } catch (e) {
       console.error(`Qixi sign-in: ${(e as Error).message}`); // it signs nobody in, and mustn't keep the browser in
     }
+    const { gone, ended } = this.madeBy(f, id, all, keep, { me, accountsStay });
+    if (me && this.apart(f, me) && all?.accounts.some((a) => ended.has(a.id) && this.proves(f, a))) throw new AccessRefusal(NOT_BY_THIS);
+    f.devices = f.devices.filter((d) => !gone.has(d.id));
+    f.invites = f.invites.filter((i) => !i.via || !gone.has(i.via));
+    if (all && ended.size) this.saveAccounts(f, { ...all, accounts: all.accounts.filter((a) => !ended.has(a.id)) });
+  }
+  /** What came of it: the browsers, and the accounts. `keep`: browsers that stay. */
+  private madeBy(f: File, id: string, all: Accounts | undefined, keep: ReadonlySet<string>, { me, accountsStay }: { me?: File["devices"][number] | undefined; accountsStay?: boolean | undefined } = {}): { gone: Set<string>; ended: Set<string> } {
+    const gone = new Set([id]), ended = new Set<string>();
     for (let n = -1; n !== gone.size + ended.size; ) {
       n = gone.size + ended.size;
       for (const a of all?.accounts ?? []) {
@@ -570,11 +578,9 @@ export class AccessStore {
       }
       for (const d of f.devices) if (d.via && gone.has(d.via) && !keep.has(d.id)) gone.add(d.id);
     }
-    if (me && this.apart(f, me) && all?.accounts.some((a) => ended.has(a.id) && this.proves(f, a))) throw new AccessRefusal(NOT_BY_THIS);
-    f.devices = f.devices.filter((d) => !gone.has(d.id));
-    f.invites = f.invites.filter((i) => !i.via || !gone.has(i.via));
-    if (all && ended.size) this.saveAccounts(f, { ...all, accounts: all.accounts.filter((a) => !ended.has(a.id)) });
+    return { gone, ended };
   }
+  private known = (f: File) => new Set(f.devices.filter((d) => !d.program && d.mark !== "new").map((d) => d.id));
   /**
    * However a browser went (signed out, pushed out by newer ones, its account ended, its time over): nobody would be asked about it any more,
    * so nobody could end what it made. A new one's things go with it. Of another one the keys for programs and the links go, unless a browser
@@ -690,7 +696,7 @@ export class AccessStore {
     const its = (a: Account) => a.service === account.service && a.sub === account.sub;
     const known = all.accounts.find((a) => its(a) && here.has(a.person));
     if (known && known.person !== person.id) throw new AccessRefusal(`This ${service} account is somebody else's here already. Choose another one`);
-    if (!known && all.accounts.some((a) => a.service === account.service && a.person === person.id)) throw new AccessRefusal(`${person.name} signs in with another ${service} account already. To change it, sign in without it and end that one in Settings first`);
+    if (!known && all.accounts.some((a) => a.service === account.service && a.person === person.id)) throw new AccessRefusal(`${person.name} signs in with another ${service} account already. To change it, sign in without it and end that one in Your account first`);
     const a: Account = known ?? { id: randomUUID(), service: account.service, sub: account.sub, person: person.id!, at: new Date(this.now()).toISOString(), devices: [] };
     if (account.name) a.name = account.name;
     more(a, known && this.several && this.proves(f, known) ? all : undefined);
@@ -1313,7 +1319,13 @@ export class AccessStore {
   own(device: string): OwnDevice[] {
     const f = this.read(), me = f.devices.find((d) => d.id === device);
     if (!me || !this.mayAnswer(device)) return []; // asked so: behind the front only that knows
-    return f.devices.filter((d) => !d.program && this.alive(d) && same(d.person, me.person)).map((d) => ({ id: d.id, label: d.label, at: d.at, lastSeen: d.lastSeen, ...(this.idle(d) ? { idle: true as const } : {}), ...(d === me ? { current: true as const } : {}) }));
+    const all = this.several ? this.accountsNow() : undefined;
+    /** Signed out by another one, a new browser takes the accounts that it added with it (`endLeft`). */
+    const ends = (d: File["devices"][number]) => {
+      const { ended } = d.mark === "new" ? this.madeBy(f, d.id, all, this.known(f)) : { ended: undefined };
+      return ended?.size ? { ends: all!.accounts.filter((a) => ended.has(a.id)).map((a) => a.service) } : {};
+    };
+    return f.devices.filter((d) => !d.program && this.alive(d) && same(d.person, me.person)).map((d) => ({ id: d.id, label: d.label, at: d.at, lastSeen: d.lastSeen, ...(this.idle(d) ? { idle: true as const } : {}), ...(d === me ? { current: true as const } : {}), ...ends(d) }));
   }
   /** Another browser of one's own is signed out. */
   removeOwn(device: string, id: string): void {

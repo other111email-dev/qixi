@@ -209,7 +209,7 @@ function AiPicker({ client, mine, set, first, close }: { client: Client; mine: A
             {mine.computer && <option value="computer">{mine.hosted ? "This server's own" : "This computer's own"}, as set below</option>}
             {has("anthropic") && <option value="own:anthropic">Anthropic API, my key</option>}
             {has("compat") && <option value="own:compat">OpenAI-compatible, my key</option>}
-            {(mine.connect?.has || mine.connectNew || isMyComputer(mine.choice)) && <option value="connect">My computer (Codex, Antigravity)</option>}
+            {(mine.connect?.has || mine.connectNewHas || isMyComputer(mine.choice)) && <option value="connect">My computer (Codex, Antigravity)</option>}
             {(!owner || mine.programs || mine.choice === "program") && <option value="program">My own coding agent (Claude Code, Codex…)</option>}
           </optgroup>
           <option value="none">No AI</option>
@@ -312,7 +312,7 @@ function OwnKey({ kind, client, mine, set }: { kind: AiOwnKind; client: Client; 
       {own?.unchecked && !changing && <p className="muted" role="status">Whether this key works couldn't be checked: its service doesn't say. The first answer will show it.</p>}
       {error && <p className="error" role="alert">{error}</p>}
       <p className="muted">
-        For your chats only, and {(changing ? keep : own?.kept) ? "kept on this server until you remove it or sign out everywhere: a full backup of the server holds it too" : "forgotten when you sign out"}. Whoever runs this server could read it.
+        For your chats only, and {(changing ? keep : own?.kept) ? "kept on this server until you remove it: a full backup of the server holds it too" : "forgotten when you sign out"}. Whoever runs this server could read it.
         {kind === "anthropic" && mine.anthropicAt ? ` This server sends it to ${mine.anthropicAt}, not to Anthropic itself: its owner set that.` : ""}
         {kind === "compat" ? " An address on this server or on its home network can't be used." : ""}
       </p>

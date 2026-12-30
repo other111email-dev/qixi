@@ -12,6 +12,8 @@ export interface NoticeFact {
   /** Shown only with names on. */
   cell?: string;
   who?: string;
+  /** Who calls, the same for their agents: each may make only some calls. Never shown. */
+  from?: string;
   /** Where a tap leads. */
   chat?: string;
   room?: string;
@@ -34,6 +36,9 @@ export function noticeWords(f: NoticeFact, names: boolean): { title: string; bod
 }
 
 const ID = /^[\w.:#-]{1,100}$/;
+/** Made by somebody else's writing in a room, not by the person's own AI. */
+export const isCall = (f: NoticeFact): boolean => f.kind === "called" || f.what === "agent";
+
 /** The page a tap opens: `kb` is a knowledge base's id on a server with several. */
 export function noticeOpens(f: NoticeFact, kb?: string): string {
   const q = typeof f.room === "string" && ID.test(f.room) ? `?room=${encodeURIComponent(f.room)}` : typeof f.chat === "string" && ID.test(f.chat) ? `?chat=${encodeURIComponent(f.chat)}` : "";

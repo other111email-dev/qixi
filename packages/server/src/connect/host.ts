@@ -309,7 +309,7 @@ export class ConnectHost {
   mine(person: string): ConnectMine | undefined {
     if (!this.o.offered(person)) return undefined;
     const l = this.linkOf(person);
-    return { has: this.o.has(person), connected: !!l, ais: l?.ais ?? [], ...(l ? { computers: this.linksOf(person).map(({ id, ais }) => ({ id, ais })) } : this.isOld(person) ? { why: OLD } : {}) };
+    return { has: this.o.has(person), connected: !!l, ais: l?.ais ?? [], ...(l ? { computers: this.linksOf(person).map(({ id, ais }) => ({ id, ais })) } : this.isOld(person) ? { why: OLD, old: this.oldOf(person) } : {}) };
   }
   /** The jobs this computer has taken. `asked`: the chat of one that goes on; none: it is over or being stopped, though its AI may not know. */
   working(link: string): { id: string; asked?: string }[] {
@@ -330,12 +330,16 @@ export class ConnectHost {
     return state === "ready" ? undefined : STATE[state](CONNECT_AIS[ai]);
   }
   private isOld(person: string): boolean {
+    return this.oldOf(person).length > 0;
+  }
+  private oldOf(person: string): string[] {
+    const theirs: string[] = [];
     for (const id of [...this.old]) {
       const p = this.o.person(id);
       if (p === undefined) this.old.delete(id);
-      else if (personKey(p) === personKey(person)) return true;
+      else if (personKey(p) === personKey(person)) theirs.push(id);
     }
-    return false;
+    return theirs;
   }
   /** Their computer that is there, one that has the AI first; the one that was heard from last, of several. */
   private linkOf(person: string, ai?: ConnectAi): Link | undefined {

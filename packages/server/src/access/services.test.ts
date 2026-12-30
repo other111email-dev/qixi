@@ -9,9 +9,9 @@ import type { AccessLevel, SignInService } from "@zhinu/core";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { serveApp } from "../http.ts";
 import { BEFORE_SIGN_IN } from "./before-sign-in.ts";
-import { signInPage } from "./page.ts";
+import { appLeavesPage, signInPage } from "./page.ts";
 import { serverMode } from "./server-mode.ts";
-import { FLOW_MS, ServiceSettings, SignInWith } from "./services.ts";
+import { APP_BACK_MS, FLOW_MS, ServiceSettings, SignInWith } from "./services.ts";
 import { GITHUB_APP, GOOGLE_APP, jwt, type StandIn, standInServices } from "./stand-in-services.ts";
 import { AccessStore, IDLE_DAYS, MAX_ACCOUNT_DEVICES } from "./store.ts";
 
@@ -688,5 +688,165 @@ describe("the picture (Q0300)", () => {
     const { b } = await member("Gus", "google");
     expect((await b.ask(`/api/picture/${store.personId("Gus")}`)).status).toBe(404);
     expect(new URL(String((await new Browser().start("google")).json()["to"])).searchParams.get("scope")).toBe("openid email");
+  });
+});
+
+/** The Android app (Q0180, step 2): its window has one jar of cookies, the phone's browser another, and a code goes between them. */
+describe("the phone's app, with the phone's own browser", () => {
+  const APP = "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/140.0.0.0 Mobile Safari/537.36 QixiApp/1";
+  class AppWindow extends Browser {
+    override ask(path: string, o: Parameters<Browser["ask"]>[1] = {}) {
+      return super.ask(path, { ...o, headers: { "user-agent": APP, ...o.headers } });
+    }
+    /** What the app opens in the phone's browser. */
+    async ask1(more: object = {}): Promise<string> {
+      const r = (await this.start("google", more)).json();
+      expect(String(r["to"])).toMatch(/^\/sign-in\/app#[\w-]+$/);
+      return String(r["to"]).split("#")[1]!;
+    }
+    code = (code: string) => this.ask(`/sign-in/app-back?code=${code}`);
+  }
+  /** The phone's browser with that: the code it hands to the app. */
+  async function outside(ask: string, b = new Browser()): Promise<string> {
+    expect((await b.ask("/sign-in/app")).status).toBe(200);
+    const r = (await b.ask("/sign-in", { post: { app: ask } })).json();
+    expect(r).toMatchObject({ ok: true });
+    const page = await b.back(new URL(there.yes(String(r["to"]))));
+    expect(page.status).toBe(200);
+    // Nobody is signed in in that browser.
+    expect([...b.jar.keys()].filter((n) => /device/.test(n))).toEqual([]);
+    expect(await b.who()).toBeUndefined();
+    const to = /intent:\/\/signed-in\/\?of=([^&"]+)&pass=([\w-]+)#Intent;scheme=app\.qixi\.mobile;package=app\.qixi\.mobile;end/.exec(page.body);
+    // Whose it is: without that the app would give it to whichever server it shows.
+    expect(to?.[1]).toBe(encodeURIComponent(ORIGIN));
+    // An app from before that looks for this name, and would hand it to any server.
+    expect(page.body).not.toMatch(/[?&]code=/);
+    return to![2]!;
+  }
+
+  it("an invitation used in the app links the account, and another start signs in with it", async () => {
+    there.is = { sub: "app-1", id: 9001, email: "phone@example.com", login: "phone", verified: true };
+    const app = new AppWindow(), code = await outside(await app.ask1({ code: invite("Phone Mei") }));
+    expect(code).not.toContain(Buffer.from("phone@example").toString("base64url").slice(1, -2));
+    const r = await app.code(code);
+    // The browser beside the app could have put in an account of its own: nothing is added before the person said yes.
+    expect([r.status, await app.who()]).toEqual([200, undefined]);
+    expect(r.body).toContain("Add phone@example.com to Phone Mei?");
+    expect(store.accounts().some((a) => a.person === "Phone Mei")).toBe(false);
+    expect((await new AppWindow().ask("/sign-in", { post: { add: true } })).status).toBe(400);
+    const yes = await app.ask("/sign-in", { post: { add: true } });
+    expect([yes.json()["in"], await app.who()]).toEqual([true, "Phone Mei"]);
+    expect((await app.ask("/sign-in", { post: { add: true } })).status).toBe(400);
+    const again = new AppWindow();
+    expect((await again.code(await outside(await again.ask1()))).status).toBe(200);
+    expect(await again.who()).toBe("Phone Mei");
+    expect(store.list().devices.filter((d) => d.person === "Phone Mei").map((d) => d.label)).toEqual(["Qixi app on Android", "Qixi app on Android"]);
+    expect(there.leaked(r.body + code)).toEqual([]);
+  });
+  it("every browser gets the address that only our app is given, Apple's too: there any app could claim the plain one", async () => {
+    const body = appLeavesPage("", { of: ORIGIN, pass: "a-B_9" }), script = /<script[^>]*>([\s\S]*)<\/script>/.exec(body)![1]!, at = `://signed-in/?of=${encodeURIComponent(ORIGIN)}&pass=a-B_9`;
+    const goes = (userAgent: string) => {
+      const went: string[] = [], b = { onclick: () => {}, click: () => b.onclick() };
+      new Function("document", "history", "sessionStorage", "location", "navigator", script)({ getElementById: () => b }, { replaceState: () => {} }, { removeItem: () => {} }, { assign: (x: string) => went.push(x) }, { userAgent });
+      return went;
+    };
+    const safari = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1";
+    for (const apple of [safari, safari.replace("iPhone;", "iPad;"), "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15"]) expect(goes(apple), apple).toEqual([`intent${at}#Intent;scheme=app.qixi.mobile;package=app.qixi.mobile;end`]);
+    // Its keyboard leaves a pasted or typed link as it is.
+    expect(signInPage({ nonce: "", form: true })).toMatch(/<input id="link"[^>]* autocapitalize="none" autocorrect="off"/);
+    // Android's too when it is asked for the desktop's page.
+    for (const other of ["Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/140.0.0.0 Mobile Safari/537.36", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/140.0.0.0 Safari/537.36", ""]) expect(goes(other), other).toEqual([`intent${at}#Intent;scheme=app.qixi.mobile;package=app.qixi.mobile;end`]);
+  });
+  it("the code works once, for two minutes, and only in the app that began", async () => {
+    const { is } = await member("App Only");
+    there.is = is;
+    const app = new AppWindow(), code = await outside(await app.ask1());
+    // Read by another app, or by whoever sent the person there: their own beginning doesn't fit.
+    const thief = new AppWindow();
+    expect((await thief.code(code)).status).toBe(400);
+    await thief.ask1();
+    expect((await thief.code(code)).status).toBe(400);
+    expect(await thief.who()).toBeUndefined();
+    expect((await app.code(code)).status).toBe(200);
+    const again = await app.code(code);
+    expect([again.status, again.body.includes("start again")]).toEqual([400, true]);
+    const late = new AppWindow(), old = await outside(await late.ask1());
+    ahead = APP_BACK_MS + 1;
+    expect((await late.code(old)).status).toBe(400);
+    expect(await late.who()).toBeUndefined();
+  });
+  it("a made-up code, which any page can send to the app, doesn't end a sign-in under way", async () => {
+    const { is } = await member("Under Way");
+    there.is = is;
+    const app = new AppWindow(), code = await outside(await app.ask1());
+    for (const wrong of ["x", code.slice(0, -4)]) expect((await app.code(wrong)).status).toBe(400);
+    expect((await app.code(code)).status).toBe(200);
+    expect(await app.who()).toBe("Under Way");
+    // Over after it worked: the app then takes no code any more.
+    expect([...app.jar.keys()].filter((k) => /qixi_app/.test(k))).toEqual([]);
+  });
+  it("whose code it is comes from the server's own settings, never from the request, and without a public address there is none", async () => {
+    const app = new AppWindow(), ask = await app.ask1(), b = new Browser();
+    const r = (await b.ask("/sign-in", { post: { app: ask } })).json(), u = new URL(there.yes(String(r["to"])));
+    const page = await b.ask(u.pathname + u.search, { fromElsewhere: true, headers: { "x-forwarded-host": "hostile.example", forwarded: "host=hostile.example;proto=https", origin: "https://hostile.example", referer: "https://hostile.example/" } });
+    expect(page.status).toBe(200);
+    expect(page.body).toContain(`of=${encodeURIComponent(ORIGIN)}&pass=`);
+    expect(page.body).not.toContain("hostile");
+    for (const origin of ["", "http://qixi.example.com", "null"]) {
+      const w = new SignInWith({ origin, settings, endpoints: there.endpoints });
+      expect(() => w.startForApp("google", { for: "signIn" }), origin).toThrow(/public address/);
+      expect(() => w.passForApp({ service: "google", sub: "1" }, { for: "app", id: "x", then: { for: "signIn" } }), origin).toThrow(/public address/);
+    }
+  });
+  it("what the app began opens the phone's browser once", async () => {
+    const app = new AppWindow(), ask = await app.ask1(), b = new Browser();
+    expect((await Promise.all([1, 2, 3].map(() => b.ask("/sign-in", { post: { app: ask } })))).map((r) => r.status).sort()).toEqual([200, 400, 400]);
+    // Further tries count for whoever makes them, as a stranger's do.
+    const seen = new Set<number>();
+    for (let i = 0; i < BEFORE_SIGN_IN.signIn.burst + 20; i++) seen.add((await b.ask("/sign-in", { post: { app: ask } })).status);
+    expect([...seen].sort()).toEqual([400, 429]);
+  });
+  it("an account that Google doesn't confirm an address of is never asked about in the app: nobody could tell whose it is", async () => {
+    const code = invite("Nameless");
+    there.is = { sub: "app-9", id: 9101, email: "evil@example.com", login: "evil", verified: false };
+    const app = new AppWindow(), r = await app.code(await outside(await app.ask1({ code })));
+    expect([r.status, r.body.includes("Add it"), /hasn&#39;t confirmed an address/.test(r.body)]).toEqual([403, false, true]);
+    expect((await app.ask("/sign-in", { post: { add: true } })).status).toBe(400);
+    expect(store.accounts().some((a) => a.person === "Nameless")).toBe(false);
+    // The invitation still works.
+    there.is = { ...there.is, verified: true, sub: "app-10" };
+    expect((await app.code(await outside(await app.ask1({ code })))).body).toContain("Add evil@example.com to Nameless?");
+  });
+  it("one kind of sealed text is never taken for another, and a made-up one is nothing", async () => {
+    const app = new AppWindow(), ask = await app.ask1();
+    const cookie = [...app.jar].find(([k]) => /qixi_app/.test(k))![1];
+    for (const x of [ask, cookie, "x", ""]) expect((await app.code(x)).status, x.slice(0, 5)).toBe(400);
+    const b = new Browser();
+    for (const x of [cookie, "x", "", 5, null]) expect((await b.ask("/sign-in", { post: { app: x } })).status).toBe(400);
+    ahead = FLOW_MS + 1;
+    expect((await b.ask("/sign-in", { post: { app: ask } })).status).toBe(400);
+  });
+  it("somebody who isn't in this Qixi asks to join in the app, and a person adds an account there", async () => {
+    store.setAsking(true);
+    there.is = { sub: "app-2", id: 9002, email: "new@example.com", login: "new", verified: true };
+    const app = new AppWindow(), r = await app.code(await outside(await app.ask1()));
+    expect([r.status, r.body.includes("Ask to join")]).toEqual([403, true]);
+    expect((await app.ask("/sign-in", { post: { ask: true } })).json()).toMatchObject({ ok: true, waits: "google" });
+    store.setAsking(false);
+    const other = new AppWindow();
+    await other.ask("/sign-in", { post: { code: invite("Linker") } });
+    there.is = { sub: "app-3", id: 9003, email: "link@example.com", login: "link", verified: true };
+    const done = await other.code(await outside(await other.ask1({ link: true })));
+    expect([done.status, done.body.includes("Add link@example.com to Linker?")]).toEqual([200, true]);
+    expect(store.accounts().some((a) => a.person === "Linker")).toBe(false);
+    expect((await other.ask("/sign-in", { post: { add: true } })).json()).toMatchObject({ ok: true, title: "Google added" });
+    expect(store.accounts().filter((a) => a.person === "Linker").map((a) => a.name)).toEqual(["link@example.com"]);
+  });
+  it("a browser is sent to the service as before, and where no service is set up there is no way for the app", async () => {
+    expect(String((await new Browser().start("google")).json()["to"])).toContain("/google/authorize");
+    settings.set("google", undefined);
+    settings.set("github", undefined);
+    expect((await new Browser().ask("/sign-in/app")).status).toBe(401);
+    expect((await new AppWindow().code("x")).status).toBe(401);
   });
 });

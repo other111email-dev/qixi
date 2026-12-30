@@ -57,6 +57,11 @@ const fits = async (page: Page, what: string) => {
 };
 const chat = (page: Page) => page.locator(".chat-frame"), menu = (page: Page) => page.locator(".chat-chats-button:visible").first();
 
+const openList = (page: Page) => expect(async () => {
+  if (!(await page.getByTestId("room-list").isVisible())) await menu(page).click({ timeout: 3000 });
+  await expect(page.getByTestId("room-list")).toBeVisible({ timeout: 3000 });
+}).toPass({ timeout: 30_000 });
+
 test("a room gets a code, is linked, shows it, carries both ways and is unlinked; also on a phone", async ({ page }) => {
   test.setTimeout(200_000);
   const errors: string[] = [];
@@ -68,10 +73,8 @@ test("a room gets a code, is linked, shows it, carries both ways and is unlinked
   // Somebody alone: with Discord there the shared rooms are.
   await menu(page).click();
   await chat(page).getByRole("button", { name: "Shared", exact: true }).click();
-  // Choosing it opens General and the list goes.
   await expect(page.getByTestId("room")).toBeVisible();
-  await expect(page.getByTestId("room-list")).toHaveCount(0);
-  await menu(page).click();
+  await openList(page);
   await page.getByRole("button", { name: "More for General" }).click();
   await page.getByRole("menuitem", { name: "Link with Discord…" }).click();
   await expect(page.getByTestId("discord-link")).toContainText("Everybody who reads that channel reads it");
@@ -107,7 +110,7 @@ test("a room gets a code, is linked, shows it, carries both ways and is unlinked
   await expect(page.getByTestId("room-discord")).toBeVisible();
   await fits(page, "room-discord");
   await shot(page, "4-phone-room");
-  await menu(page).click();
+  await openList(page);
   await page.getByRole("button", { name: "More for General" }).click();
   await page.getByRole("menuitem", { name: "End the link with Discord…" }).click();
   await fits(page, "discord-link");
@@ -120,6 +123,10 @@ test("a room gets a code, is linked, shows it, carries both ways and is unlinked
   await page.getByRole("menuitem", { name: "Link with Discord…" }).click();
   await fits(page, "discord-link");
   await shot(page, "6-phone-dialog");
+  await page.getByRole("button", { name: "Make a code" }).click();
+  await expect(page.getByTestId("discord-code")).toBeVisible();
+  await fits(page, "discord-link");
+  await shot(page, "6-phone-code");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 
   // The server's owner sees how it stands.

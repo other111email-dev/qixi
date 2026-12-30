@@ -335,3 +335,18 @@ it("a yes to an account by mistake: a no to the browser that added it still ends
   store.answerNewDevice(laptop, other, false);
   expect(services()).not.toContain("github");
 });
+
+it("a person is told which linked accounts end with another browser, and just those do", () => {
+  const { store, handlers, link, by, services } = set(), laptop = link(), phone = link();
+  store.linkAccount(phone, OWN); // while the phone was new
+  const ends = () => (handlers["access.me"]({}, by(laptop)) as AccessMe).devices!.map((d) => [d.id, d.ends]);
+  expect([ends(), services()]).toEqual([[[laptop, undefined], [phone, ["google"]]], ["google"]]);
+  store.answerNewDevice(laptop, phone, true);
+  const third = link();
+  store.linkAccount(third, FOREIGN);
+  expect(ends()).toEqual([[laptop, undefined], [phone, undefined], [third, ["github"]]]);
+  handlers["access.signOutOwn"]({ id: phone }, by(laptop));
+  expect(services()).toEqual(["github", "google"]);
+  handlers["access.signOutOwn"]({ id: third }, by(laptop));
+  expect(services()).toEqual(["google"]);
+});

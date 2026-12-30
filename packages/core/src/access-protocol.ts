@@ -37,7 +37,7 @@ export interface AccessDevice {
 }
 
 /** One of a person's own browsers, for them. */
-export type OwnDevice = Pick<AccessDevice, "id" | "label" | "at" | "lastSeen" | "idle"> & { current?: true };
+export type OwnDevice = Pick<AccessDevice, "id" | "label" | "at" | "lastSeen" | "idle"> & { current?: true; /** Accounts that were linked there while it was new: signing it out ends them too (Q0290). */ ends?: SignInService[] };
 
 /** Services whose accounts people can sign in with, where the owner set one up (Q0106). */
 export const SIGN_IN_SERVICES = ["google", "github"] as const;

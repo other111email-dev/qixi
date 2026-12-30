@@ -61,9 +61,9 @@ const FORM: { [D in keyof Carrier]: (x: Record<string, unknown>) => Awaited<Retu
   leave: (x) => (x as unknown) === true,
 };
 /** What it says happened, in its form: each word is one, and the kind is one of the three. */
-const factOf = (x: unknown): NoticeFact => {
+export const factOf = (x: unknown): NoticeFact => {
   const o = (x && typeof x === "object" ? x : {}) as Record<string, unknown>, text = (k: string) => (typeof o[k] === "string" ? { [k]: (o[k] as string).slice(0, 300) } : {});
-  return { person: "", ...text("person"), kind: NOTICE_KINDS.find((k) => k === o["kind"]) ?? "answer", ...text("what"), ...text("ai"), ...text("cell"), ...text("who"), ...text("chat"), ...text("room") } as NoticeFact;
+  return { person: "", ...text("person"), kind: NOTICE_KINDS.find((k) => k === o["kind"]) ?? "answer", ...text("what"), ...text("ai"), ...text("cell"), ...text("who"), ...text("from"), ...text("chat"), ...text("room") } as NoticeFact;
 };
 const busyForm = (b: Busy | undefined): Busy => (b && typeof b === "object" ? { work: b.work !== false, waits: b.waits === true, ...(b.whose ? { whose: texts(b.whose) } : {}), ...(b.unsaid ? { unsaid: true } : {}) } : { work: true, waits: false });
 
