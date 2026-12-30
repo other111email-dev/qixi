@@ -144,11 +144,19 @@ export function PhoneFoot(p: ShellBarProps) {
     const t = e.target as Element;
     if (!side.chat && t.closest(".chat-list") && !t.closest("button, a, summary, input, select, textarea, .chat-permission")) phoneSide.see(CHAT_PANEL);
   };
-  const run = (e: MouseEvent) => {
-    // A tool or a command is chosen: the drawing is wanted again. The window's row stays: its buttons open lists and forms.
-    const b = (e.target as Element).closest("button");
-    if (b && b.closest(".edit-tools, .key-strip") && b.getAttribute("aria-haspopup") === null && b.getAttribute("aria-expanded") === null) close();
-  };
+  // A tool or a command is chosen: the drawing is wanted again. The window's row stays: its buttons open lists and forms.
+  // The page's own listener, not React's: the rows are another component's portal, whose presses React tells that one alone, so the menu
+  // stayed open over the sheet and took the taps that were meant for a wire.
+  useEffect(() => {
+    const el = sheet.current;
+    if (!el) return;
+    const run = (e: Event) => {
+      const b = (e.target as Element).closest("button");
+      if (b && b.closest(".edit-tools, .key-strip") && b.getAttribute("aria-haspopup") === null && b.getAttribute("aria-expanded") === null) close();
+    };
+    el.addEventListener("click", run);
+    return () => el.removeEventListener("click", run);
+  }, []);
   const toolWords = picked ?? tool ?? "Tools";
   return (
     <>
@@ -161,7 +169,7 @@ export function PhoneFoot(p: ShellBarProps) {
         // A moment later: the button that took the focus is still where it was when the finger comes up.
         onBlur={() => setTimeout(() => setTyping(!!foot.current?.contains(document.activeElement) && !!document.activeElement?.matches(".chat-input textarea") && touchOnly()), 200)}>
         {side.menu === "windows" && <div className="phone-sheet" role="group" aria-label="Windows"><WindowsMenu bar={p} close={close} /></div>}
-        <div ref={sheet} className="phone-sheet" role="group" aria-label={`Tools: ${shown?.title ?? ""}`} hidden={side.menu !== "tools"} onClick={run} />
+        <div ref={sheet} className="phone-sheet" role="group" aria-label={`Tools: ${shown?.title ?? ""}`} hidden={side.menu !== "tools"} />
         {side.menu === "readers" && <div className="phone-sheet" role="group" aria-label="Which AI, and which chat"><Readers news={news} /></div>}
         <div className="phone-talk">
           <button type="button" className="chip" aria-pressed={!side.tucked} onClick={() => phoneSide.set({ tucked: !side.tucked })}>{side.tucked ? "Show talk" : "Hide talk"}{side.tucked && waiting && <span className="room-new" role="img" aria-label="something new" />}</button>
