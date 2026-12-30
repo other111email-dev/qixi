@@ -17,7 +17,7 @@ import { downloadFromKb, firstTime } from "../kb-download.ts";
 import { commandName, isChatCommand, modelText } from "./commands.ts";
 import { keepOverReload, useConnectionLost } from "../reconnect.ts";
 import { MAYBE_DONE, plainError } from "../plain-error.ts";
-import { imageFiles, pdfFiles } from "./images.ts";
+import { blobOf, imageFiles, pdfFiles } from "./images.ts";
 import { Markdown } from "./Markdown.tsx";
 import type { AiShort } from "./AiPicker.tsx";
 import { AGENT_MODES, type AgentMode, agentModeInfo } from "./agent-modes.ts";
@@ -1178,7 +1178,9 @@ function InkFold({ a, loadSaved }: { a: ShownAttachment; loadSaved?: ((path: str
 }
 function PlainFigure({ a, loadSaved, extra }: { a: ShownAttachment; loadSaved?: ((path: string) => Promise<string>) | undefined; extra?: ((a: ShownAttachment, src: string | undefined) => ReactNode) | undefined }) {
   const src = useSrc(a, loadSaved), [film, setFilm] = useState<string>(), [err, setErr] = useState(false);
-  const play = () => (a.film ? setFilm(a.film) : void loadSaved?.(a.filmSaved!).then(setFilm, () => setErr(true)));
+  // A blob's address: Safari plays no video from a data: one.
+  const play = () => void Promise.resolve(a.film ?? loadSaved?.(a.filmSaved!)).then((d) => setFilm(URL.createObjectURL(blobOf(d!)))).catch(() => setErr(true));
+  useEffect(() => () => { if (film) URL.revokeObjectURL(film); }, [film]);
   return (
     <figure style={{ margin: 0 }}>
       {film ? <video className="msg-film" src={film} controls autoPlay playsInline aria-label={a.title ?? "Video"} /> : src ? <img src={src} alt={a.title ?? "Shown to the chat"} /> : a.saved ? <span className="muted">🖼</span> : null}

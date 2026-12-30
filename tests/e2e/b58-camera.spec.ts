@@ -157,13 +157,17 @@ test("scan: a unit's code between the corners sets the unit; a link goes into th
     await cam.getByRole("radio", { name: "Photo" }).tap();
   }
   await page.evaluate(() => void delete (window as { BarcodeDetector?: unknown }).BarcodeDetector);
+  // A photo taken before it isn't lost.
+  await cam.getByRole("button", { name: "Take photo" }).tap();
+  await expect(cam.getByRole("button", { name: /^Use/ })).toBeEnabled();
   await cam.getByRole("radio", { name: "Scan" }).tap();
   await expect(cam).toBeHidden({ timeout: 20_000 });
   await expect(page.getByRole("textbox", { name: "Message" })).toHaveValue("https://example.com/manual?p=7 ");
+  await expect(waits(page).locator("img")).toHaveCount(1);
   expect(context.pages()).toHaveLength(1);
 
   const other = await context.newPage();
-  await phone(other, qrEncode("SN-00417").modules);
+  await phone(other, qrEncode("SN=SN-00417;REV=C").modules);
   const again = await open(other);
   await other.evaluate(() => void delete (window as { BarcodeDetector?: unknown }).BarcodeDetector);
   await again.getByRole("radio", { name: "Scan" }).tap();

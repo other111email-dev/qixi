@@ -131,7 +131,9 @@ export async function record(v: HTMLVideoElement, stream: MediaStream, o: { zoom
   if (!type) throw new Error("This browser can't record video");
   // Without a yes for the microphone it goes on without sound, which the person sees.
   const mic = o.sound ? await navigator.mediaDevices.getUserMedia({ audio: true }).catch(() => undefined) : undefined;
-  let track = stream.getVideoTracks()[0]!, draw: ReturnType<typeof setInterval> | undefined;
+  let track = stream.getVideoTracks()[0]!, draw: ReturnType<typeof setInterval> | undefined, tick: ReturnType<typeof setInterval> | undefined;
+  const over = () => { clearInterval(tick); clearInterval(draw); if (o.cutting) track.stop(); if (mic) stopAll(mic); };
+  try {
   // The lens can't zoom, so each picture is cut.
   if (o.cutting) {
     const c = frame(v, o.zoom(), VIDEO_SIDE);
@@ -150,20 +152,17 @@ export async function record(v: HTMLVideoElement, stream: MediaStream, o: { zoom
     // Twice as many as there is room for: every other one goes, and they are taken half as often.
     if (stills.length >= 2 * STILLS) (stills = stills.filter((_s, i) => i % 2 === 0)), (every *= 2);
   };
-  const tick = setInterval(() => (still(), at() >= VIDEO_SECONDS && end()), 100);
+  tick = setInterval(() => (still(), at() >= VIDEO_SECONDS && end()), 100);
   const done = new Promise<Video>((ok, no) => {
     rec.ondataavailable = (e) => {
       parts.push(e.data);
       // The next second must have room too.
       if ((size += e.data.size) > o.most - (2 * (BITS + SOUND_BITS)) / 8 && size > o.most * 0.8) end();
     };
-    rec.onerror = () => no(new Error("The recording stopped by itself"));
+    rec.onerror = () => (over(), no(new Error("The recording stopped by itself")));
     rec.onstop = () => {
       const seconds = at();
-      clearInterval(tick);
-      clearInterval(draw);
-      if (o.cutting) track.stop();
-      if (mic) stopAll(mic);
+      over();
       const kind = type.startsWith("video/mp4") ? "video/mp4" as const : "video/webm" as const, blob = new Blob(parts, { type: kind });
       if (!blob.size) return no(new Error("Nothing was recorded"));
       if (blob.size > o.most) return no(new Error("The video is too large to send: a shorter one goes"));
@@ -175,7 +174,14 @@ export async function record(v: HTMLVideoElement, stream: MediaStream, o: { zoom
   done.catch(() => undefined);
   rec.start(500);
   return { stop: end, done };
+  } catch (e) {
+    // Nothing stays on after a recorder that didn't start.
+    over();
+    throw e;
+  }
 }
+/** How long a video of so many bytes gets. */
+export const videoSeconds = (most: number): number => Math.min(VIDEO_SECONDS, Math.floor((most * 8) / (BITS + SOUND_BITS) - 2));
 /** `n` of them, evenly, with the first and the last. */
 export const pick = <T>(l: readonly T[], n: number): T[] => (l.length <= n ? [...l] : Array.from({ length: n }, (_x, i) => l[Math.round((i * (l.length - 1)) / (n - 1))]!));
 export const clock = (s: number): string => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;

@@ -297,6 +297,7 @@ export function createChatStore(o: { onCodes?: (codes: NonNullable<ChatAttachmen
         try {
           const isPdf = f.type === "application/pdf" || /\.pdf$/i.test((f as File).name ?? "");
           const p = isPdf ? await preparePdf(f as File, src) : await prepareImage(f, src, (f as File).name);
+          fits(store.pending, p.attachment);
           if (p.gps) store.removedGps.set(p.attachment, p.gps);
           store.pending = [...store.pending, p.attachment].slice(-8);
           store.set(store.items);
@@ -311,6 +312,7 @@ export function createChatStore(o: { onCodes?: (codes: NonNullable<ChatAttachmen
       store.reading++;
       try {
         const a = await prepareVideo(v);
+        fits(store.pending, a);
         store.pending = [...store.pending, a].slice(-8);
         store.set(store.items);
       } catch (e) {
@@ -323,6 +325,13 @@ export function createChatStore(o: { onCodes?: (codes: NonNullable<ChatAttachmen
   // Also while no chat is drawn.
   store.kept = keepChat(store);
   return store;
+}
+
+/** What goes with one message, as sent: a server takes 16 MB at once from a person, words and all. One thing alone is measured by its own limit. */
+const TOGETHER_MOST = 15_000_000;
+const sizeOf = (a: ChatAttachment): number => (a.image?.data.length ?? 0) + (a.video?.data.length ?? 0) + (a.file?.data.length ?? 0);
+export function fits(waiting: readonly ChatAttachment[], a: ChatAttachment): void {
+  if (waiting.length && waiting.reduce((n, x) => n + sizeOf(x), sizeOf(a)) > TOGETHER_MOST) throw new Error("it is too much for one message with what waits already. Send that first, then add this");
 }
 
 const GO_ON = "Go on where you stopped: ";

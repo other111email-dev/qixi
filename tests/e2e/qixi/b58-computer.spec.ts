@@ -153,7 +153,8 @@ test("connected once on the computer, it answers on the phone, and Stop ends it"
   await p.locator(".chat-model").click();
   const laptop = PROGRAM ? hostname().slice(0, 60) : "Laptop", computers = (await yourAis(p)).getByRole("listitem");
   await expect(choice.locator("option:checked")).toHaveText(`Codex on ${laptop}`, { timeout: 20_000 });
-  await expect(computers.filter({ hasText: laptop }).first()).toContainText("Ready");
+  // By its whole name: "Laptop" is found in "Old laptop" too.
+  await expect(computers.filter({ hasText: `Codex on ${laptop}` })).toContainText("Ready");
   await shot(p, "computer-3-connected");
   await computers.getByRole("button", { name: "Disconnect AI on Old laptop" }).click();
   await computers.getByRole("button", { name: "Disconnect it" }).click();

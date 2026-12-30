@@ -10,7 +10,7 @@ import type { Symbology } from "@zhinu/core";
 import { type PointerEvent as Pointer, useCallback, useEffect, useRef, useState } from "react";
 import { pageBusy } from "../reconnect.ts";
 import { cameraBlockedWhy, canOpenCamera, touchScreen } from "./camera.ts";
-import { canFocus, capsOf, clock, focusAt, frame, nextCamera, openCamera, record, type Recording, SCAN_BOX, scanCodes, setLensZoom, setTorch, type Side, sideOf, stopStream, type Video, VIDEO_BYTES, VIDEO_SECONDS, videoType, type Zoom, zoomOf } from "./lens.ts";
+import { canFocus, capsOf, clock, focusAt, frame, nextCamera, openCamera, record, type Recording, SCAN_BOX, scanCodes, setLensZoom, setTorch, type Side, sideOf, stopStream, type Video, VIDEO_BYTES, videoSeconds, videoType, type Zoom, zoomOf } from "./lens.ts";
 
 export type { Video as CameraVideo } from "./lens.ts";
 type Mode = "photo" | "video" | "scan";
@@ -41,7 +41,7 @@ export function CameraCapture({ onDone, onVideo, videoBytes = VIDEO_BYTES, onSca
   const [sound, setSound] = useState(true), [rec, setRec] = useState<{ r: Recording; from: number; cutting: boolean } | "starting">(), [now, setNow] = useState(0);
   const [clip, setClip] = useState<Video & { url: string }>();
   // What runs outside of a drawing asks for the newest.
-  const live = useRef({ zoom: 1, stream: undefined as MediaStream | undefined, turn: 0, gone: false, rec: undefined as Recording | undefined, urls: new Set<string>() }).current;
+  const live = useRef({ want: { side: "environment" } as Parameters<typeof openCamera>[0], zoom: 1, stream: undefined as MediaStream | undefined, turn: 0, gone: false, rec: undefined as Recording | undefined, urls: new Set<string>() }).current;
   live.zoom = zoom.lens ? 1 : at;
   const track = stream?.getVideoTracks()[0], ready = !!stream && !!size, recording = !!rec, mirrored = side === "user";
   const modes = (["photo", ...(onVideo && videoType() ? ["video"] : []), ...(onScan ? ["scan"] : [])] as Mode[]);
@@ -52,6 +52,7 @@ export function CameraCapture({ onDone, onVideo, videoBytes = VIDEO_BYTES, onSca
     // A phone opens one camera at a time.
     close();
     const turn = live.turn;
+    live.want = want;
     try {
       const s = await openCamera(want);
       if (live.gone || turn !== live.turn) return stopStream(s);
@@ -77,7 +78,11 @@ export function CameraCapture({ onDone, onVideo, videoBytes = VIDEO_BYTES, onSca
     if (canOpenCamera()) void start({ side: "environment" });
     else setError(window.isSecureContext ? undefined : cameraBlockedWhy());
     // The phone took it away for another app: open it again when this one is looked at.
-    const seen = () => document.visibilityState === "visible" && live.stream?.getVideoTracks()[0]?.readyState === "ended" && void start({ side: "environment" });
+    const seen = () => {
+      // Out of sight nothing is filmed or heard: what there is stays.
+      if (document.visibilityState !== "visible") return live.rec?.stop();
+      if (live.stream?.getVideoTracks()[0]?.readyState === "ended") void start(live.want);
+    };
     document.addEventListener("visibilitychange", seen);
     return () => {
       document.removeEventListener("visibilitychange", seen);
@@ -101,9 +106,9 @@ export function CameraCapture({ onDone, onVideo, videoBytes = VIDEO_BYTES, onSca
       setCode(text);
       navigator.vibrate?.(40);
       // The corners say that it was read before the window goes.
-      t = setTimeout(() => { if (live.gone) return; onScan(text, symbology); onClose(); }, 450);
+      t = setTimeout(() => { if (live.gone) return; if (shots.length) onDone(shots.map((x) => x.blob)); onScan(text, symbology); onClose(); }, 450);
     });
-    return () => void (stop(), t);
+    return () => { stop(); clearTimeout(t); setCode(undefined); };
   }, [mode, ready]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!rec || rec === "starting") return;
@@ -123,9 +128,10 @@ export function CameraCapture({ onDone, onVideo, videoBytes = VIDEO_BYTES, onSca
   const take = () => {
     const v = video.current;
     if (!v?.videoWidth) return;
+    if (shots.length >= 8) return setSaid("Eight photos go at once: use these first.");
     setFlash(true);
     setTimeout(() => setFlash(false), 120);
-    frame(v, live.zoom).toBlob((b) => b && !live.gone && setShots((s) => [...s, { blob: b, url: url(b) }].slice(-8)), "image/jpeg", 0.92);
+    frame(v, live.zoom).toBlob((b) => b && !live.gone && setShots((s) => [...s, { blob: b, url: url(b) }].slice(0, 8)), "image/jpeg", 0.92);
   };
   const film = async () => {
     if (rec) return rec === "starting" ? undefined : rec.r.stop();
@@ -139,7 +145,7 @@ export function CameraCapture({ onDone, onVideo, videoBytes = VIDEO_BYTES, onSca
       live.rec = r;
       setRec({ r, from: performance.now(), cutting });
       const v = await r.done;
-      if (!live.gone) setClip({ ...v, url: url(v.blob) });
+      if (!live.gone) (close(), setClip({ ...v, url: url(v.blob) })); // the camera is off while it is looked at
     } catch (e) {
       if (!live.gone) setSaid(`Video: ${(e as Error).message}`);
     } finally {
@@ -202,8 +208,8 @@ export function CameraCapture({ onDone, onVideo, videoBytes = VIDEO_BYTES, onSca
       <p className="camera-said">{clock(clip.seconds)}{clip.sound ? "" : ", without sound"}</p>
       <div className="camera-bar">
         <button type="button" className="mini" onClick={onClose}>Cancel</button>
-        <button type="button" className="mini" onClick={() => setClip(undefined)}>Film again</button>
-        <button type="button" className="primary" onClick={() => { onVideo!(clip); onClose(); }}>Use video</button>
+        <button type="button" className="mini" onClick={() => { URL.revokeObjectURL(clip.url); live.urls.delete(clip.url); setClip(undefined); void start(live.want); }}>Film again</button>
+        <button type="button" className="primary" onClick={() => { if (shots.length) onDone(shots.map((x) => x.blob)); onVideo!(clip); onClose(); }}>{shots.length ? `Use video and ${shots.length} photo${shots.length === 1 ? "" : "s"}` : "Use video"}</button>
       </div>
     </div>
   );
@@ -230,7 +236,7 @@ export function CameraCapture({ onDone, onVideo, videoBytes = VIDEO_BYTES, onSca
             {other && !recording && <button type="button" className="chip" title="The camera on the other side" onClick={() => void flip()}>Flip</button>}
             {light !== undefined && <button type="button" className={`chip${light ? " on" : ""}`} aria-pressed={light} onClick={() => void lit()}>Light</button>}
             {mode === "video" && !recording && <button type="button" className={`chip${sound ? " on" : ""}`} aria-pressed={sound} title="Whether the microphone records too" onClick={() => setSound(!sound)}>{sound ? "Sound on" : "Sound off"}</button>}
-            {recording && <span className="camera-time" role="timer">{clock(now)} of {clock(VIDEO_SECONDS)} at most</span>}
+            {recording && <span className="camera-time" role="timer">{clock(now)} of {clock(videoSeconds(videoBytes))} at most</span>}
             {mode === "photo" && touchScreen && <button type="button" className="chip" title="Opens the camera app of this phone, with all that it can do" onClick={() => file.current?.click()}>Phone's camera</button>}
           </div>
         )}
