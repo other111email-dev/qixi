@@ -885,7 +885,7 @@ function showSessionMap(d: DockviewApi) {
   d.addPanel({ id: "session", component: "session", title: "Session map", ...withPosition(besideMain(d, ref)) });
 }
 
-const TAB_TITLES: Record<OpenTab["tab"], string> = { pdf: "PDF", browser: "Browser", table: "Table", plot: "Plot", whiteboard: "Whiteboard", settings: "Settings" };
+const TAB_TITLES: Record<OpenTab["tab"], string> = { pdf: "PDF", browser: "Browser", table: "Table", plot: "Plot", whiteboard: "Whiteboard", settings: "Settings", "3d": "3D" };
 
 /** A workbench tab (D0088): its own window beside the view in front (D0079), or brought forward with the new request. */
 function showTab(d: DockviewApi, req: OpenTab) {
@@ -1383,6 +1383,8 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
     return c.on("tab", ({ by, ...req }) => {
       // A whiteboard (D0161) opens in the one Whiteboards window, switched to it; what's drawn there says the rest.
       if (req.tab === "whiteboard") return void window.dispatchEvent(new CustomEvent("zhinu-scratch", { detail: req.whiteboard }));
+      // A part or an assembly, in the 3D window (Q0210).
+      if (req.tab === "3d") return openThreeD({ cell: req.cell });
       openTab({ ...req, by: by.kind === "agent" ? by.model : by.id });
       // On the web a browser request went elsewhere and says so itself (D0146).
       if (by.kind === "agent" && (req.tab !== "browser" || inDesktopApp())) toast(`${by.model} opened ${req.title ?? `a ${req.tab} tab`}.`);

@@ -36,6 +36,8 @@ export interface ChatAi {
   short: AiShort[];
   /** While the chat can't answer: one of the server's AIs that could, to change to with the message in the box. */
   instead: AiShort | undefined;
+  /** This chat goes on with another model of the person's Gemini key (Qixi Q0210), whose day isn't used up. */
+  goOn(model: string): Promise<{ answers: boolean; why?: string }>;
 }
 export interface AiShort { label: string; on: boolean; /** Whether it can answer now; else why it wasn't chosen, for where it was asked for, or that the whole list is where it goes on. */ pick(): Promise<{ answers: boolean; why?: string; setUp?: boolean }> }
 
@@ -88,7 +90,8 @@ export function useChatAi(client: Client | undefined, failed?: (e: Error) => voi
   const short = !mine ? [] : [...mine.server.map((s) => one(`${s.name}${s.use.full ? " (used up)" : ""}`, `server:${s.id}`)), ...(!mine.server.length || mine.own.gemini || mine.choice === "own:gemini" ? [one(mine.own.gemini ? "Gemini" : GEMINI_FREE, "own:gemini")] : []), ...(mine.connect?.has ? [one(myComputerName({ ...mine, choice: isMyComputer(mine.choice) ? mine.choice : "connect", ready: true }), isMyComputer(mine.choice) ? mine.choice : "connect")] : []), ...(mine.choice === "program" ? [one("My own coding agent", "program")] : [])];
   const could = mine && !mine.ready ? mine.server.find((s) => !s.use.full) : undefined;
   const instead = could && one(could.name, `server:${could.id}`);
-  return { status, setStatus, mine, setMine, missing, again, open, setOpen, short, instead };
+  const goOn: ChatAi["goOn"] = async (model) => (!client ? { answers: false, why: NO_CONNECTION } : client.call("ai.own.set", { kind: "gemini", model }).then((m) => (setMine(m), { answers: m.ready }), (e: Error) => ({ answers: false, why: plainError(e) })));
+  return { goOn, status, setStatus, mine, setMine, missing, again, open, setOpen, short, instead };
 }
 
 /** Whether this person's chat has an AI to ask now: what they chose from the server's or their own, or this computer's own setting. */

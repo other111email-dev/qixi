@@ -42,6 +42,8 @@ export const anthropicUrl = (): string => (process.env["ANTHROPIC_BASE_URL"] || 
 export class AiRefusal extends Error {
   /** Too long to be kept or sent: the provider takes the message out of the conversation again (agent package, `takenBack`). */
   readonly unsent: boolean;
+  /** Another model that can go on with the chat, offered as a button under the message. */
+  goOn?: { model: string; name: string };
   constructor(message: string, unsent = false) {
     super(message);
     this.unsent = unsent;
@@ -159,6 +161,8 @@ export interface AiCaller {
   state(p: AiProblem | undefined): void;
   /** Google has the model no more (Q0210): takes the next one for the person, and says its name. */
   gone?(): string | undefined;
+  /** This model's day is used up (Q0210): another free one of the same key whose day isn't, to offer. Changes nothing. */
+  day?(): { model: string; name: string } | undefined;
   /** Say the service's own reason to the person: it is their own key, or they are the owner. */
   reasons: boolean;
   /** May a conversation this long be kept and sent? Throws if not. */
@@ -284,6 +288,12 @@ async function call(c: AiCaller, url: URL, body: string, beta: string | null, si
       c.state({ key: ["key", "new", "account"].includes(p.kind), why: p.words });
       if (res.status >= 400 && res.status < 500 && TOO_LONG.test(why)) throw new AiRefusal("This chat has become too long for this AI: start a new chat");
       if (p.kind === "other" && RETRIED_WITHOUT.test(why)) return new Response(JSON.stringify({ error: { message: why } }), { status: 400, headers: { "content-type": "application/json" } });
+      if (p.kind === "day") {
+        const other = c.day?.();
+        const e = new AiRefusal(`${p.words}. ${other ? `${other.name} can go on now` : "Your key's other free models are used up for today too, or there are none. You can use another AI until then"}`);
+        if (other) e.goOn = other;
+        throw e;
+      }
       const next = p.kind === "gone" ? c.gone?.() : undefined;
       throw new AiRefusal(next ? `${p.words}. Qixi uses ${next} from now on: send your message again` : p.kind === "gone" ? `${p.words}. Enter your key again in the AI list, under the message box, and Qixi looks for another` : p.words);
     }

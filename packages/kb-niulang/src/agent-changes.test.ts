@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type NiulangSessionMethods, rectangleSketch } from "@niulang/core";
 import { serverEngine } from "@niulang/engine";
+import { runTool, type ToolContext } from "@zhinu/agent";
 import { type Actor, connectSession, type Methods } from "@zhinu/core";
 import { newKbFiles, readProjectReadme } from "@zhinu/kb";
 import { serve } from "@zhinu/server";
@@ -69,6 +70,29 @@ describe("agent changes through the session", () => {
     expect(existsSync(join(dir, "projects/scissor-test/scissor-blade-b/README.md"))).toBe(true);
     await b.call("prefs.set", { prefs: { agentEdits: "direct" } });
     b.close();
+    g.close();
+  });
+
+  it("make_box (Qixi Q0210): the same record of who, for whom and why as niulang_pad called by itself; a name that is taken gives the next one and says so", { timeout: 120_000 }, async () => {
+    const g = await join_(url, agent), ctx: ToolContext = { call: ((m: never, p: never) => g.call(m, p)) as ToolContext["call"], project: async () => undefined };
+    const text = async (name: string, args: object) => {
+      const r = await runTool(name, args, ctx);
+      expect(r.isError, r.text).toBeFalsy();
+      return r.text;
+    };
+    const made = (item: string) => Object.values(readNodeMap(dir, `projects/boxes/${item}/views/3d/3d.jsonl`)).find((x) => x.feature === "pad")!;
+    const said = await text("make_box", { name: "Small box", width: 60, depth: 40, height: 20, project: "boxes", why: "to hold screws" });
+    expect(said).toMatch(/volume 48000\.000 mm³/);
+    expect(said).toMatch(/NOT checked: whether it fits, holds or can be made as wanted/);
+    expect(said).not.toMatch(/Note:|already/); // today's argument names, nothing to say about them
+    expect(await text("make_box", { name: "Small box", width: 10, depth: 10, height: 10, project: "boxes" })).toMatch(/There was a "Small box" already, untouched; this one is called "Small box 2"/);
+    expect(made("small-box-2")).toBeDefined();
+    const pad = await g.call("addons.tool.run", { name: "niulang_pad", args: { cell: "by-pad", project: "boxes", rectangle: { width: 60, height: 40 }, length: 20, reason: "to hold screws" } });
+    expect(pad.isError, pad.text).toBe(false);
+    const [box, own] = [made("small-box"), made("by-pad")];
+    expect(box.provenance).toEqual({ ...own.provenance, date: box.provenance.date });
+    expect(box.provenance).toMatchObject({ by: "claude-opus-5-5" });
+    expect(box.reasons).toMatchObject([{ text: "to hold screws", by: "claude-opus-5-5" }]);
     g.close();
   });
 
