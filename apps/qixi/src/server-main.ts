@@ -96,6 +96,19 @@ if (!s) {
   await new Promise(() => undefined); // until it is stopped
   process.exit();
 }
+if (behind) {
+  s.session.discordBridge = behind.discord;
+  behind.rooms(s.session.discordRooms());
+} else {
+  // Rooms linked with Discord (Q0340): only where somebody set it up is any of it loaded.
+  const { DISCORD_ENV } = await import("@zhinu/server/discord-settings");
+  if (DISCORD_ENV.some((k) => process.env[k])) {
+    const { startDiscord } = await import("@zhinu/server/discord");
+    const d = startDiscord({ dir: s.session.settingsDir, origin: server?.origin ?? `http://localhost:${s.port}`, several: false });
+    for (const k of DISCORD_ENV) delete process.env[k];
+    s.session.discordBridge = d.attach("shared", s.session.discordRooms()).side;
+  }
+}
 behind?.serves(s.port, () => s.session.working(), s.session.carrier());
 const base = `http://localhost:${s.port}`;
 console.log(`Qixi server on ${base}: Zhinü at ${base}/, Niulang at ${base}${NIULANG_BASE}, the session at ws://localhost:${s.port}/rpc, over ${s.workspace} (pages: ${s.pages === "built" ? "built, dist/" : s.pages === "dev" ? "Vite dev mode" : "none"})`);

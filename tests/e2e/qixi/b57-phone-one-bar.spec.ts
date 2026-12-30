@@ -4,7 +4,7 @@
  * computer's layout stays as it was, and a phone never changes its windows.
  * Run: cd tests/e2e && QIXI_E2E_PORT=6710 npx playwright test -c qixi/playwright.config.ts --workers=1 b57-phone-one-bar
  */
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { type Browser, expect, type Page, test } from "@playwright/test";
 import { type Actor, connectSession } from "@zhinu/core";
@@ -125,20 +125,22 @@ for (const app of ["zhinu", "niulang"] as const) for (const size of SIZES) {
 
     // The Chat and Workspace and files are windows like the others: the page is theirs, down to the same bar in the same place.
     const row = (await tools(p).boundingBox())!, foot = (await box(p).boundingBox())!, drawn = app === "zhinu" ? "Schematic" : "3D";
-    const same = async () => {
+    // Where there is room for two (Q0281) the Chat opens beside the drawing, and the files then take the drawing's place.
+    const two = Math.min(...size) >= 800;
+    const same = async (beside = false) => {
       await expect.poll(async () => { const b = (await tools(p).boundingBox())!; return [b.x, b.y].map(Math.round); }).toEqual([row.x, row.y].map(Math.round));
       await expect.poll(async () => Math.abs((await box(p).boundingBox())!.y - foot.y)).toBeLessThan(2);
-      await expect(drawing(p, app)).toBeHidden();
+      await expect(drawing(p, app)).toBeVisible({ visible: beside });
     };
     await goTo(p, "Chat");
     await expect(p.locator(".phone-chat-head")).toBeVisible();
     await expect(p.getByRole("button", { name: "Chats", exact: true })).toBeVisible();
     await oneBox(p);
-    await same();
+    await same(two);
     await fits(p);
     await shot("chat");
     await goTo(p, "Workspace and files");
-    await expect(p.locator(".phone-chat-head")).toHaveCount(0);
+    await expect(p.locator(".phone-chat-head")).toHaveCount(two ? 1 : 0);
     const side = p.getByRole("region", { name: "Workspace and files" });
     await side.getByRole("tab", { name: "Files", exact: true }).tap();
     await expect(side.locator('[data-files-pane="files"]')).toBeVisible();
@@ -545,6 +547,44 @@ test("the Chat stays when the open cell gets its own id by its first edit", asyn
   await p.context().close();
 });
 
+test("the Chat stays when a pull brings the cell of the KiCad file that is open", async ({ browser }) => {
+  test.setTimeout(120_000);
+  const c = await connectSession(`ws://127.0.0.1:${process.env.QIXI_E2E_PORT ?? 5208}/rpc`, { id: "Mei", kind: "human" }, WebSocket as never);
+  await c.call("cell.create", { name: "pull-source", project: "pulls" });
+  const kb = (await c.call("files.list", {})).workspace!, from = resolve(kb, "projects/pulls/pull-source");
+  await expect.poll(() => existsSync(resolve(from, "README.md"))).toBe(true);
+  const p = await (await browser.newContext({ viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true })).newPage();
+  await p.goto("/?design=fixture%2Fno_connect_names"); // no other spec here opens it
+  await ready(p, "zhinu");
+  await goTo(p, "Chat");
+  await box(p).fill("half a message");
+  // As the server's own test does it (pulled.test.ts): a cell's folder that says it was made from this file.
+  const to = resolve(kb, "projects/pulls/pulled-in"), made = resolve(kb, "projects/pulled-in.part");
+  cpSync(from, made, { recursive: true });
+  const readme = resolve(made, "README.md");
+  writeFileSync(readme, readFileSync(readme, "utf8").replace("id: pull-source", `id: pulled-in\nimportedFrom: ${JSON.stringify({ id: "fixture/no_connect_names" })}`));
+  renameSync(made, to);
+  await expect(p.locator('.app[data-design="pulled-in"]')).toBeVisible({ timeout: 30_000 });
+  await p.waitForTimeout(700);
+  await expect(tools(p).getByRole("button", { name: /^Windows: Chat/ })).toBeVisible();
+  await expect(box(p)).toHaveValue("half a message");
+  c.close();
+  await p.context().close();
+});
+
+test("another cell opened from outside closes the Chat: the person sees it", async ({ browser }) => {
+  test.setTimeout(90_000);
+  const p = await open(browser, "zhinu", [390, 780]);
+  await goTo(p, "Chat");
+  const bot = await connectSession(`ws://127.0.0.1:${process.env.QIXI_E2E_PORT ?? 5208}/rpc`, { kind: "agent", id: "e2e-opens", model: "test-model", provider: "playwright (not an AI)", onBehalfOf: "Ben" }, WebSocket as never);
+  await bot.call("cell.open", { id: "fixture/buses" });
+  await expect(p.locator(`.app${byCell("data-design", "fixture/buses")}`)).toBeVisible({ timeout: 30_000 });
+  await expect(tools(p).getByRole("button", { name: /^Windows: Schematic/ })).toBeVisible();
+  await expect(p.locator(".phone-chat-head")).toHaveCount(0);
+  bot.close();
+  await p.context().close();
+});
+
 test("Plot's Measure says what to do where it is seen, and two touches measure", async ({ browser }) => {
   test.setTimeout(120_000);
   const c = await connectSession(`ws://127.0.0.1:${process.env.QIXI_E2E_PORT ?? 5208}/rpc`, { id: "Ben", kind: "human" }, WebSocket as never);
@@ -557,15 +597,20 @@ test("Plot's Measure says what to do where it is seen, and two touches measure",
   await expect(over).toBeVisible({ timeout: 30_000 });
   await (await menu(p, "Tools")).getByRole("button", { name: /^Measure/ }).tap();
   const hint = p.locator(".plot-hint");
-  await expect(hint).toHaveText("Touch a point, then a second one");
+  await expect(hint.getByRole("status")).toHaveText("Touch a point, then a second one");
   await expect(hint).toBeInViewport({ ratio: 1 });
   await expect(tools(p).getByRole("button", { name: /^Tools:/ })).toHaveAttribute("aria-expanded", "false");
   if (SHOTS) await p.screenshot({ path: `${SHOTS}/plot-measure.png` });
   const r = (await over.boundingBox())!, on = (part: number) => p.touchscreen.tap(r.x + r.width * part, r.y + r.height * (1 - part));
+  // Too far from the trace: said, and nothing is begun. (Bottom right; the ramp ends top right.)
+  await p.touchscreen.tap(r.x + r.width * 0.9, r.y + r.height * 0.9);
+  await expect(p.getByText("No point there: touch nearer to a trace")).toBeVisible();
   await on(0.25);
   await expect(hint).toContainText("touch a second point");
   await on(0.75);
   await expect.poll(() => { try { return readFileSync(resolve(dir, "ramp.csv.view.json"), "utf8"); } catch { return ""; } }).toMatch(/"measurements": ?\[\s*\{/);
+  await hint.getByRole("button", { name: "Stop measuring" }).tap();
+  await expect(hint).toHaveCount(0);
   c.close();
   rmSync(dir, { recursive: true, force: true });
   await p.context().close();

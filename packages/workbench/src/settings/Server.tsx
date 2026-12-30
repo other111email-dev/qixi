@@ -11,6 +11,7 @@ import { accountText } from "./account-text.ts";
 import { limitText } from "./ai-amounts.ts";
 import { Asking } from "./Asking.tsx";
 import { size } from "./Backups.tsx";
+import { DiscordHere } from "./Discord.tsx";
 import { KbsOnServer } from "./KbsOnServer.tsx";
 import { inviteMessage } from "./invite-message.ts";
 import { settingsSection } from "./model.ts";
@@ -197,6 +198,7 @@ export function ServerSection({ client, me, toast }: { client: SettingsClient; m
         </ul>
       )}
 
+      <DiscordHere client={client} />
       <h4>This machine</h4>
       <dl className="server-facts">
         {m.disk && <div><dt>Disk</dt><dd>{size(m.disk.free)} free</dd></div>}

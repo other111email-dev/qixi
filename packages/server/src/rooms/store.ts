@@ -6,7 +6,8 @@
  *   <settings>/rooms/general/                 a room
  *   <knowledge base>/chat/rooms/<id>/         a room
  *     room.json        { schemaVersion, id, title, about?, finished?, history: who made, renamed, finished it }
- *     messages.jsonl   one message a line with its provenance; a line with `set` says yes or no to a call in an earlier one
+ *     messages.jsonl   one message a line with its provenance; a line with `set` says yes or no to a call in an earlier one,
+ *                      one with `sent` where a message went in Discord (Q0340)
  *     files/<id>       a file's bytes, without its name or ending
  *
  * A message taken back is written over, not marked: its words and files are gone. Files are private to this account.
@@ -24,6 +25,14 @@ import { basename, dirname, join } from "node:path";
 import { type Actor, ROOM_LIMITS, type RoomAbout, type RoomCallState, type RoomFile } from "@zhinu/core";
 
 export const ROOMS_SCHEMA_VERSION = 1;
+/**
+ * A room that is or was linked with Discord (Q0340): it has messages by people who are nobody's of this Qixi, which an older
+ * Qixi would show as somebody's who left. A room becomes one when it is linked, never back; all others stay as they are, so
+ * going back a version loses only what is linked.
+ */
+export const LINKED_ROOM_VERSION = 2;
+/** The one share that everybody from Discord has together in a room. */
+const DISCORD_SHARE = "discord";
 /** Threads, in a knowledge base. */
 export const THREADS_DIR = "chat/rooms";
 
@@ -52,7 +61,15 @@ export interface KeptMessage {
   helpers?: string[];
   calls?: KeptCall[];
   removed?: { at: string; by: string };
+  /** Written in Discord (Q0340): its id there, when it was written and changed, and what each of `files` is there. `person` is then `discord:<their id>`, which no id of this Qixi's list can be. */
+  discord?: { id: string; at: string; edited?: string; files?: string[] };
+  /** What Qixi itself says about the link; `discord` is there too. */
+  note?: true;
+  /** Written here and copied to Discord: the messages it became there. */
+  sent?: string[];
 }
+/** Somebody in Discord, as this Qixi's records name them. Never equal to a person of the list, nor to somebody without an id, whatever their name. */
+export const discordPerson = (id: string): string => `discord:${id}`;
 export interface RoomMeta {
   schemaVersion: number;
   id: string;
@@ -130,7 +147,7 @@ export class Room {
     if (this.kept && stamp === this.stamp) return this.kept;
     const out: KeptMessage[] = [], byId = new Map<string, KeptMessage>();
     for (const line of stamp ? readFileSync(this.file, "utf8").split("\n") : []) {
-      let x: Partial<KeptMessage> & { set?: string; call?: Whom & { state: RoomCallState; by: string; at: string } };
+      let x: Partial<Omit<KeptMessage, "sent">> & { set?: string; call?: Whom & { state: RoomCallState; by: string; at: string }; sent?: string | string[]; to?: string[] };
       try {
         x = JSON.parse(line);
       } catch {
@@ -138,6 +155,10 @@ export class Room {
       }
       if (!x || typeof x !== "object") continue;
       if (x.set !== undefined) decide(byId.get(x.set), x.call);
+      else if (typeof x.sent === "string") {
+        const m = byId.get(x.sent);
+        if (m && Array.isArray(x.to)) m.sent = x.to;
+      }
       else if (typeof x.id === "string" && typeof x.at === "string" && typeof x.by === "string" && typeof x.text === "string" && x.actor && !byId.has(x.id)) {
         out.push(x as KeptMessage);
         byId.set(x.id, x as KeptMessage);
@@ -211,11 +232,13 @@ export class Room {
    * agent's are two shares. What an agent writes never takes a person's words away, its own person's neither.
    */
   private over(all: readonly KeptMessage[], m: KeptMessage): Set<KeptMessage> {
-    const gone = new Set<KeptMessage>(), most = ROOM_LIMITS.roomBytes, whose = (x: KeptMessage) => `${x.program === undefined ? "" : "agent "}${whomKey(writer(x))}`;
+    const gone = new Set<KeptMessage>(), most = ROOM_LIMITS.roomBytes, whose = (x: KeptMessage) => (x.discord ? DISCORD_SHARE : `${x.program === undefined ? "" : "agent "}${whomKey(writer(x))}`);
+    // An agent, or somebody in Discord: neither takes the place of what a person here wrote.
+    const lesser = (x: KeptMessage) => x.program !== undefined || !!x.discord;
     const of = new Map<string, { bytes: number; agent: boolean }>();
     let sum = 0;
     for (const x of all) {
-      const o = of.get(whose(x)) ?? { bytes: 0, agent: x.program !== undefined };
+      const o = of.get(whose(x)) ?? { bytes: 0, agent: lesser(x) };
       o.bytes += this.size(x);
       sum += this.size(x);
       of.set(whose(x), o);
@@ -231,13 +254,13 @@ export class Room {
         o.bytes -= this.size(x);
       }
     };
-    const me = whose(m), share = m.program === undefined ? ROOM_LIMITS.shareBytes : ROOM_LIMITS.agentShareBytes;
+    const me = whose(m), share = m.discord ? ROOM_LIMITS.discordShareBytes : m.program === undefined ? ROOM_LIMITS.shareBytes : ROOM_LIMITS.agentShareBytes;
     if (of.get(me)!.bytes > share) drop(me, of.get(me)!.bytes - share * 0.75);
     // Those from whom nothing is left to take but `m` itself are passed over.
     const done = new Set<string>();
     while (sum > most) {
       const left = [...of].filter(([who, o]) => o.bytes > 0 && !done.has(who)), agents = left.filter(([, o]) => o.agent);
-      if (!agents.length && m.program !== undefined) throw new Error("This room is full of what people wrote, and an agent's message doesn't take the place of those: write in another room, or tell your person");
+      if (!agents.length && lesser(m)) throw new Error("This room is full of what people wrote, and an agent's message doesn't take the place of those: write in another room, or tell your person");
       if (!left.length) break;
       const [who, o] = (agents.length ? agents : left).reduce((a, b) => (b[1].bytes > a[1].bytes ? b : a)), had = o.bytes;
       drop(who, ROOM_LIMITS.shareBytes / 4);
@@ -277,6 +300,31 @@ export class Room {
     });
   }
 
+  /** Where a message of this room went in Discord. */
+  went(id: string, to: string[]): void {
+    this.change((all) => {
+      const m = all.find((x) => x.id === id);
+      if (!m) return;
+      m.sent = to;
+      this.sizes.delete(m);
+      this.append({ sent: id, to });
+    });
+  }
+  /** Changed in Discord; `files`: the ids there of those that are still with it. */
+  reword(id: string, text: string, edited: string, files?: string[]): void {
+    this.change((all) => {
+      const m = all.find((x) => x.id === id);
+      if (!m?.discord || m.removed) return;
+      const { files: had = [], ...rest } = m, { files: ids = [], ...discord } = m.discord, stays = (_x: unknown, i: number) => !files || files.includes(ids[i] ?? "");
+      const kept = had.filter(stays), keptIds = ids.filter(stays), next: KeptMessage = { ...rest, text, ...(kept.length ? { files: kept } : {}), discord: { ...discord, edited, ...(kept.length ? { files: keptIds } : {}) } };
+      this.rewrite(all.map((x) => (x === m ? next : x)), [{ ...m, files: had.filter((f) => !kept.includes(f)) }]);
+    });
+  }
+  /** Bytes of files that came from Discord. */
+  discordFiles(): number {
+    return this.messages().reduce((n, m) => (m.discord ? (m.files ?? []).reduce((k, f) => k + f.size, n) : n), 0);
+  }
+
   file_(id: string): Uint8Array {
     return readFileSync(join(this.dir, "files", id));
   }
@@ -289,6 +337,11 @@ export class Room {
     else if (finished === false) delete next.finished;
     this.save(next);
     });
+  }
+  /** From now on it may hold what came from Discord. */
+  linked(by: string, person: string | undefined, actor: Actor, did: string): void {
+    this.meta = { ...this.meta, schemaVersion: LINKED_ROOM_VERSION };
+    this.edit(by, person, actor, did, {});
   }
   save(meta = this.meta): void {
     write(join(this.dir, "room.json"), `${JSON.stringify(meta, null, 2)}\n`);
@@ -331,7 +384,7 @@ export class RoomFolder {
       if (have && this.stamps.get(id) === stamp) return have;
       const meta = JSON.parse(readFileSync(join(dir, "room.json"), "utf8")) as RoomMeta;
       // One that a newer Qixi wrote is left alone: written by this one, it might lose something.
-      if (meta.schemaVersion !== ROOMS_SCHEMA_VERSION || meta.id !== id || typeof meta.title !== "string" || !Array.isArray(meta.history)) return undefined;
+      if (![ROOMS_SCHEMA_VERSION, LINKED_ROOM_VERSION].includes(meta.schemaVersion) || meta.id !== id || typeof meta.title !== "string" || !Array.isArray(meta.history)) return undefined;
       const r = have ?? new Room(dir, meta);
       r.meta = meta;
       this.open.set(id, r);

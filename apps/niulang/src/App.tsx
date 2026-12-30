@@ -523,7 +523,9 @@ function addWindow(a: DockviewApi, asked: string) {
     fitWindows(a);
   }
   if (id === "library") a.addPanel({ id: "library", component: "library", title: "Library", position: viewRef(a) ? { referencePanel: viewRef(a)!, direction: "below" } : { direction: "right" } });
-  if (id === "settings" || id === "account") a.addPanel({ id, component: id, title: NARROW_TABS[id]!, position: { direction: "right" }, initialWidth: 560 });
+  // Your account is opened from Settings: a tab beside it (Qixi Q0300).
+  if (id === "account" && a.getPanel("settings")) a.addPanel({ id, component: id, title: ACCOUNT_TITLE, position: { referencePanel: "settings", direction: "within" } });
+  else if (id === "settings" || id === "account") a.addPanel({ id, component: id, title: NARROW_TABS[id]!, position: { direction: "right" }, initialWidth: 560 });
 }
 
 /** A bar button or an Items row (the 3D view, Niulang D0215): open the window, or close it when it's open and in front (as Zhinü's togglePanel). */

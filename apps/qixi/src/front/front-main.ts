@@ -126,7 +126,10 @@ export async function runFront(server: ServerMode): Promise<Front> {
   const env = withRoom(kbs, server.limits.uploadBytes, process.env, s.apart?.found());
   const gate = new Gate({ server, store });
   const people = (kb: KbEntry) => peopleIn(gate, kb, who(kb));
+  const { DISCORD_ENV } = await import("@zhinu/server/discord-settings");
+  const discord = DISCORD_ENV.some((k) => process.env[k]) ? (await import("@zhinu/server/discord")).startDiscord({ dir: s.config, origin: server.origin, several: true }) : undefined;
   const front = await startFront({
+    ...(discord ? { discord } : {}),
     ...(s.apart ? { apart: s.apart } : {}),
     server, kbs, who, dist, sleepMs: s.sleepMs, max: s.max,
     port: Number(process.env["QIXI_PORT"] ?? 5173),

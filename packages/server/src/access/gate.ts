@@ -206,6 +206,8 @@ export class Gate {
   /** What an access may do now; undefined: nothing any more (a device removed or ended, or its file broken). */
   /** Whether somebody (by id) is in this knowledge base only to look, like everybody on the server (behind-front.ts). */
   onlyLooks: (id: string) => boolean = () => false;
+  /** Whether they own the knowledge base this process serves (`Standing.keeps`). */
+  keeps: (id: string) => boolean = () => false;
 
   standing(a: Access): Standing | undefined {
     if (a.via !== "device" && a.via !== "key") return { level: "owner" };

@@ -6,6 +6,7 @@
  * extras: the head (model, settings), its own items and actions, more buttons by the message box.
  */
 import { type ChatAgentState, CLAUDE_CODE_MODE_DEFAULT, claudeCodeModeInfo, claudeCodeMoreThanUsual, type ClaudeCodeMode, type ChatAttachment, type ChatFocus, FILE_FOR_YOU_RE, PERMISSION_ANSWERS, type PermissionRequest, TASKS_ROOM } from "@zhinu/core";
+import { useStaysAtEnd } from "./stays-at-end.ts";
 import { ChatClaudeCodeCtx } from "./claude-code-mode.tsx";
 import { createPortal } from "react-dom";
 import { Fragment, type ReactNode, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -415,6 +416,7 @@ export function Chat(p: ChatProps) {
   useEffect(() => {
     list.current?.scrollTo({ top: list.current.scrollHeight });
   }, [items]);
+  useStaysAtEnd(list, `${room ?? ""} ${tabMounts} ${moved}`);
 
   // Whatever is put into the person's own chat from elsewhere (ink, a picture, words for its box) shows it.
   useEffect(() => {

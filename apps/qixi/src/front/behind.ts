@@ -1,5 +1,6 @@
 /** A knowledge base's process, as seen from inside it (Q0112): its line to the front. Used by server-main.ts. */
 import type { Carrier } from "@zhinu/server/between";
+import { type BridgeSide, overLine, type RoomsSide } from "@zhinu/server/discord-side";
 import type { NoticeSink } from "@zhinu/server/notices";
 import type { ServerMode } from "@zhinu/server/server-mode";
 import { chmodSync, rmSync } from "node:fs";
@@ -22,6 +23,9 @@ export interface Behind {
   serves(port: number, busy: () => Busy, carrier: Carrier): void;
   /** For people's notifications (Q0260): the front has their browsers, this process none. */
   notices: NoticeSink;
+  /** The bridge to Discord (Q0340), which is the front's; `rooms`: what it does here. */
+  discord: BridgeSide;
+  rooms(side: RoomsSide): void;
 }
 
 /** For the person: what it says, unless that is the system's own word or has a place on this computer in it. */
@@ -82,8 +86,31 @@ export async function behindFront(): Promise<Behind> {
   const tell = (m: FromKb) => line.send(m);
   const begin = await new Promise<Begin>((ok) => line.on((m) => void (m.say === "begin" && ok(m))));
   if (sockets && begin.id !== process.env[KB_ID_ENV]) throw new Error("The front speaks of another knowledge base than this one");
+  const asked = new Map<number, { ok(is: unknown): void; no(e: Error): void }>();
+  let asks = 0;
+  line.on((m) => {
+    if (m.say !== "discordSays") return;
+    const a = asked.get(m.n);
+    asked.delete(m.n);
+    if (m.refused !== undefined) a?.no(new Error(m.refused));
+    else a?.ok(m.is);
+  });
   return {
     begin,
+    discord: overLine<BridgeSide>((word, o) => new Promise((ok, no) => {
+      const n = ++asks;
+      asked.set(n, { ok, no });
+      void tell({ say: "discordAsks", n, do: word as keyof BridgeSide, with: o });
+    })),
+    rooms(side) {
+      line.on((m) => {
+        if (m.say !== "discord") return;
+        void (side[m.do] as (o: unknown) => Promise<unknown>)(m.with).then((carried) => tell({ say: "answer", n: m.n, carried }), (e: Error) => {
+          console.error(`Qixi, Discord: ${m.do}: ${e.message}`);
+          return tell({ say: "answer", n: m.n, refused: words(e) });
+        });
+      });
+    },
     failed: (why) => tell({ say: "failed", why }),
     notices: { tell: (of) => void tell({ say: "notice", of }), answering: (person, count) => void tell({ say: "answering", person, count }) },
     serves(port, isBusy, carrier) {

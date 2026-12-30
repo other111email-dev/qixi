@@ -98,7 +98,12 @@ test("the picture is from this server, for who may see the name", async () => {
   // A coding agent of one's own is one of the AIs.
   await mei.evaluate(() => fetch("/api/access", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ method: "ai.program.add", params: { name: "Claude Code" }, kb: "shared" }) }));
   await expect(part(mei, "Your AIs").getByRole("listitem").filter({ hasText: "Claude Code" })).toContainText("Not connected yet", { timeout: 15_000 });
+  // Beside Settings as a tab: the group's own button fills the page with it.
+  const max = mei.locator(".dv-groupview", { has: page(mei) }).getByRole("button", { name: "Maximise" });
+  await shot(mei, "account-desktop-in-its-place");
+  await max.click();
   await shot(mei, "account-desktop");
+  await max.click();
 });
 
 test("Add an AI… opens its window; one's own knowledge base has its projects to download", async () => {

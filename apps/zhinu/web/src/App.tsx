@@ -75,7 +75,7 @@ import { type DeletePlace, OpenDialog, PanelInkTarget, useExplorerDelete } from 
 import { fileEntryOfChoice } from "./open-choice.ts";
 import { UniversalInk } from "./ink/UniversalInk.tsx";
 import type { StepPlace, StepShown } from "@zhinu/core";
-import { onCellRenamed, renamedParams, sameCell, useCellVisit } from "./cell-renames.ts";
+import { cellShown, onCellRenamed, renamedParams, sameCell, useCellVisit } from "./cell-renames.ts";
 import { needsOf, noteOf, planStepWindows, stepWindows, windowsNow } from "./step-windows.ts";
 import { useSimDecor } from "./sim/explorer.ts";
 import type { ToastAction } from "./undo-note.ts";
@@ -728,6 +728,8 @@ function addSidePanel(d: DockviewApi, kind: PanelKind) {
   const s = SIDE_PANELS[kind];
   const main = d.panels.find((p) => !(p.id in SIDE_PANELS));
   if (narrow() && main) d.addPanel({ id: kind, component: kind, title: s.title, position: { referencePanel: main.id, direction: "within" } });
+  // Your account is opened from Settings: a tab beside it, not one more narrow window (Qixi Q0300).
+  else if (kind === "account" && d.getPanel("settings")) d.addPanel({ id: kind, component: kind, title: s.title, position: { referencePanel: "settings", direction: "within" } });
   else d.addPanel({ id: kind, component: kind, title: s.title, position: { direction: s.direction }, initialWidth: s.width });
 }
 
@@ -1607,6 +1609,8 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
     const left = allDrafts().filter((x) => x.place.cell !== src.designId);
     if (left.length) toast(`Not saved yet: ${left.map((x) => `${x.place.name} in ${x.place.cellName}`).join(", ")}. It is kept while this page is open: open that cell and the file again to save it.`);
   }, [src.designId]);
+  // After all above that goes by `sameCell`.
+  useEffect(() => cellShown(src.designId), [src.designId]);
 
   // Roles (D0069): what this page may do; the session enforces it either way.
   const role = roleOf(src.client);

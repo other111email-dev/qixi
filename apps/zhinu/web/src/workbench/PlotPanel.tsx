@@ -39,7 +39,7 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import uPlot from "uplot";
 import "uplot/dist/uPlot.min.css";
 import { createPortal } from "react-dom";
-import { lazyChunk, OpenDialog, PhoneRows, registerCommands, touchOnly, typingIn, usePhoneLayout, type OpenChoice } from "@qixi/workbench";
+import { lazyChunk, OpenDialog, PhoneRows, registerCommands, fingerFirst, typingIn, usePhoneLayout, type OpenChoice } from "@qixi/workbench";
 import { useZhinu } from "../context.tsx";
 import { fileIdOfChoice } from "../open-choice.ts";
 import { designSheets } from "./plot-tree.ts";
@@ -1086,10 +1086,11 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
   if (big && client) return <BigPlotView info={big} client={client} title={p.title} dark={z.dark} />;
   // What to do next: beside its button, and on a phone under the drawing, since the menu with the button is closed then.
   const measureHint = measuring && (
-    <span className={`muted plot-hint${phone ? " alone" : ""}`} role="status">
-      {pending
-        ? `From ${nameOf(pending.signal)}: ${touchOnly() ? "touch" : "Ctrl+click"} a second point${touchOnly() ? "" : " (Esc: drop it)"}`
-        : touchOnly() ? "Touch a point, then a second one" : "Click a point and drag, or click then Ctrl+click a second (Esc: stop)"}
+    <span className={`muted plot-hint${phone ? " alone" : ""}`}>
+      <span role="status">{pending
+        ? `From ${nameOf(pending.signal)}: ${fingerFirst() ? "touch" : "Ctrl+click"} a second point${fingerFirst() ? "" : " (Esc: drop it)"}`
+        : fingerFirst() ? "Touch a point, then a second one" : "Click a point and drag, or click then Ctrl+click a second (Esc: stop)"}</span>
+      {fingerFirst() && <button type="button" className="mini" onClick={() => (setPending(undefined), setMeasuring(false))}>Stop measuring</button>}
     </span>
   );
   return (
@@ -1730,6 +1731,9 @@ function Strip(s: StripProps) {
       live.current.onZoom();
     };
     let down: { x: number; y: number; kind?: "pan" | "box" | "measure"; axes: PlotLock; x0: Range; y0: Record<string, Range>; button: number; from?: PlotPoint } | undefined;
+    // The mouse events after a touch don't say that it was one.
+    let byHand = false;
+    const onPress = (e: PointerEvent) => void (byHand = e.pointerType !== "mouse");
     const onDown = (e: MouseEvent) => {
       const b = over.getBoundingClientRect();
       if (e.button === 0 && live.current.measuring.current) {
@@ -1802,9 +1806,9 @@ function Strip(s: StripProps) {
       const moved = Math.hypot(e.clientX - d.x, e.clientY - d.y);
       if (d.kind === "measure") {
         dragTo = undefined;
-        if (!d.from) return;
-        // A finger has no Ctrl, and doesn't drag here: its second touch is the second point.
-        if (moved < 4) return live.current.onMeasure(d.from, undefined, e.ctrlKey || e.metaKey || touchOnly());
+        if (!d.from) return moved < 4 && byHand ? toast("No point there: touch nearer to a trace") : undefined;
+        // A finger or a pen has no Ctrl, and doesn't drag here: its second touch is the second point.
+        if (moved < 4) return live.current.onMeasure(d.from, undefined, e.ctrlKey || e.metaKey || byHand);
         // Dragged: to the nearest point at the release, else the first point's trace at that x.
         const cx = e.clientX - b.left, cy = e.clientY - b.top;
         let to = nearestDot(cx, cy, NEAR * 1.5);
@@ -1839,6 +1843,7 @@ function Strip(s: StripProps) {
       live.current.onZoom();
     };
     const noMenu = (e: Event) => e.preventDefault();
+    over.addEventListener("pointerdown", onPress);
     over.addEventListener("mousedown", onDown);
     over.addEventListener("mousemove", onHover);
     over.addEventListener("mouseleave", onLeave);
