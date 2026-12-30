@@ -9,6 +9,7 @@
  * The chat here is the chat (Chat.tsx), once: closed, the styles show its line, what waits to be sent, its questions and its last two
  * messages; seen as a window, all of it. So there is one box, with the same drafts, files, queue and permission cards.
  */
+import { onQixisComputer } from "../this-computer.ts";
 import { type MouseEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { GENERAL_ROOM, TASKS_ROOM } from "@zhinu/core";
 import { CHAT_PANEL, type ChatBarState, chatBar } from "../chat/chat-bar.ts";
@@ -21,6 +22,8 @@ import { bringWindows, usePhoneDock } from "./phone-dock.ts";
 import { usePhoneBack } from "./phone-back.ts";
 import { PhonePick, type PickRow } from "./PhonePick.tsx";
 import { phoneSide, usePhoneSide } from "./phone-side.ts";
+import { openAddAi } from "../add-ai/open.ts";
+import { ADD_AI } from "../chat/AiPicker.tsx";
 import { pickAi } from "./pick-ai.ts";
 import { rowsShown, useRowsVersion } from "./PhoneRows.tsx";
 import { LostLine } from "./LostLine.tsx";
@@ -284,7 +287,8 @@ function Readers({ news }: { news: boolean }) {
     ...ai.short.map((x) => ({ key: `ai-${x.label}`, label: x.label, on: x.on, pick: () => void pickAi(x).then(setWhy) })),
     // A key of one's own is only in the whole list: it stands here while it is the one in use.
     ...(ai.answers && !short ? [{ key: "own", label: ai.label, on: true, pick: () => rooms?.open(undefined) }] : []),
-    { key: "more", label: "Add another…", pick: () => {
+    { key: "add", label: ADD_AI, pick: () => openAddAi() },
+    { key: "more", label: "Manage AIs…", pick: () => {
       rooms?.open(undefined);
       ai.choose();
       phoneSide.see(CHAT_PANEL);
@@ -322,7 +326,7 @@ function WindowsMenu({ bar: p, close }: { bar: ShellBarProps; close(): void }) {
     k.press();
   }), { on: seen.some(k.is) });
   const ask = (f: () => Promise<string | undefined>) => () => void f().then((why) => (setSaid(why), why || close()));
-  const out = p.leaves?.out;
+  const where = p.leaves?.out ? "online" : onQixisComputer() ? "local" : "on a server";
   return (
     <>
       <h4>Windows</h4>
@@ -340,7 +344,7 @@ function WindowsMenu({ bar: p, close }: { bar: ShellBarProps; close(): void }) {
       {chip("Computer layout", then(() => chooseLayout("computer")), { title: "The bar at the top and windows side by side, as on a laptop. Its button Phone layout brings this back" })}
       {said && <p role="status">{said}</p>}
       <h4>Connection</h4>
-      {p.leaves ? chip(`${p.conn.label} · ${out ? "online" : "local"}`, then(p.leaves.open), { title: `${p.conn.title}. ${p.leaves.title}`, aria: `${p.conn.label}, ${out ? "online" : "local"}. What leaves this computer: open the session map in Settings` }) : <span className="phone-says">{p.conn.label}</span>}
+      {p.leaves ? chip(`${p.conn.label} · ${where}`, then(p.leaves.open), { title: `${p.conn.title}. ${p.leaves.title}`, aria: `${p.conn.label}, ${where}. What leaves this computer: open the session map in Settings` }) : <span className="phone-says">{p.conn.label}</span>}
       {p.afterConn}
       {(p.status || p.phoneNote) && <p className="muted">{[p.phoneNote, p.status].filter(Boolean).join(" · ")}</p>}
       {p.toolsMore}

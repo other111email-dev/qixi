@@ -14,12 +14,15 @@ import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type SignInService, SIGN_IN_SERVICES } from "@zhinu/core";
 import { z } from "zod";
+import { tidyPictures } from "./pictures.ts";
 
 /** What a service said about who is there. `name`: an address or a handle, to read. */
 export interface ServiceAccount {
   service: SignInService;
   sub: string;
   name?: string;
+  /** Where its picture is, said by the service just now (pictures.ts); never written down. */
+  picture?: string;
 }
 
 const Accounts = z.object({
@@ -54,4 +57,8 @@ export function readAccounts(dir: string): Accounts {
   }
 }
 
-export const writeAccounts = (dir: string, a: Accounts): void => writeSecret(at(dir), a);
+/** An account's picture goes with it, however that went. */
+export function writeAccounts(dir: string, a: Accounts): void {
+  writeSecret(at(dir), a);
+  tidyPictures(dir, new Set(a.accounts.map((x) => x.id)));
+}

@@ -9,7 +9,8 @@ export const WHAT_THE_ADMIN_SEES = "The server admin sees its name, who owns it,
 const LEVELS = [["viewer", "Viewer", "looks, changes nothing"], ["editor", "Editor", "edits and runs simulations"], ["owner", "Owner", "edits, invites, renames, deletes"]] as const;
 type Level = (typeof LEVELS)[number][0];
 
-function Dialog({ title, onClose, children, actions }: { title: string; onClose(): void; children: ReactNode; actions: ReactNode }) {
+/** A small window over the page, which keeps the keys to itself. */
+export function Dialog({ title, onClose, children, actions }: { title: string; onClose(): void; children: ReactNode; actions: ReactNode }) {
   const at = useRef<HTMLSpanElement>(null), box = useRef<HTMLDivElement>(null);
   const [body, setBody] = useState<HTMLElement>();
   // In the window that Files is in, which may be a browser window of its own.
@@ -24,7 +25,7 @@ function Dialog({ title, onClose, children, actions }: { title: string; onClose(
     e.stopPropagation(); // typed here, not a shortcut of the window below
     if (e.key === "Escape") return void (e.preventDefault(), onClose());
     if (e.key !== "Tab" || !box.current) return;
-    const all = [...box.current.querySelectorAll<HTMLElement>("button:not([disabled]), input:not([disabled]), a[href]")], i = all.indexOf(e.target as HTMLElement);
+    const all = [...box.current.querySelectorAll<HTMLElement>("button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea, summary, a[href]")], i = all.indexOf(e.target as HTMLElement);
     if (e.shiftKey && i <= 0) (e.preventDefault(), all.at(-1)?.focus());
     else if (!e.shiftKey && i === all.length - 1) (e.preventDefault(), all[0]?.focus());
   };
@@ -137,7 +138,7 @@ function About({ id, onClose }: { id: string; onClose(): void }) {
       )}
       {!shared && (sure ? (
         <div role="group" aria-label={`Delete ${kb.name}`} className="chat-actions">
-          <span>Nobody can open it then. It stays on the server, and you can bring it back in Settings, Your knowledge bases.</span>
+          <span>Nobody can open it then. It stays on the server, and you can bring it back in Your account, under Your knowledge bases.</span>
           <button type="button" className="danger" disabled={busy} onClick={() => void out({ do: "delete", id })}>Delete</button>
           <button type="button" className="mini" onClick={() => setSure(false)}>Cancel</button>
         </div>

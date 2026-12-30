@@ -671,3 +671,22 @@ describe("signing in again on the same browser (Q0290)", () => {
     expect([await b.who(), of("Link").map((d) => d.id)]).toEqual(["Link", [was!.id]]);
   });
 });
+
+describe("the picture (Q0300)", () => {
+  it("GitHub's comes along without asking for more, is served to who is signed in only, and goes when it is unlinked", async () => {
+    const { b } = await member("Pia", "github"), id = store.personId("Pia")!, at = `/api/picture/${id}`;
+    await expect.poll(async () => (await b.ask(at)).status).toBe(200);
+    const r = await b.ask(at);
+    expect([r.headers["content-type"], r.headers["x-content-type-options"], r.headers["cache-control"]]).toEqual(["image/png", "nosniff", "private, max-age=3600"]);
+    expect((await new Browser().ask(at)).status).toBe(403);
+    expect((await b.ask("/api/picture/..%2faccess.json")).status).toBe(404);
+    expect(new URL(String((await new Browser().start("github")).json()["to"])).searchParams.get("scope")).toBeNull();
+    store.unlinkAccount(store.accounts().find((a) => a.person === "Pia")!.id, store.list().devices.find((d) => d.person === "Pia")!.id);
+    expect((await b.ask(at)).status).toBe(404);
+  });
+  it("Google's isn't asked for: a letter", async () => {
+    const { b } = await member("Gus", "google");
+    expect((await b.ask(`/api/picture/${store.personId("Gus")}`)).status).toBe(404);
+    expect(new URL(String((await new Browser().start("google")).json()["to"])).searchParams.get("scope")).toBe("openid email");
+  });
+});

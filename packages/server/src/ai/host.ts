@@ -65,6 +65,8 @@ type File = z.infer<typeof File>;
 
 /** Bounds, not measurements: far above what an owner sets up. */
 const MAX_MODELS = 50, MAX_KEYS = 20;
+/** Google counts a day by key and model. */
+const spentKey = (key: string, model: string) => `${createHash("sha256").update(key).digest("hex")}|${model}`;
 const OWN_KINDS = ["anthropic", "compat", "gemini"] as const;
 
 /** A window, as the AI host needs it. */
@@ -404,7 +406,7 @@ export class AiHost {
   private otherGemini(window: string): { model: string; name: string } | undefined {
     const w = this.window(window), own = w && this.ownOf(w, "gemini");
     if (!w || !own) return undefined;
-    const now = Date.now(), of = (m: string) => `${createHash("sha256").update(own.key).digest("hex")}|${m}`;
+    const now = Date.now(), of = (m: string) => spentKey(own.key, m);
     for (const [k, t] of this.spent) if (t <= now) this.spent.delete(k);
     this.spent.set(of(own.model), pacificMidnight(now));
     const next = own.models.find((m) => mayPick(m.id) && !this.spent.has(of(m.id)));
@@ -502,7 +504,8 @@ export class AiHost {
     const own: AiMine["own"] = {};
     for (const kind of OWN_KINDS) {
       const o = this.ownOf(w, kind);
-      if (o) own[kind] = { kind, model: o.model, models: o.models.map(({ id, name }) => ({ id, name })), ...(o.baseUrl ? { baseUrl: o.baseUrl } : {}), ...(o.unchecked ? { unchecked: true } : {}), kept: o.kept };
+      const over = o && kind === "gemini" ? this.spent.get(spentKey(o.key, o.model)) : undefined;
+      if (o) own[kind] = { kind, model: o.model, models: o.models.map(({ id, name }) => ({ id, name })), ...(o.baseUrl ? { baseUrl: o.baseUrl } : {}), ...(o.unchecked ? { unchecked: true } : {}), ...(over !== undefined && over > Date.now() ? { over: new Date(over).toISOString() } : {}), kept: o.kept };
     }
     const chosen = choice.startsWith("server:") ? choice.slice(7) : undefined;
     const gone = chosen !== undefined && !server.some((m) => m.id === chosen) ? (this.model(chosen)?.name ?? this.data.choices[p]?.name ?? "the AI you used") : undefined;

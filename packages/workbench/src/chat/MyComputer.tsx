@@ -64,7 +64,7 @@ export function MyComputer({ client, mine, set }: { client: Client; mine: AiMine
     <div className="chat-consent" role="group" aria-label="My computer">
       <strong>My computer</strong>
       {has ? (
-        <p role="status">{c.connected ? (mine.ready ? `Connected ✓ ${now ? `${CONNECT_AIS[now]} on your computer answers here.` : ""}` : c.why) : "Your computer isn't connected. Is it on and awake?"}</p>
+        <p role="status">{c.connected ? (mine.ready ? `Connected ✓ ${now ? `${CONNECT_AIS[now]} on your computer answers here.` : ""}` : c.why) : (c.why ?? "Your computer isn't connected. Is it on and awake?")}</p>
       ) : (
         <p>Codex or Antigravity on your computer can answer here, on your phone too. You connect it once. It has to be on and awake.</p>
       )}

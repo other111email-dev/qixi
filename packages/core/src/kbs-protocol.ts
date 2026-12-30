@@ -20,6 +20,10 @@ export interface KbMine {
   keeper?: string;
   /** The server admin paused it (Q0141): everybody in it looks, nobody changes anything. */
   paused?: true;
+  /** How many may change it, the person too when they do. */
+  editors: number;
+  /** The shared one, when everybody on the server may look at it (Q0142). */
+  everybody?: true;
   /** The shared one, for somebody who isn't in it: everybody on the server may look (Q0142). */
   looks?: true;
   /** They only look, and may copy a project out of it all the same. Whoever edits may always. */

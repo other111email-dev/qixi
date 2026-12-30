@@ -21,6 +21,18 @@ const LOOK_MS = 5000, AGAIN_MS = 5000, STOP_MS = 10_000;
 const FORGET_MS = 3600_000;
 const NEXT_BYTES = 16_000;
 
+/**
+ * The oldest program that may work here (Q0330). Raised when a newer one mends what its wall or its switches missed: nothing else reaches those who
+ * have it, since it takes no new version by itself (then a server could change what runs on somebody's computer). It is the program's
+ * own word, so this helps against an old one and not against a false one.
+ */
+const OLDEST = [0, 3, 0];
+const OLD = "Qixi Connect on your computer is too old for this Qixi, so it answers nothing. In Qixi, copy a new line and paste it on that computer: that brings the new one.";
+const tooOld = (program: string): boolean => {
+  const m = /^(\d{1,6})(?:\.(\d{1,6}))?(?:\.(\d{1,6}))?$/.exec(program), v = OLDEST.map((_, i) => Number(m?.[i + 1] ?? 0)), i = v.findIndex((x, k) => x !== OLDEST[k]);
+  return !m || (i >= 0 && v[i]! < OLDEST[i]!);
+};
+
 const Ai = z.enum(["codex", "antigravity"]);
 const Id = z.string().regex(/^[\w.:-]{1,100}$/);
 /** What a program calls a model or itself: one line, nothing invisible. */
@@ -110,6 +122,8 @@ export class ConnectHost {
   private readonly jobs = new Map<string, Job>();
   /** Jobs that are over here while the program hasn't said so, and their link: its AI may still call. */
   private readonly loose = new Map<string, string>();
+  /** Links whose program is too old: it asks again only after an hour, and the person should hear why. */
+  private readonly old = new Set<string>();
   /** When each person's jobs of the last hour began. */
   private readonly lately = new Map<string, number[]>();
   private timer: NodeJS.Timeout | undefined;
@@ -149,7 +163,7 @@ export class ConnectHost {
     } catch {
       return refuse(res, "bad", "That isn't JSON");
     }
-    if ((said as { v?: unknown } | null)?.v !== CONNECT_VERSION) return refuse(res, "version", "Qixi Connect on your computer is another version than this Qixi. Get the newest one");
+    if ((said as { v?: unknown } | null)?.v !== CONNECT_VERSION) return refuse(res, "version", OLD);
     if (tell) {
       const t = Tell.safeParse(said);
       return t.success ? this.tell(res, link, t.data) : refuse(res, "bad", "Qixi can't read that");
@@ -178,6 +192,10 @@ export class ConnectHost {
 
   private next(res: ServerResponse, id: string, p: z.infer<typeof Next>): void {
     const now = this.now(), person = this.o.person(id)!;
+    if (tooOld(p.program)) {
+      if (!this.old.has(id)) this.old.add(id), this.o.changed(person);
+      return refuse(res, "version", OLD);
+    }
     let l = this.links.get(id);
     if (l && l.run !== p.run) {
       if (l.before.has(p.run)) return refuse(res, "newer", "Qixi Connect was started again: this one ends");
@@ -191,6 +209,7 @@ export class ConnectHost {
       for (const [x, link] of this.loose) if (link === id) this.loose.delete(x);
       for (const j of [...this.jobs.values()]) if (j.link === id && j.run === was) this.over(j, `Qixi Connect was started again on your computer while it worked. ${maybe}`);
     }
+    this.old.delete(id);
     if (!l) this.links.set(id, (l = { id, person, run: p.run, before: new Set(), ais: [], heard: now, told: new Map(), nexts: [], tells: [], connected: false }));
     if (tooMany(l.nexts, now, MOST.nextPerMinute)) return refuse(res, "slow", "Too many requests", { "retry-after": "10" });
     l.heard = now;
@@ -290,7 +309,7 @@ export class ConnectHost {
   mine(person: string): ConnectMine | undefined {
     if (!this.o.offered(person)) return undefined;
     const l = this.linkOf(person);
-    return { has: this.o.has(person), connected: !!l, ais: l?.ais ?? [] };
+    return { has: this.o.has(person), connected: !!l, ais: l?.ais ?? [], ...(l ? { computers: this.linksOf(person).map(({ id, ais }) => ({ id, ais })) } : this.isOld(person) ? { why: OLD } : {}) };
   }
   /** The jobs this computer has taken. `asked`: the chat of one that goes on; none: it is over or being stopped, though its AI may not know. */
   working(link: string): { id: string; asked?: string }[] {
@@ -306,15 +325,24 @@ export class ConnectHost {
     if (!this.o.offered(person)) return "This Qixi doesn't offer that";
     if (!this.o.has(person)) return "Connect your computer first, in the AI list";
     const l = this.linkOf(person, wanted);
-    if (!l) return away;
+    if (!l) return this.isOld(person) ? OLD : away;
     const ai = this.pick(person, wanted), state = l.ais.find((a) => a.ai === ai)?.state ?? "missing";
     return state === "ready" ? undefined : STATE[state](CONNECT_AIS[ai]);
+  }
+  private isOld(person: string): boolean {
+    for (const id of [...this.old]) {
+      const p = this.o.person(id);
+      if (p === undefined) this.old.delete(id);
+      else if (personKey(p) === personKey(person)) return true;
+    }
+    return false;
   }
   /** Their computer that is there, one that has the AI first; the one that was heard from last, of several. */
   private linkOf(person: string, ai?: ConnectAi): Link | undefined {
     const ready = (l: Link) => Number(l.ais.some((a) => a.state === "ready" && (!ai || a.ai === ai)));
-    return [...this.links.values()].filter((l) => personKey(l.person) === personKey(person) && this.here(l) && this.o.person(l.id) !== undefined).sort((a, b) => ready(b) - ready(a) || b.heard - a.heard)[0];
+    return this.linksOf(person).sort((a, b) => ready(b) - ready(a) || b.heard - a.heard)[0];
   }
+  private linksOf = (person: string): Link[] => [...this.links.values()].filter((l) => personKey(l.person) === personKey(person) && this.here(l) && this.o.person(l.id) !== undefined);
   private here = (l: Link): boolean => !!l.held || this.now() - l.heard < MOST.awayMs;
 
   /**

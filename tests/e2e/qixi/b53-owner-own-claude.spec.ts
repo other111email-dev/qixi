@@ -27,7 +27,7 @@ test("the owner's list has their own coding agent, and says whose computer the o
   await chat.locator(".chat-model").click();
   await expect(list).toHaveValue("computer");
   await expect(list.locator("option:checked")).toHaveText("This server's own, as set below");
-  await expect(list.locator('optgroup[label="Your own"] option')).toHaveText(["Gemini, free with your Google account", "This server's own, as set below", "Anthropic API, my key", "OpenAI-compatible, my key", "My own coding agent (Claude Code, Codex…)"]);
+  await expect(list.locator('optgroup[label="Your own"] option')).toHaveText(["This server's own, as set below", "My own coding agent (Claude Code, Codex…)"]);
   // How the list looks when it is open: a browser's own pop-up isn't in a picture of the page.
   if (SHOTS) await list.evaluate((l: HTMLSelectElement) => (l.size = 10));
   if (SHOTS) await ben.locator(".chat").screenshot({ path: `${SHOTS}/list-on-a-server.png` });
@@ -81,7 +81,7 @@ test("the owner's list has their own coding agent, and says whose computer the o
   await own.getByRole("button", { name: "More", exact: true }).click();
   // As narrow as a phone nothing of it is cut off. The Chat is a window there, and the whole list of AIs the last row of "Which AI answers" (Q0280).
   await ben.setViewportSize({ width: 360, height: 780 });
-  await pick(ben, "Which AI answers", "Add another…");
+  await pick(ben, "Which AI answers", "Manage AIs…");
   await own.getByRole("button", { name: "More", exact: true }).click(); // opened anew, so folded again
   for (const name of ["Antigravity", "Codex"]) {
     await chip(name).click();

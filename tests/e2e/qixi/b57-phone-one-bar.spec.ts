@@ -258,7 +258,7 @@ test("the talk lies over the drawing: two bubbles, a question with its buttons, 
   expect(pressed).toEqual({ early: false, later: true });
 
   // Which AI answers is behind the same button; its last row opens the Chat window with the whole choice.
-  await pick(p, "Which AI answers", "Add another…");
+  await pick(p, "Which AI answers", "Manage AIs…");
   const all = p.getByRole("button", { name: "Back to the chat" });
   await expect(p.locator(".phone-chat-head")).toBeVisible();
   await expect(all).toBeVisible();

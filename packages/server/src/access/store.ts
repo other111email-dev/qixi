@@ -19,6 +19,7 @@ import { join } from "node:path";
 import { type AccessAccount, type AccessAnyone, type AccessAsk, type AccessDevice, type AccessInvite, type AccessLevel, type AccessPerson, AccessRefusal, CONNECT_LIMITS, CONNECT_LINK, type OwnDevice, PERMISSION, SERVICE_NAME } from "@zhinu/core";
 import { z } from "zod";
 import { type Account, type Accounts, readAccounts, type ServiceAccount, writeAccounts, writeSecret } from "./accounts.ts";
+import { keepPicture, readPicture } from "./pictures.ts";
 import { severalKbs } from "../several.ts";
 import { ANYONE_HOURS, ANYONE_MOST, ASK_DAYS, ASK_KEPT_MS, type Asks, AsksFile, couldPassFor, looksLike, MAX_ASKS } from "./asks.ts";
 
@@ -385,7 +386,7 @@ export class AccessStore {
       if (to) {
         delete p.guest;
         p.level = to;
-      } else if (p.level === "owner") throw new AccessRefusal("An owner of the server is always in the shared one");
+      } else if (p.level === "owner") throw new AccessRefusal("An owner of the server is always in Global");
       else p.guest = { by, came: true, from: p.id! };
     });
     this.onChange();
@@ -770,6 +771,23 @@ export class AccessStore {
     });
   }
 
+  /** After signing in with it: its picture, for the person's page (Q0300). */
+  async fetchPicture(account: ServiceAccount): Promise<void> {
+    if (account.picture) await keepPicture(this.dir, account.picture, () => readAccounts(this.dir).accounts.find((a) => isAccount(a, account))?.id);
+  }
+  /** A person's picture, of one of their accounts. */
+  picture(id: string): { data: Buffer; type: string; tag: string } | undefined {
+    try {
+      for (const a of readAccounts(this.dir).accounts) {
+        const p = a.person === id ? readPicture(this.dir, a.id) : undefined;
+        if (p) return p;
+      }
+    } catch {
+      /* without the list of accounts there is a letter */
+    }
+    return undefined;
+  }
+
   /** The accounts people here sign in with. */
   accounts(people = this.people()): AccessAccount[] {
     const all = readAccounts(this.dir).accounts;
@@ -1087,9 +1105,18 @@ export class AccessStore {
   isComputer(id: string): boolean {
     return !!this.read().computers?.some((c) => c.id === id);
   }
-  private takeCode(code: string, name: string, otherwise: string, computer?: (f: File, id: string, person: string) => void): { id: string; key: string; person: string; level: AccessLevel } | undefined {
+  /** A code that is good now. */
+  private codeIn(f: File, code: string, computer: boolean) {
     const h = hash(code.trim().toLowerCase());
-    const find = (f: File) => f.codes?.find((c) => c.hash === h && !!c.computer === !!computer && this.alive(c) && f.devices.some((d) => d.id === c.via && this.alive(d) && same(d.person, c.person)) && this.levelOf(f, c.person));
+    return f.codes?.find((c) => c.hash === h && !!c.computer === computer && this.alive(c) && f.devices.some((d) => d.id === c.via && this.alive(d) && same(d.person, c.person)) && this.levelOf(f, c.person));
+  }
+  /** Whose computer a code would connect, before anybody says yes to it (Q0330): it can still be used. */
+  whoseComputer(code: string): { person: string; level: AccessLevel } | undefined {
+    const f = this.read(), c = this.codeIn(f, code, true);
+    return c && { person: c.person, level: this.levelOf(f, c.person)! };
+  }
+  private takeCode(code: string, name: string, otherwise: string, computer?: (f: File, id: string, person: string) => void): { id: string; key: string; person: string; level: AccessLevel } | undefined {
+    const find = (f: File) => this.codeIn(f, code, !!computer);
     if (!find(this.read())) return undefined; // nothing is written for a guess
     let label = otherwise;
     try {
@@ -1346,7 +1373,7 @@ export class AccessStore {
 /** Said to a browser that came while the person's earlier ones were idle, or that those don't know. */
 const NOT_BY_THIS = "That would sign out an earlier browser of yours that wasn't used for a while and doesn't know this one. Say there that this one is yours, or ask the server admin to sign it out. Not used, it ends by itself";
 /** Why "let anyone in" is refused: it puts everybody in one knowledge base, which is what several are there to avoid. */
-export const ANYONE_NOT_HERE = "This server has several knowledge bases (QIXI_SEVERAL_KBS), and letting anyone in would put strangers in the shared one. Here people are invited, each to where they belong. Nothing was changed";
+export const ANYONE_NOT_HERE = "This server has several knowledge bases (QIXI_SEVERAL_KBS), and letting anyone in would put strangers in Global. Here people are invited, each to where they belong. Nothing was changed";
 export { ANYONE_HOURS, ANYONE_MOST } from "./asks.ts";
 /** Whether two names are the same person's. */
 export const samePerson = same;

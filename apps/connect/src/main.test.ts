@@ -41,8 +41,10 @@ const link = () => join(home, ".config/qixi-connect/link.json");
 
 it("connects only after a yes", { timeout: 30_000 }, async () => {
   const no = await go(["pair", `${qixi}/computer#abcdefghijkl`]).end;
-  expect(no).toMatchObject({ code: 1, out: expect.stringContaining("Nothing was changed") });
-  expect(paths).toEqual([]);
+  expect(no).toMatchObject({ code: 1, out: expect.stringContaining("Nothing was connected") });
+  // Only whose it is was asked: the code can still be used.
+  expect(paths).toEqual(["/computer/who"]);
+  paths.length = 0;
   expect((await go(["pair", "https://a.test/"], "yes\n").end).out).toContain("isn't a line from Qixi");
   expect((await go(["pair", "http://a.test/computer#abcdefghijkl"], "yes\n").end).out).toContain("isn't one of a Qixi");
   const odd = (await go(["pair", `${qixi}/\u001b[2K\u001b[99Dhttps:/app.qixi.app/computer#abcdefghijkl`], "yes\n").end).out;
