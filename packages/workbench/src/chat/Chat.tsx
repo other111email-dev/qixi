@@ -10,7 +10,7 @@ import { ChatClaudeCodeCtx } from "./claude-code-mode.tsx";
 import { createPortal } from "react-dom";
 import { Fragment, type ReactNode, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { type ChatHost, SHOW_PERMISSION_EVENT, type SlashCommand, type SlashContext } from "../adapters.ts";
-import { type ChatItem, type ChatStore, type ShownAttachment, shownOf, shownSaved } from "./chat-store.ts";
+import { type ChatItem, type ChatStore, goOnWords, type ShownAttachment, shownOf, shownSaved } from "./chat-store.ts";
 import { downloadFromKb, firstTime } from "../kb-download.ts";
 import { commandName, isChatCommand, modelText } from "./commands.ts";
 import { keepOverReload, useConnectionLost } from "../reconnect.ts";
@@ -118,7 +118,7 @@ export interface ChatProps {
   whoseAi?: string | undefined;
   /** The model, first in the line under the box; a click opens the model settings (`open`: they are open). */
   /** `short`: what a phone's button beside the chat's line offers at once. */
-  model?: { label: string; title?: string; open?: boolean; short?: AiShort[]; /** It can answer in this box now. */ answers?: boolean; /** What could answer while the chosen one can't. */ instead?: AiShort | undefined; onClick(): void };
+  model?: { label: string; title?: string; open?: boolean; short?: AiShort[]; /** It can answer in this box now. */ answers?: boolean; /** What could answer while the chosen one can't. */ instead?: AiShort | undefined; /** The same chat with another model of the person's key, whose day isn't used up. */ goOn?(model: string): Promise<{ answers: boolean; why?: string }>; onClick(): void };
   /** The model's effort, when the provider has one ("high"). */
   effort?: string | undefined;
   /** How full the model's context is (0–1), when the host knows; the ring under the box shows it. */
@@ -181,7 +181,7 @@ export function Chat(p: ChatProps) {
   const running = useSyncExternalStore(store.subscribe, () => store.running);
   const queued = useSyncExternalStore(store.subscribe, () => store.queued);
   const sendingQueued = useSyncExternalStore(store.subscribe, () => store.sendingQueued);
-  // On a phone ☰ is in the whole chat's own head (PhoneFoot.tsx).
+  // On a phone ☰ is in the Chat window's own head (PhoneFoot.tsx), and its list lies over the talk.
   const phoneHead = usePhoneLayout(), inBar = useSyncExternalStore(chatBar.subscribe, () => !!chatBar.get().inBar) || phoneHead;
   const list = useRef<HTMLDivElement>(null);
   const attachInput = useRef<HTMLInputElement>(null);
@@ -268,7 +268,7 @@ export function Chat(p: ChatProps) {
   // edge) does the list open over the transcript, as before (never over the message box).
   const grown = useRef<Grown | undefined>(undefined);
   const [grownOn, setGrownOn] = useState(false);
-  const side = !!chats && listOpen && besideOk(frameW, shownW, grownOn);
+  const side = !phoneHead && !!chats && listOpen && besideOk(frameW, shownW, grownOn);
   const closeList = (give = true) => {
     setListOpen(false);
     const g = grown.current;
@@ -608,7 +608,7 @@ export function Chat(p: ChatProps) {
   const [aiEl] = useState(() => (typeof document === "undefined" ? undefined : Object.assign(document.createElement("div"), { className: "chat-over-in" })));
   // It lies over the conversation, so it says how it goes away (Ben, 2026-12-28: "no way to close that top thing").
   const closeAi = !!p.aboveList && !!p.model?.open && (
-    <div className="chat-over-head"><b>Which AI answers</b><button type="button" className="mini" aria-label="Close the list of AIs" onClick={() => p.model?.onClick()}>Close</button></div>
+    <div className="chat-over-head"><b>Which AI answers</b><button type="button" className="mini" onClick={() => p.model?.onClick()}>Back to the chat</button></div>
   );
   // A message the chosen AI can't take (one's own coding agent doesn't read this box) goes to one that can, with one click.
   const instead = p.model?.instead;
@@ -621,6 +621,16 @@ export function Chat(p: ChatProps) {
       const words = t.trim() || (store.pending.length ? "Look at what I drew." : "");
       return !!words && sendLive.current(words, false, true);
     });
+  };
+  // This model's day is over (Q0210): the same chat goes on with another. What was found and drawn stays in the conversation.
+  const last = items.at(-1), goOn = last?.kind === "error" ? last.goOn : undefined;
+  const [goingOn, setGoingOn] = useState(false);
+  const goOnWith = async (to: { model: string }) => {
+    setGoingOn(true);
+    const r = await p.model?.goOn?.(to.model).finally(() => setGoingOn(false));
+    if (r?.why) store.set([...store.items, { kind: "error", text: r.why, ...(goOn ? { goOn } : {}) }]);
+    if (!r?.answers) return;
+    await sendLive.current(goOnWords(store.items), false, true);
   };
   // Which AI answers is in that button's list too: on a phone nobody looked for it in the whole chat (Ben, 2026-12-28).
   const model = useRef(p.model);
@@ -695,6 +705,9 @@ export function Chat(p: ChatProps) {
           {items.length === 0 && !p.hideWelcome && <Markdown className="msg msg-ai chat-welcome" text={p.welcome} />}
           {items.map((it, i) => p.renderItem?.(it, i, items) ?? <DefaultItem key={i} it={it} p={p} />)}
           {running && <div className="muted chat-thinking">Working…</div>}
+          {goOn && !running && p.model?.goOn && (
+            <div className="chat-actions chat-instead"><button type="button" className="primary" disabled={goingOn} onClick={() => void goOnWith(goOn)}>Go on with {goOn.name}</button></div>
+          )}
           {p.error && <div className="msg-error">{p.error}</div>}
           {instead && !running && !!store.notSent && items.at(-1) === store.notSent && (
             <div className="chat-actions chat-instead"><button type="button" className="primary" onClick={() => void sendWith(instead)}>Send it to {instead.label}</button></div>

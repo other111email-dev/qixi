@@ -52,6 +52,11 @@ export class OpenAICompatModel implements ChatModel {
   /** The server refused tools once (e.g. Ollama's "does not support tools"): words only from then on (D0494). */
   private noTools = false;
 
+  /** Another model of the same service goes on with this conversation (Qixi Q0210). */
+  goOnWith(model: string, fetcher: typeof fetch | undefined) {
+    this.opts = { ...this.opts, model, ...(fetcher ? { fetch: fetcher } : {}) };
+  }
+
   callsTools(): boolean {
     return !this.noTools;
   }

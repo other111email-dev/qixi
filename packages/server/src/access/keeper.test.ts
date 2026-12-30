@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { type AccessLevel, connectSession, type Methods, type SessionClient } from "@zhinu/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { WebSocket as WS } from "ws";
-import { FRONT_KEY_HEADER, GateBehindFront, type KbMember } from "../behind-front.ts";
+import { FRONT_KEY_HEADER, FRONT_WHO_HEADER, GateBehindFront, type KbMember, peopleHere } from "../behind-front.ts";
 import { serve } from "../index.ts";
 import { checkKeeper, forgetLinks, KEEPER, linksOut, NOT_WHILE_PAUSED, ownersAddons, staysInside } from "./keeper.ts";
 import { METHOD_ACCESS } from "./methods.ts";
@@ -55,14 +55,15 @@ function* each(x: unknown, by: string, key = ""): Generator<unknown> {
 }
 
 let http: Server, port = 0, gate: GateBehindFront;
-const store = new AccessStore(config), cookie: Record<string, string> = {}, open: SessionClient[] = [], members: KbMember[] = [];
-async function page(person: string, headers: Record<string, string> = { cookie: cookie[person]! }, kind: "human" | "agent" = "human"): Promise<SessionClient> {
+const store = new AccessStore(config), device: Record<string, string> = {}, open: SessionClient[] = [], members: KbMember[] = [];
+async function page(person: string, headers: Record<string, string> = { [FRONT_WHO_HEADER]: device[person]! }, kind: "human" | "agent" = "human"): Promise<SessionClient> {
   const all = { host: "q.example.com", ...(headers["authorization"] ? {} : { origin: "https://q.example.com" }), "x-forwarded-for": "203.0.113.9", "x-forwarded-proto": "https", [FRONT_KEY_HEADER]: "k", ...headers };
   const Socket = class extends WS { constructor(url: string) { super(url, { headers: all }); } } as never;
   const c = await connectSession(`ws://127.0.0.1:${port}/rpc`, kind === "human" ? { kind, id: person } : { kind, id: "p", model: "m", provider: "p" }, Socket, 20_000);
   open.push(c);
   return c;
 }
+const tell = (m: KbMember[]) => gate.setPeople(peopleHere(store, m, { was: () => false }));
 const why = (p: Promise<unknown>) => p.then(() => "", (e: Error) => e.message || "refused");
 const call = (c: SessionClient, m: string, p: unknown) => why(c.call(m as keyof Methods, p as never));
 const REFUSED = /server admin/, SECRET = "theirs-7f3a";
@@ -98,11 +99,11 @@ beforeAll(async () => {
   for (const d of [other, process.env.ZHINU_CONFIG_DIR!]) mkdirSync(d, { recursive: true });
   writeFileSync(join(other, "secret.md"), SECRET);
   for (const [person, level] of [["Ada", "owner"], ["Kim", "editor"], ["Ed", "editor"], ["Vi", "viewer"]] as [string, AccessLevel][]) {
-    cookie[person] = `__Host-qixi_device=${store.redeem(store.invite({ person, level, by: "t" }).code, "t")!.token}`;
+    device[person] = store.byToken(store.redeem(store.invite({ person, level, by: "t" }).code, "t")!.token)!.device;
     members.push({ id: store.personId(person)!, level: person === "Ada" ? "owner" : level, ...(person === "Kim" ? { keeps: true as const } : {}) });
   }
-  gate = new GateBehindFront({ server: { origin: "https://q.example.com", host: "q.example.com", limits: DEFAULT_LIMITS }, signInDir: config, key: "k", prefix: "/k/abc" });
-  gate.setMembers(members);
+  gate = new GateBehindFront({ server: { origin: "https://q.example.com", host: "q.example.com", limits: DEFAULT_LIMITS }, key: "k", prefix: "/k/abc" });
+  tell(members);
   http = await serve(0, { fixtures: join(REPO, "fixtures/kicad") }, { gate });
   port = (http.address() as AddressInfo).port;
   [kim, ed, ada] = [await page("Kim"), await page("Ed"), await page("Ada")];
@@ -216,7 +217,7 @@ describe("an owner of a knowledge base", () => {
   });
 
   it("is a person: an agent that works with their sign-in has an editor's rights, and approves nothing", async () => {
-    const agent = await page("Kim", { cookie: cookie["Kim"]! }, "agent");
+    const agent = await page("Kim", { [FRONT_WHO_HEADER]: device["Kim"]! }, "agent");
     expect(agent.hello.access).not.toHaveProperty("keeps");
     for (const [m, p] of [...HERE, ["files.decideDelete", { id: "x", decision: "accepted", quote: "Kim said yes" }], ["features.decide", { id: "x", allow: true }]] as const) expect(await call(agent, m, p), m).toMatch(/owner|admin|roles? /i);
     expect(existsSync(join(kb, "projects/board-1"))).toBe(true);
@@ -233,28 +234,29 @@ describe("an owner of a knowledge base", () => {
   });
 
   it("in one that is paused nobody writes, starts an agent or answers one; looking goes on", async () => {
-    gate.setMembers(members.map((m) => ({ ...m, level: "viewer", paused: true })));
+    tell(members.map((m) => ({ ...m, level: "viewer", paused: true })));
     try {
       for (const c of [kim, ed, ada]) {
         for (const m of [...NOT_WHILE_PAUSED, "cell.create", "sim.run", "jobs.cancel", "files.delete", "access.invite"]) expect(await call(c, m, {}), m).toMatch(/paused this knowledge base/);
         expect(await call(c, "cells.list", {})).toBe("");
       }
     } finally {
-      gate.setMembers(members);
+      tell(members);
     }
   });
 
   it("stops being one at once, and a program's key never is one", async () => {
     const key = store.addProgram("Kim", "laptop");
-    const program = await page("Kim", { authorization: `Bearer ${key.key}` }, "agent");
+    tell(members);
+    const program = await page("Kim", { authorization: "taken off", [FRONT_WHO_HEADER]: key.id }, "agent");
     expect(program.hello.access).not.toHaveProperty("keeps");
     expect(await call(program, "libraries.create", { name: "ByKey" })).toMatch(/owner|admin/i);
-    gate.setMembers(members.map(({ id, level }) => ({ id, level })));
+    tell(members.map(({ id, level }) => ({ id, level })));
     expect(await call(kim, "libraries.create", { name: "Late" })).toMatch(/owner|admin/i);
     // `keeps` with a viewer's level is a mistake somewhere else: nothing more than looking.
-    gate.setMembers(members.map((m) => (m.keeps ? { ...m, level: "viewer" } : m)));
+    tell(members.map((m) => (m.keeps ? { ...m, level: "viewer" } : m)));
     expect(await call(kim, "libraries.create", { name: "Late" })).toMatch(/owner|admin/i);
-    gate.setMembers(members);
+    tell(members);
     expect(existsSync(join(kb, "libraries/Late"))).toBe(false);
   });
 });

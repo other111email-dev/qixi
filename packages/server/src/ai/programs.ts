@@ -5,11 +5,12 @@
  */
 import type { AiProgram, AiProgramMethods, Actor } from "@zhinu/core";
 import type { Access, Gate, Standing } from "../access/gate.ts";
+import { connectFor, NEW_BROWSER } from "../connect/offer.ts";
 
 type Caller = { actor: Actor; access?: Access };
 type Handlers = { [M in keyof AiProgramMethods]: (p: AiProgramMethods[M]["params"], c: Caller) => AiProgramMethods[M]["result"] };
 
-export function programHandlers(host: { gate(): Gate | undefined; standing(c: Caller): Standing | undefined }): Handlers {
+export function programHandlers(host: { gate(): Gate | undefined; standing(c: Caller): Standing | undefined; /** Of the knowledge base a program connects to, when this isn't its process (Q0144). */ prefix?: string }): Handlers {
   const who = (c: Caller): { gate: Gate; person: string } => {
     if (c.actor.kind !== "human") throw new Error("A key for a program is for a person to make, in the chat's AI list");
     const gate = host.gate(), person = c.access?.via === "device" ? host.standing(c)?.person : undefined;
@@ -17,7 +18,7 @@ export function programHandlers(host: { gate(): Gate | undefined; standing(c: Ca
     return { gate, person };
   };
   const list = (gate: Gate, person: string) => {
-    const url = gate.addresses()[0];
+    const at = gate.addresses()[0], url = at && at + (host.prefix ?? "");
     const programs = gate.store.programs(person).map(({ heard, ...p }): AiProgram => ({ ...p, ...(heard ? { lastSeen: heard } : {}) }));
     return { programs, ...(url ? { url: `${url}/mcp` } : {}) };
   };
@@ -32,9 +33,12 @@ export function programHandlers(host: { gate(): Gate | undefined; standing(c: Ca
       const l = list(gate, person);
       return { program: l.programs.find((p) => p.id === id) ?? { id, name: String(name), at }, key, ...(l.url ? { url: l.url } : {}) };
     },
-    "ai.program.code": (_p, c) => {
+    "ai.program.code": ({ computer }, c) => {
       const { gate, person } = who(c), { url } = list(gate, person);
-      return { ...gate.store.setupCode(person, c.access!.device!), ...(url ? { url } : {}) };
+      if (computer === true && !connectFor()(person)) throw new Error("This Qixi doesn't offer that");
+      // Else whoever made a link in this person's name could have their messages sent to a computer of their own.
+      if (computer === true && !gate.store.mayAnswer(c.access!.device!)) throw new Error(NEW_BROWSER);
+      return { ...gate.store.setupCode(person, c.access!.device!, computer === true), ...(url ? { url } : {}) };
     },
     "ai.program.end": ({ id }, c) => {
       const { gate, person } = who(c);

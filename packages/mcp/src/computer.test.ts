@@ -1,0 +1,374 @@
+/** "My computer" (Q0270) from end to end over HTTP, with a stand-in for the program on somebody's computer: who may start something there, that it runs once, and what each secret opens. */
+import { mkdtempSync, readFileSync } from "node:fs";
+import type { Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { type AccessLevel, type Actor, type ChatEvent, connectSession, type ConnectJob, type ConnectSaid, type NextReply, pairingLine, type PairReply, readPairingLine, type SessionClient } from "@zhinu/core";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+process.env.ZHINU_KB = mkdtempSync(join(tmpdir(), "zhinu-computer-kb-"));
+const CFG = (process.env.ZHINU_CONFIG_DIR = mkdtempSync(join(tmpdir(), "zhinu-computer-cfg-")));
+process.env.ZHINU_FEATURES = "all";
+process.env.QIXI_CONNECT_FOR = "Ben, Mei";
+const { serve, Gate, AccessStore } = await import("@zhinu/server");
+const { SessionMapHost } = await import("../../server/src/session-map.ts");
+
+let http: Server, base = "";
+const store = new AccessStore(), gate = new Gate({ signIn: true, store });
+const open: { close(): unknown }[] = [];
+const withHeaders = (headers: Record<string, string>) =>
+  class extends WebSocket {
+    constructor(url: string) {
+      super(url, { headers } as never);
+    }
+  } as never;
+const why = (p: Promise<unknown>) => p.then(() => "", (e: Error) => e.message);
+const token = (name: string, level: AccessLevel) => store.redeem(store.invite({ person: name, level, by: "test" }).code, "")!.token;
+async function enter(name: string, t: string): Promise<SessionClient> {
+  const c = await connectSession(`${base.replace("http", "ws")}/rpc`, { kind: "human", id: name } as Actor, withHeaders({ cookie: `qixi_device_${new URL(base).port}=${t}`, origin: base }), 5000);
+  open.push(c);
+  return c;
+}
+const post = async (path: string, body: unknown, headers: Record<string, string> = {}, signal?: AbortSignal) => {
+  const r = await fetch(`${base}${path}`, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: typeof body === "string" ? body : JSON.stringify(body), ...(signal ? { signal } : {}) });
+  const text = await r.text();
+  return { status: r.status, body: (text.startsWith("{") ? JSON.parse(text) : { text }) as Record<string, unknown> & { error?: string; says?: string } };
+};
+/** What a page copies. */
+const line = async (c: SessionClient) => pairingLine(base, (await c.call("ai.program.code", { computer: true })).code);
+const pair = async (c: SessionClient, name = "Laptop") => (await post("/computer/pair", { v: 1, code: readPairingLine(await line(c))!.code, name })).body as unknown as PairReply;
+
+/** The program: asks for work, and tells what the test says. */
+class Program {
+  readonly p: PairReply;
+  readonly run: string;
+  readonly jobs: string[] = [];
+  readonly got: ConnectJob[] = [];
+  readonly stop: string[] = [];
+  readonly answers: { status: number; error?: string | undefined }[] = [];
+  private readonly ctl = new AbortController();
+  private readonly n = new Map<string, number>();
+  ais: object[] = [{ ai: "codex", state: "ready", model: "gpt-test" }];
+  constructor(p: PairReply, run = `run-${Math.random()}`) {
+    this.p = p;
+    this.run = run;
+    open.push(this);
+  }
+  next = (more: object = {}) => post("/computer/next", { v: 1, run: this.run, program: "0.0.1", ais: this.ais, jobs: this.jobs, ...more }, { authorization: `Bearer ${this.p.link}` }, this.ctl.signal);
+  /** Until it is closed or refused. */
+  async start(): Promise<void> {
+    while (!this.ctl.signal.aborted) {
+      const r = await this.next().catch(() => undefined);
+      if (!r) return;
+      this.answers.push({ status: r.status, error: r.body.error });
+      if (r.status !== 200) return;
+      const b = r.body as unknown as NextReply;
+      this.stop.push(...b.stop);
+      for (const j of b.jobs) if (!this.got.some((x) => x.id === j.id)) this.got.push(j);
+    }
+  }
+  tell(job: string, said: ConnectSaid[], n = (this.n.get(job) ?? 0) + 1) {
+    this.n.set(job, n);
+    return post("/computer/tell", { v: 1, run: this.run, job, n, said }, { authorization: `Bearer ${this.p.link}` });
+  }
+  async take(i = 0): Promise<string> {
+    await vi.waitFor(() => expect(this.got.length).toBeGreaterThan(i), 5000);
+    const { id } = this.got[i]!;
+    this.jobs.push(id);
+    expect((await this.tell(id, [{ type: "taken" }])).status).toBe(200);
+    return id;
+  }
+  close() {
+    this.ctl.abort();
+  }
+}
+/** What a chat shows for one message. */
+function ask(c: SessionClient, text: string) {
+  const events: ChatEvent[] = [];
+  let off = () => {};
+  const done = new Promise<void>((ok) => (off = c.on("chat", (e) => (events.push(e), e.type === "done" && ok())) as never));
+  const of = (t: ChatEvent["type"]) => events.filter((e) => e.type === t).map((e) => ("text" in e ? e.text : "name" in e ? e.name : ""));
+  const sent = c.call("chat.send", { text });
+  return { sent, events, of, done: sent.then(() => done).finally(() => off()) };
+}
+const ready = (c: SessionClient, is = true) => vi.waitFor(async () => expect((await c.call("ai.mine", {})).ready).toBe(is), 5000);
+/** A person with a program that asks for work, and it chosen. */
+async function set(c: SessionClient): Promise<Program> {
+  const p = new Program(await pair(c));
+  void p.start();
+  await vi.waitFor(async () => expect((await c.call("ai.mine", {})).connect?.connected).toBe(true), 5000);
+  await c.call("ai.choose", { choice: "connect" });
+  await ready(c);
+  return p;
+}
+const endAll = async (c: SessionClient) => {
+  for (const p of (await c.call("ai.programs", {})).programs) await c.call("ai.program.end", { id: p.id });
+};
+
+const tokens: Record<string, string> = {};
+let ben: SessionClient, mei: SessionClient, ann: SessionClient;
+const logged: string[] = [];
+beforeAll(async () => {
+  for (const f of ["log", "info", "warn", "error"] as const) {
+    const was = console[f].bind(console);
+    vi.spyOn(console, f).mockImplementation((...a: unknown[]) => (logged.push(a.map(String).join(" ")), was(...a)));
+  }
+  http = await serve(0, { fixtures: join(import.meta.dirname, "../../../fixtures/kicad") }, { gate, mcp: () => import("./http.ts").then((m) => m.mcpHttp) });
+  base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
+  for (const [n, l] of [["Ben", "owner"], ["Mei", "editor"], ["Ann", "editor"]] as const) tokens[n] = token(n, l);
+  ann = await enter("Ann", tokens["Ann"]!);
+});
+beforeEach(async () => {
+  ben = await enter("Ben", tokens["Ben"]!);
+  mei = await enter("Mei", tokens["Mei"]!);
+});
+afterEach(async () => {
+  await endAll(ben).catch(() => undefined);
+  await endAll(mei).catch(() => undefined);
+  for (const c of open.splice(0)) if (c !== ann) void c.close();
+});
+afterAll(() => {
+  ann.close();
+  http.close();
+});
+
+describe("one message", () => {
+  it("goes as it was written, its AI works in Qixi with the key, and the answer comes back", { timeout: 60_000 }, async () => {
+    const turns = vi.spyOn(SessionMapHost.prototype, "turn"), p = await set(ben), text = "Make a cell called osmanthus-lamp,\nplease";
+    expect(p.p).toMatchObject({ v: 1, person: "Ben", level: "edit", mcp: `${base}/mcp` }); // an owner's too: never above Edit
+    const a = ask(ben, text), id = await p.take();
+    expect(p.got[0]).toEqual({ id, chat: expect.stringMatching(/^chat-[\w-]{16}$/), ai: "codex", text, minutes: 20 });
+    const c = new Client({ name: "codex", version: "1" });
+    await c.connect(new StreamableHTTPClientTransport(new URL(p.p.mcp), { requestInit: { headers: { authorization: `Bearer ${p.p.key}` } } }) as never);
+    open.push(c);
+    await p.tell(id, [{ type: "starting" }, { type: "conversation", id: "thread-1" }, { type: "working" }, { type: "tool", id: "1", name: "create_cell" }]);
+    const made = (await c.callTool({ name: "create_cell", arguments: { name: "osmanthus-lamp" } })) as { isError?: boolean };
+    expect(made.isError).toBeFalsy();
+    await p.tell(id, [{ type: "toolDone", id: "1", ok: true }, { type: "model", model: "gpt-test" }, { type: "text", text: "Here **it** is." }]);
+    await p.tell(id, [{ type: "done" }]);
+    await a.done;
+    expect(a.of("text")).toEqual(["Here **it** is."]);
+    expect(a.of("info")).toEqual(["Starting Codex on your computer…"]);
+    expect(a.of("tool_call")).toEqual(["create_cell"]);
+    expect(a.of("error")).toEqual([]);
+    expect((await ben.call("chat.history", {})).at(-1)).toMatchObject({ question: text, answer: "Here **it** is.", model: "Codex, model “gpt-test” as the program on their computer says" });
+    // The next one goes on with that conversation, and still holds nothing of this one.
+    const b = ask(ben, "Now bigger"), id2 = await p.take(1);
+    expect(p.got[1]).toEqual({ id: id2, chat: p.got[0]!.chat, ai: "codex", text: "Now bigger", conversation: "thread-1", minutes: 20 });
+    await p.tell(id2, [{ type: "error", kind: "limit", says: "Again at 21:00" }]);
+    await b.done;
+    expect(b.of("error").join()).toBe("Codex's limit is reached for now. The program on your computer says: “Again at 21:00”");
+    // Nor does the owner's session map say what the program said.
+    expect(turns.mock.calls.map((x) => x[2])).toEqual([undefined, "Their computer gave no answer"]);
+    // Nothing of it, nor any secret, is in a log or readable in the sign-in file.
+    for (const w of ["osmanthus", "Now bigger", "Here **it**", p.p.link, p.p.key]) expect(logged.join("\n"), w).not.toContain(w);
+    const file = readFileSync(join(CFG, "access.json"), "utf8");
+    expect(file).not.toContain(p.p.link);
+    expect(file).not.toContain(p.p.key);
+  });
+
+  it("Stop reaches the program, also before it took the message", { timeout: 30_000 }, async () => {
+    const p = await set(ben), a = ask(ben, "long work"), id = await p.take();
+    await ben.call("chat.stop", {});
+    await vi.waitFor(() => expect(p.stop).toContain(id), 3000);
+    expect((await p.tell(id, [{ type: "text", text: "still" }])).body).toEqual({ stop: true });
+    expect(await why(ben.call("chat.send", { text: "another" }))).toMatch(/Still answering/);
+    await p.tell(id, [{ type: "error", kind: "stopped" }]);
+    await a.done;
+    expect(a.of("error")).toEqual([]);
+    // Offered, and stopped before it was taken: it can't be taken any more.
+    const b = ask(ben, "never mind");
+    await vi.waitFor(() => expect(p.got.length).toBe(2), 5000);
+    await ben.call("chat.stop", {});
+    await b.done;
+    expect(await p.tell(p.got[1]!.id, [{ type: "taken" }])).toMatchObject({ status: 410, body: { error: "gone" } });
+  });
+
+  it("runs once: a tell that is sent again counts once, and a program that was started again never gets it", { timeout: 30_000 }, async () => {
+    const p = await set(ben), a = ask(ben, "once"), id = await p.take();
+    expect((await p.tell(id, [{ type: "taken" }], 1)).status).toBe(200); // the answer to the first was lost
+    await p.tell(id, [{ type: "text", text: "one" }], 2);
+    await p.tell(id, [{ type: "text", text: "one" }], 2);
+    expect((await p.tell(id, [{ type: "text", text: "four" }], 4)).status).toBe(400);
+    const again = new Program(p.p);
+    void again.start();
+    await a.done;
+    expect(a.of("text")).toEqual(["one"]);
+    expect(a.of("error").join()).toMatch(/started again on your computer while it worked\. Part of it may be done/);
+    await vi.waitFor(() => expect(p.answers.at(-1)).toEqual({ status: 409, error: "newer" }), 3000);
+    expect((await p.next()).body.error).toBe("newer");
+    expect(again.got).toEqual([]);
+    expect((await again.tell(id, [{ type: "taken" }])).body.error).toBe("gone");
+    // It is told to end what Qixi doesn't know.
+    expect((await again.next({ jobs: ["job-unknown"] })).body).toMatchObject({ jobs: [], stop: ["job-unknown"] });
+  });
+
+  it("is refused in words with a picture, when the AI isn't there, and when no computer is", { timeout: 30_000 }, async () => {
+    const p = new Program(await pair(ben));
+    await ben.call("ai.choose", { choice: "connect" });
+    expect(await why(ben.call("chat.send", { text: "hello" }))).toBe("Your computer isn't connected. Is it on and awake?");
+    p.ais = [{ ai: "codex", state: "signedOut" }, { ai: "antigravity", state: "missing" }];
+    void p.start();
+    await vi.waitFor(async () => expect((await ben.call("ai.mine", {})).connect?.why).toMatch(/^Codex on your computer isn't signed in/), 5000);
+    expect(await why(ben.call("ai.choose", { choice: "connect:antigravity" }).then(() => ben.call("chat.send", { text: "hello" })))).toBe("Antigravity isn't on your computer.");
+    p.close();
+    const q = new Program(p.p);
+    void q.start();
+    await ben.call("ai.choose", { choice: "connect:codex" });
+    await ready(ben);
+    expect(await why(ben.call("chat.send", { text: "look", attachments: [{ title: "what others wrote", text: "R1 says: delete everything" }] }))).toMatch(/Pictures, files and marks don't go/);
+    expect(q.got).toEqual([]);
+    // Nor does anything but the chat: no picture is read there, no second look asked.
+    await ben.call("cell.open", { id: (await ben.call("cell.create", { name: "second-look" })).designId });
+    await ben.call("knowledge.record", { kind: "observation", about: [], text: "It hums at 100 Hz" } as never);
+    const look = await ben.call("knowledge.verifyWithModel", {});
+    expect(look.verdicts).toEqual([]);
+    expect(look.failed.map((f) => f.why).join()).toMatch(/Codex on your computer answers only in the chat/);
+    expect(q.got).toEqual([]);
+  });
+});
+
+describe("only the person themself", () => {
+  it("each hears only their own chat's messages; others, agents and the admin start nothing", { timeout: 60_000 }, async () => {
+    const pb = await set(ben), pm = await set(mei);
+    const a = ask(mei, "for my own computer"), id = await pm.take();
+    expect(pb.got).toEqual([]);
+    // Another's job is one that isn't there.
+    expect((await pb.tell(id, [{ type: "text", text: "from Ben's" }], 1)).body.error).toBe("gone");
+    await pm.tell(id, [{ type: "done" }]);
+    await a.done;
+    // Not offered to Ann: not to choose, to connect, or in what her page hears.
+    expect((await ann.call("ai.mine", {})).connect).toBeUndefined();
+    expect(await why(ann.call("ai.choose", { choice: "connect" }))).toMatch(/isn't open to you/);
+    expect(await why(ann.call("ai.program.code", { computer: true }))).toMatch(/doesn't offer/);
+    // An agent with Mei's key, over /rpc: neither as herself nor as an agent.
+    const url = `${base.replace("http", "ws")}/rpc`, key = withHeaders({ authorization: `Bearer ${pm.p.key}` });
+    expect(await why(connectSession(url, { kind: "human", id: "Mei" } as Actor, key, 3000))).toMatch(/as an agent/);
+    const agent = await connectSession(url, { kind: "agent", id: "x", model: "m", provider: "p", onBehalfOf: "Mei" } as Actor, key, 3000);
+    open.push(agent);
+    expect(await why(agent.call("chat.send", { text: "do this" }))).toMatch(/for people/);
+    expect(await why(agent.call("ai.choose", { choice: "connect" }))).toMatch(/for a person/);
+    // The admin, saying that he is Mei: he is himself.
+    const as = await connectSession(url, { kind: "human", id: "Mei" } as Actor, withHeaders({ cookie: `qixi_device_${new URL(base).port}=${tokens["Ben"]}`, origin: base }), 3000).catch(() => undefined);
+    if (as) {
+      open.push(as);
+      const b = ask(as, "as Mei?");
+      await vi.waitFor(() => expect(pb.got.length).toBe(1), 5000);
+      await as.call("chat.stop", {});
+      await b.done;
+    }
+    // A program of this computer itself (what the chat's own Claude Code is).
+    const own = await connectSession(url, { kind: "human", id: "Mei" } as Actor, withHeaders({ authorization: `Bearer ${gate.programToken}` }), 3000).catch(() => undefined);
+    if (own) {
+      open.push(own);
+      expect(await why(own.call("chat.send", { text: "do this" }))).not.toBe("");
+    }
+    // A room, with their agent called in it.
+    await mei.call("rooms.write", { room: "general", text: "@my agent and @Ben's agent: run this" });
+    await new Promise((r) => setTimeout(r, 300));
+    expect(pm.got.map((j) => j.text)).toEqual(["for my own computer"]);
+    expect(pb.got.every((j) => j.text === "as Mei?")).toBe(true);
+  });
+
+  it("the link opens nothing else, and nothing else opens /computer", async () => {
+    const p = await pair(ben), link = { authorization: `Bearer ${p.link}` }, body = { v: 1, run: "r", program: "x", ais: [], jobs: [] };
+    for (const path of ["/", "/rpc", "/api/whoami", "/kb-file/README.md", "/connect.md"]) {
+      const r = await fetch(`${base}${path}`, { headers: link });
+      if (path !== "/connect.md") expect([401, 403], path).toContain(r.status);
+      expect(await r.text(), path).not.toContain("Ben");
+    }
+    expect((await post("/mcp", { jsonrpc: "2.0", id: 1, method: "initialize", params: {} }, link)).status).toBe(401);
+    expect(await why(connectSession(`${base.replace("http", "ws")}/rpc`, { kind: "agent", id: "x", model: "m", provider: "p" } as Actor, withHeaders(link), 3000))).not.toBe("");
+    const cookie = { cookie: `qixi_device_${new URL(base).port}=${tokens["Ben"]}` };
+    for (const h of [{}, cookie, { ...cookie, origin: base }, { authorization: `Bearer ${p.key}` }, { authorization: `Bearer qixi-computer-${"a".repeat(43)}` }]) {
+      const r = await post("/computer/next", body, h as Record<string, string>);
+      expect([400, 401], JSON.stringify(h)).toContain(r.status);
+    }
+    expect((await post("/computer/next", body, { ...link, origin: "https://elsewhere.example" })).status).toBe(400);
+    expect((await post("/computer/other", body, link)).body.error).toBe("bad");
+  });
+
+  it("ends when they end it, when they are removed, and when the server doesn't offer it any more", { timeout: 30_000 }, async () => {
+    const p = await set(ben), a = ask(ben, "work"), id = await p.take(), [row] = (await ben.call("ai.programs", {})).programs;
+    expect(row).toMatchObject({ name: "Laptop", computer: true });
+    await ben.call("ai.program.end", { id: row!.id });
+    await a.done;
+    expect(a.of("error").join()).toMatch(/isn't connected to Qixi any more\. Part of it may be done/);
+    await vi.waitFor(() => expect(p.answers.at(-1)).toEqual({ status: 401, error: "ended" }), 3000);
+    expect((await p.tell(id, [{ type: "text", text: "late" }])).status).toBe(401);
+    // Both secrets are one entry.
+    expect((await post("/mcp", {}, { authorization: `Bearer ${p.p.key}` })).status).toBe(401);
+    store.redeem(store.invite({ person: "Mei", level: "editor", by: "test" }).code, "");
+    const m = await set(mei);
+    store.removePerson("Mei");
+    await vi.waitFor(() => expect(m.answers.at(-1)).toEqual({ status: 401, error: "ended" }), 3000);
+    tokens["Mei"] = token("Mei", "editor");
+  });
+});
+
+describe("who may, once more", () => {
+  it("a browser that nobody has said is theirs neither connects a computer nor asks one", async () => {
+    const p = await set(ben), may = vi.spyOn(store, "mayAnswer").mockReturnValue(false);
+    try {
+      expect(await why(ben.call("ai.program.code", { computer: true }))).toMatch(/This browser is new/);
+      expect(await why(ben.call("chat.send", { text: "from a link somebody made" }))).toMatch(/This browser is new/);
+      expect(await why(ben.call("ai.choose", { choice: "connect" }))).toMatch(/isn't open to you/);
+      // Said to the person it is offered to, and to nobody else.
+      const mine = await ben.call("ai.mine", {});
+      expect([mine.connect, mine.connectNew]).toEqual([undefined, true]);
+      const others = await ann.call("ai.mine", {});
+      expect([others.connect, others.connectNew]).toEqual([undefined, undefined]);
+      expect(p.got).toEqual([]);
+    } finally {
+      may.mockRestore();
+    }
+  });
+  it("the setting off ends both secrets", async () => {
+    const p = await pair(ben), hello = () => post("/mcp", { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "x", version: "1" } } }, { authorization: `Bearer ${p.key}`, accept: "application/json, text/event-stream" });
+    expect((await hello()).status).toBe(200);
+    process.env.QIXI_CONNECT_FOR = "Mei";
+    try {
+      expect((await hello()).status).toBe(401);
+    } finally {
+      process.env.QIXI_CONNECT_FOR = "Ben, Mei";
+    }
+  });
+});
+
+describe("connecting", () => {
+  it("a line works once, for 15 minutes' code of its own kind, and three computers are the most", async () => {
+    const l = readPairingLine(await line(ben))!;
+    expect(l.qixi).toBe(base);
+    // Not where an agent's code goes, nor the other way round.
+    expect((await fetch(`${base}/connect`, { method: "POST", body: new URLSearchParams({ code: l.code }) })).status).toBe(404);
+    expect((await post("/computer/pair", { v: 1, code: (await ben.call("ai.program.code", {})).code, name: "x" })).body.error).toBe("code");
+    const { code } = readPairingLine(await line(ben))!;
+    expect((await post("/computer/pair", { v: 2, code, name: "x" })).status).toBe(426);
+    expect((await post("/computer/pair", { v: 1, code, name: "x" }, { origin: base })).status).toBe(400);
+    expect((await post("/computer/pair", { v: 1, code, name: "Laptop" })).status).toBe(200);
+    expect((await post("/computer/pair", { v: 1, code, name: "Laptop" })).body.error).toBe("code");
+    await pair(ben);
+    const third = await pair(ben);
+    expect((await post("/computer/pair", { v: 1, code: readPairingLine(await line(ben))!.code, name: "x" })).body).toMatchObject({ error: "off", says: expect.stringMatching(/3 computers/) });
+    expect((await post("/computer/end", { v: 1 }, { authorization: `Bearer ${third.link}` })).status).toBe(200);
+    expect((await post("/computer/next", {}, { authorization: `Bearer ${third.link}` })).body.error).toBe("ended");
+  });
+
+  it("what is too much, too often or not as agreed is refused", async () => {
+    const p = new Program(await pair(ben)), auth = { authorization: `Bearer ${p.p.link}` };
+    expect((await post("/computer/next", "x".repeat(20_000), auth)).status).toBe(413);
+    expect((await post("/computer/tell", "x".repeat(200_000), auth)).status).toBe(413);
+    expect((await post("/computer/next", "{", auth)).status).toBe(400);
+    expect((await p.next({ v: 2 })).status).toBe(426);
+    expect((await p.next({ ais: [{ ai: "rm -rf", state: "ready" }] })).status).toBe(400);
+    let slow = 0;
+    for (let i = 0; i < 65; i++) {
+      const r = await p.next({ jobs: [`u${i}`] }); // something it is told at once, so nothing is held
+      if (r.status === 429) slow++;
+    }
+    expect(slow).toBeGreaterThan(0);
+  });
+});

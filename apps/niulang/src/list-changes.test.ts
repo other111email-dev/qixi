@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { listMayChange } from "./list-changes.ts";
+import { listMayChange, movesNoPart } from "./list-changes.ts";
 
 const rows = [{ dir: "projects/p/plate", views: ["3d"] }, { dir: "projects/p/board", views: ["layout"], noBody: true as const }];
 const c = (paths: string[], created: string[] = [], removed: string[] = []) => ({ paths, items: { created, removed } });
@@ -21,4 +21,11 @@ describe("the list of cells is read again only when it can change (batch 41 v1)"
     expect(listMayChange(c(["projects/p/board/views/layout/board.kicad_pcb"]), rows)).toBe(true);
     expect(listMayChange(c(["projects/q/new/README.md"]), rows)).toBe(true);
   });
+});
+
+it("the 3D view isn't read again for a file that moves no part: where the breadboard stands (batch 58)", () => {
+  const dir = "projects/knob-arm/knob-arm/views";
+  expect(movesNoPart([`${dir}/breadboard/place.json`, `${dir}/breadboard/log.jsonl`])).toBe(true);
+  expect(movesNoPart([`${dir}/breadboard/place.json`, `${dir}/assembly/assembly.jsonl`])).toBe(false);
+  expect(movesNoPart([`${dir}/3d/arm.step`])).toBe(false);
 });

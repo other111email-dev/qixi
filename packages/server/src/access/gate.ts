@@ -22,7 +22,7 @@ import { realpathSync } from "node:fs";
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import { join, relative, sep } from "node:path";
 import type { Duplex } from "node:stream";
-import { type AccessAccount, type AccessLevel, type AccessList, AccessRefusal, ROOM_WATCH_PATH, SERVICE_NAME, type SignInService } from "@zhinu/core";
+import { type AccessAccount, type AccessLevel, type AccessList, AccessRefusal, CONNECT_PATHS, CONNECT_VERSION, type PairReply, ROOM_WATCH_PATH, SERVICE_NAME, type SignInService } from "@zhinu/core";
 import type { ServiceAccount } from "./accounts.ts";
 import { ASK_DAYS } from "./asks.ts";
 import { addressOf, BeforeSignIn } from "./before-sign-in.ts";
@@ -31,9 +31,10 @@ import { fromLoopback, isLocal, localHost, localOrigin, proxied, sameOrigin } fr
 import { afterServicePage, INSTALL_FILES, pagePolicy, signInPage, wordsPage } from "./page.ts";
 import { sharedKbPath } from "./methods.ts";
 import { chatFilesOf } from "../chat-privacy.ts";
+import { connectFor, refuse } from "../connect/offer.ts";
 import { hostName, type ServerMode } from "./server-mode.ts";
 import { type Endpoints, FLOW_MS, isService, type Purpose, START_AGAIN, ServiceSettings, SignInFault, SignInWith, WAIT_MS } from "./services.ts";
-import { AccessStore, DEVICE_DAYS, type Named } from "./store.ts";
+import { AccessStore, DEVICE_DAYS, IDLE_DAYS, type Named } from "./store.ts";
 
 /** Who a request or connection is from. */
 export interface Access {
@@ -94,6 +95,8 @@ export class Gate {
    * key, and opens nothing else. The session sets this, and the front where there are several knowledge bases.
    */
   watching: ((req: IncomingMessage, res: ServerResponse, token: string) => void) | undefined;
+  /** Answers a program on a person's own computer that fetches their messages for its AI (Q0270), once the gate knows whose it is (`link`). The session sets this, and the front. */
+  computers: ((req: IncomingMessage, res: ServerResponse, link: string, path: string) => void) | undefined;
   /** Where there are several knowledge bases: the one a request names in its address, as `/k/<id>` (the front sets this). */
   prefixOf: (req: IncomingMessage) => string = () => "";
   private readonly sweep: NodeJS.Timeout;
@@ -103,12 +106,13 @@ export class Gate {
   private readonly with: SignInWith | undefined;
 
   /** `endpoints`: a made-up service's, for tests. */
-  constructor(o: { signIn?: boolean; store?: AccessStore; server?: ServerMode | undefined; endpoints?: Endpoints } = {}) {
+  /** `behind`: a process that has a front before it, which has the services' settings and people's accounts. */
+  constructor(o: { signIn?: boolean; store?: AccessStore; server?: ServerMode | undefined; endpoints?: Endpoints; behind?: true } = {}) {
     if (o.server && o.signIn === false) throw new Error("A Qixi server never runs without sign-in (QIXI_SERVER=1, Q0059)");
     this.server = o.server;
     this.signIn = !!o.signIn || !!o.server;
     this.store = o.store ?? new AccessStore();
-    this.with = o.server && new SignInWith({ origin: o.server.origin, settings: new ServiceSettings(this.store.dir), now: this.store.now, ...(o.endpoints ? { endpoints: o.endpoints } : {}) });
+    this.with = o.behind || !o.server ? undefined : new SignInWith({ origin: o.server.origin, settings: new ServiceSettings(this.store.dir), now: this.store.now, ...(o.endpoints ? { endpoints: o.endpoints } : {}) });
     this.store.signInOff = !this.signIn;
     this.store.onChange = () => this.onChange();
     this.store.onAsks = () => this.tellAsking();
@@ -151,7 +155,7 @@ export class Gate {
     return this.asking()?.waiting.length ?? 0;
   }
   private askingWas = 0;
-  private tellAsking(): void {
+  protected tellAsking(): void {
     const n = this.waiting();
     if (n !== this.askingWas) this.onAsking((this.askingWas = n));
   }
@@ -222,13 +226,15 @@ export class Gate {
     return access;
   }
 
-  private find(req: IncomingMessage): Access | undefined {
+  protected find(req: IncomingMessage): Access | undefined {
     if (!this.signIn && isLocal(req)) return localHost(req.headers.host) ? { via: "open" } : undefined;
     // A program here: never a page (a browser sends Origin on a WebSocket) and never through a proxy.
     const bearer = /^Bearer ([\w-]{43})$/.exec(req.headers.authorization ?? "")?.[1];
     if (bearer && this.signIn && !req.headers.origin && this.named(req) && (this.https(req) || isLocal(req))) {
       try {
         const d = this.store.byToken(bearer);
+        // A computer's (Q0270) opens nothing while this Qixi doesn't offer that to its person.
+        if (d?.program && this.store.isComputer(d.device) && !connectFor()(d.person)) return undefined;
         if (d?.program) {
           this.store.seen(d.device);
           return { via: "key", device: d.device };
@@ -251,6 +257,12 @@ export class Gate {
       this.warn(e);
       return undefined;
     }
+  }
+
+  /** The entry this browser had, if its cookie still says so: signing in again renews it (Q0290). */
+  private wasHere(req: IncomingMessage): string | undefined {
+    const token = this.cookie(req);
+    return token ? this.store.entryOf(token) : undefined;
   }
 
   /** Whether a device can sign in on this connection: sign-in is on, or it is the HTTPS one on the Wi-Fi (D0145). */
@@ -315,6 +327,92 @@ export class Gate {
     return true;
   }
 
+  /** Whose computer asks, by its link; throws when the list can't be read. */
+  protected computerOf(req: IncomingMessage): string | undefined {
+    const link = /^Bearer (\S{1,100})$/.exec(req.headers.authorization ?? "")?.[1];
+    return link ? this.store.byComputer(link)?.device : undefined;
+  }
+  /**
+   * `/computer/…` (Q0270). A link opens this and nothing else, and nothing else opens this: not a cookie, not a program's key.
+   */
+  private computer(req: IncomingMessage, res: ServerResponse, path: string): true {
+    let link: string | undefined;
+    try {
+      link = this.signIn ? this.computerOf(req) : undefined;
+    } catch (e) {
+      // Not "ended": the program would forget a link that is good.
+      this.warn(e);
+      this.text(res, 503, "Qixi couldn't read its list of people. Try again later\n");
+      return true;
+    }
+    if (!link) {
+      const wait = this.before.ask(req, "other");
+      if (wait) return this.tooMany(res, wait, false);
+    }
+    if (path === CONNECT_PATHS.page) {
+      const words = "This line is for Qixi Connect on your computer: copy all of it in Qixi, and paste it there. Nothing was connected.";
+      if (opened(req)) this.html(res, 200, (nonce) => wordsPage({ nonce, title: "For Qixi Connect", text: words, back: true }));
+      else this.text(res, 200, `${words}\n`);
+      return true;
+    }
+    if (!this.signIn) refuse(res, "off", "This Qixi doesn't offer that: nobody signs in to it");
+    else if (req.headers.origin !== undefined) refuse(res, "bad", "This address is for Qixi Connect, not for a page");
+    else if (!this.mayWatch(req)) refuse(res, "bad", "Only over https");
+    else if (req.method !== "POST") refuse(res, "bad", "Only POST");
+    else if (path === CONNECT_PATHS.pair) void this.pairComputer(req, res);
+    else if (!link) refuse(res, "ended", "This computer isn't connected to Qixi any more");
+    else if (path === CONNECT_PATHS.end) {
+      try {
+        this.store.removeDevice(link);
+      } catch (e) {
+        this.warn(e);
+        this.text(res, 503, "Qixi couldn't write its list of people, so this computer is still connected. Try again later, or end it in Qixi\n");
+        return true;
+      }
+      this.json(res, 200, {});
+    } else if (!this.computers) refuse(res, "off", "This Qixi doesn't offer that");
+    else {
+      passed.set(req, { access: { via: "key", device: link }, gate: this });
+      try {
+        this.store.seen(link);
+      } catch (e) {
+        this.warn(e); // only when it last called
+      }
+      this.computers(req, res, link, path);
+    }
+    return true;
+  }
+  /** A one-time code for the two secrets of a computer: its link, and the key its AI works in Qixi with. */
+  private async pairComputer(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const address = addressOf(req);
+    const no = (...why: ["bad" | "code" | "version" | "large", string]) => {
+      const wait = this.before.count(address, "connect");
+      if (wait) refuse(res, "slow", "Too many tries came from your network. Wait a little", { "retry-after": String(wait) });
+      else refuse(res, ...why);
+    };
+    const body = await this.body(req, res);
+    if (body === undefined) return no("large", "That is too much at once");
+    if (body === null) return void (this.before.count(address, "connect"), res.destroy());
+    let p: { v?: unknown; code?: unknown; name?: unknown } | null;
+    try {
+      p = JSON.parse(body) as { v?: unknown; code?: unknown; name?: unknown } | null;
+    } catch {
+      p = null;
+    }
+    if (!p || typeof p !== "object" || typeof p.code !== "string" || p.code.length > 100) return no("bad", "Qixi can't read that");
+    if (p.v !== CONNECT_VERSION) return no("version", "Qixi Connect on your computer is another version than this Qixi. Get the newest one");
+    try {
+      const r = this.store.pairComputer(p.code, typeof p.name === "string" ? p.name : "", connectFor());
+      if (!r) return no("code", "This code doesn't work: it was used, is older than 15 minutes, or a newer one was made. Copy a new line in Qixi");
+      const qixi = `${this.origin(req)}${this.prefixOf(req)}`;
+      this.json(res, 200, { v: CONNECT_VERSION, link: r.link, key: r.key, mcp: `${qixi}/mcp`, person: plainName(r.person), level: r.level === "viewer" ? "look" : "edit" } satisfies PairReply);
+    } catch (e) {
+      if (e instanceof AccessRefusal) return refuse(res, "off", e.message);
+      this.warn(e);
+      this.text(res, 500, "Qixi couldn't read its list of people. The server admin finds why in Qixi's log\n");
+    }
+  }
+
   /** True when the gate answered the request itself: the sign-in page, or a refusal. */
   answers(req: IncomingMessage, res: ServerResponse): boolean {
     const path = pathOf(req);
@@ -323,6 +421,7 @@ export class Gate {
       return true;
     }
     if (path === ROOM_WATCH_PATH) return this.watch(req, res);
+    if (path === CONNECT_PATHS.page || path.startsWith(`${CONNECT_PATHS.page}/`)) return this.computer(req, res, path);
     if (this.server && !this.named(req)) {
       if (this.accessOf(req)) return false; // a program of this account, at this computer's own address
       const wait = this.before.ask(req, "other");
@@ -513,7 +612,9 @@ export class Gate {
   /** `{service}` signs in with an account, with `code` it is linked by that invitation, with `link` for who is signed in here. */
   private async startWith(req: IncomingMessage, res: ServerResponse, p: { service?: unknown; code?: unknown; link?: unknown }, refuse: (status: number, body?: { error?: string }) => void): Promise<void> {
     if (!isService(p.service) || !this.with || !this.services().includes(p.service)) return refuse(404, { error: "This Qixi doesn't offer that." });
-    let purpose: Purpose = { for: "signIn" };
+    // The service sends the browser back without its cookie (SameSite), so what that was for goes along (Q0290).
+    const was = this.wasHere(req);
+    let purpose: Purpose = { for: "signIn", ...(was ? { was } : {}) };
     if (p.link) {
       const a = this.accessOf(req);
       if (a?.via !== "device" || !this.store.byDevice(a.device!)) return refuse(403, { error: "Sign in first, then add the account." });
@@ -522,7 +623,7 @@ export class Gate {
       if (typeof p.code !== "string" || p.code.length > 100) return refuse(400);
       const l = this.store.look(p.code);
       if (!l || l.app) return refuse(404);
-      purpose = { for: "invite", code: p.code };
+      purpose = { for: "invite", code: p.code, ...(was ? { was } : {}) };
     } else if (!this.accessOf(req)) {
       // Nobody can be told from a stranger yet, so each start counts. A link that works doesn't, as for signing in with it.
       const wait = this.before.ask(req, "signIn");
@@ -552,7 +653,7 @@ export class Gate {
         const person = this.store.linkAccount(purpose.device, account);
         return done(`${name} added`, `${person} can sign in with this ${name} account${account.name ? ` (${account.name})` : ""} from now on.`);
       }
-      const r = purpose.for === "invite" ? this.store.redeem(purpose.code, agent, account) : this.store.signInWith(account, agent);
+      const r = purpose.for === "invite" ? this.store.redeem(purpose.code, agent, account, purpose.was) : this.store.signInWith(account, agent, purpose.was);
       if (r) return done("Signed in", `You're signed in as ${r.person}.`, this.deviceCookie(req, r));
       if (purpose.for === "invite") return no(404, "This link doesn't work any more", "It was used, has ended or was replaced meanwhile. Ask the server admin for a new one.");
       const whose = `You're signed in with ${name}${account.name ? ` as ${account.name}` : ""}, but you haven't been let into this Qixi yet.`, invited = `Were you invited? Then open your invitation link and choose ${name} there.`;
@@ -667,9 +768,9 @@ export class Gate {
       if (typeof p?.code !== "string" || p.code.length > 100) return no(400);
       if (p.look) {
         const l = this.store.look(p.code);
-        return l ? this.json(res, 200, { ok: true, ...l, days: DEVICE_DAYS }) : no(404);
+        return l ? this.json(res, 200, { ok: true, ...l, days: DEVICE_DAYS, idle: IDLE_DAYS }) : no(404);
       }
-      const r = this.store.redeem(p.code, String(req.headers["user-agent"] ?? ""));
+      const r = this.store.redeem(p.code, String(req.headers["user-agent"] ?? ""), undefined, this.wasHere(req));
       if (!r) return no(404);
       return this.json(res, 200, { ok: true, person: r.person }, { "set-cookie": this.deviceCookie(req, r) });
     } catch (e) {

@@ -8,17 +8,18 @@ import { AccessStore } from "@zhinu/server/access";
 import { Gate } from "@zhinu/server/gate";
 import { serverMode } from "@zhinu/server/server-mode";
 import { severalSettings } from "./front-main.ts";
-import { startFront } from "./front.ts";
+import { peopleIn, startFront } from "./front.ts";
 import { type KbEntry, KbList } from "./kbs.ts";
 import { type KbProcess, startProcess } from "./spawn.ts";
 
 const s = severalSettings(process.env), server = serverMode()!;
 const who = (kb: KbEntry) => (JSON.parse(readFileSync(process.env["MADE_UP"]!, "utf8")) as Record<string, { id: string; level: "owner" | "editor" | "viewer" }[]>)[kb.id] ?? [];
+const gate = new Gate({ server, store: new AccessStore(s.config) });
 const front = await startFront({
   server, who, kbs: new KbList(s), sleepMs: Number(process.env["SLEEP_MS"] ?? s.sleepMs), max: s.max, lookMs: Number(process.env["LOOK_MS"] ?? 30_000), port: Number(process.env["QIXI_PORT"]),
   dist: { zhinu: process.env["QIXI_DIST_ZHINU"]!, niulang: process.env["QIXI_DIST_NIULANG"]! },
-  gate: new Gate({ server, store: new AccessStore(s.config) }),
-  start: startProcess({ program: resolve(import.meta.dirname, "../main.ts"), signInDir: s.config, members: who }),
+  gate,
+  start: startProcess({ program: resolve(import.meta.dirname, "../main.ts"), people: (kb) => peopleIn(gate, kb, who(kb)) }),
 });
 process.on("SIGTERM", () => void front.close().then(() => process.exit(143)));
 process.on("SIGUSR2", () => process.stdout.write(`${JSON.stringify({ awake: front.processes.awake().map((a) => ({ id: a.kb.id, pid: (a.running as KbProcess).pid, users: a.users })) })}\n`));

@@ -106,7 +106,7 @@ A few records about the project's own working setup are left out, so the numberi
 
 ### Qixi (the whole suite)
 
-Cited in code as Q0001. 131 records.
+Cited in code as Q0001. 137 records.
 
 - **Q0001** Qixi decision records: decisions about the whole suite go in docs/decisions/ with Q ids — accepted
 - **Q0002** 3D views orbit without a stop (one shared rotator in @qixi/workbench); a find pill's marker shows in every view at a size you can see — proposed
@@ -239,6 +239,12 @@ Cited in code as Q0001. 131 records.
 - **Q0160** An ESP32-CAM runs its program live, with the emulator's own camera and a test picture — proposed
 - **Q0180** Qixi as an app on the phone: the home screen now, one store app after, and signing in from the AI apps — proposed
 - **Q0210** "Gemini, free with your Google account": two steps to an AI of one's own for somebody who has never heard of an API key — proposed
+- **Q0240** Where Qixi writes no speech down, 🎤 leads to the device's own dictation — proposed
+- **Q0270** "My computer": a person's own coding agent on their own computer answers in their own Qixi chat, from any device — proposed
+- **Q0271** Qixi Connect, the program: Codex and Antigravity run in an empty machine made by Linux, with Qixi's tools and nothing else — proposed
+- **Q0280** A phone shows one window, chosen from one list, the Chat and the files among them; beside the message box are two drop-downs — proposed
+- **Q0290** A browser that signs in again is the one it was, one nobody uses is signed out, and an account of one's own shows who a new one is — proposed
+- **Q0291** A round button at the top right says who one is, and its menu leads to what is one's own — proposed
 
 ### Zhinü (schematic editor)
 

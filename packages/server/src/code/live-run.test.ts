@@ -147,6 +147,20 @@ describe.skipIf(typeof tools === "string")("a live run", () => {
     expect(kept()).toBeLessThan(most / 2);
   });
 
+  it("a pin that stands still, then switches, is drawn still until it switches, and again after", async () => {
+    const run = (await sketch("void setup() { pinMode(9, OUTPUT); delay(2000); analogWrite(9, 100); delay(1000); analogWrite(9, 0); }\nvoid loop() { delay(1); }\n"))(toGround(220));
+    to(run, 5);
+    const [w] = run.traces(0, 5, ["D9"], 800);
+    /** What the line through the drawn points shows at `t`. */
+    const drawn = (y: number[], t: number) => { const i = w!.t.findIndex((x) => x > t); return y[i - 1]! + ((y[i]! - y[i - 1]!) * (t - w!.t[i - 1]!)) / (w!.t[i]! - w!.t[i - 1]!); };
+    expect(w!.t).toEqual([...w!.t].sort((a, b) => a - b));
+    expect(w!.mean).toHaveLength(w!.t.length);
+    expect(w!.t.length).toBeLessThan(900);
+    for (const t of [0.1, 0.5, 1, 1.5, 1.9, 1.98, 3.05, 3.5, 4, 4.9]) for (const y of [w!.mean!, w!.y]) expect(Math.abs(drawn(y, t)), `${t} s`).toBeLessThan(0.01);
+    const { mean } = exact(run, 2.1, 2.9, "D9");
+    for (const t of [2.05, 2.3, 2.5, 2.95]) expect(Math.abs(drawn(w!.mean!, t) / mean - 1), `${t} s`).toBeLessThan(0.03);
+  });
+
   it("looking at a run that stands still doesn't make it keep more without end: one spelling a signal, and a limit", () => {
     const run = fast(toGround(220)), look = (...names: string[]) => { run.traces(1, 19, names, 100); const k = run.kept; return k.states + k.waves + k.looks + k.inputs; };
     to(run, 20);

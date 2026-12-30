@@ -21,6 +21,7 @@ import { fileURLToPath } from "node:url";
 import { anthropicCredentials, ChatAgent, type ChatImage, type ChatModel, claudeCodeStatus, createModel, createViewer, DEFAULT_CONFIG, imageModelConfig, type ModelAccess, probeOpenAICompat, providerLabel, SessionLink, whereOf } from "@zhinu/agent";
 import { type AlwaysFile, type AlwaysRule, type ChatAgentState, CLAUDE_CODE_MODE_DEFAULT, type ClaudeCodeMode, describePermission, guardedPath, offersFor, parseAlwaysFile, type PermissionAnswer, type PermissionRequest, ruleCovers, WRITE_TOOLS } from "@zhinu/core";
 import type { ContextPart, PermissionAsk, PermissionReply } from "@zhinu/agent";
+import { NO_PICTURES } from "./connect/offer.ts";
 import { type Actor, Anchor, type ChatAttachment, type ChatConfig, type ChatEvent, type ChatStatus, connectSession, type DataRoute, type ImageModelConfig, type SavedAttachment, type SocketCtor } from "@zhinu/core";
 import { z } from "zod";
 import { cellIdNow, cellIndexOnce, relKey, isInside } from "@zhinu/kb-host";
@@ -73,6 +74,11 @@ export interface ChatRoute {
   /** The owner's own choice on this computer: Claude Code and its tools, and models by the environment's keys. */
   computer: boolean;
   access?: ModelAccess;
+  /**
+   * The AI on the person's own computer (Q0270) instead of a model the server asks. It gets the words they typed and nothing else:
+   * no cell's name, no earlier conversation, no pictures (those may hold other people's words).
+   */
+  own?: (/** The chat, the same for every message in it. */ chat: string) => ChatModel & { answeredBy(): string };
 }
 
 /** What the chat says to someone who picked no AI, or has none to pick. */
@@ -540,7 +546,7 @@ export class ChatHost {
   private remember(conv: Conversation) {
     const id = conv.model.conversationId?.();
     if (!id || !conv.resumeKey) return;
-    const all = this.resumable(), model = this.modelFor(conv);
+    const all = this.resumable(), model = this.resumeFor(conv);
     if (all[conv.resumeKey]?.id === id && all[conv.resumeKey]?.model === model) return;
     all[conv.resumeKey] = { id, model, at: new Date().toISOString() };
     const keep = Object.entries(all).sort((a, b) => b[1].at.localeCompare(a[1].at)).slice(0, 200);
@@ -553,7 +559,10 @@ export class ChatHost {
     }
   }
 
+  /** With which model a kept conversation goes on. On their own computer: with the same AI, whatever model it names. */
+  private resumeFor = (conv: Conversation): string => (conv.route.own ? conv.route.key : this.modelFor(conv));
   private modelFor(conv: Conversation): string {
+    if (conv.route.own) return (conv.model as ReturnType<NonNullable<ChatRoute["own"]>>).answeredBy();
     return conv.actor.kind === "agent" ? conv.actor.model : this.config.model;
   }
 
@@ -566,7 +575,31 @@ export class ChatHost {
   /** Another AI picked, or its setup changed: the next message starts with that one, told what was said before (`recap`). */
   refresh(window: string): void {
     const c = this.conversations.get(window);
-    if (c && this.outdated(window, c)) this.drop(window);
+    if (c && this.outdated(window, c) && !this.goOn(window, c)) this.drop(window);
+  }
+
+  /**
+   * Another model of the same Gemini key (Qixi Q0210): the conversation goes on with everything in it, so nothing is
+   * looked up twice when one model's day is over. What it does from now on carries the new model's name.
+   */
+  private goOn(window: string, c: Conversation): boolean {
+    const to = this.routeOf(window), own = "own:gemini:";
+    if (!to?.key.startsWith(own) || !c.route.key.startsWith(own) || !c.model.goOnWith) return false;
+    const human: Actor = { kind: "human", id: c.person };
+    c.model.goOnWith(to.config.model, to.access?.fetch);
+    c.link.close();
+    c.route = to;
+    // The same chat, so the same one to undo what was drawn in it; each change says which model made it.
+    c.actor = { ...this.actorFor(human, to), id: c.actor.id };
+    c.link = this.linkFor(window, c.actor);
+    c.agent.goOnWith(c.link);
+    return true;
+  }
+
+  /** An agent's own connection, on the design of the window it was asked from. */
+  private linkFor(clientId: string, actor: Actor): SessionLink {
+    const socket = this.socketFor(clientId);
+    return new SessionLink(() => connectSession("memory://session", actor, socket, 5000, undefined, { follow: clientId }), { programs: () => this.programsFor(clientId) });
   }
 
   /** Nothing is being answered, and the window's AI is another one now: the next message won't go on with this conversation. */
@@ -584,6 +617,7 @@ export class ChatHost {
     if (human.kind !== "human") throw new Error("The built-in chat is for people; agents can use the session directly.");
     const route = this.routeOf(clientId);
     if (!route) throw new Error(this.whyNone(clientId));
+    if (route.own && attachments.length) throw new Error(NO_PICTURES);
     this.refresh(clientId);
     let conv = this.conversations.get(clientId);
     if (!conv) {
@@ -597,19 +631,18 @@ export class ChatHost {
       if (kb && claude) ensureScratch(kb);
       const state = { mode: this.pendingModes.get(clientId) ?? this.defaultMode(human.id) };
       this.pendingModes.delete(clientId);
-      const model = createModel(route.config, url && route.computer ? { cwd: kb ?? repoRoot(), mcp: { command: process.execPath, args: [MCP_MAIN, "--url", url, "--follow", clientId], ...bridgeEnv() }, human: human.id, mode: () => state.mode, ...(kb ? { kb } : {}), settings: this.settingsAt(), onServer: this.onServer } : undefined, route.access); // throws if not configured
+      const key = resumeKey && (claude || route.own) ? [human.id, this.idOf(human.id), resumeKey].filter((x) => x !== undefined).join("\u0000") : undefined;
+      const model = route.own?.(key ?? clientId) ?? createModel(route.config, url && route.computer ? { cwd: kb ?? repoRoot(), mcp: { command: process.execPath, args: [MCP_MAIN, "--url", url, "--follow", clientId], ...bridgeEnv() }, human: human.id, mode: () => state.mode, ...(kb ? { kb } : {}), settings: this.settingsAt(), onServer: this.onServer } : undefined, route.access); // throws if not configured
       const actor = this.actorFor(human, route);
-      const socket = this.socketFor(clientId);
-      const link = new SessionLink(() => connectSession("memory://session", actor, socket, 5000, undefined, { follow: clientId }), { programs: () => this.programsFor(clientId) });
-      const key = resumeKey && claude ? [human.id, this.idOf(human.id), resumeKey].filter((x) => x !== undefined).join("\u0000") : undefined;
+      const link = this.linkFor(clientId, actor);
       conv = { route, agent: new ChatAgent(model, link, () => this.contextFor(human.id, clientId)), model, link, actor, person: human.id, ...(key ? { resumeKey: key } : {}), get mode() { return state.mode; }, set mode(m: ClaudeCodeMode) { state.mode = m; }, waiting: new Map(), allowed: new Set(), since: Date.now() };
       // Pick up this person's last Claude Code conversation about the design (not one another tab is using): it has the whole chat, a recap only the gist.
       const saved = key && recap ? this.savedFor(key, resumeKey!) : undefined;
       const inUse = (id: string) => [...this.conversations.values()].some((c) => c.model.conversationId?.() === id);
-      const resumed = !!saved && saved.model === this.modelFor(conv) && !inUse(saved.id) && !!model.resume;
+      const resumed = !!saved && saved.model === this.resumeFor(conv) && !inUse(saved.id) && !!model.resume;
       if (resumed) model.resume!(saved!.id);
       this.conversations.set(clientId, conv);
-      if (recap && !resumed) text = `[Earlier conversation about this cell, saved by Zhinü; for context only]\n${recap}\n[End of earlier conversation]\n\n${text}`;
+      if (recap && !resumed && !route.own) text = `[Earlier conversation about this cell, saved by Zhinü; for context only]\n${recap}\n[End of earlier conversation]\n\n${text}`;
     }
     if (conv.agent.running || conv.preparing) throw new Error("Still answering the previous message");
     const cv = conv, toClient = emit;
@@ -625,7 +658,7 @@ export class ChatHost {
     cv.tell = toClient;
     const askPermission = (req: PermissionAsk, signal: AbortSignal) => this.ask(clientId, cv, req, signal, toClient);
     keepSent(attachments, human.id, { files: this.recentFiles, images: this.recent });
-    const viewer = imageModelConfig(conv.route.config);
+    const viewer = conv.route.own ? "chat" : imageModelConfig(conv.route.config);
     const own = attachments.filter((a) => a.kind === "image" && a.image);
     if (viewer === "chat" || !own.length) {
       const images = attachments.flatMap((a) => (a.image ? [a.image] : []));

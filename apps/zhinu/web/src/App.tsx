@@ -31,6 +31,7 @@ import { createPortal } from "react-dom";
 import { TrashDialog } from "./TrashDialog.tsx";
 import { useExplorerReveal } from "./explorer-reveal.ts";
 import { CALL_EVENT, Companion } from "./companion/ZhinuCompanion.tsx";
+import { type PlacePick, placePick } from "./place-pick.ts";
 import { isThreeD, openThreeD } from "./three-d-open.ts";
 import { ADDON_PANELS } from "./addon-panels.tsx";
 import { type LibraryRequest, openLibrary } from "./library-open.ts";
@@ -74,7 +75,7 @@ import { type DeletePlace, OpenDialog, PanelInkTarget, useExplorerDelete } from 
 import { fileEntryOfChoice } from "./open-choice.ts";
 import { UniversalInk } from "./ink/UniversalInk.tsx";
 import type { StepPlace, StepShown } from "@zhinu/core";
-import { onCellRenamed, renamedParams, sameCell } from "./cell-renames.ts";
+import { onCellRenamed, renamedParams, sameCell, useCellVisit } from "./cell-renames.ts";
 import { needsOf, noteOf, planStepWindows, stepWindows, windowsNow } from "./step-windows.ts";
 import { useSimDecor } from "./sim/explorer.ts";
 import type { ToastAction } from "./undo-note.ts";
@@ -820,7 +821,13 @@ function showCode(d: DockviewApi, req: CodeRequest) {
 /** A 3D window (Qixi Q0089): the one asked for brought forward, else opened beside the main views. */
 function showThreeD(d: DockviewApi, req: ThreeDRequest, openCell: string | undefined) {
   const plan = planThreeD(d, req, openCell, Date.now(), threeDKeys.busy);
-  if ("full" in plan) return toast("Four 3D windows are open: close one first, or pick another cell in a window's title.");
+  if ("full" in plan) {
+    // A phone has no Close: the one not seen for longest makes room.
+    const old = narrow() ? phoneDock.oldest((id) => isThreeD(id) && !threeDKeys.busy(id)) : undefined;
+    if (!old) return toast(narrow() ? "Four 3D windows are open: pick another cell in a window's title." : "Four 3D windows are open: close one first, or pick another cell in a window's title.");
+    old.api.close();
+    return showThreeD(d, req, openCell);
+  }
   if ("show" in plan) {
     const p = d.getPanel(plan.show)!;
     if (plan.params) p.api.updateParameters({ ...p.params, ...plan.params });
@@ -878,7 +885,7 @@ function showSessionMap(d: DockviewApi) {
   d.addPanel({ id: "session", component: "session", title: "Session map", ...withPosition(besideMain(d, ref)) });
 }
 
-const TAB_TITLES: Record<OpenTab["tab"], string> = { pdf: "PDF", browser: "Browser", table: "Table", plot: "Plot", whiteboard: "Whiteboard", settings: "Settings" };
+const TAB_TITLES: Record<OpenTab["tab"], string> = { pdf: "PDF", browser: "Browser", table: "Table", plot: "Plot", whiteboard: "Whiteboard", settings: "Settings", "3d": "3D" };
 
 /** A workbench tab (D0088): its own window beside the view in front (D0079), or brought forward with the new request. */
 function showTab(d: DockviewApi, req: OpenTab) {
@@ -1079,7 +1086,8 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
       const id = (e as CustomEvent<string>).detail;
       const d = api.current;
       if (!d || !id) return;
-      const on = d.panels.find((x) => x.api.component === "schematic" && (x.params as CellParams | undefined)?.cell === id);
+      // On a phone the window without a cell of its own is on the page's: it is the one left, so no second one of it (Q0280).
+      const on = d.panels.find((x) => x.api.component === "schematic" && ((x.params as CellParams | undefined)?.cell ?? (narrow() ? src.designId : undefined)) === id);
       if (on) return on.api.setActive();
       const fresh = `schematic-${Date.now().toString(36)}`;
       d.addPanel({ id: fresh, component: "schematic", title: "Schematic", params: { cell: id }, ...withPosition(besideMain(d, views.front())) });
@@ -1130,7 +1138,7 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
     bomLink = null;
     const q = new URLSearchParams(location.search);
     q.delete("bom");
-    history.replaceState(null, "", `${location.pathname}${q.size ? `?${q}` : ""}${location.hash}`);
+    history.replaceState(history.state, "", `${location.pathname}${q.size ? `?${q}` : ""}${location.hash}`);
     openTab({ tab: "table", table: "bom", ...(cell === src.designId ? {} : { cell }) });
   }, [dockReady, z.prefsLive]);
   useEffect(() => {
@@ -1375,6 +1383,8 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
     return c.on("tab", ({ by, ...req }) => {
       // A whiteboard (D0161) opens in the one Whiteboards window, switched to it; what's drawn there says the rest.
       if (req.tab === "whiteboard") return void window.dispatchEvent(new CustomEvent("zhinu-scratch", { detail: req.whiteboard }));
+      // A part or an assembly, in the 3D window (Q0210).
+      if (req.tab === "3d") return openThreeD({ cell: req.cell });
       openTab({ ...req, by: by.kind === "agent" ? by.model : by.id });
       // On the web a browser request went elsewhere and says so itself (D0146).
       if (by.kind === "agent" && (req.tab !== "browser" || inDesktopApp())) toast(`${by.model} opened ${req.title ?? `a ${req.tab} tab`}.`);
@@ -1535,6 +1545,24 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
     return () => window.removeEventListener("zhinu-toast", on);
   }, []);
 
+  /** A phone's Schematic (Q0280): the one on the page's cell, opened if there is none; with no cell open, the one seen last. */
+  const schematicHere = () => {
+    if (src.designId) return void window.dispatchEvent(new CustomEvent("zhinu-open-cell", { detail: src.designId }));
+    const last = phoneDock.last((id) => /^(step-)?schematic/.test(id));
+    if (last) last.api.setActive();
+    else newCellWindow("schematic");
+  };
+  // Place, from the Library: a phone shows the schematic of the page's cell, and that window alone takes what is placed (place-pick.ts).
+  useEffect(() => {
+    if (!phone) return;
+    const on = (e: Event) => {
+      schematicHere();
+      const at = api.current?.activePanel;
+      if (at?.api.component === "schematic") placePick.give(at.id, (e as CustomEvent<PlacePick>).detail);
+    };
+    window.addEventListener("zhinu-place", on);
+    return () => window.removeEventListener("zhinu-place", on);
+  });
   /** The 3D button: closes the 3D windows that are open (each asks first about what isn't saved), or opens one. */
   const toggleThreeD = () => {
     const open3d = api.current?.panels.filter((p) => isThreeD(p.id)) ?? [];
@@ -1582,6 +1610,7 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
   }, [src.mode, src.client, src.me?.id]);
   // "What leaves this computer" beside the connection (D0437), with the session-map add-on.
   const sharedAsks = useSharedAsks(src.client), joinAsks = useJoinAsks(src.client);
+  const visit = useCellVisit(src.designId);
   const leavesMarker = useLeavesMarker(src.client, src.mode === "live" && !lost, src.me?.id, z.has("session-map"));
 
   return (
@@ -1594,10 +1623,10 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
         views={[
           // No cell pill any more (L7, D0456: "design only lives in windows and items"): each window's title opens
           // cells; Schematic and Layout open a new, empty window whose title is the search.
-          { label: "Schematic", aria: "Schematic", title: "A new schematic window: type a cell or page in its title (pb1, sheet 2…)", press: () => newCellWindow("schematic"), is: (id) => /^(step-)?schematic/.test(id), another: "New schematic window" },
-          ...(!z.features || z.has("layout") ? [{ label: "Layout", aria: "Layout", title: "A new layout window: type a cell in its title", press: () => newCellWindow("layout"), is: (id: string) => /^(step-)?board/.test(id), another: "New layout window" }] : []),
+          { label: "Schematic", aria: "Schematic", title: "A new schematic window: type a cell or page in its title (pb1, sheet 2…)", press: () => newCellWindow("schematic"), here: schematicHere, is: (id) => /^(step-)?schematic/.test(id) },
+          ...(!z.features || z.has("layout") ? [{ label: "Layout", aria: "Layout", title: "A new layout window: type a cell in its title", press: () => newCellWindow("layout"), here: () => api.current && showBoard(api.current, "board", src.designId), is: (id: string) => /^(step-)?board/.test(id) }] : []),
           // 3D beside Layout (batch 50, Q0090): the mechanical side, in this page; only with Niulang's add-on.
-          ...(z.has("niulang") ? [{ label: "3D", aria: "3D", title: "The open cell in 3D: its part, assembly or breadboard", on: threeD, press: toggleThreeD, is: isThreeD }] : []),
+          ...(z.has("niulang") ? [{ label: "3D", aria: "3D", title: "The open cell in 3D: its part, assembly or breadboard", on: threeD, press: toggleThreeD, here: () => openThreeD(), is: isThreeD }] : []),
         ]}
         draw={{ on: drawing, toggle: () => drawMode.toggle(), title: `Draw anywhere: on the schematic, the layout, a datasheet, any window; then show it to the chat (${z.keymap.ink.map(showCombo).join(" / ") || "no key"})` }}
         tools={[
@@ -1619,11 +1648,13 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
         chatBody={<ChatPanel />}
         filesBody={dockReady && api.current && <FilesWindow workspace={<ItemsPanel />} files={<ExplorerPanel containerApi={api.current} />} />}
         here={src.designId}
+        visit={visit}
         popOut={(p) => api.current && popOut(api.current, p.group, POPOUTS)}
         phoneNote={editor ? undefined : "Technician: browse, comment, mark probes and record measurements"}
         {...(leavesMarker ? { leaves: { ...leavesMarker, open: () => openTab({ tab: "settings", section: "session-map" }) } } : {})}
         {...(src.mode === "live" ? { settings: { on: open.settings, toggle: () => togglePanel("settings"), pending: (z.features?.pending.length ?? 0) + sharedAsks + joinAsks } } : {})}
         chat={{ on: open.chat, toggle: () => togglePanel("chat") }}
+        {...(src.mode === "live" && src.client ? { account: { client: src.client, openSettings: (section: string) => openTab({ tab: "settings", section }) } } : {})}
         theme={{ choice: z.themeChoice, set: (c) => z.setThemeChoice(c) }}
         conn={lost ? { mode: "offline", label: "Offline", title: lost.words } : {
           mode: src.mode,

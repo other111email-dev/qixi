@@ -20,6 +20,7 @@ describe.skipIf(!here)("the release's checks", () => {
     put("release/exclude.txt", "release/\nscripts/\n");
     put("release/check-patterns.txt", `# home\n${home}\\b\n`);
     put("release/check-allow.txt", "");
+    put("release/check-allow-words.txt", "");
     put("release/ignored-allow.txt", "# meant to go out\nnotes/kept.local\n");
     put(".gitignore", "*.local\n");
     put("README.md", "hello\n");
@@ -46,6 +47,11 @@ describe.skipIf(!here)("the release's checks", () => {
     found(release({ "a.dll": binary(Buffer.from(`${home}/src/a.c`, "utf16le")) }), /the binary file a\.dll has text/);
     found(release({ [`logs${home}/x.txt`]: "x\n" }), /the name logs\S* matches/);
     found(release({}, ["config", `${home}/.config`]), /the name config -> \S* matches/);
+  });
+
+  it("stops when a check can't be made", () => {
+    const r = release({ "release/check-patterns.txt": "(\n" });
+    expect([r.ok, r.said]).toEqual([false, expect.stringMatching(/CHECK FAILED: grep couldn't look/)]);
   });
 
   it("stops on a committed file that .gitignore names", () => {

@@ -53,7 +53,7 @@ import { useZhinu } from "./context.tsx";
 import { GenericStyleChips, useGenericStyle } from "./GenericStyleChips.tsx";
 import { FootprintBox, PlacedPartViews, placedPart, placedPartByRef, SymbolDrawing } from "./PartViews.tsx";
 import { FootprintView } from "./FootprintView.tsx";
-import { CellFacts, CellInputs, footprintCaption, GetSharedParts, LibraryFrame, MaskFacts, maskedPlaceNote, ModelNotReported, useCellOutput, useMasks, usePoint, useSharedLibrary } from "@qixi/workbench";
+import { CellFacts, CellInputs, footprintCaption, GetSharedParts, LibraryFrame, MaskFacts, maskedPlaceNote, ModelNotReported, phoneLayout, useCellOutput, useMasks, usePoint, useSharedLibrary } from "@qixi/workbench";
 import { showOnSchematic } from "./show.ts";
 import { openKnowledge } from "./knowledge-open.ts";
 import { openDatasheet, openTab } from "./workbench/tabs.ts";
@@ -102,6 +102,8 @@ const VIEWS: { id: ViewId; label: string; has(c: LibraryCell): boolean; title: s
 ];
 
 const toast = (text: string) => window.dispatchEvent(new CustomEvent("zhinu-toast", { detail: text }));
+/** A phone has no Esc: its Tools have Select. */
+const placeWords = (what: string) => (phoneLayout() ? `Tap the schematic to place ${what}. Select, in the tools at the bottom, stops.` : `Click on the schematic to place ${what} (Esc to stop).`);
 
 /** The parts of the open design bound to a cell (D0207 bindings), by designator. */
 function boundParts(project: ReturnType<typeof useZhinu>["project"], library: string, cell: string): { ref: string; uuid: string }[] {
@@ -429,13 +431,13 @@ export function LibraryView({ req }: { req: LibraryRequest }) {
     if (cell.kind === "nport" && np) {
       if (!npShown?.symbol) return toast(npShown?.error ?? "The block's pins aren't right yet.");
       window.dispatchEvent(new CustomEvent("zhinu-place", { detail: { symbol: npShown.symbol, cell: { library, cell: cell.name, parameters: nportParameters(np) } } }));
-      return toast(`Click on the schematic to place ${np.name || "the block"} (Esc to stop).`);
+      return toast(placeWords(np.name || "the block"));
     }
     // Placed with these inputs (D0376): the values given, checked again by libraries.place.
     if (point && !point.check.ok) return toast(`${cell.name} can't be placed with these inputs: ${point.check.problems.join("; ")}.`);
     const parameters = Object.fromEntries(Object.entries(vals).filter(([k, v]) => k !== PACKAGE_PARAM && cell.parameters[k] && !cell.parameters[k]!.fixed && v.trim() !== ""));
     window.dispatchEvent(new CustomEvent("zhinu-place", { detail: { symbol: shownSymbol ?? cell.symbol, cell: { library, cell: cell.name, ...(pkg ? { package: pkg } : {}), ...(Object.keys(parameters).length ? { parameters } : {}), ...(gstyle.style ? { style: gstyle.style } : {}) } } }));
-    toast(`Click on the schematic to place ${cell.name}${Object.keys(parameters).length ? ` (${Object.values(parameters).join(", ")})` : ""} (Esc to stop).`);
+    toast(placeWords(`${cell.name}${Object.keys(parameters).length ? ` (${Object.values(parameters).join(", ")})` : ""}`));
   };
   /** Edit block… saved: what would change first (removed pins with wires), then libraries.reconfigure (one undo step). */
   const reconfigure = (check: boolean) => {

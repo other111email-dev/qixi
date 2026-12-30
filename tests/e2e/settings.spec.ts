@@ -8,6 +8,7 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { type Actor, ADDON_IDS, connectSession } from "@zhinu/core";
 import { addonsOn, coreOnly } from "./features.ts";
+import { leavesRow } from "./account-menu.ts";
 
 const RPC = `ws://localhost:${process.env["ZHINU_E2E_PORT"] ?? 5190}/rpc`;
 const ben: Actor = { kind: "human", id: "Ben" };
@@ -36,10 +37,10 @@ test("header buttons follow the add-ons; Settings turns one on and off; agents a
     for (const name of ["Simulate", "Chat", "Settings", "Library"]) await expect(page.getByRole("button", { name, exact: true })).toBeVisible();
     // One design's windows open from Items, not the bar, with their add-ons on or off (batch 23 item 4, D0440).
     for (const name of ["BOM table", "Layout viewer", "Faults", "Interconnect table"]) await expect(page.getByRole("button", { name, exact: true }), name).toHaveCount(0);
-    for (const [name, id] of [["Lab", "lab"], ["What leaves this computer: open the session map in Settings", "session-map"]] as const) {
-      // The connection pill's name ends with the marker's words (batch 26 d5a): "Ben, local. What leaves …".
-      await expect(page.getByRole("button", { name: id === "lab" ? name : new RegExp(`${name}$`), exact: id === "lab" }), name).toHaveCount(addonsOn(id) ? 1 : 0);
-    }
+    await expect(page.getByRole("button", { name: "Lab", exact: true })).toHaveCount(addonsOn("lab") ? 1 : 0);
+    // What leaves this computer is a row of the account's menu (Qixi Q0291).
+    await expect(await leavesRow(page)).toHaveCount(addonsOn("session-map") ? 1 : 0);
+    await page.keyboard.press("Escape");
     // Units and bring-up have no windows, on or off: they are chat commands and a card (D0148).
     for (const name of ["Units", "Bring-up"]) await expect(page.getByRole("button", { name, exact: true }), name).toHaveCount(0);
 
@@ -74,7 +75,6 @@ test("header buttons follow the add-ons; Settings turns one on and off; agents a
     await expect(c.call("layout.get", {})).resolves.toBeTruthy();
 
     // An agent asks to turn the session map on (or off): it waits for Allow under Settings → Agents ask.
-    const map = page.getByRole("button", { name: "What leaves this computer: open the session map in Settings" });
     const wasOn = addonsOn("session-map");
     const bot = await connectSession(RPC, agent, WebSocket as never);
     const asked = bot.call("features.set", { id: "session-map", on: !wasOn, why: "to show who is connected" });
@@ -85,7 +85,8 @@ test("header buttons follow the add-ons; Settings turns one on and off; agents a
     await expect(ask).toContainText("to show who is connected");
     await ask.getByRole("button", { name: "Allow" }).click();
     await asked;
-    await expect(map).toHaveCount(wasOn ? 0 : 1);
+    await expect(await leavesRow(page)).toHaveCount(wasOn ? 0 : 1);
+    await page.keyboard.press("Escape");
     bot.close();
   } finally {
     // Back to how this run started (dependents first when turning off).

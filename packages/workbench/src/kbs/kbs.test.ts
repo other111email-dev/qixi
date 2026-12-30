@@ -73,14 +73,6 @@ it("a project's menu: a copy for who edits both, a move also for who owns this o
   for (const [m, here, path, group] of [[undefined, "abc"], [{ ...all, kbs: [shared] }, "shared"], [{ ...all, kbs: [{ ...shared, level: "viewer" }, own] }, "shared"], [{ ...all, kbs: [own, { ...shared, level: "viewer" }] }, "own1"], [all, "abc", "projects"], [all, "abc", "projects/arm/cell"], [all, "abc", "libraries/x"], [all, "abc", "projects/arm", "folder:1"]] as [KbsMine | undefined, string, string?, string?][]) expect(menu(m, here, path, group), `${here} ${path}`).toEqual([]);
 });
 
-it("a backup is fetched from the knowledge base that the page is of, else the front refuses it", async () => {
-  await at("/k/shared/");
-  const { downloadAt } = await import("../settings/Backups.tsx");
-  expect(downloadAt({ path: "/api/backup/x" })).toBe("/k/shared/api/backup/x");
-  await at("/niulang/");
-  expect((await import("../settings/Backups.tsx")).downloadAt({ path: "/api/backup/x" })).toBe("/api/backup/x");
-});
-
 it("a browser that is new says of the others, without buttons, and how to go on; another one has them", async () => {
   const devices = [{ id: "d1", label: "Firefox on Linux", at: "2026-12-27T10:00:00Z" }];
   for (const newHere of [true, undefined]) {
@@ -89,7 +81,21 @@ it("a browser that is new says of the others, without buttons, and how to go on;
     const { NewDevices } = await import("./NewDevices.tsx");
     const text = await new Response((await prerender(createElement(NewDevices))).prelude).text();
     expect(text).toContain("Firefox on Linux");
-    expect([text.includes("Yes, mine"), text.includes("This browser is new too")]).toEqual([!newHere, !!newHere]);
+    expect([text.includes(">Yes, mine<"), text.includes("This browser is new too")]).toEqual([!newHere, !!newHere]);
   }
+  // Where to say yes, by name where one can answer; or one's own account here.
+  const { whereToSayYes, NewHere } = await import("./NewHere.tsx");
+  expect(whereToSayYes({ ...all, newDevices: [{ ...devices[0]!, may: true }, { id: "d2", label: "Safari on macOS", at: devices[0]!.at, idle: true }] })).toMatch(/^Open Qixi in Firefox on Linux \(signed in [^)]+\), and/);
+  expect(whereToSayYes(undefined)).toMatch(/an earlier browser of yours/);
+  const text = await new Response((await prerender(createElement(NewHere, { kbs: { ...all, newHere: true, provenAt: ["google"] } }))).prelude).text();
+  expect([text.includes("Google"), text.includes("ask the server admin")]).toEqual([true, false]);
   vi.doUnmock("./kbs.ts");
+});
+
+it("who may come in is asked of the server's front, never of the knowledge base the page is in; elsewhere of the session (Q0144)", async () => {
+  const { askedOfFront } = await import("@zhinu/core");
+  await at("/k/shared/");
+  expect(["access.invite", "ai.program.add", "backups.download", "access.me", "cells.list"].map(askedOfFront)).toEqual([true, true, true, false, false]);
+  await at("/niulang/");
+  expect(askedOfFront("access.invite")).toBe(false);
 });

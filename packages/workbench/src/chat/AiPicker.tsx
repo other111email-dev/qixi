@@ -13,12 +13,15 @@ import { phoneSide } from "../shell/phone-side.ts";
 import { Gemini, GEMINI_FREE } from "./Gemini.tsx";
 import { geminiAway } from "./gemini-away.ts";
 import { isOwner } from "./is-owner.ts";
+import { IF_NONE, whereToSayYes } from "../kbs/NewHere.tsx";
+import { useKbs } from "../kbs/kbs.ts";
+import { isMyComputer, MyComputer, myComputerName, NewBrowser } from "./MyComputer.tsx";
 import { OwnProgram } from "./OwnProgram.tsx";
 
 type Client = Pick<SessionClient, "call" | "on" | "hello">;
 
 /** Whether somebody who isn't an owner has to look at the list: their chat has no AI, or theirs is used up. One's own agent answers elsewhere. */
-const needsList = (mine: AiMine): boolean => (!mine.ready && mine.choice !== "program") || mine.server.some((s) => `server:${s.id}` === mine.choice && !!s.use.full);
+const needsList = (mine: AiMine): boolean => (!mine.ready && mine.choice !== "program" && !(isMyComputer(mine.choice) && mine.connect?.has)) || mine.server.some((s) => `server:${s.id}` === mine.choice && !!s.use.full);
 
 export interface ChatAi {
   status: ChatStatus | undefined;
@@ -35,11 +38,14 @@ export interface ChatAi {
   short: AiShort[];
   /** While the chat can't answer: one of the server's AIs that could, to change to with the message in the box. */
   instead: AiShort | undefined;
+  /** This chat goes on with another model of the person's Gemini key (Qixi Q0210), whose day isn't used up. */
+  goOn(model: string): Promise<{ answers: boolean; why?: string }>;
 }
 export interface AiShort { label: string; on: boolean; /** Whether it can answer now; else why it wasn't chosen, for where it was asked for, or that the whole list is where it goes on. */ pick(): Promise<{ answers: boolean; why?: string; setUp?: boolean }> }
 
 /** The chat's status and what this person may choose from and uses now, followed as they change. */
 export function useChatAi(client: Client | undefined, failed?: (e: Error) => void): ChatAi {
+  const kbs = useKbs();
   const [missing, setMissing] = useState<string>();
   const [open, setOpen] = useState(false);
   const [status, setStatus] = useState<ChatStatus>();
@@ -59,7 +65,7 @@ export function useChatAi(client: Client | undefined, failed?: (e: Error) => voi
   useEffect(() => {
     if (needed) setOpen(true);
   }, [needed]);
-  // Back from Google's page on a phone that has loaded Qixi anew: the steps stand in the whole chat, which is closed then.
+  // Back from Google's page on a phone that has loaded Qixi anew: the steps stand in the Chat window, which is another one then.
   const half = mine ? mine.choice === "own:gemini" && !mine.ready : undefined;
   useEffect(() => {
     if (half && phoneLayout() && geminiAway.out()) phoneSide.set({ chat: true });
@@ -84,10 +90,11 @@ export function useChatAi(client: Client | undefined, failed?: (e: Error) => voi
       const why = plainError(e);
       return { answers: false, why: why === NO_CONNECTION ? `Not chosen. ${why}` : why };
     })) });
-  const short = !mine ? [] : [...mine.server.map((s) => one(`${s.name}${s.use.full ? " (used up)" : ""}`, `server:${s.id}`)), ...(!mine.server.length || mine.own.gemini || mine.choice === "own:gemini" ? [one(mine.own.gemini ? "Gemini" : GEMINI_FREE, "own:gemini")] : []), ...(mine.choice === "program" ? [one("My own coding agent", "program")] : [])];
+  const short = !mine ? [] : [...mine.server.map((s) => one(`${s.name}${s.use.full ? " (used up)" : ""}`, `server:${s.id}`)), ...(!mine.server.length || mine.own.gemini || mine.choice === "own:gemini" ? [one(mine.own.gemini ? "Gemini" : GEMINI_FREE, "own:gemini")] : []), ...(mine.connect?.has ? [one(myComputerName({ ...mine, choice: isMyComputer(mine.choice) ? mine.choice : "connect", ready: true }), isMyComputer(mine.choice) ? mine.choice : "connect")] : []), ...(mine.connectNew ? [{ label: "My computer", on: isMyComputer(mine.choice), pick: async () => ({ answers: false, why: `My computer doesn't answer here yet: this browser is new. ${whereToSayYes(kbs)} ${kbs?.provenAt ? "Or sign in here with an account you added before: Add another… shows how." : IF_NONE}` }) }] : []), ...(mine.choice === "program" ? [one("My own coding agent", "program")] : [])];
   const could = mine && !mine.ready ? mine.server.find((s) => !s.use.full) : undefined;
   const instead = could && one(could.name, `server:${could.id}`);
-  return { status, setStatus, mine, setMine, missing, again, open, setOpen, short, instead };
+  const goOn: ChatAi["goOn"] = async (model) => (!client ? { answers: false, why: NO_CONNECTION } : client.call("ai.own.set", { kind: "gemini", model }).then((m) => (setMine(m), { answers: m.ready }), (e: Error) => ({ answers: false, why: plainError(e) })));
+  return { goOn, status, setStatus, mine, setMine, missing, again, open, setOpen, short, instead };
 }
 
 /** Whether this person's chat has an AI to ask now: what they chose from the server's or their own, or this computer's own setting. */
@@ -99,9 +106,11 @@ export async function chatHasAi(client: Pick<Client, "call">): Promise<boolean> 
 
 /** What the chat's first words add for someone whose AI isn't this computer's own setting: how to get one. undefined: they have one, or nobody knows yet. */
 export function noAiWords(mine: AiMine | undefined): string | undefined {
-  if (mine?.choice === "program") return `**You chat in your own coding agent, not here:** it works in this Qixi with you. This box needs ${mine.server.length ? "a server AI" : "an AI on this server"} or a key of your own. To choose one, or to connect your agent, click **${aiName(mine)}** under the message box.`;
+  if (mine?.choice === "program") return `**You chat in your own coding agent, not here:** it works in this Qixi with you. This box needs ${mine.server.length ? "a server AI" : "an AI on this server"} or a key of your own. To choose one, or to connect your agent, ${phoneLayout() ? "tap the button beside the message box, then **Add another…**" : `click **${aiName(mine)}** under the message box`}.`;
   if (!mine || mine.ready || mine.choice === "computer") return undefined;
-  return `**Your chat has no AI ${mine.gone === undefined ? "yet" : "now"}.** Choose one in the list at the top of this chat (**${CHOOSE}** under the message box opens and closes it): ${mine.server.length ? "one of this server's, " : ""}${GEMINI_FREE.replace(",", "")}, a key of your own, or a coding agent of your own (Claude Code, Codex…).${mine.computer || mine.server.length ? "" : " Or ask whoever invited you to open one of theirs to you."} Everything else works without one.`;
+  if (isMyComputer(mine.choice) && mine.connect?.has) return `**${mine.connect.why ?? "Your computer isn't connected. Is it on and awake?"}** Or choose another AI: ${phoneLayout() ? "tap the button beside the message box" : `click **${aiName(mine)}** under the message box`}.`;
+  if (isMyComputer(mine.choice) && mine.connectNew) return `**My computer doesn't answer here yet: this browser is new.** The list at the top of this chat says how to change that. Or choose another AI there.`;
+  return `**Your chat has no AI ${mine.gone === undefined ? "yet" : "now"}.** Choose one in the list at the top of this chat (${phoneLayout() ? "or beside the message box" : `**${CHOOSE}** under the message box opens and closes it`}): ${mine.server.length ? "one of this server's, " : ""}${GEMINI_FREE.replace(",", "")}, a key of your own, or a coding agent of your own (Claude Code, Codex…).${mine.computer || mine.server.length ? "" : " Or ask whoever invited you to open one of theirs to you."} Everything else works without one.`;
 }
 /** Somebody who may look and not change: the first words offer them no edits. */
 export const looksOnly = (client: Pick<Client, "hello"> | undefined): boolean => client?.hello.access?.level === "viewer";
@@ -122,20 +131,21 @@ export function UseBar({ use, words }: { use: AiUse; words?: boolean }) {
 }
 
 const nameOf = (c: AiChoice, mine: AiMine) =>
-  c === "own:anthropic" ? "Your own Anthropic key" : c === "own:compat" ? "Your own model" : c === "own:gemini" ? "Gemini" : c === "program" ? "Your own coding agent" : c === "none" ? "No AI" : c === "computer" ? (mine.hosted ? "This server's own" : "This computer's own") : `Server AI: ${mine.server.find((s) => `server:${s.id}` === c)?.name ?? mine.gone ?? ""}`;
+  c === "own:anthropic" ? "Your own Anthropic key" : c === "own:compat" ? "Your own model" : c === "own:gemini" ? "Gemini" : c === "program" ? "Your own coding agent" : isMyComputer(c) ? "My computer" : c === "none" ? "No AI" : c === "computer" ? (mine.hosted ? "This server's own" : "This computer's own") : `Server AI: ${mine.server.find((s) => `server:${s.id}` === c)?.name ?? mine.gone ?? ""}`;
 /** Whether an owner's model settings begin with this list: elsewhere the form below it is all there is to choose. */
 export const ownerPicks = (mine: AiMine): boolean => !!mine.hosted || !!mine.programs || mine.server.length > 0 || mine.choice !== "computer";
 /** What stands under the box while there is no AI. */
 export const CHOOSE = "Choose an AI";
 /** The chosen AI's name, for the line under the chat's box, with how much of a limit is used; none, or not usable: that there is one to choose. */
 export function aiName(mine: AiMine): string {
+  if (isMyComputer(mine.choice) && mine.connect?.has) return myComputerName(mine);
   if (!mine.ready && mine.choice !== "program") return CHOOSE;
   const use = mine.server.find((s) => `server:${s.id}` === mine.choice)?.use;
   return `${nameOf(mine.choice, mine)}${use?.full ? " · used up" : use?.part ? ` · ${Math.min(99, Math.floor(use.part.of * 100))}% used` : ""}`;
 }
 /** What an empty message box says while its chat can't answer; undefined: it can. `none`: commands that need no AI. */
 export const cantAnswer = (mine: AiMine | undefined, ready: boolean, none: string): string | undefined =>
-  mine?.choice === "program" ? `You chat in your own coding agent, not here: this box needs a server AI or a key. ${none} need none` : ready ? undefined : `First choose an AI, under this box. ${none} need none`;
+  mine?.choice === "program" ? `You chat in your own coding agent, not here: this box needs a server AI or a key. ${none} need none` : ready ? undefined : mine && isMyComputer(mine.choice) && mine.connect?.has ? `${mine.connect.why ?? "Your computer isn't connected."} ${none} need no AI` : `First choose an AI, under this box. ${none} need none`;
 
 /** The list over the chat, or that it can't be had. */
 export function AiChoiceList({ client, ai, first }: { client: Client; ai: ChatAi; /** A first thing to ask, for somebody whose Gemini has just been set up. */ first?: string }) {
@@ -167,7 +177,12 @@ function JustGemini({ client, set }: { client: Client; set(m: AiMine): void }) {
 function AiPicker({ client, mine, set, first, close }: { client: Client; mine: AiMine; set(m: AiMine): void; first?: string | undefined; close(): void }) {
   const [error, setError] = useState("");
   const act = (p: Promise<AiMine>) => void p.then((m) => (set(m), setError("")), (e: Error) => setError(plainError(e)));
-  const go = (choice: AiChoice) => act(client.call("ai.choose", { choice }));
+  // Chosen in a browser that is new, it says what to do, and the choice stays: it holds for the person's other browsers too.
+  const [asked, setAsked] = useState(false), isNew = !!mine.connectNew && (asked || isMyComputer(mine.choice));
+  const go = (choice: AiChoice) => {
+    setAsked(choice === "connect" && !!mine.connectNew);
+    if (choice !== "connect" || !mine.connectNew) act(client.call("ai.choose", { choice }));
+  };
   const now = mine.server.find((s) => `server:${s.id}` === mine.choice);
   const other = mine.server.find((s) => s !== now && !s.use.full);
   const by = now?.by ?? mine.server[0]?.by;
@@ -176,7 +191,7 @@ function AiPicker({ client, mine, set, first, close }: { client: Client; mine: A
     <div className="chat-settings" role="group" aria-label="Which AI answers">
       <label>
         AI
-        <select data-kept aria-label="AI" value={mine.choice} onChange={(e) => go(e.target.value as AiChoice)}>
+        <select data-kept aria-label="AI" value={isNew || isMyComputer(mine.choice) ? "connect" : mine.choice} onChange={(e) => go(e.target.value as AiChoice)}>
           {(mine.server.length > 0 || mine.gone !== undefined) && (
             <optgroup label="From this server">
               {mine.server.map((s) => <option key={s.id} value={`server:${s.id}`}>Server AI: {s.name}</option>)}
@@ -188,12 +203,14 @@ function AiPicker({ client, mine, set, first, close }: { client: Client; mine: A
             {mine.computer && <option value="computer">{mine.hosted ? "This server's own" : "This computer's own"}, as set below</option>}
             <option value="own:anthropic">Anthropic API, my key</option>
             <option value="own:compat">OpenAI-compatible, my key</option>
+            {(mine.connect || mine.connectNew || isMyComputer(mine.choice)) && <option value="connect">My computer (Codex, Antigravity)</option>}
             {(!owner || mine.programs || mine.choice === "program") && <option value="program">My own coding agent (Claude Code, Codex…)</option>}
           </optgroup>
           <option value="none">No AI</option>
         </select>
       </label>
       {error && <p className="error" role="alert">{error}</p>}
+      {asked && isNew && !isMyComputer(mine.choice) && <NewBrowser />}
       {now && <UseBar use={now.use} words />}
       {now && (
         <p className="muted">
@@ -213,6 +230,7 @@ function AiPicker({ client, mine, set, first, close }: { client: Client; mine: A
       {mine.gone !== undefined && <Note title="This server AI isn't open to you now.">Choose another above, or use your own. Everything else in Qixi works as before.</Note>}
       {(mine.choice === "own:anthropic" || mine.choice === "own:compat") && <OwnKey key={mine.choice} kind={mine.choice === "own:compat" ? "compat" : "anthropic"} client={client} mine={mine} set={set} />}
       {mine.choice === "own:gemini" && <Gemini client={client} mine={mine} set={set} first={first} close={close} />}
+      {isMyComputer(mine.choice) && <MyComputer client={client} mine={mine} set={set} />}
       {mine.choice === "program" && <OwnProgram client={client} owner={owner} others={owner || mine.server.length > 0} />}
       {mine.choice === "none" && (
         <Note title="No AI.">

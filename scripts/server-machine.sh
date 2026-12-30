@@ -85,7 +85,7 @@ for i in $(seq 1 60); do
   sleep 10
 done
 apt update; apt upgrade
-apt install --no-install-recommends ca-certificates curl gnupg git unattended-upgrades bubblewrap ngspice python3-numpy
+apt install --no-install-recommends ca-certificates curl gnupg git unattended-upgrades bubblewrap nftables ngspice python3-numpy
 # Ubuntu's security updates by themselves, from now on; not those of Node and Caddy.
 printf 'APT::Periodic::Update-Package-Lists "1";\nAPT::Periodic::Unattended-Upgrade "1";\n' >/etc/apt/apt.conf.d/20auto-upgrades
 

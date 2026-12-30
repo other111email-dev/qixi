@@ -107,7 +107,7 @@ export const PROTOCOL = "zhinu/v6";
 
 /** What an undo or redo did, or why it didn't (D0362). `who`: "you", a person's name, "Claude" or a model id. */
 export type UndoReply =
-  | { seq: number; note: string; undone: { seq: number; who: string; changes: string[] }[]; refused?: undefined }
+  | { seq: number; /** One of the caller's `runs` went whole: the numbers of the undos (redos) that did it. */ run?: { first: number; last: number }; note: string; undone: { seq: number; who: string; changes: string[] }[]; refused?: undefined }
   | { seq?: undefined; refused: string; blocking: { seq: number; who: string; changes: string[] }[] };
 /**
  * Older protocols the server still accepts (D0013): zhinu/v1 clients get v2's per-connection designs (D0189), which are
@@ -555,7 +555,8 @@ export type ChatEvent =
   | { type: "tool_result"; id: string; text: string; isError: boolean }
   /** `actions` (e12, D0494; optional, additive): buttons under the line, e.g. Make steps, each asking the agent `ask`. */
   | { type: "info"; text: string; actions?: { label: string; ask: string }[] }
-  | { type: "error"; text: string }
+  /** `goOn` (Qixi Q0210, additive): this AI's day is over; the same chat goes on with this model of the person's own key, at one tap. */
+  | { type: "error"; text: string; goOn?: { model: string; name: string } }
   /** Claude Code asks (Qixi Q0015; additive): a card with the answers; to every window of the person in this chat. */
   | { type: "permission"; request: PermissionRequest }
   /** A card was answered (or Claude Code took the question back: "cancelled"); every window drops its buttons. */
@@ -909,7 +910,7 @@ export interface Methods extends SimMethods, CodeMethods, ArduinoMethods, TextEd
    * have only those that differ from it: `unshareLibSymbols(project, libSymbols)` makes it whole. Patches in `txn`
    * are for the whole project, as always.
    */
-  "state.get": { params: { shareLibSymbols?: boolean }; result: { designId: string; /** As the event `saveProblem`. */ saveProblem?: string; project: Project; seq: number; lean?: boolean; libSymbols?: SharedLibSymbols } | null };
+  "state.get": { params: { shareLibSymbols?: boolean }; result: { designId: string; /** As the event `saveProblem`. */ saveProblem?: string; project: Project; seq: number; /** This opening of the cell: change numbers start again when it was closed and is opened anew. */ opening?: string; lean?: boolean; libSymbols?: SharedLibSymbols } | null };
   /** KiCad source text of a sheet file, for the under-the-hood explorer. */
   "source.get": { params: { file: string }; result: { text: string } };
   dispatch: { params: { commands: CommandCall | CommandCall[]; why?: string }; result: Pick<DispatchResult, "created"> & { seq: number } };
@@ -917,9 +918,11 @@ export interface Methods extends SimMethods, CodeMethods, ArduinoMethods, TextEd
    * Undo / redo the caller's own newest change (D0362). `note`: what it undid ("Undid: moved R3 (you)").
    * `refused`: a later change by someone else sits on it, in words, with `blocking`; call again with
    * `anyway` to take those too, in one step. Additive in zhinu/v3 (`seq` as before; null: nothing to undo).
+   * `runs`: own changes that belong together, by their numbers; when the newest is in one, it goes whole or not at all (Qixi Q0210, additive).
+   * `opening`: as `state.get` said it when the numbers were taken; numbers of another opening count for nothing.
    */
-  undo: { params: { anyway?: boolean }; result: UndoReply | null };
-  redo: { params: { anyway?: boolean }; result: UndoReply | null };
+  undo: { params: { anyway?: boolean; runs?: { opening: string; first: number; last: number }[] }; result: UndoReply | null };
+  redo: { params: { anyway?: boolean; runs?: { opening: string; first: number; last: number }[] }; result: UndoReply | null };
   "query.netlist": { params: Record<string, never>; result: { nets: NetInfo[]; itemNets: [string, string][] } };
   "query.resolve": { params: { target: string }; result: { anchors: Anchor[]; description: string } };
   "query.trace": { params: { from: string; to: string; options?: TraceOptions }; result: TraceResult | null };

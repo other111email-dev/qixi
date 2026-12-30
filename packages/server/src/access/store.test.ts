@@ -1,5 +1,5 @@
 /** The list of people, links and devices (Q0058): one use, hashed, expiring, kept over a restart, removable, bounded. */
-import { existsSync, mkdtempSync, readFileSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -42,6 +42,19 @@ describe("access.json", () => {
     clock.t += DEVICE_DAYS * 86400_000;
     expect(again.byToken(token)).toBeUndefined();
     expect(again.list().devices).toEqual([]);
+  });
+
+  it.skipIf(process.platform === "win32")("only a file that isn't there means nobody: one that can't be reached is an error", () => {
+    const d = dir(), { s } = at(d), file = join(d, "access.json");
+    expect(s.people()).toEqual([]);
+    const { token } = s.redeem(s.invite({ person: "Mei", level: "editor", by: "Ben" }).code, UA)!;
+    renameSync(file, `${file}.kept`);
+    symlinkSync(file, file); // leads to itself
+    expect(() => s.byToken(token)).toThrow(/ELOOP/);
+    expect(() => s.byToken(token)).toThrow(/ELOOP/);
+    rmSync(file);
+    renameSync(`${file}.kept`, file);
+    expect(s.byToken(token)).toMatchObject({ person: "Mei" });
   });
 
   it("a removed device, a changed level and a cancelled link count at once", () => {

@@ -10,6 +10,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { connectSession, type SessionClient } from "@zhinu/core";
 import { endServer } from "../end-server.ts";
 import { e2eTmp } from "../run-tmp.ts";
+import { goTo } from "../phone-menus.ts";
 
 const PORT = Number(process.env.QIXI_E2E_PORT ?? 5208) + 1, BASE = `http://localhost:${PORT}`;
 const SHOTS = process.env.ZHINU_SHOTS;
@@ -193,10 +194,10 @@ test("a person adds, another gives it to their agent, it hands in, a person send
 
   // A phone.
   await george.setViewportSize({ width: 390, height: 780 });
-  // Tasks is chosen beside the chat's box there and opens in the whole chat (Q0126).
+  // Tasks is in the Chat window's head there (Q0280).
   if (!await tasks(george).isVisible()) {
-    await george.getByRole("button", { name: /^Who reads it/ }).click();
-    await george.getByRole("group", { name: "Who reads it" }).getByRole("button", { name: /^Tasks/ }).click();
+    await goTo(george, "Chat");
+    await george.locator(".phone-chat-head").getByRole("button", { name: /^Tasks:/ }).click();
   }
   await expect(tasks(george)).toBeVisible();
   await card(george, "how hot D1").locator(".task-open").click();

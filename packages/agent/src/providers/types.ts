@@ -56,6 +56,8 @@ export interface TurnContext {
 
 /** A conversation with one model. Each provider keeps its own native history. */
 export interface ChatModel {
+  /** The same conversation with another model of the same service; not there: a new one is begun. */
+  goOnWith?(model: string, fetcher: typeof fetch | undefined): void;
   /**
    * Run one user message to completion (including any tool calls). `images`
    * go with it to models that can see them; a provider that can't sends the

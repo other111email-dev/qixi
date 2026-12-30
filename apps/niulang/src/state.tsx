@@ -10,12 +10,13 @@ import type { AcrossAnswer, AssemblyView, BodyTreeView, ClashReport, Corner, Exp
 import type { NiulangCall } from "@niulang/kb/tools";
 import type { Actor } from "@zhinu/core";
 import { shownOf } from "@qixi/view3d/open-view";
+import { phoneSide } from "@qixi/workbench";
 import { firstDrawn, niulangCall, type NiulangClient } from "./session.ts";
 import { useMateState } from "./mate-state.ts";
 import { useDrawState } from "./draw-model.tsx";
 import { useDriveState } from "./drive-panel.tsx";
 import { relatedItems } from "./item-sections.ts";
-import { listMayChange } from "./list-changes.ts";
+import { listMayChange, movesNoPart } from "./list-changes.ts";
 import { onBreadboard } from "./workspace-rows.ts";
 import { SHEET_FEATURES } from "./icons.tsx";
 import type { Hit, Viewer } from "@qixi/view3d/viewer";
@@ -246,7 +247,7 @@ export function useCellState(app: AppState, slot: CellSlot) {
         if (!cell || cell.id === ref || guess) return missing(); // only by its folder's name: it may be another cell
         if (wanted.current !== ref) return;
         // In place of the old name in the address, so Back doesn't land on it again.
-        if (slot.url) { const u = new URL(location.href); u.searchParams.set("item", cell.id); history.replaceState(null, "", u); }
+        if (slot.url) { const u = new URL(location.href); u.searchParams.set("item", cell.id); history.replaceState(history.state, "", u); }
         setSelected(cell.id);
       }, missing);
       return;
@@ -259,7 +260,8 @@ export function useCellState(app: AppState, slot: CellSlot) {
       const u = new URL(location.href);
       if (u.searchParams.get("item") !== selected) {
         u.searchParams.set("item", selected);
-        history.pushState(null, "", u);
+        // Picked in a phone's Workspace: the window that comes forward for it is Back's step (phone-back.ts), not this too.
+        history[phoneSide.get().files ? "replaceState" : "pushState"](history.state, "", u);
       }
     }
     setOpening({ id: selected, state: "opening" });
@@ -283,7 +285,7 @@ export function useCellState(app: AppState, slot: CellSlot) {
     const u = new URL(location.href);
     if (asked) u.searchParams.set("view", asked);
     else u.searchParams.delete("view");
-    history.replaceState(null, "", u);
+    history.replaceState(history.state, "", u);
   }, [selected, asked]);
 
   // Back and Forward go through the items opened here (`?item=` is the open item).
@@ -312,7 +314,8 @@ export function useCellState(app: AppState, slot: CellSlot) {
     setRev((n) => n + 1);
     // Sketches, dimensions kept on the view (tools.tsx reads those itself, Niulang D0102) and drive limits (the Drive
     // row holds its own, D0119) and walkthroughs (answers.jsonl, Niulang 0260) don't move the 3D view.
-    if (mine.every((p) => /(^|\/)(sketches|measurements|drives|strength|motion|vibration|heat)\.json$|(^|\/)knowledge\/answers\.jsonl$|\/derived\/(strength|motion|vibration|heat)-[^/]*\.json$/.test(p))) return;
+    // Nor does where the breadboard stands or what is on it: its own layer draws that and hears of it itself.
+    if (movesNoPart(mine)) return;
     // The views' own files (kbSchemaVersion 7) hold sketches and drive limits too: read again, keep the model if the same.
     const quiet = mine.every((p) => /(^|\/)(3d|assembly)\.jsonl$|(^|\/)(sketches|measurements|drives|strength|motion|vibration|heat)\.json$|(^|\/)knowledge\/answers\.jsonl$|\/derived\/(strength|motion|vibration|heat)-[^/]*\.json$/.test(p));
     reload(m.id, { quiet }).catch(() => undefined);
