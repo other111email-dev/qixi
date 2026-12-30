@@ -54,6 +54,8 @@ const post = async (path: string, body: object, secret?: string) => {
   if (!r.ok) throw new Error(`${path}: ${r.status} ${await r.text()}`);
   return r.json();
 };
+/** The AI's own conversation that each message was answered in. */
+const talk = new Map<string, string>();
 /** The program: answers "heard: …", and "long" only until it is stopped. */
 async function program(p: PairReply) {
   const run = "run-1", ns = new Map<string, number>(), jobs: string[] = [];
@@ -68,7 +70,9 @@ async function program(p: PairReply) {
       await tell(j.id, [{ type: "taken" }]);
       // Before the person's words Qixi says where they are.
       const [, words] = /^\[From Qixi: this is the person's own chat [^\n]*\]\n\n([^]*)$/.exec(j.text)!;
-      await tell(j.id, [{ type: "model", model: "gpt-test" }, { type: "text", text: `heard: ${words}` }]);
+      const conversation = j.conversation ?? `talk-${talk.size + 1}`;
+      talk.set(words!, conversation);
+      await tell(j.id, [{ type: "conversation", id: conversation }, { type: "model", model: "gpt-test" }, { type: "text", text: `heard: ${words}` }]);
       if (!words!.startsWith("long")) (await tell(j.id, [{ type: "done" }]), jobs.splice(jobs.indexOf(j.id), 1));
     }
   }
@@ -176,6 +180,28 @@ test("connected once on the computer, it answers on the phone, and Stop ends it"
   await said.fill("Make a lamp again");
   await phone.getByRole("button", { name: "Send", exact: true }).tap();
   await expect(phone.locator(".chat .msg-ai", { hasText: "Make a lamp again" })).toBeVisible({ timeout: 30_000 });
+
+  // Another page of theirs in the same chat shows what is asked here as it comes, without being loaded again, and the other way round.
+  const other = await (await browser.newContext({ viewport: { width: 360, height: 780 }, hasTouch: true, isMobile: true, storageState: state })).newPage();
+  other.setDefaultTimeout(20_000);
+  await other.goto(BASE);
+  await expect(other.locator(".chat .msg-ai", { hasText: "Make a lamp again" })).toHaveCount(1, { timeout: 60_000 });
+  const ask = async (from: Page, to: Page, words: string) => {
+    await from.getByRole("textbox", { name: "Message" }).filter({ visible: true }).fill(words);
+    await from.getByRole("button", { name: "Send", exact: true }).tap();
+    for (const x of [from, to]) {
+      await expect(x.locator(".chat .msg-user", { hasText: words })).toHaveCount(1, { timeout: 30_000 });
+      await expect(x.locator(".chat .msg-ai", { hasText: words })).toHaveCount(1, { timeout: 30_000 });
+      await expect(x.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0, { timeout: 20_000 });
+    }
+  };
+  await ask(phone, other, "One from here");
+  await ask(other, phone, "Two from there");
+  await ask(phone, other, "Three back here");
+  await shot(other, "phone-2-follows");
+  // And the AI on the computer goes on with the one conversation.
+  if (!PROGRAM) expect(new Set(["One from here", "Two from there", "Three back here"].map((w) => talk.get(w))).size).toBe(1);
+  await other.context().close();
   await phone.context().close();
 
   await mine.getByRole("list", { name: "Your computers" }).getByRole("button", { name: "End" }).click();

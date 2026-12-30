@@ -3248,22 +3248,33 @@ export class Session {
     for (const a of this.hostAddons) a.closed?.(id);
   }
 
-  /**
-   * The person's other pages that are in this chat show the question and its answer as they come (Q0250), from the moment it is asked. What such a page
-   * had talked about with the AI lacks this question then: its next one starts from the saved chat.
-   */
-  private showElsewhere(t: Turn, asks: Client): void {
-    const chat = this.chatCurrent.get(asks.id);
-    if (!chat) return;
-    for (const c of this.clients.values()) {
+  /** The other pages of an answer's person that are in its chat and answer nothing of their own. */
+  private elsewhere(t: Turn): Client[] {
+    const chat = this.chatCurrent.get(t.window);
+    return !chat ? [] : [...this.clients.values()].filter((c) => {
       const its = this.chatCurrent.get(c.id) ?? this.chatShown.get(c.id);
-      if (c.id === asks.id || its?.id !== chat.id || its.dir !== chat.dir || c.actor?.kind !== "human" || c.info.inProcess || c.scoped || this.turns.of(c.id)) continue;
+      if (c.id === t.window || its?.id !== chat.id || its.dir !== chat.dir || c.actor?.kind !== "human" || c.info.inProcess || c.scoped || this.turns.of(c.id)) return false;
       const n = this.named(c);
-      if (!samePerson(t.person, n.name) || t.who !== n.id) continue;
+      return samePerson(t.person, n.name) && t.who === n.id;
+    });
+  }
+
+  /**
+   * What those pages had talked about with the AI lacks the question that is asked now, so it ends there. Before the question goes: an AI's own memory of
+   * the chat (Claude Code's, Codex's) goes on in one page at a time, and only when no other holds it.
+   */
+  private letGoElsewhere(t: Turn): void {
+    for (const c of this.elsewhere(t)) {
       if (this.chat.hasConversation(c.id)) this.chat.drop(c.id);
       this.chatConv.delete(c.id);
       this.chatFocusSent.delete(c.id);
-      this.chatCurrent.set(c.id, { ...chat });
+    }
+  }
+
+  /** And they show it with its answer as it comes (Q0250), from the moment it is asked. */
+  private showElsewhere(t: Turn): void {
+    for (const c of this.elsewhere(t)) {
+      this.chatCurrent.set(c.id, { ...this.chatCurrent.get(t.window)! });
       t.readers.add(c.id);
       this.send(c, { event: "chat", data: { type: "resume", id: t.id, question: t.question, ...(t.attachments.length ? { attachments: t.attachments } : {}), events: t.events, running: t.running } });
     }
@@ -6387,6 +6398,7 @@ export class Session {
       this.ending.set(turn, end);
       const toldOver = this.answerNews?.began(asker);
       try {
+        this.letGoElsewhere(turn);
         this.chat.send(client.id, client.actor, modelText, on, recap || undefined, attachments, (u) => this.map.usage(statKey, u), resumeKey);
       } catch (e) {
         this.turns.forget(turn); // it never began
@@ -6403,7 +6415,7 @@ export class Session {
       }
       // Only once the model has it: a send refused (no model, still answering) tells the next one again (review fix 1).
       if (base) this.chatFocusSent.set(client.id, base);
-      this.showElsewhere(turn, client);
+      this.showElsewhere(turn);
       this.chatLog.start(client.id, client.actor.id, text, host.now()); // after send: a refused message (still answering) isn't logged
       this.map.changed(); // a conversation now runs
       return null;
