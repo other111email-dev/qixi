@@ -36,10 +36,10 @@ export interface BarWindow {
   /** A button that opens and closes: whether it is open. Without it the button only opens (or brings forward). */
   on?: boolean;
   press(): void;
+  /** On a phone, where the windows are on cells of their own: shows the one on the page's cell. Without it, the one seen last. */
+  here?(): void;
   /** Whether a window of the dock is one of these. */
   is(panelId: string): boolean;
-  /** Pressing again opens one more: the words for that. */
-  another?: string;
 }
 
 export interface ShellBarProps {
@@ -60,10 +60,12 @@ export interface ShellBarProps {
   toolsMore?: ReactNode;
   /** On a phone: what tells two windows of one kind apart (the cell). */
   about?(panelId: string): string | undefined;
-  /** On a phone: the chat and the files, which are at the sides of the one window there; and what that window is on, so that what lay over it closes when it changes. */
+  /** On a phone: the chat and the files, which are windows there beside the dock (Q0280); and what the dock's window is on, so that it is seen when that changes. */
   chatBody?: ReactNode;
   filesBody?: ReactNode;
   here?: string | undefined;
+  /** Changes when another cell is opened, and not when the same one goes on under a new id (its first edit), which must not close the Chat. */
+  visit?: number | undefined;
   /** On a narrow window with a mouse: pops a window out (its title's button on a wide one). */
   popOut?(p: IDockviewPanel): void;
   /** On a phone: said at the end of the drop-down (Zhinü: a technician's page). */

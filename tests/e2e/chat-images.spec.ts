@@ -13,6 +13,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { type Actor, connectSession, qrSvg } from "@zhinu/core";
 import { addonsOn, offReason } from "./features.ts";
 import { removeNewChats } from "./chat-clean.ts";
+import { goTo } from "./phone-menus.ts";
 
 // This spec sends to a model: its chats go after each test, so the next spec on the worker opens no leftover chat (s3).
 removeNewChats();
@@ -151,9 +152,8 @@ test.describe("on a phone", () => {
     await c.call("cell.importNetlist", { name: "camboard", text: "[\nJ1\nFP\nConn\n\n\n\n]\n[\nU1\nFP\nMCU\n\n\n\n]\n(\nVBAT\nJ1-1\nU1-1\n)\n" }).catch(() => undefined);
     await c.call("units.create", { type: "board", serial: "CAM-1", item: "projects/camboard/camboard/hardware" }).catch(() => undefined);
     await c.call("unit.scan", { raw: "CAM-1", via: "typed" });
-    // The phone layout: the whole chat opens at the side (Qixi Q0126; it was a tab).
-    await page.getByRole("button", { name: /^Windows:/ }).tap();
-    await page.getByRole("button", { name: "Whole chat" }).tap();
+    // The phone layout: the Chat is one of the windows (Qixi Q0280).
+    await goTo(page, "Chat");
     await page.getByRole("button", { name: "Add", exact: true }).click();
     await page.getByRole("menuitem", { name: "Take a picture" }).click();
     const cam = page.getByRole("dialog", { name: "Camera" });

@@ -10,6 +10,7 @@ import type { AcrossAnswer, AssemblyView, BodyTreeView, ClashReport, Corner, Exp
 import type { NiulangCall } from "@niulang/kb/tools";
 import type { Actor } from "@zhinu/core";
 import { shownOf } from "@qixi/view3d/open-view";
+import { phoneSide } from "@qixi/workbench";
 import { firstDrawn, niulangCall, type NiulangClient } from "./session.ts";
 import { useMateState } from "./mate-state.ts";
 import { useDrawState } from "./draw-model.tsx";
@@ -246,7 +247,7 @@ export function useCellState(app: AppState, slot: CellSlot) {
         if (!cell || cell.id === ref || guess) return missing(); // only by its folder's name: it may be another cell
         if (wanted.current !== ref) return;
         // In place of the old name in the address, so Back doesn't land on it again.
-        if (slot.url) { const u = new URL(location.href); u.searchParams.set("item", cell.id); history.replaceState(null, "", u); }
+        if (slot.url) { const u = new URL(location.href); u.searchParams.set("item", cell.id); history.replaceState(history.state, "", u); }
         setSelected(cell.id);
       }, missing);
       return;
@@ -259,7 +260,8 @@ export function useCellState(app: AppState, slot: CellSlot) {
       const u = new URL(location.href);
       if (u.searchParams.get("item") !== selected) {
         u.searchParams.set("item", selected);
-        history.pushState(null, "", u);
+        // Picked in a phone's Workspace: the window that comes forward for it is Back's step (phone-back.ts), not this too.
+        history[phoneSide.get().files ? "replaceState" : "pushState"](history.state, "", u);
       }
     }
     setOpening({ id: selected, state: "opening" });
@@ -283,7 +285,7 @@ export function useCellState(app: AppState, slot: CellSlot) {
     const u = new URL(location.href);
     if (asked) u.searchParams.set("view", asked);
     else u.searchParams.delete("view");
-    history.replaceState(null, "", u);
+    history.replaceState(history.state, "", u);
   }, [selected, asked]);
 
   // Back and Forward go through the items opened here (`?item=` is the open item).

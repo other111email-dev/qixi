@@ -11,6 +11,7 @@ import { type BrowserContextOptions, expect, type Page, test } from "@playwright
 import { type Actor, connectSession, type SessionClient } from "@zhinu/core";
 import { readServerPort, socketWith } from "../../../packages/mcp/src/find-qixi.ts";
 import { PAGES_BUILT, serverBehindProxy, type ServerBehindProxy } from "./behind-proxy.ts";
+import { goTo } from "../phone-menus.ts";
 
 const PORT = Number(process.env.QIXI_E2E_PORT ?? 5208) + 2, SHOTS = process.env.QIXI_SHOTS;
 test.skip(!PAGES_BUILT, "server mode needs the built pages: pnpm --filter @qixi/server-app build:pages");
@@ -94,21 +95,26 @@ test("Zhinü: a changed program says before Run that this server can't build it;
   await page.context().close();
 });
 
-test("Niulang on a phone: the picture alone, one note, and the whole chat at the side", async () => {
+test("Niulang on a phone: the picture alone, one note, and the Chat window", async () => {
   test.setTimeout(120_000);
   const page = await visit("Ann", { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   await page.goto(`${q!.base}/niulang/?item=pendulum`);
   await loaded(page);
-  await expect(page.getByText("Your chat has no AI yet")).toHaveCount(0);
+  // The Chat is a window that is kept behind the picture (Q0280): not seen, not under a finger, and nothing in it can take the focus.
+  await expect(page.getByText("Your chat has no AI yet").filter({ visible: true })).toHaveCount(0);
+  expect(await page.evaluate(() => [...document.querySelectorAll<HTMLElement>(".chat, .chat *")].filter((e) => {
+    e.focus?.();
+    const r = e.getBoundingClientRect(), at = r.width && r.height ? document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) : null;
+    return !e.closest(".phone-foot") && (e.checkVisibility({ visibilityProperty: true }) || document.activeElement === e || (!!at && e.contains(at)));
+  }).map((e) => `${e.tagName}.${e.className}`))).toEqual([]);
   expect((await page.getByTestId("viewer").boundingBox())!.width).toBeGreaterThan(330);
   const note = page.getByTestId("phone-note");
   await expect(note).toContainText("mainly for looking");
   await shots(page, "phone");
   await note.getByRole("button", { name: "OK" }).click();
   await expect(note).toHaveCount(0);
-  // The chat was a tab; it opens at the side since Q0126.
-  await page.getByRole("button", { name: /^Windows:/ }).click();
-  await page.getByRole("button", { name: "Whole chat" }).click();
+  // The chat is one of the windows (Q0280).
+  await goTo(page, "Chat");
   await expect(page.getByText("Your chat has no AI yet")).toBeVisible(); // nobody has opened one to her
   const chat = page.locator(".chat");
   await expect(chat).toHaveCount(1);

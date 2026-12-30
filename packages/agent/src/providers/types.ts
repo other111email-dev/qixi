@@ -4,6 +4,14 @@ import type { ToolDef } from "../tools.ts";
 
 export type { ChatEvent };
 
+/** Why an answer isn't whole, as its person reads it (Qixi Q0250). */
+const SHORT = {
+  steps: (n: number) => `This answer isn't finished: Qixi stops the AI after ${n} steps for one message. Write "Go on" and it goes on from here.`,
+  long: () => 'This answer isn\'t finished: it became longer than this AI may write at once. Write "Go on" and it goes on from here.',
+  declined: () => "The AI declined to answer this.",
+};
+export const cutShort = (why: keyof typeof SHORT, steps = 0): ChatEvent => ({ type: "info", text: SHORT[why](steps), short: true });
+
 /** A permission prompt as the provider got it (Claude Code's `can_use_tool` control request). */
 export interface PermissionAsk {
   tool: string;
@@ -56,6 +64,8 @@ export interface TurnContext {
 
 /** A conversation with one model. Each provider keeps its own native history. */
 export interface ChatModel {
+  /** The same conversation with another model of the same service; not there: a new one is begun. */
+  goOnWith?(model: string, fetcher: typeof fetch | undefined): void;
   /**
    * Run one user message to completion (including any tool calls). `images`
    * go with it to models that can see them; a provider that can't sends the

@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { PAGES_BUILT, serverBehindProxy, type ServerBehindProxy } from "./behind-proxy.ts";
+import { goTo } from "../phone-menus.ts";
 
 const PORT = Number(process.env.QIXI_E2E_PORT ?? 5208) + 72, FILE = process.env.QIXI_CAR_FILE ?? "", SHOTS = process.env.QIXI_SHOTS;
 test.skip(!PAGES_BUILT, "server mode needs the built pages: pnpm --filter @qixi/server-app build:pages");
@@ -24,15 +25,16 @@ test.beforeAll(async () => {
   await page.goto(q.invite("Ada", "owner"));
   await page.getByRole("button", { name: "Sign in as Ada" }).click();
   await expect(page.locator(".conn-live")).toBeVisible({ timeout: 90_000 });
+  page.setDefaultTimeout(30_000);
 });
 test.afterAll(async () => q?.stop());
 
 test("the car comes in, runs, is driven and says what it can't do here", async () => {
   test.setTimeout(600_000);
-  const add = page.getByText("Add a cell…", { exact: true }).first();
-  if (!(await add.isVisible())) await page.getByRole("button", { name: /Workspace/ }).first().tap();
-  await add.tap();
-  await page.getByRole("button", { name: "From another Qixi" }).or(page.getByRole("radio", { name: "From another Qixi" })).first().tap();
+  await shot("0-first");
+  await goTo(page, "Workspace and files");
+  await page.getByRole("region", { name: "Workspace and files" }).getByRole("button", { name: "Add a cell…" }).first().tap();
+  await page.getByRole("form", { name: "Add a cell" }).getByRole("radio", { name: "From another Qixi" }).tap();
   await shot("1-add");
   await page.getByLabel("Project file from another Qixi").setInputFiles(FILE);
   await expect(page.getByRole("button", { name: "Take in", exact: true })).toBeEnabled({ timeout: 60_000 });
@@ -40,7 +42,14 @@ test("the car comes in, runs, is driven and says what it can't do here", async (
   await page.getByRole("button", { name: "Take in", exact: true }).tap();
   await shot("3-taken");
   await page.getByRole("dialog").getByRole("button", { name: "Open", exact: true }).first().tap({ timeout: 60_000 });
-  await page.evaluate(() => window.dispatchEvent(new CustomEvent("zhinu-code", { detail: { v: 1 } })));
+  await expect(page.locator(".app")).toHaveAttribute("data-design", "esp32-cam-car", { timeout: 60_000 });
+  await shot("3-opened");
+  await goTo(page, "Workspace and files");
+  const tree = page.getByRole("tree", { name: "Workspace" }), code = tree.getByRole("treeitem", { name: /^Code/ }).first();
+  await tree.getByRole("treeitem", { name: /ESP32-CAM car|esp32-cam-car/ }).first().waitFor();
+  await shot("3-workspace");
+  if (!(await code.isVisible())) await tree.getByRole("treeitem", { name: /ESP32-CAM car|esp32-cam-car/ }).first().getByRole("button").first().tap();
+  await code.tap();
   const w = page.getByTestId("code-window");
   await expect(w.locator(".code-target")).toContainText("Runs on A1", { timeout: 60_000 });
   await expect(w).toContainText("Wi-Fi isn't simulated: this program will find no network.");
@@ -50,10 +59,12 @@ test("the car comes in, runs, is driven and says what it can't do here", async (
   await w.getByRole("button", { name: "Source", exact: true }).tap();
   await expect(w.getByTestId("cant-build")).toContainText("Run would go on playing it without the change");
   await shot("5-source");
-  await w.locator(".key-strip").or(page.locator(".key-strip")).getByRole("button", { name: /^Run/ }).first().tap();
+  await w.getByRole("group", { name: "Run" }).getByRole("button", { name: /^Play/ }).tap();
   await expect(w.getByTestId("code-clock")).toContainText("playing", { timeout: 60_000 });
   await shot("6-playing");
-  await page.getByRole("button", { name: /^Plot/ }).first().tap();
+  await page.getByRole("button", { name: /^Tools:/ }).tap();
+  await page.getByRole("toolbar", { name: "Code" }).getByRole("button", { name: "Plot" }).tap();
+  await page.getByRole("region", { name: "Plot" }).getByRole("button", { name: "Serial", exact: true }).tap();
   const text = page.getByLabel("Text for the program").first();
   await expect(page.getByText(/^camera: [1-9]\d+ bytes$/).first()).toBeVisible({ timeout: 180_000 });
   await expect(page.getByText("ready", { exact: true }).first()).toBeVisible({ timeout: 60_000 });

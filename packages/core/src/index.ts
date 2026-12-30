@@ -149,6 +149,7 @@ export * from "./kbs-protocol.ts";
 export * from "./shared-server.ts";
 export * from "./backup-protocol.ts";
 export * from "./ai-protocol.ts";
+export * from "./connect-protocol.ts";
 export * from "./server-protocol.ts";
 export * from "./people-protocol.ts";
 export * from "./open-protocol.ts";
@@ -169,6 +170,8 @@ export * from "./lab-protocol.ts";
 // Types only: a module more in every process that loads core otherwise.
 export type * from "./lab-shared-protocol.ts";
 export * from "./rooms-protocol.ts";
+export * from "./notices-protocol.ts";
+export * from "./share-protocol.ts";
 export * from "./tasks-protocol.ts";
 export * from "./diagnosis.ts";
 export * from "./bringup.ts";

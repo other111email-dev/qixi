@@ -1,0 +1,81 @@
+/** Qixi Connect's own folder: what connects it, readable by this account only. */
+import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { CONNECT_LINK } from "../../../packages/core/src/connect-protocol.ts";
+
+export interface Link {
+  qixi: string;
+  link: string;
+  key: string;
+  mcp: string;
+  person: string;
+  level: "edit" | "look";
+}
+
+export function ownFolder(): string {
+  const config = process.env["XDG_CONFIG_HOME"];
+  return join(config?.startsWith("/") ? config : join(process.env["HOME"] ?? "/nonexistent", ".config"), "qixi-connect");
+}
+
+/** An address the secrets may go to: HTTPS, or this same computer. */
+export function safeAddress(address: string): URL | undefined {
+  try {
+    const u = new URL(address);
+    if (u.username || u.password || u.search || u.hash) return undefined;
+    return u.protocol === "https:" || (u.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(u.hostname)) ? u : undefined;
+  } catch {
+    return undefined;
+  }
+}
+/** The same from what a person pasted, in the one form that is shown and used: where it is, and plain names after it. */
+export function pastedAddress(address: string): string | undefined {
+  const u = safeAddress(address);
+  return u && /^(\/[\w.~-]+)*\/?$/.test(u.pathname) ? u.origin + u.pathname.replace(/\/$/, "") : undefined;
+}
+/** The key goes only where the link came from. */
+export const sameQixi = (qixi: string, mcp: string) => {
+  const a = safeAddress(qixi), b = safeAddress(mcp);
+  return !!a && !!b && a.origin === b.origin;
+};
+
+function write(dir: string, name: string, what: unknown) {
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  chmodSync(dir, 0o700);
+  const p = join(dir, name);
+  writeFileSync(`${p}.new`, JSON.stringify(what), { mode: 0o600 });
+  renameSync(`${p}.new`, p);
+}
+function read(dir: string, name: string): unknown {
+  try {
+    return JSON.parse(readFileSync(join(dir, name), "utf8"));
+  } catch {
+    return undefined;
+  }
+}
+
+export const saveLink = (dir: string, l: Link) => write(dir, "link.json", l);
+/** Forgets the connection, but only this one: another may have taken its place meanwhile. */
+export function forgetLink(dir: string, link: string): void {
+  if ((read(dir, "link.json") as Link | undefined)?.link === link) rmSync(join(dir, "link.json"), { force: true });
+}
+export function loadLink(dir: string): Link | undefined {
+  const l = read(dir, "link.json") as Link | undefined;
+  return l && CONNECT_LINK.test(l.link) && typeof l.key === "string" && l.key && sameQixi(l.qixi, l.mcp) ? l : undefined;
+}
+
+/**
+ * Conversations begun here. The server names the one to go on with, and only these are taken: any other could be one the
+ * person had with Codex themself.
+ */
+export const CONVERSATION = /^[a-z0-9][\w-]{5,99}$/i;
+export function knowsConversation(dir: string, id: string): boolean {
+  return CONVERSATION.test(id) && conversations(dir).includes(id);
+}
+export function rememberConversation(dir: string, id: string) {
+  const all = conversations(dir);
+  if (!all.includes(id)) write(dir, "conversations.json", [...all, id].slice(-1000));
+}
+function conversations(dir: string): string[] {
+  const all = read(dir, "conversations.json");
+  return Array.isArray(all) ? all.filter((x) => typeof x === "string") : [];
+}

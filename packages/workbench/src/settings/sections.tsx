@@ -20,6 +20,7 @@ import type { ShellTheme } from "../shell/ShellBar.tsx";
 
 // Not on the first screen: loaded when the section is first shown.
 const BackupsSection = lazyPanel(() => import("./Backups.tsx"), "BackupsSection");
+const NoticesSection = lazyPanel(() => import("../notices/NoticesSection.tsx"), "NoticesSection");
 const PeopleSection = lazyPanel(() => import("./People.tsx"), "PeopleSection");
 const ServerSection = lazyPanel(() => import("./Server.tsx"), "ServerSection");
 const KnowledgeBasesSection = lazyPanel(() => import("./KnowledgeBases.tsx"), "KnowledgeBasesSection");
@@ -30,7 +31,7 @@ const hasServerPage = (me: AccessMe | undefined): boolean => me?.level === "owne
 export type SettingsClient = Pick<SessionClient, "call" | "on" | "hello" | "closed">;
 
 /** What someone who isn't the owner finds in Settings (Qixi Q0058): their own choices; the rest is refused to them. */
-const FOR_EVERYONE = ["people", "kbs", "hotkeys", "display", "companion", "about", "plot"];
+const FOR_EVERYONE = ["people", "kbs", "hotkeys", "display", "notices", "companion", "about", "plot"];
 /** Whoever owns the knowledge base, on a server with several (Q0140): what is about it alone. */
 const FOR_ITS_OWNER = ["addons"];
 
@@ -521,6 +522,7 @@ export function sharedSections(o: SharedSectionsOptions, extra: { after: string;
     { id: "agents", title: "Agents", words: ["agent", "design changes", "auto", "propose", "manual", "claude code", "mode", "ask", "accept edits", "plan", "permission", "allow", "always", "folder"], render: () => <AgentsSection o={o} /> },
     { id: "hotkeys", title: "Hotkeys", words: ["keys", "keyboard", "shortcuts", "bindings", "rebind", "key strip", "strip", "find a command"], render: () => <HotkeysSection o={o} /> },
     { id: "display", title: "Display", words: ["theme", "dark", "light", "colours", "colors", "look", "ink", "drawings", "agents", "page", "selection", "lasso", "box", "info panel", "fields", "grid", "background", "dots"], render: () => <DisplaySection o={o} /> },
+    { id: "notices", title: "Notifications", words: ["notifications", "notify", "push", "tell me", "ready", "phone", "lock screen", "alert", "sound", "calls", "off"], render: () => <NoticesSection /> },
     { id: "companion", title: "Companion", words: ["breaks", "timer", "night", "sleep", "weather", "sky", "roam", "animation", "seasons", "hemisphere", "pet"], render: () => <CompanionSection o={o} /> },
     { id: "kb", title: "Knowledge base", words: ["kb", "path", "folder", "knowledge base", "who", "me", "role", "engineer", "technician", "user"], render: () => <KbSection o={o} /> },
     // On a server with several (Q0117): the ones the person is in.

@@ -121,7 +121,7 @@ it("the page that comes back shows the question, the steps and the rest, once; a
   await pause(100);
   const again = await open("Mei", meiDevice), { h, now } = await back(again, ask);
   expect(h.map((x) => x.question)).not.toContain(q);
-  expect(now).toEqual({ arrived: true });
+  expect(now).toMatchObject({ arrived: true });
   expect(resumes(again)).toMatchObject([{ question: q, running: true }]);
   expect(resumes(again)[0]!.events.map((e) => e.type)).toEqual(["tool_call", "tool_result", "tool_call", "tool_result"]);
   await expect(again.c.call("chat.send", { text: "Too early" })).rejects.toThrow(/Still answering|still being answered/);
@@ -132,10 +132,12 @@ it("the page that comes back shows the question, the steps and the rest, once; a
   // Loaded once more: from the saved chat alone, and its name isn't in the files.
   const third = await open("Mei", meiDevice), b = await back(third, ask);
   expect(b.h.filter((x) => x.question === q)).toHaveLength(1);
-  expect(b.now).toEqual({ arrived: true });
+  expect(b.now).toMatchObject({ arrived: true });
   expect(JSON.stringify(saved())).not.toContain(ask);
   await again.c.call("chat.send", { text: "And then?" });
   await until(() => lastOf("And then?")?.answer).toContain("heard");
+  // The file may be there a moment before the page hears.
+  await until(() => again.events.filter((e) => e.type === "done").length).toBe(2);
   expect(texts(again.events)).toHaveLength(2);
 });
 
@@ -185,13 +187,29 @@ it("another tab shows the same answer while the first is open, may stop it, and 
   expect(lastOf(q)!.ended).toBeUndefined();
 });
 
+it("a chat opened again shows its own questions only, not the answer just given in the chat before it; and each is kept once", async () => {
+  const mei = await open("Mei", meiDevice), done = () => mei.events.filter((e) => e.type === "done").length;
+  await mei.c.call("chat.reset", {});
+  await mei.c.call("chat.send", { text: "First chat" });
+  await until(done).toBe(1);
+  await mei.c.call("chat.reset", {});
+  await mei.c.call("chat.send", { text: "Other chat" });
+  await until(done).toBe(2);
+  const { chats } = await mei.c.call("chat.list", { chatIndex: 4 });
+  const h = await mei.c.call("chat.open", { id: chats.find((c) => c.title === "First chat")!.id });
+  expect(h.map((x) => x.question)).toEqual(["First chat"]);
+  await mei.c.call("chat.now", { have: h.at(-1)!.at });
+  expect(resumes(mei)).toEqual([]);
+  for (const q of ["First chat", "Other chat"]) expect(saved().filter((x) => x.question === q)).toHaveLength(1);
+});
+
 it("nobody else sees it, comes into it or stops it", async () => {
   const mei = await open("Mei", meiDevice), q = "Sixth\ncall get_hotkeys {}", ask = name();
   await midway(mei, q, ask);
   mei.c.close();
   await pause(100);
   const p = await open("Ben", benDevice), { now } = await back(p, ask);
-  expect(now).toEqual({ arrived: false });
+  expect(now).toMatchObject({ arrived: false });
   expect(p.events).toEqual([]);
   await p.c.call("chat.stop", {});
   release();
@@ -250,11 +268,11 @@ it("at most three go on without a page; the oldest ends for a fourth and says wh
 
 it("says whether a question reached Qixi", async () => {
   const mei = await open("Mei", meiDevice);
-  expect((await back(mei, name())).now).toEqual({ arrived: false });
+  expect((await back(mei, name())).now).toMatchObject({ arrived: false });
   const ask = name();
   await mei.c.call("chat.send", { text: "Short one", ask });
   await until(() => lastOf("Short one")).toBeTruthy();
-  expect((await back(await open("Mei", meiDevice), ask)).now).toEqual({ arrived: true });
+  expect((await back(await open("Mei", meiDevice), ask)).now).toMatchObject({ arrived: true });
 });
 
 it("an error, and an AI that ends without a word, are said and kept", async () => {
@@ -320,4 +338,106 @@ it("no page for the time it goes on: it ends and says so; a server that stops sa
   const third = await open("Mei", meiDevice), b = await back(third);
   expect(b.h.at(-1)).toMatchObject({ question: "Killed", answer: "", ended: expect.stringMatching(/stopped or started again/) });
   expect(answering()).toEqual([]);
+});
+
+/** Two cells, and how wide the first page of each is: a tool that names no page shows which one an answer worked in. */
+async function twoCells() {
+  const p = await open("Mei", meiDevice), x = (await p.c.call("cell.create", { name: `Asked in ${++n}` })).designId, y = (await p.c.call("cell.create", { name: `Other ${n}` })).designId;
+  p.c.close();
+  const in_ = async (id: string) => {
+    const page = await open("Mei", meiDevice);
+    await page.c.call("cell.open", { id });
+    return page;
+  };
+  const width = async (id: string) => Number(/"paper":\{"x":(\d+)/.exec(JSON.stringify(await (await in_(id)).c.call("state.get", {})))?.[1]);
+  return { x, y, in_, width };
+}
+
+it("an answer works on in the cell it was asked in, also when the page that had it for a while asks something else and goes", async () => {
+  const { x, y, in_, width } = await twoCells(), before = await width(y), ask = name(), q = 'Paper 1\ncall set_page_size {"size":"A2"}';
+  holding = true;
+  const a = await in_(x);
+  await a.c.call("chat.reset", {});
+  await a.c.call("chat.send", { text: q, ask });
+  await until(() => held.length).toBe(1);
+  a.c.close();
+  await pause(80);
+  const b = await in_(y);
+  await back(b); // it has the answer now
+  const again = await in_(y);
+  await back(again, ask);
+  await b.c.call("chat.reset", {});
+  await b.c.call("chat.send", { text: "Beside it 1" });
+  await pause(80);
+  b.c.close();
+  await pause(80);
+  release();
+  await until(() => lastOf(q)?.answer, 10_000).toMatch(/594/);
+  expect(lastOf(q)!.ended).toBeUndefined();
+  await until(() => lastOf("Beside it 1")?.answer).toContain("heard");
+  expect([await width(x), await width(y)]).toEqual([594, before]);
+});
+
+it("nor does it move when the page it was asked in is still open, gave it away, and works on in another cell; nor on its way back", async () => {
+  const { x, y, in_, width } = await twoCells(), before = await width(y);
+  for (const [i, size, wide, home] of [[2, "A2", 594, false], [3, "A1", 841, true]] as const) {
+    const ask = name(), q = `Paper ${i}\ncall set_page_size {"size":"${size}"}`;
+    holding = true;
+    const a = await in_(x);
+    await a.c.call("chat.reset", {});
+    await a.c.call("chat.send", { text: q, ask });
+    await until(() => held.length).toBe(1);
+    const tab = await in_(y);
+    await back(tab, ask); // the same tab, opened twice
+    if (home) await back(a, ask);
+    await a.c.call("cell.open", { id: y });
+    const other = home ? tab : a;
+    await other.c.call("chat.reset", {});
+    await other.c.call("chat.send", { text: `Beside it ${i}` });
+    await pause(80);
+    other.c.close();
+    await pause(80);
+    release();
+    await until(() => lastOf(q)?.answer, 10_000).toContain(String(wide));
+    expect(lastOf(q)!.ended).toBeUndefined();
+    await until(() => lastOf(`Beside it ${i}`)?.answer).toContain("heard");
+    expect([await width(x), await width(y)]).toEqual([wide, before]);
+  }
+});
+
+it("too many steps, too long, or declined: said as what it is, also when there were some words", async () => {
+  const mei = await open("Mei", meiDevice);
+  await mei.c.call("chat.reset", {});
+  const say = (content: unknown[], stop_reason: string) => (stub.fail = { status: 200, body: { id: "m", type: "message", role: "assistant", model: "claude-sonnet-5-6", content, stop_reason, usage: { input_tokens: 1, output_tokens: 1 } } });
+  const cases: [string, unknown[], string, RegExp][] = [
+    ["Steps", [{ type: "text", text: "Looking." }, { type: "tool_use", id: "t1", name: "get_hotkeys", input: {} }], "tool_use", /isn't finished: Qixi stops the AI after 12 steps/],
+    ["Long", [{ type: "text", text: "Once upon" }], "max_tokens", /isn't finished: it became longer/],
+    ["Declined", [], "refusal", /declined/],
+  ];
+  for (const [q, content, stop, why] of cases) {
+    say(content, stop);
+    mei.events.length = 0;
+    await mei.c.call("chat.reset", {});
+    await mei.c.call("chat.send", { text: q });
+    await until(() => lastOf(q)?.ended, 15_000).toMatch(why);
+    await until(() => mei.events.at(-1)?.type).toBe("done");
+    expect(mei.events.filter((e) => e.type === "error" || e.type === "info").map((e) => (e as { text: string }).text)).toEqual([lastOf(q)!.ended]);
+    expect(!!lastOf(q)!.answer).toBe(q !== "Declined");
+  }
+  stub.fail = undefined;
+});
+
+it("Stop while the service is busy: it isn't asked again", async () => {
+  const mei = await open("Mei", meiDevice);
+  await mei.c.call("chat.reset", {});
+  stub.fail = { status: 529, body: { type: "error", error: { type: "overloaded_error", message: "busy" } } };
+  const before = stub.calls.length;
+  await mei.c.call("chat.send", { text: "Busy" });
+  await until(() => stub.calls.length).toBe(before + 1);
+  await pause(100);
+  await mei.c.call("chat.stop", {});
+  await until(() => lastOf("Busy")?.ended).toMatch(/You stopped/);
+  await pause(1500); // the first wait is one second
+  stub.fail = undefined;
+  expect(stub.calls.length).toBe(before + 1);
 });

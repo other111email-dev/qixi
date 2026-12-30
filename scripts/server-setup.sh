@@ -798,7 +798,7 @@ kbs_elsewhere() {
 }
 # What in the settings folder is the server's own: who may sign in, which knowledge bases there are. As apps/qixi/src/front/own-settings.ts has
 # it (a test compares them). The rest is the shared one's, in config/kbs/shared once Qixi ran with several (Q0144).
-FRONT_FILES=(access.json access-ids.json accounts.json asks.json sign-in-with.json knowledge-bases.json started.json own-keys-left carrying kbs)
+FRONT_FILES=(access.json access-ids.json accounts.json asks.json notices.json sign-in-with.json knowledge-bases.json started.json own-keys-left carrying kbs)
 is_fronts() { local f; for f in "${FRONT_FILES[@]}"; do case "$1" in "$f"|"$f".*) return 0 ;; esac; done; return 1; }
 knows_apart() { [ -f "$OPT/releases/$1/apps/qixi/src/front/own-settings.ts" ]; }
 # one_folder: the shared one's settings back among the server's, for a version that knows one folder only. Qixi is stopped. A process writes in

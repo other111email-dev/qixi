@@ -26,6 +26,8 @@ export * from "./ink/DrawTools.tsx";
 export * from "./chat/chat-store.ts";
 export * from "./chat/commands.ts";
 export * from "./chat/queue.ts";
+export * from "./notices/go-to.ts";
+export { beginNotices } from "./notices/notices.ts";
 export * from "./chat/images.ts";
 export * from "./chat/Markdown.tsx";
 export * from "./lazy-panel.tsx";
@@ -58,6 +60,7 @@ export * from "./ink/across-store.ts";
 export * from "./media/voice.ts";
 export * from "./media/voice-failed.ts";
 export * from "./media/Mic.tsx";
+export * from "./media/NoSpeech.tsx";
 export * from "./media/camera.ts";
 export * from "./media/CameraCapture.tsx";
 // The session map (Zhinü D0078, D0150, D0160; shared in batch 10, D0234).

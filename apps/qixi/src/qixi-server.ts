@@ -22,7 +22,7 @@ import { join, resolve } from "node:path";
 import { kbFile, sendKbFile } from "@niulang/kb";
 import { niulangAddon } from "@niulang/kb/session-addon";
 import { pruneCacheFolders } from "./cache-folders.ts";
-import { APP_POLICY, attachSession, mayReadKbFile, defaultRoots, defaultKb, handleApi, type HostOptions, type Session } from "@zhinu/server";
+import { pagesPolicy, attachSession, mayReadKbFile, defaultRoots, defaultKb, handleApi, type HostOptions, type Session } from "@zhinu/server";
 import { serverMode, type ServerMode } from "@zhinu/server/server-mode";
 import { BUILT, builtFile, cacheControl, NIULANG_BASE, REPO, sendFile, SW_UNREGISTER } from "./built-files.ts";
 import { type EarlyServer, listenEarly, PORT_FALLBACK_CODES } from "./qixi-listen.ts";
@@ -136,7 +136,7 @@ export async function startQixiServer(opts: QixiOptions = {}): Promise<QixiServe
     // So scripts/qixi-server.sh can tell this from an older Zhinü-only server on the same port.
     res.setHeader("x-qixi-server", "1");
     res.setHeader("x-qixi-pages", mode);
-    res.setHeader("content-security-policy", APP_POLICY);
+    res.setHeader("content-security-policy", pagesPolicy(req.headers["user-agent"]));
     // Who may connect (Q0058). The gate has answered for the others already, except for requests that waited for the
     // server to be ready (qixi-listen.ts hands those over directly).
     if (session!.gate!.answers(req, res)) return;

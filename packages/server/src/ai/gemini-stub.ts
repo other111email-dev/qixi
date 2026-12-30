@@ -20,7 +20,7 @@ export interface GeminiStub {
   models: string[];
   /** The next answers, in order; the first that `for` fits is used once, or as often as `times` says. */
   refuse: (Refusal & { for?: (path: string, model: string) => boolean; times?: number })[];
-  /** Answer with this instead, whole. */
+  /** Answer with this instead, whole; a function is asked at each request. */
   say: unknown;
   /** The same, once a tool has answered. */
   sayAfter: unknown;
@@ -87,7 +87,7 @@ export async function stubGemini(port = 0): Promise<GeminiStub> {
     if (empty(body.tools)) return no({ status: 400, code: "INVALID_ARGUMENT", message: "function_declarations[0].parameters.properties: should be non-empty for OBJECT type" });
     const why = wrongIn(body.messages ?? [], signed);
     if (why) return no({ status: 400, code: "INVALID_ARGUMENT", message: why });
-    if (s.say !== undefined) return send(200, s.say);
+    if (s.say !== undefined) return send(200, typeof s.say === "function" ? s.say() : s.say);
     if (s.sayAfter !== undefined && body.messages?.at(-1)?.role === "tool") return send(200, s.sayAfter);
     const r = await fetch(`${ai.compat}/chat/completions`, { method: "POST", headers: { authorization: `Bearer ${key}` }, body: raw });
     const answer = (await r.json()) as { choices?: { message: { tool_calls?: Call[] } }[] };

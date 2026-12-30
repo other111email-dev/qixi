@@ -161,7 +161,7 @@ export interface ChatHost {
   /** Saved transcript to show on open. `ask`: the last question this page sent, before it was loaded again. */
   history(ask?: string): Promise<SavedExchange[]>;
   /** After it (Qixi Q0250): an answer that goes on, or ended while the page was away, comes as a `resume` event; `arrived`: whether the question reached Qixi. */
-  now?(ask?: string, have?: string): Promise<{ arrived?: boolean }>;
+  now?(ask?: string, have?: string): Promise<{ arrived?: boolean; goesOnMs?: number }>;
   slashCommands: SlashCommand[];
   /** Ink the person sends to chat ("what's this?"): pictures cropped round it and its words, one per place. */
   attachInk?(list: ChatAttachment[]): void;

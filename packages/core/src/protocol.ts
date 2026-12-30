@@ -558,8 +558,10 @@ export type ChatEvent =
   | { type: "tool_call"; id: string; name: string; args: unknown }
   | { type: "tool_result"; id: string; text: string; isError: boolean }
   /** `actions` (e12, D0494; optional, additive): buttons under the line, e.g. Make steps, each asking the agent `ask`. */
-  | { type: "info"; text: string; actions?: { label: string; ask: string }[] }
-  | { type: "error"; text: string }
+  /** `short` (Qixi Q0250; additive): why the answer isn't whole, from what runs the model: too many steps, too long, declined. The server says it at the end, as an error. */
+  | { type: "info"; text: string; actions?: { label: string; ask: string }[]; short?: true }
+  /** `goOn` (Qixi Q0210, additive): this AI's day is over; the same chat goes on with this model of the person's own key, at one tap. */
+  | { type: "error"; text: string; goOn?: { model: string; name: string } }
   /** Claude Code asks (Qixi Q0015; additive): a card with the answers; to every window of the person in this chat. */
   | { type: "permission"; request: PermissionRequest }
   /** A card was answered (or Claude Code took the question back: "cancelled"); every window drops its buttons. */
@@ -1227,7 +1229,7 @@ export interface Methods extends SimMethods, CodeMethods, ArduinoMethods, TextEd
    * After `chat.history` (Qixi Q0250; additive): an answer being given in this window's chat, or one that ended while no page was
    * there, comes as a `resume` event, and its next steps as the others. `have`: the `at` of the last exchange shown. `arrived`: whether the question `ask` reached Qixi.
    */
-  "chat.now": { params: { ask?: string; have?: string }; result: { arrived?: boolean } };
+  "chat.now": { params: { ask?: string; have?: string }; result: { arrived?: boolean; /** How long an answer goes on without its page (ms); 0: it ends with it. */ goesOnMs?: number } };
   /**
    * The person's chats (D0315; Qixi Q0019): one list, newest first, the same in every window and app; `query` filters by
    * title, text and the names of the cells a chat touched. `chatIndex`: the list version the client reads

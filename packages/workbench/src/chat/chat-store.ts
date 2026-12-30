@@ -17,7 +17,7 @@ export type ChatItem =
   | { kind: "text"; text: string; actions?: unknown[] }
   | { kind: "tool"; id: string; name: string; args: unknown; result?: { text: string; isError: boolean } }
   /** `again`: the question to ask again, when the answer isn't whole (Qixi Q0250). `files`: pictures went with it, which it doesn't have any more. */
-  | { kind: "info" | "error"; text: string; actions?: unknown[]; again?: { text: string; files?: true }; /** Also in a phone's small talk, which leaves plain notes out. */ shown?: true }
+  | { kind: "info" | "error"; text: string; actions?: unknown[]; again?: { text: string; files?: true }; /** Also in a phone's small talk, which leaves plain notes out. */ shown?: true; /** Another model that goes on with this chat, at one tap (Qixi Q0210). */ goOn?: { model: string; name: string } }
   /** A line across the transcript: the person moved to another design or item while the chat went on (D0447). */
   | { kind: "divider"; text: string }
   /**
@@ -51,6 +51,7 @@ function withEvent(before: ChatItem[], e: ChatEvent): ChatItem[] {
     const i = items.findLastIndex((x) => x.kind === "tool" && x.id === e.id);
     if (i >= 0) items[i] = { ...(items[i] as Extract<ChatItem, { kind: "tool" }>), result: { text: e.text, isError: e.isError } };
   } else if (e.type === "info" && e.actions?.length) items.push({ kind: "info", text: e.text, actions: e.actions });
+  else if (e.type === "error" && e.goOn) items.push({ kind: "error", text: e.text, goOn: e.goOn });
   else if (e.type === "info" || e.type === "error") items.push({ kind: e.type, text: e.text });
   else if (e.type === "permission") {
     if (!items.some((x) => x.kind === "permission" && x.request.id === e.request.id)) items.push({ kind: "permission", request: e.request });
@@ -60,10 +61,10 @@ function withEvent(before: ChatItem[], e: ChatEvent): ChatItem[] {
   }
   return items;
 }
-/** An answer that ended on an error says how to ask again. */
+/** An answer that ended on an error says how to ask again; not when another model goes on with it at one tap. */
 function withAgain(items: ChatItem[]): ChatItem[] {
   const last = items.at(-1), q = items.findLast((x) => x.kind === "user");
-  if (last?.kind !== "error" || last.again || !q) return items;
+  if (last?.kind !== "error" || last.again || last.goOn || !q) return items;
   return [...items.slice(0, -1), { ...last, again: { text: q.text.replace(/^🎤 /, ""), ...(q.attachments?.length ? { files: true as const } : {}) } }];
 }
 
@@ -118,6 +119,8 @@ export interface ChatStore {
   lastSaved?: ChatItem[] | undefined;
   /** The question of an answer that came back (`resume`), and which answer: sent again, it takes its own place. */
   cameBack?: { id: string; at: ChatItem } | undefined;
+  /** How long an answer goes on in Qixi without this page (ms), once it has said so. */
+  goesOnMs?: number | undefined;
   /** Something was asked in this visit (the saved chat is then left alone). */
   sent: boolean;
   /** Counts Claude Code's mode being set from outside this chat (the session map, Qixi Q0087): the chat then reads it again. */
@@ -295,4 +298,16 @@ export function createChatStore(o: { onCodes?: (codes: NonNullable<ChatAttachmen
   // Also while no chat is drawn.
   store.kept = keepChat(store);
   return store;
+}
+
+const GO_ON = "Go on where you stopped: ";
+/**
+ * What another model is told when it goes on (Qixi Q0210): the request, and that part of it may be done. Also when the
+ * model that was to go on did nothing: what the one before it drew still stands, and the bare request would draw it twice.
+ */
+export function goOnWords(items: readonly ChatItem[]): string {
+  const at = items.findLastIndex((x) => x.kind === "user"), asked = items[at];
+  const text = asked?.kind === "user" ? asked.text : "", words = text.startsWith(GO_ON) ? text.slice(GO_ON.length) : text;
+  const begun = text.startsWith(GO_ON) || items.slice(at + 1).some((x) => x.kind === "tool" || x.kind === "text");
+  return !words ? "Go on where you stopped." : begun ? GO_ON + words : words;
 }

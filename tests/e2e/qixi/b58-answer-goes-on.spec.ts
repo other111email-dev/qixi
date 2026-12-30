@@ -103,12 +103,17 @@ const ask = async (p: Page, q: string) => {
   await p.getByRole("button", { name: "Send", exact: true }).tap();
 };
 const shot = async (p: Page, name: string) => void (SHOTS && (await p.screenshot({ path: `${SHOTS}/${name}.png` })));
-const user = (p: Page, q: string) => p.locator(".chat .msg-user", { hasText: q }), said = (p: Page, t: string) => p.locator(".chat .msg-ai", { hasText: t });
+const user = (p: Page, q: string) => p.locator(".chat .msg-user", { hasText: q }),
+  // What stands under the question `q`.
+  after = (p: Page, q: string, what: string, t: string) => user(p, q).locator("xpath=following-sibling::*").filter({ has: p.locator(what) }).filter({ hasText: t }),
+  said = (p: Page, q: string, t: string) => after(p, q, ".msg-ai", t);
 
 for (const [app, url, ready] of [["Zhinü", "/?design=knob-dimmer", '.app[data-design="knob-dimmer"]'], ["the 3D page", "/niulang/", ".phone-conn.conn-live"]] as const)
   test(`asked on a phone, another app, and back: the answer is there, once (${app})`, async () => {
     test.setTimeout(240_000);
     const { p, leave, comeBack } = await phone();
+    // In words of its own: with nothing open the 3D page goes on in the person's newest chat (Q0019), which is the test's before.
+    const box1 = `Make a box in ${app}`, lid = `And a lid in ${app}`, third = `Third thing in ${app}`;
     await p.goto(`${BASE}${url}`);
     await expect(p.locator(ready)).toBeAttached({ timeout: 60_000 });
     await expect(p.locator(".phone-conn.conn-live")).toBeAttached({ timeout: 60_000 });
@@ -116,47 +121,48 @@ for (const [app, url, ready] of [["Zhinü", "/?design=knob-dimmer", '.app[data-d
 
     // Back while it still runs: the question, the tool, "Working…", then the words and nothing twice.
     holding = true;
-    await ask(p, "Make a box\ncall get_hotkeys {}");
+    await ask(p, `${box1}\ncall get_hotkeys {}`);
     await expect.poll(() => held.length).toBe(1);
     letGo();
     await expect.poll(() => held.length, { timeout: 20_000 }).toBeGreaterThan(0);
     await leave();
     await comeBack();
-    await expect(user(p, "Make a box")).toHaveCount(1);
+    await expect(user(p, box1)).toHaveCount(1);
     await expect(p.locator(".chat-thinking")).toBeVisible();
     await expect(p.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
     await expect(box(p)).toHaveValue("");
     await shot(p, `goes-on-running-${app === "Zhinü" ? "zhinu" : "3d"}`);
     release();
-    await expect(said(p, "The tool said:")).toHaveCount(1, { timeout: 20_000 });
+    await expect(said(p, box1, "The tool said:")).toHaveCount(1, { timeout: 20_000 });
     await expect(p.locator(".chat-thinking")).toHaveCount(0);
     await expect(p.locator(".chat .msg-error")).toHaveCount(0);
 
     // Over while the phone was away.
     holding = true;
-    await ask(p, "And a lid");
+    await ask(p, lid);
     await expect.poll(() => held.length).toBe(1);
     await leave();
     release();
     await comeBack();
-    await expect(user(p, "And a lid")).toHaveCount(1);
-    await expect(said(p, "heard: ")).toHaveCount(1, { timeout: 20_000 });
-    await expect(user(p, "Make a box")).toHaveCount(1);
+    await expect(user(p, lid)).toHaveCount(1);
+    await expect(said(p, lid, "heard: ")).toHaveCount(1, { timeout: 20_000 });
+    await expect(user(p, box1)).toHaveCount(1);
 
     // Another tab shows it too, and Stop there stops it; the chat says so, with a way to ask again.
     holding = true;
-    await ask(p, "Third thing");
+    await ask(p, third);
     await expect.poll(() => held.length).toBe(1);
     await leave();
     await comeBack();
     await p.getByRole("button", { name: "Stop", exact: true }).tap();
-    release();
+    // The AI is still held: let go at once, it sometimes had answered before the Stop was there.
     await expect(p.locator(".chat-thinking")).toHaveCount(0, { timeout: 20_000 });
+    release();
     await p.reload();
     await expect(box(p)).toBeEditable({ timeout: 60_000 });
-    await expect(p.locator(".chat")).toContainText("You stopped this answer.");
+    await expect(after(p, third, ".msg-info", "You stopped this answer.")).toBeVisible();
     await shot(p, `goes-on-stopped-${app === "Zhinü" ? "zhinu" : "3d"}`);
     await p.getByRole("button", { name: "Ask again" }).last().tap();
-    await expect(said(p, "Third thing")).toHaveCount(1, { timeout: 20_000 });
+    await expect(said(p, third, third)).toHaveCount(1, { timeout: 20_000 });
     await p.close();
   });

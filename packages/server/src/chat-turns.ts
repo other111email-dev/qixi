@@ -37,6 +37,7 @@ export const ENDED = {
   ai: "This answer isn't finished: which AI answers was changed in the middle of it.",
   newChat: "This answer isn't finished: a new chat was started.",
   stopped: "You stopped this answer.",
+  place: "This answer isn't finished: Qixi couldn't tell any more which cell it was working in.",
   page: "This answer isn't finished: the page it was asked on was closed.",
   nothing: "The AI ended without an answer.",
 } as const;

@@ -1,7 +1,7 @@
 /** The chat's own state: a mode set from the session map (Qixi Q0087) is noticed and adds nothing to the transcript. */
 import { expect, it } from "vitest";
 import type { ChatEvent, PermissionRequest } from "@zhinu/core";
-import { type ChatItem, createChatStore } from "./chat-store.ts";
+import { type ChatItem, createChatStore, goOnWords } from "./chat-store.ts";
 
 it("a mode set elsewhere is counted and told; the transcript and a running answer stay as they were", () => {
   const store = createChatStore();
@@ -109,4 +109,15 @@ it("an answer that ended on an error offers its question again; one with picture
   say({ type: "error", text: "Limit" });
   say({ type: "done" });
   expect(s.items.at(-1)).toMatchObject({ again: { text: "this", files: true } });
+  // Another model can go on: that is offered, not to ask the one whose day is over again.
+  const goOn = { model: "m", name: "M" };
+  say({ type: "resume", id: "b", question: "box", events: [{ type: "error", text: "Day over", goOn }], running: false, ended: "This answer isn't finished: Day over" });
+  expect(s.items.at(-1)).toEqual({ kind: "error", text: "Day over", goOn });
+});
+
+it("another model is told that the request may be begun, also when the one before it did nothing (Q0210)", () => {
+  const user = (text: string) => ({ kind: "user" as const, text }), over = { kind: "error" as const, text: "limit" };
+  expect(goOnWords([user("draw a light"), over])).toBe("draw a light");
+  expect(goOnWords([user("draw a light"), { kind: "text", text: "R1 is there" }, over])).toBe("Go on where you stopped: draw a light");
+  expect(goOnWords([user("Go on where you stopped: draw a light"), over])).toBe("Go on where you stopped: draw a light");
 });

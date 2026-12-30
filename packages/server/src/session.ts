@@ -123,9 +123,14 @@ import { compareConnectivity, toSimpleNets, exportNetlist, importAltium, importK
 import { isAbsolute, join } from "node:path";
 import { AiHost } from "./ai/host.ts";
 import { programHandlers } from "./ai/programs.ts";
+import { ConnectHost } from "./connect/host.ts";
+import { connectFor, saidByQixi } from "./connect/offer.ts";
 import { ServerPage } from "./server-page.ts";
 import { backupFolder, backupsState } from "./backups/folder.ts";
-import { ChatHost, type ChatRoute, checkAttachments, readAttachment, saveAttachments, sentTo } from "./chat.ts";
+import { answersTold } from "./notices/answer-news.ts";
+import type { NoticeSink } from "./notices/notices.ts";
+import { drew } from "./notices/words.ts";
+import { CHAT_OF, ChatHost, type ChatRoute, checkAttachments, readAttachment, saveAttachments, sentTo } from "./chat.ts";
 import { AskedStore, askedKey, ENDED, goesOnMs, isAsk, MOST_AWAY, type Turn, Turns } from "./chat-turns.ts";
 import { ChatWindowLog, forReading, oneLine, windowHandle, windowsContext } from "./chat-windows.ts";
 import { FollowedChats, focusLine, placeKey, type Where, whereOf } from "./chat-focus.ts";
@@ -477,6 +482,8 @@ interface Client {
    * Otherwise its first design.open, arriving after the person clicked elsewhere, would pull agents onto it.
    */
   scoped?: boolean;
+  /** Only on a record of a window (Q0250, `takeOver`): what its app showed then. */
+  shows?: { id: string; label: string } | undefined;
   /** The Plot windows this page reported (Zhinü D0505, `plot.windows`), and when. */
   plotWindows?: { list: PlotWindowInfo[]; at: number };
 }
@@ -993,6 +1000,9 @@ export class Session {
   readonly gate: Gate | undefined;
   /** What each person may use (Q0059): server mode only. */
   readonly limits: Limits | undefined;
+  /** Where notifications are told (Q0260). */
+  private notices: NoticeSink | undefined;
+  private answerNews: ReturnType<typeof answersTold> | undefined;
   /** Where designs are saved; undefined = don't save (D0029). */
   private workspace: string | undefined;
   /** Lab bench (D0116): simulated instruments and hardware actions waiting for approval; started only while the add-on is on (D0127). */
@@ -1053,6 +1063,8 @@ export class Session {
   }
   /** Shared rooms in the Chat window (Q0122). */
   private rooms?: Rooms;
+  /** People's own computers whose AI answers in their chats (Q0270). */
+  readonly connected: ConnectHost;
   /** A request with a watch token (Q0124); without rooms there is none that is right. */
   watching(res: ServerResponse, token: string): void {
     if (this.rooms) this.rooms.watches.answer(res, token);
@@ -1109,6 +1121,7 @@ export class Session {
         return { who, url: `${at}${ROOM_WATCH_PATH}`, ...(far === undefined ? { local: true as const } : {}) };
       },
       tell: (room) => this.broadcast("rooms", { room }),
+      called: (to, by, room, agent) => { if (to.person !== undefined) this.notices?.tell({ person: to.person, kind: agent ? "asks" : "called", ...(agent ? { what: "agent" as const } : {}), who: by, room }); },
       mayKnowTask: (task, w) => this.sharedTasks().mayKnow(task, w),
     }));
   }
@@ -1513,7 +1526,7 @@ export class Session {
     // Someone signed in never plays into another person's window (Q0058); an agent that says no person: any here.
     const here = among.map((id) => this.clients.get(id)).filter((c): c is Client => c?.actor?.kind === "human" && (person ? c.actor.id === person : !this.signedIn(a)));
     let lead: Client | undefined = a;
-    for (let k = 0; k < 5 && lead && !here.includes(lead); k++) lead = lead.follow ? this.clients.get(lead.follow) : undefined;
+    for (let k = 0; k < 5 && lead && !here.includes(lead); k++) lead = lead.follow ? this.clients.get(this.nowIn(lead.follow)) : undefined;
     const c = lead && here.includes(lead) ? lead : here.sort((x, y) => y.active - x.active)[0];
     if (!c) return { delivered: 0 };
     this.send(c, { event: "play", data: { ...data, by: a.actor } });
@@ -1567,9 +1580,10 @@ export class Session {
   /** `rpcUrl`: this session's WebSocket address, once known (for agents started as separate processes). */
   /** `parts`: part search options (the desktop app's OS keychain, D0101; tests: mock endpoints). */
   /** `addons`: add-ons from the host (D0224 §1, D0225), gated like the built-in ones. */
-  constructor(roots: DesignRoots, opts: { configDir?: string; rpcUrl?: () => string | undefined; workspace?: string; parts?: Omit<PartSearchOptions, "configDir">; addons?: HostAddon[]; jobs?: JobRunner; kbWatch?: boolean; gate?: Gate; limits?: Limits } = {}) {
+  constructor(roots: DesignRoots, opts: { configDir?: string; rpcUrl?: () => string | undefined; workspace?: string; parts?: Omit<PartSearchOptions, "configDir">; addons?: HostAddon[]; jobs?: JobRunner; kbWatch?: boolean; gate?: Gate; limits?: Limits; notices?: NoticeSink } = {}) {
     this.gate = opts.gate;
     this.limits = opts.limits;
+    this.notices = opts.notices;
     if (opts.gate) opts.gate.onChange = () => this.endSignedOut();
     if (opts.gate) opts.gate.onAsking = (waiting) => this.broadcast("joinAsks", { waiting });
     this.kbFileListeners.push((path) => this.layoutEd.fileChanged(path)); // F2 (e17): layout.jsonl reloads after a conflict is decided
@@ -1612,25 +1626,43 @@ export class Session {
     this.chat.idOf = (person) => (this.gate?.signIn ? rightsOf(this.gate.store.named(person)) : undefined);
     // …with the rights of the person whose window it answers (Q0079), never the server's own: its connection carries
     // the window's sign-in, so each call is held to that person's level and limits, and ends when they are signed out.
-    this.chat.socketFor = (win) => memorySocket((ws) => {
+    this.chat.socketFor = (win, now) => memorySocket((ws) => {
       const c = this.at(win);
-      if (!c) return this.refuse(ws);
+      if (!c) return this.endAnswer(now, ENDED.place), this.refuse(ws);
       this.connect(ws, { inProcess: true, ...(c.access ? { access: c.access } : {}) });
     });
-    this.chat.dropped = (win) => {
-      this.ai.forget(win);
+    this.chat.dropped = (win, chat) => {
+      this.ai.forget(chat);
       // Whatever ended it: what it had said is saved and said now, not when the AI has noticed.
       const t = this.turns.of(win);
       if (t) this.over(t, ENDED.ai);
       this.letGo(win);
     };
+    // Notifications (Q0260): only for people who sign in. The window may be away, its chat still known by the answer.
+    if (this.notices) {
+      const told = (this.answerNews = answersTold(this.notices));
+      this.chat.asked = ({ window, person, ai }) => {
+        const t = this.turns.of(window), c = this.at(window), cell = c && this.ownHome(c)?.cell;
+        told.asks(t?.who ?? this.gate?.store.personId(person), ai, { chat: t?.chat.id ?? this.chatCurrent.get(window)?.id, cell: typeof cell === "string" ? cell : undefined });
+      };
+    }
+    this.connected = new ConnectHost({
+      person: (link) => (this.gate?.signIn && this.gate.store.isComputer(link) ? this.gate.standing({ via: "key", device: link })?.person : undefined),
+      offered: connectFor(),
+      has: (person) => !!this.gate?.store.programs(person).some((p) => p.computer),
+      changed: (person) => {
+        for (const c of this.clients.values()) if (!c.info.inProcess && c.actor?.kind === "human" && samePerson(c.actor.id, person)) this.send(c, { event: "ai", data: null });
+      },
+    });
     this.ai = new AiHost({
+      connect: this.connected,
       configDir: opts.configDir ?? process.env.ZHINU_CONFIG_DIR ?? join(homedir(), ".config", "zhinu"),
       box: opts.parts?.secretBox,
       window: (id) => {
-        const c = this.at(id), now = c && this.standing(c);
+        // A chat's calls are made as the window it was asked in, with that device's own keys, until the answer is over (Q0250).
+        const c = this.at(this.chat.placeOf(id) ?? id), now = c && this.standing(c);
         const person = now?.person ?? (c?.actor?.kind === "human" ? c.actor.id : undefined);
-        return c && now && person !== undefined && !c.info.inProcess ? { id, person, level: now.level, device: c.access?.device, who: this.gate?.signIn ? this.named(c, person) : undefined } : undefined;
+        return c && now && person !== undefined && !c.info.inProcess ? { id, person, level: now.level, device: c.access?.device, browser: c.access?.via === "device" && !c.access.device?.startsWith("app-") && !!this.gate?.store.mayAnswer(c.access.device!), who: this.gate?.signIn ? this.named(c, person) : undefined } : undefined;
       },
       people: () => {
         // Without sign-in the list says nothing about who is here; the app's own window isn't on it (store.ts).
@@ -1653,7 +1685,7 @@ export class Session {
       const d = this.gate?.store.byDevice(device);
       return d && personKey(d.person);
     };
-    this.chat.routeOf = (win) => this.ai.route(win);
+    this.chat.routeOf = (win, chat) => this.ai.route(win, chat);
     this.chat.whyNone = (win) => this.ai.whyNone(win);
     this.chat.programsFor = (win) => this.isOwner(win);
     this.chat.onServer = !!this.gate?.server;
@@ -1964,6 +1996,7 @@ export class Session {
       console.error(`Qixi: couldn't end what people who left had going on: ${(e as Error).message}`);
     }
     this.forgetRemoved();
+    this.connected.look();
     try {
       this.ai.prune((id) => !!this.gate?.store.byDevice(id));
     } catch (e) {
@@ -2572,7 +2605,7 @@ export class Session {
       // Its answer goes on without it for a while (Q0250); else the window is gone: a mode chosen in it can never be used again (batch 41 s3).
       if (!this.goesOnWithout(client)) {
         this.endAnswer(client.id, this.standing(client) ? ENDED.page : ENDED.signedOut);
-        if (!this.away.has(client.id)) this.forgetWindow(client.id);
+        this.forgetWindow(client.id);
       }
       this.map.drop(client.id);
       this.map.changed();
@@ -2743,7 +2776,7 @@ export class Session {
     const of = (x: Client): Methods["window.target"]["result"] => {
       const a = this.appAddon(x);
       if (a) {
-        const it = a.chatHome?.(x.id);
+        const it = x.shows ?? a.chatHome?.(x.id);
         return { app: a.manifest.app ?? x.app!, window: windowHandle(x.id), ...(it ? { item: { id: it.id, title: it.label } } : {}) };
       }
       const d = this.designIdOf(x);
@@ -2795,6 +2828,11 @@ export class Session {
       const bytes = person === undefined ? 0 : Buffer.byteLength(raw), most = this.limits?.settings.uploadBytes ?? 0;
       if (bytes > most) throw new Error(`That is ${(bytes / 1024 / 1024).toFixed(1)} MB: this server's owner allows ${(most / 1024 / 1024).toFixed(1)} MB at a time`);
       if (msg.method !== "hello" && !client.actor) throw new Error('Say "hello" with your actor first');
+      // The chat's agent, and nobody knows any more in which cell: never in another one (Q0250).
+      if (client.follow && !this.at(client.follow)) {
+        const chat = this.chat.workingIn(client.follow);
+        if (chat !== undefined) throw (this.endAnswer(chat, ENDED.place), new Error(ENDED.place));
+      }
       const h = this.handlerFor(client, msg.method, msg.params);
       if (ACTIVE.has(msg.method) && !client.scoped) client.active = Date.now();
       let result: unknown;
@@ -2858,6 +2896,7 @@ export class Session {
     this.labHost?.close();
     this.sharedLab?.close();
     this.rooms?.close("away");
+    this.connected.close();
     this.tasks?.close();
     this.features.close();
     this.sharedLibrary.close();
@@ -2995,8 +3034,9 @@ export class Session {
   /** What ends each answer that is being given: saves it as far as it came and tells its pages. */
   private readonly ending = new WeakMap<Turn, () => void>();
   /**
-   * Windows whose answer goes on without them: the connection as it was, so that who asks, where and with which rights stay
-   * what they were. `to`: the window that shows it since its person came back; the agent works on in the old one's place until the answer is over.
+   * Where answers work whose page is gone, or gave them to another page: the connection as it was, so that who asks, where and with which rights
+   * stay what they were until the answer is over. `to`: the window that shows it now. By the gone window's id, or, when that window is still there and may
+   * ask something else, by a name of its own (`takeOver`): never by the id of a connection that is open, or two answers would share one entry.
    */
   private readonly away = new Map<string, { client: Client; level: AccessLevel | undefined; timer?: ReturnType<typeof setTimeout>; to?: string }>();
 
@@ -3026,8 +3066,8 @@ export class Session {
       a.timer = setTimeout(() => this.endAnswer(c.id, ENDED.time(this.goesOnMs)), this.goesOnMs);
       a.timer.unref();
       // Windows opened and closed again don't add up.
-      const theirs = [...this.away].filter(([id, x]) => x.to === undefined && !this.clients.has(id) && this.turns.of(id)?.person === t.person && this.turns.of(id)?.who === t.who);
-      for (const [id] of theirs.slice(0, Math.max(0, theirs.length - MOST_AWAY))) this.endAnswer(id, ENDED.many);
+      const theirs = this.turns.running().filter((x) => !this.clients.has(x.window) && samePerson(x.person, t.person));
+      for (const x of theirs.slice(0, Math.max(0, theirs.length - MOST_AWAY))) this.endAnswer(x.window, ENDED.many);
     }
     return true;
   }
@@ -3037,11 +3077,21 @@ export class Session {
     const from = t.window, old = this.at(from);
     if (from === c.id || !old) return;
     if (this.chat.hasConversation(c.id)) this.chat.drop(c.id); // a finished one: it goes on from the saved chat when it is opened again
-    const a = this.away.get(from) ?? { client: old, level: this.standing(old)?.level };
-    clearTimeout(a.timer);
-    delete a.timer;
-    a.to = c.id;
-    this.away.set(from, a);
+    const a = this.away.get(from);
+    if (a) {
+      clearTimeout(a.timer);
+      delete a.timer;
+      a.to = c.id;
+    } else if (this.chat.placeIn(from) === from) {
+      // It was asked there, and that page is still open: it may go to another cell or ask something else, this answer stays where it is.
+      const place = `asked-${randomUUID()}`, shows = this.appAddon(old)?.chatHome?.(from);
+      this.away.set(place, { client: { ...old, ...(shows ? { shows: { id: shows.id, label: shows.label } } : {}) }, level: this.standing(old)?.level, to: c.id });
+      for (const x of this.clients.values()) if (x.follow === from && x.actor?.kind === "agent") x.follow = place;
+      for (const [agent, w] of this.agentWindows) if (w === from) this.agentWindows.set(agent, place);
+      this.chat.workIn(from, place);
+    }
+    // Straight to the window it is in now: the one between may ask something of its own, and go.
+    for (const x of this.away.values()) if (x.to === from) x.to = c.id;
     this.chat.move(from, c.id, proved);
     t.window = c.id;
     t.readers.delete(c.id);
@@ -3067,7 +3117,7 @@ export class Session {
     this.ending.get(t)?.();
   }
 
-  /** Its answer is over: agents that worked in the old window's place are in the new one's. */
+  /** Its answer is over: agents that worked in the old window's place are in the new one's, and nothing is kept of the old one. */
   private agentsMove(window: string): void {
     for (const id of this.away.keys()) {
       if (id === window || this.nowIn(id) !== window) continue;
@@ -3076,19 +3126,24 @@ export class Session {
       for (const [agent, w] of this.agentWindows) if (w === id) this.agentWindows.set(agent, window);
       this.announce(before);
     }
+    this.chat.workIn(window, window);
+    this.letGo(window);
   }
 
   /** The conversation is over: nothing is kept of the windows it was in before. */
   private letGo(window: string): void {
     const gone = [...this.away.keys()].filter((id) => this.nowIn(id) === window);
     if (!gone.length) return;
+    const were = new Set(gone.map((id) => this.away.get(id)!.client.id));
     for (const id of gone) clearTimeout(this.away.get(id)!.timer);
     for (const id of gone) this.away.delete(id);
-    for (const id of gone) if (!this.clients.has(id)) this.forgetWindow(id);
+    for (const id of were) this.forgetWindow(id);
     this.release();
     this.map.changed();
   }
+  /** Unless it is open, or an answer still works in its place. */
   private forgetWindow(id: string): void {
+    if (this.clients.has(id) || [...this.away.values()].some((a) => a.client.id === id)) return;
     this.chatLog.drop(id);
     this.chatCurrent.delete(id);
     this.chatConv.delete(id);
@@ -3115,7 +3170,7 @@ export class Session {
     if (!mine.length) return undefined;
     const isIt = (t: Turn) => key !== undefined && t.asked === key;
     let of = mine;
-    if (chosen) of = mine.filter((t) => t.window === c.id || (t.chat.id === chosen.id && (t.chat.dir === undefined || chosen.dir === undefined || t.chat.dir === chosen.dir)));
+    if (chosen) of = mine.filter((t) => (t.running && t.window === c.id) || (t.chat.id === chosen.id && (t.chat.dir === undefined || chosen.dir === undefined || t.chat.dir === chosen.dir)));
     else {
       const cur = this.currentChat(c), here = placeKey(this.whereKnown(c)), homes = this.chatHomes(c);
       // One that was seen already only for the page that asked it, loaded again where it was asked.
@@ -3427,7 +3482,7 @@ export class Session {
   /** The window that chats: a person's own connection, or (an agent) the window it follows. */
   private chatWindowOf(c: Client): Client {
     const w = this.ownWindow(c);
-    return (w && this.at(w)) || c;
+    return (w && this.at(this.nowIn(w))) || c;
   }
 
   /**
@@ -3614,6 +3669,23 @@ export class Session {
       console.warn(`Qixi: ${cell} is made, but couldn't be added to the person's Workspace list: ${(e as Error).message}`);
     }
     if (shown?.window === false) for (const c of this.windowsOf(person)) this.send(c, { event: "agentMade", data: { cell, title, by: client.actor } });
+  }
+
+  /**
+   * A chat's agent made a part: it opens in 3D in the window it was asked in, as `create_cell` opens a schematic there, and
+   * is in the Workspace (Q0210). Not for a program outside the page, which may be busy while the person does something
+   * else (Q0121). Answers what to add to the tool's words.
+   */
+  private showMade(client: Client & { actor: Actor }, id: string): string {
+    // The page that shows the chat now; none while nobody is there (Q0250).
+    const up = (c: Client | undefined) => (c?.follow ? this.clients.get(this.nowIn(c.follow)) : undefined), cell = this.cellsNow().find((c) => c.id === id);
+    let page = up(client);
+    for (let k = 0; k < 4 && page?.follow; k++) page = up(page); // an agent started by an agent
+    if (!cell || !client.follow) return "";
+    if (!page || page.actor?.kind !== "human" || (page.app && page.app !== "zhinu")) return `\nNot opened for the person: ${cell.title} is in the knowledge base, no page of theirs could show it by itself.`;
+    this.madeByAgent(client, cell.id, cell.title, undefined);
+    this.send(page, { event: "tab", data: { tab: "3d", cell: cell.id, title: cell.title, by: client.actor } });
+    return `\nOpened in the person's 3D window: ${cell.title}.`;
   }
 
   /** The person's own pages, without the connections of single windows inside them (D0456). */
@@ -4013,7 +4085,7 @@ export class Session {
     if (actor.kind !== "agent") return undefined;
     const w = this.agentWindows.get(actor.id);
     if (!w) return this.agentChats.get(actor.id);
-    const cur = this.chatCurrent.get(w);
+    const cur = this.chatCurrent.get(this.nowIn(w));
     const key = cur ? `chat:${cur.dir ?? ""}#${cur.id}` : `window:${w}`;
     this.agentChats.set(actor.id, key);
     return key;
@@ -4125,7 +4197,10 @@ export class Session {
   }
 
   private handlers: { [M in CoreMethod]: Handler<M> } = {
-    hello: async (p, client) => {
+    hello: async (said0, client) => {
+      // The chat's own agent says which chat it works for (chat.ts): it follows the window that was asked in.
+      const p = typeof said0.follow === "string" && said0.follow.startsWith(CHAT_OF) ? { ...said0, follow: this.chat.placeOf(said0.follow) } : said0;
+      if (p !== said0 && !p.follow) throw new Error("The chat this agent worked for is over");
       if (!PROTOCOLS_ACCEPTED.includes(p.protocol)) throw new Error(`Protocol ${p.protocol} not supported (server speaks ${PROTOCOL})`);
       // Every change must name its actor; agents must say which model and provider they are (D0016).
       const actor = Actor.safeParse(p.actor);
@@ -4150,7 +4225,7 @@ export class Session {
       // Whose computer this is: not for a device of someone else.
       const hum = client.access?.device ? undefined : this.defaultHuman();
       // Which design it is on (D0189): a window it follows, a design of its own, or (an agent) its person's latest window.
-      if (typeof p.follow === "string" && p.follow) client.follow = this.turns.running().some((t) => t.window === this.nowIn(p.follow!)) ? p.follow : this.nowIn(p.follow);
+      if (typeof p.follow === "string" && p.follow) client.follow = p === said0 ? this.nowIn(p.follow) : p.follow;
       if (client.actor.kind === "agent" && client.follow) this.agentWindows.set(client.actor.id, client.follow);
       if (p.scoped === true) client.scoped = true;
       // `cell` (zhinu/v4, D0472); `design` is its old name, still accepted.
@@ -6078,7 +6153,8 @@ export class Session {
       const line = focusLine(where, last);
       const told = this.chat.hasConversation(client.id) ? this.chatFocusSent.get(client.id) : undefined;
       const switched = !!last && !!placeKey(last) && !!placeKey(where) && placeKey(last) !== placeKey(where);
-      const modelText = line && (base !== told || switched) ? `${line}\n\n${text}` : text;
+      // To the AI on their own computer only what they typed (Q0270).
+      const modelText = !ai.own && line && (base !== told || switched) ? `${line}\n\n${text}` : text;
       const whereSaved = { ...(where.design ? { design: where.design } : {}), ...(where.item ? { item: where.item } : {}), ...(where.place ? { place: where.place } : {}), ...(where.window ? { window: where.window } : {}) };
       const recap = history.slice(-8).map((x) => `${x.by}: ${x.question}${(x.attachments ?? []).map((t) => (t.text ? ` [showed: ${t.text}]` : "")).join("")}\nAssistant: ${x.answer.slice(0, 600)}`).join("\n\n").slice(-4000);
       // Stats and wires for the session map (D0078): no content, only that something passed.
@@ -6088,11 +6164,13 @@ export class Session {
       const owned = client.owned, asker = me.id; // who asked, though they may be removed before the answer comes
       const asked = isAsk(ask) ? askedKey(ask) : undefined;
       let failed: string | undefined;
+      /** What a program on somebody's computer says is theirs alone (Q0270): shown to them, in no file and not on the session map. */
+      let ownWhy: string | undefined;
       let chatDir: string | undefined;
       // The answer as it stands, for the pages that show it: this one, or one its person comes back with (Q0250).
       if (this.chat.windowState(client.id)?.running || this.turns.of(client.id)) throw new Error("Still answering the previous message");
       const turn = this.turns.start({ person: me.name, who: asker, window: client.id, chat: { id: target.id, ...(target.dir ? { dir: target.dir } : {}), ...(target.fresh ? { fresh: true } : {}) }, place: placeKey(where), question: text, attachments: [...attachments], asked });
-      let model = "", isOver = false;
+      let model = "", isOver = false, answers = () => model;
       const say = (e: ChatEvent) => {
         this.turns.record(turn, e);
         this.toPages(turn, e);
@@ -6101,9 +6179,13 @@ export class Session {
         // It was ended here already: what still comes is too late, and saved nowhere.
         if (isOver) return;
         if (data.type === "done") return end();
-        say(data);
+        if (!(data.type === "info" && data.short)) say(data); // the end says it
         if (data.type === "tool_call") this.map.pulse("model:chat.cmd->agent:chat.in");
-        if (data.type === "error") failed = data.text;
+        if (data.type === "error") {
+          failed = data.text;
+          if (ai.own) ownWhy = saidByQixi(data.text);
+        }
+        if (data.type === "info" && data.short) turn.why ??= data.text;
         if (data.type === "info" && /can't see images/.test(data.text)) this.map.visionRefused(statKey);
         if (data.type === "text") answer.push(data.text);
         if (data.type === "tool_call") tools.push(data.name);
@@ -6120,9 +6202,10 @@ export class Session {
       const end = () => {
         if (isOver) return;
         isOver = true;
-        this.map.turn(statKey, Date.now() - started, failed);
+        this.map.turn(statKey, Date.now() - started, ownWhy !== undefined ? "Their computer gave no answer" : failed);
+        model = answers();
         // Never an empty answer without a word (Q0250).
-        if (turn.why === undefined && failed !== undefined) turn.why = `This answer isn't finished: ${failed}`;
+        if (turn.why === undefined && failed !== undefined) turn.why = `This answer isn't finished: ${ownWhy ?? failed}`;
         else if (turn.why === undefined && !answer.join("").trim() && !cards.length) say({ type: "error", text: (turn.why = ENDED.nothing) });
         else if (turn.why !== undefined && turn.why !== ENDED.stopped && turn.why !== ENDED.newChat) say({ type: "error", text: turn.why });
         const ended = turn.why, unseen = ![turn.window, ...turn.readers].some((id) => this.clients.has(id));
@@ -6161,6 +6244,8 @@ export class Session {
         this.turns.end(turn, unseen, saved ? (saved.attachments ?? []) : undefined);
         this.toPages(turn, { type: "done" });
         this.askedStore.done(turn.id);
+        // Its chat by the answer itself: what the window knew of it may be gone with the window.
+        toldOver?.(ended === ENDED.stopped || ended === ENDED.newChat || ended === ENDED.signedOut ? "stopped" : ended !== undefined ? "failed" : drew(tools) ? "drawing" : "done", { chat: turn.chat.id, cell: onCell });
         // The window's own log, for the person's other chats (D0291): saved or not (a test design, no workspace).
         {
           const entry = saved ?? { at: host.now(), by: client.actor.id, model, question: text, answer: answer.join("\n\n"), tools, ...(cards.length ? { cards } : {}), ...(permissions.length ? { permissions } : {}), ...(attachments.length ? { attachments: attachments.map((a) => ({ ...(a.title ? { title: a.title } : {}), ...(a.kind ? { kind: a.kind } : {}), ...(a.id ? { id: a.id } : {}) })) } : {}) };
@@ -6171,13 +6256,16 @@ export class Session {
         else this.agentsMove(turn.window);
       };
       this.ending.set(turn, end);
+      const toldOver = this.answerNews?.began(asker);
       try {
         this.chat.send(client.id, client.actor, modelText, on, recap || undefined, attachments, (u) => this.map.usage(statKey, u), resumeKey);
       } catch (e) {
         this.turns.forget(turn); // it never began
+        toldOver?.("stopped", {});
         throw e;
       }
-      model = this.chat.modelOf(client.id);
+      answers = this.chat.modelIn(client.id);
+      model = answers();
       const kept = target.dir ?? home?.dir;
       if (this.workspace && kept) try {
         this.askedStore.put(turn.id, { kb: this.workspace, at: host.now(), person: me.name, ...(asker !== undefined ? { who: asker } : {}), model, question: text, ...(asked ? { asked } : {}), dir: relKey(this.workspace, kept), chat: target.id, ...(app ? { app } : {}), ...whereSaved, ...(onCell ? { cell: onCell } : {}) });
@@ -6199,7 +6287,7 @@ export class Session {
     },
     "chat.now": (p, client) => {
       this.sayCutOff();
-      const ask = isAsk(p?.ask) ? p.ask : undefined, t = this.turnFor(client, ask);
+      const ask = isAsk(p?.ask) ? p.ask : undefined, t = this.turnFor(client, ask), goesOn = { goesOnMs: this.goesOnMs };
       if (t?.running) {
         // The page that asked, by the name only it knows, has the chat at once: its old connection may not be known to be gone.
         const proved = ask !== undefined && t.asked === askedKey(ask);
@@ -6207,13 +6295,13 @@ export class Session {
           if (!this.turns.of(client.id) && (proved || !this.clients.has(t.window))) this.takeOver(t, client, proved);
           else t.readers.add(client.id);
         }
-      } else if (t && !t.unseen && !(t.savedAt !== undefined && t.savedAt > (p?.have ?? "") && Date.now() - t.over! < 60_000)) return ask ? { arrived: true } : {};
+      } else if (t && !t.unseen && !(t.savedAt !== undefined && t.savedAt > (p?.have ?? "") && Date.now() - t.over! < 60_000)) return ask ? { arrived: true, ...goesOn } : goesOn;
       if (t) {
         delete t.unseen;
         // As an event, so that it stands before every step that follows.
         this.send(client, { event: "chat", data: { type: "resume", id: t.id, question: t.question, ...(t.saved ? (t.saved.length ? { saved: t.saved } : {}) : t.attachments.length ? { attachments: t.attachments } : {}), events: t.events, running: t.running, ...(t.savedAt !== undefined && t.savedAt === p?.have ? { instead: true } : {}), ...(!t.running && t.why !== undefined ? { ended: t.why } : {}) } });
       }
-      return ask ? { arrived: this.arrived(client, ask) } : {};
+      return ask ? { arrived: this.arrived(client, ask), ...goesOn } : goesOn;
     },
     // A folder of chats per design / item / knowledge base (D0315): list, reopen, rename, delete to the trash.
     // Chat index v4 (Qixi Q0019): one list, chats named by id; a window from before it is told to reload.
@@ -6271,7 +6359,7 @@ export class Session {
       return null;
     },
     // A person's other chat windows (D0290) and reading their recent exchanges (D0291): their own only, read-only.
-    "chat.windows": (_p, client) => this.chatWindows(personOf(client.actor), this.ownWindow(client)),
+    "chat.windows": (_p, client) => this.chatWindows(personOf(client.actor), this.chatWindowOf(client).id),
     "chat.recent": ({ window, cell, design, kb, item, limit }, client) => this.chatRecent(client, { window, design: cell ?? design, kb, item, limit }),
     "chat.attachment": ({ path }, client) => {
       // From the chat the window shows (D0315), else its homes (an older message's picture).
@@ -6487,9 +6575,10 @@ export class Session {
         call: (m, p) => this.invoke(client, m, p) as never,
         project: async () => this.as(client, () => this.engine?.state),
       };
+      const at = parsed.data as { cell?: unknown; item?: unknown }, cell = at.cell ?? at.item, fresh = typeof cell === "string" && client.actor.kind === "agent" && !this.cellsNow().some((c) => c.id === cell);
       try {
         const out = await t.run(parsed.data as never, ctx);
-        const text = typeof out === "string" ? out : out.text;
+        const text = (typeof out === "string" ? out : out.text) + (fresh ? this.showMade(client, cell) : "");
         return { text: note ? `${note}\n${text}` : text, isError: false }; // host add-ons' tools return words (pictures: D0308 core tools only)
       } catch (e) {
         return { text: `Error: ${(e as Error).message}`, isError: true };

@@ -10,7 +10,7 @@ import { useZhinu } from "./context.tsx";
 import { mainLayoutWindow, openWindows } from "./cell-scope.tsx";
 import { pillsInWords } from "./find-pills.ts";
 import { can } from "./role.ts";
-import { AiChoiceList, aiName, cantAnswer, CHOOSE, noAiWords, looksOnly, phoneLayout, beginTalk, CameraCapture, Chat, isOwner, useChatAi, type ChatItem, deliverRelease, finishTalk, Markdown, MicButton, plainError, talkAutoSend, ModelSettingsForm, type ShownAttachment, type SlashCommand, touchScreen, useAttachmentSrc, useTalkKey, useVoice, voiceFailed, useWebcam } from "@qixi/workbench";
+import { AiChoiceList, aiName, cantAnswer, CHOOSE, noAiWords, looksOnly, phoneLayout, beginTalk, CameraCapture, Chat, isOwner, useChatAi, useNoSpeech, type ChatItem, deliverRelease, finishTalk, Markdown, MicButton, plainError, talkAutoSend, ModelSettingsForm, type ShownAttachment, type SlashCommand, touchScreen, useAttachmentSrc, useTalkKey, useVoice, voiceFailed, useWebcam } from "@qixi/workbench";
 import { EDIT_ACTIONS, type EditAction, type Keymap, type ReleaseCells, releaseCellsFor, showCombo, STEP_CARD_RE, subjectTitle } from "@zhinu/core";
 import { CameraScan, UnitChip } from "./unit/UnitChip.tsx";
 import { unitCodeOf } from "./unit/chat-scan.ts";
@@ -53,7 +53,7 @@ function welcome(km: Keymap, voice = false, needsModel = false, o: { noAi?: stri
       "",
       "- tap to select · one finger to pan · pinch to zoom",
       "- **＋ Part** · **Wire** · **Label** · **⚠ Check** (electrical rules)",
-      ...(needsModel ? ["", "**To chat with me, first choose a model:** tap the model under the message box. The toolbar works without one."] : o.noAi ? ["", o.noAi] : []),
+      ...(needsModel ? ["", "**To chat with me, first choose a model:** tap **Choose AI** beside the message box. The toolbar works without one."] : o.noAi ? ["", o.noAi] : []),
       "",
       "I can also do edits for you: *“add a 10k pull-up on R3”*, *“check the design”*, *“export this to KiCad”*.",
       "",
@@ -161,8 +161,10 @@ export function ChatPanel() {
     w.qixiTalkTest = { start: () => beginTalk(async () => undefined), release: (text: string, words?: SpokenWord[]) => releaseLive.current(async () => ({ text, ...(words ? { words } : {}) })) };
     return () => void delete w.qixiTalkTest;
   }, []);
+  const noSpeech = useNoSpeech(client, voiceOk, keymap.talk);
   const startVoice = (): Promise<void> => {
     const v = voiceOk;
+    if (noSpeech.device) return Promise.resolve(noSpeech.tell());
     if (v && !v.available) {
       store.set([...store.items, { kind: "info", text: `🎤 ${v.error ?? "Voice is off."} ${v.hint ?? ""}`.trim() }]);
       return Promise.resolve();
@@ -380,7 +382,7 @@ export function ChatPanel() {
           <PhotoWithMarks key={i} client={client} src={photoSrc(all, (it.args as { image: string }).image)!} id={(it.args as { image: string }).image} marks={(it.args as { marks: PhotoMark[] }).marks ?? []} canFile={z.has("units")} />
         ) : undefined
       }
-      model={{ label: who, answers: aiReady, short: ai.short, instead: ai.instead, open: settings, onClick: () => setSettings((s) => !s), title: owner ? "The model and the agent's identity in the cell's history. Click for the model settings." : "Which AI answers here. Click to choose." }}
+      model={{ label: who, answers: aiReady, short: ai.short, instead: ai.instead, goOn: ai.goOn, open: settings, onClick: () => setSettings((s) => !s), title: owner ? "The model and the agent's identity in the cell's history. Click for the model settings." : "Which AI answers here. Click to choose." }}
       agentChanges={{ mode: z.prefs.agentEdits ?? "direct", set: (mode) => z.setPrefs({ agentEdits: mode }) }}
       claudeCodeUsual={z.prefs.claudeCodeMode}
       whoseAi={mine?.choice}
@@ -446,12 +448,12 @@ export function ChatPanel() {
           {scanCam && <CameraScan onClose={() => setScanCam(false)} />}
         </>
       }
-      aboveInput={<RefChips />}
+      aboveInput={<><RefChips />{noSpeech.note}</>}
       {...(webcam || touchScreen ? { onCamera: () => setCamera(true) } : {})}
       placeholder={(status || ai.missing !== undefined ? cantAnswer(mine, aiReady, "Commands (/help)") : undefined) ?? "Ask about the cell, or /help…  (Enter to send, Shift+Enter for a new line)"}
       inputExtra={
         <>
-          {voiceOk && <MicButton state={voice.state} status={voiceOk} talkKeys={keymap.talk.map(showCombo).join("/")} onStart={() => void startVoice()} onFinish={() => void finishVoice()} />}
+          <MicButton state={voice.state} status={voiceOk} dictation={noSpeech.device} talkKeys={keymap.talk.map(showCombo).join("/")} onStart={() => void startVoice()} onFinish={() => void finishVoice()} />
         </>
       }
     />

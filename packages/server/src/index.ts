@@ -21,6 +21,7 @@ import { migrateLibraryFolders, migrationLine } from "./library-migrate.ts";
 import { undoSwap } from "./project-copy/swap.ts";
 import type { SecretBox } from "./parts/keys.ts";
 import { type Access, Gate } from "./access/gate.ts";
+import { Notices, type NoticeSink } from "./notices/notices.ts";
 import { memorySocket } from "./memory.ts";
 import { type Actor, connectSession, type JoinOptions, type SessionClient } from "@zhinu/core";
 import { Limits } from "./access/limits.ts";
@@ -71,6 +72,8 @@ export interface HostOptions {
    * Without it a program's key opens nothing.
    */
   mcp?: () => Promise<ServeMcp>;
+  /** Behind a front (Q0112): where notifications are told (Q0260). Default: this process sends them itself. */
+  notices?: NoticeSink;
   /** Server mode (Q0059), its settings checked already: only the Qixi server (apps/qixi) runs as one. */
   server?: ServerMode;
 }
@@ -84,7 +87,7 @@ export { handleApi, serveApp } from "./http.ts";
 export { startLan } from "./lan.ts";
 export { fromLoopback, isLocal, localHost, localOrigin } from "./access/local.ts";
 export { Gate, mayReadKbFile, requestAccess } from "./access/gate.ts";
-export { APP_POLICY } from "./access/page.ts";
+export { APP_POLICY, pagesPolicy } from "./access/page.ts";
 export { AccessStore } from "./access/store.ts";
 export { gitUserName } from "./git-user.ts";
 export { addonFiles, FeaturesHost, INSTALLED_FEATURES, resolveFeatures, setInstalledDefaultFeatures, storeFeature, userFeaturesFile, workspaceFeaturesFile } from "./features.ts";
@@ -318,6 +321,7 @@ export function attachSession(http: Server, roots: DesignRoots, opts: HostOption
   // Who may connect (Q0058): in front of every request and upgrade of this server, pages and Vite's included.
   if (opts.server && opts.gate && opts.gate.server !== opts.server) throw new Error("A server's gate has to know it is one (Q0059)");
   const gate = opts.gate ?? new Gate(opts.server ? { ...(opts.signIn === undefined ? {} : { signIn: opts.signIn }), server: opts.server } : { signIn: opts.signIn ?? process.env["QIXI_SIGN_IN"] === "1" });
+  if (!opts.notices) gate.notices ??= new Notices({ dir: gate.store.dir, store: gate.store, origin: gate.server?.origin });
   gate.guard(http);
   const limits = opts.server ? new Limits(opts.server.limits, workspace) : undefined;
   // Simulations only in their sandbox (Q0095): tried now, so its state is known and said before anyone asks.
@@ -328,6 +332,7 @@ export function attachSession(http: Server, roots: DesignRoots, opts: HostOption
   const session = new Session(roots, {
     workspace,
     gate,
+    notices: opts.notices ?? gate.notices!.of(),
     ...(limits ? { limits } : {}),
     ...(opts.secretBox ? { parts: { secretBox: opts.secretBox } } : {}),
     ...(opts.addons?.length ? { addons: opts.addons } : {}),
@@ -358,6 +363,8 @@ export function attachSession(http: Server, roots: DesignRoots, opts: HostOption
   }
   // An outside agent that waits to be called (Q0124): with a token for only that.
   gate.watching = (_req, res, token) => session.watching(res, token);
+  // A person's own computer, whose AI answers in their chat (Q0270).
+  gate.computers = (req, res, link, path) => void session.connected.handle(req, res, link, path);
   // Compression per connection (F28, Q0054): none from this computer (it would only cost CPU), permessage-deflate for
   // connections from other machines (a phone paired on the LAN, later a remote server), small messages left as they are.
   const wssLocal = new WebSocketServer({ noServer: true, perMessageDeflate: false });

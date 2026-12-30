@@ -97,7 +97,7 @@ export function niulangCommands(c: CommandContext): SlashCommand[] {
 export interface ChatClient {
   call(method: "chat.send", params: { text: string; attachments?: ChatAttachment[]; ask?: string }): Promise<null>;
   call(method: "chat.history", params: { ask?: string }): Promise<ChatExchange[]>;
-  call(method: "chat.now", params: { ask?: string; have?: string }): Promise<{ arrived?: boolean }>;
+  call(method: "chat.now", params: { ask?: string; have?: string }): Promise<{ arrived?: boolean; goesOnMs?: number }>;
   call(method: "chat.list", params: { query?: string; chatIndex?: number }): Promise<ChatList>;
   call(method: "chat.open", params: { id: string }): Promise<ChatExchange[]>;
   call(method: "chat.rename", params: { id?: string; title: string }): Promise<ChatSummary>;

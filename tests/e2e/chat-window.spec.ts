@@ -102,7 +102,7 @@ test("the message box: one rounded box, + bottom left, send then mic bottom righ
   for (const r of [plus, s, text]) expect(overlap(r, b)).toBeGreaterThanOrEqual(r.width * r.height * 0.95);
   expect(plus.x).toBeLessThan(s.x);
   expect(plus.y).toBeGreaterThanOrEqual(text.y + text.height - 2);
-  const mic = chat.getByRole("button", { name: "Dictate" });
+  const mic = chat.locator(".mic");
   if (await mic.count()) expect((await mic.boundingBox())!.x).toBeGreaterThan(s.x); // the mic is rightmost
   await expect(chat.getByRole("button", { name: "Unit", exact: true })).toHaveCount(0); // no "Scan unit"
   // The line under the box: right-aligned, outside it, at a narrow and a wide width.

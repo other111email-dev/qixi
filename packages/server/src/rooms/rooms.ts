@@ -53,6 +53,8 @@ export interface RoomsHost {
   outside?(connection: string): { who: WatchWho; url: string; local?: true } | undefined;
   /** Tell everybody who hears events that something in a room changed; never what. */
   tell(room: string): void;
+  /** Somebody is called with @, or (`agent`) their agent is and it waits for their yes (Q0260): for their notifications. */
+  called?(to: Whom, by: string, room: string, agent: boolean): void;
 }
 
 type Caller = { id: string; actor: Actor };
@@ -497,6 +499,7 @@ export class Rooms {
         // Whoever writes has seen what is above.
         if (w.program === undefined) this.seen(r, w);
         this.changed(r.meta.id);
+        for (const c of calls) if (!c.agent || c.state === "waiting") this.host.called?.(c, w.program === undefined ? w.name : `${w.name}'s agent`, r.meta.id, !!c.agent);
         return this.shown(r, m, w, this.colours(r));
       },
       "rooms.start": ({ title, about }, c) => {

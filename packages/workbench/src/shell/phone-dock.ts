@@ -1,19 +1,25 @@
 /**
  * The dock on a phone (Zhinü D0050, Qixi Q0126): one window at a time, edge to edge, without a title; the drop-down at the
- * bottom (PhoneFoot.tsx) lists the windows, shows and closes them. The chat and the files are not windows there but panels
- * at the sides. When the page has the computer's layout again, its windows are back where they were.
+ * bottom (PhoneFoot.tsx) lists the windows and shows one. The Chat and Workspace and files are windows there too, but not the
+ * dock's (phone-places.ts, Q0280). When the page has the computer's layout again, its windows are back where they were.
  */
 import type { DockviewApi, IDockviewPanel } from "dockview-react";
 import { useSyncExternalStore } from "react";
-import { CHAT_PANEL } from "../chat/chat-bar.ts";
+import { asksBeforeClose } from "./before-close.ts";
 import { onLayout, phoneLayout } from "./narrow.ts";
+import { CHAT_PLACE, FILES_PLACE, notClosed, tooMany } from "./phone-places.ts";
 import { type PhoneBack, phoneSide } from "./phone-side.ts";
 import { backToWide, type LayoutJson } from "./wide-layout.ts";
 
-const FILES = "explorer"; // files-window.tsx FILES_PANEL, not imported: that file asks for the layout too
-const SIDES: readonly string[] = [CHAT_PANEL, FILES];
+const SIDES: readonly string[] = [CHAT_PLACE, FILES_PLACE];
 
 let api: DockviewApi | undefined, version = 0;
+/** The dock's windows as they came to the front, the last one first. */
+let recent: string[] = [];
+/** While windows are put back or laid out, none of it is somebody asking for one. */
+let quiet = false;
+/** 0: seen last; one never seen comes after all others. */
+const since = (id: string): number => { const i = recent.indexOf(id); return i < 0 ? recent.length : i; };
 const fns = new Set<() => void>();
 const changed = () => {
   version++;
@@ -33,6 +39,21 @@ export const phoneDock = {
   api: () => api,
   windows: (): IDockviewPanel[] => (api?.panels ?? []).filter((p) => !SIDES.includes(p.id)),
   shown: (): IDockviewPanel | undefined => (api?.activePanel && api.activePanel.api.location.type === "grid" ? api.activePanel : api?.groups.find((g) => g.api.location.type === "grid" && g.activePanel)?.activePanel),
+  /** Of several windows of a kind, the one seen last. */
+  last: (is: (id: string) => boolean): IDockviewPanel | undefined => {
+    const there = phoneDock.windows().filter((p) => is(p.id));
+    return there.sort((a, b) => since(a.id) - since(b.id))[0];
+  },
+  /** Of several of a kind, the one not seen for longest that may be closed to make room: not the one shown, nor one that holds something unsaved. */
+  oldest: (is: (id: string) => boolean): IDockviewPanel | undefined =>
+    phoneDock.windows().filter((p) => is(p.id) && p !== phoneDock.shown() && !asksBeforeClose(p.id)).sort((a, b) => since(b.id) - since(a.id))[0],
+  /** Shows a window, the Chat or the files. False: there is none of that name any more. */
+  show(id: string): boolean {
+    if (SIDES.includes(id)) return phoneSide.see(id), true;
+    const p = api?.getPanel(id);
+    p?.api.setActive();
+    return !!p;
+  },
 };
 /** Re-renders when a window opens, closes, comes to the front or gets another name. */
 export const usePhoneDock = (): typeof phoneDock => {
@@ -55,6 +76,10 @@ const windowsNow = (): Pick<PhoneBack, "front" | "windows"> => {
 };
 /** Opens those that aren't there, and brings the one that was in front there again. */
 export function bringWindows(b: PhoneBack): void {
+  quiet = true;
+  try { putBack(b); } finally { quiet = false; }
+}
+function putBack(b: PhoneBack): void {
   if (!api) return;
   for (const w of b.windows) {
     const there = api.getPanel(w.id);
@@ -74,6 +99,8 @@ export function bringWindows(b: PhoneBack): void {
 export function installPhoneDock(a: DockviewApi): { dispose(): void } {
   api = a;
   phoneSide.windows = windowsNow;
+  phoneSide.front = () => phoneDock.shown()?.id;
+  recent = [];
   let was: LayoutJson | undefined, busy = false, phone = phoneLayout(), timer: ReturnType<typeof setTimeout> | undefined;
   const titles = new Map<string, { dispose(): void }>();
   /** All windows behind one another, the one in front shown. */
@@ -90,6 +117,9 @@ export function installPhoneDock(a: DockviewApi): { dispose(): void } {
         for (const g of rest) for (const p of [...g.panels]) p.api.moveTo({ group: first, position: "center", skipSetActive: true });
         front?.api.setActive();
       }
+      const inFront = phoneDock.shown()?.id;
+      const all = phoneDock.windows().map((p) => ({ id: p.id, kind: p.view.contentComponent, p })).sort((x, y) => since(x.id) - since(y.id));
+      for (const w of tooMany(all, notClosed({ inFront, computers: Object.keys(was?.panels ?? {}), asks: asksBeforeClose }))) w.p.api.close();
     } finally {
       busy = false;
       changed();
@@ -120,18 +150,29 @@ export function installPhoneDock(a: DockviewApi): { dispose(): void } {
       a.fromJSON(back as never, { reuseExistingPanels: true });
     }
     // Opened as a phone's page, so there is nothing to go back to: the chat comes up as a window, and the files if they were open.
-    else for (const id of files ? [FILES, CHAT_PANEL] : [CHAT_PANEL]) phoneSide.asWindow?.(id);
+    else for (const id of files ? [FILES_PLACE, CHAT_PLACE] : [CHAT_PLACE]) phoneSide.asWindow?.(id);
     changed();
   };
   const follow = (p: IDockviewPanel) => {
-    if (!titles.has(p.id)) titles.set(p.id, p.api.onDidTitleChange(later));
+    if (titles.has(p.id)) return;
+    titles.set(p.id, p.api.onDidTitleChange(later));
+    // Whoever brings a window forward wants it seen, also when it is the dock's front one already and the Chat or the files are seen.
+    const bring = p.api.setActive.bind(p.api);
+    p.api.setActive = () => {
+      bring();
+      if (!busy && !quiet && phoneLayout() && !SIDES.includes(p.id)) phoneSide.see(p.id);
+    };
   };
   a.panels.forEach(follow);
   const off = onLayout(width);
   const subs = [
     a.onDidAddPanel((p) => (follow(p), later())),
-    a.onDidRemovePanel((p) => (titles.get(p.id)?.dispose(), titles.delete(p.id), later())),
-    a.onDidActivePanelChange(later),
+    a.onDidRemovePanel((p) => (titles.get(p.id)?.dispose(), titles.delete(p.id), (recent = recent.filter((x) => x !== p.id)), phoneSide.gone(p.id), later())),
+    a.onDidActivePanelChange(() => {
+      const id = phoneDock.shown()?.id;
+      if (id) recent = [id, ...recent.filter((x) => x !== id)];
+      later();
+    }),
     a.onDidLayoutChange(later),
   ];
   later();

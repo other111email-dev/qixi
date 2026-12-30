@@ -12,11 +12,11 @@ const ai = () => {
   return (r: { answers: boolean; why?: string }) => (done(r), said);
 };
 
-it("goes to one's own chat and closes the menu, unless a room was opened or the menu closed meanwhile", async () => {
+it("goes to one's own chat and leaves the menu to show the choice, unless a room was opened or the menu closed meanwhile", async () => {
   at("general");
   phoneSide.set({ menu: "readers" });
   expect(await ai()({ answers: true })).toBeUndefined();
-  expect([opened.splice(0), phoneSide.get().menu]).toEqual([[undefined], undefined]);
+  expect([opened.splice(0), phoneSide.get().menu]).toEqual([[undefined], "readers"]);
 
   // Closed, and a thread opened: they stay there, and a menu opened anew stays open.
   phoneSide.set({ menu: "readers" });
@@ -37,4 +37,9 @@ it("goes to one's own chat and closes the menu, unless a room was opened or the 
   // It couldn't be chosen: said, and nothing moves.
   expect(await ai()({ answers: false, why: "Not chosen." })).toBe("Not chosen.");
   expect([opened, phoneSide.get().menu]).toEqual([[], "readers"]);
+
+  // More is to be done first (Gemini's two steps): that is in the Chat window.
+  at(undefined);
+  await pickAi({ pick: async () => ({ answers: false, setUp: true }) });
+  expect([phoneSide.get().menu, phoneSide.get().chat]).toEqual([undefined, true]);
 });
