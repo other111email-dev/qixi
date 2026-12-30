@@ -10,6 +10,8 @@ let now: string | undefined;
 
 export function noteShare(): void {
   const q = new URLSearchParams(location.search);
+  // Anything newer takes the place of an older one that nobody answered: the app has dropped that one's files.
+  if (["share", "share-url", "share-text", "share-title"].some((k) => q.has(k))) forgetShare();
   if (!q.has("share")) return;
   now = new URLSearchParams([...q].filter(([k]) => WORDS.includes(k))).toString();
   for (const k of WORDS) q.delete(k);
