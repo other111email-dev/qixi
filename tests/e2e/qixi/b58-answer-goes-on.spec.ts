@@ -164,5 +164,22 @@ for (const [app, url, ready] of [["Zhinü", "/?design=knob-dimmer", '.app[data-d
     await shot(p, `goes-on-stopped-${app === "Zhinü" ? "zhinu" : "3d"}`);
     await p.getByRole("button", { name: "Ask again" }).last().tap();
     await expect(said(p, third, third)).toHaveCount(1, { timeout: 20_000 });
+
+    // Once a tool has run, the button goes on with it: the whole question again could do it twice.
+    const fourth = `Fourth in ${app}`;
+    holding = true;
+    await ask(p, `${fourth}\ncall get_hotkeys {}`);
+    await expect.poll(() => held.length).toBe(1);
+    letGo();
+    await expect.poll(() => held.length, { timeout: 20_000 }).toBeGreaterThan(0);
+    await p.getByRole("button", { name: "Stop", exact: true }).tap();
+    await expect(p.locator(".chat-thinking")).toHaveCount(0, { timeout: 20_000 });
+    release();
+    await p.reload();
+    await expect(box(p)).toBeEditable({ timeout: 60_000 });
+    await expect(after(p, fourth, ".msg-info", "You stopped this answer.")).toBeVisible();
+    await expect(p.getByRole("button", { name: "Ask again" })).toHaveCount(0);
+    await p.getByRole("button", { name: "Go on", exact: true }).tap();
+    await expect(said(p, `Go on where you stopped: ${fourth}`, "The tool said:")).toHaveCount(1, { timeout: 20_000 });
     await p.close();
   });

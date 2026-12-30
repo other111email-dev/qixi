@@ -118,6 +118,18 @@ describe("undo your own changes (D0362)", () => {
     expect(Object.keys(e.state.libraries!.bindings).sort()).toEqual([own, other].sort());
   });
 
+  it("a stack or a style somebody chose isn't what a part brought along: its undo is refused, not used up for nothing (Q0210)", () => {
+    const p = project(), chosen = [{ library: "mine", policy: "prefer" as const }];
+    for (const c of [{ type: "libraries.setStack", args: { stack: chosen } }, { type: "libraries.setStyle", args: { style: { symbols: "iec" }, switch: false } }]) {
+      const e = new Engine({ ...p, sheets: { ...p.sheets, [S]: { ...p.sheets[S]!, symbols: [], libSymbols: {} } } }, host());
+      e.dispatch(ben, c as never);
+      e.dispatch(claude, { type: "libraries.place", args: { sheet: S, libSymbol: R, at: { x: 50, y: 50 }, reference: "R7", binding: { library: "generic", cell: "R", parameters: {} } } });
+      const before = JSON.stringify(e.state);
+      for (let i = 0; i < 2; i++) expect(() => e.undo(ben)).toThrow(/Claude has since placed R7/);
+      expect(JSON.stringify(e.state)).toBe(before);
+    }
+  });
+
   it("a later change by someone else to the same part blocks; to another part doesn't", () => {
     const e = new Engine(project(), host());
     move(e, ben, "r1", 50);

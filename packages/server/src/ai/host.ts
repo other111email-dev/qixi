@@ -320,7 +320,7 @@ export class AiHost {
     if (!c || !w.browser || c.why(w.person, wantedOf(choice))) return undefined;
     const ai = c.pick(w.person, wantedOf(choice)), name = `${CONNECT_AIS[ai]} on your computer`;
     const only = () => Promise.reject(new AiRefusal(`${name} answers only in the chat. Choose another AI for this`));
-    return { key: `connect:${ai}`, config: config(false, CONNECT_AIS[ai]), computer: false, access: { fetch: only, name, label: `${CONNECT_AIS[ai]} on ${w.person}'s own computer` }, own: (chat) => c.model(w.person, ai, chat) };
+    return { key: `connect:${ai}`, config: config(false, CONNECT_AIS[ai]), computer: false, access: { fetch: only, name, label: `${CONNECT_AIS[ai]} on ${w.person}'s own computer` }, own: (chat, id) => c.model(w.person, ai, chat, id) };
   }
 
   /** Why a window's chat has no model, in the person's words. */

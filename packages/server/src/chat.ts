@@ -79,7 +79,7 @@ export interface ChatRoute {
    * The AI on the person's own computer (Q0270) instead of a model the server asks. It gets the words they typed and nothing else:
    * no cell's name, no earlier conversation, no pictures (those may hold other people's words).
    */
-  own?: (/** The chat, the same for every message in it. */ chat: string) => ChatModel & { answeredBy(): string };
+  own?: (/** The chat, the same for every message in it. */ chat: string, /** This conversation, for `placeOf`. */ id: string) => ChatModel & { answeredBy(): string };
 }
 
 /** What the chat says to someone who picked no AI, or has none to pick. */
@@ -654,7 +654,7 @@ export class ChatHost {
       const state = { mode: this.pendingModes.get(clientId) ?? this.defaultMode(human.id) };
       this.pendingModes.delete(clientId);
       const key = resumeKey && (claude || route.own) ? [human.id, this.idOf(human.id), resumeKey].filter((x) => x !== undefined).join("\u0000") : undefined;
-      const model = route.own?.(key ?? id) ?? createModel(route.config, url && route.computer ? { cwd: kb ?? repoRoot(), mcp: { command: process.execPath, args: [MCP_MAIN, "--url", url, "--follow", id], ...bridgeEnv() }, human: human.id, mode: () => state.mode, ...(kb ? { kb } : {}), settings: this.settingsAt(), onServer: this.onServer } : undefined, route.access); // throws if not configured
+      const model = route.own?.(key ?? id, id) ?? createModel(route.config, url && route.computer ? { cwd: kb ?? repoRoot(), mcp: { command: process.execPath, args: [MCP_MAIN, "--url", url, "--follow", id], ...bridgeEnv() }, human: human.id, mode: () => state.mode, ...(kb ? { kb } : {}), settings: this.settingsAt(), onServer: this.onServer } : undefined, route.access); // throws if not configured
       const actor = this.actorFor(human, route);
       const link = this.linkFor(id, actor, () => conv!);
       conv = { route, agent: new ChatAgent(model, link, () => this.contextFor(human.id, conv!.window)), model, link, actor, person: human.id, ...(key ? { resumeKey: key } : {}), get mode() { return state.mode; }, set mode(m: ClaudeCodeMode) { state.mode = m; }, waiting: new Map(), allowed: new Set(), since: Date.now(), window: clientId, askedIn: clientId, id };

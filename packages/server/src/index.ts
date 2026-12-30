@@ -350,6 +350,7 @@ export function attachSession(http: Server, roots: DesignRoots, opts: HostOption
     let mcp: ReturnType<typeof load> | undefined;
     gate.programs = (req, res, access) => {
       const person = gate.standing(access)?.person ?? "";
+      session.came(access);
       (mcp ??= load()).then((m) => {
         m.end((key) => !gate.standing({ via: "key", device: key }));
         return m.handle(req, res, { key: access.device!, person, userAgent: String(req.headers["user-agent"] ?? ""), access });

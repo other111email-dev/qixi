@@ -99,7 +99,17 @@ export const turnOff = (): Promise<void> => doing(async () => {
   await ask({ do: "off" });
   await unsubscribe();
 });
-export const setNotices = (p: { kinds?: NoticeKind[]; names?: boolean }): Promise<void> => doing(() => ask({ do: "set", ...p }));
+/** The box shows the choice at once; it goes back when the server doesn't take it. */
+export const setNotices = (p: { kinds?: NoticeKind[]; names?: boolean }): Promise<void> => doing(async () => {
+  const mine = noticesNow().mine;
+  if (mine?.here) set({ mine: { ...mine, here: { ...mine.here, ...p } } });
+  try {
+    await ask({ do: "set", ...p });
+  } catch (e) {
+    set({ mine: mine as never });
+    throw e;
+  }
+});
 export const tryNotice = (): Promise<void> => doing(() => ask({ do: "try" }));
 
 /** Nobody touched the page for this long: a screen that is on isn't somebody who looks. Chosen. */

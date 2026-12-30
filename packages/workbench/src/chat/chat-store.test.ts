@@ -1,7 +1,7 @@
 /** The chat's own state: a mode set from the session map (Qixi Q0087) is noticed and adds nothing to the transcript. */
 import { expect, it } from "vitest";
 import type { ChatEvent, PermissionRequest } from "@zhinu/core";
-import { type ChatItem, createChatStore, goOnWords } from "./chat-store.ts";
+import { type ChatItem, createChatStore, goOnWords, toGoOn } from "./chat-store.ts";
 
 it("a mode set elsewhere is counted and told; the transcript and a running answer stay as they were", () => {
   const store = createChatStore();
@@ -120,4 +120,28 @@ it("another model is told that the request may be begun, also when the one befor
   expect(goOnWords([user("draw a light"), over])).toBe("draw a light");
   expect(goOnWords([user("draw a light"), { kind: "text", text: "R1 is there" }, over])).toBe("Go on where you stopped: draw a light");
   expect(goOnWords([user("Go on where you stopped: draw a light"), over])).toBe("Go on where you stopped: draw a light");
+});
+
+it("once a tool has run it offers to go on, not the whole question again (Q0250)", () => {
+  const s = createChatStore();
+  let say = (_: ChatEvent) => {};
+  s.connect({}, (f) => ((say = f), () => undefined));
+  const tool = { type: "tool_call", id: "1", name: "place_part", args: {} } as ChatEvent, steps = 'This answer isn\'t finished: Qixi stops the AI after 12 steps for one message. Write "Go on" and it goes on from here.';
+  s.set([{ kind: "user", text: "🎤 draw a light" }], true);
+  say(tool);
+  say({ type: "error", text: steps });
+  say({ type: "done" });
+  expect(s.items.at(-1)).toEqual({ kind: "error", text: steps, again: { text: "draw a light", begun: true } });
+  // A tool of an answer before counts for that one only.
+  s.set([...s.items, { kind: "user", text: "and a switch" }], true);
+  say({ type: "error", text: "Busy" });
+  say({ type: "done" });
+  expect(s.items.at(-1)).toMatchObject({ again: { text: "and a switch" } });
+  expect(s.items.at(-1)).not.toHaveProperty("again.begun");
+  // Come back to, stopped, with a picture; and one's own computer that went away: what it did meanwhile nobody heard.
+  say({ type: "resume", id: "a", question: "box", attachments: [{ title: "a.png" }] as never, events: [tool], running: false, ended: "You stopped this answer." });
+  expect(s.items.at(-1)).toMatchObject({ kind: "info", again: { text: "box", files: true, begun: true } });
+  say({ type: "resume", id: "b", question: "lid", events: [{ type: "error", text: "Your computer went away while it worked. Part of it may be done: look at it first." }], running: false, ended: "x" });
+  expect(s.items.at(-1)).toMatchObject({ again: { text: "lid", begun: true } });
+  expect([toGoOn("draw a light"), toGoOn(toGoOn("draw a light")), toGoOn("")]).toEqual(["Go on where you stopped: draw a light", "Go on where you stopped: draw a light", "Go on where you stopped."]);
 });

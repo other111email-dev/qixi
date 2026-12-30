@@ -20,11 +20,16 @@ import type { Place, Wall } from "./wall.ts";
 
 const KEY_ENV = "QIXI_CONNECT_KEY";
 /** Off, and Codex must list each and say so, or it isn't started. */
-const MUST_BE_OFF = ["shell_tool", "unified_exec", "apps", "plugins", "hooks", "multi_agent"];
+const MUST_BE_OFF = ["shell_tool", "apps", "plugins", "hooks", "multi_agent"];
 /** Off as well: on is no better, but not every version lists them. */
 const OFF_IF_LISTED = ["multi_agent_v2", "remote_plugin", "view_image", "memories", "js_repl", "code_mode", "code_mode_only", "shell_snapshot", "unified_exec_tty", "image_generation", "tool_suggest", "goals", "sleep_tool", "web_search_request", "web_search_cached"];
-/** Asked to be off; the first ones belong to the desktop app, whose maker says that only an organisation's rules set them. */
+/**
+ * Asked to be off; the first ones belong to the desktop app, whose maker says that only an organisation's rules set them. `unified_exec` too:
+ * Codex 0.180.0 turns it on again by itself (codex-rs/core/src/config/managed_features.rs, `normalize_candidate`). It only says how a shell
+ * runs: while `shell_tool` is off, which must be so above, no such tool is there at all (core/src/tools/spec_plan.rs, `add_shell_tools`).
+ */
 const ASKED_OFF = [
+  "unified_exec",
   "in_app_browser", "in_app_local_automation", "browser_use", "browser_use_full_cdp_access", "browser_use_external", "computer_use",
   "plugin_sharing", "skill_mcp_dependency_install", "external_agent_memory_import", "workspace_dependencies", "daemon_auto_start",
 ];

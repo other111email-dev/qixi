@@ -8,6 +8,9 @@ import { type ChatKept, keepChat } from "./chat-kept.ts";
 import { boxText } from "./box-text.ts";
 import { preparePdf, prepareImage } from "./images.ts";
 
+/** What the button under an answer that isn't whole sends. */
+export interface Again { text: string; files?: true; begun?: true }
+
 /** An attachment as the chat shows it: a thumbnail (data URL now, or a saved file to fetch) and its words. */
 export type ShownAttachment = { title?: string; text?: string; src?: string; saved?: string; id?: string; own?: boolean };
 
@@ -16,8 +19,8 @@ export type ChatItem =
   /** `actions`: buttons under a command's answer, drawn by the app (`renderActions`). */
   | { kind: "text"; text: string; actions?: unknown[] }
   | { kind: "tool"; id: string; name: string; args: unknown; result?: { text: string; isError: boolean } }
-  /** `again`: the question to ask again, when the answer isn't whole (Qixi Q0250). `files`: pictures went with it, which it doesn't have any more. */
-  | { kind: "info" | "error"; text: string; actions?: unknown[]; again?: { text: string; files?: true }; /** Also in a phone's small talk, which leaves plain notes out. */ shown?: true; /** Another model that goes on with this chat, at one tap (Qixi Q0210). */ goOn?: { model: string; name: string } }
+  /** `again`: the question to ask again, when the answer isn't whole (Qixi Q0250). `files`: pictures went with it, which it doesn't have any more. `begun`: part of it may be done, so it goes on instead. */
+  | { kind: "info" | "error"; text: string; actions?: unknown[]; again?: Again; /** Also in a phone's small talk, which leaves plain notes out. */ shown?: true; /** Another model that goes on with this chat, at one tap (Qixi Q0210). */ goOn?: { model: string; name: string } }
   /** A line across the transcript: the person moved to another design or item while the chat went on (D0447). */
   | { kind: "divider"; text: string }
   /**
@@ -61,11 +64,15 @@ function withEvent(before: ChatItem[], e: ChatEvent): ChatItem[] {
   }
   return items;
 }
+/** As core's (connect-protocol.ts; a test compares them): this file takes only types from there, so that it loads fast. */
+export const PART_DONE = "Part of it may be done";
+/** The request once more, or to go on with it: asked again after a tool has run, it could be done twice. */
+export const againOf = (q: { text: string; files: boolean }, tools: boolean, why: string): Again => ({ text: q.text, ...(q.files ? { files: true as const } : {}), ...(tools || why.includes(PART_DONE) || q.text.startsWith(GO_ON) ? { begun: true as const } : {}) });
 /** An answer that ended on an error says how to ask again; not when another model goes on with it at one tap. */
 function withAgain(items: ChatItem[]): ChatItem[] {
-  const last = items.at(-1), q = items.findLast((x) => x.kind === "user");
-  if (last?.kind !== "error" || last.again || last.goOn || !q) return items;
-  return [...items.slice(0, -1), { ...last, again: { text: q.text.replace(/^🎤 /, ""), ...(q.attachments?.length ? { files: true as const } : {}) } }];
+  const last = items.at(-1), at = items.findLastIndex((x) => x.kind === "user"), q = items[at];
+  if (last?.kind !== "error" || last.again || last.goOn || q?.kind !== "user") return items;
+  return [...items.slice(0, -1), { ...last, again: againOf({ text: q.text.replace(/^🎤 /, ""), files: !!q.attachments?.length }, items.slice(at).some((x) => x.kind === "tool"), last.text) }];
 }
 
 export interface ChatStore {
@@ -257,7 +264,7 @@ export function createChatStore(o: { onCodes?: (codes: NonNullable<ChatAttachmen
         store.cameBack = { id: e.id, at: said };
         if (e.instead) store.lastSaved = undefined;
         // One its person stopped has no error to end on.
-        if (e.ended !== undefined && items.at(-1)?.kind !== "error") items.push({ kind: "info", text: e.ended, again: { text: e.question, ...(shown.length ? { files: true as const } : {}) } });
+        if (e.ended !== undefined && items.at(-1)?.kind !== "error") items.push({ kind: "info", text: e.ended, again: againOf({ text: e.question, files: shown.length > 0 }, e.events.some((x) => x.type === "tool_call"), e.ended) });
         store.set(e.running ? items : withAgain(items), e.running);
         return;
       }
@@ -301,6 +308,8 @@ export function createChatStore(o: { onCodes?: (codes: NonNullable<ChatAttachmen
 }
 
 const GO_ON = "Go on where you stopped: ";
+/** To go on with a request that may be begun. */
+export const toGoOn = (asked: string): string => (!asked ? "Go on where you stopped." : asked.startsWith(GO_ON) ? asked : GO_ON + asked);
 /**
  * What another model is told when it goes on (Qixi Q0210): the request, and that part of it may be done. Also when the
  * model that was to go on did nothing: what the one before it drew still stands, and the bare request would draw it twice.
@@ -309,5 +318,5 @@ export function goOnWords(items: readonly ChatItem[]): string {
   const at = items.findLastIndex((x) => x.kind === "user"), asked = items[at];
   const text = asked?.kind === "user" ? asked.text : "", words = text.startsWith(GO_ON) ? text.slice(GO_ON.length) : text;
   const begun = text.startsWith(GO_ON) || items.slice(at + 1).some((x) => x.kind === "tool" || x.kind === "text");
-  return !words ? "Go on where you stopped." : begun ? GO_ON + words : words;
+  return begun || !words ? toGoOn(words) : words;
 }

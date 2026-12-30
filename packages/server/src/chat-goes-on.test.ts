@@ -461,6 +461,27 @@ it("too many steps, too long, or declined: said as what it is, also when there w
   stub.fail = undefined;
 });
 
+it("the AI that goes on after an answer nobody was there for is told which tools ran, and that it wasn't whole", async () => {
+  const mei = await open("Mei", meiDevice), q = "Draw it";
+  await mei.c.call("chat.reset", {});
+  holding = true;
+  stub.fail = { status: 200, body: { id: "m", type: "message", role: "assistant", model: "claude-sonnet-5-6", content: [{ type: "tool_use", id: "t1", name: "get_hotkeys", input: {} }], stop_reason: "tool_use", usage: { input_tokens: 1, output_tokens: 1 } } };
+  await mei.c.call("chat.send", { text: q });
+  await until(() => held.length).toBe(1);
+  mei.c.close();
+  await pause(80);
+  release();
+  await until(() => lastOf(q)?.ended, 15_000).toMatch(/after 12 steps/);
+  stub.fail = undefined;
+  expect(lastOf(q)).toMatchObject({ answer: "" });
+  const again = await open("Mei", meiDevice);
+  await back(again);
+  await again.c.call("chat.send", { text: "Go on where you stopped: Draw it" });
+  await until(() => lastOf("Go on where you stopped: Draw it")?.answer).toContain("heard");
+  const heard = JSON.stringify(stub.calls.at(-1)!.body["messages"]);
+  expect(heard).toMatch(/Mei: Draw it\\nAssistant:  \[tools it ran: get_hotkeys ×1\d\] \[not whole: This answer isn't finished: Qixi stops the AI after 12 steps[^\]]*Look at what is there before you do any of it again\.\]/);
+});
+
 it("Stop while the service is busy: it isn't asked again", async () => {
   const mei = await open("Mei", meiDevice);
   await mei.c.call("chat.reset", {});

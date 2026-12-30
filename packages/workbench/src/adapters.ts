@@ -145,6 +145,8 @@ export interface SavedExchange {
   place?: string;
   /** Step cards the answer made (Zhinü batch 28 e9, D0493), drawn again under it after a reload. */
   cards?: { cell: string; walkthrough: string }[];
+  /** Tools that ran for it, by name. */
+  tools?: string[];
   /** Why the answer isn't whole (Qixi Q0250). */
   ended?: string;
 }

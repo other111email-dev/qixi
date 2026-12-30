@@ -11,7 +11,7 @@ import { createPortal } from "react-dom";
 import { Fragment, type ReactNode, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { type ChatHost, SHOW_PERMISSION_EVENT, type SlashCommand, type SlashContext } from "../adapters.ts";
 import { LINE_WENT } from "./chat-kept.ts";
-import { type ChatItem, type ChatStore, answered, goOnWords, newAsk, type ShownAttachment, shownOf, shownSaved } from "./chat-store.ts";
+import { type Again, againOf, type ChatItem, type ChatStore, answered, goOnWords, newAsk, type ShownAttachment, shownOf, shownSaved, toGoOn } from "./chat-store.ts";
 import { downloadFromKb, firstTime } from "../kb-download.ts";
 import { commandName, isChatCommand, modelText } from "./commands.ts";
 import { keepOverReload, useConnectionLost } from "../reconnect.ts";
@@ -53,7 +53,7 @@ export const savedItems = (h: Saved): ChatItem[] => {
     if (x.answer.trim()) out.push({ kind: "text", text: x.answer });
     // Never an empty answer without a word (Qixi Q0250): why it isn't whole, and the way to ask again.
     const ended = x.ended ?? (x.answer.trim() || x.cards?.length ? undefined : NO_ANSWER);
-    if (ended !== undefined) out.push({ kind: ended.startsWith("You stopped") ? "info" : "error", text: ended, again: { text: x.question, ...(x.attachments?.length ? { files: true as const } : {}) } });
+    if (ended !== undefined) out.push({ kind: ended.startsWith("You stopped") ? "info" : "error", text: ended, again: againOf({ text: x.question, files: !!x.attachments?.length }, !!x.tools?.length, ended) });
     // Step cards (Zhinü D0493): the app draws them (`renderItem`, custom "steps").
     for (const c of x.cards ?? []) out.push({ kind: "custom", type: "steps", data: c });
   }
@@ -611,10 +611,10 @@ export function Chat(p: ChatProps) {
   typedLive.current = send;
 
   const askingAgain = useRef(false);
-  /** The question of an answer that isn't whole, once more. One that had pictures goes back into the box: they have to be added again. */
-  const askAgain = (q: { text: string; files?: true }) => {
+  /** The question of an answer that isn't whole, once more, or to go on with it. One that had pictures goes back into the box: they have to be added again. */
+  const askAgain = (q: Again) => {
     if (askingAgain.current) return; // pressed twice, before the first one was on its way
-    if (!q.files) return void (askingAgain.current = true, sendText(q.text, false).finally(() => (askingAgain.current = false)));
+    if (q.begun || !q.files) return void (askingAgain.current = true, sendText(q.begun ? toGoOn(q.text) : q.text, false).finally(() => (askingAgain.current = false)));
     boxText.set((x) => (x.trim() ? `${q.text}\n${x}` : q.text));
     store.set([...store.items, { kind: "info", text: "Your question is in the box again. Add its pictures or files, then send it." }]);
   };
@@ -933,7 +933,7 @@ function PlusMenu({ onFile, onCamera, items }: { onFile: () => void; onCamera?: 
 }
 
 /** How an item looks unless the app draws it. */
-function DefaultItem({ it, p, onAgain }: { it: ChatItem; p: ChatProps; onAgain?: (q: { text: string; files?: true }) => void }) {
+function DefaultItem({ it, p, onAgain }: { it: ChatItem; p: ChatProps; onAgain?: (q: Again) => void }) {
   if (it.kind === "user")
     return (
       <div className="msg msg-user">
@@ -969,7 +969,7 @@ function DefaultItem({ it, p, onAgain }: { it: ChatItem; p: ChatProps; onAgain?:
       {/* A command's answer is Markdown (`code`, **bold**); other notes stay plain text. */}
       {it.actions || /[`*]/.test(it.text) || (it.kind === "info" && (it.again || it.shown)) ? <Markdown className={`msg-${it.kind}`} text={it.text} /> : <div className={`msg-${it.kind}`}>{it.text}</div>}
       {it.actions && p.renderActions?.(it.actions)}
-      {it.again && onAgain && <div className="chat-actions"><button type="button" className="mini" onClick={() => onAgain(it.again!)}>Ask again</button></div>}
+      {it.again && onAgain && <div className="chat-actions"><button type="button" className="mini" onClick={() => onAgain(it.again!)}>{it.again.begun ? "Go on" : "Ask again"}</button></div>}
     </div>
   );
 }

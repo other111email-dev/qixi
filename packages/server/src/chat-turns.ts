@@ -48,6 +48,14 @@ export const askedKey = (ask: string): string => createHash("sha256").update(ask
 /** A page's name for a question it sends: long enough that nobody guesses it. */
 export const isAsk = (x: unknown): x is string => typeof x === "string" && /^[\w-]{20,64}$/.test(x);
 
+/** What an AI is told of an answer before it beside its words (`recap`): which tools ran, how often, and that it wasn't whole. So nothing is done twice. */
+export function didOf(x: { tools?: readonly string[]; ended?: string }): string {
+  const n = new Map<string, number>();
+  for (const t of x.tools ?? []) n.set(t, (n.get(t) ?? 0) + 1);
+  const names = [...n].slice(-12).map(([t, k]) => (k > 1 ? `${t} ×${k}` : t)), line = (s: string, most: number) => s.replace(/\s+/g, " ").slice(0, most);
+  return `${names.length ? ` [tools it ran: ${line(names.join(", "), 300)}]` : ""}${x.ended !== undefined ? ` [not whole: ${line(x.ended, 160)}${names.length ? " Look at what is there before you do any of it again." : ""}]` : ""}`;
+}
+
 export interface Turn {
   id: string;
   /** Who asked: the name, and which person of the name where people sign in. */

@@ -1,5 +1,5 @@
 /** "My computer" (Q0270) from end to end over HTTP, with a stand-in for the program on somebody's computer: who may start something there, that it runs once, and what each secret opens. */
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -301,6 +301,139 @@ describe("one message", () => {
     expect(look.verdicts).toEqual([]);
     expect(look.failed.map((f) => f.why).join()).toMatch(/Codex on your computer answers only in the chat/);
     expect(q.got).toEqual([]);
+  });
+});
+
+describe("in which cell its AI works (Q0250)", () => {
+  const pause = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
+  let n = 0;
+  const cell = async () => (await ben.call("cell.create", { name: `Connect ${++n}` })).designId;
+  /** A page of Ben's with a cell open and a chat of its own. */
+  const page = async (id?: string) => {
+    const c = await enter("Ben", tokens["Ben"]!);
+    if (id) await c.call("cell.open", { id });
+    await c.call("chat.reset", {});
+    return c;
+  };
+  const width = async (id: string) => {
+    const c = await enter("Ann", tokens["Ann"]!); // not a window of Ben's
+    await c.call("cell.open", { id });
+    const w = Number(/"paper":\{"x":(\d+)/.exec(JSON.stringify(await c.call("state.get", {})))?.[1]);
+    c.close();
+    return w;
+  };
+  const asked = (c: SessionClient, text: string) => {
+    const a = ask(c, text);
+    a.done.catch(() => undefined);
+    return a;
+  };
+  /** What the program starts: the AI, with the computer's key. */
+  const starts = async (p: Program) => {
+    const c = new Client({ name: "codex", version: "1" });
+    await c.connect(new StreamableHTTPClientTransport(new URL(p.p.mcp), { requestInit: { headers: { authorization: `Bearer ${p.p.key}` } } }) as never);
+    open.push(c);
+    const tool = async (name: string, args: Record<string, unknown> = {}) => {
+      const r = (await c.callTool({ name, arguments: args })) as { isError?: boolean; content: { text?: string }[] };
+      return { failed: !!r.isError, text: r.content.map((x) => x.text ?? "").join("\n") };
+    };
+    return { tool, size: (size: string) => tool("set_page_size", { size }) };
+  };
+
+  it("in the one it was asked in, whatever its person opens elsewhere, whether or not that page is still there", { timeout: 60_000 }, async () => {
+    const p = await set(ben), x = await cell(), y = await cell(), before = await width(y);
+    const phone = await page(x);
+    asked(phone, "bigger, please");
+    const id = await p.take(), ai = await starts(p), laptop = await page(y);
+    expect(await ai.size("A2")).toMatchObject({ failed: false });
+    expect([await width(x), await width(y)]).toEqual([594, before]);
+    phone.close();
+    await pause(100);
+    await laptop.call("selection.set", { ids: [] } as never).catch(() => undefined);
+    expect(await ai.size("A1")).toMatchObject({ failed: false });
+    // Also from a connection made only now.
+    const late = await starts(p);
+    expect((await late.tool("cell_summary")).text).toContain(`Connect ${n - 1}`);
+    expect([await width(x), await width(y)]).toEqual([841, before]);
+    // The page that comes back stands in the other cell: the answer stays where it was.
+    const again = await page(y).then(async (c) => (await c.call("chat.now", {}), c));
+    expect(await ai.size("A0")).toMatchObject({ failed: false });
+    expect([await width(x), await width(y)]).toEqual([1189, before]);
+    await p.tell(id, [{ type: "done" }]);
+    await pause(100);
+    // On its way when the answer was over: nothing changes, and it hears why.
+    for (const a of [ai, late, await starts(p)]) expect(await a.size("A3")).toMatchObject({ failed: true, text: expect.stringMatching(/answer .* is over.*Nothing was changed/s) });
+    expect([await width(x), await width(y)]).toEqual([1189, before]);
+    void again;
+  });
+
+  it("not in the next answer's cell when it is late", { timeout: 60_000 }, async () => {
+    const p = await set(ben), x = await cell(), y = await cell(), before = [await width(x), await width(y)];
+    const one = await page(x);
+    asked(one, "first");
+    const id = await p.take(), late = await starts(p);
+    await p.tell(id, [{ type: "done" }]);
+    asked(await page(y), "second");
+    await p.take(1);
+    expect(await late.size("A2")).toMatchObject({ failed: true });
+    expect([await width(x), await width(y)]).toEqual(before);
+    expect(await (await starts(p)).size("A2")).toMatchObject({ failed: false });
+    expect([await width(x), await width(y)]).toEqual([before[0], 594]);
+  });
+
+  it("two at once in two cells change nothing and say so; in one cell both work, and one alone goes on", { timeout: 60_000 }, async () => {
+    const p = await set(ben), x = await cell(), y = await cell(), before = [await width(x), await width(y)];
+    const a = await page(x), b = await page(y);
+    asked(a, "one");
+    await p.take();
+    asked(b, "two");
+    const second = await p.take(1), ai = await starts(p);
+    for (const [tool, args] of [["set_page_size", { size: "A2" }], ["open_cell", { id: y }], ["create_cell", { name: "Nowhere" }]] as const)
+      expect(await ai.tool(tool, args), tool).toMatchObject({ failed: true, text: expect.stringMatching(/two .* cells|different cells/) });
+    // What isn't about the open cell can still be read.
+    expect(await ai.tool("list_cells")).toMatchObject({ failed: false });
+    expect([await width(x), await width(y)]).toEqual(before);
+    await b.call("cell.open", { id: x });
+    expect(await ai.size("A2")).toMatchObject({ failed: false });
+    expect([await width(x), await width(y)]).toEqual([594, before[1]]);
+    await b.call("cell.open", { id: y });
+    expect(await ai.size("A1")).toMatchObject({ failed: true });
+    await p.tell(second, [{ type: "done" }]);
+    p.jobs.pop();
+    expect(await ai.size("A1")).toMatchObject({ failed: false });
+    expect([await width(x), await width(y)]).toEqual([841, before[1]]);
+  });
+
+  it("the cell gets another name or goes meanwhile, or the person may only look: never into another cell", { timeout: 60_000 }, async () => {
+    const p = await set(ben), x = await cell(), y = await cell(), before = await width(y);
+    const phone = await page(x);
+    asked(phone, "work");
+    await p.take();
+    const ai = await starts(p);
+    phone.close();
+    await pause(100);
+    const laptop = await page(y), dir = (await laptop.call("kb.cells", {})).cells.find((c) => c.id === x)!.dir;
+    const readme = join(process.env["ZHINU_KB"]!, dir, "README.md");
+    writeFileSync(readme, readFileSync(readme, "utf8").replace(/^id: .*$/m, "id: another-name"));
+    await laptop.call("cells.list", {});
+    expect(await ai.size("A2")).toMatchObject({ failed: false });
+    expect([await width("another-name"), await width(y)]).toEqual([594, before]);
+    await laptop.call("files.delete", { paths: [dir], root: "kb", confirm: true } as never);
+    await ai.size("A1");
+    expect(await width(y)).toBe(before);
+    // Mei's level is taken down in the middle of it.
+    const m = await set(mei), z = await cell(), wide = await width(z);
+    await mei.call("cell.open", { id: z });
+    await mei.call("chat.reset", {});
+    asked(mei, "work");
+    await m.take();
+    const hers = await starts(m);
+    store.setLevel("Mei", "viewer");
+    try {
+      expect(await hers.size("A2")).toMatchObject({ failed: true });
+      expect(await width(z)).toBe(wide);
+    } finally {
+      store.setLevel("Mei", "editor");
+    }
   });
 });
 
