@@ -34,6 +34,8 @@ const CODE_MS = 15 * 60_000;
 const LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 /** Wrong codes that one person at Discord, and all together, may type in 15 minutes. Chosen, as all below. */
 const WRONG = 5, WRONG_ALL = 100;
+/** Codes that wait at once for one knowledge base. */
+const CODES = 20;
 /** How often what didn't work is tried again, and pages of 100 that are read after a break. */
 const AGAIN_MS = 30_000, PAGES = 10;
 /** For a name that Discord refuses: the message goes all the same. */
@@ -183,7 +185,9 @@ export class DiscordBridge {
         const l = own(room);
         if (l) throw new Error(`This room is linked with #${l.name} in ${l.server} already. End that link first`);
         const now = Date.now(), code = [...randomBytes(8)].map((b) => LETTERS[b % 32]).join("");
-        this.codes = [...this.codes.filter((c) => c.until > now && !(c.kb === kb && c.room === room)), { code, kb, room, title, by, maker, until: now + CODE_MS }].slice(-500);
+        // Of each knowledge base its newest: one that asks for many takes nobody else's away.
+        const waiting = this.codes.filter((c) => c.until > now && !(c.kb === kb && c.room === room)), mine = waiting.filter((c) => c.kb === kb).slice(-(CODES - 1));
+        this.codes = [...waiting.filter((c) => c.kb !== kb || mine.includes(c)), { code, kb, room, title, by, maker, until: now + CODE_MS }];
         return { code: `${code.slice(0, 4)}-${code.slice(4)}`, until: new Date(now + CODE_MS).toISOString() };
       },
       unlink: async ({ room, by }) => {
@@ -205,13 +209,13 @@ export class DiscordBridge {
   }
   state(): DiscordState {
     const more = { ...(this.name ? { name: this.name } : {}), invite: inviteAddress(this.o.settings.app), links: this.book.links.length };
-    if (this.otherApp) return { state: "wrong", why: "DISCORD_APP_ID is another app's than the token. Copy the Application ID of the app whose bot this is (docs/discord-setup.md, step 5) and restart Qixi", ...more };
+    if (this.otherApp) return { state: "wrong", why: "DISCORD_APP_ID is another app's than the token. Copy the Application ID of the app whose bot this is (Discord setup guide, step 5) and restart Qixi", ...more };
     switch (this.is.is) {
       case "on": return { state: "on", ...more };
       case "trying": return { state: "trying", why: `${this.is.why ?? "Discord can't be reached just now"}. Qixi tries again by itself`, ...more };
       case "refused": return {
         state: "wrong", ...more,
-        why: this.is.why === "token" ? "Discord refused the token. Make a new one in the Developer Portal (Bot, Reset Token), put it into the file on the server and restart Qixi (docs/discord-setup.md, step 4)"
+        why: this.is.why === "token" ? "Discord refused the token. Make a new one in the Developer Portal (Bot, Reset Token), put it into the file on the server and restart Qixi (Discord setup guide, step 4)"
           : this.is.why === "intent" ? "The Message Content Intent is off. Turn it on in the Developer Portal: your app, Bot, Privileged Gateway Intents. Qixi looks again every few minutes"
           : "Discord refused the connection. Qixi's log on the server has more",
       };
@@ -296,10 +300,11 @@ export class DiscordBridge {
       case "MESSAGE_CREATE": {
         const m = d as unknown as DiscordMessage, l = this.of(m.channel_id);
         if (l) this.turn(l, async (side) => {
-          if (!this.whole.has(l.id) || !later(m.id, this.book.place(l).in)) return;
+          // Also one that is told after a newer one: a room leaves out what it has.
+          if (!this.whole.has(l.id)) return;
           if (this.theirs(l, m)) await this.put(l, side, [m]);
           // Ours, or Discord's own words: read up to here all the same.
-          else this.moved(l, { in: m.id });
+          else this.upTo(l, m.id);
         });
         break;
       }
@@ -358,8 +363,12 @@ export class DiscordBridge {
   private async put(l: Link, side: RoomsSide, all: DiscordMessage[]): Promise<void> {
     for (const m of all) {
       await side.put({ room: l.room, messages: [await this.message(l, m)] });
-      this.moved(l, { in: m.id });
+      this.upTo(l, m.id);
     }
+  }
+  /** Never back. */
+  private upTo(l: Link, id: string): void {
+    if (later(id, this.book.place(l).in)) this.moved(l, { in: id });
   }
   private moved(l: Link, to: Partial<Place>): void {
     if (!this.book.has(l.id)) return;
@@ -413,6 +422,8 @@ export class DiscordBridge {
     this.turn(l, async (side) => {
       this.waits.delete(l.id);
       if (this.is.is !== "on") return;
+      // A webhook that is gone is the end of the link ("resources/webhook", Get Webhook with Token), before anything is copied.
+      await this.rest.ask({ method: "GET", route: "/webhooks/{webhook}/{token}", path: { webhook: l.webhook.id, token: l.webhook.token }, bot: false });
       const p = this.book.place(l), missed: DiscordMessage[] = [];
       let first: DiscordMessage[] | undefined, before: string | undefined, more = true;
       // "resources/message", Get Channel Messages: the newest first, 100 at most.
@@ -428,7 +439,7 @@ export class DiscordBridge {
       if (more) await side.note({ room: l.room, key: `missed-${l.id}-${p.in}`, text: `Qixi was away for long: older messages from #${l.name} are only in Discord.` });
       await this.put(l, side, missed.filter((m) => this.theirs(l, m)).reverse());
       // Read up to the newest, ours and Discord's own words too: only what is after it was ever missed.
-      if (first![0] && later(first![0].id, this.book.place(l).in)) this.moved(l, { in: first![0].id });
+      if (first![0]) this.upTo(l, first![0].id);
       const there = new Map(first!.map((m) => [m.id, m])), from = first!.length === 100 ? first!.at(-1)!.id : l.since;
       // An empty page takes nothing away: it is also what Discord gives to who may not read.
       for (const k of first!.length ? await side.known({ room: l.room, from }) : []) {
@@ -720,7 +731,9 @@ export class DiscordBridge {
     } catch (e) {
       // A full disk, say. It is over all the same; the mark stays until that is written down.
       this.ending.set(l.id, { l, there, here });
-      return this.troubled(l, "The link has ended: nothing is copied. Qixi couldn't write that down yet and tries again", e as Error);
+      this.troubled(l, "The link has ended: nothing is copied. Qixi couldn't write that down yet and tries again", e as Error);
+      // Should Qixi end before it is written: without its webhook the link ends when it is next looked at.
+      return this.unhook(l, undefined);
     }
     this.ending.delete(l.id);
     this.whole.delete(l.id);
@@ -729,6 +742,9 @@ export class DiscordBridge {
     this.log(`${l.kb}/${l.room}: the link has ended`);
     await this.show(l.kb);
     await this.sayEnds(l.kb);
+    await this.unhook(l, there);
+  }
+  private async unhook(l: Link, there: string | undefined): Promise<void> {
     try {
       if (there !== undefined) await this.hook(l, { username: "Qixi", content: `**This ${l.parent ? "thread" : "channel"} isn't linked with Qixi any more.** ${there} Nothing more is copied. What was copied before stays, here and there.` });
       await this.rest.ask({ method: "DELETE", route: "/webhooks/{webhook}/{token}", path: { webhook: l.webhook.id, token: l.webhook.token }, bot: false });

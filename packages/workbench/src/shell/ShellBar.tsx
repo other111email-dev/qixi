@@ -1,8 +1,8 @@
 /**
  * The app shell's top bar (batch 10 item 4, D0234), the same in Zhinü and Niulang: Files at the top left, the
  * tool's name (a button that calls the companion when it's on), the tool's own controls, Draw, the tool's
- * windows; then, on the right, Settings, Chat, the theme (System / Light / Dark), and one pill for the connection
- * and whether anything leaves this computer ("local" / "online", batch 26 d5a; batch 22 item O, Zhinü D0437: the
+ * windows; then, on the right, Settings, Chat, the theme (System / Light / Dark), and who one is, with a menu
+ * (AccountButton.tsx, Qixi Q0291; it has "What leaves this computer", which a pill said before: Zhinü D0437, the
  * session map is a Settings section). Markup and classes are Zhinü's bar as
  * it was (App.tsx before batch 10), so Zhinü looks the same; each tool fills the slots from its manifest.
  * On a phone or a tablet there is no top bar: the same things are at the bottom (PhoneFoot.tsx, Qixi Q0126).
@@ -10,6 +10,7 @@
 import { useLineSays } from "../reconnect.ts";
 import { closeLostWords, useLostWords, useNotSaved } from "../settings/not-saved.ts";
 import type { IDockviewPanel } from "dockview-react";
+import { AccountButton, type ShellAccount } from "./AccountButton.tsx";
 import { LostLine } from "./LostLine.tsx";
 import { PhoneFoot } from "./PhoneFoot.tsx";
 import { chooseLayout, chosenLayout, usePhoneLayout } from "./narrow.ts";
@@ -71,13 +72,15 @@ export interface ShellBarProps {
   /** On a phone: said at the end of the drop-down (Zhinü: a technician's page). */
   phoneNote?: string | undefined;
   /**
-   * The "what leaves this computer" marker beside the connection (D0437): plain while nothing leaves, a warning
-   * when something does; click opens the session map, which is a Settings section now. Shown with the add-on on.
+   * What leaves this computer (D0437): a row of the account's menu, on a phone the connection's; it opens the session map,
+   * a section of Settings. With the add-on on.
    */
   leaves?: { out: boolean; title: string; open(): void };
   /** Settings (Zhinü D0295, was Features): shown with a live session; `pending`: what agents ask for, and people who ask to join. */
   settings?: ShellToggle & { pending: number };
   chat: ShellToggle;
+  /** Who is here, once connected: the round button and its menu. */
+  account?: ShellAccount;
   theme: { choice: ShellTheme; set(c: ShellTheme): void };
   conn: { mode: string; label: string; title: string };
   /** After the connection (Zhinü: the technician badge, the agents' presence chips). */
@@ -152,10 +155,6 @@ export function ShellBar(p: ShellBarProps) {
 function WideBar(p: ShellBarProps) {
   const edge = useScrollEdge();
   const draw = <button data-ink-through className={`icon draw-toggle${p.draw.on ? " on" : ""}`} onClick={p.draw.toggle} disabled={p.draw.waits} aria-pressed={p.draw.on} title={p.draw.title}>Draw</button>;
-  // One pill for the connection and what leaves this computer (batch 26 d5a; Ben, 2026-12-04: "combine "Live Ben" and
-  // "Something leaves this computer" into one pill, and that brings you to session map"; words, not emoji: ""local" /
-  // "online" i think that's way more clear").
-  const where = p.leaves ? (p.leaves.out ? "online" : "local") : undefined;
   return (
     <header className="bar">
       {/* The left group scrolls sideways when it doesn't fit, so the right group stays on the first row (batch 22 bar polish);
@@ -191,22 +190,12 @@ function WideBar(p: ShellBarProps) {
         <option value="light">Light</option>
         <option value="dark">Dark</option>
       </select>
-      {p.leaves ? (
-        <button
-          type="button"
-          className={`conn conn-${p.conn.mode} conn-pill${p.leaves.out ? " out" : ""}`}
-          onClick={p.leaves.open}
-          title={`${p.conn.title}. ${p.leaves.title}. Click: the session map`}
-          aria-label={`${p.conn.label}, ${where}. What leaves this computer: open the session map in Settings`}
-        >
-          <i className="conn-dot" aria-hidden />
-          {p.conn.label}
-          <span className="conn-where">{where}</span>
-        </button>
+      {p.afterConn}
+      {p.account && p.conn.mode === "live" ? (
+        <AccountButton account={p.account} name={p.conn.label} title={p.conn.title} leaves={p.leaves} />
       ) : (
         <span className={`conn conn-${p.conn.mode}`} title={p.conn.title}>{p.conn.mode === "live" && <i className="conn-dot" aria-hidden />}{p.conn.label}</span>
       )}
-      {p.afterConn}
       {p.status ? <span className="status">{p.status}</span> : null}
       </div>
     </header>

@@ -31,14 +31,14 @@ beforeAll(async () => {
   const discordEnv = { DISCORD_BOT_TOKEN_FILE: tokenFile, DISCORD_APP_ID: STAND_IN_APP, QIXI_DISCORD_STAND_IN: d.base };
   const env = { ...process.env, ...discordEnv, QIXI_NODE: "source", QIXI_SERVER: "1", QIXI_PUBLIC_URL: ORIGIN, QIXI_SIGN_IN: "1", ZHINU_CACHE_DIR: join(top, "cache"), HOME: join(top, "home"), ZHINU_KB: o.shared, ZHINU_CONFIG_DIR: o.config, QIXI_DIST_ZHINU: dist.zhinu, QIXI_DIST_NIULANG: dist.niulang };
   const store = new AccessStore(o.config);
-  for (const [person, level] of [["Mei", "owner"], ["Bao", "editor"]] as const) {
+  for (const [person, level] of [["Mei", "owner"], ["Bao", "editor"], ["Lan", "editor"]] as const) {
     cookie[person] = `__Host-qixi_device=${store.redeem(store.invite({ person, level, by: "test" }).code, "test")!.token}`;
     id[person] = store.personId(person)!;
   }
   kbs = new KbList(o);
   bao = kbs.add({ name: "Bao's", by: id["Bao"]! });
   belongs["shared"] = [{ id: id["Mei"]!, level: "owner" }, { id: id["Bao"]!, level: "editor" }];
-  belongs[bao.id] = [{ id: id["Bao"]!, level: "owner" }];
+  belongs[bao.id] = [{ id: id["Bao"]!, level: "editor", keeps: true }, { id: id["Lan"]!, level: "editor" }];
   const who = (kb: KbEntry) => belongs[kb.id] ?? [], gate = new Gate({ server, store: new AccessStore(o.config) });
   const discord = startDiscord({ dir: o.config, origin: ORIGIN, several: true, env: discordEnv, log: (l) => void log.push(l), faster: 20 });
   f = await startFront({ server, who, kbs, dist, port: 0, sleepMs: 60_000, max: 10, lookMs: 100_000, log: (l) => void log.push(l), gate, discord, start: startProcess({ program: join(REPO, "apps/qixi/src/main.ts"), people: (kb) => peopleIn(gate, kb, who(kb)), env }) });
@@ -65,7 +65,9 @@ it("both ways through the front; the process never has the token; what came whil
   await expect(b.call("rooms.discord.state", {})).rejects.toThrow("server admin");
   await expect((await page("shared", "Bao")).call("rooms.discord.state", {})).rejects.toThrow();
 
-  const { id: room } = await b.call("rooms.start", { title: "Motor board" });
+  // Somebody else started it: whoever owns the knowledge base may link it.
+  const lan = await page(bao.id, "Lan"), { id: room } = await lan.call("rooms.start", { title: "Motor board" });
+  lan.close();
   const { code } = await b.call("rooms.discord.code", { room });
   expect(await d.type(c, kai, "link", { code })).toBe("Linked with the Qixi room “Motor board”.");
   const big = Buffer.alloc(1_900_000, "0123456789\n");

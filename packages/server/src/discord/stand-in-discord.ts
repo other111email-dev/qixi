@@ -30,6 +30,8 @@ export interface StandInDiscord {
   user(name: string, o?: Partial<DiscordUser>): DiscordUser;
   messages(c: Channel): Kept[];
   write(c: Channel, by: DiscordUser, content: string, o?: Partial<DiscordMessage> & { nick?: string; files?: { name: string; bytes: Uint8Array; size?: number }[] }): Kept;
+  /** Written a moment before the newest, and told only now. */
+  late(c: Channel, by: DiscordUser, content: string): void;
   edit(m: Kept, content: string, files?: number[]): void;
   delete(...m: Kept[]): void;
   /** Somebody types /qixi …; gives what Discord then shows them. */
@@ -57,9 +59,11 @@ export interface StandInDiscord {
 }
 
 let last = 0n;
+/** Discord's clock, whatever a test does to this computer's. */
+const clock = Date.now;
 const newId = (): string => {
-  const n = (BigInt(Date.now()) - 1420070400000n) << 22n;
-  last = n > last ? n : last + 1n;
+  const n = (BigInt(clock()) - 1420070400000n) << 22n;
+  last = n > last ? n : last + 4096n;
   return String(last);
 };
 
@@ -161,6 +165,7 @@ export async function standInDiscord(port = 0): Promise<StandInDiscord> {
       if (!h) return no(404, 10015, "Unknown Webhook");
       if (seg.length === 2 && req.method === "DELETE") return needBot() ? undefined : (hooks.splice(hooks.indexOf(h), 1), end(204));
       if (seg[2] !== h.token) return no(401, 50027, "Invalid Webhook Token");
+      if (seg.length === 3 && req.method === "GET") return end(200, { ...h, channel_id: h.channel, type: 1 });
       if (seg.length === 3 && req.method === "DELETE") return hooks.splice(hooks.indexOf(h), 1), end(204);
       const c = channels.find((x) => x.id === (u.searchParams.get("thread_id") ?? h.channel));
       if (!c || (c.id !== h.channel && c.parent_id !== h.channel)) return no(400, 10003, "Unknown Channel");
@@ -244,6 +249,11 @@ export async function standInDiscord(port = 0): Promise<StandInDiscord> {
         id, channel_id: c.id, type: 0, author: by, content, timestamp: new Date().toISOString().replace("Z", "+00:00"), edited_timestamp: null, member: { nick: nick ?? null },
         attachments: files.map((f, i) => ({ id: newId(), filename: f.name, size: f.size ?? f.bytes.length, url: `${base}/cdn/${id}/${i}` })), files: files.map((f) => ({ name: f.name, bytes: Buffer.from(f.bytes) })), ...more,
       });
+    },
+    late(c, by, content) {
+      const l = all.get(c.id)!, id = String(BigInt(l.at(-1)!.id) - 1n), m: Kept = { id, channel_id: c.id, type: 0, author: by, content, timestamp: new Date().toISOString(), edited_timestamp: null, attachments: [] };
+      l.splice(-1, 0, m);
+      tell("MESSAGE_CREATE", { ...m, guild_id: c.guild });
     },
     edit(m, content, files) {
       m.content = content;

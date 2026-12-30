@@ -7,13 +7,14 @@ import { type Actor, connectSession } from "@zhinu/core";
 import { expect, test, type Page } from "@playwright/test";
 import { openPicker } from "../design-picker.ts";
 import { HAS_ECC83_BOARD, NO_ECC83_BOARD } from "../standalone.ts";
+import { leavesRow } from "../account-menu.ts";
 
 const PORT = process.env.QIXI_E2E_PORT ?? "5208";
 const RPC = `ws://localhost:${PORT}/rpc`;
 const ben: Actor = { kind: "human", id: "Ben" };
 
 async function openMap(page: Page) {
-  await page.getByRole("button", { name: "What leaves this computer: open the session map in Settings" }).click();
+  await (await leavesRow(page)).click();
   await expect(page.locator(".session-map")).toBeVisible();
 }
 

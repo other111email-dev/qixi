@@ -1,0 +1,51 @@
+plugins { id "com.android.application" }
+
+// The icon the web pages have, so there is one picture of it.
+def icon = tasks.register("icon", IconTask) {
+    from = rootProject.file("../zhinu/web/public/icon-maskable.png")
+}
+abstract class IconTask extends DefaultTask {
+    @InputFile abstract RegularFileProperty getFrom()
+    @OutputDirectory abstract DirectoryProperty getInto()
+    @TaskAction void run() {
+        def to = into.file("drawable-nodpi/icon_picture.png").get().asFile
+        to.parentFile.mkdirs()
+        to.bytes = from.get().asFile.bytes
+    }
+}
+
+android {
+    namespace = "app.qixi.mobile"
+    compileSdk = 36
+    defaultConfig {
+        applicationId = "app.qixi.mobile"
+        minSdk = 29 // Android 10
+        targetSdk = 36
+        versionCode = (System.getenv("QIXI_ANDROID_BUILD") ?: "1").toInteger()
+        versionName = "0.1." + versionCode
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    signingConfigs {
+        // The key comes from outside, never from this folder: the workflow makes one for the run and throws it away.
+        given {
+            storeFile = file(System.getenv("QIXI_ANDROID_KEYS") ?: "missing.jks")
+            storePassword = System.getenv("QIXI_ANDROID_KEYS_PASSWORD")
+            keyAlias = "qixi"
+            keyPassword = System.getenv("QIXI_ANDROID_KEYS_PASSWORD")
+        }
+    }
+    buildTypes {
+        // The one that people get and the emulator tests: not debuggable, so nobody reads the page's data over a cable.
+        release {
+            minifyEnabled = false
+            signingConfig = signingConfigs.given
+        }
+    }
+    lint { abortOnError = true; checkReleaseBuilds = true }
+}
+androidComponents {
+    onVariants(selector().all()) { it.sources.res.addGeneratedSourceDirectory(icon) { t -> t.into } }
+}

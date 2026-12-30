@@ -105,7 +105,7 @@ test("the admin sees whose each is and nothing in it; a paused one is read-only 
 
 test("what the admin sees is said where one is made", async () => {
   await mei.getByRole("button", { name: /^Settings/ }).click();
-  await mei.getByRole("tab", { name: /knowledge bases/i }).click();
+  await mei.getByRole("tab", { name: "Your account" }).click();
   await expect(mei.getByText(/The server admin sees its name, who owns it, its size/).first()).toBeVisible();
   await mei.getByRole("button", { name: "New, with other people…" }).click();
   await expect(mei.getByRole("dialog").getByText(/Whoever runs the server can technically get at its files/)).toBeVisible();
@@ -127,7 +127,7 @@ test("everybody may look at Shared, and takes a project home in one step", async
   await tom.goto(`${q!.base}/k/shared/`);
   await expect(tom.locator(".conn-live")).toHaveCount(0);
 
-  const looks = admin.getByRole("button", { name: "Everybody may look at Shared" });
+  const looks = admin.getByRole("button", { name: "Everybody may look at Global" });
   await expect(looks).toHaveAttribute("aria-pressed", "false");
   await looks.click();
   await expect(looks).toHaveAttribute("aria-pressed", "true");
@@ -145,7 +145,7 @@ test("everybody may look at Shared, and takes a project home in one step", async
   await (await projectRow(tom, "ecc83-pp")).click({ button: "right" });
   await tom.getByRole("menuitem", { name: /^Copy to my own/ }).click();
   await expect(tom.getByRole("dialog")).toContainText(/ECC83 preamp is in Tom's own/, { timeout: 120_000 });
-  await expect(tom.getByRole("dialog")).toContainText("It is in Shared too");
+  await expect(tom.getByRole("dialog")).toContainText("It is in Global too");
   await shot(tom, "kb-copied");
   const own = ((await ask(tom, { do: "own" }))["kbs"] as { id: string; kind: string }[]).find((k) => k.kind === "own")!.id;
   await tom.getByRole("dialog").getByRole("link", { name: "Open Tom's own" }).click();

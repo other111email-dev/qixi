@@ -5,6 +5,7 @@
  */
 import { GENERAL_ROOM, ROOM_LIMITS, type RoomAbout, type RoomFile, roomFileSize, type RoomMessage, type RoomPerson, roomPicture, type RoomSummary, type WhenCalled } from "@zhinu/core";
 import { type CSSProperties, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useStaysAtEnd } from "../stays-at-end.ts";
 import type { ChatRoomsHost } from "../../adapters.ts";
 import { plainError } from "../../plain-error.ts";
 import { when } from "../ChatChats.tsx";
@@ -59,6 +60,7 @@ export function RoomPane({ rooms, room, head, over, narrow, ai, aiList }: { room
     const el = list.current;
     if (el && atEnd.current) el.scrollTop = el.scrollHeight;
   }, [read]);
+  useStaysAtEnd(list, room);
   const older = () => {
     many.current = Math.min(200, many.current + PAGE);
     const first = read?.messages[0]?.id;

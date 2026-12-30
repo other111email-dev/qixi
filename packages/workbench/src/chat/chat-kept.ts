@@ -231,8 +231,9 @@ export function keepChat(store: ChatStore): ChatKept {
     },
   });
   if (typeof window !== "undefined") {
-    // Any reload, and a phone that ends the page.
-    window.addEventListener("pagehide", () => void (!gone && stored(going)));
+    // Any reload, and a phone that ends the page. (By the page's own, `leave` has just kept all: asked again now, a tablet's
+    // page no longer says that it is one, and where the person was would be lost.)
+    window.addEventListener("pagehide", () => void (!gone && !going && stored()));
     window.addEventListener("storage", (e) => e.key === OUT && forgetHere());
   }
 

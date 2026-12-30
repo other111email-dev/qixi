@@ -1143,7 +1143,7 @@ export class Session {
       people: () => {
         if (!this.gate?.signIn) return undefined;
         const list = this.members(), app = this.gate.store.appPerson;
-        return [...list.map((p) => ({ name: p.name, person: p.id, level: p.level })), ...(app && !list.some((p) => samePerson(p.name, app)) ? [{ name: app, level: "owner" as const }] : [])];
+        return [...list.map((p) => ({ name: p.name, person: p.id, level: this.gate!.keeps(p.id) ? "owner" as const : p.level })), ...(app && !list.some((p) => samePerson(p.name, app)) ? [{ name: app, level: "owner" as const }] : [])];
       },
       connected: () => [...this.clients.values()].flatMap((c) => {
         const w = whoIs(c);
@@ -1744,7 +1744,8 @@ export class Session {
         // A chat's calls are made as the window it was asked in, with that device's own keys, until the answer is over (Q0250).
         const c = this.at(this.chat.placeOf(id) ?? id), now = c && this.standing(c);
         const person = now?.person ?? (c?.actor?.kind === "human" ? c.actor.id : undefined);
-        return c && now && person !== undefined && !c.info.inProcess ? { id, person, level: now.level, device: c.access?.device, browser: c.access?.via === "device" && !c.access.device?.startsWith("app-") && !!this.gate?.store.mayAnswer(c.access.device!), who: this.gate?.signIn ? this.named(c, person) : undefined } : undefined;
+        const browser = c?.access?.via === "device" && !c.access.device?.startsWith("app-"), may = browser && !!this.gate?.store.mayAnswer(c.access!.device!);
+        return c && now && person !== undefined && !c.info.inProcess ? { id, person, level: now.level, device: c.access?.device, browser: may, newBrowser: browser && !may, who: this.gate?.signIn ? this.named(c, person) : undefined } : undefined;
       },
       lost: (id) => id.startsWith(CHAT_OF) && !this.at(this.chat.placeOf(id) ?? ""),
       people: () => {
@@ -2053,6 +2054,7 @@ export class Session {
   private endSignedOut(): void {
     for (const c of [...this.clients.values()]) {
       if (!c.access?.device) continue;
+      this.seenNow(c); // a window that stays open is used, however long nobody loads it again (Q0290)
       const now = this.standing(c);
       if (!now) c.ws.close?.();
       else if (now.level === "owner") c.owned = true;
@@ -2444,7 +2446,11 @@ export class Session {
     if (to === from) return;
     this.opened.delete(from);
     if (this.recent === from) this.recent = undefined;
-    for (const c of this.clients.values()) if (c.designId === from && c.actor) void Promise.resolve(this.handlers["cell.open"]({ id: to }, c as Client & { actor: Actor })).catch(() => undefined);
+    for (const c of this.clients.values()) if (c.designId === from && c.actor) {
+      // The cell they have open goes on, so what a page holds for it stays (its Chat window, half a message's place); then it is read anew.
+      this.send(c, { event: "cellId", data: { from, to } });
+      void Promise.resolve(this.handlers["cell.open"]({ id: to }, c as Client & { actor: Actor })).catch(() => undefined);
+    }
   }
 
   private place(od: OpenDesign, to: string): void {

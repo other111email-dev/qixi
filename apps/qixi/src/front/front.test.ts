@@ -357,7 +357,7 @@ describe("a project goes to another one (Q0118)", () => {
   it("copied by who edits both; a move is for who keeps the first, and leaves it in the trash there", async () => {
     const copy = (person: string, more: Partial<Extract<KbsAsk, { do: "carry" }>> = {}) => kbsAsk(person, { do: "carry", id: "shared", project: "cards", to: mei.id, move: false, ...more });
     // Mei views the shared one; Ada isn't in Mei's: for her it isn't there.
-    expect((await copy("Mei")).error).toMatch(/only view Shared/);
+    expect((await copy("Mei")).error).toMatch(/only view Global/);
     expect((await copy("Ada")).error).toBe((await copy("Ada", { to: "nothere1" })).error);
     const was = belongs["shared"]!, wasMei = belongs[mei.id]!;
     belongs["shared"] = was.map((m) => ({ ...m, level: m.level === "viewer" ? "editor" : m.level }));
@@ -368,7 +368,7 @@ describe("a project goes to another one (Q0118)", () => {
       const open = await page(mei.id, "Mei"), before = readFileSync(readme(o.shared), "utf8");
       const heard: string[] = [];
       open.on("kbChanged", (e) => void heard.push(...e.paths));
-      expect((await copy("Mei", { move: true })).error).toMatch(/Only an owner of Shared can move/);
+      expect((await copy("Mei", { move: true })).error).toMatch(/Only an owner of Global can move/);
       for (const project of ["../../config", "cards/card-a", "", "nothere"]) expect((await copy("Mei", { project })).error, project).toMatch(/isn't here any more/);
       const r = await copy("Mei");
       expect(r).toMatchObject({ carried: { id: mei.id, name: "Mei's", folder: "cards", gone: false } });
@@ -435,16 +435,16 @@ describe("everybody may look at the shared one (Q0142)", () => {
       const r = await ask({ do: "carry", id: "shared", project: "cards", to: ann.id, move: false }), at = join(ann.folder, "projects/cards");
       expect(r.error).toBeUndefined();
       expect(r).toMatchObject({ carried: { id: ann.id, folder: "cards", gone: false } });
-      expect(readFileSync(join(at, "README.md"), "utf8")).toMatch(/# cards\n\n<!-- qixi: a copy -->\n> A copy of cards, from Shared, made by Ann on 20\d\d-\d\d-\d\d\. .+\n<!-- qixi: a copy, end -->/);
+      expect(readFileSync(join(at, "README.md"), "utf8")).toMatch(/# cards\n\n<!-- qixi: a copy -->\n> A copy of cards, from Global, made by Ann on 20\d\d-\d\d-\d\d\. .+\n<!-- qixi: a copy, end -->/);
       expect(readFileSync(join(o.shared, "projects/cards/README.md"), "utf8")).not.toMatch(/A copy of/);
       const history = readdirSync(join(at, "card-a/history")).filter((n) => n.endsWith(".jsonl")).map((n) => readFileSync(join(at, "card-a/history", n), "utf8")).join("");
-      expect(history).toMatch(/"why":"A copy of cards, from Shared"/);
+      expect(history).toMatch(/"why":"A copy of cards, from Global"/);
       // The note doesn't make it another project: again there is nothing to do. And moving out of Shared stays its owners'.
       expect((await ask({ do: "carry", id: "shared", project: "cards", to: ann.id, move: false })).error).toMatch(/just the same/);
       expect((await ask({ do: "carry", id: "shared", project: "cards", to: ann.id, move: true })).error).toMatch(/Only an owner/);
       // When it isn't for everybody any more, neither is the copying.
       kbs.setSettings({ everybodyLooks: false });
-      expect((await ask({ do: "carry", id: "shared", project: "workstation", to: ann.id, move: false })).error).toMatch(/only view Shared/);
+      expect((await ask({ do: "carry", id: "shared", project: "workstation", to: ann.id, move: false })).error).toMatch(/only view Global/);
     } finally {
       kbs.setSettings({ everybodyLooks: false });
       belongs["shared"] = was;
@@ -632,6 +632,7 @@ describe("a person's own computer (Q0270)", () => {
     store.several = true;
     try {
       const { code } = store.setupCode("Mei", store.byToken(cookie["Mei"]!.split("=")[1]!)!.device, true);
+      expect(JSON.parse((await post("/computer/who", { v: 1, code })).body)).toMatchObject({ v: 1, level: "edit" });
       const p = JSON.parse((await post("/computer/pair", { v: 1, code, name: "Laptop" })).body) as { link: string };
       const next = (ms?: number) => post("/computer/next", { v: 1, run: "r1", program: "1", ais: [{ ai: "codex", state: "ready" }], jobs: [] }, p.link, ms);
       // At once: nothing else has told the process of it.

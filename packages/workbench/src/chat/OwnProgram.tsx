@@ -9,7 +9,7 @@ import { AGENTS, type AgentId, agentKeyName, agentSteps, setupMessage } from "./
 
 type Client = Pick<SessionClient, "call" | "on" | "hello">;
 
-const REFRESH_MS = 5000;
+export const REFRESH_MS = 5000;
 /** When to say what may be in the way; the code is over after CODE_MS (the server's SETUP_CODE_MINUTES). */
 const HELP_MS = 2 * 60_000, CODE_MS = 15 * 60_000;
 const when = (iso: string) => new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
@@ -18,13 +18,14 @@ const when = (iso: string) => new Date(iso).toLocaleString(undefined, { day: "nu
 const WHAT = "A coding agent is an AI program on your computer, such as Claude Code or Codex. This is different from chatting on a website. A coding agent is much more powerful, and the best way to use Qixi.";
 const ASK = "Ask the server admin to open one of this server's AIs to you.";
 
-interface Setup { id: string; text: string; at: number }
+export interface Setup { id: string; text: string; at: number }
 /** How far the agent is with a message: nothing yet, it has its key, or it called. Drawn again with the list, every few seconds. */
 export type SetupStep = "waiting" | "slow" | "over" | "has the key" | "connected";
 export const setupStep = (at: number, now: number, program: Pick<AiProgram, "lastSeen"> | undefined): SetupStep =>
   program?.lastSeen ? "connected" : program ? "has the key" : now - at >= CODE_MS ? "over" : now - at >= HELP_MS ? "slow" : "waiting";
 
-function SetupState({ setup, program, copied, copy, end }: { setup: Setup; program: AiProgram | undefined; copied: boolean; copy(): void; end(): void }) {
+/** How far it is, and what may be in the way. */
+export function SetupState({ setup, program, copied, copy, end }: { setup: Setup; program: AiProgram | undefined; copied: boolean; copy(): void; end(): void }) {
   const step = setupStep(setup.at, Date.now(), program);
   return (
     <div className="agent-step">

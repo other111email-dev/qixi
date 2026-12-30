@@ -248,6 +248,8 @@ describe("the code", () => {
       PEOPLE["bao"] = bao;
       one = await code(rooms[0]);
     }
+    // Another knowledge base's process that asks for a thousand codes takes none of these away.
+    for (let i = 0; i < 1000; i++) await b.side("k9").code({ room: `r${i}`, title: "x", by: "x", maker: "x" });
     const two = await code(rooms[1]), said = await Promise.all([one, two].map((x) => d.type(c, kai, "link", { code: x })));
     expect(said.map((x) => /^Linked/.test(x)).sort()).toEqual([false, true]);
     expect([d.hooks().length, a.shown.links.length]).toEqual([1, 1]);
@@ -366,6 +368,17 @@ describe("breaks", () => {
     expect(missed()).toHaveLength(230);
   });
 
+  it("a message told after a newer one comes all the same, once", async () => {
+    const l = await linked();
+    await a.call("bao", "rooms.write", { room: l.room, text: "ours" });
+    await expect.poll(() => l.there().length).toBe(1);
+    d.late(l.channel, l.kai, "late");
+    await expect.poll(l.texts).toEqual(["ours", "late"]);
+    d.drop({ forget: true });
+    d.write(l.channel, l.kai, "newest");
+    await expect.poll(l.texts, { timeout: 10_000 }).toEqual(["ours", "late", "newest"]);
+  });
+
   it("changed and deleted during a break is so afterwards", async () => {
     const l = await linked(), m = d.write(l.channel, l.kai, "one"), gone = d.write(l.channel, l.kai, "two");
     await expect.poll(async () => (await l.texts()).length).toBe(2);
@@ -428,6 +441,15 @@ describe("breaks", () => {
       await expect.poll(() => a.shown.links[0]?.trouble).toMatch(/^The link has ended: nothing is copied/);
       await new Promise((ok) => setTimeout(ok, 200));
       expect([l.there(), await l.texts()]).toEqual([["not here"], ["not there"]]);
+      // Qixi ends before it could be written: it doesn't begin again.
+      expect(d.hooks()).toEqual([]);
+      b.close();
+      a.bridge = start();
+      a.attach();
+      await expect.poll(() => a.shown.links[0]?.trouble, { timeout: 10_000 }).toMatch(/^The link has ended/);
+      d.write(l.channel, l.kai, "nor this");
+      await new Promise((ok) => setTimeout(ok, 300));
+      expect(await l.texts()).toEqual(["not there"]);
       chmodSync(join(dir, "discord"), 0o700);
       await expect.poll(() => a.shown.links, { timeout: 10_000 }).toEqual([]);
       await expect.poll(() => d.hooks()).toEqual([]);
@@ -440,6 +462,9 @@ describe("breaks", () => {
 
   it("only what was missed is called missed; and a clock that is ahead sends nothing twice", async () => {
     const l = await linked(), hook = d.hooks()[0]!, now = Date.now;
+    // Begun: what comes from here on is told as it is written.
+    d.write(l.channel, l.kai, "first");
+    await expect.poll(l.texts).toEqual(["first"]);
     for (let i = 0; i < 1100; i++) d.write(l.channel, { id: hook.id, username: "Bao", bot: true }, `ours ${i}`, { webhook_id: hook.id, application_id: STAND_IN_APP });
     await new Promise((ok) => setTimeout(ok, 500));
     d.drop({ forget: true });

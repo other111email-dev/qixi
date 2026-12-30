@@ -28,6 +28,7 @@ import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 // rolldown's types through Vite (rolldown itself isn't a direct dependency: it comes with Vite).
 import type { Rolldown } from "vite";
+import { buildConnect, CONNECT_FILE } from "./build-connect.ts";
 import { builtIsCurrent } from "./node-start.ts";
 
 /** The entries: name in dist/node → source file (relative to the tree). */
@@ -176,6 +177,11 @@ export async function buildNode(opts: { root: string; release?: boolean; rolldow
     paths: (id) => (isAbsolute(id) ? JSON.parse(relFromDist(outDir, id)) : id),
     entryFileNames: "[name].mjs", chunkFileNames: "chunk-[name].mjs", sourcemap: false });
   await bundle.close();
+  // Qixi Connect, which the server hands out (Q0330).
+  for (const p of (await buildConnect(root, join(tmp, CONNECT_FILE), opts.rolldownFrom)).sources) {
+    const st = statSync(p);
+    inputs[posix(relative(root, p))] = [st.size, Math.round(st.mtimeMs)];
+  }
   const meta: NodeBuildInputs = { formatVersion: 1, release: !!opts.release, node: process.version, builtAt: new Date().toISOString(), files: inputs, externals: [...externals].sort() };
   writeFileSync(join(tmp, "inputs.json"), JSON.stringify(meta));
   // The chunks' relative paths were computed for outDir: move the finished build there in one step.

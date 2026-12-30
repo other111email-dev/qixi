@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { STAND_IN_APP, STAND_IN_TOKEN, type StandInDiscord, standInDiscord } from "../../../packages/server/src/discord/stand-in-discord.ts";
 import { endServer } from "../end-server.ts";
+import { goTo } from "../phone-menus.ts";
 import { e2eTmp } from "../run-tmp.ts";
 
 const PORT = Number(process.env.QIXI_E2E_PORT ?? 5208) + 1, BASE = `http://localhost:${PORT}`;
@@ -54,7 +55,12 @@ const fits = async (page: Page, what: string) => {
   const b = (await page.getByTestId(what).boundingBox())!;
   expect([b.x >= 0, b.x + b.width <= page.viewportSize()!.width]).toEqual([true, true]);
 };
-const chat = (page: Page) => page.locator(".chat-frame"), menu = (page: Page) => page.locator(".chat-chats-button").first();
+const chat = (page: Page) => page.locator(".chat-frame"), menu = (page: Page) => page.locator(".chat-chats-button:visible").first();
+
+const openList = (page: Page) => expect(async () => {
+  if (!(await page.getByTestId("room-list").isVisible())) await menu(page).click({ timeout: 3000 });
+  await expect(page.getByTestId("room-list")).toBeVisible({ timeout: 3000 });
+}).toPass({ timeout: 30_000 });
 
 test("a room gets a code, is linked, shows it, carries both ways and is unlinked; also on a phone", async ({ page }) => {
   test.setTimeout(200_000);
@@ -67,7 +73,8 @@ test("a room gets a code, is linked, shows it, carries both ways and is unlinked
   // Somebody alone: with Discord there the shared rooms are.
   await menu(page).click();
   await chat(page).getByRole("button", { name: "Shared", exact: true }).click();
-  if (!(await page.getByTestId("room-list").isVisible())) await menu(page).click();
+  await expect(page.getByTestId("room")).toBeVisible();
+  await openList(page);
   await page.getByRole("button", { name: "More for General" }).click();
   await page.getByRole("menuitem", { name: "Link with Discord…" }).click();
   await expect(page.getByTestId("discord-link")).toContainText("Everybody who reads that channel reads it");
@@ -96,8 +103,39 @@ test("a room gets a code, is linked, shows it, carries both ways and is unlinked
   await expect(page.locator(".room-msg", { hasText: "DRV8323RS, sorry" })).toContainText("edited");
   await shot(page, "3-room");
 
+  // A phone: the same mark in the talk, and the end of it from the list.
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.reload();
-  await expect(page.locator(".phone-foot")).toBeVisible({ timeout: 60_000 });
-  await shot(page, "4-phone-first");
+  await expect(page.getByRole("button", { name: "Which AI, which chat: General" })).toBeVisible();
+  await goTo(page, "Chat");
+  await expect(page.getByTestId("room-discord")).toBeVisible();
+  await fits(page, "room-discord");
+  await shot(page, "4-phone-room");
+  await openList(page);
+  await page.getByRole("button", { name: "More for General" }).click();
+  await page.getByRole("menuitem", { name: "End the link with Discord…" }).click();
+  await fits(page, "discord-link");
+  await shot(page, "5-phone-end");
+  await page.getByRole("button", { name: "End the link", exact: true }).click();
+  await expect(page.getByTestId("room-list")).not.toContainText("Linked with Discord");
+  await expect.poll(() => d.hooks().length).toBe(0);
+  expect(d.messages(channel).at(-1)!.content).toContain("isn't linked with Qixi any more");
+  await page.getByRole("button", { name: "More for General" }).click();
+  await page.getByRole("menuitem", { name: "Link with Discord…" }).click();
+  await fits(page, "discord-link");
+  await shot(page, "6-phone-dialog");
+  await page.getByRole("button", { name: "Make a code" }).click();
+  await expect(page.getByTestId("discord-code")).toBeVisible();
+  await fits(page, "discord-link");
+  await shot(page, "6-phone-code");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+
+  // The server's owner sees how it stands.
+  await page.setViewportSize({ width: 1280, height: 820 });
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("tab", { name: "Server", exact: true }).click();
+  const here = page.getByRole("region", { name: "Discord" });
+  await expect(here).toContainText("Connected as Qixi Test. No room is linked yet");
+  await here.scrollIntoViewIfNeeded();
+  await shot(page, "7-settings");
+  expect(errors).toEqual([]);
 });

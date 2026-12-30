@@ -6,6 +6,8 @@
  * The program always asks, Qixi never calls: HTTPS POST with JSON both ways, to `<qixi>/computer/…`. `<qixi>` is the
  * address from the pairing line, with `/k/<id>` where a server has several knowledge bases. Never with an Origin header.
  *
+ *   setup  GET, no credential, no secret in it  → the program itself, as one file that installs it (Q0330)
+ *   who    no credential; a one-time code       → WhoReply: whose it is; the code can still be used
  *   pair   no credential; a one-time code       → PairReply
  *   next   Authorization: Bearer <link>          → NextReply, held open up to HOLD_MS while there is nothing
  *   tell   Authorization: Bearer <link>          → TellReply
@@ -15,7 +17,7 @@
  */
 
 export const CONNECT_VERSION = 1;
-export const CONNECT_PATHS = { page: "/computer", pair: "/computer/pair", next: "/computer/next", tell: "/computer/tell", end: "/computer/end" } as const;
+export const CONNECT_PATHS = { page: "/computer", setup: "/computer/setup", who: "/computer/who", pair: "/computer/pair", next: "/computer/next", tell: "/computer/tell", end: "/computer/end" } as const;
 
 /** In Qixi's words when nobody knows how far a job came: the page then offers to go on, not to ask again (Q0250). */
 export const PART_DONE = "Part of it may be done";
@@ -60,6 +62,28 @@ export function readPairingLine(line: string): { qixi: string; code: string } | 
   return m ? { qixi: m[1]!, code: m[2]! } : undefined;
 }
 
+/** Where the line puts the file; it takes itself away again. */
+const SETUP_AT = ".qixi-connect-setup";
+/**
+ * The one line that a person pastes into a terminal (Q0330): fetches the program, checks that it is the one the page means, and starts it with the
+ * pairing line. Nothing runs before all of it is there and checked. The code is a variable of that one start, so that it stands in no list
+ * of processes; in the shell's history it is worth nothing once used, or after 15 minutes. For bash, zsh, dash and fish on Linux.
+ * Undefined for an address or a hash that isn't plain: a shell would read more into it.
+ */
+export function setupLine(qixi: string, code: string, sha256: string): string | undefined {
+  if (!/^https?:\/\/[\w.:/~[\]-]+$/.test(qixi) || !/^[a-z0-9-]{10,60}$/i.test(code) || !/^[0-9a-f]{64}$/.test(sha256)) return undefined;
+  return `curl -fsSo ~/${SETUP_AT} '${qixi}${CONNECT_PATHS.setup}' && echo "${sha256}  $HOME/${SETUP_AT}" | sha256sum -c --quiet && QIXI_CONNECT_LINE='${pairingLine(qixi, code)}' sh ~/${SETUP_AT}`;
+}
+
+export interface WhoRequest {
+  v: number;
+  code: string;
+}
+export interface WhoReply {
+  v: number;
+  person: string;
+  level: "edit" | "look";
+}
 export interface PairRequest {
   v: number;
   code: string;
@@ -156,7 +180,7 @@ export interface TellReply {
  * bad 400: not as written here. ended 401: this link is over; stop every job, forget link and key, say so to the person. code 404: the code
  * was used or is too old. off 403: this Qixi doesn't offer it (to them); ask again in an hour. newer 409: this program was started again elsewhere
  * with the same link; stop the jobs and end. gone 410: that job is over here; stop it, say no more of it. large 413. version 426: get a newer
- * program. slow 429: wait as `retry-after` says.
+ * program (also when Qixi works no more with one this old, by `program` in `next`, Q0330). slow 429: wait as `retry-after` says.
  */
 export type ConnectRefusalKind = "bad" | "ended" | "code" | "off" | "newer" | "gone" | "large" | "version" | "slow";
 export const CONNECT_STATUS: Record<ConnectRefusalKind, number> = { bad: 400, ended: 401, off: 403, code: 404, newer: 409, gone: 410, large: 413, version: 426, slow: 429 };
