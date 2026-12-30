@@ -54,7 +54,8 @@ const lab = async (p: Page) => {
 const settings = async (p: Page) => {
   const strip = p.getByLabel("Shared scope", { exact: true }), f = strip.locator("details");
   await expect(async () => {
-    if ((await f.count()) && !(await f.evaluate((d) => (d as HTMLDetailsElement).open))) await f.locator("summary").click({ timeout: 2000 });
+    // (All of them, so that it never waits for one: they may unfold for good just now.)
+    if (await f.evaluateAll((l) => l.some((d) => !(d as HTMLDetailsElement).open))) await f.locator("summary").click({ timeout: 2000 });
     await expect(strip.locator("select").first()).toBeVisible({ timeout: 1000 });
   }).toPass({ timeout: 30_000 });
 };
