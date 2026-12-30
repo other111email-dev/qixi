@@ -704,7 +704,7 @@ const welcome = (needsModel: boolean, voice = false, noAi?: string) =>
     "Ask about the cells here: does the board fit, what's on the other side of a mounting hole, what a part is. Or type a command:",
     ...WELCOME_TAIL,
     ...(voice ? ["", "🎤 Hold **Space** and talk (outside text fields), or click 🎤."] : []),
-    ...(needsModel ? ["", "**To chat with me, first choose a model:** click the model under the message box (a local model, Claude Code, or Anthropic). The commands work without one."] : noAi ? ["", noAi] : []),
+    ...(needsModel ? ["", "**To chat with me, first choose a model:** click the AI's name under the message box. The commands work without one."] : noAi ? ["", noAi] : []),
   ].join("\n");
 
 /**

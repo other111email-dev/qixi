@@ -600,7 +600,7 @@ export class Gate {
     const p = new URLSearchParams(body), code = p.get("code") ?? "";
     try {
       const r = code && code.length <= 100 ? this.store.useSetupCode(code, p.get("name") ?? "") : undefined;
-      if (!r) return no(404, "This code doesn't work: it was used, is older than 15 minutes, or a newer one was made. Your person gets a new one with Copy the message in Qixi (Your account, Add an AI). If you didn't use the code yourself, they should look under Your connected programs there and end the one they don't know");
+      if (!r) return no(404, "This code doesn't work: it was used, is older than 15 minutes, or a newer one was made. Your person gets a new one with Copy the message in Qixi (Your account, Add an AI). If you didn't use the code yourself, they should look in Your account, under Your AIs, and end the one they don't know");
       this.text(res, 200, `${r.key}\nConnected as ${plainName(r.person)}, who may ${r.level === "viewer" ? "look" : "edit"}, at ${this.origin(req)}\n`);
     } catch (e) {
       if (e instanceof AccessRefusal) return this.text(res, 409, `${e.message}\n`);

@@ -7,7 +7,7 @@ import { AI_SPAN_NAMES, type AiChoice, aiFullText, type AiMine, type AiProgram, 
 import { type Dispatch, type ReactNode, type SetStateAction, useCallback, useEffect, useRef, useState } from "react";
 import { type AiFollower, followAi } from "./follow-ai.ts";
 import { openAccount } from "../account/account-open.ts";
-import { type AiPick, readyAis } from "../account/ais.ts";
+import { type AiPick, chatAis } from "../account/ais.ts";
 import { NO_CONNECTION, plainError } from "../plain-error.ts";
 import { phoneLayout } from "../shell/narrow.ts";
 import { onChatStarts, openAddAi } from "../add-ai/open.ts";
@@ -16,6 +16,7 @@ import { IF_NONE, whereToSayYes } from "../kbs/NewHere.tsx";
 import { useKbs } from "../kbs/kbs.ts";
 import { isMyComputer, myComputerName, NewBrowser, pickedThere } from "./MyComputer.tsx";
 import { REFRESH_MS } from "./OwnProgram.tsx";
+import { onOwnModelSaved, useOwnStatus } from "./own-status.ts";
 
 type Client = Pick<SessionClient, "call" | "on" | "hello">;
 
@@ -33,7 +34,7 @@ export interface ChatAi {
   /** The list over the chat is open: from the start for somebody without an AI, else after a click on the AI's name under the box. */
   open: boolean;
   setOpen: Dispatch<SetStateAction<boolean>>;
-  /** What is ready to be picked (Q0370). */
+  /** What is ready to be picked, and with `why` what can't answer now (Q0370). */
   picks: AiPick[];
   /** The same for a phone's button, each with what a press does. */
   short: AiShort[];
@@ -61,6 +62,8 @@ export function useChatAi(client: Client | undefined, failed?: (e: Error) => voi
   }, [client]);
   const setMine = useCallback((m: AiMine) => on.current?.set(m), []);
   const again = useCallback(() => on.current?.again(), []);
+  // Its settings are in another window than the chat (Q0370).
+  useEffect(() => onOwnModelSaved(again), [again]);
   useEffect(() => onChatStarts(() => setOpen(false)), []);
   // Opened when it becomes needed, and then left to the person: picking one doesn't close it before they are done.
   const needed = !isOwner(client) && (missing !== undefined || (!!mine && needsList(mine)));
@@ -82,8 +85,8 @@ export function useChatAi(client: Client | undefined, failed?: (e: Error) => voi
       const why = plainError(e);
       return { answers: false, why: why === NO_CONNECTION ? `Not chosen. ${why}` : why };
     })) });
-  const picks = mine ? readyAis(mine, programs, status) : [];
-  const short = !mine ? [] : [...picks.map((p) => one(p.label.replace(/^Server AI: /, ""), p.choice)), ...(mine.connectNew ? [{ label: "My computer", on: isMyComputer(mine.choice), pick: async () => ({ answers: false, why: `My computer doesn't answer here yet: this browser is new. ${whereToSayYes(kbs)} ${kbs?.provenAt ? "Or sign in here with an account you added before: Your account shows how." : IF_NONE}` }) }] : []), one("No AI", "none")];
+  const own = useOwnStatus(client, mine, open, true, status), picks = mine ? chatAis(mine, programs, own) : [];
+  const short = !mine ? [] : [...picks.filter((p) => !p.why).map((p) => one(p.label.replace(/^Server AI: /, ""), p.choice)), ...(mine.connectNewHas ? [{ label: "My computer", on: isMyComputer(mine.choice), pick: async () => ({ answers: false, why: `My computer doesn't answer here yet: this browser is new. ${whereToSayYes(kbs)} ${kbs?.provenAt ? "Or sign in here with an account you added before: Your account shows how." : IF_NONE}` }) }] : []), one("No AI", "none")];
   const could = mine && !mine.ready ? mine.server.find((s) => !s.use.full) : undefined;
   const instead = could && one(could.name, `server:${could.id}`);
   const goOn: ChatAi["goOn"] = async (model) => (!client ? { answers: false, why: NO_CONNECTION } : client.call("ai.own.set", { kind: "gemini", model }).then((m) => (setMine(m), { answers: m.ready }), (e: Error) => ({ answers: false, why: plainError(e) })));
@@ -174,16 +177,17 @@ function AiPicker({ client, mine, picks, set }: { client: Client; mine: AiMine; 
   const go = (choice: AiChoice) => act(client.call("ai.choose", { choice }));
   const now = mine.server.find((s) => `server:${s.id}` === mine.choice), other = mine.server.find((s) => s !== now && !s.use.full);
   const by = now?.by ?? mine.server[0]?.by, owner = mine.computer, whose = by && by === client.hello.access?.person ? "your" : `${by ?? "the server admin"}'s`;
-  // The one that is chosen stays in the list when it can't answer now, with that said; one that was never set up is no choice.
-  const at = pickedThere(mine), there = at === "none" || picks.some((p) => p.choice === at);
-  const away = there || at === "computer" ? undefined : `${mine.gone !== undefined ? `Server AI: ${mine.gone}` : nameOf(mine.choice, mine)} (${mine.gone !== undefined ? "not open to you now" : now?.use.full ? "used up" : mine.connectNew && isMyComputer(at) ? "this browser is new" : isMyComputer(at) || at === "program" ? "not connected now" : "not ready"})`;
+  // The one that is chosen stays in the list when it can't answer now, with that said; one that isn't there any more is no choice.
+  const at = pickedThere(mine), ready = picks.filter((p) => !p.why), there = at === "none" || ready.some((p) => p.choice === at), known = picks.find((p) => p.choice === at);
+  const away = there ? undefined : mine.gone !== undefined ? `Server AI: ${mine.gone} (not open to you now)` : known ? `${known.label} (${known.why})`
+    : isMyComputer(at) ? (mine.connectNew ? "My computer (this browser is new)" : mine.connect?.has ? myComputerName(mine) : undefined) : undefined;
   return (
     <div className="chat-settings" role="group" aria-label="Which AI answers">
       <label>
         AI
         <select data-kept aria-label="AI" value={there || away ? at : ""} onChange={(e) => go(e.target.value as AiChoice)}>
           {!there && <option value={away ? at : ""} disabled>{away ?? CHOOSE}</option>}
-          {picks.map((p) => <option key={p.choice} value={p.choice}>{p.label}</option>)}
+          {ready.map((p) => <option key={p.choice} value={p.choice}>{p.label}</option>)}
           <option value="none">No AI</option>
         </select>
       </label>
@@ -205,9 +209,10 @@ function AiPicker({ client, mine, picks, set }: { client: Client; mine: AiMine; 
       )}
       {mine.gone !== undefined && <Note title="This server AI isn't open to you now.">Choose another above. Everything else in Qixi works as before.</Note>}
       {isMyComputer(mine.choice) && (mine.connectNew ? <NewBrowser /> : !mine.ready && <p role="status">{mine.connect?.why ?? "Your computer isn't connected. Is it on and awake?"}</p>)}
-      {mine.choice === "program" && <p className="muted">You chat with it in its own window. What it draws shows up here.</p>}
+      {mine.connectNewHas && !isMyComputer(mine.choice) && <p className="muted">The AI on your computer isn't in this list yet: this browser is new. Your account says what to do.</p>}
+      {mine.choice === "program" && there && <p className="muted">You chat with it in its own window. What it draws shows up here.</p>}
       {mine.choice === "none" && <p className="muted">Drawing, simulating and everything else works as before.</p>}
-      <div className="chat-actions"><button type="button" className={picks.length ? "mini" : "primary"} onClick={() => openAccount("ais")}>{SET_UP}</button></div>
+      <div className="chat-actions"><button type="button" className={ready.length ? "mini" : "primary"} onClick={() => openAccount("ais")}>{SET_UP}</button></div>
     </div>
   );
 }

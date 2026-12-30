@@ -20,7 +20,7 @@ const newest = new WeakMap<Gate, Map<string, string>>();
 
 export function programHandlers(host: { gate(): Gate | undefined; standing(c: Caller): Standing | undefined; /** Of the knowledge base a program connects to, when this isn't its process (Q0144). */ prefix?: string }): Handlers {
   const who = (c: Caller): { gate: Gate; person: string } => {
-    if (c.actor.kind !== "human") throw new Error("A key for a program is for a person to make, in the chat's AI list");
+    if (c.actor.kind !== "human") throw new Error("A key for a program is for a person to make, in Your account");
     const gate = host.gate(), person = c.access?.via === "device" ? host.standing(c)?.person : undefined;
     if (!gate?.signIn || !person || c.access?.device?.startsWith("app-")) throw new Error("Programs on this computer connect to this Qixi without a key: Settings, About says how");
     return { gate, person };

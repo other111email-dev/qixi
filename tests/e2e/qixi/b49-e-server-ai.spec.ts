@@ -259,7 +259,8 @@ test("the chat's first words, for someone without an AI and for someone who may 
   await ben.locator(".chat .chat-model").click(); // an owner's list of AIs is with the model's settings
   const list = ben.locator(".chat").getByRole("combobox", { name: "AI", exact: true });
   // Not a server (Q0059): "this computer" is the owner's. The list has what is ready, no more (Q0370).
-  await expect(list.locator("option")).toHaveText([`This computer's own: ${OWN.model}`, "Server AI: Sonnet 5.6", "No AI"]);
+  await expect(list.locator("option")).toHaveText([`This computer's own: ${OWN.model} (its model can't be reached now)`, "Server AI: Sonnet 5.6", "Server AI: Haiku 5.5", "No AI"]);
+  await expect(list.locator("option").first()).toHaveAttribute("disabled", "");
   await list.selectOption({ label: "Server AI: Sonnet 5.6" });
   await expect(ben.locator(".chat .chat-model")).toContainText("Sonnet 5.6");
   await expect(ben.locator(".chat")).toContainText("on your key.");
@@ -281,13 +282,16 @@ test("the chat's first words, for someone without an AI and for someone who may 
   const chat = ben.locator(".nl-chat");
   await expect(chat.locator(".chat-model")).toContainText("Sonnet 5.6", { timeout: 60_000 });
   await chat.locator(".chat-model").click();
-  await chat.getByRole("combobox", { name: "AI", exact: true }).selectOption({ value: "computer" });
+  // Its model can't be reached, so it is no choice; nor does it take the name of the one that is chosen (Q0370).
+  await expect(chat.getByRole("combobox", { name: "AI", exact: true }).locator("option:checked")).toHaveText("Server AI: Sonnet 5.6");
+  await expect(chat.getByRole("combobox", { name: "AI", exact: true })).not.toContainText("own");
   // Set in Settings, which Your account leads to (Q0370).
   await (await yourAis(ben)).getByRole("button", { name: "Settings of This computer's own" }).click();
   const nlForm = ben.locator(".settings-body").getByRole("group", { name: "Chat and models" });
   await expect(nlForm.getByPlaceholder("e.g. qwen3:8b")).toHaveValue(OWN.model);
   await expect(nlForm.getByPlaceholder("http://localhost:11434/v1")).toHaveValue(OWN.baseUrl);
   await nlForm.getByRole("button", { name: "Save" }).click();
-  await expect(chat.locator(".chat-model")).toHaveText(OWN.model);
+  await expect(nlForm).toContainText("Saved.");
+  await expect(chat.locator(".chat-model")).toContainText("Sonnet 5.6");
   expect(JSON.parse(readFileSync(chatJson, "utf8"))).toMatchObject(OWN);
 });

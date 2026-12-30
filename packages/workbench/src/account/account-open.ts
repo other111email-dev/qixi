@@ -4,7 +4,7 @@
  */
 import { useEffect, useRef } from "react";
 
-export type AccountPart = "ais" | "kbs";
+export type AccountPart = "ais" | "agent" | "kbs";
 /** The dock window's id in both apps, and its title. */
 export const ACCOUNT_WINDOW = "account", ACCOUNT_TITLE = "Your account";
 const OPEN = "qixi-account";

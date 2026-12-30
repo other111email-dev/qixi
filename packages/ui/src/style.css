@@ -1291,6 +1291,13 @@ body:has(> .popout-note) > .dv-popout-window { position: relative !important; fl
 .account :is(.mini, .primary, .chip) { font-size: 13px; padding: 4px 12px; text-decoration: none; }
 :root[data-phone] .account :is(.mini, .primary, .chip) { min-height: 40px; display: inline-flex; align-items: center; }
 .account .error { color: var(--bad); }
+/* What a message from Discord answers: another's words. */
+.room-quote { border-left: 3px solid var(--border); padding-left: 8px; font-size: 13px; overflow-wrap: anywhere; }
+/* Who may call my agent (Q0380): what, then the choices beside it or under it. */
+.account-door { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; border-top: 1px solid var(--border); padding: 9px 0 3px; } .account-door > span:first-child { flex: 0 0 150px; }
+.account-door-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: 1 1 240px; min-width: 0; } .account-door-chips .muted { font-size: 13px; }
+.account-door-code { display: flex; flex-direction: column; gap: 6px; flex: 1 1 240px; min-width: 0; } .account-door-code .account-door-chips { flex: none; } .account-door-code code { overflow-wrap: anywhere; user-select: all; }
+:root[data-phone] .account-door select { min-height: 40px; }
 .account-earlier summary { cursor: pointer; font-size: 13px; color: var(--muted); padding: 4px 0; } :root[data-phone] .account-earlier summary { min-height: 40px; }
 /* How much of a limit is used: a bar and the number. */
 .use-bar { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; white-space: nowrap; }

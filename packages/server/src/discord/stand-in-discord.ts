@@ -35,7 +35,7 @@ export interface StandInDiscord {
   edit(m: Kept, content: string, files?: number[]): void;
   delete(...m: Kept[]): void;
   /** Somebody types /qixi …; gives what Discord then shows them. */
-  type(c: Channel, by: DiscordUser, sub: "link" | "status" | "unlink", o?: { code?: string; permissions?: bigint; app?: string }): Promise<string>;
+  type(c: Channel, by: DiscordUser, sub: "link" | "status" | "unlink", o?: { me?: boolean; code?: string; permissions?: bigint; app?: string }): Promise<string>;
   removeBot(g: Guild): void;
   deleteChannel(c: Channel): void;
   deleteHook(c: Channel): void;
@@ -277,7 +277,7 @@ export async function standInDiscord(port = 0): Promise<StandInDiscord> {
         const { guild, ...channel } = c;
         tell("INTERACTION_CREATE", {
           id: newId(), token, type: 2, application_id: STAND_IN_APP, guild_id: guild, channel, app_permissions: o.app ?? GIVEN, member: { nick: null, user: by, permissions: String(o.permissions ?? (1n << 4n)) },
-          data: { name: "qixi", type: 1, options: [{ type: 1, name: sub, options: o.code === undefined ? [] : [{ type: 3, name: "code", value: o.code }] }] },
+          data: { name: o.me ? "qixi-me" : "qixi", type: 1, options: [{ type: 1, name: sub, options: o.code === undefined ? [] : [{ type: 3, name: "code", value: o.code }] }] },
         });
       });
     },

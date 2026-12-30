@@ -4,6 +4,7 @@
  */
 import { type AiProgram, kbAddress, type SessionClient } from "@zhinu/core";
 import { useState } from "react";
+import { plainError } from "../plain-error.ts";
 import { AGENTS, type AgentId, agentKeyName, agentSteps } from "./agent-forms.ts";
 
 export const REFRESH_MS = 5000;
@@ -57,7 +58,7 @@ export function ByHand({ client, first, admin, made: changed }: { client: Pick<S
     setCopied("");
     setError("");
     changed();
-  }, (e: Error) => setError(e.message));
+  }, (e: Error) => setError(plainError(e)));
   const copy = (text: string) => void Promise.resolve().then(() => navigator.clipboard.writeText(text)).then(() => (setCopied(text), setError("")), () => setError("The browser didn't copy it: select the text and copy that"));
   return (
     <div role="group" aria-label="Set it up by hand">
@@ -78,7 +79,7 @@ export function ByHand({ client, first, admin, made: changed }: { client: Pick<S
               ))}
             </div>
           ))}
-          <p>It is shown only now: the key in it lets a program work here as you, so give it to nobody.</p>
+          <p>It is shown only now: the key in it lets a program work here as you, so give it to nobody. If you close this before you used it, end it in Your account, under Your AIs, and make another.</p>
           <div className="chat-actions"><button type="button" className="mini" onClick={() => setMade(undefined)}>Done</button></div>
         </>
       ) : (

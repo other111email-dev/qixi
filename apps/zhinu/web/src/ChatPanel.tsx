@@ -68,7 +68,7 @@ function welcome(km: Keymap, voice = false, needsModel = false, o: { noAi?: stri
     "- type **/check** (ready to release?), **/why** (everything known about the selection), **/play** (walkthroughs), **/help**: no model needed (to ask the model something starting with “/”, start with **//**)",
     ...(voice ? [`- 🎤 hold ${k("talk")} and talk: *“rotate”*, *“undo”*, or anything you'd type here`] : []),
     "",
-    ...(needsModel ? ["", "**To chat with me, first choose a model:** click the model under the message box (a local model, Claude Code, or Anthropic). The keys above work without one."] : o.noAi ? ["", o.noAi] : []),
+    ...(needsModel ? ["", "**To chat with me, first choose a model:** click the AI's name under the message box. The keys above work without one."] : o.noAi ? ["", o.noAi] : []),
     "",
     "Forgot a key, or want different ones? Just ask: *“how do I draw a wire?”*, *“make wire Ctrl+W”*. I can also do edits for you: *“add a 10k pull-up on R3”*, *“start a new cell called preamp”*, *“export this to KiCad”*.",
     "",

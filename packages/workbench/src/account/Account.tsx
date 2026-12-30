@@ -2,9 +2,11 @@
  * "Your account" (Qixi Q0300, docs/mockups/account-page-batch-58.html), a window in both apps: what is a person's own, in one place.
  * It decides nothing: each part asks the server what the older places asked, and shows only what this Qixi has.
  */
-import { type AccessMe, type AiMine, type AiProgram, type ChatStatus, type KbMine, kbPrefix, ownAccess, type OwnDevice, type Prefs, type ProjectInfo, SERVICE_NAME, TALK_WINDOWS } from "@zhinu/core";
+import { type AccessMe, type AiMine, type AiProgram, type KbMine, kbPrefix, ownAccess, type OwnDevice, type Prefs, type ProjectInfo, SERVICE_NAME, TALK_WINDOWS } from "@zhinu/core";
 import { type ReactNode, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { followAi } from "../chat/follow-ai.ts";
+import { useOwnStatus } from "../chat/own-status.ts";
+import { YourAgent } from "./YourAgent.tsx";
 import { KbWindow, WHAT_THE_ADMIN_SEES } from "../kbs/KbWindow.tsx";
 import { askKbs, kbIdHere, kbPage, type KbWindowAsk, lookAtKbs, useKbs, whoSees } from "../kbs/kbs.ts";
 import { NewDevices } from "../kbs/NewDevices.tsx";
@@ -106,6 +108,7 @@ export function AccountPage({ client, person, toast, openSettings }: AccountProp
       <Failed why={error} />
       {signedIn && <SigningIn client={client} me={me} load={load} />}
       <YourAis client={client} openSettings={openSettings} />
+      <YourAgent client={client} />
       <OnYourPhone client={client} />
       {kbPrefix() && <YourKbs />}
       {signedIn && <Browsers client={client} me={me} load={load} toast={toast} />}
@@ -184,18 +187,19 @@ function OnYourPhone({ client }: { client: SettingsClient }) {
 }
 
 function YourAis({ client, openSettings }: { client: SettingsClient; openSettings(): void }) {
-  const [mine, setMine] = useState<AiMine>(), [status, setStatus] = useState<ChatStatus>(), [programs, setPrograms] = useState<AiProgram[]>();
+  const [mine, setMine] = useState<AiMine>(), [programs, setPrograms] = useState<AiProgram[]>();
   const [error, setError] = useState(""), [open, setOpen] = useState<string>(), [busy, setBusy] = useState(false);
   const fail = (e: Error) => setError(plainError(e));
-  useEffect(() => followAi(client, { mine: setMine, status: setStatus, failed: () => undefined, missing: fail }).stop, [client]);
-  const has = !!mine?.programs;
+  useEffect(() => followAi(client, { mine: setMine, status: () => undefined, failed: () => undefined, missing: fail }).stop, [client]);
+  const has = !!mine?.programs, status = useOwnStatus(client, mine);
   useEffect(() => {
     if (!has) return;
     const look = () => void client.call("ai.programs", {}).then((r) => setPrograms(r.programs), fail);
     look();
     const t = setInterval(() => document.visibilityState === "visible" && look(), REFRESH_MS);
     return () => clearInterval(t);
-  }, [client, has]);
+    // `mine`: as soon as something about the AIs changed, like the chat's list beside it.
+  }, [client, has, mine]);
   const act = (p: Promise<unknown>) => {
     setBusy(true);
     p.then(() => (setError(""), setOpen(undefined)), fail).finally(() => setBusy(false));
