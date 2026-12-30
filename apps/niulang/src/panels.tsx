@@ -7,7 +7,7 @@ import { plainError } from "@qixi/workbench";
 import { whiteboardItem } from "./stores.ts";
 import { useEffect, useMemo, useRef, useState, useContext } from "react";
 import { type BodyTreeView, type Interface, type NamedRef } from "@niulang/core";
-import { useViewCubeShown, AiChoiceList, aiName, askBeforeClose, cantAnswer, CHOOSE, noAiWords, looksOnly, ModelSettingsForm, CameraCapture, Chat, isOwner, lazyPanel, PhoneRows, useChatAi, useNoSpeech, typingIn, Explorer, type FileEntry, KB_ROOT_NAME, kbRootDetail, type InkStore, Markdown, MicButton, useClearTalk, PanelInkTarget, type SlashCommand, touchScreen, useTalkKey, useVoice, voiceFailed, useWebcam, Whiteboard, type WhiteboardStore, beginTalk, createTalkInsert, deliverRelease, finishTalk, talkAutoSend } from "@qixi/workbench";
+import { useViewCubeShown, AiChoiceList, ownerPicks, aiName, askBeforeClose, cantAnswer, CHOOSE, noAiWords, looksOnly, ModelSettingsForm, CameraCapture, Chat, isOwner, lazyPanel, PhoneRows, useChatAi, useNoSpeech, typingIn, Explorer, type FileEntry, KB_ROOT_NAME, kbRootDetail, type InkStore, Markdown, MicButton, useClearTalk, PanelInkTarget, type SlashCommand, touchScreen, useTalkKey, useVoice, voiceFailed, useWebcam, Whiteboard, type WhiteboardStore, beginTalk, createTalkInsert, deliverRelease, finishTalk, talkAutoSend } from "@qixi/workbench";
 import { isJsonlFile, jsonlToMarkdown, type SessionClient, showCombo, type VoiceStatus, type SpokenWord } from "@zhinu/core";
 import { useKeymap } from "./keys.tsx";
 import { useAddons } from "./use-addons.ts";
@@ -704,7 +704,7 @@ const welcome = (needsModel: boolean, voice = false, noAi?: string) =>
     "Ask about the cells here: does the board fit, what's on the other side of a mounting hole, what a part is. Or type a command:",
     ...WELCOME_TAIL,
     ...(voice ? ["", "🎤 Hold **Space** and talk (outside text fields), or click 🎤."] : []),
-    ...(needsModel ? ["", "**To chat with me, first choose a model:** click the model under the message box (a local model, Claude Code, or Anthropic). The commands work without one."] : noAi ? ["", noAi] : []),
+    ...(needsModel ? ["", "**To chat with me, first choose a model:** click the AI's name under the message box. The commands work without one."] : noAi ? ["", noAi] : []),
   ].join("\n");
 
 /**
@@ -841,9 +841,9 @@ export function ChatPanel() {
         focus={() => ({ app: "niulang", ...(s.model ? { item: s.model.id, place: s.items.find((i) => i.id === s.model!.id)?.title ?? s.model.id } : {}) })}
         model={{ label: picked ? aiName(picked) : ready ? `${cfg?.model || cfg?.provider}` : owner || ai.missing !== undefined ? CHOOSE : "…", answers: ready, short: ai.short, instead: ai.instead, goOn: ai.goOn, open: settings, onClick: () => setSettings((x) => !x), title: owner ? "The model; click for its settings" : "Which AI answers here. Click to choose." }}
         effort={cfg && cfg.provider !== "openai-compatible" ? cfg.effort : undefined}
-        aboveList={!settings ? undefined : !owner ? <AiChoiceList client={me} ai={ai} first={looksOnly(me) ? "What is open here?" : "Make a small box, 60 by 40 by 25 mm, open at the top"} /> : <>
-          <AiChoiceList client={me} ai={ai} first={looksOnly(me) ? "What is open here?" : "Make a small box, 60 by 40 by 25 mm, open at the top"} />
-          {!picked && <div className="chat-settings" role="form" aria-label="Model settings"><ModelSettingsForm client={s.client} onSaved={(st) => { setStatus(st); setSettings(false); }} onCancel={() => setSettings(false)} /></div>}
+        aboveList={!settings ? undefined : !owner ? <AiChoiceList client={me} ai={ai} /> : <>
+          <AiChoiceList client={me} ai={ai} />
+          {(!mine || !ownerPicks(mine)) && <div className="chat-settings" role="form" aria-label="Model settings"><ModelSettingsForm client={s.client} onSaved={(st) => { setStatus(st); setSettings(false); }} onCancel={() => setSettings(false)} /></div>}
         </>}
         placeholder={(status || ai.missing !== undefined ? cantAnswer(mine, ready, "Commands (/fit, /across P5, /help)") : undefined) ?? "Ask about the cells, or /help…  (Enter to send, Shift+Enter for a new line)"}
         onStop={() => void s.client.call("chat.stop", {}).catch(() => undefined)}

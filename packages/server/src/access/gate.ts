@@ -489,7 +489,7 @@ export class Gate {
     if (this.signIn && path === CONNECT_PAGE) {
       const get = req.method === "GET" || req.method === "HEAD";
       if (get && opened(req)) {
-        this.html(res, 200, (nonce) => wordsPage({ nonce, title: "For your coding agent", text: "Your agent reads this page to connect itself. You give it the setup message: in Qixi, in the chat's AI list, Copy setup message.", more: connectPage(this.origin(req), this.prefixOf(req)) }));
+        this.html(res, 200, (nonce) => wordsPage({ nonce, title: "For your coding agent", text: "Your agent reads this page to connect itself. You give it the setup message: in Qixi, in Your account, Add an AI, Copy the message.", more: connectPage(this.origin(req), this.prefixOf(req)) }));
         return true;
       }
       if (get) this.head(res, 200, "text/markdown; charset=utf-8");
@@ -521,7 +521,7 @@ export class Gate {
     // Programs of people's own (Q0081): the one address they have, and nothing else with their key.
     if (path === "/mcp" && this.programs) {
       if (access?.via === "key") this.programs(req, res, access);
-      else this.text(res, 401, "Refused: this address is for a program with a key. Make one in Qixi, in the chat's AI list under \"My own coding agent\"\n");
+      else this.text(res, 401, "Refused: this address is for a program with a key. Make one in Qixi: Your account, Add an AI, Set it up by hand\n");
       return true;
     }
     if (access?.via === "key") {
@@ -600,7 +600,7 @@ export class Gate {
     const p = new URLSearchParams(body), code = p.get("code") ?? "";
     try {
       const r = code && code.length <= 100 ? this.store.useSetupCode(code, p.get("name") ?? "") : undefined;
-      if (!r) return no(404, "This code doesn't work: it was used, is older than 15 minutes, or a newer one was made. Your person gets a new one with Copy setup message in Qixi. If you didn't use the code yourself, they should look under Your connected programs there and end the one they don't know");
+      if (!r) return no(404, "This code doesn't work: it was used, is older than 15 minutes, or a newer one was made. Your person gets a new one with Copy the message in Qixi (Your account, Add an AI). If you didn't use the code yourself, they should look in Your account, under Your AIs, and end the one they don't know");
       this.text(res, 200, `${r.key}\nConnected as ${plainName(r.person)}, who may ${r.level === "viewer" ? "look" : "edit"}, at ${this.origin(req)}\n`);
     } catch (e) {
       if (e instanceof AccessRefusal) return this.text(res, 409, `${e.message}\n`);

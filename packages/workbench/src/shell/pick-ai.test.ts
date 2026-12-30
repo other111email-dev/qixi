@@ -37,9 +37,4 @@ it("goes to one's own chat and leaves the menu to show the choice, unless a room
   // It couldn't be chosen: said, and nothing moves.
   expect(await ai()({ answers: false, why: "Not chosen." })).toBe("Not chosen.");
   expect([opened, phoneSide.get().menu]).toEqual([[], "readers"]);
-
-  // More is to be done first (Gemini's two steps): that is in the Chat window.
-  at(undefined);
-  await pickAi({ pick: async () => ({ answers: false, setUp: true }) });
-  expect([phoneSide.get().menu, phoneSide.get().chat]).toEqual([undefined, true]);
 });

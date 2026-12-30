@@ -121,7 +121,7 @@ async function outOfCodex(): Promise<boolean> {
 }
 
 async function doPair(from?: string): Promise<boolean> {
-  const p = readPairingLine(from ?? (await ask("Paste the line you copied in Qixi (AI list, My computer): ")) ?? "");
+  const p = readPairingLine(from ?? (await ask("Paste the line you copied in Qixi (Your account, Add an AI): ")) ?? "");
   if (!p) return say("That isn't a line from Qixi. It looks like https://…/computer#…"), false;
   const qixi = pastedAddress(p.qixi);
   if (!qixi) return say("That address isn't one of a Qixi. It must start with https:// and hold nothing unusual."), false;
@@ -194,12 +194,12 @@ async function first() {
   if (!ready) return say("\nWhen that is done, start Qixi Connect again.");
   say();
   if (!loadLink(dir) && !(await doPair())) return;
-  if ((await running()) && startsByItself()) return say("Ready. In Qixi on your phone, choose \"My computer\" in the AI list.");
+  if ((await running()) && startsByItself()) return say("Ready. In Qixi on your phone, choose it in the chat, by this computer's name.");
   if (wontStay(MAIN) || !(await yes("Start by itself whenever you sign in to this computer?"))) {
     say("It runs now, in this window, until you press Ctrl+C or close it.");
     process.exit(await doRun());
   }
-  if (doStart()) say("Ready. In Qixi on your phone, choose \"My computer\" in the AI list. This computer must be on and awake.");
+  if (doStart()) say("Ready. In Qixi on your phone, choose it in the chat, by this computer's name. This computer must be on and awake.");
 }
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -240,7 +240,7 @@ async function doRemove() {
   rmSync(dir, { recursive: true, force: true });
   const here = installed(MAIN);
   if (here) uninstall(here);
-  say(`Removed.${told ? "" : " Qixi couldn't be told: end it there too, in the AI list."}${out ? " Codex and Antigravity are as they were." : ""}`);
+  say(`Removed.${told ? "" : " Qixi couldn't be told: end it there too, in Your account."}${out ? " Codex and Antigravity are as they were." : ""}`);
   if (here && existsSync(RULE)) say(`If you allowed bubblewrap for this, this takes it back: sudo apparmor_parser -R ${RULE} && sudo rm ${RULE}`);
 }
 

@@ -332,7 +332,7 @@ export class ConnectHost {
   /** Why nothing can be asked now, in the person's words; undefined: it can. */
   why(person: string, wanted?: ConnectAi): string | undefined {
     if (!this.o.offered(person)) return "This Qixi doesn't offer that";
-    if (!this.o.has(person)) return "Connect your computer first, in the AI list";
+    if (!this.o.has(person)) return "Connect your computer first, in Your account";
     const l = this.linkOf(person, wanted);
     if (!l) return this.isOld(person) ? OLD : away;
     const ai = this.pick(person, wanted), state = l.ais.find((a) => a.ai === ai)?.state ?? "missing";

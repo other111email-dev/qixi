@@ -1,5 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { geminiAway } from "./gemini-away.ts";
+import { awayMark } from "./gemini-away.ts";
+
+const geminiAway = awayMark("qixi.test-away");
 
 afterEach(() => vi.unstubAllGlobals());
 

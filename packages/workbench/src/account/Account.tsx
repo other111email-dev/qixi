@@ -2,9 +2,11 @@
  * "Your account" (Qixi Q0300, docs/mockups/account-page-batch-58.html), a window in both apps: what is a person's own, in one place.
  * It decides nothing: each part asks the server what the older places asked, and shows only what this Qixi has.
  */
-import { type AccessMe, type AiMine, type AiProgram, type ChatStatus, type KbMine, kbPrefix, ownAccess, type OwnDevice, type Prefs, type ProjectInfo, SERVICE_NAME, TALK_WINDOWS } from "@zhinu/core";
+import { type AccessMe, type AiMine, type AiProgram, type KbMine, kbPrefix, ownAccess, type OwnDevice, type Prefs, type ProjectInfo, SERVICE_NAME, TALK_WINDOWS } from "@zhinu/core";
 import { type ReactNode, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { followAi } from "../chat/follow-ai.ts";
+import { useOwnStatus } from "../chat/own-status.ts";
+import { YourAgent } from "./YourAgent.tsx";
 import { KbWindow, WHAT_THE_ADMIN_SEES } from "../kbs/KbWindow.tsx";
 import { askKbs, kbIdHere, kbPage, type KbWindowAsk, lookAtKbs, useKbs, whoSees } from "../kbs/kbs.ts";
 import { NewDevices } from "../kbs/NewDevices.tsx";
@@ -16,10 +18,12 @@ import { comeBack, earlierOnes, newLink, signOutOthers, staysLinked, waysIn } fr
 import { settingsSection } from "../settings/model.ts";
 import type { SettingsClient } from "../settings/sections.tsx";
 import { signOut } from "../settings/sign-out.ts";
-import { openAddAi } from "../add-ai/open.ts";
+import { type AddAiAsk, openAddAi } from "../add-ai/open.ts";
+import { isOpenAi } from "../add-ai/ways.ts";
+import { KEYS_PAGE, Out } from "../chat/Gemini.tsx";
 import { Face } from "../shell/Face.tsx";
 import { ADD_AI } from "../chat/AiPicker.tsx";
-import { accountPart, openAiList } from "./account-open.ts";
+import { accountPart } from "./account-open.ts";
 import { type AiRow, aiRows } from "./ais.ts";
 import { projectFile, saveFile } from "./project-file.ts";
 
@@ -104,6 +108,7 @@ export function AccountPage({ client, person, toast, openSettings }: AccountProp
       <Failed why={error} />
       {signedIn && <SigningIn client={client} me={me} load={load} />}
       <YourAis client={client} openSettings={openSettings} />
+      <YourAgent client={client} />
       <OnYourPhone client={client} />
       {kbPrefix() && <YourKbs />}
       {signedIn && <Browsers client={client} me={me} load={load} toast={toast} />}
@@ -182,18 +187,19 @@ function OnYourPhone({ client }: { client: SettingsClient }) {
 }
 
 function YourAis({ client, openSettings }: { client: SettingsClient; openSettings(): void }) {
-  const [mine, setMine] = useState<AiMine>(), [status, setStatus] = useState<ChatStatus>(), [programs, setPrograms] = useState<AiProgram[]>();
+  const [mine, setMine] = useState<AiMine>(), [programs, setPrograms] = useState<AiProgram[]>();
   const [error, setError] = useState(""), [open, setOpen] = useState<string>(), [busy, setBusy] = useState(false);
   const fail = (e: Error) => setError(plainError(e));
-  useEffect(() => followAi(client, { mine: setMine, status: setStatus, failed: () => undefined, missing: fail }).stop, [client]);
-  const has = !!mine?.programs;
+  useEffect(() => followAi(client, { mine: setMine, status: () => undefined, failed: () => undefined, missing: fail }).stop, [client]);
+  const has = !!mine?.programs, status = useOwnStatus(client, mine);
   useEffect(() => {
     if (!has) return;
     const look = () => void client.call("ai.programs", {}).then((r) => setPrograms(r.programs), fail);
     look();
     const t = setInterval(() => document.visibilityState === "visible" && look(), REFRESH_MS);
     return () => clearInterval(t);
-  }, [client, has]);
+    // `mine`: as soon as something about the AIs changed, like the chat's list beside it.
+  }, [client, has, mine]);
   const act = (p: Promise<unknown>) => {
     setBusy(true);
     p.then(() => (setError(""), setOpen(undefined)), fail).finally(() => setBusy(false));
@@ -207,12 +213,29 @@ function YourAis({ client, openSettings }: { client: SettingsClient; openSetting
         {can.computer ? "It no longer answers in your chat, and its key ends. To use it again, connect that computer again." : "Its key ends at once. To use it again, connect it again."}
       </Sure>
     );
-    const own = mine!.own[can.kind]!;
+    const own = mine!.own[can.kind]!, where = mine!.computer && !mine!.hosted ? "on this computer" : "on this server";
+    const again: AddAiAsk = can.kind === "gemini" ? { maker: "gemini", way: "key" } : can.kind === "anthropic" ? { maker: "claude", way: "key" } : isOpenAi(own.baseUrl) ? { maker: "chatgpt", way: "key" } : { maker: "another", way: "service" };
+    const model = (id: string) => {
+      setBusy(true);
+      client.call("ai.own.set", { kind: can.kind, model: id }).then((m) => (setMine(m), setError("")), fail).finally(() => setBusy(false));
+    };
     return (
       <div className="server-open" role="group" aria-label={`Manage ${r.name}`} onKeyDown={(e) => e.key === "Escape" && no()}>
-        <p>Model: {own.model}. The key is {own.kept ? "kept on this server until you remove it" : "forgotten when you sign out"}. To change either, choose it in the chat's list of AIs.</p>
+        <label className="account-model">
+          Model{" "}
+          {own.models.length ? (
+            <select data-kept aria-label="Model" value={own.model} disabled={busy} onChange={(e) => model(e.target.value)}>
+              {!own.models.some((m) => m.id === own.model) && <option value={own.model}>{own.model}</option>}
+              {own.models.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+            </select>
+          ) : <b>{own.model}</b>}
+        </label>
+        <p className="muted">
+          For your chats only. The key is {own.kept ? `kept ${where} until you remove it` : `forgotten when ${where === "on this computer" ? "Qixi ends" : "you sign out"}`}.
+          {can.kind === "gemini" && <> Removing it here doesn't end it at Google: <Out to={KEYS_PAGE}>Google's page for keys</Out></>}
+        </p>
         <div className="chat-actions">
-          <button type="button" className="mini" onClick={openAiList}>Open the list</button>
+          <button type="button" className="mini" onClick={() => openAddAi(again)}>Another key…</button>
           <button type="button" className="mini" disabled={busy} onClick={() => act(client.call("ai.own.remove", { kind: can.kind }).then(setMine))}>Remove the key</button>
           <button type="button" className="mini" onClick={no}>Close</button>
         </div>
@@ -220,7 +243,7 @@ function YourAis({ client, openSettings }: { client: SettingsClient; openSetting
     );
   };
   return (
-    <Part title="Your AIs" part="ais" hint="Nobody else can use your own ones.">
+    <Part title="Your AIs" part="ais" hint="The chat's list has the ones that are ready. Nobody else can use your own ones.">
       {!mine && !error && <p className="muted">Asking…</p>}
       {mine && !rows.length && <p>None yet. Everything but the chat works without one.</p>}
       {rows.length > 0 && <ul>

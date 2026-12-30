@@ -25,7 +25,7 @@ import { usePhoneBack } from "./phone-back.ts";
 import { PhonePick, type PickRow } from "./PhonePick.tsx";
 import { pageSize, phoneSide, roomNow, usePhoneSide } from "./phone-side.ts";
 import { openAddAi } from "../add-ai/open.ts";
-import { ADD_AI } from "../chat/AiPicker.tsx";
+import { SET_UP } from "../chat/AiPicker.tsx";
 import { pickAi } from "./pick-ai.ts";
 import { rowsShown, useRowsVersion } from "./PhoneRows.tsx";
 import { LostLine } from "./LostLine.tsx";
@@ -368,14 +368,9 @@ function Readers({ news }: { news: boolean }) {
   const short = ai?.short.find((x) => x.on), now = short?.label ?? (ai?.answers ? ai.label : phoneAi(ai));
   const ais: PickRow[] = !ai ? [] : [
     ...ai.short.map((x) => ({ key: `ai-${x.label}`, label: x.label, on: x.on, pick: () => void pickAi(x).then(setWhy) })),
-    // A key of one's own is only in the whole list: it stands here while it is the one in use.
+    // One that isn't in the list, as this computer's own before its status came: it stands here while it is the one in use.
     ...(ai.answers && !short ? [{ key: "own", label: ai.label, on: true, pick: () => rooms?.open(undefined) }] : []),
-    { key: "add", label: ADD_AI, pick: () => openAddAi() },
-    { key: "more", label: "Manage AIs…", pick: () => {
-      rooms?.open(undefined);
-      ai.choose();
-      phoneSide.see(CHAT_PANEL);
-    } },
+    { key: "set-up", label: SET_UP, pick: () => (phoneSide.set({ menu: undefined, ...(phoneSide.room() < 2 ? { chat: false, files: false } : {}) }), openAccount("ais")) },
   ];
   const chats: PickRow[] = [
     { key: "me", label: "Only me", on: room === undefined, pick: to(undefined) },

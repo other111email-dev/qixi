@@ -8,6 +8,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { STAND_IN_APP, STAND_IN_TOKEN, type StandInDiscord, standInDiscord } from "../../../packages/server/src/discord/stand-in-discord.ts";
+import { accountButton } from "../account-menu.ts";
 import { endServer } from "../end-server.ts";
 import { goTo } from "../phone-menus.ts";
 import { e2eTmp } from "../run-tmp.ts";
@@ -102,6 +103,38 @@ test("a room gets a code, is linked, shows it, carries both ways and is unlinked
   d.edit(said, "The DRV8323RS, sorry.");
   await expect(page.locator(".room-msg", { hasText: "DRV8323RS, sorry" })).toContainText("edited");
   await shot(page, "3-room");
+
+  // Who may call one's agent, and one's own account there (Q0380): in Your account, while the room is linked.
+  const agent = page.getByRole("region", { name: "Your agent" }), there = agent.getByRole("radiogroup", { name: "People on Discord" });
+  await accountButton(page).click();
+  await page.getByRole("menuitem", { name: "Your account…" }).click();
+  await expect(there.getByRole("radio", { name: "Nobody" })).toBeChecked();
+  await there.getByRole("radio", { name: "Ask me first" }).click();
+  await expect(there.getByRole("radio", { name: "Ask me first" })).toBeChecked();
+  await agent.getByRole("combobox", { name: "Add somebody" }).selectOption({ label: "Kai on Discord" });
+  await expect(agent.getByRole("button", { name: "Take Kai on Discord off the list" })).toBeVisible();
+  await agent.getByRole("button", { name: "Link your account" }).click();
+  const mine = await agent.getByTestId("discord-me").innerText();
+  expect(mine).toMatch(/^\/qixi-me link [A-Z2-9]{4}-[A-Z2-9]{4}$/);
+  await agent.scrollIntoViewIfNeeded();
+  await shot(page, "3a-your-agent");
+  const own = d.user("my_name_there");
+  expect(await d.type(channel, own, "link", { me: true, code: mine.split(" ").at(-1)! })).toMatch(/^Almost done/);
+  await expect(agent.getByRole("alert")).toContainText("my_name_there typed your code on Discord. Is that you?", { timeout: 15_000 });
+  await agent.scrollIntoViewIfNeeded();
+  await shot(page, "3a2-is-that-you");
+  await agent.getByRole("button", { name: "Yes, that's me" }).click();
+  await expect(agent.getByRole("group", { name: "You on Discord" })).toContainText("my_name_there", { timeout: 15_000 });
+  await there.getByRole("radio", { name: "Everybody" }).click();
+  await expect(agent.getByRole("note")).toContainText("work without asking you");
+  d.write(channel, own, "@my agent is it the RS version?");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await goTo(page, "Your account");
+  await agent.scrollIntoViewIfNeeded();
+  expect(await agent.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
+  await shot(page, "3b-your-agent-phone");
+  await goTo(page, "Chat");
+  await expect(page.locator(".room-msg", { hasText: "is it the RS version" })).toContainText(", from Discord");
 
   // A phone: the same mark in the talk, and the end of it from the list.
   await page.setViewportSize({ width: 390, height: 844 });

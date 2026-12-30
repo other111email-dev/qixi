@@ -10,6 +10,7 @@ import type { ChatRoomsHost } from "../../adapters.ts";
 import { plainError } from "../../plain-error.ts";
 import { when } from "../ChatChats.tsx";
 import { useMenu } from "../use-menu.ts";
+import { openAccount } from "../../account/account-open.ts";
 import { Markdown } from "../Markdown.tsx";
 import { callChoices, callNames, typedCall } from "./call-list.ts";
 import { attach, type Attached, bytesOf, save } from "./files.ts";
@@ -21,7 +22,7 @@ const PAGE = 50;
 const WHEN: { value: WhenCalled; label: string; line: string }[] = [
   { value: "ask", label: "Ask me first", line: "You say yes to each call. What is written without a call, it may read as information" },
   { value: "itself", label: "Answers by itself", line: "It uses your own allowance" },
-  { value: "off", label: "Not now", line: "Nobody else can call it" },
+  { value: "off", label: "Not now", line: "Nobody else can call it, but for those you chose" },
 ];
 
 /** One room; the caller gives each its own `key`, so nothing of one is ever seen in another. `narrow`: the window's title has no room to say who reads along. */
@@ -116,6 +117,7 @@ function WhenMenu({ mine, listening, set }: { mine: WhenCalled; listening: boole
       {m.open && (
         <div className="chat-menu chat-menu-up chat-menu-right" role="menu" aria-label="When my agent is called">
           {WHEN.map((x) => <button key={x.value} type="button" role="menuitemradio" aria-checked={x.value === mine} className={x.value === mine ? "on" : ""} onClick={() => { m.setOpen(false); set(x.value); }}><span>{x.label}</span><span className="muted">{x.line}</span></button>)}
+          <button type="button" role="menuitem" onClick={() => { m.setOpen(false); openAccount("agent"); }}><span>Choose who…</span><span className="muted">Single people, and those on Discord: in Your account</span></button>
         </div>
       )}
     </div>
@@ -132,7 +134,7 @@ function Message({ m, room, host, fail, answered }: { m: RoomMessage; room: stri
   if (m.note) return <div className="msg-info" data-message={m.id} title={time}>{m.text}</div>;
   const from = !me && (
     <div className="room-from" style={{ "--person": `var(--person-${m.colour})` } as CSSProperties}>
-      <span className="person-dot" /><b>{who}</b>{m.left && <span className="room-tag" title="Whoever has this name now is somebody else">no longer here</span>}{m.discord && <span className="room-tag" title="Written in Discord, by somebody who isn't signed in here">from Discord</span>}{m.edited && <span className="muted">edited</span>}{m.agent && <span className="room-tag">agent · {m.agent.program}</span>}<span className="muted" title={time}>{when(m.at)}</span>
+      <span className="person-dot" /><b>{who}</b>{m.left && <span className="room-tag" title="Whoever has this name now is somebody else">no longer here</span>}{m.discord && <span className="room-tag" title={m.is ? `Written in Discord by ${m.is.name}, whose account there is linked` : "Written in Discord, by somebody who isn't signed in here"}>{m.is ? `${m.is.name}, from Discord` : "from Discord"}</span>}{m.edited && <span className="muted">edited</span>}{m.agent && <span className="room-tag">agent · {m.agent.program}</span>}<span className="muted" title={time}>{when(m.at)}</span>
     </div>
   );
   if (m.removed) return <div>{from}<div className="msg-info">{me ? "You took this message back." : "Taken back."}</div></div>;
@@ -141,6 +143,7 @@ function Message({ m, room, host, fail, answered }: { m: RoomMessage; room: stri
   // Before the person says yes they see it letter for letter: Markdown has words it doesn't draw (comments, unused links).
   const raw = call?.state === "waiting";
   const files = m.files?.length ? <Files files={m.files} room={room} host={host} mine={!!me} raw={raw} /> : null;
+  const quote = m.quote && <div className="muted room-quote">{m.quote}</div>;
   const text = m.text && (raw ? <pre className="msg room-raw">{m.text}</pre> : <Markdown className={me ? "msg msg-user" : "msg"} text={lines(m)} {...(names ? { names } : {})} />);
   const more = m.mayRemove && (asking ? (
     <span className="room-more on">Take it back, words and files?{" "}
@@ -152,7 +155,7 @@ function Message({ m, room, host, fail, answered }: { m: RoomMessage; room: stri
   return (
     <div className={`room-msg${me ? " mine" : ""}`} data-message={m.id} title={me ? time : undefined}>
       {from}
-      {me ? <>{files}{text}</> : <>{text}{m.helpers?.length ? (
+      {me ? <>{files}{text}</> : <>{quote}{text}{m.helpers?.length ? (
         <details className="tool" open={raw}><summary>✓ {m.helpers.length} helper{m.helpers.length === 1 ? "" : "s"} worked on this</summary>{m.helpers.map((h, i) => <div key={i}>{h}</div>)}</details>
       ) : null}{files}</>}
       {waits && waits.length > 0 && <div className="muted room-note">{waits.map((c) => (c.state === "waiting" ? `${c.name}'s agent answers only if ${c.name} says yes.` : c.state === "no" ? `${c.name} said not now.` : `${c.name} lets nobody call their agent now.`)).join(" ")}</div>}

@@ -19,5 +19,3 @@ export const awayMark = (key: string) => ({
     try { localStorage.removeItem(key); } catch { /* it ends by itself */ }
   },
 });
-/** From the chat's own list. */
-export const geminiAway = awayMark("qixi.gemini-away");
