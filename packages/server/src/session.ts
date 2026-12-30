@@ -134,7 +134,7 @@ import { drew } from "./notices/words.ts";
 import { CHAT_OF, ChatHost, type ChatRoute, checkAttachments, readAttachment, saveAttachments, sentTo } from "./chat.ts";
 import { AskedStore, askedKey, didOf, ENDED, goesOnMs, isAsk, MOST_AWAY, type Turn, Turns } from "./chat-turns.ts";
 import { ChatWindowLog, forReading, oneLine, windowHandle, windowsContext } from "./chat-windows.ts";
-import { FollowedChats, focusLine, placeKey, type Where, whereOf } from "./chat-focus.ts";
+import { FollowedChats, focusLine, ownLine, placeKey, type Where, whereOf } from "./chat-focus.ts";
 import { callOf, refuseNewerKb } from "@zhinu/kb-host";
 import { chatFilesOf, NOT_YOUR_CHAT, withoutChats } from "./chat-privacy.ts";
 import { appendExchange, type CellFilter, chatMatches, findChat, isChatId, LEGACY_CHAT_ID, listChats, newChatId, readAll, readChat, readIndex, renameChat, summaryOf, trashChat } from "./chat-folder.ts";
@@ -2022,7 +2022,7 @@ export class Session {
     c.owned = false;
     this.endAnswer(c.id, ENDED.role);
     this.chatConv.delete(c.id);
-    this.chatCurrent.delete(c.id);
+    this.chatCurrent.delete(c.id); this.chatShown.delete(c.id);
     this.chatFocusSent.delete(c.id);
   }
 
@@ -3242,10 +3242,31 @@ export class Session {
   private forgetWindow(id: string): void {
     if (this.clients.has(id) || [...this.away.values()].some((a) => a.client.id === id)) return;
     this.chatLog.drop(id);
-    this.chatCurrent.delete(id);
+    this.chatCurrent.delete(id); this.chatShown.delete(id);
     this.chatConv.delete(id);
     this.chatFocusSent.delete(id);
     for (const a of this.hostAddons) a.closed?.(id);
+  }
+
+  /**
+   * The person's other pages that are in this chat show the question and its answer as they come (Q0250), from the moment it is asked. What such a page
+   * had talked about with the AI lacks this question then: its next one starts from the saved chat.
+   */
+  private showElsewhere(t: Turn, asks: Client): void {
+    const chat = this.chatCurrent.get(asks.id);
+    if (!chat) return;
+    for (const c of this.clients.values()) {
+      const its = this.chatCurrent.get(c.id) ?? this.chatShown.get(c.id);
+      if (c.id === asks.id || its?.id !== chat.id || its.dir !== chat.dir || c.actor?.kind !== "human" || c.info.inProcess || c.scoped || this.turns.of(c.id)) continue;
+      const n = this.named(c);
+      if (!samePerson(t.person, n.name) || t.who !== n.id) continue;
+      if (this.chat.hasConversation(c.id)) this.chat.drop(c.id);
+      this.chatConv.delete(c.id);
+      this.chatFocusSent.delete(c.id);
+      this.chatCurrent.set(c.id, { ...chat });
+      t.readers.add(c.id);
+      this.send(c, { event: "chat", data: { type: "resume", id: t.id, question: t.question, ...(t.attachments.length ? { attachments: t.attachments } : {}), events: t.events, running: t.running } });
+    }
   }
 
   /** The pages that show an answer hear it; a card goes to every window of the chat already (fanOut). */
@@ -3433,6 +3454,8 @@ export class Session {
    * person's latest chat in the window's own home.
    */
   private chatCurrent = new Map<string, { dir?: string; id: string; fresh?: boolean; title?: string }>();
+  /** The saved chat a page was given that has chosen none (`chat.history`). */
+  private readonly chatShown = new Map<string, { dir: string; id: string }>();
   /** Which chat each window's agent conversation is about, so switching chats starts the other one's. */
   private chatConv = new Map<string, string>();
   /** The last "where the person is" line each window's conversation was told (D0447): sent again only when it changes. */
@@ -6259,8 +6282,8 @@ export class Session {
       const line = focusLine(where, last);
       const told = this.chat.hasConversation(client.id) ? this.chatFocusSent.get(client.id) : undefined;
       const switched = !!last && !!placeKey(last) && !!placeKey(where) && placeKey(last) !== placeKey(where);
-      // To the AI on their own computer only what they typed (Q0270).
-      const modelText = !ai.own && line && (base !== told || switched) ? `${line}\n\n${text}` : text;
+      // To the AI on their own computer what they typed and which cell is open, by its plain id: a name may be somebody else's words (Q0270).
+      const modelText = ai.own ? `${ownLine(where)}\n\n${text}` : line && (base !== told || switched) ? `${line}\n\n${text}` : text;
       const whereSaved = { ...(where.design ? { design: where.design } : {}), ...(where.item ? { item: where.item } : {}), ...(where.place ? { place: where.place } : {}), ...(where.window ? { window: where.window } : {}) };
       const recap = history.slice(-8).map((x) => `${x.by}: ${x.question}${(x.attachments ?? []).map((t) => (t.text ? ` [showed: ${t.text}]` : "")).join("")}\nAssistant: ${x.answer.slice(0, 600)}${didOf(x)}`).join("\n\n").slice(-4000);
       // Stats and wires for the session map (D0078): no content, only that something passed.
@@ -6380,6 +6403,7 @@ export class Session {
       }
       // Only once the model has it: a send refused (no model, still answering) tells the next one again (review fix 1).
       if (base) this.chatFocusSent.set(client.id, base);
+      this.showElsewhere(turn, client);
       this.chatLog.start(client.id, client.actor.id, text, host.now()); // after send: a refused message (still answering) isn't logged
       this.map.changed(); // a conversation now runs
       return null;
@@ -6389,6 +6413,9 @@ export class Session {
       // The page that comes back is in the chat that is being answered (Q0250).
       const t = this.chatCurrent.has(client.id) ? undefined : this.turnFor(client, p?.ask);
       if (t) this.chatCurrent.set(client.id, (t.running && this.chatCurrent.get(t.window)) || { ...t.chat });
+      const cur = this.currentChat(this.chatWindowOf(client));
+      if (cur?.dir && !cur.fresh) this.chatShown.set(client.id, { dir: cur.dir, id: cur.id });
+      else this.chatShown.delete(client.id);
       return this.chatHistory(client);
     },
     "chat.now": (p, client) => {

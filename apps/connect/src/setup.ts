@@ -43,6 +43,6 @@ export async function setUp(s: Steps): Promise<boolean> {
   const byItself = await s.yes("\nStart by itself from now on, when you sign in to this computer?");
   if (!byItself) s.dont();
   if (byItself && s.start()) s.say("\nReady. Go back to Qixi: ChatGPT answers there now, on your phone too, while this computer is on and awake.");
-  else s.say("\nReady. It runs now, in this window: ChatGPT answers in Qixi, on your phone too, until you press Ctrl+C or close it.\nAnother time: qixi-connect run. So that it starts by itself: qixi-connect start");
+  else s.say("\nReady. It runs now, in this window: ChatGPT answers in Qixi, on your phone too, until you press Ctrl+C or close it.\nSo that it starts by itself: ~/.local/bin/qixi-connect start");
   return true;
 }

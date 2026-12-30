@@ -44,7 +44,7 @@ else if (plain[0] === "mcp" && !set.size) {
 }
 else if (plain[0] === "mcp") console.log(JSON.stringify([{ name: "qixi", enabled: set.has("mcp_servers.qixi.url") }, ...(mode.includes("other") ? [{ name: "other", enabled: true }] : [])], null, 2));
 else if (plain[0] === "exec") {
-  const words = fs.readFileSync(0, "utf8"), resume = plain.indexOf("resume"), id = resume > 0 ? plain[resume + 1] : "0199a213-81c0-7800-8aa1-bbab2a035a53";
+  const words = fs.readFileSync(0, "utf8").replace(/^\\[From Qixi: [^\\n]*\\n\\n/, ""), resume = plain.indexOf("resume"), id = resume > 0 ? plain[resume + 1] : "0199a213-81c0-7800-8aa1-bbab2a035a53";
   const say = (text) => out({ type: "item.completed", item: { id: "item_9", type: "agent_message", text } });
   if (words === "gone" && resume > 0) { console.error("Error: no rollout found for thread id " + id); process.exit(1); }
   out({ type: "thread.started", thread_id: id });

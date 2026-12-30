@@ -180,7 +180,7 @@ it("a new browser that is the only one leaves its account behind, however it goe
     store.linkAccount(phone, FOREIGN);
     store.removeDevice(laptop);
     if (go === "over") clock.t += DEVICE_DAYS * DAY;
-    else store.removeDevice(phone);
+    else store.removeDevice(phone, true);
     const other = link();
     expect([go, services()]).toEqual([go, ["github"]]);
     const again = sign(FOREIGN);
@@ -402,6 +402,24 @@ it("a stranger's account that stayed can't come to answer when the person is awa
   store.answerNewDevice(now, back, false);
   expect(store.accounts()).toEqual([]);
   expect(may(now)).toEqual([true]);
+});
+
+it("mine, but sign it out: what was linked there is the person's own from then on", () => {
+  const { store, link, sign, may } = set(), laptop = link(), phone = link();
+  store.linkAccount(phone, OWN);
+  store.answerNewDevice(laptop, phone, true, { said: "", out: true });
+  expect([store.byDevice(phone), store.accounts()[0]!.unsure]).toEqual([undefined, undefined]);
+  store.removeDevice(laptop, true);
+  expect(may(sign(OWN))).toEqual([true]);
+});
+
+it("a stranger whom an admin signs out while the person has no browser left doesn't come back as the one who answers", () => {
+  const { store, handlers, link, sign, may, by } = set(), laptop = link(), stranger = link();
+  store.linkAccount(stranger, FOREIGN);
+  store.removeDevice(laptop, true);
+  handlers["access.removeDevice"]({ id: stranger }, by("an admin's"));
+  expect(may(sign(FOREIGN))).toEqual([false]);
+  expect(may(link())).toEqual([true]);
 });
 
 it("an account that was ended as somebody else's, or that nobody had vouched for, is never offered as one's own; nor one of somebody else of the same name", () => {

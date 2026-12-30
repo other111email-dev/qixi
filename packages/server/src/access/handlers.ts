@@ -74,7 +74,7 @@ export function accessHandlers(host: AccessHandlerHost): Handlers {
       // After the answer: ending the device closes this connection.
       setTimeout(() => {
         try {
-          g.store.removeDevice(device);
+          g.store.removeDevice(device, true);
         } catch (e) {
           console.error(`Qixi sign-in: couldn't sign a device out: ${(e as Error).message}`);
         }

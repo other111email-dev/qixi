@@ -66,8 +66,10 @@ async function program(p: PairReply) {
       if (jobs.includes(j.id)) continue;
       jobs.push(j.id);
       await tell(j.id, [{ type: "taken" }]);
-      await tell(j.id, [{ type: "model", model: "gpt-test" }, { type: "text", text: `heard: ${j.text}` }]);
-      if (!j.text.startsWith("long")) (await tell(j.id, [{ type: "done" }]), jobs.splice(jobs.indexOf(j.id), 1));
+      // Before the person's words Qixi says where they are.
+      const [, words] = /^\[From Qixi: this is the person's own chat [^\n]*\]\n\n([^]*)$/.exec(j.text)!;
+      await tell(j.id, [{ type: "model", model: "gpt-test" }, { type: "text", text: `heard: ${words}` }]);
+      if (!words!.startsWith("long")) (await tell(j.id, [{ type: "done" }]), jobs.splice(jobs.indexOf(j.id), 1));
     }
   }
 }

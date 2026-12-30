@@ -43,7 +43,7 @@ function Ask({ a, mine, client, act, toast }: { a: AccessAsk; /** It signed in w
     <form className="server-look" aria-label={`Asks to join: ${who}`} onSubmit={(e) => { e.preventDefault(); void act(letIn()); }}>
       <span className="server-name"><strong>Asks to join</strong> {who} <span className="muted">since {time(a.at)}</span></span>
       {mine && <span>This was your own account here until {time(a.was!.at)}. Linked again, whoever has it signs in here as you. <button type="button" className="mini" onClick={() => void act(client.call("access.linkAsked", { id: a.id }).then(() => toast(`${service} signs you in again`)))}>It's me: link it again</button></span>}
-      {a.was && !mine && <span>This account signed in as {a.was.person} here until {time(a.was.at)}.{!a.was.own && ` That doesn't mean it is ${a.was.person}'s: nobody had said so, or it was ended as somebody else's.`}</span>}
+      {a.was && !mine && <span>This account signed in as {a.was.person} here until {time(a.was.at)}. Check who it is first.</span>}
       {a.like && <span>It is called like {a.like}, who is here already. That doesn't mean it is {a.like}.</span>}
       <span className="chat-actions">
         <input className="field-input" aria-label={`Name here for ${who}`} placeholder="Their name here" value={name} onChange={(e) => setName(e.target.value)} />

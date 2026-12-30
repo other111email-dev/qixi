@@ -334,6 +334,7 @@ function Codex({ here }: { here: Here }) {
       <Card at="On your computer" title="Open Qixi there">
         <p>Open {location.host} on your computer and choose this there. This page changes by itself when it is done.</p>
         {state && <p role="status">{state}</p>}
+        {has && !paired && !old && !c.connected && <p>It is on, and still not connected? Type this in a terminal there: <code>~/.local/bin/qixi-connect start</code></p>}
         <div className="chat-actions"><button type="button" className="mini" onClick={() => setShow(true)}>Show the setup here anyway</button></div>
       </Card>
     </Cards>
@@ -345,7 +346,7 @@ function Codex({ here }: { here: Here }) {
       {asleep ? <Card at="On your computer" title="Start Qixi Connect">
         <p role="status">{state}</p>
         <p>If it is, type this in a terminal there. It starts now, and by itself each time you sign in to that computer:</p>
-        {line("qixi-connect start", "The command that starts Qixi Connect")}
+        {line("~/.local/bin/qixi-connect start", "The command that starts Qixi Connect")}
         <p className="muted">This page changes by itself.</p>
       </Card> : state && <Card at="Now" title={old ? "A newer Qixi Connect is needed" : "Nearly there"}><p role="status">{state} This page changes by itself.</p></Card>}
       {(!paired || old) && <>
