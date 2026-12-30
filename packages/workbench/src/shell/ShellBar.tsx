@@ -64,6 +64,8 @@ export interface ShellBarProps {
   chatBody?: ReactNode;
   filesBody?: ReactNode;
   here?: string | undefined;
+  /** Changes when another cell is opened, and not when the same one goes on under a new id (its first edit), which must not close the Chat. */
+  visit?: number | undefined;
   /** On a narrow window with a mouse: pops a window out (its title's button on a wide one). */
   popOut?(p: IDockviewPanel): void;
   /** On a phone: said at the end of the drop-down (Zhinü: a technician's page). */

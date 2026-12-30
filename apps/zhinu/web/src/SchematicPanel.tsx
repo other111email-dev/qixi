@@ -1480,13 +1480,13 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
             <button className={editor.mode.kind === "label" ? "on" : ""} onClick={() => setAskLabel({ req: { kind: "label", labelKind: "local" }, text: "" })} title="Label (L; global: Ctrl+L)">Label</button>
             <button className={editor.mode.kind === "place" ? "on" : ""} onClick={() => setChooser(true)} title="Add part (A)">Add part</button>
             <span className="sep" />
-            <button onClick={editor.actions.rotate} disabled={selected?.kind !== "symbol" && selected?.kind !== "label" && editor.mode.kind !== "place"} title="Rotate (R)">Rotate</button>
-            <button onClick={editor.actions.mirrorH} disabled={selected?.kind !== "symbol" && selected?.kind !== "label" && editor.mode.kind !== "place"} title="Mirror horizontally (X)">Mirror ↔</button>
-            <button onClick={editor.actions.mirrorV} disabled={selected?.kind !== "symbol" && selected?.kind !== "label" && editor.mode.kind !== "place"} title="Mirror vertically (Y)">Mirror ↕</button>
+            <button data-again="" onClick={editor.actions.rotate} disabled={selected?.kind !== "symbol" && selected?.kind !== "label" && editor.mode.kind !== "place"} title="Rotate (R)">Rotate</button>
+            <button data-again="" onClick={editor.actions.mirrorH} disabled={selected?.kind !== "symbol" && selected?.kind !== "label" && editor.mode.kind !== "place"} title="Mirror horizontally (X)">Mirror ↔</button>
+            <button data-again="" onClick={editor.actions.mirrorV} disabled={selected?.kind !== "symbol" && selected?.kind !== "label" && editor.mode.kind !== "place"} title="Mirror vertically (Y)">Mirror ↕</button>
             <button onClick={editor.actions.remove} disabled={!selection.length} title="Delete (Del)">Delete</button>
             <span className="sep" />
-            <button onClick={editor.actions.undo} title="Undo (Ctrl+Z)">Undo</button>
-            <button onClick={editor.actions.redo} title="Redo (Ctrl+Y)">Redo</button>
+            <button data-again="" onClick={editor.actions.undo} title="Undo (Ctrl+Z)">Undo</button>
+            <button data-again="" onClick={editor.actions.redo} title="Redo (Ctrl+Y)">Redo</button>
             <span className="sep" />
             </>}
             {phone && <button onClick={() => viewer.current?.fit()} title="The whole sheet">Fit</button>}
