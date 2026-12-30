@@ -188,6 +188,20 @@ it("the undo of a drawing stops where the drawing began, whatever its parts are 
   ben.close();
 }, 60_000);
 
+it("a cell that was closed and is opened again counts its changes anew: an old drawing's numbers take nothing", async () => {
+  await draw({ new_cell: "closed", ...CIRCUITS["low pass"] });
+  const a = (await bot.call("state.get", {}))!;
+  await runTool("create_cell", { name: "in between" }, ctx);
+  await bot.call("cell.open", { id: a.designId } as never);
+  const again = (await bot.call("state.get", {}))!;
+  expect(again.seq).toBeLessThan(a.seq); // it was closed: this test is about that
+  for (const [i, ref] of ["L1", "L2", "L3"].entries()) expect((await runTool("place_part", { part: "Device:L", value: "1u", reference: ref, at: { x: 152.4 + i * 25.4, y: 152.4 } }, ctx)).isError).toBe(false);
+  const undone = (await runTool("undo_my_last", {}, ctx)).text, left = Object.values((await ctx.project())!.sheets).flatMap((d) => d.symbols.map((s) => s.annotations[0]?.reference));
+  expect(undone).toMatch(/^Undid: placed L3/);
+  expect(left).toEqual(expect.arrayContaining(["L1", "L2", "R1", "C1"]));
+  expect(left).not.toContain("L3");
+}, 30_000);
+
 it("a drawing that somebody works on isn't undone by half: nothing goes, and it says why", async () => {
   await draw({ new_cell: "worked on", ...CIRCUITS["low pass"] });
   const ben = await connectSession(url, { kind: "human", id: "Ben" }, WebSocket as never);
