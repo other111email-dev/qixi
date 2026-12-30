@@ -7,6 +7,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import { type Actor, connectSession, type SessionClient } from "@zhinu/core";
 import { addonsOn } from "./features.ts";
+import { leavesRow } from "./account-menu.ts";
 
 const RPC = `ws://localhost:${process.env["ZHINU_E2E_PORT"] ?? 5190}/rpc`;
 const ben: Actor = { kind: "human", id: "Ben" };
@@ -91,9 +92,7 @@ test("library stack in the Library view: new library, policies, reorder, remove,
 
     // The session map has no Part libraries block any more (D0239).
     if (addonsOn("session-map")) {
-      const button = page.getByRole("button", { name: "What leaves this computer: open the session map in Settings" });
-      await button.hover();
-      await button.click();
+      await (await leavesRow(page)).click();
       await expect(page.locator(".session-map")).toBeVisible();
       await expect(page.getByLabel("Part library stack")).toHaveCount(0);
     }

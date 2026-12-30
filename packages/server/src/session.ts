@@ -129,6 +129,7 @@ import { ServerPage } from "./server-page.ts";
 import { backupFolder, backupsState } from "./backups/folder.ts";
 import { answersTold } from "./notices/answer-news.ts";
 import type { NoticeSink } from "./notices/notices.ts";
+import { type BridgeSide, type RoomsSide, type ShownLink, SIDE_WORDS } from "./discord/side.ts";
 import { drew } from "./notices/words.ts";
 import { CHAT_OF, ChatHost, type ChatRoute, checkAttachments, readAttachment, saveAttachments, sentTo } from "./chat.ts";
 import { AskedStore, askedKey, didOf, ENDED, goesOnMs, isAsk, MOST_AWAY, type Turn, Turns } from "./chat-turns.ts";
@@ -1086,6 +1087,27 @@ export class Session {
     if (this.rooms) this.rooms.watches.answer(res, token);
     else sayWatch(res, 401, "stop");
   }
+  get settingsDir(): string {
+    return this.configDir ?? process.env.ZHINU_CONFIG_DIR ?? join(homedir(), ".config", "zhinu");
+  }
+  /** The bridge to Discord (Q0340), where there is one: here, or behind the line to the front. */
+  discordBridge: BridgeSide | undefined;
+  private discordShown: { on: boolean; links: readonly ShownLink[] } = { on: false, links: [] };
+  /** What the bridge does with this knowledge base's rooms. With the add-on off it is told so, and tries again: nothing ends by it. */
+  discordRooms(): RoomsSide {
+    const rooms = () => {
+      if (!this.features.on().has("rooms")) throw new Error("the shared rooms are turned off");
+      return this.sharedRooms().discord();
+    };
+    const side = Object.fromEntries(SIDE_WORDS.map((w) => [w, async (o: never) => (rooms()[w as "put"] as (o: never) => Promise<unknown>)(o)])) as unknown as RoomsSide;
+    side.show = async (s) => {
+      const was = this.discordShown;
+      this.discordShown = s;
+      for (const room of new Set([...was.links, ...s.links].map((l) => l.room))) this.broadcast("rooms", { room });
+      if (was.on !== s.on) this.broadcast("rooms", { room: "" });
+    };
+    return side;
+  }
   private sharedRooms(): Rooms {
     // On no list and not the app's person: nobody the rooms could show others (a program at a server's own computer).
     const whom = (name: string): { name: string; person?: string } | undefined => {
@@ -1105,10 +1127,13 @@ export class Session {
       // Whoever owns this knowledge base sees to its threads and tasks as the server admin does (Q0140).
       return { ...w, level: now.keeps ? "owner" : now.level, ...(c.actor.kind === "agent" ? { program: programName(c.actor, c.info.inProcess, c.access?.via === "key" ? this.gate?.store.list().devices.find((d) => d.id === c.access!.device)?.label : undefined) } : {}) };
     };
-    const settings = this.configDir ?? process.env.ZHINU_CONFIG_DIR ?? join(homedir(), ".config", "zhinu");
+    const settings = this.settingsDir;
     return (this.rooms ??= new Rooms(this.roomsHost = {
       settings,
       general: servesTheServer(),
+      discord: () => this.discordShown,
+      bridge: () => this.discordBridge,
+      cell: (id) => this.cellsNow().find((c) => c.id === id)?.title,
       kb: () => (this.workspace && isKb(this.workspace) ? this.workspace : undefined),
       who: (id) => {
         const c = this.clients.get(id);
@@ -1118,7 +1143,7 @@ export class Session {
       people: () => {
         if (!this.gate?.signIn) return undefined;
         const list = this.members(), app = this.gate.store.appPerson;
-        return [...list.map((p) => ({ name: p.name, person: p.id, level: p.level })), ...(app && !list.some((p) => samePerson(p.name, app)) ? [{ name: app, level: "owner" as const }] : [])];
+        return [...list.map((p) => ({ name: p.name, person: p.id, level: this.gate!.keeps(p.id) ? "owner" as const : p.level })), ...(app && !list.some((p) => samePerson(p.name, app)) ? [{ name: app, level: "owner" as const }] : [])];
       },
       connected: () => [...this.clients.values()].flatMap((c) => {
         const w = whoIs(c);
@@ -2421,7 +2446,11 @@ export class Session {
     if (to === from) return;
     this.opened.delete(from);
     if (this.recent === from) this.recent = undefined;
-    for (const c of this.clients.values()) if (c.designId === from && c.actor) void Promise.resolve(this.handlers["cell.open"]({ id: to }, c as Client & { actor: Actor })).catch(() => undefined);
+    for (const c of this.clients.values()) if (c.designId === from && c.actor) {
+      // The cell they have open goes on, so what a page holds for it stays (its Chat window, half a message's place); then it is read anew.
+      this.send(c, { event: "cellId", data: { from, to } });
+      void Promise.resolve(this.handlers["cell.open"]({ id: to }, c as Client & { actor: Actor })).catch(() => undefined);
+    }
   }
 
   private place(od: OpenDesign, to: string): void {

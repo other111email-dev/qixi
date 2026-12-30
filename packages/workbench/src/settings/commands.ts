@@ -3,6 +3,7 @@
  * window at the right section. No key of their own (the long tail lives here, Ben: "it'll start becoming
  * like emacs lol"). Both tools register them (Zhinü D0295, Niulang D0047).
  */
+import { ACCOUNT_TITLE, openAccount } from "../account/account-open.ts";
 import type { CommandDef } from "../commands/registry.ts";
 import { keyStripHidden, setKeyStripHidden } from "../commands/registry.ts";
 import { setViewCubeShown, viewCubeShown } from "../shell/view-cube-shown.ts";
@@ -18,6 +19,7 @@ export function settingsCommands(open: () => void, o: { sessionMap?: () => boole
   const at = (section: string | undefined) => () => { settingsSection.ask(section); open(); };
   return [
     { id: "settings.open", title: "Settings", words: ["preferences", "options", "configure", "features"], where: "Settings", run: at(undefined) },
+    { id: "account.open", title: ACCOUNT_TITLE, words: ["account", "profile", "sign out", "google", "github", "my ais", "knowledge bases", "devices", "download"], where: "Settings", run: () => openAccount() },
     { id: "settings.addons", title: "Turn add-ons on or off", words: ["features", "modules", "plugins", "add-ons"], where: "Settings", run: at("addons") },
     { id: "settings.chat", title: "Choose the chat model", words: ["ai", "model", "provider", "ollama", "claude", "voice", "images"], where: "Settings", run: at("chat") },
     { id: "settings.hotkeys", title: "Change keys", words: ["hotkeys", "shortcuts", "rebind", "keyboard"], where: "Settings", run: at("hotkeys") },

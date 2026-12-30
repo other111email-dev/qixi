@@ -28,6 +28,7 @@ import { Gate } from "@zhinu/server/gate";
 import { pagesPolicy, nowherePage, pagePolicy, wordsPage } from "@zhinu/server/page";
 import { FRONT_KEY_HEADER, FRONT_WHO_HEADER, type KbMember, type PeopleHere, peopleHere } from "@zhinu/server/behind-front";
 import { folderBytes } from "@zhinu/server/limits";
+import type { Discord } from "@zhinu/server/discord";
 import { Notices, type NoticeSink } from "@zhinu/server/notices";
 import type { ServerMode } from "@zhinu/server/server-mode";
 import { AWAY_REGISTER, AWAY_WORKER } from "../away.ts";
@@ -59,6 +60,8 @@ export interface FrontOptions {
   /** How often it looks for ones to put to sleep, and asks again who belongs where (tests: shorter). */
   lookMs?: number;
   log?: (line: string) => void;
+  /** The bridge to Discord (Q0340): its token and its links are the front's alone. */
+  discord?: Discord;
 }
 export interface Front {
   http: Server;
@@ -152,6 +155,7 @@ export async function startFront(o: FrontOptions): Promise<Front> {
     return { bytes: await sizes.get(kb.id)!.bytes, ...(used ? { used } : {}) };
   };
   const api = new KbApi({ kbs, store: gate.store, services: () => gate.services(), who: members, origin: o.server.origin, changed: () => void look(), gone: (id) => processes.end(id), measure, carry: carrying({ dir: o.kbs.carrying, ...(o.apart ? { apart: o.apart.carry } : {}), use: (kb, by) => awake(kb, by, true), log }) });
+  gate.seesName = (who, whose) => api.seesName(who, whose);
   /** The knowledge base a request is for, if the person asking is in it. The same answer for one that isn't there. */
   const allowed = (req: IncomingMessage): KbEntry | undefined => isIn(kbs.get(goes.get(req)?.id ?? SHARED), personOf(req)?.id);
 
@@ -185,6 +189,12 @@ export async function startFront(o: FrontOptions): Promise<Front> {
       heard.add(running);
       running.news?.(newsOf(kb));
       void running.ended.then(() => notices.ended(kb.id));
+      if (o.discord && running.rooms) {
+        const { side, gone } = o.discord.attach(kb.id, running.rooms);
+        // How the server is connected is its owner's to see, and they see it in the shared one.
+        running.discord?.(kb.id === SHARED ? side : { ...side, state: async () => ({ state: "off" }) });
+        void running.ended.then(gone);
+      }
     }
     try {
       await tell(kb, running);
@@ -565,6 +575,8 @@ export async function startFront(o: FrontOptions): Promise<Front> {
   };
   const look = async () => {
     void forget();
+    // A deleted one's rooms aren't there for anybody: its links with Discord end, also if it comes back.
+    for (const id of o.discord?.linkedKbs() ?? []) if (!kbs.get(id)) o.discord!.forget(id); // never throws
     await Promise.all(processes.awake().map(({ kb, running }) => tell(kb, running as KbProcess).catch(() => undefined)));
     holdOpen();
     await processes.tidy();
@@ -582,6 +594,7 @@ export async function startFront(o: FrontOptions): Promise<Front> {
     http, processes, look: () => look().then(() => forgetting), port: (http.address() as AddressInfo).port,
     async close() {
       clearInterval(every);
+      o.discord?.close();
       gate.close();
       const closed = new Promise<void>((ok) => http.close(() => ok()));
       await processes.close();

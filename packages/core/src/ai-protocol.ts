@@ -128,6 +128,8 @@ export interface AiOwn {
   baseUrl?: string;
   /** The service gave no way to check the key, and it hasn't answered yet. */
   unchecked?: boolean;
+  /** Gemini: today's free use of this model is over, until then. */
+  over?: string;
   /** Saved on the server (else in memory until they sign out or the server restarts). */
   kept: boolean;
 }
@@ -147,6 +149,8 @@ export interface ConnectMine {
   connected: boolean;
   /** What is on it, as it last said. */
   ais: { ai: ConnectAi; state: ConnectAiState; model?: string }[];
+  /** Of each computer that is there now, by its program's id: what is on it. */
+  computers?: { id: string; ais: ConnectMine["ais"] }[];
   /** Why the one they chose can't answer now, in words. */
   why?: string;
 }
@@ -232,7 +236,7 @@ export interface AiProgramMethods {
    * A one-time code for a message that the person's agent sets itself up from (Q0127): it gets a key for it at `/connect`. The key's
    * `id` in the list is the code's then. `url`: as in the others, without it the page's own address.
    */
-  "ai.program.code": { params: { /** For Qixi Connect (Q0270), exchanged at `/computer/pair`. */ computer?: true }; result: { id: string; code: string; expires: string; url?: string } };
+  "ai.program.code": { params: { /** For Qixi Connect (Q0270), exchanged at `/computer/pair`. */ computer?: true }; result: { id: string; code: string; expires: string; url?: string; /** The SHA-256 of the program that this Qixi hands out, for `setupLine` (Q0330); none: it has none to hand out. */ setup?: string } };
   "ai.program.end": { params: { id: string }; result: { programs: AiProgram[]; url?: string } };
 }
 

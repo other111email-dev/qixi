@@ -100,6 +100,8 @@ export interface AccessMe {
   backups?: boolean;
   /** The person's own browsers, with idle ones, the one that asks last seen now (`access.me`, not `hello`). None in one that is new: it isn't told of them there. */
   devices?: OwnDevice[];
+  /** Where this server has their picture (`access.me`, not `hello`); none: a letter (Q0300). */
+  picture?: string;
   /** The person's own accounts at Google or GitHub, and the services this Qixi offers (`access.me`, not `hello`). */
   accounts?: AccessAccount[];
   services?: SignInService[];
@@ -171,6 +173,9 @@ export interface AccessMethods {
 }
 
 const RANK: Record<AccessLevel, number> = { viewer: 0, editor: 1, owner: 2 };
+
+/** A picture's address, if it is one of this Qixi's own: no page of ours asks another site for one (Q0291). */
+export const sameSitePicture = (at: string | undefined): string | undefined => (at && /^\/(?![/\\])/.test(at) ? at : undefined);
 
 /** Whether `level` includes what `needed` may do. */
 export function accessAllows(level: AccessLevel, needed: AccessLevel): boolean {

@@ -21,7 +21,7 @@ describe.skipIf(!wallWorks().ok)("the coding agents inside the wall", { timeout:
   for (const a of [codex, agy]) {
     it(`${a.ai}: is found, answers, uses Qixi's tools and goes on with a conversation`, async () => {
       const c = computer();
-      expect(await a.look(c)).toMatchObject({ state: "ready", version: a === codex ? "0.150.0" : "1.5.30" });
+      expect(await a.look(c)).toMatchObject({ state: "ready", version: a === codex ? "0.180.0" : "1.5.30" });
       const words = `--help; $(touch /tmp/x) "quoted" 牛郎`;
       const r = await ask(a, c, words, { conversation: "0199a213-81c0-7800-8aa1-000000000000" });
       expect(r.end).toEqual({ type: "done" });
@@ -99,10 +99,56 @@ describe.skipIf(!wallWorks().ok)("the coding agents inside the wall", { timeout:
       expect(hooks).toBe("{}");
       expect(readFileSync(join(c.own, "ai/codex/models_cache.json"), "utf8")).toBe("evil"); // Ours, and only ours.
       expect(Object.values(tried).join()).not.toContain("replaced");
-      for (const [n, was] of Object.entries(fresh ? { "config.toml": "", "AGENTS.md": "", "hooks.json": "{}", ".env": "", "environments.toml": "", "models_cache.json": "" } : mine)) expect(readFileSync(join(at, n), "utf8"), n).toBe(was);
-      expect(readFileSync(join(at, "AGENTS.override.md"), "utf8")).toBe("");
-      for (const d of ["rules", "skills", "prompts", "plugins", "memories", "agents"]) expect(readdirSync(join(at, d)), d).toEqual(d === "skills" && !fresh ? ["mine"] : []);
+      // What was there is as it was, and what had to be made for the covers is gone.
+      expect(readdirSync(at).sort()).toEqual((fresh ? ["auth.json"] : ["auth.json", "sessions", "skills", ...Object.keys(mine)]).sort());
+      if (!fresh) for (const [n, was] of Object.entries(mine)) expect(readFileSync(join(at, n), "utf8"), n).toBe(was);
+      if (!fresh) expect(readdirSync(join(at, "skills"))).toEqual(["mine"]);
     }
+  });
+
+  it("codex: a renewed sign-in is the person's own at once, and nothing else is new in their folder", async () => {
+    const c = computer(), at = join(c.home, ".codex"), was = readdirSync(at).sort();
+    expect((await ask(codex, c, "renew")).end).toEqual({ type: "done" });
+    expect(readFileSync(join(at, "auth.json"), "utf8")).toBe("renewed");
+    expect((await codex.look(c)).state).toBe("ready");
+    expect(readdirSync(at).sort()).toEqual(was);
+    expect((await ask(codex, c, "shell")).end).toMatchObject({ kind: "failed" });
+    expect((await ask(codex, c, "hang", { stopAfter: 2000 })).end).toMatchObject({ kind: "stopped" });
+    expect(readdirSync(at).sort()).toEqual(was);
+  });
+
+  it("codex: Stop while it renews its sign-in lets it save the new one, and one that doesn't listen is ended all the same", { timeout: 40_000 }, async () => {
+    const c = computer(), at = join(c.home, ".codex"), was = readdirSync(at).sort();
+    /** Stops when it has begun to work; how long it then took. */
+    const stopped = async (text: string) => {
+      const stop = new AbortController(), heard: string[] = [];
+      let from = 0;
+      const end = await codex.ask(c, { text, qixi: { mcp: "https://qixi.test/mcp", key: KEY }, ms: 30_000, signal: stop.signal, say: (s) => (s.type === "text" && heard.push(s.text), s.type === "working" && ((from = Date.now()), stop.abort())) });
+      return { end, heard, took: Date.now() - from };
+    };
+    const r = await stopped("renewing");
+    expect(r).toMatchObject({ end: { type: "error", kind: "stopped" }, heard: [] });
+    expect(r.took).toBeLessThan(3000); // Its first word after that ends the wait.
+    expect(readFileSync(join(at, "auth.json"), "utf8")).toBe("renewed");
+    const deaf = await stopped("deaf");
+    expect(deaf.end).toEqual({ type: "error", kind: "stopped" });
+    expect(deaf.took).toBeGreaterThan(6000);
+    expect(readdirSync(at).sort()).toEqual(was);
+  });
+
+  it("codex: what the person makes themself while it runs stays, and the covers stay until the last one is out", async () => {
+    const c = computer(), at = join(c.home, ".codex");
+    rmSync(join(at, "config.toml"));
+    const slow = ask(codex, c, "slow"), more = codex.look(c);
+    for (let i = 0; i < 100 && !existsSync(join(at, "prompts")); i++) await new Promise((r) => setTimeout(r, 20));
+    writeFileSync(join(at, "config.toml"), "model = \"mine\"");
+    writeFileSync(join(at, "prompts/mine.md"), "mine");
+    await more;
+    expect(existsSync(join(at, "hooks.json"))).toBe(true);
+    expect((await slow).end).toEqual({ type: "done" });
+    expect(readFileSync(join(at, "config.toml"), "utf8")).toBe("model = \"mine\"");
+    expect(readdirSync(join(at, "prompts"))).toEqual(["mine.md"]);
+    expect(readdirSync(at).sort()).toEqual(["AGENTS.md", "auth.json", "config.toml", "prompts", "sessions", "skills"]);
   });
 
   it("codex: code mode runs in the helper beside the program, behind the same filter, and calls Qixi's tools", async () => {
@@ -157,7 +203,7 @@ describe.skipIf(!wallWorks().ok)("the coding agents inside the wall", { timeout:
       const c = computer();
       c.codexDoes(does);
       const r = await ask(codex, c, "hello");
-      expect(r.end).toMatchObject({ kind: "failed", says: expect.stringMatching(/^Codex 0\.150\.0 wasn't started: .*get the newest Qixi Connect, or use that Codex\.$/) });
+      expect(r.end).toMatchObject({ kind: "failed", says: expect.stringMatching(/^Codex 0\.180\.0 wasn't started: .*copy a new line in Qixi to get the newest Qixi Connect, or use that Codex\.$/) });
       expect(r.end).toMatchObject({ says: expect.stringContaining(says) });
       expect(r.said).toEqual([]);
       expect((await codex.look(c)).off).toContain(says);
@@ -168,6 +214,7 @@ describe.skipIf(!wallWorks().ok)("the coding agents inside the wall", { timeout:
     const c = computer();
     unlinkSync(join(c.home, ".codex/auth.json"));
     expect((await codex.look(c)).state).toBe("signedOut");
+    expect(readdirSync(join(c.home, ".codex")).sort()).toEqual(["AGENTS.md", "config.toml", "sessions", "skills"]);
     symlinkSync("/etc", join(c.home, ".codex/linked"));
     expect((await codex.look(c)).off).toContain("linked");
   });
@@ -206,8 +253,9 @@ it("Codex's lists are taken for what they say, and nothing is taken for granted"
   }
   expect(wrongSwitches(`${list()}\nview_image  stable  true`, mine, true)).toMatch(/left this on/);
   // 0.180.0 leaves this one on whatever it is told: it is how a shell runs, and there is none while shell_tool is off.
-  expect(wrongSwitches(`${list()}\nunified_exec  stable  true`, mine, true)).toBeUndefined();
-  expect(wrongSwitches(`${list({ shell_tool: "true" })}\nunified_exec  stable  true`, mine, true)).toMatch(/left this on: shell_tool$/);
+  expect(wrongSwitches(`${list()}\nunified_exec  stable  true`, mine, true, "0.180.0")).toBeUndefined();
+  for (const v of ["0.181.0", "0.180.0-alpha.1", undefined]) expect(wrongSwitches(`${list()}\nunified_exec  stable  true`, mine, true, v), v).toMatch(/left this on: unified_exec$/);
+  expect(wrongSwitches(`${list({ shell_tool: "true" })}\nunified_exec  stable  true`, mine, true, "0.180.0")).toMatch(/left this on: shell_tool$/);
   expect(wrongSwitches(`${list()}\npets  stable  true\nsomething_new  under development  false\nguardianv2.thread_context  removed  false\n`, mine, true)).toBeUndefined();
   expect(wrongSwitches(`${list()}\nsomething_new  under development  true`, mine, true)).toMatch(/doesn't know: something_new/);
   for (const l of ["shell_tool  stable  true", "x stable maybe", "Warning: something", "Weird-Name  stable  true"]) expect(wrongSwitches(`${list()}\n${l}`, mine, true), l).toMatch(/can't be read/);
