@@ -11,6 +11,7 @@ import { NewDevices } from "../kbs/NewDevices.tsx";
 import { makeOwn } from "../kbs/own.ts";
 import { plainError } from "../plain-error.ts";
 import { goSignIn } from "../settings/go-sign-in.ts";
+import { phoneLayout } from "../shell/narrow.ts";
 import { comeBack, endsToo, newLink, signOutOthers, waysIn } from "../settings/leaving.ts";
 import { settingsSection } from "../settings/model.ts";
 import type { SettingsClient } from "../settings/sections.tsx";
@@ -38,9 +39,14 @@ export interface AccountProps {
 /** A question under a row, before something ends. */
 function Sure({ label, yes, busy, onYes, onNo, children }: { label: string; yes: string; busy?: boolean; onYes(): void; onNo(): void; children: ReactNode }) {
   const no = useRef<HTMLButtonElement>(null);
-  useEffect(() => no.current?.focus(), []);
+  const all = useRef<HTMLDivElement>(null);
+  // On a phone at the top: the message box, with the talk above it, lies over the lower part of the page, and its buttons would be under that.
+  useEffect(() => {
+    no.current?.focus({ preventScroll: true });
+    (all.current?.closest("li") ?? all.current)?.scrollIntoView({ block: phoneLayout() ? "start" : "nearest" });
+  }, []);
   return (
-    <div className="server-open" role="alertdialog" aria-label={label} onKeyDown={(e) => e.key === "Escape" && (e.stopPropagation(), onNo())}>
+    <div ref={all} className="server-open" role="alertdialog" aria-label={label} onKeyDown={(e) => e.key === "Escape" && (e.stopPropagation(), onNo())}>
       <p>{children}</p>
       <div className="chat-actions">
         <button type="button" className="mini" disabled={!!busy} onClick={onYes}>{yes}</button>
