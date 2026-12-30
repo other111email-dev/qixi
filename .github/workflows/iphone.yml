@@ -37,6 +37,11 @@ jobs:
           corepack enable && pnpm install --frozen-lockfile
           pnpm --filter @qixi/server-app build:pages
           echo "127.0.0.1 qixi.test" | sudo tee -a /etc/hosts
+      - name: The server's side of signing in from an app, and the types of what drives the checks
+        run: |
+          (cd packages/server && pnpm exec vitest run src/access/services.test.ts src/access/asks.test.ts)
+          (cd packages/workbench && pnpm exec vitest run src/notices)
+          for p in packages/server packages/workbench tests/e2e; do (cd "$p" && pnpm exec tsc -p tsconfig.json --noEmit); done
       - run: cd tests/e2e && pnpm exec playwright install --with-deps webkit
       - name: Look at the pages
         timeout-minutes: 15
