@@ -617,6 +617,10 @@ function folderStamp(dir: string, keep: (name: string) => boolean = () => true):
   return `${newest}/${n}`;
 }
 
+/** An opened cell's own mark: its change numbers mean something only with it (Qixi Q0210). */
+const openings = new WeakMap<Engine, string>();
+const openingOf = (e: Engine): string => openings.get(e) ?? (openings.set(e, randomUUID()), openings.get(e)!);
+
 export class Session {
   private clients = new Map<string, Client>();
   private presence = new Map<string, Presence>();
@@ -3857,10 +3861,10 @@ export class Session {
     return key;
   }
 
-  private undoRedo(kind: "undo" | "redo", actor: Actor, anyway: boolean, runs: { first: number; last: number }[] = []): UndoReply | null {
+  private undoRedo(kind: "undo" | "redo", actor: Actor, anyway: boolean, runs: { opening: string; first: number; last: number }[] = []): UndoReply | null {
     const e = this.requireEngine();
     try {
-      const did = e.replayRun(actor, kind, runs, { anyway }), last = did.at(-1), undone = did.flatMap((r) => r.undone);
+      const did = e.replayRun(actor, kind, runs.filter((r) => r.opening === openingOf(e)), { anyway }), last = did.at(-1), undone = did.flatMap((r) => r.undone);
       if (!last) return null;
       return { seq: last.txn.seq, ...(did.length > 1 ? { run: { first: did[0]!.txn.seq, last: last.txn.seq } } : {}), note: undoNote(kind, undone, actor), undone: undone.map((u) => ({ seq: u.seq, who: shortActor(u.actor, actor), changes: u.changes })) };
     } catch (x) {
@@ -4920,7 +4924,7 @@ export class Session {
       const s = share ? shareLibSymbols(this.engine.state) : undefined;
       const project = s?.project ?? this.engine.state;
       const saveProblem = this.saveNote(this.od);
-      return { designId: this.design.id, ...(saveProblem ? { saveProblem } : {}), project: client.lean ? leanProject(project) : project, seq: this.engine.log.length, ...(client.lean ? { lean: true } : {}), ...(s ? { libSymbols: s.libSymbols } : {}) };
+      return { designId: this.design.id, ...(saveProblem ? { saveProblem } : {}), project: client.lean ? leanProject(project) : project, seq: this.engine.log.length, opening: openingOf(this.engine), ...(client.lean ? { lean: true } : {}), ...(s ? { libSymbols: s.libSymbols } : {}) };
     },
     "source.get": ({ file }) => {
       const text = this.sources.get(file);

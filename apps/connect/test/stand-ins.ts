@@ -30,7 +30,7 @@ else if (plain[0] === "login") { const inn = fs.existsSync(home + "/auth.json");
 else if (plain[0] === "features") {
   // As codex-rs/cli/src/main.rs prints it; more than 4000 letters, as the real one.
   const rows = [...["shell_tool", "unified_exec", "hooks", "apps", "plugins", "view_image", "multi_agent", "fast_mode", "pets"].map((f) => [f, "stable", true]), ["guardianv2.thread_context", "removed", false], ...Array.from({ length: 80 }, (_, i) => ["some_other_feature_number_" + i, "under development", false])];
-  for (const [f, stage, on] of rows) if (!mode.includes("without:" + f)) console.log(f.padEnd(29) + "  " + stage.padEnd(17) + "  " + (mode.includes("on:" + f) || (set.get("features." + f) !== "false" && on)));
+  for (const [f, stage, on] of rows) if (!mode.includes("without:" + f)) console.log(f.padEnd(29) + "  " + stage.padEnd(17) + "  " + (mode.includes("on:" + f) || ((f === "unified_exec" || set.get("features." + f) !== "false") && on)));
   if (mode.includes("line:")) console.log(mode.slice(5));
 }
 else if (plain[0] === "mcp") console.log(JSON.stringify([{ name: "qixi", enabled: set.has("mcp_servers.qixi.url") }, ...(mode.includes("other") ? [{ name: "other", enabled: true }] : [])], null, 2));

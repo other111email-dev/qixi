@@ -181,7 +181,7 @@ export const CIRCUIT_TOOLS: ToolDef[] = [
       const valueOf = (ref: string) => Object.values(now.sheets).flatMap((d) => d.symbols).find((s) => s.annotations.some((x) => x.reference === ref))?.fields["Value"];
       const unchosen = [...found.values()].filter((f) => f.unchosen).map((f) => `${f.ref} ${valueOf(f.ref) ?? "(no value)"}`);
       const end = await ctx.call("state.get", {});
-      if (start && end && end.designId === start.designId) drawnWhole(ctx, { cell: start.designId, first: start.seq + 1, last: end.seq, refs: [...found.keys()] });
+      if (start && end?.opening && end.designId === start.designId && end.opening === start.opening) drawnWhole(ctx, { cell: start.designId, opening: end.opening, first: start.seq + 1, last: end.seq, refs: [...found.keys()] });
       const check = await run("check_cell", { show: false }).catch((e: Error) => `The check didn't run: ${e.message}`);
       const reads = Number(/Readability (\d+) \/ 100/.exec(check)?.[1] ?? 100);
       return [
