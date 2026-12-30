@@ -825,7 +825,7 @@ export class Viewer {
   /**
    * How far away Fit looks from. In a low view (ViewCube.LOW) no further than it takes to have the box's corners in
    * sight with a little room round them: the usual distance leaves the parts a third of the height, too small to aim at.
-   * In a view that is taller than wide (a phone) no nearer than that: the usual distance cuts the sides off (Q0210).
+   * In a view that is taller than wide (a phone) no nearer than that: the usual distance cuts the sides off (Q0210). Low and taller than wide: what the corners need.
    */
   private fitDist(s: { c: THREE.Vector3; size: number; box: THREE.Box3 }, dir: THREE.Vector3): number {
     const usual = s.size * 1.25 * new THREE.Vector3(...Viewer.HOME).length();
@@ -838,7 +838,7 @@ export class Viewer {
       at.set(x, y, z).sub(s.c);
       need = Math.max(need, at.dot(away) + Math.max(Math.abs(at.dot(up)) / v, Math.abs(at.dot(right)) / h));
     }
-    return low ? Math.min(usual, need) : Math.max(usual, need);
+    return low && tall ? need : low ? Math.min(usual, need) : Math.max(usual, need);
   }
 
   /** Fit's direction (front-right-top, a little from the front): the home view. */

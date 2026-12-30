@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { type Browser, type BrowserContext, expect, type Page, test, type WebSocketRoute } from "@playwright/test";
 import { connectSession } from "@zhinu/core";
 import { type Stub, STUB_KEY, stubAi } from "../../../packages/server/src/ai/stub.ts";
+import { goTo } from "../phone-menus.ts";
 import { endServer } from "../end-server.ts";
 import { e2eTmp } from "../run-tmp.ts";
 
@@ -94,8 +95,7 @@ async function phone() {
 }
 const box = (p: Page) => p.getByRole("textbox", { name: "Message" }).filter({ visible: true });
 const whole = async (p: Page) => {
-  await p.getByRole("button", { name: /^Windows:/ }).tap();
-  await p.getByRole("group", { name: "Windows" }).getByRole("button", { name: "Whole chat" }).tap();
+  await goTo(p, "Chat");
   await expect(p.locator(".phone-chat-head")).toBeVisible();
 };
 const ask = async (p: Page, q: string) => {

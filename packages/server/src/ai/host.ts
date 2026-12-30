@@ -13,6 +13,7 @@ import type { ModelAccess } from "@zhinu/agent";
 import { type AccessLevel, type Actor, AI_SPANS, type AiChoice, aiFullText, type AiKeyInfo, type AiLimits, type AiMethods, type AiMine, type AiModelInfo, type AiOwnKind, type AiPrice, type AiState, type ChatConfig, CONNECT_AIS, type ConnectAi, safeHost } from "@zhinu/core";
 import type { ConnectHost } from "../connect/host.ts";
 import { z } from "zod";
+import { ENDED } from "../chat-turns.ts";
 import { personKey, rightsOf, type Named } from "../access/store.ts";
 import { type ChatRoute, NO_AI } from "../chat.ts";
 import { PartKeyStore, type SecretBox } from "../parts/keys.ts";
@@ -84,6 +85,8 @@ export interface AiHostOptions {
   box?: SecretBox | undefined;
   /** The window now, or undefined when it is gone or signed out. */
   window(id: string): AiWindow | undefined;
+  /** `id` is a chat, and nobody knows any more where it was asked (Q0250): not the same as signed out. */
+  lost?(id: string): boolean;
   /** The people who may connect; undefined: nobody signs in here, or the list can't be read. */
   people(): { name: string; level: AccessLevel; id?: string; before?: boolean; all?: boolean }[] | undefined;
   /** Whether an owner removed the person who had this id (none: from before ids). */
@@ -323,7 +326,7 @@ export class AiHost {
   /** Why a window's chat has no model, in the person's words. */
   whyNone(window: string): string {
     const w = this.window(window);
-    if (!w) return "You're signed out of this Qixi. Ask the server admin for a new link";
+    if (!w) return this.o.lost?.(window) ? ENDED.place : "You're signed out of this Qixi. Ask the server admin for a new link";
     const c = this.choiceOf(w);
     if (c.startsWith("server:")) return `Server AI: ${this.model(c.slice(7))?.name ?? this.data.choices[personKey(w.person)]?.name ?? "the one you chose"} isn't open to you now. Your chat is kept: pick another AI under the message box`;
     if (isConnect(c)) return (w.browser && this.o.connect?.why(w.person, wantedOf(c))) || NEW_BROWSER;
@@ -357,7 +360,7 @@ export class AiHost {
       room: (n) => this.room(window, n),
       target: (): AiTarget => {
         const now = this.window(window), m = this.model(id);
-        if (!now) throw new AiRefusal("You're signed out of this Qixi. Ask the server admin for a new link");
+        if (!now) throw new AiRefusal(this.whyNone(window));
         if (!m || !this.may(now, id)) throw new AiRefusal(this.whyNone(window));
         if (now.level !== "owner") {
           if (this.use.broken) throw new AiRefusal(NOT_NOW);
@@ -383,6 +386,7 @@ export class AiHost {
       room: (n) => this.room(window, n),
       target: () => {
         const w = this.window(window), own = w && this.ownOf(w, kind);
+        if (!w) throw new AiRefusal(this.whyNone(window));
         if (!own) throw new AiRefusal("Your own key isn't here any more: enter it again above");
         return this.ownTarget(kind, own.key, own.baseUrl);
       },

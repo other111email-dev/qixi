@@ -8,6 +8,7 @@ import { computeNetlist, contentBox, type LibSymbol, PartKind, pinLocation, type
 import { z } from "zod";
 import { type CircuitNet, type CircuitPart, isRail, layCircuit, MOST, wiresOf } from "./circuit-layout.ts";
 import { symbolFor } from "./library-tools.ts";
+import { asksToKeep } from "./agent-changes.ts";
 import { nameAsValue } from "./part-value.ts";
 import { drawnWhole } from "./undo-whole.ts";
 import { parsePin, runTool, stackCellFor, type ToolContext, type ToolDef } from "./tools.ts";
@@ -230,7 +231,8 @@ export const CIRCUIT_TOOLS: ToolDef[] = [
       const r = await ctx.call("addons.tool.run", { name: "niulang_pad", args });
       if (r.isError && /no tool named/.test(r.text)) throw new Error("3D parts are turned off in this Qixi (list_features shows it): tell the person");
       if (r.isError) throw new Error(r.text.replace(/^Error: /, ""));
-      return `${title === a.name ? "" : `There was a "${a.name}" already, untouched; this one is called "${title}": tell the person.\n`}${r.text}\nIts size and volume come from the solid itself. NOT checked: whether it fits, holds or can be made as wanted. Tell the person in a sentence; nothing more has to be called.`;
+      const waits = (await asksToKeep(ctx)) ? "\nThe person looks through an AI's changes by hand: the part waits as a proposal until they keep or drop it. Tell them." : "";
+      return `${title === a.name ? "" : `There was a "${a.name}" already, untouched; this one is called "${title}": tell the person.\n`}${r.text}${waits}\nIts size and volume come from the solid itself. NOT checked: whether it fits, holds or can be made as wanted. Tell the person in a sentence; nothing more has to be called.`;
     }) as unknown as ToolDef["run"],
   },
 ];

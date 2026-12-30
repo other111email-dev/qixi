@@ -466,6 +466,8 @@ interface Client {
   pointer?: { at: PointerAt | null; changed: boolean };
   /** The window it follows (hello `follow`), whose design is its own. */
   follow?: string;
+  /** The chat whose own agent it is (`chat:<id>`, chat.ts). */
+  ofChat?: string;
   /** Named its own design (hello `design`): never follows a window. */
   standalone?: boolean;
   /** It speaks zhinu/v3 or later: lean `state.get` and `txn` (no sheets' KiCad text, D0204). */
@@ -1230,6 +1232,8 @@ export class Session {
     if (c.standalone || c.designId || depth > 4) return undefined;
     if (c.follow) {
       const l = this.at(c.follow);
+      // Its page is gone or gave the answer away: what that had open, or nothing; never another window of theirs (Q0250).
+      if (l && this.away.has(c.follow)) return l;
       // A window, or (an agent started by an agent) whatever that one follows.
       if (l && l !== c) return l.designId ? l : (this.leaderOf(l, depth + 1) ?? l);
     }
@@ -1259,6 +1263,7 @@ export class Session {
     if (c.designId) return c.designId;
     const l = this.leaderOf(c);
     if (l?.designId) return l.designId;
+    if (l && [...this.away.values()].some((a) => a.client === l)) return undefined;
     const person = this.personAmongOthers(c);
     if (!person) return this.lastOpened();
     // Their agent with no window of theirs about: the cell they had last, while it is open (hello opens it again).
@@ -1664,6 +1669,7 @@ export class Session {
         const person = now?.person ?? (c?.actor?.kind === "human" ? c.actor.id : undefined);
         return c && now && person !== undefined && !c.info.inProcess ? { id, person, level: now.level, device: c.access?.device, browser: c.access?.via === "device" && !c.access.device?.startsWith("app-") && !!this.gate?.store.mayAnswer(c.access.device!), who: this.gate?.signIn ? this.named(c, person) : undefined } : undefined;
       },
+      lost: (id) => id.startsWith(CHAT_OF) && !this.at(this.chat.placeOf(id) ?? ""),
       people: () => {
         // Without sign-in the list says nothing about who is here; the app's own window isn't on it (store.ts).
         if (!this.gate?.signIn) return undefined;
@@ -3058,7 +3064,7 @@ export class Session {
   private goesOnWithout(c: Client): boolean {
     const t = this.turns.of(c.id), now = this.standing(c);
     if (!t || !this.goesOnMs || !now || c.over || c.info.inProcess) return false;
-    this.away.set(c.id, { client: c, level: now.level });
+    this.away.set(c.id, { client: this.asItWas(c), level: now.level });
     const reader = [...t.readers].map((id) => this.clients.get(id)).find((r) => r && !this.turns.of(r.id));
     if (reader) this.takeOver(t, reader, false);
     else {
@@ -3070,6 +3076,12 @@ export class Session {
       for (const x of theirs.slice(0, Math.max(0, theirs.length - MOST_AWAY))) this.endAnswer(x.window, ENDED.many);
     }
     return true;
+  }
+
+  /** A record of a window with the cell its agent worked in, also when that wasn't open in the window itself. */
+  private asItWas(c: Client): Client {
+    const on = this.designIdOf(c);
+    return { ...c, ...(on !== undefined ? { designId: on } : {}) };
   }
 
   /** The person is back in window `c`: the chat, its agent's conversation and its cards are that window's. */
@@ -3085,9 +3097,12 @@ export class Session {
     } else if (this.chat.placeIn(from) === from) {
       // It was asked there, and that page is still open: it may go to another cell or ask something else, this answer stays where it is.
       const place = `asked-${randomUUID()}`, shows = this.appAddon(old)?.chatHome?.(from);
-      this.away.set(place, { client: { ...old, ...(shows ? { shows: { id: shows.id, label: shows.label } } : {}) }, level: this.standing(old)?.level, to: c.id });
-      for (const x of this.clients.values()) if (x.follow === from && x.actor?.kind === "agent") x.follow = place;
-      for (const [agent, w] of this.agentWindows) if (w === from) this.agentWindows.set(agent, place);
+      this.away.set(place, { client: { ...this.asItWas(old), ...(shows ? { shows: { id: shows.id, label: shows.label } } : {}) }, level: this.standing(old)?.level, to: c.id });
+      // The chat's own agent; another one that follows this window goes on doing so.
+      for (const x of this.clients.values()) if (x.follow === from && x.ofChat !== undefined && this.chat.placeOf(x.ofChat) === from) {
+        x.follow = place;
+        if (x.actor && this.agentWindows.get(x.actor.id) === from) this.agentWindows.set(x.actor.id, place);
+      }
       this.chat.workIn(from, place);
     }
     // Straight to the window it is in now: the one between may ask something of its own, and go.
@@ -4091,12 +4106,12 @@ export class Session {
     return key;
   }
 
-  private undoRedo(kind: "undo" | "redo", actor: Actor, anyway: boolean): UndoReply | null {
+  private undoRedo(kind: "undo" | "redo", actor: Actor, anyway: boolean, runs: { first: number; last: number }[] = []): UndoReply | null {
     const e = this.requireEngine();
     try {
-      const r = kind === "undo" ? e.undo(actor, { anyway }) : e.redo(actor, { anyway });
-      if (!r) return null;
-      return { seq: r.txn.seq, note: undoNote(kind, r.undone, actor), undone: r.undone.map((u) => ({ seq: u.seq, who: shortActor(u.actor, actor), changes: u.changes })) };
+      const did = e.replayRun(actor, kind, runs, { anyway }), last = did.at(-1), undone = did.flatMap((r) => r.undone);
+      if (!last) return null;
+      return { seq: last.txn.seq, ...(did.length > 1 ? { run: { first: did[0]!.txn.seq, last: last.txn.seq } } : {}), note: undoNote(kind, undone, actor), undone: undone.map((u) => ({ seq: u.seq, who: shortActor(u.actor, actor), changes: u.changes })) };
     } catch (x) {
       if (!(x instanceof UndoRefused)) throw x;
       return { refused: x.message, blocking: x.blocking.map((u) => ({ seq: u.seq, who: shortActor(u.actor, actor), changes: u.changes })) };
@@ -4201,6 +4216,7 @@ export class Session {
       // The chat's own agent says which chat it works for (chat.ts): it follows the window that was asked in.
       const p = typeof said0.follow === "string" && said0.follow.startsWith(CHAT_OF) ? { ...said0, follow: this.chat.placeOf(said0.follow) } : said0;
       if (p !== said0 && !p.follow) throw new Error("The chat this agent worked for is over");
+      if (p !== said0) client.ofChat = said0.follow!;
       if (!PROTOCOLS_ACCEPTED.includes(p.protocol)) throw new Error(`Protocol ${p.protocol} not supported (server speaks ${PROTOCOL})`);
       // Every change must name its actor; agents must say which model and provider they are (D0016).
       const actor = Actor.safeParse(p.actor);
@@ -5378,8 +5394,8 @@ export class Session {
       }
     },
     // Your own changes, with a note on what it undid; refused, with why, when someone's later change sits on it (D0362).
-    undo: (p, client) => this.undoRedo("undo", client.actor, p?.anyway === true),
-    redo: (p, client) => this.undoRedo("redo", client.actor, p?.anyway === true),
+    undo: (p, client) => this.undoRedo("undo", client.actor, p?.anyway === true, p?.runs),
+    redo: (p, client) => this.undoRedo("redo", client.actor, p?.anyway === true, p?.runs),
     // Remove the cell's schematic (batch 28 e5, D0489): every page cleared and the extra pages gone, one undo step.
     "schematic.remove": ({ why, confirm }, client) => {
       const e = this.requireEngine();
@@ -6205,7 +6221,7 @@ export class Session {
         this.map.turn(statKey, Date.now() - started, ownWhy !== undefined ? "Their computer gave no answer" : failed);
         model = answers();
         // Never an empty answer without a word (Q0250).
-        if (turn.why === undefined && failed !== undefined) turn.why = `This answer isn't finished: ${ownWhy ?? failed}`;
+        if (turn.why === undefined && failed !== undefined) turn.why = failed === ENDED.place ? failed : `This answer isn't finished: ${ownWhy ?? failed}`;
         else if (turn.why === undefined && !answer.join("").trim() && !cards.length) say({ type: "error", text: (turn.why = ENDED.nothing) });
         else if (turn.why !== undefined && turn.why !== ENDED.stopped && turn.why !== ENDED.newChat) say({ type: "error", text: turn.why });
         const ended = turn.why, unseen = ![turn.window, ...turn.readers].some((id) => this.clients.has(id));

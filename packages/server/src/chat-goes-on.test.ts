@@ -405,6 +405,40 @@ it("nor does it move when the page it was asked in is still open, gave it away, 
   }
 });
 
+it("asked with no cell open, it goes into none, also when the person opens one elsewhere", async () => {
+  const { y, in_, width } = await twoCells(), before = await width(y), q = 'Paper 4\ncall set_page_size {"size":"A2"}';
+  for (const p of pages.splice(0)) if (p !== ben) p.c.close();
+  await pause(80);
+  const a = await open("Mei", meiDevice);
+  holding = true;
+  await a.c.call("chat.reset", {});
+  await a.c.call("chat.send", { text: q });
+  await until(() => held.length).toBe(1);
+  a.c.close();
+  await pause(80);
+  const tab = await in_(y);
+  release();
+  await until(() => lastOf(q)?.answer, 10_000).toBeTruthy();
+  expect(await width(y)).toBe(before);
+  tab.c.close();
+});
+
+it("another agent that follows the page asked in stays with that page when the answer goes to another", async () => {
+  const { x, y, in_ } = await twoCells(), ask = name(), q = "Slowly";
+  const a = await in_(x), agent = await connectSession(`ws://127.0.0.1:${port}/rpc`, { kind: "agent", id: "own-agent", model: "m", provider: "p", onBehalfOf: "Mei" } as Actor, class extends WS { constructor(url: string) { super(url, { headers: { cookie: `qixi_device_${port}=${meiDevice.token}`, origin: `http://127.0.0.1:${port}` } }); } } as never, 5000, undefined, { follow: a.c.hello.connection });
+  const at = async () => (await agent.call("state.get", {}))?.designId;
+  expect(await at()).toBe(x);
+  holding = true;
+  await a.c.call("chat.reset", {});
+  await a.c.call("chat.send", { text: q, ask });
+  await until(() => held.length).toBe(1);
+  const tab = await open("Mei", meiDevice);
+  await back(tab, ask);
+  await a.c.call("cell.open", { id: y });
+  expect(await at()).toBe(y);
+  agent.close();
+});
+
 it("too many steps, too long, or declined: said as what it is, also when there were some words", async () => {
   const mei = await open("Mei", meiDevice);
   await mei.c.call("chat.reset", {});

@@ -105,6 +105,19 @@ describe("undo your own changes (D0362)", () => {
     expect(e.state.sheets[S]!.wires).toHaveLength(1);
   });
 
+  it("the first part from a library can be undone after somebody placed another, which keeps its symbol (Q0210)", () => {
+    const p = project(), e = new Engine({ ...p, sheets: { ...p.sheets, [S]: { ...p.sheets[S]!, symbols: [], libSymbols: {} } } }, host());
+    const place = (who: Actor, reference: string, x: number) => e.dispatch(who, { type: "libraries.place", args: { sheet: S, libSymbol: R, at: { x, y: 50 }, reference, binding: { library: "generic", cell: "R", parameters: {} } } }).created[0]!;
+    const own = place(claude, "R7", 50), other = place(ben, "R8", 100);
+    e.undo(claude);
+    expect(e.state.sheets[S]!.symbols.map((s) => s.uuid)).toEqual([other]);
+    expect(Object.keys(e.state.sheets[S]!.libSymbols)).toEqual([R.libId]);
+    expect(Object.keys(e.state.libraries!.bindings)).toEqual([other]);
+    e.redo(claude);
+    expect(e.state.sheets[S]!.symbols.map((s) => s.uuid).sort()).toEqual([own, other].sort());
+    expect(Object.keys(e.state.libraries!.bindings).sort()).toEqual([own, other].sort());
+  });
+
   it("a later change by someone else to the same part blocks; to another part doesn't", () => {
     const e = new Engine(project(), host());
     move(e, ben, "r1", 50);
