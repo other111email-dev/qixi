@@ -443,7 +443,7 @@ export function ChatPanel() {
               </div>
             </div>
           )}
-          {camera && <CameraCapture onClose={() => setCamera(false)} onDone={(shots) => void store.addImages(shots, "camera")} onVideo={(v) => void store.addVideo(v)} onScan={(t, s) => void scanned(t, s, unitLookup)} scanHint="A unit's code sets the unit on the bench; anything else goes into your message." />}
+          {camera && <CameraCapture onClose={() => setCamera(false)} onDone={(shots) => void store.addImages(shots, "camera")} onVideo={store.addVideo} onScan={(t, s) => void scanned(t, s, unitLookup)} scanHint={owner ? "A unit's code sets the unit on the bench; anything else goes into your message." : "What it says goes into your message."} />}
         </>
       }
       aboveInput={<><RefChips />{noSpeech.note}</>}

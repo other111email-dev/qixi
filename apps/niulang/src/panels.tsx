@@ -775,7 +775,7 @@ function useChatMedia(say: (kind: "info" | "error", text: string) => void, send:
           </div>
         </div>
       )}
-      {camera && <CameraCapture onClose={() => setCamera(false)} onDone={(shots) => void chatStore.addImages(shots, "camera")} onVideo={(v) => void chatStore.addVideo(v)} onScan={(t) => boxText.add(t)} scanHint="What it says goes into your message." />}
+      {camera && <CameraCapture onClose={() => setCamera(false)} onDone={(shots) => void chatStore.addImages(shots, "camera")} onVideo={chatStore.addVideo} onScan={(t) => boxText.add(t)} scanHint="What it says goes into your message." />}
     </>
   );
   const extra = (

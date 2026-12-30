@@ -152,7 +152,8 @@ export interface ChatStore {
   /** Add the person's own images to the next message (D0144): scaled, codes read, EXIF location removed. */
   addImages(files: Blob[], source: NonNullable<ChatAttachment["source"]>): Promise<void>;
   /** A video from the camera (Q0390): its pictures on one sheet for the AI, and the video itself. */
-  addVideo(v: Video): Promise<void>;
+  /** With these photos: all of it or nothing, and then why. `only`: in place of what waits. */
+  addVideo(v: Video, photos: Blob[], only: boolean): Promise<string | undefined>;
   /** How many of these are being read. */
   reading: number;
 }
@@ -297,9 +298,10 @@ export function createChatStore(o: { onCodes?: (codes: NonNullable<ChatAttachmen
         try {
           const isPdf = f.type === "application/pdf" || /\.pdf$/i.test((f as File).name ?? "");
           const p = isPdf ? await preparePdf(f as File, src) : await prepareImage(f, src, (f as File).name);
-          fits(store.pending, p.attachment);
+          const why = tooMuch([...store.pending, p.attachment]);
+          if (why) throw new Error(`${why} Send what waits first`);
           if (p.gps) store.removedGps.set(p.attachment, p.gps);
-          store.pending = [...store.pending, p.attachment].slice(-8);
+          store.pending = [...store.pending, p.attachment];
           store.set(store.items);
           if (p.attachment.codes?.length) o.onCodes?.(p.attachment.codes);
         } catch (e) {
@@ -308,15 +310,16 @@ export function createChatStore(o: { onCodes?: (codes: NonNullable<ChatAttachmen
       }
       store.reading--;
     },
-    async addVideo(v) {
+    async addVideo(v, photos, only) {
       store.reading++;
       try {
-        const a = await prepareVideo(v);
-        fits(store.pending, a);
-        store.pending = [...store.pending, a].slice(-8);
+        const list = [await prepareVideo(v)];
+        for (const [i, p] of photos.entries()) list.push((await prepareImage(p, "camera", `Photo ${i + 1}`)).attachment);
+        const now = only ? [] : store.pending, why = tooMuch([...now, ...list]);
+        if (why) return why;
+        store.pending = [...now, ...list];
         store.set(store.items);
-      } catch (e) {
-        store.set([...store.items, { kind: "error", text: `Couldn't add the video: ${(e as Error).message}` }]);
+        return undefined;
       } finally {
         store.reading--;
       }
@@ -327,11 +330,12 @@ export function createChatStore(o: { onCodes?: (codes: NonNullable<ChatAttachmen
   return store;
 }
 
-/** What goes with one message, as sent: a server takes 16 MB at once from a person, words and all. One thing alone is measured by its own limit. */
-const TOGETHER_MOST = 15_000_000;
+/** What goes with one message: so many things, and as sent so much. A server takes 16 MB at once from a person, words and all. One thing alone is measured by its own limit. */
+const TOGETHER = 8, TOGETHER_MOST = 15_000_000;
 const sizeOf = (a: ChatAttachment): number => (a.image?.data.length ?? 0) + (a.video?.data.length ?? 0) + (a.file?.data.length ?? 0);
-export function fits(waiting: readonly ChatAttachment[], a: ChatAttachment): void {
-  if (waiting.length && waiting.reduce((n, x) => n + sizeOf(x), sizeOf(a)) > TOGETHER_MOST) throw new Error("it is too much for one message with what waits already. Send that first, then add this");
+export function tooMuch(l: readonly ChatAttachment[]): string | undefined {
+  if (l.length > TOGETHER) return `At most ${TOGETHER} things go with one message.`;
+  return l.length > 1 && l.reduce((n, a) => n + sizeOf(a), 0) > TOGETHER_MOST ? "That is too large for one message." : undefined;
 }
 
 const GO_ON = "Go on where you stopped: ";

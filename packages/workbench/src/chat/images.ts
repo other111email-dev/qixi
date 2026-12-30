@@ -174,7 +174,10 @@ const base64 = (b: Uint8Array): string => {
 /** What a data: address holds. */
 export function blobOf(url: string): Blob {
   const at = url.indexOf(","), bin = atob(url.slice(at + 1));
-  return new Blob([Uint8Array.from(bin, (c) => c.charCodeAt(0))], { type: url.slice(5, at).replace(/;base64$/, "") });
+  // A plain loop: a minute of video this way is no wait.
+  const b = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) b[i] = bin.charCodeAt(i);
+  return new Blob([b], { type: url.slice(5, at).replace(/;base64$/, "") });
 }
 /** A video for the chat (Q0390): no AI here is sent the video, so what goes to it is the sheet of its pictures, and that is said. */
 export async function prepareVideo(v: Video): Promise<ChatAttachment> {

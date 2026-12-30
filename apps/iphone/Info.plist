@@ -6,7 +6,7 @@
 	<key>CFBundleDisplayName</key>
 	<string>Qixi</string>
 	<key>NSCameraUsageDescription</key>
-	<string>To take a photo for the chat, when you choose to.</string>
+	<string>To take a photo or a video for the chat or to read a code, when you choose to.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>To speak to Qixi, when you press the microphone, and for the sound of a video that you film.</string>
 	<!-- https is the system's own: no encryption of ours. -->

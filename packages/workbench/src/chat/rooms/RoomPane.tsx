@@ -344,7 +344,11 @@ function RoomBox({ rooms, room, people, mayFile, sent, discord }: { discord: Roo
       {camera && (
         <CameraCapture
           onClose={() => setCamera(false)}
-          {...(mayFile ? { onVideo: (v: CameraVideo) => add([filmed(v.blob, v.type)]), videoBytes: ROOM_LIMITS.fileBytes } : {})}
+          {...(mayFile ? { onVideo: async (v: CameraVideo, photos: Blob[], only: boolean) => {
+            if ((only ? 0 : roomBoxes.get(room).files.length) + 1 + photos.length > ROOM_LIMITS.files) return `At most ${ROOM_LIMITS.files} files go with one message.`;
+            if (only) roomBoxes.set(room, () => ({ files: [] }));
+            return void add([filmed(v.blob, v.type), ...photos.map((b, i) => new File([b], `photo-${i + 1}.jpg`, { type: "image/jpeg" }))]);
+          }, videoBytes: ROOM_LIMITS.fileBytes } : {})}
           onDone={(l) => add(l.map((b, i) => (b instanceof File ? b : new File([b], `photo-${i + 1}.jpg`, { type: "image/jpeg" }))))}
           onScan={(t) => setText(`${text}${text && !/\s$/.test(text) ? " " : ""}${t} `.slice(0, ROOM_LIMITS.text))}
           scanHint="What it says goes into your message."

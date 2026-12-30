@@ -132,7 +132,7 @@ export async function record(v: HTMLVideoElement, stream: MediaStream, o: { zoom
   // Without a yes for the microphone it goes on without sound, which the person sees.
   const mic = o.sound ? await navigator.mediaDevices.getUserMedia({ audio: true }).catch(() => undefined) : undefined;
   let track = stream.getVideoTracks()[0]!, draw: ReturnType<typeof setInterval> | undefined, tick: ReturnType<typeof setInterval> | undefined;
-  const over = () => { clearInterval(tick); clearInterval(draw); if (o.cutting) track.stop(); if (mic) stopAll(mic); };
+  const over = () => { clearInterval(tick); clearInterval(draw); if (track !== stream.getVideoTracks()[0]) track.stop(); if (mic) stopAll(mic); };
   try {
   // The lens can't zoom, so each picture is cut.
   if (o.cutting) {

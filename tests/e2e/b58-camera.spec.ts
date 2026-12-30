@@ -130,8 +130,15 @@ test("video: filmed, looked at, and it waits with its pictures; refused the micr
   await expect(cam.getByLabel("The video")).toBeVisible();
   await expect(cam).toContainText("without sound");
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/4-look-at-it.png` });
+  // With a big PDF waiting it is too much: the video stays, and can go alone.
+  await page.locator('.chat input[type="file"]').first().setInputFiles({ name: "big.pdf", mimeType: "application/pdf", buffer: Buffer.alloc(11_300_000, "%PDF-1.4 ") });
+  await expect(waits(page)).toContainText("PDF: big.pdf", { timeout: 20_000 });
   await cam.getByRole("button", { name: "Use video" }).tap();
+  await expect(cam.getByRole("alert")).toContainText("too large for one message");
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/8-too-much.png` });
+  await cam.getByRole("button", { name: "Use only this video" }).tap();
   await expect(cam).toBeHidden();
+  await expect(waits(page)).not.toContainText("big.pdf");
   await expect(waits(page)).toContainText("Camera video, 0:0");
   expect((await told(page)).open).toBe(0);
   if (SHOTS) await waits(page).locator("img").evaluate((i: HTMLImageElement) => i.src).then(async (src) => (await import("node:fs")).writeFileSync(`${SHOTS}/5-sheet.jpg`, Buffer.from(src.split(",")[1]!, "base64")));

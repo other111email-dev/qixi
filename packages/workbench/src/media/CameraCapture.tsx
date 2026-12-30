@@ -19,7 +19,8 @@ const NAMES: Record<Mode, string> = { photo: "Photo", video: "Video", scan: "Sca
 export function CameraCapture({ onDone, onVideo, videoBytes = VIDEO_BYTES, onScan, scanHint, onClose }: {
   onDone: (shots: Blob[]) => void;
   /** Undefined: no videos where this one goes. */
-  onVideo?: (v: Video) => void;
+  /** With the photos taken before it. A reason when they don't all fit into the message: nothing is taken then, and the video stays here. `only`: it goes in place of all else. */
+  onVideo?: (v: Video, photos: Blob[], only: boolean) => Promise<string | undefined>;
   /** The most one may have there. */
   videoBytes?: number;
   /** Undefined: codes mean nothing there. */
@@ -42,6 +43,7 @@ export function CameraCapture({ onDone, onVideo, videoBytes = VIDEO_BYTES, onSca
   const [clip, setClip] = useState<Video & { url: string }>();
   // What runs outside of a drawing asks for the newest.
   const live = useRef({ want: { side: "environment" } as Parameters<typeof openCamera>[0], zoom: 1, stream: undefined as MediaStream | undefined, turn: 0, gone: false, rec: undefined as Recording | undefined, urls: new Set<string>() }).current;
+  const [full, setFull] = useState<string>(), [giving, setGiving] = useState(false);
   live.zoom = zoom.lens ? 1 : at;
   const track = stream?.getVideoTracks()[0], ready = !!stream && !!size, recording = !!rec, mirrored = side === "user";
   const modes = (["photo", ...(onVideo && videoType() ? ["video"] : []), ...(onScan ? ["scan"] : [])] as Mode[]);
@@ -143,6 +145,8 @@ export function CameraCapture({ onDone, onVideo, videoBytes = VIDEO_BYTES, onSca
       const cutting = !zoom.lens && at > 1, r = await record(video.current, stream, { zoom: () => live.zoom, cutting, sound, most: videoBytes });
       if (live.gone) return r.stop();
       live.rec = r;
+      // Gone out of sight while the microphone was asked for.
+      if (document.visibilityState !== "visible") r.stop();
       setRec({ r, from: performance.now(), cutting });
       const v = await r.done;
       if (!live.gone) (close(), setClip({ ...v, url: url(v.blob) })); // the camera is off while it is looked at
@@ -152,6 +156,15 @@ export function CameraCapture({ onDone, onVideo, videoBytes = VIDEO_BYTES, onSca
       live.rec = undefined;
       if (!live.gone) setRec(undefined);
     }
+  };
+  /** The window goes once the message has it. */
+  const give = async (v: Video) => {
+    setGiving(true);
+    const why = await onVideo!(v, full ? [] : shots.map((x) => x.blob), !!full).catch((e: Error) => e.message);
+    if (live.gone) return;
+    setGiving(false);
+    if (why) setFull(why);
+    else onClose();
   };
   const lit = async () => {
     if (!track || light === undefined) return;
@@ -205,11 +218,12 @@ export function CameraCapture({ onDone, onVideo, videoBytes = VIDEO_BYTES, onSca
     <div className="camera" role="dialog" aria-label="Camera">
       {/* No words to it: it is what the person just filmed. */}
       <div className="camera-view"><video src={clip.url} controls playsInline aria-label="The video" /></div>
+      {full && <p className="camera-said" role="alert">{full} Use only this video, or cancel and send first what waits.</p>}
       <p className="camera-said">{clock(clip.seconds)}{clip.sound ? "" : ", without sound"}</p>
       <div className="camera-bar">
         <button type="button" className="mini" onClick={onClose}>Cancel</button>
-        <button type="button" className="mini" onClick={() => { URL.revokeObjectURL(clip.url); live.urls.delete(clip.url); setClip(undefined); void start(live.want); }}>Film again</button>
-        <button type="button" className="primary" onClick={() => { if (shots.length) onDone(shots.map((x) => x.blob)); onVideo!(clip); onClose(); }}>{shots.length ? `Use video and ${shots.length} photo${shots.length === 1 ? "" : "s"}` : "Use video"}</button>
+        <button type="button" className="mini" onClick={() => { URL.revokeObjectURL(clip.url); live.urls.delete(clip.url); setClip(undefined); setFull(undefined); void start(live.want); }}>Film again</button>
+        <button type="button" className="primary" disabled={giving} onClick={() => void give(clip)}>{full ? "Use only this video" : shots.length ? `Use video and ${shots.length} photo${shots.length === 1 ? "" : "s"}` : "Use video"}</button>
       </div>
     </div>
   );
