@@ -1314,8 +1314,22 @@ body:has(> .popout-note) > .dv-popout-window { position: relative !important; fl
 .marked-photo img { display: block; max-width: 100%; max-height: 60vh; border-radius: 10px; }
 .marked-photo .photo-marks { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .camera { position: fixed; inset: 0; z-index: 1000; display: flex; flex-direction: column; background: #000; color: #fff; }
-.camera-view { position: relative; flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; }
-.camera-view video { width: 100%; height: 100%; object-fit: contain; }
+.camera-view { position: relative; flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; container-type: size; }
+.camera-view > video { width: 100%; height: 100%; object-fit: contain; }
+.camera-pic { position: relative; overflow: hidden; touch-action: none; } .camera-pic video { display: block; width: 100%; height: 100%; object-fit: cover; }
+.camera-tools { position: absolute; top: calc(8px + env(safe-area-inset-top)); left: 8px; right: 8px; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.camera-time { background: rgb(0 0 0 / 0.6); border-radius: 999px; padding: 8px 14px; font-variant-numeric: tabular-nums; }
+.camera-ring { position: absolute; width: 64px; height: 64px; margin: -32px 0 0 -32px; border: 2px solid var(--accent); border-radius: 50%; pointer-events: none; }
+/* Where to hold a code: four corners, the rest a little darker. */
+.camera-scan { position: absolute; top: 50%; left: 50%; aspect-ratio: 1; transform: translate(-50%, -50%); border-radius: 18px; box-shadow: 0 0 0 100vmax rgb(0 0 0 / 0.45); pointer-events: none; }
+.camera-scan i { position: absolute; width: 44px; height: 44px; border: 0 solid #fff; }
+.camera-scan i:nth-child(1) { top: 0; left: 0; border-width: 5px 0 0 5px; border-top-left-radius: 18px; } .camera-scan i:nth-child(2) { top: 0; right: 0; border-width: 5px 5px 0 0; border-top-right-radius: 18px; }
+.camera-scan i:nth-child(3) { bottom: 0; left: 0; border-width: 0 0 5px 5px; border-bottom-left-radius: 18px; } .camera-scan i:nth-child(4) { bottom: 0; right: 0; border-width: 0 5px 5px 0; border-bottom-right-radius: 18px; }
+.camera-scan.read i { border-color: var(--good); }
+.camera-zoom { display: flex; align-items: center; gap: 10px; padding: 6px 20px 0; } .camera-zoom input { flex: 1; min-width: 0; accent-color: var(--accent); min-height: 32px; } .camera-zoom span { min-width: 3em; text-align: right; font-variant-numeric: tabular-nums; }
+.camera-said { margin: 0; padding: 8px 16px 0; text-align: center; font-size: 14px; overflow-wrap: anywhere; }
+.camera-modes { display: flex; justify-content: center; gap: 8px; padding: 10px 8px 0; }
+.camera :is(.chip, .mini:not(.close), .primary) { min-height: 40px; padding: 4px 16px; font-size: 14px; }
 .camera-none { padding: 16px; text-align: center; max-width: 36em; display: flex; flex-direction: column; gap: 12px; align-items: center; }
 .camera-flash { position: absolute; inset: 0; background: #fff; opacity: 0.6; pointer-events: none; }
 .camera-shots { display: flex; gap: 6px; overflow-x: auto; padding: 6px 8px; }
@@ -1325,6 +1339,10 @@ body:has(> .popout-note) > .dv-popout-window { position: relative !important; fl
 .camera-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); }
 .camera-shutter { width: 68px; height: 68px; border-radius: 50%; border: 4px solid #fff; background: var(--accent); cursor: pointer; padding: 0; }
 .camera-shutter:disabled { opacity: 0.4; }
+.camera-shutter.film { background: var(--bad); background-clip: content-box; padding: 3px; } .camera-shutter.film.on { padding: 17px; }
+.camera-space { width: 80px; }
+.camera .chip.on { background: var(--accent); border-color: var(--accent); color: var(--bar); }
+.msg-film { display: block; max-width: 100%; max-height: 60vh; border-radius: 10px; }
 .phone-qr { display: flex; gap: 10px; align-items: flex-start; flex-wrap: wrap; }
 .phone-qr-code { background: #fff; padding: 6px; border-radius: 10px; line-height: 0; }
 .phone-qr-code svg { width: 180px; height: 180px; }

@@ -17,6 +17,10 @@ export const boxText = {
     text = t;
     tell();
   },
+  /** Words from elsewhere (a code that was scanned), after what stands there. */
+  add(words: string): void {
+    boxText.set((t) => `${t}${t && !/\s$/.test(t) ? " " : ""}${words} `);
+  },
   /** Sends what stands there; a second time only once the answer to the first is in. False: it wasn't sent, and stays. */
   async send(go: (t: string) => boolean | Promise<boolean>): Promise<boolean> {
     if (sending) return false;

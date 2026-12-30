@@ -155,7 +155,7 @@ test.describe("on a phone", () => {
     // The phone layout: the Chat is one of the windows (Qixi Q0280).
     await goTo(page, "Chat");
     await page.getByRole("button", { name: "Add", exact: true }).click();
-    await page.getByRole("menuitem", { name: "Take a picture" }).click();
+    await page.getByRole("menuitem", { name: "Camera" }).click();
     const cam = page.getByRole("dialog", { name: "Camera" });
     await expect(cam.getByLabel("Camera view")).toBeVisible();
     await expect.poll(() => cam.getByLabel("Camera view").evaluate((v: HTMLVideoElement) => v.videoWidth)).toBeGreaterThan(0);

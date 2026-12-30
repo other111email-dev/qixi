@@ -17,7 +17,7 @@ import { downloadFromKb, firstTime } from "../kb-download.ts";
 import { commandName, isChatCommand, modelText } from "./commands.ts";
 import { keepOverReload, useConnectionLost } from "../reconnect.ts";
 import { MAYBE_DONE, plainError } from "../plain-error.ts";
-import { imageFiles, pdfFiles } from "./images.ts";
+import { blobOf, imageFiles, pdfFiles } from "./images.ts";
 import { Markdown } from "./Markdown.tsx";
 import type { AiShort } from "./AiPicker.tsx";
 import { AGENT_MODES, type AgentMode, agentModeInfo } from "./agent-modes.ts";
@@ -158,7 +158,7 @@ export interface ChatProps {
   aboveInput?: ReactNode;
   /** More buttons in the message box, right of send / stop (the microphone). */
   inputExtra?: ReactNode;
-  /** "Take a picture" in the + menu (the camera); undefined: this device has none. */
+  /** "Camera" in the + menu: photos, a video, codes (Q0390); undefined: this device has none. */
   onCamera?: () => void;
   placeholder: string;
   insert?: ChatInsert;
@@ -933,11 +933,11 @@ function PlusMenu({ onFile, onCamera, items }: { onFile: () => void; onCamera?: 
   const m = useMenu();
   return (
     <div className="chat-menu-anchor chat-plus" ref={m.box}>
-      <button type="button" className="mini icon-round" aria-haspopup="menu" aria-expanded={m.open} aria-label="Add" title="Add: a file or picture, or take a picture (you can also paste or drop images here)" onClick={() => m.setOpen((o) => !o)}>+</button>
+      <button type="button" className="mini icon-round" aria-haspopup="menu" aria-expanded={m.open} aria-label="Add" title="Add a file or picture, or open the camera (you can also paste or drop images here)" onClick={() => m.setOpen((o) => !o)}>+</button>
       {m.open && (
         <div className="chat-menu chat-menu-up" role="menu" aria-label="Add">
           <button type="button" role="menuitem" onClick={() => { m.setOpen(false); onFile(); }}>Add a file or picture…</button>
-          {onCamera && <button type="button" role="menuitem" onClick={() => { m.setOpen(false); onCamera(); }}>Take a picture</button>}
+          {onCamera && <button type="button" role="menuitem" onClick={() => { m.setOpen(false); onCamera(); }}>Camera</button>}
           {items.map((x) => <button key={x.label} type="button" role="menuitem" title={x.title} onClick={() => { m.setOpen(false); x.run(); }}>{x.label}</button>)}
         </div>
       )}
@@ -1177,10 +1177,14 @@ function InkFold({ a, loadSaved }: { a: ShownAttachment; loadSaved?: ((path: str
   );
 }
 function PlainFigure({ a, loadSaved, extra }: { a: ShownAttachment; loadSaved?: ((path: string) => Promise<string>) | undefined; extra?: ((a: ShownAttachment, src: string | undefined) => ReactNode) | undefined }) {
-  const src = useSrc(a, loadSaved);
+  const src = useSrc(a, loadSaved), [film, setFilm] = useState<string>(), [err, setErr] = useState(false);
+  // A blob's address: Safari plays no video from a data: one.
+  const play = () => void Promise.resolve(a.film ?? loadSaved?.(a.filmSaved!)).then((d) => setFilm(URL.createObjectURL(blobOf(d!)))).catch(() => setErr(true));
+  useEffect(() => () => { if (film) URL.revokeObjectURL(film); }, [film]);
   return (
     <figure style={{ margin: 0 }}>
-      {src ? <img src={src} alt={a.title ?? "Shown to the chat"} /> : a.saved ? <span className="muted">🖼</span> : null}
+      {film ? <video className="msg-film" src={film} controls autoPlay playsInline aria-label={a.title ?? "Video"} /> : src ? <img src={src} alt={a.title ?? "Shown to the chat"} /> : a.saved ? <span className="muted">🖼</span> : null}
+      {(a.film || a.filmSaved) && !film && <div><button type="button" className="mini" onClick={play}>Play the video</button>{err && <span className="muted"> It isn't there any more.</span>}</div>}
       {a.text && <figcaption className="msg-ink">{a.text}</figcaption>}
       {extra?.(a, src)}
     </figure>

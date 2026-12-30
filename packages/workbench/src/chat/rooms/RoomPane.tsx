@@ -3,6 +3,8 @@
  * the question whether one's own agent may answer, files as cards, and the box to write in. What others wrote is drawn by
  * the chat's Markdown, which never makes HTML of it.
  */
+import { CameraCapture, type CameraVideo } from "../../media/CameraCapture.tsx";
+import { useWebcam } from "../../media/camera.ts";
 import { GENERAL_ROOM, ROOM_LIMITS, type RoomAbout, type RoomFile, roomFileSize, type RoomMessage, type RoomPerson, roomPicture, type RoomSummary, type WhenCalled } from "@zhinu/core";
 import { type CSSProperties, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useStaysAtEnd } from "../stays-at-end.ts";
@@ -13,7 +15,7 @@ import { useMenu } from "../use-menu.ts";
 import { openAccount } from "../../account/account-open.ts";
 import { Markdown } from "../Markdown.tsx";
 import { callChoices, callNames, typedCall } from "./call-list.ts";
-import { attach, type Attached, bytesOf, save } from "./files.ts";
+import { attach, filmed, type Attached, bytesOf, save } from "./files.ts";
 import { roomBoxes, sendBox, useRoomBox } from "./room-box.ts";
 import { aboutText, NEW_THREAD, readers, type RoomsState } from "./use-rooms.ts";
 
@@ -306,6 +308,7 @@ function RoomBox({ rooms, room, people, mayFile, sent, discord }: { discord: Roo
     box.current?.focus();
     caret.current = at;
   };
+  const [camera, setCamera] = useState(false), hasCamera = useWebcam() && mayFile;
   const add = (list: readonly File[]) => {
     if (!list.length) return;
     if (starting && busy) return setErr("The thread is just starting: add it again in a moment.");
@@ -337,6 +340,19 @@ function RoomBox({ rooms, room, people, mayFile, sent, discord }: { discord: Roo
         <div className="chat-attach" aria-label="Files for your next message">
           {files.map((f, i) => <div key={i} className="room-att"><Attachment f={f} />{f.note && <span className="muted room-att-note">{f.note}</span>}<button type="button" className="mini close" aria-label={`Take ${f.name} out`} onClick={() => roomBoxes.set(room, (b) => ({ files: b.files.filter((x) => x !== f) }))}>×</button></div>)}
         </div>
+      )}
+      {camera && (
+        <CameraCapture
+          onClose={() => setCamera(false)}
+          {...(mayFile ? { onVideo: async (v: CameraVideo, photos: Blob[], only: boolean) => {
+            if ((only ? 0 : roomBoxes.get(room).files.length) + 1 + photos.length > ROOM_LIMITS.files) return `At most ${ROOM_LIMITS.files} files go with one message.`;
+            if (only) roomBoxes.set(room, () => ({ files: [] }));
+            return void add([filmed(v.blob, v.type), ...photos.map((b, i) => new File([b], `photo-${i + 1}.jpg`, { type: "image/jpeg" }))]);
+          }, videoBytes: ROOM_LIMITS.fileBytes } : {})}
+          onDone={(l) => add(l.map((b, i) => (b instanceof File ? b : new File([b], `photo-${i + 1}.jpg`, { type: "image/jpeg" }))))}
+          onScan={(t) => setText(`${text}${text && !/\s$/.test(text) ? " " : ""}${t} `.slice(0, ROOM_LIMITS.text))}
+          scanHint="What it says goes into your message."
+        />
       )}
       <input data-kept ref={file} type="file" multiple hidden aria-label="Attach files" onChange={(e) => { add([...(e.target.files ?? [])]); e.target.value = ""; }} />
       <form
@@ -386,6 +402,7 @@ function RoomBox({ rooms, room, people, mayFile, sent, discord }: { discord: Roo
               {plus.open && (
                 <div className="chat-menu chat-menu-up" role="menu" aria-label="Add">
                   {mayFile && <button type="button" role="menuitem" onClick={() => { plus.setOpen(false); file.current?.click(); }}>Add a file or picture…</button>}
+                  {hasCamera && <button type="button" role="menuitem" onClick={() => { plus.setOpen(false); setCamera(true); }}>Camera</button>}
                   <button type="button" role="menuitem" onClick={() => {
                     plus.setOpen(false);
                     const at = cursor, gap = at && !/\s/.test(text[at - 1]!) ? " " : "";

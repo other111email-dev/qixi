@@ -187,7 +187,7 @@ export function ensureScratch(kb: string) {
   writeFileSync(join(dir, ".gitignore"), "# Claude Code's scratch files in the Qixi chat (Q0015): never kept in git.\n*\n");
 }
 
-/** What a client may attach (D0074): a few images of a few MB each. */
+/** What a client may attach (D0074): a few images of a few MB each, a PDF (D0509), a short video with its pictures (Q0390). */
 const AttachmentsSchema = z
   .array(
     z.object({
@@ -196,7 +196,10 @@ const AttachmentsSchema = z
       text: z.string().max(20_000).optional(),
       anchors: z.array(Anchor).max(200).optional(),
       overlays: z.array(z.string()).max(500).optional(),
-      kind: z.literal("image").optional(),
+      video: z.object({ mediaType: z.enum(["video/mp4", "video/webm"]), data: z.string().max(12_100_000).regex(/^[A-Za-z0-9+/=]*$/) }).optional(),
+      kind: z.enum(["image", "file"]).optional(),
+      // One that is too large is told so (`keepSent`), so its size isn't refused here.
+      file: z.object({ name: z.string().max(200), mediaType: z.literal("application/pdf"), data: z.string().regex(/^[A-Za-z0-9+/=]*$/) }).optional(),
       id: z.string().regex(/^[\w-]{1,40}$/).optional(),
       source: z.enum(["paste", "drop", "file", "camera"]).optional(),
       codes: z.array(z.object({ text: z.string().max(4000), symbology: z.string().max(40).optional() })).max(20).optional(),
@@ -258,16 +261,17 @@ export function saveAttachments(chatDir: string, at: string, attachments: ChatAt
       mkdirSync(join(chatDir, "attachments"), { recursive: true });
       writeFileSync(join(chatDir, name), Buffer.from(a.image.data, "base64"));
       out.image = name;
+      if (a.video) writeFileSync(join(chatDir, (out.video = name.replace(/\.\w+$/, a.video.mediaType === "video/mp4" ? ".mp4" : ".webm"))), Buffer.from(a.video.data, "base64"));
     }
     return out;
   });
 }
 
-/** An image saved with the chat, for its thumbnail; only files under chat/attachments/. */
+/** An image or a video saved with the chat; only files under chat/attachments/. */
 export function readAttachment(chatDir: string, path: string): { mediaType: string; data: string } {
   const file = normalize(join(chatDir, path));
-  if (!isInside(file, join(chatDir, "attachments")) || !/\.(png|jpe?g)$/i.test(file) || !existsSync(file)) throw new Error(`No such chat attachment: ${path}`);
-  return { mediaType: /\.png$/i.test(file) ? "image/png" : "image/jpeg", data: readFileSync(file).toString("base64") };
+  if (!isInside(file, join(chatDir, "attachments")) || !/\.(png|jpe?g|mp4|webm)$/i.test(file) || !existsSync(file)) throw new Error(`No such chat attachment: ${path}`);
+  return { mediaType: /\.png$/i.test(file) ? "image/png" : /\.mp4$/i.test(file) ? "video/mp4" : /\.webm$/i.test(file) ? "video/webm" : "image/jpeg", data: readFileSync(file).toString("base64") };
 }
 
 /**
