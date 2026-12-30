@@ -3264,12 +3264,12 @@ export class Session {
    * page holds it at a time, so that it has everything. An AI that keeps the chat itself (Claude Code, Codex) takes it up again by its own name for it,
    * which it can once no page holds it.
    */
-  private handOver(t: Turn, key: string): void {
-    const to = t.window;
+  private handOver(asks: Client, key: string): void {
+    const to = asks.id, me = this.named(asks);
     for (const c of this.clients.values()) {
       if (c.id === to || c.actor?.kind !== "human" || this.chatConv.get(c.id) !== key || this.turns.of(c.id) || this.chat.windowState(c.id)?.running) continue;
       const n = this.named(c);
-      if (!samePerson(t.person, n.name) || t.who !== n.id) continue;
+      if (!samePerson(me.name, n.name) || me.id !== n.id) continue;
       if (this.chat.keepsItself(c.id) || this.chat.hasConversation(to)) this.chat.drop(c.id, true, false);
       else if (this.chat.hasConversation(c.id)) {
         const before = new Map([...this.clients.values()].map((x) => [x.id, this.designIdOf(x)]));
@@ -6324,6 +6324,9 @@ export class Session {
       let chatDir: string | undefined;
       // The answer as it stands, for the pages that show it: this one, or one its person comes back with (Q0250).
       if (this.chat.windowState(client.id)?.running || this.turns.of(client.id)) throw new Error("Still answering the previous message");
+      // Before the question counts as asked: a conversation with another AI than this page's ends here, and not the answer with it.
+      this.handOver(client, convKey);
+      this.chat.refresh(client.id);
       const turn = this.turns.start({ person: me.name, who: asker, window: client.id, chat: { id: target.id, ...(target.dir ? { dir: target.dir } : {}), ...(target.fresh ? { fresh: true } : {}) }, place: placeKey(where), question: text, attachments: [...attachments], asked });
       let model = "", isOver = false, answers = () => model;
       const say = (e: ChatEvent) => {
@@ -6413,7 +6416,6 @@ export class Session {
       this.ending.set(turn, end);
       const toldOver = this.answerNews?.began(asker);
       try {
-        this.handOver(turn, convKey);
         this.chat.send(client.id, client.actor, modelText, on, recap || undefined, attachments, (u) => this.map.usage(statKey, u), resumeKey);
       } catch (e) {
         this.turns.forget(turn); // it never began
