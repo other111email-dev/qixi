@@ -142,7 +142,10 @@ it("a process is given nothing that opens another knowledge base, and its settin
   const link = (await ask("Ada", "access.invite", { person: "Kim", level: "editor" })).result as { path: string };
   secret["Kim's link"] = link.path.split("#")[1]!;
   secret["a key made on a page"] = (await ask("Mei", "ai.program.add", { name: "Codex" })).result!["key"] as string;
-  secret["a setup code"] = (await ask("Mei", "ai.program.code")).result!["code"] as string;
+  const made = (await ask("Mei", "ai.program.code")).result!;
+  secret["a setup code"] = made["code"] as string;
+  // A window with an older code learns that it is dead, though the front answers each request anew.
+  expect((await ask("Mei", "ai.programs")).result!["code"]).toBe(made["id"]);
   secret["Ada's phone's link"] = ((await ask("Ada", "access.phone")).result!["url"] as string).split("#")[1]!;
   await f.look();
   await send("/k/shared/api/whoami", { cookie: cookie["Mei"]! }); // told of what changed

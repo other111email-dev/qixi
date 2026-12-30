@@ -50,10 +50,14 @@ const lab = async (p: Page) => {
   if ((await b.getAttribute("aria-pressed")) !== "true") await b.click();
   await expect(p.getByRole("region", { name: "Scopes on people's desks" })).toBeVisible({ timeout: 30_000 });
 };
-/** In a narrow window the settings are folded. */
+/** In a narrow window the settings are folded, a moment after the window has got narrow. */
 const settings = async (p: Page) => {
-  const f = p.getByLabel("Shared scope", { exact: true }).locator("details");
-  if ((await f.count()) && !(await f.evaluate((d) => (d as HTMLDetailsElement).open))) await f.locator("summary").click();
+  const strip = p.getByLabel("Shared scope", { exact: true }), f = strip.locator("details");
+  await expect(async () => {
+    // (All of them, so that it never waits for one: they may unfold for good just now.)
+    if (await f.evaluateAll((l) => l.some((d) => !(d as HTMLDetailsElement).open))) await f.locator("summary").click({ timeout: 2000 });
+    await expect(strip.locator("select").first()).toBeVisible({ timeout: 1000 });
+  }).toPass({ timeout: 30_000 });
 };
 const shot = async (p: Page, name: string) => void (SHOTS && (await p.screenshot({ path: `${SHOTS}/${name}.png` })));
 
@@ -152,6 +156,8 @@ test("its settings: the sharer's own, the owner's only when allowed; a signal cu
   await who.getByRole("group", { name: "Ben" }).getByRole("button", { name: "Sees it" }).click();
   await who.getByRole("group", { name: "Vi" }).getByRole("button", { name: "Sees it" }).click();
   await vi.setViewportSize({ width: 1360, height: 820 });
+  // Lab is among the windows of the page that has grown, and its button says so.
+  await expect(vi.locator(".bar").getByRole("button", { name: "Lab", exact: true })).toHaveAttribute("aria-pressed", "true");
   for (const p of [ben, vi]) {
     await lab(p);
     await p.getByTestId("shared-scope").getByRole("button", { name: "Watch" }).click();

@@ -256,13 +256,14 @@ ${o.waits || o.press === "ask" ? `${WAIT}\n` : ""}${o.on ? "on();" : o.press || 
 /**
  * To the phone's app and no other one, as the page's script writes it. Android gives an intent's address only to the app of
  * that name (Chrome's documentation, "Android Intents with Chrome"; Firefox has it too). Another app that also wants the
- * scheme never gets the code. On an iPhone (Q0310) this page is in the sheet that the app opened, and iOS gives the plain
- * address to that app alone (Apple, ASWebAuthenticationSession). Any browser that doesn't say it is Apple's gets the intent.
+ * scheme never gets the code. Every browser gets it, Apple's too, where it leads nowhere: there is no iPhone app yet, and the plain
+ * address would go to any app there that claims the scheme, except inside the sheet of the app itself (Apple,
+ * ASWebAuthenticationSession), which a page can't tell from Safari. The iPhone app (Q0310) comes back by an https address of its own.
  * `of`: whose code it is, as the app gives it to no other server. Files of the app from before 2026-12-29 looked for `code` and gave it to any: they find none.
  */
 const toApp = (back?: { of: string; pass: string }) => {
   const at = `://signed-in/${back ? `?of=${encodeURIComponent(back.of)}&pass=${back.pass}` : ""}`;
-  return `/iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent) ? "${APP_ID}${at}" : "intent${at}#Intent;scheme=${APP_ID};package=${APP_ID};end"`;
+  return `"intent${at}#Intent;scheme=${APP_ID};package=${APP_ID};end"`;
 };
 
 /** The phone's browser, standing in for the app (Q0180): on its way to the service, or with `back` on the way back. */

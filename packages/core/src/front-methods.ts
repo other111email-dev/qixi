@@ -13,7 +13,7 @@ type FrontMethod = keyof FrontMethods & string;
 const FRONT: Record<FrontMethod, true> = {
   "access.me": true, "access.signOut": true, "access.list": true, "access.invite": true, "access.cancelInvite": true, "access.removeDevice": true, "access.signOutOwn": true, "access.accountMine": true, "access.unlink": true,
   "access.setLevel": true, "access.signOutPerson": true, "access.removePerson": true, "access.asking": true, "access.bringing": true, "access.stopAnyone": true,
-  "access.letIn": true, "access.refuse": true, "access.phone": true, "ai.programs": true, "ai.program.add": true, "ai.program.code": true, "ai.program.end": true,
+  "access.letIn": true, "access.linkAsked": true, "access.refuse": true, "access.phone": true, "ai.programs": true, "ai.program.add": true, "ai.program.code": true, "ai.program.end": true,
   "backups.list": true, "backups.make": true, "backups.download": true, // they hold the sign-in files
 };
 export const isFrontMethod = (m: string): m is FrontMethod => Object.hasOwn(FRONT, m);

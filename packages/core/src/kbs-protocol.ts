@@ -35,7 +35,9 @@ export interface KbsMine {
   /** Deleted ones the person kept: still on the server, and can be brought back. */
   deleted: { id: string; name: string; at: string }[];
   /** Other browsers signed in as the person that they haven't said are theirs, older ones too. None: left out. */
-  newDevices?: { id: string; label: string; at: string; /** It could say whose this browser is. */ may?: true; /** Nobody used it for long, so it signs nobody in now (Q0290). */ idle?: true }[];
+  newDevices?: { id: string; label: string; at: string; /** It could say whose this browser is. */ may?: true; /** Nobody used it for long, so it signs nobody in now (Q0290). */ idle?: true;
+    /** It came by the person's own account at this service: they are told, not asked. */ by?: SignInService;
+    /** What saying that it isn't theirs ends too. */ ends?: { /** What it names, for `sure`. */ key: string; links: number; accounts: { service: SignInService; name?: string }[]; browsers: string[]; programs: number } }[];
   /** This browser is new itself: it can't answer about those until an earlier one said yes to it. */
   newHere?: true;
   /** With `newHere`: signing in here with the person's account at one of these shows that it is them (Q0290). */
@@ -56,8 +58,11 @@ export type KbPeople = {
 };
 export type KbsAsk =
   | { do: "own" }
-  /** About one of `newDevices`: it is theirs, or it isn't and is signed out, with what was added there. */
-  | { do: "device"; id: string; mine: boolean }
+  /**
+   * About one of `newDevices`: it is theirs (`out`: and signed out all the same), or it isn't and is signed out, with its `ends`. `sure`: the
+   * `key` of those that the page said first; when more would end, nothing is done.
+   */
+  | { do: "device"; id: string; mine: boolean; out?: true; sure?: string }
   | { do: "make"; name: string }
   | { do: "people"; id: string }
   /** Somebody known comes in at once; for a new name there is a link. */

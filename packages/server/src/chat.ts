@@ -752,6 +752,11 @@ export class ChatHost {
     return this.conversations.has(clientId);
   }
 
+  /** Whether its AI keeps the conversation itself and takes it up by name (`resumeKey`). */
+  keepsItself(clientId: string): boolean {
+    return this.conversations.get(clientId)?.resumeKey !== undefined;
+  }
+
   windowState(clientId: string): { running: boolean; model: string } | undefined {
     const c = this.conversations.get(clientId);
     return c ? { running: c.agent.running || !!c.preparing, model: this.modelFor(c) } : undefined;
@@ -957,9 +962,30 @@ export class ChatHost {
     this.onWaiting();
   }
 
+  /**
+   * An idle conversation goes to the page of its person that asks now (Q0250), and nothing else of the old page: cards of other agents wait on there
+   * (whoever opened a page after they asked mustn't answer them by it), and each page keeps the mode that was chosen in it.
+   */
+  handTo(from: string, to: string): void {
+    const c = this.conversations.get(from);
+    if (!c || from === to || this.conversations.has(to)) return;
+    const usual = this.defaultMode(c.person);
+    if (c.mode !== usual) this.pendingModes.set(from, c.mode);
+    c.mode = this.pendingModes.get(to) ?? usual;
+    this.pendingModes.delete(to);
+    this.conversations.delete(from);
+    this.conversations.set(to, c);
+    c.window = c.askedIn = to;
+    // Its agent works by that page's sign-in from now on.
+    c.link.close();
+    c.link = this.linkFor(c.id, c.actor, () => c);
+    c.agent.goOnWith(c.link);
+    this.onWaiting();
+  }
+
   /** Forget a conversation (reset, its person signed out, or gone for longer than an answer goes on: session.ts, Q0250). */
-  drop(clientId: string, keepMode = true) {
-    this.takeBack({ window: clientId });
+  drop(clientId: string, keepMode = true, /** Cards of other agents that wait in the window go too. */ cards = true) {
+    if (cards) this.takeBack({ window: clientId });
     const conv = this.conversations.get(clientId);
     if (!keepMode) this.pendingModes.delete(clientId);
     if (!conv) return;

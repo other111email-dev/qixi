@@ -514,9 +514,11 @@ export function Chat(p: ChatProps) {
     store.seen.pending = 0;
     const said: ChatItem = { kind: "user", text: spoken ? `🎤 ${t}` : t, ...(attachments.length ? { attachments: attachments.map(shownOf) } : {}) };
     store.set([...store.items.filter((x) => x !== store.notSent), said], true);
+    let shownBefore = store.cameBack;
     try {
       // Where the person is (D0447): the app's part (design or item) and the window in front; the server adds what it knows.
       const focus = { ...p.focus?.(), ...(chatBar.get().front ? { window: chatBar.get().front } : {}) };
+      shownBefore = store.cameBack;
       await host.send(t, attachments, Object.keys(focus).length ? focus : undefined, ask);
       // Its answer may be over by now.
       if (store.asked?.id === ask) store.asked = store.running ? { ...store.asked, there: true } : answered(store.asked);
@@ -539,7 +541,8 @@ export function Chat(p: ChatProps) {
         store.pending = [...own, ...store.pending];
         p.onNotSent?.();
       } else store.unsent.add(said).add(line);
-      store.set([...store.items.filter((x) => !boxed || x !== said), line], false);
+      // Another page of theirs asked at the same moment: that answer goes on here.
+      store.set([...store.items.filter((x) => !boxed || x !== said), line], store.running && store.cameBack !== shownBefore);
       return false;
     } finally {
       sent();

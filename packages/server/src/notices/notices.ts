@@ -19,7 +19,7 @@ import { writeSecret } from "../access/accounts.ts";
 import type { AccessStore } from "../access/store.ts";
 import { allowedAddresses, guardedFetch } from "../ai/address.ts";
 import { encrypt, goodKeys, makeKey, PADDED, publicKey, type PushTo, vapid } from "./webpush.ts";
-import { type NoticeFact, noticeOpens, noticeWords } from "./words.ts";
+import { isCall, type NoticeFact, noticeOpens, noticeWords } from "./words.ts";
 
 export type { NoticeFact };
 /** Where what happened is told: here, or over the line to the front. */
@@ -31,8 +31,10 @@ export interface NoticeSink {
 
 /** All chosen. Browsers and apps of one person, as many as one account keeps signed in; the one turned on first goes for another. */
 export const MOST_PLACES = 10;
-/** Notices for one person in a minute: agents in a room could make many. */
-export const MOST_A_MINUTE = 20;
+/** Notices for one person in a minute: of their own answers and questions, and beside these, calls in rooms, of all and of one caller. */
+export const MOST_A_MINUTE = 20, MOST_CALLS = 10, MOST_OF_A_CALLER = 3;
+/** What one person's pages may ask in a minute, and how much of it may write the file, which is done at once in the front. */
+export const MOST_ASKS = 120, MOST_CHANGES = 20;
 /** What the app hasn't fetched: so many, and for a day. */
 const KEPT = 20, KEPT_MS = 24 * 3600_000;
 /** How long the app's question stays open: under the minute after which proxies and phone networks drop a silent connection. */
@@ -95,14 +97,14 @@ export class Notices {
   private readonly send: typeof fetch;
   private data: File | undefined;
   /** What each app hasn't said it heard, by device; and whether Android shows them there. */
-  private readonly kept = new Map<string, { at: number; kb: string; n: NoticesNews["notices"][number] }[]>();
+  private readonly kept = new Map<string, { at: number; kb: string; call: boolean; n: NoticesNews["notices"][number] }[]>();
   private readonly shown = new Map<string, boolean>();
   private readonly waits = new Map<string, (replaced?: boolean) => void>();
   /** Answers under way: by knowledge base, then person. */
   private readonly answers = new Map<string, Map<string, number>>();
   /** Who looks at which knowledge base, by person and device. */
   private readonly looks = new Map<string, Map<string, { kb: string; until: number }>>();
-  private readonly lately = new Map<string, number[]>();
+  private readonly lately = new Map<string, { at: number; by: string }[]>();
   private last = 0;
 
   constructor(o: NoticesOptions) {
@@ -141,7 +143,8 @@ export class Notices {
   }
   private places(f: (p: Place[]) => Place[]): void {
     const now = this.file();
-    this.write({ ...now, places: f(now.places) });
+    const next = f(now.places);
+    if (next.length !== now.places.length || next.some((p, i) => p !== now.places[i])) this.write({ ...now, places: next });
   }
 
   /** Who is signed in there; undefined: nobody. Throws when the list can't be read. */
@@ -183,6 +186,9 @@ export class Notices {
     const ok = (): Said => ({ status: 200, body: this.mine(device, person) });
     if (raw === undefined) return ok();
     const a = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+    // Turning it off always works: it writes only after a turning on, which is counted.
+    const late = (): Said => ({ status: 429, body: { error: "That was a lot at once. Try again in a minute" }, after: 60 });
+    if (a["do"] !== "off" && !this.few("asks", person, MOST_ASKS)) return late();
     const at = this.file().places.find((p) => p.device === device);
     switch (a["do"] as NoticesAsk["do"]) {
       case "on":
@@ -193,6 +199,7 @@ export class Notices {
         const t = To.safeParse(a["to"]).data;
         if (way === "web" && !(t && goodEndpoint(t.endpoint, this.allowed) && goodKeys(t.p256dh, t.auth))) return no("This browser gave no address that Qixi can send notifications to");
         if (at?.way === way && at.person === person && (way === "app" || (at.to?.endpoint === t!.endpoint && at.to.p256dh === t!.p256dh && at.to.auth === t!.auth))) return ok(); // each page says it again
+        if (!this.few("changes", person, MOST_CHANGES)) return late();
         const place: Place = { device, person, way, ...(way === "web" ? { to: t! } : {}), kinds: at?.kinds ?? [...NOTICE_KINDS], names: at?.names ?? false, at: new Date(this.now()).toISOString() };
         this.places((all) => {
           // One browser is one place, also when it signed in anew.
@@ -206,11 +213,15 @@ export class Notices {
       case "set": {
         const kinds = a["kinds"] === undefined ? undefined : Kinds.safeParse(a["kinds"]).data;
         if ((a["kinds"] !== undefined && !kinds) || !["undefined", "boolean"].includes(typeof a["names"])) return no("That can't be set");
-        if (at) this.places((all) => all.map((p) => (p === at ? { ...p, ...(kinds ? { kinds: [...new Set(kinds)] } : {}), ...(typeof a["names"] === "boolean" ? { names: a["names"] } : {}) } : p)));
+        if (!at) return ok();
+        const next = { ...at, ...(kinds ? { kinds: NOTICE_KINDS.filter((k) => kinds.includes(k)) } : {}), ...(typeof a["names"] === "boolean" ? { names: a["names"] } : {}) };
+        if (next.names === at.names && next.kinds.join() === at.kinds.join()) return ok();
+        if (!this.few("changes", person, MOST_CHANGES)) return late();
+        this.places((all) => all.map((p) => (p === at ? next : p)));
         return ok();
       }
       case "try":
-        if (at && this.may(person)) this.to(at, "answer", { title: "Notifications work", body: "" }, "/");
+        if (at && this.few("own", person, MOST_A_MINUTE)) this.to(at, "answer", { title: "Notifications work", body: "" }, "/");
         return ok();
       case "off":
         if (at) this.places((all) => all.filter((p) => p !== at));
@@ -238,12 +249,17 @@ export class Notices {
   private looking(person: string, kb: string): boolean {
     return [...(this.looks.get(person)?.values() ?? [])].some((l) => l.kb === kb && l.until >= this.now());
   }
-  private may(person: string): boolean {
-    const since = this.now() - 60_000, all = (this.lately.get(person) ?? []).filter((t) => t > since);
-    const ok = all.length < MOST_A_MINUTE;
-    if (ok) all.push(this.now());
-    this.lately.set(person, all);
+  /** Whether one more of these is within what a person has in a minute; it counts then. `by`: whose it is, of whom each has only `each`. */
+  private few(what: "own" | "calls" | "asks" | "changes", person: string, most: number, by = "", each = most): boolean {
+    const since = this.now() - 60_000, key = `${what} ${person}`, all = (this.lately.get(key) ?? []).filter((x) => x.at > since);
+    const ok = all.length < most && all.filter((x) => x.by === by).length < each;
+    if (ok) all.push({ at: this.now(), by });
+    this.lately.set(key, all);
     return ok;
+  }
+  /** Calls have their own, smaller number: others' words in a room never use up what a person's own answers have. */
+  private may(f: NoticeFact): boolean {
+    return isCall(f) ? this.few("calls", f.person, MOST_CALLS, f.from ?? f.who, MOST_OF_A_CALLER) : this.few("own", f.person, MOST_A_MINUTE);
   }
 
   /** Where something of one knowledge base is told; `kb`: its id on a server with several. */
@@ -271,18 +287,21 @@ export class Notices {
   private tell(f: NoticeFact, kb: string): void {
     try {
       const wanted = this.file().places.filter((p) => p.person === f.person && p.kinds.includes(f.kind) && this.personAt(p.device) === f.person);
-      if (!wanted.length || !this.inIt(kb, f.person) || this.looking(f.person, kb) || !this.may(f.person)) return;
-      for (const p of wanted) this.to(p, f.kind, noticeWords(f, p.names), noticeOpens(f, kb || undefined), kb);
+      if (!wanted.length || !this.inIt(kb, f.person) || this.looking(f.person, kb) || !this.may(f)) return;
+      for (const p of wanted) this.to(p, f.kind, noticeWords(f, p.names), noticeOpens(f, kb || undefined), kb, isCall(f));
     } catch (e) {
       console.error(`Qixi: a notification couldn't be sent: ${(e as Error).message}`);
     }
   }
-  private to(p: Place, kind: NoticeKind, words: { title: string; body: string }, open: string, kb = ""): void {
+  private to(p: Place, kind: NoticeKind, words: { title: string; body: string }, open: string, kb = "", call = false): void {
     // Numbers go on after a restart, since they are never lower than the clock.
     this.last = Math.max(this.last + 1, this.now());
     const n = { id: this.last, kind, ...words, open };
     if (p.way === "web") return void this.push(p, n, kb);
-    this.kept.set(p.device, [...(this.kept.get(p.device) ?? []), { at: this.now(), kb, n }].slice(-KEPT));
+    const all = [...(this.kept.get(p.device) ?? []), { at: this.now(), kb, call, n }];
+    // Too many: the oldest call goes first, so calls never push out an answer.
+    if (all.length > KEPT) all.splice(Math.max(0, all.findIndex((x) => x.call)), 1);
+    this.kept.set(p.device, all);
     this.waits.get(p.device)?.();
   }
 

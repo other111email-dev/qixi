@@ -211,7 +211,7 @@ function Key({ of, name, here }: { of: Exclude<KeyOf, "gemini">; name: string; h
         {error && <p className="error" role="alert">{error}</p>}
         {other && <p>This takes the place of {isOpenAi(other.baseUrl) ? "your OpenAI key" : `your key for ${other.baseUrl}`}: Qixi holds one of these two for you.</p>}
         <p className="muted">
-          For your chats only. {keep ? `Kept ${where} until you remove it${local ? "" : " or sign out everywhere"}.` : `Forgotten when ${local ? "Qixi ends" : "you sign out"}.`}{local ? "" : " Whoever runs this server could read it."}
+          For your chats only. {keep ? `Kept ${where} until you remove it.` : `Forgotten when ${local ? "Qixi ends" : "you sign out"}.`}{local ? "" : " Whoever runs this server could read it."}
           {of === "anthropic" && mine.anthropicAt ? ` This server sends it to ${mine.anthropicAt}, not to Anthropic itself: its owner set that.` : ""}
         </p>
         <details>
@@ -228,19 +228,25 @@ function Key({ of, name, here }: { of: Exclude<KeyOf, "gemini">; name: string; h
 /** The person's programs, asked again while they can be seen: whether one is in now is what somebody waits for here. */
 function usePrograms(client: Client) {
   const [list, setList] = useState<AiProgram[]>([]), [lost, setLost] = useState("");
-  const load = useCallback(() => client.call("ai.programs", {}).then((r) => (setList(r.programs), setLost("")), (e: Error) => setLost(sentence(plainError(e)))), [client]);
+  const [newest, setNewest] = useState<{ code: string | undefined; asked: number }>();
+  const load = useCallback(() => {
+    const asked = Date.now();
+    return client.call("ai.programs", {}).then((r) => (setList(r.programs), setNewest({ code: r.code, asked }), setLost("")), (e: Error) => setLost(sentence(plainError(e))));
+  }, [client]);
   useEffect(() => {
     void load();
     const t = setInterval(() => document.visibilityState === "visible" && void load(), REFRESH_MS);
     return () => clearInterval(t);
   }, [load]);
   const end = (id: string) => client.call("ai.program.end", { id }).then((r) => setList(r.programs));
-  return { list, lost, end, load };
+  /** A code made here that a newer one of the person's, from another window, has ended. An answer asked for before it was made says nothing of it. */
+  const ended = (m: { id: string; at: number } | undefined) => !!m && !!newest?.code && newest.asked >= m.at && newest.code !== m.id && !list.some((p) => p.id === m.id);
+  return { list, lost, end, load, ended };
 }
 
 /** One that has its own window (Q0127): a message to paste into it, and it connects itself. */
 function Program({ name, inside, here, more }: { name: string; inside: string; here: Here; more?: string }) {
-  const { client, mine, set } = here, { list, lost, end } = usePrograms(client);
+  const { client, mine, set } = here, { list, lost, end, ended } = usePrograms(client);
   const [setup, setSetup] = useState<Setup>(), [copied, setCopied] = useState(false), [error, setError] = useState(""), [tour, setTour] = useState(false);
   const copy = (text: string) => copyText(text, () => (setCopied(true), setError("")), setError);
   const make = () => void client.call("ai.program.code", {}).then((r) => {
@@ -279,7 +285,7 @@ function Program({ name, inside, here, more }: { name: string; inside: string; h
           {!setup && said}
         </Card>
         <Card at={`Step 2, in ${inside}`} title="Paste it and send">
-          {setup ? <><SetupState setup={setup} program={got} copied={copied} copy={() => copy(setup.text)} end={() => stop(setup.id)} />{said}</> : <p className="muted">It asks you to allow three things: reading a page on {location.host}, a command or two that connect it, and a change to its own settings. This page changes by itself when it is in.</p>}
+          {ended(setup) ? <p role="status">This message has ended: a newer one was made in another window. Copy a new one.</p> : setup ? <><SetupState setup={setup} program={got} copied={copied} copy={() => copy(setup.text)} end={() => stop(setup.id)} />{said}</> : <p className="muted">It asks you to allow three things: reading a page on {location.host}, a command or two that connect it, and a change to its own settings. This page changes by itself when it is in.</p>}
         </Card>
       </Cards>
       {!!others.length && <p className="muted">Connected already: {others.map((p) => p.name).join(", ")}. To end one, choose “My own coding agent” in the chat's list of AIs.</p>}
@@ -290,9 +296,9 @@ function Program({ name, inside, here, more }: { name: string; inside: string; h
 /** Codex through Qixi Connect (Q0270): it answers in Qixi's own chat. */
 function Codex({ here }: { here: Here }) {
   const { client, mine, set } = here, c = mine.connect, codex = c?.ais.find((a) => a.ai === "codex");
-  const { list, lost, load } = usePrograms(client), connected = !!c?.connected;
-  // Its name, at once and not at the next look.
-  useEffect(() => void (connected && load()), [connected, load]);
+  const { list, lost, load, ended } = usePrograms(client), [more, setMore] = useState(false), connected = !!c?.connected;
+  // Its name, and that the line was used, at once and not at the next look.
+  useEffect(() => void ((connected || c?.old?.length) && load()), [connected, c?.old?.length, load]);
   const [made, setMade] = useState<ConnectLines & { id: string; at: number }>(), [copied, setCopied] = useState(""), [error, setError] = useState(""), [show, setShow] = useState(!here.phone);
   const paired = !!made && list.some((p) => p.id === made.id), computers = list.filter((p) => p.computer);
   // What is on the computer comes a moment after it is connected, and again when somebody has signed in there.
@@ -304,7 +310,7 @@ function Codex({ here }: { here: Here }) {
     return () => clearInterval(t);
   }, [waits, client]);
   if (!c) return mine.connectNew ? <NewBrowser /> : null;
-  if (c.connected && codex?.state === "ready") return <Ready title="ChatGPT is ready" words={`Through Codex on ${computers.length === 1 ? computers[0]!.name : "your computer"}. It answers while that is on and awake.`} choice="connect:codex" here={here} />;
+  if (c.connected && codex?.state === "ready" && (!more || paired)) return <Ready title="ChatGPT is ready" words={`Through Codex on ${computers.length === 1 ? computers[0]!.name : "your computer"}. It answers while that is on and awake.`} choice="connect:codex" here={here}><button type="button" className="mini" onClick={() => (setMade(undefined), setMore(true))}>Connect another computer</button></Ready>;
   const copy = (text: string) => copyText(text, () => (setCopied(text), setError("")), setError);
   // Asked for at a press: a new code ends the one before.
   const make = () => void client.call("ai.program.code", { computer: true }).then((r) => {
@@ -319,34 +325,44 @@ function Codex({ here }: { here: Here }) {
       <button type="button" className="mini" aria-label={`Copy: ${label}`} onClick={() => copy(text)}>{copied === text ? "Copied" : "Copy"}</button>
     </div>
   );
-  const over = !!made && setupStep(made.at, Date.now(), undefined) === "over", has = c.has || paired;
-  const state = !has ? undefined : !c.connected ? (c.why ?? (paired ? "Your computer is connected. Looking for Codex…" : "Your computer isn't connected now. Is it on and awake?")) : codex?.state === "signedOut" ? "Your computer is connected, but Codex there isn't signed in. Open it there and sign in." : "Your computer is connected, but Codex isn't on it. Install it there and sign in.";
+  // An old program can use a line too: that line is used up then, and Step 1 is there for the one that brings the new program.
+  const old = paired ? !!c.old?.includes(made!.id) : !!c.old?.length, now = paired ? undefined : made;
+  const gone = ended(now), over = gone || (!!now && setupStep(now.at, Date.now(), undefined) === "over"), has = c.has || paired;
+  const state = more || !has ? undefined : !c.connected ? (old ? c.why : paired ? "Your computer is connected. Looking for Codex…" : (c.why ?? "Your computer isn't connected now. Is it on and awake?")) : codex?.state === "signedOut" ? "Your computer is connected, but Codex there isn't signed in. Open it there and sign in." : "Your computer is connected, but Codex isn't on it. Install it there and sign in.";
   if (!show) return (
     <Cards>
       <Card at="On your computer" title="Open Qixi there">
         <p>Open {location.host} on your computer and choose this there. This page changes by itself when it is done.</p>
         {state && <p role="status">{state}</p>}
+        {has && !paired && !old && !c.connected && <p>It is on, and still not connected? Type this in a terminal there: <code>~/.local/bin/qixi-connect start</code></p>}
         <div className="chat-actions"><button type="button" className="mini" onClick={() => setShow(true)}>Show the setup here anyway</button></div>
       </Card>
     </Cards>
   );
+  // It is set up and doesn't run: after a "no" to starting by itself, or as the computer sleeps.
+  const asleep = has && !paired && !old && !c.connected;
   return (
     <Cards>
-      {state && <Card at="Now" title="Nearly there"><p role="status">{state} This page changes by itself.</p></Card>}
-      {!paired && <>
+      {asleep ? <Card at="On your computer" title="Start Qixi Connect">
+        <p role="status">{state}</p>
+        <p>If it is, type this in a terminal there. It starts now, and by itself each time you sign in to that computer:</p>
+        {line("~/.local/bin/qixi-connect start", "The command that starts Qixi Connect")}
+        <p className="muted">This page changes by itself.</p>
+      </Card> : state && <Card at="Now" title={old ? "A newer Qixi Connect is needed" : "Nearly there"}><p role="status">{state} This page changes by itself.</p></Card>}
+      {(!paired || old) && <>
         <Card at="Step 1, on your computer" title="Copy this line into a terminal">
-          {!made ? <p className="muted">One line. It gets Qixi's small program from here, checks it and starts it. It works once, for 15 minutes.</p>
-            : over ? <p role="status">This line is over: it worked for 15 minutes.</p>
-            : made.line ? <>{line(made.line, "The line for the terminal")}<p className="muted">It works once, for 15 minutes. Give it to nobody: it lets a computer work here as you.</p></>
+          {!now ? <p className="muted">One line. It gets Qixi's small program from here, checks it and starts it. It works once, for 15 minutes.</p>
+            : over ? <p role="status">{gone ? "This line has ended: a newer one was made in another window." : "This line is over: it worked for 15 minutes."}</p>
+            : now.line ? <>{line(now.line, "The line for the terminal")}<p className="muted">It works once, for 15 minutes. Give it to nobody: it lets a computer work here as you.</p></>
             : <p role="alert">This Qixi can't hand out its program for your computer yet. Tell whoever runs it.</p>}
-          <div className="chat-actions"><button type="button" className={(made && !over) || has ? "mini" : "primary"} onClick={make}>{made ? "Make a new line" : has ? "Connect another computer" : "Copy the line"}</button></div>
-          {made && !over && <details><summary>I have Qixi Connect already</summary><p className="muted">Start it, and paste this when it asks:</p>{line(made.have, "The line for Qixi Connect")}</details>}
+          <div className="chat-actions"><button type="button" className={(now && !over) || (has && !old) ? "mini" : "primary"} onClick={make}>{now ? "Make a new line" : old ? "Copy a new line" : has ? "Connect another computer" : "Copy the line"}</button></div>
+          {now && !over && <details><summary>I have Qixi Connect already</summary><p className="muted">Type <code>qixi-connect pair</code> in a terminal, and paste this when it asks:</p>{line(now.have, "The line for Qixi Connect")}</details>}
         </Card>
-        <Card at="Step 2, in the terminal" title="Say yes">
+        {(!asleep || (now && !over)) && <Card at="Step 2, in the terminal" title="Say yes">
           <pre className="term" aria-label="What the terminal asks">{terminalAsks(location.host, client.hello.access?.person ?? "you")}</pre>
           <p className="muted">No Codex yet, or not signed in? It says what to do, then goes on by itself.</p>
-          {made && !over && <p role="status"><strong>Waiting for your computer…</strong> This page changes by itself when it is in.</p>}
-        </Card>
+          {now && !over && <p role="status"><strong>Waiting for your computer…</strong> This page changes by itself when it is in.</p>}
+        </Card>}
       </>}
       {(error || lost) && <p className="error" role="alert">{error || lost}</p>}
       <p className="muted">Your words go to your computer, and from there to OpenAI. Its sign-in stays on your computer. Whoever runs this server could send work to your computer too.</p>

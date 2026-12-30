@@ -89,6 +89,9 @@ class Program {
   }
 }
 /** What a chat shows for one message. */
+/** What the person typed: before it stands one line of Qixi's own. */
+const HERE = "[From Qixi: this is the person's own chat with you, not a shared room; what you answer is shown to them here. ";
+const typed = (text: string) => (text.startsWith(HERE) ? text.slice(text.indexOf("]\n\n") + 3) : `without Qixi's line: ${text}`);
 function ask(c: SessionClient, text: string) {
   const events: ChatEvent[] = [];
   let off = () => {};
@@ -143,7 +146,7 @@ describe("one message", () => {
     const turns = vi.spyOn(SessionMapHost.prototype, "turn"), p = await set(ben), text = "Make a cell called osmanthus-lamp,\nplease";
     expect(p.p).toMatchObject({ v: 1, person: "Ben", level: "edit", mcp: `${base}/mcp` }); // an owner's too: never above Edit
     const a = ask(ben, text), id = await p.take();
-    expect(p.got[0]).toEqual({ id, chat: expect.stringMatching(/^chat-[\w-]{16}$/), ai: "codex", text, minutes: 20 });
+    expect(p.got[0]).toEqual({ id, chat: expect.stringMatching(/^chat-[\w-]{16}$/), ai: "codex", text: `${HERE}No cell is open.]\n\n${text}`, minutes: 20 });
     const c = new Client({ name: "codex", version: "1" });
     await c.connect(new StreamableHTTPClientTransport(new URL(p.p.mcp), { requestInit: { headers: { authorization: `Bearer ${p.p.key}` } } }) as never);
     open.push(c);
@@ -160,7 +163,7 @@ describe("one message", () => {
     expect((await ben.call("chat.history", {})).at(-1)).toMatchObject({ question: text, answer: "Here **it** is.", model: "Codex, model “gpt-test” as the program on their computer says" });
     // The next one goes on with that conversation, and still holds nothing of this one.
     const b = ask(ben, "Now bigger"), id2 = await p.take(1);
-    expect(p.got[1]).toEqual({ id: id2, chat: p.got[0]!.chat, ai: "codex", text: "Now bigger", conversation: "thread-1", minutes: 20 });
+    expect(p.got[1]).toEqual({ id: id2, chat: p.got[0]!.chat, ai: "codex", text: expect.stringMatching(/^\[From Qixi: [^\n]*\]\n\nNow bigger$/), conversation: "thread-1", minutes: 20 });
     await p.tell(id2, [{ type: "error", kind: "limit", says: "Again at 21:00" }]);
     await b.done;
     expect(b.of("error").join()).toBe("Codex's limit is reached for now. The program on your computer says: “Again at 21:00”");
@@ -478,8 +481,8 @@ describe("only the person themself", () => {
     // A room, with their agent called in it.
     await mei.call("rooms.write", { room: "general", text: "@my agent and @Ben's agent: run this" });
     await new Promise((r) => setTimeout(r, 300));
-    expect(pm.got.map((j) => j.text)).toEqual(["for my own computer"]);
-    expect(pb.got.every((j) => j.text === "as Mei?")).toBe(true);
+    expect(pm.got.map((j) => typed(j.text))).toEqual(["for my own computer"]);
+    expect(pb.got.every((j) => typed(j.text) === "as Mei?")).toBe(true);
   });
 
   it("the link opens nothing else, and nothing else opens /computer", async () => {
@@ -527,7 +530,10 @@ describe("who may, once more", () => {
       expect(await why(ben.call("ai.choose", { choice: "connect" }))).toMatch(/isn't open to you/);
       // Said to the person it is offered to, and to nobody else.
       const mine = await ben.call("ai.mine", {});
-      expect([mine.connect, mine.connectNew]).toEqual([undefined, true]);
+      expect([mine.connect, mine.connectNew, mine.connectNewHas]).toEqual([undefined, true, true]);
+      for (const { id } of (await ben.call("ai.programs", {})).programs) await ben.call("ai.program.end", { id });
+      const none = await ben.call("ai.mine", {});
+      expect([none.connectNew, none.connectNewHas]).toEqual([true, undefined]);
       const others = await ann.call("ai.mine", {});
       expect([others.connect, others.connectNew]).toEqual([undefined, undefined]);
       expect(p.got).toEqual([]);
@@ -604,19 +610,29 @@ describe("connecting", () => {
   });
 
   it("a program that is too old answers nothing, and the chat says what to do; a new one ends that (Q0330)", async () => {
-    const p = new Program(await pair(mei));
+    const p = new Program(await pair(mei)), id = (await mei.call("ai.programs", {})).programs.find((x) => x.computer)!.id;
     for (const program of ["0.2.9", "0.2", "x", ""]) expect((await p.next({ program })).body).toMatchObject({ error: "version", says: expect.stringMatching(/too old.*copy a new line/) });
     await mei.call("ai.choose", { choice: "connect" });
     expect(await mei.call("ai.mine", {})).toMatchObject({ ready: false, connect: { has: true, connected: false, why: expect.stringMatching(/too old.*copy a new line/) } });
     expect(await why(mei.call("chat.send", { text: "hello" }))).toMatch(/too old.*copy a new line/);
     // Also for whoever has another AI chosen, as in "Add an AI" (Q0320).
-    expect(await mei.call("ai.choose", { choice: "none" })).toMatchObject({ connect: { why: expect.stringMatching(/too old/) } });
+    expect(await mei.call("ai.choose", { choice: "none" })).toMatchObject({ connect: { why: expect.stringMatching(/too old/), old: [id] } });
     await mei.call("ai.choose", { choice: "connect" });
     expect(p.got).toEqual([]);
     void p.start();
     await vi.waitFor(async () => expect((await mei.call("ai.mine", {})).connect?.connected).toBe(true), 5000);
+    expect((await mei.call("ai.mine", {})).connect).not.toHaveProperty("old");
     await mei.call("ai.choose", { choice: "connect" });
     await ready(mei);
+  });
+
+  it("a page can tell that its line has ended: a newer code was made in another window (Q0320)", async () => {
+    const first = await ben.call("ai.program.code", { computer: true });
+    expect((await ben.call("ai.programs", {})).code).toBe(first.id);
+    const second = await ben.call("ai.program.code", {});
+    expect((await ben.call("ai.programs", {})).code).toBe(second.id);
+    // Nobody hears of another's.
+    expect((await mei.call("ai.programs", {})).code).not.toBe(second.id);
   });
 
   it("what is too much, too often or not as agreed is refused", async () => {

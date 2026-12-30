@@ -11,6 +11,8 @@ import { NewDevices } from "../kbs/NewDevices.tsx";
 import { makeOwn } from "../kbs/own.ts";
 import { plainError } from "../plain-error.ts";
 import { goSignIn } from "../settings/go-sign-in.ts";
+import { phoneLayout } from "../shell/narrow.ts";
+import { comeBack, earlierOnes, newLink, signOutOthers, staysLinked, waysIn } from "../settings/leaving.ts";
 import { settingsSection } from "../settings/model.ts";
 import type { SettingsClient } from "../settings/sections.tsx";
 import { signOut } from "../settings/sign-out.ts";
@@ -37,9 +39,14 @@ export interface AccountProps {
 /** A question under a row, before something ends. */
 function Sure({ label, yes, busy, onYes, onNo, children }: { label: string; yes: string; busy?: boolean; onYes(): void; onNo(): void; children: ReactNode }) {
   const no = useRef<HTMLButtonElement>(null);
-  useEffect(() => no.current?.focus(), []);
+  const all = useRef<HTMLDivElement>(null);
+  // On a phone at the top: the message box, with the talk above it, lies over the lower part of the page, and its buttons would be under that.
+  useEffect(() => {
+    no.current?.focus({ preventScroll: true });
+    (all.current?.closest("li") ?? all.current)?.scrollIntoView({ block: phoneLayout() ? "start" : "nearest" });
+  }, []);
   return (
-    <div className="server-open" role="alertdialog" aria-label={label} onKeyDown={(e) => e.key === "Escape" && (e.stopPropagation(), onNo())}>
+    <div ref={all} className="server-open" role="alertdialog" aria-label={label} onKeyDown={(e) => e.key === "Escape" && (e.stopPropagation(), onNo())}>
       <p>{children}</p>
       <div className="chat-actions">
         <button type="button" className="mini" disabled={!!busy} onClick={onYes}>{yes}</button>
@@ -71,7 +78,9 @@ export function AccountPage({ client, person, toast, openSettings }: AccountProp
   useEffect(() => {
     void load();
     window.addEventListener("focus", load);
-    return () => window.removeEventListener("focus", load);
+    // Something may have been signed out, linked or ended on another device. One that fails says nothing: the next one is soon.
+    const again = setInterval(() => document.visibilityState === "visible" && void ownAccess(client).then(setMe, () => undefined), REFRESH_MS);
+    return () => (window.removeEventListener("focus", load), clearInterval(again));
   }, [load]);
   // The part that was asked for comes to the top, once what is above it has its size.
   const box = useRef<HTMLDivElement>(null), wanted = useSyncExternalStore(accountPart.subscribe, accountPart.get), loaded = !!me;
@@ -116,10 +125,10 @@ function SigningIn({ client, me, load }: { client: SettingsClient; me: AccessMe;
     <Part title="Signing in" hint="On any device, without a new link. The server admin sees which accounts these are.">
       <ul>
         {all.map((s) => {
-          const a = accounts.find((x) => x.service === s), n = SERVICE_NAME[s];
+          const a = accounts.find((x) => x.service === s), n = SERVICE_NAME[s], on = !!me.services?.includes(s);
           return a ? (
-            <Row key={s} name={<><b>{n}</b>{a.name && <span className="muted"> {a.name}</span>}</>} about={a.unsure && "Added in a browser before that one was known as yours. Is it your account? If not, unlink it"} state={a.unsure ? "Is it yours?" : "Linked"} is={a.unsure ? "warn" : "ok"} under={ends === a.id && (
-              <Sure label={`Unlink ${n}?`} yes="Unlink it" busy={busy} onYes={() => act("access.unlink", a.id)} onNo={() => setEnds(undefined)}>It no longer signs you in. The browsers it signed in are signed out, but for this one.{accounts.length === 1 ? " Nothing else signs you in on another device then: you would need a link from the server admin." : ""}</Sure>
+            <Row key={s} name={<><b>{n}</b>{a.name && <span className="muted"> {a.name}</span>}</>} about={a.unsure ? "Added in a browser before that one was known as yours. Is it your account? If not, unlink it" : !on && `This server has turned ${n} off, so it signs nobody in now`} state={a.unsure ? "Is it yours?" : on ? "Linked" : "Turned off here"} is={a.unsure || !on ? "warn" : "ok"} under={ends === a.id && (
+              <Sure label={`Unlink ${n}?`} yes="Unlink it" busy={busy} onYes={() => act("access.unlink", a.id)} onNo={() => setEnds(undefined)}>It no longer signs you in. The browsers it signed in are signed out, but for this one.{on && waysIn(me).length === 1 ? ` Nothing else signs you in on another device then: you would need ${newLink(me)}.` : ""}</Sure>
             )}>{a.unsure && known && <button type="button" className="mini" aria-label={`${n}: yes, mine`} disabled={busy} onClick={() => act("access.accountMine", a.id)}>Yes, mine</button>}<button type="button" className="mini" aria-label={`Unlink ${n}`} onClick={() => setEnds(a.id)}>Unlink</button></Row>
           ) : (
             <Row key={s} name={<b>{n}</b>} state="Not linked"><button type="button" className="mini" onClick={() => void goSignIn(s, true).then((why) => setError(why ?? ""))}>Link {n}…</button></Row>
@@ -223,32 +232,44 @@ function YourKbs() {
 
 function Browsers({ client, me, load, toast }: { client: SettingsClient; me: AccessMe; load(): Promise<void>; toast(text: string): void }) {
   const [sure, setSure] = useState<string>(), [busy, setBusy] = useState(false), [error, setError] = useState("");
-  const all: OwnDevice[] = me.devices ?? [], others = all.filter((d) => !d.current), here = all.find((d) => d.current);
-  /** One after the other: one that can't be signed out doesn't keep the rest in. */
+  const all: OwnDevice[] = me.devices ?? [], others = all.filter((d) => !d.current), here = all.find((d) => d.current), { now, earlier } = earlierOnes(others), shown = [...now, ...earlier];
   const out = async (ids: string[]) => {
     setBusy(true);
-    let why = "";
-    for (const id of ids) await client.call("access.signOutOwn", { id }).catch((e: Error) => (why = plainError(e)));
-    setError(why);
+    setError(await signOutOthers(ids, (id) => client.call("access.signOutOwn", { id }), async () => (await ownAccess(client)).devices ?? []));
     setSure(undefined);
+    if (kbPrefix()) lookAtKbs(); // "Is this you?" may have been about one of them
     await load();
     setBusy(false);
   };
-  const what = "It has to sign in again. Keys for programs that were made there may end too.";
+  const back = comeBack(me);
+  /** What ends with it may have changed since the page asked: a "Yes, mine" just above, say. */
+  const ask = (which: string) => (setSure(which), void load());
+  const leave = () => {
+    setBusy(true);
+    void signOut(client, (why) => (setSure(undefined), toast(why))).finally(() => setBusy(false));
+  };
+  const what = "It has to sign in again. Your linked accounts stay. Keys for programs that were made there may end.";
+  const when = (d: OwnDevice) => (d.connected ? "Qixi is open there now" : used(d.lastSeen));
+  const one = (d: OwnDevice) => (
+    <Row key={d.id} name={<b>{d.label}</b>} about={`${when(d)}. Signed in ${day(d.at)}`} under={sure === d.id && <Sure label={`Sign ${d.label} out?`} yes="Sign it out" busy={busy} onYes={() => void out([d.id])} onNo={() => setSure(undefined)}><b>{d.label}. {when(d)}.</b> {d.connected && "You may be using it. "}{what}{staysLinked([d]) && ` ${staysLinked([d])}`}</Sure>}>
+      <button type="button" className="mini" aria-label={`Sign out ${d.label}, ${when(d)}`} onClick={() => ask(d.id)}>Sign out</button>
+    </Row>
+  );
   return (
     <Part title="Where you're signed in">
       <NewDevices />
       <ul aria-label="Your browsers">
-        <Row name={<><b>{here?.label ?? "This browser"}</b><span className="muted"> this one</span></>}><button type="button" className="mini" aria-label="Sign out here" onClick={() => void signOut(client, toast)}>Sign out</button></Row>
-        {others.map((d) => (
-          <Row key={d.id} name={<b>{d.label}</b>} about={d.idle ? `${used(d.lastSeen)}. Idle: it has to sign in again before it can be used` : used(d.lastSeen)} under={sure === d.id && <Sure label={`Sign ${d.label} out?`} yes="Sign it out" busy={busy} onYes={() => void out([d.id])} onNo={() => setSure(undefined)}>{what}</Sure>}>
-            <button type="button" className="mini" aria-label={`Sign out ${d.label}, ${used(d.lastSeen).toLowerCase()}`} onClick={() => setSure(d.id)}>Sign out</button>
-          </Row>
-        ))}
+        <Row name={<><b>{here?.label ?? "This browser"}</b><span className="muted"> this one</span></>} under={sure === "here" && <Sure label="Sign out here?" yes="Sign out" busy={busy} onYes={leave} onNo={() => setSure(undefined)}>{back ?? "This browser has to sign in again"}.</Sure>}><button type="button" className="mini" aria-label="Sign out here" disabled={busy} onClick={() => (back ? ask("here") : leave())}>Sign out</button></Row>
+        {now.map(one)}
       </ul>
+      {earlier.length > 0 && <details className="account-earlier" open={earlier.some((d) => d.id === sure) || undefined}>
+        <summary>Earlier sign-ins ({earlier.length})</summary>
+        <p className="muted">Often the same device, from before its cookies were deleted. You needn't do anything: one that nobody uses for 30 days ends by itself.</p>
+        <ul aria-label="Earlier sign-ins">{earlier.map(one)}</ul>
+      </details>}
       {!all.length && <p className="muted">Your other browsers aren't shown in one that is new.</p>}
-      {others.length > 0 && (sure === "all" ? <Sure label="Sign out everywhere else?" yes="Sign them out" busy={busy} onYes={() => void out(others.map((d) => d.id))} onNo={() => setSure(undefined)}>All your other browsers have to sign in again. Keys for programs that were made there may end too. This one stays.</Sure>
-        : <div className="chat-actions"><button type="button" className="mini" onClick={() => setSure("all")}>Sign out everywhere else</button></div>)}
+      {shown.length > 0 && (sure === "all" ? <Sure label="Sign out everywhere else?" yes="Sign them out" busy={busy} onYes={() => void out(shown.map((d) => d.id))} onNo={() => setSure(undefined)}>All your other browsers have to sign in again, your phone too. Your linked accounts stay, and so does this browser. Keys for programs that were made there may end.{staysLinked(shown) && ` ${staysLinked(shown)}`}</Sure>
+        : <div className="chat-actions"><button type="button" className="mini" onClick={() => ask("all")}>Sign out everywhere else</button></div>)}
       <Failed why={error} />
     </Part>
   );

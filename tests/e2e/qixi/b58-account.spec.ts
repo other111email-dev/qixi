@@ -131,8 +131,19 @@ test("on a phone nothing is wider than the page; signing out everywhere else end
   await part(phone, "Where you're signed in").getByRole("button", { name: "Sign out everywhere else" }).tap();
   await phone.getByRole("button", { name: "Sign them out" }).tap();
   await expect(browsers).toHaveCount(1);
+  await expect(part(phone, "Where you're signed in")).not.toContainText("Is this you?");
   await mei.goto(`${q!.base}/`);
   await expect(mei.getByRole("heading", { name: "Sign in to Qixi" })).toBeVisible();
-  await part(phone, "Where you're signed in").getByRole("button", { name: "Sign out here" }).tap();
+  // GitHub is linked, but this server doesn't offer it: only a new link would let her back, so it is asked first.
+  await expect(part(phone, "Signing in").getByRole("listitem").filter({ hasText: "GitHub" })).toContainText("Turned off here");
+  const here = part(phone, "Where you're signed in").getByRole("button", { name: "Sign out here" }), sure = phone.getByRole("alertdialog", { name: "Sign out here?" });
+  await here.tap();
+  await expect(sure).toContainText("To come back you need a new link from the server admin");
+  await expect(sure.getByRole("button", { name: "Cancel" })).toBeFocused();
+  await phone.keyboard.press("Escape");
+  await expect(sure).toHaveCount(0);
+  await here.tap();
+  await shot(phone, "account-phone-sign-out");
+  await sure.getByRole("button", { name: "Sign out" }).tap();
   await expect(phone.getByRole("heading", { name: "Sign in to Qixi" })).toBeVisible({ timeout: 30_000 });
 });

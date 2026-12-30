@@ -4,7 +4,7 @@
     <color name="ground">#fafafa</color>
     <color name="words">#333333</color>
     <color name="accent">#3a6ea5</color>
-    <color name="icon_ground">#b55329</color>
+    <color name="icon_ground">#232863</color>
     <style name="Qixi" parent="@android:style/Theme.DeviceDefault.DayNight">
         <item name="android:windowActionBar">false</item>
         <item name="android:windowNoTitle">true</item>

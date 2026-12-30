@@ -10,7 +10,7 @@ export function whereToSayYes(kbs: KbsMine | undefined): string {
   const could = (kbs?.newDevices ?? []).filter((d) => d.may).map((d) => `${d.label} (signed in ${day(d.at)})`);
   return `Open Qixi in ${could.length ? could.join(" or ") : "an earlier browser of yours"}, and answer "Yes, mine" there.`;
 }
-export const IF_NONE = "If you have none, ask the server admin to sign you out everywhere and to send you a new link.";
+export const IF_NONE = "If you have none, ask the server admin to sign you out everywhere and to send you a new link. If you are the server admin: on the Server page, sign your old browsers out, then make a link for yourself.";
 
 export function NewHere({ kbs }: { kbs: KbsMine | undefined }) {
   const [error, setError] = useState(""), at = kbs?.provenAt ?? [];

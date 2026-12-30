@@ -104,6 +104,9 @@ test("the owner's list has their own coding agent, and says whose computer the o
   await form.getByRole("combobox").first().selectOption("claude-code");
   await expect(form).toContainText("Claude Code isn't installed on this server");
   await form.getByRole("button", { name: "Save" }).click();
+  // Saved: the chat has begun anew with it. (A message sent before that is lost with the old one.)
+  await expect(form).toHaveCount(0);
+  await expect(chat.locator(".chat-model")).toContainText("Claude Code");
   await chat.locator("textarea").last().fill("hello");
   await chat.locator("textarea").last().press("Enter");
   await expect(chat).toContainText("Couldn't start Claude Code on this server (spawn /nowhere/claude ENOENT)", { timeout: 30_000 });

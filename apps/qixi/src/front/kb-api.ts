@@ -172,7 +172,7 @@ export class KbApi {
   async ask(me: Person, a: KbsAsk, device?: string): Promise<KbsAnswer> {
     const { kbs, store } = this.o;
     if (a.do === "device") {
-      store.answerNewDevice(device ?? "", String(a.id), a.mine === true);
+      store.answerNewDevice(device ?? "", String(a.id), a.mine === true, { said: String(a.sure ?? ""), out: a.out === true });
       return this.mine(me);
     }
     if (a.do === "server" || a.do === "pause" || a.do === "settings") return this.asAdmin(me, a);

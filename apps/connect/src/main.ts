@@ -195,7 +195,10 @@ async function first() {
   say();
   if (!loadLink(dir) && !(await doPair())) return;
   if ((await running()) && startsByItself()) return say("Ready. In Qixi on your phone, choose \"My computer\" in the AI list.");
-  if (wontStay(MAIN) || !(await yes("Start by itself whenever you sign in to this computer?"))) return say("Start it with \"qixi-connect run\" when you want it, and leave the window open.");
+  if (wontStay(MAIN) || !(await yes("Start by itself whenever you sign in to this computer?"))) {
+    say("It runs now, in this window, until you press Ctrl+C or close it.");
+    process.exit(await doRun());
+  }
   if (doStart()) say("Ready. In Qixi on your phone, choose \"My computer\" in the AI list. This computer must be on and awake.");
 }
 
@@ -253,5 +256,8 @@ else if (command === "start") {
   else process.exitCode = doStart() ? 0 : 1;
 } else if (command === "stop") dontStartByItself(systemctl), say((await running()) ? "It no longer starts by itself. It still runs in another window: press Ctrl+C there." : "It doesn't run, and no longer starts by itself.");
 else if (command === "remove") await doRemove();
-else if (command === "setup") process.exitCode = (await doSetup()) ? 0 : 1;
+else if (command === "setup") {
+  if (!(await doSetup())) process.exitCode = 1;
+  else if (!startsByItself()) process.exit(await doRun()); // Whoever has just connected wants it now.
+}
 else say(HELP), (process.exitCode = 2);

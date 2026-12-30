@@ -743,7 +743,7 @@ describe("the phone's app, with the phone's own browser", () => {
     expect(store.list().devices.filter((d) => d.person === "Phone Mei").map((d) => d.label)).toEqual(["Qixi app on Android", "Qixi app on Android"]);
     expect(there.leaked(r.body + code)).toEqual([]);
   });
-  it("an iPhone's app gets the plain address, and every browser that isn't Apple's the one that only our app is given", async () => {
+  it("every browser gets the address that only our app is given, Apple's too: there any app could claim the plain one", async () => {
     const body = appLeavesPage("", { of: ORIGIN, pass: "a-B_9" }), script = /<script[^>]*>([\s\S]*)<\/script>/.exec(body)![1]!, at = `://signed-in/?of=${encodeURIComponent(ORIGIN)}&pass=a-B_9`;
     const goes = (userAgent: string) => {
       const went: string[] = [], b = { onclick: () => {}, click: () => b.onclick() };
@@ -751,7 +751,7 @@ describe("the phone's app, with the phone's own browser", () => {
       return went;
     };
     const safari = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1";
-    for (const apple of [safari, safari.replace("iPhone;", "iPad;"), "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15"]) expect(goes(apple), apple).toEqual([`app.qixi.mobile${at}`]);
+    for (const apple of [safari, safari.replace("iPhone;", "iPad;"), "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15"]) expect(goes(apple), apple).toEqual([`intent${at}#Intent;scheme=app.qixi.mobile;package=app.qixi.mobile;end`]);
     // Its keyboard leaves a pasted or typed link as it is.
     expect(signInPage({ nonce: "", form: true })).toMatch(/<input id="link"[^>]* autocapitalize="none" autocorrect="off"/);
     // Android's too when it is asked for the desktop's page.

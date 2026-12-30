@@ -5,11 +5,18 @@
  */
 import type { AiProgram, AiProgramMethods, Actor } from "@zhinu/core";
 import type { Access, Gate, Standing } from "../access/gate.ts";
+import { personKey } from "../access/store.ts";
 import { connectFor, NEW_BROWSER } from "../connect/offer.ts";
 import { setupFile } from "../connect/setup-file.ts";
 
 type Caller = { actor: Actor; access?: Access };
 type Handlers = { [M in keyof AiProgramMethods]: (p: AiProgramMethods[M]["params"], c: Caller) => AiProgramMethods[M]["result"] };
+
+/**
+ * Each new code ends the person's earlier one, made in whatever window: that one says so by this. By the gate, not by the handlers: behind
+ * the front they are made anew for each request.
+ */
+const newest = new WeakMap<Gate, Map<string, string>>();
 
 export function programHandlers(host: { gate(): Gate | undefined; standing(c: Caller): Standing | undefined; /** Of the knowledge base a program connects to, when this isn't its process (Q0144). */ prefix?: string }): Handlers {
   const who = (c: Caller): { gate: Gate; person: string } => {
@@ -25,8 +32,8 @@ export function programHandlers(host: { gate(): Gate | undefined; standing(c: Ca
   };
   return {
     "ai.programs": (_p, c) => {
-      const { gate, person } = who(c);
-      return list(gate, person);
+      const { gate, person } = who(c), code = newest.get(gate)?.get(personKey(person));
+      return { ...list(gate, person), ...(code ? { code } : {}) };
     },
     "ai.program.add": ({ name }, c) => {
       const { gate, person } = who(c);
@@ -40,7 +47,9 @@ export function programHandlers(host: { gate(): Gate | undefined; standing(c: Ca
       // Else whoever made a link in this person's name could have their messages sent to a computer of their own.
       if (computer === true && !gate.store.mayAnswer(c.access!.device!)) throw new Error(NEW_BROWSER);
       const setup = computer === true ? setupFile()?.sha256 : undefined;
-      return { ...gate.store.setupCode(person, c.access!.device!, computer === true), ...(url ? { url } : {}), ...(setup ? { setup } : {}) };
+      const made = gate.store.setupCode(person, c.access!.device!, computer === true);
+      newest.set(gate, (newest.get(gate) ?? new Map<string, string>()).set(personKey(person), made.id));
+      return { ...made, ...(url ? { url } : {}), ...(setup ? { setup } : {}) };
     },
     "ai.program.end": ({ id }, c) => {
       const { gate, person } = who(c);

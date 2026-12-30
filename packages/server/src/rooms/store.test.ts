@@ -210,3 +210,11 @@ it("somebody whose oldest messages go is told before, once, and nobody else is",
     expect(await says("Ann")).toEqual(["agent"]);
   });
 }, 60_000);
+
+it("a call says whose it is, the same for the person and their agent: each caller has only some notifications (Q0260)", async () => {
+  const from: unknown[] = [], dir = mkdtempSync(join(tmpdir(), "rooms-"));
+  const h = new Rooms({ settings: dir, general: true, kb: () => undefined, who: (c) => PEOPLE[c], people: () => [PEOPLE["v"]!, PEOPLE["b"]!], connected: () => [], tell: () => undefined, called: (to, by, _room, _agent, w) => void from.push([to.person, by, w.person]) }).handlers();
+  await h["rooms.write"]({ room: "general", text: "@Ben look" }, v);
+  await h["rooms.write"]({ room: "general", text: "@Ben look" }, g);
+  expect(from).toEqual([["b", "Ann", "a"], ["b", "Ann's agent", "a"]]);
+});

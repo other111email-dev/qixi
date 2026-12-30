@@ -1798,6 +1798,7 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
               e.api.onDidAddPanel(restore);
               e.api.onDidAddPanel(sync);
               e.api.onDidRemovePanel(sync);
+              e.api.onDidLayoutFromJSON(sync); // a phone's page grown to a computer's: its windows are put back without being added
               // Default: files (narrow), schematic, chat (D0035). Notes and walkthroughs: on the schematic and its right-click menu (D0171).
               // A phone gets the schematic alone; Files and Chat open as tabs from the header (D0050).
               if (!narrow() && window.innerWidth > 900) {

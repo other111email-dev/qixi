@@ -4,7 +4,7 @@ import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type AccessLevel, type Actor, type ChatEvent, connectSession, type SessionClient } from "@zhinu/core";
+import { type AccessLevel, type Actor, CHAT_LIST_VERSION, type ChatEvent, connectSession, type SessionClient } from "@zhinu/core";
 import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
 import { WebSocket as WS } from "ws";
 import { Gate } from "./access/gate.ts";
@@ -285,7 +285,7 @@ it("an error, and an AI that ends without a word, are said and kept", async () =
   await mei.c.call("chat.send", { text: "Says nothing" });
   await until(() => lastOf("Says nothing")?.ended).toBeTruthy();
   stub.fail = undefined;
-  expect(mei.events.some((e) => e.type === "error" && /ended without/.test(e.text))).toBe(true);
+  await until(() => mei.events.some((e) => e.type === "error" && /ended without/.test(e.text))).toBe(true); // the file can be there before the word is
 });
 
 it("a card waits for its person: nothing is allowed while they are away, and the page that comes back answers it", async () => {
@@ -495,4 +495,34 @@ it("Stop while the service is busy: it isn't asked again", async () => {
   await pause(1500); // the first wait is one second
   stub.fail = undefined;
   expect(stub.calls.length).toBe(before + 1);
+});
+
+it("another page of the person's in the same chat shows a question and its answer as they come, and nobody else's does", async () => {
+  const phone = await open("Mei", meiDevice), laptop = await open("Mei", meiDevice), elsewhere = await open("Mei", meiDevice), q = "asked on the phone";
+  release();
+  await laptop.c.call("chat.reset", {});
+  await laptop.c.call("chat.send", { text: "asked on the laptop" });
+  await until(() => laptop.events.some((e) => e.type === "done")).toBe(true);
+  const { chats } = await laptop.c.call("chat.list", { chatIndex: CHAT_LIST_VERSION });
+  const { id } = chats[0]!;
+  await phone.c.call("chat.open", { id });
+  await elsewhere.c.call("chat.reset", {});
+  for (const p of [laptop, elsewhere, ben]) p.events.length = 0;
+  await phone.c.call("chat.send", { text: q });
+  await until(() => laptop.events.at(-1)?.type).toBe("done");
+  expect(resumes(laptop).map((r) => [r.question, r.running])).toEqual([[q, true]]);
+  expect(texts([...resumes(laptop)[0]!.events, ...laptop.events]).join("")).toBe(texts(phone.events).join(""));
+  expect([elsewhere.events, ben.events]).toEqual([[], []]);
+  // Asked next on the laptop, the AI is told what was said on the phone.
+  laptop.events.length = 0;
+  await laptop.c.call("chat.send", { text: "and now here" });
+  await until(() => laptop.events.at(-1)?.type).toBe("done");
+  expect(JSON.stringify(stub.calls.at(-1)!.body)).toContain(q);
+  // Two pages that were just loaded, nothing asked in either.
+  const one = await open("Mei", meiDevice), two = await open("Mei", meiDevice), both = [await one.c.call("chat.history", {}), await two.c.call("chat.history", {})];
+  expect(both[0]!.length).toBeGreaterThan(0);
+  expect(both[1]).toEqual(both[0]);
+  await one.c.call("chat.send", { text: "the first here" });
+  await until(() => two.events.at(-1)?.type).toBe("done");
+  expect(resumes(two).map((r) => r.question)).toEqual(["the first here"]);
 });

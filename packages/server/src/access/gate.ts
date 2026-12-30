@@ -790,7 +790,8 @@ export class Gate {
         const waits = at === "waiting" ? account.service : undefined;
         return this.html(res, 403, (nonce) => afterServicePage({ nonce, ...askWords(at, account), on: false, ...(waits ? { waits } : {}) }), { "set-cookie": [over, this.waitCookie(req, account)] });
       }
-      const text = `${whose} Ask to join, and the server admin decides: they see this ${service === "google" ? "address" : "handle"} and since when you wait. ${invited}`;
+      const before = this.store.wasHere(account) ? `This ${name} account was linked here before. Are you still signed in here in another browser? Then link it there again, in Your account, and don't ask to join. ` : "";
+      const text = `${before}${whose} Ask to join, and the server admin decides: they see this ${service === "google" ? "address" : "handle"} and since when you wait. ${invited}`;
       return this.html(res, 403, (nonce) => afterServicePage({ nonce, title: "Ask to join this Qixi", text, on: false, press: "ask" }), { "set-cookie": [over, this.askCookie(req, this.with!.sealAccount(account))] });
     } catch (e) {
       if (e instanceof SignInFault) {
@@ -941,7 +942,7 @@ export class Gate {
 function askWords(at: "waiting" | "refused" | "here", a: ServiceAccount): { title: string; text: string } {
   const name = SERVICE_NAME[a.service], account = `${name} account (${a.name})`;
   if (at === "waiting") return { title: "Waiting for the server admin", text: `The server admin sees that your ${account} asks to join. Without an answer the request ends after ${ASK_DAYS} days.` };
-  if (at === "refused") return { title: "The server admin said no", text: `The server admin didn't let your ${account} in, and it can't ask again.` };
+  if (at === "refused") return { title: "The server admin said no", text: `The server admin didn't let your ${account} in, and it can't ask again. If you are signed in here in another browser, link the account there, in Your account: then it works again.` };
   return { title: "You are in", text: `Sign in with ${name} again.` };
 }
 

@@ -107,7 +107,7 @@ export function ServerSection({ client, me, toast }: { client: SettingsClient; m
 
       <div className="server-head"><h4>People</h4><button type="button" className="primary" onClick={() => setInviting(true)}>Invite someone…</button></div>
       {inviting && <Invite client={client} invites={access.invites} ai={ai} me={me} act={act} allow={allow} close={() => setInviting(false)} toast={toast} />}
-      {access.asking && <Asking asking={access.asking} client={client} act={act} toast={toast} />}
+      {access.asking && <Asking me={access.devices.find((d) => d.current)?.person} asking={access.asking} client={client} act={act} toast={toast} />}
       {access.bringing !== undefined && (
         <div className="chat-actions">
           <button type="button" className={`chip${access.bringing ? " on" : ""}`} aria-pressed={access.bringing} onClick={() => void act(client.call("access.bringing", { on: !access.bringing }))}>People may bring others</button>

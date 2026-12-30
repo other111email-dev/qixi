@@ -2,7 +2,7 @@
  * The session's `access.*` methods (Q0058): the owner's people, links and devices; everyone's own "who am I" and sign
  * out. People only: an agent, whoever it works for, never lets anyone in, removes anyone or changes what they may do.
  */
-import { type AccessMe, type AccessMethods, AccessRefusal, accessRefusal, type Actor, qrSvg, SERVICE_NAME } from "@zhinu/core";
+import { type AccessMe, type AccessMethods, AccessRefusal, accessRefusal, type Actor, qrSvg } from "@zhinu/core";
 import type { Access, Gate, Standing } from "./gate.ts";
 import { hasBackups } from "../backups/folder.ts";
 import { PICTURE_PATH } from "./pictures.ts";
@@ -36,16 +36,6 @@ export function accessMe(c: AccessCaller, standing: Standing | undefined, gate: 
   };
 }
 
-/** What somebody should know before they sign a new browser out in which they added an account (Q0290); `stuck`: then they don't. */
-function beforeLeaving(g: Gate, device: string): { text: string; stuck: boolean } | undefined {
-  const l = g.store.leaving(device);
-  if (!l) return undefined;
-  const names = l.services.map((s) => SERVICE_NAME[s]).join(" and "), ends = `This browser is new, and ${names} was added in it. Signing out here ends that too, so you couldn't sign in with ${names} any more.`;
-  return l.stuck
-    ? { stuck: true, text: `${ends} You are the only server admin, and nobody could let you in again. First say in an earlier browser of yours that this one is you. If you have none, sign the earlier ones out on the Server page, then sign in with ${names} once more in this browser` }
-    : { stuck: false, text: `${ends} You would need a new link from the server admin. If you first say in an earlier browser of yours that this one is you, ${names} stays.` };
-}
-
 export function accessHandlers(host: AccessHandlerHost): Handlers {
   const gate = (c: AccessCaller): Gate => {
     if (c.actor.kind !== "human") throw new Error("Who may connect is for a person to decide, in Settings, under Server or People and devices");
@@ -57,7 +47,7 @@ export function accessHandlers(host: AccessHandlerHost): Handlers {
     "access.me": (_p, c) => {
       const me = accessMe(c, host.standing(c), host.gate()), services = host.gate()?.services() ?? [];
       if (c.actor.kind !== "human" || me.via !== "device") return me;
-      const store = host.gate()!.store, devices = store.own(me.device!), accounts = host.gate()!.accounts().filter((a) => samePerson(a.person, me.person)), picture = me.id === undefined ? undefined : store.picture(me.id);
+      const store = host.gate()!.store, on = host.connected(), devices = store.own(me.device!).map((d) => (on.has(d.id) ? { ...d, connected: true as const } : d)), accounts = host.gate()!.accounts().filter((a) => samePerson(a.person, me.person)), picture = me.id === undefined ? undefined : store.picture(me.id);
       return { ...me, ...(services.length ? { services } : {}), ...(accounts.length ? { accounts } : {}), ...(devices.length ? { devices } : {}), ...(picture ? { picture: `${PICTURE_PATH}${me.id}?${picture.tag}` } : {}) };
     },
     "access.signOutOwn": ({ id }, c) => {
@@ -77,13 +67,10 @@ export function accessHandlers(host: AccessHandlerHost): Handlers {
       g.store.unlinkAccount(a.id, c.access?.device);
       return null;
     },
-    "access.signOut": ({ anyway }, c) => {
+    "access.signOut": (_p, c) => {
       const g = gate(c), device = c.access?.device;
       if (!device) throw new Error("This page is open at Qixi's own computer without signing in: there is nothing to sign out of");
       if (device.startsWith("app-")) throw new Error("This is Qixi's own window on its own computer: close Qixi instead");
-      const first = beforeLeaving(g, device);
-      if (first?.stuck) throw new AccessRefusal(first.text);
-      if (first && anyway !== true) return { ask: `${first.text} Sign out anyway?` };
       // After the answer: ending the device closes this connection.
       setTimeout(() => {
         try {
@@ -113,9 +100,7 @@ export function accessHandlers(host: AccessHandlerHost): Handlers {
       return null;
     },
     "access.removeDevice": ({ id }, c) => {
-      const g = gate(c), self = c.access?.device === String(id), first = self ? beforeLeaving(g, String(id)) : undefined;
-      if (first) throw new AccessRefusal(first.text);
-      if (!g.store.removeDevice(String(id), self)) throw new Error("That device is signed out already");
+      if (!gate(c).store.removeDevice(String(id))) throw new Error("That device is signed out already");
       return null;
     },
     "access.setLevel": ({ person, level }, c) => {
@@ -150,6 +135,10 @@ export function accessHandlers(host: AccessHandlerHost): Handlers {
       return null;
     },
     "access.letIn": ({ id, person, level }, c) => gate(c).store.letIn({ id: String(id), person, level, by: c.actor.id }),
+    "access.linkAsked": ({ id }, c) => {
+      gate(c).store.linkAsked(c.access?.device ?? "", String(id));
+      return null;
+    },
     "access.refuse": ({ id }, c) => {
       gate(c).store.refuseAsk(String(id), c.actor.id);
       return null;

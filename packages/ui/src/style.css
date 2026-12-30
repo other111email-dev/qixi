@@ -1247,6 +1247,8 @@ body:has(> .popout-note) > .dv-popout-window { position: relative !important; fl
 .server-page select { font: inherit; border: 1px solid var(--border); border-radius: 999px; padding: 2px 8px; background: var(--bg); color: var(--fg); }
 .server-look { border: 1px solid var(--warn); border-radius: 12px; padding: 7px 12px; display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
 .server-look strong { color: var(--warn); }
+/* Only said, not asked. */
+.server-look.told { border-color: var(--border); } .server-look.told strong { color: inherit; }
 .server-open { box-sizing: border-box; width: 100%; margin-top: 6px; background: color-mix(in srgb, var(--accent) 5%, transparent); border: 1px solid var(--border); border-radius: 12px; padding: 8px 12px; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
 .server-open form { display: flex; flex-direction: column; gap: 6px; }
 .server-limit { width: 58px; }
@@ -1261,6 +1263,8 @@ body:has(> .popout-note) > .dv-popout-window { position: relative !important; fl
 /* Your account (Q0300): a person's own, part by part; also a picture or a first letter wherever a person is shown. */
 .face.large { width: 64px; height: 64px; font-size: 25px; }
 .account { height: 100%; box-sizing: border-box; overflow-y: auto; padding: 16px 14px 32px; font-size: 14px; }
+/* The open talk lies over the lower part of a phone's page: room after the end, so the last parts can stand above it. */
+:root[data-phone] .account { padding-bottom: 60dvh; }
 .account > * { max-width: 760px; margin-inline: auto; }
 .account p { margin: 0; }
 .account p.muted, .account-state { font-size: 13px; }
@@ -1277,6 +1281,7 @@ body:has(> .popout-note) > .dv-popout-window { position: relative !important; fl
 .account :is(.mini, .primary, .chip) { font-size: 13px; padding: 4px 12px; text-decoration: none; }
 :root[data-phone] .account :is(.mini, .primary, .chip) { min-height: 40px; display: inline-flex; align-items: center; }
 .account .error { color: var(--bad); }
+.account-earlier summary { cursor: pointer; font-size: 13px; color: var(--muted); padding: 4px 0; } :root[data-phone] .account-earlier summary { min-height: 40px; }
 /* How much of a limit is used: a bar and the number. */
 .use-bar { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; white-space: nowrap; }
 .use-bar-track { width: 64px; height: 6px; border-radius: 999px; background: var(--border); overflow: hidden; flex: none; }
