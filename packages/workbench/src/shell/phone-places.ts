@@ -37,5 +37,11 @@ export function tooMany<W extends { id: string; kind: string }>(windows: readonl
   }
   return out;
 }
+/**
+ * What `tooMany` keeps: the window in front, those a computer's page had before it was made narrow (they come back with it, and a
+ * closed one would be gone from its arrangement), one that holds something unsaved, and the Plot that follows a live run.
+ */
+export const notClosed = (o: { inFront: string | undefined; computers: readonly string[]; asks(id: string): boolean }) => (w: { id: string }): boolean =>
+  w.id === o.inFront || o.computers.includes(w.id) || w.id === "plot:follow" || o.asks(w.id);
 /** Chosen, not measured. */
 export const MOST_WINDOWS = 8;

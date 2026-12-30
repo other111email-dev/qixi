@@ -555,7 +555,8 @@ export type ChatEvent =
   | { type: "tool_result"; id: string; text: string; isError: boolean }
   /** `actions` (e12, D0494; optional, additive): buttons under the line, e.g. Make steps, each asking the agent `ask`. */
   | { type: "info"; text: string; actions?: { label: string; ask: string }[] }
-  | { type: "error"; text: string }
+  /** `goOn` (Qixi Q0210, additive): this AI's day is over; the same chat goes on with this model of the person's own key, at one tap. */
+  | { type: "error"; text: string; goOn?: { model: string; name: string } }
   /** Claude Code asks (Qixi Q0015; additive): a card with the answers; to every window of the person in this chat. */
   | { type: "permission"; request: PermissionRequest }
   /** A card was answered (or Claude Code took the question back: "cancelled"); every window drops its buttons. */

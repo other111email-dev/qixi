@@ -29,6 +29,7 @@ export function noSpeechWords(device: DictationDevice, admin: boolean): string[]
 /** The button's name and what it says when pointed at. */
 export function noSpeechButton(device: DictationDevice): { label: string; title: string } {
   if (device === "touch") return { label: "Speak with your keyboard's microphone", title: "Opens the keyboard: tap the microphone on it and speak" };
-  if (device === "other") return { label: "Write a message (speech isn't set up)", title: "Speech isn't set up. Puts the cursor in the message box" };
+  // Without the word "message": that is the box's own name ("Message"), and two of it can't be told apart by name.
+  if (device === "other") return { label: "Type instead (speech isn't set up)", title: "Speech isn't set up. Puts the cursor in the message box" };
   return { label: "Speak with your computer's dictation", title: "Puts the cursor in the message box, for your computer's own dictation" };
 }

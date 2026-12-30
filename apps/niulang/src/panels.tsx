@@ -838,7 +838,7 @@ export function ChatPanel() {
         // Niulang 0218; Ben: "niulang chat also no longer show what cell it tied to"). The agent still gets the open cell (focus).
         // Where the person is, with each message (Zhinü D0447): Ben's Niulang chat first answered about Zhinü's library.
         focus={() => ({ app: "niulang", ...(s.model ? { item: s.model.id, place: s.items.find((i) => i.id === s.model!.id)?.title ?? s.model.id } : {}) })}
-        model={{ label: picked ? aiName(picked) : ready ? `${cfg?.model || cfg?.provider}` : owner || ai.missing !== undefined ? CHOOSE : "…", answers: ready, short: ai.short, instead: ai.instead, open: settings, onClick: () => setSettings((x) => !x), title: owner ? "The model; click for its settings" : "Which AI answers here. Click to choose." }}
+        model={{ label: picked ? aiName(picked) : ready ? `${cfg?.model || cfg?.provider}` : owner || ai.missing !== undefined ? CHOOSE : "…", answers: ready, short: ai.short, instead: ai.instead, goOn: ai.goOn, open: settings, onClick: () => setSettings((x) => !x), title: owner ? "The model; click for its settings" : "Which AI answers here. Click to choose." }}
         effort={cfg && cfg.provider !== "openai-compatible" ? cfg.effort : undefined}
         aboveList={!settings ? undefined : !owner ? <AiChoiceList client={me} ai={ai} first={looksOnly(me) ? "What is open here?" : "Make a small box, 60 by 40 by 25 mm, open at the top"} /> : <>
           <AiChoiceList client={me} ai={ai} first={looksOnly(me) ? "What is open here?" : "Make a small box, 60 by 40 by 25 mm, open at the top"} />

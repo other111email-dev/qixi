@@ -53,7 +53,7 @@ export interface PeopleHere {
   members: readonly KbMember[];
   /** Those who belong here; `level` is theirs on the server. */
   people: readonly { id: string; name: string; level: AccessLevel; before?: true; all?: true }[];
-  devices: readonly { id: string; person: string; expires: string; program?: string }[];
+  devices: readonly { id: string; person: string; expires: string; program?: string; /** Its AI answers in their chat (Q0270). */ computer?: true; /** Nobody has said yet that this browser is theirs (Q0117). */ new?: true }[];
   /** Who was removed from the server: what they left here goes. The name only of somebody who was in here, or whose name somebody here has now. */
   gone: readonly { id: string; name: string; before?: true }[];
   /** Nobody can say any more who was removed. */
@@ -71,7 +71,7 @@ export function peopleHere(store: AccessStore, members: readonly KbMember[], o: 
   return {
     members,
     people: people.map(({ id, name, level, before, all }) => ({ id, name, level, ...(before ? { before } : {}), ...(all ? { all } : {}) })),
-    devices: devices.filter((d) => here.has(d.person)).map((d) => ({ id: d.id, person: d.person, expires: d.expires, ...(d.program ? { program: d.label } : {}) })),
+    devices: devices.filter((d) => here.has(d.person)).map((d) => ({ id: d.id, person: d.person, expires: d.expires, ...(d.program ? { program: d.label } : {}), ...(d.program && store.isComputer(d.id) ? { computer: true as const } : {}), ...(!d.program && !store.mayAnswer(d.id) ? { new: true as const } : {}) })),
     gone: gone.map((g) => ({ id: g.id, name: o.server || o.was(g.id) || people.some((p) => samePerson(p.name, g.name)) ? g.name : "", ...(g.before ? { before: true as const } : {}) })),
     ...(lost ? { lost: true as const } : {}),
     ...(o.server ? { server: { everybody: all.map(({ name, level }) => ({ name, level, ...(lastSeen(name) ? { lastSeen: lastSeen(name)! } : {}) })), asking: o.server.asking, keysLeft: store.keysLeft() } } : {}),
@@ -95,6 +95,7 @@ class StoreOfKb extends AccessStore {
     this.data = {
       schemaVersion: ACCESS_SCHEMA_VERSION, people: p.people.map((x) => ({ ...x })), invites: [],
       devices: p.devices.map((d) => ({ id: d.id, hash: "", person: d.person, label: d.program ?? "", at: "", lastSeen: "", expires: d.expires, ...(d.program !== undefined ? { program: true as const } : {}) })),
+      computers: p.devices.filter((d) => d.computer).map((d) => ({ id: d.id, hash: "" })),
     };
   }
   member(id: string | undefined): KbMember | undefined {
@@ -120,6 +121,9 @@ class StoreOfKb extends AccessStore {
   }
   override byToken(): undefined {
     return undefined;
+  }
+  override mayAnswer(device: string): boolean {
+    return !this.now_.devices.find((d) => d.id === device)?.new;
   }
   /** The front writes it down. */
   override seen(): void {}
@@ -191,6 +195,12 @@ export class GateBehindFront extends Gate {
     if (!this.fromFront(req)) return super.find(req);
     const device = String(req.headers[FRONT_WHO_HEADER] ?? ""), via = this.here.via(device);
     return via && { via, device };
+  }
+
+  /** The front has looked at the link, and says whose computer it is. */
+  protected override computerOf(req: IncomingMessage): string | undefined {
+    const a = this.fromFront(req) ? this.find(req) : undefined;
+    return a?.via === "key" && this.store.isComputer(a.device!) ? a.device : undefined;
   }
 
   override accessOf(req: IncomingMessage): Access | undefined {

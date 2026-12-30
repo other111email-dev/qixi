@@ -36,6 +36,8 @@ export interface BarWindow {
   /** A button that opens and closes: whether it is open. Without it the button only opens (or brings forward). */
   on?: boolean;
   press(): void;
+  /** On a phone, where the windows are on cells of their own: shows the one on the page's cell. Without it, the one seen last. */
+  here?(): void;
   /** Whether a window of the dock is one of these. */
   is(panelId: string): boolean;
 }

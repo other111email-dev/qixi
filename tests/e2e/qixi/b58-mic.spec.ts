@@ -11,6 +11,7 @@ import { type Browser, expect, type Locator, type Page, test } from "@playwright
 import { connectSession, type SessionClient } from "@zhinu/core";
 import { endServer } from "../end-server.ts";
 import { e2eTmp } from "../run-tmp.ts";
+import { goTo } from "../phone-menus.ts";
 
 const PORT = Number(process.env.QIXI_E2E_PORT ?? 5208) + 11, BASE = `http://localhost:${PORT}`, SHOTS = process.env.ZHINU_SHOTS;
 const TAP = "Tap the microphone on your keyboard and speak.", WHERE = "To turn speech on in Qixi: Settings, Chat and models, Voice.";
@@ -106,9 +107,8 @@ test("on a phone 🎤 opens the keyboard and says to tap its microphone, in both
     await expect(line).toHaveCount(0);
     await expect(box).toHaveValue("a box");
     await box.fill("");
-    // The whole chat.
-    await p.getByRole("button", { name: /^Windows:/ }).tap();
-    await p.getByRole("group", { name: "Windows" }).getByRole("button", { name: "Whole chat" }).tap();
+    // The Chat window.
+    await goTo(p, "Chat");
     await mic.tap();
     await expect(line).toHaveText(TAP);
     await over(line, box);
