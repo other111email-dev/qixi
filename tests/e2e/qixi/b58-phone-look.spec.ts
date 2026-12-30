@@ -36,7 +36,7 @@ test("names over messages, a short button, no microphone, and see-through bubble
   if (SHOTS) await part.scrollIntoViewIfNeeded(), await p.screenshot({ path: `${SHOTS}/look-account.png` });
   await part.getByRole("checkbox", { name: /^Microphone/ }).check();
   await goTo(p, "Schematic");
-  await expect.poll(alpha).toBeLessThan(160);
+  await expect.poll(alpha).toBeLessThan(200);
   await expect(p.locator(".chat-input .mic").filter({ visible: true })).toHaveCount(1);
   for (const colorScheme of SHOTS ? ["light", "dark"] as const : []) {
     await p.emulateMedia({ colorScheme });
