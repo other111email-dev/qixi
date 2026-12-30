@@ -864,7 +864,7 @@ kbd { font-family: "DejaVu Sans Mono", ui-monospace, monospace; font-size: 12px;
 :root[data-phone-chat] .phone-foot > .phone-talk { display: none; }
 :root[data-phone-chat] .phone-foot > :is(.phone-tools, .phone-sheet, .phone-to) { position: absolute; z-index: 40; left: calc(var(--foot-l) + env(safe-area-inset-left)); }
 :root[data-phone-chat] .phone-foot > :is(.phone-tools, .phone-sheet) { right: calc(var(--foot-r) + env(safe-area-inset-right)); bottom: calc(var(--under) + var(--line, 48px) + 5px); }
-:root[data-phone-chat] .phone-foot > .phone-sheet { bottom: calc(var(--under) + var(--line, 48px) + var(--row) + 10px); }
+:root[data-phone-chat] .phone-foot > .phone-sheet { bottom: calc(var(--under) + var(--line, 48px) + var(--row) + 10px); max-height: calc(100dvh - var(--foot) - 24px - (var(--line, 48px) - 48px) - var(--phone-keys, 0px)); }
 :root[data-phone-chat] .phone-foot > .phone-to { bottom: var(--under); }
 :root[data-phone-chat] .phone-foot .chat-input { flex: none; margin: calc(var(--row) + 10px) 0 0 var(--to, 0px); padding: 0; border: none; background: none; }
 :root[data-phone-chat][data-phone-keys] .phone-foot[data-typing] .chat-input { margin-top: 5px; }

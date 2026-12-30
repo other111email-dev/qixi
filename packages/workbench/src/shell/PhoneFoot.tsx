@@ -211,11 +211,12 @@ function useLineRoom(foot: { current: HTMLDivElement | null }) {
     };
     const ro = new ResizeObserver(set);
     // The box is another one in a room.
-    const watch = () => { for (const e of el.querySelectorAll(".chat-box, .phone-to, .phone-tools")) ro.observe(e); set(); };
+    const watch = () => { ro.observe(el); for (const e of el.querySelectorAll(".chat-box, .phone-to, .phone-tools")) ro.observe(e); set(); };
     const mo = new MutationObserver((l) => l.some((m) => [...m.addedNodes].some((n) => n instanceof Element && (n.matches(".chat, .phone-to") || !!n.querySelector(".chat-box")))) && watch());
     mo.observe(el, { childList: true, subtree: true });
     watch();
-    return () => (ro.disconnect(), mo.disconnect());
+    window.addEventListener("resize", set);
+    return () => (ro.disconnect(), mo.disconnect(), window.removeEventListener("resize", set));
   }, []);
 }
 
@@ -238,10 +239,21 @@ function useKeyboardRoom() {
       // The tools give way only to a keyboard that is there: a tablet may have its own, and Android's back key puts the one on the screen away with the box still focused.
       document.documentElement.toggleAttribute("data-phone-keys", under > 100);
     };
-    set();
-    v.addEventListener("resize", set);
+    // A page that is turned may say its new height before the visual viewport has its own, and nothing after: what is missing then looks like
+    // a keyboard. So it is looked at again once both are there.
+    let soon = 0, late: ReturnType<typeof setTimeout> | undefined;
+    const again = () => {
+      set();
+      cancelAnimationFrame(soon);
+      clearTimeout(late);
+      soon = requestAnimationFrame(set);
+      late = setTimeout(set, 300);
+    };
+    again();
+    v.addEventListener("resize", again);
     v.addEventListener("scroll", set);
-    return () => (v.removeEventListener("resize", set), v.removeEventListener("scroll", set), document.documentElement.removeAttribute("data-phone-keys"), void document.documentElement.style.removeProperty("--phone-keys"));
+    window.addEventListener("resize", again);
+    return () => (cancelAnimationFrame(soon), clearTimeout(late), v.removeEventListener("resize", again), v.removeEventListener("scroll", set), window.removeEventListener("resize", again), document.documentElement.removeAttribute("data-phone-keys"), void document.documentElement.style.removeProperty("--phone-keys"));
   }, []);
 }
 
@@ -257,7 +269,7 @@ function Readers({ news }: { news: boolean }) {
   const room = rooms?.room, to = (id: string | undefined) => () => (rooms?.open(id), phoneSide.set({ tucked: false }));
   // A finished thread too while something in it is new: the button's dot is for it.
   const list = (rooms?.list?.rooms ?? []).filter((r) => !r.finished || r.fresh > 0 || r.id === room);
-  const short = ai?.short.find((x) => x.on), now = short?.label ?? (ai?.answers ? ai.label : "Choose AI");
+  const short = ai?.short.find((x) => x.on), now = short?.label ?? (ai?.answers ? ai.label : phoneAi(ai));
   const ais: PickRow[] = !ai ? [] : [
     ...ai.short.map((x) => ({ key: `ai-${x.label}`, label: x.label, on: x.on, pick: () => void pickAi(x).then(setWhy) })),
     // A key of one's own is only in the whole list: it stands here while it is the one in use.
@@ -290,8 +302,10 @@ function WindowsMenu({ bar: p, close }: { bar: ShellBarProps; close(): void }) {
   const then = (f: () => void) => () => (close(), f());
   const kinds: BarWindow[] = [...(p.views ?? []), ...(p.tools ?? [])], s = dock.windows().find((w) => w.id === "settings");
   const others = dock.windows().filter((w) => w !== s && !kinds.some((k) => k.is(w.id)));
-  // Of several of a kind (a schematic of each cell looked at) the one seen last; the others by their cell in the Workspace, or Back.
+  // Of several of a kind (a schematic of each cell looked at) the one on the page's cell, never another cell's, which would take the
+  // page there; the others by their cell in the Workspace, or Back.
   const kind = (k: BarWindow) => chip(k.label, then(() => {
+    if (k.here) return k.here();
     const w = dock.last(k.is);
     if (w) return dock.show(w.id);
     phoneSide.set({ chat: false, files: false });

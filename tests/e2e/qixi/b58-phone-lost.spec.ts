@@ -366,8 +366,8 @@ test("whatever stands over the box in the Chat window, a finger at Send hits Sen
     }
   }, kinds);
   /** Send, the box and × are hit where they are; each row ends above the tools and the box, which are on the page. */
-  const free = async (what: string, out = true) => {
-    for (const [width, height] of [[360, 640], [390, 780], [780, 360]] as const) {
+  const free = async (what: string, out = true, sizes: readonly (readonly [number, number])[] = [[360, 640], [390, 780], [780, 360]]) => {
+    for (const [width, height] of sizes) {
       await p.setViewportSize({ width, height });
       await expect(async () => {
         const bad = await p.evaluate((takeOut) => {
@@ -411,8 +411,40 @@ test("whatever stands over the box in the Chat window, a finger at Send hits Sen
   if (SHOTS) (await p.setViewportSize({ width: 390, height: 780 }), await shot(p, "photo-and-long-text"));
   await each("own chat");
 
+  // Turned upright again, and the rows gone: everything is where it was, each time.
+  for (let i = 0; i < 5; i++) {
+    await p.setViewportSize({ width: 780, height: 360 });
+    await put(KINDS);
+    await p.waitForTimeout(i * 60);
+    await put([]);
+    await p.setViewportSize({ width: 390, height: 780 });
+    await expect(async () => {
+      const at = await p.evaluate(() => ({ keys: document.documentElement.style.getPropertyValue("--phone-keys"), under: innerHeight - document.querySelector(".phone-to")!.getBoundingClientRect().bottom, page: `${innerWidth}x${innerHeight} at ${visualViewport!.scale}` }));
+      expect(at.page, "the page is as wide as the phone").toBe("390x780 at 1");
+      expect(at.keys, "no keyboard is there").toBe("0px");
+      expect(at.under).toBeLessThan(12);
+    }).toPass({ timeout: 3000 });
+    await who(p).tap();
+    await expect(sheet(p)).toBeVisible();
+    await who(p).tap();
+    await expect(sheet(p)).toHaveCount(0);
+    await free("own chat, turned upright", true, [[390, 780]]);
+  }
+  // The visual viewport still has the height from before the turn, and no event comes when it has the new one: not a keyboard for good.
+  const lag = await p.evaluate(async () => {
+    const v = visualViewport!, keys = () => document.documentElement.style.getPropertyValue("--phone-keys");
+    let late = true;
+    Object.defineProperty(v, "height", { configurable: true, get: () => (late ? 360 : innerHeight) });
+    v.dispatchEvent(new Event("resize"));
+    const first = keys();
+    late = false;
+    await new Promise((ok) => setTimeout(ok, 500));
+    const then = keys();
+    delete (v as { height?: number }).height;
+    return { first, then };
+  });
+  expect(lag).toMatchObject({ first: "420px", then: "0px" });
   // A room has a box and rows of its own.
-  await p.setViewportSize({ width: 390, height: 780 });
   await pick(p, "Which chat", "Knob arm");
   await box(p).fill(long);
   await p.getByTestId("room").getByLabel("Attach files").setInputFiles(png);

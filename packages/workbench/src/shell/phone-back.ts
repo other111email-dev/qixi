@@ -14,7 +14,7 @@ export function usePhoneBack(at: string | undefined, o: { restoring: boolean; sh
   now.current = { at, ...o };
   useEffect(() => {
     if (!at) return;
-    // A moment notedr: on the way to a window another may be in front for an instant.
+    // A moment later: on the way to a window another may be in front for an instant.
     let noted = false;
     const note = () => {
       if (noted) return;

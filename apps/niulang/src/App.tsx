@@ -34,7 +34,7 @@ import { KeymapCtx, NIULANG_APP_ACTIONS, NiulangHotkeys, niulangKeys, useKeymap,
 import { tabInkKeep } from "./ink-unsaved.ts";
 import { kbInkStore, type KbInkEvents, kbWhiteboardStore, type KbCall, whiteboardItem } from "./stores.ts";
 import { NiulangSettingsCtx, SettingsPanel } from "./settings.tsx";
-import { applyViewCube, connectionLost, followPointing, looksOnly, justReloaded, lazyPanel, narrowWindow, PeopleHere, TaskHere, phoneSide, popOut, usePhoneLayout, useConnectionLost, usePeopleHere, watchLine, watchTyping } from "@qixi/workbench";
+import { applyViewCube, connectionLost, followPointing, looksOnly, justReloaded, lazyPanel, narrowWindow, PeopleHere, TaskHere, phoneDock, phoneSide, popOut, usePhoneLayout, useConnectionLost, usePeopleHere, watchLine, watchTyping } from "@qixi/workbench";
 // Windows whose code loads the first time they open (batch 41 p2, F20): the library (its own 3D previews) and the
 // Knowledge window; the sketcher and the Drawing window since batch 44.
 const LibraryPanel = lazyPanel(() => import("./library-panel.tsx"), "LibraryPanel");
@@ -286,6 +286,8 @@ function Connected({ client, me, theme }: { client: NiulangClient; me: Actor; th
       const a = api.current;
       if (!a) return;
       const cell = (e as CustomEvent<string | undefined>).detail;
+      // A phone has no Close: the one not seen for longest makes room.
+      if (narrowWindow() && VIEW_IDS.every((v) => a.getPanel(v))) phoneDock.oldest(isViewId)?.api.close();
       const i = VIEW_IDS.findIndex((v) => !a.getPanel(v));
       if (i < 0) return slotsRef.current[0]!.setError("Four 3D windows are open: close one first (or pick another cell in a window's cell pill).");
       const slot = slotsRef.current[i]!;
