@@ -842,6 +842,7 @@ kbd { font-family: "DejaVu Sans Mono", ui-monospace, monospace; font-size: 12px;
 :root[data-phone]:not([data-phone-chat]) .phone-foot .room-msg .room-more { display: none; }
 :root[data-phone]:not([data-phone-chat]) .phone-foot .chat-list > .chat-thinking { display: block; padding: 4px 12px; border-radius: 14px; background: var(--bar); border: 1px solid var(--border); }
 :root[data-phone]:not([data-phone-chat]) .phone-foot .chat-list > .chat-instead { display: flex; pointer-events: auto; }
+.phone-foot .chat-thinking .chat-actions { pointer-events: auto; } .phone-foot .chat-thinking .mini { min-height: 40px; }
 /* A question waits for an answer: whole, with its buttons, also while the talk is hidden or another room is written to. */
 :root[data-phone]:not([data-phone-chat]) .phone-foot .chat-list > .chat-permission:not(.done) { display: flex; pointer-events: auto; box-sizing: border-box; width: 100%; max-width: 420px; max-height: 50dvh; overflow-y: auto; margin: 0; background: var(--bar); box-shadow: var(--shadow); }
 :root[data-phone]:not([data-phone-chat]) .phone-foot .chat-list > .room-msg:has(.chat-permission) { display: block !important; max-height: 50dvh; overflow-y: auto; pointer-events: auto; }

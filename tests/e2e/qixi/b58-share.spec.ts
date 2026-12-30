@@ -59,7 +59,7 @@ test("before signing in it waits on the phone; after it, one question, and the p
   await expect(asks(p)).toHaveCount(0);
   await expect(p.locator(".chat-frame img, .phone-foot img").first()).toBeVisible();
   await expect(p.locator(".msg-user")).toHaveCount(0);
-  expect(await kept(p)).toEqual(["/share/who"]);
+  await expect.poll(() => kept(p)).toEqual(["/share/who"]);
   await p.reload();
   await expect(p.locator(".phone-foot")).toBeVisible({ timeout: 60_000 });
   await expect(asks(p)).toHaveCount(0);
@@ -69,7 +69,7 @@ test("before signing in it waits on the phone; after it, one question, and the p
   await expect(asks(p)).toContainText("notes.csv", { timeout: 60_000 });
   await expect(asks(p).getByRole("button", { name: "In the chat message" })).toHaveCount(0);
   await asks(p).getByRole("button", { name: "Leave it" }).click();
-  expect(await kept(p)).toEqual(["/share/who"]);
+  await expect.poll(() => kept(p)).toEqual(["/share/who"]);
 
   // Signed out: nothing waits for the next person.
   await share(p, [{ name: "mine.png", type: "image/png" }]);

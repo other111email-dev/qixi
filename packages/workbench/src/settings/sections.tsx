@@ -522,7 +522,8 @@ export function sharedSections(o: SharedSectionsOptions, extra: { after: string;
     { id: "agents", title: "Agents", words: ["agent", "design changes", "auto", "propose", "manual", "claude code", "mode", "ask", "accept edits", "plan", "permission", "allow", "always", "folder"], render: () => <AgentsSection o={o} /> },
     { id: "hotkeys", title: "Hotkeys", words: ["keys", "keyboard", "shortcuts", "bindings", "rebind", "key strip", "strip", "find a command"], render: () => <HotkeysSection o={o} /> },
     { id: "display", title: "Display", words: ["theme", "dark", "light", "colours", "colors", "look", "ink", "drawings", "agents", "page", "selection", "lasso", "box", "info panel", "fields", "grid", "background", "dots"], render: () => <DisplaySection o={o} /> },
-    { id: "notices", title: "Notifications", words: ["notifications", "notify", "push", "tell me", "ready", "phone", "lock screen", "alert", "sound", "calls", "off"], render: () => <NoticesSection /> },
+    // Notifications go to somebody who signed in (Q0260): elsewhere there is nothing to set.
+    ...(o.client.hello.access?.via === "device" ? [{ id: "notices", title: "Notifications", words: ["notifications", "notify", "push", "tell me", "ready", "phone", "lock screen", "alert", "sound", "calls", "off"], render: () => <NoticesSection /> }] : []),
     { id: "companion", title: "Companion", words: ["breaks", "timer", "night", "sleep", "weather", "sky", "roam", "animation", "seasons", "hemisphere", "pet"], render: () => <CompanionSection o={o} /> },
     { id: "kb", title: "Knowledge base", words: ["kb", "path", "folder", "knowledge base", "who", "me", "role", "engineer", "technician", "user"], render: () => <KbSection o={o} /> },
     // On a server with several (Q0117): the ones the person is in.
