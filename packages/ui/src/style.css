@@ -859,7 +859,7 @@ kbd { font-family: "DejaVu Sans Mono", ui-monospace, monospace; font-size: 12px;
 .phone-foot:not([data-tucked]):not(:has(.chat:not([hidden]) .chat-list > :is(.msg-user, .room-msg, .chat-card, .msg-error, :has(> .msg-ai), :has(> .msg-error), :has(> .msg-info.md)))) .phone-talk { display: none; }
 /* The Chat as the window seen (Q0280): the same foot over the whole page, its row of tools, its line and its menus where they are for
    every window. The box is in the chat, so there is one: it leaves room for what stands above and beside it (--line, --to, --tools: PhoneFoot.tsx). */
-:root:is([data-phone-chat], [data-phone-files]) .app .dock { visibility: hidden; }
+:root[data-phone-over] .app .dock { visibility: hidden; }
 :root[data-phone-chat] .phone-foot { --under: calc(4px + max(env(safe-area-inset-bottom), var(--phone-keys, 0px))); left: 0; right: 0; top: 0; bottom: 0; max-height: none; box-sizing: border-box; flex-flow: column nowrap; align-items: stretch; gap: 0; padding: calc(4px + env(safe-area-inset-top)) calc(var(--foot-r) + env(safe-area-inset-right)) var(--under) calc(var(--foot-l) + env(safe-area-inset-left)); pointer-events: auto; background: var(--bar); }
 :root[data-phone-chat] .phone-foot > .phone-talk { display: none; }
 :root[data-phone-chat] .phone-foot > :is(.phone-tools, .phone-sheet, .phone-to) { position: absolute; z-index: 40; left: calc(var(--foot-l) + env(safe-area-inset-left)); }
@@ -914,6 +914,42 @@ kbd { font-family: "DejaVu Sans Mono", ui-monospace, monospace; font-size: 12px;
   :root[data-phone-chat] .phone-foot .chat-input { margin: 5px 0 0 calc(var(--tools, 0px) + var(--to, 0px)); }
   :root[data-phone-chat] .phone-foot[data-tasks] .phone-chat, :root[data-phone-chat] .phone-foot .chat:has(> .room-readonly) { padding-bottom: calc(var(--row) + 5px); }
 }
+
+/* Two windows where there is room (Q0281; shell/phone-places.ts says when): --first is where the first ends. The bar and the chat's line
+   stay as they are, under both. */
+:root[data-phone-two] { --high: calc(100dvh - var(--foot) - env(safe-area-inset-bottom)); --head: 46px; }
+:root[data-phone-two="beside"] { --first: calc(100vw * var(--cut)); --second: calc(100vw - var(--first)); }
+:root[data-phone-two="above"] { --first: calc(var(--high) * var(--cut)); --second: calc(var(--high) - var(--first)); }
+/* The dock beside the Chat or the files gives them their place. */
+:root[data-phone-two="beside"]:is([data-phone-chat="1"], [data-phone-files="1"]) .app .body { margin-right: var(--second); }
+:root[data-phone-two="beside"]:is([data-phone-chat="0"], [data-phone-files="0"]) .app .body { margin-left: var(--first); }
+:root[data-phone-two="above"]:is([data-phone-chat="1"], [data-phone-files="1"]) .app .body { margin-bottom: var(--second); }
+:root[data-phone-two="above"]:is([data-phone-chat="0"], [data-phone-files="0"]) .app .body { margin-top: var(--first); }
+:root[data-phone-two="beside"][data-phone-files="0"] .phone-files { right: var(--second); } :root[data-phone-two="beside"][data-phone-files="1"] .phone-files { left: var(--first); }
+:root[data-phone-two="above"][data-phone-files="0"] .phone-files { bottom: calc(var(--foot) + env(safe-area-inset-bottom) + var(--second)); } :root[data-phone-two="above"][data-phone-files="1"] .phone-files { top: var(--first); padding-top: 0; }
+:root[data-phone-two] .phone-files { padding-top: 0; }
+/* Each says what it is; the one in use has the colour. */
+:root[data-phone-two] .zh-dock .dv-groupview > .dv-tabs-and-actions-container { display: flex; padding: 0; height: var(--head); background: var(--bar); } :root[data-phone-two] .zh-dock .dv-tabs-and-actions-container > :not(.phone-place) { display: none; }
+.phone-place { flex: 1; min-width: 0; box-sizing: border-box; height: var(--head); display: flex; align-items: center; gap: 8px; padding: 3px 8px 3px 14px; border-bottom: 1px solid var(--border); background: var(--bar); font-size: 14px; } .phone-files > .phone-place { flex: none; margin: 0 -8px 6px; }
+.phone-place > b, .phone-place > .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; } .phone-place.used { border-bottom-color: var(--accent); }
+.chip.phone-only { margin-left: auto; flex: none; min-height: 40px; padding: 3px 12px; font-size: 13px; } .phone-tasks + .phone-only { margin-left: 0; }
+.phone-sheet .chip[aria-current="true"] { font-weight: 600; box-shadow: inset 0 0 0 1px var(--accent); }
+.phone-divider { position: fixed; z-index: 1401; touch-action: none; display: flex; align-items: center; justify-content: center; } .phone-divider::after { content: ""; border-radius: 9px; background: var(--border); }
+:root[data-phone-two="beside"] .phone-divider { left: calc(var(--first) - 12px); width: 24px; top: var(--head); height: calc(var(--high) - var(--head)); cursor: col-resize; } :root[data-phone-two="beside"] .phone-divider::after { width: 5px; height: 56px; }
+:root[data-phone-two="above"] .phone-divider { top: calc(var(--first) - 12px); height: 24px; left: 30%; width: 40%; cursor: row-resize; } :root[data-phone-two="above"] .phone-divider::after { height: 5px; width: 56px; }
+.phone-divider:is(:active, :focus-visible)::after { background: var(--accent); }
+/* The Chat in one of two places: its talk is there, its box where it always is, at the bottom of the page. */
+:root[data-phone-two][data-phone-chat] .phone-foot { background: none; pointer-events: none; padding-top: 0; }
+:root[data-phone-two] .phone-foot > :is(.phone-chat-head, .phone-chat, .phone-lost) { background: var(--bar); pointer-events: auto; box-sizing: border-box; } :root[data-phone-two] .phone-chat-head { height: var(--head); padding: 0 8px; border-bottom: 1px solid var(--border); } :root[data-phone-two] .phone-chat-head.used { border-bottom-color: var(--accent); }
+:root[data-phone-two] .phone-foot > .phone-chat { padding: 0 6px; margin-bottom: calc(var(--foot) - 4px - var(--phone-keys, 0px)); }
+:root[data-phone-two][data-phone-chat] .phone-foot :is(.chat, .chat-frame) { position: static; } :root[data-phone-two][data-phone-chat] .phone-foot .chat-frame > .chat { position: static; }
+:root[data-phone-two][data-phone-chat] .phone-foot .chat-input { position: absolute; left: calc(var(--foot-l) + env(safe-area-inset-left) + var(--to, 0px)); right: calc(var(--foot-r) + env(safe-area-inset-right)); bottom: var(--under); margin: 0; }
+:root[data-phone-two][data-phone-chat] .phone-foot[data-tasks] .phone-chat { padding-bottom: 0; }
+:root[data-phone-two="beside"][data-phone-chat="1"] .phone-foot > :is(.phone-chat-head, .phone-chat, .phone-lost) { margin-left: calc(var(--first) - var(--foot-l)); margin-right: calc(-1 * var(--foot-r)); }
+:root[data-phone-two="beside"][data-phone-chat="0"] .phone-foot > :is(.phone-chat-head, .phone-chat, .phone-lost) { margin-right: calc(var(--second) - var(--foot-r)); margin-left: calc(-1 * var(--foot-l)); }
+:root[data-phone-two="above"] .phone-foot > :is(.phone-chat-head, .phone-chat, .phone-lost) { margin-left: calc(-1 * var(--foot-l)); margin-right: calc(-1 * var(--foot-r)); }
+:root[data-phone-two="above"][data-phone-chat="1"] .phone-chat-head { margin-top: var(--first); }
+:root[data-phone-two="above"][data-phone-chat="0"] .phone-foot > .phone-chat { margin-bottom: calc(var(--foot) - 4px + var(--second) - var(--phone-keys, 0px)); }
 
 /* Import / export wizards for other tools (D0054) */
 .interop { max-width: 640px; display: flex; flex-direction: column; gap: 10px; }

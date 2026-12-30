@@ -20,6 +20,7 @@
     "./ai-programs": "./src/ai/programs.ts",
     "./backups": "./src/backups/download.ts",
     "./gate": "./src/access/gate.ts",
+    "./connect-offer": "./src/connect/offer.ts",
     "./page": "./src/access/page.ts",
     "./sign-in-with": "./src/access/services.ts",
     "./forget": "./src/access/forget.ts",

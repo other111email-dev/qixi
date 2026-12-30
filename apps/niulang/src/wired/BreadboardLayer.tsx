@@ -500,7 +500,7 @@ export function BreadboardLayer({ host, built, width, inside: first }: { host: R
   useEffect(() => {
     if (inside) return;
     const off = () => (does.current.mine ? false : "Press Play first");
-    const def = (id: string, title: string, short: string, key: string, run: () => void, disabled: () => string | false | undefined = off) => ({ id: `wired.${id}`, title, short, key, where: "Breadboard", kind: "view" as const, strip: id === "fit" ? [RUNS, STILL] : [RUNS], disabled, run });
+    const def = (id: string, title: string, short: string, key: string, run: () => void, disabled: () => string | false | undefined = off) => ({ id: `wired.${id}`, title, short, key, where: "Breadboard", kind: "view" as const, again: id === "step" || id === "back", strip: id === "fit" ? [RUNS, STILL] : [RUNS], disabled, run });
     return registerCommands([
       def("play", "Play or pause the run, in every window", "Play / Pause", "space", () => void does.current.play(), () => does.current.why),
       def("step", "To the next line of the program", "Step", "s", () => void does.current.go({ do: "step" })),

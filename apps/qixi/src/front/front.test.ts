@@ -28,7 +28,7 @@ const top = mkdtempSync(join(tmpdir(), "qixi-several-"));
 const o = { config: join(top, "config"), shared: join(top, "kb"), dir: join(top, "kbs") };
 const dist = { zhinu: join(top, "dist-z"), niulang: join(top, "dist-n") };
 const env = {
-  ...process.env, QIXI_NODE: "source", QIXI_SERVER: "1", QIXI_PUBLIC_URL: ORIGIN, QIXI_SIGN_IN: "1", ZHINU_CACHE_DIR: join(top, "cache"), HOME: join(top, "home"), ZHINU_KB: o.shared, ZHINU_CONFIG_DIR: o.config,
+  ...process.env, QIXI_NODE: "source", QIXI_SERVER: "1", QIXI_PUBLIC_URL: ORIGIN, QIXI_SIGN_IN: "1", QIXI_CONNECT_FOR: "Mei", ZHINU_CACHE_DIR: join(top, "cache"), HOME: join(top, "home"), ZHINU_KB: o.shared, ZHINU_CONFIG_DIR: o.config,
   QIXI_DIST_ZHINU: dist.zhinu, QIXI_DIST_NIULANG: dist.niulang,
 };
 /** The made-up answer: by knowledge base. */
@@ -562,6 +562,45 @@ describe("one person's request is never the start of another's", () => {
     // The value that looks like a name isn't one.
     expect(of("x", "content-length")).toBe("none");
   });
+});
+
+describe("a person's own computer (Q0270)", () => {
+  it("is known to the process from its first request on, and a list that can't be read doesn't end it", async () => {
+    process.env["QIXI_CONNECT_FOR"] = "Mei";
+    const post = (path: string, body: object, secret?: string, ms = 5000) => new Promise<{ status: number; body: string }>((ok) => {
+      const b = JSON.stringify(body), r = request({ host: "127.0.0.1", port: f.port, path: `/k/${mei.id}${path}`, method: "POST", agent: false, headers: { ...PROXY, "content-type": "application/json", "content-length": String(b.length), ...(secret ? { authorization: `Bearer ${secret}` } : {}) } }, (res) => {
+        let t = "";
+        res.on("data", (d) => (t += d)).on("end", () => ok({ status: res.statusCode!, body: t }));
+      });
+      const late = setTimeout(() => (ok({ status: 0, body: "held" }), r.destroy()), ms);
+      r.on("error", () => clearTimeout(late)).on("close", () => clearTimeout(late)).end(b);
+    });
+    const c = await page(mei.id, "Mei"), store = new AccessStore(o.config);
+    store.several = true;
+    try {
+      const { code } = store.setupCode("Mei", store.byToken(cookie["Mei"]!.split("=")[1]!)!.device, true);
+      const p = JSON.parse((await post("/computer/pair", { v: 1, code, name: "Laptop" })).body) as { link: string };
+      const next = (ms?: number) => post("/computer/next", { v: 1, run: "r1", program: "1", ais: [{ ai: "codex", state: "ready" }], jobs: [] }, p.link, ms);
+      // At once: nothing else has told the process of it.
+      expect(await next(1500)).toEqual({ status: 0, body: "held" });
+      expect((await c.call("ai.mine", {})).connect).toMatchObject({ has: true });
+      const was = belongs[mei.id];
+      Object.defineProperty(belongs, mei.id, { configurable: true, enumerable: true, get: () => { throw new Error("not readable"); } });
+      try {
+        expect((await next()).status).toBe(503);
+      } finally {
+        Object.defineProperty(belongs, mei.id, { configurable: true, enumerable: true, writable: true, value: was });
+      }
+      await c.call("ai.choose", { choice: "connect" });
+      const held = next(9000);
+      await expect.poll(async () => (await c.call("ai.mine", {})).ready, { timeout: 5000 }).toBe(true);
+      await c.call("chat.send", { text: "hello" });
+      expect(JSON.parse((await held).body)).toMatchObject({ jobs: [{ text: "hello", ai: "codex" }] });
+    } finally {
+      c.close();
+      delete process.env["QIXI_CONNECT_FOR"];
+    }
+  }, 60_000);
 });
 
 describe("a process that doesn't get ready", () => {

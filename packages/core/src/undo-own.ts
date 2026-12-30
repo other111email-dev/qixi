@@ -21,6 +21,7 @@ import { applyPatches, type Draft } from "immer";
 import type { Transaction } from "./engine.ts";
 import type { Point, Project, SheetDoc } from "./model.ts";
 import { pinPoints } from "./junctions.ts";
+import { defaultLibraries } from "./library-stack.ts";
 
 /** One step of a path: a property name, or the element of a keyed array with this key. */
 export type Seg = string | { key: string };
@@ -206,12 +207,32 @@ export interface Blame {
   seqs: number[];
 }
 
+/** The table as a part's first line made it: the default one, with that line. */
+function broughtTable(v: unknown): v is Record<string, unknown> {
+  return isObj(v) && isObj(v.bindings) && Object.keys(v.bindings).length > 0 && equal({ ...v, bindings: {} }, defaultLibraries());
+}
+
+/**
+ * What a first placement brings along and later ones use too (Qixi Q0210): the cell's library table goes back as this
+ * part's line in it, once others have theirs there (a table whose stack or style was chosen is that choice, and goes back
+ * whole or is refused), and a symbol stays in the sheet while another part is drawn with it.
+ */
+function shared(units: Unit[], current: Project): Unit[] {
+  return units.flatMap((u) => {
+    const [a, sheet] = u.path;
+    if (a === "libraries" && u.path.length === 1 && u.before === undefined && broughtTable(u.after) && current.libraries && !equal(current.libraries, u.after)) return diff({ ...u.after, bindings: {} }, u.after, u.path);
+    if (a !== "sheets" || typeof sheet !== "string" || u.before !== undefined || u.path.at(-2) !== "libSymbols") return [u];
+    const id = u.path.at(-1), going = new Set(units.flatMap((x) => (x.path.length === 4 && x.path[1] === sheet && x.path[2] === "symbols" && x.after !== undefined && x.before === undefined ? [segText(x.path[3]!)] : [])));
+    return current.sheets[sheet]?.symbols.some((s) => s.libId === id && !going.has(keyOf(s))) ? [] : [u];
+  });
+}
+
 /**
  * What reverting transaction `seq` needs: its units, and the later transactions it collides with
  * (their changes sit on places it changed, or their wires end on pins it moves).
  */
 export function plan(log: readonly Transaction[], at: (k: number) => Project, seq: number, current: Project): { units: Unit[]; blame: number[] } {
-  const units = diff(at(seq - 1), at(seq));
+  const units = shared(diff(at(seq - 1), at(seq)), current);
   const blame = new Set<number>();
   const later = (k: number) => diff(at(k - 1), at(k));
   const laterUnits = new Map<number, Unit[]>();

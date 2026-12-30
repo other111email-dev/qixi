@@ -149,6 +149,7 @@ export * from "./kbs-protocol.ts";
 export * from "./shared-server.ts";
 export * from "./backup-protocol.ts";
 export * from "./ai-protocol.ts";
+export * from "./connect-protocol.ts";
 export * from "./server-protocol.ts";
 export * from "./people-protocol.ts";
 export * from "./open-protocol.ts";

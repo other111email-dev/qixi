@@ -122,6 +122,8 @@ import { compareConnectivity, toSimpleNets, exportNetlist, importAltium, importK
 import { isAbsolute, join } from "node:path";
 import { AiHost } from "./ai/host.ts";
 import { programHandlers } from "./ai/programs.ts";
+import { ConnectHost } from "./connect/host.ts";
+import { connectFor } from "./connect/offer.ts";
 import { ServerPage } from "./server-page.ts";
 import { backupFolder, backupsState } from "./backups/folder.ts";
 import { ChatHost, type ChatRoute, checkAttachments, readAttachment, saveAttachments, sentTo } from "./chat.ts";
@@ -615,6 +617,10 @@ function folderStamp(dir: string, keep: (name: string) => boolean = () => true):
   return `${newest}/${n}`;
 }
 
+/** An opened cell's own mark: its change numbers mean something only with it (Qixi Q0210). */
+const openings = new WeakMap<Engine, string>();
+const openingOf = (e: Engine): string => openings.get(e) ?? (openings.set(e, randomUUID()), openings.get(e)!);
+
 export class Session {
   private clients = new Map<string, Client>();
   private presence = new Map<string, Presence>();
@@ -1051,6 +1057,8 @@ export class Session {
   }
   /** Shared rooms in the Chat window (Q0122). */
   private rooms?: Rooms;
+  /** People's own computers whose AI answers in their chats (Q0270). */
+  readonly connected: ConnectHost;
   /** A request with a watch token (Q0124); without rooms there is none that is right. */
   watching(res: ServerResponse, token: string): void {
     if (this.rooms) this.rooms.watches.answer(res, token);
@@ -1615,13 +1623,22 @@ export class Session {
       this.connect(ws, { inProcess: true, ...(c.access ? { access: c.access } : {}) });
     });
     this.chat.dropped = (win) => this.ai.forget(win);
+    this.connected = new ConnectHost({
+      person: (link) => (this.gate?.signIn && this.gate.store.isComputer(link) ? this.gate.standing({ via: "key", device: link })?.person : undefined),
+      offered: connectFor(),
+      has: (person) => !!this.gate?.store.programs(person).some((p) => p.computer),
+      changed: (person) => {
+        for (const c of this.clients.values()) if (!c.info.inProcess && c.actor?.kind === "human" && samePerson(c.actor.id, person)) this.send(c, { event: "ai", data: null });
+      },
+    });
     this.ai = new AiHost({
+      connect: this.connected,
       configDir: opts.configDir ?? process.env.ZHINU_CONFIG_DIR ?? join(homedir(), ".config", "zhinu"),
       box: opts.parts?.secretBox,
       window: (id) => {
         const c = this.clients.get(id), now = c && this.standing(c);
         const person = now?.person ?? (c?.actor?.kind === "human" ? c.actor.id : undefined);
-        return c && now && person !== undefined && !c.info.inProcess ? { id, person, level: now.level, device: c.access?.device, who: this.gate?.signIn ? this.named(c, person) : undefined } : undefined;
+        return c && now && person !== undefined && !c.info.inProcess ? { id, person, level: now.level, device: c.access?.device, browser: c.access?.via === "device" && !c.access.device?.startsWith("app-") && !!this.gate?.store.mayAnswer(c.access.device!), who: this.gate?.signIn ? this.named(c, person) : undefined } : undefined;
       },
       people: () => {
         // Without sign-in the list says nothing about who is here; the app's own window isn't on it (store.ts).
@@ -1949,6 +1966,7 @@ export class Session {
       console.error(`Qixi: couldn't end what people who left had going on: ${(e as Error).message}`);
     }
     this.forgetRemoved();
+    this.connected.look();
     try {
       this.ai.prune((id) => !!this.gate?.store.byDevice(id));
     } catch (e) {
@@ -2310,7 +2328,11 @@ export class Session {
     if (to === from) return;
     this.opened.delete(from);
     if (this.recent === from) this.recent = undefined;
-    for (const c of this.clients.values()) if (c.designId === from && c.actor) void Promise.resolve(this.handlers["cell.open"]({ id: to }, c as Client & { actor: Actor })).catch(() => undefined);
+    for (const c of this.clients.values()) if (c.designId === from && c.actor) {
+      // The cell they have open goes on, so what a page holds for it stays (its Chat window, half a message's place); then it is read anew.
+      this.send(c, { event: "cellId", data: { from, to } });
+      void Promise.resolve(this.handlers["cell.open"]({ id: to }, c as Client & { actor: Actor })).catch(() => undefined);
+    }
   }
 
   private place(od: OpenDesign, to: string): void {
@@ -2840,6 +2862,7 @@ export class Session {
     this.labHost?.close();
     this.sharedLab?.close();
     this.rooms?.close("away");
+    this.connected.close();
     this.tasks?.close();
     this.features.close();
     this.sharedLibrary.close();
@@ -3425,6 +3448,20 @@ export class Session {
     if (shown?.window === false) for (const c of this.windowsOf(person)) this.send(c, { event: "agentMade", data: { cell, title, by: client.actor } });
   }
 
+  /**
+   * A chat's agent made a part: it opens in 3D in the window it was asked in, as `create_cell` opens a schematic there, and
+   * is in the Workspace (Q0210). Not for a program outside the page, which may be busy while the person does something
+   * else (Q0121). Answers what to add to the tool's words.
+   */
+  private showMade(client: Client & { actor: Actor }, id: string): string {
+    const page = client.follow ? this.leaderOf(client) : undefined, cell = this.cellsNow().find((c) => c.id === id);
+    if (!cell || !client.follow) return "";
+    if (!page || page.actor?.kind !== "human" || (page.app && page.app !== "zhinu")) return `\nNot opened for the person: ${cell.title} is in the knowledge base, no page of theirs could show it by itself.`;
+    this.madeByAgent(client, cell.id, cell.title, undefined);
+    this.send(page, { event: "tab", data: { tab: "3d", cell: cell.id, title: cell.title, by: client.actor } });
+    return `\nOpened in the person's 3D window: ${cell.title}.`;
+  }
+
   /** The person's own pages, without the connections of single windows inside them (D0456). */
   private windowsOf = (person: string): Client[] => [...this.clients.values()].filter((c) => !c.scoped && this.windowOf(c, person));
 
@@ -3828,12 +3865,12 @@ export class Session {
     return key;
   }
 
-  private undoRedo(kind: "undo" | "redo", actor: Actor, anyway: boolean): UndoReply | null {
+  private undoRedo(kind: "undo" | "redo", actor: Actor, anyway: boolean, runs: { opening: string; first: number; last: number }[] = []): UndoReply | null {
     const e = this.requireEngine();
     try {
-      const r = kind === "undo" ? e.undo(actor, { anyway }) : e.redo(actor, { anyway });
-      if (!r) return null;
-      return { seq: r.txn.seq, note: undoNote(kind, r.undone, actor), undone: r.undone.map((u) => ({ seq: u.seq, who: shortActor(u.actor, actor), changes: u.changes })) };
+      const did = e.replayRun(actor, kind, runs.filter((r) => r.opening === openingOf(e)), { anyway }), last = did.at(-1), undone = did.flatMap((r) => r.undone);
+      if (!last) return null;
+      return { seq: last.txn.seq, ...(did.length > 1 ? { run: { first: did[0]!.txn.seq, last: last.txn.seq } } : {}), note: undoNote(kind, undone, actor), undone: undone.map((u) => ({ seq: u.seq, who: shortActor(u.actor, actor), changes: u.changes })) };
     } catch (x) {
       if (!(x instanceof UndoRefused)) throw x;
       return { refused: x.message, blocking: x.blocking.map((u) => ({ seq: u.seq, who: shortActor(u.actor, actor), changes: u.changes })) };
@@ -4891,7 +4928,7 @@ export class Session {
       const s = share ? shareLibSymbols(this.engine.state) : undefined;
       const project = s?.project ?? this.engine.state;
       const saveProblem = this.saveNote(this.od);
-      return { designId: this.design.id, ...(saveProblem ? { saveProblem } : {}), project: client.lean ? leanProject(project) : project, seq: this.engine.log.length, ...(client.lean ? { lean: true } : {}), ...(s ? { libSymbols: s.libSymbols } : {}) };
+      return { designId: this.design.id, ...(saveProblem ? { saveProblem } : {}), project: client.lean ? leanProject(project) : project, seq: this.engine.log.length, opening: openingOf(this.engine), ...(client.lean ? { lean: true } : {}), ...(s ? { libSymbols: s.libSymbols } : {}) };
     },
     "source.get": ({ file }) => {
       const text = this.sources.get(file);
@@ -5112,8 +5149,8 @@ export class Session {
       }
     },
     // Your own changes, with a note on what it undid; refused, with why, when someone's later change sits on it (D0362).
-    undo: (p, client) => this.undoRedo("undo", client.actor, p?.anyway === true),
-    redo: (p, client) => this.undoRedo("redo", client.actor, p?.anyway === true),
+    undo: (p, client) => this.undoRedo("undo", client.actor, p?.anyway === true, p?.runs),
+    redo: (p, client) => this.undoRedo("redo", client.actor, p?.anyway === true, p?.runs),
     // Remove the cell's schematic (batch 28 e5, D0489): every page cleared and the extra pages gone, one undo step.
     "schematic.remove": ({ why, confirm }, client) => {
       const e = this.requireEngine();
@@ -5883,7 +5920,8 @@ export class Session {
       const line = focusLine(where, last);
       const told = this.chat.hasConversation(client.id) ? this.chatFocusSent.get(client.id) : undefined;
       const switched = !!last && !!placeKey(last) && !!placeKey(where) && placeKey(last) !== placeKey(where);
-      const modelText = line && (base !== told || switched) ? `${line}\n\n${text}` : text;
+      // To the AI on their own computer only what they typed (Q0270).
+      const modelText = !ai.own && line && (base !== told || switched) ? `${line}\n\n${text}` : text;
       const whereSaved = { ...(where.design ? { design: where.design } : {}), ...(where.item ? { item: where.item } : {}), ...(where.place ? { place: where.place } : {}), ...(where.window ? { window: where.window } : {}) };
       const recap = history.slice(-8).map((x) => `${x.by}: ${x.question}${(x.attachments ?? []).map((t) => (t.text ? ` [showed: ${t.text}]` : "")).join("")}\nAssistant: ${x.answer.slice(0, 600)}`).join("\n\n").slice(-4000);
       // Stats and wires for the session map (D0078): no content, only that something passed.
@@ -5896,7 +5934,7 @@ export class Session {
       this.chat.send(client.id, client.actor, modelText, (data) => {
         this.send(client, { event: "chat", data });
         if (data.type === "tool_call") this.map.pulse("model:chat.cmd->agent:chat.in");
-        if (data.type === "error") failed = data.text;
+        if (data.type === "error") failed = ai.own ? "Their computer gave no answer" : data.text; // what a program on somebody's computer says is theirs alone (Q0270)
         if (data.type === "info" && /can't see images/.test(data.text)) this.map.visionRefused(statKey);
         if (data.type === "done") this.map.turn(statKey, Date.now() - started, failed);
         if (data.type === "text") answer.push(data.text);
@@ -6220,9 +6258,10 @@ export class Session {
         call: (m, p) => this.invoke(client, m, p) as never,
         project: async () => this.as(client, () => this.engine?.state),
       };
+      const at = parsed.data as { cell?: unknown; item?: unknown }, cell = at.cell ?? at.item, fresh = typeof cell === "string" && client.actor.kind === "agent" && !this.cellsNow().some((c) => c.id === cell);
       try {
         const out = await t.run(parsed.data as never, ctx);
-        const text = typeof out === "string" ? out : out.text;
+        const text = (typeof out === "string" ? out : out.text) + (fresh ? this.showMade(client, cell) : "");
         return { text: note ? `${note}\n${text}` : text, isError: false }; // host add-ons' tools return words (pictures: D0308 core tools only)
       } catch (e) {
         return { text: `Error: ${(e as Error).message}`, isError: true };

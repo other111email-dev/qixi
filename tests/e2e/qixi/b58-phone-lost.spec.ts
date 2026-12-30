@@ -412,6 +412,10 @@ test("whatever stands over the box in the Chat window, a finger at Send hits Sen
   await each("own chat");
 
   // Turned upright again, and the rows gone: everything is where it was, each time.
+  // The scale is set to 1 here first: on GitHub the page was now and then left zoomed in after setViewportSize (1.1736, which is 390/360 twice,
+  // and 5, Chromium's largest). On the laptop 40 turns gave 1 each time and nothing wider than the phone, so it is taken for the emulation's; a
+  // page that is too wide is looked for by itself.
+  const cdp = await p.context().newCDPSession(p), zoom = (pageScaleFactor: number) => cdp.send("Emulation.setPageScaleFactor", { pageScaleFactor });
   for (let i = 0; i < 5; i++) {
     await p.setViewportSize({ width: 780, height: 360 });
     await put(KINDS);
@@ -419,8 +423,10 @@ test("whatever stands over the box in the Chat window, a finger at Send hits Sen
     await put([]);
     await p.setViewportSize({ width: 390, height: 780 });
     await expect(async () => {
-      const at = await p.evaluate(() => ({ keys: document.documentElement.style.getPropertyValue("--phone-keys"), under: innerHeight - document.querySelector(".phone-to")!.getBoundingClientRect().bottom, page: `${innerWidth}x${innerHeight} at ${visualViewport!.scale}` }));
+      await zoom(1);
+      const at = await p.evaluate(() => ({ wide: document.documentElement.scrollWidth, keys: document.documentElement.style.getPropertyValue("--phone-keys"), under: innerHeight - document.querySelector(".phone-to")!.getBoundingClientRect().bottom, page: `${innerWidth}x${innerHeight} at ${visualViewport!.scale}` }));
       expect(at.page, "the page is as wide as the phone").toBe("390x780 at 1");
+      expect(at.wide, "nothing is wider than the phone").toBeLessThanOrEqual(390); // not innerWidth, which grows with it
       expect(at.keys, "no keyboard is there").toBe("0px");
       expect(at.under).toBeLessThan(12);
     }).toPass({ timeout: 3000 });
@@ -430,6 +436,47 @@ test("whatever stands over the box in the Chat window, a finger at Send hits Sen
     await expect(sheet(p)).toHaveCount(0);
     await free("own chat, turned upright", true, [[390, 780]]);
   }
+  // What that looks for is seen: something 500 px wide.
+  const wide = await p.evaluate(async () => {
+    const e = document.body.appendChild(document.createElement("div"));
+    e.style.cssText = "position: absolute; top: 0; left: 0; width: 500px; height: 10px";
+    await new Promise((ok) => setTimeout(ok, 300));
+    const w = document.documentElement.scrollWidth;
+    e.remove();
+    return w;
+  });
+  expect(wide).toBeGreaterThan(390);
+  // Zoomed in by two fingers and moved to a button: no keyboard is taken to be there, and a finger hits what it is on (it is noted, not done).
+  const TOUCH = ["touchstart", "touchend", "pointerdown", "pointerup", "mousedown", "mouseup", "click"];
+  for (const scale of [1.17, 3]) for (const [name, q] of Object.entries({ Send: ".chat-send", "the box": ".chat-input textarea", "which AI": ".phone-to", Draw: ".phone-tools .draw-toggle", "take out": ".chat-attach button.close" })) {
+    await zoom(scale);
+    await expect.poll(() => p.evaluate(() => visualViewport!.scale)).toBeCloseTo(scale, 2);
+    const where = () => p.evaluate((css) => {
+      const e = [...document.querySelectorAll<HTMLElement>(`.phone-foot ${css}`)].find((x) => x.offsetWidth)!, v = visualViewport!, r = e.getBoundingClientRect();
+      return { x: r.left + r.width / 2 - v.offsetLeft, y: r.top + r.height / 2 - v.offsetTop, keys: document.documentElement.style.getPropertyValue("--phone-keys") };
+    }, q);
+    const el = p.locator(`.phone-foot ${q}`).filter({ visible: true }).first();
+    await el.scrollIntoViewIfNeeded();
+    await p.waitForTimeout(300);
+    const at = await where();
+    expect(at.keys, `no keyboard at ${scale}`).toBe("0px");
+    await p.evaluate(({ css, types }) => {
+      const w = window as unknown as { hit?: string; end?: () => void };
+      const note = (e: Event) => {
+        if (e.type === "touchstart") w.hit = (e.target as Element).closest(css) ? "it" : `${(e.target as Element).className}`;
+        e.stopImmediatePropagation();
+        if (e.cancelable) e.preventDefault();
+      };
+      for (const t of types) window.addEventListener(t, note, { capture: true, passive: false });
+      w.end = () => (types.forEach((t) => window.removeEventListener(t, note, { capture: true })), delete w.hit);
+    }, { css: q, types: TOUCH });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: at.x, y: at.y }] });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await expect.poll(() => p.evaluate(() => (window as unknown as { hit?: string }).hit), `${name} at ${scale}`).toBe("it");
+    await p.evaluate(() => (window as unknown as { end: () => void }).end());
+  }
+  await zoom(1);
+  await free("own chat, zoomed in and out", true, [[390, 780]]);
   // The visual viewport still has the height from before the turn, and no event comes when it has the new one: not a keyboard for good.
   const lag = await p.evaluate(async () => {
     const v = visualViewport!, keys = () => document.documentElement.style.getPropertyValue("--phone-keys");

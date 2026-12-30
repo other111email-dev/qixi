@@ -31,6 +31,7 @@ import { createPortal } from "react-dom";
 import { TrashDialog } from "./TrashDialog.tsx";
 import { useExplorerReveal } from "./explorer-reveal.ts";
 import { CALL_EVENT, Companion } from "./companion/ZhinuCompanion.tsx";
+import { type PlacePick, placePick } from "./place-pick.ts";
 import { isThreeD, openThreeD } from "./three-d-open.ts";
 import { ADDON_PANELS } from "./addon-panels.tsx";
 import { type LibraryRequest, openLibrary } from "./library-open.ts";
@@ -74,7 +75,7 @@ import { type DeletePlace, OpenDialog, PanelInkTarget, useExplorerDelete } from 
 import { fileEntryOfChoice } from "./open-choice.ts";
 import { UniversalInk } from "./ink/UniversalInk.tsx";
 import type { StepPlace, StepShown } from "@zhinu/core";
-import { onCellRenamed, renamedParams, sameCell } from "./cell-renames.ts";
+import { cellShown, onCellRenamed, renamedParams, sameCell, useCellVisit } from "./cell-renames.ts";
 import { needsOf, noteOf, planStepWindows, stepWindows, windowsNow } from "./step-windows.ts";
 import { useSimDecor } from "./sim/explorer.ts";
 import type { ToastAction } from "./undo-note.ts";
@@ -823,7 +824,7 @@ function showThreeD(d: DockviewApi, req: ThreeDRequest, openCell: string | undef
   if ("full" in plan) {
     // A phone has no Close: the one not seen for longest makes room.
     const old = narrow() ? phoneDock.oldest((id) => isThreeD(id) && !threeDKeys.busy(id)) : undefined;
-    if (!old) return toast(narrow() ? "Four 3D windows are open and something is being changed in each: save it first." : "Four 3D windows are open: close one first, or pick another cell in a window's title.");
+    if (!old) return toast(narrow() ? "Four 3D windows are open: pick another cell in a window's title." : "Four 3D windows are open: close one first, or pick another cell in a window's title.");
     old.api.close();
     return showThreeD(d, req, openCell);
   }
@@ -884,7 +885,7 @@ function showSessionMap(d: DockviewApi) {
   d.addPanel({ id: "session", component: "session", title: "Session map", ...withPosition(besideMain(d, ref)) });
 }
 
-const TAB_TITLES: Record<OpenTab["tab"], string> = { pdf: "PDF", browser: "Browser", table: "Table", plot: "Plot", whiteboard: "Whiteboard", settings: "Settings" };
+const TAB_TITLES: Record<OpenTab["tab"], string> = { pdf: "PDF", browser: "Browser", table: "Table", plot: "Plot", whiteboard: "Whiteboard", settings: "Settings", "3d": "3D" };
 
 /** A workbench tab (D0088): its own window beside the view in front (D0079), or brought forward with the new request. */
 function showTab(d: DockviewApi, req: OpenTab) {
@@ -1382,6 +1383,8 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
     return c.on("tab", ({ by, ...req }) => {
       // A whiteboard (D0161) opens in the one Whiteboards window, switched to it; what's drawn there says the rest.
       if (req.tab === "whiteboard") return void window.dispatchEvent(new CustomEvent("zhinu-scratch", { detail: req.whiteboard }));
+      // A part or an assembly, in the 3D window (Q0210).
+      if (req.tab === "3d") return openThreeD({ cell: req.cell });
       openTab({ ...req, by: by.kind === "agent" ? by.model : by.id });
       // On the web a browser request went elsewhere and says so itself (D0146).
       if (by.kind === "agent" && (req.tab !== "browser" || inDesktopApp())) toast(`${by.model} opened ${req.title ?? `a ${req.tab} tab`}.`);
@@ -1549,10 +1552,14 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
     if (last) last.api.setActive();
     else newCellWindow("schematic");
   };
-  // Place, from the Library: what is placed goes on the schematic, so a phone shows it.
+  // Place, from the Library: a phone shows the schematic of the page's cell, and that window alone takes what is placed (place-pick.ts).
   useEffect(() => {
     if (!phone) return;
-    const on = () => schematicHere();
+    const on = (e: Event) => {
+      schematicHere();
+      const at = api.current?.activePanel;
+      if (at?.api.component === "schematic") placePick.give(at.id, (e as CustomEvent<PlacePick>).detail);
+    };
     window.addEventListener("zhinu-place", on);
     return () => window.removeEventListener("zhinu-place", on);
   });
@@ -1589,6 +1596,8 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
     const left = allDrafts().filter((x) => x.place.cell !== src.designId);
     if (left.length) toast(`Not saved yet: ${left.map((x) => `${x.place.name} in ${x.place.cellName}`).join(", ")}. It is kept while this page is open: open that cell and the file again to save it.`);
   }, [src.designId]);
+  // After all above that goes by `sameCell`.
+  useEffect(() => cellShown(src.designId), [src.designId]);
 
   // Roles (D0069): what this page may do; the session enforces it either way.
   const role = roleOf(src.client);
@@ -1603,6 +1612,7 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
   }, [src.mode, src.client, src.me?.id]);
   // "What leaves this computer" beside the connection (D0437), with the session-map add-on.
   const sharedAsks = useSharedAsks(src.client), joinAsks = useJoinAsks(src.client);
+  const visit = useCellVisit(src.designId);
   const leavesMarker = useLeavesMarker(src.client, src.mode === "live" && !lost, src.me?.id, z.has("session-map"));
 
   return (
@@ -1640,6 +1650,7 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
         chatBody={<ChatPanel />}
         filesBody={dockReady && api.current && <FilesWindow workspace={<ItemsPanel />} files={<ExplorerPanel containerApi={api.current} />} />}
         here={src.designId}
+        visit={visit}
         popOut={(p) => api.current && popOut(api.current, p.group, POPOUTS)}
         phoneNote={editor ? undefined : "Technician: browse, comment, mark probes and record measurements"}
         {...(leavesMarker ? { leaves: { ...leavesMarker, open: () => openTab({ tab: "settings", section: "session-map" }) } } : {})}

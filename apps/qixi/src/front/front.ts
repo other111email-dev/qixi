@@ -22,7 +22,8 @@ import { createServer, type IncomingMessage, request, type Server, type ServerRe
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import type { Duplex } from "node:stream";
-import { kbOfPath, ROOM_WATCH_HEAD, ROOM_WATCH_SAYS } from "@zhinu/core";
+import { CONNECT_PATHS, CONNECT_VERSION, kbOfPath, type NextReply, ROOM_WATCH_HEAD, ROOM_WATCH_SAYS } from "@zhinu/core";
+import { refuse } from "@zhinu/server/connect-offer";
 import { Gate } from "@zhinu/server/gate";
 import { APP_POLICY, nowherePage, pagePolicy, wordsPage } from "@zhinu/server/page";
 import { FRONT_KEY_HEADER, FRONT_WHO_HEADER, type KbMember, type PeopleHere, peopleHere } from "@zhinu/server/behind-front";
@@ -411,6 +412,37 @@ export async function startFront(o: FrontOptions): Promise<Front> {
     const me = personOf(req), kb = goes.get(req)?.id !== undefined ? allowed(req) : me && kbs.get(api.home(me.id) ?? "");
     if (!kb) return plain(res, 404, NOT_HERE);
     void pass(req, res, kb);
+  };
+  // A person's own computer (Q0270): the gate has checked its link. As below, it wakes no process and keeps none awake: while theirs
+  // sleeps nobody writes in it, so there is nothing for it to do.
+  gate.computers = (req, res, link, path) => void toComputer(req, res, link, path).catch((e: Error) => {
+    // Never "ended": the program would forget a connection that is good.
+    log(`Qixi: a person's computer: ${e.message}`);
+    plain(res, 503, NO_ANSWER);
+  });
+  const toComputer = async (req: IncomingMessage, res: ServerResponse, link: string, path: string): Promise<void> => {
+    let gone = false;
+    res.once("close", () => (gone = true));
+    // Read directly: what can't be read throws here, and isn't "nobody".
+    const d = gate.store.byDevice(link), me = d && gate.store.personId(d.person);
+    const all = me === undefined ? [] : kbs.list().map((x) => ({ kb: x, here: o.who(x).some((m) => m.id === me) }));
+    const id = goes.get(req)?.id ?? (me === undefined ? undefined : api.home(me)), kb = all.find((x) => x.here && x.kb.id === id)?.kb;
+    if (!kb) return refuse(res, "ended", "You aren't in this knowledge base any more");
+    const there = processes.awake().find((x) => x.kb.id === kb.id), body = bodyOf(req);
+    if (!body) return refuse(res, "bad", "That request can't be read");
+    if (!there) {
+      if (path !== CONNECT_PATHS.next) return refuse(res, "gone", "This work is over in Qixi");
+      req.resume();
+      const t = setTimeout(() => {
+        if (gone) return;
+        res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
+        res.end(JSON.stringify({ v: CONNECT_VERSION, jobs: [], stop: [] } satisfies NextReply));
+      }, 5000);
+      return void res.once("close", () => clearTimeout(t));
+    }
+    // It has to know of a computer that was connected a moment ago.
+    await tell(there.kb, there.running as KbProcess);
+    if (!gone) send(req, res, there.kb, there.running as KbProcess, body, () => gone);
   };
   // An agent that waits to be called (Q0124). Its token is known only to the process that gave it, so one that sleeps has none:
   // nobody wakes a process with this. It takes no place either: it isn't put to sleep for it, but gives way to who needs the place.
