@@ -386,6 +386,7 @@ function Connected({ client, me, theme }: { client: NiulangClient; me: Actor; th
                 };
                 e.api.onDidAddPanel(sync);
                 e.api.onDidRemovePanel(sync);
+                e.api.onDidLayoutFromJSON(sync); // a phone's page grown to a computer's: its windows are put back without being added
                 // The 3D window in front (batch 26 N3): the last one focused.
                 e.api.onDidActivePanelChange((ev) => {
                   const i = (VIEW_IDS as readonly string[]).indexOf(ev.panel?.id ?? "");

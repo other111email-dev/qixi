@@ -106,8 +106,9 @@ test("the admin sees whose each is and nothing in it; a paused one is read-only 
 test("what the admin sees is said where one is made", async () => {
   await mei.getByRole("button", { name: /^Settings/ }).click();
   await mei.getByRole("tab", { name: "Your account" }).click();
+  await mei.getByRole("button", { name: "Open your account" }).click();
   await expect(mei.getByText(/The server admin sees its name, who owns it, its size/).first()).toBeVisible();
-  await mei.getByRole("button", { name: "New, with other people…" }).click();
+  await mei.getByRole("button", { name: "New knowledge base…" }).click();
   await expect(mei.getByRole("dialog").getByText(/Whoever runs the server can technically get at its files/)).toBeVisible();
   await shot(mei, "kb-make");
   await mei.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();

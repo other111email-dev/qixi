@@ -176,14 +176,15 @@ test("in the app with Google: back in the same page, or, where Google's page lay
 
 test("several knowledge bases: with the server away the app says so, and Try again brings it back", async () => {
   test.setTimeout(240_000);
-  const many = await serverBehindProxy(PORT + 2, { QIXI_SEVERAL_KBS: "1" });
+  const many = await serverBehindProxy(PORT + 2, { QIXI_SEVERAL_KBS: "1" }, undefined, true);
   try {
     const p = await phone(many, PIXEL, true);
     await p.goto(many.invite("Ben", "owner"));
     await p.getByRole("button", { name: "Sign in as Ben" }).click();
     await inside(p);
     await expect.poll(() => p.evaluate(() => !!navigator.serviceWorker.controller), { timeout: 30_000 }).toBe(true);
-    expect(await p.evaluate(() => caches.keys())).toEqual([]);
+    // Nothing of Qixi is kept: only who is signed in, for a file that somebody shares (Q0260).
+    expect(await p.evaluate(async () => (await Promise.all((await caches.keys()).map(async (k) => (await (await caches.open(k)).keys()).map((r) => new URL(r.url).pathname)))).flat().filter((x) => x !== "/share/who"))).toEqual([]);
     await p.context().setOffline(true);
     await p.goto(many.base);
     await expect(p.getByRole("status")).toContainText("Qixi can't be reached just now");

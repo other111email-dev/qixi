@@ -36,10 +36,10 @@ export interface ServerBehindProxy {
 /** What a proxy sends on: the Host as asked, and who asked. */
 const passOn = (req: IncomingMessage, change: (h: IncomingHttpHeaders) => IncomingHttpHeaders) => ({ ...change(req.headers), "x-forwarded-for": "203.0.113.9", "x-forwarded-proto": "https", "x-forwarded-host": String(req.headers.host) });
 
-/** `serverBehindProxy` with a browser that knows it. */
-export async function serverBehindProxy(port: number, extra: NodeJS.ProcessEnv = {}, program?: string): Promise<ServerBehindProxy> {
+/** `behindProxy` with a browser that knows it. `workers`: it also takes a service worker from there, which Chromium doesn't with a certificate made here. */
+export async function serverBehindProxy(port: number, extra: NodeJS.ProcessEnv = {}, program?: string, workers = false): Promise<ServerBehindProxy> {
   const s = await behindProxy(port, extra, program);
-  const browser = await chromium.launch({ args: [`--host-resolver-rules=MAP ${NAME} 127.0.0.1`] });
+  const browser = await chromium.launch({ args: [`--host-resolver-rules=MAP ${NAME} 127.0.0.1`, ...(workers ? ["--ignore-certificate-errors"] : [])] });
   return { ...s, browser, stop: async () => (await browser.close(), s.stop()) };
 }
 
