@@ -2,7 +2,7 @@
  * "Your account" (Qixi Q0300, docs/mockups/account-page-batch-58.html), a window in both apps: what is a person's own, in one place.
  * It decides nothing: each part asks the server what the older places asked, and shows only what this Qixi has.
  */
-import { type AccessMe, type AiMine, type AiProgram, type ChatStatus, type KbMine, kbPrefix, ownAccess, type OwnDevice, type Prefs, type ProjectInfo, SERVICE_NAME } from "@zhinu/core";
+import { type AccessMe, type AiMine, type AiProgram, type ChatStatus, type KbMine, kbPrefix, ownAccess, type OwnDevice, type Prefs, type ProjectInfo, SERVICE_NAME, TALK_WINDOWS } from "@zhinu/core";
 import { type ReactNode, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { followAi } from "../chat/follow-ai.ts";
 import { KbWindow, WHAT_THE_ADMIN_SEES } from "../kbs/KbWindow.tsx";
@@ -155,12 +155,17 @@ function OnYourPhone({ client }: { client: SettingsClient }) {
     setPrefs({ ...prefs, ...patch } as Prefs); // at once, and back if it isn't kept
     void client.call("prefs.set", { prefs: patch }).then((p) => (setPrefs(p), setError("")), (e: Error) => (setPrefs(before), setError(plainError(e))));
   };
-  const row = (k: "clearTalk" | "phoneMic", name: string, about: string) => <Row name={<label><input type="checkbox" checked={!!prefs?.[k]} disabled={!prefs} onChange={(e) => set({ [k]: e.target.checked })} /> <b>{name}</b></label>} about={about} />;
+  const box = (name: string, on: boolean, change: (on: boolean) => void) => <label key={name}><input type="checkbox" checked={on} disabled={!prefs} onChange={(e) => change(e.target.checked)} /> {name}</label>;
+  const clear = prefs?.clearTalk ?? [];
   return (
     <Part title="On your phone" part="phone" hint="Goes with you to every device you sign in on.">
       <ul>
-        {row("clearTalk", "See-through chat", "Whatever window you are in shows through the messages that lie over it.")}
-        {row("phoneMic", "Microphone beside the message box", "Your keyboard has one already. Tablets and computers always show Qixi's.")}
+        <Row name={<b>See-through chat</b>} about="These windows show through the messages that lie over them. It reads well over drawings, less so over text." under={
+          <div className="account-boxes" role="group" aria-label="See-through chat over">
+            {TALK_WINDOWS.map((w) => box(w.label, clear.includes(w.id), (on) => set({ clearTalk: on ? [...clear, w.id] : clear.filter((x) => x !== w.id) })))}
+          </div>
+        } />
+        <Row name={box("Microphone beside the message box", !!prefs?.phoneMic, (phoneMic) => set({ phoneMic }))} about="Your keyboard has one already. Tablets and computers always show Qixi's." />
       </ul>
       <Failed why={error} />
     </Part>

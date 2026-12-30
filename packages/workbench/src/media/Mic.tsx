@@ -9,14 +9,6 @@ import { type DictationDevice, noSpeechButton } from "./no-speech.ts";
 import type { VoiceState } from "./voice.ts";
 import { fingerFirst } from "../shell/narrow.ts";
 
-/** The drawing shows through the talk over it on a phone (pref `clearTalk`): said on the page, for the styles. */
-export function useClearTalk(on: boolean | undefined): void {
-  useEffect(() => {
-    document.documentElement.toggleAttribute("data-clear-talk", !!on);
-    return () => document.documentElement.removeAttribute("data-clear-talk");
-  }, [on]);
-}
-
 /** A phone, not a tablet or a small window on a computer: used with a finger, and narrow whichever way it is held. */
 const phone = (): boolean => fingerFirst() && Math.min(screen.width, screen.height) < 600;
 

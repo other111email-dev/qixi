@@ -29,6 +29,7 @@ import { ADD_AI } from "../chat/AiPicker.tsx";
 import { pickAi } from "./pick-ai.ts";
 import { rowsShown, useRowsVersion } from "./PhoneRows.tsx";
 import { LostLine } from "./LostLine.tsx";
+import { useClearOver } from "./clear-talk.ts";
 import type { BarWindow, ShellBarProps } from "./ShellBar.tsx";
 
 const chip = (label: string, run: () => void, o: { on?: boolean | undefined; title?: string; aria?: string; badge?: ReactNode; key?: string; used?: boolean } = {}) => (
@@ -47,6 +48,13 @@ export function PhoneFoot(p: ShellBarProps) {
   const menu = (m: NonNullable<typeof side.menu>) => () => phoneSide.set({ menu: side.menu === m ? undefined : m });
   const close = () => phoneSide.set({ menu: undefined });
   useKeyboardRoom();
+
+  const over = (side.seen.length ? side.seen : shown ? [shown.id] : []).map((id) => (id === FILES_PANEL ? "explorer" : id === CHAT_PANEL ? "chat" : dock.api()?.getPanel(id)?.view.contentComponent ?? ""));
+  const clear = useClearOver(over);
+  useLayoutEffect(() => {
+    document.documentElement.toggleAttribute("data-clear-talk", clear);
+    return () => document.documentElement.removeAttribute("data-clear-talk");
+  }, [clear]);
 
   // For the styles: what is open, and that a finger's keyboard is.
   useLayoutEffect(() => {

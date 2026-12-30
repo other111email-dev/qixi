@@ -32,7 +32,8 @@ test("names over messages, a short button, no microphone, and see-through bubble
 
   await goTo(p, "Your account");
   const part = p.getByRole("region", { name: "On your phone" });
-  await part.getByRole("checkbox", { name: "See-through chat" }).check();
+  await part.getByRole("checkbox", { name: "Schematic" }).check();
+  await expect.poll(alpha).toBe(255); // over this page of text it stays solid;
   if (SHOTS) await part.scrollIntoViewIfNeeded(), await p.screenshot({ path: `${SHOTS}/look-account.png` });
   await part.getByRole("checkbox", { name: /^Microphone/ }).check();
   await goTo(p, "Schematic");
@@ -43,10 +44,15 @@ test("names over messages, a short button, no microphone, and see-through bubble
     await p.waitForTimeout(300);
     await p.screenshot({ path: `${SHOTS}/look-clear-${colorScheme}.png` });
   }
-  // Any window, the other app's 3D too.
+  // Each window by itself, the other app's 3D too.
   await p.goto("/niulang/?item=ecc83-enclosure");
   await expect(p.getByTestId("viewer").first()).toHaveAttribute("data-loaded", /^[1-9]/, { timeout: 60_000 });
-  await expect(p.locator("html")).toHaveAttribute("data-clear-talk", "");
+  const html = p.locator("html");
+  await expect(html).not.toHaveAttribute("data-clear-talk"); // only the schematic was chosen
+  await goTo(p, "Your account");
+  await part.getByRole("checkbox", { name: "3D" }).check();
+  await goTo(p, "3D");
+  await expect(html).toHaveAttribute("data-clear-talk", "");
   if (SHOTS) await p.screenshot({ path: `${SHOTS}/look-clear-3d.png` });
   await goTo(p, "Your account");
   for (const c of await part.getByRole("checkbox").all()) await c.uncheck();
