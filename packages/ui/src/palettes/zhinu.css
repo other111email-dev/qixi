@@ -1,5 +1,5 @@
 /* 织女 Zhinü's palette (D0079): the theme variables every shared style uses (@qixi/ui, Zhinü D0222). */
-:root {
+:root:not([data-palette]), [data-palette="zhinu"] {
   /* Purple, blue and pink (D0079). */
   --bg: #f5f2ff;
   --fg: #262140;
@@ -11,6 +11,12 @@
   --accent-pink: #e0559b;
   --brand: linear-gradient(90deg, #7c4ddb, #3b7be8 55%, #e0559b);
   --soft: color-mix(in srgb, var(--accent) 10%, var(--bar));
+  /* A window's title bar, in front or not, its border in front, and what is on (Qixi Q0086). */
+  --title: var(--soft);
+  --title-front: color-mix(in srgb, var(--accent) 15%, var(--bar));
+  --front: color-mix(in srgb, var(--accent) 55%, var(--border));
+  --on: var(--accent);
+  --on-ink: var(--bar);
   --shadow: 0 2px 10px #3b2a7a14, 0 1px 2px #3b2a7a10;
   --panel: #ffffffee;
   /* Pass / fail / attention, for results anywhere (bring-up, checks; D0121). */
@@ -34,7 +40,7 @@
   --layout-grid-dot: #ffffff29;
   --layout-grid-line: #ffffff10;
 }
-:root[data-theme="dark"] {
+:root[data-theme="dark"]:not([data-palette]), :root[data-theme="dark"][data-palette="zhinu"], :root[data-theme="dark"] [data-palette="zhinu"] {
   --bg: #17142a;
   --fg: #ece8ff;
   --muted: #a8a1cc;
@@ -45,6 +51,11 @@
   --accent-pink: #ff8cc6;
   --brand: linear-gradient(90deg, #b393ff, #7aa7ff 55%, #ff8cc6);
   --soft: color-mix(in srgb, var(--accent) 14%, var(--bar));
+  --title: var(--soft);
+  --title-front: color-mix(in srgb, var(--accent) 18%, var(--bar));
+  --front: color-mix(in srgb, var(--accent) 55%, var(--border));
+  --on: var(--accent);
+  --on-ink: var(--bar);
   --shadow: 0 2px 12px #0006;
   --panel: #221d3bee;
   --good: #5cc98d;

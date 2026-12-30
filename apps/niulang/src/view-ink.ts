@@ -23,7 +23,7 @@
  * description on hover that also lights that view's ink.
  */
 import { type CameraView, inkSpaceKey, type InkSpace, type InkWorld, type Stroke, type ViewInkSpace } from "@zhinu/core";
-import { anchorStored, followWorld, type InkBody, type InkTextBox, projectPoint, viewFromName } from "@niulang/core";
+import { anchorStored, type BodyMoves, followWorld, type InkBody, type InkTextBox, isMoved, projectPoint, showMoved, viewFromName } from "@niulang/core";
 import type { DrawTarget, InkMark } from "@qixi/workbench";
 
 /** A mark as the 3D view keeps it: with its strokes' reading in the model, when it has one (Niulang D0220). */
@@ -63,6 +63,16 @@ export const HUNG_ALPHA = 0.35;
 /** A stroke's reading that lies in the model (not flat): drawn by the 3D view from other cameras. */
 const inModel = (w: InkWorld | undefined): w is InkWorld => !!w && w.kind !== "flat" && w.points.length >= 1;
 const worldOf = (m: InkMark, stroke: string) => (m as ViewInkMark).world?.find((w) => w.stroke === stroke);
+
+/** A stroke of a mark with no place in the model: kept flat, or older than the reading (Qixi Q0088). */
+export const flatStroke = (m: InkMark, stroke: string): boolean => !inModel(worldOf(m, stroke));
+
+/** A person's drawings at this camera with a flat stroke, and how many of those: what "Put it in 3D" reads (Qixi Q0088). */
+export function flatHere(marks: InkMark[], now: ViewInkSpace): { marks: string[]; strokes: number } {
+  const here = marks.filter((x) => isView(x.space) && sameCamera(x.space, now) && x.origin === "human")
+    .map((x) => ({ id: x.id, n: x.strokes.filter((st) => flatStroke(x, st.id)).length })).filter((x) => x.n);
+  return { marks: here.map((x) => x.id), strokes: here.reduce((n, x) => n + x.n, 0) };
+}
 
 /** A view (camera) of this item with ink, other than the one shown now (Niulang D0128, 0222). */
 export interface OtherView {
@@ -194,6 +204,55 @@ export function worldLines(marks: InkMark[], now: ViewInkSpace, opts: { hot?: st
   return out;
 }
 
+const drawCam = (c: CameraView) => ({ position: [...c.position], target: [...c.target], up: [...(c.up ?? [0, 0, 1])], ...(c.fov ? { fov: c.fov } : {}) });
+
+/**
+ * A stroke as drawn, on its camera, where its reading went (`from` → `to`, the same points moved with their part): each
+ * point goes by as much as the reading's point there went on screen, so one that comes back is as it was drawn. What was
+ * drawn as a line or an arrow stays one; a rectangle or ellipse that turned is kept as its outline. `pointsOf`: a drawn
+ * shape's outline, as the reader takes it.
+ */
+export function strokeMoved(st: Stroke, from: InkWorld, to: InkWorld, space: ViewInkSpace, pointsOf: (st: Stroke) => Pt[]): Stroke {
+  const cam = drawCam(space.camera);
+  const by: Pt[] = [];
+  for (const [i, p] of from.points.entries()) {
+    const a = projectPoint(cam, space.size, p as [number, number, number]), b = to.points[i] && projectPoint(cam, space.size, to.points[i] as [number, number, number]);
+    if (!a || !b) return st; // behind the camera: nowhere to show it
+    by.push({ x: b.x - a.x, y: b.y - a.y });
+  }
+  if (!by.length || by.every((d) => Math.hypot(d.x, d.y) < 0.01)) return st;
+  const all = pointsOf(st);
+  // The reader takes at most so many of a long stroke's points, evenly: those between go between.
+  const shift = (i: number): Pt => {
+    const t = all.length > 1 ? (i * (by.length - 1)) / (all.length - 1) : 0, k = Math.min(Math.floor(t), by.length - 1), n = by[k + 1] ?? by[k]!, f = t - k;
+    return { x: by[k]!.x + (n.x - by[k]!.x) * f, y: by[k]!.y + (n.y - by[k]!.y) * f };
+  };
+  const go = <P extends Pt>(p: P, i: number): P => { const d = shift(i); return { ...p, x: p.x + d.x, y: p.y + d.y }; };
+  if (!st.shape || st.points.length < 2) return { ...st, points: st.points.map(go) };
+  if (st.shape === "line" || st.shape === "arrow") {
+    const last = st.points.at(-1)!;
+    const tip = all.findIndex((p) => Math.hypot(p.x - last.x, p.y - last.y) < 1e-6);
+    return { ...st, points: [go(st.points[0]!, 0), go(last, Math.max(0, tip))] };
+  }
+  if (by.every((d) => Math.hypot(d.x - by[0]!.x, d.y - by[0]!.y) < 0.01)) return { ...st, points: st.points.map((p) => ({ ...p, x: p.x + by[0]!.x, y: p.y + by[0]!.y })) };
+  const { shape: _, ...line } = st;
+  return { ...line, points: all.map(go) };
+}
+
+/** A mark where its parts are drawn now (a joint driven, a walkthrough, a run): its reading and its strokes. To show, never to keep. */
+export function markMoved(x: InkMark, moves: BodyMoves, pointsOf: (st: Stroke) => Pt[], drawn = true): ViewInkMark {
+  const m = x as ViewInkMark;
+  if (!moves.size || !isView(m.space) || !m.world?.some((w) => isMoved(w, moves))) return m;
+  const space = m.space;
+  const world = m.world.map((w) => showMoved(w, moves));
+  // Its strokes on their camera only where they are drawn so (`drawn`): another camera shows the reading.
+  const strokes = !drawn ? m.strokes : m.strokes.map((st) => {
+    const i = m.world!.findIndex((w) => w.stroke === st.id);
+    return i >= 0 && world[i] !== m.world![i] ? strokeMoved(st, m.world![i]!, world[i]!, space, pointsOf) : st;
+  });
+  return { ...m, world, strokes };
+}
+
 /** The point a reading is about (its key point): where a 2D stroke is shifted from when its reading moves. */
 function keyPoint(w: InkWorld): readonly number[] | undefined {
   const k = w.ring?.center ?? w.hole?.center ?? w.marker?.at ?? w.arrow?.at ?? w.text?.at;
@@ -203,16 +262,30 @@ function keyPoint(w: InkWorld): readonly number[] | undefined {
   return [0, 1, 2].map((a) => w.points.reduce((sum, p) => sum + p[a]!, 0) / w.points.length);
 }
 
+export interface FollowWrite { mark: ViewInkMark; world: InkWorld[]; strokes: Stroke[] }
+/** Marks followed before, on the same bodies: a page asks again whenever something about its ink changes, and most of it hasn't. */
+export type FollowedMarks = WeakMap<InkMark, { bodies: readonly InkBody[]; mark: InkMark; write?: FollowWrite }>;
+
 /**
  * This item's view ink where its faces are now (Niulang 0222, d3): each reading followed to its faces (and an older
  * one, with no anchors yet, anchored from its stored points), with the marks to write back: the reading moved (or
  * lost or found its face), so the file says where it is, and the stroke as drawn is shifted on its camera by as much
  * as its key point moved there, so it is right from that camera too. Bodies: all the item's, shown or not.
  */
-export function followMarks(marks: InkMark[], item: string, bodies: readonly InkBody[]): { marks: InkMark[]; writes: { mark: ViewInkMark; world: InkWorld[]; strokes: Stroke[] }[] } {
+export function followMarks(marks: InkMark[], item: string, bodies: readonly InkBody[], known: FollowedMarks = new WeakMap()): { marks: InkMark[]; writes: FollowWrite[] } {
   if (!bodies.length) return { marks, writes: [] };
-  const writes: { mark: ViewInkMark; world: InkWorld[]; strokes: Stroke[] }[] = [];
+  const writes: FollowWrite[] = [];
   const next = marks.map((x) => {
+    const had = known.get(x);
+    if (had?.bodies === bodies) {
+      if (had.write) writes.push(had.write);
+      return had.mark;
+    }
+    const mark = one(x);
+    known.set(x, { bodies, mark, ...(mark !== x ? { write: writes.at(-1)! } : {}) });
+    return mark;
+  });
+  function one(x: InkMark): InkMark {
     const vm = x as ViewInkMark;
     if (!isView(x.space) || x.space.item !== item || !vm.world?.length) return x;
     const space = x.space;
@@ -224,7 +297,7 @@ export function followMarks(marks: InkMark[], item: string, bodies: readonly Ink
       if (!changed && !anchored) return w;
       any = true;
       const a = keyPoint(w), b = keyPoint(f);
-      const cam = { position: [...space.camera.position], target: [...space.camera.target], up: [...(space.camera.up ?? [0, 0, 1])], ...(space.camera.fov ? { fov: space.camera.fov } : {}) };
+      const cam = drawCam(space.camera);
       const pa = a && projectPoint(cam, space.size, a as [number, number, number]), pb = b && projectPoint(cam, space.size, b as [number, number, number]);
       const i = strokes.findIndex((st) => st.id === w.stroke);
       if (pa && pb && i >= 0 && Math.hypot(pb.x - pa.x, pb.y - pa.y) > 0.01) {
@@ -237,7 +310,7 @@ export function followMarks(marks: InkMark[], item: string, bodies: readonly Ink
     const m = { ...vm, strokes, world };
     writes.push({ mark: vm, world, strokes });
     return m;
-  });
+  }
   return { marks: writes.length ? next : marks, writes };
 }
 

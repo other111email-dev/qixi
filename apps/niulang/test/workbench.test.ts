@@ -38,6 +38,10 @@ describe("Niulang's workbench adapters on Zhinü's session", () => {
     http = await serve(0, {}, { workspace: kb, addons: [niulangAddon()] });
     client = await connectSession<Methods & NiulangSessionMethods>(`ws://127.0.0.1:${(http.address() as AddressInfo).port}/rpc`, ben, WebSocket as never);
     call = ((m, p) => client.call(m, p as never)) as KbCall;
+    // The server's first read of each kind loads its code and opens the knowledge base: ~4 s each on a busy laptop. That
+    // is starting up, so it's waited for here; inside the first test and /fit it took most of their 5 s (batch 45 K).
+    await client.call("kb.ink.list", {});
+    await client.call("niulang.items.list", {});
   }, 60_000);
   afterAll(() => {
     client?.close();
@@ -122,7 +126,7 @@ describe("Niulang's workbench adapters on Zhinü's session", () => {
     expect(await run("across", "P5")).toEqual({ text: expect.stringContaining("P5 sits on Standoff 2 of ECC83 enclosure (bad) (0.05 mm off, tolerance 0.20 mm).") });
     expect(await run("across", "ecc83-in-enclosure P5")).toEqual({ text: expect.stringMatching(/^P5 sits on Standoff 2 of ECC83 enclosure /) });
     expect(await run("across")).toMatchObject({ error: expect.stringContaining("Across what?") });
-    expect(await run("items")).toMatchObject({ text: expect.stringContaining("assembly ecc83-in-bad-enclosure") });
+    expect(await run("items")).toMatchObject({ text: expect.stringMatching(/ecc83-in-bad-enclosure: .*has assembly/) });
     expect(await run("check")).toMatchObject({ text: expect.any(String) });
   });
 });

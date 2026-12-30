@@ -7,7 +7,7 @@
 import type { Method, Methods as NiulangMethods, NiulangSessionMethods } from "@niulang/core";
 import type { NiulangCall } from "@niulang/kb/tools";
 import { whoami } from "@qixi/workbench";
-import { type Actor, connectSession, type Methods, type SessionClient } from "@zhinu/core";
+import { type Actor, connectSession, type Methods, type SessionClient, kbAddress } from "@zhinu/core";
 import { type CallsWrapper, wrapCalls } from "./calls.ts";
 
 export type NiulangClient = SessionClient<Methods & NiulangSessionMethods>;
@@ -16,7 +16,10 @@ export async function connect(): Promise<{ client: NiulangClient; me: Actor }> {
   const who = await whoami();
   const me: Actor = { kind: "human", id: who?.name || "Guest" };
   const proto = location.protocol === "https:" ? "wss" : "ws";
-  const raw = await connectSession<Methods & NiulangSessionMethods>(`${proto}://${location.host}/rpc`, me, WebSocket, 30_000, { app: "niulang" });
+  const raw = await connectSession<Methods & NiulangSessionMethods>(`${proto}://${location.host}${kbAddress("/rpc")}`, me, WebSocket, 30_000, { app: "niulang" }).catch((e: Error) => {
+    // `served`: Qixi answered a moment ago and its session didn't, for no reason it gave.
+    throw Object.assign(e, { served: !!who && /^(Couldn't connect|Connection closed)/.test(e.message) });
+  });
   // Every read once, and the item first (batch 41 v1, calls.ts): a person's key or click lets side calls go at once.
   // Shown again (another tab or window was in front): kept answers are forgotten, a change no event tells of (a board's
   // layout edited in Zhinü) may have come meanwhile (batch 41 ra).
@@ -42,11 +45,4 @@ export function firstDrawn(): void {
 export function niulangCall(client: Pick<NiulangClient, "call">): NiulangCall {
   return (<M extends Method>(method: M, params: Omit<NiulangMethods[M]["params"], "by">) =>
     client.call(`niulang.${method}` as `niulang.${M}`, params as never) as Promise<NiulangMethods[M]["result"]>) as NiulangCall;
-}
-
-/** A knowledge base file. `v` (a mesh's STEP hash, batch 41 m1): its address names it, so the browser may keep it. */
-export async function fetchKbFile(path: string, v?: string): Promise<Uint8Array> {
-  const res = await fetch(`/kb-file/${path.split("/").map(encodeURIComponent).join("/")}${v ? `?v=${encodeURIComponent(v)}` : ""}`);
-  if (!res.ok) throw new Error(`Couldn't load ${path} (${res.status}).`);
-  return new Uint8Array(await res.arrayBuffer());
 }

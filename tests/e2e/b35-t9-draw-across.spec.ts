@@ -7,6 +7,7 @@
  * moves (its divider dragged), each window shows its own piece, and it is still one stroke. Undo takes it back whole.
  * Run: cd tests/e2e && ZHINU_E2E_PORT=5820 ZHINU_E2E_SKIP_PREVIEW=1 npx playwright test b35-t9-draw-across.spec.ts
  */
+import { cellIdRe } from "./cell-id.ts";
 import { expect, type Page, test } from "@playwright/test";
 import { connectSession, type Overlay, type Project, type SessionClient } from "@zhinu/core";
 
@@ -52,7 +53,7 @@ const inkAlphaAt = (page: Page, p: { x: number; y: number }) =>
 test("a stroke across two windows is stored once, shown whole, then split when one window moves", async ({ page }) => {
   await page.goto("/?design=fixture/rc_filter");
   await expect(page.locator(".conn-live")).toBeVisible();
-  await expect(page.locator('.app[data-design="fixture/rc_filter"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.app:is([data-design="fixture/rc_filter"], [data-design="rc_filter"])')).toBeVisible({ timeout: 15_000 });
   await expect(page.locator("canvas.viewer").first()).toHaveAttribute("data-view", /scale/);
   await clearAll();
 
@@ -77,7 +78,7 @@ test("a stroke across two windows is stored once, shown whole, then split when o
   expect(st!.anchors.map((x) => x.space.type)).toEqual(["sheet", "panel"]);
   expect(st!.anchors[1]!.space).toMatchObject({ panel: "chat" });
   expect(st!.anchors.every((x) => x.drawnAt && x.scale)).toBe(true);
-  expect(st!.items).toContain("fixture/rc_filter");
+  expect(st!.items.some((x) => cellIdRe("fixture/rc_filter").test(x))).toBe(true);
   expect(await inkOf()).toHaveLength(0);
 
   // Shown whole: one stroke, also over the gap between the two windows (cut off there before Q0030).

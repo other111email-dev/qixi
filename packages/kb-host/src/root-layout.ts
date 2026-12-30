@@ -25,7 +25,7 @@
  * followed. With `dryRun`, nothing is written and the plan is returned.
  */
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, inFolder, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmdirSync, unlinkSync, writeFileSync } from "./confined-fs.ts";
 import { basename, dirname, join, posix } from "node:path";
 import {
   addKeptKinds, BACKUPS_DIR, CELL_LAYOUT_KB_VERSION, CHAT_DIR, CHAT_INK_DIR, CHAT_README, CHAT_WHITEBOARDS_DIR, KB_CONFIG_PATH, LEGACY_UNITS_DIR, LIBRARIES_DIR, LIBRARIES_README, PRODUCTION_DIR,
@@ -288,7 +288,7 @@ function itemPlaces(kb: string): { dir: string; kind: "ink" | "whiteboard"; into
   return places;
 }
 
-export function migrateRootLayout(kb: string, opts: { dryRun?: boolean; now?: string; by?: string; /** tests only */ _crashAfter?: number } = {}): RootLayoutMigration {
+function migrateRootLayoutIn(kb: string, opts: { dryRun?: boolean; now?: string; by?: string; /** tests only */ _crashAfter?: number } = {}): RootLayoutMigration {
   const cfgPath = join(kb, KB_CONFIG_PATH);
   const cfg = readJson<{ kbSchemaVersion?: number } & Record<string, unknown>>(cfgPath);
   const from = Number(cfg?.kbSchemaVersion ?? 1);
@@ -378,4 +378,9 @@ export function migrateRootLayout(kb: string, opts: { dryRun?: boolean; now?: st
   writeAtomic(join(kb, ROOT_LAYOUT_PENDING), json(p));
   const done = applyPlan(kb, p, places.map((x) => x.dir), opts._crashAfter);
   return { ...report, clashes: done.clashes, record: done.record };
+}
+
+/** Held to its folder: a path a file made up can't lead out of it (confined-fs.ts). */
+export function migrateRootLayout(...a: Parameters<typeof migrateRootLayoutIn>): ReturnType<typeof migrateRootLayoutIn> {
+  return inFolder(a[0], () => migrateRootLayoutIn(...a));
 }

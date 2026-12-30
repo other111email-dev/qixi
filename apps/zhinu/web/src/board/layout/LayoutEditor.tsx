@@ -112,7 +112,7 @@ function LayoutEditorBody(p: LayoutEditorProps & { store: EditorStore }) {
   fixedRef.current = !!p.fixed;
   const [tick, setTick] = useState(0);
   const redraw = useCallback(() => setTick((t) => t + 1), []);
-  const [, setToolsVersion] = useState(0);
+  const [toolsVersion, setToolsVersion] = useState(0);
   useEffect(() => onLayoutToolsChanged(() => setToolsVersion((v) => v + 1)), []);
   const view = useRef<ViewHandle | null>(null);
   const setView = useCallback((h: ViewHandle | null) => {
@@ -248,6 +248,7 @@ function LayoutEditorBody(p: LayoutEditorProps & { store: EditorStore }) {
       words: [...(t.words ?? []), ...(t.pcbOnly ? ["pcb only"] : [])],
       ...(keyOf(t, km) ? { key: keyOf(t, km)! } : {}),
       where: "Layout",
+      ...(t.again ? { again: true } : {}),
       strip: [...(t.strip ?? []), ...(t.pointer && t.id !== "select" ? [`layout.tool.${t.id}`] : [])],
       disabled: () => (!canEdit && t.id !== "measure" && t.id !== "fit" && t.id !== "select" ? "Needs the right to edit the cell" : t.pcbOnly && ctxRef.current?.pcb() === false ? "PCB only" : t.disabled?.(ctxRef.current!) || false),
       active: () => editor.get().tool === t.id,
@@ -256,8 +257,8 @@ function LayoutEditorBody(p: LayoutEditorProps & { store: EditorStore }) {
     // While a mode is on: its own finishing keys on the strip.
     const modeDefs: CommandDef[] = [
       { id: "layout.mode.finish", title: "Finish", key: "enter", where: "Layout", strip: ["layout.tool.path", "layout.tool.polygon"], run: () => layoutTool(editor.get().tool)?.onKey?.(new KeyboardEvent("keydown", { key: "Enter" }), ctxRef.current!) },
-      { id: "layout.mode.back", title: "Undo point", key: "backspace", where: "Layout", strip: ["layout.tool.path", "layout.tool.polygon"], run: () => layoutTool(editor.get().tool)?.onKey?.(new KeyboardEvent("keydown", { key: "Backspace" }), ctxRef.current!) },
-      { id: "layout.mode.layer", title: "Layer + −", key: "+", where: "Layout", strip: ["layout.tool.path", "layout.tool.polygon", "layout.tool.box", "layout.tool.circle", "layout.tool.via"], run: () => stepLayer(ctxRef.current!, -1) },
+      { id: "layout.mode.back", title: "Undo point", again: true, key: "backspace", where: "Layout", strip: ["layout.tool.path", "layout.tool.polygon"], run: () => layoutTool(editor.get().tool)?.onKey?.(new KeyboardEvent("keydown", { key: "Backspace" }), ctxRef.current!) },
+      { id: "layout.mode.layer", title: "Layer + −", again: true, key: "+", where: "Layout", strip: ["layout.tool.path", "layout.tool.polygon", "layout.tool.box", "layout.tool.circle", "layout.tool.via"], run: () => stepLayer(ctxRef.current!, -1) },
       { id: "layout.mode.stop", title: "Stop", key: "escape", where: "Layout", strip: layoutTools().filter((t) => t.pointer && t.id !== "select").map((t) => `layout.tool.${t.id}`), run: () => setTool("select") },
     ];
     // Layout settings… (e7, D0492): also from the Workspace tree and the layer panel's header; read only in view only.
@@ -422,6 +423,7 @@ function LayoutEditorBody(p: LayoutEditorProps & { store: EditorStore }) {
         }
         g.restore();
       }
+      root.current?.setAttribute("data-rev", String(st.rev)); // the revision drawn: what a click on the board meets
       root.current?.setAttribute("data-follow-tracks", String(preview ? (liveTracks.value?.length ?? 0) : 0));
       root.current?.setAttribute("data-follow-clash", String(preview ? (liveTracks.value?.filter((t) => t.clash).length ?? 0) : 0));
       // Selection.
@@ -464,7 +466,7 @@ function LayoutEditorBody(p: LayoutEditorProps & { store: EditorStore }) {
       if (st.tool !== "select") layoutTool("select")?.draw?.(g, v, c);
     });
   // Re-added (so redrawn) when the tool's redraw() bumps the tick.
-  }, [layout, s.selected, s.shapes, s.vias, s.zone, s.preview, s.proposals, s.focus, s.tool, s.compare, s.measures, s.measureSel, s.ratsnest, drawPieces, after, changes, hotKeys, viewer, dark, p.background, tick]);
+  }, [layout, s.selected, s.shapes, s.vias, s.zone, s.preview, s.proposals, s.focus, s.tool, s.compare, s.measures, s.measureSel, s.ratsnest, drawPieces, after, changes, hotKeys, viewer, dark, p.background, tick, toolsVersion]);
 
   const tool = layoutTool(s.tool) ?? layoutTool("select");
   const pointer: PointerTool | undefined = useMemo(() => {

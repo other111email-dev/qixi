@@ -23,12 +23,21 @@ export interface BomRow {
   offBoard?: boolean;
 }
 
+export interface BomOptions {
+  excludeDnp?: boolean;
+  /** Parts built as a config of their own cell, by designator (`applyRow`'s `partConfigs`): in their Value, "screw · brass". */
+  configs?: Readonly<Record<string, string>>;
+}
+
+/** A part's value and the config of its own cell it is built as. */
+export const withOwnConfig = (value: string, config: string | undefined): string => (config ? `${value} · ${config}` : value);
+
 /**
  * One row per Value + Footprint. Every copy of a reused sheet counts (R101,
  * R201); a multi-unit part counts once; power symbols and parts marked
  * "exclude from BOM" are left out.
  */
-export function bomRows(project: Project, opts: { excludeDnp?: boolean } = {}): BomRow[] {
+export function bomRows(project: Project, opts: BomOptions = {}): BomRow[] {
   const parts = new Map<string, { value: string; footprint: string; dnp: boolean; offBoard: boolean }>();
   for (const inst of sheetInstances(project)) {
     for (const s of project.sheets[inst.file]!.symbols) {
@@ -37,7 +46,7 @@ export function bomRows(project: Project, opts: { excludeDnp?: boolean } = {}): 
       // `--exclude-dnp` (eeschema/fields_data_model.cpp FIELDS_EDITOR_GRID_DATA_MODEL::RebuildRows, m_excludeDNP):
       // a cell table row's BOM (Q0007) leaves its unfitted parts out.
       if (opts.excludeDnp && s.dnp) continue;
-      parts.set(ref, { value: s.fields["Value"] ?? "", footprint: s.fields["Footprint"] ?? "", dnp: s.dnp, offBoard: !s.onBoard });
+      parts.set(ref, { value: withOwnConfig(s.fields["Value"] ?? "", opts.configs?.[ref]), footprint: s.fields["Footprint"] ?? "", dnp: s.dnp, offBoard: !s.onBoard });
     }
   }
   const groups = new Map<string, BomRow>();
@@ -80,7 +89,7 @@ export function refRanges(refs: string[]): string {
 const cell = (s: string) => `"${s.replace(/[\t\r\n]/g, "").replace(/"/g, '""')}"`;
 
 /** The BOM as CSV (columns Refs, Value, Footprint, Qty, DNP). */
-export function bomCsv(project: Project, opts: { excludeDnp?: boolean } = {}): string {
+export function bomCsv(project: Project, opts: BomOptions = {}): string {
   const lines = [["Refs", "Value", "Footprint", "Qty", "DNP"].map(cell).join(",")];
   for (const r of bomRows(project, opts)) lines.push([refRanges(r.refs), r.value, r.footprint, String(r.qty), r.dnp ? "DNP" : ""].map(cell).join(","));
   return lines.join("\n") + "\n";

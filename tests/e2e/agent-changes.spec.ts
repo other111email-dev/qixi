@@ -11,7 +11,7 @@ const agent: Actor = { kind: "agent", id: "e2e-auto", model: "test-model", provi
 
 test("the chat's Agent changes chip and Settings: Auto keeps an agent's edit, Manual makes it a proposal", async ({ page }) => {
   await page.goto("/?design=fixture/rc_filter");
-  await expect(page.locator('.app[data-design="fixture/rc_filter"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.app:is([data-design="fixture/rc_filter"], [data-design="rc_filter"])')).toBeVisible({ timeout: 15_000 });
   const chip = page.getByRole("button", { name: "Design changes" });
   await expect(chip).toHaveText(/Propose/);
   // The mode menu (batch 22 N): each choice with its line under it; choosing Auto applies the setting.

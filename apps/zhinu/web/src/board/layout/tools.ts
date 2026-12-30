@@ -64,6 +64,8 @@ export interface LayoutTool {
   /** An action id of LAYOUT_ACTIONS (rebindable), or a fixed combo ("ctrl+alt+c"). */
   key?: string;
   strip?: string[];
+  /** Pressed several times in a row: a phone's Tools menu stays open (CommandDef.again). */
+  again?: boolean;
   pcbOnly?: boolean;
   /**
    * Whether it changes the cell (batch 28 e3, D0488). View only leaves out every tool that does, from the strip, the

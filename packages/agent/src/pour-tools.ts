@@ -51,7 +51,7 @@ function toNm(s: Settings, unitNm: number): Record<string, unknown> {
 
 async function fillText(ctx: ToolContext, zones?: number[]): Promise<string> {
   const r = await ctx.call("layout.pour.fill", zones?.length ? { zones } : {});
-  return `${r.text}\nRefilled in ${r.ms} ms (one undo step).`;
+  return `${r.text}\n${r.zones.length ? `Refilled in ${r.ms} ms (one undo step).` : "Nothing was refilled."}`;
 }
 
 export const POUR_TOOLS: ToolDef[] = [
@@ -129,7 +129,7 @@ export const POUR_TOOLS: ToolDef[] = [
   ),
   tool(
     "refill_pours",
-    "Refill the open cell's pours (all, or the 1-based indexes given) from their outlines and settings and the board's rules (KiCad's B, Refill): clearances to other nets, thermal reliefs on pads of the net, min width, islands removed. Applied at once as one undo step. Says copper area, pieces, spokes and islands per zone and layer; run_drc after to check.",
+    "Refill the open cell's pours (all, or the 1-based indexes given) from their outlines and settings and the board's rules (KiCad's B, Refill): clearances to other nets, thermal reliefs on pads of the net, min width, islands removed. Applied at once as one undo step. Says copper area, pieces, spokes and islands per zone and layer; run_drc after to check. A pour whose fill comes out wrong keeps the one it had, and the answer says which: tell the person.",
     { zones: z.array(z.number().int().min(1)).optional() },
     async ({ zones }, ctx) => fillText(ctx, zones?.map((z) => z - 1)),
   ),

@@ -25,11 +25,18 @@
 .nl-ref { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .nl-ref .nl-small { flex-basis: 100%; }
 .nl-across p { padding: 6px 8px; border: 1px solid var(--accent-pink); border-radius: 10px; background: var(--bg); }
+.nl-unread { position: absolute; z-index: 3; left: 12px; right: 12px; top: 12px; margin-left: auto; width: fit-content; max-width: max(200px, min(640px, calc(100% - 260px))); box-sizing: border-box; padding: 8px 12px; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; font-size: 12px; }
 .nl-error { padding: 4px 16px; background: var(--bar); border-bottom: 1px solid var(--bad); font-size: 13px; }
+/* The engine note under the bar (engine-note.tsx): in line with the windows below it. */
+.niulang > .caution-note { margin: 10px 10px 0; align-items: center; }
 .nl-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 10px; border-bottom: 1px solid var(--border); background: var(--bar); font-size: 13px; flex: none; }
 /* Batch 9 (Niulang D0018, D0019): windows in the dock. */
 .niulang .nl-side { height: 100%; box-sizing: border-box; border: 0; }
 .nl-view { height: 100%; }
+/* In Zhinü's window frame (embed.tsx, Qixi Q0089): the window fills its dock panel; its busy words lie over it, so the picture never jumps. */
+.nl-embed { position: relative; display: flex; flex-direction: column; height: 100%; min-width: 0; min-height: 0; }
+.nl-embed > .nl-view-win, .nl-embed > .nl-sketch, .nl-embed > .nl-drawing, .nl-embed > .nl-library { flex: 1; min-height: 0; height: auto; }
+.nl-embed-busy { position: absolute; z-index: 4; top: 8px; right: 12px; pointer-events: none; font-size: 12px; }
 /* A 3D window (batch 26 d14): the white row with the cell pill, then the view with its pane. */
 .nl-view-win { display: flex; flex-direction: column; height: 100%; min-width: 0; min-height: 0; }
 .nl-view-win > .nl-view { flex: 1; min-height: 0; height: auto; }
@@ -47,12 +54,12 @@
 .nl-explorer { overflow: auto; }
 .nl-file .nl-pre { flex: 1; margin: 0; padding: 8px 12px; overflow: auto; font-size: 12px; line-height: 1.45; white-space: pre; }
 .nl-file .nl-md { flex: 1; overflow: auto; padding: 8px 14px; }
-.nl-settings { padding: 8px 12px; border-bottom: 1px solid var(--border); }
-.nl-settings label { display: flex; flex-direction: column; gap: 2px; font-size: 12px; }
 .nl-faded-ink { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2; }
 /* Ink embedded in 3D (Niulang D0220): what the newest drawing at this camera was read as, and "Keep it flat". */
 .nl-ink-read { position: absolute; z-index: 3; left: 50%; bottom: 8px; transform: translateX(-50%); max-width: min(560px, 70%); display: flex; gap: 6px; align-items: center; padding: 4px 8px; border-radius: 12px; background: var(--bar); border: 1px solid var(--border); font-size: 12px; }
 .nl-ink-read-words { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.nl-ink-unsaved { bottom: 44px; }
+.nl-ink-flat, .nl-ink-read .chip { flex: none; white-space: nowrap; }
 .nl-back-views { position: absolute; z-index: 3; top: 8px; right: 8px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; padding: 4px 8px; border-radius: 12px; background: var(--bar); border: 1px solid var(--border); font-size: 12px; }
 
 /* The feature tree inside Items (batch 12 item 9, option A of docs/mockups/feature-tree.html; Niulang D0031). */
@@ -249,6 +256,8 @@
 
 /* The view cube's arrows, ⌂ and name (batch 18 item 12): placed round the cube the viewer draws in the bottom-left
    square (view-cube.ts: 104 px, 26 px from the left and bottom). The buttons are the shared .mini; only placed here. */
+/* Over the 3D picture, and at its top: the cube and Play have the bottom. */
+.nl-canvas .example-news { z-index: 4; top: 10px; bottom: auto; }
 .nl-cube { position: absolute; left: 0; bottom: 0; width: 0; height: 0; z-index: 3; }
 .nl-cube .mini { position: absolute; padding: 0 4px; min-width: 0; line-height: 18px; font-size: 11px; opacity: 0.75; }
 .nl-cube .mini:hover { opacity: 1; }
@@ -257,6 +266,11 @@
 .nl-cube-u { left: 68px; bottom: 132px; }
 .nl-cube-d { left: 68px; bottom: 2px; }
 .nl-cube-h { left: 132px; bottom: 132px; }
+.nl-canvas[data-cube="small"] .nl-cube-l, .nl-canvas[data-cube="small"] .nl-cube-r { bottom: 48px; }
+.nl-canvas[data-cube="small"] .nl-cube-r, .nl-canvas[data-cube="small"] .nl-cube-h { left: 92px; }
+.nl-canvas[data-cube="small"] .nl-cube-u, .nl-canvas[data-cube="small"] .nl-cube-d { left: 48px; }
+.nl-canvas[data-cube="small"] .nl-cube-u, .nl-canvas[data-cube="small"] .nl-cube-h { bottom: 92px; }
+.nl-canvas[data-cube="small"] .nl-cube-name.nl-cube-name { left: 116px; }
 .nl-cube-name { position: absolute; left: 156px; bottom: 30px; white-space: nowrap; pointer-events: none; }
 /* The parameters table in place (batch 20 item C, outputs-ui.tsx): layout only, colours from the theme. */
 .nl-params table { border-collapse: collapse; }
@@ -301,3 +315,117 @@
 .nl-routes .field-input { width: auto; }
 .nl-routes .nl-route-len { font-variant-numeric: tabular-nums; }
 .nl-routes .nl-route-end { display: inline-flex; gap: 4px; align-items: center; }
+
+/* The strength simulation's rows under the 3D view (Niulang 0251): several tool rows, scrolling when the window is low. */
+.nl-strength { flex: none; max-height: 45%; overflow: auto; }
+.nl-strength-close { margin-left: auto; }
+.nl-view-win.low :is(.nl-tools, .nl-run-row) { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; }
+.nl-view-win.low :is(.nl-tools, .nl-run-row) > * { flex-shrink: 0; }
+/* The rows a low window folds behind a word each (panels.tsx ROWS). */
+.nl-view.no-bodies > .nl-tools, .nl-view.no-motion > .nl-drive, .nl-view.no-cables > [data-testid="routes-row"] { display: none; }
+.nl-low-rows { display: flex; gap: 4px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.nl-low-rows > * { flex: none; }
+.nl-view-win.low .nl-run-row > input[type="range"] { flex: 1 0 120px; }
+.nl-tool-row .nl-strength-way { width: auto; }
+.nl-tool-row .nl-strength-from { width: 14em; }
+.nl-strength-scale { display: inline-flex; align-items: center; gap: 6px; }
+.nl-strength-bar { display: inline-block; width: 120px; height: 10px; border-radius: 999px; border: 1px solid var(--border); }
+.nl-strength-lines { flex: 1 1 100%; }
+.nl-strength-lines p { margin: 2px 0; }
+/* Slicing over the 3D view (Qixi Q0103): it takes no room from the picture. The view cube, where it is shown, keeps its corner. */
+.nl-slice { --cube: 12px; position: absolute; inset: 0; z-index: 4; pointer-events: none; font-size: 13px; container-type: inline-size; display: flex; flex-direction: column; }
+.nl-canvas:has(.nl-cube) .nl-slice { --cube: 168px; }
+.nl-slice-top, .nl-slice-view > * { pointer-events: auto; }
+.nl-slice-top, .nl-slice-time, .nl-slice-say, .nl-slice-sum, .nl-slice-details, .nl-slice-layer output { background: var(--bar); border: 1px solid var(--border); border-radius: 12px; }
+.nl-slice-top { flex: none; margin: 8px 10px 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 10px; }
+.nl-slice .nl-slice-pick { width: auto; flex: 1 1 6em; min-width: 0; max-width: 14em; text-overflow: ellipsis; }
+.nl-slice-view { position: relative; flex: 1; min-height: 0; }
+.nl-slice-view > * { position: absolute; }
+.nl-slice-view > .nl-slice-kinds { left: 14px; top: 8px; display: flex; flex-direction: column; gap: 2px; color: var(--muted); font-size: 12px; pointer-events: none; }
+.nl-slice-kinds i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; }
+.nl-slice-say { left: 50%; top: 8px; transform: translateX(-50%); width: max-content; max-width: min(480px, 70%); padding: 6px 12px; z-index: 1; }
+.nl-slice-layer { right: 14px; top: 8px; bottom: 116px; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.nl-slice-layer output { padding: 2px 8px; font-variant-numeric: tabular-nums; }
+.nl-slice-layer input { flex: 1; min-height: 0; width: 24px; writing-mode: vertical-lr; direction: rtl; accent-color: var(--accent); }
+.nl-slice-time { left: var(--cube); right: 292px; bottom: 12px; display: flex; align-items: center; gap: 10px; padding: 5px 14px 5px 6px; border-radius: 999px; }
+.nl-slice-time input { flex: 1; min-width: 0; accent-color: var(--accent); }
+.nl-slice-time output { white-space: nowrap; color: var(--muted); font-variant-numeric: tabular-nums; }
+.nl-slice-sum { right: 12px; bottom: 12px; width: 268px; box-sizing: border-box; padding: 10px 12px; }
+.nl-slice-line { display: flex; align-items: center; gap: 8px; }
+.nl-slice-line strong { font-size: 17px; margin-right: auto; }
+.nl-slice .nl-slice-more { flex: none; width: 24px; height: 24px; padding: 0; border-radius: 50%; }
+.nl-slice .nl-slice-more.warned { border-color: var(--warn); color: var(--warn); font-weight: 700; }
+.nl-slice-do { display: flex; gap: 8px; margin-top: 8px; }
+.nl-slice-do button { flex: 1; white-space: nowrap; }
+.nl-slice-details { position: absolute; z-index: 1; right: 0; bottom: calc(100% + 8px); width: 300px; max-width: calc(100cqw - 24px); max-height: 50vh; overflow: auto; box-sizing: border-box; padding: 8px 12px; }
+.nl-slice-details p { margin: 3px 0; }
+.nl-slice-details .warned { color: var(--warn); }
+.nl-canvas:has(> .nl-slice) .nl-dims { display: none; }
+@container (max-width: 760px) {
+  /* The time over the summary, not beside it. */
+  .nl-slice-time { right: 12px; bottom: 116px; }
+  .nl-slice-layer { bottom: 160px; }
+}
+@container (max-width: 460px) {
+  .nl-slice .nl-slice-pick { flex: 1 1 28%; max-width: none; }
+}
+/* The wired-up view (batch 45 N, Niulang 0255): the 3D fills the window, its card and hover words over it. */
+.nl-wired-kind { flex: 1; }
+.nl-wired-colour { flex: none; width: 9px; height: 9px; border-radius: 50%; border: 1px solid var(--border); margin-right: 5px; }
+.nl-canvas:focus { outline: none; }
+/* Its first picture isn't whole yet (wired/first-picture.ts): only the line that says so. */
+.nl-canvas.held > :not(.panel-empty) { visibility: hidden; }
+.nl-wired-card, .nl-wired-tip, .nl-wired-say { background: var(--panel); color: var(--fg); border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px; font-size: 12px; }
+.nl-wired-card, .nl-wired-tip { position: absolute; z-index: 3; }
+.nl-wired-card { left: 12px; top: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; max-width: 220px; }
+.nl-wired-card input[type="range"] { width: 100%; accent-color: var(--accent); }
+.nl-wired-sense { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; width: 100%; }
+.nl-wired-sense select { max-width: 100%; }
+.nl-wired-tip { pointer-events: none; padding: 3px 8px; white-space: nowrap; }
+.nl-wired-foot { position: absolute; left: 160px; right: 12px; bottom: 12px; z-index: 3; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; pointer-events: none; }
+.nl-wired-say { pointer-events: auto; max-width: min(640px, 100%); box-sizing: border-box; }
+.nl-wired-say ul { margin: 4px 0 0; padding-left: 18px; }
+.nl-wired-say .mini { margin-left: 8px; }
+.nl-wired-empty { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; pointer-events: none; }
+.nl-run-row > input[type="range"] { flex: 1; min-width: 80px; accent-color: var(--accent); }
+/* A fixed place, so that the row, and the picture over it, keep their height when a run begins and its words change. */
+.nl-run-clock { flex: none; width: 23em; max-width: 100%; font-variant-numeric: tabular-nums; }
+.nl-run-clock.playing { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nl-run-row > [data-testid="run-play"] { min-width: 6em; }
+/* An assembly's walkthrough (Niulang 0260): its editor under the view, as the strength rows; the player is the shared .walk card. */
+.nl-walk { flex: 0 1 auto; min-height: 0; max-height: 50%; display: flex; flex-direction: column; overflow: auto; }
+/* The picture comes first: it keeps its share of a small window, and the rows that move parts another way wait. */
+.nl-view:has(> .nl-walk) > .nl-canvas { flex: 1 0 45%; }
+.nl-view:has(> .nl-walk) > :is(.nl-drive, .nl-tools, [data-testid="routes-row"]) { display: none; }
+.nl-walk > p { margin: 4px 10px; }
+.nl-tool-row .nl-walk-line { width: 14em; }
+.nl-tool-row .nl-walk-text { flex: 1 1 260px; resize: vertical; }
+.nl-tool-row .nl-walk-far .nl-walk-line { width: 6.5em; }
+.nl-walk-pick { width: auto; max-width: 16em; }
+/* Motion (Niulang 0258): the run's plot under the 3D view. Line colours checked for colour-blind eyes on both themes' bars. */
+.nl-motion { --line-0: #257de0; --line-1: #e0601c; --line-2: #00a383; }
+:root[data-theme="dark"] .nl-motion { --line-0: #338ced; --line-1: #e76624; --line-2: #00a888; }
+.nl-motion .badge { white-space: normal; font-size: 12px; padding: 1px 10px; border-radius: 12px; }
+.nl-motion .badge button { font: inherit; white-space: normal; text-align: left; }
+.nl-motion .nl-drive-slider { flex: 1 1 160px; min-width: 120px; }
+.nl-motion .nl-drive-value { min-width: 4.5em; text-align: right; font-variant-numeric: tabular-nums; }
+.nl-motion .nl-tool-row select.field-input { width: auto; max-width: 22em; }
+.nl-tool-row .nl-motion-course { width: 12em; }
+.nl-motion-plot { flex: 1 1 100%; min-width: 0; }
+.nl-motion-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-variant-numeric: tabular-nums; }
+.nl-motion-graph { display: flex; height: 110px; margin-top: 4px; }
+.nl-motion-ticks { position: relative; width: 52px; flex: none; }
+.nl-motion-ticks span { position: absolute; right: 6px; transform: translateY(-50%); }
+.nl-motion-area { position: relative; flex: 1; min-width: 0; cursor: ew-resize; touch-action: none; }
+.nl-motion-area svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.nl-motion-grid { stroke: var(--border); stroke-width: 1; }
+.nl-motion-zero { stroke: var(--muted); stroke-width: 1; }
+.nl-motion-line-0 { stroke: var(--line-0); } .nl-motion-line-1 { stroke: var(--line-1); } .nl-motion-line-2 { stroke: var(--line-2); }
+.nl-motion-now, .nl-motion-at { position: absolute; top: 0; bottom: 0; width: 0; border-left: 2px solid var(--fg); pointer-events: none; }
+.nl-motion-at { border-left: 1px dashed var(--muted); }
+.nl-motion-times { position: relative; height: 18px; margin-left: 52px; }
+.nl-motion-times span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+.nl-motion-times span:first-child { transform: none; }
+.nl-motion-times span:last-child { transform: translateX(-100%); }
+.nl-motion-table { border-collapse: collapse; }
+.nl-motion-table th, .nl-motion-table td { text-align: left; padding: 2px 12px 2px 0; border-bottom: 1px solid var(--border); font-variant-numeric: tabular-nums; }

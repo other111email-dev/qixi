@@ -352,7 +352,7 @@ for (const [id, title, words] of [["move", "Move alone (or Ctrl+drag a part)", [
 
 // ---- One-shot actions on the selection ---------------------------------------------------------
 
-const act = (id: string, title: string, key: string | undefined, ops: (ctx: ToolContext) => PlaceOp[], extra: { words?: string[]; strip?: string[]; pcbOnly?: boolean; disabled?: (ctx: ToolContext) => string | false | undefined; short?: string } = {}) =>
+const act = (id: string, title: string, key: string | undefined, ops: (ctx: ToolContext) => PlaceOp[], extra: { words?: string[]; strip?: string[]; again?: boolean; pcbOnly?: boolean; disabled?: (ctx: ToolContext) => string | false | undefined; short?: string } = {}) =>
   registerLayoutTool({
     id, title, ...(key ? { key } : {}), ...extra,
     disabled: (ctx) => extra.disabled?.(ctx) || needSel(),
@@ -364,9 +364,9 @@ const act = (id: string, title: string, key: string | undefined, ops: (ctx: Tool
 const lockedNote = (ctx: ToolContext) => (unlockedSel(ctx).length ? false : "Locked: L unlocks");
 const parts = (ctx: ToolContext, op: PlaceOp): PlaceOp[] => (unlockedSel(ctx).length ? [op] : []);
 const lockedOrText = (ctx: ToolContext) => (selTexts().length ? false : lockedNote(ctx));
-act("rotate", "Rotate 90°", "rotate", (ctx) => [...parts(ctx, { op: "rotate", names: unlockedSel(ctx), by: 90 }), ...textOps(ctx, { turn: 90 })], { words: ["turn", "spin", "orientation"], strip: ["layout.selected"], short: "Rotate", disabled: lockedOrText });
+act("rotate", "Rotate 90°", "rotate", (ctx) => [...parts(ctx, { op: "rotate", names: unlockedSel(ctx), by: 90 }), ...textOps(ctx, { turn: 90 })], { words: ["turn", "spin", "orientation"], strip: ["layout.selected"], again: true, short: "Rotate", disabled: lockedOrText });
 act("rotateBack", "Rotate 90° clockwise", "rotateBack", (ctx) => [...parts(ctx, { op: "rotate", names: unlockedSel(ctx), by: -90 }), ...textOps(ctx, { turn: -90 })], { words: ["turn back"], disabled: lockedOrText });
-act("flip", "Flip to the other side", "flip", (ctx) => [{ op: "flip", names: unlockedSel(ctx) }], { words: ["bottom", "top", "side", "change side"], strip: ["layout.selected"], short: "Flip side", pcbOnly: true, disabled: lockedNote });
+act("flip", "Flip to the other side", "flip", (ctx) => [{ op: "flip", names: unlockedSel(ctx) }], { words: ["bottom", "top", "side", "change side"], strip: ["layout.selected"], again: true, short: "Flip side", pcbOnly: true, disabled: lockedNote });
 act("mirror", "Mirror the instance", "mirror", (ctx) => [{ op: "mirror", names: unlockedSel(ctx) }], { words: ["reflect"], disabled: (ctx) => (ctx.pcb() ? "IC only: on a board use Flip (Shift+F)" : lockedNote(ctx)) });
 registerLayoutTool({
   id: "lock",
@@ -565,7 +565,7 @@ registerLayoutTool({
 
 // ---- Layers, undo, view ------------------------------------------------------------------------
 
-registerLayoutTool({ id: "layerUp", edits: false, title: "Active layer: one up", short: "Layer + −", key: "layerUp", words: ["layer", "next layer"], strip: ["layout.idle"], run: (ctx) => stepLayer(ctx, -1) });
+registerLayoutTool({ id: "layerUp", edits: false, title: "Active layer: one up", short: "Layer + −", again: true, key: "layerUp", words: ["layer", "next layer"], strip: ["layout.idle"], run: (ctx) => stepLayer(ctx, -1) });
 registerLayoutTool({ id: "layerDown", edits: false, title: "Active layer: one down", key: "layerDown", words: ["layer", "previous layer"], run: (ctx) => stepLayer(ctx, 1) });
 export function stepLayer(ctx: ToolContext, d: number) {
   const db = ctx.layout();
@@ -582,6 +582,17 @@ registerLayoutTool({ id: "redo", title: "Redo", key: "redo", words: ["again"], d
 registerLayoutTool({
   id: "placeBySchematic", title: "Place by schematic", words: ["unplaced", "bring in parts", "update from schematic", "row"],
   run: (ctx) => void call(ctx.client, "layout.placeBySchematic", {}),
+});
+// The layouts of parts that are cells, each as one block (D0541): in the command list only.
+registerLayoutTool({
+  id: "placeCells", title: "Place the layouts of cells", words: ["block", "cell", "subcell", "sub-layout", "hierarchy", "instance", "reuse layout", "module"],
+  pcbOnly: true,
+  run: (ctx) => void call(ctx.client, "layout.placeCells", {}),
+});
+registerLayoutTool({
+  id: "updateCells", title: "Update the layouts of cells", words: ["block", "cell", "out of date", "refresh", "sub-layout"],
+  pcbOnly: true,
+  run: (ctx) => void call(ctx.client, "layout.updateCells", {}),
 });
 registerLayoutTool({
   id: "placeLabels", title: "Place reference texts by their parts", short: "Place texts", key: "placeLabels", words: ["silkscreen", "reference", "designator", "value", "labels", "refdes", "tidy text"],

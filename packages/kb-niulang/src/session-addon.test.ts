@@ -142,7 +142,7 @@ describe.skipIf(!existsSync(ECC83_PCB))("Niulang in Zhinü's session", () => {
     const g = await join_(url, agent);
     const f = await b.call("features.list", {});
     expect(f.modules.find((m) => m.id === "niulang-zhinu-link")).toMatchObject({ on: true, app: "niulang", depends: [NIULANG_ADDON_ID] });
-    expect(f.modules.find((m) => m.id === NIULANG_ADDON_ID)).toMatchObject({ on: true, app: "niulang", neededBy: expect.arrayContaining(["niulang-zhinu-link", "niulang-drawings", "niulang-sheet-metal"]) });
+    expect(f.modules.find((m) => m.id === NIULANG_ADDON_ID)).toMatchObject({ on: true, app: "niulang", neededBy: [] }); // what is inside it goes off with it
     // Planned ones with nothing built stay out of the registry.
     expect(f.modules.some((m) => m.id === "niulang-mesh")).toBe(false);
     // Off: its method and tool go, the rest of Niulang stays; the setting says so in the workspace's one file.
@@ -164,6 +164,21 @@ describe.skipIf(!existsSync(ECC83_PCB))("Niulang in Zhinü's session", () => {
     expect((await b.call("features.list", {})).on).toEqual(expect.arrayContaining([NIULANG_ADDON_ID, "niulang-zhinu-link"]));
     b.close();
     g.close();
+    rmSync(join(kb, "_kb", "features.json"), { force: true });
+  });
+
+  it("turned on, brings what is inside it at once and says so, but for what was turned off", async () => {
+    const { http, url } = await listen(kb, "core");
+    servers.push(http);
+    const b = await join_(url, ben);
+    const r = await b.call("features.set", { id: NIULANG_ADDON_ID, on: true });
+    expect(r.on).toEqual(expect.arrayContaining([NIULANG_ADDON_ID, "niulang-motion", "niulang-drawings"]));
+    expect(r.message).toMatch(/Niulang \(mechanical\).*Motion.* on\.$/);
+    for (const id of r.on.filter((x) => x.startsWith("niulang-"))) await b.call("features.set", { id, on: false });
+    await b.call("features.set", { id: NIULANG_ADDON_ID, on: false });
+    expect((await b.call("features.set", { id: NIULANG_ADDON_ID, on: true })).on).toEqual([NIULANG_ADDON_ID]);
+    expect((await b.call("features.set", { id: "niulang-motion", on: true })).message).toBe("Motion on.");
+    b.close();
     rmSync(join(kb, "_kb", "features.json"), { force: true });
   });
 

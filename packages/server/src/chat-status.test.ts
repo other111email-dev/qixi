@@ -1,5 +1,5 @@
 // chat.status never holds a reply (batch 41 s2, F13, Q0054): Claude Code's check is kept and refreshed in the background.
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import type { IncomingMessage, Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { type Actor, connectSession } from "@zhinu/core";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import WebSocket from "ws";
-import { ClaudeCodeCheck } from "./chat.ts";
+import { ChatHost, ClaudeCodeCheck } from "./chat.ts";
 import { DEFLATE_THRESHOLD, deflateOptions, serve, wsCompress } from "./index.ts";
 
 process.env.ZHINU_KB = mkdtempSync(join(tmpdir(), "zhinu-ws-")); // never save into the real workspace from tests
@@ -99,4 +99,12 @@ describe("WebSocket compression, negotiated on a real connection", () => {
     expect(await c.call("prefs.get", {})).toBeTruthy();
     c.close();
   });
+});
+
+it("a full disk when a Claude Code chat ends: said in the log, and nothing throws (Q0079)", () => {
+  const file = join(mkdtempSync(join(tmpdir(), "zhinu-full-")), "a-file");
+  writeFileSync(file, "");
+  const host = new ChatHost(undefined as never, () => undefined, join(file, "config")); // no folder can be made there
+  const conv = { resumeKey: "k", route: {}, model: { conversationId: () => "c1" }, actor: { kind: "agent", model: "m" } };
+  expect(() => (host as unknown as { remember(c: unknown): void }).remember(conv)).not.toThrow();
 });

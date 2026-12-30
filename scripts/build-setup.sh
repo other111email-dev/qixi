@@ -273,8 +273,8 @@ program() { # program <app> <executableName>
 }
 
 # The Qixi icon (batch 40 c3): PNGs, icon.ico and icon.icns made from Zhinü's icon.svg by the Electron this build uses
-# (scripts/make-icons.mjs; no new tool), for the Qixi app, Setup and the Linux menu entry. Without them (no font with
-# the icon's 织, exit 3; any other failure) both keep Electron's icon: a warning, not a stop.
+# (scripts/make-icons.mjs; no new tool), for the Qixi app, Setup and the Linux menu entry. Without them (any
+# failure) both keep Electron's icon: a warning, not a stop.
 icons=""
 icon_flags=()   # Linux: no setuid sandbox helper in node_modules; no display (CI) → Chromium's headless platform
 if [ "$os" = linux ]; then icon_flags=(--no-sandbox); [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] || icon_flags+=(--ozone-platform=headless); fi

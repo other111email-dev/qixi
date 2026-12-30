@@ -1,0 +1,281 @@
+import { mkdirSync, mkdtempSync, statSync, writeFileSync } from "node:fs";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, expect, it } from "vitest";
+import type { ConnectJob, ConnectSaid, NextReply, NextRequest, TellRequest } from "../../../packages/core/src/connect-protocol.ts";
+import type { Agent, Ask } from "./agent.ts";
+import { connect, pair, type Client } from "./client.ts";
+import { startByItself, dontStartByItself, unitFile, unitText, wontStay } from "./service.ts";
+import { shownLines } from "./shown.ts";
+import { knowsConversation, loadLink, pastedAddress, rememberConversation, sameQixi, saveLink } from "./store.ts";
+
+const LINK = `qixi-computer-${"a".repeat(43)}`, KEY = "qixi-key-0123456789abcdef";
+let server: Server, qixi: string, dir: string, client: Client | undefined, log: string[];
+let seen: { path: string; headers: IncomingMessage["headers"]; body: any }[];
+/** What the stand-in Qixi answers; undefined: the default. */
+let answer: (path: string, body: any, res: ServerResponse) => boolean | void;
+let give: NextReply[], held: ((r: NextReply) => void) | undefined;
+const send = (res: ServerResponse, status: number, v: unknown, headers = {}) => res.writeHead(status, { "content-type": "application/json", ...headers }).end(JSON.stringify(v));
+const offer = (r: Partial<NextReply>) => {
+  const whole = { v: 1, jobs: [], stop: [], ...r };
+  if (held) held(whole), (held = undefined);
+  else give.push(whole);
+};
+const tells = () => seen.filter((s) => s.path === "/computer/tell").map((s) => s.body as TellRequest);
+const said = (job = "j1") => [...new Map(tells().filter((t) => t.job === job).map((t) => [t.n, t])).values()].flatMap((t) => t.said);
+const until = async (ok: () => unknown) => {
+  for (let i = 0; i < 400; i++) {
+    if (ok()) return;
+    await new Promise((r) => setTimeout(r, 10));
+  }
+  throw new Error(`Never: ${ok}\n${JSON.stringify(seen.slice(-5))}\n${log.join("\n")}`);
+};
+const job = (more: Partial<ConnectJob> = {}): ConnectJob => ({ id: "j1", chat: "c", ai: "codex", text: "hello", minutes: 5, ...more });
+
+/** Asked for words, says them; "wait" goes on until it is stopped. */
+let asked: Ask[];
+const fake: Agent = {
+  ai: "codex", from: "", signIn: "",
+  look: async () => ({ ai: "codex", state: "ready" }),
+  ask: async (_h, a) => {
+    asked.push(a);
+    a.say({ type: "conversation", id: "conversation-1" });
+    if (a.text === "long") for (let i = 0; i < 20; i++) a.say({ type: "text", text: "\u0001".repeat(16_000) });
+    if (a.text === "slow to end") return new Promise((r) => a.signal.addEventListener("abort", () => setTimeout(() => r({ type: "error", kind: "stopped" }), 600)));
+    if (a.text === "names") a.say({ type: "tool", id: "a b", name: "place part/x" }), a.say({ type: "conversation", id: "--last" });
+    if (a.text === "wait") return new Promise((r) => a.signal.addEventListener("abort", () => r({ type: "error", kind: "stopped" })));
+    a.say({ type: "text", text: "Hi." });
+    return { type: "done" };
+  },
+};
+const start = () => (client = connect({ dir, host: { home: dir, own: dir }, link: loadLink(dir)!, agents: [fake], log: (s) => log.push(s), pace: { retry: 20, tell: 5 } }));
+
+beforeEach(async () => {
+  seen = [], give = [], asked = [], log = [], held = undefined, answer = () => {};
+  dir = mkdtempSync(join(tmpdir(), "zhinu-connect-"));
+  server = createServer(async (req, res) => {
+    let s = "";
+    for await (const d of req) s += d;
+    const path = req.url!, body = JSON.parse(s);
+    seen.push({ path, headers: req.headers, body });
+    if (answer(path, body, res)) return;
+    if (path === "/computer/pair") return send(res, 200, { v: 1, link: LINK, key: KEY, mcp: `${qixi}/mcp`, person: "Ben", level: "edit" });
+    if (path !== "/computer/next") return send(res, 200, {});
+    const r = give.shift();
+    if (r) return send(res, 200, r);
+    held = (x) => send(res, 200, x);
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  qixi = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  saveLink(dir, { qixi, link: LINK, key: KEY, mcp: `${qixi}/mcp`, person: "Ben", level: "edit" });
+});
+afterEach(async () => {
+  client?.stop();
+  await client?.over;
+  client = undefined;
+  server.closeAllConnections();
+  await new Promise((r) => server.close(r));
+});
+
+it("pairs with the code, and keeps what it gets for this account only", async () => {
+  const l = await pair(qixi, "the-one-time-code", "Laptop");
+  saveLink(dir, l);
+  expect(seen[0]).toMatchObject({ path: "/computer/pair", body: { v: 1, code: "the-one-time-code", name: "Laptop" } });
+  expect(seen[0]!.headers.authorization).toBeUndefined();
+  expect(seen[0]!.headers.origin).toBeUndefined();
+  expect(loadLink(dir)).toEqual(l);
+  expect(statSync(join(dir, "link.json")).mode & 0o777).toBe(0o600);
+  expect(statSync(dir).mode & 0o777).toBe(0o700);
+});
+
+it("takes no key for another address, and follows no other address", async () => {
+  answer = (p, _b, res) => (send(res, 200, { v: 1, link: LINK, key: KEY, mcp: "https://elsewhere.test/mcp", person: "Ben", level: "edit" }), true);
+  await expect(pair(qixi, "the-one-time-code", "x")).rejects.toThrow();
+  answer = (p, _b, res) => (res.writeHead(307, { location: "http://127.0.0.1:1/" }).end(), true);
+  await expect(pair(qixi, "the-one-time-code", "x")).rejects.toThrow();
+  expect(sameQixi("http://elsewhere.test", "http://elsewhere.test/mcp")).toBe(false);
+  expect(sameQixi("https://a.test/k/one", "https://a.test/k/one/mcp")).toBe(true);
+});
+
+it("a message: taken first and alone, then the answer; the key is in no log", async () => {
+  start();
+  offer({ jobs: [job()] });
+  await until(() => said().some((s) => s.type === "done"));
+  expect(tells()[0]!.said).toEqual([{ type: "taken" }]);
+  expect(said()).toEqual([{ type: "taken" }, { type: "starting" }, { type: "conversation", id: "conversation-1" }, { type: "text", text: "Hi." }, { type: "done" }]);
+  const next = seen.find((s) => s.path === "/computer/next")!;
+  expect(next.body as NextRequest).toMatchObject({ v: 1, ais: [{ ai: "codex", state: "ready" }], jobs: [] });
+  expect(next.headers.authorization).toBe(`Bearer ${LINK}`);
+  expect(asked[0]!.qixi).toEqual({ mcp: `${qixi}/mcp`, key: KEY });
+  expect(JSON.stringify(seen)).not.toContain(KEY);
+  expect(log.join()).not.toMatch(/hello|qixi-key|qixi-computer/);
+});
+
+it("starts nothing before Qixi has heard that it was taken, and the same job only once", async () => {
+  let no = 3;
+  answer = (p, b, res) => (p === "/computer/tell" && b.n === 1 && no-- > 0 ? (expect(asked).toHaveLength(0), send(res, 502, "a proxy's page"), true) : undefined);
+  start();
+  offer({ jobs: [job()] });
+  await until(() => seen.length > 2);
+  offer({ jobs: [job()] });
+  await until(() => said().some((s) => s.type === "done"));
+  offer({ jobs: [job()] });
+  await new Promise((r) => setTimeout(r, 100));
+  expect(asked).toHaveLength(1);
+  expect(tells().filter((t) => t.n === 1)).toHaveLength(4);
+});
+
+it("a job that Qixi has given up isn't started", async () => {
+  answer = (p, _b, res) => (p === "/computer/tell" ? (send(res, 410, { error: "gone", says: "" }), true) : undefined);
+  start();
+  offer({ jobs: [job()] });
+  await until(() => tells().length);
+  await new Promise((r) => setTimeout(r, 100));
+  expect(asked).toHaveLength(0);
+});
+
+it("Stop comes by next and by tell", async () => {
+  start();
+  offer({ jobs: [job({ text: "wait" })] });
+  await until(() => asked.length);
+  offer({ stop: ["j1"] });
+  await until(() => said().some((s) => s.type === "error" && s.kind === "stopped"));
+  answer = (p, b, res) => (p === "/computer/tell" && b.n > 1 ? (send(res, 200, { stop: true }), true) : undefined);
+  offer({ jobs: [job({ id: "j2", text: "wait" })] });
+  await until(() => said("j2").some((s) => s.type === "error" && s.kind === "stopped"));
+});
+
+it("Stop is over at once for the person, and the chat's next message waits until the AI is gone", async () => {
+  start();
+  offer({ jobs: [job({ text: "slow to end" })] });
+  await until(() => asked.length);
+  offer({ stop: ["j1"] });
+  await until(() => said().some((s) => s.type === "error"));
+  expect(said().filter((s) => s.type === "error" || s.type === "done")).toEqual([{ type: "error", kind: "stopped" }]);
+  await until(() => client!.status().jobs === 0);
+  offer({ jobs: [job({ id: "j2" }), job({ id: "j3", chat: "another" })] });
+  await until(() => said("j3").some((s) => s.type === "done"));
+  expect(asked).toHaveLength(2);
+  await until(() => said("j2").some((s) => s.type === "done"));
+});
+
+it("Stop in the answer to a `taken` that was sent again: nothing starts", async () => {
+  let no = 1;
+  answer = (p, b, res) => (p === "/computer/tell" && b.n === 1 ? (no-- > 0 ? res.destroy() : send(res, 200, { stop: true }), true) : undefined);
+  start();
+  offer({ jobs: [job()] });
+  await until(() => said().some((s) => s.type === "error"));
+  expect(said()).toEqual([{ type: "taken" }, { type: "error", kind: "stopped" }]);
+  expect(asked).toHaveLength(0);
+});
+
+it("counts the messages of an hour itself", async () => {
+  start();
+  for (let i = 0; i < 61; i++) {
+    offer({ jobs: [job({ id: `h${i}` })] });
+    await until(() => said(`h${i}`).some((s) => s.type === "done" || s.type === "error"));
+    await until(() => client!.status().jobs === 0);
+  }
+  expect(asked).toHaveLength(60);
+  expect(said("h60")).toContainEqual({ type: "error", kind: "failed", says: "Not started: this computer takes 60 messages an hour." });
+}, 30_000);
+
+it("an AI that is off isn't started", async () => {
+  start();
+  offer({ jobs: [job({ ai: "antigravity" })] });
+  await until(() => said().some((s) => s.type === "error"));
+  expect(said()).toContainEqual({ type: "error", kind: "failed", says: expect.stringContaining("off in Qixi Connect") });
+});
+
+it("goes on only with a conversation that was begun here", async () => {
+  start();
+  offer({ jobs: [job({ conversation: "0199a213-81c0-7800-8aa1-bbab2a035a53" })] });
+  await until(() => asked.length === 1);
+  expect(asked[0]!.conversation).toBeUndefined();
+  await until(() => said().some((s) => s.type === "done"));
+  offer({ jobs: [job({ id: "j2", conversation: "conversation-1" })] });
+  await until(() => asked.length === 2);
+  expect(asked[1]!.conversation).toBe("conversation-1");
+  rememberConversation(dir, "--last");
+  expect(knowsConversation(dir, "--last")).toBe(false);
+});
+
+it("a long answer goes in pieces that Qixi takes", async () => {
+  start();
+  offer({ jobs: [job({ text: "long" })] });
+  await until(() => said().some((s) => s.type === "done"));
+  expect(Math.max(...tells().map((t) => Buffer.byteLength(JSON.stringify(t))))).toBeLessThanOrEqual(128_000);
+  expect(said().filter((s: ConnectSaid) => s.type === "text")).toHaveLength(21);
+});
+
+it("an AI's odd names are made ones that Qixi reads", async () => {
+  start();
+  offer({ jobs: [job({ text: "names" })] });
+  await until(() => said().some((s) => s.type === "done"));
+  expect(said()).toContainEqual({ type: "tool", id: "a_b", name: "place_part_x" });
+  expect(JSON.stringify(said())).not.toContain("--last");
+});
+
+it("connects again after a server that was away; an ended link is forgotten; a newer run takes over", async () => {
+  let no = 2;
+  answer = (p, _b, res) => (p === "/computer/next" && no-- > 0 ? (res.destroy(), true) : undefined);
+  start();
+  await until(() => held);
+  offer({});
+  await until(() => client!.status().connected);
+  answer = (p, _b, res) => (p === "/computer/next" ? (send(res, 409, { error: "newer", says: "" }), true) : undefined);
+  offer({});
+  expect(await client!.over).toBe("newer");
+  expect(loadLink(dir)).toBeDefined();
+  answer = (p, _b, res) => (p === "/computer/next" ? (send(res, 401, { error: "ended", says: "" }), true) : undefined);
+  start();
+  expect(await client!.over).toBe("ended");
+  expect(loadLink(dir)).toBeUndefined();
+});
+
+it("an ended connection takes no newer one with it", async () => {
+  answer = (p, _b, res) => (p === "/computer/next" ? (saveLink(dir, { ...loadLink(dir)!, link: `qixi-computer-${"b".repeat(43)}`, person: "New" }), send(res, 401, { error: "ended", says: "" }), true) : undefined);
+  start();
+  expect(await client!.over).toBe("ended");
+  expect(loadLink(dir)?.person).toBe("New");
+});
+
+it("names and words of a server are shown without orders to the terminal", async () => {
+  const evil = "Ben\u001b]52;c;ZXZpbA==\u0007\u202e\u200b\u009b2K\r\n\u2028Ann";
+  answer = (p, _b, res) => (send(res, 200, { v: 1, link: LINK, key: KEY, mcp: `${qixi}/mcp`, person: evil, level: "edit" }), true);
+  expect((await pair(qixi, "the-one-time-code", "x")).person).toBe("Ben ]52;c;ZXZpbA== 2K Ann");
+  answer = (p, _b, res) => (send(res, 404, { error: "code", says: evil }), true);
+  await expect(pair(qixi, "the-one-time-code", "x")).rejects.toThrow("Ben ]52;c;ZXZpbA== 2K Ann");
+  expect(shownLines("a\u001b[2K\nb\r")).toBe("a [2K\nb ");
+  expect(pastedAddress("https://a.test/k/one-2/")).toBe("https://a.test/k/one-2");
+  expect(pastedAddress("https://\u0430.test")).toBe("https://xn--80a.test");
+  for (const a of ["https://a.test/\u001b[2K", "https://a.test/%1b", "https://a.test/a b", "https://u@a.test", "https://a.test/\u202e", "https://a.test//b.test", "ftp://a.test"]) expect(pastedAddress(a), a).toBeUndefined();
+});
+
+it("doesn't start by itself from a copy that won't stay", () => {
+  mkdirSync(join(dir, "main/.git"), { recursive: true });
+  mkdirSync(join(dir, "tree/apps"), { recursive: true });
+  writeFileSync(join(dir, "tree/.git"), "gitdir: elsewhere");
+  for (const f of ["main/x.ts", "tree/apps/x.ts"]) writeFileSync(join(dir, f), "");
+  expect(wontStay(join(dir, "main/x.ts"))).toMatch(/temporary/);
+  expect(wontStay(join(dir, "main/x.ts"), [])).toBeUndefined();
+  expect(wontStay(join(dir, "tree/apps/x.ts"), [])).toMatch(/worktree/);
+});
+
+it("starts by itself with a unit of its own, which goes again", () => {
+  const before = process.env["XDG_CONFIG_HOME"], did: string[] = [];
+  process.env["XDG_CONFIG_HOME"] = dir;
+  try {
+    expect(startByItself((...a) => (did.push(a.join(" ")), true), "/n/node", "/q/main.ts", [])).toBe(true);
+    expect(statSync(unitFile()).mode & 0o777).toBe(0o600);
+    dontStartByItself((...a) => (did.push(a.join(" ")), true));
+    expect(() => statSync(unitFile())).toThrow();
+    expect(did).toEqual(["daemon-reload", "enable qixi-connect.service", "restart qixi-connect.service", "disable --now qixi-connect.service", "daemon-reload"]);
+    expect(unitText("/a b/node", `/50%/"x"$HOME.ts`, [])).toContain(`ExecStart="/a b/node" "/50%%/\\"x\\"$$HOME.ts" "run"`);
+  } finally {
+    if (before === undefined) delete process.env["XDG_CONFIG_HOME"];
+    else process.env["XDG_CONFIG_HOME"] = before;
+  }
+});

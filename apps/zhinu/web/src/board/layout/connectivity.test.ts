@@ -3,7 +3,8 @@
  * their answer, a layout that can't be read isn't cached as "no copper", and the previous revision's pieces stand in
  * for unmoved parts. (No Worker in this test: the main-thread path, the same queue.)
  */
-import { type Layout, opampBoard, padPiecesIfKnown, padPieces as boardPadPieces } from "@zhinu/board";
+import { type Layout, padPiecesIfKnown, padPieces as boardPadPieces } from "@zhinu/board";
+import { opampBoard } from "@zhinu/board/testing";
 import { describe, expect, it } from "vitest";
 import { connectivityError, provisionalPieces, watchConnectivity } from "./connectivity.ts";
 

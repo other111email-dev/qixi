@@ -11,7 +11,7 @@ const session = () => connectSession(`ws://localhost:${process.env["ZHINU_E2E_PO
 test("Clear erases ink and blocks; right-click while drawing shows no browser menu", async ({ page }) => {
   await page.goto("/?design=fixture/rc_filter");
   await expect(page.locator(".conn-live")).toBeVisible();
-  await expect(page.locator('.app[data-design="fixture/rc_filter"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.app:is([data-design="fixture/rc_filter"], [data-design="rc_filter"])')).toBeVisible({ timeout: 15_000 });
   await expect(page.locator("canvas.viewer").first()).toHaveAttribute("data-view", /scale/);
   const c = await session();
   const state = async () => (await c.call("state.get", {}))!.project as Project;

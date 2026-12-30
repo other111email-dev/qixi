@@ -10,8 +10,8 @@
  */
 import { lazy, memo, Suspense } from "react";
 
-/** A link or image on another site (`https:`, `mailto:`, …), not a file next to this one. */
-export const isOutsideLink = (href?: string) => !!href && /^[a-z][a-z0-9+.-]*:/i.test(href);
+/** A link or image on another site (`https:`, `mailto:`, `//name/…`), not a file next to this one. */
+export const isOutsideLink = (href?: string) => !!href && /^\s*([a-z][a-z0-9+.-]*:|[\\/]{2})/i.test(href);
 
 /**
  * Links and images inside Zhinü (a `.md` file of the knowledge base): `link` is
@@ -25,6 +25,8 @@ export interface MarkdownLinks {
   link(href: string, title?: string): void;
   Image?: (p: { src: string; alt?: string }) => React.ReactNode;
 }
+
+/* `names` (shared rooms, Qixi Q0122): `@` with one of them is shown as a call, so only what Qixi recorded as one; the longest first. Keep it stable too. */
 
 /** The text as it is, wrapped: while the renderer loads, and for good if its chunk doesn't come (batch 41 rc). */
 function PlainMarkdown({ text, className }: { text: string; className?: string }) {
@@ -45,7 +47,7 @@ export function preloadMarkdown(): void {
  * so it only runs again when the text changes, not on every render of the
  * chat or a knowledge list. `links` should be stable (memoised by the caller).
  */
-export const Markdown = memo(function Markdown(props: { text: string; className?: string; links?: MarkdownLinks }) {
+export const Markdown = memo(function Markdown(props: { text: string; className?: string; links?: MarkdownLinks; names?: readonly string[] }) {
   const { text, className } = props;
   return (
     <Suspense fallback={<PlainMarkdown text={text} {...(className ? { className } : {})} />}>

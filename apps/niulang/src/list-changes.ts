@@ -19,3 +19,7 @@ export function listMayChange(c: { paths: readonly string[]; items: { created: r
     return /(^|\/)(README\.md|drawings\.json)$/.test(m[2]!);
   });
 }
+
+/** Whether none of these files, all of the open cell, says where a part is or what it looks like: the 3D view needn't be read again. */
+export const movesNoPart = (paths: readonly string[]): boolean =>
+  paths.every((p) => /(^|\/)(sketches|measurements|drives|strength|motion|vibration|heat)\.json$|(^|\/)knowledge\/answers\.jsonl$|\/derived\/(strength|motion|vibration|heat)-[^/]*\.json$|(^|\/)views\/breadboard\/[^/]+$/.test(p));

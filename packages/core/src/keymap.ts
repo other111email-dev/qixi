@@ -3,6 +3,7 @@
  * (eeschema/tools/sch_actions.cpp, D0033); each person can change them, by
  * asking the chat agent or in the hotkey list (?), which works without AI.
  */
+import type { BomPrefs } from "./bom-view.ts";
 import type { CompanionSettings } from "./companion.ts";
 import type { DockLayouts } from "./dock-layouts.ts";
 import type { PlotMouse } from "./plot-view.ts";
@@ -183,6 +184,20 @@ export const showCombo = (c: string) => {
   return parts.map((p) => (p.length <= 1 ? p.toUpperCase() : p[0]!.toUpperCase() + p.slice(1))).join("+");
 };
 
+/** The windows a phone's talk can be see-through over (`Prefs.clearTalk`), by the dock's names for them; what isn't listed is "other". */
+export const TALK_WINDOWS = [
+  { id: "schematic", label: "Schematic", panels: ["schematic"] },
+  { id: "layout", label: "Layout", panels: ["board"] },
+  { id: "3d", label: "3D", panels: ["view"] },
+  { id: "drawing", label: "Sketches and drawings", panels: ["sketch", "drawing"] },
+  { id: "plot", label: "Plot", panels: ["plot"] },
+  { id: "whiteboard", label: "Whiteboard", panels: ["scratch", "whiteboard"] },
+  { id: "library", label: "Library", panels: ["library", "nl-library"] },
+  { id: "files", label: "Workspace and files", panels: ["explorer", "items"] },
+  { id: "other", label: "Every other window", panels: [] },
+] as const;
+export type TalkWindow = (typeof TALK_WINDOWS)[number]["id"];
+
 /** Per-person preferences kept by the session server (D0035). */
 export interface Prefs {
   /**
@@ -220,6 +235,8 @@ export interface Prefs {
    * (`agentEditsDefault`).
    */
   agentEdits?: "propose" | "direct";
+  /** An agent wants to add an Arduino library (D0540): "ask" (the default) or "go" (it goes ahead). Only the person changes it. */
+  agentLibraries?: "ask" | "go";
   /**
    * Claude Code's mode for new chats (Qixi Q0015): "manual" (Ask), "acceptEdits", "auto" (the default when unset,
    * Ben 2026-12-08: "Default to auto") or "plan". A chat can change its own in the chat's Claude Code menu.
@@ -251,6 +268,10 @@ export interface Prefs {
    * "review" puts the words in the input and the ink as attachments, to read before sending. Both apps.
    */
   talkSend?: "auto" | "review";
+  /** 🎤 beside the message box on a phone too (Ben, 2026-12-30): off by default, a phone's keyboard has one. Tablets and computers always have it. */
+  phoneMic?: boolean;
+  /** On a phone: the windows that show through the talk lying over them (Ben, 2026-12-30, to try); none by default. */
+  clearTalk?: TalkWindow[];
   /** The part views under the BOM and Parts tables (D0300): hidden, and the strip's height in px. */
   partViews?: { hidden?: boolean; height?: number };
   /** The footprint box in the library view and the BOM strip: drawn from above ("2d", default) or the 3D model ("3d", D0305). */
@@ -269,8 +290,14 @@ export interface Prefs {
    * for the top-bar dropdown's Recent section. Checked by `checkRecent` (recent.ts); a new optional field.
    */
   recent?: Partial<Record<string, { id: string; at: string }[]>>;
-  /** The cells in the person's workspace, per app, in order (batch 25 L7, D0456); checked by `checkWorkspaceCells` (recent.ts); a new optional field. */
+  /** The cells in the person's Workspace, `{ cells: [ids] }` in the order they were added, the same in both apps (batch 25 L7, D0456; one list since Qixi Q0084, `schemaVersion` 2; per app before); checked by `checkWorkspaceCells` (recent.ts). */
   workspace?: Partial<Record<string, string[]>>;
+  /** What these settings are written as (`PREFS_SCHEMA_VERSION`, prefs-cells.ts); none: 1. The server's to set. */
+  schemaVersion?: number;
+  /** Examples whose "Qixi has a newer one" the person has put away (batch 49 item 4): the knowledge base and the cell (`ExampleNewer.key`), and the example's version then. Merged; an additive field. */
+  exampleNews?: Record<string, number>;
+  /** BOM & configs (Qixi Q0115): the columns shown, and the shops and board makers a person uses. Checked by `checkBomPrefs`; a new optional field. */
+  bom?: BomPrefs;
   /** The library window's sizes and inputs mode, both apps (batch 18 items 2–3, Zhinü D0382); checked by `checkLibraryPrefs`. */
   library?: LibraryLayoutPrefs;
   /**
