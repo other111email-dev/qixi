@@ -62,7 +62,7 @@ export interface KeptMessage {
   calls?: KeptCall[];
   removed?: { at: string; by: string };
   /** Written in Discord (Q0340): its id there, when it was written and changed, and what each of `files` is there. `person` is then `discord:<their id>`, which no id of this Qixi's list can be. */
-  discord?: { id: string; at: string; edited?: string; files?: string[] };
+  discord?: { id: string; at: string; edited?: string; files?: string[]; /** Whose account it was then, of the people here (Q0380). */ is?: Whom };
   /** What Qixi itself says about the link; `discord` is there too. */
   note?: true;
   /** Written here and copied to Discord: the messages it became there. */
@@ -353,6 +353,8 @@ const SPARE = 1024 * 1024;
 /** Changes of a thread's title and state that are kept, beside who started it. */
 const HISTORY = 50;
 
+/** Whose words they are among the people here: the writer, also when they wrote with their linked account on Discord (Q0380). */
+export const author = (m: KeptMessage): Whom => m.discord?.is ?? writer(m);
 /** Who wrote it, or whose agent did. */
 export const writer = (m: KeptMessage): Whom => ({ name: m.by, ...(m.person !== undefined ? { person: m.person } : {}) });
 
@@ -435,6 +437,10 @@ export class RoomFolder {
 export interface PersonState {
   name: string;
   whenCalled?: "ask" | "itself" | "off";
+  /** Q0380, optional: for who is only on Discord ("off" if none), who may always, and the person's own account there. An older Qixi leaves them as they are and lets nobody more in. */
+  fromDiscord?: "ask" | "itself" | "off";
+  allow?: Whom[];
+  discord?: { id: string; name: string; at: string };
   /** By room: the time of the last message read. */
   read: Record<string, string>;
   agentRead: Record<string, string>;

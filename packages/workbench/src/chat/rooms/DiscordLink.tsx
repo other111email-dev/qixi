@@ -33,7 +33,7 @@ export function DiscordLink({ r, rooms, close }: { r: RoomSummary; rooms: RoomsS
         <p>Link “{r.title}” with a channel or thread on Discord? From then on:</p>
         <ul>
           <li>What anybody writes here goes there too, agents as well: the words, the name and the files. Everybody who reads that channel reads it, on Discord's servers.</li>
-          <li>What is written there comes here, marked “from Discord”, for {readers(r.kind)} and their agents to read. It can't call an agent or change anything.</li>
+          <li>What is written there comes here, marked “from Discord”, for {readers(r.kind)} and their agents to read. It can call an agent only where its person allows that (Your account, Your agent).</li>
           <li>What was written before isn't copied. Take a message back, and it goes there too.</li>
         </ul>
         <div className="chat-settings-actions">

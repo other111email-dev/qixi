@@ -25,6 +25,8 @@ export interface FromDiscord {
 }
 /** `id`: the attachment's at Discord. Without `data` it is only there. */
 export interface DiscordFile { id: string; name: string; size: number; data?: string }
+/** An agent that was called from Discord and doesn't answer right now: it waits for its person's yes, or until it runs. Which message, by its id there. */
+export interface CalledThere { id: string; name: string; is: "asked" | "later" }
 export interface ShownLink extends RoomDiscord {
   room: string;
 }
@@ -54,7 +56,11 @@ export interface RoomsSide {
   /** Where a message went. */
   sent(o: { room: string; id: string; to: string[] }): Promise<void>;
   /** Messages from Discord, the oldest first. One that is there already is left out. */
-  put(o: { room: string; messages: FromDiscord[] }): Promise<void>;
+  put(o: { room: string; messages: FromDiscord[] }): Promise<CalledThere[] | undefined>;
+  /** Somebody typed a code of `maker`'s on Discord: that account is theirs in this knowledge base's rooms from now on (Q0380). undefined: they aren't here. */
+  me(o: { maker: string; user: string; name: string }): Promise<{ name: string } | undefined>;
+  /** Who that account is here, if anybody; `end`: and isn't any more. */
+  whoIs(o: { user: string; end?: boolean }): Promise<{ name: string } | undefined>;
   /** `files`: what is still with it there; another one goes here too. */
   edit(o: { room: string; id: string; text: string; edited: string; files?: DiscordFile[] }): Promise<void>;
   remove(o: { room: string; ids: string[] }): Promise<void>;
@@ -70,8 +76,10 @@ export type SideWord = keyof RoomsSide;
 const nothing = z.unknown().transform(() => undefined);
 /** What a process answers, in its form. */
 export const FORMS: { [W in SideWord]: z.ZodType<Awaited<ReturnType<RoomsSide[W]>>, any> } = {
-  show: nothing, sent: nothing, put: nothing, edit: nothing, remove: nothing, note: nothing,
+  show: nothing, sent: nothing, edit: nothing, remove: nothing, note: nothing,
   may: z.boolean(),
+  put: z.array(z.object({ id: Snowflake, name: z.string().max(200), is: z.enum(["asked", "later"]) })).max(200).optional(),
+  me: z.object({ name: z.string().max(200) }).optional(), whoIs: z.object({ name: z.string().max(200) }).optional(),
   linked: z.object({ title: z.string().max(200), at: z.string().max(40) }).optional(),
   out: Out.optional(),
   file: z.object({ data: z.string().max(800_000).regex(/^[A-Za-z0-9+/]*={0,2}$/), more: z.boolean() }).optional(),
@@ -84,6 +92,8 @@ export const SIDE_WORDS = Object.keys(FORMS) as SideWord[];
 export interface BridgeSide {
   code(o: { room: string; title: string; by: string; maker: string }): Promise<{ code: string; until: string }>;
   unlink(o: { room: string; by: string }): Promise<void>;
+  /** A code for a person's own account there (Q0380). */
+  me(o: { maker: string }): Promise<{ code: string; until: string }>;
   /** Something was written or taken back. */
   changed(o: { room: string }): Promise<void>;
   /** The room was deleted. */
@@ -94,7 +104,7 @@ export type BridgeWord = keyof BridgeSide;
 const Room = z.string().min(1).max(60), By = z.string().max(200);
 /** What a process asks, in its form. */
 export const ASKED: { [W in BridgeWord]: z.ZodType<Parameters<BridgeSide[W]>[0], any> } = {
-  code: z.object({ room: Room, title: z.string().max(200), by: By, maker: z.string().max(100) }), unlink: z.object({ room: Room, by: By }), changed: z.object({ room: Room }), gone: z.object({ room: Room }),
+  code: z.object({ room: Room, title: z.string().max(200), by: By, maker: z.string().max(100) }), unlink: z.object({ room: Room, by: By }), me: z.object({ maker: z.string().min(1).max(100) }), changed: z.object({ room: Room }), gone: z.object({ room: Room }),
   state: z.object({}) as unknown as z.ZodType<Record<string, never>, any>,
 };
 

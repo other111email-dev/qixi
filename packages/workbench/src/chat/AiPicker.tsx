@@ -16,7 +16,7 @@ import { IF_NONE, whereToSayYes } from "../kbs/NewHere.tsx";
 import { useKbs } from "../kbs/kbs.ts";
 import { isMyComputer, myComputerName, NewBrowser, pickedThere } from "./MyComputer.tsx";
 import { REFRESH_MS } from "./OwnProgram.tsx";
-import { useOwnStatus } from "./own-status.ts";
+import { onOwnModelSaved, useOwnStatus } from "./own-status.ts";
 
 type Client = Pick<SessionClient, "call" | "on" | "hello">;
 
@@ -62,6 +62,8 @@ export function useChatAi(client: Client | undefined, failed?: (e: Error) => voi
   }, [client]);
   const setMine = useCallback((m: AiMine) => on.current?.set(m), []);
   const again = useCallback(() => on.current?.again(), []);
+  // Its settings are in another window than the chat (Q0370).
+  useEffect(() => onOwnModelSaved(again), [again]);
   useEffect(() => onChatStarts(() => setOpen(false)), []);
   // Opened when it becomes needed, and then left to the person: picking one doesn't close it before they are done.
   const needed = !isOwner(client) && (missing !== undefined || (!!mine && needsList(mine)));

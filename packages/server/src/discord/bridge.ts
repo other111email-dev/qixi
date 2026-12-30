@@ -53,6 +53,14 @@ export const COMMANDS = [{
     { type: 1, name: "status", description: "Which Qixi room this channel is linked with" },
     { type: 1, name: "unlink", description: "End the link: nothing more is copied" },
   ],
+}, {
+  // For everybody who writes there: whose account it is (Q0380). A command of its own, since a permission holds for a whole one.
+  name: "qixi-me", type: 1, description: "Your own account in Qixi", contexts: [0], integration_types: [0],
+  options: [
+    { type: 1, name: "link", description: "Tell Qixi that this Discord account is yours", options: [{ type: 3, name: "code", description: "From Qixi: Your account, Your agent", required: true }] },
+    { type: 1, name: "status", description: "Who you are in Qixi" },
+    { type: 1, name: "unlink", description: "This Discord account isn't you in Qixi any more" },
+  ],
 }];
 
 interface Interaction {
@@ -66,6 +74,7 @@ interface Code { code: string; kb: string; room: string; title: string; by: stri
 
 /** Names in a sentence at Discord: nothing in them is drawn as anything else. */
 const plain = (s: string) => s.replace(/([\\*_~`|>#[\]()<@:-])/g, "\\$1");
+const newCode = () => [...randomBytes(8)].map((b) => LETTERS[b % 32]).join(""), shownCode = (code: string, now: number) => ({ code: `${code.slice(0, 4)}-${code.slice(4)}`, until: new Date(now + CODE_MS).toISOString() });
 const quiet = { allowed_mentions: { parse: [] as string[] } };
 
 export class DiscordBridge {
@@ -80,6 +89,8 @@ export class DiscordBridge {
   private readonly sides = new Map<string, RoomsSide>();
   private readonly guilds = new Map<string, Guild>();
   private codes: Code[] = [];
+  /** For a person's own account: worth nothing in another knowledge base than the one that asked. */
+  private mine: { code: string; kb: string; maker: string; until: number }[] = [];
   private wrong: { user: string; at: number }[] = [];
   /** One thing after the other for each link. */
   private readonly turns = new Map<string, Promise<void>>();
@@ -184,11 +195,17 @@ export class DiscordBridge {
         if (this.is.is !== "on" || this.otherApp) throw new Error("Discord isn't connected just now: try again in a few minutes");
         const l = own(room);
         if (l) throw new Error(`This room is linked with #${l.name} in ${l.server} already. End that link first`);
-        const now = Date.now(), code = [...randomBytes(8)].map((b) => LETTERS[b % 32]).join("");
+        const now = Date.now(), code = newCode();
         // Of each knowledge base its newest: one that asks for many takes nobody else's away.
         const waiting = this.codes.filter((c) => c.until > now && !(c.kb === kb && c.room === room)), mine = waiting.filter((c) => c.kb === kb).slice(-(CODES - 1));
         this.codes = [...waiting.filter((c) => c.kb !== kb || mine.includes(c)), { code, kb, room, title, by, maker, until: now + CODE_MS }];
-        return { code: `${code.slice(0, 4)}-${code.slice(4)}`, until: new Date(now + CODE_MS).toISOString() };
+        return shownCode(code, now);
+      },
+      me: async ({ maker }) => {
+        if (this.is.is !== "on" || this.otherApp) throw new Error("Discord isn't connected just now: try again in a few minutes");
+        const now = Date.now(), code = newCode(), waiting = this.mine.filter((c) => c.until > now && !(c.kb === kb && c.maker === maker));
+        this.mine = [...waiting.filter((c) => c.kb !== kb), ...waiting.filter((c) => c.kb === kb).slice(-(CODES - 1)), { code, kb, maker, until: now + CODE_MS }];
+        return shownCode(code, now);
       },
       unlink: async ({ room, by }) => {
         this.codes = this.codes.filter((c) => !(c.kb === kb && c.room === room));
@@ -362,8 +379,14 @@ export class DiscordBridge {
   /** In the order they were written; the place moves on after each. */
   private async put(l: Link, side: RoomsSide, all: DiscordMessage[]): Promise<void> {
     for (const m of all) {
-      await side.put({ room: l.room, messages: [await this.message(l, m)] });
+      const later = await side.put({ room: l.room, messages: [await this.message(l, m)] });
       this.upTo(l, m.id);
+      // Said only while somebody waits for it, and never in the way of the next message.
+      if (later?.length && Date.now() - Date.parse(m.timestamp) < 60_000 && this.mayAnswer(l)) {
+        const names = (is: string) => [...new Set(later.filter((x) => x.is === is).map((x) => plain(x.name)))], asked = names("asked"), off = names("later");
+        const said = [asked.length ? `Asked ${asked.join(", ")} in Qixi whether their agent may answer.` : "", off.length ? `The agent of ${off.join(", ")} isn't listening now. It finds this when it next looks.` : ""].filter(Boolean).join(" ");
+        await this.hook(l, { username: "Qixi", content: said }).catch((e: Error) => this.log(e.message));
+      }
     }
   }
   /** Never back. */
@@ -614,9 +637,7 @@ export class DiscordBridge {
       }
       if (!id || id.length > 200 || seen.has(id)) continue;
       seen.add(id);
-      const lately = (this.answered.get(l.id) ?? []).filter((t) => Date.now() - t < 60_000);
-      if (lately.length >= ANSWERS) return;
-      this.answered.set(l.id, [...lately, Date.now()]);
+      if (!this.mayAnswer(l)) return;
       const cell = await side.cell({ id });
       if (!cell) continue;
       const at = `${this.o.origin}${this.o.several && KB_ID.test(l.kb) ? `/k/${l.kb}` : ""}${item ? `/niulang/item/${encodeURIComponent(id)}` : `/?design=${encodeURIComponent(id)}`}`;
@@ -625,15 +646,23 @@ export class DiscordBridge {
     }
   }
 
+  /** Qixi itself says only so much in a channel. */
+  private mayAnswer(l: Link): boolean {
+    const lately = (this.answered.get(l.id) ?? []).filter((t) => Date.now() - t < 60_000);
+    if (lately.length >= ANSWERS) return false;
+    this.answered.set(l.id, [...lately, Date.now()]);
+    return true;
+  }
+
   // ---- /qixi ------------------------------------------------------------------------------------------------------------------
 
   /** Answered within 3 s, or Discord shows an error ("interactions/receiving-and-responding"): so first "wait", then the answer, seen only by who asked (64). */
   private async asked(i: Interaction): Promise<void> {
-    if (i.type !== 2 || i.data?.name !== "qixi") return;
+    if (i.type !== 2 || (i.data?.name !== "qixi" && i.data?.name !== "qixi-me")) return;
     await this.rest.ask({ method: "POST", route: "/interactions/{interaction}/{token}/callback", path: { interaction: i.id, token: i.token }, body: { type: 5, data: { flags: 64 } }, bot: false });
     let say: string;
     try {
-      say = await this.answer(i);
+      say = await (i.data.name === "qixi" ? this.answer(i) : this.me(i));
     } catch (e) {
       this.log(`/qixi: ${(e as Error).message}`);
       say = "That didn't work just now. Try again in a minute.";
@@ -656,12 +685,47 @@ export class DiscordBridge {
     if (sub?.name === "link") return this.link(i, String(sub.options?.find((x) => x.name === "code")?.value ?? ""));
     return "Qixi doesn't know that.";
   }
+  private tooMany(user: string): boolean {
+    this.wrong = this.wrong.filter((w) => Date.now() - w.at < CODE_MS);
+    return this.wrong.length >= WRONG_ALL || this.wrong.filter((w) => w.user === user).length >= WRONG;
+  }
+  /** Whose account it is (Q0380). Only a knowledge base's own rooms keep it, so none can say who somebody is in another. */
+  private async me(i: Interaction): Promise<string> {
+    const sub = i.data!.options?.[0], who = i.member?.user;
+    if (!i.guild_id || !who) return "This works in a Discord server only.";
+    if (sub?.name === "link") {
+      if (this.tooMany(who.id)) return "Too many wrong codes. Try again in 15 minutes.";
+      const typed = String(sub.options?.find((x) => x.name === "code")?.value ?? "").toUpperCase().replace(/[^A-Z0-9]/g, ""), code = this.mine.find((c) => c.code === typed);
+      if (!code || code.until <= Date.now()) {
+        this.wrong.push({ user: who.id, at: Date.now() });
+        return "That code doesn't work: it is used, older than 15 minutes, or mistyped. Make a new one in Qixi: Your account, Your agent.";
+      }
+      const side = this.sides.get(code.kb);
+      if (!side) return "Nobody has that knowledge base open in Qixi just now. Open it there, then type the same again.";
+      this.mine = this.mine.filter((c) => c !== code);
+      const is = await side.me({ maker: code.maker, user: who.id, name: nameOf(who, i.member) });
+      return is ? `Done: you are ${plain(is.name)} in Qixi. In a channel that is linked with it, write “@my agent” and what you want.` : "That code doesn't work any more: who made it isn't in that Qixi now.";
+    }
+    if (sub?.name !== "status" && sub?.name !== "unlink") return "Qixi doesn't know that.";
+    const end = sub.name === "unlink", names = new Set<string>();
+    let missed = false;
+    for (const side of [...this.sides.values()]) {
+      try {
+        const is = await side.whoIs({ user: who.id, ...(end ? { end } : {}) });
+        if (is) names.add(plain(is.name));
+      } catch {
+        missed = true;
+      }
+    }
+    const rest = `${missed ? " Not everything could be asked just now." : ""} A knowledge base that nobody has open now isn't in this: look there in Your account.`;
+    if (!names.size) return `Qixi doesn't know this account as anybody's.${rest}`;
+    return end ? `Done: this account isn't ${[...names].join(", ")} in Qixi any more.${rest}` : `In Qixi you are ${[...names].join(", ")}.${rest}`;
+  }
   private async link(i: Interaction, typed: string): Promise<string> {
     const here = i.channel!, who = i.member!.user!, now = Date.now();
     const l = this.of(here.id);
     if (l) return `This channel is linked with the Qixi room “${plain(l.title)}” already. End that first: /qixi unlink`;
-    this.wrong = this.wrong.filter((w) => now - w.at < CODE_MS);
-    if (this.wrong.length >= WRONG_ALL || this.wrong.filter((w) => w.user === who.id).length >= WRONG) return "Too many wrong codes. Try again in 15 minutes.";
+    if (this.tooMany(who.id)) return "Too many wrong codes. Try again in 15 minutes.";
     const code = this.codes.find((c) => c.code === typed.toUpperCase().replace(/[^A-Z0-9]/g, ""));
     if (!code || code.until <= now) {
       this.wrong.push({ user: who.id, at: now });

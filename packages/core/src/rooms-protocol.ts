@@ -55,8 +55,10 @@ export interface RoomMessage {
   left?: true;
   /** By the reader's person or their agent. */
   mine?: true;
-  /** Written in Discord (Q0340), by somebody who isn't a person of this Qixi, whatever they are called there. */
+  /** Written in Discord (Q0340), by somebody who isn't a person of this Qixi, whatever they are called there; unless `is` says who. */
   discord?: true;
+  /** The person here whose Discord account wrote it: they had linked it (Q0380). `you`: the reader, or the reader's person. */
+  is?: { name: string; you?: true };
   /** Qixi's own words about the link with Discord, nobody's. */
   note?: true;
   /** Changed in Discord after it came. */
@@ -109,6 +111,25 @@ export interface RoomSummary {
   mayLink?: true;
   /** Whose oldest messages here go, or are about to, to make room: the reader's or their agent's. Said until they answer (`rooms.mine` `knows`). */
   makesRoom?: ("you" | "agent")[];
+}
+
+/** Somebody on a person's list of who may always call their agent (Q0380). `discord`: their account there, for one who is no person of this Qixi. */
+export interface DoorPerson {
+  name: string;
+  discord?: string;
+}
+/** Who may call a person's agent in the rooms, and from Discord (Q0380): what they set themselves. */
+export interface AgentDoor {
+  /** Somebody of this Qixi who isn't on the list. */
+  whenCalled: WhenCalled;
+  /** Somebody on Discord who isn't on the list, nor known as a person here. "off" until it is set. */
+  fromDiscord: WhenCalled;
+  /** These it answers without a question. */
+  allow: DoorPerson[];
+  /** Whom one could add: people here, and who wrote from Discord lately. */
+  others: DoorPerson[];
+  /** Discord is connected here; `as`: the person's own account there, once they linked it. `can`: they may link one (where people sign in). */
+  discord?: { can: boolean; as?: string };
 }
 
 export interface RoomPerson {
@@ -172,7 +193,7 @@ export interface RoomsMethods {
   /** A person says whether their agent may answer a call. */
   "rooms.answer": { params: { room: string; message: string; allow: boolean }; result: null };
   /** One's own setting, set by a person only. `knows`: a room of which they have read that their oldest messages go (`makesRoom`). */
-  "rooms.mine": { params: { whenCalled?: WhenCalled; knows?: string }; result: { whenCalled: WhenCalled } };
+  "rooms.mine": { params: { whenCalled?: WhenCalled; knows?: string; fromDiscord?: WhenCalled; allow?: DoorPerson; disallow?: DoorPerson }; result: AgentDoor };
   /** Calls to this agent that it may answer and hasn't been told of; each is given once. */
   "rooms.hint": { params: Record<string, never>; result: { calls: { by: string; agent?: true; general?: true }[] } };
   /** For agents: what is new; with `seconds`, waits that long at most for something (in `room`: any message by others). */
@@ -185,6 +206,9 @@ export interface RoomsMethods {
   /** A one-time code that links this room with the Discord channel it is typed in (Q0340). For whoever started the thread, or an owner; General: an owner. */
   "rooms.discord.code": { params: { room: string }; result: { code: string; until: string } };
   "rooms.discord.unlink": { params: { room: string }; result: null };
+  /** A one-time code by which the person's own Discord account becomes theirs here (Q0380); `notMe` ends that. */
+  "rooms.discord.me": { params: Record<string, never>; result: { code: string; until: string } };
+  "rooms.discord.notMe": { params: Record<string, never>; result: null };
   /** For the server's owner. */
   "rooms.discord.state": { params: Record<string, never>; result: DiscordState };
 }
@@ -251,6 +275,10 @@ export const ROOM_LIMITS = {
   discordShareBytes: 2 * 1024 * 1024,
   discordFileBytes: 50 * 1024 * 1024,
   discordDayBytes: 20 * 1024 * 1024,
+  /** Q0380: calls to agents in an hour by one person on Discord who isn't known here, and by all of them together; and names on one person's list. */
+  discordCalls: 10,
+  discordAllCalls: 40,
+  allowed: 50,
 } as const;
 
 /** Where a watch is held open, beside /mcp (Q0124). */

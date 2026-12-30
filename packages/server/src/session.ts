@@ -1139,6 +1139,10 @@ export class Session {
         const c = this.clients.get(id);
         return c && whoIs(c);
       },
+      isNew: (id) => {
+        const c = this.clients.get(id);
+        return c?.access?.via === "device" && !!c.access.device && !c.access.device.startsWith("app-") && !!this.gate?.signIn && !this.gate.store.mayAnswer(c.access.device);
+      },
       onlyLooks: (id) => !!(this.clients.get(id) && this.standing(this.clients.get(id)!)?.looks),
       people: () => {
         if (!this.gate?.signIn) return undefined;

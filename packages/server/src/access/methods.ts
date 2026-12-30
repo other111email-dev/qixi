@@ -90,7 +90,7 @@ export const METHOD_ACCESS = {
   "rooms.list": "viewer", "rooms.read": "viewer", "rooms.write": "viewer", "rooms.remove": "viewer", "rooms.people": "viewer", "rooms.file": "viewer", "rooms.answer": "viewer", "rooms.mine": "viewer", "rooms.news": "viewer", "rooms.hint": "viewer", "rooms.watch": "viewer",
   "rooms.start": "editor", "rooms.set": "editor", "rooms.delete": "editor",
   // Discord (Q0340): the handler asks for who started the thread, or an owner; how the server is connected is its owner's to see.
-  "rooms.discord.code": "editor", "rooms.discord.unlink": "editor", "rooms.discord.state": "owner",
+  "rooms.discord.me": "viewer", "rooms.discord.notMe": "viewer", "rooms.discord.code": "editor", "rooms.discord.unlink": "editor", "rooms.discord.state": "owner",
   // The shared task list (Q0125): who may only look reads it. What a person may do and an agent may not is the handlers' to check.
   "tasks.list": "viewer", "tasks.get": "viewer", "tasks.changes": "viewer", "tasks.here": "viewer", "tasks.forMe": "viewer", "tasks.hint": "viewer",
   "tasks.add": "editor", "tasks.do": "editor", "tasks.mine": "editor", "tasks.next": "editor", "tasks.say": "editor",
@@ -169,7 +169,7 @@ export const LONG_WORK: ReadonlySet<string> = new Set<keyof Methods>([
 ]);
 
 /** Kept in the chats, whatever the person's level: counted as written, and refused on a full disk. */
-export const CHAT_WRITES: ReadonlySet<string> = new Set<keyof Methods>(["chat.send", "rooms.write", "rooms.start", "rooms.set", "rooms.answer", "rooms.mine", "rooms.discord.code"]);
+export const CHAT_WRITES: ReadonlySet<string> = new Set<keyof Methods>(["chat.send", "rooms.write", "rooms.start", "rooms.set", "rooms.answer", "rooms.mine", "rooms.discord.code", "rooms.discord.me", "rooms.discord.notMe"]);
 
 /** Who hears each event. One that isn't listed (a host add-on's own) goes to the owner only. */
 export const EVENT_ACCESS = {

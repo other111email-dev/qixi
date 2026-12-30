@@ -6,6 +6,7 @@ import { type AccessMe, type AiMine, type AiProgram, type KbMine, kbPrefix, ownA
 import { type ReactNode, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { followAi } from "../chat/follow-ai.ts";
 import { useOwnStatus } from "../chat/own-status.ts";
+import { YourAgent } from "./YourAgent.tsx";
 import { KbWindow, WHAT_THE_ADMIN_SEES } from "../kbs/KbWindow.tsx";
 import { askKbs, kbIdHere, kbPage, type KbWindowAsk, lookAtKbs, useKbs, whoSees } from "../kbs/kbs.ts";
 import { NewDevices } from "../kbs/NewDevices.tsx";
@@ -107,6 +108,7 @@ export function AccountPage({ client, person, toast, openSettings }: AccountProp
       <Failed why={error} />
       {signedIn && <SigningIn client={client} me={me} load={load} />}
       <YourAis client={client} openSettings={openSettings} />
+      <YourAgent client={client} />
       <OnYourPhone client={client} />
       {kbPrefix() && <YourKbs />}
       {signedIn && <Browsers client={client} me={me} load={load} toast={toast} />}

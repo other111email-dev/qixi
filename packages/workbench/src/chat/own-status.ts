@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 
 const SAVED = "qixi-own-model-saved", CHECK_MS = 1500;
 export const ownModelSaved = (): void => void window.dispatchEvent(new Event(SAVED));
+export const onOwnModelSaved = (f: () => void): (() => void) => (window.addEventListener(SAVED, f), () => window.removeEventListener(SAVED, f));
 
 export function useOwnStatus(client: Pick<SessionClient, "call"> | undefined, mine: AiMine | undefined, open = false): ChatStatus | undefined {
   const [status, setStatus] = useState<ChatStatus>(), has = !!mine?.computer;
