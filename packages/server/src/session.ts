@@ -1719,7 +1719,8 @@ export class Session {
         // A chat's calls are made as the window it was asked in, with that device's own keys, until the answer is over (Q0250).
         const c = this.at(this.chat.placeOf(id) ?? id), now = c && this.standing(c);
         const person = now?.person ?? (c?.actor?.kind === "human" ? c.actor.id : undefined);
-        return c && now && person !== undefined && !c.info.inProcess ? { id, person, level: now.level, device: c.access?.device, browser: c.access?.via === "device" && !c.access.device?.startsWith("app-") && !!this.gate?.store.mayAnswer(c.access.device!), who: this.gate?.signIn ? this.named(c, person) : undefined } : undefined;
+        const browser = c?.access?.via === "device" && !c.access.device?.startsWith("app-"), may = browser && !!this.gate?.store.mayAnswer(c.access!.device!);
+        return c && now && person !== undefined && !c.info.inProcess ? { id, person, level: now.level, device: c.access?.device, browser: may, newBrowser: browser && !may, who: this.gate?.signIn ? this.named(c, person) : undefined } : undefined;
       },
       lost: (id) => id.startsWith(CHAT_OF) && !this.at(this.chat.placeOf(id) ?? ""),
       people: () => {
@@ -2028,6 +2029,7 @@ export class Session {
   private endSignedOut(): void {
     for (const c of [...this.clients.values()]) {
       if (!c.access?.device) continue;
+      this.seenNow(c); // a window that stays open is used, however long nobody loads it again (Q0290)
       const now = this.standing(c);
       if (!now) c.ws.close?.();
       else if (now.level === "owner") c.owned = true;

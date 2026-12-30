@@ -7,14 +7,14 @@ import { type AccessLevel, type AccessLink, type AccessList, type AccessMe, AI_S
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { UseBar } from "../chat/AiPicker.tsx";
 import { lazyPanel } from "../lazy-panel.tsx";
-import { accountText, OwnAccounts } from "./Accounts.tsx";
+import { accountText } from "./account-text.ts";
 import { limitText } from "./ai-amounts.ts";
 import { Asking } from "./Asking.tsx";
 import { size } from "./Backups.tsx";
 import { KbsOnServer } from "./KbsOnServer.tsx";
 import { inviteMessage } from "./invite-message.ts";
 import { settingsSection } from "./model.ts";
-import { linkUrl } from "./People.tsx";
+import { linkUrl, YourAccount } from "./People.tsx";
 import type { SettingsClient } from "./sections.tsx";
 
 const REFRESH_MS = 5000;
@@ -104,6 +104,7 @@ export function ServerSection({ client, me, toast }: { client: SettingsClient; m
         </div>
       ))}
 
+      {me.via === "device" && <><div className="server-head"><h4>You</h4></div><p>Signed in as <strong>{me.person}</strong>.</p><YourAccount client={client} me={me} toast={toast} /></>}
       <div className="server-head"><h4>People</h4><button type="button" className="primary" onClick={() => setInviting(true)}>Invite someone…</button></div>
       {inviting && <Invite client={client} invites={access.invites} ai={ai} me={me} act={act} allow={allow} close={() => setInviting(false)} toast={toast} />}
       {access.asking && <Asking asking={access.asking} client={client} act={act} toast={toast} />}
@@ -155,7 +156,6 @@ export function ServerSection({ client, me, toast }: { client: SettingsClient; m
         })}
       </ul>
       <p className="muted settings-hint">Anyone can always use their own AI, or none. That is their choice and isn't counted here.</p>
-      <OwnAccounts client={client} />
       {kbPrefix() && <KbsOnServer />}
 
       <div className="server-head"><h4>Server AI</h4>{!ai.off && ai.models.length > 0 && <button type="button" className="mini" onClick={() => void act(client.call("ai.off", { off: true }))}>Turn off for everyone but me</button>}</div>
@@ -283,7 +283,7 @@ function PersonRow({ person, owner, own, ai, access, client, act, allow, asked }
       <ul className="people-list" aria-label={`Where ${person} is signed in`}>
         {devices.map((d) => (
           <li key={d.id} className="chat-actions">
-            <span>{d.label}{d.program ? ", a program" : ""}{d.current ? " (this one)" : d.connected ? " (connected)" : ""} <span className="muted">since {time(d.at)}, last seen {day(d.lastSeen)}</span></span>
+            <span>{d.label}{d.program ? ", a program" : ""}{d.current ? " (this one)" : d.connected ? " (connected)" : d.idle ? " (idle: not used for a while, signs nobody in)" : ""} <span className="muted">since {time(d.at)}, last seen {day(d.lastSeen)}</span></span>
             {!d.current && <button type="button" className="mini" aria-label={`Sign out ${person}'s ${d.label}`} onClick={() => void act(client.call("access.removeDevice", { id: d.id }))}>Sign out</button>}
           </li>
         ))}

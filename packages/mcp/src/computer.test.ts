@@ -522,6 +522,11 @@ describe("who may, once more", () => {
       expect(await why(ben.call("ai.program.code", { computer: true }))).toMatch(/This browser is new/);
       expect(await why(ben.call("chat.send", { text: "from a link somebody made" }))).toMatch(/This browser is new/);
       expect(await why(ben.call("ai.choose", { choice: "connect" }))).toMatch(/isn't open to you/);
+      // Said to the person it is offered to, and to nobody else.
+      const mine = await ben.call("ai.mine", {});
+      expect([mine.connect, mine.connectNew]).toEqual([undefined, true]);
+      const others = await ann.call("ai.mine", {});
+      expect([others.connect, others.connectNew]).toEqual([undefined, undefined]);
       expect(p.got).toEqual([]);
     } finally {
       may.mockRestore();

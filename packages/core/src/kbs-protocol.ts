@@ -3,7 +3,7 @@
  * at `/api/kbs`, outside any knowledge base. Elsewhere there is one, and nothing asks. GET answers `KbsMine`; POST takes a `KbsAsk`
  * and answers `KbsMine` with what was made. People only: a program's key doesn't reach it.
  */
-import type { AccessLevel } from "./access-protocol.ts";
+import type { AccessLevel, SignInService } from "./access-protocol.ts";
 
 export interface KbMine {
   id: string;
@@ -31,9 +31,11 @@ export interface KbsMine {
   /** Deleted ones the person kept: still on the server, and can be brought back. */
   deleted: { id: string; name: string; at: string }[];
   /** Other browsers signed in as the person that they haven't said are theirs, older ones too. None: left out. */
-  newDevices?: { id: string; label: string; at: string }[];
+  newDevices?: { id: string; label: string; at: string; /** It could say whose this browser is. */ may?: true; /** Nobody used it for long, so it signs nobody in now (Q0290). */ idle?: true }[];
   /** This browser is new itself: it can't answer about those until an earlier one said yes to it. */
   newHere?: true;
+  /** With `newHere`: signing in here with the person's account at one of these shows that it is them (Q0290). */
+  provenAt?: SignInService[];
 }
 export interface KbPerson {
   name: string;

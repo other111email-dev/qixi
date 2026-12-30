@@ -166,6 +166,8 @@ export interface AiMine {
   programs?: true;
   /** Only where this Qixi offers it to them. */
   connect?: ConnectMine;
+  /** Instead of `connect`: it is offered to them, but not in this browser, which is new (Q0117). */
+  connectNew?: true;
   /** A question sent now would go to a model. */
   ready: boolean;
   /** Where Anthropic keys are sent when the server sends them somewhere else than to Anthropic (ANTHROPIC_BASE_URL). */

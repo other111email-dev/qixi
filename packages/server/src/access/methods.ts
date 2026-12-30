@@ -25,7 +25,7 @@ export const METHOD_ACCESS = {
   // About's buttons (batch 43 a3, a4): asking GitHub reaches the network; a report answers with the person's own text, cleaned.
   "about.newer": "owner", "about.report": "viewer",
   // Who may connect.
-  "access.me": "viewer", "access.signOut": "viewer", "access.unlink": "viewer", // their own account; anybody's is the owner's (the handler checks)
+  "access.me": "viewer", "access.signOut": "viewer", "access.unlink": "viewer", "access.signOutOwn": "viewer", "access.accountMine": "viewer", // their own account; anybody's is the owner's (the handler checks)
   "access.list": "owner", "access.invite": "owner", "access.cancelInvite": "owner", "access.removeDevice": "owner", "access.setLevel": "owner", "access.removePerson": "owner", "access.signOutPerson": "owner", "access.phone": "owner",
   "access.asking": "owner", "access.letIn": "owner", "access.refuse": "owner", "access.stopAnyone": "owner", "access.bringing": "owner", // who asks to join (Q0110)
   // The server's backups (Q0065): they hold keys and sign-in data. Agents are refused in the handlers.

@@ -71,7 +71,7 @@ export function peopleHere(store: AccessStore, members: readonly KbMember[], o: 
   return {
     members,
     people: people.map(({ id, name, level, before, all }) => ({ id, name, level, ...(before ? { before } : {}), ...(all ? { all } : {}) })),
-    devices: devices.filter((d) => here.has(d.person)).map((d) => ({ id: d.id, person: d.person, expires: d.expires, ...(d.program ? { program: d.label } : {}), ...(d.program && store.isComputer(d.id) ? { computer: true as const } : {}), ...(!d.program && !store.mayAnswer(d.id) ? { new: true as const } : {}) })),
+    devices: devices.filter((d) => !d.idle && here.has(d.person)).map((d) => ({ id: d.id, person: d.person, expires: d.expires, ...(d.program ? { program: d.label } : {}), ...(d.program && store.isComputer(d.id) ? { computer: true as const } : {}), ...(!d.program && !store.mayAnswer(d.id) ? { new: true as const } : {}) })),
     gone: gone.map((g) => ({ id: g.id, name: o.server || o.was(g.id) || people.some((p) => samePerson(p.name, g.name)) ? g.name : "", ...(g.before ? { before: true as const } : {}) })),
     ...(lost ? { lost: true as const } : {}),
     ...(o.server ? { server: { everybody: all.map(({ name, level }) => ({ name, level, ...(lastSeen(name) ? { lastSeen: lastSeen(name)! } : {}) })), asking: o.server.asking, keysLeft: store.keysLeft() } } : {}),

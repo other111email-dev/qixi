@@ -76,6 +76,8 @@ export interface AiWindow {
   device?: string | undefined;
   /** A browser signed in as them, not a program of theirs, nor one that nobody has said is theirs (Q0117). */
   browser?: boolean | undefined;
+  /** A browser signed in as them that nobody has said is theirs. */
+  newBrowser?: boolean | undefined;
   /** Which person of that name (AccessStore); none: nobody signs in here. */
   who?: Named | undefined;
 }
@@ -504,8 +506,8 @@ export class AiHost {
     }
     const chosen = choice.startsWith("server:") ? choice.slice(7) : undefined;
     const gone = chosen !== undefined && !server.some((m) => m.id === chosen) ? (this.model(chosen)?.name ?? this.data.choices[p]?.name ?? "the AI you used") : undefined;
-    const connect = w.browser ? this.o.connect?.mine(w.person) : undefined, why = connect && isConnect(choice) ? this.o.connect!.why(w.person, wantedOf(choice)) : undefined;
-    return { choice, server, ...(connect ? { connect: { ...connect, ...(why ? { why } : {}) } } : {}), ...(gone !== undefined ? { gone } : {}), own, ...(anthropicUrl() === "https://api.anthropic.com" ? {} : { anthropicAt: safeHost(anthropicUrl()) ?? "another address" }), ...(geminiUrl().startsWith("https://generativelanguage.googleapis.com/") ? {} : { geminiAt: safeHost(geminiUrl()) ?? "another address" }), computer: w.level === "owner", ...(this.o.host ? { hosted: true as const } : {}), ...(w.device && !w.device.startsWith("app-") && this.o.people() ? { programs: true as const } : {}), ready: !!this.route(w.id) };
+    const offered = w.browser || w.newBrowser ? this.o.connect?.mine(w.person) : undefined, connect = w.browser ? offered : undefined, why = connect && isConnect(choice) ? this.o.connect!.why(w.person, wantedOf(choice)) : undefined;
+    return { choice, server, ...(connect ? { connect: { ...connect, ...(why ? { why } : {}) } } : offered ? { connectNew: true as const } : {}), ...(gone !== undefined ? { gone } : {}), own, ...(anthropicUrl() === "https://api.anthropic.com" ? {} : { anthropicAt: safeHost(anthropicUrl()) ?? "another address" }), ...(geminiUrl().startsWith("https://generativelanguage.googleapis.com/") ? {} : { geminiAt: safeHost(geminiUrl()) ?? "another address" }), computer: w.level === "owner", ...(this.o.host ? { hosted: true as const } : {}), ...(w.device && !w.device.startsWith("app-") && this.o.people() ? { programs: true as const } : {}), ready: !!this.route(w.id) };
   }
 
   // ---- The methods ----

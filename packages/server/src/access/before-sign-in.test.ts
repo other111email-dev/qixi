@@ -70,7 +70,7 @@ it("the sign-in page keeps the link when it is told to wait, for the look and fo
   const fetch = async (_: string, o: { body: string }) => {
     const p = JSON.parse(o.body) as { code: string; look?: boolean };
     sent.push(p);
-    return { json: async () => (wait ? { ok: false, again: true, error: "Wait a minute" } : { ok: true, person: "Mei", level: "editor", days: 90 }) };
+    return { json: async () => (wait ? { ok: false, again: true, error: "Wait a minute" } : { ok: true, person: "Mei", level: "editor", days: 90, idle: 30 }) };
   };
   const location = { hash: "#the-code", pathname: "/sign-in", search: "", origin: "https://q.example", replace: (x: string) => (at = x) };
   new Function("document", "location", "history", "fetch", "addEventListener", "matchMedia", "navigator", script)(document, location, { replaceState: () => undefined }, fetch, () => undefined, () => ({ matches: false }), { userAgent: "" });

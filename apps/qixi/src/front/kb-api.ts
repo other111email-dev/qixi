@@ -12,7 +12,7 @@
  *    the same person brought who hasn't come yet (store.ts, `bring`).
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { AccessRefusal, type AccessLevel, type KbCarried, type KbMine, type KbPeople, type KbOnServer, type KbsAnswer, type KbsAsk, type KbsMine, type KbsServer } from "@zhinu/core";
+import { AccessRefusal, type AccessLevel, type KbCarried, type KbMine, type KbPeople, type KbOnServer, type KbsAnswer, type KbsAsk, type KbsMine, type KbsServer, type SignInService } from "@zhinu/core";
 import type { AccessStore } from "@zhinu/server/access";
 import type { KbMember } from "@zhinu/server/behind-front";
 import type { WhoBelongs } from "./belongs.ts";
@@ -29,6 +29,8 @@ export interface KbApiOptions {
   who: WhoBelongs;
   /** The server's one address: "https://qixi.example.com". */
   origin: string;
+  /** Where people can sign in with an account now. */
+  services?(): SignInService[];
   /** Who is in one, or whether it is there, changed: open pages of who is out close now. Not waited for: how long it takes says what others have open. */
   changed(): void;
   /** It was deleted: its process saves and ends. */
@@ -136,9 +138,11 @@ export class KbApi {
     return { ...this.mine(me), server: await this.server() };
   }
 
-  private news(device: string): Pick<KbsMine, "newDevices" | "newHere"> {
-    const newDevices = this.o.store.newDevices(device);
-    return newDevices.length ? { newDevices, ...(this.o.store.mayAnswer(device) ? {} : { newHere: true as const }) } : {};
+  private news(device: string): Pick<KbsMine, "newDevices" | "newHere" | "provenAt"> {
+    const { store } = this.o, newDevices = store.newDevices(device), some = newDevices.length ? { newDevices } : {};
+    if (store.mayAnswer(device)) return some;
+    const at = store.provenAt(device).filter((s) => this.o.services?.().includes(s));
+    return { ...some, newHere: true, ...(at.length ? { provenAt: at } : {}) };
   }
 
   /** Whom somebody shares a knowledge base with, and so knows. An owner of the server has everybody on their Server page. */
