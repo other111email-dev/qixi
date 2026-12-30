@@ -31,6 +31,12 @@ jobs:
         with:
           node-version: 24
           package-manager-cache: false
+      - name: The app's rules for addresses, and that its Swift can be read at all
+        run: |
+          swiftc -o "$RUNNER_TEMP/addresses" apps/iphone/src/Address.swift apps/iphone/checks/main.swift
+          "$RUNNER_TEMP/addresses"
+          swiftc -frontend -parse apps/iphone/src/*.swift
+          swiftc -frontend -parse apps/iphone/uitests/src/*.swift
       - name: Qixi and its pages
         run: |
           git config --global user.name Ben
@@ -61,9 +67,9 @@ jobs:
 
   app:
     name: In an iPhone simulator
-    # macos-15 has Xcode 26 beside its own older one, and more machines than macos-26, which took no job on 2026-12-30.
-    runs-on: macos-15
-    timeout-minutes: 75
+    # The Intel kind, with Xcode 26 beside its own older one: on 2026-12-30 no Arm machine, macos-26 or macos-15, took a job.
+    runs-on: macos-15-intel
+    timeout-minutes: 110
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -120,7 +126,7 @@ jobs:
           openssl x509 -req -in server.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 30 -extfile ext -out server.crt
           xcrun simctl keychain "$PHONE" add-root-cert ca.crt
       - name: Try the app, and Safari
-        timeout-minutes: 40
+        timeout-minutes: 70
         run: node tests/e2e/iphone/app.ts "$RUNNER_TEMP/certs" "$RUNNER_TEMP/pictures" "$PHONE" "$RUNNER_TEMP/built"
       - name: What the app and the simulator said
         if: ${{ failure() }}
