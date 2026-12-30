@@ -1,0 +1,160 @@
+/**
+ * "My computer" (Qixi Q0270): connected once on a computer, then used from a phone. The program there and its AI are a
+ * stand-in, over the same HTTP as the real one. With QIXI_CONNECT_PROGRAM=<apps/connect/src/main.ts> it is the real program,
+ * with QIXI_CONNECT_CODEX=<a native stand-in for Codex> in a home folder of its own. Pictures with ZHINU_SHOTS=<folder>.
+ */
+import { type ChildProcess, spawn } from "node:child_process";
+import { chmodSync, copyFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { hostname } from "node:os";
+import { join } from "node:path";
+import { type Browser, expect, type Page, test } from "@playwright/test";
+import type { ConnectSaid, NextReply, PairReply } from "../../../packages/core/src/connect-protocol.ts";
+import { endServer } from "../end-server.ts";
+import { e2eTmp } from "../run-tmp.ts";
+
+const PORT = Number(process.env.QIXI_E2E_PORT ?? 5208) + 27, BASE = `http://localhost:${PORT}`, SHOTS = process.env.ZHINU_SHOTS;
+const PROGRAM = process.env.QIXI_CONNECT_PROGRAM, CODEX = process.env.QIXI_CONNECT_CODEX;
+let server: ChildProcess | undefined, real: ChildProcess | undefined, link = "", live = true;
+
+test.beforeAll(async () => {
+  test.setTimeout(120_000);
+  const tmp = e2eTmp("computer-"), ws = join(tmp, "Qixi");
+  mkdirSync(ws);
+  server = spawn(process.execPath, ["apps/qixi/src/main.ts"], { cwd: join(import.meta.dirname, "../../.."), env: { ...process.env, ZHINU_KB: ws, ZHINU_CONFIG_DIR: join(tmp, "config"), ZHINU_FEATURES: "all", QIXI_PORT: String(PORT), QIXI_SIGN_IN: "1", QIXI_CONNECT_FOR: "Mei" }, stdio: ["ignore", "pipe", "inherit"] });
+  link = await new Promise<string>((ok, no) => {
+    let said = "";
+    server!.stdout!.on("data", (d) => {
+      said += d;
+      const m = /\/sign-in#([\w-]{43})/.exec(said);
+      if (m) ok(`${BASE}/sign-in#${m[1]}`);
+    });
+    server!.on("exit", (c) => no(new Error(`the server ended (${c}): ${said}`)));
+  });
+});
+test.afterAll(async () => {
+  live = false;
+  real?.kill("SIGTERM");
+  await endServer(server);
+});
+
+const signIn = async (browser: Browser, url: string, phone: boolean): Promise<Page> => {
+  const context = await browser.newContext(phone ? { viewport: { width: 360, height: 780 }, hasTouch: true, isMobile: true } : { viewport: { width: 1360, height: 900 } });
+  if (!phone) await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: BASE });
+  const page = await context.newPage();
+  page.setDefaultTimeout(20_000);
+  await page.goto(url);
+  await page.getByRole("button", { name: /^Sign in/ }).click();
+  return page;
+};
+const shot = async (p: Page, name: string) => {
+  if (SHOTS) await p.screenshot({ path: `${SHOTS}/${name}.png` });
+};
+const post = async (path: string, body: object, secret?: string) => {
+  const r = await fetch(`${BASE}${path}`, { method: "POST", headers: { "content-type": "application/json", ...(secret ? { authorization: `Bearer ${secret}` } : {}) }, body: JSON.stringify(body) });
+  if (!r.ok) throw new Error(`${path}: ${r.status} ${await r.text()}`);
+  return r.json();
+};
+/** The program: answers "heard: …", and "long" only until it is stopped. */
+async function program(p: PairReply) {
+  const run = "run-1", ns = new Map<string, number>(), jobs: string[] = [];
+  const tell = (job: string, said: ConnectSaid[]) => (ns.set(job, (ns.get(job) ?? 0) + 1), post("/computer/tell", { v: 1, run, job, n: ns.get(job), said }, p.link));
+  while (live) {
+    const r = (await post("/computer/next", { v: 1, run, program: "9.0.0", ais: [{ ai: "codex", state: "ready", model: "gpt-test" }, { ai: "antigravity", state: "signedOut" }], jobs }, p.link).catch(() => undefined)) as NextReply | undefined;
+    if (!r) return;
+    for (const id of r.stop) if (jobs.includes(id)) (await tell(id, [{ type: "error", kind: "stopped" }]), jobs.splice(jobs.indexOf(id), 1));
+    for (const j of r.jobs) {
+      if (jobs.includes(j.id)) continue;
+      jobs.push(j.id);
+      await tell(j.id, [{ type: "taken" }]);
+      await tell(j.id, [{ type: "model", model: "gpt-test" }, { type: "text", text: `heard: ${j.text}` }]);
+      if (!j.text.startsWith("long")) (await tell(j.id, [{ type: "done" }]), jobs.splice(jobs.indexOf(j.id), 1));
+    }
+  }
+}
+
+/** The real program, as a person starts it: `pair` with the line and a yes, then `run`. */
+async function realProgram(line: string) {
+  const home = e2eTmp("computer-home-");
+  mkdirSync(join(home, ".local/bin"), { recursive: true });
+  mkdirSync(join(home, ".codex"));
+  writeFileSync(join(home, ".codex/auth.json"), "a stand-in's");
+  copyFileSync(CODEX!, join(home, ".local/bin/codex"));
+  chmodSync(join(home, ".local/bin/codex"), 0o755);
+  const go = (args: string[]) => {
+    const c = spawn(process.execPath, [PROGRAM!, ...args], { env: { HOME: home, PATH: "/nowhere" }, stdio: ["pipe", "pipe", "pipe"] });
+    for (const o of [c.stdout, c.stderr]) o.on("data", (d) => console.log(`[laptop] ${String(d).trimEnd()}`));
+    return c;
+  };
+  const paired = go(["pair", line]);
+  paired.stdin.end("yes\n");
+  expect(await new Promise((ok) => paired.on("close", ok))).toBe(0);
+  real = go(["run"]);
+}
+
+test("connected once on the computer, it answers on the phone, and Stop ends it", async ({ browser }) => {
+  test.setTimeout(240_000);
+  const owner = await signIn(browser, link, false);
+  await expect(owner.locator(".conn-live")).toBeVisible({ timeout: 60_000 });
+  await owner.getByRole("button", { name: "Settings", exact: true }).click();
+  await owner.getByRole("tab", { name: /^Server/ }).click();
+  await owner.getByRole("button", { name: "Invite someone…" }).click();
+  const invite = owner.getByRole("group", { name: "Invite someone" });
+  await invite.getByLabel("Their name").fill("Mei");
+  await invite.getByLabel("Permissions").selectOption({ label: "Editor" });
+  await invite.getByRole("button", { name: "Make a link" }).click();
+  const url = await invite.getByLabel("Their link").inputValue();
+  await owner.context().close();
+
+  const p = await signIn(browser, url, false);
+  await expect(p.locator(".conn-live")).toBeVisible({ timeout: 60_000 });
+  const list = p.getByRole("group", { name: "Which AI answers" }), mine = p.getByRole("group", { name: "My computer", exact: true }), add = p.getByRole("dialog", { name: "Add an AI" });
+  await expect(list).toBeVisible({ timeout: 60_000 });
+  await list.getByRole("combobox", { name: "AI", exact: true }).selectOption({ label: "Add an AI…" }); // Q0320
+  await add.getByRole("button", { name: /^ChatGPT/ }).click();
+  await add.getByRole("button", { name: /ChatGPT plan/ }).click();
+  await add.getByRole("button", { name: "Linux", exact: true }).click();
+  await shot(p, "computer-1");
+  await add.getByRole("button", { name: "Copy the line" }).click();
+  await add.getByText("I have Qixi Connect already").click();
+  const box = add.getByRole("textbox", { name: "The line for Qixi Connect" });
+  await expect(box).toHaveValue(new RegExp(`^${BASE}/computer#`));
+  await shot(p, "computer-2-line");
+  const line = await box.inputValue(), code = line.split("#")[1]!;
+  if (PROGRAM) await realProgram(line);
+  else void program((await post("/computer/pair", { v: 1, code, name: "Laptop" })) as PairReply);
+  await expect(add.getByRole("status")).toHaveText("ChatGPT is ready", { timeout: 20_000 });
+  await add.getByRole("button", { name: "Start chatting" }).click();
+  await p.locator(".chat-model").click();
+  await expect(mine.getByRole("status")).toHaveText("Connected ✓ Codex on your computer answers here.", { timeout: 20_000 });
+  await expect(mine.getByRole("list", { name: "Your computers" })).toContainText(PROGRAM ? hostname().slice(0, 60) : "Laptop");
+  await shot(p, "computer-3-connected");
+
+  // The same person's phone: here with the computer's sign-in.
+  const state = await p.context().storageState();
+  const phone = await (await browser.newContext({ viewport: { width: 360, height: 780 }, hasTouch: true, isMobile: true, storageState: state })).newPage();
+  phone.setDefaultTimeout(20_000);
+  await phone.goto(BASE);
+  const said = phone.getByRole("textbox", { name: "Message" }).filter({ visible: true });
+  await expect(phone.locator(".phone-to .phone-name")).toHaveText("Codex on my computer", { timeout: 60_000 });
+  await said.fill("Make a lamp");
+  await phone.getByRole("button", { name: "Send", exact: true }).tap();
+  await expect(phone.locator(".chat .msg-ai", { hasText: "Make a lamp" }).last()).toContainText(PROGRAM ? "The cell is there. You said: Make a lamp" : "heard: Make a lamp", { timeout: 30_000 });
+  await shot(phone, "phone-1-answered");
+  await said.fill("long work");
+  await phone.getByRole("button", { name: "Send", exact: true }).tap();
+  await expect(phone.locator(".chat .msg-ai", { hasText: "long work" })).toBeVisible({ timeout: 30_000 });
+  // The page goes and comes back (Q0250): the computer worked on, and its chat is here again, once, with a Stop that reaches it.
+  await phone.reload();
+  await expect(phone.locator(".chat .msg-ai", { hasText: "long work" })).toHaveCount(1, { timeout: 60_000 });
+  await expect(phone.locator(".chat .msg-user", { hasText: "long work" })).toHaveCount(1);
+  await phone.getByRole("button", { name: "Stop", exact: true }).first().tap();
+  await expect(phone.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0, { timeout: 20_000 });
+  // It is over there too: the next one is answered.
+  await said.fill("Make a lamp again");
+  await phone.getByRole("button", { name: "Send", exact: true }).tap();
+  await expect(phone.locator(".chat .msg-ai", { hasText: "Make a lamp again" })).toBeVisible({ timeout: 30_000 });
+  await phone.context().close();
+
+  await mine.getByRole("list", { name: "Your computers" }).getByRole("button", { name: "End" }).click();
+  await expect(mine.getByRole("button", { name: "Connect this computer" })).toBeVisible();
+});

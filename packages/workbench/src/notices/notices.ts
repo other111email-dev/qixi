@@ -12,7 +12,8 @@ export type NoticesWay = "web" | "app" | "old-app" | "iphone" | "desktop" | "non
 export function noticesWay(w: Window & typeof globalThis = window): NoticesWay {
   const ua = w.navigator.userAgent;
   if (/ Electron\//.test(ua)) return "desktop";
-  if (/\bQixiApp\//.test(ua)) return new RegExp(APP_NOTICES_FROM).test(ua) ? "app" : "old-app";
+  // The iPhone's app can't yet (Q0310): there the home screen is the way, not a newer app.
+  if (/\bQixiApp\//.test(ua)) return new RegExp(APP_NOTICES_FROM).test(ua) ? "app" : new RegExp(APP_IPHONE).test(browserName(w.navigator)) ? "iphone" : "old-app";
   if ("serviceWorker" in w.navigator && "PushManager" in w && "Notification" in w) return "web";
   return new RegExp(APP_IPHONE).test(browserName(w.navigator)) ? "iphone" : "none";
 }
@@ -99,7 +100,17 @@ export const turnOff = (): Promise<void> => doing(async () => {
   await ask({ do: "off" });
   await unsubscribe();
 });
-export const setNotices = (p: { kinds?: NoticeKind[]; names?: boolean }): Promise<void> => doing(() => ask({ do: "set", ...p }));
+/** The box shows the choice at once; it goes back when the server doesn't take it. */
+export const setNotices = (p: { kinds?: NoticeKind[]; names?: boolean }): Promise<void> => doing(async () => {
+  const mine = noticesNow().mine;
+  if (mine?.here) set({ mine: { ...mine, here: { ...mine.here, ...p } } });
+  try {
+    await ask({ do: "set", ...p });
+  } catch (e) {
+    set({ mine: mine as never });
+    throw e;
+  }
+});
 export const tryNotice = (): Promise<void> => doing(() => ask({ do: "try" }));
 
 /** Nobody touched the page for this long: a screen that is on isn't somebody who looks. Chosen. */

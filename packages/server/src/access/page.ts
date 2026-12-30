@@ -81,7 +81,7 @@ const look = async (text) => {
     if (!r.ok) { say(r.error || NO); return; }
     if (r.app) return use();
     open = code;
-    say("This link signs this browser in as " + r.person + " (" + r.level + "). It stays signed in until it is removed or " + r.days + " days have passed.");
+    say("This link signs this browser in as " + r.person + " (" + r.level + "). It stays signed in for up to " + r.days + " days, and is signed out when nobody uses it for " + r.idle + " days.");
     $("paste").hidden = true;
     $("in").hidden = false;
     $("in").textContent = "Sign in as " + r.person;
@@ -220,8 +220,8 @@ const look = async () => {
   words.textContent = "No answer yet, and this page has stopped looking. You can also close it and sign in with " + NAMES[service] + " later.";
   button("Check again", () => { wait(service); return look(); });
 };
-// Back in sight: at once, but not for every flick between windows.
-document.addEventListener("visibilitychange", () => { if (Date.now() - last >= 5000) look(); else if (waiting && !document.hidden) later(); });
+// Back in sight: at once, but not for every flick between windows. The service's page may have lain over this one (Q0180) and been closed.
+document.addEventListener("visibilitychange", () => { if (!waiting && !document.hidden) knob.disabled = false; if (Date.now() - last >= 5000) look(); else if (waiting && !document.hidden) later(); });
 // Back from the service with the browser's own button.
 addEventListener("pageshow", () => { knob.disabled = false; });`;
 /** Google's page may have opened outside the installed app, which then knows nothing of it: the ways that don't need it. */
@@ -246,7 +246,7 @@ const on = () => {
   const to = sessionStorage.getItem("${BACK}") || "/";
   sessionStorage.removeItem("${BACK}");
   // This browser only stood in for the phone's app (Q0180).
-  if (to === "app") location.assign("${toApp()}"); else leave(to);
+  if (to === "app") location.assign(${toApp()}); else leave(to);
 };
 document.getElementById("on").onclick = on;
 ${o.waits || o.press === "ask" ? `${WAIT}\n` : ""}${o.on ? "on();" : o.press || o.waits ? "" : AFTER_IN_APP}${o.on ? "" : o.waits ? `wait("${o.waits}");` : o.press ? press(o.press) : ""}</script>
@@ -254,11 +254,16 @@ ${o.waits || o.press === "ask" ? `${WAIT}\n` : ""}${o.on ? "on();" : o.press || 
 }
 
 /**
- * To the phone's app and no other one: Android gives this address only to the app of that name (Chrome's documentation,
- * "Android Intents with Chrome"; Firefox has it too). Another app that also wants the scheme never gets the code.
+ * To the phone's app and no other one, as the page's script writes it. Android gives an intent's address only to the app of
+ * that name (Chrome's documentation, "Android Intents with Chrome"; Firefox has it too). Another app that also wants the
+ * scheme never gets the code. On an iPhone (Q0310) this page is in the sheet that the app opened, and iOS gives the plain
+ * address to that app alone (Apple, ASWebAuthenticationSession). Any browser that doesn't say it is Apple's gets the intent.
  * `of`: whose code it is, as the app gives it to no other server. Files of the app from before 2026-12-29 looked for `code` and gave it to any: they find none.
  */
-const toApp = (back?: { of: string; pass: string }) => `intent://signed-in/${back ? `?of=${encodeURIComponent(back.of)}&pass=${back.pass}` : ""}#Intent;scheme=${APP_ID};package=${APP_ID};end`;
+const toApp = (back?: { of: string; pass: string }) => {
+  const at = `://signed-in/${back ? `?of=${encodeURIComponent(back.of)}&pass=${back.pass}` : ""}`;
+  return `/iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent) ? "${APP_ID}${at}" : "intent${at}#Intent;scheme=${APP_ID};package=${APP_ID};end"`;
+};
 
 /** The phone's browser, standing in for the app (Q0180): on its way to the service, or with `back` on the way back. */
 export function appLeavesPage(nonce: string, back?: { of: string; pass: string }): string {
@@ -269,12 +274,12 @@ export function appLeavesPage(nonce: string, back?: { of: string; pass: string }
 const b = document.getElementById("on");
 ${back ? `history.replaceState(null, "", "/sign-in");
 sessionStorage.removeItem("${BACK}");
-b.onclick = () => location.assign("${toApp(back)}");
+b.onclick = () => location.assign(${toApp(back)});
 b.click();` : `const ask = location.hash.slice(1);
 history.replaceState(null, "", location.pathname);
 sessionStorage.setItem("${BACK}", "app");
 const say = (t) => { document.getElementById("say").textContent = t; b.hidden = false; };
-b.onclick = () => location.assign("${toApp()}");
+b.onclick = () => location.assign(${toApp()});
 (async () => {
   try {
     const r = await (await fetch("/sign-in", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ app: ask }) })).json();
@@ -293,7 +298,7 @@ export function signInPage(o: { nonce: string; form: boolean; services?: SignInS
 ${o.form
     ? `<p id="say" role="status" data-app="You need a link from the server admin: copy it and paste it here.${services.length ? " Or choose an account below." : ""}">You need a link from the server admin: open it in this browser, or paste it here.${anyone ? " Without one, choose an account below: for now anyone may come in." : asking ? " Without one, choose an account below: then you can ask to join." : ""}</p>
 <p class="muted" id="shared" role="status" hidden>What you shared waits on this device for up to ${SHARE_KEPT_MS / 60_000} minutes. Once you're signed in, Qixi asks where to put it.</p>
-<form id="paste"><input id="link" aria-label="Sign-in link" placeholder="https://…/sign-in#…" autocomplete="off" spellcheck="false"><button>Continue</button></form>
+<form id="paste"><input id="link" aria-label="Sign-in link" placeholder="https://…/sign-in#…" inputmode="url" autocapitalize="none" autocorrect="off" autocomplete="off" spellcheck="false"><button>Continue</button></form>
 <button id="in" hidden>Sign in</button>
 ${services.length ? `<div class="with" role="group" aria-label="With an account">${services.map(button).join("")}</div>
 <p class="muted">${asking ? "If you have a link, open it first and choose the account here, once. Afterwards" : "An account works for people who were invited: open your link first and choose the account here, once. Afterwards"} it signs you in on any device, without a link. The server admin sees which account it is.</p>

@@ -12,12 +12,12 @@ const plain = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 
 /**
  * A value that only says the part's name again (KiCad's own way: an LED's value is "LED") where the cell has a list of
- * values: the same as none given, so the cell's default, which the words say. Only for a list without a unit (a colour):
- * a resistance or a voltage is never made up here, that stays refused.
+ * values: the same as none given, so the cell's default, which the words say. Only for a list of words (a colour), without
+ * a unit or a digit in any choice: a resistance or a voltage ("3.3V") is never made up here, that stays refused.
  */
 export function nameAsValue(cell: Pick<LibraryCell, "name" | "kind" | "parameters">, value: string | undefined): string | undefined {
   const p = cell.parameters["value"];
-  if (value === undefined || !p?.choices || p.unit || p.default === undefined || p.choices.some((c) => plain(c) === plain(value))) return undefined;
+  if (value === undefined || !p?.choices || p.unit || p.default === undefined || p.choices.some((c) => /\d/.test(c)) || p.choices.some((c) => plain(c) === plain(value))) return undefined;
   if (![cell.name, cell.kind].some((n) => plain(n) === plain(value))) return undefined;
   return ` "${value}" is the part's name, not a value of it, so it was taken as not given: ${p.default}, the default (one of ${p.choices.join(", ")}).`;
 }

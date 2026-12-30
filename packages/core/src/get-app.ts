@@ -19,7 +19,7 @@ export const APP_IPHONE = APP_WAYS[0]![0];
 export const APP_IPHONE_FIRST = "Sign in here first: then the app is signed in too.";
 
 /**
- * The Android app (Q0180, step 2; apps/android): a window onto this Qixi that says so in its browser's name. It opens
+ * The phone's app (Q0180, step 2; apps/android, and apps/iphone, Q0310): a window onto this Qixi that says so in its browser's name. It opens
  * `APP_OPENS` in the phone's own browser instead, as Google refuses its sign-in inside an app, and comes back by
  * `APP_SCHEME`. A link to `APP_SERVER` in its page opens its own screen for choosing another server.
  */

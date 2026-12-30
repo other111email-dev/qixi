@@ -29,7 +29,7 @@ export function noticeWords(f: NoticeFact, names: boolean): { title: string; bod
   const who = (names && line(f.who, 60)) || "Somebody", cell = names ? line(f.cell, 80) : "";
   const title = f.kind === "called" ? `${who} calls you in a room`
     : f.kind === "asks" ? (f.what === "agent" ? `${who} calls your agent: it waits for your yes` : `${line(f.ai, 40) || "Your AI"} asks you something`)
-    : f.what === "drawing" ? "Your drawing is ready" : f.what === "failed" ? "Your answer ended with an error" : "Your answer is ready";
+    : f.what === "drawing" ? "Your drawing is ready" : f.what === "failed" ? "Your answer isn't finished" : "Your answer is ready";
   return { title, body: cell };
 }
 

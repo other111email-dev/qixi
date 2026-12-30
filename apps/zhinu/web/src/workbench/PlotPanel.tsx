@@ -39,7 +39,7 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import uPlot from "uplot";
 import "uplot/dist/uPlot.min.css";
 import { createPortal } from "react-dom";
-import { lazyChunk, OpenDialog, PhoneRows, registerCommands, typingIn, type OpenChoice } from "@qixi/workbench";
+import { lazyChunk, OpenDialog, PhoneRows, registerCommands, fingerFirst, typingIn, usePhoneLayout, type OpenChoice } from "@qixi/workbench";
 import { useZhinu } from "../context.tsx";
 import { fileIdOfChoice } from "../open-choice.ts";
 import { designSheets } from "./plot-tree.ts";
@@ -740,7 +740,7 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
 
   // ---------- Measure (M, D0501): drag, or click then Ctrl+click; kept at once ----------
   const [measuring, setMeasuring] = useState(false);
-  const measuringRef = useRef(measuring);
+  const measuringRef = useRef(measuring), phone = usePhoneLayout();
   measuringRef.current = measuring;
   const [pending, setPending] = useState<PlotPoint>();
   const pendingRef = useRef(pending);
@@ -1084,6 +1084,15 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
   if (over) return <div className="wb-message" data-testid="share-over">{over}</div>;
   if (!p.data && !p.run && !fileId && !p.live && !loaded) return <PlotEmpty onSwitch={p.onSwitch} />;
   if (big && client) return <BigPlotView info={big} client={client} title={p.title} dark={z.dark} />;
+  // What to do next: beside its button, and on a phone under the drawing, since the menu with the button is closed then.
+  const measureHint = measuring && (
+    <span className={`muted plot-hint${phone ? " alone" : ""}`}>
+      <span role="status">{pending
+        ? `From ${nameOf(pending.signal)}: ${fingerFirst() ? "touch" : "Ctrl+click"} a second point${fingerFirst() ? "" : " (Esc: drop it)"}`
+        : fingerFirst() ? "Touch a point, then a second one" : "Click a point and drag, or click then Ctrl+click a second (Esc: stop)"}</span>
+      {fingerFirst() && <button type="button" className="mini" onClick={() => (setPending(undefined), setMeasuring(false))}>Stop measuring</button>}
+    </span>
+  );
   return (
     <div
       ref={root}
@@ -1250,6 +1259,7 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
         {fileId && <SerialOutput client={client} files={[{ id: fileId, label: ownLabel }, ...sources.map((s) => ({ id: s.ref, label: s.label ?? s.id }))]} stamp={ownStamp} />}
       </div>
       {/* The bottom bar (D0501): Fit F · Units · Zoom X Y XY · Pan X Y XY · Measure M; each lock button names its gesture on hover. */}
+      {phone && measureHint}
       <PhoneRows order={2}><div className="key-strip plot-foot" role="toolbar" aria-label="Plot">
         <button className="chip key-strip-k" onClick={() => fit()} title="Fit: show all the data again, rounded out to ticks. F fits the strip under the mouse, or every strip" aria-keyshortcuts="F">Fit <kbd>F</kbd></button>
         <label className="plot-units" title="Tick labels for this plot: SI prefixes (ms, µV) or scientific notation (1×10⁻³)">
@@ -1259,16 +1269,16 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
             <option value="sci">×10ⁿ</option>
           </select>
         </label>
-        <span className="plot-seg" role="group" aria-label="Zoom lock">
+        <span className="plot-seg" role="group" aria-label="Zoom lock" data-again="">
           <span className="muted">Zoom</span>
           {(["x", "y", "xy"] as PlotLock[]).map((l) => <button key={l} className={`chip${locks.zoom === l ? " on" : ""}`} aria-pressed={locks.zoom === l} title={`${GESTURE_HINT.zoom[l]}${locks.zoom === l ? "" : `. Click: the wheel zooms ${l === "xy" ? "both axes" : `${l.toUpperCase()} only`}`}`} onClick={() => setLocks((k) => ({ ...k, zoom: l }))}>{l.toUpperCase()}</button>)}
         </span>
-        <span className="plot-seg" role="group" aria-label="Pan lock">
+        <span className="plot-seg" role="group" aria-label="Pan lock" data-again="">
           <span className="muted">Pan</span>
           {(["x", "y", "xy"] as PlotLock[]).map((l) => <button key={l} className={`chip${locks.pan === l ? " on" : ""}`} aria-pressed={locks.pan === l} title={`${GESTURE_HINT.pan[l]}${locks.pan === l ? "" : `. Click: right-drag pans ${l === "xy" ? "freely" : `${l.toUpperCase()} only`}`}`} onClick={() => setLocks((k) => ({ ...k, pan: l }))}>{l.toUpperCase()}</button>)}
         </span>
         <button className={`chip key-strip-k${measuring ? " on" : ""}`} aria-pressed={measuring} aria-keyshortcuts="M" onClick={() => (setMeasuring((m) => !m), root.current?.focus())} title="Measure: click a point and drag to another, or click then Ctrl+click a second. Kept under Measurements; Delete removes the selected one. Key: M">Measure <kbd>M</kbd></button>
-        {measuring && <span className="muted plot-hint" role="status">{pending ? `From ${nameOf(pending.signal)}: Ctrl+click a second point (Esc: drop it)` : "Click a point and drag, or click then Ctrl+click a second (Esc: stop)"}</span>}
+        {!phone && measureHint}
       </div></PhoneRows>
       {styling && view && (
         <StyleCard
@@ -1721,6 +1731,9 @@ function Strip(s: StripProps) {
       live.current.onZoom();
     };
     let down: { x: number; y: number; kind?: "pan" | "box" | "measure"; axes: PlotLock; x0: Range; y0: Record<string, Range>; button: number; from?: PlotPoint } | undefined;
+    // The mouse events after a touch don't say that it was one.
+    let byHand = false;
+    const onPress = (e: PointerEvent) => void (byHand = e.pointerType !== "mouse");
     const onDown = (e: MouseEvent) => {
       const b = over.getBoundingClientRect();
       if (e.button === 0 && live.current.measuring.current) {
@@ -1793,8 +1806,9 @@ function Strip(s: StripProps) {
       const moved = Math.hypot(e.clientX - d.x, e.clientY - d.y);
       if (d.kind === "measure") {
         dragTo = undefined;
-        if (!d.from) return;
-        if (moved < 4) return live.current.onMeasure(d.from, undefined, e.ctrlKey || e.metaKey);
+        if (!d.from) return moved < 4 && byHand ? toast("No point there: touch nearer to a trace") : undefined;
+        // A finger or a pen has no Ctrl, and doesn't drag here: its second touch is the second point.
+        if (moved < 4) return live.current.onMeasure(d.from, undefined, e.ctrlKey || e.metaKey || byHand);
         // Dragged: to the nearest point at the release, else the first point's trace at that x.
         const cx = e.clientX - b.left, cy = e.clientY - b.top;
         let to = nearestDot(cx, cy, NEAR * 1.5);
@@ -1829,6 +1843,7 @@ function Strip(s: StripProps) {
       live.current.onZoom();
     };
     const noMenu = (e: Event) => e.preventDefault();
+    over.addEventListener("pointerdown", onPress);
     over.addEventListener("mousedown", onDown);
     over.addEventListener("mousemove", onHover);
     over.addEventListener("mouseleave", onLeave);

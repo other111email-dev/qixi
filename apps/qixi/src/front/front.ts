@@ -22,11 +22,13 @@ import { createServer, type IncomingMessage, request, type Server, type ServerRe
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import type { Duplex } from "node:stream";
-import { kbOfPath, ROOM_WATCH_HEAD, ROOM_WATCH_SAYS } from "@zhinu/core";
+import { CONNECT_PATHS, CONNECT_VERSION, kbOfPath, type NextReply, ROOM_WATCH_HEAD, ROOM_WATCH_SAYS } from "@zhinu/core";
+import { refuse } from "@zhinu/server/connect-offer";
 import { Gate } from "@zhinu/server/gate";
 import { pagesPolicy, nowherePage, pagePolicy, wordsPage } from "@zhinu/server/page";
 import { FRONT_KEY_HEADER, FRONT_WHO_HEADER, type KbMember, type PeopleHere, peopleHere } from "@zhinu/server/behind-front";
 import { folderBytes } from "@zhinu/server/limits";
+import type { Discord } from "@zhinu/server/discord";
 import { Notices, type NoticeSink } from "@zhinu/server/notices";
 import type { ServerMode } from "@zhinu/server/server-mode";
 import { AWAY_REGISTER, AWAY_WORKER } from "../away.ts";
@@ -58,12 +60,14 @@ export interface FrontOptions {
   /** How often it looks for ones to put to sleep, and asks again who belongs where (tests: shorter). */
   lookMs?: number;
   log?: (line: string) => void;
+  /** The bridge to Discord (Q0340): its token and its links are the front's alone. */
+  discord?: Discord;
 }
 export interface Front {
   http: Server;
   port: number;
   processes: Processes;
-  /** Look now at who belongs where and at what sleeps. */
+  /** Look now at who belongs where, at what sleeps, and at what removed people left; done when all of it is. */
   look(): Promise<void>;
   close(): Promise<void>;
 }
@@ -150,12 +154,13 @@ export async function startFront(o: FrontOptions): Promise<Front> {
     const used = lastUsed(kb, !processes.asleep(kb.id));
     return { bytes: await sizes.get(kb.id)!.bytes, ...(used ? { used } : {}) };
   };
-  const api = new KbApi({ kbs, store: gate.store, who: members, origin: o.server.origin, changed: () => void look(), gone: (id) => processes.end(id), measure, carry: carrying({ dir: o.kbs.carrying, ...(o.apart ? { apart: o.apart.carry } : {}), use: (kb, by) => awake(kb, by, true), log }) });
+  const api = new KbApi({ kbs, store: gate.store, services: () => gate.services(), who: members, origin: o.server.origin, changed: () => void look(), gone: (id) => processes.end(id), measure, carry: carrying({ dir: o.kbs.carrying, ...(o.apart ? { apart: o.apart.carry } : {}), use: (kb, by) => awake(kb, by, true), log }) });
+  gate.seesName = (who, whose) => api.seesName(who, whose);
   /** The knowledge base a request is for, if the person asking is in it. The same answer for one that isn't there. */
   const allowed = (req: IncomingMessage): KbEntry | undefined => isIn(kbs.get(goes.get(req)?.id ?? SHARED), personOf(req)?.id);
 
   /** Notifications (Q0260): a process says what happened to whom, and is believed only of who is in its knowledge base. */
-  const notices = new Notices({ dir: gate.store.dir, store: gate.store, origin: o.server.origin });
+  const notices = new Notices({ dir: gate.store.dir, store: gate.store, origin: o.server.origin, isIn: (kb, id) => !!isIn(kbs.get(kb), id) });
   gate.notices = notices;
   const newsOf = (kb: KbEntry): NoticeSink => {
     const to = notices.of(kb.id), here = (id: string) => !!isIn(kbs.get(kb.id), id);
@@ -184,6 +189,12 @@ export async function startFront(o: FrontOptions): Promise<Front> {
       heard.add(running);
       running.news?.(newsOf(kb));
       void running.ended.then(() => notices.ended(kb.id));
+      if (o.discord && running.rooms) {
+        const { side, gone } = o.discord.attach(kb.id, running.rooms);
+        // How the server is connected is its owner's to see, and they see it in the shared one.
+        running.discord?.(kb.id === SHARED ? side : { ...side, state: async () => ({ state: "off" }) });
+        void running.ended.then(gone);
+      }
     }
     try {
       await tell(kb, running);
@@ -342,6 +353,11 @@ export async function startFront(o: FrontOptions): Promise<Front> {
       return plain(res, 404, "Which knowledge base? On this server an address says it: /k/<knowledge base>/…. Load the page again.");
     }
     const kb = allowed(req);
+    // What was shared went to the one that was open last (Q0260), which they may have left since: then to theirs.
+    if (!kb && wantsPage(req) && url.search.startsWith("?share")) {
+      const me = personOf(req), own = me && api.home(me.id);
+      if (own) return void res.writeHead(302, { location: `/k/${own}/${url.search}`, "cache-control": "no-store", ...MARKS }).end();
+    }
     if (!kb) return wantsPage(req) ? notHere(res) : plain(res, 404, NOT_HERE);
     void pass(req, res, kb);
   });
@@ -428,6 +444,37 @@ export async function startFront(o: FrontOptions): Promise<Front> {
     if (!kb) return plain(res, 404, NOT_HERE);
     void pass(req, res, kb);
   };
+  // A person's own computer (Q0270): the gate has checked its link. As below, it wakes no process and keeps none awake: while theirs
+  // sleeps nobody writes in it, so there is nothing for it to do.
+  gate.computers = (req, res, link, path) => void toComputer(req, res, link, path).catch((e: Error) => {
+    // Never "ended": the program would forget a connection that is good.
+    log(`Qixi: a person's computer: ${e.message}`);
+    plain(res, 503, NO_ANSWER);
+  });
+  const toComputer = async (req: IncomingMessage, res: ServerResponse, link: string, path: string): Promise<void> => {
+    let gone = false;
+    res.once("close", () => (gone = true));
+    // Read directly: what can't be read throws here, and isn't "nobody".
+    const d = gate.store.byDevice(link), me = d && gate.store.personId(d.person);
+    const all = me === undefined ? [] : kbs.list().map((x) => ({ kb: x, here: o.who(x).some((m) => m.id === me) }));
+    const id = goes.get(req)?.id ?? (me === undefined ? undefined : api.home(me)), kb = all.find((x) => x.here && x.kb.id === id)?.kb;
+    if (!kb) return refuse(res, "ended", "You aren't in this knowledge base any more");
+    const there = processes.awake().find((x) => x.kb.id === kb.id), body = bodyOf(req);
+    if (!body) return refuse(res, "bad", "That request can't be read");
+    if (!there) {
+      if (path !== CONNECT_PATHS.next) return refuse(res, "gone", "This work is over in Qixi");
+      req.resume();
+      const t = setTimeout(() => {
+        if (gone) return;
+        res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
+        res.end(JSON.stringify({ v: CONNECT_VERSION, jobs: [], stop: [] } satisfies NextReply));
+      }, 5000);
+      return void res.once("close", () => clearTimeout(t));
+    }
+    // It has to know of a computer that was connected a moment ago.
+    await tell(there.kb, there.running as KbProcess);
+    if (!gone) send(req, res, there.kb, there.running as KbProcess, body, () => gone);
+  };
   // An agent that waits to be called (Q0124). Its token is known only to the process that gave it, so one that sleeps has none:
   // nobody wakes a process with this. It takes no place either: it isn't put to sleep for it, but gives way to who needs the place.
   gate.watching = (req, res, token) => {
@@ -485,7 +532,8 @@ export async function startFront(o: FrontOptions): Promise<Front> {
   }) as Server["emit"];
 
   /**
-   * What removed people left in knowledge bases that sleep: a key of their own at an AI service. A process does it for its own, but one that is
+   * What removed people left in knowledge bases that sleep: a key of their own at an AI service. Nobody can use it from the moment they are
+   * removed; it is off the disk a few seconds later the first time (the code for it is loaded then), or at a next look. A process does it for its own, but one that is
    * only theirs never starts again (Q0119).
    */
   let forgetting: Promise<void> | undefined;
@@ -527,6 +575,8 @@ export async function startFront(o: FrontOptions): Promise<Front> {
   };
   const look = async () => {
     void forget();
+    // A deleted one's rooms aren't there for anybody: its links with Discord end, also if it comes back.
+    for (const id of o.discord?.linkedKbs() ?? []) if (!kbs.get(id)) o.discord!.forget(id); // never throws
     await Promise.all(processes.awake().map(({ kb, running }) => tell(kb, running as KbProcess).catch(() => undefined)));
     holdOpen();
     await processes.tidy();
@@ -541,9 +591,10 @@ export async function startFront(o: FrontOptions): Promise<Front> {
     http.listen(o.port, "127.0.0.1", () => (http.off("error", no), ok()));
   });
   return {
-    http, processes, look, port: (http.address() as AddressInfo).port,
+    http, processes, look: () => look().then(() => forgetting), port: (http.address() as AddressInfo).port,
     async close() {
       clearInterval(every);
+      o.discord?.close();
       gate.close();
       const closed = new Promise<void>((ok) => http.close(() => ok()));
       await processes.close();

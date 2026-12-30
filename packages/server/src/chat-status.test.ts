@@ -105,6 +105,6 @@ it("a full disk when a Claude Code chat ends: said in the log, and nothing throw
   const file = join(mkdtempSync(join(tmpdir(), "zhinu-full-")), "a-file");
   writeFileSync(file, "");
   const host = new ChatHost(undefined as never, () => undefined, join(file, "config")); // no folder can be made there
-  const conv = { resumeKey: "k", model: { conversationId: () => "c1" }, actor: { kind: "agent", model: "m" } };
+  const conv = { resumeKey: "k", route: {}, model: { conversationId: () => "c1" }, actor: { kind: "agent", model: "m" } };
   expect(() => (host as unknown as { remember(c: unknown): void }).remember(conv)).not.toThrow();
 });

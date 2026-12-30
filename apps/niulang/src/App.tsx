@@ -34,7 +34,7 @@ import { KeymapCtx, NIULANG_APP_ACTIONS, NiulangHotkeys, niulangKeys, useKeymap,
 import { tabInkKeep } from "./ink-unsaved.ts";
 import { kbInkStore, type KbInkEvents, kbWhiteboardStore, type KbCall, whiteboardItem } from "./stores.ts";
 import { NiulangSettingsCtx, SettingsPanel } from "./settings.tsx";
-import { applyViewCube, beginNotices, connectionLost, followPointing, looksOnly, justReloaded, lazyPanel, narrowWindow, PeopleHere, TaskHere, phoneSide, popOut, usePhoneLayout, useConnectionLost, usePeopleHere, watchLine, watchTyping } from "@qixi/workbench";
+import { ACCOUNT_TITLE, AccountPage, useAccountWindow, applyViewCube, connectionLost, followPointing, looksOnly, justReloaded, lazyPanel, narrowWindow, PeopleHere, TaskHere, phoneDock, phoneSide, popOut, usePhoneLayout, useConnectionLost, usePeopleHere, watchLine, watchTyping, beginNotices, AddAiHost } from "@qixi/workbench";
 // Windows whose code loads the first time they open (batch 41 p2, F20): the library (its own 3D previews) and the
 // Knowledge window; the sketcher and the Drawing window since batch 44.
 const LibraryPanel = lazyPanel(() => import("./library-panel.tsx"), "LibraryPanel");
@@ -202,6 +202,7 @@ function Connected({ client, me, theme }: { client: NiulangClient; me: Actor; th
     settingsSection.ask(t.section);
     addWindow(api.current, "settings");
   }), [client]);
+  useAccountWindow((id) => api.current && addWindow(api.current, id));
   useEffect(() => registerCommands(settingsCommands(() => api.current && addWindow(api.current, "settings"))), []);
   // The library opens from ? (Shift+?, type "library"), not a bar button: one more button wraps the bar onto a second line at 1360 px (batch-17 merge).
   // The open part's drawing (Niulang D0174): in the 3D view's strip and the hotkey index.
@@ -287,6 +288,8 @@ function Connected({ client, me, theme }: { client: NiulangClient; me: Actor; th
       const a = api.current;
       if (!a) return;
       const cell = (e as CustomEvent<string | undefined>).detail;
+      // A phone has no Close: the one not seen for longest makes room.
+      if (narrowWindow() && VIEW_IDS.every((v) => a.getPanel(v))) phoneDock.oldest(isViewId)?.api.close();
       const i = VIEW_IDS.findIndex((v) => !a.getPanel(v));
       if (i < 0) return slotsRef.current[0]!.setError("Four 3D windows are open: close one first (or pick another cell in a window's cell pill).");
       const slot = slotsRef.current[i]!;
@@ -325,6 +328,7 @@ function Connected({ client, me, theme }: { client: NiulangClient; me: Actor; th
     explorer: () => <FilesWindow workspace={<WorkspacePanel />} files={<ExplorerPanel />} />,
     // Settings (Niulang D0047): the shared window with Niulang's sections.
     settings: () => <SettingsPanel />,
+    account: () => <AccountPage client={client as never} person={me.id} toast={say} openSettings={() => api.current && addWindow(api.current, "settings")} />,
     // The library (Niulang D0130): standard hardware and other parts with a 3D view, placed into the open assembly.
     library: () => <LibraryPanel />,
     // The Knowledge window (Qixi Q0043, batch 38 b6): a cell's wiki, shared with Zhinü.
@@ -360,6 +364,7 @@ function Connected({ client, me, theme }: { client: NiulangClient; me: Actor; th
         {state.error && <div className="nl-error" role="alert"><span className="level-fail">✕</span> {state.error} <button type="button" className="mini" onClick={() => state.setError(undefined)}>×</button></div>}
         <EngineNote client={client} />
         <PhoneNote />
+        <AddAiHost client={client as never} showChat={() => api.current && addWindow(api.current, "chat")} showSettings={() => api.current && addWindow(api.current, "settings")} />
         <div className="body">
           <div className="dock">
             <DockviewReact
@@ -484,7 +489,7 @@ function viewGroupRef(a: DockviewApi) {
   return g ? { referenceGroup: g } : undefined;
 }
 
-const NARROW_TABS: Record<string, string> = { chat: "Chat", whiteboard: "Whiteboard", explorer: "Files", library: "Library", settings: "Settings" };
+const NARROW_TABS: Record<string, string> = { chat: "Chat", whiteboard: "Whiteboard", explorer: "Files", library: "Library", settings: "Settings", account: ACCOUNT_TITLE };
 
 /** Where each window opens when asked for (the bar, the chat's "Show the chat", the explorer). */
 function addWindow(a: DockviewApi, asked: string) {
@@ -518,7 +523,9 @@ function addWindow(a: DockviewApi, asked: string) {
     fitWindows(a);
   }
   if (id === "library") a.addPanel({ id: "library", component: "library", title: "Library", position: viewRef(a) ? { referencePanel: viewRef(a)!, direction: "below" } : { direction: "right" } });
-  if (id === "settings") a.addPanel({ id: "settings", component: "settings", title: "Settings", position: { direction: "right" }, initialWidth: 560 });
+  // Your account is opened from Settings: a tab beside it (Qixi Q0300).
+  if (id === "account" && a.getPanel("settings")) a.addPanel({ id, component: id, title: ACCOUNT_TITLE, position: { referencePanel: "settings", direction: "within" } });
+  else if (id === "settings" || id === "account") a.addPanel({ id, component: id, title: NARROW_TABS[id]!, position: { direction: "right" }, initialWidth: 560 });
 }
 
 /** A bar button or an Items row (the 3D view, Niulang D0215): open the window, or close it when it's open and in front (as Zhinü's togglePanel). */
@@ -580,7 +587,7 @@ function Bar({ theme, companion, api, shown, sessionMap }: { theme: Theme; compa
       // 3D (batch 26 d14; Ben: "make sure niulang overall top bar gets 3D button (since zhinu has schematic and layout button
       // so this keeps consistent)"): a new, empty 3D window with its cell pill's search focused. No cell dropdown here
       // any more: Find a cell… in the Workspace, or a window's cell pill.
-      views={[{ label: "3D", title: "A new 3D window: pick its cell in its cell pill (each 3D window shows its own cell)", testid: "new-3d", press: () => window.dispatchEvent(new CustomEvent(NEW_VIEW_EVENT)), is: isViewId, another: "New 3D window" }]}
+      views={[{ label: "3D", title: "A new 3D window: pick its cell in its cell pill (each 3D window shows its own cell)", testid: "new-3d", press: () => window.dispatchEvent(new CustomEvent(NEW_VIEW_EVENT)), is: isViewId }]}
       draw={{ on: drawing, toggle: () => drawMode.toggle(), title: `Draw anywhere: on the 3D view, the lists, a whiteboard; then show it to the chat (${keymap.ink.map(showCombo).join(" / ")})` }}
       // 3D and Whiteboards are in Items now (batch 24 items 2 and 5, Niulang D0215): one item's views, as Zhinü D0440.
       tools={[{ label: "Library", title: "Standard hardware (ISO screws, nuts, washers, standoffs): pick the size, Place into the open assembly (Niulang D0130, D0134)", on: !!shown["library"], press: () => toggleWindow(api.current, "library"), is: (id) => id === "library" }]}
@@ -594,6 +601,7 @@ function Bar({ theme, companion, api, shown, sessionMap }: { theme: Theme; compa
       settings={{ on: !!shown.settings, toggle: () => toggleWindow(api.current, "settings"), pending }}
       chat={{ on: !!shown.chat, toggle: () => toggleWindow(api.current, "chat") }}
       theme={{ choice: theme.choice, set: theme.setChoice }}
+      account={{ client: s.client as never }}
       conn={lost ? { mode: "offline", label: "Offline", title: lost.words } : { mode: "live", label: s.me.id, title: "Connected to the session: changes are recorded as yours, and agents can join" }}
       afterConn={<><PeopleHere people={people} />{tasksOn && <TaskHere client={s.client} cell={s.model?.id} />}</>}
     />

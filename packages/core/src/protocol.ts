@@ -107,7 +107,7 @@ export const PROTOCOL = "zhinu/v6";
 
 /** What an undo or redo did, or why it didn't (D0362). `who`: "you", a person's name, "Claude" or a model id. */
 export type UndoReply =
-  | { seq: number; note: string; undone: { seq: number; who: string; changes: string[] }[]; refused?: undefined }
+  | { seq: number; /** One of the caller's `runs` went whole: the numbers of the undos (redos) that did it. */ run?: { first: number; last: number }; note: string; undone: { seq: number; who: string; changes: string[] }[]; refused?: undefined }
   | { seq?: undefined; refused: string; blocking: { seq: number; who: string; changes: string[] }[] };
 /**
  * Older protocols the server still accepts (D0013): zhinu/v1 clients get v2's per-connection designs (D0189), which are
@@ -405,6 +405,10 @@ export interface ChatExchange {
   item?: string;
   place?: string;
   window?: string;
+  /** Why the answer isn't whole, as its person reads it (Qixi Q0250; optional, additive): stopped, a limit, the server started again. */
+  ended?: string;
+  /** What the page called this question (a hash of it, Qixi Q0250; optional, additive): a page that lost its connection asks whether it arrived. */
+  asked?: string;
 }
 
 /**
@@ -554,14 +558,21 @@ export type ChatEvent =
   | { type: "tool_call"; id: string; name: string; args: unknown }
   | { type: "tool_result"; id: string; text: string; isError: boolean }
   /** `actions` (e12, D0494; optional, additive): buttons under the line, e.g. Make steps, each asking the agent `ask`. */
-  | { type: "info"; text: string; actions?: { label: string; ask: string }[] }
-  | { type: "error"; text: string }
+  /** `short` (Qixi Q0250; additive): why the answer isn't whole, from what runs the model: too many steps, too long, declined. The server says it at the end, as an error. */
+  | { type: "info"; text: string; actions?: { label: string; ask: string }[]; short?: true }
+  /** `goOn` (Qixi Q0210, additive): this AI's day is over; the same chat goes on with this model of the person's own key, at one tap. */
+  | { type: "error"; text: string; goOn?: { model: string; name: string } }
   /** Claude Code asks (Qixi Q0015; additive): a card with the answers; to every window of the person in this chat. */
   | { type: "permission"; request: PermissionRequest }
   /** A card was answered (or Claude Code took the question back: "cancelled"); every window drops its buttons. */
   | { type: "permission_done"; id: string; answer: PermissionAnswer | "cancelled"; by?: string }
   /** Claude Code's mode for this window's chat was set from somewhere else, the session map (Qixi Q0087; additive): the chat reads `chat.agent` again. */
   | { type: "mode"; mode: ClaudeCodeMode }
+  /**
+   * An answer that this page didn't see from its start (Qixi Q0250; additive), to a page that asked (`chat.now`): the question and all that was
+   * said and done so far. `id`: the same answer sent again takes the place of the one before. `running`: more events follow. `instead`: it is the saved chat's last exchange, shown with its steps. `ended`: why it isn't whole.
+   */
+  | { type: "resume"; id: string; question: string; attachments?: ChatAttachment[]; saved?: SavedAttachment[]; events: ChatEvent[]; running: boolean; instead?: true; ended?: string }
   | { type: "done" };
 
 /**
@@ -909,7 +920,7 @@ export interface Methods extends SimMethods, CodeMethods, ArduinoMethods, TextEd
    * have only those that differ from it: `unshareLibSymbols(project, libSymbols)` makes it whole. Patches in `txn`
    * are for the whole project, as always.
    */
-  "state.get": { params: { shareLibSymbols?: boolean }; result: { designId: string; /** As the event `saveProblem`. */ saveProblem?: string; project: Project; seq: number; lean?: boolean; libSymbols?: SharedLibSymbols } | null };
+  "state.get": { params: { shareLibSymbols?: boolean; /** An error with the reason, instead of null, where Qixi has one why this connection has no cell (Qixi Q0250). */ why?: boolean }; result: { designId: string; /** As the event `saveProblem`. */ saveProblem?: string; project: Project; seq: number; /** This opening of the cell: change numbers start again when it was closed and is opened anew. */ opening?: string; lean?: boolean; libSymbols?: SharedLibSymbols } | null };
   /** KiCad source text of a sheet file, for the under-the-hood explorer. */
   "source.get": { params: { file: string }; result: { text: string } };
   dispatch: { params: { commands: CommandCall | CommandCall[]; why?: string }; result: Pick<DispatchResult, "created"> & { seq: number } };
@@ -917,9 +928,11 @@ export interface Methods extends SimMethods, CodeMethods, ArduinoMethods, TextEd
    * Undo / redo the caller's own newest change (D0362). `note`: what it undid ("Undid: moved R3 (you)").
    * `refused`: a later change by someone else sits on it, in words, with `blocking`; call again with
    * `anyway` to take those too, in one step. Additive in zhinu/v3 (`seq` as before; null: nothing to undo).
+   * `runs`: own changes that belong together, by their numbers; when the newest is in one, it goes whole or not at all (Qixi Q0210, additive).
+   * `opening`: as `state.get` said it when the numbers were taken; numbers of another opening count for nothing.
    */
-  undo: { params: { anyway?: boolean }; result: UndoReply | null };
-  redo: { params: { anyway?: boolean }; result: UndoReply | null };
+  undo: { params: { anyway?: boolean; runs?: { opening: string; first: number; last: number }[] }; result: UndoReply | null };
+  redo: { params: { anyway?: boolean; runs?: { opening: string; first: number; last: number }[] }; result: UndoReply | null };
   "query.netlist": { params: Record<string, never>; result: { nets: NetInfo[]; itemNets: [string, string][] } };
   "query.resolve": { params: { target: string }; result: { anchors: Anchor[]; description: string } };
   "query.trace": { params: { from: string; to: string; options?: TraceOptions }; result: TraceResult | null };
@@ -1191,7 +1204,8 @@ export interface Methods extends SimMethods, CodeMethods, ArduinoMethods, TextEd
   "chat.configure": { params: { config: ChatConfig }; result: ChatStatus };
   /** Start answering; the answer arrives as "chat" events to this client only. */
   /** `focus`: where the person is (D0447), optional and additive. */
-  "chat.send": { params: { text: string; attachments?: ChatAttachment[]; focus?: ChatFocus }; result: null };
+  /** `ask`: the page's own name for this question (20 to 64 letters nobody can guess; Qixi Q0250, additive). It goes on without the page for a while; `chat.now` with it says whether it arrived. */
+  "chat.send": { params: { text: string; attachments?: ChatAttachment[]; focus?: ChatFocus; ask?: string }; result: null };
   /**
    * An old paper or scanned schematic (an image sent with a chat message, by its id, or given here) read by the
    * image model into a proposed schematic: plain code checks it (symbols, connections, ERC) and marks what's
@@ -1211,7 +1225,13 @@ export interface Methods extends SimMethods, CodeMethods, ArduinoMethods, TextEd
   /** An image saved with the design's chat (D0074), base64, for showing an earlier message's thumbnail. */
   "chat.attachment": { params: { path: string }; result: { mediaType: string; data: string } };
   /** The open design's saved chat (D0057): earlier questions and answers, oldest first. */
-  "chat.history": { params: Record<string, never>; result: ChatExchange[] };
+  /** `ask` (Qixi Q0250, additive): the last question this page sent; a window that has chosen no chat yet is put in the one that is being answered. */
+  "chat.history": { params: { ask?: string }; result: ChatExchange[] };
+  /**
+   * After `chat.history` (Qixi Q0250; additive): an answer being given in this window's chat, or one that ended while no page was
+   * there, comes as a `resume` event, and its next steps as the others. `have`: the `at` of the last exchange shown. `arrived`: whether the question `ask` reached Qixi.
+   */
+  "chat.now": { params: { ask?: string; have?: string }; result: { arrived?: boolean; /** How long an answer goes on without its page (ms); 0: it ends with it. */ goesOnMs?: number } };
   /**
    * The person's chats (D0315; Qixi Q0019): one list, newest first, the same in every window and app; `query` filters by
    * title, text and the names of the cells a chat touched. `chatIndex`: the list version the client reads

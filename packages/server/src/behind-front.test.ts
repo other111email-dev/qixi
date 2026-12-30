@@ -44,6 +44,21 @@ it("knows people by what the front said and nothing else: who, what they may do,
   }
 });
 
+it("a new browser isn't told of its person's other ones by a knowledge base's process either (Q0290)", () => {
+  const store = new AccessStore(mkdtempSync(join(tmpdir(), "qixi-behind-")));
+  store.several = true;
+  const [first, other] = [0, 1].map(() => store.byToken(store.redeem(store.invite({ person: "Mei", level: "editor", by: "t" }).code, "t")!.token)!.device) as [string, string];
+  const gate = new GateBehindFront({ server, key: "k", prefix: "/k/private123" });
+  try {
+    gate.setPeople(peopleHere(store, [{ id: store.personId("Mei")!, level: "editor" }], { was: () => false }));
+    const h = accessHandlers({ gate: () => gate, standing: () => ({ level: "editor", person: "Mei" }), connected: () => new Set() });
+    const told = (device: string) => (h["access.me"]({}, { actor: { kind: "human", id: "Mei" }, access: { via: "device", device } } as never) as { devices?: { id: string }[] }).devices?.map((d) => d.id);
+    expect([told(first), told(other)]).toEqual([[first, other], undefined]);
+  } finally {
+    gate.close();
+  }
+});
+
 it("the Server page doesn't say how much room the others take", async () => {
   const kb = mkdtempSync(join(tmpdir(), "qixi-behind-")), s = statfsSync(kb), free = s.bavail * s.bsize;
   const none = () => undefined, page = new ServerPage({ keysLeft: () => false, kb, people: () => [], here: () => false, ai: () => ({ models: [], keys: [], people: [], off: false }) as never, jobs: () => [], stopJob: none, live: () => [], stopLive: async () => undefined, backups: none, floor: () => free * 0.75, niulangOff: () => false });

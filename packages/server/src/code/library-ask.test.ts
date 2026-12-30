@@ -119,7 +119,7 @@ it("Claude Code in the chat may not write Qixi's settings", async () => {
   const { ChatHost } = await import("../chat.ts");
   const chat = new ChatHost(WebSocket as never, () => undefined, join(tmp, "cfg"));
   chat.kb = () => join(tmp, "kb");
-  const ask = (tool: string, file_path: string) => (chat as unknown as { ask(...a: unknown[]): Promise<{ behavior: string; message?: string }> }).ask("w", { allowed: new Set(["Write\u0000."]), waiting: new Map(), person: "Ben" }, { tool, input: { file_path } }, new AbortController().signal, () => undefined);
+  const ask = (tool: string, file_path: string) => (chat as unknown as { ask(...a: unknown[]): Promise<{ behavior: string; message?: string }> }).ask({ window: "w", allowed: new Set(["Write\u0000."]), waiting: new Map(), person: "Ben" }, { tool, input: { file_path } }, new AbortController().signal, () => undefined);
   for (const f of [join(tmp, "cfg/prefs.json"), "../cfg/prefs.json", join(tmp, "kb/../cfg/new/x.json")]) expect(await ask("Write", f), f).toMatchObject({ behavior: "deny", message: expect.stringMatching(/Qixi's own settings/) });
   expect(await ask("Write", join(tmp, "kb/a.txt"))).toEqual({ behavior: "allow" });
 });

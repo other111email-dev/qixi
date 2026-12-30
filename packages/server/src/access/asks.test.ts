@@ -403,7 +403,10 @@ describe("the page that waits (point 12)", () => {
     expect([p.asked.at(-1), p.went, p.get("h1").textContent, p.get("on").textContent]).toEqual([{ service: "google" }, ["https://service.example/"], "The server admin let you in", "Sign in with Google"]);
     const n = p.asked.length;
     await p.pass(3600_000);
+    // The service's page lay over this one and was closed (Q0310): the button isn't left dead, and nothing is asked by itself.
+    expect(p.get("on").disabled).toBe(true);
     await p.sight(true);
+    expect(p.get("on").disabled).toBe(false);
     expect(p.asked).toHaveLength(n);
   });
   it("the page: seldom, not while out of sight, and after an hour only with the button", async () => {

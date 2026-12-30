@@ -1,6 +1,6 @@
 /** Notifications (Q0260): who gets one, where it may be sent, when it ends; no real push service is asked. */
 import { createECDH, randomBytes } from "node:crypto";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, expect, it, vi } from "vitest";
@@ -71,6 +71,22 @@ it("a damaged or newer notices.json is set aside whole, and nothing fails", asyn
     expect(aside).toHaveLength(1);
     expect(readFileSync(join(dir, aside[0]!), "utf8")).toBe(text);
   }
+  quiet.mockRestore();
+});
+
+it("one that can't be read just now stays where it is, and is there again after", async () => {
+  const ben = signIn("Ben"), file = join(dir, "notices.json");
+  const was = on(ben.device).body;
+  renameSync(file, `${file}.kept`);
+  mkdirSync(file); // reading it fails, and not for its words
+  const quiet = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  const n = new Notices({ dir, store, origin: "https://qixi.test", now: () => now, fetch: vi.fn() as never });
+  expect(() => n.ask(ben.device, undefined)).toThrow(/EISDIR/);
+  n.of().tell({ person: ben.id, kind: "answer" });
+  expect(readdirSync(dir).filter((x) => x.includes("set-aside"))).toEqual([]);
+  rmdirSync(file);
+  renameSync(`${file}.kept`, file);
+  expect(n.ask(ben.device, undefined).body).toEqual(was);
   quiet.mockRestore();
 });
 
@@ -239,22 +255,36 @@ it("the app: a question ends after its time, when the app went, with the sign-in
   expect((await next).status).toBe(403);
 });
 
+it("several knowledge bases: a tap leads to the one it is about, and who left one hears nothing of it, kept or not", async () => {
+  const ben = signIn("Ben"), d = ben.device, inThem = new Set(["ab1", "ab2"]);
+  const n = new Notices({ dir, store, origin: "https://qixi.test", now: () => now, isIn: (kb) => inThem.has(kb), fetch: vi.fn() as never });
+  const heard = async () => ((await n.news(d, { after: 0, hold: false }, stay())).body as NoticesNews).notices.map((x) => x.open);
+  n.ask(d, { do: "on", way: "app" });
+  n.of("ab1").tell({ person: ben.id, kind: "answer", chat: "c1" });
+  n.of("ab2").tell({ person: ben.id, kind: "called", room: "r1" });
+  n.of("ab3").tell({ person: ben.id, kind: "answer", chat: "c3" });
+  expect(await heard()).toEqual(["/k/ab1/?chat=c1", "/k/ab2/?room=r1"]);
+  // What one looks at is quiet, the other one isn't.
+  n.ask(d, { do: "looking", on: true, kb: "ab1" });
+  n.of("ab1").tell({ person: ben.id, kind: "answer", chat: "c4" });
+  n.of("ab2").tell({ person: ben.id, kind: "answer", chat: "c5" });
+  expect(await heard()).toEqual(["/k/ab1/?chat=c1", "/k/ab2/?room=r1", "/k/ab2/?chat=c5"]);
+  inThem.delete("ab2");
+  expect(await heard()).toEqual(["/k/ab1/?chat=c1"]);
+});
+
 it("a process that ended answers nobody any more; a stopped answer is no news", async () => {
   const ben = signIn("Ben");
   notices.ask(ben.device, { do: "on", way: "app" });
   notices.of("ab1").answering(ben.id, 2);
   notices.ended("ab1");
   expect((await notices.news(ben.device, { after: 0, hold: true }, stay())).body).toMatchObject({ running: false });
-  const told: string[] = [], news = answersTold({ tell: (f) => void told.push(`${f.kind} ${f.what ?? ""}`), answering: (_p, n) => void told.push(String(n)) }, () => ({ person: "p" }));
-  const about = { window: "w", person: "Ben", ai: "Gemini via Zhinü chat" };
-  for (const what of ["began", "asks", "drawing", "began", "stopped"] as const) news({ ...about, what });
-  expect(told).toEqual(["1", "asks ", "answer drawing", "0", "1", "0"]);
-});
-
-it("an answer that ends in another window than it began in is still its person's, once, and leads to the chat it is in now", () => {
-  const told: string[] = [], at: Record<string, { person?: string; chat: string }> = { a: { person: "p", chat: "c1" }, b: { chat: "c2" } };
-  const news = answersTold({ tell: (f) => void told.push(`${f.person} ${f.chat}`), answering: (p, n) => void told.push(`${p} ${n}`) }, (n) => at[n.window]!), of = {};
-  news({ of, window: "a", person: "Ben", ai: "x", what: "began" });
-  news({ of, window: "b", person: "Ben", ai: "x", what: "done" });
-  expect(told).toEqual(["p 1", "p c2", "p 0"]);
+  const told: string[] = [], news = answersTold({ tell: (f) => void told.push(`${f.person} ${f.kind} ${f.what ?? ""} ${f.chat ?? ""}`), answering: (_p, n) => void told.push(String(n)) });
+  const over = news.began("p");
+  news.asks("p", "Gemini via Zhinü chat", { chat: "c1" });
+  over("drawing", { chat: "c1" });
+  over("failed", { chat: "c1" }); // once
+  news.began("p")("stopped", {});
+  news.began(undefined)("done", {});
+  expect(told).toEqual(["1", "p asks  c1", "p answer drawing c1", "0", "1", "0"]);
 });

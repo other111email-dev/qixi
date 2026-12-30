@@ -9,11 +9,11 @@ import type { AccessLevel, SignInService } from "@zhinu/core";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { serveApp } from "../http.ts";
 import { BEFORE_SIGN_IN } from "./before-sign-in.ts";
-import { signInPage } from "./page.ts";
+import { appLeavesPage, signInPage } from "./page.ts";
 import { serverMode } from "./server-mode.ts";
 import { APP_BACK_MS, FLOW_MS, ServiceSettings, SignInWith } from "./services.ts";
 import { GITHUB_APP, GOOGLE_APP, jwt, type StandIn, standInServices } from "./stand-in-services.ts";
-import { AccessStore, MAX_ACCOUNT_DEVICES } from "./store.ts";
+import { AccessStore, IDLE_DAYS, MAX_ACCOUNT_DEVICES } from "./store.ts";
 
 const NAME = "qixi.example.com", ORIGIN = `https://${NAME}`;
 const cfg = mkdtempSync(join(tmpdir(), "zhinu-cfg-")), kb = mkdtempSync(join(tmpdir(), "zhinu-ws-")), dist = mkdtempSync(join(tmpdir(), "zhinu-dist-"));
@@ -641,6 +641,56 @@ it("a good answer that is too long, or that is somewhere else, isn't taken", asy
   expect(there.asked.map((a) => a.path)).not.toContain("/github/moved");
 });
 
+describe("signing in again on the same browser (Q0290)", () => {
+  const of = (person: string) => store.list().devices.filter((d) => d.person === person);
+  it("renews its entry, also when it was idle too long; the old cookie is over", async () => {
+    for (const [days, person] of [[1, "Again"], [IDLE_DAYS + 1, "Later"]] as const) {
+      const { b, is } = await member(person), [was] = of(person), old = [...b.jar].find(([k]) => /device/.test(k))![1];
+      const file = join(cfg, "access.json"), f = JSON.parse(readFileSync(file, "utf8")) as { devices: { id: string; lastSeen: string }[] };
+      f.devices.find((d) => d.id === was!.id)!.lastSeen = new Date(Date.now() - days * 86400_000).toISOString();
+      writeFileSync(file, JSON.stringify(f));
+      expect(await b.who()).toBe(days > IDLE_DAYS ? undefined : person);
+      there.is = is;
+      expect((await b.all("google")).status).toBe(200);
+      expect([await b.who(), of(person).map((d) => d.id)]).toEqual([person, [was!.id]]);
+      expect(store.byToken(old)).toBeUndefined();
+    }
+  });
+  it("another browser, and another person on this one, get entries of their own", async () => {
+    const { b, is } = await member("Two"), { is: other } = await member("Other");
+    there.is = is;
+    await new Browser().all("google");
+    expect(of("Two")).toHaveLength(2);
+    there.is = other;
+    await b.all("google");
+    expect([await b.who(), of("Two").length, of("Other").length]).toEqual(["Other", 2, 2]);
+  });
+  it("a link opened there renews it too", async () => {
+    const { b } = await member("Link"), [was] = of("Link");
+    expect((await b.ask("/sign-in", { post: { code: invite("Link") } })).status).toBe(200);
+    expect([await b.who(), of("Link").map((d) => d.id)]).toEqual(["Link", [was!.id]]);
+  });
+});
+
+describe("the picture (Q0300)", () => {
+  it("GitHub's comes along without asking for more, is served to who is signed in only, and goes when it is unlinked", async () => {
+    const { b } = await member("Pia", "github"), id = store.personId("Pia")!, at = `/api/picture/${id}`;
+    await expect.poll(async () => (await b.ask(at)).status).toBe(200);
+    const r = await b.ask(at);
+    expect([r.headers["content-type"], r.headers["x-content-type-options"], r.headers["cache-control"]]).toEqual(["image/png", "nosniff", "private, max-age=3600"]);
+    expect((await new Browser().ask(at)).status).toBe(403);
+    expect((await b.ask("/api/picture/..%2faccess.json")).status).toBe(404);
+    expect(new URL(String((await new Browser().start("github")).json()["to"])).searchParams.get("scope")).toBeNull();
+    store.unlinkAccount(store.accounts().find((a) => a.person === "Pia")!.id, store.list().devices.find((d) => d.person === "Pia")!.id);
+    expect((await b.ask(at)).status).toBe(404);
+  });
+  it("Google's isn't asked for: a letter", async () => {
+    const { b } = await member("Gus", "google");
+    expect((await b.ask(`/api/picture/${store.personId("Gus")}`)).status).toBe(404);
+    expect(new URL(String((await new Browser().start("google")).json()["to"])).searchParams.get("scope")).toBe("openid email");
+  });
+});
+
 /** The Android app (Q0180, step 2): its window has one jar of cookies, the phone's browser another, and a code goes between them. */
 describe("the phone's app, with the phone's own browser", () => {
   const APP = "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/140.0.0.0 Mobile Safari/537.36 QixiApp/1";
@@ -692,6 +742,20 @@ describe("the phone's app, with the phone's own browser", () => {
     expect(await again.who()).toBe("Phone Mei");
     expect(store.list().devices.filter((d) => d.person === "Phone Mei").map((d) => d.label)).toEqual(["Qixi app on Android", "Qixi app on Android"]);
     expect(there.leaked(r.body + code)).toEqual([]);
+  });
+  it("an iPhone's app gets the plain address, and every browser that isn't Apple's the one that only our app is given", async () => {
+    const body = appLeavesPage("", { of: ORIGIN, pass: "a-B_9" }), script = /<script[^>]*>([\s\S]*)<\/script>/.exec(body)![1]!, at = `://signed-in/?of=${encodeURIComponent(ORIGIN)}&pass=a-B_9`;
+    const goes = (userAgent: string) => {
+      const went: string[] = [], b = { onclick: () => {}, click: () => b.onclick() };
+      new Function("document", "history", "sessionStorage", "location", "navigator", script)({ getElementById: () => b }, { replaceState: () => {} }, { removeItem: () => {} }, { assign: (x: string) => went.push(x) }, { userAgent });
+      return went;
+    };
+    const safari = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1";
+    for (const apple of [safari, safari.replace("iPhone;", "iPad;"), "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15"]) expect(goes(apple), apple).toEqual([`app.qixi.mobile${at}`]);
+    // Its keyboard leaves a pasted or typed link as it is.
+    expect(signInPage({ nonce: "", form: true })).toMatch(/<input id="link"[^>]* autocapitalize="none" autocorrect="off"/);
+    // Android's too when it is asked for the desktop's page.
+    for (const other of ["Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/140.0.0.0 Mobile Safari/537.36", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/140.0.0.0 Safari/537.36", ""]) expect(goes(other), other).toEqual([`intent${at}#Intent;scheme=app.qixi.mobile;package=app.qixi.mobile;end`]);
   });
   it("the code works once, for two minutes, and only in the app that began", async () => {
     const { is } = await member("App Only");

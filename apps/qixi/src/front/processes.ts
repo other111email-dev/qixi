@@ -244,7 +244,7 @@ export class Processes {
         const many = this.tooMany(w);
         if (many === "asked") continue;
         if (many) {
-          over(() => w.no(new KbAway(`You have ${this.each} knowledge base${this.each === 1 ? "" : "s"} open beside the shared one, or work going on in ${this.each === 1 ? "it" : "them"}: as many as one person may on this server, together with whom they brought here. Close the pages of ${this.each === 1 ? "that one" : "one of them"} first, or let its work end`, 10, true)));
+          over(() => w.no(new KbAway(`You have ${this.each} knowledge base${this.each === 1 ? "" : "s"} open beside Global, or work going on in ${this.each === 1 ? "it" : "them"}: as many as one person may on this server, together with whom they brought here. Close the pages of ${this.each === 1 ? "that one" : "one of them"} first, or let its work end`, 10, true)));
           continue;
         }
         if (this.there().length < this.places) {
@@ -265,7 +265,7 @@ export class Processes {
         }
         const unknown = idle.filter((x) => !this.said(w, x));
         for (const x of unknown) this.ask(x);
-        if (!unknown.length && !this.there().some((x) => x.stopping)) over(() => w.no(new KbAway(`This server has room for ${this.places} open knowledge base${this.places === 1 ? "" : "s"} at a time beside the shared one, and all are in use`, 30, true)));
+        if (!unknown.length && !this.there().some((x) => x.stopping)) over(() => w.no(new KbAway(`This server has room for ${this.places} open knowledge base${this.places === 1 ? "" : "s"} at a time beside Global, and all are in use`, 30, true)));
       }
     } while (this.giveAgain);
     this.giving = false;

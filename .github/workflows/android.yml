@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
   push:
     branches: ["test/linux*", "test/android*"]
-    paths: ["apps/android/**", "tests/e2e/android/**", "tests/e2e/qixi/behind-proxy.ts", "packages/server/src/access/**", ".github/workflows/android.yml"]
+    paths: ["apps/android/**", "tests/e2e/android/**", "tests/e2e/qixi/behind-proxy.ts", "packages/server/src/access/**", "packages/server/src/notices/**", "packages/workbench/src/notices/**", "packages/core/src/notices-protocol.ts", "packages/core/src/share-protocol.ts", "apps/zhinu/web/src/SharedIn.tsx", "apps/zhinu/web/src/shared-in.ts", ".github/workflows/android.yml"]
 
 permissions:
   contents: read

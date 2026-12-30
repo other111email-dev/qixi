@@ -3,7 +3,7 @@
  * the person's own chats, which side of ☰ is shown, which room is open, and whether something new is in one. The rest
  * (RoomList, RoomPane) loads when it is first shown.
  */
-import { GENERAL_ROOM, type RoomAbout, type RoomsList, TASKS_ROOM, type TaskCounts } from "@zhinu/core";
+import { GENERAL_ROOM, type RoomAbout, type RoomsList, type RoomSummary, TASKS_ROOM, type TaskCounts } from "@zhinu/core";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ChatRoomsHost } from "../../adapters.ts";
 import { plainError } from "../../plain-error.ts";
@@ -30,7 +30,7 @@ export interface RoomsState {
   error: string | undefined;
 }
 
-export const readers = (kind: "general" | "thread" | undefined) => (kind === "general" ? "everyone on this server" : "everyone in this knowledge base");
+export const readers = (kind: "general" | "thread" | undefined, discord?: RoomSummary["discord"]) => `${kind === "general" ? "everyone on this server" : "everyone in this knowledge base"}${discord ? ` and in #${discord.channel} on Discord` : ""}`;
 export const aboutText = (a: RoomAbout) => (a.task && !a.cell ? "a task" : a.part ? `${a.part} in ${a.label}` : a.net ? `net ${a.net} in ${a.label}` : a.label);
 
 /** How many chats are drawn: when the page changes its layout, the next one can be there before the last one has gone. */
@@ -96,7 +96,7 @@ export function useRooms(host: ChatRoomsHost | undefined, store: ChatStore): Roo
   useEffect(() => {
     chatBar.set({
       room: room === undefined ? undefined : room === NEW_THREAD ? "New thread" : room === TASKS_ROOM ? "Tasks" : at?.title ?? "",
-      readers: !shown ? undefined : room === undefined ? "only you" : readers(room === GENERAL_ROOM ? "general" : "thread"),
+      readers: !shown ? undefined : room === undefined ? "only you" : readers(room === GENERAL_ROOM ? "general" : "thread", list?.rooms.find((r) => r.id === room)?.discord),
       news: shown && list.rooms.some((r) => r.fresh > 0 && r.id !== room),
     });
   }, [list, room, at?.title, shown]);

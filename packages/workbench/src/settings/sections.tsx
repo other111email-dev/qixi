@@ -3,6 +3,7 @@
  * built from the session (one command per change, Zhinü D0004) and what the tool passes in; each setting says
  * who it applies to (D0296). Zhinü's Features page (D0127) is the Add-ons and Agents ask sections now.
  */
+import { ACCOUNT_TITLE } from "../account/account-open.ts";
 import { kbIdHere, kbPage } from "../kbs/kbs.ts";
 import { lazyPanel } from "../lazy-panel.tsx";
 import { actorLabel, type Actor, type AlwaysRule, CLAUDE_CODE_MODE_DEFAULT, CLAUDE_CODE_MODES, type ClaudeCodeMode, type CommandUsage, type FeatureInfo, type FeaturesState, PLOT_GESTURE_ACTIONS, PLOT_GESTURES, type PlotGesture, type PlotGestureAction, type Prefs, resolvePlotMouse, type SessionClient, type AccessMe, kbAddress, kbPrefix } from "@zhinu/core";
@@ -23,7 +24,7 @@ const BackupsSection = lazyPanel(() => import("./Backups.tsx"), "BackupsSection"
 const NoticesSection = lazyPanel(() => import("../notices/NoticesSection.tsx"), "NoticesSection");
 const PeopleSection = lazyPanel(() => import("./People.tsx"), "PeopleSection");
 const ServerSection = lazyPanel(() => import("./Server.tsx"), "ServerSection");
-const KnowledgeBasesSection = lazyPanel(() => import("./KnowledgeBases.tsx"), "KnowledgeBasesSection");
+const AccountSection = lazyPanel(() => import("./People.tsx"), "AccountSection");
 /** Owners of a Qixi where people sign in have this page; it holds People and devices too. */
 const hasServerPage = (me: AccessMe | undefined): boolean => me?.level === "owner" && me.signIn;
 
@@ -31,7 +32,7 @@ const hasServerPage = (me: AccessMe | undefined): boolean => me?.level === "owne
 export type SettingsClient = Pick<SessionClient, "call" | "on" | "hello" | "closed">;
 
 /** What someone who isn't the owner finds in Settings (Qixi Q0058): their own choices; the rest is refused to them. */
-const FOR_EVERYONE = ["people", "kbs", "hotkeys", "display", "notices", "companion", "about", "plot"];
+const FOR_EVERYONE = ["account", "hotkeys", "display", "notices", "companion", "about", "plot"];
 /** Whoever owns the knowledge base, on a server with several (Q0140): what is about it alone. */
 const FOR_ITS_OWNER = ["addons"];
 
@@ -522,14 +523,15 @@ export function sharedSections(o: SharedSectionsOptions, extra: { after: string;
     { id: "agents", title: "Agents", words: ["agent", "design changes", "auto", "propose", "manual", "claude code", "mode", "ask", "accept edits", "plan", "permission", "allow", "always", "folder"], render: () => <AgentsSection o={o} /> },
     { id: "hotkeys", title: "Hotkeys", words: ["keys", "keyboard", "shortcuts", "bindings", "rebind", "key strip", "strip", "find a command"], render: () => <HotkeysSection o={o} /> },
     { id: "display", title: "Display", words: ["theme", "dark", "light", "colours", "colors", "look", "ink", "drawings", "agents", "page", "selection", "lasso", "box", "info panel", "fields", "grid", "background", "dots"], render: () => <DisplaySection o={o} /> },
-    { id: "notices", title: "Notifications", words: ["notifications", "notify", "push", "tell me", "ready", "phone", "lock screen", "alert", "sound", "calls", "off"], render: () => <NoticesSection /> },
+    // Notifications go to somebody who signed in (Q0260): elsewhere there is nothing to set.
+    ...(o.client.hello.access?.via === "device" ? [{ id: "notices", title: "Notifications", words: ["notifications", "notify", "push", "tell me", "ready", "phone", "lock screen", "alert", "sound", "calls", "off"], render: () => <NoticesSection /> }] : []),
     { id: "companion", title: "Companion", words: ["breaks", "timer", "night", "sleep", "weather", "sky", "roam", "animation", "seasons", "hemisphere", "pet"], render: () => <CompanionSection o={o} /> },
     { id: "kb", title: "Knowledge base", words: ["kb", "path", "folder", "knowledge base", "who", "me", "role", "engineer", "technician", "user"], render: () => <KbSection o={o} /> },
-    // On a server with several (Q0117): the ones the person is in.
-    ...(kbPrefix() ? [{ id: "kbs", title: "Your knowledge bases", words: ["private", "own", "shared", "people", "invite", "together", "new", "switch", "leave", "rename", "deleted", "bring back"], render: () => <KnowledgeBasesSection /> }] : []),
+    // What is a person's own, in its own window (Q0300); on a server with several, the knowledge bases they are in too.
+    { id: "account", title: ACCOUNT_TITLE, words: ["account", "profile", "picture", "me", "sign in", "sign out", "login", "google", "github", "link", "ai", "key", "gemini", "codex", "computer", "browser", "device", "phone", "download", "export", ...(kbPrefix() ? ["knowledge base", "private", "own", "shared", "global", "people", "invite", "together", "new", "switch", "leave", "rename", "deleted", "bring back"] : [])], render: () => <AccountSection me={o.client.hello.access} /> },
     // Where people sign in, an owner has them on the Server page, with the AI each may use.
     hasServerPage(o.client.hello.access)
-      ? { id: "people", title: "Server", words: ["server", "people", "devices", "share", "invite", "link", "sign in", "sign out", "login", "phone", "device", "owner", "edit", "view", "access", "who may connect", "remove", "ai", "key", "model", "limit", "credits", "running", "jobs", "stop", "disk", "memory", "backup", "status", "ask", "join", "asks", "waiting"], ...(o.joinAsks ? { badge: o.joinAsks } : {}), render: () => elsewhere ? <p>The server's people, AI and backups are in <a href={kbPage("shared")}>Shared</a>: open Settings, Server there.</p> : <ServerSection client={o.client} me={o.client.hello.access!} toast={o.toast} /> }
+      ? { id: "people", title: "Server", words: ["server", "people", "devices", "share", "invite", "link", "sign in", "sign out", "login", "phone", "device", "owner", "edit", "view", "access", "who may connect", "remove", "ai", "key", "model", "limit", "credits", "running", "jobs", "stop", "disk", "memory", "backup", "status", "ask", "join", "asks", "waiting"], ...(o.joinAsks ? { badge: o.joinAsks } : {}), render: () => elsewhere ? <p>The server's people, AI and backups are in <a href={kbPage("shared")}>Global</a>: open Settings, Server there.</p> : <ServerSection client={o.client} me={o.client.hello.access!} toast={o.toast} /> }
       : { id: "people", title: "People and devices", words: ["share", "invite", "link", "sign in", "sign out", "login", "phone", "device", "owner", "editor", "viewer", "access", "who may connect", "remove"], render: () => <PeopleSection client={o.client} toast={o.toast} /> },
     // A Qixi on a server only (Q0065).
     ...(o.client.hello.access?.backups && !elsewhere ? [{ id: "backups", title: "Backups", words: ["backup", "copy", "download", "restore", "disk", "save", "safe", "keys", "server"], render: () => <BackupsSection client={o.client} /> }] : []),

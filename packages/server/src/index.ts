@@ -350,6 +350,7 @@ export function attachSession(http: Server, roots: DesignRoots, opts: HostOption
     let mcp: ReturnType<typeof load> | undefined;
     gate.programs = (req, res, access) => {
       const person = gate.standing(access)?.person ?? "";
+      session.came(access);
       (mcp ??= load()).then((m) => {
         m.end((key) => !gate.standing({ via: "key", device: key }));
         return m.handle(req, res, { key: access.device!, person, userAgent: String(req.headers["user-agent"] ?? ""), access });
@@ -363,6 +364,8 @@ export function attachSession(http: Server, roots: DesignRoots, opts: HostOption
   }
   // An outside agent that waits to be called (Q0124): with a token for only that.
   gate.watching = (_req, res, token) => session.watching(res, token);
+  // A person's own computer, whose AI answers in their chat (Q0270).
+  gate.computers = (req, res, link, path) => void session.connected.handle(req, res, link, path);
   // Compression per connection (F28, Q0054): none from this computer (it would only cost CPU), permessage-deflate for
   // connections from other machines (a phone paired on the LAN, later a remote server), small messages left as they are.
   const wssLocal = new WebSocketServer({ noServer: true, perMessageDeflate: false });

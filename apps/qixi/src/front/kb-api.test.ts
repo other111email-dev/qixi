@@ -8,7 +8,8 @@ import type { AccessLevel, KbsAnswer, KbsAsk } from "@zhinu/core";
 import { AccessStore } from "@zhinu/server/access";
 import { Gate } from "@zhinu/server/gate";
 import { DEFAULT_LIMITS, type ServerMode } from "@zhinu/server/server-mode";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { PICTURE } from "../../../../packages/server/src/access/stand-in-services.ts";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { whoBelongs } from "./belongs.ts";
 import { type Front, startFront } from "./front.ts";
 import { KbList } from "./kbs.ts";
@@ -73,8 +74,8 @@ const opens = async (id: string, person: string) => (await http(`/k/${id}/api/wh
 const come = (link: KbsAnswer["link"]) => (cookie[link!.person] = signIn(link!.url.split("#")[1]!));
 
 it("everybody the server had is in the shared one as before, and in nothing else", async () => {
-  expect((await mine("Ada"))).toEqual([{ id: "shared", name: "Shared", kind: "shared", level: "owner", keeps: true, count: 3 }]);
-  expect((await mine("Ann"))).toEqual([{ id: "shared", name: "Shared", kind: "shared", level: "viewer", keeps: false, count: 3 }]);
+  expect((await mine("Ada"))).toEqual([{ id: "shared", name: "Global", kind: "shared", level: "owner", keeps: true, count: 3, editors: 2 }]);
+  expect((await mine("Ann"))).toEqual([{ id: "shared", name: "Global", kind: "shared", level: "viewer", keeps: false, count: 3, editors: 2 }]);
   for (const p of ["Ada", "Mei", "Ann"]) expect([await opens("shared", p), (await page("/", p)).to]).toEqual([true, "/k/shared/"]);
 });
 
@@ -82,7 +83,7 @@ it("a private one: made when asked for, once; no other person can tell that it i
   const made = await ask("Mei", { do: "own" });
   expect((await ask("Mei", { do: "own" })).made).toBe(made.made);
   const id = made.made!;
-  expect(made.kbs[1]).toEqual({ id, name: "Mei's own", kind: "own", level: "editor", keeps: true, count: 1 });
+  expect(made.kbs[1]).toEqual({ id, name: "Mei's own", kind: "own", level: "editor", keeps: true, count: 1, editors: 1 });
   expect(await opens(id, "Mei")).toBe(true);
   for (const p of ["Ada", "Ann"]) {
     const none = { ...(await http("/k/nothere1/api/whoami", p)) }, none2 = await page("/k/nothere1/", p);
@@ -102,7 +103,7 @@ it("one with others: somebody known comes in at once, somebody new by a link tha
   const id = (await ask("Mei", { do: "make", name: "Garden robot" })).made!;
   const ann = await ask("Mei", { do: "invite", id, person: " ann ", level: "viewer" });
   expect([ann.link, await opens(id, "Ann"), await opens(id, "Ada")]).toEqual([undefined, true, false]);
-  expect((await mine("Ann"))[1]).toEqual({ id, name: "Garden robot", kind: "together", level: "viewer", keeps: false, count: 2, others: ["Mei"], keeper: "Mei" });
+  expect((await mine("Ann"))[1]).toEqual({ id, name: "Garden robot", kind: "together", level: "viewer", keeps: false, count: 2, editors: 1, others: ["Mei"], keeper: "Mei" });
 
   const r = await ask("Mei", { do: "invite", id, person: "Tom", level: "editor" });
   expect(r.link!.url).toMatch(new RegExp(`^${ORIGIN}/sign-in\\?go=%2Fk%2F${id}%2F#[\\w-]{43}$`));
@@ -332,6 +333,19 @@ it("browsers signed in as one person are told of each other; a new one can't ans
   expect(await news("Mei")).toEqual([]);
 });
 
+it("a new browser is told where to say yes, and that its person's own account shows it is them; a link in their name isn't enough", async () => {
+  const mei = store.byToken(cookie["Mei"]!.split("=")[1]!)!.device, services = vi.spyOn(Gate.prototype, "services").mockReturnValue(["google"]);
+  const mine = { service: "google", sub: "hers" } as const, at = async (as: string) => (({ newHere, provenAt, newDevices }) => ({ newHere, provenAt, may: newDevices?.map((d) => !!d.may) }))(await state(as));
+  const other = link("Other");
+  expect(await at("Other")).toEqual({ newHere: true, provenAt: undefined, may: [true] });
+  store.linkAccount(mei, mine);
+  expect(await at("Other")).toEqual({ newHere: true, provenAt: ["google"], may: [true] });
+  const r = store.signInWith(mine, "x", other)!;
+  cookie["Other"] = `__Host-qixi_device=${r.token}`;
+  expect([await at("Other"), (await news("Mei")).map((d) => d.id)]).toEqual([{ newHere: undefined, provenAt: undefined, may: [true] }, [other]]);
+  services.mockRestore();
+});
+
 it("after everybody is signed out the first one may answer, and who comes back later is told of it", async () => {
   store.signOutPerson("Mei");
   const other = link("Other"), more = link("More");
@@ -453,7 +467,7 @@ it("the key a removed person kept in one that nobody opens any more is taken awa
   await f.look();
   expect([kept(config), kept(other)]).toEqual([["mei", "ann"], ["mei", "ann"]]);
   store.removePerson("Mei");
-  for (let i = 0; i < 100 && kept(config).length + kept(other).length > 2; i++) await new Promise((r) => setTimeout(r, 50));
+  await f.look(); // the first time it loads the code for that, which took 0.8 to 2.5 s here: waited for, not guessed
   expect([kept(config), kept(other)]).toEqual([["ann"], ["ann"]]);
 }, 30_000);
 
@@ -497,7 +511,7 @@ it("the server admin's list: whose each is, its size and day; not a private one'
   await opens(club, "Mei");
   const r = await server_("Ada"), today = new Date().toISOString().slice(0, 10);
   expect(r.server!.kbs).toEqual([
-    { id: "shared", name: "Shared", kind: "shared", owners: ["Ada"], bytes: expect.any(Number) },
+    { id: "shared", name: "Global", kind: "shared", owners: ["Ada"], bytes: expect.any(Number) },
     { id: club, name: "Rocket club", kind: "together", owners: ["Mei"], bytes: 5000, used: today },
     { id: own, kind: "own", owners: ["Mei"], bytes: expect.any(Number), used: expect.any(String) },
   ]);
@@ -608,4 +622,29 @@ it("nobody makes the server admin one inside theirs: not by making them an owner
     expect(whoBelongs(store, kbs)(kbs.get(k)!)).toEqual([{ id: store.personId("Ada"), level: "editor", keeps: true }]);
   }
   expect(whoBelongs(store, kbs)(kbs.get("shared")!)).toContainEqual({ id: store.personId("Ada"), level: "owner", keeps: true });
+});
+
+it("one's own browsers, asked of the front: a viewer signs another of theirs out, never somebody else's (Q0300)", async () => {
+  const call = async (person: string, method: string, params: object = {}) => JSON.parse((await http("/api/access", person, { body: JSON.stringify({ method, params, kb: "shared" }), headers: PAGE })).body) as { result?: { device: string; devices?: { id: string; current?: true }[] }; error?: string };
+  cookie["Ann there"] = signIn(store.invite({ person: "Ann", level: "viewer", by: "test" }).code);
+  const here = (await call("Ann", "access.me")).result!, there = (await call("Ann there", "access.me")).result!, meis = (await call("Mei", "access.me")).result!;
+  expect([here.devices!.map((d) => d.id), there.devices]).toEqual([[here.device, there.device], undefined]); // the later one is new
+  expect((await call("Ann there", "access.signOutOwn", { id: here.device })).error).toMatch(/This browser is new/);
+  expect((await call("Ann", "access.signOutOwn", { id: meis.device })).error).toBe("That browser isn't signed in any more");
+  expect(await call("Ann", "access.signOutOwn", { id: there.device })).toEqual({ result: null });
+  expect((await call("Ann", "access.me")).result!.devices!.map((d) => d.id)).toEqual([here.device]);
+  expect(await opens("shared", "Ann there")).toBe(false);
+  expect(await opens("shared", "Mei")).toBe(true);
+});
+
+it("a picture is for who shares a knowledge base with somebody, and the server admin (Q0300)", async () => {
+  const club = (await ask("Mei", { do: "make", name: "Club" })).made!, tom = await ask("Mei", { do: "invite", id: club, person: "Tom", level: "editor" });
+  come(tom.link);
+  store.linkAccount(store.list().devices.find((d) => d.person === "Tom")!.id, { service: "github", sub: "7" });
+  const account = store.accounts().find((a) => a.person === "Tom")!.id;
+  mkdirSync(join(o.config, "account-pictures"));
+  writeFileSync(join(o.config, "account-pictures", account), PICTURE);
+  const at = `/api/picture/${store.personId("Tom")}`, sees = async (p?: string) => (await http(at, p)).status;
+  expect([await sees("Tom"), await sees("Mei"), await sees("Ada"), await sees("Ann"), await sees()]).toEqual([200, 200, 200, 404, 403]);
+  expect((await http(`/k/${club}${at}`, "Ann")).status).toBe(404);
 });

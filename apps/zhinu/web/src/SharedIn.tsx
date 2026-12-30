@@ -3,7 +3,7 @@
  * into the open cell or the library by the commands there are, as far as the person may. Nothing goes anywhere before a tap.
  */
 import { freeWhiteboardName, SHARE_ACCEPT, type SessionClient } from "@zhinu/core";
-import { plainError, showChat } from "@qixi/workbench";
+import { plainError, showChat, useKbHere } from "@qixi/workbench";
 import { useEffect, useRef, useState } from "react";
 import { chatStore } from "./chat-host.ts";
 import { dropShared, type Kind, kindOf, kindOfAll, lookShared, type SharedIn as Shared, takeShareWord } from "./shared-in.ts";
@@ -18,7 +18,7 @@ const IN_CHAT = 8;
 const word = takeShareWord();
 
 export function SharedIn({ client, person, edits, owner, open }: { client: SessionClient; person: string | undefined; edits: boolean; owner: boolean; /** As a file dropped on the page. */ open(files: File[]): void }) {
-  const z = useZhinu(), [shared, setShared] = useState<Shared>(), [busy, setBusy] = useState(false), [error, setError] = useState<string>();
+  const z = useZhinu(), kb = useKbHere(), [shared, setShared] = useState<Shared>(), [busy, setBusy] = useState(false), [error, setError] = useState<string>();
   const input = useRef<HTMLInputElement>(null), wants = useRef<Where>("chat"), first = useRef<HTMLButtonElement & HTMLHeadingElement>(null);
   useEffect(() => {
     let live = true;
@@ -100,6 +100,7 @@ export function SharedIn({ client, person, edits, owner, open }: { client: Sessi
         <h3 ref={first} tabIndex={-1}>Where to put it?</h3>
         <p><b>{what}</b>, shared from another app{shared.from === "web" && shared.before ? ", before anybody signed in here" : ""}.{n > IN_CHAT && chat && ` The message takes the first ${IN_CHAT}.`}</p>
         {shared.from === "web" && shared.text && <p className="muted">With it came: <span style={{ overflowWrap: "anywhere" }}>{shared.text}</span></p>}
+        {kb && <p>Into the knowledge base <b>{kb.name}</b>, which is open here. For another one, leave it, open that one, and share it again.</p>}
         <div className="chat-actions">
           {chat && <button className="mini primary" disabled={busy} onClick={() => choose("chat")}>In the chat message</button>}
           {kind === "image" && edits && cell && <button className="mini" disabled={busy} onClick={() => choose("board")}>On a new whiteboard of {cell}</button>}

@@ -12,7 +12,7 @@ import { kbPrefix } from "@zhinu/core/kb-address";
 import { keepOverReload } from "../reconnect.ts";
 import { type PhoneBack, phoneNow, phoneSide } from "../shell/phone-side.ts";
 import { boxText } from "./box-text.ts";
-import type { ChatItem, ChatStore } from "./chat-store.ts";
+import type { AskedNow, ChatItem, ChatStore } from "./chat-store.ts";
 import type { Attached } from "./rooms/files.ts";
 import { roomBoxes } from "./rooms/room-box.ts";
 
@@ -22,6 +22,10 @@ export const MOST_WORDS = 1_000_000, MOST_FILES = 60_000_000;
 const OLD_MS = 86_400_000;
 const COPY_MS = 1000;
 export const MAYBE_SENT = "The page was loaded again while this message was on its way, so it may have been sent or not.";
+/** The same without a reload. */
+export const LINE_WENT = "The connection went before the answer came, so this message may have been sent or not.";
+/** Qixi was asked, and never had it (Qixi Q0250). */
+export const NOT_THERE = "Not sent: this message didn't reach Qixi. Send it again.";
 const BEFORE_ITS_TURN = "Not sent: the page was loaded again before its turn.";
 const FILES_LOST = "The photos and files that waited here couldn't be kept while the page was loaded again. Add them again.";
 
@@ -30,6 +34,8 @@ export interface KeptExtra { get(): unknown[]; set(list: unknown[]): void }
 export interface ChatKept {
   /** The page is connected as `who` (their id, where there is one: a name can be somebody else's later): what waited for them comes back. Someone else on this tab doesn't get it. */
   bringBack(who: string, app: string, extra?: KeptExtra): void;
+  /** Whether the question that was on its way when the line went reached Qixi (Q0250): it leaves the box when it did; else it stays, and that is said. */
+  arrived(yes: boolean): void;
 }
 interface Words {
   text?: string;
@@ -39,6 +45,8 @@ interface Words {
   rooms?: Record<string, { text: string; err?: string }>;
   queued?: { text: string; why: string }[];
   extra?: unknown[];
+  /** The question that is being answered, or may be (Q0250). */
+  asked?: AskedNow;
   /** Where its photos and files are. */
   files?: string;
   /** Some of them couldn't be put away. */
@@ -90,6 +98,8 @@ export function keepChat(store: ChatStore): ChatKept {
   let going = false, bringing: string | undefined, later: ReturnType<typeof setTimeout> | undefined, stranger = false;
   /** The message on its way took photos with it: they are nowhere else until it has gone, or is back. */
   let took = false;
+  /** So many of the files that are still being taken out had gone with a message that arrived. */
+  let wentWith = 0;
   /** The files as they were last put away, and whether that is done. */
   let put: { of: unknown[]; key: string; is: "going" | "there" | "no" } | undefined;
 
@@ -126,6 +136,7 @@ export function keepChat(store: ChatStore): ChatKept {
   const words = (go: boolean): Words => {
     const w: Words = {}, text = boxText.get();
     const line = boxText.sending() ? MAYBE_SENT : store.notSent?.kind === "error" && store.items.includes(store.notSent) ? store.notSent.text : undefined;
+    if (store.asked) w.asked = store.asked;
     // A photo can go without a word, and while it does it isn't in the box any more.
     if (line && (text.trim() || store.pending.length || boxText.sending())) w.line = line;
     if (text.trim()) {
@@ -173,7 +184,7 @@ export function keepChat(store: ChatStore): ChatKept {
   };
 
   /** On its way, or emptied: at once, so that it isn't offered again as if nothing had happened. */
-  const state = () => `${boxText.sending()} ${!boxText.get().trim()} ${[...roomBoxes.all()].map(([id, b]) => `${id} ${b.busy} ${!b.text.trim()}`)} ${store.items.filter((x) => store.unsent.has(x)).length} ${store.queued.length} ${store.sendingQueued}`;
+  const state = () => `${boxText.sending()} ${!boxText.get().trim()} ${[...roomBoxes.all()].map(([id, b]) => `${id} ${b.busy} ${!b.text.trim()}`)} ${store.items.filter((x) => store.unsent.has(x)).length} ${store.queued.length} ${store.sendingQueued} ${store.asked?.id} ${store.asked?.there}`;
   let was = state();
   const changed = () => {
     took = boxText.sending() && (took || store.pending.length > 0);
@@ -220,8 +231,9 @@ export function keepChat(store: ChatStore): ChatKept {
     },
   });
   if (typeof window !== "undefined") {
-    // Any reload, and a phone that ends the page.
-    window.addEventListener("pagehide", () => void (!gone && stored(going)));
+    // Any reload, and a phone that ends the page. (By the page's own, `leave` has just kept all: asked again now, a tablet's
+    // page no longer says that it is one, and where the person was would be lost.)
+    window.addEventListener("pagehide", () => void (!gone && !going && stored()));
     window.addEventListener("storage", (e) => e.key === OUT && forgetHere());
   }
 
@@ -246,7 +258,8 @@ export function keepChat(store: ChatStore): ChatKept {
     if (!f || !there) store.tell(FILES_LOST);
     else {
       for (const x of f.mine) if (x.gps) store.removedGps.set(x.a, x.gps);
-      const mine = [...f.mine.map((x) => x.a), ...store.pending];
+      const mine = [...f.mine.slice(wentWith).map((x) => x.a), ...store.pending];
+      wentWith = 0;
       store.seen.pending = mine.length; // nothing new: the room that is open stays open
       store.pending = mine;
       store.set(store.items);
@@ -260,6 +273,40 @@ export function keepChat(store: ChatStore): ChatKept {
   };
 
   return {
+    arrived(yes) {
+      const a = store.asked;
+      if (!a || a.there) return;
+      const maybe = (x: ChatItem | undefined): x is Extract<ChatItem, { kind: "error" }> => x?.kind === "error" && (x.text === MAYBE_SENT || x.text === LINE_WENT);
+      const boxed = maybe(store.notSent) && store.items.includes(store.notSent) ? store.notSent : undefined;
+      if (yes) {
+        store.asked = { ...a, there: true };
+        let items = store.items;
+        if (boxed) {
+          items = items.filter((x) => x !== boxed);
+          store.notSent = undefined;
+          boxText.set((t) => (t.startsWith(a.raw) ? t.slice(a.raw.length).replace(/^\n/, "") : t));
+          if (bringing !== undefined) wentWith = a.files;
+          else store.pending = store.pending.slice(a.files);
+          store.seen.pending = store.pending.length;
+        }
+        // One that didn't come from the box stands in the talk, with its line under it.
+        const i = items.findLastIndex((x) => store.unsent.has(x) && x.kind === "user" && x.text.replace(/^🎤 /, "") === a.text);
+        if (i >= 0) items = items.filter((x, k) => k !== i && !(k === i + 1 && maybe(x)));
+        store.queued = store.queued.filter((q) => !(q.why === MAYBE_SENT && q.text === a.raw));
+        store.set(items);
+        return;
+      }
+      store.asked = undefined;
+      store.queued = store.queued.map((q) => (q.why === MAYBE_SENT && q.text === a.raw ? { ...q, why: NOT_THERE } : q));
+      store.set(store.items.map((x) => {
+        if (!maybe(x)) return x;
+        const line: ChatItem = { kind: "error", text: NOT_THERE };
+        if (x === store.notSent) store.notSent = line;
+        if (store.told.has(x)) store.told.add(line);
+        if (store.unsent.has(x)) store.unsent.add(line);
+        return line;
+      }));
+    },
     bringBack(me, app, more) {
       const at = `${HERE}${app}${kbPrefix()}:${me}`;
       if (gone || stranger) return;
@@ -277,6 +324,7 @@ export function keepChat(store: ChatStore): ChatKept {
         if (!all().includes(at)) sessionStorage.setItem(ALL, JSON.stringify([...all(), at]));
       } catch { /* full, or a private window: it keeps nothing then */ }
       const had = read(at);
+      if (had.asked) store.asked = had.asked;
       if (had.extra?.length) extra?.set(had.extra);
       if (had.text) boxText.set((t) => (t.trim() ? `${had.text}\n${t}` : had.text!)); // typed before the page was connected
       const items: ChatItem[] = (had.unsent ?? []).map((x) => ({ kind: x.kind, text: x.text }));

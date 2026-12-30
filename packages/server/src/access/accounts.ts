@@ -14,17 +14,20 @@ import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type SignInService, SIGN_IN_SERVICES } from "@zhinu/core";
 import { z } from "zod";
+import { tidyPictures } from "./pictures.ts";
 
 /** What a service said about who is there. `name`: an address or a handle, to read. */
 export interface ServiceAccount {
   service: SignInService;
   sub: string;
   name?: string;
+  /** Where its picture is, said by the service just now (pictures.ts); never written down. */
+  picture?: string;
 }
 
 const Accounts = z.object({
   schemaVersion: z.literal(1),
-  accounts: z.array(z.object({ id: z.string(), service: z.enum(SIGN_IN_SERVICES), sub: z.string().min(1).max(255), name: z.string().optional(), person: z.string(), at: z.string(), devices: z.array(z.string()), /** The browser that added it (Q0117). */ via: z.string().optional() })),
+  accounts: z.array(z.object({ id: z.string(), service: z.enum(SIGN_IN_SERVICES), sub: z.string().min(1).max(255), name: z.string().optional(), person: z.string(), at: z.string(), devices: z.array(z.string()), /** The browser that added it (Q0117). */ via: z.string().optional(), /** That one could answer for the person when it went (Q0290). */ sure: z.literal(true).optional(), /** Added while that one was new, and then the person signed in there with another: nobody has said that this is theirs. */ unsure: z.literal(true).optional() })),
 });
 export type Accounts = z.infer<typeof Accounts>;
 export type Account = Accounts["accounts"][number];
@@ -54,4 +57,8 @@ export function readAccounts(dir: string): Accounts {
   }
 }
 
-export const writeAccounts = (dir: string, a: Accounts): void => writeSecret(at(dir), a);
+/** An account's picture goes with it, however that went. */
+export function writeAccounts(dir: string, a: Accounts): void {
+  writeSecret(at(dir), a);
+  tidyPictures(dir, new Set(a.accounts.map((x) => x.id)));
+}

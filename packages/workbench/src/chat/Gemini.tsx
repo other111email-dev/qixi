@@ -32,7 +32,8 @@ export function Gemini({ client, mine, set, first, close }: { client: Client; mi
   );
 }
 
-function SetUp({ client, mine, set, cancel }: { client: Client; mine: AiMine; set(m: AiMine): void; cancel?: (() => void) | undefined }) {
+/** The two steps. `away`: marks that the person went to Google's page, for the place these steps stand in. */
+export function SetUp({ client, mine, set, cancel, away = geminiAway }: { client: Client; mine: AiMine; set(m: AiMine): void; cancel?: (() => void) | undefined; away?: Pick<typeof geminiAway, "went"> }) {
   // Without a clipboard to read (no https, some browsers, Android's web view and so the app, Q0180) the box is there from the start.
   const [box, setBox] = useState(() => typeof navigator === "undefined" || !navigator.clipboard?.readText || new RegExp(APP_SHELL).test(navigator.userAgent));
   const [key, setKey] = useState(""), [keep, setKeep] = useState(mine.own.gemini?.kept ?? true);
@@ -89,12 +90,12 @@ function SetUp({ client, mine, set, cancel }: { client: Client; mine: AiMine; se
   const submit = (e: FormEvent) => (e.preventDefault(), void use(key, false));
   return (
     <>
-      <p>Free every day, within Google's limits. Google may use what you write, so nothing private.</p>
+      <p>Free, but Google allows only a small amount each day. Google may use what you write, so nothing private.</p>
       <p><Out to={TERMS}>Google's terms</Out>: for people of 18 and over, "for professional or business purposes, not for consumer use". In the EEA, Switzerland and the UK only with a paid key.</p>
       <div className="agent-step">
         <strong>1. Get your key</strong>
         <p>Sign in, press the copy button beside your key, and come back. If you see projects, tap “1 key” beside Default Gemini Project first. No key at all? Press Create API key.</p>
-        <div className="chat-actions" onClick={() => geminiAway.went()}><Out to={KEYS_PAGE} className="primary">Open Google's page</Out></div>
+        <div className="chat-actions" onClick={() => away.went()}><Out to={KEYS_PAGE} className="primary">Open Google's page</Out></div>
       </div>
       <div className="agent-step">
         <strong>2. Paste it here</strong>
@@ -112,12 +113,12 @@ function SetUp({ client, mine, set, cancel }: { client: Client; mine: AiMine; se
         {slow && <p role="status">A new key can take a minute before Google knows it. Qixi keeps trying; you don't have to do anything.</p>}
         {error && <p className="error" role="alert">{error}</p>}
       </div>
-      <p className="muted">{keep ? `Your key is kept ${where} until you remove it.` : `Your key is forgotten when ${where === "on this computer" ? "Qixi ends" : "you sign out"}.`}</p>
+      <p className="muted">{keep ? `Your key is kept ${where} until you remove it${where === "on this computer" ? "" : "; whoever runs it could read it"}.` : `Your key is forgotten when ${where === "on this computer" ? "Qixi ends" : "you sign out"}.`}</p>
       <details>
         <summary>More about the key</summary>
         <div className="chat-actions"><button type="button" className={`chip${keep ? " on" : ""}`} aria-pressed={keep} disabled={busy} onClick={() => setKeep(!keep)}>Remember the key for next time</button></div>
         <p>
-          It is used for your chats only.{where === "on this computer" ? "" : " Whoever runs this server could read it."}
+          It is used for your chats only.
           {mine.geminiAt ? ` This server sends it to ${mine.geminiAt}, not to Google itself: its admin set that.` : ""}
           {" "}A key that you pay for works too. EEA means the European Economic Area.
         </p>

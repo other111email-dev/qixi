@@ -9,6 +9,8 @@ import type { AddressInfo } from "node:net";
 import { expect, type Page, test } from "@playwright/test";
 import { type PhoneQixi, phoneQixi, shot } from "./phone-qixi.ts";
 
+// The small headless Chromium says Notification.permission "denied" whatever it was given (looked at 2026-12-29); the whole one doesn't.
+test.use({ channel: "chromium" });
 const PORT = Number(process.env.QIXI_E2E_PORT ?? 5208) + 6;
 let q: PhoneQixi, push: Server, model: Server, letGo = () => {};
 const got: { headers: IncomingHttpHeaders; bytes: number }[] = [];
@@ -66,6 +68,9 @@ test("on by a tap while an answer is made; told when nobody looks; off with sign
   const ben = await q.session(p);
   await ben.call("chat.configure", { config: { provider: "openai-compatible", baseUrl: `${modelAt}/v1`, model: "fake" } });
   expect(await p.evaluate(() => (window as unknown as { asked: number }).asked)).toBe(0);
+  // What the button beside the answer depends on, each by itself: which one hid it is said here.
+  expect(await p.evaluate(() => ({ permission: Notification.permission, worker: "serviceWorker" in navigator, push: "PushManager" in window, later: localStorage.getItem("qixi.notices-later") }))).toEqual({ permission: "granted", worker: true, push: true, later: null });
+  expect(await p.evaluate(async () => { const r = await fetch("/api/notices"), b = (await r.json()) as { key?: string; here?: unknown }; return { status: r.status, key: !!b.key, here: b.here ?? null }; })).toEqual({ status: 200, key: true, here: null });
 
   const box = p.locator(".phone-foot .chat-input textarea").filter({ visible: true });
   await box.fill("Draw an LED");

@@ -10,6 +10,7 @@ import { type Browser, expect, type Page, test } from "@playwright/test";
 import { type Stub, STUB_KEY, stubAi } from "../../../packages/server/src/ai/stub.ts";
 import { endServer } from "../end-server.ts";
 import { e2eTmp } from "../run-tmp.ts";
+import { goTo, pick, rows } from "../phone-menus.ts";
 
 const PORT = Number(process.env.QIXI_E2E_PORT ?? 5208) + 7, BASE = `http://localhost:${PORT}`, SHOTS = process.env.ZHINU_SHOTS;
 let server: ChildProcess | undefined, stub: Stub | undefined, link = "";
@@ -108,19 +109,36 @@ test("a tester picks the AI beside the box, is shown round, and isn't sent to a 
   const url = await invite.getByLabel("Their link").inputValue();
 
   const p = await signIn(browser, url, true);
-  const who = p.getByRole("button", { name: /^Who reads it/ }), sheet = p.getByRole("group", { name: "Who reads it" });
+  const who = p.getByRole("button", { name: /^Which AI, which chat/ }), sheet = p.getByRole("group", { name: "Which AI, and which chat" });
   await expect(who).toBeVisible({ timeout: 60_000 });
-  // The whole chat, its list of AIs, one's own agent: where to set that up, and nothing cut off.
+  // The Chat window, its list of AIs, one's own agent: where to set that up, and nothing cut off.
   await beside(p, "Sonnet 5.6");
-  await expect(who).toHaveAccessibleName("Who reads it: only me. Sonnet 5.6");
+  await expect(who).toHaveAccessibleName("Which AI, which chat: Sonnet 5.6, only me");
   await wide(p, "slim");
   await who.tap();
-  await expect(sheet.getByRole("button", { name: "Sonnet 5.6" })).toHaveAttribute("aria-pressed", "true");
-  expect(await sheet.getByRole("heading").allTextContents()).toEqual(["Which AI answers", "Who reads it", "The whole chat"]);
+  // Two drop-downs and nothing else (Ben, 2026-12-29: "just have two dropdowns").
+  expect(await sheet.getByRole("heading").allTextContents()).toEqual(["Which AI answers", "Which chat"]);
+  await expect(sheet.getByRole("button")).toHaveCount(0);
+  await expect(sheet.getByRole("combobox", { name: "Which AI answers" })).toContainText("Sonnet 5.6");
+  await expect(sheet.getByRole("combobox", { name: "Which chat" })).toContainText("Only me");
   await wide(p, "slim-menu");
-  await expect(sheet.getByRole("button", { name: "My own coding agent" })).toHaveCount(0);
   await shot(p, "agent-menu");
-  await sheet.getByRole("button", { name: "Another AI…" }).tap();
+  const chatRows = await rows(p, "Which chat");
+  expect(await chatRows.allTextContents()).toEqual(["Only me", "General", "New thread…"]);
+  await expect(chatRows.first()).toHaveAttribute("aria-selected", "true");
+  await expect(chatRows.first()).toBeFocused();
+  await shot(p, "chat-rows");
+  // With keys too: down, and Escape closes the list alone.
+  await p.keyboard.press("ArrowDown");
+  await expect(chatRows.nth(1)).toBeFocused();
+  await p.keyboard.press("Escape");
+  await expect(chatRows).toHaveCount(0);
+  await expect(sheet).toBeVisible();
+  const aiRows = await rows(p, "Which AI answers");
+  expect(await aiRows.allTextContents()).toEqual(["Sonnet 5.6", "Add an AI…", "Manage AIs…"]);
+  for (const r of await aiRows.all()) expect((await r.boundingBox())!.height).toBeGreaterThanOrEqual(43.5);
+  await shot(p, "ai-rows");
+  await pick(p, "Which AI answers", "Manage AIs…");
   const list = p.getByRole("group", { name: "Which AI answers" });
   await list.getByRole("combobox", { name: "AI", exact: true }).selectOption({ label: "My own coding agent (Claude Code, Codex…)" });
   const own = p.getByRole("group", { name: "Your own coding agent" });
@@ -136,10 +154,11 @@ test("a tester picks the AI beside the box, is shown round, and isn't sent to a 
   // The list scrolls as one: nothing in it is a second box with its own cut edge.
   expect(await own.evaluate((e) => e.scrollHeight - e.clientHeight)).toBeLessThan(2);
   await shot(p, "own-agent-setup");
-  // What stands in the list stays when a room is opened; with the whole chat closed nothing of it lies over the drawing.
+  // What stands in the list stays when a room is opened; with another window seen nothing of it lies over the drawing.
   const close = p.getByRole("button", { name: "Back to the chat" });
-  // The whole chat has one button for chats and rooms, ☰; who reads it is chosen there.
-  await expect(p.locator(".phone-to")).toHaveCount(0);
+  // The button beside the box is there in the Chat window too, and which AI isn't said a second time under the box.
+  await expect(who).toBeVisible();
+  await expect(p.locator(".phone-chat .chat-model").filter({ visible: true })).toHaveCount(0);
   const chats = p.getByRole("complementary", { name: "Chats" }), ofChats = p.locator(".phone-chat-head").getByRole("button", { name: "Chats" });
   await ofChats.tap();
   await chats.getByRole("button", { name: "Shared" }).tap();
@@ -152,12 +171,11 @@ test("a tester picks the AI beside the box, is shown round, and isn't sent to a 
   await chats.getByRole("button", { name: "Only me" }).tap();
   await chats.getByRole("button", { name: "Close the list of chats" }).tap();
   await expect(own.getByRole("button", { name: "Copy setup message" })).toBeVisible();
-  await p.locator(".phone-chat-head").getByRole("button", { name: "Close" }).tap();
+  await goTo(p, "Schematic");
   await expect(close).toBeHidden();
   await shot(p, "closed-while-choosing");
   await beside(p, "Choose AI");
-  await p.getByRole("button", { name: /^Windows:/ }).tap();
-  await p.getByRole("group", { name: "Windows" }).getByRole("button", { name: "Whole chat" }).tap();
+  await goTo(p, "Chat");
   // The list lies over the conversation: Close, said in words, puts it away.
   await close.tap();
   await expect(list).toHaveCount(0);
@@ -178,28 +196,28 @@ test("a tester picks the AI beside the box, is shown round, and isn't sent to a 
   await p.getByRole("button", { name: "New chat" }).tap(); // the welcome is an empty chat's
   await wide(p, "whole-chat-list", listed);
   await head.getByRole("button", { name: "Chats" }).tap();
-  await head.getByRole("button", { name: "Close" }).tap();
+  await goTo(p, "Schematic");
 
-  // Back to the server's AI, in two taps, and it answers in the box at the bottom.
+  // Back to the server's AI: the menu shows what is chosen, and it answers in the box at the bottom.
+  await pick(p, "Which AI answers", "Sonnet 5.6", { stay: true });
+  await expect(sheet.getByRole("combobox", { name: "Which AI answers" })).toContainText("Sonnet 5.6");
   await who.tap();
-  await sheet.getByRole("button", { name: "Sonnet 5.6" }).tap();
   await expect(sheet).toHaveCount(0);
   await beside(p, "Sonnet 5.6");
   // In a room it says which; a long name is cut, never the box.
+  await pick(p, "Which chat", "General", { stay: true });
+  await expect(sheet).toContainText("In General no AI answers by itself. Sonnet 5.6 answers in Only me.");
+  await shot(p, "in-general");
   await who.tap();
-  await sheet.getByRole("button", { name: "General" }).tap();
   await beside(p, "General");
-  await who.tap();
-  await sheet.getByRole("button", { name: "New thread" }).tap();
+  await pick(p, "Which chat", "New thread…");
   await p.getByTestId("room").getByRole("textbox", { name: "Message" }).fill("Where does the long cable of the left servo go through the case?");
   await p.getByRole("button", { name: "Send", exact: true }).tap();
-  await expect(who).toHaveAccessibleName(/^Who reads it: Where does/);
+  await expect(who).toHaveAccessibleName(/^Which AI, which chat: Where does/);
   await beside(p, (await who.locator(".phone-name").textContent())!, false);
-  await who.tap();
-  await sheet.getByRole("button", { name: "Only me" }).tap();
+  await pick(p, "Which chat", "Only me");
   await expect(p.getByRole("textbox", { name: "Message" }).filter({ visible: true })).toHaveAttribute("placeholder", /^Ask about/);
-  await p.getByRole("button", { name: /^Windows:/ }).tap();
-  await p.getByRole("group", { name: "Windows" }).getByRole("button", { name: "Whole chat" }).tap();
+  await goTo(p, "Chat");
   // Whoever leaves the list of AIs open sees the welcome under it.
   const round = p.getByRole("button", { name: "Show me round" });
   await round.scrollIntoViewIfNeeded();

@@ -25,12 +25,12 @@ it("a line cut off by a crash loses itself only, and an answer to a call is ther
 it("a room of a newer Qixi, a broken one and a name that is a path are no rooms, and stay as they are", () => {
   const dir = mkdtempSync(join(tmpdir(), "rooms-")), f = new RoomFolder(dir);
   mkdirSync(join(dir, "new"));
-  writeFileSync(join(dir, "new/room.json"), JSON.stringify({ schemaVersion: 2, id: "new", title: "N", history: [] }));
+  writeFileSync(join(dir, "new/room.json"), JSON.stringify({ schemaVersion: 3, id: "new", title: "N", history: [] }));
   mkdirSync(join(dir, "broken"));
   writeFileSync(join(dir, "broken/room.json"), "{");
   for (const id of ["new", "broken", "..", "../new", "New", ""]) expect(f.get(id), id).toBeUndefined();
   expect(f.list()).toEqual([]);
-  expect(JSON.parse(readFileSync(join(dir, "new/room.json"), "utf8")).schemaVersion).toBe(2);
+  expect(JSON.parse(readFileSync(join(dir, "new/room.json"), "utf8")).schemaVersion).toBe(3);
 });
 
 // ---- What the second reader found (2026-12-27) ----------------------------------------------------------------------

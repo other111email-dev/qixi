@@ -10,13 +10,14 @@
  */
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { type IncomingMessage, request as ask, type ServerResponse } from "node:http";
+import { createServer, type IncomingMessage, request as ask, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
 import { request } from "node:https";
 import { join } from "node:path";
 import { GITHUB_APP, GOOGLE_APP, standInServices } from "../../../packages/server/src/access/stand-in-services.ts";
 import { selfSignedCert } from "../../../packages/server/src/lan.ts";
 import { behindProxy } from "../qixi/behind-proxy.ts";
-import { runTmp } from "../run-tmp.ts";
+import { e2eTmp, runTmp } from "../run-tmp.ts";
 import { onlyTestNames } from "./names.ts";
 
 const [certs, shots] = process.argv.slice(2) as [string, string];
@@ -198,7 +199,18 @@ function answerNotices(req: IncomingMessage, res: ServerResponse): boolean {
   }).on("error", () => res.writeHead(502).end()).end();
   return true;
 }
-const q = await behindProxy(PORT, { B51_ENDPOINTS: JSON.stringify(endpoints) }, "tests/e2e/qixi/sign-in-with-server.ts", {
+/** A made-up AI for the server's owner: it answers a question once it is let to. */
+let answers = () => {};
+const mayAnswer = new Promise<void>((ok) => (answers = ok));
+const ai = createServer((req, res) => {
+  res.setHeader("content-type", "application/json");
+  if (req.url === "/v1/models") return void res.end(JSON.stringify({ data: [{ id: "made-up" }] }));
+  req.resume().on("end", () => void mayAnswer.then(() => res.end(JSON.stringify({ choices: [{ message: { content: "It is done." } }] }))));
+});
+await new Promise<void>((ok) => ai.listen(0, "127.0.0.1", ok));
+const config = e2eTmp("android-config-");
+writeFileSync(join(config, "chat.json"), JSON.stringify({ provider: "openai-compatible", model: "made-up", baseUrl: `http://127.0.0.1:${(ai.address() as AddressInfo).port}/v1` }));
+const q = await behindProxy(PORT, { B51_ENDPOINTS: JSON.stringify(endpoints), ZHINU_CONFIG_DIR: config }, "tests/e2e/qixi/sign-in-with-server.ts", {
   tls,
   answer: answerNotices,
   change: (h) => (old ? { ...h, "user-agent": String(h["user-agent"]).replace(/ QixiApp\/\d+/, "") } : h),
@@ -821,6 +833,44 @@ await check("with the real page and server: on in Settings, one to try comes onc
   await inside();
 });
 
+await check("Tell me when it's ready, touched beside an answer that is being made: the notification comes with the answer, and leads to its chat", async () => {
+  link(q.invite("Ida", "owner"));
+  await touch(/Sign in as Ida/);
+  await until("Ida", async () => (await who()) === "Ida");
+  await inside();
+  same("looks before", [jobs(), waits(), showing()], [false, false, []]);
+  await touch(/./, ".phone-foot .chat-input textarea");
+  sh("input text Draw%san%sLED");
+  await press(/^Send$/);
+  await onPage(/Working…/);
+  shot("tell-me");
+  await touch(/^Tell me when it's ready$/);
+  await see(/Show notifications from qixi\.test/);
+  await tap(/^Allow$/i, /Button/);
+  await until("the server hears of the yes", async () => (await here())?.shown === true);
+  key("HOME");
+  await until("the app asks", waits);
+  await sleep(3000);
+  same("shown before the answer", showing(), []);
+  answers();
+  const title = await until("the notification", () => showing()[0]);
+  console.log(`      the real answer's: ${title}`);
+  await until("the end of the asking", () => !waits());
+  sh("cmd statusbar expand-notifications");
+  shot("notification-of-a-real-answer");
+  await tap(new RegExp(title.replace(/\W/g, ".")));
+  await until("the app", () => front() === APP);
+  await inside();
+  await onPage(/It is done\./);
+  shot("the-answer-after-the-tap");
+  q.people(["sign-out", "Ida"]);
+  await page(`(setTimeout(() => location.assign("/sign-in"), 50), 1)`);
+  await until("off", () => !jobs());
+  link(q.invite("Ada", "editor"));
+  await touch(/Sign in as Ada/);
+  await inside();
+});
+
 await check("the server away: a plain page with Try again, and Qixi again once it is back", async () => {
   await away();
   stop();
@@ -1038,6 +1088,8 @@ await check("dark", async () => {
 
 names.close();
 there.close();
+ai.close();
+ai.closeAllConnections();
 await q.stop();
 console.log(failures.length ? `${failures.length} failed` : "all passed");
 process.exit(failures.length ? 1 : 0);

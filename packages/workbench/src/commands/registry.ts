@@ -48,6 +48,8 @@ export interface CommandDef {
   draws?: boolean;
   /** Not available now: the reason, shown greyed ("PCB only", "Select parts first"). */
   disabled?: () => string | false | undefined;
+  /** Pressed several times in a row (rotate, one layer up): a phone's Tools menu stays open for it. */
+  again?: boolean;
   /** Marks it as the active tool on the strip. */
   active?: () => boolean;
   run(): void;

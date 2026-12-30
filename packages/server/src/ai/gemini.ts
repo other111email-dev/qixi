@@ -53,10 +53,14 @@ export interface GeminiProblem {
 
 /** How long until Google's day starts again: "Requests per day (RPD) quotas reset at midnight Pacific time" (/docs/rate-limits). */
 export function untilPacificMidnight(now: number): string {
+  const hours = Math.round((pacificMidnight(now) - now) / 3_600_000);
+  return hours < 1 ? "in less than an hour" : hours === 1 ? "in about an hour" : `in about ${hours} hours`;
+}
+/** When that is (to the minute; an hour off on the two days a year the clocks change). */
+export function pacificMidnight(now: number): number {
   const p = new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", hour: "numeric", minute: "numeric", hourCycle: "h23" }).formatToParts(new Date(now));
   const n = (t: string) => Number(p.find((x) => x.type === t)!.value);
-  const hours = Math.round((24 * 60 - n("hour") * 60 - n("minute")) / 60);
-  return hours < 1 ? "in less than an hour" : hours === 1 ? "in about an hour" : `in about ${hours} hours`;
+  return now + (24 * 60 - n("hour") * 60 - n("minute")) * 60_000;
 }
 
 /**
@@ -77,8 +81,8 @@ export function geminiProblem(status: number, body: string, why: string, now: nu
   if (status === 429) {
     const said = /"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"/.exec(body) ?? /retry in (\d+(?:\.\d+)?)s/i.exec(body);
     const wait = said ? { waitMs: Math.ceil(Number(said[1]) * 1000) } : {};
-    if (/\blimit: 0\b/.test(body)) return { kind: "none", words: "This model isn't free with your key. Pick another model in the AI list, under the message box" };
-    if (/PerDay|quota_exceeded|per day|daily/i.test(body)) return { kind: "day", words: `Google's limit for today is reached for this model. It goes on ${untilPacificMidnight(now)}, at midnight in California. Until then you can try another model in the AI list, under the message box` };
+    if (/\blimit: 0\b/.test(body)) return { kind: "none", words: "This model isn't free with your key. Tap the AI's name at the message box and pick another model" };
+    if (/PerDay|quota_exceeded|per day|daily/i.test(body)) return { kind: "day", words: `Google's limit for today is reached for this model. It goes on ${untilPacificMidnight(now)}, at midnight in California` };
     if (/PerMinute|rate_limit_exceeded|per minute/i.test(body)) return { kind: "minute", words: "That was more than Google gives in one minute. Wait a minute, then send it again", ...wait };
     return { kind: "minute", words: `Google's limit is reached for now. Wait a minute and send it again. If it says so again, today's is used up, and it goes on ${untilPacificMidnight(now)}`, ...wait };
   }

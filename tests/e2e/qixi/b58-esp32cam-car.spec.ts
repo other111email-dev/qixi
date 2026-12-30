@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { PAGES_BUILT, serverBehindProxy, type ServerBehindProxy } from "./behind-proxy.ts";
+import { goTo } from "../phone-menus.ts";
 
 const PORT = Number(process.env.QIXI_E2E_PORT ?? 5208) + 72, FILE = process.env.QIXI_CAR_FILE ?? "", SHOTS = process.env.QIXI_SHOTS;
 test.skip(!PAGES_BUILT, "server mode needs the built pages: pnpm --filter @qixi/server-app build:pages");
@@ -31,8 +32,7 @@ test.afterAll(async () => q?.stop());
 test("the car comes in, runs, is driven and says what it can't do here", async () => {
   test.setTimeout(600_000);
   await shot("0-first");
-  await page.getByRole("button", { name: /^Windows:/ }).tap();
-  await page.getByRole("button", { name: "Workspace and files" }).tap();
+  await goTo(page, "Workspace and files");
   await page.getByRole("region", { name: "Workspace and files" }).getByRole("button", { name: "Add a cell…" }).first().tap();
   await page.getByRole("form", { name: "Add a cell" }).getByRole("radio", { name: "From another Qixi" }).tap();
   await shot("1-add");
@@ -44,8 +44,7 @@ test("the car comes in, runs, is driven and says what it can't do here", async (
   await page.getByRole("dialog").getByRole("button", { name: "Open", exact: true }).first().tap({ timeout: 60_000 });
   await expect(page.locator(".app")).toHaveAttribute("data-design", "esp32-cam-car", { timeout: 60_000 });
   await shot("3-opened");
-  await page.getByRole("button", { name: /^Windows:/ }).tap();
-  await page.getByRole("button", { name: "Workspace and files" }).tap();
+  await goTo(page, "Workspace and files");
   const tree = page.getByRole("tree", { name: "Workspace" }), code = tree.getByRole("treeitem", { name: /^Code/ }).first();
   await tree.getByRole("treeitem", { name: /ESP32-CAM car|esp32-cam-car/ }).first().waitFor();
   await shot("3-workspace");

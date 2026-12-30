@@ -5,6 +5,7 @@
  */
 import type { Carrier } from "@zhinu/server/between";
 import type { PeopleHere } from "@zhinu/server/behind-front";
+import type { BridgeWord, SideWord } from "@zhinu/server/discord-side";
 import type { NoticeFact } from "@zhinu/server/notices";
 import type { Busy } from "./processes.ts";
 
@@ -13,10 +14,13 @@ export type ToKb =
   | { say: "begin"; id: string; key: string; people: PeopleHere; /** MB of the disk that stay free: the front knows how large all of them are. */ freeMb?: string }
   | { say: "people"; n: number; people: PeopleHere }
   | { say: "busy"; n: number }
+  /** Rooms linked with Discord (Q0340): the bridge is in the front, the rooms are here. `discordSays` answers a `discordAsks`. */
+  | { say: "discord"; n: number; do: SideWord; with: unknown }
+  | { say: "discordSays"; n: number; is?: unknown; refused?: string }
   /** A project to or from another knowledge base (Q0118): the front has asked who may. */
   | { [D in keyof Carrier]: { say: "carry"; n: number; do: D; with: Parameters<Carrier[D]>[0] } }[keyof Carrier];
 /** From the process: `answer` to a message with that `n`; `notice` and `answering` for people's notifications (Q0260), at any time. */
-export type FromKb = { say: "notice"; of: NoticeFact } | { say: "answering"; person: string; count: number } | { say: "ready"; port: number } | { say: "failed"; why: string } | { say: "answer"; n: number; busy?: Busy; carried?: unknown; refused?: string };
+export type FromKb = { say: "discordAsks"; n: number; do: BridgeWord; with: unknown } | { say: "notice"; of: NoticeFact } | { say: "answering"; person: string; count: number } | { say: "ready"; port: number } | { say: "failed"; why: string } | { say: "answer"; n: number; busy?: Busy; carried?: unknown; refused?: string };
 
 /** Set for a process that has a front. */
 export const BEHIND = "QIXI_BEHIND_FRONT";

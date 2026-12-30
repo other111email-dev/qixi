@@ -8,6 +8,9 @@ import { type ChatKept, keepChat } from "./chat-kept.ts";
 import { boxText } from "./box-text.ts";
 import { preparePdf, prepareImage } from "./images.ts";
 
+/** What the button under an answer that isn't whole sends. */
+export interface Again { text: string; files?: true; begun?: true }
+
 /** An attachment as the chat shows it: a thumbnail (data URL now, or a saved file to fetch) and its words. */
 export type ShownAttachment = { title?: string; text?: string; src?: string; saved?: string; id?: string; own?: boolean };
 
@@ -16,7 +19,8 @@ export type ChatItem =
   /** `actions`: buttons under a command's answer, drawn by the app (`renderActions`). */
   | { kind: "text"; text: string; actions?: unknown[] }
   | { kind: "tool"; id: string; name: string; args: unknown; result?: { text: string; isError: boolean } }
-  | { kind: "info" | "error"; text: string; actions?: unknown[] }
+  /** `again`: the question to ask again, when the answer isn't whole (Qixi Q0250). `files`: pictures went with it, which it doesn't have any more. `begun`: part of it may be done, so it goes on instead. */
+  | { kind: "info" | "error"; text: string; actions?: unknown[]; again?: Again; /** Also in a phone's small talk, which leaves plain notes out. */ shown?: true; /** Another model that goes on with this chat, at one tap (Qixi Q0210). */ goOn?: { model: string; name: string } }
   /** A line across the transcript: the person moved to another design or item while the chat went on (D0447). */
   | { kind: "divider"; text: string }
   /**
@@ -33,6 +37,43 @@ export const shownSaved = (a: SavedAttachment): ShownAttachment => ({ ...(a.titl
 /** `key`: what was open when it was written (the app's `historyKey`). `held`: it goes only when the person sends it; `why`. */
 export interface Queued { text: string; key?: unknown; held?: boolean; why?: string }
 const OTHER_OPEN = "Not sent: you wrote it with something else open.";
+
+export interface AskedNow { id: string; raw: string; text: string; files: number; there?: true }
+/** A name nobody can guess. Also where the page has no crypto.randomUUID (a phone on the Wi-Fi without HTTPS). */
+export const newAsk = (): string => [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
+
+/** Its answer is there: only the name is kept, by which the page finds this talk when it is loaded again; not the words. */
+export const answered = (a: AskedNow): AskedNow => ({ id: a.id, raw: "", text: "", files: 0, there: true });
+
+/** The talk with one more event of an answer in it. */
+function withEvent(before: ChatItem[], e: ChatEvent): ChatItem[] {
+  const items = [...before];
+  if (e.type === "text") items.push({ kind: "text", text: e.text });
+  else if (e.type === "tool_call") items.push({ kind: "tool", id: e.id, name: e.name, args: e.args });
+  else if (e.type === "tool_result") {
+    const i = items.findLastIndex((x) => x.kind === "tool" && x.id === e.id);
+    if (i >= 0) items[i] = { ...(items[i] as Extract<ChatItem, { kind: "tool" }>), result: { text: e.text, isError: e.isError } };
+  } else if (e.type === "info" && e.actions?.length) items.push({ kind: "info", text: e.text, actions: e.actions });
+  else if (e.type === "error" && e.goOn) items.push({ kind: "error", text: e.text, goOn: e.goOn });
+  else if (e.type === "info" || e.type === "error") items.push({ kind: e.type, text: e.text });
+  else if (e.type === "permission") {
+    if (!items.some((x) => x.kind === "permission" && x.request.id === e.request.id)) items.push({ kind: "permission", request: e.request });
+  } else if (e.type === "permission_done") {
+    const i = items.findIndex((x) => x.kind === "permission" && x.request.id === e.id);
+    if (i >= 0) items[i] = { ...(items[i] as Extract<ChatItem, { kind: "permission" }>), answered: e.answer, ...(e.by ? { by: e.by } : {}) };
+  }
+  return items;
+}
+/** As core's (connect-protocol.ts; a test compares them): this file takes only types from there, so that it loads fast. */
+export const PART_DONE = "Part of it may be done";
+/** The request once more, or to go on with it: asked again after a tool has run, it could be done twice. */
+export const againOf = (q: { text: string; files: boolean }, tools: boolean, why: string): Again => ({ text: q.text, ...(q.files ? { files: true as const } : {}), ...(tools || why.includes(PART_DONE) || q.text.startsWith(GO_ON) ? { begun: true as const } : {}) });
+/** An answer that ended on an error says how to ask again; not when another model goes on with it at one tap. */
+function withAgain(items: ChatItem[]): ChatItem[] {
+  const last = items.at(-1), at = items.findLastIndex((x) => x.kind === "user"), q = items[at];
+  if (last?.kind !== "error" || last.again || last.goOn || q?.kind !== "user") return items;
+  return [...items.slice(0, -1), { ...last, again: againOf({ text: q.text.replace(/^🎤 /, ""), files: !!q.attachments?.length }, items.slice(at).some((x) => x.kind === "tool"), last.text) }];
+}
 
 export interface ChatStore {
   items: ChatItem[];
@@ -76,6 +117,17 @@ export interface ChatStore {
   goTo(p: Partial<ChatStore["place"]>): void;
   /** What the chat has seen put into the person's own chat from elsewhere: how much waited, and which insert was the last. */
   seen: { pending: number; insert?: number };
+  /**
+   * The last question sent, by the name this page gave it (Qixi Q0250): the page that comes after a reload finds its answer by it. `raw`: as it stood
+   * in the box, `text`: as it went, with `files` pictures or files. `there`: Qixi has it; until then nobody knows.
+   */
+  asked?: AskedNow | undefined;
+  /** The last exchange of the saved chat that is shown: the same one with its steps takes its place. */
+  lastSaved?: ChatItem[] | undefined;
+  /** The question of an answer that came back (`resume`), and which answer: sent again, it takes its own place. */
+  cameBack?: { id: string; at: ChatItem } | undefined;
+  /** How long an answer goes on in Qixi without this page (ms), once it has said so. */
+  goesOnMs?: number | undefined;
   /** Something was asked in this visit (the saved chat is then left alone). */
   sent: boolean;
   /** Counts Claude Code's mode being set from outside this chat (the session map, Qixi Q0087): the chat then reads it again. */
@@ -189,6 +241,7 @@ export function createChatStore(o: { onCodes?: (codes: NonNullable<ChatAttachmen
       }
       // A new connection is a new conversation on the server; what came over a reload is this person's still.
       const stays = source === undefined ? store.stays() : [];
+      if (source !== undefined) store.asked = store.lastSaved = undefined;
       source = s;
       store.set(stays, false);
       off = on((e) => store.onEvent(e));
@@ -199,21 +252,28 @@ export function createChatStore(o: { onCodes?: (codes: NonNullable<ChatAttachmen
         store.set(store.items);
         return;
       }
-      const items = [...store.items];
-      if (e.type === "text") items.push({ kind: "text", text: e.text });
-      else if (e.type === "tool_call") items.push({ kind: "tool", id: e.id, name: e.name, args: e.args });
-      else if (e.type === "tool_result") {
-        const i = items.findLastIndex((x) => x.kind === "tool" && x.id === e.id);
-        if (i >= 0) items[i] = { ...(items[i] as Extract<ChatItem, { kind: "tool" }>), result: { text: e.text, isError: e.isError } };
-      } else if (e.type === "info" && e.actions?.length) items.push({ kind: "info", text: e.text, actions: e.actions });
-      else if (e.type === "info" || e.type === "error") items.push({ kind: e.type, text: e.text });
-      else if (e.type === "permission") {
-        if (!items.some((x) => x.kind === "permission" && x.request.id === e.request.id)) items.push({ kind: "permission", request: e.request });
-      } else if (e.type === "permission_done") {
-        const i = items.findIndex((x) => x.kind === "permission" && x.request.id === e.id);
-        if (i >= 0) items[i] = { ...(items[i] as Extract<ChatItem, { kind: "permission" }>), answered: e.answer, ...(e.by ? { by: e.by } : {}) };
+      if (e.type === "resume") {
+        // An answer that went on while this page was away (Q0250): its question and all of it so far, once. Its cards may be here already.
+        const cards = new Set(e.events.flatMap((x) => (x.type === "permission" ? [x.request.id] : [])));
+        const shown = [...(e.saved?.map(shownSaved) ?? []), ...(e.attachments?.map(shownOf) ?? [])];
+        // A page that loads asks more than once: before it knows its cell, and after.
+        const again = store.cameBack?.id === e.id ? store.items.indexOf(store.cameBack.at) : -1;
+        const said: ChatItem = { kind: "user", text: e.question, ...(shown.length ? { attachments: shown } : {}) };
+        const before = (again >= 0 ? store.items.slice(0, again) : store.items).filter((x) => !(x.kind === "permission" && cards.has(x.request.id)) && !(e.instead && store.lastSaved?.includes(x)));
+        const items = e.events.reduce(withEvent, [...before, said]);
+        store.cameBack = { id: e.id, at: said };
+        if (e.instead) store.lastSaved = undefined;
+        // One its person stopped has no error to end on.
+        if (e.ended !== undefined && items.at(-1)?.kind !== "error") items.push({ kind: "info", text: e.ended, again: againOf({ text: e.question, files: shown.length > 0 }, e.events.some((x) => x.type === "tool_call"), e.ended) });
+        store.set(e.running ? items : withAgain(items), e.running);
+        return;
       }
-      store.set(items, e.type === "done" ? false : store.running);
+      if (e.type === "done") {
+        if (store.asked?.there) store.asked = answered(store.asked);
+        store.set(store.running ? withAgain(store.items) : store.items, false);
+        return;
+      }
+      store.set(withEvent(store.items, e), store.running);
     },
     attach(a) {
       store.pending = [...store.pending.slice(-7), a];
@@ -245,4 +305,18 @@ export function createChatStore(o: { onCodes?: (codes: NonNullable<ChatAttachmen
   // Also while no chat is drawn.
   store.kept = keepChat(store);
   return store;
+}
+
+const GO_ON = "Go on where you stopped: ";
+/** To go on with a request that may be begun. */
+export const toGoOn = (asked: string): string => (!asked ? "Go on where you stopped." : asked.startsWith(GO_ON) ? asked : GO_ON + asked);
+/**
+ * What another model is told when it goes on (Qixi Q0210): the request, and that part of it may be done. Also when the
+ * model that was to go on did nothing: what the one before it drew still stands, and the bare request would draw it twice.
+ */
+export function goOnWords(items: readonly ChatItem[]): string {
+  const at = items.findLastIndex((x) => x.kind === "user"), asked = items[at];
+  const text = asked?.kind === "user" ? asked.text : "", words = text.startsWith(GO_ON) ? text.slice(GO_ON.length) : text;
+  const begun = text.startsWith(GO_ON) || items.slice(at + 1).some((x) => x.kind === "tool" || x.kind === "text");
+  return begun || !words ? toGoOn(words) : words;
 }

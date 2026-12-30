@@ -30,8 +30,8 @@ const changed = () => {
   version++;
   for (const f of [...fns]) f();
 };
-/** The rows of the window that is shown, in their order. */
-export const rowsShown = (): Entry[] => [...entries].filter((e) => e.at.isConnected && e.at.getClientRects().length > 0).sort((a, b) => a.p.order - b.p.order);
+/** The rows of the window that is shown, in their order; `of`: where two are, those of this one. */
+export const rowsShown = (of?: Element): Entry[] => [...entries].filter((e) => (!of || of.contains(e.at)) && e.at.isConnected && e.at.getClientRects().length > 0).sort((a, b) => a.p.order - b.p.order);
 export const useRowsVersion = (): number => useSyncExternalStore((f) => (fns.add(f), () => void fns.delete(f)), () => version, () => 0);
 
 export function PhoneRows(p: PhoneRowsProps) {

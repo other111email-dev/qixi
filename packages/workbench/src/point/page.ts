@@ -1,13 +1,14 @@
 /**
  * The controls of this page, for an agent that points at one by its name (Qixi Q0127): each with the name a screen reader says, and
- * the window it is in. On a phone (Q0126) also what lies behind the bottom bar's menus, the whole chat and the files. The ring is
+ * the window it is in. On a phone (Q0126, Q0280) also what lies behind the bottom bar's menus, in the Chat and the files, and in the window under those. The ring is
  * drawn over the page and takes no click; nothing here presses anything.
  */
 import type { Actor, PointAnswer, PointRequest } from "@zhinu/core";
 import { phoneLayout } from "../shell/narrow.ts";
 import { phoneDock } from "../shell/phone-dock.ts";
 import { rowsShown } from "../shell/PhoneRows.tsx";
-import { phoneSide, wide } from "../shell/phone-side.ts";
+import { CHAT_PLACE, FILES_PLACE } from "../shell/phone-places.ts";
+import { phoneSide } from "../shell/phone-side.ts";
 import { type Behind, type Control, find, type Place } from "./find.ts";
 import { placeLabel, ringText } from "./label.ts";
 
@@ -68,23 +69,27 @@ const drawn = () => new Promise<void>((r) => setTimeout(r, 60));
 export const page: Place = {
   shown: () => documents().flatMap((d) => controls(d, seen)),
   windows: () => {
-    const front = phoneDock.shown();
-    return phoneDock.windows().map((p) => ({ title: p.title ?? p.id, front: phoneLayout() ? p === front : p.api.isVisible, show: async () => (p.api.setActive(), phoneSide.set({ menu: undefined }), drawn()) })).sort((a, b) => +b.front - +a.front);
+    // Under the Chat or the files none of the dock's is seen.
+    const { chat, files, seen: now } = phoneSide.get(), front = phoneDock.shown(), over = (chat || files) && !now.includes(front?.id ?? "");
+    return phoneDock.windows().map((p) => ({ title: p.title ?? p.id, front: phoneLayout() ? !over && (p === front || now.includes(p.id)) : p.api.isVisible, show: async () => (p.api.setActive(), phoneSide.set({ menu: undefined }), drawn()) })).sort((a, b) => +b.front - +a.front);
   },
   behind: () => {
     if (!phoneLayout()) return [];
     const was = phoneSide.get(), out: Behind[] = [];
     const own = (e: Element) => !e.closest("[hidden]");
-    if (was.menu !== "tools") out.push({ what: "the Tools menu at the bottom", holds: () => rowsShown().flatMap((r) => controls(r.host, own, { where: phoneDock.shown()?.title ?? "the window" })), open: () => (phoneSide.set({ menu: "tools" }), drawn()) });
-    // The chat's own rows are hidden by the styles until all of it is open.
-    if (!was.chat) out.push({ what: "the whole chat", holds: () => [...document.querySelectorAll(".phone-chat")].flatMap((c) => controls(c, (e) => own(e) && !seen(e), { where: "Chat" })), open: () => (phoneSide.set({ chat: true, menu: undefined, ...(wide() ? {} : { files: false }) }), drawn()) });
-    if (!was.files) out.push({ what: "Workspace and files", holds: () => [...document.querySelectorAll(".phone-files")].flatMap((c) => controls(c, (e) => !e.matches(".phone-shut"), { where: "Workspace and files" })), open: () => (phoneSide.set({ files: true, menu: undefined, ...(wide() ? {} : { chat: false }) }), drawn()) });
+    const open = (id: string, menu?: "tools") => () => (phoneSide.see(id, { menu }), drawn()), front = phoneDock.shown(), under = front && (was.chat || was.files) && !was.seen.includes(front.id) ? front : undefined;
+    if (was.menu !== "tools") out.push({ what: "the Tools menu at the bottom", holds: () => rowsShown().flatMap((r) => controls(r.host, own, { where: phoneDock.shown()?.title ?? "the window" })), open: under ? open(under.id, "tools") : () => (phoneSide.set({ menu: "tools" }), drawn()) });
+    if (under) out.push({ what: `the window ${under.title ?? under.id}`, holds: () => controls(under.group.element, own, { where: under.title ?? under.id }), open: open(under.id) });
+    // The chat's own rows are hidden by the styles until it is the window seen.
+    if (!was.chat) out.push({ what: "the Chat window", holds: () => [...document.querySelectorAll(".phone-chat")].flatMap((c) => controls(c, (e) => own(e) && !seen(e), { where: "Chat" })), open: open(CHAT_PLACE) });
+    if (!was.files) out.push({ what: "Workspace and files", holds: () => [...document.querySelectorAll(".phone-files")].flatMap((c) => controls(c, () => true, { where: "Workspace and files" })), open: open(FILES_PLACE) });
     if (was.menu !== "windows") out.push({ what: "the Windows menu at the bottom", open: () => (phoneSide.set({ menu: "windows" }), drawn()), shut: () => phoneSide.set({ menu: was.menu }) });
+    if (was.menu !== "readers") out.push({ what: "the menu beside the message box", open: () => (phoneSide.set({ menu: "readers" }), drawn()), shut: () => phoneSide.set({ menu: was.menu }) });
     return out;
   },
 };
 
-/** On a phone what is at a side, or a menu, may lie over it: that is closed then. */
+/** On a phone the Chat, the files or a menu may lie over it: that is closed then. */
 async function uncover(el: Element): Promise<void> {
   if (!phoneLayout() || el.closest(".phone-files, .phone-chat, .phone-sheet")) return;
   const r = el.getBoundingClientRect(), top = el.ownerDocument.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);

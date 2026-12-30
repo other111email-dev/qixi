@@ -29,7 +29,7 @@ const top = mkdtempSync(join(tmpdir(), "qixi-several-"));
 const o = { config: join(top, "config"), shared: join(top, "kb"), dir: join(top, "kbs") };
 const dist = { zhinu: join(top, "dist-z"), niulang: join(top, "dist-n") };
 const env = {
-  ...process.env, QIXI_NODE: "source", QIXI_SERVER: "1", QIXI_PUBLIC_URL: ORIGIN, QIXI_SIGN_IN: "1", ZHINU_CACHE_DIR: join(top, "cache"), HOME: join(top, "home"), ZHINU_KB: o.shared, ZHINU_CONFIG_DIR: o.config,
+  ...process.env, QIXI_NODE: "source", QIXI_SERVER: "1", QIXI_PUBLIC_URL: ORIGIN, QIXI_SIGN_IN: "1", QIXI_CONNECT_FOR: "Mei", ZHINU_CACHE_DIR: join(top, "cache"), HOME: join(top, "home"), ZHINU_KB: o.shared, ZHINU_CONFIG_DIR: o.config,
   QIXI_DIST_ZHINU: dist.zhinu, QIXI_DIST_NIULANG: dist.niulang,
 };
 /** The made-up answer: by knowledge base. */
@@ -357,7 +357,7 @@ describe("a project goes to another one (Q0118)", () => {
   it("copied by who edits both; a move is for who keeps the first, and leaves it in the trash there", async () => {
     const copy = (person: string, more: Partial<Extract<KbsAsk, { do: "carry" }>> = {}) => kbsAsk(person, { do: "carry", id: "shared", project: "cards", to: mei.id, move: false, ...more });
     // Mei views the shared one; Ada isn't in Mei's: for her it isn't there.
-    expect((await copy("Mei")).error).toMatch(/only view Shared/);
+    expect((await copy("Mei")).error).toMatch(/only view Global/);
     expect((await copy("Ada")).error).toBe((await copy("Ada", { to: "nothere1" })).error);
     const was = belongs["shared"]!, wasMei = belongs[mei.id]!;
     belongs["shared"] = was.map((m) => ({ ...m, level: m.level === "viewer" ? "editor" : m.level }));
@@ -368,7 +368,7 @@ describe("a project goes to another one (Q0118)", () => {
       const open = await page(mei.id, "Mei"), before = readFileSync(readme(o.shared), "utf8");
       const heard: string[] = [];
       open.on("kbChanged", (e) => void heard.push(...e.paths));
-      expect((await copy("Mei", { move: true })).error).toMatch(/Only an owner of Shared can move/);
+      expect((await copy("Mei", { move: true })).error).toMatch(/Only an owner of Global can move/);
       for (const project of ["../../config", "cards/card-a", "", "nothere"]) expect((await copy("Mei", { project })).error, project).toMatch(/isn't here any more/);
       const r = await copy("Mei");
       expect(r).toMatchObject({ carried: { id: mei.id, name: "Mei's", folder: "cards", gone: false } });
@@ -435,16 +435,16 @@ describe("everybody may look at the shared one (Q0142)", () => {
       const r = await ask({ do: "carry", id: "shared", project: "cards", to: ann.id, move: false }), at = join(ann.folder, "projects/cards");
       expect(r.error).toBeUndefined();
       expect(r).toMatchObject({ carried: { id: ann.id, folder: "cards", gone: false } });
-      expect(readFileSync(join(at, "README.md"), "utf8")).toMatch(/# cards\n\n<!-- qixi: a copy -->\n> A copy of cards, from Shared, made by Ann on 20\d\d-\d\d-\d\d\. .+\n<!-- qixi: a copy, end -->/);
+      expect(readFileSync(join(at, "README.md"), "utf8")).toMatch(/# cards\n\n<!-- qixi: a copy -->\n> A copy of cards, from Global, made by Ann on 20\d\d-\d\d-\d\d\. .+\n<!-- qixi: a copy, end -->/);
       expect(readFileSync(join(o.shared, "projects/cards/README.md"), "utf8")).not.toMatch(/A copy of/);
       const history = readdirSync(join(at, "card-a/history")).filter((n) => n.endsWith(".jsonl")).map((n) => readFileSync(join(at, "card-a/history", n), "utf8")).join("");
-      expect(history).toMatch(/"why":"A copy of cards, from Shared"/);
+      expect(history).toMatch(/"why":"A copy of cards, from Global"/);
       // The note doesn't make it another project: again there is nothing to do. And moving out of Shared stays its owners'.
       expect((await ask({ do: "carry", id: "shared", project: "cards", to: ann.id, move: false })).error).toMatch(/just the same/);
       expect((await ask({ do: "carry", id: "shared", project: "cards", to: ann.id, move: true })).error).toMatch(/Only an owner/);
       // When it isn't for everybody any more, neither is the copying.
       kbs.setSettings({ everybodyLooks: false });
-      expect((await ask({ do: "carry", id: "shared", project: "workstation", to: ann.id, move: false })).error).toMatch(/only view Shared/);
+      expect((await ask({ do: "carry", id: "shared", project: "workstation", to: ann.id, move: false })).error).toMatch(/only view Global/);
     } finally {
       kbs.setSettings({ everybodyLooks: false });
       belongs["shared"] = was;
@@ -485,6 +485,14 @@ describe("notifications (Q0260)", () => {
       expect(await heard("Mei")).toMatchObject({ running: true, notices: [{ title: "Your drawing is ready", open: `/k/${mei.id}/?chat=c1` }] });
       expect(await heard("Ann")).toMatchObject({ running: false, notices: [] });
       expect((await ask(`/k/${mei.id}/api/notices`, "Mei", {}, g.port)).status).toBe(200);
+      // Not in it any more: what was kept for the phone from before isn't given out either.
+      const was = belongs[mei.id];
+      belongs[mei.id] = [];
+      try {
+        expect((await heard("Mei")).notices).toEqual([]);
+      } finally {
+        belongs[mei.id] = was!;
+      }
       expect((await ask("/api/notices", undefined, {}, g.port)).status).toBe(403);
     } finally {
       await Promise.race([g.close(), new Promise((r) => setTimeout(r, 100))]);
@@ -492,7 +500,17 @@ describe("notifications (Q0260)", () => {
   }, 60_000);
   it("what was shared leads to theirs, before and after signing in", async () => {
     const to = async (path: string, person?: string) => (await ask(path, person, HTML)).headers["location"];
-    expect(await to("/?share=web", "Mei")).toMatch(/^\/k\/[a-z0-9]+\/\?share=web$/);
+    // Without a knowledge base in the address: where Qixi itself would open for them.
+    for (const [who, home] of [["Ann", ann.id], ["Mei", "shared"]] as const) {
+      expect(await to("/", who)).toBe(`/k/${home}/`);
+      expect(await to("/?share=web", who)).toBe(`/k/${home}/?share=web`);
+      expect(await to("/?share=app&n=1&kind=image", who)).toBe(`/k/${home}/?share=app&n=1&kind=image`);
+    }
+    // One she isn't in, left since or never there: hers, and the same for both. Anything else there stays "not here".
+    for (const id of [mei.id, "nothere"]) {
+      expect(await to(`/k/${id}/?share=web`, "Ann")).toBe(`/k/${ann.id}/?share=web`);
+      expect((await ask(`/k/${id}/?chat=c1`, "Ann", HTML)).status).toBe(404);
+    }
     expect((await ask("/share/worker.js")).status).toBe(200);
   });
 });
@@ -597,6 +615,46 @@ describe("one person's request is never the start of another's", () => {
     // The value that looks like a name isn't one.
     expect(of("x", "content-length")).toBe("none");
   });
+});
+
+describe("a person's own computer (Q0270)", () => {
+  it("is known to the process from its first request on, and a list that can't be read doesn't end it", async () => {
+    process.env["QIXI_CONNECT_FOR"] = "Mei";
+    const post = (path: string, body: object, secret?: string, ms = 5000) => new Promise<{ status: number; body: string }>((ok) => {
+      const b = JSON.stringify(body), r = request({ host: "127.0.0.1", port: f.port, path: `/k/${mei.id}${path}`, method: "POST", agent: false, headers: { ...PROXY, "content-type": "application/json", "content-length": String(b.length), ...(secret ? { authorization: `Bearer ${secret}` } : {}) } }, (res) => {
+        let t = "";
+        res.on("data", (d) => (t += d)).on("end", () => ok({ status: res.statusCode!, body: t }));
+      });
+      const late = setTimeout(() => (ok({ status: 0, body: "held" }), r.destroy()), ms);
+      r.on("error", () => clearTimeout(late)).on("close", () => clearTimeout(late)).end(b);
+    });
+    const c = await page(mei.id, "Mei"), store = new AccessStore(o.config);
+    store.several = true;
+    try {
+      const { code } = store.setupCode("Mei", store.byToken(cookie["Mei"]!.split("=")[1]!)!.device, true);
+      expect(JSON.parse((await post("/computer/who", { v: 1, code })).body)).toMatchObject({ v: 1, level: "edit" });
+      const p = JSON.parse((await post("/computer/pair", { v: 1, code, name: "Laptop" })).body) as { link: string };
+      const next = (ms?: number) => post("/computer/next", { v: 1, run: "r1", program: "1", ais: [{ ai: "codex", state: "ready" }], jobs: [] }, p.link, ms);
+      // At once: nothing else has told the process of it.
+      expect(await next(1500)).toEqual({ status: 0, body: "held" });
+      expect((await c.call("ai.mine", {})).connect).toMatchObject({ has: true });
+      const was = belongs[mei.id];
+      Object.defineProperty(belongs, mei.id, { configurable: true, enumerable: true, get: () => { throw new Error("not readable"); } });
+      try {
+        expect((await next()).status).toBe(503);
+      } finally {
+        Object.defineProperty(belongs, mei.id, { configurable: true, enumerable: true, writable: true, value: was });
+      }
+      await c.call("ai.choose", { choice: "connect" });
+      const held = next(9000);
+      await expect.poll(async () => (await c.call("ai.mine", {})).ready, { timeout: 5000 }).toBe(true);
+      await c.call("chat.send", { text: "hello" });
+      expect(JSON.parse((await held).body)).toMatchObject({ jobs: [{ text: "hello", ai: "codex" }] });
+    } finally {
+      c.close();
+      delete process.env["QIXI_CONNECT_FOR"];
+    }
+  }, 60_000);
 });
 
 describe("a process that doesn't get ready", () => {

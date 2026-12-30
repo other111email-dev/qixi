@@ -798,7 +798,7 @@ kbs_elsewhere() {
 }
 # What in the settings folder is the server's own: who may sign in, which knowledge bases there are. As apps/qixi/src/front/own-settings.ts has
 # it (a test compares them). The rest is the shared one's, in config/kbs/shared once Qixi ran with several (Q0144).
-FRONT_FILES=(access.json access-ids.json accounts.json asks.json notices.json sign-in-with.json knowledge-bases.json started.json own-keys-left carrying kbs)
+FRONT_FILES=(access.json access-ids.json accounts.json account-pictures asks.json notices.json sign-in-with.json knowledge-bases.json started.json own-keys-left carrying discord kbs)
 is_fronts() { local f; for f in "${FRONT_FILES[@]}"; do case "$1" in "$f"|"$f".*) return 0 ;; esac; done; return 1; }
 knows_apart() { [ -f "$OPT/releases/$1/apps/qixi/src/front/own-settings.ts" ]; }
 # one_folder: the shared one's settings back among the server's, for a version that knows one folder only. Qixi is stopped. A process writes in
@@ -915,7 +915,7 @@ spread() {
   mkdir -p -m 700 "$VAR/settings/shared"
   while IFS= read -r -d '' n; do
     if is_fronts "$n"; then continue; fi
-    out_of_the_way "$VAR/settings/shared/$n" && mv -- "$VAR/config/$n" "$VAR/settings/shared/$n" || die "the shared one's settings couldn't be given to its user"
+    out_of_the_way "$VAR/settings/shared/$n" && mv -- "$VAR/config/$n" "$VAR/settings/shared/$n" || die "Global's settings couldn't be given to its user"
   done < <(find "$VAR/config" -mindepth 1 -maxdepth 1 -printf '%f\0')
   # At each start, so that a machine that got more memory, or a changed setting, needs a restart and no more.
   shares >"$RUN/shares.env.new"; chmod 644 "$RUN/shares.env.new"; mv -f -- "$RUN/shares.env.new" "$RUN/shares.env"
@@ -1540,7 +1540,7 @@ backups_status() {
     say "last good backup: ${good#* }, $(date -d "@$at" '+%F %H:%M')"
     [ $(($(date +%s) - at)) -le $((OLD * 86400)) ] || say "THE LAST GOOD BACKUP IS MORE THAN $OLD DAYS OLD: sudo journalctl -u qixi-backup -n 50"
   fi
-  if others && [ -n "$good" ] && ! has_sum "$BACKUPS/others/${good#* }"; then say "THAT BACKUP HAS NO GOOD COPY OF THE OTHER KNOWLEDGE BASES (more than the shared one): make one: sudo qixi-server backup"; fi
+  if others && [ -n "$good" ] && ! has_sum "$BACKUPS/others/${good#* }"; then say "THAT BACKUP HAS NO GOOD COPY OF THE OTHER KNOWLEDGE BASES (more than Global): make one: sudo qixi-server backup"; fi
   unfinished -printf '%f, %k KB\n' | while read -r f; do say "UNFINISHED: $f, with every key in it. A backup is being made now, or one was interrupted: the next one removes it"; done
   if grep -q '"ok": false' "$BACKUPS/last.json" 2>/dev/null; then say "THE LAST TRY FAILED: $(sed -n 's/.*"at": "\([^"]*\)".*"why": "\([^"]*\)".*/\1, \2/p' "$BACKUPS/last.json")"; fi
 }
@@ -1801,7 +1801,7 @@ cmd_update() {
     unpack "$PACKED" "$put" || { trap - EXIT; die "the data from before the update couldn't be put back, so Qixi is stopped. It is in $PACKED: sudo qixi-server restore $PACKED"; }
   fi
   if { walled || some_walls; } && ! knows_users "$old"; then no_walls; fi
-  knows_apart "$old" || one_folder || say "the shared one's settings (AI keys, preferences) are still in $VAR/config/kbs/shared, where $old doesn't look" >&2
+  knows_apart "$old" || one_folder || say "Global's settings (AI keys, preferences) are still in $VAR/config/kbs/shared, where $old doesn't look" >&2
   start
   answers || die "and $old doesn't answer either. Its log: sudo journalctl -u qixi -n 50"
   die "the update to $new didn't work; $old runs again with the data it had. The log: sudo journalctl -u qixi -n 100"
@@ -1853,7 +1853,7 @@ cmd_back() {
   file=$BACKUPS/before-$now.tar.gz
   local put=""
   if several && [ ! -f "$OPT/releases/$to/packages/server/src/several.ts" ]; then
-    die "version $to knows one knowledge base only: nobody would reach the others with it, and it would let everybody who is here into the shared one. So this server doesn't go back to it"
+    die "version $to knows one knowledge base only: nobody would reach the others with it, and it would let everybody who is here into Global. So this server doesn't go back to it"
   fi
   if others && ! others_fit "$to"; then
     if [ $data = 0 ]; then die "version $now changed the format of a knowledge base, which $to can't read. Going back needs the data from before the update too, without what was done since: sudo qixi-server back --with-data (the present data is kept aside)"; fi
@@ -1867,7 +1867,7 @@ cmd_back() {
   stop
   if [ $data = 1 ] && ! unpack "$file" "$put"; then start; die "nothing has changed"; fi
   if { walled || some_walls; } && ! knows_users "$to"; then no_walls; say "version $to knows no users for each knowledge base: all processes are Qixi's own user with it, as before"; fi
-  if ! knows_apart "$to" && ! one_folder; then start; die "the shared one's settings couldn't be put back where $to looks for them, so $now runs on"; fi
+  if ! knows_apart "$to" && ! one_folder; then start; die "Global's settings couldn't be put back where $to looks for them, so $now runs on"; fi
   point current "$to"
   point previous "$now"
   start
@@ -1908,7 +1908,7 @@ cmd_restore() {
   # The two parts of one backup are beside each other. A copy from elsewhere has only the shared one.
   if [ "$file" = "$(readlink -f "$BACKUPS")/$(basename "$file")" ] && [ -f "$BACKUPS/others/$(basename "$file")" ]; then
     put=$BACKUPS/others/$(basename "$file")
-    has_sum "$put" && sum_fits "$put" || die "the other knowledge bases' part of it is damaged ($put). The shared one alone: sudo qixi-server restore $file --only shared"
+    has_sum "$put" && sum_fits "$put" || die "the other knowledge bases' part of it is damaged ($put). Global alone: sudo qixi-server restore $file --only shared"
     say "this puts back every knowledge base of that time, people's own ones too. One alone: --only <id>, from its address (…/k/<id>/)"
   elif others; then say "this backup holds the shared knowledge base, people and settings: the other knowledge bases stay as they are"; fi
   stop
@@ -2040,12 +2040,12 @@ kbs_on() {
     answers || die "Qixi doesn't answer. Its log: sudo journalctl -u qixi -n 50"
     die "the walls between knowledge bases didn't come up (above), so there is one knowledge base, as before"
   fi
-  say "each person can now have a knowledge base of their own and make ones with others: Settings, Your knowledge bases. What was here is \"Shared\", at the same address as before"
+  say "each person can now have a knowledge base of their own and make ones with others: Your account, Your knowledge bases. What was here is \"Global\", at the same address as before"
   say_walls
 }
 # one_again: a server with one knowledge base. Qixi is stopped, has no walls, and there are no others (any more).
 one_again() {
-  one_folder || die "the shared one's settings couldn't be put back where a server with one knowledge base has them. Qixi is stopped"
+  one_folder || die "Global's settings couldn't be put back where a server with one knowledge base has them. Qixi is stopped"
   sed -i '/^QIXI_SEVERAL_KBS=/d' "$ENV_FILE"
   rm -f -- "$UNITS/qixi.service.d/several-kbs.conf"
   rmdir -- "$VAR/kbs" "$VAR/config/kbs" 2>/dev/null || true
@@ -2067,7 +2067,7 @@ kbs_off() {
     [[ $(formats_in "$file") =~ people\ [0-9]+$ ]] || die "$file has no list of people: nothing has changed"
     fits "$file" "$(formats_in "$file")" || die "nothing has changed"
   elif others; then
-    die "there are knowledge bases beside the shared one, or were. One again takes a backup from before them, with everything of then: sudo qixi-server kbs off <file in $BACKUPS>. What was made since, in the shared one too, is put aside in /var/lib/qixi/replaced-<date>, and nobody reaches it from Qixi"
+    die "there are knowledge bases beside Global, or were. One again takes a backup from before them, with everything of then: sudo qixi-server kbs off <file in $BACKUPS>. What was made since, in Global too, is put aside in /var/lib/qixi/replaced-<date>, and nobody reaches it from Qixi"
   fi
   stop
   if [ -n "$file" ]; then

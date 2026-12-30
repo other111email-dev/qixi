@@ -83,6 +83,8 @@ export interface NoticesOptions {
   /** Origins that may be at home: QIXI_PUSH_ADDRESSES (a push service of one's own; the tests' made-up one). */
   allowed?: string[];
   againMs?: number;
+  /** Where there are several knowledge bases: whether that person is in that one now. Asked anew when something kept is given out. */
+  isIn?: (kb: string, person: string) => boolean;
 }
 export interface Said { status: number; body: unknown; /** Seconds, for Retry-After. */ after?: number }
 
@@ -93,7 +95,7 @@ export class Notices {
   private readonly send: typeof fetch;
   private data: File | undefined;
   /** What each app hasn't said it heard, by device; and whether Android shows them there. */
-  private readonly kept = new Map<string, { at: number; n: NoticesNews["notices"][number] }[]>();
+  private readonly kept = new Map<string, { at: number; kb: string; n: NoticesNews["notices"][number] }[]>();
   private readonly shown = new Map<string, boolean>();
   private readonly waits = new Map<string, (replaced?: boolean) => void>();
   /** Answers under way: by knowledge base, then person. */
@@ -113,17 +115,22 @@ export class Notices {
   private file(): File {
     if (this.data) return this.data;
     const at = join(this.o.dir, "notices.json");
+    let text: string | undefined;
     try {
-      const f = File.parse(JSON.parse(readFileSync(at, "utf8")));
+      text = readFileSync(at, "utf8");
+    } catch (e) {
+      // It may be a good one that can't be read just now: nothing is told or changed until it can.
+      if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+    }
+    if (text !== undefined) try {
+      const f = File.parse(JSON.parse(text));
       publicKey(f.key);
       return (this.data = f);
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== "ENOENT") {
-        // Damaged, or a newer Qixi's: never written over. Can't it be moved, nothing is turned on or sent.
-        const aside = `${at}.set-aside-${this.now()}`;
-        renameSync(at, aside);
-        console.error(`Qixi: notices.json can't be read, so it is kept as ${aside} and notifications start anew: each browser has to turn them on again`);
-      }
+    } catch {
+      // Damaged, or a newer Qixi's: never written over. Can't it be moved, nothing is turned on or sent.
+      const aside = `${at}.set-aside-${this.now()}`;
+      renameSync(at, aside);
+      console.error(`Qixi: notices.json isn't one this Qixi understands, so it is kept as ${aside} and notifications start anew: each browser has to turn them on again`);
     }
     return (this.data = { schemaVersion: 1, key: makeKey() as Record<string, unknown>, places: [] }); // written with the first place
   }
@@ -224,6 +231,10 @@ export class Notices {
     }
   }
 
+  /** Nothing of a knowledge base for who isn't in it any more, also when it was kept from before. */
+  private inIt(kb: string, person: string): boolean {
+    return !kb || !this.o.isIn || this.o.isIn(kb, person);
+  }
   private looking(person: string, kb: string): boolean {
     return [...(this.looks.get(person)?.values() ?? [])].some((l) => l.kb === kb && l.until >= this.now());
   }
@@ -260,26 +271,26 @@ export class Notices {
   private tell(f: NoticeFact, kb: string): void {
     try {
       const wanted = this.file().places.filter((p) => p.person === f.person && p.kinds.includes(f.kind) && this.personAt(p.device) === f.person);
-      if (!wanted.length || this.looking(f.person, kb) || !this.may(f.person)) return;
-      for (const p of wanted) this.to(p, f.kind, noticeWords(f, p.names), noticeOpens(f, kb || undefined));
+      if (!wanted.length || !this.inIt(kb, f.person) || this.looking(f.person, kb) || !this.may(f.person)) return;
+      for (const p of wanted) this.to(p, f.kind, noticeWords(f, p.names), noticeOpens(f, kb || undefined), kb);
     } catch (e) {
       console.error(`Qixi: a notification couldn't be sent: ${(e as Error).message}`);
     }
   }
-  private to(p: Place, kind: NoticeKind, words: { title: string; body: string }, open: string): void {
+  private to(p: Place, kind: NoticeKind, words: { title: string; body: string }, open: string, kb = ""): void {
     // Numbers go on after a restart, since they are never lower than the clock.
     this.last = Math.max(this.last + 1, this.now());
     const n = { id: this.last, kind, ...words, open };
-    if (p.way === "web") return void this.push(p, n);
-    this.kept.set(p.device, [...(this.kept.get(p.device) ?? []), { at: this.now(), n }].slice(-KEPT));
+    if (p.way === "web") return void this.push(p, n, kb);
+    this.kept.set(p.device, [...(this.kept.get(p.device) ?? []), { at: this.now(), kb, n }].slice(-KEPT));
     this.waits.get(p.device)?.();
   }
 
-  private async push(p: Place, n: NoticesNews["notices"][number], again = true): Promise<void> {
+  private async push(p: Place, n: NoticesNews["notices"][number], kb: string, again = true): Promise<void> {
     const to = p.to as PushTo;
     let host = "a push service";
-    const still = () => this.data?.places.some((x) => x.device === p.device && x.person === p.person && x.to?.endpoint === to.endpoint) && this.personAt(p.device) === p.person;
-    const later = (ms: number) => again && void setTimeout(() => void this.push(p, n, false), ms).unref();
+    const still = () => this.data?.places.some((x) => x.device === p.device && x.person === p.person && x.to?.endpoint === to.endpoint) && this.personAt(p.device) === p.person && this.inIt(kb, p.person);
+    const later = (ms: number) => again && void setTimeout(() => void this.push(p, n, kb, false), ms).unref();
     try {
       if (!still() || !goodEndpoint(to.endpoint, this.allowed)) return;
       host = new URL(to.endpoint).host;
@@ -308,7 +319,7 @@ export class Notices {
       const on = this.file().places.some((p) => p.device === device && p.way === "app");
       // A number nobody gave (the clock was set back, or another server's): everything there is, never silence.
       const after = q.after > this.last ? 0 : q.after, day = this.now() - KEPT_MS;
-      const all = on ? (this.kept.get(device) ?? []).filter((x) => x.n.id > after && x.at > day) : [];
+      const all = on ? (this.kept.get(device) ?? []).filter((x) => x.n.id > after && x.at > day && this.inIt(x.kb, person)) : [];
       if (on && all.length) this.kept.set(device, all);
       else this.kept.delete(device);
       const running = on && this.running(person), left = until - this.now();
