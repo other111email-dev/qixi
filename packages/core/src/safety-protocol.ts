@@ -138,6 +138,8 @@ export interface Report {
 }
 export interface ReportList {
   reports: Report[];
+  /** What `safety.mine` says in `reportsAs` as long as nothing changes. */
+  as: string;
 }
 
 export interface SafetyMethods {

@@ -202,7 +202,7 @@ test("the admin's list: as it was, taken back from there, done", async () => {
   await expect(one.getByRole("button", { name: "Open it again" })).toBeVisible();
   await ben.setViewportSize({ width: 393, height: 851 });
   await shot(ben, "8-reports-narrow");
-  expect(await ben.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await expect.poll(() => ben.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true); // the windows follow the new width a moment later
 });
 
 test("Your account: whom chats go to, and who is blocked, both undone there", async () => {

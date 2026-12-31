@@ -16,8 +16,8 @@ export function ReportsSection({ client }: { client: SettingsClient }) {
   const [safety] = useState(() => safetyOf(client)), [list, setList] = useState<Report[]>(), [error, setError] = useState(""), [sure, setSure] = useState<string>(), [busy, setBusy] = useState(false);
   useEffect(() => {
     let live = true, as: string | undefined;
-    const load = () => void safety.call("report.list", {}).then((r) => live && setList(r.reports), (e: Error) => live && setError(plainError(e)));
-    const look = () => document.visibilityState === "visible" && void safety.call("safety.mine", {}).then((m) => { if (live && m.reportsAs !== undefined && m.reportsAs !== as) as = m.reportsAs, load(); }, () => undefined);
+    const load = () => void safety.call("report.list", {}).then((r) => { if (live) setList(r.reports), (as = r.as); }, (e: Error) => live && setError(plainError(e)));
+    const look = () => document.visibilityState === "visible" && void safety.call("safety.mine", {}).then((m) => { if (live && m.reportsAs !== undefined && m.reportsAs !== as) load(); }, () => undefined);
     load();
     const t = setInterval(look, LOOK_MS), off = onSafety(load);
     return () => (live = false, clearInterval(t), off());

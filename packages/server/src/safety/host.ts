@@ -4,7 +4,7 @@
  *
  * What is reported or blocked is looked up in the room itself, as the person who asks sees it, never taken from the page.
  */
-import { type Actor, type AiAsk, REPORT_LIMITS as MOST, REPORT_REASONS, type Report, type ReportAbout, type ReportPreview, RULES_VERSION, type SafetyMethods } from "@zhinu/core";
+import { type Actor, type AiAsk, REPORT_LIMITS as MOST, REPORT_REASONS, type Report, type ReportAbout, type ReportList, type ReportPreview, RULES_VERSION, type SafetyMethods } from "@zhinu/core";
 import type { Access } from "../access/gate.ts";
 import type { Operator } from "../access/operator.ts";
 import { type Named, samePerson } from "../access/store.ts";
@@ -59,10 +59,12 @@ export function safetyHandlers(host: () => SafetyHost): Handlers {
     if (!w.id) throw new Error("You aren't on this server's list of people");
     return { me: { name: w.name, id: w.id }, reports: h.reports };
   };
+  /** Another word for another list, also when it is as long. */
+  const listAs = (l: readonly KeptReport[]): string => [l.length, l.filter((r) => r.done).length, l.filter((r) => r.removed).length, l.map((r) => r.done?.at ?? r.removed?.at ?? r.at).sort().at(-1) ?? ""].join(" ");
   const mine = (c: SafetyCaller, h = host()): SafetyMethods["safety.mine"]["result"] => {
     const w = person(c, h), { rules, ...m } = h.safety.mine(w);
     const list = h.reports && h.admins().some((p) => p.id === w.id) ? h.reports.list().filter((r) => target(r.about) !== w.id) : undefined;
-    return { ...(list ? { reports: list.filter((r) => !r.done).length, reportsAs: `${list.length} ${list.map((r) => r.done?.at ?? r.removed?.at ?? r.at).sort().at(-1) ?? ""} ${list.filter((r) => r.done).length} ${list.filter((r) => r.removed).length}` } : {}), ...(h.reports ? { rules: rules === undefined ? {} : { at: rules } } : {}), ...m, others: h.reports ? h.here().filter((p) => p.id !== w.id).map((p) => p.name) : [] };
+    return { ...(list ? { reports: list.filter((r) => !r.done).length, reportsAs: listAs(list) } : {}), ...(h.reports ? { rules: rules === undefined ? {} : { at: rules } } : {}), ...m, others: h.reports ? h.here().filter((p) => p.id !== w.id).map((p) => p.name) : [] };
   };
   const seen = async (h: SafetyHost, me: P, m: unknown): Promise<{ kb: { id: string; name?: string }; room: string; id: string; r: Reported }> => {
     const { room, id } = (m ?? {}) as { room?: unknown; id?: unknown }, kb = h.kb;
@@ -102,7 +104,7 @@ export function safetyHandlers(host: () => SafetyHost): Handlers {
     if (id !== undefined && !one) throw new Error("That report isn't here any more");
     return { h, me, reports, all, one: one! };
   };
-  const list = (c: SafetyCaller): { reports: Report[] } => {
+  const list = (c: SafetyCaller): ReportList => {
     const { h, all } = adminSees(c), people = h.people(), here = (w: { person?: string | undefined }) => people.some((p) => p.id === w.person);
     const show = (r: KeptReport): Report => {
       const a = r.about;
@@ -113,7 +115,7 @@ export function safetyHandlers(host: () => SafetyHost): Handlers {
       };
     };
     // Newest first; of the same millisecond the one that came later (they are kept as they came, and sorting leaves equals as they are).
-    return { reports: all.map(show).reverse().sort((x, y) => Number(!!x.done) - Number(!!y.done) || y.at.localeCompare(x.at)) };
+    return { reports: all.map(show).reverse().sort((x, y) => Number(!!x.done) - Number(!!y.done) || y.at.localeCompare(x.at)), as: listAs(all) };
   };
   const told = async (c: SafetyCaller, h: SafetyHost) => (await h.told?.(), mine(c, h));
 

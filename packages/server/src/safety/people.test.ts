@@ -126,7 +126,8 @@ describe("a report", () => {
     expect(await why(ben.call("report.remove", { id: r!.id }))).toMatch(/took it back already/);
     // Done: it stays 30 days, and is deleted then, file and all.
     const done = (await ben.call("report.done", { id: r!.id, done: true })).reports[0]!;
-    expect((await ben.call("safety.mine", {})).reportsAs).not.toBe(was.reportsAs);
+    const now = (await ben.call("safety.mine", {})).reportsAs;
+    expect([now === was.reportsAs, (await ben.call("report.list", {})).as]).toEqual([false, now]);
     expect(Date.parse(done.until) - Date.parse(done.done!.at)).toBe(REPORT_LIMITS.doneDays * 86_400_000);
     const later = new Reports(cfg, () => Date.parse(done.until) + 1);
     later.tidy();
