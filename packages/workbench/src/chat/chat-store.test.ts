@@ -202,3 +202,18 @@ it("a message that went to programs as well says so under its question, once, al
   live.onEvent({ type: "program", call: "c1", state: "back" });
   expect(live.items[3]).toMatchObject(line("back"));
 });
+
+it("every answer gets the time it was over: one that ended while no page was open, each AI of a row, and not a command's answer between", () => {
+  const a = createChatStore();
+  a.onEvent({ type: "resume", id: "a", question: "box", events: [{ type: "text", text: "Done" }], running: false, over: "2026-12-31T20:00:00.000Z" });
+  expect(a.items.at(-1)).toMatchObject({ text: "Done", at: "2026-12-31T20:00:00.000Z" });
+  const b = createChatStore();
+  b.set([{ kind: "user", text: "compare" }], true);
+  b.onEvent({ type: "text", text: "One" });
+  b.onEvent({ type: "resume", id: "2", question: "compare", follows: 1, events: [], running: true });
+  expect(b.items[1]).toMatchObject({ text: "One", at: expect.any(String) });
+  b.onEvent({ type: "text", text: "Two" });
+  b.set([...b.items, { kind: "user", text: "/help" }, { kind: "text", text: "Commands" }], true);
+  b.onEvent({ type: "done" });
+  expect(b.items.map((x) => (x.kind === "text" ? [x.text, !!x.at] : x.kind))).toEqual(["user", ["One", true], "user", ["Two", true], "user", ["Commands", false]]);
+});

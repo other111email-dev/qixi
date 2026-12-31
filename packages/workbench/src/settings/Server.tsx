@@ -3,6 +3,7 @@
  * sign in: what needs a look, the people and which server AI each may use, the server's AIs with their keys and limits,
  * what runs now, and the machine. Every change is one session command a page makes; agents only read (server_status).
  */
+import { clockTime } from "./clock.ts";
 import { type AccessLevel, type AccessLink, type AccessList, type AccessMe, AI_SPAN_NAMES, AI_SPANS, aiAmount, type AiKeyInfo, type AiLimits, type AiModelInfo, type AiOffered, type AiPersonInfo, type AiState, type AiWhere, kbPrefix, parseAiAmount, type ServerLook, type ServerState } from "@zhinu/core";
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { UseBar } from "../chat/AiPicker.tsx";
@@ -22,7 +23,7 @@ const REFRESH_MS = 5000;
 /** Loaded when a link is made. */
 const SignInCode = lazyPanel(() => import("./SignInCode.tsx"), "SignInCode", null);
 const LEVELS: [AccessLevel, string][] = [["editor", "Editor"], ["viewer", "Viewer"], ["owner", "Server admin"]];
-const time = (iso: string) => new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+const time = (iso: string) => clockTime(iso, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 /** When a device was last seen is written once a day. */
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short" });
 const since = (iso: string) => {

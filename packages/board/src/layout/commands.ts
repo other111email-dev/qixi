@@ -247,6 +247,8 @@ export function applyLayoutCommand(db: Layout, command: LayoutCommand, provenanc
     case "add_vias": {
       const cell = db.cells[cellIndex(db, cmd.cell)]!, list = cell.vias ?? [];
       let set = cmd.set, put = cmd.vias;
+      // A set that was planned before other vias came (two proposals, kept one after the other): none on top of one that is there now.
+      if (set && !cmd.at) put = put.filter((v) => !list.some((o) => Math.hypot(o.at.x - v.at.x, o.at.y - v.at.y) < (o.diameter + v.diameter) / 2));
       const had = set && cell.stitching?.find((s) => s.set === set!.set);
       if (set && had && JSON.stringify(had) !== JSON.stringify(set)) {
         // Another set took the name meanwhile (two proposals for one net): this one takes the next that is free.
@@ -256,11 +258,8 @@ export function applyLayoutCommand(db: Layout, command: LayoutCommand, provenanc
         const name = `${base} ${k}`;
         put = put.map((v) => (v.stitch === set!.set ? { ...v, stitch: name } : v));
         set = { ...set, set: name };
-      } else if (had && !cmd.at) {
-        // The same set again: no second via where it has one.
-        const there = new Set(list.flatMap((v) => (v.stitch === had.set ? [`${v.at.x},${v.at.y}`] : [])));
-        put = put.filter((v) => !there.has(`${v.at.x},${v.at.y}`));
       }
+      if (set && !had && !put.length) set = undefined;
       const n = list.length + put.length;
       const layers = new Set(db.technology.layers.map((l) => l.id));
       for (const v of put) for (const l of [v.from, v.to]) if (!layers.has(l)) throw new Error(`Layer "${l}" isn't in the technology ${db.technology.id}`);

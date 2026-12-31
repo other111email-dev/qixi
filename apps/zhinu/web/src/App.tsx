@@ -6,7 +6,7 @@
  */
 import { endedWords, lostRun } from "./code/lost-run.ts";
 import { useLibraryFromUrl } from "./library-cells.ts";
-import { beginNotices, TaskHere, agentInkView, inkPlayback, onOpenHotkeyIndex, pressKey, registerCommands, registerOtherAppCommand, setKeyStripHidden, settingsCommands, settingsSection } from "@qixi/workbench";
+import { clockWords, setClockChoice, beginNotices, TaskHere, agentInkView, inkPlayback, onOpenHotkeyIndex, pressKey, registerCommands, registerOtherAppCommand, setKeyStripHidden, settingsCommands, settingsSection } from "@qixi/workbench";
 import { schematicCommands } from "./schematic-commands.ts";
 import { AddCell } from "./AddCell.tsx";
 import { AgentMade } from "./AgentMade.tsx";
@@ -1415,11 +1415,12 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
   useEffect(() => {
     const c = src.client;
     if (!c) return;
-    return c.on("local", ({ by, theme, keyStrip, viewCube }) => {
+    return c.on("local", ({ by, theme, keyStrip, clock, viewCube }) => {
       if (theme) setThemeChoice.current(theme);
       if (keyStrip !== undefined) setKeyStripHidden(!keyStrip);
+      if (clock) setClockChoice(clock);
       const who = by.kind === "agent" ? by.model : by.id;
-      const what = [theme ? `the theme to ${theme === "system" ? "follow the system" : theme}` : "", keyStrip !== undefined ? `the key strip to ${keyStrip ? "shown" : "hidden"}` : "", applyViewCube(viewCube)].filter(Boolean).join(" and ");
+      const what = [theme ? `the theme to ${theme === "system" ? "follow the system" : theme}` : "", keyStrip !== undefined ? `the key strip to ${keyStrip ? "shown" : "hidden"}` : "", clock ? `the clock to ${clockWords(clock)}` : "", applyViewCube(viewCube)].filter(Boolean).join(" and ");
       toast(`${who} set ${what}.`);
     });
   }, [src.client]);

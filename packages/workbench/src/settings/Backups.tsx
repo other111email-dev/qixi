@@ -2,6 +2,7 @@
  * Settings, Backups (Qixi Q0065), in both apps, for the owners of a Qixi on a server: which backups there are, whether
  * the last one worked, one now, and a download to keep somewhere else. Says what is in the file before it is fetched.
  */
+import { clockTime } from "./clock.ts";
 import { useCallback, useEffect, useState } from "react";
 import { type BackupFile, type BackupKind, type BackupsState, kbPrefix } from "@zhinu/core";
 import { useGone } from "../reconnect.ts";
@@ -9,7 +10,7 @@ import type { SettingsClient } from "./sections.tsx";
 
 const REFRESH_MS = 5000;
 const KIND: Record<BackupKind, string> = { nightly: "nightly", asked: "asked for here", hand: "made on the server", update: "before an update" };
-const time = (iso: string) => new Date(iso).toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+const time = (iso: string) => clockTime(iso, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 export function size(bytes: number): string {
   const units = ["B", "KB", "MB", "GB", "TB"];
   let n = bytes, i = 0;

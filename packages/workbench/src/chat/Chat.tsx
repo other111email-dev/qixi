@@ -478,14 +478,14 @@ export function Chat(p: ChatProps) {
     const cmd = findCommand(host?.slashCommands ?? [], typed);
     const args = typed.trim().replace(/^\/[a-z-]+\s*/i, "");
     if (!cmd) {
-      if (commandName(typed) === "help") return store.set([...store.items, said, { kind: "text", text: pluginHelp(host?.slashCommands ?? []) }]);
+      if (commandName(typed) === "help") return store.set([...store.items, said, { kind: "text", text: pluginHelp(host?.slashCommands ?? []), at: new Date().toISOString() }]);
       return store.set([...store.items, said, { kind: "error", text: `No command /${commandName(typed) ?? ""}. Type /help for the list.` }]);
     }
     store.set([...store.items, said]);
     const ctx: SlashContext = { typed, spoken, say: (...x) => store.set([...store.items, ...x]) };
     try {
       const r = await cmd.run(args, ctx);
-      if (r) store.set([...store.items, "error" in r ? { kind: "error", text: r.error } : { kind: "text", text: r.text }]);
+      if (r) store.set([...store.items, "error" in r ? { kind: "error", text: r.error } : { kind: "text", text: r.text, at: new Date().toISOString() }]);
     } catch (e) {
       store.set([...store.items, { kind: "error", text: plainError(e) }]);
     }

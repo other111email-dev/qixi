@@ -111,6 +111,7 @@ export * from "./shell/keys.ts";
 export * from "./shell/HotkeyIndex.tsx";
 // Commands by their words: the key strip and find a command (D0262, amending D0035), shared by every window.
 export * from "./commands/registry.ts";
+export * from "./settings/clock.ts";
 export * from "./commands/KeyStrip.tsx";
 // Settings, one window per tool (batch 12 item 13, Zhinü D0295–D0297, Niulang D0047–D0048).
 export * from "./settings/model.ts";

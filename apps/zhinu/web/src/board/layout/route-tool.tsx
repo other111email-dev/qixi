@@ -13,7 +13,7 @@
  *
  * Replaces layout-place's plain Path tool (same id "path", same key W) as its file is imported after it.
  */
-import { poly, type Layout, type NmPoint, type PlannedRoute, pointFeatureDistance, type RouteItem, routeItems, unrouteOps } from "@zhinu/board";
+import { poly, type Layout, type NmPoint, type PlannedRoute, pointFeatureDistance, type RouteItem, routeItems, topCell, unrouteOps } from "@zhinu/board";
 import type { AutorouteSummary } from "@zhinu/core";
 import { plainError } from "@qixi/workbench";
 import { useSyncExternalStore } from "react";
@@ -25,8 +25,10 @@ const ROUTE = "#ffb347";
 
 // ---- state shared with the Route section (a tiny store) ----------------------------------------
 
-/** A place a finger tapped, and what was asked for right after it: a via (up or down), or the route's end. */
-type Tap = NmPoint & { then?: 1 | -1 | "end" };
+/** A place a finger tapped, and what was asked for right after it, in order: vias (up or down), the route's end. */
+type Then = 1 | -1 | "end";
+type Tap = NmPoint & { then?: Then[] };
+const andThen = (a: Active, what: Then) => void (a.taps!.at(-1)!.then ??= []).push(what);
 interface RouteState {
   /** A route in progress. */
   active?: { net: string | null; layer: string; from: NmPoint; plan?: PlannedRoute; want?: NmPoint; asking: boolean; again: boolean; /** Where a finger tapped: placed one after the other, each when the plan to there is in. */ taps?: Tap[]; /** Its copper is being placed: done when this is. */ placing?: Promise<void>; /** Tapped, and there was no way all the way there. */ offered?: NmPoint };
@@ -114,14 +116,16 @@ function plan(ctx: ToolContext) {
 async function commit(ctx: ToolContext, end = false, tapped = false): Promise<void> {
   const a = rs.active;
   if (!a) return;
-  if (end && a.taps?.length) return void (a.taps.at(-1)!.then = "end"); // the taps first
+  if (end && a.taps?.length) return andThen(a, "end"); // the taps first
   if (a.placing) {
     // The second click of a double one, or Enter, while the first is on its way: the route ends once that is there.
     if (!end) return;
     await a.placing;
   } else {
-    a.placing = place(ctx, a, tapped).finally(() => delete a.placing);
-    await a.placing;
+    // A via that follows it at once on the same spot has put itself there: that stays.
+    const p: Promise<void> = place(ctx, a, tapped).finally(() => { if (a.placing === p) delete a.placing; });
+    a.placing = p;
+    await p;
   }
   if (end) setRs({ active: undefined });
 }
@@ -130,7 +134,9 @@ async function place(ctx: ToolContext, a: Active, tapped: boolean): Promise<void
   // What is shown now: another plan may come while this is being placed.
   const shown = a.plan, pts = shown?.points ?? [];
   if (!shown || pts.length < 2) {
-    return void goOn(ctx, a, tapped ? a.taps?.shift() : undefined); // the place it stands on already
+    await Promise.resolve(); // `commit` has its promise by then
+    if (rs.active !== a) return;
+    return void goOn(ctx, a, tapped ? a.taps?.shift()?.then : undefined); // the place it stands on already
   }
   const text = await ctx.edit([{ op: "add_shape", shape: { layer: a.layer, ...(a.net ? { net: a.net } : {}), purpose: "track", geom: { type: "path", points: pts, width: shown.width, ends: "round" } } }], `routed by hand in the layout view (${a.net ?? "no net"}, ${shown.rules})`);
   if (text === undefined) {
@@ -146,25 +152,26 @@ async function place(ctx: ToolContext, a: Active, tapped: boolean): Promise<void
   // A tap that came meanwhile goes on from here.
   const [tap, taps] = tapped ? [a.taps?.[0], a.taps?.slice(1) ?? []] : [undefined, a.taps ?? []];
   setRs({ active: goesOn(a, { from: pts.at(-1)!, taps }) });
-  goOn(ctx, rs.active!, tap);
+  goOn(ctx, rs.active!, tap?.then);
 }
-/** After a tap's piece: the via or end asked for right after it, then the next tap. */
-function goOn(ctx: ToolContext, a: Active, tap: Tap | undefined) {
-  if (tap?.then === "end") setRs({ active: undefined });
-  else if (tap?.then) {
+/** After a tap's piece: the vias or end asked for right after it, then the next tap. */
+function goOn(ctx: ToolContext, a: Active, then: Then[] = []) {
+  const [next, ...rest] = then;
+  if (next === "end") setRs({ active: undefined });
+  else if (next) {
     delete a.placing;
-    void via(ctx, tap.then, true);
+    void via(ctx, next, rest);
   } else if (a.taps?.length) plan(ctx);
 }
 /** The same route from another place: nothing asked, shown or on its way yet. */
 const goesOn = (a: Active, to: Partial<Active>): Active => ({ net: a.net, layer: a.layer, from: a.from, ...(a.want ? { want: a.want } : {}), asking: false, again: false, ...to });
 
 /** A via at the route's end, and on on the next copper layer (up or down). */
-async function via(ctx: ToolContext, dir: 1 | -1, now = false) {
+async function via(ctx: ToolContext, dir: 1 | -1, now?: Then[]) {
   const a = rs.active;
   if (!a) return void stepLayer(ctx, dir === 1 ? 1 : -1);
   if (!ctx.pcb()) return void ctx.toast("On a chip, change metal with a cut: draw it with Via outside a route (vias in routes are PCB only for now)");
-  if (!now && a.taps?.length) return void (a.taps.at(-1)!.then = dir); // the taps first
+  if (!now && a.taps?.length) return andThen(a, dir); // the taps first
   if (a.placing) await a.placing;
   else if (a.plan?.points.length && a.plan.points.length >= 2) await commit(ctx);
   const cur = rs.active;
@@ -174,21 +181,26 @@ async function via(ctx: ToolContext, dir: 1 | -1, now = false) {
   const next = cu[(i + dir + cu.length) % cu.length];
   if (!next || next.id === cur.layer) {
     ctx.toast("Only one copper layer");
-    if (cur.taps?.length) plan(ctx);
-    return;
+    return goOn(ctx, cur, now);
   }
   // On its way like a piece: taps meanwhile wait, and go on from it on the new layer.
   cur.placing = (async () => {
     const r = await ctx.client?.call("layout.route.rules", { net: cur.net });
     if (!r?.via || rs.active !== cur) return void delete cur.taps;
-    const text = await ctx.edit([{ op: "add_via", via: { at: cur.from, net: cur.net, diameter: r.via.diameter, drill: r.via.drill, from: cu[0]!.id, to: cu.at(-1)!.id, tented: [] } }], `via while routing ${cur.net ?? ""} in the layout view`);
+    // One of this net that is there already (Via twice, or a tap back on one) goes through every layer: no second hole in it.
+    const there = topCell(ctx.layout()).vias?.some((v) => v.at.x === cur.from.x && v.at.y === cur.from.y && v.net === cur.net);
+    const text = there ? "" : await ctx.edit([{ op: "add_via", via: { at: cur.from, net: cur.net, diameter: r.via.diameter, drill: r.via.drill, from: cu[0]!.id, to: cu.at(-1)!.id, tented: [] } }], `via while routing ${cur.net ?? ""} in the layout view`);
     if (text === undefined || rs.active !== cur) return void delete cur.taps; // refused, and said; or stopped meanwhile
     ctx.set({ active: next.id, note: `Active layer: ${next.name}` });
     setRs({ active: goesOn(cur, { layer: next.id, taps: cur.taps ?? [] }) });
-    plan(ctx);
+    if (now?.length) goOn(ctx, rs.active!, now);
+    else plan(ctx);
   })().finally(() => delete cur.placing);
   await cur.placing.catch((e: Error) => (delete cur.taps, ctx.toast(e.message)));
 }
+
+/** The finger's last tap (mm), and whether it was at another place than the one before: the browser calls two quick ones near each other a double tap. */
+let lastTap: { x: number; y: number } | undefined, apart = false;
 
 registerLayoutTool({
   id: "path", title: "Path (route a track)", short: "Path", key: "path", words: ["track", "wire", "route", "trace", "route by hand", "line", "connect"], strip: ["layout.idle"], label: "Path",
@@ -230,6 +242,9 @@ registerLayoutTool({
     down(p, e) {
       const layer = ctx.active()?.id;
       if (!layer) return (ctx.toast("Pick a layer first (click it in the layer list)"), true);
+      const finger = e.pointerType === "touch" ? { x: p.x, y: p.y } : undefined;
+      apart = !!finger && !!lastTap && Math.hypot(finger.x - lastTap.x, finger.y - lastTap.y) > 14 * ctx.mmPerPx();
+      lastTap = finger;
       if (rs.active) {
         // With a mouse what is placed is what was seen; a finger shows nothing before it taps, so the plan to there comes first.
         if (e.pointerType !== "touch") return (void commit(ctx), true);
@@ -253,7 +268,7 @@ registerLayoutTool({
       ctx.redraw();
       return true;
     },
-    dblclick: () => (rs.active ? void commit(ctx, true) : finishPlain(ctx)),
+    dblclick: () => (apart ? undefined : rs.active ? void commit(ctx, true) : finishPlain(ctx)),
   }),
   draw(g, v, ctx) {
     const a = rs.active;

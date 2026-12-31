@@ -13,6 +13,7 @@ import {
   bestOffer, datasheetTarget, designParts, filterForPart, LIFECYCLE_LABEL, partFit, partTarget, targetLabel, matchesQuery, mergeResults, PART_SEARCH_SCHEMA_VERSION, type PartProviderInfo, type PartResult,
   type JlcListStatus, type PartSearchResponse, partQuery, partSearchTable, partsTable, sourceLabel, type DataTable, type TableAction, unitPriceAt, usePartCommand, usePartFields,
 } from "@zhinu/core";
+import { clockTime } from "@qixi/workbench";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useZhinu } from "../../context.tsx";
 import { can } from "../../role.ts";
@@ -239,7 +240,7 @@ function Details({ r, qty, onPage }: { r: PartResult; qty: number; onPage(url: s
       <div className="muted parts-params">
         {r.lifecycleText && r.lifecycleText !== LIFECYCLE_LABEL[r.lifecycle] ? <span>Lifecycle: {r.lifecycleText} · </span> : null}
         {r.parameters.map((x) => `${x.name}: ${x.value}`).join(" · ")}
-        <div>From {r.sources.map(sourceLabel).join(", ")}, fetched {new Date(r.fetchedAt).toLocaleString()}.{r.usedBy?.length ? ` Used by ${r.usedBy.join(", ")}.` : ""}</div>
+        <div>From {r.sources.map(sourceLabel).join(", ")}, fetched {clockTime(r.fetchedAt)}.{r.usedBy?.length ? ` Used by ${r.usedBy.join(", ")}.` : ""}</div>
       </div>
     </div>
   );

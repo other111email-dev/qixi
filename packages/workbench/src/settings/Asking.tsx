@@ -2,6 +2,7 @@
  * Asking to join (Q0110), on the Server page: who waits, with an answer for each, and whether people may ask at all. Only
  * where people can sign in with Google or GitHub.
  */
+import { clockTime } from "./clock.ts";
 import { type AccessAsk, type AccessLevel, type AccessList, SERVICE_NAME } from "@zhinu/core";
 import { useState } from "react";
 import type { SettingsClient } from "./sections.tsx";
@@ -10,7 +11,7 @@ type Act = (p: Promise<unknown>) => Promise<boolean>;
 type Level = Exclude<AccessLevel, "owner">;
 /** So many are shown at first: a flood must not push the people off the page. */
 const SHOWN = 5;
-const time = (iso: string) => new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+const time = (iso: string) => clockTime(iso, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 
 export function Asking({ me, asking, client, act, toast }: { /** Who answers. */ me: string | undefined; asking: NonNullable<AccessList["asking"]>; client: SettingsClient; act: Act; toast(text: string): void }) {
   const [all, setAll] = useState(false);

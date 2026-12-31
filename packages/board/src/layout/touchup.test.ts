@@ -268,6 +268,14 @@ describe("stitching vias (D0551)", () => {
     expect(() => stitchRemoval(out, { sets: ["x"] })).toThrow(/there are "GND/);
   });
 
+  it("two sets planned on the same board and kept one after the other put no via on top of another", () => {
+    const db = board(), rules = resolveRules(db), coarse = stitchPlan(db, rules, { pitch: mm(4) }), fine = stitchPlan(db, rules, { pitch: mm(2) });
+    const out = run(run(db, coarse).db, fine).db, vias = top(out).vias!;
+    expect(stitchSets(out).map((s) => s.set)).toEqual(["GND stitching 1", "GND stitching 2"]);
+    for (const [i, v] of vias.entries()) for (const o of vias.slice(i + 1)) expect(Math.hypot(v.at.x - o.at.x, v.at.y - o.at.y)).toBeGreaterThanOrEqual((v.diameter + o.diameter) / 2);
+    expect(top(run(run(db, coarse).db, coarse).db).vias).toEqual(top(run(db, coarse).db).vias);
+  });
+
   it("says why it can't: one layer only, two nets, too close, too small a via", () => {
     const db = board(), rules = resolveRules(db);
     expect(() => stitchPlan(db, rules, { net: "A" })).toThrow(/A has no pour/);

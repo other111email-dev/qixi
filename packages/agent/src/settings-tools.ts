@@ -91,10 +91,11 @@ export const SETTINGS_TOOLS: ToolDef[] = [
       cellSymbolStyle: StyleArg.extend({ clear: z.boolean().optional().describe("true: the cell has no style of its own (each person's own)") }).optional().describe("This cell's symbol style (the open cell): set, and its parts redrawn in it, in one undo step, as Settings' \"Switch this cell\". Wires stay on their pins. Only when the person asks to change the cell."),
       theme: z.enum(["light", "dark", "system"]).optional().describe('Theme: "dark" (dark mode), "light", or "system" (follow the computer). Kept in each browser; every window of the person changes, in Zhinü and Niulang.'),
       keyStrip: z.enum(["shown", "hidden"]).optional().describe("The key strip (words and keys under the schematic, the layout and the 3D view). Kept in each browser; every window of the person changes."),
+      clock: z.enum(["auto", "12", "24"]).optional().describe('Times of day with 12 or 24 hours ("2:11 PM" or "14:11"), or "auto": as the browser\'s language has them. Kept in each browser; every window of the person changes.'),
       viewCube: z.array(z.enum(["shown on phones", "hidden on phones", "shown on computers", "hidden on computers"])).min(1).optional().describe("The view cube with its axes in the corner of the 3D views. Off by default on a phone's narrow screen, on elsewhere; kept in each browser per kind of screen. Name the kind the person means; ask if it isn't clear."),
     },
     async (a, ctx) => {
-      const { theme, keyStrip, viewCube, symbolStyle, cellSymbolStyle, ...rest } = a;
+      const { theme, keyStrip, clock, viewCube, symbolStyle, cellSymbolStyle, ...rest } = a;
       const { plotMouse, ...plain } = rest;
       const patch: Prefs = Object.fromEntries(Object.entries(plain).filter(([, v]) => v !== undefined));
       if (plotMouse) patch.plotMouse = Object.keys(plotMouse).length ? { ...(await ctx.call("prefs.get", {})).plotMouse, ...plotMouse } : {};
@@ -124,10 +125,10 @@ export const SETTINGS_TOOLS: ToolDef[] = [
           done.push(`this cell's style (${project.name}) = ${styleText(style)}, its parts redrawn (one undo step)`);
         }
       }
-      if (theme !== undefined || keyStrip !== undefined || viewCube) {
+      if (theme !== undefined || keyStrip !== undefined || clock !== undefined || viewCube) {
         const cube = viewCube && Object.fromEntries(viewCube.map((v) => [v.endsWith("phones") ? "phone" : "computer", v.startsWith("shown")]));
-        const r = await ctx.call("view.setLocal", { ...(theme ? { theme } : {}), ...(keyStrip ? { keyStrip: keyStrip === "shown" } : {}), ...(cube ? { viewCube: cube } : {}) });
-        const what = [theme ? `theme = ${theme}` : "", keyStrip ? `key strip ${keyStrip}` : "", viewCube ? `view cube ${viewCube.join(", ")}` : ""].filter(Boolean).join(", ");
+        const r = await ctx.call("view.setLocal", { ...(theme ? { theme } : {}), ...(keyStrip ? { keyStrip: keyStrip === "shown" } : {}), ...(clock ? { clock } : {}), ...(cube ? { viewCube: cube } : {}) });
+        const what = [theme ? `theme = ${theme}` : "", keyStrip ? `key strip ${keyStrip}` : "", clock ? `clock = ${clock}` : "", viewCube ? `view cube ${viewCube.join(", ")}` : ""].filter(Boolean).join(", ");
         done.push(r.delivered ? `${what} (sent to ${r.delivered} window${r.delivered === 1 ? "" : "s"} of the person; each browser keeps it)` : `${what}: not applied, no window of the person is open (it is kept in their browser, so it changes when they set it there)`);
       }
       return done.length ? `Updated: ${done.join("; ")}.` : await settingsList(ctx);
@@ -173,6 +174,7 @@ async function settingsList(ctx: ToolContext): Promise<string> {
     `- Plot window mouse: ${p.plotMouse && Object.keys(p.plotMouse).length ? Object.entries(p.plotMouse).map(([g, a]) => `${g} ${a}`).join(", ") : "the defaults"} (plotMouse)`,
     "- Theme (light, dark, follow the system): kept in each browser, not readable here (theme; every window of the person, both apps)",
     "- Key strip: kept in each browser, not readable here (keyStrip; every window of the person, both apps)",
+    "- Clock (12 or 24 hours, or auto): kept in each browser, not readable here (clock; every window of the person, both apps)",
     "- View cube in the 3D views: off on phones and on elsewhere unless changed; kept in each browser, not readable here (viewCube; the command \"View cube\" switches it too)",
     `- Keys: ${keys ? `${keys} changed from the defaults` : "the defaults"} (set_hotkey, reset_hotkeys; get_hotkeys lists them)`,
     `- Breaks: ${c.breakEvery ? `every ${c.breakEvery} min, ${c.breakLength} min long` : "off"}; Night: ${c.nightFrom}:00–${c.nightTo}:00; Scene: animation ${c.animate ? "on" : "off"}, wandering ${c.roam ? "on" : "off"} (companion_settings)`,

@@ -3,6 +3,7 @@
  * The hour is drawn by the stylesheet from `data-when`, as "You" is, so that it is never copied or quoted with the words.
  */
 import type { ReactNode } from "react";
+import { clockTime, useClockChoice } from "../settings/clock.ts";
 
 const time = (at: string | undefined): Date | undefined => {
   const d = at === undefined ? undefined : new Date(at);
@@ -11,7 +12,8 @@ const time = (at: string | undefined): Date | undefined => {
 
 export function WhenSaid({ at }: { at: string | undefined }): ReactNode {
   const d = time(at);
-  return d ? <time className="msg-when" dateTime={d.toISOString()} title={d.toLocaleString()} data-when={d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })} /> : null;
+  useClockChoice(); // drawn anew when it changes
+  return d ? <time className="msg-when" dateTime={d.toISOString()} title={clockTime(d)} data-when={clockTime(d, { hour: "numeric", minute: "2-digit" })} /> : null;
 }
 
 /** "Today", "Yesterday", "Mon, 29 Dec"; the year where it is another one. */

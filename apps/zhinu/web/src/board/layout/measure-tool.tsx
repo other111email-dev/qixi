@@ -14,6 +14,7 @@
  *   - **The label**: 14 px on a dark pill at the line's middle, beside it, on the side that covers less of the text, pads
  *     and parts nearby (weighted as e8's probes, D0490); only the distance. Δx / Δy go in the cards.
  */
+import { clockTime } from "@qixi/workbench";
 import { boardFromLayout, type LabelBox, type Layout, type LayoutMeasurement, type MeasureAnchor, measureBetween, angleAt, type NmPoint, placeMeasureLabel, snapMeasurePoint } from "@zhinu/board";
 import type { SessionClient } from "@zhinu/core";
 import { OBSTACLE_WEIGHT } from "@zhinu/render";
@@ -448,7 +449,7 @@ export function measurementLines(ctx: Pick<ToolContext, "unit">, m: LayoutMeasur
       `From ${m.between[0]} ${pt(m.from)}`,
       `To ${m.between[1]} ${pt(m.to)}`,
       ...(m.third ? [`And ${m.between[2]} ${pt(m.third)}`] : []),
-      `${m.origin === "ai" ? `By ${m.by ?? "an agent"} (AI)` : `By ${m.by ?? "a person"}`}${m.at ? `, ${new Date(m.at).toLocaleString()}` : ""}`,
+      `${m.origin === "ai" ? `By ${m.by ?? "an agent"} (AI)` : `By ${m.by ?? "a person"}`}${m.at ? `, ${clockTime(m.at)}` : ""}`,
       ...(m.state === "lost" ? [`Lost: ${m.why}. Drawn where it was.`] : ["Re-measured now: follows the parts it's on."]),
     ],
   };

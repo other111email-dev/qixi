@@ -7,6 +7,7 @@
  * transcript, never over the message box); ☰ again hides it (batch 22 N). Its right edge is a handle: drag to resize,
  * double-click to reset, drag (or arrow-left) below the threshold to close (batch 23 item 1, D0443).
  */
+import { clockTime } from "../settings/clock.ts";
 import type { ChatList, ChatSummary } from "@zhinu/core";
 import { type PointerEvent as ReactPointerEvent, useEffect, useRef, useState } from "react";
 import type { ChatChatsHost as Chats } from "../adapters.ts";
@@ -172,7 +173,7 @@ export function ChatChats({ chats, rooms, version, onOpened, onNew, onClose, onC
           const cells = cellsLine(c.cells);
           return (
             <div key={k} className={`chat-chats-row${k === current && rooms?.room === undefined ? " on" : ""}`}>
-              <button type="button" className="chat-chats-open" aria-current={k === current ? "true" : undefined} title={`${c.title}\n${new Date(c.last).toLocaleString()} · ${c.model} · ${c.exchanges} exchange${c.exchanges === 1 ? "" : "s"}${c.cells?.length ? `\nCells: ${c.cells.map((x) => x.name).join(", ")}` : ""}`} onClick={() => {
+              <button type="button" className="chat-chats-open" aria-current={k === current ? "true" : undefined} title={`${c.title}\n${clockTime(c.last)} · ${c.model} · ${c.exchanges} exchange${c.exchanges === 1 ? "" : "s"}${c.cells?.length ? `\nCells: ${c.cells.map((x) => x.name).join(", ")}` : ""}`} onClick={() => {
                 chats.open(c.id).then((hist) => { onOpened(hist, c); refresh(); }, (e: Error) => setErr(plainError(e)));
               }}>
                 <span className="chat-chats-title">{c.title}</span>

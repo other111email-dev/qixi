@@ -114,6 +114,12 @@ test("☰ lists past chats: reopen and continue, rename, delete, search; reopeni
   await expect.poll(async () => (await times()).length).toBe(4);
   for (const t of await times()) expect(t).toMatch(/\d{1,2}.\d{2}/);
   await expect(page.locator(".chat .chat-day")).toHaveText(["Today"]);
+  // With the clock of this device: 24 hours, then as before (Auto).
+  await page.evaluate(() => localStorage.setItem("qixi.clock", "24"));
+  await page.reload();
+  await expect.poll(async () => (await times()).length).toBe(4);
+  for (const t of await times()) expect(t).toMatch(/^([01]\d|2[0-3]):\d{2}$/);
+  await page.evaluate(() => localStorage.removeItem("qixi.clock"));
 
   // The chat window closed and reopened (a reload): the same chat, not a new one.
   await page.reload();

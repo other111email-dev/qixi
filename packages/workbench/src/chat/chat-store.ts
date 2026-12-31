@@ -85,10 +85,10 @@ export function withProgram(before: readonly ChatItem[], e: Extract<ChatEvent, {
   return items;
 }
 
-/** The answer is over: its last words get the time, as the saved chat has it. */
-function withTime(items: ChatItem[]): ChatItem[] {
-  const i = items.findLastIndex((x) => x.kind === "text" || x.kind === "user"), x = items[i];
-  return x?.kind === "text" && !x.at ? items.with(i, { ...x, at: new Date().toISOString() }) : items;
+/** The answer is over: its last words get the time, as the saved chat has it. A "/" command's answer, which no AI wrote (no `by`), has its own. */
+function withTime(items: ChatItem[], at = new Date().toISOString()): ChatItem[] {
+  const i = items.findLastIndex((x) => x.kind === "text" && x.by !== undefined), x = items[i];
+  return x?.kind === "text" && !x.at ? items.with(i, { ...x, at }) : items;
 }
 
 function withEvent(before: ChatItem[], e: ChatEvent): ChatItem[] {
@@ -321,12 +321,12 @@ export function createChatStore(o: { onCodes?: (codes: NonNullable<ChatAttachmen
         const before = (again >= 0 ? store.items.slice(0, again) : store.items).filter((x) => !(x.kind === "permission" && cards.has(x.request.id)) && !(e.instead && store.lastSaved?.includes(x)) && !loose(x));
         const said = askedItem(e.question, e, shown, before);
         // The answer before it is over: one that isn't whole says how to ask again.
-        const items = e.events.reduce(withEvent, [...(e.follows ? withAgain(before) : before), said, ...store.items.filter(loose)]);
+        const items = e.events.reduce(withEvent, [...(e.follows ? withAgain(store.running ? withTime(before) : before) : before), said, ...store.items.filter(loose)]);
         store.cameBack = { id: e.id, at: said };
         if (e.instead) store.lastSaved = undefined;
         // One its person stopped has no error to end on.
         if (e.ended !== undefined && items.at(-1)?.kind !== "error") items.push({ kind: "info", text: e.ended, again: againOf({ text: e.question, files: shown.length > 0, called: e.called, ai: e.calledAi }, e.events.some((x) => x.type === "tool_call"), e.ended) });
-        store.set(e.running ? items : withAgain(items), e.running);
+        store.set(e.running ? items : withAgain(e.over ? withTime(items, e.over) : items), e.running);
         return;
       }
       if (e.type === "done") {

@@ -3,6 +3,7 @@
  * the question whether one's own agent may answer, files as cards, and the box to write in. What others wrote is drawn by
  * the chat's Markdown, which never makes HTML of it.
  */
+import { clockTime } from "../../settings/clock.ts";
 import { CameraCapture, type CameraVideo } from "../../media/CameraCapture.tsx";
 import { useWebcam } from "../../media/camera.ts";
 import { GENERAL_ROOM, REPORT_LIMITS, ROOM_LIMITS, type RoomAbout, type RoomFile, roomFileSize, type RoomMessage, type RoomPerson, type RoomPersonAi, roomPicture, type RoomSummary, type WhenCalled } from "@zhinu/core";
@@ -156,7 +157,7 @@ const lines = (m: RoomMessage) => (m.agent || m.ai || m.text.includes("```") ? m
 function Message({ m, mine, room, host, mayWrite, fail, answered, blocked }: { m: RoomMessage; /** The reader's own AIs. */ mine: readonly RoomPersonAi[] | undefined; room: string; host: ChatRoomsHost; mayWrite: boolean; fail(e: string): void; answered: boolean; /** Somebody was blocked: read the room again. */ blocked(): void }) {
   const [doing, setDoing] = useState<"back" | "report" | "block">(), [unfolded, setUnfolded] = useState(false), done = () => setDoing(undefined);
   const said = callNames(m).join("\n"), names = useMemo(() => (said ? said.split("\n") : undefined), [said]);
-  const me = m.mine && !m.agent, who = m.agent ? `${m.by}'s agent` : m.by, time = new Date(m.at).toLocaleString();
+  const me = m.mine && !m.agent, who = m.agent ? `${m.by}'s agent` : m.by, time = clockTime(m.at);
   if (m.note) return <div className="msg-info" data-message={m.id} title={time}>{m.text}</div>;
   // Whom one blocked (Q0420): folded, and it always says that something is there.
   if (m.blocked && !unfolded) return (
@@ -169,7 +170,7 @@ function Message({ m, mine, room, host, mayWrite, fail, answered, blocked }: { m
       <span className="person-dot" /><b>{who}</b>{m.left && <span className="room-tag" title="Whoever has this name now is somebody else">no longer here</span>}{m.discord && <span className="room-tag" title={m.is ? `Written in Discord by ${m.is.name}, whose account there is linked` : "Written in Discord, by somebody who isn't signed in here"}>{m.is ? `${m.is.name}, from Discord` : "from Discord"}</span>}{m.edited && <span className="muted">edited</span>}{m.agent && <span className="room-tag">agent · {m.agent.program}</span>}{m.ai && <span className="room-tag" title={`An AI of ${m.ai.of}'s: it answers with words alone`}>AI · {m.ai.model}</span>}
     </div>
   );
-  if (m.removed) return <div>{from}<div className="msg-info">{me ? "You took this message back." : "Taken back."}</div></div>;
+  if (m.removed) return <div>{from}<div className="msg-info">{me ? "You took this message back." : "Taken back."}</div><WhenSaid at={m.at} /></div>;
   // One's own agent may call one's own AI, on one's own key: that is asked too.
   const calls = (m.calls ?? []).filter((c) => c.you && (c.agent ? !m.mine : c.ai && !me)), asks = calls.filter((c) => c.state === "waiting"), call = calls.find((c) => c.agent);
   const yours = (c: { name: string; ai?: string; program?: string }) => c.ai?.slice(`${c.name}'s `.length) ?? c.program ?? "agent", asked = asks.map(yours).join(" and your "), to = [...new Set(asks.flatMap((c) => (c.ai ? mine?.find((a) => a.name === yours(c))?.goesTo ?? "its service" : [])))].join(" and ");

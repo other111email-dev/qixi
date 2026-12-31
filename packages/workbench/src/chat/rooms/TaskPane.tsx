@@ -1,4 +1,5 @@
 /** The knowledge base's shared task list in the chat window (Qixi Q0125, mockup docs/mockups/chat-tasks.html): what is open, being done, to check and done, with a person's buttons. */
+import { clockTime } from "../../settings/clock.ts";
 import { type RoomAbout, type Task, TASK_KIND_WORDS, TASK_KINDS, TASK_LIMITS, TASK_STATES, taskWhose, type TaskChoosing, type TaskKind, type TaskMay, TASKS_PER_DAY, type TasksMethods, type TaskState, type TaskWho } from "@zhinu/core";
 import { type CSSProperties, type FormEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { plainError } from "../../plain-error.ts";
@@ -160,7 +161,7 @@ function Card({ t, open, toggle, agent, programs, rooms, act, ask, fail }: { t: 
             {(t.state === "check" || t.state === "done") && <>
               <dt>Changes</dt><dd>{t.changes?.length ? t.changes.map((c) => `${c.count === undefined ? "Changed" : `${c.count} change${c.count === 1 ? "" : "s"} in`} ${c.label}`).join(", ") : "None"}</dd>
               <dt>Checked by Qixi</dt>
-              <dd>{!t.checks ? "Checking…" : !t.checks.length ? "Nothing checked by Qixi" : t.checks.map((c, i) => <div key={i} className={c.ok ? "good" : "bad"}>{c.ok ? "✓" : "✗"} {c.name}: {c.said}<span className="muted"> {c.on}, {new Date(c.at).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}</span></div>)}</dd>
+              <dd>{!t.checks ? "Checking…" : !t.checks.length ? "Nothing checked by Qixi" : t.checks.map((c, i) => <div key={i} className={c.ok ? "good" : "bad"}>{c.ok ? "✓" : "✗"} {c.name}: {c.said}<span className="muted"> {c.on}, {clockTime(c.at, { hour: "2-digit", minute: "2-digit" })}</span></div>)}</dd>
             </>}
             {!!t.asked?.length && <><dt>Asked</dt><dd>{t.asked.map(name).join(", ")}<span className="muted"> no answer yet</span></dd></>}
             {t.opinions?.map((o, i) => <span key={i} className="task-row"><dt>{Name(o.by)}</dt><dd className="task-said">{o.own && <span className="muted">An opinion, by another agent of the same person. </span>}{o.good ? "Finds it all right" : "Finds something wrong"}{o.text ? `: ${o.text}` : ""}</dd></span>)}

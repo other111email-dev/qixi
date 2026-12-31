@@ -138,6 +138,11 @@ test("the layout under fingers: pinch, pan, tap, drag; the layer list closes by 
   expect(one!.layer).not.toBe(two!.layer);
   if (one!.geom.type !== "path" || two!.geom.type !== "path") throw new Error("not tracks");
   expect([one!.geom.points.at(-1), two!.geom.points[0]]).toEqual([hole, hole]);
+  // Two vias right after a tap: one hole, which goes through every layer, and the route is on the layer it came from.
+  await tap({ x: (196 - c.x - v.ox) / v.scale, y: (401 - c.y - v.oy) / v.scale });
+  await page.keyboard.press("v");
+  await page.keyboard.press("v");
+  await expect.poll(async () => { const t = await top(); return [t.shapes.length - start.shapes, (t.vias?.length ?? 0) - start.vias]; }, { timeout: 15_000 }).toEqual([3, 2]);
   // Esc while the via is on its way: the route stays stopped.
   await page.keyboard.press("v");
   await page.keyboard.press("Escape");
@@ -146,4 +151,13 @@ test("the layout under fingers: pinch, pan, tap, drag; the layer list closes by 
   await tap(back[0]!);
   await page.waitForTimeout(1500);
   expect((await top()).shapes.length).toBe(then);
+  // Twice on one spot ends it: the next tap begins another, so nothing is drawn to it.
+  const spot = await screenOf(page, back[1]!);
+  for (const type of ["touchStart", "touchEnd", "touchStart", "touchEnd"] as const) await touch(type, type === "touchStart" ? [spot] : []);
+  await expect.poll(async () => (await top()).shapes.length, { timeout: 15_000 }).toBe(then + 1);
+  await page.waitForTimeout(1500);
+  const ended = (await top()).shapes.length;
+  await tap(back[0]!);
+  await page.waitForTimeout(1500);
+  expect((await top()).shapes.length).toBe(ended);
 });
