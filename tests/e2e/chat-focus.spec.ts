@@ -11,6 +11,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { type Actor, connectSession } from "@zhinu/core";
 import { expectDesign, pickDesign } from "./design-picker.ts";
 import { removeNewChats } from "./chat-clean.ts";
+import { ask as toAi, holds } from "./ask.ts";
 
 // This spec sends to a model: its chats go after each test, so the next spec on the worker opens no leftover chat (s3).
 removeNewChats();
@@ -50,7 +51,7 @@ test.afterAll(async () => {
 
 async function ask(page: Page, text: string) {
   const box = page.getByLabel("Message");
-  await box.fill(text);
+  await box.fill(toAi(text));
   await box.press("Enter");
   await expect(page.locator(".chat .msg-ai").last()).toContainText(`Answer to: ${text}`);
 }
@@ -90,7 +91,7 @@ test("switching the cell mid-chat: no Now on line, the bar names no cell, the mo
   // A reload on the new cell: the same chat, still no line.
   await page.goto(`/?design=${encodeURIComponent(b)}`);
   await expect(page.locator(".conn-live")).toBeVisible();
-  await expect(page.locator(".chat .msg-user")).toHaveText(["What does this design do?", "And this one?"]);
+  await expect(page.locator(".chat .msg-user")).toHaveText([holds("What does this design do?"), holds("And this one?")]);
   await expect(page.locator(".chat .chat-divider")).toHaveCount(0);
 });
 
@@ -110,7 +111,7 @@ test("switching while an answer runs: no line, the answer still lands", async ({
   await page.goto(`/?design=${encodeURIComponent(a!)}`);
   await expect(page.locator(".conn-live")).toBeVisible();
   const box = page.getByLabel("Message");
-  await box.fill("Tell me slowly");
+  await box.fill(toAi("Tell me slowly"));
   await box.press("Enter");
   await expect(page.locator(".chat-thinking")).toBeVisible();
   await pickDesign(page, b!);

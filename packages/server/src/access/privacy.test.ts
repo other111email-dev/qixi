@@ -105,3 +105,31 @@ describe("the settings", () => {
     expect(() => serverMode({ ...env, QIXI_OPERATOR_CONTACT: "" }, { uid: 1000 })).toThrow(/QIXI_OPERATOR_CONTACT/);
   });
 });
+
+describe("QIXI_RULES=later: whoever runs the server hasn't read the pages yet", () => {
+  it("shows neither page and no link to them", async () => {
+    const store = new AccessStore(mkdtempSync(join(tmpdir(), "qixi-later-"))), gate = new Gate({ server: { origin: `https://${HOST}`, host: HOST, limits: DEFAULT_LIMITS, rulesLater: true }, store });
+    const http = createServer((_, res) => res.end("behind the gate"));
+    gate.guard(http);
+    open.push({ http, gate });
+    await new Promise<void>((ok) => http.listen(0, "127.0.0.1", ok));
+    const ask = (path: string) => new Promise<{ status: number; body: string }>((ok, no) => {
+      request({ host: "127.0.0.1", port: (http.address() as AddressInfo).port, path, headers: { host: HOST, "x-forwarded-proto": "https", "x-forwarded-for": "203.0.113.9" } }, (r) => {
+        let body = "";
+        r.on("data", (d) => (body += d)).on("end", () => ok({ status: r.statusCode!, body }));
+      }).on("error", no).end();
+    });
+    for (const p of ["/privacy", "/terms", "/"]) {
+      const r = await ask(p);
+      expect(r.status, p).toBe(401);
+      expect(r.body, p).not.toMatch(/href="\/(privacy|terms)"|What Qixi keeps/);
+    }
+  });
+  it("is a setting with one word, and not beside who runs it", () => {
+    const env = { QIXI_SERVER: "1", QIXI_PUBLIC_URL: `https://${HOST}`, ZHINU_KB: mkdtempSync(join(tmpdir(), "qixi-lkb-")), ZHINU_CONFIG_DIR: mkdtempSync(join(tmpdir(), "qixi-lcf-")) };
+    expect(serverMode({ ...env, QIXI_RULES: "later" })).toMatchObject({ rulesLater: true });
+    expect(serverMode(env)).not.toHaveProperty("rulesLater");
+    expect(() => serverMode({ ...env, QIXI_RULES: "off" })).toThrow(/QIXI_RULES is "later" or not set/);
+    expect(() => serverMode({ ...env, QIXI_RULES: "later", QIXI_OPERATOR: "Ann", QIXI_OPERATOR_CONTACT: "a@example.com" })).toThrow(/goes without QIXI_OPERATOR/);
+  });
+});

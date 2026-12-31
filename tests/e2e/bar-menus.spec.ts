@@ -10,7 +10,9 @@ for (const [w, h] of [[1024, 700], [1366, 768], [1600, 900], [600, 800]] as cons
   test(`Zhinü's title search shows its groups and actions at ${w} px`, async ({ page }) => {
     await page.setViewportSize({ width: w, height: h });
     await page.goto("/");
-    await expect(page.locator(".conn-live")).toBeVisible({ timeout: 30_000 });
+    // On a phone it is only a mark in the ☰, not seen (Q0280).
+    await expect(page.locator(".conn-live")).toBeAttached({ timeout: 30_000 });
+    if (w > 700) await expect(page.locator(".conn-live")).toBeVisible();
     await expect.poll(() => page.locator(".app").first().getAttribute("data-design"), { timeout: 30_000 }).not.toBe("");
     // The Schematic and Layout buttons are on the bar (scrolled into view if narrow, D0451).
     // At 600 px there is no bar since Qixi Q0126: they are in the menu of windows, and the title is under the tool button.

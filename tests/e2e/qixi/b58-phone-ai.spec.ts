@@ -105,7 +105,7 @@ test("a tester picks the AI beside the box, is shown round, and isn't sent to a 
   const who = p.getByRole("button", { name: /^Windows:/ }), sheet = p.getByRole("group", { name: "Windows", exact: true });
   await expect(who).toBeVisible({ timeout: 60_000 });
   // The Chat window, its list of AIs, one's own agent: where to set that up, and nothing cut off.
-  await beside(p, /^Only me: ask Sonnet 5\.6, or/);
+  await beside(p, /^Only me: ask, or/);
   await wide(p, "slim");
   await who.tap();
   // One menu (Ben, 2026-12-30): which chat, the windows, and Qixi's own in two lines; no choice of AI, no connection.
@@ -133,7 +133,7 @@ test("a tester picks the AI beside the box, is shown round, and isn't sent to a 
   await who.tap();
   // Which AI answers is chosen in Your account.
   const answers = (await yourAis(p)).getByRole("combobox", { name: "Answers in your chat" });
-  expect(await answers.locator("option").allTextContents()).toEqual(["Server AI: Sonnet 5.6", "No AI"]);
+  await expect(answers.locator("option")).toHaveText(["Server AI: Sonnet 5.6", "No AI"]);
   await shot(p, "ai-rows");
   // Its last row leads to Your account, where they are set up (Q0370), and one's own agent says where to do that.
   await (await yourAis(p)).getByRole("button", { name: "Add an AI…" }).tap();
@@ -148,12 +148,12 @@ test("a tester picks the AI beside the box, is shown round, and isn't sent to a 
   await add.getByRole("button", { name: "Close" }).tap();
   await pickAi(p, "No AI");
   await goTo(p, "Chat");
-  const list = p.getByRole("group", { name: "Which AI answers" });
-  await expect(list).toBeVisible();
+  // She has one, only none is picked: how to call it, and where to pick (Q0450).
+  const gets = p.locator(".chat-call");
+  await expect(gets).toContainText("No AI is picked for your chat. Call one with @");
   // What the box says without an AI for it fits a phone (Ben, 2026-12-29: it was cut off at "You chat in your own coding").
-  await expect(p.getByRole("textbox", { name: "Message" }).filter({ visible: true })).toHaveAttribute("placeholder", "No AI yet: ☰, Your account");
-  // What stands in the list stays when a room is opened; with another window seen nothing of it lies over the drawing.
-  const close = p.getByRole("button", { name: "Back to the chat" });
+  await expect(p.getByRole("textbox", { name: "Message" }).filter({ visible: true })).toHaveAttribute("placeholder", "A note, or @ to call an AI");
+  // It isn't said in a room, nor over the drawing.
   await expect(who).toBeVisible();
   const chats = p.getByRole("complementary", { name: "Chats" }), ofChats = p.locator(".phone-chat-head").getByRole("button", { name: "Chats" });
   await ofChats.tap();
@@ -161,29 +161,30 @@ test("a tester picks the AI beside the box, is shown round, and isn't sent to a 
   await expect(chats.getByRole("button", { name: "New thread" })).toBeVisible();
   await chats.getByRole("button", { name: /^General/ }).tap();
   await expect(p.getByTestId("room")).toBeVisible();
-  await expect(close).toHaveCount(0);
+  await expect(gets).toBeHidden();
   const listed = async () => { if (!await chats.isVisible()) await ofChats.tap(); await expect(chats).toBeVisible(); };
   await wide(p, "whole-chat-list-rooms", listed);
   await chats.getByRole("button", { name: "Only me" }).tap();
   await chats.getByRole("button", { name: "Close the list of chats" }).tap();
-  await expect(list).toBeVisible();
+  await expect(gets).toBeVisible();
   await goTo(p, "Schematic");
-  await expect(close).toBeHidden();
-  await shot(p, "closed-while-choosing");
+  await expect(gets).toHaveCount(0);
+  await shot(p, "no-ai-over-the-drawing");
   await goTo(p, "Chat");
-  // The list lies over the conversation: Close, said in words, puts it away.
-  await close.tap();
-  await expect(list).toHaveCount(0);
-  // Nobody answers now: what was written goes to the server's AI with one tap, and nothing lies over the answer.
+  // Nobody is called: a note, which stays in the chat. The same with an @, picked from the list, goes to the server's AI.
   const box = p.getByRole("textbox", { name: "Message" }).filter({ visible: true });
-  await box.fill("what is this?");
+  await box.fill("M3 screws are in the left drawer");
+  await expect(gets).toContainText("A note to yourself. No AI gets it.");
+  await shot(p, "a-note");
   await p.getByRole("button", { name: "Send", exact: true }).tap();
-  await expect(p.locator(".chat .msg-error")).toContainText("Not sent.");
-  await shot(p, "not-sent");
-  await p.getByRole("button", { name: "Send it to Sonnet 5.6" }).tap();
+  await expect(p.locator(".chat .msg-note")).toContainText("M3 screws are in the left drawer");
+  await box.pressSequentially("@");
+  await p.getByRole("listbox", { name: "Call an AI" }).getByRole("option", { name: /^Sonnet 5\.6/ }).tap();
+  await expect(box).toHaveValue("@Sonnet 5.6 ");
+  await box.pressSequentially("what is this?");
+  await p.getByRole("button", { name: "Send", exact: true }).tap();
   await expect(p.locator(".chat .msg-ai", { hasText: "heard:" })).toContainText("what is this?", { timeout: 30_000 });
   await expect(box).toHaveValue("");
-  await expect(list).toHaveCount(0);
   await shot(p, "sent-to-server-ai");
   const head = p.locator(".phone-chat-head");
   await head.getByRole("button", { name: "Chats" }).tap();
@@ -196,13 +197,13 @@ test("a tester picks the AI beside the box, is shown round, and isn't sent to a 
   // Back to the server's AI: the menu shows what is chosen, and it answers in the box at the bottom.
   await pickAi(p, "Sonnet 5.6");
   await goTo(p, "Schematic");
-  await beside(p, /^Only me: ask Sonnet 5\.6, or/);
+  await beside(p, /^Only me: ask, or/);
   // In a room it says which, also once something is typed.
   await pick(p, "Which chat", "General");
   await expect(who).toHaveAccessibleName(/Chat: General/);
   await beside(p, "General");
   await says(p).fill("hello");
-  expect(await p.locator(".phone-foot .chat-box").filter({ visible: true }).evaluate((e) => getComputedStyle(e, "::before").content)).toBe('"To " "General"');
+  expect(await p.locator(".phone-foot .chat-box").filter({ visible: true }).evaluate((e) => getComputedStyle(e, "::before").content)).toBe('"To General"');
   await shot(p, "in-general");
   await says(p).fill("");
   await pick(p, "Which chat", "New thread…");
@@ -212,9 +213,8 @@ test("a tester picks the AI beside the box, is shown round, and isn't sent to a 
   await expect(who).toHaveAccessibleName(/Chat: Where does/);
   await beside(p, "Where does.*");
   await pick(p, "Which chat", "Only me");
-  await expect(p.getByRole("textbox", { name: "Message" }).filter({ visible: true })).toHaveAttribute("placeholder", /^Only me: ask Sonnet/);
+  await expect(p.getByRole("textbox", { name: "Message" }).filter({ visible: true })).toHaveAttribute("placeholder", /^Only me: ask, or/);
   await goTo(p, "Chat");
-  // Whoever leaves the list of AIs open sees the welcome under it.
   const round = p.getByRole("button", { name: "Show me round" });
   await round.scrollIntoViewIfNeeded();
   await wide(p, "whole-chat");

@@ -72,6 +72,8 @@ export interface Ready {
   not(): void;
 }
 
+/** Why nothing was started, when it was the wall's doing (Windows and a Mac): the person hears that, and not that the AI is broken. */
+export const wallSays = (e: Ended): string | undefined => (e.code === null && e.err.startsWith("Not started: ") ? e.err : undefined);
 export async function runInWall(o: Start): Promise<Ended> {
   const not = (err: string, why: Ended["why"] = "exit"): Ended => ({ why, code: null, out: "", err });
   if (process.platform === "linux") {

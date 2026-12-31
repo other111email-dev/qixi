@@ -57,6 +57,8 @@ export interface ServerMode {
   limits: ServerLimits;
   /** Who runs it, for its page /privacy (Q0410). Undefined: nobody has said. */
   operator?: Operator;
+  /** QIXI_RULES=later: whoever runs it hasn't read /terms and /privacy yet, so nobody is shown them, or asked to say OK to the rules (Q0420). */
+  rulesLater?: true;
 }
 
 type Env = Record<string, string | undefined>;
@@ -151,6 +153,9 @@ export function serverMode(env: Env = process.env, o: { program?: string; uid?: 
 
   const { operator, wrong: unclear } = operatorOf(env);
   wrong.push(...unclear);
+  const rules = env["QIXI_RULES"] ?? "";
+  if (rules !== "" && rules !== "later") wrong.push(`QIXI_RULES is "later" or not set, not "${rules}"`);
+  if (rules === "later" && operator) wrong.push("QIXI_RULES=later goes without QIXI_OPERATOR: who runs the server is said on the pages that it holds back");
   if (wrong.length || typeof address === "string") throw new Error(`Qixi can't start as a server (QIXI_SERVER=1):\n${wrong.map((w) => `  - ${w}`).join("\n")}`);
-  return { ...address, limits, ...(operator ? { operator } : {}) };
+  return { ...address, limits, ...(operator ? { operator } : {}), ...(rules === "later" ? { rulesLater: true as const } : {}) };
 }

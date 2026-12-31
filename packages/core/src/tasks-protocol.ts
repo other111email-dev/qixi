@@ -30,8 +30,11 @@ export interface TaskLink {
 
 export interface TaskWho {
   name: string;
-  /** That person's agent; the name of its key or program, once it is known which. */
-  agent?: { program?: string };
+  /**
+   * That person's agent; the name of its key or program, once it is known which. `one`: it is this program's alone, so it is called by its name.
+   * `other`: to an agent, another program of its own person's.
+   */
+  agent?: { program?: string; one?: true; other?: true };
   /** The reader or their agent. */
   you?: true;
   /** Not on the list of people any more, whoever has that name now. */
@@ -100,7 +103,11 @@ export interface Task {
   /** Its kind isn't "change", and more than notes was changed all the same. */
   beyond?: true;
   /** Other people's agents looked at it: beside, never the acceptance. */
-  opinions?: { by: TaskWho; at: string; good: boolean; text: string }[];
+  opinions?: { by: TaskWho; at: string; good: boolean; text: string; /** By another program of the person whose agent did it, whom that person asked. */ own?: true }[];
+  /** Whom somebody asked to look at it and who hasn't answered yet. */
+  asked?: TaskWho[];
+  /** Of the reader's own programs, those that they may ask to look at it, by name. */
+  look?: string[];
   accepted?: { by: TaskWho; at: string };
   may: TaskMay[];
 }
@@ -110,7 +117,7 @@ export interface TaskChoosing {
   /** "told": only what its person gives it. "self": it may choose. */
   choose: "told" | "self";
   kinds: TaskKind[];
-  /** Tasks in 24 hours. */
+  /** Tasks in 24 hours, of all the person's programs together. */
   perDay: number;
 }
 export const TASKS_PER_DAY: readonly number[] = [1, 3, 10];
@@ -127,13 +134,13 @@ export interface TasksMethods {
   /** For the page: one state's tasks, the newest first; `before`: the id a page ends with. An agent is given only those it knows. */
   "tasks.list": {
     params: { state: TaskState; before?: string; limit?: number };
-    result: { tasks: Task[]; more: boolean; counts: TaskCounts; mine: TaskChoosing; mayAdd: boolean; /** The reader's agent, if one was ever seen here. */ agent?: { program: string } };
+    result: { tasks: Task[]; more: boolean; counts: TaskCounts; mine: TaskChoosing; mayAdd: boolean; /** The reader's agent, if one was ever seen here; `programs`: to a person, all of theirs by the names an @ has for them in rooms. */ agent?: { program: string; programs?: string[] } };
   };
   "tasks.get": { params: { task: string }; result: Task };
   /** A person adds; an agent suggests. `call`: the caller's own id for this wish, so that sent twice it is one task. */
   "tasks.add": { params: { title: string; where?: string; link?: TaskLink; until?: string; kind?: TaskKind; person?: boolean; call?: string }; result: Task };
   /** What a person does with a task. `lease`: the number they saw; another one since is refused. */
-  "tasks.do": { params: { task: string; lease: number; what: TaskMay; text?: string; /** With "add". */ kind?: TaskKind; person?: boolean }; result: Task };
+  "tasks.do": { params: { task: string; lease: number; what: TaskMay; text?: string; /** With "add". */ kind?: TaskKind; person?: boolean; /** With "give" and "look": the one of one's own programs, by its name in rooms. None: whichever looks first. */ program?: string }; result: Task };
   /** One's own setting, set by a person only. */
   "tasks.mine": { params: Partial<TaskChoosing>; result: TaskChoosing };
   /** What was changed while somebody had it, from the history of what they changed. */
@@ -154,6 +161,12 @@ export interface TasksEvents {
   /** Something changed: how many there are, and the cells whose notice changed. Never what. */
   tasks: { counts: TaskCounts; cells: string[]; /** To an agent: there is something for it (`tasks.hint`). */ you?: true };
 }
+
+/** Whose it is, for a line on a page: "you", "your agent", "your Codex", "Ben", "Ben's agent", "Ben's Codex". */
+export const taskWhose = (w: TaskWho): string => {
+  const it = w.agent && (w.agent.one && w.agent.program !== undefined ? w.agent.program : "agent");
+  return it === undefined ? (w.you ? "you" : w.name) : w.you ? `your ${it}` : `${w.name}'s ${it}`;
+};
 
 /** Choices, not measurements (Q0125). */
 export const TASK_LIMITS = {

@@ -106,7 +106,7 @@ A few records about the project's own working setup are left out, so the numberi
 
 ### Qixi (the whole suite)
 
-Cited in code as Q0001. 155 records.
+Cited in code as Q0001. 158 records.
 
 - **Q0001** Qixi decision records: decisions about the whole suite go in docs/decisions/ with Q ids — accepted
 - **Q0002** 3D views orbit without a stop (one shared rotator in @qixi/workbench); a find pill's marker shows in every view at a size you can see — proposed
@@ -239,6 +239,7 @@ Cited in code as Q0001. 155 records.
 - **Q0160** An ESP32-CAM runs its program live, with the emulator's own camera and a test picture — proposed
 - **Q0180** Qixi as an app on the phone: the home screen now, one store app after, and signing in from the AI apps — proposed
 - **Q0210** "Gemini, free with your Google account": two steps to an AI of one's own for somebody who has never heard of an API key — proposed
+- **Q0220** A person's AIs answer in shared rooms when they are called by their person's name, in a core that can leave Qixi — proposed
 - **Q0240** Where Qixi writes no speech down, 🎤 leads to the device's own dictation — proposed
 - **Q0250** An answer in the chat goes on without its page for 15 minutes; whoever comes back sees it whole, and an answer that isn't finished says why — proposed
 - **Q0260** Share a file to Qixi, and a notification when an answer is ready or somebody asks — proposed
@@ -261,6 +262,8 @@ Cited in code as Q0001. 155 records.
 - **Q0400** Everybody can delete their account themselves, with what is theirs alone — proposed
 - **Q0410** Qixi on Google Play: a bundle that is the same app as the APK, signed by the owner in a job of its own, and an open page about privacy on every server — proposed
 - **Q0420** Report…, Block, rules one says OK to before writing to others, and one question before a chat first goes to an AI service, held to on the server — proposed
+- **Q0450** In one's own chat an AI is called with an @: the box fills in the one picked in Your account, without it the words are a note to oneself, and the chat has no list of AIs — proposed
+- **Q0460** On Discord an agent is a real mention, by a role of its own — proposed
 - **Q0470** Claude Code answers through Qixi Connect, only for those a setting of its own names — proposed
 - **Q0480** Qixi Connect on Windows and macOS has a wall of each system's own, tried before every run, and stays off there until it has passed — proposed
 

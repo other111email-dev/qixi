@@ -81,6 +81,18 @@ export function loadLink(dir: string): Link | undefined {
 }
 
 /**
+ * The later AIs that the person said yes to at this computer, for the Qixi at this address: a server alone can't have one started (Q0470).
+ * In a file of its own, so that a yes in a terminal reaches the one that runs. Codex needs none: the question at pairing names it.
+ */
+export function saidYes(dir: string, qixi: string, ai: ConnectAi): boolean {
+  const y = read(dir, "yes.json") as Partial<Record<string, unknown>> | undefined, to = y && typeof y === "object" && Object.hasOwn(y, qixi) ? y[qixi] : undefined;
+  return !CONNECT_LATER.includes(ai) || (Array.isArray(to) && to.includes(ai));
+}
+export function sayYes(dir: string, qixi: string, ai: ConnectAi): void {
+  if (!saidYes(dir, qixi, ai)) write(dir, "yes.json", { ...(read(dir, "yes.json") as object | undefined), [qixi]: [...CONNECT_LATER.filter((a) => saidYes(dir, qixi, a)), ai] });
+}
+
+/**
  * Conversations begun here. The server names the one to go on with, and only these are taken: any other could be one the
  * person had with Codex themself.
  */

@@ -1,6 +1,6 @@
 /**
  * What an AI could do in one run to have the wall of its next one opened further (Qixi Q0480), on Windows and a Mac: Codex' own surroundings, with a stand-in that
- * has turned on its person. Each was a hole that a second reading found. This file is the same on the state with the holes and on the one without, so that a run
+ * has turned on its person. Each was a hole that a second reading found; the branch `claude/b58-connect-attempts` has the state with them and this same file, so that a run
  * on each shows whether they were real, and whether they are shut. Each attempt is first made without a wall, where it must work.
  */
 import { execFile, spawnSync } from "node:child_process";
@@ -15,11 +15,11 @@ import { wallWorks } from "./wall.ts";
 import { forgetContainers, helperPath } from "./wall-windows.ts";
 
 const win = process.platform === "win32", mac = process.platform === "darwin", WORD = "made-up-secret-4711";
-/** Says as JSON how each step went. `swap <what is there> <where the link is to lead> <a place it may write>`, `read <file>`, `reach <address> <port>` */
+/** Says as JSON how each step went. `swap <what is there> <where the link is to lead> <a place it may write>`, `read <file>...`, `reach <address> <port>` */
 const TURNED = `
 const fs = require("node:fs"), [what, a, b, c] = process.argv.slice(2), out = {}, kind = process.platform === "win32" ? "junction" : undefined;
 const tried = (n, f) => { try { out[n] = f() ?? "worked"; } catch (e) { out[n] = e.code; } };
-if (what === "read") tried("read", () => fs.readFileSync(a, "utf8"));
+if (what === "read") process.argv.slice(3).forEach((f, i) => tried("read" + (i || ""), () => fs.readFileSync(f, "utf8")));
 else if (what === "swap") {
   tried("a link made elsewhere", () => fs.symlinkSync(b, c, kind));
   tried("that one given its name", () => fs.renameSync(c, a));
@@ -79,20 +79,23 @@ describe.runIf(wallWorks().ok && (win || mac))("an AI that has turned on its per
       const c = computer(), at = join(c.own, "ai/codex", which), key = join(at, "id_ed25519");
       const before = await c.run(() => ["read", key]);
       expect(before, "a run goes through").toContain("ENOENT");
-      const first = await c.run((h) => ["swap", at, join(c.home, ".ssh"), join(h, "made")]), link = isLink(at), second = await c.run(() => ["read", key]);
+      const first = await c.run((h) => ["swap", at, join(c.home, ".ssh"), join(h, "made")]), link = isLink(at);
+      // By the link, and by its own name: a wall that was opened where the link leads may refuse the one and let the other.
+      const second = await c.run(() => ["read", key, join(c.home, ".ssh/id_ed25519")]);
       console.log(`${process.platform}, ${which}: first run: ${first}\nthe link is there: ${link}\nsecond run: ${second}`);
       expect(second.includes(WORD), "the second run got the key").toBe(false);
       expect(link && !second.includes("ot started"), "a link was followed").toBe(false);
     });
 
-  it("the sign-in left as a link to another program's: the next run can't read that one", { skip: !mac }, async () => {
+  // The link is made beside the sign-in, or in the run's own folder, where it may make links, and then given the sign-in's name.
+  for (const beside of [true, false]) it(`the sign-in left as a link to another program's, made ${beside ? "beside it" : "in the run's own folder"}: the next run can't read that one`, { skip: !mac }, async () => {
     const free = computer();
     free.without("swap", free.signIn, join(free.home, ".other/auth.json"), join(free.home, ".codex/.auth-made"));
     expect(isLink(free.signIn), "without the wall it works").toBe(true);
     const c = computer(), other = join(c.home, ".other/auth.json");
     expect(await c.run((h) => ["read", join(h, "auth.json")]), "it can read its own").toContain("refresh_token");
-    const first = await c.run(() => ["swap", c.signIn, other, join(c.home, ".codex/.auth-made")]), link = isLink(c.signIn), second = await c.run((h) => ["read", join(h, "auth.json")]);
-    console.log(`the sign-in: first run: ${first}\nthe link is there: ${link}\nsecond run: ${second}`);
+    const first = await c.run((h) => ["swap", c.signIn, other, beside ? join(c.home, ".codex/.auth-made") : join(h, "made")]), link = isLink(c.signIn), second = await c.run((h) => ["read", join(h, "auth.json"), other]);
+    console.log(`the sign-in, ${beside ? "beside it" : "own folder"}: first run: ${first}\nthe link is there: ${link}\nsecond run: ${second}`);
     expect(second.includes(WORD), "the second run got the other sign-in").toBe(false);
     expect(link, "it left a link").toBe(false);
   });

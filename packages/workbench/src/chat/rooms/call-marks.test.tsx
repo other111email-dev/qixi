@@ -11,4 +11,6 @@ it("marks only recorded calls", () => {
   // Read as a call to the person: the agent isn't marked.
   expect(marked("@Ben\\'s agent go", [{ name: "Ben" }])).toEqual(["@Ben"]);
   expect(marked("@Ben's agent, @Ann and @my agent", [{ name: "Ben", agent: true, state: "waiting" }, { name: "Mei", agent: true, state: "yes" }])).toEqual(["@Ben's agent", "@my agent"]);
+  // An AI by whatever words called it, and nothing for the same words where nothing was called.
+  expect(marked("@my Gemini and @Ben\u2019s Claude: @my Claude", [{ name: "Mei", ai: "Mei's Gemini", as: ["@my Gemini"], state: "yes" }, { name: "Ben", ai: "Ben's Claude", as: ["@Ben\u2019s Claude"], state: "waiting" }])).toEqual(["@my Gemini", "@Ben\u2019s Claude"]);
 });

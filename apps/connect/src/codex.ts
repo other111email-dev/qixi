@@ -18,7 +18,7 @@ import { CONNECT_LIMITS } from "../../../packages/core/src/connect-protocol.ts";
 import { ABOUT, blocks, faultOf, findProgram, isScript, json, plain, type Agent, type Answer, type Ask, type Host, type Look, type QixiAccess } from "./agent.ts";
 import { away, clearUpAway, noCopy, ON_LINUX, ON_WINDOWS } from "./elsewhere.ts";
 import { holdPlaces, type Hold } from "./placeholders.ts";
-import { agentEnv, runInWall } from "./run.ts";
+import { agentEnv, runInWall, wallSays } from "./run.ts";
 import type { Place, Wall } from "./wall.ts";
 
 const KEY_ENV = "QIXI_CONNECT_KEY";
@@ -56,7 +56,8 @@ const COVER_FILES: Record<string, string> = { "config.toml": "", "AGENTS.md": ""
 const MODELS = "models_cache.json";
 /** One that Codex reads without a complaint and passes over: too old, and of no version (codex-rs/models-manager/src/cache.rs, `load_fresh_file`). */
 const NO_MODELS = '{"fetched_at":"1970-01-01T00:00:00Z","models":[]}';
-const COVER_FOLDERS = ["rules", "skills", "prompts", "plugins", "memories", "agents"];
+/** `packages`: where OpenAI's installer keeps Codex itself. It is only read inside, and where there is none, none can be made. */
+const COVER_FOLDERS = ["rules", "skills", "prompts", "plugins", "memories", "agents", "packages"];
 /**
  * "Code mode": for most of its models Codex 0.180.0 gives the AI two tools, in which it writes a small JavaScript that
  * calls the others (`tool_mode` in codex-rs/models-manager/models.json; it goes before `features.code_mode`). The events
@@ -148,17 +149,38 @@ async function room(host: Host, program: string): Promise<Room | undefined> {
   if (!existsSync(join(own, MODELS))) writeFileSync(join(own, MODELS), NO_MODELS, { mode: 0o600 });
   for (const [name, what] of Object.entries(COVER_FILES)) writeFileSync(join(own, `cover-${name}`), what, { mode: 0o600 });
   const helper = helperOf(program, host);
+  const was = new Set(readdirSync(real));
   // "sessions" is where ours is laid over.
   const hold = await holdPlaces(real, own, { ...COVER_FILES, [MODELS]: NO_MODELS }, [...COVER_FOLDERS, "sessions"]);
   try {
     const wall = wallOf(host, program, helper, real, own, at);
-    if (wall) return { wall, env: agentEnv(host.home, { CODEX_HOME: at, CODEX_SQLITE_HOME: "/ai/state" }), inside: hold.inside, leave: hold.release, run: ["/ai/codex"], empty: "/ai/empty" };
+    const leave = async () => {
+      await hold.release();
+      tellNew(host, real, was);
+    };
+    if (wall) return { wall, env: agentEnv(host.home, { CODEX_HOME: at, CODEX_SQLITE_HOME: "/ai/state" }), inside: hold.inside, leave, run: ["/ai/codex"], empty: "/ai/empty" };
   } catch (e) {
     await hold.release();
     throw e;
   }
   await hold.release();
   return undefined;
+}
+/**
+ * The names covered above are those that Codex 0.180.0 reads as orders. Another one made inside stays, since the person's own Codex, which may be open, makes
+ * new ones too and nothing tells whose it is. So it isn't taken away but said, once.
+ */
+const told = new Set<string>();
+function tellNew(host: Host, real: string, was: Set<string>) {
+  let all: string[];
+  try {
+    all = readdirSync(real);
+  } catch {
+    return; // Only a word to the person: the answer stands.
+  }
+  const now = all.filter((n) => !was.has(n) && !KEEP.has(n) && !Object.hasOwn(COVER_FILES, n) && !COVER_FOLDERS.includes(n) && n !== MODELS && !told.has(join(real, n)));
+  for (const n of now) told.add(join(real, n));
+  if (now.length) host.tell?.(`New in Codex's folder since this message, made by it or by your own Codex: ${plain(now.slice(0, 5).join(", "), [])}${now.length > 5 ? ", …" : ""}.`);
 }
 /** What is seen inside; undefined: something there can't be covered up. */
 function wallOf(host: Host, program: string, helper: string | undefined, real: string, own: string, at: string): Wall | undefined {
@@ -236,13 +258,14 @@ const notStarted = (version: string | undefined, wrong: string) =>
   `Codex ${version ?? "(version unknown)"} wasn't started: ${wrong}. Qixi Connect knows Codex ${LIST_FROM}; copy a new line in Qixi to get the newest Qixi Connect, or use that Codex.`;
 
 /** The version, and whether its switches hold. */
-async function checked(r: Pick<Room, "wall" | "env" | "inside" | "run">, settings: string[], withQixi: boolean, signal?: AbortSignal): Promise<{ version?: string; wrong?: string }> {
+async function checked(r: Pick<Room, "wall" | "env" | "inside" | "run">, settings: string[], withQixi: boolean, signal?: AbortSignal): Promise<{ version?: string; wrong?: string; shut?: string }> {
   const go = async (args: string[]) => {
     const said: string[] = [];
     const e = await runInWall({ ...r, command: [...r.run, ...args], ms: 20_000, ...(signal && { signal }), line: (l) => void said.push(l) });
-    return { ok: e.why === "exit" && e.code === 0, said: said.join("\n") };
+    return { ok: e.why === "exit" && e.code === 0, said: said.join("\n"), shut: wallSays(e) };
   };
-  const version = /(\d+\.\d+[\w.-]*)/.exec((await go(["--version"])).said)?.[1];
+  const first = await go(["--version"]), version = /(\d+\.\d+[\w.-]*)/.exec(first.said)?.[1];
+  if (first.shut) return { wrong: first.shut, shut: first.shut };
   const features = await go([...settings, "features", "list"]), servers = await go([...settings, "mcp", "list", "--json"]);
   const wrong = features.ok && servers.ok ? wrongSwitches(features.said, servers.said, withQixi, version) : "it doesn't say what it has switched on";
   return { ...(version && { version }), ...(wrong && { wrong: notStarted(version, wrong) }) };
@@ -272,8 +295,8 @@ export const codex: Agent = {
     }
     if (!r) return { ...base, state: "signedOut" };
     try {
-      const { version, wrong } = await checked(r, codexSettings(), false);
-      if (!version) return { ...base, state: "missing", off: "Codex is there but doesn't start." };
+      const { version, wrong, shut } = await checked(r, codexSettings(), false);
+      if (!version) return { ...base, state: "missing", off: shut ?? "Codex is there but doesn't start." };
       const signed = await runInWall({ ...r, command: [...r.run, ...codexSettings(), "login", "status"], ms: 20_000 });
       return { ...base, version, state: signed.why === "exit" && signed.code === 0 ? "ready" : "signedOut", ...((m) => (m ? { model: m } : {}))(modelIn(sessionsOf(host))), ...(wrong && { off: wrong }) };
     } finally {

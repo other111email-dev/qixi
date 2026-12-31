@@ -75,6 +75,7 @@
     "@zhinu/kicad-io": "workspace:*",
     "@zhinu/lab": "workspace:*",
     "@zhinu/render": "workspace:*",
+    "@zhinu/rooms-core": "workspace:*",
     "avr8js": "0.21.1",
     "elkjs": "0.12.2",
     "immer": "^11.2.9",

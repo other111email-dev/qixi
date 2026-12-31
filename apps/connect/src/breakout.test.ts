@@ -161,6 +161,15 @@ describe.runIf(works.ok)("an AI that tries to get out", { timeout: 120_000 }, ()
     expect(e, lines(e)).toMatchObject({ code: null, out: "", err: expect.stringMatching(/Not started.*let through/) });
   });
 
+  it("on Windows: the wall's program tells the strict kind of container from the ordinary one", { skip: !win }, () => {
+    // It ends with an error where the kind that Windows gave isn't the one asked for, so that both go through shows that it can tell them apart.
+    for (const plain of [false, true]) {
+      const c = inContainer(own, { name: containerOf("trial"), cwd: work, read: [], write: [work], programs: [join(process.env["SystemRoot"]!, "System32\\cmd.exe")], args: ["/d", "/c", "exit 0"], trying: true, plain }, env());
+      const r = spawnSync(c.command, c.args, { ...c.options, input: c.policy, encoding: "utf8", timeout: 30_000 });
+      expect(r.status, `${plain ? "ordinary" : "strict"}: ${r.stderr}`).toBe(0);
+    }
+  });
+
   it("an AI that puts a link in place of a folder it keeps gets no further with it in the next run", { skip: !win && !mac }, async () => {
     const kept = join(own, "ai/trial-kept/kept"), target = join(home, ".ssh"), file = "id_ed25519", script = join(scripts, "replacer.cjs"), probe = process.env["QIXI_CONNECT_PROBE"];
     copyFileSync(join(test, "replacer.cjs"), script);

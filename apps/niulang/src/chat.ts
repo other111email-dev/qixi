@@ -7,7 +7,7 @@
 import { type ChatHost, type ChatRoomsHost, createChatStore, type SafetyClient, type SlashCommand } from "@qixi/workbench";
 import type { NiulangCall } from "@niulang/kb/tools";
 import { CHAT_LIST_VERSION } from "@zhinu/core";
-import type { ChatAgentState, ChatAttachment, ChatEvent, ChatExchange, ChatList, ChatStatus, ChatSummary, ClaudeCodeMode, PermissionAnswer } from "@zhinu/core";
+import type { AiChoice, ChatAgentState, ChatAttachment, ChatEvent, ChatExchange, ChatList, ChatStatus, ChatSummary, ClaudeCodeMode, PermissionAnswer } from "@zhinu/core";
 
 /** The conversation, outside the panel (closing the chat keeps it). */
 export const chatStore = createChatStore();
@@ -95,7 +95,8 @@ export function niulangCommands(c: CommandContext): SlashCommand[] {
 
 /** What the host needs of a session client (any `SessionClient` with Zhinü's chat methods). */
 export interface ChatClient {
-  call(method: "chat.send", params: { text: string; attachments?: ChatAttachment[]; ask?: string }): Promise<null>;
+  call(method: "chat.send", params: { text: string; attachments?: ChatAttachment[]; ask?: string; ai?: AiChoice; called?: string }): Promise<null>;
+  call(method: "chat.note", params: { text: string; attachments?: ChatAttachment[]; ask?: string }): Promise<ChatExchange>;
   call(method: "chat.history", params: { ask?: string }): Promise<ChatExchange[]>;
   call(method: "chat.now", params: { ask?: string; have?: string }): Promise<{ arrived?: boolean; goesOnMs?: number }>;
   call(method: "chat.list", params: { query?: string; chatIndex?: number }): Promise<ChatList>;
@@ -120,7 +121,8 @@ export function niulangChatHost(client: ChatClient, live: { current: { commands:
     connection: client,
     ...(safety ? { safety } : {}),
     status: () => chatReady(live.current.status),
-    send: (text, attachments, focus, ask) => client.call("chat.send", { text, ...(attachments.length ? { attachments } : {}), ...(focus ? { focus } : {}), ...(ask ? { ask } : {}) }).then(() => undefined),
+    send: (text, attachments, focus, ask, to) => client.call("chat.send", { text, ...(attachments.length ? { attachments } : {}), ...(focus ? { focus } : {}), ...(ask ? { ask } : {}), ...to }).then(() => undefined),
+    note: (text, attachments, focus, ask) => client.call("chat.note", { text, ...(attachments.length ? { attachments } : {}), ...(focus ? { focus } : {}), ...(ask ? { ask } : {}) }),
     onEvent: (fn) => client.on("chat", fn),
     // After the session has been told what is open (state.tsx viewSettled): the chat is the open item's. A microtask
     // first: the chat's effect runs before the state's (child before parent), so its view.set isn't sent yet.

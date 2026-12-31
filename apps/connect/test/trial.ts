@@ -113,6 +113,9 @@ async function type(program: string, args: string[], answers: [string, string][]
   };
   p.stdin.on("error", () => {});
   p.stdout.on("data", hear);
+  // The stand-in is signed in, so where setup goes on waiting for it, no waiting will help: the wall refused it, say.
+  let vain: NodeJS.Timeout | undefined;
+  p.stdout.on("data", () => { if (!vain && /This goes on by itself when it is ready/.test(text)) vain = setTimeout(() => ((text += "\n(it waits for an AI that is there already, and was ended)"), p.kill("SIGKILL")), 15_000); });
   p.stderr.on("data", hear);
   p.on("error", (e) => (text += e.message));
   if (!answers.length) p.stdin.end();
@@ -120,6 +123,7 @@ async function type(program: string, args: string[], answers: [string, string][]
   // "exit", not "close": what it left running may hold on to its output.
   const code = await new Promise<number | null>((r) => (p.on("exit", r), p.on("error", () => r(-1))));
   clearTimeout(timer);
+  clearTimeout(vain);
   await wait(300);
   return { code, text };
 }
@@ -150,6 +154,7 @@ try {
     set = win ? await type("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", byItself], yes, line) : await type("/bin/sh", [join(files, "setup.sh")], yes, line);
     check("the setup file by itself, without the line around it", /Ready\./.test(set.text), set.text);
   }
+  if (!/Ready\./.test(set.text)) throw new Error("Without an AI that is ready there is nothing more to try, so the rest was left out.");
   check("Codex was found and is signed in", /Codex 0\.180\.0: ready/.test(set.text), set.text);
   if (fetchNode) check("Node.js was fetched, and its checksum was right", node() !== process.execPath, set.text);
   check("it is in the list of what starts at sign-in", atSignIn());
@@ -209,7 +214,7 @@ try {
     .filter((f) => !win || !/^(AppData|AppData.Roaming|Microsoft.Windows|Microsoft.Windows.Caches(.[^\\]*)?)$/.test(f));
   check("all of it is gone, and the person's own files are as they were", !existsSync(own) && !extra.length && before[0]!.every((f) => existsSync(join(home, f))) && readFileSync(join(home, ".codex/config.toml"), "utf8") === "mine", extra.join("\n"));
 } catch (e) {
-  check("the trial itself went through", false, String((e as Error).stack));
+  check("the trial itself went through", false, (e as Error).message.startsWith("Without an AI") ? (e as Error).message : String((e as Error).stack));
 } finally {
   // Whatever went wrong above, nothing stays.
   if (atSignIn()) {

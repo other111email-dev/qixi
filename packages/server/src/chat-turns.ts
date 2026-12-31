@@ -8,7 +8,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { isOf, type Named } from "./access/store.ts";
 import { join } from "node:path";
-import type { ChatAttachment, ChatEvent, SavedAttachment } from "@zhinu/core";
+import type { AiChoice, ChatAttachment, ChatEvent, SavedAttachment } from "@zhinu/core";
 import { z } from "zod";
 
 /**
@@ -71,6 +71,9 @@ export interface Turn {
   /** Where it was asked (placeKey), for a page that comes with nothing chosen. */
   place: string | undefined;
   question: string;
+  /** The AI it was put to with an @, as it was called (Q0450). */
+  called?: string;
+  calledAi?: AiChoice;
   /** What was shown with it: the pictures themselves while it runs, then where they are. */
   attachments: ChatAttachment[];
   saved?: SavedAttachment[];

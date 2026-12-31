@@ -10,6 +10,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { type Actor, connectSession } from "@zhinu/core";
 import { openFilesWindow, showWorkspace } from "./workspace.ts";
 import { HAS_ECC83_BOARD, NO_ECC83_BOARD } from "../standalone.ts";
+import { ask } from "../ask.ts";
 
 const PORT = Number(process.env.NIULANG_E2E_PORT ?? 5203);
 const RPC = `ws://localhost:${PORT}/rpc`;
@@ -90,7 +91,7 @@ test("Niulang chat: /fit with no model, then a scripted model answers fit and P5
     await form.getByPlaceholder("http://localhost:11434/v1").fill(model.url);
     await form.getByRole("button", { name: "Save" }).click();
     await expect(chat.locator(".chat-model")).toHaveText("scripted"); // the model sits under the box (D0444)
-    await box.fill("does the board fit, and what's on the other side of P5?");
+    await box.fill(ask("does the board fit, and what's on the other side of P5?"));
     await box.press("Enter");
     const answer = chat.locator(".msg-ai").last();
     await expect(answer).toContainText("From the tools:", { timeout: 30_000 });
@@ -291,7 +292,7 @@ test("Niulang talk while drawing: releasing the talk key sends the words, the ch
 
     // Talking again with nothing new drawn: the words alone (the arrow went already).
     await page.evaluate(() => (window as unknown as { qixiTalkTest: { start(): Promise<void>; release(t: string): Promise<void> } }).qixiTalkTest.start().then(() => (window as unknown as { qixiTalkTest: { release(t: string): Promise<void> } }).qixiTalkTest.release("and deeper")));
-    await expect(chat.locator(".msg-user").last()).toHaveText("🎤 and deeper");
+    await expect(chat.locator(".msg-user").last()).toHaveText("@scripted 🎤 and deeper");
     await page.getByRole("button", { name: "Done" }).click();
   } finally {
     await c.call("chat.reset", {}).catch(() => undefined);

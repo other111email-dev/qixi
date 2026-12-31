@@ -48,6 +48,8 @@ import { Reports } from "../safety/reports.ts";
 import { SafetyOfKb, SafetyStore } from "../safety/store.ts";
 import { AccessStore, DEVICE_DAYS, IDLE_DAYS, type Named } from "./store.ts";
 
+/** One text for no key, a wrong one and one that ended: whether a key ever was one isn't said. An agent passes it on to its person, so it says what they can do. */
+const NO_KEY = "Refused: this address is for a program with a key, and this key is missing, wrong or has ended. Trying again with it doesn't help. Tell your person: they make a new one in Qixi, in Your account, Add an AI\n";
 const CODE_OVER = "This code doesn't work: it was used, is older than 15 minutes, or a newer one was made. Copy a new line in Qixi";
 
 /** Who a request or connection is from. */
@@ -126,12 +128,14 @@ export class Gate {
 
   /** `endpoints`: a made-up service's, for tests. */
   /** `behind`: a process that has a front before it, which has the services' settings and people's accounts. */
+  readonly behind: boolean;
   constructor(o: { signIn?: boolean; store?: AccessStore; server?: ServerMode | undefined; endpoints?: Endpoints; behind?: true } = {}) {
     if (o.server && o.signIn === false) throw new Error("A Qixi server never runs without sign-in (QIXI_SERVER=1, Q0059)");
     this.server = o.server;
     this.signIn = !!o.signIn || !!o.server;
     this.store = o.store ?? new AccessStore();
     this.with = o.behind || !o.server ? undefined : new SignInWith({ origin: o.server.origin, settings: new ServiceSettings(this.store.dir), now: this.store.now, ...(o.endpoints ? { endpoints: o.endpoints } : {}) });
+    this.behind = !!o.behind;
     if (!o.behind) backFromOlder(this.store.dir);
     this.safety = o.behind ? new SafetyOfKb() : new SafetyStore(this.store.dir, this.store.now);
     this.reports = o.behind || !this.signIn ? undefined : new Reports(this.store.dir, this.store.now);
@@ -540,12 +544,12 @@ export class Gate {
       return true;
     }
     // Open to anybody, as the app stores ask (Q0410): the program's words, this server's public name and what its owner wrote for it.
-    if (!rebound && path === PRIVACY_PATH && (req.method === "GET" || req.method === "HEAD") && (this.signIn || isLocal(req) || encrypted(req))) {
+    if (!rebound && !this.server?.rulesLater && path === PRIVACY_PATH && (req.method === "GET" || req.method === "HEAD") && (this.signIn || isLocal(req) || encrypted(req))) {
       this.html(res, 200, (nonce) => privacyPage({ nonce, operator: this.server?.operator, host: this.server?.host, deletes: this.signIn && !!this.store.several }));
       return true;
     }
     // The same for the rules (Q0420), where people sign in: elsewhere nobody writes to others.
-    if (!rebound && this.signIn && path === TERMS_PATH && (req.method === "GET" || req.method === "HEAD")) {
+    if (!rebound && !this.server?.rulesLater && this.signIn && path === TERMS_PATH && (req.method === "GET" || req.method === "HEAD")) {
       this.html(res, 200, (nonce) => termsPage({ nonce, operator: this.server?.operator, host: this.server?.host }));
       return true;
     }
@@ -579,7 +583,7 @@ export class Gate {
     // Programs of people's own (Q0081): the one address they have, and nothing else with their key.
     if (path === "/mcp" && this.programs) {
       if (access?.via === "key") this.programs(req, res, access);
-      else this.text(res, 401, "Refused: this address is for a program with a key. Make one in Qixi: Your account, Add an AI, Set it up by hand\n");
+      else this.text(res, 401, NO_KEY);
       return true;
     }
     if (access?.via === "key") {
@@ -743,7 +747,7 @@ export class Gate {
     res.end(page(nonce));
   }
   private page(res: ServerResponse, status: number, form: boolean, leaving?: string) {
-    this.html(res, status, (nonce) => signInPage({ nonce, form, ...(leaving ? { leaving } : {}), services: this.services(), asking: this.store.asking(), anyone: !!this.store.anyone() }));
+    this.html(res, status, (nonce) => signInPage({ nonce, form, ...(leaving ? { leaving } : {}), services: this.services(), asking: this.store.asking(), anyone: !!this.store.anyone(), ...(this.server?.rulesLater ? { rulesLater: true as const } : {}) }));
   }
   private deviceCookie(req: IncomingMessage, r: { token: string; days?: number }): string {
     return `${this.cookieName(req)}=${r.token}; Path=/${this.https(req) ? "; Secure" : ""}; HttpOnly; SameSite=Strict${r.days ? `; Max-Age=${r.days * 86400}` : ""}`;

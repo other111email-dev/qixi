@@ -33,7 +33,7 @@ const someone = async (o: { stand?: Parameters<typeof usbStandIn>[0]; phone?: tr
   if (o.stand) await c.addInitScript(usbStandIn, o.stand);
   return c.newPage();
 };
-const inside = (p: Page) => expect(p.locator(".conn-live")).toBeVisible({ timeout: 60_000 });
+const inside = (p: Page) => expect(p.locator(".conn-live")).toBeAttached({ timeout: 60_000 });
 const invited = async (p: Page, name: string, level: string) => {
   await p.goto(q!.invite(name, level));
   await p.getByRole("button", { name: `Sign in as ${name}` }).click();

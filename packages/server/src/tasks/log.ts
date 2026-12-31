@@ -5,10 +5,14 @@
 import type { Actor, TaskChange, TaskCheck, TaskKind, TaskLink, TaskState } from "@zhinu/core";
 import { sameWhom, type Whom, whomKey } from "../rooms/store.ts";
 
-/** Somebody, or (`agent`) their agent; `program`: what was connected. */
+/**
+ * Somebody, or (`agent`) their agent; `program`: what was connected. `programId`: which of their programs it is (rooms/program-name.ts);
+ * of who has a task, or is asked about one, it says that it is this one's alone. An older Qixi doesn't know it, and lets any of theirs do it.
+ */
 export interface Doer extends Whom {
   agent?: true;
   program?: string;
+  programId?: string;
 }
 interface Base {
   task: string;
@@ -78,12 +82,16 @@ export interface KeptTask {
 
 export const sameDoer = (a: Doer | undefined, b: Doer | undefined): boolean => sameWhom(a, b) && !a!.agent === !b!.agent;
 export const doerKey = (d: Doer): string => `${d.agent ? "agent " : ""}${whomKey(d)}`;
+/** Whether what is for `to` is for this one: for a program that was named only that one, else anybody's agent as before. */
+export const isFor = (to: Doer | undefined, d: Doer): boolean => sameDoer(to, d) && (to!.programId === undefined || to!.programId === d.programId);
+/** Whether who was asked here has said it. */
+export const answered = (t: Pick<KeptTask, "opinions">, asked: Doer): boolean => t.opinions.some((o) => isFor(asked, o.by));
 const DAY = 24 * 3600_000;
 
 const str = (x: unknown): x is string => typeof x === "string";
 const num = (x: unknown) => Number.isSafeInteger(x);
 const isObject = (x: unknown): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x);
-const isDoer = (x: unknown) => isObject(x) && str(x.name) && (x.person === undefined || str(x.person)) && (x.program === undefined || str(x.program));
+const isDoer = (x: unknown) => isObject(x) && str(x.name) && (x.person === undefined || str(x.person)) && (x.program === undefined || str(x.program)) && (x.programId === undefined || str(x.programId));
 const isLink = (x: unknown) => isObject(x) && str(x.kind) && str(x.id) && str(x.label) && (x.part === undefined || str(x.part));
 const every = (x: unknown, is: (y: unknown) => boolean) => Array.isArray(x) && x.every(is);
 const FITS: Record<TaskEvent["did"], (e: Record<string, unknown>) => boolean> = {
@@ -131,11 +139,13 @@ function apply(t: KeptTask | undefined, e: TaskEvent): KeptTask | undefined {
       break;
     case "taken":
       span(t, e.at, e.holder);
-      Object.assign(t, { state: "work", lease: e.lease, holder: { ...e.holder, since: e.at, ...(e.self ? { self: true } : {}), ...(e.holder.program !== undefined ? { heard: e.at } : {}) } });
+      Object.assign(t, { state: "work", lease: e.lease, holder: { ...e.holder, since: e.at, ...(e.self ? { self: true } : {}), ...(e.self ? { heard: e.at } : {}) } });
       break;
     case "started":
     case "heard":
-      if (t.holder && e.lease === t.lease) Object.assign(t.holder, { program: e.program, heard: e.at });
+      // One that was given by name stays that one's.
+      if (t.holder && e.lease === t.lease) Object.assign(t.holder, { ...(t.holder.programId === undefined ? { program: e.program } : {}), heard: e.at });
+      if (e.did === "started" && e.by?.programId !== undefined && e.lease === t.lease && t.spans.length) t.spans.at(-1)!.by.programId ??= e.by.programId;
       return t; // a sign of life moves nothing
     case "changed":
       if (e.lease === t.lease && t.state === "work") {
@@ -157,10 +167,10 @@ function apply(t: KeptTask | undefined, e: TaskEvent): KeptTask | undefined {
       if (e.on === t.lease && t.state !== "work") Object.assign(t, { checks: e.checks, changes: e.changes });
       return t;
     case "asked":
-      if (!t.asked.some((x) => sameDoer(x, e.who))) t.asked.push(e.who);
+      if (!t.asked.some((x) => sameDoer(x, e.who) && x.programId === e.who.programId)) t.asked.push(e.who);
       break;
     case "opinion":
-      if (e.by) t.opinions = [...t.opinions.filter((o) => !sameDoer(o.by, e.by)), { by: e.by, at: e.at, good: e.good, text: e.text }];
+      if (e.by) t.opinions = [...t.opinions.filter((o) => !isFor(o.by, e.by!)), { by: e.by, at: e.at, good: e.good, text: e.text }];
       break;
     case "accepted":
       if (e.by) Object.assign(t, { state: "done", accepted: { by: e.by, at: e.at } });
@@ -170,8 +180,8 @@ function apply(t: KeptTask | undefined, e: TaskEvent): KeptTask | undefined {
       span(t, e.at, t.holder);
       Object.assign(t, { state: "work", lease: e.lease, back: { by: e.by, at: e.at, text: e.text } });
       for (const k of ["heard", "waits", "self"] as const) delete t.holder[k];
-      // The program too: another of the same person's may go on.
-      if (t.holder.agent) delete t.holder.program;
+      // The program too, unless it was given by name: another of the same person's may go on.
+      if (t.holder.agent && t.holder.programId === undefined) delete t.holder.program;
       Object.assign(t.holder, { since: e.at, ...(e.waits ? { waits: true } : {}), ...(e.self ? { self: true } : {}) });
       break;
     case "freed":
@@ -192,7 +202,7 @@ function span(t: KeptTask, at: string, next?: Doer): void {
   if (last && last.to === undefined) last.to = at;
   if (next) t.spans.push({ by: plain(next), from: at });
 }
-const plain = (d: Doer): Doer => ({ name: d.name, ...(d.person !== undefined ? { person: d.person } : {}), ...(d.agent ? { agent: true } : {}) });
+const plain = (d: Doer): Doer => ({ name: d.name, ...(d.person !== undefined ? { person: d.person } : {}), ...(d.agent ? { agent: true } : {}), ...(d.programId !== undefined ? { programId: d.programId, ...(d.program !== undefined ? { program: d.program } : {}) } : {}) });
 
 /** All tasks of one list, in memory, and what is asked of them often without going through all. */
 export class TaskBook {

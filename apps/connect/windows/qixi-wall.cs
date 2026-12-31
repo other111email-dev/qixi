@@ -431,18 +431,47 @@ static class QixiWall
         bool inside;
         if (!IsProcessInJob(process, job, out inside) || !inside) throw new Exception("the AI isn't in its bounds");
         IntPtr token;
-        if (!OpenProcessToken(process, 8, out token)) throw Bad("the AI's rights can't be read");
+        if (!OpenProcessToken(process, 0xA, out token)) throw Bad("the AI's rights can't be read");
         try
         {
             IntPtr b = Marshal.AllocHGlobal(256);
             int n;
             if (!GetTokenInformation(token, 29, b, 4, out n) || Marshal.ReadInt32(b) == 0) throw new Exception("the AI isn't in a container");
             if (!GetTokenInformation(token, 31, b, 256, out n) || Marshal.ReadIntPtr(b) == IntPtr.Zero || !new SecurityIdentifier(Marshal.ReadIntPtr(b)).Equals(who)) throw new Exception("the AI isn't in its own container");
-            // TokenIsLessPrivilegedAppContainer: the strict kind. A Windows that can't say so gets no AI.
-            if (strict && (!GetTokenInformation(token, 46, b, 4, out n) || Marshal.ReadInt32(b) == 0)) throw new Exception("the AI isn't in the strict kind of container, or this Windows can't tell");
             Marshal.FreeHGlobal(b);
+            // The strict kind, by what it does: something that is open to everyone and to every ordinary container has to be shut to it. The same thing opened to
+            // this very container has to be open, so that a refusal isn't just a question asked wrongly.
+            if (!MayRead(token, who.Value)) throw new Exception("this Windows doesn't say what is open to the AI's container");
+            if (MayRead(token, "S-1-15-2-1") == strict) throw new Exception(strict ? "the AI isn't in the strict kind of container" : "the AI is in another kind of container than was asked for");
         }
         finally { CloseHandle(token); }
+    }
+
+    /// <summary>
+    /// Whether this process could read a thing that is open to everyone and, of the containers, to this one. Asked of Windows' own access check, since
+    /// TokenIsLessPrivilegedAppContainer (46) wasn't answered with yes for a strict one on GitHub's Windows Server 2022 and 2025 (2026-12-30).
+    /// </summary>
+    static bool MayRead(IntPtr token, string container)
+    {
+        IntPtr asked, thing;
+        if (!DuplicateToken(token, 1, out asked)) throw Bad("the AI's rights can't be read"); // 1: only to ask about it
+        try
+        {
+            if (!ConvertStringSecurityDescriptorToSecurityDescriptor("O:SYG:SYD:(A;;0x1;;;WD)(A;;0x1;;;" + container + ")", 1, out thing, IntPtr.Zero)) throw Bad("the AI's rights can't be read");
+            GENERIC_MAPPING map = new GENERIC_MAPPING();
+            map.Read = 1; map.Write = 2; map.Execute = 4; map.All = 7;
+            IntPtr used = Marshal.AllocHGlobal(1024);
+            int size = 1024;
+            uint granted;
+            bool open;
+            bool told = AccessCheck(thing, asked, 1, ref map, used, ref size, out granted, out open);
+            int error = Marshal.GetLastWin32Error();
+            Marshal.FreeHGlobal(used);
+            LocalFree(thing);
+            if (!told) throw new Exception("this Windows doesn't say what is open to the AI's container (" + error + ")");
+            return open && granted == 1;
+        }
+        finally { CloseHandle(asked); }
     }
 
     // ---------------------------------------------------------------- an AI that comes in several programs
@@ -623,6 +652,7 @@ static class QixiWall
     const uint INFINITE = 0xFFFFFFFF, SYNCHRONIZE = 0x00100000, FILE_FLAG_BACKUP_SEMANTICS = 0x02000000, FILE_FLAG_OPEN_REPARSE_POINT = 0x00200000, WINSTA_ALL = 0x000F037F, DESKTOP_ALL = 0x000F01FF;
 
     [StructLayout(LayoutKind.Sequential)] struct SECURITY_ATTRIBUTES { public int nLength; public IntPtr lpSecurityDescriptor; public int bInheritHandle; }
+    [StructLayout(LayoutKind.Sequential)] struct GENERIC_MAPPING { public uint Read, Write, Execute, All; }
     [StructLayout(LayoutKind.Sequential)] struct SID_AND_ATTRIBUTES { public IntPtr Sid; public uint Attributes; }
     [StructLayout(LayoutKind.Sequential)] struct SECURITY_CAPABILITIES { public IntPtr AppContainerSid; public IntPtr Capabilities; public uint CapabilityCount; public uint Reserved; }
     [StructLayout(LayoutKind.Sequential)] struct PROCESS_INFORMATION { public IntPtr hProcess, hThread; public int dwProcessId, dwThreadId; }
@@ -665,6 +695,9 @@ static class QixiWall
     [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool ConvertStringSecurityDescriptorToSecurityDescriptor(string text, uint revision, out IntPtr descriptor, IntPtr size);
     [DllImport("advapi32.dll", SetLastError = true)] static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
     [DllImport("advapi32.dll", SetLastError = true)] static extern bool GetTokenInformation(IntPtr token, int what, IntPtr buffer, int size, out int needed);
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool DuplicateToken(IntPtr token, int level, out IntPtr copy);
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool AccessCheck(IntPtr descriptor, IntPtr token, uint wanted, ref GENERIC_MAPPING map, IntPtr privileges, ref int size, out uint granted, out bool open);
+    [DllImport("kernel32.dll")] static extern IntPtr LocalFree(IntPtr memory);
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr CreateWindowStation(string name, uint flags, uint access, ref SECURITY_ATTRIBUTES sa);
     [DllImport("user32.dll", SetLastError = true)] static extern bool SetProcessWindowStation(IntPtr station);
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr CreateDesktop(string name, string device, IntPtr mode, uint flags, uint access, ref SECURITY_ATTRIBUTES sa);

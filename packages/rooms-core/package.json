@@ -1,0 +1,16 @@
+{
+  "name": "@zhinu/rooms-core",
+  "version": "0.0.0",
+  "license": "AGPL-3.0-or-later",
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "description": "AI members of a shared room (Qixi Q0220): who is called, whose turn it is, limits, what goes to a model. Portable, imports nothing: no CAD, no session, no web, no Qixi.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  }
+}

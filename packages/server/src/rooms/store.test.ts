@@ -25,12 +25,12 @@ it("a line cut off by a crash loses itself only, and an answer to a call is ther
 it("a room of a newer Qixi, a broken one and a name that is a path are no rooms, and stay as they are", () => {
   const dir = mkdtempSync(join(tmpdir(), "rooms-")), f = new RoomFolder(dir);
   mkdirSync(join(dir, "new"));
-  writeFileSync(join(dir, "new/room.json"), JSON.stringify({ schemaVersion: 3, id: "new", title: "N", history: [] }));
+  writeFileSync(join(dir, "new/room.json"), JSON.stringify({ schemaVersion: 4, id: "new", title: "N", history: [] }));
   mkdirSync(join(dir, "broken"));
   writeFileSync(join(dir, "broken/room.json"), "{");
   for (const id of ["new", "broken", "..", "../new", "New", ""]) expect(f.get(id), id).toBeUndefined();
   expect(f.list()).toEqual([]);
-  expect(JSON.parse(readFileSync(join(dir, "new/room.json"), "utf8")).schemaVersion).toBe(3);
+  expect(JSON.parse(readFileSync(join(dir, "new/room.json"), "utf8")).schemaVersion).toBe(4);
 });
 
 // ---- What the second reader found (2026-12-27) ----------------------------------------------------------------------
@@ -217,4 +217,36 @@ it("a call says whose it is, the same for the person and their agent: each calle
   await h["rooms.write"]({ room: "general", text: "@Ben look" }, v);
   await h["rooms.write"]({ room: "general", text: "@Ben look" }, g);
   expect(from).toEqual([["b", "Ann", "a"], ["b", "Ann's agent", "a"]]);
+});
+
+it("a room with an AI's answer is left alone by a Qixi that doesn't know its version, and is there again after", async () => {
+  // An older Qixi meets version 3 as this one meets 4: the same check, `RoomFolder.get`, with its own list of versions.
+  const dir = mkdtempSync(join(tmpdir(), "rooms-")), at = join(dir, "rooms/general"), h = rooms(dir);
+  await h["rooms.write"]({ room: "general", text: "one" }, b);
+  const r = new RoomFolder(join(dir, "rooms")).get("general")!;
+  r.withAi();
+  r.add(msg("ai", { by: "Claude", person: "ai:1", program: "m", ai: { of: { name: "Ben", person: "b" }, to: "x" } }), []);
+  const files = () => ["room.json", "messages.jsonl"].map((f) => readFileSync(join(at, f), "utf8")), three = files();
+  expect(JSON.parse(three[0]!).schemaVersion).toBe(3);
+  writeFileSync(join(at, "room.json"), three[0]!.replace('"schemaVersion": 3', '"schemaVersion": 4'));
+  const four = files(), old = rooms(dir);
+  expect((await old["rooms.list"]({}, b)).rooms).toEqual([]);
+  expect(await why(() => old["rooms.write"]({ room: "general", text: "two" }, b))).toMatch(/no such room/);
+  expect(files()).toEqual(four);
+  writeFileSync(join(at, "room.json"), three[0]!);
+  expect((await rooms(dir)["rooms.read"]({ room: "general" }, b)).messages.map((m) => m.text)).toEqual(["one", "words ai"]);
+});
+
+it("an AI's answer is kept from an agent while one of the 30 messages it was given is, also when that one is an answer itself", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "rooms-")), r = new RoomFolder(join(dir, "rooms")).draft({ id: "general", title: "General", history: [] }), shown = async () => (await rooms(dir)["rooms.read"]({ room: "general", limit: 200 }, g)).messages.filter((m) => m.ai).map((m) => !m.withheld);
+  const ai = (id: string, to: string) => r.add(msg(id, { by: "Claude", person: "ai:1", program: "m", ai: { of: { name: "Ben", person: "b" }, to } }), []);
+  const ask = (n: number, id: string) => { for (let i = 1; i < n; i++) r.add(msg(`${id}-${i}`, { person: "b" }), []); r.add(msg(id, { person: "b" }), []); };
+  ask(1, "before"), ai("a0", "before");
+  r.add(msg("call", { person: "b", calls: [{ name: "Ann", person: "a", agent: true, state: "waiting" }] }), []);
+  ask(29, "last given"), ai("a1", "last given"); // the call is the first of its 30
+  ask(1, "first not"), ai("a2", "last given-1"), ai("a3", "first not"); // this one was given a1
+  ask(30, "far"), ai("a4", "far");
+  expect(await shown()).toEqual([true, false, false, false, true]);
+  r.decide("call", { name: "Ann", person: "a", state: "yes", by: "Ann", at: "2026-12-29T00:00:00.000Z" });
+  expect(await shown()).toEqual([true, true, true, true, true]);
 });

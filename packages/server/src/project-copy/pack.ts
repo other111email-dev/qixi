@@ -7,7 +7,7 @@ import {
 } from "@zhinu/core";
 import { CELL_PRODUCTION_DIR, CHAT_DIR, type ChatCellRef, CHAT_INK_DIR, KB_CONFIG_PATH, libraryCellFolder, readKbConfig, TECHNOLOGIES_DIR } from "@zhinu/kb";
 import { type CellEntry, cellIndex, findCellByRef, listProjects } from "@zhinu/kb-host";
-import { readExchanges, readIndex } from "../chat-folder.ts";
+import { readExchanges, readIndex, shownIn } from "../chat-folder.ts";
 import { isOf, type Named } from "../access/store.ts";
 import { ArchiveWriter, doubled, nameProblem, sameName, sha256 } from "./archive.ts";
 import { tooMuchText, type Walked, walk } from "./files.ts";
@@ -112,7 +112,7 @@ export async function packProject(ask: PackAsk): Promise<Packed> {
     const all = new Map((await walk(kb, CHAT_DIR)).files.map((f) => [f.path, f.size]));
     for (const f of ink) files.set(f.path, f.size);
     for (const c of taken) {
-      const wanted = [c.file, ...readExchanges(join(chatDir, c.file)).flatMap((x) => (x.attachments ?? []).flatMap((a) => (a.image ? [a.image] : [])))];
+      const wanted = [c.file, ...readExchanges(join(chatDir, c.file)).flatMap((x) => shownIn(x).flatMap((a) => (a.image ? [a.image] : [])))];
       for (const w of wanted) {
         const size = all.get(`${CHAT_DIR}/${w}`);
         if (size !== undefined) files.set(`${CHAT_DIR}/${w}`, size);

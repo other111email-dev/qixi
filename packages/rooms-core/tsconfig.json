@@ -1,0 +1,10 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    // Portable package (D0019): no Node types, so `fs`, `path`, `process`,
+    // `Buffer` etc. fail to type-check. Only standard JS + web-safe APIs.
+    "types": [],
+    "lib": ["ES2023"]
+  },
+  "include": ["src"]
+}

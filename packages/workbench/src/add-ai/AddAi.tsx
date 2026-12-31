@@ -346,8 +346,8 @@ function Connect({ ai, here, system }: { ai: ConnectAi; here: Here; system: Syst
   const old = paired ? !!c.old?.includes(made!.id) : !!c.old?.length, now = paired ? undefined : made;
   const gone = ended(now), over = gone || (!!now && setupStep(now.at, Date.now(), undefined) === "over"), has = c.has || paired;
   const state = more || !has ? undefined : !c.connected ? (old ? c.why : paired ? `Your computer is connected. Looking for ${name}…` : (c.why ?? "Your computer isn't connected now. Is it on and awake?")) : it?.state === "signedOut" ? `Your computer is connected, but ${name} there isn't signed in. Open it there and sign in.`
-    // One that says nothing of it: Qixi Connect there is from before it, or has only just been connected.
-    : ai === "claude" && !it ? "Your computer is connected, but says nothing of Claude Code. If that doesn't change in a minute, its Qixi Connect is an older one: make a new line below and paste it there." : `Your computer is connected, but ${name} isn't on it. Install it there and sign in.`;
+    // One that says nothing of it: its person hasn't said yes there, Qixi Connect there is from before it, or it has only just been connected.
+    : ai === "claude" && !it ? "Your computer is connected, but says nothing of Claude Code. It asks you there first: type ~/.local/bin/qixi-connect allow claude in a terminal there. If it doesn't know that, its Qixi Connect is an older one: make a new line below and paste it there." : `Your computer is connected, but ${name} isn't on it. Install it there and sign in.`;
   if (!show) return (
     <Cards>
       <Card at="On your computer" title="Open Qixi there">

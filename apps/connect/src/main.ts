@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { CONNECT_AIS, readPairingLine } from "../../../packages/core/src/connect-protocol.ts";
 import { findProgram, type Agent, type Host, type Look } from "./agent.ts";
 import { agy, RUNS as AGY_RUNS } from "./agy.ts";
-import { connect, endLink, pair, Refused, whose, type Status } from "./client.ts";
+import { connect, endLink, needsYes, pair, Refused, whose, type Status } from "./client.ts";
 import { claude, clearUpClaude } from "./claude.ts";
 import { clearUp, codex } from "./codex.ts";
 import { unsettledSays } from "./elsewhere.ts";
@@ -19,7 +19,7 @@ import { wontStay } from "./service.ts";
 import { setUp } from "./setup.ts";
 import { starter } from "./starter.ts";
 import { shown, shownLines } from "./shown.ts";
-import { doorOf, forgetLink, loadLink, ownFolder, pastedAddress, saveLink, stopDoorOf } from "./store.ts";
+import { doorOf, forgetLink, loadLink, ownFolder, pastedAddress, saidYes, saveLink, sayYes, stopDoorOf } from "./store.ts";
 import { onTrial, RULE, wallWorks } from "./wall.ts";
 import { endLeftOnMac } from "./wall-mac.ts";
 import { forgetContainers } from "./wall-windows.ts";
@@ -30,6 +30,7 @@ const HELP = `Qixi Connect: your own Codex, Claude Code or Antigravity answers w
 
   qixi-connect          shows what is there and what is missing, and connects
   qixi-connect pair     connects to a Qixi with the line copied there
+  qixi-connect allow claude   lets the Qixi you are connected to use Claude Code too, where it offers that
   qixi-connect status   whether it runs and is connected
   qixi-connect run      runs in this window until Ctrl+C
   qixi-connect start    starts by itself from now on, whenever you sign in to this computer
@@ -49,6 +50,8 @@ const flags = process.argv.slice(2).filter((a) => a.startsWith("--")), [command 
 /** Claude Code is used only where the Qixi it is connected to offers it (Q0470; client.ts asks that each time). */
 const agents = (): Agent[] => [codex, claude, ...(flags.includes(AGY_ANYWAY) ? [agy] : [])];
 const claudeOffered = () => !!loadLink(dir)?.more?.includes("claude");
+/** And the person said yes to it here. Before that it isn't started, not even to ask its version. */
+const claudeAllowed = () => claudeOffered() && saidYes(dir, loadLink(dir)!.qixi, "claude");
 
 /** Undefined: the input has ended. */
 async function ask(question: string): Promise<string | undefined> {
@@ -108,6 +111,23 @@ function line(l: Look, a: Agent): string {
   if (l.state === "signedOut") return `  ${name}${l.version ? ` ${l.version}` : ""}: there, but not signed in. ${a.signIn}`;
   return `  ${name}: not found. Get it from ${a.from}`;
 }
+/** Once for each Qixi, at this computer: the server's word alone starts nothing that pairing didn't name. */
+async function askClaude(): Promise<boolean> {
+  const l = loadLink(dir);
+  if (!l || !claudeOffered()) return false;
+  if (claudeAllowed()) return true;
+  say(`\n${l.qixi.replace(/^https?:\/\//, "")} can use Claude Code on this computer too, with the sign-in and the plan it has here. It then reaches Qixi's tools and nothing else on this computer but the file with its own sign-in. That file can also hold your sign-ins to other services that you connected to Claude Code (MCP servers).`);
+  if (!(await yes("Use Claude Code too?"))) return say("Claude Code isn't used. If you want it later: qixi-connect allow claude"), false;
+  sayYes(dir, l.qixi, "claude");
+  return true;
+}
+async function doAllow(what: string | undefined): Promise<number> {
+  if (what !== "claude") return say("Type: qixi-connect allow claude"), 2;
+  if (!loadLink(dir)) return say("Not connected to a Qixi yet: run \"qixi-connect pair\"."), 1;
+  if (!claudeOffered()) return say("The Qixi you are connected to doesn't offer Claude Code this way."), 1;
+  if (!(await askClaude())) return 1;
+  return say("Claude Code may be used now. If Qixi Connect runs, it takes it up within a minute."), 0;
+}
 async function found(): Promise<boolean> {
   const wall = wallWorks();
   if (!wall.ok) return say(`  ${wall.says}`), false;
@@ -116,6 +136,10 @@ async function found(): Promise<boolean> {
   const now = await running();
   for (const a of [codex, claude, agy]) {
     if (a === claude && !claudeOffered()) continue; // Not even looked for.
+    if (a === claude && !claudeAllowed()) {
+      say(`  Claude Code: ${needsYes("claude")}`);
+      continue;
+    }
     // Not even its version is asked: that would start it.
     if (a === agy && !flags.includes(AGY_ANYWAY) && findProgram("agy", host)) {
       say(`  Antigravity: there. ${AGY_OFF}`);
@@ -152,7 +176,7 @@ async function doPair(from?: string): Promise<boolean> {
     return say(`\n${trouble(e)}`), false;
   }
   const at = qixi.replace(/^https:\/\//, "");
-  say(`\nWhoever runs ${at} could then send messages to your AI, too. It reaches Qixi's tools and nothing else on this computer, but it uses up what your plan allows.`);
+  say(`\nWhoever runs ${at} could then send messages to your Codex, too. It reaches Qixi's tools and nothing else on this computer, but it uses up what your plan allows.`);
   if (loadLink(dir)) say("It takes the place of the connection you have now.");
   if (!(await yes(`Connect to ${at}${who ? ` as ${who.person}` : ""}?`))) return say("Nothing was connected."), false;
   try {
@@ -162,6 +186,7 @@ async function doPair(from?: string): Promise<boolean> {
     if (old) await endLink(old).catch(() => {});
     if (who && who.person === l.person) say(`Connected.${l.level === "look" ? " You may only look there, so your AI may too." : ""}`);
     else say(`\nConnected as ${l.person}${l.level === "look" ? ", who may only look there" : ""}. If that isn't you, run "qixi-connect remove" now.`);
+    await askClaude();
     return true;
   } catch (e) {
     say(trouble(e));
@@ -191,9 +216,10 @@ async function doRun(): Promise<number> {
   // Of a run that was cut off.
   if (process.platform === "darwin") endLeftOnMac(dir);
   rmSync(join(dir, AGY_RUNS), { recursive: true, force: true });
+  const log = (s: string) => say(`${new Date().toTimeString().slice(0, 8)} ${s}`);
   if (process.platform !== "linux" && !(await clearUp(host).catch(() => true))) say(unsettledSays("codex"));
-  if (!(await clearUpClaude(host).catch(() => true))) say(unsettledSays("claude"));
-  c = connect({ dir, host, link, agents: agents(), log: (s) => say(`${new Date().toTimeString().slice(0, 8)} ${s}`) });
+  if (!clearUpClaude(host)) say(unsettledSays("claude"));
+  c = connect({ dir, host: { ...host, tell: log }, link, agents: agents(), log });
   for (const s of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(s, () => c.stop());
   const ends = stopDoor ? createServer((s) => void s.on("error", () => {}).on("data", (d) => String(d) === "stop" && (s.end(), c.stop()))).on("error", () => {}).listen(stopDoor) : undefined;
   if ((await c.over) === "ended") await outOfCodex();
@@ -233,7 +259,7 @@ async function doSetup(): Promise<boolean> {
     async look(quiet) {
       const wall = wallWorks();
       if (!wall.ok) return quiet || say(`  ${wall.says}`), { ready: false, says: `  ${wall.says}`, wants: "Codex" };
-      const here = claudeOffered() ? [codex, claude] : [codex], looks: Look[] = [];
+      const here = claudeAllowed() ? [codex, claude] : [codex], looks: Look[] = [];
       for (const a of here) looks.push(await a.look(host));
       const says = looks.map((l, i) => line(l, here[i]!)).join("\n"), ready = looks.filter((l) => l.state === "ready" && !l.off);
       if (!quiet) say(says);
@@ -248,7 +274,7 @@ async function doSetup(): Promise<boolean> {
     },
     goOn: () => void (paused && loadLink(dir) && byItself.goOn()),
     pair: () => doPair(given),
-    another: claudeOffered,
+    another: claudeAllowed,
     start: doStart,
     dont: () => byItself.off(),
     ...(process.platform === "win32" && { later: "qixi-connect" }),
@@ -266,9 +292,9 @@ async function doRemove() {
   if (link) await endLink(link).catch((e) => (told = e instanceof Refused && e.status === 401));
   if (link) forgetLink(dir, link.link);
   if (await running()) return say("It is connected no more. It still runs in another window: close that one, then run this again to delete what it kept.");
-  const left = [!(await clearUp(host).catch(() => true)) && "codex", !(await clearUpClaude(host).catch(() => true)) && "claude"].filter((w) => w === "codex" || w === "claude");
+  const left = [!(await clearUp(host).catch(() => true)) && "codex", !clearUpClaude(host) && "claude"].filter((w) => w === "codex" || w === "claude");
   // It may be the only one that still works: never deleted with the rest.
-  if (left.length) return say(`It is connected no more. ${left.map(unsettledSays).join(" ")} The new sign-in is still in ${join(dir, "ai")}. When you have signed in, run this again to delete what is left.`);
+  if (left.length) return say(`It is connected no more. ${left.map(unsettledSays).join(" ")} The new sign-in is still in ${join(dir, "ai")}. After that, run this again to delete what is left.`);
   if (process.platform === "win32") forgetContainers(["codex", "claude"]);
   rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   const here = installed(MAIN);
@@ -282,6 +308,7 @@ if (unknown) say(`Unknown: ${unknown}\n\n${HELP}`), (process.exitCode = 2);
 else if (flags.includes("--help") || command === "help") say(HELP);
 else if (command === "") await first();
 else if (command === "pair") process.exitCode = (await doPair(rest[0])) ? 0 : 1;
+else if (command === "allow") process.exitCode = await doAllow(rest[0]);
 else if (command === "status") await doStatus();
 else if (command === "run") process.exit(await doRun());
 else if (command === "start") {

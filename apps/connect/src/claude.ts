@@ -8,11 +8,12 @@
  * in its first line after them; and what it reports while it works, where anything but Qixi's tools ends the run.
  * `--bare` would leave all of a person's setup out by itself, but doesn't use a plan's sign-in, so everything is shut out one by one.
  *
- * The sign-in (`.credentials.json`) lives in Claude Code's folder, is renewed there, and a lock beside it keeps two from renewing at once. So that folder is
- * the real one, as with Codex (codex.ts), and all else in it is covered up. Its content is never read here: only whether it is there.
+ * The sign-in (`.credentials.json`) lives in Claude Code's folder and is renewed there. Inside, that folder is an empty one in memory in which only this file is the
+ * real one: whatever else is written there is gone with the run, so nothing can be left for the person's own Claude Code, whatever its next version may read.
+ * Its content is never read here: only whether it is there, and whether another file has taken its place.
  */
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { CONNECT_LIMITS } from "../../../packages/core/src/connect-protocol.ts";
 import { ABOUT, blocks, faultOf, findProgram, json, plain, type Agent, type Answer, type Ask, type Host, type Look, type QixiAccess } from "./agent.ts";
@@ -22,11 +23,11 @@ import { agentEnv, runInWall } from "./run.ts";
 import type { Place, Wall } from "./wall.ts";
 
 /**
- * The oldest that has all that is relied on here: `CLAUDE_CODE_DISABLE_FILE_MENTIONS` came with 2.1.299 (env-vars), after `--permission-prompts` and
- * `--restricted`. Newer ones of the same 2.x are started, since each is asked every time what it loaded; what came with one and isn't known here ends the run.
+ * The oldest that is started, and the one whose program text was read for how it saves a renewed sign-in: a new file is to take the old one's name, and where Linux
+ * refuses that because the file is a mount of its own (EBUSY), it writes into the file itself. FITTED: no page says so. One that couldn't would lose the renewed
+ * sign-in. Newer ones of the same 2.x are started, since each is asked every time what it loaded; what came with one and isn't known here ends the run.
  */
-export const OLDEST = [2, 1, 299] as const;
-export const READ_FOR = "2.1.335";
+export const OLDEST = [2, 1, 335] as const;
 export function wrongVersion(version: string | undefined): string | undefined {
   const m = /^(\d{1,6})\.(\d{1,6})\.(\d{1,6})$/.exec(version ?? "");
   if (!m) return "it doesn't say its version as Qixi Connect knows it";
@@ -60,22 +61,27 @@ const SETTINGS = {
   },
 };
 
-/** What may stay visible of its folder: the sign-in, a new one before it takes the old one's name, and the lock. */
-const KEEP = /^(\.credentials\.json(\..*)?|\.oauth_refresh\.lock(\..*)?)$/;
+const SIGN_IN = ".credentials.json";
 /** What its person's organisation asks of Claude Code goes on holding: seen as it is, and not to be written. */
-const ORGANISATION = new Set(["remote-settings.json", "remote-settings-consent.json", "policy-limits.json"]);
-/** As with Codex: covered whether there or not, so that nothing from in here can leave the person's own Claude Code an order. What isn't there is made for that, says nothing, and goes again. */
-const COVER_FILES: Record<string, string> = { "settings.json": "{}", "settings.local.json": "{}", "CLAUDE.md": "", "history.jsonl": "",
-  // Its own word for "your organisation has set nothing" (claude-directory); one made in here would be obeyed outside.
-  "remote-settings.json": "{}", "remote-settings-consent.json": "{}", "keybindings.json": '{"bindings":[]}',
-};
-/** Orders and code (`dev-mods`: what Claude wrote to change Claude Code itself), work that goes on by itself, and what it writes of its own accord: conversations, lists, logs, which it also tidies up after a time, the person's own among them if it saw them. */
-const COVER_FOLDERS = ["agents", "commands", "rules", "skills", "plugins", "workflows", "output-styles", "themes", "dev-mods", "jobs", "daemon", "teams", "agent-memory", "projects", "sessions", "session-env", "shell-snapshots", "file-history", "plans", "tasks", "todos", "debug", "statsig", "cache", "backups"];
-/** App state, with the account's name in it: it lies in the home folder, which is empty inside, or in the folder that CLAUDE_CONFIG_DIR names. */
-const STATE = ".claude.json";
+const ORGANISATION = ["remote-settings.json", "remote-settings-consent.json", "policy-limits.json"];
 
 const ownDir = () => { const d = process.env["CLAUDE_CONFIG_DIR"]; return d && isAbsolute(d) ? d : undefined; };
 export const claudeFolder = (host: Host) => (host.standIn ? undefined : ownDir()) ?? join(host.home, ".claude");
+const signIn = (host: Host) => join(claudeFolder(host), SIGN_IN);
+/** Which file it is. The person's own Claude Code gives a renewed one the old one's name; a run goes on seeing the old one, which is used up. */
+const whichSignIn = (host: Host): string | undefined => ((s) => s && `${s.dev}:${s.ino}`)(statSync(signIn(host), { throwIfNoEntry: false }));
+/** Whether another one has taken its place. One that can't be looked at just now is no reason to end a run. */
+const renewed = (host: Host, was: string): boolean => {
+  if (!ON_LINUX) return false; // There it is brought over while the run goes on (signin.ts).
+  try {
+    return whichSignIn(host) !== was;
+  } catch {
+    return false;
+  }
+};
+/** 2.1.335's text refuses to write into a file that has more names than one, and the renewed sign-in would be lost. */
+const MORE_NAMES = "Claude Code's sign-in file has a second name on this computer (a hard link), so a renewed sign-in couldn't be saved in it. Claude Code isn't started.";
+const moreNames = (host: Host): boolean => ON_LINUX && (statSync(signIn(host), { throwIfNoEntry: false })?.nlink ?? 1) !== 1;
 const kept = (host: Host) => join(host.own, "ai/claude");
 const runsOf = (host: Host) => join(kept(host), "runs");
 /** A service doesn't have the terminal's PATH, and npm puts programs of a Node that nvm brought in that one's folder: the newest first. */
@@ -95,7 +101,7 @@ interface Room {
   wall: Wall;
   env: Record<string, string>;
   inside: Hold["inside"];
-  leave(): Promise<void>;
+  leave(): void | Promise<void>;
   /** How it is started in there, and the folder with the two files that it is given. */
   run: string[];
   given: string;
@@ -111,81 +117,80 @@ function notHere(host: Host): string | undefined {
 }
 const mcpFile = (qixi?: QixiAccess) => JSON.stringify({ mcpServers: qixi ? { [SERVER]: { type: "http", url: qixi.mcp, headers: { Authorization: `Bearer ${qixi.key}` }, timeout: 600_000 } } : {} });
 function roomAway(host: Host, program: string, qixi?: QixiAccess): Room {
-  const from = claudeFolder(host), a = away(host, { who: "claude", program, signIn: join(from, ".credentials.json"), beside: [], kept: "projects", files: { "mcp.json": mcpFile(qixi), "settings.json": JSON.stringify(SETTINGS) } });
+  const from = claudeFolder(host), a = away(host, { who: "claude", program, signIn: signIn(host), beside: [], kept: "projects", files: { "mcp.json": mcpFile(qixi), "settings.json": JSON.stringify(SETTINGS) } });
   for (const n of ORGANISATION) if (existsSync(join(from, n))) copyFileSync(join(from, n), join(a.home, n));
   return { wall: a.wall, env: { ...a.env, ...ENV, CLAUDE_CONFIG_DIR: a.home }, inside: () => {}, leave: a.leave, run: a.run, given: a.given };
 }
-/** `qixi`: its key is in a file that only this run sees, never in the command line. */
-async function room(host: Host, program: string, qixi?: QixiAccess): Promise<Room | undefined> {
-  if (!ON_LINUX) return roomAway(host, program, qixi);
-  const at = claudeFolder(host), own = kept(host);
-  let real: string;
+/** The turn before, for each folder, and what the last look there found. */
+const turns = new Map<string, Promise<unknown>>(), found_ = new Map<string, Look>(), answering = new Set<string>();
+/**
+ * One Claude Code at a time: the lock that keeps two from renewing the sign-in at once lies in each one's own folder in memory. So here the next one waits, a look
+ * too, and by `holdPlaces` one of another Qixi Connect (that makes nothing in the folder; it keeps other processes out, and waits for the end of who is inside).
+ * Undefined: ended while it waited.
+ */
+async function turn(host: Host, signal?: AbortSignal): Promise<Hold | undefined> {
+  const at = claudeFolder(host), before = turns.get(at) ?? Promise.resolve();
+  let free!: () => void;
+  const mine = new Promise<void>((r) => (free = r));
+  turns.set(at, before.then(() => mine));
   try {
-    real = realpathSync(at);
-  } catch {
-    return undefined; // Never started: so not signed in either.
+    if (!signal) await before;
+    else if (!signal.aborted) {
+      let ended!: () => void;
+      const end = new Promise<void>((r) => (ended = r));
+      signal.addEventListener("abort", ended, { once: true });
+      await Promise.race([before, end]);
+      signal.removeEventListener("abort", ended);
+    }
+    if (signal?.aborted) return free(), undefined;
+    mkdirSync(kept(host), { recursive: true, mode: 0o700 });
+    // Elsewhere each run has a folder of its own, and what is renewed in it goes over by signin.ts.
+    if (!ON_LINUX) return { inside: () => {}, release: async () => free() };
+    const hold = await holdPlaces(realpathSync(at), kept(host), {}, []);
+    return { inside: hold.inside, release: () => hold.release().catch(() => {}).finally(free) }; // What goes wrong here spoils no answer either.
+  } catch (e) {
+    free();
+    throw e;
   }
+}
+/** `qixi`: its key is in a file that only this run sees, never in the command line. */
+function room(host: Host, program: string, inside: Hold["inside"], qixi?: QixiAccess): Room {
+  if (!ON_LINUX) return roomAway(host, program, qixi);
+  const own = kept(host);
   for (const d of [join(own, "nothing"), join(own, "projects"), runsOf(host)]) mkdirSync(d, { recursive: true, mode: 0o700 });
-  writeFileSync(join(own, "empty"), "", { mode: 0o600 });
-  writeFileSync(join(own, "empty.json"), "{}", { mode: 0o600 });
-  const run = mkdtempSync(join(runsOf(host), "run-")), gone = () => rmSync(run, { recursive: true, force: true });
-  let hold: Hold | undefined;
+  const run = mkdtempSync(join(runsOf(host), "run-")), leave = () => cleared(run);
   try {
     writeFileSync(join(run, "mcp.json"), mcpFile(qixi), { mode: 0o600 });
     writeFileSync(join(run, "settings.json"), JSON.stringify(SETTINGS), { mode: 0o600 });
-    writeFileSync(join(run, STATE), "{}", { mode: 0o600 });
     const moved = !host.standIn && ownDir() !== undefined;
-    hold = await holdPlaces(real, own, { ...COVER_FILES, ...(moved && { [STATE]: "{}" }) }, COVER_FOLDERS);
-    const wall = wallOf(host, program, real, at, run), h = hold;
-    if (wall) return { wall, env: agentEnv(host.home, { ...ENV, ...(moved && { CLAUDE_CONFIG_DIR: at }) }), inside: h.inside, leave: async () => (gone(), h.release()), run: ["/ai/claude"], given: "/ai" };
+    return { wall: wallOf(host, program, run), env: agentEnv(host.home, { ...ENV, ...(moved && { CLAUDE_CONFIG_DIR: claudeFolder(host) }) }), inside, leave, run: ["/ai/claude"], given: "/ai" };
   } catch (e) {
-    gone();
-    await hold?.release();
+    leave();
     throw e;
   }
-  gone();
-  await hold.release();
-  return undefined;
 }
-/** What is seen inside; undefined: something there can't be covered up. */
-function wallOf(host: Host, program: string, real: string, at: string, run: string): Wall | undefined {
-  const own = kept(host), places: Place[] = [{ type: "write", from: real, at }];
-  for (const name of readdirSync(real)) {
-    const p = join(at, name);
-    if (KEEP.test(name)) continue;
-    const s = lstatSync(join(real, name), { throwIfNoEntry: false });
-    if (name === "projects" && s?.isDirectory()) places.push({ type: "write", from: join(own, "projects"), at: p });
-    else if (s?.isDirectory()) places.push({ type: "empty", at: p });
-    else if (s?.isFile()) places.push(name === STATE ? { type: "write", from: join(run, STATE), at: p } : { type: "read", from: ORGANISATION.has(name) ? join(real, name) : join(own, name.endsWith(".json") ? "empty.json" : "empty"), at: p });
-    else if (s) return undefined; // A link or something else can't be covered up: see `look`.
-  }
+function wallOf(host: Host, program: string, run: string): Wall {
+  const at = claudeFolder(host), own = kept(host);
+  const places: Place[] = [{ type: "empty", at }, { type: "write", from: realpathSync(signIn(host)), at: join(at, SIGN_IN) }, { type: "write", from: join(own, "projects"), at: join(at, "projects") }];
+  const rules = (from: string, to: string) => { if (existsSync(from)) places.push({ type: "read", from: realpathSync(from), at: to }); };
+  for (const name of ORGANISATION) rules(join(at, name), join(at, name));
+  rules("/etc/claude-code", "/etc/claude-code");
   places.push(
     { type: "read", from: program, at: "/ai/claude" }, { type: "read", from: join(own, "nothing"), at: "/ai/empty" },
     { type: "read", from: join(run, "mcp.json"), at: "/ai/mcp.json" }, { type: "read", from: join(run, "settings.json"), at: "/ai/settings.json" },
   );
-  try {
-    places.push({ type: "read", from: realpathSync("/etc/claude-code"), at: "/etc/claude-code" }); // An organisation's rules, again.
-  } catch {
-    /* none */
-  }
   for (const r of host.standIn?.reads ?? []) places.push({ type: "read", from: r, at: r });
   return { home: host.home, places, chdir: "/ai/empty" };
 }
 
-/** What a run that was cut off left: names in Claude Code's folder, and the key of its run. Only while no other run goes on. False as `clearUpAway`. */
-export async function clearUpClaude(host: Host): Promise<boolean> {
-  if (!ON_LINUX) return clearUpAway(host, "claude");
-  rmSync(runsOf(host), { recursive: true, force: true });
-  if (existsSync(join(kept(host), "placeholders.json"))) await (await holdPlaces(realpathSync(claudeFolder(host)), kept(host), {}, [])).release();
-  return true;
-}
-
-function strangeLink(host: Host): string | undefined {
+/** What a run that was cut off left: the key of its run. Only while no other run goes on. False as `clearUpAway`. */
+export const clearUpClaude = (host: Host): boolean => (ON_LINUX ? (cleared(runsOf(host)), true) : clearUpAway(host, "claude"));
+/** One that can't be deleted now is tried again at the next start; it neither keeps Qixi Connect from starting nor spoils an answer. */
+function cleared(folder: string): void {
   try {
-    const dir = realpathSync(claudeFolder(host));
-    return readdirSync(dir).find((n) => !KEEP.test(n) && ((s) => !!s && !s.isFile() && !s.isDirectory())(lstatSync(join(dir, n), { throwIfNoEntry: false })));
+    rmSync(folder, { recursive: true, force: true });
   } catch {
-    return undefined;
+    /* said above */
   }
 }
 
@@ -258,47 +263,13 @@ export const claude: Agent = {
   from: "https://code.claude.com/docs/en/setup",
   signIn: "Open a terminal, type claude, press Enter and follow what it says to sign in.",
 
+  /** While a message is answered: what was found last, so that nobody waits minutes for it. */
   async look(host): Promise<Look> {
-    const found = find(host);
-    if (!found) return { ai: "claude", state: "missing" };
-    const base = { ai: "claude" as const, path: found.path };
-    if (found.script && !host.standIn) return { ...base, state: "missing", off: "This Claude Code is a script and not the program itself, so Qixi Connect can't lock it in. Install it as its maker's page says." };
-    const off = notHere(host);
-    if (off) return { ...base, state: "missing", off };
-    const link = ON_LINUX ? strangeLink(host) : undefined;
-    if (link) return { ...base, state: "missing", off: `${plain(link, [])} in Claude Code's folder is a link, which can't be hidden from the AI.` };
-    // Without one its folder isn't touched.
-    if (!existsSync(join(claudeFolder(host), ".credentials.json"))) return { ...base, state: "signedOut" };
-    let r: Room | undefined;
-    try {
-      r = await room(host, found.path);
-    } catch (e) {
-      return { ...base, state: "missing", off: (e as Error).message };
-    }
-    if (!r) return { ...base, state: "signedOut" };
-    try {
-      const version = await versionIn(r), old = wrongVersion(version);
-      if (!version) return { ...base, state: "missing", off: "Claude Code is there but doesn't start." };
-      if (old) return { ...base, version, state: "missing", off: notUsed(version, old) };
-      // Of its answer only the way of signing in is taken: the account's name can be in it.
-      const said: string[] = [], signed = await runInWall({ ...r, command: [...r.run, "auth", "status"], ms: 20_000, line: (l) => void said.push(l) });
-      if (signed.why !== "exit" || signed.code !== 0) return { ...base, version, state: "signedOut" };
-      const pays = PAYS[String(json(said.join("\n"))?.["authMethod"])];
-      // Asked nothing, so this costs nothing.
-      let wrong: string | undefined = "it doesn't say what it loaded";
-      await runInWall({
-        ...r, command: args(r), ms: 45_000, open: (write) => write(request("start", "initialize")),
-        line: (l) => {
-          const a = answerTo(json(l) ?? {});
-          if (a?.id !== "start") return undefined;
-          if (a.ok) wrong = wrongStart(a.is);
-          return "end";
-        },
-      });
-      return { ...base, version, state: "ready", ...(pays && { pays }), ...(wrong && { off: notUsed(version, plain(wrong, [])) }) };
-    } finally {
-      await r.leave();
-    }
+    const at = claudeFolder(host), last = found_.get(at);
+    if (last && answering.has(at)) return last;
+    const l = await lookNow(host);
+    found_.set(at, l);
+    return l;
   },
 
   async ask(host, a: Ask): Promise<Answer> {
@@ -306,16 +277,78 @@ export const claude: Agent = {
     if (!found || (found.script && !host.standIn)) return { type: "error", kind: "notInstalled" };
     const off = notHere(host);
     if (off) return { type: "error", kind: "failed", says: off };
-    if (!existsSync(join(claudeFolder(host), ".credentials.json"))) return { type: "error", kind: "notSignedIn" };
-    const r = await room(host, found.path, a.qixi);
-    if (!r) return { type: "error", kind: "failed", says: "Something in Claude Code's folder can't be hidden from the AI, so it isn't started." };
+    if (!existsSync(signIn(host))) return { type: "error", kind: "notSignedIn" };
+    const until = Date.now() + a.ms, at = claudeFolder(host), time = AbortSignal.timeout(a.ms), hold = await turn(host, AbortSignal.any([a.signal, time]));
+    if (!hold) return { type: "error", kind: a.signal.aborted ? "stopped" : "tooLong" };
+    answering.add(at);
     try {
-      return await answer(r, a);
+      for (let again = false; ; again = true) {
+        const sees = whichSignIn(host);
+        if (!sees) return { type: "error", kind: "notSignedIn" };
+        if (moreNames(host)) return { type: "error", kind: "failed", says: MORE_NAMES };
+        // Renewed by the person's own Claude Code meanwhile: this run would try that again with the old one. It is ended, and begun anew if nothing was seen of it.
+        const old = new AbortController();
+        let begun = false, end: Answer, watch: NodeJS.Timeout | undefined, r: Room | undefined;
+        try {
+          r = room(host, found.path, hold.inside, a.qixi);
+          watch = setInterval(() => renewed(host, sees) && old.abort(), 250);
+          end = await answer(r, { ...a, ms: Math.max(1, until - Date.now()), signal: AbortSignal.any([a.signal, old.signal]), say: (s) => ((begun ||= s.type === "text" || s.type === "tool"), a.say(s)) });
+        } finally {
+          clearInterval(watch);
+          await r?.leave();
+        }
+        if (end.type === "done" || a.signal.aborted || !["stopped", "notSignedIn"].includes(end.kind) || !renewed(host, sees)) return end;
+        if (begun || again) return { type: "error", kind: "failed", says: "Claude Code renewed its sign-in in another window meanwhile, so this was ended. Send your message again." };
+      }
     } finally {
-      await r.leave();
+      answering.delete(at);
+      await hold.release();
     }
   },
 };
+
+async function lookNow(host: Host): Promise<Look> {
+  const found = find(host);
+  if (!found) return { ai: "claude", state: "missing" };
+  const base = { ai: "claude" as const, path: found.path };
+  if (found.script && !host.standIn) return { ...base, state: "missing", off: "This Claude Code is a script and not the program itself, so Qixi Connect can't lock it in. Install it as its maker's page says." };
+  const off = notHere(host);
+  if (off) return { ...base, state: "missing", off };
+  if (!existsSync(signIn(host))) return { ...base, state: "signedOut" };
+  let hold: Hold | undefined, r: Room | undefined;
+  try {
+    if (moreNames(host)) return { ...base, state: "missing", off: MORE_NAMES };
+    hold = await turn(host);
+    r = room(host, found.path, hold!.inside);
+  } catch (e) {
+    await hold?.release();
+    return { ...base, state: "missing", off: (e as Error).message };
+  }
+  try {
+    const version = await versionIn(r), old = wrongVersion(version);
+    if (!version) return { ...base, state: "missing", off: "Claude Code is there but doesn't start." };
+    if (old) return { ...base, version, state: "missing", off: notUsed(version, old) };
+    // Of its answer only the way of signing in is taken: the account's name can be in it.
+    const said: string[] = [], signed = await runInWall({ ...r, command: [...r.run, "auth", "status"], ms: 20_000, line: (l) => void said.push(l) });
+    if (signed.why !== "exit" || signed.code !== 0) return { ...base, version, state: "signedOut" };
+    const pays = PAYS[String(json(said.join("\n"))?.["authMethod"])];
+    // Asked nothing, so this costs nothing.
+    let wrong: string | undefined = "it doesn't say what it loaded";
+    await runInWall({
+      ...r, command: args(r), ms: 45_000, open: (write) => write(request("start", "initialize")),
+      line: (l) => {
+        const a = answerTo(json(l) ?? {});
+        if (a?.id !== "start") return undefined;
+        if (a.ok) wrong = wrongStart(a.is);
+        return "end";
+      },
+    });
+    return { ...base, version, state: "ready", ...(pays && { pays }), ...(wrong && { off: notUsed(version, plain(wrong, [])) }) };
+  } finally {
+    await r.leave();
+    await hold!.release();
+  }
+}
 
 /** What its own error means: its texts are on its page "errors"; the categories in agent-sdk/typescript, `SDKAssistantMessageError`. */
 export function faultOfClaude(text: string, kind: string, secrets: string[]): Answer {

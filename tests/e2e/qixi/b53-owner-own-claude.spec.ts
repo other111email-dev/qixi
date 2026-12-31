@@ -6,6 +6,7 @@ import { request } from "node:https";
 import { expect, test } from "@playwright/test";
 import { PAGES_BUILT, serverBehindProxy, type ServerBehindProxy } from "./behind-proxy.ts";
 import { addAi, yourAis } from "../phone-menus.ts";
+import { ask } from "../ask.ts";
 
 const PORT = Number(process.env.QIXI_E2E_PORT ?? 5208) + 18, SHOTS = process.env.QIXI_SHOTS;
 test.skip(!PAGES_BUILT, "server mode needs the built pages: pnpm --filter @qixi/server-app build:pages");
@@ -23,11 +24,11 @@ test("the owner's list has their own coding agent, and says whose computer the o
   await ben.goto(q!.invite("Ben", "owner"));
   await ben.getByRole("button", { name: "Sign in as Ben" }).click();
   await expect(ben.locator(".conn-live")).toBeVisible({ timeout: 60_000 });
-  const chat = ben.locator(".chat"), list = chat.getByRole("combobox", { name: "AI", exact: true });
-  await chat.locator(".chat-model").click();
+  const chat = ben.locator(".chat"), line = chat.locator(".chat-call");
   // Nothing is ready: nothing to pick, and a way to where that is changed (Q0370). What isn't set up isn't in the list.
-  await expect(list.locator("option")).toHaveText(["Choose an AI", "No AI"]);
-  await expect(chat.getByRole("combobox")).toHaveCount(1);
+  await expect(line).toContainText("No AI yet. What you write here stays a note to yourself.");
+  await expect(line.getByRole("button", { name: "Add an AI…" })).toBeVisible();
+  await expect(chat.getByRole("combobox")).toHaveCount(0);
   if (SHOTS) await ben.locator(".chat").screenshot({ path: `${SHOTS}/list-on-a-server.png` });
   const ais = await yourAis(ben);
   // The server's own isn't set up, so it isn't one of theirs: "Add an AI…" has it (Ben, 2026-12-30).
@@ -113,7 +114,7 @@ test("the owner's list has their own coding agent, and says whose computer the o
   await form.getByRole("button", { name: "Save" }).click();
   // Saved: the chat has begun anew with it. (A message sent before that is lost with the old one.)
   await expect(chat.locator(".chat-model")).toContainText("Claude Code");
-  await chat.locator("textarea").last().fill("hello");
+  await chat.locator("textarea").last().fill(ask("hello"));
   await chat.locator("textarea").last().press("Enter");
   await ben.getByTestId("ask-card").getByRole("button", { name: "OK" }).click(); // Anthropic, asked once (Q0420)
   await expect(chat).toContainText("Couldn't start Claude Code on this server (spawn /nowhere/claude ENOENT)", { timeout: 30_000 });
@@ -121,9 +122,8 @@ test("the owner's list has their own coding agent, and says whose computer the o
   if (SHOTS) await ben.screenshot({ path: `${SHOTS}/no-claude-on-the-server.png` });
 
   await ben.goto(`${q!.base}/niulang/`);
-  const nl = ben.locator(".nl-chat"), theirs = nl.getByRole("combobox", { name: "AI", exact: true });
-  await nl.locator(".chat-model").click({ timeout: 60_000 });
-  await expect(theirs.locator("option:checked")).toContainText("AI on server");
+  await expect(ben.locator(".nl-chat .chat-model")).toBeVisible({ timeout: 60_000 });
+  await expect(ben.locator(".nl-chat textarea")).toHaveValue("@Claude ");
 });
 
 /** What a program on somebody's computer sends first. */
@@ -134,7 +134,7 @@ const call = (key: string) => new Promise<number>((ok, no) => {
 });
 
 for (const [who, level] of [["Eve", "editor"], ["Vic", "viewer"]] as const)
-  test(`with no AI, ${level === "editor" ? "an editor" : "a viewer"} finds the choice under the box, in both apps, and hears when it can't be loaded`, async () => {
+  test(`with no AI, ${level === "editor" ? "an editor" : "a viewer"} hears at the box how to get one, in both apps, and when it can't be loaded`, async () => {
     test.setTimeout(180_000);
     const page = await (await q!.browser.newContext({ viewport: { width: 1360, height: 820 }, ignoreHTTPSErrors: true })).newPage();
     // The session's answers about whose AI it is, refused while `broken`.
@@ -153,20 +153,16 @@ for (const [who, level] of [["Eve", "editor"], ["Vic", "viewer"]] as const)
 
     for (const [app, box] of [["", ".chat"], ["niulang/", ".nl-chat"]] as const) {
       if (app) await page.goto(`${q!.base}/${app}`);
-      const chat = page.locator(box), under = chat.locator(".chat-model"), choice = chat.getByRole("group", { name: "Which AI answers" }), list = choice.getByRole("combobox", { name: "AI", exact: true });
+      const chat = page.locator(box), under = chat.locator(".chat-model"), line = chat.locator(".chat-call"), list = page.getByRole("region", { name: "Your AIs" }).getByRole("combobox", { name: "Answers in your chat" });
       const typed = chat.locator(".chat-input textarea");
-      // No AI: open from the start, named under the box; it closes and opens there.
+      // No AI: said over the box, with the button that adds one (Q0450).
       await expect(under).toHaveText("Choose an AI", { timeout: 60_000 });
-      await expect(list).toHaveValue("none");
-      await expect(typed).toHaveAttribute("placeholder", /^First choose an AI, under this box/);
-      await expect(chat).toContainText("Choose one in the list at the top of this chat (Choose an AI under the message box opens and closes it)");
+      await expect(typed).toHaveAttribute("placeholder", /^A note to yourself/);
+      await expect(line).toContainText(app ? "No AI is picked for your chat." : "No AI yet. What you write here stays a note to yourself.");
+      if (!app) await expect(chat).toContainText("Your chat has no AI yet. Add an AI… adds one of your own");
       if (SHOTS) await page.screenshot({ path: `${SHOTS}/no-ai-${level}-${app ? "niulang" : "zhinu"}.png` });
-      await under.click();
-      await expect(choice).toHaveCount(0);
-      await under.click();
 
-      // An agent of their own: in the list once it has called, and the chat says where they chat then.
-      await expect(list.locator("option")).toHaveText(app ? ["Antigravity, in its own window", "No AI"] : ["No AI"]);
+      // An agent of their own: to be picked once it has called, and the chat says where they chat then.
       if (!app) {
         await addAi(page);
         const add = page.getByRole("dialog", { name: "Add an AI" });
@@ -179,31 +175,31 @@ for (const [who, level] of [["Eve", "editor"], ["Vic", "viewer"]] as const)
         await add.getByRole("button", { name: "Close" }).click();
         const row = (await yourAis(page)).getByRole("listitem").filter({ hasText: "Antigravity" });
         await expect(row).toContainText("Not connected yet");
-        await expect(list.locator("option")).toHaveText(["No AI"]);
+        await expect(list).toHaveCount(0);
         expect(await call(key)).toBe(200);
         await expect(row).toContainText("Connected, last used", { timeout: 15_000 });
         await expect(list.locator("option")).toHaveText(["Antigravity, in its own window", "No AI"], { timeout: 15_000 });
         if (SHOTS) await page.screenshot({ path: `${SHOTS}/connected-${level}.png` });
       }
+      await yourAis(page);
       await list.selectOption({ value: "program" });
       await expect(under).toHaveText("Your own coding agent");
-      await expect(typed).toHaveAttribute("placeholder", /^You chat in your own coding agent, not here: this box needs a server AI or a key/);
-      await expect(chat).toContainText("You chat in your own coding agent, not here: it works in this Qixi with you.");
-      // With one, it is closed the next time.
+      await expect(typed).toHaveAttribute("placeholder", /^A note to yourself, or @ to call an AI/);
+      await expect(chat).toContainText("Your coding agent answers in its own window, not here: it works in this Qixi with you.");
       await page.reload();
       await expect(under).toHaveText("Your own coding agent", { timeout: 60_000 });
-      await expect(choice).toHaveCount(0);
 
       // It can't be loaded: said, with a way to ask again.
       broken = true;
       await page.reload();
-      await expect(choice.getByRole("alert")).toContainText("Which AIs you can use couldn't be loaded.", { timeout: 60_000 });
-      await expect(choice.getByRole("alert")).toContainText("ai.json can't be read");
+      await expect(line).toContainText("Which AIs you can use couldn't be loaded.", { timeout: 60_000 });
+      await expect(line).toContainText("ai.json can't be read");
       await expect(under).toHaveText("Choose an AI");
       if (SHOTS) await page.screenshot({ path: `${SHOTS}/not-loaded-${level}-${app ? "niulang" : "zhinu"}.png` });
       broken = false;
-      await choice.getByRole("button", { name: "Try again" }).click();
+      await line.getByRole("button", { name: "Try again" }).click();
       await expect(under).toHaveText("Your own coding agent");
+      await yourAis(page);
       await list.selectOption({ value: "none" }); // for the other app
       await expect(under).toHaveText("Choose an AI");
     }

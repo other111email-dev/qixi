@@ -12,6 +12,7 @@ import { STUB_KEY } from "../../../packages/server/src/ai/stub.ts";
 import { endServer } from "../end-server.ts";
 import { e2eTmp } from "../run-tmp.ts";
 import { addAi, goTo, says, yourAis } from "../phone-menus.ts";
+import { ask } from "../ask.ts";
 
 const PORT = Number(process.env.QIXI_E2E_PORT ?? 5208) + 24, BASE = `http://localhost:${PORT}`, SHOTS = process.env.ZHINU_SHOTS;
 /** From the first question to the two steps (Q0320). */
@@ -150,19 +151,19 @@ test("on a phone: chosen beside the box, two steps, back from Google's page, and
   expect(await fits(p, kept)).toEqual([]);
   await goTo(p, "Schematic");
   const box = p.getByRole("textbox", { name: "Message" }).filter({ visible: true });
-  await box.fill("Draw a small light: an LED with its resistor on 5 volts");
+  await box.fill(ask("Draw a small light: an LED with its resistor on 5 volts"));
   await p.getByRole("button", { name: "Send", exact: true }).tap();
   await expect(p.locator(".chat .msg-ai", { hasText: "heard:" })).toContainText("resistor on 5 volts", { timeout: 30_000 });
   await shot(p, "phone-5-answered");
 
   // Today's limit, in the chat.
   google!.refuse = [{ ...REFUSALS.day }];
-  await box.fill("one more");
+  await box.fill(ask("one more"));
   await p.getByRole("button", { name: "Send", exact: true }).tap();
   await expect(p.locator(".chat .msg-error")).toContainText("Google's limit for today is reached");
   await shot(p, "phone-6-limit");
   await goTo(p, "Schematic");
-  await expect(says(p)).toHaveAttribute("placeholder", /^Only me: ask Gemini/);
+  await expect(says(p)).toHaveAttribute("placeholder", /^Only me: ask, or/);
 });
 
 test("on a computer: a browser that doesn't give the clipboard has a box; a new key takes its time; and the key is removed", async ({ browser }) => {
@@ -175,8 +176,8 @@ test("on a computer: a browser that doesn't give the clipboard has a box; a new 
   });
   await expect(p.locator(".conn-live")).toBeVisible({ timeout: 60_000 });
   await p.goto(`${BASE}/niulang/`);
-  const list = p.getByRole("group", { name: "Which AI answers" }), page = p.getByRole("dialog", { name: "Add an AI" }), kept = p.getByRole("group", { name: "Manage Gemini", exact: true });
-  await expect(list).toBeVisible({ timeout: 60_000 });
+  const none = p.locator(".chat-call", { hasText: "No AI yet." }), page = p.getByRole("dialog", { name: "Add an AI" }), kept = p.getByRole("group", { name: "Manage Gemini", exact: true });
+  await expect(none).toBeVisible({ timeout: 60_000 });
   await shot(p, "computer-1-no-ai");
   await addAi(p);
   await toSteps(p);
@@ -193,7 +194,7 @@ test("on a computer: a browser that doesn't give the clipboard has a box; a new 
   // Nobody has gone to Google's page, so after a reload the window is opened again by hand.
   const again = async () => {
     await p.reload();
-    await expect(list).toBeVisible({ timeout: 60_000 });
+    await expect(none).toBeVisible({ timeout: 60_000 });
     await addAi(p);
     await toSteps(p);
   };

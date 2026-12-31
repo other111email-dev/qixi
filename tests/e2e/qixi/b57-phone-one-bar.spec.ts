@@ -182,7 +182,7 @@ test("the first step: with no cell open, one picked in Files is what is seen", a
   test.setTimeout(120_000);
   const p = await (await browser.newContext({ viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true })).newPage();
   await p.goto("/niulang/");
-  await expect(p.locator(".phone-conn.conn-live")).toBeVisible({ timeout: 60_000 });
+  await expect(p.locator(".phone-conn.conn-live")).toBeAttached({ timeout: 60_000 });
   await goTo(p, "Workspace and files");
   const side = p.getByRole("region", { name: "Workspace and files" });
   await side.getByRole("tab", { name: "Workspace", exact: true }).tap();

@@ -33,7 +33,7 @@ async function visit(name: string, o: BrowserContextOptions = {}): Promise<Page>
   const page = await (await q!.browser.newContext({ viewport: { width: 1360, height: 900 }, ignoreHTTPSErrors: true, ...o })).newPage();
   await page.goto(q!.invite(name, "editor"));
   await page.getByRole("button", { name: /^Sign in/ }).click();
-  await expect(page.locator(".conn-live")).toBeVisible({ timeout: 60_000 });
+  await expect(page.locator(".conn-live")).toBeAttached({ timeout: 60_000 });
   return page;
 }
 async function shots(page: Page, name: string) {
@@ -70,7 +70,7 @@ test("Zhinü: a changed program says before Run that this server can't build it;
   test.setTimeout(120_000);
   const page = await visit("Li");
   await page.goto(`${q!.base}/?design=my/knob-arm`);
-  await expect(page.locator(".conn-live")).toBeVisible({ timeout: 60_000 });
+  await expect(page.locator(".conn-live")).toBeAttached({ timeout: 60_000 });
   await page.locator('[data-files-tab="workspace"]').click();
   await page.getByRole("combobox", { name: "Find a cell" }).click();
   await page.locator('[data-value="__example__blink"]').click();

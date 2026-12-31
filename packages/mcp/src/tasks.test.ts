@@ -161,7 +161,9 @@ describe("agents", () => {
     await said(hers, "tasks_read");
     await said(hers, "tasks_update", { task: t.id, number: g.lease, what: "done", text: "All good." });
     const c = await get(mei, t);
-    expect(c.may).not.toContain("look"); // her agent did it
+    // Her agent did it: another of her programs may say what it thinks, asked by its name; "my agent" may not.
+    expect(c.look).toEqual(["Raw"]);
+    expect(await why(act(mei, c, "look"))).toMatch(/by its name/);
     expect(await said(hers, "tasks_update", { task: t.id, number: c.lease, what: "opinion", good: true, text: "Fine" })).toMatchObject({ error: true });
     expect(await said(his, "tasks_update", { task: t.id, number: c.lease, what: "opinion", good: true, text: "Fine" })).toMatchObject({ error: true }); // nobody asked it
     await act(ben, await get(ben, t), "look");

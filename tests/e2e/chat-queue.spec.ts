@@ -8,6 +8,7 @@ import type { AddressInfo } from "node:net";
 import { expect, test } from "@playwright/test";
 import { type Actor, connectSession } from "@zhinu/core";
 import { removeNewChats } from "./chat-clean.ts";
+import { ask } from "./ask.ts";
 
 // This spec sends to a model: its chats go after each test, so the next spec on the worker opens no leftover chat (s3).
 removeNewChats();
@@ -52,24 +53,24 @@ test("Ctrl+Enter queues while an answer runs; × unqueues; the queue goes when t
   await expect(page.locator(".conn-live")).toBeVisible();
   const chat = page.locator(".chat");
   const box = chat.getByLabel("Message");
-  await box.fill("first question");
+  await box.fill(ask("first question"));
   await box.press("Enter");
   // Running: ■ stops, the ring spins, the box stays open and says how to queue.
   await expect(chat.getByRole("button", { name: "Stop" })).toHaveText("■");
   await expect(chat.locator(".chat-ring.running")).toBeVisible();
   await expect(box).toHaveAttribute("placeholder", /Ctrl\+Enter to queue/);
-  await box.fill("second question");
+  await box.fill(ask("second question"));
   await box.press("Control+Enter");
-  await box.fill("dropped question");
+  await box.fill(ask("dropped question"));
   await box.press("Control+Enter");
   const queued = chat.getByLabel("Waiting to send");
   await expect(queued.locator(".chip")).toHaveCount(2);
   await queued.getByRole("button", { name: "Unqueue “dropped question”" }).click();
   await expect(queued.locator(".chip")).toHaveCount(1);
   // Enter alone while running doesn't send or lose the text.
-  await box.fill("kept text");
+  await box.fill(ask("kept text"));
   await box.press("Enter");
-  await expect(box).toHaveValue("kept text");
+  await expect(box).toHaveValue(ask("kept text"));
   await box.fill("");
   await expect(chat.locator(".msg-ai").last()).toContainText("Answer to: first question", { timeout: 20_000 });
   await expect(chat.locator(".msg-ai").last()).toContainText("Answer to: second question", { timeout: 20_000 });

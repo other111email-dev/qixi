@@ -13,6 +13,7 @@ import { type GeminiStub, REFUSALS, stubGemini } from "../../../packages/server/
 import { STUB_KEY } from "../../../packages/server/src/ai/stub.ts";
 import { endServer } from "../end-server.ts";
 import { e2eTmp } from "../run-tmp.ts";
+import { ask } from "../ask.ts";
 
 const PORT = Number(process.env.QIXI_E2E_PORT ?? 5208) + 26, BASE = `http://localhost:${PORT}`, SHOTS = process.env.ZHINU_SHOTS;
 const ASK = "Make a small box, 60 by 40 by 20 mm, in 3D";
@@ -93,7 +94,7 @@ const shot = async (p: Page, name: string) => {
 };
 const say = async (p: Page, text: string) => {
   const box = p.getByRole("textbox", { name: "Message" }).filter({ visible: true });
-  await box.fill(text);
+  await box.fill(ask(text));
   await p.getByRole("button", { name: "Send", exact: true }).filter({ visible: true }).click();
 };
 /** `from`: the corner the box begins at; make_box puts its middle at the origin. */

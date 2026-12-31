@@ -17,14 +17,19 @@ function list(cells?: CellsHost) {
     ben: { name: "Ben", person: "p1", level: "owner" }, mei: { name: "Mei", person: "p2", level: "editor" }, ann: { name: "Ann", person: "p3", level: "editor" },
     benA: { name: "Ben", person: "p1", level: "owner", program: "A" }, annA: { name: "Ann", person: "p3", level: "editor", program: "D" }, meiA: { name: "Mei", person: "p2", level: "editor", program: "B" }, meiB: { name: "Mei", person: "p2", level: "editor", program: "C" },
   };
+  // Ben's three programs, each with a key; "ben:k1" is a connection of the first.
+  const keys = new Map([["k1", "Claude Code"], ["k2", "Codex"], ["k3", "Antigravity"]]), nudged: string[] = [];
+  for (const [k, program] of keys) who[`ben:${k}`] = { name: "Ben", person: "p1", level: "owner", program, programId: `program:${k}` };
   const make = () => new Tasks({
     settings: join(kb, "settings"), kb: () => kb, who: (c: string) => who[c], people: () => [who.ben!, who.mei!, who.ann!], connected: () => [],
-    tell: () => undefined, nudge: () => undefined, find: () => undefined, known: (l: unknown) => l, check: async () => [], changes: () => undefined, ...(cells ? cellLinks(cells) : {}),
+    tell: () => undefined, nudge: (to: { who?: { programId?: string } }) => void (to.who && nudged.push(to.who.programId ?? "all")), programs: (w: { name: string }) => (w.name === "Ben" ? [...keys].map(([k, name]) => ({ id: `program:${k}`, name })) : []), find: () => undefined, known: (l: unknown) => l, check: async () => [], changes: () => undefined, ...(cells ? cellLinks(cells) : {}),
   } as never, () => now);
   let t = make();
   const h = () => t.handlers(), as = (id: string) => ({ id, actor: { kind: who[id]!.program ? "agent" : "human", id } }) as never;
   return {
-    kb, later: (min: number) => void (now += min * 60_000), restart: () => void (t = make()), alive: (c: string) => t.alive(c, who[c]!, undefined),
+    kb, keys, nudged, given: (c: string) => t.given(who[c]!).length, forMe: (c: string) => h()["tasks.forMe"]({}, as(c)), hint: (c: string) => h()["tasks.hint"]({}, as(c)), here: (c: string, id: string) => h()["tasks.here"]({ id }, as(c)),
+    changed: (c: string, id: string) => t.changed({ ...who[c]!, agent: true }, { kind: "cell", id, label: id }), aliveIn: (c: string, cell: string) => t.alive(c, who[c]!, cell),
+    later: (min: number) => void (now += min * 60_000), restart: () => void (t = make()), alive: (c: string) => t.alive(c, who[c]!, undefined),
     add: (c: string, p: object) => h()["tasks.add"](p as never, as(c)),
     act: (c: string, x: Task, what: TaskMay, more = {}) => h()["tasks.do"]({ task: x.id, lease: x.lease, what, ...more }, as(c)),
     get: (c: string, x: Task) => h()["tasks.get"]({ task: x.id }, as(c)),
@@ -55,6 +60,106 @@ describe("an agent that has gone quiet", () => {
     expect(mine).toMatchObject({ lease: 2, holder: { name: "Ann" } });
     expect(await why(l.say("meiA", u, "done"))).toMatch(/isn't yours any more/);
     expect((await l.get("ben", u)).state).toBe("work");
+  });
+});
+
+describe("a task given to one program by its name", () => {
+  const titles = async (l: ReturnType<typeof list>, c: string) => (await l.forMe(c)).tasks.map((t) => t.title);
+  it("is that one's alone: it reads, does and hands it in, beside another one's, also after a restart", async () => {
+    const l = list(), a = await l.act("ben", await l.add("mei", { title: "A" }), "give", { program: "codex" }), b = await l.act("ben", await l.add("mei", { title: "B" }), "give", { program: "Claude Code" });
+    expect(a.holder).toMatchObject({ you: true, fresh: true, agent: { program: "Codex", one: true } });
+    expect(l.nudged).toEqual(["program:k2", "program:k1"]);
+    expect([l.given("ben:k1"), l.given("ben:k2"), l.given("ben:k3"), l.given("meiA")]).toEqual([1, 1, 0, 0]);
+    expect([(await l.hint("ben:k2")).given, (await l.hint("ben:k3")).given, (await l.hint("ben:k1")).given, (await l.hint("ben:k2")).given]).toEqual([1, 0, 1, 0]);
+    l.restart();
+    expect([await titles(l, "ben:k1"), await titles(l, "ben:k2"), await titles(l, "ben:k3")]).toEqual([["B"], ["A"], []]);
+    expect([l.given("ben:k1"), l.given("ben:k2")]).toEqual([0, 0]);
+    expect(await why(l.get("ben:k1", a))).toBe("There is no such task");
+    for (const what of ["done", "back", "still"] as const) expect(await why(l.say("ben:k1", a, what))).toMatch(/isn't yours/);
+    expect((await l.say("ben:k2", a, "done")).state).toBe("check");
+    expect(await why(l.say("ben:k1", a, "done"))).toMatch(/isn't yours/); // nor as if it had
+    expect((await l.get("mei", a)).handed!.by).toMatchObject({ name: "Ben", agent: { program: "Codex", one: true } });
+    // Its own person's word: that one again. Somebody else's: its person, who may give it to another one.
+    const back = await l.act("ben", await l.get("ben", a), "send", { text: "More" });
+    expect([l.given("ben:k2"), l.given("ben:k1")]).toEqual([1, 0]);
+    const again = await l.say("ben:k2", back, "done"), sent = await l.act("mei", again, "send", { text: "Still more" });
+    expect([l.given("ben:k2"), (await l.forMe("ben:k2")).waits, (await l.forMe("ben:k3")).waits]).toEqual([0, 1, 0]);
+    await l.act("ben", sent, "give", { program: "Antigravity" });
+    expect([await titles(l, "ben:k2"), await titles(l, "ben:k3"), await titles(l, "ben:k1")]).toEqual([[], ["A"], ["B"]]);
+    expect(await why(l.act("ben", await l.add("mei", { title: "C" }), "give", { program: "Gemini" }))).toMatch(/no program of that name/);
+    expect(await why(l.act("mei", await l.add("mei", { title: "D" }), "give", { program: "Codex" }))).toMatch(/no program of that name/);
+  });
+  it("\"my agent\" without a name stays every one of theirs", async () => {
+    const l = list(), a = await l.act("ben", await l.add("mei", { title: "A" }), "give");
+    expect([l.given("ben:k1"), l.given("ben:k2")]).toEqual([1, 1]);
+    await l.forMe("ben:k1");
+    expect([l.given("ben:k1"), l.given("ben:k2")]).toEqual([0, 0]);
+    expect(await titles(l, "ben:k2")).toEqual(["A"]);
+    expect((await l.get("mei", a)).holder!.agent).toEqual({ program: "Claude Code" });
+    expect((await l.say("ben:k2", a, "done")).state).toBe("check");
+  });
+  it("goes quiet by itself, also when its key is ended; its person gives it to another one", async () => {
+    const l = list(), a = await l.act("ben", await l.add("mei", { title: "A" }), "give", { program: "Codex" }), b = await l.act("ben", await l.add("mei", { title: "B" }), "give", { program: "Claude Code" });
+    await l.forMe("ben:k1");
+    await l.forMe("ben:k2");
+    l.later(29);
+    await l.alive("ben:k1");
+    l.later(2);
+    expect([(await l.get("mei", a)).holder, (await l.get("mei", b)).holder!.quiet]).toMatchObject([{ quiet: true, agent: { program: "Codex", one: true } }, undefined]);
+    l.keys.delete("k1");
+    const gone = await l.get("ben", b);
+    expect(gone).toMatchObject({ holder: { quiet: true }, may: expect.arrayContaining(["give"]) });
+    await l.act("ben", gone, "give", { program: "Antigravity" });
+    expect(await titles(l, "ben:k3")).toEqual(["B"]);
+  });
+  it("what one changes is noted with its own task, and another one in the cell is told whose it is", async () => {
+    const l = list(), a = await l.act("ben", await l.add("mei", { title: "A" }), "give", { program: "Codex" }), b = await l.act("ben", await l.add("mei", { title: "B" }), "give", { program: "Claude Code" });
+    await l.changed("ben:k2", "c1");
+    await l.changed("ben:k1", "c2");
+    expect((await l.here("mei", "c1")).map((x) => [x.task, x.who.agent?.program])).toEqual([[a.id, "Codex"]]);
+    expect((await l.here("mei", "c2")).map((x) => x.task)).toEqual([b.id]);
+    await l.aliveIn("ben:k1", "c1");
+    await l.aliveIn("ben:k2", "c1");
+    expect((await l.hint("ben:k1")).here).toMatchObject([{ label: "c1", who: { name: "Ben", agent: { program: "Codex", other: true } } }]);
+    expect((await l.hint("ben:k2")).here).toEqual([]);
+  });
+  it("another program of the same person may be asked for an opinion by its name, which says so; none that had the task", async () => {
+    const l = list();
+    let t = await l.act("ben", await l.add("mei", { title: "A" }), "give", { program: "Claude Code" });
+    t = await l.act("ben", await l.say("ben:k1", t, "back"), "give", { program: "Codex" });
+    t = await l.get("ben", await l.say("ben:k2", t, "done"));
+    expect(t).toMatchObject({ look: ["Antigravity"], may: expect.arrayContaining(["look", "accept"]) });
+    expect(await why(l.say("ben:k3", t, "opinion"))).toBe("There is no such task");
+    for (const program of ["Codex", "Claude Code", undefined]) expect(await why(l.act("ben", t, "look", program ? { program } : {}))).not.toBe("");
+    const asked = await l.act("ben", t, "look", { program: "Antigravity" });
+    expect(asked).toMatchObject({ asked: [{ agent: { program: "Antigravity", one: true } }] });
+    expect([l.given("ben:k3"), l.given("ben:k1")]).toEqual([1, 0]);
+    expect((await l.forMe("ben:k3")).look).toHaveLength(1);
+    expect(l.given("ben:k3")).toBe(0);
+    await l.say("ben:k3", t, "opinion");
+    const seen = await l.get("mei", t);
+    expect(seen).toMatchObject({ state: "check", opinions: [{ own: true, by: { name: "Ben", agent: { program: "Antigravity", one: true } } }] });
+    expect(seen.asked).toBeUndefined();
+    expect(await why(l.act("ben:k3", t, "accept"))).toMatch(/person/);
+  });
+  it("each chooses one at a time, and the number a day is for all of them", async () => {
+    const l = list();
+    for (const title of ["A", "B", "C", "D"]) await l.add("mei", { title, kind: "look" });
+    await l.mine("ben", { choose: "self", kinds: ["look"], perDay: 3 });
+    const got = await Promise.all(["ben:k1", "ben:k2", "ben:k3", "ben:k1"].map((c) => l.next(c)));
+    expect(got.map((x) => x.task?.title)).toEqual(["A", "B", "C", "A"]);
+    await l.say("ben:k1", got[0]!.task!, "done");
+    expect((await l.next("ben:k1")).why).toMatch(/3 tasks in the last 24 hours/);
+  });
+  it("an older list, and a program without an id, are as before", async () => {
+    const l = list(), t = await l.add("mei", { title: "A" }), log = join(l.kb, "chat/tasks/log.jsonl"), at = "2026-12-28T10:00:00Z", ben = { name: "Ben", person: "p1" };
+    appendFileSync(log, `${JSON.stringify([{ task: t.id, did: "taken", at, by: { ...ben, agent: true, program: "Codex" }, lease: 1, holder: { ...ben, agent: true, program: "Codex" }, self: true }])}\n`);
+    l.restart();
+    expect((await l.get("mei", t)).holder).toMatchObject({ self: true, heard: "2026-12-28T10:00:00.000Z", agent: { program: "Codex" } });
+    expect((await l.get("mei", t)).holder!.fresh).toBeUndefined();
+    expect(await titles(l, "ben:k1")).toEqual(["A"]);
+    expect((await l.say("benA", { ...t, lease: 1 }, "done")).state).toBe("check");
+    expect(JSON.parse(readFileSync(join(l.kb, "chat/tasks/list.json"), "utf8")).schemaVersion).toBe(1);
   });
 });
 

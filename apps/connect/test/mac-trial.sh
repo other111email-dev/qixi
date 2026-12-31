@@ -54,16 +54,29 @@ stopped() {
   clean
   exit 130
 }
-# The person's folders and name are taken out, should a message have them, each in one pass. Shorter names than three letters would take out parts of words.
+# What this Mac and its person are called, one a line, longest first, also in small letters as a network writes them. "Mac" alone names nobody.
+names() {
+  { scutil --get ComputerName; scutil --get LocalHostName; scutil --get HostName; hostname; hostname -s; id -F; } 2>/dev/null | { while IFS= read -r n; do
+    case $n in Mac | mac | MacBook | iMac | localhost | '') ;; *) printf '%s\n' "$n"; printf '%s\n' "$n" | tr '[:upper:]' '[:lower:]' ;; esac
+  done; } | awk '{ print length($0) "\t" $0 }' | sort -rn | cut -f 2-
+}
+# The person's folders and name, the computer's names and the network's addresses are taken out, should a message have them, each in one pass. Shorter names
+# than three letters would take out parts of words. 127.0.0.1 is every computer's own.
 plain() {
-  ME=$(id -un) awk '
+  ME=$(id -un) NAMES=$(names) awk '
     function without(s, what, as,   out, i) {
       if (length(what) < 3) return s
       out = ""
       while (i = index(s, what)) { out = out substr(s, 1, i - 1) as; s = substr(s, i + length(what)) }
       return out s
     }
-    { print without(without($0, ENVIRON["HOME"], "~"), ENVIRON["ME"], "(name)") }' | sed -e "s|/private/var/folders/[^ \"':]*|(temporary folder)|g" -e "s|/var/folders/[^ \"':]*|(temporary folder)|g"
+    BEGIN { many = split(ENVIRON["NAMES"], called, "\n") }
+    {
+      s = without($0, ENVIRON["HOME"], "~")
+      for (i_ = 1; i_ <= many; i_++) s = without(s, called[i_], "(this Mac)")
+      print without(s, ENVIRON["ME"], "(name)")
+    }' | sed -E -e 's/127\.0\.0\.1/@own@/g' -e 's/[0-9]{1,3}(\.[0-9]{1,3}){3}/(address)/g' -e 's/@own@/127.0.0.1/g' -e 's/[0-9A-Fa-f]{1,4}(::?[0-9A-Fa-f]{1,4}){3,7}(%[a-z0-9]+)?/(address)/g' \
+    -e 's/[0-9A-Za-z_-]+\.(local|lan|home|internal|fritz\.box|home\.arpa)([^0-9A-Za-z_-]|$)/(a computer)\2/g' -e "s|/private/var/folders/[^ \"':]*|(temporary folder)|g" -e "s|/var/folders/[^ \"':]*|(temporary folder)|g"
 }
 # How each try went, always; of the rest only the end.
 shown() { awk 'NR == FNR { n = FNR; next } NF && (FNR > n - 120 || /✓|×|↓|^ok |^NOT OK|^## |ended with|Error:|behind the wall|"behind":|": (true|false)/)' "$1" "$1" | plain; }
@@ -83,7 +96,10 @@ main() {
   mkdir -p "$own/home" "$own/tmp" || exit 1
   # Its temporary files too lie in here.
   TMPDIR=$own/tmp; export TMPDIR
-  case $(uname -m) in
+  # In a terminal that runs under Rosetta an Apple silicon Mac calls itself x86_64.
+  arch=$(uname -m) mac=Intel
+  if [ "$arch" = arm64 ] || [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = 1 ]; then mac="Apple silicon"; [ "$arch" = arm64 ] || mac="$mac, from a terminal under Rosetta"; arch=arm64; fi
+  case $arch in
     arm64) arch=arm64 sum=a729e07b7a04780eaf657544ab0a6d6c25a64a06f835cbc4caf50d9fe4126e14 ;;
     *) arch=x64 sum=584e8ea7a28ae61bd74d550c23883026b6febf7c0def35588a0ff62128875272 ;;
   esac
@@ -110,7 +126,7 @@ main() {
     else { echo "NOT OK: the test tools couldn't be installed:"; tail -15 "$own/install.txt"; } >"$wall"; fi
   else echo "NOT OK: Node.js couldn't be fetched, or its checksum was wrong." >"$wall"; fi
   echo "=== Qixi Connect on a Mac: report"
-  echo "macOS $(sw_vers -productVersion) ($(sw_vers -buildVersion)), $(uname -m)"
+  echo "macOS $(sw_vers -productVersion) ($(sw_vers -buildVersion)), $mac"
   shown "$wall"
   [ ! -s "$setup" ] || shown "$setup"
   clean

@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from "react";
 import { plainError } from "../plain-error.ts";
 import { isAgent, type SafetyClient, safetyChanged, sayOk } from "./safety-host.ts";
 
-export function AskCard({ asked, safety, onOk, onNo }: { asked: Asked; safety: Pick<SafetyClient, "call">; onOk(): void; onNo(): void }) {
+export function AskCard({ asked, safety, onOk, onNo }: { asked: Asked; safety: Pick<SafetyClient, "call" | "rulesLater">; onOk(): void; onNo(): void }) {
   const [busy, setBusy] = useState(false), [error, setError] = useState(""), card = useRef<HTMLDivElement>(null);
   useEffect(() => void card.current?.scrollIntoView?.({ block: "nearest" }), []);
   const ok = () => {
@@ -22,7 +22,7 @@ export function AskCard({ asked, safety, onOk, onNo }: { asked: Asked; safety: P
           <strong>{agent ? `This would go to ${ai.name}` : `Your messages would go to ${ai.name}`}</strong>{ai.way ? ` (${ai.way})` : ""}. {agent
             ? `When you call ${own ? "it" : "them"} in a room, ${own ? "it gets" : "they get"} your message with its files, and may read what else is written there.`
             : "It gets what you write and attach, this chat so far, and what it looks up in your designs to answer."}{" "}
-          Qixi asks this once. You can take it back in Your account. <a href="/privacy" target="_blank" rel="noopener">Privacy</a>
+          Qixi asks this once. You can take it back in Your account.{!safety.rulesLater && <> <a href="/privacy" target="_blank" rel="noopener">Privacy</a></>}
         </p>
       ) : (
         <p>
