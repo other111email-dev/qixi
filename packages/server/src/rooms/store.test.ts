@@ -37,7 +37,7 @@ it("a room of a newer Qixi, a broken one and a name that is a path are no rooms,
 
 const PEOPLE: Record<string, RoomsWho> = { v: { name: "Ann", person: "a", level: "viewer" }, b: { name: "Ben", person: "b", level: "owner" }, g: { name: "Ann", person: "a", level: "viewer", program: "x" } };
 const call = (id: string) => ({ id, actor: { kind: "human", id: PEOPLE[id]!.name } as Actor }), v = call("v"), b = call("b"), g = call("g");
-const rooms = (settings: string) => new Rooms({ settings, general: true, kb: () => undefined, who: (c) => PEOPLE[c], people: () => [PEOPLE["v"]!, PEOPLE["b"]!], accepted: () => true, agreed: () => true, blocked: () => false, connected: () => [], tell: () => undefined }).handlers();
+const rooms = (settings: string) => new Rooms({ settings, general: true, kb: () => undefined, who: (c) => PEOPLE[c], people: () => [PEOPLE["v"]!, PEOPLE["b"]!], connected: () => [], tell: () => undefined }).handlers();
 const why = async (run: () => unknown) => { try { return await run(), ""; } catch (e) { return (e as Error).message; } };
 /** A clock that this test moves. */
 async function withClock(run: (on: (ms: number) => void) => Promise<void>): Promise<void> {
@@ -113,7 +113,7 @@ it("answers, settings and renames are counted, and the same one again writes not
 
 it("a fourth agent of one person that would wait is told so, and ends none of the others", async () => {
   const dir = mkdtempSync(join(tmpdir(), "rooms-"));
-  const r = new Rooms({ settings: dir, general: true, kb: () => undefined, who: () => PEOPLE["g"], people: () => [PEOPLE["v"]!], accepted: () => true, agreed: () => true, blocked: () => false, connected: () => [], tell: () => undefined }), h = r.handlers();
+  const r = new Rooms({ settings: dir, general: true, kb: () => undefined, who: () => PEOPLE["g"], people: () => [PEOPLE["v"]!], connected: () => [], tell: () => undefined }), h = r.handlers();
   let ended = 0;
   const three = [1, 2, 3].map((i) => Promise.resolve(h["rooms.news"]({ seconds: 30 }, { ...g, id: `g${i}` })).then(() => ended++));
   expect(await why(() => h["rooms.news"]({ seconds: 30 }, { ...g, id: "g4" }))).toMatch(/3 agents of Ann wait here already/);
@@ -136,7 +136,7 @@ it("a room's file is known as one, through a link too", () => {
 /** People "Ben", "Ann" ...; "Ben*" is Ben's agent. General and threads. */
 function world(names: string[], level: RoomsWho["level"] = "editor") {
   const cfg = mkdtempSync(join(tmpdir(), "rooms-")), kb = mkdtempSync(join(tmpdir(), "rooms-kb-")), people = names.map((n) => ({ name: n, person: `id-${n}`, level }));
-  const h = new Rooms({ settings: cfg, general: true, kb: () => kb, people: () => people, accepted: () => true, agreed: () => true, blocked: () => false, connected: () => [], tell: () => undefined, who: (c) => { const p = people.find((x) => x.name === c.replace("*", "")); return p && { ...p, ...(c.endsWith("*") ? { program: "x" } : {}) }; } }).handlers();
+  const h = new Rooms({ settings: cfg, general: true, kb: () => kb, people: () => people, connected: () => [], tell: () => undefined, who: (c) => { const p = people.find((x) => x.name === c.replace("*", "")); return p && { ...p, ...(c.endsWith("*") ? { program: "x" } : {}) }; } }).handlers();
   const as = (n: string) => ({ id: n, actor: { kind: n.endsWith("*") ? "agent" : "human", id: n } as Actor });
   return { h, as, cfg, kb };
 }
@@ -213,7 +213,7 @@ it("somebody whose oldest messages go is told before, once, and nobody else is",
 
 it("a call says whose it is, the same for the person and their agent: each caller has only some notifications (Q0260)", async () => {
   const from: unknown[] = [], dir = mkdtempSync(join(tmpdir(), "rooms-"));
-  const h = new Rooms({ settings: dir, general: true, kb: () => undefined, who: (c) => PEOPLE[c], people: () => [PEOPLE["v"]!, PEOPLE["b"]!], accepted: () => true, agreed: () => true, blocked: () => false, connected: () => [], tell: () => undefined, called: (to, by, _room, _agent, w) => void from.push([to.person, by, w.person]) }).handlers();
+  const h = new Rooms({ settings: dir, general: true, kb: () => undefined, who: (c) => PEOPLE[c], people: () => [PEOPLE["v"]!, PEOPLE["b"]!], connected: () => [], tell: () => undefined, called: (to, by, _room, _agent, w) => void from.push([to.person, by, w.person]) }).handlers();
   await h["rooms.write"]({ room: "general", text: "@Ben look" }, v);
   await h["rooms.write"]({ room: "general", text: "@Ben look" }, g);
   expect(from).toEqual([["b", "Ann", "a"], ["b", "Ann's agent", "a"]]);

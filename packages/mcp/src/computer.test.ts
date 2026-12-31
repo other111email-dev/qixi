@@ -7,8 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { type AccessLevel, type Actor, type ChatEvent, askedOf, connectSession, type ConnectJob, type ConnectSaid, type NextReply, pairingLine, type PairReply, readPairingLine, type SessionClient, setupLine } from "@zhinu/core";
-import { saysOk } from "../../server/src/safety/says-ok.fixture.ts";
+import { type AccessLevel, type Actor, type ChatEvent, connectSession, type ConnectJob, type ConnectSaid, type NextReply, pairingLine, type PairReply, readPairingLine, type SessionClient, setupLine } from "@zhinu/core";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildConnect, CONNECT_FILE } from "../../../apps/qixi/src/build-connect.ts";
 
@@ -34,7 +33,7 @@ const token = (name: string, level: AccessLevel) => store.redeem(store.invite({ 
 async function enter(name: string, t: string): Promise<SessionClient> {
   const c = await connectSession(`${base.replace("http", "ws")}/rpc`, { kind: "human", id: name } as Actor, withHeaders({ cookie: `qixi_device_${new URL(base).port}=${t}`, origin: base }), 5000);
   open.push(c);
-  return saysOk(c);
+  return c;
 }
 const post = async (path: string, body: unknown, headers: Record<string, string> = {}, signal?: AbortSignal) => {
   const r = await fetch(`${base}${path}`, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: typeof body === "string" ? body : JSON.stringify(body), ...(signal ? { signal } : {}) });
@@ -205,23 +204,6 @@ describe("few tools (Q0360)", () => {
 });
 
 describe("one message", () => {
-  it("doesn't reach the program before its person said OK to its AI (Q0420)", { timeout: 60_000 }, async () => {
-    const c = await connectSession(`${base.replace("http", "ws")}/rpc`, { kind: "human", id: "Mei" } as Actor, withHeaders({ cookie: `qixi_device_${new URL(base).port}=${tokens["Mei"]}`, origin: base }), 5000);
-    open.push(c);
-    for (const a of (await c.call("safety.mine", {})).ais) await c.call("safety.ai.withdraw", { id: a.id });
-    const p = await set(c), no = await c.call("chat.send", { text: "a secret plan" }).then(() => undefined, (e: Error) => e), to = askedOf(no);
-    expect(no?.message).toMatch(/^Nothing was sent/);
-    if (!to || !("ai" in to)) throw new Error("it wasn't asked about");
-    await new Promise((r) => setTimeout(r, 300));
-    expect(p.got).toEqual([]);
-    await c.call("safety.ai.ok", { id: to.ai.id, name: to.ai.name });
-    const a = ask(c, "a plan"), id = await p.take();
-    expect(p.got).toHaveLength(1);
-    expect(typed(p.got[0]!.text)).toBe("a plan");
-    await p.tell(id, [{ type: "done" }]);
-    await a.done;
-  });
-
   it("goes as it was written, its AI works in Qixi with the key, and the answer comes back", { timeout: 60_000 }, async () => {
     const turns = vi.spyOn(SessionMapHost.prototype, "turn"), p = await set(ben), text = "Make a cell called osmanthus-lamp,\nplease";
     expect(p.p).toMatchObject({ v: 1, person: "Ben", level: "edit", mcp: `${base}/mcp` }); // an owner's too: never above Edit

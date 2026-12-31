@@ -1,5 +1,5 @@
 /**
- * A person's own chat on a phone (Q0360; Ben, 2026-12-30): who wrote each message, the button that says "AI", no 🎤 by default, and
+ * A person's own chat on a phone (Q0360; Ben, 2026-12-30): who wrote each message, the button that says "Chat", no 🎤 by default, and
  * the drawing showing through the talk when they switch it on in Your account. Pictures with ZHINU_SHOTS=<folder>.
  * Run: cd tests/e2e && QIXI_E2E_PORT=6710 npx playwright test -c qixi/playwright.config.ts --workers=1 b58-phone-look
  */

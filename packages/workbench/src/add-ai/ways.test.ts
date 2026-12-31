@@ -59,7 +59,9 @@ it("a Qixi on one's own computer: keys and its own models, no programs with a co
   expect(lines(local)).toEqual({ Gemini: "A free Google key", ChatGPT: "An OpenAI key", Claude: "An Anthropic key", "Another AI": "A model on this computer, or a service with a key" });
   expect(makers(local, { phone: false }).flatMap((m) => m.ways).some((w) => w.phone || w.off)).toBe(false);
   // The admin of a server isn't at its computer.
-  expect(ways(guest({ computer: true }), "another").map((w) => w.id)).toEqual(["program", "service"]);
+  expect(ways(guest({ computer: true }), "another").map((w) => w.title)).toEqual(["Local AI on server", "Another program on my computer", "A service with a key"]);
+  // Nobody else can set one up there.
+  expect(ways(guest(), "another").map((w) => w.id)).toEqual(["program", "service"]);
 });
 
 it("which computer a browser is on, or that it has to be asked", () => {

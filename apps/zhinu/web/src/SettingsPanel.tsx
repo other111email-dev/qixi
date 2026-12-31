@@ -4,7 +4,7 @@
  * replaces the Features window (D0127's page); the old window id "features" still opens it, at Add-ons.
  */
 import { ACTIONS_OF, type Actor, defaultsPatch, keymapOf, keymapPatch, overridesOf, SIM_KEEP_RAW_DEFAULT } from "@zhinu/core";
-import { currentSituation, HotkeyTable, PlotSection, ScopeBadge, Setting, SettingsWindow, sharedSections, type SharedSectionsOptions, useJoinAsks, useOpenReports, useSharedAsks } from "@qixi/workbench";
+import { currentSituation, HotkeyTable, PlotSection, ScopeBadge, Setting, SettingsWindow, sharedSections, type SharedSectionsOptions, useJoinAsks, useSharedAsks } from "@qixi/workbench";
 import { Suspense, useState } from "react";
 import { lazyChunk } from "@qixi/workbench";
 import { useZhinu } from "./context.tsx";
@@ -90,7 +90,7 @@ function ZhinuDisplay() {
 export function SettingsPanel() {
   const z = useZhinu();
   const { src } = z;
-  const sharedAsks = useSharedAsks(src.client), joinAsks = useJoinAsks(src.client), reports = useOpenReports(src.client);
+  const sharedAsks = useSharedAsks(src.client), joinAsks = useJoinAsks(src.client);
   if (!src.client) return <div className="panel-empty">Settings need the session server; offline, Zhinü is the core only and keeps your keys in this browser (Shift+?).</div>;
   const client = src.client;
   const me: Actor = src.me ?? { kind: "human", id: "you" };
@@ -101,7 +101,6 @@ export function SettingsPanel() {
     features: z.features,
     sharedAsks,
     joinAsks,
-    reports,
     admin: can(client, "admin"),
     prefs: z.prefs,
     setPrefs: z.setPrefs,

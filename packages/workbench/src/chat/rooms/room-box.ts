@@ -3,7 +3,6 @@
  * window, since that is closed and drawn anew when the page changes between the computer's and the phone's layout (Q0126).
  * By room; the page has one person and one connection, so nobody else's is here. Kept over a reload by chat-kept.ts.
  */
-import { type Asked, askedOf } from "@zhinu/core";
 import { useSyncExternalStore } from "react";
 import { plainError } from "../../plain-error.ts";
 import type { Attached } from "./files.ts";
@@ -17,8 +16,6 @@ export interface RoomBoxKept {
   busy: boolean;
   /** What went wrong with it last. */
   err?: string | undefined;
-  /** What the person has to say OK to first (Q0420). */
-  asks?: Asked | undefined;
 }
 const EMPTY: RoomBoxKept = { text: "", files: [], reading: 0, busy: false };
 const boxes = new Map<string, RoomBoxKept>(), turns = new Map<string, Promise<void>>(), fns = new Set<() => void>();
@@ -62,8 +59,8 @@ export async function sendBox(room: string, how: { start?: ((words: string, file
     if (how.start) to = await how.start(words, files);
     await how.write(to, words, files);
   } catch (e) {
-    const asks = askedOf(e), err = asks ? undefined : `Not sent. ${plainError(e)}`;
-    roomBoxes.set(to, () => ({ ...roomBoxes.get(room), busy: false, err, asks }));
+    const err = `Not sent. ${plainError(e)}`;
+    roomBoxes.set(to, () => ({ ...roomBoxes.get(room), busy: false, err }));
     if (to !== room) {
       roomBoxes.drop(room);
       how.open(to);
@@ -71,7 +68,7 @@ export async function sendBox(room: string, how: { start?: ((words: string, file
     return;
   }
   // Only what went: one added meanwhile waits for the next message.
-  roomBoxes.set(room, (b) => ({ files: b.files.filter((f) => !files.includes(f)), text: b.text === text ? "" : b.text, busy: false, err: undefined, asks: undefined }));
+  roomBoxes.set(room, (b) => ({ files: b.files.filter((f) => !files.includes(f)), text: b.text === text ? "" : b.text, busy: false, err: undefined }));
   how.went();
   if (to !== room) {
     roomBoxes.drop(room);

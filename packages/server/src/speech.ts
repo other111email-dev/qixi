@@ -56,11 +56,9 @@ export async function transcribeCloud(o: { provider: SpeechProviderId; model: st
   if (timed) form.append("timestamp_granularities[]", "word");
   if (o.language) form.append("language", o.language);
   const started = Date.now();
-  const res = await fetch(`${base}/audio/transcriptions`, { method: "POST", body: form, headers: o.key ? { authorization: `Bearer ${o.key}` } : {}, redirect: "manual", signal: AbortSignal.timeout(timeoutMs) }).catch((e: Error) => {
+  const res = await fetch(`${base}/audio/transcriptions`, { method: "POST", body: form, headers: o.key ? { authorization: `Bearer ${o.key}` } : {}, signal: AbortSignal.timeout(timeoutMs) }).catch((e: Error) => {
     throw new Error(`Couldn't reach ${safeHost(base) ?? "the speech server"}: ${e.message}`);
   });
-  // Whoever speaks said yes to this address, not to one behind it (Q0420).
-  if (res.status >= 300 && res.status < 400) throw new Error(`${safeHost(base)} sends the recording on to another address, and Qixi doesn't follow it there: enter the address that it sends to`);
   const body = await res.text();
   if (!res.ok) {
     let msg = body.slice(0, 200);

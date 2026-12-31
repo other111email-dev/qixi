@@ -81,7 +81,7 @@ import { useSimDecor } from "./sim/explorer.ts";
 import type { ToastAction } from "./undo-note.ts";
 import { assemblyWindows, DOCK_APP, dockMemoryOn, layoutToRestore, savableLayout, savedBefore, saveLayoutPatch } from "./dock-memory.ts";
 import { useScopeSharing } from "./scope-sharing.ts";
-import { ACCOUNT_TITLE, AccountPage, followPointing, lazyChunk, lazyPanel, useAccountWindow, useJoinAsks, useOpenReports, useSharedAsks, AddAiHost } from "@qixi/workbench";
+import { ACCOUNT_TITLE, AccountPage, followPointing, lazyChunk, lazyPanel, useAccountWindow, useJoinAsks, useSharedAsks, AddAiHost } from "@qixi/workbench";
 import { ZhinuPeople } from "./people.tsx";
 // Notes a person's open gestures from the start, for the Plot that loads later (plot-gestures.ts).
 import "./workbench/plot-gestures.ts";
@@ -1628,7 +1628,7 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
     if (src.mode === "live" && src.client) void beginNotices(src.client.hello.access?.id);
   }, [src.mode, src.client]);
   // "What leaves this computer" beside the connection (D0437), with the session-map add-on.
-  const sharedAsks = useSharedAsks(src.client), joinAsks = useJoinAsks(src.client), reports = useOpenReports(src.client);
+  const sharedAsks = useSharedAsks(src.client), joinAsks = useJoinAsks(src.client);
   const visit = useCellVisit(src.designId);
   const leavesMarker = useLeavesMarker(src.client, src.mode === "live" && !lost, src.me?.id, z.has("session-map"));
 
@@ -1671,7 +1671,7 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
         popOut={(p) => api.current && popOut(api.current, p.group, POPOUTS)}
         phoneNote={editor ? undefined : "Technician: browse, comment, mark probes and record measurements"}
         {...(leavesMarker ? { leaves: { ...leavesMarker, open: () => openTab({ tab: "settings", section: "session-map" }) } } : {})}
-        {...(src.mode === "live" ? { settings: { on: open.settings, toggle: () => togglePanel("settings"), pending: (z.features?.pending.length ?? 0) + sharedAsks + joinAsks + reports } } : {})}
+        {...(src.mode === "live" ? { settings: { on: open.settings, toggle: () => togglePanel("settings"), pending: (z.features?.pending.length ?? 0) + sharedAsks + joinAsks } } : {})}
         chat={{ on: open.chat, toggle: () => togglePanel("chat") }}
         {...(src.mode === "live" && src.client ? { account: { client: src.client } } : {})}
         theme={{ choice: z.themeChoice, set: (c) => z.setThemeChoice(c) }}

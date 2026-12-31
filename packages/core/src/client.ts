@@ -2,7 +2,6 @@
  * Live-session client (browser, Node 24, agents). Works with any standard
  * WebSocket implementation passed in, so the core stays portable (D0019).
  */
-import type { Asked } from "./safety-protocol.ts";
 import type { CellThere } from "./cell-there.ts";
 import { askedOfFront, askFront } from "./front-methods.ts";
 import type { Actor } from "./provenance.ts";
@@ -58,8 +57,6 @@ export class SessionError extends Error {
   notSent?: boolean;
   /** The cell that has the name already: nothing was made (Qixi Q0101). */
   there?: CellThere;
-  /** An OK of the person is missing (Qixi Q0420). */
-  asks?: Asked;
 }
 
 let callError: ((method: string, message: string, refused: boolean) => void) | undefined;
@@ -153,7 +150,7 @@ export function connectSession(url: string, actor: Actor, Socket: SocketCtor, ti
       if (dead) return;
       heard = Date.now();
       again?.();
-      const msg = JSON.parse(String(e.data)) as { id?: number; result?: unknown; error?: { message: string; refused?: true; there?: CellThere; asks?: Asked }; event?: string; data?: unknown };
+      const msg = JSON.parse(String(e.data)) as { id?: number; result?: unknown; error?: { message: string; refused?: true; there?: CellThere }; event?: string; data?: unknown };
       if (msg.event) {
         for (const fn of listeners.get(msg.event) ?? []) fn(msg.data);
         return;
@@ -163,7 +160,7 @@ export function connectSession(url: string, actor: Actor, Socket: SocketCtor, ti
       pending.delete(msg.id!);
       if (msg.error) {
         callError?.(p.method, msg.error.message, msg.error.refused === true || !!msg.error.there); // both by design, not a fault
-        p.reject(Object.assign(new SessionError(msg.error.message), msg.error.there ? { there: msg.error.there } : {}, msg.error.asks ? { asks: msg.error.asks } : {}));
+        p.reject(Object.assign(new SessionError(msg.error.message), msg.error.there ? { there: msg.error.there } : {}));
       } else p.resolve(msg.result);
     });
     ws.addEventListener("close", ended);

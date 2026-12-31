@@ -17,7 +17,6 @@ import { realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { severalKbs } from "../several.ts";
-import { type Operator, operatorOf } from "./operator.ts";
 
 export interface ServerLimits {
   /** Simulations of one person going on at once (a run with many points counts as one, its points take turns). */
@@ -55,8 +54,6 @@ export interface ServerMode {
   /** Its Host as browsers send it: "qixi.example.com", with the port when it isn't 443. */
   host: string;
   limits: ServerLimits;
-  /** Who runs it, for its page /privacy (Q0410). Undefined: nobody has said. */
-  operator?: Operator;
 }
 
 type Env = Record<string, string | undefined>;
@@ -149,8 +146,6 @@ export function serverMode(env: Env = process.env, o: { program?: string; uid?: 
   const known = new Set<string>(Object.keys(LIMITS));
   for (const name of Object.keys(env)) if (name.startsWith("QIXI_LIMIT_") && !known.has(name)) wrong.push(`${name} isn't a limit Qixi has (there are ${[...known].join(", ")})`);
 
-  const { operator, wrong: unclear } = operatorOf(env);
-  wrong.push(...unclear);
   if (wrong.length || typeof address === "string") throw new Error(`Qixi can't start as a server (QIXI_SERVER=1):\n${wrong.map((w) => `  - ${w}`).join("\n")}`);
-  return { ...address, limits, ...(operator ? { operator } : {}) };
+  return { ...address, limits };
 }

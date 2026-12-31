@@ -112,7 +112,7 @@ test("a tester picks the AI beside the box, is shown round, and isn't sent to a 
   const who = p.getByRole("button", { name: /^Which AI, which chat/ }), sheet = p.getByRole("group", { name: "Which AI, and which chat" });
   await expect(who).toBeVisible({ timeout: 60_000 });
   // The Chat window, its list of AIs, one's own agent: where to set that up, and nothing cut off.
-  await beside(p, "AI");
+  await beside(p, "Chat");
   await expect(who).toHaveAccessibleName("Which AI, which chat: Sonnet 5.6, only me");
   await wide(p, "slim");
   await who.tap();
@@ -175,7 +175,7 @@ test("a tester picks the AI beside the box, is shown round, and isn't sent to a 
   await goTo(p, "Schematic");
   await expect(close).toBeHidden();
   await shot(p, "closed-while-choosing");
-  await beside(p, "Choose AI");
+  await beside(p, "Chat");
   await goTo(p, "Chat");
   // The list lies over the conversation: Close, said in words, puts it away.
   await close.tap();
@@ -204,7 +204,7 @@ test("a tester picks the AI beside the box, is shown round, and isn't sent to a 
   await expect(sheet.getByRole("combobox", { name: "Which AI answers" })).toContainText("Sonnet 5.6");
   await who.tap();
   await expect(sheet).toHaveCount(0);
-  await beside(p, "AI");
+  await beside(p, "Chat");
   // In a room it says which; a long name is cut, never the box.
   await pick(p, "Which chat", "General", { stay: true });
   await expect(sheet).toContainText("In General no AI answers by itself. Sonnet 5.6 answers in Only me.");
@@ -214,7 +214,6 @@ test("a tester picks the AI beside the box, is shown round, and isn't sent to a 
   await pick(p, "Which chat", "New thread…");
   await p.getByTestId("room").getByRole("textbox", { name: "Message" }).fill("Where does the long cable of the left servo go through the case?");
   await p.getByRole("button", { name: "Send", exact: true }).tap();
-  await p.getByTestId("ask-card").getByRole("button", { name: "OK" }).tap(); // the rules, once (Q0420)
   await expect(who).toHaveAccessibleName(/^Which AI, which chat: Where does/);
   await beside(p, (await who.locator(".phone-name").textContent())!, false);
   await pick(p, "Which chat", "Only me");

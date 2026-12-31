@@ -10,7 +10,6 @@ import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { connectSession, type SessionClient } from "@zhinu/core";
-import { saysOk } from "../../../packages/server/src/safety/says-ok.fixture.ts";
 import { endServer } from "../end-server.ts";
 import { e2eTmp } from "../run-tmp.ts";
 
@@ -68,7 +67,7 @@ const signIn = async (page: Page, to: string) => {
 const sessionOf = async (page: Page): Promise<SessionClient> => {
   const cookie = (await page.context().cookies()).map((c) => `${c.name}=${c.value}`).join("; ");
   const Socket = class extends WebSocket { constructor(url: string) { super(url, { headers: { cookie, origin: BASE } } as never); } };
-  return saysOk(await connectSession(`ws://localhost:${PORT}/rpc`, { kind: "human", id: "x" }, Socket as never, 20_000));
+  return connectSession(`ws://localhost:${PORT}/rpc`, { kind: "human", id: "x" }, Socket as never, 20_000);
 };
 const chat = (page: Page) => page.locator(".chat-frame");
 const mine = (page: Page) => page.locator(".chat-frame > .chat:not([data-testid=room])");

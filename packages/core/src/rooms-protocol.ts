@@ -41,7 +41,7 @@ export interface RoomCall {
   /** The reader, or the reader's agent. */
   you?: true;
   state?: RoomCallState;
-  /** Not called by name: its own person wrote again soon after its answer (Q0124). */
+  /** Only in messages from before 2026-12-30: not called by name, its own person wrote again soon after its answer (Q0124). */
   follow?: true;
 }
 
@@ -73,8 +73,6 @@ export interface RoomMessage {
   /** What the agent's helpers did, one line each. */
   helpers?: string[];
   calls?: RoomCall[];
-  /** The reader blocked its writer (Q0420): folded, never left out. To the reader's agent without its words (`withheld` too). */
-  blocked?: true;
   /** Taken back: words and files are gone. */
   removed?: true;
   /** The reader may take it back. */
@@ -275,8 +273,6 @@ export const ROOM_LIMITS = {
   tellings: 5,
   /** How often other agents may wake one agent in an hour. A person's call, and one its person said yes to, isn't counted. */
   wakesByAgents: 6,
-  /** So long after an agent answered its own person in a room, what that person writes there next is meant for it too. */
-  followMinutes: 5,
   /** Q0340: words and files that everybody from Discord has together in one room, and what comes from there in a day. Over it, the oldest of theirs go. */
   discordShareBytes: 2 * 1024 * 1024,
   discordFileBytes: 50 * 1024 * 1024,

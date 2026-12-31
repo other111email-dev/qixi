@@ -21,6 +21,8 @@ export interface PhoneSide extends Places {
   files: boolean;
   /** The last messages over the drawing are put away. */
   tucked: boolean;
+  /** How much of them is seen at most, in percent of the page's height: the person's own line (talk-height.ts). Undefined: as the styles say. */
+  talk?: number | undefined;
   menu: "windows" | "tools" | "readers" | undefined;
   /** Whether two windows have room, and how (Q0281). */
   room: Room;

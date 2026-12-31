@@ -1,6 +1,6 @@
 /** A process that systemd started (Q0144), without systemd: a real one of Qixi over its two sockets, and a stand-in for the helper. */
 import { type ChildProcess, spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { connect, createServer, type Server, type Socket } from "node:net";
 import { tmpdir } from "node:os";
@@ -13,7 +13,7 @@ import { carrying, handOver } from "./carry.ts";
 import { apartSettings } from "./front-main.ts";
 import { found, type KbEntry } from "./kbs.ts";
 import { lineOver } from "./socket-line.ts";
-import { emptyUnit, helper, isSocket, startUnit } from "./unit.ts";
+import { helper, isSocket, startUnit } from "./unit.ts";
 
 const A = "aaaaaaaaa2";
 let top: string, servers: Server[], children: ChildProcess[];
@@ -154,29 +154,4 @@ it("a real process serves over its sockets for the front alone, says so, and end
   await p.ended;
   await expect.poll(() => child.exitCode ?? child.signalCode, { timeout: 20_000 }).not.toBeNull();
 }, 120_000);
-it("one that nobody is left in is emptied by its own process, which doesn't open it, and then the helper takes its folders (Q0400)", async () => {
-  const run = at("run"), dirs = ["kbs", "settings", "homes", "cache"].map((d) => at(d, A)), words: string[] = [];
-  let seen: string[] = [], starts = true;
-  const help = async (word: string, id: string) => {
-    words.push(`${word} ${id}`);
-    if (word === "make") for (const d of [...dirs, join(run, A)]) mkdirSync(d, { recursive: true });
-    if (word === "remove") seen = dirs.flatMap((d) => readdirSync(d));
-    if (word !== "start" || !starts) return;
-    children.push(spawn(process.execPath, [join(REPO, "apps/qixi/src/main.ts")], {
-      stdio: ["ignore", "ignore", "inherit"],
-      env: { PATH: process.env["PATH"], HOME: dirs[2], ZHINU_CACHE_DIR: dirs[3], QIXI_SERVER: "1", QIXI_SEVERAL_KBS: "1", QIXI_KB_USERS: "1", QIXI_PUBLIC_URL: "https://qixi.example.com", ZHINU_KB: at("kb"), QIXI_KB_ID: A, QIXI_KB_SOCKETS: join(run, A), ZHINU_CONFIG_DIR: dirs[1], QIXI_NODE: "source" },
-    }));
-  };
-  for (const d of dirs) mkdirSync(join(d, "deep"), { recursive: true }), writeFileSync(join(d, "deep", "file"), "x");
-  mkdirSync(at("kb"));
-  writeFileSync(at("kb", "everybodys"), "x");
-  await emptyUnit({ run, help })({ id: A });
-  expect(words).toEqual([`make ${A}`, `start ${A}`, `remove ${A}`]);
-  expect([seen, readdirSync(at("kb"))]).toEqual([[], ["everybodys"]]);
-  // One that doesn't start is stopped, and never taken away.
-  words.length = 0;
-  starts = false;
-  await expect(emptyUnit({ run, help, meetMs: 300 })({ id: A })).rejects.toThrow();
-  expect(words).toEqual([`make ${A}`, `start ${A}`, `stop ${A}`]);
-}, 60_000);
 const untouched = (d: string) => !existsSync(join(d, "_kb"));

@@ -44,7 +44,7 @@ export interface KeptCall extends Whom {
   /** Who said yes or no, and when; none: by the person's setting. */
   by?: string;
   at?: string;
-  /** Not named in the words: its own person wrote again soon after its answer (Q0124). A Qixi from before reads it as a call. */
+  /** Only in messages from before 2026-12-30: not named in the words, its own person wrote again soon after its answer (Q0124). */
   follow?: true;
 }
 export interface KeptMessage {
@@ -470,15 +470,6 @@ export class PeopleState {
   }
   get(w: Whom): Readonly<PersonState> {
     return this.all().get(whomKey(w)) ?? { name: w.name, read: {}, agentRead: {} };
-  }
-  /** Their account is deleted (Q0400): what they read, what they set for their agent, and their account at Discord. */
-  forget(w: Whom): void {
-    if (this.all().has(whomKey(w))) alone(dirname(this.file), () => {
-      const people = this.all();
-      people.delete(whomKey(w));
-      write(this.file, `${JSON.stringify({ schemaVersion: ROOMS_SCHEMA_VERSION, people: Object.fromEntries(people) }, null, 1)}\n`);
-      this.stamp = stampOf(this.file);
-    });
   }
   set(w: Whom, change: (p: PersonState) => void): void {
     alone(dirname(this.file), () => {

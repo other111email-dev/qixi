@@ -7,7 +7,6 @@ import type { PeopleHere } from "@zhinu/server/behind-front";
 import { NOTICE_KINDS } from "@zhinu/core";
 import { ASKED, type BridgeSide, type BridgeWord, FORMS, overLine, type RoomsSide, type SideWord } from "@zhinu/server/discord-side";
 import type { NoticeFact, NoticeSink } from "@zhinu/server/notices";
-import type { LeftForGood } from "@zhinu/server/leave-for-good";
 import { type FromKb, type ToKb } from "./line.ts";
 import { type KbEntry, KbRefusal } from "./kbs.ts";
 import type { Busy, Running } from "./processes.ts";
@@ -21,8 +20,6 @@ export interface KbProcess extends Running {
   socket?: string;
   /** Who belongs here, when that changed: settles when the process knows. */
   tell(people: PeopleHere): Promise<void>;
-  /** Takes away what it has of somebody whose account is deleted (Q0400); throws when it couldn't. */
-  leave(who: LeftForGood): Promise<void>;
   /** A project to or from another knowledge base (Q0118). */
   carrier: Carrier;
   /** Where it tells of answers and questions (Q0260). The front asks who that is about. */
@@ -131,11 +128,6 @@ export async function speak(kb: KbEntry, people: PeopleHere, there: There, stop?
       return busyForm((await ask((k) => ({ say: "busy", n: k })).catch(() => ({ busy: undefined }))).busy);
     },
     tell: async (people) => void (await ask((k) => ({ say: "people", n: k, people }))),
-    leave: async (who) => {
-      const a = await ask((k) => ({ say: "leave", n: k, who }), CARRY_MS);
-      if (a.refused !== undefined) throw new Error(String(a.refused).slice(0, 300));
-      if (a.left !== true) throw new Error("It gave no proper answer");
-    },
     news: (to) => void (sink = to),
     discord: (to) => void (bridge = to),
     rooms: overLine<RoomsSide>(async (word, o) => {

@@ -436,15 +436,7 @@ button.icon-round.primary { font-size: 15px; font-weight: 700; }
 .room-msg > .tool, .room-msg:not(.mine) > .room-files { margin-top: 4px; }
 /* Taking a message back: there on hover, on a touch screen always. */
 .room-more { font-size: 11px; }
-@media (hover: hover) { .chat-menu-anchor.room-more { position: absolute; top: 0; right: 0; opacity: 0; } .room-msg.mine > .chat-menu-anchor.room-more { right: auto; left: 0; } .room-msg:hover > .chat-menu-anchor.room-more, .chat-menu-anchor.room-more:focus-within, .chat-menu-anchor.room-more.on { opacity: 1; } }
-.chat-menu-left { left: 0; top: 100%; margin-top: 4px; }
-/* What is reported, as it goes (Qixi Q0420). */
-.chat-consent.report-form { margin: 4px 0; }
-.report-form { display: flex; flex-direction: column; gap: 8px; width: 100%; box-sizing: border-box; font-size: 13px; }
-.report-form textarea { width: 100%; box-sizing: border-box; resize: vertical; }
-.report-form :is(select, textarea), .account-part select { font: inherit; font-size: 13px; padding: 4px 6px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); color: var(--fg); max-width: 100%; }
-:root[data-phone] :is(.report-form, .account-part) select { min-height: 40px; }
-.report-goes blockquote, .reports blockquote { margin: 4px 0; padding: 4px 10px; border-left: 3px solid var(--border); max-height: 180px; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (hover: hover) { button.room-more { position: absolute; top: 0; right: 0; opacity: 0; } .room-msg.mine > button.room-more { right: auto; left: 0; } .room-msg:hover > button.room-more, button.room-more:focus-visible { opacity: 1; } }
 .room-card { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; gap: 12px; max-width: min(280px, 100%); padding: 8px 14px 8px 10px; border: 1px solid var(--border); border-radius: 14px; background: var(--bar); color: var(--fg); cursor: pointer; }
 .room-card:hover, .room-card:focus-visible { border-color: var(--accent); }
 .room-page { flex: none; width: 38px; height: 48px; box-sizing: border-box; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); display: flex; flex-direction: column; gap: 4px; padding: 7px 5px 5px; }
@@ -845,7 +837,7 @@ kbd { font-family: "DejaVu Sans Mono", ui-monospace, monospace; font-size: 12px;
    off the page. The box stays the last (order 8): the row of tools lies in the room above it, so nothing may come under it. */
 :root[data-phone-chat] .phone-foot :is(.chat-attach, .chat-queued, .chat-refs, .mic-note, .chat-consent, .chat-camera, .room-error, .room-about, .room-note, .room-readonly) { flex: 0 1 auto; max-height: 35%; overflow-y: auto; }
 /* A note in the list of AIs is part of that list, which scrolls as a whole: in a box of its own its buttons were cut off. */
-.phone-foot :is(.chat-settings, .room-msg) .chat-consent { flex: none !important; max-height: none !important; overflow: visible !important; }
+.phone-foot .chat-settings .chat-consent { flex: none !important; max-height: none !important; overflow: visible !important; }
 .phone-foot .chat-attach img { max-height: 56px; max-width: 90px; } .phone-foot .chat-attach figure { max-width: 110px; }
 :root[data-phone]:not([data-phone-chat]) .phone-foot .chat-input { flex: 1 1 0; min-width: 0; padding: 0; border: none; background: none; }
 .phone-foot .chat-box { flex-direction: row; align-items: flex-end; gap: 4px; padding: 3px; border-radius: 24px; background: var(--bar); box-shadow: var(--shadow); }
@@ -857,13 +849,15 @@ kbd { font-family: "DejaVu Sans Mono", ui-monospace, monospace; font-size: 12px;
 /* Send once there is something, else the microphone. */
 .phone-foot .chat-send:disabled { display: none; } .phone-foot .chat-box-row:has(.chat-send:not(:disabled)) .mic-idle { display: none; }
 /* The talk over the drawing: all of the chat, first to newest, in a low place that is scrolled and stays at the newest line (Ben, 2026-12-30:
-   two cut-off ones looked out of date). What isn't a bubble lets the finger through. */
+   two cut-off ones looked out of date). Longer than what is seen, it is scrolled from anywhere under its line, beside the bubbles too (Ben, the same day);
+   else, and while somebody draws or has a tool in hand, what isn't a bubble lets the finger through (talk-height.ts). */
 :root[data-phone]:not([data-phone-chat]) .phone-foot .chat-middle { order: 3; flex: 1 0 100%; min-width: 0; pointer-events: none; }
-:root[data-phone]:not([data-phone-chat]) .phone-foot .chat-list { flex: none; padding: 0; gap: 5px; align-items: flex-start; max-height: min(calc((100dvh - var(--phone-keys, 0px)) * .36), 300px); overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: none; }
+:root[data-phone]:not([data-phone-chat]) .phone-foot .chat-list { flex: none; padding: 0; gap: 5px; align-items: flex-start; max-height: min(var(--talk-room, 100dvh), var(--talk, min(calc((100dvh - var(--phone-keys, 0px)) * .36), 300px))); touch-action: pan-y; overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: none; }
 :root[data-phone]:not([data-phone-chat]) .phone-foot .chat-list > * { flex: none; }
-:root[data-phone]:not([data-phone-chat]) .phone-foot .chat-list:has(.chat-permission:not(.done)) { max-height: 50dvh; }
+:root[data-phone]:not([data-phone-chat]) .phone-foot:not([data-busy], [data-tucked], [data-menu]) .chat-list[data-scrolls] { pointer-events: auto; }
+:root[data-phone]:not([data-phone-chat]) .phone-foot .chat-list:has(.chat-permission:not(.done)) { max-height: min(var(--talk-room, 100dvh), max(50dvh, var(--talk, 0px))); }
 :root[data-phone]:not([data-phone-chat]) .phone-foot .chat-list > * { display: none; }
-:root[data-phone]:not([data-phone-chat]) .phone-foot .chat-list > :is(.msg-user, .room-msg, .chat-card, .msg-error, :has(> .msg-ai), :has(> .msg-error), :has(> .msg-info.md)) { display: block; pointer-events: auto; cursor: pointer; box-sizing: border-box; max-width: min(82%, 420px); margin: 0; padding: 7px 12px; border: 1px solid var(--border); border-radius: 16px 16px 16px 5px; background: var(--bar); box-shadow: var(--shadow); font-size: 14px; }
+:root[data-phone]:not([data-phone-chat]) .phone-foot .chat-list > :is(.msg-user, .room-msg, .chat-card, .msg-error, :has(> .msg-ai), :has(> .msg-error), :has(> .msg-info.md)) { display: block; pointer-events: auto; box-sizing: border-box; max-width: min(82%, 420px); margin: 0; padding: 7px 12px; border: 1px solid var(--border); border-radius: 16px 16px 16px 5px; background: var(--bar); box-shadow: var(--shadow); font-size: 14px; }
 :root[data-phone]:not([data-phone-chat]) .phone-foot .chat-list > :is(.msg-user, .room-msg.mine) { align-self: flex-end; border-radius: 16px 16px 5px 16px !important; background: color-mix(in srgb, var(--accent) 14%, var(--bar)) !important; }
 :root[data-phone]:not([data-phone-chat]) .phone-foot .room-msg.mine > .msg-user { background: none; padding: 0; max-width: 100%; }
 :root[data-phone]:not([data-phone-chat]) .phone-foot .room-msg .room-more { display: none; }
@@ -885,7 +879,8 @@ kbd { font-family: "DejaVu Sans Mono", ui-monospace, monospace; font-size: 12px;
 :root[data-phone-chat] .phone-foot .chat[hidden]:has(.chat-permission:not(.done)) { display: block; order: -1; flex: none; height: auto; max-height: 50%; overflow-y: auto; }
 :root[data-phone-chat] .phone-foot .chat[hidden]:has(.chat-permission:not(.done)) :is(.chat-middle, .chat-list) { display: block; flex: none; height: auto; overflow: visible; }
 :root[data-phone-chat] .phone-foot .chat[hidden] > :not(.chat-middle), :root[data-phone-chat] .phone-foot .chat[hidden] :is(.chat-list > :not(.chat-permission:not(.done))) { display: none !important; }
-.phone-talk { order: 2; flex: 1 0 100%; display: flex; pointer-events: none !important; } .phone-foot .phone-talk .chip { pointer-events: auto; min-height: 32px; font-size: 13px; background: var(--bar); box-shadow: var(--shadow); }
+.phone-talk { order: 2; flex: 1 0 100%; display: flex; pointer-events: none !important; } .phone-foot .phone-talk .chip { pointer-events: auto; min-height: 32px; font-size: 13px; background: var(--bar); box-shadow: var(--shadow); touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.phone-talk[data-drags] { box-shadow: 0 3px 0 -2px var(--accent); } .phone-foot .phone-talk[data-drags] .chip { border-color: var(--accent); }
 .phone-foot[data-menu] .phone-talk, :root[data-phone-keys] .phone-foot[data-typing] :is(.phone-talk, .phone-tools) { display: none; }
 .phone-foot:not([data-tucked]):not(:has(.chat:not([hidden]) .chat-list > :is(.msg-user, .room-msg, .chat-card, .msg-error, :has(> .msg-ai), :has(> .msg-error), :has(> .msg-info.md)))) .phone-talk { display: none; }
 /* The Chat as the window seen (Q0280): the same foot over the whole page, its row of tools, its line and its menus where they are for
@@ -1239,7 +1234,6 @@ body:has(> .popout-note) > .dv-popout-window { position: relative !important; fl
 .chat-settings-group legend { padding: 0 4px; font-weight: 600; }
 .chat-consent { margin: 4px 8px; padding: 8px; border: 1px solid var(--accent); border-radius: 10px; background: var(--bg); }
 .chat-consent p { margin: 0 0 6px; }
-.chat-consent a { color: var(--accent); }
 .chat-settings .chat-consent { margin: 0; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
 .chat-settings .chat-consent p { margin: 0; }
 .chat-settings .chat-consent form { display: flex; flex-direction: column; gap: 6px; }

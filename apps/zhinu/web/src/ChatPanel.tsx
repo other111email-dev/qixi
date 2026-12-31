@@ -10,7 +10,7 @@ import { useZhinu } from "./context.tsx";
 import { mainLayoutWindow, openWindows } from "./cell-scope.tsx";
 import { pillsInWords } from "./find-pills.ts";
 import { can } from "./role.ts";
-import { boxText, TOGETHER, AiChoiceList, ownerPicks, aiName, cantAnswer, CHOOSE, noAiWords, looksOnly, phoneLayout, beginTalk, CameraCapture, Chat, isOwner, useChatAi, useNoSpeech, type ChatItem, deliverRelease, finishTalk, Markdown, MicButton, useClearTalk, plainError, talkAutoSend, ModelSettingsForm, type ShownAttachment, type SlashCommand, touchScreen, useAttachmentSrc, useTalkKey, useVoice, voiceFailed, useWebcam } from "@qixi/workbench";
+import { boxText, AiChoiceList, ownerPicks, aiName, cantAnswer, CHOOSE, noAiWords, looksOnly, phoneLayout, beginTalk, CameraCapture, Chat, isOwner, useChatAi, useNoSpeech, type ChatItem, deliverRelease, finishTalk, Markdown, MicButton, useClearTalk, plainError, talkAutoSend, ModelSettingsForm, type ShownAttachment, type SlashCommand, touchScreen, useAttachmentSrc, useTalkKey, useVoice, voiceFailed, useWebcam } from "@qixi/workbench";
 import { EDIT_ACTIONS, type EditAction, type Keymap, type ReleaseCells, releaseCellsFor, showCombo, STEP_CARD_RE, subjectTitle } from "@zhinu/core";
 import { UnitChip } from "./unit/UnitChip.tsx";
 import { cameraUnit, unitCodeOf } from "./unit/chat-scan.ts";
@@ -53,7 +53,7 @@ function welcome(km: Keymap, voice = false, needsModel = false, o: { noAi?: stri
       "",
       "- tap to select · one finger to pan · pinch to zoom",
       "- **＋ Part** · **Wire** · **Label** · **⚠ Check** (electrical rules)",
-      ...(needsModel ? ["", "**To chat with me, first choose a model:** tap **Choose AI** beside the message box. The toolbar works without one."] : o.noAi ? ["", o.noAi] : []),
+      ...(needsModel ? ["", `**To chat with me, first choose a model:** ${phoneLayout() ? "tap **Chat** beside the message box" : `click **${CHOOSE}** under the message box`}. The toolbar works without one.`] : o.noAi ? ["", o.noAi] : []),
       "",
       "I can also do edits for you: *“add a 10k pull-up on R3”*, *“check the design”*, *“export this to KiCad”*.",
       "",
@@ -443,7 +443,7 @@ export function ChatPanel() {
               </div>
             </div>
           )}
-          {camera && <CameraCapture onClose={() => setCamera(false)} fit={TOGETHER - store.pending.length} onDone={(shots) => void store.addImages(shots, "camera")} onVideo={store.addVideo} onScan={(t, s) => void scanned(t, s, unitLookup)} scanHint={owner ? "A unit's code sets the unit on the bench; anything else goes into your message." : "What it says goes into your message."} />}
+          {camera && <CameraCapture onClose={() => setCamera(false)} onDone={(shots) => void store.addImages(shots, "camera")} onVideo={store.addVideo} onScan={(t, s) => void scanned(t, s, unitLookup)} scanHint={owner ? "A unit's code sets the unit on the bench; anything else goes into your message." : "What it says goes into your message."} />}
         </>
       }
       aboveInput={<><RefChips />{noSpeech.note}</>}

@@ -2,7 +2,6 @@
  * scripts/server-setup.sh (Q0059) rehearsed in a throwaway folder (--rehearse): nothing outside it is written, nothing
  * of the system is run. The "source" is a stand-in whose build is a stand-in `pnpm`; its data files are Qixi's own.
  */
-import { FOR_NEWER } from "../../../packages/server/src/safety/kept.ts";
 import { FRONT_FILES } from "./front/own-settings.ts";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -10,7 +9,6 @@ import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync,
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
-import { LEAVE_DAYS } from "@zhinu/core";
 import { REPO } from "./qixi-server.ts";
 
 const SCRIPT = join(REPO, "scripts/server-setup.sh");
@@ -389,45 +387,6 @@ describe.skipIf(process.platform !== "linux")("the server's setup script, rehear
     file(at("bad.tar.gz"), "no");
     expect(run("restore", at("bad.tar.gz")).out).toMatch(/damaged/);
     expect(readFileSync(note, "utf8")).toBe("first");
-  });
-
-  /** Who asked for their account to be deleted (Q0400): one is just being taken away, the others wait. */
-  const leaving = at("var/lib/qixi/config/leaving.json"), SOON = "2026-01-02T00:00:00.000Z";
-  const waits = (id: string, more = {}) => ({ id, name: id, at: "2025-12-26T00:00:00.000Z", until: SOON, seen: SOON, done: [], ...more });
-  const asked = () => file(leaving, JSON.stringify({ schemaVersion: 1, leaving: [waits("mei", { wait: "2026-01-03T00:00:00.000Z" }), waits("ann"), waits("gus", { gone: true, done: ["shared"] })] }), 0o600);
-  const all7 = (from: number) => {
-    const f = JSON.parse(readFileSync(leaving, "utf8")) as { schemaVersion: number; leaving: { id: string; until: string; seen: string }[] }, [mei, ann, gus] = f.leaving;
-    expect([f.schemaVersion, f.leaving.length, gus]).toEqual([1, 3, waits("gus", { gone: true, done: ["shared"] })]);
-    for (const [l, id] of [[mei!, "mei"], [ann!, "ann"]] as const) {
-      expect(l).toEqual(waits(id, { until: l.until, seen: l.seen }));
-      expect(Date.parse(l.until) - Date.parse(l.seen)).toBe(LEAVE_DAYS * 86_400_000);
-      expect(Date.parse(l.seen)).toBeGreaterThanOrEqual(from);
-    }
-    expect(statSync(leaving).mode & 0o777).toBe(0o600);
-  };
-
-  it("a backup from somebody's days before their account is deleted gives them all of those again, before Qixi starts; designs alone change none (Q0400)", async () => {
-    const pack = (name: string, ...what: string[]) => (expect(spawnSync("tar", ["-C", at("var/lib/qixi"), "-czf", join(tmp, name), ...what]).status).toBe(0), join(tmp, name));
-    asked();
-    const whole = pack("waits.tar.gz", "kb", "config"), designs = pack("waits-designs.tar.gz", "kb");
-    file(leaving, '{"schemaVersion": 1, "leaving": []}'); // both kept theirs since
-    const from = Date.now(), r = run("restore", whole);
-    expect([r.code, r.out]).toEqual([0, expect.stringMatching(/2 account\(s\) waited to be deleted when that backup was made[^\n]*each has 7 days from now again/)]);
-    all7(from);
-    asked();
-    await second();
-    expect(run("restore", designs).out).not.toMatch(/waited to be deleted/);
-    expect(readFileSync(leaving, "utf8")).toContain(SOON);
-    // Where giving the days again fails, Qixi stays stopped: only after it does the way out start it.
-    expect(readFileSync(SCRIPT, "utf8")).toMatch(/days_again; fi[^\n]*\n  trap 'drop_unfinished; start' EXIT\n/);
-    // One that can't be read, and one that would never end: nobody's is deleted by it, and it is kept.
-    file(leaving, "{");
-    const broken = pack("broken.tar.gz", "kb", "config");
-    unlinkSync(leaving);
-    await second();
-    expect(run("restore", broken)).toMatchObject({ code: 0, out: expect.stringMatching(/they have to ask again/) });
-    expect(existsSync(leaving)).toBe(false);
-    expect(readdirSync(at("var/lib/qixi")).filter((d) => existsSync(at("var/lib/qixi", d, "leaving.json-of-the-backup")))).toHaveLength(1);
   });
 
   it.skipIf(!["/usr/bin/rrsync", "/usr/bin/rsync"].every(existsSync))("another machine fetches the backups as docs/server.md says, and its key does nothing else (Q0065)", () => {
@@ -1065,10 +1024,7 @@ writeFileSync(out + "/program.json", JSON.stringify({ build: { ok: true } }, nul
     const one = version("current")!;
     await second();
     commands();
-    asked();
     expect(run("update", "--from", source).out).toMatch(/runs\. If something is wrong/);
-    expect(readFileSync(leaving, "utf8")).toContain(SOON);
-    unlinkSync(leaving);
     expect(commands()).toEqual([ENDS, ENDS, ENDS, STOP, ...START]);
     const two = version("current")!;
     expect(two).not.toBe(one);
@@ -1085,11 +1041,8 @@ writeFileSync(out + "/program.json", JSON.stringify({ build: { ok: true } }, nul
     kb(22);
     expect(run("back").out).toMatch(/--with-data/);
     expect(version("current")).toBe(two);
-    const from = Date.now(), back = run("back", "--with-data");
+    const back = run("back", "--with-data");
     expect(back.code).toBe(0);
-    expect(back.out).toMatch(/2 account\(s\) waited to be deleted/);
-    all7(from);
-    unlinkSync(leaving);
     expect(back.out).toMatch(/someone you removed since/);
     expect(version("current")).toBe(one);
     expect(readFileSync(kbFile, "utf8")).toContain("21");
@@ -1307,21 +1260,6 @@ writeFileSync(out + "/program.json", JSON.stringify({ build: { ok: true } }, nul
       file(own("access.json.lock"), "");
       file(own("knowledge-bases.json"), "made up");
     };
-    // What people said once and their reports (Q0420), with a version that moves them into the shared one's folder in between: put aside for the next that knows them.
-    const settings = join(source, "apps/qixi/src/front/own-settings.ts"), aside = (f: string) => data(FOR_NEWER, f);
-    file(settings, "an older one");
-    expect(await update()).toMatchObject({ code: 0 });
-    file(settings, 'export const FRONT_FILES = ["safety.json", "reports.json", "reports", "leaving.json"];');
-    expect(await update()).toMatchObject({ code: 0 });
-    file(aside("safety.json"), "from an earlier time");
-    for (const f of ["safety.json", "reports.json", "reports/a-0", "leaving.json"]) file(data(f), `now ${f}`);
-    expect(run("back").code).toBe(0);
-    expect(["safety.json", "reports.json", "reports/a-0", "leaving.json"].map((f) => [read(aside(f)), existsSync(data(f))])).toEqual([["now safety.json", false], ["now reports.json", false], ["now reports/a-0", false], ["now leaving.json", false]]);
-    expect(readdirSync(data(FOR_NEWER)).filter((f) => f.startsWith("safety.json.before-")).map((f) => read(aside(f)))).toEqual(["from an earlier time"]);
-    expect(FRONT_FILES.some((f) => FOR_NEWER.startsWith(`${f}.`))).toBe(true); // which every version leaves where it is
-    spawnSync("rm", ["-rf", data(FOR_NEWER), settings]);
-    expect(await update()).toMatchObject({ code: 0 });
-
     const before = version("current")!;
     file(join(source, "apps/qixi/src/front/own-settings.ts"), "");
     expect(await update()).toMatchObject({ code: 0 });
@@ -1634,9 +1572,7 @@ writeFileSync(out + "/program.json", JSON.stringify({ build: { ok: true } }, nul
     unlinkSync(at("no-nft"));
     const again2 = run("kbs", "on");
     expect([again2.code, several(), /walls between knowledge bases: up/.test(again2.out), read(v("settings/shared/ai.json"))], again2.out).toEqual([0, true, true, "shared keys"]);
-    asked(); // with one, nobody deletes their account themselves (Q0400): who had asked keeps it
     expect([run("kbs", "off").code, several(), read(v("config/ai.json")), existsSync(unit("qixi-kb@.service"))]).toEqual([0, false, "shared keys", false]);
-    expect([existsSync(leaving), JSON.parse(readFileSync(`${leaving}-not-done`, "utf8")).leaving.length]).toEqual([false, 3]);
     expect(run("kbs", "on").code).toBe(0); // the tests below read its units
   }, 240_000);
 

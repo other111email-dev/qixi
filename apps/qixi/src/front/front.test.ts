@@ -16,7 +16,6 @@ import { Gate } from "@zhinu/server/gate";
 import type { NoticeSink } from "@zhinu/server/notices";
 import { DEFAULT_LIMITS, type ServerMode } from "@zhinu/server/server-mode";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { saidOk } from "../../../../packages/server/src/safety/says-ok.fixture.ts";
 import { REPO } from "../built-files.ts";
 import { bodyOf, type Front, peopleIn, startFront } from "./front.ts";
 import { Processes } from "./processes.ts";
@@ -60,7 +59,6 @@ beforeAll(async () => {
   belongs[ann.id] = [{ id: id["Ann"]!, level: "editor" }];
   const who = (kb: KbEntry) => belongs[kb.id] ?? [];
   const gate = new Gate({ server, store: new AccessStore(o.config) });
-  saidOk(gate, "openai");
   f = await startFront({ server, who, kbs, dist, port: 0, sleepMs: 60_000, max: 10, lookMs: 100_000, log: () => undefined, gate, start: startProcess({ program: join(REPO, "apps/qixi/src/main.ts"), people: (kb) => peopleIn(gate, kb, who(kb)), env }) });
   await Promise.all([page("shared", "Ada"), page(mei.id, "Mei"), page(ann.id, "Ann")].map((c) => c.then((x) => x.close())));
 }, 120_000);

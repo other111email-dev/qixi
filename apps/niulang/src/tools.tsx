@@ -729,7 +729,7 @@ export function ViewTools() {
       {s.slot.front && vibration && <VibrationForm />}
       {s.slot.front && heat && <HeatForm />}
       {front && <><ToleranceForm /><ExactForm /><FeatureForm /><MoreForm /><SurfaceForm /><SheetForm /></>}
-      {s.model && <div data-testid="key-strip" className="nl-key-strip"><KeyStrip situation={situation} {...(label ? { label } : {})} /></div>}
+      {s.model && <div data-testid="key-strip" className="nl-key-strip"><KeyStrip situation={situation} held={/\.(measure|edges|form|mate|surface|picked)$/.test(situation)} {...(label ? { label } : {})} /></div>}
     </>
   );
 }

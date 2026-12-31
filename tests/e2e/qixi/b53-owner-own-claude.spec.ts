@@ -30,7 +30,9 @@ test("the owner's list has their own coding agent, and says whose computer the o
   await expect(chat.getByRole("combobox")).toHaveCount(1);
   if (SHOTS) await ben.locator(".chat").screenshot({ path: `${SHOTS}/list-on-a-server.png` });
   const ais = await yourAis(ben);
-  await expect(ais.getByRole("listitem").filter({ hasText: "This server's own" })).toContainText("Not set up");
+  // The server's own isn't set up, so it isn't one of theirs: "Add an AI…" has it (Ben, 2026-12-30).
+  await expect(ais).toBeVisible();
+  await expect(ais.getByRole("listitem").filter({ hasText: "on server" })).toHaveCount(0);
   await addAi(ben);
   const own = ben.getByRole("dialog", { name: "Add an AI" }), command = own.getByLabel("Command", { exact: true });
   await own.getByRole("button", { name: /^GitHub Copilot/ }).click();
@@ -98,8 +100,13 @@ test("the owner's list has their own coding agent, and says whose computer the o
   await ais.getByRole("button", { name: "Disconnect it" }).click();
   await expect(programs).toHaveCount(0);
 
-  await ais.getByRole("button", { name: "Settings of This server's own" }).click();
-  // This server's own Claude Code isn't there: what is said is about the server, and names the other choice.
+  await addAi(ben);
+  await own.getByRole("button", { name: /^Another AI/ }).click();
+  await own.getByRole("button", { name: /^Local AI on server/ }).click();
+  await expect(own).toContainText("Only a server admin can set it up");
+  if (SHOTS) await ben.screenshot({ path: `${SHOTS}/local-ai-on-server.png` });
+  await own.getByRole("button", { name: "Open Settings" }).click();
+  // The server's own Claude Code isn't there: what is said is about the server, and names the other choice.
   const form = ben.locator(".settings-body").getByRole("group", { name: "Chat and models" });
   await form.getByRole("combobox").first().selectOption("claude-code");
   await expect(form).toContainText("Claude Code isn't installed on this server");
@@ -108,7 +115,6 @@ test("the owner's list has their own coding agent, and says whose computer the o
   await expect(chat.locator(".chat-model")).toContainText("Claude Code");
   await chat.locator("textarea").last().fill("hello");
   await chat.locator("textarea").last().press("Enter");
-  await ben.getByTestId("ask-card").getByRole("button", { name: "OK" }).click(); // Anthropic, asked once (Q0420)
   await expect(chat).toContainText("Couldn't start Claude Code on this server (spawn /nowhere/claude ENOENT)", { timeout: 30_000 });
   await expect(chat).toContainText('open "Your account" and press "Add an AI…"');
   if (SHOTS) await ben.screenshot({ path: `${SHOTS}/no-claude-on-the-server.png` });
@@ -116,7 +122,7 @@ test("the owner's list has their own coding agent, and says whose computer the o
   await ben.goto(`${q!.base}/niulang/`);
   const nl = ben.locator(".nl-chat"), theirs = nl.getByRole("combobox", { name: "AI", exact: true });
   await nl.locator(".chat-model").click({ timeout: 60_000 });
-  await expect(theirs.locator("option:checked")).toContainText("This server's own");
+  await expect(theirs.locator("option:checked")).toContainText("AI on server");
 });
 
 /** What a program on somebody's computer sends first. */

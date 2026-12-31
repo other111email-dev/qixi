@@ -76,24 +76,12 @@ it("goes through no link, whatever lies where a folder should be", () => {
 
 it("removes a user only when nothing of theirs is left, since the next one may get the same number", () => {
   say(`make ${A}\n`), did();
-  // Its own process emptied them (Q0400); root takes away empty folders, and never what is in one.
-  mkdirSync(at("elsewhere"), { recursive: true });
-  for (const d of ["kbs", "settings", "homes"]) {
-    const p = at("var/lib/qixi", d, A), file = join(p, "x");
-    writeFileSync(file, "theirs");
-    expect(say(`remove ${A}\n`), d).toMatch(/still on the disk/);
-    expect(readFileSync(file, "utf8")).toBe("theirs");
-    rmSync(p, { recursive: true });
-    symlinkSync(at("elsewhere"), p);
-    expect(say(`remove ${A}\n`), d).toMatch(/still on the disk/);
-    rmSync(p);
-    expect(did()).not.toContain(`userdel qixi-kb-${A}`);
-    say(`make ${A}\n`), did();
-  }
-  expect(existsSync(at("elsewhere"))).toBe(true);
+  expect(say(`remove ${A}\n`)).toMatch(/still on the disk/);
+  for (const d of ["kbs", "settings"]) rmSync(at("var/lib/qixi", d, A), { recursive: true });
+  expect(say(`remove ${A}\n`)).toMatch(/still on the disk/);
+  rmSync(at("var/lib/qixi/homes", A), { recursive: true });
   expect(say(`remove ${A}\n`)).toBe("ok");
   expect(did()).toEqual([`systemctl stop qixi-kb@${A}.service`, `userdel qixi-kb-${A}`]);
-  for (const d of ["kbs", "settings", "homes"]) expect(existsSync(at("var/lib/qixi", d, A)), d).toBe(false);
   expect(existsSync(at("var/lib/qixi/carry", A))).toBe(false);
   expect(say("remove shared\n")).toBe("no the shared one stays");
 });

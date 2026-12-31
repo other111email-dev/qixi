@@ -2,8 +2,6 @@
  * What went wrong, in words a person can use (batch 47 item 7). Most errors come from the server and say it already;
  * these are the browser's own, or say nothing of what to do.
  */
-import { withoutAsk } from "@zhinu/core";
-
 /** Each browser's words for code that didn't come: Chromium, Firefox, Safari, Vite's own. */
 const CODE = /dynamically imported module|importing a module script failed|unable to preload css/i;
 /** …and for a request that reached nobody. */
@@ -19,5 +17,5 @@ export function plainError(e: unknown): string {
   if (CODE.test(m)) return CODE_DIDNT_LOAD;
   if (NOBODY.test(m)) return NO_CONNECTION;
   if (m === "Connection closed") return (e as { notSent?: boolean }).notSent ? NO_CONNECTION : MAYBE_DONE;
-  return withoutAsk(m);
+  return m;
 }

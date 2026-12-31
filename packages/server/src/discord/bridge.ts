@@ -393,8 +393,8 @@ export class DiscordBridge {
       this.upTo(l, m.id);
       // Said only while somebody waits for it, and never in the way of the next message.
       if (later?.length && Date.now() - Date.parse(m.timestamp) < 60_000 && this.mayAnswer(l)) {
-        const names = (is: string) => [...new Set(later.filter((x) => x.is === is).map((x) => plain(x.name)))], asked = names("asked"), off = names("later"), first = names("ok");
-        const said = [asked.length ? `Asked ${asked.join(", ")} in Qixi whether their agent may answer.` : "", off.length ? `The agent of ${off.join(", ")} isn't listening now. It finds this when it next looks.` : "", first.length ? `${first.join(", ")}: no agent was called. Say OK in Qixi once first: write to that agent there, in a room.` : ""].filter(Boolean).join(" ");
+        const names = (is: string) => [...new Set(later.filter((x) => x.is === is).map((x) => plain(x.name)))], asked = names("asked"), off = names("later");
+        const said = [asked.length ? `Asked ${asked.join(", ")} in Qixi whether their agent may answer.` : "", off.length ? `The agent of ${off.join(", ")} isn't listening now. It finds this when it next looks.` : ""].filter(Boolean).join(" ");
         await this.hook(l, { username: "Qixi", content: said }).catch((e: Error) => this.log(e.message));
       }
     }
@@ -412,8 +412,10 @@ export class DiscordBridge {
   }
 
   /** One thing after the other, with the knowledge base's rooms; what fails is tried again later, from where it stands. */
-  private turn(l: Link, run: (side: RoomsSide) => Promise<void>): void {
+  private turn(l: Link, run: (side: RoomsSide) => Promise<void>, waiting?: Set<string>): void {
     const next = (this.turns.get(l.id) ?? Promise.resolve()).catch(() => undefined).then(async () => {
+      // Its turn has come, also when nothing can be done: a knowledge base still asleep asks again when it is awake.
+      waiting?.delete(l.id);
       const side = this.sides.get(l.kb);
       if (this.closed || this.otherApp || !side || !this.book.has(l.id) || this.ending.has(l.id)) return;
       try {
@@ -453,7 +455,6 @@ export class DiscordBridge {
     if (this.waits.has(l.id)) return;
     this.waits.add(l.id);
     this.turn(l, async (side) => {
-      this.waits.delete(l.id);
       if (this.is.is !== "on") return;
       // A webhook that is gone is the end of the link ("resources/webhook", Get Webhook with Token), before anything is copied.
       await this.rest.ask({ method: "GET", route: "/webhooks/{webhook}/{token}", path: { webhook: l.webhook.id, token: l.webhook.token }, bot: false });
@@ -483,7 +484,7 @@ export class DiscordBridge {
       this.whole.add(l.id);
       this.fine(l);
       this.push(l);
-    });
+    }, this.waits);
   }
 
   /**
@@ -508,7 +509,6 @@ export class DiscordBridge {
     if (this.pushes.has(l.id)) return;
     this.pushes.add(l.id);
     this.turn(l, async (side) => {
-      this.pushes.delete(l.id);
       for (;;) {
         const p = this.book.place(l), out = await side.out({ room: l.room, after: p.out, gone: p.gone });
         if (!out) return this.end(l, "The room was deleted in Qixi.", undefined);
@@ -528,7 +528,7 @@ export class DiscordBridge {
         if (!out.messages.length && !out.gone.length) break;
       }
       if (this.whole.has(l.id)) this.fine(l);
-    });
+    }, this.pushes);
   }
   /** What our webhook wrote there from an id on, the oldest first. */
   private async ours(l: Link, from: string): Promise<DiscordMessage[]> {

@@ -7,7 +7,7 @@ import { AI_SPAN_NAMES, type AiChoice, aiFullText, type AiMine, type AiProgram, 
 import { type Dispatch, type ReactNode, type SetStateAction, useCallback, useEffect, useRef, useState } from "react";
 import { type AiFollower, followAi } from "./follow-ai.ts";
 import { openAccount } from "../account/account-open.ts";
-import { type AiPick, chatAis } from "../account/ais.ts";
+import { type AiPick, chatAis, ownAiName } from "../account/ais.ts";
 import { NO_CONNECTION, plainError } from "../plain-error.ts";
 import { phoneLayout } from "../shell/narrow.ts";
 import { onChatStarts, openAddAi } from "../add-ai/open.ts";
@@ -77,7 +77,7 @@ export function useChatAi(client: Client | undefined, failed?: (e: Error) => voi
       return { answers: false, why: why === NO_CONNECTION ? `Not chosen. ${why}` : why };
     })) });
   const own = useOwnStatus(client, mine, open, true, status), picks = mine ? chatAis(mine, programs, own) : [];
-  const short = !mine ? [] : [...picks.filter((p) => !p.why).map((p) => one(p.label.replace(/^Server AI: /, ""), p.choice)), ...(mine.connectNewHas ? [{ label: "My computer", on: isMyComputer(mine.choice), pick: async () => ({ answers: false, why: `My computer doesn't answer here yet: this browser is new. ${whereToSayYes(kbs)} ${kbs?.provenAt ? "Or sign in here with an account you added before: Your account shows how." : IF_NONE}` }) }] : []), one("No AI", "none")];
+  const short = !mine ? [] : [...picks.filter((p) => !p.why || p.choice === pickedThere(mine)).map((p) => one(`${p.label.replace(/^Server AI: /, "")}${p.why ? ` (${p.why})` : ""}`, p.choice)), ...(mine.connectNewHas ? [{ label: "My computer", on: isMyComputer(mine.choice), pick: async () => ({ answers: false, why: `My computer doesn't answer here yet: this browser is new. ${whereToSayYes(kbs)} ${kbs?.provenAt ? "Or sign in here with an account you added before: Your account shows how." : IF_NONE}` }) }] : []), one("No AI", "none")];
   const could = mine && !mine.ready ? mine.server.find((s) => !s.use.full) : undefined;
   const instead = could && one(could.name, `server:${could.id}`);
   const goOn: ChatAi["goOn"] = async (model) => (!client ? { answers: false, why: NO_CONNECTION } : client.call("ai.own.set", { kind: "gemini", model }).then((m) => (setMine(m), { answers: m.ready }), (e: Error) => ({ answers: false, why: plainError(e) })));
@@ -121,7 +121,7 @@ export function UseBar({ use, words }: { use: AiUse; words?: boolean }) {
 }
 
 const nameOf = (c: AiChoice, mine: AiMine) =>
-  c === "own:anthropic" ? "Your own Anthropic key" : c === "own:compat" ? "Your own model" : c === "own:gemini" ? "Gemini" : c === "program" ? "Your own coding agent" : isMyComputer(c) ? "My computer" : c === "none" ? "No AI" : c === "computer" ? (mine.hosted ? "This server's own" : "This computer's own") : `Server AI: ${mine.server.find((s) => `server:${s.id}` === c)?.name ?? mine.gone ?? ""}`;
+  c === "own:anthropic" ? "Your own Anthropic key" : c === "own:compat" ? "Your own model" : c === "own:gemini" ? "Gemini" : c === "program" ? "Your own coding agent" : isMyComputer(c) ? "My computer" : c === "none" ? "No AI" : c === "computer" ? ownAiName(mine) : `Server AI: ${mine.server.find((s) => `server:${s.id}` === c)?.name ?? mine.gone ?? ""}`;
 /** Whether an owner's model settings begin with this list: elsewhere the form below it is all there is to choose. */
 export const ownerPicks = (mine: AiMine): boolean => !!mine.hosted || !!mine.programs || mine.server.length > 0 || mine.choice !== "computer";
 /** What stands under the box while there is no AI. */
@@ -201,7 +201,7 @@ function AiPicker({ client, mine, picks, set }: { client: Client; mine: AiMine; 
       {mine.gone !== undefined && <Note title="This server AI isn't open to you now.">Choose another above. Everything else in Qixi works as before.</Note>}
       {isMyComputer(mine.choice) && (mine.connectNew ? <NewBrowser /> : !mine.ready && <p role="status">{mine.connect?.why ?? "Your computer isn't connected. Is it on and awake?"}</p>)}
       {mine.connectNewHas && !isMyComputer(mine.choice) && <p className="muted">The AI on your computer isn't in this list yet: this browser is new. Your account says what to do.</p>}
-      {mine.choice === "program" && there && <p className="muted">You chat with it in its own window. What it draws shows up here.</p>}
+      {mine.choice === "program" && (there || known) && <p className="muted">You chat with it in its own window. What it draws shows up here.</p>}
       {mine.choice === "none" && <p className="muted">Drawing, simulating and everything else works as before.</p>}
       <div className="chat-actions"><button type="button" className={ready.length ? "mini" : "primary"} onClick={() => openAccount("ais")}>{SET_UP}</button></div>
     </div>

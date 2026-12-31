@@ -11,7 +11,6 @@ import { Gate } from "@zhinu/server/gate";
 import { DEFAULT_LIMITS, type ServerMode } from "@zhinu/server/server-mode";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { STAND_IN_APP, STAND_IN_TOKEN, type StandInDiscord, standInDiscord } from "../../../../packages/server/src/discord/stand-in-discord.ts";
-import { saidOk } from "../../../../packages/server/src/safety/says-ok.fixture.ts";
 import { REPO } from "../built-files.ts";
 import { type Front, peopleIn, startFront } from "./front.ts";
 import { type KbEntry, KbList } from "./kbs.ts";
@@ -41,7 +40,6 @@ beforeAll(async () => {
   belongs["shared"] = [{ id: id["Mei"]!, level: "owner" }, { id: id["Bao"]!, level: "editor" }];
   belongs[bao.id] = [{ id: id["Bao"]!, level: "editor", keeps: true }, { id: id["Lan"]!, level: "editor" }];
   const who = (kb: KbEntry) => belongs[kb.id] ?? [], gate = new Gate({ server, store: new AccessStore(o.config) });
-  saidOk(gate);
   const discord = startDiscord({ dir: o.config, origin: ORIGIN, several: true, env: discordEnv, log: (l) => void log.push(l), faster: 20 });
   f = await startFront({ server, who, kbs, dist, port: 0, sleepMs: 60_000, max: 10, lookMs: 100_000, log: (l) => void log.push(l), gate, discord, start: startProcess({ program: join(REPO, "apps/qixi/src/main.ts"), people: (kb) => peopleIn(gate, kb, who(kb)), env }) });
 }, 120_000);

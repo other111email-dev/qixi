@@ -33,18 +33,11 @@ export interface FromDiscord {
 /** `id`: the attachment's at Discord. Without `data` it is only there. */
 export interface DiscordFile { id: string; name: string; size: number; data?: string }
 /** An agent that was called from Discord and doesn't answer right now: it waits for its person's yes, or until it runs. Which message, by its id there. */
-/** `ok`: whoever wrote it, a person here, hasn't said OK yet to what they write going to that agent (Q0420), so nobody was called. */
-export interface CalledThere { id: string; name: string; is: "asked" | "later" | "ok" }
-/** A message as the person who reports or blocks sees it (Q0420). `by.person`: a person of this Qixi; `discord`: the writer's number there. */
-export type Reported = z.infer<typeof ReportedForm>;
+export interface CalledThere { id: string; name: string; is: "asked" | "later" }
 export interface ShownLink extends RoomDiscord {
   room: string;
 }
 
-const ReportedForm = z.object({
-  title: z.string().max(200), by: z.object({ name: z.string().max(200), person: z.string().max(100).optional() }), agent: z.string().max(200).optional(), discord: Snowflake.optional(), at: z.string().max(40), text: z.string().max(20_000),
-  files: z.array(z.object({ id: z.string().max(60), name: z.string().max(300), size: z.number().nonnegative(), kind: z.enum(["markdown", "text", "image", "other"]) })).max(10),
-});
 const Out = z.object({
   /** The room's title now. */
   title: z.string().max(200),
@@ -84,10 +77,6 @@ export interface RoomsSide {
   note(o: { room: string; key: string; text: string }): Promise<void>;
   /** The title of a cell of this knowledge base, by its exact id. */
   cell(o: { id: string }): Promise<{ title: string } | undefined>;
-  /** For a report or a block (Q0420), not for Discord: a message, if this person may read it and it isn't taken back. */
-  reported(o: { room: string; message: string; person: string }): Promise<Reported | undefined>;
-  /** A server admin takes a reported message back; Discord hears of it as of any. false: it isn't there. */
-  takeBack(o: { room: string; message: string; by: string }): Promise<boolean>;
 }
 export type SideWord = keyof RoomsSide;
 
@@ -96,14 +85,13 @@ const nothing = z.unknown().transform(() => undefined);
 export const FORMS: { [W in SideWord]: z.ZodType<Awaited<ReturnType<RoomsSide[W]>>, any> } = {
   show: nothing, sent: nothing, edit: nothing, remove: nothing, note: nothing,
   may: z.boolean(),
-  put: z.array(z.object({ id: Snowflake, name: z.string().max(200), is: z.enum(["asked", "later", "ok"]) })).max(200).optional(),
+  put: z.array(z.object({ id: Snowflake, name: z.string().max(200), is: z.enum(["asked", "later"]) })).max(200).optional(),
   me: z.object({ name: z.string().max(200) }).optional(), whoIs: z.object({ name: z.string().max(200) }).optional(),
   linked: z.object({ title: z.string().max(200), at: z.string().max(40) }).optional(),
   out: Out.optional(),
   file: z.object({ data: z.string().max(800_000).regex(/^[A-Za-z0-9+/]*={0,2}$/), more: z.boolean() }).optional(),
   known: z.array(z.object({ id: Snowflake, edited: z.string().max(60).optional() })).max(5000) as z.ZodType<{ id: string; edited?: string }[], any>,
   cell: z.object({ title: z.string().max(300) }).optional(),
-  reported: ReportedForm.optional(), takeBack: z.boolean(),
 };
 export const SIDE_WORDS = Object.keys(FORMS) as SideWord[];
 

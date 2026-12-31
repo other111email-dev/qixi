@@ -6,8 +6,6 @@
 import { APP_IPHONE, APP_NOTICES, APP_NOTICES_FROM, browserName, kbOfPath, LOOKING_S, NOTICES_PATH, type NoticeKind, type NoticesAsk, type NoticesMine, SHARE_CACHE, SHARE_PATH, SHARE_WORKER_PATH, type ShareWho } from "@zhinu/core";
 import { useSyncExternalStore } from "react";
 import { goTo, goToOf } from "./go-to.ts";
-import { openAccount, openSettings } from "../account/account-open.ts";
-import { settingsSection } from "../settings/model.ts";
 
 /** web: Web Push. app: Qixi's Android app. The others can't, and Settings says why. */
 export type NoticesWay = "web" | "app" | "old-app" | "iphone" | "desktop" | "none";
@@ -131,16 +129,6 @@ function look(): void {
   navigator.sendBeacon(NOTICES_PATH, new Blob([JSON.stringify(body)], { type: "application/json" }));
 }
 
-/** `?settings=reports` (Q0420): that section of Settings, once the windows are there. */
-function toSettings(search: string): boolean {
-  const s = new URLSearchParams(search).get("settings");
-  if (!s || !/^[a-z-]{1,40}$/.test(s)) return false;
-  if (s === "account") return setTimeout(() => openAccount("goes"), 0), true;
-  settingsSection.ask(s);
-  setTimeout(openSettings, 0);
-  return true;
-}
-
 let begun: string | undefined;
 /** Once somebody's page is there. `person`: their id. */
 export async function beginNotices(person: string | undefined): Promise<void> {
@@ -165,18 +153,11 @@ export async function beginNotices(person: string | undefined): Promise<void> {
     setInterval(look, LOOKING_S * 1000);
     navigator.serviceWorker?.addEventListener("message", (e: MessageEvent) => {
       const d = e.data as { qixi?: string; open?: string } | undefined;
-      if (d?.qixi !== "open" || typeof d.open !== "string") return;
-      const q = d.open.split("?")[1] ?? "", to = goToOf(q);
+      const to = d?.qixi === "open" && typeof d.open === "string" ? goToOf(d.open.split("?")[1] ?? "") : undefined;
       if (to) goTo(to);
-      else toSettings(q);
     });
     navigator.serviceWorker?.startMessages();
     // Opened by a tap: said once, not again when the page is loaded again.
-    if (toSettings(location.search)) {
-      const q = new URLSearchParams(location.search);
-      q.delete("settings");
-      history.replaceState(history.state, "", `${location.pathname}${q.size ? `?${q}` : ""}${location.hash}`);
-    }
     const to = goToOf(location.search);
     if (to) {
       const q = new URLSearchParams(location.search);

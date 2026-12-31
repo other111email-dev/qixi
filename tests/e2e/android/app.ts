@@ -700,24 +700,6 @@ await check("back in sight the asking ends, and somebody who comes right back do
   same("crashes", /FATAL EXCEPTION|ForegroundServiceDidNot/.test(sh(`logcat -d -t 2000 *:E`)), false);
 });
 
-await check("the line that Android shows meanwhile has a button that ends the asking (Q0410)", async () => {
-  notices.running = true;
-  key("HOME");
-  await until("the app asks", waits);
-  sh("cmd statusbar expand-notifications");
-  await see(/Qixi waits for an answer/);
-  // Android may show the line folded, without its buttons.
-  if (!find(/^Stop waiting/i)) await tap(/^Expand/i);
-  await see(/^Stop waiting/i);
-  shot("waiting-with-its-button");
-  await tap(/^Stop waiting/i);
-  await until("the end of the asking", () => !waits());
-  sh("cmd statusbar collapse");
-  notices.running = false;
-  start();
-  await inside();
-});
-
 await check("the regular look finds that somebody calls; a notice that leads elsewhere opens Qixi; another app can't open pages", async () => {
   notices.running = false;
   key("HOME");

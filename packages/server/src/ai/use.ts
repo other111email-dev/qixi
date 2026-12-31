@@ -160,13 +160,6 @@ export class AiUseStore {
     this.save();
   }
 
-  /** Their account is deleted (Q0400). What everybody used together stays counted. */
-  erase(person: string): void {
-    if (!this.data.people[person]) return;
-    delete this.data.people[person];
-    this.save();
-  }
-
   /** A model is gone: so is what was used of it. */
   forget(model: string): void {
     for (const models of Object.values(this.data.people)) delete models[model];

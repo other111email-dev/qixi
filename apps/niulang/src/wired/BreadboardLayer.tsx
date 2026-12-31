@@ -650,7 +650,7 @@ export function BreadboardLayer({ host, built, width, inside: first }: { host: R
           {programs.list.length > 1 && <select className="field-input" value={program ?? ""} aria-label="Program" onChange={(e) => setProgram(e.target.value)}>{programs.list.map((p) => <option key={p.name} value={p.name}>{p.code.title}</option>)}</select>}
         </RunRow>
       )}
-      {!inside && <div className="nl-key-strip"><KeyStrip situation={situation} label={kind === "turn" && (joint || !shownCard?.shape) ? "Drag a knob to turn it" : "Click a part, a pin, a hole or a wire"} /></div>}
+      {!inside && <div className="nl-key-strip"><KeyStrip situation={situation} held={kind === "turn"} label={kind === "turn" && (joint || !shownCard?.shape) ? "Drag a knob to turn it" : "Click a part, a pin, a hole or a wire"} /></div>}
     </>
   );
 }

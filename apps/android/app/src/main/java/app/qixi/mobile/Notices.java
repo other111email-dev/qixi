@@ -267,8 +267,6 @@ final class Notices {
             .setColor(c.getColor(R.color.accent))
             .setContentTitle(c.getString(R.string.waiting))
             .setContentIntent(PendingIntent.getActivity(c, 0, new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setClass(c, MainActivity.class), PendingIntent.FLAG_IMMUTABLE))
-            .addAction(new Notification.Action.Builder(null, c.getString(R.string.waiting_stop),
-                PendingIntent.getService(c, 0, new Intent(NoticeWait.STOP).setClass(c, NoticeWait.class), PendingIntent.FLAG_IMMUTABLE)).build())
             .build();
     }
 

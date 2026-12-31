@@ -28,7 +28,7 @@ function world(names: string[]) {
   const people: Person[] = names.map((n) => ({ name: n, person: `id-${n}`, level: "editor" })), told: string[] = [], gone = new Set<string>();
   const who = (c: string): RoomsWho | undefined => { const p = people.find((x) => x.name === c.replace(/\*.*$/, "")); return p && !gone.has(c) ? { ...p, ...(c.includes("*") ? { program: "x" } : {}) } : undefined; };
   const cfg = mkdtempSync(join(tmpdir(), "watch-")), kb = mkdtempSync(join(tmpdir(), "watch-kb-"));
-  const rooms = new Rooms({ settings: cfg, general: true, kb: () => kb, people: () => people, accepted: () => true, agreed: () => true, blocked: () => false, connected: () => [], tell: (r) => void told.push(r), who, outside: (c) => (c.endsWith("chat") ? undefined : { who: () => who(c), url: "http://x/mcp/watch" }) });
+  const rooms = new Rooms({ settings: cfg, general: true, kb: () => kb, people: () => people, connected: () => [], tell: (r) => void told.push(r), who, outside: (c) => (c.endsWith("chat") ? undefined : { who: () => who(c), url: "http://x/mcp/watch" }) });
   const h = rooms.handlers(), as = (n: string) => ({ id: n, actor: { kind: n.includes("*") ? "agent" : "human", id: n } as Actor });
   const token = async (n: string) => (vi.advanceTimersByTime(13_000), await h["rooms.watch"]({}, as(n))).token;
   const start = (t: string) => { const r = new Res(); rooms.watches.answer(r as unknown as ServerResponse, t); return r; };
@@ -219,30 +219,14 @@ it("agents wake each other only so often: the calls between two stop, and all ot
   expect(s.last).toBe(SAYS.called);
 });
 
-it("what a person writes soon after their agent's answer is for it too, said so, and nothing else is", async () => {
-  const { h, as, listen, write, mine } = world(["Ben", "Mei"]), FOLLOW = [{ name: "Ben", agent: true, you: true, state: "yes", follow: true }];
-  expect((await write("Ben", "no agent here yet")).calls).toBeUndefined();
+it("only an @ calls an agent: what its person writes after its answer is for the people there (Ben, 2026-12-30)", async () => {
+  const { h, as, listen, write } = world(["Ben", "Mei"]);
   await write("Ben", "@my agent which resistor?");
-  expect((await write("Ben", "the one at the LED")).calls).toBeUndefined(); // not answered yet
   await write("Ben*", "R1");
   const r = await listen("Ben*");
-  expect((await write("Mei", "I think so too")).calls).toBeUndefined();
+  for (const [who, text] of [["Ben", "and its value?"], ["Mei", "I think so too"], ["Ben", "thanks"]] as const) expect((await write(who, text)).calls, text).toBeUndefined();
   expect(r.over).toBe(false);
-  expect((await write("Ben", "and its value?")).calls).toEqual(FOLLOW);
+  expect((await h["rooms.news"]({}, as("Ben*"))).calls).toEqual([]);
+  await write("Ben", "@my agent and its value?");
   expect(r.last).toBe(SAYS.called);
-  expect((await h["rooms.news"]({}, as("Ben*"))).calls.map((c) => c.message.text)).toContain("and its value?");
-  await write("Ben*", "330 ohm");
-  for (const text of ["@Mei is that right?", "@Mei's agent check it", "@Nobody look"]) expect((await write("Ben", text)).calls?.some((c) => c.follow), text).toBeFalsy();
-  const t = await h["rooms.start"]({ title: "Other" }, as("Ben"));
-  expect((await write("Ben", "another room", t.id)).calls).toBeUndefined();
-  await mine("Ben", "off");
-  expect((await write("Ben", "thanks")).calls).toBeUndefined();
-  await mine("Ben", "ask");
-  vi.advanceTimersByTime(ROOM_LIMITS.followMinutes * MIN);
-  expect((await write("Ben", "much later")).calls).toBeUndefined();
-  // An answer to somebody else doesn't open it.
-  const m = await write("Mei", "@Ben's agent and the LED?");
-  await h["rooms.answer"]({ room: "general", message: m.id, allow: true }, as("Ben"));
-  await write("Ben*", "Red");
-  for (const n of ["Ben", "Mei"]) expect((await write(n, "good")).calls, n).toBeUndefined();
 });

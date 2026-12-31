@@ -11,14 +11,9 @@
  */
 import type { AccessStore } from "@zhinu/server/access";
 import type { KbMember } from "@zhinu/server/behind-front";
-import { type KbEntry, type KbList, type KbPersonHere, SHARED } from "./kbs.ts";
+import { type KbEntry, type KbList, SHARED } from "./kbs.ts";
 
 export type WhoBelongs = (kb: KbEntry) => readonly KbMember[];
-/** Who keeps one whose keeper was removed from the server: of those who opened it once, the one who is in it longest, somebody who edits before somebody who only looks. */
-export function heirOf(here: readonly KbPersonHere[]): string | undefined {
-  const been = here.filter((m) => m.been);
-  return (been.find((m) => m.level === "editor") ?? been[0])?.id;
-}
 
 /** The store reads its file again only when that changed. What was handed in may be old: only its id counts. */
 export const whoBelongs = (store: AccessStore, kbs: KbList): WhoBelongs => (old) => {
@@ -30,9 +25,10 @@ export const whoBelongs = (store: AccessStore, kbs: KbList): WhoBelongs => (old)
     const p = all.find((x) => x.id === m.id);
     return p ? [{ m }] : [];
   });
-  // Its keeper was removed from the server: `heirOf`. Not one who was only invited, and may not know of it. A private one has nobody then.
-  // Written down at once, so that it stays so when others come.
-  const heir = kb.own || here.some(({ m }) => m.keeps) ? undefined : heirOf(here.map(({ m }) => m));
+  // Its keeper was removed from the server: of those who opened it once, the one who is in it longest keeps it, somebody who edits before
+  // somebody who only looks. Not one who was only invited, and may not know of it. A private one has nobody then. Written down at once,
+  // so that it stays so when others come.
+  const been = kb.own || here.some(({ m }) => m.keeps) ? [] : here.filter(({ m }) => m.been), heir = (been.find(({ m }) => m.level === "editor") ?? been[0])?.m.id;
   if (heir !== undefined) {
     try {
       kbs.inherited(kb.id, heir);

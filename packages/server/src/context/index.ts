@@ -84,12 +84,6 @@ export class UnitContextHost {
     return this.person(person);
   }
 
-  /** Their account is deleted (Q0400): what they said of themselves, and the unit they had scanned. */
-  forget(who: (person: string) => boolean): void {
-    for (const p of [...this.current.keys()]) if (who(p)) this.current.delete(p);
-    if (Object.keys(this.cfg.people).some(who)) this.configure({ ...this.cfg, people: Object.fromEntries(Object.entries(this.cfg.people).filter(([p]) => !who(p))) });
-  }
-
   person(id: string): PersonInfo {
     const p = this.cfg.people[id];
     return { id, preferences: {}, ...p, source: { adapter: "profile", ref: this.file, origin: "human", by: id, at: new Date().toISOString() } };

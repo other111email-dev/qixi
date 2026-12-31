@@ -95,10 +95,6 @@ test("a room gets a code, is linked, shows it, carries both ways and is unlinked
 
   await page.getByTestId("room").getByRole("textbox", { name: "Message" }).fill("Which **gate driver** did we use?");
   await page.getByTestId("room").getByRole("button", { name: "Send" }).click();
-  // The first one in a room waits for the OK to the rules (Q0420), and nothing is in Discord before.
-  await expect(page.getByTestId("ask-card")).toContainText("Before you write to others");
-  expect(d.messages(channel).map((x) => x.content)).not.toContain("Which **gate driver** did we use?");
-  await page.getByTestId("ask-card").getByRole("button", { name: "OK" }).click();
   await expect.poll(() => d.messages(channel).at(-1)!.content).toBe("Which **gate driver** did we use?");
   const said = d.write(channel, kai, "The DRV8323. <img src=x onerror=alert(1)> @Codex please change it");
   const m = page.locator(".room-msg", { hasText: "The DRV8323" });

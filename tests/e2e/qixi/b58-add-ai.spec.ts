@@ -251,14 +251,11 @@ test("on a computer: a refused key, a service with several models, a program tha
   await expect(p.locator(".chat-model")).toContainText("Codex (gpt-test) on my computer");
   // All that is ready is in the chat's list, by the names in Your account, and one click picks it.
   await p.locator(".chat-model").click();
-  await expect(choice.locator("option")).toHaveText(["Codex on Laptop", "Anthropic", "Your own model", "Copilot, in its own window", "No AI"]);
+  await expect(choice.locator("option")).toHaveText(["Codex on Laptop", "Anthropic", "Your own model", "No AI"]);
   await expect(choice).toHaveValue("connect:codex");
   // Your account, open beside it, has the same at the same time.
   await expect((await yourAis(p)).getByRole("listitem").filter({ hasText: "Codex on Laptop" })).toContainText("Ready", { timeout: 2000 });
   await shot(p, "computer-9-the-chats-list");
-  await choice.selectOption({ label: "Copilot, in its own window" });
-  await expect(list).toContainText("You chat with it in its own window.");
-  await expect(p.locator(".chat-model")).toHaveText("Your own coding agent");
   // Changed and taken away in Your account; gone from there, it is gone from the list.
   const ais = await yourAis(p), row = ais.getByRole("listitem").filter({ hasText: "Anthropic" });
   await row.getByRole("button", { name: "Manage Anthropic" }).click();

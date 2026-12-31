@@ -169,8 +169,6 @@ test("connected once on the computer, it answers on the phone, and Stop ends it"
   await expect(phone.locator(".phone-to")).toHaveAccessibleName(/^Which AI, which chat: Codex/, { timeout: 60_000 });
   await said.fill("Make a lamp");
   await phone.getByRole("button", { name: "Send", exact: true }).tap();
-  await expect(phone.getByTestId("ask-card")).toContainText("Your messages would go to OpenAI"); // through one's own computer too (Q0420)
-  await phone.getByTestId("ask-card").getByRole("button", { name: "OK" }).tap();
   await expect(phone.locator(".chat .msg-ai", { hasText: "Make a lamp" }).last()).toContainText(PROGRAM ? "The cell is there. You said: Make a lamp" : "heard: Make a lamp", { timeout: 30_000 });
   await shot(phone, "phone-1-answered");
   await said.fill("long work");

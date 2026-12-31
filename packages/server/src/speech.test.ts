@@ -36,12 +36,3 @@ describe("transcribeCloud word times", () => {
     expect(form).not.toContain("verbose_json");
   });
 });
-
-it("a recording isn't sent on to another address than the one people said OK to (Q0420)", async () => {
-  let there = 0;
-  const other = createServer((_, res) => (there++, res.end('{"text":"x"}'))), sends = createServer((_, res) => res.writeHead(307, { location: `http://127.0.0.1:${(other.address() as AddressInfo).port}/v1/audio/transcriptions` }).end());
-  for (const s of [other, sends]) await new Promise<void>((r) => s.listen(0, "127.0.0.1", r));
-  await expect(transcribeCloud({ provider: "openai-compatible", baseUrl: `http://127.0.0.1:${(sends.address() as AddressInfo).port}/v1`, model: "whisper-1" }, Buffer.from("x"), "audio/webm")).rejects.toThrow(/sends the recording on to another address/);
-  expect(there).toBe(0);
-  for (const s of [other, sends]) s.close();
-});

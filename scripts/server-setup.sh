@@ -798,7 +798,7 @@ kbs_elsewhere() {
 }
 # What in the settings folder is the server's own: who may sign in, which knowledge bases there are. As apps/qixi/src/front/own-settings.ts has
 # it (a test compares them). The rest is the shared one's, in config/kbs/shared once Qixi ran with several (Q0144).
-FRONT_FILES=(access.json access-ids.json leaving.json accounts.json account-pictures asks.json notices.json sign-in-with.json knowledge-bases.json started.json own-keys-left carrying discord safety.json reports.json reports kbs)
+FRONT_FILES=(access.json access-ids.json accounts.json account-pictures asks.json notices.json sign-in-with.json knowledge-bases.json started.json own-keys-left carrying discord kbs)
 is_fronts() { local f; for f in "${FRONT_FILES[@]}"; do case "$1" in "$f"|"$f".*) return 0 ;; esac; done; return 1; }
 knows_apart() { [ -f "$OPT/releases/$1/apps/qixi/src/front/own-settings.ts" ]; }
 # one_folder: the shared one's settings back among the server's, for a version that knows one folder only. Qixi is stopped. A process writes in
@@ -812,24 +812,6 @@ one_folder() {
     as qixi mv -n -- "$own/$n" "$VAR/config/$n" || return 1
   done < <(cd / && as qixi find "$own" -mindepth 1 -maxdepth 1 -printf '%f\0')
   as qixi rmdir -- "$own" 2>/dev/null || true
-}
-
-# for_newer <version>: before going back to it. A version from before Q0420 takes what people said once and their reports for Global's settings, one from
-# before Q0400 whose account is being deleted, and moves
-# them into Global's folder, where its process could change them. So they go under a name that every version leaves with the server's own; a version that knows
-# them has them back at its start (packages/server/src/safety/kept.ts). Qixi is stopped.
-FOR_NEWER=access.json.for-a-newer-version
-for_newer() {
-  local f to=$VAR/config/$FOR_NEWER own=$OPT/releases/$1/apps/qixi/src/front/own-settings.ts
-  [ -f "$own" ] || return 0 # it moves nothing
-  for f in safety.json reports.json reports leaving.json; do
-    [ -e "$VAR/config/$f" ] || continue
-    if grep -qF "\"$f\"" "$own"; then continue; fi
-    as qixi mkdir -p -m 700 -- "$to" || return 1
-    # Left there from an earlier time: what is newer counts, and nothing is thrown away.
-    [ ! -e "$to/$f" ] || as qixi mv -T -- "$to/$f" "$to/$f.before-$(date -u +%Y%m%d%H%M%S)-$RANDOM" || return 1
-    as qixi mv -T -- "$VAR/config/$f" "$to/$f" || return 1
-  done
 }
 
 # ---- a Linux user for each knowledge base (Q0144) ----
@@ -1362,33 +1344,8 @@ unpack() {
   move_over "${2:-}" ||
     die "couldn't change the data over: what was here is in $aside, the backup's data in $next. Qixi is stopped"
   ASIDE=$aside
-  if [ $DESIGNS = 0 ]; then days_again; fi # before the next line: where this fails or is cut off, Qixi stays stopped, for its first look would delete
   trap 'drop_unfinished; start' EXIT
   say "the data that was here is in $aside (delete it when you no longer need it)"
-}
-# days_again: who had asked for their account to be deleted when that backup was made may have kept it since (Q0400). So everybody who
-# still waited gets all their days again, before Qixi starts. As Qixi's user, whose file it is. packages/server/src/access/leaving.ts has the format.
-days_again() {
-  local f=$VAR/config/leaving.json n
-  if ! as qixi test -e "$f"; then return 0; fi
-  [ -n "$NODE" ] || find_node installed
-  n=$(as qixi timeout 60 "$NODE" -e '
-    const fs = require("node:fs"), f = process.argv[1], all = JSON.parse(fs.readFileSync(f, "utf8")), now = Date.now();
-    if (all.schemaVersion !== 1) throw new Error("another format");
-    const waits = all.leaving.filter((l) => !l.gone);
-    for (const l of waits) {
-      Object.assign(l, { until: new Date(now + 7 * 86400000).toISOString(), seen: new Date(now).toISOString() });
-      delete l.wait;
-    }
-    fs.writeFileSync(f + ".new", JSON.stringify(all, null, 2) + "\n", { mode: 0o600 });
-    fs.renameSync(f + ".new", f);
-    console.log(waits.length);' "$f" 2>/dev/null </dev/null) || n=-
-  if [ "$n" = - ]; then
-    mv -- "$f" "$ASIDE/leaving.json-of-the-backup" || die "$f can't be read or changed: it says whose account is deleted, maybe of somebody who kept theirs since. Look at it, or remove it. Qixi is stopped"
-    say "who had asked for their account to be deleted at that time couldn't be read: nobody's is deleted, and they have to ask again. What said so is in $ASIDE/leaving.json-of-the-backup"
-  elif [ "$n" != 0 ]; then
-    say "$n account(s) waited to be deleted when that backup was made. Maybe somebody kept theirs since: each has 7 days from now again, and the page they get when they sign in says until when they can keep it"
-  fi
 }
 people_again() { say "the people and devices are those of that time too: someone you removed since can sign in again. Look: sudo qixi-server people list"; }
 
@@ -1844,7 +1801,6 @@ cmd_update() {
     unpack "$PACKED" "$put" || { trap - EXIT; die "the data from before the update couldn't be put back, so Qixi is stopped. It is in $PACKED: sudo qixi-server restore $PACKED"; }
   fi
   if { walled || some_walls; } && ! knows_users "$old"; then no_walls; fi
-  for_newer "$old" || say "what people said OK to, whom they blocked, what they reported and whose account is being deleted couldn't be put aside: $old moves it into $VAR/config/kbs/shared" >&2
   knows_apart "$old" || one_folder || say "Global's settings (AI keys, preferences) are still in $VAR/config/kbs/shared, where $old doesn't look" >&2
   start
   answers || die "and $old doesn't answer either. Its log: sudo journalctl -u qixi -n 50"
@@ -1912,7 +1868,6 @@ cmd_back() {
   if [ $data = 1 ] && ! unpack "$file" "$put"; then start; die "nothing has changed"; fi
   if { walled || some_walls; } && ! knows_users "$to"; then no_walls; say "version $to knows no users for each knowledge base: all processes are Qixi's own user with it, as before"; fi
   if ! knows_apart "$to" && ! one_folder; then start; die "Global's settings couldn't be put back where $to looks for them, so $now runs on"; fi
-  if ! for_newer "$to"; then start; die "what people said OK to, whom they blocked, what they reported and whose account is being deleted couldn't be put aside for a newer version, so $now runs on"; fi
   point current "$to"
   point previous "$now"
   start
@@ -2093,11 +2048,6 @@ one_again() {
   one_folder || die "Global's settings couldn't be put back where a server with one knowledge base has them. Qixi is stopped"
   sed -i '/^QIXI_SEVERAL_KBS=/d' "$ENV_FILE"
   rm -f -- "$UNITS/qixi.service.d/several-kbs.conf"
-  # With one, nobody deletes their account themselves (Q0400): who had asked would be shown a day that never comes.
-  if as qixi test -e "$VAR/config/leaving.json"; then
-    as qixi mv -f -- "$VAR/config/leaving.json" "$VAR/config/leaving.json-not-done" || die "$VAR/config/leaving.json couldn't be put aside. Qixi is stopped"
-    say "who had asked for their account to be deleted keeps it: with one knowledge base you remove people yourself. Who they are is in $VAR/config/leaving.json-not-done"
-  fi
   rmdir -- "$VAR/kbs" "$VAR/config/kbs" 2>/dev/null || true
   sys systemctl daemon-reload
 }

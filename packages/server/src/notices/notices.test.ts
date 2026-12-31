@@ -104,19 +104,13 @@ it("sends little, encrypted, and says nothing of whom it is for", async () => {
   const { url, init } = sent[0]!, h = init.headers as Record<string, string>;
   expect(url).toBe("https://fcm.googleapis.com/fcm/send/1");
   expect(Object.keys(h).sort()).toEqual(["authorization", "content-encoding", "content-type", "ttl", "urgency"]);
-  expect(JSON.stringify(h) + Buffer.from(init.body as Uint8Array).toString("latin1")).not.toMatch(/secret|robot|drawing/);
-  // The name only where words are: signature, key and body are random, and three letters come up there by chance.
-  const { authorization, ...plain } = h, claims = /^vapid t=[^.]+\.([^.]+)\./.exec(authorization!)![1]!;
-  expect(JSON.parse(Buffer.from(claims, "base64url").toString())).toMatchObject({ aud: "https://fcm.googleapis.com" });
-  expect(Buffer.from(claims, "base64url").toString() + JSON.stringify(plain)).not.toMatch(/Ben/);
+  expect(JSON.stringify(h) + Buffer.from(init.body as Uint8Array).toString("latin1")).not.toMatch(/Ben|secret|robot|drawing/);
 });
 
 it("the words: names only with names on; an address stays in this Qixi", async () => {
   const { noticeWords, noticeOpens } = await import("./words.ts");
   const f = { person: "p", kind: "asks" as const, ai: "Gemini", cell: "arm", chat: "c 1/../x" };
   expect(noticeWords(f, false)).toEqual({ title: "Gemini asks you something", body: "" });
-  // One's own agent waits for an OK that is given in Your account (Q0420).
-  expect([noticeWords({ person: "p", kind: "asks", what: "ok" }, false).title, noticeOpens({ person: "p", kind: "asks", what: "ok" }, "abc")]).toEqual(["Your agent needs your OK: see Your account", "/k/abc/?settings=account"]);
   expect(noticeWords(f, true)).toEqual({ title: "Gemini asks you something", body: "arm" });
   expect(noticeWords({ person: "p", kind: "called", who: "Mei\u202e\n" }, false).title).toBe("Somebody calls you in a room");
   expect(noticeWords({ person: "p", kind: "called", who: "Mei\u202e\n" }, true).title).toBe("Mei calls you in a room");

@@ -176,15 +176,6 @@ export class TaskPeople {
       perDay: p && TASKS_PER_DAY.includes(p.perDay) ? p.perDay : p ? 1 : 3, ...(typeof p?.program === "string" ? { program: p.program } : {}),
     };
   }
-  /** Their account is deleted (Q0400). */
-  forget(w: Whom): void {
-    const theirs = whomKey(w);
-    if (Object.values(this.all()).some((l) => l[theirs])) alone(dirname(this.file), () => {
-      const lists = Object.fromEntries(Object.entries(this.all()).map(([id, l]) => [id, Object.fromEntries(Object.entries(l).filter(([k]) => k !== theirs))]));
-      write(this.file, `${JSON.stringify({ schemaVersion: TASKS_SCHEMA_VERSION, lists }, null, 1)}\n`);
-      this.stamp = undefined;
-    });
-  }
   set(list: string, w: Whom, to: Partial<Omit<PersonTasks, "name">>): void {
     alone(dirname(this.file), () => {
       const next = { ...this.get(list, w), ...to }, all = this.all();

@@ -3,7 +3,7 @@
  * the person's chat agent can read and change them. Stored in
  * ~/.config/zhinu/prefs.json (or $ZHINU_CONFIG_DIR), keyed by the person's id.
  */
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { ACTION_IDS, checkAppKeymaps, checkBomPrefs, checkCompanion, checkRecent, checkWorkspaceCells, checkLibraryPrefs, checkDockLayouts, checkPlotMouse, checkPythonPrefs, mergePythonPrefs, agentEditsDefault, type EditAction, TALK_WINDOWS, normalizeCombo, type Prefs, SymbolStyle, migratePrefs, PREFS_SCHEMA_VERSION, prefsNow } from "@zhinu/core";
@@ -132,24 +132,6 @@ export class PrefsStore {
       changed = true;
     }
     if (changed) this.put(next);
-  }
-
-  /** Somebody's account is deleted (Qixi Q0400): all their settings go, from the copies in `backups/` too. */
-  erase(who: (person: string) => boolean): void {
-    const without = (all: Record<string, Prefs>) => Object.fromEntries(Object.entries(all).filter(([person]) => !who(person)));
-    if (Object.keys(this.all).some(who)) this.put(without(this.all));
-    for (const n of existsSync(this.backups) ? readdirSync(this.backups).filter((x) => /^prefs-before-v.*\.json$/.test(x)) : []) {
-      const file = join(this.backups, n);
-      let all: Record<string, Prefs>;
-      try {
-        all = JSON.parse(readFileSync(file, "utf8")) as Record<string, Prefs>;
-      } catch {
-        continue; // damaged: it says nobody's settings to anybody
-      }
-      if (!all || typeof all !== "object" || !Object.keys(all).some(who)) continue;
-      writeFileSync(`${file}.tmp`, `${JSON.stringify(without(all), null, 2)}\n`);
-      renameSync(`${file}.tmp`, file);
-    }
   }
 
   set(person: string, given: Prefs): Prefs {

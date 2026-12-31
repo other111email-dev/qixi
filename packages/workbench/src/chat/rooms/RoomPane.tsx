@@ -5,7 +5,7 @@
  */
 import { CameraCapture, type CameraVideo } from "../../media/CameraCapture.tsx";
 import { useWebcam } from "../../media/camera.ts";
-import { GENERAL_ROOM, REPORT_LIMITS, ROOM_LIMITS, type RoomAbout, type RoomFile, roomFileSize, type RoomMessage, type RoomPerson, roomPicture, type RoomSummary, type WhenCalled } from "@zhinu/core";
+import { GENERAL_ROOM, ROOM_LIMITS, type RoomAbout, type RoomFile, roomFileSize, type RoomMessage, type RoomPerson, roomPicture, type RoomSummary, type WhenCalled } from "@zhinu/core";
 import { type CSSProperties, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useStaysAtEnd } from "../stays-at-end.ts";
 import type { ChatRoomsHost } from "../../adapters.ts";
@@ -16,14 +16,8 @@ import { openAccount } from "../../account/account-open.ts";
 import { Markdown } from "../Markdown.tsx";
 import { callChoices, callNames, typedCall } from "./call-list.ts";
 import { attach, filmed, type Attached, bytesOf, save } from "./files.ts";
-import { lazyPanel } from "../../lazy-panel.tsx";
-import { AskCard } from "../../safety/AskCard.tsx";
-import { type MoreItem, MoreMenu } from "../../safety/MoreMenu.tsx";
-import { safetyChanged } from "../../safety/safety-host.ts";
 import { roomBoxes, sendBox, useRoomBox } from "./room-box.ts";
 import { aboutText, NEW_THREAD, readers, type RoomsState } from "./use-rooms.ts";
-
-const ReportForm = lazyPanel(() => import("../../safety/ReportForm.tsx"), "ReportForm");
 
 const PAGE = 50;
 
@@ -99,7 +93,7 @@ export function RoomPane({ rooms, room, head, over, narrow, ai, aiList }: { room
           {read?.more && <button type="button" className="mini" onClick={older}>Show older messages</button>}
           {starting && <div className="msg-info">Everyone in this knowledge base will read this thread. Its first line becomes its title.</div>}
           {read && !read.messages.length && <div className="msg-info">Nothing here yet. {general ? "Everyone on this server reads what you write here." : ""}</div>}
-          {read?.messages.map((m) => <Message key={m.id} m={m} room={room} host={host} fail={setErr} blocked={look} answered={read.messages.some((x) => x.mine && x.agent && x.at > m.at)} />)}
+          {read?.messages.map((m) => <Message key={m.id} m={m} room={room} host={host} fail={setErr} answered={read.messages.some((x) => x.mine && x.agent && x.at > m.at)} />)}
           {read?.room.makesRoom && (
             <div className="msg-info" role="status">
               {read.room.makesRoom.includes("you") ? "Your oldest messages here" : "Your agent's oldest messages here"}{read.room.makesRoom.length > 1 ? ", and your agent's," : ""} make room for new ones. Keep what you still need somewhere else.{" "}
@@ -135,17 +129,11 @@ function WhenMenu({ mine, listening, set }: { mine: WhenCalled; listening: boole
 /** A person's line breaks stay line breaks, as in the box they typed in; an agent writes Markdown. */
 const lines = (m: RoomMessage) => (m.agent || m.text.includes("```") ? m.text : m.text.replace(/([^\n])\n(?=[^\n])/g, "$1  \n"));
 
-function Message({ m, room, host, fail, answered, blocked }: { m: RoomMessage; room: string; host: ChatRoomsHost; fail(e: string): void; answered: boolean; /** Somebody was blocked: read the room again. */ blocked(): void }) {
-  const [doing, setDoing] = useState<"back" | "report" | "block">(), [unfolded, setUnfolded] = useState(false), done = () => setDoing(undefined);
+function Message({ m, room, host, fail, answered }: { m: RoomMessage; room: string; host: ChatRoomsHost; fail(e: string): void; answered: boolean }) {
+  const [asking, setAsking] = useState(false);
   const said = callNames(m).join("\n"), names = useMemo(() => (said ? said.split("\n") : undefined), [said]);
   const me = m.mine && !m.agent, who = m.agent ? `${m.by}'s agent` : m.by, time = new Date(m.at).toLocaleString();
   if (m.note) return <div className="msg-info" data-message={m.id} title={time}>{m.text}</div>;
-  // Whom one blocked (Q0420): folded, and it always says that something is there.
-  if (m.blocked && !unfolded) return (
-    <div className="msg-info" data-message={m.id} data-testid="folded" title={time}>
-      {m.removed ? "Taken back: a message" : "A message"} by {who}, whom you blocked{m.files?.length ? `, with ${m.files.length} file${m.files.length === 1 ? "" : "s"}` : ""}.{!m.removed && <>{" "}<button type="button" className="mini" onClick={() => setUnfolded(true)}>Show it</button></>}
-    </div>
-  );
   const from = !me && (
     <div className="room-from" style={{ "--person": `var(--person-${m.colour})` } as CSSProperties}>
       <span className="person-dot" /><b>{who}</b>{m.left && <span className="room-tag" title="Whoever has this name now is somebody else">no longer here</span>}{m.discord && <span className="room-tag" title={m.is ? `Written in Discord by ${m.is.name}, whose account there is linked` : "Written in Discord, by somebody who isn't signed in here"}>{m.is ? `${m.is.name}, from Discord` : "from Discord"}</span>}{m.edited && <span className="muted">edited</span>}{m.agent && <span className="room-tag">agent · {m.agent.program}</span>}<span className="muted" title={time}>{when(m.at)}</span>
@@ -159,27 +147,12 @@ function Message({ m, room, host, fail, answered, blocked }: { m: RoomMessage; r
   const files = m.files?.length ? <Files files={m.files} room={room} host={host} mine={!!me} raw={raw} /> : null;
   const quote = m.quote && <div className="muted room-quote">{m.quote}</div>;
   const text = m.text && (raw ? <pre className="msg room-raw">{m.text}</pre> : <Markdown className={me ? "msg msg-user" : "msg"} text={lines(m)} {...(names ? { names } : {})} />);
-  // One's own agent: its answer is an AI's, and goes as such.
-  const safety = host.safety?.signIn ? host.safety : undefined, other = !m.mine && !m.left, whom = m.is?.name ?? m.by;
-  const items: MoreItem[] = [
-    ...(m.blocked ? [{ label: "Fold it again", run: () => setUnfolded(false) }] : []),
-    ...(m.mayRemove ? [{ label: "Take back…", run: () => setDoing("back") }] : []),
-    ...(safety && !me ? [{ label: "Report…", line: "To the server admins. You see first what goes", run: () => setDoing("report") }] : []),
-    ...(safety && other && !m.blocked ? [{ label: `Block ${whom}…`, line: m.agent ? "And their agent, which wrote this" : "They aren't told", run: () => setDoing("block") }] : []),
-  ];
-  const more = doing === "back" ? (
+  const more = m.mayRemove && (asking ? (
     <span className="room-more on">Take it back, words and files?{" "}
       <button type="button" className="mini primary" onClick={() => void host.call("rooms.remove", { room, message: m.id }).catch((e: Error) => fail(plainError(e)))}>Take it back</button>{" "}
-      <button type="button" className="mini" onClick={done}>Keep it</button>
+      <button type="button" className="mini" onClick={() => setAsking(false)}>Keep it</button>
     </span>
-  ) : doing === "report" && safety ? (
-    <ReportForm about={m.mine ? { answer: { ai: `${m.agent?.program ?? "My"} agent, in a room`, text: m.text.slice(0, REPORT_LIMITS.answer) } } : { message: { room, id: m.id } }} {...(other && (!m.discord || m.is) ? { person: whom } : {})} safety={safety} close={done} />
-  ) : doing === "block" && safety ? (
-    <div className="chat-consent" role="group" aria-label={`Block ${whom}?`}>
-      <p><strong>Block {whom}?</strong> Their messages in rooms are folded for you; you can still open each. They can't call you or your agent, or invite you. They aren't told. Undo it in Your account.</p>
-      <div className="chat-settings-actions"><button type="button" className="primary" onClick={() => void safety.call("safety.block", { message: { room, id: m.id } }).then(() => (done(), safetyChanged(), blocked()), (e: Error) => fail(plainError(e)))}>Block</button><button type="button" onClick={done}>Cancel</button></div>
-    </div>
-  ) : <MoreMenu items={items} left={!!me} />;
+  ) : <button type="button" className="mini room-more" onClick={() => setAsking(true)}>Take back</button>);
   const waits = m.mine && (m.calls ?? []).filter((c) => c.agent && !c.you && c.state !== "yes");
   return (
     <div className={`room-msg${me ? " mine" : ""}`} data-message={m.id} title={me ? time : undefined}>
@@ -302,7 +275,7 @@ const TALLEST = 200;
 function RoomBox({ rooms, room, people, mayFile, sent, discord }: { discord: RoomSummary["discord"] | undefined; rooms: RoomsState; room: string; people: RoomPerson[]; mayFile: boolean; sent(): void }) {
   const { host } = rooms, starting = room === NEW_THREAD, general = room === GENERAL_ROOM;
   // Kept outside this window (room-box.ts), so it is all there when the chat is drawn anew.
-  const { text, files, reading, busy, err, asks } = useRoomBox(room);
+  const { text, files, reading, busy, err } = useRoomBox(room);
   const setErr = (e: string | undefined) => roomBoxes.set(room, () => ({ err: e }));
   const setText = (t: string) => roomBoxes.set(room, () => ({ text: t }));
   const [cursor, setCursor] = useState(0);
@@ -336,16 +309,15 @@ function RoomBox({ rooms, room, people, mayFile, sent, discord }: { discord: Roo
     caret.current = at;
   };
   const [camera, setCamera] = useState(false), hasCamera = useWebcam() && mayFile;
-  /** `only`: in place of what waits, once these are read. */
-  const add = (list: readonly File[], only = false) => {
+  const add = (list: readonly File[]) => {
     if (!list.length) return;
     if (starting && busy) return setErr("The thread is just starting: add it again in a moment.");
     if (!mayFile) return setErr("Adding files needs the permission Editor.");
     roomBoxes.set(room, (b) => ({ reading: b.reading + 1 }));
     // One lot after the other, each onto what is there then.
     void roomBoxes.inTurn(room, async () => {
-      const r = await attach(list, () => (only ? 0 : roomBoxes.get(room).files.length));
-      roomBoxes.set(room, (b) => ({ files: [...(only && r.list.length ? [] : b.files), ...r.list] }));
+      const r = await attach(list, () => roomBoxes.get(room).files.length);
+      roomBoxes.set(room, (b) => ({ files: [...b.files, ...r.list] }));
       setErr(r.error);
     }).catch((e: Error) => setErr(plainError(e))).finally(() => roomBoxes.set(room, (b) => ({ reading: b.reading - 1 })));
   };
@@ -361,7 +333,6 @@ function RoomBox({ rooms, room, people, mayFile, sent, discord }: { discord: Roo
   });
   return (
     <>
-      {asks && host.safety && <AskCard key={JSON.stringify(asks)} asked={asks} safety={host.safety} onOk={() => { roomBoxes.set(room, () => ({ asks: undefined })); void send(); }} onNo={() => roomBoxes.set(room, () => ({ asks: undefined }))} />}
       {err && <div className="msg-error room-error" role="alert">{err}</div>}
       {here && <div className="chat-chats-filters room-about"><button type="button" className={`chip${aboutIt ? " on" : ""}`} aria-pressed={aboutIt} title="The thread gets a button that shows it" onClick={() => setAboutIt(!aboutIt)}>About {aboutText(here)}</button></div>}
       {reading > 0 && <div className="muted room-note" role="status">Getting the file ready…</div>}
@@ -375,9 +346,9 @@ function RoomBox({ rooms, room, people, mayFile, sent, discord }: { discord: Roo
           onClose={() => setCamera(false)}
           {...(mayFile ? { onVideo: async (v: CameraVideo, photos: Blob[], only: boolean) => {
             if ((only ? 0 : roomBoxes.get(room).files.length) + 1 + photos.length > ROOM_LIMITS.files) return `At most ${ROOM_LIMITS.files} files go with one message.`;
-            return void add([filmed(v.blob, v.type), ...photos.map((b, i) => new File([b], `photo-${i + 1}.jpg`, { type: "image/jpeg" }))], only);
+            if (only) roomBoxes.set(room, () => ({ files: [] }));
+            return void add([filmed(v.blob, v.type), ...photos.map((b, i) => new File([b], `photo-${i + 1}.jpg`, { type: "image/jpeg" }))]);
           }, videoBytes: ROOM_LIMITS.fileBytes } : {})}
-          fit={ROOM_LIMITS.files - files.length}
           onDone={(l) => add(l.map((b, i) => (b instanceof File ? b : new File([b], `photo-${i + 1}.jpg`, { type: "image/jpeg" }))))}
           onScan={(t) => setText(`${text}${text && !/\s$/.test(text) ? " " : ""}${t} `.slice(0, ROOM_LIMITS.text))}
           scanHint="What it says goes into your message."

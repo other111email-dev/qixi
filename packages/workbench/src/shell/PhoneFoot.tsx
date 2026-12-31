@@ -6,11 +6,11 @@
  * Ben, 2026-12-28: "Basically keep a compact minimal toolbar at just the bottom whenever possible … Any way to have the chat
  * text entry bar and mic always there? And maybe can have opaque text bubbles?"
  *
- * The chat here is the chat (Chat.tsx), once: closed, the styles show its line, what waits to be sent, its questions and its last two
- * messages; seen as a window, all of it. So there is one box, with the same drafts, files, queue and permission cards.
+ * The chat here is the chat (Chat.tsx), once: closed, the styles show its line, what waits to be sent, its questions and, in a
+ * low place, what was said; seen as a window, all of it. So there is one box, with the same drafts, files, queue and permission cards.
  */
 import { onQixisComputer } from "../this-computer.ts";
-import { type MouseEvent, type PointerEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type CSSProperties, type PointerEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { GENERAL_ROOM, TASKS_ROOM } from "@zhinu/core";
 import { ACCOUNT_TITLE, ACCOUNT_WINDOW, openAccount } from "../account/account-open.ts";
@@ -30,6 +30,7 @@ import { pickAi } from "./pick-ai.ts";
 import { rowsShown, useRowsVersion } from "./PhoneRows.tsx";
 import { LostLine } from "./LostLine.tsx";
 import { useClearOver } from "./clear-talk.ts";
+import { talkKept, useTalkLine, useTalkScrolls } from "./talk-height.ts";
 import type { BarWindow, ShellBarProps } from "./ShellBar.tsx";
 
 const chip = (label: string, run: () => void, o: { on?: boolean | undefined; title?: string; aria?: string; badge?: ReactNode; key?: string; used?: boolean } = {}) => (
@@ -129,6 +130,9 @@ export function PhoneFoot(p: ShellBarProps) {
   usePhoneBack(two ? side.seen.join("|") : side.chat ? CHAT_PANEL : side.files ? FILES_PANEL : shown?.id, { restoring: !!back, room: side.room, show: (at) => dock.showAll(at.split("|")), cell: p.here ?? "" });
   const last = side.used, name = last === CHAT_PANEL ? "Chat" : last === FILES_PANEL ? "Workspace and files" : shown?.title;
   useLineRoom(foot);
+  useTalkScrolls(foot);
+  const line = useTalkLine(foot, side.talk, () => phoneSide.set({ tucked: !side.tucked }));
+  useLayoutEffect(() => { const talk = side.talk ?? talkKept(); if (talk !== side.talk) phoneSide.set({ talk }); }, []);
   // Ending or starting to draw changes the row under an open menu.
   useEffect(close, [p.draw.on]);
 
@@ -176,11 +180,6 @@ export function PhoneFoot(p: ShellBarProps) {
   const to = bar.rooms?.room === undefined ? undefined : bar.room || "Thread";
   const ai = phoneAi(bar.ai);
 
-  /** A tap on a bubble opens the Chat window; its own buttons, links and questions do what they do. */
-  const bubble = (e: MouseEvent) => {
-    const t = e.target as Element;
-    if (!side.chat && t.closest(".chat-list") && !t.closest("button, a, summary, input, select, textarea, .chat-permission")) phoneSide.see(CHAT_PANEL);
-  };
   // A tool or a command is chosen: the drawing is wanted again. The window's row stays: its buttons open lists and forms. So does the menu for
   // what is pressed several times in a row (`data-again`: Rotate, Redo, Layer + −).
   // The page's own listener, not React's: the rows are another component's portal, whose presses React tells that one alone, so the menu
@@ -210,14 +209,16 @@ export function PhoneFoot(p: ShellBarProps) {
       })}
       {two && !side.menu && !p.draw.on && <Divider room={side.room} cut={side.cut} />}
       <div ref={foot} className="phone-foot" data-typing={typing || undefined} data-tucked={side.tucked || undefined} data-menu={side.menu} data-tasks={tasks || undefined}
+        // Drawing, or with a tool in hand, a touch beside the bubbles is for the drawing.
+        data-busy={p.draw.on || !!picked || (!!tool && tool !== "Select") || rows.some((r) => r.p.held) || undefined} style={side.talk === undefined ? undefined : { "--talk": `calc((100dvh - var(--phone-keys, 0px)) * ${side.talk / 100})` } as CSSProperties}
         onFocus={(e) => touchOnly() && e.target.matches(".chat-input textarea") && setTyping(true)}
         // A moment later: the button that took the focus is still where it was when the finger comes up.
         onBlur={() => setTimeout(() => setTyping(!!foot.current?.contains(document.activeElement) && !!document.activeElement?.matches(".chat-input textarea") && touchOnly()), 200)}>
         {side.menu === "windows" && <div className="phone-sheet" role="group" aria-label="Windows"><WindowsMenu bar={p} close={close} /></div>}
         <div ref={sheet} className="phone-sheet" role="group" aria-label={`Tools: ${shown?.title ?? ""}`} hidden={side.menu !== "tools"} />
         {side.menu === "readers" && <div className="phone-sheet" role="group" aria-label="Which AI, and which chat"><Readers news={news} /></div>}
-        <div className="phone-talk">
-          <button type="button" className="chip" aria-pressed={!side.tucked} onClick={() => phoneSide.set({ tucked: !side.tucked })}>{side.tucked ? "Show talk" : "Hide talk"}{side.tucked && waiting && <span className="room-new" role="img" aria-label="something new" />}</button>
+        <div className="phone-talk" data-drags={line.drags || undefined}>
+          <button type="button" className="chip" aria-pressed={!side.tucked} title={side.tucked ? undefined : "Drag it up or down: more or less of the talk"} {...line.on}>{side.tucked ? "Show talk" : "Hide talk"}{side.tucked && waiting && <span className="room-new" role="img" aria-label="something new" />}</button>
         </div>
         <div className="phone-tools" role="toolbar" aria-label="Tools">
           {!p.draw.on && <>
@@ -237,9 +238,9 @@ export function PhoneFoot(p: ShellBarProps) {
         {side.chat && <LostLine inChat />}
         {side.chat && <div className={`phone-chat-head${two && last === CHAT_PANEL ? " used" : ""}`}>{bar.hasList && <button type="button" className="chip chat-chats-button" onClick={() => chatBar.toggle?.()} aria-expanded={bar.listOpen} aria-label="Chats">☰{bar.news && !bar.listOpen && <span className="room-new" role="img" aria-label="something new" />}</button>}<b>{to || bar.title || "Chat"}</b>{bar.readers && <span className="muted">{bar.readers}</span>}{bar.rooms?.tasks && <TasksChip n={bar.rooms.tasks} on={tasks} press={() => bar.rooms!.open(tasks ? undefined : TASKS_ROOM)} />}{two && <Only id={CHAT_PANEL} name="Chat" />}</div>}
         <button type="button" className={`chip phone-to${side.menu === "readers" ? " on" : ""}`} aria-haspopup="true" aria-expanded={side.menu === "readers"} aria-label={`Which AI, which chat: ${to ?? `${ai}, only me`}`} title={bar.readers} onClick={menu("readers")}>
-          <span className="phone-name">{to ?? (ai === "Choose AI" ? ai : "AI")}</span>{waiting && <span className="room-new" role="img" aria-label="something new" />}<span className="caret" aria-hidden>▾</span>
+          <span className="phone-name">{to ?? "Chat"}</span>{waiting && <span className="room-new" role="img" aria-label="something new" />}<span className="caret" aria-hidden>▾</span>
         </button>
-        <div className="phone-chat" onClick={bubble}>{p.chatBody}</div>
+        <div className="phone-chat">{p.chatBody}</div>
       </div>
     </>
   );

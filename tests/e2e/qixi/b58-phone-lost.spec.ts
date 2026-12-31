@@ -9,7 +9,6 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { type Browser, expect, type Page, test, type WebSocketRoute } from "@playwright/test";
 import { connectSession, type SessionClient } from "@zhinu/core";
-import { saysOk } from "../../../packages/server/src/safety/says-ok.fixture.ts";
 import { type Stub, STUB_KEY, stubAi } from "../../../packages/server/src/ai/stub.ts";
 import { endServer } from "../end-server.ts";
 import { e2eTmp } from "../run-tmp.ts";
@@ -46,7 +45,7 @@ const signIn = async (page: Page, url: string) => {
 const sessionOf = async (page: Page) => {
   const cookie = (await page.context().cookies()).map((c) => `${c.name}=${c.value}`).join("; ");
   const Socket = class extends WebSocket { constructor(url: string) { super(url, { headers: { cookie, origin: BASE } } as never); } };
-  return saysOk(await connectSession(`ws://localhost:${PORT}/rpc`, { kind: "human", id: "x" }, Socket as never, 20_000));
+  return connectSession(`ws://localhost:${PORT}/rpc`, { kind: "human", id: "x" }, Socket as never, 20_000);
 };
 
 /** A phone whose connection and whose being looked at are in the test's hands. */
@@ -203,11 +202,6 @@ test("back from another app the page is there by itself, with the words, the fil
   await expect(head(p)).toHaveCount(0);
   expect(await said(p)).toBeNull();
   await p.getByRole("button", { name: "Send", exact: true }).tap();
-  // The rules, once (Q0420): the question stands by the box with another window in front too, and the words and the file stay.
-  await expect(p.getByTestId("ask-card")).toBeInViewport();
-  await expect(box(p)).toHaveValue("M3, as in the file");
-  await shot(p, "rules-over-another-window");
-  await p.getByTestId("ask-card").getByRole("button", { name: "OK" }).tap();
   await expect(box(p)).toHaveValue("");
   await expect.poll(async () => (await rpc.call("rooms.read", { room: thread })).messages.map((m) => [m.text, m.files?.length ?? 0])).toEqual([["M3, as in the file", 1]]);
 

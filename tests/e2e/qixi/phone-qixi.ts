@@ -4,7 +4,6 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { type Browser, type BrowserContextOptions, devices, expect, type Page } from "@playwright/test";
 import { connectSession, type SessionClient } from "@zhinu/core";
-import { saysOk } from "../../../packages/server/src/safety/says-ok.fixture.ts";
 import { endServer } from "../end-server.ts";
 import { e2eTmp } from "../run-tmp.ts";
 
@@ -35,7 +34,7 @@ export async function phoneQixi(port: number, name: string, extra: NodeJS.Proces
   const session = async (p: Page): Promise<SessionClient> => {
     const cookie = (await p.context().cookies()).map((c) => `${c.name}=${c.value}`).join("; ");
     const Socket = class extends WebSocket { constructor(url: string) { super(url, { headers: { cookie, origin: base } } as never); } };
-    return saysOk(await connectSession(`ws://localhost:${port}/rpc`, { kind: "human", id: "x" }, Socket as never, 20_000));
+    return connectSession(`ws://localhost:${port}/rpc`, { kind: "human", id: "x" }, Socket as never, 20_000);
   };
   return {
     base, link, session,

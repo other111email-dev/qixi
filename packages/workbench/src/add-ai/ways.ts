@@ -57,6 +57,8 @@ export function codexWay(on: System | undefined): Way {
 /** `phone`: the page is on one, so what needs no computer comes first. */
 export function makers(mine: AiMine, o: { phone: boolean; system?: System | undefined }): Maker[] {
   const local = isLocal(mine), own = !!mine.programs;
+  // Its owner may look from another device.
+  const here = local ? "this computer" : "Qixi's own computer";
   const all: { id: MakerId; name: string; ways: (Way | false)[] }[] = [
     { id: "gemini", name: "Gemini", ways: [
       key("key", "With a free Google key", "gemini", "a free Google key", "Free, a small amount each day."),
@@ -76,7 +78,8 @@ export function makers(mine: AiMine, o: { phone: boolean; system?: System | unde
     ] },
     { id: "copilot", name: "GitHub Copilot", ways: [own && program("copilot", "With Copilot on my computer", "GitHub Copilot", "Copilot", "Copilot on your computer", "GitHub's program for your computer.")] },
     { id: "another", name: "Another AI", ways: [
-      local && { id: "local", title: "A model on this computer", short: "a model on this computer", words: "Ollama, llama.cpp, LM Studio and others. Nothing you write leaves the computer.", does: { local: true } },
+      mine.computer && !mine.hosted && { id: "local", title: `A model on ${here}`, short: `a model on ${here}`, words: "Ollama, llama.cpp, LM Studio and others. Nothing you write leaves that computer.", does: { local: true }, phone: YES, off: { yes: false, more: ": it is Qixi's" } },
+      mine.computer && !!mine.hosted && { id: "local", title: "Local AI on server", short: "a local AI on the server", words: "Ollama, llama.cpp and others, running on the server itself. Only a server admin can set it up; others can use it once you open it to them.", does: { local: true }, phone: YES, off: YES },
       own && program("program", "Another program on my computer", "Your program", "the program", "another program on your computer", "Any agent that can use tools (MCP)."),
       key("service", "A service with a key", "service", "a service with a key", "Any service that works the way OpenAI's does."),
     ] },

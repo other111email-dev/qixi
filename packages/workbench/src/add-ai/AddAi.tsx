@@ -4,6 +4,7 @@
  */
 import { type AiChoice, type AiMine, type AiProgram, kbAddress, type SessionClient } from "@zhinu/core";
 import { type FormEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { agentTakesChat } from "../account/ais.ts";
 import { AGENTS, setupMessage } from "../chat/agent-forms.ts";
 import { SetUp as GeminiSteps } from "../chat/Gemini.tsx";
 import { NewBrowser } from "../chat/MyComputer.tsx";
@@ -22,7 +23,7 @@ interface Here { client: Client; mine: AiMine; set(m: AiMine): void; start(choic
 const sentence = (s: string) => `${s}.`.replace(/([.?!])\.$/, "$1");
 const copyText = (text: string, done: () => void, failed: (why: string) => void) => void Promise.resolve().then(() => navigator.clipboard.writeText(text)).then(done, () => failed("The browser didn't copy it: press Copy beside it, or select the text and copy that."));
 
-export function AddAi({ client, at, close, chat, models }: { client: Client; at: AddAiAsk; close(): void; chat(): void; /** To the settings of this computer's own model. */ models(): void }) {
+export function AddAi({ client, at, close, chat, models }: { client: Client; at: AddAiAsk; close(): void; chat(): void; /** To the settings of this computer's own model, or of the server and its AIs. */ models(section?: "chat" | "people"): void }) {
   const [mine, setMine] = useState<AiMine>(), [error, setError] = useState("");
   const [maker, setMaker] = useState(at.maker), [way, setWay] = useState(at.way);
   const [phone] = useState(touchOnly);
@@ -65,7 +66,7 @@ export function AddAi({ client, at, close, chat, models }: { client: Client; at:
             <ul className="pick-list">
               {m.ways.map((x) => (
                 <li key={x.id}>
-                  <button type="button" onClick={() => setWay(x.id)}><b>{x.title}</b><span className="muted">{phone && !("key" in x.does) ? "You set it up on your computer. " : ""}{x.words}</span><Marks way={x} /></button>
+                  <button type="button" onClick={() => setWay(x.id)}><b>{x.title}</b><span className="muted">{phone && !("key" in x.does) && !("local" in x.does) ? "You set it up on your computer. " : ""}{x.words}</span><Marks way={x} /></button>
                 </li>
               ))}
             </ul>
@@ -99,10 +100,17 @@ function WhichComputer({ system, set }: { system: System | undefined; set(s: Sys
   );
 }
 
-function Steps({ way, here, name, system, models }: { way: Way; here: Here; name: string; system: System | undefined; models(): void }) {
+function Steps({ way, here, name, system, models }: { way: Way; here: Here; name: string; system: System | undefined; models(section?: "chat" | "people"): void }) {
   const d = way.does;
   if ("key" in d) return d.key === "gemini" ? <GeminiKey here={here} /> : <Key of={d.key} name={name} here={here} />;
-  if ("local" in d) return <Cards><Card at="Step 1" title="Choose it in Settings"><p className="muted">Start your model's program, then choose the model under Chat and models.</p><div className="chat-actions"><button type="button" className="primary" onClick={models}>Open Settings</button></div></Card></Cards>;
+  if ("local" in d && here.mine.hosted) return (
+    <Cards>
+      <Card at="Step 1" title="Start it on the server"><p className="muted">Its program (Ollama, llama.cpp…) runs there, not on the computer you sit at.</p></Card>
+      <Card at="Step 2" title="Choose it for yourself"><p className="muted">In Settings, under Chat and models, choose its model.</p><div className="chat-actions"><button type="button" className="primary" onClick={() => models("chat")}>Open Settings</button></div></Card>
+      <Card at="If you like" title="Open it to others"><p className="muted">In Settings, under Server, add it as a Server AI and say who may use it. It is in their list then.</p><div className="chat-actions"><button type="button" className="mini" onClick={() => models("people")}>Open the server's AIs</button></div></Card>
+    </Cards>
+  );
+  if ("local" in d) return <Cards><Card at="Step 1" title="Choose it in Settings"><p className="muted">Start your model's program, then choose the model under Chat and models.</p><div className="chat-actions"><button type="button" className="primary" onClick={() => models()}>Open Settings</button></div></Card></Cards>;
   if ("program" in d) return <OnComputer phone={here.phone}><Program name={d.program} inside={d.inside} here={here} {...(way.id === "claude-code" ? { more: CLAUDE_PHONE_HOW } : {})} /></OnComputer>;
   if (!system) return null;
   if (!CONNECT_RUNS_ON.includes(system)) return <OnComputer phone={here.phone}><Program name="Codex" inside="Codex" here={here} /></OnComputer>;
@@ -259,7 +267,7 @@ function Program({ name, inside, here, more }: { name: string; inside: string; h
   const stop = (id: string) => void end(id).then(() => setSetup(undefined), (e: Error) => setError(sentence(plainError(e))));
   const got = setup && list.find((p) => p.id === setup.id), done = !!setup && setupStep(setup.at, Date.now(), got) === "connected";
   // Whoever has no AI for Qixi's own box has this one now; anybody else keeps the one they chose there.
-  const none = !mine.ready && mine.choice !== "program";
+  const none = agentTakesChat(mine);
   useEffect(() => {
     if (done && none) void client.call("ai.choose", { choice: "program" }).then(set, () => undefined);
   }, [done]);

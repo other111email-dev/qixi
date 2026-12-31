@@ -7,7 +7,7 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
-import { type Actor, computeNetlist, connectSession, draftFromTrace, needsAiOk, type Project, resolveDraft, stagesFrom, tracePath } from "@zhinu/core";
+import { type Actor, computeNetlist, connectSession, draftFromTrace, type Project, resolveDraft, stagesFrom, tracePath } from "@zhinu/core";
 import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
 import { ChatHost } from "./chat.ts";
 import { serve } from "./index.ts";
@@ -118,13 +118,6 @@ it("translates on the fly with the model, the numbers filled by code; a translat
   await s.call("dispatch", { commands: [{ type: "chain.write", args: { id: "chain-e", chain: "signal", title: d.title, text: d.text, path: d.path, side: d.side, branches: d.branches, stages } }] });
   await s.call("dispatch", { commands: [{ type: "knowledge.add", args: { target: { type: "net", name: "VREF" }, kind: "expected", text: "half", expected: { quantity: "DC voltage", unit: "V", nominal: 6, method: "calculated" } } }] });
   await s.call("dispatch", { commands: [{ type: "answer.template.write", args: { id: "answer-template:no-output", title: "No output", ...words, intro: "Wait 30 s, then: no output at {stage}." } }] });
-
-  // The AI is asked with the person's own OK first (Q0420): without it nothing goes, and the answer says so in words alone.
-  const second = vi.spyOn(ChatHost.prototype, "secondLook").mockRejectedValueOnce(needsAiOk({ id: "x", name: "Example AI" }));
-  const no = await s.call("answers.ask", { question: "no output at load", lang: "fr" });
-  expect([no.answer!.lang, no.note]).toEqual(["en", expect.stringMatching(/Example AI/)]);
-  expect(no.note).not.toMatch(/qixi-asks/);
-  second.mockRestore();
 
   const prompts: string[] = [];
   vi.spyOn(ChatHost.prototype, "askOnce").mockImplementation(async (_cfg, prompt) => {

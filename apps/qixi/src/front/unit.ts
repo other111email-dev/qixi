@@ -6,7 +6,7 @@
 import { lstatSync } from "node:fs";
 import { connect, type Socket } from "node:net";
 import { join } from "node:path";
-import { NOBODY_HERE, type PeopleHere } from "@zhinu/server/behind-front";
+import type { PeopleHere } from "@zhinu/server/behind-front";
 import type { KbEntry } from "./kbs.ts";
 import type { FromKb, ToKb } from "./line.ts";
 import { lineOver } from "./socket-line.ts";
@@ -39,29 +39,6 @@ export function helper(path: string, ms = HELP_MS): (word: Word, id: string) => 
 /** The socket itself, never a link that its process put there to lead the front to somebody else's. */
 export function isSocket(path: string): boolean {
   return !!lstatSync(path, { throwIfNoEntry: false })?.isSocket();
-}
-
-/** How long one may take to empty its folders (Q0400). Chosen. */
-const EMPTY_MS = 10 * 60_000;
-/** Empties a knowledge base's folders, by the only user who may open them, and has the helper take them away; throws when something is left. */
-export function emptyUnit(o: { run: string; help: (word: Word, id: string) => Promise<void>; meetMs?: number; emptyMs?: number }): (kb: { id: string }) => Promise<void> {
-  return async ({ id }) => {
-    await o.help("make", id); // also after a part of it was gone already
-    await o.help("start", id);
-    let late: NodeJS.Timeout | undefined;
-    try {
-      const socket = await meet(join(o.run, id, "line"), Date.now() + (o.meetMs ?? MEET_MS)), line = lineOver<ToKb, FromKb>(socket);
-      const ended = new Promise<void>((ok) => (socket.destroyed ? ok() : socket.once("close", () => ok())));
-      void line.send({ say: "begin", id, key: "", people: NOBODY_HERE, empty: true });
-      await Promise.race([ended, new Promise((_, no) => (late = setTimeout(() => no(new Error("It took too long")), o.emptyMs ?? EMPTY_MS)))]);
-    } catch (e) {
-      await o.help("stop", id).catch(() => undefined);
-      throw e;
-    } finally {
-      clearTimeout(late);
-    }
-    await o.help("remove", id);
-  };
 }
 
 async function meet(path: string, until: number, stop?: AbortSignal): Promise<Socket> {

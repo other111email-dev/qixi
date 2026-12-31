@@ -7,7 +7,6 @@ import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { type AccessLevel, type Actor, connectSession, ROOM_LIMITS, type SessionClient } from "@zhinu/core";
-import { saidOk } from "../../server/src/safety/says-ok.fixture.ts";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 const kb = (process.env.ZHINU_KB = mkdtempSync(join(tmpdir(), "zhinu-rooms-kb-")));
@@ -31,7 +30,6 @@ async function person(name: string, level: AccessLevel): Promise<SessionClient> 
   const { token } = store.redeem(store.invite({ person: name, level, by: "test" }).code, "")!;
   const c = await connectSession(`${base.replace("http", "ws")}/rpc`, { kind: "human", id: name } as Actor, withHeaders({ cookie: `qixi_device_${new URL(base).port}=${token}`, origin: base }), 5000);
   open.push(c);
-  saidOk(gate);
   return c;
 }
 /** An agent with a key of `of`'s, saying it is something else. */

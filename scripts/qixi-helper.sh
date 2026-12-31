@@ -7,7 +7,7 @@
 #   make <id>     the same, and its folders, empty ones, that only this user may open
 #   start <id>    its process (qixi-kb@<id>.service)
 #   stop <id>     the same
-#   remove <id>   its folders, once they are empty (its own process empties them, Q0400), and its user
+#   remove <id>   its user, once nothing of it is on the disk
 #
 # It takes no path, no name of a user and no command: every path is made here from the id. The folders around are root's alone, so nobody can put a
 # link in the way. It never changes the owner of what is in a folder: scripts/server-setup.sh does that, while Qixi is stopped.
@@ -78,11 +78,8 @@ case "$word" in
   stop) sys systemctl stop --no-block "qixi-kb@$id.service" || no "it couldn't be stopped" ;;
   remove)
     [ "$id" != shared ] || no "the shared one stays"
+    for f in "${folders[@]:0:3}"; do [ ! -e "$f" ] && [ ! -L "$f" ] || no "something of it is still on the disk"; done
     sys systemctl stop "qixi-kb@$id.service" || true
-    # rmdir takes no folder with something in it, and no link.
-    for f in "${folders[@]:0:3}"; do
-      if [ -e "$f" ] || [ -L "$f" ]; then rmdir -- "$f" 2>/dev/null || no "something of it is still on the disk"; fi
-    done
     rm -rf --one-file-system -- "${CACHES:?}/$id" "${VAR:?}/carry/$id" "${RUN:?}/$id" "${RUN:?}-views/$id"
     if there "$user"; then
       sys userdel "$user" || no "its user couldn't be removed"

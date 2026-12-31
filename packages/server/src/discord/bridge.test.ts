@@ -1,5 +1,4 @@
 /** Rooms linked with Discord (Q0340), against a stand-in Discord on this computer: the bridge and the rooms themselves. */
-import { SafetyStore } from "../safety/store.ts";
 import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -24,13 +23,13 @@ function base(id: string, top: string) {
   mkdirSync(settings, { recursive: true });
   let shown: { on: boolean; links: readonly ShownLink[] } = { on: false, links: [] };
   const called: string[] = [], people = () => ["mei", "bao", "lan"].flatMap((k) => (PEOPLE[k] ? [PEOPLE[k]!] : [])) as (RoomsWho & { level: AccessLevel })[];
-  const it = { kb, called, bridge: undefined as DiscordBridge | undefined, get shown() { return shown; }, gone: () => undefined as void, side: undefined as unknown as RoomsSide, stop: false, /** Everybody said OK to every agent (Q0420). */ agreed: true, safety: new SafetyStore(settings), fresh: false };
+  const it = { kb, called, bridge: undefined as DiscordBridge | undefined, get shown() { return shown; }, gone: () => undefined as void, side: undefined as unknown as RoomsSide, stop: false, fresh: false };
   const make = () => new Rooms({
-    settings, general: id === "shared", kb: () => kb, who: (c) => PEOPLE[c], people, accepted: () => true, agreed: () => it.agreed, blocked: (w, by) => it.safety.blocked({ name: w.name, id: w.person! }, by), connected: () => [],
+    settings, general: id === "shared", kb: () => kb, who: (c) => PEOPLE[c], people, connected: () => [],
     isNew: () => it.fresh, tell: () => undefined, called: (to) => void called.push(to.name), discord: () => shown, bridge: () => it.bridge?.side(id), cell: (c) => ({ "amp-1": "Amp *one*" })[c],
   });
   let rooms = make();
-  it.side = { ...Object.fromEntries((["may", "linked", "out", "file", "sent", "put", "edit", "remove", "known", "note", "cell", "me", "whoIs", "reported", "takeBack"] as const).map((w) => [w, async (o: never) => {
+  it.side = { ...Object.fromEntries((["may", "linked", "out", "file", "sent", "put", "edit", "remove", "known", "note", "cell", "me", "whoIs"] as const).map((w) => [w, async (o: never) => {
     if (it.stop) throw new Error("not now");
     return (rooms.discord()[w] as (o: never) => Promise<unknown>)(o);
   }])), show: async (s: typeof shown) => void (shown = s) } as unknown as RoomsSide;
@@ -231,12 +230,13 @@ describe("calling an agent from Discord (Q0380)", () => {
     await expect.poll(() => calls("codex")).toEqual(["@my agent make the box 5 mm taller"]);
     expect(await last(l, "codex")).toMatchObject({ by: "bao_ee", discord: true, is: { name: "Bao", you: true }, calls: [{ name: "Bao", agent: true, you: true, state: "yes" }] });
     await expect.poll(() => d.messages(l.channel).at(-1)!.content).toBe("The agent of Bao isn't listening now. It finds this when it next looks.");
-    // Its answer goes back there, and what they write next without a name is for it too.
+    // Its answer goes back there. What they write next without an @ is for the people there (Q0124); with one it is a call.
     await a.call("codex", "rooms.write", { room: l.room, text: "Done, 25 mm now" });
     await expect.poll(() => d.messages(l.channel).at(-1)!.content).toBe("Done, 25 mm now");
     expect(await calls("codex")).toEqual([]);
     d.write(l.channel, user, "and a bit wider");
-    await expect.poll(() => calls("codex")).toEqual(["and a bit wider"]);
+    await expect.poll(async () => (await last(l)).text).toBe("and a bit wider");
+    expect([(await last(l)).calls, await calls("codex")]).toEqual([undefined, []]);
     // It isn't taken for hers by another, nor kept from the room.
     expect((await last(l)).is).toEqual({ name: "Bao" });
     expect(await d.type(l.channel, user, "status", { me: true })).toBe("Here you are Bao in Qixi.");
@@ -244,40 +244,6 @@ describe("calling an agent from Discord (Q0380)", () => {
     d.write(l.channel, user, "@my agent after the end");
     await expect.poll(async () => (await last(l)).text).toBe("@my agent after the end");
     expect([(await last(l)).calls, (await last(l)).is, (await a.call("bao", "rooms.mine")).discord]).toEqual([undefined, undefined, { can: true }]);
-  });
-
-  it("somebody blocked there reaches the agent no more, by their number and as the person here; it isn't said there, and an admin's report has it as it was (Q0420)", async () => {
-    const l = await linked(), { kai } = l, user = d.user("bao_ee"), say = async (u: typeof kai, text: string) => (d.write(l.channel, u, text), await expect.poll(async () => (await last(l)).text).toBe(text), await last(l));
-    await a.call("mei", "rooms.mine", { fromDiscord: "itself", whenCalled: "itself" });
-    expect((await say(kai, "@Mei's agent one")).calls).toMatchObject([{ state: "yes" }]);
-    const mei = { name: "Mei", id: "p-mei" }, was = await a.side.reported({ room: l.room, message: (await last(l)).id, person: "p-mei" });
-    expect(was).toMatchObject({ by: { name: "Kai" }, discord: kai.id, text: "@Mei's agent one", files: [] });
-    a.safety.block(mei, { ...was!.by, discord: was!.discord });
-    await expect.poll(() => d.messages(l.channel).at(-1)!.content).toMatch(/^The agent of Mei isn't listening/); // of the first one
-    const n = d.messages(l.channel).length, m = await say(kai, "@Mei's agent two");
-    expect([m.calls, m.blocked, m.text]).toEqual([undefined, true, "@Mei's agent two"]); // there, and folded
-    expect((await last(l, "bao")).blocked).toBeUndefined();
-    expect(JSON.stringify(await a.said(l.room, "claude"))).not.toContain("agent two");
-    expect(await calls("claude")).not.toContain("@Mei's agent two");
-    await new Promise((ok) => setTimeout(ok, 100));
-    expect(d.messages(l.channel)).toHaveLength(n + 1); // Qixi says nothing of it
-    // Bao, blocked as a person here, is so from his account there too.
-    await me(l, user, "bao");
-    a.safety.block(mei, { name: "Bao", person: "p-bao" });
-    expect(await say(user, "@Mei's agent three")).toMatchObject({ blocked: true, calls: [{ state: "off" }] }); // as for a person here: what "Not now" looks like
-    // An admin takes one back from its report: its words are gone from the disk; there it stays, as when an owner does it in the room.
-    expect(await a.side.takeBack({ room: l.room, message: m.id, by: "Mei" })).toBe(true);
-    expect(await a.side.takeBack({ room: l.room, message: m.id, by: "Mei" })).toBe(false);
-    expect(readFileSync(join(a.kb, "chat/rooms", l.room, "messages.jsonl"), "utf8")).not.toContain("agent two");
-  });
-
-  it("somebody who hasn't said OK to that agent in Qixi is told where, and it isn't called (Q0420)", async () => {
-    const l = await linked(), user = d.user("bao_ee");
-    await me(l, user, "bao");
-    a.agreed = false;
-    d.write(l.channel, user, "@my agent make it taller");
-    await expect.poll(() => d.messages(l.channel).at(-1)!.content).toBe("Bao: no agent was called. Say OK in Qixi once first: write to that agent there, in a room.");
-    expect([(await last(l)).calls, await calls("codex")]).toEqual([undefined, []]);
   });
 
   it("only what the writer typed calls: never a quote, nor a name that somebody else chose", async () => {
@@ -561,6 +527,28 @@ describe("breaks", () => {
     // Older than the newest hundred there: what changed meanwhile is only seen as far back as that.
     await expect.poll(() => l.there().filter((x) => x === "written meanwhile").length).toBe(1);
     expect(missed()).toHaveLength(230);
+  });
+
+  it("Discord is there before the knowledge base is awake: what is written, before and after, still comes, both ways", async () => {
+    const l = await linked();
+    a.gone();
+    b.close();
+    a.bridge = start();
+    await on();
+    await expect.poll(() => d.seen.identifies).toBe(2);
+    d.write(l.channel, l.kai, "while it slept");
+    await new Promise((ok) => setTimeout(ok, 100));
+    a.attach();
+    await expect.poll(l.texts).toEqual(["while it slept"]);
+    // Asleep again while the line is cut and goes on.
+    a.gone();
+    d.drop();
+    await new Promise((ok) => setTimeout(ok, 300));
+    a.attach();
+    d.write(l.channel, l.kai, "and now");
+    await expect.poll(l.texts).toEqual(["while it slept", "and now"]);
+    await a.call("bao", "rooms.write", { room: l.room, text: "from here" });
+    await expect.poll(() => l.there().at(-1)).toBe("from here");
   });
 
   it("a message told after a newer one comes all the same, once", async () => {
