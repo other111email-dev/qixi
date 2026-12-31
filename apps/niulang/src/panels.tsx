@@ -833,7 +833,7 @@ export function ChatPanel() {
         historyKey={s.model?.id ?? ""}
         historyNote="Above: this chat so far (saved in the knowledge base's chat/ folder). ☰ has your other chats and New chat."
         person={s.me.id}
-        welcome={welcome(owner && !picked && !ready, media.voice, noAiWords(mine))}
+        welcome={welcome(owner && !picked && !ready, media.voice, noAiWords(mine, ai.calls))}
         hideWelcome={own && settings}
         {...(settingsCtx ? { agentChanges: { mode: settingsCtx.prefs.agentEdits ?? "direct", set: (mode: "propose" | "direct") => settingsCtx.setPrefs({ agentEdits: mode }) } } : {})}
         claudeCodeUsual={settingsCtx?.prefs.claudeCodeMode}

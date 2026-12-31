@@ -3,8 +3,8 @@
  * chose in "Your account"; without any @ the message is a note to oneself, which no AI gets. The filled-in @ isn't part of what stands in the
  * box (box-text.ts): so an untouched box is an empty one for everything that asks. How an @ names an AI is core's (agent-names.ts).
  */
-import { agentCall, agentsMissing, agentsNamed, type AiChoice, aiFullText, type AiMine, aiNames, aiUntilText, type ChatStatus, type KnownAi, namedAis, type OwnProgram, unquoted } from "@zhinu/core";
-import { type AiPick, setUpHere } from "../account/ais.ts";
+import { agentCall, agentsMissing, agentsNamed, type AiChoice, aiFullText, type AiMine, type AiProgram, aiNames, aiUntilText, type ChatStatus, type KnownAi, namedAis, type OwnProgram, unquoted } from "@zhinu/core";
+import { type AiPick, seenAgents, setUpHere } from "../account/ais.ts";
 import { pickedThere } from "./MyComputer.tsx";
 
 export interface CallAi {
@@ -138,8 +138,11 @@ export function callList(c: ChatCalls | undefined, typed: string): { say: string
   return c.ais.filter((a) => !a.why && a.name.toLowerCase().includes(q)).slice(0, 8).map((a) => ({ say: a.name, note: a.id === c.primary?.id ? `${a.about} · answers unless you call another` : a.about }));
 }
 
-/** `picks`: what `chatAis` has, for how each one is. `own`: this computer's own AI. `programs`: what an @ calls in a window of its own, by the rooms' names. */
-export function chatCalls(mine: AiMine | undefined, picks: readonly AiPick[], own: ChatStatus | undefined, programs: readonly OwnProgram[] = []): ChatCalls {
+/** `picks`: what `chatAis` has, for how each one is. `own`: this computer's own AI. `programs`: what an @ calls in a window of its own, by the rooms' names; "asking": not known yet. `all`: the person's programs, which say whether each has ever connected. */
+export function chatCalls(mine: AiMine | undefined, picks: readonly AiPick[], own: ChatStatus | undefined, theirs: readonly OwnProgram[] | "asking" = [], all?: readonly AiProgram[]): ChatCalls {
+  const programs = theirs === "asking" ? [] : theirs;
+  // Until then nothing goes: it would stay a note, while the person's default is about to stand in the box.
+  if (mine?.choice === "program" && theirs === "asking") return { known: false, ais: [] };
   if (!mine || (mine.choice === "computer" && mine.computer && !own)) return { known: false, ais: [] };
   const here = own && setUpHere(own), at = pickedThere(mine);
   const known: KnownAi[] = [
@@ -167,6 +170,9 @@ export function chatCalls(mine: AiMine | undefined, picks: readonly AiPick[], ow
   // After the AIs, so whoever answers here keeps its name: with a "Codex" among them the program is "Codex 2".
   for (const p of aiNames([...ais, ...programs]).slice(ais.length)) ais.push({ id: p.id as `program:${string}`, name: p.name, about: programs.find((x) => x.id === p.id)!.listens ? "in its own window · listens now" : "in its own window", own: { listens: !!programs.find((x) => x.id === p.id)!.listens } });
   // One's own coding agent too (Ben, 2026-12-31: "the @ will be printed by default"); of several the first by name, as the choice in Your account names it.
-  const agent = at === "program" ? ais.filter((a) => a.own).sort((a, b) => a.name.localeCompare(b.name))[0] : undefined;
+  // One that never connected isn't it: what goes there would wait for good.
+  const seen = seenAgents(all), never = new Set((all ?? []).map((p) => p.name).filter((n) => !seen.includes(n)));
+  const agents = programs.filter((p) => !never.has(p.name)).sort((a, b) => a.name.localeCompare(b.name) || Number(!!b.listens) - Number(!!a.listens));
+  const agent = at === "program" && agents[0] ? ais.find((a) => a.id === agents[0]!.id) : undefined;
   return { known: true, ais, primary: at === "none" ? undefined : agent ?? ais.filter(isHere).find((a) => a.id === at && at !== "program") };
 }

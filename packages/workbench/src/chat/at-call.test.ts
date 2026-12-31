@@ -127,6 +127,14 @@ it("names what a person has, and says why one can't answer", () => {
   expect(whoIsCalled("place R1", false, agents)).toMatchObject({ note: false, to: {}, words: "place R1", own: [{ name: "Claude Code" }] });
   expect(whoIsCalled("place R1", true, agents)).toMatchObject({ note: true });
   expect(whoIsCalled("@Sonnet 5.6 place R1", true, agents)).toMatchObject({ to: { ai: "server:s" } });
+  // Not one that never connected: a message would wait there for good. The choice in Your account names the same one.
+  const had = [{ id: "1", name: "Claude Code", at: "2026-12-01T00:00:00Z" }, { id: "2", name: "Codex", at: "2026-12-01T00:00:00Z", lastSeen: "2026-12-02T00:00:00Z" }], m = mine({ choice: "program" }), picks = chatAis(m, had, undefined);
+  const theirs = [{ id: "program:1", name: "Claude Code" }, { id: "program:2", name: "Codex" }];
+  expect([picks.at(-1)!.label, chatCalls(m, picks, undefined, theirs, had).primary?.name]).toEqual(["Codex, in its own window", "Codex"]);
+  // Two of one name: the one that listens.
+  expect(chatCalls(m, [], undefined, [{ id: "program:1", name: "Codex" }, { id: "program:2", name: "Codex", listens: true }]).primary?.id).toBe("program:2");
+  // Not known yet: nothing can go, instead of becoming a note.
+  expect(chatCalls(m, [], undefined, "asking")).toEqual({ known: false, ais: [] });
 });
 it("this computer's own AI is one of them once it is set up", () => {
   const own = (model: string) => ({ config: { provider: "openai-compatible", model }, local: { ok: true }, claudeCode: {} }) as unknown as ChatStatus, m = mine({ choice: "computer", computer: true });

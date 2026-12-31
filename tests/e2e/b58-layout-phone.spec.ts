@@ -44,7 +44,7 @@ test("the layout under fingers: pinch, pan, tap, drag; the layer list closes by 
   await expect(side).toHaveCount(0);
 
   const cdp = await page.context().newCDPSession(page);
-  const touch = (type: "touchStart" | "touchMove" | "touchEnd", points: P[]) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: points.map((p, i) => ({ ...p, id: i + 1, radiusX: 2, radiusY: 2, force: 0.5 })) });
+  const touch = (type: "touchStart" | "touchMove" | "touchEnd", points: P[], timestamp?: number) => cdp.send("Input.dispatchTouchEvent", { type, ...(timestamp ? { timestamp } : {}), touchPoints: points.map((p, i) => ({ ...p, id: i + 1, radiusX: 2, radiusY: 2, force: 0.5 })) });
   const drag = async (a: P, b: P) => {
     await touch("touchStart", [a]);
     for (let i = 1; i <= 8; i++) await touch("touchMove", [{ x: a.x + ((b.x - a.x) * i) / 8, y: a.y + ((b.y - a.y) * i) / 8 }]);
@@ -156,8 +156,9 @@ test("the layout under fingers: pinch, pan, tap, drag; the layer list closes by 
   await page.keyboard.press("Escape");
   await tap(free[0]!);
   const spot = await screenOf(page, free[1]!);
-  // All at once: awaited one by one they are too far apart on a slow machine to be a double tap.
-  await Promise.all((["touchStart", "touchEnd", "touchStart", "touchEnd"] as const).map((type) => touch(type, type === "touchStart" ? [spot] : [])));
+  // With the times a finger has: a slow machine takes them later, and too far apart to be a double tap.
+  const twice = (at: P) => { const t = Date.now() / 1000; return Promise.all((["touchStart", "touchEnd", "touchStart", "touchEnd"] as const).map((type, i) => touch(type, type === "touchStart" ? [at] : [], t + i * 0.05))); };
+  await twice(spot);
   await expect.poll(async () => (await top()).shapes.length, { timeout: 15_000 }).toBe(then + 1);
   await page.waitForTimeout(1500);
   const ended = (await top()).shapes.length;
@@ -168,7 +169,7 @@ test("the layout under fingers: pinch, pan, tap, drag; the layer list closes by 
   await page.keyboard.press("Escape");
   await tap(free[0]!);
   const pad = await screenOf(page, { x: (170 - c.x - v.ox) / v.scale, y: (338 - c.y - v.oy) / v.scale });
-  await Promise.all((["touchStart", "touchEnd", "touchStart", "touchEnd"] as const).map((type) => touch(type, type === "touchStart" ? [pad] : [])));
+  await twice(pad);
   await expect.poll(async () => (await top()).shapes.length, { timeout: 15_000 }).toBe(ended + 1);
   await page.waitForTimeout(1000);
   await tap(free[1]!);

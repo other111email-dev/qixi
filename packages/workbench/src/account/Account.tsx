@@ -6,7 +6,7 @@ import { type AccessMe, type AiChoice, type AiMine, type AiProgram, type KbMine,
 import { type ReactNode, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { followAi } from "../chat/follow-ai.ts";
 import { useOwnStatus } from "../chat/own-status.ts";
-import { usePrograms } from "../chat/programs.ts";
+import { useOwnPrograms, usePrograms } from "../chat/programs.ts";
 import { YourAgent } from "./YourAgent.tsx";
 import { KbWindow, WHAT_THE_ADMIN_SEES } from "../kbs/KbWindow.tsx";
 import { askKbs, kbIdHere, kbPage, type KbWindowAsk, lookAtKbs, useKbs, whoSees } from "../kbs/kbs.ts";
@@ -200,7 +200,7 @@ function YourAis({ client, openSettings }: { client: SettingsClient; openSetting
   const [error, setError] = useState(""), [open, setOpen] = useState<string>(), [busy, setBusy] = useState(false);
   const fail = (e: Error) => setError(plainError(e));
   useEffect(() => followAi(client, { mine: setMine, status: () => undefined, failed: () => undefined, missing: fail }).stop, [client]);
-  const status = useOwnStatus(client, mine), [programs, setPrograms] = usePrograms(client, mine, true, fail);
+  const status = useOwnStatus(client, mine), [programs, setPrograms] = usePrograms(client, mine, true, fail), theirs = useOwnPrograms(client, programs);
   const act = (p: Promise<unknown>) => {
     setBusy(true);
     p.then(() => (setError(""), setOpen(undefined)), fail).finally(() => setBusy(false));
@@ -257,7 +257,7 @@ function YourAis({ client, openSettings }: { client: SettingsClient; openSetting
         </select>
       </label>}
       {mine && picks.length > 0 && <>
-        <p className="muted">{now === "none" ? "In Only me a message is a note to yourself, until you call an AI with @." : "Its @ is filled in for you in Only me. Delete it to write a note to yourself, or call another."}</p>
+        <p className="muted">{now === "none" ? "In Only me a message is a note to yourself, until you call an AI with @." : now === "program" && theirs?.length === 0 ? "It can't be called from Only me now: chat with it in its own window." : "Its @ is filled in for you in Only me. Delete it to write a note to yourself, or call another."}</p>
         <AboutChosen client={client} mine={mine} busy={busy} set={(p) => act(p.then(setMine))} />
       </>}
       {rows.length > 0 && <ul>

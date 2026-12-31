@@ -2,6 +2,7 @@
  * "Your agent" in Your account (Qixi Q0380, Q0220): who else may call it in the shared rooms and from Discord, whether they may call the
  * person's AIs that answer from the server too, and which account on Discord is the person's own. Each says it for their own agent; the server asks this at every call.
  */
+import { clockTime } from "../settings/clock.ts";
 import { MEMBER_LIMITS } from "@zhinu/rooms-core";
 import type { AgentDoor, DoorPerson, WhenCalled } from "@zhinu/core";
 import { useCallback, useEffect, useState } from "react";
@@ -53,6 +54,7 @@ export function YourAgent({ client }: { client: SettingsClient }) {
       {(door.whenCalled === "itself" || door.fromDiscord === "itself" || (there && door.fromDiscord !== "off")) && (
         <p className="muted" role="note">
           {(door.whenCalled === "itself" || door.fromDiscord === "itself") && "“Everybody” has it work without asking you, with your rights here and on your plan. "}
+          {door.fromDiscord === "itself" && "On Discord that is anybody who can write in a linked channel. "}
           {there && door.fromDiscord !== "off" && "Linked Discord servers show its name with yours."}
         </p>
       )}
@@ -92,7 +94,7 @@ export function YourAgent({ client }: { client: SettingsClient }) {
             <span className="account-door-chips"><b>{there.as}</b><button type="button" className="mini" disabled={busy} title="Signing out of Qixi doesn't end this link" onClick={() => does(async () => { await client.call("rooms.discord.notMe", {}); await look(); })}>Unlink</button></span>
           ) : typed ? (
             <span className="account-door-code">
-              <span>Type this on Discord, in a server that has the Qixi app: as a command, so that nobody else sees it. It works once, until {new Date(code.until).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.</span>
+              <span>Type this on Discord, in a server that has the Qixi app: as a command, so that nobody else sees it. It works once, until {clockTime(code.until, { hour: "numeric", minute: "2-digit" })}.</span>
               <span className="account-door-chips"><code data-testid="discord-me">{typed}</code><button type="button" className="mini primary" onClick={() => void navigator.clipboard.writeText(typed).then(() => setSaid("Copied."), () => setSaid("The browser didn't copy it: select it and copy that."))}>Copy</button></span>
             </span>
           ) : there.can ? (

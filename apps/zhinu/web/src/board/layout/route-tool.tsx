@@ -101,10 +101,14 @@ function plan(ctx: ToolContext) {
       } else if (a.taps?.length && !a.placing && rs.active === a) {
         if (want !== a.taps[0]) plan(ctx);
         else if (a.plan?.reached) void commit(ctx, false, true);
-        else if (a.taps[1] && Math.hypot(a.taps[1].x - a.taps[0]!.x, a.taps[1].y - a.taps[0]!.y) < 14 * ctx.mmPerPx() * 1e6) {
+        else if (a.taps[1] && !a.taps[0]!.then && Math.hypot(a.taps[1].x - a.taps[0]!.x, a.taps[1].y - a.taps[0]!.y) < 14 * ctx.mmPerPx() * 1e6) {
           // Tapped twice already: that much is placed, and the route ends there if it was a double tap.
           const [one, two] = a.taps.splice(0, 2);
-          a.taps.unshift({ ...one!, then: [...(one!.then ?? []), ...(two!.then ?? [])] });
+          a.taps.unshift({ ...one!, then: two!.then ?? [] });
+          void commit(ctx, false, true);
+        } else if (a.taps[0]!.then?.at(-1) === "end") {
+          // The route is to end there: as much as fits, without a via where nobody asked for one.
+          a.taps[0]!.then = ["end"];
           void commit(ctx, false, true);
         } else {
           // It is drawn as far as it comes, with the cross; a tap on what is seen now places it.

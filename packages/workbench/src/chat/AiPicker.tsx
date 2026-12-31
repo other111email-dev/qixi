@@ -55,8 +55,8 @@ export function useChatAi(client: Client | undefined, failed?: (e: Error) => voi
   useEffect(() => onOwnModelSaved(again), [again]);
   useEffect(() => onChatStarts(() => setOpen(false)), []);
   // Agents with a window of their own are in the person's list of programs only. One may connect while the list is open.
-  const [programs] = usePrograms(client, mine, open);
-  const own = useOwnStatus(client, mine, open, true, status), theirs = useOwnPrograms(client, programs), calls = useMemo(() => chatCalls(mine, mine ? chatAis(mine, programs, own) : [], own, theirs), [mine, programs, own, theirs]);
+  const [unlisted, setUnlisted] = useState(false), [programs] = usePrograms(client, mine, open, () => setUnlisted(true));
+  const own = useOwnStatus(client, mine, open, true, status), theirs = useOwnPrograms(client, programs), calls = useMemo(() => chatCalls(mine, mine ? chatAis(mine, programs, own) : [], own, !theirs || (mine?.programs && !programs && !unlisted) ? "asking" : theirs, programs), [mine, programs, own, theirs, unlisted]);
   // Whether it can answer, whichever is the chosen one.
   const goOn: ChatAi["goOn"] = async (model) => (!client ? { answers: false, why: NO_CONNECTION } : client.call("ai.own.set", { kind: "gemini", model }).then((m) => (setMine(m), { answers: !!m.own.gemini && !m.own.gemini.over }), (e: Error) => ({ answers: false, why: plainError(e) })));
   return { goOn, status, setStatus, mine, setMine, missing, again, open, setOpen, calls, client };
@@ -70,8 +70,9 @@ export async function chatHasAi(client: Pick<Client, "call">): Promise<boolean> 
 }
 
 /** What the chat's first words add for someone whose AI isn't this computer's own setting: how to get one. undefined: they have one, or nobody knows yet. */
-export function noAiWords(mine: AiMine | undefined): string | undefined {
+export function noAiWords(mine: AiMine | undefined, calls?: ChatCalls): string | undefined {
   const account = phoneLayout() ? "☰, then **Your account**" : "**Your account**";
+  if (mine?.choice === "program" && calls?.known && !calls.primary) return `**Your coding agent can't be called from here now.** Chat with it in its own window, or pick another default in ${account}.`;
   if (mine?.choice === "program") return `**Your coding agent answers here from its own window.** Call it with @ and its name; without an @ a message stays a note to yourself. Another default is picked in ${account}.`;
   if (!mine || mine.ready || mine.choice === "computer") return undefined;
   if (isMyComputer(mine.choice) && mine.connect?.has) return `**${mine.connect.why ?? "Your computer isn't connected. Is it on and awake?"}** Or call another AI with @, or pick another in ${account}.`;

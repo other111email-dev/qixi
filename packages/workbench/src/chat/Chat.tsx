@@ -573,7 +573,12 @@ export function Chat(p: ChatProps) {
     if (isChatCommand(words)) return (await runCommand(words.trim(), spoken), true);
     if (!host) return false;
     // Spoken, or asked by a button, with one's own coding agent as the default: it gets the words, as from the box.
-    if (main?.own && !to.ai) return keepNote(modelText(words), [main]);
+    // What can't go (its first time, a picture that waits) stands in the box then, so that nothing said is lost.
+    if (main?.own && !to.ai) {
+      if (await keepNote(modelText(words), [main])) return true;
+      if (!boxed) back(raw, to);
+      return !boxed;
+    }
     // One from the queue goes by itself: the person may be writing in a room by now.
     if (!fromQueue) toMine.current();
     const t = modelText(words);
@@ -715,13 +720,19 @@ export function Chat(p: ChatProps) {
    */
   const send = async (typed: string, how: { queue?: boolean; scanned?: boolean } = {}): Promise<boolean> => {
     // Before it is known who can be called nothing with an @ goes: it would be another AI's than the person wrote.
-    if (calls && !calls.known && (boxText.plain() || typed.includes("@"))) return false;
+    if (calls && !calls.known && (boxText.plain() || typed.includes("@") || p.ai?.mine?.choice === "program") && !isChatCommand(typed)) return false;
     const c = isChatCommand(typed) ? { note: false, to: {}, words: typed, own: undefined } : whoIsCalled(typed, boxText.plain(), calls), words = c.words.trim() ? c.words : "";
     // Ink on its own can be sent without typing anything.
     const t = words || (store.pending.length && !c.note ? "Look at what I drew." : "");
     if (!t && !(c.note && store.pending.length)) return false;
     if (words && c.own && main?.own && !boxText.plain() && await tryClaim(words.trim(), !!how.scanned)) return true;
-    if (c.own) return !!words && keepNote(modelText(words), c.own);
+    if (c.own && !words) {
+      const line: ChatItem = { kind: "info", text: `Only words go to ${c.own.map((a) => a.name).join(" and ")}. Write some and take the picture or drawing out, or delete the @ to keep it as a note.` };
+      store.set([...store.items.filter((x) => x !== store.notSent), line]);
+      store.notSent = line;
+      return false;
+    }
+    if (c.own) return keepNote(modelText(words), c.own);
     // Whoever took the @ out wants to keep a code, not set the unit by it; without an AI there is no @ to take out.
     if (words && (!c.note || !main || how.scanned) && await tryClaim(words.trim(), !!how.scanned)) return true;
     if (isChatCommand(t)) return (void sendText(t, false), true);
@@ -742,6 +753,11 @@ export function Chat(p: ChatProps) {
   const askAgain = (q: Again) => {
     if (askingAgain.current) return; // pressed twice, before the first one was on its way
     // The one that was asked, also when it isn't the chosen one.
+    if (q.called === undefined && main?.own) {
+      // Nobody noted who was asked, and the program never saw that talk.
+      back(q.text, {});
+      return store.set([...store.items, { kind: "info", text: `Your question is in the box again. ${main.name} hasn't seen what was said here before: add what it needs, or call another AI.` }]);
+    }
     const ai = q.called === undefined ? primary : calls?.ais.filter(isHere).find((a) => a.id === q.ai), to: CallTo = ai ? { ai: ai.id, called: ai.name } : {}; // that one alone, also when others were called with it
     if (q.called !== undefined && !ai) {
       back(q.text, {});

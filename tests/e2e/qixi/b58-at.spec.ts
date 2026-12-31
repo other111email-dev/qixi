@@ -278,3 +278,54 @@ for (const [name, size] of [["computer", { width: 1360, height: 820 }], ["360x78
     for (const c of [me, codex]) c.close();
     await p.context().close();
   });
+
+/** Ben, 2026-12-31: "the @ will be printed by default when message in Only me". What can't go to it stands in the box, and isn't lost. */
+test("one's own agent as the default: its @ is filled in, and what nobody typed there isn't lost", async ({ browser }) => {
+  test.setTimeout(150_000);
+  const p = await (await browser.newContext({ viewport: { width: 1360, height: 820 }, ...(state ? { storageState: state } : {}) })).newPage();
+  p.setDefaultTimeout(20_000);
+  await p.goto(state ? BASE : mei);
+  if (!state) await p.getByRole("button", { name: /^Sign in/ }).click();
+  const box = says(p), send = p.getByRole("button", { name: "Send", exact: true }), talk = p.locator(".chat"), card = p.getByTestId("ask-card").filter({ visible: true });
+  await expect(box).toHaveValue(/^@/, { timeout: 60_000 });
+  state ??= await p.context().storageState();
+  const with_ = (headers: Record<string, string>) => class extends WebSocket { constructor(url: string) { super(url, { headers } as never); } } as never, rpc = `${BASE.replace("http", "ws")}/rpc`;
+  const cookie = (await p.context().cookies()).map((c) => `${c.name}=${c.value}`).join("; ");
+  const me = await connectSession(rpc, { kind: "human", id: "Mei" } as Actor, with_({ cookie, origin: BASE }), 20_000);
+  for (const a of (await me.call("ai.programs", {})).programs) await me.call("ai.program.end", { id: a.id });
+  // The first by name never connected: the other one is the default.
+  await me.call("ai.program.add", { name: "Aider" });
+  const { key } = await me.call("ai.program.add", { name: "Codex" });
+  const codex = await connectSession(rpc, { kind: "agent", id: "codex", model: "gpt-x", provider: "openai" }, with_({ authorization: `Bearer ${key}` }), 20_000);
+  const before = (await me.call("ai.mine", {})).choice;
+  try {
+    const answers = (await yourAis(p)).getByRole("combobox", { name: "Default AI" });
+    await expect(answers.locator("option", { hasText: "Codex, in its own window" })).toHaveCount(1, { timeout: 15_000 });
+    await answers.selectOption({ value: "program" });
+    await expect(box).toHaveValue("@Codex ");
+    await shot(p, "own-default-account");
+    for (const a of (await me.call("safety.mine", {})).ais) if (a.id.startsWith("agent:")) await me.call("safety.ai.withdraw", { id: a.id });
+    // A prepared question goes as speech does: not from the box. The first time it is asked, and the question is in the box meanwhile.
+    const ask = (t: string) => p.evaluate(async ([at, words]) => ((await import(/* @vite-ignore */ at!)) as { askInChat(t: string): void }).askInChat(words!), [`/@fs${new URL("../../../packages/workbench/src/chat/queue.ts", import.meta.url).pathname}`, t]);
+    await ask("what is R1 for?");
+    await expect(card).toContainText("This would go to your own agent");
+    await expect(box).toHaveValue("@Codex what is R1 for?");
+    await card.getByRole("button", { name: "OK" }).click();
+    await expect(talk).toContainText("Waits for Codex, which hasn't looked yet.");
+    await expect(box).toHaveValue("@Codex ");
+    // A picture doesn't go there: said, and picture and words stay.
+    await p.getByLabel("Attach images or PDFs").first().setInputFiles({ name: "a.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAACgAAAAoCAIAAAADnC86AAAAMElEQVR4nO3NQQkAAAgEsItkBCMa2RKCn8H+S0+9iFgsFovFYrFYLBaLxWKxWHxnAe1QQFstVmEfAAAAAElFTkSuQmCC", "base64") });
+    await expect(send).toBeEnabled();
+    await send.click();
+    await expect(talk).toContainText("Only words go to Codex.");
+    await ask("and this?");
+    await expect(box).toHaveValue("@Codex and this?");
+    await expect(talk).toContainText("Only words go to a program of your own");
+    await shot(p, "own-default-picture");
+    expect((await codex.call("rooms.news", {})).own?.map((x) => x.text)).toEqual(["what is R1 for?"]);
+  } finally {
+    await me.call("ai.choose", { choice: before });
+    for (const c of [me, codex]) c.close();
+    await p.context().close();
+  }
+});
