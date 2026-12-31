@@ -699,6 +699,12 @@ describe("connecting", () => {
     expect(text).not.toContain(base);
     expect(text).not.toContain(ROOT);
     expect((await fetch(`${base}/computer/setup`, { method: "POST" })).status).toBe(405);
+    // The one for Windows is another file with another hash (Q0480).
+    const win = Buffer.from(await (await fetch(`${base}/computer/setup.ps1`)).arrayBuffer()), sum = createHash("sha256").update(win).digest("hex");
+    expect([made.setupWindows, sum === sha256]).toEqual([sum, false]);
+    expect(setupLine(base, made.code, sum, "windows")).toContain(`iwr '${base}/computer/setup.ps1'`);
+    expect(win.toString("utf8")).not.toContain(base);
+    expect(win.toString("utf8")).not.toContain(ROOT);
   });
 
   it("a program that is too old answers nothing, and the chat says what to do; a new one ends that (Q0330)", async () => {

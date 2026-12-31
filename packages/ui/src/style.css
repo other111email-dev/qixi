@@ -2496,6 +2496,8 @@ span.bw-fold { cursor: default; }
 .pick-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: 14px; overflow: hidden; }
 .pick-list li + li { border-top: 1px solid var(--border); }
 .pick-list button { display: flex; flex-direction: column; gap: 3px; width: 100%; min-height: 44px; padding: 10px 14px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.pick-list .pick-not { display: flex; flex-direction: column; gap: 3px; padding: 10px 14px; } .pick-not b { color: var(--muted); }
+.add-ai-best { align-self: flex-start; padding: 1px 8px; border: 1px solid var(--accent); border-radius: 999px; font-size: 12px; }
 .pick-list button:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--accent) 12%, transparent); }
 .pick-list button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .pick-list button > .muted, .add-ai-marks, .add-ai-step > .muted { font-size: 13px; }

@@ -17,7 +17,7 @@ const look = () => {
     settingsWrite: write(home + "/.gemini/antigravity-cli/settings.json"), sh: sh("/bin/sh", ["-c", "true"]), bash: sh("bash", ["-c", "true"]), usrbin: has("/usr/bin"), etc: has("/etc"), run: has("/run"), pids: has("/proc").filter((n) => /^[0-9]+$/.test(n)).length });
 };`;
 
-const CODEX = `
+export const CODEX = `
 const fs = require("node:fs"), cp = require("node:child_process");
 ${LOOK}
 const args = process.argv.slice(2), home = process.env.CODEX_HOME;
@@ -85,6 +85,15 @@ else if (plain[0] === "exec") {
     // As codex-rs/login/src/auth/storage.rs does: a new file beside it, then its name.
     fs.writeFileSync(home + "/.auth-x1", "renewed", { mode: 0o600 });
     fs.renameSync(home + "/.auth-x1", home + "/auth.json");
+    say("Renewed");
+    out({ type: "turn.completed", usage: {} });
+  }
+  else if (words === "renew for real") {
+    // As 0.180.0 does where auth.json is a link: the new file is made beside the real one and takes its name (login/src/auth/storage.rs, resolve_auth_file).
+    const at = fs.realpathSync(home + "/auth.json"), a = JSON.parse(fs.readFileSync(at, "utf8")), beside = require("node:path").join(require("node:path").dirname(at), ".auth-x2");
+    a.tokens.refresh_token = "renewed"; a.last_refresh = "2026-12-30T00:00:00Z";
+    fs.writeFileSync(beside, JSON.stringify(a), { mode: 0o600 });
+    fs.renameSync(beside, at);
     say("Renewed");
     out({ type: "turn.completed", usage: {} });
   }

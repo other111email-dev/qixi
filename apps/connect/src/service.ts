@@ -2,7 +2,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, sep } from "node:path";
 
 export const UNIT = "qixi-connect.service";
 export const unitFile = () => join(process.env["XDG_CONFIG_HOME"]?.startsWith("/") ? process.env["XDG_CONFIG_HOME"] : join(process.env["HOME"] ?? "/nonexistent", ".config"), "systemd/user", UNIT);
@@ -37,7 +37,7 @@ export function wontStay(main: string, temporary = [tmpdir(), "/tmp", "/var/tmp"
     }
   };
   const at = real(main);
-  if (temporary.some((t) => at.startsWith(`${real(t)}/`))) return "this copy is in a temporary folder";
+  if (temporary.some((t) => at.startsWith(`${real(t)}${sep}`))) return "this copy is in a temporary folder";
   // A worktree has a file `.git` where a checkout has a folder.
   for (let d = dirname(at); d !== dirname(d); d = dirname(d)) if (existsSync(join(d, ".git"))) return statSync(join(d, ".git")).isFile() ? "this copy is a git worktree, which goes away" : undefined;
   return undefined;

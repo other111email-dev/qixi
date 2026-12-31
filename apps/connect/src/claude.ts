@@ -11,10 +11,12 @@
  * The sign-in (`.credentials.json`) lives in Claude Code's folder, is renewed there, and a lock beside it keeps two from renewing at once. So that folder is
  * the real one, as with Codex (codex.ts), and all else in it is covered up. Its content is never read here: only whether it is there.
  */
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { spawnSync } from "node:child_process";
+import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { isAbsolute, join } from "node:path";
 import { CONNECT_LIMITS } from "../../../packages/core/src/connect-protocol.ts";
 import { ABOUT, blocks, faultOf, findProgram, json, plain, type Agent, type Answer, type Ask, type Host, type Look, type QixiAccess } from "./agent.ts";
+import { away, clearUpAway, noCopy, ON_LINUX, ON_WINDOWS } from "./elsewhere.ts";
 import { holdPlaces, type Hold } from "./placeholders.ts";
 import { agentEnv, runInWall } from "./run.ts";
 import type { Place, Wall } from "./wall.ts";
@@ -72,7 +74,7 @@ const COVER_FOLDERS = ["agents", "commands", "rules", "skills", "plugins", "work
 /** App state, with the account's name in it: it lies in the home folder, which is empty inside, or in the folder that CLAUDE_CONFIG_DIR names. */
 const STATE = ".claude.json";
 
-const ownDir = () => { const d = process.env["CLAUDE_CONFIG_DIR"]; return d?.startsWith("/") ? d : undefined; };
+const ownDir = () => { const d = process.env["CLAUDE_CONFIG_DIR"]; return d && isAbsolute(d) ? d : undefined; };
 export const claudeFolder = (host: Host) => (host.standIn ? undefined : ownDir()) ?? join(host.home, ".claude");
 const kept = (host: Host) => join(host.own, "ai/claude");
 const runsOf = (host: Host) => join(kept(host), "runs");
@@ -94,9 +96,28 @@ interface Room {
   env: Record<string, string>;
   inside: Hold["inside"];
   leave(): Promise<void>;
+  /** How it is started in there, and the folder with the two files that it is given. */
+  run: string[];
+  given: string;
+}
+/** An organisation's rules on Windows: a folder, or a key of the registry (managed-settings, read 2026-12-30). They can't be shown to it in there. */
+const ruled = () => existsSync(join(process.env["ProgramFiles"] ?? "C:\\Program Files", "ClaudeCode")) ||
+  ["HKLM", "HKCU"].some((k) => spawnSync(join(process.env["SystemRoot"] ?? "C:\\Windows", "System32\\reg.exe"), ["query", `${k}\\SOFTWARE\\Policies\\ClaudeCode`], { stdio: "ignore", windowsHide: true, timeout: 10_000 }).status !== 1);
+/** Why it isn't used on this system, before anything of it is started (Q0480). */
+function notHere(host: Host): string | undefined {
+  if (ON_LINUX) return undefined;
+  if (!ON_WINDOWS) return "Off: on a Mac Claude Code keeps its sign-in in the Keychain, which Qixi Connect doesn't open to an AI.";
+  return !host.standIn && ruled() ? "Off: your organisation has set rules for Claude Code on this computer, and Qixi Connect can't show them to it here." : noCopy("Claude Code");
+}
+const mcpFile = (qixi?: QixiAccess) => JSON.stringify({ mcpServers: qixi ? { [SERVER]: { type: "http", url: qixi.mcp, headers: { Authorization: `Bearer ${qixi.key}` }, timeout: 600_000 } } : {} });
+function roomAway(host: Host, program: string, qixi?: QixiAccess): Room {
+  const from = claudeFolder(host), a = away(host, { who: "claude", program, signIn: join(from, ".credentials.json"), beside: [], kept: "projects", files: { "mcp.json": mcpFile(qixi), "settings.json": JSON.stringify(SETTINGS) } });
+  for (const n of ORGANISATION) if (existsSync(join(from, n))) copyFileSync(join(from, n), join(a.home, n));
+  return { wall: a.wall, env: { ...a.env, ...ENV, CLAUDE_CONFIG_DIR: a.home }, inside: () => {}, leave: a.leave, run: a.run, given: a.given };
 }
 /** `qixi`: its key is in a file that only this run sees, never in the command line. */
 async function room(host: Host, program: string, qixi?: QixiAccess): Promise<Room | undefined> {
+  if (!ON_LINUX) return roomAway(host, program, qixi);
   const at = claudeFolder(host), own = kept(host);
   let real: string;
   try {
@@ -110,13 +131,13 @@ async function room(host: Host, program: string, qixi?: QixiAccess): Promise<Roo
   const run = mkdtempSync(join(runsOf(host), "run-")), gone = () => rmSync(run, { recursive: true, force: true });
   let hold: Hold | undefined;
   try {
-    writeFileSync(join(run, "mcp.json"), JSON.stringify({ mcpServers: qixi ? { [SERVER]: { type: "http", url: qixi.mcp, headers: { Authorization: `Bearer ${qixi.key}` }, timeout: 600_000 } } : {} }), { mode: 0o600 });
+    writeFileSync(join(run, "mcp.json"), mcpFile(qixi), { mode: 0o600 });
     writeFileSync(join(run, "settings.json"), JSON.stringify(SETTINGS), { mode: 0o600 });
     writeFileSync(join(run, STATE), "{}", { mode: 0o600 });
     const moved = !host.standIn && ownDir() !== undefined;
     hold = await holdPlaces(real, own, { ...COVER_FILES, ...(moved && { [STATE]: "{}" }) }, COVER_FOLDERS);
     const wall = wallOf(host, program, real, at, run), h = hold;
-    if (wall) return { wall, env: agentEnv(host.home, { ...ENV, ...(moved && { CLAUDE_CONFIG_DIR: at }) }), inside: h.inside, leave: async () => (gone(), h.release()) };
+    if (wall) return { wall, env: agentEnv(host.home, { ...ENV, ...(moved && { CLAUDE_CONFIG_DIR: at }) }), inside: h.inside, leave: async () => (gone(), h.release()), run: ["/ai/claude"], given: "/ai" };
   } catch (e) {
     gone();
     await hold?.release();
@@ -153,6 +174,7 @@ function wallOf(host: Host, program: string, real: string, at: string, run: stri
 
 /** What a run that was cut off left: names in Claude Code's folder, and the key of its run. Only while no other run goes on. */
 export async function clearUpClaude(host: Host): Promise<void> {
+  if (!ON_LINUX) return clearUpAway(host, "claude", join(claudeFolder(host), ".credentials.json"));
   rmSync(runsOf(host), { recursive: true, force: true });
   if (existsSync(join(kept(host), "placeholders.json"))) await (await holdPlaces(realpathSync(claudeFolder(host)), kept(host), {}, [])).release();
 }
@@ -210,9 +232,9 @@ const notUsed = (version: string | undefined, wrong: string) => `Claude Code${ve
 /** An "@" before a path would put that file into the words, if all else failed: with a space after it, it is only an "@". And never first a "/", "!" or "#", which are orders to it. */
 export const asWords = (text: string): string => `Message from the chat of Qixi:\n\n${text.replace(/@(?=["'\\/~.$]|[^\s@]*[/\\])/g, "@ ")}`;
 
-const args = (conversation?: string): string[] => [
-  "/ai/claude", "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
-  "--tools", "", "--strict-mcp-config", "--mcp-config", "/ai/mcp.json", "--setting-sources", "", "--settings", "/ai/settings.json", "--restricted",
+const args = (r: Room, conversation?: string): string[] => [
+  ...r.run, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
+  "--tools", "", "--strict-mcp-config", "--mcp-config", join(r.given, "mcp.json"), "--setting-sources", "", "--settings", join(r.given, "settings.json"), "--restricted",
   "--disable-slash-commands", "--no-chrome", "--permission-mode", "dontAsk", "--permission-prompts", "none", "--allowedTools", `mcp__${SERVER}`,
   "--append-system-prompt", ABOUT, ...(conversation ? ["--resume", conversation] : []),
 ];
@@ -225,7 +247,7 @@ function answerTo(e: Record<string, any>): { id: string; ok: boolean; is: Record
 
 async function versionIn(r: Room, signal?: AbortSignal): Promise<string | undefined> {
   const said: string[] = [];
-  await runInWall({ ...r, command: ["/ai/claude", "--version"], ms: 20_000, ...(signal && { signal }), line: (l) => void said.push(l) });
+  await runInWall({ ...r, command: [...r.run, "--version"], ms: 20_000, ...(signal && { signal }), line: (l) => void said.push(l) });
   return /^(\d+\.\d+\.\d+\S*) \(Claude Code\)$/m.exec(said.join("\n"))?.[1];
 }
 const PAYS: Record<string, string> = { "claude.ai": "signed in with your Claude account, so it counts towards your plan", oauth_token: "signed in with a token of your Claude account", api_key: "signed in with an API key, which is paid by use", api_key_helper: "signed in as your organisation set it up", third_party: "signed in at another provider, who bills it" };
@@ -240,7 +262,9 @@ export const claude: Agent = {
     if (!found) return { ai: "claude", state: "missing" };
     const base = { ai: "claude" as const, path: found.path };
     if (found.script && !host.standIn) return { ...base, state: "missing", off: "This Claude Code is a script and not the program itself, so Qixi Connect can't lock it in. Install it as its maker's page says." };
-    const link = strangeLink(host);
+    const off = notHere(host);
+    if (off) return { ...base, state: "missing", off };
+    const link = ON_LINUX ? strangeLink(host) : undefined;
     if (link) return { ...base, state: "missing", off: `${plain(link, [])} in Claude Code's folder is a link, which can't be hidden from the AI.` };
     // Without one its folder isn't touched.
     if (!existsSync(join(claudeFolder(host), ".credentials.json"))) return { ...base, state: "signedOut" };
@@ -256,13 +280,13 @@ export const claude: Agent = {
       if (!version) return { ...base, state: "missing", off: "Claude Code is there but doesn't start." };
       if (old) return { ...base, version, state: "missing", off: notUsed(version, old) };
       // Of its answer only the way of signing in is taken: the account's name can be in it.
-      const said: string[] = [], signed = await runInWall({ ...r, command: ["/ai/claude", "auth", "status"], ms: 20_000, line: (l) => void said.push(l) });
+      const said: string[] = [], signed = await runInWall({ ...r, command: [...r.run, "auth", "status"], ms: 20_000, line: (l) => void said.push(l) });
       if (signed.why !== "exit" || signed.code !== 0) return { ...base, version, state: "signedOut" };
       const pays = PAYS[String(json(said.join("\n"))?.["authMethod"])];
       // Asked nothing, so this costs nothing.
       let wrong: string | undefined = "it doesn't say what it loaded";
       await runInWall({
-        ...r, command: args(), ms: 45_000, open: (write) => write(request("start", "initialize")),
+        ...r, command: args(r), ms: 45_000, open: (write) => write(request("start", "initialize")),
         line: (l) => {
           const a = answerTo(json(l) ?? {});
           if (a?.id !== "start") return undefined;
@@ -279,6 +303,8 @@ export const claude: Agent = {
   async ask(host, a: Ask): Promise<Answer> {
     const found = find(host);
     if (!found || (found.script && !host.standIn)) return { type: "error", kind: "notInstalled" };
+    const off = notHere(host);
+    if (off) return { type: "error", kind: "failed", says: off };
     if (!existsSync(join(claudeFolder(host), ".credentials.json"))) return { type: "error", kind: "notSignedIn" };
     const r = await room(host, found.path, a.qixi);
     if (!r) return { type: "error", kind: "failed", says: "Something in Claude Code's folder can't be hidden from the AI, so it isn't started." };
@@ -314,7 +340,7 @@ async function answer(r: Room, a: Ask): Promise<Answer> {
     given = checked = false;
     const bad = (w: string): "stop" => ((wrong = w), "stop"), foreign = (w: unknown): "stop" => ((refused = nameOf(w)), "stop");
     const end = await runInWall({
-      ...r, ms: Math.max(1, until - Date.now()), signal: a.signal, command: args(conversation),
+      ...r, ms: Math.max(1, until - Date.now()), signal: a.signal, command: args(r, conversation),
       // As with Codex: a renewal of the sign-in comes before the first answer, and isn't cut off.
       past: (l) => /^\{"type":"(assistant|stream_event|user|result)"/.test(l),
       open: (w) => (write = w)(request("start", "initialize")),

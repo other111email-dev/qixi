@@ -13,10 +13,8 @@ import { containerOf, forgetContainers, inContainer } from "../src/wall-windows.
 const NET = ["S-1-15-3-1", "S-1-15-3-3"], kinds: Record<string, { plain?: boolean; caps: string[] }> = {
   "strict, no rights": { caps: [] },
   "strict, internet": { caps: NET },
-  "strict, internet + crypto (ours)": { caps: [...NET, "lpacCryptoServices"] },
-  "strict, + registryRead": { caps: [...NET, "lpacCryptoServices", "registryRead"] },
-  "strict, + lpacCom": { caps: [...NET, "lpacCryptoServices", "lpacCom"] },
-  "strict, + lpacServicesManagement": { caps: [...NET, "lpacCryptoServices", "lpacServicesManagement"] },
+  "strict, internet + crypto": { caps: [...NET, "lpacCryptoServices"] },
+  "strict, + registryRead (ours)": { caps: [...NET, "lpacCryptoServices", "registryRead"] },
   "plain, internet": { plain: true, caps: NET },
 };
 const root = realpathSync.native(mkdtempSync(join(tmpdir(), "zhinu-connect-"))), own = join(root, "own"), home = join(root, "home"), reg = join(process.env["SystemRoot"]!, "System32\\reg.exe"), probe = process.env["QIXI_CONNECT_PROBE"];
@@ -32,7 +30,7 @@ try {
     let out = "";
     p.stdout!.on("data", (d) => (out += d));
     p.stderr!.on("data", (d) => (out += d));
-    p.on("close", (code) => (clearTimeout(late), done(`${code} ${out.trim().slice(0, 1500)}`)));
+    p.on("close", (code) => (clearTimeout(late), done(`${code} ${out.trim().slice(0, 9000)}`)));
   });
   const all = await Promise.all(Object.keys(kinds).map(async (name, i) => {
     const work = join(own, names[i]!);
@@ -43,7 +41,7 @@ try {
     const t = JSON.stringify({ word: "secret", home, own, run: "m", realHome: homedir(), user: userInfo().username, victim: process.pid, port: 1, door: "\\\\.\\pipe\\none", work, script: join(work, "breaker.cjs"), web: process.env["QIXI_CONNECT_TRIAL_WEB"] });
     const start = await run(i, [join(work, "node.exe")], ["-p", "process.version"]);
     const node = await run(i, [join(work, "node.exe")], ["--preserve-symlinks", "--preserve-symlinks-main", join(work, "breaker.cjs"), t]);
-    return `\n== ${name}\nnode starts: ${start}\nnode: ${node}\nprobe: ${probe ? await run(i, [join(work, "probe.exe")], [String(process.pid), "secret"]) : "-"}`;
+    return `\n== ${name}\nnode starts: ${start}\nnode: ${node}\nprobe: ${probe ? await run(i, [join(work, "probe.exe")], [String(process.pid), "secret"]) : "-"}${probe && i >= 3 ? `\nmachine: ${await run(i, [join(work, "probe.exe")], ["machine"])}\nregistry: ${await run(i, [join(work, "probe.exe")], ["registry"])}` : ""}`;
   }));
   console.log(all.join("\n"));
 } finally {

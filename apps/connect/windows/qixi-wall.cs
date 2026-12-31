@@ -552,6 +552,7 @@ static class QixiWall
             }
             if (code == 0) return 0;
             Thread.Sleep(10000);
+            if (!File.Exists(Path.Combine(own, "behind.txt"))) return 0; // It was told meanwhile not to go on ("qixi-connect stop").
         }
     }
 

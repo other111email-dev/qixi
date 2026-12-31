@@ -98,7 +98,7 @@ test("on a phone: Gemini with a free key, from the first question to the answer"
 
   // What needs a computer comes last, and says where to go.
   await d.getByRole("button", { name: /^Claude/ }).tap();
-  expect(await names(p)).toEqual(["With an Anthropic key", "With my Claude plan, through Claude Code"]);
+  expect(await names(p)).toEqual(["With an Anthropic key", "With my Claude plan, in Claude Code's window"]);
   await expect(d.getByRole("button", { name: /Claude plan/ })).toHaveAccessibleName(/Yes: Chat on your phone, in the Claude app ?No: Works with your computer off/);
   expect(await fits(p)).toEqual([]);
   await shot(p, "phone-2-claude");
@@ -111,10 +111,10 @@ test("on a phone: Gemini with a free key, from the first question to the answer"
   await d.getByRole("button", { name: "Back" }).tap();
   // Codex: a phone can't know the computer.
   await d.getByRole("button", { name: /^ChatGPT/ }).tap();
-  await d.getByRole("button", { name: /ChatGPT plan/ }).tap();
+  await d.getByRole("button", { name: /ChatGPT plan, in Qixi's chat/ }).tap();
   await expect(d.getByRole("group", { name: "Which computer is it for?" }).locator("[aria-pressed=true]")).toHaveCount(0);
   await d.getByRole("button", { name: "Mac", exact: true }).tap();
-  await expect(d).toContainText("You chat in its own window");
+  await expect(d).toContainText("Qixi Connect runs on Linux only for now.");
   expect(await fits(p)).toEqual([]);
   await shot(p, "phone-4-codex-mac");
   await d.getByRole("button", { name: "Back" }).tap();
@@ -168,7 +168,8 @@ test("on a computer: a refused key, a service with several models, a program tha
   await expect(d.getByRole("heading", { name: "Which one do you use?" })).toBeVisible();
   await shot(p, "computer-1-which");
   await open(/^ChatGPT/);
-  expect(await names(p)).toEqual(["With my ChatGPT plan, through Codex", "With an OpenAI key"]);
+  expect(await names(p)).toEqual(["With my ChatGPT plan, in Qixi's chat", "With my ChatGPT plan, in Codex's window", "With an OpenAI key"]);
+  await expect(d.getByRole("button", { name: /in Qixi's chat/ })).toContainText("Recommended");
   await shot(p, "computer-2-chatgpt");
   await d.getByRole("button", { name: /OpenAI key/ }).click();
   await expect(d.getByLabel("Your key", { exact: true })).toHaveAttribute("type", "password");
@@ -225,10 +226,14 @@ test("on a computer: a refused key, a service with several models, a program tha
   await d.getByRole("button", { name: "Back" }).click();
 
   // Codex: Windows gets the message; Linux the line, then it answers in this chat.
-  await open(/^ChatGPT/, /ChatGPT plan/);
+  await open(/^ChatGPT/, /in Qixi's chat/);
   await d.getByRole("button", { name: "Windows", exact: true }).click();
+  await expect(d).toContainText("On Windows");
+  await d.getByRole("button", { name: "Use its own window" }).click();
   await expect(d.getByRole("button", { name: "Copy the message" })).toBeVisible();
-  await shot(p, "computer-6-codex-windows");
+  await shot(p, "computer-6-codex-window");
+  await d.getByRole("button", { name: "Back" }).click();
+  await d.getByRole("button", { name: /in Qixi's chat/ }).click();
   await d.getByRole("button", { name: "Linux", exact: true }).click();
   await d.getByRole("button", { name: "Copy the line" }).click();
   await expect(d.getByRole("status")).toContainText("Waiting for your computer…");
@@ -272,7 +277,8 @@ test("Claude Code in Qixi's chat: only for whom the server names, through Qixi C
   await expect(p.locator(".conn-live")).toBeVisible({ timeout: 60_000 });
   await addAi(p);
   await d.getByRole("button", { name: /^Claude/ }).click();
-  await expect.poll(() => names(p)).toEqual(["With my Claude plan, in Qixi's chat", "With my Claude plan, through Claude Code", "With an Anthropic key"]);
+  await expect.poll(() => names(p)).toEqual(["With my Claude plan, in Qixi's chat", "With my Claude plan, in Claude Code's window", "With an Anthropic key"]);
+  await expect(d).not.toContainText("Recommended");
   expect(await fits(p)).toEqual([]);
   await d.getByRole("button", { name: /in Qixi's chat/ }).click();
   await d.getByRole("button", { name: "Copy the line" }).click();

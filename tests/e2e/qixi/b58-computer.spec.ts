@@ -118,7 +118,7 @@ test("connected once on the computer, it answers on the phone, and Stop ends it"
   await expect(list).toBeVisible({ timeout: 60_000 });
   await addAi(p);
   await add.getByRole("button", { name: /^ChatGPT/ }).click();
-  await add.getByRole("button", { name: /ChatGPT plan/ }).click();
+  await add.getByRole("button", { name: /ChatGPT plan, in Qixi's chat/ }).click();
   await add.getByRole("button", { name: "Linux", exact: true }).click();
   await shot(p, "computer-1");
   await add.getByRole("button", { name: "Copy the line" }).click();
@@ -138,7 +138,7 @@ test("connected once on the computer, it answers on the phone, and Stop ends it"
   expect(await choice.locator("option").allTextContents()).toEqual(["No AI"]);
   await addAi(p);
   await add.getByRole("button", { name: /^ChatGPT/ }).click();
-  await add.getByRole("button", { name: /ChatGPT plan/ }).click();
+  await add.getByRole("button", { name: /ChatGPT plan, in Qixi's chat/ }).click();
   await add.getByRole("button", { name: "Linux", exact: true }).click();
   await add.getByRole("button", { name: "Copy a new line" }).click();
   await add.getByText("I have Qixi Connect already").click();

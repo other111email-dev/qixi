@@ -1,5 +1,7 @@
 /** Qixi Connect's own folder: what connects it, readable by this account only. */
 import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { CONNECT_LATER, CONNECT_LINK, type ConnectAi } from "../../../packages/core/src/connect-protocol.ts";
 
@@ -17,9 +19,20 @@ export interface Link {
 export const laterOnes = (more: unknown): ConnectAi[] => CONNECT_LATER.filter((a) => Array.isArray(more) && more.includes(a));
 
 export function ownFolder(): string {
+  // Beside the program there, which setup puts next to it (installed.ts).
+  if (process.platform === "win32") return join(process.env["LOCALAPPDATA"] ?? join(homedir(), "AppData\\Local"), "qixi-connect", "data");
+  if (process.platform === "darwin") return join(process.env["HOME"] ?? homedir(), "Library/Application Support/qixi-connect/data");
   const config = process.env["XDG_CONFIG_HOME"];
   return join(config?.startsWith("/") ? config : join(process.env["HOME"] ?? "/nonexistent", ".config"), "qixi-connect");
 }
+
+/**
+ * Where a running one is asked how it is. On Windows a pipe: others on that computer could read what it says (that it runs, and which AIs are there), but
+ * only its own person's programs may write, so only those may end it (`stopDoor`), which on Windows no signal can do gently.
+ */
+const pipe = (dir: string, what: string) => `\\\\.\\pipe\\qixi-connect-${what}-${createHash("sha256").update(dir.toLowerCase()).digest("hex").slice(0, 24)}`;
+export const doorOf = (dir: string) => (process.platform === "win32" ? pipe(dir, "door") : join(dir, "door"));
+export const stopDoorOf = (dir: string) => (process.platform === "win32" ? pipe(dir, "stop") : undefined);
 
 /** An address the secrets may go to: HTTPS, or this same computer. */
 export function safeAddress(address: string): URL | undefined {

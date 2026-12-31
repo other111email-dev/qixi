@@ -17,7 +17,7 @@
  */
 
 export const CONNECT_VERSION = 1;
-export const CONNECT_PATHS = { page: "/computer", setup: "/computer/setup", who: "/computer/who", pair: "/computer/pair", next: "/computer/next", tell: "/computer/tell", end: "/computer/end" } as const;
+export const CONNECT_PATHS = { page: "/computer", setup: "/computer/setup", /** For Windows. */ setupWindows: "/computer/setup.ps1", who: "/computer/who", pair: "/computer/pair", next: "/computer/next", tell: "/computer/tell", end: "/computer/end" } as const;
 
 /** In Qixi's words when nobody knows how far a job came: the page then offers to go on, not to ask again (Q0250). */
 export const PART_DONE = "Part of it may be done";
@@ -72,12 +72,15 @@ const SETUP_AT = ".qixi-connect-setup";
 /**
  * The one line that a person pastes into a terminal (Q0330): fetches the program, checks that it is the one the page means, and starts it with the
  * pairing line. Nothing runs before all of it is there and checked. The code is a variable of that one start, so that it stands in no list
- * of processes; in the shell's history it is worth nothing once used, or after 15 minutes. For bash, zsh, dash and fish on Linux.
+ * of processes; in the shell's history it is worth nothing once used, or after 15 minutes. For bash, zsh, dash and fish on Linux and a Mac, and for
+ * PowerShell on Windows, whose program is another file with another hash (Q0480).
  * Undefined for an address or a hash that isn't plain: a shell would read more into it.
  */
-export function setupLine(qixi: string, code: string, sha256: string): string | undefined {
+export function setupLine(qixi: string, code: string, sha256: string, on: "linux" | "mac" | "windows" = "linux"): string | undefined {
   if (!/^https?:\/\/[\w.:/~[\]-]+$/.test(qixi) || !/^[a-z0-9-]{10,60}$/i.test(code) || !/^[0-9a-f]{64}$/.test(sha256)) return undefined;
-  return `curl -fsSo ~/${SETUP_AT} '${qixi}${CONNECT_PATHS.setup}' && echo "${sha256}  $HOME/${SETUP_AT}" | sha256sum -c --quiet && QIXI_CONNECT_LINE='${pairingLine(qixi, code)}' sh ~/${SETUP_AT}`;
+  if (on === "windows")
+    return `$f="$env:TEMP\\qixi-connect-setup.ps1"; iwr '${qixi}${CONNECT_PATHS.setupWindows}' -OutFile $f -UseBasicParsing; if((Get-FileHash $f).Hash -eq '${sha256}'){$env:QIXI_CONNECT_LINE='${pairingLine(qixi, code)}'; powershell -NoProfile -ExecutionPolicy Bypass -File $f; Remove-Item Env:QIXI_CONNECT_LINE}else{'This is not the program that the page means, so nothing was started.'}`;
+  return `curl -fsSo ~/${SETUP_AT} '${qixi}${CONNECT_PATHS.setup}' && echo "${sha256}  $HOME/${SETUP_AT}" | ${on === "mac" ? "shasum -a 256 -c >/dev/null" : "sha256sum -c --quiet"} && QIXI_CONNECT_LINE='${pairingLine(qixi, code)}' sh ~/${SETUP_AT}`;
 }
 
 export interface WhoRequest {

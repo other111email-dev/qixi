@@ -2,7 +2,7 @@
  * "Add an AI" (Qixi Q0320): which one do you use, then only that one's ways, then only the steps of the way picked. What it sets up
  * is what the chat's own list always could (Q0080, Q0127, Q0210, Q0270); here is one path to it, by the names people know.
  */
-import { type AiChoice, type AiMine, type AiProgram, CONNECT_AIS, kbAddress, type SessionClient } from "@zhinu/core";
+import { type AiChoice, type AiMine, type AiProgram, CONNECT_AIS, type ConnectAi, kbAddress, type SessionClient } from "@zhinu/core";
 import { type FormEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { agentTakesChat } from "../account/ais.ts";
 import { AGENTS, setupMessage } from "../chat/agent-forms.ts";
@@ -13,9 +13,9 @@ import { REFRESH_MS } from "../chat/programs.ts";
 import { Dialog } from "../kbs/KbWindow.tsx";
 import { plainError } from "../plain-error.ts";
 import { touchOnly } from "../shell/narrow.ts";
-import { type ConnectLines, connectStep, terminalAsks } from "./connect-line.ts";
+import { type ConnectLines, connectStep, terminalAsks, terminalOn } from "./connect-line.ts";
 import { type AddAiAsk, addAiAway } from "./open.ts";
-import { CLAUDE_PHONE_HOW, CONNECT_RUNS_ON, isLocal, isOpenAi, type KeyOf, makers, type Mark, OPENAI, ownKind, type System, SYSTEMS, systemOf, type Way } from "./ways.ts";
+import { CLAUDE_PHONE_HOW, CONNECT_RUNS_ON, CONNECT_SYSTEMS, isLocal, isOpenAi, type KeyOf, makers, type Mark, OPENAI, ownKind, type System, SYSTEMS, systemOf, type Way } from "./ways.ts";
 
 type Client = Pick<SessionClient, "call" | "on" | "hello">;
 interface Here { client: Client; mine: AiMine; set(m: AiMine): void; start(choice: AiChoice): void; phone: boolean }
@@ -43,6 +43,8 @@ export function AddAi({ client, at, close, chat, models }: { client: Client; at:
 
   const list = mine ? makers(mine, { phone, system }) : [];
   const m = list.find((x) => x.id === maker), one = m?.ways.length === 1 ? m.ways[0] : undefined, w = one ?? m?.ways.find((x) => x.id === way);
+  // Connect asks which computer, unless one answers already.
+  const asks = !!w && "connect" in w.does && !mine?.connect?.has;
   const back = w && !one ? () => setWay(undefined) : m ? () => (setMaker(undefined), setWay(undefined)) : undefined;
   const start = (choice: AiChoice) => {
     if (mine?.choice === choice) return chat();
@@ -66,7 +68,7 @@ export function AddAi({ client, at, close, chat, models }: { client: Client; at:
             <ul className="pick-list">
               {m.ways.map((x) => (
                 <li key={x.id}>
-                  <button type="button" onClick={() => setWay(x.id)}><b>{x.title}</b><span className="muted">{phone && !("key" in x.does) && !("local" in x.does) ? "You set it up on your computer. " : ""}{x.words}</span><Marks way={x} /></button>
+                  {x.not ? <div className="pick-not"><b>{x.title}</b><span className="muted">{x.not}</span></div> : <button type="button" onClick={() => setWay(x.id)}><b>{x.title}</b>{x.recommended && <span className="add-ai-best">Recommended</span>}<span className="muted">{phone && !("key" in x.does) && !("local" in x.does) ? "You set it up on your computer. " : ""}{x.words}</span><Marks way={x} /></button>}
                 </li>
               ))}
             </ul>
@@ -74,10 +76,10 @@ export function AddAi({ client, at, close, chat, models }: { client: Client; at:
         ) : (
           <>
             <h5 ref={head} tabIndex={-1}>{w.title}</h5>
-            {"codex" in w.does && <WhichComputer system={system} set={setSystem} />}
+            {asks && <WhichComputer system={system} set={setSystem} />}
             <p className="muted">{w.words}</p>
             <Marks way={w} />
-            <Steps key={`${m.id} ${w.id} ${system}`} way={w} here={here!} name={m.name} system={system} models={models} />
+            <Steps key={`${m.id} ${w.id} ${system}`} way={w} here={here!} name={m.name} system={system} models={models} window={() => setWay(m.ways.find((x) => "program" in x.does)?.id)} />
           </>
         )}
         {mine && error && <p className="error" role="alert">{error}</p>}
@@ -100,7 +102,7 @@ function WhichComputer({ system, set }: { system: System | undefined; set(s: Sys
   );
 }
 
-function Steps({ way, here, name, system, models }: { way: Way; here: Here; name: string; system: System | undefined; models(section?: "chat" | "people"): void }) {
+function Steps({ way, here, name, system, models, window }: { way: Way; here: Here; name: string; system: System | undefined; models(section?: "chat" | "people"): void; /** To the same program's other way. */ window(): void }) {
   const d = way.does;
   if ("key" in d) return d.key === "gemini" ? <GeminiKey here={here} /> : <Key of={d.key} name={name} here={here} />;
   if ("local" in d && here.mine.hosted) return (
@@ -112,10 +114,9 @@ function Steps({ way, here, name, system, models }: { way: Way; here: Here; name
   );
   if ("local" in d) return <Cards><Card at="Step 1" title="Choose it in Settings"><p className="muted">Start your model's program, then choose the model under Chat and models.</p><div className="chat-actions"><button type="button" className="primary" onClick={() => models()}>Open Settings</button></div></Card></Cards>;
   if ("program" in d) return <OnComputer phone={here.phone}><Program name={d.program} inside={d.inside} here={here} {...(way.id === "claude-code" ? { more: CLAUDE_PHONE_HOW } : {})} /></OnComputer>;
-  if ("claude" in d) return <Connect ai="claude" here={here} />;
+  if (here.mine.connect?.has || (system && CONNECT_RUNS_ON.includes(system))) return <Connect ai={d.connect} here={here} system={system} />;
   if (!system) return null;
-  if (!CONNECT_RUNS_ON.includes(system)) return <OnComputer phone={here.phone}><Program name="Codex" inside="Codex" here={here} /></OnComputer>;
-  return <Connect ai="codex" here={here} />;
+  return <Cards><Card at={`On ${SYSTEMS.find((s) => s.id === system)!.name}`} title="Not there yet"><p>Qixi Connect runs on {CONNECT_SYSTEMS} only for now. {CONNECT_AIS[d.connect]} works in Qixi from its own window there.</p><div className="chat-actions"><button type="button" className="primary" onClick={window}>Use its own window</button></div></Card></Cards>;
 }
 
 const Cards = ({ children }: { children: ReactNode }) => <div className="add-ai-steps">{children}</div>;
@@ -308,10 +309,10 @@ function Program({ name, inside, here, more }: { name: string; inside: string; h
 }
 
 /** By the name its person knows, and whom their words go to. */
-const THERE = { codex: { ready: "ChatGPT is ready", maker: "OpenAI" }, claude: { ready: "Claude Code is ready", maker: "Anthropic" } } as const;
+const THERE = { codex: { ready: "ChatGPT is ready", maker: "OpenAI" }, claude: { ready: "Claude Code is ready", maker: "Anthropic" }, antigravity: { ready: "Antigravity is ready", maker: "Google" } } as const satisfies Record<ConnectAi, object>;
 /** Through Qixi Connect (Q0270, Q0470): it answers in Qixi's own chat. */
-function Connect({ ai, here }: { ai: keyof typeof THERE; here: Here }) {
-  const { client, mine, set } = here, c = mine.connect, it = c?.ais.find((a) => a.ai === ai), name = CONNECT_AIS[ai];
+function Connect({ ai, here, system }: { ai: ConnectAi; here: Here; system: System | undefined }) {
+  const terminal = terminalOn(system), { client, mine, set } = here, c = mine.connect, it = c?.ais.find((a) => a.ai === ai), name = CONNECT_AIS[ai];
   const { list, lost, load, ended } = usePrograms(client), [more, setMore] = useState(false), connected = !!c?.connected;
   // Its name, and that the line was used, at once and not at the next look.
   useEffect(() => void ((connected || c?.old?.length) && load()), [connected, c?.old?.length, load]);
@@ -330,7 +331,7 @@ function Connect({ ai, here }: { ai: keyof typeof THERE; here: Here }) {
   const copy = (text: string) => copyText(text, () => (setCopied(text), setError("")), setError);
   // Asked for at a press: a new code ends the one before.
   const make = () => void client.call("ai.program.code", { computer: true }).then((r) => {
-    const lines = connectStep(r.url ? r.url.replace(/\/mcp$/, "") : `${location.origin}${kbAddress("/")}`.replace(/\/$/, ""), r.code, r.setup);
+    const lines = connectStep(r.url ? r.url.replace(/\/mcp$/, "") : `${location.origin}${kbAddress("/")}`.replace(/\/$/, ""), r.code, r.setup, system, r.setupWindows);
     setMade({ ...lines, id: r.id, at: Date.now() });
     setCopied("");
     if (lines.line) copy(lines.line);
@@ -352,7 +353,7 @@ function Connect({ ai, here }: { ai: keyof typeof THERE; here: Here }) {
       <Card at="On your computer" title="Open Qixi there">
         <p>Open {location.host} on your computer and choose this there. This page changes by itself when it is done.</p>
         {state && <p role="status">{state}</p>}
-        {has && !paired && !old && !c.connected && <p>It is on, and still not connected? Type this in a terminal there: <code>~/.local/bin/qixi-connect start</code></p>}
+        {has && !paired && !old && !c.connected && <p>It is on, and still not connected? Type this in {terminal.a} there: <code>{terminal.start}</code></p>}
         <div className="chat-actions"><button type="button" className="mini" onClick={() => setShow(true)}>Show the setup here anyway</button></div>
       </Card>
     </Cards>
@@ -363,21 +364,21 @@ function Connect({ ai, here }: { ai: keyof typeof THERE; here: Here }) {
     <Cards>
       {asleep ? <Card at="On your computer" title="Start Qixi Connect">
         <p role="status">{state}</p>
-        <p>If it is, type this in a terminal there. It starts now, and by itself each time you sign in to that computer:</p>
-        {line("~/.local/bin/qixi-connect start", "The command that starts Qixi Connect")}
+        <p>If it is, type this in {terminal.a} there. It starts now, and by itself each time you sign in to that computer:</p>
+        {line(terminal.start, "The command that starts Qixi Connect")}
         <p className="muted">This page changes by itself.</p>
       </Card> : state && <Card at="Now" title={old ? "A newer Qixi Connect is needed" : "Nearly there"}><p role="status">{state} This page changes by itself.</p></Card>}
       {(!paired || old) && <>
-        <Card at="Step 1, on your computer" title="Copy this line into a terminal">
+        <Card at="Step 1, on your computer" title={`Copy this line into ${terminal.a}`}>
           {!now ? <p className="muted">One line. It gets Qixi's small program from here, checks it and starts it. It works once, for 15 minutes.</p>
             : over ? <p role="status">{gone ? "This line has ended: a newer one was made in another window." : "This line is over: it worked for 15 minutes."}</p>
             : now.line ? <>{line(now.line, "The line for the terminal")}<p className="muted">It works once, for 15 minutes. Give it to nobody: it lets a computer work here as you.</p></>
             : <p role="alert">This Qixi can't hand out its program for your computer yet. Tell whoever runs it.</p>}
           <div className="chat-actions"><button type="button" className={(now && !over) || (has && !old) ? "mini" : "primary"} onClick={make}>{now ? "Make a new line" : old ? "Copy a new line" : has ? "Connect another computer" : "Copy the line"}</button></div>
-          {now && !over && <details><summary>I have Qixi Connect already</summary><p className="muted">Type <code>qixi-connect pair</code> in a terminal, and paste this when it asks:</p>{line(now.have, "The line for Qixi Connect")}</details>}
+          {now && !over && <details><summary>I have Qixi Connect already</summary><p className="muted">Type <code>qixi-connect pair</code> in {terminal.a}, and paste this when it asks:</p>{line(now.have, "The line for Qixi Connect")}</details>}
         </Card>
-        {(!asleep || (now && !over)) && <Card at="Step 2, in the terminal" title="Say yes">
-          <pre className="term" aria-label="What the terminal asks">{terminalAsks(location.host, client.hello.access?.person ?? "you", ai === "claude" ? "Codex: not found…\nClaude Code" : name)}</pre>
+        {(!asleep || (now && !over)) && <Card at={`Step 2, in ${terminal.the}`} title="Say yes">
+          <pre className="term" aria-label="What the terminal asks">{terminalAsks(location.host, client.hello.access?.person ?? "you", ai)}</pre>
           <p className="muted">No {name} yet, or not signed in? It says what to do, then goes on by itself.</p>
           {now && !over && <p role="status"><strong>Waiting for your computer…</strong> This page changes by itself when it is in.</p>}
         </Card>}

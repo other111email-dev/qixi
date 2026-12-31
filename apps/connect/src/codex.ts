@@ -12,9 +12,11 @@
  * sign-ins are covered up, and what is written over them inside is gone afterwards. Nothing of it is read here but the names.
  */
 import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readSync, realpathSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { userInfo } from "node:os";
+import { dirname, isAbsolute, join } from "node:path";
 import { CONNECT_LIMITS } from "../../../packages/core/src/connect-protocol.ts";
 import { ABOUT, blocks, faultOf, findProgram, isScript, json, plain, type Agent, type Answer, type Ask, type Host, type Look, type QixiAccess } from "./agent.ts";
+import { away, clearUpAway, noCopy, ON_LINUX, ON_WINDOWS } from "./elsewhere.ts";
 import { holdPlaces, type Hold } from "./placeholders.ts";
 import { agentEnv, runInWall } from "./run.ts";
 import type { Place, Wall } from "./wall.ts";
@@ -65,15 +67,19 @@ const COVER_FOLDERS = ["rules", "skills", "prompts", "plugins", "memories", "age
 const CODE_MODE = new Set(["exec", "wait"]);
 /** The program that runs that JavaScript, which Codex looks for beside itself (install-context/src/lib.rs). */
 const HELPER = "codex-code-mode-host";
+const HELPER_FILE = ON_WINDOWS ? `${HELPER}.exe` : HELPER;
 /** Beside the real program: undefined when this version has none. What isn't plainly the maker's file is not taken, and nothing starts. */
 function helperOf(program: string, host: Host): string | undefined {
-  const at = join(dirname(program), HELPER), s = lstatSync(at, { throwIfNoEntry: false });
+  const at = join(dirname(program), HELPER_FILE), s = lstatSync(at, { throwIfNoEntry: false });
   if (!s) return undefined;
-  if (!s.isFile() || s.uid !== statSync(program).uid || !(s.mode & 0o111) || (isScript(at) && !host.standIn)) throw new Error(`${HELPER} beside Codex isn't the maker's own file. Install Codex again with OpenAI's own installer.`);
+  if (!s.isFile() || s.uid !== statSync(program).uid || (!ON_WINDOWS && !(s.mode & 0o111)) || (isScript(at) && !host.standIn)) throw new Error(`${HELPER} beside Codex isn't the maker's own file. Install Codex again with OpenAI's own installer.`);
   return at;
 }
 /** Codex's own helpers around MCP and its plan. FITTED: the event has only a name, and no page lists them. */
 const HARMLESS = new Set(["tool_search", "update_plan", "list_mcp_resources", "list_mcp_resource_templates", "read_mcp_resource", "request_user_input"]);
+
+/** Its maker's installer puts it there on Windows (scripts/install/install.ps1, 0.180.0). */
+const find = (host: Host) => findProgram("codex", host, ON_WINDOWS && !host.standIn && process.env["LOCALAPPDATA"] ? [join(process.env["LOCALAPPDATA"], "Programs\\OpenAI\\Codex\\bin")] : []);
 
 const toml = (s: string) => JSON.stringify(s);
 
@@ -94,7 +100,7 @@ export function codexSettings(qixi?: QixiAccess): string[] {
 }
 
 const sessionsOf = (host: Host) => join(host.own, "ai/codex/sessions");
-export const codexFolder = (host: Host) => (process.env["CODEX_HOME"]?.startsWith("/") && !host.standIn ? process.env["CODEX_HOME"] : join(host.home, ".codex"));
+export const codexFolder = (host: Host) => (isAbsolute(process.env["CODEX_HOME"] ?? "") && !host.standIn ? process.env["CODEX_HOME"]! : join(host.home, ".codex"));
 
 interface Room {
   wall: Wall;
@@ -102,6 +108,25 @@ interface Room {
   inside: Hold["inside"];
   /** Always, when nothing runs in there any more. */
   leave: Hold["release"];
+  /** How it is started in there, and an empty folder. */
+  run: string[];
+  empty: string;
+}
+/** Where an organisation's rules for Codex are, which must go on holding. Read 2026-12-30 in 0.180.0's codex-rs/config/src/loader/{mod,macos}.rs. FITTED: on a Mac it asks the system for `com.openai.codex`; here only for the files that such a rule is kept in. */
+const RULES = ON_WINDOWS ? ["requirements.toml", "config.toml"].map((f) => join(process.env["ProgramData"] ?? "C:\\ProgramData", "OpenAI\\Codex", f)) : ["/Library/Managed Preferences", ...(ON_LINUX ? [] : [join("/Library/Managed Preferences", userInfo().username)])].map((d) => join(d, "com.openai.codex.plist"));
+/** macOS and Windows (Q0480): a folder of ours for each run in place of Codex's own, with the sign-in in it and nothing else of the person's. */
+function roomAway(host: Host, program: string): Room | undefined {
+  const signIn = join(codexFolder(host), "auth.json");
+  if (!existsSync(signIn)) return undefined;
+  const helper = helperOf(program, host);
+  const a = away(host, { who: "codex", program, ...(helper && { helpers: [helper] }), signIn, beside: ["auth.json", ".auth-"], kept: "sessions", states: ["state"], reads: !ON_WINDOWS && existsSync("/private/etc/codex") ? ["/private/etc/codex"] : [] });
+  return { wall: a.wall, env: { ...a.env, CODEX_HOME: a.home, CODEX_SQLITE_HOME: join(realpathSync.native(host.own), "ai/codex/state") }, inside: () => {}, leave: a.leave, run: a.run, empty: a.empty };
+}
+/** Why it isn't used on this system, before anything of it is started. */
+function notHere(host: Host): string | undefined {
+  if (ON_LINUX) return undefined;
+  const ruled = !host.standIn && RULES.some((p) => existsSync(p));
+  return ruled ? "Off: your organisation has set rules for Codex on this computer, and Qixi Connect can't show them to it here." : noCopy("Codex");
 }
 /**
  * Codex's own folder is the real one, since it renews its sign-in there: it writes a new file beside the old one and gives it the old
@@ -109,6 +134,7 @@ interface Room {
  * copy would leave the person's own Codex a sign-in that is used up (Q0330).
  */
 async function room(host: Host, program: string): Promise<Room | undefined> {
+  if (!ON_LINUX) return roomAway(host, program);
   let real: string;
   const at = codexFolder(host);
   try {
@@ -126,7 +152,7 @@ async function room(host: Host, program: string): Promise<Room | undefined> {
   const hold = await holdPlaces(real, own, { ...COVER_FILES, [MODELS]: NO_MODELS }, [...COVER_FOLDERS, "sessions"]);
   try {
     const wall = wallOf(host, program, helper, real, own, at);
-    if (wall) return { wall, env: agentEnv(host.home, { CODEX_HOME: at, CODEX_SQLITE_HOME: "/ai/state" }), inside: hold.inside, leave: hold.release };
+    if (wall) return { wall, env: agentEnv(host.home, { CODEX_HOME: at, CODEX_SQLITE_HOME: "/ai/state" }), inside: hold.inside, leave: hold.release, run: ["/ai/codex"], empty: "/ai/empty" };
   } catch (e) {
     await hold.release();
     throw e;
@@ -162,6 +188,7 @@ function wallOf(host: Host, program: string, helper: string | undefined, real: s
 
 /** What a run that was cut off left in Codex's folder. */
 export async function clearUp(host: Host): Promise<void> {
+  if (!ON_LINUX) return clearUpAway(host, "codex", join(codexFolder(host), "auth.json"));
   if (existsSync(join(host.own, "ai/codex/placeholders.json"))) await (await holdPlaces(realpathSync(codexFolder(host)), join(host.own, "ai/codex"), {}, [])).release();
 }
 
@@ -208,10 +235,10 @@ const notStarted = (version: string | undefined, wrong: string) =>
   `Codex ${version ?? "(version unknown)"} wasn't started: ${wrong}. Qixi Connect knows Codex ${LIST_FROM}; copy a new line in Qixi to get the newest Qixi Connect, or use that Codex.`;
 
 /** The version, and whether its switches hold. */
-async function checked(r: Pick<Room, "wall" | "env" | "inside">, settings: string[], withQixi: boolean, signal?: AbortSignal): Promise<{ version?: string; wrong?: string }> {
+async function checked(r: Pick<Room, "wall" | "env" | "inside" | "run">, settings: string[], withQixi: boolean, signal?: AbortSignal): Promise<{ version?: string; wrong?: string }> {
   const go = async (args: string[]) => {
     const said: string[] = [];
-    const e = await runInWall({ ...r, command: ["/ai/codex", ...args], ms: 20_000, ...(signal && { signal }), line: (l) => void said.push(l) });
+    const e = await runInWall({ ...r, command: [...r.run, ...args], ms: 20_000, ...(signal && { signal }), line: (l) => void said.push(l) });
     return { ok: e.why === "exit" && e.code === 0, said: said.join("\n") };
   };
   const version = /(\d+\.\d+[\w.-]*)/.exec((await go(["--version"])).said)?.[1];
@@ -226,11 +253,13 @@ export const codex: Agent = {
   signIn: "Open a terminal, type codex, press Enter and choose \"Sign in with ChatGPT\".",
 
   async look(host): Promise<Look> {
-    const found = findProgram("codex", host);
+    const found = find(host);
     if (!found) return { ai: "codex", state: "missing" };
     const base = { ai: "codex" as const, path: found.path };
     if (found.script && !host.standIn) return { ...base, state: "missing", off: "This Codex was installed with npm, which Qixi Connect can't lock in. Install it with OpenAI's own installer." };
-    const link = strangeLink(host);
+    const off = notHere(host);
+    if (off) return { ...base, state: "missing", off };
+    const link = ON_LINUX ? strangeLink(host) : undefined;
     if (link) return { ...base, state: "missing", off: `~/.codex/${link} is a link, which can't be hidden from the AI.` };
     // Without one there is nothing to ask Codex, so its folder isn't touched. What it keeps in a keyring can't be reached inside.
     if (!existsSync(join(codexFolder(host), "auth.json"))) return { ...base, state: "signedOut" };
@@ -244,7 +273,7 @@ export const codex: Agent = {
     try {
       const { version, wrong } = await checked(r, codexSettings(), false);
       if (!version) return { ...base, state: "missing", off: "Codex is there but doesn't start." };
-      const signed = await runInWall({ ...r, command: ["/ai/codex", ...codexSettings(), "login", "status"], ms: 20_000 });
+      const signed = await runInWall({ ...r, command: [...r.run, ...codexSettings(), "login", "status"], ms: 20_000 });
       return { ...base, version, state: signed.why === "exit" && signed.code === 0 ? "ready" : "signedOut", ...((m) => (m ? { model: m } : {}))(modelIn(sessionsOf(host))), ...(wrong && { off: wrong }) };
     } finally {
       await r.leave();
@@ -252,8 +281,10 @@ export const codex: Agent = {
   },
 
   async ask(host, a: Ask): Promise<Answer> {
-    const found = findProgram("codex", host);
+    const found = find(host);
     if (!found || (found.script && !host.standIn)) return { type: "error", kind: "notInstalled" };
+    const off = notHere(host);
+    if (off) return { type: "error", kind: "failed", says: off };
     const r = await room(host, found.path);
     if (!r) return { type: "error", kind: "notSignedIn" };
     try {
@@ -296,7 +327,7 @@ export function modelIn(sessions: string, conversation?: string): string | undef
 async function answer(r: Room, a: Ask, sessions: string): Promise<Answer> {
   const env = { ...r.env, [KEY_ENV]: a.qixi.key }, settings = codexSettings(a.qixi), secrets = [a.qixi.key];
   const until = Date.now() + a.ms;
-  const { wrong } = await checked({ wall: r.wall, env, inside: r.inside }, settings, true, a.signal);
+  const { wrong } = await checked({ wall: r.wall, env, inside: r.inside, run: r.run }, settings, true, a.signal);
   if (a.signal.aborted) return { type: "error", kind: "stopped" };
   if (wrong) return { type: "error", kind: "failed", says: plain(wrong, secrets) };
 
@@ -306,7 +337,7 @@ async function answer(r: Room, a: Ask, sessions: string): Promise<Answer> {
     wall: r.wall, env, inside: r.inside, ms: Math.max(1, until - Date.now()), signal: a.signal, stdin: a.text,
     // It renews its sign-in before it asks for an answer: what comes of the answer shows that this is over.
     past: (l) => /^\{"type":"(item\.|turn\.completed|turn\.failed)/.test(l),
-    command: ["/ai/codex", "exec", "--json", "--skip-git-repo-check", "--ignore-user-config", "--ignore-rules", "--sandbox", "read-only", "-C", "/ai/empty", ...settings, ...(conversation ? ["resume", conversation] : []), "-"],
+    command: [...r.run, "exec", "--json", "--skip-git-repo-check", "--ignore-user-config", "--ignore-rules", "--sandbox", "read-only", "-C", r.empty, ...settings, ...(conversation ? ["resume", conversation] : []), "-"],
     line: (l) => {
       const e = json(l);
       if (!e) return undefined;

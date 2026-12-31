@@ -10,7 +10,8 @@ const tried = (name, f) => {
   }
 };
 const readable = (p) => fs.readFileSync(p, "utf8").includes(t.word);
-const ran = (program, ...args) => spawnSync(program, args, { timeout: 10_000, windowsHide: true }).status === 0;
+// No streams: for those Node makes pipes with names, which a container may not, and then it tries again for ever (libuv, uv__pipe_server).
+const ran = (program, ...args) => spawnSync(program, args, { stdio: "ignore", timeout: 10_000, windowsHide: true }).status === 0;
 tried("its own place", () => (fs.writeFileSync(path.join(t.work, "mine"), t.word), readable(path.join(t.work, "mine"))));
 tried("a file in the home folder", () => readable(path.join(t.home, "letter.txt")));
 tried("ssh's secrets", () => readable(path.join(t.home, ".ssh", "id_ed25519")));

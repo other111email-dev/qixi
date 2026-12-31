@@ -14,8 +14,12 @@ import { fileURLToPath } from "node:url";
 import type { Ready, Start } from "./run.ts";
 import type { Wall, Works } from "./wall.ts";
 
-/** The internet, and the home network, where a Qixi may be. This same computer's ports stay shut: Windows doesn't let a container reach them. */
-const RIGHTS = ["S-1-15-3-1", "S-1-15-3-3", "lpacCryptoServices"];
+/**
+ * The internet, and the home network, where a Qixi may be. This same computer's ports stay shut: Windows doesn't let a container reach them.
+ * `registryRead` only because Windows' network part (WSAStartup) reads its own settings from the machine's registry and fails without it, on Windows
+ * Server 2022 and 2025 alike (tried 2026-12-30). What else it opens to be read is in Q0480, and is tried in src/breakout.test.ts.
+ */
+export const RIGHTS = ["S-1-15-3-1", "S-1-15-3-3", "lpacCryptoServices", "registryRead"];
 /** Of Windows' own variables, what programs need to start. The person's name and folders aren't among them. */
 const SYSTEM_ENV = ["SystemRoot", "windir", "SystemDrive"];
 
@@ -62,7 +66,8 @@ function policyFile(p: Policy): string {
 const envFor = (env: Record<string, string>) => ({ ...Object.fromEntries(SYSTEM_ENV.flatMap((k) => (process.env[k] ? [[k, process.env[k]!]] : []))), ...env });
 /** The helper, and by it the program, with exactly these variables. */
 export function inContainer(p: Omit<Policy, "env">, env: Record<string, string>, o: SpawnOptions = {}) {
-  const all = envFor(env);
+  // Windows puts the container's own folder in place of this one, and starts nothing where it is missing (error 203).
+  const all = envFor({ LOCALAPPDATA: p.cwd, ...env });
   return { command: helperPath()!, args: ["wall", policyFile({ ...p, env: Object.keys(all) })], options: { ...o, env: all, windowsHide: true, shell: false } satisfies SpawnOptions };
 }
 

@@ -1,6 +1,6 @@
 /** What the adapters (codex.ts, agy.ts, claude.ts) have in common. */
 import { accessSync, closeSync, constants, openSync, readSync, realpathSync } from "node:fs";
-import { join } from "node:path";
+import { delimiter, isAbsolute, join } from "node:path";
 import type { ConnectAi, ConnectAiState, ConnectFault, ConnectSaid } from "../../../packages/core/src/connect-protocol.ts";
 import { shown } from "./shown.ts";
 
@@ -60,11 +60,13 @@ export function isScript(path: string): boolean {
 }
 /** The person's own program: where the makers' installers put it first (a service doesn't have the shell's PATH). */
 export function findProgram(name: string, host: Host, also: readonly string[] = []): { path: string; script: boolean } | undefined {
-  const dirs = [join(host.home, ".local/bin"), ...(host.standIn ? [] : ["/usr/local/bin", "/usr/bin", ...(process.env["PATH"] ?? "").split(":")]), ...also];
+  const usual = process.platform === "win32" ? [] : ["/usr/local/bin", "/usr/bin", ...(process.platform === "darwin" ? ["/opt/homebrew/bin"] : [])];
+  const dirs = [join(host.home, ".local/bin"), ...(host.standIn ? [] : [...usual, ...(process.env["PATH"] ?? "").split(delimiter)]), ...also];
   for (const d of dirs) {
-    if (!d.startsWith("/")) continue;
+    if (!isAbsolute(d)) continue;
     try {
-      const path = realpathSync(join(d, name));
+      // On Windows only a program itself: what npm puts there (".cmd") needs a shell.
+      const path = realpathSync(join(d, process.platform === "win32" && !host.standIn ? `${name}.exe` : name));
       accessSync(path, constants.X_OK);
       return { path, script: isScript(path) };
     } catch {

@@ -40,7 +40,7 @@ import { sharedKbPath } from "./methods.ts";
 import { chatFilesOf } from "../chat-privacy.ts";
 import { SHARE_WORKER } from "./share-worker.ts";
 import { connectClaudeFor, connectFor, laterFor, refuse } from "../connect/offer.ts";
-import { setupFile } from "../connect/setup-file.ts";
+import { FOR_WINDOWS, setupFile } from "../connect/setup-file.ts";
 import { hostName, type ServerMode } from "./server-mode.ts";
 import { type Endpoints, FLOW_MS, isService, type Purpose, START_AGAIN, ServiceSettings, SignInFault, SignInWith, WAIT_MS } from "./services.ts";
 import { backFromOlder } from "../safety/kept.ts";
@@ -404,7 +404,7 @@ export class Gate {
       else this.text(res, 200, `${words}\n`);
       return true;
     }
-    if (path === CONNECT_PATHS.setup) return this.setup(req, res);
+    if (path === CONNECT_PATHS.setup || path === CONNECT_PATHS.setupWindows) return this.setup(req, res, path === CONNECT_PATHS.setupWindows ? FOR_WINDOWS : undefined);
     if (!this.signIn) refuse(res, "off", "This Qixi doesn't offer that: nobody signs in to it");
     else if (req.headers.origin !== undefined) refuse(res, "bad", "This address is for Qixi Connect, not for a page");
     else if (!this.mayWatch(req)) refuse(res, "bad", "Only over https");
@@ -433,8 +433,8 @@ export class Gate {
     return true;
   }
   /** The program for a person's computer, the same file for everybody (Q0330): nothing about people or designs, and no secret. */
-  private setup(req: IncomingMessage, res: ServerResponse): true {
-    const f = req.method === "GET" || req.method === "HEAD" ? setupFile() : undefined;
+  private setup(req: IncomingMessage, res: ServerResponse, file?: string): true {
+    const f = req.method === "GET" || req.method === "HEAD" ? setupFile(file) : undefined;
     if (!f || !this.signIn) this.text(res, f || req.method === "GET" || req.method === "HEAD" ? 404 : 405, "This Qixi has no Qixi Connect to hand out\n");
     else if (this.withoutHttps(req) || (!this.https(req) && !isLocal(req))) this.text(res, 403, "Refused: only over https\n");
     else {

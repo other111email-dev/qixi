@@ -14,12 +14,14 @@ import { claude, clearUpClaude } from "./claude.ts";
 import { clearUp, codex } from "./codex.ts";
 import { installed, uninstall } from "./installed.ts";
 import { takeOutOfCodex } from "./own-codex.ts";
-import { dontStartByItself, startByItself, startsByItself, systemctl, UNIT, wontStay } from "./service.ts";
+import { wontStay } from "./service.ts";
 import { setUp } from "./setup.ts";
+import { starter } from "./starter.ts";
 import { shown, shownLines } from "./shown.ts";
-import { forgetLink, loadLink, ownFolder, pastedAddress, saveLink } from "./store.ts";
-import { RULE, wallWorks } from "./wall.ts";
+import { doorOf, forgetLink, loadLink, ownFolder, pastedAddress, saveLink, stopDoorOf } from "./store.ts";
+import { onTrial, RULE, wallWorks } from "./wall.ts";
 import { endLeftOnMac } from "./wall-mac.ts";
+import { forgetContainers } from "./wall-windows.ts";
 
 const AGY_ANYWAY = "--antigravity-although-not-proven";
 const AGY_OFF = `Off: it can't be proven that Antigravity keeps to Qixi's tools (its own web search and helpers are ended only once they begin; your files and commands are out of its reach). To use it as it is, add ${AGY_ANYWAY}`;
@@ -39,7 +41,8 @@ const HELP = `Qixi Connect: your own Codex, Claude Code or Antigravity answers w
 /** From the line that was pasted: not an argument, which others on this computer could read, and nothing that is started from here gets it. */
 const given = process.env["QIXI_CONNECT_LINE"];
 delete process.env["QIXI_CONNECT_LINE"];
-const dir = ownFolder(), host: Host = { home: homedir(), own: dir };
+// In the trials of macOS and Windows a script may stand in for an AI (Q0480).
+const dir = ownFolder(), host: Host = { home: homedir(), own: dir, ...(onTrial() && process.platform !== "linux" && { standIn: { reads: [] } }) }, byItself = starter(dir);
 const say = (s = "") => console.log(shownLines(s));
 const flags = process.argv.slice(2).filter((a) => a.startsWith("--")), [command = "", ...rest] = process.argv.slice(2).filter((a) => !a.startsWith("--"));
 /** Claude Code is used only where the Qixi it is connected to offers it (Q0470; client.ts asks that each time). */
@@ -64,7 +67,7 @@ async function yes(q: string): Promise<boolean> {
 }
 
 /** One at a time, by a socket in its own folder, which also says how it is. A socket that nobody answers is an old one. */
-const door = join(dir, "door");
+const door = doorOf(dir), stopDoor = stopDoorOf(dir);
 function running(): Promise<Status | undefined> {
   return new Promise((r) => {
     let s = "";
@@ -81,11 +84,20 @@ function running(): Promise<Status | undefined> {
 async function onlyOne(status: () => Status): Promise<Server | undefined> {
   if (await running()) return undefined;
   mkdirSync(dir, { recursive: true, mode: 0o700 });
-  rmSync(door, { force: true });
+  if (!stopDoor) rmSync(door, { force: true });
   return new Promise((r, no) => {
     const s = createServer((c) => void c.on("error", () => {}).end(JSON.stringify(status())));
     s.once("error", no).listen(door, () => r(s));
   });
+}
+
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+/** Ends the one that runs by itself, and waits until it is gone. */
+async function endIt(): Promise<void> {
+  byItself.pause?.();
+  if (process.platform === "linux" || !(await running())) return; // systemctl has waited by itself.
+  if (stopDoor) await new Promise<void>((r) => dial(stopDoor).on("error", () => r()).on("close", () => r()).end("stop"));
+  for (let i = 0; i < 150 && (await running()); i++) await sleep(200);
 }
 
 function line(l: Look, a: Agent): string {
@@ -161,9 +173,9 @@ const MAIN = fileURLToPath(import.meta.url);
 function doStart(): boolean {
   const why = wontStay(MAIN);
   if (why) return say(`It can't start by itself from here: ${why}. Use the copy that stays, or "qixi-connect run" for now.`), false;
-  const ok = startByItself(systemctl, process.execPath, MAIN, flags.filter((f) => f === AGY_ANYWAY));
+  const ok = byItself.on(process.execPath, MAIN, flags.filter((f) => f === AGY_ANYWAY));
   say(ok ? "It runs now, and starts by itself when you sign in to this computer. \"qixi-connect stop\" ends that." : "This computer didn't take it. Use \"qixi-connect run\" and leave the window open.");
-  if (!ok) dontStartByItself(systemctl);
+  if (!ok) byItself.off();
   return ok;
 }
 
@@ -178,12 +190,15 @@ async function doRun(): Promise<number> {
   // Of a run that was cut off.
   if (process.platform === "darwin") endLeftOnMac(dir);
   rmSync(join(dir, AGY_RUNS), { recursive: true, force: true });
+  if (process.platform !== "linux") await clearUp(host).catch(() => {});
   await clearUpClaude(host).catch(() => {});
   c = connect({ dir, host, link, agents: agents(), log: (s) => say(`${new Date().toTimeString().slice(0, 8)} ${s}`) });
   for (const s of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(s, () => c.stop());
+  const ends = stopDoor ? createServer((s) => void s.on("error", () => {}).on("data", (d) => String(d) === "stop" && (s.end(), c.stop()))).on("error", () => {}).listen(stopDoor) : undefined;
   if ((await c.over) === "ended") await outOfCodex();
   one.close();
-  rmSync(door, { force: true });
+  ends?.close();
+  if (!stopDoor) rmSync(door, { force: true });
   return 0;
 }
 
@@ -191,7 +206,7 @@ async function doStatus() {
   const link = loadLink(dir), now = await running();
   say(link ? `Connected to ${link.qixi} as ${link.person}.` : "Not connected to a Qixi yet.");
   say(now ? `It runs. ${shown(now.says)}${now.jobs ? ` Working on ${Number(now.jobs)}.` : ""}` : "It doesn't run now.");
-  say(startsByItself() ? "It starts by itself." : "It doesn't start by itself.");
+  say(byItself.is() ? "It starts by itself." : "It doesn't start by itself.");
   say("On this computer:");
   await found();
 }
@@ -202,7 +217,7 @@ async function first() {
   if (!ready) return say("\nWhen that is done, start Qixi Connect again.");
   say();
   if (!loadLink(dir) && !(await doPair())) return;
-  if ((await running()) && startsByItself()) return say("Ready. In Qixi on your phone, choose it in the chat, by this computer's name.");
+  if ((await running()) && byItself.is()) return say("Ready. In Qixi on your phone, choose it in the chat, by this computer's name.");
   if (wontStay(MAIN) || !(await yes("Start by itself whenever you sign in to this computer?"))) {
     say("It runs now, in this window, until you press Ctrl+C or close it.");
     process.exit(await doRun());
@@ -210,7 +225,6 @@ async function first() {
   if (doStart()) say("Ready. In Qixi on your phone, choose it in the chat, by this computer's name. This computer must be on and awake.");
 }
 
-const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 async function doSetup(): Promise<boolean> {
   let paused = false;
   return setUp({
@@ -226,21 +240,24 @@ async function doSetup(): Promise<boolean> {
     },
     async pause() {
       if (!(await running())) return true;
-      if (!startsByItself()) return false;
+      if (!byItself.is()) return false;
       paused = true;
-      systemctl("stop", UNIT);
+      await endIt();
       return !(await running());
     },
-    goOn: () => void (paused && loadLink(dir) && systemctl("start", UNIT)),
+    goOn: () => void (paused && loadLink(dir) && byItself.goOn()),
     pair: () => doPair(given),
     another: claudeOffered,
     start: doStart,
-    dont: () => dontStartByItself(systemctl),
+    dont: () => byItself.off(),
+    ...(process.platform === "win32" && { later: "qixi-connect" }),
   });
 }
 
 async function doRemove() {
-  dontStartByItself(systemctl);
+  const itself = byItself.is();
+  byItself.off();
+  if (itself && process.platform !== "linux") await endIt();
   // Whatever goes wrong with Codex, the connection is ended.
   const out = await outOfCodex();
   const link = loadLink(dir);
@@ -250,7 +267,8 @@ async function doRemove() {
   if (await running()) return say("It is connected no more. It still runs in another window: close that one, then run this again to delete what it kept.");
   await clearUp(host).catch(() => {});
   await clearUpClaude(host).catch(() => {});
-  rmSync(dir, { recursive: true, force: true });
+  if (process.platform === "win32") forgetContainers(["codex", "claude"]);
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   const here = installed(MAIN);
   if (here) uninstall(here);
   say(`Removed.${told ? "" : " Qixi couldn't be told: end it there too, in Your account."}${out ? " Codex, Claude Code and Antigravity are as they were." : ""}`);
@@ -267,10 +285,14 @@ else if (command === "run") process.exit(await doRun());
 else if (command === "start") {
   if (!loadLink(dir)) say("Not connected to a Qixi yet: run \"qixi-connect pair\"."), (process.exitCode = 1);
   else process.exitCode = doStart() ? 0 : 1;
-} else if (command === "stop") dontStartByItself(systemctl), say((await running()) ? "It no longer starts by itself. It still runs in another window: press Ctrl+C there." : "It doesn't run, and no longer starts by itself.");
-else if (command === "remove") await doRemove();
+} else if (command === "stop") {
+  const itself = byItself.is();
+  byItself.off();
+  if (itself && process.platform !== "linux") await endIt();
+  say((await running()) ? "It no longer starts by itself. It still runs in another window: press Ctrl+C there." : "It doesn't run, and no longer starts by itself.");
+} else if (command === "remove") await doRemove();
 else if (command === "setup") {
   if (!(await doSetup())) process.exitCode = 1;
-  else if (!startsByItself()) process.exit(await doRun()); // Whoever has just connected wants it now.
+  else if (!byItself.is()) process.exit(await doRun()); // Whoever has just connected wants it now.
 }
 else say(HELP), (process.exitCode = 2);

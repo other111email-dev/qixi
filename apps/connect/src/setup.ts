@@ -14,6 +14,8 @@ export interface Steps {
   /** Whether the Qixi it is connected to now offers one that `look` may have left out before. */
   another?(): boolean;
   start(): boolean;
+  /** What starts it by itself later, typed in a terminal. */
+  later?: string;
   /** No longer by itself, as when it was so before and the answer is no now. */
   dont(): void;
   wait(ms: number): Promise<void>;
@@ -45,6 +47,6 @@ export async function setUp(s: Steps): Promise<boolean> {
   const byItself = await s.yes("\nStart by itself from now on, when you sign in to this computer?");
   if (!byItself) s.dont();
   if (byItself && s.start()) s.say(`\nReady. Go back to Qixi: ${answers} there now, on your phone too, while this computer is on and awake.`);
-  else s.say(`\nReady. It runs now, in this window: ${answers} in Qixi, on your phone too, until you press Ctrl+C or close it.\nSo that it starts by itself: ~/.local/bin/qixi-connect start`);
+  else s.say(`\nReady. It runs now, in this window: ${answers} in Qixi, on your phone too, until you press Ctrl+C or close it.\nSo that it starts by itself: ${s.later ?? "~/.local/bin/qixi-connect"} start`);
   return true;
 }

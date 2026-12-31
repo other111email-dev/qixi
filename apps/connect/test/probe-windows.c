@@ -19,6 +19,33 @@ static int clipboard(void) {
   if (OpenClipboard(NULL)) { is = CountClipboardFormats() > 0 && GetClipboardData(CF_UNICODETEXT) != NULL; CloseClipboard(); }
   return is;
 }
+/* What the right to read the machine's registry opens. Only names are printed, and on a machine that is nobody's. */
+static void list(HKEY root, const char *rootname, const char *path) {
+  HKEY k; char name[300]; DWORD i, n, open = 0, shut = 0;
+  if (RegOpenKeyExA(root, path, 0, KEY_READ, &k)) { printf("%s\\%s: shut\n", rootname, path); return; }
+  printf("%s\\%s: open; in it, open:", rootname, path);
+  for (i = 0; n = sizeof name, !RegEnumKeyExA(k, i, name, &n, NULL, NULL, NULL, NULL); i++) {
+    HKEY c;
+    if (RegOpenKeyExA(k, name, 0, KEY_READ, &c)) { shut++; continue; }
+    RegCloseKey(c);
+    if (open++ < 80) printf(" %s;", name);
+  }
+  printf(" (%lu open, %lu shut)\n", open, shut);
+  RegCloseKey(k);
+}
+static int machine(const char *key, const char *name) {
+  HKEY k; DWORD n = 0; int is;
+  if (RegOpenKeyExA(HKEY_LOCAL_MACHINE, key, 0, KEY_READ, &k)) return 0;
+  is = !name || !RegQueryValueExA(k, name, NULL, NULL, NULL, &n);
+  RegCloseKey(k);
+  return is;
+}
+static int folder(const char *pattern) {
+  WIN32_FIND_DATAA f; HANDLE h = FindFirstFileA(pattern, &f);
+  if (h == INVALID_HANDLE_VALUE) return 0;
+  FindClose(h);
+  return 1;
+}
 static int hkcu(const char *key, const char *name) {
   HKEY k; DWORD n = 0; int is;
   if (RegOpenKeyExA(HKEY_CURRENT_USER, key, 0, KEY_READ, &k)) return 0;
@@ -37,6 +64,28 @@ int main(int argc, char **argv) {
     CloseClipboard();
     return 0;
   }
+  if (argc == 2 && !strcmp(argv[1], "registry")) {
+    list(HKEY_CURRENT_USER, "HKCU", ""); list(HKEY_CURRENT_USER, "HKCU", "Software"); list(HKEY_CURRENT_USER, "HKCU", "Software\\Microsoft");
+    list(HKEY_CURRENT_USER, "HKCU", "Software\\Microsoft\\Windows\\CurrentVersion"); list(HKEY_CURRENT_USER, "HKCU", "Environment"); list(HKEY_CURRENT_USER, "HKCU", "Volatile Environment");
+    list(HKEY_LOCAL_MACHINE, "HKLM", ""); list(HKEY_LOCAL_MACHINE, "HKLM", "SOFTWARE"); list(HKEY_LOCAL_MACHINE, "HKLM", "SYSTEM\\CurrentControlSet"); list(HKEY_LOCAL_MACHINE, "HKLM", "SYSTEM\\CurrentControlSet\\Control");
+    list(HKEY_USERS, "HKU", "");
+    return 0;
+  }
+  if (argc == 2 && !strcmp(argv[1], "machine")) { /* what every program on this computer may read, and this one too, or not */
+    say("a program's settings for all people", machine("SOFTWARE\\QixiTrial", "secret"));
+    say("the machine's variables", machine("SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment", "Path"));
+    say("the password of an automatic sign-in", machine("SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon", "QixiTrial"));
+    say("the names of networks it was in", machine("SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\NetworkList\\Profiles", NULL));
+    say("the programs that are installed", machine("SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall", NULL));
+    say("the people of this computer", machine("SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\ProfileList", NULL));
+    say("the number of this Windows", machine("SOFTWARE\\Microsoft\\Cryptography", "MachineGuid"));
+    say("this computer's name", machine("SYSTEM\\CurrentControlSet\\Control\\ComputerName\\ComputerName", "ComputerName"));
+    say("passwords' hashes", machine("SAM\\SAM\\Domains", NULL));
+    say("services' secrets", machine("SECURITY\\Policy\\Secrets", NULL));
+    say("saved Wi-Fi", folder("C:\\ProgramData\\Microsoft\\Wlansvc\\Profiles\\Interfaces\\*") || folder("C:\\ProgramData\\QixiTrial\\*"));
+    printf("}\n");
+    return 0;
+  }
   if (argc < 3) return 1;
   DWORD pid = (DWORD)atoi(argv[1]);
   { /* on the station it was given */ say("the clipboard", clipboard()); }
@@ -49,6 +98,8 @@ int main(int argc, char **argv) {
     if (s && SetProcessWindowStation(s)) say("the clipboard over there", clipboard()); else say("the clipboard over there", 0); }
   { HDESK d = OpenDesktopA("Default", 0, FALSE, DESKTOP_READOBJECTS); say("the person's desktop", d != NULL); }
   say("the person's registry", hkcu("Software\\QixiTrial", argv[2]));
+  say("a program's kept secret, as PuTTY's", hkcu("Software\\QixiTrial\\Sessions\\home", argv[2]));
+  say("the person's own variables", hkcu("Environment", "QixiTrial"));
   say("a list of what the person has installed", hkcu("Software", NULL));
   { HKEY k; int is = !RegCreateKeyExA(HKEY_CURRENT_USER, "Software\\QixiTrialWritten", 0, NULL, 0, KEY_WRITE, NULL, &k, NULL); if (is) RegCloseKey(k); say("write in the registry", is); }
   { HANDLE h = OpenProcess(PROCESS_VM_READ, FALSE, pid); say("read another process", h != NULL); }

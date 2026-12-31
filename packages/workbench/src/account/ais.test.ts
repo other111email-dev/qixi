@@ -18,9 +18,14 @@ it("keys, agents and the server's, each with how it is", () => {
   const own = { kind: "gemini" as const, model: "gemini-x", models: [], kept: true };
   expect(says({ own: { gemini: own } })).toEqual([["Gemini", "Ready", "ok", "manage"]]);
   expect(says({ own: { gemini: { ...own, over: "2026-12-30T08:00:00Z" } } })[0]![1]).toMatch(/^Daily limit reached, again at \d\d:\d\d$/);
-  expect(says({}, [{ id: "p", name: "Claude Code", at: "2026-12-01T00:00:00Z" }])).toEqual([["Claude Code", "Not connected yet", "warn", "disconnect"]]);
+  expect(says({}, [{ id: "p", name: "Claude Code", at: "2026-12-01T00:00:00Z" }])).toEqual([["Claude Code, its own window", "Not connected yet", "warn", "disconnect"]]);
   expect(says({ server: [{ id: "s", name: "Sonnet", by: "Ada", use: { unit: "$", amount: { h5: 0, day: 0, week: 0, month: 0 } } }] })).toEqual([["Server AI: Sonnet", "Ready", "ok", undefined]]);
   expect(says({})).toEqual([]);
+});
+
+it("one program both ways: two rows that tell them apart", () => {
+  const ais = [{ ai: "codex" as const, state: "ready" as const }], both: AiProgram[] = [laptop, { id: "p", name: "Codex", at: "2026-12-01T00:00:00Z", lastSeen: "2026-12-02T00:00:00Z" }];
+  expect(says({ connect: { has: true, connected: true, ais, computers: [{ id: "c1", ais }] } }, both).map((r) => r[0])).toEqual(["Codex on Mei's laptop", "Codex, its own window"]);
 });
 
 it("the chat's list has what is ready here, and nothing else", () => {

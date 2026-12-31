@@ -96,6 +96,7 @@ async function withKeyring<T>(host: Host, use: (bus: string | undefined) => Prom
   }
 }
 
+const AWAY = "Off: on this system Antigravity keeps its sign-in where Qixi Connect doesn't let an AI look.";
 export const agy: Agent = {
   ai: "antigravity",
   from: "https://antigravity.google/download",
@@ -105,6 +106,8 @@ export const agy: Agent = {
     const found = findProgram("agy", host);
     if (!found) return { ai: "antigravity", state: "missing" };
     const base = { ai: "antigravity" as const, path: found.path };
+    // Its sign-in is in the Keychain or the Credential Manager, which the wall there doesn't open (Q0480).
+    if (process.platform !== "linux") return { ...base, state: "missing", off: AWAY };
     if (found.script && !host.standIn) return { ...base, state: "missing", off: "This agy is a script and not Google's own program." };
     if (!host.standIn && !busProxyPath()) return { ...base, state: "missing", off: "A small program that lets Antigravity see only its own sign-in is missing. Install it with: sudo apt install xdg-dbus-proxy" };
     return withKeyring(host, (bus) => withRoom(host, found.path, bus, undefined, async (r) => {
@@ -119,6 +122,7 @@ export const agy: Agent = {
   async ask(host, a: Ask): Promise<Answer> {
     const found = findProgram("agy", host);
     if (!found || (found.script && !host.standIn)) return { type: "error", kind: "notInstalled" };
+    if (process.platform !== "linux") return { type: "error", kind: "failed", says: AWAY };
     return withKeyring(host, (bus) => withRoom(host, found.path, bus, a.qixi, async (r) => {
       const secrets = [a.qixi.key];
       let refused = "", failed = "", answered = false, finished = false, id = "", text = "", step = -1;

@@ -7,7 +7,7 @@ import type { AiProgram, AiProgramMethods, Actor } from "@zhinu/core";
 import type { Access, Gate, Standing } from "../access/gate.ts";
 import { personKey } from "../access/store.ts";
 import { connectFor, NEW_BROWSER } from "../connect/offer.ts";
-import { setupFile } from "../connect/setup-file.ts";
+import { FOR_WINDOWS, setupFile } from "../connect/setup-file.ts";
 
 type Caller = { actor: Actor; access?: Access };
 type Handlers = { [M in keyof AiProgramMethods]: (p: AiProgramMethods[M]["params"], c: Caller) => AiProgramMethods[M]["result"] };
@@ -46,10 +46,10 @@ export function programHandlers(host: { gate(): Gate | undefined; standing(c: Ca
       if (computer === true && !connectFor()(person)) throw new Error("This Qixi doesn't offer that");
       // Else whoever made a link in this person's name could have their messages sent to a computer of their own.
       if (computer === true && !gate.store.mayAnswer(c.access!.device!)) throw new Error(NEW_BROWSER);
-      const setup = computer === true ? setupFile()?.sha256 : undefined;
+      const setup = computer === true ? setupFile()?.sha256 : undefined, setupWindows = computer === true ? setupFile(FOR_WINDOWS)?.sha256 : undefined;
       const made = gate.store.setupCode(person, c.access!.device!, computer === true);
       newest.set(gate, (newest.get(gate) ?? new Map<string, string>()).set(personKey(person), made.id));
-      return { ...made, ...(url ? { url } : {}), ...(setup ? { setup } : {}) };
+      return { ...made, ...(url ? { url } : {}), ...(setup ? { setup } : {}), ...(setupWindows ? { setupWindows } : {}) };
     },
     "ai.program.end": ({ id }, c) => {
       const { gate, person } = who(c);

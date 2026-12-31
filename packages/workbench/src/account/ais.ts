@@ -64,7 +64,7 @@ export function aiRows(mine: AiMine, programs: AiProgram[] | undefined, own: Cha
     });
   }
   for (const p of programs ?? []) if (!p.computer) rows.push({
-    key: p.id, name: p.name, about: "Your own coding agent, works in Qixi from its own window", can: { does: "disconnect", id: p.id, computer: false },
+    key: p.id, name: `${p.name}, its own window`, about: "Your own coding agent. You chat there, and it works in Qixi", can: { does: "disconnect", id: p.id, computer: false },
     ...(p.lastSeen ? { state: `Connected, last used ${day(p.lastSeen)}`, is: "ok" as const } : { state: "Not connected yet", is: "warn" as const }),
   });
   if (mine.computer) {
