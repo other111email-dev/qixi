@@ -61,8 +61,8 @@ export function safetyHandlers(host: () => SafetyHost): Handlers {
   };
   const mine = (c: SafetyCaller, h = host()): SafetyMethods["safety.mine"]["result"] => {
     const w = person(c, h), { rules, ...m } = h.safety.mine(w);
-    const waits = h.reports && h.admins().some((p) => p.id === w.id) ? h.reports.list().filter((r) => !r.done && target(r.about) !== w.id).length : undefined;
-    return { ...(waits !== undefined ? { reports: waits } : {}), ...(h.reports ? { rules: rules === undefined ? {} : { at: rules } } : {}), ...m, others: h.reports ? h.here().filter((p) => p.id !== w.id).map((p) => p.name) : [] };
+    const list = h.reports && h.admins().some((p) => p.id === w.id) ? h.reports.list().filter((r) => target(r.about) !== w.id) : undefined;
+    return { ...(list ? { reports: list.filter((r) => !r.done).length, reportsAs: `${list.length} ${list.map((r) => r.done?.at ?? r.removed?.at ?? r.at).sort().at(-1) ?? ""} ${list.filter((r) => r.done).length} ${list.filter((r) => r.removed).length}` } : {}), ...(h.reports ? { rules: rules === undefined ? {} : { at: rules } } : {}), ...m, others: h.reports ? h.here().filter((p) => p.id !== w.id).map((p) => p.name) : [] };
   };
   const seen = async (h: SafetyHost, me: P, m: unknown): Promise<{ kb: { id: string; name?: string }; room: string; id: string; r: Reported }> => {
     const { room, id } = (m ?? {}) as { room?: unknown; id?: unknown }, kb = h.kb;

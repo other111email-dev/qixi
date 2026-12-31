@@ -1,5 +1,5 @@
 /** "Delete my account" (Q0400), through the real API of a server with several knowledge bases, with a made-up clock. The last test has real processes. */
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync, renameSync } from "node:fs";
 import { createServer, request } from "node:http";
 import { type AddressInfo, connect } from "node:net";
 import { tmpdir } from "node:os";
@@ -236,6 +236,24 @@ it("on the day it is gone for good, also after a restart; what others keep stays
   await looks();
   expect([await opens(robot, "Mei"), left, store.people().map((p) => p.name)]).toEqual([false, [], ["Ada", "Ann", "Mei"]]);
   expect(store.personId("Mei")).not.toBe(mei);
+});
+
+it("a version from before this may have given the name away meanwhile: then nothing goes that is under the name alone", async () => {
+  const adas = await make("Ada", "Ada's"), mei = store.personId("Mei")!, file = join(o.config, "leaving.json");
+  await deletes("Mei");
+  stuck = adas;
+  await pass(8 * DAY);
+  expect(store.leaving()).toMatchObject([{ id: mei, gone: true }]);
+  // As that version is without the file.
+  renameSync(file, `${file}-aside`);
+  cookie["Mei"] = signIn(store.invite({ person: "Mei", level: "editor", by: "Ada" }).code);
+  renameSync(`${file}-aside`, file);
+  stuck = undefined, whom = [];
+  await f.close();
+  await start(); // the pause after a failure ends with it
+  await looks();
+  expect(whom).toEqual([{ id: mei, name: mei }]);
+  expect([store.leaving(), store.people().map((p) => p.name)]).toEqual([[], ["Ada", "Ann", "Mei"]]);
 });
 
 it("cut off in the middle it goes on, brings nobody back, and nobody gets the name meanwhile", async () => {

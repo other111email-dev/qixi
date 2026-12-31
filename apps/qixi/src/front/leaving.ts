@@ -13,7 +13,7 @@
  */
 import { readdirSync, rmSync } from "node:fs";
 import { basename, join } from "node:path";
-import type { AccessStore } from "@zhinu/server/access";
+import { type AccessStore, samePerson } from "@zhinu/server/access";
 import type { LeftForGood } from "@zhinu/server/leave-for-good";
 import { KB_ID_ENV } from "@zhinu/server/several";
 import type { WhoBelongs } from "./belongs.ts";
@@ -84,7 +84,10 @@ export function leavings(o: LeavingOptions): () => Promise<void> {
         kbs.forget(it.id);
       })) && whole;
     }
-    const who: LeftForGood = { id: l.id, name: l.name, ...(l.before ? { before: true } : {}), ...(l.all ? { all: true } : {}) };
+    // Nobody gets their name before the entry is gone, but a version from before Q0400 ran meanwhile may have given it away. Then what is kept under the name
+    // alone may be the new person's, and stays; the id for a name finds nothing of anybody's.
+    const taken = store.people().some((p) => p.id !== id && samePerson(p.name, l.name));
+    const who: LeftForGood = taken ? { id: l.id, name: l.id } : { id: l.id, name: l.name, ...(l.before ? { before: true } : {}), ...(l.all ? { all: true } : {}) };
     const going = new Set(goesWith(kbs, store.people(), id).map((k) => k.id));
     for (const kb of [...kbs.list(), ...kbs.deleted()]) {
       if (l.done.includes(kb.id) || going.has(kb.id)) continue;

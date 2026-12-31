@@ -93,7 +93,7 @@ export class AnthropicModel implements ChatModel {
       ).catch((e: unknown) => {
         // The server's own words (a limit reached, no answer), which the SDK wraps as a connection error.
         const why = via && (e as { cause?: unknown }).cause;
-        const err = why instanceof Error ? why : (sentOn((e as { status?: number }).status) ?? e);
+        const err = why instanceof Error ? why : (sentOn((e as { status?: number }).status, (e as { headers?: Headers }).headers?.get?.("location"), process.env.ANTHROPIC_BASE_URL) ?? e);
         if (step === 0 && takenBack(err)) {
           this.history.length = before;
           putBack();

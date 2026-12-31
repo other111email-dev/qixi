@@ -7,7 +7,7 @@ import type { SettingsClient } from "../settings/sections.tsx";
 import { settingsSection } from "../settings/model.ts";
 import { onSafety, safetyChanged, safetyOf } from "./safety-host.ts";
 
-/** How often it is asked whether others changed something: only a number comes, and the list again when that is another one. */
+/** How often it is asked whether others changed something: only a word comes that stands for the list, and the list again when that is another one. */
 const LOOK_MS = 60_000;
 const at = (iso: string) => new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
@@ -15,9 +15,9 @@ const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: 
 export function ReportsSection({ client }: { client: SettingsClient }) {
   const [safety] = useState(() => safetyOf(client)), [list, setList] = useState<Report[]>(), [error, setError] = useState(""), [sure, setSure] = useState<string>(), [busy, setBusy] = useState(false);
   useEffect(() => {
-    let live = true, open = -1;
-    const load = () => void safety.call("report.list", {}).then((r) => live && (setList(r.reports), (open = r.reports.filter((x) => !x.done).length)), (e: Error) => live && setError(plainError(e)));
-    const look = () => document.visibilityState === "visible" && void safety.call("safety.mine", {}).then((m) => live && m.reports !== undefined && m.reports !== open && load(), () => undefined);
+    let live = true, as: string | undefined;
+    const load = () => void safety.call("report.list", {}).then((r) => live && setList(r.reports), (e: Error) => live && setError(plainError(e)));
+    const look = () => document.visibilityState === "visible" && void safety.call("safety.mine", {}).then((m) => { if (live && m.reportsAs !== undefined && m.reportsAs !== as) as = m.reportsAs, load(); }, () => undefined);
     load();
     const t = setInterval(look, LOOK_MS), off = onSafety(load);
     return () => (live = false, clearInterval(t), off());

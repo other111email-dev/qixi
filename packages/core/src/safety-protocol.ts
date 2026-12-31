@@ -69,6 +69,8 @@ export interface SafetyMine {
   others: string[];
   /** For a server admin: reports that nobody has done yet, but for those about them. */
   reports?: number;
+  /** With it: another word whenever that list is another one, also when as many wait. */
+  reportsAs?: string;
 }
 
 /** The reasons to choose from. */

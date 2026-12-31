@@ -121,10 +121,12 @@ describe("a report", () => {
     const [r] = await reports(ben);
     expect(r).toMatchObject({ by: "Lan", reason: "harassment", words: "It is about me", about: { kind: "message", by: "Mei", here: true, text: "something nasty", files: [{ name: "a.md", kept: true }] } });
     expect(Buffer.from((await ben.call("report.file", { id: r!.id, file: 0 })).data, "base64").toString()).toBe("nasty too");
-    expect((await ben.call("safety.mine", {})).reports).toBe(1);
+    const was = await ben.call("safety.mine", {});
+    expect(was.reports).toBe(1);
     expect(await why(ben.call("report.remove", { id: r!.id }))).toMatch(/took it back already/);
     // Done: it stays 30 days, and is deleted then, file and all.
     const done = (await ben.call("report.done", { id: r!.id, done: true })).reports[0]!;
+    expect((await ben.call("safety.mine", {})).reportsAs).not.toBe(was.reportsAs);
     expect(Date.parse(done.until) - Date.parse(done.done!.at)).toBe(REPORT_LIMITS.doneDays * 86_400_000);
     const later = new Reports(cfg, () => Date.parse(done.until) + 1);
     later.tidy();

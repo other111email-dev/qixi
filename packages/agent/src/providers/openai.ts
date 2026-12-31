@@ -102,7 +102,7 @@ export class OpenAICompatModel implements ChatModel {
         }
         throw e;
       });
-      const on = sentOn(res.status);
+      const on = sentOn(res.status, res.headers.get("location"), res.url || undefined);
       if (on) throw on;
       if (!res.ok) {
         const err = (await res.text()).slice(0, 300);
@@ -170,7 +170,7 @@ export class OpenAICompatModel implements ChatModel {
 export async function probeOpenAICompat(baseUrl: string, apiKey?: string): Promise<{ ok: boolean; models: string[]; error?: string }> {
   try {
     const res = await fetch(`${baseUrl.replace(/\/$/, "")}/models`, { headers: apiKey ? { authorization: `Bearer ${apiKey}` } : {}, signal: AbortSignal.timeout(1500), redirect: "manual" });
-    const on = sentOn(res.status);
+    const on = sentOn(res.status, res.headers.get("location"), res.url || undefined);
     if (on) return { ok: false, models: [], error: on.message };
     if (!res.ok) return { ok: false, models: [], error: `answered ${res.status}` };
     const body = (await res.json()) as { data?: { id: string }[] };

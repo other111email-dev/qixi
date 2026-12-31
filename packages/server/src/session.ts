@@ -329,6 +329,8 @@ for (const m of ["layout.route.autoroute", "layout.route.exportDsn", "layout.rou
 METHOD_CAPABILITIES["sketch.expand"] = "edit_design";
 /** Agents of others that one person's Your account asks about at once. */
 const MOST_WANTED = 20;
+/** How long until a person is told again that their agent waits for an OK. Chosen. */
+const WANTED_AGAIN_MS = 600_000;
 METHOD_CAPABILITIES["sketch.recognize"] = "edit_design";
 METHOD_CAPABILITIES["sketch.image"] = "edit_design";
 // Unit-context adapters read local files and may call an MES (D0070): configured by an engineer, not from the bench.
@@ -1206,8 +1208,8 @@ export class Session {
         const key = w.person ?? personKey(w.name), had = this.wanted.get(key) ?? new Map<string, AiAsk>(), fresh = to.some((a) => !had.has(a.id));
         for (const a of to) (had.delete(a.id), had.set(a.id, a));
         this.wanted.set(key, new Map([...had].slice(-MOST_WANTED)));
-        // Once for each it wants to call, not at every try.
-        if (fresh && w.person !== undefined) this.notices?.tell({ person: w.person, kind: "asks", what: "ok" });
+        // Once for each it wants to call, not at every try, and not one after the other when it goes round many.
+        if (fresh && w.person !== undefined && Date.now() - (this.wantedTold.get(key) ?? -Infinity) >= WANTED_AGAIN_MS) this.wantedTold.set(key, Date.now()), this.notices?.tell({ person: w.person, kind: "asks", what: "ok" });
       },
       blocked: (w, by) => this.safety.blocked(w.person === undefined ? { name: w.name } : { name: w.name, id: w.person }, by),
       mayKnowTask: (task, w) => this.sharedTasks().mayKnow(task, w),
@@ -3686,6 +3688,7 @@ export class Session {
   };
   /** Whom somebody's agent wanted to call in a room, by the person: Your account asks them (chat.status). Until Qixi starts again; the agent's next try brings it back. */
   private readonly wanted = new Map<string, Map<string, AiAsk>>();
+  private readonly wantedTold = new Map<string, number>();
   /** For `safety.*` and `report.*`, where this session is the whole server (safety/host.ts). */
   private safetyHost(): SafetyHost {
     const g = this.gate, on = !!g?.signIn && !!g.reports, people = () => (on ? g!.store.people().map(({ name, id }) => ({ name, id })) : []);

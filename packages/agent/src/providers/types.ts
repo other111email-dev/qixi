@@ -67,7 +67,17 @@ export interface TurnContext {
  * An AI's address that answers "ask over there instead" isn't followed: people said OK to where it is (Qixi Q0420), and an address on this
  * computer could pass their words on to the internet. Ask with `redirect: "manual"`.
  */
-export const sentOn = (status: number | undefined): Error | undefined => (status !== undefined && status >= 300 && status < 400 ? new Error("Nothing was answered: the address of this AI sends messages on to another one, and Qixi doesn't follow it there. In the AI's settings, enter the address that it sends to") : undefined);
+export function sentOn(status: number | undefined, to?: string | null, from?: string): Error | undefined {
+  if (status === undefined || status < 300 || status >= 400) return undefined;
+  let where = "";
+  try {
+    // The address alone: the rest may hold a key.
+    if (to) where = ` (${new URL(to, from).origin})`;
+  } catch {
+    // not an address: without it
+  }
+  return new Error(`Nothing was answered: the address of this AI sends messages on to another one${where}, and Qixi doesn't follow it there. In the AI's settings, enter the address that it sends to`);
+}
 
 export interface ChatModel {
   /** The same conversation with another model of the same service; not there: a new one is begun. */

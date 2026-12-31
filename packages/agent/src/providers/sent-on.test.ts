@@ -21,7 +21,7 @@ afterAll(() => (vi.unstubAllEnvs(), other.close(), sends.close()));
 
 it.each(["anthropic", "compat"] as const)("%s", async (kind) => {
   const m: ChatModel = kind === "anthropic" ? new AnthropicModel({ model: "x" }) : new OpenAICompatModel({ baseUrl: `${base}/v1`, model: "x" });
-  await expect(m.send("a secret plan", ctx())).rejects.toThrow(/sends messages on to another one, and Qixi doesn't follow it/);
+  await expect(m.send("a secret plan", ctx())).rejects.toThrow(`sends messages on to another one (${at(other)}), and Qixi doesn't follow it`);
   expect(there).toBe(0);
 });
 it("nor when it is only looked at", async () => {
