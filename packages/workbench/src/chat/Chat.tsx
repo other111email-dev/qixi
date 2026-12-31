@@ -32,6 +32,7 @@ import { boxText } from "./box-text.ts";
 import { boxQuote, quoteOf, QuoteStrip, replyItem } from "./quote.tsx";
 import { ChatChats } from "./ChatChats.tsx";
 import { useMenu } from "./use-menu.ts";
+import { DayLine, newDay, WhenSaid } from "./when-said.tsx";
 import { writerWords } from "./model-words.ts";
 import { useRooms } from "./rooms/use-rooms.ts";
 import { useGoTo } from "../notices/go-to.ts";
@@ -64,21 +65,21 @@ export const savedItems = (h: Saved): ChatItem[] => {
   for (const x of h) {
     if (x.fromProgram) {
       const { call } = x.fromProgram, its = under.some((y) => y.kind === "note" && y.to?.call === call);
-      (its ? under : out).push(programItem([...out, ...under], call, { name: x.fromProgram.name, text: x.note ?? "" }));
+      (its ? under : out).push(programItem([...out, ...under], call, { name: x.fromProgram.name, text: x.note ?? "" }, x.at));
       continue;
     }
     if (x.note !== undefined && x.toProgram?.beside === "question") {
-      under.push({ kind: "note", text: x.note, to: x.toProgram });
+      under.push({ kind: "note", text: x.note, to: x.toProgram, at: x.at });
       continue;
     }
     if (x.note !== undefined) {
-      out.push({ kind: "note", text: x.note, ...(x.noteAttachments?.length ? { attachments: x.noteAttachments.map(shownSaved) } : {}), ...(x.toProgram ? { to: x.toProgram } : {}) });
+      out.push({ kind: "note", text: x.note, at: x.at, ...(x.noteAttachments?.length ? { attachments: x.noteAttachments.map(shownSaved) } : {}), ...(x.toProgram ? { to: x.toProgram } : {}) });
       continue;
     }
-    const said = askedItem(x.question, x, (x.attachments ?? []).map(shownSaved), out), files = said.kind === "user" && !!said.attachments?.length;
+    const said = askedItem(x.question, { ...(x.called !== undefined ? { called: x.called } : {}), ...(x.calledAi ? { calledAi: x.calledAi } : {}), ...(x.follows ? { follows: x.follows } : {}), ...(x.askedAt ? { at: x.askedAt } : { day: x.at }) }, (x.attachments ?? []).map(shownSaved), out), files = said.kind === "user" && !!said.attachments?.length;
     out.push(said, ...under);
     under = [];
-    if (x.answer.trim()) out.push({ kind: "text", text: x.answer, ...(x.model ? { by: x.model } : {}) });
+    if (x.answer.trim()) out.push({ kind: "text", text: x.answer, at: x.at, ...(x.model ? { by: x.model } : {}) });
     // Never an empty answer without a word (Qixi Q0250): why it isn't whole, and the way to ask again.
     const ended = x.ended ?? (x.answer.trim() || x.cards?.length ? undefined : NO_ANSWER);
     if (ended !== undefined) out.push({ kind: ended.startsWith("You stopped") ? "info" : "error", text: ended, again: againOf({ text: x.question, files, called: x.called, ai: x.calledAi }, !!x.tools?.length, ended) });
@@ -473,7 +474,7 @@ export function Chat(p: ChatProps) {
   const runCommand = async (typed: string, spoken = false) => {
     commandsRun.current++;
     toMine.current();
-    const said: ChatItem = { kind: "user", text: spoken ? `🎤 ${typed}` : typed };
+    const said: ChatItem = { kind: "user", at: new Date().toISOString(), text: spoken ? `🎤 ${typed}` : typed };
     const cmd = findCommand(host?.slashCommands ?? [], typed);
     const args = typed.trim().replace(/^\/[a-z-]+\s*/i, "");
     if (!cmd) {
@@ -537,7 +538,7 @@ export function Chat(p: ChatProps) {
     store.historyKey = p.historyKey;
     store.pending = [];
     store.seen.pending = 0;
-    const said: ChatItem = { kind: "note", text: words, ...(attachments.length ? { attachments: attachments.map(shownOf) } : {}), ...(own?.[0] ? { to: { call: "", id: own[0].id, name: own[0].name } } : {}) };
+    const said: ChatItem = { kind: "note", at: new Date().toISOString(), text: words, ...(attachments.length ? { attachments: attachments.map(shownOf) } : {}), ...(own?.[0] ? { to: { call: "", id: own[0].id, name: own[0].name } } : {}) };
     store.set([...store.items.filter((x) => x !== store.notSent), said]);
     try {
       const kept = await host.note(words, attachments, focusNow(), ask, own?.map((a) => ({ id: a.id, called: a.name })));
@@ -614,7 +615,7 @@ export function Chat(p: ChatProps) {
     const sent = keepOverReload({ keep: () => "wait" });
     store.pending = [];
     store.seen.pending = 0;
-    const said: ChatItem = { kind: "user", text: spoken ? `🎤 ${t}` : t, ...(to.called !== undefined ? { called: to.called } : {}), ...(to.ai ? { ai: to.ai } : {}), ...(attachments.length ? { attachments: attachments.map(shownOf) } : {}) };
+    const said: ChatItem = { kind: "user", at: new Date().toISOString(), text: spoken ? `🎤 ${t}` : t, ...(to.called !== undefined ? { called: to.called } : {}), ...(to.ai ? { ai: to.ai } : {}), ...(attachments.length ? { attachments: attachments.map(shownOf) } : {}) };
     store.set([...store.items.filter((x) => x !== store.notSent), said], true);
     let shownBefore = store.cameBack;
     try {
@@ -699,7 +700,7 @@ export function Chat(p: ChatProps) {
   /** A message plain code answers itself (the app's `claim`): shown with its answer, never sent to a model. */
   const tryClaim = async (t: string, scanned: boolean): Promise<boolean> => {
     if (!p.claim || isChatCommand(t)) return false;
-    const said: ChatItem = { kind: "user", text: t };
+    const said: ChatItem = { kind: "user", at: new Date().toISOString(), text: t };
     const r = await p.claim(t, { scanned }).catch((e: unknown): ChatItem[] => [{ kind: "error", text: plainError(e) }]);
     if (!r) return false;
     store.set([...store.items, said, ...r]);
@@ -875,7 +876,10 @@ export function Chat(p: ChatProps) {
         <div className="chat-list" ref={list} onScroll={(e) => { const el = e.currentTarget; if (el.clientHeight) atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}>
           {items.length === 0 && !p.hideWelcome && !!p.welcomeActions?.length && p.renderActions?.(p.welcomeActions)}
           {items.length === 0 && !p.hideWelcome && <Markdown className="msg msg-ai chat-welcome" text={p.welcome} />}
-          {items.map((it, i) => p.renderItem?.(it, i, items) ?? <DefaultItem key={i} it={it} p={p} from={fromOf(items, i)} {...(it.kind === "text" && host?.safety?.signIn && !(running && i === items.length - 1) ? { safety: host.safety, question: askedBefore(items, i) } : {})} {...(!running && i > lastAsked ? { onAgain: askAgain } : {})} />)}
+          {items.map((it, i) => {
+            const day = newDay(items, i, (x) => ("at" in x ? x.at : "day" in x ? x.day : undefined)), shown = p.renderItem?.(it, i, items) ?? <DefaultItem key={i} it={it} p={p} from={fromOf(items, i)} {...(it.kind === "text" && host?.safety?.signIn && !(running && i === items.length - 1) ? { safety: host.safety, question: askedBefore(items, i) } : {})} {...(!running && i > lastAsked ? { onAgain: askAgain } : {})} />;
+            return day === undefined ? shown : <Fragment key={`day-${i}`}><DayLine at={day} />{shown}</Fragment>;
+          })}
           {running && <div className="muted chat-thinking">Working… <TellMe /></div>}
           {goOn && !running && p.ai && (
             <div className="chat-actions chat-instead"><button type="button" className="primary" disabled={goingOn} onClick={() => void goOnWith(goOn)}>Go on with {goOn.name}</button></div>
@@ -1083,6 +1087,7 @@ function FromOwn({ it, calls }: { it: Extract<ChatItem, { kind: "program" }>; ca
     <div className="room-msg">
       <div className="msg-from">{it.name}{it.of && ` · to “${it.of}”`}</div>
       <Markdown className="msg msg-ai" text={it.text} />
+      <WhenSaid at={it.at} />
       <MoreMenu items={[replyItem(it.name, it.text, reply(it.name, calls)), copyItem(it.text, setFailed)]} />
       {failed && <div className="msg-info" role="alert">{failed}</div>}
     </div>
@@ -1090,13 +1095,14 @@ function FromOwn({ it, calls }: { it: Extract<ChatItem, { kind: "program" }>; ca
 }
 
 /** What the person wrote. `words`: how it is drawn, when not letter for letter. */
-function Said({ text, note, before, words, children }: { text: string; note?: boolean | undefined; before?: ReactNode; words?: (t: string) => ReactNode; children?: ReactNode }) {
+function Said({ text, at, note, before, words, children }: { text: string; at?: string | undefined; note?: boolean | undefined; before?: ReactNode; words?: (t: string) => ReactNode; children?: ReactNode }) {
   const [failed, setFailed] = useState(""), { quote, rest } = quoteOf(text);
   return (
     <div className={`msg msg-user chat-said${note ? " msg-note" : ""}`}>
       {quote && <div className="muted room-quote">{quote}</div>}
       <span className="said-words">{before}{words ? words(rest) : rest}</span>
       {children}
+      <WhenSaid at={at} />
       {text.trim() && <MoreMenu items={[replyItem("Me", text, reply()), copyItem(text, setFailed)]} />}
       {failed && <div className="msg-info" role="alert">{failed}</div>}
     </div>
@@ -1115,6 +1121,7 @@ function Answer({ it, p, from, safety, question }: { it: Extract<ChatItem, { kin
     <div className={ai ? "room-msg" : undefined}>
       {from && <div className="msg-from">{from}</div>}
       <Markdown className="msg msg-ai" text={it.text} />
+      <WhenSaid at={it.at} />
       {it.actions && p.renderActions?.(it.actions)}
       {ai && !report && <MoreMenu items={[replyItem(ai, it.text, reply()), copyItem(it.text, setFailed), ...(safety ? [{ label: "Report this answer…", line: "To the server admins. You see first what goes", run: () => setReport(true) }] : [])]} />}
       {failed && <div className="msg-info" role="alert">{failed}</div>}
@@ -1124,12 +1131,12 @@ function Answer({ it, p, from, safety, question }: { it: Extract<ChatItem, { kin
 }
 
 /** A message to a program of the person's own (Q0490), and what became of it. */
-function ToOwn({ text, to, takeBack }: { text: string; to: ToProgram; takeBack?: ChatHost["takeBack"] | undefined }) {
+function ToOwn({ text, at, to, takeBack }: { text: string; at?: string | undefined; to: ToProgram; takeBack?: ChatHost["takeBack"] | undefined }) {
   const [error, setError] = useState(""), [busy, setBusy] = useState(false), s = to.state;
   const says = s === "waits" ? `Waits for ${to.name}, which hasn't looked yet.` : s === "held" ? "Held back, since you took back your OK for your own agent. Call it again to say OK, and this goes too." : s === "has" ? `${to.name} has it.` : s === "gone" ? `${to.name} isn't connected to this Qixi any more, so it doesn't get this.` : s === "none" ? `No answer came from ${to.name}.` : s === "back" ? `You took it back from ${to.name}.` : to.with && s === "answered" ? `${to.name} answered.` : "";
   return (
     <>
-      {!to.beside && <Said text={text} before={<span className="room-at">@{to.name} </span>} />}
+      {!to.beside && <Said text={text} at={at} before={<span className="room-at">@{to.name} </span>} />}
       {says && (
         <div className="msg-info" role="status">
           {says}{" "}
@@ -1144,12 +1151,12 @@ function ToOwn({ text, to, takeBack }: { text: string; to: ToProgram; takeBack?:
 /** How an item looks unless the app draws it. */
 function DefaultItem({ it, p, from, onAgain, safety, question }: { it: ChatItem; p: ChatProps; /** Who wrote it, where that has to be said. */ from?: string | undefined; onAgain?: (q: Again) => void; safety?: SafetyClient; question?: string | undefined }) {
   if (it.kind === "user" && it.follows) return <div className="msg-info">Then <span className="room-at">@{it.called}</span></div>;
-  if (it.kind === "note" && it.to) return <ToOwn text={it.text} to={it.to} takeBack={p.host?.takeBack} />;
+  if (it.kind === "note" && it.to) return <ToOwn text={it.text} at={it.at} to={it.to} takeBack={p.host?.takeBack} />;
   if (it.kind === "program")
     return <FromOwn it={it} calls={p.ai?.calls} />;
   if (it.kind === "user" || it.kind === "note")
     return (
-      <Said text={it.text} note={it.kind === "note"}
+      <Said text={it.text} at={it.at} note={it.kind === "note"}
         before={it.kind === "user" && it.called !== undefined && !(it.text.startsWith("@") && it.text.toLowerCase().includes(`@${it.called.toLowerCase()}`)) && <span className="room-at">@{it.called} </span>}
         {...(it.kind === "note" ? {} : { words: (t: string) => callPieces(t, p.ai?.calls).map((x, i) => (x.call ? <span key={i} className="room-at">{x.text}</span> : x.text)) })}>
         {it.attachments?.length ? <Attachments list={it.attachments} loadSaved={p.loadSaved} extra={p.attachmentExtra} /> : null}

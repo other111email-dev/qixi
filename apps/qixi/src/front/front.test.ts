@@ -197,6 +197,12 @@ describe("an agent that waits to be called (Q0124)", () => {
     });
     try {
       const { session } = await post({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "x", version: "1" } } });
+      // Its channel for news is there at once, though nothing is said on it yet: a program waits for that before it goes on (15 s on 2026-12-31).
+      await new Promise<void>((ok, no) => {
+        const r = request({ host: "127.0.0.1", port: f.port, path: `/k/${mei.id}/mcp`, headers: { ...headers, accept: "text/event-stream", "mcp-session-id": session }, agent: false }, (res) => (res.destroy(), res.statusCode === 200 ? ok() : no(new Error(String(res.statusCode)))));
+        const late = setTimeout(() => (r.destroy(), no(new Error("no head after 5 s"))), 5000);
+        r.on("error", () => undefined).on("close", () => clearTimeout(late)).end();
+      });
       const { body } = await post({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "rooms_watch", arguments: {} } }, { "mcp-session-id": session });
       const token = /qixi-watch-[\w-]{43}/.exec(body)![0], authorization = `Bearer ${token}`;
       expect(body).toContain(`${ORIGIN}/k/${mei.id}/mcp/watch`);

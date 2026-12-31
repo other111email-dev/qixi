@@ -385,7 +385,10 @@ export interface SavedAttachment {
 
 /** One question and its answer in a design's saved chat (D0057). */
 export interface ChatExchange {
+  /** When it was saved: of an answer, when that was over. */
   at: string;
+  /** When the question was asked (optional, additive): older exchanges don't say. */
+  askedAt?: string;
   /** The person who asked. */
   by: string;
   /** The model that answered. */
@@ -600,7 +603,7 @@ export type ChatEvent =
    * An answer that this page didn't see from its start (Qixi Q0250; additive), to a page that asked (`chat.now`): the question and all that was
    * said and done so far. `id`: the same answer sent again takes the place of the one before. `running`: more events follow. `instead`: it is the saved chat's last exchange, shown with its steps. `ended`: why it isn't whole.
    */
-  | { type: "resume"; id: string; question: string; /** As in `ChatExchange`. */ called?: string; calledAi?: AiChoice; follows?: number; attachments?: ChatAttachment[]; saved?: SavedAttachment[]; events: ChatEvent[]; running: boolean; instead?: true; ended?: string }
+  | { type: "resume"; id: string; question: string; at?: string; /** As in `ChatExchange`. */ called?: string; calledAi?: AiChoice; follows?: number; attachments?: ChatAttachment[]; saved?: SavedAttachment[]; events: ChatEvent[]; running: boolean; instead?: true; ended?: string }
   /** What became of a message to a program of the person's own (Qixi Q0490; additive), to the pages that show its chat. `back`: it was taken back. */
   /** The message went to these programs of the person's own as well (Qixi Q0510). */
   | { type: "called"; to: ToProgram[] }

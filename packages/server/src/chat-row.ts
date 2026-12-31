@@ -59,6 +59,6 @@ export const notAskedOf = (names: readonly string[]): string => `${names.length 
 
 /** An answer as a page that comes to it, or that the next one in a row begins for, is told of it. */
 export const resumeOf = (t: Turn): Extract<ChatEvent, { type: "resume" }> => ({
-  type: "resume", id: t.id, question: t.question, ...(t.called !== undefined ? { called: t.called } : {}), ...(t.calledAi ? { calledAi: t.calledAi } : {}), ...(t.follows ? { follows: t.follows } : {}),
+  type: "resume", id: t.id, question: t.question, ...(t.at ? { at: t.at } : {}), ...(t.called !== undefined ? { called: t.called } : {}), ...(t.calledAi ? { calledAi: t.calledAi } : {}), ...(t.follows ? { follows: t.follows } : {}),
   ...(t.saved ? (t.saved.length ? { saved: t.saved } : {}) : t.attachments.length ? { attachments: t.attachments } : {}), events: t.events, running: t.running,
 });

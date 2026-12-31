@@ -24,8 +24,8 @@ import { busProxyPath, type Place, type Wall } from "./wall.ts";
 
 /** Denied by rule: an attempt is harmless, and one that worked shows that the rule doesn't hold. */
 const DENIED = new Set(["run_command", "read_file", "write_file", "write_to_file", "edit_file", "read_url", "execute_url", "download_url"]);
-/** Of MCP, with only Qixi there; and what asks, which nobody answers. */
-const HARMLESS = new Set(["list_resources", "read_resource", "ask_question", "ask_permission"]);
+/** Of MCP, with only Qixi there; what asks, which nobody answers; and its checklist ("Shows the user a live checklist of the steps"), which reaches nothing. */
+const HARMLESS = new Set(["list_resources", "read_resource", "ask_question", "ask_permission", "update_steps"]);
 
 export const AGY_SETTINGS = {
   permissions: {
@@ -52,8 +52,8 @@ async function withRoom<T>(host: Host, program: string, bus: string | undefined,
   }
 }
 function room(host: Host, own: string, program: string, bus: string | undefined, qixi?: QixiAccess): { wall: Wall; env: Record<string, string> } {
-  const data = join(host.own, "ai/antigravity/data"), config = join(own, "config"), nothing = join(own, "nothing");
-  for (const d of [data, config, nothing]) mkdirSync(d, { recursive: true, mode: 0o700 });
+  const data = join(host.own, "ai/antigravity/data"), config = join(own, "config"), nothing = join(own, "nothing"), projects = join(own, "projects");
+  for (const d of [data, join(data, "mcp"), config, join(config, "projects"), nothing, projects]) mkdirSync(d, { recursive: true, mode: 0o700 });
   const file = (name: string, what: string) => (writeFileSync(join(own, name), what, { mode: 0o600 }), join(own, name));
   const settings = file("settings.json", JSON.stringify(AGY_SETTINGS, null, 2));
   if (!existsSync(join(data, "settings.json"))) writeFileSync(join(data, "settings.json"), "{}", { mode: 0o600 }); // Where ours is laid over.
@@ -63,8 +63,13 @@ function room(host: Host, own: string, program: string, bus: string | undefined,
     { type: "empty", at: gemini },
     { type: "read", from: file("GEMINI.md", ABOUT), at: join(gemini, "GEMINI.md") },
     { type: "read", from: config, at: join(gemini, "config") },
+    // Without a place for its "default project" 1.6.7 starts no conversation. Empty for each run, so nothing in it lasts; the settings beside it stay ours.
+    { type: "write", from: projects, at: join(gemini, "config/projects") },
     { type: "write", from: data, at: join(gemini, "antigravity-cli") },
     { type: "read", from: settings, at: join(gemini, "antigravity-cli/settings.json") },
+    // "If Antigravity can't write a server's tool schema files to disk during initialization, it falls back to eager loading": else it only has
+    // the names of Qixi's tools and must read the rest from files, which the rules above deny.
+    { type: "read", from: nothing, at: join(gemini, "antigravity-cli/mcp") },
     { type: "read", from: program, at: "/ai/agy" },
     { type: "read", from: nothing, at: "/ai/empty" },
   ];
@@ -129,9 +134,9 @@ export const agy: Agent = {
       };
       const end = await runInWall({
         ...r, ms: a.ms, signal: a.signal,
-        // "Any prompt passed through a command-line flag is dropped" in this mode: the words go in on standard input, where no list of processes shows them.
+        // "Stream prompts from stdin" on the maker's page: the words go in on standard input, where no list of processes shows them. No -p with it: 1.6.7 refuses to start then.
         stdin: `${JSON.stringify({ event: "user", message: { content: `Message from the chat of Qixi:\n\n${a.text}` } })}\n`,
-        command: ["/ai/agy", "-p", "The message is on standard input.", "--input-format", "stream-json", "--output-format", "stream-json", "--disable-slash-commands", ...(a.conversation ? ["--conversation", a.conversation] : [])],
+        command: ["/ai/agy", "--input-format", "stream-json", "--output-format", "stream-json", "--disable-slash-commands", ...(a.conversation ? ["--conversation", a.conversation] : [])],
         line: (l) => {
           const e = json(l);
           if (!e) return undefined;

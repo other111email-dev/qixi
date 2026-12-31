@@ -6,13 +6,13 @@
 import { CameraCapture, type CameraVideo } from "../../media/CameraCapture.tsx";
 import { useWebcam } from "../../media/camera.ts";
 import { GENERAL_ROOM, REPORT_LIMITS, ROOM_LIMITS, type RoomAbout, type RoomFile, roomFileSize, type RoomMessage, type RoomPerson, type RoomPersonAi, roomPicture, type RoomSummary, type WhenCalled } from "@zhinu/core";
-import { type CSSProperties, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, Fragment, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useStaysAtEnd } from "../stays-at-end.ts";
 import type { ChatRoomsHost } from "../../adapters.ts";
 import { plainError } from "../../plain-error.ts";
 import { RoomLost, useErrorShown } from "../../shell/LostLine.tsx";
-import { when } from "../ChatChats.tsx";
 import { useMenu } from "../use-menu.ts";
+import { DayLine, newDay, WhenSaid } from "../when-said.tsx";
 import { openAccount } from "../../account/account-open.ts";
 import { Markdown } from "../Markdown.tsx";
 import { allOf, callChoices, callNames, callsNote, typedCall, withoutCalls } from "./call-list.ts";
@@ -116,7 +116,7 @@ export function RoomPane({ rooms, room, head, over, narrow, ai, aiList }: { room
           {read?.more && <button type="button" className="mini" onClick={older}>Show older messages</button>}
           {starting && <div className="msg-info">Everyone in this knowledge base will read this thread. Its first line becomes its title.</div>}
           {read && !read.messages.length && <div className="msg-info">Nothing here yet. {general ? "Everyone on this server reads what you write here." : ""}</div>}
-          {read?.messages.map((m) => <Message key={m.id} m={m} mine={me?.ais} room={room} host={host} mayWrite={!!mayWrite} fail={setErr} blocked={look} answered={read.messages.some((x) => x.mine && x.agent && x.at > m.at)} />)}
+          {read?.messages.map((m, i) => <Fragment key={m.id}><DayLine at={newDay(read.messages, i, (x) => x.at)} /><Message m={m} mine={me?.ais} room={room} host={host} mayWrite={!!mayWrite} fail={setErr} blocked={look} answered={read.messages.some((x) => x.mine && x.agent && x.at > m.at)} /></Fragment>)}
           {read?.room.makesRoom && (
             <div className="msg-info" role="status">
               {read.room.makesRoom.includes("you") ? "Your oldest messages here" : "Your agent's oldest messages here"}{read.room.makesRoom.length > 1 ? ", and your agent's," : ""} make room for new ones. Keep what you still need somewhere else.{" "}
@@ -166,7 +166,7 @@ function Message({ m, mine, room, host, mayWrite, fail, answered, blocked }: { m
   );
   const from = !me && (
     <div className="room-from" style={{ "--person": `var(--person-${m.colour})` } as CSSProperties}>
-      <span className="person-dot" /><b>{who}</b>{m.left && <span className="room-tag" title="Whoever has this name now is somebody else">no longer here</span>}{m.discord && <span className="room-tag" title={m.is ? `Written in Discord by ${m.is.name}, whose account there is linked` : "Written in Discord, by somebody who isn't signed in here"}>{m.is ? `${m.is.name}, from Discord` : "from Discord"}</span>}{m.edited && <span className="muted">edited</span>}{m.agent && <span className="room-tag">agent · {m.agent.program}</span>}{m.ai && <span className="room-tag" title={`An AI of ${m.ai.of}'s: it answers with words alone`}>AI · {m.ai.model}</span>}<span className="muted" title={time}>{when(m.at)}</span>
+      <span className="person-dot" /><b>{who}</b>{m.left && <span className="room-tag" title="Whoever has this name now is somebody else">no longer here</span>}{m.discord && <span className="room-tag" title={m.is ? `Written in Discord by ${m.is.name}, whose account there is linked` : "Written in Discord, by somebody who isn't signed in here"}>{m.is ? `${m.is.name}, from Discord` : "from Discord"}</span>}{m.edited && <span className="muted">edited</span>}{m.agent && <span className="room-tag">agent · {m.agent.program}</span>}{m.ai && <span className="room-tag" title={`An AI of ${m.ai.of}'s: it answers with words alone`}>AI · {m.ai.model}</span>}
     </div>
   );
   if (m.removed) return <div>{from}<div className="msg-info">{me ? "You took this message back." : "Taken back."}</div></div>;
@@ -212,6 +212,7 @@ function Message({ m, mine, room, host, mayWrite, fail, answered, blocked }: { m
       {me ? <>{files}{text}</> : <>{quote}{text}{m.helpers?.length ? (
         <details className="tool" open={raw}><summary>✓ {m.helpers.length} helper{m.helpers.length === 1 ? "" : "s"} worked on this</summary>{m.helpers.map((h, i) => <div key={i}>{h}</div>)}</details>
       ) : null}{files}</>}
+      <WhenSaid at={m.at} />
       {m.reactions && (
         <div className="room-reactions">
           {m.reactions.map((x) => <button key={x.emoji} type="button" className={`chip${x.mine ? " on" : ""}`} aria-pressed={!!x.mine} disabled={!mayWrite} title={x.by.join(", ")} aria-label={`${x.emoji} ${x.by.join(", ")}`} onClick={() => pick(x.emoji)}>{x.emoji}{x.by.length > 1 ? ` ${x.by.length}` : ""}</button>)}

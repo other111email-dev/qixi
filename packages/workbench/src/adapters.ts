@@ -136,6 +136,8 @@ export interface SlashCommand {
 
 /** A saved exchange as the chat shows it: `design` / `item` / `place` say where it was asked (D0447; older ones don't). */
 export interface SavedExchange {
+  /** When the question was asked; older ones don't say. */
+  askedAt?: string;
   question: string;
   answer: string;
   /** The model that answered. */

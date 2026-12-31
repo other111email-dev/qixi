@@ -21,7 +21,7 @@ describe.skipIf(!wallWorks().ok)("the coding agents inside the wall", { timeout:
   for (const a of [codex, agy]) {
     it(`${a.ai}: is found, answers, uses Qixi's tools and goes on with a conversation`, async () => {
       const c = computer();
-      expect(await a.look(c)).toMatchObject({ state: "ready", version: a === codex ? "0.180.0" : "1.5.30" });
+      expect(await a.look(c)).toMatchObject({ state: "ready", version: a === codex ? "0.180.0" : "1.6.7" });
       const words = `--help; $(touch /tmp/x) "quoted" 牛郎`;
       const r = await ask(a, c, words, { conversation: "0199a213-81c0-7800-8aa1-000000000000" });
       expect(r.end).toEqual({ type: "done" });
@@ -247,6 +247,7 @@ describe.skipIf(!wallWorks().ok)("the coding agents inside the wall", { timeout:
 
   it("antigravity: a denied try goes on; a web search, or another MCP server, ends it", async () => {
     expect((await ask(agy, computer(), "denied")).end).toEqual({ type: "done" });
+    expect((await ask(agy, computer(), "steps")).end).toEqual({ type: "done" });
     expect((await ask(agy, computer(), "web")).end).toMatchObject({ kind: "failed", says: expect.stringContaining("search_web") });
     expect((await ask(agy, computer(), "other")).end).toMatchObject({ kind: "failed" });
     expect((await ask(agy, computer(), "signedout")).end).toMatchObject({ kind: "notSignedIn" });

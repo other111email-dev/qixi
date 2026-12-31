@@ -109,11 +109,19 @@ test("☰ lists past chats: reopen and continue, rename, delete, search; reopeni
   const designId = await setup(page);
   await ask(page, "What is the LED current?");
   await ask(page, "And the resistor power?");
+  // Each message says when it was written, the day once; the same after a reload.
+  const times = () => page.locator(".chat .msg-when").evaluateAll((l) => l.map((t) => (t as HTMLElement).dataset["when"]));
+  await expect.poll(async () => (await times()).length).toBe(4);
+  for (const t of await times()) expect(t).toMatch(/\d{1,2}.\d{2}/);
+  await expect(page.locator(".chat .chat-day")).toHaveText(["Today"]);
 
   // The chat window closed and reopened (a reload): the same chat, not a new one.
   await page.reload();
   await expect(page.locator(".conn-live")).toBeVisible();
   await expect(page.locator(".chat .msg-user .said-words")).toHaveText([holds("What is the LED current?"), holds("And the resistor power?")]);
+  expect(await times()).toHaveLength(4);
+  await expect(page.locator(".chat .chat-day")).toHaveText(["Today"]);
+  await page.screenshot({ path: `${process.env["ZHINU_SHOTS"] ?? "shots"}/chat-times.png` });
 
   // New chat: empty; the old one waits in ☰.
   await chatsButton(page).click();

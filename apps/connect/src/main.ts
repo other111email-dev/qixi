@@ -127,7 +127,7 @@ async function found(): Promise<boolean> {
       continue;
     }
     // Not even its version is asked: that would start it.
-    if (a === agy && !flags.includes(AGY_ANYWAY) && findProgram("agy", host)) {
+    if (a === agy && !flags.includes(AGY_ANYWAY) && !now?.ais.some((x) => x.ai === "antigravity") && findProgram("agy", host)) {
       say(`  Antigravity: there. ${AGY_OFF}`);
       continue;
     }

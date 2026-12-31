@@ -522,6 +522,10 @@ button.icon-round.primary { font-size: 15px; font-weight: 700; }
 .msg-ai { padding: 2px 2px; }
 /* Who said it, in one's own chat: the answer's model by name, one's own words by "You". */
 .msg-from, .chat-list > .msg-user::before { display: block; color: var(--muted); font-size: 11px; font-weight: 600; line-height: 1.4; } .chat-list > .msg-user::before { content: "You"; } .chat-list > .msg-note::before { content: "Note to yourself"; }
+/* When it was written: small, at the end of the words where there is room, else under them. Not in the slim talk over a page. */
+.msg-when { display: block; color: var(--muted); font-size: 11px; font-weight: 400; line-height: 1.4; white-space: nowrap; } .msg-when::before { content: attr(data-when); } .room-msg:not(.mine) > .msg-when, .msg-ai + .msg-when { padding: 0 2px; } .room-msg.mine > .msg-when { margin-top: -4px; }
+.chat-said { display: flow-root; } .chat-said > .msg-when { float: right; margin: 5px 0 -3px 10px; } .chat-day { justify-content: center; } .chat-day > span { font-weight: 600; }
+:root[data-phone]:not([data-phone-chat]) .phone-foot .msg-when { display: none; }
 .msg-note { background: transparent; border: 1px dashed var(--border); }
 .msg-from { padding: 0 2px; }
 .msg-info { color: var(--muted); font-style: italic; }

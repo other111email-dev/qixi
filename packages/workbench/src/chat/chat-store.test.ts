@@ -95,7 +95,7 @@ it("an answer that went on comes back once: its question, its steps, its card no
   expect(s.items.map((x) => x.kind)).toEqual(["user", "text", "user", "text"]);
   say({ type: "text", text: "Done" });
   say({ type: "done" });
-  expect(s.items.at(-1)).toEqual({ kind: "text", text: "Done", by: "" });
+  expect(s.items.at(-1)).toEqual({ kind: "text", text: "Done", by: "", at: expect.any(String) });
   expect(s.running).toBe(false);
 });
 
@@ -176,7 +176,7 @@ it("a program's answer stands under what it answers, before a question that is b
   store.onEvent(answer); // told twice, it stands there once
   expect(store.items).toEqual([
     { kind: "note", text: "which pin?", to: { ...to, state: "answered" } }, { kind: "note", text: "never mind" },
-    { kind: "program", text: "Pin 3", name: "Codex", call: "c1", of: "which pin?" }, { kind: "user", text: "and R1?" }, { kind: "text", text: "10k", by: "" },
+    { kind: "program", text: "Pin 3", name: "Codex", call: "c1", of: "which pin?", at: expect.any(String) }, { kind: "user", text: "and R1?" }, { kind: "text", text: "10k", by: "" },
   ]);
   expect(store.running).toBe(true);
   // Another AI that goes on gets the question to it, not the program's words.
@@ -191,7 +191,7 @@ it("a message that went to programs as well says so under its question, once, al
   live.onEvent(called);
   live.onEvent({ type: "text", text: "I am" });
   live.onEvent({ type: "program", call: "c1", state: "answered", answer: { name: "Codex", text: "Codex here" } });
-  const answer = { kind: "program", text: "Codex here", name: "Codex", call: "c1", of: "who are you?" };
+  const answer = { kind: "program", text: "Codex here", name: "Codex", call: "c1", of: "who are you?", at: expect.any(String) };
   expect(live.items.slice(2)).toMatchObject([{ kind: "user" }, line("answered"), answer, { kind: "text", text: "I am" }]);
   // Loaded in the middle of it: the saved chat has the line before the question, which comes after.
   const page = createChatStore();

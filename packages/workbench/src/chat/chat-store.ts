@@ -18,15 +18,16 @@ export type ShownAttachment = { title?: string; text?: string; src?: string; sav
 
 export type ChatItem =
   /** `called`: the AI it was put to with an @ (Q0450); `ai`: which one that is. `follows`: the same question, now to the next AI that it called. */
-  | { kind: "user"; text: string; called?: string; ai?: AiChoice; follows?: true; attachments?: ShownAttachment[] }
+  | { kind: "user"; text: string; called?: string; ai?: AiChoice; follows?: true; attachments?: ShownAttachment[]; /** When it was written. */ at?: string; /** Of one from before Qixi kept that: a time of the same talk, for its day alone. */ day?: string }
   /** To oneself: no AI got it. */
   /** `to`: it went to a program of the person's own (Q0490), and what became of it. */
-  | { kind: "note"; text: string; attachments?: ShownAttachment[]; to?: ToProgram }
+  | { kind: "note"; text: string; attachments?: ShownAttachment[]; to?: ToProgram; at?: string }
   /** That program's answer; `of`: how the message began that it answers. */
-  | { kind: "program"; text: string; name: string; call: string; of: string }
+  | { kind: "program"; text: string; name: string; call: string; of: string; at?: string }
   /** `actions`: buttons under a command's answer, drawn by the app (`renderActions`). */
   /** `by`: who wrote it, as the saved chat keeps it (`ChatExchange.model`); nobody: Qixi itself; "": not said yet. */
-  | { kind: "text"; text: string; actions?: unknown[]; by?: string }
+  /** `at`: when the answer was over; its last words have it. */
+  | { kind: "text"; text: string; actions?: unknown[]; by?: string; at?: string }
   | { kind: "tool"; id: string; name: string; args: unknown; result?: { text: string; isError: boolean } }
   /** `again`: the question to ask again, when the answer isn't whole (Qixi Q0250). `files`: pictures went with it, which it doesn't have any more. `begun`: part of it may be done, so it goes on instead. */
   | { kind: "info" | "error"; text: string; actions?: unknown[]; again?: Again; /** Also in a phone's small talk, which leaves plain notes out. */ shown?: true; /** Another model that goes on with this chat, at one tap (Qixi Q0210). */ goOn?: { model: string; name: string } }
@@ -55,17 +56,17 @@ export const newAsk = (): string => [...crypto.getRandomValues(new Uint8Array(16
 export const answered = (a: AskedNow): AskedNow => ({ id: a.id, raw: "", text: "", files: 0, there: true });
 
 /** A question in the talk. The next AI's of a message that calls several is that message again: with what went with it, and not shown twice. */
-export function askedItem(text: string, x: { called?: string; calledAi?: AiChoice; follows?: number }, files: readonly ShownAttachment[], before: readonly ChatItem[]): ChatItem {
+export function askedItem(text: string, x: { called?: string; calledAi?: AiChoice; follows?: number; at?: string; day?: string }, files: readonly ShownAttachment[], before: readonly ChatItem[]): ChatItem {
   const first = x.follows ? before.findLast((i) => i.kind === "user") : undefined, had = first?.kind === "user" ? first.attachments : files;
-  return { kind: "user", text, ...(x.called !== undefined ? { called: x.called } : {}), ...(x.calledAi ? { ai: x.calledAi } : {}), ...(first ? { follows: true as const } : {}), ...(had?.length ? { attachments: [...had] } : {}) };
+  return { kind: "user", text, ...(x.called !== undefined ? { called: x.called } : {}), ...(x.calledAi ? { ai: x.calledAi } : {}), ...(first ? { follows: true as const } : x.at ? { at: x.at } : x.day ? { day: x.day } : {}), ...(had?.length ? { attachments: [...had] } : {}) };
 }
 
 /** The talk with one more event of an answer in it. */
 const begins = (s: string): string => { const l = s.replace(/\s+/g, " ").trim(); return l.length > 60 ? `${l.slice(0, 59)}…` : l; };
 /** An answer of a program of the person's own, under the message it answers (Q0490). */
-export const programItem = (items: readonly ChatItem[], call: string, a: { name: string; text: string }): ChatItem => {
+export const programItem = (items: readonly ChatItem[], call: string, a: { name: string; text: string }, at?: string): ChatItem => {
   const q = items.find((x) => x.kind === "note" && x.to?.call === call);
-  return { kind: "program", text: a.text, name: a.name, call, of: q?.kind === "note" ? begins(q.text) : "" };
+  return { kind: "program", text: a.text, name: a.name, call, of: q?.kind === "note" ? begins(q.text) : "", ...(at ? { at } : {}) };
 };
 /** What became of a call of such a program. */
 export function withProgram(before: readonly ChatItem[], e: Extract<ChatEvent, { type: "program" }>, running: boolean): ChatItem[] {
@@ -80,8 +81,14 @@ export function withProgram(before: readonly ChatItem[], e: Extract<ChatEvent, {
   // To the question that is being answered itself (Q0510): under the lines that say whom it went to.
   const to = items.findIndex((x) => x.kind === "note" && x.to?.call === e.call);
   const under = at >= 0 && to > at ? items.findLastIndex((x) => x.kind === "note" && x.to?.beside === "question") + 1 : at;
-  items.splice(at < 0 ? items.length : under, 0, programItem(items, e.call, e.answer));
+  items.splice(at < 0 ? items.length : under, 0, programItem(items, e.call, e.answer, new Date().toISOString()));
   return items;
+}
+
+/** The answer is over: its last words get the time, as the saved chat has it. */
+function withTime(items: ChatItem[]): ChatItem[] {
+  const i = items.findLastIndex((x) => x.kind === "text" || x.kind === "user"), x = items[i];
+  return x?.kind === "text" && !x.at ? items.with(i, { ...x, at: new Date().toISOString() }) : items;
 }
 
 function withEvent(before: ChatItem[], e: ChatEvent): ChatItem[] {
@@ -324,7 +331,7 @@ export function createChatStore(o: { onCodes?: (codes: NonNullable<ChatAttachmen
       }
       if (e.type === "done") {
         if (store.asked?.there) store.asked = answered(store.asked);
-        store.set(store.running ? withAgain(store.items) : store.items, false);
+        store.set(store.running ? withAgain(withTime(store.items)) : store.items, false);
         return;
       }
       store.set(withEvent(store.items, e), store.running);

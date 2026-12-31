@@ -71,6 +71,8 @@ export interface Turn {
   /** Where it was asked (placeKey), for a page that comes with nothing chosen. */
   place: string | undefined;
   question: string;
+  /** When it was asked. */
+  at?: string;
   /** The AI it was put to with an @, as it was called (Q0450). */
   called?: string;
   calledAi?: AiChoice;
