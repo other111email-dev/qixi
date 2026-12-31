@@ -3,6 +3,8 @@
  * `fetch("/api/whoami")` in a small inline script, so the answer is there when the code connects and the first RPC
  * (`hello`) goes out one round trip sooner. The first connection takes that answer; later ones ask again.
  */
+import { kbAddress } from "@zhinu/core/kb-address";
+
 type Who = { name?: string } | undefined;
 
 export function whoami(): Promise<Who> {
@@ -12,5 +14,5 @@ export function whoami(): Promise<Who> {
     delete w.__qixiWho;
     return early.catch(() => undefined);
   }
-  return fetch("/api/whoami").then((r) => (r.ok ? (r.json() as Promise<{ name?: string }>) : undefined)).catch(() => undefined);
+  return fetch(kbAddress("/api/whoami")).then((r) => (r.ok ? (r.json() as Promise<{ name?: string }>) : undefined)).catch(() => undefined);
 }

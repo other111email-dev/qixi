@@ -7,12 +7,14 @@
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { clockAmpBoard, fillZones, gf180DemoLayout, orderKeyBetween, orderKeysBetween, LAYOUT_JSONL_SPEC, type Layout, layoutToLines, opampBoard, opampPlane, resolveRules, testLedBoard, topCell } from "@zhinu/board";
+import { fillZones, orderKeyBetween, orderKeysBetween, LAYOUT_JSONL_SPEC, type Layout, layoutToLines, resolveRules, topCell } from "@zhinu/board";
+import { clockAmpBoard, gf180DemoLayout, opampBoard, opampPlane, testLedBoard } from "@zhinu/board/testing";
 import { JSONL_FORMATS, jsonlSpecFor, mergeJsonl, readJsonl } from "@zhinu/kb";
 import { afterAll, describe, expect, it } from "vitest";
 import {
-  appendLayoutHistory, hasLayout, layoutProposalsPath, projectLayoutFromHeader, projectLayoutToHeader, readLayoutHistory, readLayoutPath, readLayoutProposals, readLayoutView, writeLayoutProposals, writeLayoutView,
+  appendLayoutHistory, hasLayout, layoutProposalsPath, projectLayoutFromHeader, projectLayoutToHeader, readLayoutHistory, readLayoutPath, readLayoutPathPours, readLayoutProposals, readLayoutView, writeLayoutProposals, writeLayoutView,
 } from "./layout-store.ts";
+import { poursForFab } from "./pour-state.ts";
 
 const tmps: string[] = [];
 const tmp = () => {
@@ -62,7 +64,7 @@ describe("layout.jsonl (D0483)", () => {
       for (const o of [...top.shapes, ...top.instances, ...(top.vias ?? []), ...(top.zones ?? []), ...(top.pins ?? []), ...(top.pads ?? [])]) expect(o.id).toBeTruthy();
       const text = read(join(view, "layout.jsonl"));
       const doc = readJsonl(text);
-      expect(doc.header).toMatchObject({ kind: "layout", schemaVersion: 8, unit: "nm", technology: { id: db.technology.id } });
+      expect(doc.header).toMatchObject({ kind: "layout", schemaVersion: 10, unit: "nm", technology: { id: db.technology.id } });
       expect(doc.objects.every((o) => !("fills" in o))).toBe(true);
       expect(doc.objects.map((o) => o.kind).filter((k) => ["track", "footprint"].includes(String(k)))).toEqual([]);
       const back = readLayoutView(view, { refill: false }).db!;
@@ -162,6 +164,49 @@ describe("layout.jsonl (D0483)", () => {
     expect(readLayoutView(view).notes.join(" ")).toMatch(/refilled 1 zone/);
   });
 
+  it("a pour that can't be filled is said, tried again at each reading, and not made without its copper", () => {
+    const view = join(tmp(), "views", "layout"), fills = join(view, "derived", "fills.json");
+    // Two outlines with edges of over 200 mm, 3 nm apart: too long for the arithmetic, so they don't join.
+    const near = [
+      [{ x: 19763125, y: -113744856 }, { x: 239797507, y: 41437680 }, { x: 201175494, y: 96200099 }, { x: -18858889, y: -58982438 }],
+      [{ x: 19763123, y: -113744859 }, { x: 203631916, y: 15931357 }, { x: 88465871, y: -24290633 }],
+    ];
+    const db = filledBoard();
+    topCell(db).zones!.push(...near.map((outline) => ({ net: "N", layers: ["F.Cu"], fills: [], outline })));
+    writeLayoutView(view, db);
+    rmSync(fills);
+    for (let k = 0; k < 2; k++) {
+      const r = readLayoutView(view);
+      expect(r.unfilled).toHaveLength(2);
+      expect(r.notes.join(" ")).toMatch(/couldn't be filled/);
+      expect(topCell(r.db!).zones!.map((z) => z.fills.length > 0)).toEqual([true, false, false]);
+      expect(Object.keys(JSON.parse(read(fills)).fills)).toHaveLength(1);
+      // Saved after some other edit: still not taken as a pour without copper.
+      writeLayoutView(view, r.db!);
+    }
+    expect(() => readLayoutPath(view)).toThrow(/copper would be missing.*Zone 2/s);
+  });
+
+  it("a pour filled while reading makes old the one that kept clear of what was there before (batch 47 item 4)", () => {
+    const view = join(tmp(), "views", "layout"), fills = join(view, "derived", "fills.json");
+    const db = filledBoard(), zones = topCell(db).zones!, gnd = zones[0]!;
+    const xs = gnd.outline!.map((p) => p.x), ys = gnd.outline!.map((p) => p.y);
+    const at = (v: number[], f: number) => Math.round(Math.min(...v) + f * (Math.max(...v) - Math.min(...v)));
+    const [x0, x1, y0, y1] = [at(xs, 0.3), at(xs, 0.7), at(ys, 0.3), at(ys, 0.7)];
+    // VCC, above GND and inside it, couldn't be filled when GND was: GND runs all over it, and only GND was kept.
+    zones.push({ id: "zvcc", net: "VCC", layers: [...gnd.layers], fills: [], priority: (gnd.priority ?? 0) + 1, outline: [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }] });
+    writeLayoutView(view, db, { pours: (d) => Object.fromEntries(topCell(d).zones!.map((z) => [z.id!, z.id === "zvcc" ? "failed" as const : "current" as const])) });
+    const f = JSON.parse(read(fills));
+    writeFileSync(fills, JSON.stringify({ ...f, fills: Object.fromEntries(Object.entries(f.fills).filter(([k]) => !k.startsWith("zvcc:"))) }));
+    // Now it fills.
+    for (let k = 0; k < 2; k++) {
+      const r = readLayoutPathPours(view), z = topCell(r.db).zones!;
+      expect(z.at(-1)!.fills.length).toBeGreaterThan(0);
+      expect(r.pours).toMatchObject({ zvcc: "read", [z[0]!.id!]: "old" });
+      expect(() => poursForFab(r.db, r.pours)).toThrow(/Zone 1 .*older than the layout/);
+    }
+  });
+
   it("library footprints nobody changed live in the cache; anything else is a cell line in the file (review: lost on clone)", () => {
     const view = join(tmp(), "views", "layout");
     const db = clockAmpBoard();
@@ -217,8 +262,11 @@ describe("layout.jsonl (D0483)", () => {
     const text = read(f);
     writeFileSync(f, text.replace('"unit":"nm"', '"unit":"pm"'));
     expect(() => readLayoutView(view)).toThrow(/unit "pm".*refused rather than misread/);
-    writeFileSync(f, text.replace('"schemaVersion":8', '"schemaVersion":9'));
-    expect(() => readLayoutView(view)).toThrow(/schema version 9/);
+    writeFileSync(f, text.replace('"schemaVersion":10', '"schemaVersion":11'));
+    expect(() => readLayoutView(view)).toThrow(/schema version 11/);
+    // Version 8 (before blocks, D0541) reads as it is.
+    writeFileSync(f, text.replace('"schemaVersion":10', '"schemaVersion":8'));
+    expect(() => readLayoutView(view)).not.toThrow();
     writeFileSync(f, `${text}{"id":"zz-1","kind":"bondwire","at":{"x":0,"y":0}}\n`);
     expect(() => readLayoutView(view)).toThrow(/kind "bondwire"/);
     writeFileSync(f, `${text}{"id":"zz-conflict","kind":"conflict","about":"s-00001","fields":[],"at":"2026-12-06T00:00:00Z"}\n`);

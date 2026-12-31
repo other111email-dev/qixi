@@ -13,6 +13,7 @@
  * - `bomCsvOf`: Export BOM… CSV, the same file as today's BOM (`bomCsv`, unfitted parts out) for a Build config.
  */
 import { bomCsv, refRanges } from "./bom.ts";
+import { numberOf } from "./bought-as.ts";
 import { applyRow, AS_DRAWN, type CellRowsTable, defaultRow, pickRow } from "./cell-table.ts";
 import { sheetInstances } from "./connectivity.ts";
 import { strNumCmp } from "./erc.ts";
@@ -37,9 +38,6 @@ export interface ConfigPart {
   config?: string;
   inBom: boolean;
 }
-
-/** The MPN a part carries (D0104's field names, first found). */
-export const mpnOf = (f: Record<string, string>) => f["MPN"] ?? f["Manufacturer_Part_Number"] ?? f["MPN1"] ?? "";
 
 const libName = (libId: string) => libId.split(":").pop() ?? libId;
 
@@ -81,7 +79,7 @@ function partsOf(p: Project): Map<string, ConfigPart> {
         fitted: !s.dnp,
         value: s.fields["Value"] ?? "",
         footprint: s.fields["Footprint"] ?? "",
-        mpn: mpnOf(s.fields),
+        mpn: numberOf(s.fields, "mpn") ?? "",
         part: s.fields[ITEM_FIELD] || libName(s.libId),
         inBom: s.inBom,
       });
@@ -228,7 +226,23 @@ export const isSimulationOnly = (t: CellRowsTable | null | undefined, config: st
 export function bomCsvOf(p: Project, t: CellRowsTable | null | undefined, config?: string): string {
   if (isSimulationOnly(t, config)) throw new Error(`${config} is Simulation only: it has no BOM to export (Export BOM… and the release check refuse it)`);
   if (!t || !t.rows.length || isAsDrawn(config)) return bomCsv(p);
-  return bomCsv(applyRow(p, t, config).project, { excludeDnp: true });
+  const r = applyRow(p, t, config);
+  return bomCsv(r.project, { excludeDnp: true, configs: r.partConfigs });
+}
+
+/** What to check before ordering a config: part numbers that may not be the config's part or were left out, and changes that reach more parts than it names. Empty for As drawn. */
+export function configChecks(p: Project, t: CellRowsTable | null | undefined, config?: string): string[] {
+  if (!t || !t.rows.length || isAsDrawn(config)) return [];
+  return applyRow(p, t, config).checks;
+}
+
+/** What to check, short enough for one line of a window: the first few and how many more; nothing to check: empty. */
+export const checksLine = (checks: readonly string[], most = 3): string => (checks.length ? `Check before ordering: ${checks.slice(0, most).join("; ")}${checks.length > most ? ` and ${checks.length - most} more` : ""}` : "");
+
+/** The checks as a text file to go beside a BOM's CSV, which has no place for them; undefined when there is nothing to check. */
+export function checksText(name: string, config: string, checks: readonly string[]): string | undefined {
+  if (!checks.length) return undefined;
+  return [`${name}, config ${config}: check before ordering`, "", ...checks.map((c) => `- ${c}`), ""].join("\n");
 }
 
 /** "R7", "H1-H4": a line's designators as KiCad writes them. */

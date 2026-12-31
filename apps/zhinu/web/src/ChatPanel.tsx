@@ -4,17 +4,19 @@
  * connected through MCP: it can look at the design and show things on the
  * schematic. Optional: everything else works without it (D0009).
  */
-import type { ChatStatus, SessionClient, SpokenWord, VoiceStatus } from "@zhinu/core";
+import { findSymbols, type RoomAbout, type SessionClient, type SpokenWord, type Symbology, type VoiceStatus } from "@zhinu/core";
 import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useZhinu } from "./context.tsx";
 import { mainLayoutWindow, openWindows } from "./cell-scope.tsx";
 import { pillsInWords } from "./find-pills.ts";
 import { can } from "./role.ts";
-import { beginTalk, CameraCapture, Chat, isOwner, OwnersChat, type ChatItem, deliverRelease, finishTalk, Markdown, MicButton, talkAutoSend, ModelSettingsForm, type ShownAttachment, type SlashCommand, touchScreen, useAttachmentSrc, useTalkKey, useVoice, useWebcam } from "@qixi/workbench";
+import { boxText, TOGETHER, AiChoiceList, ownerPicks, aiName, cantAnswer, CHOOSE, noAiWords, looksOnly, phoneLayout, beginTalk, CameraCapture, Chat, isOwner, useChatAi, useNoSpeech, type ChatItem, deliverRelease, finishTalk, Markdown, MicButton, useClearTalk, plainError, talkAutoSend, ModelSettingsForm, type ShownAttachment, type SlashCommand, touchScreen, useAttachmentSrc, useTalkKey, useVoice, voiceFailed, useWebcam } from "@qixi/workbench";
 import { EDIT_ACTIONS, type EditAction, type Keymap, type ReleaseCells, releaseCellsFor, showCombo, STEP_CARD_RE, subjectTitle } from "@zhinu/core";
-import { CameraScan, UnitChip } from "./unit/UnitChip.tsx";
-import { unitCodeOf } from "./unit/chat-scan.ts";
+import { UnitChip } from "./unit/UnitChip.tsx";
+import { cameraUnit, unitCodeOf } from "./unit/chat-scan.ts";
 import { voiceCommand } from "./voice.ts";
+import { amongOthers, GUIDES, guideWalkthrough, REAL_ID } from "@zhinu/core";
+import { playReal } from "./make-real.tsx";
 import { commandName, runChatCommand } from "./chat-commands.ts";
 import { type ChatAction, type ChatCard, runUnitCommand, UNIT_COMMANDS, UNIT_HELP } from "./chat-unit-commands.ts";
 import { ChatCardView } from "./chat-cards.tsx";
@@ -27,20 +29,31 @@ import { unitStore } from "./unit/store.ts";
 import { useInspected } from "./inspect.ts";
 import { MarkedPhoto, markedImage, type PhotoMark } from "./PhotoMarks.tsx";
 import { askInChat, askStore, chipOf, type ChatRef, refAttachment } from "./ask-about.tsx";
+import { showOnSchematic } from "./show.ts";
 import { chatStore as store, zhinuChatHost, zhinuChatInk } from "./chat-host.ts";
 
 /** The first thing a person sees in the chat: no model needed, so it works offline (D0035). */
 
-function welcome(km: Keymap, voice = false, needsModel = false): string {
+/** `server`: signed in on a Qixi elsewhere, whose folders aren't this person's. */
+function welcome(km: Keymap, voice = false, needsModel = false, o: { noAi?: string | undefined; looks?: boolean; server?: boolean } = {}): string {
   const k = (a: EditAction) => (km[a].length ? km[a].map((c) => `**${showCombo(c)}**`).join(" / ") : "*(no key)*");
+  // Somebody invited to look (Q0079): nothing here offers them an edit.
+  if (o.looks)
+    return [
+      "**Welcome to Zhinü.** You're here to look: open anything, and ask. You can't change the designs.",
+      "",
+      touchScreen ? "- tap to select · one finger to pan · pinch to zoom" : `- click to select · drag empty paper to pan · scroll to zoom · ${k("help")} all keys`,
+      "- type **/why** (everything known about the selection), **/play** (walkthroughs), **/help**: no AI needed",
+      ...(o.noAi ? ["", o.noAi] : ["", "Or ask: *“what does this circuit do?”*, *“why is R3 10k?”*"]),
+    ].join("\n");
   // Phones and tablets: no keyboard, so the schematic shows an edit toolbar instead (D0050).
   if (touchScreen)
     return [
-      "**Welcome to Zhinü.** Edit with the toolbar above the schematic, or ask me anything.",
+      `**Welcome to Zhinü.** Edit with the ${phoneLayout() ? "tools under **Select** at the bottom" : "toolbar above the schematic"}, or ask me anything.`,
       "",
       "- tap to select · one finger to pan · pinch to zoom",
       "- **＋ Part** · **Wire** · **Label** · **⚠ Check** (electrical rules)",
-      ...(needsModel ? ["", "**To chat with me, first choose a model:** tap the model under the message box. The toolbar works without one."] : []),
+      ...(needsModel ? ["", `**To chat with me, first choose a model:** ${phoneLayout() ? "press ☰, then **Your account**" : `click **${CHOOSE}** under the message box`}. The toolbar works without one.`] : o.noAi ? ["", o.noAi] : []),
       "",
       "I can also do edits for you: *“add a 10k pull-up on R3”*, *“check the design”*, *“export this to KiCad”*.",
       "",
@@ -55,11 +68,11 @@ function welcome(km: Keymap, voice = false, needsModel = false): string {
     "- type **/check** (ready to release?), **/why** (everything known about the selection), **/play** (walkthroughs), **/help**: no model needed (to ask the model something starting with “/”, start with **//**)",
     ...(voice ? [`- 🎤 hold ${k("talk")} and talk: *“rotate”*, *“undo”*, or anything you'd type here`] : []),
     "",
-    ...(needsModel ? ["", "**To chat with me, first choose a model:** click the model under the message box (a local model, Claude Code, or Anthropic). The keys above work without one."] : []),
+    ...(needsModel ? ["", "**To chat with me, first choose a model:** click the AI's name under the message box. The keys above work without one."] : o.noAi ? ["", o.noAi] : []),
     "",
     "Forgot a key, or want different ones? Just ask: *“how do I draw a wire?”*, *“make wire Ctrl+W”*. I can also do edits for you: *“add a 10k pull-up on R3”*, *“start a new cell called preamp”*, *“export this to KiCad”*.",
     "",
-    `**From other tools:** drop KiCad or Altium files (or a netlist from OrCAD, PADS, Virtuoso…) on the window, pick **Add a cell…** → **Import from another tool** (in the Workspace or a window's cell list; ${k("importFrom")}), or ask me: *“import the Altium project in ~/Downloads/board”*. **Export for another tool** (${k("exportFor")}) goes the other way.`,
+    `**From other tools:** drop KiCad or Altium files (or a netlist from OrCAD, PADS, Virtuoso…) on the window, ${o.server ? "or " : ""}pick **Add a cell…** → **Import from another tool** (in the Workspace or a window's cell list; ${k("importFrom")})${o.server ? "" : ", or ask me: *“import the Altium project in ~/Downloads/board”*"}. **Export for another tool** (${k("exportFor")}) goes the other way.`,
   ].join("\n");
 }
 
@@ -81,44 +94,32 @@ const toast = (detail: string) => window.dispatchEvent(new CustomEvent("zhinu-to
  * marks, live cards, reference chips, and its slash commands as plugins (schematic, unit and phone).
  */
 export function ChatPanel() {
-  const client = useZhinu().src.client;
-  return client && !isOwner(client) ? <OwnersChat client={client} /> : <OwnerChatPanel />;
-}
-
-function OwnerChatPanel() {
   const z = useZhinu();
   const { src, keymap } = z;
   const client = src.client;
   const selection = useInspected();
   const items = useSyncExternalStore(store.subscribe, () => store.items);
-  const [status, setStatus] = useState<ChatStatus>();
-  const [settings, setSettings] = useState(false);
   const [error, setError] = useState<string>();
   // The person's own images (D0144) and the camera (technicians on phones).
   const [camera, setCamera] = useState(false);
   // "Scan with camera" in the + menu (D0444): reads a traveler's code and sets the unit.
-  const [scanCam, setScanCam] = useState(false);
   const webcam = useWebcam();
   /** Asked the first time images or voice would leave the computer (D0144, D0145). */
   const [ask, setAsk] = useState<{ what: "images" | "voice"; host: string; label: string; then: () => void }>();
 
-  useEffect(() => {
-    if (!client) return;
-    client
-      .call("chat.status", {})
-      .then((s) => {
-        setStatus(s);
-      })
-      .catch((e: Error) => setError(e.message));
-  }, [client]);
+  // Whose AI answers (Q0080): this computer's own for an owner, unless they chose another; else what the picker says.
+  const ai = useChatAi(client, (e) => setError(plainError(e))), { status, setStatus, mine, open: settings, setOpen: setSettings } = ai;
 
   // ---------- Voice (D0036): hold the talk key (Space) or tap 🎤 ----------
   const voice = useVoice(client);
+  useClearTalk(z.prefs?.clearTalk);
   const [voiceOk, setVoiceOk] = useState<VoiceStatus>();
   useEffect(() => {
     if (client) void client.call("voice.status", {}).then(setVoiceOk).catch(() => setVoiceOk(undefined));
   }, [client]);
-  const sendRef = useRef<(t: string, spoken: boolean) => Promise<void>>(undefined);
+  const sendRef = useRef<(t: string, spoken: boolean) => Promise<unknown>>(undefined);
+  /** The chips that went with the last message, for when it comes back unsent. */
+  const chips = useRef<ChatRef[]>([]);
   const commandRef = useRef<(t: string, spoken?: boolean) => Promise<void>>(undefined);
   const heard = (said: string) => {
     const t = said.trim();
@@ -149,9 +150,7 @@ function OwnerChatPanel() {
         words: heard,
         say: (t) => store.set([...store.items, { kind: "info", text: t }]),
       });
-    }, (e: Error) => {
-      store.set([...store.items, { kind: "error", text: `Voice: ${e.message}` }], false);
-    });
+    }, (e: Error) => voiceFailed(store, e));
   const finishVoice = () => releaseWith(voice.stop);
   // Browser tests (dev server only): hold and release the talk key with scripted words, no microphone or transcriber.
   const releaseLive = useRef(releaseWith);
@@ -162,8 +161,10 @@ function OwnerChatPanel() {
     w.qixiTalkTest = { start: () => beginTalk(async () => undefined), release: (text: string, words?: SpokenWord[]) => releaseLive.current(async () => ({ text, ...(words ? { words } : {}) })) };
     return () => void delete w.qixiTalkTest;
   }, []);
+  const noSpeech = useNoSpeech(client, voiceOk, keymap.talk);
   const startVoice = (): Promise<void> => {
     const v = voiceOk;
+    if (noSpeech.device) return Promise.resolve(noSpeech.tell());
     if (v && !v.available) {
       store.set([...store.items, { kind: "info", text: `🎤 ${v.error ?? "Voice is off."} ${v.hint ?? ""}`.trim() }]);
       return Promise.resolve();
@@ -226,7 +227,7 @@ function OwnerChatPanel() {
       if (!project) return { error: "Open a cell first." };
       let systemError: string | undefined;
       const systemProblems = /^\/check/i.test(t.trim()) && z.has("system") && client
-        ? await client.call("system.netlist", {}).then((r) => r.netlist.problems, (e: unknown) => ((systemError = e instanceof Error ? e.message : String(e)), []))
+        ? await client.call("system.netlist", {}).then((r) => r.netlist.problems, (e: unknown) => ((systemError = plainError(e)), []))
         : [];
       // The workspace cells of bound parts, for /check's unverified-part rule (D0215); without a server, the other rules only.
       const releaseCells: ReleaseCells | undefined = /^\/check/i.test(t.trim()) && client
@@ -235,9 +236,14 @@ function OwnerChatPanel() {
       // Placed parts on masked points, for /check (D0389).
       const masked = /^\/check/i.test(t.trim()) && client ? await client.call("masks.check", {}).then((r) => r.parts, () => []) : [];
       const extraHelp = z.has("units") ? UNIT_HELP.filter((l) => z.has("bringup") || !l.includes("/bringup")) : ["- `/usage` how often you used each command (counted on this machine only)"];
-      const r = runChatCommand(t, { project, netlist: z.netlist, selection, systemProblems, ...(systemError ? { systemError } : {}), ...(releaseCells ? { releaseCells } : {}), ...(masked.length ? { masked } : {}), extraHelp, refs });
+      const example = /^\/(play|walkthrough)/i.test(t.trim()) && client ? await client.call("examples.of", {}).then((x) => GUIDES[x.example ?? ""], () => undefined) : undefined;
+      // A walkthrough made just before /play: the server's answer above came after it, but `project` is from before the question (batch 51 item 4).
+      const now = (/^\/(play|walkthrough)/i.test(t.trim()) && (await z.src.latest())) || project;
+      const guide = example && guideWalkthrough(example, now);
+      const r = runChatCommand(t, { project: now, ...(guide ? { guide } : {}), netlist: z.netlist, selection, systemProblems, ...(systemError ? { systemError } : {}), ...(releaseCells ? { releaseCells } : {}), ...(masked.length ? { masked } : {}), extraHelp, refs });
       if (r.reply) ctx.say({ kind: r.error ? "error" : "text", text: r.reply });
-      if (r.play) z.setPlaying({ id: r.play, step: 0 });
+      if (r.play === REAL_ID) playReal(client, z.setPlaying);
+      else if (r.play) z.setPlaying({ id: r.play, step: 0 });
       if (!r.commands?.length) return;
       if (!client) return { error: "That changes the cell, which needs the session server." };
       try {
@@ -246,16 +252,45 @@ function OwnerChatPanel() {
         ctx.say({ kind: "info", text: r.done ?? "Done." });
         return;
       } catch (e) {
-        return { error: (e as Error).message };
+        return { error: plainError(e) };
       }
     },
   };
   const commands: SlashCommand[] = [...[...UNIT_COMMANDS].map(unitCommand), phone, schematic];
 
-  const cfg = status?.config;
+  const owner = isOwner(client);
+  const picked = mine && mine.choice !== "computer" ? mine : undefined;
+  const cfg = owner && !picked ? status?.config : undefined;
+  const aiReady = picked ? picked.ready : !!cfg && (!!cfg.model || cfg.provider !== "openai-compatible");
   const live = useRef({ commands, status: { ready: false } as { model?: string; ready: boolean } });
-  live.current = { commands, status: { ...(cfg?.model ? { model: cfg.model } : {}), ready: !!cfg && (!!cfg.model || cfg.provider !== "openai-compatible") } };
-  const host = useMemo(() => (client ? zhinuChatHost(client, live) : undefined), [client]);
+  live.current = { commands, status: { ...(cfg?.model ? { model: cfg.model } : {}), ready: aiReady } };
+  // Shared rooms (Qixi Q0122): what a thread is about, shown and taken from here.
+  const roomsOn = z.has("rooms"), wanted = useRef<RoomAbout>(undefined);
+  const where = useRef({ src, project: z.project, selection });
+  where.current = { src, project: z.project, selection };
+  const showWanted = () => {
+    const a = wanted.current, { src: s, project } = where.current;
+    if (!a || s.designId !== a.cell || !project) return;
+    wanted.current = undefined;
+    const part = a.part ? findSymbols(project, a.part)[0] : undefined;
+    if (part) showOnSchematic({ type: "symbol", id: part.id });
+    else if (a.net) showOnSchematic({ type: "net", name: a.net });
+  };
+  // Its cell had to open first.
+  useEffect(showWanted, [src.designId, z.project]);
+  const host = useMemo(() => (client ? zhinuChatHost(client, live, roomsOn ? {
+    show: (a) => (where.current.src.designs.some((d) => d.id === a.cell) ? () => {
+      wanted.current = a;
+      window.dispatchEvent(new CustomEvent("zhinu-open-cell-front", { detail: { cell: a.cell } }));
+      showWanted();
+    } : undefined),
+    here: () => {
+      const { src: s, project, selection: sel } = where.current;
+      if (!s.designId || !project) return undefined;
+      const label = s.designs.find((d) => d.id === s.designId)?.label ?? s.designId;
+      return { cell: s.designId, label, ...(sel?.type === "symbol" || sel?.type === "pin" ? { part: subjectTitle(project, { type: "symbol", id: sel.id }) } : sel?.type === "net" ? { net: sel.name } : {}) };
+    },
+  } : undefined) : undefined), [client, roomsOn]);
 
   if (src.mode !== "live" || !client || !host) {
     return (
@@ -282,8 +317,10 @@ function OwnerChatPanel() {
     }
     a.then();
   };
-  const who = cfg ? (cfg.provider === "claude-code" ? `${cfg.model || "claude-opus-5-5"} · Claude Code` : cfg.provider === "anthropic" ? `${cfg.model || "claude-opus-5-5"} · cloud` : cfg.model ? `${cfg.model} · ${/localhost|127\.0\.0\.1/.test(cfg.baseUrl ?? "") ? "local" : "remote"}` : "no model chosen") : "…";
+  const who = picked ? aiName(picked) : cfg ? (cfg.provider === "claude-code" ? `${cfg.model || "claude-opus-5-5"} · Claude Code` : cfg.provider === "anthropic" ? `${cfg.model || "claude-opus-5-5"} · cloud` : cfg.model ? `${cfg.model} · ${/localhost|127\.0\.0\.1/.test(cfg.baseUrl ?? "") ? "local" : "remote"}` : CHOOSE) : ai.missing !== undefined ? CHOOSE : "…";
 
+  /** The serial of a unit that the knowledge base knows by this code. */
+  const unitLookup: UnitLookup | undefined = z.has("units") ? (t) => client.call("units.scan", { raw: t }).then((r) => (r.resolution.found ? r.resolution.serial : undefined)) : undefined;
   return (
     <Chat
       store={store}
@@ -293,8 +330,10 @@ function OwnerChatPanel() {
       historyKey={src.designId ? "zhinu" : undefined}
       historyNote="Above: this chat so far (saved in the knowledge base's chat/ folder). Asking goes on with it; ☰ has your other chats and New chat."
       {...(src.me?.id ? { person: src.me.id } : {})}
-      welcome={welcome(keymap, !!voiceOk?.available, !!status && !status.config.model && status.config.provider === "openai-compatible")}
-      hideWelcome={settings}
+      welcome={welcome(keymap, !!voiceOk?.available, owner && !picked && !!status && !status.config.model && status.config.provider === "openai-compatible", { noAi: noAiWords(mine), looks: looksOnly(client), server: amongOthers(client?.hello.access) })}
+      // The tour in this chat (Q0127), once an AI can answer.
+      welcomeActions={aiReady ? [{ label: "Show me round", ask: "Start the Qixi tour" } satisfies ChatAction] : []}
+      hideWelcome={owner && settings}
       commandsReady={!!z.project}
       sendRef={sendRef}
       commandRef={commandRef}
@@ -302,7 +341,7 @@ function OwnerChatPanel() {
       clearError={() => setError(undefined)}
       onStop={() => void client.call("chat.stop", {})}
       onModelText={(escaped) => {
-        if (escaped) void client.call("chat.commandUsage", { used: "//" }).catch(() => undefined);
+        if (escaped && owner) void client.call("chat.commandUsage", { used: "//" }).catch(() => undefined);
       }}
       beforeSend={(_t, _spoken, pending, again) => {
         // The person's own images to a cloud model: asked once per host (D0144).
@@ -313,7 +352,8 @@ function OwnerChatPanel() {
         }
         return true;
       }}
-      extraAttachments={(t) => askStore.take(t).map(refAttachment)}
+      extraAttachments={(t) => (chips.current = askStore.take(t)).map(refAttachment)}
+      onNotSent={() => askStore.add(chips.current)}
       sendFailed={(e, _t, _spoken, attachments, again) => {
         const m = /^CONSENT_NEEDED (images|voice) (\S+):/.exec(e.message);
         if (!m) return false;
@@ -344,8 +384,10 @@ function OwnerChatPanel() {
           <PhotoWithMarks key={i} client={client} src={photoSrc(all, (it.args as { image: string }).image)!} id={(it.args as { image: string }).image} marks={(it.args as { marks: PhotoMark[] }).marks ?? []} canFile={z.has("units")} />
         ) : undefined
       }
+      model={{ label: who, answers: aiReady, short: ai.short, instead: ai.instead, goOn: ai.goOn, open: settings, onClick: () => setSettings((s) => !s), title: owner ? "The model and the agent's identity in the cell's history. Click for the model settings." : "Which AI answers here. Click to choose." }}
       agentChanges={{ mode: z.prefs.agentEdits ?? "direct", set: (mode) => z.setPrefs({ agentEdits: mode }) }}
-      model={{ label: who, open: settings, onClick: () => setSettings((s) => !s), title: "The model and the agent's identity in the cell's history. Click for the model settings." }}
+      claudeCodeUsual={z.prefs.claudeCodeMode}
+      whoseAi={mine?.choice}
       effort={cfg && cfg.provider !== "openai-compatible" ? cfg.effort : undefined}
       // ☰ and "Chat · <design>" are in the window's bar (D0446); the row under it only for the Unit chip, while set.
       head={<UnitChip client={client} />}
@@ -364,17 +406,15 @@ function OwnerChatPanel() {
         // A unit code typed or scanned into the chat sets the unit (D0444): plain code, no model.
         const raw = await unitCodeOf(text, how, {
           modelReady: live.current.status.ready,
-          lookup: z.has("units") ? (t) => client.call("units.scan", { raw: t }).then((r) => (r.resolution.found ? r.resolution.serial : undefined)) : undefined,
+          lookup: unitLookup,
         });
         if (!raw) return undefined;
         await unitStore.scan(raw, how.scanned ? "wedge" : "typed");
-        const ctx = unitStore.ctx;
-        if (unitStore.error || !ctx) return [{ kind: "error", text: `Unit: ${unitStore.error ?? "not found"}` }];
-        return [{ kind: "info", text: `Unit on the bench: ${ctx.unit.serial}${ctx.unit.revision ? ` rev ${ctx.unit.revision}` : ""}${ctx.warnings.length ? ` (⚠ ${ctx.warnings[0]})` : ""}. The chat knows it now; the Unit chip above has the details.` }];
+        return [unitSaid()];
       }}
-      plusItems={[{ label: "Scan with camera", title: "Read a traveler's barcode or QR code with the camera; sets the unit on the bench", run: () => setScanCam(true) }]}
-      aboveList={settings && (
-        <div className="chat-settings">
+      aboveList={settings && (!owner ? <AiChoiceList client={client} ai={ai} /> : <>
+        <AiChoiceList client={client} ai={ai} />
+        {(!mine || !ownerPicks(mine)) && <div className="chat-settings">
           <ModelSettingsForm
             client={client}
             canChange={can(client, "admin")}
@@ -388,8 +428,8 @@ function OwnerChatPanel() {
             onCancel={() => setSettings(false)}
           />
           <p className="muted">Also in Settings → Chat and models.</p>
-        </div>
-      )}
+        </div>}
+      </>)}
       belowAttachments={
         <>
           {ask && (
@@ -403,16 +443,15 @@ function OwnerChatPanel() {
               </div>
             </div>
           )}
-          {camera && <CameraCapture onClose={() => setCamera(false)} onDone={(shots) => void store.addImages(shots, "camera")} />}
-          {scanCam && <CameraScan onClose={() => setScanCam(false)} />}
+          {camera && <CameraCapture onClose={() => setCamera(false)} fit={TOGETHER - store.pending.length} onDone={(shots) => void store.addImages(shots, "camera")} onVideo={store.addVideo} onScan={(t, s) => void scanned(t, s, unitLookup)} scanHint={owner ? "A unit's code sets the unit on the bench; anything else goes into your message." : "What it says goes into your message."} />}
         </>
       }
-      aboveInput={<RefChips />}
+      aboveInput={<><RefChips />{noSpeech.note}</>}
       {...(webcam || touchScreen ? { onCamera: () => setCamera(true) } : {})}
-      placeholder={cfg?.model || cfg?.provider !== "openai-compatible" ? "Ask about the cell, or /help…  (Enter to send, Shift+Enter for a new line)" : "Choose a model first (click the model under this box), or type /help for commands that need none"}
+      placeholder={(status || ai.missing !== undefined ? cantAnswer(mine, aiReady, "Commands (/help)") : undefined) ?? "Ask about the cell, or /help…  (Enter to send, Shift+Enter for a new line)"}
       inputExtra={
         <>
-          {voiceOk && <MicButton state={voice.state} status={voiceOk} talkKeys={keymap.talk.map(showCombo).join("/")} onStart={() => void startVoice()} onFinish={() => void finishVoice()} />}
+          <MicButton onPhone={z.prefs?.phoneMic} state={voice.state} status={voiceOk} dictation={noSpeech.device} talkKeys={keymap.talk.map(showCombo).join("/")} onStart={() => void startVoice()} onFinish={() => void finishVoice()} />
         </>
       }
     />
@@ -472,11 +511,27 @@ const thumbs = new Map<string, Promise<string>>();
 const loadSaved = (client: SessionClient, path: string): Promise<string> => {
   let p = thumbs.get(path);
   if (!p) thumbs.set(path, (p = client.call("chat.attachment", { path }).then((r) => `data:${r.mediaType};base64,${r.data}`)));
-  p.catch(() => thumbs.delete(path));
+  // A video isn't kept for another look: it is megabytes.
+  p.then((d) => d.startsWith("data:video/") && thumbs.delete(path), () => thumbs.delete(path));
   return p;
 };
 /** Saved thumbnails for one connection (stable, so a thumbnail is fetched once). */
 const loaders = new WeakMap<SessionClient, (path: string) => Promise<string>>();
+/** What the chat says once a code was looked up. */
+function unitSaid(): { kind: "info" | "error"; text: string; shown: true } {
+  const ctx = unitStore.ctx;
+  if (unitStore.error || !ctx) return { kind: "error", text: `Unit: ${unitStore.error ?? "not found"}`, shown: true };
+  return { kind: "info", text: `Unit on the bench: ${ctx.unit.serial}${ctx.unit.revision ? ` rev ${ctx.unit.revision}` : ""}${ctx.warnings.length ? ` (⚠ ${ctx.warnings[0]})` : ""}. The chat knows it now; the Unit chip above has the details.`, shown: true };
+}
+/** A code that the camera read (Q0390): a unit's sets the unit, any other's words go into the box, also when the unit can't be set. Nothing is opened or sent by it. */
+async function scanned(text: string, symbology: Symbology | undefined, lookup: UnitLookup | undefined): Promise<void> {
+  const raw = await cameraUnit(text, lookup);
+  if (raw) await unitStore.scan(raw, "camera", symbology);
+  if (!raw || unitStore.error) return boxText.add(text);
+  store.set([...store.items, unitSaid()]);
+}
+type UnitLookup = (raw: string) => Promise<string | undefined>;
+
 const loaderFor = (client: SessionClient) => {
   let f = loaders.get(client);
   if (!f) loaders.set(client, (f = (path: string) => loadSaved(client, path)));

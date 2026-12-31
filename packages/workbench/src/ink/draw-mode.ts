@@ -58,13 +58,13 @@ export interface DrawTarget {
 
 let on = false;
 /**
- * Which Draw is on (Qixi Q0030): `global`, the top bar's Draw and its key, makes flat strokes everywhere, also over
- * Niulang's 3D window (kept with that view's camera); `faces`, the 3D window's own Ink tool, lies strokes on the
- * part's faces there (Niulang D0220, unchanged). D (the app's `ink` key) is always the global one, whatever window has
- * the focus, and turns either off (Qixi Q0035); while drawing, Shift+D (`drawFaces`) switches between the two.
+ * What a stroke started on Niulang's 3D window becomes (Qixi Q0088; Ben, 2026-12-26: "have any stroke that starts on 3d
+ * window be 3d"): `in3d`, whichever Draw it is, it is read into the model (Niulang D0220) and turns with it; `flat`,
+ * asked for with Shift+D or the Ink bar's Flat, it stays 2D at its camera, until Draw goes off or it is switched back.
+ * Elsewhere every stroke is flat, whatever this says.
  */
-export type DrawScope = "global" | "faces";
-let scope: DrawScope = "global";
+export type DrawScope = "in3d" | "flat";
+let scope: DrawScope = "in3d";
 const fns = new Set<() => void>();
 const emit = () => fns.forEach((f) => f());
 
@@ -75,24 +75,24 @@ export const drawMode = {
   get scope(): DrawScope {
     return scope;
   },
-  /** On or off; turning it on says which Draw (default the global one). */
-  set(v: boolean, as: DrawScope = "global") {
+  /** On or off; turning it on starts in 3D unless said otherwise. */
+  set(v: boolean, as: DrawScope = "in3d") {
     if (v === on && (!v || as === scope)) return;
     on = v;
     if (v) scope = as;
     emit();
   },
-  toggle(as: DrawScope = "global") {
+  toggle(as: DrawScope = "in3d") {
     drawMode.set(!on, as);
   },
   /**
-   * Shift+D while drawing, or the Ink bar's Flat / On the faces (Qixi Q0035): switch between the global Draw (flat) and
-   * the 3D window's own Ink (on the faces). Only where a 3D window is shown (`has3d`); elsewhere every stroke is flat
-   * anyway, so it does nothing and says why. Returns the scope now, or a reason it didn't switch.
+   * Shift+D while drawing, or the Ink bar's In 3D / Flat (Qixi Q0035, Q0088): the next strokes started on a 3D window
+   * flat, or in 3D again. Only where a 3D window is shown (`has3d`); elsewhere every stroke is flat anyway, so it does
+   * nothing and says why. Returns the scope now, or a reason it didn't switch.
    */
-  switchFaces(has3d: boolean, to?: DrawScope): DrawScope | { why: string } {
-    if (!has3d) return { why: "On the faces works over a 3D window: open one (every stroke elsewhere is flat)" };
-    const next = to ?? (on && scope === "faces" ? "global" : "faces");
+  switchFlat(has3d: boolean, to?: DrawScope): DrawScope | { why: string } {
+    if (!has3d) return { why: "In 3D or flat is for a 3D window: open one (every stroke elsewhere is flat)" };
+    const next = to ?? (on && scope === "flat" ? "in3d" : "flat");
     drawMode.set(true, next);
     return next;
   },
@@ -102,8 +102,8 @@ export const drawMode = {
   },
 };
 
-/** Which Draw is on (re-renders when it changes). */
-export const useDrawScope = () => useSyncExternalStore(drawMode.subscribe, () => scope, () => "global" as DrawScope);
+/** In 3D or flat (re-renders when it changes). */
+export const useDrawScope = () => useSyncExternalStore(drawMode.subscribe, () => scope, () => "in3d" as DrawScope);
 
 /** Is draw mode on (re-renders when it changes). */
 export const useDrawing = () => useSyncExternalStore(drawMode.subscribe, () => on, () => false);

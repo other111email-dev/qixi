@@ -9,11 +9,11 @@ import { expect, test } from "@playwright/test";
 test("Files: close the window, press Files, both tabs back on the last one; one dock window", async ({ page }) => {
   await page.goto("/?design=fixture/rc_filter");
   await expect(page.locator(".conn-live")).toBeVisible({ timeout: 30_000 });
-  await expect(page.locator('.app[data-design="fixture/rc_filter"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.app:is([data-design="fixture/rc_filter"], [data-design="rc_filter"])')).toBeVisible({ timeout: 15_000 });
   const tabs = page.getByRole("tablist", { name: "Workspace and Files" });
   await expect(tabs.getByRole("tab")).toHaveText(["Workspace", "Files"]);
-  // Files in front at first (D0299).
-  await expect(tabs.getByRole("tab", { name: "Files" })).toHaveAttribute("aria-selected", "true");
+  // The Workspace in front at first (batch 50; Files until then, D0299).
+  await expect(tabs.getByRole("tab", { name: "Workspace" })).toHaveAttribute("aria-selected", "true");
   const win = page.locator(".dv-groupview", { has: tabs });
   await expect(win.locator(".dv-tab")).toHaveCount(1);
   await tabs.getByRole("tab", { name: "Workspace" }).click();

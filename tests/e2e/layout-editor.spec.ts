@@ -5,6 +5,7 @@
  * command (/) finds Rotate with its key, an agent's placement shows on the proposals card and Ctrl+Enter keeps it,
  * the key strip under the schematic too.
  */
+import { expectCell } from "./cell-id.ts";
 import { expect, type Page, test } from "@playwright/test";
 import { type Actor, connectSession } from "@zhinu/core";
 import { addonsOn, offReason } from "./features.ts";
@@ -51,7 +52,7 @@ test("place ecc83 by schematic, drag, rotate, flip, and keep an agent's proposal
   await me.call("cell.open", { id: DESIGN });
   await page.goto(`/?design=${encodeURIComponent(DESIGN)}`);
   await expect(page.locator(".conn-live")).toBeVisible({ timeout: 60_000 });
-  await expect(page.locator(`.app[data-design="${DESIGN}"]`)).toBeVisible({ timeout: 30_000 });
+  await expectCell(page, DESIGN, 30_000);
 
   // The schematic's strip: words + keys, Ben's list.
   const schStrip = page.locator(".schematic .key-strip");

@@ -37,7 +37,7 @@ test("an agent's Verilog-A crystal: checks pass, its AC sweep in the Plot tab on
 
   await page.goto("/?design=fixture/sim_veriloga");
   await expect(page.locator(".conn-live")).toBeVisible();
-  await expect(page.locator('.app[data-design="fixture/sim_veriloga"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.app:is([data-design="fixture/sim_veriloga"], [data-design="sim_veriloga"])')).toBeVisible({ timeout: 15_000 });
   const { run } = await c.call("sim.run", { sim: "xtal", analysis: { kind: "ac", sweep: "lin", points: 2001, start: "15.993Meg", stop: "16.003Meg" } });
   expect(run.error).toBeUndefined();
   expect(run.models.find((m) => m.ref === "Y1")?.source).toBe("library");

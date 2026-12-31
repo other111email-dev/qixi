@@ -21,7 +21,7 @@ export const KICAD_LIBRARY_TITLE = "KiCad 9";
 
 /** How to get KiCad's libraries where they're missing (Q0041, D0523): Qixi Setup ships them, so mostly a source checkout. */
 export const kicadLibrariesHowTo = (kind: "symbol" | "footprint"): string =>
-  `Qixi Setup brings KiCad's libraries with it (if they have gone missing, run Setup again); in a source checkout, run node scripts/fetch-kicad-libraries.mjs (a 23 MB download) and restart. A KiCad 9 install is used too (or set KICAD9_${kind.toUpperCase()}_DIR to its ${kind}s folder; when that is set, only that folder is looked at).`;
+  `Qixi Setup brings KiCad's libraries with it: if they have gone missing, run Setup again. On a Qixi server, whoever runs it adds them (the guide to setting up a server says how; from source too). A KiCad 9 install is used too (or set KICAD9_${kind.toUpperCase()}_DIR to its ${kind}s folder; when that is set, only that folder is looked at).`;
 
 /**
  * The stack as used (D0335): KiCad's library comes after the design's own libraries and the

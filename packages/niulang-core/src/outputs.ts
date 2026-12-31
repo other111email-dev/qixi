@@ -150,15 +150,15 @@ export function eigenSym(a: readonly (readonly number[])[]): Vec3 {
 const fmt = (n: number, digits = 4) => (Math.abs(n) >= 1e5 || (Math.abs(n) < 1e-3 && n !== 0) ? n.toExponential(digits - 1) : `${+n.toPrecision(digits + 2)}`);
 
 /** Mass properties in words (for agents and the part card). */
-export function massText(name: string, m: MassProps, material?: string): string {
+export function massText(name: string, m: Pick<MassProps, "volume" | "centre"> & Partial<MassProps>, material?: string): string {
   const unit = m.mass !== undefined ? "g·mm²" : "mm⁵ (per unit density)";
   const I = m.inertia;
   const lines = [
-    `${name}: volume ${fmt(m.volume)} mm³ (${fmt(m.volume / 1000)} cm³), surface ${fmt(m.area)} mm²`,
+    `${name}: volume ${fmt(m.volume)} mm³ (${fmt(m.volume / 1000)} cm³)${m.area !== undefined ? `, surface ${fmt(m.area)} mm²` : ""}`,
     m.mass !== undefined ? `mass ${fmt(m.mass)} g${material ? ` (${material}, ${fmt(m.density!, 3)} g/cm³)` : ` (${fmt(m.density!, 3)} g/cm³)`}` : "mass: no material set (give one: niulang_params material, e.g. PLA, aluminium, steel)",
     `centre of mass (${m.centre.map((x) => fmt(x)).join(", ")}) mm`,
-    `inertia about the centre of mass, ${unit}: Ixx ${fmt(I[0][0])}, Iyy ${fmt(I[1][1])}, Izz ${fmt(I[2][2])}, Ixy ${fmt(I[0][1])}, Ixz ${fmt(I[0][2])}, Iyz ${fmt(I[1][2])}; principal ${m.principal.map((x) => fmt(x)).join(", ")}`,
-  ];
+    I && m.principal && `inertia about the centre of mass, ${unit}: Ixx ${fmt(I[0][0])}, Iyy ${fmt(I[1][1])}, Izz ${fmt(I[2][2])}, Ixy ${fmt(I[0][1])}, Ixz ${fmt(I[0][2])}, Iyz ${fmt(I[1][2])}; principal ${m.principal.map((x) => fmt(x)).join(", ")}`,
+  ].filter((x) => typeof x === "string");
   if (m.parts?.length) lines.push(`parts: ${m.parts.map((p) => `${p.name} ${fmt(p.volume)} mm³${p.mass !== undefined ? ` ${fmt(p.mass)} g` : ""}`).join("; ")}`);
   return lines.join("\n");
 }

@@ -3,8 +3,11 @@
  * `params.*`, `mass.get` and `export.*` commands. A parameter change writes the table through `write` (provenance,
  * Zhinü D0016), then the features whose expressions now give other numbers, then rebuilds their bodies.
  */
+import { tslotBody } from "./tslot.ts";
 import { configViewPath, writeConfigurations } from "./configs.ts";
+import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFile, mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { exactOnly, meshMass, oneMesh,
   applyExprs,
@@ -19,12 +22,14 @@ import { exactOnly, meshMass, oneMesh,
   exprWords,
   flattenOutline,
   type MassAnswer,
-  type MassPart,
+  type MassPart, type MassResult,
   massText,
   MATERIALS,
   materialKey,
   colourOf,
   generalTolerance,
+  Making,
+  makingWords,
   colourNames,
   parseColour,
   mergeColouredSteps,
@@ -52,6 +57,8 @@ import { exactOnly, meshMass, oneMesh,
   write3mf,
   writeFaceDxf,
   writeStl,
+  bomText,
+  partsCsv,
   cellExportPath,
   cellFilePath,
 } from "@niulang/core";
@@ -70,10 +77,14 @@ export interface OutputsContext {
   write(path: string, node: Record<string, unknown>, by: string): Promise<unknown>;
   ensureCollection(path: string): void;
   engine(): Promise<Engine>;
+  /** An assembly's parts list, or a part as its one line, with what was left out in words (Niulang 0254). */
+  parts(item: string): Promise<{ bom: NonNullable<AssemblyView["bom"]>; notes: string[] }>;
   recompute(body: string, by: string): Promise<{ result?: { status: string; volume?: number }; text: string }>;
   assembly(item: string): Promise<AssemblyView>;
   touch?(rel: string): void;
   isAgent?(by: string): boolean;
+  /** Throws in words when a part can't be made that way (Niulang 0250). */
+  checkMaking?(m: Making): unknown;
   /** Sketches whose bound dimensions moved were written (Niulang D0196): bring their followers along; the bodies built on them. */
   sketchesMoved?(ids: string[], by: string): Promise<Set<string>>;
 }
@@ -82,6 +93,33 @@ const node = (x: unknown) => x as Record<string, unknown>;
 const slug = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "x";
 /** Replace a name as a whole word in an expression. */
 const renameIn = (expr: string, from: string, to: string) => expr.replace(new RegExp(`(?<![A-Za-z0-9_])${from}(?![A-Za-z0-9_])`, "g"), to);
+
+/** Load a body's STEP into the engine, run `f` on it, release it. */
+async function withShape<T>(root: string, e: Engine, step: string, by: string, f: (shape: string) => Promise<T>): Promise<T> {
+  const text = readFileSync(join(root, step), "utf8");
+  const { shape } = await e.call("load", { step: text }, { by, label: `load ${step}` });
+  try { return await f(shape); } finally { await e.call("release", { shapes: [shape] }).catch(() => undefined); }
+}
+
+/** What bodies weigh, for `mass.get` and Motion (Niulang 0258): each file's shape is weighed once. */
+export function weigher(ctx: { root: string; engine(): Promise<Engine> }, d: NiulangData) {
+  const cache = new Map<string, MassResult>();
+  const shapeOf = async (step: string, by: string): Promise<MassResult> => {
+    const m = [...d.bodies.values()].find((b) => b.step === step)?.value;
+    if (!m?.mesh) { const e = await ctx.engine(); return withShape(ctx.root, e, step, by, (shape) => e.call("mass", { shape }, { label: `mass of ${step}` })); }
+    // A mesh (Niulang 0242): from its triangles, which must close.
+    const r = await readStep(join(ctx.root, step));
+    if (!r.about?.closed) throw new Error(`${m.title} is a mesh that isn't closed (${openWords(r.about)}): it encloses no volume, so it has no mass or centre`);
+    return meshMass(oneMesh(r.meshes));
+  };
+  return async (b: { name: string; body: string; step: string; item: string }, by: string): Promise<{ props?: MassResult; material?: ReturnType<typeof densityOf>; note?: string; /** A T-slot bar: its volume is the maker's, this much of the drawn one; its inertia is still the drawn one's. */ scale?: number }> => {
+    const bar = tslotBody(d, b.body), material = densityOf(d.params.get(b.item)?.value ?? emptyTable(b.item));
+    if (bar && !bar.scale) return { note: `${b.name} isn't counted: ${bar.words}` };
+    const drawn = cache.get(b.step) ?? (await shapeOf(b.step, by));
+    cache.set(b.step, drawn);
+    return { props: bar?.scale ? { ...drawn, volume: drawn.volume * bar.scale } : drawn, ...(material ? { material } : {}), ...(bar ? { note: `${b.name}: volume and mass ${bar.words}`, scale: bar.scale! } : {}) };
+  };
+}
 
 export function outputsCommands(ctx: OutputsContext) {
   function itemOf(d: NiulangData, item: string) {
@@ -126,7 +164,7 @@ export function outputsCommands(ctx: OutputsContext) {
     const hex = colourOf(t);
     const title = (id: string) => d.features.get(id)?.value.title ?? (d.sketches.get(id) ? `sketch ${d.sketches.get(id)!.value.title}` : id);
     const lines = [
-      `Parameters of ${item}${t.active ? `, configuration "${t.active}"` : ""}${t.configurations.length ? ` (configurations: ${t.configurations.map((c) => c.name).join(", ")})` : ""}${mat ? `; material ${mat.words}, ${mat.density} g/cm³` : "; no material set"}${hex ? `; exported ${hex}${t.colour ? "" : " (the material's usual colour)"}` : ""}${t.generalTolerance ? `; unless noted: ${t.generalTolerance}` : ""}:`,
+      `Parameters of ${item}${t.active ? `, configuration "${t.active}"` : ""}${t.configurations.length ? ` (configurations: ${t.configurations.map((c) => c.name).join(", ")})` : ""}${mat ? `; material ${mat.words}, ${mat.density} g/cm³` : "; no material set"}${t.making ? `; ${makingWords(t.making)}${t.making.technology ? ` by the limits of ${t.making.technology}` : ""}` : ""}${hex ? `; exported ${hex}${t.colour ? "" : " (the material's usual colour)"}` : ""}${t.generalTolerance ? `; unless noted: ${t.generalTolerance}` : ""}:`,
       ...(parameters.length ? parameters.map((p) => `  ${p.name} = ${p.using}${p.error ? ` ✗ ${p.error}` : p.using.replace(/\s/g, "") === p.text.replace(/\s/g, "") ? "" : ` → ${p.text}`}${p.using !== p.expr ? ` (own value ${p.expr})` : ""}${p.usedBy.length ? `; used by ${p.usedBy.map(title).join(", ")}` : ""}${p.note ? ` (${p.note})` : ""}`) : ["  none yet"]),
       ...feats.filter((f) => f.value.exprs && Object.keys(f.value.exprs).length).map((f) => `  ${f.value.title}: ${exprWords(f.value.exprs, node(f.value))}`),
       ...sketches.map((x) => `  sketch ${x.value.title} (${x.value.id}): ${sketchExprWords(x.value)}`),
@@ -229,6 +267,14 @@ export function outputsCommands(ctx: OutputsContext) {
       if (p.generalTolerance === null) delete t.generalTolerance;
       else t.generalTolerance = generalTolerance(p.generalTolerance);
     }
+    if (p.making !== undefined) {
+      if (p.making === null) delete t.making;
+      else {
+        const m = Making.parse(p.making);
+        ctx.checkMaking?.(m);
+        t.making = m;
+      }
+    }
     if (p.density !== undefined) { if (p.density === null) delete t.density; else t.density = p.density; }
     t = ParamTable.parse({ ...t, id: paramTableId(item), kind: "parameters", item });
 
@@ -318,43 +364,34 @@ export function outputsCommands(ctx: OutputsContext) {
     return { title: it.value.title, left: leftOutWords(twice, all.map((b) => b.value.id)), bodies: own.map((b) => ({ name: b.value.title, body: b.value.id, step: b.step, item: it.value.id })) };
   }
 
-  /** Load a body's STEP into the engine, run `f` on it, release it. */
-  async function withShape<T>(e: Engine, step: string, by: string, f: (shape: string) => Promise<T>): Promise<T> {
-    const text = readFileSync(join(ctx.root, step), "utf8");
-    const { shape } = await e.call("load", { step: text }, { by, label: `load ${step}` });
-    try { return await f(shape); } finally { await e.call("release", { shapes: [shape] }).catch(() => undefined); }
-  }
-
   const mass: H<"mass.get"> = async ({ item, body, material, density }) => {
     const { data: d } = await ctx.open();
     const { title, bodies, left } = await placedBodies(d, item, body);
-    let e: Engine | undefined;
     const parts: MassPart[] = [];
     const override = material ? densityOf({ material: materialKey(material) ?? material, ...(density !== undefined ? { density } : {}) }) : density !== undefined ? { density, words: "custom", source: "given" } : undefined;
     if (material && !override) throw new Error(`no material "${material}" known (known: ${Object.values(MATERIALS).map((m) => m.words).join(", ")}); give its density instead`);
     const materials = new Set<string>();
-    const cache = new Map<string, Awaited<ReturnType<typeof massOf>>>();
-    const massOf = async (step: string) => {
-      const m = [...d.bodies.values()].find((b) => b.step === step)?.value;
-      if (!m?.mesh) return massOfShape(step);
-      // A mesh (Niulang 0242): from its triangles, which must close.
-      const r = await readStep(join(ctx.root, step));
-      if (!r.about?.closed) throw new Error(`${m.title} is a mesh that isn't closed (${openWords(r.about)}): it encloses no volume, so it has no mass or centre`);
-      return meshMass(oneMesh(r.meshes));
-    };
-    const massOfShape = async (step: string) => withShape((e ??= await ctx.engine()), step, "mass", (shape) => e!.call("mass", { shape }, { label: `mass of ${step}` }));
+    const weigh = weigher(ctx, d);
+    // T-slot bars are drawn simplified (Niulang 0254): their volume is the maker's cross-section, or they aren't counted.
+    const notes: string[] = [];
+    let scaled = false;
     for (const b of bodies) {
-      const props = cache.get(b.step) ?? (await massOf(b.step));
-      cache.set(b.step, props);
-      const m = override ?? densityOf(tableOf(d, b.item));
+      const w = await weigh(b, "mass");
+      if (w.note) notes.push(w.note);
+      if (!w.props) continue;
+      scaled ||= !!w.scale;
+      const m = override ?? w.material;
       if (m) materials.add(m.words);
-      parts.push({ name: b.name, props, ...(m ? { density: m.density } : {}), ...(b.transform ? { transform: b.transform } : {}) });
+      parts.push({ name: b.name, props: w.props, ...(m ? { density: m.density } : {}), ...(b.transform ? { transform: b.transform } : {}) });
     }
-    const m = combineMass(parts);
+    if (scaled) notes.push("Surface and inertia aren't given: they would come from the simplified shape");
+    if (!parts.length) return { ...(left?.length ? { left } : {}), notes, ...(item ? { item } : {}), ...(body ? { body } : {}), text: `${title}: mass not given.\n${notes.join(". ")}.` };
+    const { area, inertia, principal, ...sum } = combineMass(parts);
+    const m = scaled ? sum : { ...sum, area, inertia, principal };
     const words = materials.size ? [...materials].join(" + ") : undefined;
     const missing = parts.filter((x) => x.density === undefined).map((x) => x.name);
-    const text = massText(title, m, words) + (missing.length && missing.length < parts.length ? `\n(no material on ${missing.join(", ")}: mass not given)` : "") + (left?.length ? `\n${left.join(". ")}.` : "");
-    return { ...m, ...(left?.length ? { left } : {}), ...(item ? { item } : {}), ...(body ? { body } : {}), ...(words ? { material: words } : {}), text };
+    const text = massText(title, m, words) + (missing.length && missing.length < parts.length ? `\n(no material on ${missing.join(", ")}: mass not given)` : "") + (left?.length ? `\n${left.join(". ")}.` : "") + (notes.length ? `\n${notes.join(". ")}.` : "");
+    return { ...m, ...(left?.length ? { left } : {}), ...(notes.length ? { notes } : {}), ...(item ? { item } : {}), ...(body ? { body } : {}), ...(words ? { material: words } : {}), text };
   };
 
   // ── exports ──
@@ -373,6 +410,35 @@ export function outputsCommands(ctx: OutputsContext) {
     writeFileSync(join(ctx.root, rel), bytes);
   }
 
+  /** How finely a body is cut into triangles for printing: 0.01 mm chord or 0.1% of its size, whichever is bigger; 0.2 rad
+   * (FITTED: slicers like Cura see facets above ~0.05 mm on small round parts). */
+  const fineOf = (e: Engine | undefined, deflection?: number) => async (shape: string) => {
+    const pr = await e!.call("props", { shape });
+    const size = Math.max(...[0, 1, 2].map((k) => pr.bbox[1][k]! - pr.bbox[0][k]!));
+    return { linearDeflection: deflection ?? Math.max(0.01, size * 0.001), angularDeflection: 0.2 };
+  };
+  type Placed = Awaited<ReturnType<typeof placedBodies>>["bodies"];
+  /** Each body's triangles, by its STEP or mesh file. */
+  async function meshesOf(d: NiulangData, bodies: Placed, e: Engine | undefined, by: string, deflection?: number): Promise<Map<string, Mesh>> {
+    const meshes = new Map<string, Mesh>(), fine = fineOf(e, deflection);
+    for (const b of bodies) {
+      if (meshes.has(b.step)) continue;
+      // A mesh goes out as it came in (Niulang 0242): its own triangles, moved to where its part is.
+      if (d.bodies.get(b.body)?.value.mesh) { meshes.set(b.step, oneMesh((await readStep(join(ctx.root, b.step))).meshes)); continue; }
+      meshes.set(b.step, await withShape(ctx.root, e!, b.step, by, async (shape) => e!.call("tessellate", { shape, ...(await fine(shape)) }, { by, label: `mesh of ${b.step}` })));
+    }
+    return meshes;
+  }
+  /** A part as it goes to a slicer (Qixi Q0094): the same triangles as its STL, nothing written. */
+  async function forSlicer(item: string, by: string): Promise<{ title: string; parts: PlacedMesh[]; up?: [number, number, number]; left?: string[] }> {
+    const { data: d } = await ctx.open(), it = itemOf(d, item);
+    if (it.value.cellKind === "assembly") throw new Error(`${it.value.title} is an assembly: slice its parts one by one`);
+    const { title, bodies, left } = await placedBodies(d, it.value.id);
+    const e = bodies.every((b) => d.bodies.get(b.body)?.value.mesh) ? undefined : await ctx.engine();
+    const meshes = await meshesOf(d, bodies, e, by), up = tableOf(d, it.value.id).making?.up;
+    return { title, parts: bodies.map((b) => ({ name: b.name, mesh: meshes.get(b.step)!, ...(b.transform ? { transform: b.transform } : {}) })), ...(up ? { up: [...up] as [number, number, number] } : {}), ...(left?.length ? { left } : {}) };
+  }
+
   const exportMesh: H<"export.mesh"> = async ({ item, format, out, deflection, by }) => {
     const { data: d } = await ctx.open();
     const it = itemOf(d, item);
@@ -386,11 +452,7 @@ export function outputsCommands(ctx: OutputsContext) {
     const coloursOf = (b: { body: string }) => bodyColoursOf(d, b.body);
     const colourOfBody = (b: { item: string; body: string }) => { const c = coloursOf(b); return c.body ?? c.part ?? c.material ?? colourOf(tableOf(d, b.item)); };
     const refsOf = (body: string) => [...d.refs.values()].filter((r) => r.value.body === body).map((r) => r.value);
-    const fine = async (shape: string) => {
-      const pr = await e!.call("props", { shape });
-      const size = Math.max(...[0, 1, 2].map((k) => pr.bbox[1][k]! - pr.bbox[0][k]!));
-      return { linearDeflection: deflection ?? Math.max(0.01, size * 0.001), angularDeflection: 0.2 };
-    };
+    const fine = fineOf(e, deflection);
     /** Each face's colour in the engine's face order, or undefined when no face has its own (Niulang D0227). */
     const faceColours = (b: { body: string }, mesh: Mesh) => { const c = coloursOf(b); return c.refs.length ? faceColoursOf(mesh, refsOf(b.body), c) : undefined; };
     if (format === "step") {
@@ -398,7 +460,7 @@ export function outputsCommands(ctx: OutputsContext) {
       // the assembly puts it, colour.ts merges and paints them.
       const parts: StepPart[] = [];
       for (const b of bodies) {
-        const { step, faces } = await withShape(e!, b.step, by, async (shape) => {
+        const { step, faces } = await withShape(ctx.root, e!, b.step, by, async (shape) => {
           const step = (await e!.call("exportStep", { shape, ...(b.transform ? { transform: b.transform } : {}) }, { by, label: `STEP of ${b.step}` })).step;
           // Faces in the engine's order (the same shape's mesh), for a style per face (D0227).
           const faces = coloursOf(b).refs.length ? faceColours(b, await e!.call("tessellate", { shape, ...(await fine(shape)) }, { by, label: `faces of ${b.step}` })) : undefined;
@@ -416,15 +478,7 @@ export function outputsCommands(ctx: OutputsContext) {
       const skipped = styling.filter((x) => x.skipped).map((x) => `${x.name}: faces not coloured one by one (${x.skipped})`);
       return { file: rel, format, bytes: text.length, triangles: 0, text: `Wrote ${rel}: STEP of ${title}, ${bodies.length} bod${bodies.length === 1 ? "y" : "ies"} as ${bodies.length} named product${bodies.length === 1 ? "" : "s"}, ${coloured ? `${coloured} coloured${coloured < parts.length ? ` (${parts.length - coloured} with no material or colour set)` : ""}` : "no colours (set a material or a colour with niulang_params)"}${styledFaces ? `, ${styledFaces} face${styledFaces === 1 ? "" : "s"} in their own colours` : ""}, ${(text.length / 1024).toFixed(1)} KB, millimetres.${skipped.length ? ` ${skipped.join("; ")}.` : ""}${without}` };
     }
-    const meshes = new Map<string, Mesh>();
-    // Fine enough to print: 0.01 mm chord or 0.1% of the part's size, whichever is bigger; 0.2 rad (FITTED: slicers
-    // like Cura see facets above ~0.05 mm on small round parts).
-    for (const b of bodies) {
-      if (meshes.has(b.step)) continue;
-      // A mesh goes out as it came in (Niulang 0242): its own triangles, moved to where its part is.
-      if (isMesh(b)) { meshes.set(b.step, oneMesh((await readStep(join(ctx.root, b.step))).meshes)); continue; }
-      meshes.set(b.step, await withShape(e!, b.step, by, async (shape) => e!.call("tessellate", { shape, ...(await fine(shape)) }, { by, label: `mesh of ${b.step}` })));
-    }
+    const meshes = await meshesOf(d, bodies, e, by, deflection);
     const placed: PlacedMesh[] = bodies.map((b) => ({ name: b.name, mesh: meshes.get(b.step)!, ...(b.transform ? { transform: b.transform } : {}) }));
     const triangles = placed.reduce((s, p) => s + p.mesh.index.length / 3, 0);
     const rel = outPath(d, it.value.id, out, it.value.id, format);
@@ -449,7 +503,7 @@ export function outputsCommands(ctx: OutputsContext) {
     if (!b) throw new Error(`${r.value.name} is on ${r.value.body}, which has no STEP yet`);
     exactOnly(b.value, "a DXF of a face");
     const e = await ctx.engine();
-    const o = await withShape(e, b.step, by, (shape) => e.call("faceOutline", { shape, faces: r.value.faces }, { by, label: `outline of ${r.value.name}` }));
+    const o = await withShape(ctx.root, e, b.step, by, (shape) => e.call("faceOutline", { shape, faces: r.value.faces }, { by, label: `outline of ${r.value.name}` }));
     const wires = flattenOutline(o);
     const text = writeFaceDxf(wires, `Niulang: ${r.value.name} of ${b.value.title}, mm, seen from outside the face`);
     const item = b.item ?? d.trees.get(r.value.body)?.item ?? "";
@@ -460,7 +514,36 @@ export function outputsCommands(ctx: OutputsContext) {
     return { file: rel, format: "dxf", bytes: text.length, entities, text: `Wrote ${rel}: DXF of ${r.value.name} (${+o.area.toFixed(2)} mm²), outline ${wires[0]?.length ?? 0} edge${wires[0]?.length === 1 ? "" : "s"}${holes ? ` and ${holes} hole${holes === 1 ? "" : "s"} or cut-out${holes === 1 ? "" : "s"}` : ""}, ${entities} entities, millimetres, seen from outside the face.` };
   };
 
-  return { "params.get": get, "params.set": set, "mass.get": mass, "export.mesh": exportMesh, "export.dxf": exportDxf } satisfies { [M in keyof Methods]?: H<M> };
+  /** The parts list as CSV (Niulang 0254): an assembly's as assembly.get answers it, a part's as one line of its own. */
+  const exportParts: H<"export.parts"> = async ({ item, out, write = true }) => {
+    const { data: d } = await ctx.open();
+    const it = itemOf(d, item), id = it.value.id, title = it.value.title;
+    const { bom, notes } = await ctx.parts(id);
+    const csv = partsCsv(bom.lines);
+    const rel = write ? outPath(d, id, out, `${id}-parts`, "csv") : undefined;
+    if (rel) save(rel, `\uFEFF${csv}`); // with a byte order mark, so a spreadsheet reads × and ° right
+    return { item: id, title, ...bom, ...(rel ? { file: rel } : {}), csv, text: [`${title}. ${bomText(bom)}`, ...notes, ...(rel ? [`Wrote ${rel} (CSV).`] : [])].join(" ") };
+  };
+
+  const handlers = { "export.parts": exportParts, "params.get": get, "params.set": set, "mass.get": mass, "export.mesh": exportMesh, "export.dxf": exportDxf } satisfies { [M in keyof Methods]?: H<M> };
+  /** A mark of what forSlicer gives: each body's file as it is, and the way up. */
+  async function sliceMark(item: string): Promise<string> {
+    const { data: d } = await ctx.open(), it = itemOf(d, item), h = createHash("sha256");
+    const { bodies } = await placedBodies(d, it.value.id);
+    for (const b of bodies) h.update(`\n${b.body}\n`).update(await readFile(join(ctx.root, b.step)).catch(() => "not there"));
+    return h.update(JSON.stringify(tableOf(d, it.value.id).making?.up ?? null)).digest("hex").slice(0, 16);
+  }
+
+  /** A slice's G-code beside the part's other exports, by its own name. */
+  async function keepSlice(item: string, name: string, from: string): Promise<string> {
+    const { data: d } = await ctx.open(), it = itemOf(d, item), rel = cellExportPath(it.dir, "3d", name);
+    ctx.touch?.(rel);
+    await mkdir(join(ctx.root, rel, ".."), { recursive: true });
+    await copyFile(from, join(ctx.root, rel));
+    return rel;
+  }
+
+  return { handlers, forSlicer, sliceMark, keepSlice };
 }
 
 type ParamsSetAnswerRow = { body: string; status: string; volume?: number; text: string };

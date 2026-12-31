@@ -3,6 +3,7 @@
  * D0156's old default (d8); Find a cell… at the Workspace's top and the Add a cell form (d9); the grid background,
  * off by default, per view in Settings › Display (d15). Mockup M1 §1 mark 4 and §2.
  */
+import { byCell, cellIdRe } from "./cell-id.ts";
 import { expect, type Page, test } from "@playwright/test";
 import { type Actor, connectSession } from "@zhinu/core";
 import { restoreWorkspaceAfter } from "./zhinu-workspace.ts";
@@ -15,7 +16,7 @@ restoreWorkspaceAfter();
 async function open(page: Page, id = "fixture/rc_filter") {
   await page.goto(`/?design=${encodeURIComponent(id)}`);
   await expect(page.locator(".conn-live")).toBeVisible({ timeout: 30_000 });
-  await expect(page.locator(`.app[data-design="${id}"]`)).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator(`.app${byCell("data-design", id)}`)).toBeVisible({ timeout: 30_000 });
 }
 async function workspaceTab(page: Page) {
   await page.locator('[data-files-tab="workspace"]').click();
@@ -49,7 +50,7 @@ test("d8: a saved list that is D0156's old default shows the knowledge base alon
 test("d9, e3, batch 30 e5 / e6: Find a cell… lists Workspace, Recent, All and Actions on a click; a pick only joins the Workspace", async ({ page }) => {
   // A Workspace of its own (put back after the file, restoreWorkspaceAfter): earlier specs' cells would fill the list.
   const c = await session();
-  await c.call("prefs.set", { prefs: { workspace: { zhinu: ["fixture/rc_filter"] } } });
+  await c.call("prefs.set", { prefs: { workspace: { cells: ["fixture/rc_filter"] } } });
   c.close();
   await open(page);
   const find = await workspaceTab(page);
@@ -58,30 +59,67 @@ test("d9, e3, batch 30 e5 / e6: Find a cell… lists Workspace, Recent, All and 
   // Q0003's Workspace-only list; no Create "…" yet); the tree isn't filtered.
   await find.click();
   const list = page.locator('[role="listbox"][aria-label="Find a cell: matches"]');
-  await expect(list.locator('[data-section="workspace"][data-value="fixture/rc_filter"]')).toBeVisible();
+  await expect(list.locator('[data-section="workspace"]:is([data-value="fixture/rc_filter"], [data-value="rc_filter"])')).toBeVisible();
   await expect(list.locator(".bar-drop-group", { hasText: /^All$/ })).toHaveCount(1);
   await expect(list.locator('[data-section="all"]').first()).toBeVisible();
   await expect(list.locator('[data-value="__add__"]')).toHaveText("Add a cell…");
   await expect(list.locator('[data-value="__create__"]')).toHaveCount(0);
   await find.pressSequentially("reused");
-  await expect(list.locator('[data-value="fixture/reused_sheet"]')).toBeVisible();
+  await expect(list.locator(':is([data-value="fixture/reused_sheet"], [data-value="reused_sheet"])')).toBeVisible();
   await expect(list.locator(".bar-drop-group", { hasText: "Actions" })).toHaveCount(1);
   await expect(list.locator('[data-value="__create__"]')).toHaveText('Create "reused"…');
   await expect(list.locator('[data-value="__add__"]')).toHaveText("Add a cell…");
   // Words only in the list (no emoji outside trees).
   expect(await list.innerText()).not.toMatch(/\p{Extended_Pictographic}/u);
-  await list.locator('[data-value="fixture/reused_sheet"]').click();
+  await list.locator(':is([data-value="fixture/reused_sheet"], [data-value="reused_sheet"])').click();
   // It joined the Workspace, and no window changed its cell (batch 30 e6).
   await expect.poll(async () => {
     const c = await session();
     const p = await c.call("prefs.get", {});
     c.close();
-    return p.workspace?.zhinu ?? [];
-  }).toContain("fixture/reused_sheet");
+    return (p.workspace?.cells ?? []).some((x) => cellIdRe("fixture/reused_sheet").test(x));
+  }).toBe(true);
   await expect(page.getByRole("tree", { name: "Workspace" }).getByRole("treeitem", { name: /^reused_sheet/ })).toBeVisible();
   await page.waitForTimeout(500);
-  await expect(page.locator('.schematic[data-cell="fixture/reused_sheet"]')).toHaveCount(0);
-  await expect(page.locator('.app[data-design="fixture/rc_filter"]')).toBeVisible();
+  await expect(page.locator('.schematic:is([data-cell="fixture/reused_sheet"], [data-cell="reused_sheet"])')).toHaveCount(0);
+  await expect(page.locator('.app:is([data-design="fixture/rc_filter"], [data-design="rc_filter"])')).toBeVisible();
+});
+
+test("a project picked before the list of projects arrives stays picked (batch 46)", async ({ page }) => {
+  // The list's answer is held until the person has picked.
+  let id: unknown;
+  let release = () => {};
+  let arrived = () => {};
+  const held = new Promise<void>((r) => (arrived = r));
+  await page.routeWebSocket(/\/rpc$/, (ws) => {
+    const server = ws.connectToServer();
+    ws.onMessage((m) => {
+      const q = JSON.parse(String(m)) as { id?: unknown; method?: string };
+      if (q.method === "projects.list") id = q.id;
+      server.send(m);
+    });
+    server.onMessage((m) => {
+      const a = JSON.parse(String(m)) as { id?: unknown };
+      if (id === undefined || a.id !== id) return ws.send(m);
+      release = () => ws.send(m);
+      arrived();
+    });
+  });
+  // The open cell is in a project, so the late list has one to fill in.
+  const c = await session();
+  const made = await c.call("cell.create", { name: "Late home", project: "late-home", open: false });
+  c.close();
+  await open(page, made.designId);
+  const find = await workspaceTab(page);
+  await find.click();
+  await find.pressSequentially("Late list");
+  await page.locator('[role="listbox"][aria-label="Find a cell: matches"] [data-value="__create__"]').click();
+  const form = page.getByRole("form", { name: "Add a cell" });
+  await held;
+  await form.getByLabel("Project").selectOption({ label: "(none)" });
+  release();
+  await expect(form.getByLabel("Project").locator('option[value="late-home"]')).toHaveCount(1); // the list is in
+  await expect(form.locator(".add-cell-path")).toHaveText("Saved as projects/late-list/late-list/");
 });
 
 test("d9: Create \"<typed>\"… opens the Add a cell form with the name filled in; Enter creates the cell (into the Workspace only, batch 30 e6); Add a cell… opens it too", async ({ page }) => {
@@ -108,12 +146,12 @@ test("d9: Create \"<typed>\"… opens the Add a cell form with the name filled i
   await expect(form).toHaveCount(0);
   // Made and in the Workspace; nothing opened it (batch 30 e6, D0500).
   const c = await session();
-  await expect.poll(async () => (await c.call("prefs.get", {})).workspace?.zhinu ?? []).toContain(`my/e2e-form-cell-${tag}`);
+  await expect.poll(async () => (await c.call("prefs.get", {})).workspace?.cells ?? []).toContain(`e2e-form-cell-${tag}`);
   const cells = await c.call("cells.list", {});
   c.close();
-  expect(cells.find((d) => d.id === `my/e2e-form-cell-${tag}`)?.label).toBe(`E2E form cell ${tag}`);
-  await expect(page.locator(`.schematic[data-cell="my/e2e-form-cell-${tag}"]`)).toHaveCount(0);
-  await expect(page.locator('.app[data-design="fixture/rc_filter"]')).toBeVisible();
+  expect(cells.find((d) => d.id === `e2e-form-cell-${tag}`)?.label).toBe(`E2E form cell ${tag}`);
+  await expect(page.locator(`.schematic[data-cell="e2e-form-cell-${tag}"]`)).toHaveCount(0);
+  await expect(page.locator('.app:is([data-design="fixture/rc_filter"], [data-design="rc_filter"])')).toBeVisible();
   // The purple link under the Workspace's cells opens the same form; Esc closes it.
   await page.locator('[data-files-tab="workspace"]').click();
   await page.getByTestId("tree-link-add-cell").click();
@@ -164,7 +202,7 @@ async function pickPage(page: Page, path: string, number: number) {
   await find.click();
   // The cell's words alone list the cell, not its pages (D0469): say the page, as a person would ("reused p2").
   await find.fill(`reused p${number}`);
-  const row = page.locator(`[role="listbox"][aria-label="Find a cell: matches"] [data-value="page:fixture/reused_sheet:${path}"]`);
+  const row = page.locator(`[role="listbox"][aria-label="Find a cell: matches"] :is([data-value="page:fixture/reused_sheet:${path}"], [data-value="page:reused_sheet:${path}"])`);
   // A window that has just loaded its cell may take the focus once; the list shows again when the field has it.
   await expect(async () => {
     if (!(await row.isVisible())) {
@@ -182,7 +220,7 @@ async function pickPage(page: Page, path: string, number: number) {
 test("d9: a page picked in Find a cell shows in a window already on its cell (review 1)", async ({ page }) => {
   const p = await secondPage();
   await open(page, "fixture/reused_sheet");
-  const win = page.locator('.schematic[data-cell="fixture/reused_sheet"]').first();
+  const win = page.locator('.schematic:is([data-cell="fixture/reused_sheet"], [data-cell="reused_sheet"])').first();
   await expect(win.locator("canvas.viewer").first()).toHaveAttribute("data-view", /scale/, { timeout: 30_000 });
   const top = await win.getAttribute("data-path");
   const topNumber = 1;
@@ -200,13 +238,13 @@ test("d9: a page picked in Find a cell opens on that page in a window on another
   const p = await secondPage();
   // In the Workspace, so its pages are listed (other cells' pages come from the session).
   const c = await session();
-  const ws = (await c.call("prefs.get", {})).workspace?.zhinu ?? [];
-  if (!ws.includes("fixture/reused_sheet")) await c.call("prefs.set", { prefs: { workspace: { zhinu: [...ws, "fixture/reused_sheet"] } } });
+  const ws = (await c.call("prefs.get", {})).workspace?.cells ?? [];
+  if (!ws.some((x) => cellIdRe("fixture/reused_sheet").test(x))) await c.call("prefs.set", { prefs: { workspace: { cells: [...ws, "fixture/reused_sheet"] } } });
   c.close();
   await open(page, "fixture/rc_filter");
-  await expect(page.locator('.schematic[data-cell="fixture/rc_filter"] canvas.viewer').first()).toHaveAttribute("data-view", /scale/, { timeout: 30_000 });
+  await expect(page.locator('.schematic:is([data-cell="fixture/rc_filter"], [data-cell="rc_filter"]) canvas.viewer').first()).toHaveAttribute("data-view", /scale/, { timeout: 30_000 });
   await pickPage(page, p.path, p.number ?? 2);
-  const win = page.locator('.schematic[data-cell="fixture/reused_sheet"]').first();
+  const win = page.locator('.schematic:is([data-cell="fixture/reused_sheet"], [data-cell="reused_sheet"])').first();
   await expect(win).toHaveAttribute("data-path", p.path, { timeout: 30_000 });
 });
 

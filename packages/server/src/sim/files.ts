@@ -166,9 +166,10 @@ export function cleanRuns(dir: string, keep: number): { removed: string[]; freed
 export function runFromFolder(dir: string, r: RunInfo): SimRun | undefined {
   const rec = r.record as RunRecord & Partial<SimRun>;
   let plots: SimRun["plots"] = [];
+  const unread: string[] = [];
   if (r.hasRaw) {
     try {
-      const raw = parseRaw(readFileSync(join(placeOf(dir, r.dir), "out.raw"), "utf8"));
+      const raw = parseRaw(readFileSync(join(placeOf(dir, r.dir), "out.raw"), "utf8"), unread);
       const netlist = { nodes: rec.nodes, elements: (rec.models ?? []).map((m) => ({ ...m, pins: [] })) as never };
       plots = raw.filter((p) => p.points > 1).flatMap((p) => plotsFrom(p, netlist, `${rec.analyses[0] ?? p.plotname}`));
     } catch {
@@ -190,7 +191,8 @@ export function runFromFolder(dir: string, r: RunInfo): SimRun | undefined {
     leftOut: rec.leftOut,
     ...(rec.op ? { op: rec.op } : {}),
     plots,
-    warnings: rec.warnings,
+    // The run itself said it already, unless it was read with other limits then.
+    warnings: [...new Set([...unread.map((u) => `Too much for one run: ${u}.`), ...(rec.warnings ?? [])])],
     ...(rec.error ? { error: rec.error } : {}),
     sim: r.sim,
     dir: r.dir,

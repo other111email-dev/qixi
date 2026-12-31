@@ -4,8 +4,9 @@
  * Whiteboards button since batch 24 (Niulang D0215): they are in Items.
  */
 import { expect, test } from "@playwright/test";
+import { leavesRow } from "../account-menu.ts";
 
-test("Niulang's bar: work left, Settings and Chat right; the marker opens the session map in Settings", async ({ page }) => {
+test("Niulang's bar: work left, Settings and Chat right; the account's menu opens the session map in Settings", async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("niulang.theme", "light"));
   await page.goto("/");
   const bar = page.locator("header.bar");
@@ -23,8 +24,8 @@ test("Niulang's bar: work left, Settings and Chat right; the marker opens the se
   for (const name of ["Whiteboards", "Workspace", "Items"]) await expect(bar.getByRole("button", { name, exact: true })).toHaveCount(0);
   await expect(bar.getByRole("button", { name: "Session map", exact: true })).toHaveCount(0);
 
-  // One pill for the connection and what leaves (batch 26 d5a): "local" or "online", a click opens the map.
-  const marker = bar.getByRole("button", { name: /^Ben, (local|online)\. What leaves this computer: open the session map in Settings$/ });
+  // What leaves this computer is a row of the account's menu (Qixi Q0291).
+  const marker = await leavesRow(page);
   await expect(marker).toBeVisible({ timeout: 20_000 });
   await marker.click();
   const section = page.getByRole("tabpanel", { name: "Session map" });

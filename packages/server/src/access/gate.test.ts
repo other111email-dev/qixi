@@ -45,15 +45,27 @@ const cookieOf = (r: Res) => String(r.headers["set-cookie"]).split(";")[0]!;
 const roots = { fixtures: join(REPO, "fixtures/kicad") };
 
 it("after signing in, the page only goes to an address of its own (batch 43 rs: a tab in `go` led to another site)", () => {
-  const go = /const go = \(\) => \{[\s\S]*?\n\};/.exec(signInPage({ nonce: "n", form: true }))![0];
+  const go = /const wanted = [\s\S]*?\nconst go = .*/.exec(signInPage({ nonce: "n", form: true }))![0];
   const to = (address: string) => {
     let at = "";
     const location = { search: `?go=${address}`, pathname: "/sign-in", origin: "https://q.example", replace: (x: string) => (at = x) };
     new Function("location", "URLSearchParams", "URL", `${go}; go();`)(location, URLSearchParams, URL);
     return new URL(at, location.origin).href;
   };
-  for (const bad of ["/%09/evil.example", "/%0a/evil.example", "//evil.example", "/%5Cevil.example", "https://evil.example/", "javascript:alert(1)", "/%09%5Cevil.example"]) expect(to(bad), bad).toBe("https://q.example/");
+  for (const bad of ["/%09/evil.example", "/%0a/evil.example", "//evil.example", "/%5Cevil.example", "https://evil.example/", "javascript:alert(1)", "/%09%5Cevil.example", "/.//evil.example", "/x/..//evil.example"]) expect(to(bad), bad).toBe("https://q.example/");
   expect(to("/niulang/%3Fa=1")).toBe("https://q.example/niulang/?a=1");
+});
+
+it("an invitation to one knowledge base pasted on the sign-in page leads there, and only within this Qixi", () => {
+  const js = signInPage({ nonce: "n", form: true }), take = /const take = [\s\S]*?\n};/.exec(js)?.[0] ?? "const take = () => {};", wanted = /const wanted = .*/.exec(js)![0];
+  const after = (link: string) => {
+    const location = { search: "", pathname: "/sign-in", origin: "https://q.example" };
+    const history = { replaceState: (_: unknown, __: string, to: string) => Object.assign(location, { search: new URL(to, location.origin).search, pathname: new URL(to, location.origin).pathname }) };
+    return new Function("location", "history", "URLSearchParams", "URL", "link", `${take}; ${wanted}; take(link); return wanted();`)(location, history, URLSearchParams, URL, link) as string;
+  };
+  expect(js).toContain('take($("link").value)');
+  expect(after(" https://q.example/sign-in?go=%2Fk%2Fab-1%2F#code ")).toBe("/k/ab-1/");
+  for (const plain of ["https://other.example/sign-in?go=%2Fk%2Fab-1%2F#code", "https://q.example/sign-in#code", "code", ""]) expect(after(plain), plain).toBe("/");
 });
 
 describe("sign-in on", () => {
@@ -69,7 +81,7 @@ describe("sign-in on", () => {
   it("someone not signed in gets the sign-in page and nothing else, on this computer too", async () => {
     const page = await c.ask("/", { accept: "text/html" });
     expect(page.status).toBe(401);
-    expect(page.body).not.toContain("the app");
+    expect(page.body).not.toContain("<title>the app</title>");
     expect(page.body).not.toMatch(/<script[^>]+src|\/assets\/|\/src\//);
     expect(page.headers["content-security-policy"]).toMatch(/default-src 'none'/);
     for (const path of ["/index.html", "/assets/app.js", "/src/main.tsx", "/@fs/etc/passwd", "/@vite/client", "/kb-file/_kb/kb.json", "/rpc", "/%2e%2e/x", "/sign-in/../assets/app.js", "/nothing"]) {
@@ -101,7 +113,7 @@ describe("sign-in on", () => {
     expect(r.status).toBe(200);
     expect(String(r.headers["set-cookie"])).toMatch(/HttpOnly; SameSite=Strict; Max-Age=\d+/);
     const cookie = cookieOf(r);
-    expect((await c.ask("/", { cookie })).body).toContain("the app");
+    expect((await c.ask("/", { cookie })).body).toContain("<title>the app</title>");
     const js = await c.ask("/assets/app.js", { cookie });
     expect([js.body, js.headers["x-content-type-options"]]).toEqual(["the bundle", "nosniff"]);
     expect(JSON.parse((await c.ask("/api/whoami", { cookie })).body)).toMatchObject({ name: "Mei", level: "editor" });
@@ -136,7 +148,7 @@ describe("sign-in on", () => {
     const r = await c.signIn(store.invite({ person: "Zoë", level: "viewer", by: "Ben" }).code, via);
     expect(r.status).toBe(200);
     expect(String(r.headers["set-cookie"])).toMatch(/^__Host-qixi_device=.*; Path=\/; Secure; HttpOnly; SameSite=Strict/);
-    expect((await c.ask("/", { ...via, cookie: cookieOf(r) })).body).toContain("the app");
+    expect((await c.ask("/", { ...via, cookie: cookieOf(r) })).body).toContain("<title>the app</title>");
   });
 
   it("a program's token: only this server's, from this computer, never through a proxy or from a page", async () => {
@@ -175,7 +187,7 @@ describe("sign-in off (a source checkout, as before)", () => {
   afterAll(() => void http.close());
 
   it("this computer connects without signing in, from the page's own origin or a program", async () => {
-    expect((await c.ask("/")).body).toContain("the app");
+    expect((await c.ask("/")).body).toContain("<title>the app</title>");
     expect(await c.ws()).toBe(true);
     expect(await c.ws({ origin: `http://localhost:${port}` })).toBe(true);
     expect(await c.ws({ origin: "https://evil.example" })).toBe(false);
@@ -189,7 +201,7 @@ describe("sign-in off (a source checkout, as before)", () => {
       expect((await c.ask("/api/designs", h)).status, JSON.stringify(h)).toBe(403);
       expect(await c.ws(h), JSON.stringify(h)).toBe(false);
       // Nor does a link help: with sign-in off, devices come in by the encrypted Wi-Fi address only.
-      expect((await c.signIn(new AccessStore(cfg).invite({ person: "Mei", level: "viewer", by: "Ben" }).code, h)).status, JSON.stringify(h)).toBe(403);
+      expect((await c.signIn(new AccessStore(cfg).invite({ person: "Vera", level: "viewer", by: "Ben" }).code, h)).status, JSON.stringify(h)).toBe(403);
     }
   });
 });

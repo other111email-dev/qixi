@@ -40,7 +40,7 @@
 import { DatasheetRecords } from "./DatasheetRecords.tsx";
 import { CellModel3D, FootprintModel3D } from "./CellModel3D.tsx";
 import { openCellWindow } from "./ItemsPanel.tsx";
-import { cellDefaultPackage, cellPackages, GENERIC_LIBRARY, PACKAGE_PARAM, KICAD_LIBRARY, kicadLibrariesHowTo, withInstalled, NPORT_CELL, type ReconfigureResult, type CellSummary,  type LibraryCell, type LibraryInfo, librariesOf, genericSimWords, normalizeStack, parametricCell, styledSymbol, type PartKind, type BindResult, type SessionClient, type TestbenchListing } from "@zhinu/core";
+import { amongOthers, cellDefaultPackage, cellPackages, GENERIC_LIBRARY, PACKAGE_PARAM, KICAD_LIBRARY, kicadLibrariesHowTo, withInstalled, NPORT_CELL, type ReconfigureResult, type CellSummary,  type LibraryCell, type LibraryInfo, librariesOf, genericSimWords, normalizeStack, parametricCell, styledSymbol, type PartKind, type BindResult, type SessionClient, type TestbenchListing } from "@zhinu/core";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { stackEdits } from "./library-stack.ts";
 import { StackTools } from "./LibraryStack.tsx";
@@ -53,7 +53,7 @@ import { useZhinu } from "./context.tsx";
 import { GenericStyleChips, useGenericStyle } from "./GenericStyleChips.tsx";
 import { FootprintBox, PlacedPartViews, placedPart, placedPartByRef, SymbolDrawing } from "./PartViews.tsx";
 import { FootprintView } from "./FootprintView.tsx";
-import { CellFacts, CellInputs, footprintCaption, GetSharedParts, LibraryFrame, MaskFacts, maskedPlaceNote, ModelNotReported, useCellOutput, useMasks, usePoint, useSharedLibrary } from "@qixi/workbench";
+import { CellFacts, CellInputs, footprintCaption, GetSharedParts, LibraryFrame, MaskFacts, maskedPlaceNote, ModelNotReported, phoneLayout, useCellOutput, useMasks, usePoint, useSharedLibrary } from "@qixi/workbench";
 import { showOnSchematic } from "./show.ts";
 import { openKnowledge } from "./knowledge-open.ts";
 import { openDatasheet, openTab } from "./workbench/tabs.ts";
@@ -102,6 +102,8 @@ const VIEWS: { id: ViewId; label: string; has(c: LibraryCell): boolean; title: s
 ];
 
 const toast = (text: string) => window.dispatchEvent(new CustomEvent("zhinu-toast", { detail: text }));
+/** A phone has no Esc: its Tools have Select. */
+const placeWords = (what: string) => (phoneLayout() ? `Tap the schematic to place ${what}. Select, in the tools at the bottom, stops.` : `Click on the schematic to place ${what} (Esc to stop).`);
 
 /** The parts of the open design bound to a cell (D0207 bindings), by designator. */
 function boundParts(project: ReturnType<typeof useZhinu>["project"], library: string, cell: string): { ref: string; uuid: string }[] {
@@ -429,13 +431,13 @@ export function LibraryView({ req }: { req: LibraryRequest }) {
     if (cell.kind === "nport" && np) {
       if (!npShown?.symbol) return toast(npShown?.error ?? "The block's pins aren't right yet.");
       window.dispatchEvent(new CustomEvent("zhinu-place", { detail: { symbol: npShown.symbol, cell: { library, cell: cell.name, parameters: nportParameters(np) } } }));
-      return toast(`Click on the schematic to place ${np.name || "the block"} (Esc to stop).`);
+      return toast(placeWords(np.name || "the block"));
     }
     // Placed with these inputs (D0376): the values given, checked again by libraries.place.
     if (point && !point.check.ok) return toast(`${cell.name} can't be placed with these inputs: ${point.check.problems.join("; ")}.`);
     const parameters = Object.fromEntries(Object.entries(vals).filter(([k, v]) => k !== PACKAGE_PARAM && cell.parameters[k] && !cell.parameters[k]!.fixed && v.trim() !== ""));
     window.dispatchEvent(new CustomEvent("zhinu-place", { detail: { symbol: shownSymbol ?? cell.symbol, cell: { library, cell: cell.name, ...(pkg ? { package: pkg } : {}), ...(Object.keys(parameters).length ? { parameters } : {}), ...(gstyle.style ? { style: gstyle.style } : {}) } } }));
-    toast(`Click on the schematic to place ${cell.name}${Object.keys(parameters).length ? ` (${Object.values(parameters).join(", ")})` : ""} (Esc to stop).`);
+    toast(placeWords(`${cell.name}${Object.keys(parameters).length ? ` (${Object.values(parameters).join(", ")})` : ""}`));
   };
   /** Edit block… saved: what would change first (removed pins with wires), then libraries.reconfigure (one undo step). */
   const reconfigure = (check: boolean) => {
@@ -527,7 +529,7 @@ export function LibraryView({ req }: { req: LibraryRequest }) {
       viewRef={viewRef}
       bottomRef={bottomRef}
       top={<>
-        <input className="libview-search" value={text} onChange={(e) => setText(e.target.value)} placeholder="Search every library: 330, 0603, LED, op amp…" aria-label="Search the libraries" />
+        <input data-kept className="libview-search" value={text} onChange={(e) => setText(e.target.value)} placeholder="Search every library: 330, 0603, LED, op amp…" aria-label="Search the libraries" />
         <button className="mini" onClick={() => openTab({ tab: "table", table: "search", ...(cell?.sourcing?.mpn || text ? { query: cell?.sourcing?.mpn ?? text } : {}), ...(bindTo ? { part: bindTo } : {}) })} title="Part search at distributors (Digi-Key, Mouser, Octopart) with your own keys: stock, prices, Use this part (D0101)">Search distributors</button>
       </>}
       path={<>
@@ -559,7 +561,7 @@ export function LibraryView({ req }: { req: LibraryRequest }) {
             })}
             {/* No KiCad install and no copy shipped with Qixi (a source checkout, D0523): the row would just be gone, so say so (batch 38 b1, Q0041). */}
             {libs.length > 0 && !libs.some((l) => l.name === KICAD_LIBRARY) && (
-              <div className="muted" role="note" data-kicad-missing title="KiCad's symbol libraries come with Qixi, or from a KiCad 9 install (or KICAD9_SYMBOL_DIR)">KiCad 9: its libraries aren't here. The generic parts and your own libraries work without them. {kicadLibrariesHowTo("symbol")}</div>
+              <div className="muted" role="note" data-kicad-missing >{amongOthers(client?.hello.access) ? "This Qixi doesn't have KiCad's parts. The generic parts and your own libraries work without them." : <>KiCad 9: its libraries aren't here. The generic parts and your own libraries work without them. {kicadLibrariesHowTo("symbol")}</>}</div>
             )}
             {adding ? (
               <div className="libview-add">

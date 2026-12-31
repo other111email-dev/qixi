@@ -9,6 +9,7 @@
 import { type Actor, actorLabel, type HistoryBatch } from "@zhinu/core";
 import { z } from "zod";
 import type { ToolContext, ToolDef } from "./tools.ts";
+import { undoOrRedo } from "./undo-whole.ts";
 
 const tool = <S extends z.ZodRawShape>(name: string, description: string, shape: S, run: (args: z.infer<z.ZodObject<S>>, ctx: ToolContext) => Promise<string>): ToolDef => ({
   name,
@@ -76,15 +77,16 @@ export function historyLines(batches: readonly HistoryBatch[], f: HistoryFilter,
     // "layout" / "board": the layout's own history (D0318); "schematic": the rest.
     const k = f.kind?.trim().toLowerCase();
     if ((k === "layout" || k === "board") && b.area !== "layout") continue;
-    if (k === "schematic" && b.area === "layout") continue;
+    if ((k === "files" || k === "programs") && b.area !== "files") continue;
+    if (k === "schematic" && b.area) continue;
     const from = Date.parse(b.from), to = Date.parse(b.to);
     if (since !== undefined && !Number.isNaN(to) && to < since) continue;
     if (until !== undefined && !Number.isNaN(from) && from > until) continue;
     for (const c of [...b.changes].reverse()) {
-      if (kindRe && k !== "layout" && k !== "board" && k !== "schematic" && !kindRe.test(c.text)) continue;
+      if (kindRe && k !== "layout" && k !== "board" && k !== "schematic" && k !== "files" && k !== "programs" && !kindRe.test(c.text)) continue;
       if (f.part && !mentions(c.text, f.part)) continue;
       if (f.text && !`${c.text} ${c.why ?? ""}`.toLowerCase().includes(f.text.toLowerCase())) continue;
-      lines.push(`#${b.area === "layout" ? "L" : ""}${b.batch} ${stamp(b.to)} ${who(b.actor)}: ${clip(c.text, 110)}${c.why && c.why !== c.text ? ` (why: ${clip(c.why, 60)})` : ""}`);
+      lines.push(`#${b.area === "layout" ? "L" : b.area === "files" ? "F" : ""}${b.batch} ${stamp(b.to)} ${who(b.actor)}: ${clip(c.text, 110)}${c.why && c.why !== c.text ? ` (why: ${clip(c.why, 60)})` : ""}`);
     }
   }
   return { lines, problems };
@@ -93,7 +95,7 @@ export function historyLines(batches: readonly HistoryBatch[], f: HistoryFilter,
 export const HISTORY_TOOLS: ToolDef[] = [
   tool(
     "cell_history",
-    'What changed in the open cell: who did it (a person, an AI model), when, what and why, newest first, one short line per change. Filters (all optional, combined): who ("ai", "human", a name or model id), since / until ("today", "yesterday", "3h", "2d", or a date), kind ("parts", "wiring", "notes", "knowledge", "proposals", "sheets", "layout" for edits, proposals, keeps and drops on the board, "schematic", or any word such as "deleted"), part (a designator or net name: R1 matches R1 and R1.2, not R10), text (words in the change or its reason). Paging: limit (default 30) and offset. "#121" is the saved batch number (one per person or agent per save); "#L12" a layout change (views/layout/history/YYYY-MM.jsonl). Also says where the history file is, so you can point the person to it. Use it for "what did you change on RV1 yesterday?", "who moved C3?", "what happened while I was away?".',
+    'What changed in the open cell: who did it (a person, an AI model), when, what and why, newest first, one short line per change. Filters (all optional, combined): who ("ai", "human", a name or model id), since / until ("today", "yesterday", "3h", "2d", or a date), kind ("parts", "wiring", "notes", "knowledge", "proposals", "sheets", "layout" for edits, proposals, keeps and drops on the board, "schematic", "files" for programs and text files changed by hand, or any word such as "deleted"), part (a designator or net name: R1 matches R1 and R1.2, not R10), text (words in the change or its reason). Paging: limit (default 30) and offset. "#121" is the saved batch number (one per person or agent per save); "#L12" a layout change (views/layout/history/YYYY-MM.jsonl), "#F3" a program or text file. Also says where the history file is, so you can point the person to it. Use it for "what did you change on RV1 yesterday?", "who moved C3?", "what happened while I was away?".',
     {
       who: z.string().optional(),
       since: z.string().optional(),
@@ -127,10 +129,10 @@ export const HISTORY_TOOLS: ToolDef[] = [
     'Undo your own newest change to the cell (D0362), or redo your newest undo (redo: true). Only your own: the person\'s Ctrl+Z undoes theirs. Use it when the person says "undo that" / "undo what you just did" about your change. Says what it undid. If someone made a later change that sits on yours (the person wired the part you placed), it is refused with who and what: tell the person, and only with their go-ahead call again with anyway: true, which takes both in one step.',
     { redo: z.boolean().default(false), anyway: z.boolean().default(false) },
     async ({ redo, anyway }, ctx) => {
-      const r = await ctx.call(redo ? "redo" : "undo", anyway ? { anyway } : {});
+      const { reply: r, whole } = await undoOrRedo(ctx, redo, anyway);
       if (!r) return redo ? "Nothing of yours to redo." : "Nothing of yours to undo in this cell (only changes from this chat session count).";
-      if (r.refused !== undefined) return `${r.refused} (Ask the person before using anyway: true.)`;
-      return r.note.replace(/\(you\)/g, "(yours)");
+      if (r.refused !== undefined) return `Nothing was ${redo ? "redone" : "undone"}. ${r.refused} (Ask the person before using anyway: true.)`;
+      return whole ?? r.note.replace(/\(you\)/g, "(yours)");
     },
   ),
 ];

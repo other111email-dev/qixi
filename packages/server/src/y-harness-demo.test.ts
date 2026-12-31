@@ -72,7 +72,7 @@ describe.skipIf(!have)("the Y harness demo, rebuilt through the agent tools (bat
     const projects = await s.call("projects.list", {});
     expect(projects.map((p) => p.folder)).toEqual(["y-harness-demo"]); // no one-cell projects
     expect([...projects[0]!.items].sort()).toEqual(["y-demo-board-a", "y-demo-board-b", "y-demo-board-c", "y-demo-harness", "y-harness-demo-system"]);
-    expect(await text("list_cells", {})).toMatch(/Open now: my\/y-harness-demo-system \(project y-harness-demo\)[\s\S]*Projects: y-harness-demo \(Y harness demo\)/);
+    expect(await text("list_cells", {})).toMatch(/Open now: y-harness-demo-system \(project y-harness-demo\)[\s\S]*Projects: y-harness-demo \(Y harness demo\)/);
 
     // The boards get A refs, the cable a W ref, whatever order they are placed in.
     const items = await s.call("system.items", {});

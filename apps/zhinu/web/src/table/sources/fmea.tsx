@@ -10,6 +10,7 @@
  * the ngspice deck (D0182, batch 5 item 2); in a narrow table, the whole row
  * in words. Used in the Faults panel and as its own tab in the table viewer.
  */
+import { chatHasAi } from "@qixi/workbench";
 import { askAboutFmeaLine, type DiagnosisContext, explainFmeaLine, fmeaLineDetails, type FaultReport, type FaultStaleness, faultRule, type FmeaLine, fmeaTableOf, refIndex } from "@zhinu/core";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { askInChat } from "../../chat-queue.ts";
@@ -83,7 +84,7 @@ type Client = NonNullable<ReturnType<typeof useZhinu>["src"]["client"]>;
 export function useModelChosen(client: Client | undefined) {
   const [has, setHas] = useState<boolean>();
   const check = useCallback(
-    () => (client ? client.call("chat.status", {}).then((s) => !!s.config.model || s.config.provider !== "openai-compatible", () => false) : Promise.resolve(false)),
+    () => (client ? chatHasAi(client) : Promise.resolve(false)),
     [client],
   );
   useEffect(() => {

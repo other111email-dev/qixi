@@ -8,6 +8,7 @@
  */
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { connectSession } from "@zhinu/core";
+import { solid } from "./settled.ts";
 // The clicks on the 3D view were placed for a 3D window about 1000 px wide (its width at 1360 px before batch 34 d1
 // opened the Files window at start); 1600 px gives it that room again, with Files open (batch 35 z1).
 test.use({ viewport: { width: 1600, height: 820 } });
@@ -48,14 +49,46 @@ test("Niulang: in an assembly a click selects a named face and its card shows th
   const strip = page.getByTestId("key-strip");
   for (const w of ["Look", "Pick faces"]) await expect(strip).not.toContainText(w);
   // Solid, the lid hidden: Standoff 2 (a cylinder r 3 at x 5.86, y 44.545, z 0–6) seen from inside the box, under the board.
-  await page.getByRole("button", { name: "See through" }).click();
+  await solid(page);
   await page.locator(".nl-tools button", { hasText: /lid$/ }).first().click();
   const s2: V3 = [5.86, 44.545, 3];
   await setCamera(page, { position: [s2[0] + 16, s2[1] - 16, 4], target: s2, up: [0, 0, 1], fov: 50 });
   const side: V3 = [s2[0] + 3 * Math.SQRT1_2, s2[1] - 3 * Math.SQRT1_2, 3]; // the side facing the camera
+  // Where a point is on screen is right at once, not only after the next frame (batch 47: on a slow machine the pointer went to where it had been).
+  const early = await page.evaluate(async ([p, cam]) => {
+    const t = (window as unknown as { niulangTest: { setCamera(c: unknown): void; project(p: unknown): { x: number; y: number } } }).niulangTest;
+    t.setCamera({ ...(cam as object), position: [80, -90, 120], target: [40, 30, 0] });
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    t.setCamera(cam);
+    const now = t.project(p);
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const then = t.project(p);
+    return Math.hypot(now.x - then.x, now.y - then.y);
+  }, [side, { position: [s2[0] + 16, s2[1] - 16, 4], target: s2, up: [0, 0, 1], fov: 50 }] as const);
+  expect(early).toBeLessThan(0.5);
+  // And while the model is turned by hand: the labels are placed during the move, not a frame later.
+  await page.evaluate((p) => {
+    const w = window as unknown as { niulangTest: { project(p: unknown): { x: number; y: number } }; __during?: { x: number; y: number } };
+    window.addEventListener("pointermove", () => (w.__during = w.niulangTest.project(p)));
+  }, side);
+  const mid = (await page.getByTestId("viewer").boundingBox())!, cx = mid.x + mid.width / 2, cy = mid.y + mid.height / 2, from = await at(page, side);
+  await page.mouse.move(cx, cy);
+  await page.mouse.down();
+  await page.mouse.move(cx + 40, cy + 10, { steps: 2 });
+  const lag = await page.evaluate(async (p) => {
+    const w = window as unknown as { niulangTest: { project(p: unknown): { x: number; y: number } }; __during: { x: number; y: number } }, during = w.__during;
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const then = w.niulangTest.project(p);
+    return Math.hypot(during.x - then.x, during.y - then.y);
+  }, side);
+  await page.mouse.up();
+  const turned = await at(page, side);
+  expect(Math.hypot(turned.x - from.x, turned.y - from.y)).toBeGreaterThan(3); // it did turn
+  expect(lag).toBeLessThan(0.5);
+  await setCamera(page, { position: [s2[0] + 16, s2[1] - 16, 4], target: s2, up: [0, 0, 1], fov: 50 });
   const q = await at(page, side);
   await page.mouse.move(q.x, q.y);
-  await expect(page.getByTestId("hover-tip")).toHaveText("Standoff 2");
+  await expect(page.getByTestId("hover-tip")).toHaveText("ECC83 enclosure (bad) · Standoff 2"); // its part, then the face (Qixi Q0099)
   await clickAt(page, side);
   const card = page.getByTestId("face-card");
   await expect(card.getByTestId("card-title")).toContainText("Standoff 2");
@@ -89,7 +122,7 @@ test("Niulang: in an assembly, click a face, Shift+click another, E pushes both"
   await page.addInitScript(() => localStorage.setItem("niulang.theme", "light"));
   await page.goto(`/?item=${asm.item.id}`);
   await loaded(page);
-  await page.getByRole("button", { name: "See through" }).click(); // solid
+  await solid(page);
   await setCamera(page, { position: w([42, -64, 56]), target: w([0, 0, 8]), up: [0, 0, 1], fov: 40 });
   const strip = page.getByTestId("key-strip");
   // Click the top: selected, its card in the corner.

@@ -7,7 +7,7 @@
  */
 import { expect, type Page, test } from "@playwright/test";
 import { connectSession } from "@zhinu/core";
-import { pageSettled } from "./settled.ts";
+import { pageSettled, solid } from "./settled.ts";
 
 const PORT = Number(process.env.NIULANG_E2E_PORT ?? 5203);
 type Ses = { call(m: string, p: unknown): Promise<unknown>; close(): void };
@@ -41,7 +41,7 @@ async function open(page: Page, item: string, camera: unknown = CAMERA) {
   await page.addInitScript(() => localStorage.setItem("niulang.theme", "light"));
   await page.goto(`/?item=${item}`);
   await expect(page.getByTestId("viewer")).not.toHaveAttribute("data-loaded", "0", { timeout: 60_000 });
-  await page.getByRole("button", { name: "See through" }).click();
+  await solid(page);
   await page.evaluate(([h, c]) => (window as unknown as Record<string, Hook>)[h as string]!.setCamera(c), [hook, camera] as const);
 }
 async function undo(page: Page) {
