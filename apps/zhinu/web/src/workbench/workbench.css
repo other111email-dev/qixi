@@ -98,6 +98,10 @@
    lines it wraps to, sits above the plot); below that the strips scroll instead of squeezing. */
 .plot-strip { position: relative; flex: 1 0 auto; min-height: 170px; display: flex; flex-direction: column; }
 .plot-strip + .plot-strip { border-top: 1px solid var(--border); }
+/* Heights dragged by a person: what they are, also smaller than usual. */
+.plot-strip[data-sized] > .plot-chart { min-height: 50px; }
+.plot-strip > .splitter { z-index: 2; margin-bottom: -4px; }
+@media (pointer: coarse) { .plot-strip > .splitter { height: 16px; } .plot-strip > .splitter::before { content: ""; position: absolute; inset: -12px 0 0; } }
 .plot-chart { flex: 1; min-height: 130px; overflow: hidden; } /* room for a plot area under the x axis, however many chips (D0464) */
 .plot-legend { flex: none; display: flex; flex-wrap: wrap; gap: 4px; padding: 3px 4px; align-items: center; position: relative; z-index: 1; user-select: none; -webkit-user-select: none; }
 .plot-chip .plot-path { font-family: ui-monospace, monospace; font-size: 12px; }

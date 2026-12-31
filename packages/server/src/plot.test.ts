@@ -69,7 +69,7 @@ describe("a run kept as files (D0124): the view beside out.raw", () => {
     const r = await person.call("files.writePlotView", { root: "workspace", path: "sims/rc/runs/2026-11-19T20-00-00/out.raw", view: view as never });
     expect(r.path).toBe("sims/rc/runs/2026-11-19T20-00-00/plot-view.json");
     // A version 1 view (D0123) is written as the current version (D0464, D0501: migrated).
-    expect(JSON.parse(readFileSync(join(dir, "plot-view.json"), "utf8"))).toMatchObject({ ...view, schemaVersion: 6 });
+    expect(JSON.parse(readFileSync(join(dir, "plot-view.json"), "utf8"))).toMatchObject({ ...view, schemaVersion: 7 });
     // Kept whole (batch 35 k6): the next keep replaces the file by a rename, never rewrites it in place, so a
     // reader (the Plot window, an agent's ops, the e2e) never sees half of it; no temp file is left behind.
     const ino = statSync(join(dir, "plot-view.json")).ino;

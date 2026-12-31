@@ -238,7 +238,7 @@ export function ViewInk({ ink, host, cam }: { ink: InkStore; host: React.RefObje
   };
   drawnAt.current = (x, y, reach, hide) => {
     const v = s.viewer.current, r = host.current?.getBoundingClientRect();
-    if (!v || !r) return [];
+    if (!v || !r || v.layers) return [];
     const p = { x: x - r.left, y: y - r.top };
     type V = [number, number, number];
     // Behind the part and not shown through it: not seen, so not erased.

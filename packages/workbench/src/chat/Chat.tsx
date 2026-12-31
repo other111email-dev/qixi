@@ -340,6 +340,7 @@ export function Chat(p: ChatProps) {
   const emptyChat = items.length === 0;
   const [opened, setOpened] = useState(0);
   useEffect(() => {
+    if (!chats) chatBar.set({ chat: "own" });
     if (!chats || running) return;
     let live = true;
     chats.list().then((l) => {
@@ -347,8 +348,8 @@ export function Chat(p: ChatProps) {
       // From the current chat itself (review fix 4), else its row in the one list (Q0019).
       const cur = l.current;
       const titleBy = cur?.titleBy ?? (cur && l.chats.find((x) => x.id === cur.id)?.titleBy);
-      chatBar.set({ title: cur?.title && titleBy && titleBy !== "question" ? cur.title : undefined });
-    }, () => undefined);
+      chatBar.set({ title: cur?.title && titleBy && titleBy !== "question" ? cur.title : undefined, chat: cur?.id ?? "own" });
+    }, () => live && chatBar.set({ chat: "own" }));
     return () => {
       live = false;
     };

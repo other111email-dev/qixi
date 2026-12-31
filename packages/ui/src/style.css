@@ -897,13 +897,22 @@ kbd { font-family: "DejaVu Sans Mono", ui-monospace, monospace; font-size: 12px;
 .phone-talk { order: 2; flex: 1 0 100%; display: flex; pointer-events: none !important; } .phone-foot .phone-talk .chip { pointer-events: auto; min-height: 32px; font-size: 13px; background: var(--bar); box-shadow: var(--shadow); touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .phone-talk[data-drags] { box-shadow: 0 3px 0 -2px var(--accent); } .phone-foot .phone-talk[data-drags] .chip { border-color: var(--accent); }
 .phone-foot[data-menu] .phone-talk, :root[data-phone-keys] .phone-foot[data-typing] :is(.phone-talk, .phone-tools) { display: none; }
-.phone-foot:not([data-tucked]):not(:has(.chat:not([hidden]) .chat-list > :is(.msg-user, .room-msg, .chat-card, .msg-error, :has(> .msg-ai), :has(> .msg-error), :has(> .msg-info.md)))) .phone-talk:not(:has(.ink-to-chat)), .phone-foot:not([data-tucked]):not(:has(.chat:not([hidden]) .chat-list > :is(.msg-user, .room-msg, .chat-card, .msg-error, :has(> .msg-ai), :has(> .msg-error), :has(> .msg-info.md)))) .phone-talk > .chip { display: none; }
+.phone-foot:not([data-tucked]):not(:has(.chat:not([hidden]) .chat-list > :is(.msg-user, .room-msg, .chat-card, .msg-error, :has(> .msg-ai), :has(> .msg-error), :has(> .msg-info.md)))) .phone-talk:not(:has(.ink-to-chat, .room-new)), .phone-foot:not([data-tucked]):not(:has(.chat:not([hidden]) .chat-list > :is(.msg-user, .room-msg, .chat-card, .msg-error, :has(> .msg-ai), :has(> .msg-error), :has(> .msg-info.md)))) .phone-talk > .chip:not(:has(.room-new)) { display: none; }
 .ink-talk { margin-left: auto; }
 /* The Chat as the window seen (Q0280): the same foot over the whole page, its row of tools, its line and its menus where they are for
    every window. The box is in the chat, so there is one: it leaves room for what stands above and beside it (--line, --tools: PhoneFoot.tsx). */
 :root[data-phone-over] .app .dock { visibility: hidden; }
 :root[data-phone-chat] .phone-foot { --under: calc(4px + max(env(safe-area-inset-bottom), var(--phone-keys, 0px))); left: 0; right: 0; top: 0; bottom: 0; max-height: none; box-sizing: border-box; flex-flow: column nowrap; align-items: stretch; gap: 0; padding: calc(4px + env(safe-area-inset-top)) calc(var(--foot-r) + env(safe-area-inset-right)) var(--under) calc(var(--foot-l) + env(safe-area-inset-left)); pointer-events: auto; background: var(--bar); }
 :root[data-phone-chat] .phone-foot > .phone-talk { display: none; }
+/* Drawing in the Chat: the talk lies under the ink, its row of tools and its box over it. */
+:root[data-phone-chat]:has(.uink[data-drawing="on"]) .phone-foot { position: absolute; z-index: auto; }
+/* The windows' own frame is over the Chat then, empty: a stroke is not on it. */
+:root[data-phone-chat]:not([data-phone-two]):has(.uink[data-drawing="on"]) .app .body { pointer-events: none; }
+:root[data-phone-chat]:has(.uink[data-drawing="on"]) .phone-foot > .phone-tools { z-index: 1501; }
+:root[data-phone-chat]:has(.uink[data-drawing="on"]) .phone-foot .chat-input { z-index: 1501; }
+:root[data-phone-chat]:not([data-phone-two]):has(.uink[data-drawing="on"]) .phone-foot .chat-input { position: relative; }
+:root[data-phone-chat]:has(.uink[data-drawing="on"]) .phone-foot > .phone-talk { display: flex; position: absolute; z-index: 1501; left: 0; right: var(--foot-r); bottom: calc(var(--under) + var(--line, 48px) + var(--row) + 10px); }
+:root[data-phone-chat] .phone-foot > .phone-talk > .chip { display: none; }
 :root[data-phone-chat] .phone-foot > :is(.phone-tools, .phone-sheet) { position: absolute; z-index: 40; left: calc(var(--foot-l) + env(safe-area-inset-left)); }
 :root[data-phone-chat] .phone-foot > :is(.phone-tools, .phone-sheet) { right: calc(var(--foot-r) + env(safe-area-inset-right)); bottom: calc(var(--under) + var(--line, 48px) + 5px); }
 :root[data-phone-chat] .phone-foot > .phone-sheet { bottom: calc(var(--under) + var(--line, 48px) + var(--row) + 10px); max-height: calc(100dvh - var(--foot) - 24px - (var(--line, 48px) - 48px) - var(--phone-keys, 0px)); }

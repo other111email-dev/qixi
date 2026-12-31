@@ -212,7 +212,7 @@
 .nl-measure .ai-tag { vertical-align: 1px; }
 
 /* Cards at the click (batch 16 item 16, Niulang D0109): the shared .panel.info card, placed in the 3D view. */
-.nl-canvas .nl-card { z-index: 6; box-sizing: border-box; }
+.nl-canvas .nl-card { z-index: 6; box-sizing: border-box; bottom: auto; /* a narrow page's .panel is held at the bottom: with `top` too it was as tall as the view */ }
 .nl-card-type { margin: -2px 40px 2px 0; text-transform: none; }
 .nl-card .info-head h2 { font-size: 15px; }
 .nl-card section { margin-top: 8px; }

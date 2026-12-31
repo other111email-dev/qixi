@@ -26,6 +26,7 @@ import { placedPart } from "../../PartViews.tsx";
 import { can } from "../../role.ts";
 import { openDatasheet, openTab } from "../../workbench/tabs.ts";
 import { download, TableView, toast } from "../TableView.tsx";
+import { lostWords } from "@qixi/workbench";
 import { PartViewsPane } from "./design.tsx";
 import { WholeBomView } from "./whole-bom.tsx";
 import { bomViews, useBomView } from "../bom-view-store.ts";
@@ -287,7 +288,7 @@ function EditVariants({ tabs }: { tabs: ReactNode }) {
                   }
                   if (!commands.length || !client) return;
                   const who = r.parts?.map((x) => x.ref).join(", ") ?? r.id;
-                  void client.call("dispatch", { commands: commands as never, why: `BOM edit: ${who} ${c.key} = ${value}` }).then(() => toast(`${who}: ${c.key} = ${value || "(empty)"}. Undo puts it back.`), (e: Error) => toast(e.message));
+                  void client.call("dispatch", { commands: commands as never, why: `BOM edit: ${who} ${c.key} = ${value}` }).then(() => toast(`${who}: ${c.key} = ${value || "(empty)"}. Undo puts it back.`), (e: Error) => (value.trim() ? lostWords(value, `${who} ${c.key}: ${e.message}`) : toast(e.message)));
                 }}
                 cell={(r, c) => cellView(byId.get(r.id), c.key, r.cells[c.key] ?? "", useOf(byId.get(r.id)?.refs ?? []))}
                 onSelect={(ids) => setPicked(ids[ids.length - 1])}

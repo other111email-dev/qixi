@@ -24,7 +24,9 @@ import { PhonePick, type PickRow } from "./PhonePick.tsx";
 import { pageSize, phoneSide, roomNow, usePhoneSide } from "./phone-side.ts";
 import { openAddAi } from "../add-ai/open.ts";
 import { rowsShown, useRowsVersion } from "./PhoneRows.tsx";
+import { useTalkNews } from "./talk-news.ts";
 import { LostLine } from "./LostLine.tsx";
+import { PanelInkTarget } from "../ink/PanelInkTarget.tsx";
 import { useClearOver } from "./clear-talk.ts";
 import { talkKept, useTalkLine, useTalkScrolls } from "./talk-height.ts";
 import type { BarWindow, ShellBarProps } from "./ShellBar.tsx";
@@ -42,7 +44,7 @@ export function PhoneFoot(p: ShellBarProps) {
   // A window's own rows are its: the Chat and the files have none, so beside one of them the dock's window has the tools.
   const own = shown && side.seen.includes(shown.id) || (!side.chat && !side.files), two = side.seen.length > 1, rows = own ? rowsShown(shown?.group.element) : [], undo = rows.find((r) => r.p.undo)?.p.undo, picked = rows.find((r) => r.p.picked)?.p.picked, tool = rows.find((r) => r.p.tool)?.p.tool, about = side.used === undefined || side.used === shown?.id ? rows.find((r) => r.p.about)?.p.about : undefined;
   const foot = useRef<HTMLDivElement>(null), sheet = useRef<HTMLDivElement>(null);
-  const [typing, setTyping] = useState(false), [news, setNews] = useState(false);
+  const [typing, setTyping] = useState(false);
   const menu = (m: NonNullable<typeof side.menu>) => () => phoneSide.set({ menu: side.menu === m ? undefined : m });
   const close = () => phoneSide.set({ menu: undefined });
   useKeyboardRoom();
@@ -115,20 +117,18 @@ export function PhoneFoot(p: ShellBarProps) {
     if (shown) phoneSide.see(shown.id);
     else phoneSide.set({ menu: undefined, files: false, chat: false });
   }, [here]);
-  // Drawing is on a window of the dock: from the Chat or the files, Draw goes to the one before; and whoever opens one of them has drawn.
+  // Every window takes ink, the Chat and the files too (Ben, 2026-12-31). Whoever goes to one of them from a drawing has drawn.
   const drew = useRef(p.draw.on);
   useEffect(() => {
     const began = p.draw.on && !drew.current;
     drew.current = p.draw.on;
-    if (!p.draw.on || own) return;
-    if (began) phoneSide.set({ chat: false, files: false });
-    else p.draw.toggle();
+    if (p.draw.on && !own && !began) p.draw.toggle();
   }, [p.draw.on, own]);
   usePhoneBack(two ? side.seen.join("|") : side.chat ? CHAT_PANEL : side.files ? FILES_PANEL : shown?.id, { restoring: !!back, room: side.room, show: (at) => dock.showAll(at.split("|")), cell: p.here ?? "" });
   const last = side.used, name = last === CHAT_PANEL ? "Chat" : last === FILES_PANEL ? "Workspace and files" : shown?.title;
   useLineRoom(foot);
   useTalkScrolls(foot);
-  const line = useTalkLine(foot, side.talk, () => phoneSide.set({ tucked: !side.tucked }));
+  const toNews = useRef<() => void>(undefined), line = useTalkLine(foot, side.talk, () => (toNews.current ? toNews.current() : phoneSide.set({ tucked: !side.tucked })));
   useLayoutEffect(() => { const talk = side.talk ?? talkKept(); if (talk !== side.talk) phoneSide.set({ talk }); }, []);
   // Ending or starting to draw changes the row under an open menu.
   useEffect(close, [p.draw.on]);
@@ -156,15 +156,12 @@ export function PhoneFoot(p: ShellBarProps) {
   }, [side.menu]);
 
   // Something new while the talk is hidden: said on the button that shows it.
-  useEffect(() => {
-    if (!side.tucked || side.chat) return setNews(false);
-    const el = foot.current?.querySelector(".phone-chat");
-    if (!el) return;
-    const mo = new MutationObserver((l) => l.some((m) => (m.target as Element).closest?.(".chat-list") && m.addedNodes.length) && setNews(true));
-    mo.observe(el, { childList: true, subtree: true });
-    return () => mo.disconnect();
-  }, [side.tucked, side.chat]);
+  const news = useTalkNews(foot, bar.rooms?.room ?? bar.chat, side.tucked && !side.chat);
+  // Here, or in another room: one dot, on the talk's button, not on ☰ as well (Ben, 2026-12-31).
   const waiting = !!bar.news || news;
+  // Only elsewhere: the button says where, and goes there.
+  const elsewhere = bar.news && !news ? bar.rooms?.list?.rooms.find((r) => r.fresh > 0 && r.id !== bar.rooms?.room) : undefined;
+  toNews.current = elsewhere && (() => (bar.rooms!.open(elsewhere.id), phoneSide.set({ tucked: false })));
   // Tasks is a list, not a talk with a line to write in: it is seen in the Chat window, and left with it.
   const tasks = bar.rooms?.room === TASKS_ROOM;
   useEffect(() => void (tasks && !side.chat && phoneSide.set({ chat: true, menu: undefined })), [tasks]);
@@ -200,6 +197,7 @@ export function PhoneFoot(p: ShellBarProps) {
         {side.files && <LostLine inChat />}
         {two && side.files && <PlaceHead id={FILES_PANEL} name="Workspace and files" used={last === FILES_PANEL} />}
         <Once when={side.files}>{p.filesBody}</Once>
+        {side.files && <PanelInkTarget panel="explorer" view="explorer" title="Workspace and files" />}
       </div>
       {two && side.seen.map((id) => {
         const w = dock.api()?.getPanel(id), head = w?.group.element.querySelector(".dv-tabs-and-actions-container");
@@ -215,7 +213,7 @@ export function PhoneFoot(p: ShellBarProps) {
         {side.menu === "windows" && <div className="phone-sheet" role="group" aria-label="Windows"><WindowsMenu bar={p} close={close} news={news} /></div>}
         <div ref={sheet} className="phone-sheet" role="group" aria-label={`Tools: ${shown?.title ?? ""}`} hidden={side.menu !== "tools"} />
         <div className="phone-talk" data-drags={line.drags || undefined}>
-          <button type="button" className="chip" aria-pressed={!side.tucked} title={side.tucked ? undefined : "Drag it up or down: more or less of the talk"} {...line.on}>{side.tucked ? "Show talk" : "Hide talk"}{side.tucked && waiting && <span className="room-new" role="img" aria-label="something new" />}</button>
+          <button type="button" className="chip" aria-pressed={elsewhere ? undefined : !side.tucked} title={side.tucked || elsewhere ? undefined : "Drag it up or down: more or less of the talk"} {...line.on}>{elsewhere ? `New in ${elsewhere.id === GENERAL_ROOM ? "General" : elsewhere.title}` : side.tucked ? "Show talk" : "Hide talk"}{waiting && <span className="room-new" role="img" aria-label="something new" />}</button>
           <span className="ink-talk" ref={inkTalkPlace} />
         </div>
         <div className="phone-tools" role="toolbar" aria-label="Tools">
@@ -223,7 +221,7 @@ export function PhoneFoot(p: ShellBarProps) {
             {/* What is seen and who is written to is said to a reader; the eye has the window, and the box's own words (Ben, 2026-12-30: "just hamburger"). */}
             <button type="button" className={`chip phone-windows${side.menu === "windows" ? " on" : ""}`} aria-haspopup="true" aria-expanded={side.menu === "windows"} aria-label={`Windows: ${name ?? "none open"}${about ? `, ${about}` : ""}${to === undefined ? "" : `. Chat: ${to}`}${p.conn.mode === "live" ? "" : `. ${p.conn.label}`}`} onClick={menu("windows")}>
               <span className={`phone-conn conn-${p.conn.mode}`} hidden />
-              <span aria-hidden>☰</span>{waiting && <span className="room-new" role="img" aria-label="something new" />}
+              <span aria-hidden>☰</span>
               {asks > 0 && <sup className="badge">{asks}</sup>}
             </button>
             {rows.length > 0 && <button type="button" className={`chip phone-tool${side.menu === "tools" || picked || (tool && tool !== "Select") ? " on" : ""}`} aria-haspopup="true" aria-expanded={side.menu === "tools"} aria-label={`Tools: ${toolWords}`} onClick={menu("tools")}><span className="phone-name">{toolWords}</span><span className="caret" aria-hidden>▾</span></button>}
@@ -234,7 +232,7 @@ export function PhoneFoot(p: ShellBarProps) {
         </div>
         {side.chat && <LostLine inChat />}
         {side.chat && <div className={`phone-chat-head${two && last === CHAT_PANEL ? " used" : ""}`}>{bar.hasList && <button type="button" className="chip chat-chats-button" onClick={() => chatBar.toggle?.()} aria-expanded={bar.listOpen} aria-label="Chats">☰{bar.news && !bar.listOpen && <span className="room-new" role="img" aria-label="something new" />}</button>}<b>{to || bar.title || "Chat"}</b>{bar.readers && <span className="muted">{bar.readers}</span>}{bar.rooms?.tasks && <TasksChip n={bar.rooms.tasks} on={tasks} press={() => bar.rooms!.open(tasks ? undefined : TASKS_ROOM)} />}{two && <Only id={CHAT_PANEL} name="Chat" />}</div>}
-        <div className="phone-chat">{p.chatBody}</div>
+        <div className="phone-chat">{p.chatBody}{side.chat && <PanelInkTarget panel="chat" view="chat" title="Chat" />}</div>
       </div>
     </>
   );

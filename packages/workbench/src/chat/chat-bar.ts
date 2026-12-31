@@ -19,6 +19,8 @@ export interface ChatBarState {
   inBar?: boolean;
   /** The chat's own title, once it has one (named by the person or the model). */
   title?: string | undefined;
+  /** The person's own chat that is open, once known: its id ("own" where chats aren't kept). */
+  chat?: string | undefined;
   /** A shared room is open (Qixi Q0122): its name. */
   room?: string | undefined;
   /** Who reads what is shown; only where there is somebody else. */

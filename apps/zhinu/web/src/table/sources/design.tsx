@@ -108,7 +108,7 @@ export function DesignTableSource(p: OpenTab) {
         }
         if (!commands.length || !client) return;
         const who = r.parts?.map((x) => x.ref).join(", ") ?? r.id;
-        void client.call("dispatch", { commands: commands as never, why: `table edit: ${who} ${c.key} = ${value}` }).then(() => toast(`${who}: ${c.key} = ${value || "(empty)"}. Undo puts it back.`), (e: Error) => lostWords(value || "(empty)", `${who} ${c.key} is as it was: ${e.message}`));
+        void client.call("dispatch", { commands: commands as never, why: `table edit: ${who} ${c.key} = ${value}` }).then(() => toast(`${who}: ${c.key} = ${value || "(empty)"}. Undo puts it back.`), (e: Error) => value.trim() ? lostWords(value, `${who} ${c.key}: ${e.message}`) : toast(e.message));
       }}
       cell={(r, c) => {
         const v = r.cells[c.key] ?? "";

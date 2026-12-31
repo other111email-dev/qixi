@@ -44,6 +44,8 @@ export interface CommandDef {
    * open item). Unlike `disabled` it isn't greyed there; the hotkey index still lists it.
    */
   hidden?: () => boolean;
+  /** Not in a phone's Tools menu, which is for what is done with a finger; its key and "Keys and commands" still have it. */
+  notOnPhone?: boolean;
   /** The strip's Draw: on a narrow phone it comes first, before what the strip is about, so it's in reach without scrolling (batch 50 item 14). */
   draws?: boolean;
   /** Not available now: the reason, shown greyed ("PCB only", "Select parts first"). */

@@ -18,7 +18,7 @@ export function KeyStrip({ situation: own, label: ownLabel, held }: { situation:
   const label = drawing ? "Drawing" : ownLabel;
   // On a phone it is in the menu behind the window's tools, not in the way of anything; Draw has its own button (Q0126).
   if (hidden && !phone) return null;
-  const list = stripFor(situation).filter((c) => !phone || !c.draws);
+  const list = stripFor(situation).filter((c) => !phone || !(c.draws || c.notOnPhone));
   const key = (c: CommandDef) => {
     const off = c.disabled?.();
     return (

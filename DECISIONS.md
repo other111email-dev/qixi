@@ -758,7 +758,7 @@ Cited in code as D0001 (or Zhinü D0001). 482 records.
 
 ### Niulang (mechanical CAD)
 
-Cited in code as Niulang 0001 or Niulang D0001; listed here as N0001. 236 records.
+Cited in code as Niulang 0001 or Niulang D0001; listed here as N0001. 237 records.
 
 - **N0001** Build Niulang the same way as Zhinü, with the same documentation and rules — proposed
 - **N0002** Niulang is a separate project and a client of Zhinü's knowledge base engine — proposed
@@ -996,3 +996,4 @@ Cited in code as Niulang 0001 or Niulang D0001; listed here as N0001. 236 record
 - **N0268** An assembly and its breadboard come in one first picture — proposed
 - **N0269** Ink belongs to the part, however the part is turned for show — proposed
 - **N0270** An assembly moves in a world, and a world is any other assembly; MJCF goes out and comes in — proposed
+- **N0271** One tap measures a thing, corners measure from one to the next — proposed

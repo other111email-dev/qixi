@@ -74,7 +74,7 @@ const shared = async (p: Page) => {
 const message = (p: Page, text: string) => p.getByTestId("room").locator(".room-msg", { hasText: text }).last();
 const more = async (m: ReturnType<typeof message>, item: RegExp | string) => {
   // Held or right-clicked where its words are, and no button stands there (Ben, 2026-12-31).
-  await expect(m.getByRole("button", { name: "More about this message" })).toHaveCSS("clip-path", "inset(50%)");
+  await expect(m.getByRole("button", { name: "Copy, take back or report" })).toHaveCSS("clip-path", "inset(50%)");
   await m.locator(".msg").first().click({ button: "right" });
   await m.page().getByRole("menuitem", { name: item }).click();
 };

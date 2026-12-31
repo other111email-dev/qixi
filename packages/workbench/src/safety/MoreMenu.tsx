@@ -54,7 +54,7 @@ export function MoreMenu({ items }: { items: MoreItem[] }) {
   if (!has) return null;
   return (
     <span className="room-more" ref={mark}>
-      <button type="button" className="mini" aria-haspopup="menu" aria-expanded={!!at} aria-label="More about this message" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setAt({ x: r.left, y: r.bottom }); }}>More</button>
+      <button type="button" className="mini" aria-haspopup="menu" aria-expanded={!!at} aria-label="Copy, take back or report" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setAt({ x: r.left, y: r.bottom }); }}>More</button>
       {at && createPortal(<Menu at={at} items={items} close={() => setAt(undefined)} />, mark.current!.ownerDocument.body)}
     </span>
   );

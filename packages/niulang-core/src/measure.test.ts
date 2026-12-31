@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { fitFaces, type StepMesh } from "./faces.ts";
 import type { Vec3 } from "./format.ts";
-import { angleAt, boxOf, measureOne, measureThree, measureTwo, meshEdges, nearestSnap, placeTarget, sizeOf, type SnapPoint, snapPoints } from "./measure.ts";
+import { angleAt, boxOf, flatSize, measureOne, measureThree, measureTwo, meshEdges, nearestSnap, placeTarget, sizeOf, type SnapPoint, snapPoints } from "./measure.ts";
 
 type Tri = [Vec3, Vec3, Vec3];
 /** A mesh from faces given as triangle lists (each face → one brep_faces range), vertices not shared (as OCCT gives them). */
@@ -193,5 +193,23 @@ describe("The dimension card's numbers and more angles (batch 17 items 9.1, 9.2)
     expect(m.value).toBeCloseTo(120);
     expect(m.via).toEqual([0, 0, 0]);
     expect(m.text).toBe("120.0° at the corner between A and C");
+  });
+});
+
+it("a straight edge and a point: the nearest place along the edge, else its nearer end", () => {
+  const line = { kind: "line", from: [-10, 0, 0], to: [10, 0, 0] } as const;
+  expect(measureTwo({ ...line, from: [...line.from], to: [...line.to] }, { kind: "point", at: [0, 20, 0] })).toMatchObject({ value: 20, from: [0, 0, 0], to: [0, 20, 0] });
+  expect(measureTwo({ kind: "point", at: [13, 4, 0] }, { ...line, from: [...line.from], to: [...line.to] })).toMatchObject({ value: 5, from: [13, 4, 0], to: [10, 0, 0] });
+});
+
+describe("a side's width and height (Niulang 0271)", () => {
+  it("along its longest straight edge and across it; none for a round cap", () => {
+    const c = cube(20), size = flatSize(1, fitFaces([c])[1]!.normal, meshEdges([c]));
+    expect(size!.map((x) => +x.toFixed(3))).toEqual([20, 20]);
+    const m = measureOne({ kind: "face", face: fitFaces([c])[1]!, size: size! });
+    expect(m.text).toContain("20.00 × 20.00 mm");
+    expect(m.size).toEqual(size);
+    const p = pin(0, 0, 3, 10);
+    fitFaces([p]).forEach((f) => { if (f.surface === "plane") expect(flatSize(f.index, f.normal, meshEdges([p]))).toBeUndefined(); });
   });
 });

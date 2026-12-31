@@ -377,6 +377,33 @@ test("the talk lies over the drawing: the newest line in sight, the rest by scro
   await p.context().close();
 });
 
+test("the talk hidden: what was seen before the page loaded again isn't new, what came since is, and one's own words never are", async ({ browser }) => {
+  test.setTimeout(90_000);
+  const p = await open(browser, "zhinu", [390, 780]), hide = p.getByRole("button", { name: "Hide talk" }), dot = p.locator(".phone-foot").getByRole("img", { name: "something new" });
+  const words = (...l: string[]) => l.map((text, i) => ({ kind: i ? "text" : "user", text }));
+  await say(p, words("first", "second"));
+  await expect(hide).toBeVisible();
+  await p.waitForTimeout(500);
+  await hide.tap();
+  await p.reload();
+  await expect(tools(p)).toBeVisible({ timeout: 30_000 });
+  // Hidden before its messages come, as when the app loads itself again (what this test says is on no server: said again here).
+  await p.evaluate(async (path) => ((await import(/* @vite-ignore */ path)) as { phoneSide: { set(x: object): void } }).phoneSide.set({ tucked: true }), `/@fs${resolve(import.meta.dirname, "../../../packages/workbench/src/shell/phone-side.ts")}`);
+  await say(p, words("first", "second"));
+  await expect(p.getByRole("button", { name: "Show talk" })).toBeVisible();
+  await p.waitForTimeout(1500);
+  await expect(dot).toHaveCount(0);
+  await say(p, [{ kind: "user", text: "mine" }]);
+  await p.waitForTimeout(700);
+  await expect(dot).toHaveCount(0);
+  await say(p, [{ kind: "text", text: "an answer" }]);
+  await expect(dot).toHaveCount(1);
+  await expect(p.getByRole("button", { name: /^Show talk/ }).getByRole("img", { name: "something new" })).toBeVisible();
+  await p.getByRole("button", { name: /^Show talk/ }).tap();
+  await expect(dot).toHaveCount(0);
+  await p.context().close();
+});
+
 test("a short talk: beside it the finger is the drawing's, a pull never makes it low, and the line is there again after loading", async ({ browser }) => {
   const p = await open(browser, "zhinu", [390, 780]);
   await say(p, [{ kind: "user", text: "asked" }, { kind: "text", text: "short" }]);
@@ -608,13 +635,33 @@ test("one window at a time: the one before is found again as it was left, also w
   await expect(tools(p).getByRole("button", { name: "Tools: Wire" })).toBeVisible();
   await p.goForward();
   await name("Library");
-  // Draw is for a drawing: from the Chat it goes to the window before.
-  await goTo(p, "Schematic");
-  await goTo(p, "Chat");
-  await tools(p).getByRole("button", { name: "Draw", exact: true }).tap();
-  await expect(p.locator(".phone-chat-head")).toHaveCount(0);
-  await expect(p.getByRole("toolbar", { name: "Ink" })).toBeVisible();
-  await tools(p).getByRole("button", { name: "Draw", exact: true }).tap();
+  // Every window takes ink, the Chat and Workspace and files too (Ben, 2026-12-31), and it stays there.
+  const finger = await p.context().newCDPSession(p), draw = tools(p).getByRole("button", { name: "Draw", exact: true });
+  for (const [window, id] of [["Chat", "chat"], ["Workspace and files", "explorer"]] as const) {
+    await goTo(p, window);
+    await draw.tap();
+    await expect(p.getByRole("toolbar", { name: "Ink" })).toBeVisible();
+    await p.waitForTimeout(400);
+    const at = (i: number) => [{ x: 120 + 12 * i, y: 260 + 6 * i, id: 0 }];
+    await finger.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: at(0) });
+    for (let i = 1; i <= 8; i++) await finger.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: at(i) });
+    await finger.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await expect(p.locator(".phone-foot").getByRole("button", { name: "Add to chat", exact: true })).toBeInViewport({ ratio: 1 });
+    await fits(p);
+    if (SHOTS) await p.screenshot({ path: `${SHOTS}/draw-${id}.png` });
+    await p.waitForTimeout(400); // Chrome makes no click of a tap that comes right after a quick stroke
+    await draw.tap();
+    await expect(p.getByRole("toolbar", { name: "Ink" })).toBeHidden();
+    await expect(tools(p).getByRole("button", { name: new RegExp(`^Windows: ${window}`) })).toBeVisible();
+    if (SHOTS) await p.screenshot({ path: `${SHOTS}/drawn-${id}.png` });
+    // Seen in its own window, and in no other.
+    const inked = () => p.locator(".uink-passive").evaluateAll((l) => (l as HTMLCanvasElement[]).some((c) => c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data.some((v, i) => i % 4 === 3 && v > 0)));
+    await expect.poll(inked).toBe(true);
+    await goTo(p, "Schematic");
+    await expect.poll(inked).toBe(false);
+    await goTo(p, window);
+    await expect.poll(inked).toBe(true);
+  }
   await p.context().close();
 });
 
@@ -777,6 +824,50 @@ test("Plot's Measure says what to do where it is seen, and two touches measure",
   await expect.poll(() => { try { return readFileSync(resolve(dir, "ramp.csv.view.json"), "utf8"); } catch { return ""; } }).toMatch(/"measurements": ?\[\s*\{/);
   await hint.getByRole("button", { name: "Stop measuring" }).tap();
   await expect(hint).toHaveCount(0);
+  // The measurement's label: dragged out of the way, tapped (then it has a ×), removed ("no way delete. Cant drag it around either").
+  const kept = () => { try { return (JSON.parse(readFileSync(resolve(dir, "ramp.csv.view.json"), "utf8")) as { measurements?: { tag?: { x: number; y: number } }[] }).measurements; } catch { return undefined; } };
+  const cdp = await p.context().newCDPSession(p), tag = { x: r.x + r.width * 0.5, y: r.y + r.height * 0.25 - 15 };
+  const touch = (type: string, x?: number, y?: number) => cdp.send("Input.dispatchTouchEvent", { type: type as "touchStart", touchPoints: x === undefined ? [] : [{ x, y: y!, id: 0 }] });
+  await touch("touchStart", tag.x, tag.y);
+  for (let i = 1; i <= 8; i++) await touch("touchMove", tag.x, tag.y + 10 * i);
+  await touch("touchEnd");
+  await expect.poll(() => kept()?.[0]?.tag?.y).toBeGreaterThan(60);
+  await p.touchscreen.tap(tag.x, tag.y + 80);
+  await p.waitForTimeout(300);
+  if (SHOTS) await p.screenshot({ path: `${SHOTS}/plot-tag.png` });
+  // Its × is at its right end: found by going there from the middle.
+  for (let x = 40; x < 160 && kept()?.length; x += 12) { await p.touchscreen.tap(tag.x + x, tag.y + 80); await p.waitForTimeout(250); }
+  await expect.poll(() => kept()?.length ?? 0).toBe(0);
+  // One finger moves the plot, two zoom it (Ben, 2026-12-31: "Unable to zoom nor pan").
+  const finger = await p.context().newCDPSession(p), mid = { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+  const range = () => p.locator(".plot-box").first().evaluate((e) => { const x = (e as HTMLElement & { zhinuPlot: { scales: { x: { min: number; max: number } } } }).zhinuPlot.scales.x; return { min: x.min, max: x.max, wide: x.max - x.min }; });
+  const drag = async (at: (i: number) => { x: number; y: number }[]) => {
+    const points = (i: number) => at(i).map((q, id) => ({ ...q, id }));
+    await finger.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: points(0) });
+    for (let i = 1; i <= 10; i++) await finger.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: points(i) });
+    await finger.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  };
+  const all = await range();
+  await drag((i) => [{ x: mid.x - 20 - 6 * i, y: mid.y }, { x: mid.x + 20 + 6 * i, y: mid.y }]);
+  const near = await range();
+  expect(near.wide).toBeLessThan(all.wide * 0.6);
+  if (SHOTS) await p.screenshot({ path: `${SHOTS}/plot-pinched.png` });
+  await drag((i) => [{ x: mid.x - 8 * i, y: mid.y }]);
+  const beside = await range();
+  expect(beside.wide).toBeCloseTo(near.wide, 6);
+  expect(beside.min).toBeGreaterThan(near.min + near.wide * 0.1);
+  // Two strips: the line between them is dragged, and their heights are kept.
+  writeFileSync(resolve(dir, "two.csv"), ["time (s),V(/A) [V],I(R1) [A]", ...Array.from({ length: 21 }, (_, i) => `${i * 1e-3},${i * 0.1},${i * 1e-4}`)].join("\n") + "\n");
+  await p.evaluate(() => window.dispatchEvent(new CustomEvent("zhinu-tab", { detail: { tab: "plot", kbFile: "projects/phone-plot/two.csv", title: "two.csv" } })));
+  const strips = p.locator(".plot-panel:visible .plot-strip"), split = p.locator(".plot-panel:visible").getByRole("separator", { name: "Resize strips 1 and 2" });
+  await expect(strips).toHaveCount(2, { timeout: 30_000 });
+  const height = async (n: number) => (await strips.nth(n).boundingBox())!.height, above = await height(0), below = await height(1), g = (await split.boundingBox())!;
+  await drag((i) => [{ x: g.x + g.width / 2, y: g.y + g.height / 2 - 5 * i }]);
+  await expect.poll(() => height(0)).toBeLessThan(above - 35);
+  expect(await height(1)).toBeGreaterThan(below + 35);
+  expect(await strips.nth(0).locator(".plot-chart").evaluate((e) => (e.firstElementChild as HTMLElement).getBoundingClientRect().bottom - e.getBoundingClientRect().bottom)).toBeLessThan(2);
+  if (SHOTS) await p.screenshot({ path: `${SHOTS}/plot-strips.png` });
+  await expect.poll(() => { try { return (JSON.parse(readFileSync(resolve(dir, "two.csv.view.json"), "utf8")) as { strips: { height?: number }[] }).strips.map((x) => x.height! < 1); } catch { return []; } }).toEqual([true, false]);
   c.close();
   rmSync(dir, { recursive: true, force: true });
   await p.context().close();

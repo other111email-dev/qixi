@@ -149,6 +149,8 @@ test("circles drawn with D, started beside the part, round a corner, round a hol
 
 test("the eraser takes a stroke from any camera, where it is seen, and Undo brings it back", async ({ page }) => {
   test.setTimeout(180_000);
+  // Parts are clear by default, and ink is seen through them: solid here.
+  await page.keyboard.press("t");
   const BELOW = { position: [40, -70, -80] as V3, target: [0, 0, 5] as V3 };
   await draw(page, true);
   await stroke(page, circle(await at(page, [30, -20, 10]), 30));
