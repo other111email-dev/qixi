@@ -54,7 +54,7 @@ let lost: readonly string[] = [];
 /** They are nowhere else, so the page stays while a line shows them. */
 const holds = holder();
 export const lostWords = (text: string, why: string): void => {
-  if (!text.trim()) return;
+  if (!text.trim() || lost.some((x) => x.includes(`“${text.trim()}”`))) return;
   lost = [...lost, `Not saved: “${text.trim()}”. ${why}`];
   holds(true);
   listeners.forEach((f) => f());

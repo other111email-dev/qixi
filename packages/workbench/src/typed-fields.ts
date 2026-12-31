@@ -89,18 +89,18 @@ export function typedIn(e: Event): void {
 export const wentIntoFrame = (el: Element): void => void frames.add(el);
 
 /** Lets go of what is closed, and keeps its words in case it is drawn anew. */
-function tidy(): void {
+function tidy(gone?: (words: string) => void): void {
   for (const [el, t] of fields) {
     if (there(t)) continue;
     fields.delete(el);
-    if (unsaved(t) && !chosen(t.el)) closed.set(kindOf(t.el), says(t.el));
+    if (unsaved(t) && !chosen(t.el)) (closed.set(kindOf(t.el), says(t.el)), gone?.(says(t.el)));
   }
   for (const f of frames) if (!f.isConnected) frames.delete(f);
 }
 
-/** What is still typed and not saved in one of these windows, with the field's name where it has one. */
-export function stillTyped(windows: Iterable<Window>, kept: string): { name?: string } | undefined {
-  tidy();
+/** What is still typed and not saved in one of these windows, with the field's name where it has one. `gone` hears of the words of a field that has closed since the last look. */
+export function stillTyped(windows: Iterable<Window>, kept: string, gone?: (words: string) => void): { name?: string } | undefined {
+  tidy(gone);
   let found = [...fields.values()].find(unsaved)?.el;
   if (!found && closed.size) for (const w of windows) {
     for (const el of w.document.querySelectorAll<Field>("input, textarea, [contenteditable]"))

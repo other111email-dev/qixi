@@ -13,6 +13,7 @@
 import { kbAddress } from "@zhinu/core/kb-address";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { SessionClient } from "@zhinu/core";
+import { lostWords } from "./settings/not-saved.ts";
 import { popoutWindows } from "./shell/popout-windows.ts";
 import { beforeTyping, stillTyped, typedIn, wentInto, wentIntoFrame } from "./typed-fields.ts";
 
@@ -85,6 +86,8 @@ export function watchTyping(win: Window): void {
 }
 
 interface Keeper {
+  /** Words that only the page has: once there are none any more, the page goes by itself. */
+  words?: true;
   /** Puts what isn't saved where the reloaded page finds it. False when it can't: the page stays. "wait": in a moment. */
   keep(): boolean | "wait";
   /** The page reloads now. */
@@ -103,18 +106,21 @@ export function keepOverReload(k: Keeper): () => void {
 }
 /** While `unsaved`, the page stays when Qixi is back: for windows whose work isn't in a field, or was there before. */
 export function useStayWhile(unsaved: boolean): void {
-  useEffect(() => (unsaved ? keepOverReload({ keep: () => false }) : undefined), [unsaved]);
+  useEffect(() => (unsaved ? keepOverReload({ keep: () => false, words: true }) : undefined), [unsaved]);
 }
 
 /** The same outside of React, for words that are kept while no field shows them: call it with whether there are any. */
 export function holder(): (unsaved: boolean) => void {
   let off: (() => void) | undefined;
   return (unsaved) => {
-    if (unsaved) off ??= keepOverReload({ keep: () => false });
+    if (unsaved) off ??= keepOverReload({ keep: () => false, words: true });
     else off = void off?.();
   };
 }
-const typedNow = () => stillTyped([window, ...popoutWindows.list()], `[${KEPT_FIELD}], input[type="search"]`);
+const typedNow = (gone?: (words: string) => void) => stillTyped([window, ...popoutWindows.list()], `[${KEPT_FIELD}], input[type="search"]`, gone);
+/** A field that closes while the line is gone has saved nothing (a table's cell closes first and saves then): its words are said, and hold the page. */
+const wordsGone = (words: string) => lostWords(words, "There was no connection to Qixi when its field closed.");
+const wordsHeld = () => [...keepers].some((k) => k.words);
 
 export interface Lost {
   words: string;
@@ -250,6 +256,7 @@ export function connectionLost(): void {
   // It went while the page was out of sight, and somebody looks at it now.
   const cameBack = Date.now() - seenAt < CAME_BACK_MS;
   sayLater({ words: cameBack ? CONNECTING : LOST });
+  typedNow(); // what closed before now was saved, or its window said why not
   /** `turn`: an answer to a question asked before the page came back counts no more: it may have hung since then. */
   let timer: ReturnType<typeof setTimeout> | undefined, asking = false, turn = 0, keeping: number | undefined;
   /** Only popped-out windows, or a field, hold the page: once the last window is closed, or nothing is typed there any more, it goes. */
@@ -276,14 +283,14 @@ export function connectionLost(): void {
     const quiet = QUIET_MS - (Date.now() - lastKey);
     if (quiet > 0 || held || picking || busy.size || silentLines.size) return wait(Math.max(quiet, 500));
     // A window nobody watched: someone may have typed in it.
-    const typed = typedNow(), kept = typed || !watched.has(window) ? [false] : [...keepers].map((k) => k.keep());
+    const typed = typedNow(wordsGone), kept = typed || !watched.has(window) ? [false] : [...keepers].map((k) => k.keep());
     if (!kept.includes(false) && kept.includes("wait") && Date.now() - (keeping ??= Date.now()) < KEEP_MS) return wait(300);
     keeping = undefined;
     const free = kept.every((k) => k === true);
     popped = free && popoutWindows.list().length > 0;
-    forField = !!typed;
+    forField = !!typed || wordsHeld();
     if (free && !popped) return go(is);
-    if (typed) look();
+    if (forField) look();
     const goes = [...keepers].flatMap((k) => k.loses?.() ?? []).join(" and ");
     say({
       words: popped ? (is === "back" ? BACK_POPPED : SIGNED_OUT_POPPED)
@@ -305,10 +312,10 @@ export function connectionLost(): void {
     });
   };
   let looks: ReturnType<typeof setTimeout> | undefined;
-  /** Until the field that holds the page is saved, emptied or closed. */
+  /** Until the field that holds the page is saved, emptied or closed, and the words that no field shows are gone. */
   const look = () => {
     clearTimeout(looks);
-    looks = setTimeout(() => forField && (typedNow() ? look() : wait(0)), LOOK_MS);
+    looks = setTimeout(() => forField && (typedNow(wordsGone) || wordsHeld() ? look() : wait(0)), LOOK_MS);
   };
   // A laptop that wakes up, or a network that is back: now, not after the rest of a pause.
   const soon = () => {

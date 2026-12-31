@@ -171,4 +171,12 @@ describe("undo your own changes (D0362)", () => {
     const r = e.undo(ben, { anyway: true })!;
     expect(say(r.txn, e.state, e.log)[0]).toMatch(/^undid Ben: placed R3 Device:R, and with it claude-opus-5-5 via anthropic \(cloud\) \(chat-1\): added wire/);
   });
+
+  it("drawing on a board sketch is said in words, never as the commands' names (Ben, 2026-12-31)", () => {
+    const e = new Engine(project(), host()), stroke = (id: string) => ({ id, points: [{ x: 0, y: 0 }, { x: 5, y: 5 }], color: "red", width: 1 });
+    e.dispatch(ben, [{ type: "sketch.create", args: { id: "b", name: "Board", board: true } }, { type: "sketch.strokes.add", args: { sketch: "b", strokes: [stroke("s1")] } }]);
+    e.dispatch(ben, { type: "sketch.strokes.add", args: { sketch: "b", strokes: [stroke("s2")] } });
+    expect(undoNote("undo", e.undo(ben)!.undone, ben)).toBe("Undid: drew on Board (you)");
+    expect(undoNote("undo", e.undo(ben)!.undone, ben)).toBe("Undid: drew on Board (you)");
+  });
 });

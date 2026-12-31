@@ -90,7 +90,13 @@ export function describe(t: Transaction, state: Project, log: readonly Transacti
       ...(rest.length ? describe({ ...t, commands: rest }, state, log) : []),
     ];
   }
-  return t.commands.map((c) => {
+  // A whiteboard or a board sketch made by the first stroke on it: the stroke is what was done.
+  const drawn = t.commands.some((c) => c.type === "sketch.strokes.add");
+  const boardName = (k: unknown) => {
+    const made = t.commands.find((c) => c.type === "sketch.create" && (c.args as { id?: string }).id === k)?.args as { name?: string } | undefined;
+    return made?.name ?? state.sketches?.[String(k)]?.name ?? "a whiteboard";
+  };
+  return t.commands.filter((c) => !drawn || (c.type !== "sketch.create" && c.type !== "sketch.shapes.put")).map((c) => {
     const a = c.args as Record<string, unknown>;
     const id = typeof a.uuid === "string" ? a.uuid : typeof a.target === "string" ? a.target : "";
     switch (c.type) {
@@ -174,6 +180,22 @@ export function describe(t: Transaction, state: Project, log: readonly Transacti
         return `removed overlay ${id.slice(0, 8)}`;
       case "ink.stroke.edit":
         return a.remove || (typeof a.text === "string" && !a.text.trim()) ? `erased a stroke of ink ${id.slice(0, 8)}` : `changed ink text to "${String(a.text).slice(0, 80)}"`;
+      case "sketch.create":
+        return `added whiteboard ${String(a.name)}`;
+      case "sketch.rename":
+        return `renamed a whiteboard to ${String(a.name)}`;
+      case "sketch.remove":
+        return `deleted ${boardName(a.sketch)}`;
+      case "sketch.strokes.add":
+        return `drew on ${boardName(a.sketch)}`;
+      case "sketch.strokes.remove":
+        return `erased on ${boardName(a.sketch)}`;
+      case "sketch.shapes.put":
+        return `changed shapes on ${boardName(a.sketch)}`;
+      case "sketch.shapes.remove":
+        return `deleted shapes on ${boardName(a.sketch)}`;
+      case "sketch.shapes.move":
+        return `moved shapes on ${boardName(a.sketch)}`;
       case "step.show":
         return `showed step ${String(a.n)} (${(a.marks as unknown[]).length} marks)`;
       case "step.clear":

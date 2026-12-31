@@ -458,6 +458,27 @@ test("leaving Draw puts nothing in the chat; Add to chat does", async ({ browser
   await p.context().close();
 });
 
+test("drawing over the layout: no hint lines in the way, and Undo says nothing", async ({ browser }) => {
+  test.setTimeout(120_000);
+  const p = await open(browser, "zhinu", [390, 780]), finger = await p.context().newCDPSession(p);
+  await goTo(p, "Layout");
+  await expect(p.locator(".board-start")).toBeVisible();
+  await tools(p).getByRole("button", { name: "Draw", exact: true }).tap();
+  await expect(p.locator(".board-start, .board-status").filter({ visible: true })).toHaveCount(0);
+  const at = (i: number) => [{ x: 120 + 12 * i, y: 200 + 4 * i, id: 0 }];
+  await finger.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: at(0) });
+  for (let i = 1; i <= 8; i++) await finger.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: at(i) });
+  await finger.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await p.waitForTimeout(800);
+  await tools(p).getByRole("button", { name: "Undo ink" }).tap();
+  await p.waitForTimeout(800);
+  await expect(p.locator(".toast")).toHaveCount(0);
+  if (SHOTS) await p.screenshot({ path: `${SHOTS}/layout-undone.png` });
+  await tools(p).getByRole("button", { name: "Draw", exact: true }).tap();
+  await expect(p.locator(".board-start")).toBeVisible();
+  await p.context().close();
+});
+
 test("R1 picked: the button says so, and has what can be done with it; Wire shows as the tool in hand", async ({ browser }) => {
   test.setTimeout(120_000);
   const p = await open(browser, "zhinu", [390, 780]);

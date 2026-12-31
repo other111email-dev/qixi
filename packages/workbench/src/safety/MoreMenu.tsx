@@ -84,15 +84,13 @@ function Menu({ at, items, close }: { at: { x: number; y: number }; items: MoreI
       e.preventDefault();
       all[(all.indexOf(doc.activeElement as HTMLButtonElement) + step + all.length) % all.length]?.focus();
     };
-    // Also when the talk is scrolled away under it.
+    // Not on `scroll`: the talk scrolls by itself, as an answer is written and as the keyboard goes.
     doc.addEventListener("pointerdown", out, true);
     doc.addEventListener("wheel", out, { capture: true, passive: true });
-    doc.addEventListener("scroll", out, true);
     doc.addEventListener("keydown", key, true);
     return () => {
       doc.removeEventListener("pointerdown", out, true);
       doc.removeEventListener("wheel", out, true);
-      doc.removeEventListener("scroll", out, true);
       doc.removeEventListener("keydown", key, true);
     };
   }, []);
