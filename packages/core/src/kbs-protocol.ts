@@ -35,7 +35,9 @@ export interface KbsMine {
   /** Deleted ones the person kept: still on the server, and can be brought back. */
   deleted: { id: string; name: string; at: string }[];
   /** Other browsers signed in as the person that they haven't said are theirs, older ones too. None: left out. */
-  newDevices?: { id: string; label: string; at: string; /** It could say whose this browser is. */ may?: true; /** Nobody used it for long, so it signs nobody in now (Q0290). */ idle?: true }[];
+  newDevices?: { id: string; label: string; at: string; /** It could say whose this browser is. */ may?: true; /** Nobody used it for long, so it signs nobody in now (Q0290). */ idle?: true;
+    /** It came by the person's own account at this service: they are told, not asked. */ by?: SignInService;
+    /** What saying that it isn't theirs ends too. */ ends?: { /** What it names, for `sure`. */ key: string; links: number; accounts: { service: SignInService; name?: string }[]; browsers: string[]; programs: number } }[];
   /** This browser is new itself: it can't answer about those until an earlier one said yes to it. */
   newHere?: true;
   /** With `newHere`: signing in here with the person's account at one of these shows that it is them (Q0290). */
@@ -54,10 +56,31 @@ export type KbPeople = {
   /** Whom the person knows from another knowledge base, so they need no link. */
   known: string[];
 };
+/** How long somebody can still keep their account after asking for it to be deleted (Q0400). Chosen. */
+export const LEAVE_DAYS = 7;
+/** Where an account is deleted, and where anybody reads how, without signing in: stores link to it. */
+export const DELETE_ACCOUNT_PATH = "/delete-account";
+/** What deleting the person's account would do now (Q0400). */
+export interface AccountLeaves {
+  /** Knowledge bases that go for good: nobody else is left in them. `deleted`: they deleted it before, and could still bring it back; `others`: for others too, who were in it then. */
+  goes: { name: string; own?: true; deleted?: true; others?: true }[];
+  /** Those that others keep. `owner`: who owns it when the person is gone; none: whoever of them opens it first. `was`: the person is its only owner now. */
+  stays: { name: string; owner?: string; was?: true; global?: true }[];
+  /** What `goes` names, for `sure`. */
+  key: string;
+  /** Why it can't be asked for now, and what to do first, in words for the person. */
+  not?: string;
+}
 export type KbsAsk =
+  /** What would happen; and the yes to it: `name` as the person typed it, `sure` the `key` of what the page said goes. When more would go by now, nothing is done. */
+  | { do: "leaves" }
+  | { do: "deleteAccount"; name: string; sure: string }
   | { do: "own" }
-  /** About one of `newDevices`: it is theirs, or it isn't and is signed out, with what was added there. */
-  | { do: "device"; id: string; mine: boolean }
+  /**
+   * About one of `newDevices`: it is theirs (`out`: and signed out all the same), or it isn't and is signed out, with its `ends`. `sure`: the
+   * `key` of those that the page said first; when more would end, nothing is done.
+   */
+  | { do: "device"; id: string; mine: boolean; out?: true; sure?: string }
   | { do: "make"; name: string }
   | { do: "people"; id: string }
   /** Somebody known comes in at once; for a new name there is a link. */
@@ -102,7 +125,7 @@ export interface KbsServer {
   mostThrough?: number;
 }
 /** What POST answers. `link`: shown once. `stays`: nothing was done yet: what would stay and point at a project that moves. */
-export type KbsAnswer = KbsMine & { made?: string; link?: { person: string; url: string; expires: string }; people?: KbPeople; carried?: KbCarried; stays?: string[]; server?: KbsServer };
+export type KbsAnswer = KbsMine & { made?: string; link?: { person: string; url: string; expires: string }; people?: KbPeople; carried?: KbCarried; stays?: string[]; server?: KbsServer; leaves?: AccountLeaves; /** The account is deleted then. */ until?: string };
 /** `gone`: it isn't in the first one any more. `notes`: what to know about it. */
 export interface KbCarried {
   id: string;

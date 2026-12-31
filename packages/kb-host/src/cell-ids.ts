@@ -119,8 +119,8 @@ export const CELL_PARAMS: ReadonlyMap<string, readonly string[]> = new Map<strin
     walkthrough.get walkthrough.set walkthrough.play sketch.list sketch.edit step.import direct pad measure measurements.get measurements.clear measurements.set
     params.get params.set tolerance.get colour.set make.get make.check mass.get export.mesh export.parts slicer.slice slicer.stop slicer.now slicer.save slicer.open sheet.flat strength.get strength.field strength.set
     strength.run vibration.get vibration.field vibration.set vibration.run heat.get heat.field heat.time heat.set heat.run motion.get motion.frames motion.set
-    motion.run library.add`).map((m) => [`niulang.${m}`, ["item"]] as const),
-  ...list(`assembly.supplied assembly.remove assembly.mirror drive interface.add interface.propose fit.check across mates.get mate.hit mate.propose mate.add
+    motion.run motion.export motion.scene motion.drive motion.steer motion.driving library.add`).map((m) => [`niulang.${m}`, ["item"]] as const),
+  ...list(`assembly.supplied assembly.remove assembly.mirror assembly.place assembly.shape drive interface.add interface.propose fit.check across mates.get mate.hit mate.propose mate.add
     mate.edit mate.decide mate.remove mate.suggest route.get route.set route.remove route.decide route.length route.lengthDecide route.drive clash.check
     clash.sweep clash.settings explode library.place`).map((m) => [`niulang.${m}`, ["assembly"]] as const),
   ["niulang.assembly.add", ["assembly", "item"]],

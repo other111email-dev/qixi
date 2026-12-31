@@ -89,7 +89,7 @@ test("Niulang chat: the mic sends what was heard; the camera's photo goes with t
 
   // The camera (Chromium's fake stream): take a photo, use it; it waits for the next message.
   await chat.getByRole("button", { name: "Add", exact: true }).click();
-  await chat.getByRole("menuitem", { name: "Take a picture" }).click();
+  await chat.getByRole("menuitem", { name: "Camera" }).click();
   const cam = page.getByRole("dialog", { name: "Camera" });
   await expect(cam.getByLabel("Camera view")).toBeVisible();
   // The fake stream's first frame (the shutter waits for it too).

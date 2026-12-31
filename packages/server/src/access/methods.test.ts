@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { newSimText } from "@zhinu/core";
 import { describe, expect, it } from "vitest";
 import { Session } from "../session.ts";
-import { checkDeck, checkEditorParams, type GuardContext, GUARDS, METHOD_ACCESS, sharedKbPath } from "./methods.ts";
+import { changesOpenCell, checkDeck, checkEditorParams, type GuardContext, GUARDS, METHOD_ACCESS, sharedKbPath } from "./methods.ts";
 
 process.env.ZHINU_FEATURES = "all";
 process.env.ZHINU_CONFIG_DIR = mkdtempSync(join(tmpdir(), "zhinu-cfg-"));
@@ -28,7 +28,7 @@ describe("the permission table", () => {
     expect(owners.length).toBeGreaterThan(60);
     // Batch 49 item 11 (Ben's): everybody has a chat, at their own level and about their own chats only (ai/ai.test.ts,
     // chat.ts). These and no others: a new method of the chat is the owner's until it is named here.
-    const everyones = ["chat.status", "chat.send", "chat.attachment", "chat.history", "chat.now", "chat.list", "chat.open", "chat.rename", "chat.delete", "chat.stop", "chat.permission", "chat.agent", "chat.reset", "chat.windows", "chat.recent", "cloud.consent"];
+    const everyones = ["chat.status", "chat.send", "chat.note", "chat.attachment", "chat.history", "chat.now", "chat.list", "chat.open", "chat.rename", "chat.delete", "chat.stop", "chat.permission", "chat.agent", "chat.reset", "chat.windows", "chat.recent", "cloud.consent"];
     // Q0116: a scope on somebody's own desk, which is theirs and not this server's (lab-shared.test.ts). The server's bench, every other lab.*, stays the owner's.
     const ownDesk = ["lab.shared.list", "lab.shared.start", "lab.shared.answer", "lab.shared.access", "lab.shared.people", "lab.shared.stop", "lab.shared.frame", "lab.shared.settings", "lab.shared.setup", "lab.shared.fit", "lab.shared.capture"];
     expect(owners.filter(([, l]) => l !== "owner").map(([m]) => m).sort()).toEqual([...everyones, ...ownDesk].sort());
@@ -108,4 +108,9 @@ describe("what a non-owner's parameters may reach", () => {
     for (const other of [{ text: line }, { text: fine }, { fields: { "Sim.Library": "../schematic/derived/circuit.cir" } }, { type: "text.set", args: { text: fine } }, { type: "sim.file.write", args: { name: line, text: fine } }]) expect(() => checkEditorParams(other), JSON.stringify(other)).toThrow(/server admin/);
     expect(() => checkEditorParams({ text: fine, more: line }, "sim.run")).toThrow(/server admin/);
   });
+});
+
+it("which calls change the open cell without naming it (Q0125)", () => {
+  for (const [m, p] of [["dispatch", {}], ["undo", {}], ["layout.edit", {}], ["layout.setTechnology", {}], ["sim.run", {}], ["sim.netlist", { write: true }], ["cell.setRow", { row: {} }], ["cell.saveSymbol", {}], ["files.write", { root: "design" }], ["masks.set", { id: "x" }], ["bom.setLines", {}], ["libraries.place", { library: "l", cell: "c" }]] as const) expect(changesOpenCell(m, p), m).toBe(true);
+  for (const [m, p] of [["cell.open", {}], ["cell.create", {}], ["state.get", {}], ["sim.netlist", {}], ["sim.circuit", {}], ["layout.get", {}], ["layout.route.plan", {}], ["layout.technology.save", {}], ["cell.setRow", { cell: "c", row: {} }], ["cell.saveSymbol", { id: "c" }], ["files.write", { root: "kb" }], ["files.write", { root: "design", cell: "c" }], ["libraries.putCell", {}], ["rooms.write", {}], ["tasks.say", {}], ["datasheet.read", {}]] as const) expect(changesOpenCell(m, p), m).toBe(false);
 });

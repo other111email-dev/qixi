@@ -10,10 +10,10 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { ChatEvent, ChatImage, ChatModel, TurnContext } from "@zhinu/agent";
-import { CONNECT_AIS, CONNECT_LIMITS as MOST, CONNECT_PATHS, CONNECT_VERSION, type ConnectAi, type ConnectFault, type ConnectJob, type ConnectMine, type ConnectRefusalKind, type ConnectSaid, type NextReply, PART_DONE } from "@zhinu/core";
+import { CONNECT_AIS, CONNECT_LATER, CONNECT_LIMITS as MOST, CONNECT_PATHS, CONNECT_VERSION, type ConnectAi, type ConnectFault, type ConnectJob, type ConnectMine, type ConnectRefusalKind, type ConnectSaid, type NextReply, PART_DONE } from "@zhinu/core";
 import { z } from "zod";
 import { personKey } from "../access/store.ts";
-import { HEAD, NO_PICTURES, PROGRAM_SAYS, refuse } from "./offer.ts";
+import { HEAD, laterFor, NO_PICTURES, PROGRAM_SAYS, refuse } from "./offer.ts";
 
 /** Chosen: how often it looks at the time, how long after an offer the same is offered again, and how long a Stop waits for the program. */
 const LOOK_MS = 5000, AGAIN_MS = 5000, STOP_MS = 10_000;
@@ -28,18 +28,24 @@ const NEXT_BYTES = 16_000;
  */
 const OLDEST = [0, 3, 0];
 const OLD = "Qixi Connect on your computer is too old for this Qixi, so it answers nothing. In Qixi, copy a new line and paste it on that computer: that brings the new one.";
-const tooOld = (program: string): boolean => {
-  const m = /^(\d{1,6})(?:\.(\d{1,6}))?(?:\.(\d{1,6}))?$/.exec(program), v = OLDEST.map((_, i) => Number(m?.[i + 1] ?? 0)), i = v.findIndex((x, k) => x !== OLDEST[k]);
-  return !m || (i >= 0 && v[i]! < OLDEST[i]!);
+const olderThan = (program: string, oldest: readonly number[]): boolean => {
+  const m = /^(\d{1,6})(?:\.(\d{1,6}))?(?:\.(\d{1,6}))?$/.exec(program), v = oldest.map((_, i) => Number(m?.[i + 1] ?? 0)), i = v.findIndex((x, k) => x !== oldest[k]);
+  return !m || (i >= 0 && v[i]! < oldest[i]!);
 };
+const tooOld = (program: string): boolean => olderThan(program, OLDEST);
+/** The first that knows Claude Code (Q0470). One before goes on with the others. */
+const KNOWS_CLAUDE = [0, 4, 0];
+const NOT_KNOWN = "Qixi Connect on your computer is older and doesn't know Claude Code. In Qixi, copy a new line and paste it on that computer: that brings the new one.";
+const NOT_OFFERED = "This Qixi doesn't offer Claude Code on your computer to you. Choose another AI";
 
-const Ai = z.enum(["codex", "antigravity"]);
+/** One that a newer program names and this Qixi doesn't know is passed over, not refused. */
+const known = (ai: string): ai is ConnectAi => Object.hasOwn(CONNECT_AIS, ai);
 const Id = z.string().regex(/^[\w.:-]{1,100}$/);
 /** What a program calls a model or itself: one line, nothing invisible. */
 const Name = z.string().max(80).regex(/^[\p{L}\p{N}\p{P}\p{S} ]*$/u);
 const Next = z.object({
   v: z.number(), run: Id, program: Name,
-  ais: z.array(z.object({ ai: Ai, state: z.enum(["ready", "missing", "signedOut"]), model: Name.optional() })).max(10),
+  ais: z.array(z.object({ ai: Id, state: z.enum(["ready", "missing", "signedOut"]), model: Name.optional() })).max(10),
   jobs: z.array(Id).max(20),
 });
 const Said = z.discriminatedUnion("type", [
@@ -80,9 +86,15 @@ interface Link {
   id: string;
   person: string;
   run: string;
+  /** Its version, as it says. */
+  program: string;
+  /** It has heard which later AIs it may speak of. */
+  knows: boolean;
   /** Programs that were started before this one with the same link. */
   before: Set<string>;
   ais: ConnectMine["ais"];
+  /** The model each AI said it answered with last: newer than what `next` says, which is looked up now and then. */
+  models: Map<ConnectAi, string>;
   heard: number;
   /** `next`, held open. */
   held?: { res: ServerResponse; timer: NodeJS.Timeout };
@@ -98,6 +110,8 @@ export interface ConnectHostOptions {
   person(link: string): string | undefined;
   /** Whether that person may use it here. */
   offered(person: string): boolean;
+  /** Whether Claude Code too (Q0470); without this nobody. Asked beside `offered`, never instead. */
+  claude?(person: string): boolean;
   /** Whether they have connected one, whether or not it is on. */
   has(person: string): boolean;
   /** Something their pages show is another now. */
@@ -205,15 +219,17 @@ export class ConnectHost {
       this.letGo(l, () => refuse(l!.held!.res, "newer", "Qixi Connect was started again: this one ends"));
       const was = l.run;
       l.run = p.run;
+      l.knows = false;
       l.told.clear();
       for (const [x, link] of this.loose) if (link === id) this.loose.delete(x);
       for (const j of [...this.jobs.values()]) if (j.link === id && j.run === was) this.over(j, `Qixi Connect was started again on your computer while it worked. ${maybe}`);
     }
     this.old.delete(id);
-    if (!l) this.links.set(id, (l = { id, person, run: p.run, before: new Set(), ais: [], heard: now, told: new Map(), nexts: [], tells: [], connected: false }));
+    if (!l) this.links.set(id, (l = { id, person, run: p.run, program: p.program, knows: false, before: new Set(), ais: [], models: new Map(), heard: now, told: new Map(), nexts: [], tells: [], connected: false }));
     if (tooMany(l.nexts, now, MOST.nextPerMinute)) return refuse(res, "slow", "Too many requests", { "retry-after": "10" });
     l.heard = now;
-    const ais = p.ais.map(({ ai, state, model }) => ({ ai, state, ...(plain(model ?? "", 60) ? { model: plain(model!, 60) } : {}) })), other = JSON.stringify(ais) !== JSON.stringify(l.ais);
+    l.program = p.program;
+    const ais = p.ais.flatMap(({ ai, ...x }) => (known(ai) && this.may(person, ai) ? [{ ai, ...x }] : [])).map(({ ai, state, model }) => ((m) => ({ ai, state, ...(m ? { model: m } : {}) }))(l!.models.get(ai) ?? plain(model ?? "", 60))), other = JSON.stringify(ais) !== JSON.stringify(l.ais);
     l.ais = ais;
     // The one before is a line that broke, and nobody here noticed.
     this.letGo(l);
@@ -226,9 +242,12 @@ export class ConnectHost {
     for (const [x, link] of this.loose) if (link === id && !p.jobs.includes(x)) this.loose.delete(x);
     const unknown = p.jobs.filter((x) => !this.jobs.has(x));
     for (const x of l.told.keys()) if (!p.jobs.includes(x)) l.told.delete(x);
-    const reply = this.replyTo(l, unknown);
+    // One that may speak of Claude Code hears so at once, not only when there is something to do.
+    const news = !l.knows && this.later(person).length > 0;
+    l.knows = true;
+    const reply = this.replyTo(l, unknown) ?? (news ? { v: CONNECT_VERSION, jobs: [], stop: [] } : undefined);
     this.tick();
-    if (reply) send(res, reply);
+    if (reply) this.reply(l, res, reply);
     else {
       const timer = setTimeout(() => this.letGo(l), MOST.holdMs);
       const held = { res, timer };
@@ -241,6 +260,13 @@ export class ConnectHost {
     if (!l.connected || other) (l.connected = true), this.o.changed(person);
   }
 
+  /** Whether that person may use that one here. */
+  private may = (person: string, ai: ConnectAi): boolean => this.o.offered(person) && (!CONNECT_LATER.includes(ai) || this.later(person).includes(ai));
+  private later = (person: string): ConnectAi[] => laterFor(person, (p) => !!this.o.claude?.(p));
+  private reply(l: Link, res: ServerResponse, r: NextReply): void {
+    const more = this.later(l.person);
+    send(res, { ...r, ...(more.length ? { more } : {}) } satisfies NextReply);
+  }
   /** What a program has to hear now, if anything. */
   private replyTo(l: Link, unknown: readonly string[] = []): NextReply | undefined {
     const now = this.now(), theirs = [...this.jobs.values()].filter((j) => j.link === l.id);
@@ -257,14 +283,14 @@ export class ConnectHost {
     if (!h) return;
     clearTimeout(h.timer);
     if (how) how();
-    else send(h.res, { v: CONNECT_VERSION, jobs: [], stop: [] } satisfies NextReply);
+    else this.reply(l, h.res, { v: CONNECT_VERSION, jobs: [], stop: [] });
     delete l.held;
   }
   private wake(id: string): void {
     const l = this.links.get(id);
     if (!l?.held) return;
     const reply = this.replyTo(l);
-    if (reply) this.letGo(l, () => send(l.held!.res, reply));
+    if (reply) this.letGo(l, () => this.reply(l, l.held!.res, reply));
   }
 
   private tell(res: ServerResponse, id: string, t: z.infer<typeof Tell>): void {
@@ -291,7 +317,14 @@ export class ConnectHost {
   private heard(j: Job, s: ConnectSaid): void {
     const ai = CONNECT_AIS[j.job.ai];
     if (s.type === "starting") j.emit({ type: "info", text: `Starting ${ai} on your computer…` });
-    else if (s.type === "model") j.model?.(plain(s.model, 60));
+    else if (s.type === "model") {
+      const m = plain(s.model, 60), l = this.links.get(j.link), a = l?.ais.find((x) => x.ai === j.job.ai);
+      j.model?.(m);
+      if (!m || !l || !a || a.model === m) return;
+      l.models.set(j.job.ai, m);
+      l.ais = l.ais.map((x) => (x === a ? { ...a, model: m } : x));
+      this.o.changed(l.person);
+    }
     else if (s.type === "conversation") j.conversation?.(s.id);
     else if (s.type === "tool" && !j.tools.has(s.id) && j.tools.size < 2000) j.tools.add(s.id), j.emit({ type: "tool_call", id: `${j.job.id}:${s.id}`, name: s.name, args: {} });
     else if (s.type === "toolDone" && j.tools.has(s.id)) j.emit({ type: "tool_result", id: `${j.job.id}:${s.id}`, text: s.ok ? "Done" : "It didn't work", isError: !s.ok });
@@ -305,11 +338,13 @@ export class ConnectHost {
 
   // ---- The chat's side ----
 
+  /** Whether they may choose it; none named: any. */
+  offers = (person: string, ai?: ConnectAi): boolean => (ai ? this.may(person, ai) : this.o.offered(person));
   /** What a person's page shows of their computers. */
   mine(person: string): ConnectMine | undefined {
     if (!this.o.offered(person)) return undefined;
     const l = this.linkOf(person);
-    return { has: this.o.has(person), connected: !!l, ais: l?.ais ?? [], ...(l ? { computers: this.linksOf(person).map(({ id, ais }) => ({ id, ais })) } : this.isOld(person) ? { why: OLD, old: this.oldOf(person) } : {}) };
+    return { has: this.o.has(person), ...(this.may(person, "claude") ? { claude: true as const } : {}), connected: !!l, ais: l?.ais ?? [], ...(l ? { computers: this.linksOf(person).map(({ id, ais }) => ({ id, ais })) } : this.isOld(person) ? { why: OLD, old: this.oldOf(person) } : {}) };
   }
   /** The jobs this computer has taken. `asked`: the chat of one that goes on; none: it is over or being stopped, though its AI may not know. */
   working(link: string): { id: string; asked?: string }[] {
@@ -323,10 +358,12 @@ export class ConnectHost {
   /** Why nothing can be asked now, in the person's words; undefined: it can. */
   why(person: string, wanted?: ConnectAi): string | undefined {
     if (!this.o.offered(person)) return "This Qixi doesn't offer that";
-    if (!this.o.has(person)) return "Connect your computer first, in the AI list";
+    if (wanted && !this.may(person, wanted)) return NOT_OFFERED;
+    if (!this.o.has(person)) return "Connect your computer first, in Your account";
     const l = this.linkOf(person, wanted);
     if (!l) return this.isOld(person) ? OLD : away;
     const ai = this.pick(person, wanted), state = l.ais.find((a) => a.ai === ai)?.state ?? "missing";
+    if (ai === "claude" && !l.ais.some((a) => a.ai === ai)) return olderThan(l.program, KNOWS_CLAUDE) ? NOT_KNOWN : "Your computer still looks for Claude Code. Try again in a moment";
     return state === "ready" ? undefined : STATE[state](CONNECT_AIS[ai]);
   }
   private isOld(person: string): boolean {
@@ -397,7 +434,7 @@ export class ConnectHost {
     if (j.run && !said) this.loose.set(j.job.id, j.link);
     j.end(why);
     const l = j.run && !said ? this.links.get(j.link) : undefined;
-    if (l?.held && l.run === j.run) this.letGo(l, () => send(l.held!.res, { v: CONNECT_VERSION, jobs: [], stop: [j.job.id] } satisfies NextReply));
+    if (l?.held && l.run === j.run) this.letGo(l, () => this.reply(l, l.held!.res, { v: CONNECT_VERSION, jobs: [], stop: [j.job.id] }));
   }
 
   /** The time went on, or somebody was signed out. */

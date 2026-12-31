@@ -8,6 +8,7 @@ import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { expect, type Page, test } from "@playwright/test";
 import { type PhoneQixi, phoneQixi, shot } from "./phone-qixi.ts";
+import { ask } from "../ask.ts";
 
 // The small headless Chromium says Notification.permission "denied" whatever it was given (looked at 2026-12-29); the whole one doesn't.
 test.use({ channel: "chromium" });
@@ -73,7 +74,8 @@ test("on by a tap while an answer is made; told when nobody looks; off with sign
   expect(await p.evaluate(async () => { const r = await fetch("/api/notices"), b = (await r.json()) as { key?: string; here?: unknown }; return { status: r.status, key: !!b.key, here: b.here ?? null }; })).toEqual({ status: 200, key: true, here: null });
 
   const box = p.locator(".phone-foot .chat-input textarea").filter({ visible: true });
-  await box.fill("Draw an LED");
+  await expect(box).toHaveValue(/^@/); // the open page has heard of the new AI
+  await box.fill(ask("Draw an LED"));
   await p.locator(".phone-foot").getByRole("button", { name: "Send" }).click();
   await p.evaluate(() => window.dispatchEvent(new CustomEvent("zhinu-panel", { detail: "chat" })));
   const tell = p.getByRole("button", { name: "Tell me when it's ready" });
@@ -97,7 +99,7 @@ test("on by a tap while an answer is made; told when nobody looks; off with sign
   // What a tap opens: the room, and the address says it once.
   const { id } = await ben.call("rooms.start", { title: "Knob arm" });
   await p.goto(`${q.base}/?room=${id}`);
-  await expect(p.locator(".phone-to")).toContainText("Knob arm", { timeout: 60_000 });
+  await expect(p.locator(".phone-windows")).toHaveAccessibleName(/Chat: Knob arm/, { timeout: 60_000 });
   expect(new URL(p.url()).search).toBe("");
 
   // The worker shows what a push service hands it.

@@ -4,20 +4,20 @@
  * connected through MCP: it can look at the design and show things on the
  * schematic. Optional: everything else works without it (D0009).
  */
-import { findSymbols, type RoomAbout, type SessionClient, type SpokenWord, type VoiceStatus } from "@zhinu/core";
+import { findSymbols, type RoomAbout, type SessionClient, type SpokenWord, type Symbology, type VoiceStatus } from "@zhinu/core";
 import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useZhinu } from "./context.tsx";
 import { mainLayoutWindow, openWindows } from "./cell-scope.tsx";
 import { pillsInWords } from "./find-pills.ts";
 import { can } from "./role.ts";
-import { AiChoiceList, aiName, cantAnswer, CHOOSE, noAiWords, looksOnly, phoneLayout, beginTalk, CameraCapture, Chat, isOwner, useChatAi, useNoSpeech, type ChatItem, deliverRelease, finishTalk, Markdown, MicButton, plainError, talkAutoSend, ModelSettingsForm, type ShownAttachment, type SlashCommand, touchScreen, useAttachmentSrc, useTalkKey, useVoice, voiceFailed, useWebcam } from "@qixi/workbench";
+import { boxText, TOGETHER, JustAdd, openAccount, ownerPicks, aiName, noteHint, CHOOSE, noAiWords, looksOnly, phoneLayout, beginTalk, CameraCapture, Chat, isOwner, useChatAi, useNoSpeech, type ChatItem, deliverRelease, finishTalk, Markdown, MicButton, useClearTalk, plainError, talkAutoSend, ModelSettingsForm, type ShownAttachment, type SlashCommand, touchScreen, useAttachmentSrc, useTalkKey, useVoice, voiceFailed, useWebcam } from "@qixi/workbench";
 import { EDIT_ACTIONS, type EditAction, type Keymap, type ReleaseCells, releaseCellsFor, showCombo, STEP_CARD_RE, subjectTitle } from "@zhinu/core";
-import { CameraScan, UnitChip } from "./unit/UnitChip.tsx";
-import { unitCodeOf } from "./unit/chat-scan.ts";
+import { UnitChip } from "./unit/UnitChip.tsx";
+import { cameraUnit, unitCodeOf } from "./unit/chat-scan.ts";
 import { voiceCommand } from "./voice.ts";
 import { amongOthers, GUIDES, guideWalkthrough, REAL_ID } from "@zhinu/core";
 import { playReal } from "./make-real.tsx";
-import { commandName, runChatCommand } from "./chat-commands.ts";
+import { commandName, help, runChatCommand } from "./chat-commands.ts";
 import { type ChatAction, type ChatCard, runUnitCommand, UNIT_COMMANDS, UNIT_HELP } from "./chat-unit-commands.ts";
 import { ChatCardView } from "./chat-cards.tsx";
 import { StepCard } from "./step-card.tsx";
@@ -53,7 +53,7 @@ function welcome(km: Keymap, voice = false, needsModel = false, o: { noAi?: stri
       "",
       "- tap to select · one finger to pan · pinch to zoom",
       "- **＋ Part** · **Wire** · **Label** · **⚠ Check** (electrical rules)",
-      ...(needsModel ? ["", "**To chat with me, first choose a model:** tap **Choose AI** beside the message box. The toolbar works without one."] : o.noAi ? ["", o.noAi] : []),
+      ...(needsModel ? ["", `**To chat with me, first choose a model:** ${phoneLayout() ? "press ☰, then **Your account**" : `click **Model settings** over the message box`}. The toolbar works without one.`] : o.noAi ? ["", o.noAi] : []),
       "",
       "I can also do edits for you: *“add a 10k pull-up on R3”*, *“check the design”*, *“export this to KiCad”*.",
       "",
@@ -68,7 +68,7 @@ function welcome(km: Keymap, voice = false, needsModel = false, o: { noAi?: stri
     "- type **/check** (ready to release?), **/why** (everything known about the selection), **/play** (walkthroughs), **/help**: no model needed (to ask the model something starting with “/”, start with **//**)",
     ...(voice ? [`- 🎤 hold ${k("talk")} and talk: *“rotate”*, *“undo”*, or anything you'd type here`] : []),
     "",
-    ...(needsModel ? ["", "**To chat with me, first choose a model:** click the model under the message box (a local model, Claude Code, or Anthropic). The keys above work without one."] : o.noAi ? ["", o.noAi] : []),
+    ...(needsModel ? ["", "**To chat with me, first choose a model:** click **Model settings** over the message box. The keys above work without one."] : o.noAi ? ["", o.noAi] : []),
     "",
     "Forgot a key, or want different ones? Just ask: *“how do I draw a wire?”*, *“make wire Ctrl+W”*. I can also do edits for you: *“add a 10k pull-up on R3”*, *“start a new cell called preamp”*, *“export this to KiCad”*.",
     "",
@@ -103,7 +103,6 @@ export function ChatPanel() {
   // The person's own images (D0144) and the camera (technicians on phones).
   const [camera, setCamera] = useState(false);
   // "Scan with camera" in the + menu (D0444): reads a traveler's code and sets the unit.
-  const [scanCam, setScanCam] = useState(false);
   const webcam = useWebcam();
   /** Asked the first time images or voice would leave the computer (D0144, D0145). */
   const [ask, setAsk] = useState<{ what: "images" | "voice"; host: string; label: string; then: () => void }>();
@@ -113,6 +112,7 @@ export function ChatPanel() {
 
   // ---------- Voice (D0036): hold the talk key (Space) or tap 🎤 ----------
   const voice = useVoice(client);
+  useClearTalk(z.prefs?.clearTalk);
   const [voiceOk, setVoiceOk] = useState<VoiceStatus>();
   useEffect(() => {
     if (client) void client.call("voice.status", {}).then(setVoiceOk).catch(() => setVoiceOk(undefined));
@@ -224,7 +224,9 @@ export function ChatPanel() {
     async run(_args, ctx) {
       const { refs, t } = prep(ctx.typed);
       const project = z.project;
-      if (!project) return { error: "Open a cell first." };
+      const extraHelp = z.has("units") ? UNIT_HELP.filter((l) => z.has("bringup") || !l.includes("/bringup")) : ["- `/usage` how often you used each command (counted on this machine only)"];
+      // What there is to type is also for whoever has no cell open yet.
+      if (!project) return /^\/(help|commands)\b/i.test(t.trim()) ? { text: help(extraHelp) } : { error: "Open a cell first." };
       let systemError: string | undefined;
       const systemProblems = /^\/check/i.test(t.trim()) && z.has("system") && client
         ? await client.call("system.netlist", {}).then((r) => r.netlist.problems, (e: unknown) => ((systemError = plainError(e)), []))
@@ -235,7 +237,6 @@ export function ChatPanel() {
         : undefined;
       // Placed parts on masked points, for /check (D0389).
       const masked = /^\/check/i.test(t.trim()) && client ? await client.call("masks.check", {}).then((r) => r.parts, () => []) : [];
-      const extraHelp = z.has("units") ? UNIT_HELP.filter((l) => z.has("bringup") || !l.includes("/bringup")) : ["- `/usage` how often you used each command (counted on this machine only)"];
       const example = /^\/(play|walkthrough)/i.test(t.trim()) && client ? await client.call("examples.of", {}).then((x) => GUIDES[x.example ?? ""], () => undefined) : undefined;
       // A walkthrough made just before /play: the server's answer above came after it, but `project` is from before the question (batch 51 item 4).
       const now = (/^\/(play|walkthrough)/i.test(t.trim()) && (await z.src.latest())) || project;
@@ -261,6 +262,8 @@ export function ChatPanel() {
   const owner = isOwner(client);
   const picked = mine && mine.choice !== "computer" ? mine : undefined;
   const cfg = owner && !picked ? status?.config : undefined;
+  /** This computer's own AI is all there is to choose: its settings are here. Else "Your account" has which one answers. */
+  const own = owner && (!mine || !ownerPicks(mine));
   const aiReady = picked ? picked.ready : !!cfg && (!!cfg.model || cfg.provider !== "openai-compatible");
   const live = useRef({ commands, status: { ready: false } as { model?: string; ready: boolean } });
   live.current = { commands, status: { ...(cfg?.model ? { model: cfg.model } : {}), ready: aiReady } };
@@ -319,6 +322,8 @@ export function ChatPanel() {
   };
   const who = picked ? aiName(picked) : cfg ? (cfg.provider === "claude-code" ? `${cfg.model || "claude-opus-5-5"} · Claude Code` : cfg.provider === "anthropic" ? `${cfg.model || "claude-opus-5-5"} · cloud` : cfg.model ? `${cfg.model} · ${/localhost|127\.0\.0\.1/.test(cfg.baseUrl ?? "") ? "local" : "remote"}` : CHOOSE) : ai.missing !== undefined ? CHOOSE : "…";
 
+  /** The serial of a unit that the knowledge base knows by this code. */
+  const unitLookup: UnitLookup | undefined = z.has("units") ? (t) => client.call("units.scan", { raw: t }).then((r) => (r.resolution.found ? r.resolution.serial : undefined)) : undefined;
   return (
     <Chat
       store={store}
@@ -331,7 +336,7 @@ export function ChatPanel() {
       welcome={welcome(keymap, !!voiceOk?.available, owner && !picked && !!status && !status.config.model && status.config.provider === "openai-compatible", { noAi: noAiWords(mine), looks: looksOnly(client), server: amongOthers(client?.hello.access) })}
       // The tour in this chat (Q0127), once an AI can answer.
       welcomeActions={aiReady ? [{ label: "Show me round", ask: "Start the Qixi tour" } satisfies ChatAction] : []}
-      hideWelcome={owner && settings}
+      hideWelcome={own && settings}
       commandsReady={!!z.project}
       sendRef={sendRef}
       commandRef={commandRef}
@@ -382,7 +387,9 @@ export function ChatPanel() {
           <PhotoWithMarks key={i} client={client} src={photoSrc(all, (it.args as { image: string }).image)!} id={(it.args as { image: string }).image} marks={(it.args as { marks: PhotoMark[] }).marks ?? []} canFile={z.has("units")} />
         ) : undefined
       }
-      model={{ label: who, answers: aiReady, short: ai.short, instead: ai.instead, goOn: ai.goOn, open: settings, onClick: () => setSettings((s) => !s), title: owner ? "The model and the agent's identity in the cell's history. Click for the model settings." : "Which AI answers here. Click to choose." }}
+      ai={ai}
+      settingsHere={own}
+      model={{ label: who, answers: aiReady, open: own && settings, onClick: () => (own ? setSettings((s) => !s) : openAccount("ais")), title: own ? "The model and the agent's identity in the cell's history. Click for the model settings." : "Answers here unless you call another AI with @. Click to pick which one, in Your account." }}
       agentChanges={{ mode: z.prefs.agentEdits ?? "direct", set: (mode) => z.setPrefs({ agentEdits: mode }) }}
       claudeCodeUsual={z.prefs.claudeCodeMode}
       whoseAi={mine?.choice}
@@ -404,18 +411,15 @@ export function ChatPanel() {
         // A unit code typed or scanned into the chat sets the unit (D0444): plain code, no model.
         const raw = await unitCodeOf(text, how, {
           modelReady: live.current.status.ready,
-          lookup: z.has("units") ? (t) => client.call("units.scan", { raw: t }).then((r) => (r.resolution.found ? r.resolution.serial : undefined)) : undefined,
+          lookup: unitLookup,
         });
         if (!raw) return undefined;
         await unitStore.scan(raw, how.scanned ? "wedge" : "typed");
-        const ctx = unitStore.ctx;
-        if (unitStore.error || !ctx) return [{ kind: "error", text: `Unit: ${unitStore.error ?? "not found"}` }];
-        return [{ kind: "info", text: `Unit on the bench: ${ctx.unit.serial}${ctx.unit.revision ? ` rev ${ctx.unit.revision}` : ""}${ctx.warnings.length ? ` (⚠ ${ctx.warnings[0]})` : ""}. The chat knows it now; the Unit chip above has the details.` }];
+        return [unitSaid()];
       }}
-      plusItems={[{ label: "Scan with camera", title: "Read a traveler's barcode or QR code with the camera; sets the unit on the bench", run: () => setScanCam(true) }]}
-      aboveList={settings && (!owner ? <AiChoiceList client={client} ai={ai} first={looksOnly(client) ? "What is on this page?" : "Draw a small light: an LED with its resistor on 5 volts"} /> : <>
-        <AiChoiceList client={client} ai={ai} first={looksOnly(client) ? "What is on this page?" : "Draw a small light: an LED with its resistor on 5 volts"} />
-        {(!mine || mine.choice === "computer") && <div className="chat-settings">
+      aboveList={own && settings && <>
+        {mine && <JustAdd />}
+        <div className="chat-settings">
           <ModelSettingsForm
             client={client}
             canChange={can(client, "admin")}
@@ -429,8 +433,8 @@ export function ChatPanel() {
             onCancel={() => setSettings(false)}
           />
           <p className="muted">Also in Settings → Chat and models.</p>
-        </div>}
-      </>)}
+        </div>
+      </>}
       belowAttachments={
         <>
           {ask && (
@@ -444,16 +448,15 @@ export function ChatPanel() {
               </div>
             </div>
           )}
-          {camera && <CameraCapture onClose={() => setCamera(false)} onDone={(shots) => void store.addImages(shots, "camera")} />}
-          {scanCam && <CameraScan onClose={() => setScanCam(false)} />}
+          {camera && <CameraCapture onClose={() => setCamera(false)} fit={TOGETHER - store.pending.length} onDone={(shots) => void store.addImages(shots, "camera")} onVideo={store.addVideo} onScan={(t, s) => void scanned(t, s, unitLookup)} scanHint={owner ? "A unit's code sets the unit on the bench; anything else goes into your message." : "What it says goes into your message."} />}
         </>
       }
       aboveInput={<><RefChips />{noSpeech.note}</>}
       {...(webcam || touchScreen ? { onCamera: () => setCamera(true) } : {})}
-      placeholder={(status || ai.missing !== undefined ? cantAnswer(mine, aiReady, "Commands (/help)") : undefined) ?? "Ask about the cell, or /help…  (Enter to send, Shift+Enter for a new line)"}
+      placeholder={noteHint(ai.calls, "Commands (/help)") ?? "Ask about the cell, or /help…  (Enter to send, Shift+Enter for a new line)"}
       inputExtra={
         <>
-          <MicButton state={voice.state} status={voiceOk} dictation={noSpeech.device} talkKeys={keymap.talk.map(showCombo).join("/")} onStart={() => void startVoice()} onFinish={() => void finishVoice()} />
+          <MicButton onPhone={z.prefs?.phoneMic} state={voice.state} status={voiceOk} dictation={noSpeech.device} talkKeys={keymap.talk.map(showCombo).join("/")} onStart={() => void startVoice()} onFinish={() => void finishVoice()} />
         </>
       }
     />
@@ -513,11 +516,27 @@ const thumbs = new Map<string, Promise<string>>();
 const loadSaved = (client: SessionClient, path: string): Promise<string> => {
   let p = thumbs.get(path);
   if (!p) thumbs.set(path, (p = client.call("chat.attachment", { path }).then((r) => `data:${r.mediaType};base64,${r.data}`)));
-  p.catch(() => thumbs.delete(path));
+  // A video isn't kept for another look: it is megabytes.
+  p.then((d) => d.startsWith("data:video/") && thumbs.delete(path), () => thumbs.delete(path));
   return p;
 };
 /** Saved thumbnails for one connection (stable, so a thumbnail is fetched once). */
 const loaders = new WeakMap<SessionClient, (path: string) => Promise<string>>();
+/** What the chat says once a code was looked up. */
+function unitSaid(): { kind: "info" | "error"; text: string; shown: true } {
+  const ctx = unitStore.ctx;
+  if (unitStore.error || !ctx) return { kind: "error", text: `Unit: ${unitStore.error ?? "not found"}`, shown: true };
+  return { kind: "info", text: `Unit on the bench: ${ctx.unit.serial}${ctx.unit.revision ? ` rev ${ctx.unit.revision}` : ""}${ctx.warnings.length ? ` (⚠ ${ctx.warnings[0]})` : ""}. The chat knows it now; the Unit chip above has the details.`, shown: true };
+}
+/** A code that the camera read (Q0390): a unit's sets the unit, any other's words go into the box, also when the unit can't be set. Nothing is opened or sent by it. */
+async function scanned(text: string, symbology: Symbology | undefined, lookup: UnitLookup | undefined): Promise<void> {
+  const raw = await cameraUnit(text, lookup);
+  if (raw) await unitStore.scan(raw, "camera", symbology);
+  if (!raw || unitStore.error) return boxText.add(text);
+  store.set([...store.items, unitSaid()]);
+}
+type UnitLookup = (raw: string) => Promise<string | undefined>;
+
 const loaderFor = (client: SessionClient) => {
   let f = loaders.get(client);
   if (!f) loaders.set(client, (f = (path: string) => loadSaved(client, path)));

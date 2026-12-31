@@ -1,0 +1,16 @@
+# What builds a program for an ESP32 on a Qixi server (Qixi Q0500), fetched from Espressif only when the server's owner asks
+# for it: `qixi-server arduino --esp32`. scripts/server-setup.sh reads this list.
+#
+# into      the folder it becomes, below /opt/qixi/esp32
+# address   what is fetched. A .zip or a .tar.gz with one folder at its top, which is left out
+# system    linux-x64, linux-arm64, or all
+# sha256    of that archive, held to it before anything of it is unpacked
+#
+# One line each, separated by tabs. Nothing of it is in Qixi or its releases.
+# The core's own list for the Arduino IDE would bring the tools of every ESP32 chip, 1.6 GB; these three are what a build here uses.
+# Sums and sizes: of the archives fetched on 2026-12-27, which matched the hashes Espressif publishes (Q0114). 3.3.8 is the core that
+# Qixi was tried with. There is none for linux-arm64: Espressif has that compiler, and nobody has tried it here.
+# After a change here, a server that has them fetches them again at its next update.
+hardware/esp32/3.3.8	https://github.com/espressif/arduino-esp32/releases/download/3.3.8/esp32-core-3.3.8.zip	all	8159cefaa2eea131360ac32393d741d462583297c8c1e5169ca48139fa324173
+tools/esp32-libs/3.3.8	https://github.com/espressif/arduino-esp32/releases/download/3.3.8/esp32-libs-3.3.8.zip	all	dd49dad866bd0c1a68439cdbfcbeeb8fb8cfbcc7cc40c0782341176f748d3e56
+tools/esp-x32/2601	https://github.com/espressif/crosstool-NG/releases/download/esp-14.2.0_20260121/xtensa-esp-elf-14.2.0_20260121-x86_64-linux-gnu.tar.gz	linux-x64	4e090a6cbf1ff7769684d9a248c9b8bdbe4c0ada098adda54b4c67a91449afa7

@@ -24,7 +24,8 @@ export function followAi(client: Pick<SessionClient, "call" | "on">, to: { statu
     return shown !== was;
   };
   const set = (m: AiMine) => {
-    if (live && take(m)) status();
+    // This computer's own AI may be another one now with the same choice: only its status says which (set up from another page).
+    if (live && (take(m) || m.choice === "computer")) status();
   };
   const mine = () => void client.call("ai.mine", {}).then(set, (e: Error) => {
     if (live && shown === undefined) to.missing?.(e);

@@ -5,9 +5,10 @@
  * server cut off is said and not lost (`AskedStore`). What runs them is chat.ts; who may, session.ts.
  */
 import { createHash, randomUUID } from "node:crypto";
-import { mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
+import { isOf, type Named } from "./access/store.ts";
 import { join } from "node:path";
-import type { ChatAttachment, ChatEvent, SavedAttachment } from "@zhinu/core";
+import type { AiChoice, ChatAttachment, ChatEvent, SavedAttachment } from "@zhinu/core";
 import { z } from "zod";
 
 /**
@@ -70,6 +71,11 @@ export interface Turn {
   /** Where it was asked (placeKey), for a page that comes with nothing chosen. */
   place: string | undefined;
   question: string;
+  /** The AI it was put to with an @, as it was called (Q0450). */
+  called?: string;
+  calledAi?: AiChoice;
+  /** In a message that calls several: how many answered before it. */
+  follows?: number;
   /** What was shown with it: the pictures themselves while it runs, then where they are. */
   attachments: ChatAttachment[];
   saved?: SavedAttachment[];
@@ -178,6 +184,9 @@ const Asked = z.object({
   model: z.string(),
   question: z.string(),
   asked: z.string().optional(),
+  /** Of a message that calls several AIs (Q0450): how many answered before, and the names of those still to come. */
+  follows: z.number().int().optional(),
+  next: z.array(z.string()).optional(),
   /** The chat's folder in the knowledge base, and the chat. */
   dir: z.string(),
   chat: z.string(),
@@ -210,6 +219,15 @@ export class AskedStore {
     try {
       rmdirSync(this.dir); // with the last one
     } catch { /* others are being answered */ }
+  }
+  /** Their account is deleted (Q0400): questions of theirs that were cut off and that nobody came back for. */
+  forget(who: Named): void {
+    for (const n of existsSync(this.dir) ? readdirSync(this.dir).filter((x) => x.endsWith(".json")) : []) {
+      try {
+        const a = Asked.parse(JSON.parse(readFileSync(join(this.dir, n), "utf8")));
+        if (isOf({ by: a.person, person: a.who }, who)) this.done(n.slice(0, -5));
+      } catch { /* half written, or a newer Qixi's */ }
+    }
   }
   /** Those of this knowledge base that nobody answers any more. `mine`: the ones this server is answering. */
   cutOff(kb: string, mine: (id: string) => boolean, alive: (pid: number) => boolean = isRunning): { id: string; asked: Asked }[] {

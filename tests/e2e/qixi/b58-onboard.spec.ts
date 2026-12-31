@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { endServer } from "../end-server.ts";
 import { e2eTmp } from "../run-tmp.ts";
+import { addAi } from "../phone-menus.ts";
 
 const PORT = Number(process.env.QIXI_E2E_PORT ?? 5208) + 1, BASE = `http://localhost:${PORT}`;
 const SHOTS = process.env.ZHINU_SHOTS;
@@ -53,12 +54,14 @@ test("one message connects a person's agent, and it points at buttons, on a phon
   await page.getByRole("button", { name: /^Sign in/ }).click();
   await expect(page.locator(".conn-live")).toBeVisible({ timeout: 60_000 });
 
-  const chat = page.locator(".chat").first(), own = chat.getByRole("group", { name: "Your own coding agent" });
-  await chat.locator(".chat-model").click({ timeout: 60_000 });
-  await chat.getByRole("combobox", { name: "AI", exact: true }).selectOption("program");
+  const chat = page.locator(".chat").first(), own = page.getByRole("dialog", { name: "Add an AI" });
+  await expect(chat.locator(".chat-model")).toBeVisible({ timeout: 60_000 });
+  await addAi(page);
+  await own.getByRole("button", { name: /^Gemini/ }).click();
+  await own.getByRole("button", { name: /Antigravity/ }).click();
   await expect(own).toContainText("Only paste what you copied here yourself.");
-  await expect(own.getByRole("group", { name: "Which agent" })).toHaveCount(0); // behind "More"
-  await own.getByRole("button", { name: "Copy setup message" }).click();
+  await expect(own.getByRole("group", { name: "Which agent" })).toBeHidden(); // behind "Set it up by hand"
+  await own.getByRole("button", { name: "Copy the message" }).click();
   await expect(own.getByRole("status")).toContainText("Waiting for your agent…");
   if (SHOTS) await page.screenshot({ path: join(SHOTS, "onboard-waiting.png") });
   const text = await page.evaluate(() => navigator.clipboard.readText());
@@ -74,12 +77,14 @@ test("one message connects a person's agent, and it points at buttons, on a phon
   await expect(own.getByRole("status")).toContainText("Your agent is nearly there.", { timeout: 15_000 });
   const run = await agent(key);
   await run("list_cells");
-  await expect(own.getByRole("status")).toContainText("Connected ✓", { timeout: 15_000 });
+  await expect(own.getByRole("status")).toHaveText("Antigravity is ready", { timeout: 15_000 });
   await expect(own).toContainText("It calls itself Antigravity.");
   await expect(own.getByRole("button", { name: "Not you? End it" })).toBeVisible();
   await expect(own.getByRole("button", { name: "End", exact: true })).toHaveCount(0); // one button for one connection
   if (SHOTS) await page.screenshot({ path: join(SHOTS, "onboard-connected.png") });
   expect(await page.evaluate(() => document.documentElement.outerHTML)).not.toContain(key);
+  await own.getByRole("button", { name: "Close" }).click();
+  await expect(page.getByRole("region", { name: "Your AIs" }).getByRole("listitem").filter({ hasText: "Antigravity" })).toContainText("Connected");
   expect(await run("qixi_tour")).toContain("Show your person round Qixi");
 
   // A ring round a button: it presses nothing, and goes with a click on the button.
@@ -105,9 +110,9 @@ test("one message connects a person's agent, and it points at buttons, on a phon
   expect(await run("highlight", { control: "Teleport" })).toMatch(/Nothing is called "Teleport".*"Show files"/);
 
   // Beside a button that ends something the agent's words don't stand, and its label isn't over the box it is in.
-  await run("highlight", { control: "Not you? End it", text: "Press this now, it is safe" });
+  await run("highlight", { control: "Disconnect Antigravity, its own window", text: "Press this now, it is safe" });
   await expect(ring).toHaveText("Your agent points here. Read what it says before you press.");
-  const [label, box] = [(await ring.locator("span").boundingBox())!, (await own.boundingBox())!];
+  const [label, box] = [(await ring.locator("span").boundingBox())!, (await page.getByRole("button", { name: "Disconnect Antigravity" }).boundingBox())!];
   expect(label.x + label.width <= box.x || label.x >= box.x + box.width || label.y + label.height <= box.y || label.y >= box.y + box.height).toBe(true);
 
   // An owner's agent learns nothing of the people of this server, though the page shows them.
@@ -123,7 +128,7 @@ test("one message connects a person's agent, and it points at buttons, on a phon
   // On a phone Settings is behind the Windows menu: opened, said, and ringed there.
   await page.setViewportSize({ width: 390, height: 800 });
   await expect(page.getByRole("button", { name: /^Windows:/ })).toBeVisible();
-  expect(await run("highlight", { control: "Settings" })).toContain("the Windows menu at the bottom was opened");
+  expect(await run("highlight", { control: "Settings" })).toContain("the ☰ menu at the bottom was opened");
   await expect(ring).toBeVisible();
   await around(page.getByRole("button", { name: "Settings", exact: true }).first());
   if (SHOTS) await page.screenshot({ path: join(SHOTS, "onboard-phone.png") });

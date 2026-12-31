@@ -32,7 +32,7 @@ it("on a server says that it is the server's Claude Code, and how to use one's o
   expect(loginHelp("Not logged in")).not.toMatch(/server/);
   for (const said of [cantStart("spawn claude ENOENT", true), loginHelp("Not logged in", true)!]) {
     expect(said).toMatch(/on this server/);
-    expect(said).toContain('"My own coding agent"');
+    expect(said).toContain('"Your account"');
     expect(said).not.toContain("on this computer");
   }
 });

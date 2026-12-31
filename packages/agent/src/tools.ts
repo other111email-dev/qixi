@@ -536,6 +536,18 @@ export async function stackCellFor(ctx: ToolContext, libId: string): Promise<{ l
   }
 }
 
+/** The parts of the knowledge base's own libraries that fit the words, also of libraries the open cell doesn't use. */
+async function ownParts(ctx: ToolContext, text: string, limit: number): Promise<string[]> {
+  try {
+    const { libraries, stack } = await ctx.call("libraries.list", {}), names = libraries.map((l) => l.name).filter((n) => n !== KICAD_LIBRARY && n !== GENERIC_LIBRARY && stack.find((e) => e.library === n)?.policy !== "never");
+    if (!names.length || !text.trim()) return [];
+    const { matches } = await ctx.call("libraries.find", { text, limit: limit + 20, stack: names.map((library) => ({ library, policy: "prefer" as const })) });
+    return matches.filter((m) => names.includes(m.library)).slice(0, limit).map((m) => `${m.library}:${m.cell} — ${m.description ? `${m.description}, ` : ""}from this knowledge base's library ${m.library} (draw_circuit, or place_library_part with library and cell)`);
+  } catch {
+    return []; // no part libraries here (offline tests)
+  }
+}
+
 /** A symbol from this cell or the KiCad libraries. */
 async function loadPart(ctx: ToolContext, libId: string): Promise<{ symbol: LibSymbol; kicad?: string; fromKicad?: boolean }> {
   for (const doc of Object.values((await design(ctx)).sheets)) {
@@ -654,7 +666,7 @@ export const TOOLS: ToolDef[] = [
 
   tool(
     "create_cell",
-    "Start a new, empty cell and open it in the user's window you work with; the answer says when they don't see it yet. Name it the way the person said. Cells made for one task go in ONE project named for the task (\"Y harness demo\": its boards, cables and system cell), never one project per cell: give `project` on the first cell (an existing project's folder, or a new name), and the same on the next. With no `project` it goes in the open cell's project: only when it belongs to that task; say which project you used. A cell unrelated to the open one gets `project` with a new name. A cell is for everybody: when one in the project has the name this is refused and says whose it is; ask the person whether they mean that one (open_cell) or another name, and never pick a name like amp-2 for them. When you draw its circuit, name every net that carries a signal or a supply by its function (vin, vout, fb, clk, v3v3) with add_label, never left as Net-(…) (D0502).",
+    "Start a new, empty cell (no type: any can hold a schematic, a layout and 3D) and open it in the user's window you work with; the answer says when they don't see it yet. Name it the way the person said. Cells made for one task go in ONE project named for the task (\"Y harness demo\": its boards, cables and system cell), never one project per cell: give `project` on the first cell (an existing project's folder, or a new name), and the same on the next. With no `project` it goes in the open cell's project: only when it belongs to that task; say which project you used. A cell unrelated to the open one gets `project` with a new name. A cell is for everybody: when one in the project has the name this is refused and says whose it is; ask the person whether they mean that one (open_cell) or another name, and never pick a name like amp-2 for them. When you draw its circuit, name every net that carries a signal or a supply by its function (vin, vout, fb, clk, v3v3) with add_label, never left as Net-(…) (D0502).",
     {
       name: z.string(),
       project: z.string().optional().describe('The project to put it in: an existing project\'s folder (list_cells lists them), or a new project\'s name ("Y harness demo"), made now and shared by later calls with the same name. Leave out to use the open cell\'s project.'),
@@ -1390,7 +1402,7 @@ export const TOOLS: ToolDef[] = [
 
   tool(
     "search_parts",
-    "Find parts to place: symbols already used in this cell, then KiCad's libraries (a KiCad 9 on this computer, else the copy that comes with Qixi; place_library_part places generic parts and the workspace's own libraries). Returns library ids like Device:R, Device:C, power:GND, Amplifier_Operational:LM358. For buyable parts (stock, prices, MPN at Digi-Key / Mouser / Octopart) use search_distributors.",
+    "Find parts to place: symbols already used in this cell, the knowledge base's own libraries, then KiCad's libraries (a KiCad 9 on this computer, else the copy that comes with Qixi; place_library_part places generic parts and the workspace's own libraries). Returns library ids like Device:R, Device:C, power:GND, Amplifier_Operational:LM358. For buyable parts (stock, prices, MPN at Digi-Key / Mouser / Octopart) use search_distributors.",
     { query: z.string(), limit: z.number().int().default(10) },
     async ({ query, limit }, ctx) => {
       // No cell need be open: what to place is often looked up before the cell is made.
@@ -1398,6 +1410,7 @@ export const TOOLS: ToolDef[] = [
       const q = query.toLowerCase();
       const local = [...new Set(Object.values(project?.sheets ?? {}).flatMap((d) => Object.keys(d.libSymbols)))].filter((id) => id.toLowerCase().includes(q));
       const lib = await ctx.call("library.search", { query, limit });
+      const own = await ownParts(ctx, query, limit);
       // What place_part takes as `value` where that is a list (an LED's colour): said before it is refused.
       const values = new Map<string, string>();
       for (const id of new Set([...local, ...(lib.available ? lib.hits.map((h) => h.libId) : [])])) {
@@ -1407,8 +1420,9 @@ export const TOOLS: ToolDef[] = [
       const takes = (id: string) => values.get(id) ?? "";
       return [
         ...(local.length ? ["In this cell: " + local.map((id) => id + takes(id)).join(", ")] : []),
+        ...own,
         ...(lib.available ? lib.hits.map((h) => `${h.libId}${h.description ? ` — ${h.description}` : ""}${takes(h.libId)}`) : [`(KiCad's symbol libraries aren't here: place_library_part places Zhinü's generic parts and the workspace's own libraries; add_power places supply and ground symbols. ${kicadLibrariesHowTo("symbol")})`]),
-      ].join("\n") || "Nothing found.";
+      ].join("\n") || "Nothing found. A part no library has can be added from its pins: create_library, then add_library_cell with `pins` as its data sheet or its maker gives them. Then draw_circuit and place_library_part take it.";
     },
   ),
 

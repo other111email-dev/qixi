@@ -11,6 +11,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { type Actor, aliasToolCalls, type JoinOptions, type SessionClient } from "@zhinu/core";
 import { bridgeActor, ModelState, modelNotReportedNote } from "./actor.ts";
+import { FEW_INSTRUCTIONS, fewTools } from "./few-tools.ts";
 import { FIRST_ANSWER, MCP_INSTRUCTIONS } from "./instructions.ts";
 import { registerSayModel } from "./say-model.ts";
 import { afterFeatures, type Bridge, registerTools } from "./tools.ts";
@@ -30,6 +31,8 @@ export interface McpCaller {
   key: string;
   person: string;
   userAgent: string;
+  /** The AI on a person's own computer (Q0270): it is shown a few tools and finds the rest (Q0360). */
+  few?: boolean;
 }
 
 export interface McpHttpOptions<C extends McpCaller> {
@@ -75,7 +78,7 @@ export function mcpHttp<C extends McpCaller>(o: McpHttpOptions<C>): { handle(req
   sweep.unref();
 
   const start = async (caller: C): Promise<StreamableHTTPServerTransport> => {
-    const server = new McpServer({ name: "zhinu", version: "0.0.0" }, { instructions: MCP_INSTRUCTIONS });
+    const server = new McpServer({ name: "zhinu", version: "0.0.0" }, { instructions: caller.few ? FEW_INSTRUCTIONS : MCP_INSTRUCTIONS });
     const state = new ModelState(undefined), session = randomUUID().slice(0, 8);
     const note = modelNotReportedNote(() => state.current()?.model, () => server.server.getClientVersion(), true);
     let first = true;
@@ -85,7 +88,7 @@ export function mcpHttp<C extends McpCaller>(o: McpHttpOptions<C>): { handle(req
     };
     const bridge = registerTools(server, {
       url: "this Qixi", actor, programs: false, connect: (a, join) => o.connect(caller, a, join), firstCallNote: () => {
-        const n = note.take(), lines = [...(first ? [FIRST_ANSWER] : []), ...(n ? [n] : [])];
+        const n = note.take(), lines = [...(first ? [caller.few ? FEW_INSTRUCTIONS : FIRST_ANSWER] : []), ...(n ? [n] : [])];
         first = false;
         return lines;
       },
@@ -106,6 +109,7 @@ export function mcpHttp<C extends McpCaller>(o: McpHttpOptions<C>): { handle(req
     // The first list, and a call that comes before it, already have the add-ons' tools (as in the stdio bridge, D0155).
     afterFeatures(transport as never, bridge, () => bridge.refresh());
     aliasToolCalls(transport as never);
+    if (caller.few) fewTools(transport as never);
     return transport;
   };
 

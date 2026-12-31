@@ -7,11 +7,16 @@ import { comboOf, type VoiceStatus } from "@zhinu/core";
 import { useEffect, useRef } from "react";
 import { type DictationDevice, noSpeechButton } from "./no-speech.ts";
 import type { VoiceState } from "./voice.ts";
+import { fingerFirst } from "../shell/narrow.ts";
+
+/** A phone, not a tablet or a small window on a computer: used with a finger, and narrow whichever way it is held. */
+const phone = (): boolean => fingerFirst() && Math.min(screen.width, screen.height) < 600;
 
 /** `dictation`: Qixi writes no speech down here, the button leads to this device's own (NoSpeech.tsx). */
-export function MicButton({ state, status, dictation, talkKeys, onStart, onFinish }: { state: VoiceState; status: VoiceStatus | undefined; dictation?: DictationDevice | undefined; talkKeys: string; onStart: () => void; onFinish: () => void }) {
+export function MicButton({ onPhone, state, status, dictation, talkKeys, onStart, onFinish }: { /** The person wants it on a phone too (pref `phoneMic`). */ onPhone?: boolean | undefined; state: VoiceState; status: VoiceStatus | undefined; dictation?: DictationDevice | undefined; talkKeys: string; onStart: () => void; onFinish: () => void }) {
   const own = dictation && noSpeechButton(dictation);
   if (!own && !status) return null;
+  if (!onPhone && state === "idle" && phone()) return null;
   return (
     <button
       type="button"

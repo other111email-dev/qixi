@@ -39,7 +39,17 @@ const signIn = async (page: Page, url: string) => {
   page.setDefaultTimeout(20_000);
   await page.goto(url);
   await page.getByRole("button", { name: /^Sign in/ }).click();
-  await expect(page.locator(".chat-input .mic").filter({ visible: true })).toBeVisible({ timeout: 60_000 }); // it goes on by itself
+  // It goes on by itself. A phone's keyboard has a microphone, so 🎤 is there only when the person wants it.
+  const mic = page.locator(".chat-input .mic").filter({ visible: true });
+  await expect(page.getByRole("textbox", { name: "Message" }).filter({ visible: true })).toBeVisible({ timeout: 60_000 });
+  if (page.viewportSize()!.width < 600) {
+    const rpc = await sessionOf(page);
+    await page.waitForTimeout(1500);
+    await expect(mic).toHaveCount(0);
+    await rpc.call("prefs.set", { prefs: { phoneMic: true } });
+    rpc.close();
+  }
+  await expect(mic).toBeVisible({ timeout: 60_000 });
 };
 const sessionOf = async (page: Page): Promise<SessionClient> => {
   const cookie = (await page.context().cookies()).map((c) => `${c.name}=${c.value}`).join("; ");

@@ -43,7 +43,8 @@ const Asks = z.object({
   waiting: z.array(z.object({ id: z.string(), ...Account, name: z.string(), at: z.string(), expires: z.string() })),
   refused: z.array(z.object({ id: z.string(), ...Account, name: z.string(), at: z.string(), by: z.string() })),
   joined: z.array(z.object({ id: z.string(), ...Account, name: z.string(), person: z.string(), level: z.string(), at: z.string(), by: z.string() })),
-  ended: z.array(z.object({ ...Account, person: z.string(), at: z.string() })),
+  /** `id`: that person's. `own`: it proved who they are when it ended (Q0290); without it, it may be a stranger's. */
+  ended: z.array(z.object({ ...Account, person: z.string(), at: z.string(), id: z.string().optional(), own: z.literal(true).optional() })),
 });
 export type Asks = z.infer<typeof Asks>;
 

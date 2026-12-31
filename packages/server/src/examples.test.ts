@@ -367,6 +367,10 @@ it("the arm on a motor is offered in Niulang only, copied whole, once, and never
     // The one with a walkthrough (Niulang 0260).
     expect(await s.call("examples.add", { id: "box-with-pins" })).toEqual({ designId: "", made: true, item: "box-with-pins" });
     expect(readFileSync(join(WS, "projects/box-with-pins/box-with-pins/knowledge/answers.jsonl"), "utf8")).toContain('"kind":"assembly-walkthrough"');
+    // One that moves in another assembly brings that one with it (Niulang 0270).
+    expect(await s.call("examples.add", { id: "toy-car" })).toEqual({ designId: "", made: true, item: "toy-car" });
+    expect(JSON.parse(readFileSync(join(WS, "projects/toy-car/toy-car/views/assembly/motion.json"), "utf8"))).toMatchObject({ "motion-toy-car": { world: { assembly: "toy-car-yard" } } });
+    expect(existsSync(join(WS, "projects/toy-car/toy-car-yard/views/assembly/assembly.jsonl"))).toBe(true);
     expect(await s.call("examples.add", { id: "swing-arm" })).toEqual({ designId: "", made: true, item: "swing-arm" });
     const cell = join(WS, "projects/swing-arm/swing-arm"), motion = join(cell, "views/assembly/motion.json");
     expect(JSON.parse(readFileSync(motion, "utf8"))).toMatchObject({ "motion-swing-arm": { kind: "motion", motors: [{ limit: 200 }] } });

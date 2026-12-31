@@ -96,7 +96,7 @@ const EXAMPLES: Example[] = [
 ];
 
 /** Assemblies: `<id>/project` is copied to `projects/<id>`, which holds the cell `<id>`. */
-const ASSEMBLIES = [{ id: "pendulum", title: "Pendulum", text: "Swings by gravity alone: the simplest look at the physics." }, { id: "swing-arm", title: "Arm on a motor", text: "A motor lifts an arm and lays it down: an assembly that moves." }, { id: "box-with-pins", title: "Box with two pins", text: "How a box, its lid and two pins go together, step by step in 3D." }];
+const ASSEMBLIES = [{ id: "toy-car", title: "Toy car in a yard", text: "Drive a car by hand up a ramp and into boxes, and look through its camera." }, { id: "pendulum", title: "Pendulum", text: "Swings by gravity alone: the simplest look at the physics." }, { id: "swing-arm", title: "Arm on a motor", text: "A motor lifts an arm and lays it down: an assembly that moves." }, { id: "box-with-pins", title: "Box with two pins", text: "How a box, its lid and two pins go together, step by step in 3D." }];
 
 type Copy = { /** The cell's id. */ cell: string; version: number };
 /** The version a cell's README says its example had; 0: added before that was noted. */

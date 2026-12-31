@@ -166,7 +166,7 @@ export function stubHandlers(root: string): Handlers {
     // Nor assemblies made or driven (Niulang D0086–D0089): the session's niulang add-on writes and solves them.
     "assembly.create": noMates,
     "assembly.add": noMates,
-    "assembly.mirror": noMates,
+    "assembly.mirror": noMates, "assembly.place": noMates, "assembly.shape": noMates,
     "assembly.remove": noMates,
     "assembly.supplied": noMates,
     drive: noMates,
@@ -194,7 +194,7 @@ export function stubHandlers(root: string): Handlers {
     "colour.set": noMates,
     "tolerance.get": noMates,
     "tolerance.set": noMates,
-    "mass.get": noEngine, "make.get": noEngine, "make.check": noEngine, "slicer.get": noEngine, "slicer.set": noEngine, "slicer.slice": noEngine, "slicer.open": noEngine, "slicer.stop": noEngine, "slicer.now": noEngine, "slicer.save": noEngine, "motion.get": noEngine, "motion.frames": noEngine, "motion.set": noEngine, "motion.run": noEngine, "motion.stop": noEngine, "strength.get": noEngine, "strength.field": noEngine, "strength.set": noEngine, "strength.run": noEngine, "strength.stop": noEngine, "vibration.get": noEngine, "vibration.field": noEngine, "vibration.set": noEngine, "vibration.run": noEngine, "heat.get": noEngine, "heat.field": noEngine, "heat.time": noEngine, "heat.set": noEngine, "heat.run": noEngine,
+    "mass.get": noEngine, "make.get": noEngine, "make.check": noEngine, "slicer.get": noEngine, "slicer.set": noEngine, "slicer.slice": noEngine, "slicer.open": noEngine, "slicer.stop": noEngine, "slicer.now": noEngine, "slicer.save": noEngine, "motion.get": noEngine, "motion.frames": noEngine, "motion.set": noEngine, "motion.run": noEngine, "motion.stop": noEngine, "motion.scene": noEngine, "motion.export": noEngine, "motion.import": noEngine, "motion.drive": noEngine, "motion.steer": noEngine, "motion.driving": noEngine, "motion.park": noEngine, "strength.get": noEngine, "strength.field": noEngine, "strength.set": noEngine, "strength.run": noEngine, "strength.stop": noEngine, "vibration.get": noEngine, "vibration.field": noEngine, "vibration.set": noEngine, "vibration.run": noEngine, "heat.get": noEngine, "heat.field": noEngine, "heat.time": noEngine, "heat.set": noEngine, "heat.run": noEngine,
     "export.mesh": noEngine,
     "export.dxf": noEngine,
     "export.parts": noEngine,

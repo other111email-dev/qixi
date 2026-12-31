@@ -24,6 +24,7 @@ export * from "./ink/UniversalInk.tsx";
 export * from "./ink/DrawTools.tsx";
 // The chat core (Zhinü D0025, D0074, D0137, D0144; moved here in batch 9, D0227).
 export * from "./chat/chat-store.ts";
+export { boxText } from "./chat/box-text.ts";
 export * from "./chat/commands.ts";
 export * from "./chat/queue.ts";
 export * from "./notices/go-to.ts";
@@ -62,6 +63,7 @@ export * from "./ink/across-store.ts";
 export * from "./media/voice.ts";
 export * from "./media/voice-failed.ts";
 export * from "./media/Mic.tsx";
+export { useClearTalk } from "./shell/clear-talk.ts";
 export * from "./media/NoSpeech.tsx";
 export * from "./media/camera.ts";
 export * from "./media/CameraCapture.tsx";
@@ -127,6 +129,8 @@ export * from "./library/LibraryBrowser.tsx";
 // Get shared parts, in both Library views (Qixi Q0057).
 export * from "./library/GetSharedParts.tsx";
 export { useJoinAsks } from "./settings/join-asks.ts";
+export { useOpenReports } from "./safety/open-reports.ts";
+export { type SafetyClient, safetyOf } from "./safety/safety-host.ts";
 // The library window's frame both apps use, and a splitter any window can use (batch 18, Zhinü D0382, Niulang D0134).
 export * from "./library/LibraryFrame.tsx";
 // "model not reported" beside a library entry's provenance (batch 37 s2).

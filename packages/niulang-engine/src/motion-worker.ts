@@ -8,7 +8,7 @@ import { touchPieces } from "./motion-pieces.ts";
 const plan = workerData as MotionPlan;
 const say = (a: MotionAnswer) => parentPort!.postMessage(a);
 try {
-  const { pieces, shapes } = await touchPieces(plan.touching, (name, i) => say({ kind: "progress", text: `Preparing the shape of ${name}`, part: (0.2 * i) / plan.touching.length }));
+  const { pieces, shapes } = await touchPieces(plan.touching, (name, i) => say({ kind: "progress", text: `Preparing the shape of ${name}`, part: (0.2 * i) / plan.touching.length }), plan.model);
   const mj = await loadMujoco(), from = plan.touching.length ? 0.2 : 0;
   let last = 0;
   const r = runModel(mj, plan.model, {

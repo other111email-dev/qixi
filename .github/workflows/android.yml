@@ -1,11 +1,16 @@
 # The Qixi app for Android (Q0180; apps/android): builds the APK, then tries that same file in an emulated phone over a
 # throwaway Qixi server (tests/e2e/android/app.ts). Nothing of Android's tools is needed on anybody's own computer.
 #
-# Artifacts: qixi-android (the APK and its SHA-256), android-pictures (what was on the phone's screen).
+# Artifacts: qixi-android (the APK and its SHA-256), android-pictures (what was on the phone's screen), qixi-android-bundle
+# (the same app as Google Play takes it, unsigned), and qixi-android-play (that one, signed by the owner's key; Q0410).
 #
 # The APK is signed with a key made in this run and thrown away with it. So a phone takes it, but not as an update of one
 # from another run: the older one has to be removed first, and with it goes the sign-in. A key that stays is the owner's
 # to make and keep; it doesn't belong in this file or in the repo.
+#
+# For Google Play there is such a key (apps/android/PLAY.md): in the secrets of the environment "google-play", read by the
+# last job alone, only when the owner starts this by hand on the main branch. That job runs no Gradle and nothing else that
+# was fetched to build with. Without the secrets it says so and does nothing.
 name: Android app
 
 on:
@@ -16,6 +21,11 @@ on:
 
 permissions:
   contents: read
+
+# Said here, bash also gets -o pipefail: without it a failing step that pipes what it says into `tee` counts as done.
+defaults:
+  run:
+    shell: bash
 
 concurrency:
   group: android-${{ github.ref }}
@@ -48,7 +58,7 @@ jobs:
           export JAVA_HOME="$JAVA_HOME_21_X64" QIXI_ANDROID_KEYS="$RUNNER_TEMP/throwaway.jks" QIXI_ANDROID_KEYS_PASSWORD="$(openssl rand -hex 16)"
           "$JAVA_HOME/bin/keytool" -genkeypair -keystore "$QIXI_ANDROID_KEYS" -storepass "$QIXI_ANDROID_KEYS_PASSWORD" -keypass "$QIXI_ANDROID_KEYS_PASSWORD" \
             -alias qixi -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=Qixi test build (throwaway key)"
-          "$RUNNER_TEMP/gradle-$GRADLE_VERSION/bin/gradle" --no-daemon --console=plain :app:lintRelease :app:assembleRelease
+          "$RUNNER_TEMP/gradle-$GRADLE_VERSION/bin/gradle" --no-daemon --console=plain :app:lintRelease :app:assembleRelease :app:bundleRelease
           rm -f "$QIXI_ANDROID_KEYS"
       - name: What is in it
         run: |
@@ -67,6 +77,23 @@ jobs:
         with:
           name: qixi-android
           path: out/
+          retention-days: 30
+          if-no-files-found: error
+      - name: The file for Google Play, the same app
+        run: |
+          mkdir bundle && cp apps/android/app/build/outputs/bundle/release/app-release.aab "bundle/Qixi-android-$GITHUB_RUN_NUMBER-unsigned.aab"
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/36.* | sort -V | tail -1)
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          apps/android/check-bundle.sh --self-test
+          apps/android/sign-bundle.sh --self-test
+          # Google takes the first key it sees as the upload key for good: a file with the throwaway one must not lie about.
+          apps/android/sign-bundle.sh --unsign bundle/*.aab
+          apps/android/check-bundle.sh "$tools/aapt2" bundle/*.aab out/*.apk
+          (cd bundle && sha256sum *.aab | tee SHA256SUMS.txt)
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: qixi-android-bundle
+          path: bundle/
           retention-days: 30
           if-no-files-found: error
 
@@ -142,6 +169,26 @@ jobs:
           spki=$(openssl x509 -in server.crt -pubkey -noout | openssl pkey -pubin -outform der | openssl dgst -sha256 -binary | base64)
           adb shell "echo 'chrome --disable-fre --no-first-run --no-default-browser-check --ignore-certificate-errors-spki-list=$spki' > /data/local/tmp/chrome-command-line"
           adb shell am set-debug-app --persistent com.android.chrome
+      - name: The names it knows
+        run: |
+          # Also in the phone's own list: on some of GitHub's machines (Amazon's) it gets no answer from names.ts, and then finds
+          # nothing. Only the names of the test: app.qixi.app stays unknown, as names.ts wants it.
+          printf '127.0.0.1 localhost\n::1 ip6-localhost\n10.0.2.2 qixi.test other.test\n' > "$RUNNER_TEMP/hosts"
+          cat > "$RUNNER_TEMP/names.sh" <<'END'
+          set -e
+          chmod 644 /data/local/tmp/hosts && chown root:root /data/local/tmp/hosts && chcon u:object_r:system_file:s0 /data/local/tmp/hosts
+          for p in 1 $(pidof netd) $(pidof zygote64) $(pidof zygote); do nsenter --mount=/proc/$p/ns/mnt -- /bin/mount --bind /data/local/tmp/hosts /system/etc/hosts; done
+          END
+          adb push "$RUNNER_TEMP/hosts" /data/local/tmp/hosts && adb push "$RUNNER_TEMP/names.sh" /data/local/tmp/names.sh
+          adb shell sh /data/local/tmp/names.sh
+          # Said here rather than by an hour of failing checks.
+          # A phone that has just started may have no network yet ("Network is unreachable"): asked again for up to a minute.
+          for i in $(seq 1 20); do
+            adb shell ping -c 1 -W 2 qixi.test 2>&1 | tee "$RUNNER_TEMP/ping.txt" || true
+            ! grep -q '10\.0\.2\.2' "$RUNNER_TEMP/ping.txt" || exit 0
+            sleep 3
+          done
+          exit 1
       - name: Try the app
         # Four times what it takes: a run that is stuck ends here, with its log and pictures.
         timeout-minutes: 30
@@ -164,3 +211,43 @@ jobs:
           path: ${{ runner.temp }}/pictures/
           retention-days: 7
           if-no-files-found: ignore
+
+  play:
+    name: Signed for Google Play
+    needs: [apk, phone]
+    # Never for a push or a pull request, nor when somebody else starts it or starts it again.
+    if: ${{ github.event_name == 'workflow_dispatch' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner && github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: google-play
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+          sparse-checkout: apps/android
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        with:
+          name: qixi-android-bundle
+          path: ${{ runner.temp }}/bundle
+      - name: Sign it
+        id: sign
+        env:
+          QIXI_UPLOAD_KEY: ${{ secrets.QIXI_UPLOAD_KEY }}
+          QIXI_UPLOAD_PASSWORD: ${{ secrets.QIXI_UPLOAD_PASSWORD }}
+        run: |
+          if [ -z "$QIXI_UPLOAD_KEY" ] && [ -z "$QIXI_UPLOAD_PASSWORD" ]; then
+            echo "::notice::No upload key is set up, so nothing was signed for Google Play (apps/android/PLAY.md)."
+            exit 0
+          fi
+          (cd "$RUNNER_TEMP/bundle" && sha256sum -c SHA256SUMS.txt)
+          mkdir out
+          JAVA_HOME="$JAVA_HOME_21_X64" apps/android/sign-bundle.sh "$RUNNER_TEMP"/bundle/*.aab "out/Qixi-android-play-$GITHUB_RUN_NUMBER.aab" | tee -a "$GITHUB_STEP_SUMMARY"
+          (cd out && sha256sum *.aab | tee SHA256SUMS.txt)
+          echo "signed=1" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        if: ${{ steps.sign.outputs.signed == '1' }}
+        with:
+          name: qixi-android-play
+          path: out/
+          retention-days: 30
+          if-no-files-found: error

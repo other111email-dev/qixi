@@ -169,7 +169,11 @@ export * from "./units-protocol.ts";
 export * from "./lab-protocol.ts";
 // Types only: a module more in every process that loads core otherwise.
 export type * from "./lab-shared-protocol.ts";
+export * from "./agent-names.ts";
+export * from "./ai-short-names.ts";
 export * from "./rooms-protocol.ts";
+export * from "./own-calls-protocol.ts";
+export * from "./safety-protocol.ts";
 export * from "./notices-protocol.ts";
 export * from "./share-protocol.ts";
 export * from "./tasks-protocol.ts";

@@ -9,7 +9,7 @@ import { useDrawing } from "../ink/draw-mode.ts";
 import { PhoneRows } from "../shell/PhoneRows.tsx";
 import { type CommandDef, openHotkeyIndex, setKeyStripHidden, stripFor, useCommandsVersion, useKeyStripHidden } from "./registry.ts";
 
-export function KeyStrip({ situation: own, label: ownLabel }: { situation: string; /** What the strip is about ("Path", "Parts selected"), shown first. */ label?: string }) {
+export function KeyStrip({ situation: own, label: ownLabel, held }: { situation: string; /** A tool is in hand, or something picked. */ held?: boolean; /** What the strip is about ("Path", "Parts selected"), shown first. */ label?: string }) {
   useCommandsVersion();
   const hidden = useKeyStripHidden(), phone = usePhoneLayout();
   // While drawing, the draw tool's keys (batch 18 item 11, Zhinü D0384); the app's come back after Done.
@@ -29,7 +29,7 @@ export function KeyStrip({ situation: own, label: ownLabel }: { situation: strin
     );
   };
   return (
-    <PhoneRows order={2}>
+    <PhoneRows order={2} held={held}>
     <div className="key-strip" role="toolbar" aria-label={`Keys${label ? ` for ${label}` : ""}`}>
       {label && <span className="key-strip-ctx">{label}:</span>}
       {list.map(key)}

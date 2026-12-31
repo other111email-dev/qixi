@@ -32,6 +32,8 @@ export async function findEsp32Toolchain(env: NodeJS.ProcessEnv = process.env): 
     : [env["ARDUINO_DIRECTORIES_DATA"], join(home, ".arduino15"), join(home, "Library", "Arduino15"), env["LOCALAPPDATA"] && join(env["LOCALAPPDATA"], "Arduino15"), join(home, "snap", "arduino", "current", ".arduino15")].filter((x): x is string => !!x).map((d) => join(d, "packages", "esp32"));
   /** A core that is there, but not laid out as this build needs it. */
   let other: string | undefined;
+  // Where a server's script puts them when its owner asks for them (Q0500).
+  if (env["QIXI_ESP32_TOOLS"]) places.unshift(env["QIXI_ESP32_TOOLS"]);
   for (const pk of places) {
     const v = newest(join(pk, "hardware", "esp32"));
     if (!v) continue;

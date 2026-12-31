@@ -33,3 +33,16 @@ it("lists the sensors also when the heat results can't be, and says why there ar
   expect(await list(async () => ({ places: [], why: "Heat is off" }))).toMatch(/U1[^]*: Heat is off\./);
   expect(await list(async () => ({ places: [] }))).toMatch(/none was run in this knowledge base/);
 });
+
+it("says where a car is, waits for the moment asked for, and what is left out only at the start and when asked", async () => {
+  const notes = ["M1's own inertia isn't given.", "M2's own inertia isn't given.", "a", "b", "c"], parts = { M1: {}, M2: {} } as never;
+  const assemblies = [{ assembly: "car", title: "Car", groups: [], where: { at: [281.4, -0.2, 24] as [number, number, number], heading: -90, speed: 470 } }];
+  const first = (await go("live_run", { action: "state" }, state({ notes, parts, assemblies }))).text as string;
+  expect(first).toContain("Car is at (281, 0, 24) mm in its world, its front turned 90° to the right of x, going 470 mm/s.");
+  expect(first).toContain("M1's own inertia isn't given. (The same for M2.)");
+  expect((await go("live_input", { ref: "A1", serial: "f" }, state({ notes, parts }))).text).toMatch(/leaves out or assumes 4 things: live_run with action state/);
+  let asked = 0;
+  const call = async (m: string) => (m === "live.state" ? { state: state({ status: ++asked > 2 ? "paused" : "playing", t: asked }) } : state({ status: "playing" }));
+  const text = await CODE_TOOLS.find((t) => t.name === "live_run")!.run({ action: "ahead", t: 3 } as never, { call } as never);
+  expect(text).toMatch(/^p on A1: paused at 3\.0/);
+});

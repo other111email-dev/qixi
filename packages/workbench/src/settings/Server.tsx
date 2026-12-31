@@ -107,7 +107,7 @@ export function ServerSection({ client, me, toast }: { client: SettingsClient; m
 
       <div className="server-head"><h4>People</h4><button type="button" className="primary" onClick={() => setInviting(true)}>Invite someone…</button></div>
       {inviting && <Invite client={client} invites={access.invites} ai={ai} me={me} act={act} allow={allow} close={() => setInviting(false)} toast={toast} />}
-      {access.asking && <Asking asking={access.asking} client={client} act={act} toast={toast} />}
+      {access.asking && <Asking me={access.devices.find((d) => d.current)?.person} asking={access.asking} client={client} act={act} toast={toast} />}
       {access.bringing !== undefined && (
         <div className="chat-actions">
           <button type="button" className={`chip${access.bringing ? " on" : ""}`} aria-pressed={access.bringing} onClick={() => void act(client.call("access.bringing", { on: !access.bringing }))}>People may bring others</button>
@@ -141,7 +141,7 @@ export function ServerSection({ client, me, toast }: { client: SettingsClient; m
               ))}
               {leaving === p.name && (
                 <div className="server-open" role="alertdialog" aria-label={`${nowhere ? "Remove" : "Sign out"} ${p.name}?`}>
-                  {!nowhere && <p><strong>Sign out everywhere:</strong> {p.name} needs a new link to come back. Their server AI and limits stay for then.</p>}
+                  {!nowhere && <p><strong>Sign out everywhere:</strong> {p.name} needs a new link to come back, and the programs they connected need a new key. Their server AI and limits stay for then.</p>}
                   <p><strong>Remove:</strong> {nowhere ? "takes" : "also takes"} {p.name} off this list, with their server AI, limits and a key of theirs kept here, and stops what they have running. Their designs stay; their chats stay on the disk, and nobody opens them here again.</p>
                   <div className="chat-actions">
                     {!nowhere && <button type="button" className="mini" onClick={() => void act(client.call("access.signOutPerson", { person: p.name })).then(() => setLeaving(undefined))}>Sign out everywhere</button>}

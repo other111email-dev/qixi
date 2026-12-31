@@ -13,4 +13,9 @@ export function programName(actor: Actor, chat: boolean | undefined, key: string
   const name = actor.id.replace(/-[0-9a-f]{8}$/, "");
   return KNOWN[name.toLowerCase()] ?? clean(name);
 }
+/** Which of its person's programs it is: the one with this key, or whatever connects without one under this name. Never Qixi's own chat, nor one without a name. */
+export const programId = (name: string, key: string | undefined, chat: boolean | undefined): string | undefined => (key !== undefined ? `program:${key}` : chat || name === "a program" ? undefined : `${KEYLESS}${name}`);
+export const KEYLESS = "program:=";
+/** A key's name as an @ and a message's tag have it. */
+export const keyName = (label: string): string => clean(label);
 const clean = (s: string) => s.replace(/[^\p{L}\p{M}\p{N} ._()+-]/gu, "").trim().slice(0, 40) || "a program";

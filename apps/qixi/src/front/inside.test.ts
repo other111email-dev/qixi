@@ -228,11 +228,11 @@ it("a connection of who was removed ends, also when the process does nothing abo
 
 it("the shared one's settings get a folder of their own, once and again after an older version ran", () => {
   const at = mkdtempSync(join(top, "apart-")), own = join(at, "kbs/shared");
-  for (const n of [...FRONT_FILES.filter((x) => x !== "kbs" && x !== "carrying"), "access.json.lock", "accounts.json.12.tmp", "ai.json", "prefs.json"]) writeFileSync(join(at, n), n);
+  for (const n of [...FRONT_FILES.filter((x) => x !== "kbs" && x !== "carrying"), "access.json.lock", "accounts.json.12.tmp", "discord.roles.json", "ai.json", "prefs.json"]) writeFileSync(join(at, n), n);
   mkdirSync(join(at, "rooms/general"), { recursive: true });
   expect(sharedSettingsApart(at).sort()).toEqual(["ai.json", "prefs.json", "rooms"]);
   expect(readdirSync(own).sort()).toEqual(["ai.json", "prefs.json", "rooms"]);
-  expect(existing(at)).toEqual([...FRONT_FILES.filter((x) => x !== "carrying"), "access.json.lock", "accounts.json.12.tmp"].sort());
+  expect(existing(at)).toEqual([...FRONT_FILES.filter((x) => x !== "carrying"), "access.json.lock", "accounts.json.12.tmp", "discord.roles.json"].sort());
   expect(sharedSettingsApart(at)).toEqual([]);
   writeFileSync(join(at, "ai.json"), "newer");
   sharedSettingsApart(at, new Date("2026-12-28T01:02:03Z"));

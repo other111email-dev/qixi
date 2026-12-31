@@ -27,7 +27,10 @@ export const METHOD_ACCESS = {
   // Who may connect.
   "access.me": "viewer", "access.signOut": "viewer", "access.unlink": "viewer", "access.signOutOwn": "viewer", "access.accountMine": "viewer", // their own account; anybody's is the owner's (the handler checks)
   "access.list": "owner", "access.invite": "owner", "access.cancelInvite": "owner", "access.removeDevice": "owner", "access.setLevel": "owner", "access.removePerson": "owner", "access.signOutPerson": "owner", "access.phone": "owner",
-  "access.asking": "owner", "access.letIn": "owner", "access.refuse": "owner", "access.stopAnyone": "owner", "access.bringing": "owner", // who asks to join (Q0110)
+  "access.asking": "owner", "access.letIn": "owner", "access.linkAsked": "owner", "access.refuse": "owner", "access.stopAnyone": "owner", "access.bringing": "owner", // who asks to join (Q0110)
+  // One's own OK to the rules and to an AI, whom one blocked, and reports (Q0420): a person's alone, by the handlers.
+  "safety.mine": "viewer", "safety.rules": "viewer", "safety.ai.ok": "viewer", "safety.ai.withdraw": "viewer", "safety.block": "viewer", "safety.unblock": "viewer",
+  "report.preview": "viewer", "report.send": "viewer", "report.list": "owner", "report.file": "owner", "report.done": "owner", "report.remove": "owner",
   // The server's backups (Q0065): they hold keys and sign-in data. Agents are refused in the handlers.
   "backups.list": "owner", "backups.make": "owner", "backups.download": "owner",
 
@@ -84,13 +87,17 @@ export const METHOD_ACCESS = {
   "voice.status": "owner", "voice.configure": "owner", "voice.transcribe": "owner",
   "cloud.consent": "viewer", // for the AI they use themselves (the handler checks which)
   // A chat is its person's own, and its agent may do what they may (Q0079). A viewer's chat reads and explains.
-  "chat.status": "viewer", "chat.send": "viewer", "chat.attachment": "viewer", "chat.history": "viewer", "chat.now": "viewer", "chat.list": "viewer", "chat.open": "viewer", "chat.rename": "viewer", "chat.delete": "viewer", "chat.stop": "viewer", "chat.permission": "viewer", "chat.agent": "viewer", "chat.reset": "viewer", "chat.windows": "viewer", "chat.recent": "viewer",
+  "chat.status": "viewer", "chat.send": "viewer", "chat.note": "viewer", "chat.attachment": "viewer", "chat.history": "viewer", "chat.now": "viewer", "chat.list": "viewer", "chat.open": "viewer", "chat.rename": "viewer", "chat.delete": "viewer", "chat.stop": "viewer", "chat.permission": "viewer", "chat.agent": "viewer", "chat.reset": "viewer", "chat.windows": "viewer", "chat.recent": "viewer",
   // Shared rooms (Q0122). Words are no design change, so who may only look writes them in General; a thread and files ask for
   // "editor", which the handlers check, since it hangs on the room. Whose agent may do what is checked there too.
   "rooms.list": "viewer", "rooms.read": "viewer", "rooms.write": "viewer", "rooms.remove": "viewer", "rooms.people": "viewer", "rooms.file": "viewer", "rooms.answer": "viewer", "rooms.mine": "viewer", "rooms.news": "viewer", "rooms.hint": "viewer", "rooms.watch": "viewer",
+  // A program of one's own, called in one's own chat (Q0490): a person's list and taking back, and the program's answer. The handlers check which.
+  "rooms.own.programs": "viewer", "rooms.own.back": "viewer", "rooms.own.answer": "viewer",
+  // AIs in a room (Q0220): for whoever may write in it, a person only, their own AIs only. The handlers check all three.
+  "rooms.ai.pause": "viewer", "rooms.ai.stop": "viewer",
   "rooms.start": "editor", "rooms.set": "editor", "rooms.delete": "editor",
   // Discord (Q0340): the handler asks for who started the thread, or an owner; how the server is connected is its owner's to see.
-  "rooms.discord.code": "editor", "rooms.discord.unlink": "editor", "rooms.discord.state": "owner",
+  "rooms.discord.me": "viewer", "rooms.discord.isMe": "viewer", "rooms.discord.notMe": "viewer", "rooms.discord.code": "editor", "rooms.discord.unlink": "editor", "rooms.discord.state": "owner",
   // The shared task list (Q0125): who may only look reads it. What a person may do and an agent may not is the handlers' to check.
   "tasks.list": "viewer", "tasks.get": "viewer", "tasks.changes": "viewer", "tasks.here": "viewer", "tasks.forMe": "viewer", "tasks.hint": "viewer",
   "tasks.add": "editor", "tasks.do": "editor", "tasks.mine": "editor", "tasks.next": "editor", "tasks.say": "editor",
@@ -168,8 +175,22 @@ export const LONG_WORK: ReadonlySet<string> = new Set<keyof Methods>([
   "project.copy.make", "addons.tool.run", "tasks.changes", "datasheet.read", "models3d.check", "models3d.generate",
 ]);
 
+/** Changes in the cell that is open (or runs kept with it), by their first words; `NOT_IN_OPEN` are those among them that only read, or write somewhere else. */
+const IN_OPEN = /^(dispatch|undo|redo|schematic\.remove|part\.bind|image\.schematic|(sketch|layout|sim|wiring|arms|sources|fab|parasitics|system|interconnect|faults|live|code|masks|models3d|steps|bom|knowledge)\..+|cell\.(updateParts|saveSymbol|removeSymbol|setRow|removeRow|exportNetlist|export|exportPdf|reimport|setLinked)|datasheet\.(symbol|footprint)\..+|libraries\.(place|updateParts|reconfigure|inferSources)|files\.(write|writePlotView|delete))$/;
+const NOT_IN_OPEN = /^(layout\.(technology\..+|route\.plan)|sim\.(model\..+|circuit|solve|verilog\.check)|masks\.(put|inventory\..+|refresh))$/;
+/** Whether this call changes something in the cell that its connection has open, which it doesn't name (Q0125). What a viewer may call changes none. */
+export function changesOpenCell(method: string, params: unknown): boolean {
+  if (!IN_OPEN.test(method) || NOT_IN_OPEN.test(method) || (METHOD_ACCESS as Record<string, MethodAccess>)[method] === "viewer") return false;
+  const p = (params ?? {}) as Record<string, unknown>, says = (k: string) => typeof p[k] === "string" && p[k] !== "";
+  if (/^(bom|steps|knowledge)\.|^cell\.(set|remove)Row$/.test(method)) return !says("cell") && !says("dir");
+  if (/^cell\.(updateParts|(save|remove)Symbol)$/.test(method)) return !says("id");
+  if (method.startsWith("files.")) return (p["root"] ?? "design") === "design" && !says("cell");
+  if (/^masks\.(set|none)$/.test(method)) return (p["scope"] ?? "design") === "design";
+  return method !== "sim.netlist" || p["write"] === true;
+}
+
 /** Kept in the chats, whatever the person's level: counted as written, and refused on a full disk. */
-export const CHAT_WRITES: ReadonlySet<string> = new Set<keyof Methods>(["chat.send", "rooms.write", "rooms.start", "rooms.set", "rooms.answer", "rooms.mine", "rooms.discord.code"]);
+export const CHAT_WRITES: ReadonlySet<string> = new Set<keyof Methods>(["chat.send", "chat.note", "rooms.own.answer", "rooms.write", "rooms.start", "rooms.set", "rooms.answer", "rooms.mine", "rooms.discord.code", "rooms.discord.me", "rooms.discord.isMe", "rooms.discord.notMe"]);
 
 /** Who hears each event. One that isn't listed (a host add-on's own) goes to the owner only. */
 export const EVENT_ACCESS = {

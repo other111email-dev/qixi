@@ -11,6 +11,7 @@ import { Gate } from "@zhinu/server/gate";
 import { DEFAULT_LIMITS, type ServerMode } from "@zhinu/server/server-mode";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { STAND_IN_APP, STAND_IN_TOKEN, type StandInDiscord, standInDiscord } from "../../../../packages/server/src/discord/stand-in-discord.ts";
+import { saidOk } from "../../../../packages/server/src/safety/says-ok.fixture.ts";
 import { REPO } from "../built-files.ts";
 import { type Front, peopleIn, startFront } from "./front.ts";
 import { type KbEntry, KbList } from "./kbs.ts";
@@ -40,6 +41,7 @@ beforeAll(async () => {
   belongs["shared"] = [{ id: id["Mei"]!, level: "owner" }, { id: id["Bao"]!, level: "editor" }];
   belongs[bao.id] = [{ id: id["Bao"]!, level: "editor", keeps: true }, { id: id["Lan"]!, level: "editor" }];
   const who = (kb: KbEntry) => belongs[kb.id] ?? [], gate = new Gate({ server, store: new AccessStore(o.config) });
+  saidOk(gate);
   const discord = startDiscord({ dir: o.config, origin: ORIGIN, several: true, env: discordEnv, log: (l) => void log.push(l), faster: 20 });
   f = await startFront({ server, who, kbs, dist, port: 0, sleepMs: 60_000, max: 10, lookMs: 100_000, log: (l) => void log.push(l), gate, discord, start: startProcess({ program: join(REPO, "apps/qixi/src/main.ts"), people: (kb) => peopleIn(gate, kb, who(kb)), env }) });
 }, 120_000);
@@ -81,6 +83,12 @@ it("both ways through the front; the process never has the token; what came whil
   expect(env).not.toMatch(/DISCORD|made-up-token/);
   expect(log.join("\n")).not.toMatch(/made-up/);
 
+  // Over the line too (Q0460): an agent that is opened there has its role, and a mention of it is a call.
+  await b.call("rooms.mine", { fromDiscord: "itself" });
+  await expect.poll(() => d.roles(g).map((r) => r.name)).toEqual(["Bao's agent"]);
+  d.write(c, kai, `<@&${d.roles(g)[0]!.id}> look`);
+  await expect.poll(async () => (await said(b, room)).at(-1)).toMatchObject({ text: "@Bao's agent look", calls: [{ name: "Bao", agent: true }] });
+
   // It sleeps: nobody wakes it from Discord.
   b.close();
   await f.processes.end(bao.id);
@@ -89,12 +97,14 @@ it("both ways through the front; the process never has the token; what came whil
   expect(f.processes.awake().map((a) => a.kb.id)).toEqual(["shared"]);
   b = await page(bao.id, "Bao");
   await expect.poll(async () => (await said(b, room)).at(-1)!.text, { timeout: 10_000 }).toBe("while it slept");
-  expect((await said(b, room)).length).toBe(3);
+  expect((await said(b, room)).length).toBe(4);
+  expect(d.roles(g).map((r) => r.name)).toEqual(["Bao's agent"]);
 
   b.close();
   await f.processes.end(bao.id);
   kbs.change(bao.id, (k) => void (k.deleted = { at: new Date().toISOString(), by: id["Bao"]! }));
   await f.look();
   await expect.poll(() => d.hooks().length).toBe(0);
+  await expect.poll(() => d.roles(g)).toEqual([]);
   expect(d.messages(c).at(-1)!.content).toContain("The room was deleted in Qixi");
 }, 120_000);

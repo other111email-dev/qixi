@@ -175,14 +175,8 @@ const AUTHOR_TOOLS: ToolDef[] = [
       const info = await ctx.call("libraries.create", { name: a.name, ...(a.title ? { title: a.title } : {}), ...(a.description ? { description: a.description } : {}) });
       let stackNote = "";
       if (a.add_to_stack && (await ctx.project())) {
-        const { stack } = await ctx.call("libraries.stack", {});
-        if (!stack.some((e) => e.library === a.name)) {
-          const g = stack.findIndex((e) => e.library === GENERIC_LIBRARY);
-          const next: StackEntry[] = [...stack];
-          next.splice(g < 0 ? next.length : g, 0, { library: a.name, policy: "prefer" });
-          await ctx.call("dispatch", { commands: [{ type: "libraries.setStack", args: { stack: next } }] as never, why: `add the new library ${a.name} to the stack` });
-          stackNote = ` Added to this cell's stack: ${stackText(next)}.`;
-        }
+        const next = await addToStack(ctx, a.name, `add the new library ${a.name} to the stack`);
+        if (next) stackNote = ` Added to this cell's stack: ${stackText(next)}.`;
       }
       return `Made library ${info.name} (${info.location}).${stackNote} Add parts with add_library_cell.`;
     },
@@ -323,6 +317,16 @@ AUTHOR_TOOLS.push(tool(
     return lines.join("\n");
   },
 ));
+
+/** A library into the open cell's stack, before the generic one; the new stack, or undefined when it is in there already, whatever its policy. */
+export async function addToStack(ctx: ToolContext, library: string, why: string): Promise<StackEntry[] | undefined> {
+  const { stack } = await ctx.call("libraries.stack", {});
+  if (stack.some((e) => e.library === library)) return undefined;
+  const g = stack.findIndex((e) => e.library === GENERIC_LIBRARY), next: StackEntry[] = [...stack];
+  next.splice(g < 0 ? next.length : g, 0, { library, policy: "prefer" });
+  await ctx.call("dispatch", { commands: [{ type: "libraries.setStack", args: { stack: next } }] as never, why });
+  return next;
+}
 
 export const LIBRARY_TOOLS: ToolDef[] = [
   ...AUTHOR_TOOLS,

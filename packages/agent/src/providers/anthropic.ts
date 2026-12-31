@@ -23,7 +23,7 @@ import type { BetaMessageParam } from "@anthropic-ai/sdk/resources/beta/messages
 import type { ModelAccess } from "../agent.ts";
 import { ChatTools, FIND_TOOLS, FREE_STEPS, type WireTool } from "../tool-search.ts";
 import { Standing } from "./standing.ts";
-import { type ChatImage, type ChatModel, cutShort, takenBack, type TurnContext } from "./types.ts";
+import { type ChatImage, type ChatModel, cutShort, sentOn, takenBack, type TurnContext } from "./types.ts";
 
 export interface AnthropicOptions {
   model: string;
@@ -64,7 +64,7 @@ export class AnthropicModel implements ChatModel {
   async send(text: string, ctx: TurnContext, images: ChatImage[] = []): Promise<void> {
     const via = this.opts.access;
     // With `via` nothing comes from the environment: the server's code puts the key in, and tries again by itself.
-    const client = (this.client ??= new (await import("@anthropic-ai/sdk")).default(via ? { apiKey: "added-by-qixi", authToken: null, baseURL: "http://server-ai.invalid", fetch: via.fetch, maxRetries: 0 } : {}));
+    const client = (this.client ??= new (await import("@anthropic-ai/sdk")).default(via ? { apiKey: "added-by-qixi", authToken: null, baseURL: "http://server-ai.invalid", fetch: via.fetch, maxRetries: 0 } : { fetchOptions: { redirect: "manual" } }));
     ctx.signal.throwIfAborted(); // stopped before it began: not kept
     const before = this.history.length, putBack = this.standing.mark();
     const toolsBack = this.tools.mark();
@@ -93,7 +93,7 @@ export class AnthropicModel implements ChatModel {
       ).catch((e: unknown) => {
         // The server's own words (a limit reached, no answer), which the SDK wraps as a connection error.
         const why = via && (e as { cause?: unknown }).cause;
-        const err = why instanceof Error ? why : e;
+        const err = why instanceof Error ? why : (sentOn((e as { status?: number }).status, (e as { headers?: Headers }).headers?.get?.("location"), process.env.ANTHROPIC_BASE_URL) ?? e);
         if (step === 0 && takenBack(err)) {
           this.history.length = before;
           putBack();

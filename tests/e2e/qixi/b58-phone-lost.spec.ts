@@ -9,10 +9,12 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { type Browser, expect, type Page, test, type WebSocketRoute } from "@playwright/test";
 import { connectSession, type SessionClient } from "@zhinu/core";
+import { saysOk } from "../../../packages/server/src/safety/says-ok.fixture.ts";
 import { type Stub, STUB_KEY, stubAi } from "../../../packages/server/src/ai/stub.ts";
 import { endServer } from "../end-server.ts";
 import { e2eTmp } from "../run-tmp.ts";
-import { goTo, pick, sheet, who } from "../phone-menus.ts";
+import { goTo, pick, sheet, who, yourAis } from "../phone-menus.ts";
+import { ask, EMPTY, holds } from "../ask.ts";
 
 const PORT = Number(process.env.QIXI_E2E_PORT ?? 5208) + 9, BASE = `http://localhost:${PORT}`, SHOTS = process.env.ZHINU_SHOTS;
 let server: ChildProcess | undefined, stub: Stub | undefined, link = "";
@@ -42,10 +44,11 @@ const signIn = async (page: Page, url: string) => {
   await page.goto(url);
   await page.getByRole("button", { name: /^Sign in/ }).click();
 };
-const sessionOf = async (page: Page) => {
+/** Says yes in their name to the AIs that are asked for, and to the rules unless `rules` is false (Q0420). */
+const sessionOf = async (page: Page, rules = true) => {
   const cookie = (await page.context().cookies()).map((c) => `${c.name}=${c.value}`).join("; ");
   const Socket = class extends WebSocket { constructor(url: string) { super(url, { headers: { cookie, origin: BASE } } as never); } };
-  return connectSession(`ws://localhost:${PORT}/rpc`, { kind: "human", id: "x" }, Socket as never, 20_000);
+  return saysOk(await connectSession(`ws://localhost:${PORT}/rpc`, { kind: "human", id: "x" }, Socket as never, 20_000), { rules });
 };
 
 /** A phone whose connection and whose being looked at are in the test's hands. */
@@ -159,29 +162,34 @@ test("back from another app the page is there by itself, with the words, the fil
   await p.goto(`${BASE}/?design=knob-dimmer`);
   await expect(p.locator('.app[data-design="knob-dimmer"]')).toBeVisible({ timeout: 60_000 });
 
-  // Ben, 2026-12-29 07:14: one's own agent chosen, "Test" sent and not sent, the whole chat open, another app, and back.
+  // Ben, 2026-12-29 07:14: the chosen AI can't answer, "Test" sent and not sent, the whole chat open, another app, and back.
   await whole(p);
-  await pick(p, "Which AI answers", "Manage AIs…");
-  await p.getByRole("group", { name: "Which AI answers" }).getByRole("combobox", { name: "AI", exact: true }).selectOption({ label: "My own coding agent (Claude Code, Codex…)" });
-  await p.getByRole("button", { name: "Back to the chat" }).tap();
-  await box(p).fill("Test");
+  // Picked, not only offered: whoever never used one is told that there is none.
+  const hers = await sessionOf(p, false); // she is asked about the rules herself, below
+  await hers.call("ai.choose", { choice: `server:${(await hers.call("ai.mine", {})).server[0]!.id}` });
+  hers.close();
+  await rpc.call("ai.off", { off: true });
+  await expect(p.locator(".chat-call")).toContainText("Sonnet 5.6 can't answer now: it isn't open to you now.");
+  await box(p).fill(ask("Test"));
   await p.getByRole("button", { name: "Send", exact: true }).tap();
   await expect(p.locator(".chat .msg-error")).toContainText("Not sent.");
   const took = [await otherApp()];
-  await expect(box(p)).toHaveValue("Test");
+  await expect(box(p)).toHaveValue(ask("Test"));
   await expect(p.locator(".chat .msg-error")).toContainText("Not sent.");
   await expect(head(p)).toBeVisible();
   await expect(p.locator('.app[data-design="knob-dimmer"]')).toBeVisible();
   await shot(p, "back");
   expect(await said(p)).toBeNull();
-  // Choosing an AI does something, and the words go once.
-  await p.getByRole("button", { name: "Send it to Sonnet 5.6" }).tap();
+  // It can again, and the words go once.
+  await rpc.call("ai.off", { off: false });
+  await expect(p.locator(".chat-call")).toHaveCount(0);
+  await p.getByRole("button", { name: "Send", exact: true }).tap();
   await expect(p.locator(".chat .msg-ai", { hasText: "heard:" })).toContainText("Test", { timeout: 30_000 });
-  await expect(box(p)).toHaveValue("");
+  await expect(box(p)).toHaveValue(EMPTY);
 
   // Again soon after, as people do: not slower, and what was sent isn't in the box; the talk is there.
   took.push(await otherApp());
-  await expect(box(p)).toHaveValue("");
+  await expect(box(p)).toHaveValue(EMPTY);
   await expect(p.locator(".chat .msg-user", { hasText: "Test" })).toHaveCount(1);
   await expect(p.locator(".chat .msg-error")).toHaveCount(0);
   expect(await said(p)).toBeNull();
@@ -198,23 +206,28 @@ test("back from another app the page is there by itself, with the words, the fil
   took.push(await otherApp());
   await expect(box(p)).toHaveValue("M3, as in the file");
   await expect(p.getByRole("button", { name: "Take screw.txt out" })).toBeVisible();
-  await expect(who(p)).toHaveAccessibleName("Which AI, which chat: Knob arm");
+  await expect(who(p)).toHaveAccessibleName(/Chat: Knob arm/);
   await expect(p.getByRole("button", { name: /^Windows: Library/ })).toBeVisible();
   await expect(head(p)).toHaveCount(0);
   expect(await said(p)).toBeNull();
   await p.getByRole("button", { name: "Send", exact: true }).tap();
+  // The rules, once (Q0420): the question stands by the box with another window in front too, and the words and the file stay.
+  await expect(p.getByTestId("ask-card")).toBeInViewport();
+  await expect(box(p)).toHaveValue("M3, as in the file");
+  await shot(p, "rules-over-another-window");
+  await p.getByTestId("ask-card").getByRole("button", { name: "OK" }).tap();
   await expect(box(p)).toHaveValue("");
   await expect.poll(async () => (await rpc.call("rooms.read", { room: thread })).messages.map((m) => [m.text, m.files?.length ?? 0])).toEqual([["M3, as in the file", 1]]);
 
-  // No connection, in sight: choosing an AI says so where it was chosen, in the menu and in the list.
+  // No connection, in sight: choosing an AI says so where it was chosen.
+  const ais = await yourAis(p), answers = ais.getByRole("combobox", { name: "Answers in your chat" }), chosen = await answers.inputValue();
   net(false);
   await cut();
-  await pick(p, "Which AI answers", "Sonnet 5.6", { stay: true });
-  await expect(sheet(p).getByRole("alert")).toHaveText("Not chosen. There is no connection to Qixi.");
+  await answers.selectOption({ label: "Server AI: Sonnet 5.6" });
+  await expect(ais.getByRole("alert")).toContainText("There is no connection to Qixi");
+  await expect(answers).toHaveValue(chosen);
   await shot(p, "no-connection-menu");
-  await pick(p, "Which AI answers", "Manage AIs…");
-  await p.getByRole("combobox", { name: "AI", exact: true }).selectOption({ label: "No AI" });
-  await expect(p.getByRole("group", { name: "Which AI answers" }).getByRole("alert")).toHaveText("There is no connection to Qixi.");
+  await goTo(p, "Chat");
   // The Chat window lies over the page's notice, so it has its own.
   const note = p.getByTestId("connection-note-chat");
   await expect(note).toBeInViewport();
@@ -254,7 +267,7 @@ test("in Niulang too; and whoever signs in next on this browser doesn't get the 
   await expect(p.locator(".phone-conn.conn-live")).toBeAttached({ timeout: 60_000 });
   await box(p).fill("for Niulang");
   times([await otherApp()]);
-  await expect(box(p)).toHaveValue("for Niulang");
+  await expect(box(p)).toHaveValue(holds("for Niulang"));
 
   // Somebody else signs in on this browser, in the same tab.
   await p.goto(`${BASE}/?design=knob-dimmer`);
@@ -268,12 +281,12 @@ test("in Niulang too; and whoever signs in next on this browser doesn't get the 
   await expect(p.locator(".phone-conn.conn-live")).toBeAttached({ timeout: 60_000 });
   await p.goto(`${BASE}/?design=knob-dimmer`);
   await expect(p.locator('.app[data-design="knob-dimmer"]')).toBeVisible({ timeout: 60_000 });
-  await expect(box(p)).toHaveValue("");
+  await expect(box(p)).toHaveValue(EMPTY);
   await expect(p.getByText("Kai's secret")).toHaveCount(0);
   await p.context().clearCookies();
   await p.context().addCookies(cookies);
   await p.reload();
-  await expect(box(p)).toHaveValue("Kai's secret", { timeout: 60_000 });
+  await expect(box(p)).toHaveValue(holds("Kai's secret"), { timeout: 60_000 });
 
   await p.context().close();
 });
@@ -298,7 +311,7 @@ test("the line goes with the camera open inside the page: it stays until its pho
     navigator.mediaDevices.getUserMedia = async () => c.captureStream(10);
   });
   await p.getByRole("button", { name: "Add", exact: true }).tap();
-  await p.getByRole("menuitem", { name: "Take a picture" }).tap();
+  await p.getByRole("menuitem", { name: "Camera" }).tap();
   const cam = p.getByRole("dialog", { name: "Camera" });
   await cam.getByRole("button", { name: "Take photo" }).tap();
   await expect(cam.getByRole("button", { name: "Use 1 photo" })).toBeEnabled();
@@ -318,25 +331,25 @@ test("the app asks whether pictures may go to a company: the message stands in t
   await p.getByLabel("Attach images or PDFs").setInputFiles({ name: "a.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAACgAAAAoCAIAAAADnC86AAAAMElEQVR4nO3NQQkAAAgEsItkBCMa2RKCn8H+S0+9iFgsFovFYrFYLBaLxWKxWHxnAe1QQFstVmEfAAAAAElFTkSuQmCC", "base64") });
   await expect(waits).toHaveCount(1);
   // Asked whether pictures may go to that company: the message stands in the box still, and the line goes.
-  await box(p).fill("which screw is this");
-  const ask = p.getByRole("alertdialog", { name: "Send off this computer?" });
+  await box(p).fill(ask("which screw is this"));
+  const sure = p.getByRole("alertdialog", { name: "Send off this computer?" });
   await p.getByRole("button", { name: "Send", exact: true }).tap();
-  await expect(ask).toBeVisible();
-  await expect(box(p)).toHaveValue("which screw is this");
+  await expect(sure).toBeVisible();
+  await expect(box(p)).toHaveValue(ask("which screw is this"));
   await cut();
   await fresh(p);
   await expect(p.locator(".phone-conn.conn-live")).toBeAttached({ timeout: 60_000 });
-  await expect(box(p)).toHaveValue("which screw is this");
+  await expect(box(p)).toHaveValue(ask("which screw is this"));
   await expect(waits).toHaveCount(1);
   await p.getByRole("button", { name: "Send", exact: true }).tap();
-  await ask.getByRole("button", { name: "Not now" }).tap();
-  await expect(box(p)).toHaveValue("which screw is this");
+  await sure.getByRole("button", { name: "Not now" }).tap();
+  await expect(box(p)).toHaveValue(ask("which screw is this"));
   // Yes: it goes once, with its photo, and the box is empty.
   await p.getByRole("button", { name: "Send", exact: true }).tap();
-  await ask.getByRole("button", { name: /^Allow / }).tap();
+  await sure.getByRole("button", { name: /^Allow / }).tap();
   await expect(p.locator(".chat .msg-ai", { hasText: "heard:" })).toContainText("which screw is this", { timeout: 30_000 });
   await expect(p.locator(".chat .msg-user", { hasText: "which screw is this" })).toHaveCount(1);
-  await expect(box(p)).toHaveValue("");
+  await expect(box(p)).toHaveValue(EMPTY);
   await expect(waits).toHaveCount(0);
 
   await box(p).fill("Joy's secret");
@@ -381,7 +394,7 @@ test("whatever stands over the box in the Chat window, a finger at Send hits Sen
           };
           hit(shown(".chat-send")[0], "Send");
           hit(shown(".chat-input textarea")[0], "the box");
-          hit(shown(".phone-to")[0], "which AI");
+          hit(shown(".phone-windows")[0], "the menu");
           hit(shown(".phone-tools .draw-toggle")[0], "Draw");
           if (takeOut) for (const e of shown(".chat-attach:not(.test-row) button.close")) (e.scrollIntoView({ block: "nearest" }), hit(e, "take out"));
           const top = shown(".phone-tools")[0]!.getBoundingClientRect().top;
@@ -426,7 +439,7 @@ test("whatever stands over the box in the Chat window, a finger at Send hits Sen
     await p.setViewportSize({ width: 390, height: 780 });
     await expect(async () => {
       await zoom(1);
-      const at = await p.evaluate(() => ({ wide: document.documentElement.scrollWidth, keys: document.documentElement.style.getPropertyValue("--phone-keys"), under: innerHeight - document.querySelector(".phone-to")!.getBoundingClientRect().bottom, page: `${innerWidth}x${innerHeight} at ${visualViewport!.scale}` }));
+      const at = await p.evaluate(() => ({ wide: document.documentElement.scrollWidth, keys: document.documentElement.style.getPropertyValue("--phone-keys"), under: innerHeight - document.querySelector(".phone-foot .chat-box")!.getBoundingClientRect().bottom, page: `${innerWidth}x${innerHeight} at ${visualViewport!.scale}` }));
       expect(at.page, "the page is as wide as the phone").toBe("390x780 at 1");
       expect(at.wide, "nothing is wider than the phone").toBeLessThanOrEqual(390); // not innerWidth, which grows with it
       expect(at.keys, "no keyboard is there").toBe("0px");
@@ -450,7 +463,7 @@ test("whatever stands over the box in the Chat window, a finger at Send hits Sen
   expect(wide).toBeGreaterThan(390);
   // Zoomed in by two fingers and moved to a button: no keyboard is taken to be there, and a finger hits what it is on (it is noted, not done).
   const TOUCH = ["touchstart", "touchend", "pointerdown", "pointerup", "mousedown", "mouseup", "click"];
-  for (const scale of [1.17, 3]) for (const [name, q] of Object.entries({ Send: ".chat-send", "the box": ".chat-input textarea", "which AI": ".phone-to", Draw: ".phone-tools .draw-toggle", "take out": ".chat-attach button.close" })) {
+  for (const scale of [1.17, 3]) for (const [name, q] of Object.entries({ Send: ".chat-send", "the box": ".chat-input textarea", "the menu": ".phone-windows", Draw: ".phone-tools .draw-toggle", "take out": ".chat-attach button.close" })) {
     await zoom(scale);
     await expect.poll(() => p.evaluate(() => visualViewport!.scale)).toBeCloseTo(scale, 2);
     const where = () => p.evaluate((css) => {

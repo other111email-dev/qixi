@@ -142,7 +142,7 @@ try {
 
   console.log("\n-- an entry in Codex's settings from an earlier version");
   entry();
-  const second = await terminal(await line(), [["as Tess? (yes/no)", "yes"], ["when you sign in to this computer? (yes/no)", "no"]]);
+  const second = await terminal(await line(), [["as Tess? (yes/no)", "yes"], ["when you sign in to this computer? (yes/no)", "no"], ["It runs now, in this window", "^C"]]);
   check("a second line takes it out, and a no starts nothing by itself", second.code === 0 && settings() === MINE && !existsSync(join(TRIAL, "unit.pid")) && !existsSync(join(HOME, ".config/systemd/user/qixi-connect.service")), second.text + settings());
   await terminal("qixi-connect start");
   check("started by hand it answers", (await ready()) && (await ask("third")).includes("third"));
@@ -197,7 +197,7 @@ try {
   check("the server gone between the question and the yes: said, and not connected", half.code === 1 && half.text.includes("can't be reached") && !existsSync(join(HOME, ".config/qixi-connect/link.json")), half.text);
   await serverOn();
   await enter();
-  const then = await terminal(await line(), [["as Tess? (yes/no)", "yes"], ["(yes/no)", "no"]]);
+  const then = await terminal(await line(), [["as Tess? (yes/no)", "yes"], ["(yes/no)", "no"], ["It runs now, in this window", "^C"]]);
   check("a new line then works, and a no starts nothing", then.code === 0 && !existsSync(join(TRIAL, "unit.pid")) && !readFileSync(join(HOME, ".codex/config.toml"), "utf8").includes("qixi"), then.text);
   await installed("a no");
 } catch (e) {

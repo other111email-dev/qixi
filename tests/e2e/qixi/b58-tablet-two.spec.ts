@@ -3,7 +3,7 @@
  * Run: cd tests/e2e && QIXI_E2E_PORT=6710 npx playwright test -c qixi/playwright.config.ts --workers=1 b58-tablet-two
  */
 import { type Browser, expect, type Locator, type Page, test } from "@playwright/test";
-import { goTo, windowsMenu } from "../phone-menus.ts";
+import { computerLayout, goTo } from "../phone-menus.ts";
 
 test.use({ actionTimeout: 15_000 });
 const SHOTS = process.env.ZHINU_SHOTS;
@@ -49,7 +49,7 @@ async function fits(p: Page) {
   // (Polled: a window takes its new half a moment after the other one came or went.)
   await expect.poll(() => p.evaluate(() => ({
     wide: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - document.documentElement.clientWidth,
-    bad: [...document.querySelectorAll<HTMLElement>(".phone-tools button, .phone-to, .phone-foot .chat-box button, .phone-only, .phone-chat-head button")].filter((b) => b.offsetWidth && !b.matches(":disabled")).filter((b) => {
+    bad: [...document.querySelectorAll<HTMLElement>(".phone-tools button, .phone-foot .chat-box button, .phone-only, .phone-chat-head button")].filter((b) => b.offsetWidth && !b.matches(":disabled")).filter((b) => {
       const r = b.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
       return r.left < 0 || r.right > innerWidth || r.bottom > innerHeight || r.height < 39.5 || !(hit && (b === hit || b.contains(hit)));
     }).map((b) => b.getAttribute("aria-label") || b.textContent),
@@ -209,7 +209,7 @@ test("two windows of the dock: turned, on half of the screen, in the computer's 
   await goTo(p, "Lab");
   await stand(p, "beside");
   // The computer's layout has its own groups; the page is turned there.
-  await (await windowsMenu(p)).getByRole("button", { name: "Computer layout" }).tap();
+  await computerLayout(p);
   await expect(p.locator("header.bar")).toBeVisible();
   await p.setViewportSize({ width: 820, height: 1180 });
   await p.getByRole("button", { name: "Phone layout" }).first().tap();
