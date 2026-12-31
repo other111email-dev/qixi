@@ -131,6 +131,11 @@ it("names what a person has, and says why one can't answer", () => {
   const had = [{ id: "1", name: "Claude Code", at: "2026-12-01T00:00:00Z" }, { id: "2", name: "Codex", at: "2026-12-01T00:00:00Z", lastSeen: "2026-12-02T00:00:00Z" }], m = mine({ choice: "program" }), picks = chatAis(m, had, undefined);
   const theirs = [{ id: "program:1", name: "Claude Code" }, { id: "program:2", name: "Codex" }];
   expect([picks.at(-1)!.label, chatCalls(m, picks, undefined, theirs, had).primary?.name]).toEqual(["Codex, in its own window", "Codex"]);
+  // By its key: an unused one of the same name, or a name that an @ writes otherwise, changes nothing.
+  const same = [{ ...had[0]!, name: "Codex" }, had[1]!];
+  expect(chatCalls(m, chatAis(m, same, undefined), undefined, [{ id: "program:1", name: "Codex" }, { id: "program:2", name: "Codex" }], same).primary?.id).toBe("program:2");
+  const odd = [{ ...had[0]!, name: "Ben's agent" }, had[1]!];
+  expect(chatCalls(m, chatAis(m, odd, undefined), undefined, [{ id: "program:1", name: "Bens agent" }, { id: "program:2", name: "Codex" }], odd).primary?.id).toBe("program:2");
   // Two of one name: the one that listens.
   expect(chatCalls(m, [], undefined, [{ id: "program:1", name: "Codex" }, { id: "program:2", name: "Codex", listens: true }]).primary?.id).toBe("program:2");
   // Not known yet: nothing can go, instead of becoming a note.

@@ -4,7 +4,7 @@
  * box (box-text.ts): so an untouched box is an empty one for everything that asks. How an @ names an AI is core's (agent-names.ts).
  */
 import { agentCall, agentsMissing, agentsNamed, type AiChoice, aiFullText, type AiMine, type AiProgram, aiNames, aiUntilText, type ChatStatus, type KnownAi, namedAis, type OwnProgram, unquoted } from "@zhinu/core";
-import { type AiPick, seenAgents, setUpHere } from "../account/ais.ts";
+import { type AiPick, setUpHere } from "../account/ais.ts";
 import { pickedThere } from "./MyComputer.tsx";
 
 export interface CallAi {
@@ -171,8 +171,9 @@ export function chatCalls(mine: AiMine | undefined, picks: readonly AiPick[], ow
   for (const p of aiNames([...ais, ...programs]).slice(ais.length)) ais.push({ id: p.id as `program:${string}`, name: p.name, about: programs.find((x) => x.id === p.id)!.listens ? "in its own window · listens now" : "in its own window", own: { listens: !!programs.find((x) => x.id === p.id)!.listens } });
   // One's own coding agent too (Ben, 2026-12-31: "the @ will be printed by default"); of several the first by name, as the choice in Your account names it.
   // One that never connected isn't it: what goes there would wait for good.
-  const seen = seenAgents(all), never = new Set((all ?? []).map((p) => p.name).filter((n) => !seen.includes(n)));
-  const agents = programs.filter((p) => !never.has(p.name)).sort((a, b) => a.name.localeCompare(b.name) || Number(!!b.listens) - Number(!!a.listens));
+  // By its key, as one may have two of one name; of those the one that listens, then the one heard last.
+  const its = new Map((all ?? []).map((p) => [`program:${p.id}`, p])), named = (p: OwnProgram) => its.get(p.id)?.name ?? p.name, heard = (p: OwnProgram) => its.get(p.id)?.lastSeen ?? "";
+  const agents = programs.filter((p) => !its.has(p.id) || heard(p)).sort((a, b) => named(a).localeCompare(named(b)) || Number(!!b.listens) - Number(!!a.listens) || heard(b).localeCompare(heard(a)));
   const agent = at === "program" && agents[0] ? ais.find((a) => a.id === agents[0]!.id) : undefined;
   return { known: true, ais, primary: at === "none" ? undefined : agent ?? ais.filter(isHere).find((a) => a.id === at && at !== "program") };
 }
