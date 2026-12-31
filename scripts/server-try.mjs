@@ -4,7 +4,7 @@
  * machines of .github/workflows/arm.yml and public-server.yml. Signs in with a one-time link, simulates, runs a contained Python script and
  * opens a STEP file, and prints what answered. It writes into the server's knowledge base: never point it at one in use.
  *
- *   node scripts/server-try.mjs <port, or https://<name>> <the link that `qixi-server invite … --as owner` printed> [--want-own-programs] [--want-arduino]
+ *   node scripts/server-try.mjs <port, or https://<name>> <the link that `qixi-server invite … --as owner` printed> [--want-own-programs] [--want-arduino] [--want-esp32]
  *
  * A port: this machine's own, with what a proxy adds made up. https://<name>: through the real proxy, from anywhere
  * (NODE_EXTRA_CA_CERTS=<file> when it made its certificate itself).
@@ -14,6 +14,7 @@
  * --want-own-programs: fail unless simulations use Qixi's own ngspice and Niulang its native engine.
  * --want-arduino: fail unless a sketch with Arduino's Servo library and one for a Pico are built by the service, in its
  *   sandbox, and the example Knob arm comes built and runs (Q0113).
+ * --want-esp32: fail unless the toy car's program is built for an ESP32-CAM, twice (Q0500: after `qixi-server arduino --esp32`).
  */
 import { readFileSync } from "node:fs";
 import { request } from "node:http";
@@ -23,7 +24,7 @@ import { join } from "node:path";
 import { connectSession } from "../packages/core/src/index.ts";
 
 const [where, link, ...wanted] = process.argv.slice(2), want = wanted.includes("--want-own-programs");
-if (!where || !link) throw new Error("server-try.mjs <port, or https://<name>> <sign-in link> [--want-own-programs] [--want-arduino]");
+if (!where || !link) throw new Error("server-try.mjs <port, or https://<name>> <sign-in link> [--want-own-programs] [--want-arduino] [--want-esp32]");
 const below = wanted.filter((x) => x.startsWith("--in=")).map((x) => `/k/${x.slice(5)}`)[0] ?? "";
 const root = join(import.meta.dirname, ".."), url = new URL(link), code = url.hash.slice(1);
 const outside = where.startsWith("https://"), to = outside ? new URL(where) : undefined;
@@ -92,6 +93,15 @@ const { on } = await s.call("features.list", {});
 check("Niulang and Motion are on in a new knowledge base", ["niulang", "niulang-motion"].every((x) => on.includes(x)), on);
 const lid = readFileSync(join(root, "apps/niulang/test/fixture-kb/products/enclosure-good/views/3d/imported/lid.step"));
 await timed("a STEP file opens in Niulang", () => s.call("niulang.step.import", { file: "lid.step", title: "Server try lid", data: lid.toString("base64") }), (r) => [!!r, Object.keys(r)]);
+const built = (p) => [p.buildState === "current" && p.code.build?.ok && !/without a fence/.test(p.code.build.tool), p.code.build?.ok ? p.code.build.tool : p.code.build];
+if (wanted.includes("--want-esp32")) {
+  await s.call("cell.importNetlist", { name: "server-try-car", text: "* no board\nR1 a 0 1k\n.end\n" }).then((r) => s.call("cell.open", { id: r.designId }));
+  const source = readFileSync(join(root, "fixtures/firmware/esp32cam-car.ino"), "utf8");
+  const car = await s.call("code.write", { program: "server-try-car", target: "esp32cam", files: { "server-try-car.ino": source } });
+  await timed("the toy car's program is built for an ESP32-CAM (the core too, the first time)", () => s.call("code.build", { program: "server-try-car" }), built);
+  await s.call("code.write", { program: "server-try-car", baseHash: car.sourceHash, files: { "server-try-car.ino": `${source}// changed ${Date.now()}\n` } });
+  await timed("and again after a change", () => s.call("code.build", { program: "server-try-car" }), built);
+}
 if (wanted.includes("--want-arduino")) {
   await s.call("examples.add", { id: "knob-arm" }).then((r) => s.call("cell.open", { id: r.designId }));
   const { programs: [arm], noBuild } = await s.call("code.list", {});
@@ -107,7 +117,6 @@ if (wanted.includes("--want-arduino")) {
     return state;
   };
   await timed("Knob arm runs, and its servo knows where it is", runs, (r) => [r?.status === "playing" && r.reached > 0.3 && r.parts.M1?.servo?.angle !== undefined, r?.error ?? { status: r?.status, reached: r?.reached, servo: r?.parts.M1?.servo, assemblies: r?.assemblies?.length }]);
-  const built = (p) => [p.buildState === "current" && p.code.build?.ok && !/without a fence/.test(p.code.build.tool), p.code.build?.ok ? p.code.build.tool : p.code.build];
   const source = readFileSync(join(root, "fixtures/firmware/knob-arm.ino"), "utf8");
   await s.call("code.write", { program: "knob-arm", baseHash: arm.sourceHash, files: { "knob-arm.ino": `${source}// changed ${Date.now()}\n` } });
   await timed("a changed sketch with Servo is built", () => s.call("code.build", { program: "knob-arm" }), built);

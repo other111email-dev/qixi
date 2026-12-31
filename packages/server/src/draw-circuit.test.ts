@@ -237,3 +237,19 @@ it("when the person looks through changes by hand, the answer says that they wai
     delete process.env.ZHINU_AGENT_EDITS;
   }
 }, 30_000);
+
+it("a part an agent just added to a library is found, and drawn in a new cell", async () => {
+  await runTool("create_library", { name: "car-parts" }, ctx);
+  const added = await runTool("add_library_cell", { library: "car-parts", name: "CAM-BOARD", kind: "module", pins: ["5V", "GND", "IO1", "IO2"].map((name) => ({ name })) }, ctx);
+  expect(added.isError, added.text).toBe(false);
+  expect((await runTool("search_parts", { query: "cam-board" }, ctx)).text).toMatch(/^car-parts:CAM-BOARD/);
+  expect((await runTool("search_parts", { query: "no-such-part" }, ctx)).text).toMatch(/add_library_cell with `pins`/);
+  const parts = [part("A1", "car-parts:CAM-BOARD"), part("R1", "resistor", "330")], nets = [net("+5V", "A1.5V"), net("GND", "A1.GND", "R1.2"), net("light", "A1.IO1", "R1.1")];
+  const r = await draw({ new_cell: "with a board", parts, nets, from_outside: ["+5V", "GND"] });
+  expect(r.isError, r.text).toBe(false);
+  expect(r.text).not.toContain("NOT DONE");
+  expect(r.text).toContain("light: A1.3 R1.1");
+  // A cell that is there keeps the libraries its person chose.
+  await runTool("create_cell", { name: "another" }, ctx);
+  expect((await draw({ parts, nets })).text).toMatch(/library stack doesn't have car-parts.*new_cell/);
+}, 30_000);

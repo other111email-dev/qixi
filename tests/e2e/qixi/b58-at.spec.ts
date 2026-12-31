@@ -150,10 +150,11 @@ for (const [name, size] of [["computer", { width: 1360, height: 820 }], ["412x91
       await expect(line).toContainText("Haiku 5.5, then Sonnet 5.6 answer in this order. Each sees the answers before its own.");
       await shot(p, `${app}-${name}-4-two`);
       await p.keyboard.press("Escape");
+      const then = talk.locator(".msg-info", { hasText: "Then @Sonnet 5.6" }), had = await then.count();
       await send.click();
       const other = talk.locator(".msg-ai", { hasText: /^\s*claude-haiku-5-5 heard: / }).filter({ hasText: `and you, ${words}?` });
       await expect(other).toBeVisible({ timeout: 30_000 });
-      await expect(talk.locator(".msg-info", { hasText: "Then @Sonnet 5.6" })).toBeVisible();
+      await expect(then).toHaveCount(had + 1); // once, beside those of the runs before in the same chat
       // The second has the first one's answer.
       await expect(talk.locator(".msg-ai", { hasText: /^\s*claude-sonnet-5-6 heard: / }).filter({ hasText: `and you, ${words}?` })).toBeVisible({ timeout: 30_000 });
       await expect(talk.locator(".chat-thinking")).toHaveCount(0);
@@ -179,7 +180,7 @@ for (const [name, size] of [["computer", { width: 1360, height: 820 }], ["412x91
       await expect(talk.locator(".msg-user", { hasText: `and you, ${words}?` }).locator(".room-at").first()).toHaveText("@Haiku 5.5 ");
       await shot(p, `${app}-${name}-5-reloaded`);
       await expect(talk.locator(".msg-user", { hasText: `and you, ${words}?` })).toHaveCount(1);
-      await expect(talk.locator(".msg-info", { hasText: "Then @Sonnet 5.6" })).toHaveCount(1);
+      await expect(then).toHaveCount(had + 1);
       // Which one is filled in didn't change, and is picked in Your account.
       const answers = (await yourAis(p)).getByRole("combobox", { name: "Answers in your chat" });
       await expect(answers.locator("option:checked")).toHaveText("Server AI: Sonnet 5.6");

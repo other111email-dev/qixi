@@ -106,7 +106,7 @@ A few records about the project's own working setup are left out, so the numberi
 
 ### Qixi (the whole suite)
 
-Cited in code as Q0001. 158 records.
+Cited in code as Q0001. 159 records.
 
 - **Q0001** Qixi decision records: decisions about the whole suite go in docs/decisions/ with Q ids — accepted
 - **Q0002** 3D views orbit without a stop (one shared rotator in @qixi/workbench); a find pill's marker shows in every view at a size you can see — proposed
@@ -266,6 +266,7 @@ Cited in code as Q0001. 158 records.
 - **Q0460** On Discord an agent is a real mention, by a role of its own — proposed
 - **Q0470** Claude Code answers through Qixi Connect, only for those a setting of its own names — proposed
 - **Q0490** One's own agent in its own window is called with an @ in one's own chat, by the rooms' names, and answers there — proposed
+- **Q0500** A server builds programs for an ESP32 only when its owner asks for the tools; three archives from Espressif, by hash, beside the Arduino tools — proposed
 
 ### Zhinü (schematic editor)
 

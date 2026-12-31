@@ -10,6 +10,7 @@ import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync,
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
+import { writeZip, type ZipEntry } from "../../../packages/server/src/zip.ts";
 import { LEAVE_DAYS } from "@zhinu/core";
 import { REPO } from "./qixi-server.ts";
 
@@ -1007,6 +1008,121 @@ writeFileSync(out + "/program.json", JSON.stringify({ build: { ok: true } }, nul
     spawnSync("rm", ["-rf", tools, at("opt/qixi", aside), at("opt/qixi/current/server-arduino.tsv"), list, join(source, "fixtures"), join(bin, "curl")]);
     commands();
   }, 120_000);
+
+  it("what builds for an ESP32 comes only when asked for, stays over updates and back, and can be taken away again (Q0500)", async () => {
+    const system = `linux-${process.arch === "arm64" ? "arm64" : "x64"}`, asked = join(tmp, "asked-esp32"), list = join(source, "scripts/server-esp32.tsv"), store = join(tmp, "espressif");
+    const tools = at("opt/qixi/esp32"), env = at("etc/qixi/server.env"), settings = readFileSync(env, "utf8");
+    const pack = (n: number, more: ZipEntry[] = []) => {
+      const text = (name: string, data: string) => ({ name, data: Buffer.from(data) });
+      mkdirSync(store, { recursive: true });
+      writeFileSync(join(store, "core.zip"), writeZip([text("esp32-core/", ""), text("esp32-core/boards.txt", `core ${n}`), text("esp32-core/cores/esp32/a.c", "a"), ...more]));
+      writeFileSync(join(store, "libs.zip"), writeZip([text("esp32-libs/lib/libc.a", "c"), text("esp32-libs/lib/libzboss_stack.a", "z")]));
+      const gcc = join(tmp, "gcc-box/xtensa-esp-elf");
+      file(join(gcc, "bin/xtensa-esp-elf-gcc"), `#!/bin/sh\n[ ! -e "${tmp}/dead-xtensa" ]\n`, 0o755);
+      for (const f of ["picolibc/x", "lib/xtensa_esp32.so", "lib/xtensa_esp32s3.so", "xtensa-esp-elf/lib/esp32s2/libc.a", "xtensa-esp-elf/lib/esp32/libc.a"]) file(join(gcc, f), "");
+      spawnSync("tar", ["-C", join(tmp, "gcc-box"), "-czf", join(store, "gcc.tar.gz"), "xtensa-esp-elf"]);
+      const rows = [["hardware/esp32/3.3.8", "core.zip", "all"], ["tools/esp32-libs/3.3.8", "libs.zip", "all"], ["tools/esp-x32/2601", "gcc.tar.gz", system]] as const;
+      file(list, `# a list\n${rows.map(([into, f, s]) => [into, `https://made.example/${f}`, s, createHash("sha256").update(readFileSync(join(store, f))).digest("hex")].join("\t")).join("\n")}\n`);
+    };
+    const net = (on: boolean) => file(join(bin, "curl"), on ? `#!/bin/sh\necho "$*" >>"${asked}"\nwhile [ "$1" != -o ]; do shift; done\nexec cp "${store}/\${3##*/}" "$2"\n` : "#!/bin/sh\necho 'no way there' >&2\nexit 6\n", 0o755);
+    const did = () => { const t = existsSync(asked) ? readFileSync(asked, "utf8") : ""; spawnSync("rm", ["-f", asked]); return t; };
+    const update = async (...more: string[]) => { await second(); return run("update", "--from", source, ...more); };
+    const left = () => [...readdirSync(at("opt/qixi")), ...readdirSync(at("var/cache/qixi-build"))].filter((n) => n.startsWith(".esp32"));
+    file(join(source, "packages/server/src/zip.ts"), readFileSync(join(REPO, "packages/server/src/zip.ts"), "utf8"));
+
+    // A version from before says so. With the list there, an update that nobody asked fetches nothing.
+    expect(run("arduino", "--esp32")).toMatchObject({ code: 1, out: expect.stringMatching(/update Qixi first/) });
+    // The Arduino tools are left out here: these don't need them, and don't bring them.
+    file(join(source, "scripts/server-arduino.tsv"), "# none\n");
+    file(at("etc/qixi/no-arduino"), "");
+    pack(1);
+    net(true);
+    expect((await update()).code).toBe(0);
+    expect([did(), existsSync(tools)]).toEqual(["", false]);
+    expect(run("arduino", "--esp23").out).toMatch(/arduino \[--esp32 \| --no-esp32\]/);
+
+    // What can go wrong leaves Qixi running and nothing behind: no network, another file, a path out of the folder, a compiler that doesn't start.
+    net(false);
+    const off = run("arduino", "--esp32");
+    expect(off).toMatchObject({ code: 1, out: expect.stringMatching(/couldn't be fetched[^]*Again: sudo qixi-server arduino --esp32/) });
+    expect(off.out).toContain("no way there");
+    net(true);
+    const good = readFileSync(list, "utf8");
+    file(list, good.replace(/[0-9a-f]{64}(?=\n)/, "0".repeat(64)));
+    const other = await update(); // asked for already: the update tries by itself
+    expect(other.out).toMatch(/Qixi stops twice[^]*couldn't be fetched/);
+    expect(other.out).toContain("core.zip is not the file that Qixi names");
+    expect(other.code).toBe(0);
+    pack(1, [{ name: "esp32-core/../../../../out", data: Buffer.from("x") }]);
+    expect((await update()).out).toMatch(/is no plain file/);
+    pack(1);
+    file(join(tmp, "dead-xtensa"), "");
+    expect((await update()).out).toMatch(/can't be used on this machine/);
+    unlinkSync(join(tmp, "dead-xtensa"));
+    expect([existsSync(tools), left()]).toEqual([false, []]);
+    file(join(bin, "df"), "#!/bin/sh\nprintf 'h\\nx 1 1 1000\\n'\n", 0o755);
+    did();
+    expect(run("arduino", "--esp32").out).toMatch(/need 2 GB free/);
+    unlinkSync(join(bin, "df"));
+    expect(did()).toBe("");
+    expect(readFileSync(env, "utf8")).toBe(settings);
+
+    // They come: with one restart, named in the settings, readable to everyone and only what a build uses.
+    commands();
+    expect(run("arduino", "--esp32").out).toMatch(/Qixi restarts/);
+    expect(commands().filter((c) => c.startsWith("systemctl"))).toEqual([STOP, ...START]);
+    expect(did().match(/--proto =https --proto-redir =https .*https:\/\/made\.example\//g)).toHaveLength(3);
+    expect(readFileSync(join(tools, "hardware/esp32/3.3.8/boards.txt"), "utf8")).toBe("core 1");
+    expect(readdirSync(join(tools, "tools/esp32-libs/3.3.8/lib"))).toEqual(["libc.a"]);
+    const gcc = join(tools, "tools/esp-x32/2601");
+    expect([readdirSync(gcc).sort(), readdirSync(join(gcc, "lib")), readdirSync(join(gcc, "xtensa-esp-elf/lib"))]).toEqual([["bin", "lib", "xtensa-esp-elf"], ["xtensa_esp32.so"], ["esp32"]]);
+    expect([statSync(join(gcc, "bin/xtensa-esp-elf-gcc")).mode & 0o777, statSync(join(tools, "hardware/esp32/3.3.8/boards.txt")).mode & 0o777]).toEqual([0o755, 0o644]);
+    expect(readFileSync(env, "utf8").match(/^QIXI_ESP32_TOOLS=.*$/gm)).toEqual(["QIXI_ESP32_TOOLS=/opt/qixi/esp32"]);
+    expect(left()).toEqual([]);
+
+    // An update and `back` leave them as they are. Another list fetches again, and a failure keeps the old.
+    const was = statSync(tools).ino;
+    expect((await update()).code).toBe(0);
+    expect(run("back").code).toBe(0);
+    expect([did(), statSync(tools).ino]).toEqual(["", was]);
+    pack(2);
+    net(false);
+    expect((await update()).code).toBe(0);
+    expect(statSync(tools).ino).toBe(was);
+    net(true);
+    expect((await update()).code).toBe(0);
+    expect(readFileSync(join(tools, "hardware/esp32/3.3.8/boards.txt"), "utf8")).toBe("core 2");
+    // A run that died between taking the old ones away and putting the new ones there.
+    did();
+    spawnSync("mv", [tools, at("opt/qixi/.esp32-old")]);
+    expect(run("arduino", "--esp32").code).toBe(0);
+    expect([did(), existsSync(join(tools, "QIXI"))]).toEqual(["", true]);
+
+    // Taken away: gone from the disk and the settings, and no update brings them back.
+    expect(run("arduino", "--no-esp32").code).toBe(0);
+    expect([existsSync(tools), readFileSync(env, "utf8").includes("ESP32")]).toEqual([false, false]);
+    expect((await update()).code).toBe(0);
+    expect(did()).toBe("");
+    // Asked for with an update.
+    expect((await update("--esp32")).code).toBe(0);
+    expect(existsSync(join(tools, "QIXI"))).toBe(true);
+    expect(run("arduino", "--no-esp32").code).toBe(0);
+    expect(existsSync(at("etc/qixi/no-arduino"))).toBe(true);
+    writeFileSync(env, settings);
+    spawnSync("rm", ["-rf", list, at("etc/qixi/no-arduino"), at("opt/qixi/current/server-arduino.tsv"), join(source, "scripts/server-arduino.tsv"), at("opt/qixi/current/server-esp32.tsv"), join(source, "packages/server/src/zip.ts"), join(bin, "curl")]);
+    commands();
+  }, 120_000);
+
+  it("the list of the ESP32's tools is well formed, and lays them where a build looks", () => {
+    const rows = readFileSync(join(REPO, "scripts/server-esp32.tsv"), "utf8").split("\n").filter((l) => l && !l.startsWith("#")).map((l) => l.split("\t"));
+    for (const r of rows) {
+      expect(r, r.join(" ")).toHaveLength(4);
+      expect(r[1]).toMatch(/^https:\/\/github\.com\/espressif\/\S+\.(zip|tar\.gz)$/);
+      expect(r[2]).toMatch(/^(all|linux-x64|linux-arm64)$/);
+      expect(r[3]).toMatch(/^[0-9a-f]{64}$/);
+    }
+    expect(rows.map((r) => r[0]!.split("/").slice(0, 2).join("/")).sort()).toEqual(["hardware/esp32", "tools/esp-x32", "tools/esp32-libs"]);
+  });
 
   it("the list of Arduino tools itself is well formed, for both kinds of server", () => {
     const rows = readFileSync(join(REPO, "scripts/server-arduino.tsv"), "utf8").split("\n").filter((l) => l && !l.startsWith("#")).map((l) => l.split("\t"));

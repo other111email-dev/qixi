@@ -106,6 +106,10 @@ describe("a world made of parts", () => {
       // Half a turn of a wheel of 40 mm: 63 mm, less what it slips getting going.
       expect(move()[0]!).toBeGreaterThan(50);
       expect(move()[0]!).toBeLessThan(66);
+      // And it says where it is, which an agent has no other way to see.
+      const { where } = sim.state().assemblies[0]!;
+      expect(where!.heading).toBeCloseTo(0, 0);
+      expect(where!.speed).toBeGreaterThan(100);
     } finally { sim.close(); }
   }, 60_000);
   it("goes out as MJCF and comes in again as an assembly with the same things in the same places", async () => {

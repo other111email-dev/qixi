@@ -223,8 +223,10 @@ export class ServoArmsSim implements ArmsDriver {
       arms[a.ref] = { assembly: this.plan.assemblies[a.in]!.id, joint: this.label(a), doing: s.doing, ...(s.most ? { most: s.most } : {}), behind, words: out && !s.limp ? `${words}. ${w(s.volts)} V is ${out[0]} the ${w(out[1])} V its stall torque is given from, so what it has there isn't known: it is calculated as at ${w(out[1])} V` : words };
     });
     const assemblies = this.plan.assemblies.map((x, i) => {
-      const moves = this.sims[i]!.moves();
-      return { assembly: x.id, title: x.title, groups: x.model.groups.flatMap((g, k) => (g.still ? [] : [{ parts: g.parts, move: moves[k]!.map((v) => Number(v.toPrecision(7))) }])) };
+      const sim = this.sims[i]!, moves = sim.moves(), body = x.model.groups[x.model.body];
+      // Only what stands in its world by itself is somewhere: an arm bolted down there isn't.
+      const where = x.model.setup.world && x.model.stand && body?.loose ? sim.whereabouts() : undefined;
+      return { ...(where ? { where: { at: where.at.map((v) => Math.round(v * 10) / 10) as [number, number, number], heading: Math.round(where.heading * 10) / 10, speed: Math.round(where.speed) } } : {}), assembly: x.id, title: x.title, groups: x.model.groups.flatMap((g, k) => (g.still ? [] : [{ parts: g.parts, move: moves[k]!.map((v) => Number(v.toPrecision(7))) }])) };
     });
     return { arms, assemblies, events: [...this.events] };
   }
