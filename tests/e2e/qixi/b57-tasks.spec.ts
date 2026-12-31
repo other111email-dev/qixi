@@ -8,6 +8,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { connectSession, type SessionClient } from "@zhinu/core";
+import { saysOk } from "../../../packages/server/src/safety/says-ok.fixture.ts";
 import { endServer } from "../end-server.ts";
 import { e2eTmp } from "../run-tmp.ts";
 import { goTo } from "../phone-menus.ts";
@@ -41,7 +42,7 @@ const signIn = async (page: Page, to: string) => {
 const sessionOf = async (page: Page): Promise<SessionClient> => {
   const cookie = (await page.context().cookies()).map((c) => `${c.name}=${c.value}`).join("; ");
   const Socket = class extends WebSocket { constructor(url: string) { super(url, { headers: { cookie, origin: BASE } } as never); } };
-  return connectSession(`ws://localhost:${PORT}/rpc`, { kind: "human", id: "x" }, Socket as never, 20_000);
+  return saysOk(await connectSession(`ws://localhost:${PORT}/rpc`, { kind: "human", id: "x" }, Socket as never, 20_000));
 };
 /** A program's own MCP session over HTTP: the words of each tool's answer. */
 async function program(key: string): Promise<(name: string, args?: object) => Promise<string>> {
@@ -107,7 +108,7 @@ test("a person adds, another gives it to their agent, it hands in, a person send
   await expect(card(page, "Check the resistor R1")).toContainText("From you");
   await ben.call("tasks.add", { title: "Print the stand and send a photo", where: "Knob arm", until: "The knob turns without rubbing", person: true });
   await run("tasks_suggest", { what: "Write how bright D1 is in the design notes", where: "Night light", kind: "look" });
-  await expect(card(page, "Write how bright")).toContainText("Suggested by George's agent");
+  await expect(card(page, "Write how bright")).toContainText("Suggested by George's Antigravity");
   await expect(tab(page, "Open")).toHaveText("Open 3");
   // Ben has no agent here: nothing speaks of one.
   await card(page, "Check the resistor R1").locator(".task-open").click();

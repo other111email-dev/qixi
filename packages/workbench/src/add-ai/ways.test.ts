@@ -22,36 +22,69 @@ it("the names people know, with what each means", () => {
   });
 });
 
-it("where the server doesn't offer Connect, ChatGPT is the key alone; in a new browser it is still there", () => {
-  expect(lines(guest())["ChatGPT"]).toBe("An OpenAI key");
-  expect(ways(guest(), "chatgpt").map((w) => w.id)).toEqual(["key"]);
-  expect(ways(guest({ connectNew: true }), "chatgpt").map((w) => w.id)).toEqual(["codex", "key"]);
+it("where the server doesn't offer Connect, Codex has its own window; in a new browser both are there", () => {
+  expect(ways(guest(), "chatgpt").map((w) => w.id)).toEqual(["codex-window", "key"]);
+  expect(ways(guest({ connectNew: true }), "chatgpt").map((w) => w.id)).toEqual(["codex", "codex-window", "key"]);
 });
 
 it("the marks say what each way can do", () => {
   const m = guest({ connect: CONNECT });
-  expect(ways(m, "gemini").map(marks)).toEqual([[true, true, ""], [false, false, ""]]);
+  expect(ways(m, "gemini").map(marks)).toEqual([[true, true, ""], [true, false, ", in Google's Antigravity app"], [undefined, undefined, ""]]);
   expect(ways(m, "claude").map(marks)).toEqual([[true, false, ", in the Claude app"], [true, true, ""]]);
   expect(ways(m, "copilot").map(marks)).toEqual([[false, false, ""]]);
   expect(ways(m, "another").map(marks)).toEqual([[false, false, ""], [true, true, ""]]);
 });
 
-it("Codex: in Qixi's chat where Connect runs, else in its own window", () => {
-  const codex = (system?: "linux" | "windows" | "mac") => ways(guest({ connect: CONNECT }), "chatgpt", { phone: false, system })[0]!;
+it("the three programs are offered both ways, in the same words", () => {
+  const m = guest({ connect: { ...CONNECT, claude: true } }), of = (id: string) => ways(m, id, { phone: false, system: "linux" }).filter((w) => !("key" in w.does));
+  expect(["chatgpt", "claude", "gemini"].map((id) => of(id).map((w) => w.title))).toEqual([
+    ["With my ChatGPT plan, in Qixi's chat", "With my ChatGPT plan, in Codex's window"],
+    ["With my Claude plan, in Qixi's chat", "With my Claude plan, in Claude Code's window"],
+    ["With my Google account, in Antigravity's window", "With my Google account, in Qixi's chat"],
+  ]);
+  const said = (id: string, k: number) => of(id)[k]!.words.replace(/^.*? is \w+'s program for your computer\. /, "");
+  expect(said("chatgpt", 0)).toBe(said("claude", 0));
+  expect([said("chatgpt", 1), said("claude", 1), said("gemini", 0)]).toEqual(Array(3).fill("You chat there, and it works in Qixi."));
+  // Nothing is said of a phone and Codex's window: it isn't settled.
+  expect([of("chatgpt")[1]!, of("claude")[1]!, of("gemini")[0]!].map(marks)).toEqual([[undefined, false, ""], [true, false, ", in the Claude app"], [true, false, ", in Google's Antigravity app"]]);
+});
+
+it("Connect comes first and is recommended where it runs; elsewhere the own window comes first and the other says why", () => {
+  const codex = (system?: "linux" | "windows" | "mac", c: Partial<NonNullable<AiMine["connect"]>> = {}) => ways(guest({ connect: { ...CONNECT, ...c } }), "chatgpt", { phone: false, system });
+  const short = (l: ReturnType<typeof codex>) => l.map((w) => [w.id, !!w.recommended]);
   expect(CONNECT_RUNS_ON).toEqual(["linux"]);
-  expect(marks(codex("linux"))).toEqual([true, false, ""]);
-  expect(codex("linux").words).toContain("You chat in Qixi, also from your phone");
+  expect(short(codex("linux"))).toEqual([["codex", true], ["codex-window", false], ["key", false]]);
   for (const s of ["windows", "mac"] as const) {
-    expect(marks(codex(s))).toEqual([false, false, ""]);
-    expect(codex(s).words).toContain("in its own window");
+    expect(short(codex(s))).toEqual([["codex-window", false], ["codex", false], ["key", false]]);
+    expect(codex(s)[1]!.words).toContain("Only for Linux for now");
   }
-  expect(marks(codex())).toEqual([true, false, ", if your computer has Linux"]);
+  expect(short(codex())).toEqual([["codex", false], ["codex-window", false], ["key", false]]); // Which computer isn't known.
+  // The page is on another computer than the one that answers.
+  expect(short(codex("windows", { has: true, connected: true, ais: [{ ai: "codex", state: "ready" }] }))[0]).toEqual(["codex", true]);
+});
+
+it("Claude Code in Qixi's chat only where the server offers it to this person, and recommended to nobody (Q0470)", () => {
+  const ids = (m: AiMine, system?: "linux" | "windows" | "mac") => ways(m, "claude", { phone: false, system }).map((w) => w.id), offered = guest({ connect: { ...CONNECT, claude: true } });
+  for (const m of [guest(), guest({ connect: CONNECT }), guest({ connectNew: true })]) expect(ids(m, "linux")).toEqual(["claude-code", "key"]);
+  expect([ids(offered, "linux"), ids(offered)]).toEqual([["claude-connect", "claude-code", "key"], ["claude-connect", "claude-code", "key"]]);
+  expect(ids(offered, "windows")).toEqual(["claude-code", "claude-connect", "key"]);
+  expect(marks(ways(offered, "claude", { phone: false, system: "linux" })[0]!)).toEqual([true, false, ""]);
+  const there = guest({ connect: { has: true, connected: true, claude: true, ais: [{ ai: "claude", state: "ready" }] } });
+  expect([offered, there].flatMap((m) => ways(m, "claude", { phone: false, system: "linux" })).some((w) => w.recommended)).toBe(false);
+});
+
+it("Antigravity in Qixi's chat says why not, until a computer of theirs answers with it", () => {
+  const chat = (m: AiMine) => ways(m, "gemini", { phone: false, system: "linux" }).find((w) => w.id === "antigravity-connect");
+  expect(chat(guest())).toBeUndefined();
+  expect(chat(guest({ connect: CONNECT }))).toMatchObject({ not: expect.stringContaining("Not yet") });
+  const on = chat(guest({ connect: { has: true, connected: true, ais: [{ ai: "antigravity", state: "ready" }] } }))!;
+  expect([on.not, on.recommended, on.phone?.yes]).toEqual([undefined, undefined, true]);
 });
 
 it("on a phone what needs no computer comes first", () => {
   const m = guest({ connect: CONNECT });
   expect(ways(m, "claude", { phone: true }).map((w) => w.id)).toEqual(["key", "claude-code"]);
-  expect(ways(m, "chatgpt", { phone: true }).map((w) => w.id)).toEqual(["key", "codex"]);
+  expect(ways(m, "chatgpt", { phone: true }).map((w) => w.id)).toEqual(["key", "codex", "codex-window"]);
   expect(ways(m, "another", { phone: true }).map((w) => w.id)).toEqual(["service", "program"]);
 });
 
@@ -59,7 +92,9 @@ it("a Qixi on one's own computer: keys and its own models, no programs with a co
   expect(lines(local)).toEqual({ Gemini: "A free Google key", ChatGPT: "An OpenAI key", Claude: "An Anthropic key", "Another AI": "A model on this computer, or a service with a key" });
   expect(makers(local, { phone: false }).flatMap((m) => m.ways).some((w) => w.phone || w.off)).toBe(false);
   // The admin of a server isn't at its computer.
-  expect(ways(guest({ computer: true }), "another").map((w) => w.id)).toEqual(["program", "service"]);
+  expect(ways(guest({ computer: true }), "another").map((w) => w.title)).toEqual(["Local AI on server", "Another program on my computer", "A service with a key"]);
+  // Nobody else can set one up there.
+  expect(ways(guest(), "another").map((w) => w.id)).toEqual(["program", "service"]);
 });
 
 it("which computer a browser is on, or that it has to be asked", () => {

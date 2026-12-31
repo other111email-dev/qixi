@@ -20,7 +20,7 @@ import { sharedSettingsApart } from "./own-settings.ts";
 import { type Front, peopleIn, startFront } from "./front.ts";
 import { type Found, found, type KbEntry, KbList, SHARED } from "./kbs.ts";
 import { startProcess } from "./spawn.ts";
-import { helper, startUnit } from "./unit.ts";
+import { emptyUnit, helper, startUnit } from "./unit.ts";
 
 const MB = 1024 * 1024;
 /**
@@ -131,7 +131,7 @@ export async function runFront(server: ServerMode, more: Pick<NonNullable<Constr
   const discord = DISCORD_ENV.some((k) => process.env[k]) ? (await import("@zhinu/server/discord")).startDiscord({ dir: s.config, origin: server.origin, several: true }) : undefined;
   const front = await startFront({
     ...(discord ? { discord } : {}),
-    ...(s.apart ? { apart: s.apart } : {}),
+    ...(s.apart ? { apart: { ...s.apart, empty: emptyUnit({ run: s.apart.run, help: helper(s.apart.helper) }) } } : {}),
     server, kbs, who, dist, sleepMs: s.sleepMs, max: s.max,
     port: Number(process.env["QIXI_PORT"] ?? 5173),
     gate,

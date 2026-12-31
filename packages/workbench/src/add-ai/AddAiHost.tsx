@@ -28,7 +28,7 @@ export function AddAiHost({ client, showChat, showSettings }: { client: Pick<Ses
         if (phoneLayout()) phoneSide.see(CHAT_PANEL);
         else showChat();
       }}
-      models={() => (close(), settingsSection.ask("chat"), showSettings())}
+      models={(section = "chat") => (close(), settingsSection.ask(section), showSettings())}
     />
   );
 }

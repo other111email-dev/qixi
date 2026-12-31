@@ -86,13 +86,14 @@ test("the account's menu: keyboard, where its rows lead, and Sign out", async ()
   await expect(ben.locator(".account").getByRole("region", { name: "Your AIs" })).toBeInViewport();
 });
 
-test("a phone has no round button: the menu of windows says where one is, and Your account signs out", async () => {
+test("a phone has no round button: the menu of windows has Your account, which signs out", async () => {
   test.setTimeout(120_000);
   const p = await come("Ada", "owner", true), windows = p.getByRole("button", { name: /^Windows:/ });
   await expect(windows).toBeVisible({ timeout: 60_000 });
   await expect(accountButton(p)).toHaveCount(0);
   const menu = await windowsMenu(p);
-  await expect(menu.getByRole("button", { name: /^Ada, (on a server|online)\./ })).toBeVisible();
+  // Whose and where it is stands in Your account; the menu says only that something is wrong with the connection (Q0280).
+  await expect(menu.getByRole("button", { name: /^Ada/ })).toHaveCount(0);
   await shot(p, "phone");
   await menu.getByRole("button", { name: /^Your account/ }).click();
   await expect(p.locator(".account").getByRole("button", { name: "Sign out here" })).toBeVisible();

@@ -47,8 +47,13 @@ export const CONNECT_LIMITS = {
 } as const;
 
 /** The coding agents it can start. */
-export type ConnectAi = "codex" | "antigravity";
-export const CONNECT_AIS: Record<ConnectAi, string> = { codex: "Codex", antigravity: "Antigravity" };
+export type ConnectAi = "codex" | "antigravity" | "claude";
+export const CONNECT_AIS: Record<ConnectAi, string> = { codex: "Codex", antigravity: "Antigravity", claude: "Claude Code" };
+/**
+ * Those that came later (Q0470). A Qixi from before refuses a whole `next` with a name in it that it doesn't know, and another may not offer
+ * it to this person: so the program looks for one of these, starts it and speaks of it only while `NextReply.more` names it.
+ */
+export const CONNECT_LATER: readonly ConnectAi[] = ["claude"];
 
 /** Every credential of a link looks so. It is good for next, tell and end, and for nothing else in Qixi. */
 export const CONNECT_LINK = /^qixi-computer-[\w-]{43}$/;
@@ -100,6 +105,8 @@ export interface PairReply {
   /** Whose Qixi it is and what they may do there, to be shown: "Connected as Ben". */
   person: string;
   level: "edit" | "look";
+  /** As `NextReply.more`. */
+  more?: ConnectAi[];
 }
 
 export interface NextRequest {
@@ -133,6 +140,8 @@ export interface NextReply {
   jobs: ConnectJob[];
   /** End these now, whether taken or not. */
   stop: string[];
+  /** Which of `CONNECT_LATER` this Qixi offers to this person, in every reply. Without it: none. */
+  more?: ConnectAi[];
 }
 
 /**

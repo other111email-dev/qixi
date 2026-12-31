@@ -4,10 +4,10 @@
  * (circuit-layout.ts), draws it with the same tools as before, and checks it, all in one answer. Each change is recorded
  * as any other, with the drawing's reason.
  */
-import { computeNetlist, contentBox, type LibSymbol, PartKind, pinLocation, type Project } from "@zhinu/core";
+import { computeNetlist, contentBox, KICAD_LIBRARY, type LibSymbol, PartKind, pinLocation, type Project } from "@zhinu/core";
 import { z } from "zod";
 import { type CircuitNet, type CircuitPart, isRail, layCircuit, MOST, wiresOf } from "./circuit-layout.ts";
-import { symbolFor } from "./library-tools.ts";
+import { addToStack, symbolFor } from "./library-tools.ts";
 import { asksToKeep } from "./agent-changes.ts";
 import { nameAsValue } from "./part-value.ts";
 import { drawnWhole } from "./undo-whole.ts";
@@ -18,7 +18,10 @@ interface Found { ref: string; symbol: LibSymbol; place: { library: string; cell
 
 async function find(ctx: ToolContext, p: { ref: string; part: string; value?: string | undefined; pins?: number | undefined }): Promise<Found> {
   const kind = PartKind.safeParse(p.part.trim().toLowerCase());
-  const own = kind.success ? (await ctx.call("libraries.find", { kind: kind.data, ...(p.pins ? { pins: p.pins } : {}), limit: 5 })).matches.find((m) => m.allowed) : await stackCellFor(ctx, p.part);
+  const [, inLib, inCell] = /^([^:]+):(.+)$/.exec(p.part.trim()) ?? [];
+  // A part of one of the knowledge base's own libraries, by its id: "car-parts:ESP32-CAM".
+  const named = inLib && inLib !== KICAD_LIBRARY && (await ctx.call("libraries.list", {}).catch(() => undefined))?.libraries.some((l) => l.name === inLib) ? { library: inLib, cell: inCell! } : undefined;
+  const own = named ?? (kind.success ? (await ctx.call("libraries.find", { kind: kind.data, ...(p.pins ? { pins: p.pins } : {}), limit: 5 })).matches.find((m) => m.allowed) : await stackCellFor(ctx, p.part));
   const rest = { ref: p.ref, value: p.value, pins: p.pins };
   if (own) {
     const { cell } = await ctx.call("libraries.cell", { library: own.library, cell: own.cell });
@@ -70,7 +73,7 @@ export const CIRCUIT_TOOLS: ToolDef[] = [
       project: z.string().optional().describe("With new_cell: its project, as create_cell takes it"),
       parts: z.array(z.object({
         ref: z.string().regex(/^[A-Za-z]+\d+$/).describe("R1, D1, U1"),
-        part: z.string().describe('A kind: resistor, capacitor, inductor, led, diode, zener, bjt-npn, bjt-pnp, mosfet-n, mosfet-p, opamp, switch, battery, connector, potentiometer, crystal, fuse; or an id from search_parts ("Timer:NE555P")'),
+        part: z.string().describe('A kind: resistor, capacitor, inductor, led, diode, zener, bjt-npn, bjt-pnp, mosfet-n, mosfet-p, opamp, switch, battery, connector, potentiometer, crystal, fuse; or an id from search_parts ("Timer:NE555P", or "my-parts:ESP32-CAM" from a library of the knowledge base)'),
         value: z.string().optional().describe('"330", "100n"; an LED: its colour (red, green, blue, yellow, orange, white)'),
         pins: z.number().int().min(1).max(40).optional().describe("A connector: how many"),
       })).min(1).max(MOST),
@@ -105,6 +108,13 @@ export const CIRCUIT_TOOLS: ToolDef[] = [
       const refs = new Set(Object.values(before?.sheets ?? {}).flatMap((d) => d.symbols.flatMap((s) => s.annotations.map((x) => x.reference))));
       for (const r of found.keys()) if (refs.has(r)) throw new Error(`${r} is in the open cell already: use other designators`);
 
+      // An agent places parts only from the cell's own stack of libraries (D0206): a new cell gets the ones it is drawn from.
+      const libraries = [...new Set([...found.values()].flatMap((f) => ("library" in f.place ? [f.place.library] : [])))];
+      if (!a.new_cell) {
+        const { stack } = await ctx.call("libraries.stack", {}), not = libraries.filter((l) => !stack.some((e) => e.library === l));
+        if (not.length) throw new Error(`The open cell's library stack doesn't have ${not.join(", ")}, and agents place parts only from its libraries. Draw it in a new cell (new_cell), or ask the person to add ${not.length > 1 ? "them" : "it"} to the stack in the session map`);
+      }
+
       const why = a.why ?? `drew ${a.new_cell ?? "a circuit"}`, said: string[] = [], problems: string[] = [];
       const run = async (name: string, args: Record<string, unknown>) => {
         const r = await runTool(name, args, ctx);
@@ -121,6 +131,7 @@ export const CIRCUIT_TOOLS: ToolDef[] = [
         }
       };
       if (a.new_cell) said.push((await run("create_cell", { name: a.new_cell, ...(a.project ? { project: a.project } : {}) })).replace(" It's empty: place parts with place_part / place_array.", ""));
+      if (a.new_cell) for (const l of libraries) await addToStack(ctx, l, why);
       const file = (await ctx.project())!.rootFile, had = before && contentBox(before.sheets[file]!);
       const units = [...found.values()].flatMap(unitsOf), start = await ctx.call("state.get", {});
       const unitPin = (p: string) => {

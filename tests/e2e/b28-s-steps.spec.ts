@@ -10,6 +10,7 @@
  * Screenshots go to $S_SHOTS when set (tests/e2e/shots/batch-28/S-shots/).
  * Run: cd tests/e2e && ZHINU_E2E_PORT=5570 ZHINU_E2E_SKIP_PREVIEW=1 npx playwright test b28-s-steps.spec.ts
  */
+import { ask as toAi } from "./ask.ts";
 import { cellIdNow, cellIds } from "./cell-id.ts";
 import { existsSync, mkdirSync } from "node:fs";
 import { createServer, type Server } from "node:http";
@@ -81,7 +82,7 @@ const boardMarks = (page: Page) => page.evaluate(() => (((globalThis as { zhinuB
 
 async function ask(page: Page, text: string) {
   const box = page.getByLabel("Message");
-  await box.fill(text);
+  await box.fill(toAi(text));
   await box.press("Enter");
 }
 

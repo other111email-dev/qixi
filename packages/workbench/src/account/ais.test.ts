@@ -1,6 +1,6 @@
 import type { AiMine, AiProgram } from "@zhinu/core";
 import { expect, it } from "vitest";
-import { aiRows, chatAis, readyAis } from "./ais.ts";
+import { agentTakesChat, aiRows, chatAis, readyAis } from "./ais.ts";
 
 const mine: AiMine = { choice: "none", server: [], own: {}, computer: false, programs: true, ready: false };
 const laptop: AiProgram = { id: "c1", name: "Mei's laptop", at: "2026-12-01T00:00:00Z", computer: true, lastSeen: "2026-12-02T00:00:00Z" };
@@ -9,6 +9,7 @@ const says = (m: Partial<AiMine>, p?: AiProgram[]) => aiRows({ ...mine, ...m }, 
 it("a computer is one of the AIs, named for what is on it", () => {
   const on = (ais: NonNullable<AiMine["connect"]>["ais"]) => says({ connect: { has: true, connected: true, ais, computers: [{ id: "c1", ais }] } }, [laptop]);
   expect(on([{ ai: "codex", state: "ready" }, { ai: "antigravity", state: "missing" }])).toEqual([["Codex on Mei's laptop", "Ready", "ok", "disconnect"]]);
+  expect(on([{ ai: "codex", state: "ready" }, { ai: "claude", state: "ready" }])).toEqual([["Codex and Claude Code on Mei's laptop", "Ready", "ok", "disconnect"]]);
   expect(on([{ ai: "codex", state: "signedOut" }])).toEqual([["Codex on Mei's laptop", "Needs signing in on that computer", "warn", "disconnect"]]);
   expect(says({ connect: { has: true, connected: false, ais: [] } }, [laptop])).toEqual([["AI on Mei's laptop", "Not connected now", "warn", "disconnect"]]);
 });
@@ -17,9 +18,14 @@ it("keys, agents and the server's, each with how it is", () => {
   const own = { kind: "gemini" as const, model: "gemini-x", models: [], kept: true };
   expect(says({ own: { gemini: own } })).toEqual([["Gemini", "Ready", "ok", "manage"]]);
   expect(says({ own: { gemini: { ...own, over: "2026-12-30T08:00:00Z" } } })[0]![1]).toMatch(/^Daily limit reached, again at \d\d:\d\d$/);
-  expect(says({}, [{ id: "p", name: "Claude Code", at: "2026-12-01T00:00:00Z" }])).toEqual([["Claude Code", "Not connected yet", "warn", "disconnect"]]);
+  expect(says({}, [{ id: "p", name: "Claude Code", at: "2026-12-01T00:00:00Z" }])).toEqual([["Claude Code, its own window", "Not connected yet", "warn", "disconnect"]]);
   expect(says({ server: [{ id: "s", name: "Sonnet", by: "Ada", use: { unit: "$", amount: { h5: 0, day: 0, week: 0, month: 0 } } }] })).toEqual([["Server AI: Sonnet", "Ready", "ok", undefined]]);
   expect(says({})).toEqual([]);
+});
+
+it("one program both ways: two rows that tell them apart", () => {
+  const ais = [{ ai: "codex" as const, state: "ready" as const }], both: AiProgram[] = [laptop, { id: "p", name: "Codex", at: "2026-12-01T00:00:00Z", lastSeen: "2026-12-02T00:00:00Z" }];
+  expect(says({ connect: { has: true, connected: true, ais, computers: [{ id: "c1", ais }] } }, both).map((r) => r[0])).toEqual(["Codex on Mei's laptop", "Codex, its own window"]);
 });
 
 it("the chat's list has what is ready here, and nothing else", () => {
@@ -36,10 +42,25 @@ it("the chat's list has what is ready here, and nothing else", () => {
     { choice: "connect:codex", label: "Codex on Mei's laptop or desk" },
     { choice: "own:gemini", label: "Gemini" },
     { choice: "server:s", label: "Server AI: Sonnet" },
-    { choice: "program", label: "Claude Code, in its own window" },
   ]);
-  expect(readyAis({ ...mine, computer: true, hosted: true }, [], status("qwen3"))).toEqual([{ choice: "computer", label: "This server's own: qwen3" }]);
+  // An agent with a window of its own doesn't read the box: said where it is the chosen one, and offered only to whoever has nothing else.
+  expect(chatAis(all, [agent("Claude Code", "2026-12-02T00:00:00Z")], status("")).at(-1)).toEqual({ choice: "program", label: "Claude Code, in its own window", why: "it doesn't read this box" });
+  expect(readyAis(mine, [agent("Claude Code", "2026-12-02T00:00:00Z")], undefined)).toEqual([{ choice: "program", label: "Claude Code, in its own window" }]);
+  expect(readyAis({ ...mine, computer: true, hosted: true }, [], status("qwen3"))).toEqual([{ choice: "computer", label: "Local AI on server: qwen3" }]);
+  // Not set up: no row either (Ben, 2026-12-30). One that is only reached from the server isn't called local.
+  expect([aiRows({ ...mine, computer: true, hosted: true }, [], status("")), aiRows({ ...mine, computer: true, hosted: true }, [], undefined)]).toEqual([[], []]);
+  expect(aiRows({ ...mine, computer: true, hosted: true, choice: "computer" }, [], undefined).map((r) => r.state)).toEqual(["Asking…"]);
+  expect(readyAis({ ...mine, computer: true, hosted: true }, [], status("gpt-oss:120b-cloud"))).toEqual([{ choice: "computer", label: "AI on server: gpt-oss:120b-cloud" }]);
+  const away = { config: { provider: "anthropic", model: "opus" }, claudeCode: { installed: false, loggedIn: false }, local: { ok: true, models: [] } } as never;
+  expect(readyAis({ ...mine, computer: true, hosted: true }, [], away)).toEqual([{ choice: "computer", label: "AI on server: opus" }]);
   expect(readyAis(mine, undefined, undefined)).toEqual([]);
+});
+
+it("an agent that connects takes the chat only from somebody without any other AI", () => {
+  const use = { unit: "$" as const, amount: { h5: 0, day: 0, week: 0, month: 0 } }, off = { connect: { has: true, connected: false } } as Partial<AiMine>;
+  const takes = (m: Partial<AiMine>) => agentTakesChat({ ...mine, ...m });
+  expect([takes({}), takes({ choice: "computer" })]).toEqual([true, true]);
+  expect([takes({ ready: true }), takes({ server: [{ id: "s", name: "Sonnet", use }] }), takes({ own: { gemini: { kind: "gemini", model: "g", models: [], kept: true } } as AiMine["own"] }), takes({ choice: "connect:codex", ...off }), takes(off), takes({ choice: "program" })]).toEqual([false, false, false, false, false, false]);
 });
 
 it("what can't answer now is not offered, and says why where it is the chosen one", () => {

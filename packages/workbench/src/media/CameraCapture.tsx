@@ -16,8 +16,10 @@ export type { Video as CameraVideo } from "./lens.ts";
 type Mode = "photo" | "video" | "scan";
 const NAMES: Record<Mode, string> = { photo: "Photo", video: "Video", scan: "Scan" };
 
-export function CameraCapture({ onDone, onVideo, videoBytes = VIDEO_BYTES, onScan, scanHint, onClose }: {
+export function CameraCapture({ onDone, fit = 8, onVideo, videoBytes = VIDEO_BYTES, onScan, scanHint, onClose }: {
   onDone: (shots: Blob[]) => void;
+  /** How many more things go with the message: no photo is taken that has no place. */
+  fit?: number;
   /** Undefined: no videos where this one goes. */
   /** With the photos taken before it. A reason when they don't all fit into the message: nothing is taken then, and the video stays here. `only`: it goes in place of all else. */
   onVideo?: (v: Video, photos: Blob[], only: boolean) => Promise<string | undefined>;
@@ -130,10 +132,10 @@ export function CameraCapture({ onDone, onVideo, videoBytes = VIDEO_BYTES, onSca
   const take = () => {
     const v = video.current;
     if (!v?.videoWidth) return;
-    if (shots.length >= 8) return setSaid("Eight photos go at once: use these first.");
+    if (shots.length >= fit) return setSaid(shots.length ? `No more than ${fit === 1 ? "this one fits" : `these ${fit} fit`} into the message.` : "The message is full: send it first.");
     setFlash(true);
     setTimeout(() => setFlash(false), 120);
-    frame(v, live.zoom).toBlob((b) => b && !live.gone && setShots((s) => [...s, { blob: b, url: url(b) }].slice(0, 8)), "image/jpeg", 0.92);
+    frame(v, live.zoom).toBlob((b) => b && !live.gone && setShots((s) => [...s, { blob: b, url: url(b) }].slice(0, fit)), "image/jpeg", 0.92);
   };
   const film = async () => {
     if (rec) return rec === "starting" ? undefined : rec.r.stop();
@@ -160,7 +162,13 @@ export function CameraCapture({ onDone, onVideo, videoBytes = VIDEO_BYTES, onSca
   /** The window goes once the message has it. */
   const give = async (v: Video) => {
     setGiving(true);
-    const why = await onVideo!(v, full ? [] : shots.map((x) => x.blob), !!full).catch((e: Error) => e.message);
+    setSaid(undefined);
+    let why: string | undefined;
+    try { why = await onVideo!(v, full ? [] : shots.map((x) => x.blob), !!full); } catch (e) {
+      // Not for want of room: it can be tried again, and nothing else has to go.
+      if (!live.gone) (setGiving(false), setSaid(`It wasn't added: ${(e as Error).message}`));
+      return;
+    }
     if (live.gone) return;
     setGiving(false);
     if (why) setFull(why);
@@ -219,10 +227,11 @@ export function CameraCapture({ onDone, onVideo, videoBytes = VIDEO_BYTES, onSca
       {/* No words to it: it is what the person just filmed. */}
       <div className="camera-view"><video src={clip.url} controls playsInline aria-label="The video" /></div>
       {full && <p className="camera-said" role="alert">{full} Use only this video, or cancel and send first what waits.</p>}
+      {said && <p className="camera-said" role="alert">{said}</p>}
       <p className="camera-said">{clock(clip.seconds)}{clip.sound ? "" : ", without sound"}</p>
       <div className="camera-bar">
-        <button type="button" className="mini" onClick={onClose}>Cancel</button>
-        <button type="button" className="mini" onClick={() => { URL.revokeObjectURL(clip.url); live.urls.delete(clip.url); setClip(undefined); setFull(undefined); void start(live.want); }}>Film again</button>
+        <button type="button" className="mini" disabled={giving} onClick={onClose}>Cancel</button>
+        <button type="button" className="mini" disabled={giving} onClick={() => { URL.revokeObjectURL(clip.url); live.urls.delete(clip.url); setClip(undefined); setFull(undefined); void start(live.want); }}>Film again</button>
         <button type="button" className="primary" disabled={giving} onClick={() => void give(clip)}>{full ? "Use only this video" : shots.length ? `Use video and ${shots.length} photo${shots.length === 1 ? "" : "s"}` : "Use video"}</button>
       </div>
     </div>

@@ -44,6 +44,13 @@ function ownWhy(s: ChatStatus): string | undefined {
   // Only when nothing is there at all: some answer without a list of models, and some take long for it (`probeOpenAICompat`).
   return provider === "openai-compatible" && !s.local.ok && /fetch failed/i.test(s.local.error ?? "") ? "its model can't be reached now" : undefined;
 }
+/** Ollama runs these on its own servers (as OLLAMA_CLOUD in the server's goes-to.ts). */
+const CLOUD_MODEL = /[:-]cloud$/i;
+/** The one in this computer's settings (chat.json), which only its owner may use. On a server "local" is said only of a model that runs there. */
+export const ownAiName = (mine: Pick<AiMine, "hosted">, own?: ChatStatus): string =>
+  !mine.hosted ? "This computer's own" : own?.config.provider === "openai-compatible" && !CLOUD_MODEL.test(own.config.model) && (!own.config.baseUrl || /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/.test(own.config.baseUrl)) ? "Local AI on server" : "AI on server";
+/** Whether the one in this computer's settings was ever set up. */
+export const setUpHere = (own: ChatStatus): boolean => !!own.config.model || own.config.provider !== "openai-compatible";
 const capital = (t: string) => t[0]!.toUpperCase() + t.slice(1);
 
 /** `programs`: undefined while they are asked for, or where there are none to have. `own`: this computer's own AI (`useOwnStatus`), not the chosen one's. */
@@ -59,16 +66,17 @@ export function aiRows(mine: AiMine, programs: AiProgram[] | undefined, own: Cha
     });
   }
   for (const p of programs ?? []) if (!p.computer) rows.push({
-    key: p.id, name: p.name, about: "Your own coding agent, works in Qixi from its own window", can: { does: "disconnect", id: p.id, computer: false },
+    key: p.id, name: `${p.name}, its own window`, about: "Your own coding agent. You chat there, and it works in Qixi", can: { does: "disconnect", id: p.id, computer: false },
     ...(p.lastSeen ? { state: `Connected, last used ${day(p.lastSeen)}`, is: "ok" as const } : { state: "Not connected yet", is: "warn" as const }),
   });
   if (mine.computer) {
-    const name = mine.hosted ? "This server's own" : "This computer's own";
-    // One that was never set up is only said here: there is nothing to pick.
-    const model = own?.config.model, set = !!own && (!!model || own.config.provider !== "openai-compatible"), why = set ? ownWhy(own) : undefined;
-    rows.push({
+    // One that was never set up isn't one of theirs (Ben, 2026-12-30): "Add an AI…" has it.
+    const model = own?.config.model, set = !!own && setUpHere(own), why = set ? ownWhy(own) : undefined, name = ownAiName(mine, own);
+    // Not known yet, and it is the one in use: said, so that it isn't lost from sight.
+    if (!own && mine.choice === "computer") rows.push({ key: "computer", name, about: "Set in Settings, under Chat and models", can: { does: "settings" }, state: "Asking…" });
+    if (set) rows.push({
       key: "computer", name, about: "Set in Settings, under Chat and models", can: { does: "settings" },
-      ...(!set ? { state: own ? "Not set up" : "Asking…" } : { state: why ? capital(why) : model ? `Set up: ${model}` : "Set up", is: why ? "warn" as const : "ok" as const, picks: [{ choice: "computer" as const, label: model ? `${name}: ${model}` : name, ...(why ? { why } : {}) }] }),
+      state: why ? capital(why) : model ? `Set up: ${model}` : "Set up", is: why ? "warn" as const : "ok" as const, picks: [{ choice: "computer" as const, label: model ? `${name}: ${model}` : name, ...(why ? { why } : {}) }],
     });
   }
   for (const s of mine.server) rows.push({
@@ -88,8 +96,12 @@ export function chatAis(mine: AiMine, programs: AiProgram[] | undefined, own: Ch
     else if (!had.why === !p.why) had.label += ` or ${p.label.replace(/^.*? on /, "")}`;
   }
   const agents = [...new Set((programs ?? []).filter((p) => !p.computer && p.lastSeen).map((p) => p.name))];
-  if (agents.length) list.push({ choice: "program", label: `${and(agents)}, in ${agents.length > 1 ? "their own windows" : "its own window"}` });
+  // It never answers in the chat's box: whoever has something that does isn't offered it there (Ben, 2026-12-30, wrote to one that couldn't answer).
+  if (agents.length) list.push({ choice: "program", label: `${and(agents)}, in ${agents.length > 1 ? "their own windows" : "its own window"}`, ...(list.some((x) => !x.why) ? { why: `${agents.length > 1 ? "they don't" : "it doesn't"} read this box` } : {}) });
   return list;
 }
+/** Whether an agent that connected becomes the chat's choice: only for somebody without any other AI, not while the chosen one just can't answer (a computer that is off, a day used up). */
+export const agentTakesChat = (mine: AiMine): boolean =>
+  !mine.ready && (mine.choice === "none" || mine.choice === "computer") && !mine.server.length && !mine.connect?.has && !Object.keys(mine.own).length;
 /** Of these the chat's list offers the ones that are ready (Q0370). */
 export const readyAis = (...a: Parameters<typeof chatAis>): AiPick[] => chatAis(...a).filter((p) => !p.why);

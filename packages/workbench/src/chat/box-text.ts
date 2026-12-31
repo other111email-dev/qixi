@@ -3,12 +3,15 @@
  * page changes between the computer's and the phone's layout (Q0126): the box that comes after shows the same words, and
  * loses them too once they are sent.
  * Kept over a reload of the page by chat-kept.ts.
+ * The @ that the box fills in (Qixi Q0450, at-call.ts) isn't in the words: only whether the person took it out (`plain`).
  */
-let text = "", sending = false;
+let text = "", plain = false, sending = false;
 const fns = new Set<() => void>();
 const tell = () => { for (const f of [...fns]) f(); };
 export const boxText = {
   get: (): string => text,
+  /** The filled-in @ was taken out: what stands here is a note, or calls another AI itself. Until it was sent. */
+  plain: (): boolean => plain,
   /** What stands there is on its way. */
   sending: (): boolean => sending,
   set(next: string | ((t: string) => string)): void {
@@ -16,6 +19,17 @@ export const boxText = {
     if (t === text) return;
     text = t;
     tell();
+  },
+  /** The words, and whether the filled-in @ stands before them. */
+  put(t: string, without: boolean): void {
+    if (t === text && without === plain) return;
+    text = t;
+    plain = without;
+    tell();
+  },
+  /** What is left when a message has gone. The filled-in @ comes back only once nothing is: else a note's end would call somebody. */
+  left(t: string): void {
+    boxText.put(t, !!t.trim() && plain);
   },
   /** Words from elsewhere (a code that was scanned), after what stands there. */
   add(words: string): void {
@@ -29,8 +43,8 @@ export const boxText = {
     tell();
     try {
       if (!await go(sent)) return false;
-      // Only what was sent: what the person typed meanwhile stays.
-      boxText.set((t) => (t.startsWith(sent) ? t.slice(sent.length) : t));
+      // Only what was sent: what the person typed meanwhile stays, and stays a note if it was one.
+      boxText.left(text.startsWith(sent) ? text.slice(sent.length) : text);
       return true;
     } finally {
       sending = false;

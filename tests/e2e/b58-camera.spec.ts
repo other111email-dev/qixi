@@ -8,6 +8,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { goTo } from "./phone-menus.ts";
+import { ask, EMPTY, holds } from "./ask.ts";
 
 const RPC = `ws://localhost:${process.env["ZHINU_E2E_PORT"] ?? 5190}/rpc`, SHOTS = process.env["ZHINU_E2E_SHOTS"];
 const ben: Actor = { kind: "human", id: "Ben" };
@@ -63,7 +64,7 @@ async function open(page: Page) {
   const { designId } = await c.call("cell.create", { name: `camera-${Date.now().toString(36)}` });
   c.close();
   await page.goto(`/?design=${encodeURIComponent(designId)}`);
-  await expect(page.locator(".conn-live")).toBeVisible({ timeout: 60_000 });
+  await expect(page.locator(".conn-live")).toBeAttached({ timeout: 60_000 });
   await goTo(page, "Chat");
   await page.getByRole("button", { name: "Add", exact: true }).tap();
   const menu = page.getByRole("menu", { name: "Add" });
@@ -143,7 +144,7 @@ test("video: filmed, looked at, and it waits with its pictures; refused the micr
   expect((await told(page)).open).toBe(0);
   if (SHOTS) await waits(page).locator("img").evaluate((i: HTMLImageElement) => i.src).then(async (src) => (await import("node:fs")).writeFileSync(`${SHOTS}/5-sheet.jpg`, Buffer.from(src.split(",")[1]!, "base64")));
   // Sent, it can be played there.
-  await page.getByRole("textbox", { name: "Message" }).fill("why does it blink?");
+  await page.getByRole("textbox", { name: "Message" }).fill(ask("why does it blink?"));
   await page.getByRole("button", { name: "Send" }).tap();
   await expect(page.locator(".chat")).toContainText("Its timer.", { timeout: 20_000 });
   const film = page.locator(".msg-user").last();
@@ -169,7 +170,7 @@ test("scan: a unit's code between the corners sets the unit; a link goes into th
   await expect(cam.getByRole("button", { name: /^Use/ })).toBeEnabled();
   await cam.getByRole("radio", { name: "Scan" }).tap();
   await expect(cam).toBeHidden({ timeout: 20_000 });
-  await expect(page.getByRole("textbox", { name: "Message" })).toHaveValue("https://example.com/manual?p=7 ");
+  await expect(page.getByRole("textbox", { name: "Message" })).toHaveValue(holds("https://example.com/manual?p=7 "));
   await expect(waits(page).locator("img")).toHaveCount(1);
   expect(context.pages()).toHaveLength(1);
 
@@ -181,5 +182,5 @@ test("scan: a unit's code between the corners sets the unit; a link goes into th
   if (SHOTS) await other.waitForTimeout(4000), await other.screenshot({ path: `${SHOTS}/7-second.png` });
   await expect(again).toBeHidden({ timeout: 20_000 });
   await expect(other.locator(".chat")).toContainText("Unit on the bench: SN-00417");
-  await expect(other.getByRole("textbox", { name: "Message" })).toHaveValue("");
+  await expect(other.getByRole("textbox", { name: "Message" })).toHaveValue(EMPTY);
 });

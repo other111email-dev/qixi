@@ -10,7 +10,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ModelAccess } from "@zhinu/agent";
-import { type AccessLevel, type Actor, AI_SPANS, type AiChoice, aiFullText, type AiKeyInfo, type AiLimits, type AiMethods, type AiMine, type AiModelInfo, type AiOwnKind, type AiPrice, type AiState, type ChatConfig, CONNECT_AIS, type ConnectAi, safeHost } from "@zhinu/core";
+import { type AccessLevel, type Actor, AI_SPANS, type AiAsk, type AiChoice, aiFullText, type AiKeyInfo, type AiLimits, type AiMethods, type AiMine, type AiModelInfo, type AiOwnKind, type AiPrice, type AiState, type ChatConfig, CONNECT_AIS, type ConnectAi, type KnownAi, namedAis, needsAiOk, safeHost, withoutAsk } from "@zhinu/core";
 import type { ConnectHost } from "../connect/host.ts";
 import { z } from "zod";
 import { ENDED } from "../chat-turns.ts";
@@ -19,10 +19,13 @@ import { type ChatRoute, NO_AI } from "../chat.ts";
 import { PartKeyStore, type SecretBox } from "../parts/keys.ts";
 import { allowedAddresses, cleanBaseUrl, guardedFetch, homeHost, plainFetch } from "./address.ts";
 import { NEW_BROWSER } from "../connect/offer.ts";
+import { computerGoesTo, connectGoesTo, goesTo } from "./goes-to.ts";
 import { AiRefusal, type AiTarget, anthropicUrl, callingFetch, type Checked, inTurn, keyText, NOT_NOW, type Offered, offered } from "./calls.ts";
 import { checkGemini, NOT_KEPT } from "./gemini-check.ts";
 import { geminiUrl, isGoogle, mayPick, pacificMidnight } from "./gemini.ts";
 import { AiUseStore, isFull, unitOf } from "./use.ts";
+import { Told } from "@zhinu/rooms-core";
+import { askOnce, roomWords } from "./say.ts";
 
 /** The longest conversation sent, and all of one person's open ones together (bytes). Anthropic's API takes 32 MB; the second is a choice. */
 const CHAT_MAX = 32 * 1024 * 1024, CHATS_MAX = 64 * 1024 * 1024;
@@ -97,6 +100,8 @@ export interface AiHostOptions {
   removed?(person: string, id: string | undefined): boolean;
   /** The AIs on people's own computers (Q0270). */
   connect?: ConnectHost;
+  /** Throws unless this person said OK to what they write going there (Q0420). Without it nothing leaves this computer. */
+  mayGo?: ((person: string, to: AiAsk | undefined) => void) | undefined;
   /** This computer's own choice (chat.json), for an owner. */
   computer(): ChatRoute;
   /** Something a person (undefined: anyone) or an owner sees changed. */
@@ -108,6 +113,17 @@ export interface AiHostOptions {
 }
 
 type Caller = { id: string; actor: Actor };
+
+/** Somebody by their id on the sign-in list; without one where nobody signs in, or the app's own person. */
+export interface AiPerson { name: string; person?: string }
+/** One of a person's AIs, for a room. `goesTo`: in words for everybody there; `to`: whom its caller says OK to first (Q0420), none if nothing leaves this computer. */
+export interface RoomAiFacts { model: string; lent: boolean; goesTo: string; to?: AiAsk; not?: string }
+/** What a window's id is for a person without one (Q0220). No connection's id begins so: those are random. */
+const AS = "person ";
+/** A service as people know it, by its address. */
+const GOOGLE_READS = "Google, which may use them if the key is a free one";
+const SERVICES: Record<string, string> = { "api.anthropic.com": "Anthropic", "api.openai.com": "OpenAI", "generativelanguage.googleapis.com": GOOGLE_READS };
+const OWN_COMPUTER = "the server admin's own computer";
 
 export class AiHost {
   private readonly o: AiHostOptions;
@@ -234,14 +250,113 @@ export class AiHost {
     if (!this.use.broken) this.use.lower(p);
   }
 
+  /** Their account is deleted (Q0400): beside what a removal takes, what is laid aside for them, and what they used. */
+  erase(who: Named): void {
+    if (this.broken ?? this.use.broken) throw new Error(this.broken ?? this.use.broken);
+    const key = personKey(who.name), mine = rightsOf(who) ?? "", is = (w: string | undefined) => who.all || w === undefined || w === "?" || w === mine;
+    const has = this.stored().includes(key) && is(this.data.who[key]), aside = this.data.aside.filter((a) => a.person === key && is(a.who));
+    if (has) this.leave(key);
+    for (const a of aside) this.drop(a);
+    if (has || aside.length) this.save(who.name);
+    this.use.erase(key);
+  }
+
   /**
    * The window now. Removed and invited again by another program (`qixi-server people`) between two looks at the list,
    * the person of this name is another one: what the first one had goes before anything is answered.
    */
   private window(id: string): AiWindow | undefined {
-    const w = this.o.window(id);
+    const w = id.startsWith(AS) ? this.without(id) : this.o.window(id);
     if (w?.who && !this.broken && this.fit(w.who)) this.save(w.person);
     return w;
+  }
+
+  /**
+   * A person as they are on the list now, no window or device of theirs: for what is asked for them while they are away.
+   * It finds only a key kept on the server, not one that a device holds.
+   */
+  private without(id: string): AiWindow | undefined {
+    const [person, name] = JSON.parse(id.slice(AS.length)) as [string | null, string], people = this.o.people();
+    if (!people) return person === null ? { id, person: name, level: "owner", device: AS } : undefined;
+    const p = people.find((x) => (person === null ? x.id === undefined && personKey(x.name) === personKey(name) : x.id === person));
+    return p && { id, person: p.name, level: p.level, device: AS, who: p as Named };
+  }
+
+  // ---- An AI in a shared room (Q0220) ----
+
+  private asId = (p: AiPerson): string => `${AS}${JSON.stringify([p.person ?? null, p.name])}`;
+  /** `ai` for this person now, as a room needs it (`not`: why it can't answer there); undefined: they don't have it. */
+  aiOf(p: AiPerson, ai: string): RoomAiFacts | undefined {
+    const w = this.window(this.asId(p)), no = (not: string): RoomAiFacts => ({ model: "", lent: false, goesTo: "", not });
+    if (!w) return undefined;
+    if (isConnect(ai as AiChoice)) return no(`It runs on ${p.name}'s own computer, where it answers only ${p.name}'s own chat. Here an AI answers whose key is on this server`);
+    if (ai === "computer" && w.level === "owner" && this.o.computer().config.provider === "claude-code") return no(`It runs with ${p.name}'s own plan, which is for ${p.name}'s own chat. Here an AI answers whose key is on this server`);
+    const r = ai === "computer" ? this.computerApi(p) : ai.startsWith("server:") || ai.startsWith("own:") ? this.route(w.id, w.id, ai as AiChoice) : undefined;
+    if (!r?.access) return ai.startsWith("own:") ? no(`Its key isn't on this server, only on a device of ${p.name}'s at most. To let it answer here, ${p.name} saves the key on the server, where they entered it`) : undefined;
+    return { model: r.config.model, lent: ai.startsWith("server:"), goesTo: r.access.google ? GOOGLE_READS : r.access.host ? (SERVICES[r.access.host] ?? r.access.host) : OWN_COMPUTER, ...(r.to ? { to: r.to } : {}) };
+  }
+  /** One answer on this person's account: the same way, limits and counting as their chat's. Throws in a person's words. */
+  async askAs(p: AiPerson, ai: string, q: { system: string; text: string; tokens: number; signal: AbortSignal }): Promise<{ text: string; model: string; cut?: boolean }> {
+    const id = this.asId(p), r = ai === "computer" ? this.computerApi(p) : ai.startsWith("server:") || ai.startsWith("own:") ? this.route(id, id, ai as AiChoice) : undefined;
+    if (!r?.access) throw new Told(`${p.name} doesn't have this AI any more`);
+    try {
+      return await askOnce(r.config.provider === "anthropic", r.config.model, r.access, q);
+    } catch (e) {
+      // Its person gets the reason in a chat of theirs. The log gets what kind it is: a service's own words may name an account.
+      const told = roomWords(e, p.name);
+      if (!q.signal.aborted) console.error(`Qixi: an AI in a room (${ai}) didn't answer${e instanceof AiRefusal ? (e.status ? ` (${e.status})` : "") : ` (${(e as Error)?.name})`}: ${told}`);
+      throw new Told(told);
+    } finally {
+      this.forget(id);
+    }
+  }
+  /**
+   * An owner's own choice of this computer, where it is an API with a key from the environment or a local model. Never Claude
+   * Code: that is a plan's sign-in, which is for its person at their own program.
+   */
+  private computerApi(p: AiPerson): { config: ChatConfig; to?: AiAsk; access: Pick<ModelAccess, "fetch" | "effort" | "host" | "google"> } | undefined {
+    const id = this.asId(p);
+    if (this.window(id)?.level !== "owner") return undefined;
+    const { config: c } = this.o.computer(), env = this.o.env ?? process.env, claude = c.provider === "anthropic", key = env[claude ? "ANTHROPIC_API_KEY" : "ZHINU_OPENAI_API_KEY"];
+    if (c.provider === "claude-code" || !c.model || (claude ? !key : !c.baseUrl)) return undefined;
+    const baseUrl = claude ? anthropicUrl() : c.baseUrl!.replace(/\/+$/, ""), host = safeHost(baseUrl), to = goesTo(baseUrl, c.model);
+    return {
+      config: config(claude, c.model), ...(to ? { to } : {}),
+      access: {
+        ...(host && !homeHost(new URL(baseUrl).hostname) ? { host } : {}),
+        fetch: callingFetch({
+          turn: `${id}|computer`, reasons: true, room: (n) => this.room(id, n), used: undefined, state: () => undefined,
+          target: () => {
+            const now = this.window(id);
+            if (now?.level !== "owner") throw new AiRefusal(NOT_NOW);
+            this.mayGo(now.person, to);
+            return { where: claude ? "anthropic" : "compat", baseUrl, ...(key ? { key } : {}), fetch: plainFetch };
+          },
+        }),
+      },
+    };
+  }
+  /**
+   * This person's AIs by the names an @ has for them, their coding agent among them ("program"), and which one "agent" is (`main`; none: the
+   * coding agent). `window`: one of theirs, whose device may hold a key that the server doesn't have; without it those aren't known.
+   */
+  aisOf(p: AiPerson, window?: string): { main?: string; ais: { id: string; name: string }[] } {
+    const w = this.window(this.asId(p)), here = window === undefined ? undefined : this.window(window);
+    if (!w) return { ais: [] };
+    const known: KnownAi[] = this.data.models.filter((m) => this.may(w, m.id)).map((m) => ({ id: `server:${m.id}` as const, name: m.name, model: m.model }));
+    for (const kind of OWN_KINDS) {
+      const kept = this.ownOf(w, kind), own = kept ?? (here && this.ownOf(here, kind));
+      if (own) known.push({ id: `own:${kind}`, model: own.model, ...(kept ? {} : { held: true }) });
+    }
+    const { provider, model } = this.o.computer().config;
+    if (w.level === "owner" && (provider === "claude-code" || model)) known.push({ id: "computer", model: provider === "claude-code" ? "claude" : model });
+    for (const a of this.o.connect?.mine(w.person)?.ais ?? []) if (a.state !== "missing") known.push({ id: `connect:${a.ai}` });
+    known.push({ id: "program" });
+    const ais = namedAis(known), chosen = this.choiceOf(w), id = chosen === "connect" ? `connect:${this.o.connect?.pick(w.person)}` : chosen;
+    // Claude Code on this computer is their coding agent, and it answers as that; so it is for an owner who never chose any, as before AIs
+    // could be called here. One that they don't have any more is nobody's name.
+    const main = id === "program" || (id === "computer" && !this.data.choices[personKey(w.person)]) || (id === "computer" && this.o.computer().config.provider === "claude-code") ? undefined : id;
+    return { ...(main !== undefined && (ais.some((a) => a.id === main) || main.startsWith("own:")) ? { main } : {}), ais };
   }
 
   // ---- What a window uses ----
@@ -291,29 +406,33 @@ export class AiHost {
     return kept && key !== undefined ? { ...kept, key, kept: true } : undefined;
   }
 
-  /** The model a window's chat goes to, or undefined. `chat`: what `window` finds that chat's window by when it calls the model; it may be in another one by then (Q0250). */
-  route(window: string, chat = window): ChatRoute | undefined {
+  /**
+   * The model a window's chat goes to, or undefined. `chat`: what `window` finds that chat's window by when it calls the model; it may be in
+   * another one by then (Q0250). `as`: the one that a message calls (Q0220, Q0450), instead of the one its person chose.
+   */
+  route(window: string, chat = window, as?: AiChoice): ChatRoute | undefined {
     const w = this.window(window);
     if (!w) return undefined;
-    const choice = this.choiceOf(w);
-    if (choice === "computer") return this.o.computer();
+    const choice = as ?? this.choiceOf(w);
+    if (choice === "computer") return w.level === "owner" ? this.o.computer() : undefined;
     if (choice.startsWith("server:")) {
       const m = this.model(choice.slice(7));
       if (!m || !this.may(w, m.id)) return undefined;
+      const to = this.serverGoesTo(m);
       const host = m.where === "local" ? undefined : m.where === "anthropic" ? safeHost(anthropicUrl()) : safeHost(m.baseUrl ?? "");
       const access: ModelAccess = {
         fetch: this.serverFetch(chat, m.id, w), name: `Server AI: ${m.name}`, label: `Server AI: ${m.name} (${m.where === "local" ? "the server admin's own computer" : "cloud"})`,
         ...(host ? { host } : {}), ...(m.effort ? { effort: true } : {}), ...(isGoogle(m.baseUrl) ? { google: true as const } : {}),
       };
-      return { key: `server:${m.id}:${m.where}:${m.model}:${m.baseUrl ?? ""}`, config: config(m.where === "anthropic", m.model), computer: false, access };
+      return { key: `server:${m.id}:${m.where}:${m.model}:${m.baseUrl ?? ""}`, config: config(m.where === "anthropic", m.model), computer: false, access, ...(to ? { to } : {}) };
     }
     if (isConnect(choice)) return this.computerRoute(w, choice);
     if (!choice.startsWith("own:")) return undefined;
     const kind = choice.slice(4) as AiOwnKind, own = OWN_KINDS.includes(kind) ? this.ownOf(w, kind) : undefined;
     if (!own) return undefined;
-    const claude = kind === "anthropic", host = safeHost(claude ? anthropicUrl() : kind === "gemini" ? geminiUrl() : own.baseUrl ?? "");
+    const claude = kind === "anthropic", to = this.ownGoesTo(kind, own), host = safeHost(claude ? anthropicUrl() : kind === "gemini" ? geminiUrl() : own.baseUrl ?? "");
     return {
-      key: `${choice}:${own.model}:${own.baseUrl ?? ""}:${this.stamps.get(`${this.place(w)}|${kind}`) ?? 0}`, config: config(claude, own.model), computer: false,
+      key: `${choice}:${own.model}:${own.baseUrl ?? ""}:${this.stamps.get(`${this.place(w)}|${kind}`) ?? 0}`, config: config(claude, own.model), computer: false, ...(to ? { to } : {}),
       access: { fetch: this.ownFetch(chat, kind), name: OWN_NAMES[kind].name, label: `${OWN_NAMES[kind].label}, ${w.person}'s own key (cloud)`, ...(host ? { host } : {}), ...(own.models.find((x) => x.id === own.model)?.effort ? { effort: true } : {}), ...(kind === "gemini" || isGoogle(own.baseUrl) ? { google: true as const } : {}) },
     };
   }
@@ -324,17 +443,22 @@ export class AiHost {
     if (!c || !w.browser || c.why(w.person, wantedOf(choice))) return undefined;
     const ai = c.pick(w.person, wantedOf(choice)), name = `${CONNECT_AIS[ai]} on your computer`;
     const only = () => Promise.reject(new AiRefusal(`${name} answers only in the chat. Choose another AI for this`));
-    return { key: `connect:${ai}`, config: config(false, CONNECT_AIS[ai]), computer: false, access: { fetch: only, name, label: `${CONNECT_AIS[ai]} on ${w.person}'s own computer` }, own: (chat, id) => c.model(w.person, ai, chat, id) };
+    return { key: `connect:${ai}`, config: config(false, CONNECT_AIS[ai]), computer: false, access: { fetch: only, name, label: `${CONNECT_AIS[ai]} on ${w.person}'s own computer` }, own: (chat, id) => c.model(w.person, ai, chat, id), to: connectGoesTo(ai, CONNECT_AIS[ai]) };
   }
+  private serverGoesTo = (m: Pick<Model, "where" | "baseUrl" | "model">) => goesTo(m.where === "anthropic" ? anthropicUrl() : m.baseUrl ?? "", m.model);
+  private ownGoesTo = (kind: AiOwnKind, own: { baseUrl?: string | undefined; model: string }) => goesTo(kind === "anthropic" ? anthropicUrl() : kind === "gemini" ? geminiUrl() : own.baseUrl ?? "", own.model);
 
   /** Why a window's chat has no model, in the person's words. */
-  whyNone(window: string): string {
+  whyNone(window: string, as?: AiChoice): string {
     const w = this.window(window);
+    if (window.startsWith(AS)) return "This AI isn't open to them any more";
     if (!w) return this.o.lost?.(window) ? ENDED.place : "You're signed out of this Qixi. Ask the server admin for a new link";
-    const c = this.choiceOf(w);
-    if (c.startsWith("server:")) return `Server AI: ${this.model(c.slice(7))?.name ?? this.data.choices[personKey(w.person)]?.name ?? "the one you chose"} isn't open to you now. Your chat is kept: pick another AI under the message box`;
+    const c = as ?? this.choiceOf(w), m = c.startsWith("server:") ? this.model(c.slice(7)) : undefined;
+    // Its name only to whoever was let use it: an id can be made up.
+    if (c.startsWith("server:")) return `Server AI: ${(as === undefined || this.may(w, c.slice(7)) ? m?.name : undefined) ?? (as === undefined || this.data.choices[personKey(w.person)]?.choice === as ? this.data.choices[personKey(w.person)]?.name : undefined) ?? "the one you called"} isn't open to you now. Your chat is kept: call another AI with @, or pick another in Your account`;
+    if (c === "computer" && w.level !== "owner") return "That AI is for the server admin only";
     if (isConnect(c)) return (w.browser && this.o.connect?.why(w.person, wantedOf(c))) || NEW_BROWSER;
-    if (c === "program") return "You chat in your own coding agent, not here: write to it there. This box needs a server AI or a key of your own: pick one under it";
+    if (c === "program") return "Your chat is set to your own coding agent, and it works in its own window. Call it here with @ and its name, or another AI";
     if (c === "none") return NO_AI;
     return "Enter your key first, in Your account, under Your AIs: it isn't here any more, or not on this device";
   }
@@ -356,6 +480,15 @@ export class AiHost {
     this.sizes.delete(window);
   }
 
+  /** At each call, by the address it is made to: the admin may have given the AI another one since the message was sent. */
+  private mayGo(person: string, to: AiAsk | undefined): void {
+    try {
+      if (this.o.mayGo) this.o.mayGo(person, to);
+      else if (to) throw needsAiOk(to);
+    } catch (e) {
+      throw new AiRefusal(withoutAsk((e as Error).message));
+    }
+  }
   private serverFetch(window: string, id: string, w: AiWindow): typeof fetch {
     const who = w.person, p = personKey(who);
     return callingFetch({
@@ -364,13 +497,13 @@ export class AiHost {
       room: (n) => this.room(window, n),
       target: (): AiTarget => {
         const now = this.window(window), m = this.model(id);
-        if (!now) throw new AiRefusal(this.whyNone(window));
-        if (!m || !this.may(now, id)) throw new AiRefusal(this.whyNone(window));
+        if (!now || !m || !this.may(now, id)) throw new AiRefusal(this.whyNone(window, `server:${id}`));
         if (now.level !== "owner") {
           if (this.use.broken) throw new AiRefusal(NOT_NOW);
           const u = this.use.of(p, m, this.limitsOf(who, m));
-          if (isFull(u)) throw new AiRefusal(`${aiFullText(u.full, m.name)}. Above the chat it says when you can use it again`);
+          if (isFull(u)) throw new AiRefusal(`${aiFullText(u.full, m.name)}. Your account says when it can be used again`);
         }
+        this.mayGo(now.person, this.serverGoesTo(m));
         return this.targetOf(m);
       },
       used: (t) => {
@@ -392,6 +525,7 @@ export class AiHost {
         const w = this.window(window), own = w && this.ownOf(w, kind);
         if (!w) throw new AiRefusal(this.whyNone(window));
         if (!own) throw new AiRefusal("Your own key isn't here any more: enter it again above");
+        this.mayGo(w.person, this.ownGoesTo(kind, own));
         return this.ownTarget(kind, own.key, own.baseUrl);
       },
       used: undefined, // theirs: nobody here counts it
@@ -748,7 +882,7 @@ export class AiHost {
         const w = this.person(c), ch = String(choice);
         mended();
         const m = ch.startsWith("server:") ? this.model(ch.slice(7)) : undefined;
-        const ok = (isConnect(ch) && !!w.browser && !!this.o.connect?.mine(w.person)) || ch === "none" || ch === "program" || OWN_KINDS.some((k) => ch === `own:${k}`) || (ch === "computer" && w.level === "owner") || (!!m && this.may(w, m.id));
+        const ok = (isConnect(ch) && !!w.browser && !!this.o.connect?.offers(w.person, wantedOf(ch))) || ch === "none" || ch === "program" || OWN_KINDS.some((k) => ch === `own:${k}`) || (ch === "computer" && w.level === "owner") || (!!m && this.may(w, m.id));
         if (!ok) throw new Error("That AI isn't open to you");
         if (ch !== "own:gemini") this.checking.delete(personKey(w.person));
         this.data.choices[personKey(w.person)] = { choice: ch, ...(m ? { name: m.name } : {}) };
@@ -808,7 +942,8 @@ export class AiHost {
     this.held.set(place, mine);
     const stamp = `${place}|${kind}`;
     if (key !== before?.key) this.stamps.set(stamp, (this.stamps.get(stamp) ?? 0) + 1);
-    this.data.choices[p] = { choice: `own:${kind}` };
+    // Another model of a key that was here already changes nothing about who answers in their chat (Q0450).
+    if (key !== before?.key) this.data.choices[p] = { choice: `own:${kind}` };
     this.save(w.person);
     return this.mine(w);
   }

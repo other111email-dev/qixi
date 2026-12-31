@@ -50,6 +50,13 @@ describe("after the line", () => {
     expect(did.filter((d) => d === "wait")).toHaveLength(3);
     expect(did).toContain("say Codex: ready");
   });
+  it("looks again when the Qixi it is connected to now offers another one, and says which one answers", async () => {
+    let looks = 0;
+    const { s, did } = steps(0, [true], { another: () => true, look: async () => (looks++ ? { ready: true, says: "Codex: not found\nClaude Code: ready", answers: "Claude Code" } : { ready: false, says: "Codex: not found", wants: "Codex" }) });
+    expect(await setUp(s)).toBe(true);
+    expect([looks, did.includes("wait")]).toEqual([2, false]);
+    expect(did.at(-1)).toMatch(/Claude Code answers there now/);
+  });
   it("a no to the connection changes nothing, and one that ran goes on", async () => {
     const { s, did } = steps(0, [], { pair: async () => false });
     expect(await setUp(s)).toBe(false);

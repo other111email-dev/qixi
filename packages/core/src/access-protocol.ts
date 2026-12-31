@@ -96,6 +96,8 @@ export interface AccessMe {
   device?: string;
   /** They own this knowledge base, on a server with several (Q0140): more than an editor may do inside it. */
   keeps?: true;
+  /** This server shows no rules and no privacy page yet (QIXI_RULES, Q0420): no link leads there. */
+  rulesLater?: true;
   /** This Qixi has backups an owner can see (Q0065). */
   backups?: boolean;
   /** The person's own browsers, with idle ones, the one that asks last seen now (`access.me`, not `hello`). None in one that is new: it isn't told of them there. */

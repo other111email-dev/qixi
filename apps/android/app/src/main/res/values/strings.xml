@@ -48,4 +48,5 @@
     <string name="channel_called">Somebody calls you</string>
     <string name="channel_waiting">Waiting for an answer</string>
     <string name="waiting">Qixi waits for an answer</string>
+    <string name="waiting_stop">Stop waiting</string>
 </resources>

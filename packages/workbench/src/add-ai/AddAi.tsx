@@ -2,8 +2,9 @@
  * "Add an AI" (Qixi Q0320): which one do you use, then only that one's ways, then only the steps of the way picked. What it sets up
  * is what the chat's own list always could (Q0080, Q0127, Q0210, Q0270); here is one path to it, by the names people know.
  */
-import { type AiChoice, type AiMine, type AiProgram, kbAddress, type SessionClient } from "@zhinu/core";
+import { type AiChoice, type AiMine, type AiProgram, CONNECT_AIS, type ConnectAi, kbAddress, type SessionClient } from "@zhinu/core";
 import { type FormEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { agentTakesChat } from "../account/ais.ts";
 import { AGENTS, setupMessage } from "../chat/agent-forms.ts";
 import { SetUp as GeminiSteps } from "../chat/Gemini.tsx";
 import { NewBrowser } from "../chat/MyComputer.tsx";
@@ -14,7 +15,7 @@ import { plainError } from "../plain-error.ts";
 import { touchOnly } from "../shell/narrow.ts";
 import { type ConnectLines, connectStep, terminalAsks } from "./connect-line.ts";
 import { type AddAiAsk, addAiAway } from "./open.ts";
-import { CLAUDE_PHONE_HOW, CONNECT_RUNS_ON, isLocal, isOpenAi, type KeyOf, makers, type Mark, OPENAI, ownKind, type System, SYSTEMS, systemOf, type Way } from "./ways.ts";
+import { CLAUDE_PHONE_HOW, CONNECT_RUNS_ON, CONNECT_SYSTEMS, isLocal, isOpenAi, type KeyOf, makers, type Mark, OPENAI, ownKind, type System, SYSTEMS, systemOf, type Way } from "./ways.ts";
 
 type Client = Pick<SessionClient, "call" | "on" | "hello">;
 interface Here { client: Client; mine: AiMine; set(m: AiMine): void; start(choice: AiChoice): void; phone: boolean }
@@ -22,7 +23,7 @@ interface Here { client: Client; mine: AiMine; set(m: AiMine): void; start(choic
 const sentence = (s: string) => `${s}.`.replace(/([.?!])\.$/, "$1");
 const copyText = (text: string, done: () => void, failed: (why: string) => void) => void Promise.resolve().then(() => navigator.clipboard.writeText(text)).then(done, () => failed("The browser didn't copy it: press Copy beside it, or select the text and copy that."));
 
-export function AddAi({ client, at, close, chat, models }: { client: Client; at: AddAiAsk; close(): void; chat(): void; /** To the settings of this computer's own model. */ models(): void }) {
+export function AddAi({ client, at, close, chat, models }: { client: Client; at: AddAiAsk; close(): void; chat(): void; /** To the settings of this computer's own model, or of the server and its AIs. */ models(section?: "chat" | "people"): void }) {
   const [mine, setMine] = useState<AiMine>(), [error, setError] = useState("");
   const [maker, setMaker] = useState(at.maker), [way, setWay] = useState(at.way);
   const [phone] = useState(touchOnly);
@@ -42,6 +43,8 @@ export function AddAi({ client, at, close, chat, models }: { client: Client; at:
 
   const list = mine ? makers(mine, { phone, system }) : [];
   const m = list.find((x) => x.id === maker), one = m?.ways.length === 1 ? m.ways[0] : undefined, w = one ?? m?.ways.find((x) => x.id === way);
+  // Connect asks which computer, unless one answers already.
+  const asks = !!w && "connect" in w.does && !mine?.connect?.has;
   const back = w && !one ? () => setWay(undefined) : m ? () => (setMaker(undefined), setWay(undefined)) : undefined;
   const start = (choice: AiChoice) => {
     if (mine?.choice === choice) return chat();
@@ -65,7 +68,7 @@ export function AddAi({ client, at, close, chat, models }: { client: Client; at:
             <ul className="pick-list">
               {m.ways.map((x) => (
                 <li key={x.id}>
-                  <button type="button" onClick={() => setWay(x.id)}><b>{x.title}</b><span className="muted">{phone && !("key" in x.does) ? "You set it up on your computer. " : ""}{x.words}</span><Marks way={x} /></button>
+                  {x.not ? <div className="pick-not"><b>{x.title}</b><span className="muted">{x.not}</span></div> : <button type="button" onClick={() => setWay(x.id)}><b>{x.title}</b>{x.recommended && <span className="add-ai-best">Recommended</span>}<span className="muted">{phone && !("key" in x.does) && !("local" in x.does) ? "You set it up on your computer. " : ""}{x.words}</span><Marks way={x} /></button>}
                 </li>
               ))}
             </ul>
@@ -73,10 +76,10 @@ export function AddAi({ client, at, close, chat, models }: { client: Client; at:
         ) : (
           <>
             <h5 ref={head} tabIndex={-1}>{w.title}</h5>
-            {"codex" in w.does && <WhichComputer system={system} set={setSystem} />}
+            {asks && <WhichComputer system={system} set={setSystem} />}
             <p className="muted">{w.words}</p>
             <Marks way={w} />
-            <Steps key={`${m.id} ${w.id} ${system}`} way={w} here={here!} name={m.name} system={system} models={models} />
+            <Steps key={`${m.id} ${w.id} ${system}`} way={w} here={here!} name={m.name} system={system} models={models} window={() => setWay(m.ways.find((x) => "program" in x.does)?.id)} />
           </>
         )}
         {mine && error && <p className="error" role="alert">{error}</p>}
@@ -99,14 +102,21 @@ function WhichComputer({ system, set }: { system: System | undefined; set(s: Sys
   );
 }
 
-function Steps({ way, here, name, system, models }: { way: Way; here: Here; name: string; system: System | undefined; models(): void }) {
+function Steps({ way, here, name, system, models, window }: { way: Way; here: Here; name: string; system: System | undefined; models(section?: "chat" | "people"): void; /** To the same program's other way. */ window(): void }) {
   const d = way.does;
   if ("key" in d) return d.key === "gemini" ? <GeminiKey here={here} /> : <Key of={d.key} name={name} here={here} />;
-  if ("local" in d) return <Cards><Card at="Step 1" title="Choose it in Settings"><p className="muted">Start your model's program, then choose the model under Chat and models.</p><div className="chat-actions"><button type="button" className="primary" onClick={models}>Open Settings</button></div></Card></Cards>;
+  if ("local" in d && here.mine.hosted) return (
+    <Cards>
+      <Card at="Step 1" title="Start it on the server"><p className="muted">Its program (Ollama, llama.cpp…) runs there, not on the computer you sit at.</p></Card>
+      <Card at="Step 2" title="Choose it for yourself"><p className="muted">In Settings, under Chat and models, choose its model.</p><div className="chat-actions"><button type="button" className="primary" onClick={() => models("chat")}>Open Settings</button></div></Card>
+      <Card at="If you like" title="Open it to others"><p className="muted">In Settings, under Server, add it as a Server AI and say who may use it. It is in their list then.</p><div className="chat-actions"><button type="button" className="mini" onClick={() => models("people")}>Open the server's AIs</button></div></Card>
+    </Cards>
+  );
+  if ("local" in d) return <Cards><Card at="Step 1" title="Choose it in Settings"><p className="muted">Start your model's program, then choose the model under Chat and models.</p><div className="chat-actions"><button type="button" className="primary" onClick={() => models()}>Open Settings</button></div></Card></Cards>;
   if ("program" in d) return <OnComputer phone={here.phone}><Program name={d.program} inside={d.inside} here={here} {...(way.id === "claude-code" ? { more: CLAUDE_PHONE_HOW } : {})} /></OnComputer>;
+  if (here.mine.connect?.has || (system && CONNECT_RUNS_ON.includes(system))) return <Connect ai={d.connect} here={here} />;
   if (!system) return null;
-  if (!CONNECT_RUNS_ON.includes(system)) return <OnComputer phone={here.phone}><Program name="Codex" inside="Codex" here={here} /></OnComputer>;
-  return <Codex here={here} />;
+  return <Cards><Card at={`On ${SYSTEMS.find((s) => s.id === system)!.name}`} title="Not there yet"><p>Qixi Connect runs on {CONNECT_SYSTEMS} only for now. {CONNECT_AIS[d.connect]} works in Qixi from its own window there.</p><div className="chat-actions"><button type="button" className="primary" onClick={window}>Use its own window</button></div></Card></Cards>;
 }
 
 const Cards = ({ children }: { children: ReactNode }) => <div className="add-ai-steps">{children}</div>;
@@ -259,7 +269,7 @@ function Program({ name, inside, here, more }: { name: string; inside: string; h
   const stop = (id: string) => void end(id).then(() => setSetup(undefined), (e: Error) => setError(sentence(plainError(e))));
   const got = setup && list.find((p) => p.id === setup.id), done = !!setup && setupStep(setup.at, Date.now(), got) === "connected";
   // Whoever has no AI for Qixi's own box has this one now; anybody else keeps the one they chose there.
-  const none = !mine.ready && mine.choice !== "program";
+  const none = agentTakesChat(mine);
   useEffect(() => {
     if (done && none) void client.call("ai.choose", { choice: "program" }).then(set, () => undefined);
   }, [done]);
@@ -298,16 +308,18 @@ function Program({ name, inside, here, more }: { name: string; inside: string; h
   );
 }
 
-/** Codex through Qixi Connect (Q0270): it answers in Qixi's own chat. */
-function Codex({ here }: { here: Here }) {
-  const { client, mine, set } = here, c = mine.connect, codex = c?.ais.find((a) => a.ai === "codex");
+/** By the name its person knows, and whom their words go to. */
+const THERE = { codex: { ready: "ChatGPT is ready", maker: "OpenAI" }, claude: { ready: "Claude Code is ready", maker: "Anthropic" }, antigravity: { ready: "Antigravity is ready", maker: "Google" } } as const satisfies Record<ConnectAi, object>;
+/** Through Qixi Connect (Q0270, Q0470): it answers in Qixi's own chat. */
+function Connect({ ai, here }: { ai: ConnectAi; here: Here }) {
+  const { client, mine, set } = here, c = mine.connect, it = c?.ais.find((a) => a.ai === ai), name = CONNECT_AIS[ai];
   const { list, lost, load, ended } = usePrograms(client), [more, setMore] = useState(false), connected = !!c?.connected;
   // Its name, and that the line was used, at once and not at the next look.
   useEffect(() => void ((connected || c?.old?.length) && load()), [connected, c?.old?.length, load]);
   const [made, setMade] = useState<ConnectLines & { id: string; at: number }>(), [copied, setCopied] = useState(""), [error, setError] = useState(""), [show, setShow] = useState(!here.phone);
   const paired = !!made && list.some((p) => p.id === made.id), computers = list.filter((p) => p.computer);
   // What is on the computer comes a moment after it is connected, and again when somebody has signed in there.
-  const waits = (paired || !!c?.has) && !(c?.connected && codex?.state === "ready");
+  const waits = (paired || !!c?.has) && !(c?.connected && it?.state === "ready");
   useEffect(() => {
     if (!waits) return;
     const look = () => void client.call("ai.mine", {}).then(set, () => undefined), t = setInterval(() => document.visibilityState === "visible" && look(), REFRESH_MS);
@@ -315,7 +327,7 @@ function Codex({ here }: { here: Here }) {
     return () => clearInterval(t);
   }, [waits, client]);
   if (!c) return mine.connectNew ? <NewBrowser /> : null;
-  if (c.connected && codex?.state === "ready" && (!more || paired)) return <Ready title="ChatGPT is ready" words={`Through Codex on ${computers.length === 1 ? computers[0]!.name : "your computer"}. It answers while that is on and awake.`} choice="connect:codex" here={here}><button type="button" className="mini" onClick={() => (setMade(undefined), setMore(true))}>Connect another computer</button></Ready>;
+  if (c.connected && it?.state === "ready" && (!more || paired)) return <Ready title={THERE[ai].ready} words={`${ai === "codex" ? "Through Codex on" : "It runs on"} ${computers.length === 1 ? computers[0]!.name : "your computer"}. It answers while that is on and awake.`} choice={`connect:${ai}`} here={here}><button type="button" className="mini" onClick={() => (setMade(undefined), setMore(true))}>Connect another computer</button></Ready>;
   const copy = (text: string) => copyText(text, () => (setCopied(text), setError("")), setError);
   // Asked for at a press: a new code ends the one before.
   const make = () => void client.call("ai.program.code", { computer: true }).then((r) => {
@@ -333,7 +345,9 @@ function Codex({ here }: { here: Here }) {
   // An old program can use a line too: that line is used up then, and Step 1 is there for the one that brings the new program.
   const old = paired ? !!c.old?.includes(made!.id) : !!c.old?.length, now = paired ? undefined : made;
   const gone = ended(now), over = gone || (!!now && setupStep(now.at, Date.now(), undefined) === "over"), has = c.has || paired;
-  const state = more || !has ? undefined : !c.connected ? (old ? c.why : paired ? "Your computer is connected. Looking for Codex…" : (c.why ?? "Your computer isn't connected now. Is it on and awake?")) : codex?.state === "signedOut" ? "Your computer is connected, but Codex there isn't signed in. Open it there and sign in." : "Your computer is connected, but Codex isn't on it. Install it there and sign in.";
+  const state = more || !has ? undefined : !c.connected ? (old ? c.why : paired ? `Your computer is connected. Looking for ${name}…` : (c.why ?? "Your computer isn't connected now. Is it on and awake?")) : it?.state === "signedOut" ? `Your computer is connected, but ${name} there isn't signed in. Open it there and sign in.`
+    // One that says nothing of it: its person hasn't said yes there, Qixi Connect there is from before it, or it has only just been connected.
+    : ai === "claude" && !it ? "Your computer is connected, but says nothing of Claude Code. It asks you there first: type ~/.local/bin/qixi-connect allow claude in a terminal there. If it doesn't know that, its Qixi Connect is an older one: make a new line below and paste it there." : `Your computer is connected, but ${name} isn't on it. Install it there and sign in.`;
   if (!show) return (
     <Cards>
       <Card at="On your computer" title="Open Qixi there">
@@ -364,13 +378,13 @@ function Codex({ here }: { here: Here }) {
           {now && !over && <details><summary>I have Qixi Connect already</summary><p className="muted">Type <code>qixi-connect pair</code> in a terminal, and paste this when it asks:</p>{line(now.have, "The line for Qixi Connect")}</details>}
         </Card>
         {(!asleep || (now && !over)) && <Card at="Step 2, in the terminal" title="Say yes">
-          <pre className="term" aria-label="What the terminal asks">{terminalAsks(location.host, client.hello.access?.person ?? "you")}</pre>
-          <p className="muted">No Codex yet, or not signed in? It says what to do, then goes on by itself.</p>
+          <pre className="term" aria-label="What the terminal asks">{terminalAsks(location.host, client.hello.access?.person ?? "you", ai)}</pre>
+          <p className="muted">No {name} yet, or not signed in? It says what to do, then goes on by itself.</p>
           {now && !over && <p role="status"><strong>Waiting for your computer…</strong> This page changes by itself when it is in.</p>}
         </Card>}
       </>}
       {(error || lost) && <p className="error" role="alert">{error || lost}</p>}
-      <p className="muted">Your words go to your computer, and from there to OpenAI. Its sign-in stays on your computer. Whoever runs this server could send work to your computer too.</p>
+      <p className="muted">Your words go to your computer, and from there to {THERE[ai].maker}. Its sign-in stays on your computer. Whoever runs this server could send work to your computer too.</p>
     </Cards>
   );
 }

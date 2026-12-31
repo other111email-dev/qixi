@@ -567,7 +567,7 @@ function LayoutEditorBody(p: LayoutEditorProps & { store: EditorStore }) {
           </section>
         </aside>}
       </div>
-      <KeyStrip situation={situation} {...(label ? { label } : {})} />
+      <KeyStrip situation={situation} held={situation !== "layout.idle" && situation !== "layout.proposals"} {...(label ? { label } : {})} />
       {p.statusSlot && createPortal(<LayoutStatus ctx={ctx} pieces={pieces} error={conn.error} fixed={!!p.fixed} />, p.statusSlot)}
       {!pcb && <span hidden data-ic />}
     </div>

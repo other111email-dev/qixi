@@ -731,6 +731,8 @@ importers:
         specifier: workspace:*
         version: link:../core
 
+  packages/rooms-core: {}
+
   packages/server:
     dependencies:
       '@napi-rs/canvas':
@@ -766,6 +768,9 @@ importers:
       '@zhinu/render':
         specifier: workspace:*
         version: link:../render
+      '@zhinu/rooms-core':
+        specifier: workspace:*
+        version: link:../rooms-core
       avr8js:
         specifier: 0.21.1
         version: 0.21.1
@@ -865,6 +870,9 @@ importers:
       '@zhinu/core':
         specifier: workspace:*
         version: link:../core
+      '@zhinu/rooms-core':
+        specifier: workspace:*
+        version: link:../rooms-core
       '@zxing/library':
         specifier: 0.23.0
         version: 0.23.0

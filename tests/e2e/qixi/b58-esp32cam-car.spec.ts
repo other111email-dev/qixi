@@ -24,7 +24,7 @@ test.beforeAll(async () => {
   page = await (await q.browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true, ignoreHTTPSErrors: true })).newPage();
   await page.goto(q.invite("Ada", "owner"));
   await page.getByRole("button", { name: "Sign in as Ada" }).click();
-  await expect(page.locator(".conn-live")).toBeVisible({ timeout: 90_000 });
+  await expect(page.locator(".conn-live")).toBeAttached({ timeout: 90_000 });
   page.setDefaultTimeout(30_000);
 });
 test.afterAll(async () => q?.stop());

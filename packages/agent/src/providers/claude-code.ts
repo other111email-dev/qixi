@@ -46,7 +46,7 @@ const NOT_YOURS = 'To use the one on your own computer, open "Your account" and 
 /** Why Claude Code didn't start. */
 export function cantStart(why: string, onServer = false): string {
   return onServer
-    ? `Couldn't start Claude Code on this server (${why}). "This server's own" runs on the server, not on your computer. ${NOT_YOURS} To have it on the server too, install it there: npm install -g @anthropic-ai/claude-code`
+    ? `Couldn't start Claude Code on this server (${why}). "AI on server" runs on the server, not on your computer. ${NOT_YOURS} To have it on the server too, install it there: npm install -g @anthropic-ai/claude-code`
     : `Couldn't start Claude Code (${why}). Is it installed? npm install -g @anthropic-ai/claude-code`;
 }
 

@@ -411,6 +411,12 @@
 .nl-motion .nl-drive-value { min-width: 4.5em; text-align: right; font-variant-numeric: tabular-nums; }
 .nl-motion .nl-tool-row select.field-input { width: auto; max-width: 22em; }
 .nl-tool-row .nl-motion-course { width: 12em; }
+/* Driving by hand (Niulang 0270): four buttons to hold, as the arrow keys lie; a finger on them neither scrolls nor selects. */
+.nl-steer { display: grid; grid-template: ". forward . keys" auto "left back right keys" auto / auto auto auto 1fr; justify-items: stretch; }
+.nl-steer .chip { min-width: 84px; min-height: 36px; justify-content: center; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.nl-steer-forward { grid-area: forward; } .nl-steer-left { grid-area: left; } .nl-steer-back { grid-area: back; } .nl-steer-right { grid-area: right; }
+.nl-steer-keys { grid-area: keys; padding-left: 10px; }
+@media (pointer: coarse) { .nl-steer { grid-template-columns: 1fr 1fr 1fr; grid-template-areas: ". forward ." "left back right"; } .nl-steer .chip { min-height: 60px; } .nl-steer-keys { display: none; } }
 .nl-motion-plot { flex: 1 1 100%; min-width: 0; }
 .nl-motion-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-variant-numeric: tabular-nums; }
 .nl-motion-graph { display: flex; height: 110px; margin-top: 4px; }

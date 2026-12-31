@@ -241,7 +241,7 @@ describe("limits", () => {
     await ask(mei, "one more"); // over: 3 or more cents by now
     const calls = stub.calls.length;
     const r = await ask(mei, "and another");
-    expect(r.error).toMatch(/You have used up today's AI credits for Sonnet 5\.6\. Above the chat it says when/);
+    expect(r.error).toMatch(/You have used up today's AI credits for Sonnet 5\.6\. Your account says when/);
     expect(stub.calls.length).toBe(calls);
     const row = (await ben.call("ai.state", {})).people.find((p) => p.name === "Mei")!;
     expect(row.use[sonnet]!.full!.span).toBe("day");
@@ -592,7 +592,7 @@ describe("found in the review of daily use (batch 49)", () => {
     expect((await ben.call("knowledge.verifyWithModel", { targets: [fact] })).model).toBe("claude-sonnet-5-6");
     expect(stub.calls.at(-1)).toMatchObject({ path: "/v1/messages", body: { model: "claude-sonnet-5-6" } });
     expect(await used()).toBeGreaterThan(before);
-    expect(await why(ben.call("knowledge.verifyWithModel", { targets: [fact], model: "claude-opus-5-6" }))).toMatch(/pick another under the message box/);
+    expect(await why(ben.call("knowledge.verifyWithModel", { targets: [fact], model: "claude-opus-5-6" }))).toMatch(/pick another in Your account/);
     await ben.call("ai.choose", { choice: "computer" });
   });
 

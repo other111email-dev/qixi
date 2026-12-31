@@ -1260,7 +1260,7 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
       </div>
       {/* The bottom bar (D0501): Fit F · Units · Zoom X Y XY · Pan X Y XY · Measure M; each lock button names its gesture on hover. */}
       {phone && measureHint}
-      <PhoneRows order={2}><div className="key-strip plot-foot" role="toolbar" aria-label="Plot">
+      <PhoneRows order={2} held={measuring}><div className="key-strip plot-foot" role="toolbar" aria-label="Plot">
         <button className="chip key-strip-k" onClick={() => fit()} title="Fit: show all the data again, rounded out to ticks. F fits the strip under the mouse, or every strip" aria-keyshortcuts="F">Fit <kbd>F</kbd></button>
         <label className="plot-units" title="Tick labels for this plot: SI prefixes (ms, µV) or scientific notation (1×10⁻³)">
           <span className="muted">Units</span>

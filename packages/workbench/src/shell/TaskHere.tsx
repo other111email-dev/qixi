@@ -1,5 +1,5 @@
 /** Who works on this cell for a task of the shared list (Qixi Q0125), in both apps' top bars: a notice, never a lock. Nothing while nobody does. */
-import type { TasksEvents, TasksMethods, TasksNotice } from "@zhinu/core";
+import { type TasksEvents, type TasksMethods, type TasksNotice, taskWhose } from "@zhinu/core";
 import { type CSSProperties, useEffect, useState } from "react";
 
 export interface TaskHereClient {
@@ -20,7 +20,7 @@ export function TaskHere({ client, cell }: { client: TaskHereClient | undefined;
   }, [client, cell]);
   const others = list.filter((x) => (x.who.agent || !x.who.you) && !x.quiet), one = others[0];
   if (!one) return null;
-  const say = (x: TasksNotice) => `${x.who.you ? "Your agent" : `${x.who.name}${x.who.agent ? "'s agent" : ""}`} is working on ${x.part ?? "this cell"}`;
+  const say = (x: TasksNotice) => `${x.who.you ? `Y${taskWhose(x.who).slice(1)}` : taskWhose(x.who)} is working on ${x.part ?? "this cell"}`;
   return (
     <span className="task-here" role="status" title={`${others.map(say).join("\n")}\nA notice, not a lock: see Tasks in the Chat window`}>
       <i className="person-dot" aria-hidden style={{ "--person": `var(--person-${one.who.colour})` } as CSSProperties} />

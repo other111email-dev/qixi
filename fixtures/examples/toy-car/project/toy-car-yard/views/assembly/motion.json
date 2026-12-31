@@ -1,0 +1,117 @@
+{
+  "motion-toy-car-yard": {
+    "id": "motion-toy-car-yard",
+    "kind": "motion",
+    "schemaVersion": 2,
+    "assembly": "toy-car-yard",
+    "gravity": [
+      0,
+      0,
+      -1
+    ],
+    "seconds": 3,
+    "motors": [],
+    "springs": [],
+    "dampers": [],
+    "touch": [],
+    "limits": [],
+    "release": [],
+    "held": [
+      "toy-car-yard-ramp",
+      "toy-car-yard-deck",
+      "toy-car-yard-big-box",
+      "toy-car-yard-back-wall",
+      "toy-car-yard-side-wall"
+    ],
+    "masses": [
+      {
+        "part": "toy-car-yard-loose-box-1",
+        "grams": 25,
+        "from": "chosen for this example, not a real car's"
+      },
+      {
+        "part": "toy-car-yard-loose-box-2",
+        "grams": 25,
+        "from": "chosen for this example, not a real car's"
+      },
+      {
+        "part": "toy-car-yard-loose-box-3",
+        "grams": 25,
+        "from": "chosen for this example, not a real car's"
+      },
+      {
+        "part": "toy-car-yard-loose-box-4",
+        "grams": 25,
+        "from": "chosen for this example, not a real car's"
+      }
+    ],
+    "floor": {
+      "height": 0,
+      "friction": 0.7,
+      "from": "chosen for this example, not a real car's"
+    },
+    "surfaces": [
+      {
+        "part": "toy-car-yard-ramp",
+        "friction": 0.7,
+        "from": "chosen for this example, not a real car's"
+      },
+      {
+        "part": "toy-car-yard-deck",
+        "friction": 0.7,
+        "from": "chosen for this example, not a real car's"
+      },
+      {
+        "part": "toy-car-yard-big-box",
+        "friction": 0.7,
+        "from": "chosen for this example, not a real car's"
+      },
+      {
+        "part": "toy-car-yard-loose-box-1",
+        "friction": 0.7,
+        "from": "chosen for this example, not a real car's"
+      },
+      {
+        "part": "toy-car-yard-loose-box-2",
+        "friction": 0.7,
+        "from": "chosen for this example, not a real car's"
+      },
+      {
+        "part": "toy-car-yard-loose-box-3",
+        "friction": 0.7,
+        "from": "chosen for this example, not a real car's"
+      },
+      {
+        "part": "toy-car-yard-loose-box-4",
+        "friction": 0.7,
+        "from": "chosen for this example, not a real car's"
+      },
+      {
+        "part": "toy-car-yard-back-wall",
+        "friction": 0.7,
+        "from": "chosen for this example, not a real car's"
+      },
+      {
+        "part": "toy-car-yard-side-wall",
+        "friction": 0.7,
+        "from": "chosen for this example, not a real car's"
+      }
+    ],
+    "about": [
+      {
+        "subject": "cell:toy-car-yard"
+      }
+    ],
+    "provenance": {
+      "origin": "ai",
+      "by": "claude-opus-5-6",
+      "model": "claude-opus-5-6",
+      "provider": "anthropic (cloud)",
+      "on_behalf_of": "Ben",
+      "date": "2026-12-31T07:53:15.301Z",
+      "verification": {
+        "level": "unverified"
+      }
+    }
+  }
+}

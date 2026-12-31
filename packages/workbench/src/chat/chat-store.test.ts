@@ -145,3 +145,40 @@ it("once a tool has run it offers to go on, not the whole question again (Q0250)
   expect(s.items.at(-1)).toMatchObject({ again: { text: "lid", begun: true } });
   expect([toGoOn("draw a light"), toGoOn(toGoOn("draw a light")), toGoOn("")]).toEqual(["Go on where you stopped: draw a light", "Go on where you stopped: draw a light", "Go on where you stopped."]);
 });
+
+it("the next AI that a message calls begins under the same question, also for a page that comes back (Qixi Q0450)", () => {
+  const s = createChatStore();
+  let say = (_: ChatEvent) => {};
+  s.connect({}, (f) => ((say = f), () => undefined));
+  s.set([{ kind: "user", text: "compare", called: "Gemini", ai: "own:gemini" }], true);
+  s.queue("later");
+  say({ type: "error", text: "Busy" });
+  const second = { type: "resume", id: "2", question: "compare", called: "Codex", calledAi: "connect:codex", follows: 1, events: [], running: true } satisfies ChatEvent;
+  say(second);
+  // The first one's can be asked again, that one alone; and nothing that waits goes in between.
+  expect(s.items).toMatchObject([{ kind: "user", called: "Gemini" }, { kind: "error", again: { text: "compare", ai: "own:gemini" } }, { kind: "user", follows: true, called: "Codex" }]);
+  expect([s.running, s.takeQueued()]).toEqual([true, undefined]);
+  say({ type: "text", text: "two" });
+  // Told again: it takes its own place.
+  say({ ...second, events: [{ type: "text", text: "two" }] });
+  expect(s.items.map((i) => i.kind)).toEqual(["user", "error", "user", "text"]);
+  say({ type: "done" });
+  expect(s.takeQueued()).toBe("later");
+});
+
+it("a program's answer stands under what it answers, before a question that is being answered; one taken back is a note (Q0490)", () => {
+  const store = createChatStore(), to = { call: "c1", id: "program:k", name: "Codex" }, two = { ...to, call: "c2" };
+  store.set([{ kind: "note", text: "which pin?", to: { ...to, state: "waits" } }, { kind: "note", text: "never mind", to: { ...two, state: "waits" } }, { kind: "user", text: "and R1?" }, { kind: "text", text: "10k", by: "" }], true);
+  store.onEvent({ type: "program", call: "c2", state: "back" });
+  store.onEvent({ type: "program", call: "c1", state: "has" });
+  const answer = { type: "program", call: "c1", state: "answered", answer: { name: "Codex", text: "Pin 3" } } as const;
+  store.onEvent(answer);
+  store.onEvent(answer); // told twice, it stands there once
+  expect(store.items).toEqual([
+    { kind: "note", text: "which pin?", to: { ...to, state: "answered" } }, { kind: "note", text: "never mind" },
+    { kind: "program", text: "Pin 3", name: "Codex", call: "c1", of: "which pin?" }, { kind: "user", text: "and R1?" }, { kind: "text", text: "10k", by: "" },
+  ]);
+  expect(store.running).toBe(true);
+  // Another AI that goes on gets the question to it, not the program's words.
+  expect(goOnWords(store.items)).not.toContain("Pin 3");
+});

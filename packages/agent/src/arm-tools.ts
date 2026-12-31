@@ -35,6 +35,7 @@ export const ARM_TOOLS: ToolDef[] = [{
 
 /** What the arms do in a run, for `liveText`. */
 export const armsText = (s: LiveState): string[] => {
-  const arms = Object.entries(s.parts).filter(([, p]) => p.servo?.arm);
-  return arms.length ? [`Arms: ${arms.map(([ref, p]) => `${ref} turns ${s.assemblies?.find((x) => x.assembly === p.servo!.arm!.assembly)?.title ?? p.servo!.arm!.assembly} (${p.servo!.arm!.joint}), ${p.servo!.arm!.words}`).join("; ")}`, ...(s.events?.length ? ["What happened to them:", ...s.events.map((e) => `  ${e.t.toFixed(2)} s  ${e.ref} ${e.text}`)] : [])] : [];
+  const arms = Object.entries(s.parts).filter(([, p]) => p.servo?.arm), n = (x: number) => `${Math.round(x) || 0}`;
+  const at = (s.assemblies ?? []).flatMap((a) => (a.where ? [`${a.title} is at (${a.where.at.map(n).join(", ")}) mm in its world, its front ${n(Math.abs(a.where.heading)) === "0" ? "along x" : `turned ${n(Math.abs(a.where.heading))}° to the ${a.where.heading > 0 ? "left" : "right"} of x`}, going ${n(a.where.speed)} mm/s.`] : []));
+  return arms.length ? [...at, `Arms: ${arms.map(([ref, p]) => `${ref} turns ${s.assemblies?.find((x) => x.assembly === p.servo!.arm!.assembly)?.title ?? p.servo!.arm!.assembly} (${p.servo!.arm!.joint}), ${p.servo!.arm!.words}`).join("; ")}`, ...(s.events?.length ? ["What happened to them:", ...s.events.map((e) => `  ${e.t.toFixed(2)} s  ${e.ref} ${e.text}`)] : [])] : at;
 };

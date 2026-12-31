@@ -1,0 +1,34 @@
+{
+  "toy-car-wheel-body": {
+    "status": "ok",
+    "volume": 14928.848289859,
+    "area": 4146.902302739,
+    "faces": 4,
+    "edges": 6,
+    "vertices": 4,
+    "bbox": [
+      [
+        -20.0000001,
+        -20.0000001,
+        -1e-7
+      ],
+      [
+        20.0000001,
+        20.0000001,
+        12.0000001
+      ]
+    ],
+    "engine": "occt-wasm: replicad-opencascadejs 1.2.1 (single-threaded), OCCT 8.0",
+    "steps": [
+      {
+        "feature": "toy-car-wheel-pad-1",
+        "status": "ok",
+        "volume": 14928.848289859,
+        "faces": 4,
+        "delta": 14928.848289859
+      }
+    ],
+    "refChanges": [],
+    "unnamed": 0
+  }
+}

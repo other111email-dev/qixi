@@ -1,4 +1,4 @@
-/** What the two adapters (codex.ts, agy.ts) have in common. */
+/** What the adapters (codex.ts, agy.ts, claude.ts) have in common. */
 import { accessSync, closeSync, constants, openSync, readSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import type { ConnectAi, ConnectAiState, ConnectFault, ConnectSaid } from "../../../packages/core/src/connect-protocol.ts";
@@ -10,6 +10,8 @@ export interface Host {
   home: string;
   /** Qixi Connect's own folder. */
   own: string;
+  /** Words for the person at this computer, where the program says what it does. */
+  tell?(says: string): void;
   /** Tests only: also shown inside the wall (the stand-ins are Node scripts), and a script is accepted as the program. */
   standIn?: { reads: string[] };
 }
@@ -26,6 +28,8 @@ export interface Look {
   model?: string;
   /** Set when it may not be started although it is there: why, in words for the person. */
   off?: string;
+  /** Which sign-in it uses, so who is billed, where its program says so. For the person at this computer; never sent. */
+  pays?: string;
 }
 export interface Ask {
   text: string;
@@ -57,8 +61,8 @@ export function isScript(path: string): boolean {
   return b.toString("latin1") === "#!";
 }
 /** The person's own program: where the makers' installers put it first (a service doesn't have the shell's PATH). */
-export function findProgram(name: string, host: Host): { path: string; script: boolean } | undefined {
-  const dirs = [join(host.home, ".local/bin"), ...(host.standIn ? [] : ["/usr/local/bin", "/usr/bin", ...(process.env["PATH"] ?? "").split(":")])];
+export function findProgram(name: string, host: Host, also: readonly string[] = []): { path: string; script: boolean } | undefined {
+  const dirs = [join(host.home, ".local/bin"), ...(host.standIn ? [] : ["/usr/local/bin", "/usr/bin", ...(process.env["PATH"] ?? "").split(":")]), ...also];
   for (const d of dirs) {
     if (!d.startsWith("/")) continue;
     try {

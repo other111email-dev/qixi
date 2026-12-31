@@ -32,6 +32,14 @@ export class DiscordError extends Error {
 }
 /** Nobody knows whether it was done: the line broke, or no answer came. */
 export class DiscordUnsure extends Error {}
+/** It asks to wait for longer than the asker wants to (`Ask.most`): nothing was done. */
+export class DiscordLater extends Error {
+  readonly until: number;
+  constructor(what: string, until: number) {
+    super(`Discord asks to wait ${Math.max(1, Math.ceil((until - Date.now()) / 1000))} s with ${what}`);
+    this.until = until;
+  }
+}
 
 export interface Ask {
   method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
@@ -43,6 +51,8 @@ export interface Ask {
   files?: { name: string; bytes: Uint8Array }[];
   /** With the bot's token; a webhook's and an interaction's address have their own. */
   bot?: boolean;
+  /** The longest, in ms, that a limit may hold it up; over that it is a DiscordLater. */
+  most?: number;
 }
 
 interface Bucket { left: number; until: number }
@@ -69,7 +79,7 @@ export class DiscordRest {
   /** The answer's JSON, undefined for none. Throws DiscordError, or DiscordUnsure for a POST nobody knows the end of. */
   ask<T = unknown>(a: Ask): Promise<T> {
     // The major parameters are in the queue's name: another channel's limit is another one.
-    const major = a.path?.["channel"] ?? a.path?.["webhook"] ?? a.path?.["interaction"] ?? "", key = `${a.method} ${a.route} ${major}`;
+    const major = a.path?.["guild"] ?? a.path?.["channel"] ?? a.path?.["webhook"] ?? a.path?.["interaction"] ?? "", key = `${a.method} ${a.route} ${major}`;
     const run = (this.queues.get(key) ?? Promise.resolve()).then(() => this.now<T>(a, key, major));
     const rest: Promise<unknown> = run.catch(() => undefined).then(() => this.queues.get(key) === rest && this.queues.delete(key));
     this.queues.set(key, rest);
@@ -103,9 +113,14 @@ export class DiscordRest {
       headers["content-type"] = "application/json";
       body = JSON.stringify(a.body);
     }
+    let held = 0;
+    const hold = (ms: number) => {
+      if (a.most !== undefined && ms > 0 && (held += ms) > a.most) throw new DiscordLater(what, Date.now() + ms);
+      return this.wait(ms);
+    };
     for (let tries = 0, waits = 0; ; ) {
       const bucket = this.buckets.get(`${this.bucketOf.get(key) ?? key} ${major}`);
-      await this.wait(Math.max(this.everybodyWaits - Date.now(), bucket && bucket.left <= 0 ? bucket.until - Date.now() : 0));
+      await hold(Math.max(this.everybodyWaits - Date.now(), bucket && bucket.left <= 0 ? bucket.until - Date.now() : 0));
       let r: Response, text: string;
       try {
         r = await fetch(url, { method: a.method, headers, ...(body !== undefined ? { body } : {}), redirect: "error", signal: AbortSignal.any([this.stop.signal, AbortSignal.timeout(TRY_MS)]) });
@@ -130,7 +145,7 @@ export class DiscordRest {
         const s = Number(r.headers.get("retry-after") ?? said["retry_after"]), ms = Math.ceil(Math.min(Math.max(Number.isFinite(s) ? s : 5, 0.05), 3600) * 1000);
         if (said["global"] === true || r.headers.get("x-ratelimit-global") === "true") this.everybodyWaits = Date.now() + ms;
         if (++waits > WAITS) throw new DiscordError(what, 429, 0, "it asks to wait, again and again");
-        await this.wait(ms);
+        await hold(ms);
         continue;
       }
       if (r.status >= 500) {

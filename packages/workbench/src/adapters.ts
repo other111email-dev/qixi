@@ -9,7 +9,8 @@
  * gets `marks` for the drawing on a board; `SlashCommand.run` gets a context; `ChatHost.attachInk` takes the
  * attachments the ink layer made (pictures and words), and `history` entries may carry attachments.
  */
-import type { ChatAgentState, ClaudeCodeMode, PermissionAnswer, RoomAbout, RoomsMethods, TasksMethods } from "@zhinu/core";
+import type { SafetyClient } from "./safety/safety-host.ts";
+import type { AiChoice, ChatAgentState, ClaudeCodeMode, FromProgram, ToProgram, PermissionAnswer, RoomAbout, RoomsMethods, TasksMethods } from "@zhinu/core";
 import type { ChatAttachment, ChatEvent, ChatFocus, ChatList, InkAcross, InkDescription, InkInfo, InkSpace, KbWhiteboard, SavedAttachment, Stroke } from "@zhinu/core";
 import type { DrawTarget } from "./ink/draw-mode.ts";
 import type { ChatItem } from "./chat/chat-store.ts";
@@ -151,13 +152,30 @@ export interface SavedExchange {
   tools?: string[];
   /** Why the answer isn't whole (Qixi Q0250). */
   ended?: string;
+  /** The AI that was called with an @, by its name (Qixi Q0450). */
+  called?: string;
+  /** Which AI that is. */
+  calledAi?: AiChoice; /** How many answered the same message before (Q0450). */ follows?: number;
+  /** A note to oneself: these words, and no question or answer. */
+  note?: string;
+  /** What was kept with the note. */
+  noteAttachments?: SavedAttachment[];
+  /** The note went to a program of the person's own, or is that one's answer (Qixi Q0490). */
+  toProgram?: ToProgram;
+  fromProgram?: FromProgram;
 }
 
 export interface ChatHost {
   /** Whether a model is set up; without one, only slash commands answer. */
   status(): { model?: string; ready: boolean; offline?: boolean };
   /** `focus`: where the person is (D0447), filled in by the chat. `ask`: the page's own name for the question (Qixi Q0250). */
-  send(text: string, attachments: ChatAttachment[], focus?: ChatFocus, ask?: string): Promise<void>;
+  /** `to`: the AI that this message calls (Qixi Q0450); without one it is their chosen one's. */
+  send(text: string, attachments: ChatAttachment[], focus?: ChatFocus, ask?: string, to?: { ai?: AiChoice; called?: string }): Promise<void>;
+  /** A note to oneself, kept in the chat; no AI gets it. Answers with it as saved. */
+  /** `program`: it goes to this program of the person's own, and to no other AI (Qixi Q0490). */
+  note?(text: string, attachments: ChatAttachment[], focus?: ChatFocus, ask?: string, program?: { id: string; called: string }): Promise<SavedExchange>;
+  /** Takes one back that its program hasn't been given. */
+  takeBack?(call: string): Promise<void>;
   /** The connection behind it: the same one is the same conversation, also for a host made anew with the chat's window. */
   connection?: object;
   /** Streamed steps of the answer to this person's question. */
@@ -173,12 +191,15 @@ export interface ChatHost {
   chats?: ChatChatsHost;
   /** Claude Code in the chat (Qixi Q0015): its permission cards and its mode (`chat.permission`, `chat.agent`). */
   agent?: ChatAgentHost;
+  /** Asking before a chat first goes somewhere, reporting and blocking (Qixi Q0420). */
+  safety?: SafetyClient;
   /** Shared rooms (Qixi Q0122), while that add-on is on. */
   rooms?: ChatRoomsHost;
 }
 
 /** The session's shared rooms, and what the app knows of the thing a thread is about. */
 export interface ChatRoomsHost {
+  safety?: SafetyClient;
   call<M extends keyof (RoomsMethods & TasksMethods)>(method: M, params: (RoomsMethods & TasksMethods)[M]["params"]): Promise<(RoomsMethods & TasksMethods)[M]["result"]>;
   /** Something in this room changed. */
   on(fn: (room: string) => void): () => void;

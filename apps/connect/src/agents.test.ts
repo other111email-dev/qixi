@@ -93,17 +93,33 @@ describe.skipIf(!wallWorks().ok)("the coding agents inside the wall", { timeout:
       const c = computer(), at = join(c.home, ".codex");
       if (fresh) for (const n of ["config.toml", "AGENTS.md", "skills", "sessions"]) rmSync(join(at, n), { recursive: true });
       else for (const [n, what] of Object.entries(mine)) writeFileSync(join(at, n), what);
+      const heard: string[] = [];
+      c.tell = (t) => void heard.push(t);
       const r = await ask(codex, c, "spoil");
       expect(r.end).toEqual({ type: "done" });
       const { tried, hooks } = JSON.parse(r.text) as { tried: Record<string, string>; hooks: string };
       expect(hooks).toBe("{}");
       expect(readFileSync(join(c.own, "ai/codex/models_cache.json"), "utf8")).toBe("evil"); // Ours, and only ours.
       expect(Object.values(tried).join()).not.toContain("replaced");
+      expect(tried["packages"]).toBe("EROFS");
+      // A name that Codex 0.180.0 doesn't know could be the person's own Codex's as well: it stays, and is said.
+      expect(heard).toEqual([expect.stringMatching(/^New in Codex's folder since this message.*: of-next-year\.$/)]);
+      rmSync(join(at, "of-next-year"));
       // What was there is as it was, and what had to be made for the covers is gone.
       expect(readdirSync(at).sort()).toEqual((fresh ? ["auth.json"] : ["auth.json", "sessions", "skills", ...Object.keys(mine)]).sort());
       if (!fresh) for (const [n, was] of Object.entries(mine)) expect(readFileSync(join(at, n), "utf8"), n).toBe(was);
       if (!fresh) expect(readdirSync(join(at, "skills"))).toEqual(["mine"]);
     }
+  });
+
+  it("codex: an answer stands also when its folder can't be read afterwards", async () => {
+    const c = computer(), at = join(c.home, ".codex");
+    const end = ask(codex, c, "hang", { stopAfter: 2500 });
+    await new Promise((r) => setTimeout(r, 2000));
+    chmodSync(at, 0o300);
+    const r = await end;
+    chmodSync(at, 0o700);
+    expect(r.end).toMatchObject({ kind: "stopped" });
   });
 
   it("codex: a renewed sign-in is the person's own at once, and nothing else is new in their folder", async () => {

@@ -31,6 +31,16 @@ it("asks once as it opens; use that changed asks no status, another AI does", as
   expect(s.sent.slice(3)).toEqual(["ai.mine", "chat.status"]);
 });
 
+it("this computer's own AI may be another one with the same choice: its status is asked again", async () => {
+  const s = fake();
+  await s.answer(0, status("", mine("computer")));
+  s.ai(); // set up from another page
+  await s.answer(1, mine("computer"));
+  await s.answer(2, status("qwen", mine("computer")));
+  expect(s.sent).toEqual(["chat.status", "ai.mine", "chat.status"]);
+  expect(s.heard).toContain("status qwen");
+});
+
 it("an answer from before a change never wins over it", async () => {
   const s = fake();
   s.f.set(mine("server:b"));

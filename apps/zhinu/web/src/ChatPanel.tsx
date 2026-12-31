@@ -10,14 +10,14 @@ import { useZhinu } from "./context.tsx";
 import { mainLayoutWindow, openWindows } from "./cell-scope.tsx";
 import { pillsInWords } from "./find-pills.ts";
 import { can } from "./role.ts";
-import { boxText, AiChoiceList, ownerPicks, aiName, cantAnswer, CHOOSE, noAiWords, looksOnly, phoneLayout, beginTalk, CameraCapture, Chat, isOwner, useChatAi, useNoSpeech, type ChatItem, deliverRelease, finishTalk, Markdown, MicButton, useClearTalk, plainError, talkAutoSend, ModelSettingsForm, type ShownAttachment, type SlashCommand, touchScreen, useAttachmentSrc, useTalkKey, useVoice, voiceFailed, useWebcam } from "@qixi/workbench";
+import { boxText, TOGETHER, JustAdd, openAccount, ownerPicks, aiName, noteHint, CHOOSE, noAiWords, looksOnly, phoneLayout, beginTalk, CameraCapture, Chat, isOwner, useChatAi, useNoSpeech, type ChatItem, deliverRelease, finishTalk, Markdown, MicButton, useClearTalk, plainError, talkAutoSend, ModelSettingsForm, type ShownAttachment, type SlashCommand, touchScreen, useAttachmentSrc, useTalkKey, useVoice, voiceFailed, useWebcam } from "@qixi/workbench";
 import { EDIT_ACTIONS, type EditAction, type Keymap, type ReleaseCells, releaseCellsFor, showCombo, STEP_CARD_RE, subjectTitle } from "@zhinu/core";
 import { UnitChip } from "./unit/UnitChip.tsx";
 import { cameraUnit, unitCodeOf } from "./unit/chat-scan.ts";
 import { voiceCommand } from "./voice.ts";
 import { amongOthers, GUIDES, guideWalkthrough, REAL_ID } from "@zhinu/core";
 import { playReal } from "./make-real.tsx";
-import { commandName, runChatCommand } from "./chat-commands.ts";
+import { commandName, help, runChatCommand } from "./chat-commands.ts";
 import { type ChatAction, type ChatCard, runUnitCommand, UNIT_COMMANDS, UNIT_HELP } from "./chat-unit-commands.ts";
 import { ChatCardView } from "./chat-cards.tsx";
 import { StepCard } from "./step-card.tsx";
@@ -53,7 +53,7 @@ function welcome(km: Keymap, voice = false, needsModel = false, o: { noAi?: stri
       "",
       "- tap to select · one finger to pan · pinch to zoom",
       "- **＋ Part** · **Wire** · **Label** · **⚠ Check** (electrical rules)",
-      ...(needsModel ? ["", "**To chat with me, first choose a model:** tap **Choose AI** beside the message box. The toolbar works without one."] : o.noAi ? ["", o.noAi] : []),
+      ...(needsModel ? ["", `**To chat with me, first choose a model:** ${phoneLayout() ? "press ☰, then **Your account**" : `click **Model settings** over the message box`}. The toolbar works without one.`] : o.noAi ? ["", o.noAi] : []),
       "",
       "I can also do edits for you: *“add a 10k pull-up on R3”*, *“check the design”*, *“export this to KiCad”*.",
       "",
@@ -68,7 +68,7 @@ function welcome(km: Keymap, voice = false, needsModel = false, o: { noAi?: stri
     "- type **/check** (ready to release?), **/why** (everything known about the selection), **/play** (walkthroughs), **/help**: no model needed (to ask the model something starting with “/”, start with **//**)",
     ...(voice ? [`- 🎤 hold ${k("talk")} and talk: *“rotate”*, *“undo”*, or anything you'd type here`] : []),
     "",
-    ...(needsModel ? ["", "**To chat with me, first choose a model:** click the AI's name under the message box. The keys above work without one."] : o.noAi ? ["", o.noAi] : []),
+    ...(needsModel ? ["", "**To chat with me, first choose a model:** click **Model settings** over the message box. The keys above work without one."] : o.noAi ? ["", o.noAi] : []),
     "",
     "Forgot a key, or want different ones? Just ask: *“how do I draw a wire?”*, *“make wire Ctrl+W”*. I can also do edits for you: *“add a 10k pull-up on R3”*, *“start a new cell called preamp”*, *“export this to KiCad”*.",
     "",
@@ -224,7 +224,9 @@ export function ChatPanel() {
     async run(_args, ctx) {
       const { refs, t } = prep(ctx.typed);
       const project = z.project;
-      if (!project) return { error: "Open a cell first." };
+      const extraHelp = z.has("units") ? UNIT_HELP.filter((l) => z.has("bringup") || !l.includes("/bringup")) : ["- `/usage` how often you used each command (counted on this machine only)"];
+      // What there is to type is also for whoever has no cell open yet.
+      if (!project) return /^\/(help|commands)\b/i.test(t.trim()) ? { text: help(extraHelp) } : { error: "Open a cell first." };
       let systemError: string | undefined;
       const systemProblems = /^\/check/i.test(t.trim()) && z.has("system") && client
         ? await client.call("system.netlist", {}).then((r) => r.netlist.problems, (e: unknown) => ((systemError = plainError(e)), []))
@@ -235,7 +237,6 @@ export function ChatPanel() {
         : undefined;
       // Placed parts on masked points, for /check (D0389).
       const masked = /^\/check/i.test(t.trim()) && client ? await client.call("masks.check", {}).then((r) => r.parts, () => []) : [];
-      const extraHelp = z.has("units") ? UNIT_HELP.filter((l) => z.has("bringup") || !l.includes("/bringup")) : ["- `/usage` how often you used each command (counted on this machine only)"];
       const example = /^\/(play|walkthrough)/i.test(t.trim()) && client ? await client.call("examples.of", {}).then((x) => GUIDES[x.example ?? ""], () => undefined) : undefined;
       // A walkthrough made just before /play: the server's answer above came after it, but `project` is from before the question (batch 51 item 4).
       const now = (/^\/(play|walkthrough)/i.test(t.trim()) && (await z.src.latest())) || project;
@@ -261,6 +262,8 @@ export function ChatPanel() {
   const owner = isOwner(client);
   const picked = mine && mine.choice !== "computer" ? mine : undefined;
   const cfg = owner && !picked ? status?.config : undefined;
+  /** This computer's own AI is all there is to choose: its settings are here. Else "Your account" has which one answers. */
+  const own = owner && (!mine || !ownerPicks(mine));
   const aiReady = picked ? picked.ready : !!cfg && (!!cfg.model || cfg.provider !== "openai-compatible");
   const live = useRef({ commands, status: { ready: false } as { model?: string; ready: boolean } });
   live.current = { commands, status: { ...(cfg?.model ? { model: cfg.model } : {}), ready: aiReady } };
@@ -333,7 +336,7 @@ export function ChatPanel() {
       welcome={welcome(keymap, !!voiceOk?.available, owner && !picked && !!status && !status.config.model && status.config.provider === "openai-compatible", { noAi: noAiWords(mine), looks: looksOnly(client), server: amongOthers(client?.hello.access) })}
       // The tour in this chat (Q0127), once an AI can answer.
       welcomeActions={aiReady ? [{ label: "Show me round", ask: "Start the Qixi tour" } satisfies ChatAction] : []}
-      hideWelcome={owner && settings}
+      hideWelcome={own && settings}
       commandsReady={!!z.project}
       sendRef={sendRef}
       commandRef={commandRef}
@@ -384,7 +387,9 @@ export function ChatPanel() {
           <PhotoWithMarks key={i} client={client} src={photoSrc(all, (it.args as { image: string }).image)!} id={(it.args as { image: string }).image} marks={(it.args as { marks: PhotoMark[] }).marks ?? []} canFile={z.has("units")} />
         ) : undefined
       }
-      model={{ label: who, answers: aiReady, short: ai.short, instead: ai.instead, goOn: ai.goOn, open: settings, onClick: () => setSettings((s) => !s), title: owner ? "The model and the agent's identity in the cell's history. Click for the model settings." : "Which AI answers here. Click to choose." }}
+      ai={ai}
+      settingsHere={own}
+      model={{ label: who, answers: aiReady, open: own && settings, onClick: () => (own ? setSettings((s) => !s) : openAccount("ais")), title: own ? "The model and the agent's identity in the cell's history. Click for the model settings." : "Answers here unless you call another AI with @. Click to pick which one, in Your account." }}
       agentChanges={{ mode: z.prefs.agentEdits ?? "direct", set: (mode) => z.setPrefs({ agentEdits: mode }) }}
       claudeCodeUsual={z.prefs.claudeCodeMode}
       whoseAi={mine?.choice}
@@ -412,9 +417,9 @@ export function ChatPanel() {
         await unitStore.scan(raw, how.scanned ? "wedge" : "typed");
         return [unitSaid()];
       }}
-      aboveList={settings && (!owner ? <AiChoiceList client={client} ai={ai} /> : <>
-        <AiChoiceList client={client} ai={ai} />
-        {(!mine || !ownerPicks(mine)) && <div className="chat-settings">
+      aboveList={own && settings && <>
+        {mine && <JustAdd />}
+        <div className="chat-settings">
           <ModelSettingsForm
             client={client}
             canChange={can(client, "admin")}
@@ -428,8 +433,8 @@ export function ChatPanel() {
             onCancel={() => setSettings(false)}
           />
           <p className="muted">Also in Settings → Chat and models.</p>
-        </div>}
-      </>)}
+        </div>
+      </>}
       belowAttachments={
         <>
           {ask && (
@@ -443,12 +448,12 @@ export function ChatPanel() {
               </div>
             </div>
           )}
-          {camera && <CameraCapture onClose={() => setCamera(false)} onDone={(shots) => void store.addImages(shots, "camera")} onVideo={store.addVideo} onScan={(t, s) => void scanned(t, s, unitLookup)} scanHint={owner ? "A unit's code sets the unit on the bench; anything else goes into your message." : "What it says goes into your message."} />}
+          {camera && <CameraCapture onClose={() => setCamera(false)} fit={TOGETHER - store.pending.length} onDone={(shots) => void store.addImages(shots, "camera")} onVideo={store.addVideo} onScan={(t, s) => void scanned(t, s, unitLookup)} scanHint={owner ? "A unit's code sets the unit on the bench; anything else goes into your message." : "What it says goes into your message."} />}
         </>
       }
       aboveInput={<><RefChips />{noSpeech.note}</>}
       {...(webcam || touchScreen ? { onCamera: () => setCamera(true) } : {})}
-      placeholder={(status || ai.missing !== undefined ? cantAnswer(mine, aiReady, "Commands (/help)") : undefined) ?? "Ask about the cell, or /help…  (Enter to send, Shift+Enter for a new line)"}
+      placeholder={noteHint(ai.calls, "Commands (/help)") ?? "Ask about the cell, or /help…  (Enter to send, Shift+Enter for a new line)"}
       inputExtra={
         <>
           <MicButton onPhone={z.prefs?.phoneMic} state={voice.state} status={voiceOk} dictation={noSpeech.device} talkKeys={keymap.talk.map(showCombo).join("/")} onStart={() => void startVoice()} onFinish={() => void finishVoice()} />

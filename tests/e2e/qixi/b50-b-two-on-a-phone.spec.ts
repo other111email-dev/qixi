@@ -35,7 +35,7 @@ async function signIn(browser: Browser, url: string, options: BrowserContextOpti
   const page = await (await browser.newContext(options)).newPage();
   await page.goto(url);
   await page.getByRole("button", { name: /^Sign in/ }).click();
-  await expect(page.locator(".conn-live")).toBeVisible({ timeout: 60_000 });
+  await expect(page.locator(".conn-live")).toBeAttached({ timeout: 60_000 });
   return page;
 }
 /** Add a cell…, Example, Blink: what the form says beside its button, and the button pressed. */

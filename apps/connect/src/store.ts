@@ -1,7 +1,7 @@
 /** Qixi Connect's own folder: what connects it, readable by this account only. */
 import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { CONNECT_LINK } from "../../../packages/core/src/connect-protocol.ts";
+import { CONNECT_LATER, CONNECT_LINK, type ConnectAi } from "../../../packages/core/src/connect-protocol.ts";
 
 export interface Link {
   qixi: string;
@@ -10,7 +10,11 @@ export interface Link {
   mcp: string;
   person: string;
   level: "edit" | "look";
+  /** Of the AIs that came later (Q0470), those that this Qixi offered last. The others aren't even looked for. */
+  more?: ConnectAi[];
 }
+/** Of what a Qixi says, only what is known here. */
+export const laterOnes = (more: unknown): ConnectAi[] => CONNECT_LATER.filter((a) => Array.isArray(more) && more.includes(a));
 
 export function ownFolder(): string {
   const config = process.env["XDG_CONFIG_HOME"];
@@ -61,6 +65,18 @@ export function forgetLink(dir: string, link: string): void {
 export function loadLink(dir: string): Link | undefined {
   const l = read(dir, "link.json") as Link | undefined;
   return l && CONNECT_LINK.test(l.link) && typeof l.key === "string" && l.key && sameQixi(l.qixi, l.mcp) ? l : undefined;
+}
+
+/**
+ * The later AIs that the person said yes to at this computer, for the Qixi at this address: a server alone can't have one started (Q0470).
+ * In a file of its own, so that a yes in a terminal reaches the one that runs. Codex needs none: the question at pairing names it.
+ */
+export function saidYes(dir: string, qixi: string, ai: ConnectAi): boolean {
+  const y = read(dir, "yes.json") as Partial<Record<string, unknown>> | undefined, to = y && typeof y === "object" && Object.hasOwn(y, qixi) ? y[qixi] : undefined;
+  return !CONNECT_LATER.includes(ai) || (Array.isArray(to) && to.includes(ai));
+}
+export function sayYes(dir: string, qixi: string, ai: ConnectAi): void {
+  if (!saidYes(dir, qixi, ai)) write(dir, "yes.json", { ...(read(dir, "yes.json") as object | undefined), [qixi]: [...CONNECT_LATER.filter((a) => saidYes(dir, qixi, a)), ai] });
 }
 
 /**

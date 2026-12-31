@@ -147,6 +147,8 @@ export interface ConnectMine {
   has: boolean;
   /** It asked for work within the last moments. */
   connected: boolean;
+  /** Claude Code too is offered to them that way (Q0470). */
+  claude?: true;
   /** What is on it, as it last said. */
   ais: { ai: ConnectAi; state: ConnectAiState; model?: string }[];
   /** Of each computer that is there now, by its program's id: what is on it. */

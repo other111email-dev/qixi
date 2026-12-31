@@ -17,8 +17,9 @@
  */
 import type { MotionModel, TouchPiece } from "./motion-model.ts";
 import { MOTOR_FREE, motionXml } from "./motion-model.ts";
-import type { Vec3 } from "./format.ts";
-import { applyPoint, dot } from "./geom.ts";
+import { FLOOR, ground, isWorlds, lowest, sides, wheelShape } from "./motion-world.ts";
+import type { Transform, Vec3 } from "./format.ts";
+import { applyDir, applyPoint, dot, len, sub } from "./geom.ts";
 import { GRAVITY } from "./strength-fem.ts";
 import { courseAt, effortUnit, MOTION_FPS, MOTION_STEP, type MotionCourse, type MotionResult, type MotionTrack, unitOf } from "./motion.ts";
 
@@ -86,10 +87,12 @@ const BRAKE = 0.7;
 export class MotionSim {
   readonly model: MotionModel;
   readonly dt: number;
+  /** What touches, as the engine has it. */
+  readonly pieces: readonly TouchPiece[];
   time = 0;
   private readonly mj: MotionEngine;
-  private readonly m: any;
-  private readonly d: any;
+  readonly m: any;
+  readonly d: any;
   private readonly joints = new Map<string, Joint>();
   private readonly motors = new Map<string, Motor>();
   private readonly bodies: number[];
@@ -102,6 +105,7 @@ export class MotionSim {
     this.mj = mj;
     this.model = model;
     this.dt = step;
+    pieces = this.pieces = this.wheels(pieces);
     try { this.m = mj.MjModel.from_xml_string(motionXml(model, step, pieces)); } catch (e) { throw new Error(`the motion engine can't take this assembly: ${(e as Error).message ?? String(e)}`); }
     this.d = new mj.MjData(this.m);
     // Bodies come out in the order the text nests them: depth first.
@@ -118,9 +122,58 @@ export class MotionSim {
     this.partOfGeom = [];
     // Geoms come body by body, each in the pieces' own order.
     const geoms = (body: number) => pieces.filter((p) => this.bodies[model.groupOf[p.part]!] === body).map((p) => p.part);
+    if (model.setup.floor) this.partOfGeom.push(FLOOR);
     for (let b = 0; b <= order.length; b++) this.partOfGeom.push(...geoms(b));
+    this.stand(pieces);
     for (const x of model.setup.motors) this.follow(x.joint, x.drive, x.value, x.limit, x.top);
     mj.mj_forward(this.m, this.d);
+  }
+  /** Surfaces taken as cylinders: across and wide (mm). */
+  readonly round: { part: string; across: number; wide: number }[] = [];
+  /** Wheels, as cylinders (motion-world.ts). */
+  private wheels(pieces: readonly TouchPiece[]): TouchPiece[] {
+    if (!this.model.setup.surfaces.length && !this.model.setup.world) return [...pieces];
+    return [...new Set(pieces.map((p) => p.part))].flatMap((part) => {
+      const own = pieces.filter((p) => p.part === part), one = own.length === 1 && own[0]!.round !== undefined ? own[0]! : wheelShape(this.model, part, own.flatMap((p) => p.points));
+      if (!one) return own;
+      const [a, b] = [one.points.slice(0, 3) as Vec3, one.points.slice(3, 6) as Vec3];
+      this.round.push({ part, across: 2 * one.round!, wide: len(sub(b, a)) });
+      return [one];
+    });
+  }
+  /** In a world: up or down to where its lowest point, as it touches, is at the height asked for. */
+  private stand(pieces: readonly TouchPiece[]): void {
+    const { model: m, mj } = this, own = pieces.filter((p) => !isWorlds(p.part));
+    if (!m.stand || !own.length) return;
+    const { up } = sides(m)!, by = dot(m.setup.world!.at, m.up!) - dot(m.stand.translate, m.up!) - Math.min(...own.map((p) => lowest(p, up)));
+    m.groups.forEach((g, i) => { if (!g.loose || g.parts.some(isWorlds)) return; const at = this.m.jnt_qposadr[mj.mj_name2id(this.m, JOINT, `free${i}`)] as number; up.forEach((x, k) => { this.d.qpos[at + k] += x * by * 1e-3; }); });
+  }
+  /** In the world: its middle of mass (mm), which way its front looks (°), its speed over the ground (mm/s). Call `moves()` first. */
+  whereabouts(): { at: Vec3; heading: number; speed: number } {
+    const m = this.model, c = this.whereIs(m.body), { x, y } = ground(m.up!), f = applyDir(m.stand!, applyDir(c.move, sides(m)!.front)), v = applyDir(m.stand!, c.velocity);
+    return { at: applyPoint(m.stand!, c.at), heading: Math.atan2(dot(f, y), dot(f, x)) / DEG, speed: Math.hypot(dot(v, x), dot(v, y)) };
+  }
+  private called(x: string): string { return x === FLOOR ? "the floor" : this.model.names[x]!; }
+  /** A group nothing holds: how it has moved, its middle of mass (mm) and that one's speed (mm/s). Call `moves()` first. */
+  whereIs(group: number): { move: Transform; at: Vec3; velocity: Vec3 } {
+    const b = this.bodies[group]!, { xpos, xquat, qvel } = this.d, at = this.model.groups[group]!.mass!.centre, dof = this.m.jnt_dofadr[this.mj.mj_name2id(this.m, JOINT, `free${group}`)] as number;
+    const move: Transform = { translate: [xpos[3 * b] * 1e3, xpos[3 * b + 1] * 1e3, xpos[3 * b + 2] * 1e3], rotate: [xquat[4 * b + 1], xquat[4 * b + 2], xquat[4 * b + 3], xquat[4 * b]] };
+    // A free joint's speed is its zero's, and its turning is in its own directions.
+    const c = applyDir(move, at), w = applyDir(move, [qvel[dof + 3], qvel[dof + 4], qvel[dof + 5]]);
+    return { move, at: applyPoint(move, at.map((x) => x * 1e3) as Vec3), velocity: [qvel[dof] + w[1] * c[2] - w[2] * c[1], qvel[dof + 1] + w[2] * c[0] - w[0] * c[2], qvel[dof + 2] + w[0] * c[1] - w[1] * c[0]].map((x) => x * 1e3) as Vec3 };
+  }
+  /** The parts that touch this group, or what it carries, now; not the endless floor, nor a still part under it that a wheel stands on. */
+  touchedBy(group: number): string[] {
+    const mine = (p: string) => { for (let i = p === FLOOR ? -1 : this.model.groupOf[p]!; i >= 0; i = this.model.groups[i]!.parent) if (i === group) return true; return false; };
+    const out = new Set<string>(), cs = this.d.contact, down = this.model.setup.gravity, up = down && Math.hypot(...down);
+    for (let i = 0; i < (this.d.ncon as number); i++) {
+      const c = cs.get(i), a = this.partOfGeom[c.geom1]!, b = this.partOfGeom[c.geom2]!, other = mine(a) ? b : a;
+      const level = up ? Math.abs(dot([c.frame[0], c.frame[1], c.frame[2]], down) / up) : 0;
+      if (mine(a) !== mine(b) && other !== FLOOR && !(level > STANDS && this.model.groups[this.model.groupOf[other]!]!.still)) out.add(other);
+      c.delete?.();
+    }
+    cs.delete?.();
+    return [...out];
   }
   private readonly pairOf: Map<number, readonly [string, string]>;
   private readonly partOfGeom: string[];
@@ -311,7 +364,7 @@ export class MotionSim {
     const cs = this.d.contact;
     for (let i = 0; i < (this.d.ncon as number); i++) {
       const c = cs.get(i), mm = -c.dist * 1e3;
-      if (mm > (worst?.mm ?? OVERLAP)) worst = { a: this.model.names[this.partOfGeom[c.geom1]!]!, b: this.model.names[this.partOfGeom[c.geom2]!]!, mm };
+      if (mm > (worst?.mm ?? OVERLAP)) worst = { a: this.called(this.partOfGeom[c.geom1]!), b: this.called(this.partOfGeom[c.geom2]!), mm };
       c.delete?.();
     }
     cs.delete?.();
@@ -341,6 +394,8 @@ export class MotionSim {
   }
 }
 
+/** A choice: how level (cosine) a still surface is that something stands on, not runs into: up to 45°. */
+const STANDS = 0.707;
 /** FITTED: how far (mm) two touching parts may stand inside each other at the start: more than drawing and rounding give. */
 const OVERLAP = 0.1;
 
@@ -363,6 +418,8 @@ function once(mj: MotionEngine, model: MotionModel, step: number, o: RunOptions,
     const every = Math.max(1, Math.round(1 / MOTION_FPS / step)), fps = 1 / (every * step), count = Math.max(2, Math.round(o.seconds * fps) + 1);
     const ids = sim.jointIds(), moving = model.groups.map((g, i) => ({ g, i })).filter((x) => !x.g.still);
     const groups = moving.map((x) => ({ parts: x.g.parts, moves: [] as number[] }));
+    let end: ReturnType<MotionSim["whereabouts"]> | undefined;
+    const deepest = { a: "", b: "", mm: 0, at: 0 };
     const values: Record<string, number[]> = {}, peaks: Record<string, Peak> = {}, energy: { still: number; moving: number }[] = [];
     const sums: Record<string, number> = {}, limited: Record<string, number> = {}, past: Record<string, Over> = {}, inside: Record<string, Over> = {};
     const over = (all: Record<string, Over>, id: string, by: number) => {
@@ -426,7 +483,9 @@ function once(mj: MotionEngine, model: MotionModel, step: number, o: RunOptions,
         model.setup.touch.forEach((t, k) => over(inside, t.id, sim.deepest.get(k) ?? 0));
       }
     };
+    const seen = () => { if (!model.stand) return; sim.moves(); const w = sim.whereabouts(); saw("@world/x/position", w.at[0]); saw("@world/y/position", w.at[1]); saw("@world/z/position", w.at[2]); saw("@world/ground/speed", w.speed); };
     look(false);
+    seen();
     for (let f = 0; f < count; f++) {
       for (const id of ids) {
         const r = sim.read(id);
@@ -437,7 +496,9 @@ function once(mj: MotionEngine, model: MotionModel, step: number, o: RunOptions,
       const m = sim.moves();
       moving.forEach((x, k) => groups[k]!.moves.push(...m[x.i]!.map((v) => Number(v.toPrecision(9)))));
       energy.push(sim.energy());
-      if (f < count - 1) for (let i = 0; i < every; i++) { sim.step(); look(true); }
+      if (model.stand) { const w = sim.whereabouts(); end = w; for (const [id, v] of [["x/position", w.at[0]], ["y/position", w.at[1]], ["z/position", w.at[2]], ["ground/speed", w.speed]] as const) (values[`@world/${id}`] ??= []).push(v); }
+      if (model.setup.surfaces.length || model.setup.world) { const d = sim.overlap(); if (d && d.mm > deepest.mm) Object.assign(deepest, d, { at: sim.time }); }
+      if (f < count - 1) for (let i = 0; i < every; i++) { sim.step(); look(true); if (i === every - 1) seen(); }
       if (o.patience && o.now && o.now() - t0 > o.patience) throw new Error(`the run took longer than ${Math.round(o.patience / 1000)} s and was stopped at ${sim.time.toFixed(2)} s: make it shorter, or the step longer`);
       o.onProgress?.(share[0] + ((share[1] - share[0]) * f) / count);
     }
@@ -447,7 +508,7 @@ function once(mj: MotionEngine, model: MotionModel, step: number, o: RunOptions,
     for (const t of model.setup.touch) least(t.id, "touch", sim.lighter(t.a, t.b));
     // The first frame has no force of its own, so it takes the next one's.
     for (const [k, v] of Object.entries(values)) if (isForce(k)) v[0] = v[1]!;
-    return { groups, moving, values, peaks, broad, nothing, energy, fps, count, limited, past, inside, swings, steps: (count - 1) * every };
+    return { groups, moving, values, peaks, broad, nothing, energy, fps, count, limited, past, inside, swings, steps: (count - 1) * every, deepest, round: sim.round, end };
   } finally { sim.close(); }
 }
 
@@ -519,6 +580,14 @@ export function runModel(mj: MotionEngine, model: MotionModel, o: RunOptions): O
     if (j.kind === "turn" && turn > 90) notes.push(`${j.label} turns up to ${r3(turn)}° from one picture to the next, so playing it can't show how it turns.`);
   }
   for (const m of endless) if (m.drive === "speed" || typeof m.value !== "number") notes.push(`The motor on ${nameOf(m.joint)} changes speed at once, which would take an endless torque for a moment. How much a real one gives there isn't told by this run: give its limit.`);
+  if (fine.end) {
+    const name = model.names[model.groups[model.body]!.parts[0]!]!, e = fine.end;
+    for (const [k, w] of [["x", "along x in the world"], ["y", "along y in the world"], ["z", "along z in the world"]] as const) track(`@world/${k}/position`, `${name} ${w}`, "position", "mm");
+    track("@world/ground/speed", `${name} over the ground`, "speed", "mm/s");
+    notes.push(`In the world its middle of mass ends at (${e.at.map((x) => Math.round(x)).join(", ")}) mm, its front looking to ${Math.round(e.heading)}°.`);
+  }
+  if (fine.round.length) notes.push(`Taken as true cylinders where they touch, since they are round about the joint they turn on: ${fine.round.map((x) => `${model.names[x.part]} (${r3(x.across)} mm across, ${r3(x.wide)} mm wide)`).join(", ")}.`);
+  if (fine.deepest.mm > GIVES) notes.push(`${fine.deepest.a} and ${fine.deepest.b} stood ${r3(fine.deepest.mm)} mm inside each other at ${r3(fine.deepest.at)} s: touching gives a little here, more the harder they hit or push.`);
   s.touch.forEach((t) => track(`${t.id}/touch`, `${model.names[t.a]} on ${model.names[t.b]}`, "touch", "N"));
 
   // How far the coarser run was from the kept one, at the same times.
@@ -542,7 +611,7 @@ export function runModel(mj: MotionEngine, model: MotionModel, o: RunOptions): O
   if (check && agree !== undefined) check.forces = agree;
 
   let energy: MotionResult["energy"];
-  if (!s.motors.length && !s.dampers.length && !s.touch.length && !dofs.some((d) => d.range)) {
+  if (!s.motors.length && !s.dampers.length && !s.touch.length && !s.surfaces.length && !s.world && !dofs.some((d) => d.range)) {
     const total = fine.energy.map((e) => e.still + e.moving), swing = Math.max(...fine.energy.map((e) => e.moving));
     if (swing > 0) energy = { off: (Math.max(...total) - Math.min(...total)) / swing };
   }
