@@ -444,7 +444,7 @@ esp32_tools() {
   if ! { mkdir "$work" && own -h qixi-build:qixi-build "$work" && pins "$list" | as qixi-build HOME="$BUILD/home" timeout 14400 bash -euc '
     cd "$1"
     while IFS=$(printf "\t") read -r into address _ sum; do
-      curl -fsSL --proto =https --proto-redir =https --retry 3 --speed-limit 1 --speed-time 300 -o archive "$address" </dev/null
+      curl -fsSL --proto =https --proto-redir =https --retry 3 --speed-limit 1 --speed-time 300 --max-filesize 500000000 -o archive "$address" </dev/null
       echo "$sum  archive" | sha256sum -c - || { echo "${address##*/} is not the file that Qixi names"; exit 1; }
       mkdir -p "out/$into"
       case "$address" in
@@ -1972,7 +1972,7 @@ cmd_arduino() {
   [ -f "$v/server-arduino.tsv" ] || die "this version knows nothing of the Arduino tools: update Qixi first"
   case "${1:-}" in
     --no-esp32) no_esp32; return ;;
-    --esp32) [ -f "$v/server-esp32.tsv" ] || die "this version knows nothing of the ESP32's tools: update Qixi first"; want_esp32 ;;
+    --esp32) [ -f "$v/server-esp32.tsv" ] || die "this version knows nothing of the ESP32's tools: update Qixi first, in its source folder and with that version's own script: sudo ./scripts/server-setup.sh update --from \"\$PWD\""; want_esp32 ;;
     *) rm -f -- "$NO_ARDUINO" "$ARDUINO_FAILS" ;;
   esac
   mkdir -p "$BUILD/home"; own -h qixi-build:qixi-build "$BUILD/home"
