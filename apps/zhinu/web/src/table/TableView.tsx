@@ -118,7 +118,7 @@ export function download(name: string, text: string, type = "text/csv") {
   URL.revokeObjectURL(a.href);
 }
 
-async function copyText(text: string): Promise<boolean> {
+export async function copyText(text: string): Promise<boolean> {
   try {
     await navigator.clipboard.writeText(text);
     return true;
@@ -337,7 +337,7 @@ export function TableView(p: TableViewProps) {
     <>
       {p.top}
       <div className="wb-bar tv-bar">
-        {!p.noFilter && <input className="tv-filter" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Filter rows" aria-label="Filter rows" />}
+        {!p.noFilter && <input data-kept className="tv-filter" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Filter rows" aria-label="Filter rows" />}
         <span className="muted">{p.total !== undefined && p.total > table.rows.length ? `${rows.length} shown of ${p.total} rows` : `${rows.length} of ${table.rows.length} rows`}{selected.length > 1 ? `, ${selected.length} selected` : ""}</span>
         <span className="tv-chooser">
           <button className="mini" aria-expanded={chooser} onClick={() => setChooser(!chooser)} title="Choose the columns shown (remembered for this kind of table)">Columns</button>

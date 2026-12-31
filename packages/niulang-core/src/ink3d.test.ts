@@ -8,6 +8,7 @@ import type { StepMesh } from "./faces.ts";
 import type { Vec3 } from "./format.ts";
 import { cameraRay, type DrawCamera, type Px, projectPoint } from "./draw.ts";
 import { boxBody } from "./draw-testset.ts";
+import { followWorld } from "./ink3d-anchor.ts";
 import { embedInk, embedStroke, hitWithNormal, type InkBody, inkWorldWords, MAX_CAST, screenCircle } from "./ink3d.ts";
 
 const SIZE: [number, number] = [800, 600];
@@ -207,5 +208,180 @@ describe("ink in 3D: off the part, and ambiguous", () => {
     expect(dist(w.points[0]!, path[0]!)).toBeLessThan(0.01);
     expect(dist(w.points.at(-1)!, path.at(-1)!)).toBeLessThan(0.01);
     expect(ms, `${ms} ms of CPU`).toBeLessThan(1500);
+  });
+});
+
+// Qixi Q0088 (batch 50 item 6). Ben, 2026-12-26: "Sometimes i might draw circle that doesn't start touching part. So
+// instead, have any stroke that starts on 3d window be 3d." Each circle is looked at in the model: it must still be one
+// flat loop round what it was drawn round, and be where it was drawn through its own camera.
+describe("ink in 3D: a circle that starts beside the part (Q0088)", () => {
+  const box = boxBody("box", [-30, -20, 0], [30, 20, 10]);
+  /** Drawn from the left of its middle, as a person draws, a little unsteady. */
+  const drawn = (c: Px, r: number): Px[] => Array.from({ length: 41 }, (_, i) => {
+    const a = Math.PI + (i / 40) * 2 * Math.PI;
+    return { x: c.x + r * Math.cos(a) + 1.2 * Math.sin(i * 1.7), y: c.y + r * Math.sin(a) + Math.cos(i * 2.3) };
+  });
+  const whereDrawn = (points: readonly (readonly number[])[], pts: Px[], cam = CAM) => {
+    for (const [i, p] of points.entries()) {
+      const q = px(p as Vec3, cam);
+      expect(Math.hypot(q.x - pts[i]!.x, q.y - pts[i]!.y)).toBeLessThan(0.1);
+    }
+  };
+  /** Every point on the plane z = 10 (the top face's), and the loop holds the point it was drawn round. */
+  const onTopRound = (points: readonly (readonly number[])[], round: Vec3) => {
+    for (const p of points) expect(p[2]).toBeCloseTo(10, 2);
+    const angles = points.map((p) => Math.atan2(p[1]! - round[1], p[0]! - round[0]));
+    let turn = 0;
+    for (let i = 1; i < angles.length; i++) turn += Math.atan2(Math.sin(angles[i]! - angles[i - 1]!), Math.cos(angles[i]! - angles[i - 1]!));
+    expect(Math.abs(turn)).toBeGreaterThan(5.5);
+  };
+
+  it("round part of an edge, half off the part: lies whole on the face's plane, past its edge", () => {
+    const pts = drawn(px([15, 20, 10]), 40);
+    const w = embedStroke("e1", pts, CAM, SIZE, [box]);
+    expect(w.kind).toBe("surface");
+    expect(w.words).toMatch(/^a loop on the plane of Top face, running past its edge/);
+    onTopRound(w.points, [15, 20, 10]);
+    whereDrawn(w.points, pts);
+    // It follows that face when the part changes.
+    expect(w.anchors).toHaveLength(1);
+  });
+  it("just over an edge: no bit of it bends up where it misses the part", () => {
+    const w = embedStroke("e2", drawn(px([13, 13, 10]), 40), CAM, SIZE, [box]);
+    expect(w.kind).toBe("surface");
+    onTopRound(w.points, [13, 13, 10]);
+  });
+  it("over the front edge, as much on one face as on the other: not folded, hung at the edge", () => {
+    const pts = drawn(px([15, -20, 10]), 40);
+    const w = embedStroke("e3", pts, CAM, SIZE, [box]);
+    expect(w.kind).toBe("hung");
+    expect(w.words).toMatch(/^a loop round part of what is seen, hung at the depth/);
+    whereDrawn(w.points, pts);
+    // The plane goes through the part there, not in front of or behind it.
+    expect(dist(w.plane!.origin, CAM.position)).toBeLessThan(dist([15, 0, 10], CAM.position) + 2);
+    const mid = w.points.reduce<Vec3>((s, p) => [s[0] + p[0]! / w.points.length, s[1] + p[1]! / w.points.length, s[2] + p[2]! / w.points.length], [0, 0, 0]);
+    expect(dist(mid, [15, -20, 10])).toBeLessThan(6);
+  });
+  it("round a corner: a marker on it, or, wide, a loop round it", () => {
+    const small = embedStroke("k1", drawn(px([-30, 20, 10]), 45), CAM, SIZE, [box]);
+    expect(small).toMatchObject({ kind: "marker", marker: { at: [-30, 20, 10], what: "corner" } });
+    onTopRound(small.points, [-30, 20, 10]);
+    const wide = embedStroke("k2", drawn(px([30, -20, 10]), 95), CAM, SIZE, [box]);
+    expect(wide.kind).toBe("surface");
+    onTopRound(wide.points, [30, -20, 10]);
+  });
+  it("round a whole body, big or small on screen: goes round the body, and is no mark on one of its corners", () => {
+    const pts = drawn(px([0, 0, 5]), 275);
+    const w = embedStroke("b1", pts, CAM, SIZE, [box]);
+    expect(w.words).toMatch(/^a loop round the whole body box, on the plane of Top face, its middle at \(/);
+    onTopRound(w.points, [0, 0, 10]);
+    const far: DrawCamera = { ...CAM, position: [240, -420, 540] };
+    const small = embedStroke("b2", drawn(px([0, 0, 5], far), 60), far, SIZE, [box]);
+    expect(small.kind).toBe("surface");
+    expect(small.words).toContain("round the whole body box");
+    // Seen from low down a flat box's faces take no more of it: hung at its middle.
+    const under: DrawCamera = { position: [120, -120, 20], target: [0, 0, 5], up: [0, 0, 1], fov: 40 };
+    const uw = embedStroke("b4", drawn(px([0, 0, 5], under), 215), under, SIZE, [box]);
+    expect(uw).toMatchObject({ kind: "hung" });
+    expect(uw.words).toMatch(/^a loop round the whole body box, hung at the middle of it/);
+    // Seen from a cube's edge no face has most of it: hung at the body's middle.
+    const low: DrawCamera = { position: [120, -120, 25], target: [0, 0, 15], up: [0, 0, 1], fov: 40 };
+    const cube = boxBody("cube", [-15, -15, 0], [15, 15, 30]);
+    const lw = embedStroke("b3", drawn(px([0, 0, 15], low), 150), low, SIZE, [cube]);
+    expect(lw).toMatchObject({ kind: "hung" });
+    expect(lw.words).toMatch(/^a loop round the whole body cube, hung at the middle of it, facing .*, its middle at \(/);
+    for (const [a, v] of [0, 0, 15].entries()) expect(lw.points.reduce((t, p) => t + p[a]!, 0) / lw.points.length).toBeCloseTo(v, -1);
+  });
+  it("on a round side it hardly bends over, it stays on the part; in empty space it hangs; round a hole it is a ring", () => {
+    // A Ø60 rod along Z.
+    const n = 64, pos: number[] = [], idx: number[] = [];
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * 2 * Math.PI, b = ((i + 1) / n) * 2 * Math.PI, k = pos.length / 3;
+      for (const [t, z] of [[a, -40], [b, -40], [b, 40], [a, 40]] as const) pos.push(30 * Math.cos(t), 30 * Math.sin(t), z);
+      idx.push(k, k + 1, k + 2, k, k + 2, k + 3);
+    }
+    const rod: InkBody = { id: "rod", meshes: [{ attributes: { position: { array: pos } }, index: { array: idx }, brep_faces: [{ first: 0, last: 2 * n - 1 }] }] };
+    const side: DrawCamera = { position: [0, -150, 0], target: [0, 0, 0], up: [0, 0, 1], fov: 40 };
+    const r = embedStroke("r1", drawn({ x: 400, y: 300 }, 40), side, SIZE, [rod]);
+    expect(r.kind).toBe("surface");
+    for (const p of r.points) expect(Math.hypot(p[0]!, p[1]!)).toBeCloseTo(30, 0);
+    expect(embedStroke("s1", drawn({ x: 90, y: 80 }, 40), CAM, SIZE, [box]).kind).toBe("hung");
+    expect(embedStroke("h1", drawn(px([0, 0, 10]), 45), CAM, SIZE, [plate]).kind).toBe("ring");
+  });
+  // The review of the first cut (docs/batch-50-reports/review-6.md), findings 1, 2, 5 and 6.
+  it("round a small part in front of a plate: goes round that part, not on the plate behind it, and says which", () => {
+    const base = boxBody("plate", [-100, -100, -5], [100, 100, 0]);
+    const cam: DrawCamera = { position: [0, -120, 260], target: [0, 0, 0], up: [0, 0, 1], fov: 40 };
+    for (const [z, r] of [[0, 45], [30, 45], [60, 45], [30, 90]] as const) {
+      const part = boxBody("sensor", [-4, -4, z], [4, 4, z + 8]);
+      const pts = drawn(px([0, 0, z + 4], cam), r);
+      const w = embedStroke("p1", pts, cam, SIZE, [base, part]);
+      expect(w.words, `${z} mm above`).toContain("round the whole body sensor");
+      whereDrawn(w.points, pts, cam);
+      const mid = [0, 1, 2].map((a) => (Math.min(...w.points.map((p) => p[a]!)) + Math.max(...w.points.map((p) => p[a]!))) / 2);
+      expect(dist(mid, [0, 0, z + 4]), `${z} mm above`).toBeLessThan(8);
+      // It follows the part it goes round.
+      expect(w.anchors!.map((a) => a.body)).toEqual(["sensor"]);
+      const up = followWorld(w, [base, boxBody("sensor", [-4, -4, z + 20], [4, 4, z + 28])]);
+      expect(up.changed).toBe(true);
+      expect(up.world.points[0]![2]! - w.points[0]![2]!).toBeCloseTo(20, 2);
+      if (w.plane) expect(up.world.plane!.origin[2]! - w.plane.origin[2]!).toBeCloseTo(20, 2);
+    }
+  });
+  it("round a part standing on a plate: stays on the plate when the part gets taller, and goes with the part when it moves", () => {
+    const base = boxBody("plate", [-100, -100, -5], [100, 100, 0]), cam: DrawCamera = { position: [0, -120, 260], target: [0, 0, 0], up: [0, 0, 1], fov: 40 };
+    const w = embedStroke("p2", drawn(px([0, 0, 4], cam), 45), cam, SIZE, [base, boxBody("part", [-4, -4, 0], [4, 4, 8])]);
+    expect(w.words).toMatch(/round the whole body part, on the plane of Top face/);
+    const taller = followWorld(w, [base, boxBody("part", [-4, -4, 0], [4, 4, 12])]).world;
+    for (const p of taller.points) expect(p[2]).toBeCloseTo(0, 2);
+    const moved = followWorld(w, [base, boxBody("part", [16, -4, 0], [24, 4, 8])]).world;
+    for (const [i, p] of moved.points.entries()) expect(p[0]! - w.points[i]![0]!).toBeCloseTo(20, 2);
+  });
+  it("round many parts, most of them hidden: the rays cast don't grow with the parts", () => {
+    // 600 blocks, 200 across the top of two layers under them. Each ray asks each body for its meshes: counted on one.
+    const all = Array.from({ length: 600 }, (_, i) => { const x = (i % 20) * 3 - 30, y = (Math.floor(i / 20) % 10) * 3 - 15, z = -3 * Math.floor(i / 200); return boxBody(`b${i}`, [x, y, z], [x + 2.9, y + 2.9, z + 2.9]); });
+    let asked = 0;
+    const { meshes, ...rest } = all[0]!;
+    all[0] = Object.defineProperty({ ...rest } as (typeof all)[0], "meshes", { enumerable: true, get: () => (asked++, meshes) });
+    const w = embedStroke("m1", drawn(px([0, 0, 0]), 225), CAM, SIZE, all);
+    expect(w.words).toMatch(/^a loop round \d+ whole bodies/);
+    expect(asked).toBeGreaterThan(200);
+    expect(asked).toBeLessThan(600);
+  });
+  it("a body the camera can't see decides nothing: a corner with a screw behind it is a mark on the corner", () => {
+    const housing = boxBody("housing", [-30, -20, -30], [30, 20, 10]), screw = boxBody("screw", [16.5, -8.5, -3.5], [19.5, -5.5, -0.5]);
+    for (const r of [45, 70]) {
+      const pts = drawn(px([30, -20, 10]), r);
+      const w = embedStroke("c1", pts, CAM, SIZE, [housing, screw]);
+      expect(w).toMatchObject({ kind: "marker", marker: { at: [30, -20, 10], what: "corner" } });
+      expect(w).toEqual(embedStroke("c1", pts, CAM, SIZE, [housing]));
+    }
+  });
+  it("over the edge of a plate, near a lower corner seen past it: on the plate's top, not at that corner behind it", () => {
+    const plate2 = boxBody("plate", [-30, -25, 0], [30, 25, 8]), cam: DrawCamera = { position: [55, -115, 130], target: [0, 0, 10], up: [0, 0, 1], fov: 40 }, size: [number, number] = [860, 700];
+    const w = embedStroke("m1", drawn(projectPoint(cam, size, [30, 8, 8])!, 60), cam, size, [plate2]);
+    for (const p of w.points) expect(p[2]).toBeCloseTo(8, 2);
+    expect(w.words).toMatch(/^a mark on the edge middle \(30, 0, 8\)|^a loop on the plane of Top face/);
+  });
+  it("its words say where it is after the part changed", () => {
+    const w = embedStroke("e1", drawn(px([15, 20, 10]), 40), CAM, SIZE, [box]);
+    expect(w.words).toMatch(/, 10\)$/);
+    const now = followWorld(w, [boxBody("box", [-30, -20, 0], [30, 20, 14])]).world;
+    for (const p of now.points) expect(p[2]).toBeCloseTo(14, 2);
+    expect(now.words).toMatch(/^a loop on the plane of Top face.*, 14\)$/);
+    expect(now.words.match(/\(/g)).toHaveLength(1);
+  });
+  it("a line over an edge and back is no loop: it lies on both faces, as before", () => {
+    const path: Vec3[] = [...Array.from({ length: 12 }, (_, i): Vec3 => [5, -12 - (8 * i) / 11, 10]), ...Array.from({ length: 12 }, (_, i): Vec3 => [5, -20, 10 - (8 * i) / 11])];
+    const there = path.map((p) => px(p));
+    const w = embedStroke("t1", [...there, ...there.map((p) => ({ x: p.x + 1.5, y: p.y })).reverse()], CAM, SIZE, [box]);
+    expect(w.kind).toBe("surface");
+    expect(w.words).toContain("across 2 faces");
+  });
+  it("a line across an edge is read as before (only closed loops changed)", () => {
+    const on = px([0, -20, 10]);
+    const w = embedStroke("l1", Array.from({ length: 20 }, (_, i) => ({ x: on.x - 400 + 22 * i, y: on.y })), CAM, SIZE, [box]);
+    expect(w.kind).toBe("hung");
+    expect(w.words).toContain("partly off the part");
   });
 });

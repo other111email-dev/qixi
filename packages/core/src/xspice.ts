@@ -141,7 +141,7 @@ export const XSPICE_MODELS: Record<string, XModel> = {
 
 /** Built-in code models that reach outside ngspice: refused everywhere (D0510). */
 export const XSPICE_REFUSED: Record<string, string> = {
-  d_cosim: "d_cosim loads a shared library (co-simulation): not allowed (Verilog co-simulation isn't built yet)",
+  d_cosim: "d_cosim loads a shared library (co-simulation): not allowed here (to run Verilog, give a part its file: Model on the part's card, or set_verilog)",
   d_process: "d_process starts an outside program: not allowed",
 };
 
@@ -444,46 +444,68 @@ export interface DigitalSignal {
 /** Per second (a divisor, so 100 ns reads back as exactly 1e-7). */
 const PER_S: Record<string, number> = { s: 1, ms: 1e3, us: 1e6, ns: 1e9, ps: 1e12, fs: 1e15 };
 
-/** A VCD file as ngspice's `eprvcd` writes it (1-bit wires; vectors read bit by bit as `b…`). */
-export function parseVcd(text: string): DigitalSignal[] {
+/** The most that is read of one VCD file (chosen): a script may have written it (Q0095). */
+export const VCD_MAX = { signals: 5000, changes: 4_000_000, words: 10_000_000 };
+
+/**
+ * A VCD file as ngspice's `eprvcd` writes it (1-bit wires; vectors read bit by bit as `b…`), once through. `said` hears
+ * what was left out, in words.
+ */
+export function parseVcd(text: string, said?: string[]): DigitalSignal[] {
   const ids = new Map<string, DigitalSignal>();
   let mult = 1;
   let per = 1e12;
-  const tokens = text.replace(/\r/g, "").split(/\s+/).filter(Boolean);
-  let now = 0;
-  let i = 0;
+  let pos = 0, read = 0;
+  /** The next word; none when there are too many, whatever they are for. */
+  const next = (): string | undefined => {
+    while (pos < text.length && text.charCodeAt(pos) <= 32) pos++;
+    if (pos >= text.length || read > VCD_MAX.words || ++read > VCD_MAX.words) return undefined;
+    const from = pos;
+    while (pos < text.length && text.charCodeAt(pos) > 32) pos++;
+    return text.slice(from, Math.min(pos, from + 10_000));
+  };
+  /** The words up to `$end`; the first few are all that is looked at. */
+  const upToEnd = () => {
+    const parts: string[] = [];
+    for (let w = next(); w !== undefined && w !== "$end"; w = next()) if (parts.length < 8) parts.push(w);
+    return parts;
+  };
+  let now = 0, changes = 0, more = 0;
   const set = (id: string, v: string) => {
     const s = ids.get(id);
     if (!s) return;
     const lv = (v.toLowerCase() === "u" ? "x" : v.toLowerCase()) as DigitalSignal["v"][number];
     if (!"01xz".includes(lv)) return;
     if (s.t.length && s.t[s.t.length - 1] === now) s.v[s.v.length - 1] = lv;
-    else if (!s.v.length || s.v[s.v.length - 1] !== lv) (s.t.push(now), s.v.push(lv));
+    else if (!s.v.length || s.v[s.v.length - 1] !== lv) (s.t.push(now), s.v.push(lv), changes++);
   };
-  while (i < tokens.length) {
-    const t = tokens[i]!;
+  for (let t = next(); t !== undefined; t = next()) {
+    if (changes >= VCD_MAX.changes) {
+      read = Infinity;
+      break;
+    }
     if (t === "$timescale") {
-      const parts: string[] = [];
-      for (i++; i < tokens.length && tokens[i] !== "$end"; i++) parts.push(tokens[i]!);
-      const m = parts.join("").match(/^(\d+)(s|ms|us|ns|ps|fs)$/i);
+      const m = upToEnd().join("").slice(0, 100).match(/^(\d+)(s|ms|us|ns|ps|fs)$/i);
       if (m) (mult = Number(m[1])), (per = PER_S[m[2]!.toLowerCase()]!);
     } else if (t === "$var") {
-      const parts: string[] = [];
-      for (i++; i < tokens.length && tokens[i] !== "$end"; i++) parts.push(tokens[i]!);
       // $var wire 1 ! name $end
-      if (parts.length >= 4) ids.set(parts[2]!, { name: parts[3]!, t: [], v: [] });
+      const parts = upToEnd();
+      if (parts.length < 4) continue;
+      if (ids.size < VCD_MAX.signals) ids.set(parts[2]!, { name: parts[3]!.slice(0, 500), t: [], v: [] });
+      else more++;
     } else if (t.startsWith("$")) {
-      if (t !== "$dumpvars" && t !== "$end") for (i++; i < tokens.length && tokens[i] !== "$end"; i++);
+      if (t !== "$dumpvars" && t !== "$end") upToEnd();
     } else if (t.startsWith("#")) {
       now = (Number(t.slice(1)) * mult) / per;
     } else if (/^[01xzu]/i.test(t) && t.length > 1) {
       set(t.slice(1), t[0]!);
-    } else if (/^b/i.test(t) && i + 1 < tokens.length) {
-      set(tokens[i + 1]!, t.slice(1).slice(-1));
-      i++;
+    } else if (/^b/i.test(t)) {
+      const id = next();
+      if (id !== undefined) set(id, t.slice(1).slice(-1));
     }
-    i++;
   }
+  if (read > VCD_MAX.words) said?.push(`the digital signals change too often: they were read up to ${now} s`);
+  if (more) said?.push(`only the first ${VCD_MAX.signals} digital signals were read, ${more} left out`);
   return [...ids.values()];
 }
 
@@ -517,7 +539,9 @@ export function digitalBuses(names: string[]): { name: string; members: string[]
     const m = n.match(/^(.*?)(?:\[(\d+)\]|(\d+))(\)?)$/);
     if (!m) continue;
     const key = `${m[1]}${m[4]}`;
-    groups.set(key, [...(groups.get(key) ?? []), { i: Number(m[2] ?? m[3]), n }]);
+    const g = groups.get(key);
+    if (g) g.push({ i: Number(m[2] ?? m[3]), n });
+    else groups.set(key, [{ i: Number(m[2] ?? m[3]), n }]);
   }
   return [...groups.entries()]
     .filter(([, g]) => g.length >= 2)
@@ -531,14 +555,17 @@ export function digitalBuses(names: string[]): { name: string; members: string[]
 /** A bus's value over time from its members (MSB first): hex text per change, "X" when any bit is x or z. */
 export function busValues(members: { x: number[]; logic: string }[]): { t: number[]; v: string[] } {
   const times = [...new Set(members.flatMap((m) => m.x))].sort((a, b) => a - b);
-  const at = (m: { x: number[]; logic: string }, t: number) => {
-    let k = -1;
-    for (let i = 0; i < m.x.length && m.x[i]! <= t; i++) k = i;
+  // The times only go up, so each member goes on from where it was.
+  const now = members.map(() => -1);
+  const at = (m: { x: number[]; logic: string }, j: number, t: number) => {
+    let k = now[j]!;
+    while (k + 1 < m.x.length && m.x[k + 1]! <= t) k++;
+    now[j] = k;
     return k < 0 ? "x" : m.logic[k]!;
   };
   const out = { t: [] as number[], v: [] as string[] };
   for (const t of times) {
-    const bits = members.map((m) => at(m, t));
+    const bits = members.map((m, j) => at(m, j, t));
     const v = bits.some((b) => b !== "0" && b !== "1") ? "X" : parseInt(bits.join(""), 2).toString(16).toUpperCase();
     if (out.v[out.v.length - 1] !== v) (out.t.push(t), out.v.push(v));
   }

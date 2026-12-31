@@ -7,6 +7,7 @@
  * design through the ordinary `cell.open` path; this store only remembers the
  * way back and what to highlight when we arrive.
  */
+import { onCellRenamed } from "./cell-renames.ts";
 import { type Project, type SystemNetlist, systemBlocks } from "@zhinu/core";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import type { Zhinu } from "./context.tsx";
@@ -50,6 +51,15 @@ export const nav = {
   set,
   reset: () => set({ stack: [], focus: undefined, reselect: undefined }),
 };
+// A cell of the trail under its new id (Qixi Q0084): the trail and what is lit up stay.
+onCellRenamed(({ from, to }) => {
+  const now = (id: string) => (id === from ? to : id);
+  set({
+    stack: state.stack.map((f) => ({ ...f, fromId: now(f.fromId), toId: now(f.toId) })),
+    ...(state.focus ? { focus: { ...state.focus, designId: now(state.focus.designId) } } : {}),
+    ...(state.reselect ? { reselect: { ...state.reselect, designId: now(state.reselect.designId) } } : {}),
+  });
+});
 export const useNav = () => useSyncExternalStore((l) => (listeners.add(l), () => listeners.delete(l)), () => state);
 
 const toast = (text: string): void => void window.dispatchEvent(new CustomEvent("zhinu-toast", { detail: text }));

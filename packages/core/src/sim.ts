@@ -15,6 +15,7 @@
  */
 import { z } from "zod";
 import type { PlotData, PlotTrace } from "./plot.ts";
+import { MOTOR_SPEED } from "./dc-motor.ts";
 import { magDb, parseRaw, phaseDeg, type RawPlot } from "./sim-raw.ts";
 import type { SpiceNetlist } from "./spice.ts";
 
@@ -225,18 +226,22 @@ export function plotsFrom(plot: RawPlot, netlist: Pick<SpiceNetlist, "nodes" | "
   const idx = thin(xv.real.map((_, i) => i));
   const x = idx.map((i) => xv.real[i]!);
   const byName = new Map(netlist.elements.map((e) => [e.name.toLowerCase(), e]));
+  const speeds = new Map(netlist.elements.flatMap((e) => (e.motor ? e.pins : []).filter((p) => p.port === MOTOR_SPEED).map((p) => [p.node.toLowerCase(), e.ref] as const)));
   const mag: PlotTrace[] = [];
   const ph: PlotTrace[] = [];
   for (const raw of rest) {
     // AC: a node with no AC signal at all (a DC rail) is -∞ dB: no points to draw (NaN, null in JSON), rather than -6000 dB that spoils the scale.
     const silent = isAc && raw.real.every((r, i) => r === 0 && !raw.imag?.[i]);
     // A device's internal node inside a sub-circuit, as ngspice names it: "n.xy1.n1#m1" (OSDI device N1 of XY1, node m1) → "xy1.n1#m1" (D0132).
-    const v = { ...raw, name: raw.name.replace(/^v\([a-z]\.(x[^.()]*)\.([^()]*#.*)\)$/i, "v($1.$2)") };
+    const v = { ...raw, name: raw.name.replace(/^v\([a-z]\.(x[^.()]*)\.([^()#]*#.*)\)$/i, "v($1.$2)") };
     const vm = v.name.match(/^v\((.+)\)$/);
     const net = vm ? nets.get(vm[1]!) : v.type === "voltage" ? nets.get(v.name) : undefined;
     let name: string | undefined;
     let unit = "V";
-    if (net !== undefined) {
+    // A DC motor's speed (Q0150), under the name the live run gives it.
+    const motor = vm || v.type === "voltage" ? speeds.get((vm ? vm[1]! : v.name).toLowerCase()) : undefined;
+    if (motor) [name, unit] = [`speed(${motor})`, "rpm"];
+    else if (net !== undefined) {
       if (isUnconnected(net)) continue;
       name = `V(${net})`;
     } else {

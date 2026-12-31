@@ -129,8 +129,8 @@ export interface SupplyDriver {
   read(t: Transport, ch: number, cfg: SupplyConfig): Promise<SupplyChannelState>;
   set(t: Transport, ch: number, s: SupplySet, cfg: SupplyConfig): Promise<void>;
   output(t: Transport, ch: number, on: boolean, cfg: SupplyConfig): Promise<void>;
-  /** Switch every output off (the panic button). */
-  allOff(t: Transport, cfg: SupplyConfig, channels: number): Promise<void>;
+  /** What switches a channel off: commands only, no question, so that they can be sent to a supply that doesn't answer. */
+  off(cfg: SupplyConfig, ch: number): string[];
   /** OVP / OCP supported. */
   protection: { ovp: boolean; ocp: boolean };
   /**
@@ -167,6 +167,8 @@ function ratingsByModel(idn?: Idn): { maxVolts: number; maxCurrent: number }[] |
   if (/^SPD3303/i.test(m)) return [{ maxVolts: 32, maxCurrent: 3.2 }, { maxVolts: 32, maxCurrent: 3.2 }];
   return undefined;
 }
+/** How many channels a supply has, where its card or its model says so. */
+export const channelCount = (cfg: SupplyConfig, idn?: Idn): number | undefined => cfg.channels ?? ratingsByModel(idn)?.length;
 const defaultRatings = (cfg: SupplyConfig, n: number) => Array.from({ length: cfg.channels ?? n }, () => ({ maxVolts: 60, maxCurrent: 10 }));
 
 export const scpiSupply: SupplyDriver = {
@@ -197,13 +199,8 @@ export const scpiSupply: SupplyDriver = {
     await t.write(`INSTrument:NSELect ${ch}`);
     await t.write(`OUTPut ${on ? "ON" : "OFF"}`);
   },
-  async allOff(t, _cfg, n) {
-    for (let ch = 1; ch <= n; ch++) {
-      await t.write(`INSTrument:NSELect ${ch}`);
-      await t.write("OUTPut OFF");
-    }
-    await t.query("*OPC?"); // returns once the supply has done the above
-  },
+  // One line, so that nothing comes between the two and "off" never follows a select that wasn't sent.
+  off: (_cfg, ch) => [`INSTrument:NSELect ${ch};:OUTPut OFF`],
 };
 
 /** FITTED: Rigol DP800 (not checked against a real DP832). */
@@ -237,10 +234,7 @@ export const rigolDp800: SupplyDriver = {
   async output(t, ch, on) {
     await t.write(`:OUTPut:STATe CH${ch},${on ? "ON" : "OFF"}`);
   },
-  async allOff(t, _cfg, n) {
-    for (let ch = 1; ch <= n; ch++) await t.write(`:OUTPut:STATe CH${ch},OFF`);
-    await t.query("*OPC?");
-  },
+  off: (_cfg, ch) => [`:OUTPut:STATe CH${ch},OFF`],
 };
 
 /** FITTED: Siglent SPD3303 (not checked against a real one). */
@@ -266,9 +260,7 @@ export const siglentSpd: SupplyDriver = {
   async output(t, ch, on) {
     await t.write(`OUTPut CH${ch},${on ? "ON" : "OFF"}`);
   },
-  async allOff(t, _cfg, n) {
-    for (let ch = 1; ch <= n; ch++) await t.write(`OUTPut CH${ch},OFF`);
-  },
+  off: (_cfg, ch) => [`OUTPut CH${ch},OFF`],
 };
 
 /** Fill a line-protocol template. */
@@ -349,9 +341,10 @@ export const lineSupply: SupplyDriver = {
     await t.write(fillTemplate(tpl, { ch, on }));
     await pause(p.gapMs);
   },
-  async allOff(t, cfg, n) {
-    const p = lineProtocol(cfg);
-    for (let ch = 1; ch <= (p.globalOutput ? 1 : n); ch++) await this.output(t, ch, false, cfg);
+  off(cfg, ch) {
+    const tpl = lineProtocol(cfg).outputOff;
+    if (!tpl) throw new Error("This supply's card has no output off command (line protocol)");
+    return [fillTemplate(tpl, { ch, on: false })];
   },
 };
 

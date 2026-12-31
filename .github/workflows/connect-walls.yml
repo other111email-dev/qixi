@@ -1,0 +1,134 @@
+# The wall of Qixi Connect on Windows and macOS (Qixi Q0480): a stand-in for an AI tries to get out of it, once without the wall, where each attempt must
+# work, and once behind it, where none may. No real AI, no account and no secret is used. The small Windows program that puts the wall up is built here from
+# apps/connect/windows/qixi-wall.cs, by the compiler that is part of Windows, as setup does it on a person's computer. Then all of Qixi Connect goes from the
+# pasted line to its removal, with a stand-in for Codex and one for a Qixi (apps/connect/test/trial.ts).
+#
+# Started by hand, or by a push to test/connect-windows* or test/connect-mac* (scripts/test-on-github.sh --walls, --walls-mac): each for its own system.
+name: Qixi Connect's walls
+
+on:
+  workflow_dispatch:
+    inputs:
+      mac:
+        description: "On Macs too (Apple silicon and Intel)"
+        type: boolean
+        default: false
+  push:
+    branches: ["test/connect-windows*", "test/connect-mac*"]
+
+permissions:
+  contents: read
+
+env:
+  QIXI_CONNECT_TRIAL: "1"
+  QIXI_CONNECT_TRIAL_WEB: https://nodejs.org/dist/index.json
+
+jobs:
+  windows:
+    name: ${{ matrix.os }}
+    if: ${{ github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/heads/test/connect-windows') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: The wall's program (the compiler of Windows itself)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force apps/connect/dist | Out-Null
+          & "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /platform:x64 /optimize+ /warn:4 /out:apps\connect\dist\qixi-wall.exe apps\connect\windows\qixi-wall.cs
+          if ($LASTEXITCODE) { exit 1 }
+      - name: What tries Windows' own calls
+        shell: pwsh
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
+          cmd /c "call `"$vs\VC\Auxiliary\Build\vcvars64.bat`" >nul && cl /nologo /W3 /MT /D_CRT_SECURE_NO_WARNINGS /Fe:apps\connect\dist\probe-windows.exe /Fo:apps\connect\dist\ apps\connect\test\probe-windows.c"
+          if ($LASTEXITCODE) { exit 1 }
+          "QIXI_CONNECT_PROBE=$PWD\apps\connect\dist\probe-windows.exe" >> $env:GITHUB_ENV
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Who may read which part of the registry (shown, not judged)
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          foreach ($k in 'HKLM:\SYSTEM\CurrentControlSet\Services\WinSock2\Parameters', 'HKLM:\SYSTEM\CurrentControlSet\Services\WinSock2\Parameters\Protocol_Catalog9', 'HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters', 'HKLM:\SYSTEM\CurrentControlSet\Services', 'HKLM:\SOFTWARE', 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon', 'HKCU:\', 'HKCU:\Software', 'HKCU:\Software\Microsoft', 'HKCU:\Environment') { "$k  $((Get-Acl $k).Sddl)" }
+      - name: What each kind of container lets through (shown, not judged)
+        continue-on-error: true
+        shell: pwsh
+        working-directory: apps/connect
+        run: node test/windows-matrix.ts
+      - name: Install
+        shell: bash
+        run: corepack enable && pnpm install --frozen-lockfile --filter @qixi/connect...
+      - name: The attempts to get out
+        shell: bash
+        working-directory: apps/connect
+        run: pnpm exec vitest run --maxWorkers=1 --reporter=verbose src/breakout.test.ts src/signin.test.ts
+      - name: The setup file, as Windows PowerShell reads it
+        if: ${{ !cancelled() }}
+        shell: powershell
+        run: |
+          $errors = $null; [void][Management.Automation.Language.Parser]::ParseFile("$PWD\apps\connect\setup.ps1", [ref]$null, [ref]$errors)
+          $errors | ForEach-Object { "$($_.Extent.StartLineNumber): $($_.Message)" }; if ($errors.Count) { exit 1 }
+      - name: From the pasted line to its removal
+        if: ${{ !cancelled() }}
+        shell: bash
+        working-directory: apps/connect
+        env:
+          QIXI_CONNECT_TRIAL_ADMIN: "1"
+        run: node test/trial.ts
+      - name: The same on a computer without Node.js
+        if: ${{ !cancelled() }}
+        shell: bash
+        working-directory: apps/connect
+        env:
+          QIXI_CONNECT_TRIAL_ADMIN: "1"
+        run: node test/trial.ts --fetch-node
+      # The account here is an administrator; people's mostly aren't, or are only when asked. Not judged until it is known whether this machine lets a second account in.
+      - name: All of it as an ordinary account (shown, not judged)
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        shell: pwsh
+        run: apps/connect/test/as-ordinary.ps1
+
+  mac:
+    name: ${{ matrix.os }}
+    if: ${{ inputs.mac || startsWith(github.ref, 'refs/heads/test/connect-mac') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Something on the clipboard, so that its being shut proves something
+        run: echo word | pbcopy
+      - name: Install
+        run: corepack enable && pnpm install --frozen-lockfile --filter @qixi/connect...
+      - name: The attempts to get out
+        working-directory: apps/connect
+        run: pnpm exec vitest run --maxWorkers=1 --reporter=verbose src/breakout.test.ts
+      - name: From the pasted line to its removal
+        if: ${{ !cancelled() }}
+        working-directory: apps/connect
+        run: node test/trial.ts
+      - name: The same on a computer without Node.js
+        if: ${{ !cancelled() }}
+        working-directory: apps/connect
+        run: node test/trial.ts --fetch-node

@@ -64,7 +64,7 @@ test.afterEach(async ({ page }) => {
   await c.call("cell.open", { id: "fixture/sim_rc" }).catch(() => undefined);
   if (made.length) await c.call("files.delete", { paths: [...made], root: "kb", why: "b32-g4 spec cleanup", confirm: true }).catch(() => undefined);
   made.length = 0;
-  if (prefsBefore) await c.call("prefs.set", { prefs: { workspace: prefsBefore.workspace ?? { zhinu: [] }, recent: prefsBefore.recent ?? { zhinu: [] } } as Prefs }).catch(() => undefined);
+  if (prefsBefore) await c.call("prefs.set", { prefs: { workspace: prefsBefore.workspace ?? { cells: [] }, recent: prefsBefore.recent ?? { zhinu: [] } } as Prefs }).catch(() => undefined);
   prefsBefore = undefined;
   c.close();
 });

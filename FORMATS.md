@@ -166,7 +166,7 @@ Defined in `packages/core/src/sim-setup.ts`.
 
 ```
 views/simulation/
-  setup.json            the current setup: tests, variables, parameters, corners, outputs with specs (schemaVersion 2)
+  setup.json            the current setup: tests, variables, parameters, corners, outputs with specs, with or without the board's copper (schemaVersion 3)
   sims.json             who wrote each test file, what the person approved
   <test>.cir            test files: plain ngspice text that includes the cell's generated circuit
   history/YYYY-MM.jsonl edits to the setup and test files

@@ -18,8 +18,11 @@ export async function runCommand(page: Page, title: string) {
 }
 
 export const openBoardViewer = (page: Page) => runCommand(page, "Layout viewer");
-/** The BOM & configs window (batch 32 g10, Qixi Q0022): the BOM table's command was "BOM table" before. */
-export const openBomTable = (page: Page) => runCommand(page, "BOM & configs");
+/** The cell's own BOM table: BOM & configs (Qixi Q0022) at Edit variants, since batch 54 (Q0115) beside What's in it and To buy. */
+export async function openBomTable(page: Page) {
+  await runCommand(page, "BOM & configs");
+  await page.locator('.bc[aria-label="BOM & configs"]').getByRole("button", { name: "Edit variants" }).click();
+}
 export const openFaults = (page: Page) => runCommand(page, "Faults");
 /** The Netlist window (batch 35 n2, Zhinü D0517; the "Interconnect table" command before). */
 export const openNetlist = (page: Page) => runCommand(page, "Netlist");

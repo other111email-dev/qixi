@@ -6,7 +6,7 @@
 import { describe, expect, it } from "vitest";
 import { describeInk, describePlace } from "./ink-describe.ts";
 import { Engine } from "./engine.ts";
-import { inkAnchor, inkCrossings, inkLifetime, inkSpaceKey, type InkPlaces, placeName, splitStroke, strokeOrigin, webInkUrl, wordsInBox } from "./ink-places.ts";
+import { inkAnchor, inkCrossings, inkLifetime, inkSpaceKey, type InkPlaces, placeName, splitStroke, strokeOrigin, webInkUrl, wholeStroke, wordsInBox } from "./ink-places.ts";
 import { type Project, SCHEMA_VERSION } from "./model.ts";
 import type { Actor } from "./provenance.ts";
 import type { InkSpace, Stroke } from "./sketch.ts";
@@ -51,6 +51,11 @@ describe("splitting a stroke across windows (D0107)", () => {
     const pieces = splitStroke(stroke([{ x: 10, y: 10, p: 0.2 }, { x: 40, y: 30, p: 0.8 }]), places);
     expect(pieces).toHaveLength(1);
     expect(pieces[0]!.stroke).toMatchObject({ id: "s1", points: [{ x: 5, y: 5, p: 0.2 }, { x: 20, y: 15, p: 0.8 }] });
+  });
+
+  it("a stroke given whole to one place keeps its id and every point, also those outside it (Qixi Q0088)", () => {
+    const p = wholeStroke(stroke([{ x: 210, y: 50, p: 0.4 }, { x: 110, y: 50 }, { x: 30, y: 50 }]), places, "board");
+    expect(p).toMatchObject({ key: "board", space: { type: "board" }, stroke: { id: "s1", width: 1, points: [{ x: 25, y: 12.5, p: 0.4 }, { x: 0, y: 12.5 }, { x: -20, y: 12.5 }] } });
   });
 
   it("an arrow keeps its head on the piece with the tip; the rest is a line", () => {

@@ -3,6 +3,7 @@
  * gone in Zhinü; Niulang's keeps it until L9: niulang/dropdown-sections.spec.ts). Workspace first, then All; the old
  * menu's actions with nothing typed; typing filters; ↓ and Enter open in this window; Esc closes.
  */
+import { cellIdRe } from "./cell-id.ts";
 import { expect, test } from "@playwright/test";
 import { openPicker, openTitleSearch, sectionIds } from "./design-picker.ts";
 
@@ -24,14 +25,14 @@ test("Zhinü's title search: Workspace, All, actions, filter, keys", async ({ pa
   // Typing: All lists the other cells; Enter opens the first match in this window; the page follows it.
   const box = await openTitleSearch(page);
   await box.fill("rc_filter");
-  await expect(listbox.locator('[role="option"][data-value="fixture/rc_filter"]')).toHaveAttribute("data-section", /^(all|workspace|recent)$/); // in the Workspace (or Recent) already if another spec opened it
+  await expect(listbox.locator('[role="option"]:is([data-value="fixture/rc_filter"], [data-value="rc_filter"])')).toHaveAttribute("data-section", /^(all|workspace|recent)$/); // in the Workspace (or Recent) already if another spec opened it
   await page.keyboard.press("Enter");
   await expect(listbox).toHaveCount(0);
-  await expect.poll(open, { timeout: 30_000 }).toBe("fixture/rc_filter");
+  await expect.poll(open, { timeout: 30_000 }).toMatch(cellIdRe("fixture/rc_filter"));
   // Now in the Workspace; Esc closes the search without opening anything.
   await openTitleSearch(page);
-  expect(await sectionIds(page, "workspace")).toContain("fixture/rc_filter");
+  expect((await sectionIds(page, "workspace")).some((x) => cellIdRe("fixture/rc_filter").test(x))).toBe(true);
   await page.keyboard.press("Escape");
   await expect(listbox).toHaveCount(0);
-  expect(await open()).toBe("fixture/rc_filter");
+  expect(await open()).toMatch(cellIdRe("fixture/rc_filter"));
 });

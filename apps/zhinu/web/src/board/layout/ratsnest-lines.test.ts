@@ -2,7 +2,8 @@
  * The ratsnest on demand (batch 29 f1, D0496): Ben's three rules and three moments, on the op-amp test board
  * (U1, C1, R1–R3, J1; nothing routed).
  */
-import { type Instance, type Layout, opampBoard, padPieces, padPositions, ratsnest, topCell } from "@zhinu/board";
+import { type Instance, type Layout, padPieces, padPositions, ratsnest, topCell } from "@zhinu/board";
+import { opampBoard } from "@zhinu/board/testing";
 import { describe, expect, it } from "vitest";
 import { ratsnestLines } from "./ratsnest-lines.ts";
 

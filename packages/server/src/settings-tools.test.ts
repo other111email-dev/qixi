@@ -59,6 +59,12 @@ describe("set_preference, the one entry point for settings (D0498)", () => {
     const bot = await connect(agent);
     await run(bot, { talkSend: "review" });
     expect((await bot.call("prefs.get", {})).talkSend).toBe("review");
+    // See-through chat on a phone, window by window; a name that isn't one is refused.
+    await run(bot, { clearTalk: ["3d", "schematic"], phoneMic: true });
+    expect(await bot.call("prefs.get", {})).toMatchObject({ clearTalk: ["schematic", "3d"], phoneMic: true });
+    await expect(bot.call("prefs.set", { prefs: { clearTalk: ["walls"] as never } })).rejects.toThrow(/clearTalk is a list of: schematic/);
+    await run(bot, { clearTalk: [] });
+    expect((await bot.call("prefs.get", {})).clearTalk).toEqual([]);
     await run(bot, { symbolStyle: { rails: "bar" } });
     expect(await run(bot, { symbolStyle: { symbols: "jis", parts: { resistor: "ansi" } } })).toMatch(/symbolStyle = IEC, bar, resistors ANSI/);
     expect((await bot.call("prefs.get", {})).symbolStyle).toEqual({ rails: "bar", symbols: "iec", parts: { resistor: "ansi" } });
@@ -121,6 +127,10 @@ describe("set_preference, the one entry point for settings (D0498)", () => {
     expect(got.w1![0]).toMatchObject({ theme: "dark", keyStrip: false, by: { kind: "agent", model: "claude-opus-5-5" } });
     expect(got.w2![0]).toMatchObject({ theme: "dark", keyStrip: false });
     expect(got.other).toEqual([]);
+    // The view cube, per kind of screen (batch 50 item 16).
+    expect(await run(bot, { viewCube: ["hidden on phones", "shown on computers"] })).toMatch(/view cube hidden on phones, shown on computers \(sent to 2 windows/);
+    await expect.poll(() => got.w1!.at(-1)).toMatchObject({ viewCube: { phone: false, computer: true } });
+    await expect(bot.call("view.setLocal", { viewCube: { tablet: true } } as never)).rejects.toThrow(/viewCube is/);
     // An agent acting for nobody reaches nobody's windows (not everyone's): refused, as its prefs are.
     const nobodys = await connect({ kind: "agent", id: "loose-agent", model: "test-model", provider: "vitest (not an AI)" } as Actor);
     await expect(nobodys.call("view.setLocal", { theme: "dark" })).rejects.toThrow(/no preferences/);

@@ -15,6 +15,8 @@ export interface DesignSource extends DesignInfo {
   own?: boolean;
   /** Zhinü's copy whose KiCad original is gone: `dir` is the copy's folder (D0058). */
   copyOnly?: boolean;
+  /** The KiCad file it is a copy of, by its address (`demo/ecc83`): its `id` is the copy's own (Qixi Q0084). */
+  source?: string;
 }
 
 export interface DesignRoots {
@@ -22,8 +24,18 @@ export interface DesignRoots {
   demos?: string;
 }
 
+/**
+ * The test designs are Qixi's own, for working on Qixi: listed only when it runs from a source checkout (the repo's
+ * `.git`), never in an installed copy (Q0062). What people may start from are the examples (examples.ts).
+ * $QIXI_TEST_DESIGNS=1 or 0 says it outright. KiCad's demos stay: they come with the person's own KiCad.
+ */
+export const showTestDesigns = (repo: string): boolean => {
+  const said = process.env["QIXI_TEST_DESIGNS"];
+  return said === "1" || (said !== "0" && existsSync(join(repo, ".git")));
+};
+
 export function defaultRoots(repo: string): DesignRoots {
-  return { fixtures: join(repo, "fixtures/kicad"), demos: process.env.KICAD_DEMOS_DIR ?? "/usr/share/kicad/demos" };
+  return { ...(showTestDesigns(repo) ? { fixtures: join(repo, "fixtures/kicad") } : {}), demos: process.env.KICAD_DEMOS_DIR ?? "/usr/share/kicad/demos" };
 }
 
 export function listDesigns(roots: DesignRoots): DesignSource[] {

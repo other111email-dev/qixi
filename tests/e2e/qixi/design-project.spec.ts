@@ -4,23 +4,25 @@
  * still lists them); All is grouped by project like Niulang's (batch 17 item 4, D0372).
  * Run: cd tests/e2e && QIXI_E2E_PORT=5327 npx playwright test -c qixi/playwright.config.ts --workers=1 design-project.spec.ts
  */
+import { cellIdNow, expectCell } from "../cell-id.ts";
 import { existsSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { openPicker, pickDesign, sectionIds } from "../design-picker.ts";
 
+const RPC = `ws://localhost:${process.env.QIXI_E2E_PORT ?? "5208"}/rpc`;
 
 test("Zhinü: no Niulang rows in the Design dropdown; All by project; Niulang's dropdown still has its items", async ({ page }) => {
   test.skip(!existsSync("/usr/share/kicad/demos/ecc83"), "KiCad's demos aren't installed");
   await page.goto("/");
   await expect(page.locator(".conn-live")).toBeVisible({ timeout: 30_000 });
-  await pickDesign(page, "demo/ecc83");
-  await expect(page.locator(".app").first()).toHaveAttribute("data-design", "demo/ecc83", { timeout: 60_000 });
+  await pickDesign(page, await cellIdNow("demo/ecc83", RPC));
+  await expectCell(page, "demo/ecc83", 60_000, RPC);
 
   // Zhinü's cells are found in a window's title search since batch 25 L7 (D0456): the cell open is in the Workspace
   // group, Niulang's items aren't listed (they open in Niulang). The pill's project groups (D0361) aren't there.
   await openPicker(page);
   const listbox = page.locator('[role="listbox"][aria-label="Cells and pages"]');
-  await expect.poll(() => sectionIds(page, "workspace"), { timeout: 30_000 }).toContain("demo/ecc83");
+  await expect.poll(() => sectionIds(page, "workspace"), { timeout: 30_000 }).toContain(await cellIdNow("demo/ecc83", RPC));
   for (const s of ["workspace", "recent", "all"]) expect((await sectionIds(page, s)).filter((id) => id.startsWith("niulang:"))).toEqual([]);
   await expect(listbox).not.toContainText("· Niulang");
   await page.keyboard.press("Escape");

@@ -22,7 +22,7 @@
  * (`kbV15Steps`); the version is bumped last; the log is `_kb/local/migrations/kb-v15-<time>.json`. Idempotent: a
  * second run finds nothing in the old places and the rule there.
  */
-import { lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { inFolder, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "./confined-fs.ts";
 import { basename, dirname, join } from "node:path";
 import { DRAWING_VIEW_KB_VERSION, KB_BACKUPS_DIR, KB_CONFIG_PATH, KB_MIGRATIONS_DIR, LIBRARY_HOMES_KB_VERSION, OWNERSHIP_PATH, withDrawingHome } from "@zhinu/kb";
 import { cellFolders, kbStepPending, runKbStep, type StepContext, type V6Move, type V6Step } from "./cell-layout.ts";
@@ -231,7 +231,7 @@ export interface KbV15Migration {
  * Bring a knowledge base at kbSchemaVersion 14 to 15 (see the top of this file). `dryRun`: the plan only. Tests:
  * `_crashAfter` stops as a crash would after that many moves / writes.
  */
-export function migrateKbV15(kb: string, opts: { dryRun?: boolean; now?: string; by?: string; steps?: V15Step[]; _crashAfter?: number } = {}): KbV15Migration {
+function migrateKbV15In(kb: string, opts: { dryRun?: boolean; now?: string; by?: string; steps?: V15Step[]; _crashAfter?: number } = {}): KbV15Migration {
   const cfgPath = join(kb, KB_CONFIG_PATH);
   const cfg = readJson<Record<string, unknown>>(cfgPath);
   const from = Number(cfg?.kbSchemaVersion ?? 1);
@@ -292,4 +292,9 @@ export function drawingsLeftBehindFindings(kb: string): { severity: "warning"; c
     if (left.length) out.push({ severity: "warning", code: "drawings-left-behind", path: d, message: `drawings still in the old place (${left.join(", ")}): the drawing view's migration (kbSchemaVersion 15, Niulang 0231) left them, see _kb/local/migrations/kb-v15-*.json for why; move them into ${d}/views/${DRAWING_VIEW}/ by hand or fix what stopped it and run zhinu kb migrate` });
   }
   return out;
+}
+
+/** Held to its folder: a path a file made up can't lead out of it (confined-fs.ts). */
+export function migrateKbV15(...a: Parameters<typeof migrateKbV15In>): ReturnType<typeof migrateKbV15In> {
+  return inFolder(a[0], () => migrateKbV15In(...a));
 }

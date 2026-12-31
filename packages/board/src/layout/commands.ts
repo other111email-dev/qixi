@@ -9,6 +9,7 @@
  */
 import { z } from "zod";
 import { instanceXform, inverseXform } from "./geometry.ts";
+import { blockProblems, blocksOf } from "./blocks.ts";
 import { Cell, cellTechnology, Geom, Instance, type Layout, Layout as LayoutSchema, LayoutVia, LayoutZone, NmPoint, LayoutShape as Shape, Technology } from "./model.ts";
 
 export const LayoutProvenance = z.object({
@@ -259,6 +260,8 @@ export function applyLayoutCommand(db: Layout, command: LayoutCommand, provenanc
     case "set_technology": {
       const old = db.technology, next = cmd.technology;
       if (old.kind !== next.kind) throw new Error(`A ${old.kind} layout can't take the ${next.kind} technology ${next.id}`);
+      const blocks = blocksOf(db).map((b) => b.name);
+      if (blocks.length && conductorIds(old).join() !== conductorIds(next).join()) throw new Error(`This board holds other cells' layouts (${blocks.join(", ")}), made for its ${conductorIds(old).length} copper layers: take them off, change the layers of each, and place them again`);
       const keep = new Set(next.layers.map((l) => l.id));
       const gone = old.layers.map((l) => l.id).filter((l) => !keep.has(l));
       const used = layerContents(db, gone);
@@ -285,6 +288,7 @@ export function validateLayout(db: Layout): string[] {
     names.add(c.name);
   }
   if (!names.has(db.top)) problems.push(`No top cell "${db.top}"`);
+  problems.push(...blockProblems(db));
   for (const c of db.cells) {
     // Each cell against its own technology (D0274: a die cell is GF180, the package or board around it isn't).
     let tech;

@@ -9,7 +9,6 @@
  * chat" (D0293) can go on top: the handle a window is listed by is the one D0293's `ask_chat` will take, and the
  * window log is where its agent-to-agent turns will be kept and labelled (D0292).
  */
-import { existsSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import type { ChatExchange, ChatReadExchange, ChatWindowInfo, SavedAttachment } from "@zhinu/core";
 import { relKey } from "@zhinu/kb-host";
@@ -55,22 +54,17 @@ export class ChatWindowLog {
     return this.logs.get(connection);
   }
 
+  /** Its person came back with another page (Qixi Q0250). */
+  move(from: string, to: string) {
+    const w = this.logs.get(from);
+    if (!w) return;
+    this.logs.delete(from);
+    this.logs.set(to, w);
+  }
+
   drop(connection: string) {
     this.logs.delete(connection);
   }
-}
-
-/** A saved transcript (chat/transcript.jsonl, D0057), only the exchanges `person` asked (D0290 §2). */
-export function readTranscript(file: string, person: string): ChatExchange[] {
-  if (!existsSync(file)) return [];
-  return readFileSync(file, "utf8").split("\n").filter(Boolean).flatMap((l) => {
-    try {
-      const x = JSON.parse(l) as ChatExchange;
-      return x.by === person ? [x] : [];
-    } catch {
-      return [];
-    }
-  });
 }
 
 /**
@@ -99,17 +93,12 @@ export function forReading(x: ChatExchange, chatDir: string | undefined, workspa
 const APP_NAMES: Record<string, string> = { zhinu: "Zhinü", niulang: "Niulang" };
 export const appName = (app: string) => APP_NAMES[app] ?? app;
 
-function ago(at: string | undefined, now: number): string {
-  if (!at) return "";
-  const s = Math.max(0, Math.round((now - Date.parse(at)) / 1000));
-  return s < 60 ? "just now" : s < 3600 ? `${Math.round(s / 60)} min ago` : `${Math.round(s / 3600)} h ago`;
-}
-
 /**
  * The lines an agent gets about its person's other windows (D0290): a few lines, not the transcripts. Nothing when
- * there are none.
+ * there are none. Without how long ago: an agent is told again whenever this text changes (Qixi Q0091), and
+ * recent_chats has the times.
  */
-export function windowsContext(list: ChatWindowInfo[], now = Date.now()): string | undefined {
+export function windowsContext(list: ChatWindowInfo[]): string | undefined {
   if (!list.length) return undefined;
   const rows = list.map((w) => {
     const parts = [`${appName(w.app)} window \`${w.window}\``];
@@ -117,7 +106,7 @@ export function windowsContext(list: ChatWindowInfo[], now = Date.now()): string
     if (w.working) parts.push(`its chat agent${w.model ? ` (${w.model})` : ""} is answering now`);
     else if (w.exchanges) parts.push(`${w.exchanges} exchange${w.exchanges > 1 ? "s" : ""} in its chat${w.model ? ` (${w.model})` : ""}`);
     else parts.push("no chat there yet");
-    if (w.lastQuestion) parts.push(`${w.working ? "asked" : "last asked"} "${oneLine(w.lastQuestion)}" ${ago(w.lastAt, now)}`.trim());
+    if (w.lastQuestion) parts.push(`${w.working ? "asked" : "last asked"} "${oneLine(w.lastQuestion)}"`);
     return `- ${parts.join("; ")}`;
   });
   return [

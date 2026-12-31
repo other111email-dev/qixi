@@ -68,7 +68,8 @@ describe("jlcAssembly on a KiCad board", () => {
   it("keeps BOM and CPL designators the same, and says what it left out", () => {
     const bomRefs = a.bom.flatMap((l) => l.designators).sort();
     expect(bomRefs).toEqual(a.cpl.map((r) => r.designator).sort());
-    expect(a.skipped).toEqual([{ refdes: "R2", why: "DNP" }, { refdes: "TP1", why: "excluded from position files" }]);
+    expect(a.unfitted).toEqual(["R2"]);
+    expect(a.skipped).toEqual([{ refdes: "TP1", why: "excluded from position files" }]);
     expect(a.noLcsc).toEqual(["J1"]);
     expect(a.throughHole).toEqual(["J1"]);
   });

@@ -44,7 +44,7 @@ export interface DrawCamera { position: readonly number[]; target: readonly numb
 export interface Ray { o: Vec3; d: Vec3 }
 
 const v3 = (a: readonly number[]): Vec3 => [a[0] ?? 0, a[1] ?? 0, a[2] ?? 0];
-/** The viewer's default field of view (apps/niulang/src/viewer.ts: PerspectiveCamera(40, …)). */
+/** The viewer's default field of view (packages/view3d/src/viewer.ts: PerspectiveCamera(40, …)). */
 export const DEFAULT_FOV = 40;
 
 function basis(cam: DrawCamera) {

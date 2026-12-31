@@ -10,6 +10,7 @@
  * nothing. Used by the shipped default (a fixed point) and the kbSchemaVersion 15 migration (kb-host `kb-v15.ts`).
  * Portable (D0019).
  */
+import { FRONT_MATTER } from "./front-matter.ts";
 import { parse as parseYaml } from "yaml";
 
 /** The kind and its homes (Niulang 0231). */
@@ -26,7 +27,7 @@ export interface DrawingHomeEdit {
   left?: string;
 }
 
-const FRONT = /^---[ \t]*\r?\n([\s\S]*?)\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/;
+const FRONT = FRONT_MATTER;
 
 const indentOf = (l: string) => /^\s*/.exec(l)![0].length;
 const blank = (l: string) => !l.trim() || /^\s*#/.test(l);

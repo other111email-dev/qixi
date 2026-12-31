@@ -27,7 +27,7 @@ export const FEATURE_TOOLS: ToolDef[] = [
     { id: z.string(), on: z.boolean(), why: z.string() },
     async ({ id, on, why }, ctx) => {
       const r = await ctx.call("features.set", { id, on, why });
-      return `${r.message}${r.changed.length && on ? " Its tools are available from your next step." : ""}`;
+      return `${r.message}${r.changed.length && on ? " In Qixi's own chat its tools come with the person's next message; a connected program has them now." : ""}`;
     },
   ),
 ];
