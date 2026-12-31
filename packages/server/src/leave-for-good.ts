@@ -10,7 +10,7 @@ import { join } from "node:path";
 import type { ChatExchange } from "@zhinu/core";
 import { CHAT_DIR, KB_BACKUPS_DIR, KB_TRASH_DIR } from "@zhinu/kb";
 import type { Named } from "./access/store.ts";
-import { type ChatMeta, LEGACY_CHAT_ID, readIndex, theirs, titleFrom, writeIndex } from "./chat-folder.ts";
+import { type ChatMeta, LEGACY_CHAT_ID, readIndex, shownIn, theirs, titleOf, writeIndex } from "./chat-folder.ts";
 
 /** Whose account it was, as the list of people had them. */
 export type LeftForGood = Pick<Named, "name" | "before" | "all"> & { id: string };
@@ -24,7 +24,7 @@ const put = (file: string, text: string) => {
   writeFileSync(`${file}.tmp`, text);
   renameSync(`${file}.tmp`, file);
 };
-const attached = (x: ChatExchange): string[] => (x.attachments ?? []).flatMap((a) => [a.image, a.video]).filter((f): f is string => typeof f === "string" && ATTACHMENT.test(f));
+const attached = (x: ChatExchange): string[] => shownIn(x).flatMap((a) => [a.image, a.video]).filter((f): f is string => typeof f === "string" && ATTACHMENT.test(f));
 const parsed = (line: string): ChatExchange | undefined => {
   try {
     return JSON.parse(line) as ChatExchange;
@@ -69,10 +69,10 @@ function chatsIn(dir: string, who: LeftForGood, also: ReadonlySet<string>, copy:
     if (!CHAT_FILE.test(c.file) || !existsSync(join(dir, c.file))) return theirs(c, who) ? [] : [c];
     const left = lines(join(dir, c.file)).flatMap((l) => (l.x ? [l.x] : []));
     if (!left.length) return [];
-    if (!theirs(c, who)) return left.length === c.exchanges ? [c] : [{ ...c, exchanges: left.length, last: left.at(-1)!.at, model: left.at(-1)!.model }];
+    if (!theirs(c, who)) return left.length === c.exchanges ? [c] : [{ ...c, exchanges: left.length, last: left.at(-1)!.at, model: left.findLast((x) => x.note === undefined)?.model ?? "" }];
     // It was called after their first question.
     const { person: _, ...others } = c;
-    return [{ ...others, by: left[0]!.by, title: titleFrom(left[0]!.question), titleBy: "question", created: left[0]!.at, last: left.at(-1)!.at, model: left.at(-1)!.model, exchanges: left.length }];
+    return [{ ...others, by: left[0]!.by, title: titleOf(left), titleBy: "question", created: left[0]!.at, last: left.at(-1)!.at, model: left.findLast((x) => x.note === undefined)?.model ?? "", exchanges: left.length }];
   });
   if (JSON.stringify(next) !== JSON.stringify(chats)) writeIndex(dir, { ...idx, chats: next });
 }

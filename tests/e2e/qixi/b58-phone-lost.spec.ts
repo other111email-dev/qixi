@@ -13,7 +13,8 @@ import { saysOk } from "../../../packages/server/src/safety/says-ok.fixture.ts";
 import { type Stub, STUB_KEY, stubAi } from "../../../packages/server/src/ai/stub.ts";
 import { endServer } from "../end-server.ts";
 import { e2eTmp } from "../run-tmp.ts";
-import { goTo, pick, pickAi, sheet, who, yourAis } from "../phone-menus.ts";
+import { goTo, pick, sheet, who, yourAis } from "../phone-menus.ts";
+import { ask, EMPTY } from "../ask.ts";
 
 const PORT = Number(process.env.QIXI_E2E_PORT ?? 5208) + 9, BASE = `http://localhost:${PORT}`, SHOTS = process.env.ZHINU_SHOTS;
 let server: ChildProcess | undefined, stub: Stub | undefined, link = "";
@@ -160,29 +161,34 @@ test("back from another app the page is there by itself, with the words, the fil
   await p.goto(`${BASE}/?design=knob-dimmer`);
   await expect(p.locator('.app[data-design="knob-dimmer"]')).toBeVisible({ timeout: 60_000 });
 
-  // Ben, 2026-12-29 07:14: an AI that can't answer chosen, "Test" sent and not sent, the whole chat open, another app, and back.
+  // Ben, 2026-12-29 07:14: the chosen AI can't answer, "Test" sent and not sent, the whole chat open, another app, and back.
   await whole(p);
-  await pickAi(p, "No AI");
-  await goTo(p, "Chat");
-  await p.getByRole("button", { name: "Back to the chat" }).tap();
-  await box(p).fill("Test");
+  // Picked, not only offered: whoever never used one is told that there is none.
+  const hers = await sessionOf(p);
+  await hers.call("ai.choose", { choice: `server:${(await hers.call("ai.mine", {})).server[0]!.id}` });
+  hers.close();
+  await rpc.call("ai.off", { off: true });
+  await expect(p.locator(".chat-call")).toContainText("Sonnet 5.6 can't answer now: it isn't open to you now.");
+  await box(p).fill(ask("Test"));
   await p.getByRole("button", { name: "Send", exact: true }).tap();
   await expect(p.locator(".chat .msg-error")).toContainText("Not sent.");
   const took = [await otherApp()];
-  await expect(box(p)).toHaveValue("Test");
+  await expect(box(p)).toHaveValue(ask("Test"));
   await expect(p.locator(".chat .msg-error")).toContainText("Not sent.");
   await expect(head(p)).toBeVisible();
   await expect(p.locator('.app[data-design="knob-dimmer"]')).toBeVisible();
   await shot(p, "back");
   expect(await said(p)).toBeNull();
-  // Choosing an AI does something, and the words go once.
-  await p.getByRole("button", { name: "Send it to Sonnet 5.6" }).tap();
+  // It can again, and the words go once.
+  await rpc.call("ai.off", { off: false });
+  await expect(p.locator(".chat-call")).toHaveCount(0);
+  await p.getByRole("button", { name: "Send", exact: true }).tap();
   await expect(p.locator(".chat .msg-ai", { hasText: "heard:" })).toContainText("Test", { timeout: 30_000 });
-  await expect(box(p)).toHaveValue("");
+  await expect(box(p)).toHaveValue(EMPTY);
 
   // Again soon after, as people do: not slower, and what was sent isn't in the box; the talk is there.
   took.push(await otherApp());
-  await expect(box(p)).toHaveValue("");
+  await expect(box(p)).toHaveValue(EMPTY);
   await expect(p.locator(".chat .msg-user", { hasText: "Test" })).toHaveCount(1);
   await expect(p.locator(".chat .msg-error")).toHaveCount(0);
   expect(await said(p)).toBeNull();
@@ -274,7 +280,7 @@ test("in Niulang too; and whoever signs in next on this browser doesn't get the 
   await expect(p.locator(".phone-conn.conn-live")).toBeAttached({ timeout: 60_000 });
   await p.goto(`${BASE}/?design=knob-dimmer`);
   await expect(p.locator('.app[data-design="knob-dimmer"]')).toBeVisible({ timeout: 60_000 });
-  await expect(box(p)).toHaveValue("");
+  await expect(box(p)).toHaveValue(EMPTY);
   await expect(p.getByText("Kai's secret")).toHaveCount(0);
   await p.context().clearCookies();
   await p.context().addCookies(cookies);
@@ -324,25 +330,25 @@ test("the app asks whether pictures may go to a company: the message stands in t
   await p.getByLabel("Attach images or PDFs").setInputFiles({ name: "a.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAACgAAAAoCAIAAAADnC86AAAAMElEQVR4nO3NQQkAAAgEsItkBCMa2RKCn8H+S0+9iFgsFovFYrFYLBaLxWKxWHxnAe1QQFstVmEfAAAAAElFTkSuQmCC", "base64") });
   await expect(waits).toHaveCount(1);
   // Asked whether pictures may go to that company: the message stands in the box still, and the line goes.
-  await box(p).fill("which screw is this");
-  const ask = p.getByRole("alertdialog", { name: "Send off this computer?" });
+  await box(p).fill(ask("which screw is this"));
+  const sure = p.getByRole("alertdialog", { name: "Send off this computer?" });
   await p.getByRole("button", { name: "Send", exact: true }).tap();
-  await expect(ask).toBeVisible();
-  await expect(box(p)).toHaveValue("which screw is this");
+  await expect(sure).toBeVisible();
+  await expect(box(p)).toHaveValue(ask("which screw is this"));
   await cut();
   await fresh(p);
   await expect(p.locator(".phone-conn.conn-live")).toBeAttached({ timeout: 60_000 });
-  await expect(box(p)).toHaveValue("which screw is this");
+  await expect(box(p)).toHaveValue(ask("which screw is this"));
   await expect(waits).toHaveCount(1);
   await p.getByRole("button", { name: "Send", exact: true }).tap();
-  await ask.getByRole("button", { name: "Not now" }).tap();
-  await expect(box(p)).toHaveValue("which screw is this");
+  await sure.getByRole("button", { name: "Not now" }).tap();
+  await expect(box(p)).toHaveValue(ask("which screw is this"));
   // Yes: it goes once, with its photo, and the box is empty.
   await p.getByRole("button", { name: "Send", exact: true }).tap();
-  await ask.getByRole("button", { name: /^Allow / }).tap();
+  await sure.getByRole("button", { name: /^Allow / }).tap();
   await expect(p.locator(".chat .msg-ai", { hasText: "heard:" })).toContainText("which screw is this", { timeout: 30_000 });
   await expect(p.locator(".chat .msg-user", { hasText: "which screw is this" })).toHaveCount(1);
-  await expect(box(p)).toHaveValue("");
+  await expect(box(p)).toHaveValue(EMPTY);
   await expect(waits).toHaveCount(0);
 
   await box(p).fill("Joy's secret");

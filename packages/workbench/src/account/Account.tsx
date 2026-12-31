@@ -23,7 +23,7 @@ import { type AddAiAsk, openAddAi } from "../add-ai/open.ts";
 import { isOpenAi } from "../add-ai/ways.ts";
 import { KEYS_PAGE, Out } from "../chat/Gemini.tsx";
 import { Face } from "../shell/Face.tsx";
-import { ADD_AI } from "../chat/AiPicker.tsx";
+import { AboutChosen, ADD_AI } from "../chat/AiPicker.tsx";
 import { SafetyParts } from "../safety/AccountParts.tsx";
 import { accountPart } from "./account-open.ts";
 import { type AiRow, aiRows, chatAis } from "./ais.ts";
@@ -118,7 +118,7 @@ export function AccountPage({ client, person, toast, openSettings }: AccountProp
       {signedIn && <Browsers client={client} me={me} load={load} toast={toast} />}
       {me && <YourData client={client} me={me} />}
       {signedIn && <DeleteAccount />}
-      <p className="muted"><a href="/privacy">Privacy</a>: what this Qixi keeps, and who gets it.{client.hello.access?.signIn && <> <a href="/terms">Rules</a> for writing to others.</>}</p>
+      {!client.hello.access?.rulesLater && <p className="muted"><a href="/privacy">Privacy</a>: what this Qixi keeps, and who gets it.{client.hello.access?.signIn && <> <a href="/terms">Rules</a> for writing to others.</>}</p>}
     </div>
   );
 }
@@ -244,7 +244,7 @@ function YourAis({ client, openSettings }: { client: SettingsClient; openSetting
   return (
     <Part title="Your AIs" part="ais" hint="Your own ones answer only you, unless you let others call them, under Your agent.">
       {!mine && !error && <p className="muted">Asking…</p>}
-      {mine && !rows.length && <p>None yet. Everything but the chat works without one.</p>}
+      {mine && !rows.length && <p>{mine.gone === undefined ? "None yet." : `Server AI: ${mine.gone} isn't open to you now.`} Everything but the chat works without one.</p>}
       {mine && picks.length > 0 && <label className="account-model">
         Answers in your chat{" "}
         <select data-kept aria-label="Answers in your chat" value={now} disabled={busy} onChange={(e) => act(client.call("ai.choose", { choice: e.target.value as AiChoice }).then(setMine))}>
@@ -253,6 +253,10 @@ function YourAis({ client, openSettings }: { client: SettingsClient; openSetting
           <option value="none">No AI</option>
         </select>
       </label>}
+      {mine && picks.length > 0 && <>
+        <p className="muted">The message box begins with its @. In one message you can call another AI instead, by its @. Without any @ it is a note to yourself, which no AI gets.</p>
+        <AboutChosen client={client} mine={mine} busy={busy} set={(p) => act(p.then(setMine))} />
+      </>}
       {rows.length > 0 && <ul>
         {rows.map((r) => (
           <Row key={r.key} name={<b>{r.name}</b>} about={r.about} state={r.state} is={r.is} under={under(r)}>

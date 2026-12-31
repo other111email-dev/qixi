@@ -87,7 +87,7 @@ export const METHOD_ACCESS = {
   "voice.status": "owner", "voice.configure": "owner", "voice.transcribe": "owner",
   "cloud.consent": "viewer", // for the AI they use themselves (the handler checks which)
   // A chat is its person's own, and its agent may do what they may (Q0079). A viewer's chat reads and explains.
-  "chat.status": "viewer", "chat.send": "viewer", "chat.attachment": "viewer", "chat.history": "viewer", "chat.now": "viewer", "chat.list": "viewer", "chat.open": "viewer", "chat.rename": "viewer", "chat.delete": "viewer", "chat.stop": "viewer", "chat.permission": "viewer", "chat.agent": "viewer", "chat.reset": "viewer", "chat.windows": "viewer", "chat.recent": "viewer",
+  "chat.status": "viewer", "chat.send": "viewer", "chat.note": "viewer", "chat.attachment": "viewer", "chat.history": "viewer", "chat.now": "viewer", "chat.list": "viewer", "chat.open": "viewer", "chat.rename": "viewer", "chat.delete": "viewer", "chat.stop": "viewer", "chat.permission": "viewer", "chat.agent": "viewer", "chat.reset": "viewer", "chat.windows": "viewer", "chat.recent": "viewer",
   // Shared rooms (Q0122). Words are no design change, so who may only look writes them in General; a thread and files ask for
   // "editor", which the handlers check, since it hangs on the room. Whose agent may do what is checked there too.
   "rooms.list": "viewer", "rooms.read": "viewer", "rooms.write": "viewer", "rooms.remove": "viewer", "rooms.people": "viewer", "rooms.file": "viewer", "rooms.answer": "viewer", "rooms.mine": "viewer", "rooms.news": "viewer", "rooms.hint": "viewer", "rooms.watch": "viewer",
@@ -174,7 +174,7 @@ export const LONG_WORK: ReadonlySet<string> = new Set<keyof Methods>([
 ]);
 
 /** Kept in the chats, whatever the person's level: counted as written, and refused on a full disk. */
-export const CHAT_WRITES: ReadonlySet<string> = new Set<keyof Methods>(["chat.send", "rooms.write", "rooms.start", "rooms.set", "rooms.answer", "rooms.mine", "rooms.discord.code", "rooms.discord.me", "rooms.discord.isMe", "rooms.discord.notMe"]);
+export const CHAT_WRITES: ReadonlySet<string> = new Set<keyof Methods>(["chat.send", "chat.note", "rooms.write", "rooms.start", "rooms.set", "rooms.answer", "rooms.mine", "rooms.discord.code", "rooms.discord.me", "rooms.discord.isMe", "rooms.discord.notMe"]);
 
 /** Who hears each event. One that isn't listed (a host add-on's own) goes to the owner only. */
 export const EVENT_ACCESS = {

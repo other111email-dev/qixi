@@ -7,6 +7,7 @@ import { createServer } from "node:http";
 import { expect, test } from "@playwright/test";
 import { connectSession } from "@zhinu/core";
 import { type Call, editsWhileTurned, inkTools, off, OWN, turned, wheelOnPlate } from "../ink-moved-part.ts";
+import { ask } from "../ask.ts";
 
 const PORT = Number(process.env.NIULANG_E2E_PORT ?? 5203);
 // New ones for each worker: after a failure the rest runs in another, on the same server.
@@ -66,7 +67,7 @@ test("Niulang: the chat gets the strokes as they were drawn, not in px of the vi
     await page.setViewportSize({ width: size.width, height: size.height - 180 });
     await t.view();
     const box = page.getByRole("textbox", { name: "Message" });
-    await box.fill("what is under this line?");
+    await box.fill(ask("what is under this line?"));
     await box.press("Enter");
     await expect.poll(() => asked.some((x) => x.includes("Raw strokes")), { timeout: 30_000 }).toBe(true);
     const raw = /Raw strokes for niulang_draw_read \([^)]*\): (\{.*?\]\]\})/.exec(asked.find((x) => x.includes("Raw strokes"))!)![1]!;

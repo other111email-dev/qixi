@@ -25,3 +25,16 @@ it("words that didn't go stay, and can be sent again", async () => {
   expect(await boxText.send(() => true)).toBe(true);
   expect(boxText.get()).toBe("");
 });
+
+it("what is typed while a note is kept stays a note; the @ comes back once nothing is left (Q0450)", async () => {
+  boxText.put("my note", true);
+  expect(await boxText.send(async () => (boxText.put("my note and its end", true), true))).toBe(true);
+  expect([boxText.get(), boxText.plain()]).toEqual([" and its end", true]);
+  expect(await boxText.send(() => true)).toBe(true);
+  expect([boxText.get(), boxText.plain()]).toEqual(["", false]);
+  // What was typed behind the filled-in @ stays behind it.
+  boxText.put("ask", false);
+  await boxText.send(async () => (boxText.put("ask more", false), true));
+  expect([boxText.get(), boxText.plain()]).toEqual([" more", false]);
+  boxText.put("", false);
+});

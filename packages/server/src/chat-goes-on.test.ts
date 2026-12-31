@@ -479,7 +479,7 @@ it("the AI that goes on after an answer nobody was there for is told which tools
   await again.c.call("chat.send", { text: "Go on where you stopped: Draw it" });
   await until(() => lastOf("Go on where you stopped: Draw it")?.answer).toContain("heard");
   const heard = JSON.stringify(stub.calls.at(-1)!.body["messages"]);
-  expect(heard).toMatch(/Mei: Draw it\\nAssistant:  \[tools it ran: get_hotkeys ×1\d\] \[not whole: This answer isn't finished: Qixi stops the AI after 12 steps[^\]]*Look at what is there before you do any of it again\.\]/);
+  expect(heard).toMatch(/Mei: Draw it\\nAssistant \([^)]+\):  \[tools it ran: get_hotkeys ×1\d\] \[not whole: This answer isn't finished: Qixi stops the AI after 12 steps[^\]]*Look at what is there before you do any of it again\.\]/);
 });
 
 it("Stop while the service is busy: it isn't asked again", async () => {

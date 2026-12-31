@@ -16,6 +16,7 @@ import type { AddressInfo } from "node:net";
 import { expect, type Page, test } from "@playwright/test";
 import { type Actor, connectSession, findSymbols, type Project, type SessionClient, symbolBox } from "@zhinu/core";
 import { removeNewChats } from "./chat-clean.ts";
+import { EMPTY } from "./ask.ts";
 
 // This spec sends to a model: its chats go after each test, so the next spec on the worker opens no leftover chat (s3).
 removeNewChats();
@@ -143,11 +144,11 @@ test("right-click an ERC marker, an agent's note or a part: Ask about this puts 
   await expect(menu).toContainText("ERC");
   await menu.getByRole("menuitem", { name: "Ask about this" }).click();
   await expect(input).toBeFocused();
-  await expect(input).toHaveValue(/^⟨ERC: .+⟩ $/);
+  await expect(input).toHaveValue(/^(@[^⟨]+ )?⟨ERC: .+⟩ $/);
   await expect(page.getByLabel("References in your next message")).toContainText("⟨ERC:");
   await page.keyboard.type("/why");
   // "/why" must start the message: put it first.
-  await input.fill(`/why ${(await input.inputValue()).replace(/\/why$/, "").trim()}`);
+  await input.fill(`/why ${(await input.inputValue()).replace(/^@[^⟨]+ /, "").replace(/\/why$/, "").trim()}`);
   await input.press("Enter");
   await expect(page.locator(".chat-list")).toContainText("made by Zhinü's electrical check (plain code)");
   await expect(page.locator(".chat-list")).toContainText(markerText.slice(0, 20));
@@ -168,7 +169,7 @@ test("right-click an ERC marker, an agent's note or a part: Ask about this puts 
   await page.getByRole("menuitem", { name: "Ask about this" }).click();
   await page.keyboard.type("why?");
   await page.evaluate(() => void (window.requestAnimationFrame = (window as unknown as { frame: typeof requestAnimationFrame }).frame));
-  await expect(input).toHaveValue(/^⟨ERC: .+⟩ why\?$/);
+  await expect(input).toHaveValue(/^(@[^⟨]+ )?⟨ERC: .+⟩ why\?$/);
   await input.press("Enter");
   await expect(page.locator(".msg-ai").last()).toHaveText(`That marker is about pin ${pin}.`);
   const sent = textOf(seen.at(-1)!.messages.at(-1));
@@ -186,7 +187,7 @@ test("right-click an ERC marker, an agent's note or a part: Ask about this puts 
   answer = (last) => (last.includes(`(id ${uuid})`) && last.includes("AI · test-model") ? "Found the agent's note." : `missing in: ${last.slice(0, 300)}`);
   await note.click({ button: "right" });
   await page.getByRole("menuitem", { name: "Ask about this" }).click();
-  await expect(input).toHaveValue(/^⟨agent note: Sender is a 2-terminal rheostat⟩ $/);
+  await expect(input).toHaveValue(/^(@[^⟨]+ )?⟨agent note: Sender is a 2-terminal rheostat⟩ $/);
   await page.keyboard.type("is it?");
   await input.press("Enter");
   await expect(page.locator(".msg-ai").last()).toHaveText("Found the agent's note.");
@@ -197,7 +198,7 @@ test("right-click an ERC marker, an agent's note or a part: Ask about this puts 
   const { mid } = await partMid(page, await state(c), "R1");
   await page.mouse.click(mid.x, mid.y, { button: "right" });
   await page.getByRole("menuitem", { name: "Ask about R1" }).click();
-  await expect(input).toHaveValue(/^⟨R1⟩ $/);
+  await expect(input).toHaveValue(/^(@[^⟨]+ )?⟨R1⟩ $/);
   await input.fill("");
   c.close();
 });
@@ -278,11 +279,11 @@ test("talking while drawing: releasing the talk key sends the words with chips w
   expect(seen.length).toBeGreaterThan(sentBefore);
   const msg = seen.at(-1)!.messages.findLast((m) => m.role === "user")!;
   // The message as sent (its first line; the model also gets each chip's reference and the picture's words after it).
-  chipsPlaced((await mine.evaluate((el) => el.childNodes[0]?.textContent ?? "")).replace(/^🎤 /, ""));
+  chipsPlaced((await mine.evaluate((el) => [...el.childNodes].find((n) => n.nodeType === Node.TEXT_NODE)?.textContent ?? "")).replace(/^🎤 /, ""));
   expect(textOf(msg)).toContain("circled R1");
   // The picture of the ink went with it, and what the chips stand for (D0165).
   expect(typeof msg.content !== "string" && (msg.content ?? []).some((p) => p.type === "image_url" || p.type === "image")).toBe(true);
-  await expect(page.getByRole("textbox", { name: "Message" })).toHaveValue("");
+  await expect(page.getByRole("textbox", { name: "Message" })).toHaveValue(EMPTY);
   await expect(page.locator(".chat-attach figure")).toHaveCount(0);
   c.close();
 });

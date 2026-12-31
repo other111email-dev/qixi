@@ -408,7 +408,7 @@ export class AiHost {
 
   /**
    * The model a window's chat goes to, or undefined. `chat`: what `window` finds that chat's window by when it calls the model; it may be in
-   * another one by then (Q0250). `as`: another than the one its person chose (Q0220).
+   * another one by then (Q0250). `as`: the one that a message calls (Q0220, Q0450), instead of the one its person chose.
    */
   route(window: string, chat = window, as?: AiChoice): ChatRoute | undefined {
     const w = this.window(window);
@@ -449,14 +449,16 @@ export class AiHost {
   private ownGoesTo = (kind: AiOwnKind, own: { baseUrl?: string | undefined; model: string }) => goesTo(kind === "anthropic" ? anthropicUrl() : kind === "gemini" ? geminiUrl() : own.baseUrl ?? "", own.model);
 
   /** Why a window's chat has no model, in the person's words. */
-  whyNone(window: string): string {
+  whyNone(window: string, as?: AiChoice): string {
     const w = this.window(window);
     if (window.startsWith(AS)) return "This AI isn't open to them any more";
     if (!w) return this.o.lost?.(window) ? ENDED.place : "You're signed out of this Qixi. Ask the server admin for a new link";
-    const c = this.choiceOf(w);
-    if (c.startsWith("server:")) return `Server AI: ${this.model(c.slice(7))?.name ?? this.data.choices[personKey(w.person)]?.name ?? "the one you chose"} isn't open to you now. Your chat is kept: pick another AI under the message box`;
+    const c = as ?? this.choiceOf(w), m = c.startsWith("server:") ? this.model(c.slice(7)) : undefined;
+    // Its name only to whoever was let use it: an id can be made up.
+    if (c.startsWith("server:")) return `Server AI: ${(as === undefined || this.may(w, c.slice(7)) ? m?.name : undefined) ?? (as === undefined || this.data.choices[personKey(w.person)]?.choice === as ? this.data.choices[personKey(w.person)]?.name : undefined) ?? "the one you called"} isn't open to you now. Your chat is kept: call another AI with @, or pick another in Your account`;
+    if (c === "computer" && w.level !== "owner") return "That AI is for the server admin only";
     if (isConnect(c)) return (w.browser && this.o.connect?.why(w.person, wantedOf(c))) || NEW_BROWSER;
-    if (c === "program") return "Your chat is set to your own coding agent, and it answers in its own window, not here. Write to it there, or choose another AI for this box (Set up AIs… adds one)";
+    if (c === "program") return "Your chat is set to your own coding agent, and it answers in its own window, not here. Write to it there, or call another AI here with @";
     if (c === "none") return NO_AI;
     return "Enter your key first, in Your account, under Your AIs: it isn't here any more, or not on this device";
   }
@@ -495,12 +497,11 @@ export class AiHost {
       room: (n) => this.room(window, n),
       target: (): AiTarget => {
         const now = this.window(window), m = this.model(id);
-        if (!now) throw new AiRefusal(this.whyNone(window));
-        if (!m || !this.may(now, id)) throw new AiRefusal(this.whyNone(window));
+        if (!now || !m || !this.may(now, id)) throw new AiRefusal(this.whyNone(window, `server:${id}`));
         if (now.level !== "owner") {
           if (this.use.broken) throw new AiRefusal(NOT_NOW);
           const u = this.use.of(p, m, this.limitsOf(who, m));
-          if (isFull(u)) throw new AiRefusal(`${aiFullText(u.full, m.name)}. Above the chat it says when you can use it again`);
+          if (isFull(u)) throw new AiRefusal(`${aiFullText(u.full, m.name)}. Your account says when it can be used again`);
         }
         this.mayGo(now.person, this.serverGoesTo(m));
         return this.targetOf(m);
@@ -881,7 +882,7 @@ export class AiHost {
         const w = this.person(c), ch = String(choice);
         mended();
         const m = ch.startsWith("server:") ? this.model(ch.slice(7)) : undefined;
-        const ok = (isConnect(ch) && !!w.browser && !!this.o.connect?.mine(w.person)) || ch === "none" || ch === "program" || OWN_KINDS.some((k) => ch === `own:${k}`) || (ch === "computer" && w.level === "owner") || (!!m && this.may(w, m.id));
+        const ok = (isConnect(ch) && !!w.browser && !!this.o.connect?.offers(w.person, wantedOf(ch))) || ch === "none" || ch === "program" || OWN_KINDS.some((k) => ch === `own:${k}`) || (ch === "computer" && w.level === "owner") || (!!m && this.may(w, m.id));
         if (!ok) throw new Error("That AI isn't open to you");
         if (ch !== "own:gemini") this.checking.delete(personKey(w.person));
         this.data.choices[personKey(w.person)] = { choice: ch, ...(m ? { name: m.name } : {}) };
@@ -941,7 +942,8 @@ export class AiHost {
     this.held.set(place, mine);
     const stamp = `${place}|${kind}`;
     if (key !== before?.key) this.stamps.set(stamp, (this.stamps.get(stamp) ?? 0) + 1);
-    this.data.choices[p] = { choice: `own:${kind}` };
+    // Another model of a key that was here already changes nothing about who answers in their chat (Q0450).
+    if (key !== before?.key) this.data.choices[p] = { choice: `own:${kind}` };
     this.save(w.person);
     return this.mine(w);
   }

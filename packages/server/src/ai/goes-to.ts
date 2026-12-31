@@ -47,7 +47,7 @@ export function computerGoesTo(c: ChatConfig): AiAsk | undefined {
   return to && c.provider === "claude-code" ? { ...to, way: "Claude Code" } : to;
 }
 /** The maker of the AI on a person's own computer (Qixi Connect). */
-export const connectGoesTo = (ai: string, name: string): AiAsk => ({ ...(ai === "codex" ? { id: "openai", name: "OpenAI" } : ai === "antigravity" ? { id: "google", name: "Google" } : { id: ai, name }), way: `${name} on your computer` });
+export const connectGoesTo = (ai: string, name: string): AiAsk => ({ ...(ai === "codex" ? { id: "openai", name: "OpenAI" } : ai === "antigravity" ? { id: "google", name: "Google" } : ai === "claude" ? { id: "anthropic", name: "Anthropic" } : { id: ai, name }), way: `${name} on your computer` });
 export const agentService = (person: string): string => `agent:${person}`;
 /** Somebody's agent in a room: which AI is behind it only its person knows. */
 export const agentGoesTo = (p: { name: string; person?: string | undefined }, own: boolean): AiAsk => ({ id: agentService(p.person ?? p.name.toLowerCase()), name: own ? "your own agent" : `${p.name}'s agent`, way: own ? "a program you connected, and the maker of its AI" : "a program of theirs, and the maker of its AI" });

@@ -13,6 +13,7 @@ import { pickDesign } from "./design-picker.ts";
 import { andDrawn } from "./view-settled.ts";
 import { addKicadOriginal, resetExplorerRoots } from "./explorer-roots.ts";
 import { HAS_KICAD_SYMBOLS, NO_KICAD_SYMBOLS } from "./standalone.ts";
+import { ask } from "./ask.ts";
 
 const RPC = `ws://localhost:${process.env["ZHINU_E2E_PORT"] ?? 5190}/rpc`;
 const ben: Actor = { kind: "human", id: "Ben" };
@@ -312,7 +313,7 @@ test("review: an agent's proposal and comment show in /review; keep, reply, reso
   const last = () => chat.locator(".msg.msg-ai:not(.chat-welcome)").last();
   const say = async (text: string) => {
     const box = chat.getByLabel("Message");
-    await box.fill(text);
+    await box.fill(ask(text));
     await box.press("Enter");
   };
   await expect(last()).toContainText("waiting for a person");

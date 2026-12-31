@@ -13,6 +13,7 @@ import { connectSession, type SessionClient } from "@zhinu/core";
 import { saysOk } from "../../../packages/server/src/safety/says-ok.fixture.ts";
 import { endServer } from "../end-server.ts";
 import { e2eTmp } from "../run-tmp.ts";
+import { ask } from "../ask.ts";
 
 const PORT = Number(process.env.QIXI_E2E_PORT ?? 5208) + 1, BASE = `http://localhost:${PORT}`;
 let server: ChildProcess | undefined, link = "";
@@ -86,11 +87,11 @@ test("a page made narrow and wide again keeps the queue, the thread, its words a
   await ben.call("rooms.write", { room: id, text: "Which screw?" });
 
   const box = mine(page).getByLabel("Message");
-  await box.fill("first question");
+  await box.fill(ask("first question"));
   await box.press("Enter");
   await expect.poll(() => asked).toEqual(["first question"]);
   for (const t of ["second question", "third question"]) {
-    await box.fill(t);
+    await box.fill(ask(t));
     await box.press("Control+Enter");
   }
   const queued = mine(page).locator(".chat-queued .chip");

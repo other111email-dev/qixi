@@ -175,7 +175,7 @@ test("Talk and the chat keep what was typed when it is refused, and when the con
   await open(page);
   // The chat: nothing of it was sent, so it is still the person's to send, once.
   const message = page.locator(".chat-input textarea");
-  line.refuse.set("chat.send", FULL);
+  line.refuse.set("chat.note", FULL); // no AI is set up here: what is written is a note
   await message.fill("What limits the current here?");
   await message.press("Enter");
   await expect(page.locator(".chat")).toContainText(FULL);

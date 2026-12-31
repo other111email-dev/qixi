@@ -388,7 +388,7 @@ export async function startFront(o: FrontOptions): Promise<Front> {
     const d = gate.store.byDevice(device), me = d && gate.store.personId(d.person), kb = isIn(kbs.get(id || SHARED), me);
     const everybody = () => gate.store.people();
     return {
-      safety: gate.safety, reports: gate.reports, named: (name) => gate.store.named(name), people: everybody, admins: () => everybody().filter((p) => p.level === "owner"), operator: o.server.operator,
+      safety: gate.safety, reports: gate.reports, named: (name) => gate.store.named(name), people: everybody, admins: () => everybody().filter((p) => p.level === "owner"), operator: o.server.operator, ...(o.server.rulesLater ? { rulesLater: true as const } : {}),
       // Of somebody's own one not even the name is anybody else's to know (Q0141).
       kb: kb && { id: kb.id, ...(kb.own ? {} : { name: kb.name }) },
       here: () => (kb && !members(kb).some((m) => m.id === me && m.looks) ? everybody().filter((p) => members(kb).some((m) => m.id === p.id && !m.looks)) : []),

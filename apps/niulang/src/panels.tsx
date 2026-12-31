@@ -7,7 +7,7 @@ import { plainError } from "@qixi/workbench";
 import { whiteboardItem } from "./stores.ts";
 import { useEffect, useMemo, useRef, useState, useContext } from "react";
 import { type BodyTreeView, type Interface, type NamedRef } from "@niulang/core";
-import { safetyOf, useViewCubeShown, boxText, TOGETHER, AiChoiceList, ownerPicks, aiName, askBeforeClose, cantAnswer, CHOOSE, noAiWords, looksOnly, ModelSettingsForm, CameraCapture, Chat, isOwner, lazyPanel, PhoneRows, useChatAi, useNoSpeech, typingIn, Explorer, type FileEntry, KB_ROOT_NAME, kbRootDetail, type InkStore, Markdown, MicButton, useClearTalk, PanelInkTarget, type SlashCommand, touchScreen, useTalkKey, useVoice, voiceFailed, useWebcam, Whiteboard, type WhiteboardStore, beginTalk, createTalkInsert, deliverRelease, finishTalk, talkAutoSend } from "@qixi/workbench";
+import { safetyOf, useViewCubeShown, boxText, TOGETHER, JustAdd, openAccount, ownerPicks, aiName, askBeforeClose, noteHint, CHOOSE, noAiWords, looksOnly, ModelSettingsForm, CameraCapture, Chat, isOwner, lazyPanel, PhoneRows, useChatAi, useNoSpeech, typingIn, Explorer, type FileEntry, KB_ROOT_NAME, kbRootDetail, type InkStore, Markdown, MicButton, useClearTalk, PanelInkTarget, type SlashCommand, touchScreen, useTalkKey, useVoice, voiceFailed, useWebcam, Whiteboard, type WhiteboardStore, beginTalk, createTalkInsert, deliverRelease, finishTalk, talkAutoSend } from "@qixi/workbench";
 import { isJsonlFile, jsonlToMarkdown, type SessionClient, showCombo, type VoiceStatus, type SpokenWord } from "@zhinu/core";
 import { useKeymap } from "./keys.tsx";
 import { useAddons } from "./use-addons.ts";
@@ -704,7 +704,7 @@ const welcome = (needsModel: boolean, voice = false, noAi?: string) =>
     "Ask about the cells here: does the board fit, what's on the other side of a mounting hole, what a part is. Or type a command:",
     ...WELCOME_TAIL,
     ...(voice ? ["", "🎤 Hold **Space** and talk (outside text fields), or click 🎤."] : []),
-    ...(needsModel ? ["", "**To chat with me, first choose a model:** click the AI's name under the message box. The commands work without one."] : noAi ? ["", noAi] : []),
+    ...(needsModel ? ["", "**To chat with me, first choose a model:** click **Model settings** over the message box. The commands work without one."] : noAi ? ["", noAi] : []),
   ].join("\n");
 
 /**
@@ -820,6 +820,8 @@ export function ChatPanel() {
   } : undefined, safetyOf(me)), [s.client, roomsOn]);
   const cfg = owner && !picked ? status?.config : undefined;
   const ready = picked ? picked.ready : !!cfg && (!!cfg.model || cfg.provider !== "openai-compatible");
+  // This computer's own AI is all there is to choose: its settings are here. Else "Your account" has which one answers.
+  const own = owner && (!mine || !ownerPicks(mine));
   const settingsCtx = useContext(NiulangSettingsCtx);
   return (
     <div className="nl-chat">
@@ -832,7 +834,7 @@ export function ChatPanel() {
         historyNote="Above: this chat so far (saved in the knowledge base's chat/ folder). ☰ has your other chats and New chat."
         person={s.me.id}
         welcome={welcome(owner && !picked && !ready, media.voice, noAiWords(mine))}
-        hideWelcome={owner && settings}
+        hideWelcome={own && settings}
         {...(settingsCtx ? { agentChanges: { mode: settingsCtx.prefs.agentEdits ?? "direct", set: (mode: "propose" | "direct") => settingsCtx.setPrefs({ agentEdits: mode }) } } : {})}
         claudeCodeUsual={settingsCtx?.prefs.claudeCodeMode}
         whoseAi={mine?.choice}
@@ -840,13 +842,15 @@ export function ChatPanel() {
         // Niulang 0218; Ben: "niulang chat also no longer show what cell it tied to"). The agent still gets the open cell (focus).
         // Where the person is, with each message (Zhinü D0447): Ben's Niulang chat first answered about Zhinü's library.
         focus={() => ({ app: "niulang", ...(s.model ? { item: s.model.id, place: s.items.find((i) => i.id === s.model!.id)?.title ?? s.model.id } : {}) })}
-        model={{ label: picked ? aiName(picked) : ready ? `${cfg?.model || cfg?.provider}` : owner || ai.missing !== undefined ? CHOOSE : "…", answers: ready, short: ai.short, instead: ai.instead, goOn: ai.goOn, open: settings, onClick: () => setSettings((x) => !x), title: owner ? "The model; click for its settings" : "Which AI answers here. Click to choose." }}
+        model={{ label: picked ? aiName(picked) : ready ? `${cfg?.model || cfg?.provider}` : owner || ai.missing !== undefined ? CHOOSE : "…", answers: ready, open: own && settings, onClick: () => (own ? setSettings((x) => !x) : openAccount("ais")), title: own ? "The model; click for its settings" : "Answers here unless you call another AI with @. Click to pick which one, in Your account." }}
+        ai={ai}
+        settingsHere={own}
         effort={cfg && cfg.provider !== "openai-compatible" ? cfg.effort : undefined}
-        aboveList={!settings ? undefined : !owner ? <AiChoiceList client={me} ai={ai} /> : <>
-          <AiChoiceList client={me} ai={ai} />
-          {(!mine || !ownerPicks(mine)) && <div className="chat-settings" role="form" aria-label="Model settings"><ModelSettingsForm client={s.client} onSaved={(st) => { setStatus(st); setSettings(false); }} onCancel={() => setSettings(false)} /></div>}
+        aboveList={!(own && settings) ? undefined : <>
+          {mine && <JustAdd />}
+          <div className="chat-settings" role="form" aria-label="Model settings"><ModelSettingsForm client={s.client} onSaved={(st) => { setStatus(st); setSettings(false); }} onCancel={() => setSettings(false)} /></div>
         </>}
-        placeholder={(status || ai.missing !== undefined ? cantAnswer(mine, ready, "Commands (/fit, /across P5, /help)") : undefined) ?? "Ask about the cells, or /help…  (Enter to send, Shift+Enter for a new line)"}
+        placeholder={noteHint(ai.calls, "Commands (/fit, /across P5, /help)") ?? "Ask about the cells, or /help…  (Enter to send, Shift+Enter for a new line)"}
         onStop={() => void s.client.call("chat.stop", {}).catch(() => undefined)}
         error={err}
         clearError={() => setErr(undefined)}

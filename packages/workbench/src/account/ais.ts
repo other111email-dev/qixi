@@ -49,6 +49,8 @@ const CLOUD_MODEL = /[:-]cloud$/i;
 /** The one in this computer's settings (chat.json), which only its owner may use. On a server "local" is said only of a model that runs there. */
 export const ownAiName = (mine: Pick<AiMine, "hosted">, own?: ChatStatus): string =>
   !mine.hosted ? "This computer's own" : own?.config.provider === "openai-compatible" && !CLOUD_MODEL.test(own.config.model) && (!own.config.baseUrl || /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/.test(own.config.baseUrl)) ? "Local AI on server" : "AI on server";
+/** Whether the one in this computer's settings was ever set up. */
+export const setUpHere = (own: ChatStatus): boolean => !!own.config.model || own.config.provider !== "openai-compatible";
 const capital = (t: string) => t[0]!.toUpperCase() + t.slice(1);
 
 /** `programs`: undefined while they are asked for, or where there are none to have. `own`: this computer's own AI (`useOwnStatus`), not the chosen one's. */
@@ -64,12 +66,12 @@ export function aiRows(mine: AiMine, programs: AiProgram[] | undefined, own: Cha
     });
   }
   for (const p of programs ?? []) if (!p.computer) rows.push({
-    key: p.id, name: p.name, about: "Your own coding agent, works in Qixi from its own window", can: { does: "disconnect", id: p.id, computer: false },
+    key: p.id, name: `${p.name}, its own window`, about: "Your own coding agent. You chat there, and it works in Qixi", can: { does: "disconnect", id: p.id, computer: false },
     ...(p.lastSeen ? { state: `Connected, last used ${day(p.lastSeen)}`, is: "ok" as const } : { state: "Not connected yet", is: "warn" as const }),
   });
   if (mine.computer) {
     // One that was never set up isn't one of theirs (Ben, 2026-12-30): "Add an AI…" has it.
-    const model = own?.config.model, set = !!own && (!!model || own.config.provider !== "openai-compatible"), why = set ? ownWhy(own) : undefined, name = ownAiName(mine, own);
+    const model = own?.config.model, set = !!own && setUpHere(own), why = set ? ownWhy(own) : undefined, name = ownAiName(mine, own);
     // Not known yet, and it is the one in use: said, so that it isn't lost from sight.
     if (!own && mine.choice === "computer") rows.push({ key: "computer", name, about: "Set in Settings, under Chat and models", can: { does: "settings" }, state: "Asking…" });
     if (set) rows.push({

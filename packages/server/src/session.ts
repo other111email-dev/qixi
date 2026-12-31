@@ -72,6 +72,7 @@ import {
   markImported,
   type ChatEvent,
   type ChatExchange,
+  NOTE_ANSWER,
   type ChatList,
   CHAT_LIST_VERSION,
   type ChatRecent,
@@ -127,7 +128,7 @@ import { programHandlers } from "./ai/programs.ts";
 import { type SafetyHost, safetyHandlers } from "./safety/host.ts";
 import { SafetyStore } from "./safety/store.ts";
 import { ConnectHost } from "./connect/host.ts";
-import { connectFor, saidByQixi } from "./connect/offer.ts";
+import { connectClaudeFor, connectFor, saidByQixi } from "./connect/offer.ts";
 import { ServerPage } from "./server-page.ts";
 import { backupFolder, backupsState } from "./backups/folder.ts";
 import { answersTold } from "./notices/answer-news.ts";
@@ -135,12 +136,12 @@ import type { NoticeSink } from "./notices/notices.ts";
 import { type BridgeSide, type RoomsSide, type ShownLink, SIDE_WORDS } from "./discord/side.ts";
 import { drew } from "./notices/words.ts";
 import { CHAT_OF, ChatHost, type ChatRoute, checkAttachments, readAttachment, saveAttachments, sentTo } from "./chat.ts";
-import { AskedStore, askedKey, didOf, ENDED, goesOnMs, isAsk, MOST_AWAY, type Turn, Turns } from "./chat-turns.ts";
+import { AskedStore, askedKey, ENDED, goesOnMs, isAsk, MOST_AWAY, type Turn, Turns } from "./chat-turns.ts";
 import { ChatWindowLog, forReading, oneLine, windowHandle, windowsContext } from "./chat-windows.ts";
 import { FollowedChats, focusLine, ownLine, placeKey, type Where, whereOf } from "./chat-focus.ts";
 import { callOf, refuseNewerKb } from "@zhinu/kb-host";
 import { chatFilesOf, NOT_YOUR_CHAT, withoutChats } from "./chat-privacy.ts";
-import { appendExchange, type CellFilter, chatMatches, findChat, isChatId, LEGACY_CHAT_ID, listChats, newChatId, readAll, readChat, readIndex, renameChat, summaryOf, trashChat } from "./chat-folder.ts";
+import { appendExchange, type CellFilter, chatMatches, findChat, isChatId, LEGACY_CHAT_ID, listChats, newChatId, readAll, readChat, readIndex, recapOf, renameChat, shownIn, summaryOf, trashChat } from "./chat-folder.ts";
 import { boardsHome, cellBoardOf, cellViewBoardOf, tracked } from "./cell-whiteboards.ts";
 import { type DesignRoots, type DesignSource, listDesigns, readDesignFile } from "./designs.ts";
 import { addExample, exampleCells, exampleNews, exampleOf, listExamples, shippedHash } from "./examples.ts";
@@ -1223,7 +1224,7 @@ export class Session {
       },
       tell: (room) => this.broadcast("rooms", { room }),
       called: (to, by, room, agent, from) => { if (to.person !== undefined) this.notices?.tell({ person: to.person, kind: agent ? "asks" : "called", ...(agent ? { what: "agent" as const } : {}), who: by, from: from.person ?? from.name, room }); },
-      accepted: (w) => !this.gate?.signIn || w.person === undefined || this.safety.accepted({ name: w.name, id: w.person }),
+      accepted: (w) => !this.gate?.signIn || !!this.gate.server?.rulesLater || w.person === undefined || this.safety.accepted({ name: w.name, id: w.person }),
       agreed: (w, to) => this.safety.agreed(w.person === undefined ? { name: w.name } : { name: w.name, id: w.person }, to.id),
       wants: (w, to) => {
         const key = w.person ?? personKey(w.name), had = this.wanted.get(key) ?? new Map<string, AiAsk>(), told = this.wantedTold.get(key);
@@ -1808,6 +1809,7 @@ export class Session {
     this.connected = new ConnectHost({
       person: (link) => (this.gate?.signIn && this.gate.store.isComputer(link) ? this.gate.standing({ via: "key", device: link })?.person : undefined),
       offered: connectFor(),
+      claude: connectClaudeFor(),
       has: (person) => !!this.gate?.store.programs(person).some((p) => p.computer),
       changed: (person) => {
         for (const c of this.clients.values()) if (!c.info.inProcess && c.actor?.kind === "human" && samePerson(c.actor.id, person)) this.send(c, { event: "ai", data: null });
@@ -1848,8 +1850,8 @@ export class Session {
       const d = this.gate?.store.byDevice(device);
       return d && personKey(d.person);
     };
-    this.chat.routeOf = (win, chat) => this.ai.route(win, chat);
-    this.chat.whyNone = (win) => this.ai.whyNone(win);
+    this.chat.routeOf = (win, chat, ai) => this.ai.route(win, chat, ai);
+    this.chat.whyNone = (win, ai) => this.ai.whyNone(win, ai);
     this.chat.programsFor = (win) => this.isOwner(win);
     this.chat.onServer = !!this.gate?.server;
     this.rpcUrl = opts.rpcUrl ?? (() => undefined);
@@ -3371,7 +3373,7 @@ export class Session {
     for (const c of this.elsewhere(t)) {
       this.chatCurrent.set(c.id, { ...this.chatCurrent.get(t.window)! });
       t.readers.add(c.id);
-      this.send(c, { event: "chat", data: { type: "resume", id: t.id, question: t.question, ...(t.attachments.length ? { attachments: t.attachments } : {}), events: t.events, running: t.running } });
+      this.send(c, { event: "chat", data: { type: "resume", id: t.id, question: t.question, ...(t.called !== undefined ? { called: t.called } : {}), ...(t.calledAi ? { calledAi: t.calledAi } : {}), ...(t.attachments.length ? { attachments: t.attachments } : {}), events: t.events, running: t.running } });
     }
   }
 
@@ -3545,7 +3547,7 @@ export class Session {
       ({ dir, cell } = b ? { dir: join(b.kb, "chat"), cell: b.cell } : { dir: join(d, "chat"), cell: undefined });
     }
     // Every chat in that folder (D0315) that is this place's (D0468), the person's own exchanges only (D0290 §2).
-    const all = readAll(dir, this.named(client, person), cell);
+    const all = readAll(dir, this.named(client, person), cell).filter((x) => x.note === undefined); // notes to oneself are no agent's to read (Q0450)
     return {
       source: { ...(p.item !== undefined ? { item: p.item } : p.kb ? { kb: true } : { designId: p.design! }), transcript: relKey(this.workspace, dir) },
       exchanges: all.slice(-n).map((x) => forReading(x, dir, this.workspace)),
@@ -3717,15 +3719,15 @@ export class Session {
     const g = this.gate, on = !!g?.signIn && !!g.reports, people = () => (on ? g!.store.people().map(({ name, id }) => ({ name, id })) : []);
     return {
       safety: this.safety, ...(on ? { reports: g!.reports } : {}), named: (name) => (g?.signIn ? g.store.named(name) : { name }), people, here: people, kb: { id: "" },
-      admins: () => (on ? g!.store.people().filter((p) => p.level === "owner") : []), operator: g?.server?.operator, rooms: (_kb, f) => f(this.discordRooms()), tell: (f) => this.notices?.tell(f),
+      admins: () => (on ? g!.store.people().filter((p) => p.level === "owner") : []), operator: g?.server?.operator, ...(g?.server?.rulesLater ? { rulesLater: true as const } : {}), rooms: (_kb, f) => f(this.discordRooms()), tell: (f) => this.notices?.tell(f),
     };
   }
 
-  /** Whose AI works for a call: the one its person's chat uses, and none when that has none. Nobody's window: this computer's own. */
+  /** Whose AI works for a call: the one its person's chat uses (its chat's own agent: the one that agent is, which a message may have called), and none when that has none. Nobody's window: this computer's own. */
   private aiOf(c: Client): ChatRoute {
     const w = this.chatWindowOf(c);
     if (w.actor?.kind !== "human") return this.chat.computer();
-    const route = this.chat.routeOf(w.id);
+    const route = (c.ofChat !== undefined ? this.chat.aiOfAgent(c.ofChat) : undefined) ?? this.chat.routeOf(w.id);
     if (!route) throw new Error(this.chat.whyNone(w.id));
     return route;
   }
@@ -6355,21 +6357,27 @@ export class Session {
       if (client.actor.kind === "human") for (const a of this.wanted.get(who.id ?? personKey(who.name))?.values() ?? []) if (!this.safety.agreed(who, a.id) && (!this.gate?.signIn || this.gate.store.people().some((p) => agentService(p.id) === a.id))) asks.push(a);
       return { ...s, ...(mine ? { mine } : {}), ...(asks.length ? { asks } : {}) };
     },
-    "chat.configure": ({ config }, client) => {
+    "chat.configure": async ({ config }, client) => {
       // Every conversation starts again with the new model: each is told where the person is again (review fix 1).
       this.chatFocusSent.clear();
-      return this.chat.configure(config, (h) => this.picturesOk(this.named(client), h, this.chat.computer()));
+      const s = await this.chat.configure(config, (h) => this.picturesOk(this.named(client), h, this.chat.computer()));
+      // Pages open meanwhile: whom an @ there can call has changed (Qixi Q0450).
+      for (const c of this.clients.values()) if (!c.info.inProcess && c.actor?.kind === "human" && this.standing(c)?.level === "owner") this.send(c, { event: "ai", data: null });
+      return s;
     },
-    "chat.send": ({ text, attachments: raw, focus, ask }, client) => {
+    "chat.send": ({ text, attachments: raw, focus, ask, ai: as, called: calledAs }, client) => {
       if (client.actor.kind !== "human") throw new Error("The built-in chat is for people; agents can use the session directly.");
       if (typeof text !== "string") throw new Error("A message is text");
       const attachments = checkAttachments(raw);
-      const ai = this.chat.routeOf(client.id);
-      if (!ai) throw new Error(this.chat.whyNone(client.id));
+      // The one that the message calls, for this message (Q0450), else the one they chose. `route` checks that it is open to them.
+      if (as !== undefined && typeof as !== "string") throw new Error("An AI is called by its id");
+      const called = typeof calledAs === "string" && calledAs.trim() ? oneLine(calledAs, 80) : undefined;
+      const ai = this.chat.routeOf(client.id, undefined, as);
+      if (!ai) throw new Error(this.chat.whyNone(client.id, as));
       // Asked before anything of it is kept: "Not now" leaves no trace, and the page sends it again after the OK (Q0420).
       this.chat.mayGo(client.actor.id, this.chat.goesTo(ai));
       this.ai.settle(client.id);
-      this.chat.refresh(client.id); // another AI than the last answer's: told where the person is and what was said
+      this.chat.refresh(client.id, as); // another AI than the last answer's: told where the person is and what was said
       // The person's own images leave the computer only after they said yes for that host (D0144).
       const route = this.chat.imagesRoute(ai);
       if (route.host && attachments.some((a) => a.kind === "image" && a.image) && !this.picturesOk(this.named(client), route.host, ai)) throw consentNeeded("images", route.host, route.label);
@@ -6409,7 +6417,7 @@ export class Session {
       // Where the person is (D0447): told to the model when it changed since the last message (a new conversation
       // always), and kept with the exchange. A client with no page (MCP) sends no focus; the server's part still counts.
       const where = whereOf(this.whereKnown(client), focus && typeof focus === "object" ? focus : undefined);
-      const lastSaved = history.at(-1);
+      const lastSaved = history.findLast((x) => x.note === undefined);
       // The name its cell has now: a KiCad file saved for the first time is the same cell, not another one (Qixi Q0084).
       const last = lastSaved && { ...lastSaved, ...(lastSaved.design ? { design: this.idNow(lastSaved.design) } : {}), ...(lastSaved.item ? { item: this.idNow(lastSaved.item) } : {}) };
       // Compared and kept without the "they switched" sentence (review fix 2); a window with no live conversation (new,
@@ -6421,7 +6429,7 @@ export class Session {
       // To the AI on their own computer what they typed and which cell is open, by its plain id: a name may be somebody else's words (Q0270).
       const modelText = ai.own ? `${ownLine(where)}\n\n${text}` : line && (base !== told || switched) ? `${line}\n\n${text}` : text;
       const whereSaved = { ...(where.design ? { design: where.design } : {}), ...(where.item ? { item: where.item } : {}), ...(where.place ? { place: where.place } : {}), ...(where.window ? { window: where.window } : {}) };
-      const recap = history.slice(-8).map((x) => `${x.by}: ${x.question}${(x.attachments ?? []).map((t) => (t.text ? ` [showed: ${t.text}]` : "")).join("")}\nAssistant: ${x.answer.slice(0, 600)}${didOf(x)}`).join("\n\n").slice(-4000);
+      const recap = recapOf(history);
       // Stats and wires for the session map (D0078): no content, only that something passed.
       const cfg = ai.config;
       const statKey = SessionMapHost.chatKey(cfg.provider, cfg.model);
@@ -6436,8 +6444,8 @@ export class Session {
       if (this.chat.windowState(client.id)?.running || this.turns.of(client.id)) throw new Error("Still answering the previous message");
       // Before the question counts as asked: a conversation with another AI than this page's ends here, and not the answer with it.
       this.handOver(client, convKey);
-      this.chat.refresh(client.id);
-      const turn = this.turns.start({ person: me.name, who: asker, window: client.id, chat: { id: target.id, ...(target.dir ? { dir: target.dir } : {}), ...(target.fresh ? { fresh: true } : {}) }, place: placeKey(where), question: text, attachments: attachments.map(({ video: _v, file, ...a }) => (file && !a.title ? { ...a, title: file.name } : a)), asked });
+      this.chat.refresh(client.id, as);
+      const turn = this.turns.start({ person: me.name, who: asker, window: client.id, chat: { id: target.id, ...(target.dir ? { dir: target.dir } : {}), ...(target.fresh ? { fresh: true } : {}) }, place: placeKey(where), question: text, ...(called !== undefined ? { called, ...(as ? { calledAi: as } : {}) } : {}), attachments: attachments.map(({ video: _v, file, ...a }) => (file && !a.title ? { ...a, title: file.name } : a)), asked });
       let model = "", isOver = false, answers = () => model;
       const say = (e: ChatEvent) => {
         this.turns.record(turn, e);
@@ -6487,7 +6495,7 @@ export class Session {
           const cell = onCell ?? (!target.dir && home!.ensureCell ? home!.ensureCell() : undefined);
           mkdirSync(dir, { recursive: true });
           const at = host.now();
-          saved = { at, by: client.actor.id, model, question: text, answer: answer.join("\n\n"), tools, ...(cards.length ? { cards } : {}), ...(permissions.length ? { permissions } : {}), ...(attachments.length ? { attachments: saveAttachments(dir, at, attachments) } : {}), ...(app ? { app } : {}), ...whereSaved, ...(ended !== undefined ? { ended } : {}), ...(asked ? { asked } : {}) };
+          saved = { at, by: client.actor.id, model, question: text, answer: answer.join("\n\n"), tools, ...(cards.length ? { cards } : {}), ...(permissions.length ? { permissions } : {}), ...(attachments.length ? { attachments: saveAttachments(dir, at, attachments) } : {}), ...(app ? { app } : {}), ...whereSaved, ...(ended !== undefined ? { ended } : {}), ...(asked ? { asked } : {}), ...(called !== undefined ? { called, ...(as ? { calledAi: as } : {}) } : {}) };
           appendExchange(dir, target.id, saved, cell, asker);
           // What was asked counted when it was sent; the answer is as long as whoever they ask makes it.
           const counted = this.limited(client);
@@ -6527,7 +6535,7 @@ export class Session {
       this.ending.set(turn, end);
       const toldOver = this.answerNews?.began(asker);
       try {
-        this.chat.send(client.id, client.actor, modelText, on, recap || undefined, attachments, (u) => this.map.usage(statKey, u), resumeKey);
+        this.chat.send(client.id, client.actor, modelText, on, recap || undefined, attachments, (u) => this.map.usage(statKey, u), resumeKey, { ai: as, since: (at, by) => recapOf(history.filter((x) => x.at > at && x.model !== by)) });
       } catch (e) {
         this.turns.forget(turn); // it never began
         toldOver?.("stopped", {});
@@ -6547,6 +6555,30 @@ export class Session {
       this.chatLog.start(client.id, client.actor.id, text, host.now()); // after send: a refused message (still answering) isn't logged
       this.map.changed(); // a conversation now runs
       return null;
+    },
+    // A note to oneself (Q0450): kept in the window's chat, and no AI gets it, now or later.
+    "chat.note": ({ text, attachments: raw, focus, ask }, client) => {
+      if (client.actor.kind !== "human") throw new Error("Only a person writes notes to themselves here");
+      if (typeof text !== "string") throw new Error("A note is text");
+      const attachments = checkAttachments(raw);
+      if (!text.trim() && !attachments.length) throw new Error("Write something first");
+      const home = this.chatHomes(client)[0], cur = this.currentChat(client) ?? { id: newChatId(host.now()), fresh: true };
+      if (!this.workspace || (!cur.dir && !home)) throw new Error("This Qixi keeps no chats, so it can't keep a note either");
+      const asked = isAsk(ask) ? askedKey(ask) : undefined;
+      const had = asked && cur.dir && !cur.fresh ? readChat(cur.dir, cur.id).slice(-30).find((x) => x.asked === asked) : undefined;
+      if (had) return had; // sent again by a page that didn't hear that it arrived
+      const own = this.ownHome(client), onCell = typeof own?.cell === "string" ? own.cell : undefined;
+      const dir = cur.dir ?? home!.ensure(), cell = onCell ?? (!cur.dir && home!.ensureCell ? home!.ensureCell() : undefined);
+      mkdirSync(dir, { recursive: true });
+      const at = host.now(), where = whereOf(this.whereKnown(client), focus && typeof focus === "object" ? focus : undefined), app = client.app ?? (client.designId || this.design ? "zhinu" : undefined);
+      const saved: ChatExchange = { at, by: client.actor.id, model: "", question: "", answer: NOTE_ANSWER, tools: [], note: text, ...(attachments.length ? { noteAttachments: saveAttachments(dir, at, attachments) } : {}), ...(app ? { app } : {}), ...(where.design ? { design: where.design } : {}), ...(where.item ? { item: where.item } : {}), ...(where.place ? { place: where.place } : {}), ...(where.window ? { window: where.window } : {}), ...(asked ? { asked } : {}) };
+      appendExchange(dir, cur.id, saved, cell, this.named(client).id);
+      if (cur.title) renameChat(dir, cur.id, cur.title, "agent"); // as for a first answer
+      this.chatCurrent.set(client.id, { dir, id: cur.id });
+      const pk = placeKey(where);
+      if (pk) this.chatFollowed.set(personOf(client.actor), pk, { dir, id: cur.id });
+      if (home?.kind === "design" && home.id && dir === home.ensure()) this.toDesign(home.id, "files", { designId: home.id });
+      return saved;
     },
     "chat.history": (p, client) => {
       this.sayCutOff();
@@ -6572,7 +6604,7 @@ export class Session {
       if (t) {
         delete t.unseen;
         // As an event, so that it stands before every step that follows.
-        this.send(client, { event: "chat", data: { type: "resume", id: t.id, question: t.question, ...(t.saved ? (t.saved.length ? { saved: t.saved } : {}) : t.attachments.length ? { attachments: t.attachments } : {}), events: t.events, running: t.running, ...(t.savedAt !== undefined && t.savedAt === p?.have ? { instead: true } : {}), ...(!t.running && t.why !== undefined ? { ended: t.why } : {}) } });
+        this.send(client, { event: "chat", data: { type: "resume", id: t.id, question: t.question, ...(t.called !== undefined ? { called: t.called } : {}), ...(t.calledAi ? { calledAi: t.calledAi } : {}), ...(t.saved ? (t.saved.length ? { saved: t.saved } : {}) : t.attachments.length ? { attachments: t.attachments } : {}), events: t.events, running: t.running, ...(t.savedAt !== undefined && t.savedAt === p?.have ? { instead: true } : {}), ...(!t.running && t.why !== undefined ? { ended: t.why } : {}) } });
       }
       return ask ? { arrived: this.arrived(client, ask), ...goesOn } : goesOn;
     },
@@ -6639,7 +6671,7 @@ export class Session {
       const c = this.chatWindowOf(client);
       // Every chat's pictures are in one folder: where people sign in, each sees those of their own chats only.
       if (this.strictly(client) || this.gate?.signIn) {
-        const mine = this.listedHomes(c).some((h) => h.dir && existsSync(h.dir) && listChats(h.dir, this.named(client), h.cell, this.strictly(client)).some((m) => readChat(h.dir!, m.id).some((x) => x.attachments?.some((a) => a.image === path || a.video === path))));
+        const mine = this.listedHomes(c).some((h) => h.dir && existsSync(h.dir) && listChats(h.dir, this.named(client), h.cell, this.strictly(client)).some((m) => readChat(h.dir!, m.id).some((x) => shownIn(x).some((a) => a.image === path || a.video === path))));
         if (!mine) throw new Error(`No such chat attachment: ${path}`);
       }
       const dirs = [this.currentChat(c)?.dir, ...this.chatHomes(c).map((h) => h.dir)].filter((x): x is string => !!x);

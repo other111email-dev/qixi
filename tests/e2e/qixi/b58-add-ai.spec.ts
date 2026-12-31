@@ -13,6 +13,7 @@ import { type Stub, STUB_KEY, stubAi } from "../../../packages/server/src/ai/stu
 import { endServer } from "../end-server.ts";
 import { e2eTmp } from "../run-tmp.ts";
 import { addAi, says, yourAis } from "../phone-menus.ts";
+import { ask } from "../ask.ts";
 
 const PORT = Number(process.env.QIXI_E2E_PORT ?? 5208) + 12, BASE = `http://localhost:${PORT}`, SHOTS = process.env.ZHINU_SHOTS;
 let server: ChildProcess | undefined, google: GeminiStub | undefined, ai: Stub | undefined, owner: Page | undefined, link = "", live = true;
@@ -24,7 +25,7 @@ test.beforeAll(async () => {
   ai = await stubAi();
   const tmp = e2eTmp("add-ai-"), ws = join(tmp, "Qixi");
   mkdirSync(ws);
-  server = spawn(process.execPath, ["apps/qixi/src/main.ts"], { cwd: join(import.meta.dirname, "../../.."), env: { ...process.env, ZHINU_KB: ws, ZHINU_CONFIG_DIR: join(tmp, "config"), ZHINU_FEATURES: "all", QIXI_PORT: String(PORT), QIXI_SIGN_IN: "1", QIXI_CONNECT_FOR: "*", QIXI_GEMINI_URL: google.url, ANTHROPIC_BASE_URL: ai.anthropic, ANTHROPIC_API_KEY: "", QIXI_OWN_AI_ADDRESSES: ai.url }, stdio: ["ignore", "pipe", "inherit"] });
+  server = spawn(process.execPath, ["apps/qixi/src/main.ts"], { cwd: join(import.meta.dirname, "../../.."), env: { ...process.env, ZHINU_KB: ws, ZHINU_CONFIG_DIR: join(tmp, "config"), ZHINU_FEATURES: "all", QIXI_PORT: String(PORT), QIXI_SIGN_IN: "1", QIXI_CONNECT_FOR: "*", QIXI_CONNECT_CLAUDE_FOR: "Cleo", QIXI_GEMINI_URL: google.url, ANTHROPIC_BASE_URL: ai.anthropic, ANTHROPIC_API_KEY: "", QIXI_OWN_AI_ADDRESSES: ai.url }, stdio: ["ignore", "pipe", "inherit"] });
   link = await new Promise<string>((ok, no) => {
     let said = "";
     server!.stdout!.on("data", (d) => {
@@ -98,7 +99,7 @@ test("on a phone: Gemini with a free key, from the first question to the answer"
 
   // What needs a computer comes last, and says where to go.
   await d.getByRole("button", { name: /^Claude/ }).tap();
-  expect(await names(p)).toEqual(["With an Anthropic key", "With my Claude plan, through Claude Code"]);
+  expect(await names(p)).toEqual(["With an Anthropic key", "With my Claude plan, in Claude Code's window"]);
   await expect(d.getByRole("button", { name: /Claude plan/ })).toHaveAccessibleName(/Yes: Chat on your phone, in the Claude app ?No: Works with your computer off/);
   expect(await fits(p)).toEqual([]);
   await shot(p, "phone-2-claude");
@@ -111,10 +112,10 @@ test("on a phone: Gemini with a free key, from the first question to the answer"
   await d.getByRole("button", { name: "Back" }).tap();
   // Codex: a phone can't know the computer.
   await d.getByRole("button", { name: /^ChatGPT/ }).tap();
-  await d.getByRole("button", { name: /ChatGPT plan/ }).tap();
+  await d.getByRole("button", { name: /ChatGPT plan, in Qixi's chat/ }).tap();
   await expect(d.getByRole("group", { name: "Which computer is it for?" }).locator("[aria-pressed=true]")).toHaveCount(0);
   await d.getByRole("button", { name: "Mac", exact: true }).tap();
-  await expect(d).toContainText("You chat in its own window");
+  await expect(d).toContainText("Qixi Connect runs on Linux only for now.");
   expect(await fits(p)).toEqual([]);
   await shot(p, "phone-4-codex-mac");
   await d.getByRole("button", { name: "Back" }).tap();
@@ -144,21 +145,19 @@ test("on a phone: Gemini with a free key, from the first question to the answer"
   await shot(p, "phone-6-ready");
   await d.getByRole("button", { name: "Start chatting" }).tap();
   await expect(d).toHaveCount(0);
-  await p.getByRole("textbox", { name: "Message" }).filter({ visible: true }).fill("hello there");
+  await p.getByRole("textbox", { name: "Message" }).filter({ visible: true }).fill(ask("hello there"));
   await p.getByRole("button", { name: "Send", exact: true }).tap();
   await expect(p.locator(".chat .msg-ai", { hasText: "heard:" })).toContainText("hello there", { timeout: 30_000 });
   // Closed for good: it doesn't open again by itself.
   await p.reload();
-  await expect(says(p)).toHaveAttribute("placeholder", /^Only me: ask Gemini/, { timeout: 60_000 });
+  await expect(says(p)).toHaveAttribute("placeholder", /^Only me: ask, or/, { timeout: 60_000 });
   await expect(d).toHaveCount(0);
 });
 
 test("on a computer: a refused key, a service with several models, a program that comes in, and Codex", async ({ browser }) => {
   test.setTimeout(240_000);
-  const p = await signIn(browser, await invited(browser, "Ann"), false), d = add(p), list = p.getByRole("group", { name: "Which AI answers" }), choice = list.getByRole("combobox", { name: "AI", exact: true });
-  await expect(list).toBeVisible({ timeout: 60_000 });
-  // The chat's list has only what is ready to be used (Q0370).
-  expect(await choice.locator("option").allTextContents()).toEqual(["No AI"]);
+  const p = await signIn(browser, await invited(browser, "Ann"), false), d = add(p), noAi = p.locator(".chat-call", { hasText: "No AI yet." }), choice = p.getByRole("region", { name: "Your AIs" }).getByRole("combobox", { name: "Answers in your chat" });
+  await expect(noAi).toBeVisible({ timeout: 60_000 });
   const open = async (maker: RegExp, way?: RegExp) => {
     if (!(await d.isVisible())) await addAi(p);
     await d.getByRole("button", { name: maker }).click();
@@ -168,7 +167,8 @@ test("on a computer: a refused key, a service with several models, a program tha
   await expect(d.getByRole("heading", { name: "Which one do you use?" })).toBeVisible();
   await shot(p, "computer-1-which");
   await open(/^ChatGPT/);
-  expect(await names(p)).toEqual(["With my ChatGPT plan, through Codex", "With an OpenAI key"]);
+  expect(await names(p)).toEqual(["With my ChatGPT plan, in Qixi's chat", "With my ChatGPT plan, in Codex's window", "With an OpenAI key"]);
+  await expect(d.getByRole("button", { name: /in Qixi's chat/ })).toContainText("Recommended");
   await shot(p, "computer-2-chatgpt");
   await d.getByRole("button", { name: /OpenAI key/ }).click();
   await expect(d.getByLabel("Your key", { exact: true })).toHaveAttribute("type", "password");
@@ -225,10 +225,14 @@ test("on a computer: a refused key, a service with several models, a program tha
   await d.getByRole("button", { name: "Back" }).click();
 
   // Codex: Windows gets the message; Linux the line, then it answers in this chat.
-  await open(/^ChatGPT/, /ChatGPT plan/);
+  await open(/^ChatGPT/, /in Qixi's chat/);
   await d.getByRole("button", { name: "Windows", exact: true }).click();
+  await expect(d).toContainText("On Windows");
+  await d.getByRole("button", { name: "Use its own window" }).click();
   await expect(d.getByRole("button", { name: "Copy the message" })).toBeVisible();
-  await shot(p, "computer-6-codex-windows");
+  await shot(p, "computer-6-codex-window");
+  await d.getByRole("button", { name: "Back" }).click();
+  await d.getByRole("button", { name: /in Qixi's chat/ }).click();
   await d.getByRole("button", { name: "Linux", exact: true }).click();
   await d.getByRole("button", { name: "Copy the line" }).click();
   await expect(d.getByRole("status")).toContainText("Waiting for your computer…");
@@ -249,11 +253,10 @@ test("on a computer: a refused key, a service with several models, a program tha
   await shot(p, "computer-8-codex-ready");
   await d.getByRole("button", { name: "Start chatting" }).click();
   await expect(p.locator(".chat-model")).toContainText("Codex (gpt-test) on my computer");
-  // All that is ready is in the chat's list, by the names in Your account, and one click picks it.
+  // One click there leads to Your account, which has all of them to pick from (Q0450).
   await p.locator(".chat-model").click();
-  await expect(choice.locator("option")).toHaveText(["Codex on Laptop", "Anthropic", "Your own model", "No AI"]);
+  await expect(choice.locator("option")).toHaveText(["Codex on Laptop", "Anthropic", "Your own model", /^(GitHub )?Copilot, in its own window/, "No AI"]);
   await expect(choice).toHaveValue("connect:codex");
-  // Your account, open beside it, has the same at the same time.
   await expect((await yourAis(p)).getByRole("listitem").filter({ hasText: "Codex on Laptop" })).toContainText("Ready", { timeout: 2000 });
   await shot(p, "computer-9-the-chats-list");
   // Changed and taken away in Your account; gone from there, it is gone from the list.
@@ -264,4 +267,33 @@ test("on a computer: a refused key, a service with several models, a program tha
   await row.getByRole("button", { name: "Remove the key" }).click();
   await expect(row).toHaveCount(0);
   await expect(choice.locator("option", { hasText: "Anthropic" })).toHaveCount(0);
+});
+
+test("Claude Code in Qixi's chat: only for whom the server names, through Qixi Connect (Q0470)", async ({ browser }) => {
+  test.setTimeout(180_000);
+  const p = await signIn(browser, await invited(browser, "Cleo"), false), d = add(p);
+  await expect(p.getByRole("group", { name: "Which AI answers" })).toBeVisible({ timeout: 60_000 }); // Open by itself for one without an AI; a click before that would close it.
+  await addAi(p);
+  await d.getByRole("button", { name: /^Claude/ }).click();
+  await expect.poll(() => names(p)).toEqual(["With my Claude plan, in Qixi's chat", "With my Claude plan, in Claude Code's window", "With an Anthropic key"]);
+  await expect(d).not.toContainText("Recommended");
+  expect(await fits(p)).toEqual([]);
+  await d.getByRole("button", { name: /in Qixi's chat/ }).click();
+  await d.getByRole("button", { name: "Copy the line" }).click();
+  await expect(d).toContainText("from there to Anthropic.");
+  await shot(p, "claude-1-line");
+  await d.getByText("I have Qixi Connect already").click();
+  const code = (await d.getByRole("textbox", { name: "The line for Qixi Connect" }).inputValue()).split("#")[1];
+  const paired = (await post("/computer/pair", { v: 1, code, name: "Desk" })) as PairReply;
+  expect(paired.more).toEqual(["claude"]);
+  let ais = [{ ai: "codex", state: "missing" }];
+  void (async () => {
+    while (live) if (!(await post("/computer/next", { v: 1, run: "run-2", program: "0.4.0", ais, jobs: [] }, paired.link).catch(() => undefined))) return;
+  })();
+  await expect(d.getByRole("status").first()).toContainText("says nothing of Claude Code", { timeout: 20_000 });
+  ais = [...ais, { ai: "claude", state: "ready" }];
+  await expect(d.getByRole("status")).toHaveText("Claude Code is ready", { timeout: 60_000 });
+  await shot(p, "claude-2-ready");
+  await d.getByRole("button", { name: "Start chatting" }).click();
+  await expect(p.locator(".chat-model")).toContainText("Claude Code on my computer");
 });

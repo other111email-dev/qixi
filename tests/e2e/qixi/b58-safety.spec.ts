@@ -12,6 +12,7 @@ import { type Stub, STUB_KEY, stubAi } from "../../../packages/server/src/ai/stu
 import { endServer } from "../end-server.ts";
 import { goTo, pick } from "../phone-menus.ts";
 import { e2eTmp } from "../run-tmp.ts";
+import { ask, EMPTY } from "../ask.ts";
 
 const PORT = Number(process.env.QIXI_E2E_PORT ?? 5208) + 2, BASE = `http://localhost:${PORT}`, SHOTS = process.env.ZHINU_SHOTS;
 test.describe.configure({ mode: "serial" });
@@ -93,21 +94,21 @@ test("before the first message to an AI: one tap, and what was typed stays", asy
   }
   await goTo(lan, "Chat");
   for (const [p, at] of [[mei, "wide"], [lan, "phone"]] as const) {
-    await box(p).fill("What does R1 do?");
+    await box(p).fill(ask("What does R1 do?"));
     await box(p).press("Enter");
     await expect(card(p)).toContainText("Your messages would go to ai.example.test");
-    await expect(box(p)).toHaveValue("What does R1 do?");
+    await expect(box(p)).toHaveValue(ask("What does R1 do?"));
     expect(stub.calls.filter((c) => c.path.includes("messages"))).toEqual([]);
     await shot(p, `1-before-the-first-message-${at}`);
     await card(p).getByRole("button", { name: "Not now" }).click();
     await expect(card(p)).toHaveCount(0);
-    await expect(box(p)).toHaveValue("What does R1 do?");
+    await expect(box(p)).toHaveValue(ask("What does R1 do?"));
     await box(p).press("Enter");
     await card(p).getByRole("button", { name: "OK" }).click();
     await expect(p.locator(".msg-ai").last()).toBeVisible();
     await expect.poll(() => stub.calls.filter((c) => c.path.includes("messages")).length).toBeGreaterThan(0);
     await expect(p.locator(".msg-user", { hasText: "What does R1 do?" })).toHaveCount(1);
-    await expect(box(p)).toHaveValue("");
+    await expect(box(p)).toHaveValue(EMPTY);
     await expect(card(p)).toHaveCount(0);
     stub.calls = [];
   }
@@ -122,7 +123,7 @@ test("the rules before one writes to others, then a report and a block", async (
   await shot(mei, "2-rules-wide");
   await card(mei).getByRole("button", { name: "OK" }).click();
   await expect(message(mei, "a nuisance")).toBeVisible();
-  await expect(box(mei)).toHaveValue("");
+  await expect(box(mei)).toHaveValue(EMPTY);
 
   await shared(lan);
   // Report…: what goes, to whom, before it goes.

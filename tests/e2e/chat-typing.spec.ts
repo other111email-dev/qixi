@@ -7,6 +7,7 @@
  */
 import { expect, test } from "@playwright/test";
 import { type Actor, connectSession } from "@zhinu/core";
+import { holds } from "./ask.ts";
 
 const RPC = `ws://localhost:${process.env["ZHINU_E2E_PORT"] ?? 5190}/rpc`;
 const ben: Actor = { kind: "human", id: "Ben" };
@@ -70,7 +71,7 @@ test("typing in the chat re-renders only the message box", async ({ page }) => {
     window.__counting = true;
   });
   await box.pressSequentially("is the 10k right here?", { delay: 20 });
-  await expect(box).toHaveValue("is the 10k right here?");
+  await expect(box).toHaveValue(holds("is the 10k right here?"));
   const renders = await page.evaluate(() => window.__renders);
   expect(Object.keys(renders), JSON.stringify(renders)).toEqual(["ChatInput"]);
 });

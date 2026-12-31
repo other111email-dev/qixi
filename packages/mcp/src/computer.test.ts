@@ -365,6 +365,18 @@ describe("one message", () => {
     expect((await again.next({ jobs: ["job-unknown"] })).body).toMatchObject({ jobs: [], stop: ["job-unknown"] });
   });
 
+  it("Claude Code there: chosen and asked only by whom its own setting names (Q0470)", async () => {
+    const p = new Program(await pair(ben));
+    p.ais = [{ ai: "codex", state: "ready" }, { ai: "claude", state: "ready" }];
+    void p.start();
+    await vi.waitFor(async () => expect((await ben.call("ai.mine", {})).connect?.connected).toBe(true), 5000);
+    expect((await ben.call("ai.mine", {})).connect?.ais.map((a) => a.ai)).toEqual(["codex"]);
+    expect((await ben.call("ai.mine", {})).connect?.claude).toBeUndefined();
+    expect(p.p.more).toBeUndefined();
+    expect(await why(ben.call("ai.choose", { choice: "connect:claude" }))).toBe("That AI isn't open to you");
+    expect(p.got).toEqual([]);
+  });
+
   it("is refused in words with a picture, when the AI isn't there, and when no computer is", { timeout: 30_000 }, async () => {
     const p = new Program(await pair(ben));
     await ben.call("ai.choose", { choice: "connect" });

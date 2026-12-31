@@ -478,3 +478,16 @@ it("asked whether it arrived (Q0250): then it leaves the box, what was typed mea
     expect((await back()).store.asked).toEqual(yes ? { ...ask, there: true } : undefined);
   }
 });
+
+it("one that arrived leaves the box, and a note typed after it stays a note (Q0450)", async () => {
+  const a = await page();
+  a.store.kept.bringBack("ben", "zhinu");
+  a.box.put("@Sonnet 5.6 hello", true);
+  void a.box.send(() => new Promise(() => undefined));
+  a.store.asked = { id: "0123456789abcdef0123456789abcdef", raw: "@Sonnet 5.6 hello", text: "hello", files: 0 };
+  a.store.set([]);
+  const b = await back();
+  b.box.set((t) => `${t}\nmy own`);
+  b.store.kept.arrived(true);
+  expect([b.box.get(), b.box.plain()]).toEqual(["my own", true]);
+});

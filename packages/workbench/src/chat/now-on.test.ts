@@ -24,3 +24,12 @@ it("a saved answer that isn't whole says why and can be asked again; an empty on
 });
 
 it("knows Qixi's words for work that nobody saw the end of (Q0270)", () => expect(here).toBe(PART_DONE));
+
+it("Ask again keeps which AI was called, not its name alone, and a note shows what is kept with it (Qixi Q0450)", () => {
+  const x = { by: "Ben", at: "2026-12-30T00:00:00Z" };
+  const items = savedItems([
+    { ...x, question: "why", answer: "", called: "Codex 2", calledAi: "own:compat", ended: "It stopped." },
+    { ...x, question: "", answer: "(a note)", note: "mine", noteAttachments: [{ title: "R1" }] },
+  ]);
+  expect(items).toMatchObject([{ kind: "user", called: "Codex 2", ai: "own:compat" }, { kind: "error", again: { text: "why", called: "Codex 2", ai: "own:compat" } }, { kind: "note", text: "mine", attachments: [{ title: "R1" }] }]);
+});

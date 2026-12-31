@@ -1918,6 +1918,9 @@ cmd_back() {
   start
   answers || die "$to doesn't answer. Its log: sudo journalctl -u qixi -n 50"
   say "Qixi $to runs again"
+  if [ -d "$OPT/releases/$now/packages/rooms-core" ] && [ ! -d "$OPT/releases/$to/packages/rooms-core" ]; then
+    say "rooms in which an AI was called, also General, aren't shown by $to: nothing in them is lost, and $now shows them again"
+  fi
   if several; then say_walls; fi
   if [ $data = 1 ]; then people_again; fi
 }

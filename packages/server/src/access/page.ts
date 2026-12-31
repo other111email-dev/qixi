@@ -292,7 +292,7 @@ b.onclick = () => location.assign(${toApp()});
 }
 
 /** `form`: whether a link could work here at all. `services`: what else people can sign in with; `asking`: also to ask to join; `anyone`: also to come in. */
-export function signInPage(o: { nonce: string; form: boolean; services?: SignInService[]; asking?: boolean; anyone?: boolean; /** Whose account is being deleted, who is signed in here (Q0400). */ leaving?: string }): string {
+export function signInPage(o: { nonce: string; form: boolean; services?: SignInService[]; asking?: boolean; anyone?: boolean; /** Whose account is being deleted, who is signed in here (Q0400). */ leaving?: string; /** Its links to /privacy and /terms stay away (server-mode.ts). */ rulesLater?: true }): string {
   const services = o.services ?? [], anyone = !!o.anyone && services.length > 0, asking = anyone || (!!o.asking && services.length > 0);
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">${HEAD}<title>Sign in to Qixi</title><style nonce="${o.nonce}">${PAGE_CSS}${services.length ? WITH_CSS : ""}</style></head><body><main>
 <h1>${o.form ? "Sign in to Qixi" : "Qixi answers only its own computer"}</h1>
@@ -304,7 +304,7 @@ ${o.leaving ? `<p>${escape(o.leaving)}'s account is being deleted, and they are 
 <button id="in" hidden>Sign in</button>
 ${services.length ? `<div class="with" role="group" aria-label="With an account">${services.map(button).join("")}</div>
 <p class="muted">${asking ? "If you have a link, open it first and choose the account here, once. Afterwards" : "An account works for people who were invited: open your link first and choose the account here, once. Afterwards"} it signs you in on any device, without a link. The server admin sees which account it is.</p>
-` : ""}<p class="muted">There are no passwords${services.length ? " here" : ""}. The server admin makes links in Settings, under Server. <a href="/privacy">Privacy</a>: what Qixi keeps, and who gets it. <a href="/terms">Rules</a> for writing to others.</p>
+` : ""}<p class="muted">There are no passwords${services.length ? " here" : ""}. The server admin makes links in Settings, under Server.${o.rulesLater ? "" : ` <a href="/privacy">Privacy</a>: what Qixi keeps, and who gets it. <a href="/terms">Rules</a> for writing to others.`}</p>
 <p class="muted" id="app" hidden>Get the app: <span id="app-how"></span><button type="button" id="app-get" hidden>Install Qixi</button></p>
 <p class="muted" id="server" hidden>Your Qixi is somewhere else? <a href="${APP_SERVER}">Change server</a></p>
 <script nonce="${o.nonce}">${JS}${services.length ? WITH_JS : ""}${APP_JS}${SHARED_JS}</script>`

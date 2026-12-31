@@ -1,5 +1,5 @@
 /**
- * "My computer" (Qixi Q0270): the person's own Codex or Antigravity, on their own computer, answers in this chat.
+ * "My computer" (Qixi Q0270): the person's own Codex, Claude Code or Antigravity, on their own computer, answers in this chat.
  * Connected once, on that computer, with the line that "Add an AI" makes. Its names, and what a browser that is new is told.
  */
 import { type AiChoice, type AiMine, CONNECT_AIS, type ConnectMine } from "@zhinu/core";

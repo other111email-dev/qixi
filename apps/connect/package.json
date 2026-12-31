@@ -1,10 +1,10 @@
 {
   "name": "@qixi/connect",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "license": "AGPL-3.0-or-later",
   "private": true,
   "type": "module",
-  "description": "Qixi Connect (Qixi Q0271): on a person's own computer, starts their own Codex or Antigravity for what they write in their Qixi chat, held to Qixi's tools",
+  "description": "Qixi Connect (Qixi Q0271): on a person's own computer, starts their own Codex, Claude Code or Antigravity for what they write in their Qixi chat, held to Qixi's tools",
   "bin": { "qixi-connect": "src/main.ts" },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",

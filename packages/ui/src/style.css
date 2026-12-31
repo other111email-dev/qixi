@@ -511,7 +511,8 @@ button.icon-round.primary { font-size: 15px; font-weight: 700; }
 .msg-user { align-self: flex-end; max-width: 85%; background: color-mix(in srgb, var(--accent) 16%, transparent); border-radius: 14px; padding: 6px 10px; }
 .msg-ai { padding: 2px 2px; }
 /* Who said it, in one's own chat: the answer's model by name, one's own words by "You". */
-.msg-from, .chat-list > .msg-user::before { display: block; color: var(--muted); font-size: 11px; font-weight: 600; line-height: 1.4; } .chat-list > .msg-user::before { content: "You"; }
+.msg-from, .chat-list > .msg-user::before { display: block; color: var(--muted); font-size: 11px; font-weight: 600; line-height: 1.4; } .chat-list > .msg-user::before { content: "You"; } .chat-list > .msg-note::before { content: "Note to yourself"; }
+.msg-note { background: transparent; border: 1px dashed var(--border); }
 .msg-from { padding: 0 2px; }
 .msg-info { color: var(--muted); font-style: italic; }
 .msg-error { color: #c0392b; }
@@ -525,6 +526,9 @@ button.icon-round.primary { font-size: 15px; font-weight: 700; }
 .chat-box { display: flex; flex-direction: column; gap: 4px; padding: 6px 6px 6px 8px; border: 1px solid var(--border); border-radius: 18px; background: var(--bg); cursor: text; min-width: 0; }
 .chat-box:focus-within { border-color: var(--accent); }
 .chat-input textarea { display: block; width: 100%; box-sizing: border-box; resize: none; overflow-y: auto; font: inherit; padding: 4px 4px; border: none; outline: none; background: transparent; color: var(--fg); min-height: 1.6em; max-height: 200px; }
+.chat-hint-after { position: absolute; padding: 4px; max-width: calc(100% - 22px); overflow: hidden; text-overflow: ellipsis; white-space: pre; color: var(--muted); pointer-events: none; } .chat-hint-after span { visibility: hidden; }
+/* On a phone: behind the +, on the line of the words there. */
+.phone-foot .chat-box .chat-hint-after { left: 47px; bottom: 3px; max-width: calc(100% - 94px); box-sizing: border-box; padding: 9px 2px; font-size: 16px; line-height: 22px; }
 .chat-box-row { display: flex; align-items: center; gap: 6px; cursor: default; }
 .chat-box-spacer { flex: 1; }
 .chat-box .chat-send:disabled { opacity: 0.35; }
@@ -1236,7 +1240,7 @@ body:has(> .popout-note) > .dv-popout-window { position: relative !important; fl
 .chat-settings-group { border: 1px solid var(--border); border-radius: 10px; padding: 6px 8px; margin: 6px 0; display: flex; flex-direction: column; gap: 4px; }
 .chat-settings-group legend { padding: 0 4px; font-weight: 600; }
 .chat-consent { margin: 4px 8px; padding: 8px; border: 1px solid var(--accent); border-radius: 10px; background: var(--bg); }
-.chat-consent p { margin: 0 0 6px; }
+.chat-consent p { margin: 0 0 6px; } .chat-call { border-color: var(--border); font-size: 12px; padding: 4px 8px; } .chat-call p { margin: 0; }
 .chat-consent a { color: var(--accent); }
 .chat-settings .chat-consent { margin: 0; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
 .chat-settings .chat-consent p { margin: 0; }
@@ -2498,6 +2502,8 @@ span.bw-fold { cursor: default; }
 .pick-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: 14px; overflow: hidden; }
 .pick-list li + li { border-top: 1px solid var(--border); }
 .pick-list button { display: flex; flex-direction: column; gap: 3px; width: 100%; min-height: 44px; padding: 10px 14px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.pick-list .pick-not { display: flex; flex-direction: column; gap: 3px; padding: 10px 14px; } .pick-not b { color: var(--muted); }
+.add-ai-best { align-self: flex-start; padding: 1px 8px; border: 1px solid var(--accent); border-radius: 999px; font-size: 12px; }
 .pick-list button:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--accent) 12%, transparent); }
 .pick-list button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .pick-list button > .muted, .add-ai-marks, .add-ai-step > .muted { font-size: 13px; }

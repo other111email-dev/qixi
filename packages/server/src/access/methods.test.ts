@@ -28,7 +28,7 @@ describe("the permission table", () => {
     expect(owners.length).toBeGreaterThan(60);
     // Batch 49 item 11 (Ben's): everybody has a chat, at their own level and about their own chats only (ai/ai.test.ts,
     // chat.ts). These and no others: a new method of the chat is the owner's until it is named here.
-    const everyones = ["chat.status", "chat.send", "chat.attachment", "chat.history", "chat.now", "chat.list", "chat.open", "chat.rename", "chat.delete", "chat.stop", "chat.permission", "chat.agent", "chat.reset", "chat.windows", "chat.recent", "cloud.consent"];
+    const everyones = ["chat.status", "chat.send", "chat.note", "chat.attachment", "chat.history", "chat.now", "chat.list", "chat.open", "chat.rename", "chat.delete", "chat.stop", "chat.permission", "chat.agent", "chat.reset", "chat.windows", "chat.recent", "cloud.consent"];
     // Q0116: a scope on somebody's own desk, which is theirs and not this server's (lab-shared.test.ts). The server's bench, every other lab.*, stays the owner's.
     const ownDesk = ["lab.shared.list", "lab.shared.start", "lab.shared.answer", "lab.shared.access", "lab.shared.people", "lab.shared.stop", "lab.shared.frame", "lab.shared.settings", "lab.shared.setup", "lab.shared.fit", "lab.shared.capture"];
     expect(owners.filter(([, l]) => l !== "owner").map(([m]) => m).sort()).toEqual([...everyones, ...ownDesk].sort());

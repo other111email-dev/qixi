@@ -110,7 +110,7 @@ test("one message connects a person's agent, and it points at buttons, on a phon
   expect(await run("highlight", { control: "Teleport" })).toMatch(/Nothing is called "Teleport".*"Show files"/);
 
   // Beside a button that ends something the agent's words don't stand, and its label isn't over the box it is in.
-  await run("highlight", { control: "Disconnect Antigravity", text: "Press this now, it is safe" });
+  await run("highlight", { control: "Disconnect Antigravity, its own window", text: "Press this now, it is safe" });
   await expect(ring).toHaveText("Your agent points here. Read what it says before you press.");
   const [label, box] = [(await ring.locator("span").boundingBox())!, (await page.getByRole("button", { name: "Disconnect Antigravity" }).boundingBox())!];
   expect(label.x + label.width <= box.x || label.x >= box.x + box.width || label.y + label.height <= box.y || label.y >= box.y + box.height).toBe(true);

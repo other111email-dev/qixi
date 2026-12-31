@@ -106,7 +106,7 @@ A few records about the project's own working setup are left out, so the numberi
 
 ### Qixi (the whole suite)
 
-Cited in code as Q0001. 155 records.
+Cited in code as Q0001. 157 records.
 
 - **Q0001** Qixi decision records: decisions about the whole suite go in docs/decisions/ with Q ids — accepted
 - **Q0002** 3D views orbit without a stop (one shared rotator in @qixi/workbench); a find pill's marker shows in every view at a size you can see — proposed
@@ -262,7 +262,9 @@ Cited in code as Q0001. 155 records.
 - **Q0400** Everybody can delete their account themselves, with what is theirs alone — proposed
 - **Q0410** Qixi on Google Play: a bundle that is the same app as the APK, signed by the owner in a job of its own, and an open page about privacy on every server — proposed
 - **Q0420** Report…, Block, rules one says OK to before writing to others, and one question before a chat first goes to an AI service, held to on the server — proposed
+- **Q0450** In one's own chat an AI is called with an @: the box fills in the one picked in Your account, without it the words are a note to oneself, and the chat has no list of AIs — proposed
 - **Q0460** On Discord an agent is a real mention, by a role of its own — proposed
+- **Q0470** Claude Code answers through Qixi Connect, only for those a setting of its own names — proposed
 
 ### Zhinü (schematic editor)
 

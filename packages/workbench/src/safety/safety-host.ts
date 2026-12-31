@@ -5,11 +5,16 @@ export interface SafetyClient {
   call<M extends keyof SafetyMethods>(method: M, params: SafetyMethods[M]["params"]): Promise<SafetyMethods[M]["result"]>;
   /** People sign in here: only then is there somebody to report to, or to block. */
   readonly signIn: boolean;
+  /** There is no /privacy to link to yet. */
+  readonly rulesLater?: boolean;
 }
 export const safetyOf = (client: Pick<SessionClient, "call" | "hello">): SafetyClient => ({
   call: (m, p) => client.call(m, p as never) as never,
   get signIn() {
     return !!client.hello.access?.signIn;
+  },
+  get rulesLater() {
+    return !!client.hello.access?.rulesLater;
   },
 });
 

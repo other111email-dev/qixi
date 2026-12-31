@@ -1,14 +1,16 @@
 /** Keeps asking one Qixi for work and does it: the program's side of packages/core/src/connect-protocol.ts (Q0270). */
 import { randomUUID } from "node:crypto";
 import {
-  CONNECT_LIMITS, CONNECT_LINK, CONNECT_PATHS, CONNECT_VERSION,
+  CONNECT_AIS, CONNECT_LATER, CONNECT_LIMITS, CONNECT_LINK, CONNECT_PATHS, CONNECT_VERSION,
   type ConnectAi, type ConnectJob, type ConnectRefusal, type ConnectSaid, type NextReply, type NextRequest, type PairReply, type TellReply, type WhoReply, type WhoRequest,
 } from "../../../packages/core/src/connect-protocol.ts";
 import type { Agent, Host, Look } from "./agent.ts";
 import { shown } from "./shown.ts";
-import { CONVERSATION, forgetLink, knowsConversation, rememberConversation, sameQixi, type Link } from "./store.ts";
+import { CONVERSATION, forgetLink, knowsConversation, laterOnes, loadLink, rememberConversation, saidYes, sameQixi, saveLink, type Link } from "./store.ts";
 
-export const PROGRAM = "0.3.0";
+export const PROGRAM = "0.4.0";
+
+export const needsYes = (ai: ConnectAi) => `it isn't used until you say yes on that computer. Type there: qixi-connect allow ${ai}`;
 
 export class Refused extends Error {
   readonly status: number;
@@ -60,7 +62,8 @@ export async function whose(qixi: string, code: string): Promise<{ person: strin
 export async function pair(qixi: string, code: string, name: string): Promise<Link> {
   const p = (await post(qixi + CONNECT_PATHS.pair, undefined, { v: CONNECT_VERSION, code, name }, new AbortController().signal, 30_000)) as PairReply;
   if (!CONNECT_LINK.test(p.link) || typeof p.key !== "string" || !/^[\w.~+/=-]{16,500}$/.test(p.key) || !sameQixi(qixi, p.mcp)) throw new Error("That Qixi answered something this program doesn't understand.");
-  return { qixi, link: p.link, key: p.key, mcp: p.mcp, person: shown(p.person).slice(0, 100), level: p.level === "look" ? "look" : "edit" };
+  const more = laterOnes(p.more);
+  return { qixi, link: p.link, key: p.key, mcp: p.mcp, person: shown(p.person).slice(0, 100), level: p.level === "look" ? "look" : "edit", ...(more.length && { more }) };
 }
 export const endLink = (l: Link) => post(l.qixi + CONNECT_PATHS.end, l.link, { v: CONNECT_VERSION }, new AbortController().signal, 15_000);
 
@@ -116,12 +119,34 @@ export function connect(o: Options): Client {
   let resolve!: (w: "stopped" | "ended" | "newer") => void;
   const over = new Promise<"stopped" | "ended" | "newer">((r) => (resolve = r));
 
+  /** Of those that came later only the ones that this Qixi offers now: no other is looked for, spoken of or started. */
+  let more: ConnectAi[] = [];
+  const offered = (ai: ConnectAi) => !CONNECT_LATER.includes(ai) || more.includes(ai);
+  /** And the person said yes to it here: only then is it looked for, spoken of or started. */
+  const may = (ai: ConnectAi) => offered(ai) && saidYes(o.dir, link.qixi, ai);
+  let mayNow = "";
+  const waiting = () => o.agents.filter((a) => offered(a.ai) && !may(a.ai)).map((a): Look => ({ ai: a.ai, state: "missing", off: needsYes(a.ai) }));
   const look = () =>
-    (looking ??= Promise.all(o.agents.map((a) => a.look(o.host).catch((e: Error): Look => ({ ai: a.ai, state: "missing", off: e.message })))).then((l) => {
+    (looking ??= Promise.all(o.agents.filter((a) => may(a.ai)).map((a) => a.look(o.host).catch((e: Error): Look => ({ ai: a.ai, state: "missing", off: e.message })))).then((l) => {
       looks = l;
       lookedAt = Date.now();
       looking = undefined;
     }));
+  const offers = async (now: ConnectAi[]) => {
+    if (now.join() !== more.join()) {
+      more = now;
+      // For the commands in a terminal, which don't ask Qixi.
+      const { more: _, ...l } = link;
+      if (loadLink(o.dir)?.link === link.link) saveLink(o.dir, { ...l, ...(more.length && { more }) });
+      for (const l of waiting()) o.log(`${CONNECT_AIS[l.ai]}: ${l.off}`);
+    }
+    // A yes can come in a terminal at any time.
+    const may_ = more.filter(may).join();
+    if (may_ === mayNow) return;
+    mayNow = may_;
+    // A look that goes on began without it. Qixi is asked again soon, however long this takes.
+    await Promise.race([Promise.resolve(looking).then(look), wait(10_000, all.signal)]);
+  };
   const finish = (w: "stopped" | "ended" | "newer") => {
     all.abort();
     for (const j of jobs.values()) j.abort();
@@ -191,9 +216,9 @@ export function connect(o: Options): Client {
     stop.signal.addEventListener("abort", stopped, { once: true });
     if (stop.signal.aborted) stopped();
     await before;
-    const agent = o.agents.find((a) => a.ai === job.ai);
+    const agent = o.agents.find((a) => a.ai === job.ai && may(a.ai));
     if (tooMany) say({ type: "error", kind: "failed", says: `Not started: this computer takes ${CONNECT_LIMITS.jobsPerHour} messages an hour.` });
-    else if (!agent) say({ type: "error", kind: "failed", says: "Not started: it is off in Qixi Connect on this computer." });
+    else if (!agent) say({ type: "error", kind: "failed", says: Object.hasOwn(CONNECT_AIS, job.ai) && offered(job.ai) && !saidYes(o.dir, link.qixi, job.ai) ? `Not started: ${needsYes(job.ai)}` : "Not started: it is off in Qixi Connect on this computer." });
     else if (!stop.signal.aborted) {
       const minutes = Math.min(CONNECT_LIMITS.jobMinutes, Number(job.minutes) > 0 ? Number(job.minutes) : CONNECT_LIMITS.jobMinutes);
       const answer = await agent
@@ -216,7 +241,7 @@ export function connect(o: Options): Client {
     if (!tooMany) began.push(now);
     const stop = new AbortController();
     jobs.set(job.id, stop);
-    o.log(`A message for ${job.ai === "codex" ? "Codex" : "Antigravity"}.`); // Never its words.
+    o.log(`A message for ${Object.hasOwn(CONNECT_AIS, job.ai) ? CONNECT_AIS[job.ai] : "an AI that Qixi Connect doesn't know"}.`); // Never its words.
     const p = work(job, stop, tooMany, ofChat.get(job.chat))
       .catch((e: Error) => o.log(`Something went wrong: ${e.message.replaceAll(link.key, "…").replaceAll(link.link, "…")}`))
       .finally(() => {
@@ -234,7 +259,7 @@ export function connect(o: Options): Client {
     for (let tries = 0; !all.signal.aborted; ) {
       if (Date.now() - lookedAt > (looks.some((l) => l.state === "ready") ? 600_000 : 30_000)) void look();
       try {
-        const body: NextRequest = { v: CONNECT_VERSION, run, program: PROGRAM, jobs: [...jobs.keys()], ais: looks.map(({ ai, state, model }) => ({ ai, state, ...(model && { model: model.replace(/[^\p{L}\p{N}\p{P} ]/gu, "").trim().slice(0, 60) }) })) };
+        const body: NextRequest = { v: CONNECT_VERSION, run, program: PROGRAM, jobs: [...jobs.keys()], ais: looks.filter((l) => may(l.ai)).map(({ ai, state, model }) => ({ ai, state, ...(model && { model: model.replace(/[^\p{L}\p{N}\p{P} ]/gu, "").trim().slice(0, 60) }) })) };
         const r = (await post(link.qixi + CONNECT_PATHS.next, link.link, body, all.signal, CONNECT_LIMITS.holdMs + 15_000)) as NextReply;
         if (!connected) o.log(`Connected to ${link.qixi} as ${link.person}.`);
         connected = true;
@@ -243,6 +268,7 @@ export function connect(o: Options): Client {
         const stops = Array.isArray(r.stop) ? r.stop : [];
         for (const id of stops) seen.add(id), jobs.get(id)?.abort();
         for (const j of Array.isArray(r.jobs) ? r.jobs : []) if (j && typeof j.id === "string") take(j);
+        await offers(laterOnes(r.more));
         await wait(r.jobs?.length || stops.length ? pace.tell : 50, all.signal);
       } catch (e) {
         if (all.signal.aborted) break;
@@ -262,5 +288,5 @@ export function connect(o: Options): Client {
     }
   })();
 
-  return { over, stop: () => finish("stopped"), status: () => ({ connected, says, jobs: jobs.size, ais: looks }) };
+  return { over, stop: () => finish("stopped"), status: () => ({ connected, says, jobs: jobs.size, ais: [...looks.filter((l) => may(l.ai)), ...waiting()] }) };
 }

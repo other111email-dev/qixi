@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { expect, test } from "@playwright/test";
 import { connectSession } from "@zhinu/core";
+import { ask } from "../ask.ts";
 
 const PORT = Number(process.env.NIULANG_E2E_PORT ?? 5203);
 test("slice the enclosure, look through its layers", async ({ page }) => {
@@ -156,7 +157,7 @@ test("the chat gives the G-code as a file when asked: it downloads by itself onc
     await expect(chat.locator(".chat-model")).toHaveText("scripted");
     const names: string[] = [];
     page.on("download", (d) => names.push(d.suggestedFilename()));
-    await box.fill("slice it and give me the G-code");
+    await box.fill(ask("slice it and give me the G-code"));
     await box.press("Enter");
     const file = chat.getByTestId("chat-file");
     await expect(file).toBeVisible({ timeout: 120_000 });

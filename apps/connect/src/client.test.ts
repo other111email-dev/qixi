@@ -9,7 +9,7 @@ import type { Agent, Ask } from "./agent.ts";
 import { connect, pair, type Client } from "./client.ts";
 import { startByItself, dontStartByItself, unitFile, unitText, wontStay } from "./service.ts";
 import { shownLines } from "./shown.ts";
-import { knowsConversation, loadLink, pastedAddress, rememberConversation, sameQixi, saveLink } from "./store.ts";
+import { knowsConversation, loadLink, pastedAddress, rememberConversation, sameQixi, saveLink, sayYes } from "./store.ts";
 
 const LINK = `qixi-computer-${"a".repeat(43)}`, KEY = "qixi-key-0123456789abcdef";
 let server: Server, qixi: string, dir: string, client: Client | undefined, log: string[];
@@ -278,4 +278,64 @@ it("starts by itself with a unit of its own, which goes again", () => {
     if (before === undefined) delete process.env["XDG_CONFIG_HOME"];
     else process.env["XDG_CONFIG_HOME"] = before;
   }
+});
+
+/** One that would answer as Claude Code; how often it was looked for. */
+const second = () => {
+  let looks = 0;
+  const agent: Agent = { ...fake, ai: "claude", look: async () => (looks++, { ai: "claude", state: "ready" }) };
+  return { agent, looks: () => looks };
+};
+const both = (agent: Agent) => (client = connect({ dir, host: { home: dir, own: dir }, link: loadLink(dir)!, agents: [fake, agent], log: (s) => log.push(s), pace: { retry: 20, tell: 5 } }));
+const spoken = () => seen.filter((s) => s.path === "/computer/next").map((s) => (s.body as NextRequest).ais.map((a) => a.ai).join());
+
+it("a Qixi that doesn't offer Claude Code, or is from before it, never hears of it, and it is neither looked for nor started (Q0470)", async () => {
+  const c = second();
+  both(c.agent);
+  offer({ jobs: [job({ ai: "claude" })] });
+  await until(() => said().some((s) => s.type === "error"));
+  expect(said().at(-1)).toMatchObject({ kind: "failed", says: "Not started: it is off in Qixi Connect on this computer." });
+  await until(() => spoken().length > 1);
+  expect([...new Set(spoken())]).toEqual(["codex"]);
+  expect([c.looks(), asked.length]).toEqual([0, 0]);
+});
+
+it("where it is offered it is looked for, said and started, and no more once it isn't", async () => {
+  const c = second();
+  sayYes(dir, qixi, "claude");
+  both(c.agent);
+  offer({ more: ["claude", "something-newer" as never] });
+  await until(() => spoken().at(-1) === "codex,claude");
+  expect(loadLink(dir)?.more).toEqual(["claude"]);
+  offer({ more: ["claude"], jobs: [job({ ai: "claude" })] });
+  await until(() => said().some((s) => s.type === "done"));
+  expect(log).toContain("A message for Claude Code.");
+  await until(() => held);
+  offer({});
+  await until(() => spoken().at(-1) === "codex");
+  expect(loadLink(dir)?.more).toBeUndefined();
+  offer({ jobs: [job({ id: "j2", ai: "claude" })] });
+  await until(() => said("j2").some((s) => s.type === "error"));
+  expect(asked).toHaveLength(1);
+});
+
+it("a server that names Claude Code can't have it started: only a yes at this computer, for this Qixi, does, and it counts at once", async () => {
+  const c = second();
+  sayYes(dir, "https://another.test", "claude");
+  both(c.agent);
+  offer({ more: ["claude"], jobs: [job({ ai: "claude" })] });
+  await until(() => said().some((s) => s.type === "error"));
+  expect(said().at(-1)).toMatchObject({ kind: "failed", says: expect.stringMatching(/^Not started: .*say yes.*qixi-connect allow claude$/) });
+  await until(() => spoken().length > 1);
+  expect([[...new Set(spoken())], c.looks(), asked.length]).toEqual([["codex"], 0, 0]);
+  expect(client!.status().ais.find((l) => l.ai === "claude")?.off).toContain("allow claude");
+  // Codex goes on without a question.
+  offer({ more: ["claude"], jobs: [job({ id: "j2" })] });
+  await until(() => said("j2").some((s) => s.type === "done"));
+  sayYes(dir, qixi, "claude");
+  offer({ more: ["claude"], jobs: [] });
+  await until(() => spoken().at(-1) === "codex,claude");
+  offer({ more: ["claude"], jobs: [job({ id: "j3", ai: "claude" })] });
+  await until(() => said("j3").some((s) => s.type === "done"));
+  expect(client!.status().ais).toHaveLength(2);
 });
