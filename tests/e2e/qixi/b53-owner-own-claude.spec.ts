@@ -115,6 +115,7 @@ test("the owner's list has their own coding agent, and says whose computer the o
   await expect(chat.locator(".chat-model")).toContainText("Claude Code");
   await chat.locator("textarea").last().fill("hello");
   await chat.locator("textarea").last().press("Enter");
+  await ben.getByTestId("ask-card").getByRole("button", { name: "OK" }).click(); // Anthropic, asked once (Q0420)
   await expect(chat).toContainText("Couldn't start Claude Code on this server (spawn /nowhere/claude ENOENT)", { timeout: 30_000 });
   await expect(chat).toContainText('open "Your account" and press "Add an AI…"');
   if (SHOTS) await ben.screenshot({ path: `${SHOTS}/no-claude-on-the-server.png` });

@@ -16,10 +16,11 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { type AccessAccount, type AccessAnyone, type AccessAsk, type AccessDevice, type AccessInvite, type AccessLevel, type AccessPerson, AccessRefusal, CONNECT_LIMITS, CONNECT_LINK, type KbsMine, type OwnDevice, PERMISSION, SERVICE_NAME, APP_SHELL } from "@zhinu/core";
+import { type AccessAccount, type AccessAnyone, type AccessAsk, type AccessDevice, type AccessInvite, type AccessLevel, type AccessPerson, AccessRefusal, CONNECT_LIMITS, CONNECT_LINK, type KbsMine, LEAVE_DAYS, type OwnDevice, PERMISSION, SERVICE_NAME, APP_SHELL } from "@zhinu/core";
 import { z } from "zod";
 import { type Account, type Accounts, readAccounts, type ServiceAccount, writeAccounts, writeSecret } from "./accounts.ts";
 import { keepPicture, readPicture } from "./pictures.ts";
+import { dayOf, type Leaving, LeavingFile, lookAt } from "./leaving.ts";
 import { severalKbs } from "../several.ts";
 import { ANYONE_HOURS, ANYONE_MOST, ASK_DAYS, ASK_KEPT_MS, type Asks, AsksFile, couldPassFor, looksLike, MAX_ASKS } from "./asks.ts";
 
@@ -175,12 +176,14 @@ export class AccessStore {
   /** This server has several knowledge bases (Q0112). Without, whoever is in others only is let in nowhere: there is only the shared one. */
   several = severalKbs();
   private readonly asks: AsksFile;
+  private readonly leaves: LeavingFile;
 
   constructor(configDir = process.env["ZHINU_CONFIG_DIR"] ?? join(homedir(), ".config", "zhinu"), now: () => number = Date.now) {
     this.dir = configDir;
     this.file = join(configDir, "access.json");
     this.now = now;
     this.asks = new AsksFile(configDir);
+    this.leaves = new LeavingFile(configDir);
   }
 
   /** Undefined: there have been no ids yet. A file that can't be read gives nobody theirs back. */
@@ -281,10 +284,11 @@ export class AccessStore {
       if (computers.length) f.computers = computers;
       else delete f.computers;
       if (f.people.some((p) => p.level === "owner")) f.begun = true;
-      const now: Ids = { schemaVersion: 1, people: f.people.map((p) => ({ id: p.id!, name: p.name, ...(p.before ? { before: true } : {}), ...(p.all ? { all: true } : {}), has: hasOf(p.name) })), gone: [...(ids?.gone ?? []), ...left].slice(-MAX_GONE), ...(lost || (ids?.gone.length ?? 0) + left.length > MAX_GONE ? { lost: true } : {}) };
+      const now: Ids = { schemaVersion: 1, people: f.people.map((p) => ({ id: p.id!, name: p.name, ...(p.before ? { before: true } : {}), ...(p.all ? { all: true } : {}), has: hasOf(p.name) })), gone: [...(ids?.gone ?? []), ...left].slice(-MAX_GONE).map((g) => (g.id === this.nameless && g.name ? { ...g, name: "" } : g)), ...(lost || (ids?.gone.length ?? 0) + left.length > MAX_GONE ? { lost: true } : {}) };
       if (JSON.stringify(now) !== JSON.stringify(ids)) writeSecret(join(this.dir, "access-ids.json"), now);
       writeSecret(this.file, f);
       this.tidyAccounts(f, left);
+      this.wentEarly(left);
       this.stamp = "";
       return out;
     } finally {
@@ -306,6 +310,7 @@ export class AccessStore {
       const known = f.people.find((p) => same(p.name, name));
       // The name is the person: a second "Ben" with other rights would speak as the first.
       if (known && !known.guest && known.level !== level) throw new Error(`${known.name} is already here with the permission ${PERMISSION[known.level]}: change what they may do instead, or use another name`);
+      if (!known) this.nameFree(f, name);
       if (!known && f.people.length >= MAX_PEOPLE) throw new Error(`There are ${MAX_PEOPLE} people already: remove some first`);
       // This computer's own person puts themselves on the list: a server's first owner, or from the app or without sign-in.
       const own = this.signInOff || (!!this.appPerson && same(name, this.appPerson)) || (!f.begun && level === "owner" && !f.people.some((p) => p.level === "owner"));
@@ -338,6 +343,7 @@ export class AccessStore {
         if (!p || !waits(p)) throw new AccessRefusal(`Only somebody you brought here, who hasn't signed in yet, gets another link from you. For a new device, ${name} asks the owner of this Qixi`);
       } else {
         if (p || f.people.some((x) => looksLike(x.name, name))) throw new AccessRefusal(`"${name}" is somebody's name on this server already, or looks like one. Choose another name`);
+        this.nameFree(f, name);
         if (!f.bringing && !owner) throw new AccessRefusal("On this Qixi only its owners bring somebody new. Ask one of them for a link; whoever is here already you can let in yourself");
         const brood = f.people.filter((x) => x.guest && x.id !== from && rootOf(x) === from);
         if (f.people.length >= MAX_PEOPLE - (owner ? 0 : KEPT_PEOPLE)) throw new AccessRefusal("This Qixi is full: its owner has to remove somebody first");
@@ -971,6 +977,7 @@ export class AccessStore {
       const known = f.people.find((p) => same(p.name, name)), like = known ?? f.people.find((p) => looksLike(p.name, name));
       if (known) throw new Error(`${known.name} is here already. If this is ${known.name}, send them a link: they add the account themselves. If it is somebody else, choose another name`);
       if (like) throw new Error(`"${name}" could be taken for ${like.name}, who is here already: choose another name`);
+      this.nameFree(f, name);
       if (f.people.length >= MAX_PEOPLE) throw new Error(`There are ${MAX_PEOPLE} people already: remove some first`);
       const person = { name, level, id: randomUUID() };
       f.people.push(person);
@@ -1045,7 +1052,7 @@ export class AccessStore {
   }
   /** No owner looks at it, so nothing that could pass for somebody here or somebody who was. */
   private guestName(f: File, handle: string): string {
-    const taken = [...f.people, ...(this.ids()?.gone ?? [])].map((p) => p.name);
+    const taken = [...f.people, ...(this.ids()?.gone ?? []), ...this.leaving()].map((p) => p.name);
     try {
       const name = personName(handle.replace(/(.)@.*$/, "$1"));
       if (!couldPassFor(name, taken)) return name;
@@ -1323,6 +1330,152 @@ export class AccessStore {
     return gone;
   }
 
+  // ---- deleting one's own account (Q0400, leaving.ts) ----
+
+  private leavesWarned = "";
+  /** Everybody whose account is being deleted, or waits for its day. A file that can't be read: nobody, and the log says so. */
+  leaving(): readonly Leaving[] {
+    try {
+      return this.leaves.read();
+    } catch (e) {
+      const m = (e as Error).message;
+      if (m !== this.leavesWarned) console.error(`Qixi: ${(this.leavesWarned = m)}`);
+      return [];
+    }
+  }
+  /** Whether a person who is here has asked for that: until then they get no further than the page that says so. */
+  leavesOf(person: string): Leaving | undefined {
+    const all = this.leaving();
+    if (!all.length) return undefined;
+    const id = this.read().people.find((p) => same(p.name, person))?.id;
+    return id === undefined ? undefined : all.find((l) => l.id === id);
+  }
+  /** Another server admin who can sign in, and stays: without one nobody could look after this server. */
+  private otherAdmin(f: File, id: string): boolean {
+    const accounts = this.accountsNow()?.accounts ?? [], leaving = this.leaving();
+    return f.people.some((p) => p.level === "owner" && p.id !== id && !leaving.some((l) => l.id === p.id) && (accounts.some((a) => a.person === p.id) || f.devices.some((d) => !d.program && same(d.person, p.name) && this.inUse(d))));
+  }
+  /** Why this browser's person can't ask for it now, and what to do first. */
+  whyNotLeave(device: string): string | undefined {
+    return this.notLeave(this.read(), device);
+  }
+  private notLeave(f: File, device: string): string | undefined {
+    const me = f.devices.find((d) => d.id === device && this.inUse(d) && !d.program), p = me && f.people.find((x) => same(x.name, me.person));
+    if (!this.several) return "Here the server admin deletes accounts: in Settings, under Server, Remove";
+    if (!p) return "This browser isn't signed in any more. Sign in first";
+    if (me!.mark === "new") return "This browser is new, so it can't delete your account yet: first say in an earlier one of yours, in Your account, that it is you";
+    if (p.level === "owner" && !this.otherAdmin(f, p.id!)) return "You are the only server admin who can sign in, and without one nobody could look after this Qixi. First make somebody else a server admin, in Settings, under Server, and wait until they have signed in";
+    return undefined;
+  }
+  /** They typed their name: from now on only this browser and their linked accounts let them in, and no further than to `keepAccount`. */
+  askToLeave(device: string, typed: string): Leaving {
+    const l = this.write((f) => {
+      const no = this.notLeave(f, device);
+      if (no) throw new AccessRefusal(no);
+      const me = f.devices.find((d) => d.id === device)!, p = f.people.find((x) => same(x.name, me.person))!;
+      if (!same(p.name, typed)) throw new AccessRefusal(`That isn't your name here. Type ${p.name} to delete your account`);
+      const l = this.leaves.change((all) => {
+        const now = this.now(), was = all.find((x) => x.id === p.id);
+        if (was) return was;
+        const l: Leaving = { id: p.id!, name: p.name, ...(p.before ? { before: true } : {}), ...(p.all ? { all: true } : {}), at: new Date(now).toISOString(), until: new Date(now + LEAVE_DAYS * 86400_000).toISOString(), seen: new Date(now).toISOString(), done: [] };
+        all.push(l);
+        return l;
+      });
+      f.devices = f.devices.filter((d) => d === me || !same(d.person, p.name));
+      f.invites = f.invites.filter((i) => !same(i.person, p.name));
+      f.codes = (f.codes ?? []).filter((c) => !same(c.person, p.name));
+      return l;
+    });
+    this.onChange();
+    return l;
+  }
+  /** They thought better of it. What was signed out stays so. */
+  keepAccount(device: string): void {
+    this.write((f) => {
+      const me = f.devices.find((d) => d.id === device && this.inUse(d) && !d.program), id = me && f.people.find((p) => same(p.name, me.person))?.id;
+      if (!id || !this.leaves.read().some((l) => l.id === id && !l.gone)) throw new AccessRefusal("This account isn't being deleted");
+      if (me!.mark === "new") throw new AccessRefusal(KEEP_ELSEWHERE);
+      this.leaves.change((all) => void all.splice(all.findIndex((l) => l.id === id), 1));
+    });
+    this.onChange();
+  }
+  /** What the page says to somebody who has asked for it. `not`: why it can't be taken back in this browser; `held`: it waits for another admin. */
+  leavesSoon(device: string): { person: string; until: string; not?: string; held?: true } | undefined {
+    const d = this.byDevice(device), l = d && this.leavesOf(d.person);
+    return l && { person: d.person, until: dayOf(l), ...(this.mayAnswer(device) ? {} : { not: KEEP_ELSEWHERE }), ...(d.level === "owner" && !this.otherAdmin(this.read(), l.id) ? { held: true as const } : {}) };
+  }
+  /**
+   * Off the list, when their day has come (`dayOf`): "gone" from now on, also if everything stops here. "waits": not yet, or they kept it. "held": they
+   * are the only server admin by now. By their id: nobody who came later under the name is taken for them.
+   */
+  startLeaving(id: string): "gone" | "waits" | "held" {
+    let off = false;
+    const now = this.now(), waits = (l: Leaving, f: File) => !this.isGone(f, l) && (Date.parse(dayOf(l)) > now || !f.people.some((x) => x.id === id));
+    // Most looks change nothing, and take no lock.
+    const find = () => this.leaves.read().find((x) => x.id === id), before = find();
+    if (!before || (!lookAt(before, now) && waits(before, this.read()))) return "waits";
+    const is = this.write((f) => {
+      const p = f.people.find((x) => x.id === id), was = find(), note = was && !was.gone && lookAt(was, now);
+      if (note) this.leaves.change((all) => void Object.assign(all.find((x) => x.id === id)!, note));
+      const l = find();
+      if (!l || waits(l, f)) return "waits";
+      if (p?.level === "owner" && !l.gone && !this.otherAdmin(f, id)) return "held";
+      // First written down: what follows is done again until it is.
+      if (!l.gone) this.leaves.change((all) => void (all.find((x) => x.id === id)!.gone = true));
+      if (p) {
+        off = true;
+        f.people = f.people.filter((x) => x !== p);
+        f.invites = f.invites.filter((i) => !same(i.person, p.name));
+        f.devices = f.devices.filter((d) => !same(d.person, p.name));
+      }
+      return "gone";
+    });
+    if (off) this.onChange();
+    return is;
+  }
+  /** One knowledge base has nothing of theirs any more. */
+  leftKb(id: string, kb: string): void {
+    this.write(() => this.leaves.change((all) => {
+      const l = all.find((x) => x.id === id);
+      if (l && !l.done.includes(kb)) l.done.push(kb);
+    }));
+  }
+  /** Nothing is left but their id among those who were removed: that says that what a backup may bring back under it is nobody's. */
+  leftForGood(id: string): void {
+    this.nameless = id;
+    try {
+      this.write((f) => {
+        if (f.people.some((p) => p.id === id) || !this.leaves.read().some((l) => l.id === id && l.gone)) return;
+        this.tidyAccounts(f, []);
+        if (this.asks.read()) this.asks.change((q) => {
+          q.joined = q.joined.filter((x) => x.person !== id);
+          q.ended = q.ended.filter((x) => x.id !== id);
+        });
+        this.leaves.change((all) => void all.splice(all.findIndex((l) => l.id === id), 1));
+      });
+    } finally {
+      this.nameless = undefined;
+    }
+  }
+  private nameless: string | undefined;
+  /** A server admin removed somebody who had asked for it: the rest is done now. */
+  private wentEarly(left: readonly { id: string }[]): void {
+    try {
+      if (left.length && this.leaves.read().some((l) => !l.gone && left.some((x) => x.id === l.id))) this.leaves.change((all) => all.forEach((l) => left.some((x) => x.id === l.id) && (l.gone = true)));
+    } catch (e) {
+      console.error(`Qixi: ${(e as Error).message}`);
+    }
+  }
+  /**
+   * Also who was removed when everything stopped before their entry said so. Only one who is known to have been removed: with a list of people
+   * that was lost or begun anew nobody is on it, and nothing may be deleted because of that.
+   */
+  private isGone = (f: File, l: Leaving): boolean => !!l.gone || (!f.people.some((p) => p.id === l.id) && !!this.ids()?.gone.some((g) => g.id === l.id));
+  /** Nobody gets the name of somebody whose things are just being taken away: some are kept under the name alone. */
+  private nameFree(f: File, name: string): void {
+    if (this.leaving().some((l) => this.isGone(f, l) && (same(l.name, name) || looksLike(l.name, name)))) throw new AccessRefusal(`An account with the name ${name} is just being deleted. Try again in a few minutes, or choose another name`);
+  }
+
   /**
    * Out everywhere, in one step, so nothing that somebody else makes under this name meanwhile is left: browsers,
    * programs with a key, unused links, accounts. They stay on the list. False: nobody of that name.
@@ -1417,6 +1570,7 @@ export class AccessStore {
   }
 }
 
+const KEEP_ELSEWHERE = "This browser is new, so it can't keep the account. Use the browser in which you asked for it to be deleted, or sign in here with an account you had linked";
 /** Said to a browser that came while the person's earlier ones were idle, or that those don't know. */
 const NOT_BY_THIS = "That would sign out an earlier browser of yours that wasn't used for a while and doesn't know this one. Say there that this one is yours, or ask the server admin to sign it out. Not used, it ends by itself";
 /** Why "let anyone in" is refused: it puts everybody in one knowledge base, which is what several are there to avoid. */

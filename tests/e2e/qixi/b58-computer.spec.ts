@@ -11,7 +11,7 @@ import { type Browser, expect, type Page, test } from "@playwright/test";
 import type { ConnectSaid, NextReply, PairReply } from "../../../packages/core/src/connect-protocol.ts";
 import { endServer } from "../end-server.ts";
 import { e2eTmp } from "../run-tmp.ts";
-import { addAi, yourAis } from "../phone-menus.ts";
+import { addAi, says, yourAis } from "../phone-menus.ts";
 
 const PORT = Number(process.env.QIXI_E2E_PORT ?? 5208) + 27, BASE = `http://localhost:${PORT}`, SHOTS = process.env.ZHINU_SHOTS;
 const PROGRAM = process.env.QIXI_CONNECT_PROGRAM, CODEX = process.env.QIXI_CONNECT_CODEX;
@@ -166,9 +166,11 @@ test("connected once on the computer, it answers on the phone, and Stop ends it"
   phone.setDefaultTimeout(20_000);
   await phone.goto(BASE);
   const said = phone.getByRole("textbox", { name: "Message" }).filter({ visible: true });
-  await expect(phone.locator(".phone-to")).toHaveAccessibleName(/^Which AI, which chat: Codex/, { timeout: 60_000 });
+  await expect(says(phone)).toHaveAttribute("placeholder", /^Only me: ask Codex/, { timeout: 60_000 });
   await said.fill("Make a lamp");
   await phone.getByRole("button", { name: "Send", exact: true }).tap();
+  await expect(phone.getByTestId("ask-card")).toContainText("Your messages would go to OpenAI"); // through one's own computer too (Q0420)
+  await phone.getByTestId("ask-card").getByRole("button", { name: "OK" }).tap();
   await expect(phone.locator(".chat .msg-ai", { hasText: "Make a lamp" }).last()).toContainText(PROGRAM ? "The cell is there. You said: Make a lamp" : "heard: Make a lamp", { timeout: 30_000 });
   await shot(phone, "phone-1-answered");
   await said.fill("long work");

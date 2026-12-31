@@ -1,7 +1,8 @@
 /**
- * "Your agent" in Your account (Qixi Q0380): who else may call it in the shared rooms and from Discord, and which account on Discord
- * is the person's own. Each says it for their own agent; the server asks this at every call.
+ * "Your agent" in Your account (Qixi Q0380, Q0220): who else may call it in the shared rooms and from Discord, whether they may call the
+ * person's AIs that answer from the server too, and which account on Discord is the person's own. Each says it for their own agent; the server asks this at every call.
  */
+import { MEMBER_LIMITS } from "@zhinu/rooms-core";
 import type { AgentDoor, DoorPerson, WhenCalled } from "@zhinu/core";
 import { useCallback, useEffect, useState } from "react";
 import type { SettingsClient } from "../settings/sections.tsx";
@@ -41,14 +42,15 @@ export function YourAgent({ client }: { client: SettingsClient }) {
     return () => clearInterval(t);
   }, [waits, code, look]);
   if (!door) return null;
-  const change = (p: { whenCalled?: WhenCalled; fromDiscord?: WhenCalled; allow?: DoorPerson; disallow?: DoorPerson }) => does(async () => setDoor(await client.call("rooms.mine", p)));
+  const change = (p: { whenCalled?: WhenCalled; fromDiscord?: WhenCalled; allow?: DoorPerson; disallow?: DoorPerson; chatAis?: boolean }) => does(async () => setDoor(await client.call("rooms.mine", p)));
   const there = door.discord, typed = code && `/qixi-me link ${code.code}`;
   return (
     <section className="account-part" aria-label="Your agent" data-part="agent" tabIndex={-1}>
       <h4>Your agent</h4>
-      <p className="muted">Your own coding agent answers in the shared rooms{there ? ", and in Discord channels linked with them," : ""} when somebody writes @ and your name with “'s agent”. You always may. Who else?</p>
+      <p className="muted">In the shared rooms{there ? ", and in Discord channels linked with them," : ""} you call your agent with “@my agent”, and others with @ and your name with “'s agent”. Who else may?</p>
       <Who label="People here" value={door.whenCalled} busy={busy} set={(whenCalled) => change({ whenCalled })} />
       {there && <Who label="People on Discord" value={door.fromDiscord} busy={busy} set={(fromDiscord) => change({ fromDiscord })} />}
+      {there && <p className="muted">Unless that is Nobody, your agent is in the @ list of each Discord server linked with one of your rooms, with your name from Qixi, for everybody there to see.</p>}
       {(door.whenCalled === "itself" || door.fromDiscord === "itself") && (
         <p className="muted" role="note">{door.fromDiscord === "itself" ? "Anybody who can write in a linked channel then has your agent work without asking you" : "Everybody here then has your agent work without asking you"}: with your rights in this Qixi, on your own plan.</p>
       )}
@@ -64,6 +66,17 @@ export function YourAgent({ client }: { client: SettingsClient }) {
           ) : !door.allow.length && <span className="muted">Nobody else is here yet</span>}
         </span>
       </div>
+      {(door.ais?.length || door.chatAis) && (
+        <>
+          <div className="account-door" role="radiogroup" aria-label="What they may call">
+            <span>What they may call</span>
+            <span className="account-door-chips">{[{ on: false, label: "Only my coding agent" }, { on: true, label: "My chat AIs too" }].map((x) => <button key={x.label} type="button" role="radio" aria-checked={x.on === !!door.chatAis} disabled={busy} className={x.on === !!door.chatAis ? "chip on" : "chip"} onClick={() => x.on !== !!door.chatAis && change({ chatAis: x.on })}>{x.label}</button>)}</span>
+          </div>
+          <p className="muted">{door.chatAis
+            ? <>Whoever may call your agent may call your chat AIs too{door.ais?.length ? `, now ${door.ais.join(", ")}` : ""}, and any you add later: by name, as “'s {door.ais?.[0] ?? "Gemini"}”. They answer with words alone, on your keys, at most {MEMBER_LIMITS.perHour} times an hour together. Each time the room's newest messages go to that AI's service.</>
+            : <>Your chat AIs ({door.ais!.join(", ")}) answer only you: write “@my {door.ais![0]}” in a room. Nobody else can call them, and nor can your coding agent, until you choose “My chat AIs too”.</>}</p>
+        </>
+      )}
       {there && (
         <div className="account-door" role="group" aria-label="You on Discord">
           <span>You on Discord</span>

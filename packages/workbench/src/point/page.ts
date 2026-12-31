@@ -49,7 +49,7 @@ const seen = (e: Element): boolean => e.getClientRects().length > 0 && e.checkVi
 const documents = (): Document[] => [...new Set([document, ...(phoneDock.api()?.groups ?? []).map((g) => g.element.ownerDocument)])];
 
 function whereIs(e: Element): Pick<Control, "where" | "bar"> {
-  if (e.closest("header.bar, .phone-tools, .phone-to, .phone-sheet, .phone-talk")) return { where: "the bar", bar: true };
+  if (e.closest("header.bar, .phone-tools, .phone-sheet, .phone-talk")) return { where: "the bar", bar: true };
   if (e.closest(".phone-files")) return { where: "Workspace and files" };
   if (e.closest(".phone-foot")) return { where: "Chat" };
   const dialog = e.closest("dialog, [role=dialog]");
@@ -83,8 +83,7 @@ export const page: Place = {
     // The chat's own rows are hidden by the styles until it is the window seen.
     if (!was.chat) out.push({ what: "the Chat window", holds: () => [...document.querySelectorAll(".phone-chat")].flatMap((c) => controls(c, (e) => own(e) && !seen(e), { where: "Chat" })), open: open(CHAT_PLACE) });
     if (!was.files) out.push({ what: "Workspace and files", holds: () => [...document.querySelectorAll(".phone-files")].flatMap((c) => controls(c, () => true, { where: "Workspace and files" })), open: open(FILES_PLACE) });
-    if (was.menu !== "windows") out.push({ what: "the Windows menu at the bottom", open: () => (phoneSide.set({ menu: "windows" }), drawn()), shut: () => phoneSide.set({ menu: was.menu }) });
-    if (was.menu !== "readers") out.push({ what: "the menu beside the message box", open: () => (phoneSide.set({ menu: "readers" }), drawn()), shut: () => phoneSide.set({ menu: was.menu }) });
+    if (was.menu !== "windows") out.push({ what: "the ☰ menu at the bottom", open: () => (phoneSide.set({ menu: "windows" }), drawn()), shut: () => phoneSide.set({ menu: was.menu }) });
     return out;
   },
 };

@@ -34,7 +34,7 @@ import { KeymapCtx, NIULANG_APP_ACTIONS, NiulangHotkeys, niulangKeys, useKeymap,
 import { tabInkKeep } from "./ink-unsaved.ts";
 import { kbInkStore, type KbInkEvents, kbWhiteboardStore, type KbCall, whiteboardItem } from "./stores.ts";
 import { NiulangSettingsCtx, SettingsPanel } from "./settings.tsx";
-import { ACCOUNT_TITLE, AccountPage, useAccountWindow, applyViewCube, connectionLost, followPointing, looksOnly, justReloaded, lazyPanel, narrowWindow, PeopleHere, TaskHere, phoneDock, phoneSide, popOut, usePhoneLayout, useConnectionLost, usePeopleHere, watchLine, watchTyping, beginNotices, AddAiHost } from "@qixi/workbench";
+import { useOpenReports, ACCOUNT_TITLE, AccountPage, useAccountWindow, applyViewCube, connectionLost, followPointing, looksOnly, justReloaded, lazyPanel, narrowWindow, PeopleHere, TaskHere, phoneDock, phoneSide, popOut, usePhoneLayout, useConnectionLost, usePeopleHere, watchLine, watchTyping, beginNotices, AddAiHost } from "@qixi/workbench";
 // Windows whose code loads the first time they open (batch 41 p2, F20): the library (its own 3D previews) and the
 // Knowledge window; the sketcher and the Drawing window since batch 44.
 const LibraryPanel = lazyPanel(() => import("./library-panel.tsx"), "LibraryPanel");
@@ -566,7 +566,7 @@ function Bar({ theme, companion, api, shown, sessionMap }: { theme: Theme; compa
   const s = useNiulang();
   const keymap = useKeymap();
   const drawing = useDrawing();
-  const asks = useSharedAsks(s.client as never) + useJoinAsks(s.client as never);
+  const asks = useSharedAsks(s.client as never) + useJoinAsks(s.client as never) + useOpenReports(s.client as never);
   const pending = (useFeaturesState(s.client as never)?.pending.length ?? 0) + asks;
   const people = usePeopleHere(s.client), lost = useConnectionLost(), tasksOn = useAddons(s.client).includes("rooms");
   const leavesMarker = useLeavesMarker(s.client as never, true, s.me.id, sessionMap);

@@ -10,6 +10,7 @@ import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { connectSession, type SessionClient } from "@zhinu/core";
+import { saysOk } from "../../../packages/server/src/safety/says-ok.fixture.ts";
 import { endServer } from "../end-server.ts";
 import { e2eTmp } from "../run-tmp.ts";
 
@@ -67,7 +68,7 @@ const signIn = async (page: Page, to: string) => {
 const sessionOf = async (page: Page): Promise<SessionClient> => {
   const cookie = (await page.context().cookies()).map((c) => `${c.name}=${c.value}`).join("; ");
   const Socket = class extends WebSocket { constructor(url: string) { super(url, { headers: { cookie, origin: BASE } } as never); } };
-  return connectSession(`ws://localhost:${PORT}/rpc`, { kind: "human", id: "x" }, Socket as never, 20_000);
+  return saysOk(await connectSession(`ws://localhost:${PORT}/rpc`, { kind: "human", id: "x" }, Socket as never, 20_000));
 };
 const chat = (page: Page) => page.locator(".chat-frame");
 const mine = (page: Page) => page.locator(".chat-frame > .chat:not([data-testid=room])");
@@ -111,14 +112,14 @@ test("a page made narrow and wide again keeps the queue, the thread, its words a
     expect(asked).toEqual(["first question"]);
   };
   await page.setViewportSize({ width: 640, height: 800 });
-  await expect(page.locator(".phone-to")).toContainText("Knob arm");
+  await expect(page.locator(".phone-windows")).toHaveAccessibleName(/Chat: Knob arm/);
   await allThere();
   // A list asked for after the change says that the thread is still there.
   await ben.call("rooms.write", { room: id, text: "Or a rivet?" });
   await expect(room(page)).toContainText("Or a rivet?");
-  await expect(page.locator(".phone-to")).toContainText("Knob arm");
+  await expect(page.locator(".phone-windows")).toHaveAccessibleName(/Chat: Knob arm/);
   await page.setViewportSize({ width: 1280, height: 800 });
-  await expect(page.locator(".phone-to")).toHaveCount(0);
+  await expect(page.locator(".phone-windows")).toHaveCount(0);
   await expect(page.locator(".chat-tab")).toContainText("Knob arm");
   await allThere();
 

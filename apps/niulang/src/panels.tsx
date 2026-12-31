@@ -7,7 +7,7 @@ import { plainError } from "@qixi/workbench";
 import { whiteboardItem } from "./stores.ts";
 import { useEffect, useMemo, useRef, useState, useContext } from "react";
 import { type BodyTreeView, type Interface, type NamedRef } from "@niulang/core";
-import { useViewCubeShown, boxText, AiChoiceList, ownerPicks, aiName, askBeforeClose, cantAnswer, CHOOSE, noAiWords, looksOnly, ModelSettingsForm, CameraCapture, Chat, isOwner, lazyPanel, PhoneRows, useChatAi, useNoSpeech, typingIn, Explorer, type FileEntry, KB_ROOT_NAME, kbRootDetail, type InkStore, Markdown, MicButton, useClearTalk, PanelInkTarget, type SlashCommand, touchScreen, useTalkKey, useVoice, voiceFailed, useWebcam, Whiteboard, type WhiteboardStore, beginTalk, createTalkInsert, deliverRelease, finishTalk, talkAutoSend } from "@qixi/workbench";
+import { safetyOf, useViewCubeShown, boxText, TOGETHER, AiChoiceList, ownerPicks, aiName, askBeforeClose, cantAnswer, CHOOSE, noAiWords, looksOnly, ModelSettingsForm, CameraCapture, Chat, isOwner, lazyPanel, PhoneRows, useChatAi, useNoSpeech, typingIn, Explorer, type FileEntry, KB_ROOT_NAME, kbRootDetail, type InkStore, Markdown, MicButton, useClearTalk, PanelInkTarget, type SlashCommand, touchScreen, useTalkKey, useVoice, voiceFailed, useWebcam, Whiteboard, type WhiteboardStore, beginTalk, createTalkInsert, deliverRelease, finishTalk, talkAutoSend } from "@qixi/workbench";
 import { isJsonlFile, jsonlToMarkdown, type SessionClient, showCombo, type VoiceStatus, type SpokenWord } from "@zhinu/core";
 import { useKeymap } from "./keys.tsx";
 import { useAddons } from "./use-addons.ts";
@@ -775,7 +775,7 @@ function useChatMedia(say: (kind: "info" | "error", text: string) => void, send:
           </div>
         </div>
       )}
-      {camera && <CameraCapture onClose={() => setCamera(false)} onDone={(shots) => void chatStore.addImages(shots, "camera")} onVideo={chatStore.addVideo} onScan={(t) => boxText.add(t)} scanHint="What it says goes into your message." />}
+      {camera && <CameraCapture onClose={() => setCamera(false)} fit={TOGETHER - chatStore.pending.length} onDone={(shots) => void chatStore.addImages(shots, "camera")} onVideo={chatStore.addVideo} onScan={(t) => boxText.add(t)} scanHint="What it says goes into your message." />}
     </>
   );
   const extra = (
@@ -808,6 +808,7 @@ export function ChatPanel() {
   const roomsOn = useAddons(s.client).includes("rooms"), at = useRef(s);
   at.current = s;
   const host = useMemo(() => niulangChatHost(s.client, live, roomsOn ? {
+    safety: safetyOf(me),
     call: (m, p) => me.call(m, p as never) as never,
     on: (fn) => me.on("rooms", (e) => fn(e.room)),
     onTasks: (fn) => me.on("tasks", fn),
@@ -816,7 +817,7 @@ export function ChatPanel() {
       const m = at.current.model;
       return m ? { cell: m.id, label: at.current.items.find((i) => i.id === m.id)?.title ?? m.id } : undefined;
     },
-  } : undefined), [s.client, roomsOn]);
+  } : undefined, safetyOf(me)), [s.client, roomsOn]);
   const cfg = owner && !picked ? status?.config : undefined;
   const ready = picked ? picked.ready : !!cfg && (!!cfg.model || cfg.provider !== "openai-compatible");
   const settingsCtx = useContext(NiulangSettingsCtx);

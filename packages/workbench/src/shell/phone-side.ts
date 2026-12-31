@@ -1,4 +1,5 @@
 /** What a phone's page shows (Qixi Q0126, Q0280): which window, which menu; and whether the talk is hidden. */
+import type { IDockviewPanel } from "dockview-react";
 import { useSyncExternalStore } from "react";
 import { phoneLayout } from "./narrow.ts";
 import { CHAT_PLACE, FILES_PLACE, leave, type Places, put, resized, type Room, roomOf } from "./phone-places.ts";
@@ -23,7 +24,7 @@ export interface PhoneSide extends Places {
   tucked: boolean;
   /** How much of them is seen at most, in percent of the page's height: the person's own line (talk-height.ts). Undefined: as the styles say. */
   talk?: number | undefined;
-  menu: "windows" | "tools" | "readers" | undefined;
+  menu: "windows" | "tools" | undefined;
   /** Whether two windows have room, and how (Q0281). */
   room: Room;
   /** The first one's part of the page, in percent: the divider between two. */
@@ -102,6 +103,8 @@ export const phoneSide = {
     if (phoneLayout()) phoneSide.set({ chat: b.chat, files: b.files, tucked: b.tucked, back: b });
   },
   /** Opens the chat or the files as a window of the dock (set by the app: each has its own place for them). */
+  /** Into a window of its own (the shell's): Settings offers it for what is seen. */
+  popOut: undefined as ((panel: IDockviewPanel) => void) | undefined,
   asWindow: undefined as ((id: string) => void) | undefined,
   /**
    * The app was asked for the Chat or the files, which a phone doesn't have in its dock: true if it is dealt with. The chat's line is always there, so

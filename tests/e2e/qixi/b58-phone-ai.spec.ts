@@ -10,7 +10,7 @@ import { type Browser, expect, type Page, test } from "@playwright/test";
 import { type Stub, STUB_KEY, stubAi } from "../../../packages/server/src/ai/stub.ts";
 import { endServer } from "../end-server.ts";
 import { e2eTmp } from "../run-tmp.ts";
-import { goTo, pick, rows, yourAis } from "../phone-menus.ts";
+import { goTo, pick, pickAi, rows, says, yourAis } from "../phone-menus.ts";
 
 const PORT = Number(process.env.QIXI_E2E_PORT ?? 5208) + 7, BASE = `http://localhost:${PORT}`, SHOTS = process.env.ZHINU_SHOTS;
 let server: ChildProcess | undefined, stub: Stub | undefined, link = "";
@@ -64,21 +64,14 @@ const wide = async (p: Page, name: string, chats?: () => Promise<void>) => {
   await p.waitForTimeout(250);
   await chats?.();
 };
-/** What the button beside the box says is whole, and the box is wide enough to write in, on a narrow phone. */
-const beside = async (p: Page, words: string, whole = true) => {
-  const was = p.viewportSize()!, button = p.locator(".phone-to");
+/** What the box says of who reads it is there from its first letter on, and it is wide, on a narrow phone. */
+const beside = async (p: Page, words: string | RegExp) => {
+  const was = p.viewportSize()!;
   await p.setViewportSize({ width: 360, height: 780 });
-  await expect(button.locator(".phone-name")).toHaveText(words);
-  // A room's own box comes a moment after its name.
-  await expect(p.locator(".phone-foot .chat-input textarea").filter({ visible: true })).toBeVisible();
-  const px = await p.evaluate(() => {
-    const n = document.querySelector<HTMLElement>(".phone-to .phone-name")!, t = [...document.querySelectorAll<HTMLElement>(".phone-foot .chat-input textarea")].find((e) => e.offsetWidth)!;
-    return { cut: n.scrollWidth - n.clientWidth, box: t.clientWidth };
-  });
-  console.log(`beside "${words}" at 360 px: the box is ${px.box} px wide`);
-  expect(px.box).toBeGreaterThanOrEqual(120);
-  if (whole) expect(px.cut).toBeLessThanOrEqual(0);
-  else expect(px.cut).toBeGreaterThan(0);
+  await expect(says(p)).toHaveAttribute("placeholder", typeof words === "string" ? new RegExp(`^${words}: `) : words);
+  const px = await says(p).evaluate((e) => e.clientWidth);
+  console.log(`"${words}" at 360 px: the box is ${px} px wide`);
+  expect(px).toBeGreaterThanOrEqual(200);
   await p.setViewportSize(was);
 };
 
@@ -109,17 +102,20 @@ test("a tester picks the AI beside the box, is shown round, and isn't sent to a 
   const url = await invite.getByLabel("Their link").inputValue();
 
   const p = await signIn(browser, url, true);
-  const who = p.getByRole("button", { name: /^Which AI, which chat/ }), sheet = p.getByRole("group", { name: "Which AI, and which chat" });
+  const who = p.getByRole("button", { name: /^Windows:/ }), sheet = p.getByRole("group", { name: "Windows", exact: true });
   await expect(who).toBeVisible({ timeout: 60_000 });
   // The Chat window, its list of AIs, one's own agent: where to set that up, and nothing cut off.
-  await beside(p, "Chat");
-  await expect(who).toHaveAccessibleName("Which AI, which chat: Sonnet 5.6, only me");
+  await beside(p, /^Only me: ask Sonnet 5\.6, or/);
   await wide(p, "slim");
   await who.tap();
-  // Two drop-downs and nothing else (Ben, 2026-12-29: "just have two dropdowns").
-  expect(await sheet.getByRole("heading").allTextContents()).toEqual(["Which AI answers", "Which chat"]);
-  await expect(sheet.getByRole("button")).toHaveCount(0);
-  await expect(sheet.getByRole("combobox", { name: "Which AI answers" })).toContainText("Sonnet 5.6");
+  // One menu (Ben, 2026-12-30): which chat, the windows, and Qixi's own in two lines; no choice of AI, no connection.
+  expect(await sheet.getByRole("heading").allTextContents()).toEqual(["Which chat", "Windows", "Qixi"]);
+  await expect(sheet.getByRole("combobox")).toHaveCount(1);
+  const y = async (name: string) => Math.round((await sheet.getByRole("button", { name, exact: true }).boundingBox())!.y);
+  const line = [await y("Theme: Auto"), await y("Theme: Light"), await y("Theme: Dark"), await y("Full screen")];
+  expect(Math.max(...line) - Math.min(...line)).toBeLessThanOrEqual(2);
+  expect(await y("Settings")).toBe(await y("Your account"));
+  expect(await y("Settings")).toBeGreaterThan(line[0]! + 20);
   await expect(sheet.getByRole("combobox", { name: "Which chat" })).toContainText("Only me");
   await wide(p, "slim-menu");
   await shot(p, "agent-menu");
@@ -134,9 +130,10 @@ test("a tester picks the AI beside the box, is shown round, and isn't sent to a 
   await p.keyboard.press("Escape");
   await expect(chatRows).toHaveCount(0);
   await expect(sheet).toBeVisible();
-  const aiRows = await rows(p, "Which AI answers");
-  expect(await aiRows.allTextContents()).toEqual(["Sonnet 5.6", "No AI", "Set up AIs…"]);
-  for (const r of await aiRows.all()) expect((await r.boundingBox())!.height).toBeGreaterThanOrEqual(43.5);
+  await who.tap();
+  // Which AI answers is chosen in Your account.
+  const answers = (await yourAis(p)).getByRole("combobox", { name: "Answers in your chat" });
+  await expect(answers.locator("option")).toHaveText(["Server AI: Sonnet 5.6", "No AI"]);
   await shot(p, "ai-rows");
   // Its last row leads to Your account, where they are set up (Q0370), and one's own agent says where to do that.
   await (await yourAis(p)).getByRole("button", { name: "Add an AI…" }).tap();
@@ -149,17 +146,15 @@ test("a tester picks the AI beside the box, is shown round, and isn't sent to a 
   await expect(add.getByRole("button", { name: "Copy the message" })).toBeVisible();
   await shot(p, "own-agent-setup");
   await add.getByRole("button", { name: "Close" }).tap();
+  await pickAi(p, "No AI");
   await goTo(p, "Chat");
-  await pick(p, "Which AI answers", "No AI");
   const list = p.getByRole("group", { name: "Which AI answers" });
   await expect(list).toBeVisible();
   // What the box says without an AI for it fits a phone (Ben, 2026-12-29: it was cut off at "You chat in your own coding").
-  await expect(p.getByRole("textbox", { name: "Message" }).filter({ visible: true })).toHaveAttribute("placeholder", "Choose an AI to chat");
+  await expect(p.getByRole("textbox", { name: "Message" }).filter({ visible: true })).toHaveAttribute("placeholder", "No AI yet: ☰, Your account");
   // What stands in the list stays when a room is opened; with another window seen nothing of it lies over the drawing.
   const close = p.getByRole("button", { name: "Back to the chat" });
-  // The button beside the box is there in the Chat window too, and which AI isn't said a second time under the box.
   await expect(who).toBeVisible();
-  await expect(p.locator(".phone-chat .chat-model").filter({ visible: true })).toHaveCount(0);
   const chats = p.getByRole("complementary", { name: "Chats" }), ofChats = p.locator(".phone-chat-head").getByRole("button", { name: "Chats" });
   await ofChats.tap();
   await chats.getByRole("button", { name: "Shared" }).tap();
@@ -175,7 +170,6 @@ test("a tester picks the AI beside the box, is shown round, and isn't sent to a 
   await goTo(p, "Schematic");
   await expect(close).toBeHidden();
   await shot(p, "closed-while-choosing");
-  await beside(p, "Chat");
   await goTo(p, "Chat");
   // The list lies over the conversation: Close, said in words, puts it away.
   await close.tap();
@@ -200,24 +194,25 @@ test("a tester picks the AI beside the box, is shown round, and isn't sent to a 
   await goTo(p, "Schematic");
 
   // Back to the server's AI: the menu shows what is chosen, and it answers in the box at the bottom.
-  await pick(p, "Which AI answers", "Sonnet 5.6", { stay: true });
-  await expect(sheet.getByRole("combobox", { name: "Which AI answers" })).toContainText("Sonnet 5.6");
-  await who.tap();
-  await expect(sheet).toHaveCount(0);
-  await beside(p, "Chat");
-  // In a room it says which; a long name is cut, never the box.
-  await pick(p, "Which chat", "General", { stay: true });
-  await expect(sheet).toContainText("In General no AI answers by itself. Sonnet 5.6 answers in Only me.");
-  await shot(p, "in-general");
-  await who.tap();
+  await pickAi(p, "Sonnet 5.6");
+  await goTo(p, "Schematic");
+  await beside(p, /^Only me: ask Sonnet 5\.6, or/);
+  // In a room it says which, also once something is typed.
+  await pick(p, "Which chat", "General");
+  await expect(who).toHaveAccessibleName(/Chat: General/);
   await beside(p, "General");
+  await says(p).fill("hello");
+  expect(await p.locator(".phone-foot .chat-box").filter({ visible: true }).evaluate((e) => getComputedStyle(e, "::before").content)).toBe('"To General"');
+  await shot(p, "in-general");
+  await says(p).fill("");
   await pick(p, "Which chat", "New thread…");
   await p.getByTestId("room").getByRole("textbox", { name: "Message" }).fill("Where does the long cable of the left servo go through the case?");
   await p.getByRole("button", { name: "Send", exact: true }).tap();
-  await expect(who).toHaveAccessibleName(/^Which AI, which chat: Where does/);
-  await beside(p, (await who.locator(".phone-name").textContent())!, false);
+  await p.getByTestId("ask-card").getByRole("button", { name: "OK" }).tap(); // the rules, once (Q0420)
+  await expect(who).toHaveAccessibleName(/Chat: Where does/);
+  await beside(p, "Where does.*");
   await pick(p, "Which chat", "Only me");
-  await expect(p.getByRole("textbox", { name: "Message" }).filter({ visible: true })).toHaveAttribute("placeholder", /^Ask about/);
+  await expect(p.getByRole("textbox", { name: "Message" }).filter({ visible: true })).toHaveAttribute("placeholder", /^Only me: ask Sonnet/);
   await goTo(p, "Chat");
   // Whoever leaves the list of AIs open sees the welcome under it.
   const round = p.getByRole("button", { name: "Show me round" });

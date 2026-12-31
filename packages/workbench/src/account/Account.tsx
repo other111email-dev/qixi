@@ -2,7 +2,7 @@
  * "Your account" (Qixi Q0300, docs/mockups/account-page-batch-58.html), a window in both apps: what is a person's own, in one place.
  * It decides nothing: each part asks the server what the older places asked, and shows only what this Qixi has.
  */
-import { type AccessMe, type AiMine, type AiProgram, type KbMine, kbPrefix, ownAccess, type OwnDevice, type Prefs, type ProjectInfo, SERVICE_NAME, TALK_WINDOWS } from "@zhinu/core";
+import { type AccessMe, type AiChoice, type AiMine, type AiProgram, type KbMine, kbPrefix, ownAccess, type OwnDevice, type Prefs, type ProjectInfo, DELETE_ACCOUNT_PATH, LEAVE_DAYS, SERVICE_NAME, TALK_WINDOWS } from "@zhinu/core";
 import { type ReactNode, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { followAi } from "../chat/follow-ai.ts";
 import { useOwnStatus } from "../chat/own-status.ts";
@@ -24,8 +24,10 @@ import { isOpenAi } from "../add-ai/ways.ts";
 import { KEYS_PAGE, Out } from "../chat/Gemini.tsx";
 import { Face } from "../shell/Face.tsx";
 import { ADD_AI } from "../chat/AiPicker.tsx";
+import { SafetyParts } from "../safety/AccountParts.tsx";
 import { accountPart } from "./account-open.ts";
-import { type AiRow, aiRows } from "./ais.ts";
+import { type AiRow, aiRows, chatAis } from "./ais.ts";
+import { pickedThere } from "../chat/MyComputer.tsx";
 import { projectFile, saveFile } from "./project-file.ts";
 
 const REFRESH_MS = 5000;
@@ -110,10 +112,13 @@ export function AccountPage({ client, person, toast, openSettings }: AccountProp
       {signedIn && <SigningIn client={client} me={me} load={load} />}
       <YourAis client={client} openSettings={openSettings} />
       <YourAgent client={client} />
+      <SafetyParts client={client} />
       <OnYourPhone client={client} />
       {kbPrefix() && <YourKbs />}
       {signedIn && <Browsers client={client} me={me} load={load} toast={toast} />}
       {me && <YourData client={client} me={me} />}
+      {signedIn && <DeleteAccount />}
+      <p className="muted"><a href="/privacy">Privacy</a>: what this Qixi keeps, and who gets it.{client.hello.access?.signIn && <> <a href="/terms">Rules</a> for writing to others.</>}</p>
     </div>
   );
 }
@@ -198,6 +203,7 @@ function YourAis({ client, openSettings }: { client: SettingsClient; openSetting
     p.then(() => (setError(""), setOpen(undefined)), fail).finally(() => setBusy(false));
   };
   const rows = mine ? aiRows(mine, programs, status) : [];
+  const picks = mine ? chatAis(mine, programs, status) : [], now = mine && pickedThere(mine);
   const under = (r: AiRow) => {
     if (open !== r.key || !r.can || r.can.does === "settings") return undefined;
     const no = () => setOpen(undefined), can = r.can;
@@ -236,9 +242,17 @@ function YourAis({ client, openSettings }: { client: SettingsClient; openSetting
     );
   };
   return (
-    <Part title="Your AIs" part="ais" hint="The chat's list has the ones that are ready. Nobody else can use your own ones.">
+    <Part title="Your AIs" part="ais" hint="Your own ones answer only you, unless you let others call them, under Your agent.">
       {!mine && !error && <p className="muted">Asking…</p>}
       {mine && !rows.length && <p>None yet. Everything but the chat works without one.</p>}
+      {mine && picks.length > 0 && <label className="account-model">
+        Answers in your chat{" "}
+        <select data-kept aria-label="Answers in your chat" value={now} disabled={busy} onChange={(e) => act(client.call("ai.choose", { choice: e.target.value as AiChoice }).then(setMine))}>
+          {!picks.some((x) => x.choice === now) && now !== "none" && <option value={now}>{now === "computer" ? "Asking…" : "One that isn't there now"}</option>}
+          {picks.map((x) => <option key={x.choice} value={x.choice} disabled={!!x.why && x.choice !== now}>{x.label}{x.why ? ` (${x.why})` : ""}</option>)}
+          <option value="none">No AI</option>
+        </select>
+      </label>}
       {rows.length > 0 && <ul>
         {rows.map((r) => (
           <Row key={r.key} name={<b>{r.name}</b>} about={r.about} state={r.state} is={r.is} under={under(r)}>
@@ -367,6 +381,16 @@ function YourData({ client, me }: { client: SettingsClient; me: AccessMe }) {
         {done && <p role="status">{done}</p>}
       </>}
       <Failed why={error} />
+    </Part>
+  );
+}
+
+/** The server's own page does it (Q0400): it works as well for somebody who is in no knowledge base, and is where app stores link to. */
+function DeleteAccount() {
+  const here = !!kbPrefix();
+  return (
+    <Part title="Delete your account" part="delete" hint={here ? `First you see what goes and what stays. For ${LEAVE_DAYS} days you can still keep it.` : "On this Qixi the server admin does that. Read what goes and what stays."}>
+      <div className="chat-actions"><button type="button" className="mini" onClick={() => location.assign(DELETE_ACCOUNT_PATH)}>{here ? "Delete my account…" : "How that works"}</button></div>
     </Part>
   );
 }

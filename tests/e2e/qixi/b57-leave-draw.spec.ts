@@ -53,7 +53,7 @@ for (const touch of [true, false]) {
     }
     await tools.getByRole("button", { name: "Select", exact: true }).click();
     // Another button: Chat in the bar, or which AI and chat on a phone, which has no bar (Q0126).
-    const chat = touch ? p.getByRole("button", { name: /^Which AI, which chat/ }) : p.locator(".bar").getByRole("button", { name: "Chat", exact: true }), was = await chat.getAttribute("class");
+    const chat = touch ? p.getByRole("button", { name: /^Windows:/ }) : p.locator(".bar").getByRole("button", { name: "Chat", exact: true }), was = await chat.getAttribute("class");
     await press(chat);
     await expect(chat).not.toHaveAttribute("class", was!);
     await on(p, true);

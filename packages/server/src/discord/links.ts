@@ -5,6 +5,7 @@
  *                 and what is still to be said in a room whose link ended while nobody had it open
  *   <link>.json   how far that link has come, written after each message
  *
+ * Every start deletes what else is in that folder, an older Qixi's too: so which role is which agent's is beside it (roles.ts).
  * No words of a message are in either. Which message became which is with the messages, in the room (rooms/store.ts).
  */
 import { mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
@@ -37,7 +38,7 @@ const Place = z.object({
   /** The time of the last message that went, and of the last one taken back. */
   out: z.string(), gone: z.string(),
   /** One on its way: which of its parts are there. If Qixi ends now, what is there is looked for first, so nothing comes twice. */
-  sending: z.object({ id: z.string(), at: z.string(), from: Snowflake, done: z.array(Snowflake) }).optional(),
+  sending: z.object({ id: z.string(), at: z.string(), from: Snowflake, done: z.array(Snowflake), /** Agents' roles that were put in its text (Q0460): a second try writes the same. */ roles: z.array(z.object({ person: z.string(), ai: z.string().optional(), role: Snowflake })).optional() }).optional(),
 });
 export type Place = z.infer<typeof Place>;
 

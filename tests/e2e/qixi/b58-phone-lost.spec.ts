@@ -9,10 +9,11 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { type Browser, expect, type Page, test, type WebSocketRoute } from "@playwright/test";
 import { connectSession, type SessionClient } from "@zhinu/core";
+import { saysOk } from "../../../packages/server/src/safety/says-ok.fixture.ts";
 import { type Stub, STUB_KEY, stubAi } from "../../../packages/server/src/ai/stub.ts";
 import { endServer } from "../end-server.ts";
 import { e2eTmp } from "../run-tmp.ts";
-import { goTo, pick, sheet, who } from "../phone-menus.ts";
+import { goTo, pick, pickAi, sheet, who, yourAis } from "../phone-menus.ts";
 
 const PORT = Number(process.env.QIXI_E2E_PORT ?? 5208) + 9, BASE = `http://localhost:${PORT}`, SHOTS = process.env.ZHINU_SHOTS;
 let server: ChildProcess | undefined, stub: Stub | undefined, link = "";
@@ -45,7 +46,7 @@ const signIn = async (page: Page, url: string) => {
 const sessionOf = async (page: Page) => {
   const cookie = (await page.context().cookies()).map((c) => `${c.name}=${c.value}`).join("; ");
   const Socket = class extends WebSocket { constructor(url: string) { super(url, { headers: { cookie, origin: BASE } } as never); } };
-  return connectSession(`ws://localhost:${PORT}/rpc`, { kind: "human", id: "x" }, Socket as never, 20_000);
+  return saysOk(await connectSession(`ws://localhost:${PORT}/rpc`, { kind: "human", id: "x" }, Socket as never, 20_000));
 };
 
 /** A phone whose connection and whose being looked at are in the test's hands. */
@@ -161,7 +162,8 @@ test("back from another app the page is there by itself, with the words, the fil
 
   // Ben, 2026-12-29 07:14: an AI that can't answer chosen, "Test" sent and not sent, the whole chat open, another app, and back.
   await whole(p);
-  await pick(p, "Which AI answers", "No AI");
+  await pickAi(p, "No AI");
+  await goTo(p, "Chat");
   await p.getByRole("button", { name: "Back to the chat" }).tap();
   await box(p).fill("Test");
   await p.getByRole("button", { name: "Send", exact: true }).tap();
@@ -197,21 +199,27 @@ test("back from another app the page is there by itself, with the words, the fil
   took.push(await otherApp());
   await expect(box(p)).toHaveValue("M3, as in the file");
   await expect(p.getByRole("button", { name: "Take screw.txt out" })).toBeVisible();
-  await expect(who(p)).toHaveAccessibleName("Which AI, which chat: Knob arm");
+  await expect(who(p)).toHaveAccessibleName(/Chat: Knob arm/);
   await expect(p.getByRole("button", { name: /^Windows: Library/ })).toBeVisible();
   await expect(head(p)).toHaveCount(0);
   expect(await said(p)).toBeNull();
   await p.getByRole("button", { name: "Send", exact: true }).tap();
+  // The rules, once (Q0420): the question stands by the box with another window in front too, and the words and the file stay.
+  await expect(p.getByTestId("ask-card")).toBeInViewport();
+  await expect(box(p)).toHaveValue("M3, as in the file");
+  await shot(p, "rules-over-another-window");
+  await p.getByTestId("ask-card").getByRole("button", { name: "OK" }).tap();
   await expect(box(p)).toHaveValue("");
   await expect.poll(async () => (await rpc.call("rooms.read", { room: thread })).messages.map((m) => [m.text, m.files?.length ?? 0])).toEqual([["M3, as in the file", 1]]);
 
   // No connection, in sight: choosing an AI says so where it was chosen.
+  const ais = await yourAis(p), answers = ais.getByRole("combobox", { name: "Answers in your chat" }), chosen = await answers.inputValue();
   net(false);
   await cut();
-  await pick(p, "Which AI answers", "Sonnet 5.6", { stay: true });
-  await expect(sheet(p).getByRole("alert")).toHaveText("Not chosen. There is no connection to Qixi.");
+  await answers.selectOption({ label: "Server AI: Sonnet 5.6" });
+  await expect(ais.getByRole("alert")).toContainText("There is no connection to Qixi");
+  await expect(answers).toHaveValue(chosen);
   await shot(p, "no-connection-menu");
-  await who(p).tap();
   await goTo(p, "Chat");
   // The Chat window lies over the page's notice, so it has its own.
   const note = p.getByTestId("connection-note-chat");
@@ -379,7 +387,7 @@ test("whatever stands over the box in the Chat window, a finger at Send hits Sen
           };
           hit(shown(".chat-send")[0], "Send");
           hit(shown(".chat-input textarea")[0], "the box");
-          hit(shown(".phone-to")[0], "which AI");
+          hit(shown(".phone-windows")[0], "the menu");
           hit(shown(".phone-tools .draw-toggle")[0], "Draw");
           if (takeOut) for (const e of shown(".chat-attach:not(.test-row) button.close")) (e.scrollIntoView({ block: "nearest" }), hit(e, "take out"));
           const top = shown(".phone-tools")[0]!.getBoundingClientRect().top;
@@ -424,7 +432,7 @@ test("whatever stands over the box in the Chat window, a finger at Send hits Sen
     await p.setViewportSize({ width: 390, height: 780 });
     await expect(async () => {
       await zoom(1);
-      const at = await p.evaluate(() => ({ wide: document.documentElement.scrollWidth, keys: document.documentElement.style.getPropertyValue("--phone-keys"), under: innerHeight - document.querySelector(".phone-to")!.getBoundingClientRect().bottom, page: `${innerWidth}x${innerHeight} at ${visualViewport!.scale}` }));
+      const at = await p.evaluate(() => ({ wide: document.documentElement.scrollWidth, keys: document.documentElement.style.getPropertyValue("--phone-keys"), under: innerHeight - document.querySelector(".phone-foot .chat-box")!.getBoundingClientRect().bottom, page: `${innerWidth}x${innerHeight} at ${visualViewport!.scale}` }));
       expect(at.page, "the page is as wide as the phone").toBe("390x780 at 1");
       expect(at.wide, "nothing is wider than the phone").toBeLessThanOrEqual(390); // not innerWidth, which grows with it
       expect(at.keys, "no keyboard is there").toBe("0px");
@@ -448,7 +456,7 @@ test("whatever stands over the box in the Chat window, a finger at Send hits Sen
   expect(wide).toBeGreaterThan(390);
   // Zoomed in by two fingers and moved to a button: no keyboard is taken to be there, and a finger hits what it is on (it is noted, not done).
   const TOUCH = ["touchstart", "touchend", "pointerdown", "pointerup", "mousedown", "mouseup", "click"];
-  for (const scale of [1.17, 3]) for (const [name, q] of Object.entries({ Send: ".chat-send", "the box": ".chat-input textarea", "which AI": ".phone-to", Draw: ".phone-tools .draw-toggle", "take out": ".chat-attach button.close" })) {
+  for (const scale of [1.17, 3]) for (const [name, q] of Object.entries({ Send: ".chat-send", "the box": ".chat-input textarea", "the menu": ".phone-windows", Draw: ".phone-tools .draw-toggle", "take out": ".chat-attach button.close" })) {
     await zoom(scale);
     await expect.poll(() => p.evaluate(() => visualViewport!.scale)).toBeCloseTo(scale, 2);
     const where = () => p.evaluate((css) => {

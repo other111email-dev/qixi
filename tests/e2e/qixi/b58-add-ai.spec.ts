@@ -12,7 +12,7 @@ import { type GeminiStub, stubGemini } from "../../../packages/server/src/ai/gem
 import { type Stub, STUB_KEY, stubAi } from "../../../packages/server/src/ai/stub.ts";
 import { endServer } from "../end-server.ts";
 import { e2eTmp } from "../run-tmp.ts";
-import { addAi, rows, yourAis } from "../phone-menus.ts";
+import { addAi, says, yourAis } from "../phone-menus.ts";
 
 const PORT = Number(process.env.QIXI_E2E_PORT ?? 5208) + 12, BASE = `http://localhost:${PORT}`, SHOTS = process.env.ZHINU_SHOTS;
 let server: ChildProcess | undefined, google: GeminiStub | undefined, ai: Stub | undefined, owner: Page | undefined, link = "", live = true;
@@ -88,8 +88,8 @@ const post = async (path: string, body: object, secret?: string) => {
 test("on a phone: Gemini with a free key, from the first question to the answer", async ({ browser }) => {
   test.setTimeout(180_000);
   const p = await signIn(browser, await invited(browser, "Mei"), true), d = add(p);
-  await expect(p.getByRole("button", { name: /^Which AI, which chat/ })).toBeVisible({ timeout: 60_000 });
-  expect(await (await rows(p, "Which AI answers")).allTextContents()).toEqual(["No AI", "Set up AIs…"]);
+  await expect(p.getByRole("button", { name: /^Windows:/ })).toBeVisible({ timeout: 60_000 });
+  await expect((await yourAis(p)).getByRole("combobox")).toHaveCount(0); // nothing to choose from yet
   await addAi(p);
   await expect(d.getByRole("heading", { name: "Which one do you use?" })).toBeVisible();
   expect(await names(p)).toEqual(["Gemini", "ChatGPT", "Claude", "GitHub Copilot", "Another AI"]);
@@ -149,7 +149,7 @@ test("on a phone: Gemini with a free key, from the first question to the answer"
   await expect(p.locator(".chat .msg-ai", { hasText: "heard:" })).toContainText("hello there", { timeout: 30_000 });
   // Closed for good: it doesn't open again by itself.
   await p.reload();
-  await expect(p.locator(".phone-to")).toHaveAccessibleName(/^Which AI, which chat: Gemini/, { timeout: 60_000 });
+  await expect(says(p)).toHaveAttribute("placeholder", /^Only me: ask Gemini/, { timeout: 60_000 });
   await expect(d).toHaveCount(0);
 });
 

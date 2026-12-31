@@ -99,10 +99,10 @@ const say = async (p: Page, text: string) => {
 /** `from`: the corner the box begins at; make_box puts its middle at the origin. */
 const made = async (p: Page, title: string, from: [number, number] = [-30, -20]) => {
   await expect.poll(() => answers().join("\n"), { timeout: 90_000 }).toMatch(/volume 48000\.000 mm³[\s\S]*Opened in the person's 3D window/);
-  // On a phone the button that lists the windows says which one is in front, and of what.
+  // On a phone the ☰ says (to a reader) which window is in front, and of what.
   const phone = (p.viewportSize()?.width ?? 0) < 600;
-  await expect(phone ? p.locator(".phone-windows") : p.getByTestId("cell-pill").first()).toContainText(title, { timeout: 60_000 });
-  if (phone) await expect(p.locator(".phone-windows")).toHaveAccessibleName(`Windows: 3D, ${title}`);
+  if (phone) await expect(p.locator(".phone-windows")).toHaveAccessibleName(`Windows: 3D, ${title}`, { timeout: 60_000 });
+  else await expect(p.getByTestId("cell-pill").first()).toContainText(title, { timeout: 60_000 });
   await expect(p.getByTestId("viewer").first()).not.toHaveAttribute("data-loaded", "0", { timeout: 60_000 });
   // The whole box is in the picture, also in one taller than wide.
   const outside = () => p.evaluate(([x0, y0]) => {

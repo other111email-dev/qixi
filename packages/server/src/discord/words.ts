@@ -34,6 +34,22 @@ export function shownName(name: string, program?: string): string {
 }
 const cut = (s: string, n: number) => (s.length <= n ? s : `${s.slice(0, n - 1).replace(/[\ud800-\udbff]$/, "")}…`);
 
+/** Words by which a role looks as if it gave rights there, or were Discord's own. */
+const RANKS = /(?:^|[^\p{L}])(?:admin(?:istrator)?|mod(?:erator)?|staff|owner|official|support|system|server|everyone|here)s?(?![\p{L}])/iu;
+/** As names are compared: without marks, spaces and signs. */
+const bareName = (s: string) => s.normalize("NFKD").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+/**
+ * The name of an agent's role (Q0460): "Ben's agent", or with the name of one of Ben's other AIs. Always "somebody's something", and the somebody, a name that people choose
+ * themselves, is written as in a webhook's name; one that is like a rank or like a role of that server's own (`others`) is said to be a person.
+ */
+export function roleName(person: string, ai = "agent", others: readonly string[] = []): string {
+  // eslint-disable-next-line no-control-regex
+  const seen = (s: string) => s.normalize("NFKC").replace(/[\u0000-\u001f\u007f-\u009f\u2028-\u202e\u2800\p{Default_Ignorable_Code_Point}]/gu, " ");
+  const who = shownName(seen(person)), what = cut(shownName(seen(ai)), 30);
+  const looks = !who.endsWith(" (a person)") && (RANKS.test(who.normalize("NFKD").replace(/\p{M}/gu, "")) || others.some((o) => bareName(o) === bareName(who)));
+  return `${cut(who, 50)}${looks ? " (a person)" : ""}'s ${what}`;
+}
+
 const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 /** Qixi's Markdown as Discord draws it: it has no tables and three sizes of titles; the rest is the same or stays readable. */
 export function toDiscord(text: string): string {
@@ -115,6 +131,8 @@ export interface DiscordMessage {
   content?: string;
   timestamp: string;
   edited_timestamp?: string | null;
+  /** Ids of the roles it mentions. */
+  mention_roles?: string[];
   mentions?: (DiscordUser & { member?: { nick?: string | null } })[];
   attachments?: { id: string; filename: string; size: number; url: string }[];
   sticker_items?: { name: string }[];
@@ -133,7 +151,7 @@ export const isWritten = (m: DiscordMessage): boolean => m.type === undefined ||
 /** The name shown there: the server's nickname, else the display name, else the user's name. */
 export const nameOf = (u: DiscordUser, member?: { nick?: string | null }): string => member?.nick || u.global_name || u.username;
 
-export interface Names { channel?(id: string): string | undefined; role?(id: string): string | undefined }
+export interface Names { channel?(id: string): string | undefined; role?(id: string): string | undefined; /** An agent of this Qixi whose role it is (Q0460). */ agent?(id: string): { key: string; says: string } | undefined }
 /** A name that somebody chose, in the middle of another's words: always in quotation marks, so it can't go on as a sentence of theirs. */
 const inside = (name: string): string => `\u201c${name.replace(/[\s\u201c\u201d"]+/gu, " ").trim().slice(0, 40)}\u201d`;
 /** `<@1>` and its like become what the person there sees. */
@@ -141,7 +159,7 @@ function plain(text: string, m: DiscordMessage, names: Names): string {
   const people = new Map((m.mentions ?? []).map((u) => [u.id, nameOf(u, u.member)]));
   return text
     .replace(/<@!?(\d+)>/g, (_x, id: string) => `@${people.has(id) ? inside(people.get(id)!) : "somebody"}`)
-    .replace(/<@&(\d+)>/g, (_x, id: string) => `@${names.role?.(id) === undefined ? "a role" : inside(names.role(id)!)}`)
+    .replace(/<@&(\d+)>/g, (_x, id: string) => names.agent?.(id) ? `@${names.agent(id)!.says}` : `@${names.role?.(id) === undefined ? "a role" : inside(names.role(id)!)}`)
     .replace(/<#(\d+)>/g, (_x, id: string) => `#${names.channel?.(id) === undefined ? "a channel" : inside(names.channel(id)!)}`)
     .replace(/<\/([^:>]+):\d+>/g, "/$1")
     .replace(/<a?:(\w+):\d+>/g, ":$1:")
@@ -151,12 +169,21 @@ function plain(text: string, m: DiscordMessage, names: Names): string {
     });
 }
 
+/** What they wrote, without what they quote or show as code. */
+const typed = (m: DiscordMessage): string => (m.content ?? "")
+  .replace(/^[ \t]*>>> [\s\S]*/m, "").replace(/(`{3,})[\s\S]*?(?:\1|$)/g, " \u00b7 ").replace(/(`{1,2})(?!`)[^`]+\1/g, " \u00b7 ").replace(/^[ \t]*>.*$/gm, "");
+/** Agents whose role they mentioned in those words (Q0460): written there, and a mention for Discord too. Not one in a forwarded message, which has none of its own. */
+export function rolesCalled(m: DiscordMessage, names: Names): string[] {
+  if (m.message_reference?.type === 1 || m.message_snapshots?.length) return [];
+  const keys = [...typed(m).matchAll(/<@&(\d+)>/g)].flatMap(([, id]) => (m.mention_roles?.includes(id!) ? (names.agent?.(id!)?.key ?? []) : []));
+  return [...new Set(keys)];
+}
+
 /**
  * The writer's own words and nothing else: without the names of people, roles and channels, which others chose, and without what
  * they quote or show as code, by hand too. Only here is looked for whom it calls (Q0380). The same forms as `plain`, no wider.
  */
-export const ownWords = (m: DiscordMessage): string => (m.content ?? "")
-  .replace(/^[ \t]*>>> [\s\S]*/m, "").replace(/(`{3,})[\s\S]*?(?:\1|$)/g, " \u00b7 ").replace(/(`{1,2})(?!`)[^`]+\1/g, " \u00b7 ").replace(/^[ \t]*>.*$/gm, "")
+export const ownWords = (m: DiscordMessage): string => typed(m)
   .replace(/<(?:@[!&]?|#)\d+>|<\/[^:>]+:\d+>|<a?:\w+:\d+>|<t:-?\d{1,13}(?::\w)?>/g, " \u00b7 ");
 
 /** The message that this one answers, in one line, apart from its own words: they are somebody else's.

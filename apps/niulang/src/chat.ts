@@ -4,7 +4,7 @@
  * slash commands that answer with no model (hard rule 1): `/fit`, `/across`, `/items`, `/check`. The commands
  * run the same tool code as the agent (`NIULANG_TOOLS`), so a person with no model gets the same words.
  */
-import { type ChatHost, type ChatRoomsHost, createChatStore, type SlashCommand } from "@qixi/workbench";
+import { type ChatHost, type ChatRoomsHost, createChatStore, type SafetyClient, type SlashCommand } from "@qixi/workbench";
 import type { NiulangCall } from "@niulang/kb/tools";
 import { CHAT_LIST_VERSION } from "@zhinu/core";
 import type { ChatAgentState, ChatAttachment, ChatEvent, ChatExchange, ChatList, ChatStatus, ChatSummary, ClaudeCodeMode, PermissionAnswer } from "@zhinu/core";
@@ -115,9 +115,10 @@ export function chatReady(s: ChatStatus | undefined): { model?: string; ready: b
 }
 
 /** The session's chat as a ChatHost; status and commands are read when used (the app's latest). */
-export function niulangChatHost(client: ChatClient, live: { current: { commands: SlashCommand[]; status: ChatStatus | undefined; settled?: () => Promise<unknown> } }, rooms?: ChatRoomsHost): ChatHost {
+export function niulangChatHost(client: ChatClient, live: { current: { commands: SlashCommand[]; status: ChatStatus | undefined; settled?: () => Promise<unknown> } }, rooms?: ChatRoomsHost, safety?: SafetyClient): ChatHost {
   return {
     connection: client,
+    ...(safety ? { safety } : {}),
     status: () => chatReady(live.current.status),
     send: (text, attachments, focus, ask) => client.call("chat.send", { text, ...(attachments.length ? { attachments } : {}), ...(focus ? { focus } : {}), ...(ask ? { ask } : {}) }).then(() => undefined),
     onEvent: (fn) => client.on("chat", fn),

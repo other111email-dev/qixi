@@ -288,7 +288,11 @@ export function createChatStore(o: { onCodes?: (codes: NonNullable<ChatAttachmen
     },
     attachInk(list) {
       const now = new Set(list.flatMap((a) => a.overlays ?? []));
-      store.pending = [...store.pending.filter((a) => !a.overlays?.some((x) => now.has(x))), ...list].slice(-8);
+      // What the person added never makes room for ink: ink that doesn't fit is left out, and that is said.
+      let all = store.pending.filter((a) => !a.overlays?.some((x) => now.has(x))), left = 0;
+      for (const a of list) if (tooMuch([...all, a])) left++; else all = [...all, a];
+      store.pending = all;
+      if (left) store.items = [...store.items, { kind: "info", text: `${left === 1 ? "A drawing" : `${left} drawings`} didn't fit into this message. Say so in the next one, and it can look at them.` }];
       store.set(store.items);
     },
     reading: 0,
@@ -299,7 +303,10 @@ export function createChatStore(o: { onCodes?: (codes: NonNullable<ChatAttachmen
           const isPdf = f.type === "application/pdf" || /\.pdf$/i.test((f as File).name ?? "");
           const p = isPdf ? await preparePdf(f as File, src) : await prepareImage(f, src, (f as File).name);
           const why = tooMuch([...store.pending, p.attachment]);
-          if (why) throw new Error(`${why} Send what waits first`);
+          if (why) {
+            store.set([...store.items, { kind: "error", text: `${p.attachment.title ?? "A file"} wasn't added. ${why} Send what waits first.` }]);
+            continue;
+          }
           if (p.gps) store.removedGps.set(p.attachment, p.gps);
           store.pending = [...store.pending, p.attachment];
           store.set(store.items);
@@ -331,7 +338,8 @@ export function createChatStore(o: { onCodes?: (codes: NonNullable<ChatAttachmen
 }
 
 /** What goes with one message: so many things, and as sent so much. A server takes 16 MB at once from a person, words and all. One thing alone is measured by its own limit. */
-const TOGETHER = 8, TOGETHER_MOST = 15_000_000;
+export const TOGETHER = 8;
+const TOGETHER_MOST = 15_000_000;
 const sizeOf = (a: ChatAttachment): number => (a.image?.data.length ?? 0) + (a.video?.data.length ?? 0) + (a.file?.data.length ?? 0);
 export function tooMuch(l: readonly ChatAttachment[]): string | undefined {
   if (l.length > TOGETHER) return `At most ${TOGETHER} things go with one message.`;

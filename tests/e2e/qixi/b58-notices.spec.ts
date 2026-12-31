@@ -97,7 +97,7 @@ test("on by a tap while an answer is made; told when nobody looks; off with sign
   // What a tap opens: the room, and the address says it once.
   const { id } = await ben.call("rooms.start", { title: "Knob arm" });
   await p.goto(`${q.base}/?room=${id}`);
-  await expect(p.locator(".phone-to")).toContainText("Knob arm", { timeout: 60_000 });
+  await expect(p.locator(".phone-windows")).toHaveAccessibleName(/Chat: Knob arm/, { timeout: 60_000 });
   expect(new URL(p.url()).search).toBe("");
 
   // The worker shows what a push service hands it.

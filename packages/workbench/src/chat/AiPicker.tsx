@@ -93,11 +93,11 @@ export async function chatHasAi(client: Pick<Client, "call">): Promise<boolean> 
 
 /** What the chat's first words add for someone whose AI isn't this computer's own setting: how to get one. undefined: they have one, or nobody knows yet. */
 export function noAiWords(mine: AiMine | undefined): string | undefined {
-  if (mine?.choice === "program") return `**You chat in your own coding agent, not here:** it works in this Qixi with you. This box needs ${mine.server.length ? "a server AI" : "an AI on this server"} or a key of your own. To choose another, ${phoneLayout() ? "tap the button beside the message box" : `click **${aiName(mine)}** under the message box`}.`;
+  if (mine?.choice === "program") return `**You chat in your own coding agent, not here:** it works in this Qixi with you. This box needs ${mine.server.length ? "a server AI" : "an AI on this server"} or a key of your own. To choose another, ${phoneLayout() ? "press ☰, then Your account" : `click **${aiName(mine)}** under the message box`}.`;
   if (!mine || mine.ready || mine.choice === "computer") return undefined;
-  if (isMyComputer(mine.choice) && mine.connect?.has) return `**${mine.connect.why ?? "Your computer isn't connected. Is it on and awake?"}** Or choose another AI: ${phoneLayout() ? "tap the button beside the message box" : `click **${aiName(mine)}** under the message box`}.`;
+  if (isMyComputer(mine.choice) && mine.connect?.has) return `**${mine.connect.why ?? "Your computer isn't connected. Is it on and awake?"}** Or choose another AI: ${phoneLayout() ? "press ☰, then Your account" : `click **${aiName(mine)}** under the message box`}.`;
   if (isMyComputer(mine.choice) && mine.connectNew) return `**My computer doesn't answer here yet: this browser is new.** The list at the top of this chat says how to change that. Or choose another AI there.`;
-  return `**Your chat has no AI ${mine.gone === undefined ? "yet" : "now"}.** Choose one in the list at the top of this chat (${phoneLayout() ? "or beside the message box" : `**${CHOOSE}** under the message box opens and closes it`}). **${SET_UP}** there adds one of your own: Gemini, ChatGPT, Claude, GitHub Copilot or another.${mine.computer || mine.server.length ? "" : " Or ask whoever invited you to open one of theirs to you."} Everything else works without one.`;
+  return `**Your chat has no AI ${mine.gone === undefined ? "yet" : "now"}.** Choose one in the list at the top of this chat (${phoneLayout() ? "or in Your account, behind ☰" : `**${CHOOSE}** under the message box opens and closes it`}). **${SET_UP}** there adds one of your own: Gemini, ChatGPT, Claude, GitHub Copilot or another.${mine.computer || mine.server.length ? "" : " Or ask whoever invited you to open one of theirs to you."} Everything else works without one.`;
 }
 export const ADD_AI = "Add an AI…";
 /** From the chat to where AIs are added, changed and ended (Q0370). */

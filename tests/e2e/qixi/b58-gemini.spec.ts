@@ -11,7 +11,7 @@ import { type GeminiStub, REFUSALS, stubGemini } from "../../../packages/server/
 import { STUB_KEY } from "../../../packages/server/src/ai/stub.ts";
 import { endServer } from "../end-server.ts";
 import { e2eTmp } from "../run-tmp.ts";
-import { addAi, goTo, rows, yourAis } from "../phone-menus.ts";
+import { addAi, goTo, says, yourAis } from "../phone-menus.ts";
 
 const PORT = Number(process.env.QIXI_E2E_PORT ?? 5208) + 24, BASE = `http://localhost:${PORT}`, SHOTS = process.env.ZHINU_SHOTS;
 /** From the first question to the two steps (Q0320). */
@@ -83,9 +83,9 @@ const fits = (p: Page, at = p.getByRole("dialog", { name: "Add an AI" })) => at.
 test("on a phone: chosen beside the box, two steps, back from Google's page, and the first answer", async ({ browser }) => {
   test.setTimeout(180_000);
   const p = await signIn(browser, await invited(browser, "Mei"), true, true);
-  const who = p.getByRole("button", { name: /^Which AI, which chat/ }), page = p.getByRole("dialog", { name: "Add an AI" }), kept = p.getByRole("group", { name: "Manage Gemini", exact: true });
+  const who = p.getByRole("button", { name: /^Windows:/ }), page = p.getByRole("dialog", { name: "Add an AI" }), kept = p.getByRole("group", { name: "Manage Gemini", exact: true });
   await expect(who).toBeVisible({ timeout: 60_000 });
-  await rows(p, "Which AI answers");
+  await yourAis(p);
   await shot(p, "phone-1-menu");
   await addAi(p);
   await toSteps(p);
@@ -113,7 +113,7 @@ test("on a phone: chosen beside the box, two steps, back from Google's page, and
   await page.getByRole("button", { name: "Close" }).tap();
   await p.reload();
   await expect(who).toBeVisible({ timeout: 60_000 });
-  await expect(p.locator(".phone-foot, .phone-to").first()).toBeVisible();
+  await expect(p.locator(".phone-foot").first()).toBeVisible();
   await expect(page).toHaveCount(0);
   await addAi(p);
   await toSteps(p);
@@ -162,7 +162,7 @@ test("on a phone: chosen beside the box, two steps, back from Google's page, and
   await expect(p.locator(".chat .msg-error")).toContainText("Google's limit for today is reached");
   await shot(p, "phone-6-limit");
   await goTo(p, "Schematic");
-  await expect(p.locator(".phone-to")).toHaveAccessibleName(/^Which AI, which chat: Gemini/);
+  await expect(says(p)).toHaveAttribute("placeholder", /^Only me: ask Gemini/);
 });
 
 test("on a computer: a browser that doesn't give the clipboard has a box; a new key takes its time; and the key is removed", async ({ browser }) => {

@@ -25,10 +25,10 @@ type Person = { name: string; person: string; level: RoomsWho["level"] };
 /** "Ben*" is Ben's agent; "Ben*2" a second window of it. */
 function world(names: string[]) {
   vi.useFakeTimers({ now: Date.parse("2026-12-28T08:00:00Z") });
-  const people: Person[] = names.map((n) => ({ name: n, person: `id-${n}`, level: "editor" })), told: string[] = [], gone = new Set<string>();
+  const people: Person[] = names.map((n) => ({ name: n, person: `id-${n}`, level: "editor" })), told: string[] = [], gone = new Set<string>(), lost = new Map<string, "ended" | "shut">();
   const who = (c: string): RoomsWho | undefined => { const p = people.find((x) => x.name === c.replace(/\*.*$/, "")); return p && !gone.has(c) ? { ...p, ...(c.includes("*") ? { program: "x" } : {}) } : undefined; };
   const cfg = mkdtempSync(join(tmpdir(), "watch-")), kb = mkdtempSync(join(tmpdir(), "watch-kb-"));
-  const rooms = new Rooms({ settings: cfg, general: true, kb: () => kb, people: () => people, connected: () => [], tell: (r) => void told.push(r), who, outside: (c) => (c.endsWith("chat") ? undefined : { who: () => who(c), url: "http://x/mcp/watch" }) });
+  const rooms = new Rooms({ settings: cfg, general: true, kb: () => kb, people: () => people, accepted: () => true, agreed: () => true, blocked: () => false, connected: () => [], tell: (r) => void told.push(r), who, outside: (c) => (c.endsWith("chat") ? undefined : { who: () => who(c), gone: () => lost.get(c), url: "http://x/mcp/watch" }) });
   const h = rooms.handlers(), as = (n: string) => ({ id: n, actor: { kind: n.includes("*") ? "agent" : "human", id: n } as Actor });
   const token = async (n: string) => (vi.advanceTimersByTime(13_000), await h["rooms.watch"]({}, as(n))).token;
   const start = (t: string) => { const r = new Res(); rooms.watches.answer(r as unknown as ServerResponse, t); return r; };
@@ -36,7 +36,7 @@ function world(names: string[]) {
   const write = async (n: string, text: string, room = "general") => { vi.advanceTimersByTime(15_000); return h["rooms.write"]({ room, text }, as(n)); };
   const mine = (n: string, whenCalled: "ask" | "itself" | "off") => h["rooms.mine"]({ whenCalled }, as(n));
   const read = async (n: string) => h["rooms.read"]({ room: "general", limit: 30, seen: true }, as(n));
-  return { read, rooms, h, as, token, start, listen, write, mine, people, gone, told };
+  return { read, rooms, h, as, token, start, listen, write, mine, people, gone, lost, told };
 }
 afterEach(() => void vi.useRealTimers());
 
@@ -140,10 +140,28 @@ it("a token is only for its own watch: wrong, over and another's say the same, a
   expect([b.last, start(tb).status, m.over]).toEqual([SAYS.stop, 401, false]);
   people.find((p) => p.name === "Mei")!.level = "viewer";
   rooms.peopleChanged();
-  expect([m.last, a.over]).toEqual([SAYS.stop, false]);
+  expect([m.last, a.over]).toEqual([SAYS.changed, false]);
   people.splice(people.findIndex((p) => p.name === "Ann"), 1, { name: "Ann", person: "somebody-new", level: "editor" });
   vi.advanceTimersByTime(30_000); // noticed also when nobody says that something changed
   expect(a.last).toBe(SAYS.stop);
+});
+
+it("says why it was cut off, to whoever held it just then, and to nobody else", async () => {
+  const { token, start, listen, people, gone, lost, rooms } = world(["Ben", "Mei", "Ann", "Lou"]);
+  const t = await token("Ben*"), key = start(t), access = await listen("Mei*"), unknown = await listen("Ann*"), level = await listen("Lou*");
+  for (const c of ["Ben*", "Mei*", "Ann*"]) gone.add(c);
+  lost.set("Ben*", "ended").set("Mei*", "shut");
+  people.find((p) => p.name === "Lou")!.level = "viewer";
+  rooms.peopleChanged();
+  expect([key, access, unknown, level].map((r) => r.last)).toEqual([SAYS.ended, SAYS.shut, SAYS.stop, SAYS.changed]);
+  // Afterwards the same token is one that nobody knows, as a guessed one is.
+  for (const x of [t, `qixi-watch-${"a".repeat(43)}`]) expect([start(x).status, start(x).last]).toEqual([401, SAYS.stop]);
+  // Each ends the command, says so in one line of its own, and what to do.
+  const stops = (["ended", "shut", "off", "changed", "often", "stop"] as const).map((k) => SAYS[k]);
+  expect(new Set(stops).size).toBe(6);
+  for (const s of stops) expect(s).toMatch(/^Qixi: STOP[^\n]+$/);
+  for (const k of ["ended", "shut", "off"] as const) expect(SAYS[k]).toMatch(/Asking again doesn't help\. Tell your person/);
+  for (const k of ["changed", "often", "stop"] as const) expect(SAYS[k]).toMatch(/ask rooms_watch for a new one, once/);
 });
 
 it("ends when its time is over, and with the add-on and the server, each with its own line", async () => {
@@ -156,7 +174,7 @@ it("ends when its time is over, and with the add-on and the server, each with it
   expect(a.said.length).toBeGreaterThan(SAYS.listening.length + 300); // a byte twice a minute
   vi.advanceTimersByTime(2 * MIN);
   expect([a.last, start(t).status]).toEqual([SAYS.over, 401]);
-  for (const why of ["stop", "away"] as const) {
+  for (const why of ["off", "away"] as const) {
     const b = start(await token("Ben*"));
     rooms.close(why);
     expect([b.last, vi.getTimerCount()]).toEqual([SAYS[why], 0]);
@@ -185,7 +203,8 @@ it("one for each window, three for a person; one that nobody holds open gives wa
 it("a token can't be started without end, and the server has a most for all", async () => {
   const { token, start } = world(["Ben"]), t = await token("Ben*");
   for (let i = 0; i < ROOM_LIMITS.watchStarts; i++) expect(start(t).status).toBe(200);
-  expect([start(t).status, start(t).status]).toEqual([429, 401]);
+  const more = start(t);
+  expect([more.status, more.last, start(t).status]).toEqual([429, SAYS.often, 401]);
   const many = world(Array.from({ length: ROOM_LIMITS.allWatches + 1 }, (_, i) => `P${i}`));
   for (let i = 0; i < ROOM_LIMITS.allWatches; i++) await many.token(`P${i}*`);
   await expect(many.token(`P${ROOM_LIMITS.allWatches}*`)).rejects.toThrow(/As many agents/);

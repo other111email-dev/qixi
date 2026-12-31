@@ -141,7 +141,7 @@ export function ServerSection({ client, me, toast }: { client: SettingsClient; m
               ))}
               {leaving === p.name && (
                 <div className="server-open" role="alertdialog" aria-label={`${nowhere ? "Remove" : "Sign out"} ${p.name}?`}>
-                  {!nowhere && <p><strong>Sign out everywhere:</strong> {p.name} needs a new link to come back. Their server AI and limits stay for then.</p>}
+                  {!nowhere && <p><strong>Sign out everywhere:</strong> {p.name} needs a new link to come back, and the programs they connected need a new key. Their server AI and limits stay for then.</p>}
                   <p><strong>Remove:</strong> {nowhere ? "takes" : "also takes"} {p.name} off this list, with their server AI, limits and a key of theirs kept here, and stops what they have running. Their designs stay; their chats stay on the disk, and nobody opens them here again.</p>
                   <div className="chat-actions">
                     {!nowhere && <button type="button" className="mini" onClick={() => void act(client.call("access.signOutPerson", { person: p.name })).then(() => setLeaving(undefined))}>Sign out everywhere</button>}
