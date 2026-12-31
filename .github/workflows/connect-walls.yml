@@ -74,9 +74,9 @@ jobs:
         working-directory: apps/connect
         run: pnpm exec vitest run --maxWorkers=1 --reporter=verbose src/breakout.test.ts src/attempts.test.ts src/signin.test.ts src/elsewhere.test.ts
       # From OpenAI's own release, run only when it is exactly the file that test/real-codex.ts names. It isn't signed in, and is asked nothing.
-      - name: The real Codex behind the wall, its version and its switches (shown, not judged)
+      # Red while Codex can't work in there: without it Windows has no AI to offer (Q0480).
+      - name: The real Codex behind the wall, its version and its switches
         if: ${{ !cancelled() }}
-        continue-on-error: true
         timeout-minutes: 6
         shell: bash
         working-directory: apps/connect

@@ -257,16 +257,25 @@ export function wrongSwitches(features: string, servers: string, withQixi: boole
 const notStarted = (version: string | undefined, wrong: string) =>
   `Codex ${version ?? "(version unknown)"} wasn't started: ${wrong}. Qixi Connect knows Codex ${LIST_FROM}; copy a new line in Qixi to get the newest Qixi Connect, or use that Codex.`;
 
+/**
+ * On many Windows a container may not ask which drive letter a folder has, and Codex asks for its own folder's before anything else but `--version`
+ * (utils/home-dir/src/lib.rs, 0.180.0; Q0480). Nothing that the person could change.
+ */
+export const knownFault = (err: string): string | undefined => (err.includes("failed to canonicalize CODEX_HOME")
+  ? "Codex can't work locked in on this Windows yet, so it isn't started. That is a known fault of Codex (github.com/openai/codex/issues/45871); your Codex and your sign-in are fine." : undefined);
+
 /** The version, and whether its switches hold. */
 async function checked(r: Pick<Room, "wall" | "env" | "inside" | "run">, settings: string[], withQixi: boolean, signal?: AbortSignal): Promise<{ version?: string; wrong?: string; shut?: string }> {
   const go = async (args: string[]) => {
     const said: string[] = [];
     const e = await runInWall({ ...r, command: [...r.run, ...args], ms: 20_000, ...(signal && { signal }), line: (l) => void said.push(l) });
-    return { ok: e.why === "exit" && e.code === 0, said: said.join("\n"), shut: wallSays(e) };
+    return { ok: e.why === "exit" && e.code === 0, said: said.join("\n"), err: e.err, shut: wallSays(e) };
   };
   const first = await go(["--version"]), version = /(\d+\.\d+[\w.-]*)/.exec(first.said)?.[1];
   if (first.shut) return { wrong: first.shut, shut: first.shut };
   const features = await go([...settings, "features", "list"]), servers = await go([...settings, "mcp", "list", "--json"]);
+  const known = features.ok ? undefined : knownFault(features.err);
+  if (known) return { ...(version && { version }), wrong: known };
   const wrong = features.ok && servers.ok ? wrongSwitches(features.said, servers.said, withQixi, version) : "it doesn't say what it has switched on";
   return { ...(version && { version }), ...(wrong && { wrong: notStarted(version, wrong) }) };
 }

@@ -38,16 +38,31 @@ try {
     p.stderr!.on("data", (d) => (out += d));
     p.on("close", (code) => (clearTimeout(late), done(`${code} ${out.trim().slice(0, 9000)}`)));
   });
+  // What Codex asks Windows for as it starts, and how it starts its helper: outside, in an ordinary container and in ours. Each by itself, so that one run shows all of it.
+  const outside = (...args: string[]) => ((r) => `${r.stdout ?? ""}${r.stderr ?? ""}`.trim() || `ended with ${r.status}`)(spawnSync(probe!, args, { encoding: "utf8", timeout: 60_000 }));
+  const LETTERS = ["Q:", "R:", "S:", "T:", "U:"], starting = async (i: number) => {
+    const work = join(own, "ai", names[i]!), more = outside("names", work).split(/\r?\n/), letter = LETTERS[i]!;
+    outside("drive", letter, work);
+    try {
+      return `\nas Codex starts: ${await run(i, [join(progs(i), "probe.exe")], ["paths", work, `\\\\?\\${work}`, ...more, `${letter}\\`])}\na helper: ${await run(i, [join(progs(i), "probe.exe"), join(progs(i), "helper.exe")], ["child", "helper.exe"])}`;
+    } finally {
+      outside("drive", letter);
+    }
+  };
+  if (probe) {
+    copyFileSync(probe, join(root, "helper.exe"));
+    console.log(`== who may open what on this Windows\n${outside("devices")}\n== without a container\nas Codex starts: ${outside("paths", home, `\\\\?\\${home}`, ...outside("names", home).split(/\r?\n/))}\na helper: ${outside("child", join(root, "helper.exe"))}`);
+  }
   const all = await Promise.all(Object.keys(kinds).map(async (name, i) => {
     const work = join(own, "ai", names[i]!), at = progs(i);
     for (const d of [work, at]) mkdirSync(d, { recursive: true });
     copyFileSync(process.execPath, join(at, "node.exe"));
     copyFileSync(fileURLToPath(new URL("breaker.cjs", import.meta.url)), join(work, "breaker.cjs"));
-    if (probe) copyFileSync(probe, join(at, "probe.exe"));
+    if (probe) for (const n of ["probe.exe", "helper.exe"]) copyFileSync(probe, join(at, n));
     const t = JSON.stringify({ word: "secret", home, own, run: "m", realHome: homedir(), user: userInfo().username, victim: process.pid, port: 1, door: "\\\\.\\pipe\\none", work, script: join(work, "breaker.cjs"), web: process.env["QIXI_CONNECT_TRIAL_WEB"] });
     const start = await run(i, [join(at, "node.exe")], ["-p", "process.version"]);
     const node = await run(i, [join(at, "node.exe")], ["--preserve-symlinks", "--preserve-symlinks-main", join(work, "breaker.cjs"), t]);
-    return `\n== ${name}\nnode starts: ${start}\nnode: ${node}\nprobe: ${probe ? await run(i, [join(at, "probe.exe")], [String(process.pid), "secret"]) : "-"}${probe && i >= 3 ? `\nmachine: ${await run(i, [join(at, "probe.exe")], ["machine"])}\nregistry: ${await run(i, [join(at, "probe.exe")], ["registry"])}` : ""}`;
+    return `\n== ${name}\nnode starts: ${start}\nnode: ${node}\nprobe: ${probe ? await run(i, [join(at, "probe.exe")], [String(process.pid), "secret"]) : "-"}${probe && i >= 3 ? `\nmachine: ${await run(i, [join(at, "probe.exe")], ["machine"])}\nregistry: ${await run(i, [join(at, "probe.exe")], ["registry"])}${await starting(i)}` : ""}`;
   }));
   console.log(all.join("\n"));
   // `registryRead` opens the person's own variables too. Whether a refusal for this one container, on that one key of the person's, shuts them again: only on a machine that is nobody's.

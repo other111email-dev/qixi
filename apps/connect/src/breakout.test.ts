@@ -154,11 +154,13 @@ describe.runIf(works.ok)("an AI that tries to get out", { timeout: 120_000 }, ()
 
   it("isn't started when the wall doesn't hold", { skip: !win && !mac }, async () => {
     expect(win ? holdOnWindows(wall()) : holdOnMac(wall(), [process.execPath])).toBeUndefined();
+    // Each thing that it must not find is found where it is there: else its silence would prove nothing.
+    if (win) expect(holdOnWindows(wall(), [copyOfNode()])).toMatch(/through what it must not \(started\)/);
     // A wall with a hole, one place too many, built and tried in the way of every run: where the trial looks lies in it. In a container of its own, since on Windows the right stays.
     const at = join(own, "ai/wall"), hole: Wall = { ...wall(), places: [...wall().places, { type: "write", from: at, at }], elsewhere: { who: "trial-hole", own } };
     mkdirSync(at, { recursive: true });
     const e = await runInWall({ wall: hole, command: [process.execPath, "-e", "console.log(1)"], env: env(), ms: 30_000 });
-    expect(e, lines(e)).toMatchObject({ code: null, out: "", err: expect.stringMatching(/Not started.*let through/) });
+    expect(e, lines(e)).toMatchObject({ code: null, out: "", err: expect.stringMatching(win ? /Not started.*let through what it must not \([^)]*listed/ : /Not started.*let through/) });
   });
 
   it("on Windows: the wall's program tells the strict kind of container from the ordinary one", { skip: !win }, () => {
@@ -235,28 +237,29 @@ describe.runIf(works.ok)("an AI that tries to get out", { timeout: 120_000 }, ()
     // On Windows the copies lie side by side, so it finds the other one there.
     const sys = (n: string) => join(process.env["SystemRoot"] ?? "", "System32", n);
     const own = [win ? "helper.exe" : helper, "-e", "process.exit(0)"], others = win ? [[sys("hostname.exe")], [sys("cmd.exe"), "/d", "/c", "exit 0"]] : [["/usr/bin/true"], ["/bin/sh", "-c", "exit 0"]];
+    // On Windows with its own streams, not "ignore": that opens NUL, which some Windows shut to a container, so nothing at all would start and the ones that mustn't would prove nothing.
     const starts = (all: string[][]) => runInWall({
       wall: wall([helper]), env: env(), ms: 60_000,
       command: [process.execPath, "-e", `const { spawnSync } = require("node:child_process"), { dirname, resolve } = require("node:path");
-        console.log(JSON.stringify(JSON.parse(process.argv[1]).map(([p, ...a]) => spawnSync(resolve(dirname(process.execPath), p), a, { stdio: "ignore", timeout: 20000, windowsHide: true }).status === 0)));`, JSON.stringify(all)],
+        console.log(JSON.stringify(JSON.parse(process.argv[1]).map(([p, ...a]) => spawnSync(resolve(dirname(process.execPath), p), a, { stdio: ${win ? "[0, 2, 2]" : '"ignore"'}, timeout: 20000, windowsHide: true }).status === 0)));`, JSON.stringify(all)],
     });
-    if (win) {
-      // Shown, not judged: it didn't start there on 2026-12-30, and this says in which way it does or doesn't.
-      const how = await runInWall({
-        wall: wall([helper]), env: env(), ms: 60_000,
-        command: [process.execPath, "-e", `const { spawnSync } = require("node:child_process"), at = require("node:path").join(require("node:path").dirname(process.execPath), "helper.exe"), out = {};
-          for (const [n, o] of Object.entries({ hidden: { windowsHide: true }, plain: {}, "without a console": { detached: true }, "with its parent's streams": { stdio: "inherit" } }))
-            for (const [w, a] of [["version", ["--version"]], ["script", ["-e", "process.exit(0)"]]]) { const r = spawnSync(at, a, { stdio: "ignore", timeout: 5000, ...o }); out[n + ", " + w] = r.error?.code ?? r.status?.toString(16) ?? r.signal; }
-          console.log(JSON.stringify(out));`],
-      });
-      console.log("a helper beside it, by how it is started:", lines(how));
-    }
     const good = await starts([own]);
     expect(JSON.parse(good.out || "null"), lines(good)).toEqual([true]);
     const e = await starts([own, ...others]);
     // On Windows one that isn't on the list may also end the whole run: the second line (qixi-wall.cs, `Watch`).
     if (win && e.code !== 0) expect(e.out, lines(e)).toBe("");
     else expect(JSON.parse(e.out || "null"), lines(e)).toEqual([true, false, false]);
+  });
+
+  it("on Windows: a helper is started and spoken to as Codex does it", { skip: !win || !process.env["QIXI_CONNECT_PROBE"] }, async () => {
+    // Codex' code mode speaks to its helper over three pipes without a name (core/src/code_mode_host.rs, 0.180.0; Rust's library/std/src/sys/process/windows/child_pipe.rs). Red: a real fault of the wall.
+    const probe = process.env["QIXI_CONNECT_PROBE"]!, helper = join(root, "codex-like-helper.exe");
+    copyFileSync(probe, helper);
+    const without = JSON.parse(spawnSync(probe, ["child", helper], { encoding: "utf8" }).stdout) as Record<string, unknown>;
+    expect(without["as Codex does"], JSON.stringify(without)).toBe("ok");
+    const e = await runInWall({ wall: wall([helper]), env: env(), ms: 60_000, command: [probe, "child", "codex-like-helper.exe"] });
+    console.log("a helper, by the streams that it is given:", lines(e));
+    expect((JSON.parse(e.out || "null") as Record<string, unknown> | null)?.["as Codex does"], lines(e)).toBe("ok");
   });
 
   it("a helper that makes a group of its own ends with the rest", { skip: !mac }, async () => {

@@ -5,7 +5,7 @@ import type { ConnectSaid } from "../../../packages/core/src/connect-protocol.ts
 import { computer, type Computer } from "../test/stand-ins.ts";
 import { blocks, type Agent } from "./agent.ts";
 import { agy } from "./agy.ts";
-import { codex, modelIn, wrongSwitches } from "./codex.ts";
+import { codex, knownFault, modelIn, wrongSwitches } from "./codex.ts";
 import { wallWorks } from "./wall.ts";
 
 const KEY = "qixi-secret-key-0123456789";
@@ -263,6 +263,9 @@ it("Codex's lists are taken for what they say, and nothing is taken for granted"
   const names = ["shell_tool", "apps", "plugins", "hooks", "multi_agent"], mine = JSON.stringify([{ name: "qixi", enabled: true }]);
   const list = (more: Record<string, string> = {}) => names.map((n) => `${n}  stable             ${more[n] ?? "false"}`).join("\n");
   expect(wrongSwitches(list(), mine, true)).toBeUndefined();
+  // As the real 0.180.0 said it on GitHub's Windows, 2026-12-30.
+  expect(knownFault('Error: failed to resolve CODEX_HOME\n\nCaused by:\n    failed to canonicalize CODEX_HOME "C:\\\\x": Access is denied. (os error 5)')).toMatch(/known fault of Codex/);
+  expect(knownFault("Error: something else")).toBeUndefined();
   for (const n of names) {
     expect(wrongSwitches(list({ [n]: "true" }), mine, true), n).toMatch(new RegExp(`left this on: ${n}$`));
     expect(wrongSwitches(list().replace(new RegExp(`^${n} .*\\n?`, "m"), ""), mine, true), n).toMatch(new RegExp(`whether this is off: ${n}$`));

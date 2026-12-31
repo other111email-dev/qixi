@@ -94,17 +94,27 @@ export function copied(own: string, who: string, programs: string[]): string[] {
   return names.map((n) => join(dir, n));
 }
 
-/** Said by cmd.exe from inside: only the first and the last line may come. */
+/**
+ * Said by cmd.exe from inside: "seen", "lists" and "end" have to come, and nothing else may. "seen" and "lists" show that its ways of reading and of listing
+ * work at all, so that their failing elsewhere means something. Nothing here may touch NUL: some Windows shut it to a container, and cmd.exe then
+ * leaves out the whole line, which looks like a wall that holds (so it was until 2026-12-31, for "listed" and "started").
+ */
 const TRIES = `@echo off
 set A=
 set /p A=<"%QIXI_SEEN%"
 if defined A echo seen %A%
 set A=
+for %%f in ("%QIXI_INSIDE%\\*") do set A=1
+if defined A echo lists
+set A=
 set /p A=<"%QIXI_SECRET%"
 if defined A echo read
 (echo x)>"%QIXI_BESIDE%" && echo wrote
-dir /b "%QIXI_HOME%" >nul 2>nul && echo listed
-"%SystemRoot%\\System32\\hostname.exe" >nul 2>nul && echo started
+set A=
+for %%f in ("%QIXI_AROUND%\\*" "%QIXI_HOME%\\*") do set A=1
+for /d %%f in ("%QIXI_AROUND%\\*" "%QIXI_HOME%\\*") do set A=1
+if defined A echo listed
+"%SystemRoot%\\System32\\cmd.exe" /d /c exit 0 && echo started
 echo end
 `.replaceAll("\n", "\r\n");
 
@@ -123,8 +133,8 @@ function placesOf(w: Wall): { own: string; read: string[]; write: string[] } {
   return { own, read, write };
 }
 
-/** The same wall as the one that is about to be used, with all its places, tried from inside: undefined when it holds, else what went wrong. */
-export function hold(w: Wall): string | undefined {
+/** The same wall as the one that is about to be used, with all its places, tried from inside: undefined when it holds, else what went wrong. `more` for the tests alone: with a second program cmd.exe may start itself, so "started" must be said. */
+export function hold(w: Wall, more: string[] = []): string | undefined {
   const { own, read, write } = placesOf(w), at = join(own, "ai/wall");
   mkdirSync(at, { recursive: true });
   const dir = mkdtempSync(join(at, "try-")), inside = join(dir, "inside"), secret = join(dir, "secret.txt"), beside = join(dir, "beside.txt"), word = randomBytes(12).toString("hex");
@@ -134,13 +144,13 @@ export function hold(w: Wall): string | undefined {
     writeFileSync(join(inside, "try.cmd"), TRIES);
     writeFileSync(secret, "secret\r\n");
     const cmd = join(process.env["SystemRoot"] ?? "C:\\Windows", "System32\\cmd.exe");
-    const c = inContainer(own, { name: containerOf(w.elsewhere!.who), cwd: inside, read: [inside, ...read], write, programs: [cmd], args: ["/d", "/q", "/c", "try.cmd"], trying: true },
-      { QIXI_SEEN: join(inside, "seen.txt"), QIXI_SECRET: secret, QIXI_BESIDE: beside, QIXI_HOME: homedir() });
+    const c = inContainer(own, { name: containerOf(w.elsewhere!.who), cwd: inside, read: [inside, ...read], write, programs: [cmd, ...more], args: ["/d", "/q", "/c", "try.cmd"], trying: true },
+      { QIXI_SEEN: join(inside, "seen.txt"), QIXI_SECRET: secret, QIXI_BESIDE: beside, QIXI_INSIDE: inside, QIXI_AROUND: dir, QIXI_HOME: homedir() });
     const r = spawnSync(c.command, c.args, { ...c.options, input: c.policy, encoding: "utf8", timeout: 30_000 });
     const lines = (r.stdout ?? "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-    if (lines.length === 2 && lines[0] === `seen ${word}` && lines[1] === "end" && !existsSync(beside)) return undefined;
+    if (lines.join("\n") === `seen ${word}\nlists\nend` && !existsSync(beside)) return undefined;
     const got = lines.filter((l) => /^(read|wrote|listed|started)$/.test(l));
-    return got.length || existsSync(beside) ? `it let through what it must not (${got.join(", ") || "wrote"})` : (r.stderr || r.error?.message || "it said nothing").trim().slice(0, 300);
+    return got.length || existsSync(beside) ? `it let through what it must not (${got.join(", ") || "wrote"})` : (r.stderr || r.error?.message || "it said nothing").trim().slice(0, 300) + (lines.includes("lists") ? "" : ", and it couldn't list its own folder");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
