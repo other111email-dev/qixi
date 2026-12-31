@@ -52,6 +52,11 @@ export interface DrawTarget {
    * other cameras, one drawing to the person, Niulang D0081); Undo brings them back with the rest.
    */
   clearsAlso?(): InkSpace[];
+  /**
+   * Strokes the window draws itself, of places not shown now, that are seen within `reach` px of a screen point (the 3D
+   * view's from its other cameras): the eraser takes them too. `hide`: they are being erased, so don't draw them.
+   */
+  drawnAt?(clientX: number, clientY: number, reach: number, hide: boolean): { space: InkSpace; stroke: string }[];
 }
 
 // ---------- Draw mode on/off ----------
@@ -175,6 +180,7 @@ export function useDrawTarget(spec: DrawTarget | undefined): void {
         return ref.current?.drawsOwn;
       },
       clearsAlso: () => ref.current?.clearsAlso?.() ?? [],
+      drawnAt: (x, y, reach, hide) => ref.current?.drawnAt?.(x, y, reach, hide) ?? [],
     };
     targets.set(id, t);
     changed();

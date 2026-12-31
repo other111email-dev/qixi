@@ -49,12 +49,12 @@ export const notSaved = (): string | undefined => words;
 export const hideNotSaved = (): void => set(new Map());
 export const useNotSaved = (): string | undefined => useSyncExternalStore((f) => (listeners.add(f), () => void listeners.delete(f)), notSaved);
 
-/** Words that were refused when their box was gone (its window closed, another cell opened): said until the person closes the line. */
+/** Words that were refused when their box was gone (its window closed, another cell opened, a cell of a table that closes before it saves): said until the person closes the line. */
 let lost: readonly string[] = [];
 /** They are nowhere else, so the page stays while a line shows them. */
 const holds = holder();
 export const lostWords = (text: string, why: string): void => {
-  if (!text.trim() || lost.some((x) => x.includes(`“${text.trim()}”`))) return;
+  if (!text.trim()) return;
   lost = [...lost, `Not saved: “${text.trim()}”. ${why}`];
   holds(true);
   listeners.forEach((f) => f());

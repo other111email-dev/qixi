@@ -13,7 +13,6 @@
 import { kbAddress } from "@zhinu/core/kb-address";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { SessionClient } from "@zhinu/core";
-import { lostWords } from "./settings/not-saved.ts";
 import { popoutWindows } from "./shell/popout-windows.ts";
 import { beforeTyping, stillTyped, typedIn, wentInto, wentIntoFrame } from "./typed-fields.ts";
 
@@ -117,9 +116,7 @@ export function holder(): (unsaved: boolean) => void {
     else off = void off?.();
   };
 }
-const typedNow = (gone?: (words: string) => void) => stillTyped([window, ...popoutWindows.list()], `[${KEPT_FIELD}], input[type="search"]`, gone);
-/** A field that closes while the line is gone has saved nothing (a table's cell closes first and saves then): its words are said, and hold the page. */
-const wordsGone = (words: string) => lostWords(words, "There was no connection to Qixi when its field closed.");
+const typedNow = () => stillTyped([window, ...popoutWindows.list()], `[${KEPT_FIELD}], input[type="search"]`);
 const wordsHeld = () => [...keepers].some((k) => k.words);
 
 export interface Lost {
@@ -256,7 +253,6 @@ export function connectionLost(): void {
   // It went while the page was out of sight, and somebody looks at it now.
   const cameBack = Date.now() - seenAt < CAME_BACK_MS;
   sayLater({ words: cameBack ? CONNECTING : LOST });
-  typedNow(); // what closed before now was saved, or its window said why not
   /** `turn`: an answer to a question asked before the page came back counts no more: it may have hung since then. */
   let timer: ReturnType<typeof setTimeout> | undefined, asking = false, turn = 0, keeping: number | undefined;
   /** Only popped-out windows, or a field, hold the page: once the last window is closed, or nothing is typed there any more, it goes. */
@@ -283,7 +279,7 @@ export function connectionLost(): void {
     const quiet = QUIET_MS - (Date.now() - lastKey);
     if (quiet > 0 || held || picking || busy.size || silentLines.size) return wait(Math.max(quiet, 500));
     // A window nobody watched: someone may have typed in it.
-    const typed = typedNow(wordsGone), kept = typed || !watched.has(window) ? [false] : [...keepers].map((k) => k.keep());
+    const typed = typedNow(), kept = typed || !watched.has(window) ? [false] : [...keepers].map((k) => k.keep());
     if (!kept.includes(false) && kept.includes("wait") && Date.now() - (keeping ??= Date.now()) < KEEP_MS) return wait(300);
     keeping = undefined;
     const free = kept.every((k) => k === true);
@@ -315,7 +311,7 @@ export function connectionLost(): void {
   /** Until the field that holds the page is saved, emptied or closed, and the words that no field shows are gone. */
   const look = () => {
     clearTimeout(looks);
-    looks = setTimeout(() => forField && (typedNow(wordsGone) || wordsHeld() ? look() : wait(0)), LOOK_MS);
+    looks = setTimeout(() => forField && (typedNow() || wordsHeld() ? look() : wait(0)), LOOK_MS);
   };
   // A laptop that wakes up, or a network that is back: now, not after the rest of a pause.
   const soon = () => {

@@ -39,7 +39,7 @@ export * from "./early-whoami.ts";
 export * from "./reconnect.ts";
 export * from "./plain-error.ts";
 export * from "./keep-typed.tsx";
-export { notSaved, savingPrefs } from "./settings/not-saved.ts";
+export { lostWords, notSaved, savingPrefs } from "./settings/not-saved.ts";
 export * from "./chat/agent-modes.ts";
 export * from "./chat/Chat.tsx";
 export * from "./chat/is-owner.ts";

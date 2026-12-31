@@ -14,7 +14,7 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { type BodyMoves, dragInk, embedInk, inverse, isMoved, readMoved } from "@niulang/core";
 import type { InkWorld, Stroke } from "@zhinu/core";
-import { drawStroke, inkColor, type InkStore, useDrawing, useDrawTarget } from "@qixi/workbench";
+import { type DrawTarget, drawStroke, inkColor, type InkStore, useDrawing, useDrawTarget } from "@qixi/workbench";
 import { useNiulang } from "./state.tsx";
 import { flatHere, type FollowedMarks, followMarks, GHOST_ALPHA, isView, lastReading, markMoved, otherViews, sameCamera, strokeKey, strokesForReading, strokeMoved, viewSpace, viewTarget, viewToClient, type ViewInkMark, type WorldLine, worldLines } from "./view-ink.ts";
 import { inkPoints } from "./draw-model.tsx";
@@ -59,18 +59,20 @@ function textPicture(l: WorldLine & { text: NonNullable<WorldLine["text"]> }, da
   return { canvas: c, at, normal: n, right: r, wMm: (c.width / TEXT_RES) * k, hMm: (c.height / TEXT_RES) * k, centre: step };
 }
 
-/** Distance from a point to a polyline on screen (px). */
-function nearLine(p: { x: number; y: number }, pts: ({ x: number; y: number } | undefined)[]): number {
-  let best = Infinity;
+/** How near a point is to a polyline on screen (px), and where on it: so far along the piece from its point `i`. */
+function nearestOn(p: { x: number; y: number }, pts: ({ x: number; y: number } | undefined)[]): { d: number; i: number; t: number } {
+  let best = { d: Infinity, i: 0, t: 0 };
   for (let i = 0; i < pts.length; i++) {
     const a = pts[i], b = pts[i + 1] ?? (pts.length === 1 ? a : undefined);
     if (!a || !b) continue;
     const dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy;
     const t = l2 ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2)) : 0;
-    best = Math.min(best, Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy));
+    const d = Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy);
+    if (d < best.d) best = { d, i, t };
   }
   return best;
 }
+const nearLine = (...a: Parameters<typeof nearestOn>) => nearestOn(...a).d;
 const inPoly = (p: { x: number; y: number }, poly: { x: number; y: number }[]) => {
   let inside = false;
   for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
@@ -102,7 +104,11 @@ export function ViewInk({ ink, host, cam }: { ink: InkStore; host: React.RefObje
   };
   // Keyed by window (two 3D windows may show the same cell, Niulang 0221): each its own draw target and reader.
   const win = `${s.slot.index}`;
-  useDrawTarget(viewTarget(targetOf(win, model.id), () => host.current, now, model.title, () => ink.marks()));
+  // The eraser (Ben, 2026-12-31: "Eraser not able to work unless go back to that exact view angle"): what this window
+  // draws of other cameras' ink, where it is seen, is erased here too. It goes as the eraser touches it.
+  const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
+  const drawnAt = useRef<NonNullable<DrawTarget["drawnAt"]>>(() => []);
+  useDrawTarget({ ...viewTarget(targetOf(win, model.id), () => host.current, now, model.title, () => ink.marks()), drawnAt: (...a) => drawnAt.current(...a) });
   const cur = now();
   const st = ink as InkStore & Partial<Pick<NiulangInkStore, "addEmbed" | "showAs" | "moved" | "follows" | "flatten" | "putIn3d" | "through" | "rewrite" | "notSaved" | "notSavedElsewhere" | "discardElsewhere" | "saveAgain">>;
   // Only the first window open on this cell writes followed ink back (the others draw it where it is).
@@ -185,7 +191,13 @@ export function ViewInk({ ink, host, cam }: { ink: InkStore; host: React.RefObje
     movedHere.current = any;
   }, [moves, cam]);
   const drawnMarks = useMemo(() => (moves.size && cur ? marks.map((m) => (isView(m.space) && sameCamera(m.space, cur) ? m : markMoved(m, moves, inkPoints, false))) : marks), [marks, moves, cam]);
-  const lines = useMemo(() => (cur ? worldLines(drawnMarks, cur, { hot, selected }) : []), [drawnMarks, cam, s.loaded, model.id, hot, selected]);
+  const lines = useMemo(() => (cur ? worldLines(drawnMarks, cur, { hot, selected }).filter((l) => !gone.has(strokeKey(l.mark, l.stroke))) : []), [drawnMarks, cam, s.loaded, model.id, hot, selected, gone]);
+  // The store has them away by then; one that couldn't be erased is shown again.
+  useEffect(() => {
+    if (!gone.size) return;
+    const t = setTimeout(() => setGone(new Set()), 3000);
+    return () => clearTimeout(t);
+  }, [gone]);
   const made = useRef(new WeakMap<object, { is: string; line: Ink3dLine }>());
   useEffect(() => {
     const v = s.viewer.current;
@@ -214,6 +226,37 @@ export function ViewInk({ ink, host, cam }: { ink: InkStore; host: React.RefObje
   // Flat ink drawn from here stays flat until asked (Qixi Q0088).
   const flat = cur && st.putIn3d ? flatHere(marks, cur) : { marks: [], strokes: 0 };
 
+  /** A text as it lies on screen, or undefined when it is partly behind the camera. */
+  const textOnScreen = (l: (typeof lines)[number]): { x: number; y: number }[] | undefined => {
+    const t = textPicture(l as WorldLine & { text: NonNullable<WorldLine["text"]> }, s.dark)!;
+    const n = t.normal, r = t.right;
+    const up = [n[1]! * r[2]! - n[2]! * r[1]!, n[2]! * r[0]! - n[0]! * r[2]!, n[0]! * r[1]! - n[1]! * r[0]!];
+    const o = t.centre ? t.at.map((x, i) => x - r[i]! * t.wMm / 2 + up[i]! * t.hMm / 2) : t.at;
+    const corner = (a: number, b: number) => s.viewer.current?.project(o.map((x, i) => x + r[i]! * a * t.wMm - up[i]! * b * t.hMm) as [number, number, number]);
+    const poly = [corner(0, 0), corner(1, 0), corner(1, 1), corner(0, 1)];
+    return poly.every(Boolean) ? poly as { x: number; y: number }[] : undefined;
+  };
+  drawnAt.current = (x, y, reach, hide) => {
+    const v = s.viewer.current, r = host.current?.getBoundingClientRect();
+    if (!v || !r) return [];
+    const p = { x: x - r.left, y: y - r.top };
+    type V = [number, number, number];
+    // Behind the part and not shown through it: not seen, so not erased.
+    const seen = (l: (typeof lines)[number], q: V) => l.through || (l.alpha < 1 && !l.lost && !l.hot) || !v.isHidden(q);
+    const hit = lines.filter((l) => {
+      if (l.text) {
+        const poly = textOnScreen(l);
+        return !!poly && inPoly(p, poly) && seen(l, l.text.at as V);
+      }
+      return [l.points, ...(l.copies ?? [])].some((pts) => {
+        const near = nearestOn(p, pts.map((q) => v.project(q as V))), a = pts[near.i], b = pts[near.i + 1] ?? a;
+        return !!a && !!b && near.d <= reach + l.width / 2 && seen(l, a.map((c, i) => c + (b[i]! - c) * near.t) as V);
+      });
+    });
+    if (hide && hit.length) setGone((was) => new Set([...was, ...hit.map((l) => strokeKey(l.mark, l.stroke))]));
+    return hit.flatMap((l) => { const m = marks.find((x) => x.id === l.mark); return m ? [{ space: m.space, stroke: l.stroke }] : []; });
+  };
+
   // Picking ink (Niulang 0222): a click near a stroke or on a text selects it (Shift adds); right-click → Show through.
   const pickAt = (p: { x: number; y: number }): string | undefined => {
     const v = s.viewer.current, el = host.current;
@@ -223,13 +266,8 @@ export function ViewInk({ ink, host, cam }: { ink: InkStore; host: React.RefObje
     for (const l of lines) {
       const key = strokeKey(l.mark, l.stroke);
       if (l.text) {
-        const t = textPicture(l as WorldLine & { text: NonNullable<WorldLine["text"]> }, s.dark)!;
-        const n = t.normal, r = t.right;
-        const up = [n[1]! * r[2]! - n[2]! * r[1]!, n[2]! * r[0]! - n[0]! * r[2]!, n[0]! * r[1]! - n[1]! * r[0]!];
-        const o = t.centre ? t.at.map((x, i) => x - r[i]! * t.wMm / 2 + up[i]! * t.hMm / 2) : t.at;
-        const corner = (a: number, b: number) => v.project(o.map((x, i) => x + r[i]! * a * t.wMm - up[i]! * b * t.hMm) as [number, number, number]);
-        const poly = [corner(0, 0), corner(1, 0), corner(1, 1), corner(0, 1)];
-        if (poly.every(Boolean) && inPoly(p, poly as { x: number; y: number }[])) take(key, 0);
+        const poly = textOnScreen(l);
+        if (poly && inPoly(p, poly)) take(key, 0);
         continue;
       }
       for (const pts of [l.points, ...(l.copies ?? [])]) take(key, nearLine(p, pts.map((q) => v.project(q as [number, number, number]))));

@@ -147,6 +147,33 @@ test("circles drawn with D, started beside the part, round a corner, round a hol
   await draw(page, false);
 });
 
+test("the eraser takes a stroke from any camera, where it is seen, and Undo brings it back", async ({ page }) => {
+  test.setTimeout(180_000);
+  const BELOW = { position: [40, -70, -80] as V3, target: [0, 0, 5] as V3 };
+  await draw(page, true);
+  await stroke(page, circle(await at(page, [30, -20, 10]), 30));
+  await expect.poll(kinds, { timeout: 15_000 }).toEqual(["marker"]);
+  await stroke(page, [await at(page, [-24, -12, 10]), await at(page, [-20, -4, 10]), await at(page, [-24, 4, 10]), await at(page, [-20, 12, 10])]);
+  await expect.poll(kinds, { timeout: 15_000 }).toEqual(["marker", "surface"]);
+  const over = async (p: V3) => { const q = await at(page, p); await stroke(page, [{ x: q.x - 14, y: q.y - 14 }, q, { x: q.x + 4, y: q.y + 4 }]); };
+  // From below, the stroke on the top face is behind the plate: nothing to erase there.
+  await camera(page, BELOW);
+  await page.keyboard.press("e");
+  await over([-20, -4, 10]);
+  await page.waitForTimeout(1500);
+  expect(await kinds()).toEqual(["marker", "surface"]);
+  // From the left it is seen: it goes, and only it.
+  await camera(page, LEFT);
+  await shot(page, "5-before-erase");
+  await over([-20, -4, 10]);
+  await expect.poll(kinds, { timeout: 15_000 }).toEqual(["marker"]);
+  await expect(page.getByTestId("faded-ink")).toHaveAttribute("data-in-model", "1");
+  await shot(page, "6-erased");
+  await page.keyboard.press("u");
+  await expect.poll(async () => (await kinds()).sort(), { timeout: 15_000 }).toEqual(["marker", "surface"]);
+  await draw(page, false);
+});
+
 test("the wheel doesn't zoom in the middle of a stroke, and does after it", async ({ page }) => {
   const eye = () => page.evaluate(() => (window as unknown as { niulangTest: T }).niulangTest.camera().position);
   await draw(page, true);

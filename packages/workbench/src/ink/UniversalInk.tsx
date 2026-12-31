@@ -790,8 +790,22 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
     step = steps.length > 1 ? { kind: "multi", steps } : steps[0];
     if (step) record(step);
   };
+  /** Strokes under the eraser that a window draws itself (the 3D view's of other cameras), by the id the surface gets for them. */
+  const drawnThere = useRef(new Map<string, Item>());
+  const eraseAlso = (x: number, y: number, reach: number): string[] => {
+    const under = D.elementsFromPoint(x, y).find((e) => !root.current?.contains(e));
+    const t = under && shownTargets.find((k) => k.drawnAt && k.el()?.contains(under));
+    return (t?.drawnAt?.(x, y, reach, true) ?? []).flatMap(({ space, stroke: id }) => {
+      const g = byPlace.get(inkSpaceKey(space)), stroke = g?.strokes.find((s) => s.id === id);
+      if (!g || !stroke) return [];
+      const key = `there:${itemKey(g.space, id)}`;
+      drawnThere.current.set(key, { space: g.space, stroke });
+      return [key];
+    });
+  };
   const onErase = (dids: string[]) => {
-    const items: Item[] = [];
+    const items: Item[] = dids.flatMap((d) => drawnThere.current.get(d) ?? []);
+    drawnThere.current.clear();
     const sketch = new Map<DrawTarget, string[]>();
     const gone = new Map<string, Across>();
     for (const d of dids) {
@@ -1384,6 +1398,7 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
             clipOf={clipOf}
             onStroke={onStroke}
             onErase={onErase}
+            eraseAlso={eraseAlso}
             viewKey={frame}
             onText={(at) => {
               finishText(true);

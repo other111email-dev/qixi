@@ -2068,6 +2068,14 @@ export class Viewer {
     return this.renderer.domElement;
   }
 
+  /** Is there a part in front of this point (as `snapAt` asks for its corners)? */
+  isHidden(p: Vec3): boolean {
+    const cam = this.camera.position, dir = new THREE.Vector3(...p).sub(cam), far = dir.length();
+    this.raycaster.set(cam, dir.normalize());
+    const first = this.raycaster.intersectObjects([...this.bodies.values()].filter((b) => b.group.visible).flatMap((b) => b.meshes), false)[0];
+    return !!first && first.distance < far - Math.max(0.05, far * 5e-3);
+  }
+
   /** Where a point in assembly coordinates is on screen (for labels), or undefined behind the camera. */
   project(p: Vec3): { x: number; y: number } | undefined {
     const v = new THREE.Vector3(...p).project(this.camera);

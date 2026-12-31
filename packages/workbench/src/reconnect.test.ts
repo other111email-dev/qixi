@@ -455,24 +455,3 @@ it("words that no field shows hold the page as long as there are any: half a tas
   await vi.advanceTimersByTimeAsync(5000);
   expect(reload).toHaveBeenCalledTimes(1); // by itself
 });
-
-it("a field that closes while the line is gone saved nothing: its words are said and hold the page until the line is closed", { timeout: 30_000 }, async () => {
-  const m = await load(), { closeLostWords, lostWordsNow } = await import("./settings/not-saved.ts");
-  vi.stubGlobal("document", Object.assign(globalThis.document ?? {}, { querySelectorAll: () => [] }));
-  Object.assign(window, { document: globalThis.document });
-  const field: Record<string, unknown> = { ...half(), __reactFiber$x: {}, parentElement: null, getRootNode: () => ({}) };
-  field["closest"] = (q: string) => (q.startsWith("input,") ? field : null);
-  answer = () => json(200, {});
-  on["input"]!({ target: field });
-  m.connectionLost();
-  await vi.advanceTimersByTimeAsync(5000);
-  expect([m.lostNow()!.button !== undefined, lostWordsNow().length]).toEqual([true, 0]);
-  delete field["__reactFiber$x"]; // Enter: the cell closes, and its save is refused
-  field["isConnected"] = false;
-  await vi.advanceTimersByTimeAsync(60_000);
-  expect(reload).not.toHaveBeenCalled();
-  expect(lostWordsNow()).toHaveLength(1);
-  closeLostWords(lostWordsNow()[0]!);
-  await vi.advanceTimersByTimeAsync(5000);
-  expect(reload).toHaveBeenCalledTimes(1);
-});
