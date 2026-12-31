@@ -74,6 +74,7 @@ test("on by a tap while an answer is made; told when nobody looks; off with sign
   expect(await p.evaluate(async () => { const r = await fetch("/api/notices"), b = (await r.json()) as { key?: string; here?: unknown }; return { status: r.status, key: !!b.key, here: b.here ?? null }; })).toEqual({ status: 200, key: true, here: null });
 
   const box = p.locator(".phone-foot .chat-input textarea").filter({ visible: true });
+  await expect(box).toHaveValue(/^@/); // the open page has heard of the new AI
   await box.fill(ask("Draw an LED"));
   await p.locator(".phone-foot").getByRole("button", { name: "Send" }).click();
   await p.evaluate(() => window.dispatchEvent(new CustomEvent("zhinu-panel", { detail: "chat" })));

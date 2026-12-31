@@ -261,7 +261,8 @@ test("the chat's first words, for someone without an AI and for someone who may 
   const list = (await yourAis(ben)).getByRole("combobox", { name: "Answers in your chat" });
   // Not a server (Q0059): "this computer" is the owner's. The list has what is ready, no more (Q0370).
   await expect(list.locator("option")).toHaveText([`This computer's own: ${OWN.model} (its model can't be reached now)`, "Server AI: Sonnet 5.6", "Server AI: Haiku 5.5", "No AI"]);
-  await expect(list.locator("option").first()).toHaveAttribute("disabled", "");
+  // It is the chosen one, so it can be seen as such; another that can't answer can't be picked.
+  await expect(list).toHaveValue("computer");
   await list.selectOption({ label: "Server AI: Sonnet 5.6" });
   await expect(ben.locator(".chat .chat-model")).toContainText("Sonnet 5.6");
   await expect(await yourAis(ben)).toContainText("on your key.");

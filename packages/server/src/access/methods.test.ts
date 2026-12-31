@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { newSimText } from "@zhinu/core";
 import { describe, expect, it } from "vitest";
 import { Session } from "../session.ts";
-import { checkDeck, checkEditorParams, type GuardContext, GUARDS, METHOD_ACCESS, sharedKbPath } from "./methods.ts";
+import { changesOpenCell, checkDeck, checkEditorParams, type GuardContext, GUARDS, METHOD_ACCESS, sharedKbPath } from "./methods.ts";
 
 process.env.ZHINU_FEATURES = "all";
 process.env.ZHINU_CONFIG_DIR = mkdtempSync(join(tmpdir(), "zhinu-cfg-"));
@@ -108,4 +108,9 @@ describe("what a non-owner's parameters may reach", () => {
     for (const other of [{ text: line }, { text: fine }, { fields: { "Sim.Library": "../schematic/derived/circuit.cir" } }, { type: "text.set", args: { text: fine } }, { type: "sim.file.write", args: { name: line, text: fine } }]) expect(() => checkEditorParams(other), JSON.stringify(other)).toThrow(/server admin/);
     expect(() => checkEditorParams({ text: fine, more: line }, "sim.run")).toThrow(/server admin/);
   });
+});
+
+it("which calls change the open cell without naming it (Q0125)", () => {
+  for (const [m, p] of [["dispatch", {}], ["undo", {}], ["layout.edit", {}], ["layout.setTechnology", {}], ["sim.run", {}], ["sim.netlist", { write: true }], ["cell.setRow", { row: {} }], ["cell.saveSymbol", {}], ["files.write", { root: "design" }], ["masks.set", { id: "x" }], ["bom.setLines", {}], ["libraries.place", { library: "l", cell: "c" }]] as const) expect(changesOpenCell(m, p), m).toBe(true);
+  for (const [m, p] of [["cell.open", {}], ["cell.create", {}], ["state.get", {}], ["sim.netlist", {}], ["sim.circuit", {}], ["layout.get", {}], ["layout.route.plan", {}], ["layout.technology.save", {}], ["cell.setRow", { cell: "c", row: {} }], ["cell.saveSymbol", { id: "c" }], ["files.write", { root: "kb" }], ["files.write", { root: "design", cell: "c" }], ["libraries.putCell", {}], ["rooms.write", {}], ["tasks.say", {}], ["datasheet.read", {}]] as const) expect(changesOpenCell(m, p), m).toBe(false);
 });

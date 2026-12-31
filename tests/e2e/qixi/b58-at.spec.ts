@@ -101,7 +101,8 @@ for (const [name, size] of [["computer", { width: 1360, height: 820 }], ["412x91
       const words = `for ${app} at ${name}`;
 
       // Untouched it is an empty box, and the list of AIs is gone.
-      await expect(send).toBeDisabled();
+      // A phone has no Send until there is something to send.
+      await (phone ? expect(send).toHaveCount(0) : expect(send).toBeDisabled());
       await expect(line).toHaveCount(0);
       await expect(p.getByRole("combobox", { name: "AI", exact: true })).toHaveCount(0);
       if (phone) await expect(p.locator(".chat-hint-after")).toContainText("Only me: ask");

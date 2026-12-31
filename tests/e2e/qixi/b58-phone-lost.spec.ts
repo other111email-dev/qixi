@@ -14,7 +14,7 @@ import { type Stub, STUB_KEY, stubAi } from "../../../packages/server/src/ai/stu
 import { endServer } from "../end-server.ts";
 import { e2eTmp } from "../run-tmp.ts";
 import { goTo, pick, sheet, who, yourAis } from "../phone-menus.ts";
-import { ask, EMPTY } from "../ask.ts";
+import { ask, EMPTY, holds } from "../ask.ts";
 
 const PORT = Number(process.env.QIXI_E2E_PORT ?? 5208) + 9, BASE = `http://localhost:${PORT}`, SHOTS = process.env.ZHINU_SHOTS;
 let server: ChildProcess | undefined, stub: Stub | undefined, link = "";
@@ -44,10 +44,11 @@ const signIn = async (page: Page, url: string) => {
   await page.goto(url);
   await page.getByRole("button", { name: /^Sign in/ }).click();
 };
-const sessionOf = async (page: Page) => {
+/** Says yes in their name to the AIs that are asked for, and to the rules unless `rules` is false (Q0420). */
+const sessionOf = async (page: Page, rules = true) => {
   const cookie = (await page.context().cookies()).map((c) => `${c.name}=${c.value}`).join("; ");
   const Socket = class extends WebSocket { constructor(url: string) { super(url, { headers: { cookie, origin: BASE } } as never); } };
-  return saysOk(await connectSession(`ws://localhost:${PORT}/rpc`, { kind: "human", id: "x" }, Socket as never, 20_000));
+  return saysOk(await connectSession(`ws://localhost:${PORT}/rpc`, { kind: "human", id: "x" }, Socket as never, 20_000), { rules });
 };
 
 /** A phone whose connection and whose being looked at are in the test's hands. */
@@ -164,7 +165,7 @@ test("back from another app the page is there by itself, with the words, the fil
   // Ben, 2026-12-29 07:14: the chosen AI can't answer, "Test" sent and not sent, the whole chat open, another app, and back.
   await whole(p);
   // Picked, not only offered: whoever never used one is told that there is none.
-  const hers = await sessionOf(p);
+  const hers = await sessionOf(p, false); // she is asked about the rules herself, below
   await hers.call("ai.choose", { choice: `server:${(await hers.call("ai.mine", {})).server[0]!.id}` });
   hers.close();
   await rpc.call("ai.off", { off: true });
@@ -266,7 +267,7 @@ test("in Niulang too; and whoever signs in next on this browser doesn't get the 
   await expect(p.locator(".phone-conn.conn-live")).toBeAttached({ timeout: 60_000 });
   await box(p).fill("for Niulang");
   times([await otherApp()]);
-  await expect(box(p)).toHaveValue("for Niulang");
+  await expect(box(p)).toHaveValue(holds("for Niulang"));
 
   // Somebody else signs in on this browser, in the same tab.
   await p.goto(`${BASE}/?design=knob-dimmer`);
@@ -285,7 +286,7 @@ test("in Niulang too; and whoever signs in next on this browser doesn't get the 
   await p.context().clearCookies();
   await p.context().addCookies(cookies);
   await p.reload();
-  await expect(box(p)).toHaveValue("Kai's secret", { timeout: 60_000 });
+  await expect(box(p)).toHaveValue(holds("Kai's secret"), { timeout: 60_000 });
 
   await p.context().close();
 });

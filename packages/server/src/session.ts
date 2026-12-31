@@ -161,7 +161,7 @@ import type { Limits } from "./access/limits.ts";
 import { backupHandlers } from "./backups/download.ts";
 import { forgetPerson, forgottenIn, keepForgotten } from "./access/forget.ts";
 import { accessHandlers, accessMe } from "./access/handlers.ts";
-import { CHAT_WRITES, checkEditorParams, EVENT_ACCESS, type GuardContext, GUARDS, LONG_WORK, METHOD_ACCESS, sharedKbPath } from "./access/methods.ts";
+import { changesOpenCell, CHAT_WRITES, checkEditorParams, EVENT_ACCESS, type GuardContext, GUARDS, LONG_WORK, METHOD_ACCESS, sharedKbPath } from "./access/methods.ts";
 import { checkKeeper, keeperMay, NOT_WHILE_PAUSED, PAUSED } from "./access/keeper.ts";
 import { type Named, personKey, rightsOf, samePerson } from "./access/store.ts";
 import { type Asker, cellBy, examplesBy, isMine, madeBy, projectBy } from "./whose.ts";
@@ -330,6 +330,8 @@ for (const m of POUR_CAPABILITIES) METHOD_CAPABILITIES[m] = "edit_design";
 // Routing: proposals and files in the design's folder (plan and rules only read).
 for (const m of ["layout.route.autoroute", "layout.route.exportDsn", "layout.route.importSes", "layout.route.freeroute"]) METHOD_CAPABILITIES[m] = "edit_design";
 METHOD_CAPABILITIES["sketch.expand"] = "edit_design";
+/** To one of several programs of a person (Q0125) that has opened no cell since it connected. */
+const OWN_CELL_FIRST = "Nothing was changed. Several programs of your person are connected, and this one has opened no cell since it connected: open your cell first (open_cell with its id; tasks_read and list_cells say it), then do it again";
 /** Agents of others that one person's Your account asks about at once. */
 const MOST_WANTED = 20;
 /** How long until a person is told again that their agent waits for an OK. Chosen. */
@@ -1132,7 +1134,7 @@ export class Session {
   }
   /** The bridge to Discord (Q0340), where there is one: here, or behind the line to the front. */
   discordBridge: BridgeSide | undefined;
-  private discordShown: { on: boolean; links: readonly ShownLink[] } = { on: false, links: [] };
+  private discordShown: { on: boolean; links: readonly ShownLink[]; notYet?: true } = { on: false, links: [], notYet: true };
   /** What the bridge does with this knowledge base's rooms. With the add-on off it is told so, and tries again: nothing ends by it. */
   discordRooms(): RoomsSide {
     const rooms = () => {
@@ -2313,6 +2315,8 @@ export class Session {
     const h = (this.handlers as Record<string, Handler<keyof Methods>>)[method] ?? (this.addon as Record<string, Handler<keyof Methods>>)[method];
     if (!h) throw new Error(`Unknown method ${method}`);
     this.checkAccess(client, method, params);
+    // Its person's window may be anywhere, and another program of theirs may work there.
+    if (client.designId === undefined && changesOpenCell(method, params) && this.oneOfSeveral(client)) throw new Error(OWN_CELL_FIRST);
     // Session methods that change designs outside dispatch are held to the role too (D0069).
     const cap = METHOD_CAPABILITIES[method] ?? this.hostCaps[method];
     const role = client.actor?.role ?? DEFAULT_ROLE;

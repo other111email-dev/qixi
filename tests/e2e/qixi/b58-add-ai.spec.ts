@@ -272,7 +272,7 @@ test("on a computer: a refused key, a service with several models, a program tha
 test("Claude Code in Qixi's chat: only for whom the server names, through Qixi Connect (Q0470)", async ({ browser }) => {
   test.setTimeout(180_000);
   const p = await signIn(browser, await invited(browser, "Cleo"), false), d = add(p);
-  await expect(p.getByRole("group", { name: "Which AI answers" })).toBeVisible({ timeout: 60_000 }); // Open by itself for one without an AI; a click before that would close it.
+  await expect(p.locator(".conn-live")).toBeVisible({ timeout: 60_000 });
   await addAi(p);
   await d.getByRole("button", { name: /^Claude/ }).click();
   await expect.poll(() => names(p)).toEqual(["With my Claude plan, in Qixi's chat", "With my Claude plan, in Claude Code's window", "With an Anthropic key"]);
@@ -292,7 +292,7 @@ test("Claude Code in Qixi's chat: only for whom the server names, through Qixi C
   })();
   await expect(d.getByRole("status").first()).toContainText("says nothing of Claude Code", { timeout: 20_000 });
   ais = [...ais, { ai: "claude", state: "ready" }];
-  await expect(d.getByRole("status")).toHaveText("Claude Code is ready", { timeout: 60_000 });
+  await expect(d.getByRole("status").filter({ hasText: /^Claude Code is ready$/ })).toBeVisible({ timeout: 60_000 }); // beside "Waiting…" until then
   await shot(p, "claude-2-ready");
   await d.getByRole("button", { name: "Start chatting" }).click();
   await expect(p.locator(".chat-model")).toContainText("Claude Code on my computer");

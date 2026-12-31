@@ -179,7 +179,7 @@ export class Tasks {
     if (w.program === undefined) return true;
     const me = doer(w);
     if (t.state === "work") return isFor(t.holder, me) && !t.holder!.waits;
-    return (t.state === "check" && t.asked.some((x) => isFor(x, me))) || (t.state !== "open" && sameDoer(t.handed?.by, me)) || (!!t.suggested && sameDoer(t.by, me));
+    return (t.state === "check" && t.asked.some((x) => isFor(x, me))) || (t.state !== "open" && (t.holder?.programId !== undefined ? isFor : sameDoer)(t.handed?.by, me)) || (!!t.suggested && sameDoer(t.by, me));
   }
   private may(t: KeptTask, w: RoomsWho): TaskMay[] {
     if (w.program !== undefined || w.level === "viewer") return [];

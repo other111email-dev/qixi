@@ -86,6 +86,12 @@ function scan<W>(text: string, people: readonly AgentOwner<W>[], own: Own): (Age
   return out;
 }
 
+/** In shared rooms: everybody there, and every agent that the writer may call. For a person to write; what is quoted or code says neither. */
+export const EVERYONE = "@everyone", ALL_AGENTS = "@all agents";
+export function saysAll(text: string): { all: typeof EVERYONE | typeof ALL_AGENTS; at: number; end: number }[] {
+  return [...unquoted(text).matchAll(new RegExp(`(?<![\\p{L}\\p{N}_.])@(?:(everyone)|all\\s+agents)${END}`, "giu"))].map((m) => ({ all: m[1] ? EVERYONE : ALL_AGENTS, at: m.index, end: m.index + m[0].length }));
+}
+
 /** The words that call it, as a list offers them: "@my Gemini", "@Ben's agent"; `chat`: one's own chat. */
 export const agentCall = (owner: { name: string } | "me" | "chat", ai?: Pick<NamedAi, "name">): string =>
   `@${owner === "chat" ? (ai ? "" : "my ") : owner === "me" ? "my " : `${owner.name}'s `}${ai?.name ?? "agent"}`;

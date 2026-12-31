@@ -52,10 +52,11 @@ for (const touch of [true, false]) {
       await expect(tools.locator(".ink-more-button")).toHaveAttribute("aria-label", /^Colour blue/);
     }
     await tools.getByRole("button", { name: "Select", exact: true }).click();
-    // Another button: Chat in the bar, or which AI and chat on a phone, which has no bar (Q0126).
-    const chat = touch ? p.getByRole("button", { name: /^Windows:/ }) : p.locator(".bar").getByRole("button", { name: "Chat", exact: true }), was = await chat.getAttribute("class");
+    // Another button: Chat in the bar, or + beside the box on a phone, which has no bar (Q0126) and no ☰ while one draws (Q0280).
+    const chat = touch ? p.getByRole("button", { name: "Add", exact: true }) : p.locator(".bar").getByRole("button", { name: "Chat", exact: true }), says = touch ? "aria-expanded" : "class", was = await chat.getAttribute(says);
     await press(chat);
-    await expect(chat).not.toHaveAttribute("class", was!);
+    await expect(chat).not.toHaveAttribute(says, was!);
+    if (touch) await (await press(chat), expect(chat).toHaveAttribute(says, was!)); // its menu is over the tools
     await on(p, true);
     if (touch) {
       // With a pen in use a finger may be the palm: it presses nothing, but Draw's own button still ends Draw.
@@ -67,10 +68,10 @@ for (const touch of [true, false]) {
       await pen("mouseReleased", 190, 440);
       await expect(tools.getByRole("button", { name: "Undo ink" })).toBeVisible();
       await p.waitForTimeout(700);
-      const is = await chat.getAttribute("class");
+      const is = await chat.getAttribute(says);
       await press(chat);
       await p.waitForTimeout(400);
-      expect(await chat.getAttribute("class")).toBe(is);
+      expect(await chat.getAttribute(says)).toBe(is);
       // A question that comes now: not for the hand, but the pen answers it, and nothing is drawn behind it.
       await p.evaluate(async () => {
         const { chatStore } = await import(/* @vite-ignore */ "/src/chat-host.ts" as string);

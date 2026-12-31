@@ -108,7 +108,7 @@ test("a person adds, another gives it to their agent, it hands in, a person send
   await expect(card(page, "Check the resistor R1")).toContainText("From you");
   await ben.call("tasks.add", { title: "Print the stand and send a photo", where: "Knob arm", until: "The knob turns without rubbing", person: true });
   await run("tasks_suggest", { what: "Write how bright D1 is in the design notes", where: "Night light", kind: "look" });
-  await expect(card(page, "Write how bright")).toContainText("Suggested by George's agent");
+  await expect(card(page, "Write how bright")).toContainText("Suggested by George's Antigravity");
   await expect(tab(page, "Open")).toHaveText("Open 3");
   // Ben has no agent here: nothing speaks of one.
   await card(page, "Check the resistor R1").locator(".task-open").click();

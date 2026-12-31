@@ -17,7 +17,7 @@ import { cameraUnit, unitCodeOf } from "./unit/chat-scan.ts";
 import { voiceCommand } from "./voice.ts";
 import { amongOthers, GUIDES, guideWalkthrough, REAL_ID } from "@zhinu/core";
 import { playReal } from "./make-real.tsx";
-import { commandName, runChatCommand } from "./chat-commands.ts";
+import { commandName, help, runChatCommand } from "./chat-commands.ts";
 import { type ChatAction, type ChatCard, runUnitCommand, UNIT_COMMANDS, UNIT_HELP } from "./chat-unit-commands.ts";
 import { ChatCardView } from "./chat-cards.tsx";
 import { StepCard } from "./step-card.tsx";
@@ -224,7 +224,9 @@ export function ChatPanel() {
     async run(_args, ctx) {
       const { refs, t } = prep(ctx.typed);
       const project = z.project;
-      if (!project) return { error: "Open a cell first." };
+      const extraHelp = z.has("units") ? UNIT_HELP.filter((l) => z.has("bringup") || !l.includes("/bringup")) : ["- `/usage` how often you used each command (counted on this machine only)"];
+      // What there is to type is also for whoever has no cell open yet.
+      if (!project) return /^\/(help|commands)\b/i.test(t.trim()) ? { text: help(extraHelp) } : { error: "Open a cell first." };
       let systemError: string | undefined;
       const systemProblems = /^\/check/i.test(t.trim()) && z.has("system") && client
         ? await client.call("system.netlist", {}).then((r) => r.netlist.problems, (e: unknown) => ((systemError = plainError(e)), []))
@@ -235,7 +237,6 @@ export function ChatPanel() {
         : undefined;
       // Placed parts on masked points, for /check (D0389).
       const masked = /^\/check/i.test(t.trim()) && client ? await client.call("masks.check", {}).then((r) => r.parts, () => []) : [];
-      const extraHelp = z.has("units") ? UNIT_HELP.filter((l) => z.has("bringup") || !l.includes("/bringup")) : ["- `/usage` how often you used each command (counted on this machine only)"];
       const example = /^\/(play|walkthrough)/i.test(t.trim()) && client ? await client.call("examples.of", {}).then((x) => GUIDES[x.example ?? ""], () => undefined) : undefined;
       // A walkthrough made just before /play: the server's answer above came after it, but `project` is from before the question (batch 51 item 4).
       const now = (/^\/(play|walkthrough)/i.test(t.trim()) && (await z.src.latest())) || project;

@@ -87,6 +87,7 @@ test("a page made narrow and wide again keeps the queue, the thread, its words a
   await ben.call("rooms.write", { room: id, text: "Which screw?" });
 
   const box = mine(page).getByLabel("Message");
+  await expect(box).toHaveValue(/^@/); // the open page has heard of the new AI
   await box.fill(ask("first question"));
   await box.press("Enter");
   await expect.poll(() => asked).toEqual(["first question"]);

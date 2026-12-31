@@ -83,6 +83,8 @@ export interface RoomMessage {
   /** What the agent's helpers did, one line each. */
   helpers?: string[];
   calls?: RoomCall[];
+  /** It says @everyone: told to the people here, and it calls no agent. */
+  everyone?: true;
   /** The reader blocked its writer (Q0420): folded, never left out. To the reader's agent without its words (`withheld` too). */
   blocked?: true;
   /** What became of the calls of AIs that this message has (Q0220). */
@@ -93,6 +95,8 @@ export interface RoomMessage {
   mayRemove?: true;
   /** To an agent: somebody else calls it here and its person hasn't said yes, so it isn't told the words. */
   withheld?: true;
+  /** With `withheld`: older than the room's link with Discord, where somebody may call this agent (Q0380). */
+  older?: true;
 }
 
 /** The Discord channel or thread that a room is linked with (Q0340): everybody who reads that reads this. */
@@ -105,6 +109,13 @@ export interface RoomDiscord {
   /** All goes over; what somebody there can do so that agents are in Discord's own @ list (Q0460). */
   hint?: string;
 }
+/** Whom @all agents calls of these, of one person: each program by its own name, and the AIs that answer here. The box says them before sending, and the server calls the same. */
+export function allAgents(ais: readonly RoomPersonAi[] = []): RoomPersonAi[] {
+  const can = ais.filter((a) => a.not === undefined && !a.unused), programs = can.some((a) => a.runs !== undefined);
+  return can.filter((a) => a.goesTo !== undefined || a.runs !== undefined || !programs);
+}
+/** Those, by their whole names, as the box says them back when the message is sent. */
+export const allNames = (people: readonly Pick<RoomPerson, "name" | "ais">[]): string[] => people.flatMap((p) => allAgents(p.ais).map((a) => `${p.name}'s ${a.name}`));
 /** What became of one call of a person's AI (Q0220). */
 export interface RoomTurn {
   /** Which AI, for `rooms.ai.stop`. */
@@ -128,6 +139,8 @@ export interface RoomPersonAi {
   asks?: true;
   /** One program of theirs, which reads the room itself: whether it would hear a call now. */
   runs?: boolean;
+  /** One's own program that wasn't here since this server started and wrote nothing in this room: @all agents leaves it out. */
+  unused?: true;
   /** One's own that can't answer in a room, and why. */
   not?: string;
 }
@@ -232,7 +245,7 @@ export interface RoomsMethods {
   "rooms.list": { params: Record<string, never>; result: RoomsList };
   /** The newest messages, or those before `before` (a message's id). `seen`: the reader has read up to the newest. */
   "rooms.read": { params: { room: string; before?: string; limit?: number; seen?: boolean }; result: { room: RoomSummary; messages: RoomMessage[]; more: boolean; /** Who paused the AIs here (Q0220). */ paused?: string } };
-  "rooms.write": { params: { room: string; text: string; files?: { name: string; data: string }[]; helpers?: string[] }; result: RoomMessage };
+  "rooms.write": { params: { room: string; text: string; files?: { name: string; data: string }[]; helpers?: string[]; /** With @all agents: those that the box named (`allNames`). One more than these isn't called unseen: nothing is written. */ all?: string[] }; result: RoomMessage };
   /** No AI answers in this room until somebody lets them go on (Q0220). This and the next are for a person to do. */
   "rooms.ai.pause": { params: { room: string; paused: boolean }; result: null };
   /** Ends what one AI is writing in answer to a message. */

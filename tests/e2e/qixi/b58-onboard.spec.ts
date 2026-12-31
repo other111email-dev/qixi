@@ -128,7 +128,7 @@ test("one message connects a person's agent, and it points at buttons, on a phon
   // On a phone Settings is behind the Windows menu: opened, said, and ringed there.
   await page.setViewportSize({ width: 390, height: 800 });
   await expect(page.getByRole("button", { name: /^Windows:/ })).toBeVisible();
-  expect(await run("highlight", { control: "Settings" })).toContain("the Windows menu at the bottom was opened");
+  expect(await run("highlight", { control: "Settings" })).toContain("the ☰ menu at the bottom was opened");
   await expect(ring).toBeVisible();
   await around(page.getByRole("button", { name: "Settings", exact: true }).first());
   if (SHOTS) await page.screenshot({ path: join(SHOTS, "onboard-phone.png") });

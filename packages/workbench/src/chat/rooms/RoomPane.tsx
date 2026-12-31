@@ -14,7 +14,7 @@ import { when } from "../ChatChats.tsx";
 import { useMenu } from "../use-menu.ts";
 import { openAccount } from "../../account/account-open.ts";
 import { Markdown } from "../Markdown.tsx";
-import { callChoices, callNames, callsNote, typedCall, withoutCalls } from "./call-list.ts";
+import { allOf, callChoices, callNames, callsNote, typedCall, withoutCalls } from "./call-list.ts";
 import { attach, filmed, type Attached, bytesOf, save } from "./files.ts";
 import { lazyPanel } from "../../lazy-panel.tsx";
 import { AskCard } from "../../safety/AskCard.tsx";
@@ -383,7 +383,7 @@ function RoomBox({ rooms, room, people, begun, mayFile, sent, discord }: { disco
       const title = (withoutCalls(words.split("\n")[0]!, people).trim() || l[0]?.name || "").replace(/[#*_`>]/g, "").trim();
       return (await host.call("rooms.start", { title: title.length > 60 ? `${title.slice(0, 59)}…` : title || "Thread", ...(here && aboutIt ? { about: here } : {}) })).id;
     } : undefined,
-    write: (to, words, l) => host.call("rooms.write", { room: to, text: words, ...(l.length ? { files: l.map(({ name, data }) => ({ name, data })) } : {}) }),
+    write: (to, words, l) => host.call("rooms.write", { room: to, text: words, ...allOf(words, people), ...(l.length ? { files: l.map(({ name, data }) => ({ name, data })) } : {}) }).catch((e: unknown) => { begun(); throw e; }),
     went: sent,
     open: rooms.open,
   });

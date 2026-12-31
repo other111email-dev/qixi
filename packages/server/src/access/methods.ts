@@ -173,6 +173,20 @@ export const LONG_WORK: ReadonlySet<string> = new Set<keyof Methods>([
   "project.copy.make", "addons.tool.run", "tasks.changes", "datasheet.read", "models3d.check", "models3d.generate",
 ]);
 
+/** Changes in the cell that is open (or runs kept with it), by their first words; `NOT_IN_OPEN` are those among them that only read, or write somewhere else. */
+const IN_OPEN = /^(dispatch|undo|redo|schematic\.remove|part\.bind|image\.schematic|(sketch|layout|sim|wiring|arms|sources|fab|parasitics|system|interconnect|faults|live|code|masks|models3d|steps|bom|knowledge)\..+|cell\.(updateParts|saveSymbol|removeSymbol|setRow|removeRow|exportNetlist|export|exportPdf|reimport|setLinked)|datasheet\.(symbol|footprint)\..+|libraries\.(place|updateParts|reconfigure|inferSources)|files\.(write|writePlotView|delete))$/;
+const NOT_IN_OPEN = /^(layout\.(technology\..+|route\.plan)|sim\.(model\..+|circuit|solve|verilog\.check)|masks\.(put|inventory\..+|refresh))$/;
+/** Whether this call changes something in the cell that its connection has open, which it doesn't name (Q0125). What a viewer may call changes none. */
+export function changesOpenCell(method: string, params: unknown): boolean {
+  if (!IN_OPEN.test(method) || NOT_IN_OPEN.test(method) || (METHOD_ACCESS as Record<string, MethodAccess>)[method] === "viewer") return false;
+  const p = (params ?? {}) as Record<string, unknown>, says = (k: string) => typeof p[k] === "string" && p[k] !== "";
+  if (/^(bom|steps|knowledge)\.|^cell\.(set|remove)Row$/.test(method)) return !says("cell") && !says("dir");
+  if (/^cell\.(updateParts|(save|remove)Symbol)$/.test(method)) return !says("id");
+  if (method.startsWith("files.")) return (p["root"] ?? "design") === "design" && !says("cell");
+  if (/^masks\.(set|none)$/.test(method)) return (p["scope"] ?? "design") === "design";
+  return method !== "sim.netlist" || p["write"] === true;
+}
+
 /** Kept in the chats, whatever the person's level: counted as written, and refused on a full disk. */
 export const CHAT_WRITES: ReadonlySet<string> = new Set<keyof Methods>(["chat.send", "chat.note", "rooms.write", "rooms.start", "rooms.set", "rooms.answer", "rooms.mine", "rooms.discord.code", "rooms.discord.me", "rooms.discord.isMe", "rooms.discord.notMe"]);
 

@@ -79,6 +79,8 @@ describe("a task given to one program by its name", () => {
     expect((await l.say("ben:k2", a, "done")).state).toBe("check");
     expect(await why(l.say("ben:k1", a, "done"))).toMatch(/isn't yours/); // nor as if it had
     expect((await l.get("mei", a)).handed!.by).toMatchObject({ name: "Ben", agent: { program: "Codex", one: true } });
+    // Handed in, its words stay that one's: the others get them only when they are asked to look.
+    expect([await why(l.get("ben:k1", a)), (await l.get("ben:k2", a)).state]).toEqual(["There is no such task", "check"]);
     // Its own person's word: that one again. Somebody else's: its person, who may give it to another one.
     const back = await l.act("ben", await l.get("ben", a), "send", { text: "More" });
     expect([l.given("ben:k2"), l.given("ben:k1")]).toEqual([1, 0]);

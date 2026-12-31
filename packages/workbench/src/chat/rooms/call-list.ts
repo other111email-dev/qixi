@@ -1,5 +1,5 @@
 /** The small list on typing @ in a shared room (Qixi Q0122, Q0220): who can be called, and what comes of it. */
-import { agentCall, agentsNamed, type RoomMessage, type RoomPerson, type RoomPersonAi } from "@zhinu/core";
+import { agentCall, agentsNamed, ALL_AGENTS, allAgents, allNames, EVERYONE, ROOM_LIMITS, saysAll, type RoomMessage, type RoomPerson, type RoomPersonAi } from "@zhinu/core";
 import { ownWords } from "@zhinu/rooms-core";
 
 export interface CallChoice { say: string; note: string; /** A coding agent, which answers when it runs. */ program?: true }
@@ -35,13 +35,19 @@ export function callChoices(people: readonly RoomPerson[], typed: string): CallC
       else if (fits(name)) out.push({ say: name, note: note(p, ai), ...program });
     }
   }
-  return out.slice(0, 8);
+  // Last, so that nobody calls everybody by pressing Enter too soon.
+  const n = everyAgent(people).length, all = [
+    ...(people.some((p) => !p.you) ? [{ say: EVERYONE.slice(1), note: "the people here are told, no agent is called" }] : []),
+    ...(n > 1 ? [{ say: ALL_AGENTS.slice(1), note: `${n} agents, named before you send` }] : []),
+  ].filter((c) => fits(c.say));
+  return [...out.slice(0, 8), ...all];
 }
+const everyAgent = (people: readonly RoomPerson[]) => people.flatMap((p) => allAgents(p.ais).map((ai) => ({ p, ai, name: p.you ? `your ${ai.name}` : `${p.name}'s ${ai.name}` })));
 
 const owners = (people: readonly RoomPerson[]) => people.map((who) => ({ who, name: who.name, ais: (who.ais ?? []).map((a) => ({ id: a.name, name: a.name })) }));
 const named = (text: string, people: readonly RoomPerson[]) => agentsNamed(text, owners(people), { ais: owners(people.filter((p) => p.you)).flatMap((o) => o.ais) });
 /** Without the agents it calls: a thread's title is read by those whom nobody called too. */
-export const withoutCalls = (text: string, people: readonly RoomPerson[]): string => named(text, people).reduceRight((t, c) => t.slice(0, c.at) + t.slice(c.end), text);
+export const withoutCalls = (text: string, people: readonly RoomPerson[]): string => [...named(text, people), ...saysAll(text)].sort((a, b) => a.at - b.at).reduceRight((t, c) => t.slice(0, c.at) + t.slice(c.end), text);
 
 const list = (l: readonly string[]) => {
   const all = [...new Set(l)];
@@ -54,17 +60,30 @@ export function callsNote(text: string, people: readonly RoomPerson[]): string |
     const p = c.who ?? people.find((x) => x.you), ai = p?.ais?.find((a) => (c.ai ? a.name === c.ai.id : a.main));
     if (p && ai && (ai.goesTo !== undefined || ai.not !== undefined)) called.set(`${p.name}\n${ai.name}`, { p, ai, name: p.you ? `your ${ai.name}` : `${p.name}'s ${ai.name}` });
   }
+  const says = saysAll(text), every = says.some((x) => x.all === ALL_AGENTS) ? everyAgent(people) : [];
+  for (const x of every) if (x.ai.goesTo !== undefined) called.set(`${x.p.name}\n${x.ai.name}`, x);
+  const many = every.length > ROOM_LIMITS.calls;
+  const before = [
+    ...(says.some((x) => x.all === EVERYONE) ? ["Everybody here is told. @everyone calls no agent."] : []),
+    ...(!says.some((x) => x.all === ALL_AGENTS) ? [] : !every.length ? ["There is no agent here that you may call."]
+      : [`${ALL_AGENTS} calls ${every.length}: ${list(every.map((x) => x.name))}.${many ? ` That is more than the ${ROOM_LIMITS.calls} one message may call, so it isn't sent: write the names of those you mean.` : every.some((x) => x.ai.goesTo === undefined) ? " Each uses its person's own plan." : ""}`]),
+  ];
+  if (many) return before.join(" ");
   const all = [...called.values()], now = all.filter((x) => !x.ai.not && !x.ai.asks), first = (s: string) => s[0]!.toUpperCase() + s.slice(1);
-  return all.length ? [
+  return all.length || before.length ? [
+    ...before,
     ...(now.length ? [`${first(list(now.map((x) => x.name)))} will answer: the newest messages here go to ${list(now.map((x) => x.ai.goesTo!))}.`] : []),
     ...all.filter((x) => x.ai.asks && !x.ai.not).map((x) => `${first(x.name)} answers only if ${x.p.name} says yes: the newest messages here then go to ${x.ai.goesTo!}.`),
     ...all.filter((x) => x.ai.not).map((x) => `${first(x.name)} can't answer here. ${x.ai.not!}.`),
   ].join(" ") : undefined;
 }
 
+/** Whom the box named for @all agents, to send along with the words. */
+export const allOf = (text: string, people: readonly RoomPerson[]): { all?: string[] } => (saysAll(text).some((x) => x.all === ALL_AGENTS) ? { all: allNames(people) } : {});
 /** What to mark in a message: only the calls Qixi recorded, so nothing looks like a call that waits for nobody's yes. */
-export const callNames = (m: Pick<RoomMessage, "by" | "calls"> & Partial<Pick<RoomMessage, "ai" | "turns">>): string[] =>
+export const callNames = (m: Pick<RoomMessage, "by" | "calls"> & Partial<Pick<RoomMessage, "ai" | "turns" | "everyone">>): string[] =>
   [
     ...(m.ai ? (m.turns ?? []).map((t) => t.name) : []),
+    ...(m.everyone ? [EVERYONE.slice(1)] : []),
     ...(m.calls ?? []).flatMap((c) => c.as?.map((a) => a.slice(1)) ?? (c.agent ? [`${c.name}'s agent`, ...(c.name === m.by ? ["my agent"] : [])] : c.ai ? [c.ai] : [c.name])),
   ].sort((a, b) => b.length - a.length);

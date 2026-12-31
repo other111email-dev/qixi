@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { type Actor, connectSession, ROOM_LIMITS, ROOM_WATCH_SAYS as SAYS, type SessionClient, TASK_LIMITS } from "@zhinu/core";
+import { type Actor, allNames, connectSession, ROOM_LIMITS, ROOM_WATCH_SAYS as SAYS, type SessionClient, TASK_LIMITS } from "@zhinu/core";
 import { saysOk } from "../../server/src/safety/says-ok.fixture.ts";
 import { afterAll, beforeAll, expect, it } from "vitest";
 
@@ -283,4 +283,116 @@ it("a call by name wakes that program alone, and one message may wake all three 
     for (const s of his) await ok(s, "rooms_read");
   }
   expect(woke).toEqual([3, 3, 3, 3]);
+}, 170_000);
+
+it("a planning talk: one room, six agents and two people, all heard by all", async () => {
+  await stop();
+  await start();
+  const ben = await person("Ben"), george = await person("George"), six = await all(), stalls: string[] = [];
+  // Calls in the rooms of the tests before that nobody answered: read, so that they wake nobody here.
+  for (const r of (await ben.call("rooms.list", {})).rooms) for (const s of six) await ok(s, "rooms_read", { room: r.id });
+  const room = (await ben.call("rooms.start", { title: "Plan the car" })).id;
+  let ears = await Promise.all(six.map(listen)), n = 0;
+  const said: { by: string; text: string }[] = [], people = async (c: SessionClient, by: string, text: string) => { await c.call("rooms.write", { room, text, ...(text.includes("@all agents") ? { all: allNames(await c.call("rooms.people", { room })) } : {}) }); said.push({ by, text }); };
+  /** Everybody is woken by it, reads, and says something; who is refused says why, and is asked for no more. */
+  const round = async (what: string, words: (s: Standin) => string) => {
+    await Promise.all(ears.map((e) => Promise.race([e.ended, new Promise((r) => setTimeout(r, 5000))])));
+    six.forEach((s, i) => { if (heard(ears[i]!) !== "called") stalls.push(`${what}: ${s.id} wasn't woken`); });
+    for (const s of six) {
+      const read = await tool(s, "rooms_read", { room });
+      for (const x of said) if (!read.text.includes(x.text)) stalls.push(`${what}: ${s.id} didn't get "${x.text}" by ${x.by}`);
+      const text = `${words(s)} #${++n}#`, r = await tool(s, "rooms_write", { room, text });
+      if (r.error) stalls.push(`${what}: ${s.id}: ${r.text.split("\n")[0]}`);
+      else said.push({ by: s.id, text });
+    }
+    ears = await Promise.all(ears.map((e) => (heard(e) ? e.again() : e)));
+  };
+  // As it is before anybody sets something: George is asked, and until his yes none of his agents hears of it. It is one yes for each such message.
+  for (const c of [ben, george]) await c.call("rooms.mine", { whenCalled: "ask" });
+  await people(ben, "Ben", "@all agents we plan the car: say what you would do and what you need #a#");
+  await Promise.all(ears.slice(0, 3).map((e) => e.ended));
+  await new Promise((r) => setTimeout(r, 500));
+  expect(ears.map(heard)).toEqual(["called", "called", "called", "", "", ""]);
+  expect(await ok(six[3]!, "rooms_read", { room })).not.toContain("#a#");
+  const first = (await george.call("rooms.read", { room })).messages.at(-1)!;
+  await george.call("rooms.answer", { room, message: first.id, allow: true });
+  await round("first", (s) => `${s.id} would take a part and needs the pins`);
+  // From here on each lets the other's agents be called at once.
+  for (const c of [ben, george]) await c.call("rooms.mine", { whenCalled: "itself" });
+  await people(george, "George", "@all agents say which cell is yours #b#");
+  await round("second, in the same minute", (s) => `${s.id} takes a cell`);
+  // Who was refused says it once the minute is over; meanwhile nobody was cut off for good.
+  expect(stalls).toEqual(["Ben's Antigravity", "George's Antigravity"].map((id) => `second, in the same minute: ${id}: Error: That is ${ROOM_LIMITS.agentPerMinute} messages in a minute, the most there may be: wait a little`));
+  await new Promise((r) => setTimeout(r, 61_000));
+  const talk = async (list: readonly (readonly [string, string])[]) => {
+    const out: string[] = [];
+    for (const [from, to] of list) {
+      const text = `@${to} which pins? #${++n}#`, r = await tool(six.find((s) => s.id === from)!, "rooms_write", { room, text });
+      if (!r.error) said.push({ by: from, text });
+      out.push(r.error ? r.text.split("\n")[0]! : "");
+    }
+    return out;
+  };
+  // Agents ask each other by name: three such calls between the two people's agents, then one of the two people has to write.
+  await people(ben, "Ben", "Go on, ask each other #d#");
+  const asked = await talk([["Ben's Claude Code", "George's Codex"], ["George's Codex", "Ben's Claude Code"], ["Ben's Codex", "George's Antigravity"], ["George's Antigravity", "Ben's Codex"]]);
+  expect(asked.map((x) => !!x)).toEqual([false, false, false, true]);
+  expect(asked[3]).toContain(`called each other ${ROOM_LIMITS.agentRounds} times`);
+  // Without a call it may still say it, and after a word of either person they may call again.
+  const plain = "which pins, somebody? #e#";
+  await ok(six.find((s) => s.id === "George's Antigravity")!, "rooms_write", { room, text: plain });
+  said.push({ by: "George's Antigravity", text: plain });
+  await people(george, "George", "Go on #f#");
+  expect(await talk([["George's Antigravity", "Ben's Codex"]])).toEqual([""]);
+  // In the end each of the eight can read all that was said, by whoever it was.
+  for (const s of six) { const t = await ok(s, "rooms_read", { room }); for (const x of said) expect(t, s.id).toContain(x.text); }
+  for (const c of [ben, george]) expect((await c.call("rooms.read", { room })).messages.map((m) => m.text)).toEqual(said.map((x) => x.text));
+  expect(new Set(said.map((x) => x.by)).size).toBe(8);
+}, 170_000);
+
+it("a program that opened no cell of its own changes nothing in its person's window while another of theirs is connected; one alone does as before", async () => {
+  await stop();
+  await start();
+  const ben = await person("Ben"), id: string[] = [];
+  for (const name of ["window", "first", "second"]) id.push((await ben.call("cell.create", { name, project: "own cells" } as never) as { designId: string }).designId);
+  const [w, a, b] = id as [string, string, string], here = async () => (await ben.call("state.get", {} as never))!.designId;
+  const put = (s: Standin, reference: string) => tool(s, "place_part", { part: "Device:R", kicad: true, at: { x: 50, y: 50 }, reference, value: "1k" });
+  const refused = async (s: Standin, reference: string) => {
+    for (const r of [await put(s, reference), await tool(s, "undo_my_last")]) expect([r.error, r.text]).toEqual([true, expect.stringContaining("open your cell first (open_cell")]);
+    await ok(s, "cell_summary"); // reading goes on
+  };
+  await ben.call("cell.open", { id: w } as never);
+  // One alone: in the window, and its open_cell takes the window along.
+  const claude = await standin("Ben", "Claude Code");
+  expect((await put(claude, "R1")).error).toBe(false);
+  await ok(claude, "open_cell", { id: a });
+  expect(await here()).toBe(a);
+  expect((await put(claude, "R2")).error).toBe(false);
+  // It opened that while it was alone. Now a second one is there, by a new connection.
+  const codex = await standin("Ben", "Codex");
+  await refused(claude, "R90");
+  await refused(codex, "R91");
+  await ok(codex, "open_cell", { id: b });
+  expect((await put(codex, "R3")).error).toBe(false);
+  await refused(claude, "R92");
+  await ok(claude, "open_cell", { id: a });
+  expect((await put(claude, "R4")).error).toBe(false);
+  // George's one program isn't one of several, however many Ben has.
+  const george = await standin("George", "Codex");
+  await ok(george, "open_cell", { id: w });
+  expect((await put(george, "R5")).error).toBe(false);
+  // After a restart neither has one.
+  await stop();
+  await start();
+  const again = await person("Ben"), two = [await standin("Ben", "Claude Code"), await standin("Ben", "Codex")] as const;
+  await again.call("cell.open", { id: w } as never);
+  await refused(two[0], "R93");
+  await refused(two[1], "R94");
+  await ok(two[1], "open_cell", { id: b });
+  expect((await put(two[1], "R6")).error).toBe(false);
+  for (const [cell, has] of [[w, ["R1", "R5"]], [a, ["R2", "R4"]], [b, ["R3", "R6"]]] as const) {
+    await again.call("cell.open", { id: cell } as never);
+    const text = JSON.stringify(await again.call("state.get", {} as never));
+    expect([1, 2, 3, 4, 5, 6, 90, 91, 92, 93, 94].map((n) => `R${n}`).filter((r) => text.includes(`"${r}"`))).toEqual(has);
+  }
 }, 170_000);
