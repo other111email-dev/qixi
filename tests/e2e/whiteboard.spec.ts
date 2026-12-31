@@ -8,6 +8,7 @@
  *   in blocks.spec.ts, D0174); its selected region places the board; The board's whiteboard is on the tab's menu.
  * Screenshots go to ZHINU_E2E_SHOTS when set (the overnight report's pictures).
  */
+import { ask } from "./ask.ts";
 import { byCell, cellIdRe } from "./cell-id.ts";
 import { createServer, type Server } from "node:http";
 import { expect, type Page, test } from "@playwright/test";
@@ -90,7 +91,7 @@ test('in the chat, "circle line 2 of sims/tran-5ms.cir" opens the file there and
     await expect.poll(() => c.call("files.read", { root: "design", path: "sims/tran-5ms.cir" }).then((r) => r.text, () => ""), { timeout: 15_000 }).toContain(".include");
     await c.call("chat.configure", { config: { provider: "openai-compatible", model: "scripted", baseUrl: model.url } });
     const box = page.getByRole("textbox", { name: "Message" });
-    await box.fill("circle line 2 of sims/tran-5ms.cir");
+    await box.fill(ask("circle line 2 of sims/tran-5ms.cir"));
     await box.press("Enter");
     // The file opens at that line, highlighted, with the agent's ellipse round it.
     const mark = page.locator(".cm-line.code-mark");

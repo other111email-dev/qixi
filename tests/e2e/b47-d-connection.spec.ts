@@ -203,7 +203,7 @@ test("Talk and the chat keep what was typed when it is refused, and when the con
   await expect(wiki.getByTestId("box-refused")).toContainText("no connection");
   await expect(reply).toHaveValue("Yes, for now");
   await message.press("Enter");
-  await expect(page.locator(".chat")).toContainText("Not sent");
+  await expect(page.locator(".chat")).toContainText("Not kept");
   await expect(message).toHaveValue("What limits the current here?");
 });
 

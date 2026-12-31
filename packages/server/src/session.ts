@@ -1236,6 +1236,7 @@ export class Session {
       blocked: (w, by) => this.safety.blocked(w.person === undefined ? { name: w.name } : { name: w.name, id: w.person }, by),
       ais: { named: (w, window) => this.ai.aisOf(w, window), of: (w, ai) => this.ai.aiOf(w, ai), ask: (w, ai, q) => this.ai.askAs(w, ai, q) },
       mayKnowTask: (task, w) => this.sharedTasks().mayKnow(task, w),
+      given: (w) => this.sharedTasks().given(w),
     }));
   }
   /** The knowledge base's list of tasks (Q0125), beside the rooms and for the same people. */
@@ -1270,7 +1271,7 @@ export class Session {
       is: (a, by) => (a.kind === "agent") === !!by.agent && samePerson(personBehind(a) ?? "", by.name),
     });
     return (this.tasks = new Tasks({
-      settings: h.settings, kb: h.kb, who: h.who, people: h.people, connected: h.connected, ...cells,
+      settings: h.settings, kb: h.kb, who: h.who, people: h.people, connected: h.connected, programs: (w) => this.sharedRooms().programNames(w), wake: () => this.sharedRooms().watches.look(), ...cells,
       tell: (counts, changed) => {
         for (const c of this.clients.values()) if (c.actor?.kind === "human") this.send(c, { event: "tasks", data: { counts, cells: changed } });
       },
@@ -1278,7 +1279,7 @@ export class Session {
         for (const c of this.clients.values()) {
           if (c.actor?.kind !== "agent") continue;
           const w = "who" in to ? h.who(c.id) : undefined;
-          if ("who" in to ? sameWhom(w, to.who) : c.id === to.connection) this.send(c, { event: "tasks", data: { counts, cells: [], you: true } });
+          if ("who" in to ? sameWhom(w, to.who) && (to.who.programId === undefined || w!.programId === to.who.programId) : c.id === to.connection) this.send(c, { event: "tasks", data: { counts, cells: [], you: true } });
         }
       },
     }));
@@ -1295,7 +1296,7 @@ export class Session {
       const failed = (e: Error) => console.error(`Qixi: the task list couldn't note what an agent did: ${e.message}`);
       if (cell !== undefined && !ONLY_READS.has(method) && (METHOD_CAPABILITIES[method] ?? this.hostCaps[method]) === "edit_design") {
         const label = this.opened.get(cell)?.design.label ?? this.cellsNow().find((c) => c.id === cell)?.title ?? cell;
-        void tasks.changed({ name: w.name, person: w.person, agent: true, program: w.program }, { kind: "cell", id: cell, label }).catch(failed);
+        void tasks.changed({ name: w.name, person: w.person, agent: true, program: w.program, ...(w.programId !== undefined ? { programId: w.programId } : {}) }, { kind: "cell", id: cell, label }).catch(failed);
       }
       void tasks.alive(client.id, w, cell).catch(failed);
     } catch (e) {
@@ -1309,7 +1310,9 @@ export class Session {
     if (!what || name === undefined) return;
     try {
       const people = this.sharedTasks() && this.roomsHost!.people(), who: Whom | undefined = people ? people.find((x) => samePerson(x.name, name)) : { name };
-      if (who) void this.tasks!.changed({ name: who.name, person: who.person, ...(txn.actor.kind === "agent" ? { agent: true as const } : {}) }, { kind: "cell", id: od.design.id, label: od.design.label }, what === "notes").catch((e: Error) => console.error(`Qixi: the task list couldn't note a change: ${e.message}`));
+      // Which program of theirs: the one whose connection has this actor.
+      const c = txn.actor.kind === "agent" ? [...this.clients.values()].find((x) => x.actor?.id === txn.actor.id) : undefined, programId = c && this.roomsHost!.who(c.id)?.programId;
+      if (who) void this.tasks!.changed({ name: who.name, person: who.person, ...(txn.actor.kind === "agent" ? { agent: true as const, ...(programId !== undefined ? { programId } : {}) } : {}) }, { kind: "cell", id: od.design.id, label: od.design.label }, what === "notes").catch((e: Error) => console.error(`Qixi: the task list couldn't note a change: ${e.message}`));
     } catch (e) {
       console.error(`Qixi: the task list couldn't note a change: ${(e as Error).message}`);
     }
@@ -1395,8 +1398,19 @@ export class Session {
     if (chat !== undefined) throw (this.endAnswer(chat, ENDED.place), new Error(ENDED.place));
   }
 
+  /**
+   * One of several programs of its person that are connected now, each with a key of its own (Q0125): what it opens is open for itself.
+   * In their person's window the last to open one would take all the others along, and they would write there.
+   */
+  private oneOfSeveral(c: Client): boolean {
+    const key = (x: Client) => (x.actor?.kind === "agent" && x.access?.via === "key" && x.follow === undefined && !this.ofComputer(x.access) ? x.access.device : undefined);
+    const mine = key(c), person = mine === undefined ? undefined : this.standing(c)?.person;
+    return person !== undefined && [...this.clients.values()].some((x) => { const k = key(x); return k !== undefined && k !== mine && samePerson(this.standing(x)?.person ?? "", person); });
+  }
+
   /** Whose design design.open changes: the window an agent (or a connection that named one) follows; a person's connection opens its own. */
   private openerOf(c: Client): Client {
+    if (this.oneOfSeveral(c)) return c;
     const l = this.leaderOf(c);
     return l && (c.follow || c.actor?.kind === "agent") ? l : c;
   }
@@ -5316,7 +5330,8 @@ export class Session {
         // A connection that only followed until now is told too: it is on this design for itself now.
         if (target.designId !== id) before.set(target.id, undefined);
         target.designId = id;
-        if (!target.scoped) {
+        // Nor is it the cell its person had last: their other programs would be there with no window open.
+        if (!target.scoped && !this.oneOfSeveral(target)) {
           target.active = Date.now();
           this.recent = id;
           const person = this.personAmongOthers(target);

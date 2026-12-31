@@ -2,14 +2,14 @@
  * Over the message box: what isn't plain from the @ in it (Qixi Q0450). That a message is a note, that the called AI can't answer now and why,
  * that a second @ calls nobody, and how to get an AI for whoever has none. Nothing while all is as usual.
  */
-import { type ReactNode, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useRef, useState, useSyncExternalStore } from "react";
 import { openAccount } from "../account/account-open.ts";
 import { openAddAi } from "../add-ai/open.ts";
 import { plainError } from "../plain-error.ts";
 import { usePhoneLayout } from "../shell/narrow.ts";
 import { phoneSide } from "../shell/phone-side.ts";
 import { ADD_AI, type ChatAi } from "./AiPicker.tsx";
-import { whoIsCalled } from "./at-call.ts";
+import { type Called, type ChatCalls, whoIsCalled } from "./at-call.ts";
 import { boxText } from "./box-text.ts";
 import { isChatCommand } from "./commands.ts";
 
@@ -20,18 +20,28 @@ const Say = ({ children, buttons }: { children: ReactNode; buttons?: ReactNode }
   </div>
 );
 
+interface Read { empty: boolean; command: boolean; c: Called }
+/** What the words mean for this line, the same object until that is something else: a key that changes nothing here draws nothing here. */
+function useRead(calls: ChatCalls): Read {
+  const was = useRef<{ key: string; read: Read }>(undefined);
+  return useSyncExternalStore(boxText.subscribe, () => {
+    const text = boxText.get(), c = whoIsCalled(text, boxText.plain(), calls), read = { empty: !text.trim(), command: isChatCommand(c.words), c };
+    const key = JSON.stringify([read.empty, read.command, c.note, c.ai, c.not, c.missing]);
+    return was.current?.key === key ? was.current.read : (was.current = { key, read }).read;
+  });
+}
+
 /** `settings`: opens the settings of this computer's own AI, for whoever has nothing else to choose. */
 export function CallLine({ ai, settings }: { ai: ChatAi; settings?: (() => void) | undefined }) {
-  const text = useSyncExternalStore(boxText.subscribe, boxText.get), plain = useSyncExternalStore(boxText.subscribe, boxText.plain);
   // A phone's box is there while the chat isn't: only what is about the words stands over the drawing.
   const phone = usePhoneLayout(), seen = useSyncExternalStore(phoneSide.subscribe, () => phoneSide.get().chat);
   const [error, setError] = useState("");
-  const { calls, mine, client } = ai, empty = !text.trim();
+  const { calls, mine, client } = ai, { empty, command, c } = useRead(calls);
   if (empty && phone && !seen) return null;
   if (!calls.known)
     return ai.missing === undefined ? null : <Say buttons={<button type="button" className="mini" onClick={ai.again}>Try again</button>}><strong>Which AIs you can use couldn't be loaded.</strong> {ai.missing}</Say>;
-  const c = whoIsCalled(text, plain, calls), account = <button type="button" className="mini" onClick={() => openAccount("ais")}>Your account</button>;
-  if (!isChatCommand(c.words)) {
+  const account = <button type="button" className="mini" onClick={() => openAccount("ais")}>Your account</button>;
+  if (!command) {
     if (c.ai?.why !== undefined) {
       const s = mine?.server.find((x) => `server:${x.id}` === c.ai!.id), by = s?.by ?? "the server admin";
       return (

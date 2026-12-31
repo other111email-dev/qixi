@@ -88,13 +88,15 @@ test("an iPhone: the two taps in words; in the app the link is pasted, and Get t
   await safari.getByRole("button", { name: "Sign in as Mei" }).click();
   await inside(safari);
   await safari.getByRole("button", { name: /^Windows?:/ }).first().click();
-  await safari.getByRole("button", { name: "Get the app" }).click();
-  await expect(safari.getByText(/Do it while you are signed in here/)).toBeVisible();
-  await shot(safari, "menu-iphone");
   // The status bar follows a theme chosen here, whatever the phone's is.
   await safari.getByRole("button", { name: "Theme: Dark" }).click();
   await expect.poll(() => safari.evaluate(() => { const [a, ...b] = [...document.querySelectorAll('meta[name="theme-color"]')].map((m) => m.getAttribute("content")); return b.every((x) => x === a) && a === getComputedStyle(document.body).backgroundColor && a; })).toBe("rgb(22, 20, 42)");
   await safari.getByRole("button", { name: "Settings", exact: true }).click();
+  // In Settings under Display, no longer in the menu itself (Ben, 2026-12-30).
+  await safari.getByRole("tab", { name: /^Display/ }).click();
+  await safari.getByRole("button", { name: "Get the app" }).click();
+  await expect(safari.getByText(/Do it while you are signed in here/)).toBeVisible();
+  await shot(safari, "menu-iphone");
   await safari.getByRole("tab", { name: "About" }).click();
   await expect(safari.getByRole("group", { name: "Get the app" })).toContainText("Tap Share");
   await shot(safari, "about-iphone");
@@ -111,6 +113,9 @@ test("an iPhone: the two taps in words; in the app the link is pasted, and Get t
   await inside(app);
   await app.getByRole("button", { name: /^Windows?:/ }).first().click();
   await expect(app.getByRole("button", { name: "Theme: Dark" })).toBeVisible();
+  await app.getByRole("button", { name: "Settings", exact: true }).click();
+  await app.getByRole("tab", { name: /^Display/ }).click();
+  await expect(app.getByRole("button", { name: "Computer layout" })).toBeVisible();
   await expect(app.getByRole("button", { name: "Get the app" })).toHaveCount(0);
   await app.context().close();
 });

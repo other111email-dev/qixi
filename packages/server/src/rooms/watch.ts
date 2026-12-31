@@ -20,8 +20,8 @@ const ALIVE_MS = 30_000;
 export type WatchWho = () => RoomsWho | undefined;
 /** Why it is nobody any more, as far as Qixi knows; undefined: it doesn't. */
 export type WatchGone = () => "ended" | "shut" | undefined;
-/** `byAgent`: another agent called, and nobody's person said yes to it. */
-export interface WakingCall { id: string; byAgent: boolean }
+/** `byAgent`: another agent called, and nobody's person said yes to it. `task`: no call, but a task that was given (Q0125). */
+export interface WakingCall { id: string; byAgent: boolean; task?: true }
 interface Watch {
   /** The connection that asked for it: it has one at a time. */
   of: string;
@@ -60,8 +60,10 @@ export class Watches {
     for (const [k, w] of this.all) if (w.of === of) this.end(k, w, "newer");
     const theirs = [...this.all.entries()].filter(([, w]) => sameWhom(w.was, was));
     if (theirs.length >= MOST.watches) {
-      // One that nobody holds open gives way, its command ended or was never started; else the oldest, which is told that there is nothing to do.
-      const [k, w] = theirs.find(([, w]) => !w.res) ?? theirs[0]!;
+      // One of the same program's gives way first, so that a person's programs don't end each other's; of those, or else of all, one that
+      // nobody holds open, its command ended or was never started; else the oldest, which is told that there is nothing to do.
+      const own = theirs.filter(([, w]) => was.programId !== undefined && w.was.programId === was.programId), from = own.length ? own : theirs;
+      const [k, w] = from.find(([, w]) => !w.res) ?? from[0]!;
       this.end(k, w, "newer");
     }
     if (this.all.size >= MOST.allWatches) throw new Error("As many agents listen on this Qixi as may at once. Look now and then with rooms_read");
@@ -112,7 +114,7 @@ export class Watches {
         if (calls.length) {
           const res = w.res;
           delete w.res; // the token stays: the same command may listen again
-          finish(res, "called");
+          finish(res, calls.every((c) => c.task) ? "task" : "called");
           const had = woken.get(whomKey(now)); // two of a person's programs: each call once
           woken.set(whomKey(now), { now, calls: [...(had?.calls ?? []), ...calls.filter((c) => !had?.calls.some((x) => x.id === c.id))] });
           this.o.changed();

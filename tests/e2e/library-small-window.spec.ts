@@ -24,7 +24,7 @@ for (const size of [{ width: 800, height: 600 }, { width: 390, height: 700 }]) {
 
       await page.setViewportSize(size);
       await page.goto(`/?design=${encodeURIComponent(made.designId)}`);
-      await expect(page.locator(".conn-live")).toBeVisible();
+      await expect(page.locator(".conn-live")).toBeAttached(); // on a phone a mark in the ☰, not seen (Q0280)
       // At a phone's width the windows are in the menu at the bottom, not in a bar (Qixi Q0126).
       if (size.width <= 700) await page.getByRole("button", { name: /^Windows:/ }).click();
       await page.getByRole("button", { name: "Library", exact: true }).click();
@@ -67,7 +67,7 @@ test("library view opened before the design loads starts on the design's first l
       ws.onMessage((m) => server.send(m));
     });
     await page.goto(`/?design=${encodeURIComponent(made.designId)}`);
-    await expect(page.locator(".conn-live")).toBeVisible();
+    await expect(page.locator(".conn-live")).toBeAttached(); // on a phone a mark in the ☰, not seen (Q0280)
     await expect(page.locator(`.app[data-design="${made.designId}"]`)).toHaveCount(0); // not loaded yet
     await page.getByRole("button", { name: "Library", exact: true }).click();
     const lib = page.getByLabel("Library view");

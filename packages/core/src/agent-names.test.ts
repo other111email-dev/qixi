@@ -42,7 +42,10 @@ describe("how an @ names an agent", () => {
     expect(both("@Codex 2 hi, @Sonnet hi", true)).toEqual([[], [["me", "Codex 2", "@Codex 2"]]]);
     // Rooms and Discord.
     expect(both("@my Claude Code")).toEqual([[], [["me", "Claude Code", "@my Claude Code"]]]);
-    expect(both("@Ben's Codex 2, @Ben's agent 2")).toEqual([[], [[1, "Codex 2", "@Ben's Codex 2"], [1, "agent 2", "@Ben's agent 2"]]]);
+    // There no box warns, so a number is the task and never makes the call go nowhere; nor after "agent" anywhere.
+    expect(both("@Ben's Codex 2 motors, @Ben's agent 3 wheels")).toEqual([["Codex", "agent"], []]);
+    expect(both("@my agent 2 parts", true)).toEqual([["agent"], []]);
+    expect(agentsNamed("@Ben's Codex 2 motors", [{ who: 1, name: "Ben", ais: [...own, { id: "c2", name: "Codex 2" }] }]).map((x) => x.ai?.id)).toEqual(["c2"]);
     expect(both("@Ben's Antigravity")).toEqual([[], [[1, "Antigravity", "@Ben's Antigravity"]]]);
     // Not in one's own chat "@Codex" alone is nobody's.
     expect(both("@Claude Code, @Antigravity")).toEqual([[], []]);

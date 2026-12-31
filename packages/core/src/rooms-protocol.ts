@@ -349,6 +349,7 @@ export const ROOM_WATCH_TOKEN = /^qixi-watch-[\w-]{43}$/;
 export const ROOM_WATCH_SAYS = {
   listening: "Qixi: listening. This ends by itself when there is a call.",
   called: "Qixi: CALLED. There is a call you may answer: look with rooms_read now.",
+  task: "Qixi: TASK. Your person gave you a task, or asks what you think of one: look with tasks_read now.",
   over: "Qixi: TIME IS OVER and nobody called. If your person still wants you to listen, ask rooms_watch for a new command.",
   away: "Qixi: AWAY. Qixi stops or starts again. If your person still wants you to listen, ask rooms_watch for a new command in a few minutes, once.",
   newer: "Qixi: REPLACED by a newer command of yours. There is nothing to do.",

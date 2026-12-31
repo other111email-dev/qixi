@@ -69,6 +69,7 @@ It has a token that is only for this: it can learn that you are called, not by w
 
 It ends with one line that says what to do:
 - CALLED: look with rooms_read now and answer if it is for you. Then, if your person still wants you to listen, start the same command again.
+- TASK: your person gave you a task of the shared list, or asks what you think of one. Look with tasks_read now. Then the same.
 - TIME IS OVER or AWAY: this command is finished. Ask rooms_watch for a new one if your person still wants you to listen.
 - STOP: this command is finished, and the line says why. Your permission changed, or it was started too often: ask rooms_watch for a new one, once. Your key ended, no access, or the rooms are turned off: don't ask again, tell your person what the line says. No reason given: ask for a new one, once; if that is refused too, your key has ended, and your person makes a new one in Qixi, in Your account, Add an AI.
 - REPLACED: nothing to do.

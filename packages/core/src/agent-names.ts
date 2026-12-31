@@ -19,7 +19,7 @@ const APOSTROPHES = "'`\\u00b4\\u02b9\\u02bc\\u2018\\u2019\\u2032\\uff07";
 const escaped = (s: string) => s.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+");
 /** A name ends where no letter or digit goes on, and "Sonnet 5" isn't found in "Sonnet 5.6". */
 const END = "(?![\\p{L}\\p{N}_])(?!\\.\\p{N})";
-/** "Codex 2" is another one than "Codex", also when it is gone. */
+/** In one's own chat "Codex 2" is another one than "Codex", also when it is gone: the box says so before anything is sent. */
 const NUMBER = `[^\\S\\n]+\\p{N}+(?:\\.\\p{N}+)*${END}`;
 
 /**
@@ -39,7 +39,7 @@ export function unquoted(text: string): string {
 
 /** Whom the text calls, in its order. */
 export const agentsNamed = <W>(text: string, people: readonly AgentOwner<W>[], own: Own = {}): AgentNamed<W>[] => scan(text, people, own).flatMap((x) => ("missing" in x ? [] : [x]));
-/** Whom it seems to call who can't be called here, to say so: a program by its name, or a number that nobody's AI has. */
+/** Whom it seems to call who can't be called here, to say so: a program by its name, or in one's own chat a number that no AI has. */
 export const agentsMissing = <W>(text: string, people: readonly AgentOwner<W>[], own: Own = {}): AgentMissing<W>[] => scan(text, people, own).flatMap((x) => ("missing" in x ? [x] : []));
 
 function scan<W>(text: string, people: readonly AgentOwner<W>[], own: Own): (AgentNamed<W> | AgentMissing<W>)[] {
@@ -54,7 +54,8 @@ function scan<W>(text: string, people: readonly AgentOwner<W>[], own: Own): (Age
     const known: { name: string; ai?: NamedAi; missing?: string }[] = [...ais.map((ai) => ({ name: ai.name, ai })), ...PROGRAMS.filter((p) => !has.has(p.toLowerCase())).map((name) => ({ name, missing: name })), ...(has.has("agent") ? [] : [{ name: "agent" }])];
     const one = longest(known).find((k) => fits(escaped(k.name)));
     if (!one) return undefined;
-    const n = fits(`${escaped(one.name)}${NUMBER}`), end = from + (n ?? fits(escaped(one.name))!);
+    // Nothing warns in a room, and there it is mostly the task: "@Ben's Codex 2 motors, please". "agent" never has a number.
+    const n = own.chat && one.name.toLowerCase() !== "agent" ? fits(`${escaped(one.name)}${NUMBER}`) : undefined, end = from + (n ?? fits(escaped(one.name))!);
     if (n) return { missing: text.slice(from, end).replace(/\s+/g, " "), end };
     return { ...(one.ai ? { ai: one.ai } : {}), ...(one.missing !== undefined ? { missing: one.missing } : {}), end };
   };

@@ -64,6 +64,8 @@ export interface RoomsHost {
   programs?(w: Whom): { id: string; name: string }[];
   /** Whether this agent may be told a task's title (Q0125): a thread about one has it as its own. */
   mayKnowTask?(task: string, w: RoomsWho): boolean;
+  /** What of the task list wakes this agent, if it listens (Q0125): given to it, and not looked at yet. */
+  given?(w: RoomsWho): string[];
   /**
    * Of an agent's connection (Q0124): who it is, asked again also after the connection is gone, and where its watch is held open.
    * Undefined: one that a watch can't wake (the chat's own).
@@ -349,7 +351,8 @@ export class Rooms {
   private wakes(w: RoomsWho): WakingCall[] {
     const knows = this.knows.get(whomKey(w)), n = this.tellings.get(whomKey(w));
     const all = this.newsFor(w).calls.filter((x) => !knows?.has(told(x.message, w)) && (n?.get(told(x.message, w)) ?? 0) < MOST.tellings).map((x) => ({ id: told(x.message, w), byAgent: !!x.message.agent && !this.allowed(x.room, x.message.id, w) }));
-    return all.some((x) => !x.byAgent) || this.wokenLately(w).length < MOST.wakesByAgents ? all : all.filter((x) => n?.has(x.id));
+    const calls = all.some((x) => !x.byAgent) || this.wokenLately(w).length < MOST.wakesByAgents ? all : all.filter((x) => n?.has(x.id));
+    return [...calls, ...(this.host.given?.(w) ?? []).map((k) => `task ${k}`).filter((id) => (n?.get(id) ?? 0) < MOST.tellings).map((id) => ({ id, byAgent: false, task: true as const }))];
   }
   /** Its person said yes to this very call. */
   private allowed(room: string, id: string, w: Whom): boolean {
@@ -358,7 +361,7 @@ export class Rooms {
   /** Who listened when the pages were last told. */
   private listened = "";
   private listens(): void {
-    const now = [...new Set(this.watches.open().map(whomKey))].sort().join("\n");
+    const now = [...new Set(this.watches.open().map((w) => `${whomKey(w)} ${w.programId ?? ""}`))].sort().join("\n");
     if (now === this.listened) return;
     this.listened = now;
     this.host.tell(this.host.general ? GENERAL_ROOM : "");
@@ -583,6 +586,10 @@ export class Rooms {
     // An AI on their own computer never answers in a room: a program of that name does, and has the name here.
     const has = new Set(programs.map((a) => a.name.toLowerCase())), gives = (a: { id: string; name: string }) => a.id.startsWith("connect:") && has.has(a.name.toLowerCase());
     return { ...x, ais: aiNames([...ais.filter((a) => !gives(a)), ...programs, ...ais.filter(gives)]) };
+  }
+  /** A person's programs by the names an @ has for them here, for whoever gives one of them something else to do. */
+  programNames(p: Whom): { id: string; name: string }[] {
+    return this.aisOf(p).ais.filter((a) => a.id.startsWith(PROGRAM));
   }
   /** A person's programs, one for each key, and those without one that were connected since this server started. */
   private programsOf(p: Whom): { id: string; name: string }[] {

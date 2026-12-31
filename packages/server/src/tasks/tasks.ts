@@ -10,6 +10,7 @@
  * - Whether and what an agent may choose is asked of its person's setting here, not of the agent.
  * - An agent isn't given the words of a task it doesn't have, nor of one sent back to it by somebody else before its
  *   person gave it again.
+ * - A person may give a task to one of their programs by its name. Then it is that one's alone: to the others it is as somebody else's.
  */
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
@@ -18,8 +19,9 @@ import {
   TASKS_PER_DAY, type TasksMethods, type TaskWho,
 } from "@zhinu/core";
 import { line, ODD, type RoomsHost, type RoomsWho } from "../rooms/rooms.ts";
+import { KEYLESS } from "../rooms/program-name.ts";
 import { sameWhom, type Whom, whomKey } from "../rooms/store.ts";
-import { type Doer, doerKey, type KeptTask, sameDoer, type TaskBook, type TaskEvent } from "./log.ts";
+import { answered, type Doer, doerKey, isFor, type KeptTask, sameDoer, type TaskBook, type TaskEvent } from "./log.ts";
 import { TaskFiles, TaskPeople, TASKS_DIR, type TaskStore } from "./store.ts";
 
 /** Somebody, or their agent, had it from then to then. */
@@ -32,7 +34,11 @@ export interface TasksHost extends Pick<RoomsHost, "settings" | "kb" | "who" | "
   /** To the people's pages: how many there are, and whose notice changed. */
   tell(counts: TaskCounts, cells: string[]): void;
   /** To this person's agents, or one connection: there is something to ask `tasks.hint` for. */
-  nudge(to: { who: Whom } | { connection: string }, counts: TaskCounts): void;
+  nudge(to: { who: Whom & { programId?: string } } | { connection: string }, counts: TaskCounts): void;
+  /** This person's programs, by the names an @ has for them in rooms (Q0220). */
+  programs?(w: Whom): { id: string; name: string }[];
+  /** Something was given: whoever listens (Q0124) is asked for anew (`Tasks.given`). */
+  wake?(): void;
   /** What a person's words for a place mean, if they plainly mean one thing: "george-test, D1". */
   find(where: string): TaskLink | undefined;
   /** A link somebody's page or agent gave, if it is there: with the name it has here. */
@@ -53,12 +59,14 @@ const QUIET_MS = MOST.quietMinutes * 60_000, HEARD_MS = MOST.heardMinutes * 60_0
 const TELL_MS = 1000;
 /** Lines of changes shown for one cell. */
 const LINES = 200;
+/** What one person's agents were told of, kept so that none is told twice. */
+const TOLD = 300;
 const text = (s: unknown, most: number): string => {
   const t = typeof s === "string" ? s.normalize("NFC").replace(/\r\n?/g, "\n").replace(ODD, "").trim() : "";
   if (t.length > most) throw new Error(`That is ${t.length} characters, and it may have ${most}`);
   return t;
 };
-const doer = (w: RoomsWho): Doer => ({ name: w.name, ...(w.person !== undefined ? { person: w.person } : {}), ...(w.program !== undefined ? { agent: true, program: w.program } : {}) });
+const doer = (w: RoomsWho): Doer => ({ name: w.name, ...(w.person !== undefined ? { person: w.person } : {}), ...(w.program !== undefined ? { agent: true, program: w.program, ...(w.programId !== undefined ? { programId: w.programId } : {}) } : {}) });
 /** That person's agent, whichever program that is. */
 const agentOf = (w: Whom): Doer => ({ name: w.name, ...(w.person !== undefined ? { person: w.person } : {}), agent: true });
 const kindOf = (k: unknown): TaskKind | undefined => TASK_KINDS.find((x) => x === k);
@@ -66,7 +74,7 @@ const kindOf = (k: unknown): TaskKind | undefined => TASK_KINDS.find((x) => x ==
 /**
  * Who may be told of this task: the agents that wait, are allowed to choose it and have nothing to do. A few by chance,
  * not all, each a little later than the other, or a thousand would ask at once for one task. Those who aren't told find
- * it when they next ask. Nobody is told yet: waiting is the watcher's (batch 57), which calls this.
+ * it when they next ask. Nobody calls this yet: only who was given a task is woken (`Tasks.given`), never many for one that is open.
  */
 export function whoMayBeTold<W extends Whom>(task: Pick<KeptTask, "state" | "kind" | "person" | "suggested" | "gave">, waiting: readonly W[], may: (w: W) => boolean, chance: () => number = Math.random): { who: W; afterMs: number }[] {
   if (task.state !== "open" || !task.kind || task.person || task.suggested) return [];
@@ -90,6 +98,8 @@ export class Tasks {
   /** Takings each connection has been told of, and what it is told next. */
   private toldHere = new Map<string, { had: Set<string>; next: Map<string, { task: string; link: TaskLink }> }>();
   private toldGiven = new Map<string, Set<string>>();
+  /** What each person's agents were asked to look at and have read. */
+  private looked = new Map<string, Set<string>>();
   private checking = new Set<string>();
   private queue: Promise<void> = Promise.resolve();
   private telling: { cells: Set<string>; timer?: ReturnType<typeof setTimeout>; last: number } = { cells: new Set(), last: 0 };
@@ -121,58 +131,90 @@ export class Tasks {
   private left(d: Whom, people = this.host.people()): boolean {
     return !!people && !people.some((p) => sameWhom(p, d));
   }
-  private shownWho(d: Doer, w: RoomsWho): TaskWho {
+  /** `one`: it is that program's alone, so it goes by its name. */
+  private shownWho(d: Doer, w: RoomsWho, one = d.programId !== undefined): TaskWho {
     const people = this.host.people(), i = people?.findIndex((p) => sameWhom(p, d)) ?? 0;
     return {
-      name: d.name, colour: (Math.max(0, i) % PERSON_COLOURS) + 1, ...(d.agent ? { agent: d.program !== undefined ? { program: d.program } : {} } : {}), ...(sameWhom(d, w) ? { you: true } : {}), ...(this.left(d, people) ? { left: true } : {}),
+      name: d.name, colour: (Math.max(0, i) % PERSON_COLOURS) + 1, ...(d.agent ? { agent: { ...(d.program !== undefined ? { program: d.program } : {}), ...(one ? { one: true as const } : {}), ...(w.program !== undefined && sameWhom(d, w) && d.programId !== undefined && d.programId !== w.programId ? { other: true as const } : {}) } } : {}), ...(sameWhom(d, w) ? { you: true } : {}), ...(this.left(d, people) ? { left: true } : {}),
     };
   }
   /** The last sign of life of who has it, for an agent. */
   private lastHeard(h: NonNullable<KeptTask["holder"]>): number {
-    const mine = h.program !== undefined ? this.heard.get(`${whomKey(h)}|${h.program}`) : undefined;
+    // Not before it has looked at it: that its program runs says nothing of this task.
+    const mine = h.heard !== undefined && h.program !== undefined ? this.heard.get(`${whomKey(h)}|${h.programId ?? h.program}`) : undefined;
     return Math.max(Date.parse(h.heard ?? h.since), mine !== undefined && mine > Date.parse(h.since) ? mine : 0);
   }
   /** An agent without a sign of life, or somebody who isn't here any more. A person who took one keeps it: they said so themselves. */
   private quiet(t: KeptTask): boolean {
     const h = t.holder;
-    return t.state === "work" && !!h && (this.left(h) || (!!h.agent && this.now() - this.lastHeard(h) >= QUIET_MS));
+    return t.state === "work" && !!h && (this.left(h) || this.ended(h) || (!!h.agent && this.now() - this.lastHeard(h) >= QUIET_MS));
+  }
+  /** The key of the program it was given to is no more: nobody else hands it in. */
+  private ended(h: Doer): boolean {
+    if (h.programId === undefined || h.programId.startsWith(KEYLESS) || !this.host.programs) return false;
+    try {
+      return !this.host.programs(h).some((p) => p.id === h.programId);
+    } catch {
+      return false; // the list can't be read just now
+    }
+  }
+  /** Asked what it thinks of this, and it hasn't said. */
+  private asks(t: KeptTask, me: Doer): boolean {
+    return t.asked.some((x) => isFor(x, me) && !answered(t, x));
+  }
+  /** Those of this person's programs that they may ask by name to look at it. */
+  private lookers(t: KeptTask, w: RoomsWho): string[] {
+    if (w.program !== undefined || w.level === "viewer" || t.state !== "check" || t.asked.some((x) => sameWhom(x, w) && x.programId === undefined)) return [];
+    return (this.host.programs?.(w) ?? []).filter((p) => !t.asked.some((x) => sameWhom(x, w) && x.programId === p.id) && this.mayJudge(t, { ...agentOf(w), programId: p.id })).map((p) => p.name);
+  }
+  /** One of a person's own programs, by its name in rooms. */
+  private one(w: RoomsWho, name: unknown): Doer {
+    if (name === undefined) return agentOf(w);
+    const said = line(name, 80).toLowerCase(), p = (this.host.programs?.(w) ?? []).find((x) => x.name.toLowerCase() === said);
+    if (!p) throw new Error("You have no program of that name: Your account shows those that you added");
+    return { ...agentOf(w), program: p.name, programId: p.id };
   }
   /** Whether an agent is given the words: what it has, was asked to look at, handed in or suggested. */
   private knows(t: KeptTask, w: RoomsWho): boolean {
     if (w.program === undefined) return true;
-    const me = agentOf(w);
-    if (t.state === "work") return sameDoer(t.holder, me) && !t.holder!.waits;
-    return (t.state === "check" && t.asked.some((x) => sameDoer(x, me))) || (t.state !== "open" && sameDoer(t.handed?.by, me)) || (!!t.suggested && sameDoer(t.by, me));
+    const me = doer(w);
+    if (t.state === "work") return isFor(t.holder, me) && !t.holder!.waits;
+    return (t.state === "check" && t.asked.some((x) => isFor(x, me))) || (t.state !== "open" && sameDoer(t.handed?.by, me)) || (!!t.suggested && sameDoer(t.by, me));
   }
   private may(t: KeptTask, w: RoomsWho): TaskMay[] {
     if (w.program !== undefined || w.level === "viewer") return [];
     const owns = w.level === "owner", mine = sameWhom(t.holder, w), drop = owns || sameWhom(t.by, w) ? (["drop"] as const) : [];
     if (t.suggested) return ["add", "drop"];
     if (t.state === "open") return ["take", ...(t.person ? [] : (["give"] as const)), "ask", ...drop];
-    if (t.state === "check") return ["accept", "send", ...(this.mayJudge(t, agentOf(w)) && !t.asked.some((x) => sameWhom(x, w)) ? (["look"] as const) : []), "ask"];
+    if (t.state === "check") return ["accept", "send", ...((this.mayJudge(t, agentOf(w)) && !t.asked.some((x) => sameWhom(x, w))) || this.lookers(t, w).length ? (["look"] as const) : []), "ask"];
     if (t.state === "done") return [];
     if (t.holder?.waits && mine) return ["give", "over", "back", "ask"];
     if (this.quiet(t)) return ["over", ...(mine && t.holder?.agent ? (["give"] as const) : []), "free", "ask"];
     if (mine) return [...(t.holder?.agent ? [] : (["finish"] as const)), "back", "ask"];
     return owns ? ["free", "ask"] : ["ask"];
   }
-  /** An agent never checks its own work, nor another program of the same person's. */
+  /**
+   * An agent never checks its own work, nor what another program of the same person's did, unless that person asks this one by name: then
+   * it is an opinion that says so. Never one that had the task itself, nor where it isn't known which program did it.
+   */
   private mayJudge(t: KeptTask, d: Doer): boolean {
-    return !(t.handed?.by.agent && sameWhom(t.handed.by, d));
+    if (!t.handed?.by.agent || !sameWhom(t.handed.by, d)) return true;
+    return d.programId !== undefined && t.handed.by.programId !== undefined && ![t.handed.by, ...t.spans.map((s) => s.by)].some((b) => b.agent && sameWhom(b, d) && b.programId === d.programId);
   }
   private shown(t: KeptTask, w: RoomsWho): Task {
-    const who = (d: Doer) => this.shownWho(d, w), h = t.state === "work" ? t.holder : undefined, changes = t.changes;
+    const who = (d: Doer, one?: boolean) => this.shownWho(d, w, one), h = t.state === "work" ? t.holder : undefined, changes = t.changes, look = this.lookers(t, w), waiting = t.state === "check" ? t.asked.filter((x) => !answered(t, x)) : [];
     return {
       id: t.id, list: t.list, state: t.state, at: t.at, by: who(t.by), title: t.title, where: t.where, links: t.links, until: t.until, lease: t.lease, may: this.may(t, w),
       ...(t.kind ? { kind: t.kind } : {}), ...(t.person ? { person: true } : {}), ...(t.suggested ? { suggested: true } : {}),
       ...(h ? { holder: {
-        ...who(h), since: h.since, ...(h.self ? { self: true } : {}), ...(h.agent && h.program !== undefined ? { heard: new Date(this.lastHeard(h)).toISOString() } : {}), ...(h.agent && h.program === undefined && !h.waits ? { fresh: true } : {}),
+        ...who(h), since: h.since, ...(h.self ? { self: true } : {}), ...(h.agent && h.heard !== undefined ? { heard: new Date(this.lastHeard(h)).toISOString() } : {}), ...(h.agent && h.heard === undefined && !h.waits ? { fresh: true } : {}),
         ...(this.quiet(t) ? { quiet: true } : {}), ...(h.waits ? { waits: true } : {}),
       } } : {}),
       ...(t.back ? { back: { by: who(t.back.by), at: t.back.at, text: t.back.text } } : {}),
-      ...(t.handed && t.state !== "work" && t.state !== "open" ? { handed: { by: who(t.handed.by), at: t.handed.at, text: t.handed.text }, ...(t.checks ? { checks: t.checks } : {}), ...(changes ? { changes } : {}) } : {}),
+      ...(t.handed && t.state !== "work" && t.state !== "open" ? { handed: { by: who(t.handed.by, t.holder?.programId !== undefined), at: t.handed.at, text: t.handed.text }, ...(t.checks ? { checks: t.checks } : {}), ...(changes ? { changes } : {}) } : {}),
       ...(t.kind && t.kind !== "change" && t.touched.some((l) => !l.notes) ? { beyond: true } : {}),
-      ...(t.opinions.length && t.state !== "work" && t.state !== "open" ? { opinions: t.opinions.map((o) => ({ by: who(o.by), at: o.at, good: o.good, text: o.text })) } : {}),
+      ...(t.opinions.length && t.state !== "work" && t.state !== "open" ? { opinions: t.opinions.map((o) => ({ by: who(o.by, t.asked.some((x) => x.programId !== undefined && isFor(x, o.by))), at: o.at, good: o.good, text: o.text, ...(t.handed?.by.agent && sameWhom(t.handed.by, o.by) ? { own: true as const } : {}) })) } : {}),
+      ...(waiting.length ? { asked: waiting.map((x) => who(x)) } : {}), ...(look.length ? { look } : {}),
       ...(t.accepted && t.state === "done" ? { accepted: { by: who(t.accepted.by), at: t.accepted.at } } : {}),
     };
   }
@@ -207,9 +249,9 @@ export class Tasks {
     if (n >= mine.perDay) return `You chose ${n} task${n === 1 ? "" : "s"} in the last 24 hours, the most your person allows`;
     return undefined;
   }
-  /** What their agent has and is on. */
-  private busy(book: TaskBook, w: Whom): KeptTask[] {
-    return book.heldBy(agentOf(w)).filter((t) => !t.holder!.waits && !this.quiet(t));
+  /** What this agent has and is on; of one that isn't named, whatever any of its person's has. */
+  private busy(book: TaskBook, d: Doer): KeptTask[] {
+    return book.heldBy(d).filter((t) => !t.holder!.waits && !this.quiet(t) && (d.programId === undefined || isFor(t.holder, d)));
   }
 
   /** The answer after a change, to the caller; the others hear that there was one. */
@@ -234,8 +276,10 @@ export class Tasks {
     t.timer.unref?.();
   }
   /** Tells this person's agents, once it is written and before the call is answered: whoever hears that a task was given can count on the agent's next answer saying so. */
-  private nudge(book: TaskBook, w: Whom): void {
-    if (!this.closed) this.host.nudge({ who: w }, this.counts(book));
+  private nudge(book: TaskBook, w: Whom & { programId?: string }): void {
+    if (this.closed) return;
+    this.host.nudge({ who: w }, this.counts(book));
+    this.host.wake?.();
   }
 
   // ---- What the session tells of ---------------------------------------------------------------------------------
@@ -246,17 +290,19 @@ export class Tasks {
    */
   async alive(connection: string, w: RoomsWho, cell: string | undefined): Promise<void> {
     if (w.program === undefined || !this.host.kb()) return;
-    const now = this.now(), program = w.program;
-    this.heard.set(`${whomKey(w)}|${program}`, now);
+    const now = this.now(), program = w.program, me = doer(w);
+    for (const k of [program, w.programId]) if (k !== undefined) this.heard.set(`${whomKey(w)}|${k}`, now);
+    // One it hasn't looked at yet isn't what it is working on.
+    const its = (t: KeptTask) => isFor(t.holder, me) && t.holder!.heard !== undefined && (t.holder!.programId !== undefined || t.holder!.program === program);
     const store = this.store(), found = await store.read((book) => ({
-      old: book.heldBy(agentOf(w)).filter((t) => t.holder!.program === program && now - Date.parse(t.holder!.heard ?? t.holder!.since) >= HEARD_MS).map((t) => t.id),
-      here: cell === undefined ? [] : [...this.on(book, cell)].filter(({ t }) => !sameWhom(t.holder, w)).map(({ t, link }) => ({ key: `${t.id} ${t.lease}`, task: t.id, link })), counts: this.counts(book),
+      old: book.heldBy(me).filter((t) => its(t) && now - Date.parse(t.holder!.heard ?? t.holder!.since) >= HEARD_MS).map((t) => t.id),
+      here: cell === undefined ? [] : [...this.on(book, cell)].filter(({ t }) => this.elses(t, w)).map(({ t, link }) => ({ key: `${t.id} ${t.lease}`, task: t.id, link })), counts: this.counts(book),
     }));
     if (found.old.length) {
       await store.change((book, put) => {
         for (const id of found.old) {
           const t = book.get(id);
-          if (!t || t.state !== "work" || t.holder!.program !== program) continue;
+          if (!t || t.state !== "work" || !its(t)) continue;
           const was = this.wasQuiet(t, now);
           put({ task: id, at: new Date(now).toISOString(), by: doer(w), did: "heard", lease: t.lease, program });
           if (was) this.after(book, [...t.links, ...t.touched]);
@@ -272,6 +318,10 @@ export class Tasks {
     this.toldHere.set(connection, told);
     this.host.nudge({ connection }, found.counts);
   }
+  /** Somebody else has it, to this agent: also another program of its own person's, if it was given to that one. */
+  private elses(t: KeptTask, w: RoomsWho): boolean {
+    return !sameWhom(t.holder, w) || (t.holder!.programId !== undefined && t.holder!.programId !== w.programId);
+  }
   private wasQuiet(t: KeptTask, now: number): boolean {
     return now - Date.parse(t.holder!.heard ?? t.holder!.since) >= QUIET_MS;
   }
@@ -285,7 +335,7 @@ export class Tasks {
   /** Somebody changed something in it: noted with what they have, once for each taking. */
   async changed(by: Doer, link: TaskLink, notes = false): Promise<void> {
     if (!this.host.kb()) return;
-    const mine = (book: TaskBook) => book.heldBy(by).filter((t) => !t.holder!.waits && t.touched.length < MOST.touched && !t.touched.some((l) => l.kind === link.kind && l.id === link.id && (notes || !l.notes)));
+    const mine = (book: TaskBook) => book.heldBy(by).filter((t) => !t.holder!.waits && isFor(t.holder, by) && t.touched.length < MOST.touched && !t.touched.some((l) => l.kind === link.kind && l.id === link.id && (notes || !l.notes)));
     const store = this.store();
     if (!(await store.read((book) => mine(book).length))) return;
     await store.change((book, put) => {
@@ -303,6 +353,26 @@ export class Tasks {
       knows = !!t && this.knows(t, w);
     }).catch(() => undefined);
     return knows;
+  }
+  /**
+   * What this agent was given, or is asked about, and hasn't looked at (`tasks.forMe`): each wakes one that listens (Q0124). A person
+   * gave it, or lets their agent go on with it.
+   */
+  given(w: RoomsWho): string[] {
+    if (w.program === undefined || w.level === "viewer" || !this.host.kb()) return [];
+    const me = doer(w), had = this.looked.get(whomKey(w));
+    let out: string[] = [];
+    void this.store().read((book) => {
+      out = [
+        ...book.heldBy(me).filter((t) => isFor(t.holder, me) && !t.holder!.waits && t.holder!.heard === undefined).map((t) => this.mark(t, t.holder!)),
+        ...[...book.in("check")].flatMap((t) => (this.asks(t, me) ? [this.mark(t, t.asked.find((x) => isFor(x, me) && !answered(t, x))!)] : [])).filter((k) => !had?.has(k)),
+      ];
+    }).catch(() => undefined);
+    return out;
+  }
+  /** One giving, or asking, of one task: to all of a person's programs, or to one. */
+  private mark(t: KeptTask, to: Doer): string {
+    return `${t.id} ${t.lease}${to.programId === undefined ? "" : ` ${to.programId}`}`;
   }
   gone(connection: string): void {
     this.toldHere.delete(connection);
@@ -352,6 +422,9 @@ export class Tasks {
   private cellsOf(t: KeptTask): TaskLink[] {
     return [...t.links, ...t.touched.filter((x) => !t.links.some((l) => l.kind === x.kind && l.id === x.id))];
   }
+  private noted(all: Map<string, Set<string>>, w: Whom, marks: readonly string[]): void {
+    all.set(whomKey(w), new Set([...[...(all.get(whomKey(w)) ?? [])].filter((k) => !marks.includes(k)), ...marks].slice(-TOLD)));
+  }
   /** For tests, and whoever stops the server: the checks that were asked for are through. */
   async settled(): Promise<void> {
     await this.queue;
@@ -371,7 +444,7 @@ export class Tasks {
         this.edits(w);
         const t = book.get(String(id));
         // Its own last word may have been that it has it no more: said twice, it is the same.
-        if (!t || !(this.knows(t, w) || sameDoer(t.last?.by, doer(w)))) throw new Error(t ? lost : NO_TASK);
+        if (!t || !(this.knows(t, w) || isFor(t.last?.by, doer(w)))) throw new Error(t ? lost : NO_TASK);
         const events = run(t, book, w);
         if (events) {
           this.room(t, events);
@@ -390,7 +463,7 @@ export class Tasks {
       return { choose, kinds, perDay };
     };
     /** The same thing said again by the same one, because the first answer got lost. */
-    const again = (t: KeptTask, did: TaskEvent["did"], w: RoomsWho, lease: unknown) => t.last?.did === did && sameDoer(t.last.by, doer(w)) && t.last.lease === lease;
+    const again = (t: KeptTask, did: TaskEvent["did"], w: RoomsWho, lease: unknown) => t.last?.did === did && isFor(t.last.by, doer(w)) && t.last.lease === lease;
     const fresh = (t: KeptTask, lease: unknown) => {
       if (t.lease !== lease) throw new Error("Somebody did something with this task meanwhile: look at it again");
     };
@@ -405,8 +478,8 @@ export class Tasks {
           return { tasks: all.slice(from, from + most).map((t) => this.shown(t, w)), more: all.length > from + most, counts: this.counts(book) };
         });
         if (state === "check") for (const t of r.tasks) if (!t.checks) this.runChecks(t.id, t.lease);
-        const on = this.host.connected().find((x) => x.program !== undefined && sameWhom(x, w))?.program ?? me.program;
-        return { ...r, mine: sum(list, w), mayAdd: w.level !== "viewer", ...(on !== undefined ? { agent: { program: on } } : {}) };
+        const on = this.host.connected().find((x) => x.program !== undefined && sameWhom(x, w))?.program ?? me.program, programs = w.program === undefined ? (this.host.programs?.(w) ?? []).map((p) => p.name) : [];
+        return { ...r, mine: sum(list, w), mayAdd: w.level !== "viewer", ...(on !== undefined ? { agent: { program: on, ...(programs.length ? { programs } : {}) } } : {}) };
       },
       "tasks.get": async ({ task }, c) => {
         const w = this.who(c);
@@ -437,9 +510,9 @@ export class Tasks {
         const w = this.who(c);
         return store.read((book) => this.shown(this.get(book, of, w), w));
       },
-      "tasks.do": async ({ task, lease, what, text: words, kind, person }, c) => {
+      "tasks.do": async ({ task, lease, what, text: words, kind, person, program }, c) => {
         const said = text(words, MOST.text);
-        let given: Whom | undefined, check = false;
+        let given: Doer | undefined, check = false;
         const list = await this.store().list();
         const out = await act(task, c, (t, book, w) => {
           this.human(w, "That");
@@ -461,9 +534,10 @@ export class Tasks {
             case "take":
             case "over": return ask(what, "taken", sameDoer(t.holder, me)) ? take(me) : undefined;
             case "give": {
-              if (!ask("give", "taken", sameDoer(t.holder, agentOf(w)))) return undefined;
-              given = w;
-              return take(agentOf(w));
+              const to = this.one(w, program);
+              if (!ask("give", "taken", sameDoer(t.holder, to) && t.holder!.programId === to.programId)) return undefined;
+              given = to;
+              return take(to);
             }
             case "back":
             case "free": return ask(what, "freed") ? [{ ...base, did: "freed", on: t.lease, ...(said ? { text: said } : {}) }] : undefined;
@@ -473,9 +547,12 @@ export class Tasks {
             }
             case "accept": return ask("accept", "accepted") ? [{ ...base, did: "accepted", on: t.lease }] : undefined;
             case "look": {
-              if (!ask("look", "asked")) return undefined;
-              given = w;
-              return [{ ...base, did: "asked", on: t.lease, who: agentOf(w) }];
+              const to = this.one(w, program);
+              if (!ask("look", "asked", t.asked.some((x) => sameDoer(x, to) && x.programId === to.programId))) return undefined;
+              if (!this.mayJudge(t, to)) throw new Error(program === undefined ? "Your own agent did it: ask another of your programs, by its name" : "An agent never checks its own work");
+              if (t.asked.some((x) => sameWhom(x, w) && (x.programId === undefined || x.programId === to.programId || to.programId === undefined))) throw new Error("It is asked already");
+              given = to;
+              return [{ ...base, did: "asked", on: t.lease, who: to }];
             }
             case "send": {
               if (!ask("send", "sent")) return undefined;
@@ -526,19 +603,21 @@ export class Tasks {
       },
 
       "tasks.forMe": async (_p, c) => {
-        const w = this.who(c), me = agentOf(w), store = this.store(), list = await store.list();
+        const w = this.who(c), me = doer(w), store = this.store(), list = await store.list();
         this.agent(w);
+        const fresh = (t: KeptTask) => isFor(t.holder, me) && !t.holder!.waits && t.holder!.heard === undefined;
         const program = w.program!;
         if (this.peoples.get(list, w).program !== program) this.peoples.set(list, w, { program });
         // What it reads here it has from now on: another program of the same person's is told so.
-        if (w.level !== "viewer" && (await store.read((book) => book.heldBy(me).some((t) => !t.holder!.waits && t.holder!.program === undefined))))
+        if (w.level !== "viewer" && (await store.read((book) => book.heldBy(me).some(fresh))))
           await store.change((book, put) => {
-            for (const t of book.heldBy(me)) if (!t.holder!.waits && t.holder!.program === undefined) put({ task: t.id, at: at(), by: doer(w), did: "started", lease: t.lease, program });
+            for (const t of book.heldBy(me)) if (fresh(t)) put({ task: t.id, at: at(), by: me, did: "started", lease: t.lease, program });
             this.after(book, []);
           });
         return store.read((book) => {
-          const held = book.heldBy(me), mine = held.filter((t) => !t.holder!.waits), look = [...book.in("check")].filter((t) => t.asked.some((x) => sameDoer(x, me)) && !t.opinions.some((o) => sameDoer(o.by, me)));
-          this.toldGiven.set(whomKey(w), new Set([...mine, ...look].map((t) => `${t.id} ${t.lease}`)));
+          const held = book.heldBy(me).filter((t) => isFor(t.holder, me)), mine = held.filter((t) => !t.holder!.waits), look = [...book.in("check")].filter((t) => this.asks(t, me)), asked = look.flatMap((t) => t.asked.filter((x) => isFor(x, me)).map((x) => this.mark(t, x)));
+          this.noted(this.toldGiven, w, [...mine.map((t) => this.mark(t, t.holder!)), ...asked]);
+          this.noted(this.looked, w, asked);
           return { tasks: mine.map((t) => this.shown(t, w)), look: look.map((t) => this.shown(t, w)), waits: held.length - mine.length, counts: this.counts(book), mine: sum(list, w) };
         });
       },
@@ -550,7 +629,7 @@ export class Tasks {
         const r = await store.change((book, put): { id?: string; why?: string } => {
           const w = this.who(c), me = doer(w);
           this.edits(w);
-          const has = book.heldBy(agentOf(w)).filter((t) => !t.holder!.waits && (!this.quiet(t) || t.holder!.program === me.program));
+          const has = book.heldBy(me).filter((t) => isFor(t.holder, me) && !t.holder!.waits && (!this.quiet(t) || t.holder!.program === me.program));
           // Asked again because the answer got lost: the one it has.
           const same = has.find((t) => t.holder!.self && t.holder!.program === me.program);
           if (same && mine.choose === "self") return { id: same.id };
@@ -577,15 +656,15 @@ export class Tasks {
         this.agent(this.who(c));
         let check = false;
         const out = await act(task, c, (t, _book, w) => {
-          const me = doer(w), base = { task: t.id, at: at(), by: me, actor: c.actor }, has = t.state === "work" && sameDoer(t.holder, me);
+          const me = doer(w), base = { task: t.id, at: at(), by: me, actor: c.actor }, has = t.state === "work" && isFor(t.holder, me);
           if (what === "opinion") {
             if (t.state !== "check") throw new Error("Only what is handed in and not accepted yet can be looked at");
             if (!this.mayJudge(t, me)) throw new Error("An agent never checks its own work");
-            if (!t.asked.some((x) => sameDoer(x, me))) throw new Error(NO_TASK);
+            if (!t.asked.some((x) => isFor(x, me))) throw new Error(NO_TASK);
             if (again(t, "opinion", w, lease)) return undefined;
             fresh(t, lease);
             if (typeof good !== "boolean" || !said) throw new Error("Say in good whether it is all right, and in text what you looked at and found");
-            if (t.opinions.length >= MOST.opinions && !t.opinions.some((o) => sameDoer(o.by, me))) throw new Error(`${MOST.opinions} agents have looked at it already`);
+            if (t.opinions.length >= MOST.opinions && !t.opinions.some((o) => isFor(o.by, me))) throw new Error(`${MOST.opinions} agents have looked at it already`);
             return [{ ...base, did: "opinion", on: t.lease, good, text: said }];
           }
           const did = what === "done" ? "finished" : what === "back" ? "freed" : "heard";
@@ -605,20 +684,20 @@ export class Tasks {
         return out;
       },
       "tasks.hint": async (_p, c) => {
-        const w = this.who(c), me = agentOf(w);
+        const w = this.who(c), me = doer(w);
         if (w.program === undefined || !this.host.kb()) return { given: 0, here: [] };
         const here = this.toldHere.get(c.id), next = [...(here?.next.values() ?? [])], had = this.toldGiven.get(whomKey(w)) ?? new Set<string>();
         here?.next.clear();
         return read((book) => {
-          const mine = [...book.heldBy(me).filter((t) => !t.holder!.waits && !t.holder!.self), ...[...book.in("check")].filter((t) => t.asked.some((x) => sameDoer(x, me)) && !t.opinions.some((o) => sameDoer(o.by, me)))];
-          const fresh = mine.map((t) => `${t.id} ${t.lease}`).filter((k) => !had.has(k));
-          this.toldGiven.set(whomKey(w), new Set([...had, ...fresh]));
+          const mine = [...book.heldBy(me).filter((t) => isFor(t.holder, me) && !t.holder!.waits && !t.holder!.self).map((t) => this.mark(t, t.holder!)), ...[...book.in("check")].flatMap((t) => (this.asks(t, me) ? [this.mark(t, t.asked.find((x) => isFor(x, me) && !answered(t, x))!)] : []))];
+          const fresh = mine.filter((k) => !had.has(k));
+          this.noted(this.toldGiven, w, fresh);
           return {
             given: fresh.length,
             // The cell's name is Qixi's; of what is in it only what looks like a part's name, since a person typed it.
             here: next.flatMap(({ task, link }) => {
               const t = book.get(task);
-              return t?.state === "work" && t.holder && !sameWhom(t.holder, w) ? [{ label: link.label, who: this.shownWho(t.holder, w), ...(link.part && /^[\w.+-]{1,12}$/.test(link.part) ? { part: link.part } : {}) }] : [];
+              return t?.state === "work" && t.holder && this.elses(t, w) ? [{ label: link.label, who: this.shownWho(t.holder, w), ...(link.part && /^[\w.+-]{1,12}$/.test(link.part) ? { part: link.part } : {}) }] : [];
             }),
           };
         });
