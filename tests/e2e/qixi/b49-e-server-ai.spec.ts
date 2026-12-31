@@ -140,7 +140,7 @@ test("the owner opens an AI to Mei with a limit; she reaches it, gets more, and 
   await expect(first).not.toContainText(/choose a model|has no AI/);
   await both(mei, "6-first-words-with-ai");
   const ai = mei.getByRole("region", { name: "Your AIs" });
-  await expect(ai.getByRole("combobox", { name: "Answers in your chat" })).toHaveValue(/^server:/);
+  await expect(ai.getByRole("combobox", { name: "Default AI" })).toHaveValue(/^server:/);
   await expect(ai).toContainText("Ben sees how much you use");
   const box = mei.locator(".chat textarea");
   // The first is the button over the welcome: the tour in this chat (Q0127).
@@ -235,7 +235,7 @@ test("the chat's first words, for someone without an AI and for someone who may 
   await question.getByRole("button", { name: "Yes, without a limit" }).click();
   await expect(question).toHaveCount(0);
   await expect(of).toContainText("Haiku 5.5");
-  await expect((await yourAis(kim)).getByRole("combobox", { name: "Answers in your chat" })).toContainText("Haiku 5.5", { timeout: 15_000 });
+  await expect((await yourAis(kim)).getByRole("combobox", { name: "Default AI" })).toContainText("Haiku 5.5", { timeout: 15_000 });
 
   // Signed out, Kim stays on the list; removed, not.
   await ben.getByRole("button", { name: "Sign out Kim", exact: true }).click();
@@ -258,7 +258,7 @@ test("the chat's first words, for someone without an AI and for someone who may 
   await ben.getByRole("button", { name: "Settings", exact: true }).click();
   const asked: string[] = [];
   ben.on("request", (r) => void asked.push(r.url()));
-  const list = (await yourAis(ben)).getByRole("combobox", { name: "Answers in your chat" });
+  const list = (await yourAis(ben)).getByRole("combobox", { name: "Default AI" });
   // Not a server (Q0059): "this computer" is the owner's. The list has what is ready, no more (Q0370).
   await expect(list.locator("option")).toHaveText([`This computer's own: ${OWN.model} (its model can't be reached now)`, "Server AI: Sonnet 5.6", "Server AI: Haiku 5.5", "No AI"]);
   // It is the chosen one, so it can be seen as such; another that can't answer can't be picked.
@@ -284,7 +284,7 @@ test("the chat's first words, for someone without an AI and for someone who may 
   const chat = ben.locator(".nl-chat");
   await expect(chat.locator(".chat-model")).toContainText("Sonnet 5.6", { timeout: 60_000 });
   await expect(chat.locator("textarea")).toHaveValue("@Sonnet 5.6 ");
-  await expect((await yourAis(ben)).getByRole("combobox", { name: "Answers in your chat" }).locator("option:checked")).toHaveText("Server AI: Sonnet 5.6");
+  await expect((await yourAis(ben)).getByRole("combobox", { name: "Default AI" }).locator("option:checked")).toHaveText("Server AI: Sonnet 5.6");
   // Set in Settings, which Your account leads to (Q0370).
   await (await yourAis(ben)).getByRole("button", { name: "Settings of This computer's own" }).click();
   const nlForm = ben.locator(".settings-body").getByRole("group", { name: "Chat and models" });

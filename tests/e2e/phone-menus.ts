@@ -43,7 +43,7 @@ export async function yourAis(p: Page, chat = p.locator("body")) {
 export const addAi = async (p: Page) => (await yourAis(p)).getByRole("button", { name: "Add an AI…" }).click();
 /** Which AI answers in the chat, chosen on a phone: in Your account, which is seen then. */
 export async function pickAi(p: Page, name: string | RegExp) {
-  const field = (await yourAis(p)).getByRole("combobox", { name: "Answers in your chat" }), option = field.locator("option").filter({ hasText: name }).first();
+  const field = (await yourAis(p)).getByRole("combobox", { name: "Default AI" }), option = field.locator("option").filter({ hasText: name }).first();
   await field.selectOption((await option.getAttribute("value"))!);
   await expect(field.locator("option:checked")).toContainText(name);
 }

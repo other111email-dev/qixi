@@ -50,6 +50,8 @@ export function CallLine({ ai, settings }: { ai: ChatAi; settings?: (() => void)
   if (!command) {
     if (c.own) {
       const [one, more] = c.own;
+      // The default one, and it listens: all is as usual.
+      if (!more && one!.id === calls.primary?.id && (empty || one!.own!.listens)) return null;
       if (more) return <Say><strong>{names(c.own)}</strong> each get this in a window of their own, and are told who else got it. {whoListens(c.own)}</Say>;
       return <Say><strong>{one!.name}</strong> gets this in its own window, with what you wrote to it here before and nothing else from this chat. {one!.own!.listens ? "It listens now." : "It doesn't listen now: this waits here until it looks, and until then you can take it back."}</Say>;
     }
@@ -89,5 +91,6 @@ export function CallLine({ ai, settings }: { ai: ChatAi; settings?: (() => void)
         <strong>No AI yet.</strong> What you write here stays a note to yourself.
       </Say>
     );
-  return <Say buttons={account}>{mine?.choice === "program" ? <><strong>Your coding agent works in its own window.</strong> </> : <><strong>No AI is picked for your chat.</strong> </>}Call one with @, or pick in Your account which one answers.</Say>;
+  // One that they can call, only none answers by itself: the box and the chat's first words say so already (Ben, 2026-12-31).
+  return null;
 }

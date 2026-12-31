@@ -153,12 +153,13 @@ for (const [who, level] of [["Eve", "editor"], ["Vic", "viewer"]] as const)
 
     for (const [app, box] of [["", ".chat"], ["niulang/", ".nl-chat"]] as const) {
       if (app) await page.goto(`${q!.base}/${app}`);
-      const chat = page.locator(box), under = chat.locator(".chat-model"), line = chat.locator(".chat-call"), list = page.getByRole("region", { name: "Your AIs" }).getByRole("combobox", { name: "Answers in your chat" });
+      const chat = page.locator(box), under = chat.locator(".chat-model"), line = chat.locator(".chat-call"), list = page.getByRole("region", { name: "Your AIs" }).getByRole("combobox", { name: "Default AI" });
       const typed = chat.locator(".chat-input textarea");
       // No AI: said over the box, with the button that adds one (Q0450).
       await expect(under).toHaveText("Choose an AI", { timeout: 60_000 });
       await expect(typed).toHaveAttribute("placeholder", /^A note to yourself/);
-      await expect(line).toContainText(app ? "No AI is picked for your chat." : "No AI yet. What you write here stays a note to yourself.");
+      if (app) await expect(line).toHaveCount(0); // one can be called by now
+      else await expect(line).toContainText("No AI yet. What you write here stays a note to yourself.");
       if (!app) await expect(chat).toContainText("Your chat has no AI yet. Add an AI… adds one of your own");
       if (SHOTS) await page.screenshot({ path: `${SHOTS}/no-ai-${level}-${app ? "niulang" : "zhinu"}.png` });
 
@@ -184,8 +185,9 @@ for (const [who, level] of [["Eve", "editor"], ["Vic", "viewer"]] as const)
       await yourAis(page);
       await list.selectOption({ value: "program" });
       await expect(under).toHaveText("Your own coding agent");
-      await expect(typed).toHaveAttribute("placeholder", /^A note to yourself, or @ to call an AI/);
-      await expect(chat).toContainText("Your coding agent works in its own window, in this Qixi with you. Call it here with @ and its name");
+      await expect(typed).toHaveValue("@Antigravity "); // the default's @ is filled in (Ben, 2026-12-31)
+      await expect(chat).toContainText("Your coding agent answers here from its own window. Call it with @ and its name");
+      await expect(line).toHaveCount(0); // once, in the chat's first words, and not over the box too
       await page.reload();
       await expect(under).toHaveText("Your own coding agent", { timeout: 60_000 });
 

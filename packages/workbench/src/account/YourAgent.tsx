@@ -47,15 +47,17 @@ export function YourAgent({ client }: { client: SettingsClient }) {
   return (
     <section className="account-part" aria-label="Your agent" data-part="agent" tabIndex={-1}>
       <h4>Your agent</h4>
-      <p className="muted">In the shared rooms{there ? ", and in Discord channels linked with them," : ""} you call your agent with “@my agent”, and others with @ and your name with “'s agent”. Who else may?</p>
+      <p className="muted">Who else may call it in shared rooms{there ? " and on Discord" : ""}. You call it with “@my agent”.</p>
       <Who label="People here" value={door.whenCalled} busy={busy} set={(whenCalled) => change({ whenCalled })} />
       {there && <Who label="People on Discord" value={door.fromDiscord} busy={busy} set={(fromDiscord) => change({ fromDiscord })} />}
-      {there && <p className="muted">Unless that is Nobody, your agent is in the @ list of each Discord server linked with one of your rooms, with your name from Qixi, for everybody there to see.</p>}
-      {(door.whenCalled === "itself" || door.fromDiscord === "itself") && (
-        <p className="muted" role="note">{door.fromDiscord === "itself" ? "Anybody who can write in a linked channel then has your agent work without asking you" : "Everybody here then has your agent work without asking you"}: with your rights in this Qixi, on your own plan.</p>
+      {(door.whenCalled === "itself" || door.fromDiscord === "itself" || (there && door.fromDiscord !== "off")) && (
+        <p className="muted" role="note">
+          {(door.whenCalled === "itself" || door.fromDiscord === "itself") && "“Everybody” has it work without asking you, with your rights here and on your plan. "}
+          {there && door.fromDiscord !== "off" && "Linked Discord servers show its name with yours."}
+        </p>
       )}
       <div className="account-door" role="group" aria-label="These always may">
-        <span>These always may</span>
+        <span>Always</span>
         <span className="account-door-chips">
           {door.allow.map((p) => <button key={key(p)} type="button" className="chip on" disabled={busy} aria-label={`Take ${shown(p)} off the list`} title="Take off the list" onClick={() => change({ disallow: p })}>{shown(p)} ×</button>)}
           {door.others.length > 0 ? (
@@ -69,12 +71,10 @@ export function YourAgent({ client }: { client: SettingsClient }) {
       {(door.ais?.length || door.chatAis) && (
         <>
           <div className="account-door" role="radiogroup" aria-label="What they may call">
-            <span>What they may call</span>
+            <span>They may call</span>
             <span className="account-door-chips">{[{ on: false, label: "Only my coding agent" }, { on: true, label: "My chat AIs too" }].map((x) => <button key={x.label} type="button" role="radio" aria-checked={x.on === !!door.chatAis} disabled={busy} className={x.on === !!door.chatAis ? "chip on" : "chip"} onClick={() => x.on !== !!door.chatAis && change({ chatAis: x.on })}>{x.label}</button>)}</span>
           </div>
-          <p className="muted">{door.chatAis
-            ? <>Whoever may call your agent may call your chat AIs too{door.ais?.length ? `, now ${door.ais.join(", ")}` : ""}, and any you add later: by name, as “'s {door.ais?.[0] ?? "Gemini"}”. They answer with words alone, on your keys, at most {MEMBER_LIMITS.perHour} times an hour together. Each time the room's newest messages go to that AI's service.</>
-            : <>Your chat AIs ({door.ais!.join(", ")}) answer only you: write “@my {door.ais![0]}” in a room. Nobody else can call them, and nor can your coding agent, until you choose “My chat AIs too”.</>}</p>
+          {door.chatAis && <p className="muted">{door.ais?.length ? `${door.ais.join(", ")} and any you add later answer` : "They answer"} on your keys, at most {MEMBER_LIMITS.perHour} times an hour. The room's newest messages go to their services.</p>}
         </>
       )}
       {there && (
@@ -89,7 +89,7 @@ export function YourAgent({ client }: { client: SettingsClient }) {
               </span>
             </span>
           ) : there.as ? (
-            <span className="account-door-chips"><b>{there.as}</b><button type="button" className="mini" disabled={busy} onClick={() => does(async () => { await client.call("rooms.discord.notMe", {}); await look(); })}>Unlink</button><span className="muted">Signing out of Qixi doesn't end this</span></span>
+            <span className="account-door-chips"><b>{there.as}</b><button type="button" className="mini" disabled={busy} title="Signing out of Qixi doesn't end this link" onClick={() => does(async () => { await client.call("rooms.discord.notMe", {}); await look(); })}>Unlink</button></span>
           ) : typed ? (
             <span className="account-door-code">
               <span>Type this on Discord, in a server that has the Qixi app: as a command, so that nobody else sees it. It works once, until {new Date(code.until).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.</span>

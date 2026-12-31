@@ -152,12 +152,26 @@ test("the layout under fingers: pinch, pan, tap, drag; the layer list closes by 
   await page.waitForTimeout(1500);
   expect((await top()).shapes.length).toBe(then);
   // Twice on one spot ends it: the next tap begins another, so nothing is drawn to it.
-  const spot = await screenOf(page, back[1]!);
-  for (const type of ["touchStart", "touchEnd", "touchStart", "touchEnd"] as const) await touch(type, type === "touchStart" ? [spot] : []);
+  const free = [{ x: 190, y: 365 }, { x: 203, y: 365 }, { x: 203, y: 377 }].map((q) => ({ x: (q.x - c.x - v.ox) / v.scale, y: (q.y - c.y - v.oy) / v.scale }));
+  await page.keyboard.press("Escape");
+  await tap(free[0]!);
+  const spot = await screenOf(page, free[1]!);
+  // All at once: awaited one by one they are too far apart on a slow machine to be a double tap.
+  await Promise.all((["touchStart", "touchEnd", "touchStart", "touchEnd"] as const).map((type) => touch(type, type === "touchStart" ? [spot] : [])));
   await expect.poll(async () => (await top()).shapes.length, { timeout: 15_000 }).toBe(then + 1);
   await page.waitForTimeout(1500);
   const ended = (await top()).shapes.length;
-  await tap(back[0]!);
+  await tap(free[2]!);
   await page.waitForTimeout(1500);
   expect((await top()).shapes.length).toBe(ended);
+  // The same where there is no way to: it comes as far as it can, and ends.
+  await page.keyboard.press("Escape");
+  await tap(free[0]!);
+  const pad = await screenOf(page, { x: (170 - c.x - v.ox) / v.scale, y: (338 - c.y - v.oy) / v.scale });
+  await Promise.all((["touchStart", "touchEnd", "touchStart", "touchEnd"] as const).map((type) => touch(type, type === "touchStart" ? [pad] : [])));
+  await expect.poll(async () => (await top()).shapes.length, { timeout: 15_000 }).toBe(ended + 1);
+  await page.waitForTimeout(1000);
+  await tap(free[1]!);
+  await page.waitForTimeout(1500);
+  expect((await top()).shapes.length).toBe(ended + 1);
 });

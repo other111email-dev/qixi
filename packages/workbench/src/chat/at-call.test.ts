@@ -121,6 +121,12 @@ it("names what a person has, and says why one can't answer", () => {
   const full = from(mine({ choice: "server:s", server: [{ ...s, use: { ...s.use, full: { span: "day", until: new Date(Date.now() + 3600_000).toISOString() } } } as never] }));
   expect(full.primary?.why).toMatch(/^you have used up today's AI credits for Sonnet 5.6\. It can be used again at \d\d:\d\d$/);
   expect(from(mine({ choice: "program", server: [s as never] })).primary).toBeUndefined();
+  // One's own coding agent is filled in too; of several the first by name.
+  const agents = chatCalls(mine({ choice: "program", server: [s as never] }), [], undefined, [{ id: "program:2", name: "Codex", listens: false }, { id: "program:1", name: "Claude Code", listens: true }] as never);
+  expect([agents.primary?.name, filledIn(agents)]).toEqual(["Claude Code", "@Claude Code "]);
+  expect(whoIsCalled("place R1", false, agents)).toMatchObject({ note: false, to: {}, words: "place R1", own: [{ name: "Claude Code" }] });
+  expect(whoIsCalled("place R1", true, agents)).toMatchObject({ note: true });
+  expect(whoIsCalled("@Sonnet 5.6 place R1", true, agents)).toMatchObject({ to: { ai: "server:s" } });
 });
 it("this computer's own AI is one of them once it is set up", () => {
   const own = (model: string) => ({ config: { provider: "openai-compatible", model }, local: { ok: true }, claudeCode: {} }) as unknown as ChatStatus, m = mine({ choice: "computer", computer: true });

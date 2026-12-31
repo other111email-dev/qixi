@@ -27,7 +27,7 @@ export interface ChatCalls {
   known: boolean;
   ais: readonly CallAi[];
   /** The one whose @ the box fills in. */
-  primary?: HereAi | undefined;
+  primary?: CallAi | undefined;
 }
 /** Whom a message is for: absent parts are the chosen one. `called`: its name, as the talk shows it. `next`: who answers after it, in this order. */
 export interface CallTo { ai?: AiChoice; called?: string; next?: { ai: AiChoice; called: string }[]; /** Programs of the person's own that get it as well, each at once (Qixi Q0510). */ programs?: { id: string; called: string }[] }
@@ -166,6 +166,7 @@ export function chatCalls(mine: AiMine | undefined, picks: readonly AiPick[], ow
   if (at === "connect") ais.push({ id: "connect", name: "computer", about: "your computer", why: why("connect") ?? "no AI is ready there" });
   // After the AIs, so whoever answers here keeps its name: with a "Codex" among them the program is "Codex 2".
   for (const p of aiNames([...ais, ...programs]).slice(ais.length)) ais.push({ id: p.id as `program:${string}`, name: p.name, about: programs.find((x) => x.id === p.id)!.listens ? "in its own window · listens now" : "in its own window", own: { listens: !!programs.find((x) => x.id === p.id)!.listens } });
-  // One's own agent isn't filled in: what goes to it waits until it looks, so it is called on purpose.
-  return { known: true, ais, primary: at === "none" || at === "program" ? undefined : ais.filter(isHere).find((a) => a.id === at) };
+  // One's own coding agent too (Ben, 2026-12-31: "the @ will be printed by default"); of several the first by name, as the choice in Your account names it.
+  const agent = at === "program" ? ais.filter((a) => a.own).sort((a, b) => a.name.localeCompare(b.name))[0] : undefined;
+  return { known: true, ais, primary: at === "none" ? undefined : agent ?? ais.filter(isHere).find((a) => a.id === at && at !== "program") };
 }

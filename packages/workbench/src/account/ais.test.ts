@@ -42,9 +42,10 @@ it("the chat's list has what is ready here, and nothing else", () => {
     { choice: "connect:codex", label: "Codex on Mei's laptop or desk" },
     { choice: "own:gemini", label: "Gemini" },
     { choice: "server:s", label: "Server AI: Sonnet" },
+    { choice: "program", label: "Claude Code, in its own window" },
   ]);
-  // An agent with a window of its own doesn't read the box: said where it is the chosen one, and offered only to whoever has nothing else.
-  expect(chatAis(all, [agent("Claude Code", "2026-12-02T00:00:00Z")], status("")).at(-1)).toEqual({ choice: "program", label: "Claude Code, in its own window", why: "it doesn't read this box" });
+  // An agent with a window of its own can be the default as well (Ben, 2026-12-31): its @ is filled in, and it answers when it looks.
+  expect(chatAis(all, [agent("Claude Code", "2026-12-02T00:00:00Z")], status("")).at(-1)).toEqual({ choice: "program", label: "Claude Code, in its own window" });
   expect(readyAis(mine, [agent("Claude Code", "2026-12-02T00:00:00Z")], undefined)).toEqual([{ choice: "program", label: "Claude Code, in its own window" }]);
   expect(readyAis({ ...mine, computer: true, hosted: true }, [], status("qwen3"))).toEqual([{ choice: "computer", label: "Local AI on server: qwen3" }]);
   // Not set up: no row either (Ben, 2026-12-30). One that is only reached from the server isn't called local.

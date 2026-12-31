@@ -119,7 +119,7 @@ test("a person's AIs answer to their name in a room at once, others' only once t
   await ben.getByRole("button", { name: "Open your account" }).click();
   const agent = ben.getByRole("region", { name: "Your agent" }), what = agent.getByRole("radiogroup", { name: "What they may call" });
   await expect(what.getByRole("radio", { name: "Only my coding agent" })).toBeChecked();
-  await expect(agent).toContainText("Your chat AIs (Claude, big-model) answer only you");
+  await expect(what.getByRole("radio", { name: "Only my coding agent" })).toBeChecked();
   await agent.scrollIntoViewIfNeeded();
   await shot(ben, "room-ais-account-shut");
   await what.getByRole("radio", { name: "My chat AIs too" }).click();

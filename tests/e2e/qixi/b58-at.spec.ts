@@ -182,13 +182,13 @@ for (const [name, size] of [["computer", { width: 1360, height: 820 }], ["412x91
       await expect(talk.locator(".msg-user", { hasText: `and you, ${words}?` })).toHaveCount(1);
       await expect(then).toHaveCount(had + 1);
       // Which one is filled in didn't change, and is picked in Your account.
-      const answers = (await yourAis(p)).getByRole("combobox", { name: "Answers in your chat" });
+      const answers = (await yourAis(p)).getByRole("combobox", { name: "Default AI" });
       await expect(answers.locator("option:checked")).toHaveText("Server AI: Sonnet 5.6");
       if (name !== "412x915") await shot(p, `${app}-${name}-6-account`);
       await answers.selectOption({ label: "Server AI: Haiku 5.5" });
       if (phone) await goTo(p, "Chat");
       await expect(box).toHaveValue("@Haiku 5.5 ");
-      await (await yourAis(p)).getByRole("combobox", { name: "Answers in your chat" }).selectOption({ label: "Server AI: Sonnet 5.6" });
+      await (await yourAis(p)).getByRole("combobox", { name: "Default AI" }).selectOption({ label: "Server AI: Sonnet 5.6" });
       await p.context().close();
     });
 

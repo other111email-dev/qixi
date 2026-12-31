@@ -502,7 +502,7 @@ export function Chat(p: ChatProps) {
     return onChatQueued(drain);
   }, [p.commandsReady]);
 
-  const calls = p.ai?.calls, primary = calls?.primary;
+  const calls = p.ai?.calls, main = calls?.primary, primary = main && isHere(main) ? main : undefined;
   /** The one that the box fills in, for what nobody typed there: speech, a prepared question. */
   const toPrimary = (): CallTo => (primary ? { ai: primary.id, called: primary.name } : {});
   /** Words back into the box, with the @ they went with. */
@@ -572,6 +572,8 @@ export function Chat(p: ChatProps) {
   const sendText = async (raw: string, spoken: boolean, boxed = false, fromQueue = false, to: CallTo = toPrimary(), words = raw): Promise<boolean> => {
     if (isChatCommand(words)) return (await runCommand(words.trim(), spoken), true);
     if (!host) return false;
+    // Spoken, or asked by a button, with one's own coding agent as the default: it gets the words, as from the box.
+    if (main?.own && !to.ai) return keepNote(modelText(words), [main]);
     // One from the queue goes by itself: the person may be writing in a room by now.
     if (!fromQueue) toMine.current();
     const t = modelText(words);
@@ -718,9 +720,10 @@ export function Chat(p: ChatProps) {
     // Ink on its own can be sent without typing anything.
     const t = words || (store.pending.length && !c.note ? "Look at what I drew." : "");
     if (!t && !(c.note && store.pending.length)) return false;
+    if (words && c.own && main?.own && !boxText.plain() && await tryClaim(words.trim(), !!how.scanned)) return true;
     if (c.own) return !!words && keepNote(modelText(words), c.own);
     // Whoever took the @ out wants to keep a code, not set the unit by it; without an AI there is no @ to take out.
-    if (words && (!c.note || !primary || how.scanned) && await tryClaim(words.trim(), !!how.scanned)) return true;
+    if (words && (!c.note || !main || how.scanned) && await tryClaim(words.trim(), !!how.scanned)) return true;
     if (isChatCommand(t)) return (void sendText(t, false), true);
     if (c.note) return keepNote(modelText(t));
     if (store.running) {
@@ -920,7 +923,7 @@ export function Chat(p: ChatProps) {
         </div>
       )}
       {p.ai && <CallLine ai={p.ai} settings={p.model && !p.model.open && p.settingsHere ? p.model.onClick : undefined} />}
-      <ChatInput running={running} hasPending={pending.length > 0} onSend={send} onStop={p.onStop} calls={calls} placeholder={phone ? (primary ? "Only me: ask, or /help…" : calls?.known ? (calls.ais.length ? "A note, or @ to call an AI" : "No AI yet: ☰, Your account") : p.placeholder.replace(/\s*\(Enter.*$/, "")) : p.placeholder} insert={p.insert} leading={<PlusMenu onFile={() => attachInput.current?.click()} {...(p.onCamera ? { onCamera: p.onCamera } : {})} items={p.plusItems ?? []} />}>
+      <ChatInput running={running} hasPending={pending.length > 0} onSend={send} onStop={p.onStop} calls={calls} placeholder={phone ? (main ? "Only me: ask, or /help…" : calls?.known ? (calls.ais.length ? "A note, or @ to call an AI" : "No AI yet: ☰, Your account") : p.placeholder.replace(/\s*\(Enter.*$/, "")) : p.placeholder} insert={p.insert} leading={<PlusMenu onFile={() => attachInput.current?.click()} {...(p.onCamera ? { onCamera: p.onCamera } : {})} items={p.plusItems ?? []} />}>
         {p.inputExtra}
       </ChatInput>
       <ChatLine model={p.model} effort={p.effort} agentChanges={p.agentChanges} claudeCode={claudeCode?.mode} usual={p.claudeCodeUsual ?? CLAUDE_CODE_MODE_DEFAULT} running={running} fill={p.contextFill} />

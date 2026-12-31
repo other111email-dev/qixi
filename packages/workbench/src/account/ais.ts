@@ -95,9 +95,9 @@ export function chatAis(mine: AiMine, programs: AiProgram[] | undefined, own: Ch
     if (!had || (had.why && !p.why)) list.splice(at < 0 ? list.length : at, had ? 1 : 0, { ...p });
     else if (!had.why === !p.why) had.label += ` or ${p.label.replace(/^.*? on /, "")}`;
   }
-  const agents = [...new Set((programs ?? []).filter((p) => !p.computer && p.lastSeen).map((p) => p.name))];
-  // It never answers in the chat's box: whoever has something that does isn't offered it there (Ben, 2026-12-30, wrote to one that couldn't answer).
-  if (agents.length) list.push({ choice: "program", label: `${and(agents)}, in ${agents.length > 1 ? "their own windows" : "its own window"}`, ...(list.some((x) => !x.why) ? { why: `${agents.length > 1 ? "they don't" : "it doesn't"} read this box` } : {}) });
+  const agent = (programs ?? []).filter((p) => !p.computer && p.lastSeen).map((p) => p.name).sort((a, b) => a.localeCompare(b))[0];
+  // Of several the first by name, as the box fills it in (at-call.ts, `chatCalls`).
+  if (agent !== undefined) list.push({ choice: "program", label: `${agent}, in its own window` });
   return list;
 }
 /** Whether an agent that connected becomes the chat's choice: only for somebody without any other AI, not while the chosen one just can't answer (a computer that is off, a day used up). */
