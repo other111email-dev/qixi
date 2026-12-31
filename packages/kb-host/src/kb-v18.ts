@@ -22,7 +22,7 @@
  * Idempotent: a second run finds no datasheet.json, family.json or library table.jsonl and changes nothing.
  */
 import { createHash } from "node:crypto";
-import { lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { inFolder, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "./confined-fs.ts";
 import { basename, dirname, join } from "node:path";
 import { datasheetSlug, datasheetViewText, migrateReadingV3, parseDatasheetView, quantityFor, type DatasheetView } from "@zhinu/core";
 import {
@@ -332,7 +332,7 @@ export interface KbV18Migration {
 }
 
 /** Bring a knowledge base at kbSchemaVersion 17 to 18 (see the top of this file). `dryRun`: the plan only. */
-export function migrateKbV18(kb: string, opts: { dryRun?: boolean; now?: string; by?: string; _crashAfter?: number } = {}): KbV18Migration {
+function migrateKbV18In(kb: string, opts: { dryRun?: boolean; now?: string; by?: string; _crashAfter?: number } = {}): KbV18Migration {
   const cfgPath = join(kb, KB_CONFIG_PATH);
   const cfg = readJson<Record<string, unknown>>(cfgPath);
   const from = Number(cfg?.kbSchemaVersion ?? 1);
@@ -366,4 +366,9 @@ export function migrateKbV18(kb: string, opts: { dryRun?: boolean; now?: string;
   const steps = [...new Set([...had, ...todo.map((t) => t.id)])];
   writeAtomic(cfgPath, json({ ...cur, kbSchemaVersion: Math.max(Number(cur.kbSchemaVersion ?? 1), out.to), kbV18Steps: steps }));
   return { ...out, record };
+}
+
+/** Held to its folder: a path a file made up can't lead out of it (confined-fs.ts). */
+export function migrateKbV18(...a: Parameters<typeof migrateKbV18In>): ReturnType<typeof migrateKbV18In> {
+  return inFolder(a[0], () => migrateKbV18In(...a));
 }

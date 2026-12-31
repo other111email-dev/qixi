@@ -9,6 +9,13 @@ import { KB_AGENTS_PART, PROJECTS_README_V6, withZhinuPart } from "./kb-files.ts
 
 export const KB_CONFIG_PATH = "_kb/kb.json";
 
+/** What a person reads when a knowledge base is newer than their Qixi (Q0111). It names no folder: a page may show it. */
+export const newerKbText = (version: number): string =>
+  `This knowledge base was last used by a newer Qixi (its format is ${version}, this Qixi knows formats up to ${KB_SCHEMA_VERSION}). Update Qixi to open it. Nothing in it was changed.`;
+
+/** The same for one whose format can't be told. */
+export const unreadableKbText = `This knowledge base's own file, ${KB_CONFIG_PATH}, can't be read or doesn't say which format it has, so Qixi doesn't open it. Nothing in it was changed. Often two versions of the file were merged and both are still in it, or another program saved it: put the file right, or take it from a backup.`;
+
 /** Parse kb.json. Throws with a readable message if it isn't one. */
 export function readKbConfig(text: string): KbConfig {
   let v: unknown;
@@ -21,7 +28,7 @@ export function readKbConfig(text: string): KbConfig {
   if (o.format !== "zhinu-kb") throw new Error(`${KB_CONFIG_PATH}: "format" must be "zhinu-kb"`);
   const version = Number(o.kbSchemaVersion);
   if (!Number.isInteger(version) || version < 1) throw new Error(`${KB_CONFIG_PATH}: "kbSchemaVersion" must be a positive integer`);
-  if (version > KB_SCHEMA_VERSION) throw new Error(`${KB_CONFIG_PATH}: kbSchemaVersion ${version} is newer than this Zhinü understands (${KB_SCHEMA_VERSION}); update Zhinü`);
+  if (version > KB_SCHEMA_VERSION) throw new Error(newerKbText(version));
   const list = (x: unknown) => (Array.isArray(x) ? x.filter((s): s is string => typeof s === "string") : undefined);
   const ignore = list(o.ignore), zones = list(o.zones);
   return {

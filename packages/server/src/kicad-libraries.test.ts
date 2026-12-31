@@ -195,9 +195,19 @@ describe("scripts/fetch-kicad-libraries.mjs", () => {
     }
     writeFileSync(a.file, JSON.stringify(a.p));
     for (const [k, v] of [["GIT_CONFIG_COUNT", "1"], ["GIT_CONFIG_KEY_0", "core.eol"], ["GIT_CONFIG_VALUE_0", "crlf"]] as const) vi.stubEnv(k, v); // Windows' way
+    // Started from a git hook: the repository being worked in stays as it is.
+    const mine = join(tmp, "worked-in");
+    mkdirSync(mine);
+    spawnSync("git", ["init", "-q"], { cwd: mine });
+    writeFileSync(join(mine, "LICENSE.md"), "mine");
+    vi.stubEnv("GIT_DIR", join(mine, ".git"));
+    vi.stubEnv("GIT_WORK_TREE", mine);
     const ok = await run("--pin", a.file, "--out", join(tmp, "out/by-git"), "--cache", join(tmp, "cache4"));
     expect(ok.text).toContain("HTTP 404; trying git");
     expect(ok.code).toBe(0);
+    expect(readdirSync(mine).sort()).toEqual([".git", "LICENSE.md"]);
+    expect(readFileSync(join(mine, "LICENSE.md"), "utf8")).toBe("mine");
+    expect(existsSync(join(mine, ".git/FETCH_HEAD"))).toBe(false);
     expect(readdirSync(join(tmp, "out/by-git/symbols")).sort()).toEqual(["LICENSE.md", "Tiny.kicad_sym"]);
     a.p.content.sha256 = "0".repeat(64);
     writeFileSync(a.file, JSON.stringify(a.p));

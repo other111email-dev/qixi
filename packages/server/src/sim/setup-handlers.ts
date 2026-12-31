@@ -14,6 +14,8 @@ type Handlers = { [M in keyof SimSetupMethods]: (params: SimSetupMethods[M]["par
 export interface SimSetupHost {
   /** The open design's folder (a cell's views/schematic), if it has one. */
   designFolder(): string | undefined;
+  /** The same, only if it is there already: reading must never make a cell's folder (Q0062). Default: `designFolder`. */
+  folderIfAny?(): string | undefined;
   /** The open design's test files (Project.sims names). */
   testNames(): string[];
   /** The knowledge base folder (for run paths relative to it). */
@@ -46,7 +48,7 @@ export function setupHandlers(host: SimSetupHost): Pick<Handlers, "sim.setup.get
   const result = (view: string, setup: SimSetup, hash: string) => ({ setup, hash, problems: setupProblems(setup, tests(host, view)) });
   return {
     "sim.setup.get": () => {
-      const d = host.designFolder();
+      const d = (host.folderIfAny ?? host.designFolder)();
       if (!d) return { setup: SimSetupSchema.parse({ setupSchemaVersion: 1, tests: host.testNames().map((name) => ({ name })) }), exists: false, hash: "", problems: [], points: "", tests: host.testNames(), history: [], dir: null };
       const view = simViewDir(d);
       const t = tests(host, view);
@@ -84,7 +86,7 @@ export function setupHandlers(host: SimSetupHost): Pick<Handlers, "sim.setup.get
       return { setup, hash: w.hash, undid: last.change };
     },
     "sim.runs.list": ({ scratch }) => {
-      const d = host.designFolder();
+      const d = (host.folderIfAny ?? host.designFolder)();
       if (!d) return { runs: [], dir: null };
       const view = simViewDir(d);
       const kb = host.kbRoot(), name = host.cellName();

@@ -3,7 +3,8 @@
  * written as STEP text. Portable, our own; it reads no file and calls no engine. What it does:
  *
  *  1. The faces are those `mesh-regions.ts` found (Niulang 0242); what that calls "other" is tried as one cone or ball
- *     per connected area. Anything left is an area that isn't recognised, and nothing is built.
+ *     per connected area. Anything left is an area that isn't recognised: its triangles stay as they are, each a small flat
+ *     face of its own, counted apart and named so in the STEP (Niulang 0256). Over half of the surface: nothing is built.
  *  2. Directions that are parallel or square to within what the points can tell are made exactly so, and each surface is
  *     fitted again to its own points with that direction. Sizes stay as measured.
  *  3. Where three or more faces meet is a corner: the point nearest the mesh's own that is on all their surfaces. Between
@@ -51,6 +52,19 @@ export function offSurface(s: ExactSurface, p: V3): { d: number; g: V3 } {
 
 /** The most faces of a part made exact: the engine reads and checks each, and a part with more is a free shape in facets. A choice. */
 export const EXACT_FACES = 1000;
+/**
+ * The most of the surface that may stay as triangles (Niulang 0256). A choice: past half, how finely the points say where a
+ * surface is would be read off the smaller part, and most of what is called exact would be the mesh itself.
+ */
+export const MOST_KEPT = 0.5;
+/** What a kept triangle's face is called in the STEP. */
+export const KEPT_FACE = "kept from the mesh";
+/** What the thin flat face between a kept triangle's straight side and a round's arc is called there. */
+export const JOIN_FACE = "joins a kept triangle";
+/** The most triangles kept: each is a face the engine reads and checks. FITTED to the time a request has: 4096 took about 20 s to try (WebAssembly, a busy 4-core laptop), and keeping 1920 held up others for 0.65 s. */
+export const EXACT_KEPT = 5000;
+/** "12 %", "under 1 %", for a share of the surface. */
+export const shareWords = (share: number): string => (share < 0.01 ? "under 1 %" : `${Math.round(100 * share)} %`);
 /** Neighbouring strips of a round turn less than this (as mesh-regions.ts MAX_STEP_DEG), so its flats stand off it at most r (1 - cos(half)). */
 const SMOOTH = Math.cos((42.5 * Math.PI) / 180);
 
@@ -68,8 +82,12 @@ export interface ExactShape {
   step: string;
   /** How many faces of each kind. */
   faces: { flat: number; round: number; cone: number; ball: number };
+  /** What isn't recognised and stays as the mesh's flat triangles, each one face, after all the others in the STEP; not in `faces`. */
+  kept?: Kept;
   /** The surfaces in the order the STEP has them, for tests and words. */
   surfaces: ExactSurface[];
+  /** With triangles kept: how many of the faces written may at most become part of a neighbour in the same plane when it is read. */
+  merges?: number;
   /** How far the mesh's corner points are from the surface of the face they lie on, mm: the largest and the root mean square. */
   points: { max: number; rms: number };
   /** How far the mesh's flat triangles stand off the round surfaces and edges they stand for, mm, at most: the mesh's own coarseness. */
@@ -84,7 +102,31 @@ export interface ExactShape {
   within: number;
 }
 
-interface Region { tris: number[]; s: ExactSurface; faces: number[]; width: number; err: number; rough: boolean }
+/** Areas kept as the mesh's flat triangles: how many triangles and connected areas, and their share of the mesh's surface (0 to 1). */
+export interface Kept {
+  triangles: number;
+  areas: number;
+  share: number;
+  /** Of `share`, what was recognised but stays triangles too, because it couldn't be made or joined to what is beside it. Left out when none. */
+  beside?: number;
+  /** Thin flat faces between a kept triangle's straight side and the arc of a round it runs into, no wider than the mesh stands off that round; not among `triangles`. */
+  joins: number;
+  /** The mesh's faces (by number) that hold them. */
+  faces: number[];
+}
+
+interface Region { tris: number[]; s: ExactSurface; faces: number[]; width: number; err: number; rough: boolean; /** One triangle of an area that isn't recognised. */ kept?: boolean }
+
+/** Kept triangles too thin to be faces: their long side is swapped with the neighbour's, and all is done again. Half-sides, by number. */
+class Swap extends Error {
+  readonly sides: number[];
+  constructor(sides: number[]) { super("a triangle that would be kept is too thin to be a face"); this.sides = sides; }
+}
+/** A recognised face that can't be joined to a kept triangle beside it: it is kept as triangles too, and all is done again. */
+class GiveUp extends Error {
+  readonly tris: number[];
+  constructor(tris: number[]) { super("a face can't be joined to the triangles beside it"); this.tris = tris; }
+}
 
 /** Least squares by Gauss–Newton with numeric derivatives, for the few parameters of a cone. */
 function refine(x0: number[], f: (x: number[]) => number[], steps: number[], rounds = 12): number[] {
@@ -105,8 +147,26 @@ function refine(x0: number[], f: (x: number[]) => number[], steps: number[], rou
   return x;
 }
 
-/** The solid. `body`: one reading of a mesh file. Throws `NotExact`. */
-export function exactShape(body: MeshBody): ExactShape {
+/**
+ * The solid. `body`: one reading of a mesh file. Throws `NotExact`. `straight`: every round, cone and ball beside an
+ * unrecognised area stays as triangles too, so all their edges are straight; for when the engine doesn't take the other.
+ */
+export function exactShape(body: MeshBody, o: { straight?: boolean } = {}): ExactShape {
+  const flat = new Set<number>(), swaps: number[] = [];
+  for (;;) {
+    try { return shapeWith(body, flat, swaps, !!o.straight); }
+    catch (e) {
+      if (e instanceof Swap) { swaps.push(...e.sides); continue; } // a triangle is swapped once at most, so this ends
+      if (!(e instanceof GiveUp)) throw e;
+      const was = flat.size;
+      for (const t of e.tris) flat.add(t);
+      if (flat.size === was) throw new NotExact("a face can't be joined to the triangles beside it"); // each time round keeps more, so this ends
+    }
+  }
+}
+
+/** `flat`: triangles of recognised faces that stay triangles, as they can't be joined to an unrecognised area. */
+function shapeWith(body: MeshBody, flat: ReadonlySet<number>, swaps: readonly number[], straight: boolean): ExactShape {
   const { about } = body;
   if (!about.closed) throw new NotExact("the mesh isn't closed, so it has no inside to make a solid of");
   if (body.meshes.length !== 1) throw new NotExact(`the file holds ${body.meshes.length} separate objects: only one solid is made exact at a time`);
@@ -118,12 +178,20 @@ export function exactShape(body: MeshBody): ExactShape {
   const pt = (v: number): V3 => [P[3 * v]!, P[3 * v + 1]!, P[3 * v + 2]!];
 
   // ── Neighbours: each half-side's other half ──
-  const other = new Int32Array(tri.length).fill(-1);
+  const other = new Int32Array(tri.length);
   const to = (h: number) => tri[h % 3 === 2 ? h - 2 : h + 1]!, next = (h: number) => (h % 3 === 2 ? h - 2 : h + 1), prev = (h: number) => (h % 3 === 0 ? h + 2 : h - 1);
-  {
+  const joinUp = () => {
+    other.fill(-1);
     const seen = new Map<number, number>(), key = (a: number, b: number) => a * (P.length / 3) + b;
     for (let h = 0; h < tri.length; h++) { const k = key(tri[h]!, to(h)); if (seen.has(k)) throw new NotExact("the mesh's triangles don't fit together: two run the same way along one side"); seen.set(k, h); }
     for (let h = 0; h < tri.length; h++) { const o = seen.get(key(to(h), tri[h]!)); if (o === undefined) throw new NotExact(most > 50 * len(sub(about.bbox[1], about.bbox[0])) ? "it lies so far from its file's origin that its points can't be told apart. Move it nearer in the program it came from" : "some of its points are too close together to tell apart, so its triangles don't join up"); other[h] = o; }
+  };
+  joinUp();
+  for (const h of swaps) {
+    // a–b with c on one side and d on the other becomes c–d.
+    const o = other[h]!, a = tri[h]!, b = tri[o]!, c = tri[prev(h)]!, d = tri[prev(o)]!, t = Math.floor(h / 3), u = Math.floor(o / 3);
+    tri.set([a, d, c], 3 * t); tri.set([d, b, c], 3 * u);
+    joinUp();
   }
   // One shell, and every point with one ring of triangles about it.
   {
@@ -283,10 +351,34 @@ export function exactShape(body: MeshBody): ExactShape {
     regions.push(...last);
     for (let i = unknown.length - 1; i >= 0; i--) { unknown[i]!.tris = unknown[i]!.tris.filter((t) => free.has(t)); if (!unknown[i]!.tris.length) unknown.splice(i, 1); }
   }
+  // ── What isn't recognised, and what can't be joined to it, stays as triangles ──
+  const keptTris: number[] = [];
+  let kept: Kept | undefined;
   if (unknown.length) {
-    const a = unknown.reduce((s, u) => s + u.tris.reduce((x, t) => x + area[t]!, 0), 0), share = a / allArea;
-    const pct = share < 0.01 ? "under 1" : String(Math.round(100 * share));
-    throw new NotExact(`${unknown.length === 1 ? "one area isn't" : `${unknown.length} areas aren't`} flat, round, a cone or a ball (${pct} % of the surface)`, { faces: [...new Set(unknown.map((u) => u.face))], count: unknown.length, share });
+    const notKnown = unknown.flatMap((u) => u.tris), given = regions.flatMap((r) => r.tris.filter((t) => flat.has(t)));
+    keptTris.push(...notKnown, ...given);
+    const areaOf = (ts: readonly number[]) => ts.reduce((x, t) => x + area[t]!, 0) / allArea, share = areaOf(keptTris), beside = areaOf(given);
+    const faceOf = new Int32Array(nt);
+    src.brep_faces.forEach((f, i) => faceOf.fill(i, f.first, f.last + 1));
+    const left = new Set(keptTris);
+    let areas = 0;
+    for (const t0 of keptTris) {
+      if (!left.delete(t0)) continue;
+      areas++;
+      const part = [t0];
+      for (let j = 0; j < part.length; j++) for (let k = 0; k < 3; k++) { const x = Math.floor(other[3 * part[j]! + k]! / 3); if (left.delete(x)) part.push(x); }
+    }
+    kept = { triangles: keptTris.length, areas, share, joins: 0, ...(beside ? { beside } : {}), faces: [...new Set(keptTris.map((t) => faceOf[t]!))].sort((x, y) => x - y) };
+    // What isn't recognised is said apart from what was and can't be joined to it.
+    const what = unknown.length === 1 ? "one area isn't" : `${unknown.length} areas aren't`;
+    const no = (why: string) => new NotExact(`${what} flat, round, a cone or a ball (${shareWords(share - beside)} of the surface)${beside ? `, and another ${shareWords(beside)} is, but can't be made or joined to ${unknown.length === 1 ? "it" : "them"}` : ""}: ${why}`, { faces: kept!.faces, count: areas, share });
+    if (share > MOST_KEPT) throw no(`over ${100 * MOST_KEPT} % would stay the mesh's triangles, so most of it would only look exact`);
+    if (keptTris.length > EXACT_KEPT) throw no(`they are ${keptTris.length} triangles; the most that are kept is ${EXACT_KEPT}. Fewer triangles on the mesh first may help`);
+    const out = new Set(keptTris);
+    for (const r of regions) r.tris = r.tris.filter((t) => !out.has(t));
+    const rest = regions.filter((r) => r.tris.length);
+    regions.length = 0;
+    regions.push(...rest);
   }
 
   /** A round, a cone or a ball on which every point of an area lies. Those with straight strips first: straight strips are a cone's, and two rings of points lie on a ball too. */
@@ -396,8 +488,29 @@ export function exactShape(body: MeshBody): ExactShape {
   }
   if (regions.length > EXACT_FACES) throw new NotExact(`the mesh has ${regions.length} separate flat and round faces; the most that is made exact is ${EXACT_FACES}. It is more likely a free shape in facets`);
 
+  const known = regions.length; // the kept triangles come after these
+  const onFlat = (t: number) => regions[of[t]!]!.kept;
+  if (kept) {
+    for (const t of keptTris) regions.push({ tris: [t], faces: [], width: 0, err: 0, rough: false, kept: true, s: { kind: "plane", at: pt(tri[3 * t]!), dir: N[t]!, r: 0, half: 0, hollow: false } });
+    number();
+    if (straight) {
+      const beside = regions.slice(0, known).filter((r) => r.s.kind !== "plane" && r.tris.some((t) => [0, 1, 2].some((k) => onFlat(Math.floor(other[3 * t + k]! / 3)))));
+      if (beside.length) throw new GiveUp(beside.flatMap((r) => r.tris));
+    }
+  }
+
+  /** Once something is kept, a recognised face that can't be made or joined is kept as well: the smallest round one of these, or flat one. All are gathered, then it is done again. */
+  const lost: number[] = [];
+  const cant = (rs: Region[], e: unknown): void => {
+    const own = rs.filter((r) => !r.kept), round = own.filter((r) => r.s.kind !== "plane"), size = (r: Region) => r.tris.reduce((x, t) => x + area[t]!, 0);
+    const least = (round.length ? round : own).sort((a, b) => size(a) - size(b))[0];
+    if (!(e instanceof NotExact) || !kept || !least) throw e;
+    for (const t of least.tris) lost.push(t);
+  };
+  const again = () => { if (lost.length) throw new GiveUp(lost); };
+
   // ── Directions: parallel and square ones made so, within what the points can tell ──
-  for (const r of regions) {
+  for (const r of regions.slice(0, known)) {
     const ps = pointsOf(r.tris).map(pt);
     if (r.s.kind === "plane") {
       // The narrowest half-width of its points in the plane: a tilt moves the points there by that times the angle.
@@ -413,7 +526,7 @@ export function exactShape(body: MeshBody): ExactShape {
   }
   const unsure = (r: Region) => (r.width > 0 ? Math.min((r.rough ? 1 : 3) * (r.err / r.width), r.rough ? 0.02 : 0.002) : 0.002);
   {
-    const list = regions.filter((r) => r.s.kind !== "sphere").sort((a, b) => unsure(a) - unsure(b));
+    const list = regions.slice(0, known).filter((r) => r.s.kind !== "sphere").sort((a, b) => unsure(a) - unsure(b));
     const groups: { dir: V3; unsure: number; of: Region[] }[] = [];
     for (const r of list) {
       const u = unsure(r), g = groups.find((x) => len(cross(x.dir, r.s.dir)) <= x.unsure + u);
@@ -438,7 +551,7 @@ export function exactShape(body: MeshBody): ExactShape {
   // ── Each surface fitted again to its own points, its direction kept; a round that runs smoothly into a flat touches it exactly ──
   const pairs = new Map<number, Set<number>>();
   for (let h = 0; h < tri.length; h++) { const a = of[Math.floor(h / 3)]!, b = of[Math.floor(other[h]! / 3)]!; if (a !== b) (pairs.get(a) ?? pairs.set(a, new Set()).get(a)!).add(b); }
-  for (const r of regions) if (r.s.kind === "plane") { const vs = pointsOf(r.tris); const d = vs.reduce((s, v) => s + dot(sub(pt(v), r.s.at), r.s.dir), 0) / vs.length; r.s = { ...r.s, at: add(r.s.at, mul(r.s.dir, d)) }; }
+  for (const r of regions) if (r.s.kind === "plane" && !r.kept) { const vs = pointsOf(r.tris); const d = vs.reduce((s, v) => s + dot(sub(pt(v), r.s.at), r.s.dir), 0) / vs.length; r.s = { ...r.s, at: add(r.s.at, mul(r.s.dir, d)) }; }
   /** Whether a round and a flat beside it touch (the flat square to the radius there), and on which side. */
   const touching = (c: ExactSurface, p: ExactSurface, room: number): number => {
     if (c.kind !== "cylinder" || p.kind !== "plane" || Math.abs(dot(c.dir, p.dir)) > 1e-6) return 0;
@@ -451,7 +564,7 @@ export function exactShape(body: MeshBody): ExactShape {
     let q = pointsOf(r.tris).map(pt);
     const on = q.filter((p) => Math.abs(offSurface(s, p).d) <= room); // where a cut crosses a strip its points are inside the round
     if (on.length >= 0.6 * q.length || on.length > 12) q = on;
-    const near = [...(pairs.get(i) ?? [])].map((k) => regions[k]!).filter((o) => o.s.kind === "plane").map((o) => ({ o, side: touching(s, o.s, 4 * (r.err + o.err)) })).filter((x) => x.side);
+    const near = [...(pairs.get(i) ?? [])].map((k) => regions[k]!).filter((o) => o.s.kind === "plane" && !o.kept).map((o) => ({ o, side: touching(s, o.s, 4 * (r.err + o.err)) })).filter((x) => x.side);
     let c: V3 = s.at, rad = s.r;
     const heavy = 1e4; // so touching wins over the points by 1e8 in the squares
     for (let it = 0; it < 8; it++) {
@@ -465,18 +578,19 @@ export function exactShape(body: MeshBody): ExactShape {
       rad += d[2]!;
       if (Math.abs(d[0]!) + Math.abs(d[1]!) + Math.abs(d[2]!) < 1e-13 * most) break;
     }
-    if (Math.abs(rad - s.r) > 0.05 * s.r + 4 * r.err) throw new NotExact("a round face has too few points to say its size");
+    if (Math.abs(rad - s.r) > 0.05 * s.r + 4 * r.err) return cant([r], new NotExact("a round face has too few points to say its size"));
     r.s = { ...s, at: c, r: rad };
   });
+  again();
 
   // ── How near the points are ──
-  const within = Math.max(...regions.map((r) => (r.rough ? 1.5 : 5) * r.err), 2e-6 * most);
+  const within = Math.max(...regions.slice(0, known).map((r) => (r.rough ? 1.5 : 5) * r.err), 2e-6 * most);
   let max = 0, sum = 0, n = 0, coarse = 0, volumeRoom = 0, fewest = Infinity, few = 0;
-  for (const r of regions) {
+  for (const r of regions.slice(0, known)) {
     // A strip cut across has points inside the round: held to the strip's own sagitta, not to the fit.
     let sag = 0;
     if (r.s.kind !== "plane") for (const t of r.tris) for (let k = 0; k < 3; k++) sag = Math.max(sag, Math.abs(offSurface(r.s, mul(add(pt(tri[3 * t + k]!), pt(to(3 * t + k))), 0.5)).d));
-    if (r.s.kind === "cylinder" || r.s.kind === "sphere") { if (sag > r.s.r * (1 - Math.cos((21.25 * Math.PI) / 180)) + within) throw new NotExact("a round face's triangles stand too far off it"); }
+    if (r.s.kind === "cylinder" || r.s.kind === "sphere") { if (sag > r.s.r * (1 - Math.cos((21.25 * Math.PI) / 180)) + within) { cant([r], new NotExact("a round face's triangles stand too far off it")); continue; } }
     coarse = Math.max(coarse, sag);
     // The widest step round it, by the middle of the triangles' sides: how many flat sides a turn that is.
     if (r.s.kind !== "plane" && sag > within) {
@@ -497,19 +611,25 @@ export function exactShape(body: MeshBody): ExactShape {
     volumeRoom += a * (sag + within);
     for (const v of pointsOf(r.tris)) {
       const d = Math.abs(offSurface(r.s, pt(v)).d);
-      if (d > within + (r.s.kind === "plane" ? 0 : sag)) throw new NotExact(`a face's points lie ${+d.toPrecision(2)} mm off the surface that should go through them`);
+      if (d > within + (r.s.kind === "plane" ? 0 : sag)) { cant([r], new NotExact(`a face's points lie ${+d.toPrecision(2)} mm off the surface that should go through them`)); break; }
       max = Math.max(max, d); // those inside a strip cut across too: it is said as the most any corner is off
       if (d > within) continue;
       sum += d * d; n++;
     }
   }
 
+  again();
+
   // ── Corners ──
   const start = new Map<number, number>(); // a half-side out of each point
   const ring = new Uint32Array(P.length / 3);
   for (let h = 0; h < tri.length; h++) { start.set(tri[h]!, h); ring[tri[h]!]!++; }
   const corner = new Map<number, V3>();
-  const smoothPair = (a: number, b: number): boolean => { const A = regions[a]!, B = regions[b]!, room = 4 * (A.err + B.err); return !!touching(A.s, B.s, room) || !!touching(B.s, A.s, room); };
+  /** The faces about a point. */
+  const ringOf = (v: number): number[] => { const h0 = start.get(v)!, s = new Set<number>(); let h = h0, k = 0; do { s.add(of[Math.floor(h / 3)]!); h = other[prev(h)]!; } while (h !== h0 && ++k <= ring[v]!); return [...s]; };
+  /** Whether a side runs between these two points. */
+  const sideOf = (a: number, b: number): boolean => { const h0 = start.get(a)!; let h = h0, k = 0; do { if (to(h) === b) return true; h = other[prev(h)]!; } while (h !== h0 && ++k <= ring[a]!); return false; };
+  const smoothPair = (a: number, b: number): boolean => { const A = regions[a]!, B = regions[b]!, room = 4 * (A.err + B.err); return !A.kept && !B.kept && (!!touching(A.s, B.s, room) || !!touching(B.s, A.s, room)); };
   /** The plane a round and a flat touching it meet in: through the axis, square to the flat. */
   const seamPlane = (a: number, b: number): ExactSurface => { const c = regions[a]!.s.kind === "cylinder" ? regions[a]!.s : regions[b]!.s, p = regions[a]!.s.kind === "plane" ? regions[a]!.s : regions[b]!.s; return { kind: "plane", at: c.at, dir: unit(cross(c.dir, p.dir)), r: 0, half: 0, hollow: false }; };
   const settle = (p0: V3, ss: ExactSurface[], what: string): V3 => {
@@ -536,19 +656,41 @@ export function exactShape(body: MeshBody): ExactShape {
     if (k !== ring[v]!) throw new NotExact("the mesh touches itself at a point");
     if (seen.length > 1 && seen[0] === seen[seen.length - 1]) seen.pop();
     const all = [...new Set(seen)];
-    if (seen.length < 3) continue;
-    if (all.length < 3) throw new NotExact("two faces meet twice at one point");
-    const ss = all.map((i) => regions[i]!.s);
+    // Every corner of a kept triangle is a corner, wherever it lies: on the recognised faces there, else where the mesh has it.
+    const atKept = all.some((i) => regions[i]!.kept);
+    if (seen.length < 3 && !atKept) continue;
+    if (all.length < 3 && !atKept) throw new NotExact("two faces meet twice at one point");
+    const ss = all.filter((i) => !regions[i]!.kept).map((i) => regions[i]!.s);
+    if (!ss.length) { corner.set(v, pt(v)); continue; }
     for (let i = 0; i < seen.length; i++) { const a = seen[i]!, b = seen[(i + 1) % seen.length]!; if (smoothPair(a, b)) ss.push(seamPlane(a, b)); }
-    corner.set(v, settle(pt(v), ss, "a corner"));
+    try { corner.set(v, settle(pt(v), ss, "a corner")); } catch (e) { cant(all.map((i) => regions[i]!), e); }
   }
+  again();
+  // The kept triangles go through their corners as they are now; how far those moved is room for the volume.
+  const thin: number[] = [], swapped = new Set(swaps.map((h) => Math.floor(h / 3)));
+  for (const k of regions.slice(known)) {
+    const t = k.tris[0]!, vs = [0, 1, 2].map((i) => tri[3 * t + i]!), [a, b, c] = vs.map((v) => corner.get(v)!) as [V3, V3, V3], n = cross(sub(b, a), sub(c, a));
+    volumeRoom += area[t]! * Math.max(...vs.map((v) => len(sub(corner.get(v)!, pt(v)))));
+    const flatOut = !(len(n) > 0) || dot(n, N[t]!) <= 0, sides = [0, 1, 2].map((i) => len(sub(corner.get(vs[(i + 1) % 3]!)!, corner.get(vs[i]!)!))), long = Math.max(...sides);
+    // Lower than the least length the engine tells apart from none (OCCT's Precision::Confusion, 1e-7 mm): no face either.
+    if (flatOut || len(n) / long < 1e-7) {
+      const h = 3 * t + sides.indexOf(long), o = other[h]!, u = Math.floor(o / 3), c = tri[prev(h)]!, d = tri[prev(o)]!;
+      // Only within what is kept, one at a time side by side, and not where c–d is a side already.
+      if (onFlat(u) && !swapped.has(t) && !swapped.has(u) && c !== d && !sideOf(c, d)) { thin.push(h); swapped.add(t); swapped.add(u); continue; }
+    }
+    if (flatOut) cant(vs.flatMap((v) => ringOf(v)).map((i) => regions[i]!), new NotExact("a triangle that would be kept is too thin to be a face"));
+    else k.s = { ...k.s, at: a, dir: unit(n) };
+  }
+  if (thin.length) throw new Swap(thin);
+  again();
 
   // ── Edges: runs of sides between two faces, corner to corner, or all the way round ──
   const out = new Step();
   const vertexId = new Map<number, number>();
   const vertex = (v: number): number => { let id = vertexId.get(v); if (id === undefined) vertexId.set(v, (id = out.vertex(corner.get(v)!))); return id; };
   /** By its first half-side, on the face where it was met first: the edge, and which way. */
-  const edgeOf = new Map<number, { id: number; forward: boolean }>();
+  const edgeOf = new Map<number, { id: number; /** The other face's edge, when a thin face lies between the two. */ back?: number }>();
+  const joins: number[] = [];
   /** The next side of a face's outline after h: about h's end, inside the face. */
   const after = (h: number): number => { let k = next(h); const f = of[Math.floor(h / 3)]!; while (of[Math.floor(other[k]! / 3)] === f) k = next(other[k]!); return k; };
 
@@ -565,6 +707,33 @@ export function exactShape(body: MeshBody): ExactShape {
     return Math.min(len(sub(p, p0)), len(sub(b, a)) / 4);
   };
 
+  /** A kept triangle's side: straight; or where it runs into a round face, an arc on that round. */
+  const keptEdge = (h: number, a: Region, b: Region): { id: number; back?: number } => {
+    const v1 = tri[h]!, v2 = to(h), p1 = corner.get(v1)!, p2 = corner.get(v2)!, l = len(sub(p2, p1));
+    if (l < Math.max(1e-5, within / 10)) throw new NotExact("a triangle that would be kept has a side of no length");
+    const straight = () => out.edge(vertex(v1), vertex(v2), out.line(p1, sub(p2, p1)));
+    const c = a.s.kind !== "plane" ? a.s : b.s, m = mul(add(p1, p2), 0.5);
+    if (c.kind === "plane" || Math.abs(offSurface(c, m).d) <= Math.max(1e-6 * most, 1e-6)) return { id: straight() }; // the last: as near as a cubic edge is held to its faces
+    const k = (a.kept ? a : b), g = offSurface(c, m).g, chord = unit(sub(p2, p1));
+    // Steeper than 45° to the round, the triangle's own plane cuts it in an arc no farther from the straight side than that side is off the round.
+    if (Math.abs(dot(k.s.dir, g)) <= Math.SQRT1_2) {
+      const bulge = standsOff(p1, p2, [k.s, c]), t = k.tris[0]!;
+      if (bulge > area[t]! / l) throw new NotExact("a round face reaches too far into a triangle beside it"); // half its height over that side
+      atEdges = Math.max(atEdges, bulge);
+      return { id: arc(v1, v2, k.s, c) };
+    }
+    // Flatter: the arc would run far into the triangle. A thin flat face square to the round lies between the straight side and the arc over it.
+    const n = unit(cross(chord, g)), s: ExactSurface = { kind: "plane", at: p1, dir: n, r: 0, half: 0, hollow: false };
+    const bent = arc(v1, v2, s, c), line = straight(), id = a.kept ? line : bent, back = a.kept ? bent : line;
+    // Its outline: b's edge there, a's back again; which way that turns says which side is out.
+    const up = sub(m, mul(g, offSurface(c, m).d)), first = a.kept ? up : m, second = a.kept ? m : up;
+    const turns = add(cross(sub(first, p1), sub(p2, p1)), cross(sub(p2, p1), sub(second, p1)));
+    joins.push(out.face([out.loop([{ id: back, forward: true }, { id, forward: false }])], { ...s, dir: dot(turns, n) < 0 ? mul(n, -1) : n }, about.bbox, JOIN_FACE));
+    return { id, back };
+  };
+  /** The arc two surfaces meet in, between two corners near each other. */
+  const arc = (v1: number, v2: number, A: ExactSurface, B: ExactSurface): number => curved([pt(v1), pt(v2)], v1, v2, A, B, false, false);
+
   const makeEdge = (run: number[], loop: boolean): number => {
     const a = of[Math.floor(run[0]! / 3)]!, b = of[Math.floor(other[run[0]!]! / 3)]!, A = regions[a]!.s, B = regions[b]!.s;
     const vs = run.map((h) => tri[h]!);
@@ -573,8 +742,11 @@ export function exactShape(body: MeshBody): ExactShape {
     const smooth = smoothPair(a, b);
     const both = smooth ? [A, B, seamPlane(a, b)] : [A, B];
     if (loop) { const p = settle(pts[0]!, both, "an edge"); corner.set(vs[0]!, p); }
-    const v1 = vertex(vs[0]!), v2 = loop ? v1 : vertex(vs[vs.length - 1]!);
-    const p1 = corner.get(vs[0]!)!, p2 = corner.get(vs[vs.length - 1]!)!;
+    return curved(pts, vs[0]!, vs[vs.length - 1]!, A, B, loop, smooth, both);
+  };
+  function curved(pts: V3[], from: number, till: number, A: ExactSurface, B: ExactSurface, loop: boolean, smooth: boolean, both: ExactSurface[] = [A, B]): number {
+    const v1 = vertex(from), v2 = loop ? v1 : vertex(till);
+    const p1 = corner.get(from)!, p2 = corner.get(till)!;
     if (!loop && len(sub(p2, p1)) < Math.max(1e-5, within / 10)) throw new NotExact("an edge would have no length");
     const curve = curveOf(A, B, p1, within);
     if (curve?.type !== "line" && !smooth) for (let i = 1; i < pts.length; i++) atEdges = Math.max(atEdges, standsOff(pts[i - 1]!, pts[i]!, [A, B]));
@@ -616,7 +788,7 @@ export function exactShape(body: MeshBody): ExactShape {
     line.push(withT[0]!);
     for (let i = 1; i < withT.length; i++) between(withT[i - 1]!, withT[i]!, 0);
     return out.edge(v1, v2, out.cubic(line, loop));
-  };
+  }
 
   // ── Faces ──
   const loops: number[][][] = regions.map(() => []);
@@ -642,10 +814,13 @@ export function exactShape(body: MeshBody): ExactShape {
       for (const run of runs) {
         const loop = !isCorner.has(tri[run[0]!]!);
         const known = run.map((h) => edgeOf.get(other[h]!)).find((x) => x);
-        if (known) { edges.push({ id: known.id, forward: false }); continue; }
-        const id = makeEdge(run, loop);
-        for (const h of run) edgeOf.set(h, { id, forward: true });
-        edges.push({ id, forward: true });
+        if (known) { edges.push({ id: known.back ?? known.id, forward: false }); continue; }
+        const b = regions[of[Math.floor(other[run[0]!]! / 3)]!]!;
+        try {
+          const e = r.kept || b.kept ? keptEdge(run[0]!, r, b) : { id: makeEdge(run, loop) };
+          for (const h of run) edgeOf.set(h, e);
+          edges.push({ id: e.id, forward: true });
+        } catch (e) { cant([r, b], e); }
       }
       // How often it goes round the axis: a full round has one each way, a patch none.
       let turn = 0, size = 0;
@@ -655,20 +830,38 @@ export function exactShape(body: MeshBody): ExactShape {
       } else { const c = pt(tri[l[0]!]!); let s: V3 = [0, 0, 0]; for (const h of l) s = add(s, cross(sub(pt(tri[h]!), c), sub(pt(to(h)), c))); size = dot(s, r.s.dir) / 2; }
       bounds.push({ id: out.loop(edges), round: Math.round(turn / (2 * Math.PI)), size });
     }
-    if (r.s.kind === "plane" && bounds.filter((b) => b.size > 0).length !== 1) throw new NotExact("a flat face has no single outline");
-    if (r.s.kind === "cylinder" && (!bounds.length || bounds.reduce((s, b) => s + b.round, 0) !== 0 || bounds.some((b) => Math.abs(b.round) > 1))) throw new NotExact("a round face's outline doesn't close");
+    if (lost.length) return;
+    if (r.s.kind === "plane" && bounds.filter((b) => b.size > 0).length !== 1) return cant([r], new NotExact("a flat face has no single outline"));
+    if (r.s.kind === "cylinder" && (!bounds.length || bounds.reduce((s, b) => s + b.round, 0) !== 0 || bounds.some((b) => Math.abs(b.round) > 1))) return cant([r], new NotExact("a round face's outline doesn't close"));
     if (r.s.kind === "cone") {
       const t = bounds.reduce((s, b) => s + b.round, 0);
-      if (!bounds.length || Math.abs(t) > 1) throw new NotExact("a cone's outline doesn't close");
+      if (!bounds.length || Math.abs(t) > 1) return cant([r], new NotExact("a cone's outline doesn't close"));
       if (t) bounds.push({ id: out.tip(r.s.at), round: -t, size: 0 }); // it goes to its tip
     }
     if (r.s.kind === "sphere" && !bounds.length) bounds.push({ id: out.tip(add(r.s.at, mul(r.s.dir, r.s.r))), round: 0, size: 0 });
     bounds.sort((a, b) => b.size - a.size);
-    faceIds.push(out.face(bounds.map((b) => b.id), r.s, about.bbox));
+    faceIds.push(out.face(bounds.map((b) => b.id), r.s, about.bbox, r.kept ? KEPT_FACE : ""));
   });
+  again();
+  faceIds.push(...joins);
+  if (kept) kept.joins = joins.length;
+  // Neighbours in one plane, a kept triangle among them: reading the STEP makes them one face (the engines' `unify`:
+  // ShapeUpgrade_UnifySameDomain), so it may have that many faces fewer. In one plane as far as the points say, `within`:
+  // looser than the engine's own, so this is the most, not the number.
+  let merges = 0;
+  if (kept) {
+    const top = Int32Array.from(regions, (_, i) => i), root = (i: number): number => { while (top[i] !== i) i = top[i] = top[top[i]!]!; return i; };
+    const lies = (a: Region, b: Region) => a.kept && [0, 1, 2].every((i) => Math.abs(offSurface(b.s, corner.get(tri[3 * a.tris[0]! + i]!)!).d) <= within);
+    for (let h = 0; h < tri.length; h++) {
+      const i = of[Math.floor(h / 3)]!, j = of[Math.floor(other[h]! / 3)]!, a = regions[i]!, b = regions[j]!;
+      if (i >= j || !(a.kept || b.kept) || a.s.kind !== "plane" || b.s.kind !== "plane" || dot(a.s.dir, b.s.dir) <= 0 || !(lies(a, b) || lies(b, a))) continue;
+      const u = root(i), v = root(j);
+      if (u !== v) { top[u] = v; merges++; }
+    }
+  }
   const kinds = { flat: 0, round: 0, cone: 0, ball: 0 };
-  for (const r of regions) kinds[r.s.kind === "plane" ? "flat" : r.s.kind === "cylinder" ? "round" : r.s.kind === "cone" ? "cone" : "ball"]++;
-  return { step: out.solid(faceIds, Math.max(within, 1e-7)), faces: kinds, surfaces: regions.map((r) => r.s), points: { max, rms: Math.sqrt(sum / Math.max(1, n)) }, coarse: Math.max(coarse, atEdges), volumeRoom, volume, within, ...(few ? { sides: { n: fewest, faces: few } } : {}) };
+  for (const r of regions.slice(0, known)) kinds[r.s.kind === "plane" ? "flat" : r.s.kind === "cylinder" ? "round" : r.s.kind === "cone" ? "cone" : "ball"]++;
+  return { step: out.solid(faceIds, Math.max(within, 1e-7)), faces: kinds, ...(kept ? { kept } : {}), ...(merges ? { merges } : {}), surfaces: regions.slice(0, known).map((r) => r.s), points: { max, rms: Math.sqrt(sum / Math.max(1, n)) }, coarse: Math.max(coarse, atEdges), volumeRoom, volume, within, ...(few ? { sides: { n: fewest, faces: few } } : {}) };
 }
 
 type Conic = { type: "conic"; at: V3; axis: V3; x: V3; a: number; b: number };
@@ -727,7 +920,7 @@ class Step {
   edge(a: number, b: number, curve: number): number { return this.add(`EDGE_CURVE('',#${a},#${b},#${curve},.T.)`); }
   loop(es: { id: number; forward: boolean }[]): number { const o = es.map((e) => this.add(`ORIENTED_EDGE('',*,*,#${e.id},${e.forward ? ".T." : ".F."})`)); return this.add(`EDGE_LOOP('',(${o.map((x) => `#${x}`).join(",")}))`); }
   tip(p: V3): number { return this.add(`VERTEX_LOOP('',#${this.vertex(p)})`); }
-  face(loops: number[], s: ExactSurface, box: [V3, V3]): number {
+  face(loops: number[], s: ExactSurface, box: [V3, V3], name = ""): number {
     let surf: number;
     if (s.kind === "plane") surf = this.add(`PLANE('',#${this.axes(s.at, s.dir, square(s.dir))})`);
     else if (s.kind === "cylinder") surf = this.add(`CYLINDRICAL_SURFACE('',#${this.axes(s.at, s.dir, square(s.dir))},${this.n(s.r)})`);
@@ -738,7 +931,7 @@ class Step {
       surf = this.add(`CONICAL_SURFACE('',#${this.axes(add(s.at, mul(s.dir, h)), s.dir, square(s.dir))},${this.n(h * Math.tan(s.half))},${this.n(s.half)})`);
     }
     const bounds = loops.map((l, i) => this.add(`${i ? "FACE_BOUND" : "FACE_OUTER_BOUND"}('',#${l},.T.)`));
-    return this.add(`ADVANCED_FACE('',(${bounds.map((b) => `#${b}`).join(",")}),#${surf},${s.kind !== "plane" && s.hollow ? ".F." : ".T."})`);
+    return this.add(`ADVANCED_FACE('${name}',(${bounds.map((b) => `#${b}`).join(",")}),#${surf},${s.kind !== "plane" && s.hollow ? ".F." : ".T."})`);
   }
   solid(faces: number[], unsure: number): string {
     const shell = this.add(`CLOSED_SHELL('',(${faces.map((f) => `#${f}`).join(",")}))`), body = this.add(`MANIFOLD_SOLID_BREP('',#${shell})`);

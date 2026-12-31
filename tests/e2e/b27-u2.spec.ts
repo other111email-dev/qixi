@@ -4,6 +4,7 @@
  * 3D view has no data-view to read: checked by hand, see docs/batch-27-reports/U2.md).
  * Screenshots go to $U2_SHOTS when set.
  */
+import { byCell, cellIdNow, cellIdRe, expectCell } from "./cell-id.ts";
 import { existsSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
 import { addonsOn } from "./features.ts";
@@ -17,8 +18,8 @@ const shot = async (page: Page, name: string, el?: ReturnType<Page["locator"]>) 
 async function open(page: Page, design: string) {
   await page.goto(`/?design=${encodeURIComponent(design)}`);
   await expect(page.locator(".conn-live")).toBeVisible({ timeout: 30_000 });
-  await expect(page.locator(`.app[data-design="${design}"]`)).toBeVisible({ timeout: 30_000 });
-  await expect(page.locator(`.schematic[data-cell="${design}"] canvas.viewer`).first()).toHaveAttribute("data-view", /scale/, { timeout: 30_000 });
+  await expectCell(page, design, 30_000);
+  await expect(page.locator(`.schematic${byCell("data-cell", await cellIdNow(design))} canvas.viewer`).first()).toHaveAttribute("data-view", /scale/, { timeout: 30_000 });
 }
 const DEMO = "/usr/share/kicad/demos/vme-wren";
 
@@ -31,7 +32,7 @@ test("e3: a click into Find a cell… or a window's cell pill lists the Workspac
   const find = page.getByRole("combobox", { name: "Find a cell" });
   await find.click();
   const list = page.locator('[role="listbox"][aria-label="Find a cell: matches"]');
-  await expect(list.locator('[data-section="workspace"][data-value="fixture/rc_filter"]')).toBeVisible();
+  await expect(list.locator('[data-section="workspace"]:is([data-value="fixture/rc_filter"], [data-value="rc_filter"])')).toBeVisible();
   await expect(page.locator(".bar-drop.cell-search .bar-drop-group", { hasText: "Actions" })).toHaveCount(1);
   await expect(page.locator('.bar-drop.cell-search [data-value="__create__"]')).toHaveCount(0);
   await shot(page, "e3-zhinu-find-a-cell-on-click");
@@ -39,7 +40,7 @@ test("e3: a click into Find a cell… or a window's cell pill lists the Workspac
   await expect(list.locator('[aria-selected="true"]')).toHaveCount(0);
   await page.keyboard.press("Enter");
   await page.waitForTimeout(500);
-  await expect(page.locator(".app")).toHaveAttribute("data-design", "fixture/rc_filter");
+  await expect(page.locator(".app")).toHaveAttribute("data-design", cellIdRe("fixture/rc_filter"));
   await expect(list).toHaveCount(1);
   // ↓ picks the first row.
   await page.keyboard.press("ArrowDown");
@@ -53,9 +54,9 @@ test("e3: a click into Find a cell… or a window's cell pill lists the Workspac
   await page.mouse.click(c.x + c.width - 12, c.y + c.height - 12); // clear of the list
   await expect(list).toHaveCount(0);
   // The window's cell pill: its list shows at once as well.
-  await page.locator('.win-row[data-kind="schematic"][data-cell="fixture/rc_filter"] .win-cell').click();
+  await page.locator('.win-row[data-kind="schematic"]:is([data-cell="fixture/rc_filter"], [data-cell="rc_filter"]) .win-cell').click();
   const pillList = page.locator('[role="listbox"][aria-label="Cells and pages"]');
-  await expect(pillList.locator('[data-section="workspace"][data-value="fixture/rc_filter"]')).toBeVisible();
+  await expect(pillList.locator('[data-section="workspace"]:is([data-value="fixture/rc_filter"], [data-value="rc_filter"])')).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(pillList).toHaveCount(0);
 });
@@ -108,7 +109,7 @@ test("e24: a KiCad demo shows its name in the search list, its title on hover", 
   const find = page.getByRole("combobox", { name: "Find a cell" });
   await find.click();
   await find.pressSequentially("vme");
-  const row = page.locator('[role="listbox"][aria-label="Find a cell: matches"] [data-value="demo/vme-wren"]');
+  const row = page.locator('[role="listbox"][aria-label="Find a cell: matches"] :is([data-value="demo/vme-wren"], [data-value="vme-wren"])');
   await expect(row.locator(".bar-drop-label")).toHaveText("vme-wren");
   await expect(row).toHaveAttribute("title", /^KiCad demo: vme-wren/);
   // The title still finds it.
@@ -118,7 +119,7 @@ test("e24: a KiCad demo shows its name in the search list, its title on hover", 
   await row.click();
   // The pick joins the Workspace (batch 30 e6, D0500); its row there opens it.
   await page.getByRole("tree", { name: "Workspace" }).getByRole("treeitem", { name: /^vme-wren/ }).first().click();
-  const pill = page.locator('.win-row[data-kind="schematic"][data-cell="demo/vme-wren"] .win-cell');
+  const pill = page.locator('.win-row[data-kind="schematic"]:is([data-cell="demo/vme-wren"], [data-cell="vme-wren"]) .win-cell');
   await expect(pill.locator(".win-cell-name")).toHaveText("vme-wren", { timeout: 60_000 });
   await expect(pill).toHaveAttribute("title", /^KiCad demo: vme-wren/);
 });

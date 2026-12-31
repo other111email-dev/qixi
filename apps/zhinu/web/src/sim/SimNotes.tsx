@@ -5,7 +5,7 @@
  * the details to the chat, so the long explanation comes from there; with no
  * model chosen it shows the details in place instead (works without AI, D0009).
  */
-import type { SimNetlistInfo } from "@zhinu/core";
+import { isUnsourcedText, type SimNetlistInfo } from "@zhinu/core";
 import { type ReactNode, useState } from "react";
 import { showOnSchematic } from "../show.ts";
 
@@ -63,7 +63,8 @@ function Note({ label, children, details, question, hasModel, ask, error }: { la
 
 export function SimNotes({ sim, stand, auto, missing, loops, ties, pinChecks = [], warnings: allWarnings, ran, hasModel, ask, list }: Props) {
   const pinTexts = new Set(pinChecks.map((c) => c.text));
-  const warnings = [...new Set(allWarnings)].filter((w) => !pinTexts.has(w));
+  const said = [...new Set(allWarnings)].filter((w) => !pinTexts.has(w));
+  const unsourced = said.filter(isUnsourcedText), warnings = said.filter((w) => !isUnsourcedText(w));
   const standRefs = [...stand.values()].flat();
   const tiedNets = ties.flatMap((t) => (t.nets.length ? t.nets : t.pins));
   const shown = 3;
@@ -73,9 +74,10 @@ export function SimNotes({ sim, stand, auto, missing, loops, ties, pinChecks = [
     refs.length <= shown + 1 ? list(refs) : (
       <>{list(refs.slice(0, shown))} <button className="link" onClick={toggle} title="List them all">… {refs.length - shown} more</button></>
     );
-  if (!standRefs.length && !missing.length && !loops.length && !ties.length && !pinChecks.length && !warnings.length) return null;
+  if (!standRefs.length && !missing.length && !loops.length && !ties.length && !pinChecks.length && !said.length) return null;
   return (
     <section aria-label="Models to check" className="sim-notes">
+      {unsourced.map((w) => <div key={w} className="sim-note sim-warn" role="note" aria-label="Supply without a source">{w}</div>)}
       {loops.map((l) => (
         <Note
           key={l.elements.join()}

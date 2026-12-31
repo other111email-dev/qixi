@@ -1,0 +1,27 @@
+{
+  "id": "swing-arm-body-2",
+  "kind": "mechanical-body",
+  "schemaVersion": 1,
+  "is": {
+    "body": "swing-arm-body-2"
+  },
+  "title": "Arm on a motor (Arm)",
+  "units": "mm",
+  "stepHash": "c782f051a3a76ed8",
+  "about": [
+    {
+      "subject": "feature:swing-arm-pad-3"
+    }
+  ],
+  "provenance": {
+    "origin": "ai",
+    "by": "claude-opus-5-6",
+    "model": "claude-opus-5-6",
+    "provider": "anthropic (cloud)",
+    "on_behalf_of": "Ben",
+    "date": "2026-12-25T07:03:34.591Z",
+    "verification": {
+      "level": "unverified"
+    }
+  }
+}

@@ -22,7 +22,7 @@
  * rewritten file are copied to `_kb/local/backups/kb-v21/` first. A symbolic link is never read, followed or written
  * through (noted and left). Idempotent: a second run finds no library bench outside `testbenches/` and the READMEs current.
  */
-import { lstatSync, readdirSync, readFileSync, renameSync, mkdirSync, writeFileSync } from "node:fs";
+import { inFolder, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "./confined-fs.ts";
 import { basename, dirname, join } from "node:path";
 import {
   benchFolderName, FORMER_PATHS, frontMatterText, hasTestbenchMeta, KB_BACKUPS_DIR, KB_CONFIG_PATH, KB_LOCAL_DIR, KB_MIGRATIONS_DIR, parseFrontMatter, TESTBENCH_FOR, TESTBENCH_SLOT, TESTBENCH_TESTS, TESTBENCHES_DIR, TESTBENCHES_KB_VERSION,
@@ -273,7 +273,7 @@ export interface KbV21Migration {
  * Bring a knowledge base to kbSchemaVersion 21 (see the top of this file). `dryRun`: the plan only. Tests:
  * `_crashAfter` stops as a crash would after that many moves / writes.
  */
-export function migrateKbV21(kb: string, opts: { dryRun?: boolean; now?: string; by?: string; _crashAfter?: number } = {}): KbV21Migration {
+function migrateKbV21In(kb: string, opts: { dryRun?: boolean; now?: string; by?: string; _crashAfter?: number } = {}): KbV21Migration {
   const cfgPath = join(kb, KB_CONFIG_PATH);
   const cfg = readJson<Record<string, unknown>>(cfgPath);
   const from = Number(cfg?.kbSchemaVersion ?? 1);
@@ -309,4 +309,9 @@ export function migrateKbV21(kb: string, opts: { dryRun?: boolean; now?: string;
   const steps = [...new Set([...had, ...todo.map((t) => t.id)])];
   writeAtomic(cfgPath, json({ ...cur, kbSchemaVersion: Math.max(Number(cur.kbSchemaVersion ?? 1), out.to), kbV21Steps: steps }));
   return { ...out, record };
+}
+
+/** Held to its folder: a path a file made up can't lead out of it (confined-fs.ts). */
+export function migrateKbV21(...a: Parameters<typeof migrateKbV21In>): ReturnType<typeof migrateKbV21In> {
+  return inFolder(a[0], () => migrateKbV21In(...a));
 }

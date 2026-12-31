@@ -5,6 +5,7 @@
  * agent's identity in the design's history, one process for a whole chat, Stop,
  * restarting on a model change, and resuming after a reconnect or idle stop.
  */
+import { saysOk } from "../../server/src/safety/says-ok.fixture.ts";
 import { mkdtempSync, readFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -69,14 +70,14 @@ function ask(c: SessionClient, text: string, onEvent?: (e: ChatEvent) => void): 
 }
 
 it("runs one Claude Code process for a whole chat, with Zhinü's tools and its identity; Stop keeps the chat; a model change restarts it", async () => {
-  const c = await connectSession(url, { kind: "human", id: "Ben" }, WebSocket as never);
+  const c = await saysOk(await connectSession(url, { kind: "human", id: "Ben" }, WebSocket as never), { rules: false });
   const st = await c.call("chat.configure", { config: { provider: "claude-code", model: "claude-opus-5-5" } });
   expect(st.claudeCode).toMatchObject({ installed: true, loggedIn: true });
   await c.call("cell.open", { id: "fixture/rc_filter" });
 
   const txn = new Promise<{ actor: Actor }>((r) => c.on("txn", r));
   const first = await ask(c, "show me R1");
-  expect(first.map((e) => e.type)).toEqual(["tool_call", "tool_result", "text", "done"]);
+  expect(first.map((e) => e.type)).toEqual(["tool_call", "tool_result", "text", "by", "done"]);
   expect(first[0]).toMatchObject({ name: "highlight" });
   expect(first[1]).toMatchObject({ isError: false });
 
@@ -86,13 +87,19 @@ it("runs one Claude Code process for a whole chat, with Zhinü's tools and its i
   expect(actor.id).toMatch(/^claude-code-/);
 
   // Five messages, one process (so one bridge start), every tool there each time.
-  for (const t of ["two", "three", "four", "five"]) expect((await ask(c, t)).at(-2)).toEqual({ type: "text", text: "Done (sess-1)." });
+  // The change is saved within a second, and the KiCad file is a cell from then on (Qixi Q0084): waited for, so that what
+  // the next messages say doesn't depend on how fast they are sent.
+  await expect.poll(async () => (await c.call("window.target", {})) as object, { timeout: 10_000 }).toMatchObject({ designId: "rc_filter" });
+
+  for (const t of ["two", "three", "four", "five"]) expect((await ask(c, t)).findLast((e) => e.type === "text")).toEqual({ type: "text", text: "Done (sess-1)." });
   expect(starts()).toHaveLength(1);
   const [s] = starts();
   const msgs = entries().filter((e) => e.msg !== undefined);
-  // The conversation's first message says where the person is (Zhinü D0447); the rest don't, nothing having changed.
+  // The conversation's first message says where the person is (Zhinü D0447), the second the cell's new id; the rest don't,
+  // nothing having changed.
   expect(msgs[0]!.msg).toMatch(/^\[Where the person is now: Zhinü; design "[^"]*" \(`fixture\/rc_filter`\)\.\]\n+show me R1$/);
-  expect(msgs.slice(1).map((m) => m.msg)).toEqual(["two", "three", "four", "five"]);
+  expect(msgs[1]!.msg).toMatch(/^\[Where the person is now: Zhinü; design "[^"]*" \(`rc_filter`\)\.\]\n+two$/);
+  expect(msgs.slice(2).map((m) => m.msg)).toEqual(["three", "four", "five"]);
   expect(msgs.every((m) => m.pid === s!.pid && m.tools === msgs[0]!.tools && m.tools! > 40)).toBe(true);
   expect(s!.argv).toEqual(expect.arrayContaining(["-p", "--input-format", "stream-json", "--strict-mcp-config", "--permission-prompts", "host", "--permission-mode", "auto", "--allowedTools", "mcp__zhinu"]));
   expect(s!.argv).not.toContain("--resume");
@@ -107,9 +114,9 @@ it("runs one Claude Code process for a whole chat, with Zhinü's tools and its i
       void c.call("chat.stop", {});
     }
   });
-  expect(slow.map((e) => e.type)).toEqual(["tool_call", "tool_result", "text", "done"]); // no error for the interrupted turn
+  expect(slow.map((e) => e.type)).toEqual(["tool_call", "tool_result", "text", "by", "done"]); // no error for the interrupted turn
   expect(entries().some((e) => e.interrupt)).toBe(true);
-  expect((await ask(c, "after stop")).at(-2)).toEqual({ type: "text", text: "Done (sess-1)." });
+  expect((await ask(c, "after stop")).findLast((e) => e.type === "text")).toEqual({ type: "text", text: "Done (sess-1)." });
   expect(starts()).toHaveLength(1);
 
   // Another model is another actor: the process is replaced.
@@ -123,14 +130,14 @@ it("runs one Claude Code process for a whole chat, with Zhinü's tools and its i
 
 it("picks up the same Claude Code conversation after a reconnect (server restart, page reload) and after an idle stop", async () => {
   const before = starts().length;
-  const a = await connectSession(url, { kind: "human", id: "Ben" }, WebSocket as never);
+  const a = await saysOk(await connectSession(url, { kind: "human", id: "Ben" }, WebSocket as never), { rules: false });
   await a.call("cell.open", { id: "fixture/rc_filter" });
   await ask(a, "hello again");
   const pid = starts().at(-1)!.pid;
   a.close(); // the connection goes: its conversation and process with it
   await until(() => !alive(pid));
 
-  const b = await connectSession(url, { kind: "human", id: "Ben" }, WebSocket as never);
+  const b = await saysOk(await connectSession(url, { kind: "human", id: "Ben" }, WebSocket as never), { rules: false });
   await b.call("cell.open", { id: "fixture/rc_filter" });
   process.env.ZHINU_CLAUDE_IDLE_MS = "300";
   await ask(b, "still there?");

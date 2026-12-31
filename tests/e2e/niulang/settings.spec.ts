@@ -23,7 +23,7 @@ test("Niulang Settings: add-ons all on, one off and on again; sections, search, 
     await expect(page.locator(".bar .brand").first()).toContainText("Niulang");
     await page.getByRole("button", { name: "Settings", exact: true }).click();
     const panel = page.getByLabel("Niulang settings", { exact: true });
-    await expect(panel.getByRole("tab")).toHaveText([/^Add-ons/, /^Agents ask/, "Chat and models", "Agents", "Hotkeys", "Display", "Companion", "Knowledge base", "People and devices", "Session map", "Usage", "About"]);
+    await expect(panel.getByRole("tab")).toHaveText([/^Add-ons/, /^Agents ask/, "Chat and models", "Agents", "Hotkeys", "Display", "Companion", "Knowledge base", "Your account", "People and devices", "Session map", "Usage", "About"]);
 
     // Niulang's add-ons first, all on; Zhinü's beside them; the planned ones named, nothing to turn on.
     const mine = panel.getByRole("region", { name: "Niulang's add-ons" });
@@ -32,8 +32,8 @@ test("Niulang Settings: add-ons all on, one off and on again; sections, search, 
     await expect(link).toHaveAttribute("aria-pressed", "true");
     await expect(mine.getByLabel("Planned add-ons")).toContainText("mesh");
     await expect(panel.getByRole("region", { name: "Zhinü's add-ons" }).getByRole("button", { name: /^Companion: on$/ })).toBeVisible();
-    // Niulang can't be turned off while one of its own add-ons needs it.
-    await expect(mine.getByRole("button", { name: "Niulang (mechanical): on" })).toBeDisabled();
+    // Niulang can be turned off while one of its own add-ons is on: that one goes off with it (modules.test.ts).
+    await expect(mine.getByRole("button", { name: "Niulang (mechanical): on" })).toBeEnabled();
 
     // Off: the fit check goes (its tool too); on again: back.
     await link.click();

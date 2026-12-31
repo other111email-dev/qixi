@@ -15,7 +15,7 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { applyTransform, type Point, type Rotation, symbolTransform } from "../../packages/core/src/index.ts";
+import { ESP32CAM_PINS, applyTransform, PLUGGED_BOARDS, type Point, type Rotation, symbolTransform } from "../../packages/core/src/index.ts";
 import { A, L, type SList, S, atom, child, children, parseSExpr, printSExpr } from "../../packages/kicad-io/src/index.ts";
 import { parseSheet } from "../../packages/kicad-io/src/schematic.ts";
 
@@ -30,7 +30,27 @@ const uuid = (seed: string) => {
 
 // ---------- Library symbols ----------
 const libCache = new Map<string, SList>();
+/** The two ESP32 boards, which KiCad's libraries don't have: a plain box with the board's pins, half of them left, half right. */
+const ESP32_BOARDS: Record<string, { about: string; pins: string[] }> = {
+  "Qixi:ESP32-DevKitC-V4": { about: "Espressif's development board with an ESP32-WROOM-32E module", pins: PLUGGED_BOARDS["esp32-devkitc-v4"].pins.map((p) => p.names[0]!) },
+  "Qixi:ESP32-CAM": { about: "AI-Thinker's board with an ESP32, a camera and PSRAM", pins: ESP32CAM_PINS.map((p) => p.name) },
+};
+function esp32Board(libId: string): SList {
+  const { about, pins } = ESP32_BOARDS[libId]!, half = pins.length / 2, top = Number(((half - 1) * 1.27).toFixed(2)), edge = Number((top + 2.54).toFixed(2));
+  const effects = () => L("effects", L("font", L("size", 1.27, 1.27)));
+  const text = (key: string, value: string, y: number, hide = false) => L("property", S(key), S(value), L("at", 0, y, 0), hide ? L("effects", L("font", L("size", 1.27, 1.27)), L("hide", "yes")) : effects());
+  const name = libId.split(":")[1]!;
+  return L("symbol", S(libId), L("exclude_from_sim", "no"), L("in_bom", "yes"), L("on_board", "yes"),
+    text("Reference", "A", edge + 2.54), text("Value", name, -edge - 2.54), text("Footprint", "", 0, true), text("Datasheet", "", 0, true), text("Description", about, 0, true),
+    L("symbol", S(`${name}_0_1`), L("rectangle", L("start", -10.16, edge), L("end", 10.16, -edge), L("stroke", L("width", 0.254), L("type", "default")), L("fill", L("type", "background")))),
+    L("symbol", S(`${name}_1_1`), ...pins.map((pin, i) => {
+      const right = i >= half, y = Number((top - (i % half) * 2.54).toFixed(2));
+      return L("pin", "passive", "line", L("at", right ? 15.24 : -15.24, y, right ? 180 : 0), L("length", 5.08), L("name", S(pin), effects()), L("number", S(String(i + 1)), effects()));
+    })));
+}
+
 function libSymbol(libId: string): SList {
+  if (ESP32_BOARDS[libId]) return esp32Board(libId);
   const [lib, name] = libId.split(":") as [string, string];
   if (!libCache.has(lib)) libCache.set(lib, parseSExpr(readFileSync(join(LIBDIR, `${lib}.kicad_sym`), "utf8")));
   const sym = children(libCache.get(lib)!, "symbol").find((s) => atom(s) === name);
@@ -60,6 +80,8 @@ interface Part {
   rot?: Rotation;
   mirror?: "x" | "y";
   unit?: number;
+  /** Where its reference and value stand, from `at` (default 3 above and 3 below). */
+  text?: { ref: [number, number]; value: [number, number] };
   /** Extra (hidden) fields, e.g. the Sim.* simulation fields. */
   fields?: Record<string, string>;
 }
@@ -69,10 +91,11 @@ interface SheetDesc {
   file: string;
   parts: Part[];
   /** Power symbols placed directly on a point, e.g. ["power:GND", "C1.2"]. */
-  power?: [string, Where][];
+  power?: [string, Where, valueAbove?: number][];
   /** Wires between points; non-aligned endpoints get an L-shaped route (horizontal first). */
   wires?: [Where, Where][];
-  labels?: { kind: "label" | "global_label" | "hierarchical_label"; text: string; at: Where }[];
+  /** `stub`: a wire this long (x) from the point first, the label on its left end: a label on a bare pin joins, but its net can't be clicked. */
+  labels?: { kind: "label" | "global_label" | "hierarchical_label"; text: string; at: Where; stub?: number }[];
   junctions?: Where[];
   noConnects?: Where[];
   /** Bus wire segments (straight). */
@@ -129,8 +152,8 @@ function build(f: Fixture) {
           L("unit", unit),
           L("exclude_from_sim", "no"), L("in_bom", isPower ? "no" : "yes"), L("on_board", isPower ? "no" : "yes"), L("dnp", "no"),
           L("uuid", S(id)),
-          L("property", S("Reference"), S(p.ref), L("at", p.at[0], p.at[1] - 3, 0), L("effects", L("font", L("size", 1.27, 1.27)), isPower ? L("hide", "yes") : undefined)),
-          L("property", S("Value"), S(p.value), L("at", p.at[0], p.at[1] + 3, 0), L("effects", L("font", L("size", 1.27, 1.27)))),
+          L("property", S("Reference"), S(p.ref), L("at", p.at[0] + (p.text?.ref[0] ?? 0), p.at[1] + (p.text?.ref[1] ?? -3), p.text && rot % 180 ? 90 : 0), L("effects", L("font", L("size", 1.27, 1.27)), isPower ? L("hide", "yes") : undefined)),
+          L("property", S("Value"), S(p.value), L("at", p.at[0] + (p.text?.value[0] ?? 0), p.at[1] + (p.text?.value[1] ?? 3), p.text && rot % 180 ? 90 : 0), L("effects", L("font", L("size", 1.27, 1.27)))),
           L("property", S("Footprint"), S(""), L("at", p.at[0], p.at[1], 0), L("effects", L("font", L("size", 1.27, 1.27)), L("hide", "yes"))),
           L("property", S("Datasheet"), S(""), L("at", p.at[0], p.at[1], 0), L("effects", L("font", L("size", 1.27, 1.27)), L("hide", "yes"))),
           ...Object.entries(p.fields ?? {}).map(([k, v]) => L("property", S(k), S(v), L("at", p.at[0], p.at[1], 0), L("effects", L("font", L("size", 1.27, 1.27)), L("hide", "yes")))),
@@ -147,10 +170,10 @@ function build(f: Fixture) {
       if (!p) throw new Error(`${f.name}/${sheet.file}: unknown pin ${w}`);
       return p;
     };
-    for (const [lib, w] of sheet.power ?? []) {
+    for (const [lib, w, above] of sheet.power ?? []) {
       const p = pt(w);
       pwr++;
-      placeSymbol({ ref: `#PWR0${pwr}${sheet === root ? "" : "1"}`, lib, value: lib.split(":")[1]!, at: [p.x, p.y], rot: lib.endsWith("GND") ? 0 : 0 }, true);
+      placeSymbol({ ref: `#PWR0${pwr}${sheet === root ? "" : "1"}`, lib, value: lib.split(":")[1]!, at: [p.x, p.y], rot: lib.endsWith("GND") ? 0 : 0, ...(above ? { text: { ref: [0, 3], value: [0, -above] } } : {}) }, true);
     }
     const wire = (a: Point, b: Point, seed: string) =>
       L("wire", L("pts", L("xy", a.x, a.y), L("xy", b.x, b.y)), L("stroke", L("width", 0), L("type", "default")), L("uuid", S(uuid(seed))));
@@ -181,7 +204,8 @@ function build(f: Fixture) {
       items.push(L("bus_entry", L("at", a.x, a.y), L("size", e.size[0], e.size[1]), L("stroke", L("width", 0), L("type", "default")), L("uuid", S(uuid(`${f.name}/${sheet.file}/bus_entry/${i}`)))));
     });
     for (const [i, l] of (sheet.labels ?? []).entries()) {
-      const p = pt(l.at);
+      const at = pt(l.at), p = l.stub ? { x: Math.min(at.x, at.x + l.stub), y: at.y } : at;
+      if (l.stub) items.push(wire(at, { x: at.x + l.stub, y: at.y }, `${f.name}/${sheet.file}/stub/${i}`));
       items.push(L(l.kind, S(l.text),
         l.kind !== "label" ? L("shape", "bidirectional") : undefined,
         L("at", p.x, p.y, 0), L("effects", L("font", L("size", 1.27, 1.27)), L("justify", "left", "bottom")),
@@ -473,6 +497,468 @@ const fixtures: Fixture[] = [
       power: [["power:GND", "V1.2"], ["power:GND", "C1.2"]],
     }],
     expected: [["V1.1", "R1.1"], ["R1.2", "C1.1"], ["V1.2", "C1.2"]],
+  },
+  {
+    name: "sim_uno",
+    description: "Simulation with firmware (D0526): an Arduino Uno whose D9 feeds a 10k/100n filter read back on A0, a button on D2 whose contact is R2, and an LED on D8 with no resistor. Which sketch runs is up to the test (fixtures/firmware). D1's diode numbers are made up for the test: about 2 V at 20 mA.",
+    sheets: [{
+      file: "sim_uno.kicad_sch",
+      parts: [
+        { ref: "A1", lib: "MCU_Module:Arduino_UNO_R3", value: "Arduino_UNO_R3", at: [127, 101.6] },
+        { ref: "R1", lib: "Device:R", value: "10k", at: [177.8, 76.2], rot: 90 },
+        { ref: "C1", lib: "Device:C", value: "100n", at: [190.5, 88.9] },
+        { ref: "R2", lib: "Device:R", value: "100", at: [76.2, 88.9] },
+        { ref: "D1", lib: "Device:LED", value: "LED", at: [76.2, 127], rot: 90, fields: { "Sim.Device": "D", "Sim.Type": "", "Sim.Pins": "1=K 2=A", "Sim.Params": "is=1e-20 n=1.85 rs=1" } },
+      ],
+      wires: [["R1.2", "C1.1"]],
+      labels: [
+        { kind: "label", text: "PWM", at: "A1.24" }, { kind: "label", text: "PWM", at: "R1.1" },
+        { kind: "label", text: "FILT", at: "A1.9" }, { kind: "label", text: "FILT", at: "C1.1" },
+        { kind: "label", text: "BTN", at: "A1.17" }, { kind: "label", text: "BTN", at: "R2.1" },
+        { kind: "label", text: "LED", at: "A1.23" }, { kind: "label", text: "LED", at: "D1.2" },
+      ],
+      power: [["power:GND", "A1.7"], ["power:GND", "C1.2"], ["power:GND", "R2.2"], ["power:GND", "D1.1"]],
+    }],
+    expected: [["A1.24", "R1.1"], ["A1.9", "R1.2", "C1.1"], ["A1.17", "R2.1"], ["A1.23", "D1.2"], ["A1.7", "C1.2", "R2.2", "D1.1"]],
+  },
+  {
+    name: "blink",
+    description: "The first guided project (batch 48, D0540): an Arduino Uno blinks an LED. D9 drives D1 through R1 (220 Ω). The sketch is fixtures/firmware/blink.ino. D1's diode numbers are made up for the example (about 1.8 V at 14 mA, like a red LED), not a real part's.",
+    sheets: [{
+      file: "blink.kicad_sch",
+      parts: [
+        { ref: "A1", lib: "MCU_Module:Arduino_UNO_R3", value: "Arduino_UNO_R3", at: [127, 101.6], mirror: "y", text: { ref: [-12.7, 27.94], value: [17.78, 27.94] } },
+        { ref: "R1", lib: "Device:R", value: "220", at: [165.1, 109.22], rot: 90, text: { ref: [0, -2.54], value: [0, 2.54] } },
+        { ref: "D1", lib: "Device:LED", value: "LED", at: [181.61, 113.03], rot: 90, text: { ref: [5.08, -1.27], value: [5.08, 1.27] }, fields: { "Sim.Device": "D", "Sim.Type": "", "Sim.Pins": "1=K 2=A", "Sim.Params": "is=1e-18 n=1.9 rs=2" } },
+      ],
+      wires: [
+        ["A1.24", "R1.1"], ["R1.2", "D1.2"],
+        ["A1.29", [129.54, 132.08]], ["A1.6", [127, 132.08]], ["A1.7", [124.46, 132.08]],
+        [[129.54, 132.08], [127, 132.08]], [[127, 132.08], [124.46, 132.08]], [[127, 132.08], [127, 134.62]],
+        ["D1.1", [181.61, 119.38]],
+      ],
+      junctions: [[127, 132.08]],
+      noConnects: [2, 3, 4, 5, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 25, 26, 27, 28, 30, 31, 32].map((n) => `A1.${n}`),
+      labels: [{ kind: "label", text: "BLINK", at: [147.32, 109.22] }, { kind: "label", text: "LED_A", at: [171.45, 109.22] }],
+      power: [["power:GND", [127, 134.62]], ["power:GND", [181.61, 119.38]], ["power:PWR_FLAG", [124.46, 132.08], 3.81]],
+    }],
+    expected: [["A1.24", "R1.1"], ["R1.2", "D1.2"], ["A1.6", "A1.7", "A1.29", "D1.1"]],
+  },
+  {
+    name: "knob_dimmer",
+    description: "The live run's example (batch 45, D0528): a knob dims an LED through an Arduino Uno. RV1's wiper goes to A0; D9 drives the LED D1 through R2 (220 Ω) and a 1k/10µ filter (R1, C1) whose output is FILT, 5 V times the duty. The sketch is fixtures/firmware/knob-dimmer.ino. RV1's pin 1 is at GND, so turning it clockwise (towards pin 3) makes the LED brighter. D1's diode numbers are made up for the example (about 1.8 V at 14 mA, like a red LED), not a real part's.",
+    sheets: [{
+      file: "knob_dimmer.kicad_sch",
+      parts: [
+        { ref: "A1", lib: "MCU_Module:Arduino_UNO_R3", value: "Arduino_UNO_R3", at: [127, 101.6], mirror: "y", text: { ref: [-12.7, 27.94], value: [17.78, 27.94] } },
+        { ref: "RV1", lib: "Device:R_Potentiometer", value: "10k", at: [86.36, 101.6], mirror: "x", text: { ref: [-5.08, -1.27], value: [-5.08, 1.27] }, fields: { "Zhinu.Sim.StandIn": "pot", "Zhinu.Sim.Params": "r=10k position=0.2" } },
+        { ref: "R1", lib: "Device:R", value: "1k", at: [165.1, 109.22], rot: 90, text: { ref: [0, -2.54], value: [0, 2.54] } },
+        { ref: "C1", lib: "Device:C", value: "10u", at: [181.61, 113.03], text: { ref: [5.08, -1.27], value: [5.08, 1.27] } },
+        { ref: "R2", lib: "Device:R", value: "220", at: [165.1, 134.62], rot: 90, text: { ref: [0, -2.54], value: [0, 2.54] } },
+        { ref: "D1", lib: "Device:LED", value: "LED", at: [181.61, 138.43], rot: 90, text: { ref: [5.08, -1.27], value: [5.08, 1.27] }, fields: { "Sim.Device": "D", "Sim.Type": "", "Sim.Pins": "1=K 2=A", "Sim.Params": "is=1e-18 n=1.9 rs=2" } },
+      ],
+      wires: [
+        ["RV1.2", "A1.9"],
+        ["A1.24", [152.4, 109.22]], [[152.4, 109.22], "R1.1"], [[152.4, 109.22], [152.4, 134.62]], [[152.4, 134.62], "R2.1"],
+        ["R1.2", "C1.1"], ["R2.2", "D1.2"],
+        // The Uno's three GND pins are one on the board; power symbols stand off their pins, so each net can be clicked.
+        ["A1.29", [129.54, 132.08]], ["A1.6", [127, 132.08]], ["A1.7", [124.46, 132.08]],
+        [[129.54, 132.08], [127, 132.08]], [[127, 132.08], [124.46, 132.08]], [[127, 132.08], [127, 134.62]],
+        ["RV1.3", [86.36, 95.25]], ["RV1.1", [86.36, 107.95]], ["A1.5", [121.92, 73.66]], ["C1.2", [181.61, 119.38]], ["D1.1", [181.61, 144.78]],
+      ],
+      junctions: [[152.4, 109.22], [127, 132.08]],
+      // Every pin the example doesn't use. D7 is one of them on purpose: the sketch sets it, and the pin check says so.
+      noConnects: [2, 3, 4, 8, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 25, 26, 27, 28, 30, 31, 32].map((n) => `A1.${n}`),
+      labels: [
+        { kind: "label", text: "KNOB", at: [96.52, 101.6] }, { kind: "label", text: "PWM", at: [143.51, 109.22] },
+        { kind: "label", text: "FILT", at: [172.72, 109.22] }, { kind: "label", text: "LED_A", at: [171.45, 134.62] },
+      ],
+      power: [["power:+5V", [86.36, 95.25], 3.81], ["power:GND", [86.36, 107.95]], ["power:+5V", [121.92, 73.66], 3.81], ["power:GND", [127, 134.62]], ["power:GND", [181.61, 119.38]], ["power:GND", [181.61, 144.78]], ["power:PWR_FLAG", [124.46, 132.08], 3.81]],
+    }],
+    expected: [["RV1.2", "A1.9"], ["A1.24", "R1.1", "R2.1"], ["R1.2", "C1.1"], ["R2.2", "D1.2"], ["RV1.3", "A1.5"], ["RV1.1", "A1.6", "A1.7", "A1.29", "C1.2", "D1.1"]],
+  },
+  {
+    name: "nano_knob",
+    description: "An Arduino Nano on a breadboard (batch 46 item 5): a knob on A6, which only the Nano's analog converter reaches, dims an LED on D9 through a 220 Ω resistor. The sketch is fixtures/firmware/nano-knob.ino.",
+    sheets: [{
+      file: "nano_knob.kicad_sch",
+      parts: [
+        { ref: "A1", lib: "MCU_Module:Arduino_Nano_v2.x", value: "Arduino_Nano_v2.x", at: [127, 101.6], mirror: "y", text: { ref: [-12.7, 27.94], value: [17.78, 27.94] } },
+        { ref: "RV1", lib: "Device:R_Potentiometer", value: "10k", at: [86.36, 116.84], mirror: "x", text: { ref: [-5.08, -1.27], value: [-5.08, 1.27] }, fields: { "Zhinu.Sim.StandIn": "pot", "Zhinu.Sim.Params": "r=10k position=0.2" } },
+        { ref: "R1", lib: "Device:R", value: "220", at: [165.1, 109.22], rot: 90, text: { ref: [0, -2.54], value: [0, 2.54] } },
+        { ref: "D1", lib: "Device:LED", value: "LED", at: [181.61, 113.03], rot: 90, text: { ref: [5.08, -1.27], value: [5.08, 1.27] }, fields: { "Sim.Device": "D", "Sim.Type": "", "Sim.Pins": "1=K 2=A", "Sim.Params": "is=1e-18 n=1.9 rs=2" } },
+      ],
+      wires: [
+        ["RV1.2", "A1.25"], ["A1.12", "R1.1"], ["R1.2", "D1.2"],
+        ["A1.4", [127, 132.08]], ["A1.29", [124.46, 132.08]], [[127, 132.08], [124.46, 132.08]], [[127, 132.08], [127, 134.62]],
+        ["RV1.3", [86.36, 110.49]], ["RV1.1", [86.36, 123.19]], ["A1.27", [121.92, 73.66]], ["D1.1", [181.61, 119.38]],
+      ],
+      junctions: [[127, 132.08]],
+      noConnects: [1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 26, 28, 30].map((n) => `A1.${n}`),
+      labels: [{ kind: "label", text: "KNOB", at: [96.52, 116.84] }, { kind: "label", text: "PWM", at: [152.4, 109.22] }],
+      power: [["power:+5V", [86.36, 110.49], 3.81], ["power:GND", [86.36, 123.19]], ["power:+5V", [121.92, 73.66], 3.81], ["power:GND", [127, 134.62]], ["power:GND", [181.61, 119.38]], ["power:PWR_FLAG", [124.46, 132.08], 3.81]],
+    }],
+    expected: [["RV1.2", "A1.25"], ["A1.12", "R1.1"], ["R1.2", "D1.2"], ["RV1.3", "A1.27"], ["RV1.1", "A1.4", "A1.29", "D1.1"]],
+  },
+  {
+    name: "pico_button",
+    description: "A Raspberry Pi Pico on a breadboard (batch 46 item 5): a push button from GP2 to ground, an LED on GP16 through a 330 Ω resistor. The live run plays programs built elsewhere on it (D0538): fixtures/firmware/pico/blink.uf2 and knob.uf2.",
+    sheets: [{
+      file: "pico_button.kicad_sch",
+      parts: [
+        { ref: "A1", lib: "MCU_Module:RaspberryPi_Pico", value: "RaspberryPi_Pico", at: [127, 101.6], text: { ref: [-17.78, 38.1], value: [-17.78, 40.64] } },
+        { ref: "SW1", lib: "Switch:SW_Push", value: "SW_Push", at: [81.28, 91.44] },
+        { ref: "R1", lib: "Device:R", value: "330", at: [165.1, 88.9], rot: 90, text: { ref: [0, -2.54], value: [0, 2.54] } },
+        { ref: "D1", lib: "Device:LED", value: "LED", at: [181.61, 92.71], rot: 90, text: { ref: [5.08, -1.27], value: [5.08, 1.27] } },
+      ],
+      wires: [["SW1.2", "A1.4"], ["SW1.1", [76.2, 99.06]], ["A1.21", "R1.1"], ["R1.2", "D1.2"], ["D1.1", [181.61, 99.06]], ["A1.3", [127, 142.24]]],
+      noConnects: [1, 2, 5, 6, 7, 9, 10, 11, 12, 14, 15, 16, 17, 19, 20, 22, 24, 25, 26, 27, 29, 30, 31, 32, 33, 34, 35, 36, 37, 39, 40].map((n) => `A1.${n}`),
+      labels: [{ kind: "label", text: "BUTTON", at: [93.98, 91.44] }, { kind: "label", text: "LED", at: [154.94, 88.9] }],
+      power: [["power:GND", [76.2, 99.06]], ["power:GND", [181.61, 99.06]], ["power:GND", [127, 142.24]]],
+    }],
+    expected: [["SW1.2", "A1.4"], ["A1.21", "R1.1"], ["R1.2", "D1.2"], ["SW1.1", "D1.1", ...[3, 8, 13, 18, 23, 28, 38].map((n) => `A1.${n}`)]],
+  },
+  {
+    name: "esp32_board",
+    description: "An ESP32-DevKitC V4 (batch 53, Q0114): an LED on IO4 through 330 Ω, a push button from IO23 to ground, a knob between 3.3 V and ground on IO34, and a hobby servo on IO18. The live run plays the sketches esp32-blink, esp32-knob and esp32-servo of fixtures/firmware on it. The servo's figures are those of knob_servo.",
+    sheets: [{
+      file: "esp32_board.kicad_sch",
+      parts: [
+        { ref: "A1", lib: "Qixi:ESP32-DevKitC-V4", value: "ESP32-DevKitC-V4", at: [127, 101.6], text: { ref: [0, -27.94], value: [0, 27.94] } },
+        { ref: "RV1", lib: "Device:R_Potentiometer", value: "10k", at: [86.36, 88.9], mirror: "x", text: { ref: [-5.08, -1.27], value: [-5.08, 1.27] }, fields: { "Zhinu.Sim.StandIn": "pot", "Zhinu.Sim.Params": "r=10k position=0.5" } },
+        { ref: "SW1", lib: "Switch:SW_Push", value: "SW_Push", at: [167.64, 81.28] },
+        { ref: "M1", lib: "Motor:Motor_Servo", value: "Servo", at: [180.34, 101.6], text: { ref: [7.62, -8.89], value: [7.62, 7.62] }, fields: { "Sim.Enable": "0", "Zhinu.Sim.Params": "pulse=620u:2420u angle=0:180 accept=500u:2530u limits=-10:190 speed=4.8:0.23,6:0.19 supply=4:6 rest=20m moving=100m", "Zhinu.Sim.Source": "Parallax Standard Servo (#900-00005) guide v3.0, 8/10/2022, pages 1, 3 and 4 (currents at 6 V, without load)" } },
+        { ref: "R1", lib: "Device:R", value: "330", at: [165.1, 119.38], rot: 90, text: { ref: [0, -2.54], value: [0, 2.54] } },
+        { ref: "D1", lib: "Device:LED", value: "LED", at: [181.61, 123.19], rot: 90, text: { ref: [5.08, -1.27], value: [5.08, 1.27] } },
+      ],
+      wires: [
+        ["RV1.2", "A1.5"], ["A1.1", [106.68, 78.74]], [[106.68, 78.74], [106.68, 73.66]], ["A1.19", [106.68, 124.46]], [[106.68, 124.46], [106.68, 120.65]], ["A1.14", [104.14, 111.76]], [[104.14, 111.76], [104.14, 114.3]],
+        ["A1.21", "SW1.1"], ["SW1.2", [172.72, 86.36]],
+        ["A1.28", "M1.1"], ["M1.2", [165.1, 101.6]], [[165.1, 101.6], [165.1, 95.25]], ["M1.3", [168.91, 104.14]], [[168.91, 104.14], [168.91, 106.68]],
+        ["A1.32", [149.86, 109.22]], [[149.86, 109.22], [149.86, 119.38]], [[149.86, 119.38], "R1.1"], ["R1.2", "D1.2"], ["D1.1", [181.61, 129.54]],
+      ],
+      noConnects: [2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 15, 16, 17, 18, 20, 22, 23, 24, 25, 26, 27, 29, 30, 31, 33, 34, 35, 36, 37, 38].map((n) => `A1.${n}`),
+      labels: [{ kind: "label", text: "KNOB", at: [96.52, 88.9] }, { kind: "label", text: "BUTTON", at: [149.86, 81.28] }, { kind: "label", text: "SERVO", at: [149.86, 99.06] }, { kind: "label", text: "LED", at: [152.4, 119.38] }],
+      power: [["power:+3V3", [86.36, 85.09]], ["power:GND", [86.36, 92.71]], ["power:+3V3", [106.68, 73.66]], ["power:+5V", [106.68, 120.65]], ["power:GND", [104.14, 114.3]], ["power:GND", [172.72, 86.36]], ["power:+5V", [165.1, 95.25]], ["power:GND", [168.91, 106.68]], ["power:GND", [181.61, 129.54]]],
+    }],
+    expected: [["RV1.2", "A1.5"], ["RV1.3", "A1.1"], ["A1.19", "M1.2"], ["A1.21", "SW1.1"], ["A1.28", "M1.1"], ["A1.32", "R1.1"], ["R1.2", "D1.2"], ["RV1.1", "A1.14", "SW1.2", "M1.3", "D1.1"]],
+  },
+  {
+    name: "esp32cam_drive",
+    description: "An AI-Thinker ESP32-CAM (batch 58, Q0160) with the four lines of a toy car's motor driver, each with 10 kΩ to ground in place of the driver: AIN1 on IO14, AIN2 on IO15, BIN1 on IO13, BIN2 on IO12. The live run plays the sketch esp32cam-car on it.",
+    sheets: [{
+      file: "esp32cam_drive.kicad_sch",
+      parts: [
+        { ref: "A1", lib: "Qixi:ESP32-CAM", value: "ESP32-CAM", at: [127, 101.6], text: { ref: [0, -13.97], value: [0, 13.97] } },
+        { ref: "C1", lib: "Device:C", value: "100n", at: [76.2, 95.25] },
+        { ref: "R1", lib: "Device:R", value: "10k", at: [76.2, 137.16], text: { ref: [3.81, -1.27], value: [3.81, 1.27] } },
+        { ref: "R2", lib: "Device:R", value: "10k", at: [88.9, 137.16], text: { ref: [3.81, -1.27], value: [3.81, 1.27] } },
+        { ref: "R3", lib: "Device:R", value: "10k", at: [101.6, 137.16], text: { ref: [3.81, -1.27], value: [3.81, 1.27] } },
+        { ref: "R4", lib: "Device:R", value: "10k", at: [114.3, 137.16], text: { ref: [3.81, -1.27], value: [3.81, 1.27] } },
+      ],
+      wires: [["A1.1", [106.68, 92.71]], [[106.68, 92.71], [106.68, 88.9]], ["A1.2", [104.14, 95.25]], [[104.14, 95.25], [101.6, 95.25]], [[101.6, 95.25], [101.6, 88.9]], [[101.6, 88.9], [93.98, 88.9]], [[93.98, 88.9], [93.98, 91.44]], ["A1.3", [99.06, 97.79]], ["A1.4", [99.06, 100.33]], ["A1.5", [99.06, 102.87]], ["A1.6", [99.06, 105.41]], ["R1.1", [76.2, 125.73]], ["R2.1", [88.9, 125.73]], ["R3.1", [101.6, 125.73]], ["R4.1", [114.3, 125.73]], ["A1.12", [149.86, 100.33]], [[149.86, 100.33], [149.86, 110.49]], ["A1.16", [149.86, 110.49]], [[149.86, 110.49], [149.86, 113.03]]],
+      junctions: [[149.86, 110.49]],
+      noConnects: [7, 8, 9, 10, 11, 13, 14, 15].map((n) => `A1.${n}`),
+      labels: [{ kind: "label", text: "AIN1", at: [99.06, 105.41] }, { kind: "label", text: "AIN1", at: [76.2, 125.73] }, { kind: "label", text: "AIN2", at: [99.06, 102.87] }, { kind: "label", text: "AIN2", at: [88.9, 125.73] }, { kind: "label", text: "BIN1", at: [99.06, 100.33] }, { kind: "label", text: "BIN1", at: [101.6, 125.73] }, { kind: "label", text: "BIN2", at: [99.06, 97.79] }, { kind: "label", text: "BIN2", at: [114.3, 125.73] }],
+      power: [["power:+5V", [106.68, 88.9]], ["power:+5V", "C1.1"], ["power:GND", "C1.2"], ["power:GND", [93.98, 91.44]], ["power:GND", [149.86, 113.03]], ["power:GND", "R1.2"], ["power:GND", "R2.2"], ["power:GND", "R3.2"], ["power:GND", "R4.2"]],
+    }],
+    expected: [["A1.6", "R1.1"], ["A1.5", "R2.1"], ["A1.4", "R3.1"], ["A1.3", "R4.1"], ["A1.1", "C1.1"], ["A1.2", "A1.12", "A1.16", "C1.2", "R1.2", "R2.2", "R3.2", "R4.2"]],
+  },
+  {
+    name: "knob_servo",
+    description: "The live run's second example (batch 46, D0532, D0533): a knob turns a hobby servo's arm through an Arduino Uno, and a buzzer plays a note that goes up with the angle. RV1's wiper goes to A0, D9 drives the servo M1's signal pin, D8 the buzzer BZ1. The sketch is fixtures/firmware/knob-servo.ino. M1's figures (pulse, angle, speed, supply, current) are those of the data sheet named in its Zhinu.Sim.Source. Neither M1 nor BZ1 has a SPICE model, so a full SPICE run leaves both out (Sim.Enable 0).",
+    sheets: [{
+      file: "knob_servo.kicad_sch",
+      parts: [
+        { ref: "A1", lib: "MCU_Module:Arduino_UNO_R3", value: "Arduino_UNO_R3", at: [127, 101.6], mirror: "y", text: { ref: [-12.7, 27.94], value: [17.78, 27.94] } },
+        { ref: "RV1", lib: "Device:R_Potentiometer", value: "10k", at: [86.36, 101.6], mirror: "x", text: { ref: [-5.08, -1.27], value: [-5.08, 1.27] }, fields: { "Zhinu.Sim.StandIn": "pot", "Zhinu.Sim.Params": "r=10k position=0.5" } },
+        { ref: "M1", lib: "Motor:Motor_Servo", value: "Servo", at: [180.34, 111.76], text: { ref: [7.62, -8.89], value: [7.62, 7.62] }, fields: { "Sim.Enable": "0", "Zhinu.Sim.Params": "pulse=620u:2420u angle=0:180 accept=500u:2530u limits=-10:190 speed=4.8:0.23,6:0.19 supply=4:6 rest=20m moving=100m", "Zhinu.Sim.Source": "Parallax Standard Servo (#900-00005) guide v3.0, 8/10/2022, pages 1, 3 and 4 (currents at 6 V, without load)" } },
+        { ref: "BZ1", lib: "Device:Buzzer", value: "Buzzer", at: [180.34, 86.36], text: { ref: [6.35, -1.27], value: [6.35, 1.27] }, fields: { "Sim.Enable": "0" } },
+      ],
+      wires: [
+        ["RV1.2", "A1.9"],
+        ["A1.24", "M1.1"],
+        ["M1.2", [165.1, 111.76]], [[165.1, 111.76], [165.1, 100.33]], ["M1.3", [168.91, 114.3]], [[168.91, 114.3], [168.91, 119.38]],
+        ["A1.23", [149.86, 106.68]], [[149.86, 106.68], [149.86, 83.82]], [[149.86, 83.82], "BZ1.1"], ["BZ1.2", [172.72, 88.9]], [[172.72, 88.9], [172.72, 92.71]],
+        ["A1.29", [129.54, 132.08]], ["A1.6", [127, 132.08]], ["A1.7", [124.46, 132.08]],
+        [[129.54, 132.08], [127, 132.08]], [[127, 132.08], [124.46, 132.08]], [[127, 132.08], [127, 134.62]],
+        ["RV1.3", [86.36, 95.25]], ["RV1.1", [86.36, 107.95]], ["A1.5", [121.92, 73.66]],
+      ],
+      junctions: [[127, 132.08]],
+      noConnects: [1, 2, 3, 4, 8, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 25, 26, 27, 28, 30, 31, 32].map((n) => `A1.${n}`),
+      labels: [
+        { kind: "label", text: "KNOB", at: [96.52, 101.6] }, { kind: "label", text: "SERVO", at: [152.4, 109.22] }, { kind: "label", text: "TONE", at: [158.75, 83.82] },
+      ],
+      power: [["power:+5V", [86.36, 95.25], 3.81], ["power:GND", [86.36, 107.95]], ["power:+5V", [121.92, 73.66], 3.81], ["power:GND", [127, 134.62]], ["power:+5V", [165.1, 100.33], 3.81], ["power:GND", [168.91, 119.38]], ["power:GND", [172.72, 92.71]], ["power:PWR_FLAG", [124.46, 132.08], 3.81]],
+    }],
+    expected: [["RV1.2", "A1.9"], ["A1.24", "M1.1"], ["A1.23", "BZ1.1"], ["RV1.3", "A1.5", "M1.2"], ["RV1.1", "A1.6", "A1.7", "A1.29", "M1.3", "BZ1.2"]],
+  },
+  {
+    name: "uno_tmp36",
+    description: "A temperature sensor in the live run (batch 48, D0539): a TMP36 in its TO-92 package, drawn with KiCad's LM35-LP symbol, which has the same three pins, on an Arduino Uno's A0. The sketch is fixtures/firmware/tmp36.ino. It has no SPICE model (Sim.Enable 0).",
+    sheets: [{
+      file: "uno_tmp36.kicad_sch",
+      parts: [
+        { ref: "A1", lib: "MCU_Module:Arduino_UNO_R3", value: "Arduino_UNO_R3", at: [127, 101.6], mirror: "y", text: { ref: [-12.7, 27.94], value: [17.78, 27.94] } },
+        { ref: "U1", lib: "Sensor_Temperature:LM35-LP", value: "TMP36", at: [78.74, 101.6], text: { ref: [-7.62, -6.35], value: [-7.62, 6.35] }, fields: { "Sim.Enable": "0" } },
+      ],
+      wires: [
+        ["U1.2", "A1.9"], ["U1.1", [78.74, 90.17]], ["U1.3", [78.74, 113.03]],
+        ["A1.29", [129.54, 132.08]], ["A1.6", [127, 132.08]], ["A1.7", [124.46, 132.08]],
+        [[129.54, 132.08], [127, 132.08]], [[127, 132.08], [124.46, 132.08]], [[127, 132.08], [127, 134.62]],
+        ["A1.5", [121.92, 73.66]],
+      ],
+      junctions: [[127, 132.08]],
+      noConnects: [1, 2, 3, 4, 8, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 30, 31, 32].map((n) => `A1.${n}`),
+      labels: [{ kind: "label", text: "TEMP", at: [96.52, 101.6] }],
+      power: [["power:+5V", [78.74, 90.17], 3.81], ["power:GND", [78.74, 113.03]], ["power:+5V", [121.92, 73.66], 3.81], ["power:GND", [127, 134.62]], ["power:PWR_FLAG", [124.46, 132.08], 3.81]],
+    }],
+    expected: [["U1.2", "A1.9"], ["U1.1", "A1.5"], ["U1.3", "A1.6", "A1.7", "A1.29"]],
+  },
+  {
+    name: "uno_thermostat",
+    description: "A circuit that warms its own sensor in the live run (batch 49 item 5): the resistor R1 on an Arduino Uno's D9 is the heater, the TMP36 on A0 the sensor. What carries the heat from one to the other is a part in Niulang, whose heat simulation the sensor's source names; nothing of it is in the schematic. The sketch is fixtures/firmware/thermostat.ino. The TMP36 has no SPICE model (Sim.Enable 0).",
+    sheets: [{
+      file: "uno_thermostat.kicad_sch",
+      parts: [
+        { ref: "A1", lib: "MCU_Module:Arduino_UNO_R3", value: "Arduino_UNO_R3", at: [127, 101.6], mirror: "y", text: { ref: [-12.7, 27.94], value: [17.78, 27.94] } },
+        { ref: "U1", lib: "Sensor_Temperature:LM35-LP", value: "TMP36", at: [78.74, 101.6], text: { ref: [-7.62, -6.35], value: [-7.62, 6.35] }, fields: { "Sim.Enable": "0" } },
+        { ref: "R1", lib: "Device:R", value: "270", at: [165.1, 113.03], text: { ref: [3.81, -1.27], value: [3.81, 1.27] } },
+      ],
+      wires: [
+        ["A1.24", "R1.1"], ["R1.2", [165.1, 121.92]],
+        ["U1.2", "A1.9"], ["U1.1", [78.74, 90.17]], ["U1.3", [78.74, 113.03]],
+        ["A1.29", [129.54, 132.08]], ["A1.6", [127, 132.08]], ["A1.7", [124.46, 132.08]],
+        [[129.54, 132.08], [127, 132.08]], [[127, 132.08], [124.46, 132.08]], [[127, 132.08], [127, 134.62]],
+        ["A1.5", [121.92, 73.66]],
+      ],
+      junctions: [[127, 132.08]],
+      noConnects: [1, 2, 3, 4, 8, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 25, 26, 27, 28, 30, 31, 32].map((n) => `A1.${n}`),
+      labels: [{ kind: "label", text: "TEMP", at: [96.52, 101.6] }, { kind: "label", text: "HEATER", at: [152.4, 109.22] }],
+      power: [["power:+5V", [78.74, 90.17], 3.81], ["power:GND", [78.74, 113.03]], ["power:GND", [165.1, 121.92]], ["power:+5V", [121.92, 73.66], 3.81], ["power:GND", [127, 134.62]], ["power:PWR_FLAG", [124.46, 132.08], 3.81]],
+    }],
+    expected: [["U1.2", "A1.9"], ["U1.1", "A1.5"], ["A1.24", "R1.1"], ["U1.3", "A1.6", "A1.7", "A1.29", "R1.2"]],
+  },
+  {
+    name: "uno_hcsr04",
+    description: "A distance sensor in the live run (batch 48, D0539): an HC-SR04 on an Arduino Uno, trigger on D9 and echo on D10. KiCad has no symbol for it, so it is a plain 4-pin connector with that value, its pins in the order printed on the module: Vcc, Trig, Echo, Gnd. The sketch is fixtures/firmware/hc-sr04.ino. It has no SPICE model (Sim.Enable 0).",
+    sheets: [{
+      file: "uno_hcsr04.kicad_sch",
+      parts: [
+        { ref: "A1", lib: "MCU_Module:Arduino_UNO_R3", value: "Arduino_UNO_R3", at: [127, 101.6], mirror: "y", text: { ref: [-12.7, 27.94], value: [17.78, 27.94] } },
+        { ref: "U1", lib: "Connector_Generic:Conn_01x04", value: "HC-SR04", at: [170.18, 109.22], text: { ref: [0, -5.08], value: [0, 8.89] }, fields: { "Sim.Enable": "0" } },
+      ],
+      wires: [
+        ["A1.24", "U1.2"], ["A1.25", "U1.3"], ["U1.1", [165.1, 99.06]], ["U1.4", [165.1, 121.92]],
+        ["A1.29", [129.54, 132.08]], ["A1.6", [127, 132.08]], ["A1.7", [124.46, 132.08]],
+        [[129.54, 132.08], [127, 132.08]], [[127, 132.08], [124.46, 132.08]], [[127, 132.08], [127, 134.62]],
+        ["A1.5", [121.92, 73.66]],
+      ],
+      junctions: [[127, 132.08]],
+      noConnects: [1, 2, 3, 4, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 26, 27, 28, 30, 31, 32].map((n) => `A1.${n}`),
+      labels: [{ kind: "label", text: "TRIG", at: [147.32, 109.22] }, { kind: "label", text: "ECHO", at: [147.32, 111.76] }],
+      power: [["power:+5V", [165.1, 99.06], 3.81], ["power:GND", [165.1, 121.92]], ["power:+5V", [121.92, 73.66], 3.81], ["power:GND", [127, 134.62]], ["power:PWR_FLAG", [124.46, 132.08], 3.81]],
+    }],
+    expected: [["A1.24", "U1.2"], ["A1.25", "U1.3"], ["U1.1", "A1.5"], ["U1.4", "A1.6", "A1.7", "A1.29"]],
+  },
+  {
+    name: "uno_dht22",
+    description: "A temperature and humidity sensor in the live run (batch 48, D0539): a DHT22, KiCad's AM2302, on an Arduino Uno's D2 with a 10 k pull-up R1 (chosen for the example). The sketch is fixtures/firmware/dht22.ino. The sensor has no SPICE model (Sim.Enable 0).",
+    sheets: [{
+      file: "uno_dht22.kicad_sch",
+      parts: [
+        { ref: "A1", lib: "MCU_Module:Arduino_UNO_R3", value: "Arduino_UNO_R3", at: [127, 101.6], mirror: "y", text: { ref: [-12.7, 27.94], value: [17.78, 27.94] } },
+        { ref: "U1", lib: "Sensor:AM2302", value: "DHT22", at: [180.34, 91.44], mirror: "y", text: { ref: [7.62, -6.35], value: [8.89, 6.35] }, fields: { "Sim.Enable": "0" } },
+        { ref: "R1", lib: "Device:R", value: "10k", at: [160.02, 83.82], text: { ref: [3.81, -1.27], value: [3.81, 1.27] } },
+      ],
+      wires: [
+        ["A1.17", [160.02, 91.44]], [[160.02, 91.44], "U1.2"], ["U1.1", [180.34, 78.74]], ["U1.3", [180.34, 104.14]], ["R1.1", [160.02, 76.2]], ["R1.2", [160.02, 91.44]],
+        ["A1.29", [129.54, 132.08]], ["A1.6", [127, 132.08]], ["A1.7", [124.46, 132.08]],
+        [[129.54, 132.08], [127, 132.08]], [[127, 132.08], [124.46, 132.08]], [[127, 132.08], [127, 134.62]],
+        ["A1.5", [121.92, 73.66]],
+      ],
+      junctions: [[127, 132.08], [160.02, 91.44]],
+      noConnects: [1, 2, 3, 4, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 30, 31, 32].map((n) => `A1.${n}`),
+      labels: [{ kind: "label", text: "DATA", at: [147.32, 91.44] }],
+      power: [["power:+5V", [180.34, 78.74], 3.81], ["power:+5V", [160.02, 76.2], 3.81], ["power:GND", [180.34, 104.14]], ["power:+5V", [121.92, 73.66], 3.81], ["power:GND", [127, 134.62]], ["power:PWR_FLAG", [124.46, 132.08], 3.81]],
+    }],
+    expected: [["A1.17", "U1.2", "R1.2"], ["U1.1", "R1.1", "A1.5"], ["U1.3", "U1.4", "A1.6", "A1.7", "A1.29"]],
+  },
+  {
+    name: "uno_lcd",
+    description: "A character display in the live run (batch 48, D0542): a 16x2 display DS1 on an Arduino Uno over four data lines, wired as Arduino's LiquidCrystal examples are: RS on D12, E on D11, D4 to D7 on D5, D4, D3 and D2, R/W to ground. RV1 sets the contrast, R1 (220 ohm, chosen for the example) feeds the backlight. The sketch is fixtures/firmware/lcd.ino. The display has no SPICE model (Sim.Enable 0).",
+    sheets: [{
+      file: "uno_lcd.kicad_sch",
+      parts: [
+        { ref: "A1", lib: "MCU_Module:Arduino_UNO_R3", value: "Arduino_UNO_R3", at: [88.9, 101.6], mirror: "y", text: { ref: [-12.7, 27.94], value: [17.78, 27.94] } },
+        { ref: "DS1", lib: "Display_Character:WC1602A", value: "LCD1602", at: [170.18, 101.6], text: { ref: [-7.62, -18.5], value: [8.5, 18.5] }, fields: { "Sim.Enable": "0" } },
+        { ref: "RV1", lib: "Device:R_Potentiometer", value: "10k", at: [215.9, 86.36], mirror: "y", text: { ref: [6.35, -1.27], value: [6.35, 1.27] }, fields: { "Zhinu.Sim.Params": "position=0.75" } },
+        { ref: "R1", lib: "Device:R", value: "220", at: [198.12, 78.74], text: { ref: [-4, -1.27], value: [-4, 1.27] } },
+      ],
+      wires: [
+        ["DS1.2", [170.18, 76.2]], ["DS1.1", [170.18, 127]],
+        ["R1.2", [198.12, 93.98]], [[198.12, 93.98], "DS1.15"], ["R1.1", [198.12, 71.12]],
+        ["DS1.16", [185.42, 96.52]], [[185.42, 96.52], [185.42, 127]],
+        ["DS1.5", [147.32, 88.9]], [[147.32, 88.9], [147.32, 127]],
+        ["RV1.1", [215.9, 71.12]], ["RV1.3", [215.9, 127]],
+        ["DS1.3", "RV1.2"],
+        ["A1.29", [91.44, 132.08]], ["A1.6", [88.9, 132.08]], ["A1.7", [86.36, 132.08]],
+        [[91.44, 132.08], [88.9, 132.08]], [[88.9, 132.08], [86.36, 132.08]], [[88.9, 132.08], [88.9, 134.62]],
+        ["A1.5", [83.82, 73.66]],
+      ],
+      junctions: [[88.9, 132.08]],
+      noConnects: [...[1, 2, 3, 4, 8, 9, 10, 11, 12, 13, 14, 15, 16, 21, 22, 23, 24, 25, 28, 30, 31, 32].map((n) => `A1.${n}`), ...[7, 8, 9, 10].map((n) => `DS1.${n}`)],
+      labels: ([["RS", "A1.27", "DS1.4"], ["E", "A1.26", "DS1.6"], ["D4", "A1.20", "DS1.11"], ["D5", "A1.19", "DS1.12"], ["D6", "A1.18", "DS1.13"], ["D7", "A1.17", "DS1.14"]] as const).flatMap(([text, a, b]) => [{ kind: "label" as const, text: `LCD_${text}`, at: a, stub: 10.16 }, { kind: "label" as const, text: `LCD_${text}`, at: b, stub: -10.16 }]),
+      power: [["power:+5V", [170.18, 76.2], 3.81], ["power:GND", [170.18, 127]], ["power:+5V", [198.12, 71.12], 3.81], ["power:+5V", [215.9, 71.12], 3.81], ["power:GND", [215.9, 127]], ["power:GND", [185.42, 127]], ["power:GND", [147.32, 127]], ["power:+5V", [83.82, 73.66], 3.81], ["power:GND", [88.9, 134.62]], ["power:PWR_FLAG", [86.36, 132.08], 3.81], ["power:PWR_FLAG", [198.12, 93.98], 3.81]],
+    }],
+    expected: [["A1.27", "DS1.4"], ["A1.26", "DS1.6"], ["A1.20", "DS1.11"], ["A1.19", "DS1.12"], ["A1.18", "DS1.13"], ["A1.17", "DS1.14"], ["DS1.3", "RV1.2"], ["DS1.15", "R1.2"], ["DS1.2", "R1.1", "RV1.1", "A1.5"], ["DS1.1", "DS1.5", "DS1.16", "RV1.3", "A1.6", "A1.7", "A1.29"]],
+  },
+  {
+    name: "uno_lcd_i2c",
+    description: "The same display with an I2C board on its back (batch 48, D0542): four wires to an Arduino Uno, SDA on A4 and SCL on A5, pulled up by the Uno's own pull-ups. The sketch is fixtures/firmware/lcd-i2c.ino. The display has no SPICE model (Sim.Enable 0).",
+    sheets: [{
+      file: "uno_lcd_i2c.kicad_sch",
+      parts: [
+        { ref: "A1", lib: "MCU_Module:Arduino_UNO_R3", value: "Arduino_UNO_R3", at: [88.9, 101.6], text: { ref: [-12.7, 27.94], value: [17.78, 27.94] } },
+        { ref: "DS1", lib: "Connector_Generic:Conn_01x04", value: "LCD1602 I2C", at: [152.4, 101.6], mirror: "x", text: { ref: [5, -1.27], value: [9, 1.27] }, fields: { "Sim.Enable": "0" } },
+      ],
+      wires: [
+        ["DS1.2", [129.54, 101.6]], [[129.54, 101.6], [129.54, 91.44]],
+        ["DS1.1", [144.78, 104.14]], [[144.78, 104.14], [144.78, 109.22]],
+        ["A1.29", [86.36, 132.08]], ["A1.6", [88.9, 132.08]], ["A1.7", [91.44, 132.08]],
+        [[91.44, 132.08], [88.9, 132.08]], [[88.9, 132.08], [86.36, 132.08]], [[88.9, 132.08], [88.9, 134.62]],
+        ["A1.5", [93.98, 73.66]],
+      ],
+      junctions: [[88.9, 132.08]],
+      noConnects: [1, 2, 3, 4, 8, 9, 10, 11, 12, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 30, 31, 32].map((n) => `A1.${n}`),
+      labels: ([["SDA", "A1.13", "DS1.3"], ["SCL", "A1.14", "DS1.4"]] as const).flatMap(([text, a, b]) => [{ kind: "label" as const, text, at: a }, { kind: "label" as const, text, at: b }]),
+      power: [["power:+5V", [129.54, 91.44], 3.81], ["power:GND", [144.78, 109.22]], ["power:+5V", [93.98, 73.66], 3.81], ["power:GND", [88.9, 134.62]], ["power:PWR_FLAG", [91.44, 132.08], 3.81]],
+    }],
+    expected: [["A1.13", "DS1.3"], ["A1.14", "DS1.4"], ["DS1.2", "A1.5"], ["DS1.1", "A1.6", "A1.7", "A1.29"]],
+  },
+  {
+    name: "uno_oled",
+    description: "A 128x64 OLED module (SSD1306) in the live run (batch 48, D0542): four wires to an Arduino Uno, SDA on A4 and SCL on A5, pulled up by the Uno's own pull-ups. The sketch is fixtures/firmware/oled.ino. The display has no SPICE model (Sim.Enable 0).",
+    sheets: [{
+      file: "uno_oled.kicad_sch",
+      parts: [
+        { ref: "A1", lib: "MCU_Module:Arduino_UNO_R3", value: "Arduino_UNO_R3", at: [88.9, 101.6], text: { ref: [-12.7, 27.94], value: [17.78, 27.94] } },
+        { ref: "DS1", lib: "Connector_Generic:Conn_01x04", value: "OLED SSD1306", at: [152.4, 101.6], mirror: "x", text: { ref: [5, -1.27], value: [9, 1.27] }, fields: { "Sim.Enable": "0" } },
+      ],
+      wires: [
+        ["A1.13", [111.76, 111.76]], [[111.76, 111.76], [111.76, 96.52]], [[111.76, 96.52], "DS1.4"],
+        ["A1.14", [116.84, 114.3]], [[116.84, 114.3], [116.84, 99.06]], [[116.84, 99.06], "DS1.3"],
+        ["DS1.2", [129.54, 101.6]], [[129.54, 101.6], [129.54, 91.44]],
+        ["DS1.1", [144.78, 104.14]], [[144.78, 104.14], [144.78, 109.22]],
+        ["A1.29", [86.36, 132.08]], ["A1.6", [88.9, 132.08]], ["A1.7", [91.44, 132.08]],
+        [[91.44, 132.08], [88.9, 132.08]], [[88.9, 132.08], [86.36, 132.08]], [[88.9, 132.08], [88.9, 134.62]],
+        ["A1.5", [93.98, 73.66]],
+      ],
+      junctions: [[88.9, 132.08]],
+      noConnects: [1, 2, 3, 4, 8, 9, 10, 11, 12, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 30, 31, 32].map((n) => `A1.${n}`),
+      labels: [{ kind: "label", text: "SDA", at: [119.38, 96.52] }, { kind: "label", text: "SCL", at: [119.38, 99.06] }],
+      power: [["power:+5V", [129.54, 91.44], 3.81], ["power:GND", [144.78, 109.22]], ["power:+5V", [93.98, 73.66], 3.81], ["power:GND", [88.9, 134.62]], ["power:PWR_FLAG", [91.44, 132.08], 3.81]],
+    }],
+    expected: [["A1.13", "DS1.4"], ["A1.14", "DS1.3"], ["DS1.2", "A1.5"], ["DS1.1", "A1.6", "A1.7", "A1.29"]],
+  },
+  {
+    name: "knob_arm",
+    description: "The example with an assembly in the live run (batch 46, Q0066): a knob turns a small servo through an Arduino Uno, and the servo turns an arm made in Niulang. RV1's wiper goes to A0, D9 drives the signal pin of the servo M1. M1 has its own 6 V supply V1 behind R1 (1 ohm, chosen for the example: a small supply and its leads), its ground joined with the Uno's, so what the arm asks of the servo can be seen as a drop of SERVO_V. The sketch is fixtures/firmware/knob-arm.ino. M1's figures are those of the data sheet named in its Zhinu.Sim.Source; it has no SPICE model, so a full SPICE run leaves it out (Sim.Enable 0).",
+    sheets: [{
+      file: "knob_arm.kicad_sch",
+      parts: [
+        { ref: "A1", lib: "MCU_Module:Arduino_UNO_R3", value: "Arduino_UNO_R3", at: [127, 101.6], mirror: "y", text: { ref: [-12.7, 27.94], value: [17.78, 27.94] } },
+        { ref: "RV1", lib: "Device:R_Potentiometer", value: "10k", at: [86.36, 101.6], mirror: "x", text: { ref: [-5.08, -1.27], value: [-5.08, 1.27] }, fields: { "Zhinu.Sim.StandIn": "pot", "Zhinu.Sim.Params": "r=10k position=0.2" } },
+        { ref: "M1", lib: "Motor:Motor_Servo", value: "FS90", at: [180.34, 111.76], text: { ref: [7.62, -8.89], value: [7.62, 7.62] }, fields: { "Sim.Enable": "0", "Zhinu.Sim.Params": "pulse=900u:2100u angle=0:120 speed=4.8:0.12,6:0.10 supply=4.8:6 rest=6m moving=120m torque=4.8:0.1275,6:0.1471 stall=4.8:0.7,6:0.8 dead=10u", "Zhinu.Sim.Source": "Feetech FS90 specification V1.0 (FS90-C), pages 1 and 2: stall torque 1.3 kg.cm at 4.8 V and 1.5 kg.cm at 6 V; currents at rest and turning are those at 6 V" } },
+        { ref: "R1", lib: "Device:R", value: "1", at: [180.34, 93.98], rot: 90, text: { ref: [0, -5.08], value: [0, -2.54] } },
+        { ref: "V1", lib: "Simulation_SPICE:VDC", value: "6", at: [210.82, 101.6], fields: { "Sim.Device": "V", "Sim.Type": "DC", "Sim.Pins": "1=+ 2=-" } },
+      ],
+      wires: [
+        ["RV1.2", "A1.9"],
+        ["A1.24", "M1.1"],
+        ["M1.2", [165.1, 111.76]], [[165.1, 111.76], [165.1, 93.98]], [[165.1, 93.98], "R1.1"], ["R1.2", [210.82, 93.98]], [[210.82, 93.98], "V1.1"],
+        ["M1.3", [168.91, 114.3]], [[168.91, 114.3], [168.91, 119.38]],
+        ["A1.29", [129.54, 132.08]], ["A1.6", [127, 132.08]], ["A1.7", [124.46, 132.08]],
+        [[129.54, 132.08], [127, 132.08]], [[127, 132.08], [124.46, 132.08]], [[127, 132.08], [127, 134.62]],
+        ["RV1.3", [86.36, 95.25]], ["RV1.1", [86.36, 107.95]], ["A1.5", [121.92, 73.66]], ["V1.2", [210.82, 110.49]],
+      ],
+      junctions: [[127, 132.08]],
+      noConnects: [1, 2, 3, 4, 8, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 25, 26, 27, 28, 30, 31, 32].map((n) => `A1.${n}`),
+      labels: [
+        { kind: "label", text: "KNOB", at: [96.52, 101.6] }, { kind: "label", text: "SERVO", at: [152.4, 109.22] }, { kind: "label", text: "SERVO_V", at: [166.37, 93.98] }, { kind: "label", text: "V6", at: [195.58, 93.98] },
+      ],
+      power: [["power:+5V", [86.36, 95.25], 3.81], ["power:GND", [86.36, 107.95]], ["power:+5V", [121.92, 73.66], 3.81], ["power:GND", [127, 134.62]], ["power:GND", [168.91, 119.38]], ["power:GND", [210.82, 110.49]], ["power:PWR_FLAG", [124.46, 132.08], 3.81]],
+    }],
+    expected: [["RV1.2", "A1.9"], ["A1.24", "M1.1"], ["M1.2", "R1.1"], ["R1.2", "V1.1"], ["RV1.3", "A1.5"], ["RV1.1", "A1.6", "A1.7", "A1.29", "M1.3", "V1.2"]],
+  },
+  {
+    name: "knob_motor",
+    description: "The example with a DC motor (batch 58, Q0150): a knob sets the speed of a small gear motor through an Arduino Uno and a DRV8833. RV1's wiper goes to A0; D9 and D10 drive the chip's AIN1 and AIN2, and its bridge A turns M1 from a 6 V battery. The motor's numbers are those of Pololu's specification page for its item 1098 (50:1 Micro Metal Gearmotor LP 6V), read 2026-12-28; the capacitors are those of TI's pin table (SLVSAR1E, section 5). The sketch is fixtures/firmware/knob-motor.ino.",
+    sheets: [{
+      file: "knob_motor.kicad_sch",
+      parts: [
+        { ref: "A1", lib: "MCU_Module:Arduino_UNO_R3", value: "Arduino_UNO_R3", at: [127, 101.6], mirror: "y", text: { ref: [-12.7, 27.94], value: [17.78, 27.94] } },
+        { ref: "RV1", lib: "Device:R_Potentiometer", value: "10k", at: [86.36, 101.6], mirror: "x", text: { ref: [-5.08, -1.27], value: [-5.08, 1.27] }, fields: { "Zhinu.Sim.StandIn": "pot", "Zhinu.Sim.Params": "r=10k position=0.5" } },
+        { ref: "U1", lib: "Driver_Motor:DRV8833PWP", value: "DRV8833PWP", at: [187.96, 111.76], text: { ref: [-10.16, 16.51], value: [10.16, 16.51] } },
+        { ref: "M1", lib: "Motor:Motor_DC", value: "50:1 Micro Metal Gearmotor LP 6V", at: [220.98, 114.3], text: { ref: [7.62, -1.27], value: [25.4, 1.27] }, fields: {
+          "Rated voltage": "6 V", "No-load speed": "270 rpm (typical ±20 %)", "No-load current": "0.04 A (typical ±50 %)", "Stall current": "0.36 A (theoretical)", "Stall torque": "0.44 kg·cm (theoretical)", "Gear ratio": "51.45:1",
+          "Figures from": "the maker's specification page for Pololu item 1098, pololu.com/product/1098/specs, read 2026-12-28",
+        } },
+        { ref: "C1", lib: "Device:C", value: "10n", at: [160.02, 100.33], text: { ref: [-5.08, -1.27], value: [-5.08, 1.27] } },
+        { ref: "C2", lib: "Device:C", value: "2.2u", at: [187.96, 85.09], rot: 90, text: { ref: [0, -5.08], value: [0, 5.08] } },
+        { ref: "C3", lib: "Device:C", value: "10u", at: [208.28, 95.25], text: { ref: [5.08, -1.27], value: [5.08, 1.27] } },
+        { ref: "BT1", lib: "Device:Battery", value: "6V", at: [241.3, 96.52], text: { ref: [6.35, -1.27], value: [6.35, 1.27] }, fields: { "Sim.Device": "V", "Sim.Type": "DC", "Sim.Pins": "1=+ 2=-", "Sim.Params": "dc=6" } },
+      ],
+      wires: [
+        ["RV1.2", "A1.9"],
+        ["A1.24", [160.02, 109.22]], [[160.02, 109.22], [160.02, 114.3]], [[160.02, 114.3], "U1.16"], ["A1.25", [154.94, 111.76]], [[154.94, 111.76], [154.94, 116.84]], [[154.94, 116.84], "U1.15"],
+        // Its sleep pin high, both sense pins on ground: no current limit.
+        ["U1.1", [170.18, 101.6]], ["U1.3", [172.72, 106.68]], [[172.72, 106.68], [172.72, 109.22]], ["U1.6", [172.72, 109.22]],
+        ["U1.11", "C1.2"], ["C1.1", [160.02, 91.44]], [[160.02, 91.44], [195.58, 91.44]], ["U1.12", [195.58, 91.44]],
+        [[195.58, 91.44], [208.28, 91.44]], [[208.28, 91.44], [241.3, 91.44]],
+        ["U1.14", [193.04, 85.09]], [[193.04, 85.09], "C2.2"], ["C2.1", [180.34, 85.09]],
+        ["U1.2", [208.28, 114.3]], [[208.28, 114.3], [208.28, 106.68]], [[208.28, 106.68], [220.98, 106.68]], [[220.98, 106.68], "M1.1"],
+        ["U1.4", [208.28, 116.84]], [[208.28, 116.84], [208.28, 124.46]], [[208.28, 124.46], [220.98, 124.46]], [[220.98, 124.46], "M1.2"],
+        ["A1.29", [129.54, 132.08]], ["A1.6", [127, 132.08]], ["A1.7", [124.46, 132.08]],
+        [[129.54, 132.08], [127, 132.08]], [[127, 132.08], [124.46, 132.08]], [[127, 132.08], [127, 134.62]],
+        ["RV1.3", [86.36, 95.25]], ["RV1.1", [86.36, 107.95]], ["A1.5", [121.92, 73.66]],
+      ],
+      junctions: [[127, 132.08], [195.58, 91.44], [208.28, 91.44]],
+      noConnects: [...[1, 2, 3, 4, 8, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 26, 27, 28, 30, 31, 32].map((n) => `A1.${n}`), ...[5, 7, 8, 9, 10].map((n) => `U1.${n}`)],
+      labels: [
+        { kind: "label", text: "KNOB", at: [96.52, 101.6] }, { kind: "label", text: "DIR", at: [162.56, 114.3] }, { kind: "label", text: "PWM", at: [162.56, 116.84] },
+        { kind: "label", text: "VBAT", at: [215.9, 91.44] }, { kind: "label", text: "MOTOR_A", at: [210.82, 106.68] }, { kind: "label", text: "MOTOR_B", at: [210.82, 124.46] }, { kind: "label", text: "VCP", at: [163.83, 104.14] }, { kind: "label", text: "VINT", at: [193.04, 90.17] },
+      ],
+      power: [["power:+5V", [86.36, 95.25], 3.81], ["power:GND", [86.36, 107.95]], ["power:+5V", [121.92, 73.66], 3.81], ["power:GND", [127, 134.62]], ["power:+5V", [170.18, 101.6], 3.81], ["power:GND", [172.72, 109.22]], ["power:GND", [187.96, 127]], ["power:GND", [180.34, 85.09]], ["power:GND", [208.28, 99.06]], ["power:GND", [241.3, 101.6]]],
+    }],
+    expected: [["RV1.2", "A1.9"], ["A1.24", "U1.16"], ["A1.25", "U1.15"], ["U1.11", "C1.2"], ["U1.12", "C1.1", "C3.1", "BT1.1"], ["U1.14", "C2.2"], ["U1.2", "M1.1"], ["U1.4", "M1.2"], ["RV1.3", "A1.5", "U1.1"], ["RV1.1", "A1.6", "A1.7", "A1.29", "U1.3", "U1.6", "U1.13", "U1.17", "C2.1", "C3.2", "BT1.2"]],
+  },
+  {
+    name: "sim_verilog",
+    description: "Simulation with Verilog (D0527): two GAL16V8 on one 1 MHz clock and reset. U1's output feeds a 10k/10n filter (a PWM whose duty is 4 of 16, on I3 to I6), U2's a 10k load (a UART sender). Which Verilog they are is up to the test (fixtures/verilog).",
+    sheets: [{
+      file: "sim_verilog.kicad_sch",
+      parts: [
+        { ref: "V1", lib: "Simulation_SPICE:VDC", value: "5", at: [40.64, 60.96], fields: { "Sim.Device": "V", "Sim.Type": "DC", "Sim.Pins": "1=+ 2=-" } },
+        { ref: "V2", lib: "Simulation_SPICE:VPULSE", value: "VPULSE", at: [40.64, 96.52], fields: { "Sim.Device": "V", "Sim.Type": "PULSE", "Sim.Pins": "1=+ 2=-", "Sim.Params": "y1=0 y2=5 td=500n tr=5n tf=5n tw=495n per=1u" } },
+        { ref: "V3", lib: "Simulation_SPICE:VPULSE", value: "VPULSE", at: [40.64, 132.08], fields: { "Sim.Device": "V", "Sim.Type": "PULSE", "Sim.Pins": "1=+ 2=-", "Sim.Params": "y1=5 y2=0 td=2.2u tr=5n tf=5n tw=1 per=2" } },
+        { ref: "U1", lib: "Logic_Programmable:GAL16V8", value: "GAL16V8", at: [101.6, 76.2] },
+        { ref: "U2", lib: "Logic_Programmable:GAL16V8", value: "GAL16V8", at: [101.6, 137.16] },
+        { ref: "R1", lib: "Device:R", value: "10k", at: [139.7, 63.5], rot: 90 },
+        { ref: "C1", lib: "Device:C", value: "10n", at: [152.4, 76.2] },
+        { ref: "R2", lib: "Device:R", value: "10k", at: [139.7, 134.62] },
+      ],
+      labels: [
+        { kind: "label", text: "CLK", at: "V2.1" }, { kind: "label", text: "CLK", at: "U1.1" }, { kind: "label", text: "CLK", at: "U2.1" },
+        { kind: "label", text: "RST", at: "V3.1" }, { kind: "label", text: "RST", at: "U1.2" }, { kind: "label", text: "RST", at: "U2.2" },
+        { kind: "label", text: "VCC", at: "V1.1" }, { kind: "label", text: "VCC", at: "U1.20" }, { kind: "label", text: "VCC", at: "U2.20" }, { kind: "label", text: "VCC", at: "U1.5" },
+        { kind: "label", text: "PWM", at: "U1.19" }, { kind: "label", text: "PWM", at: "R1.1" },
+        { kind: "label", text: "FILT", at: "R1.2" }, { kind: "label", text: "FILT", at: "C1.1" },
+        { kind: "label", text: "TX", at: "U2.19" }, { kind: "label", text: "TX", at: "R2.1" },
+      ],
+      power: [["power:GND", "V1.2"], ["power:GND", "V2.2"], ["power:GND", "V3.2"], ["power:GND", "U1.10"], ["power:GND", "U2.10"], ["power:GND", "C1.2"], ["power:GND", "R2.2"], ["power:GND", "U1.3"], ["power:GND", "U1.4"], ["power:GND", "U1.6"]],
+    }],
+    expected: [["V1.1", "U1.20", "U2.20", "U1.5"], ["V2.1", "U1.1", "U2.1"], ["V3.1", "U1.2", "U2.2"], ["U1.19", "R1.1"], ["R1.2", "C1.1"], ["U2.19", "R2.1"], ["V1.2", "V2.2", "V3.2", "U1.10", "U2.10", "C1.2", "R2.2", "U1.3", "U1.4", "U1.6"]],
   },
   {
     name: "sim_opamp",

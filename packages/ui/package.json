@@ -9,7 +9,8 @@
     ".": "./src/index.ts",
     "./style.css": "./src/style.css",
     "./palettes/zhinu.css": "./src/palettes/zhinu.css",
-    "./palettes/niulang.css": "./src/palettes/niulang.css"
+    "./palettes/niulang.css": "./src/palettes/niulang.css",
+    "./palettes/shared.css": "./src/palettes/shared.css"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.test.json",

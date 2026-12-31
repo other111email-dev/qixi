@@ -37,8 +37,8 @@ const net = (name: string, ...pins: string[]) => `(\n${name}\n${pins.join("\n")}
 it("records assemblies and boards, swaps a board between assemblies, logs rework with provenance", async () => {
   const s = await connectSession(url, ben, WebSocket as never);
   const bot = await connectSession(url, agent, WebSocket as never);
-  await s.call("cell.importNetlist", { name: "mainboard", text: part("J1", "Conn") + part("U1", "MCU") + net("VBAT", "J1-1", "U1-1") });
-  await s.call("cell.importNetlist", { name: "motorboard", text: part("J5", "Conn") + part("U9", "DRV") + net("VIN", "J5-1", "U9-1") });
+  await s.call("cell.importNetlist", { another: true, name: "mainboard", text: part("J1", "Conn") + part("U1", "MCU") + net("VBAT", "J1-1", "U1-1") });
+  await s.call("cell.importNetlist", { another: true, name: "motorboard", text: part("J5", "Conn") + part("U9", "DRV") + net("VIN", "J5-1", "U9-1") });
   await s.call("cell.create", { name: "robot" });
   await s.call("system.placeBlock", { item: "projects/mainboard/mainboard/views/schematic" });
   await s.call("system.placeBlock", { item: "projects/motorboard/motorboard/views/schematic" });
@@ -92,7 +92,7 @@ it("records assemblies and boards, swaps a board between assemblies, logs rework
 it("as-built: marks placed on the design, nets with the bodge, the same rework on another unit, scans and the traveler (D0119)", async () => {
   const s = await connectSession(url, ben, WebSocket as never);
   const bot = await connectSession(url, agent, WebSocket as never);
-  await s.call("cell.importNetlist", { name: "sensorboard", text: part("U3", "MCU") + part("R12", "10k") + part("R5", "10k") + net("SENSE", "U3-7", "R5-2") + net("PULL", "R12-1", "R5-1") + net("GND", "R12-2", "U3-1") });
+  await s.call("cell.importNetlist", { another: true, name: "sensorboard", text: part("U3", "MCU") + part("R12", "10k") + part("R5", "10k") + net("SENSE", "U3-7", "R5-2") + net("PULL", "R12-1", "R5-1") + net("GND", "R12-2", "U3-1") });
   const item = "projects/sensorboard/sensorboard/views/schematic";
   await s.call("units.create", { type: "board", serial: "SB-0001", item });
   await s.call("units.create", { type: "board", serial: "SB-0002", item });
@@ -164,3 +164,36 @@ it("as-built: marks placed on the design, nets with the bodge, the same rework o
   await s.call("units.log", { serial: "OTHER-1", event: { kind: "rework", action: "value", ref: "R1", value: "1k", text: "x" } });
   expect((await s.call("units.asBuilt", { serial: "OTHER-1" })).marks.map((m) => m.action)).toEqual(["value"]);
 });
+
+it("units asked for at the same moment from one window each get a serial of their own", async () => {
+  const s = await connectSession(url, ben, WebSocket as never);
+  await s.call("cell.importNetlist", { another: true, name: "samemoment", text: part("J1", "Conn") + net("V", "J1-1") });
+  const item = "projects/samemoment/samemoment/views/schematic";
+  const made = await Promise.all(Array.from({ length: 6 }, (_, i) => s.call("units.create", { type: "board", prefix: "SM-", item, title: `board ${i}` })));
+  expect(made.map((m) => m.serial)).toEqual(["SM-0001", "SM-0002", "SM-0003", "SM-0004", "SM-0005", "SM-0006"]);
+  const units = (await s.call("units.list", {})).filter((u) => u.serial.startsWith("SM-"));
+  expect(units.map((u) => u.title)).toEqual(["board 0", "board 1", "board 2", "board 3", "board 4", "board 5"]);
+
+  // From two windows, each sending several.
+  const other = await connectSession(url, agent, WebSocket as never);
+  const both = await Promise.all([s, other, s, other].map((w) => w.call("units.create", { type: "board", prefix: "TW-", item })));
+  expect(both.map((m) => m.serial).sort()).toEqual(["TW-0001", "TW-0002", "TW-0003", "TW-0004"]);
+  other.close();
+
+  // The same serial twice: one is made, the other is told, and the first one's record stays.
+  const twice = await Promise.allSettled(["first", "second"].map((title) => s.call("units.create", { type: "board", serial: "SM-X", item, title })));
+  expect(twice.map((r) => r.status)).toEqual(["fulfilled", "rejected"]);
+  expect(String((twice[1] as PromiseRejectedResult).reason)).toMatch(/already/);
+  expect((await s.call("units.get", { serial: "SM-X" })).record.title).toBe("first");
+
+  // One that is refused doesn't hold up the next; the cell open when it was asked for is the unit's, not the one opened after.
+  const [bad, good] = await Promise.allSettled([
+    s.call("units.create", { type: "board", serial: "not a serial" }),
+    s.call("units.create", { type: "board", prefix: "SM-" }),
+    s.call("cell.create", { name: "openedafter" }),
+  ]);
+  expect(bad!.status).toBe("rejected");
+  expect(good).toMatchObject({ status: "fulfilled", value: { serial: "SM-0007" } });
+  expect((await s.call("units.get", { serial: "SM-0007" })).record.item).toBe(item);
+  s.close();
+}, 30000);

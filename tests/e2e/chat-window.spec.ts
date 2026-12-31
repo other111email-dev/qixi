@@ -13,7 +13,7 @@ const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
 
 test("model button, mode menu, + menu and ☰ in the chat window", async ({ page }) => {
   await page.goto("/?design=fixture/rc_filter");
-  await expect(page.locator('.app[data-design="fixture/rc_filter"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.app:is([data-design="fixture/rc_filter"], [data-design="rc_filter"])')).toBeVisible({ timeout: 15_000 });
   const chat = page.locator(".chat");
 
   // The line under the box: the model button opens the settings; no separate Model settings / New chat buttons.
@@ -58,7 +58,7 @@ test("model button, mode menu, + menu and ☰ in the chat window", async ({ page
 
 test("a narrow chat keeps a readable model button and a usable message box", async ({ page }) => {
   await page.goto("/?design=fixture/rc_filter");
-  await expect(page.locator('.app[data-design="fixture/rc_filter"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.app:is([data-design="fixture/rc_filter"], [data-design="rc_filter"])')).toBeVisible({ timeout: 15_000 });
   const chat = page.locator(".chat");
   await chat.evaluate((el) => { (el as HTMLElement).style.width = "170px"; (el as HTMLElement).style.maxWidth = "170px"; });
   const model = (await chat.locator(".chat-model").boundingBox())!;
@@ -88,7 +88,7 @@ test("the message box: one rounded box, + bottom left, send then mic bottom righ
   await session.call("unit.clear", {});
   session.close();
   await page.goto("/?design=fixture/rc_filter");
-  await expect(page.locator('.app[data-design="fixture/rc_filter"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.app:is([data-design="fixture/rc_filter"], [data-design="rc_filter"])')).toBeVisible({ timeout: 15_000 });
   const chat = page.locator(".chat");
   const boxEl = chat.locator(".chat-box");
   const b = (await boxEl.boundingBox())!;
@@ -102,7 +102,7 @@ test("the message box: one rounded box, + bottom left, send then mic bottom righ
   for (const r of [plus, s, text]) expect(overlap(r, b)).toBeGreaterThanOrEqual(r.width * r.height * 0.95);
   expect(plus.x).toBeLessThan(s.x);
   expect(plus.y).toBeGreaterThanOrEqual(text.y + text.height - 2);
-  const mic = chat.getByRole("button", { name: "Dictate" });
+  const mic = chat.locator(".mic");
   if (await mic.count()) expect((await mic.boundingBox())!.x).toBeGreaterThan(s.x); // the mic is rightmost
   await expect(chat.getByRole("button", { name: "Unit", exact: true })).toHaveCount(0); // no "Scan unit"
   // The line under the box: right-aligned, outside it, at a narrow and a wide width.
@@ -123,7 +123,7 @@ test("the message box: one rounded box, + bottom left, send then mic bottom righ
 
 test("☰ at ~600 px: a narrow list that never covers the message box; drag wider, narrower, shut; reload keeps the width", async ({ page }) => {
   await page.goto("/?design=fixture/rc_filter");
-  await expect(page.locator('.app[data-design="fixture/rc_filter"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.app:is([data-design="fixture/rc_filter"], [data-design="rc_filter"])')).toBeVisible({ timeout: 15_000 });
   const chat = page.locator(".chat");
   const burger = page.getByRole("button", { name: "Chats", exact: true });
   const list = page.getByRole("complementary", { name: "Chats" });
@@ -164,7 +164,7 @@ test("☰ at ~600 px: a narrow list that never covers the message box; drag wide
 
   // Reload: the same width.
   await page.reload();
-  await expect(page.locator('.app[data-design="fixture/rc_filter"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.app:is([data-design="fixture/rc_filter"], [data-design="rc_filter"])')).toBeVisible({ timeout: 15_000 });
   await chatWidth(page, 800);
   await burger.click();
   expect(Math.abs(Math.round((await list.boundingBox())!.width) - kept)).toBeLessThanOrEqual(2);
@@ -206,10 +206,10 @@ const frameWidth = async (page: Page) => Math.round((await page.locator(".chat-f
 
 test("☰ in a narrow chat widens the chat window for the list and gives the width back; a narrower chat closes it (batch 24 item 1)", async ({ page }) => {
   await page.goto("/?design=fixture/rc_filter");
-  await expect(page.locator('.app[data-design="fixture/rc_filter"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.app:is([data-design="fixture/rc_filter"], [data-design="rc_filter"])')).toBeVisible({ timeout: 15_000 });
   await page.evaluate(() => { for (const k of Object.keys(localStorage)) if (k.startsWith("qixi.chatList.width")) localStorage.removeItem(k); });
   await page.reload();
-  await expect(page.locator('.app[data-design="fixture/rc_filter"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.app:is([data-design="fixture/rc_filter"], [data-design="rc_filter"])')).toBeVisible({ timeout: 15_000 });
   const chat = page.locator(".chat");
   const burger = page.getByRole("button", { name: "Chats", exact: true });
   const list = page.getByRole("complementary", { name: "Chats" });

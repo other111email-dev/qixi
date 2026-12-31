@@ -8,7 +8,11 @@
  * normal field: it reads the scan itself). While a burst might be a scan,
  * its keys are held back from the app's hotkeys; if it turns out not to be
  * one (a pause, another key), they are replayed in order, so a single
- * hotkey reaches the app `maxGap` ms late, which nobody notices.
+ * hotkey reaches the app up to 2 × `maxGap` ms late. A press of the pointer
+ * lets them go at once: P and a stroke right after it is drawn with the pen
+ * (batch 51 item 4), unless the keys are enough for a scan already. They
+ * still count for a scan: one with a press after its first keys is read
+ * whole, but those one to three keys have reached the hotkeys by then.
  */
 
 export interface WedgeOptions {
@@ -75,30 +79,35 @@ export function installWedge(win: Window, onScan: (text: string) => void, opts: 
   let timer: ReturnType<typeof setTimeout> | undefined;
   const replayed = new WeakSet<Event>();
 
-  const flush = () => {
-    clearTimeout(timer);
-    timer = undefined;
+  /** The held keys go to the app; the detector keeps its characters. */
+  const letGo = () => {
     const events = held;
     held = [];
-    det.reset();
     for (const e of events) {
       const copy = new KeyboardEvent("keydown", { key: e.key, code: e.code, shiftKey: e.shiftKey, ctrlKey: e.ctrlKey, altKey: e.altKey, metaKey: e.metaKey, repeat: e.repeat, bubbles: true, cancelable: true, composed: true });
       replayed.add(copy);
       (e.target ?? win).dispatchEvent(copy);
     }
   };
+  /** This was no scan: the held keys go to the app, and the next key starts anew. */
+  const flush = () => {
+    clearTimeout(timer);
+    timer = undefined;
+    det.reset();
+    letGo();
+  };
 
   const onKey = (e: KeyboardEvent) => {
     if (replayed.has(e) || MODIFIER_KEYS.has(e.key)) return;
     if (editable(e.target) || e.ctrlKey || e.altKey || e.metaKey || e.repeat || e.isComposing) {
-      if (held.length) flush();
+      if (det.pending) flush();
       return;
     }
     // When the key happened, not when we got to it: on a busy page (a render, a big state update) a scanner's
     // keys queue up and reach this handler far apart, though they came 1–20 ms apart. Every key is timed the
     // same way, so only the gaps matter.
     const now = e.timeStamp || performance.now();
-    if (e.key === "Enter" && held.length) {
+    if (e.key === "Enter" && det.pending) {
       const text = det.enter(now);
       if (text !== undefined) {
         clearTimeout(timer);
@@ -112,7 +121,7 @@ export function installWedge(win: Window, onScan: (text: string) => void, opts: 
       return;
     }
     if (e.key.length !== 1) {
-      if (held.length) flush();
+      if (det.pending) flush();
       return;
     }
     if (!det.char(e.key, now)) {
@@ -126,9 +135,15 @@ export function installWedge(win: Window, onScan: (text: string) => void, opts: 
     timer = setTimeout(flush, o.maxGap * 2);
   };
 
+  const onPress = () => {
+    if (det.pending < o.minLength) letGo(); // the timer goes on: a pause still ends the burst
+  };
+
   win.addEventListener("keydown", onKey, true);
+  win.addEventListener("pointerdown", onPress, true);
   return () => {
     flush();
+    win.removeEventListener("pointerdown", onPress, true);
     win.removeEventListener("keydown", onKey, true);
   };
 }

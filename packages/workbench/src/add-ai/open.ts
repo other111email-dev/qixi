@@ -1,0 +1,27 @@
+/** Opens "Add an AI" (Qixi Q0320) from anywhere in the page. Small, and apart from the window itself, which loads when it first opens. */
+import { useEffect } from "react";
+import { awayMark } from "../chat/gemini-away.ts";
+import type { MakerId } from "./ways.ts";
+
+const OPEN = "qixi-add-ai", CHAT = "qixi-add-ai-chat";
+export interface AddAiAsk { maker?: MakerId | undefined; way?: string | undefined }
+
+/** Opens the window: at its first question, or at one AI's ways. */
+export const openAddAi = (at: AddAiAsk = {}): void => void window.dispatchEvent(new CustomEvent(OPEN, { detail: at }));
+export function useAddAiAsked(fn: (at: AddAiAsk) => void): void {
+  useEffect(() => {
+    const on = (e: Event) => fn((e as CustomEvent<AddAiAsk>).detail);
+    window.addEventListener(OPEN, on);
+    return () => window.removeEventListener(OPEN, on);
+  }, [fn]);
+}
+
+/** "Start chatting" was pressed: the chat's own list of AIs closes. */
+export const chatStarts = (): void => void window.dispatchEvent(new Event(CHAT));
+export function onChatStarts(fn: () => void): () => void {
+  window.addEventListener(CHAT, fn);
+  return () => window.removeEventListener(CHAT, fn);
+}
+
+/** Somebody went to Google's page for a key from this window: it opens there again when a phone has loaded the page anew meanwhile. */
+export const addAiAway = awayMark("qixi.add-ai-away");

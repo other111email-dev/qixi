@@ -39,7 +39,10 @@ function ask(c: Client, text: string): Promise<ChatEvent[]> {
   });
 }
 const call = (name: string, args: object) => ({ content: null, tool_calls: [{ id: `c-${name}`, type: "function", function: { name, arguments: JSON.stringify(args) } }] });
-const results = (events: ChatEvent[]) => events.filter((e): e is Extract<ChatEvent, { type: "tool_result" }> => e.type === "tool_result");
+/** Not in the small set every message carries: loaded first (Q0091). */
+const load = (name: string) => call("find_tools", { names: [name] });
+/** What the tools said, without the loading. */
+const results = (events: ChatEvent[]) => events.filter((e): e is Extract<ChatEvent, { type: "tool_result" }> => e.type === "tool_result" && !/^(Already l|L)oaded: /.test(e.text));
 
 describe.skipIf(!existsSync(ECC83_PCB))("a sketch from a chat goes to that chat's window", () => {
   let dir: string;
@@ -92,6 +95,7 @@ describe.skipIf(!existsSync(ECC83_PCB))("a sketch from a chat goes to that chat'
 
     // Niulang's chat draws a dimensioned top view.
     script = [
+      load("sketch"),
       call("sketch", { place: "whiteboard", whiteboard: "Enclosure top view", title: "top view", shapes: [{ kind: "box", at: { x: 0, y: 0 }, w: 80, h: 50, label: "lid" }, { kind: "text", at: { x: 20, y: 60 }, text: "80 mm" }] }),
       { content: "Drew the top view on a whiteboard." },
     ];
@@ -127,7 +131,7 @@ describe.skipIf(!existsSync(ECC83_PCB))("a sketch from a chat goes to that chat'
     const { viewInkKey } = await import("@zhinu/core");
     const key = viewInkKey(space as never);
     await nw.call("kb.ink.put", { space: key, ink: { space, strokes: [{ id: "s1", points: [{ x: 300, y: 300 }, { x: 360, y: 300 }, { x: 360, y: 340 }], width: 3, color: "red", tool: "pen" }] } });
-    script = [call("get_ink", {}), { content: "You drew on the lid." }];
+    script = [load("get_ink"), call("get_ink", {}), { content: "You drew on the lid." }];
     events = await ask(nw, "what did I draw?");
     r = results(events);
     expect(r[0]!.isError).toBe(false);
@@ -137,7 +141,7 @@ describe.skipIf(!existsSync(ECC83_PCB))("a sketch from a chat goes to that chat'
     expect(r[0]!.text).not.toContain("No ink on this cell");
 
     // Zhinü's chat: sketch still goes to the open design.
-    script = [call("sketch", { place: "whiteboard", whiteboard: "Filter idea", shapes: [{ kind: "box", at: { x: 0, y: 0 }, w: 20, h: 10, label: "RC" }] }), { content: "Drew it." }];
+    script = [load("sketch"), call("sketch", { place: "whiteboard", whiteboard: "Filter idea", shapes: [{ kind: "box", at: { x: 0, y: 0 }, w: 20, h: 10, label: "RC" }] }), { content: "Drew it." }];
     events = await ask(zw, "sketch the filter as a block");
     expect(results(events)[0]!.isError).toBe(false);
     const z = (await zw.call("state.get", {}))!.project;

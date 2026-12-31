@@ -46,6 +46,25 @@ describe("the answer check (e12, D0494)", () => {
     expect(events.find((e) => e.type === "info" && e.actions)).toMatchObject({ actions: [MAKE_STEPS_ACTION] });
   });
 
+  it("the log says how many places, never the answer's words", async () => {
+    const model: ChatModel = {
+      async send(_t: string, ctx: TurnContext) {
+        ctx.emit({ type: "text", text: "Red on R7341.1, black on R7341.2, DC volts." });
+      },
+      reset() {},
+    };
+    const tools = { call: async (m: string) => (m === "features.list" ? { on: [] } : {}), project: async () => undefined } as unknown as ToolContext;
+    const said: string[] = [], info = console.info;
+    console.info = (...x: unknown[]) => void said.push(x.join(" "));
+    try {
+      await new ChatAgent(model, tools).send("it's dark", () => {});
+    } finally {
+      console.info = info;
+    }
+    expect(said.join("\n")).toMatch(/\[answer-check\] answer: .*\(\d+ places?\)/);
+    expect(said.join("\n")).not.toMatch(/R7341|volts/i);
+  });
+
   it("no retry when the turn made a card", async () => {
     const sent: string[] = [];
     const model: ChatModel = {
@@ -121,4 +140,11 @@ describe("a local model that can't call tools (D0494)", () => {
       server.close();
     }
   });
+});
+
+it("a long answer made to hold the check up is checked at once", () => {
+  const start = performance.now();
+  expect(checkAnswer(`red${" ".repeat(1_000_000)}x`, []).fire).toBe(false);
+  expect(checkAnswer(`the red probe   on\tR1.1 ${"red ".repeat(250_000)}`, []).fire).toBe(true);
+  expect(performance.now() - start).toBeLessThan(5000); // it never ended
 });

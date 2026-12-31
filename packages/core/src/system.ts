@@ -23,6 +23,8 @@ import type { LibSymbol, Project, SymbolInstance } from "./model.ts";
 
 /** Field on a block symbol: the item's design folder, relative to the knowledge base root (e.g. "projects/robot/mainboard/views/schematic"; ".../hardware" before Qixi Q0008, "products/mainboard/hardware" before D0364). */
 export const ITEM_FIELD = "Zhinu_Item";
+/** The cell a placed part is, as its symbol names it: the block's link, else its Design field. Configs, the layout and the whole BOM follow this one rule. */
+export const placedCellOf = (fields: Record<string, string>): string | undefined => [fields[ITEM_FIELD], fields["Design"]].find((x) => x?.trim())?.trim();
 /** Field on a block symbol: hash of the item's interface when the block was made (stale when the board's connectors change). */
 export const INTERFACE_FIELD = "Zhinu_Interface";
 /** Field on a part: "yes" makes it part of the board's interface, "no" leaves a connector out. */

@@ -6,7 +6,7 @@
  * Kept per cell for this page (not saved: the table is the cell's, which row someone looks at is theirs).
  */
 import { useEffect, useSyncExternalStore } from "react";
-import { applyRow, type CellRowsTable, defaultRow, type Project, unfittedRefs } from "@zhinu/core";
+import { applyRow, type CellRowsTable, defaultRow, inView, isViewFolder, type Project, unfittedRefs } from "@zhinu/core";
 import type { SessionClient } from "@zhinu/core";
 
 interface State {
@@ -83,7 +83,7 @@ export function useCellRows(client: Pick<SessionClient, "call" | "on"> | undefin
     void loadCellTable(client, cell, stamp !== undefined);
     // The table written by anyone (an agent's set_config, `zhinu cell row`): read again.
     return client?.on("kbChanged", (k) => {
-      if (k.paths.some((x) => x.endsWith("table.jsonl") || x.endsWith("views/config/config.jsonl"))) void loadCellTable(client, cell, true);
+      if (k.paths.some((x) => x.endsWith("table.jsonl") || x.endsWith("views/config/config.jsonl") || (isViewFolder(x) && inView(x, "config")))) void loadCellTable(client, cell, true);
     });
   }, [client, cell, stamp]);
   return { table: cellRows.table(cell), row: cellRows.row(cell), setRow: (row) => cellRows.setRow(cell, row) };

@@ -10,7 +10,14 @@
 import type { ChatList, ChatSummary } from "@zhinu/core";
 import { type PointerEvent as ReactPointerEvent, useEffect, useRef, useState } from "react";
 import type { ChatChatsHost as Chats } from "../adapters.ts";
+import { plainError } from "../plain-error.ts";
+import { usePhoneLayout } from "../shell/narrow.ts";
+import { lazyPanel } from "../lazy-panel.tsx";
+import type { RoomsState } from "./rooms/use-rooms.ts";
+import { GENERAL_ROOM } from "@zhinu/core";
 import { dragTo, keyStep, LIST_CLOSE_AT, LIST_DEFAULT, LIST_MIN, listMax } from "./list-width.ts";
+
+const RoomList = lazyPanel(() => import("./rooms/RoomList.tsx"), "RoomList");
 
 /** "just now", "12 min", "3 h", "yesterday", "27 Nov": the time a row shows (its exact time in the tooltip). */
 export function when(at: string, now = Date.now()): string {
@@ -36,8 +43,10 @@ export function cellsLine(cells: ChatSummary["cells"], max = 2): string {
 /** Whether a chat touched the open cell (the "This cell" filter): by id, folder (a chat from index v3 knows only that), or name. */
 export const touchesHere = (c: ChatSummary, here: ChatList["here"]) => !!here && !!c.cells?.some((x) => (here.id && x.id === here.id) || (here.folder && x.folder === here.folder) || x.name === here.name);
 
-export function ChatChats({ chats, version, onOpened, onNew, onClose, onChanged, pinned, width, frame, onWidth, onCollapse }: {
+export function ChatChats({ chats, rooms, version, onOpened, onNew, onClose, onChanged, pinned, width, frame, onWidth, onCollapse }: {
   chats: Chats;
+  /** The shared rooms (Qixi Q0122): Shared / Only me, once there is somebody to share with. */
+  rooms?: RoomsState | undefined;
   /** Changes when the list may have changed (an answer finished). */
   version: unknown;
   onOpened(history: Awaited<ReturnType<Chats["open"]>>, c: ChatSummary): void;
@@ -91,7 +100,7 @@ export function ChatChats({ chats, version, onOpened, onNew, onClose, onChanged,
   useEffect(() => {
     let live = true;
     const t = setTimeout(() => {
-      chats.list(query.trim() || undefined).then((l) => live && (setList(l), setErr(undefined)), (e: Error) => live && setErr(e.message));
+      chats.list(query.trim() || undefined).then((l) => live && (setList(l), setErr(undefined)), (e: Error) => live && setErr(plainError(e)));
     }, query ? 200 : 0);
     return () => {
       live = false;
@@ -104,26 +113,37 @@ export function ChatChats({ chats, version, onOpened, onNew, onClose, onChanged,
 
   const refresh = () => setTick((n) => n + 1);
   const current = list?.current?.id;
-  const run = (p: Promise<unknown>) => p.then(() => { refresh(); onChanged?.(); }, (e: Error) => setErr(e.message));
-  const here = list?.here;
+  const run = (p: Promise<unknown>) => p.then(() => { refresh(); onChanged?.(); }, (e: Error) => setErr(plainError(e)));
+  // A phone has no other place for them once the whole chat is open (Q0126).
+  const phone = usePhoneLayout(), withRooms = !!rooms && (rooms.shown || (phone && !!rooms.list));
+  const shared = withRooms && rooms.side === "shared";
+  const here = shared ? undefined : list?.here;
+  const roomOpened = () => { if (!pinned) onClose?.(); };
   const filtering = thisCell && !!here;
   const shownChats = (list?.chats ?? []).filter((c) => !filtering || touchesHere(c, here));
 
   return (
     <aside className={`chat-chats${pinned ? " pinned" : ""}${drag?.closing ? " closing" : ""}`} style={{ width: shown }} aria-label="Chats" onKeyDown={(e) => e.key === "Escape" && !pinned && onClose?.()}>
       <div className="chat-chats-head">
-        <button type="button" className="mini primary" onClick={onNew} title="Start a new conversation (this one stays in the list)">New chat</button>
+        {!shared && <button type="button" className="mini primary" onClick={onNew} title="Start a new conversation (this one stays in the list)">New chat</button>}
+        {shared && rooms.list?.mayStart && <button type="button" className="mini primary" onClick={() => { rooms.open("new"); roomOpened(); }} title="Start a thread that everyone in this knowledge base reads">New thread</button>}
         <span className="chat-chats-spacer" />
         {!pinned && onClose && <button type="button" className="mini" onClick={onClose} aria-label="Close the list of chats">×</button>}
       </div>
-      <input ref={search} className="chat-chats-search" type="search" placeholder="Search chats" aria-label="Search chats" value={query} onChange={(e) => setQuery(e.target.value)} />
+      <input ref={search} className="chat-chats-search" type="search" placeholder={shared ? "Search rooms" : "Search chats"} aria-label={shared ? "Search rooms" : "Search chats"} value={query} onChange={(e) => setQuery(e.target.value)} />
+      {withRooms && (
+        <div className="chat-chats-filters">
+          <button type="button" className={`chip${shared ? " on" : ""}`} aria-pressed={shared} title="Rooms that others read too" onClick={() => { rooms.setSide("shared"); if (rooms.room === undefined && rooms.list?.rooms.some((r) => r.id === GENERAL_ROOM)) rooms.open(GENERAL_ROOM); }}>Shared</button>
+          <button type="button" className={`chip${shared ? "" : " on"}`} aria-pressed={!shared} title="Your own chats: nobody else sees them" onClick={() => { rooms.setSide("me"); rooms.open(undefined); }}>Only me</button>
+        </div>
+      )}
       {here && (
         <div className="chat-chats-filters">
           <button type="button" className={`chip${filtering ? " on" : ""}`} aria-pressed={filtering} title={`Only the chats that touched ${here.name} (a filter: every chat stays in the list)`} onClick={() => setThisCell(!thisCell)}>This cell</button>
         </div>
       )}
       {err && <div className="msg-error chat-chats-err">{err}</div>}
-      <div className="chat-chats-list">
+      {shared ? <RoomList rooms={rooms} query={query} onOpened={roomOpened} /> : <div className="chat-chats-list">
         {list && shownChats.length === 0 && <p className="muted chat-chats-empty">{query || filtering ? "No chat matches." : "No saved chats yet. What you ask is kept here."}</p>}
         {shownChats.map((c) => {
           const k = c.id;
@@ -151,9 +171,9 @@ export function ChatChats({ chats, version, onOpened, onNew, onClose, onChanged,
             );
           const cells = cellsLine(c.cells);
           return (
-            <div key={k} className={`chat-chats-row${k === current ? " on" : ""}`}>
+            <div key={k} className={`chat-chats-row${k === current && rooms?.room === undefined ? " on" : ""}`}>
               <button type="button" className="chat-chats-open" aria-current={k === current ? "true" : undefined} title={`${c.title}\n${new Date(c.last).toLocaleString()} · ${c.model} · ${c.exchanges} exchange${c.exchanges === 1 ? "" : "s"}${c.cells?.length ? `\nCells: ${c.cells.map((x) => x.name).join(", ")}` : ""}`} onClick={() => {
-                chats.open(c.id).then((hist) => { onOpened(hist, c); refresh(); }, (e: Error) => setErr(e.message));
+                chats.open(c.id).then((hist) => { onOpened(hist, c); refresh(); }, (e: Error) => setErr(plainError(e)));
               }}>
                 <span className="chat-chats-title">{c.title}</span>
                 <span className="muted chat-chats-meta">{when(c.last)}{c.model ? ` · ${c.model}` : ""}</span>
@@ -169,7 +189,7 @@ export function ChatChats({ chats, version, onOpened, onNew, onClose, onChanged,
             </div>
           );
         })}
-      </div>
+      </div>}
       <div
         className="chat-chats-handle"
         role="separator"

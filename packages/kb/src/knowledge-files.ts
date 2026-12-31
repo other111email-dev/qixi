@@ -68,6 +68,7 @@ export const KNOWLEDGE_KIND_FILE: Readonly<Record<string, KnowledgeFileName>> = 
   "answer-template": "answers.jsonl",
   "answer-override": "answers.jsonl",
   walkthrough: "answers.jsonl",
+  "assembly-walkthrough": "answers.jsonl", // Niulang 0260
   talk: "talk.jsonl",
   "talk-reply": "talk.jsonl",
   // notes.jsonl, named so the table is the whole list (anything else lands there too):

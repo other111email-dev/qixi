@@ -12,10 +12,10 @@
  * half the growth (its centroid moves): good enough for ink, said in 0222.
  */
 import type { InkFace, InkWorld } from "@zhinu/core";
-import type { Vec3 } from "./format.ts";
-import { add, cross, dot, len, norm, scale, sub } from "./geom.ts";
+import type { Transform, Vec3 } from "./format.ts";
+import { add, applyDir, applyPoint, cross, dot, len, norm, scale, sub } from "./geom.ts";
 import { type FaceFit, faceDistance, fingerprintOf, fitFaces, matchFaces } from "./faces.ts";
-import { at3, axisName, fmt, type InkBody, openEnd, r3, trisOf } from "./ink3d.ts";
+import { at3, axisName, fmt, type InkBody, middleOf, openEnd, r3, trisOf } from "./ink3d.ts";
 
 export interface Frame { o: Vec3; x: Vec3; z: Vec3 }
 
@@ -161,6 +161,95 @@ function locate(a: InkFace, bodies: readonly InkBody[]): { fit: FaceFit; frame: 
   return { fit, frame: frameOf(fit, a.end) };
 }
 
+interface Move { point(p: readonly number[]): Vec3; dir(d: readonly number[]): Vec3 }
+/**
+ * A reading with its places moved: each point by the move of the anchor it is on (none: it stays), a line's ends each by
+ * its own and the line straight between them. The anchors and the words are the caller's.
+ */
+function moved(w: InkWorld, by: (anchor: number) => Move | undefined): InkWorld {
+  const stay: Move = { point: (p) => p as Vec3, dir: (d) => d as Vec3 };
+  const m = (i: number) => by(i) ?? stay;
+  const m0 = m(0);
+  const out: InkWorld = { ...w };
+  let points: Vec3[];
+  if (w.kind === "segment" && w.segment) {
+    const from = m0.point(w.segment.from), to = m((w.anchors?.length ?? 0) > 1 ? 1 : 0).point(w.segment.to);
+    const d = sub(w.segment.to as Vec3, w.segment.from as Vec3), l2 = dot(d, d) || 1;
+    points = w.points.map((p) => {
+      const t = Math.max(0, Math.min(1, dot(sub(p as Vec3, w.segment!.from as Vec3), d) / l2));
+      return add(from, scale(sub(to, from), t));
+    });
+    out.segment = { ...w.segment, from, to, length: r3(len(sub(to, from))) };
+  } else {
+    points = w.points.map((p, i) => m(w.on?.[i] ?? 0).point(p));
+  }
+  out.points = points.map(rv);
+  if (w.ring) out.ring = { ...w.ring, center: rv(m0.point(w.ring.center)), axis: rv(m0.dir(w.ring.axis)) };
+  if (w.marker) out.marker = { ...w.marker, at: rv(m0.point(w.marker.at)) };
+  if (w.plane) out.plane = { origin: rv(m0.point(w.plane.origin)), normal: rv(m0.dir(w.plane.normal)) };
+  if (w.arrow) out.arrow = { ...w.arrow, at: rv(m0.point(w.arrow.at)), normal: rv(m0.dir(w.arrow.normal)) };
+  if (w.text) out.text = { ...w.text, at: rv(m0.point(w.text.at)), normal: rv(m0.dir(w.text.normal)), right: rv(m0.dir(w.text.right)) };
+  if (w.hole) out.hole = { ...w.hole, center: rv(m0.point(w.hole.center)), axis: rv(m0.dir(w.hole.axis)), ends: w.hole.ends.map((e) => rv(m0.point(e))) };
+  return out;
+}
+
+/** How bodies are moved for show now (a driven joint, a walkthrough, a run), by body id: from where the assembly has them to where they are drawn. */
+export type BodyMoves = ReadonlyMap<string, Transform>;
+
+/** Does this reading lie on a moved body? */
+export const isMoved = (w: InkWorld, moves: BodyMoves): boolean => w.kind !== "flat" && !!w.anchors?.some((a) => moves.has(a.body));
+
+const byBody = (w: InkWorld, moves: BodyMoves) => (i: number): Move | undefined => {
+  const t = moves.get(w.anchors?.[i]?.body ?? "");
+  return t && { point: (p) => applyPoint(t, p as Vec3), dir: (d) => applyDir(t, d as Vec3) };
+};
+
+/**
+ * A kept reading where its parts are drawn now: to show it, never to keep it (its anchors and words stay the
+ * assembly's). On two parts, each point goes with the part it is on; what hangs in the air by itself stays there.
+ */
+export const showMoved = (w: InkWorld, moves: BodyMoves): InkWorld => (isMoved(w, moves) ? moved(w, byBody(w, moves)) : w);
+
+/** A body as it stands after a move. */
+export function posed(b: InkBody, t: Transform): InkBody {
+  return { ...b, meshes: b.meshes.map((m) => {
+    const src = m.attributes.position.array, pos = new Float64Array(src.length);
+    for (let i = 0; i < src.length; i += 3) pos.set(applyPoint(t, [src[i]!, src[i + 1]!, src[i + 2]!]), i);
+    return { ...m, attributes: { ...m.attributes, position: { array: pos } } };
+  }) };
+}
+
+/** The same face named again where the bodies stand otherwise (`from` → `to`, the same shapes, moved by `t`); as it was when it isn't found. */
+export function anchorAgain(a: InkFace, from: readonly InkBody[], to: readonly InkBody[], t: Transform): InkFace {
+  const b = to.find((x) => x.id === a.body), was = b && locate(a, from);
+  // By its number: the same shape, only placed elsewhere.
+  const fit = was && was !== "gone" ? fitsOf(b!).find((f) => f.index === was.fit.index) : undefined;
+  if (!fit) return a;
+  // Its end again by where it is: a cylinder's axis may point the other way there.
+  const end = a.end && endNear(fit, applyPoint(t, a.frame.o as Vec3));
+  const fr = frameOf(fit, end);
+  const { end: _, ...rest } = a;
+  return { ...rest, ...(end ? { end } : {}), face: fingerprintOf(fit), frame: { o: rf(fr.o), x: rf(fr.x), z: rf(fr.z) } };
+}
+
+/**
+ * A stroke read on parts moved for show, as it is kept: carried back with each part to where the assembly has it, its
+ * faces named and said there. `followWorld` alone can't: a face's frame doesn't know a turn about its own normal, and
+ * a face with no name isn't found again far from where it was. `shown`: the bodies it was read on; `own`: the same
+ * where the assembly has them; `back`: from shown to own.
+ */
+export function readMoved(w: InkWorld, shown: readonly InkBody[], own: readonly InkBody[], back: BodyMoves): InkWorld {
+  if (!isMoved(w, back)) return w;
+  const out = moved(w, byBody(w, back));
+  out.anchors = w.anchors!.map((a) => {
+    const t = back.get(a.body);
+    return t ? anchorAgain(a, shown, own, t) : a;
+  });
+  out.words = wordsAgain(w, out);
+  // Settled there (a through hole another part closes there), so the next look finds nothing to write.
+  return followWorld(out, own).world;
+}
+
 /** How far a stroke may move and still be "where it was" (FITTED): below this the ink file isn't written again. */
 export const FOLLOW_EPS = 0.002;
 
@@ -177,35 +266,17 @@ export function followWorld(w: InkWorld, bodies: readonly InkBody[]): { world: I
     return n && n !== "gone" ? mover(a.frame, n.frame) : undefined;
   });
   const lost = now.some((n) => n === "gone");
-  const id = { point: (p: readonly number[]) => p as Vec3, dir: (d: readonly number[]) => d as Vec3 };
-  const m = (i: number) => movers[i] ?? id;
-  const m0 = m(0);
-  let points: Vec3[];
-  const out: InkWorld = { ...w };
-  if (w.kind === "segment" && w.segment) {
-    const from = m0.point(w.segment.from), to = m(w.anchors.length > 1 ? 1 : 0).point(w.segment.to);
-    const d = sub(w.segment.to as Vec3, w.segment.from as Vec3), l2 = dot(d, d) || 1;
-    points = w.points.map((p) => {
-      const t = Math.max(0, Math.min(1, dot(sub(p as Vec3, w.segment!.from as Vec3), d) / l2));
-      return add(from, scale(sub(to, from), t));
-    });
-    out.segment = { ...w.segment, from, to, length: r3(len(sub(to, from))) };
-  } else {
-    points = w.points.map((p, i) => m(w.on?.[i] ?? 0).point(p));
-  }
-  out.points = points.map(rv);
+  const out = moved(w, (i) => movers[i]);
   if (w.ring) {
     const n = now[0];
     const hole = n && n !== "gone" && n.fit.radius ? r3(n.fit.radius) : w.ring.hole;
-    out.ring = { center: rv(m0.point(w.ring.center)), axis: rv(m0.dir(w.ring.axis)), radius: r3(w.ring.radius + hole - w.ring.hole), hole };
+    out.ring = { ...out.ring!, radius: r3(w.ring.radius + hole - w.ring.hole), hole };
   }
-  if (w.marker) out.marker = { ...w.marker, at: rv(m0.point(w.marker.at)) };
-  if (w.arrow) out.arrow = { ...w.arrow, at: rv(m0.point(w.arrow.at)), normal: rv(m0.dir(w.arrow.normal)) };
-  if (w.text) out.text = { ...w.text, at: rv(m0.point(w.text.at)), normal: rv(m0.dir(w.text.normal)), right: rv(m0.dir(w.text.right)) };
   if (w.hole) {
     const n = now[0];
-    const center = rv(m0.point(w.hole.center)), axis = rv(m0.dir(w.hole.axis));
-    let ends = w.hole.ends.map((e) => rv(m0.point(e)));
+    const { center: c0, axis } = out.hole!;
+    const center = c0 as Vec3;
+    let ends = out.hole!.ends as Vec3[];
     let { depth, diameter } = w.hole;
     let through = w.hole.through;
     if (n && n !== "gone" && n.fit.span && n.fit.radius && n.fit.axis && n.fit.axisPoint) {
@@ -230,16 +301,18 @@ export function followWorld(w: InkWorld, bodies: readonly InkBody[]): { world: I
     return { ...a, face: fingerprintOf(n.fit), frame: { o: rf(n.frame.o), x: rf(n.frame.x), z: rf(n.frame.z) } };
   });
   out.words = wordsAgain(w, out);
-  const moved = out.points.some((p, i) => len(sub(p, w.points[i] as Vec3)) > FOLLOW_EPS)
+  const shifted = out.points.some((p, i) => len(sub(p, w.points[i] as Vec3)) > FOLLOW_EPS)
     || (!!w.hole && (out.hole!.through !== w.hole.through || out.hole!.ends.length !== w.hole.ends.length || out.hole!.ends.some((e, i) => len(sub(e, w.hole!.ends[i] as Vec3)) > FOLLOW_EPS)))
     || (!!w.text && len(sub(out.text!.at, w.text.at as Vec3)) > FOLLOW_EPS);
   const stale = w.anchors.some((a, i) => {
     const n = now[i];
     return !!n && n !== "gone" && (faceDistance(a.face, fingerprintOf(n.fit)) > 0.05);
   });
-  return { world: out, changed: moved || !!w.lost !== lost || stale };
+  return { world: out, changed: shifted || !!w.lost !== lost || stale };
 }
 
+/** The end of a loop's words (`asLoop`, Qixi Q0088): where its middle is. */
+const LOOP_MIDDLE = /its middle at \([^()]*\)$/;
 const LOST = "; lost its face (kept where it last was)";
 /** The words of a reading said again after it moved (the places in them are new). */
 function wordsAgain(was: InkWorld, w: InkWorld): string {
@@ -251,6 +324,7 @@ function wordsAgain(was: InkWorld, w: InkWorld): string {
     else if (w.kind === "marker" && w.marker) words = base.replace(/\([^()]*\)$/, at3(w.marker.at));
     else if (w.kind === "arrow" && w.arrow) words = base.replace(/at \([^()]*\)/, `at ${at3(w.arrow.at)}`);
     else if (w.kind === "segment" && w.segment) words = `a line from the ${w.segment.fromWhat} ${at3(w.segment.from)} to the ${w.segment.toWhat} ${at3(w.segment.to)}, ${fmt(w.segment.length)} mm apart`;
+    else if (w.points.length && LOOP_MIDDLE.test(base)) words = base.replace(LOOP_MIDDLE, `its middle at ${at3(middleOf(w.points))}`);
     else if (w.kind === "surface" && w.points.length) words = base.replace(/from \([^()]*\) to \([^()]*\)$/, `from ${at3(w.points[0]!)} to ${at3(w.points.at(-1)!)}`);
     else if (w.kind === "text" && w.text) words = base.replace(/at \([^()]*\)$/, `at ${at3(w.text.at)}`);
     else if (w.kind === "hole" && w.hole) words = holeWords(w.hole);

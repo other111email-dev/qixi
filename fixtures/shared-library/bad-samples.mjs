@@ -37,6 +37,12 @@ const front = (line) => edit(R, (t) => t.replace("\nprovenance:", `\n${line}\npr
 const deep = (n) => "[".repeat(n) + "]".repeat(n);
 const check0 = (fn) => json(ENTRY, (o) => fn(o.checks[0]));
 
+const connect = (fn) => (l) => {
+  const o = { schemaVersion: 1, points: { A: { at: [0, 0, 0], out: [0, 0, -1] } } };
+  fn(o);
+  return add(`${P}/views/3d/connect.json`, JSON.stringify(o))(l);
+};
+
 /** [name, rule, change] */
 export const BAD_SAMPLES = [
   // Commands and files through the simulation
@@ -87,6 +93,9 @@ export const BAD_SAMPLES = [
   ["a spreadsheet formula after a space", "program", add(`${P}/views/datasheet/data/x.csv`, 'a,b\n" =1+1",2\n')],
   ["a spreadsheet formula with a plus", "program", add(`${P}/views/datasheet/data/x.csv`, "a,b\n+cmd|' /C calc'!A0,2\n")],
   ["JSON nested without end", "size", edit(`${P}/views/3d/3d.jsonl`, (t) => `${t}{"a":${deep(100_000)}}\n`)],
+  ["a connection file naming a body that isn't there", "outside", connect((o) => (o.light = { body: "someone-elses-body", colour: "#ff0000" }))],
+  ["a connection point without a place", "format", connect((o) => (o.points.A = { at: [0, 0], out: [0, 0, 1] }))],
+  ["a connection file with more in it", "format", connect((o) => (o.script = "run.js"))],
   ["a 3D record reading another file", "outside", edit(`${P}/views/3d/3d.jsonl`, (t) => `${t}{"kind":"feature","feature":"imported","step":"projects/secret/case.step"}\n`)],
   ["a STEP file that names another file", "outside", edit(STEP, (t) => t.replace("DATA;", "DATA;\n#999999=DOCUMENT_FILE/**/('x','','',#1,'','');"))],
   ["an oversized model", "size", edit(LIB, (t) => t + "* x\n".repeat(20_000))],
